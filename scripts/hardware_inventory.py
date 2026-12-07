@@ -64,8 +64,11 @@ def windows_memory():
     query = ctypes.WinDLL('kernel32', use_last_error=True).GlobalMemoryStatusEx
     query.argtypes = [ctypes.POINTER(MemoryStatus)]
     query.restype = ctypes.c_int
-    if not query(ctypes.byref(status)) or not status.total_phys or status.avail_phys > status.total_phys:
-        raise OSError('memory inventory unavailable')
+    if not query(ctypes.byref(status)):
+        raise OSError('consulta de memória indisponível')
+    # Uma resposta bem-sucedida mas incoerente é inválida, não indisponível.
+    if not status.total_phys or status.avail_phys > status.total_phys:
+        raise ValueError('inventário de memória inválido')
     return {'total_bytes': status.total_phys, 'available_bytes': status.avail_phys}
 
 

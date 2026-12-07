@@ -117,6 +117,29 @@ class HardwareInventoryTests(unittest.TestCase):
         self.assertEqual(result['memory']['status'], 'unavailable')
         self.assertIsNone(result['memory']['total_bytes'])
 
+    def test_windows_memory_distinguishes_invalid_and_unavailable(self):
+        for success, total, available, expected in (
+                (False, 1024, 512, 'unavailable'),
+                (True, 0, 0, 'invalid'),
+                (True, 1024, 2048, 'invalid'),
+                (True, 1024, 0, 'observed'),
+                (True, 1024, 512, 'observed')):
+            with self.subTest(success=success, total=total, available=available):
+                def query(pointer):
+                    pointer._obj.total_phys = total
+                    pointer._obj.avail_phys = available
+                    return success
+
+                with patch.object(hw.ctypes, 'WinDLL', create=True) as dll, \
+                     patch.object(hw.platform, 'system', return_value='Windows'), \
+                     patch.object(hw.graphics_inventory, 'windows_displays', return_value={'status': 'observed', 'devices': []}), \
+                     patch.object(hw.cpu_topology, 'inventory', return_value={}):
+                    dll.return_value.GlobalMemoryStatusEx.side_effect = query
+                    memory = inventory()['memory']
+                self.assertEqual(memory['status'], expected)
+                self.assertEqual(memory['total_bytes'], total if expected == 'observed' else None)
+                self.assertEqual(memory['available_bytes'], available if expected == 'observed' else None)
+
     def test_malformed_memory_fields_are_not_missing(self):
         for invalid in ('MemAvailable: 4 MB', 'MemAvailable: -1 kB',
                         'MemAvailable: invalid kB', 'MemAvailable: １ kB',

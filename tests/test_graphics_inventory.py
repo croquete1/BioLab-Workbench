@@ -32,6 +32,25 @@ class GraphicsTests(unittest.TestCase):
         self.assertEqual([x['ordinal'] for x in result['devices']], [0, 1])
         self.assertTrue(all(x['vendor_id'] is None for x in result['devices']))
 
+    def test_windows_incomplete_metadata_not_observed(self):
+        complete = {'Name': 'Adaptador', 'DriverVersion': '1.2.3',
+                    'PNPDeviceID': r'PCI\VEN_10DE&DEV_1234'}
+        for key, value in (('DriverVersion', None), ('DriverVersion', ''),
+                           ('PNPDeviceID', None), ('PNPDeviceID', 123),
+                           ('PNPDeviceID', r'PCI\VEN_ZZZZ&DEV_1234')):
+            with self.subTest(key=key, value=value):
+                row = {**complete, key: value}
+                result = graphics.parse_windows_displays(payload([complete, row]))
+                self.assertEqual(result['status'], 'partial')
+                self.assertEqual(len(result['devices']), 2)
+
+    def test_windows_non_pci_with_complete_metadata_is_observed(self):
+        row = {'Name': 'Virtual', 'DriverVersion': '1.0',
+               'PNPDeviceID': r'ROOT\VIRTUAL'}
+        result = graphics.parse_windows_displays(payload([row]))
+        self.assertEqual(result['status'], 'observed')
+        self.assertIsNone(result['devices'][0]['vendor_id'])
+
     def test_windows_invalid_records(self):
         result = graphics.parse_windows_displays(payload([None, {'Name': '\n'}]))
         self.assertEqual(result['status'], 'partial')

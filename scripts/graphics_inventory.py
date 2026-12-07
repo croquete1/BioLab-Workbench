@@ -60,11 +60,15 @@ def parse_windows_displays(payload):
             continue
         name = clean_text(row.get('Name'))
         driver = clean_text(row.get('DriverVersion'))
-        if name is None:
-            incomplete = True
         pnp = row.get('PNPDeviceID')
+        # A ausência de metadados consultados não equivale a uma observação completa.
+        if name is None or driver is None or clean_text(pnp) is None:
+            incomplete = True
         ids = re.match(r'^PCI\\VEN_([0-9A-F]{4})&DEV_([0-9A-F]{4})(?:&|\\|$)',
                        pnp, flags=re.IGNORECASE) if isinstance(pnp, str) else None
+        # Dispositivos não PCI são legítimos; um identificador PCI malformado não é.
+        if isinstance(pnp, str) and pnp.upper().startswith('PCI\\') and ids is None:
+            incomplete = True
         # AdapterRAM é uint32 e pode truncar a capacidade de placas com mais de 4 GiB.
         devices.append({'ordinal': ordinal, 'name': name, 'driver_version': driver,
                         'vendor_id': '0x' + ids[1].lower() if ids else None,

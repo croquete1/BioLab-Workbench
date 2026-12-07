@@ -25,6 +25,14 @@ def capture_probe(argv, *, cwd, timeout, max_bytes):
     )
     outcome = queue.Queue(maxsize=1)
 
+    def remaining():
+        # O mesmo prazo cobre criação, leitura e espera; uma resposta tardia
+        # não se torna válida só porque a fila ou o processo já terminou.
+        left = deadline - time.monotonic()
+        if left <= 0:
+            raise subprocess.TimeoutExpired(argv, timeout)
+        return left
+
     def read_output():
         try:
             with process.stdout as stream:
@@ -45,15 +53,18 @@ def capture_probe(argv, *, cwd, timeout, max_bytes):
     reader = threading.Thread(target=read_output, daemon=True)
     started = False
     try:
+        remaining()
         reader.start()
         started = True
         try:
-            payload = outcome.get(timeout=max(0, deadline - time.monotonic()))
+            payload = outcome.get(timeout=remaining())
         except queue.Empty as error:
             raise subprocess.TimeoutExpired(argv, timeout) from error
+        remaining()
         if isinstance(payload, Exception):
             raise payload
-        code = process.wait(timeout=max(0, deadline - time.monotonic()))
+        code = process.wait(timeout=remaining())
+        remaining()
         if code:
             raise subprocess.CalledProcessError(code, argv)
         return payload

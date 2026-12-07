@@ -1,8 +1,9 @@
+import io
 from pathlib import Path
 import subprocess
 import sys
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 from scripts import probe_capture
 
@@ -75,3 +76,34 @@ class ProbeCaptureTests(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     self.invoke("pass", limit=max_bytes, timeout=timeout)
                 start.assert_not_called()
+
+    def test_deadline_includes_startup_and_rejects_late_results(self):
+        # Relógio determinístico e leitor síncrono: sem sleeps nem corridas de CI.
+        # Instantes: início, antes do leitor, antes da fila, após a fila,
+        # antes da espera do processo, após a espera.
+        for ticks, wait_expected, late in (
+                ([0, 2], False, True),
+                ([0, 0.1, 0.2, 1.1], False, True),
+                ([0, 0.1, 0.2, 0.3, 0.4, 1.1], True, True),
+                ([0, 0.1, 0.2, 0.3, 0.4, 0.5], True, False)):
+            with self.subTest(ticks=ticks):
+                process = Mock()
+                process.stdout = io.BytesIO(b'ok')
+                process.poll.return_value = 0
+                process.wait.return_value = 0
+
+                def synchronous_reader(*, target, daemon):
+                    reader = Mock()
+                    reader.start.side_effect = target
+                    return reader
+
+                with patch.object(probe_capture.subprocess, 'Popen', return_value=process), \
+                     patch.object(probe_capture.threading, 'Thread', side_effect=synchronous_reader), \
+                     patch.object(probe_capture.time, 'monotonic', side_effect=ticks):
+                    if late:
+                        with self.assertRaises(subprocess.TimeoutExpired):
+                            self.invoke("pass", timeout=1)
+                    else:
+                        self.assertEqual(self.invoke("pass", timeout=1), b'ok')
+                self.assertEqual(process.wait.called, wait_expected)
+                self.assertTrue(process.stdout.closed)
