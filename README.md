@@ -37,3 +37,7 @@ Licença do código original: Apache-2.0, proposta inicial a confirmar pelo prop
 ## Engenharia
 
 [Aprendizagem aplicada e critérios de engenharia](docs/ENGINEERING.md) — execução lean, persistência, concorrência, validação, desempenho e interface. Consultar juntamente com AGENTS.md antes de implementar.
+
+## Contribuições e segurança
+
+Consultar [CONTRIBUTING.md](CONTRIBUTING.md) para reservas, testes e revisão de PRs, e [SECURITY.md](SECURITY.md) para reporte responsável. Estes documentos são propostas de processo na candidata; não comprovam que um canal privado esteja configurado.
