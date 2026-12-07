@@ -1,0 +1,73 @@
+# Roadmap — BioLab Workbench
+
+**Revisão 0.1 · 2026-12-07 · 13 fases / 39 critérios**
+
+Estado inicial: **0/39 critérios encerrados; 0/13 fases encerradas**. F00 está preparada documentalmente, mas os seus critérios exigem publicação/aceitação/revisão. `[x]` só com referência à evidência na main e validação pós-merge; `[ ]` significa aberto. Não medir avanço por número de commits. Não antecipar autonomia/distribuição para compensar critérios em falta.
+
+## F00 — Fundação e governação
+- [ ] F00.1 Nome, proprietário, visibilidade e licença do código original aprovados; repo publicado.
+- [ ] F00.2 Roadmap, limites de utilização e arquitetura revistos; responsabilidade e processo de revisão definidos.
+- [ ] F00.3 Validador documental e regras de proteção verificadas na main.
+
+## F01 — Auditoria e seleção de upstreams
+- [ ] F01.1 Fixar SHA/tag, licença, requisitos, dependências e riscos de DrugClaw, ToolUniverse, Biomni, DeepMol, Mol*, RDKit e candidatos de execução; inventário verificável, sem importar recursos não autorizados.
+- [ ] F01.2 Compilar/executar smoke tests mínimos dos candidatos em Windows/Linux, com ambiente isolado, sem APIs pagas; medir RAM/VRAM/disco/tempo e falhas; registar incompatibilidades.
+- [ ] F01.3 Comparar fork DrugClaw vs núcleo Rust mínimo com adaptadores externos, provar contrato de integração e decidir em ADR; não confundir compatibilidade documental com testes.
+
+## F02 — Núcleo local e isolamento
+- [ ] F02.1 Núcleo Rust, CLI local e contrato de adaptador versionado; teste de contrato com fixture sem valor biológico.
+- [ ] F02.2 Fila persistente, idempotência e estados explícitos; recuperação após interrupção, cancelamento e falha de processo.
+- [ ] F02.3 Sandboxing, allowlist de ações/saídas, quotas, temporários exclusivos e limpeza segura; testes negativos de escape, concorrência e falha.
+
+## F03 — Evidência bibliográfica
+- [ ] F03.1 Integração seletiva de ToolUniverse e fontes públicas (PubMed/Europe PMC), com registo de licença, versão/data, cache e limites de acesso.
+- [ ] F03.2 Pesquisa, deduplicação, referências resolúveis e distinção entre texto integral, resumo, pré-print e artigo revisto; tratamento de retratações quando disponível.
+- [ ] F03.3 Benchmark de extração/citações em artigos públicos autorizados; medir cobertura, erros e citações inexistentes; falhas e incerteza visíveis.
+
+## F04 — Modelos locais
+- [ ] F04.1 Verificar cartões e termos dos modelos MedGemma/TxGemma candidatos, respetivas versões e hardware; escolher modelo com execução efetivamente medida.
+- [ ] F04.2 Adaptador local sem chaves pagas; testes offline, limites de memória, cancelamento e saída estruturada.
+- [ ] F04.3 Avaliação cega de respostas com fontes, recusa fora de âmbito e incerteza; revisão humana; nenhum resultado clínico automático.
+
+## F05 — Dados e química computacional
+- [ ] F05.1 Registo de datasets públicos permitidos, hashes, versão, unidades, licenças e proveniência; usar apenas dados aprovados e não clínicos pessoais.
+- [ ] F05.2 Integração RDKit/DeepMol em processo isolado para análise descritiva e reprodução de benchmarks públicos benignos; verificar dados inválidos, unidades e limites.
+- [ ] F05.3 Reproduzir pelo menos um resultado público permitido, com separação treino/teste, baseline, métricas e tolerâncias pré-definidas; relatar desvios.
+
+## F06 — Visualização 3D científica
+- [ ] F06.1 Integrar Mol* para carregar estruturas públicas aprovadas e fixtures; rotação, zoom, superfícies e representações moleculares.
+- [ ] F06.2 Reprodução de trajetórias públicas autorizadas, ligada a frames reais; indicar fonte, unidades e qualidade; distinguir animação ilustrativa de simulação.
+- [ ] F06.3 Painel de experiências com estados, falhas, incerteza e proveniência; acessibilidade básica e testes de desempenho Windows/Linux.
+
+## F07 — Simulações e rastreabilidade
+- [ ] F07.1 Avaliar OpenMM/GROMACS e Vina apenas em benchmarks públicos benignos autorizados; selecionar adaptador por evidência, custo e licença.
+- [ ] F07.2 Registar versão, parâmetros, sementes quando aplicáveis, inputs/outputs e checksums; reexecução independente dentro de tolerâncias pré-definidas.
+- [ ] F07.3 Comparar resultados com referências publicadas; estados de execução separados de interpretação científica; sem aprovação automática de candidatos.
+
+## F08 — Orquestração científica assistida
+- [ ] F08.1 Avaliar integração seletiva de Biomni e capacidades do DrugClaw escolhido; planeamento estruturado sem execução arbitrária.
+- [ ] F08.2 Aprovação humana de âmbito e ações; permitir apenas ferramentas e dados autorizados; testes de tentativas de fuga do âmbito e injeção de instruções.
+- [ ] F08.3 Revisão independente de relatórios, contradições, fontes e limitações; benchmark de rastreabilidade e qualidade face a processo manual.
+
+## F09 — Desempenho e produto local
+- [ ] F09.1 Medir desempenho, VRAM, temperatura quando disponível, consumo e armazenamento no portátil de referência (RTX 4070 Laptop 8 GB, RAM 32 GB).
+- [ ] F09.2 Gestão de recursos, prioridades, quotas e retenção; cancelamento e recuperação sem perda de evidência; testes de carga e disco cheio.
+- [ ] F09.3 Instalação local Windows/Linux, configuração clara, desinstalação e execução sem serviços pagos obrigatórios; revisão de segurança das dependências.
+
+## F10 — Validação externa e utilidade
+- [ ] F10.1 Obter feedback de investigadores qualificados sobre um caso benigno e concreto; documentar necessidade e comparação com alternativas existentes.
+- [ ] F10.2 Executar reprodução independente com critérios definidos antes do teste; publicar resultados negativos e limitações; revisão externa registada.
+- [ ] F10.3 Decisão explícita de continuar, contribuir upstream ou parar; não avançar para rede distribuída sem ganho demonstrado e revisão de segurança.
+
+## F11 — Computação distribuída (condicional)
+- [ ] F11.1 Modelo de ameaças e consentimento explícito; apenas workloads públicos, benignos, revisados e aprovados; nenhuma tarefa arbitrária de terceiros.
+- [ ] F11.2 Prova de conceito com workers isolados, identidade, integridade, quotas e revogação; sem execução remota de código arbitrário.
+- [ ] F11.3 Validação de resultados, falhas de rede e recursos, transparência de tarefas e auditoria independente; autorização específica antes de disponibilização pública.
+
+## F12 — Distribuição e manutenção
+- [ ] F12.1 Documentação de instalação, uso permitido, limitações, licenças e contribuição; política de segurança e reporte de incidentes.
+- [ ] F12.2 Release reproduzível com SBOM, checksums e validações Windows/Linux; sem modelos/dados não redistribuíveis.
+- [ ] F12.3 Plano de manutenção, atualização de upstreams, regressões, custos e revisão científica periódica; critérios de suspensão do serviço.
+
+## Caminho crítico
+F00 → F01 → F02 → F03/F04/F05/F06 (independentes quando os contratos estiverem estáveis) → F07 → F08 → F09 → F10 → decisão F11/F12. F11 é opcional para a primeira release local; se abandonada, documentar revisão formal do âmbito sem contar critérios como concluídos. MVP científico: F00–F07, condicionado à reprodução de um resultado e à aceitação dos gates. Sem promessa de descobertas terapêuticas.

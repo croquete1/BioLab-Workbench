@@ -1,0 +1,15 @@
+.env
+.env.*
+!.env.example
+/target/
+/node_modules/
+/.venv/
+__pycache__/
+*.pyc
+/data/
+/models/
+/runs/
+/cache/
+/tmp/
+*.sqlite*
+*.log
