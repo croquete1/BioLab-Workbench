@@ -71,10 +71,7 @@ pub fn compare_manifests(
 }
 
 /// Formato de transporte: dois manifestos TSV separados por uma linha composta por "---".
-pub fn compare_document(
-    version: &str,
-    input: &[u8],
-) -> Result<Comparison, ComparisonError> {
+pub fn compare_document(version: &str, input: &[u8]) -> Result<Comparison, ComparisonError> {
     if version != SCHEMA_VERSION {
         return Err(ComparisonError::UnsupportedVersion);
     }
@@ -159,10 +156,7 @@ mod tests {
     fn accepts_lf_and_crlf_transport() {
         for newline in ["\n", "\r\n"] {
             let input = format!("a\t{A}{newline}---{newline}a\t{B}");
-            assert_eq!(
-                compare_document("1", input.as_bytes()).unwrap().changed,
-                1
-            );
+            assert_eq!(compare_document("1", input.as_bytes()).unwrap().changed, 1);
         }
     }
 
