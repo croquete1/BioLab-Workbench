@@ -1,3 +1,4 @@
+import io
 import json
 import os
 import platform
@@ -8,6 +9,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
+from scripts import hardware_inventory as hw
 from scripts.hardware_inventory import inventory, linux_display_devices, parse_meminfo
 
 
@@ -40,6 +42,45 @@ class HardwareInventoryTests(unittest.TestCase):
                  'pci_address': None, 'driver': None}]})
             (display / 'vendor').write_text('invalid', encoding='ascii')
             self.assertEqual(linux_display_devices(root), {'status': 'partial', 'devices': []})
+
+    def test_bounded_ascii_reads_at_most_limit_plus_one(self):
+        class TrackedStream(io.StringIO):
+            def read(self, size=-1):
+                self.requested = size
+                return super().read(size)
+
+        for data, valid in (('1234', True), ('12345', False)):
+            with self.subTest(data=data):
+                stream = TrackedStream(data)
+                with patch.object(hw.Path, 'open', return_value=stream):
+                    if valid:
+                        self.assertEqual(hw.read_bounded_ascii(Path('fixture'), 4), data)
+                    else:
+                        with self.assertRaises(ValueError):
+                            hw.read_bounded_ascii(Path('fixture'), 4)
+                self.assertEqual(stream.requested, 5)
+                self.assertTrue(stream.closed)
+
+    def test_oversized_memory_even_with_valid_fields_rejected(self):
+        data = 'MemTotal: 1024 kB\n' + ' ' * hw.MAX_MEMINFO_TEXT
+        with self.assertRaises(ValueError):
+            parse_meminfo(data)
+
+    def test_oversized_pci_attribute_does_not_hide_valid_device(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            for name in ('bad', 'good'):
+                entry = root / name
+                entry.mkdir()
+                for key, value in {'class': '0x030000', 'vendor': '0x10de',
+                                   'device': '0x1234'}.items():
+                    (entry / key).write_text(value, encoding='ascii')
+            (root / 'bad' / 'vendor').write_text(
+                '0x10de' + ' ' * hw.MAX_PCI_ATTRIBUTE_TEXT, encoding='ascii')
+            result = linux_display_devices(root)
+            self.assertEqual(result['status'], 'partial')
+            self.assertEqual(len(result['devices']), 1)
+            self.assertEqual(result['devices'][0]['vendor_id'], '0x10de')
 
     def test_missing_display_inventory(self):
         with tempfile.TemporaryDirectory() as directory:

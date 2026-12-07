@@ -49,11 +49,18 @@ class StorageInventoryTests(unittest.TestCase):
 
     def test_memory_invalid_distinct_from_unavailable(self):
         with patch.object(hw.platform, 'system', return_value='Linux'), \
-             patch.object(hw.Path, 'read_text', return_value='MemTotal: 0 kB'):
+             patch.object(hw, 'read_bounded_ascii', return_value='MemTotal: 0 kB'):
             self.assertEqual(hw.inventory()['memory']['status'], 'invalid')
         with patch.object(hw.platform, 'system', return_value='Linux'), \
-             patch.object(hw.Path, 'read_text', side_effect=OSError):
+             patch.object(hw, 'read_bounded_ascii', side_effect=OSError):
             self.assertEqual(hw.inventory()['memory']['status'], 'unavailable')
+
+    def test_excess_memory_read_never_reports_capacity(self):
+        with patch.object(hw.platform, 'system', return_value='Linux'), \
+             patch.object(hw, 'read_bounded_ascii', side_effect=ValueError):
+            memory = hw.inventory()['memory']
+        self.assertEqual(memory, {'status': 'invalid', 'total_bytes': None,
+                                  'available_bytes': None})
 
     def test_unsupported_memory(self):
         with patch.object(hw.platform, 'system', return_value='Unknown'):

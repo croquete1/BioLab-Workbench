@@ -17,9 +17,22 @@ else:
 
 SCHEMA_VERSION = 6
 MAX_BYTES = (1 << 64) - 1
+MAX_MEMINFO_TEXT = 65536
+MAX_PCI_ATTRIBUTE_TEXT = 64
+
+
+def read_bounded_ascii(path, limit):
+    """Limita a leitura antes de normalizar ou interpretar valores do kernel."""
+    with path.open('r', encoding='ascii') as stream:
+        text = stream.read(limit + 1)
+    if len(text) > limit:
+        raise ValueError('resposta de inventário demasiado extensa')
+    return text
 
 
 def parse_meminfo(text):
+    if len(text) > MAX_MEMINFO_TEXT:
+        raise ValueError('inventário de memória demasiado extenso')
     values = {}
     for line in text.splitlines():
         key, separator, raw = line.partition(':')
@@ -66,13 +79,13 @@ def linux_display_devices(root):
         return {'status': 'unavailable', 'devices': []}
     for entry in entries:
         try:
-            kind = (entry / 'class').read_text(encoding='ascii').strip()
+            kind = read_bounded_ascii(entry / 'class', MAX_PCI_ATTRIBUTE_TEXT).strip()
             if not re.fullmatch(r'0x[0-9a-fA-F]{6}', kind):
                 raise ValueError('invalid PCI class')
             if not kind.lower().startswith('0x03'):
                 continue
-            vendor = (entry / 'vendor').read_text(encoding='ascii').strip().lower()
-            device = (entry / 'device').read_text(encoding='ascii').strip().lower()
+            vendor = read_bounded_ascii(entry / 'vendor', MAX_PCI_ATTRIBUTE_TEXT).strip().lower()
+            device = read_bounded_ascii(entry / 'device', MAX_PCI_ATTRIBUTE_TEXT).strip().lower()
             if not all(re.fullmatch(r'0x[0-9a-f]{4}', value) for value in (vendor, device)):
                 raise ValueError('invalid PCI identifier')
             address = entry.name.lower()
@@ -146,7 +159,7 @@ def inventory():
     memory_status = 'unavailable' if system in ('Linux', 'Windows') else 'unsupported'
     try:
         if system == 'Linux':
-            memory = parse_meminfo(Path('/proc/meminfo').read_text(encoding='ascii'))
+            memory = parse_meminfo(read_bounded_ascii(Path('/proc/meminfo'), MAX_MEMINFO_TEXT))
         elif system == 'Windows':
             memory = windows_memory()
         if memory['total_bytes'] is not None:
