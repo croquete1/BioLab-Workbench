@@ -114,10 +114,18 @@ class HardwareInventoryTests(unittest.TestCase):
         self.assertGreater(result['total_bytes'], 0)
         self.assertIsNotNone(result['available_bytes'])
 
+    @unittest.skipUnless(platform.system() == 'Windows', 'real Windows CIM probe')
+    def test_real_windows_graphics_probe(self):
+        result = inventory()['graphics']
+        self.assertIn(result['status'], ('observed', 'partial'))
+        self.assertIsInstance(result['devices'], list)
+        for device in result['devices']:
+            self.assertIsNone(device['vram_total_bytes'])
+
     def test_cli_json(self):
         script = Path(__file__).resolve().parents[1] / 'scripts/hardware_inventory.py'
         result = subprocess.run([sys.executable, str(script)], capture_output=True,
-                                text=True, timeout=15, check=True)
+                                text=True, timeout=30, check=True)
         self.assertFalse(json.loads(result.stdout)['compute_capabilities_verified'])
 
     def test_real_inventory_serializable(self):

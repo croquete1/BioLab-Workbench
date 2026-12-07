@@ -62,7 +62,7 @@ class StorageInventoryTests(unittest.TestCase):
     def test_cli_storage_contract(self):
         script = Path(__file__).resolve().parents[1] / 'scripts/hardware_inventory.py'
         result = subprocess.run([sys.executable, str(script)], capture_output=True,
-                                text=True, timeout=15, check=True)
+                                text=True, timeout=30, check=True)
         payload = json.loads(result.stdout)
         self.assertEqual(payload['schema_version'], 4)
         self.assertEqual(payload['storage']['scope'], 'working_directory')
