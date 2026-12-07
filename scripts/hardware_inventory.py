@@ -1,4 +1,4 @@
-"""Read-only hardware inventory for software validation; no compute workloads."""
+"""Inventário local de hardware; exclusivamente de leitura, sem cargas de cálculo."""
 import argparse
 import ctypes
 import json
@@ -9,12 +9,13 @@ import shutil
 from pathlib import Path
 
 if __package__:
-    from . import graphics_inventory
+    from . import cpu_topology, graphics_inventory
 else:
+    import cpu_topology
     import graphics_inventory
 
 
-SCHEMA_VERSION = 4
+SCHEMA_VERSION = 5
 MAX_BYTES = (1 << 64) - 1
 
 
@@ -56,7 +57,7 @@ def windows_memory():
 
 
 def linux_display_devices(root):
-    """List PCI display-class devices, not verified compute accelerators."""
+    """Lista dispositivos PCI de visualização, não aceleradores de cálculo verificados."""
     devices = []
     incomplete = False
     try:
@@ -124,7 +125,7 @@ def cpu_inventory():
 
 
 def storage_inventory():
-    """Observe the filesystem of the working directory without disclosing its path."""
+    """Observa o sistema de ficheiros de trabalho sem divulgar o caminho local."""
     result = {'scope': 'working_directory', 'status': 'unavailable',
               'total_bytes': None, 'used_bytes': None, 'available_bytes': None}
     try:
@@ -167,6 +168,7 @@ def inventory():
         'os': system,
         'architecture': platform.machine(),
         'cpu': cpu_inventory(),
+        'cpu_topology': cpu_topology.inventory(system),
         'memory': {'status': memory_status, **memory},
         'pci_display': displays,
         'graphics': graphics,

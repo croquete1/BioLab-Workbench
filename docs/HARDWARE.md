@@ -1,4 +1,4 @@
-# Diagnóstico local de hardware — versão 4
+# Diagnóstico local de hardware — versão 5
 
 Ferramenta auxiliar de validação, sem dependências externas. Não substitui o núcleo Rust nem seleciona backends ou autoriza execução.
 
@@ -16,9 +16,13 @@ A versão 4 acrescenta `graphics`, conservando `pci_display`. Windows: consulta 
 
 Referências: https://learn.microsoft.com/en-us/windows/win32/cimwin32prov/win32-videocontroller e https://docs.kernel.org/gpu/amdgpu/driver-misc.html.
 
+A versão 5 acrescenta `cpu_topology`: em Linux lê a lista de CPUs online e os grupos por núcleo reportados pelo sysfs, com fallback para thread_siblings_list apenas se core_cpus_list estiver ausente. Rejeita intervalos duplicados ou incoerentes, limita a leitura a 65536 caracteres e a expansão a 4096 CPUs (IDs até 65535), verifica simetria entre grupos e repete a leitura da lista online no fim. Resultados incompletos, inválidos ou instáveis não têm contagem de grupos. Windows e restantes plataformas: unsupported. Não confundir grupos reportados pelo kernel (que pode usar valores por defeito ou virtualizados) com núcleos físicos verificados, disponibilidade do processo ou quota. Referência: https://kernel.org/doc/html/latest/admin-guide/cputopology.html.
+
 ## Validação
 - v3 (`8bead7d`): CI Windows e Ubuntu aprovado, [run 47912772952](https://github.com/croquete1/BioLab-Workbench/actions/runs/47912772952).
 - v4 (`9677096`): [run 47913844081](https://github.com/croquete1/BioLab-Workbench/actions/runs/47913844081), Ubuntu aprovado; Windows falhou exclusivamente porque a fixture Linux criava um nome PCI com dois pontos (WinError 123). O teste da consulta CIM real e o teste de memória Windows passaram.
-- Correção: fixture de filesystem PCI condicionada a POSIX, com testes portáveis adicionais do leitor real mediante respostas simuladas (8 GiB, limites uint64 e falhas de acesso/codificação). Parser JSON rejeita campos repetidos e constantes não normalizadas. Linux Python 3.13.5: 12 testes gráficos originais aprovados; 4 falhas de subcasos reproduzidas antes da correção; 16 testes gráficos aprovados depois. CI do novo SHA pendente.
+- Correção: fixture de filesystem PCI condicionada a POSIX, com testes portáveis adicionais do leitor real mediante respostas simuladas (8 GiB, limites uint64 e falhas de acesso/codificação). Parser JSON rejeita campos repetidos e constantes não normalizadas. Linux Python 3.13.5: 12 testes gráficos originais aprovados; 4 falhas de subcasos reproduzidas antes da correção; 16 testes gráficos aprovados depois. CI da correção 48aa9ec: [47914862361](https://github.com/croquete1/BioLab-Workbench/actions/runs/47914862361), Ubuntu 54 PASS/1 skip, Windows 53 PASS/2 skips.
+
+- v5: Linux Python 3.13.5, 12/12 testes focados do novo módulo PASS, incluindo leitura real do sysfs. Integração no inventário e CI do novo SHA pendentes; não há prova da topologia do portátil do utilizador.
 
 GPU física, VRAM física e capacidade de cálculo não verificadas. Refs #9, F02.1/F09.1 parciais. Nenhum critério encerrado.

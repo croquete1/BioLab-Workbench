@@ -2,7 +2,7 @@
 <!-- Indicar o problema ou critério concreto, issue associada e dependências. -->
 
 ## Alterações
-<!-- Descrever o comportamento alterado e a razão. Evitar enumerar ficheiros sem explicar o impacto. -->
+<!-- Descrever o comportamento alterado e a razão. Evitar enumerar ficheiros sem explicar o impacto. Comentários de código em PT-PT quando adequado: explicar invariantes, decisões e limitações; evitar repetir a instrução seguinte. -->
 
 ## Validação
 | Verificação | Ambiente / evidência | Resultado |
