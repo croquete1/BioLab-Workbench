@@ -1,134 +1,235 @@
-//! CLI exclusivamente local de validação de formato.
+//! CLI local: valida metadados e distingue erros de entrada de falhas de I/O.
 #![forbid(unsafe_code)]
 
 use biolab_core::comparison::{compare_document, MAX_COMPARISON_BYTES};
 use biolab_core::manifest::{parse_manifest, MAX_MANIFEST_BYTES};
-use biolab_core::EvidenceReference;
+use biolab_core::{EvidenceReference, SCHEMA_VERSION};
 use std::env;
-use std::io::{self, Read};
+use std::ffi::OsString;
+use std::io::{self, Read, Write};
 use std::process::ExitCode;
 
 const USAGE: &str = "Utilização: biolab-core check-reference <versão> <identificador> <sha256>\n       biolab-core check-manifest <versão> (TSV em stdin)\n       biolab-core compare-manifests <versão> (dois TSV separados por --- em stdin)";
 
-fn main() -> ExitCode {
-    let mut args = env::args_os().skip(1);
-    let Some(command) = args.next() else {
-        eprintln!("{USAGE}");
-        return ExitCode::from(2);
-    };
+#[derive(Debug)]
+enum CliError {
+    Invalid(String),
+    Read,
+}
 
+fn invalid(message: impl Into<String>) -> CliError {
+    CliError::Invalid(message.into())
+}
+
+fn read_bounded(input: &mut impl Read, limit: usize) -> Result<Vec<u8>, CliError> {
+    // Um byte adicional distingue o limite exato de uma entrada excessiva.
+    let mut bytes = Vec::new();
+    input
+        .take((limit + 1) as u64)
+        .read_to_end(&mut bytes)
+        .map_err(|_| CliError::Read)?;
+    Ok(bytes)
+}
+
+fn response(
+    mut args: impl Iterator<Item = OsString>,
+    input: &mut impl Read,
+) -> Result<String, CliError> {
+    let command = args.next().ok_or_else(|| invalid(USAGE))?;
     if command == "--help" && args.next().is_none() {
-        println!("{USAGE}");
-        return ExitCode::SUCCESS;
+        return Ok(USAGE.to_owned());
     }
 
     if command == "check-manifest" || command == "compare-manifests" {
-        let Some(version) = args.next() else {
-            eprintln!("{USAGE}");
-            return ExitCode::from(2);
-        };
+        let version = args.next().ok_or_else(|| invalid(USAGE))?;
         if args.next().is_some() {
-            eprintln!("{USAGE}");
-            return ExitCode::from(2);
+            return Err(invalid(USAGE));
         }
-        let Some(version) = version.to_str() else {
-            eprintln!("argumentos com codificação inválida");
-            return ExitCode::from(2);
-        };
+        let version = version
+            .to_str()
+            .ok_or_else(|| invalid("argumentos com codificação inválida"))?;
+
+        // Validar argumentos e versão antes de consumir uma entrada potencialmente bloqueante.
+        if version != SCHEMA_VERSION {
+            return Err(invalid("versão de contrato não suportada"));
+        }
+
         if command == "compare-manifests" {
-            return compare_manifests(version);
+            let bytes = read_bounded(input, MAX_COMPARISON_BYTES)?;
+            let result = compare_document(version, &bytes).map_err(|error| invalid(error.to_string()))?;
+            return Ok(format!(
+                "{{\"schema_version\":1,\"format_valid\":true,\"added\":{},\"removed\":{},\"changed\":{},\"unchanged\":{},\"content_verified\":false,\"review_verified\":false}}",
+                result.added, result.removed, result.changed, result.unchanged
+            ));
         }
-        return check_manifest(version);
+
+        let bytes = read_bounded(input, MAX_MANIFEST_BYTES)?;
+        let references = parse_manifest(version, &bytes).map_err(|error| invalid(error.to_string()))?;
+        return Ok(format!(
+            "{{\"schema_version\":1,\"format_valid\":true,\"reference_count\":{},\"content_verified\":false,\"review_verified\":false}}",
+            references.len()
+        ));
     }
 
     if command != "check-reference" {
-        eprintln!("{USAGE}");
-        return ExitCode::from(2);
+        return Err(invalid(USAGE));
     }
 
-    // Não interpretar argumentos como comandos, ficheiros ou opções de autorização.
+    // Aceitar apenas os três campos previstos, sem interpretar caminhos ou comandos.
     let values: Vec<_> = args.take(4).collect();
     let [version, identifier, sha256] = values.as_slice() else {
-        eprintln!("{USAGE}");
-        return ExitCode::from(2);
+        return Err(invalid(USAGE));
     };
     let (Some(version), Some(identifier), Some(sha256)) =
         (version.to_str(), identifier.to_str(), sha256.to_str())
     else {
-        eprintln!("argumentos com codificação inválida");
-        return ExitCode::from(2);
+        return Err(invalid("argumentos com codificação inválida"));
     };
 
-    match EvidenceReference::parse(version, identifier, sha256) {
-        Ok(_) => {
-            // O sucesso é exclusivamente sintático. Não há transição de estado de revisão.
-            println!(
-                "{{\"schema_version\":1,\"format_valid\":true,\"content_verified\":false,\"review_verified\":false}}"
-            );
-            ExitCode::SUCCESS
+    EvidenceReference::parse(version, identifier, sha256)
+        .map_err(|error| invalid(error.to_string()))?;
+    Ok(
+        r#"{"schema_version":1,"format_valid":true,"content_verified":false,"review_verified":false}"#
+            .to_owned(),
+    )
+}
+
+fn run(
+    args: impl Iterator<Item = OsString>,
+    input: &mut impl Read,
+    output: &mut impl Write,
+    errors: &mut impl Write,
+) -> u8 {
+    // Preparar a resposta integral antes de escrever; uma falha de transporte nunca devolve sucesso.
+    match response(args, input) {
+        Ok(message) => {
+            if writeln!(output, "{message}").and_then(|_| output.flush()).is_err() {
+                let _ = writeln!(errors, "não foi possível escrever a resposta");
+                return 1;
+            }
+            0
         }
-        Err(error) => {
-            eprintln!("{error}");
-            ExitCode::from(2)
+        Err(CliError::Invalid(message)) => {
+            let _ = writeln!(errors, "{message}");
+            2
+        }
+        Err(CliError::Read) => {
+            let _ = writeln!(errors, "não foi possível ler a entrada");
+            1
         }
     }
 }
 
-fn check_manifest(version: &str) -> ExitCode {
-    // Recusar versões desconhecidas antes de bloquear a leitura de stdin.
-    if version != biolab_core::SCHEMA_VERSION {
-        eprintln!("versão de contrato não suportada");
-        return ExitCode::from(2);
-    }
-
-    // Ler apenas até ao limite mais um byte, suficiente para detetar excesso.
-    let mut input = Vec::new();
-    let mut reader = io::stdin().lock().take((MAX_MANIFEST_BYTES + 1) as u64);
-    if reader.read_to_end(&mut input).is_err() {
-        eprintln!("não foi possível ler o manifesto");
-        return ExitCode::from(2);
-    }
-
-    match parse_manifest(version, &input) {
-        Ok(references) => {
-            println!(
-                "{{\"schema_version\":1,\"format_valid\":true,\"reference_count\":{},\"content_verified\":false,\"review_verified\":false}}",
-                references.len()
-            );
-            ExitCode::SUCCESS
-        }
-        Err(error) => {
-            eprintln!("{error}");
-            ExitCode::from(2)
-        }
-    }
+fn main() -> ExitCode {
+    ExitCode::from(run(
+        env::args_os().skip(1),
+        &mut io::stdin().lock(),
+        &mut io::stdout().lock(),
+        &mut io::stderr().lock(),
+    ))
 }
 
-fn compare_manifests(version: &str) -> ExitCode {
-    if version != biolab_core::SCHEMA_VERSION {
-        eprintln!("versão de contrato não suportada");
-        return ExitCode::from(2);
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const DIGEST: &str = "abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789";
+
+    fn args(values: &[&str]) -> impl Iterator<Item = OsString> {
+        values.iter().map(OsString::from).collect::<Vec<_>>().into_iter()
     }
 
-    // O limite inclui as duas secções e o separador, sem normalizar os dados recebidos.
-    let mut input = Vec::new();
-    let mut reader = io::stdin().lock().take((MAX_COMPARISON_BYTES + 1) as u64);
-    if reader.read_to_end(&mut input).is_err() {
-        eprintln!("não foi possível ler a comparação");
-        return ExitCode::from(2);
+    struct FailingReader;
+
+    impl Read for FailingReader {
+        fn read(&mut self, _: &mut [u8]) -> io::Result<usize> {
+            Err(io::Error::other("fixture de falha de leitura"))
+        }
     }
 
-    match compare_document(version, &input) {
-        Ok(result) => {
-            println!(
-                "{{\"schema_version\":1,\"format_valid\":true,\"added\":{},\"removed\":{},\"changed\":{},\"unchanged\":{},\"content_verified\":false,\"review_verified\":false}}",
-                result.added, result.removed, result.changed, result.unchanged
+    struct FailingWriter {
+        fail_on_flush: bool,
+    }
+
+    impl Write for FailingWriter {
+        fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+            if self.fail_on_flush {
+                Ok(bytes.len())
+            } else {
+                Err(io::Error::other("fixture de falha de escrita"))
+            }
+        }
+
+        fn flush(&mut self) -> io::Result<()> {
+            Err(io::Error::other("fixture de falha de flush"))
+        }
+    }
+
+    #[test]
+    fn read_failure_never_reports_success() {
+        let mut output = Vec::new();
+        let mut errors = Vec::new();
+        let code = run(
+            args(&["check-manifest", "1"]),
+            &mut FailingReader,
+            &mut output,
+            &mut errors,
+        );
+        assert_eq!(code, 1);
+        assert!(output.is_empty());
+        assert!(!errors.is_empty());
+    }
+
+    #[test]
+    fn invalid_arguments_do_not_read_input() {
+        for values in [
+            vec!["check-manifest", "2"],
+            vec!["compare-manifests", "1", "extra"],
+            vec!["check-reference", "1", "id"],
+        ] {
+            let mut output = Vec::new();
+            let code = run(
+                args(&values),
+                &mut FailingReader,
+                &mut output,
+                &mut Vec::new(),
             );
-            ExitCode::SUCCESS
+            assert_eq!(code, 2);
+            assert!(output.is_empty());
         }
-        Err(error) => {
-            eprintln!("{error}");
-            ExitCode::from(2)
+    }
+
+    #[test]
+    fn output_failure_never_reports_success() {
+        for fail_on_flush in [false, true] {
+            let mut errors = Vec::new();
+            let code = run(
+                args(&["check-reference", "1", "fixture", DIGEST]),
+                &mut io::empty(),
+                &mut FailingWriter { fail_on_flush },
+                &mut errors,
+            );
+            assert_eq!(code, 1);
+            assert!(!errors.is_empty());
         }
+    }
+
+    #[test]
+    fn diagnostic_failure_preserves_exit_code() {
+        let code = run(
+            args(&["check-reference"]),
+            &mut io::empty(),
+            &mut Vec::new(),
+            &mut FailingWriter { fail_on_flush: false },
+        );
+        assert_eq!(code, 2);
+    }
+
+    #[test]
+    fn bounded_read_leaves_excess_unconsumed() {
+        let data = [b'x'; 32];
+        let mut input = data.as_slice();
+        assert_eq!(read_bounded(&mut input, 8).unwrap().len(), 9);
+        assert_eq!(input.len(), 23);
     }
 }

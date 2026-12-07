@@ -15,7 +15,7 @@ Protótipo isolado da F02.1 para comparar a viabilidade de um núcleo Rust míni
 cargo run --locked --offline -- check-reference 1 fixture-1 abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789
 ```
 
-Uma referência com formato válido devolve código 0 e um objeto JSON com `format_valid: true`, `content_verified: false` e `review_verified: false`. Entrada inválida devolve código 2 e diagnóstico no stderr. Não lê ficheiros, não acede à rede nem interpreta comandos externos.
+Uma referência com formato válido devolve código 0 e um objeto JSON com `format_valid: true`, `content_verified: false` e `review_verified: false`. Entrada inválida devolve código 2 e diagnóstico no stderr. Uma falha de transporte na leitura, escrita ou flush devolve código 1. Em caso de falha de escrita, podem existir bytes parciais no destino; consumir a resposta apenas se o código de saída for 0. Não lê ficheiros, não acede à rede nem interpreta comandos externos.
 
 ## Manifestos de referências (v1)
 
@@ -35,4 +35,4 @@ cargo build --locked --offline
 cargo test --locked --offline
 ```
 
-CI do contrato inicial, commit a2a2b4de9585769a371d6cd59fd639ffe18091aa: [47918923270](https://github.com/croquete1/BioLab-Workbench/actions/runs/47918923270), quatro jobs aprovados, incluindo fmt, Clippy, build e testes Rust em Windows e Ubuntu. O ambiente desta sessão não disponibiliza cargo/rustc; a validação de manifestos passou nos quatro jobs do [run 47919950241](https://github.com/croquete1/BioLab-Workbench/actions/runs/47919950241), commit e72ff4d. A comparação de manifestos aguarda CI do novo SHA (validação local NOT_RUN). F02.1 permanece aberta: faltam contrato de adaptador, integração do inventário, decisão arquitetural, gates anteriores, revisão independente e validação pós-merge.
+CI do contrato inicial, commit a2a2b4de9585769a371d6cd59fd639ffe18091aa: [47918923270](https://github.com/croquete1/BioLab-Workbench/actions/runs/47918923270), quatro jobs aprovados, incluindo fmt, Clippy, build e testes Rust em Windows e Ubuntu. O ambiente desta sessão não disponibiliza cargo/rustc; a validação de manifestos passou nos quatro jobs do [run 47919950241](https://github.com/croquete1/BioLab-Workbench/actions/runs/47919950241), commit e72ff4d. A comparação de manifestos passou nos quatro jobs do [run 47920888496](https://github.com/croquete1/BioLab-Workbench/actions/runs/47920888496), commit 483eaf5. A consolidação do tratamento de I/O e os cinco testes adicionais aguardam CI do novo SHA (validação local NOT_RUN). F02.1 permanece aberta: faltam contrato de adaptador, integração do inventário, decisão arquitetural, gates anteriores, revisão independente e validação pós-merge.
