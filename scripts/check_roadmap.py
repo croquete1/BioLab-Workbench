@@ -1,5 +1,6 @@
 """Valida a estrutura do roadmap e a ancestralidade Git das evidências."""
 import argparse
+import os
 from pathlib import Path
 import re
 import subprocess
@@ -43,16 +44,29 @@ def validate(text, verify_evidence=None):
 
 
 def git_evidence_verifier(root, main_ref='refs/remotes/origin/main'):
-    # Fixar o SHA da main uma vez e ignorar refs de substituição, que podem alterar o grafo aparente.
+    # Não herdar variáveis que possam trocar o repositório, objetos, refs ou grafo.
+    # A configuração e os ficheiros do checkout continuam a exigir confiança local.
+    env = {key: value for key, value in os.environ.items()
+           if not key.upper().startswith('GIT_')}
+    env.update(GIT_GRAFT_FILE=os.devnull, GIT_NO_LAZY_FETCH='1',
+               GIT_TERMINAL_PROMPT='0')
+
     def git(*args):
         try:
             return subprocess.run(
                 ['git', '--no-replace-objects', '-C', str(root), *args],
-                capture_output=True, text=True, timeout=15, check=False,
+                capture_output=True, text=True, encoding='utf-8', timeout=15,
+                check=False, env=env,
             )
-        except (OSError, subprocess.TimeoutExpired) as exc:
+        except (OSError, UnicodeError, subprocess.TimeoutExpired) as exc:
             raise ValueError('Não foi possível verificar o histórico Git.') from exc
 
+    # Impedir a descoberta acidental de um repositório pai.
+    location = git('rev-parse', '--is-inside-work-tree', '--show-prefix')
+    if location.returncode or location.stdout.splitlines() != ['true', '']:
+        raise ValueError('A raiz indicada não corresponde à raiz de um checkout Git.')
+
+    # Fixar o SHA da main uma vez; refs de substituição e grafts não influenciam o grafo.
     tip = git('rev-parse', '--verify', '--end-of-options', main_ref + '^{commit}')
     if tip.returncode or not re.fullmatch(r'[0-9a-f]{40}', tip.stdout.strip()):
         raise ValueError('Referência da main indisponível ou inválida.')

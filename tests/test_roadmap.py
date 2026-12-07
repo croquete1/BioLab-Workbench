@@ -1,7 +1,9 @@
+import os
 import subprocess
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 from scripts.check_roadmap import git_evidence_verifier, validate
 
 
@@ -127,6 +129,49 @@ class GitEvidenceTests(unittest.TestCase):
             validate(self.roadmap(self.unmerged_sha), git_evidence_verifier(self.root))
         self.assertEqual(validate(self.roadmap(self.main_sha),
                                   git_evidence_verifier(self.root)), (1, 39))
+
+    def test_inherited_git_dir_cannot_redirect_repository(self):
+        other = self.root / 'other'
+        other.mkdir()
+        self.git('-C', str(other), 'init', '-q')
+        self.git('-C', str(other), 'config', 'user.name', 'Fixture')
+        self.git('-C', str(other), 'config', 'user.email', 'fixture@example.invalid')
+        self.git('-C', str(other), 'config', 'commit.gpgsign', 'false')
+        self.git('-C', str(other), 'commit', '--allow-empty', '-qm', 'other evidence')
+        foreign_sha = self.git('-C', str(other), 'rev-parse', 'HEAD')
+        self.git('-C', str(other), 'update-ref', 'refs/remotes/origin/main', foreign_sha)
+        with patch.dict(os.environ, {'GIT_DIR': str(other / '.git'),
+                                     'GIT_WORK_TREE': str(other)}):
+            verifier = git_evidence_verifier(self.root)
+            self.assertEqual(validate(self.roadmap(self.main_sha), verifier), (1, 39))
+            with self.assertRaises(ValueError):
+                validate(self.roadmap(foreign_sha), verifier)
+
+    def test_graft_file_cannot_authorize_unrelated_commit(self):
+        unrelated = self.git('commit-tree', 'HEAD^{tree}', '-m', 'independent fixture')
+        graft = self.root / '.git' / 'info' / 'grafts'
+        graft.parent.mkdir(exist_ok=True)
+        graft.write_text(f'{self.main_sha} {unrelated}\n', encoding='ascii')
+        verifier = git_evidence_verifier(self.root)
+        with self.assertRaises(ValueError):
+            validate(self.roadmap(unrelated), verifier)
+        self.assertEqual(validate(self.roadmap(self.main_sha), verifier), (1, 39))
+
+    def test_inherited_graft_path_is_ignored(self):
+        unrelated = self.git('commit-tree', 'HEAD^{tree}', '-m', 'independent fixture')
+        graft = self.root / 'custom-graft'
+        graft.write_text(f'{self.main_sha} {unrelated}\n', encoding='ascii')
+        with patch.dict(os.environ, {'GIT_GRAFT_FILE': str(graft)}):
+            verifier = git_evidence_verifier(self.root)
+            with self.assertRaises(ValueError):
+                validate(self.roadmap(unrelated), verifier)
+            self.assertEqual(validate(self.roadmap(self.main_sha), verifier), (1, 39))
+
+    def test_parent_repository_discovery_rejected(self):
+        child = self.root / 'nested'
+        child.mkdir()
+        with self.assertRaises(ValueError):
+            git_evidence_verifier(child)
 
     def test_duplicate_reference_rejected(self):
         text = self.roadmap(self.main_sha).replace(
