@@ -33,7 +33,12 @@
 - Não assinalar critérios parcialmente cumpridos. Atualizar contagens, evidências e próximo passo concreto em docs/STATUS.md; referenciar ADRs e PRs. Não confundir infraestrutura preparada com funcionalidade validada.
 
 ## Recursos, armazenamento e manutenção
-- Medir CPU/GPU/RAM/VRAM, tempo e disco antes de otimizar; referência inicial: RTX 4070 Laptop 8 GB e 32 GB RAM. Respeitar limites de temperatura e memória, sem saturação obrigatória.
+- Aproveitar a capacidade computacional efetivamente disponível em cada máquina, com consentimento explícito. Maximizar trabalho válido por unidade de tempo/energia, não percentagens de utilização artificial. Nunca reduzir precisão, gates científicos ou segurança.
+- Detetar CPU, núcleos físicos/lógicos, GPU integrada/dedicada, driver, VRAM, RAM, disco e telemetria disponível. Confirmar capacidades com cargas sintéticas sem conteúdo biológico; não inferir compatibilidade pelo nome do hardware.
+- Avaliar CUDA para NVIDIA, ROCm/HIP para AMD e SYCL/oneAPI para Intel conforme suporte efetivo do motor e SO. Fallback CPU quando válido; reportar indisponibilidade, não exigir NVIDIA nem instalar drivers sem autorização.
+- Perfis económico, equilibrado (por defeito), desempenho máximo (opt-in), personalizado e pausa. Limites de CPU, RAM, VRAM, temperatura/potência quando disponíveis, prioridade, bateria e atividade do utilizador. Não alterar clocks, tensão ou proteções. Telemetria ausente: limites conservadores; reduzir carga/parar em caso de falha.
+- Reservas atómicas por dispositivo, backpressure, cancelamento e recuperação. Preservar responsividade, evitar oversubscription, swapping e OOM. Multi-GPU local opcional; não presumir soma automática da VRAM.
+- Medir desempenho, energia quando disponível, consumo de memória e disco; comparar baseline e equivalência numérica em testes sintéticos. Referência: Core Ultra 9 185H, RTX 4070 Laptop 8 GB, Intel Arc e 32 GB RAM. Inventário e contrato de recursos cedo na F02, otimização final na F09; F11 continua condicionada à F10.
 - Downloads de modelos/datasets apenas após gate de licença, capacidade e autorização. Caches com quotas e retenção; temporários exclusivos por tarefa. Limpar automaticamente artefactos descartáveis próprios em sucesso, erro e cancelamento.
 - Preservar dados do utilizador, evidências necessárias e trabalho concorrente; nunca eliminar diretórios externos ou trabalho não identificado. Sem modelos, datasets, chaves, logs sensíveis ou ficheiros grandes no Git.
 - Documentação e comentários em PT-PT quando adequado; commits claros e pequenos. Manter inventário de upstreams, decisões e registo de aprendizagem atualizado.
