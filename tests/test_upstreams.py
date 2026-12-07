@@ -1,12 +1,12 @@
 import unittest
 from pathlib import Path
-from scripts.check_upstreams import HEADER, REPOS, TABLE_HEADER, validate
+from scripts.check_upstreams import EXPECTED_SHAS, HEADER, REPOS, TABLE_HEADER, validate
 
 
 def fixture():
     rows = [HEADER, '', TABLE_HEADER, '|---|---|---|']
     for name, repo in REPOS.items():
-        sha = 'a' * 40
+        sha = EXPECTED_SHAS[name]
         path = {'RDKit': 'license.txt', 'GROMACS': 'COPYING',
                 'OpenMM': 'docs-source/licenses/Licenses.txt'}.get(name, 'LICENSE')
         label = {'DeepMol': 'BSD-2-Clause', 'Mol*': 'MIT',
@@ -38,7 +38,20 @@ class UpstreamTests(unittest.TestCase):
 
     def test_mismatched_sha(self):
         with self.assertRaises(ValueError):
-            validate(fixture().replace('/blob/' + 'a' * 40, '/blob/' + 'b' * 40, 1))
+            validate(fixture().replace('/blob/' + EXPECTED_SHAS['DrugClaw'], '/blob/' + 'b' * 40, 1))
+
+    def test_coordinated_sha_change_rejected_for_every_candidate(self):
+        # Alterar a coluna e a ligação em conjunto não autoriza uma nova fotografia.
+        for name, sha in EXPECTED_SHAS.items():
+            with self.subTest(candidate=name), self.assertRaises(ValueError):
+                validate(fixture().replace(sha, 'b' * 40))
+
+    def test_swapped_reviewed_commits_rejected(self):
+        first = EXPECTED_SHAS['DrugClaw']
+        second = EXPECTED_SHAS['ToolUniverse']
+        data = fixture().replace(first, 'z' * 40).replace(second, first)
+        with self.assertRaises(ValueError):
+            validate(data.replace('z' * 40, second))
 
     def test_wrong_repository(self):
         with self.assertRaises(ValueError):
@@ -46,7 +59,7 @@ class UpstreamTests(unittest.TestCase):
 
     def test_floating_source(self):
         with self.assertRaises(ValueError):
-            validate(fixture().replace('/blob/' + 'a' * 40, '/blob/main', 1))
+            validate(fixture().replace('/blob/' + EXPECTED_SHAS['DrugClaw'], '/blob/main', 1))
 
     def test_unknown_candidate(self):
         with self.assertRaises(ValueError):

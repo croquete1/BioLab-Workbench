@@ -40,6 +40,8 @@ Consolidada da issue [#7](https://github.com/croquete1/BioLab-Workbench/issues/7
 | MedGemma (código) | `311b0458271d1b632995b1167ac7475741ed8415` | [Apache-2.0](https://github.com/Google-Health/medgemma/blob/311b0458271d1b632995b1167ac7475741ed8415/LICENSE); não abrange automaticamente pesos |
 | TDC (código) | `c310c35f27e3f506411018ac43d97b8ba23ca652` | [MIT](https://github.com/mims-harvard/TDC/blob/c310c35f27e3f506411018ac43d97b8ba23ca652/LICENSE); não abrange automaticamente datasets |
 
+O validador local fixa também os onze SHAs observados nesta fotografia. Alterar simultaneamente a coluna e a ligação não é suficiente para atualizar uma referência: uma nova fotografia exige revisão documental explícita e atualização coordenada dos valores fixados. A verificação local não confirma existência remota, validade jurídica ou direitos de utilização.
+
 ### Pendências da F01.1
 - Confirmar avisos e licenças de componentes e dependências efetivamente selecionados, termos de dados/pesos e direitos de redistribuição.
 - Revisão humana de segurança e âmbito autorizado antes de qualquer integração ou execução.

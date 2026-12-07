@@ -1,4 +1,4 @@
-"""Check the internal consistency of the documentary provenance snapshot."""
+"""Verifica a coerência da fotografia documental de proveniência fixada."""
 from pathlib import Path
 import re
 
@@ -16,14 +16,29 @@ REPOS = {
     'MedGemma (código)': 'Google-Health/medgemma',
     'TDC (código)': 'mims-harvard/TDC',
 }
-# Reviewed document paths for this snapshot, not an assertion of legal validity.
+# Fixar os commits observados; uma atualização exige revisão da fotografia e dos pins.
+EXPECTED_SHAS = {
+    'DrugClaw': '960a6e0e5935533099dcd1774f6d1280e7d59d55',
+    'ToolUniverse': '60296045c6cee8e72c899e7b727e2f153847c6fa',
+    'Biomni': '77488682d7f687486742a19f5177a1ea37cfb698',
+    'DeepMol': '6aeeb4047e15219c981b56f217167dc04abb8ca8',
+    'Mol*': 'a1748dced5c8643b5d4f22285d1543de0ba35408',
+    'RDKit': '1566c608bf27b20629b3f5c3c6390c5ae247c12d',
+    'GROMACS': '05a553da8ab70cec2657bb669adbc3927ba42d64',
+    'OpenMM': '62e7bb9d171a8aad2934d08c6fa0e73e99edf6a4',
+    'AutoDock Vina (forlilab)': 'bb64e5e26b520569a86360d69248069b5e665b3f',
+    'MedGemma (código)': '311b0458271d1b632995b1167ac7475741ed8415',
+    'TDC (código)': 'c310c35f27e3f506411018ac43d97b8ba23ca652',
+}
+
+# Caminhos observados nesta fotografia, sem afirmar validade jurídica.
 LICENSE_PATHS = {name: 'LICENSE' for name in REPOS}
 LICENSE_PATHS.update({
     'RDKit': 'license.txt',
     'GROMACS': 'COPYING',
     'OpenMM': 'docs-source/licenses/Licenses.txt',
 })
-# The reviewed snapshot distinguishes code licences from resource rights.
+# Distinguir licenças de código dos direitos de utilização de recursos.
 LICENSE_LABELS = {name: 'Apache-2.0' for name in REPOS}
 LICENSE_LABELS.update({
     'DeepMol': 'BSD-2-Clause',
@@ -68,7 +83,8 @@ def validate(text):
         if name not in REPOS or name in seen or not link:
             raise ValueError('Entrada desconhecida, duplicada ou sem fonte fixa.')
         label, repository, linked_sha, path, caveat = link.groups()
-        if repository != REPOS[name] or linked_sha != sha or path != LICENSE_PATHS[name]:
+        if (repository != REPOS[name] or sha != EXPECTED_SHAS[name]
+                or linked_sha != sha or path != LICENSE_PATHS[name]):
             raise ValueError('A fonte não corresponde ao repositório, SHA e documento de licença esperados.')
         if label != LICENSE_LABELS[name] or (caveat or '') != LICENSE_CAVEATS.get(name, ''):
             raise ValueError('Licença ou ressalva divergente da fotografia revista.')
