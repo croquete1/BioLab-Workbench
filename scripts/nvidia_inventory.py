@@ -1,0 +1,100 @@
+"""Consulta opcional de inventário NVIDIA, sem iniciar cargas de cálculo."""
+import argparse
+import csv
+import io
+import json
+from pathlib import Path
+import platform
+import re
+import subprocess
+
+MAX_OUTPUT = 65536
+MAX_DEVICES = 256
+MAX_MIB = ((1 << 64) - 1) // (1024 ** 2)
+QUERY = ('--query-gpu=pci.bus_id,memory.total,driver_version',
+         '--format=csv,noheader,nounits')
+
+
+def result(status, devices=None):
+    return {'schema_version': 1, 'source': 'nvidia-smi', 'status': status,
+            'devices': [] if devices is None else devices,
+            'compute_capabilities_verified': False}
+
+
+def parse_inventory(payload):
+    """Interpreta valores reportados pelo driver, sem estimar memória utilizável."""
+    if len(payload) > MAX_OUTPUT:
+        raise ValueError('resposta demasiado extensa')
+    devices = []
+    seen = set()
+    partial = False
+    try:
+        rows = csv.reader(io.StringIO(payload.decode('ascii')), strict=True)
+        for row in rows:
+            if len(row) != 3 or len(devices) >= MAX_DEVICES:
+                raise ValueError('registo NVIDIA inválido')
+            address, memory, driver = (field.strip() for field in row)
+            match = re.fullmatch(r'([0-9a-fA-F]{4}|[0-9a-fA-F]{8}):([0-9a-fA-F]{2}):([0-9a-fA-F]{2})\.([0-7])', address)
+            if not match or int(match[3], 16) > 31:
+                raise ValueError('endereço PCI inválido')
+            address = f'{int(match[1], 16):08x}:{match[2].lower()}:{match[3].lower()}.{match[4]}'
+            if address in seen:
+                raise ValueError('endereço PCI duplicado')
+            seen.add(address)
+            if memory in ('N/A', '[N/A]'):
+                total = None
+                partial = True
+            elif re.fullmatch(r'[0-9]{1,20}', memory) and 0 < int(memory) <= MAX_MIB:
+                total = int(memory) * 1024 ** 2
+            else:
+                raise ValueError('memória NVIDIA inválida')
+            if driver in ('N/A', '[N/A]'):
+                driver = None
+                partial = True
+            elif not re.fullmatch(r'[0-9]+(?:\.[0-9]+){1,5}', driver) or len(driver) > 64:
+                raise ValueError('versão de driver inválida')
+            devices.append({'pci_address': address, 'vram_total_bytes': total,
+                            'driver_version': driver})
+    except (csv.Error, UnicodeError) as error:
+        raise ValueError('resposta NVIDIA inválida') from error
+    return result('partial' if partial else 'observed', devices)
+
+
+def system_executable(system):
+    # Não procurar executáveis no PATH nem aceitar comandos fornecidos pelo utilizador.
+    if system == 'Linux':
+        return Path('/usr/bin/nvidia-smi')
+    if system == 'Windows':
+        if __package__:
+            from .graphics_inventory import windows_system_directory
+        else:
+            from graphics_inventory import windows_system_directory
+        return windows_system_directory() / 'nvidia-smi.exe'
+    return None
+
+
+def inventory():
+    try:
+        executable = system_executable(platform.system())
+        if executable is None:
+            return result('unsupported')
+        if not executable.is_absolute() or not executable.is_file():
+            return result('unavailable')
+        # Consulta fixa de leitura; sem shell, sem instalação e sem alterar configurações.
+        process = subprocess.run([str(executable), *QUERY], cwd=executable.parent,
+                                 capture_output=True, timeout=10, check=True, shell=False)
+        return parse_inventory(process.stdout)
+    except (OSError, AttributeError, subprocess.SubprocessError):
+        return result('unavailable')
+    except ValueError:
+        return result('invalid')
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.parse_args()
+    print(json.dumps(inventory(), indent=2, sort_keys=True))
+
+
+if __name__ == '__main__':
+    main()

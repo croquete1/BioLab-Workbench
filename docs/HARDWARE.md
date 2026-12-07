@@ -5,6 +5,7 @@ Ferramenta auxiliar de validação, sem dependências externas. Não substitui o
 ## Executar
 - `python scripts/hardware_inventory.py`
 - `python -m unittest discover -s tests -v`
+- Opcional NVIDIA: `python scripts/nvidia_inventory.py` (não é invocado pelo inventário principal).
 
 O JSON versionado inclui SO, arquitetura, CPUs lógicas reportadas, contagem observável ao processo e respetiva fonte, memória física em bytes e dispositivos PCI de visualização em Linux. A versão 2 distingue dispositivos PCI idênticos pelo endereço local e inclui o nome do driver quando observável. Não recolhe números de série, não escreve ficheiros, não executa cargas, não acede à rede nem instala drivers.
 
@@ -22,6 +23,9 @@ A versão 6 acrescenta a topologia Windows em processos de 64 bits: consulta Get
 
 Referências: https://learn.microsoft.com/en-us/windows/win32/api/sysinfoapi/nf-sysinfoapi-getlogicalprocessorinformationex e https://learn.microsoft.com/en-us/windows/win32/api/winnt/ns-winnt-processor_relationship.
 
+## Consulta NVIDIA opcional
+O comando separado de esquema 1 lê endereço PCI, memória total reportada em MiB (convertida para bytes) e versão do driver através de uma consulta fixa a nvidia-smi. Apenas procura o executável em /usr/bin no Linux e no diretório de sistema obtido pela API Windows. Instalações noutros caminhos ficam indisponíveis; não há pesquisa no PATH, instalação automática ou comandos fornecidos pelo operador. Timeout de 10 s; valida a resposta capturada (64 KiB, até 256 dispositivos), endereços e duplicados, valores numéricos e campos N/A. O limite de resposta é aplicado após a captura, não constitui limite de memória do processo. O endereço PCI é local à observação e não é identidade persistente. O módulo não confirma memória utilizável, CUDA, disponibilidade de recursos ou capacidade de cálculo. Referência: https://docs.nvidia.com/deploy/nvidia-smi/
+
 ## Validação
 - v3 (`8bead7d`): CI Windows e Ubuntu aprovado, [run 47912772952](https://github.com/croquete1/BioLab-Workbench/actions/runs/47912772952).
 - v4 (`9677096`): [run 47913844081](https://github.com/croquete1/BioLab-Workbench/actions/runs/47913844081), Ubuntu aprovado; Windows falhou exclusivamente porque a fixture Linux criava um nome PCI com dois pontos (WinError 123). O teste da consulta CIM real e o teste de memória Windows passaram.
@@ -29,6 +33,8 @@ Referências: https://learn.microsoft.com/en-us/windows/win32/api/sysinfoapi/nf-
 
 - v5: Linux Python 3.13.5, 12/12 testes focados do novo módulo PASS, incluindo leitura real do sysfs. CI [47916107580](https://github.com/croquete1/BioLab-Workbench/actions/runs/47916107580) aprovado em Windows/Ubuntu; não há prova da topologia do portátil do utilizador.
 
-- v6: Linux Python 3.13.5, 11 testes focados aprovados, 1 omitido (API real Windows); os blobs do novo módulo e respetivos testes foram confirmados. CI integrado e chamada real Windows pendentes. Não fechar F02.1/F09.1.
+- v6: Linux Python 3.13.5, 11 testes focados aprovados, 1 omitido (API real Windows); os blobs do novo módulo e respetivos testes foram confirmados. CI integrado [47917001000](https://github.com/croquete1/BioLab-Workbench/actions/runs/47917001000) aprovado em Windows/Ubuntu. Não fechar F02.1/F09.1.
+
+- NVIDIA: Linux Python 3.13.5, 11/11 testes focados PASS. Execução real sem nvidia-smi devolveu unavailable. Sem GPU física verificada; CI do novo SHA pendente.
 
 GPU física, VRAM física e capacidade de cálculo não verificadas. Refs #9, F02.1/F09.1 parciais. Nenhum critério encerrado.
