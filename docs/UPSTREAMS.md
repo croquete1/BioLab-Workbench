@@ -47,3 +47,19 @@ O validador local fixa também os onze SHAs observados nesta fotografia. Alterar
 - Confirmar avisos e licenças de componentes e dependências efetivamente selecionados, termos de dados/pesos e direitos de redistribuição.
 - Revisão humana de segurança e âmbito autorizado antes de qualquer integração ou execução.
 - A fotografia não constitui aprovação de versões, validação funcional ou fecho de critério.
+
+## Auditoria estática dos manifestos — evidência consolidada
+
+Registo originalmente publicado na [issue #7, comentário 7493479574](https://github.com/croquete1/BioLab-Workbench/issues/7#issuecomment-7493479574). A tabela consolida essa inspeção anterior dos manifestos nos commits fixados; não representa uma nova auditoria, aprovação de dependências ou execução.
+
+| Candidato | Manifesto observado | Observação de engenharia | Decisão provisória |
+|---|---|---|---|
+| DrugClaw | [Cargo.toml](https://github.com/DrugClaw/DrugClaw/blob/960a6e0e5935533099dcd1774f6d1280e7d59d55/Cargo.toml) | O binário raiz inclui clientes Telegram, Discord e Matrix, além de rede e serviços, mesmo com features por defeito vazias. | Não adotar o runtime integral por conveniência. |
+| ToolUniverse | [pyproject.toml](https://github.com/mims-harvard/ToolUniverse/blob/60296045c6cee8e72c899e7b727e2f153847c6fa/pyproject.toml) | Python >=3.10; dependências de rede e bibliotecas nativas na base, extras com condições distintas. | Não presumir instalação leve, funcionamento offline ou custo zero. |
+| Biomni | [pyproject.toml](https://github.com/snap-stanford/Biomni/blob/77488682d7f687486742a19f5177a1ea37cfb698/pyproject.toml) | Python >=3.11; dependências incluem LangChain, Pydantic e dotenv. | Não presumir independência de fornecedores ou dados externos; não executar agentes. |
+| DeepMol | [setup.cfg](https://github.com/BioSystemsUM/DeepMol/blob/6aeeb4047e15219c981b56f217167dc04abb8ca8/setup.cfg), [setup.py](https://github.com/BioSystemsUM/DeepMol/blob/6aeeb4047e15219c981b56f217167dc04abb8ca8/setup.py) | Python >=3.10; dependências nativas e referência Git não fixada nos metadados. | Não aprovar referências móveis nem assumir que a referência é utilizada na instalação. |
+| Mol* | [package.json](https://github.com/molstar/molstar/blob/a1748dced5c8643b5d4f22285d1543de0ba35408/package.json) | Manifesto raiz privado, Node >=22.13.0. | Distinguir requisitos de desenvolvimento dos artefactos distribuídos. |
+
+Os restantes seis candidatos têm fotografia de proveniência documental, mas não a mesma prova de inspeção de manifestos neste registo. Não extrapolar esta tabela para requisitos transitivos, CVEs, licenças de componentes, compatibilidade ou custos efetivos.
+
+A hipótese preferencial de engenharia continua a ser um núcleo próprio mínimo, sem importar runtime de terceiros. O protótipo Rust atual valida exclusivamente metadados; não decide a F01.3, não substitui a avaliação de segurança nem autoriza qualquer integração científica. F01.1–F01.3 permanecem abertas.

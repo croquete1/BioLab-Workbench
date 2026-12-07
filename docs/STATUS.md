@@ -2,29 +2,50 @@
 
 2026-12-07 — BioLab Workbench.
 
-## Estado oficial
-- Main: `d03a5aa805b4c2376bdce5a9e1463ccf7e5a203c`. 0/39 critérios encerrados; 0/13 fases encerradas.
-- Nome, proprietário e visibilidade confirmados. Aprovação da licença Apache-2.0 original, responsabilidades e proteção da main ainda por confirmar.
+## Estado oficial na main
+- Main observada: `d03a5aa805b4c2376bdce5a9e1463ccf7e5a203c`.
+- **0/39 critérios e 0/13 fases encerrados.**
+- Nome, proprietário e visibilidade confirmados. Aprovação da licença original Apache-2.0, responsabilidades e proteção da main por confirmar.
 - Nenhum upstream, motor científico, modelo, dataset ou interface 3D integrado. Não antecipar execução nem reduzir gates.
 
-## Lotes e evidência anterior à consolidação
+## Candidatas e evidência executada
 
-| Lote | HEAD observado | CI | Âmbito |
+| PR | HEAD validado antes deste lote documental | CI observado | Resultado |
 |---|---|---|---|
-| #4 | `f6718e377e59a1f02749cc4d8581e1e2136922db` | [47903902190](https://github.com/croquete1/BioLab-Workbench/actions/runs/47903902190) PASS Windows/Ubuntu | Fundação, roadmap 0.2, governação, engenharia e fotografia documental |
-| #8 | `77b22a713a7656437d22cfc10cb2f9144237dfb1` | [47907925817](https://github.com/croquete1/BioLab-Workbench/actions/runs/47907925817) PASS Windows/Ubuntu | Coerência interna de 11 referências de proveniência |
-| #10 | `4296d3b8b100d62aae0675a9bad132bf2f91eae9` | [47917776701](https://github.com/croquete1/BioLab-Workbench/actions/runs/47917776701) PASS Windows/Ubuntu | Diagnóstico de hardware sem cargas |
-| #12 | `1e249c9b5d424acdf91e3de535f396baa6814875` | [47921806448](https://github.com/croquete1/BioLab-Workbench/actions/runs/47921806448) PASS 4 jobs | Contrato Rust de metadados, 40 testes por SO |
+| #4 | `e05040dc1064bf206964e7d5d9d91f4307e279d0` | [47926104970](https://github.com/croquete1/BioLab-Workbench/actions/runs/47926104970) | 20 testes aprovados por SO; 2/2 jobs |
+| #12 | `6f955e3721d1b076de6e4178a79b6d924714bb15` | [47933602714](https://github.com/croquete1/BioLab-Workbench/actions/runs/47933602714) | Ubuntu: 132 Python + 40 Rust; Windows: 131 Python + 40 Rust; 2/3 exclusões Python, respetivamente; 4/4 jobs |
 
-A fundação #4 foi atualizada no commit `4443626e86a6b16caf5904493d11317a68c0e459`: rejeição de marcadores de evidência duplicados, incluindo malformados, e verificação de ancestralidade sem refs Git de substituição. CI [47925137798](https://github.com/croquete1/BioLab-Workbench/actions/runs/47925137798) aprovado. A candidata reconciliada d2fd088 passou no [run 47925346261](https://github.com/croquete1/BioLab-Workbench/actions/runs/47925346261). A fundação atualizada no commit `e05040dc1064bf206964e7d5d9d91f4307e279d0` isola variáveis Git herdadas, ignora grafts e exige a raiz de um checkout; inclui quatro testes adicionais. As provas anteriores não substituem o CI do novo SHA.
+Este lote consolida documentação e não modifica os ficheiros de código, testes ou workflow. As evidências acima são dos SHAs indicados, não do novo commit documental. O resultado do novo SHA deve ser registado na PR, evitando um ciclo de commits apenas para anotar o próprio CI.
 
-A candidata de integração #12 reúne os lotes #8, #10 e #12 sobre a mesma fundação #4, preservando os commits originais como pais. Os resultados anteriores não validam a candidata combinada. As PRs #8 e #10 foram encerradas administrativamente, sem merge ou eliminação de branches, após CI combinado [47922928629](https://github.com/croquete1/BioLab-Workbench/actions/runs/47922928629) aprovado no SHA c0da263 (Python 109/108 PASS, Rust 40 por SO). A #4 continua separada, pois é o gate de fundação.
+## Matriz de aceitação residual
 
-## Limites e próximos passos
-- F00: obter revisão independente e confirmar licença/responsabilidades/proteções, autorização aplicável e CI pós-merge.
-- F01.1: rever direitos, dependências, componentes e âmbito. A fotografia documental e o validador não constituem prova jurídica, funcional ou científica.
-- F02.1/F09.1: protótipos de metadados e inventário preparados; capacidades físicas e quotas não verificadas. Falta decisão arquitetural e restante aceitação. Nenhum critério fechado.
-- CI da fundação e05040d: [47926104970](https://github.com/croquete1/BioLab-Workbench/actions/runs/47926104970), 20 testes aprovados por SO. CI combinado c5f1f6c: [47926295680](https://github.com/croquete1/BioLab-Workbench/actions/runs/47926295680), quatro jobs aprovados, 115/114 testes Python e 40 Rust por SO. Novo lote: fixação dos 11 SHAs de proveniência e regressões contra alterações coordenadas; CI [47929505093](https://github.com/croquete1/BioLab-Workbench/actions/runs/47929505093) aprovado nos quatro jobs do commit 6c389d5. Novo lote de robustez: grupos CPU Linux disjuntos com armazenamento partilhado e leitura VRAM AMD limitada antes da análise; quatro regressões definidas. CI [47931483173](https://github.com/croquete1/BioLab-Workbench/actions/runs/47931483173) aprovado nos quatro jobs do commit 5345eba. Novo lote: captura limitada em memória para as duas consultas fixas de inventário gráfico, sem recolher stderr; sete regressões definidas. CI [47932509285](https://github.com/croquete1/BioLab-Workbench/actions/runs/47932509285) aprovado nos quatro jobs do commit cb252e1. Novo lote: limites de leitura dos atributos PCI e de /proc/meminfo, quatro regressões definidas; CI do novo SHA pendente. Revisão independente continua pendente. Não integrar na main sem os gates aplicáveis.
-- Registo histórico: CI de consolidação F00 no SHA 85b07834 falhou antes dos jobs (run 47900635123); repetição HTTP 403, causa não confirmada. CI posterior do SHA f6718e3 aprovado. Não confundir recuperação do CI com resolução de causa.
+| Critério | Prova existente | Falta para fechar |
+|---|---|---|
+| F00.1 | Repositório público, nome e proprietário confirmados | Aceitação da licença original e publicação da fundação conforme os gates |
+| F00.2 | Documentos de arquitetura, limites e governação preparados | Revisão independente, responsabilidades e processo de revisão confirmados |
+| F00.3 | Validador documental e regressões Git aprovados em CI | Proteção da main confirmada; integração autorizada e CI pós-merge |
+| F01.1 | 11 referências de proveniência fixadas; cinco manifestos inspecionados documentalmente na issue #7 | Revisão de dependências, direitos, componentes, riscos e âmbito; não tratar a fotografia como autorização |
+| F01.2/F01.3 | Protótipo próprio mínimo de metadados, sem dependências Rust externas | Gates anteriores, avaliação independente de segurança e decisão arquitetural; sem validação funcional de upstreams |
+| F02.1/F09.1 | CLI de metadados e inventário de hardware exclusivamente de leitura | Contratos e aceitação residual; inventário não comprova capacidade física nem quotas |
+| Restantes critérios | Sem evidência de conclusão na main | Manter abertos |
 
-Os validadores verificam formato/coerência e, no roadmap, ancestralidade Git; não comprovam mérito científico. A CLI Rust não verifica conteúdo, não aprova resultados e não executa adaptadores.
+## Ordem de integração e bloqueios
+1. Rever a #4 no HEAD validado; confirmar licença, responsabilidades e proteção da main. O Codex atingiu o limite de utilização no pedido anterior; não há revisão independente submetida nem resultado CodeRabbit confirmado. Não substituir revisão por autoaprovação nem ativar serviços pagos.
+2. Integrar a #4 apenas quando os gates estiverem satisfeitos e confirmar CI do SHA efetivamente integrado.
+3. Reconciliar a base da #12, rever os módulos consolidados, validar o novo HEAD e integrar somente após os gates aplicáveis.
+4. Atualizar a checklist a partir de evidência suficiente na main. Não fechar F01/F02/F09 com base em testes de formato ou diagnóstico.
+
+## Histórico de consolidação
+
+| Lote | HEAD original | CI individual |
+|---|---|---|
+| #4 | `f6718e377e59a1f02749cc4d8581e1e2136922db` | [47903902190](https://github.com/croquete1/BioLab-Workbench/actions/runs/47903902190) |
+| #8 | `77b22a713a7656437d22cfc10cb2f9144237dfb1` | [47907925817](https://github.com/croquete1/BioLab-Workbench/actions/runs/47907925817) |
+| #10 | `4296d3b8b100d62aae0675a9bad132bf2f91eae9` | [47917776701](https://github.com/croquete1/BioLab-Workbench/actions/runs/47917776701) |
+| #12 | `1e249c9b5d424acdf91e3de535f396baa6814875` | [47921806448](https://github.com/croquete1/BioLab-Workbench/actions/runs/47921806448) |
+
+#8 e #10 encerradas administrativamente após consolidação em c0da263 e [CI 47922928629](https://github.com/croquete1/BioLab-Workbench/actions/runs/47922928629), sem merge na main nem eliminação de branches. Correções posteriores da fundação: marcadores duplicados, replace refs, grafts, ambiente Git e raiz do checkout; sincronizadas na #12. Correções da candidata: pins de proveniência, grupos CPU, leitura VRAM, captura de stdout, limites de memória/PCI. As provas detalhadas estão em HARDWARE.md, CORE.md e nas descrições das PRs.
+
+Registo de falhas: CI de consolidação F00 no SHA 85b07834 falhou antes dos jobs ([47900635123](https://github.com/croquete1/BioLab-Workbench/actions/runs/47900635123)); repetição HTTP 403, causa não confirmada. CI posterior aprovado, sem prova de resolução de causa. O CI inicial da captura de diagnóstico [47932360863](https://github.com/croquete1/BioLab-Workbench/actions/runs/47932360863) falhou por indentação de um teste; correção cb252e1 aprovada em [47932509285](https://github.com/croquete1/BioLab-Workbench/actions/runs/47932509285).
+
+Os validadores verificam formato/coerência e ancestralidade Git, não mérito científico. A CLI Rust não verifica conteúdo, não aprova resultados e não executa adaptadores.
