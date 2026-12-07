@@ -1,3 +1,4 @@
+import io
 import json
 import os
 from pathlib import Path
@@ -83,18 +84,31 @@ class GraphicsTests(unittest.TestCase):
         device = {'vendor_id': '0x1002', 'driver': 'amdgpu', 'pci_address': '0000:01:00.0'}
         for value, expected in (('8589934592', 8589934592), (str((1 << 64) - 1), (1 << 64) - 1),
                                 ('0', None), ('-1', None), ('8 GB', None), (str(1 << 64), None)):
-            with self.subTest(value=value), patch.object(graphics.Path, 'read_text', return_value=value) as read:
+            with self.subTest(value=value), patch.object(graphics.Path, 'open', return_value=io.StringIO(value)) as read:
                 result = graphics.linux_vram(device, Path('.'))
                 self.assertEqual(result['vram_total_bytes'], expected)
                 self.assertEqual(result['vram_status'], 'observed' if expected is not None else 'invalid')
-                read.assert_called_once_with(encoding='ascii')
+                read.assert_called_once_with('r', encoding='ascii')
 
     def test_amd_vram_portable_read_errors(self):
         device = {'vendor_id': '0x1002', 'driver': 'amdgpu', 'pci_address': '0000:01:00.0'}
         for error, expected in ((PermissionError(), 'unavailable'), (UnicodeError(), 'invalid')):
-            with self.subTest(error=type(error)), patch.object(graphics.Path, 'read_text', side_effect=error):
+            with self.subTest(error=type(error)), patch.object(graphics.Path, 'open', side_effect=error):
                 self.assertEqual(graphics.linux_vram(device, Path('.')),
                                  {'vram_status': expected, 'vram_total_bytes': None})
+
+    def test_amd_vram_rejects_oversized_raw_value(self):
+        device = {'vendor_id': '0x1002', 'driver': 'amdgpu', 'pci_address': '0000:01:00.0'}
+        class TrackedStream(io.StringIO):
+            def read(self, size=-1):
+                self.requested = size
+                return super().read(size)
+        stream = TrackedStream('1' + ' ' * graphics.MAX_VRAM_TEXT)
+        with patch.object(graphics.Path, 'open', return_value=stream):
+            self.assertEqual(graphics.linux_vram(device, Path('.')),
+                             {'vram_status': 'invalid', 'vram_total_bytes': None})
+        self.assertEqual(stream.requested, graphics.MAX_VRAM_TEXT + 1)
+        self.assertTrue(stream.closed)
 
     def test_windows_duplicate_json_fields_rejected(self):
         with self.assertRaises(ValueError):
@@ -111,7 +125,7 @@ class GraphicsTests(unittest.TestCase):
 
     def test_invalid_address_no_read(self):
         device = {'vendor_id': '0x1002', 'driver': 'amdgpu', 'pci_address': '../escape'}
-        with patch.object(graphics.Path, 'read_text') as read:
+        with patch.object(graphics.Path, 'open') as read:
             self.assertEqual(graphics.linux_vram(device, Path('.'))['vram_status'], 'invalid')
             read.assert_not_called()
 

@@ -37,4 +37,6 @@ O comando separado de esquema 1 lê endereço PCI, memória total reportada em M
 
 - NVIDIA: Linux Python 3.13.5, 11/11 testes focados PASS. Execução real sem nvidia-smi devolveu unavailable. Sem GPU física verificada. CI do commit 4296d3b: [47917776701](https://github.com/croquete1/BioLab-Workbench/actions/runs/47917776701), Ubuntu 89 PASS/2 skips, Windows 88 PASS/3 skips. A validação conjunta com o núcleo Rust e o validador de proveniência ainda depende do CI da candidata de integração.
 
+Correção de robustez sem alteração do esquema 6: grupos CPU Linux são guardados apenas uma vez, disjuntos, e partilhados pelos membros; cada CPU continua a exigir uma leitura individual, incluindo quando já pertence a um grupo observado. Sobreposições ou divergências invalidam o resultado. O contador VRAM AMD é lido até 65 caracteres ASCII (limite 64 mais um para detetar excesso) antes de normalizar ou interpretar. Quatro novos testes definidos; CI do novo SHA pendente. Os limites de saída dos processos externos continuam a ser aplicados após captura.
+
 GPU física, VRAM física e capacidade de cálculo não verificadas. Refs #9, F02.1/F09.1 parciais. Nenhum critério encerrado.

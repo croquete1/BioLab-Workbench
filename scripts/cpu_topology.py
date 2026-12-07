@@ -52,7 +52,10 @@ def linux_topology(root=Path('/sys/devices/system/cpu')):
     except ValueError:
         return topology_result('invalid')
 
+    # Cada grupo aceite é disjunto dos anteriores e partilhado pelos seus membros.
+    # Assim, mesmo uma resposta incoerente não acumula uma cópia por CPU.
     groups = {}
+    group_count = 0
     status = 'observed'
     for cpu in sorted(online):
         directory = root / f'cpu{cpu}' / 'topology'
@@ -64,7 +67,15 @@ def linux_topology(root=Path('/sys/devices/system/cpu')):
             group = siblings & online
             if cpu not in group:
                 raise ValueError('CPU ausente do próprio grupo')
-            groups[cpu] = group
+            previous = groups.get(cpu)
+            if previous is not None:
+                if previous != group:
+                    raise ValueError('grupos de CPUs incoerentes')
+            else:
+                if any(member in groups for member in group):
+                    raise ValueError('grupos de CPUs sobrepostos')
+                groups.update((member, group) for member in group)
+                group_count += 1
         except OSError:
             if status != 'invalid':
                 status = 'partial'
@@ -82,11 +93,7 @@ def linux_topology(root=Path('/sys/devices/system/cpu')):
 
     if status != 'observed':
         return topology_result(status, len(online))
-    # Verifica cada grupo distinto uma vez, evitando repetir a mesma comparação por CPU.
-    distinct = set(groups.values())
-    if any(groups[member] != group for group in distinct for member in group):
-        return topology_result('invalid', len(online))
-    return topology_result('observed', len(online), len(distinct))
+    return topology_result('observed', len(online), group_count)
 
 
 def inventory(system):

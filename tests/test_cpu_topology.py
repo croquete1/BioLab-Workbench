@@ -43,6 +43,27 @@ class CpuTopologyTests(unittest.TestCase):
             fixture(root, '0-1', {0: '0-1', 1: '1'})
             self.assertEqual(topology.linux_topology(root), topology.topology_result('invalid', 2))
 
+    def test_overlapping_groups_with_distinct_first_members_rejected(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            fixture(root, '0-2', {0: '0,2', 1: '1,2', 2: '0,2'})
+            self.assertEqual(topology.linux_topology(root), topology.topology_result('invalid', 3))
+
+    def test_large_consistent_group(self):
+        online = frozenset(range(topology.MAX_CPUS))
+        # Cada leitura devolve um conjunto independente, como o parser real.
+        def read(path):
+            return frozenset(list(online))
+        with patch.object(topology, 'read_cpu_list', side_effect=read):
+            self.assertEqual(topology.linux_topology(Path('.')),
+                             topology.topology_result('observed', len(online), 1))
+
+    def test_missing_member_read_still_partial(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            fixture(root, '0-1', {0: '0-1'})
+            self.assertEqual(topology.linux_topology(root), topology.topology_result('partial', 2))
+
     def test_missing_self_rejected(self):
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)

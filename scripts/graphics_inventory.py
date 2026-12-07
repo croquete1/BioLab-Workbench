@@ -7,6 +7,7 @@ import subprocess
 
 MAX_BYTES = (1 << 64) - 1
 MAX_OUTPUT = 1_048_576
+MAX_VRAM_TEXT = 64
 WINDOWS_QUERY = (
     "$ErrorActionPreference='Stop'; "
     "[Console]::OutputEncoding=[System.Text.UTF8Encoding]::new($false); "
@@ -103,7 +104,12 @@ def linux_vram(device, root):
     if not isinstance(address, str) or not re.fullmatch(r'[0-9a-f]{4}:[0-9a-f]{2}:[0-9a-f]{2}\.[0-7]', address):
         return {'vram_status': 'invalid', 'vram_total_bytes': None}
     try:
-        value = (root / address / 'mem_info_vram_total').read_text(encoding='ascii').strip()
+        # Limitar a leitura antes de normalizar espaços ou interpretar o contador.
+        with (root / address / 'mem_info_vram_total').open('r', encoding='ascii') as stream:
+            raw = stream.read(MAX_VRAM_TEXT + 1)
+        if len(raw) > MAX_VRAM_TEXT:
+            return {'vram_status': 'invalid', 'vram_total_bytes': None}
+        value = raw.strip()
     except OSError:
         return {'vram_status': 'unavailable', 'vram_total_bytes': None}
     except UnicodeError:
