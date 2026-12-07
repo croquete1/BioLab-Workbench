@@ -12,6 +12,11 @@ EVIDENCE = re.compile(r'\bEvidência: https://github\.com/croquete1/BioLab-Workb
 
 
 def validate(text, verify_evidence=None):
+    # A checklist é uma estrutura Markdown restrita, não um documento arbitrário.
+    # Rejeitar blocos que podem ocultar critérios ao leitor humano.
+    if any(re.match(r'^[ \t]*(?:`{3,}|~{3,})', line)
+           or '<!--' in line or '-->' in line for line in text.splitlines()):
+        raise ValueError('Roadmap não admite blocos de código ou comentários HTML.')
     expected_phases = [f'F{i:02}' for i in range(13)]
     phases, criteria = [], []
     phase = None
