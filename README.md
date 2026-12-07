@@ -24,3 +24,7 @@ Plataforma local-first para coordenar ferramentas científicas existentes, repro
 Núcleo em Rust, adaptadores científicos em Python/processos isolados, visualização Mol* candidata. Windows e Linux. Sem APIs pagas obrigatórias. Sem dados de pacientes, sem resultados fabricados, sem decisões terapêuticas automáticas. A interface distingue visualizações de resultados computacionais, resultados experimentais e evidência clínica. O acesso externo é explicitamente autorizado.
 
 Licença do código original: Apache-2.0, proposta inicial a confirmar pelo proprietário. Licenças de código, dados e pesos de terceiros são independentes.
+
+## Engenharia
+
+[Aprendizagem aplicada e critérios de engenharia](docs/ENGINEERING.md) — execução lean, persistência, concorrência, validação, desempenho e interface. Consultar juntamente com AGENTS.md antes de implementar.
