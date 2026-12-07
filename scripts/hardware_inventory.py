@@ -5,10 +5,11 @@ import json
 import os
 import platform
 import re
+import shutil
 from pathlib import Path
 
 
-SCHEMA_VERSION = 2
+SCHEMA_VERSION = 3
 MAX_BYTES = (1 << 64) - 1
 
 
@@ -117,10 +118,26 @@ def cpu_inventory():
             'process_count_source': source}
 
 
+def storage_inventory():
+    """Observe the filesystem of the working directory without disclosing its path."""
+    result = {'scope': 'working_directory', 'status': 'unavailable',
+              'total_bytes': None, 'used_bytes': None, 'available_bytes': None}
+    try:
+        usage = shutil.disk_usage(Path.cwd())
+    except (OSError, NotImplementedError):
+        return result
+    values = (usage.total, usage.used, usage.free)
+    if (any(type(value) is not int or not 0 <= value <= MAX_BYTES for value in values)
+            or not usage.total or usage.used + usage.free > usage.total):
+        return {**result, 'status': 'invalid'}
+    return {**result, 'status': 'observed', 'total_bytes': usage.total,
+            'used_bytes': usage.used, 'available_bytes': usage.free}
+
+
 def inventory():
     system = platform.system()
     memory = {'total_bytes': None, 'available_bytes': None}
-    memory_status = 'unavailable'
+    memory_status = 'unavailable' if system in ('Linux', 'Windows') else 'unsupported'
     try:
         if system == 'Linux':
             memory = parse_meminfo(Path('/proc/meminfo').read_text(encoding='ascii'))
@@ -128,7 +145,9 @@ def inventory():
             memory = windows_memory()
         if memory['total_bytes'] is not None:
             memory_status = 'observed' if memory['available_bytes'] is not None else 'partial'
-    except (OSError, ValueError, AttributeError):
+    except ValueError:
+        memory_status = 'invalid'
+    except (OSError, AttributeError):
         pass
     displays = linux_display_devices(Path('/sys/bus/pci/devices')) if system == 'Linux' else {
         'status': 'unsupported', 'devices': []}
@@ -139,6 +158,7 @@ def inventory():
         'cpu': cpu_inventory(),
         'memory': {'status': memory_status, **memory},
         'pci_display': displays,
+        'storage': storage_inventory(),
         'compute_capabilities_verified': False,
     }
 

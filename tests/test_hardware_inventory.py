@@ -49,7 +49,7 @@ class HardwareInventoryTests(unittest.TestCase):
     def test_unknown_platform(self):
         with patch('scripts.hardware_inventory.platform.system', return_value='Unknown'):
             result = inventory()
-        self.assertEqual(result['memory']['status'], 'unavailable')
+        self.assertEqual(result['memory']['status'], 'unsupported')
         self.assertEqual(result['pci_display']['status'], 'unsupported')
         self.assertFalse(result['compute_capabilities_verified'])
 
@@ -122,7 +122,7 @@ class HardwareInventoryTests(unittest.TestCase):
 
     def test_real_inventory_serializable(self):
         result = json.loads(json.dumps(inventory()))
-        self.assertEqual(result['schema_version'], 2)
+        self.assertEqual(result['schema_version'], 3)
         self.assertFalse(result['compute_capabilities_verified'])
         total = result['memory']['total_bytes']
         available = result['memory']['available_bytes']
