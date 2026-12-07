@@ -7,7 +7,9 @@ Plataforma local-first para coordenar ferramentas científicas existentes, repro
 ## Estado
 
 - F00: fundação documental publicada; revisão independente e gates ainda pendentes.
-- F01: auditoria executável dos upstreams, por iniciar.
+- F01: fotografia documental dos 11 candidatos e validação de coerência preparadas; auditoria executável, direitos e decisão arquitetural pendentes.
+- F02/F09: nesta candidata de integração existem uma CLI Rust de metadados e um diagnóstico de hardware exclusivamente de leitura. Não são um executor científico nem comprovam capacidade de cálculo.
+- Estado oficial, evidências e bloqueios: [STATUS.md](docs/STATUS.md).
 - Nenhum motor científico, modelo, dataset ou interface 3D está ainda integrado.
 - Apenas investigação computacional; não é um dispositivo médico, sistema de diagnóstico ou método de aprovação de medicamentos.
 
@@ -17,7 +19,9 @@ Plataforma local-first para coordenar ferramentas científicas existentes, repro
 2. Consultar [inventário de upstreams](docs/UPSTREAMS.md) e [protocolo de validação](docs/VALIDATION.md).
 3. Num checkout Git com histórico completo, sincronizar `origin/main` com `git fetch origin main` e executar `python scripts/check_roadmap.py` (Python 3 e Git, sem pacotes externos).
 4. Executar `python -m unittest discover -s tests`.
-5. Iniciar F01 sem importar código ou descarregar modelos/dados antes de verificar licenças, versões e requisitos.
+5. Executar `python scripts/check_upstreams.py` para validar a coerência da fotografia documental.
+6. Consultar [diagnóstico de hardware](docs/HARDWARE.md) e [contrato Rust](docs/CORE.md); executar apenas os comandos de diagnóstico/validação descritos, sem dados biológicos.
+7. Concluir F00/F01 antes de integrar ferramentas externas, modelos ou datasets.
 
 ## Princípios
 

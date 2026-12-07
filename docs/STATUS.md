@@ -1,11 +1,28 @@
 # Estado e continuidade
 
-2026-12-07 — fundação inicial em croquete1/BioLab-Workbench.
+2026-12-07 — BioLab Workbench.
 
-- Estado oficial: 0/39 critérios encerrados; 0/13 fases encerradas. Nome, proprietário e visibilidade confirmados; aprovação da licença Apache-2.0 original ainda pendente.
-- Lote de fundação na PR #4: integra os contributos de #2 (gestão adaptativa CPU/GPU, roadmap 0.2), #4 (validador de evidência e CI Windows/Linux) e #6 (engenharia aplicada). Histórico preservado. AGENTS.md referencia ENGINEERING.md.
-- Evidência anterior à consolidação: #4, HEAD 0987456ad3ee6653773bf331117e95453e935849, CI Windows e Ubuntu PASS, https://github.com/croquete1/BioLab-Workbench/actions/runs/47897308940. Não reutilizar como evidência do novo HEAD. CI do lote 85b07834a35fad99d2ef7769ef7713ec338e32ed: startup_failure (run 47900635123), zero jobs; tentativa de repetição rejeitada com HTTP 403. Causa não confirmada. Novo CI, revisão independente, autorização de merge, proteção da main e CI pós-merge pendentes.
-- F01.1: fotografia documental dos 11 candidatos consolidada em UPSTREAMS.md; findings de manifestos na issue #7. Nenhum upstream, modelo ou dataset instalado, importado ou executado. Não confundir licença de código com direitos de pesos/dados.
-- Próximo bloqueio: integrar o lote F00 após gates; confirmar aprovação da licença, responsabilidades e proteções. Depois completar a F01.1 com revisão de âmbito, direitos e componentes. Não avançar para execução de ferramentas sem os gates aplicáveis.
+## Estado oficial
+- Main: `d03a5aa805b4c2376bdce5a9e1463ccf7e5a203c`. 0/39 critérios encerrados; 0/13 fases encerradas.
+- Nome, proprietário e visibilidade confirmados. Aprovação da licença Apache-2.0 original, responsabilidades e proteção da main ainda por confirmar.
+- Nenhum upstream, motor científico, modelo, dataset ou interface 3D integrado. Não antecipar execução nem reduzir gates.
 
-O validador verifica estrutura, formato e ancestralidade de evidência na main sincronizada, não mérito científico. As capacidades de hardware são requisitos, não resultados medidos.
+## Lotes e evidência anterior à consolidação
+
+| Lote | HEAD observado | CI | Âmbito |
+|---|---|---|---|
+| #4 | `f6718e377e59a1f02749cc4d8581e1e2136922db` | [47903902190](https://github.com/croquete1/BioLab-Workbench/actions/runs/47903902190) PASS Windows/Ubuntu | Fundação, roadmap 0.2, governação, engenharia e fotografia documental |
+| #8 | `77b22a713a7656437d22cfc10cb2f9144237dfb1` | [47907925817](https://github.com/croquete1/BioLab-Workbench/actions/runs/47907925817) PASS Windows/Ubuntu | Coerência interna de 11 referências de proveniência |
+| #10 | `4296d3b8b100d62aae0675a9bad132bf2f91eae9` | [47917776701](https://github.com/croquete1/BioLab-Workbench/actions/runs/47917776701) PASS Windows/Ubuntu | Diagnóstico de hardware sem cargas |
+| #12 | `1e249c9b5d424acdf91e3de535f396baa6814875` | [47921806448](https://github.com/croquete1/BioLab-Workbench/actions/runs/47921806448) PASS 4 jobs | Contrato Rust de metadados, 40 testes por SO |
+
+A candidata de integração #12 reúne os lotes #8, #10 e #12 sobre a mesma fundação #4, preservando os commits originais como pais. Os resultados anteriores não validam a candidata combinada. As PRs de origem são preservadas até confirmação de integridade e CI combinado. A #4 continua separada, pois é o gate de fundação.
+
+## Limites e próximos passos
+- F00: obter revisão independente e confirmar licença/responsabilidades/proteções, autorização aplicável e CI pós-merge.
+- F01.1: rever direitos, dependências, componentes e âmbito. A fotografia documental e o validador não constituem prova jurídica, funcional ou científica.
+- F02.1/F09.1: protótipos de metadados e inventário preparados; capacidades físicas e quotas não verificadas. Falta decisão arquitetural e restante aceitação. Nenhum critério fechado.
+- CI combinado Windows/Ubuntu e revisão independente ainda pendentes. Não integrar na main sem os gates aplicáveis.
+- Registo histórico: CI de consolidação F00 no SHA 85b07834 falhou antes dos jobs (run 47900635123); repetição HTTP 403, causa não confirmada. CI posterior do SHA f6718e3 aprovado. Não confundir recuperação do CI com resolução de causa.
+
+Os validadores verificam formato/coerência e, no roadmap, ancestralidade Git; não comprovam mérito científico. A CLI Rust não verifica conteúdo, não aprova resultados e não executa adaptadores.
