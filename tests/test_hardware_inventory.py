@@ -1,4 +1,8 @@
 import json
+import os
+import platform
+import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -31,8 +35,9 @@ class HardwareInventoryTests(unittest.TestCase):
             other = root / 'other'
             other.mkdir()
             (other / 'class').write_text('0x020000', encoding='ascii')
-            self.assertEqual(linux_display_devices(root), {'status': 'observed', 'devices': [
-                {'vendor_id': '0x10de', 'device_id': '0x1234'}]})
+            self.assertEqual(linux_display_devices(root), {'status': 'partial', 'devices': [
+                {'vendor_id': '0x10de', 'device_id': '0x1234',
+                 'pci_address': None, 'driver': None}]})
             (display / 'vendor').write_text('invalid', encoding='ascii')
             self.assertEqual(linux_display_devices(root), {'status': 'partial', 'devices': []})
 
@@ -55,9 +60,69 @@ class HardwareInventoryTests(unittest.TestCase):
         self.assertEqual(result['memory']['status'], 'unavailable')
         self.assertIsNone(result['memory']['total_bytes'])
 
+    def test_malformed_memory_fields_are_not_missing(self):
+        for invalid in ('MemAvailable: 4 MB', 'MemAvailable: -1 kB',
+                        'MemAvailable: invalid kB', 'MemAvailable: １ kB',
+                        'MemAvailable: 1 kB\nMemAvailable: invalid kB'):
+            with self.subTest(invalid=invalid), self.assertRaises(ValueError):
+                parse_meminfo('MemTotal: 1024 kB\n' + invalid)
+
+    def test_memory_overflow(self):
+        with self.assertRaises(ValueError):
+            parse_meminfo('MemTotal: 18446744073709551616 kB')
+
+    def test_cpu_count_probe_failure(self):
+        with patch('scripts.hardware_inventory.os.cpu_count', side_effect=OSError), \
+             patch('scripts.hardware_inventory.platform.system', return_value='Unknown'), \
+             patch('scripts.hardware_inventory.os.process_cpu_count', return_value=None, create=True), \
+             patch('scripts.hardware_inventory.os.sched_getaffinity', return_value={0, 1}, create=True):
+            result = inventory()
+        self.assertIsNone(result['cpu']['logical_count'])
+        self.assertEqual(result['cpu']['process_logical_count'], 2)
+        self.assertEqual(result['cpu']['process_count_source'], 'os.sched_getaffinity')
+
+    def test_cpu_invalid_counts(self):
+        with patch('scripts.hardware_inventory.platform.system', return_value='Unknown'), \
+             patch('scripts.hardware_inventory.os.cpu_count', return_value=False), \
+             patch('scripts.hardware_inventory.os.process_cpu_count', return_value=0, create=True), \
+             patch('scripts.hardware_inventory.os.sched_getaffinity', side_effect=OSError, create=True):
+            result = inventory()
+        self.assertIsNone(result['cpu']['logical_count'])
+        self.assertIsNone(result['cpu']['process_logical_count'])
+
+    @unittest.skipUnless(os.name == 'posix', 'PCI address and symlink fixture requires POSIX')
+    def test_distinct_pci_addresses_and_driver(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            for address in ('0000:01:00.0', '0000:02:00.0'):
+                device = root / address
+                device.mkdir()
+                for name, value in {'class': '0x030000', 'vendor': '0x10de', 'device': '0x1234'}.items():
+                    (device / name).write_text(value, encoding='ascii')
+            (root / '0000:01:00.0' / 'driver').symlink_to('../../drivers/example_driver')
+            result = linux_display_devices(root)
+            self.assertEqual(result['status'], 'observed')
+            self.assertEqual([d['pci_address'] for d in result['devices']],
+                             ['0000:01:00.0', '0000:02:00.0'])
+            self.assertEqual([d['driver'] for d in result['devices']], ['example_driver', None])
+
+    def test_real_memory_supported_platform(self):
+        if platform.system() not in ('Windows', 'Linux'):
+            self.skipTest('memory probe not supported on this OS')
+        result = inventory()['memory']
+        self.assertEqual(result['status'], 'observed')
+        self.assertGreater(result['total_bytes'], 0)
+        self.assertIsNotNone(result['available_bytes'])
+
+    def test_cli_json(self):
+        script = Path(__file__).resolve().parents[1] / 'scripts/hardware_inventory.py'
+        result = subprocess.run([sys.executable, str(script)], capture_output=True,
+                                text=True, timeout=15, check=True)
+        self.assertFalse(json.loads(result.stdout)['compute_capabilities_verified'])
+
     def test_real_inventory_serializable(self):
         result = json.loads(json.dumps(inventory()))
-        self.assertEqual(result['schema_version'], 1)
+        self.assertEqual(result['schema_version'], 2)
         self.assertFalse(result['compute_capabilities_verified'])
         total = result['memory']['total_bytes']
         available = result['memory']['available_bytes']

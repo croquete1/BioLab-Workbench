@@ -8,18 +8,23 @@ import re
 from pathlib import Path
 
 
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
+MAX_BYTES = (1 << 64) - 1
 
 
 def parse_meminfo(text):
     values = {}
     for line in text.splitlines():
-        match = re.fullmatch(r'(MemTotal|MemAvailable):\s+(\d+) kB', line)
-        if match:
-            key, value = match.groups()
-            if key in values:
-                raise ValueError('duplicate memory field')
-            values[key] = int(value) * 1024
+        key, separator, raw = line.partition(':')
+        if key not in ('MemTotal', 'MemAvailable'):
+            continue
+        match = re.fullmatch(r'[ \t]+([0-9]{1,20}) kB[ \t]*', raw)
+        if not separator or not match or key in values:
+            raise ValueError('malformed or duplicate memory field')
+        value = int(match[1]) * 1024
+        if value > MAX_BYTES:
+            raise ValueError('memory value exceeds uint64')
+        values[key] = value
     total = values.get('MemTotal')
     available = values.get('MemAvailable')
     if not total or (available is not None and available > total):
@@ -63,26 +68,57 @@ def linux_display_devices(root):
             device = (entry / 'device').read_text(encoding='ascii').strip().lower()
             if not all(re.fullmatch(r'0x[0-9a-f]{4}', value) for value in (vendor, device)):
                 raise ValueError('invalid PCI identifier')
-            devices.append({'vendor_id': vendor, 'device_id': device})
+            address = entry.name.lower()
+            if not re.fullmatch(r'[0-9a-f]{4}:[0-9a-f]{2}:[0-9a-f]{2}\.[0-7]', address):
+                address = None
+                incomplete = True
+            driver = None
+            try:
+                name = (entry / 'driver').readlink().name
+                if re.fullmatch(r'[A-Za-z0-9_-]{1,128}', name):
+                    driver = name
+            except OSError:
+                pass
+            devices.append({'vendor_id': vendor, 'device_id': device,
+                            'pci_address': address, 'driver': driver})
         except (OSError, ValueError):
             incomplete = True
     return {'status': 'partial' if incomplete else 'observed', 'devices': devices}
 
 
+def positive_count(value):
+    return value if type(value) is int and value > 0 else None
+
+
+def cpu_inventory():
+    logical = None
+    try:
+        logical = positive_count(os.cpu_count())
+    except (OSError, NotImplementedError):
+        pass
+    usable = None
+    source = None
+    process_count = getattr(os, 'process_cpu_count', None)
+    if process_count is not None:
+        try:
+            usable = positive_count(process_count())
+        except (OSError, NotImplementedError):
+            pass
+        if usable is not None:
+            source = 'os.process_cpu_count'
+    if usable is None and hasattr(os, 'sched_getaffinity'):
+        try:
+            usable = positive_count(len(os.sched_getaffinity(0)))
+        except (OSError, NotImplementedError):
+            pass
+        if usable is not None:
+            source = 'os.sched_getaffinity'
+    return {'logical_count': logical, 'process_logical_count': usable,
+            'process_count_source': source}
+
+
 def inventory():
     system = platform.system()
-    logical = os.cpu_count()
-    usable = None
-    try:
-        process_count = getattr(os, 'process_cpu_count', None)
-        if process_count is not None:
-            usable = process_count()
-        elif hasattr(os, 'sched_getaffinity'):
-            usable = len(os.sched_getaffinity(0))
-    except OSError:
-        pass
-    if not isinstance(usable, int) or usable < 1:
-        usable = None
     memory = {'total_bytes': None, 'available_bytes': None}
     memory_status = 'unavailable'
     try:
@@ -100,7 +136,7 @@ def inventory():
         'schema_version': SCHEMA_VERSION,
         'os': system,
         'architecture': platform.machine(),
-        'cpu': {'logical_count': logical, 'process_logical_count': usable},
+        'cpu': cpu_inventory(),
         'memory': {'status': memory_status, **memory},
         'pci_display': displays,
         'compute_capabilities_verified': False,
