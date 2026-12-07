@@ -7,7 +7,9 @@ def fixture():
     rows = [HEADER, '', TABLE_HEADER, '|---|---|---|']
     for name, repo in REPOS.items():
         sha = 'a' * 40
-        rows.append(f'| {name} | `{sha}` | [Licença](https://github.com/{repo}/blob/{sha}/LICENSE) |')
+        path = {'RDKit': 'license.txt', 'GROMACS': 'COPYING',
+                'OpenMM': 'docs-source/licenses/Licenses.txt'}.get(name, 'LICENSE')
+        rows.append(f'| {name} | `{sha}` | [Licença](https://github.com/{repo}/blob/{sha}/{path}) |')
     return '\n'.join(rows)
 
 
@@ -58,3 +60,19 @@ class UpstreamTests(unittest.TestCase):
 
     def test_license_caveat(self):
         self.assertEqual(validate(fixture().replace('/LICENSE) |', '/LICENSE); dados não aprovados |')), 11)
+
+    def test_non_license_path_rejected(self):
+        with self.assertRaises(ValueError):
+            validate(fixture().replace('/LICENSE)', '/README.md)', 1))
+
+    def test_encoded_traversal_rejected(self):
+        with self.assertRaises(ValueError):
+            validate(fixture().replace('/LICENSE)', '/%2e%2e/LICENSE)', 1))
+
+    def test_wrong_component_license_rejected(self):
+        with self.assertRaises(ValueError):
+            validate(fixture().replace('/docs-source/licenses/Licenses.txt)', '/LICENSE)', 1))
+
+    def test_url_suffix_rejected(self):
+        with self.assertRaises(ValueError):
+            validate(fixture().replace('/LICENSE)', '/LICENSE?raw=true)', 1))

@@ -16,6 +16,13 @@ REPOS = {
     'MedGemma (código)': 'Google-Health/medgemma',
     'TDC (código)': 'mims-harvard/TDC',
 }
+# Reviewed document paths for this snapshot, not an assertion of legal validity.
+LICENSE_PATHS = {name: 'LICENSE' for name in REPOS}
+LICENSE_PATHS.update({
+    'RDKit': 'license.txt',
+    'GROMACS': 'COPYING',
+    'OpenMM': 'docs-source/licenses/Licenses.txt',
+})
 ROW = re.compile(r'^\| ([^|]+) \| `([0-9a-f]{40})` \| (.+) \|$')
 LINK = re.compile(r'^\[([^\]]+)\]\(https://github\.com/([^/]+/[^/]+)/blob/([0-9a-f]{40})/([^\s)]+)\)(?:; [^|]+)?$')
 TABLE_HEADER = '| Upstream | Commit observado | Documento de licença |'
@@ -47,8 +54,8 @@ def validate(text):
         if name not in REPOS or name in seen or not link:
             raise ValueError('Entrada desconhecida, duplicada ou sem fonte fixa.')
         _, repository, linked_sha, path = link.groups()
-        if repository != REPOS[name] or linked_sha != sha or '..' in path.split('/'):
-            raise ValueError('A fonte não corresponde ao repositório e SHA declarados.')
+        if repository != REPOS[name] or linked_sha != sha or path != LICENSE_PATHS[name]:
+            raise ValueError('A fonte não corresponde ao repositório, SHA e documento de licença esperados.')
         seen.add(name)
     if seen != set(REPOS):
         raise ValueError('Inventário de proveniência incompleto.')
