@@ -17,6 +17,10 @@ cargo run --locked --offline -- check-reference 1 fixture-1 abcdef0123456789abcd
 
 Uma referência com formato válido devolve código 0 e um objeto JSON com `format_valid: true`, `content_verified: false` e `review_verified: false`. Entrada inválida devolve código 2 e diagnóstico no stderr. Não lê ficheiros, não acede à rede nem interpreta comandos externos.
 
+## Manifestos de referências (v1)
+
+O comando `check-manifest 1` recebe TSV por stdin: identificador, tabulação e SHA-256, uma referência por linha. Aceita LF e CRLF, com ou sem terminador final. Não admite cabeçalho, linhas vazias, campos adicionais ou identificadores repetidos, mesmo com digest igual. Limites: 65 536 bytes e 256 referências. A biblioteca valida o conjunto integral antes de devolver resultados; a CLI devolve contagem e mantém `content_verified` e `review_verified` falsos. Em caso de erro, não imprime sucesso parcial; os diagnósticos de linha não incluem dados fornecidos. Não lê ficheiros por caminho nem acede à rede. A entrada requer EOF (ou atingir o limite); não é um protocolo de execução de tarefas.
+
 ## Validação
 Toolchain 1.85.1, escolhida como referência reproduzível do protótipo; nenhuma crate de terceiros. O workflow existente é ampliado com job Rust independente em Windows e Ubuntu. A instalação da toolchain pode necessitar de rede; build, lint e testes Cargo são offline.
 
@@ -27,4 +31,4 @@ cargo build --locked --offline
 cargo test --locked --offline
 ```
 
-O ambiente desta sessão não disponibiliza cargo/rustc; build e testes locais NOT_RUN. O CI do commit publicado constitui a primeira validação executável. F02.1 permanece aberta: faltam contrato de adaptador, integração do inventário, decisão arquitetural, gates anteriores, revisão independente e validação pós-merge.
+CI do contrato inicial, commit a2a2b4de9585769a371d6cd59fd639ffe18091aa: [47918923270](https://github.com/croquete1/BioLab-Workbench/actions/runs/47918923270), quatro jobs aprovados, incluindo fmt, Clippy, build e testes Rust em Windows e Ubuntu. O ambiente desta sessão não disponibiliza cargo/rustc; a extensão de manifestos aguarda CI do novo SHA (validação local NOT_RUN). F02.1 permanece aberta: faltam contrato de adaptador, integração do inventário, decisão arquitetural, gates anteriores, revisão independente e validação pós-merge.

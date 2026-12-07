@@ -3,6 +3,8 @@
 
 use std::fmt;
 
+pub mod manifest;
+
 pub const SCHEMA_VERSION: &str = "1";
 const MAX_ID_LENGTH: usize = 64;
 
