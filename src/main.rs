@@ -56,7 +56,8 @@ fn response(
 
         if command == "compare-manifests" {
             let bytes = read_bounded(input, MAX_COMPARISON_BYTES)?;
-            let result = compare_document(version, &bytes).map_err(|error| invalid(error.to_string()))?;
+            let result =
+                compare_document(version, &bytes).map_err(|error| invalid(error.to_string()))?;
             return Ok(format!(
                 "{{\"schema_version\":1,\"format_valid\":true,\"added\":{},\"removed\":{},\"changed\":{},\"unchanged\":{},\"content_verified\":false,\"review_verified\":false}}",
                 result.added, result.removed, result.changed, result.unchanged
@@ -64,7 +65,8 @@ fn response(
         }
 
         let bytes = read_bounded(input, MAX_MANIFEST_BYTES)?;
-        let references = parse_manifest(version, &bytes).map_err(|error| invalid(error.to_string()))?;
+        let references =
+            parse_manifest(version, &bytes).map_err(|error| invalid(error.to_string()))?;
         return Ok(format!(
             "{{\"schema_version\":1,\"format_valid\":true,\"reference_count\":{},\"content_verified\":false,\"review_verified\":false}}",
             references.len()
@@ -103,7 +105,10 @@ fn run(
     // Preparar a resposta integral antes de escrever; uma falha de transporte nunca devolve sucesso.
     match response(args, input) {
         Ok(message) => {
-            if writeln!(output, "{message}").and_then(|_| output.flush()).is_err() {
+            if writeln!(output, "{message}")
+                .and_then(|_| output.flush())
+                .is_err()
+            {
                 let _ = writeln!(errors, "não foi possível escrever a resposta");
                 return 1;
             }
@@ -136,7 +141,11 @@ mod tests {
     const DIGEST: &str = "abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789";
 
     fn args(values: &[&str]) -> impl Iterator<Item = OsString> {
-        values.iter().map(OsString::from).collect::<Vec<_>>().into_iter()
+        values
+            .iter()
+            .map(OsString::from)
+            .collect::<Vec<_>>()
+            .into_iter()
     }
 
     struct FailingReader;
@@ -220,7 +229,9 @@ mod tests {
             args(&["check-reference"]),
             &mut io::empty(),
             &mut Vec::new(),
-            &mut FailingWriter { fail_on_flush: false },
+            &mut FailingWriter {
+                fail_on_flush: false,
+            },
         );
         assert_eq!(code, 2);
     }
