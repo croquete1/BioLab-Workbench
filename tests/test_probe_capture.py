@@ -79,13 +79,13 @@ class ProbeCaptureTests(unittest.TestCase):
 
     def test_deadline_includes_startup_and_rejects_late_results(self):
         # Relógio determinístico e leitor síncrono: sem sleeps nem corridas de CI.
-        # Instantes: início, antes do leitor, antes da fila, após a fila,
-        # antes da espera do processo, após a espera.
+        # Instantes: início, antes de Popen, antes de iniciar o leitor,
+        # antes da fila, após a fila, antes e após a espera do processo.
         for ticks, wait_expected, late in (
-                ([0, 2], False, True),
-                ([0, 0.1, 0.2, 1.1], False, True),
-                ([0, 0.1, 0.2, 0.3, 0.4, 1.1], True, True),
-                ([0, 0.1, 0.2, 0.3, 0.4, 0.5], True, False)):
+                ([0, 0.1, 2], False, True),
+                ([0, 0.1, 0.2, 0.3, 1.1], False, True),
+                ([0, 0.1, 0.2, 0.3, 0.4, 0.5, 1.1], True, True),
+                ([0, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6], True, False)):
             with self.subTest(ticks=ticks):
                 process = Mock()
                 process.stdout = io.BytesIO(b'ok')
@@ -107,3 +107,25 @@ class ProbeCaptureTests(unittest.TestCase):
                         self.assertEqual(self.invoke("pass", timeout=1), b'ok')
                 self.assertEqual(process.wait.called, wait_expected)
                 self.assertTrue(process.stdout.closed)
+
+    def test_reader_preparation_failure_never_starts_process(self):
+        with patch.object(probe_capture.threading, 'Thread', side_effect=RuntimeError), \
+             patch.object(probe_capture.subprocess, 'Popen') as start:
+            with self.assertRaises(RuntimeError):
+                self.invoke("pass")
+            start.assert_not_called()
+
+    def test_reader_start_failure_reaps_child_and_closes_pipe(self):
+        process = Mock()
+        process.stdout = io.BytesIO()
+        process.poll.return_value = None
+        reader = Mock()
+        reader.start.side_effect = RuntimeError('fixture de falha de thread')
+        with patch.object(probe_capture.threading, 'Thread', return_value=reader), \
+             patch.object(probe_capture.subprocess, 'Popen', return_value=process):
+            with self.assertRaises(OSError):
+                self.invoke("pass")
+        process.kill.assert_called_once_with()
+        process.wait.assert_called_once_with(timeout=2)
+        reader.join.assert_not_called()
+        self.assertTrue(process.stdout.closed)

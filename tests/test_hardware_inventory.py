@@ -97,6 +97,55 @@ class HardwareInventoryTests(unittest.TestCase):
             self.assertEqual([d['pci_address'] for d in result['devices']],
                              ['0000:01:1f.7', None, None])
 
+    def test_pci_enumeration_is_bounded_before_attribute_reads(self):
+        class Entries:
+            def __init__(self):
+                self.read = 0
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *args):
+                self.closed = True
+
+            def __iter__(self):
+                return self
+
+            def __next__(self):
+                self.read += 1
+                if self.read > 4:
+                    raise AssertionError('enumeração excessiva')
+                return type('Entry', (), {'path': str(self.read)})()
+
+        entries = Entries()
+        with patch.object(hw, 'MAX_PCI_ENTRIES', 3), \
+             patch.object(hw.os, 'scandir', return_value=entries), \
+             patch.object(hw, 'read_bounded_ascii') as read:
+            self.assertEqual(linux_display_devices(Path('fixture')),
+                             {'status': 'invalid', 'devices': []})
+            read.assert_not_called()
+        self.assertEqual(entries.read, 4)
+        self.assertTrue(entries.closed)
+
+    def test_pci_display_count_exact_limit_and_excess(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            for name in ('first', 'second', 'network'):
+                entry = root / name
+                entry.mkdir()
+                kind = '0x020000' if name == 'network' else '0x030000'
+                for key, value in {'class': kind, 'vendor': '0x10de',
+                                   'device': '0x1234'}.items():
+                    (entry / key).write_text(value, encoding='ascii')
+            with patch.object(hw, 'MAX_PCI_ENTRIES', 3), \
+                 patch.object(hw, 'MAX_DISPLAY_DEVICES', 2):
+                result = linux_display_devices(root)
+                self.assertEqual(len(result['devices']), 2)
+                self.assertEqual(result['status'], 'partial')
+            with patch.object(hw, 'MAX_DISPLAY_DEVICES', 1):
+                self.assertEqual(linux_display_devices(root),
+                                 {'status': 'invalid', 'devices': []})
+
     def test_missing_display_inventory(self):
         with tempfile.TemporaryDirectory() as directory:
             self.assertEqual(linux_display_devices(Path(directory) / 'missing'),

@@ -2,6 +2,7 @@
 import argparse
 import ctypes
 import json
+from itertools import islice
 import os
 import platform
 import re
@@ -19,6 +20,8 @@ SCHEMA_VERSION = 6
 MAX_BYTES = (1 << 64) - 1
 MAX_MEMINFO_TEXT = 65536
 MAX_PCI_ATTRIBUTE_TEXT = 64
+MAX_PCI_ENTRIES = 65536
+MAX_DISPLAY_DEVICES = 256
 
 
 def read_bounded_ascii(path, limit):
@@ -77,7 +80,12 @@ def linux_display_devices(root):
     devices = []
     incomplete = False
     try:
-        entries = sorted(root.iterdir())
+        # scandir permite limitar a enumeração antes de materializar e ordenar nomes.
+        with os.scandir(root) as iterator:
+            entries = [Path(entry.path) for entry in islice(iterator, MAX_PCI_ENTRIES + 1)]
+        if len(entries) > MAX_PCI_ENTRIES:
+            return {'status': 'invalid', 'devices': []}
+        entries.sort()
     except OSError:
         return {'status': 'unavailable', 'devices': []}
     for entry in entries:
@@ -103,6 +111,9 @@ def linux_display_devices(root):
                     driver = name
             except OSError:
                 pass
+            # Não devolver uma seleção arbitrária de dispositivos se a resposta exceder o limite.
+            if len(devices) >= MAX_DISPLAY_DEVICES:
+                return {'status': 'invalid', 'devices': []}
             devices.append({'vendor_id': vendor, 'device_id': device,
                             'pci_address': address, 'driver': driver})
         except (OSError, ValueError):

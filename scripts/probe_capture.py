@@ -19,10 +19,6 @@ def capture_probe(argv, *, cwd, timeout, max_bytes):
         raise ValueError('limite de diagnóstico inválido')
 
     deadline = time.monotonic() + timeout
-    process = subprocess.Popen(
-        argv, cwd=cwd, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
-        stderr=subprocess.DEVNULL, shell=False, bufsize=0,
-    )
     outcome = queue.Queue(maxsize=1)
 
     def remaining():
@@ -50,11 +46,20 @@ def capture_probe(argv, *, cwd, timeout, max_bytes):
 
     # Um leitor dedicado funciona com pipes anónimos em Windows e Linux.
     # A thread não pode impedir a saída se um descendente conservar a pipe aberta.
+    # Preparar fila e objeto do leitor antes de adquirir o processo externo.
     reader = threading.Thread(target=read_output, daemon=True)
+    remaining()
+    process = subprocess.Popen(
+        argv, cwd=cwd, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+        stderr=subprocess.DEVNULL, shell=False, bufsize=0,
+    )
     started = False
     try:
         remaining()
-        reader.start()
+        try:
+            reader.start()
+        except RuntimeError as error:
+            raise OSError('não foi possível iniciar o leitor de diagnóstico') from error
         started = True
         try:
             payload = outcome.get(timeout=remaining())
