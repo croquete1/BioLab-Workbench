@@ -111,3 +111,28 @@ class UpstreamTests(unittest.TestCase):
     def test_unreviewed_claim_rejected(self):
         with self.assertRaises(ValueError):
             validate(fixture().replace('/LICENSE) |', '/LICENSE); dados aprovados |', 1))
+
+    def test_hidden_snapshot_rejected(self):
+        for start, end in (('<!--', '-->'), ('```markdown', '```'),
+                           ('~~~', '~~~'), ('<pre>', '</pre>'),
+                           ('<details>', '</details>')):
+            with self.subTest(start=start), self.assertRaises(ValueError):
+                validate(start + '\n' + fixture() + '\n' + end)
+
+    def test_discontinuous_table_rejected(self):
+        rows = fixture().splitlines()
+        for index in (4, 5, len(rows) - 1):
+            with self.subTest(index=index), self.assertRaises(ValueError):
+                validate('\n'.join(rows[:index] + [''] + rows[index:]))
+
+    def test_table_requires_blank_line_before_header(self):
+        with self.assertRaises(ValueError):
+            validate(fixture().replace(HEADER + '\n\n', HEADER + '\n'))
+
+    def test_invalid_heading_cannot_hide_extra_row(self):
+        data = fixture()
+        with self.assertRaises(ValueError):
+            validate(data + '\n#not-a-heading\n' + data.splitlines()[-1])
+
+    def test_real_heading_and_trailing_blank_lines_accepted(self):
+        self.assertEqual(validate(fixture() + '\n\n### Pendências\nTexto'), 11)

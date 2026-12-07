@@ -63,3 +63,15 @@ class ProbeCaptureTests(unittest.TestCase):
                             "sys.stdout.buffer.flush(); time.sleep(20)")
         self.assertEqual(len(processes), 1)
         self.assertIsNotNone(processes[0].poll())
+
+    def test_invalid_limits_rejected_before_starting_process(self):
+        cases = ((True, 1), (0, 1), (-1, 1), (1.5, 1), ('64', 1),
+                 (64, True), (64, 0), (64, -1), (64, float('nan')),
+                 (64, float('inf')), (64, float('-inf')),
+                 (64, '10'), (64, 10 ** 400))
+        for max_bytes, timeout in cases:
+            with self.subTest(max_bytes=max_bytes, timeout=timeout), \
+                 patch.object(probe_capture.subprocess, 'Popen') as start:
+                with self.assertRaises(ValueError):
+                    self.invoke("pass", limit=max_bytes, timeout=timeout)
+                start.assert_not_called()

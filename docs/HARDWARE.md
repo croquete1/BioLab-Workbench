@@ -42,3 +42,5 @@ Correção de robustez sem alteração do esquema 6: grupos CPU Linux são guard
 GPU física, VRAM física e capacidade de cálculo não verificadas. Refs #9, F02.1/F09.1 parciais. Nenhum critério encerrado.
 
 Correção de coerência PCI: os leitores Linux de inventário e VRAM aceitam apenas números de dispositivo 00–1f (cinco bits), tal como o leitor NVIDIA. Um endereço impossível torna o inventário parcial e impede a leitura do contador VRAM desse endereço. Testes de fronteira 1f/20/ff acrescentados; validação CI do novo SHA pendente. Sem alteração do esquema 6 nem prova de GPU física.
+
+O auxiliar de captura rejeita antes de iniciar o processo limites não inteiros de bytes, booleanos, timeouts não numéricos, não finitos ou superiores ao limite de espera da plataforma. Esta validação não altera os timeouts fixos das consultas existentes nem cria um sandbox.

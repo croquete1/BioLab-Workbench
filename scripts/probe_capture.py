@@ -1,4 +1,5 @@
 """Captura limitada das respostas de diagnósticos locais de confiança."""
+import math
 import queue
 import subprocess
 import threading
@@ -11,7 +12,10 @@ def capture_probe(argv, *, cwd, timeout, max_bytes):
     Não é um sandbox nem controla processos descendentes. Destina-se apenas
     às consultas de inventário fixas, não a comandos vindos de utilizadores.
     """
-    if max_bytes <= 0 or timeout <= 0:
+    # Validar os limites antes de criar o processo: NaN/inf não são prazos.
+    if (type(max_bytes) is not int or max_bytes <= 0
+            or type(timeout) not in (int, float) or timeout <= 0
+            or timeout > threading.TIMEOUT_MAX or not math.isfinite(timeout)):
         raise ValueError('limite de diagnóstico inválido')
 
     deadline = time.monotonic() + timeout

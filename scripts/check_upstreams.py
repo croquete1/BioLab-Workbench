@@ -54,27 +54,43 @@ LICENSE_CAVEATS = {
 }
 ROW = re.compile(r'^\| ([^|]+) \| `([0-9a-f]{40})` \| (.+) \|$')
 LINK = re.compile(r'^\[([^\]]+)\]\(https://github\.com/([^/]+/[^/]+)/blob/([0-9a-f]{40})/([^\s)]+)\)(; [^|]+)?$')
+RAW_HTML = re.compile(r'<(?:/?[A-Za-z][A-Za-z0-9-]*(?=[\s/>]|$)|[!?])')
+FENCE = re.compile(r'^[ \t]*(?:`{3,}|~{3,})')
+HEADING = re.compile(r'^#{1,6}(?:[ \t]+|$)')
 TABLE_HEADER = '| Upstream | Commit observado | Documento de licença |'
 
 
 def validate(text):
     lines = text.splitlines()
+    # O documento tem formato restrito: não aceitar fotografias que o leitor
+    # veja como texto literal, conteúdo recolhido ou comentários invisíveis.
+    if any(FENCE.match(line) or RAW_HTML.search(line) or '-->' in line
+           for line in lines):
+        raise ValueError('Inventário não admite blocos de código ou HTML bruto.')
     if lines.count(HEADER) != 1:
         raise ValueError('Fotografia de proveniência ausente ou duplicada.')
     section = []
     for line in lines[lines.index(HEADER) + 1:]:
-        if line.startswith('#'):
+        if HEADING.match(line):
             break
         section.append(line)
     if section.count(TABLE_HEADER) != 1:
         raise ValueError('Cabeçalho de proveniência ausente ou duplicado.')
-    table = section[section.index(TABLE_HEADER) + 1:]
+    header_index = section.index(TABLE_HEADER)
+    if header_index == 0 or section[header_index - 1].strip():
+        raise ValueError('A tabela requer uma linha em branco antes do cabeçalho.')
+    table = section[header_index + 1:]
     if not table or table[0] != '|---|---|---|':
         raise ValueError('Separador da tabela inválido.')
     seen = set()
+    ended = False
     for line in table[1:]:
         if not line.strip():
+            ended = True
             continue
+        # Uma linha vazia termina a tabela Markdown; não agregar linhas soltas.
+        if ended:
+            raise ValueError('Tabela de proveniência interrompida.')
         row = ROW.fullmatch(line)
         if not row:
             raise ValueError('Linha de proveniência inválida.')
