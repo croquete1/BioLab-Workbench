@@ -60,5 +60,7 @@ fn no_execution_or_approval_command() {
 fn help_is_local() {
     let result = cli(&["--help"]);
     assert!(result.status.success());
-    assert!(String::from_utf8(result.stdout).unwrap().contains("check-reference"));
+    assert!(String::from_utf8(result.stdout)
+        .unwrap()
+        .contains("check-reference"));
 }

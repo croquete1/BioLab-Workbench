@@ -99,7 +99,9 @@ mod tests {
 
     #[test]
     fn rejects_ambiguous_identifiers() {
-        for identifier in ["", "-", "-id", "id-", "A", "á", "../id", "a/b", "a\\b", "a b", "a\nb"] {
+        for identifier in [
+            "", "-", "-id", "id-", "A", "á", "../id", "a/b", "a\\b", "a b", "a\nb",
+        ] {
             assert_eq!(
                 EvidenceReference::parse("1", identifier, DIGEST),
                 Err(ReferenceError::InvalidIdentifier)
