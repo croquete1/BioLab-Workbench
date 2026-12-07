@@ -29,7 +29,9 @@ impl fmt::Display for ManifestError {
             Self::TooManyReferences => f.write_str("manifesto excede o limite de referências"),
             Self::InvalidRow { line } => write!(f, "linha {line}: formato inválido"),
             Self::InvalidReference { line, source } => write!(f, "linha {line}: {source}"),
-            Self::DuplicateIdentifier { line } => write!(f, "linha {line}: identificador duplicado"),
+            Self::DuplicateIdentifier { line } => {
+                write!(f, "linha {line}: identificador duplicado")
+            }
         }
     }
 }
@@ -111,7 +113,11 @@ mod tests {
 
     #[test]
     fn rejects_malformed_rows_and_blank_lines() {
-        for row in ["invalid".to_owned(), format!("id\t{DIGEST}\textra"), String::new()] {
+        for row in [
+            "invalid".to_owned(),
+            format!("id\t{DIGEST}\textra"),
+            String::new(),
+        ] {
             let input = format!("fixture\t{DIGEST}\n{row}\n");
             assert_eq!(
                 parse_manifest("1", input.as_bytes()),
@@ -138,7 +144,10 @@ mod tests {
             parse_manifest("2", b""),
             Err(ManifestError::UnsupportedVersion)
         );
-        assert_eq!(parse_manifest("1", b"\xff"), Err(ManifestError::InvalidEncoding));
+        assert_eq!(
+            parse_manifest("1", b"\xff"),
+            Err(ManifestError::InvalidEncoding)
+        );
         assert_eq!(parse_manifest("1", b""), Err(ManifestError::Empty));
     }
 
