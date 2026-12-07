@@ -9,7 +9,13 @@ def fixture():
         sha = 'a' * 40
         path = {'RDKit': 'license.txt', 'GROMACS': 'COPYING',
                 'OpenMM': 'docs-source/licenses/Licenses.txt'}.get(name, 'LICENSE')
-        rows.append(f'| {name} | `{sha}` | [Licença](https://github.com/{repo}/blob/{sha}/{path}) |')
+        label = {'DeepMol': 'BSD-2-Clause', 'Mol*': 'MIT',
+                 'RDKit': 'BSD-3-Clause', 'GROMACS': 'LGPL-2.1 (texto COPYING)',
+                 'OpenMM': 'Licenciamento misto, MIT/LGPL e componentes',
+                 'TDC (código)': 'MIT'}.get(name, 'Apache-2.0')
+        caveat = {'MedGemma (código)': '; não abrange automaticamente pesos',
+                  'TDC (código)': '; não abrange automaticamente datasets'}.get(name, '')
+        rows.append(f'| {name} | `{sha}` | [{label}](https://github.com/{repo}/blob/{sha}/{path}){caveat} |')
     return '\n'.join(rows)
 
 
@@ -59,7 +65,7 @@ class UpstreamTests(unittest.TestCase):
             validate(fixture().replace('/LICENSE)', '/../LICENSE)', 1))
 
     def test_license_caveat(self):
-        self.assertEqual(validate(fixture().replace('/LICENSE) |', '/LICENSE); dados não aprovados |')), 11)
+        self.assertEqual(validate(fixture()), 11)
 
     def test_non_license_path_rejected(self):
         with self.assertRaises(ValueError):
@@ -76,3 +82,19 @@ class UpstreamTests(unittest.TestCase):
     def test_url_suffix_rejected(self):
         with self.assertRaises(ValueError):
             validate(fixture().replace('/LICENSE)', '/LICENSE?raw=true)', 1))
+
+    def test_false_license_label_rejected(self):
+        with self.assertRaises(ValueError):
+            validate(fixture().replace('[Apache-2.0]', '[GPL-3.0]', 1))
+
+    def test_missing_weights_caveat_rejected(self):
+        with self.assertRaises(ValueError):
+            validate(fixture().replace('; não abrange automaticamente pesos', '', 1))
+
+    def test_missing_dataset_caveat_rejected(self):
+        with self.assertRaises(ValueError):
+            validate(fixture().replace('; não abrange automaticamente datasets', '', 1))
+
+    def test_unreviewed_claim_rejected(self):
+        with self.assertRaises(ValueError):
+            validate(fixture().replace('/LICENSE) |', '/LICENSE); dados aprovados |', 1))

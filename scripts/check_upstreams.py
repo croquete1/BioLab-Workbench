@@ -23,8 +23,22 @@ LICENSE_PATHS.update({
     'GROMACS': 'COPYING',
     'OpenMM': 'docs-source/licenses/Licenses.txt',
 })
+# The reviewed snapshot distinguishes code licences from resource rights.
+LICENSE_LABELS = {name: 'Apache-2.0' for name in REPOS}
+LICENSE_LABELS.update({
+    'DeepMol': 'BSD-2-Clause',
+    'Mol*': 'MIT',
+    'RDKit': 'BSD-3-Clause',
+    'GROMACS': 'LGPL-2.1 (texto COPYING)',
+    'OpenMM': 'Licenciamento misto, MIT/LGPL e componentes',
+    'TDC (código)': 'MIT',
+})
+LICENSE_CAVEATS = {
+    'MedGemma (código)': '; não abrange automaticamente pesos',
+    'TDC (código)': '; não abrange automaticamente datasets',
+}
 ROW = re.compile(r'^\| ([^|]+) \| `([0-9a-f]{40})` \| (.+) \|$')
-LINK = re.compile(r'^\[([^\]]+)\]\(https://github\.com/([^/]+/[^/]+)/blob/([0-9a-f]{40})/([^\s)]+)\)(?:; [^|]+)?$')
+LINK = re.compile(r'^\[([^\]]+)\]\(https://github\.com/([^/]+/[^/]+)/blob/([0-9a-f]{40})/([^\s)]+)\)(; [^|]+)?$')
 TABLE_HEADER = '| Upstream | Commit observado | Documento de licença |'
 
 
@@ -53,9 +67,11 @@ def validate(text):
         link = LINK.fullmatch(document)
         if name not in REPOS or name in seen or not link:
             raise ValueError('Entrada desconhecida, duplicada ou sem fonte fixa.')
-        _, repository, linked_sha, path = link.groups()
+        label, repository, linked_sha, path, caveat = link.groups()
         if repository != REPOS[name] or linked_sha != sha or path != LICENSE_PATHS[name]:
             raise ValueError('A fonte não corresponde ao repositório, SHA e documento de licença esperados.')
+        if label != LICENSE_LABELS[name] or (caveat or '') != LICENSE_CAVEATS.get(name, ''):
+            raise ValueError('Licença ou ressalva divergente da fotografia revista.')
         seen.add(name)
     if seen != set(REPOS):
         raise ValueError('Inventário de proveniência incompleto.')
