@@ -21,6 +21,10 @@ Uma referência com formato válido devolve código 0 e um objeto JSON com `form
 
 O comando `check-manifest 1` recebe TSV por stdin: identificador, tabulação e SHA-256, uma referência por linha. Aceita LF e CRLF, com ou sem terminador final. Não admite cabeçalho, linhas vazias, campos adicionais ou identificadores repetidos, mesmo com digest igual. Limites: 65 536 bytes e 256 referências. A biblioteca valida o conjunto integral antes de devolver resultados; a CLI devolve contagem e mantém `content_verified` e `review_verified` falsos. Em caso de erro, não imprime sucesso parcial; os diagnósticos de linha não incluem dados fornecidos. Não lê ficheiros por caminho nem acede à rede. A entrada requer EOF (ou atingir o limite); não é um protocolo de execução de tarefas.
 
+## Comparação de manifestos (v1)
+
+`compare-manifests 1` recebe dois manifestos TSV em stdin, separados por uma linha composta exclusivamente por `---` (LF ou CRLF). Ambos têm de cumprir integralmente o contrato de manifesto; não admite secções vazias. O limite total é 131 077 bytes, mantendo os limites individuais. O resultado distingue referências adicionadas, removidas, alteradas (mesmo identificador, digest diferente) e inalteradas. A ordem das linhas não afeta as contagens. Não infere identidade de conteúdo a partir de identificadores diferentes. Nenhum resultado é emitido quando qualquer secção é inválida. A comparação é de metadados declarados, não de ficheiros, conteúdo, integridade ou revisão; mantém ambos os indicadores de verificação falsos.
+
 ## Validação
 Toolchain 1.85.1, escolhida como referência reproduzível do protótipo; nenhuma crate de terceiros. O workflow existente é ampliado com job Rust independente em Windows e Ubuntu. A instalação da toolchain pode necessitar de rede; build, lint e testes Cargo são offline.
 
@@ -31,4 +35,4 @@ cargo build --locked --offline
 cargo test --locked --offline
 ```
 
-CI do contrato inicial, commit a2a2b4de9585769a371d6cd59fd639ffe18091aa: [47918923270](https://github.com/croquete1/BioLab-Workbench/actions/runs/47918923270), quatro jobs aprovados, incluindo fmt, Clippy, build e testes Rust em Windows e Ubuntu. O ambiente desta sessão não disponibiliza cargo/rustc; a extensão de manifestos aguarda CI do novo SHA (validação local NOT_RUN). F02.1 permanece aberta: faltam contrato de adaptador, integração do inventário, decisão arquitetural, gates anteriores, revisão independente e validação pós-merge.
+CI do contrato inicial, commit a2a2b4de9585769a371d6cd59fd639ffe18091aa: [47918923270](https://github.com/croquete1/BioLab-Workbench/actions/runs/47918923270), quatro jobs aprovados, incluindo fmt, Clippy, build e testes Rust em Windows e Ubuntu. O ambiente desta sessão não disponibiliza cargo/rustc; a validação de manifestos passou nos quatro jobs do [run 47919950241](https://github.com/croquete1/BioLab-Workbench/actions/runs/47919950241), commit e72ff4d. A comparação de manifestos aguarda CI do novo SHA (validação local NOT_RUN). F02.1 permanece aberta: faltam contrato de adaptador, integração do inventário, decisão arquitetural, gates anteriores, revisão independente e validação pós-merge.

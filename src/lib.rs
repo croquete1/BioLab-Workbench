@@ -3,6 +3,7 @@
 
 use std::fmt;
 
+pub mod comparison;
 pub mod manifest;
 
 pub const SCHEMA_VERSION: &str = "1";
