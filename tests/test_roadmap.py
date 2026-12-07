@@ -1,6 +1,8 @@
+import subprocess
+import tempfile
 import unittest
 from pathlib import Path
-from scripts.check_roadmap import validate
+from scripts.check_roadmap import git_evidence_verifier, validate
 
 
 def fixture():
@@ -17,7 +19,9 @@ class RoadmapTests(unittest.TestCase):
 
     def test_repository_structure(self):
         text = (Path(__file__).resolve().parents[1] / 'docs/ROADMAP.md').read_text(encoding='utf-8')
-        closed, total = validate(text)
+        root = Path(__file__).resolve().parents[1]
+        # Structure test uses a local ref; CLI in CI verifies against origin/main.
+        closed, total = validate(text, git_evidence_verifier(root, 'HEAD'))
         self.assertEqual(total, 39)
         self.assertIn(closed, range(total + 1))
 
@@ -44,11 +48,75 @@ class RoadmapTests(unittest.TestCase):
         # Fake SHA tests syntax only, never actual evidence.
         evidence = 'Evidência: https://github.com/croquete1/BioLab-Workbench/commit/' + 'a' * 40
         text = self.text.replace('[ ] F00.1 Critério', '[x] F00.1 Critério ' + evidence)
-        self.assertEqual(validate(text), (1, 39))
+        seen = []
+        self.assertEqual(validate(text, seen.append), (1, 39))
+        self.assertEqual(seen, ['a' * 40])
+        with self.assertRaises(ValueError):
+            validate(text)
 
     def test_invalid_checkbox_rejected(self):
         with self.assertRaises(ValueError):
             validate(self.text + '\n- [X] F00.1 Critério')
+
+
+class GitEvidenceTests(unittest.TestCase):
+    def setUp(self):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.root = Path(directory.name)
+        self.git('init', '-q')
+        self.git('config', 'user.name', 'Fixture')
+        self.git('config', 'user.email', 'fixture@example.invalid')
+        self.git('config', 'commit.gpgsign', 'false')
+        self.git('commit', '--allow-empty', '-qm', 'main evidence')
+        self.main_sha = self.git('rev-parse', 'HEAD')
+        self.git('update-ref', 'refs/remotes/origin/main', self.main_sha)
+        self.git('checkout', '-qb', 'unmerged')
+        self.git('commit', '--allow-empty', '-qm', 'unmerged evidence')
+        self.unmerged_sha = self.git('rev-parse', 'HEAD')
+
+    def git(self, *args):
+        return subprocess.run(
+            ['git', '-C', str(self.root), *args],
+            check=True, capture_output=True, text=True, timeout=15,
+        ).stdout.strip()
+
+    def roadmap(self, sha):
+        return fixture().replace(
+            '[ ] F00.1 Critério',
+            '[x] F00.1 Critério Evidência: '
+            'https://github.com/croquete1/BioLab-Workbench/commit/' + sha,
+        )
+
+    def test_existing_main_commit_accepted(self):
+        self.assertEqual(validate(self.roadmap(self.main_sha),
+                                  git_evidence_verifier(self.root)), (1, 39))
+
+    def test_nonexistent_commit_rejected(self):
+        with self.assertRaises(ValueError):
+            validate(self.roadmap('a' * 40), git_evidence_verifier(self.root))
+
+    def test_unmerged_commit_rejected(self):
+        with self.assertRaises(ValueError):
+            validate(self.roadmap(self.unmerged_sha),
+                     git_evidence_verifier(self.root))
+
+    def test_non_commit_object_rejected(self):
+        tree = self.git('rev-parse', 'HEAD^{tree}')
+        with self.assertRaises(ValueError):
+            validate(self.roadmap(tree), git_evidence_verifier(self.root))
+
+    def test_missing_main_ref_rejected(self):
+        with self.assertRaises(ValueError):
+            git_evidence_verifier(self.root, 'refs/remotes/origin/missing')
+
+    def test_duplicate_reference_rejected(self):
+        text = self.roadmap(self.main_sha).replace(
+            self.main_sha + '\n', self.main_sha + ' Evidência: '
+            'https://github.com/croquete1/BioLab-Workbench/commit/' +
+            self.unmerged_sha + '\n', 1)
+        with self.assertRaises(ValueError):
+            validate(text, git_evidence_verifier(self.root))
 
 
 if __name__ == '__main__':

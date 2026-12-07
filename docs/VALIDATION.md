@@ -12,3 +12,6 @@ Não avançar para uma plataforma geral ou rede distribuída se o MVP não demon
 
 ## Evidência de aceitação
 Cada critério encerrado inclui referência ao commit/PR, comando, resultado, ambiente, limitações e revisão. Resultados sintéticos só provam comportamento de software; não validam ciência. CI verde não substitui revisão científica.
+
+### Verificação da checklist
+Para marcar um critério, acrescentar exatamente uma referência `Evidência: https://github.com/croquete1/BioLab-Workbench/commit/<SHA completo>` na linha correspondente. O commit deve já existir na main. O validador verifica tipo de objeto e ancestralidade face à referência local sincronizada `refs/remotes/origin/main`; atualizar essa referência antes do comando local. O CI usa histórico completo. Esta verificação não comprova que o commit contém evidência suficiente, nem substitui revisão humana, CI pós-merge ou proteção da branch.

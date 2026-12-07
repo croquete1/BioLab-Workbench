@@ -1,13 +1,15 @@
-"""Validate roadmap structure and closure evidence syntax without dependencies."""
+"""Validate roadmap structure and closure evidence ancestry without dependencies."""
+import argparse
 from pathlib import Path
 import re
+import subprocess
 
 PHASE = re.compile(r'^## (F\d{2}) — .+$')
 CRITERION = re.compile(r'^- \[([ x])\] (F\d{2}\.\d+) (.+)$')
-EVIDENCE = re.compile(r'\bEvidência: https://github\.com/croquete1/BioLab-Workbench/commit/[0-9a-f]{40}(?:\s|$)')
+EVIDENCE = re.compile(r'\bEvidência: https://github\.com/croquete1/BioLab-Workbench/commit/([0-9a-f]{40})(?:\s|$)')
 
 
-def validate(text):
+def validate(text, verify_evidence=None):
     expected_phases = [f'F{i:02}' for i in range(13)]
     phases, criteria = [], []
     phase = None
@@ -25,8 +27,13 @@ def validate(text):
         state, identifier, description = match.groups()
         if identifier.split('.')[0] != phase:
             raise ValueError('Critério fora da sua fase.')
-        if state == 'x' and not EVIDENCE.search(description):
-            raise ValueError('Critério fechado sem referência de evidência.')
+        if state == 'x':
+            evidence = EVIDENCE.findall(description)
+            if len(evidence) != 1:
+                raise ValueError('Critério fechado requer exatamente uma referência de evidência.')
+            if verify_evidence is None:
+                raise ValueError('Verificação da evidência indisponível.')
+            verify_evidence(evidence[0])
         criteria.append((state, identifier))
     expected_ids = [f'{phase}.{i}' for phase in expected_phases for i in range(1, 4)]
     if phases != expected_phases or [item[1] for item in criteria] != expected_ids:
@@ -34,7 +41,45 @@ def validate(text):
     return sum(state == 'x' for state, _ in criteria), len(criteria)
 
 
+def git_evidence_verifier(root, main_ref='refs/remotes/origin/main'):
+    # Resolve once so concurrent ref movement cannot change the comparison.
+    def git(*args):
+        try:
+            return subprocess.run(
+                ['git', '-C', str(root), *args],
+                capture_output=True, text=True, timeout=15, check=False,
+            )
+        except (OSError, subprocess.TimeoutExpired) as exc:
+            raise ValueError('Não foi possível verificar o histórico Git.') from exc
+
+    tip = git('rev-parse', '--verify', '--end-of-options', main_ref + '^{commit}')
+    if tip.returncode or not re.fullmatch(r'[0-9a-f]{40}', tip.stdout.strip()):
+        raise ValueError('Referência da main indisponível ou inválida.')
+    main_sha = tip.stdout.strip()
+
+    def verify(sha):
+        if not re.fullmatch(r'[0-9a-f]{40}', sha):
+            raise ValueError('SHA de evidência inválido.')
+        kind = git('cat-file', '-t', sha)
+        if kind.returncode or kind.stdout.strip() != 'commit':
+            raise ValueError('Evidência não corresponde a um commit existente.')
+        ancestry = git('merge-base', '--is-ancestor', sha, main_sha)
+        if ancestry.returncode:
+            raise ValueError('Não foi possível comprovar a evidência na main.')
+
+    return verify
+
+
 if __name__ == '__main__':
-    roadmap = Path(__file__).resolve().parents[1] / 'docs' / 'ROADMAP.md'
-    closed, total = validate(roadmap.read_text(encoding='utf-8'))
-    print(f'Estrutura válida: {closed}/{total} critérios assinalados. Evidência: apenas formato, não verificação remota.')
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--main-ref', default='refs/remotes/origin/main',
+                        help='Referência Git da main já sincronizada; não faz fetch.')
+    args = parser.parse_args()
+    root = Path(__file__).resolve().parents[1]
+    roadmap = root / 'docs' / 'ROADMAP.md'
+    closed, total = validate(
+        roadmap.read_text(encoding='utf-8'),
+        git_evidence_verifier(root, args.main_ref),
+    )
+    print(f'Estrutura válida: {closed}/{total} critérios assinalados. '
+          'Ancestralidade verificada; mérito da evidência requer revisão.')
