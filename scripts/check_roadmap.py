@@ -5,6 +5,7 @@ from pathlib import Path
 import re
 import subprocess
 
+RAW_HTML = re.compile(r'<(?:/?[A-Za-z][A-Za-z0-9-]*(?=[\s/>]|$)|[!?])')
 MARKER = re.compile(r'\bEvidência\s*:')
 PHASE = re.compile(r'^## (F\d{2}) — .+$')
 CRITERION = re.compile(r'^- \[([ x])\] (F\d{2}\.\d+) (.+)$')
@@ -13,10 +14,11 @@ EVIDENCE = re.compile(r'\bEvidência: https://github\.com/croquete1/BioLab-Workb
 
 def validate(text, verify_evidence=None):
     # A checklist é uma estrutura Markdown restrita, não um documento arbitrário.
-    # Rejeitar blocos que podem ocultar critérios ao leitor humano.
+    # HTML bruto pode transformar linhas da checklist em texto literal (por exemplo, pre).
+    # Rejeitar estas construções antes de verificar qualquer referência.
     if any(re.match(r'^[ \t]*(?:`{3,}|~{3,})', line)
-           or '<!--' in line or '-->' in line for line in text.splitlines()):
-        raise ValueError('Roadmap não admite blocos de código ou comentários HTML.')
+           or RAW_HTML.search(line) or '-->' in line for line in text.splitlines()):
+        raise ValueError('Roadmap não admite blocos de código ou HTML bruto.')
     expected_phases = [f'F{i:02}' for i in range(13)]
     phases, criteria = [], []
     phase = None

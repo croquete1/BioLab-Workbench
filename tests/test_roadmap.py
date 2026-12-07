@@ -76,6 +76,25 @@ class RoadmapTests(unittest.TestCase):
                     validate(hidden, seen.append)
                 self.assertEqual(seen, [])
 
+    def test_raw_html_block_rejected_before_evidence_verification(self):
+        evidence = 'Evidência: https://github.com/croquete1/BioLab-Workbench/commit/' + 'a' * 40
+        row = '- [x] F00.1 Critério ' + evidence
+        # HTML bruto pode impedir que a linha seja apresentada como checkbox.
+        for start, end in (('<pre>', '</pre>'), ('<details>', '</details>'),
+                           ('<DIV class="example">', '</DIV>'), ('<pre\n>', '</pre>')):
+            with self.subTest(start=start):
+                hidden = self.text.replace('- [ ] F00.1 Critério',
+                                           start + '\n' + row + '\n' + end)
+                seen = []
+                with self.assertRaises(ValueError):
+                    validate(hidden, seen.append)
+                self.assertEqual(seen, [])
+
+    def test_inline_raw_html_rejected(self):
+        text = self.text.replace('F00.1 Critério', 'F00.1 <span>Critério</span>')
+        with self.assertRaises(ValueError):
+            validate(text)
+
     def test_comment_on_evidence_row_rejected(self):
         evidence = 'Evidência: https://github.com/croquete1/BioLab-Workbench/commit/' + 'a' * 40
         hidden = self.text.replace('[ ] F00.1 Critério',
