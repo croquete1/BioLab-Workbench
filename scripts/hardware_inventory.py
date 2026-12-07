@@ -15,7 +15,7 @@ else:
     import graphics_inventory
 
 
-SCHEMA_VERSION = 5
+SCHEMA_VERSION = 6
 MAX_BYTES = (1 << 64) - 1
 
 

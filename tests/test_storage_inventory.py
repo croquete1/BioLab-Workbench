@@ -64,6 +64,6 @@ class StorageInventoryTests(unittest.TestCase):
         result = subprocess.run([sys.executable, str(script)], capture_output=True,
                                 text=True, timeout=30, check=True)
         payload = json.loads(result.stdout)
-        self.assertEqual(payload['schema_version'], 5)
+        self.assertEqual(payload['schema_version'], 6)
         self.assertEqual(payload['storage']['scope'], 'working_directory')
         self.assertFalse(payload['compute_capabilities_verified'])

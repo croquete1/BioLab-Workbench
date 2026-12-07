@@ -73,9 +73,15 @@ class CpuTopologyTests(unittest.TestCase):
             (root / 'online').write_text('0-65535', encoding='ascii')
             self.assertEqual(topology.linux_topology(root), topology.topology_result('invalid'))
 
-    def test_non_linux_is_explicit(self):
-        self.assertEqual(topology.inventory('Windows'), {'status': 'unsupported', 'source': None,
+    def test_unsupported_platform_is_explicit(self):
+        self.assertEqual(topology.inventory('Unknown'), {'status': 'unsupported', 'source': None,
                          'online_logical_count': None, 'reported_core_group_count': None})
+
+    def test_windows_dispatch(self):
+        expected = topology.windows_cpu.result('observed', 8, 4)
+        with patch.object(topology.windows_cpu, 'inventory', return_value=expected) as probe:
+            self.assertEqual(topology.inventory('Windows'), expected)
+            probe.assert_called_once_with()
 
     @unittest.skipUnless(platform.system() == 'Linux', 'leitura sysfs real exclusiva de Linux')
     def test_real_linux_inventory_contract(self):

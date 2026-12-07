@@ -131,7 +131,7 @@ class HardwareInventoryTests(unittest.TestCase):
 
     def test_real_inventory_serializable(self):
         result = json.loads(json.dumps(inventory()))
-        self.assertEqual(result['schema_version'], 5)
+        self.assertEqual(result['schema_version'], 6)
         self.assertFalse(result['compute_capabilities_verified'])
         self.assertIn(result['cpu_topology']['status'], ('observed', 'partial', 'invalid', 'unavailable', 'unstable', 'unsupported'))
         self.assertIn(result['graphics']['status'], ('observed', 'partial', 'unavailable', 'unsupported', 'invalid'))

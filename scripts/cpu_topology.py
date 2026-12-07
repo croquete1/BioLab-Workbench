@@ -2,6 +2,11 @@
 from pathlib import Path
 import re
 
+if __package__:
+    from . import windows_cpu
+else:
+    import windows_cpu
+
 MAX_CPUS = 4096
 MAX_CPU_ID = 65535
 MAX_LIST_LENGTH = 65536
@@ -87,5 +92,7 @@ def linux_topology(root=Path('/sys/devices/system/cpu')):
 def inventory(system):
     if system == 'Linux':
         return linux_topology()
+    if system == 'Windows':
+        return windows_cpu.inventory()
     return {'status': 'unsupported', 'source': None,
             'online_logical_count': None, 'reported_core_group_count': None}
