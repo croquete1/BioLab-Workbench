@@ -8,6 +8,11 @@ import platform
 import re
 import subprocess
 
+if __package__:
+    from .probe_capture import capture_probe
+else:
+    from probe_capture import capture_probe
+
 MAX_OUTPUT = 65536
 MAX_DEVICES = 256
 MAX_MIB = ((1 << 64) - 1) // (1024 ** 2)
@@ -81,9 +86,9 @@ def inventory():
         if not executable.is_absolute() or not executable.is_file():
             return result('unavailable')
         # Consulta fixa de leitura; sem shell, sem instalação e sem alterar configurações.
-        process = subprocess.run([str(executable), *QUERY], cwd=executable.parent,
-                                 capture_output=True, timeout=10, check=True, shell=False)
-        return parse_inventory(process.stdout)
+        payload = capture_probe([str(executable), *QUERY], cwd=executable.parent,
+                                timeout=10, max_bytes=MAX_OUTPUT)
+        return parse_inventory(payload)
     except (OSError, AttributeError, subprocess.SubprocessError):
         return result('unavailable')
     except ValueError:

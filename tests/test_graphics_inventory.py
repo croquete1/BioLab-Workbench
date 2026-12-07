@@ -47,21 +47,27 @@ class GraphicsTests(unittest.TestCase):
 
     def test_windows_command_failure(self):
         with patch.object(graphics, 'windows_system_directory', return_value=Path('system')), \
-             patch.object(graphics.subprocess, 'run', side_effect=subprocess.TimeoutExpired('fixed', 15)):
+             patch.object(graphics, 'capture_probe', side_effect=subprocess.TimeoutExpired('fixed', 15)):
             self.assertEqual(graphics.windows_displays()['status'], 'unavailable')
 
     def test_windows_command_is_fixed_and_no_shell(self):
         with patch.object(graphics, 'windows_system_directory', return_value=Path('system')), \
-             patch.object(graphics.subprocess, 'run', return_value=subprocess.CompletedProcess([], 0, b'[]', b'')) as run:
+             patch.object(graphics, 'capture_probe', return_value=b'[]') as run:
             self.assertEqual(graphics.windows_displays()['status'], 'observed')
             args, kwargs = run.call_args
             self.assertEqual(args[0][-1], graphics.WINDOWS_QUERY)
-            self.assertFalse(kwargs['shell'])
+            self.assertEqual(kwargs['max_bytes'], graphics.MAX_OUTPUT)
+        self.assertEqual(kwargs['cwd'], Path('system/WindowsPowerShell/v1.0'))
             self.assertEqual(kwargs['timeout'], 15)
+
+    def test_windows_excess_response_is_invalid(self):
+        with patch.object(graphics, 'windows_system_directory', return_value=Path('system')), \
+             patch.object(graphics, 'capture_probe', side_effect=ValueError):
+            self.assertEqual(graphics.windows_displays()['status'], 'invalid')
 
     def test_windows_invalid_response(self):
         with patch.object(graphics, 'windows_system_directory', return_value=Path('system')), \
-             patch.object(graphics.subprocess, 'run', return_value=subprocess.CompletedProcess([], 0, b'bad', b'')):
+             patch.object(graphics, 'capture_probe', return_value=b'bad'):
             self.assertEqual(graphics.windows_displays()['status'], 'invalid')
 
     @unittest.skipUnless(os.name == 'posix', 'A fixture sysfs requer nomes PCI POSIX')

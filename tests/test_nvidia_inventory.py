@@ -47,14 +47,14 @@ class NvidiaInventoryTests(unittest.TestCase):
         self.assertEqual(nv.parse_inventory(b''), nv.result('observed'))
 
     def test_unsupported_system(self):
-        with patch.object(nv.platform, 'system', return_value='Unknown'), patch.object(nv.subprocess, 'run') as run:
+        with patch.object(nv.platform, 'system', return_value='Unknown'), patch.object(nv, 'capture_probe') as run:
             self.assertEqual(nv.inventory()['status'], 'unsupported')
             run.assert_not_called()
 
     def test_missing_executable(self):
         with tempfile.TemporaryDirectory() as folder, \
              patch.object(nv, 'system_executable', return_value=Path(folder) / 'missing'), \
-             patch.object(nv.subprocess, 'run') as run:
+             patch.object(nv, 'capture_probe') as run:
             self.assertEqual(nv.inventory()['status'], 'unavailable')
             run.assert_not_called()
 
@@ -63,12 +63,14 @@ class NvidiaInventoryTests(unittest.TestCase):
             executable = Path(folder) / 'nvidia-smi'
             executable.touch()
             with patch.object(nv, 'system_executable', return_value=executable), \
-                 patch.object(nv.subprocess, 'run', return_value=subprocess.CompletedProcess([], 0, b'', b'')) as run:
+                 patch.object(nv, 'capture_probe', return_value=b'') as run:
                 self.assertEqual(nv.inventory()['status'], 'observed')
                 run.assert_called_once_with([str(executable), *nv.QUERY], cwd=executable.parent,
-                                            capture_output=True, timeout=10, check=True, shell=False)
+                                            timeout=10, max_bytes=nv.MAX_OUTPUT)
                 run.side_effect = subprocess.TimeoutExpired('fixed', 10)
                 self.assertEqual(nv.inventory()['status'], 'unavailable')
+                run.side_effect = ValueError('excesso')
+                self.assertEqual(nv.inventory()['status'], 'invalid')
 
     def test_cli_contract(self):
         script = Path(__file__).resolve().parents[1] / 'scripts/nvidia_inventory.py'

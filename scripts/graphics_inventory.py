@@ -5,6 +5,11 @@ from pathlib import Path
 import re
 import subprocess
 
+if __package__:
+    from .probe_capture import capture_probe
+else:
+    from probe_capture import capture_probe
+
 MAX_BYTES = (1 << 64) - 1
 MAX_OUTPUT = 1_048_576
 MAX_VRAM_TEXT = 64
@@ -86,10 +91,10 @@ def windows_system_directory():
 def windows_displays():
     try:
         executable = windows_system_directory() / 'WindowsPowerShell/v1.0/powershell.exe'
-        result = subprocess.run([str(executable), '-NoProfile', '-NonInteractive',
-                                 '-Command', WINDOWS_QUERY], capture_output=True,
-                                timeout=15, check=True, shell=False)
-        return parse_windows_displays(result.stdout)
+        payload = capture_probe([str(executable), '-NoProfile', '-NonInteractive',
+                                 '-Command', WINDOWS_QUERY], cwd=executable.parent,
+                                timeout=15, max_bytes=MAX_OUTPUT)
+        return parse_windows_displays(payload)
     except (OSError, AttributeError, subprocess.SubprocessError):
         return {'status': 'unavailable', 'devices': []}
     except (ValueError, RecursionError):
