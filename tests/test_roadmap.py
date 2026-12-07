@@ -63,6 +63,28 @@ class RoadmapTests(unittest.TestCase):
             with self.subTest(suffix=suffix), self.assertRaises(ValueError):
                 validate(text.replace(evidence, evidence + suffix), lambda sha: None)
 
+    def test_hidden_closed_criterion_rejected(self):
+        evidence = 'Evidência: https://github.com/croquete1/BioLab-Workbench/commit/' + 'a' * 40
+        row = '- [x] F00.1 Critério ' + evidence
+        for start, end in (('<!--', '-->'), ('```', '```'), ('~~~', '~~~'),
+                           ('   ```text', '   ```')):
+            with self.subTest(start=start):
+                hidden = self.text.replace('- [ ] F00.1 Critério',
+                                           start + '\n' + row + '\n' + end)
+                seen = []
+                with self.assertRaises(ValueError):
+                    validate(hidden, seen.append)
+                self.assertEqual(seen, [])
+
+    def test_comment_on_evidence_row_rejected(self):
+        evidence = 'Evidência: https://github.com/croquete1/BioLab-Workbench/commit/' + 'a' * 40
+        hidden = self.text.replace('[ ] F00.1 Critério',
+                                   '[x] F00.1 Critério <!-- ' + evidence + ' -->')
+        seen = []
+        with self.assertRaises(ValueError):
+            validate(hidden, seen.append)
+        self.assertEqual(seen, [])
+
     def test_invalid_checkbox_rejected(self):
         with self.assertRaises(ValueError):
             validate(self.text + '\n- [X] F00.1 Critério')

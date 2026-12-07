@@ -15,7 +15,7 @@
 | #4 | `e05040dc1064bf206964e7d5d9d91f4307e279d0` | [47926104970](https://github.com/croquete1/BioLab-Workbench/actions/runs/47926104970) | 20 testes aprovados por SO; 2/2 jobs |
 | #12 | `6f955e3721d1b076de6e4178a79b6d924714bb15` | [47933602714](https://github.com/croquete1/BioLab-Workbench/actions/runs/47933602714) | Ubuntu: 132 Python + 40 Rust; Windows: 131 Python + 40 Rust; 2/3 exclusões Python, respetivamente; 4/4 jobs |
 
-Este lote consolida documentação e não modifica os ficheiros de código, testes ou workflow. As evidências acima são dos SHAs indicados, não do novo commit documental. O resultado do novo SHA deve ser registado na PR, evitando um ciclo de commits apenas para anotar o próprio CI.
+O lote documental anterior foi aprovado no SHA bbca76d ([CI 47935330226](https://github.com/croquete1/BioLab-Workbench/actions/runs/47935330226)). A nova fundação bbf240b rejeita comentários HTML e blocos de código Markdown na checklist; dois testes de regressão impedem contabilizar critérios ou referências ocultos. A candidata incorpora esta correção, preservando todos os restantes módulos e o workflow. As evidências acima são dos SHAs indicados, não do novo commit documental. O resultado do novo SHA deve ser registado na PR, sem reutilizar as provas anteriores.
 
 ## Matriz de aceitação residual
 
