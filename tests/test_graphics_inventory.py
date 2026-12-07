@@ -57,7 +57,7 @@ class GraphicsTests(unittest.TestCase):
             args, kwargs = run.call_args
             self.assertEqual(args[0][-1], graphics.WINDOWS_QUERY)
             self.assertEqual(kwargs['max_bytes'], graphics.MAX_OUTPUT)
-        self.assertEqual(kwargs['cwd'], Path('system/WindowsPowerShell/v1.0'))
+            self.assertEqual(kwargs['cwd'], Path('system/WindowsPowerShell/v1.0'))
             self.assertEqual(kwargs['timeout'], 15)
 
     def test_windows_excess_response_is_invalid(self):
