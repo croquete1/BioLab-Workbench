@@ -82,6 +82,21 @@ class HardwareInventoryTests(unittest.TestCase):
             self.assertEqual(len(result['devices']), 1)
             self.assertEqual(result['devices'][0]['vendor_id'], '0x10de')
 
+    @unittest.skipUnless(os.name == 'posix', 'A fixture sysfs requer nomes PCI POSIX')
+    def test_pci_device_number_boundary(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            for address in ('0000:01:1f.7', '0000:01:20.0', '0000:01:ff.0'):
+                entry = root / address
+                entry.mkdir()
+                for key, value in {'class': '0x030000', 'vendor': '0x10de',
+                                   'device': '0x1234'}.items():
+                    (entry / key).write_text(value, encoding='ascii')
+            result = linux_display_devices(root)
+            self.assertEqual(result['status'], 'partial')
+            self.assertEqual([d['pci_address'] for d in result['devices']],
+                             ['0000:01:1f.7', None, None])
+
     def test_missing_display_inventory(self):
         with tempfile.TemporaryDirectory() as directory:
             self.assertEqual(linux_display_devices(Path(directory) / 'missing'),

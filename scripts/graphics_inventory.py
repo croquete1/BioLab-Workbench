@@ -106,7 +106,8 @@ def linux_vram(device, root):
     address = device.get('pci_address')
     if device.get('vendor_id') != '0x1002' or device.get('driver') != 'amdgpu':
         return {'vram_status': 'unsupported', 'vram_total_bytes': None}
-    if not isinstance(address, str) or not re.fullmatch(r'[0-9a-f]{4}:[0-9a-f]{2}:[0-9a-f]{2}\.[0-7]', address):
+    # Validar também o intervalo do dispositivo antes de construir o caminho sysfs.
+    if not isinstance(address, str) or not re.fullmatch(r'[0-9a-f]{4}:[0-9a-f]{2}:[01][0-9a-f]\.[0-7]', address):
         return {'vram_status': 'invalid', 'vram_total_bytes': None}
     try:
         # Limitar a leitura antes de normalizar espaços ou interpretar o contador.

@@ -88,8 +88,9 @@ def linux_display_devices(root):
             device = read_bounded_ascii(entry / 'device', MAX_PCI_ATTRIBUTE_TEXT).strip().lower()
             if not all(re.fullmatch(r'0x[0-9a-f]{4}', value) for value in (vendor, device)):
                 raise ValueError('invalid PCI identifier')
+            # O campo de dispositivo PCI tem cinco bits (00–1f); não publicar endereços impossíveis.
             address = entry.name.lower()
-            if not re.fullmatch(r'[0-9a-f]{4}:[0-9a-f]{2}:[0-9a-f]{2}\.[0-7]', address):
+            if not re.fullmatch(r'[0-9a-f]{4}:[0-9a-f]{2}:[01][0-9a-f]\.[0-7]', address):
                 address = None
                 incomplete = True
             driver = None

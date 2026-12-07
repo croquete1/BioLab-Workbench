@@ -135,6 +135,19 @@ class GraphicsTests(unittest.TestCase):
             self.assertEqual(graphics.linux_vram(device, Path('.'))['vram_status'], 'invalid')
             read.assert_not_called()
 
+    def test_pci_device_number_boundary_before_vram_read(self):
+        for address in ('0000:01:20.0', '0000:01:ff.0'):
+            device = {'vendor_id': '0x1002', 'driver': 'amdgpu', 'pci_address': address}
+            with self.subTest(address=address), patch.object(graphics.Path, 'open') as read:
+                self.assertEqual(graphics.linux_vram(device, Path('.')),
+                                 {'vram_status': 'invalid', 'vram_total_bytes': None})
+                read.assert_not_called()
+        device = {'vendor_id': '0x1002', 'driver': 'amdgpu',
+                  'pci_address': '0000:01:1f.7'}
+        with patch.object(graphics.Path, 'open', return_value=io.StringIO('8192')):
+            self.assertEqual(graphics.linux_vram(device, Path('.')),
+                             {'vram_status': 'observed', 'vram_total_bytes': 8192})
+
     def test_linux_aggregation_preserves_status(self):
         pci = {'status': 'partial', 'devices': [{'vendor_id': '0x8086', 'driver': 'i915'}]}
         self.assertEqual(graphics.linux_graphics(pci, Path('.')), {'status': 'partial', 'devices': [
