@@ -8,8 +8,13 @@ import re
 import shutil
 from pathlib import Path
 
+if __package__:
+    from . import graphics_inventory
+else:
+    import graphics_inventory
 
-SCHEMA_VERSION = 3
+
+SCHEMA_VERSION = 4
 MAX_BYTES = (1 << 64) - 1
 
 
@@ -151,6 +156,12 @@ def inventory():
         pass
     displays = linux_display_devices(Path('/sys/bus/pci/devices')) if system == 'Linux' else {
         'status': 'unsupported', 'devices': []}
+    if system == 'Linux':
+        graphics = graphics_inventory.linux_graphics(displays, Path('/sys/bus/pci/devices'))
+    elif system == 'Windows':
+        graphics = graphics_inventory.windows_displays()
+    else:
+        graphics = {'status': 'unsupported', 'devices': []}
     return {
         'schema_version': SCHEMA_VERSION,
         'os': system,
@@ -158,6 +169,7 @@ def inventory():
         'cpu': cpu_inventory(),
         'memory': {'status': memory_status, **memory},
         'pci_display': displays,
+        'graphics': graphics,
         'storage': storage_inventory(),
         'compute_capabilities_verified': False,
     }

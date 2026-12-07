@@ -122,8 +122,9 @@ class HardwareInventoryTests(unittest.TestCase):
 
     def test_real_inventory_serializable(self):
         result = json.loads(json.dumps(inventory()))
-        self.assertEqual(result['schema_version'], 3)
+        self.assertEqual(result['schema_version'], 4)
         self.assertFalse(result['compute_capabilities_verified'])
+        self.assertIn(result['graphics']['status'], ('observed', 'partial', 'unavailable', 'unsupported', 'invalid'))
         total = result['memory']['total_bytes']
         available = result['memory']['available_bytes']
         if total is not None and available is not None:
