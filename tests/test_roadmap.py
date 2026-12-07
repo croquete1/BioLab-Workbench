@@ -20,7 +20,7 @@ class RoadmapTests(unittest.TestCase):
     def test_repository_structure(self):
         text = (Path(__file__).resolve().parents[1] / 'docs/ROADMAP.md').read_text(encoding='utf-8')
         root = Path(__file__).resolve().parents[1]
-        # Structure test uses a local ref; CLI in CI verifies against origin/main.
+        # O teste estrutural usa HEAD; a CLI no CI verifica origin/main.
         closed, total = validate(text, git_evidence_verifier(root, 'HEAD'))
         self.assertEqual(total, 39)
         self.assertIn(closed, range(total + 1))
@@ -45,7 +45,7 @@ class RoadmapTests(unittest.TestCase):
             validate(self.text.replace('[ ] F00.1', '[x] F00.1'))
 
     def test_progress_with_synthetic_evidence(self):
-        # Fake SHA tests syntax only, never actual evidence.
+        # O SHA sintético testa apenas a sintaxe, não constitui evidência.
         evidence = 'Evidência: https://github.com/croquete1/BioLab-Workbench/commit/' + 'a' * 40
         text = self.text.replace('[ ] F00.1 Critério', '[x] F00.1 Critério ' + evidence)
         seen = []
@@ -53,6 +53,13 @@ class RoadmapTests(unittest.TestCase):
         self.assertEqual(seen, ['a' * 40])
         with self.assertRaises(ValueError):
             validate(text)
+
+    def test_malformed_second_evidence_rejected(self):
+        evidence = 'Evidência: https://github.com/croquete1/BioLab-Workbench/commit/' + 'a' * 40
+        text = self.text.replace('[ ] F00.1 Critério', '[x] F00.1 Critério ' + evidence)
+        for suffix in (' Evidência: inválida', ' Evidência : ausente'):
+            with self.subTest(suffix=suffix), self.assertRaises(ValueError):
+                validate(text.replace(evidence, evidence + suffix), lambda sha: None)
 
     def test_invalid_checkbox_rejected(self):
         with self.assertRaises(ValueError):
@@ -109,6 +116,17 @@ class GitEvidenceTests(unittest.TestCase):
     def test_missing_main_ref_rejected(self):
         with self.assertRaises(ValueError):
             git_evidence_verifier(self.root, 'refs/remotes/origin/missing')
+
+    def test_replace_ref_cannot_authorize_unmerged_commit(self):
+        # O commit substituto descende do commit não integrado; a ref main não mudou.
+        self.git('commit', '--allow-empty', '-qm', 'replacement fixture')
+        replacement = self.git('rev-parse', 'HEAD')
+        self.git('replace', self.main_sha, replacement)
+        self.assertEqual(self.git('rev-parse', 'refs/remotes/origin/main'), self.main_sha)
+        with self.assertRaises(ValueError):
+            validate(self.roadmap(self.unmerged_sha), git_evidence_verifier(self.root))
+        self.assertEqual(validate(self.roadmap(self.main_sha),
+                                  git_evidence_verifier(self.root)), (1, 39))
 
     def test_duplicate_reference_rejected(self):
         text = self.roadmap(self.main_sha).replace(
