@@ -1,4 +1,4 @@
-"""Read-only display inventory; never infer compute support from a device name."""
+"""Inventário gráfico de leitura; a identificação não comprova capacidade de cálculo."""
 import ctypes
 import json
 from pathlib import Path
@@ -25,10 +25,25 @@ def clean_text(value):
     return value.strip()
 
 
+def unique_json_object(pairs):
+    """Rejeita campos repetidos em vez de aceitar silenciosamente o último valor."""
+    result = {}
+    for key, value in pairs:
+        if key in result:
+            raise ValueError('duplicate JSON field')
+        result[key] = value
+    return result
+
+
+def reject_json_constant(value):
+    raise ValueError('invalid JSON constant: ' + value)
+
+
 def parse_windows_displays(payload):
     if len(payload) > MAX_OUTPUT:
         raise ValueError('display inventory exceeds output limit')
-    rows = json.loads(payload.decode('utf-8-sig'))
+    rows = json.loads(payload.decode('utf-8-sig'), object_pairs_hook=unique_json_object,
+                      parse_constant=reject_json_constant)
     if not isinstance(rows, list) or len(rows) > 256:
         raise ValueError('invalid display inventory')
     devices = []
@@ -44,6 +59,7 @@ def parse_windows_displays(payload):
         pnp = row.get('PNPDeviceID')
         ids = re.match(r'^PCI\\VEN_([0-9A-F]{4})&DEV_([0-9A-F]{4})(?:&|\\|$)',
                        pnp, flags=re.IGNORECASE) if isinstance(pnp, str) else None
+        # AdapterRAM é uint32 e pode truncar a capacidade de placas com mais de 4 GiB.
         devices.append({'ordinal': ordinal, 'name': name, 'driver_version': driver,
                         'vendor_id': '0x' + ids[1].lower() if ids else None,
                         'device_id': '0x' + ids[2].lower() if ids else None,
@@ -52,7 +68,7 @@ def parse_windows_displays(payload):
 
 
 def windows_system_directory():
-    # Resolve the system executable without trusting PATH or the working directory.
+    # Usa o diretório do sistema para não executar um binário encontrado no PATH ou no diretório de trabalho.
     buffer = ctypes.create_unicode_buffer(32768)
     query = ctypes.WinDLL('kernel32', use_last_error=True).GetSystemDirectoryW
     query.argtypes = [ctypes.POINTER(ctypes.c_wchar), ctypes.c_uint32]
@@ -80,7 +96,7 @@ def windows_displays():
 
 
 def linux_vram(device, root):
-    """Only use the documented amdgpu sysfs counter; no guessed VRAM."""
+    """Lê apenas o contador sysfs do amdgpu; não estima VRAM de outros dispositivos."""
     address = device.get('pci_address')
     if device.get('vendor_id') != '0x1002' or device.get('driver') != 'amdgpu':
         return {'vram_status': 'unsupported', 'vram_total_bytes': None}

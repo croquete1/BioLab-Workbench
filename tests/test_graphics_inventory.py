@@ -1,4 +1,5 @@
 import json
+import os
 from pathlib import Path
 import subprocess
 import tempfile
@@ -62,6 +63,7 @@ class GraphicsTests(unittest.TestCase):
              patch.object(graphics.subprocess, 'run', return_value=subprocess.CompletedProcess([], 0, b'bad', b'')):
             self.assertEqual(graphics.windows_displays()['status'], 'invalid')
 
+    @unittest.skipUnless(os.name == 'posix', 'A fixture sysfs requer nomes PCI POSIX')
     def test_amd_vram_64_bit_and_invalid(self):
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)
@@ -75,6 +77,33 @@ class GraphicsTests(unittest.TestCase):
             for value in ('0', '-1', '8 GB', str(1 << 64)):
                 path.write_text(value, encoding='ascii')
                 self.assertEqual(graphics.linux_vram(device, root)['vram_status'], 'invalid')
+
+    def test_amd_vram_portable_numeric_validation(self):
+        # Exercita o leitor real sem criar nomes PCI inválidos no Windows.
+        device = {'vendor_id': '0x1002', 'driver': 'amdgpu', 'pci_address': '0000:01:00.0'}
+        for value, expected in (('8589934592', 8589934592), (str((1 << 64) - 1), (1 << 64) - 1),
+                                ('0', None), ('-1', None), ('8 GB', None), (str(1 << 64), None)):
+            with self.subTest(value=value), patch.object(graphics.Path, 'read_text', return_value=value) as read:
+                result = graphics.linux_vram(device, Path('.'))
+                self.assertEqual(result['vram_total_bytes'], expected)
+                self.assertEqual(result['vram_status'], 'observed' if expected is not None else 'invalid')
+                read.assert_called_once_with(encoding='ascii')
+
+    def test_amd_vram_portable_read_errors(self):
+        device = {'vendor_id': '0x1002', 'driver': 'amdgpu', 'pci_address': '0000:01:00.0'}
+        for error, expected in ((PermissionError(), 'unavailable'), (UnicodeError(), 'invalid')):
+            with self.subTest(error=type(error)), patch.object(graphics.Path, 'read_text', side_effect=error):
+                self.assertEqual(graphics.linux_vram(device, Path('.')),
+                                 {'vram_status': expected, 'vram_total_bytes': None})
+
+    def test_windows_duplicate_json_fields_rejected(self):
+        with self.assertRaises(ValueError):
+            graphics.parse_windows_displays(b'[{"Name":"first","Name":"second"}]')
+
+    def test_windows_nonstandard_json_constants_rejected(self):
+        for value in (b'NaN', b'Infinity', b'-Infinity'):
+            with self.subTest(value=value), self.assertRaises(ValueError):
+                graphics.parse_windows_displays(b'[{"Name":"Adapter","DriverVersion":' + value + b'}]')
 
     def test_non_amd_no_vram_inference(self):
         result = graphics.linux_vram({'vendor_id': '0x10de', 'driver': 'nvidia'}, Path('.'))

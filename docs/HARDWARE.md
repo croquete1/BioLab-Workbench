@@ -17,4 +17,8 @@ A versão 4 acrescenta `graphics`, conservando `pci_display`. Windows: consulta 
 Referências: https://learn.microsoft.com/en-us/windows/win32/cimwin32prov/win32-videocontroller e https://docs.kernel.org/gpu/amdgpu/driver-misc.html.
 
 ## Validação
-CI da versão 3, HEAD 8bead7da601f45b2baaa079aedbf2ad63f2acef6: Ubuntu e Windows PASS (run 47912772952). Versão 4: 12/12 novos testes focados Linux com fixtures, incluindo leitura AMD sintética de 8 GiB, consulta Windows simulada e estados negativos. Integração e consulta Windows real dependem de CI do novo SHA; o teste de integração Windows exige uma resposta válida do CIM (pode ser uma lista vazia), e os testes da CLI concedem 30 s para permitir o timeout interno de 15 s; GPU física e VRAM física não verificadas. Refs #9, F02.1/F09.1 parciais. Nenhum critério encerrado.
+- v3 (`8bead7d`): CI Windows e Ubuntu aprovado, [run 47912772952](https://github.com/croquete1/BioLab-Workbench/actions/runs/47912772952).
+- v4 (`9677096`): [run 47913844081](https://github.com/croquete1/BioLab-Workbench/actions/runs/47913844081), Ubuntu aprovado; Windows falhou exclusivamente porque a fixture Linux criava um nome PCI com dois pontos (WinError 123). O teste da consulta CIM real e o teste de memória Windows passaram.
+- Correção: fixture de filesystem PCI condicionada a POSIX, com testes portáveis adicionais do leitor real mediante respostas simuladas (8 GiB, limites uint64 e falhas de acesso/codificação). Parser JSON rejeita campos repetidos e constantes não normalizadas. Linux Python 3.13.5: 12 testes gráficos originais aprovados; 4 falhas de subcasos reproduzidas antes da correção; 16 testes gráficos aprovados depois. CI do novo SHA pendente.
+
+GPU física, VRAM física e capacidade de cálculo não verificadas. Refs #9, F02.1/F09.1 parciais. Nenhum critério encerrado.
