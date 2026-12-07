@@ -1,0 +1,10 @@
+[package]
+name = "biolab-core"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.85"
+publish = false
+license = "Apache-2.0"
+description = "Validação local de metadados de evidência"
+
+[dependencies]
