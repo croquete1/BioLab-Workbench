@@ -1,9 +1,10 @@
-"""Validate roadmap structure and closure evidence ancestry without dependencies."""
+"""Valida a estrutura do roadmap e a ancestralidade Git das evidências."""
 import argparse
 from pathlib import Path
 import re
 import subprocess
 
+MARKER = re.compile(r'\bEvidência\s*:')
 PHASE = re.compile(r'^## (F\d{2}) — .+$')
 CRITERION = re.compile(r'^- \[([ x])\] (F\d{2}\.\d+) (.+)$')
 EVIDENCE = re.compile(r'\bEvidência: https://github\.com/croquete1/BioLab-Workbench/commit/([0-9a-f]{40})(?:\s|$)')
@@ -29,7 +30,7 @@ def validate(text, verify_evidence=None):
             raise ValueError('Critério fora da sua fase.')
         if state == 'x':
             evidence = EVIDENCE.findall(description)
-            if len(evidence) != 1:
+            if len(evidence) != 1 or len(MARKER.findall(description)) != 1:
                 raise ValueError('Critério fechado requer exatamente uma referência de evidência.')
             if verify_evidence is None:
                 raise ValueError('Verificação da evidência indisponível.')
@@ -42,11 +43,11 @@ def validate(text, verify_evidence=None):
 
 
 def git_evidence_verifier(root, main_ref='refs/remotes/origin/main'):
-    # Resolve once so concurrent ref movement cannot change the comparison.
+    # Fixar o SHA da main uma vez e ignorar refs de substituição, que podem alterar o grafo aparente.
     def git(*args):
         try:
             return subprocess.run(
-                ['git', '-C', str(root), *args],
+                ['git', '--no-replace-objects', '-C', str(root), *args],
                 capture_output=True, text=True, timeout=15, check=False,
             )
         except (OSError, subprocess.TimeoutExpired) as exc:
