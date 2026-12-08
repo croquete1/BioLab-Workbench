@@ -39,7 +39,8 @@ class GraphicsTests(unittest.TestCase):
                            ('PNPDeviceID', None), ('PNPDeviceID', 123),
                            ('PNPDeviceID', r'PCI\VEN_ZZZZ&DEV_1234')):
             with self.subTest(key=key, value=value):
-                row = {**complete, key: value}
+                # Usar instâncias distintas para isolar a validação de metadados.
+                row = {**complete, 'PNPDeviceID': r'PCI\VEN_10DE&DEV_5678', key: value}
                 result = graphics.parse_windows_displays(payload([complete, row]))
                 self.assertEqual(result['status'], 'partial')
                 self.assertEqual(len(result['devices']), 2)
@@ -50,6 +51,32 @@ class GraphicsTests(unittest.TestCase):
         result = graphics.parse_windows_displays(payload([row]))
         self.assertEqual(result['status'], 'observed')
         self.assertIsNone(result['devices'][0]['vendor_id'])
+
+    def test_windows_duplicate_instance_rejected_without_exposing_identity(self):
+        row = {'Name': 'Adaptador', 'DriverVersion': '1.2.3',
+               'PNPDeviceID': r'PCI\VEN_10DE&DEV_1234\PRIVATE'}
+        for identity in (row['PNPDeviceID'], row['PNPDeviceID'].lower(),
+                         ' ' + row['PNPDeviceID'] + ' '):
+            with self.subTest(identity=identity), self.assertRaises(ValueError) as error:
+                graphics.parse_windows_displays(payload([row, {**row, 'PNPDeviceID': identity}]))
+            self.assertNotIn('PRIVATE', str(error.exception))
+
+    def test_windows_invalid_instance_does_not_publish_pci_ids(self):
+        for suffix in ('\\' + 'x' * 300, '\\PRIVATE\n'):
+            row = {'Name': 'Adaptador', 'DriverVersion': '1.0',
+                   'PNPDeviceID': r'PCI\VEN_10DE&DEV_1234' + suffix}
+            result = graphics.parse_windows_displays(payload([row]))
+            self.assertEqual(result['status'], 'partial')
+            self.assertIsNone(result['devices'][0]['vendor_id'])
+            self.assertIsNone(result['devices'][0]['device_id'])
+
+    def test_windows_distinct_instances_with_same_model_preserved(self):
+        first = {'Name': 'Adaptador', 'DriverVersion': '1.2.3',
+                 'PNPDeviceID': r'PCI\VEN_10DE&DEV_1234\FIRST'}
+        second = {**first, 'PNPDeviceID': r'PCI\VEN_10DE&DEV_1234\SECOND'}
+        result = graphics.parse_windows_displays(payload([first, second]))
+        self.assertEqual(result['status'], 'observed')
+        self.assertEqual(len(result['devices']), 2)
 
     def test_windows_invalid_records(self):
         result = graphics.parse_windows_displays(payload([None, {'Name': '\n'}]))
@@ -166,6 +193,16 @@ class GraphicsTests(unittest.TestCase):
         with patch.object(graphics.Path, 'open', return_value=io.StringIO('8192')):
             self.assertEqual(graphics.linux_vram(device, Path('.')),
                              {'vram_status': 'observed', 'vram_total_bytes': 8192})
+
+    def test_linux_vram_failure_marks_aggregate_partial(self):
+        device = {'vendor_id': '0x1002', 'driver': 'amdgpu', 'pci_address': '0000:01:00.0'}
+        pci = {'status': 'observed', 'devices': [device]}
+        for vram_status in ('unavailable', 'invalid', 'unsupported', 'observed'):
+            with self.subTest(vram_status=vram_status), patch.object(graphics, 'linux_vram', return_value={
+                    'vram_status': vram_status, 'vram_total_bytes': 8192 if vram_status == 'observed' else None}):
+                result = graphics.linux_graphics(pci, Path('.'))
+                self.assertEqual(result['status'], 'partial' if vram_status in ('unavailable', 'invalid') else 'observed')
+                self.assertEqual(result['devices'][0]['vram_status'], vram_status)
 
     def test_linux_aggregation_preserves_status(self):
         pci = {'status': 'partial', 'devices': [{'vendor_id': '0x8086', 'driver': 'i915'}]}

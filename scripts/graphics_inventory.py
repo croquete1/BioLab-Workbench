@@ -53,6 +53,7 @@ def parse_windows_displays(payload):
     if not isinstance(rows, list) or len(rows) > 256:
         raise ValueError('invalid display inventory')
     devices = []
+    seen_instances = set()
     incomplete = False
     for ordinal, row in enumerate(rows):
         if not isinstance(row, dict):
@@ -60,9 +61,15 @@ def parse_windows_displays(payload):
             continue
         name = clean_text(row.get('Name'))
         driver = clean_text(row.get('DriverVersion'))
-        pnp = row.get('PNPDeviceID')
+        pnp = clean_text(row.get('PNPDeviceID'))
+        # A identidade integral é usada apenas para detetar duplicados; nunca é publicada.
+        if pnp is not None:
+            identity = pnp.casefold()
+            if identity in seen_instances:
+                raise ValueError('identificador de instância gráfica repetido')
+            seen_instances.add(identity)
         # A ausência de metadados consultados não equivale a uma observação completa.
-        if name is None or driver is None or clean_text(pnp) is None:
+        if name is None or driver is None or pnp is None:
             incomplete = True
         ids = re.match(r'^PCI\\VEN_([0-9A-F]{4})&DEV_([0-9A-F]{4})(?:&|\\|$)',
                        pnp, flags=re.IGNORECASE) if isinstance(pnp, str) else None
@@ -130,5 +137,10 @@ def linux_vram(device, root):
 
 
 def linux_graphics(pci, root):
-    return {'status': pci['status'], 'devices': [
-        {**device, **linux_vram(device, root)} for device in pci['devices']]}
+    devices = [{**device, **linux_vram(device, root)} for device in pci['devices']]
+    status = pci['status']
+    # Uma leitura VRAM que falhou não torna toda a enumeração inválida,
+    # mas impede classificar a fotografia gráfica como completa.
+    if status == 'observed' and any(d['vram_status'] in ('invalid', 'unavailable') for d in devices):
+        status = 'partial'
+    return {'status': status, 'devices': devices}

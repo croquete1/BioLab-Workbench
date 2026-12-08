@@ -78,6 +78,7 @@ def windows_memory():
 def linux_display_devices(root):
     """Lista dispositivos PCI de visualização, não aceleradores de cálculo verificados."""
     devices = []
+    seen_addresses = set()
     incomplete = False
     try:
         # scandir permite limitar a enumeração antes de materializar e ordenar nomes.
@@ -104,6 +105,11 @@ def linux_display_devices(root):
             if not re.fullmatch(r'[0-9a-f]{4}:[0-9a-f]{2}:[01][0-9a-f]\.[0-7]', address):
                 address = None
                 incomplete = True
+            elif address in seen_addresses:
+                # Não contar duas vezes a mesma identidade PCI normalizada.
+                return {'status': 'invalid', 'devices': []}
+            else:
+                seen_addresses.add(address)
             driver = None
             try:
                 name = (entry / 'driver').readlink().name

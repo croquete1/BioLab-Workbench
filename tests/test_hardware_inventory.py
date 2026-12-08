@@ -146,6 +146,21 @@ class HardwareInventoryTests(unittest.TestCase):
                 self.assertEqual(linux_display_devices(root),
                                  {'status': 'invalid', 'devices': []})
 
+    @unittest.skipUnless(os.name == 'posix', 'A fixture sysfs requer nomes PCI POSIX')
+    def test_duplicate_normalised_pci_address_invalidates_inventory(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            for address in ('0000:0A:00.0', '0000:0a:00.0'):
+                entry = root / address
+                if entry.exists():
+                    self.skipTest('filesystem sem distinção entre maiúsculas e minúsculas')
+                entry.mkdir()
+                for key, value in {'class': '0x030000', 'vendor': '0x10de',
+                                   'device': '0x1234'}.items():
+                    (entry / key).write_text(value, encoding='ascii')
+            self.assertEqual(linux_display_devices(root),
+                             {'status': 'invalid', 'devices': []})
+
     def test_missing_display_inventory(self):
         with tempfile.TemporaryDirectory() as directory:
             self.assertEqual(linux_display_devices(Path(directory) / 'missing'),
