@@ -3,7 +3,7 @@
 2026-12-08 — BioLab Workbench.
 
 ## Estado da entrega e referência da main
-- Main observada: `e9f2fc715adb5950ada327eed22468d0de769fc2`.
+- Main observada: `6cc1c7898cce31ab5e53632a5851cdad8b50af6b`.
 - **Estado oficial confirmado: 3/39 critérios e 1/13 fases (F00).** A #12 foi integrada e o CI pós-merge passou; ver evidências abaixo.
 - Nome, proprietário e visibilidade confirmados. Manutenção da licença original Apache-2.0 autorizada por delegação do proprietário; proteção da main confirmada pela API. Regime temporário individual autorizado para software elegível; revisão científica independente permanece obrigatória.
 - Nenhum upstream, motor científico, modelo, dataset ou interface 3D integrado. Não antecipar execução nem reduzir gates.
@@ -14,6 +14,7 @@
 |---|---|---|---|
 | #4 | `8d80928d798323a38fa7861c3dd34d5a9598e5ea` | [48063424031](https://github.com/croquete1/BioLab-Workbench/actions/runs/48063424031) | 2/2 jobs Windows/Ubuntu |
 | #12 | `e9f2fc715adb5950ada327eed22468d0de769fc2` | [48064203768](https://github.com/croquete1/BioLab-Workbench/actions/runs/48064203768) | 4/4 jobs Windows/Ubuntu |
+| #13 | `6cc1c7898cce31ab5e53632a5851cdad8b50af6b` | [48065492954](https://github.com/croquete1/BioLab-Workbench/actions/runs/48065492954) | 4/4 jobs Windows/Ubuntu |
 
 Estes resultados referem-se aos commits identificados, não ao novo lote. Consultar a descrição das PRs para os jobs do HEAD corrente; o histórico permanece abaixo. Revisão técnica em regime individual para software elegível; revisão científica independente ainda não realizada. Proteção da main confirmada.
 
@@ -24,7 +25,7 @@ Estes resultados referem-se aos commits identificados, não ao novo lote. Consul
 | F00.1 | Repositório, nome, proprietário, visibilidade e licença autorizada; fundação integrada e CI pós-merge aprovado | Encerrado na main |
 | F00.2 | Revisão técnica da arquitetura proposta, limites, responsabilidades e regime individual autorizado integrados na main | Encerrado na main; ADR final F01.3 e revisão científica continuam em aberto |
 | F00.3 | Validador e regressões na main, proteção confirmada, CI pós-merge 2/2 PASS | Encerrado na main |
-| F01.1 | 11 referências fixadas; documentos principais consultados e blobs registados; levantamento recursivo de avisos em 11 árvores, três documentos adicionais consultados; documento de direitos Biomni consultado; onze candidatos com inspeção inicial de manifestos (cinco anteriores e seis complementares) | Revisão de dependências, direitos, componentes, riscos e âmbito; não tratar a fotografia como autorização |
+| F01.1 | 11 referências fixadas; documentos principais consultados e blobs registados; levantamento recursivo de avisos em 11 árvores, três documentos adicionais consultados; documento de direitos Biomni consultado; inventário de nomes de lockfiles nas onze árvores; onze candidatos com inspeção inicial de manifestos (cinco anteriores e seis complementares) | Revisão de dependências, direitos, componentes, riscos e âmbito; não tratar a fotografia como autorização |
 | F01.2 | Protótipo próprio mínimo de metadados, sem dependências Rust externas | Gates anteriores; sem validação funcional de upstreams |
 | F01.3 | [ADR-001 preliminar](CORE.md#adr-001--núcleo-mínimo-ou-fork-integral-proposta-não-aprovada), comparação estática e CI do protótipo | F00/F01.1/F01.2, prova do contrato de integração, revisão e decisão final; não confundir alternativas com equivalência demonstrada |
 | F02.1/F09.1 | CLI de metadados e inventário de hardware exclusivamente de leitura | Contratos e aceitação residual; inventário não comprova capacidade física nem quotas |
@@ -107,3 +108,6 @@ Reconciliação de documentação: o [CI 48063649155](https://github.com/croquet
 
 ## F01.1 — revisão de direitos e estado após integração
 O [CI pós-merge 48064203768](https://github.com/croquete1/BioLab-Workbench/actions/runs/48064203768) confirmou 4/4 jobs no SHA integrado `e9f2fc715adb5950ada327eed22468d0de769fc2`. A consulta de license_info.md no pin Biomni e blob anteriormente observado confirma a necessidade de direitos separados; não aprova qualquer recurso. Novo lote documental exige CI próprio. Suite local NOT_RUN. F01 permanece aberta; nenhuma execução científica.
+
+## F01.1 — reprodutibilidade documental
+A #13 foi integrada em `6cc1c7898cce31ab5e53632a5851cdad8b50af6b`, [CI pós-merge 48065492954](https://github.com/croquete1/BioLab-Workbench/actions/runs/48065492954) 4/4 PASS. Neste lote foram consultadas as árvores dos onze pins para identificar ficheiros de resolução por nome: 41 entradas em três candidatos; oito sem correspondências. Dois blobs de lockfiles de raiz identificados. Registo em UPSTREAMS.md; não implica resolução transitiva, instalação reproduzível, aprovação de direitos ou ausência de vulnerabilidades. Suite local NOT_RUN; novo SHA exige CI próprio. F01.1 aberta; 3/39 critérios na main.
