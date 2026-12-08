@@ -69,3 +69,12 @@ As cinco secções associam `aria-labelledby` ao respetivo `h2`, com IDs únicos
 ## Coerência das representações v1
 
 Antes da geração, o painel valida a estrutura das duas fixtures próprias de metadados: versão, indicadores de verificação falsos, identidades e digests canónicos, duplicados, contagens e limites por manifesto. A comparação exige ordem canónica e estados coerentes com presença e igualdade dos digests; cada manifesto de origem contém entre 1 e 256 referências. A descrição preserva a ordem original. Uma fixture inválida devolve código 2 sem HTML. As provas Rust/Python partilhadas continuam a verificar as fixtures válidas. Este controlo não lê dados externos, não verifica conteúdo, não autoriza operações e não constitui validação científica.
+
+
+## Relatório HTML de metadados (A2)
+
+A exportação da #60 é distinta da demonstração A1: apresenta um envelope declarativo validado, sem recolher hardware nem executar tarefas. Consultar METADATA.md. O teste existente de browser inclui uma prova adicional de abertura do relatório original por file://, com verificação de quatro secções, duas tabelas, referências, diferenças, ausências e aviso de não verificação. A página entregue não tem JavaScript.
+
+Uma cópia descartável recebe instrumentação fixa de teste para medir largura efetiva do viewport, largura do documento e da tabela, e foco programático da região deslocável. Em 640 px a tabela pode deslocar-se sem overflow horizontal do documento; em 1280 px deve caber integralmente. Os valores medidos são publicados como A2_LAYOUT nos logs Windows/Linux. O CI confirma a prova no SHA correspondente; não confundir a definição do teste com resultado executado.
+
+Com Chrome/Chromium preexistente: `python -m unittest discover -s tests -p e2e_demo_browser.py -v`. A prova não certifica navegação por teclado físico, leitura por tecnologia assistiva, avaliação visual humana ou ausência de tráfego de fundo do browser. Nenhuma alteração ao HTML A1/A2, sandbox, workflows ou dependências. F06.3 permanece aberta.
