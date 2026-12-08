@@ -1,10 +1,13 @@
 """Prova integral A2: processos reais, apenas metadados sintéticos próprios."""
 import json
+from hashlib import sha256
+from io import BytesIO
 from pathlib import Path
 import subprocess
 import sys
 import tempfile
 import unittest
+from zipfile import ZipFile
 
 from scripts import demo_panel, hardware_summary
 
@@ -94,6 +97,34 @@ class MetadataEndToEndTests(unittest.TestCase):
             rejected = run(command + ['--inventory', str(path)], invalid.stdout)
             self.assertEqual(rejected.returncode, 2)
             self.assertEqual(rejected.stdout, b'')
+
+    def test_real_pair_produces_portable_report_package(self):
+        result = run([str(CORE), 'describe-pair', '1'], self.pair)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / 'inventário.json'
+            path.write_bytes(json.dumps(demo_panel.fixture_inventory()).encode('utf-8'))
+            command = [sys.executable, '-m', 'scripts.metadata_report', '--inventory', str(path)]
+            package = run(command + ['--format', 'zip'], result.stdout)
+            self.assertEqual(package.returncode, 0, package.stderr)
+            self.assertEqual(package.stderr, b'')
+            self.assertEqual(package.stdout, run(command + ['--format', 'zip'], result.stdout).stdout)
+            with ZipFile(BytesIO(package.stdout)) as archive:
+                self.assertEqual(archive.namelist(),
+                                 ['LEIA-ME.txt', 'SHA256SUMS', 'relatorio.html', 'relatorio.json'])
+                self.assertIsNone(archive.testzip())
+                for output_format in ('json', 'html'):
+                    expected = run(command + ['--format', output_format], result.stdout)
+                    self.assertEqual(expected.returncode, 0, expected.stderr)
+                    self.assertEqual(archive.read('relatorio.' + output_format), expected.stdout)
+                expected_hashes = [
+                    f'{sha256(archive.read(name)).hexdigest()}  {name}'
+                    for name in archive.namelist() if name != 'SHA256SUMS'
+                ]
+                self.assertEqual(archive.read('SHA256SUMS').decode('ascii').splitlines(),
+                                 expected_hashes)
+            print(f'A2_PACKAGE system={sys.platform} bytes={len(package.stdout)} '
+                  f'sha256={sha256(package.stdout).hexdigest()}', flush=True)
 
     def test_real_producers_generate_the_readable_report(self):
         data = self.envelope()
