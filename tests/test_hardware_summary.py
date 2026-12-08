@@ -1,0 +1,129 @@
+"""Provas do consumidor local, com inventários sintéticos sem acesso a hardware."""
+import copy
+import json
+from pathlib import Path
+import subprocess
+import sys
+import unittest
+
+from scripts.hardware_summary import MAX_INPUT, parse_report
+
+
+def fixture():
+    return {
+        'schema_version': 6,
+        'compute_capabilities_verified': False,
+        'cpu': {'logical_count': 8, 'process_logical_count': 4,
+                'process_count_source': 'os.process_cpu_count'},
+        'cpu_topology': {'status': 'observed', 'online_logical_count': 8,
+                         'reported_core_group_count': 4},
+        'memory': {'status': 'observed', 'total_bytes': 1024, 'available_bytes': 0},
+        'storage': {'scope': 'working_directory', 'status': 'observed',
+                    'total_bytes': 100, 'used_bytes': 90, 'available_bytes': 5},
+        'graphics': {'status': 'partial', 'devices': [
+            {'vram_status': 'observed', 'vram_total_bytes': 8192},
+            {'vram_status': 'unavailable', 'vram_total_bytes': None},
+        ]},
+    }
+
+
+def render(data):
+    return parse_report(json.dumps(data).encode('utf-8'))
+
+
+class HardwareSummaryTests(unittest.TestCase):
+    def test_observed_values_and_unknown_are_distinct(self):
+        report = render(fixture())
+        self.assertIn('lógicas 8; observáveis ao processo 4', report)
+        self.assertIn('grupos reportados 4', report)
+        self.assertIn('disponível 0 bytes', report)
+        self.assertIn('total 100 bytes; utilizado 90 bytes; disponível 5 bytes', report)
+        self.assertIn('Gráficos (parcial): registos recebidos 2', report)
+        self.assertIn('VRAM observado; total 8192 bytes', report)
+        self.assertIn('VRAM indisponível; total desconhecido', report)
+        self.assertIn('capacidade de cálculo não verificada', report)
+
+    def test_partial_and_unavailable_sections(self):
+        data = fixture()
+        data['cpu'] = {'logical_count': None, 'process_logical_count': None,
+                       'process_count_source': None}
+        data['cpu_topology'] = {'status': 'partial', 'online_logical_count': 8,
+                                'reported_core_group_count': None}
+        data['memory'] = {'status': 'partial', 'total_bytes': 1024, 'available_bytes': None}
+        data['storage'] = {'scope': 'working_directory', 'status': 'invalid',
+                           'total_bytes': None, 'used_bytes': None, 'available_bytes': None}
+        data['graphics'] = {'status': 'unsupported', 'devices': []}
+        report = render(data)
+        self.assertIn('lógicas desconhecido; observáveis ao processo desconhecido', report)
+        self.assertIn('Topologia (parcial): online 8; grupos reportados desconhecido', report)
+        self.assertIn('RAM (parcial): total 1024 bytes; disponível desconhecido', report)
+        self.assertIn('Armazenamento (inválido', report)
+        self.assertIn('Gráficos (não suportado): registos recebidos desconhecido', report)
+
+    def test_empty_observation_does_not_claim_physical_absence(self):
+        data = fixture()
+        data['graphics'] = {'status': 'observed', 'devices': []}
+        report = render(data)
+        self.assertIn('registos recebidos 0', report)
+        self.assertIn('não comprova ausência física', report)
+        data['graphics']['status'] = 'unavailable'
+        self.assertIn('registos recebidos desconhecido', render(data))
+
+    def test_rejects_contract_and_inconsistent_values(self):
+        for section, key, value in [
+            (None, 'schema_version', 5), (None, 'schema_version', True),
+            (None, 'compute_capabilities_verified', True),
+            ('cpu', 'logical_count', True), ('cpu', 'process_logical_count', 9),
+            ('cpu', 'process_count_source', None),
+            ('cpu_topology', 'reported_core_group_count', 9),
+            ('cpu_topology', 'status', 'invalid'),
+            ('memory', 'available_bytes', 1025), ('memory', 'available_bytes', -1),
+            ('memory', 'available_bytes', 1 << 64),
+            ('memory', 'status', 'unavailable'), ('memory', 'status', 'partial'),
+            ('storage', 'available_bytes', 11), ('storage', 'scope', 'other'),
+            ('graphics', 'status', 'observed'), ('graphics', 'status', 'invalid'),
+            ('graphics', 'devices', [{}] * 257),
+        ]:
+            with self.subTest(section=section, key=key, value=str(value)[:80]):
+                data = fixture()
+                target = data if section is None else data[section]
+                target[key] = value
+                with self.assertRaises(ValueError):
+                    render(data)
+
+    def test_rejects_malformed_and_duplicate_json(self):
+        for payload in [
+            b'', b'\xff', b'{}', b'[]', b'{"a":1,"a":2}', b'{"a":NaN}',
+            b'[' * 2048 + b']' * 2048, b' ' * (MAX_INPUT + 1),
+        ]:
+            with self.subTest(length=len(payload)):
+                with self.assertRaises(ValueError):
+                    parse_report(payload)
+
+    def test_vram_state_requires_consistent_value(self):
+        for status, value in [('observed', None), ('observed', 0),
+                              ('unsupported', 1), ('invalid', 2)]:
+            data = fixture()
+            data['graphics']['devices'][0] = {'vram_status': status, 'vram_total_bytes': value}
+            with self.assertRaises(ValueError):
+                render(data)
+
+    def test_process_consumes_stdin_and_never_reports_partial_success(self):
+        script = Path(__file__).resolve().parents[1] / 'scripts/hardware_summary.py'
+        valid = fixture()
+        invalid = copy.deepcopy(valid)
+        invalid['graphics']['devices'][1]['vram_total_bytes'] = 1
+        for data, expected in [(valid, 0), (invalid, 2)]:
+            result = subprocess.run([sys.executable, str(script)], input=json.dumps(data).encode(),
+                                    capture_output=True, timeout=15)
+            self.assertEqual(result.returncode, expected)
+            if expected == 0:
+                self.assertEqual(result.stdout.decode('utf-8'), render(data))
+                self.assertEqual(result.stderr, b'')
+            else:
+                self.assertEqual(result.stdout, b'')
+                self.assertTrue(result.stderr)
+
+
+if __name__ == '__main__':
+    unittest.main()
