@@ -24,6 +24,27 @@ class WindowsCpuTests(unittest.TestCase):
             with self.subTest(length=len(data)), self.assertRaises(ValueError):
                 cpu.parse_core_records(data)
 
+    def test_binary_group_index_limits(self):
+        self.assertEqual(cpu.parse_core_groups(record(group=cpu.MAX_GROUPS - 1)),
+                         ({cpu.MAX_GROUPS - 1: 1}, 1))
+        for group in (cpu.MAX_GROUPS, 65534, cpu.ALL_GROUPS):
+            with self.subTest(group=group), self.assertRaises(ValueError):
+                cpu.parse_core_records(record(group=group))
+            self.assertEqual(cpu.observe(Mock(return_value=1), Mock(return_value=1),
+                                         lambda: record(group=group)),
+                             cpu.result('invalid'))
+
+    def test_active_total_global_limit(self):
+        limit = cpu.MAX_GROUPS * cpu.MAX_GROUP_CPUS
+        for total, expected in ((limit, 'unstable'), (limit + 1, 'invalid'),
+                                (0xffffffff, 'invalid')):
+            with self.subTest(total=total):
+                read = Mock()
+                self.assertEqual(cpu.observe(Mock(side_effect=[1, total]),
+                                             Mock(return_value=1), read),
+                                 cpu.result(expected))
+                read.assert_not_called()
+
     def test_stable_observation(self):
         active = Mock(return_value=2)
         count = Mock(return_value=1)
@@ -118,6 +139,22 @@ class WindowsCpuTests(unittest.TestCase):
 
         with self.assertRaises(ValueError):
             cpu.read_core_records(query, lambda: 122)
+
+    def test_excessive_growth_on_every_attempt_is_invalid(self):
+        for attempt in (1, 2, 3):
+            with self.subTest(attempt=attempt):
+                sizes = iter([48] + [48 * (i + 2) for i in range(attempt - 1)]
+                             + [cpu.MAX_BUFFER + 1])
+                calls = []
+
+                def query(relation, buffer, length):
+                    calls.append(buffer is None)
+                    ctypes.cast(length, ctypes.POINTER(ctypes.c_uint32))[0] = next(sizes)
+                    return False
+
+                with self.assertRaises(ValueError):
+                    cpu.read_core_records(query, lambda: cpu.INSUFFICIENT_BUFFER)
+                self.assertEqual(len(calls), attempt + 1)
 
     def test_non_growth_failure(self):
         def query(relation, buffer, length):
