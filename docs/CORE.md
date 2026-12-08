@@ -92,4 +92,4 @@ Recomenda-se manter o núcleo mínimo como candidata de referência, sem adotar 
 | Revisão do ADR | Pendente | Responsável e revisor independente registam decisão, justificação, riscos e condições de reabertura |
 | Publicação | Pendente | Evidência suficiente na main, CI pós-merge e reconciliação do ROADMAP.md |
 
-Se os gates não forem satisfeitos, manter apenas o protótipo de metadados; não compensar com mais integrações. Não fechar F01.3 ou F02.1 com este ADR preliminar.
+Se os gates não forem satisfeitos, manter a fronteira de software próprio de metadados, sem novas integrações. O replaneamento da ordem de desenvolvimento (#40, ROADMAP.md) permite preparar componentes locais autónomos e testes sintéticos sem função de execução, dentro do regime existente de AGENTS.md. Não constitui decisão final de arquitetura, autorização de adaptadores ou equivalência funcional. Não fechar F01.3 ou F02.1 com este ADR preliminar.

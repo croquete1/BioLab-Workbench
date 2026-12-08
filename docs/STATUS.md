@@ -3,7 +3,7 @@
 2026-12-08 — BioLab Workbench.
 
 ## Estado da entrega e referência da main
-- Main observada (referência desta fotografia): `c5a2d33812e2d30f413629640571f8fb3c1e71c1`.
+- Main observada (referência desta fotografia): `16059c44a074218f58b293675dc4dcbc6f4014ff`.
 - **Estado oficial confirmado: 3/39 critérios e 1/13 fases (F00).** A #12 foi integrada e o CI pós-merge passou; ver evidências abaixo.
 - Nome, proprietário e visibilidade confirmados. Manutenção da licença original Apache-2.0 autorizada por delegação do proprietário; proteção da main confirmada pela API. Regime temporário individual autorizado para software elegível; revisão científica independente permanece obrigatória.
 - Nenhum upstream, motor científico, modelo, dataset ou interface 3D integrado. Não antecipar execução nem reduzir gates.
@@ -57,6 +57,18 @@ Estes resultados referem-se aos commits identificados, não ao novo lote. Consul
 3. F01.2/F01.3: manter bloqueadas as execuções e decisões que dependam de direitos, âmbito benigno e revisão independente aplicável. O protótipo próprio não substitui essas provas.
 4. Proteção da main: [ruleset 29015986](https://github.com/croquete1/BioLab-Workbench/rules/29015986) confirmado por leitura da API em 2026-12-08: ativo na branch por defeito, quatro checks docs/Rust Windows/Ubuntu obrigatórios (todos associados à integração GitHub Actions 15368), base estrita, PR obrigatório, resolução de conversas, proibição de force-push e eliminação, sem atores de bypass. Aprovações obrigatórias: zero, apenas no regime individual temporário de AGENTS.md; revisão independente e aprovação qualificada continuam obrigatórias quando aplicáveis. Nenhum gate foi alterado nesta verificação.
 5. Não fechar F01/F02/F09 com base em testes de formato ou diagnóstico.
+6. Replaneamento #40: preparar software próprio autónomo sem função de execução em paralelo com o dossier F01, conforme ROADMAP.md. Esta ordem de trabalho não altera critérios, autorização, revisão independente, segurança, direitos ou dependências de aceitação. Nenhuma fase científica é desbloqueada.
+
+### Próximas frentes de preparação técnica
+
+| Frente | Issue/critério | Estado e próxima prova |
+|---|---|---|
+| A — Metadados declarativos | #11 / F02.1 | A preparar reserva após integração do replaneamento; validar dados próprios sem adaptador executável, com fixtures |
+| B — Inventário local de leitura | #9 / F02.1/F09.1 | A preparar reserva disjunta; consumidor dos estados e unidades observados, sem novas consultas ou cargas |
+| C — Painel local | F06.3 | A aguardar contratos de apresentação e reserva; fixtures identificadas, sem recursos científicos |
+| Dossier científico | #7 / F01 | Bloqueado na aceitação qualificada; não repetir inventários ou executar candidatos |
+
+A e B são trabalho preparatório, C é condicional à interface estável. Não contabilizar estas entregas como fecho até aceitação integral; 3/39 critérios e 1/13 fases mantêm-se. Revisão técnica individual limitada a software elegível; nenhuma autorização científica nova.
 
 ## Histórico de consolidação
 
