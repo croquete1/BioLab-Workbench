@@ -20,7 +20,7 @@ Consumir apenas uma geração com código de saída 0. O ficheiro é descartáve
 
 ## Âmbito e evidência
 
-- Navegação por âncoras internas; títulos semânticos, tabela com cabeçalhos, texto de estados e detalhes nativos. CSS responsivo; atalho de teclado para o conteúdo principal, visível quando recebe foco. A validação visual parcial da versão anterior em Chromium está documentada abaixo; a secção de comparação foi novamente verificada em Chromium/Linux conforme a revisão abaixo; tecnologias assistivas ainda não foram verificadas.
+- Navegação por âncoras internas; cinco regiões identificadas pelos respetivos títulos visíveis, títulos semânticos, tabela com cabeçalhos, texto de estados e detalhes nativos. CSS responsivo; atalho de teclado para o conteúdo principal, visível quando recebe foco. A validação visual parcial da versão anterior em Chromium está documentada abaixo; a secção de comparação foi novamente verificada em Chromium/Linux conforme a revisão abaixo; tecnologias assistivas ainda não foram verificadas.
 - Registos fictícios de estados; sem percentagens de conclusão, pontuações ou resultados científicos.
 - Referências v1: representação da saída introduzida em #42, fixture declarada, não execução da CLI pelo painel. A fixture TSV/JSON comum em `tests/fixtures/panel-references-v1.*` é confrontada com o processo CLI Rust real e com o modelo e as linhas da tabela em Python.
 - Comparação v1: quatro estados declarativos e ambos os digests, com ausência explícita. Os manifestos do exemplo são distintos dos da secção de referências. O painel não executa a CLI. Os testes Rust e Python confrontam a saída real da CLI e a apresentação com a mesma fixture em `tests/fixtures/panel-comparison-v1.json` (entrada TSV correspondente). Os ficheiros de teste não são lidos pelo gerador em execução.
@@ -59,3 +59,8 @@ A medição de browser inclui `page.set_content` e a obtenção do retângulo do
 O teste `test_generation_baseline_is_deterministic` mede geração e codificação UTF-8, exclui as asserções do intervalo cronometrado, e publica uma linha `PANEL_BASELINE` com SO, versão Python, tamanho, amostras e tempos em nanossegundos (mediana e máximo). Repetições determinísticas são obrigatórias; não se impõe um limite temporal arbitrário em runners partilhados. Executa nos jobs docs existentes de Windows e Ubuntu. Os valores do CI serão registados na PR após execução; não são comparáveis diretamente com a medição de browser ou com a amostra local (que exclui codificação).
 
 Ainda falta prova visual Windows, tecnologias assistivas, desempenho de experiências integradas autorizadas e aceitação original da F06.3. Não se alteram os 39 critérios.
+
+
+## Nomes acessíveis das regiões
+
+As cinco secções associam `aria-labelledby` ao respetivo `h2`, com IDs únicos e sem mudar os destinos das âncoras. Na reprodução isolada em Chromium/Linux com Playwright, uma secção sem nome expôs apenas o título; a mesma estrutura com `aria-labelledby` expôs uma região nomeada pelo título visível. O teste estrutural verifica as cinco relações e a navegação interna, não simula uma tecnologia assistiva. A reprodução foi feita com um fragmento HTML, não com o painel integral; validação em leitor de ecrã e browser Windows continuam pendentes. Sem alterações aos metadados ou à execução.

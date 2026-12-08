@@ -65,10 +65,10 @@ Estes resultados referem-se aos commits identificados, não ao novo lote. Consul
 |---|---|---|
 | A — Metadados declarativos | #11 / F02.1 | #42 integrada, [CI pós-merge 4/4 PASS](https://github.com/croquete1/BioLab-Workbench/actions/runs/48109422384); descrição de referências v1 e #47 comparação detalhada, [CI pós-merge 4/4 PASS](https://github.com/croquete1/BioLab-Workbench/actions/runs/48115857290); sem adaptador executável |
 | B — Inventário local de leitura | #9 / F02.1/F09.1 | #43 integrada, [CI pós-merge 4/4 PASS](https://github.com/croquete1/BioLab-Workbench/actions/runs/48110539549); consumidor de estados e unidades, sem novas consultas ou cargas |
-| C — Painel local | #44 / F06.3 | #45/#46 integradas; [CI pós-merge 4/4 PASS](https://github.com/croquete1/BioLab-Workbench/actions/runs/48114822878), prova parcial Chromium/Linux. Candidata: comparação no painel com fixture comum Rust/Python; CI próprio e nova validação visual pendentes |
+| C — Painel local | #44 / F06.3 | #45/#46/#48/#49 integradas; [CI pós-merge #49 4/4 PASS](https://github.com/croquete1/BioLab-Workbench/actions/runs/48118768963). Contratos de referências/comparação com fixtures comuns Rust/Python; baseline de geração Windows/Linux e prova parcial Chromium/Linux. Falta browser Windows, tecnologia assistiva e aceitação original |
 | Dossier científico | #7 / F01 | Bloqueado na aceitação qualificada; não repetir inventários ou executar candidatos |
 
-A, B e C têm entregas preparatórias integradas. A extensão da comparação no painel é candidata de apresentação autónoma. As provas de integração das #41–#47 estão registadas nas respetivas PRs e issues; o painel não altera critérios. Não contabilizar estas entregas como fecho até aceitação integral; 3/39 critérios e 1/13 fases mantêm-se. Revisão técnica individual limitada a software elegível; nenhuma autorização científica nova.
+A, B e C têm entregas preparatórias integradas. A comparação e as referências no painel têm provas de contrato integradas. As provas de integração das #41–#49 estão registadas nas respetivas PRs e issues; o painel não altera critérios. Não contabilizar estas entregas como fecho até aceitação integral; 3/39 critérios e 1/13 fases mantêm-se. Revisão técnica individual limitada a software elegível; nenhuma autorização científica nova.
 
 ## Histórico de consolidação
 
