@@ -9,6 +9,7 @@ import subprocess
 import sys
 import unittest
 from unittest.mock import patch
+from io import StringIO
 
 from scripts import demo_panel
 from scripts.hardware_summary import parse_report
@@ -163,6 +164,22 @@ class DemoPanelTests(unittest.TestCase):
         with patch.object(demo_panel, 'parse_report', side_effect=ValueError):
             with self.assertRaises(ValueError):
                 demo_panel.render_panel()
+
+    def test_invalid_fixtures_never_publish_html(self):
+        for factory, field in [('fixture_references', 'reference_count'),
+                               ('fixture_comparison', 'changed')]:
+            with self.subTest(factory=factory):
+                invalid = getattr(demo_panel, factory)()
+                invalid[field] += 1
+                with patch.object(demo_panel, factory, return_value=invalid):
+                    with self.assertRaises(ValueError):
+                        demo_panel.render_panel()
+                    with patch.object(sys, 'argv', ['demo_panel.py']), \
+                         patch.object(sys, 'stdout', StringIO()) as output, \
+                         patch.object(sys, 'stderr', StringIO()) as errors:
+                        self.assertEqual(demo_panel.main(), 2)
+                        self.assertEqual(output.getvalue(), '')
+                        self.assertIn('Fixture de demonstração inválida', errors.getvalue())
 
     def test_rendered_text_is_escaped(self):
         with patch.object(demo_panel, 'parse_report', return_value='<script>fixture</script>'):
