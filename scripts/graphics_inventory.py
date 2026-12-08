@@ -7,8 +7,10 @@ import subprocess
 
 if __package__:
     from .probe_capture import capture_probe
+    from .sysfs_text import scalar_token
 else:
     from probe_capture import capture_probe
+    from sysfs_text import scalar_token
 
 MAX_BYTES = (1 << 64) - 1
 MAX_OUTPUT = 1_048_576
@@ -122,14 +124,14 @@ def linux_vram(device, root):
         return {'vram_status': 'invalid', 'vram_total_bytes': None}
     try:
         # Limitar a leitura antes de normalizar espaços ou interpretar o contador.
-        with (root / address / 'mem_info_vram_total').open('r', encoding='ascii') as stream:
+        with (root / address / 'mem_info_vram_total').open('r', encoding='ascii', newline='') as stream:
             raw = stream.read(MAX_VRAM_TEXT + 1)
         if len(raw) > MAX_VRAM_TEXT:
             return {'vram_status': 'invalid', 'vram_total_bytes': None}
-        value = raw.strip()
+        value = scalar_token(raw)
     except OSError:
         return {'vram_status': 'unavailable', 'vram_total_bytes': None}
-    except UnicodeError:
+    except ValueError:
         return {'vram_status': 'invalid', 'vram_total_bytes': None}
     if not re.fullmatch(r'[0-9]{1,20}', value) or not 0 < int(value) <= MAX_BYTES:
         return {'vram_status': 'invalid', 'vram_total_bytes': None}
