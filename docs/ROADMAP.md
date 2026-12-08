@@ -2,7 +2,7 @@
 
 **Revisão 0.2 · 2026-12-07 · 13 fases / 39 critérios**
 
-Estado inicial: **0/39 critérios encerrados; 0/13 fases encerradas**. F00 está preparada documentalmente, mas os seus critérios exigem publicação/aceitação/revisão. `[x]` só com referência à evidência na main e validação pós-merge; `[ ]` significa aberto. O validador aceita quebras LF, CRLF e CR; separadores Unicode ou de controlo não podem criar critérios. Não medir avanço por número de commits. Não antecipar autonomia/distribuição para compensar critérios em falta.
+Estado desta checklist: **3/39 critérios encerrados; 1/13 fases encerradas (F00)**, com referência à fundação integrada e ao CI pós-merge. O estado oficial é o da checklist na main; F01–F12 permanecem abertas. `[x]` só com referência à evidência na main e validação pós-merge; `[ ]` significa aberto. O validador aceita quebras LF, CRLF e CR; separadores Unicode ou de controlo não podem criar critérios. Não medir avanço por número de commits. Não antecipar autonomia/distribuição para compensar critérios em falta.
 
 ## F00 — Fundação e governação
 - [x] F00.1 Nome, proprietário, visibilidade e licença do código original aprovados; repo publicado. Evidência: https://github.com/croquete1/BioLab-Workbench/commit/8d80928d798323a38fa7861c3dd34d5a9598e5ea

@@ -2,9 +2,9 @@
 
 2026-12-08 — BioLab Workbench.
 
-## Estado oficial na main
+## Estado da entrega e referência da main
 - Main observada: `8d80928d798323a38fa7861c3dd34d5a9598e5ea`.
-- **Checklist publicada: 0/39 critérios e 0/13 fases; F00.1–F00.3 com evidência na main e CI pós-merge, a reconciliar nesta PR para 3/39 e 1/13.**
+- **Checklist desta árvore: 3/39 critérios e 1/13 fases (F00).** A publicação desta reconciliação exige a integração da #12; consultar a main para o estado oficial.
 - Nome, proprietário e visibilidade confirmados. Manutenção da licença original Apache-2.0 autorizada por delegação do proprietário; proteção da main confirmada pela API. Regime temporário individual autorizado para software elegível; revisão científica independente permanece obrigatória.
 - Nenhum upstream, motor científico, modelo, dataset ou interface 3D integrado. Não antecipar execução nem reduzir gates.
 
@@ -15,14 +15,14 @@
 | #4 | `165c1376f1a80b59d65c2eff568cbd137b4be8c0` | [48053191018](https://github.com/croquete1/BioLab-Workbench/actions/runs/48053191018) | 2/2 jobs Windows/Ubuntu |
 | #12 | `5d4374ee5b318bd1e031077a395793acb6abc4ff` | [48056280819](https://github.com/croquete1/BioLab-Workbench/actions/runs/48056280819) | 4/4 jobs Windows/Ubuntu |
 
-Estes resultados referem-se aos commits identificados, não ao novo lote. Consultar a descrição das PRs para os jobs do HEAD corrente; o histórico permanece abaixo. Nenhuma revisão independente submetida; proteção da main confirmada.
+Estes resultados referem-se aos commits identificados, não ao novo lote. Consultar a descrição das PRs para os jobs do HEAD corrente; o histórico permanece abaixo. Revisão técnica em regime individual para software elegível; revisão científica independente ainda não realizada. Proteção da main confirmada.
 
 ## Matriz de aceitação residual
 
 | Critério | Prova existente | Falta para fechar |
 |---|---|---|
-| F00.1 | Repositório, nome, proprietário, visibilidade e licença autorizada; fundação integrada e CI pós-merge aprovado | Publicar reconciliação da checklist |
-| F00.2 | Revisão técnica da arquitetura proposta, limites, responsabilidades e regime individual autorizado integrados na main | Publicar reconciliação; ADR final F01.3 e revisão científica não são encerrados |
+| F00.1 | Repositório, nome, proprietário, visibilidade e licença autorizada; fundação integrada e CI pós-merge aprovado | Reconciliação incluída no roadmap desta árvore |
+| F00.2 | Revisão técnica da arquitetura proposta, limites, responsabilidades e regime individual autorizado integrados na main | Reconciliação incluída; ADR final F01.3 e revisão científica não são encerrados |
 | F00.3 | Validador e regressões na main, proteção confirmada, CI pós-merge 2/2 PASS | Publicar reconciliação da checklist |
 | F01.1 | 11 referências fixadas; documentos principais consultados e blobs registados; levantamento recursivo de avisos em 11 árvores, três documentos adicionais consultados; onze candidatos com inspeção inicial de manifestos (cinco anteriores e seis complementares) | Revisão de dependências, direitos, componentes, riscos e âmbito; não tratar a fotografia como autorização |
 | F01.2 | Protótipo próprio mínimo de metadados, sem dependências Rust externas | Gates anteriores; sem validação funcional de upstreams |
@@ -37,6 +37,8 @@ Estes resultados referem-se aos commits identificados, não ao novo lote. Consul
 4. Atualizar a checklist a partir de evidência suficiente na main. Não fechar F01/F02/F09 com base em testes de formato ou diagnóstico.
 
 ## Histórico de consolidação
+
+Os estados de bloqueio e CI pendente abaixo são fotografias dos lotes à data da sua publicação; não substituem a matriz atual nem os resultados posteriores.
 
 | Lote | HEAD original | CI individual |
 |---|---|---|
@@ -98,3 +100,5 @@ A consulta dos logs do CI anterior [48061071821](https://github.com/croquete1/Bi
 
 ## Integração F00 — 2026-12-08
 A #4 entrou na main em `8d80928d798323a38fa7861c3dd34d5a9598e5ea`; [CI pré-merge 48063261449](https://github.com/croquete1/BioLab-Workbench/actions/runs/48063261449) e [CI pós-merge 48063424031](https://github.com/croquete1/BioLab-Workbench/actions/runs/48063424031) aprovados, 2/2 jobs cada. O proprietário autorizou a manutenção individual limitada a software e documentação elegíveis; ver AGENTS.md. A configuração anterior de uma aprovação obrigatória é histórica; ruleset ativo com PR, CI, base atualizada, resolução de conversas, sem bypass, force-push ou eliminação. F00.1–F00.3: evidência suficiente na main, checklist reconciliada nesta candidata; F01/F02/F09 continuam abertas. A auditoria de licenças de terceiros, decisão final de arquitetura, aprovação de execução e validação científica não decorrem da integração.
+
+Reconciliação de documentação: o [CI 48063649155](https://github.com/croquete1/BioLab-Workbench/actions/runs/48063649155) da candidata anterior `3a4937fa569b240738249ac1dc349e7cb9bdd9d0` passou nos quatro jobs; os ajustes seguintes mantêm os três critérios F00 com o mesmo SHA de evidência e não alteram código. Exigir CI próprio antes de integrar.

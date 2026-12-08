@@ -6,22 +6,22 @@ Plataforma local-first para coordenar ferramentas científicas existentes, repro
 
 ## Estado
 
-A main contém a fundação integrada pela #4. Os módulos descritos abaixo encontram-se na candidata [#12](https://github.com/croquete1/BioLab-Workbench/pull/12). Não são uma release instalada ou um laboratório funcional. Consultar STATUS.md para o estado oficial e os bloqueios.
+A fundação foi integrada pela #4; os módulos de software desta árvore correspondem à entrega [#12](https://github.com/croquete1/BioLab-Workbench/pull/12). Não são uma release instalada ou um laboratório funcional. Consultar STATUS.md para o estado oficial e os bloqueios.
 
-- F00: fundação integrada, CI pós-merge aprovado; reconciliação da checklist nesta candidata. Regime individual limitado a software, revisão científica independente obrigatória.
+- F00: fundação integrada, CI pós-merge aprovado; checklist reconciliada nesta árvore. Regime individual limitado a software, revisão científica independente obrigatória.
 - F01: fotografia documental dos 11 candidatos e validação de coerência preparadas; auditoria executável, direitos e decisão arquitetural pendentes.
-- F02/F09: nesta candidata de integração existem uma CLI Rust de metadados e um diagnóstico de hardware exclusivamente de leitura. Não são um executor científico nem comprovam capacidade de cálculo.
+- F02/F09: esta entrega inclui uma CLI Rust de metadados e um diagnóstico de hardware exclusivamente de leitura. Não são um executor científico nem comprovam capacidade de cálculo.
 - Estado oficial, evidências e bloqueios: [STATUS.md](docs/STATUS.md).
 - Nenhum motor científico, modelo, dataset ou interface 3D está ainda integrado.
 - Apenas investigação computacional; não é um dispositivo médico, sistema de diagnóstico ou método de aprovação de medicamentos.
 
-## Validação local da candidata #12
+## Validação local do software
 
-Os comandos seguintes pressupõem um checkout da candidata de integração, não da main inicial. Não requerem a instalação de motores científicos, modelos ou datasets.
+Os comandos seguintes pressupõem um checkout que contenha os módulos da entrega #12. Não requerem a instalação de motores científicos, modelos ou datasets.
 
 1. Ler [AGENTS.md](AGENTS.md), [roadmap](docs/ROADMAP.md) e [arquitetura](docs/ARCHITECTURE.md).
 2. Consultar [inventário de upstreams](docs/UPSTREAMS.md) e [protocolo de validação](docs/VALIDATION.md).
-3. Num checkout Git com histórico completo, sincronizar `origin/main` com `git fetch origin main` e executar `python scripts/check_roadmap.py` (Python 3 e Git, sem pacotes externos; CI da candidata usa Python 3.13 para cobrir as APIs CPU introduzidas nessa série).
+3. Num checkout Git com histórico completo, sincronizar `origin/main` com `git fetch origin main` e executar `python scripts/check_roadmap.py` (Python 3 e Git, sem pacotes externos; CI usa Python 3.13 para cobrir as APIs CPU introduzidas nessa série).
 4. Executar `python -m unittest discover -s tests`.
 5. Executar `python scripts/check_upstreams.py` para validar a coerência da fotografia documental.
 6. Consultar [diagnóstico de hardware](docs/HARDWARE.md) e [contrato Rust](docs/CORE.md); executar apenas os comandos de diagnóstico/validação descritos, sem dados biológicos.
@@ -40,4 +40,4 @@ Licença do código original: [Apache-2.0](LICENSE), cuja manutenção foi autor
 
 ## Contribuições e segurança
 
-Consultar [CONTRIBUTING.md](CONTRIBUTING.md) para reservas, testes e revisão de PRs, e [SECURITY.md](SECURITY.md) para reporte responsável. Estes documentos são propostas de processo na candidata; não comprovam que um canal privado esteja configurado.
+Consultar [CONTRIBUTING.md](CONTRIBUTING.md) para reservas, testes e revisão de PRs, e [SECURITY.md](SECURITY.md) para reporte responsável. Estes documentos definem o processo; não comprovam que um canal privado esteja configurado.

@@ -57,7 +57,7 @@ CI do primeiro SHA do lote `ba7a3ac` ([48054694787](https://github.com/croquete1
 |---|---|---|
 | Superfície declarada | Runtime mais abrangente, com dependências de comunicação e serviços; fronteiras por verificar | CLI de metadados limitada; sem crates de terceiros nesta fotografia |
 | Manutenção | Potencial reutilização de componentes, mas divergência do fork e atualizações transitivas por medir | Manutenção direta do código próprio; custo de implementar o que falta ainda não medido |
-| Licença | Documento principal Apache-2.0; componentes e dependências por rever | Aprovação da licença original ainda pendente; ausência atual de crates externas não dispensa auditoria futura |
+| Licença | Documento principal Apache-2.0; componentes e dependências por rever | Manutenção da licença original autorizada; ausência atual de crates externas não dispensa auditoria futura |
 | Windows/Linux | NOT_RUN para o candidato fixado | PASS de CI do protótipo de metadados, não de produto completo |
 | Operação offline e custos | Não demonstrados; não inferir a partir do manifesto | Build/testes Cargo offline observados em CI; instalação da toolchain pode exigir rede; custo total não medido |
 | Isolamento, consentimento e quotas | Não demonstrados | Não implementados no protótipo; nenhum comando de execução de adaptadores |
@@ -71,7 +71,7 @@ Recomenda-se manter o núcleo mínimo como candidata de referência, sem adotar 
 
 | Prova residual | Estado | Aceitação exigida |
 |---|---|---|
-| F00 | BLOCKED | Licença original, responsabilidades, proteção, revisão e integração da fundação verificadas |
+| F00 | Evidência na main | Fundação integrada em `8d80928`, CI pós-merge 2/2 PASS; reconciliação no roadmap desta árvore. Não autoriza execução científica |
 | F01.1 | Incompleta | Componentes selecionados e direitos, dependências e riscos auditados |
 | F01.2 | NOT_RUN para upstreams | Evidência autorizada de compatibilidade e custos de recursos em Windows/Linux, com ambiente isolado e sem serviços pagos |
 | Equivalência do contrato de integração | NOT_RUN | Prova independente com fixtures sem significado biológico; rejeição de versões inválidas, dados excessivos, falhas de transporte e operações fora do âmbito |
