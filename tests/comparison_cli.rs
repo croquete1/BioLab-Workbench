@@ -156,3 +156,44 @@ fn panel_comparison_fixture_matches_real_cli_output() {
     );
     assert!(result.stderr.is_empty());
 }
+
+#[test]
+fn pair_matches_both_existing_cli_responses() {
+    for newline in ["\n", "\r\n"] {
+        let previous = format!("removed\t{A}{newline}changed\t{A}{newline}");
+        let current = format!("changed\t{B}{newline}added\t{A}");
+        let input = format!("{previous}---{newline}{current}");
+        let refs = compare(&["describe-manifest", "1"], current.as_bytes());
+        let changes = compare(&["describe-comparison", "1"], input.as_bytes());
+        let pair = compare(&["describe-pair", "1"], input.as_bytes());
+        assert!(refs.status.success() && changes.status.success() && pair.status.success());
+        assert!(pair.stderr.is_empty());
+        assert_eq!(
+            String::from_utf8(pair.stdout).unwrap().trim(),
+            format!(
+                r#"{{"schema_version":1,"references":{},"comparison":{}}}"#,
+                String::from_utf8(refs.stdout).unwrap().trim(),
+                String::from_utf8(changes.stdout).unwrap().trim()
+            )
+        );
+    }
+}
+
+#[test]
+fn pair_rejects_invalid_sides_and_transport() {
+    let valid = format!("fixture\t{A}\n");
+    let invalid = format!("{valid}fixture\t{B}\n");
+    for input in [
+        format!("{invalid}---\n{valid}").into_bytes(),
+        format!("{valid}---\n{invalid}").into_bytes(),
+        b"---\n---".to_vec(),
+        b"no separator".to_vec(),
+        vec![b'x'; biolab_core::comparison::MAX_COMPARISON_BYTES + 1],
+    ] {
+        let pair = compare(&["describe-pair", "1"], &input);
+        let description = compare(&["describe-comparison", "1"], &input);
+        assert_eq!(pair.status.code(), Some(2));
+        assert!(pair.stdout.is_empty());
+        assert_eq!(pair.stderr, description.stderr);
+    }
+}
