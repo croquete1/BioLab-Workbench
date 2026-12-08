@@ -64,3 +64,8 @@ Ainda falta prova visual Windows, tecnologias assistivas, desempenho de experiê
 ## Nomes acessíveis das regiões
 
 As cinco secções associam `aria-labelledby` ao respetivo `h2`, com IDs únicos e sem mudar os destinos das âncoras. Na reprodução isolada em Chromium/Linux com Playwright, uma secção sem nome expôs apenas o título; a mesma estrutura com `aria-labelledby` expôs uma região nomeada pelo título visível. O teste estrutural verifica as cinco relações e a navegação interna, não simula uma tecnologia assistiva. A reprodução foi feita com um fragmento HTML, não com o painel integral; validação em leitor de ecrã e browser Windows continuam pendentes. Sem alterações aos metadados ou à execução.
+
+
+## Coerência das representações v1
+
+Antes da geração, o painel valida a estrutura das duas fixtures próprias de metadados: versão, indicadores de verificação falsos, identidades e digests canónicos, duplicados, contagens e limites por manifesto. A comparação exige ordem canónica e estados coerentes com presença e igualdade dos digests; cada manifesto de origem contém entre 1 e 256 referências. A descrição preserva a ordem original. Uma fixture inválida devolve código 2 sem HTML. As provas Rust/Python partilhadas continuam a verificar as fixtures válidas. Este controlo não lê dados externos, não verifica conteúdo, não autoriza operações e não constitui validação científica.
