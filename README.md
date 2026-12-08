@@ -6,7 +6,7 @@ Plataforma local-first para coordenar ferramentas científicas existentes, repro
 
 ## Estado
 
-- F00: fundação inicial na main e melhorias na candidata #4; proteção confirmada, revisão independente e integração pendentes.
+- F00: fundação inicial na main e melhorias na candidata #4; proteção confirmada, regime individual temporário para software elegível e integração pendente; revisão científica independente permanece obrigatória.
 - F01: auditoria executável dos upstreams, por iniciar.
 - Nenhum motor científico, modelo, dataset ou interface 3D está ainda integrado.
 - Apenas investigação computacional; não é um dispositivo médico, sistema de diagnóstico ou método de aprovação de medicamentos.
