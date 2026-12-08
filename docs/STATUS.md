@@ -3,7 +3,7 @@
 2026-12-08 — BioLab Workbench.
 
 ## Estado da entrega e referência da main
-- Main observada: `cca39bb771c42b7a5dd5580d05265f67386d2baa`.
+- Main observada: `1502f99783093658332983d5a3fb304b0ec5dee5`.
 - **Estado oficial confirmado: 3/39 critérios e 1/13 fases (F00).** A #12 foi integrada e o CI pós-merge passou; ver evidências abaixo.
 - Nome, proprietário e visibilidade confirmados. Manutenção da licença original Apache-2.0 autorizada por delegação do proprietário; proteção da main confirmada pela API. Regime temporário individual autorizado para software elegível; revisão científica independente permanece obrigatória.
 - Nenhum upstream, motor científico, modelo, dataset ou interface 3D integrado. Não antecipar execução nem reduzir gates.
@@ -25,6 +25,7 @@
 | #22 | `ab727ee1e0031630bd1a27d98711aabaa0a15521` | [48080807499](https://github.com/croquete1/BioLab-Workbench/actions/runs/48080807499) | 4/4 jobs Windows/Ubuntu |
 | #23 | `669b4559c69ef2c703e40fb478ce5fb0a5e3b649` | [48081518764](https://github.com/croquete1/BioLab-Workbench/actions/runs/48081518764) | 4/4 jobs Windows/Ubuntu |
 | #24 | `cca39bb771c42b7a5dd5580d05265f67386d2baa` | [48083410348](https://github.com/croquete1/BioLab-Workbench/actions/runs/48083410348) | 4/4 jobs Windows/Ubuntu |
+| #27 | `1502f99783093658332983d5a3fb304b0ec5dee5` | [48088606598](https://github.com/croquete1/BioLab-Workbench/actions/runs/48088606598) | 4/4 jobs Windows/Ubuntu |
 
 Estes resultados referem-se aos commits identificados, não ao novo lote. Consultar a descrição das PRs para os jobs do HEAD corrente; o histórico permanece abaixo. Revisão técnica em regime individual para software elegível; revisão científica independente ainda não realizada. Proteção da main confirmada.
 
@@ -148,3 +149,6 @@ A #20 está integrada e o CI pós-merge passou 4/4. Cinco variantes de tarefa n�
 
 ## Manutenção — VRAM AMD com driver desconhecido
 #24 integrada, CI pós-merge 4/4 PASS. O leitor gráfico confundia ausência de identificação do driver AMD com incompatibilidade do leitor. Corrigido para unavailable e inventário gráfico partial, sem interpretar o contador enquanto o driver for desconhecido. Mantidos unsupported para outros fornecedores/drivers conhecidos, esquema e enumeração PCI. Três regressões definidas; suite local NOT_RUN e novo CI exigido. Roadmap 3/39; F01/F02/F09 abertas.
+
+## Manutenção F01.1 — identidade das referências no resumo
+#27 integrada e CI pós-merge 4/4 aprovado. O validador compara a identidade ASCII revista dos projetos; duas regressões do documento integral distinguem variações ASCII legítimas de caracteres distintos. Não valida destinos remotos nem altera pins, licenças ou direitos. F01.1 continua aberta; 3/39 critérios.
