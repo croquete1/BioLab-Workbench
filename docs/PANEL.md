@@ -78,3 +78,12 @@ A exportação da #60 é distinta da demonstração A1: apresenta um envelope de
 Uma cópia descartável recebe instrumentação fixa de teste para medir largura efetiva do viewport, largura do documento e da tabela, e foco programático da região deslocável. Em 640 px a tabela pode deslocar-se sem overflow horizontal do documento; em 1280 px deve caber integralmente. Os valores medidos são publicados como A2_LAYOUT nos logs Windows/Linux. O CI confirma a prova no SHA correspondente; não confundir a definição do teste com resultado executado.
 
 Com Chrome/Chromium preexistente: `python -m unittest discover -s tests -p e2e_demo_browser.py -v`. A prova não certifica navegação por teclado físico, leitura por tecnologia assistiva, avaliação visual humana ou ausência de tráfego de fundo do browser. Nenhuma alteração ao HTML A1/A2, sandbox, workflows ou dependências. F06.3 permanece aberta.
+
+
+## Completude do pacote A2 no browser
+
+A prova da #61 confirmou identidades e ausências no DOM real, mas não confrontou os digests célula a célula; os valores foram testados estruturalmente na #60. O novo lote amplia o teste existente para comparar as tabelas completas, com ordem, cabeçalhos, estado e ambos os digests, sem alterar a página produzida.
+
+A prova de fronteira gera o ZIP A2 pelo processo real, verifica CRC e SHA256SUMS, extrai exclusivamente os quatro membros fixos para um diretório descartável e confronta os relatórios JSON e HTML com a fixture original. São 256 referências atuais e 512 diferenças de identidades disjuntas, com identificadores de 64 caracteres e digests distintos. O DOM do browser deve conservar as 768 linhas de dados, os dois cabeçalhos e as 512 ausências explícitas. Uma cópia instrumentada mede reflow a 640 px, com tabela deslocável, documento sem overflow horizontal e foco programático. O log A2_MAX_BROWSER regista SO, linhas, tamanho do ZIP e medições efetivas.
+
+Reutilizar o comando de browser acima. O CI confirma resultados no SHA correspondente. Não constitui prova de tecnologia assistiva, navegação física por teclado, desempenho de experiências, autenticidade ou ciência. F06.3/F12.2 permanecem abertas.
