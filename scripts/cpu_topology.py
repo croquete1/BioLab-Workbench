@@ -1,4 +1,5 @@
 """Topologia de CPU observada no sysfs, sem inferir capacidade de execução."""
+from functools import lru_cache
 from pathlib import Path
 import re
 
@@ -34,10 +35,10 @@ def parse_cpu_list(text):
     return frozenset(result)
 
 
-def read_cpu_list(path):
+def read_cpu_list(path, parse=None):
     # Limita a leitura antes de interpretar ou expandir intervalos.
     with path.open('r', encoding='ascii', newline='') as stream:
-        return parse_cpu_list(stream.read(MAX_LIST_LENGTH + 1))
+        return (parse_cpu_list if parse is None else parse)(stream.read(MAX_LIST_LENGTH + 1))
 
 
 def topology_result(status, online=None, groups=None):
@@ -54,6 +55,12 @@ def linux_topology(root=Path('/sys/devices/system/cpu')):
     except ValueError:
         return topology_result('invalid')
 
+    # Relê cada CPU: só reutiliza a validação de conteúdo idêntico já lido.
+    # Uma entrada por levantamento limita a memória e não atravessa amostras.
+    @lru_cache(maxsize=1)
+    def online_siblings(text):
+        return parse_cpu_list(text) & online
+
     # Cada grupo aceite é disjunto dos anteriores e partilhado pelos seus membros.
     # Assim, mesmo uma resposta incoerente não acumula uma cópia por CPU.
     groups = {}
@@ -63,15 +70,14 @@ def linux_topology(root=Path('/sys/devices/system/cpu')):
         directory = root / f'cpu{cpu}' / 'topology'
         try:
             try:
-                siblings = read_cpu_list(directory / 'core_cpus_list')
+                group = read_cpu_list(directory / 'core_cpus_list', online_siblings)
             except FileNotFoundError:
-                siblings = read_cpu_list(directory / 'thread_siblings_list')
-            group = siblings & online
+                group = read_cpu_list(directory / 'thread_siblings_list', online_siblings)
             if cpu not in group:
                 raise ValueError('CPU ausente do próprio grupo')
             previous = groups.get(cpu)
             if previous is not None:
-                if previous != group:
+                if previous is not group and previous != group:
                     raise ValueError('grupos de CPUs incoerentes')
             else:
                 if any(member in groups for member in group):
