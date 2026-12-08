@@ -143,3 +143,16 @@ fn description_rejects_invalid_transport_version_and_limits() {
         assert!(result.stdout.is_empty());
     }
 }
+
+#[test]
+fn panel_comparison_fixture_matches_real_cli_output() {
+    let input = include_bytes!("fixtures/panel-comparison-v1.tsv");
+    let expected = include_str!("fixtures/panel-comparison-v1.json");
+    let result = compare(&["describe-comparison", "1"], input);
+    assert!(result.status.success());
+    assert_eq!(
+        String::from_utf8(result.stdout).unwrap().trim(),
+        expected.trim()
+    );
+    assert!(result.stderr.is_empty());
+}
