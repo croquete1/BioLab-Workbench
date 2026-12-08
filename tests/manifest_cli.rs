@@ -68,3 +68,77 @@ fn rejects_extra_arguments_and_versions() {
         assert!(result.stdout.is_empty());
     }
 }
+
+#[test]
+fn describes_all_references_in_input_order_without_claiming_verification() {
+    let second = "a".repeat(64);
+    for newline in ["\n", "\r\n"] {
+        let input = format!("fixture-z\t{DIGEST}{newline}fixture-a\t{second}{newline}");
+        let result = manifest(&["describe-manifest", "1"], input.as_bytes());
+        assert!(result.status.success());
+        assert_eq!(
+            String::from_utf8(result.stdout).unwrap().trim(),
+            format!(
+                r#"{{"schema_version":1,"format_valid":true,"reference_count":2,"references":[{{"identifier":"fixture-z","sha256":"{DIGEST}"}},{{"identifier":"fixture-a","sha256":"{second}"}}],"content_verified":false,"review_verified":false}}"#
+            )
+        );
+        assert!(result.stderr.is_empty());
+    }
+}
+
+#[test]
+fn description_rejects_invalid_manifest_without_publishing_valid_prefix() {
+    let prefix = format!("fixture\t{DIGEST}\n");
+    for suffix in [
+        format!("fixture\t{DIGEST}"),
+        format!("bad/id\t{DIGEST}"),
+        format!("bad\"id\t{DIGEST}"),
+        format!("another\t{DIGEST}\textra"),
+    ] {
+        let input = format!("{prefix}{suffix}");
+        let result = manifest(&["describe-manifest", "1"], input.as_bytes());
+        assert_eq!(result.status.code(), Some(2));
+        assert!(result.stdout.is_empty());
+        assert!(String::from_utf8(result.stderr)
+            .unwrap()
+            .contains("linha 2"));
+    }
+}
+
+#[test]
+fn description_preserves_manifest_limits_and_version_gate() {
+    for input in [b"".as_slice(), b"\xff".as_slice()] {
+        let result = manifest(&["describe-manifest", "1"], input);
+        assert_eq!(result.status.code(), Some(2));
+        assert!(result.stdout.is_empty());
+    }
+    let input = vec![b'x'; biolab_core::manifest::MAX_MANIFEST_BYTES + 1];
+    let result = manifest(&["describe-manifest", "1"], &input);
+    assert_eq!(result.status.code(), Some(2));
+    assert!(result.stdout.is_empty());
+    for args in [
+        vec!["describe-manifest"],
+        vec!["describe-manifest", "2"],
+        vec!["describe-manifest", "1", "--approve"],
+    ] {
+        let result = manifest(&args, b"");
+        assert_eq!(result.status.code(), Some(2));
+        assert!(result.stdout.is_empty());
+    }
+}
+
+#[test]
+fn description_accepts_maximum_reference_count_and_rejects_excess() {
+    let input: String = (0..biolab_core::manifest::MAX_REFERENCES)
+        .map(|index| format!("fixture-{index}\t{DIGEST}\n"))
+        .collect();
+    let result = manifest(&["describe-manifest", "1"], input.as_bytes());
+    assert!(result.status.success());
+    let json = String::from_utf8(result.stdout).unwrap();
+    assert!(json.contains("\"reference_count\":256"));
+    assert_eq!(json.matches("\"identifier\":").count(), 256);
+    let input = format!("{input}extra\t{DIGEST}\n");
+    let result = manifest(&["describe-manifest", "1"], input.as_bytes());
+    assert_eq!(result.status.code(), Some(2));
+    assert!(result.stdout.is_empty());
+}

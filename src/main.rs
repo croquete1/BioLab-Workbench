@@ -9,7 +9,7 @@ use std::ffi::OsString;
 use std::io::{self, Read, Write};
 use std::process::ExitCode;
 
-const USAGE: &str = "Utilização: biolab-core check-reference <versão> <identificador> <sha256>\n       biolab-core check-manifest <versão> (TSV em stdin)\n       biolab-core compare-manifests <versão> (dois TSV separados por --- em stdin)";
+const USAGE: &str = "Utilização: biolab-core check-reference <versão> <identificador> <sha256>\n       biolab-core check-manifest <versão> (TSV em stdin)\n       biolab-core describe-manifest <versão> (TSV em stdin)\n       biolab-core compare-manifests <versão> (dois TSV separados por --- em stdin)";
 
 #[derive(Debug)]
 enum CliError {
@@ -40,7 +40,10 @@ fn response(
         return Ok(USAGE.to_owned());
     }
 
-    if command == "check-manifest" || command == "compare-manifests" {
+    if command == "check-manifest"
+        || command == "describe-manifest"
+        || command == "compare-manifests"
+    {
         let version = args.next().ok_or_else(|| invalid(USAGE))?;
         if args.next().is_some() {
             return Err(invalid(USAGE));
@@ -67,6 +70,27 @@ fn response(
         let bytes = read_bounded(input, MAX_MANIFEST_BYTES)?;
         let references =
             parse_manifest(version, &bytes).map_err(|error| invalid(error.to_string()))?;
+        if command == "describe-manifest" {
+            // O parser garante identificadores e digests ASCII canónicos, sem
+            // caracteres que exijam escape JSON. Não serializar entradas brutas.
+            // A ordem original permite apresentar a mesma sequência ao operador.
+            let entries = references
+                .iter()
+                .map(|reference| {
+                    format!(
+                        r#"{{"identifier":"{}","sha256":"{}"}}"#,
+                        reference.identifier(),
+                        reference.sha256()
+                    )
+                })
+                .collect::<Vec<_>>()
+                .join(",");
+            return Ok(format!(
+                "{{\"schema_version\":1,\"format_valid\":true,\"reference_count\":{},\"references\":[{}],\"content_verified\":false,\"review_verified\":false}}",
+                references.len(),
+                entries
+            ));
+        }
         return Ok(format!(
             "{{\"schema_version\":1,\"format_valid\":true,\"reference_count\":{},\"content_verified\":false,\"review_verified\":false}}",
             references.len()
@@ -208,6 +232,7 @@ mod tests {
         let comparison = format!("{manifest}---\n{manifest}");
         for (command, prefix) in [
             ("check-manifest", manifest.as_bytes()),
+            ("describe-manifest", manifest.as_bytes()),
             ("compare-manifests", comparison.as_bytes()),
         ] {
             // Mesmo um prefixo integralmente válido não substitui EOF confirmado.
@@ -229,6 +254,8 @@ mod tests {
     fn invalid_arguments_do_not_read_input() {
         for values in [
             vec!["check-manifest", "2"],
+            vec!["describe-manifest", "2"],
+            vec!["describe-manifest", "1", "extra"],
             vec!["compare-manifests", "1", "extra"],
             vec!["check-reference", "1", "id"],
         ] {
@@ -251,6 +278,22 @@ mod tests {
             let code = run(
                 args(&["check-reference", "1", "fixture", DIGEST]),
                 &mut io::empty(),
+                &mut FailingWriter { fail_on_flush },
+                &mut errors,
+            );
+            assert_eq!(code, 1);
+            assert!(!errors.is_empty());
+        }
+    }
+
+    #[test]
+    fn description_output_failure_never_reports_success() {
+        let input = format!("fixture\t{DIGEST}");
+        for fail_on_flush in [false, true] {
+            let mut errors = Vec::new();
+            let code = run(
+                args(&["describe-manifest", "1"]),
+                &mut input.as_bytes(),
                 &mut FailingWriter { fail_on_flush },
                 &mut errors,
             );
