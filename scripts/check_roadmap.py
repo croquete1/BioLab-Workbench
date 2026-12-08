@@ -12,6 +12,9 @@ CRITERION = re.compile(r'^- \[([ x])\] (F\d{2}\.\d+) (.+)$')
 # Detetar também variantes que o Markdown pode apresentar como tarefas,
 # mas que não pertencem à representação canónica da checklist.
 TASK_ROW = re.compile(r'^[ \t]*(?:>[ \t]*)*(?:[-+*]|[0-9]{1,9}[.)])[ \t]+\[[^]\r\n]*\](?=[ \t]|$)')
+# Preservar a deteção de critérios explicitamente identificados, mesmo quando
+# a sintaxe do checkbox não corresponde a uma tarefa Markdown válida.
+MALFORMED_CRITERION = re.compile(r'^- \[.*?\]\s+F\d')
 EVIDENCE = re.compile(r'\bEvidência: https://github\.com/croquete1/BioLab-Workbench/commit/([0-9a-f]{40})(?:\s|$)')
 
 
@@ -43,7 +46,7 @@ def validate(text, verify_evidence=None):
                 phases.append(phase)
         match = CRITERION.fullmatch(line)
         if not match:
-            if TASK_ROW.match(line):
+            if TASK_ROW.match(line) or MALFORMED_CRITERION.match(line):
                 raise ValueError('Critério mal formatado.')
             continue
         state, identifier, description = match.groups()
