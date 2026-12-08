@@ -23,7 +23,9 @@ def parse_core_groups(data):
     masks = {}
     cores = 0
     for relation, size, count, mask, group in CORE_RECORD.iter_unpack(data):
-        if relation != RELATION_CORE or size != CORE_RECORD.size or count != 1 or not mask or group == ALL_GROUPS:
+        # O limite do índice deve coincidir com o limite da consulta ativa.
+        if (relation != RELATION_CORE or size != CORE_RECORD.size or count != 1
+                or not mask or group >= MAX_GROUPS):
             raise ValueError('registo de núcleo inválido')
         previous = masks.get(group, 0)
         if previous & mask:
@@ -54,6 +56,9 @@ def read_core_records(query, last_error):
             return buffer.raw[:length.value]
         if last_error() != INSUFFICIENT_BUFFER or length.value <= capacity:
             raise OSError('leitura da topologia indisponível')
+        # Verificar o excesso também na última tentativa, antes de desistir.
+        if length.value > MAX_BUFFER:
+            raise ValueError('buffer de topologia fora dos limites')
     raise OSError('topologia em alteração')
 
 
@@ -75,6 +80,8 @@ def active_snapshot(active_count, group_count):
     total = active_count(ALL_GROUPS)
     if not total:
         raise OSError('total de processadores indisponível')
+    if not 0 < total <= MAX_GROUPS * MAX_GROUP_CPUS:
+        raise ValueError('total de processadores fora dos limites')
     # O sistema pode mudar entre chamadas; não publicar uma fotografia incoerente.
     if sum(counts.values()) != total:
         return None
