@@ -122,3 +122,25 @@ Manter o dossier [#7](https://github.com/croquete1/BioLab-Workbench/issues/7) co
 ### Medição de progresso
 
 Manter o denominador de 39 critérios e 13 fases. Reportar separadamente entregas preparatórias, evidência residual e critérios integralmente encerrados; não somar percentagens de subtarefas à checklist. A meta 6/39 continua condicionada à aceitação integral da F01. Enquanto bloqueada, maximizar entregas úteis da vertente A sem reclassificar critérios ou baixar gates. Quando surgir revisor elegível, retomar a vertente B com as evidências já produzidas e os requisitos originais.
+
+
+## Proposta de extensão — BioLab Compute Hub (F13, pendente de aceitação formal)
+
+Decisão do proprietário de 2026-12-08, registada na [issue #73](https://github.com/croquete1/BioLab-Workbench/issues/73): uma única instalação e interface BioLab para investigação própria e contribuição voluntária para projetos científicos externos aprovados, sem instalação manual adicional de clientes. Preferir componentes oficiais geridos pelo BioLab, quando licenciados e autorizados; não reimplementar protocolos por defeito. O operador mantém controlo e consentimento explícito.
+
+| Critério proposto | Aceitação futura |
+|---|---|
+| F13.1 | Auditoria das fontes oficiais, licenças, termos, interfaces suportadas e âmbito dos projetos; decisão documentada por plataforma. |
+| F13.2 | Folding@home: integração condicionada do componente oficial, proveniência verificável e identidade preservada. |
+| F13.3 | BOINC: integração condicionada do componente oficial por interface suportada. |
+| F13.4 | Catálogo restrito a projetos e tarefas aprovados, com consentimento; sem inscrição automática ou tarefas arbitrárias. |
+| F13.5 | Gestão comum de recursos, prioridades e prevenção de conflitos, subordinada a F09 e limites do operador. |
+| F13.6 | Monitorização, histórico, créditos atribuídos pela plataforma e erros explícitos. |
+| F13.7 | Identidade, equipas e computadores consentidos; instalação única Windows/Linux, atualização e desinstalação seguras. |
+| F13.8 | Validação independente de segurança e interoperabilidade, autorização dos projetos e provas Windows/Linux antes da release. |
+
+Referências iniciais: [BOINC — desenvolvimento](https://boinc.berkeley.edu/develop.php), [gestores alternativos](https://boinc.berkeley.edu/addons.php), [controlo local](https://boinc.berkeley.edu/gui_rpc.php), [Folding@home — guia](https://www.foldingathome.org/guides) e [regras](https://www.foldingathome.org/faq/rules). BOINC documenta interfaces RPC e licença LGPL; Folding@home documenta a separação de backend e interface, e recomenda obter binários diretamente de fontes oficiais. Rosetta@home e World Community Grid são candidatos a avaliar via BOINC, sem presumir disponibilidade, direitos ou aprovação. Esta consulta não constitui auditoria integral ou decisão de integração.
+
+Dependências: F01/F02/F09/F10 e revisão independente aplicável à execução externa/distribuída, incluindo requisitos de F11 quando aplicáveis. Nenhum download, instalação, contacto com servidores de trabalho, execução, alteração de política ou autorização decorre desta proposta. Na ausência de aprovação, manter indisponível. Não antecipar a execução em relação ao caminho crítico.
+
+A extensão proposta corresponderia a 47 critérios e 14 fases. O validador atual fixa 39 critérios e 13 fases; a conversão requer alteração coordenada da checklist, validador, testes, README e STATUS, sujeita à revisão aplicável. Até à integração formal, manter o denominador oficial e não contabilizar estes oito critérios como aceites ou concluídos.
