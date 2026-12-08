@@ -124,6 +124,23 @@ class RoadmapTests(unittest.TestCase):
             with self.subTest(row=row), self.assertRaises(ValueError):
                 validate(self.text + '\n' + row)
 
+    def test_malformed_criterion_variants_not_silently_ignored(self):
+        reference = ('Evidência: https://github.com/croquete1/BioLab-Workbench/commit/'
+                     + 'a' * 40)
+        text = self.text.replace('[ ] F00.1 Critério',
+                                 '[x] F00.1 Critério ' + reference)
+        # Uma linha adicional malformada não pode desaparecer da contagem
+        # nem provocar consultas de evidência antes da rejeição estrutural.
+        for row in ('- [x]\u00a0F00.1 Critério', '- [x]] F00.1 Critério',
+                    '- [x]\u2003F00.1 Critério'):
+            seen = []
+            with self.subTest(row=row), self.assertRaisesRegex(ValueError, 'Critério mal formatado'):
+                validate(text + '\n' + row, seen.append)
+            self.assertEqual(seen, [])
+        seen = []
+        self.assertEqual(validate(text, seen.append), (1, 39))
+        self.assertEqual(seen, ['a' * 40])
+
     def test_invalid_structure_never_queries_evidence(self):
         reference = ('Evidência: https://github.com/croquete1/BioLab-Workbench/commit/'
                      + 'a' * 40)
