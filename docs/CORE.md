@@ -21,6 +21,26 @@ Uma referência com formato válido devolve código 0 e um objeto JSON com `form
 
 O comando `check-manifest 1` recebe TSV por stdin: identificador, tabulação e SHA-256, uma referência por linha. Aceita LF e CRLF, com ou sem terminador final. Não admite cabeçalho, linhas vazias, campos adicionais ou identificadores repetidos, mesmo com digest igual. Limites: 65 536 bytes e 256 referências. A biblioteca valida o conjunto integral antes de devolver resultados; a CLI devolve contagem e mantém `content_verified` e `review_verified` falsos. Em caso de erro, não imprime sucesso parcial; os diagnósticos de linha não incluem dados fornecidos. Não lê ficheiros por caminho nem acede à rede. Uma falha de leitura após um prefixo válido continua a devolver código 1 sem resposta de sucesso. A entrada requer EOF (ou atingir o limite); não é um protocolo de execução de tarefas.
 
+## Descrição de manifestos (v1)
+
+O comando `describe-manifest 1` aceita exatamente o mesmo TSV e limites de `check-manifest 1`. A resposta JSON inclui as referências declaradas (identificador e SHA-256), na ordem de entrada, além da contagem. Não modifica a saída de `check-manifest`. A descrição só é produzida depois da validação integral; uma linha inválida, uma versão desconhecida ou um limite excedido não publicam referências parciais. O código de saída e o contrato de I/O são os mesmos: consumir apenas após saída 0. Os campos são serializados a partir dos tipos canónicos validados, não do texto bruto.
+
+Exemplo com fixture sem significado biológico (o TSV entra por stdin):
+
+```text
+fixture-1	abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789
+```
+
+```sh
+biolab-core describe-manifest 1
+```
+
+```json
+{"schema_version":1,"format_valid":true,"reference_count":1,"references":[{"identifier":"fixture-1","sha256":"abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789"}],"content_verified":false,"review_verified":false}
+```
+
+A apresentação de digests declarados não calcula hashes, não lê ficheiros associados, não confere autorização, não inicia tarefas nem valida resultados. Frente preparatória #11, no âmbito do ROADMAP 0.3. F02.1 continua aberta.
+
 ## Comparação de manifestos (v1)
 
 `compare-manifests 1` recebe dois manifestos TSV em stdin, separados por uma linha composta exclusivamente por `---` (LF ou CRLF). Ambos têm de cumprir integralmente o contrato de manifesto; não admite secções vazias. O limite total é 131 077 bytes, mantendo os limites individuais. O resultado distingue referências adicionadas, removidas, alteradas (mesmo identificador, digest diferente) e inalteradas. A ordem das linhas não afeta as contagens. Não infere identidade de conteúdo a partir de identificadores diferentes. Nenhum resultado é emitido quando qualquer secção é inválida. A comparação é de metadados declarados, não de ficheiros, conteúdo, integridade ou revisão; mantém ambos os indicadores de verificação falsos.
