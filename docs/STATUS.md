@@ -3,7 +3,7 @@
 2026-12-08 — BioLab Workbench.
 
 ## Estado da entrega e referência da main
-- Main observada (referência desta fotografia): `16059c44a074218f58b293675dc4dcbc6f4014ff`.
+- Main observada (referência desta fotografia): `4d5e4dbb330dcf52ac7f23dc4e793ab72b5e81bf`.
 - **Estado oficial confirmado: 3/39 critérios e 1/13 fases (F00).** A #12 foi integrada e o CI pós-merge passou; ver evidências abaixo.
 - Nome, proprietário e visibilidade confirmados. Manutenção da licença original Apache-2.0 autorizada por delegação do proprietário; proteção da main confirmada pela API. Regime temporário individual autorizado para software elegível; revisão científica independente permanece obrigatória.
 - Nenhum upstream, motor científico, modelo, dataset ou interface 3D integrado. Não antecipar execução nem reduzir gates.
@@ -63,12 +63,12 @@ Estes resultados referem-se aos commits identificados, não ao novo lote. Consul
 
 | Frente | Issue/critério | Estado e próxima prova |
 |---|---|---|
-| A — Metadados declarativos | #11 / F02.1 | A preparar reserva após integração do replaneamento; validar dados próprios sem adaptador executável, com fixtures |
-| B — Inventário local de leitura | #9 / F02.1/F09.1 | A preparar reserva disjunta; consumidor dos estados e unidades observados, sem novas consultas ou cargas |
-| C — Painel local | F06.3 | A aguardar contratos de apresentação e reserva; fixtures identificadas, sem recursos científicos |
+| A — Metadados declarativos | #11 / F02.1 | #42 integrada, [CI pós-merge 4/4 PASS](https://github.com/croquete1/BioLab-Workbench/actions/runs/48109422384); descrição de referências v1, sem adaptador executável |
+| B — Inventário local de leitura | #9 / F02.1/F09.1 | #43 integrada, [CI pós-merge 4/4 PASS](https://github.com/croquete1/BioLab-Workbench/actions/runs/48110539549); consumidor de estados e unidades, sem novas consultas ou cargas |
+| C — Painel local | #44 / F06.3 | Candidata: gerador HTML local com fixtures próprias; ver PANEL.md. CI próprio e validação visual pendentes |
 | Dossier científico | #7 / F01 | Bloqueado na aceitação qualificada; não repetir inventários ou executar candidatos |
 
-A e B são trabalho preparatório, C é condicional à interface estável. Não contabilizar estas entregas como fecho até aceitação integral; 3/39 critérios e 1/13 fases mantêm-se. Revisão técnica individual limitada a software elegível; nenhuma autorização científica nova.
+A e B têm entregas preparatórias integradas; C é uma candidata de apresentação autónoma. As provas de integração das #41–#43 estão registadas nas respetivas PRs e issues; o painel não altera critérios. Não contabilizar estas entregas como fecho até aceitação integral; 3/39 critérios e 1/13 fases mantêm-se. Revisão técnica individual limitada a software elegível; nenhuma autorização científica nova.
 
 ## Histórico de consolidação
 
