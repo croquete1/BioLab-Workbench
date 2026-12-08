@@ -1,6 +1,6 @@
 //! Comparação de referências declaradas, sem verificar os conteúdos associados.
 
-use crate::manifest::{parse_manifest, ManifestError, MAX_MANIFEST_BYTES};
+use crate::manifest::{parse_borrowed, BorrowedReference, ManifestError, MAX_MANIFEST_BYTES};
 use crate::{EvidenceReference, SCHEMA_VERSION};
 use std::collections::BTreeMap;
 use std::fmt;
@@ -84,35 +84,37 @@ pub struct ComparisonDetails {
     pub entries: Vec<ComparisonEntry>,
 }
 
-fn parse_pair(
+type BorrowedPair<'a, 'b> = (Vec<BorrowedReference<'a>>, Vec<BorrowedReference<'b>>);
+
+fn parse_pair<'a, 'b>(
     version: &str,
-    previous: &[u8],
-    current: &[u8],
-) -> Result<(Vec<EvidenceReference>, Vec<EvidenceReference>), ComparisonError> {
+    previous: &'a [u8],
+    current: &'b [u8],
+) -> Result<BorrowedPair<'a, 'b>, ComparisonError> {
     if version != SCHEMA_VERSION {
         return Err(ComparisonError::UnsupportedVersion);
     }
-    let previous = parse_manifest(version, previous).map_err(ComparisonError::Previous)?;
-    let current = parse_manifest(version, current).map_err(ComparisonError::Current)?;
+    let previous = parse_borrowed(version, previous).map_err(ComparisonError::Previous)?;
+    let current = parse_borrowed(version, current).map_err(ComparisonError::Current)?;
 
     Ok((previous, current))
 }
 
 /// Uma classificação comum evita que os detalhes e as contagens divirjam.
 fn compare_validated(
-    previous: &[EvidenceReference],
-    current: &[EvidenceReference],
+    previous: &[BorrowedReference<'_>],
+    current: &[BorrowedReference<'_>],
     mut visit: impl FnMut(&str, ChangeState, Option<&str>, Option<&str>),
 ) -> Comparison {
     // Ambos os lados foram validados integralmente antes de visitar entradas.
     let mut previous: BTreeMap<_, _> = previous
         .iter()
-        .map(|reference| (reference.identifier(), reference.sha256()))
+        .map(|reference| (reference.identifier, reference.sha256))
         .collect();
     let mut result = Comparison::default();
     for reference in current {
-        let old = previous.remove(reference.identifier());
-        let new = reference.sha256();
+        let old = previous.remove(reference.identifier);
+        let new = reference.sha256;
         let state = match old {
             None => {
                 result.added += 1;
@@ -127,7 +129,7 @@ fn compare_validated(
                 ChangeState::Changed
             }
         };
-        visit(reference.identifier(), state, old, Some(new));
+        visit(reference.identifier, state, old, Some(new));
     }
     // Só ficam identidades anteriores sem correspondência no manifesto atual.
     result.removed = previous.len();
@@ -158,8 +160,8 @@ pub fn describe_comparison(
 }
 
 fn describe_validated(
-    previous: &[EvidenceReference],
-    current: &[EvidenceReference],
+    previous: &[BorrowedReference<'_>],
+    current: &[BorrowedReference<'_>],
 ) -> ComparisonDetails {
     let mut entries = Vec::new();
     let counts = compare_validated(previous, current, |identifier, state, old, new| {
@@ -229,7 +231,7 @@ pub fn describe_pair(version: &str, input: &[u8]) -> Result<ManifestPairDetails,
     let (previous, current) = parse_pair(version, previous, current)?;
     let comparison = describe_validated(&previous, &current);
     Ok(ManifestPairDetails {
-        current,
+        current: current.into_iter().map(EvidenceReference::from).collect(),
         comparison,
     })
 }
