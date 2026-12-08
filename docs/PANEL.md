@@ -20,9 +20,10 @@ Consumir apenas uma geração com código de saída 0. O ficheiro é descartáve
 
 ## Âmbito e evidência
 
-- Navegação por âncoras internas; títulos semânticos, tabela com cabeçalhos, texto de estados e detalhes nativos. CSS responsivo; atalho de teclado para o conteúdo principal, visível quando recebe foco. A validação visual parcial em Chromium está documentada abaixo; tecnologias assistivas ainda não verificadas.
+- Navegação por âncoras internas; títulos semânticos, tabela com cabeçalhos, texto de estados e detalhes nativos. CSS responsivo; atalho de teclado para o conteúdo principal, visível quando recebe foco. A validação visual parcial da versão anterior em Chromium está documentada abaixo; a secção de comparação requer nova prova de browser, e tecnologias assistivas ainda não foram verificadas.
 - Registos fictícios de estados; sem percentagens de conclusão, pontuações ou resultados científicos.
 - Referências v1: representação da saída introduzida em #42, fixture declarada, não execução da CLI.
+- Comparação v1: quatro estados declarativos e ambos os digests, com ausência explícita. Os manifestos do exemplo são distintos dos da secção de referências. O painel não executa a CLI. Os testes Rust e Python confrontam a saída real da CLI e a apresentação com a mesma fixture em `tests/fixtures/panel-comparison-v1.json` (entrada TSV correspondente). Os ficheiros de teste não são lidos pelo gerador em execução.
 - Inventário v6: fixture validada pelo consumidor real introduzido em #43; zero distinto de desconhecido, sem inferência de quotas, capacidade ou ausência física.
 - Validação automatizada pelo teste estrutural HTML e execução real do gerador em Windows/Linux no CI existente. Não substitui teste em browser, acessibilidade assistiva ou medição de desempenho.
 - F06.3 permanece aberta: falta painel integrado de experiências reais autorizadas, validação visual e de acessibilidade, desempenho e todos os gates originais. Ver ROADMAP.md e STATUS.md.

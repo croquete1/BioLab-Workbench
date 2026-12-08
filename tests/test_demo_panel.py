@@ -38,12 +38,12 @@ class DemoPanelTests(unittest.TestCase):
         panel = parse(demo_panel.render_panel())
         self.assertEqual(panel.tags.count('h1'), 1)
         self.assertEqual(panel.tags.count('main'), 1)
-        self.assertEqual(panel.tags.count('h2'), 4)
+        self.assertEqual(panel.tags.count('h2'), 5)
         self.assertIn(('html', {'lang': 'pt-PT'}), panel.attributes)
         ids = [attrs['id'] for _, attrs in panel.attributes if 'id' in attrs]
         links = [attrs['href'] for tag, attrs in panel.attributes if tag == 'a']
         self.assertEqual(len(ids), len(set(ids)))
-        self.assertEqual(set(ids), {'conteudo', 'registos', 'referencias', 'inventario', 'limites'})
+        self.assertEqual(set(ids), {'conteudo', 'registos', 'referencias', 'comparacao', 'inventario', 'limites'})
         self.assertTrue(all(link.startswith('#') and link[1:] in ids for link in links))
         self.assertIn('caption', panel.tags)
         self.assertIn('summary', panel.tags)
@@ -77,6 +77,29 @@ class DemoPanelTests(unittest.TestCase):
                       'fixture-1', 'fixture-2', 'a' * 64, 'b' * 64):
             self.assertIn(label, text)
         self.assertIn('F06.3 permanece aberta', text)
+
+    def test_comparison_matches_shared_cli_fixture(self):
+        path = Path(__file__).parent / 'fixtures' / 'panel-comparison-v1.json'
+        expected = json.loads(path.read_text(encoding='utf-8'))
+        self.assertEqual(demo_panel.fixture_comparison(), expected)
+        section = demo_panel.render_panel().split('<section id="comparacao">', 1)[1]
+        section = section.split('</section>', 1)[0]
+        cards = section.split('<article>')[1:]
+        self.assertEqual(len(cards), len(expected['entries']))
+        labels = {'added': 'Adicionada', 'removed': 'Removida',
+                  'changed': 'Alterada', 'unchanged': 'Inalterada'}
+        for card, entry in zip(cards, expected['entries']):
+            with self.subTest(identifier=entry['identifier']):
+                self.assertIn('<h3>' + entry['identifier'] + '</h3>', card)
+                self.assertIn('Estado: ' + labels[entry['state']], card)
+                for label, field in [('anterior', 'previous_sha256'), ('atual', 'current_sha256')]:
+                    value = entry[field]
+                    display = 'Ausente no manifesto' if value is None else '<code>' + value + '</code>'
+                    self.assertIn('<dt>SHA-256 ' + label + '</dt><dd>' + display + '</dd>', card)
+        for label, field in [('Adicionadas', 'added'), ('Removidas', 'removed'),
+                             ('Alteradas', 'changed'), ('Inalteradas', 'unchanged')]:
+            self.assertIn(f"{label}: {expected[field]}", section)
+        self.assertIn('Conteúdo e revisão não verificados', section)
 
     def test_inventory_uses_existing_consumer(self):
         expected = parse_report(json.dumps(demo_panel.fixture_inventory()).encode('utf-8'))
