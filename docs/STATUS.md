@@ -3,7 +3,7 @@
 2026-12-08 — BioLab Workbench.
 
 ## Estado da entrega e referência da main
-- Main observada: `93050c5d2ed8c48a80da7c36c66681c33214b112`.
+- Main observada: `700a998edb56ff4c2db9d840925a9dc175165bd7`.
 - **Estado oficial confirmado: 3/39 critérios e 1/13 fases (F00).** A #12 foi integrada e o CI pós-merge passou; ver evidências abaixo.
 - Nome, proprietário e visibilidade confirmados. Manutenção da licença original Apache-2.0 autorizada por delegação do proprietário; proteção da main confirmada pela API. Regime temporário individual autorizado para software elegível; revisão científica independente permanece obrigatória.
 - Nenhum upstream, motor científico, modelo, dataset ou interface 3D integrado. Não antecipar execução nem reduzir gates.
@@ -17,6 +17,7 @@
 | #13 | `6cc1c7898cce31ab5e53632a5851cdad8b50af6b` | [48065492954](https://github.com/croquete1/BioLab-Workbench/actions/runs/48065492954) | 4/4 jobs Windows/Ubuntu |
 | #14 | `e638bd048f6af812748b70146f036f3f13301497` | [48066804875](https://github.com/croquete1/BioLab-Workbench/actions/runs/48066804875) | 4/4 jobs Windows/Ubuntu |
 | #15 | `93050c5d2ed8c48a80da7c36c66681c33214b112` | [48067613316](https://github.com/croquete1/BioLab-Workbench/actions/runs/48067613316) | 4/4 jobs Windows/Ubuntu |
+| #16 | `700a998edb56ff4c2db9d840925a9dc175165bd7` | [48068946798](https://github.com/croquete1/BioLab-Workbench/actions/runs/48068946798) | 4/4 jobs Windows/Ubuntu |
 
 Estes resultados referem-se aos commits identificados, não ao novo lote. Consultar a descrição das PRs para os jobs do HEAD corrente; o histórico permanece abaixo. Revisão técnica em regime individual para software elegível; revisão científica independente ainda não realizada. Proteção da main confirmada.
 
@@ -119,3 +120,6 @@ A #14 foi integrada em `e638bd048f6af812748b70146f036f3f13301497`, CI pós-merge
 
 ## Manutenção do inventário — coerência de memória e CPU
 Correção de regressões do software integrado, não avanço de F02 antes dos gates F01: campos conhecidos malformados, separadores inválidos e contagens CPU discordantes deixam de produzir uma observação aparentemente válida. Quatro testes definidos com controlos positivos. Suite integral local NOT_RUN; CI próprio exigido. #15 integrada e CI pós-merge 4/4 PASS. Roadmap 3/39; F01/F02/F09 abertas.
+
+## Manutenção do inventário — normalização sysfs
+A #16 está integrada e o CI pós-merge passou 4/4. Causa comum adicional: strip e normalização automática de terminações permitiam aceitar valores escalares malformados em CPU, PCI e VRAM. Validação partilhada e quatro regressões definidas, sem alteração do esquema. Novo CI exigido. F01/F02/F09 abertas; roadmap 3/39.
