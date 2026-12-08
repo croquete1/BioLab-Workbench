@@ -30,6 +30,9 @@ jobs:
       - run: python scripts/check_roadmap.py
       - run: python scripts/check_upstreams.py
       - run: python -m unittest discover -s tests -v
+      # Provar a abertura do pacote extraído no browser já instalado no runner.
+      # O hash impresso permite comparar os dois SO no mesmo SHA.
+      - run: python -m unittest discover -s tests -p e2e_demo_browser.py -v
   rust:
     strategy:
       fail-fast: false
