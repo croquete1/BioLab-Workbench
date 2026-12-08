@@ -142,3 +142,16 @@ fn description_accepts_maximum_reference_count_and_rejects_excess() {
     assert_eq!(result.status.code(), Some(2));
     assert!(result.stdout.is_empty());
 }
+
+#[test]
+fn panel_reference_fixture_matches_real_cli_output() {
+    let input = include_bytes!("fixtures/panel-references-v1.tsv");
+    let expected = include_str!("fixtures/panel-references-v1.json");
+    let result = manifest(&["describe-manifest", "1"], input);
+    assert!(result.status.success());
+    assert_eq!(
+        String::from_utf8(result.stdout).unwrap().trim(),
+        expected.trim()
+    );
+    assert!(result.stderr.is_empty());
+}

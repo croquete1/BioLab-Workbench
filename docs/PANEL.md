@@ -20,9 +20,9 @@ Consumir apenas uma geração com código de saída 0. O ficheiro é descartáve
 
 ## Âmbito e evidência
 
-- Navegação por âncoras internas; títulos semânticos, tabela com cabeçalhos, texto de estados e detalhes nativos. CSS responsivo; atalho de teclado para o conteúdo principal, visível quando recebe foco. A validação visual parcial da versão anterior em Chromium está documentada abaixo; a secção de comparação requer nova prova de browser, e tecnologias assistivas ainda não foram verificadas.
+- Navegação por âncoras internas; títulos semânticos, tabela com cabeçalhos, texto de estados e detalhes nativos. CSS responsivo; atalho de teclado para o conteúdo principal, visível quando recebe foco. A validação visual parcial da versão anterior em Chromium está documentada abaixo; a secção de comparação foi novamente verificada em Chromium/Linux conforme a revisão abaixo; tecnologias assistivas ainda não foram verificadas.
 - Registos fictícios de estados; sem percentagens de conclusão, pontuações ou resultados científicos.
-- Referências v1: representação da saída introduzida em #42, fixture declarada, não execução da CLI.
+- Referências v1: representação da saída introduzida em #42, fixture declarada, não execução da CLI pelo painel. A fixture TSV/JSON comum em `tests/fixtures/panel-references-v1.*` é confrontada com o processo CLI Rust real e com o modelo e as linhas da tabela em Python.
 - Comparação v1: quatro estados declarativos e ambos os digests, com ausência explícita. Os manifestos do exemplo são distintos dos da secção de referências. O painel não executa a CLI. Os testes Rust e Python confrontam a saída real da CLI e a apresentação com a mesma fixture em `tests/fixtures/panel-comparison-v1.json` (entrada TSV correspondente). Os ficheiros de teste não são lidos pelo gerador em execução.
 - Inventário v6: fixture validada pelo consumidor real introduzido em #43; zero distinto de desconhecido, sem inferência de quotas, capacidade ou ausência física.
 - Validação automatizada pelo teste estrutural HTML e execução real do gerador em Windows/Linux no CI existente. Não substitui teste em browser, acessibilidade assistiva ou medição de desempenho.
@@ -42,4 +42,20 @@ Base da revisão: main `8c1980846fc4b463c0c93001adda9263bd56fe84`. O ambiente n�
 
 Findings iniciais: sem atalho para saltar a navegação; a palavra Identificador partia-se na tabela a 320 px. Correção: atalho como primeiro Tab, visível em foco; Enter desloca o foco para main (`tabindex=-1`); largura da primeira coluna 46% apenas até 30rem, padding horizontal reduzido. Repetida a prova nas três dimensões com o blob corrigido `4f02d64667a92afe5fac86392d95a8a38ca314a0` e consumidor inalterado: foco em `conteudo`, atalho dentro do viewport, ordem Tab e detalhes preservados; scroll/client iguais, sem pedidos HTTP(S) ou erros JS. A 320 px a palavra Identificador ocupa um único retângulo de texto (104,4 px); a coluna conserva a tabela semântica e os digests podem quebrar linha. Sem JavaScript no painel.
 
-Limitações: revisão não independente, apenas software; sem leitor de ecrã, medição de desempenho, browser Windows ou integração científica. CI Windows/Linux do novo HEAD continua obrigatório; F06.3 aberta.
+Limitações desta revisão anterior: não independente, apenas software; sem leitor de ecrã, medição de desempenho, browser Windows ou integração científica. F06.3 aberta.
+
+## Revisão da comparação e baseline — 2026-12-08
+
+Main `2546b90750d97f91abf01cc040c55be35df5a20d` (#48, CI pós-merge [48117291606](https://github.com/croquete1/BioLab-Workbench/actions/runs/48117291606)). Fontes reconstruídas a partir dos blobs Git e verificadas com `git hash-object`: painel `3cadb1436a5965048a852396e7744d41106acabc`, consumidor `cc8dfd85426f1916cdbcb6bd8137776d177ce1a4`. Gerador inalterado neste lote. Linux, Chromium 144.0.7559.96, contexto Playwright offline, HTML gerado carregado em memória (não abertura file://). Em cada dimensão, quatro cartões, oito valores de digest/ausência (duas ausências), navegação por atalho e âncora de comparação, detalhes Space/Enter, nenhum pedido HTTP(S) ou erro JS.
+
+| Viewport | Scroll/client | Overflow nos cartões/valores | Mediana de carregamento + layout (10 amostras) |
+|---|---|---|---|
+| 1280 × 900 | 1280/1280 | 0 | 12,72 ms |
+| 768 × 1024 | 768/768 | 0 | 16,72 ms |
+| 320 × 640 | 320/320 | 0 | 11,77 ms |
+
+A medição de browser inclui `page.set_content` e a obtenção do retângulo do último cartão, não tempo de abertura do ficheiro ou latência de interação. Geração local: 7300 bytes UTF-8, 10 aquecimentos e 100 amostras de `render_panel`, mediana 0,027 ms e máximo 0,056 ms; igualdade de saída verificada. Estes números são uma fotografia local, não uma garantia de desempenho.
+
+O teste `test_generation_baseline_is_deterministic` mede geração e codificação UTF-8, exclui as asserções do intervalo cronometrado, e publica uma linha `PANEL_BASELINE` com SO, versão Python, tamanho, amostras e tempos em nanossegundos (mediana e máximo). Repetições determinísticas são obrigatórias; não se impõe um limite temporal arbitrário em runners partilhados. Executa nos jobs docs existentes de Windows e Ubuntu. Os valores do CI serão registados na PR após execução; não são comparáveis diretamente com a medição de browser ou com a amostra local (que exclui codificação).
+
+Ainda falta prova visual Windows, tecnologias assistivas, desempenho de experiências integradas autorizadas e aceitação original da F06.3. Não se alteram os 39 critérios.
