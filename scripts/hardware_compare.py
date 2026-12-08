@@ -1,13 +1,16 @@
 """Compara dois inventários declarados v6; não recolhe novas observações."""
 import argparse
 import json
+from pathlib import Path
 import sys
 
 if __package__:
     from .cli_exit import exit_cli, report_error
+    from .local_input import read_regular_file
     from .hardware_summary import MAX_INPUT, reject_constant, summarize, unique_object
 else:
     from cli_exit import exit_cli, report_error
+    from local_input import read_regular_file
     from hardware_summary import MAX_INPUT, reject_constant, summarize, unique_object
 
 MAX_ENVELOPE = 2 * MAX_INPUT
@@ -72,12 +75,17 @@ def build_comparison(data):
     }
 
 
-def parse_comparison(payload):
-    if len(payload) > MAX_ENVELOPE:
+def parse_comparison(payload, *, current_payload=None):
+    if len(payload) + (len(current_payload) if current_payload is not None else 0) > MAX_ENVELOPE:
         raise ValueError('Comparação demasiado extensa.')
     try:
         data = json.loads(payload.decode('utf-8'), object_pairs_hook=unique_object,
                           parse_constant=reject_constant)
+        if current_payload is not None:
+            # Os ficheiros contêm inventários, não um envelope nem caminhos a seguir.
+            current = json.loads(current_payload.decode('utf-8'), object_pairs_hook=unique_object,
+                                 parse_constant=reject_constant)
+            data = {'schema_version': 1, 'previous': data, 'current': current}
         result = build_comparison(data)
         return (json.dumps(result, ensure_ascii=False, sort_keys=True,
                            separators=(',', ':'), allow_nan=False) + '\n').encode('utf-8')
@@ -87,9 +95,23 @@ def parse_comparison(payload):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.parse_args()
+    parser.add_argument('--previous', type=Path, metavar='FICHEIRO',
+                        help='inventário anterior guardado')
+    parser.add_argument('--current', type=Path, metavar='FICHEIRO',
+                        help='inventário atual guardado')
+    args = parser.parse_args()
+    if (args.previous is None) != (args.current is None):
+        parser.error('--previous e --current devem ser usados em conjunto')
     try:
-        output = parse_comparison(sys.stdin.buffer.read(MAX_ENVELOPE + 1))
+        if args.previous is None:
+            output = parse_comparison(sys.stdin.buffer.read(MAX_ENVELOPE + 1))
+        else:
+            # Não consultar stdin neste modo; o limite é comum aos dois ficheiros.
+            previous = read_regular_file(args.previous, MAX_ENVELOPE)
+            if len(previous) > MAX_ENVELOPE:
+                raise ValueError('Comparação demasiado extensa.')
+            current = read_regular_file(args.current, MAX_ENVELOPE - len(previous))
+            output = parse_comparison(previous, current_payload=current)
     except ValueError:
         return report_error('Inventários inválidos ou incoerentes.', 2)
     except OSError:
