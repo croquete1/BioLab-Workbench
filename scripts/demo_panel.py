@@ -6,8 +6,10 @@ import sys
 
 if __package__:
     from .hardware_summary import parse_report
+    from .panel_contract import validate_comparison, validate_references
 else:
     from hardware_summary import parse_report
+    from panel_contract import validate_comparison, validate_references
 
 
 def fixture_inventory():
@@ -87,6 +89,9 @@ def render_panel():
     inventory = escape(parse_report(json.dumps(fixture_inventory()).encode('utf-8')))
     references = fixture_references()
     comparison = fixture_comparison()
+    # Validar antes de construir HTML: não apresentar contagens ou estados contraditórios.
+    validate_references(references)
+    validate_comparison(comparison)
     changes = comparison_cards(comparison)
     rows = ''.join(
         '<tr><th scope="row">' + escape(ref['identifier']) +
