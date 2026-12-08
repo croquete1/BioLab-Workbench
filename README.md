@@ -119,7 +119,7 @@ O inventário dinâmico já existe. Seleção de backend, gestão de cargas, pro
 
 ## Roadmap e validação
 
-O desenvolvimento é organizado em 13 fases e 39 critérios. A fundação F00 está concluída; F01–F12 permanecem abertas. A revisão qualificada dos candidatos, direitos de utilização e decisão arquitetural é o bloqueio principal da integração científica.
+O desenvolvimento é organizado em 14 fases e 47 critérios. A fundação F00 está concluída; F01–F13 permanecem abertas. A F13 (BioLab Compute Hub) prevê uma instalação única e interface própria para redes externas aprovadas, com componentes oficiais geridos pelo BioLab, quando licenciados e autorizados. Folding@home e BOINC são candidatos; Rosetta@home e World Community Grid dependem de validação individual. Nenhuma integração ou execução externa está disponível. A revisão qualificada dos candidatos, direitos de utilização e decisão arquitetural é o bloqueio principal da integração científica.
 
 | Área | Documentação |
 | --- | --- |
