@@ -43,12 +43,20 @@ class DemoPanelTests(unittest.TestCase):
         ids = [attrs['id'] for _, attrs in panel.attributes if 'id' in attrs]
         links = [attrs['href'] for tag, attrs in panel.attributes if tag == 'a']
         self.assertEqual(len(ids), len(set(ids)))
-        self.assertEqual(set(ids), {'registos', 'referencias', 'inventario', 'limites'})
+        self.assertEqual(set(ids), {'conteudo', 'registos', 'referencias', 'inventario', 'limites'})
         self.assertTrue(all(link.startswith('#') and link[1:] in ids for link in links))
         self.assertIn('caption', panel.tags)
         self.assertIn('summary', panel.tags)
         self.assertEqual([a['scope'] for tag, a in panel.attributes if tag == 'th'],
                          ['col', 'col', 'row', 'row'])
+
+    def test_skip_link_precedes_navigation_and_targets_focusable_main(self):
+        panel = parse(demo_panel.render_panel())
+        links = [attrs for tag, attrs in panel.attributes if tag == 'a']
+        self.assertEqual(links[0], {'class': 'skip-link', 'href': '#conteudo'})
+        self.assertIn(('main', {'id': 'conteudo', 'tabindex': '-1'}), panel.attributes)
+        # O destino recebe foco por navegação, sem introduzir uma paragem Tab extra.
+        self.assertNotIn(('main', {'id': 'conteudo', 'tabindex': '0'}), panel.attributes)
 
     def test_no_external_content_or_execution_controls(self):
         panel = parse(demo_panel.render_panel())
