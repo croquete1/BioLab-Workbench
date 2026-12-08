@@ -7,6 +7,7 @@ import os
 import platform
 import re
 import shutil
+import sys
 from pathlib import Path
 
 if __package__:
@@ -131,15 +132,33 @@ def positive_count(value):
     return value if type(value) is int and value > 0 else None
 
 
+def cpu_count_override_possible():
+    """Deteta configuração visível que pode substituir as contagens do interpretador."""
+    if sys.version_info < (3, 13):
+        return False
+    options = getattr(sys, '_xoptions', {})
+    # -X cpu_count tem precedência. 'default' não substitui a contagem.
+    # Não publicar o valor configurado nem confundi-lo com hardware observado.
+    if 'cpu_count' in options:
+        return options['cpu_count'] != 'default'
+    if sys.flags.ignore_environment:
+        return False
+    return os.environ.get('PYTHON_CPU_COUNT', '') not in ('', 'default')
+
+
 def cpu_inventory():
     logical = None
-    try:
-        logical = positive_count(os.cpu_count())
-    except (OSError, NotImplementedError):
-        pass
+    override = cpu_count_override_possible()
+    if not override:
+        try:
+            logical = positive_count(os.cpu_count())
+        except (OSError, NotImplementedError):
+            pass
     usable = None
     source = None
-    process_count = getattr(os, 'process_cpu_count', None)
+    # Ambas as APIs Python podem devolver o mesmo valor imposto. A afinidade
+    # consultada diretamente é independente dessa substituição.
+    process_count = getattr(os, 'process_cpu_count', None) if not override else None
     if process_count is not None:
         try:
             usable = positive_count(process_count())

@@ -215,6 +215,61 @@ class HardwareInventoryTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             parse_meminfo('MemTotal: 18446744073709551616 kB')
 
+    def test_cpu_override_skips_configured_counts(self):
+        for affinity, expected, source in (
+                ({0, 2}, 2, 'os.sched_getaffinity'),
+                (OSError(), None, None)):
+            with self.subTest(affinity=affinity), \
+                 patch.object(hw, 'cpu_count_override_possible', return_value=True), \
+                 patch.object(hw.os, 'cpu_count', return_value=9999) as logical, \
+                 patch.object(hw.os, 'process_cpu_count', return_value=9999, create=True) as process, \
+                 patch.object(hw.os, 'sched_getaffinity', create=True) as probe:
+                if isinstance(affinity, OSError):
+                    probe.side_effect = affinity
+                else:
+                    probe.return_value = affinity
+                self.assertEqual(hw.cpu_inventory(), {
+                    'logical_count': None, 'process_logical_count': expected,
+                    'process_count_source': source})
+                logical.assert_not_called()
+                process.assert_not_called()
+                probe.assert_called_once_with(0)
+
+    def test_cpu_override_configuration(self):
+        for version, options, ignore, environment, expected in (
+                ((3, 12), {'cpu_count': '4'}, False, '4', False),
+                ((3, 13), {'cpu_count': '4'}, True, '', True),
+                ((3, 13), {'cpu_count': 'default'}, False, '4', False),
+                ((3, 13), {}, False, '4', True),
+                ((3, 13), {}, True, '4', False),
+                ((3, 13), {}, False, 'default', False),
+                ((3, 13), {}, False, '', False)):
+            with self.subTest(version=version, options=options, ignore=ignore, environment=environment), \
+                 patch.object(hw.sys, 'version_info', version), \
+                 patch.object(hw.sys, '_xoptions', options), \
+                 patch.object(hw.sys, 'flags', type('Flags', (), {'ignore_environment': ignore})()), \
+                 patch.dict(hw.os.environ, {'PYTHON_CPU_COUNT': environment}):
+                self.assertEqual(hw.cpu_count_override_possible(), expected)
+
+    @unittest.skipUnless(sys.version_info >= (3, 13), 'substituição de CPU introduzida no Python 3.13')
+    def test_real_interpreter_cpu_override(self):
+        # Exercita o interpretador real sem lançar cargas ou publicar o ambiente.
+        script = ('import json; from scripts.hardware_inventory import cpu_inventory; '
+                  'print(json.dumps(cpu_inventory()))')
+        root = Path(__file__).resolve().parents[1]
+        for args, env in (
+                (['-X', 'cpu_count=123456'], dict(os.environ)),
+                ([], dict(os.environ, PYTHON_CPU_COUNT='123456'))):
+            with self.subTest(args=args):
+                result = subprocess.run([sys.executable, *args, '-c', script],
+                                        cwd=root, env=env, capture_output=True,
+                                        text=True, timeout=15, check=True)
+                cpu = json.loads(result.stdout)
+                self.assertIsNone(cpu['logical_count'])
+                self.assertIn(cpu['process_count_source'], (None, 'os.sched_getaffinity'))
+                if cpu['process_count_source'] is None:
+                    self.assertIsNone(cpu['process_logical_count'])
+
     def test_cpu_count_probe_failure(self):
         with patch('scripts.hardware_inventory.os.cpu_count', side_effect=OSError), \
              patch('scripts.hardware_inventory.platform.system', return_value='Unknown'), \

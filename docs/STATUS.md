@@ -13,7 +13,7 @@
 | PR | HEAD validado antes deste lote | CI observado | Resultado |
 |---|---|---|---|
 | #4 | `165c1376f1a80b59d65c2eff568cbd137b4be8c0` | [48053191018](https://github.com/croquete1/BioLab-Workbench/actions/runs/48053191018) | 2/2 jobs Windows/Ubuntu |
-| #12 | `0a8e382d7c3826011689650d8ec60a1239cd0b18` | [48054114951](https://github.com/croquete1/BioLab-Workbench/actions/runs/48054114951) | 4/4 jobs Windows/Ubuntu |
+| #12 | `58f427633cabdf28280dd7b10b8abdd7ce89849c` | [48054891373](https://github.com/croquete1/BioLab-Workbench/actions/runs/48054891373) | 4/4 jobs Windows/Ubuntu |
 
 Estes resultados referem-se aos commits identificados, não ao novo lote. Consultar a descrição das PRs para os jobs do HEAD corrente; o histórico permanece abaixo. Nenhuma revisão independente submetida, proteção da main reportada como desativada.
 
@@ -83,3 +83,5 @@ Lote F01.1 — integridade do resumo: o CI passa a validar nomes, repositórios 
 Lote F02.1 — metadados Rust: a cadeia padrão de erros conserva causas tipificadas de manifesto/referência, e a regressão de leitura parcial prova que prefixos válidos não substituem EOF. Teste de processo cobre codificação inválida em ambos os lados. Quatro novos testes; sem dependências nem alteração do contrato v1. CI anterior `0a8e382` ([48054114951](https://github.com/croquete1/BioLab-Workbench/actions/runs/48054114951), 4/4 jobs) aprovado; novo SHA requer validação própria. Rust local indisponível; sem execução científica. F02.1 permanece aberta.
 
 Correção do CI `ba7a3ac` ([48054694787](https://github.com/croquete1/BioLab-Workbench/actions/runs/48054694787)): os jobs Rust falharam em cargo fmt, antes de Clippy/build/testes. Aplicadas as duas diferenças de formatação indicadas em comparison_cli.rs, sem alteração funcional; novo CI pendente.
+
+Lote F02.1/F09.1 — impedir que contagens CPU substituídas pela configuração Python 3.13+ sejam publicadas como observações de hardware. Mantém a afinidade independente, quando disponível, e null no restante; três regressões, incluindo subprocesso real. CI anterior `58f4276` ([48054891373](https://github.com/croquete1/BioLab-Workbench/actions/runs/48054891373), 4/4 jobs) aprovado. CI do novo SHA pendente; suite integral local não executada. Sem alteração de esquema, dependências ou execução de workloads. F02.1/F09.1 abertas.
