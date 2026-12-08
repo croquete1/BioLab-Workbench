@@ -73,6 +73,17 @@ Estado desta checklist: **3/39 critérios encerrados; 1/13 fases encerradas (F00
 
 Por decisão do proprietário em 2026-12-08, a máquina Ryzen 7 5800X/RTX 3070 é a configuração inicial de desenvolvimento. O portátil anterior mantém-se como referência adicional, não substituída nem validada por esta decisão. O inventário deve refletir novas observações após alterações de RAM ou outros recursos, sem constantes dependentes destas máquinas. Os valores observados não são reservas, quotas ou capacidade de cálculo comprovada. A futura gestão adaptativa da F09.2 continua subordinada aos requisitos originais, aprovação e revisão aplicável; não é autorizada nesta preparação. A evidência de diagnóstico inicial está na issue #9.
 
+### Seleção adaptativa independente da máquina (F09.2)
+
+Requisito do proprietário: a configuração de execução deve adaptar-se automaticamente ao hardware e SO de cada participante ou operador, não aos dois equipamentos de referência. Na fase autorizada, comparar apenas combinações de motor/backend/dispositivo previamente validadas para a tarefa, com equivalência numérica dentro das tolerâncias aprovadas. A presença de um dispositivo ou a memória total não comprovam que um backend é utilizável.
+
+- Objetivo condicionado ao perfil: melhor desempenho útil medido, respeitando limites de memória, disco, responsividade, energia e temperatura quando disponíveis; no perfil económico, privilegiar eficiência. Desempenho máximo continua opt-in.
+- Considerar CPU, GPU individual e combinações/multi-GPU apenas quando o motor, SO e dispositivos suportarem essa configuração com evidência. Não somar VRAM como se fosse memória partilhada nem privilegiar marcas.
+- Reavaliar perante alterações de hardware, drivers, recursos disponíveis ou perfil; nenhuma configuração histórica constitui autorização de admissão. Aplicar alternativa já validada se elegível; caso contrário, indicar indisponibilidade, sem presumir recursos desconhecidos.
+- Explicar a escolha e as limitações ao operador, preservar rastreabilidade e equivalência dos resultados. Validar com configurações distintas, mudanças de recursos e indisponibilidades, sem depender de serviços pagos.
+
+Estes requisitos clarificam a futura aceitação F09.2; não concedem autorização de execução, admissão, seleção de backend ou gestão de cargas à vertente A. A F09.1/F09.2 mantêm-se abertas, sujeitas aos gates originais.
+
 ## Caminho crítico de aceitação
 F00 → F01 → F02 → F03/F04/F05/F06 (independentes quando os contratos estiverem estáveis) → F07 → F08 → F09 → F10 → decisão F11/F12. F11 é opcional para a primeira release local; se abandonada, documentar revisão formal do âmbito sem contar critérios como concluídos. MVP científico: F00–F07, condicionado à reprodução de um resultado e à aceitação dos gates. Sem promessa de descobertas terapêuticas.
 
