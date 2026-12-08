@@ -183,7 +183,9 @@ mod tests {
             );
             assert_eq!(
                 parse_borrowed(version, input).map(|rows| {
-                    rows.into_iter().map(EvidenceReference::from).collect::<Vec<_>>()
+                    rows.into_iter()
+                        .map(EvidenceReference::from)
+                        .collect::<Vec<_>>()
                 }),
                 owned
             );
