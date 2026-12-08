@@ -50,7 +50,7 @@ Estado desta checklist: **3/39 critérios encerrados; 1/13 fases encerradas (F00
 - [ ] F08.3 Revisão independente de relatórios, contradições, fontes e limitações; benchmark de rastreabilidade e qualidade face a processo manual.
 
 ## F09 — Desempenho e produto local
-- [ ] F09.1 Inventário de hardware e matriz de capacidades medidas por SO/backend; CPU e NVIDIA inicialmente, AMD/Intel e multi-GPU condicionados a suporte real. Benchmark sintético de débito, latência, RAM/VRAM, temperatura/energia quando disponíveis e disco; equivalência numérica e baseline no portátil de referência (Core Ultra 9 185H, RTX 4070 Laptop 8 GB, Intel Arc, 32 GB RAM). Registar indisponibilidades.
+- [ ] F09.1 Inventário de hardware e matriz de capacidades medidas por SO/backend; CPU e NVIDIA inicialmente, AMD/Intel e multi-GPU condicionados a suporte real. Benchmark sintético de débito, latência, RAM/VRAM, temperatura/energia quando disponíveis e disco; equivalência numérica e baseline na máquina inicial de desenvolvimento (Ryzen 7 5800X, RTX 3070 8 GiB VRAM, 16 GiB RAM instalada, aumento previsto sem capacidade definida) e no portátil de referência adicional (Core Ultra 9 185H, RTX 4070 Laptop 8 GB, Intel Arc, 32 GB RAM). Registar indisponibilidades.
 - [ ] F09.2 Gestor adaptativo: perfis económico/equilibrado/desempenho máximo opt-in/personalizado/pausa; reservas atómicas, prioridades, quotas, retenção, controlo térmico quando suportado, proteção de bateria e responsividade. Testar contenção, cancelamento, recuperação, falta de memória/disco, GPU indisponível e telemetria degradada com cargas sintéticas; preservar evidências e limites científicos.
 - [ ] F09.3 Instalação local Windows/Linux, configuração clara, desinstalação e execução sem serviços pagos obrigatórios; seleção explícita de dispositivos/backends, diagnóstico de incompatibilidades, fallback CPU quando válido e revisão de segurança das dependências. Validar perfis e métricas sem prometer ganhos universais.
 
@@ -68,6 +68,10 @@ Estado desta checklist: **3/39 critérios encerrados; 1/13 fases encerradas (F00
 - [ ] F12.1 Documentação de instalação, uso permitido, limitações, licenças e contribuição; política de segurança e reporte de incidentes.
 - [ ] F12.2 Release reproduzível com SBOM, checksums e validações Windows/Linux; sem modelos/dados não redistribuíveis.
 - [ ] F12.3 Plano de manutenção, atualização de upstreams, regressões, custos e revisão científica periódica; critérios de suspensão do serviço.
+
+## Referências de hardware e evolução
+
+Por decisão do proprietário em 2026-12-08, a máquina Ryzen 7 5800X/RTX 3070 é a configuração inicial de desenvolvimento. O portátil anterior mantém-se como referência adicional, não substituída nem validada por esta decisão. O inventário deve refletir novas observações após alterações de RAM ou outros recursos, sem constantes dependentes destas máquinas. Os valores observados não são reservas, quotas ou capacidade de cálculo comprovada. A futura gestão adaptativa da F09.2 continua subordinada aos requisitos originais, aprovação e revisão aplicável; não é autorizada nesta preparação. A evidência de diagnóstico inicial está na issue #9.
 
 ## Caminho crítico de aceitação
 F00 → F01 → F02 → F03/F04/F05/F06 (independentes quando os contratos estiverem estáveis) → F07 → F08 → F09 → F10 → decisão F11/F12. F11 é opcional para a primeira release local; se abandonada, documentar revisão formal do âmbito sem contar critérios como concluídos. MVP científico: F00–F07, condicionado à reprodução de um resultado e à aceitação dos gates. Sem promessa de descobertas terapêuticas.
