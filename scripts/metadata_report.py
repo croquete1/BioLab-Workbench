@@ -1,20 +1,20 @@
 """Consolida metadados declarados num relatório local; não executa tarefas."""
 import argparse
 import json
-import os
 from pathlib import Path
-import stat
 import sys
 
 if __package__:
     from .cli_exit import exit_cli, report_error
     from .hardware_summary import MAX_INPUT, reject_constant, summarize, unique_object
+    from .local_input import read_regular_file as read_inventory
     from .metadata_html import render_report
     from .metadata_package import build_package
     from .panel_contract import validate_comparison, validate_references
 else:
     from cli_exit import exit_cli, report_error
     from hardware_summary import MAX_INPUT, reject_constant, summarize, unique_object
+    from local_input import read_regular_file as read_inventory
     from metadata_html import render_report
     from metadata_package import build_package
     from panel_contract import validate_comparison, validate_references
@@ -77,16 +77,6 @@ def parse_report(payload, *, output_format='json', inventory_payload=None):
     except (ValueError, KeyError, TypeError, RecursionError, OverflowError) as error:
         # Não apresentar texto arbitrário do documento nos diagnósticos.
         raise ValueError('Metadados inválidos ou incoerentes.') from error
-
-
-def read_inventory(path, limit):
-    """Ler apenas o ficheiro regular escolhido pelo operador, nunca um caminho do JSON."""
-    if not stat.S_ISREG(path.stat().st_mode):
-        raise ValueError('O inventário deve ser um ficheiro regular.')
-    with path.open('rb') as stream:
-        if not stat.S_ISREG(os.fstat(stream.fileno()).st_mode):
-            raise ValueError('O inventário deve ser um ficheiro regular.')
-        return stream.read(limit + 1)
 
 
 def main():
