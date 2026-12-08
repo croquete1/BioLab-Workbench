@@ -1,19 +1,117 @@
-"""Validate the documented phase/criterion structure without dependencies."""
+"""Valida a estrutura do roadmap e a ancestralidade Git das evidências."""
+import argparse
+import os
 from pathlib import Path
 import re
+import subprocess
+
+RAW_HTML = re.compile(r'<(?:/?[A-Za-z][A-Za-z0-9-]*(?=[\s/>]|$)|[!?])')
+MARKER = re.compile(r'\bEvidência\s*:')
+PHASE = re.compile(r'^## (F\d{2}) — .+$')
+CRITERION = re.compile(r'^- \[([ x])\] (F\d{2}\.\d+) (.+)$')
+EVIDENCE = re.compile(r'\bEvidência: https://github\.com/croquete1/BioLab-Workbench/commit/([0-9a-f]{40})(?:\s|$)')
 
 
-def validate(text):
-    phases = re.findall(r'^## (F\d{2}) — ', text, re.M)
-    criteria = re.findall(r'^- \[([ x])\] (F\d{2}\.\d+) ', text, re.M)
+def markdown_lines(text):
+    """Aceita apenas quebras de linha Markdown convencionais."""
+    # splitlines() também separa caracteres de controlo e separadores Unicode;
+    # esses caracteres não podem criar uma fase ou checkbox fictícia.
+    if re.search(r'[\x0b\x0c\x1c-\x1e\x85\u2028\u2029]', text):
+        raise ValueError('Roadmap contém separadores de linha não admitidos.')
+    return text.replace('\r\n', '\n').replace('\r', '\n').split('\n')
+
+
+def validate(text, verify_evidence=None):
+    lines = markdown_lines(text)
+    # A checklist é uma estrutura Markdown restrita, não um documento arbitrário.
+    # HTML bruto pode transformar linhas da checklist em texto literal (por exemplo, pre).
+    # Rejeitar estas construções antes de verificar qualquer referência.
+    if any(re.match(r'^[ \t]*(?:`{3,}|~{3,})', line)
+           or RAW_HTML.search(line) or '-->' in line for line in lines):
+        raise ValueError('Roadmap não admite blocos de código ou HTML bruto.')
     expected_phases = [f'F{i:02}' for i in range(13)]
+    phases, criteria = [], []
+    phase = None
+    for line in lines:
+        if line.startswith('## '):
+            match = PHASE.fullmatch(line)
+            phase = match[1] if match else None
+            if phase:
+                phases.append(phase)
+        match = CRITERION.fullmatch(line)
+        if not match:
+            if re.match(r'^- \[.*?\]\s+F\d', line):
+                raise ValueError('Critério mal formatado.')
+            continue
+        state, identifier, description = match.groups()
+        if identifier.split('.')[0] != phase:
+            raise ValueError('Critério fora da sua fase.')
+        if state == 'x':
+            evidence = EVIDENCE.findall(description)
+            if len(evidence) != 1 or len(MARKER.findall(description)) != 1:
+                raise ValueError('Critério fechado requer exatamente uma referência de evidência.')
+            if verify_evidence is None:
+                raise ValueError('Verificação da evidência indisponível.')
+            verify_evidence(evidence[0])
+        criteria.append((state, identifier))
     expected_ids = [f'{phase}.{i}' for phase in expected_phases for i in range(1, 4)]
     if phases != expected_phases or [item[1] for item in criteria] != expected_ids:
         raise ValueError('Fases ou critérios em falta, duplicados ou fora de ordem.')
     return sum(state == 'x' for state, _ in criteria), len(criteria)
 
 
+def git_evidence_verifier(root, main_ref='refs/remotes/origin/main'):
+    # Não herdar variáveis que possam trocar o repositório, objetos, refs ou grafo.
+    # A configuração e os ficheiros do checkout continuam a exigir confiança local.
+    env = {key: value for key, value in os.environ.items()
+           if not key.upper().startswith('GIT_')}
+    env.update(GIT_GRAFT_FILE=os.devnull, GIT_NO_LAZY_FETCH='1',
+               GIT_TERMINAL_PROMPT='0')
+
+    def git(*args):
+        try:
+            return subprocess.run(
+                ['git', '--no-replace-objects', '-C', str(root), *args],
+                capture_output=True, text=True, encoding='utf-8', timeout=15,
+                check=False, env=env,
+            )
+        except (OSError, UnicodeError, subprocess.TimeoutExpired) as exc:
+            raise ValueError('Não foi possível verificar o histórico Git.') from exc
+
+    # Impedir a descoberta acidental de um repositório pai.
+    location = git('rev-parse', '--is-inside-work-tree', '--show-prefix')
+    if location.returncode or location.stdout.splitlines() != ['true', '']:
+        raise ValueError('A raiz indicada não corresponde à raiz de um checkout Git.')
+
+    # Fixar o SHA da main uma vez; refs de substituição e grafts não influenciam o grafo.
+    tip = git('rev-parse', '--verify', '--end-of-options', main_ref + '^{commit}')
+    if tip.returncode or not re.fullmatch(r'[0-9a-f]{40}', tip.stdout.strip()):
+        raise ValueError('Referência da main indisponível ou inválida.')
+    main_sha = tip.stdout.strip()
+
+    def verify(sha):
+        if not re.fullmatch(r'[0-9a-f]{40}', sha):
+            raise ValueError('SHA de evidência inválido.')
+        kind = git('cat-file', '-t', sha)
+        if kind.returncode or kind.stdout.strip() != 'commit':
+            raise ValueError('Evidência não corresponde a um commit existente.')
+        ancestry = git('merge-base', '--is-ancestor', sha, main_sha)
+        if ancestry.returncode:
+            raise ValueError('Não foi possível comprovar a evidência na main.')
+
+    return verify
+
+
 if __name__ == '__main__':
-    roadmap = Path(__file__).resolve().parents[1] / 'docs' / 'ROADMAP.md'
-    closed, total = validate(roadmap.read_text(encoding='utf-8'))
-    print(f'Estrutura válida: {closed}/{total} critérios assinalados.')
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--main-ref', default='refs/remotes/origin/main',
+                        help='Referência Git da main já sincronizada; não faz fetch.')
+    args = parser.parse_args()
+    root = Path(__file__).resolve().parents[1]
+    roadmap = root / 'docs' / 'ROADMAP.md'
+    closed, total = validate(
+        roadmap.read_text(encoding='utf-8'),
+        git_evidence_verifier(root, args.main_ref),
+    )
+    print(f'Estrutura válida: {closed}/{total} critérios assinalados. '
+          'Ancestralidade verificada; mérito da evidência requer revisão.')

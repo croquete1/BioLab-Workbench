@@ -1,8 +1,8 @@
 # Roadmap — BioLab Workbench
 
-**Revisão 0.1 · 2026-12-07 · 13 fases / 39 critérios**
+**Revisão 0.2 · 2026-12-07 · 13 fases / 39 critérios**
 
-Estado inicial: **0/39 critérios encerrados; 0/13 fases encerradas**. F00 está preparada documentalmente, mas os seus critérios exigem publicação/aceitação/revisão. `[x]` só com referência à evidência na main e validação pós-merge; `[ ]` significa aberto. Não medir avanço por número de commits. Não antecipar autonomia/distribuição para compensar critérios em falta.
+Estado inicial: **0/39 critérios encerrados; 0/13 fases encerradas**. F00 está preparada documentalmente, mas os seus critérios exigem publicação/aceitação/revisão. `[x]` só com referência à evidência na main e validação pós-merge; `[ ]` significa aberto. O validador aceita quebras LF, CRLF e CR; separadores Unicode ou de controlo não podem criar critérios. Não medir avanço por número de commits. Não antecipar autonomia/distribuição para compensar critérios em falta.
 
 ## F00 — Fundação e governação
 - [ ] F00.1 Nome, proprietário, visibilidade e licença do código original aprovados; repo publicado.
@@ -15,7 +15,7 @@ Estado inicial: **0/39 critérios encerrados; 0/13 fases encerradas**. F00 está
 - [ ] F01.3 Comparar fork DrugClaw vs núcleo Rust mínimo com adaptadores externos, provar contrato de integração e decidir em ADR; não confundir compatibilidade documental com testes.
 
 ## F02 — Núcleo local e isolamento
-- [ ] F02.1 Núcleo Rust, CLI local e contrato de adaptador versionado; teste de contrato com fixture sem valor biológico.
+- [ ] F02.1 Núcleo Rust, CLI local e contrato de adaptador versionado incluindo requisitos de recursos/backend e inventário CPU/GPU/RAM/VRAM; teste de contrato com fixture sem valor biológico.
 - [ ] F02.2 Fila persistente, idempotência e estados explícitos; recuperação após interrupção, cancelamento e falha de processo.
 - [ ] F02.3 Sandboxing, allowlist de ações/saídas, quotas, temporários exclusivos e limpeza segura; testes negativos de escape, concorrência e falha.
 
@@ -50,9 +50,9 @@ Estado inicial: **0/39 critérios encerrados; 0/13 fases encerradas**. F00 está
 - [ ] F08.3 Revisão independente de relatórios, contradições, fontes e limitações; benchmark de rastreabilidade e qualidade face a processo manual.
 
 ## F09 — Desempenho e produto local
-- [ ] F09.1 Medir desempenho, VRAM, temperatura quando disponível, consumo e armazenamento no portátil de referência (RTX 4070 Laptop 8 GB, RAM 32 GB).
-- [ ] F09.2 Gestão de recursos, prioridades, quotas e retenção; cancelamento e recuperação sem perda de evidência; testes de carga e disco cheio.
-- [ ] F09.3 Instalação local Windows/Linux, configuração clara, desinstalação e execução sem serviços pagos obrigatórios; revisão de segurança das dependências.
+- [ ] F09.1 Inventário de hardware e matriz de capacidades medidas por SO/backend; CPU e NVIDIA inicialmente, AMD/Intel e multi-GPU condicionados a suporte real. Benchmark sintético de débito, latência, RAM/VRAM, temperatura/energia quando disponíveis e disco; equivalência numérica e baseline no portátil de referência (Core Ultra 9 185H, RTX 4070 Laptop 8 GB, Intel Arc, 32 GB RAM). Registar indisponibilidades.
+- [ ] F09.2 Gestor adaptativo: perfis económico/equilibrado/desempenho máximo opt-in/personalizado/pausa; reservas atómicas, prioridades, quotas, retenção, controlo térmico quando suportado, proteção de bateria e responsividade. Testar contenção, cancelamento, recuperação, falta de memória/disco, GPU indisponível e telemetria degradada com cargas sintéticas; preservar evidências e limites científicos.
+- [ ] F09.3 Instalação local Windows/Linux, configuração clara, desinstalação e execução sem serviços pagos obrigatórios; seleção explícita de dispositivos/backends, diagnóstico de incompatibilidades, fallback CPU quando válido e revisão de segurança das dependências. Validar perfis e métricas sem prometer ganhos universais.
 
 ## F10 — Validação externa e utilidade
 - [ ] F10.1 Obter feedback de investigadores qualificados sobre um caso benigno e concreto; documentar necessidade e comparação com alternativas existentes.

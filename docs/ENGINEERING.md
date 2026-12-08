@@ -1,0 +1,28 @@
+# Engenharia — aprendizagem aplicada
+
+Referência complementar de implementação e aceitação. AGENTS.md rege a autoridade e o ROADMAP.md é a única checklist de progresso. Estas regras adaptam padrões de projetos anteriores ao BioLab Workbench; não comprovam que qualquer funcionalidade esteja implementada. Sem copiar código, dados ou regras de negócio de outros projetos.
+
+## Execução lean e fecho
+- Um preflight por lote: HEAD, base, issue/PR, reserva, consumidores e dependências. Reutilizar provas inalteradas; expandir auditoria só por risco concreto. Até três frentes independentes, sem preencher vagas artificialmente.
+- Definir matriz curta antes de editar: critério, caminho real, invariante, prova positiva/negativa, bloqueio. Agrupar variantes da causa-raiz e fechar o critério; não abrir sucessivas PRs de documentação em substituição de funcionalidade.
+- Testes focados durante edição; gates aplicáveis no SHA final. Estados PASS, FAIL, NOT_RUN e BLOCKED_ENVIRONMENT distintos. RED→GREEN quando viável; declarar quando não executado. Não confundir rerun verde com resolução de instabilidade.
+- Revisão independente quando exigida; no regime individual autorizado em AGENTS.md, revisão técnica documentada para software elegível, nunca apresentada como independente. CI exato, integração autorizada e CI pós-merge. Reconciliar a checklist diretamente a partir da main e não usar totais históricos. Evidência inclui comando, ambiente, SHA, resultado e limitações.
+- Corrigir findings materiais no mesmo lote; adiar melhorias não bloqueantes com risco e condição de retoma. Se não houver fecho repetidamente, identificar lacuna residual e mudar estratégia sem baixar gates.
+
+## Núcleo e persistência (F02)
+- Separar contratos, política, fila, persistência, adaptadores e apresentação. Um proprietário por invariante; tipos e erros explícitos. Sem panic/unwrap sobre entradas externas, sucesso fictício, placeholders em caminhos entregues, ou supressões indiscriminadas de lint. Fixar toolchain e dependências no momento de adoção.
+- Base de dados é autoridade de integridade: transações, constraints, migrações versionadas e imutáveis após publicação. Testar base real descartável, instalação limpa, migração, rollback, concorrência, indisponibilidade e recuperação.
+- Estado de UI ou cache nunca concede autorização. Reserva, admissão e limpeza devem respeitar uma coordenação comum por destino. Falha de leitura ou inventário desatualizado não autoriza efeitos. Evitar bloqueio global de operações independentes.
+- Idempotência: persistir reserva e resultado com identidade imutável, verificar leitura de confirmação; não repetir efeito incerto sem reconciliação. Cancelamento e falhas libertam apenas recursos da operação proprietária. Testar concorrência entre instâncias, temporários exclusivos e publicação atómica ou recuperável.
+- Usar relógio monotónico para prazos, limites de filas, buffers, retries, armazenamento e logs; evitar bloqueio de executor e locks através de I/O não relacionado.
+- Registos de execução e evidências versionados e imutáveis; correções por nova revisão ligada à anterior. Distinguir ausência confirmada, erro de leitura, dados obsoletos, cancelamento e resultado inconclusivo. Hash e identidade do objeto observado, não do solicitado.
+
+## Validação, desempenho e interface (F03–F09)
+- Aplicar testes aos consumidores reais; mocks são apoio, não prova de transações, concorrência ou hardware. Usar fixtures sintéticas sem significado biológico e ambientes descartáveis para infraestrutura. Nunca extrapolar provas de software a validade científica.
+- Medir CPU/GPU, memória, latência, débito, energia quando disponível e armazenamento com cargas sintéticas. Otimizar bottlenecks medidos, não percentagem de ocupação. Preservar equivalência, limites e responsividade. Não alterar hardware ou baixar gates para ganhar velocidade.
+- Distinguir fonte incompleta, dados não suportados, informação obsoleta e falha de aquisição; não apresentar zero ou sucesso por omissão. Validar entradas antes de efeitos, preservar proveniência e incerteza.
+- UI: contratos tipificados, componentes partilhados, navegação e seleção coerentes, estados de loading/erro/vazio, layout adaptável, acessibilidade e verificação visual em dimensões diferentes. Não duplicar lógica científica na UI.
+- Sem dados clínicos pessoais, ações externas arbitrárias, serviços pagos obrigatórios, ou alterações de autorização não aprovadas. Manter as restrições de uso do AGENTS.md.
+
+## Registo de aprendizagem
+Quando surgir uma lição realmente reutilizável, registar data, problema, causa-raiz, invariante, teste preventivo e critério afetado; referenciar evidência verificável. Não criar relatórios repetitivos ou reproduzir dados internos de outros projetos. Rever estas regras quando um padrão falhar, preservando a autoridade de AGENTS.md e os gates científicos.

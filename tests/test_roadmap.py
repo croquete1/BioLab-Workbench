@@ -1,22 +1,238 @@
+import os
+import subprocess
+import tempfile
 import unittest
 from pathlib import Path
-from scripts.check_roadmap import validate
+from unittest.mock import patch
+from scripts.check_roadmap import git_evidence_verifier, validate
+
+
+def fixture():
+    return '\n'.join(
+        f'## F{phase:02} — Fase\n' + '\n'.join(
+            f'- [ ] F{phase:02}.{i} Critério' for i in range(1, 4)
+        ) for phase in range(13)
+    )
 
 
 class RoadmapTests(unittest.TestCase):
     def setUp(self):
-        self.text = (Path(__file__).resolve().parents[1] / 'docs/ROADMAP.md').read_text(encoding='utf-8')
+        self.text = fixture()
+
+    def test_repository_structure(self):
+        text = (Path(__file__).resolve().parents[1] / 'docs/ROADMAP.md').read_text(encoding='utf-8')
+        root = Path(__file__).resolve().parents[1]
+        # O teste estrutural usa HEAD; a CLI no CI verifica origin/main.
+        closed, total = validate(text, git_evidence_verifier(root, 'HEAD'))
+        self.assertEqual(total, 39)
+        self.assertIn(closed, range(total + 1))
+
+    def test_non_markdown_line_separators_rejected(self):
+        for separator in ('\x0b', '\x0c', '\x1c', '\x1d', '\x1e', '\x85', '\u2028', '\u2029'):
+            with self.subTest(separator=repr(separator)):
+                text = self.text.replace('\n- [ ] F00.1', separator + '- [ ] F00.1', 1)
+                with self.assertRaises(ValueError):
+                    validate(text)
+
+    def test_conventional_line_endings_accepted(self):
+        for separator in ('\n', '\r\n', '\r'):
+            with self.subTest(separator=repr(separator)):
+                self.assertEqual(validate(self.text.replace('\n', separator)), (0, 39))
 
     def test_initial_structure(self):
         self.assertEqual(validate(self.text), (0, 39))
 
     def test_duplicate_rejected(self):
         with self.assertRaises(ValueError):
-            validate(self.text.replace('F00.2 Roadmap', 'F00.1 Roadmap'))
+            validate(self.text.replace('F00.2 Critério', 'F00.1 Critério'))
 
     def test_missing_rejected(self):
         with self.assertRaises(ValueError):
             validate(self.text.replace('- [ ] F00.3 ', '- F00.3 '))
+
+    def test_wrong_phase_rejected(self):
+        with self.assertRaises(ValueError):
+            validate(self.text.replace('- [ ] F00.3 Critério\n## F01 — Fase', '## F01 — Fase\n- [ ] F00.3 Critério'))
+
+    def test_closed_without_evidence_rejected(self):
+        with self.assertRaises(ValueError):
+            validate(self.text.replace('[ ] F00.1', '[x] F00.1'))
+
+    def test_progress_with_synthetic_evidence(self):
+        # O SHA sintético testa apenas a sintaxe, não constitui evidência.
+        evidence = 'Evidência: https://github.com/croquete1/BioLab-Workbench/commit/' + 'a' * 40
+        text = self.text.replace('[ ] F00.1 Critério', '[x] F00.1 Critério ' + evidence)
+        seen = []
+        self.assertEqual(validate(text, seen.append), (1, 39))
+        self.assertEqual(seen, ['a' * 40])
+        with self.assertRaises(ValueError):
+            validate(text)
+
+    def test_malformed_second_evidence_rejected(self):
+        evidence = 'Evidência: https://github.com/croquete1/BioLab-Workbench/commit/' + 'a' * 40
+        text = self.text.replace('[ ] F00.1 Critério', '[x] F00.1 Critério ' + evidence)
+        for suffix in (' Evidência: inválida', ' Evidência : ausente'):
+            with self.subTest(suffix=suffix), self.assertRaises(ValueError):
+                validate(text.replace(evidence, evidence + suffix), lambda sha: None)
+
+    def test_hidden_closed_criterion_rejected(self):
+        evidence = 'Evidência: https://github.com/croquete1/BioLab-Workbench/commit/' + 'a' * 40
+        row = '- [x] F00.1 Critério ' + evidence
+        for start, end in (('<!--', '-->'), ('```', '```'), ('~~~', '~~~'),
+                           ('   ```text', '   ```')):
+            with self.subTest(start=start):
+                hidden = self.text.replace('- [ ] F00.1 Critério',
+                                           start + '\n' + row + '\n' + end)
+                seen = []
+                with self.assertRaises(ValueError):
+                    validate(hidden, seen.append)
+                self.assertEqual(seen, [])
+
+    def test_raw_html_block_rejected_before_evidence_verification(self):
+        evidence = 'Evidência: https://github.com/croquete1/BioLab-Workbench/commit/' + 'a' * 40
+        row = '- [x] F00.1 Critério ' + evidence
+        # HTML bruto pode impedir que a linha seja apresentada como checkbox.
+        for start, end in (('<pre>', '</pre>'), ('<details>', '</details>'),
+                           ('<DIV class="example">', '</DIV>'), ('<pre\n>', '</pre>')):
+            with self.subTest(start=start):
+                hidden = self.text.replace('- [ ] F00.1 Critério',
+                                           start + '\n' + row + '\n' + end)
+                seen = []
+                with self.assertRaises(ValueError):
+                    validate(hidden, seen.append)
+                self.assertEqual(seen, [])
+
+    def test_inline_raw_html_rejected(self):
+        text = self.text.replace('F00.1 Critério', 'F00.1 <span>Critério</span>')
+        with self.assertRaises(ValueError):
+            validate(text)
+
+    def test_comment_on_evidence_row_rejected(self):
+        evidence = 'Evidência: https://github.com/croquete1/BioLab-Workbench/commit/' + 'a' * 40
+        hidden = self.text.replace('[ ] F00.1 Critério',
+                                   '[x] F00.1 Critério <!-- ' + evidence + ' -->')
+        seen = []
+        with self.assertRaises(ValueError):
+            validate(hidden, seen.append)
+        self.assertEqual(seen, [])
+
+    def test_invalid_checkbox_rejected(self):
+        with self.assertRaises(ValueError):
+            validate(self.text + '\n- [X] F00.1 Critério')
+
+
+class GitEvidenceTests(unittest.TestCase):
+    def setUp(self):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.root = Path(directory.name)
+        self.git('init', '-q')
+        self.git('config', 'user.name', 'Fixture')
+        self.git('config', 'user.email', 'fixture@example.invalid')
+        self.git('config', 'commit.gpgsign', 'false')
+        self.git('commit', '--allow-empty', '-qm', 'main evidence')
+        self.main_sha = self.git('rev-parse', 'HEAD')
+        self.git('update-ref', 'refs/remotes/origin/main', self.main_sha)
+        self.git('checkout', '-qb', 'unmerged')
+        self.git('commit', '--allow-empty', '-qm', 'unmerged evidence')
+        self.unmerged_sha = self.git('rev-parse', 'HEAD')
+
+    def git(self, *args):
+        return subprocess.run(
+            ['git', '-C', str(self.root), *args],
+            check=True, capture_output=True, text=True, timeout=15,
+        ).stdout.strip()
+
+    def roadmap(self, sha):
+        return fixture().replace(
+            '[ ] F00.1 Critério',
+            '[x] F00.1 Critério Evidência: '
+            'https://github.com/croquete1/BioLab-Workbench/commit/' + sha,
+        )
+
+    def test_existing_main_commit_accepted(self):
+        self.assertEqual(validate(self.roadmap(self.main_sha),
+                                  git_evidence_verifier(self.root)), (1, 39))
+
+    def test_nonexistent_commit_rejected(self):
+        with self.assertRaises(ValueError):
+            validate(self.roadmap('a' * 40), git_evidence_verifier(self.root))
+
+    def test_unmerged_commit_rejected(self):
+        with self.assertRaises(ValueError):
+            validate(self.roadmap(self.unmerged_sha),
+                     git_evidence_verifier(self.root))
+
+    def test_non_commit_object_rejected(self):
+        tree = self.git('rev-parse', 'HEAD^{tree}')
+        with self.assertRaises(ValueError):
+            validate(self.roadmap(tree), git_evidence_verifier(self.root))
+
+    def test_missing_main_ref_rejected(self):
+        with self.assertRaises(ValueError):
+            git_evidence_verifier(self.root, 'refs/remotes/origin/missing')
+
+    def test_replace_ref_cannot_authorize_unmerged_commit(self):
+        # O commit substituto descende do commit não integrado; a ref main não mudou.
+        self.git('commit', '--allow-empty', '-qm', 'replacement fixture')
+        replacement = self.git('rev-parse', 'HEAD')
+        self.git('replace', self.main_sha, replacement)
+        self.assertEqual(self.git('rev-parse', 'refs/remotes/origin/main'), self.main_sha)
+        with self.assertRaises(ValueError):
+            validate(self.roadmap(self.unmerged_sha), git_evidence_verifier(self.root))
+        self.assertEqual(validate(self.roadmap(self.main_sha),
+                                  git_evidence_verifier(self.root)), (1, 39))
+
+    def test_inherited_git_dir_cannot_redirect_repository(self):
+        other = self.root / 'other'
+        other.mkdir()
+        self.git('-C', str(other), 'init', '-q')
+        self.git('-C', str(other), 'config', 'user.name', 'Fixture')
+        self.git('-C', str(other), 'config', 'user.email', 'fixture@example.invalid')
+        self.git('-C', str(other), 'config', 'commit.gpgsign', 'false')
+        self.git('-C', str(other), 'commit', '--allow-empty', '-qm', 'other evidence')
+        foreign_sha = self.git('-C', str(other), 'rev-parse', 'HEAD')
+        self.git('-C', str(other), 'update-ref', 'refs/remotes/origin/main', foreign_sha)
+        with patch.dict(os.environ, {'GIT_DIR': str(other / '.git'),
+                                     'GIT_WORK_TREE': str(other)}):
+            verifier = git_evidence_verifier(self.root)
+            self.assertEqual(validate(self.roadmap(self.main_sha), verifier), (1, 39))
+            with self.assertRaises(ValueError):
+                validate(self.roadmap(foreign_sha), verifier)
+
+    def test_graft_file_cannot_authorize_unrelated_commit(self):
+        unrelated = self.git('commit-tree', 'HEAD^{tree}', '-m', 'independent fixture')
+        graft = self.root / '.git' / 'info' / 'grafts'
+        graft.parent.mkdir(exist_ok=True)
+        graft.write_text(f'{self.main_sha} {unrelated}\n', encoding='ascii')
+        verifier = git_evidence_verifier(self.root)
+        with self.assertRaises(ValueError):
+            validate(self.roadmap(unrelated), verifier)
+        self.assertEqual(validate(self.roadmap(self.main_sha), verifier), (1, 39))
+
+    def test_inherited_graft_path_is_ignored(self):
+        unrelated = self.git('commit-tree', 'HEAD^{tree}', '-m', 'independent fixture')
+        graft = self.root / 'custom-graft'
+        graft.write_text(f'{self.main_sha} {unrelated}\n', encoding='ascii')
+        with patch.dict(os.environ, {'GIT_GRAFT_FILE': str(graft)}):
+            verifier = git_evidence_verifier(self.root)
+            with self.assertRaises(ValueError):
+                validate(self.roadmap(unrelated), verifier)
+            self.assertEqual(validate(self.roadmap(self.main_sha), verifier), (1, 39))
+
+    def test_parent_repository_discovery_rejected(self):
+        child = self.root / 'nested'
+        child.mkdir()
+        with self.assertRaises(ValueError):
+            git_evidence_verifier(child)
+
+    def test_duplicate_reference_rejected(self):
+        text = self.roadmap(self.main_sha).replace(
+            self.main_sha + '\n', self.main_sha + ' Evidência: '
+            'https://github.com/croquete1/BioLab-Workbench/commit/' +
+            self.unmerged_sha + '\n', 1)
+        with self.assertRaises(ValueError):
+            validate(text, git_evidence_verifier(self.root))
 
 
 if __name__ == '__main__':
