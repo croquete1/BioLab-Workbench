@@ -112,7 +112,8 @@ fn response(
 
         if command == "describe-pair" {
             let bytes = read_bounded(input, MAX_COMPARISON_BYTES)?;
-            let pair = describe_pair(version, &bytes).map_err(|error| invalid(error.to_string()))?;
+            let pair =
+                describe_pair(version, &bytes).map_err(|error| invalid(error.to_string()))?;
             return Ok(format!(
                 r#"{{"schema_version":1,"references":{},"comparison":{}}}"#,
                 manifest_json(&pair.current),
