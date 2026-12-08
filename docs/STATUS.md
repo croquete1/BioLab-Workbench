@@ -3,7 +3,7 @@
 2026-12-08 — BioLab Workbench.
 
 ## Estado da entrega e referência da main
-- Main observada: `7171ccb410f8a3a923065ea115838e68fdf803f1`.
+- Main observada: `1b17b76c389efeb8b19480df338c63ec9a19d99c`.
 - **Estado oficial confirmado: 3/39 critérios e 1/13 fases (F00).** A #12 foi integrada e o CI pós-merge passou; ver evidências abaixo.
 - Nome, proprietário e visibilidade confirmados. Manutenção da licença original Apache-2.0 autorizada por delegação do proprietário; proteção da main confirmada pela API. Regime temporário individual autorizado para software elegível; revisão científica independente permanece obrigatória.
 - Nenhum upstream, motor científico, modelo, dataset ou interface 3D integrado. Não antecipar execução nem reduzir gates.
@@ -21,6 +21,7 @@
 | #17 | `899fd14ec688c03a5e9ad0ecd0b99e5603f75424` | [48070629497](https://github.com/croquete1/BioLab-Workbench/actions/runs/48070629497) | 4/4 jobs Windows/Ubuntu |
 | #18 | `c5910a549c5658b3d71f4cac8c00d55aff29768b` | [48071398656](https://github.com/croquete1/BioLab-Workbench/actions/runs/48071398656) | 4/4 jobs Windows/Ubuntu |
 | #20 | `7171ccb410f8a3a923065ea115838e68fdf803f1` | [48072134614](https://github.com/croquete1/BioLab-Workbench/actions/runs/48072134614) | 4/4 jobs Windows/Ubuntu |
+| #21 | `1b17b76c389efeb8b19480df338c63ec9a19d99c` | [48073952913](https://github.com/croquete1/BioLab-Workbench/actions/runs/48073952913) | 4/4 jobs Windows/Ubuntu |
 
 Estes resultados referem-se aos commits identificados, não ao novo lote. Consultar a descrição das PRs para os jobs do HEAD corrente; o histórico permanece abaixo. Revisão técnica em regime individual para software elegível; revisão científica independente ainda não realizada. Proteção da main confirmada.
 
@@ -41,7 +42,7 @@ Estes resultados referem-se aos commits identificados, não ao novo lote. Consul
 1. F00 encerrada na main com evidências e CI pós-merge das PRs #4/#12. As issues documentais #1, #3 e #5 foram encerradas; #7, #9 e #11 permanecem abertas para lacunas reais.
 2. F01.1: delimitar componentes efetivamente necessários para revisão humana e auditoria das dependências aplicáveis, direitos e riscos; não selecionar nem obter recursos não aprovados. O documento de direitos Biomni confirma condições distintas da licença do código. Ver UPSTREAMS.md.
 3. F01.2/F01.3: manter bloqueadas as execuções e decisões que dependam de direitos, âmbito benigno e revisão independente aplicável. O protótipo próprio não substitui essas provas.
-4. Proteção da main: os checks docs Windows/Ubuntu são obrigatórios no ruleset; os dois checks Rust existentes são gates do projeto, ainda não obrigatórios na configuração remota. Acrescentá-los sem remover proteções existentes.
+4. Proteção da main: o proprietário apresentou captura com os quatro checks docs/Rust Windows/Ubuntu obrigatórios e exigência de base atualizada; confirmou depois a associação dos quatro checks a GitHub Actions. Configuração reportada pelo proprietário; não foi possível verificar remotamente o ruleset após alteração, incluindo aplicação à main, enforcement, gravação e bypass. Preservar todos os gates e confirmar na próxima leitura autorizada.
 5. Não fechar F01/F02/F09 com base em testes de formato ou diagnóstico.
 
 ## Histórico de consolidação
@@ -135,3 +136,6 @@ A #18 está integrada e o CI pós-merge passou 4/4. Cinco variantes de tarefa n�
 
 ## Manutenção F01.1 — continuidade das tabelas auditadas
 #20 integrada com CI pós-merge 4/4 PASS; issue #19 encerrada como manutenção. Cinco variantes de linhas soltas escapavam aos predicados antigos do resumo e dos blobs, confirmadas em Python por reprodução isolada; três controlos de prosa preservados. Validador partilhado e três regressões do consumidor definidas. Suite integral local NOT_RUN; novo CI exigido. Sem alterações aos pins, licenças, direitos, âmbito ou gates de F01. Roadmap mantém 3/39.
+
+## F01.1 — Delimitação documental da distribuição de apresentação
+#21 integrada, CI pós-merge 4/4 PASS. Oito ficheiros declarativos Mol* acrescentam evidência material: viewer privado e dependências de workspace distintas da distribuição molstar, sem lista de dependências declarada no manifesto desta última. Não equivale a bundle auditado ou aprovação de versão. Ver UPSTREAMS.md. Sem execução, novos direitos ou integração. Roadmap 3/39; CI do novo lote exigido.
