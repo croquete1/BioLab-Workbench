@@ -88,3 +88,39 @@ Manutenção de identidade PnP (#9): validar separadamente os identificadores de
 
 
 Manutenção do consumidor v6 (#9): `partial` na topologia exige uma contagem online confirmada e ausência de grupos; `invalid` pode conservar a contagem online ou não, mas nunca os grupos. O consumidor rejeita contagens online acima do limite comum de 65 536 CPUs (limite Windows de 1024 grupos × 64; Linux tem limite inferior de 4096). Não infere o sistema operativo pela contagem nem certifica a capacidade física. Testes sintéticos cobrem estados, fronteiras e rejeição no processo real sem stdout parcial. Sem novas consultas, alteração do produtor ou do esquema.
+
+
+## Comparar dois inventários declarados
+
+O consumidor `scripts/hardware_compare.py` recebe por stdin um envelope JSON UTF-8 v1 com exatamente três campos: `schema_version: 1`, `previous` e `current` (dois objetos de inventário v6). Limite do envelope: 2 MiB. Não invoca o produtor nem lê ficheiros indicados pelos dados.
+
+Exemplo sintético, na raiz do checkout, em Python interativo:
+
+```python
+import copy
+import json
+from pathlib import Path
+from scripts.demo_panel import fixture_inventory
+
+previous = fixture_inventory()
+current = copy.deepcopy(previous)
+current["storage"]["available_bytes"] = 0
+data = {"schema_version": 1, "previous": previous, "current": current}
+Path("comparacao-entrada.json").write_text(json.dumps(data), encoding="utf-8")
+```
+
+Em Linux ou Windows cmd.exe:
+
+```sh
+python scripts/hardware_compare.py < comparacao-entrada.json > comparacao-saida.json
+```
+
+Em PowerShell, usar `cmd /c "python scripts\hardware_compare.py < comparacao-entrada.json > comparacao-saida.json"`. Confirmar código de saída 0; eliminar apenas os ficheiros descartáveis criados para este exemplo quando deixarem de ser necessários.
+
+A saída JSON v1 contém os campos consumidos de CPU, topologia, RAM e armazenamento e contagens de registos gráficos por estado VRAM. Cada valor tem `previous`, `current` e `state`: `unchanged` para valores conhecidos iguais, `changed` para conhecidos diferentes e `unknown` se pelo menos um é nulo (incluindo dois nulos). Os estados de leitura também são comparados; zero conhecido não é desconhecido. Não são calculados deltas nem somas de VRAM, nem associadas GPUs pela posição. Mudanças na capacidade individual de VRAM não são reportadas; as contagens descrevem somente registos recebidos.
+
+A comparação não confirma a identidade da máquina, filesystem ou dispositivo, nem a capacidade de cálculo: os quatro indicadores de verificação permanecem falsos. Não interpretar igualdade de campos como igualdade de hardware nem diferença como alteração física. Sem quotas, reservas, seleção de backend ou execução. O consumidor reutiliza a validação do resumo nos dois lados, omite campos não consumidos e não certifica o documento completo. Saída determinística, código 2 para entrada inválida sem stdout, 1 para falha de transporte, 0 após flush; consumir apenas com 0.
+
+`python -m unittest discover -s tests -p test_hardware_compare.py -v`
+
+Os testes usam exclusivamente fixtures próprias e processos locais de leitura; não provam medições físicas. F02.1/F09.1 continuam abertas.

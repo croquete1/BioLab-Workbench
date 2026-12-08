@@ -20,6 +20,10 @@ A fundação foi integrada pela #4; os módulos de software foram inicialmente i
 
 Gerar o pacote ZIP da demonstração com o procedimento em [DEMO.md](docs/DEMO.md). O pacote contém o painel HTML fictício, instruções, licença e hashes; o computador de destino não precisa de Python. Não é uma release instalável nem executa experiências.
 
+## Comparação de inventários
+
+Consultar [HARDWARE.md](docs/HARDWARE.md#comparar-dois-inventários-declarados) para comparar dois inventários v6 guardados, distinguindo valores conhecidos, diferenças e ausência de observação. Não mede hardware, não associa dispositivos nem seleciona backends.
+
 ## Relatório local consolidado
 
 Consultar [METADATA.md](docs/METADATA.md) para reunir a descrição e comparação de manifestos e um inventário v6 num relatório JSON coerente, sem execução de tarefas. O exemplo utiliza exclusivamente fixtures próprias. O mesmo envelope pode ser exportado para HTML estático com `--format html`, sem servidor, e o JSON permanece o formato por defeito.
