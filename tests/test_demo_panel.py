@@ -2,6 +2,9 @@
 from html.parser import HTMLParser
 import json
 from pathlib import Path
+import platform
+from statistics import median
+from time import perf_counter_ns
 import subprocess
 import sys
 import unittest
@@ -77,6 +80,40 @@ class DemoPanelTests(unittest.TestCase):
                       'fixture-1', 'fixture-2', 'a' * 64, 'b' * 64):
             self.assertIn(label, text)
         self.assertIn('F06.3 permanece aberta', text)
+
+    def test_references_match_shared_cli_fixture(self):
+        path = Path(__file__).parent / 'fixtures' / 'panel-references-v1.json'
+        expected = json.loads(path.read_text(encoding='utf-8'))
+        self.assertEqual(demo_panel.fixture_references(), expected)
+        section = demo_panel.render_panel().split('<section id="referencias">', 1)[1]
+        section = section.split('</section>', 1)[0]
+        self.assertIn(f"Referências: {expected['reference_count']}", section)
+        rows = section.split('<tbody>', 1)[1].split('</tbody>', 1)[0].split('<tr>')[1:]
+        self.assertEqual(len(rows), len(expected['references']))
+        for row, entry in zip(rows, expected['references']):
+            self.assertIn('<th scope="row">' + entry['identifier'] + '</th>', row)
+            self.assertIn('<code>' + entry['sha256'] + '</code>', row)
+        self.assertIn('Conteúdo não verificado', section)
+        self.assertIn('Revisão não verificada', section)
+
+    def test_generation_baseline_is_deterministic(self):
+        expected = demo_panel.render_panel().encode('utf-8')
+        for _ in range(10):
+            demo_panel.render_panel().encode('utf-8')
+        samples = []
+        for _ in range(100):
+            start = perf_counter_ns()
+            actual = demo_panel.render_panel().encode('utf-8')
+            samples.append(perf_counter_ns() - start)
+            # A medição exclui a asserção; todos os resultados têm de ser idênticos.
+            self.assertEqual(actual, expected)
+        self.assertGreater(len(expected), 0)
+        # Tempos em runners partilhados são observações, não um gate de latência.
+        print('PANEL_BASELINE ' + json.dumps({
+            'system': platform.system(), 'python': platform.python_version(),
+            'warmups': 10, 'samples': len(samples), 'utf8_bytes': len(expected),
+            'median_ns': median(samples), 'max_ns': max(samples),
+        }, sort_keys=True), flush=True)
 
     def test_comparison_matches_shared_cli_fixture(self):
         path = Path(__file__).parent / 'fixtures' / 'panel-comparison-v1.json'
