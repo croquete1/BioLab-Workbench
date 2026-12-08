@@ -111,8 +111,9 @@ class ProbeCaptureTests(unittest.TestCase):
     def test_reader_preparation_failure_never_starts_process(self):
         with patch.object(probe_capture.threading, 'Thread', side_effect=RuntimeError), \
              patch.object(probe_capture.subprocess, 'Popen') as start:
-            with self.assertRaises(RuntimeError):
+            with self.assertRaises(OSError) as error:
                 self.invoke("pass")
+            self.assertIsInstance(error.exception.__cause__, RuntimeError)
             start.assert_not_called()
 
     def test_reader_start_failure_reaps_child_and_closes_pipe(self):

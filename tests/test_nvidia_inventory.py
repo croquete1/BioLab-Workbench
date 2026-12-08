@@ -6,7 +6,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from scripts import nvidia_inventory as nv
+from scripts import nvidia_inventory as nv, probe_capture
 
 
 class NvidiaInventoryTests(unittest.TestCase):
@@ -90,6 +90,18 @@ class NvidiaInventoryTests(unittest.TestCase):
              patch.object(nv, 'capture_probe') as run:
             self.assertEqual(nv.inventory()['status'], 'unavailable')
             run.assert_not_called()
+
+    def test_reader_preparation_failure_is_unavailable(self):
+        # O executável descartável só satisfaz a verificação de existência.
+        # A falha de preparação deve impedir a criação de qualquer processo.
+        with tempfile.TemporaryDirectory() as folder:
+            executable = Path(folder) / 'nvidia-smi'
+            executable.touch()
+            with patch.object(nv, 'system_executable', return_value=executable), \
+                 patch.object(probe_capture.threading, 'Thread', side_effect=RuntimeError), \
+                 patch.object(probe_capture.subprocess, 'Popen') as start:
+                self.assertEqual(nv.inventory(), nv.result('unavailable'))
+                start.assert_not_called()
 
     def test_fixed_command_and_timeout(self):
         with tempfile.TemporaryDirectory() as folder:

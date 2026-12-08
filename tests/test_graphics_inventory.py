@@ -7,7 +7,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from scripts import graphics_inventory as graphics
+from scripts import graphics_inventory as graphics, probe_capture
 
 
 def payload(rows):
@@ -90,6 +90,15 @@ class GraphicsTests(unittest.TestCase):
 
     def test_windows_empty_inventory(self):
         self.assertEqual(graphics.parse_windows_displays(b'[]'), {'status': 'observed', 'devices': []})
+
+    def test_windows_reader_preparation_failure_is_unavailable(self):
+        # Exercita o caminho real de captura, sem iniciar PowerShell.
+        with patch.object(graphics, 'windows_system_directory', return_value=Path('system')), \
+             patch.object(probe_capture.threading, 'Thread', side_effect=RuntimeError), \
+             patch.object(probe_capture.subprocess, 'Popen') as start:
+            self.assertEqual(graphics.windows_displays(),
+                             {'status': 'unavailable', 'devices': []})
+            start.assert_not_called()
 
     def test_windows_command_failure(self):
         with patch.object(graphics, 'windows_system_directory', return_value=Path('system')), \
