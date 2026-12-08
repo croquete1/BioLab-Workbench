@@ -70,6 +70,33 @@ class GraphicsTests(unittest.TestCase):
             self.assertIsNone(result['devices'][0]['vendor_id'])
             self.assertIsNone(result['devices'][0]['device_id'])
 
+    def test_windows_pnp_invalid_identity_does_not_publish_pci_ids(self):
+        prefix = r'PCI\VEN_10DE&DEV_1234\PRIVATE'
+        valid = {'Name': 'Adaptador', 'DriverVersion': '1.0', 'PNPDeviceID': prefix}
+        for identity in (prefix + 'K', prefix + ',X', prefix + ' X',
+                         prefix + 'x' * (200 - len(prefix)),
+                         r'ROOT\VIRTUAL,INVALID'):
+            with self.subTest(identity=identity):
+                result = graphics.parse_windows_displays(payload([
+                    valid, {**valid, 'PNPDeviceID': identity}]))
+                self.assertEqual(result['status'], 'partial')
+                self.assertEqual(result['devices'][0]['vendor_id'], '0x10de')
+                self.assertIsNone(result['devices'][1]['vendor_id'])
+                self.assertIsNone(result['devices'][1]['device_id'])
+                self.assertNotIn('PRIVATE', json.dumps(result))
+
+    def test_windows_pnp_boundary_and_unicode_display_name_preserved(self):
+        prefix = r'PCI\VEN_10DE&DEV_1234\PRIVATE'
+        identity = prefix + 'x' * (199 - len(prefix))
+        row = {'Name': 'Adaptador gráfico — versão α', 'DriverVersion': '1.0',
+               'PNPDeviceID': ' ' + identity.lower() + ' '}
+        result = graphics.parse_windows_displays(payload([row]))
+        self.assertEqual(result['status'], 'observed')
+        self.assertEqual(result['devices'][0]['name'], row['Name'])
+        self.assertEqual(result['devices'][0]['vendor_id'], '0x10de')
+        self.assertEqual(result['devices'][0]['device_id'], '0x1234')
+        self.assertNotIn('private', json.dumps(result))
+
     def test_windows_distinct_instances_with_same_model_preserved(self):
         first = {'Name': 'Adaptador', 'DriverVersion': '1.2.3',
                  'PNPDeviceID': r'PCI\VEN_10DE&DEV_1234\FIRST'}

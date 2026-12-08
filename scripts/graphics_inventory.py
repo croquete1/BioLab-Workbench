@@ -33,6 +33,17 @@ def clean_text(value):
     return value.strip()
 
 
+def clean_pnp_identity(value):
+    """Valida a identidade separadamente do texto apresentado ao utilizador."""
+    identity = clean_text(value)
+    # Preservar a normalização de padding do transporte; o identificador
+    # resultante deve respeitar MAX_DEVICE_ID_LEN (200, incluindo NUL).
+    # Apenas ASCII imprimível, sem espaço interno nem vírgula.
+    if identity is None or not re.fullmatch(r'[\x21-\x2b\x2d-\x7e]{1,199}', identity):
+        return None
+    return identity
+
+
 def unique_json_object(pairs):
     """Rejeita campos repetidos em vez de aceitar silenciosamente o último valor."""
     result = {}
@@ -63,10 +74,10 @@ def parse_windows_displays(payload):
             continue
         name = clean_text(row.get('Name'))
         driver = clean_text(row.get('DriverVersion'))
-        pnp = clean_text(row.get('PNPDeviceID'))
+        pnp = clean_pnp_identity(row.get('PNPDeviceID'))
         # A identidade integral é usada apenas para detetar duplicados; nunca é publicada.
         if pnp is not None:
-            identity = pnp.casefold()
+            identity = pnp.lower()
             if identity in seen_instances:
                 raise ValueError('identificador de instância gráfica repetido')
             seen_instances.add(identity)

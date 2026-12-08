@@ -3,7 +3,7 @@
 2026-12-08 — BioLab Workbench.
 
 ## Estado da entrega e referência da main
-- Main observada: `0d159b7ee8746ab02f6ceb4d588d5c609c93d87d`.
+- Main observada: `5bad075893cc5fca607d6cfd0a62cb3be84c348b`.
 - **Estado oficial confirmado: 3/39 critérios e 1/13 fases (F00).** A #12 foi integrada e o CI pós-merge passou; ver evidências abaixo.
 - Nome, proprietário e visibilidade confirmados. Manutenção da licença original Apache-2.0 autorizada por delegação do proprietário; proteção da main confirmada pela API. Regime temporário individual autorizado para software elegível; revisão científica independente permanece obrigatória.
 - Nenhum upstream, motor científico, modelo, dataset ou interface 3D integrado. Não antecipar execução nem reduzir gates.
@@ -31,6 +31,7 @@
 | #26 | `0cf6ab07c78e70453863d368e853aeac942d0ba1` | [48091545810](https://github.com/croquete1/BioLab-Workbench/actions/runs/48091545810) | 4/4 jobs Windows/Ubuntu |
 | #30 | `751fa3b1aea9aa81df297be51bb2d44ccba2347d` | [48092685609](https://github.com/croquete1/BioLab-Workbench/actions/runs/48092685609) | 4/4 jobs Windows/Ubuntu |
 | #32 | `0d159b7ee8746ab02f6ceb4d588d5c609c93d87d` | [48094361840](https://github.com/croquete1/BioLab-Workbench/actions/runs/48094361840) | 4/4 jobs Windows/Ubuntu |
+| #33 | `5bad075893cc5fca607d6cfd0a62cb3be84c348b` | [48095121762](https://github.com/croquete1/BioLab-Workbench/actions/runs/48095121762) | 4/4 jobs Windows/Ubuntu |
 
 Estes resultados referem-se aos commits identificados, não ao novo lote. Consultar a descrição das PRs para os jobs do HEAD corrente; o histórico permanece abaixo. Revisão técnica em regime individual para software elegível; revisão científica independente ainda não realizada. Proteção da main confirmada.
 
@@ -169,3 +170,6 @@ A #20 está integrada e o CI pós-merge passou 4/4. Cinco variantes de tarefa n�
 
 ## Manutenção — coerência dos limites da topologia Windows
 #32 integrada, CI pós-merge 4/4 PASS; issue #31 encerrada. Ambas as toolchains passaram 44 testes por SO no CI pré-merge. Novo lote: alinhar índices dos grupos binários e totais ativos com os limites existentes, e tipificar crescimento excessivo do buffer em todas as tentativas. Reprodução local isolada de índices e predicados; três regressões parametrizadas definidas. Suite integral local NOT_RUN; novo CI exigido. Roadmap 3/39; F01/F02/F09 abertas. Sem prova de capacidade física.
+
+## Manutenção — identidade PnP Windows
+#33 integrada, CI pós-merge 4/4 PASS; Python Ubuntu 210 PASS/2 skips, Windows 206 PASS/6 skips. Novo lote: quatro variantes de identidade PnP inválida anteriormente aceites reproduzidas por predicados isolados em Python, com três controlos válidos. Validação específica de 1–199 caracteres ASCII imprimíveis sem espaço interno nem vírgula após normalização do padding de transporte; nomes Unicode preservados. Duas regressões definidas no consumidor real. Suite integral local NOT_RUN; CI próprio exigido. Roadmap 3/39; F01/F02/F09 abertas. Consulta de alertas de segurança bloqueada pelo acesso disponível, sem declaração de ausência de vulnerabilidades.
