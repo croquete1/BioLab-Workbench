@@ -13,7 +13,7 @@
 | PR | HEAD validado antes deste lote | CI observado | Resultado |
 |---|---|---|---|
 | #4 | `2bc2367a55aaa751be8254528baf07ff9060667e` | [47942125609](https://github.com/croquete1/BioLab-Workbench/actions/runs/47942125609) | 2/2 jobs Windows/Ubuntu |
-| #12 | `a6ef8234bfacc87030647d0666f796447cfb28a3` | [47954851820](https://github.com/croquete1/BioLab-Workbench/actions/runs/47954851820) | 4/4 jobs Windows/Ubuntu |
+| #12 | `fb79c8a223ad1b36027aa5e5ae49b75b3f81ac91` | [47955414294](https://github.com/croquete1/BioLab-Workbench/actions/runs/47955414294) | 4/4 jobs Windows/Ubuntu |
 
 Estes resultados referem-se aos commits identificados, não ao novo lote. Consultar a descrição das PRs para os jobs do HEAD corrente; o histórico permanece abaixo. Nenhuma revisão independente submetida, proteção da main reportada como desativada.
 
@@ -24,7 +24,7 @@ Estes resultados referem-se aos commits identificados, não ao novo lote. Consul
 | F00.1 | Repositório público, nome e proprietário confirmados | Aceitação da licença original e publicação da fundação conforme os gates |
 | F00.2 | Documentos de arquitetura, limites e governação preparados | Revisão independente, responsabilidades e processo de revisão confirmados |
 | F00.3 | Validador documental e regressões Git aprovados em CI | Proteção da main confirmada; integração autorizada e CI pós-merge |
-| F01.1 | 11 referências fixadas; documentos principais consultados e blobs registados; levantamento recursivo de avisos em 11 árvores, três documentos adicionais consultados; cinco manifestos inspecionados documentalmente na issue #7 | Revisão de dependências, direitos, componentes, riscos e âmbito; não tratar a fotografia como autorização |
+| F01.1 | 11 referências fixadas; documentos principais consultados e blobs registados; levantamento recursivo de avisos em 11 árvores, três documentos adicionais consultados; onze candidatos com inspeção inicial de manifestos (cinco anteriores e seis complementares) | Revisão de dependências, direitos, componentes, riscos e âmbito; não tratar a fotografia como autorização |
 | F01.2/F01.3 | Protótipo próprio mínimo de metadados, sem dependências Rust externas | Gates anteriores, avaliação independente de segurança e decisão arquitetural; sem validação funcional de upstreams |
 | F02.1/F09.1 | CLI de metadados e inventário de hardware exclusivamente de leitura | Contratos e aceitação residual; inventário não comprova capacidade física nem quotas |
 | Restantes critérios | Sem evidência de conclusão na main | Manter abertos |
@@ -73,3 +73,5 @@ Lote F01.1 — integridade da tabela de blobs: o CI passa a exigir a correspond�
 Lote F01.1 — conciliação de licenças: consulta dos cinco documentos principais restantes (DrugClaw, ToolUniverse, Biomni, DeepMol e Mol*), com correspondência dos blobs à fotografia fixada. A tabela-resumo passa a refletir os documentos principais já identificados, separando os direitos de componentes, pesos e dados ainda por rever. O CI anterior `6e3b5e0` ([47952779076](https://github.com/croquete1/BioLab-Workbench/actions/runs/47952779076), 4/4 jobs) aprovou o validador de blobs e as sete regressões. Alteração apenas documental, sem nova execução científica; CI próprio pendente. F01.1 aberta; F00 depende do proprietário e da revisão independente.
 
 Lote F01.1 — avisos de terceiros: pesquisa recursiva dos onze commits fixados, sem respostas truncadas; 134 entradas por nome, não licenças distintas. Três documentos adicionais consultados e referências fixadas. Identificados avisos em subdiretórios que a pesquisa de raiz não abrangia. CI anterior `a6ef823` ([47954851820](https://github.com/croquete1/BioLab-Workbench/actions/runs/47954851820), 4/4 jobs) aprovado; novo SHA requer validação própria. Apenas documentação; sem instalação, execução científica, SBOM ou autorização jurídica. F00 bloqueada por proteção e revisão; F01.1 aberta.
+
+Lote F01.1 — inspeção inicial dos seis candidatos restantes, com onze ficheiros de manifesto consultados e blobs registados; cobertura documental dos onze candidatos. Sem resolução transitiva ou instalação, sem execução científica. CI anterior `fb79c8a` ([47955414294](https://github.com/croquete1/BioLab-Workbench/actions/runs/47955414294), 4/4 jobs) aprovado; novo SHA requer validação própria. F01.1 continua aberta; F00 depende de proteção, licença e revisão independente.
