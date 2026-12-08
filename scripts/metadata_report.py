@@ -1,0 +1,79 @@
+"""Consolida metadados declarados num relatório local; não executa tarefas."""
+import argparse
+import json
+import sys
+
+if __package__:
+    from .cli_exit import exit_cli, report_error
+    from .hardware_summary import MAX_INPUT, reject_constant, summarize, unique_object
+    from .panel_contract import validate_comparison, validate_references
+else:
+    from cli_exit import exit_cli, report_error
+    from hardware_summary import MAX_INPUT, reject_constant, summarize, unique_object
+    from panel_contract import validate_comparison, validate_references
+
+FIELDS = {'schema_version', 'references', 'comparison', 'inventory'}
+
+
+def build_report(data):
+    """Confrontar as descrições antes de publicar o relatório completo."""
+    if (type(data) is not dict or data.keys() != FIELDS
+            or type(data['schema_version']) is not int or data['schema_version'] != 1):
+        raise ValueError('Contrato de relatório não suportado.')
+    references, comparison = data['references'], data['comparison']
+    validate_references(references)
+    validate_comparison(comparison)
+    # A descrição conserva a ordem original; a comparação usa ordem canónica.
+    # Comparar identidades e digests, não a posição nem apenas a contagem.
+    declared = {entry['identifier']: entry['sha256']
+                for entry in references['references']}
+    current = {entry['identifier']: entry['current_sha256']
+               for entry in comparison['entries'] if entry['current_sha256'] is not None}
+    if declared != current:
+        raise ValueError('Descrição não coincide com o manifesto atual.')
+    inventory = summarize(data['inventory'])
+    # Nunca republicar os campos não consumidos do inventário.
+    return {
+        'schema_version': 1,
+        'references': references,
+        'comparison': comparison,
+        'inventory_summary': inventory,
+        'content_verified': False,
+        'review_verified': False,
+        'compute_capabilities_verified': False,
+    }
+
+
+def parse_report(payload):
+    if len(payload) > MAX_INPUT:
+        raise ValueError('Relatório demasiado extenso.')
+    try:
+        data = json.loads(payload.decode('utf-8'), object_pairs_hook=unique_object,
+                          parse_constant=reject_constant)
+        report = build_report(data)
+        return (json.dumps(report, ensure_ascii=False, sort_keys=True,
+                           separators=(',', ':'), allow_nan=False) + '\n').encode('utf-8')
+    except (ValueError, KeyError, TypeError, RecursionError, OverflowError) as error:
+        # Não apresentar texto arbitrário do documento nos diagnósticos.
+        raise ValueError('Metadados inválidos ou incoerentes.') from error
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.parse_args()
+    try:
+        result = parse_report(sys.stdin.buffer.read(MAX_INPUT + 1))
+    except ValueError:
+        return report_error('Metadados inválidos ou incoerentes.', 2)
+    except OSError:
+        return report_error('Falha de leitura.', 1)
+    try:
+        sys.stdout.buffer.write(result)
+        sys.stdout.buffer.flush()
+    except OSError:
+        return report_error('Falha de escrita.', 1)
+    return 0
+
+
+if __name__ == '__main__':
+    exit_cli(main())

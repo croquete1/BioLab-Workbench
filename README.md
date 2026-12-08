@@ -20,6 +20,10 @@ A fundação foi integrada pela #4; os módulos de software foram inicialmente i
 
 Gerar o pacote ZIP da demonstração com o procedimento em [DEMO.md](docs/DEMO.md). O pacote contém o painel HTML fictício, instruções, licença e hashes; o computador de destino não precisa de Python. Não é uma release instalável nem executa experiências.
 
+## Relatório local consolidado
+
+Consultar [METADATA.md](docs/METADATA.md) para reunir a descrição e comparação de manifestos e um inventário v6 num relatório JSON coerente, sem execução de tarefas. O exemplo utiliza exclusivamente fixtures próprias.
+
 ## Validação local do software
 
 Os comandos seguintes pressupõem um checkout que contenha os módulos da entrega #12. Não requerem a instalação de motores científicos, modelos ou datasets.

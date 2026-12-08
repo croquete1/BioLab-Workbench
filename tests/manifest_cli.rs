@@ -155,3 +155,18 @@ fn panel_reference_fixture_matches_real_cli_output() {
     );
     assert!(result.stderr.is_empty());
 }
+
+#[test]
+fn a2_current_description_matches_comparison_fixture() {
+    // A descrição usa precisamente o lado atual da fixture de comparação.
+    let pair = include_str!("fixtures/panel-comparison-v1.tsv").replace("\r\n", "\n");
+    let (_, current) = pair.split_once("\n---\n").expect("fixture com separador");
+    let expected = include_str!("fixtures/a2-current-v1.json");
+    let result = manifest(&["describe-manifest", "1"], current.as_bytes());
+    assert!(result.status.success());
+    assert_eq!(
+        String::from_utf8(result.stdout).unwrap().trim(),
+        expected.trim()
+    );
+    assert!(result.stderr.is_empty());
+}
