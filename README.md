@@ -11,6 +11,7 @@ A fundação foi integrada pela #4; os módulos de software foram inicialmente i
 - F00: fundação integrada, CI pós-merge aprovado; checklist reconciliada nesta árvore. Regime individual limitado a software, revisão científica independente obrigatória.
 - F01: fotografia documental dos 11 candidatos e validação de coerência preparadas; auditoria executável, direitos e decisão arquitetural pendentes.
 - F02/F09: esta entrega inclui uma CLI Rust de metadados e um diagnóstico de hardware exclusivamente de leitura. Não são um executor científico nem comprovam capacidade de cálculo.
+- Preparação técnica: descrição de referências (#42), relatório local de inventário (#43) e painel de demonstração com fixtures próprias ([PANEL.md](docs/PANEL.md)). O painel não é uma interface científica nem executa tarefas.
 - Estado oficial, evidências e bloqueios: [STATUS.md](docs/STATUS.md).
 - Nenhum motor científico, modelo, dataset ou interface 3D está ainda integrado.
 - Apenas investigação computacional; não é um dispositivo médico, sistema de diagnóstico ou método de aprovação de medicamentos.
