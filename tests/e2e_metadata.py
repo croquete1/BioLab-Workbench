@@ -3,6 +3,7 @@ import json
 from pathlib import Path
 import subprocess
 import sys
+import tempfile
 import unittest
 
 from scripts import demo_panel, hardware_summary
@@ -72,6 +73,27 @@ class MetadataEndToEndTests(unittest.TestCase):
             self.assertEqual(right.returncode, 0, right.stderr)
             self.assertEqual(left.stdout, right.stdout)
             self.assertEqual(left.stderr, b'')
+
+    def test_pair_stdout_and_saved_inventory_feed_report_directly(self):
+        result = run([str(CORE), 'describe-pair', '1'], self.pair)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / 'inventário.json'
+            path.write_bytes(json.dumps(demo_panel.fixture_inventory()).encode('utf-8'))
+            for output_format in ('json', 'html'):
+                command = [sys.executable, '-m', 'scripts.metadata_report',
+                           '--format', output_format]
+                expected = run(command, json.dumps(self.envelope()).encode('utf-8'))
+                actual = run(command + ['--inventory', str(path)], result.stdout)
+                self.assertEqual(expected.returncode, 0, expected.stderr)
+                self.assertEqual(actual.returncode, 0, actual.stderr)
+                self.assertEqual(actual.stdout, expected.stdout)
+                self.assertEqual(actual.stderr, b'')
+            invalid = run([str(CORE), 'describe-pair', '1'], b'broken')
+            self.assertEqual(invalid.returncode, 2)
+            rejected = run(command + ['--inventory', str(path)], invalid.stdout)
+            self.assertEqual(rejected.returncode, 2)
+            self.assertEqual(rejected.stdout, b'')
 
     def test_real_producers_generate_the_readable_report(self):
         data = self.envelope()

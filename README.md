@@ -26,7 +26,7 @@ Consultar [HARDWARE.md](docs/HARDWARE.md#comparar-dois-inventários-declarados) 
 
 ## Relatório local consolidado
 
-Consultar [METADATA.md](docs/METADATA.md) para reunir a descrição e comparação de manifestos e um inventário v6 num relatório JSON coerente, sem execução de tarefas. O exemplo utiliza exclusivamente fixtures próprias. O mesmo envelope pode ser exportado para HTML estático com `--format html`, sem servidor, e o JSON permanece o formato por defeito.
+Consultar [METADATA.md](docs/METADATA.md) para reunir a descrição e comparação de manifestos e um inventário v6 num relatório JSON coerente, sem execução de tarefas. O exemplo utiliza exclusivamente fixtures próprias. O mesmo envelope pode ser exportado para HTML estático com `--format html`, sem servidor, e o JSON permanece o formato por defeito. Com `--inventory FICHEIRO`, o relatório aceita diretamente a saída de `describe-pair 1` e um inventário v6 local guardado, sem montagem manual do envelope.
 
 ## Validação local do software
 

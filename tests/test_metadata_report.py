@@ -4,6 +4,7 @@ import json
 from pathlib import Path
 import subprocess
 import sys
+import tempfile
 import unittest
 
 from scripts import demo_panel, hardware_summary, metadata_report
@@ -106,6 +107,75 @@ class MetadataReportTests(unittest.TestCase):
                 self.assertEqual(result.returncode, 2)
                 self.assertEqual(result.stdout, b'')
                 self.assertIn(b'Metadados', result.stderr)
+
+    def test_split_input_matches_both_envelope_formats(self):
+        data = fixture()
+        inventory = encode(data.pop('inventory'))
+        pair = encode(data)
+        for output_format in ('json', 'html'):
+            expected = metadata_report.parse_report(
+                encode(fixture()), output_format=output_format)
+            self.assertEqual(metadata_report.parse_report(
+                pair, output_format=output_format, inventory_payload=inventory), expected)
+            with tempfile.TemporaryDirectory() as directory:
+                path = Path(directory) / 'inventário local.json'
+                path.write_bytes(inventory)
+                result = subprocess.run(
+                    [sys.executable, '-m', 'scripts.metadata_report',
+                     '--inventory', str(path), '--format', output_format],
+                    input=pair, cwd=ROOT, capture_output=True, timeout=15)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual(result.stdout, expected)
+                self.assertEqual(result.stderr, b'')
+
+    def test_split_input_rejects_ambiguous_malformed_and_oversized_data(self):
+        data = fixture()
+        inventory = encode(data.pop('inventory'))
+        pair = encode(data)
+        for payload, extra in [
+            (encode(fixture()), inventory),
+            (pair, b'{"a":1,"a":2}'),
+            (pair, b'\xff'),
+            (pair, b'{}'),
+            (pair, b' ' * metadata_report.MAX_INPUT),
+            (b'{"schema_version":1,"schema_version":1}', inventory),
+        ]:
+            with self.subTest(length=len(extra)), self.assertRaises(ValueError):
+                metadata_report.parse_report(payload, inventory_payload=extra)
+        # O limite combinado exato é aceite, um byte adicional não.
+        padded = inventory + b' ' * (metadata_report.MAX_INPUT - len(pair) - len(inventory))
+        self.assertEqual(metadata_report.parse_report(pair, inventory_payload=padded),
+                         metadata_report.parse_report(encode(fixture())))
+        with self.assertRaises(ValueError):
+            metadata_report.parse_report(pair, inventory_payload=padded + b' ')
+
+    def test_split_input_file_failures_do_not_publish_output(self):
+        data = fixture()
+        inventory = encode(data.pop('inventory'))
+        pair = encode(data)
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            invalid = root / 'invalid.json'
+            invalid.write_bytes(b'{}')
+            valid = root / 'valid.json'
+            valid.write_bytes(inventory)
+            oversized = root / 'oversized.json'
+            oversized.write_bytes(b' ' * metadata_report.MAX_INPUT)
+            for path, payload, code in [
+                (root / 'missing.json', pair, 1),
+                (root, pair, 2),
+                (invalid, pair, 2),
+                (oversized, pair, 2),
+                (valid, encode(fixture()), 2),
+            ]:
+                with self.subTest(path=path.name):
+                    result = subprocess.run(
+                        [sys.executable, str(ROOT / 'scripts/metadata_report.py'),
+                         '--inventory', str(path)], cwd=ROOT, input=payload,
+                        capture_output=True, timeout=15)
+                    self.assertEqual(result.returncode, code, result.stderr)
+                    self.assertEqual(result.stdout, b'')
+                    self.assertNotIn(str(path).encode('utf-8'), result.stderr)
 
     def test_real_process_rejects_extra_arguments(self):
         result = subprocess.run(
