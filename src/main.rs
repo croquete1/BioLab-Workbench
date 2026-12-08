@@ -1,7 +1,7 @@
 //! CLI local: valida metadados e distingue erros de entrada de falhas de I/O.
 #![forbid(unsafe_code)]
 
-use biolab_core::comparison::{compare_document, MAX_COMPARISON_BYTES};
+use biolab_core::comparison::{compare_document, describe_document, MAX_COMPARISON_BYTES};
 use biolab_core::manifest::{parse_manifest, MAX_MANIFEST_BYTES};
 use biolab_core::{EvidenceReference, SCHEMA_VERSION};
 use std::env;
@@ -9,7 +9,7 @@ use std::ffi::OsString;
 use std::io::{self, Read, Write};
 use std::process::ExitCode;
 
-const USAGE: &str = "Utilização: biolab-core check-reference <versão> <identificador> <sha256>\n       biolab-core check-manifest <versão> (TSV em stdin)\n       biolab-core describe-manifest <versão> (TSV em stdin)\n       biolab-core compare-manifests <versão> (dois TSV separados por --- em stdin)";
+const USAGE: &str = "Utilização: biolab-core check-reference <versão> <identificador> <sha256>\n       biolab-core check-manifest <versão> (TSV em stdin)\n       biolab-core describe-manifest <versão> (TSV em stdin)\n       biolab-core compare-manifests <versão> (dois TSV separados por --- em stdin)\n       biolab-core describe-comparison <versão> (mesmo transporte de comparação)";
 
 #[derive(Debug)]
 enum CliError {
@@ -43,6 +43,7 @@ fn response(
     if command == "check-manifest"
         || command == "describe-manifest"
         || command == "compare-manifests"
+        || command == "describe-comparison"
     {
         let version = args.next().ok_or_else(|| invalid(USAGE))?;
         if args.next().is_some() {
@@ -55,6 +56,36 @@ fn response(
         // Validar argumentos e versão antes de consumir uma entrada potencialmente bloqueante.
         if version != SCHEMA_VERSION {
             return Err(invalid("versão de contrato não suportada"));
+        }
+
+        if command == "describe-comparison" {
+            let bytes = read_bounded(input, MAX_COMPARISON_BYTES)?;
+            let report =
+                describe_document(version, &bytes).map_err(|error| invalid(error.to_string()))?;
+            // Os valores foram validados como ASCII canónico; null distingue ausência.
+            let json_digest = |digest: Option<&str>| match digest {
+                Some(value) => format!(r#""{value}""#),
+                None => "null".to_owned(),
+            };
+            let entries = report
+                .entries
+                .iter()
+                .map(|entry| {
+                    format!(
+                        r#"{{"identifier":"{}","state":"{}","previous_sha256":{},"current_sha256":{}}}"#,
+                        entry.identifier,
+                        entry.state.as_str(),
+                        json_digest(entry.previous_sha256.as_deref()),
+                        json_digest(entry.current_sha256.as_deref())
+                    )
+                })
+                .collect::<Vec<_>>()
+                .join(",");
+            let counts = report.counts;
+            return Ok(format!(
+                "{{\"schema_version\":1,\"format_valid\":true,\"added\":{},\"removed\":{},\"changed\":{},\"unchanged\":{},\"entries\":[{}],\"content_verified\":false,\"review_verified\":false}}",
+                counts.added, counts.removed, counts.changed, counts.unchanged, entries
+            ));
         }
 
         if command == "compare-manifests" {
@@ -234,6 +265,7 @@ mod tests {
             ("check-manifest", manifest.as_bytes()),
             ("describe-manifest", manifest.as_bytes()),
             ("compare-manifests", comparison.as_bytes()),
+            ("describe-comparison", comparison.as_bytes()),
         ] {
             // Mesmo um prefixo integralmente válido não substitui EOF confirmado.
             let mut output = Vec::new();
@@ -257,6 +289,8 @@ mod tests {
             vec!["describe-manifest", "2"],
             vec!["describe-manifest", "1", "extra"],
             vec!["compare-manifests", "1", "extra"],
+            vec!["describe-comparison", "1", "extra"],
+            vec!["describe-comparison", "2"],
             vec!["check-reference", "1", "id"],
         ] {
             let mut output = Vec::new();
@@ -293,6 +327,22 @@ mod tests {
             let mut errors = Vec::new();
             let code = run(
                 args(&["describe-manifest", "1"]),
+                &mut input.as_bytes(),
+                &mut FailingWriter { fail_on_flush },
+                &mut errors,
+            );
+            assert_eq!(code, 1);
+            assert!(!errors.is_empty());
+        }
+    }
+
+    #[test]
+    fn comparison_description_output_failure_never_reports_success() {
+        let input = format!("fixture\t{DIGEST}\n---\nfixture\t{DIGEST}");
+        for fail_on_flush in [false, true] {
+            let mut errors = Vec::new();
+            let code = run(
+                args(&["describe-comparison", "1"]),
                 &mut input.as_bytes(),
                 &mut FailingWriter { fail_on_flush },
                 &mut errors,
