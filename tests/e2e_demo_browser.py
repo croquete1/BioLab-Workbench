@@ -129,19 +129,36 @@ class ReportDom(PanelDom):
         self.tags = []
         self.measurement = None
         self.in_measurement = False
+        self.tables = []
+        self.row = None
+        self.cell = None
 
     def handle_starttag(self, tag, attrs):
         super().handle_starttag(tag, attrs)
         self.tags.append(tag)
+        if tag == 'table':
+            self.tables.append([])
+        elif tag == 'tr':
+            self.row = []
+        elif tag in ('td', 'th') and self.row is not None:
+            self.cell = []
         if tag == 'pre' and dict(attrs).get('id') == 'test-layout-measurements':
             self.in_measurement = True
 
     def handle_endtag(self, tag):
+        if tag in ('td', 'th') and self.cell is not None:
+            self.row.append(''.join(self.cell).strip())
+            self.cell = None
+        elif tag == 'tr' and self.row is not None:
+            self.tables[-1].append(self.row)
+            self.row = None
         if tag == 'pre':
             self.in_measurement = False
 
     def handle_data(self, data):
         super().handle_data(data)
+        if self.cell is not None:
+            self.cell.append(data)
         if self.in_measurement:
             self.measurement = json.loads(data)
 
@@ -160,6 +177,20 @@ class MetadataBrowserTests(unittest.TestCase):
         dom = ReportDom()
         dom.feed(result.stdout.decode('utf-8'))
         return dom
+
+    def assert_report_rows(self, dom, envelope):
+        # Comparar a relação identidade/estado/digests, não apenas a presença global.
+        labels = {'added': 'Adicionada', 'removed': 'Removida',
+                  'changed': 'Alterada', 'unchanged': 'Inalterada'}
+        refs = [['Identificador', 'SHA-256 declarado']]
+        refs.extend([entry['identifier'], entry['sha256']]
+                    for entry in envelope['references']['references'])
+        changes = [['Identificador', 'Estado', 'SHA-256 anterior', 'SHA-256 atual']]
+        changes.extend([entry['identifier'], labels[entry['state']],
+                        entry['previous_sha256'] or 'Ausente no manifesto',
+                        entry['current_sha256'] or 'Ausente no manifesto']
+                       for entry in envelope['comparison']['entries'])
+        self.assertEqual(dom.tables, [refs, changes])
 
     def test_metadata_report_opens_and_reflows(self):
         fixtures = ROOT / 'tests' / 'fixtures'
@@ -184,6 +215,7 @@ class MetadataBrowserTests(unittest.TestCase):
             self.assertNotIn('script', dom.tags)
             self.assertEqual(dom.tags.count('table'), 2)
             self.assertEqual(dom.tags.count('tr'), 9)
+            self.assert_report_rows(dom, envelope)
             self.assertEqual(len(dom.regions), 4)
             self.assertEqual({region['id'] for region in dom.regions},
                              {'referencias', 'comparacao', 'inventario', 'limites'})
@@ -214,6 +246,77 @@ class MetadataBrowserTests(unittest.TestCase):
                         self.assertEqual(measured['tableContent'], measured['tableWidth'])
                     print(f'A2_LAYOUT system={platform.system()} {json.dumps(measured, sort_keys=True)}',
                           flush=True)
+
+    def test_maximum_package_extracts_and_preserves_every_browser_row(self):
+        def records(prefix):
+            identifiers = [f'{prefix}-{i:060d}' for i in range(256)]
+            return [{'identifier': name, 'sha256': hashlib.sha256(name.encode('ascii')).hexdigest()}
+                    for name in identifiers]
+
+        current, previous = records('new'), records('old')
+        entries = [
+            {'identifier': entry['identifier'], 'state': 'added',
+             'previous_sha256': None, 'current_sha256': entry['sha256']}
+            for entry in current
+        ] + [
+            {'identifier': entry['identifier'], 'state': 'removed',
+             'previous_sha256': entry['sha256'], 'current_sha256': None}
+            for entry in previous
+        ]
+        fixtures = ROOT / 'tests' / 'fixtures'
+        envelope = {
+            'schema_version': 1,
+            'references': json.loads((fixtures / 'a2-current-v1.json').read_text(encoding='utf-8')),
+            'comparison': json.loads((fixtures / 'panel-comparison-v1.json').read_text(encoding='utf-8')),
+            'inventory': demo_panel.fixture_inventory(),
+        }
+        envelope['references'].update(reference_count=256, references=current)
+        envelope['comparison'].update(added=256, removed=256, changed=0, unchanged=0, entries=entries)
+        payload = json.dumps(envelope).encode('utf-8')
+        generated = subprocess.run(
+            [sys.executable, '-m', 'scripts.metadata_report', '--format', 'zip'],
+            input=payload, cwd=ROOT, capture_output=True, timeout=15,
+        )
+        self.assertEqual(generated.returncode, 0, generated.stderr)
+        self.assertEqual(generated.stderr, b'')
+        members = ['LEIA-ME.txt', 'SHA256SUMS', 'relatorio.html', 'relatorio.json']
+        with tempfile.TemporaryDirectory(prefix='biolab-report-max-') as directory:
+            root = Path(directory)
+            extracted = root / 'extraído'
+            extracted.mkdir()
+            with ZipFile(BytesIO(generated.stdout)) as archive:
+                self.assertEqual(archive.namelist(), members)
+                self.assertIsNone(archive.testzip())
+                expected = [hashlib.sha256(archive.read(name)).hexdigest() + '  ' + name
+                            for name in members if name != 'SHA256SUMS']
+                self.assertEqual(archive.read('SHA256SUMS').decode('ascii').splitlines(), expected)
+                for name in members:
+                    (extracted / name).write_bytes(archive.read(name))
+            report = json.loads((extracted / 'relatorio.json').read_bytes())
+            self.assertEqual(report['references'], envelope['references'])
+            self.assertEqual(report['comparison'], envelope['comparison'])
+            page = extracted / 'relatorio.html'
+            dom = self.open_page(page, root / 'original', 640)
+            self.assertNotIn('script', dom.tags)
+            self.assertEqual(dom.tags.count('tr'), 770)
+            self.assertEqual(dom.text.count('Ausente no manifesto'), 512)
+            self.assert_report_rows(dom, envelope)
+            self.assertEqual(len(dom.regions), 4)
+            self.assertIn('Metadados declarados, não verificados.', dom.text)
+            source = page.read_text(encoding='utf-8')
+            self.assertEqual(source.count('</body>'), 1)
+            probe = root / 'prova.html'
+            probe.write_text(source.replace('</body>', LAYOUT_PROBE + '</body>'),
+                             encoding='utf-8')
+            measurement = self.open_page(probe, root / 'probe', 640).measurement
+            self.assertIsNotNone(measurement)
+            self.assertLessEqual(abs(measurement['viewport'] - 640), 40)
+            self.assertEqual(measurement['documentWidth'], measurement['viewport'])
+            self.assertGreater(measurement['tableContent'], measurement['tableWidth'])
+            self.assertIs(measurement['focused'], True)
+            print(f'A2_MAX_BROWSER system={platform.system()} rows=768 '
+                  f'bytes={len(generated.stdout)} {json.dumps(measurement, sort_keys=True)}',
+                  flush=True)
 
 
 if __name__ == '__main__':
