@@ -7,7 +7,7 @@ import sys
 import unittest
 from unittest.mock import patch
 
-from scripts import hardware_inventory
+from scripts import hardware_compare, hardware_inventory
 
 from scripts.hardware_summary import MAX_INPUT, parse_report
 
@@ -205,6 +205,72 @@ class HardwareSummaryTests(unittest.TestCase):
                               return_value=data['graphics']):
                 observed = hardware_inventory.inventory()
             self.assertEqual(render(observed), render(data))
+
+    def test_fresh_memory_observations_follow_upgrade_and_loss(self):
+        # Exercitar o produtor e ambos os consumidores sem depender de RAM real
+        # do runner; 32 GiB é uma fixture, não a capacidade futura do operador.
+        gib = 1024 ** 3
+        data = fixture()
+        memory = [
+            {'total_bytes': 16 * gib, 'available_bytes': 2 * gib},
+            {'total_bytes': 32 * gib, 'available_bytes': 18 * gib},
+            {'total_bytes': 32 * gib, 'available_bytes': 0},
+        ]
+        linux = [
+            f"MemTotal: {item['total_bytes'] // 1024} kB\n"
+            f"MemAvailable: {item['available_bytes'] // 1024} kB\n"
+            for item in memory
+        ]
+        for system in ('Linux', 'Windows'):
+            with self.subTest(system=system), \
+                 patch.object(hardware_inventory.platform, 'system', return_value=system), \
+                 patch.object(hardware_inventory.platform, 'machine', return_value='fixture'), \
+                 patch.object(hardware_inventory, 'cpu_inventory', return_value=data['cpu']), \
+                 patch.object(hardware_inventory.cpu_topology, 'inventory',
+                              return_value=data['cpu_topology']), \
+                 patch.object(hardware_inventory, 'storage_inventory', return_value=data['storage']), \
+                 patch.object(hardware_inventory, 'read_bounded_ascii',
+                              side_effect=[*linux, OSError('fixture')]) as linux_read, \
+                 patch.object(hardware_inventory, 'windows_memory',
+                              side_effect=[*memory, OSError('fixture')]) as windows_read, \
+                 patch.object(hardware_inventory, 'linux_display_devices',
+                              return_value={'status': 'observed', 'devices': []}), \
+                 patch.object(hardware_inventory.graphics_inventory, 'linux_graphics',
+                              return_value=data['graphics']), \
+                 patch.object(hardware_inventory.graphics_inventory, 'windows_displays',
+                              return_value=data['graphics']):
+                snapshots = [hardware_inventory.inventory() for _ in range(4)]
+            self.assertEqual(linux_read.call_count, 4 if system == 'Linux' else 0)
+            self.assertEqual(windows_read.call_count, 4 if system == 'Windows' else 0)
+            for snapshot, expected in zip(snapshots, memory):
+                self.assertEqual(snapshot['memory'], {'status': 'observed', **expected})
+                self.assertIn(f"total {expected['total_bytes']} bytes", render(snapshot))
+                self.assertIn(f"disponível {expected['available_bytes']} bytes", render(snapshot))
+                self.assertIs(snapshot['compute_capabilities_verified'], False)
+            self.assertEqual(snapshots[-1]['memory'], {
+                'status': 'unavailable', 'total_bytes': None, 'available_bytes': None,
+            })
+            self.assertIn('RAM (indisponível): total desconhecido; disponível desconhecido',
+                          render(snapshots[-1]))
+            def compare(previous, current):
+                return json.loads(hardware_compare.parse_comparison(json.dumps({
+                    'schema_version': 1, 'previous': previous, 'current': current,
+                }).encode('utf-8')))
+            upgraded = compare(snapshots[0], snapshots[1])
+            self.assertEqual(upgraded['sections']['memory']['total_bytes'], {
+                'previous': 16 * gib, 'current': 32 * gib, 'state': 'changed',
+            })
+            exhausted = compare(snapshots[1], snapshots[2])
+            self.assertEqual(exhausted['sections']['memory']['available_bytes'], {
+                'previous': 18 * gib, 'current': 0, 'state': 'changed',
+            })
+            lost = compare(snapshots[2], snapshots[3])
+            self.assertEqual(lost['sections']['memory']['available_bytes'], {
+                'previous': 0, 'current': None, 'state': 'unknown',
+            })
+            for comparison in (upgraded, exhausted, lost):
+                self.assertIs(comparison['same_host_verified'], False)
+                self.assertIs(comparison['compute_capabilities_verified'], False)
 
     def test_process_consumes_stdin_and_never_reports_partial_success(self):
         script = Path(__file__).resolve().parents[1] / 'scripts/hardware_summary.py'

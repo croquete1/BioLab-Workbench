@@ -23,6 +23,14 @@ A versão 6 acrescenta a topologia Windows em processos de 64 bits: consulta Get
 
 Referências: https://learn.microsoft.com/en-us/windows/win32/api/sysinfoapi/nf-sysinfoapi-getlogicalprocessorinformationex e https://learn.microsoft.com/en-us/windows/win32/api/winnt/ns-winnt-processor_relationship.
 
+## Evolução dos recursos observados
+
+A configuração inicial de desenvolvimento confirmada pelo proprietário (2026-12-08) é Ryzen 7 5800X, RTX 3070 com 8 GiB VRAM reportada por nvidia-smi e 16 GiB RAM instalada; o aumento futuro de RAM não tem capacidade definida. O portátil previsto no roadmap mantém-se como referência adicional. A [issue #9](https://github.com/croquete1/BioLab-Workbench/issues/9) conserva a evidência Windows, SHA, limitações e proveniência da sessão. Não confundir o adaptador virtual de visualização com uma GPU de cálculo.
+
+O produtor consulta novamente o SO em cada execução. Não guarda a capacidade anterior nem usa a configuração de referência como limite. A memória visível ao SO pode diferir da instalada; a memória disponível pode variar mesmo sem mudança de hardware. Uma falha de leitura não reutiliza o valor anterior. Zero conhecido e desconhecido são estados distintos. Depois de alterar a RAM, repetir o diagnóstico e, se necessário, comparar os dois inventários guardados com o consumidor abaixo.
+
+A nova regressão em `tests/test_hardware_summary.py` exercita a composição real do produtor v6, o resumo e a comparação, com observações sucessivas isoladas de Windows/Linux: 16 GiB, 32 GiB, disponibilidade zero e falha de leitura. Os 32 GiB são uma fixture, não a capacidade futura confirmada. Não comprova instalação física, cálculo, seleção de backend ou gestão de cargas. A política adaptativa F09.2 e a prova F09.1 continuam abertas. A futura seleção de configuração, descrita em ROADMAP.md, deverá funcionar em qualquer máquina suportada e usar apenas opções validadas para a tarefa, recursos atuais e perfil autorizado. A observação é uma entrada desse processo, não uma decisão: não implica preferência por GPU, fabricante, máximo consumo ou capacidade disponível para reservas.
+
 ## Relatório de leitura do inventário
 
 A frente preparatória #9 acrescenta um consumidor local, sem novas consultas ou dependências. O relatório recebe JSON v6 por stdin (UTF-8, máximo 1 MiB) e apresenta CPU, topologia, RAM, armazenamento e registos gráficos com valores exatos em bytes e estados explícitos. Exemplo em shell:
