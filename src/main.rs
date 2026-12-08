@@ -363,16 +363,18 @@ mod tests {
     #[test]
     fn comparison_description_output_failure_never_reports_success() {
         let input = format!("fixture\t{DIGEST}\n---\nfixture\t{DIGEST}");
-        for fail_on_flush in [false, true] {
-            let mut errors = Vec::new();
-            let code = run(
-                args(&["describe-comparison", "1"]),
-                &mut input.as_bytes(),
-                &mut FailingWriter { fail_on_flush },
-                &mut errors,
-            );
-            assert_eq!(code, 1);
-            assert!(!errors.is_empty());
+        for command in ["describe-comparison", "describe-pair"] {
+            for fail_on_flush in [false, true] {
+                let mut errors = Vec::new();
+                let code = run(
+                    args(&[command, "1"]),
+                    &mut input.as_bytes(),
+                    &mut FailingWriter { fail_on_flush },
+                    &mut errors,
+                );
+                assert_eq!(code, 1);
+                assert!(!errors.is_empty());
+            }
         }
     }
 
