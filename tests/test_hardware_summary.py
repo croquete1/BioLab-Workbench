@@ -63,6 +63,48 @@ class HardwareSummaryTests(unittest.TestCase):
         self.assertIn('Armazenamento (inválido', report)
         self.assertIn('Gráficos (não suportado): registos recebidos desconhecido', report)
 
+    def test_topology_state_and_count_boundaries(self):
+        for state, online, groups, valid in [
+            ('partial', None, None, False),
+            ('partial', 1, None, True),
+            ('partial', 1, 1, False),
+            ('invalid', None, None, True),
+            ('invalid', 1, None, True),
+            ('invalid', 1, 1, False),
+            ('observed', 65_536, 65_536, True),
+            ('observed', 65_537, 1, False),
+            ('partial', 65_537, None, False),
+            ('invalid', 65_537, None, False),
+            ('unavailable', 1, None, False),
+            ('unsupported', 1, None, False),
+            ('unstable', 1, None, False),
+        ]:
+            with self.subTest(state=state, online=online, groups=groups):
+                data = fixture()
+                data['cpu_topology'] = {
+                    'status': state, 'online_logical_count': online,
+                    'reported_core_group_count': groups,
+                }
+                if valid:
+                    self.assertIn('Topologia (', render(data))
+                else:
+                    with self.assertRaises(ValueError):
+                        render(data)
+
+    def test_process_rejects_partial_topology_without_online_count(self):
+        data = fixture()
+        data['cpu_topology'] = {
+            'status': 'partial', 'online_logical_count': None,
+            'reported_core_group_count': None,
+        }
+        script = Path(__file__).resolve().parents[1] / 'scripts/hardware_summary.py'
+        result = subprocess.run([sys.executable, str(script)],
+                                input=json.dumps(data).encode('utf-8'),
+                                capture_output=True, timeout=15)
+        self.assertEqual(result.returncode, 2)
+        self.assertEqual(result.stdout, b'')
+        self.assertTrue(result.stderr)
+
     def test_empty_observation_does_not_claim_physical_absence(self):
         data = fixture()
         data['graphics'] = {'status': 'observed', 'devices': []}
