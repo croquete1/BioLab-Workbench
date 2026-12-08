@@ -43,10 +43,51 @@ def fixture_references():
     }
 
 
+def fixture_comparison():
+    """Representação v1 fictícia, confrontada com a CLI real nos testes."""
+    a, b = 'a' * 64, 'b' * 64
+    return {
+        'schema_version': 1, 'format_valid': True,
+        'added': 1, 'removed': 1, 'changed': 1, 'unchanged': 1,
+        'entries': [
+            {'identifier': 'fixture-added', 'state': 'added',
+             'previous_sha256': None, 'current_sha256': b},
+            {'identifier': 'fixture-changed', 'state': 'changed',
+             'previous_sha256': a, 'current_sha256': b},
+            {'identifier': 'fixture-removed', 'state': 'removed',
+             'previous_sha256': b, 'current_sha256': None},
+            {'identifier': 'fixture-unchanged', 'state': 'unchanged',
+             'previous_sha256': a, 'current_sha256': a},
+        ],
+        'content_verified': False, 'review_verified': False,
+    }
+
+
+def comparison_cards(report):
+    """Preserva as identidades, a ordem e a ausência explícita dos digests."""
+    labels = {'added': 'Adicionada', 'removed': 'Removida',
+              'changed': 'Alterada', 'unchanged': 'Inalterada'}
+
+    def digest(value):
+        # Ausência de referência não é um digest nulo nem desconhecido.
+        return 'Ausente no manifesto' if value is None else '<code>' + escape(value) + '</code>'
+
+    return ''.join(
+        '<article><h3>' + escape(entry['identifier']) + '</h3>'
+        '<p><strong>Estado: ' + labels[entry['state']] + '</strong></p>'
+        '<dl><dt>SHA-256 anterior</dt><dd>' + digest(entry['previous_sha256']) +
+        '</dd><dt>SHA-256 atual</dt><dd>' + digest(entry['current_sha256']) +
+        '</dd></dl></article>'
+        for entry in report['entries']
+    )
+
+
 def render_panel():
     """A apresentação não tem estado persistente, entradas livres ou executor."""
     inventory = escape(parse_report(json.dumps(fixture_inventory()).encode('utf-8')))
     references = fixture_references()
+    comparison = fixture_comparison()
+    changes = comparison_cards(comparison)
     rows = ''.join(
         '<tr><th scope="row">' + escape(ref['identifier']) +
         '</th><td><code>' + escape(ref['sha256']) + '</code></td></tr>'
@@ -80,7 +121,9 @@ section {{ background: white; border: 1px solid #d5dce3; border-radius: .75rem;
 .cards {{ display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr));
           gap: .75rem; }}
 article {{ background: #f3f5f7; border-radius: .4rem; padding: .8rem 1rem; }}
-article h3 {{ margin: 0 0 .4rem; font-size: 1rem; }}
+article h3 {{ margin: 0 0 .4rem; font-size: 1rem; overflow-wrap: anywhere; }}
+dt {{ font-weight: 600; }}
+dd {{ margin: 0 0 .6rem; overflow-wrap: anywhere; }}
 table {{ border-collapse: collapse; width: 100%; table-layout: fixed; }}
 caption {{ text-align: left; font-weight: 600; margin-bottom: .6rem; }}
 th, td {{ text-align: left; vertical-align: top; border-bottom: 1px solid #d5dce3;
@@ -107,7 +150,7 @@ executada, nenhum resultado científico foi produzido e o hardware desta máquin
 não foi consultado.</p>
 <nav aria-label="Secções do painel">
 <ul><li><a href="#registos">Registos</a></li><li><a href="#referencias">Referências</a></li>
-<li><a href="#inventario">Inventário</a></li><li><a href="#limites">Limitações</a></li></ul>
+<li><a href="#comparacao">Comparação</a></li><li><a href="#inventario">Inventário</a></li><li><a href="#limites">Limitações</a></li></ul>
 </nav>
 </header>
 <main id="conteudo" tabindex="-1">
@@ -135,6 +178,14 @@ Revisão não verificada.</p>
 <thead><tr><th scope="col">Identificador</th><th scope="col">SHA-256 declarado</th></tr></thead>
 <tbody>{rows}</tbody>
 </table>
+</section>
+<section id="comparacao">
+<h2>Comparação de manifestos fictícios</h2>
+<p>Exemplo do contrato <code>describe-comparison</code> v1, não execução da CLI.
+Manifestos distintos das referências ilustradas acima. Conteúdo e revisão não verificados.</p>
+<p>Adicionadas: {comparison['added']} · Removidas: {comparison['removed']} ·
+Alteradas: {comparison['changed']} · Inalteradas: {comparison['unchanged']}.</p>
+<div class="cards">{changes}</div>
 </section>
 <section id="inventario">
 <h2>Inventário sintético</h2>
