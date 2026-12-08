@@ -211,7 +211,7 @@ def validate_summary(text):
             or lines[index + 1:index + 2] != ['|---|---|---|---|']):
         raise ValueError('Cabeçalho da tabela-resumo inválido.')
     expected = {
-        f'[{SUMMARY_NAMES[name]}](https://github.com/{repo})'.casefold(): name
+        f'[{SUMMARY_NAMES[name]}](https://github.com/{repo})'.lower(): name
         for name, repo in REPOS.items()
     }
     seen = set()
@@ -222,7 +222,10 @@ def validate_summary(text):
         if not row:
             raise ValueError('Linha da tabela-resumo inválida.')
         project, label, purpose, gate = row.groups()
-        name = expected.get(project.casefold())
+        # Os nomes e URLs revistos são ASCII. Casefold Unicode também aceita
+        # caracteres distintos, como o s longo e o sinal Kelvin, que não
+        # identificam necessariamente o mesmo repositório no destino.
+        name = expected.get(project.lower()) if project.isascii() else None
         if (name is None or name in seen or label != SUMMARY_LABELS[name]
                 or not purpose.strip() or not gate.strip()):
             raise ValueError('Resumo divergente da fotografia revista.')
