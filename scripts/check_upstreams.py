@@ -78,8 +78,15 @@ HEADING = re.compile(r'^#{1,6}(?:[ \t]+|$)')
 TABLE_HEADER = '| Upstream | Commit observado | Documento de licença |'
 
 
+def markdown_lines(text):
+    """Impede que separadores não Markdown criem linhas de tabela fictícias."""
+    if re.search(r'[\x0b\x0c\x1c-\x1e\x85\u2028\u2029]', text):
+        raise ValueError('Inventário contém separadores de linha não admitidos.')
+    return text.replace('\r\n', '\n').replace('\r', '\n').split('\n')
+
+
 def validate(text):
-    lines = text.splitlines()
+    lines = markdown_lines(text)
     # O documento tem formato restrito: não aceitar fotografias que o leitor
     # veja como texto literal, conteúdo recolhido ou comentários invisíveis.
     if any(FENCE.match(line) or RAW_HTML.search(line) or '-->' in line
@@ -130,7 +137,7 @@ def validate(text):
 
 def validate_license_blobs(text):
     """Confirma a correspondência candidato/blob; não interpreta alegações jurídicas."""
-    lines = text.splitlines()
+    lines = markdown_lines(text)
     if lines.count(LICENSE_BLOB_SECTION) != 1 or lines.count(LICENSE_BLOB_HEADER) != 1:
         raise ValueError('Tabela de blobs de licença ausente ou duplicada.')
     start = lines.index(LICENSE_BLOB_SECTION)

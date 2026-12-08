@@ -66,7 +66,7 @@ Os restantes seis candidatos eram inicialmente abrangidos apenas pela fotografia
 
 A hipótese preferencial de engenharia continua a ser um núcleo próprio mínimo, sem importar runtime de terceiros. O protótipo Rust atual valida exclusivamente metadados; não decide a F01.3, não substitui a avaliação de segurança nem autoriza qualquer integração científica. F01.1–F01.3 permanecem abertas.
 
-Regra de apresentação da fotografia: o documento tem formato Markdown restrito, sem HTML bruto nem blocos delimitados de código. A tabela deve ser contínua, precedida de linha vazia e terminar antes de um cabeçalho Markdown válido; referências invisíveis ou linhas soltas não contam como inventário. A verificação continua estritamente documental.
+Regra de apresentação da fotografia: o documento tem formato Markdown restrito, sem HTML bruto nem blocos delimitados de código. Aceitam-se terminações LF, CRLF e CR; separadores Unicode ou de controlo não podem criar linhas de tabela. A tabela deve ser contínua, precedida de linha vazia e terminar antes de um cabeçalho Markdown válido; referências invisíveis ou linhas soltas não contam como inventário. A verificação continua estritamente documental.
 
 ## Verificação adicional de licenciamento — 2026-12-08
 

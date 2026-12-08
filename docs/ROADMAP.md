@@ -2,7 +2,7 @@
 
 **Revisão 0.2 · 2026-12-07 · 13 fases / 39 critérios**
 
-Estado inicial: **0/39 critérios encerrados; 0/13 fases encerradas**. F00 está preparada documentalmente, mas os seus critérios exigem publicação/aceitação/revisão. `[x]` só com referência à evidência na main e validação pós-merge; `[ ]` significa aberto. Não medir avanço por número de commits. Não antecipar autonomia/distribuição para compensar critérios em falta.
+Estado inicial: **0/39 critérios encerrados; 0/13 fases encerradas**. F00 está preparada documentalmente, mas os seus critérios exigem publicação/aceitação/revisão. `[x]` só com referência à evidência na main e validação pós-merge; `[ ]` significa aberto. O validador aceita quebras LF, CRLF e CR; separadores Unicode ou de controlo não podem criar critérios. Não medir avanço por número de commits. Não antecipar autonomia/distribuição para compensar critérios em falta.
 
 ## F00 — Fundação e governação
 - [ ] F00.1 Nome, proprietário, visibilidade e licença do código original aprovados; repo publicado.

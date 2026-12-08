@@ -12,17 +12,27 @@ CRITERION = re.compile(r'^- \[([ x])\] (F\d{2}\.\d+) (.+)$')
 EVIDENCE = re.compile(r'\bEvidência: https://github\.com/croquete1/BioLab-Workbench/commit/([0-9a-f]{40})(?:\s|$)')
 
 
+def markdown_lines(text):
+    """Aceita apenas quebras de linha Markdown convencionais."""
+    # splitlines() também separa caracteres de controlo e separadores Unicode;
+    # esses caracteres não podem criar uma fase ou checkbox fictícia.
+    if re.search(r'[\x0b\x0c\x1c-\x1e\x85\u2028\u2029]', text):
+        raise ValueError('Roadmap contém separadores de linha não admitidos.')
+    return text.replace('\r\n', '\n').replace('\r', '\n').split('\n')
+
+
 def validate(text, verify_evidence=None):
+    lines = markdown_lines(text)
     # A checklist é uma estrutura Markdown restrita, não um documento arbitrário.
     # HTML bruto pode transformar linhas da checklist em texto literal (por exemplo, pre).
     # Rejeitar estas construções antes de verificar qualquer referência.
     if any(re.match(r'^[ \t]*(?:`{3,}|~{3,})', line)
-           or RAW_HTML.search(line) or '-->' in line for line in text.splitlines()):
+           or RAW_HTML.search(line) or '-->' in line for line in lines):
         raise ValueError('Roadmap não admite blocos de código ou HTML bruto.')
     expected_phases = [f'F{i:02}' for i in range(13)]
     phases, criteria = [], []
     phase = None
-    for line in text.splitlines():
+    for line in lines:
         if line.startswith('## '):
             match = PHASE.fullmatch(line)
             phase = match[1] if match else None

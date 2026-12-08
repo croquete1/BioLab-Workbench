@@ -185,3 +185,21 @@ class LicenseBlobTests(unittest.TestCase):
 
     def test_valid_table_followed_by_prose_accepted(self):
         self.assertEqual(validate_document(full_fixture() + '\n\nTexto de contexto.'), 11)
+
+
+class MarkdownLineTests(unittest.TestCase):
+    def test_artificial_lines_rejected_in_both_tables(self):
+        data = full_fixture()
+        for separator in ('\x0b', '\x0c', '\x1c', '\x1d', '\x1e', '\x85', '\u2028', '\u2029'):
+            for row in ('| DrugClaw | `' + EXPECTED_SHAS['DrugClaw'],
+                        '| DrugClaw | `' + EXPECTED_LICENSE_BLOBS['DrugClaw']):
+                with self.subTest(separator=repr(separator), row=row):
+                    changed = data.replace('\n' + row, separator + row, 1)
+                    self.assertNotEqual(data, changed)
+                    with self.assertRaises(ValueError):
+                        validate_document(changed)
+
+    def test_conventional_line_endings_accepted(self):
+        for separator in ('\n', '\r\n', '\r'):
+            with self.subTest(separator=repr(separator)):
+                self.assertEqual(validate_document(full_fixture().replace('\n', separator)), 11)

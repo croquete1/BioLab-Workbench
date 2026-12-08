@@ -27,6 +27,18 @@ class RoadmapTests(unittest.TestCase):
         self.assertEqual(total, 39)
         self.assertIn(closed, range(total + 1))
 
+    def test_non_markdown_line_separators_rejected(self):
+        for separator in ('\x0b', '\x0c', '\x1c', '\x1d', '\x1e', '\x85', '\u2028', '\u2029'):
+            with self.subTest(separator=repr(separator)):
+                text = self.text.replace('\n- [ ] F00.1', separator + '- [ ] F00.1', 1)
+                with self.assertRaises(ValueError):
+                    validate(text)
+
+    def test_conventional_line_endings_accepted(self):
+        for separator in ('\n', '\r\n', '\r'):
+            with self.subTest(separator=repr(separator)):
+                self.assertEqual(validate(self.text.replace('\n', separator)), (0, 39))
+
     def test_initial_structure(self):
         self.assertEqual(validate(self.text), (0, 39))
 

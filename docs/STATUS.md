@@ -13,7 +13,7 @@
 | PR | HEAD validado antes deste lote | CI observado | Resultado |
 |---|---|---|---|
 | #4 | `2bc2367a55aaa751be8254528baf07ff9060667e` | [47942125609](https://github.com/croquete1/BioLab-Workbench/actions/runs/47942125609) | 2/2 jobs Windows/Ubuntu |
-| #12 | `fb79c8a223ad1b36027aa5e5ae49b75b3f81ac91` | [47955414294](https://github.com/croquete1/BioLab-Workbench/actions/runs/47955414294) | 4/4 jobs Windows/Ubuntu |
+| #12 | `0544fae0b967657d4243072828a92b0fc2845daa` | [47955893337](https://github.com/croquete1/BioLab-Workbench/actions/runs/47955893337) | 4/4 jobs Windows/Ubuntu |
 
 Estes resultados referem-se aos commits identificados, não ao novo lote. Consultar a descrição das PRs para os jobs do HEAD corrente; o histórico permanece abaixo. Nenhuma revisão independente submetida, proteção da main reportada como desativada.
 
@@ -75,3 +75,5 @@ Lote F01.1 — conciliação de licenças: consulta dos cinco documentos princip
 Lote F01.1 — avisos de terceiros: pesquisa recursiva dos onze commits fixados, sem respostas truncadas; 134 entradas por nome, não licenças distintas. Três documentos adicionais consultados e referências fixadas. Identificados avisos em subdiretórios que a pesquisa de raiz não abrangia. CI anterior `a6ef823` ([47954851820](https://github.com/croquete1/BioLab-Workbench/actions/runs/47954851820), 4/4 jobs) aprovado; novo SHA requer validação própria. Apenas documentação; sem instalação, execução científica, SBOM ou autorização jurídica. F00 bloqueada por proteção e revisão; F01.1 aberta.
 
 Lote F01.1 — inspeção inicial dos seis candidatos restantes, com onze ficheiros de manifesto consultados e blobs registados; cobertura documental dos onze candidatos. Sem resolução transitiva ou instalação, sem execução científica. CI anterior `fb79c8a` ([47955414294](https://github.com/croquete1/BioLab-Workbench/actions/runs/47955414294), 4/4 jobs) aprovado; novo SHA requer validação própria. F01.1 continua aberta; F00 depende de proteção, licença e revisão independente.
+
+Lote F00.3/F01.1 — sincronização da fundação `165c137` na candidata #12: rejeição de separadores de linha não Markdown na checklist e nas duas tabelas de proveniência; quatro testes novos com variantes, incluindo LF/CRLF/CR válidos. CI anterior `0544fae` ([47955893337](https://github.com/croquete1/BioLab-Workbench/actions/runs/47955893337), 4/4 jobs) aprovado; ambos os novos SHAs exigem CI próprio. Reprodução local isolada de splitlines(); suite integral local não executada. Sem nova dependência ou execução científica. Não fechar F00.3/F01.1.
