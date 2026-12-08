@@ -26,14 +26,19 @@ O comando `check-manifest 1` recebe TSV por stdin: identificador, tabulação e 
 `compare-manifests 1` recebe dois manifestos TSV em stdin, separados por uma linha composta exclusivamente por `---` (LF ou CRLF). Ambos têm de cumprir integralmente o contrato de manifesto; não admite secções vazias. O limite total é 131 077 bytes, mantendo os limites individuais. O resultado distingue referências adicionadas, removidas, alteradas (mesmo identificador, digest diferente) e inalteradas. A ordem das linhas não afeta as contagens. Não infere identidade de conteúdo a partir de identificadores diferentes. Nenhum resultado é emitido quando qualquer secção é inválida. A comparação é de metadados declarados, não de ficheiros, conteúdo, integridade ou revisão; mantém ambos os indicadores de verificação falsos.
 
 ## Validação
-Toolchain 1.85.1, escolhida como referência reproduzível do protótipo; nenhuma crate de terceiros. O workflow existente é ampliado com job Rust independente em Windows e Ubuntu. A instalação da toolchain pode necessitar de rede; build, lint e testes Cargo são offline.
+Toolchain de desenvolvimento fixada em 1.100.1 (release estável de 2026-11-27, consultada na API oficial em 2026-12-08). Mantém-se `rust-version = "1.85"` em Cargo.toml e a referência de compatibilidade anteriormente testada 1.85.1, sem afirmar prova de 1.85.0. Nenhuma crate de terceiros. O workflow existente conserva os jobs Rust Windows/Ubuntu e executa todos os gates na nova versão; acrescenta build e testes na versão anterior. A instalação das toolchains pode necessitar de rede; build, lint e testes Cargo são offline. A nova versão só fica validada com CI integral no SHA correspondente.
 
 ```sh
 cargo fmt --all -- --check
 cargo clippy --locked --offline --all-targets -- -D warnings
 cargo build --locked --offline
 cargo test --locked --offline
+rustc +1.85.1 --version
+cargo +1.85.1 build --locked --offline
+cargo +1.85.1 test --locked --offline
 ```
+
+A versão de compatibilidade requer instalação prévia via `rustup toolchain install 1.85.1 --profile minimal`. Esta matriz preserva a prova de build/testes anterior e aplica formatação e Clippy à ferramenta de desenvolvimento atual. Não equivale a uma auditoria de vulnerabilidades.
 
 CI do contrato inicial, commit a2a2b4de9585769a371d6cd59fd639ffe18091aa: [47918923270](https://github.com/croquete1/BioLab-Workbench/actions/runs/47918923270), quatro jobs aprovados, incluindo fmt, Clippy, build e testes Rust em Windows e Ubuntu. O ambiente desta sessão não disponibiliza cargo/rustc; a validação de manifestos passou nos quatro jobs do [run 47919950241](https://github.com/croquete1/BioLab-Workbench/actions/runs/47919950241), commit e72ff4d. A comparação de manifestos passou nos quatro jobs do [run 47920888496](https://github.com/croquete1/BioLab-Workbench/actions/runs/47920888496), commit 483eaf5. A consolidação do tratamento de I/O passou no [run 47921806448](https://github.com/croquete1/BioLab-Workbench/actions/runs/47921806448), commit 1e249c9, com 40 testes Rust aprovados em cada SO, incluindo leitura/escrita/flush e argumentos inválidos. Validação local Rust NOT_RUN. A validação conjunta com o diagnóstico Python e o validador de proveniência passou no [CI 47933602714](https://github.com/croquete1/BioLab-Workbench/actions/runs/47933602714), SHA 6f955e3721d1b076de6e4178a79b6d924714bb15: 40 testes Rust por SO, fmt, Clippy e build aprovados. A prova refere-se a esse SHA; o CI do lote documental é independente. F02.1 permanece aberta: faltam contrato de adaptador, integração do inventário, decisão arquitetural, gates anteriores, revisão independente e validação pós-merge.
 
