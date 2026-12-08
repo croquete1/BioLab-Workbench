@@ -1,11 +1,11 @@
 # Estado e continuidade
 
-2026-12-07 — BioLab Workbench.
+2026-12-08 — BioLab Workbench.
 
 ## Estado oficial na main
 - Main observada: `d03a5aa805b4c2376bdce5a9e1463ccf7e5a203c`.
 - **0/39 critérios e 0/13 fases encerrados.**
-- Nome, proprietário e visibilidade confirmados. Aprovação da licença original Apache-2.0, responsabilidades e proteção da main por confirmar.
+- Nome, proprietário e visibilidade confirmados. Aprovação da licença original Apache-2.0 e responsabilidades por confirmar. A API da main reporta proteção desativada.
 - Nenhum upstream, motor científico, modelo, dataset ou interface 3D integrado. Não antecipar execução nem reduzir gates.
 
 ## Candidatas e evidência executada
@@ -24,7 +24,7 @@ O lote documental anterior foi aprovado no SHA bbca76d ([CI 47935330226](https:/
 | F00.1 | Repositório público, nome e proprietário confirmados | Aceitação da licença original e publicação da fundação conforme os gates |
 | F00.2 | Documentos de arquitetura, limites e governação preparados | Revisão independente, responsabilidades e processo de revisão confirmados |
 | F00.3 | Validador documental e regressões Git aprovados em CI | Proteção da main confirmada; integração autorizada e CI pós-merge |
-| F01.1 | 11 referências de proveniência fixadas; cinco manifestos inspecionados documentalmente na issue #7 | Revisão de dependências, direitos, componentes, riscos e âmbito; não tratar a fotografia como autorização |
+| F01.1 | 11 referências fixadas; árvores de raiz e blobs de licença registados; cinco manifestos inspecionados documentalmente na issue #7 | Revisão de dependências, direitos, componentes, riscos e âmbito; não tratar a fotografia como autorização |
 | F01.2/F01.3 | Protótipo próprio mínimo de metadados, sem dependências Rust externas | Gates anteriores, avaliação independente de segurança e decisão arquitetural; sem validação funcional de upstreams |
 | F02.1/F09.1 | CLI de metadados e inventário de hardware exclusivamente de leitura | Contratos e aceitação residual; inventário não comprova capacidade física nem quotas |
 | Restantes critérios | Sem evidência de conclusão na main | Manter abertos |
@@ -65,3 +65,5 @@ Lote de gestão de recursos do diagnóstico (#9): enumeração PCI limitada ante
 Lote de coerência da topologia Windows (#9): comparação de contagens por grupo antes/depois da leitura dos registos, além da soma total; rejeição de grupos ausentes, distribuição trocada, contagens impossíveis e alterações com total constante. Cinco novas regressões. CI anterior `29b14bd` ([47948458553](https://github.com/croquete1/BioLab-Workbench/actions/runs/47948458553), 4/4 jobs) aprovado; novo SHA requer CI próprio. Sem execução integral local nem validação física. Main observada sem proteção; não avançar gates F00.
 
 Lote de coerência gráfica (#9): rejeição de instâncias PNP e endereços PCI repetidos, validação do identificador PNP antes de extrair IDs e propagação de falhas VRAM para o estado gráfico. Cinco novos testes e adaptação de uma fixture para instâncias distintas. CI anterior `5ef5879` ([47951408489](https://github.com/croquete1/BioLab-Workbench/actions/runs/47951408489), 4/4 jobs) aprovado; novo SHA requer CI próprio. Sem suite integral local ou validação física. Main observada sem proteção; manter gates F00.
+
+Lote F01.1 — 2026-12-08: registadas as árvores de raiz e blobs dos onze documentos principais de licença; seis candidatos com verificação documental adicional e lacunas de empacotamento explícitas. Corrigida a ligação flutuante de Biomni para o SHA fixado. O CI anterior da #12 `eee56c6` ([47951762484](https://github.com/croquete1/BioLab-Workbench/actions/runs/47951762484), 4/4 jobs) passou; o novo SHA requer validação própria. Nenhum código de terceiros, pacote, modelo ou dataset incorporado; não confundir inspeção de licenciamento com auditoria transitiva. Main inalterada, sem proteção reportada; nenhuma revisão submetida nas PRs #4/#12. Próximo passo crítico: proprietário confirma licença e responsáveis, configura regras da main e obtém revisão independente da #4.

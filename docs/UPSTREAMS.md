@@ -6,7 +6,7 @@ Verificação documental em 2026-12-07; sem instalação, build ou execução. O
 |---|---|---|---|
 | [DrugClaw](https://github.com/DrugClaw/DrugClaw) | Apache-2.0 | Runtime Rust candidato, não fork automático | build Windows/Linux, isolamento, comparação custo/benefício |
 | [ToolUniverse](https://github.com/mims-harvard/ToolUniverse) | Apache-2.0 | MCP/SDK seletivo | ferramentas permitidas, serviços externos e custos |
-| [Biomni](https://github.com/snap-stanford/Biomni) | Apache-2.0 | avaliação de agentes e benchmarks | execução isolada, [licenças dos dados](https://github.com/snap-stanford/Biomni/blob/main/license_info.md) |
+| [Biomni](https://github.com/snap-stanford/Biomni) | Apache-2.0 | avaliação de agentes e benchmarks | execução isolada, [licenças dos dados](https://github.com/snap-stanford/Biomni/blob/77488682d7f687486742a19f5177a1ea37cfb698/license_info.md) |
 | [DeepMol](https://github.com/BioSystemsUM/DeepMol) | BSD-2-Clause | análise computacional e benchmarks | dependências, licenças dos datasets, reprodução |
 | [Mol*](https://github.com/molstar/molstar) | MIT | visualização 3D | desempenho e trajetórias públicas |
 | [RDKit](https://github.com/rdkit/rdkit) | A confirmar no SHA | química computacional | dependências e formatos |
@@ -65,3 +65,25 @@ Os restantes seis candidatos têm fotografia de proveniência documental, mas n�
 A hipótese preferencial de engenharia continua a ser um núcleo próprio mínimo, sem importar runtime de terceiros. O protótipo Rust atual valida exclusivamente metadados; não decide a F01.3, não substitui a avaliação de segurança nem autoriza qualquer integração científica. F01.1–F01.3 permanecem abertas.
 
 Regra de apresentação da fotografia: o documento tem formato Markdown restrito, sem HTML bruto nem blocos delimitados de código. A tabela deve ser contínua, precedida de linha vazia e terminar antes de um cabeçalho Markdown válido; referências invisíveis ou linhas soltas não contam como inventário. A verificação continua estritamente documental.
+
+## Verificação adicional de licenciamento — 2026-12-08
+
+Foram consultadas as árvores de raiz dos onze commits fixados e os documentos principais de licença dos seis candidatos ainda sem inspeção adicional neste registo. A ausência de um NOTICE autónomo na raiz não prova a sua inexistência em subdiretórios ou dependências. Os identificadores abaixo são blobs Git observados, não hashes SHA-256 de distribuição. Nenhum pacote, peso ou dataset foi descarregado, instalado ou executado.
+
+| Candidato | Documento principal — blob Git | Observação documental |
+|---|---|---|
+| DrugClaw | `b21f1ce9050ab1ffa5a5e6d18a6ba7fa9381a121` | LICENSE observado na árvore de raiz. |
+| ToolUniverse | `7a25c9590b413d27ec5022c0db3ac7fc78b6a84d` | LICENSE observado na árvore de raiz. |
+| Biomni | `261eeb9e9f8b2b4b0d119366dda99c6fd7d35c64` | LICENSE e [license_info.md](https://github.com/snap-stanford/Biomni/blob/77488682d7f687486742a19f5177a1ea37cfb698/license_info.md) observados; este último tem blob `a1854628db667ac59485478a023c1b10f3add80f`; conteúdo e direitos dos dados ainda por rever. |
+| DeepMol | `592b31d63342831ccba9198579166886b05d56a1` | LICENSE observado na árvore de raiz. |
+| Mol* | `28cd5a5a9fa4ddcf561eaab15bfcd47b0d0b71cc` | LICENSE observado na árvore de raiz. |
+| RDKit | `a44b4f5514d036de96f06f3cded34f634fd14cde` | BSD-3-Clause: preservar avisos, condições e exclusões de garantia; sem endosso implícito. O setup.cfg da raiz contém configuração de formatação, não um inventário de dependências. |
+| GROMACS | `58af0d3787aec7d6f8d833535d64879156e7ec23` | COPYING contém LGPL-2.1; rever obrigações por componente antes de distribuir. CMakeLists.txt identificado, não inspecionado. |
+| OpenMM | `e87905a0f3a46cc8a3c3b2cd0cba6405b5ae5516` | Documento de licenças em docs-source/licenses: licenças distintas por componente e bibliotecas incorporadas. Não atribuir uma licença única à distribuição. CMakeLists.txt identificado, não inspecionado. |
+| AutoDock Vina (forlilab) | `d645695673349e3947e8e5ae42332d0ac3164cd7` | Texto Apache-2.0; confirmar avisos e dependências da distribuição concreta. Não foi identificado manifesto de empacotamento na raiz pelos nomes pesquisados. |
+| MedGemma (código) | `d645695673349e3947e8e5ae42332d0ac3164cd7` | Texto Apache-2.0 do código; não concede automaticamente direitos sobre pesos. Não foi identificado manifesto de empacotamento na raiz pelos nomes pesquisados. |
+| TDC (código) | `2a7316d89723c9117c73eba2686db20bbc752968` | MIT do código; preservar avisos. requirements.txt, setup.py e setup.cfg observados na raiz; dependências não auditadas. Direitos de datasets separados. |
+
+Nos onze commits não foi observado um ficheiro NOTICE ou COPYRIGHT autónomo na raiz com esses nomes. A pesquisa foi não recursiva. Os seis candidatos adicionais não passam a contar como manifestos de dependências inspecionados: o levantamento identifica documentos e lacunas, não resolve licenças transitivas, vulnerabilidades, compatibilidade ou instalação. Os cinco manifestos anteriormente inspecionados mantêm essa classificação.
+
+**Decisão de aceitação:** manter F01.1 aberta. Antes de qualquer incorporação, exigir identificação dos componentes realmente selecionados, avisos aplicáveis, inventário transitivo e revisão de direitos e segurança. Não autorizar execução por esta fotografia documental.
