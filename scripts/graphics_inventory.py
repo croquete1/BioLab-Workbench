@@ -117,7 +117,14 @@ def windows_displays():
 def linux_vram(device, root):
     """Lê apenas o contador sysfs do amdgpu; não estima VRAM de outros dispositivos."""
     address = device.get('pci_address')
-    if device.get('vendor_id') != '0x1002' or device.get('driver') != 'amdgpu':
+    if device.get('vendor_id') != '0x1002':
+        return {'vram_status': 'unsupported', 'vram_total_bytes': None}
+    driver = device.get('driver')
+    # Sem identificação do driver não se pode concluir que o contador é
+    # incompatível. Não tentar lê-lo até o amdgpu estar identificado.
+    if driver is None:
+        return {'vram_status': 'unavailable', 'vram_total_bytes': None}
+    if driver != 'amdgpu':
         return {'vram_status': 'unsupported', 'vram_total_bytes': None}
     # Validar também o intervalo do dispositivo antes de construir o caminho sysfs.
     if not isinstance(address, str) or not re.fullmatch(r'[0-9a-f]{4}:[0-9a-f]{2}:[01][0-9a-f]\.[0-7]', address):
