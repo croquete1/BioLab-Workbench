@@ -48,13 +48,29 @@ cmd /c "python scripts\metadata_report.py < entrada-a2.json > relatorio-a2.json"
 
 Confirmar código de saída 0; não consumir ficheiros vazios ou parciais. Remover apenas os dois ficheiros descartáveis criados para este exemplo quando já não forem necessários. Não os publicar no Git.
 
+## Exportação HTML local
+
+O mesmo envelope validado também pode ser convertido num relatório HTML autónomo, sem servidor, JavaScript, recursos externos ou execução de tarefas:
+
+```sh
+python scripts/metadata_report.py --format html < entrada-a2.json > relatorio-a2.html
+```
+
+Em PowerShell, usar `cmd /c "python scripts\metadata_report.py --format html < entrada-a2.json > relatorio-a2.html"`. Confirmar código de saída 0 antes de abrir o HTML no navegador. Guardar o relatório apenas num local escolhido pelo operador; remover o ficheiro descartável próprio quando deixar de ser necessário.
+
+O HTML apresenta as referências pela ordem de origem, as diferenças ordenadas, ambos os digests e ausências explícitas, o resumo filtrado do inventário e as limitações. Inclui navegação interna, regiões nomeadas e tabela de diferenças deslocável por teclado em ecrãs estreitos. Não contém estados de experiências fictícios: representa apenas o envelope declarado. Não prova autenticidade, conteúdo, revisão ou capacidade de cálculo. A opção `--format json` é equivalente à invocação sem opção; a demonstração portátil A1 não é alterada.
+
 ## Saída e limites
 
 A saída inclui `schema_version`, as duas descrições validadas, `inventory_summary` com o texto do consumidor existente, e os indicadores `content_verified`, `review_verified` e `compute_capabilities_verified` sempre falsos. Preserva ordem das listas, digests, ausência explícita, unidades e estados desconhecidos. Campos não consumidos do inventário, como nomes de dispositivo, não são republicados. As referências canónicas são incluídas; não usar identificadores que revelem informação privada.
 
-JSON determinístico para a mesma entrada, UTF-8, chaves ordenadas; código 2 e stdout vazio para entrada inválida, código 1 para falha operacional de leitura/escrita, código 0 após flush. A escrita interrompida pode deixar bytes parciais. Não é verificação criptográfica de conteúdo, avaliação de hardware, autorização, contrato de adaptador executável ou prova científica.
+JSON e HTML determinísticos para a mesma entrada, UTF-8, chaves ordenadas; código 2 e stdout vazio para entrada inválida, código 1 para falha operacional de leitura/escrita, código 0 após flush. A escrita interrompida pode deixar bytes parciais. Não é verificação criptográfica de conteúdo, avaliação de hardware, autorização, contrato de adaptador executável ou prova científica.
 
 ## Validação
+
+`python -m unittest discover -s tests -p test_metadata_html.py -v`
+
+A prova HTML inclui o limite de 256 referências/512 diferenças, rejeições, navegação estrutural e processo real, incluindo a cadeia Rust/Python no CI existente. Não equivale a revisão visual ou assistiva do novo relatório.
 
 `python -m unittest discover -s tests -p test_metadata_report.py -v`
 
