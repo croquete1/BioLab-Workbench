@@ -140,3 +140,26 @@ Cobertura: onze candidatos com inspeção inicial de manifestos, cinco no regist
 Consultado o documento [license_info.md do Biomni no commit fixado](https://github.com/snap-stanford/Biomni/blob/77488682d7f687486742a19f5177a1ea37cfb698/license_info.md), blob Git `a1854628db667ac59485478a023c1b10f3add80f`. O próprio projeto identifica recursos com condições não comerciais, licenciamento proprietário e necessidade de acordos separados para certas utilizações comerciais. Há também condições de atribuição e partilha sob a mesma licença. A licença Apache-2.0 do código não se estende automaticamente a esses recursos. O documento é uma descrição secundária, não substitui os termos oficiais de cada titular; não atribui direitos ao BioLab Workbench.
 
 **Decisão documental:** nenhum recurso de dados, peso ou componente de terceiro está selecionado ou autorizado por este lote. A ausência de direitos verificados implica exclusão de instalação, utilização e redistribuição; eventual seleção exige verificação das condições primárias, âmbito permitido e revisão aplicável. Nenhum recurso foi descarregado, instalado ou executado. Esta consulta não encerra a F01.1 e não autoriza smoke tests de upstreams.
+
+## Inventário de ficheiros de resolução — 2026-12-08
+
+Pesquisa de metadados (árvore Git recursiva dos onze commits fixados; todas as respostas com truncated=false). Foram contados blobs pelo nome final, sem distinguir maiúsculas de minúsculas, para Cargo.lock, package-lock.json, npm-shrinkwrap.json, pnpm-lock.yaml, yarn.lock, bun.lock/bun.lockb, poetry.lock, uv.lock, Pipfile.lock, pdm.lock, conda-lock e variantes YAML, pixi.lock, requirements.lock, composer.lock, Gemfile.lock e go.sum. Este filtro deteta apenas nomes convencionais; não prova inexistência de outros mecanismos de resolução, nem integridade, atualidade ou abrangência dos ficheiros.
+
+| Candidato | Entradas observadas | Âmbito documental |
+|---|---|---|
+| DrugClaw | 4 | Cargo.lock na raiz e três lockfiles em interfaces/subprojetos. |
+| ToolUniverse | 35 | Ficheiros de resolução em ambientes de subcomponentes; nenhum lock de raiz observado por este filtro. Não tratar como resolução do SDK completo. |
+| Biomni | 0 | Nenhuma correspondência pelo filtro. |
+| DeepMol | 0 | Nenhuma correspondência pelo filtro. |
+| Mol* | 2 | pnpm-lock.yaml na raiz e um em subdiretório. |
+| RDKit | 0 | Nenhuma correspondência pelo filtro. |
+| GROMACS | 0 | Nenhuma correspondência pelo filtro. |
+| OpenMM | 0 | Nenhuma correspondência pelo filtro. |
+| AutoDock Vina (forlilab) | 0 | Nenhuma correspondência pelo filtro. |
+| MedGemma (código) | 0 | Nenhuma correspondência pelo filtro; a inspeção anterior identificou requisitos com versões declaradas, que não foram contados. |
+| TDC (código) | 0 | Nenhuma correspondência pelo filtro. |
+| Total | 41 | Três candidatos com correspondências, oito sem correspondências. |
+
+Evidência dos dois lockfiles de raiz identificados: [DrugClaw Cargo.lock](https://github.com/DrugClaw/DrugClaw/blob/960a6e0e5935533099dcd1774f6d1280e7d59d55/Cargo.lock), blob Git `d6af600d715f596762ab10991d0925c9d769e30a`; [Mol* pnpm-lock.yaml](https://github.com/molstar/molstar/blob/a1748dced5c8643b5d4f22285d1543de0ba35408/pnpm-lock.yaml), blob Git `b635a6d231b4cbe5b87b84ca5c27cef92810af09`. Identificados por metadados, não lidos nem executados. Os caminhos e blobs referem-se aos commits da fotografia, não a versões flutuantes.
+
+**Conclusão de engenharia:** não equiparar um commit fixado à resolução transitiva de dependências. Um lockfile de subprojeto não cobre automaticamente o projeto inteiro, e a ausência de um nome convencional não prova instalação irreproduzível. Antes de aprovar qualquer componente, rever o âmbito selecionado, dependências diretas/transitivas, direitos e avisos, proveniência e riscos da distribuição efetiva. Não é uma SBOM, auditoria de vulnerabilidades ou validação de instalação. Sem seleção, instalação, downloads de recursos científicos ou execução. F01.1 permanece aberta.
