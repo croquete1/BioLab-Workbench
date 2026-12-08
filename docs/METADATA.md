@@ -48,6 +48,28 @@ cmd /c "python scripts\metadata_report.py < entrada-a2.json > relatorio-a2.json"
 
 Confirmar código de saída 0; não consumir ficheiros vazios ou parciais. Remover apenas os dois ficheiros descartáveis criados para este exemplo quando já não forem necessários. Não os publicar no Git.
 
+## Produzir as duas descrições numa só leitura
+
+Em alternativa aos comandos separados, `biolab-core describe-pair 1` recebe os dois manifestos TSV separados por uma linha `---` e devolve o objeto com `schema_version`, `references` e `comparison`. Os dois relatórios pertencem ao mesmo documento validado e preservam os contratos anteriores. Exemplo apenas com a fixture própria, depois de `cargo build --locked --offline`, em Linux:
+
+```sh
+target/debug/biolab-core describe-pair 1 < tests/fixtures/panel-comparison-v1.tsv > descricoes-a2.json
+```
+
+Em Windows cmd.exe, usar `target\debug\biolab-core.exe describe-pair 1 < tests\fixtures\panel-comparison-v1.tsv > descricoes-a2.json`. Confirmar código de saída 0. Para obter o envelope A2 sintético, em Python interativo:
+
+```python
+import json
+from pathlib import Path
+from scripts.demo_panel import fixture_inventory
+
+data = json.loads(Path("descricoes-a2.json").read_text(encoding="utf-8"))
+data["inventory"] = fixture_inventory()
+Path("entrada-a2.json").write_text(json.dumps(data), encoding="utf-8")
+```
+
+O consumidor A2 continua a validar ambos os relatórios, independentemente do produtor. Os testes integrais comparam bytes JSON e HTML do fluxo conjunto e separado. Eliminar apenas os ficheiros descartáveis criados para este exemplo. A descrição conjunta não recolhe inventário, inicia processos externos ou autoriza tarefas.
+
 ## Exportação HTML local
 
 O mesmo envelope validado também pode ser convertido num relatório HTML autónomo, sem servidor, JavaScript, recursos externos ou execução de tarefas:

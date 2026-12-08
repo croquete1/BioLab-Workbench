@@ -1,7 +1,7 @@
 //! Comparação de referências declaradas, sem verificar os conteúdos associados.
 
 use crate::manifest::{parse_manifest, ManifestError, MAX_MANIFEST_BYTES};
-use crate::SCHEMA_VERSION;
+use crate::{EvidenceReference, SCHEMA_VERSION};
 use std::collections::BTreeMap;
 use std::fmt;
 
@@ -84,26 +84,33 @@ pub struct ComparisonDetails {
     pub entries: Vec<ComparisonEntry>,
 }
 
-/// Uma classificação comum evita que os detalhes e as contagens divirjam.
-fn compare_with(
+fn parse_pair(
     version: &str,
     previous: &[u8],
     current: &[u8],
-    mut visit: impl FnMut(&str, ChangeState, Option<&str>, Option<&str>),
-) -> Result<Comparison, ComparisonError> {
+) -> Result<(Vec<EvidenceReference>, Vec<EvidenceReference>), ComparisonError> {
     if version != SCHEMA_VERSION {
         return Err(ComparisonError::UnsupportedVersion);
     }
     let previous = parse_manifest(version, previous).map_err(ComparisonError::Previous)?;
     let current = parse_manifest(version, current).map_err(ComparisonError::Current)?;
 
-    // Validar os dois manifestos antes de publicar qualquer entrada ao consumidor.
+    Ok((previous, current))
+}
+
+/// Uma classificação comum evita que os detalhes e as contagens divirjam.
+fn compare_validated(
+    previous: &[EvidenceReference],
+    current: &[EvidenceReference],
+    mut visit: impl FnMut(&str, ChangeState, Option<&str>, Option<&str>),
+) -> Comparison {
+    // Ambos os lados foram validados integralmente antes de visitar entradas.
     let mut previous: BTreeMap<_, _> = previous
         .iter()
         .map(|reference| (reference.identifier(), reference.sha256()))
         .collect();
     let mut result = Comparison::default();
-    for reference in &current {
+    for reference in current {
         let old = previous.remove(reference.identifier());
         let new = reference.sha256();
         let state = match old {
@@ -127,7 +134,7 @@ fn compare_with(
     for (identifier, digest) in previous {
         visit(identifier, ChangeState::Removed, Some(digest), None);
     }
-    Ok(result)
+    result
 }
 
 /// Compara dois manifestos integralmente validados, sem depender da ordem das linhas.
@@ -136,7 +143,8 @@ pub fn compare_manifests(
     previous: &[u8],
     current: &[u8],
 ) -> Result<Comparison, ComparisonError> {
-    compare_with(version, previous, current, |_, _, _, _| {})
+    let (previous, current) = parse_pair(version, previous, current)?;
+    Ok(compare_validated(&previous, &current, |_, _, _, _| {}))
 }
 
 /// Devolve uma entrada por identidade, em ordem canónica, com ambos os digests.
@@ -145,18 +153,26 @@ pub fn describe_comparison(
     previous: &[u8],
     current: &[u8],
 ) -> Result<ComparisonDetails, ComparisonError> {
+    let (previous, current) = parse_pair(version, previous, current)?;
+    Ok(describe_validated(&previous, &current))
+}
+
+fn describe_validated(
+    previous: &[EvidenceReference],
+    current: &[EvidenceReference],
+) -> ComparisonDetails {
     let mut entries = Vec::new();
-    let counts = compare_with(version, previous, current, |identifier, state, old, new| {
+    let counts = compare_validated(previous, current, |identifier, state, old, new| {
         entries.push(ComparisonEntry {
             identifier: identifier.to_owned(),
             state,
             previous_sha256: old.map(str::to_owned),
             current_sha256: new.map(str::to_owned),
         });
-    })?;
+    });
     // A ordem de entrada não deve alterar a representação das diferenças.
     entries.sort_by(|left, right| left.identifier.cmp(&right.identifier));
-    Ok(ComparisonDetails { counts, entries })
+    ComparisonDetails { counts, entries }
 }
 
 fn split_document<'a>(
@@ -199,6 +215,23 @@ pub fn describe_document(
 ) -> Result<ComparisonDetails, ComparisonError> {
     let (previous, current) = split_document(version, input)?;
     describe_comparison(version, previous, current)
+}
+
+/// Duas descrições da mesma leitura validada, mantendo a ordem do lado atual.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ManifestPairDetails {
+    pub current: Vec<EvidenceReference>,
+    pub comparison: ComparisonDetails,
+}
+
+pub fn describe_pair(version: &str, input: &[u8]) -> Result<ManifestPairDetails, ComparisonError> {
+    let (previous, current) = split_document(version, input)?;
+    let (previous, current) = parse_pair(version, previous, current)?;
+    let comparison = describe_validated(&previous, &current);
+    Ok(ManifestPairDetails {
+        current,
+        comparison,
+    })
 }
 
 #[cfg(test)]

@@ -58,6 +58,21 @@ class MetadataEndToEndTests(unittest.TestCase):
         self.assertEqual(json.loads(result.stdout), expected)
         self.assertEqual(result.stdout, self.consume(data).stdout)
 
+    def test_combined_producer_matches_existing_json_and_html(self):
+        combined = self.producer('describe-pair', self.pair)
+        self.assertEqual(set(combined), {'schema_version', 'references', 'comparison'})
+        combined['inventory'] = demo_panel.fixture_inventory()
+        separate = self.envelope()
+        self.assertEqual(combined, separate)
+        for output_format in ('json', 'html'):
+            command = [sys.executable, '-m', 'scripts.metadata_report', '--format', output_format]
+            left = run(command, json.dumps(combined).encode('utf-8'))
+            right = run(command, json.dumps(separate).encode('utf-8'))
+            self.assertEqual(left.returncode, 0, left.stderr)
+            self.assertEqual(right.returncode, 0, right.stderr)
+            self.assertEqual(left.stdout, right.stdout)
+            self.assertEqual(left.stderr, b'')
+
     def test_real_producers_generate_the_readable_report(self):
         data = self.envelope()
         command = [sys.executable, '-m', 'scripts.metadata_report', '--format', 'html']

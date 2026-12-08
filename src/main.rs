@@ -1,7 +1,9 @@
 //! CLI local: valida metadados e distingue erros de entrada de falhas de I/O.
 #![forbid(unsafe_code)]
 
-use biolab_core::comparison::{compare_document, describe_document, MAX_COMPARISON_BYTES};
+use biolab_core::comparison::{
+    compare_document, describe_document, describe_pair, ComparisonDetails, MAX_COMPARISON_BYTES,
+};
 use biolab_core::manifest::{parse_manifest, MAX_MANIFEST_BYTES};
 use biolab_core::{EvidenceReference, SCHEMA_VERSION};
 use std::env;
@@ -9,7 +11,7 @@ use std::ffi::OsString;
 use std::io::{self, Read, Write};
 use std::process::ExitCode;
 
-const USAGE: &str = "Utilização: biolab-core check-reference <versão> <identificador> <sha256>\n       biolab-core check-manifest <versão> (TSV em stdin)\n       biolab-core describe-manifest <versão> (TSV em stdin)\n       biolab-core compare-manifests <versão> (dois TSV separados por --- em stdin)\n       biolab-core describe-comparison <versão> (mesmo transporte de comparação)";
+const USAGE: &str = "Utilização: biolab-core check-reference <versão> <identificador> <sha256>\n       biolab-core check-manifest <versão> (TSV em stdin)\n       biolab-core describe-manifest <versão> (TSV em stdin)\n       biolab-core compare-manifests <versão> (dois TSV separados por --- em stdin)\n       biolab-core describe-comparison <versão> (mesmo transporte de comparação)\n       biolab-core describe-pair <versão> (mesmo transporte de comparação)";
 
 #[derive(Debug)]
 enum CliError {
@@ -31,6 +33,55 @@ fn read_bounded(input: &mut impl Read, limit: usize) -> Result<Vec<u8>, CliError
     Ok(bytes)
 }
 
+fn comparison_json(report: &ComparisonDetails) -> String {
+    // Os valores foram validados como ASCII canónico; null distingue ausência.
+    let json_digest = |digest: Option<&str>| match digest {
+        Some(value) => format!(r#""{value}""#),
+        None => "null".to_owned(),
+    };
+    let entries = report
+        .entries
+        .iter()
+        .map(|entry| {
+            format!(
+                r#"{{"identifier":"{}","state":"{}","previous_sha256":{},"current_sha256":{}}}"#,
+                entry.identifier,
+                entry.state.as_str(),
+                json_digest(entry.previous_sha256.as_deref()),
+                json_digest(entry.current_sha256.as_deref())
+            )
+        })
+        .collect::<Vec<_>>()
+        .join(",");
+    let counts = report.counts;
+    format!(
+        "{{\"schema_version\":1,\"format_valid\":true,\"added\":{},\"removed\":{},\"changed\":{},\"unchanged\":{},\"entries\":[{}],\"content_verified\":false,\"review_verified\":false}}",
+        counts.added, counts.removed, counts.changed, counts.unchanged, entries
+    )
+}
+
+fn manifest_json(references: &[EvidenceReference]) -> String {
+    // O parser garante identificadores e digests ASCII canónicos, sem
+    // caracteres que exijam escape JSON. Não serializar entradas brutas.
+    // A ordem original permite apresentar a mesma sequência ao operador.
+    let entries = references
+        .iter()
+        .map(|reference| {
+            format!(
+                r#"{{"identifier":"{}","sha256":"{}"}}"#,
+                reference.identifier(),
+                reference.sha256()
+            )
+        })
+        .collect::<Vec<_>>()
+        .join(",");
+    format!(
+        "{{\"schema_version\":1,\"format_valid\":true,\"reference_count\":{},\"references\":[{}],\"content_verified\":false,\"review_verified\":false}}",
+        references.len(),
+        entries
+    )
+}
+
 fn response(
     mut args: impl Iterator<Item = OsString>,
     input: &mut impl Read,
@@ -44,6 +95,7 @@ fn response(
         || command == "describe-manifest"
         || command == "compare-manifests"
         || command == "describe-comparison"
+        || command == "describe-pair"
     {
         let version = args.next().ok_or_else(|| invalid(USAGE))?;
         if args.next().is_some() {
@@ -58,34 +110,22 @@ fn response(
             return Err(invalid("versão de contrato não suportada"));
         }
 
+        if command == "describe-pair" {
+            let bytes = read_bounded(input, MAX_COMPARISON_BYTES)?;
+            let pair =
+                describe_pair(version, &bytes).map_err(|error| invalid(error.to_string()))?;
+            return Ok(format!(
+                r#"{{"schema_version":1,"references":{},"comparison":{}}}"#,
+                manifest_json(&pair.current),
+                comparison_json(&pair.comparison)
+            ));
+        }
+
         if command == "describe-comparison" {
             let bytes = read_bounded(input, MAX_COMPARISON_BYTES)?;
             let report =
                 describe_document(version, &bytes).map_err(|error| invalid(error.to_string()))?;
-            // Os valores foram validados como ASCII canónico; null distingue ausência.
-            let json_digest = |digest: Option<&str>| match digest {
-                Some(value) => format!(r#""{value}""#),
-                None => "null".to_owned(),
-            };
-            let entries = report
-                .entries
-                .iter()
-                .map(|entry| {
-                    format!(
-                        r#"{{"identifier":"{}","state":"{}","previous_sha256":{},"current_sha256":{}}}"#,
-                        entry.identifier,
-                        entry.state.as_str(),
-                        json_digest(entry.previous_sha256.as_deref()),
-                        json_digest(entry.current_sha256.as_deref())
-                    )
-                })
-                .collect::<Vec<_>>()
-                .join(",");
-            let counts = report.counts;
-            return Ok(format!(
-                "{{\"schema_version\":1,\"format_valid\":true,\"added\":{},\"removed\":{},\"changed\":{},\"unchanged\":{},\"entries\":[{}],\"content_verified\":false,\"review_verified\":false}}",
-                counts.added, counts.removed, counts.changed, counts.unchanged, entries
-            ));
+            return Ok(comparison_json(&report));
         }
 
         if command == "compare-manifests" {
@@ -102,25 +142,7 @@ fn response(
         let references =
             parse_manifest(version, &bytes).map_err(|error| invalid(error.to_string()))?;
         if command == "describe-manifest" {
-            // O parser garante identificadores e digests ASCII canónicos, sem
-            // caracteres que exijam escape JSON. Não serializar entradas brutas.
-            // A ordem original permite apresentar a mesma sequência ao operador.
-            let entries = references
-                .iter()
-                .map(|reference| {
-                    format!(
-                        r#"{{"identifier":"{}","sha256":"{}"}}"#,
-                        reference.identifier(),
-                        reference.sha256()
-                    )
-                })
-                .collect::<Vec<_>>()
-                .join(",");
-            return Ok(format!(
-                "{{\"schema_version\":1,\"format_valid\":true,\"reference_count\":{},\"references\":[{}],\"content_verified\":false,\"review_verified\":false}}",
-                references.len(),
-                entries
-            ));
+            return Ok(manifest_json(&references));
         }
         return Ok(format!(
             "{{\"schema_version\":1,\"format_valid\":true,\"reference_count\":{},\"content_verified\":false,\"review_verified\":false}}",
@@ -266,6 +288,7 @@ mod tests {
             ("describe-manifest", manifest.as_bytes()),
             ("compare-manifests", comparison.as_bytes()),
             ("describe-comparison", comparison.as_bytes()),
+            ("describe-pair", comparison.as_bytes()),
         ] {
             // Mesmo um prefixo integralmente válido não substitui EOF confirmado.
             let mut output = Vec::new();
@@ -291,6 +314,8 @@ mod tests {
             vec!["compare-manifests", "1", "extra"],
             vec!["describe-comparison", "1", "extra"],
             vec!["describe-comparison", "2"],
+            vec!["describe-pair", "2"],
+            vec!["describe-pair", "1", "extra"],
             vec!["check-reference", "1", "id"],
         ] {
             let mut output = Vec::new();
@@ -339,16 +364,18 @@ mod tests {
     #[test]
     fn comparison_description_output_failure_never_reports_success() {
         let input = format!("fixture\t{DIGEST}\n---\nfixture\t{DIGEST}");
-        for fail_on_flush in [false, true] {
-            let mut errors = Vec::new();
-            let code = run(
-                args(&["describe-comparison", "1"]),
-                &mut input.as_bytes(),
-                &mut FailingWriter { fail_on_flush },
-                &mut errors,
-            );
-            assert_eq!(code, 1);
-            assert!(!errors.is_empty());
+        for command in ["describe-comparison", "describe-pair"] {
+            for fail_on_flush in [false, true] {
+                let mut errors = Vec::new();
+                let code = run(
+                    args(&[command, "1"]),
+                    &mut input.as_bytes(),
+                    &mut FailingWriter { fail_on_flush },
+                    &mut errors,
+                );
+                assert_eq!(code, 1);
+                assert!(!errors.is_empty());
+            }
         }
     }
 
