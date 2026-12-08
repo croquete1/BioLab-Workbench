@@ -63,6 +63,10 @@ CI do primeiro SHA do lote `ba7a3ac` ([48054694787](https://github.com/croquete1
 | Isolamento, consentimento e quotas | Não demonstrados | Não implementados no protótipo; nenhum comando de execução de adaptadores |
 | Contrato de integração | Não demonstrado | Apenas referências, manifestos e comparação v1; contrato de adaptador por aprovar e testar |
 
+### Evidência complementar de resolução (2026-12-08)
+
+A leitura estática dos lockfiles de raiz acrescenta uma medida de dimensão declarada, não uma comparação de execução: DrugClaw tem 595 blocos de pacote (587 com origem no registo e checksum declarado; oito sem source); o lockfile do protótipo na base `e638bd048` tem apenas biolab-core. Ver blobs e limites em [UPSTREAMS.md](UPSTREAMS.md#conteúdo-e-âmbito-dos-lockfiles--2026-12-08). O conjunto de dependências realmente ativo, as obrigações de licença e o custo de manutenção permanecem por medir. Esta evidência não altera a preferência provisória nem aprova a arquitetura.
+
 ### Preferência provisória
 
 Recomenda-se manter o núcleo mínimo como candidata de referência, sem adotar agora o runtime integral. A evidência disponível favorece uma fronteira de software estreita, mas é insuficiente para afirmar melhor desempenho, menor custo total de manutenção ou equivalência funcional. Reutilização seletiva pode voltar a ser considerada se houver necessidade demonstrada, direitos confirmados e revisão independente. Nenhuma alternativa recebe autorização de execução científica por esta proposta.
