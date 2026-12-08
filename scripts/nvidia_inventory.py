@@ -1,15 +1,16 @@
 """Consulta opcional de inventário NVIDIA, sem iniciar cargas de cálculo."""
 import argparse
 import csv
-import json
 from pathlib import Path
 import platform
 import re
 import subprocess
 
 if __package__:
+    from .cli_exit import exit_cli, write_inventory_json
     from .probe_capture import capture_probe
 else:
+    from cli_exit import exit_cli, write_inventory_json
     from probe_capture import capture_probe
 
 MAX_OUTPUT = 65536
@@ -105,8 +106,8 @@ def inventory():
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.parse_args()
-    print(json.dumps(inventory(), indent=2, sort_keys=True))
+    return write_inventory_json(inventory())
 
 
 if __name__ == '__main__':
-    main()
+    exit_cli(main())
