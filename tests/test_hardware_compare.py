@@ -4,6 +4,7 @@ import json
 from pathlib import Path
 import subprocess
 import sys
+import tempfile
 import unittest
 
 from scripts import demo_panel, hardware_compare
@@ -100,6 +101,71 @@ class HardwareCompareTests(unittest.TestCase):
                         b' ' * (hardware_compare.MAX_ENVELOPE + 1)):
             with self.assertRaises(ValueError):
                 hardware_compare.parse_comparison(payload)
+
+    def test_saved_files_match_envelope_without_reading_stdin(self):
+        data = envelope()
+        data['current']['memory']['total_bytes'] = 32 * 1024 ** 3
+        previous = encode(data['previous'])
+        current = encode(data['current'])
+        expected = hardware_compare.parse_comparison(encode(data))
+        self.assertEqual(hardware_compare.parse_comparison(
+            previous, current_payload=current), expected)
+        with tempfile.TemporaryDirectory() as directory:
+            first = Path(directory) / 'anterior — memória.json'
+            second = Path(directory) / 'atual — memória.json'
+            first.write_bytes(previous)
+            second.write_bytes(current)
+            for args in ([str(ROOT / 'scripts/hardware_compare.py')],
+                         ['-m', 'scripts.hardware_compare']):
+                # Entrada inválida em stdin não deve afetar o modo de dois ficheiros.
+                result = subprocess.run(
+                    [sys.executable, *args, '--previous', str(first),
+                     '--current', str(second)], input=b'invalid', cwd=ROOT,
+                    capture_output=True, timeout=15)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual(result.stdout, expected)
+                self.assertEqual(result.stderr, b'')
+
+    def test_saved_input_limit_and_invalid_documents(self):
+        data = envelope()
+        previous, current = encode(data['previous']), encode(data['current'])
+        padded = current + b' ' * (hardware_compare.MAX_ENVELOPE - len(previous) - len(current))
+        self.assertEqual(hardware_compare.parse_comparison(previous, current_payload=padded),
+                         hardware_compare.parse_comparison(encode(data)))
+        for first, second in (
+                (previous, padded + b' '), (previous, b'{}'),
+                (b'{}', current), (previous, b'{"a":1,"a":2}'),
+                (b'{"a":NaN}', current), (encode(data), current), (previous, b'\xff')):
+            with self.subTest(lengths=(len(first), len(second))), self.assertRaises(ValueError):
+                hardware_compare.parse_comparison(first, current_payload=second)
+
+    def test_saved_file_failures_and_incomplete_arguments(self):
+        data = envelope()
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            valid = root / 'valid.json'
+            valid.write_bytes(encode(data['previous']))
+            invalid = root / 'invalid.json'
+            invalid.write_bytes(b'{}')
+            oversized = root / 'oversized.json'
+            oversized.write_bytes(b' ' * (hardware_compare.MAX_ENVELOPE + 1))
+            for options, code in (
+                    (['--previous', str(valid)], 2),
+                    (['--current', str(valid)], 2),
+                    (['--previous', str(root / 'missing'), '--current', str(valid)], 1),
+                    (['--previous', str(valid), '--current', str(root / 'missing')], 1),
+                    (['--previous', str(root), '--current', str(valid)], 2),
+                    (['--previous', str(valid), '--current', str(root)], 2),
+                    (['--previous', str(invalid), '--current', str(valid)], 2),
+                    (['--previous', str(valid), '--current', str(invalid)], 2),
+                    (['--previous', str(oversized), '--current', str(valid)], 2),
+                    (['--previous', str(valid), '--current', str(oversized)], 2)):
+                with self.subTest(options=options):
+                    result = subprocess.run(
+                        [sys.executable, '-m', 'scripts.hardware_compare', *options],
+                        cwd=ROOT, input=b'', capture_output=True, timeout=15)
+                    self.assertEqual(result.returncode, code, result.stderr)
+                    self.assertEqual(result.stdout, b'')
 
     def test_process_direct_module_and_failure(self):
         data = envelope()
