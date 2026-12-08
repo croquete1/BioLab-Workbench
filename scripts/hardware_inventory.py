@@ -27,7 +27,7 @@ MAX_DISPLAY_DEVICES = 256
 
 def read_bounded_ascii(path, limit):
     """Limita a leitura antes de normalizar ou interpretar valores do kernel."""
-    with path.open('r', encoding='ascii') as stream:
+    with path.open('r', encoding='ascii', newline='') as stream:
         text = stream.read(limit + 1)
     if len(text) > limit:
         raise ValueError('resposta de inventário demasiado extensa')
@@ -37,10 +37,17 @@ def read_bounded_ascii(path, limit):
 def parse_meminfo(text):
     if len(text) > MAX_MEMINFO_TEXT:
         raise ValueError('inventário de memória demasiado extenso')
+    # Só LF/CRLF são separadores válidos; splitlines() também aceita controlos.
+    text = text.replace('\r\n', '\n')
+    if re.search(r'[^\x20-\x7e\t\n]', text):
+        raise ValueError('separador ou carácter de memória inválido')
     values = {}
-    for line in text.splitlines():
+    for line in text.split('\n'):
         key, separator, raw = line.partition(':')
         if key not in ('MemTotal', 'MemAvailable'):
+            # Um campo conhecido com separador ou espaços inválidos não é ausência.
+            if re.match(r'[ \t]*(?:MemTotal|MemAvailable)(?=[: \t]|$)', line):
+                raise ValueError('campo de memória malformado')
             continue
         match = re.fullmatch(r'[ \t]+([0-9]{1,20}) kB[ \t]*', raw)
         if not separator or not match or key in values:
@@ -173,6 +180,10 @@ def cpu_inventory():
             pass
         if usable is not None:
             source = 'os.sched_getaffinity'
+    # As consultas não são atómicas. Uma contagem utilizável superior à total
+    # não permite identificar qual das duas observações ficou desatualizada.
+    if logical is not None and usable is not None and usable > logical:
+        logical = usable = source = None
     return {'logical_count': logical, 'process_logical_count': usable,
             'process_count_source': source}
 
