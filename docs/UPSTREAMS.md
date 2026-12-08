@@ -76,7 +76,7 @@ Foram consultadas as árvores de raiz dos onze commits fixados e os documentos p
 |---|---|---|
 | DrugClaw | `b21f1ce9050ab1ffa5a5e6d18a6ba7fa9381a121` | Texto Apache-2.0 consultado; preservar avisos e condições de redistribuição aplicáveis. |
 | ToolUniverse | `7a25c9590b413d27ec5022c0db3ac7fc78b6a84d` | Texto Apache-2.0 consultado; confirmar avisos dos componentes selecionados. |
-| Biomni | `261eeb9e9f8b2b4b0d119366dda99c6fd7d35c64` | Texto Apache-2.0 consultado; [license_info.md](https://github.com/snap-stanford/Biomni/blob/77488682d7f687486742a19f5177a1ea37cfb698/license_info.md) identificado; tem blob `a1854628db667ac59485478a023c1b10f3add80f`; conteúdo e direitos dos dados ainda por rever. |
+| Biomni | `261eeb9e9f8b2b4b0d119366dda99c6fd7d35c64` | Texto Apache-2.0 consultado; [license_info.md](https://github.com/snap-stanford/Biomni/blob/77488682d7f687486742a19f5177a1ea37cfb698/license_info.md) identificado; tem blob `a1854628db667ac59485478a023c1b10f3add80f`; documento consultado posteriormente (ver revisão de direitos de dados); direitos concretos ainda por verificar. |
 | DeepMol | `592b31d63342831ccba9198579166886b05d56a1` | Texto BSD-2-Clause consultado; preservar avisos, condições e exclusões de garantia. |
 | Mol* | `28cd5a5a9fa4ddcf561eaab15bfcd47b0d0b71cc` | Texto MIT consultado; preservar avisos de copyright e licença. |
 | RDKit | `a44b4f5514d036de96f06f3cded34f634fd14cde` | BSD-3-Clause: preservar avisos, condições e exclusões de garantia; sem endosso implícito. O setup.cfg da raiz contém configuração de formatação, não um inventário de dependências. |
@@ -100,7 +100,7 @@ Consulta da árvore Git recursiva de cada um dos onze commits da fotografia. Tod
 |---|---|---|
 | DrugClaw | 1 | Documento principal; sem outros nomes correspondentes. |
 | ToolUniverse | 8 | Documentação, traduções e três avisos em fixtures; não redistribuir fixtures por inferência da licença do código. |
-| Biomni | 2 | Documento principal e license_info.md; direitos dos recursos continuam por rever. |
+| Biomni | 2 | Documento principal e license_info.md consultados; direitos concretos dos recursos continuam por verificar. |
 | DeepMol | 1 | Documento principal; sem outros nomes correspondentes. |
 | Mol* | 79 | Todos os 79 caminhos devolvem o mesmo blob do documento principal; inclui aplicações, exemplos e distribuição. Não implica licença uniforme das dependências. |
 | RDKit | 3 | Dois documentos adicionais de componentes; um aviso de demonstração Qt consultado, com condições próprias de atribuição. |
@@ -133,3 +133,10 @@ Consulta estática dos seis candidatos que ainda não tinham inspeção de manif
 | TDC (código) | [setup.py](https://github.com/mims-harvard/TDC/blob/c310c35f27e3f506411018ac43d97b8ba23ca652/setup.py), `ae4261eef27d155cfb9d85b210c53618b913a7f1`; [requirements.txt](https://github.com/mims-harvard/TDC/blob/c310c35f27e3f506411018ac43d97b8ba23ca652/requirements.txt), `b0001814332a4ae17b7d1fe6d04b0d62b5204f8f` | O script lê requisitos com intervalos de versões; a resolução depende do ambiente e do índice. Direitos dos dados permanecem independentes. |
 
 Cobertura: onze candidatos com inspeção inicial de manifestos, cinco no registo anterior e seis neste lote. Inspeção parcial de ficheiros declarativos e scripts de empacotamento, não inventário transitivo. Não foram avaliadas todas as opções condicionais nem os ficheiros aninhados. F01.1 permanece aberta: seleção de componentes, revisão de segurança, direitos e resolução das dependências requerem aceitação humana antes de qualquer incorporação.
+
+
+## Revisão de direitos de dados — 2026-12-08
+
+Consultado o documento [license_info.md do Biomni no commit fixado](https://github.com/snap-stanford/Biomni/blob/77488682d7f687486742a19f5177a1ea37cfb698/license_info.md), blob Git `a1854628db667ac59485478a023c1b10f3add80f`. O próprio projeto identifica recursos com condições não comerciais, licenciamento proprietário e necessidade de acordos separados para certas utilizações comerciais. Há também condições de atribuição e partilha sob a mesma licença. A licença Apache-2.0 do código não se estende automaticamente a esses recursos. O documento é uma descrição secundária, não substitui os termos oficiais de cada titular; não atribui direitos ao BioLab Workbench.
+
+**Decisão documental:** nenhum recurso de dados, peso ou componente de terceiro está selecionado ou autorizado por este lote. A ausência de direitos verificados implica exclusão de instalação, utilização e redistribuição; eventual seleção exige verificação das condições primárias, âmbito permitido e revisão aplicável. Nenhum recurso foi descarregado, instalado ou executado. Esta consulta não encerra a F01.1 e não autoriza smoke tests de upstreams.
