@@ -70,6 +70,20 @@ Path("entrada-a2.json").write_text(json.dumps(data), encoding="utf-8")
 
 O consumidor A2 continua a validar ambos os relatórios, independentemente do produtor. Os testes integrais comparam bytes JSON e HTML do fluxo conjunto e separado. Eliminar apenas os ficheiros descartáveis criados para este exemplo. A descrição conjunta não recolhe inventário, inicia processos externos ou autoriza tarefas.
 
+## Consumir a descrição Rust e um inventário guardado diretamente
+
+Com `--inventory FICHEIRO`, o stdin contém apenas a resposta v1 de `describe-pair`; o ficheiro contém o inventário v6 previamente guardado. Não é necessário construir o envelope manualmente. Os dois documentos devem somar no máximo 1 MiB em bytes, incluindo espaços. A opção rejeita um envelope que já contenha inventário, em vez de substituir dados silenciosamente.
+
+Exemplo, com ficheiros locais escolhidos pelo operador e dados próprios autorizados ou sintéticos (Linux ou cmd.exe):
+
+```sh
+python scripts/metadata_report.py --inventory "inventario-v6.json" --format html < descricoes-a2.json > relatorio-a2.html
+```
+
+Em PowerShell, usar a redireção do cmd.exe, como nos exemplos anteriores. Para JSON, omitir `--format html`. Confirmar primeiro o código 0 do produtor Rust e depois o código 0 do relatório. O modo envelope anterior continua disponível e ambos produzem os mesmos bytes para dados equivalentes.
+
+O único caminho lido é o argumento explícito do operador; o documento nunca escolhe caminhos. Usar ficheiros regulares locais estáveis, sob controlo do operador, não dispositivos, pipes ou caminhos remotos. A verificação de tipo antes e após abertura é um diagnóstico, não isolamento nem proteção contra substituição concorrente maliciosa do caminho. Ficheiro ausente ou erro de leitura devolve 1, tipo não regular ou dados inválidos devolvem 2, sem stdout de sucesso. Nenhuma recolha nova de hardware ou processo adicional é iniciado.
+
 ## Exportação HTML local
 
 O mesmo envelope validado também pode ser convertido num relatório HTML autónomo, sem servidor, JavaScript, recursos externos ou execução de tarefas:
