@@ -364,6 +364,31 @@ class HardwareInventoryTests(unittest.TestCase):
                              ['0000:01:00.0', '0000:02:00.0'])
             self.assertEqual([d['driver'] for d in result['devices']], ['example_driver', None])
 
+    @unittest.skipUnless(os.name == 'posix', 'A fixture sysfs requer nomes PCI POSIX')
+    def test_amd_unknown_driver_preserves_pci_but_marks_graphics_partial(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            entry = root / '0000:01:00.0'
+            entry.mkdir()
+            for name, value in {'class': '0x030000', 'vendor': '0x1002',
+                                'device': '0x1234'}.items():
+                (entry / name).write_text(value, encoding='ascii')
+            # Um contador presente não basta para autorizar a sua interpretação.
+            (entry / 'mem_info_vram_total').write_text('8192', encoding='ascii')
+            pci = linux_display_devices(root)
+            self.assertEqual(pci['status'], 'observed')
+            self.assertIsNone(pci['devices'][0]['driver'])
+            result = hw.graphics_inventory.linux_graphics(pci, root)
+            self.assertEqual(result['status'], 'partial')
+            self.assertEqual(result['devices'][0]['vram_status'], 'unavailable')
+            self.assertIsNone(result['devices'][0]['vram_total_bytes'])
+            (entry / 'driver').symlink_to('../../drivers/amdgpu')
+            pci = linux_display_devices(root)
+            result = hw.graphics_inventory.linux_graphics(pci, root)
+            self.assertEqual(result['status'], 'observed')
+            self.assertEqual(result['devices'][0]['vram_status'], 'observed')
+            self.assertEqual(result['devices'][0]['vram_total_bytes'], 8192)
+
     def test_real_memory_supported_platform(self):
         if platform.system() not in ('Windows', 'Linux'):
             self.skipTest('memory probe not supported on this OS')
