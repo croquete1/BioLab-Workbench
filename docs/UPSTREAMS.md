@@ -9,12 +9,14 @@ Verificação documental em 2026-12-07 e 2026-12-08; sem instalação, build ou 
 | [Biomni](https://github.com/snap-stanford/Biomni) | Apache-2.0 | avaliação de agentes e benchmarks | execução isolada, [licenças dos dados](https://github.com/snap-stanford/Biomni/blob/77488682d7f687486742a19f5177a1ea37cfb698/license_info.md) |
 | [DeepMol](https://github.com/BioSystemsUM/DeepMol) | BSD-2-Clause | análise computacional e benchmarks | dependências, licenças dos datasets, reprodução |
 | [Mol*](https://github.com/molstar/molstar) | MIT | visualização 3D | desempenho e trajetórias públicas |
-| [RDKit](https://github.com/rdkit/rdkit) | A confirmar no SHA | química computacional | dependências e formatos |
-| [MedGemma](https://github.com/google-health/medgemma) | verificar código/pesos separadamente | leitura e análise científica | termos e VRAM, execução local |
-| [OpenMM](https://github.com/openmm/openmm) | A confirmar por componente | motor candidato | benchmark benigno e compatibilidade |
-| [GROMACS](https://github.com/gromacs/gromacs) | A confirmar no SHA | motor candidato | benchmark benigno e compatibilidade |
-| [AutoDock Vina](https://github.com/forlilab/AutoDock-Vina) | A confirmar no SHA | benchmark público permitido | licença, limites de aplicação |
-| [TDC](https://github.com/mims-harvard/TDC) | A confirmar por dataset | referências de avaliação | origem, direitos, independência e âmbito |
+| [RDKit](https://github.com/rdkit/rdkit) | BSD-3-Clause (documento principal) | química computacional | dependências e formatos |
+| [MedGemma](https://github.com/google-health/medgemma) | Apache-2.0 (código); pesos por rever | leitura e análise científica | termos e VRAM, execução local |
+| [OpenMM](https://github.com/openmm/openmm) | MIT/LGPL e componentes; âmbito por rever | motor candidato | benchmark benigno e compatibilidade |
+| [GROMACS](https://github.com/gromacs/gromacs) | LGPL-2.1 (texto COPYING); componentes por rever | motor candidato | benchmark benigno e compatibilidade |
+| [AutoDock Vina](https://github.com/forlilab/AutoDock-Vina) | Apache-2.0 (documento principal) | benchmark público permitido | licença, limites de aplicação |
+| [TDC](https://github.com/mims-harvard/TDC) | MIT (código); datasets por rever | referências de avaliação | origem, direitos, independência e âmbito |
+
+A coluna de licença identifica apenas o documento principal do código no commit fixado. Não concede aprovação de integração, não caracteriza a licença de todos os componentes e não cobre automaticamente pesos ou datasets.
 
 ## Fontes candidatas
 PubMed, Europe PMC, PubChem, ChEMBL, UniProt, RCSB PDB, Open Targets, ClinicalTrials.gov. Acesso público não equivale a direito de redistribuição; aprovar cada recurso e excluir dados pessoais. Começar por PubMed/Europe PMC.
@@ -68,15 +70,15 @@ Regra de apresentação da fotografia: o documento tem formato Markdown restrito
 
 ## Verificação adicional de licenciamento — 2026-12-08
 
-Foram consultadas as árvores de raiz dos onze commits fixados e os documentos principais de licença dos seis candidatos ainda sem inspeção adicional neste registo. A ausência de um NOTICE autónomo na raiz não prova a sua inexistência em subdiretórios ou dependências. Os identificadores abaixo são blobs Git observados, não hashes SHA-256 de distribuição. Nenhum pacote, peso ou dataset foi descarregado, instalado ou executado.
+Foram consultadas as árvores de raiz dos onze commits fixados e os documentos principais de licença dos onze candidatos, em dois lotes de consulta. Os cinco documentos inicialmente identificados apenas pela árvore foram consultados no segundo lote; os blobs devolvidos pela API coincidem com os pins. A identificação do texto principal não equivale a revisão jurídica integral. A ausência de um NOTICE autónomo na raiz não prova a sua inexistência em subdiretórios ou dependências. Os identificadores abaixo são blobs Git observados, não hashes SHA-256 de distribuição. Nenhum pacote, peso ou dataset foi descarregado, instalado ou executado.
 
 | Candidato | Documento principal — blob Git | Observação documental |
 |---|---|---|
-| DrugClaw | `b21f1ce9050ab1ffa5a5e6d18a6ba7fa9381a121` | LICENSE observado na árvore de raiz. |
-| ToolUniverse | `7a25c9590b413d27ec5022c0db3ac7fc78b6a84d` | LICENSE observado na árvore de raiz. |
-| Biomni | `261eeb9e9f8b2b4b0d119366dda99c6fd7d35c64` | LICENSE e [license_info.md](https://github.com/snap-stanford/Biomni/blob/77488682d7f687486742a19f5177a1ea37cfb698/license_info.md) observados; este último tem blob `a1854628db667ac59485478a023c1b10f3add80f`; conteúdo e direitos dos dados ainda por rever. |
-| DeepMol | `592b31d63342831ccba9198579166886b05d56a1` | LICENSE observado na árvore de raiz. |
-| Mol* | `28cd5a5a9fa4ddcf561eaab15bfcd47b0d0b71cc` | LICENSE observado na árvore de raiz. |
+| DrugClaw | `b21f1ce9050ab1ffa5a5e6d18a6ba7fa9381a121` | Texto Apache-2.0 consultado; preservar avisos e condições de redistribuição aplicáveis. |
+| ToolUniverse | `7a25c9590b413d27ec5022c0db3ac7fc78b6a84d` | Texto Apache-2.0 consultado; confirmar avisos dos componentes selecionados. |
+| Biomni | `261eeb9e9f8b2b4b0d119366dda99c6fd7d35c64` | Texto Apache-2.0 consultado; [license_info.md](https://github.com/snap-stanford/Biomni/blob/77488682d7f687486742a19f5177a1ea37cfb698/license_info.md) observados; este último tem blob `a1854628db667ac59485478a023c1b10f3add80f`; conteúdo e direitos dos dados ainda por rever. |
+| DeepMol | `592b31d63342831ccba9198579166886b05d56a1` | Texto BSD-2-Clause consultado; preservar avisos, condições e exclusões de garantia. |
+| Mol* | `28cd5a5a9fa4ddcf561eaab15bfcd47b0d0b71cc` | Texto MIT consultado; preservar avisos de copyright e licença. |
 | RDKit | `a44b4f5514d036de96f06f3cded34f634fd14cde` | BSD-3-Clause: preservar avisos, condições e exclusões de garantia; sem endosso implícito. O setup.cfg da raiz contém configuração de formatação, não um inventário de dependências. |
 | GROMACS | `58af0d3787aec7d6f8d833535d64879156e7ec23` | COPYING contém LGPL-2.1; rever obrigações por componente antes de distribuir. CMakeLists.txt identificado, não inspecionado. |
 | OpenMM | `e87905a0f3a46cc8a3c3b2cd0cba6405b5ae5516` | Documento de licenças em docs-source/licenses: licenças distintas por componente e bibliotecas incorporadas. Não atribuir uma licença única à distribuição. CMakeLists.txt identificado, não inspecionado. |

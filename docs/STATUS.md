@@ -13,7 +13,7 @@
 | PR | HEAD validado antes deste lote | CI observado | Resultado |
 |---|---|---|---|
 | #4 | `2bc2367a55aaa751be8254528baf07ff9060667e` | [47942125609](https://github.com/croquete1/BioLab-Workbench/actions/runs/47942125609) | 2/2 jobs Windows/Ubuntu |
-| #12 | `c3dadb7063b3c9bfaea70798b5908ad703830605` | [47952304841](https://github.com/croquete1/BioLab-Workbench/actions/runs/47952304841) | 4/4 jobs Windows/Ubuntu |
+| #12 | `6e3b5e050c7ba23ccb16f28ca2141644e580f551` | [47952779076](https://github.com/croquete1/BioLab-Workbench/actions/runs/47952779076) | 4/4 jobs Windows/Ubuntu |
 
 Estes resultados referem-se aos commits identificados, não ao novo lote. Consultar a descrição das PRs para os jobs do HEAD corrente; o histórico permanece abaixo. Nenhuma revisão independente submetida, proteção da main reportada como desativada.
 
@@ -24,7 +24,7 @@ Estes resultados referem-se aos commits identificados, não ao novo lote. Consul
 | F00.1 | Repositório público, nome e proprietário confirmados | Aceitação da licença original e publicação da fundação conforme os gates |
 | F00.2 | Documentos de arquitetura, limites e governação preparados | Revisão independente, responsabilidades e processo de revisão confirmados |
 | F00.3 | Validador documental e regressões Git aprovados em CI | Proteção da main confirmada; integração autorizada e CI pós-merge |
-| F01.1 | 11 referências fixadas; árvores de raiz e blobs de licença registados; cinco manifestos inspecionados documentalmente na issue #7 | Revisão de dependências, direitos, componentes, riscos e âmbito; não tratar a fotografia como autorização |
+| F01.1 | 11 referências fixadas; documentos principais consultados e blobs registados; cinco manifestos inspecionados documentalmente na issue #7 | Revisão de dependências, direitos, componentes, riscos e âmbito; não tratar a fotografia como autorização |
 | F01.2/F01.3 | Protótipo próprio mínimo de metadados, sem dependências Rust externas | Gates anteriores, avaliação independente de segurança e decisão arquitetural; sem validação funcional de upstreams |
 | F02.1/F09.1 | CLI de metadados e inventário de hardware exclusivamente de leitura | Contratos e aceitação residual; inventário não comprova capacidade física nem quotas |
 | Restantes critérios | Sem evidência de conclusão na main | Manter abertos |
@@ -69,3 +69,5 @@ Lote de coerência gráfica (#9): rejeição de instâncias PNP e endereços PCI
 Lote F01.1 — 2026-12-08: registadas as árvores de raiz e blobs dos onze documentos principais de licença; seis candidatos com verificação documental adicional e lacunas de empacotamento explícitas. Corrigida a ligação flutuante de Biomni para o SHA fixado. O CI anterior da #12 `eee56c6` ([47951762484](https://github.com/croquete1/BioLab-Workbench/actions/runs/47951762484), 4/4 jobs) passou; o novo SHA requer validação própria. Nenhum código de terceiros, pacote, modelo ou dataset incorporado; não confundir inspeção de licenciamento com auditoria transitiva. Main inalterada, sem proteção reportada; nenhuma revisão submetida nas PRs #4/#12. Próximo passo crítico: proprietário confirma licença e responsáveis, configura regras da main e obtém revisão independente da #4.
 
 Lote F01.1 — integridade da tabela de blobs: o CI passa a exigir a correspondência de todos os onze candidatos aos blobs Git revistos, rejeitando omissões, alterações, duplicações e tabela interrompida. Sete regressões acrescentadas; partilha de blob por candidatos distintos continua válida. Não valida direitos, conteúdo remoto ou mérito das observações. CI do novo SHA pendente; sem execução integral local. Não fechar F01.1.
+
+Lote F01.1 — conciliação de licenças: consulta dos cinco documentos principais restantes (DrugClaw, ToolUniverse, Biomni, DeepMol e Mol*), com correspondência dos blobs à fotografia fixada. A tabela-resumo passa a refletir os documentos principais já identificados, separando os direitos de componentes, pesos e dados ainda por rever. O CI anterior `6e3b5e0` ([47952779076](https://github.com/croquete1/BioLab-Workbench/actions/runs/47952779076), 4/4 jobs) aprovou o validador de blobs e as sete regressões. Alteração apenas documental, sem nova execução científica; CI próprio pendente. F01.1 aberta; F00 depende do proprietário e da revisão independente.
