@@ -5,9 +5,11 @@ import json
 import sys
 
 if __package__:
+    from .cli_exit import exit_cli, report_error
     from .hardware_summary import parse_report
     from .panel_contract import validate_comparison, validate_references
 else:
+    from cli_exit import exit_cli, report_error
     from hardware_summary import parse_report
     from panel_contract import validate_comparison, validate_references
 
@@ -222,16 +224,14 @@ def main():
     try:
         page = render_panel().encode('utf-8')
     except ValueError:
-        print('Fixture de demonstração inválida.', file=sys.stderr)
-        return 2
+        return report_error('Fixture de demonstração inválida.', 2)
     try:
         sys.stdout.buffer.write(page)
         sys.stdout.buffer.flush()
     except OSError:
-        print('Falha de escrita.', file=sys.stderr)
-        return 1
+        return report_error('Falha de escrita.', 1)
     return 0
 
 
 if __name__ == '__main__':
-    sys.exit(main())
+    exit_cli(main())
