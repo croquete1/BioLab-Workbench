@@ -426,9 +426,8 @@ mod tests {
         let comparison = format!(
             r#"{{"schema_version":1,"format_valid":true,"added":1,"removed":1,"changed":1,"unchanged":1,"entries":[{{"identifier":"added","state":"added","previous_sha256":null,"current_sha256":"{other}"}},{{"identifier":"changed","state":"changed","previous_sha256":"{DIGEST}","current_sha256":"{other}"}},{{"identifier":"removed","state":"removed","previous_sha256":"{DIGEST}","current_sha256":null}},{{"identifier":"unchanged","state":"unchanged","previous_sha256":"{DIGEST}","current_sha256":"{DIGEST}"}}],"content_verified":false,"review_verified":false}}"#
         );
-        let pair = format!(
-            r#"{{"schema_version":1,"references":{manifest},"comparison":{comparison}}}"#
-        );
+        let pair =
+            format!(r#"{{"schema_version":1,"references":{manifest},"comparison":{comparison}}}"#);
         for (command, source, expected) in [
             ("describe-manifest", current.as_str(), manifest),
             ("describe-comparison", input.as_str(), comparison),
@@ -479,9 +478,8 @@ mod tests {
         let comparison = format!(
             r#"{{"schema_version":1,"format_valid":true,"added":256,"removed":256,"changed":0,"unchanged":0,"entries":[{changes}],"content_verified":false,"review_verified":false}}"#
         );
-        let pair = format!(
-            r#"{{"schema_version":1,"references":{manifest},"comparison":{comparison}}}"#
-        );
+        let pair =
+            format!(r#"{{"schema_version":1,"references":{manifest},"comparison":{comparison}}}"#);
         for (command, source, expected) in [
             ("describe-manifest", current.as_str(), manifest),
             ("describe-comparison", input.as_str(), comparison),
