@@ -1,6 +1,9 @@
 import unittest
 from pathlib import Path
-from scripts.check_upstreams import EXPECTED_SHAS, HEADER, REPOS, TABLE_HEADER, validate
+from scripts.check_upstreams import (
+    EXPECTED_LICENSE_BLOBS, EXPECTED_SHAS, HEADER, LICENSE_BLOB_HEADER,
+    LICENSE_BLOB_SECTION, REPOS, TABLE_HEADER, validate, validate_document,
+)
 
 
 def fixture():
@@ -22,7 +25,7 @@ def fixture():
 class UpstreamTests(unittest.TestCase):
     def test_repository_snapshot(self):
         root = Path(__file__).resolve().parents[1]
-        self.assertEqual(validate((root / "docs/UPSTREAMS.md").read_text(encoding="utf-8")), 11)
+        self.assertEqual(validate_document((root / "docs/UPSTREAMS.md").read_text(encoding="utf-8")), 11)
 
     def test_complete(self):
         self.assertEqual(validate(fixture()), 11)
@@ -136,3 +139,49 @@ class UpstreamTests(unittest.TestCase):
 
     def test_real_heading_and_trailing_blank_lines_accepted(self):
         self.assertEqual(validate(fixture() + '\n\n### Pendências\nTexto'), 11)
+
+
+def full_fixture():
+    rows = [fixture(), '', LICENSE_BLOB_SECTION, '', LICENSE_BLOB_HEADER, '|---|---|---|']
+    for name, blob in EXPECTED_LICENSE_BLOBS.items():
+        rows.append(f'| {name} | `{blob}` | Documento observado. |')
+    return '\n'.join(rows)
+
+
+class LicenseBlobTests(unittest.TestCase):
+    def test_complete_document_accepts_shared_license_blob(self):
+        self.assertEqual(validate_document(full_fixture()), 11)
+
+    def test_missing_blob_table_rejected(self):
+        with self.assertRaises(ValueError):
+            validate_document(fixture())
+
+    def test_each_changed_blob_rejected(self):
+        for name, blob in EXPECTED_LICENSE_BLOBS.items():
+            with self.subTest(candidate=name), self.assertRaises(ValueError):
+                validate_document(full_fixture().replace(f'| {name} | `{blob}` |',
+                                                         f'| {name} | `{"0" * 40}` |'))
+
+    def test_missing_and_duplicate_candidate_rejected(self):
+        data = full_fixture()
+        lines = data.splitlines()
+        for changed in ('\n'.join(lines[:-1]), data + '\n' + lines[-1],
+                        data + '\n\n' + lines[-1]):
+            with self.subTest(length=len(changed)), self.assertRaises(ValueError):
+                validate_document(changed)
+
+    def test_discontinuous_blob_table_rejected(self):
+        lines = full_fixture().splitlines()
+        with self.assertRaises(ValueError):
+            validate_document('\n'.join(lines[:-1] + [''] + lines[-1:]))
+
+    def test_duplicate_and_misplaced_headers_rejected(self):
+        data = full_fixture()
+        for changed in (data + '\n' + LICENSE_BLOB_HEADER,
+                        data + '\n' + LICENSE_BLOB_SECTION,
+                        data.replace(LICENSE_BLOB_HEADER, '## Outra secção\n\n' + LICENSE_BLOB_HEADER)):
+            with self.subTest(length=len(changed)), self.assertRaises(ValueError):
+                validate_document(changed)
+
+    def test_valid_table_followed_by_prose_accepted(self):
+        self.assertEqual(validate_document(full_fixture() + '\n\nTexto de contexto.'), 11)

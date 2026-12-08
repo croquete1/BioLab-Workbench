@@ -10,12 +10,12 @@
 
 ## Candidatas e evidência executada
 
-| PR | HEAD validado antes deste lote documental | CI observado | Resultado |
+| PR | HEAD validado antes deste lote | CI observado | Resultado |
 |---|---|---|---|
-| #4 | `e05040dc1064bf206964e7d5d9d91f4307e279d0` | [47926104970](https://github.com/croquete1/BioLab-Workbench/actions/runs/47926104970) | 20 testes aprovados por SO; 2/2 jobs |
-| #12 | `6f955e3721d1b076de6e4178a79b6d924714bb15` | [47933602714](https://github.com/croquete1/BioLab-Workbench/actions/runs/47933602714) | Ubuntu: 132 Python + 40 Rust; Windows: 131 Python + 40 Rust; 2/3 exclusões Python, respetivamente; 4/4 jobs |
+| #4 | `2bc2367a55aaa751be8254528baf07ff9060667e` | [47942125609](https://github.com/croquete1/BioLab-Workbench/actions/runs/47942125609) | 2/2 jobs Windows/Ubuntu |
+| #12 | `c3dadb7063b3c9bfaea70798b5908ad703830605` | [47952304841](https://github.com/croquete1/BioLab-Workbench/actions/runs/47952304841) | 4/4 jobs Windows/Ubuntu |
 
-O lote documental anterior foi aprovado no SHA bbca76d ([CI 47935330226](https://github.com/croquete1/BioLab-Workbench/actions/runs/47935330226)). A nova fundação bbf240b rejeita comentários HTML e blocos de código Markdown na checklist; dois testes de regressão impedem contabilizar critérios ou referências ocultos. A candidata incorpora esta correção, preservando todos os restantes módulos e o workflow. As evidências acima são dos SHAs indicados, não do novo commit documental. O resultado do novo SHA deve ser registado na PR, sem reutilizar as provas anteriores.
+Estes resultados referem-se aos commits identificados, não ao novo lote. Consultar a descrição das PRs para os jobs do HEAD corrente; o histórico permanece abaixo. Nenhuma revisão independente submetida, proteção da main reportada como desativada.
 
 ## Matriz de aceitação residual
 
@@ -67,3 +67,5 @@ Lote de coerência da topologia Windows (#9): comparação de contagens por grup
 Lote de coerência gráfica (#9): rejeição de instâncias PNP e endereços PCI repetidos, validação do identificador PNP antes de extrair IDs e propagação de falhas VRAM para o estado gráfico. Cinco novos testes e adaptação de uma fixture para instâncias distintas. CI anterior `5ef5879` ([47951408489](https://github.com/croquete1/BioLab-Workbench/actions/runs/47951408489), 4/4 jobs) aprovado; novo SHA requer CI próprio. Sem suite integral local ou validação física. Main observada sem proteção; manter gates F00.
 
 Lote F01.1 — 2026-12-08: registadas as árvores de raiz e blobs dos onze documentos principais de licença; seis candidatos com verificação documental adicional e lacunas de empacotamento explícitas. Corrigida a ligação flutuante de Biomni para o SHA fixado. O CI anterior da #12 `eee56c6` ([47951762484](https://github.com/croquete1/BioLab-Workbench/actions/runs/47951762484), 4/4 jobs) passou; o novo SHA requer validação própria. Nenhum código de terceiros, pacote, modelo ou dataset incorporado; não confundir inspeção de licenciamento com auditoria transitiva. Main inalterada, sem proteção reportada; nenhuma revisão submetida nas PRs #4/#12. Próximo passo crítico: proprietário confirma licença e responsáveis, configura regras da main e obtém revisão independente da #4.
+
+Lote F01.1 — integridade da tabela de blobs: o CI passa a exigir a correspondência de todos os onze candidatos aos blobs Git revistos, rejeitando omissões, alterações, duplicações e tabela interrompida. Sete regressões acrescentadas; partilha de blob por candidatos distintos continua válida. Não valida direitos, conteúdo remoto ou mérito das observações. CI do novo SHA pendente; sem execução integral local. Não fechar F01.1.

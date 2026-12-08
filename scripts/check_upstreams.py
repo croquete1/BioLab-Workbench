@@ -31,6 +31,24 @@ EXPECTED_SHAS = {
     'TDC (código)': 'c310c35f27e3f506411018ac43d97b8ba23ca652',
 }
 
+# Blobs Git dos documentos principais observados no lote de 2026-12-08.
+# Não são digests de distribuição nem prova de direitos de utilização.
+EXPECTED_LICENSE_BLOBS = {
+    'DrugClaw': 'b21f1ce9050ab1ffa5a5e6d18a6ba7fa9381a121',
+    'ToolUniverse': '7a25c9590b413d27ec5022c0db3ac7fc78b6a84d',
+    'Biomni': '261eeb9e9f8b2b4b0d119366dda99c6fd7d35c64',
+    'DeepMol': '592b31d63342831ccba9198579166886b05d56a1',
+    'Mol*': '28cd5a5a9fa4ddcf561eaab15bfcd47b0d0b71cc',
+    'RDKit': 'a44b4f5514d036de96f06f3cded34f634fd14cde',
+    'GROMACS': '58af0d3787aec7d6f8d833535d64879156e7ec23',
+    'OpenMM': 'e87905a0f3a46cc8a3c3b2cd0cba6405b5ae5516',
+    'AutoDock Vina (forlilab)': 'd645695673349e3947e8e5ae42332d0ac3164cd7',
+    'MedGemma (código)': 'd645695673349e3947e8e5ae42332d0ac3164cd7',
+    'TDC (código)': '2a7316d89723c9117c73eba2686db20bbc752968',
+}
+LICENSE_BLOB_SECTION = '## Verificação adicional de licenciamento — 2026-12-08'
+LICENSE_BLOB_HEADER = '| Candidato | Documento principal — blob Git | Observação documental |'
+
 # Caminhos observados nesta fotografia, sem afirmar validade jurídica.
 LICENSE_PATHS = {name: 'LICENSE' for name in REPOS}
 LICENSE_PATHS.update({
@@ -110,7 +128,53 @@ def validate(text):
     return len(seen)
 
 
+def validate_license_blobs(text):
+    """Confirma a correspondência candidato/blob; não interpreta alegações jurídicas."""
+    lines = text.splitlines()
+    if lines.count(LICENSE_BLOB_SECTION) != 1 or lines.count(LICENSE_BLOB_HEADER) != 1:
+        raise ValueError('Tabela de blobs de licença ausente ou duplicada.')
+    start = lines.index(LICENSE_BLOB_SECTION)
+    index = lines.index(LICENSE_BLOB_HEADER)
+    if index <= start + 1 or lines[index - 1].strip():
+        raise ValueError('Cabeçalho de blobs fora da secção ou sem linha em branco.')
+    if any(HEADING.match(line) for line in lines[start + 1:index]):
+        raise ValueError('Tabela de blobs fora da secção de licenciamento.')
+    if lines[index + 1:index + 2] != ['|---|---|---|']:
+        raise ValueError('Separador da tabela de blobs inválido.')
+    seen = set()
+    for line in lines[index + 2:]:
+        if not line.strip():
+            break
+        row = ROW.fullmatch(line)
+        if not row:
+            raise ValueError('Linha de blob de licença inválida.')
+        name, blob, observation = row.groups()
+        # Dois candidatos podem partilhar o mesmo blob (texto de licença idêntico).
+        # A unicidade é por candidato, não pelo conteúdo do documento.
+        if (name in seen or name not in REPOS or
+                blob != EXPECTED_LICENSE_BLOBS.get(name) or not observation.strip()):
+            raise ValueError('Candidato ou blob de licença divergente da fotografia revista.')
+        seen.add(name)
+    if seen != set(REPOS):
+        raise ValueError('Inventário de blobs de licença incompleto.')
+    # Não aceitar uma segunda sequência de linhas da mesma tabela separada por
+    # espaços em branco: o Markdown não as apresenta como uma única tabela.
+    tail = lines[index + 2 + len(seen):]
+    for line in tail:
+        if HEADING.match(line):
+            break
+        if ROW.fullmatch(line):
+            raise ValueError('Linhas adicionais fora da tabela de blobs de licença.')
+    return len(seen)
+
+
+def validate_document(text):
+    count = validate(text)
+    validate_license_blobs(text)
+    return count
+
+
 if __name__ == '__main__':
     root = Path(__file__).resolve().parents[1]
-    count = validate((root / 'docs/UPSTREAMS.md').read_text(encoding='utf-8'))
-    print(f'{count} referências coerentes; sem verificação remota, jurídica ou científica.')
+    count = validate_document((root / 'docs/UPSTREAMS.md').read_text(encoding='utf-8'))
+    print(f'{count} referências e blobs de licença coerentes; sem verificação remota, jurídica ou científica.')

@@ -1,6 +1,6 @@
 # Inventário preliminar de upstreams
 
-Verificação documental em 2026-12-07; sem instalação, build ou execução. Os commits observados e documentos de licença estão identificados abaixo; não são versões aprovadas para integração. Rever os componentes efetivamente selecionados. Nenhuma dependência foi ainda incorporada.
+Verificação documental em 2026-12-07 e 2026-12-08; sem instalação, build ou execução. Os commits observados e documentos de licença estão identificados abaixo; não são versões aprovadas para integração. Rever os componentes efetivamente selecionados. Nenhuma dependência foi ainda incorporada.
 
 | Projeto | Licença de código (preliminar) | Utilização proposta | Gate |
 |---|---|---|---|
@@ -85,5 +85,7 @@ Foram consultadas as árvores de raiz dos onze commits fixados e os documentos p
 | TDC (código) | `2a7316d89723c9117c73eba2686db20bbc752968` | MIT do código; preservar avisos. requirements.txt, setup.py e setup.cfg observados na raiz; dependências não auditadas. Direitos de datasets separados. |
 
 Nos onze commits não foi observado um ficheiro NOTICE ou COPYRIGHT autónomo na raiz com esses nomes. A pesquisa foi não recursiva. Os seis candidatos adicionais não passam a contar como manifestos de dependências inspecionados: o levantamento identifica documentos e lacunas, não resolve licenças transitivas, vulnerabilidades, compatibilidade ou instalação. Os cinco manifestos anteriormente inspecionados mantêm essa classificação.
+
+O validador documental confirma também a correspondência exata entre os onze candidatos e os blobs Git registados nesta tabela. Um blob pode ser partilhado por candidatos distintos; a unicidade exigida é por candidato. Não consulta o Git remoto nem verifica o mérito das observações jurídicas.
 
 **Decisão de aceitação:** manter F01.1 aberta. Antes de qualquer incorporação, exigir identificação dos componentes realmente selecionados, avisos aplicáveis, inventário transitivo e revisão de direitos e segurança. Não autorizar execução por esta fotografia documental.
