@@ -1,6 +1,9 @@
 """Consolida metadados declarados num relatório local; não executa tarefas."""
 import argparse
 import json
+import os
+from pathlib import Path
+import stat
 import sys
 
 if __package__:
@@ -46,12 +49,19 @@ def build_report(data):
     }
 
 
-def parse_report(payload, *, output_format='json'):
-    if len(payload) > MAX_INPUT:
+def parse_report(payload, *, output_format='json', inventory_payload=None):
+    if len(payload) + (len(inventory_payload) if inventory_payload is not None else 0) > MAX_INPUT:
         raise ValueError('Relatório demasiado extenso.')
     try:
         data = json.loads(payload.decode('utf-8'), object_pairs_hook=unique_object,
                           parse_constant=reject_constant)
+        if inventory_payload is not None:
+            # Não substituir silenciosamente inventário presente no envelope.
+            if type(data) is not dict or data.keys() != FIELDS - {'inventory'}:
+                raise ValueError('Descrição conjunta inválida.')
+            data['inventory'] = json.loads(inventory_payload.decode('utf-8'),
+                                           object_pairs_hook=unique_object,
+                                           parse_constant=reject_constant)
         report = build_report(data)
         if output_format == 'html':
             return render_report(report).encode('utf-8')
@@ -64,13 +74,30 @@ def parse_report(payload, *, output_format='json'):
         raise ValueError('Metadados inválidos ou incoerentes.') from error
 
 
+def read_inventory(path, limit):
+    """Ler apenas o ficheiro regular escolhido pelo operador, nunca um caminho do JSON."""
+    if not stat.S_ISREG(path.stat().st_mode):
+        raise ValueError('O inventário deve ser um ficheiro regular.')
+    with path.open('rb') as stream:
+        if not stat.S_ISREG(os.fstat(stream.fileno()).st_mode):
+            raise ValueError('O inventário deve ser um ficheiro regular.')
+        return stream.read(limit + 1)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--format', choices=('json', 'html'), default='json',
                         help='formato de saída (por defeito: JSON)')
+    parser.add_argument('--inventory', type=Path, metavar='FICHEIRO',
+                        help='inventário v6 guardado; stdin contém apenas describe-pair')
     args = parser.parse_args()
     try:
-        result = parse_report(sys.stdin.buffer.read(MAX_INPUT + 1), output_format=args.format)
+        payload = sys.stdin.buffer.read(MAX_INPUT + 1)
+        if len(payload) > MAX_INPUT:
+            raise ValueError('Relatório demasiado extenso.')
+        inventory = (read_inventory(args.inventory, MAX_INPUT - len(payload))
+                     if args.inventory is not None else None)
+        result = parse_report(payload, output_format=args.format, inventory_payload=inventory)
     except ValueError:
         return report_error('Metadados inválidos ou incoerentes.', 2)
     except OSError:
