@@ -1,0 +1,102 @@
+"""Validação estrutural do painel de demonstração, sem browser ou rede."""
+from html.parser import HTMLParser
+import json
+from pathlib import Path
+import subprocess
+import sys
+import unittest
+from unittest.mock import patch
+
+from scripts import demo_panel
+from scripts.hardware_summary import parse_report
+
+
+class PanelParser(HTMLParser):
+    def __init__(self):
+        super().__init__()
+        self.tags = []
+        self.attributes = []
+        self.text = []
+
+    def handle_starttag(self, tag, attrs):
+        self.tags.append(tag)
+        self.attributes.append((tag, dict(attrs)))
+
+    def handle_data(self, data):
+        self.text.append(data)
+
+
+def parse(page):
+    parser = PanelParser()
+    parser.feed(page)
+    parser.close()
+    return parser
+
+
+class DemoPanelTests(unittest.TestCase):
+    def test_semantics_and_navigation(self):
+        panel = parse(demo_panel.render_panel())
+        self.assertEqual(panel.tags.count('h1'), 1)
+        self.assertEqual(panel.tags.count('main'), 1)
+        self.assertEqual(panel.tags.count('h2'), 4)
+        self.assertIn(('html', {'lang': 'pt-PT'}), panel.attributes)
+        ids = [attrs['id'] for _, attrs in panel.attributes if 'id' in attrs]
+        links = [attrs['href'] for tag, attrs in panel.attributes if tag == 'a']
+        self.assertEqual(len(ids), len(set(ids)))
+        self.assertEqual(set(ids), {'registos', 'referencias', 'inventario', 'limites'})
+        self.assertTrue(all(link.startswith('#') and link[1:] in ids for link in links))
+        self.assertIn('caption', panel.tags)
+        self.assertIn('summary', panel.tags)
+        self.assertEqual([a['scope'] for tag, a in panel.attributes if tag == 'th'],
+                         ['col', 'col', 'row', 'row'])
+
+    def test_no_external_content_or_execution_controls(self):
+        panel = parse(demo_panel.render_panel())
+        forbidden = {'script', 'iframe', 'object', 'embed', 'form', 'input',
+                     'button', 'link', 'img', 'audio', 'video'}
+        self.assertFalse(forbidden.intersection(panel.tags))
+        for _, attrs in panel.attributes:
+            self.assertFalse(any(key.startswith('on') or key in ('src', 'srcset', 'action')
+                                 for key in attrs))
+        self.assertNotIn('url(', demo_panel.render_panel().lower())
+
+    def test_fixture_labels_and_declared_references(self):
+        panel = parse(demo_panel.render_panel())
+        text = ' '.join(panel.text)
+        for label in ('Demonstração com dados fictícios', 'Estado: pendente',
+                      'Estado: falhou', 'Estado: cancelado', 'não avaliada',
+                      'Conteúdo não verificado', 'Revisão não verificada',
+                      'fixture-1', 'fixture-2', 'a' * 64, 'b' * 64):
+            self.assertIn(label, text)
+        self.assertIn('F06.3 permanece aberta', text)
+
+    def test_inventory_uses_existing_consumer(self):
+        expected = parse_report(json.dumps(demo_panel.fixture_inventory()).encode('utf-8'))
+        panel = parse(demo_panel.render_panel())
+        self.assertIn(expected, panel.text)
+        self.assertIn('disponível 0 bytes', expected)
+        self.assertIn('total desconhecido', expected)
+        with patch.object(demo_panel, 'parse_report', side_effect=ValueError):
+            with self.assertRaises(ValueError):
+                demo_panel.render_panel()
+
+    def test_rendered_text_is_escaped(self):
+        with patch.object(demo_panel, 'parse_report', return_value='<script>fixture</script>'):
+            page = demo_panel.render_panel()
+        self.assertIn('&lt;script&gt;fixture&lt;/script&gt;', page)
+        self.assertNotIn('script', parse(page).tags)
+
+    def test_process_emits_deterministic_utf8_and_rejects_arguments(self):
+        script = Path(__file__).resolve().parents[1] / 'scripts/demo_panel.py'
+        command = [sys.executable, str(script)]
+        result = subprocess.run(command, input=b'', capture_output=True, timeout=15)
+        self.assertEqual(result.returncode, 0)
+        self.assertEqual(result.stdout.decode('utf-8'), demo_panel.render_panel())
+        self.assertEqual(result.stderr, b'')
+        invalid = subprocess.run(command + ['--run'], input=b'', capture_output=True, timeout=15)
+        self.assertEqual(invalid.returncode, 2)
+        self.assertEqual(invalid.stdout, b'')
+
+
+if __name__ == '__main__':
+    unittest.main()
