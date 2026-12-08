@@ -3,7 +3,7 @@
 2026-12-08 — BioLab Workbench.
 
 ## Estado da entrega e referência da main
-- Main observada na preparação da A1: `8db9b1c88238ceab0fbe12a4175eb5fe4bb3885c` (#54); CI pós-merge sujeito a confirmação na PR #54.
+- Main observada na preparação da A2: `20a2e6123705879da621db8360ffbaebb3902a23` (#56); confirmar CI pós-merge na respetiva PR.
 - **Estado oficial confirmado: 3/39 critérios e 1/13 fases (F00).** A #12 foi integrada e o CI pós-merge passou; ver evidências abaixo.
 - Nome, proprietário e visibilidade confirmados. Manutenção da licença original Apache-2.0 autorizada por delegação do proprietário; proteção da main confirmada pela API. Regime temporário individual autorizado para software elegível; revisão científica independente permanece obrigatória.
 - Nenhum upstream, motor científico, modelo, dataset ou interface 3D integrado. Não antecipar execução nem reduzir gates.
@@ -72,10 +72,10 @@ A, B e C têm entregas preparatórias integradas. A comparação e as referênci
 
 ## Prioridade operacional — entregas maiores
 
-- A1 (#55): demonstração portátil em preparação; entregar ZIP reproduzível, instruções, hashes e testes de extração/processo nos dois SO. Não é release do produto.
-- A2 (#11/#9): consolidar fluxo de metadados e inventário sem execução, apenas depois de definir aceitação funcional e reservar caminhos.
+- A1 (#55/#56): demonstração portátil integrada, CI pré-merge 4/4 PASS; prova pós-merge na respetiva PR. Não é release do produto.
+- A2 (#11/#9): relatório local consolidado em preparação, com contrato v1, coincidência do lado atual, reutilização dos validadores e fixtures comuns Rust/Python; sem execução. Ver METADATA.md e reserva #11.
 - A3 (#7): dossier de decisão F01; bloqueado na revisão qualificada. Não repetir inventários ou executar candidatos.
-- #50–#53 integradas com CI pré/pós-merge verde; #54 integrada e validação pós-merge a confirmar na respetiva PR. Manutenção incremental suspensa salvo regressão material; 3/39 critérios e 1/13 fases mantêm-se.
+- #50–#53 integradas com CI pré/pós-merge verde; #54 integrada com CI pós-merge [48131005257](https://github.com/croquete1/BioLab-Workbench/actions/runs/48131005257) 4/4 PASS. Manutenção incremental suspensa salvo regressão material; 3/39 critérios e 1/13 fases mantêm-se.
 
 ## Histórico de consolidação
 
