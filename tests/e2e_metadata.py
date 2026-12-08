@@ -1,0 +1,84 @@
+"""Prova integral A2: processos reais, apenas metadados sintéticos próprios."""
+import json
+from pathlib import Path
+import subprocess
+import sys
+import unittest
+
+from scripts import demo_panel, hardware_summary
+
+ROOT = Path(__file__).resolve().parents[1]
+FIXTURES = ROOT / 'tests' / 'fixtures'
+CORE = ROOT / 'target' / 'debug' / ('biolab-core.exe' if sys.platform == 'win32' else 'biolab-core')
+
+
+def run(command, payload):
+    return subprocess.run(command, input=payload, capture_output=True,
+                          cwd=ROOT, timeout=15)
+
+
+class MetadataEndToEndTests(unittest.TestCase):
+    def setUp(self):
+        self.assertTrue(CORE.is_file(), 'Compilar primeiro cargo build --locked --offline')
+        self.pair = (FIXTURES / 'panel-comparison-v1.tsv').read_bytes().replace(b'\r\n', b'\n')
+        _, self.current = self.pair.split(b'\n---\n', 1)
+
+    def producer(self, command, payload):
+        result = run([str(CORE), command, '1'], payload)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stderr, b'')
+        return json.loads(result.stdout)
+
+    def envelope(self):
+        return {
+            'schema_version': 1,
+            'references': self.producer('describe-manifest', self.current),
+            'comparison': self.producer('describe-comparison', self.pair),
+            'inventory': demo_panel.fixture_inventory(),
+        }
+
+    def consume(self, data):
+        return run([sys.executable, '-m', 'scripts.metadata_report'],
+                   json.dumps(data).encode('utf-8'))
+
+    def test_real_producers_and_consumer_preserve_complete_contract(self):
+        data = self.envelope()
+        result = self.consume(data)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stderr, b'')
+        expected = {
+            'schema_version': 1,
+            'references': json.loads((FIXTURES / 'a2-current-v1.json').read_text(encoding='utf-8')),
+            'comparison': json.loads((FIXTURES / 'panel-comparison-v1.json').read_text(encoding='utf-8')),
+            'inventory_summary': hardware_summary.summarize(data['inventory']),
+            'content_verified': False,
+            'review_verified': False,
+            'compute_capabilities_verified': False,
+        }
+        self.assertEqual(json.loads(result.stdout), expected)
+        self.assertEqual(result.stdout, self.consume(data).stdout)
+
+    def test_two_individually_valid_producer_outputs_can_be_incompatible(self):
+        data = self.envelope()
+        data['references'] = self.producer(
+            'describe-manifest', b'other-fixture\t' + b'a' * 64 + b'\n')
+        result = self.consume(data)
+        self.assertEqual(result.returncode, 2)
+        self.assertEqual(result.stdout, b'')
+        self.assertIn(b'Metadados', result.stderr)
+
+    def test_producer_failure_does_not_yield_a_report(self):
+        failed = run([str(CORE), 'describe-manifest', '1'], b'broken\n')
+        self.assertEqual(failed.returncode, 2)
+        self.assertEqual(failed.stdout, b'')
+        self.assertTrue(failed.stderr)
+        # Simular integração defeituosa que passa ausência de resposta ao consumidor.
+        data = self.envelope()
+        data['references'] = None
+        result = self.consume(data)
+        self.assertEqual(result.returncode, 2)
+        self.assertEqual(result.stdout, b'')
+
+
+if __name__ == '__main__':
+    unittest.main()
