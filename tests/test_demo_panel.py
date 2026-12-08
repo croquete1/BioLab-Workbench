@@ -46,12 +46,27 @@ class DemoPanelTests(unittest.TestCase):
         ids = [attrs['id'] for _, attrs in panel.attributes if 'id' in attrs]
         links = [attrs['href'] for tag, attrs in panel.attributes if tag == 'a']
         self.assertEqual(len(ids), len(set(ids)))
-        self.assertEqual(set(ids), {'conteudo', 'registos', 'referencias', 'comparacao', 'inventario', 'limites'})
+        sections = {'registos', 'referencias', 'comparacao', 'inventario', 'limites'}
+        self.assertEqual(set(ids), {'conteudo'} | sections |
+                         {'titulo-' + section for section in sections})
+        self.assertEqual({link[1:] for link in links}, {'conteudo'} | sections)
         self.assertTrue(all(link.startswith('#') and link[1:] in ids for link in links))
         self.assertIn('caption', panel.tags)
         self.assertIn('summary', panel.tags)
         self.assertEqual([a['scope'] for tag, a in panel.attributes if tag == 'th'],
                          ['col', 'col', 'row', 'row'])
+
+    def test_each_region_is_named_by_its_visible_heading(self):
+        panel = parse(demo_panel.render_panel())
+        regions = [(i, attrs) for i, (tag, attrs) in enumerate(panel.attributes)
+                   if tag == 'section']
+        self.assertEqual(len(regions), 5)
+        for index, attrs in regions:
+            with self.subTest(section=attrs['id']):
+                # O título visível é o primeiro elemento da região e dá-lhe o nome.
+                expected = 'titulo-' + attrs['id']
+                self.assertEqual(attrs['aria-labelledby'], expected)
+                self.assertEqual(panel.attributes[index + 1], ('h2', {'id': expected}))
 
     def test_skip_link_precedes_navigation_and_targets_focusable_main(self):
         panel = parse(demo_panel.render_panel())
@@ -85,7 +100,7 @@ class DemoPanelTests(unittest.TestCase):
         path = Path(__file__).parent / 'fixtures' / 'panel-references-v1.json'
         expected = json.loads(path.read_text(encoding='utf-8'))
         self.assertEqual(demo_panel.fixture_references(), expected)
-        section = demo_panel.render_panel().split('<section id="referencias">', 1)[1]
+        section = demo_panel.render_panel().split('<section id="referencias" aria-labelledby="titulo-referencias">', 1)[1]
         section = section.split('</section>', 1)[0]
         self.assertIn(f"Referências: {expected['reference_count']}", section)
         rows = section.split('<tbody>', 1)[1].split('</tbody>', 1)[0].split('<tr>')[1:]
@@ -119,7 +134,7 @@ class DemoPanelTests(unittest.TestCase):
         path = Path(__file__).parent / 'fixtures' / 'panel-comparison-v1.json'
         expected = json.loads(path.read_text(encoding='utf-8'))
         self.assertEqual(demo_panel.fixture_comparison(), expected)
-        section = demo_panel.render_panel().split('<section id="comparacao">', 1)[1]
+        section = demo_panel.render_panel().split('<section id="comparacao" aria-labelledby="titulo-comparacao">', 1)[1]
         section = section.split('</section>', 1)[0]
         cards = section.split('<article>')[1:]
         self.assertEqual(len(cards), len(expected['entries']))
