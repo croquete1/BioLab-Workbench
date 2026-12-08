@@ -3,7 +3,7 @@
 2026-12-08 — BioLab Workbench.
 
 ## Estado da entrega e referência da main
-- Main observada (referência desta fotografia): `ee40d4cd117b434a9e0ddb4b335bbe70b18f3ff0`.
+- Main observada na preparação da A1: `8db9b1c88238ceab0fbe12a4175eb5fe4bb3885c` (#54); CI pós-merge sujeito a confirmação na PR #54.
 - **Estado oficial confirmado: 3/39 critérios e 1/13 fases (F00).** A #12 foi integrada e o CI pós-merge passou; ver evidências abaixo.
 - Nome, proprietário e visibilidade confirmados. Manutenção da licença original Apache-2.0 autorizada por delegação do proprietário; proteção da main confirmada pela API. Regime temporário individual autorizado para software elegível; revisão científica independente permanece obrigatória.
 - Nenhum upstream, motor científico, modelo, dataset ou interface 3D integrado. Não antecipar execução nem reduzir gates.
@@ -69,6 +69,13 @@ Estes resultados referem-se aos commits identificados, não ao novo lote. Consul
 | Dossier científico | #7 / F01 | Bloqueado na aceitação qualificada; não repetir inventários ou executar candidatos |
 
 A, B e C têm entregas preparatórias integradas. A comparação e as referências no painel têm provas de contrato integradas. As provas de integração das #41–#49 estão registadas nas respetivas PRs e issues; o painel não altera critérios. Não contabilizar estas entregas como fecho até aceitação integral; 3/39 critérios e 1/13 fases mantêm-se. Revisão técnica individual limitada a software elegível; nenhuma autorização científica nova.
+
+## Prioridade operacional — entregas maiores
+
+- A1 (#55): demonstração portátil em preparação; entregar ZIP reproduzível, instruções, hashes e testes de extração/processo nos dois SO. Não é release do produto.
+- A2 (#11/#9): consolidar fluxo de metadados e inventário sem execução, apenas depois de definir aceitação funcional e reservar caminhos.
+- A3 (#7): dossier de decisão F01; bloqueado na revisão qualificada. Não repetir inventários ou executar candidatos.
+- #50–#53 integradas com CI pré/pós-merge verde; #54 integrada e validação pós-merge a confirmar na respetiva PR. Manutenção incremental suspensa salvo regressão material; 3/39 critérios e 1/13 fases mantêm-se.
 
 ## Histórico de consolidação
 

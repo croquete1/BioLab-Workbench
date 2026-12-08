@@ -88,6 +88,18 @@ Até três frentes independentes, com reservas por issue/branch. Cada entrega de
 
 As frentes 1 e 2 podem ser preparadas em paralelo se os caminhos forem disjuntos; a terceira depende apenas das interfaces de apresentação preparadas e de reserva própria. Propostas de trabalho com impacto de segurança, autorização, isolamento ou execução não entram nesta vertente. Nenhuma subtarefa preparatória equivale automaticamente a um critério concluído. F02.1, F09.1 e F06.3 continuam abertos até todas as provas originais e gates aplicáveis estarem satisfeitos.
 
+### Entregas funcionais consolidadas — prioridade imediata
+
+A partir de 2026-12-08, interromper a sequência de microcorreções de apresentação. Cada lote deve alcançar um resultado utilizável com provas integradas. Manutenção só bloqueia uma entrega quando existe regressão material, quebra de contrato, segurança ou perda de dados/evidência. Agrupar os restantes findings e não ocupar frentes artificialmente. Não substituir o caminho crítico por trabalho cosmético.
+
+| Entrega | Resultado técnico | Aceitação residual |
+|---|---|---|
+| A1 — [#55](https://github.com/croquete1/BioLab-Workbench/issues/55) | Demonstração offline portátil com HTML, instruções, licença e hashes | ZIP reproduzível, extração, testes reais Windows/Linux e CI pós-merge; não equivale a uma release ou prova científica |
+| A2 — #11/#9 | Consolidar o contrato descritivo de metadados e inventário num fluxo local coerente, sem execução | Contratos de dados e fixtures partilhadas, saídas verificáveis; contrato executável, recursos efetivos e gates científicos continuam bloqueados |
+| A3 — #7 | Concentrar a evidência residual da F01 para decisão qualificada | Uma matriz de lacunas e decisões, sem repetir inventário nem executar ou incorporar upstreams; aceitação depende de revisor elegível |
+
+A1–A3 são entregas preparatórias, não novos critérios. As próximas frentes só abrem após reserva e matriz de aceitação; respeitar dependências e o máximo de três frentes independentes. F02.1/F06.3/F09.3/F12.2 continuam abertas. Se não existir funcionalidade autónoma útil elegível, reportar o bloqueio em vez de acumular PRs.
+
 ### Vertente B — aceitação e validação científica
 
 Manter o dossier [#7](https://github.com/croquete1/BioLab-Workbench/issues/7) como ponto único de decisão F01.1–F01.3. Sem revisor qualificado, manter explicitamente bloqueados a seleção e incorporação de componentes científicos, a execução de upstreams, os direitos de dados/pesos, a decisão final do ADR e toda a validação que dependa desses gates. F02.3, F08.2 e F11 não são atalhos de desenvolvimento: autorização, isolamento e computação distribuída conservam os requisitos de revisão independente e aprovação humana aplicáveis. Não instalar, executar ou distribuir recursos não autorizados. A prova de software sintético não é prova científica.
