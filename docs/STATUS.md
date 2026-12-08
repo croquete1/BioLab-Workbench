@@ -4,9 +4,13 @@
 
 ## Estado da entrega e referência da main
 - Main observada na preparação da comparação direta de inventários: `634276e5933a32a93aef548960df0dc16900ea7f` (#71), [CI pós-merge 48178590049](https://github.com/croquete1/BioLab-Workbench/actions/runs/48178590049) 4/4 PASS.
-- **Estado oficial confirmado: 3/39 critérios e 1/13 fases (F00).** A #12 foi integrada e o CI pós-merge passou; ver evidências abaixo.
+- **Estado da checklist desta revisão: 3/47 critérios e 1/14 fases (F00).** A #12 foi integrada e o CI pós-merge passou; ver evidências abaixo.
 - Nome, proprietário e visibilidade confirmados. Manutenção da licença original Apache-2.0 autorizada por delegação do proprietário; proteção da main confirmada pela API. Regime temporário individual autorizado para software elegível; revisão científica independente permanece obrigatória.
 - Nenhum upstream, motor científico, modelo, dataset ou interface 3D integrado. Não antecipar execução nem reduzir gates.
+
+## Extensão do âmbito — F13
+
+Decisão do proprietário de 2026-12-08, [#73](https://github.com/croquete1/BioLab-Workbench/issues/73), [#74](https://github.com/croquete1/BioLab-Workbench/pull/74): oito critérios abertos para integração condicionada de redes científicas externas. A alteração estrutural não encerra critérios nem aprova clientes, projetos, tarefas, licenças ou execução. O próximo passo é a auditoria documental F13.1, mantendo os gates F01/F02/F09/F10 e F11 quando aplicáveis. Os totais históricos abaixo correspondem ao âmbito anterior de 39 critérios e 13 fases.
 
 ## Candidatas e evidência executada
 
@@ -68,7 +72,7 @@ Estes resultados referem-se aos commits identificados, não ao novo lote. Consul
 | C — Painel local | #44 / F06.3 | #45/#46/#48/#49 integradas; [CI pós-merge #49 4/4 PASS](https://github.com/croquete1/BioLab-Workbench/actions/runs/48118768963). Contratos de referências/comparação com fixtures comuns Rust/Python; baseline de geração Windows/Linux e prova parcial Chromium/Linux. Browser Windows/Linux comprovado posteriormente pelas #59/#61/#66; falta tecnologia assistiva e aceitação original |
 | Dossier científico | #7 / F01 | Bloqueado na aceitação qualificada; não repetir inventários ou executar candidatos |
 
-A, B e C têm entregas preparatórias integradas. A comparação e as referências no painel têm provas de contrato integradas. As provas de integração das #41–#49 estão registadas nas respetivas PRs e issues; o painel não altera critérios. Não contabilizar estas entregas como fecho até aceitação integral; 3/39 critérios e 1/13 fases mantêm-se. Revisão técnica individual limitada a software elegível; nenhuma autorização científica nova.
+A, B e C têm entregas preparatórias integradas. A comparação e as referências no painel têm provas de contrato integradas. As provas de integração das #41–#49 estão registadas nas respetivas PRs e issues; o painel não altera critérios. Não contabilizar estas entregas como fecho até aceitação integral; mantêm-se três critérios e uma fase encerrados. Revisão técnica individual limitada a software elegível; nenhuma autorização científica nova.
 
 ## Prioridade operacional — entregas maiores
 

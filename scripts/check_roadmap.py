@@ -35,7 +35,7 @@ def validate(text, verify_evidence=None):
     if any(re.match(r'^[ \t]*(?:`{3,}|~{3,})', line)
            or RAW_HTML.search(line) or '-->' in line for line in lines):
         raise ValueError('Roadmap não admite blocos de código ou HTML bruto.')
-    expected_phases = [f'F{i:02}' for i in range(13)]
+    expected_phases = [f'F{i:02}' for i in range(14)]
     phases, criteria, evidence_shas = [], [], []
     phase = None
     for line in lines:
@@ -58,7 +58,8 @@ def validate(text, verify_evidence=None):
                 raise ValueError('Critério fechado requer exatamente uma referência de evidência.')
             evidence_shas.append(evidence[0])
         criteria.append((state, identifier))
-    expected_ids = [f'{phase}.{i}' for phase in expected_phases for i in range(1, 4)]
+    expected_ids = [f'{phase}.{i}' for phase in expected_phases
+                    for i in range(1, 9 if phase == 'F13' else 4)]
     if phases != expected_phases or [item[1] for item in criteria] != expected_ids:
         raise ValueError('Fases ou critérios em falta, duplicados ou fora de ordem.')
     # Só consultar evidências depois de validar a estrutura e todas as referências.

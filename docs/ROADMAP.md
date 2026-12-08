@@ -1,8 +1,8 @@
 # Roadmap — BioLab Workbench
 
-**Revisão 0.3 · 2026-12-08 · 13 fases / 39 critérios**
+**Revisão 0.4 · 2026-12-08 · 14 fases / 47 critérios**
 
-Estado desta checklist: **3/39 critérios encerrados; 1/13 fases encerradas (F00)**, com referência à fundação integrada e ao CI pós-merge. O estado oficial é o da checklist na main; F01–F12 permanecem abertas. `[x]` só com referência à evidência na main e validação pós-merge; `[ ]` significa aberto. O validador aceita quebras LF, CRLF e CR; separadores Unicode ou de controlo não podem criar critérios. Não medir avanço por número de commits. Não antecipar autonomia/distribuição para compensar critérios em falta.
+Estado desta checklist: **3/47 critérios encerrados; 1/14 fases encerradas (F00)**, com referência à fundação integrada e ao CI pós-merge. O estado oficial é o da checklist na main; F01–F13 permanecem abertas. `[x]` só com referência à evidência na main e validação pós-merge; `[ ]` significa aberto. O validador aceita quebras LF, CRLF e CR; separadores Unicode ou de controlo não podem criar critérios. Não medir avanço por número de commits. Não antecipar autonomia/distribuição para compensar critérios em falta.
 
 ## F00 — Fundação e governação
 - [x] F00.1 Nome, proprietário, visibilidade e licença do código original aprovados; repo publicado. Evidência: https://github.com/croquete1/BioLab-Workbench/commit/8d80928d798323a38fa7861c3dd34d5a9598e5ea
@@ -69,6 +69,16 @@ Estado desta checklist: **3/39 critérios encerrados; 1/13 fases encerradas (F00
 - [ ] F12.2 Release reproduzível com SBOM, checksums e validações Windows/Linux; sem modelos/dados não redistribuíveis.
 - [ ] F12.3 Plano de manutenção, atualização de upstreams, regressões, custos e revisão científica periódica; critérios de suspensão do serviço.
 
+## F13 — BioLab Compute Hub: redes científicas externas (condicional)
+- [ ] F13.1 Auditoria das fontes oficiais, licenças, termos, interfaces suportadas e âmbito dos projetos; decisão documentada por plataforma.
+- [ ] F13.2 Folding@home: integração condicionada do componente oficial, proveniência verificável e identidade preservada.
+- [ ] F13.3 BOINC: integração condicionada do componente oficial por interface suportada.
+- [ ] F13.4 Catálogo restrito a projetos e tarefas aprovados, com consentimento; sem inscrição automática ou tarefas arbitrárias.
+- [ ] F13.5 Gestão comum de recursos, prioridades e prevenção de conflitos, subordinada a F09 e limites do operador.
+- [ ] F13.6 Monitorização, histórico, créditos atribuídos pela plataforma e erros explícitos.
+- [ ] F13.7 Identidade, equipas e computadores consentidos; instalação única Windows/Linux, atualização e desinstalação seguras.
+- [ ] F13.8 Validação independente de segurança e interoperabilidade, autorização dos projetos e provas Windows/Linux antes da release.
+
 ## Referências de hardware e evolução
 
 Por decisão do proprietário em 2026-12-08, a máquina Ryzen 7 5800X/RTX 3070 é a configuração inicial de desenvolvimento. O portátil anterior mantém-se como referência adicional, não substituída nem validada por esta decisão. O inventário deve refletir novas observações após alterações de RAM ou outros recursos, sem constantes dependentes destas máquinas. Os valores observados não são reservas, quotas ou capacidade de cálculo comprovada. A futura gestão adaptativa da F09.2 continua subordinada aos requisitos originais, aprovação e revisão aplicável; não é autorizada nesta preparação. A evidência de diagnóstico inicial está na issue #9.
@@ -85,7 +95,7 @@ Requisito do proprietário: a configuração de execução deve adaptar-se autom
 Estes requisitos clarificam a futura aceitação F09.2; não concedem autorização de execução, admissão, seleção de backend ou gestão de cargas à vertente A. A F09.1/F09.2 mantêm-se abertas, sujeitas aos gates originais.
 
 ## Caminho crítico de aceitação
-F00 → F01 → F02 → F03/F04/F05/F06 (independentes quando os contratos estiverem estáveis) → F07 → F08 → F09 → F10 → decisão F11/F12. F11 é opcional para a primeira release local; se abandonada, documentar revisão formal do âmbito sem contar critérios como concluídos. MVP científico: F00–F07, condicionado à reprodução de um resultado e à aceitação dos gates. Sem promessa de descobertas terapêuticas.
+F00 → F01 → F02 → F03/F04/F05/F06 (independentes quando os contratos estiverem estáveis) → F07 → F08 → F09 → F10 → decisão F11/F13 → F12. F13 é condicional e não constitui requisito da primeira release local; respeitar F01/F02/F09/F10 e os requisitos de F11 quando aplicáveis. F11 é opcional para a primeira release local; se abandonada, documentar revisão formal do âmbito sem contar critérios como concluídos. MVP científico: F00–F07, condicionado à reprodução de um resultado e à aceitação dos gates. Sem promessa de descobertas terapêuticas.
 
 ## Ordem de desenvolvimento — duas vertentes
 
@@ -121,4 +131,14 @@ Manter o dossier [#7](https://github.com/croquete1/BioLab-Workbench/issues/7) co
 
 ### Medição de progresso
 
-Manter o denominador de 39 critérios e 13 fases. Reportar separadamente entregas preparatórias, evidência residual e critérios integralmente encerrados; não somar percentagens de subtarefas à checklist. A meta 6/39 continua condicionada à aceitação integral da F01. Enquanto bloqueada, maximizar entregas úteis da vertente A sem reclassificar critérios ou baixar gates. Quando surgir revisor elegível, retomar a vertente B com as evidências já produzidas e os requisitos originais.
+Manter o denominador de 47 critérios e 14 fases. Reportar separadamente entregas preparatórias, evidência residual e critérios integralmente encerrados; não somar percentagens de subtarefas à checklist. A meta 6/47 continua condicionada à aceitação integral da F01. Enquanto bloqueada, maximizar entregas úteis da vertente A sem reclassificar critérios ou baixar gates. Quando surgir revisor elegível, retomar a vertente B com as evidências já produzidas e os requisitos originais.
+
+## Âmbito e dependências do BioLab Compute Hub
+
+Decisão do proprietário de 2026-12-08, registada na [issue #73](https://github.com/croquete1/BioLab-Workbench/issues/73): uma única instalação e interface BioLab para investigação própria e contribuição voluntária para projetos científicos externos aprovados, sem instalação manual adicional de clientes. Preferir componentes oficiais geridos pelo BioLab, quando licenciados e autorizados; não reimplementar protocolos por defeito. O operador mantém controlo e consentimento explícito.
+
+Referências iniciais: [BOINC — desenvolvimento](https://boinc.berkeley.edu/develop.php), [gestores alternativos](https://boinc.berkeley.edu/addons.php), [controlo local](https://boinc.berkeley.edu/gui_rpc.php), [Folding@home — guia](https://www.foldingathome.org/guides) e [regras](https://www.foldingathome.org/faq/rules). BOINC documenta interfaces RPC e licença LGPL; Folding@home documenta a separação de backend e interface, e recomenda obter binários diretamente de fontes oficiais. Rosetta@home e World Community Grid são candidatos a avaliar via BOINC, sem presumir disponibilidade, direitos ou aprovação. Esta consulta não constitui auditoria integral ou decisão de integração.
+
+Dependências: F01/F02/F09/F10 e revisão independente aplicável à execução externa/distribuída, incluindo requisitos de F11 quando aplicáveis. Nenhum download, instalação, contacto com servidores de trabalho, execução, alteração de política ou autorização decorre desta proposta. Na ausência de aprovação, manter indisponível. Não antecipar a execução em relação ao caminho crítico.
+
+A F13 acrescenta oito critérios abertos; não altera a aceitação de F00–F12 nem autoriza execução. Se a integração externa não for viável, documentar revisão formal do âmbito sem contar critérios como concluídos.
