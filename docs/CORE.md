@@ -37,6 +37,45 @@ cargo test --locked --offline
 
 CI do contrato inicial, commit a2a2b4de9585769a371d6cd59fd639ffe18091aa: [47918923270](https://github.com/croquete1/BioLab-Workbench/actions/runs/47918923270), quatro jobs aprovados, incluindo fmt, Clippy, build e testes Rust em Windows e Ubuntu. O ambiente desta sessão não disponibiliza cargo/rustc; a validação de manifestos passou nos quatro jobs do [run 47919950241](https://github.com/croquete1/BioLab-Workbench/actions/runs/47919950241), commit e72ff4d. A comparação de manifestos passou nos quatro jobs do [run 47920888496](https://github.com/croquete1/BioLab-Workbench/actions/runs/47920888496), commit 483eaf5. A consolidação do tratamento de I/O passou no [run 47921806448](https://github.com/croquete1/BioLab-Workbench/actions/runs/47921806448), commit 1e249c9, com 40 testes Rust aprovados em cada SO, incluindo leitura/escrita/flush e argumentos inválidos. Validação local Rust NOT_RUN. A validação conjunta com o diagnóstico Python e o validador de proveniência passou no [CI 47933602714](https://github.com/croquete1/BioLab-Workbench/actions/runs/47933602714), SHA 6f955e3721d1b076de6e4178a79b6d924714bb15: 40 testes Rust por SO, fmt, Clippy e build aprovados. A prova refere-se a esse SHA; o CI do lote documental é independente. F02.1 permanece aberta: faltam contrato de adaptador, integração do inventário, decisão arquitetural, gates anteriores, revisão independente e validação pós-merge.
 
-Lote F02.1 — cadeia de erros da biblioteca e falhas de transporte: quatro regressões acrescentadas, incluindo ambas as origens da comparação, codificação inválida e falha após prefixo válido. A interface de comandos, versão 1, limites e indicadores de verificação não mudam. CI próprio pendente; compilador Rust indisponível localmente.
+Lote F02.1 — cadeia de erros da biblioteca e falhas de transporte: quatro regressões acrescentadas, incluindo ambas as origens da comparação, codificação inválida e falha após prefixo válido. A interface de comandos, versão 1, limites e indicadores de verificação não mudam. CI do primeiro SHA falhou em formatação; a correção `58f4276` passou nos quatro jobs do [run 48054891373](https://github.com/croquete1/BioLab-Workbench/actions/runs/48054891373). Compilador Rust indisponível localmente.
 
 CI do primeiro SHA do lote `ba7a3ac` ([48054694787](https://github.com/croquete1/BioLab-Workbench/actions/runs/48054694787)): fmt falhou nos dois SO antes dos restantes gates Rust. Corrigidas as duas diferenças de formatação indicadas nos logs; o novo SHA requer validação própria.
+
+## ADR-001 — Núcleo mínimo ou fork integral (proposta não aprovada)
+
+**Critério:** F01.3. **Estado:** proposta para revisão, não decisão final. **Data:** 2026-12-08.
+
+### Contexto e evidência disponível
+
+- DrugClaw: [Cargo.toml no SHA fixado](https://github.com/DrugClaw/DrugClaw/blob/960a6e0e5935533099dcd1774f6d1280e7d59d55/Cargo.toml), blob Git `76f83c5f718d7aa7d70d7d13f2804a59c95830a1`. O manifesto raiz declara sete crates internas além do pacote raiz; declara também clientes de comunicação, HTTP/TLS, armazenamento e observabilidade. As features por defeito vazias não tornam opcionais essas dependências diretas. Esta observação não prova comportamento em execução, tráfego de rede ou vulnerabilidades.
+- Protótipo próprio: [Cargo.toml](https://github.com/croquete1/BioLab-Workbench/blob/61242a28b3d6ec97d3295967dad92c617879ded8/Cargo.toml), [Cargo.lock](https://github.com/croquete1/BioLab-Workbench/blob/61242a28b3d6ec97d3295967dad92c617879ded8/Cargo.lock) e toolchain 1.85.1. O manifesto não declara crates de terceiros; o lockfile contém apenas o pacote biolab-core. [CI 48055672786](https://github.com/croquete1/BioLab-Workbench/actions/runs/48055672786): quatro jobs aprovados, incluindo formatação, Clippy, build e testes do protótipo em Windows e Ubuntu. Não constitui prova de instalação em máquinas de utilizadores, isolamento ou integração de adaptadores.
+- A comparação reutiliza a fotografia documental e os testes existentes. Não foi compilado, instalado ou executado código DrugClaw; não foram incorporados componentes externos.
+
+### Alternativas
+
+| Aspeto | A — fork integral DrugClaw | B — núcleo Rust mínimo próprio |
+|---|---|---|
+| Superfície declarada | Runtime mais abrangente, com dependências de comunicação e serviços; fronteiras por verificar | CLI de metadados limitada; sem crates de terceiros nesta fotografia |
+| Manutenção | Potencial reutilização de componentes, mas divergência do fork e atualizações transitivas por medir | Manutenção direta do código próprio; custo de implementar o que falta ainda não medido |
+| Licença | Documento principal Apache-2.0; componentes e dependências por rever | Aprovação da licença original ainda pendente; ausência atual de crates externas não dispensa auditoria futura |
+| Windows/Linux | NOT_RUN para o candidato fixado | PASS de CI do protótipo de metadados, não de produto completo |
+| Operação offline e custos | Não demonstrados; não inferir a partir do manifesto | Build/testes Cargo offline observados em CI; instalação da toolchain pode exigir rede; custo total não medido |
+| Isolamento, consentimento e quotas | Não demonstrados | Não implementados no protótipo; nenhum comando de execução de adaptadores |
+| Contrato de integração | Não demonstrado | Apenas referências, manifestos e comparação v1; contrato de adaptador por aprovar e testar |
+
+### Preferência provisória
+
+Recomenda-se manter o núcleo mínimo como candidata de referência, sem adotar agora o runtime integral. A evidência disponível favorece uma fronteira de software estreita, mas é insuficiente para afirmar melhor desempenho, menor custo total de manutenção ou equivalência funcional. Reutilização seletiva pode voltar a ser considerada se houver necessidade demonstrada, direitos confirmados e revisão independente. Nenhuma alternativa recebe autorização de execução científica por esta proposta.
+
+### Condições de decisão final
+
+| Prova residual | Estado | Aceitação exigida |
+|---|---|---|
+| F00 | BLOCKED | Licença original, responsabilidades, proteção, revisão e integração da fundação verificadas |
+| F01.1 | Incompleta | Componentes selecionados e direitos, dependências e riscos auditados |
+| F01.2 | NOT_RUN para upstreams | Evidência autorizada de compatibilidade e custos de recursos em Windows/Linux, com ambiente isolado e sem serviços pagos |
+| Equivalência do contrato de integração | NOT_RUN | Prova independente com fixtures sem significado biológico; rejeição de versões inválidas, dados excessivos, falhas de transporte e operações fora do âmbito |
+| Revisão do ADR | Pendente | Responsável e revisor independente registam decisão, justificação, riscos e condições de reabertura |
+| Publicação | Pendente | Evidência suficiente na main, CI pós-merge e reconciliação do ROADMAP.md |
+
+Se os gates não forem satisfeitos, manter apenas o protótipo de metadados; não compensar com mais integrações. Não fechar F01.3 ou F02.1 com este ADR preliminar.

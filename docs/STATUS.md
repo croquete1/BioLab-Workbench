@@ -13,7 +13,7 @@
 | PR | HEAD validado antes deste lote | CI observado | Resultado |
 |---|---|---|---|
 | #4 | `165c1376f1a80b59d65c2eff568cbd137b4be8c0` | [48053191018](https://github.com/croquete1/BioLab-Workbench/actions/runs/48053191018) | 2/2 jobs Windows/Ubuntu |
-| #12 | `58f427633cabdf28280dd7b10b8abdd7ce89849c` | [48054891373](https://github.com/croquete1/BioLab-Workbench/actions/runs/48054891373) | 4/4 jobs Windows/Ubuntu |
+| #12 | `61242a28b3d6ec97d3295967dad92c617879ded8` | [48055672786](https://github.com/croquete1/BioLab-Workbench/actions/runs/48055672786) | 4/4 jobs Windows/Ubuntu |
 
 Estes resultados referem-se aos commits identificados, não ao novo lote. Consultar a descrição das PRs para os jobs do HEAD corrente; o histórico permanece abaixo. Nenhuma revisão independente submetida, proteção da main reportada como desativada.
 
@@ -25,7 +25,8 @@ Estes resultados referem-se aos commits identificados, não ao novo lote. Consul
 | F00.2 | Documentos de arquitetura, limites e governação preparados | Revisão independente, responsabilidades e processo de revisão confirmados |
 | F00.3 | Validador documental e regressões Git aprovados em CI | Proteção da main confirmada; integração autorizada e CI pós-merge |
 | F01.1 | 11 referências fixadas; documentos principais consultados e blobs registados; levantamento recursivo de avisos em 11 árvores, três documentos adicionais consultados; onze candidatos com inspeção inicial de manifestos (cinco anteriores e seis complementares) | Revisão de dependências, direitos, componentes, riscos e âmbito; não tratar a fotografia como autorização |
-| F01.2/F01.3 | Protótipo próprio mínimo de metadados, sem dependências Rust externas | Gates anteriores, avaliação independente de segurança e decisão arquitetural; sem validação funcional de upstreams |
+| F01.2 | Protótipo próprio mínimo de metadados, sem dependências Rust externas | Gates anteriores; sem validação funcional de upstreams |
+| F01.3 | [ADR-001 preliminar](CORE.md#adr-001--núcleo-mínimo-ou-fork-integral-proposta-não-aprovada), comparação estática e CI do protótipo | F00/F01.1/F01.2, prova do contrato de integração, revisão e decisão final; não confundir alternativas com equivalência demonstrada |
 | F02.1/F09.1 | CLI de metadados e inventário de hardware exclusivamente de leitura | Contratos e aceitação residual; inventário não comprova capacidade física nem quotas |
 | Restantes critérios | Sem evidência de conclusão na main | Manter abertos |
 
@@ -85,3 +86,5 @@ Lote F02.1 — metadados Rust: a cadeia padrão de erros conserva causas tipific
 Correção do CI `ba7a3ac` ([48054694787](https://github.com/croquete1/BioLab-Workbench/actions/runs/48054694787)): os jobs Rust falharam em cargo fmt, antes de Clippy/build/testes. Aplicadas as duas diferenças de formatação indicadas em comparison_cli.rs, sem alteração funcional; novo CI pendente.
 
 Lote F02.1/F09.1 — impedir que contagens CPU substituídas pela configuração Python 3.13+ sejam publicadas como observações de hardware. Mantém a afinidade independente, quando disponível, e null no restante; três regressões, incluindo subprocesso real. CI anterior `58f4276` ([48054891373](https://github.com/croquete1/BioLab-Workbench/actions/runs/48054891373), 4/4 jobs) aprovado. CI do novo SHA pendente; suite integral local não executada. Sem alteração de esquema, dependências ou execução de workloads. F02.1/F09.1 abertas.
+
+Lote F01.3 — ADR-001 preliminar: comparação do manifesto DrugClaw fixado com o protótipo próprio e lockfile sem crates externas; preferência provisória pelo núcleo mínimo, não aprovação. Matriz de provas residuais em CORE.md. CI anterior `61242a2` ([48055672786](https://github.com/croquete1/BioLab-Workbench/actions/runs/48055672786), 4/4 jobs) aprovado; novo SHA requer validação própria. Apenas documentação; sem integração ou execução upstream, sem nova prova de desempenho. F00 e F01.3 permanecem abertas.
