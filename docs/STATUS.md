@@ -3,7 +3,7 @@
 2026-12-08 — BioLab Workbench.
 
 ## Estado da entrega e referência da main
-- Main observada: `0cf6ab07c78e70453863d368e853aeac942d0ba1`.
+- Main observada: `751fa3b1aea9aa81df297be51bb2d44ccba2347d`.
 - **Estado oficial confirmado: 3/39 critérios e 1/13 fases (F00).** A #12 foi integrada e o CI pós-merge passou; ver evidências abaixo.
 - Nome, proprietário e visibilidade confirmados. Manutenção da licença original Apache-2.0 autorizada por delegação do proprietário; proteção da main confirmada pela API. Regime temporário individual autorizado para software elegível; revisão científica independente permanece obrigatória.
 - Nenhum upstream, motor científico, modelo, dataset ou interface 3D integrado. Não antecipar execução nem reduzir gates.
@@ -29,6 +29,7 @@
 | #28 | `7501726f02bd8cae43026db271478eb95b92d83d` | [48090572194](https://github.com/croquete1/BioLab-Workbench/actions/runs/48090572194) | 4/4 jobs Windows/Ubuntu |
 | #25 | `804c19d2d010beaa1b38546a8da7b17bcb4ba243` | [48090931738](https://github.com/croquete1/BioLab-Workbench/actions/runs/48090931738) | 4/4 jobs Windows/Ubuntu |
 | #26 | `0cf6ab07c78e70453863d368e853aeac942d0ba1` | [48091545810](https://github.com/croquete1/BioLab-Workbench/actions/runs/48091545810) | 4/4 jobs Windows/Ubuntu |
+| #30 | `751fa3b1aea9aa81df297be51bb2d44ccba2347d` | [48092685609](https://github.com/croquete1/BioLab-Workbench/actions/runs/48092685609) | 4/4 jobs Windows/Ubuntu |
 
 Estes resultados referem-se aos commits identificados, não ao novo lote. Consultar a descrição das PRs para os jobs do HEAD corrente; o histórico permanece abaixo. Revisão técnica em regime individual para software elegível; revisão científica independente ainda não realizada. Proteção da main confirmada.
 
@@ -161,3 +162,6 @@ A #20 está integrada e o CI pós-merge passou 4/4. Cinco variantes de tarefa n�
 
 ## Manutenção F00.3 — critérios malformados
 #26 integrada, CI pós-merge 4/4 PASS. Três variantes de linha de critério escapavam ao padrão após #20; reprodução isolada em Python, com dois controlos canónicos. Recuperar a deteção anterior em conjunto com TASK_ROW; uma regressão parametrizada do validador integral verifica rejeição antes de consultar evidências e preserva o controlo positivo. Suite integral local NOT_RUN; novo CI exigido. Roadmap 3/39; não reabrir F00 nem confundir manutenção do formato com aprovação científica.
+
+## Manutenção — toolchain Rust
+#30 integrada, CI pós-merge 4/4 PASS, issue #29 encerrada. A API oficial de releases indica Rust 1.100.1 (2026-11-27) como versão estável mais recente na consulta de 2026-12-08; checkout v7.0.1 e setup-python v7.1.0 já estão nas releases atuais e os pins correspondem às tags. Atualização da toolchain de desenvolvimento, preservando rust-version 1.85 e acrescentando build/testes na referência 1.85.1 em ambos os SO. Sem crates, novos workflows ou alterações dos nomes dos quatro checks. CI novo exigido; validação integral local NOT_RUN. Não comprova ausência de vulnerabilidades nem fecha critérios. Roadmap 3/39; F01/F02/F09 abertas.
