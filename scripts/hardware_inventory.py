@@ -1,7 +1,6 @@
 """Inventário local de hardware; exclusivamente de leitura, sem cargas de cálculo."""
 import argparse
 import ctypes
-import json
 from itertools import islice
 import os
 import platform
@@ -12,9 +11,11 @@ from pathlib import Path
 
 if __package__:
     from . import cpu_topology, graphics_inventory
+    from .cli_exit import exit_cli, write_inventory_json
     from .sysfs_text import scalar_token
 else:
     import cpu_topology
+    from cli_exit import exit_cli, write_inventory_json
     import graphics_inventory
     from sysfs_text import scalar_token
 
@@ -246,8 +247,8 @@ def inventory():
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.parse_args()
-    print(json.dumps(inventory(), indent=2, sort_keys=True))
+    return write_inventory_json(inventory())
 
 
 if __name__ == '__main__':
-    main()
+    exit_cli(main())
