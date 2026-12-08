@@ -1,7 +1,6 @@
 """Consulta opcional de inventário NVIDIA, sem iniciar cargas de cálculo."""
 import argparse
 import csv
-import io
 import json
 from pathlib import Path
 import platform
@@ -34,11 +33,19 @@ def parse_inventory(payload):
     seen = set()
     partial = False
     try:
-        rows = csv.reader(io.StringIO(payload.decode('ascii')), strict=True)
-        for row in rows:
+        # A consulta fixa devolve um dispositivo por linha física. Não permitir
+        # que o leitor CSV una linhas citadas ou que strip() oculte controlos.
+        text = payload.decode('ascii').replace('\r\n', '\n')
+        if re.search(r'[^\x20-\x7e\t\n]', text):
+            raise ValueError('carácter inválido na resposta NVIDIA')
+        lines = text.split('\n')
+        if lines[-1] == '':
+            lines.pop()
+        for line in lines:
+            row = next(csv.reader([line], strict=True))
             if len(row) != 3 or len(devices) >= MAX_DEVICES:
                 raise ValueError('registo NVIDIA inválido')
-            address, memory, driver = (field.strip() for field in row)
+            address, memory, driver = (field.strip(' \t') for field in row)
             match = re.fullmatch(r'([0-9a-fA-F]{4}|[0-9a-fA-F]{8}):([0-9a-fA-F]{2}):([0-9a-fA-F]{2})\.([0-7])', address)
             if not match or int(match[3], 16) > 31:
                 raise ValueError('endereço PCI inválido')

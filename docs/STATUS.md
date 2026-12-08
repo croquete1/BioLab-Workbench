@@ -3,7 +3,7 @@
 2026-12-08 — BioLab Workbench.
 
 ## Estado da entrega e referência da main
-- Main observada: `700a998edb56ff4c2db9d840925a9dc175165bd7`.
+- Main observada: `899fd14ec688c03a5e9ad0ecd0b99e5603f75424`.
 - **Estado oficial confirmado: 3/39 critérios e 1/13 fases (F00).** A #12 foi integrada e o CI pós-merge passou; ver evidências abaixo.
 - Nome, proprietário e visibilidade confirmados. Manutenção da licença original Apache-2.0 autorizada por delegação do proprietário; proteção da main confirmada pela API. Regime temporário individual autorizado para software elegível; revisão científica independente permanece obrigatória.
 - Nenhum upstream, motor científico, modelo, dataset ou interface 3D integrado. Não antecipar execução nem reduzir gates.
@@ -18,6 +18,7 @@
 | #14 | `e638bd048f6af812748b70146f036f3f13301497` | [48066804875](https://github.com/croquete1/BioLab-Workbench/actions/runs/48066804875) | 4/4 jobs Windows/Ubuntu |
 | #15 | `93050c5d2ed8c48a80da7c36c66681c33214b112` | [48067613316](https://github.com/croquete1/BioLab-Workbench/actions/runs/48067613316) | 4/4 jobs Windows/Ubuntu |
 | #16 | `700a998edb56ff4c2db9d840925a9dc175165bd7` | [48068946798](https://github.com/croquete1/BioLab-Workbench/actions/runs/48068946798) | 4/4 jobs Windows/Ubuntu |
+| #17 | `899fd14ec688c03a5e9ad0ecd0b99e5603f75424` | [48070629497](https://github.com/croquete1/BioLab-Workbench/actions/runs/48070629497) | 4/4 jobs Windows/Ubuntu |
 
 Estes resultados referem-se aos commits identificados, não ao novo lote. Consultar a descrição das PRs para os jobs do HEAD corrente; o histórico permanece abaixo. Revisão técnica em regime individual para software elegível; revisão científica independente ainda não realizada. Proteção da main confirmada.
 
@@ -123,3 +124,6 @@ Correção de regressões do software integrado, não avanço de F02 antes dos g
 
 ## Manutenção do inventário — normalização sysfs
 A #16 está integrada e o CI pós-merge passou 4/4. Causa comum adicional: strip e normalização automática de terminações permitiam aceitar valores escalares malformados em CPU, PCI e VRAM. Validação partilhada e quatro regressões definidas, sem alteração do esquema. Novo CI exigido. F01/F02/F09 abertas; roadmap 3/39.
+
+## Manutenção do inventário — CSV NVIDIA
+A #17 está integrada, CI pós-merge 4/4 PASS. A normalização anterior do CSV NVIDIA aceitava controlos, campos citados multilinha e CR isolado. Reprodução isolada em Python e nove verificações locais da lógica de enquadramento; quatro regressões do consumidor definidas. Suite integral local NOT_RUN (falha DNS confirmada); CI próprio exigido. Esquema inalterado; F01/F02/F09 abertas, roadmap 3/39.
