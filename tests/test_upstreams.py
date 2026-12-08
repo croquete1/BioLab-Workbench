@@ -229,6 +229,29 @@ class SummaryTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 validate_document(changed)
 
+    def test_unicode_case_aliases_rejected_in_summary_identity(self):
+        data = full_fixture()
+        for original, altered in (
+                ('https://github.com/molstar/molstar)', 'https://github.com/molſtar/molstar)'),
+                ('https://github.com/rdkit/rdkit)', 'https://github.com/rdkit/rdKit)'),
+                ('https://github.com/snap-stanford/Biomni)', 'https://github.com/ſnap-stanford/Biomni)'),
+                ('[RDKit](https://github.com/rdkit/rdkit)', '[RDKit](https://github.com/rdkit/rdkit)')):
+            with self.subTest(altered=altered):
+                self.assertEqual(original.casefold(), altered.casefold())
+                changed = data.replace(original, altered, 1)
+                self.assertNotEqual(changed, data)
+                with self.assertRaises(ValueError):
+                    validate_document(changed)
+
+    def test_ascii_case_variations_preserved_in_summary(self):
+        data = full_fixture()
+        for name, repo in REPOS.items():
+            project = f'[{SUMMARY_NAMES[name]}](https://github.com/{repo})'
+            with self.subTest(candidate=name):
+                changed = data.replace(project, project.swapcase(), 1)
+                self.assertNotEqual(changed, data)
+                self.assertEqual(validate_document(changed), 11)
+
     def test_summary_rows_and_header_required(self):
         lines = full_fixture().splitlines()
         index = lines.index(SUMMARY_HEADER)
