@@ -10,6 +10,12 @@ Referência complementar de implementação e aceitação. AGENTS.md rege a auto
 - Corrigir findings materiais no mesmo lote; adiar melhorias não bloqueantes com risco e condição de retoma. Se não houver fecho repetidamente, identificar lacuna residual e mudar estratégia sem baixar gates.
 - Distinguir a ordem de preparação técnica da ordem de aceitação: seguir as duas vertentes do ROADMAP.md. Na ausência de revisão qualificada, preparar apenas software próprio autónomo sem função de execução e provas sintéticas; não transformar esta frente em autorização de integração ou execução. O regime individual, as restrições de AGENTS.md e as condições de aceitação originais mantêm-se. Agrupar entregas funcionais de metadados/diagnóstico, não repetir auditorias nem contar subtarefas como critérios.
 
+## Entregas funcionais consolidadas
+- Antes de abrir PR, definir o resultado utilizável e respetivas provas de aceitação; agrupar implementação, consumidores, regressões e documentação do mesmo resultado. Não dividir uma causa-raiz em várias PRs sucessivas.
+- Manter até três frentes realmente independentes, sem alterar trabalho reservado. Integrar cada entrega completa com CI exato; usar o tempo de CI em tarefas disjuntas e não em repetição de auditorias.
+- Congelar melhorias cosméticas e otimizações especulativas enquanto não houver resultado funcional. Corrigir regressões materiais no próprio lote, adiar restantes findings com condição de retoma.
+- Quando o caminho crítico estiver bloqueado por revisão qualificada, limitar preparação aos resultados autónomos autorizados; não fabricar avanço por quantidade de entregas. Reavaliar a estratégia se nenhuma frente elegível produzir utilidade concreta.
+
 ## Núcleo e persistência (F02)
 - Separar contratos, política, fila, persistência, adaptadores e apresentação. Um proprietário por invariante; tipos e erros explícitos. Sem panic/unwrap sobre entradas externas, sucesso fictício, placeholders em caminhos entregues, ou supressões indiscriminadas de lint. Fixar toolchain e dependências no momento de adoção.
 - Base de dados é autoridade de integridade: transações, constraints, migrações versionadas e imutáveis após publicação. Testar base real descartável, instalação limpa, migração, rollback, concorrência, indisponibilidade e recuperação.
