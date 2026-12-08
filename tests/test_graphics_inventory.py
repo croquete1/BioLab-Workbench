@@ -194,6 +194,25 @@ class GraphicsTests(unittest.TestCase):
             with self.subTest(value=value), self.assertRaises(ValueError):
                 graphics.parse_windows_displays(b'[{"Name":"Adapter","DriverVersion":' + value + b'}]')
 
+    def test_amd_unknown_driver_is_unavailable_without_read(self):
+        for device in (
+                {'vendor_id': '0x1002', 'driver': None, 'pci_address': '0000:01:00.0'},
+                {'vendor_id': '0x1002', 'pci_address': '0000:01:00.0'}):
+            with self.subTest(device=device), patch.object(graphics.Path, 'open') as read:
+                self.assertEqual(graphics.linux_vram(device, Path('.')),
+                                 {'vram_status': 'unavailable', 'vram_total_bytes': None})
+                read.assert_not_called()
+
+    def test_known_other_driver_and_non_amd_are_unsupported(self):
+        for vendor, driver in (('0x1002', 'radeon'), ('0x10de', None),
+                               ('0x8086', 'i915')):
+            with self.subTest(vendor=vendor, driver=driver), \
+                 patch.object(graphics.Path, 'open') as read:
+                self.assertEqual(graphics.linux_vram(
+                    {'vendor_id': vendor, 'driver': driver}, Path('.')),
+                    {'vram_status': 'unsupported', 'vram_total_bytes': None})
+                read.assert_not_called()
+
     def test_non_amd_no_vram_inference(self):
         result = graphics.linux_vram({'vendor_id': '0x10de', 'driver': 'nvidia'}, Path('.'))
         self.assertEqual(result, {'vram_status': 'unsupported', 'vram_total_bytes': None})
