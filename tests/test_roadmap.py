@@ -116,6 +116,37 @@ class RoadmapTests(unittest.TestCase):
             validate(hidden, seen.append)
         self.assertEqual(seen, [])
 
+    def test_noncanonical_task_rows_rejected(self):
+        for row in ('* [x] F00.1 Critério', '+ [X] F00.1 Critério',
+                    '  - [x] F00.1 Critério', '1. [x] F00.1 Critério',
+                    '2) [ ] F00.1 Critério', '> - [x] F00.1 Critério',
+                    '- [x]\tF00.1 Critério', '- [ ] Critério sem ID'):
+            with self.subTest(row=row), self.assertRaises(ValueError):
+                validate(self.text + '\n' + row)
+
+    def test_invalid_structure_never_queries_evidence(self):
+        reference = ('Evidência: https://github.com/croquete1/BioLab-Workbench/commit/'
+                     + 'a' * 40)
+        text = self.text.replace('[ ] F00.1 Critério',
+                                 '[x] F00.1 Critério ' + reference)
+        for changed in (text + '\n* [x] F00.1 Critério',
+                        text.replace('- [ ] F12.3 Critério', ''),
+                        text.replace('[ ] F12.3', '[x] F12.3')):
+            seen = []
+            with self.subTest(changed=changed[-80:]), self.assertRaises(ValueError):
+                validate(changed, seen.append)
+            self.assertEqual(seen, [])
+
+    def test_valid_document_verifies_all_evidence_in_order(self):
+        prefix = 'Evidência: https://github.com/croquete1/BioLab-Workbench/commit/'
+        text = self.text.replace('[ ] F00.1 Critério',
+                                 '[x] F00.1 Critério ' + prefix + 'a' * 40)
+        text = text.replace('[ ] F12.3 Critério',
+                            '[x] F12.3 Critério ' + prefix + 'b' * 40)
+        seen = []
+        self.assertEqual(validate(text, seen.append), (2, 39))
+        self.assertEqual(seen, ['a' * 40, 'b' * 40])
+
     def test_invalid_checkbox_rejected(self):
         with self.assertRaises(ValueError):
             validate(self.text + '\n- [X] F00.1 Critério')
