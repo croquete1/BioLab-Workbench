@@ -1,20 +1,22 @@
 # Inventário preliminar de upstreams
 
-Verificação documental em 2026-12-07; sem instalação, build ou execução. Os commits observados e documentos de licença estão identificados abaixo; não são versões aprovadas para integração. Rever os componentes efetivamente selecionados. Nenhuma dependência foi ainda incorporada.
+Verificação documental em 2026-12-07 e 2026-12-08; sem instalação, build ou execução. Os commits observados e documentos de licença estão identificados abaixo; não são versões aprovadas para integração. Rever os componentes efetivamente selecionados. Nenhuma dependência foi ainda incorporada.
 
 | Projeto | Licença de código (preliminar) | Utilização proposta | Gate |
 |---|---|---|---|
 | [DrugClaw](https://github.com/DrugClaw/DrugClaw) | Apache-2.0 | Runtime Rust candidato, não fork automático | build Windows/Linux, isolamento, comparação custo/benefício |
 | [ToolUniverse](https://github.com/mims-harvard/ToolUniverse) | Apache-2.0 | MCP/SDK seletivo | ferramentas permitidas, serviços externos e custos |
-| [Biomni](https://github.com/snap-stanford/Biomni) | Apache-2.0 | avaliação de agentes e benchmarks | execução isolada, [licenças dos dados](https://github.com/snap-stanford/Biomni/blob/main/license_info.md) |
+| [Biomni](https://github.com/snap-stanford/Biomni) | Apache-2.0 | avaliação de agentes e benchmarks | execução isolada, [licenças dos dados](https://github.com/snap-stanford/Biomni/blob/77488682d7f687486742a19f5177a1ea37cfb698/license_info.md) |
 | [DeepMol](https://github.com/BioSystemsUM/DeepMol) | BSD-2-Clause | análise computacional e benchmarks | dependências, licenças dos datasets, reprodução |
 | [Mol*](https://github.com/molstar/molstar) | MIT | visualização 3D | desempenho e trajetórias públicas |
-| [RDKit](https://github.com/rdkit/rdkit) | A confirmar no SHA | química computacional | dependências e formatos |
-| [MedGemma](https://github.com/google-health/medgemma) | verificar código/pesos separadamente | leitura e análise científica | termos e VRAM, execução local |
-| [OpenMM](https://github.com/openmm/openmm) | A confirmar por componente | motor candidato | benchmark benigno e compatibilidade |
-| [GROMACS](https://github.com/gromacs/gromacs) | A confirmar no SHA | motor candidato | benchmark benigno e compatibilidade |
-| [AutoDock Vina](https://github.com/forlilab/AutoDock-Vina) | A confirmar no SHA | benchmark público permitido | licença, limites de aplicação |
-| [TDC](https://github.com/mims-harvard/TDC) | A confirmar por dataset | referências de avaliação | origem, direitos, independência e âmbito |
+| [RDKit](https://github.com/rdkit/rdkit) | BSD-3-Clause (documento principal) | química computacional | dependências e formatos |
+| [MedGemma](https://github.com/google-health/medgemma) | Apache-2.0 (código); pesos por rever | leitura e análise científica | termos e VRAM, execução local |
+| [OpenMM](https://github.com/openmm/openmm) | MIT/LGPL e componentes; âmbito por rever | motor candidato | benchmark benigno e compatibilidade |
+| [GROMACS](https://github.com/gromacs/gromacs) | LGPL-2.1 (texto COPYING); componentes por rever | motor candidato | benchmark benigno e compatibilidade |
+| [AutoDock Vina](https://github.com/forlilab/AutoDock-Vina) | Apache-2.0 (documento principal) | benchmark público permitido | licença, limites de aplicação |
+| [TDC](https://github.com/mims-harvard/TDC) | MIT (código); datasets por rever | referências de avaliação | origem, direitos, independência e âmbito |
+
+A coluna de licença identifica apenas o documento principal do código no commit fixado. Não concede aprovação de integração, não caracteriza a licença de todos os componentes e não cobre automaticamente pesos ou datasets.
 
 ## Fontes candidatas
 PubMed, Europe PMC, PubChem, ChEMBL, UniProt, RCSB PDB, Open Targets, ClinicalTrials.gov. Acesso público não equivale a direito de redistribuição; aprovar cada recurso e excluir dados pessoais. Começar por PubMed/Europe PMC.
@@ -41,6 +43,93 @@ Consolidada da issue [#7](https://github.com/croquete1/BioLab-Workbench/issues/7
 | TDC (código) | `c310c35f27e3f506411018ac43d97b8ba23ca652` | [MIT](https://github.com/mims-harvard/TDC/blob/c310c35f27e3f506411018ac43d97b8ba23ca652/LICENSE); não abrange automaticamente datasets |
 
 ### Pendências da F01.1
+
+O validador local fixa também os onze SHAs observados nesta fotografia. Alterar simultaneamente a coluna e a ligação não é suficiente para atualizar uma referência: uma nova fotografia exige revisão documental explícita e atualização coordenada dos valores fixados. A verificação local não confirma existência remota, validade jurídica ou direitos de utilização.
+
 - Confirmar avisos e licenças de componentes e dependências efetivamente selecionados, termos de dados/pesos e direitos de redistribuição.
 - Revisão humana de segurança e âmbito autorizado antes de qualquer integração ou execução.
 - A fotografia não constitui aprovação de versões, validação funcional ou fecho de critério.
+
+## Auditoria estática dos manifestos — evidência consolidada
+
+Registo originalmente publicado na [issue #7, comentário 7493479574](https://github.com/croquete1/BioLab-Workbench/issues/7#issuecomment-7493479574). A tabela consolida essa inspeção anterior dos manifestos nos commits fixados; não representa uma nova auditoria, aprovação de dependências ou execução.
+
+| Candidato | Manifesto observado | Observação de engenharia | Decisão provisória |
+|---|---|---|---|
+| DrugClaw | [Cargo.toml](https://github.com/DrugClaw/DrugClaw/blob/960a6e0e5935533099dcd1774f6d1280e7d59d55/Cargo.toml) | O binário raiz inclui clientes Telegram, Discord e Matrix, além de rede e serviços, mesmo com features por defeito vazias. | Não adotar o runtime integral por conveniência; ver ADR-001 preliminar em [CORE.md](CORE.md). |
+| ToolUniverse | [pyproject.toml](https://github.com/mims-harvard/ToolUniverse/blob/60296045c6cee8e72c899e7b727e2f153847c6fa/pyproject.toml) | Python >=3.10; dependências de rede e bibliotecas nativas na base, extras com condições distintas. | Não presumir instalação leve, funcionamento offline ou custo zero. |
+| Biomni | [pyproject.toml](https://github.com/snap-stanford/Biomni/blob/77488682d7f687486742a19f5177a1ea37cfb698/pyproject.toml) | Python >=3.11; dependências incluem LangChain, Pydantic e dotenv. | Não presumir independência de fornecedores ou dados externos; não executar agentes. |
+| DeepMol | [setup.cfg](https://github.com/BioSystemsUM/DeepMol/blob/6aeeb4047e15219c981b56f217167dc04abb8ca8/setup.cfg), [setup.py](https://github.com/BioSystemsUM/DeepMol/blob/6aeeb4047e15219c981b56f217167dc04abb8ca8/setup.py) | Python >=3.10; dependências nativas e referência Git não fixada nos metadados. | Não aprovar referências móveis nem assumir que a referência é utilizada na instalação. |
+| Mol* | [package.json](https://github.com/molstar/molstar/blob/a1748dced5c8643b5d4f22285d1543de0ba35408/package.json) | Manifesto raiz privado, Node >=22.13.0. | Distinguir requisitos de desenvolvimento dos artefactos distribuídos. |
+
+Os restantes seis candidatos eram inicialmente abrangidos apenas pela fotografia de proveniência; a inspeção complementar dos seus manifestos encontra-se no último registo deste documento. Não extrapolar esta tabela para requisitos transitivos, CVEs, licenças de componentes, compatibilidade ou custos efetivos.
+
+A hipótese preferencial de engenharia continua a ser um núcleo próprio mínimo, sem importar runtime de terceiros. O protótipo Rust atual valida exclusivamente metadados; não decide a F01.3, não substitui a avaliação de segurança nem autoriza qualquer integração científica. F01.1–F01.3 permanecem abertas.
+
+Regra de apresentação da fotografia: o documento tem formato Markdown restrito, sem HTML bruto nem blocos delimitados de código. Aceitam-se terminações LF, CRLF e CR; separadores Unicode ou de controlo não podem criar linhas de tabela. A tabela deve ser contínua, precedida de linha vazia e terminar antes de um cabeçalho Markdown válido; referências invisíveis ou linhas soltas não contam como inventário. A verificação continua estritamente documental.
+
+## Verificação adicional de licenciamento — 2026-12-08
+
+Foram consultadas as árvores de raiz dos onze commits fixados e os documentos principais de licença dos onze candidatos, em dois lotes de consulta. Os cinco documentos inicialmente identificados apenas pela árvore foram consultados no segundo lote; os blobs devolvidos pela API coincidem com os pins. A identificação do texto principal não equivale a revisão jurídica integral. A ausência de um NOTICE autónomo na raiz não prova a sua inexistência em subdiretórios ou dependências. Os identificadores abaixo são blobs Git observados, não hashes SHA-256 de distribuição. Nenhum pacote, peso ou dataset foi descarregado, instalado ou executado.
+
+| Candidato | Documento principal — blob Git | Observação documental |
+|---|---|---|
+| DrugClaw | `b21f1ce9050ab1ffa5a5e6d18a6ba7fa9381a121` | Texto Apache-2.0 consultado; preservar avisos e condições de redistribuição aplicáveis. |
+| ToolUniverse | `7a25c9590b413d27ec5022c0db3ac7fc78b6a84d` | Texto Apache-2.0 consultado; confirmar avisos dos componentes selecionados. |
+| Biomni | `261eeb9e9f8b2b4b0d119366dda99c6fd7d35c64` | Texto Apache-2.0 consultado; [license_info.md](https://github.com/snap-stanford/Biomni/blob/77488682d7f687486742a19f5177a1ea37cfb698/license_info.md) identificado; tem blob `a1854628db667ac59485478a023c1b10f3add80f`; conteúdo e direitos dos dados ainda por rever. |
+| DeepMol | `592b31d63342831ccba9198579166886b05d56a1` | Texto BSD-2-Clause consultado; preservar avisos, condições e exclusões de garantia. |
+| Mol* | `28cd5a5a9fa4ddcf561eaab15bfcd47b0d0b71cc` | Texto MIT consultado; preservar avisos de copyright e licença. |
+| RDKit | `a44b4f5514d036de96f06f3cded34f634fd14cde` | BSD-3-Clause: preservar avisos, condições e exclusões de garantia; sem endosso implícito. O setup.cfg da raiz contém configuração de formatação, não um inventário de dependências. |
+| GROMACS | `58af0d3787aec7d6f8d833535d64879156e7ec23` | COPYING contém LGPL-2.1; rever obrigações por componente antes de distribuir. CMakeLists.txt identificado, não inspecionado. |
+| OpenMM | `e87905a0f3a46cc8a3c3b2cd0cba6405b5ae5516` | Documento de licenças em docs-source/licenses: licenças distintas por componente e bibliotecas incorporadas. Não atribuir uma licença única à distribuição. CMakeLists.txt identificado, não inspecionado. |
+| AutoDock Vina (forlilab) | `d645695673349e3947e8e5ae42332d0ac3164cd7` | Texto Apache-2.0; confirmar avisos e dependências da distribuição concreta. Não foi identificado manifesto de empacotamento na raiz pelos nomes pesquisados. |
+| MedGemma (código) | `d645695673349e3947e8e5ae42332d0ac3164cd7` | Texto Apache-2.0 do código; não concede automaticamente direitos sobre pesos. Não foi identificado manifesto de empacotamento na raiz pelos nomes pesquisados. |
+| TDC (código) | `2a7316d89723c9117c73eba2686db20bbc752968` | MIT do código; preservar avisos. requirements.txt, setup.py e setup.cfg observados na raiz; dependências não auditadas. Direitos de datasets separados. |
+
+Nos onze commits não foi observado um ficheiro NOTICE ou COPYRIGHT autónomo na raiz com esses nomes. A pesquisa inicial foi não recursiva; o levantamento complementar abaixo explicita os resultados da árvore completa devolvida pela API. Este levantamento de licenças, isoladamente, não conta como inspeção de manifestos. O registo complementar de manifestos distingue as duas evidências e não resolve licenças transitivas, vulnerabilidades, compatibilidade ou instalação.
+
+O validador documental exige ainda que a tabela-resumo contenha os onze projetos, os repositórios e os rótulos de licença revistos, incluindo as ressalvas de pesos e dados. Rejeita colunas adicionais e linhas soltas; não interpreta a adequação jurídica das propostas. Confirma também a correspondência exata entre os onze candidatos e os blobs Git registados nesta tabela. Um blob pode ser partilhado por candidatos distintos; a unicidade exigida é por candidato. Não consulta o Git remoto nem verifica o mérito das observações jurídicas.
+
+**Decisão de aceitação:** manter F01.1 aberta. Antes de qualquer incorporação, exigir identificação dos componentes realmente selecionados, avisos aplicáveis, inventário transitivo e revisão de direitos e segurança. Não autorizar execução por esta fotografia documental.
+
+## Levantamento recursivo de avisos e licenças — 2026-12-08
+
+Consulta da árvore Git recursiva de cada um dos onze commits da fotografia. Todas as respostas indicaram que não foram truncadas. Foram contadas entradas do tipo blob cujo nome final, sem distinguir maiúsculas de minúsculas, corresponde a LICENSE, LICENCE, COPYING, NOTICE, COPYRIGHT, AUTHORS, LGPL ou GPL, incluindo plurais e variantes com sufixos iniciados por ponto, hífen ou underscore. Este filtro inclui documentação, traduções, scripts e outros ficheiros; o número não é uma contagem de licenças distintas. Não deteta avisos inseridos em código ou ficheiros com outros nomes.
+
+| Candidato | Entradas correspondentes | Resultado relevante para a revisão |
+|---|---|---|
+| DrugClaw | 1 | Documento principal; sem outros nomes correspondentes. |
+| ToolUniverse | 8 | Documentação, traduções e três avisos em fixtures; não redistribuir fixtures por inferência da licença do código. |
+| Biomni | 2 | Documento principal e license_info.md; direitos dos recursos continuam por rever. |
+| DeepMol | 1 | Documento principal; sem outros nomes correspondentes. |
+| Mol* | 79 | Todos os 79 caminhos devolvem o mesmo blob do documento principal; inclui aplicações, exemplos e distribuição. Não implica licença uniforme das dependências. |
+| RDKit | 3 | Dois documentos adicionais de componentes; um aviso de demonstração Qt consultado, com condições próprias de atribuição. |
+| GROMACS | 21 | Avisos e licenças em bibliotecas incorporadas, documentação e empacotamento; inclui NOTICE de clFFT, consultado. |
+| OpenMM | 8 | Documentos MIT/LGPL/GPL e licenças adicionais em bibliotecas incorporadas; manter revisão por componente. |
+| AutoDock Vina (forlilab) | 2 | Dois caminhos com o mesmo blob de licença; não comprova os direitos de dependências externas. |
+| MedGemma (código) | 4 | Três blobs distintos; inclui licença adicional do cookbook e NOTICES de terceiros, consultado. |
+| TDC (código) | 5 | Documento principal e quatro documentos adicionais de exemplos de terceiros; excluir exemplos e dados não aprovados. |
+| Total | 134 | Entradas correspondentes, não 134 licenças distintas. |
+
+### Evidências adicionais consultadas
+
+- [NOTICE de clFFT](https://github.com/gromacs/gromacs/blob/05a553da8ab70cec2657bb669adbc3927ba42d64/src/external/clFFT/NOTICE), blob `edd332628c488defb1d1d3df784129a763bd2f02`: atribuição a AMD. Preservar se o componente for selecionado para distribuição.
+- [Licença da demonstração Qt](https://github.com/rdkit/rdkit/blob/1566c608bf27b20629b3f5c3c6390c5ae247c12d/Code/GraphMol/MolDraw2D/Qt/Demo/LICENSE), blob `d9b32fd81edb8607fe23c05ceb055f5caf80ff8a`: aviso próprio de copyright e condições de redistribuição; não substituir pelo documento principal.
+- [NOTICES de terceiros](https://github.com/Google-Health/medgemma/blob/311b0458271d1b632995b1167ac7475741ed8415/cookbook/edge_care/NOTICES), blob `f93b6bfc029424c03708859ed3f2fda8db476ba0`: distingue código, recursos incluídos e recursos externos com termos separados. Não tomar as afirmações desse ficheiro como autorização; confirmar os termos e os documentos aplicáveis a cada recurso antes de qualquer utilização.
+
+**Limite:** esta pesquisa não constitui SBOM, auditoria transitiva, verificação de vulnerabilidades ou revisão jurídica dos 134 ficheiros. Foram lidos três documentos adicionais, sem executar scripts ou instalar componentes. F01.1 permanece aberta. Selecionar apenas componentes explicitamente aprovados; não redistribuir uma árvore integral por conveniência.
+
+## Inspeção complementar de manifestos — 2026-12-08
+
+Consulta estática dos seis candidatos que ainda não tinham inspeção de manifestos registada. Os caminhos e blobs abaixo foram confirmados nas referências fixadas. Nenhum comando de configuração, instalação ou execução foi realizado. As observações são exclusivamente de engenharia de software; não constituem recomendações de execução.
+
+| Candidato | Manifesto e blob Git | Risco de integração observado |
+|---|---|---|
+| RDKit | [CMakeLists.txt](https://github.com/rdkit/rdkit/blob/1566c608bf27b20629b3f5c3c6390c5ae247c12d/CMakeLists.txt), `bed98c16be2c1b1f8149284520e63c83afb9688c` | Declara requisitos de compilador e bibliotecas externas, incluindo aquisição por FetchContent. Não presumir compilação offline nem dependências fixadas. |
+| GROMACS | [CMakeLists.txt](https://github.com/gromacs/gromacs/blob/05a553da8ab70cec2657bb669adbc3927ba42d64/CMakeLists.txt), `f47d85ccd65e91e9e8aa17ccf5f2ba15ca0dae0e`; [pyproject.toml](https://github.com/gromacs/gromacs/blob/05a553da8ab70cec2657bb669adbc3927ba42d64/python_packaging/gmxapi/pyproject.toml), `a3b4c2c4d3ae35e91dab87377b089e860f70b7c3` | Compilação nativa e empacotamento Python têm requisitos distintos; o manifesto Python declara dependências de build sem resolução integral fixada. |
+| OpenMM | [CMakeLists.txt](https://github.com/openmm/openmm/blob/62e7bb9d171a8aad2934d08c6fa0e73e99edf6a4/CMakeLists.txt), `1d8521ded6425296258843ad94a07126c0694f7e`; [setup.py](https://github.com/openmm/openmm/blob/62e7bb9d171a8aad2934d08c6fa0e73e99edf6a4/wrappers/python/setup.py), `356e6deb39c7a774744ae97a771a4e650240eab4` | Distinguir bibliotecas nativas e wrapper Python; requisitos declarados não comprovam compatibilidade de binários nem resolução reproduzível. |
+| AutoDock Vina (forlilab) | [setup.py](https://github.com/forlilab/AutoDock-Vina/blob/bb64e5e26b520569a86360d69248069b5e665b3f/build/python/setup.py), `6ba1a117a0cfe596f4c4c27028a12f6ea8d136c5`; [requirements.txt](https://github.com/forlilab/AutoDock-Vina/blob/bb64e5e26b520569a86360d69248069b5e665b3f/build/python/requirements.txt), `0e7287299d95cb849599afdea389994405451369` | Script de empacotamento usa processos externos e extensão nativa. Não tratar a instalação como simples leitura de metadados. |
+| MedGemma (código) | [requirements.txt](https://github.com/Google-Health/medgemma/blob/311b0458271d1b632995b1167ac7475741ed8415/python/requirements.txt), `1da461936e05812d627f65f307b16fd6a6328999`; [manifesto de serving](https://github.com/Google-Health/medgemma/blob/311b0458271d1b632995b1167ac7475741ed8415/python/serving/requirements.txt), `3ff3321e865dbad40db2edf8a52f57fa87ec35fd` | O primeiro ficheiro contém uma referência a outro recurso; o segundo contém numerosas entradas com versões fixadas. Não presumir equivalência entre ambientes, licença de pesos ou validação de dependências transitivas. |
+| TDC (código) | [setup.py](https://github.com/mims-harvard/TDC/blob/c310c35f27e3f506411018ac43d97b8ba23ca652/setup.py), `ae4261eef27d155cfb9d85b210c53618b913a7f1`; [requirements.txt](https://github.com/mims-harvard/TDC/blob/c310c35f27e3f506411018ac43d97b8ba23ca652/requirements.txt), `b0001814332a4ae17b7d1fe6d04b0d62b5204f8f` | O script lê requisitos com intervalos de versões; a resolução depende do ambiente e do índice. Direitos dos dados permanecem independentes. |
+
+Cobertura: onze candidatos com inspeção inicial de manifestos, cinco no registo anterior e seis neste lote. Inspeção parcial de ficheiros declarativos e scripts de empacotamento, não inventário transitivo. Não foram avaliadas todas as opções condicionais nem os ficheiros aninhados. F01.1 permanece aberta: seleção de componentes, revisão de segurança, direitos e resolução das dependências requerem aceitação humana antes de qualquer incorporação.

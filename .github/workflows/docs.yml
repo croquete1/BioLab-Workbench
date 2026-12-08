@@ -21,5 +21,30 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 0
+      # Usar a mesma série Python nos dois SO: as APIs CPU 3.13+ não devem
+      # ficar sem teste real por diferença na imagem do runner.
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.13'
+      - run: python --version
       - run: python scripts/check_roadmap.py
+      - run: python scripts/check_upstreams.py
       - run: python -m unittest discover -s tests -v
+  rust:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install 1.85.1 --profile minimal --component rustfmt --component clippy
+      - run: rustc --version
+      - run: cargo --version
+      - run: cargo fmt --all -- --check
+      - run: cargo clippy --locked --offline --all-targets -- -D warnings
+      - run: cargo build --locked --offline
+      - run: cargo test --locked --offline

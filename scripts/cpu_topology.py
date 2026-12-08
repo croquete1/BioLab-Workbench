@@ -1,0 +1,105 @@
+"""Topologia de CPU observada no sysfs, sem inferir capacidade de execução."""
+from pathlib import Path
+import re
+
+if __package__:
+    from . import windows_cpu
+else:
+    import windows_cpu
+
+MAX_CPUS = 4096
+MAX_CPU_ID = 65535
+MAX_LIST_LENGTH = 65536
+
+
+def parse_cpu_list(text):
+    """Interpreta listas do kernel; rejeita intervalos inválidos e sobrepostos."""
+    if len(text) > MAX_LIST_LENGTH:
+        raise ValueError('lista de CPUs demasiado extensa')
+    result = set()
+    for item in text.strip().split(','):
+        match = re.fullmatch(r'([0-9]{1,5})(?:-([0-9]{1,5}))?', item)
+        if not match:
+            raise ValueError('lista de CPUs inválida')
+        start = int(match[1])
+        end = int(match[2]) if match[2] is not None else start
+        if start > end or end > MAX_CPU_ID or len(result) + end - start + 1 > MAX_CPUS:
+            raise ValueError('intervalo de CPUs fora dos limites')
+        group = set(range(start, end + 1))
+        if result & group:
+            raise ValueError('CPU duplicada')
+        result.update(group)
+    return frozenset(result)
+
+
+def read_cpu_list(path):
+    # Limita a leitura antes de interpretar ou expandir intervalos.
+    with path.open('r', encoding='ascii') as stream:
+        return parse_cpu_list(stream.read(MAX_LIST_LENGTH + 1))
+
+
+def topology_result(status, online=None, groups=None):
+    return {'status': status, 'source': 'linux_sysfs',
+            'online_logical_count': online, 'reported_core_group_count': groups}
+
+
+def linux_topology(root=Path('/sys/devices/system/cpu')):
+    """Conta grupos de CPUs online descritos pelo kernel, não núcleos físicos garantidos."""
+    try:
+        online = read_cpu_list(root / 'online')
+    except OSError:
+        return topology_result('unavailable')
+    except ValueError:
+        return topology_result('invalid')
+
+    # Cada grupo aceite é disjunto dos anteriores e partilhado pelos seus membros.
+    # Assim, mesmo uma resposta incoerente não acumula uma cópia por CPU.
+    groups = {}
+    group_count = 0
+    status = 'observed'
+    for cpu in sorted(online):
+        directory = root / f'cpu{cpu}' / 'topology'
+        try:
+            try:
+                siblings = read_cpu_list(directory / 'core_cpus_list')
+            except FileNotFoundError:
+                siblings = read_cpu_list(directory / 'thread_siblings_list')
+            group = siblings & online
+            if cpu not in group:
+                raise ValueError('CPU ausente do próprio grupo')
+            previous = groups.get(cpu)
+            if previous is not None:
+                if previous != group:
+                    raise ValueError('grupos de CPUs incoerentes')
+            else:
+                if any(member in groups for member in group):
+                    raise ValueError('grupos de CPUs sobrepostos')
+                groups.update((member, group) for member in group)
+                group_count += 1
+        except OSError:
+            if status != 'invalid':
+                status = 'partial'
+        except ValueError:
+            status = 'invalid'
+
+    # Uma alteração da lista online invalida a contagem deste levantamento.
+    try:
+        if read_cpu_list(root / 'online') != online:
+            return topology_result('unstable')
+    except OSError:
+        return topology_result('unavailable')
+    except ValueError:
+        return topology_result('invalid')
+
+    if status != 'observed':
+        return topology_result(status, len(online))
+    return topology_result('observed', len(online), group_count)
+
+
+def inventory(system):
+    if system == 'Linux':
+        return linux_topology()
+    if system == 'Windows':
+        return windows_cpu.inventory()
+    return {'status': 'unsupported', 'source': None,
+            'online_logical_count': None, 'reported_core_group_count': None}

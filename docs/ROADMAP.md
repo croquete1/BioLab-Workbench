@@ -2,12 +2,12 @@
 
 **Revisão 0.2 · 2026-12-07 · 13 fases / 39 critérios**
 
-Estado inicial: **0/39 critérios encerrados; 0/13 fases encerradas**. F00 está preparada documentalmente, mas os seus critérios exigem publicação/aceitação/revisão. `[x]` só com referência à evidência na main e validação pós-merge; `[ ]` significa aberto. O validador aceita quebras LF, CRLF e CR; separadores Unicode ou de controlo não podem criar critérios. Não medir avanço por número de commits. Não antecipar autonomia/distribuição para compensar critérios em falta.
+Estado desta checklist: **3/39 critérios encerrados; 1/13 fases encerradas (F00)**, com referência à fundação integrada e ao CI pós-merge. O estado oficial é o da checklist na main; F01–F12 permanecem abertas. `[x]` só com referência à evidência na main e validação pós-merge; `[ ]` significa aberto. O validador aceita quebras LF, CRLF e CR; separadores Unicode ou de controlo não podem criar critérios. Não medir avanço por número de commits. Não antecipar autonomia/distribuição para compensar critérios em falta.
 
 ## F00 — Fundação e governação
-- [ ] F00.1 Nome, proprietário, visibilidade e licença do código original aprovados; repo publicado.
-- [ ] F00.2 Roadmap, limites de utilização e arquitetura revistos; responsabilidade e processo de revisão definidos.
-- [ ] F00.3 Validador documental e regras de proteção verificadas na main.
+- [x] F00.1 Nome, proprietário, visibilidade e licença do código original aprovados; repo publicado. Evidência: https://github.com/croquete1/BioLab-Workbench/commit/8d80928d798323a38fa7861c3dd34d5a9598e5ea
+- [x] F00.2 Roadmap, limites de utilização e arquitetura revistos; responsabilidade e processo de revisão definidos. Evidência: https://github.com/croquete1/BioLab-Workbench/commit/8d80928d798323a38fa7861c3dd34d5a9598e5ea
+- [x] F00.3 Validador documental e regras de proteção verificadas na main. Evidência: https://github.com/croquete1/BioLab-Workbench/commit/8d80928d798323a38fa7861c3dd34d5a9598e5ea
 
 ## F01 — Auditoria e seleção de upstreams
 - [ ] F01.1 Fixar SHA/tag, licença, requisitos, dependências e riscos de DrugClaw, ToolUniverse, Biomni, DeepMol, Mol*, RDKit e candidatos de execução; inventário verificável, sem importar recursos não autorizados.
