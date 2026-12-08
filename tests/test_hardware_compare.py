@@ -167,6 +167,88 @@ class HardwareCompareTests(unittest.TestCase):
                     self.assertEqual(result.returncode, code, result.stderr)
                     self.assertEqual(result.stdout, b'')
 
+    def test_text_presents_every_field_and_distinguishes_zero_and_unknown(self):
+        data = envelope()
+        data['current']['memory'].update(total_bytes=17179869184, status='partial',
+                                         available_bytes=None)
+        data['current']['cpu'].update(process_logical_count=None, process_count_source=None)
+        data['current']['storage'].update(used_bytes=90, available_bytes=0)
+        data['current']['graphics'] = {'status': 'unavailable', 'devices': []}
+        data['previous']['host'] = 'private-fixture-host'
+        data['previous']['graphics']['devices'][0]['name'] = 'private-fixture-device'
+        payload = encode(data)
+        expected = (
+            'Comparação declarativa de inventários v6 — anterior / atual\n'
+            'Identidade da máquina, filesystem, dispositivos e capacidade de cálculo não verificadas.\n'
+            '\nCPU\n'
+            '  CPUs lógicas: 8 / 8 [inalterado]\n'
+            '  CPUs observáveis ao processo: 4 / desconhecido [comparação desconhecida]\n'
+            '  Origem da contagem do processo: API Python (os.process_cpu_count) / desconhecido [comparação desconhecida]\n'
+            '\nTopologia\n'
+            '  Estado de leitura: observado / observado [inalterado]\n'
+            '  CPUs online: 8 / 8 [inalterado]\n'
+            '  Grupos reportados: 4 / 4 [inalterado]\n'
+            '\nRAM\n'
+            '  Estado de leitura: observado / parcial [alterado]\n'
+            '  Total: 8589934592 bytes / 17179869184 bytes [alterado]\n'
+            '  Disponível: 0 bytes / desconhecido [comparação desconhecida]\n'
+            '\nArmazenamento (filesystem de trabalho)\n'
+            '  Estado de leitura: observado / observado [inalterado]\n'
+            '  Total: 100 bytes / 100 bytes [inalterado]\n'
+            '  Utilizado: 80 bytes / 90 bytes [alterado]\n'
+            '  Disponível: 15 bytes / 0 bytes [alterado]\n'
+            '\nGráficos (registos recebidos)\n'
+            '  Estado de leitura: parcial / indisponível [alterado]\n'
+            '  Registos recebidos: 2 / desconhecido [comparação desconhecida]\n'
+            '  Registos com VRAM observada: 0 / desconhecido [comparação desconhecida]\n'
+            '  Registos com VRAM indisponível: 1 / desconhecido [comparação desconhecida]\n'
+            '  Registos com VRAM não suportada: 1 / desconhecido [comparação desconhecida]\n'
+            '  Registos com VRAM inválida: 0 / desconhecido [comparação desconhecida]\n'
+            '\nNão representa quotas, reservas ou alterações físicas confirmadas.\n'
+            'Não associa dispositivos nem soma VRAM.\n'
+        ).encode('utf-8')
+        actual = hardware_compare.parse_comparison(payload, output_format='text')
+        self.assertEqual(actual, expected)
+        self.assertNotIn(b'private-fixture', actual)
+        self.assertEqual(hardware_compare.parse_comparison(payload),
+                         hardware_compare.parse_comparison(payload, output_format='json'))
+        self.assertEqual(hardware_compare.parse_comparison(
+            encode(data['previous']), current_payload=encode(data['current']),
+            output_format='text'), expected)
+
+    def test_text_process_supports_both_transports_and_rejects_invalid_input(self):
+        data = envelope()
+        payload = encode(data)
+        expected = hardware_compare.parse_comparison(payload, output_format='text')
+        with tempfile.TemporaryDirectory() as directory:
+            first = Path(directory) / 'anterior.json'
+            second = Path(directory) / 'atual.json'
+            first.write_bytes(encode(data['previous']))
+            second.write_bytes(encode(data['current']))
+            files = ['--previous', str(first), '--current', str(second)]
+            for command in ([str(ROOT / 'scripts/hardware_compare.py')],
+                            ['-m', 'scripts.hardware_compare']):
+                for options, source in (([], payload), (files, b'invalid')):
+                    result = subprocess.run(
+                        [sys.executable, *command, '--format', 'text', *options],
+                        cwd=ROOT, input=source, capture_output=True, timeout=15)
+                    self.assertEqual(result.returncode, 0, result.stderr)
+                    self.assertEqual(result.stdout, expected)
+                    self.assertEqual(result.stderr, b'')
+                for options, source in ((['--format', 'text'], b'{}'),
+                                        (['--format', 'invalid'], payload)):
+                    result = subprocess.run(
+                        [sys.executable, *command, *options], cwd=ROOT,
+                        input=source, capture_output=True, timeout=15)
+                    self.assertEqual(result.returncode, 2, result.stderr)
+                    self.assertEqual(result.stdout, b'')
+            second.write_bytes(b'{}')
+            result = subprocess.run(
+                [sys.executable, '-m', 'scripts.hardware_compare', '--format', 'text', *files],
+                cwd=ROOT, input=b'', capture_output=True, timeout=15)
+            self.assertEqual(result.returncode, 2, result.stderr)
+            self.assertEqual(result.stdout, b'')
+
     def test_process_direct_module_and_failure(self):
         data = envelope()
         payload = encode(data)
