@@ -13,7 +13,7 @@ Este projeto ainda não tem uma release funcional de investigação. Contribuiç
 5. Executar os gates aplicáveis descritos no [README](README.md) e em [CORE.md](docs/CORE.md), quando presentes no checkout. Registar comando, ambiente, SHA e resultado; distinguir PASS, FAIL, NOT_RUN e BLOCKED_ENVIRONMENT.
 
 ## Apresentar uma PR
-Usar o [modelo de PR](.github/pull_request_template.md) com título específico, objetivo, mudanças, evidências do SHA exato e limitações. Referenciar a issue; usar Closes apenas se a entrega a satisfizer realmente. Indicar skips e provas ainda em falta. Não apresentar resultados sintéticos como validação científica ou física.
+Usar o [modelo de PR](.github/pull_request_template.md) com título específico, issue, critério, reserva, SHA base e HEAD, causa-raiz, alterações, evidências e limitações. Explicar o comportamento antes/depois; ligar cada teste ao caminho alterado e aos controlos positivos/negativos. Referenciar a issue; usar Closes apenas se a entrega a satisfizer realmente. Registar o resultado e ligação individual de cada um dos quatro jobs obrigatórios; distinguir Python por SO (aprovados, falhas e skips) e Rust por versão/SO, sem somar execuções repetidas como testes únicos. Indicar provas em falta e nunca apresentar resultados sintéticos como validação científica ou física.
 
 Antes do merge: confirmar autorização, revisão independente quando exigida ou revisão técnica documentada no regime individual limitado de AGENTS.md, resolução de findings, base reconciliada e CI aprovado no HEAD exato. Depois do merge: confirmar CI do SHA integrado e reconciliar os critérios com a evidência na main. Uma PR verde não encerra automaticamente um critério.
 
