@@ -3,7 +3,7 @@
 2026-12-08 — BioLab Workbench.
 
 ## Estado da entrega e referência da main
-- Main observada: `c5910a549c5658b3d71f4cac8c00d55aff29768b`.
+- Main observada: `7171ccb410f8a3a923065ea115838e68fdf803f1`.
 - **Estado oficial confirmado: 3/39 critérios e 1/13 fases (F00).** A #12 foi integrada e o CI pós-merge passou; ver evidências abaixo.
 - Nome, proprietário e visibilidade confirmados. Manutenção da licença original Apache-2.0 autorizada por delegação do proprietário; proteção da main confirmada pela API. Regime temporário individual autorizado para software elegível; revisão científica independente permanece obrigatória.
 - Nenhum upstream, motor científico, modelo, dataset ou interface 3D integrado. Não antecipar execução nem reduzir gates.
@@ -20,6 +20,7 @@
 | #16 | `700a998edb56ff4c2db9d840925a9dc175165bd7` | [48068946798](https://github.com/croquete1/BioLab-Workbench/actions/runs/48068946798) | 4/4 jobs Windows/Ubuntu |
 | #17 | `899fd14ec688c03a5e9ad0ecd0b99e5603f75424` | [48070629497](https://github.com/croquete1/BioLab-Workbench/actions/runs/48070629497) | 4/4 jobs Windows/Ubuntu |
 | #18 | `c5910a549c5658b3d71f4cac8c00d55aff29768b` | [48071398656](https://github.com/croquete1/BioLab-Workbench/actions/runs/48071398656) | 4/4 jobs Windows/Ubuntu |
+| #20 | `7171ccb410f8a3a923065ea115838e68fdf803f1` | [48072134614](https://github.com/croquete1/BioLab-Workbench/actions/runs/48072134614) | 4/4 jobs Windows/Ubuntu |
 
 Estes resultados referem-se aos commits identificados, não ao novo lote. Consultar a descrição das PRs para os jobs do HEAD corrente; o histórico permanece abaixo. Revisão técnica em regime individual para software elegível; revisão científica independente ainda não realizada. Proteção da main confirmada.
 
@@ -131,3 +132,6 @@ A #17 está integrada, CI pós-merge 4/4 PASS. A normalização anterior do CSV 
 
 ## Manutenção F00.3 — formato canónico e validação em duas etapas
 A #18 está integrada e o CI pós-merge passou 4/4. Cinco variantes de tarefa não canónica escapavam aos padrões antigos, confirmado por reprodução isolada dos padrões em Python. Validador atualizado para rejeitar essas linhas e confirmar estrutura e referências antes das consultas de evidência. Três regressões definidas; suite integral local NOT_RUN (DNS); novo CI exigido. Sem alterações aos critérios, à política de aprovação ou à proteção. Roadmap mantém 3/39.
+
+## Manutenção F01.1 — continuidade das tabelas auditadas
+#20 integrada com CI pós-merge 4/4 PASS; issue #19 encerrada como manutenção. Cinco variantes de linhas soltas escapavam aos predicados antigos do resumo e dos blobs, confirmadas em Python por reprodução isolada; três controlos de prosa preservados. Validador partilhado e três regressões do consumidor definidas. Suite integral local NOT_RUN; novo CI exigido. Sem alterações aos pins, licenças, direitos, âmbito ou gates de F01. Roadmap mantém 3/39.
