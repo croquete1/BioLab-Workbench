@@ -40,7 +40,10 @@ fn response(
         return Ok(USAGE.to_owned());
     }
 
-    if command == "check-manifest" || command == "describe-manifest" || command == "compare-manifests" {
+    if command == "check-manifest"
+        || command == "describe-manifest"
+        || command == "compare-manifests"
+    {
         let version = args.next().ok_or_else(|| invalid(USAGE))?;
         if args.next().is_some() {
             return Err(invalid(USAGE));
