@@ -3,7 +3,7 @@
 2026-12-08 — BioLab Workbench.
 
 ## Estado da entrega e referência da main
-- Main observada: `ab727ee1e0031630bd1a27d98711aabaa0a15521`.
+- Main observada: `669b4559c69ef2c703e40fb478ce5fb0a5e3b649`.
 - **Estado oficial confirmado: 3/39 critérios e 1/13 fases (F00).** A #12 foi integrada e o CI pós-merge passou; ver evidências abaixo.
 - Nome, proprietário e visibilidade confirmados. Manutenção da licença original Apache-2.0 autorizada por delegação do proprietário; proteção da main confirmada pela API. Regime temporário individual autorizado para software elegível; revisão científica independente permanece obrigatória.
 - Nenhum upstream, motor científico, modelo, dataset ou interface 3D integrado. Não antecipar execução nem reduzir gates.
@@ -23,6 +23,7 @@
 | #20 | `7171ccb410f8a3a923065ea115838e68fdf803f1` | [48072134614](https://github.com/croquete1/BioLab-Workbench/actions/runs/48072134614) | 4/4 jobs Windows/Ubuntu |
 | #21 | `1b17b76c389efeb8b19480df338c63ec9a19d99c` | [48073952913](https://github.com/croquete1/BioLab-Workbench/actions/runs/48073952913) | 4/4 jobs Windows/Ubuntu |
 | #22 | `ab727ee1e0031630bd1a27d98711aabaa0a15521` | [48080807499](https://github.com/croquete1/BioLab-Workbench/actions/runs/48080807499) | 4/4 jobs Windows/Ubuntu |
+| #23 | `669b4559c69ef2c703e40fb478ce5fb0a5e3b649` | [48081518764](https://github.com/croquete1/BioLab-Workbench/actions/runs/48081518764) | 4/4 jobs Windows/Ubuntu |
 
 Estes resultados referem-se aos commits identificados, não ao novo lote. Consultar a descrição das PRs para os jobs do HEAD corrente; o histórico permanece abaixo. Revisão técnica em regime individual para software elegível; revisão científica independente ainda não realizada. Proteção da main confirmada.
 
@@ -143,3 +144,6 @@ A #18 está integrada e o CI pós-merge passou 4/4. Cinco variantes de tarefa n�
 
 ## Manutenção — indisponibilidade na preparação da captura
 #22 integrada, CI pós-merge 4/4 PASS. A regressão anterior aceitava RuntimeError ao construir a thread, fora do contrato de falha dos dois consumidores de captura. Normalização para OSError com causa preservada; uma regressão unitária ajustada e duas novas regressões dos consumidores, sem criar processos. Suite local NOT_RUN; novo CI exigido. Comandos, timeout, limpeza e esquema inalterados. Roadmap 3/39; F01/F02/F09 abertas.
+
+## Manutenção — VRAM AMD com driver desconhecido
+#23 integrada, CI pós-merge 4/4 PASS. O leitor gráfico confundia ausência de identificação do driver AMD com incompatibilidade do leitor. Corrigido para unavailable e inventário gráfico partial, sem interpretar o contador enquanto o driver for desconhecido. Mantidos unsupported para outros fornecedores/drivers conhecidos, esquema e enumeração PCI. Três regressões definidas; suite local NOT_RUN e novo CI exigido. Roadmap 3/39; F01/F02/F09 abertas.
