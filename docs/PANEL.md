@@ -16,7 +16,7 @@ Abrir o ficheiro no navegador local. Em PowerShell, usar a redireção nativa de
 cmd /c "python scripts\demo_panel.py > biolab-demo.html"
 ```
 
-Consumir apenas uma geração com código de saída 0. O ficheiro é descartável; não o adicionar ao Git. Não contém dados reais. O comando não lê stdin nem ficheiros externos, não abre navegador nem inicia servidor. O operador escolhe onde guardar a resposta.
+Consumir apenas uma geração com código de saída 0. Uma falha de escrita pode deixar bytes parciais no destino e devolve 1 quando o diagnóstico é escrito com sucesso; a fronteira do processo impede o segundo flush de stdout no encerramento do CPython. O ficheiro é descartável; não o adicionar ao Git. Não contém dados reais. O comando não lê stdin nem ficheiros externos, não abre navegador nem inicia servidor. O operador escolhe onde guardar a resposta.
 
 ## Âmbito e evidência
 
