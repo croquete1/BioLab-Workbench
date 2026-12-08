@@ -5,9 +5,11 @@ import json
 import sys
 
 if __package__:
+    from .cli_exit import exit_cli
     from .hardware_summary import parse_report
     from .panel_contract import validate_comparison, validate_references
 else:
+    from cli_exit import exit_cli
     from hardware_summary import parse_report
     from panel_contract import validate_comparison, validate_references
 
@@ -234,4 +236,4 @@ def main():
 
 
 if __name__ == '__main__':
-    sys.exit(main())
+    exit_cli(main())
