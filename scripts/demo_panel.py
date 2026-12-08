@@ -71,6 +71,9 @@ nav ul {{ display: flex; flex-wrap: wrap; gap: .75rem 1.25rem;
           padding: 0; list-style: none; }}
 a {{ color: #154e78; text-underline-offset: .15em; }}
 :focus-visible {{ outline: 3px solid #154e78; outline-offset: 3px; }}
+.skip-link {{ position: absolute; top: .5rem; left: .5rem; z-index: 1;
+              padding: .5rem .75rem; background: white; transform: translateY(-200%); }}
+.skip-link:focus {{ transform: none; }}
 .notice {{ border-left: .3rem solid #94600b; background: #fff8e9; padding: 1rem; }}
 section {{ background: white; border: 1px solid #d5dce3; border-radius: .75rem;
            padding: clamp(1rem, 3vw, 1.5rem); margin-bottom: 1rem; }}
@@ -87,10 +90,15 @@ code, pre {{ font-family: ui-monospace, monospace; overflow-wrap: anywhere; }}
 pre {{ white-space: pre-wrap; background: #f3f5f7; padding: 1rem; }}
 summary {{ cursor: pointer; font-weight: 600; }}
 footer {{ color: #435366; }}
-@media (max-width: 30rem) {{ header, main, footer {{ padding: .75rem; }} }}
+@media (max-width: 30rem) {{
+  header, main, footer {{ padding: .75rem; }}
+  th:first-child {{ width: 46%; }}
+  th, td {{ padding-inline: .35rem; }}
+}}
 </style>
 </head>
 <body>
+<a class="skip-link" href="#conteudo">Saltar para o conteúdo principal</a>
 <header>
 <p><strong>BioLab Workbench · protótipo local</strong></p>
 <h1>Painel de metadados</h1>
@@ -102,7 +110,7 @@ não foi consultado.</p>
 <li><a href="#inventario">Inventário</a></li><li><a href="#limites">Limitações</a></li></ul>
 </nav>
 </header>
-<main>
+<main id="conteudo" tabindex="-1">
 <section id="registos">
 <h2>Exemplos de estados de registo</h2>
 <p>Estados ilustrativos, não estados reais de execução ou progresso.</p>

@@ -193,7 +193,10 @@ pub fn compare_document(version: &str, input: &[u8]) -> Result<Comparison, Compa
 }
 
 /// Usa exatamente o mesmo formato e limites de transporte da comparação por contagens.
-pub fn describe_document(version: &str, input: &[u8]) -> Result<ComparisonDetails, ComparisonError> {
+pub fn describe_document(
+    version: &str,
+    input: &[u8],
+) -> Result<ComparisonDetails, ComparisonError> {
     let (previous, current) = split_document(version, input)?;
     describe_comparison(version, previous, current)
 }
