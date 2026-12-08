@@ -159,6 +159,7 @@ class DemoPanelTests(unittest.TestCase):
         self.assertIn(expected, panel.text)
         self.assertIn('disponível 0 bytes', expected)
         self.assertIn('total desconhecido', expected)
+        self.assertIn('Fonte da contagem do processo: API Python (os.process_cpu_count)', expected)
         with patch.object(demo_panel, 'parse_report', side_effect=ValueError):
             with self.assertRaises(ValueError):
                 demo_panel.render_panel()
