@@ -6,6 +6,10 @@ import sys
 MAX_INPUT = 1_048_576
 MAX_UINT64 = (1 << 64) - 1
 MAX_TOPOLOGY_CPUS = 65_536
+CPU_SOURCE_LABELS = {
+    'os.process_cpu_count': 'API Python (os.process_cpu_count)',
+    'os.sched_getaffinity': 'afinidade direta (os.sched_getaffinity)',
+}
 STATUS_LABELS = {
     'observed': 'observado',
     'partial': 'parcial',
@@ -63,9 +67,13 @@ def summarize(data):
     usable = number(cpu['process_logical_count'], positive=True)
     source = cpu['process_count_source']
     if (usable is None and source is not None
-            or usable is not None and source not in ('os.process_cpu_count', 'os.sched_getaffinity')
+            or usable is not None and (not isinstance(source, str) or source not in CPU_SOURCE_LABELS)
             or logical is not None and usable is not None and usable > logical):
         raise ValueError('contagens CPU incoerentes')
+
+    # A origem é declarada pelo produtor; não implica uma quota de CPU.
+    # Usar rótulos fixos, nunca copiar texto arbitrário do inventário.
+    source_label = 'desconhecida' if source is None else CPU_SOURCE_LABELS[source]
 
     topology = data['cpu_topology']
     ts = status_of(topology, STATUS_LABELS)
@@ -134,6 +142,7 @@ def summarize(data):
     lines = [
         'Inventário declarado (v6) — capacidade de cálculo não verificada',
         f'CPU: lógicas {show(logical)}; observáveis ao processo {show(usable)}',
+        f'  Fonte da contagem do processo: {source_label}',
         f'Topologia ({state_label(ts)}): online {show(online)}; grupos reportados {show(groups)}',
         f'RAM ({state_label(ms)}): total {show(total, " bytes")}; disponível {show(available, " bytes")}',
         f'Armazenamento ({state_label(ss)}, filesystem de trabalho):',

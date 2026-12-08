@@ -46,6 +46,34 @@ class HardwareSummaryTests(unittest.TestCase):
         self.assertIn('VRAM indisponível; total desconhecido', report)
         self.assertIn('capacidade de cálculo não verificada', report)
 
+    def test_process_cpu_source_is_distinct_and_explicit(self):
+        for source, label in [
+            ('os.process_cpu_count', 'API Python (os.process_cpu_count)'),
+            ('os.sched_getaffinity', 'afinidade direta (os.sched_getaffinity)'),
+            (None, 'desconhecida'),
+        ]:
+            with self.subTest(source=source):
+                data = fixture()
+                data['cpu']['process_count_source'] = source
+                data['cpu']['process_logical_count'] = 4 if source else None
+                report = render(data)
+                self.assertIn('Fonte da contagem do processo: ' + label, report)
+                self.assertIn('Valores não representam quotas ou reservas.', report)
+
+    def test_process_rejects_unrecognised_cpu_source_without_echo(self):
+        script = Path(__file__).resolve().parents[1] / 'scripts/hardware_summary.py'
+        for source in ('fixture-private-source', ['fixture-private-source'], None):
+            with self.subTest(source=source):
+                data = fixture()
+                data['cpu']['process_count_source'] = source
+                result = subprocess.run([sys.executable, str(script)],
+                                        input=json.dumps(data).encode('utf-8'),
+                                        capture_output=True, timeout=15)
+                self.assertEqual(result.returncode, 2)
+                self.assertEqual(result.stdout, b'')
+                self.assertTrue(result.stderr)
+                self.assertNotIn(b'fixture-private-source', result.stderr)
+
     def test_partial_and_unavailable_sections(self):
         data = fixture()
         data['cpu'] = {'logical_count': None, 'process_logical_count': None,
@@ -58,6 +86,7 @@ class HardwareSummaryTests(unittest.TestCase):
         data['graphics'] = {'status': 'unsupported', 'devices': []}
         report = render(data)
         self.assertIn('lógicas desconhecido; observáveis ao processo desconhecido', report)
+        self.assertIn('Fonte da contagem do processo: desconhecida', report)
         self.assertIn('Topologia (parcial): online 8; grupos reportados desconhecido', report)
         self.assertIn('RAM (parcial): total 1024 bytes; disponível desconhecido', report)
         self.assertIn('Armazenamento (inválido', report)
