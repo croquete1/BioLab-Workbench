@@ -1,6 +1,6 @@
 # Roadmap — BioLab Workbench
 
-**Revisão 0.2 · 2026-12-07 · 13 fases / 39 critérios**
+**Revisão 0.3 · 2026-12-08 · 13 fases / 39 critérios**
 
 Estado desta checklist: **3/39 critérios encerrados; 1/13 fases encerradas (F00)**, com referência à fundação integrada e ao CI pós-merge. O estado oficial é o da checklist na main; F01–F12 permanecem abertas. `[x]` só com referência à evidência na main e validação pós-merge; `[ ]` significa aberto. O validador aceita quebras LF, CRLF e CR; separadores Unicode ou de controlo não podem criar critérios. Não medir avanço por número de commits. Não antecipar autonomia/distribuição para compensar critérios em falta.
 
@@ -69,5 +69,29 @@ Estado desta checklist: **3/39 critérios encerrados; 1/13 fases encerradas (F00
 - [ ] F12.2 Release reproduzível com SBOM, checksums e validações Windows/Linux; sem modelos/dados não redistribuíveis.
 - [ ] F12.3 Plano de manutenção, atualização de upstreams, regressões, custos e revisão científica periódica; critérios de suspensão do serviço.
 
-## Caminho crítico
+## Caminho crítico de aceitação
 F00 → F01 → F02 → F03/F04/F05/F06 (independentes quando os contratos estiverem estáveis) → F07 → F08 → F09 → F10 → decisão F11/F12. F11 é opcional para a primeira release local; se abandonada, documentar revisão formal do âmbito sem contar critérios como concluídos. MVP científico: F00–F07, condicionado à reprodução de um resultado e à aceitação dos gates. Sem promessa de descobertas terapêuticas.
+
+## Ordem de desenvolvimento — duas vertentes
+
+Replaneamento solicitado pelo proprietário em 2026-12-08, por indisponibilidade de revisor humano qualificado. O caminho acima continua a reger a aceitação e integração científicas. A ordem de preparação técnica deixa de exigir que toda a F01 esteja encerrada para trabalhar em componentes próprios autónomos sem função de execução. AGENTS.md e VALIDATION.md mantêm precedência; esta secção não concede autorizações, não altera a revisão independente aplicável e não aprova a arquitetura final.
+
+### Vertente A — preparação de software próprio
+
+Até três frentes independentes, com reservas por issue/branch. Cada entrega deve ser utilizável como software isolado de metadados ou diagnóstico, testável com fixtures sem significado biológico e sem capacidade de iniciar tarefas externas. Priorizar funcionalidade observável e critérios, não a quantidade de PRs. Não implementar mecanismos de execução, admissão, autorização, isolamento ou distribuição ao abrigo desta preparação.
+
+| Ordem | Frente e critério de referência | Entrega técnica preparatória | Evidência e fronteira |
+|---|---|---|---|
+| 1 | [#11](https://github.com/croquete1/BioLab-Workbench/issues/11) — F02.1 | Consolidar metadados locais e contratos puramente declarativos; validar formato e estados desconhecidos | Testes Windows/Linux com fixtures, erros explícitos; sem executor, ligação a adaptadores ou aceitação do contrato científico |
+| 2 | [#9](https://github.com/croquete1/BioLab-Workbench/issues/9) — F02.1/F09.1 | Consumidor local de inventário de leitura, com apresentação coerente de estados e unidades | Fixtures e diagnóstico existente; sem cargas novas, seleção de backend, reservas, quotas ou afirmações de capacidade física |
+| 3 | F06.3 | Protótipo local de painel de metadados sintéticos, quando os contratos de apresentação estiverem estáveis | Testes de estados, acessibilidade e Windows/Linux; dados fictícios assinalados; sem motores, modelos, resultados científicos ou recursos externos |
+
+As frentes 1 e 2 podem ser preparadas em paralelo se os caminhos forem disjuntos; a terceira depende apenas das interfaces de apresentação preparadas e de reserva própria. Propostas de trabalho com impacto de segurança, autorização, isolamento ou execução não entram nesta vertente. Nenhuma subtarefa preparatória equivale automaticamente a um critério concluído. F02.1, F09.1 e F06.3 continuam abertos até todas as provas originais e gates aplicáveis estarem satisfeitos.
+
+### Vertente B — aceitação e validação científica
+
+Manter o dossier [#7](https://github.com/croquete1/BioLab-Workbench/issues/7) como ponto único de decisão F01.1–F01.3. Sem revisor qualificado, manter explicitamente bloqueados a seleção e incorporação de componentes científicos, a execução de upstreams, os direitos de dados/pesos, a decisão final do ADR e toda a validação que dependa desses gates. F02.3, F08.2 e F11 não são atalhos de desenvolvimento: autorização, isolamento e computação distribuída conservam os requisitos de revisão independente e aprovação humana aplicáveis. Não instalar, executar ou distribuir recursos não autorizados. A prova de software sintético não é prova científica.
+
+### Medição de progresso
+
+Manter o denominador de 39 critérios e 13 fases. Reportar separadamente entregas preparatórias, evidência residual e critérios integralmente encerrados; não somar percentagens de subtarefas à checklist. A meta 6/39 continua condicionada à aceitação integral da F01. Enquanto bloqueada, maximizar entregas úteis da vertente A sem reclassificar critérios ou baixar gates. Quando surgir revisor elegível, retomar a vertente B com as evidências já produzidas e os requisitos originais.
