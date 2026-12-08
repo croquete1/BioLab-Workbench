@@ -8,7 +8,7 @@ Plataforma local-first para coordenar ferramentas científicas existentes, repro
 
 A main contém a fundação inicial. Os módulos descritos abaixo encontram-se na candidata [#12](https://github.com/croquete1/BioLab-Workbench/pull/12), dependente da [#4](https://github.com/croquete1/BioLab-Workbench/pull/4). Não são uma release instalada ou um laboratório funcional. Consultar STATUS.md para o estado oficial e os bloqueios.
 
-- F00: fundação documental publicada; revisão independente e gates ainda pendentes.
+- F00: fundação inicial na main e melhorias na candidata #4; proteção confirmada, revisão independente e integração pendentes.
 - F01: fotografia documental dos 11 candidatos e validação de coerência preparadas; auditoria executável, direitos e decisão arquitetural pendentes.
 - F02/F09: nesta candidata de integração existem uma CLI Rust de metadados e um diagnóstico de hardware exclusivamente de leitura. Não são um executor científico nem comprovam capacidade de cálculo.
 - Estado oficial, evidências e bloqueios: [STATUS.md](docs/STATUS.md).
@@ -32,7 +32,7 @@ Os comandos seguintes pressupõem um checkout da candidata de integração, não
 
 Núcleo em Rust, adaptadores científicos em Python/processos isolados, visualização Mol* candidata. Windows e Linux. Sem APIs pagas obrigatórias. Sem dados de pacientes, sem resultados fabricados, sem decisões terapêuticas automáticas. A interface distingue visualizações de resultados computacionais, resultados experimentais e evidência clínica. O acesso externo é explicitamente autorizado.
 
-Licença do código original: Apache-2.0, proposta inicial a confirmar pelo proprietário. Licenças de código, dados e pesos de terceiros são independentes.
+Licença do código original: [Apache-2.0](LICENSE), cuja manutenção foi autorizada pelo proprietário por delegação em 2026-12-08. Licenças de código, dados e pesos de terceiros são independentes.
 
 ## Engenharia
 

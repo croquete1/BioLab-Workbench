@@ -5,7 +5,7 @@
 ## Estado oficial na main
 - Main observada: `d03a5aa805b4c2376bdce5a9e1463ccf7e5a203c`.
 - **0/39 critérios e 0/13 fases encerrados.**
-- Nome, proprietário e visibilidade confirmados. Aprovação da licença original Apache-2.0 e responsabilidades por confirmar. A API da main reporta proteção desativada.
+- Nome, proprietário e visibilidade confirmados. Manutenção da licença original Apache-2.0 autorizada por delegação do proprietário; proteção da main confirmada pela API. Responsabilidade de revisão independente pendente.
 - Nenhum upstream, motor científico, modelo, dataset ou interface 3D integrado. Não antecipar execução nem reduzir gates.
 
 ## Candidatas e evidência executada
@@ -13,17 +13,17 @@
 | PR | HEAD validado antes deste lote | CI observado | Resultado |
 |---|---|---|---|
 | #4 | `165c1376f1a80b59d65c2eff568cbd137b4be8c0` | [48053191018](https://github.com/croquete1/BioLab-Workbench/actions/runs/48053191018) | 2/2 jobs Windows/Ubuntu |
-| #12 | `61242a28b3d6ec97d3295967dad92c617879ded8` | [48055672786](https://github.com/croquete1/BioLab-Workbench/actions/runs/48055672786) | 4/4 jobs Windows/Ubuntu |
+| #12 | `5d4374ee5b318bd1e031077a395793acb6abc4ff` | [48056280819](https://github.com/croquete1/BioLab-Workbench/actions/runs/48056280819) | 4/4 jobs Windows/Ubuntu |
 
-Estes resultados referem-se aos commits identificados, não ao novo lote. Consultar a descrição das PRs para os jobs do HEAD corrente; o histórico permanece abaixo. Nenhuma revisão independente submetida, proteção da main reportada como desativada.
+Estes resultados referem-se aos commits identificados, não ao novo lote. Consultar a descrição das PRs para os jobs do HEAD corrente; o histórico permanece abaixo. Nenhuma revisão independente submetida; proteção da main confirmada.
 
 ## Matriz de aceitação residual
 
 | Critério | Prova existente | Falta para fechar |
 |---|---|---|
-| F00.1 | Repositório público, nome e proprietário confirmados | Aceitação da licença original e publicação da fundação conforme os gates |
+| F00.1 | Repositório público, nome e proprietário confirmados; manutenção da licença original autorizada | Publicação da fundação conforme os gates |
 | F00.2 | Documentos de arquitetura, limites e governação preparados | Revisão independente, responsabilidades e processo de revisão confirmados |
-| F00.3 | Validador documental e regressões Git aprovados em CI | Proteção da main confirmada; integração autorizada e CI pós-merge |
+| F00.3 | Validador documental e regressões Git aprovados em CI; proteção da main confirmada | Revisão, integração autorizada e CI pós-merge |
 | F01.1 | 11 referências fixadas; documentos principais consultados e blobs registados; levantamento recursivo de avisos em 11 árvores, três documentos adicionais consultados; onze candidatos com inspeção inicial de manifestos (cinco anteriores e seis complementares) | Revisão de dependências, direitos, componentes, riscos e âmbito; não tratar a fotografia como autorização |
 | F01.2 | Protótipo próprio mínimo de metadados, sem dependências Rust externas | Gates anteriores; sem validação funcional de upstreams |
 | F01.3 | [ADR-001 preliminar](CORE.md#adr-001--núcleo-mínimo-ou-fork-integral-proposta-não-aprovada), comparação estática e CI do protótipo | F00/F01.1/F01.2, prova do contrato de integração, revisão e decisão final; não confundir alternativas com equivalência demonstrada |
@@ -31,7 +31,7 @@ Estes resultados referem-se aos commits identificados, não ao novo lote. Consul
 | Restantes critérios | Sem evidência de conclusão na main | Manter abertos |
 
 ## Ordem de integração e bloqueios
-1. Rever a #4 no HEAD validado; confirmar licença, responsabilidades e proteção da main. O Codex atingiu o limite de utilização no pedido anterior; não há revisão independente submetida nem resultado CodeRabbit confirmado. Não substituir revisão por autoaprovação nem ativar serviços pagos.
+1. Rever a #4 no HEAD validado; licença e proteção confirmadas, designação de revisor independente pendente. O Codex atingiu o limite de utilização no pedido anterior; não há revisão independente submetida nem resultado CodeRabbit confirmado. Não substituir revisão por autoaprovação nem ativar serviços pagos.
 2. Integrar a #4 apenas quando os gates estiverem satisfeitos e confirmar CI do SHA efetivamente integrado.
 3. Reconciliar a base da #12, rever os módulos consolidados, validar o novo HEAD e integrar somente após os gates aplicáveis.
 4. Atualizar a checklist a partir de evidência suficiente na main. Não fechar F01/F02/F09 com base em testes de formato ou diagnóstico.
@@ -88,3 +88,7 @@ Correção do CI `ba7a3ac` ([48054694787](https://github.com/croquete1/BioLab-Wo
 Lote F02.1/F09.1 — impedir que contagens CPU substituídas pela configuração Python 3.13+ sejam publicadas como observações de hardware. Mantém a afinidade independente, quando disponível, e null no restante; três regressões, incluindo subprocesso real. CI anterior `58f4276` ([48054891373](https://github.com/croquete1/BioLab-Workbench/actions/runs/48054891373), 4/4 jobs) aprovado. CI do novo SHA pendente; suite integral local não executada. Sem alteração de esquema, dependências ou execução de workloads. F02.1/F09.1 abertas.
 
 Lote F01.3 — ADR-001 preliminar: comparação do manifesto DrugClaw fixado com o protótipo próprio e lockfile sem crates externas; preferência provisória pelo núcleo mínimo, não aprovação. Matriz de provas residuais em CORE.md. CI anterior `61242a2` ([48055672786](https://github.com/croquete1/BioLab-Workbench/actions/runs/48055672786), 4/4 jobs) aprovado; novo SHA requer validação própria. Apenas documentação; sem integração ou execução upstream, sem nova prova de desempenho. F00 e F01.3 permanecem abertas.
+
+## Governação — 2026-12-08
+A autorização delegada para manter Apache-2.0 no código original está registada nas PRs #4/#12. A main está protegida pelo [ruleset 29015986](https://github.com/croquete1/BioLab-Workbench/rules/29015986), ativo para a branch por defeito, sem bypass, com PR, uma aprovação independente, checks documentais e base atualizada obrigatórios; API reporta protected=true. Não há revisor elegível disponível por indicação do proprietário. Não há aprovação independente nem integração na main; não reduzir gates para resolver esta indisponibilidade.
+O LICENSE existente tem blob `261eeb9e9f8b2b4b0d119366dda99c6fd7d35c64`; não houve alteração de licença. Sincronizada a fundação `7b051ee`, preservando a documentação própria da #12. CI anterior `5d4374e` ([48056280819](https://github.com/croquete1/BioLab-Workbench/actions/runs/48056280819), 4/4 jobs) aprovado; os novos SHAs exigem CI próprio. Roadmap oficial 0/39 critérios e 0/13 fases. Não se considera a revisão técnica da própria sessão uma aprovação independente.
