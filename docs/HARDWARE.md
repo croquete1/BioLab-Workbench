@@ -102,6 +102,14 @@ Manutenção do consumidor v6 (#9): `partial` na topologia exige uma contagem on
 
 O consumidor `scripts/hardware_compare.py` recebe por stdin um envelope JSON UTF-8 v1 com exatamente três campos: `schema_version: 1`, `previous` e `current` (dois objetos de inventário v6). Limite do envelope: 2 MiB. Não invoca o produtor nem lê ficheiros indicados pelos dados.
 
+Para comparar dois inventários v6 já guardados, sem construir um envelope manualmente:
+
+```sh
+python scripts/hardware_compare.py --previous anterior.json --current atual.json
+```
+
+Os dois argumentos são obrigatórios em conjunto. O modo de ficheiros não lê stdin; ambos devem ser ficheiros regulares locais estáveis, escolhidos pelo operador. O limite combinado mantém-se em 2 MiB, incluindo espaços. A verificação de tipo antes e após abertura não é isolamento nem proteção contra substituição concorrente maliciosa. Ficheiro ausente ou falha de leitura devolve 1, dados inválidos, tipo não regular ou excesso devolvem 2, sem stdout de sucesso. A saída é idêntica à do envelope para os mesmos inventários. Para guardar snapshots, em Linux ou cmd.exe: `python scripts/hardware_inventory.py > anterior.json` e repetir posteriormente para `atual.json`. Em PowerShell, usar `cmd /c "python scripts\hardware_inventory.py > anterior.json"` e repetir para o segundo nome. Confirmar cada código de saída; não publicar inventários brutos no Git. Não inferir identidade física nem capacidades de cálculo.
+
 Exemplo sintético, na raiz do checkout, em Python interativo:
 
 ```python
