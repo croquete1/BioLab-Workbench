@@ -26,22 +26,69 @@ class WindowsCpuTests(unittest.TestCase):
 
     def test_stable_observation(self):
         active = Mock(return_value=2)
-        self.assertEqual(cpu.observe(active, lambda: record(3)), cpu.result('observed', 2, 1))
-        self.assertEqual(active.call_count, 2)
+        count = Mock(return_value=1)
+        self.assertEqual(cpu.observe(active, count, lambda: record(3)), cpu.result('observed', 2, 1))
+        self.assertEqual(active.call_count, 4)
+        self.assertEqual(count.call_count, 2)
         active.assert_called_with(cpu.ALL_GROUPS)
 
     def test_changing_count(self):
-        self.assertEqual(cpu.observe(Mock(side_effect=[2, 3]), lambda: record(3)), cpu.result('unstable'))
+        self.assertEqual(cpu.observe(Mock(side_effect=[2, 2, 3, 3]),
+                                    Mock(return_value=1), lambda: record(3)),
+                         cpu.result('unstable'))
 
     def test_incomplete_masks(self):
-        self.assertEqual(cpu.observe(Mock(return_value=2), lambda: record()), cpu.result('unstable'))
+        self.assertEqual(cpu.observe(Mock(return_value=2), Mock(return_value=1),
+                                     lambda: record()), cpu.result('unstable'))
 
     def test_invalid_and_unavailable(self):
-        self.assertEqual(cpu.observe(Mock(return_value=1), lambda: b''), cpu.result('invalid'))
-        self.assertEqual(cpu.observe(Mock(return_value=1), Mock(side_effect=OSError)), cpu.result('unavailable'))
+        count = Mock(return_value=1)
+        self.assertEqual(cpu.observe(Mock(return_value=1), count, lambda: b''), cpu.result('invalid'))
+        self.assertEqual(cpu.observe(Mock(return_value=1), count, Mock(side_effect=OSError)), cpu.result('unavailable'))
         read = Mock()
-        self.assertEqual(cpu.observe(Mock(return_value=0), read), cpu.result('unavailable'))
+        self.assertEqual(cpu.observe(Mock(return_value=0), count, read), cpu.result('unavailable'))
         read.assert_not_called()
+
+    def test_group_distribution_must_match_even_when_total_matches(self):
+        active = Mock(side_effect=lambda group: {0: 2, 1: 1, cpu.ALL_GROUPS: 3}[group])
+        count = Mock(return_value=2)
+        valid = record(3, 0) + record(1, 1)
+        self.assertEqual(cpu.observe(active, count, lambda: valid), cpu.result('observed', 3, 2))
+        swapped = record(1, 0) + record(3, 1)
+        absent = record(3, 0) + record(1, 2)
+        for data in (swapped, absent):
+            with self.subTest(data=data):
+                self.assertEqual(cpu.observe(active, count, lambda: data), cpu.result('unstable'))
+
+    def test_group_distribution_changes_with_same_total(self):
+        active = Mock(side_effect=[2, 1, 3, 1, 2, 3])
+        self.assertEqual(cpu.observe(active, Mock(return_value=2),
+                                    lambda: record(3, 0) + record(1, 1)),
+                         cpu.result('unstable'))
+
+    def test_inconsistent_snapshot_never_reads_records(self):
+        read = Mock()
+        self.assertEqual(cpu.observe(Mock(side_effect=[2, 1, 4]), Mock(return_value=2), read),
+                         cpu.result('unstable'))
+        read.assert_not_called()
+
+    def test_group_limits_and_api_failures(self):
+        for groups, counts, expected in (
+                (0, [], 'unavailable'), (cpu.MAX_GROUPS + 1, [], 'invalid'),
+                (1, [65], 'invalid'), (1, [0], 'unavailable'),
+                (1, [1, 0], 'unavailable')):
+            with self.subTest(groups=groups, counts=counts):
+                read = Mock()
+                active = Mock(side_effect=counts)
+                self.assertEqual(cpu.observe(active, Mock(return_value=groups), read),
+                                 cpu.result(expected))
+                self.assertEqual(active.call_count, len(counts))
+                read.assert_not_called()
+
+    def test_group_count_changes_with_same_total(self):
+        active = Mock(side_effect=[2, 2, 1, 1, 2])
+        self.assertEqual(cpu.observe(active, Mock(side_effect=[1, 2]), lambda: record(3)),
+                         cpu.result('unstable'))
 
     def test_buffer_growth(self):
         data = record() + record(2)
