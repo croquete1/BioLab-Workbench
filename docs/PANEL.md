@@ -24,7 +24,7 @@ Consumir apenas uma geração com código de saída 0. O ficheiro é descartáve
 - Registos fictícios de estados; sem percentagens de conclusão, pontuações ou resultados científicos.
 - Referências v1: representação da saída introduzida em #42, fixture declarada, não execução da CLI pelo painel. A fixture TSV/JSON comum em `tests/fixtures/panel-references-v1.*` é confrontada com o processo CLI Rust real e com o modelo e as linhas da tabela em Python.
 - Comparação v1: quatro estados declarativos e ambos os digests, com ausência explícita. Os manifestos do exemplo são distintos dos da secção de referências. O painel não executa a CLI. Os testes Rust e Python confrontam a saída real da CLI e a apresentação com a mesma fixture em `tests/fixtures/panel-comparison-v1.json` (entrada TSV correspondente). Os ficheiros de teste não são lidos pelo gerador em execução.
-- Inventário v6: fixture validada pelo consumidor real introduzido em #43; zero distinto de desconhecido, sem inferência de quotas, capacidade ou ausência física.
+- Inventário v6: fixture validada pelo consumidor real introduzido em #43; origem declarada da contagem CPU, zero distinto de desconhecido, sem inferência de quotas, capacidade ou ausência física.
 - Validação automatizada pelo teste estrutural HTML e execução real do gerador em Windows/Linux no CI existente. Não substitui teste em browser, acessibilidade assistiva ou medição de desempenho.
 - F06.3 permanece aberta: falta painel integrado de experiências reais autorizadas, validação visual e de acessibilidade, desempenho e todos os gates originais. Ver ROADMAP.md e STATUS.md.
 
@@ -56,7 +56,7 @@ Main `2546b90750d97f91abf01cc040c55be35df5a20d` (#48, CI pós-merge [48117291606
 
 A medição de browser inclui `page.set_content` e a obtenção do retângulo do último cartão, não tempo de abertura do ficheiro ou latência de interação. Geração local: 7300 bytes UTF-8, 10 aquecimentos e 100 amostras de `render_panel`, mediana 0,027 ms e máximo 0,056 ms; igualdade de saída verificada. Estes números são uma fotografia local, não uma garantia de desempenho.
 
-O teste `test_generation_baseline_is_deterministic` mede geração e codificação UTF-8, exclui as asserções do intervalo cronometrado, e publica uma linha `PANEL_BASELINE` com SO, versão Python, tamanho, amostras e tempos em nanossegundos (mediana e máximo). Repetições determinísticas são obrigatórias; não se impõe um limite temporal arbitrário em runners partilhados. Executa nos jobs docs existentes de Windows e Ubuntu. Os valores do CI serão registados na PR após execução; não são comparáveis diretamente com a medição de browser ou com a amostra local (que exclui codificação).
+O teste `test_generation_baseline_is_deterministic` mede geração e codificação UTF-8, exclui as asserções do intervalo cronometrado, e publica uma linha `PANEL_BASELINE` com SO, versão Python, tamanho, amostras e tempos em nanossegundos (mediana e máximo). Repetições determinísticas são obrigatórias; não se impõe um limite temporal arbitrário em runners partilhados. Executa nos jobs docs existentes de Windows e Ubuntu. Os valores do CI são registados nas PRs; cada baseline refere-se ao SHA e tamanho da saída medidos. Não são comparáveis diretamente com a medição de browser ou com a amostra local (que exclui codificação).
 
 Ainda falta prova visual Windows, tecnologias assistivas, desempenho de experiências integradas autorizadas e aceitação original da F06.3. Não se alteram os 39 critérios.
 
