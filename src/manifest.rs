@@ -36,7 +36,15 @@ impl fmt::Display for ManifestError {
     }
 }
 
-impl std::error::Error for ManifestError {}
+impl std::error::Error for ManifestError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        // Preservar a causa tipificada para consumidores da biblioteca, sem expor a entrada.
+        match self {
+            Self::InvalidReference { source, .. } => Some(source),
+            _ => None,
+        }
+    }
+}
 
 /// Valida o manifesto integralmente, sem devolver resultados parciais em caso de erro.
 pub fn parse_manifest(
@@ -136,6 +144,19 @@ mod tests {
                 source: ReferenceError::InvalidIdentifier
             })
         );
+    }
+
+    #[test]
+    fn exposes_typed_reference_error_as_source() {
+        let input = format!("fixture\t{DIGEST}\n../id\t{DIGEST}");
+        let error = parse_manifest("1", input.as_bytes()).unwrap_err();
+        let cause = std::error::Error::source(&error).unwrap();
+        assert_eq!(
+            cause.downcast_ref::<ReferenceError>(),
+            Some(&ReferenceError::InvalidIdentifier)
+        );
+        assert!(cause.source().is_none());
+        assert!(std::error::Error::source(&ManifestError::Empty).is_none());
     }
 
     #[test]

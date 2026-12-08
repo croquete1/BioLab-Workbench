@@ -30,7 +30,15 @@ impl fmt::Display for ComparisonError {
     }
 }
 
-impl std::error::Error for ComparisonError {}
+impl std::error::Error for ComparisonError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        // A variante identifica o lado afetado; a cadeia preserva a causa original.
+        match self {
+            Self::Previous(error) | Self::Current(error) => Some(error),
+            _ => None,
+        }
+    }
+}
 
 /// Contagens de referências declaradas; não constituem prova de integridade.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -150,6 +158,36 @@ mod tests {
                 ManifestError::DuplicateIdentifier { line: 2 }
             ))
         );
+    }
+
+    #[test]
+    fn preserves_error_chain_for_both_manifests() {
+        use crate::ReferenceError;
+
+        let valid = format!("fixture\t{A}");
+        let invalid = format!("fixture\t{A}\nbad/id\t{B}");
+        for (previous, current) in [(&invalid, &valid), (&valid, &invalid)] {
+            let error =
+                compare_manifests("1", previous.as_bytes(), current.as_bytes()).unwrap_err();
+            if previous == &invalid {
+                assert!(matches!(&error, ComparisonError::Previous(_)));
+            } else {
+                assert!(matches!(&error, ComparisonError::Current(_)));
+            }
+            let cause = std::error::Error::source(&error).unwrap();
+            assert_eq!(
+                cause.downcast_ref::<ManifestError>(),
+                Some(&ManifestError::InvalidReference {
+                    line: 2,
+                    source: ReferenceError::InvalidIdentifier,
+                })
+            );
+            assert_eq!(
+                cause.source().unwrap().downcast_ref::<ReferenceError>(),
+                Some(&ReferenceError::InvalidIdentifier)
+            );
+        }
+        assert!(std::error::Error::source(&ComparisonError::MissingSeparator).is_none());
     }
 
     #[test]

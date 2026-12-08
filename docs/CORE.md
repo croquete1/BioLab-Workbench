@@ -7,7 +7,7 @@ Protótipo isolado da F02.1 para comparar a viabilidade de um núcleo Rust míni
 - Versão de referência: exatamente `1`.
 - Identificador: 1–64 bytes ASCII, minúsculas, dígitos e hífen, início/fim alfanumérico; não é caminho de ficheiro.
 - SHA-256: exatamente 64 caracteres hexadecimais minúsculos; o marcador composto apenas por zeros é rejeitado. A validação não calcula o digest nem comprova a existência do conteúdo.
-- Erros explícitos: versão, identificador ou digest inválido. Nenhuma aprovação ou execução decorre da validação.
+- Erros explícitos: versão, identificador ou digest inválido. Os erros de manifesto e comparação preservam a causa tipificada através de std::error::Error::source, distinguindo o lado afetado, a linha e a causa de referência sem incluir a entrada nos diagnósticos. Nenhuma aprovação ou execução decorre da validação.
 
 ## Utilização (fixture sem significado biológico)
 
@@ -19,7 +19,7 @@ Uma referência com formato válido devolve código 0 e um objeto JSON com `form
 
 ## Manifestos de referências (v1)
 
-O comando `check-manifest 1` recebe TSV por stdin: identificador, tabulação e SHA-256, uma referência por linha. Aceita LF e CRLF, com ou sem terminador final. Não admite cabeçalho, linhas vazias, campos adicionais ou identificadores repetidos, mesmo com digest igual. Limites: 65 536 bytes e 256 referências. A biblioteca valida o conjunto integral antes de devolver resultados; a CLI devolve contagem e mantém `content_verified` e `review_verified` falsos. Em caso de erro, não imprime sucesso parcial; os diagnósticos de linha não incluem dados fornecidos. Não lê ficheiros por caminho nem acede à rede. A entrada requer EOF (ou atingir o limite); não é um protocolo de execução de tarefas.
+O comando `check-manifest 1` recebe TSV por stdin: identificador, tabulação e SHA-256, uma referência por linha. Aceita LF e CRLF, com ou sem terminador final. Não admite cabeçalho, linhas vazias, campos adicionais ou identificadores repetidos, mesmo com digest igual. Limites: 65 536 bytes e 256 referências. A biblioteca valida o conjunto integral antes de devolver resultados; a CLI devolve contagem e mantém `content_verified` e `review_verified` falsos. Em caso de erro, não imprime sucesso parcial; os diagnósticos de linha não incluem dados fornecidos. Não lê ficheiros por caminho nem acede à rede. Uma falha de leitura após um prefixo válido continua a devolver código 1 sem resposta de sucesso. A entrada requer EOF (ou atingir o limite); não é um protocolo de execução de tarefas.
 
 ## Comparação de manifestos (v1)
 
@@ -36,3 +36,5 @@ cargo test --locked --offline
 ```
 
 CI do contrato inicial, commit a2a2b4de9585769a371d6cd59fd639ffe18091aa: [47918923270](https://github.com/croquete1/BioLab-Workbench/actions/runs/47918923270), quatro jobs aprovados, incluindo fmt, Clippy, build e testes Rust em Windows e Ubuntu. O ambiente desta sessão não disponibiliza cargo/rustc; a validação de manifestos passou nos quatro jobs do [run 47919950241](https://github.com/croquete1/BioLab-Workbench/actions/runs/47919950241), commit e72ff4d. A comparação de manifestos passou nos quatro jobs do [run 47920888496](https://github.com/croquete1/BioLab-Workbench/actions/runs/47920888496), commit 483eaf5. A consolidação do tratamento de I/O passou no [run 47921806448](https://github.com/croquete1/BioLab-Workbench/actions/runs/47921806448), commit 1e249c9, com 40 testes Rust aprovados em cada SO, incluindo leitura/escrita/flush e argumentos inválidos. Validação local Rust NOT_RUN. A validação conjunta com o diagnóstico Python e o validador de proveniência passou no [CI 47933602714](https://github.com/croquete1/BioLab-Workbench/actions/runs/47933602714), SHA 6f955e3721d1b076de6e4178a79b6d924714bb15: 40 testes Rust por SO, fmt, Clippy e build aprovados. A prova refere-se a esse SHA; o CI do lote documental é independente. F02.1 permanece aberta: faltam contrato de adaptador, integração do inventário, decisão arquitetural, gates anteriores, revisão independente e validação pós-merge.
+
+Lote F02.1 — cadeia de erros da biblioteca e falhas de transporte: quatro regressões acrescentadas, incluindo ambas as origens da comparação, codificação inválida e falha após prefixo válido. A interface de comandos, versão 1, limites e indicadores de verificação não mudam. CI próprio pendente; compilador Rust indisponível localmente.

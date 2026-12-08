@@ -156,6 +156,19 @@ mod tests {
         }
     }
 
+    struct PrefixThenFailure<'a> {
+        prefix: &'a [u8],
+    }
+
+    impl Read for PrefixThenFailure<'_> {
+        fn read(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
+            if self.prefix.is_empty() {
+                return Err(io::Error::other("fixture de falha após leitura parcial"));
+            }
+            self.prefix.read(buffer)
+        }
+    }
+
     struct FailingWriter {
         fail_on_flush: bool,
     }
@@ -187,6 +200,29 @@ mod tests {
         assert_eq!(code, 1);
         assert!(output.is_empty());
         assert!(!errors.is_empty());
+    }
+
+    #[test]
+    fn partial_read_failure_never_reports_success() {
+        let manifest = format!("fixture\t{DIGEST}\n");
+        let comparison = format!("{manifest}---\n{manifest}");
+        for (command, prefix) in [
+            ("check-manifest", manifest.as_bytes()),
+            ("compare-manifests", comparison.as_bytes()),
+        ] {
+            // Mesmo um prefixo integralmente válido não substitui EOF confirmado.
+            let mut output = Vec::new();
+            let mut errors = Vec::new();
+            let code = run(
+                args(&[command, "1"]),
+                &mut PrefixThenFailure { prefix },
+                &mut output,
+                &mut errors,
+            );
+            assert_eq!(code, 1);
+            assert!(output.is_empty());
+            assert!(!errors.is_empty());
+        }
     }
 
     #[test]
