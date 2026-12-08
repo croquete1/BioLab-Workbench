@@ -78,7 +78,13 @@ python scripts/nvidia_inventory.py
 
 O inventário consulta novamente o sistema em cada execução. A capacidade instalada ou disponível pode mudar sem alterações ao software. Os dados reportados não comprovam compatibilidade de um motor, débito de cálculo, reservas ou quotas. Guardar os relatórios localmente e não publicar identificadores da máquina.
 
-Consultar [diagnóstico, limitações e comparação de inventários](docs/HARDWARE.md).
+Para comparar dois inventários v6 previamente guardados e ler as diferenças no terminal:
+
+```sh
+python scripts/hardware_compare.py --previous anterior.json --current atual.json --format text
+```
+
+Consultar [diagnóstico, limites e instruções para guardar e comparar inventários](docs/HARDWARE.md).
 
 ### 4. Validar o núcleo de metadados
 
