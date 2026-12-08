@@ -6,7 +6,7 @@ Plataforma local-first para coordenar ferramentas científicas existentes, repro
 
 ## Estado
 
-A fundação foi integrada pela #4; os módulos de software desta árvore correspondem à entrega [#12](https://github.com/croquete1/BioLab-Workbench/pull/12). Não são uma release instalada ou um laboratório funcional. Consultar STATUS.md para o estado oficial e os bloqueios.
+A fundação foi integrada pela #4; os módulos de software foram inicialmente integrados pela [#12](https://github.com/croquete1/BioLab-Workbench/pull/12). Ainda não existe uma release instalável nem um laboratório funcional.
 
 - F00: fundação integrada, CI pós-merge aprovado; checklist reconciliada nesta árvore. Regime individual limitado a software, revisão científica independente obrigatória.
 - F01: fotografia documental dos 11 candidatos e validação de coerência preparadas; auditoria executável, direitos e decisão arquitetural pendentes.
@@ -26,7 +26,7 @@ Os comandos seguintes pressupõem um checkout que contenha os módulos da entreg
 5. Executar `python scripts/check_upstreams.py` para validar a coerência da fotografia documental.
 6. Consultar [diagnóstico de hardware](docs/HARDWARE.md) e [contrato Rust](docs/CORE.md); executar apenas os comandos de diagnóstico/validação descritos, sem dados biológicos.
 7. Com a toolchain Rust indicada em [CORE.md](docs/CORE.md) já instalada, executar os gates offline aí documentados.
-8. Concluir F00/F01 e revisão independente antes de qualquer integração de ferramentas externas, modelos ou datasets.
+8. A F00 está concluída. A integração de ferramentas externas, modelos ou datasets continua dependente dos critérios aplicáveis da F01 e de revisão independente.
 
 ## Princípios
 
