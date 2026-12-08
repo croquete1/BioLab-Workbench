@@ -16,7 +16,8 @@
 <!-- Compatibilidade, migrações, dependências, custos, segurança, dados e recuperação, conforme aplicável. Identificar decisões e trabalho que não está entregue. -->
 
 ## Antes do merge
-- [ ] Revisão independente e resolução de findings materiais.
+- [ ] Regime de revisão aplicável identificado; revisão independente quando exigida ou revisão técnica documentada para software elegível no regime individual de AGENTS.md. Findings materiais resolvidos.
+<!-- Registar revisor, SHA, âmbito, autorização, limitações e motivo de elegibilidade. Não apresentar revisão própria como independente; os gates científicos e de segurança mantêm-se. -->
 - [ ] Gates aplicáveis aprovados no SHA exato e base reconciliada.
 - [ ] Autorização aplicável de integração confirmada.
 

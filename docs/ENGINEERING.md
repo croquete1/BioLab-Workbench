@@ -6,7 +6,7 @@ Referência complementar de implementação e aceitação. AGENTS.md rege a auto
 - Um preflight por lote: HEAD, base, issue/PR, reserva, consumidores e dependências. Reutilizar provas inalteradas; expandir auditoria só por risco concreto. Até três frentes independentes, sem preencher vagas artificialmente.
 - Definir matriz curta antes de editar: critério, caminho real, invariante, prova positiva/negativa, bloqueio. Agrupar variantes da causa-raiz e fechar o critério; não abrir sucessivas PRs de documentação em substituição de funcionalidade.
 - Testes focados durante edição; gates aplicáveis no SHA final. Estados PASS, FAIL, NOT_RUN e BLOCKED_ENVIRONMENT distintos. RED→GREEN quando viável; declarar quando não executado. Não confundir rerun verde com resolução de instabilidade.
-- Revisão independente, CI exato, integração autorizada e CI pós-merge. Reconciliar a checklist diretamente a partir da main e não usar totais históricos. Evidência inclui comando, ambiente, SHA, resultado e limitações.
+- Revisão independente quando exigida; no regime individual autorizado em AGENTS.md, revisão técnica documentada para software elegível, nunca apresentada como independente. CI exato, integração autorizada e CI pós-merge. Reconciliar a checklist diretamente a partir da main e não usar totais históricos. Evidência inclui comando, ambiente, SHA, resultado e limitações.
 - Corrigir findings materiais no mesmo lote; adiar melhorias não bloqueantes com risco e condição de retoma. Se não houver fecho repetidamente, identificar lacuna residual e mudar estratégia sem baixar gates.
 
 ## Núcleo e persistência (F02)

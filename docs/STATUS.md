@@ -3,9 +3,9 @@
 2026-12-08 — BioLab Workbench.
 
 ## Estado oficial na main
-- Main observada: `d03a5aa805b4c2376bdce5a9e1463ccf7e5a203c`.
-- **0/39 critérios e 0/13 fases encerrados.**
-- Nome, proprietário e visibilidade confirmados. Manutenção da licença original Apache-2.0 autorizada por delegação do proprietário; proteção da main confirmada pela API. Responsabilidade de revisão independente pendente.
+- Main observada: `8d80928d798323a38fa7861c3dd34d5a9598e5ea`.
+- **Checklist publicada: 0/39 critérios e 0/13 fases; F00.1–F00.3 com evidência na main e CI pós-merge, a reconciliar nesta PR para 3/39 e 1/13.**
+- Nome, proprietário e visibilidade confirmados. Manutenção da licença original Apache-2.0 autorizada por delegação do proprietário; proteção da main confirmada pela API. Regime temporário individual autorizado para software elegível; revisão científica independente permanece obrigatória.
 - Nenhum upstream, motor científico, modelo, dataset ou interface 3D integrado. Não antecipar execução nem reduzir gates.
 
 ## Candidatas e evidência executada
@@ -21,9 +21,9 @@ Estes resultados referem-se aos commits identificados, não ao novo lote. Consul
 
 | Critério | Prova existente | Falta para fechar |
 |---|---|---|
-| F00.1 | Repositório público, nome e proprietário confirmados; manutenção da licença original autorizada | Publicação da fundação conforme os gates |
-| F00.2 | Documentos de arquitetura, limites e governação preparados | Revisão independente, responsabilidades e processo de revisão confirmados |
-| F00.3 | Validador documental e regressões Git aprovados em CI; proteção da main confirmada | Revisão, integração autorizada e CI pós-merge |
+| F00.1 | Repositório, nome, proprietário, visibilidade e licença autorizada; fundação integrada e CI pós-merge aprovado | Publicar reconciliação da checklist |
+| F00.2 | Revisão técnica da arquitetura proposta, limites, responsabilidades e regime individual autorizado integrados na main | Publicar reconciliação; ADR final F01.3 e revisão científica não são encerrados |
+| F00.3 | Validador e regressões na main, proteção confirmada, CI pós-merge 2/2 PASS | Publicar reconciliação da checklist |
 | F01.1 | 11 referências fixadas; documentos principais consultados e blobs registados; levantamento recursivo de avisos em 11 árvores, três documentos adicionais consultados; onze candidatos com inspeção inicial de manifestos (cinco anteriores e seis complementares) | Revisão de dependências, direitos, componentes, riscos e âmbito; não tratar a fotografia como autorização |
 | F01.2 | Protótipo próprio mínimo de metadados, sem dependências Rust externas | Gates anteriores; sem validação funcional de upstreams |
 | F01.3 | [ADR-001 preliminar](CORE.md#adr-001--núcleo-mínimo-ou-fork-integral-proposta-não-aprovada), comparação estática e CI do protótipo | F00/F01.1/F01.2, prova do contrato de integração, revisão e decisão final; não confundir alternativas com equivalência demonstrada |
@@ -31,9 +31,9 @@ Estes resultados referem-se aos commits identificados, não ao novo lote. Consul
 | Restantes critérios | Sem evidência de conclusão na main | Manter abertos |
 
 ## Ordem de integração e bloqueios
-1. Rever a #4 no HEAD validado; licença e proteção confirmadas, designação de revisor independente pendente. O Codex atingiu o limite de utilização no pedido anterior; não há revisão independente submetida nem resultado CodeRabbit confirmado. Não substituir revisão por autoaprovação nem ativar serviços pagos.
-2. Integrar a #4 apenas quando os gates estiverem satisfeitos e confirmar CI do SHA efetivamente integrado.
-3. Reconciliar a base da #12, rever os módulos consolidados, validar o novo HEAD e integrar somente após os gates aplicáveis.
+1. Fundação #4 integrada em `8d80928d798323a38fa7861c3dd34d5a9598e5ea`, [CI pós-merge 48063424031](https://github.com/croquete1/BioLab-Workbench/actions/runs/48063424031) 2/2 PASS. Regime individual limitado a software elegível.
+2. Reconciliar a evidência F00 na checklist desta candidata; o estado oficial só muda após integração.
+3. Reconciliar a #12 sobre a main, rever os módulos de software sem antecipar F01/F02 nem integrar motores externos, validar o novo HEAD e integrar apenas após os gates aplicáveis.
 4. Atualizar a checklist a partir de evidência suficiente na main. Não fechar F01/F02/F09 com base em testes de formato ou diagnóstico.
 
 ## Histórico de consolidação
@@ -94,4 +94,7 @@ A autorização delegada para manter Apache-2.0 no código original está regist
 O LICENSE existente tem blob `261eeb9e9f8b2b4b0d119366dda99c6fd7d35c64`; não houve alteração de licença. Sincronizada a fundação `7b051ee`, preservando a documentação própria da #12. CI anterior `5d4374e` ([48056280819](https://github.com/croquete1/BioLab-Workbench/actions/runs/48056280819), 4/4 jobs) aprovado; os novos SHAs exigem CI próprio. Roadmap oficial 0/39 critérios e 0/13 fases. Não se considera a revisão técnica da própria sessão uma aprovação independente.
 
 ## F02.1/F09.1 — paridade dos gates Python
-A consulta dos logs do CI anterior [48061071821](https://github.com/croquete1/BioLab-Workbench/actions/runs/48061071821) (HEAD `ad46b35faf2a1a02f2e1f89877297809899d8e1d`, base `7b051eefb7cc88d1f6d069896c13b08996e032b8`) confirma 180/182 testes Python aprovados em Ubuntu e 176/182 em Windows, com 2 e 6 omissões respetivamente; 44 testes Rust aprovados por SO. O teste real de substituição CPU Python 3.13 foi omitido no Windows por versão anterior. Fixa-se a série Python 3.13 no workflow existente, ação oficial setup-python v7.1.0 fixada por SHA, e regista-se a versão efetiva. Não é uma nova dependência de runtime nem uma nova execução científica. Novo CI pendente; suite local NOT_RUN. Fundação #4 preservada, proteção ativa, revisão independente pendente e roadmap 0/39.
+A consulta dos logs do CI anterior [48061071821](https://github.com/croquete1/BioLab-Workbench/actions/runs/48061071821) (HEAD `ad46b35faf2a1a02f2e1f89877297809899d8e1d`, base `7b051eefb7cc88d1f6d069896c13b08996e032b8`) confirma 180/182 testes Python aprovados em Ubuntu e 176/182 em Windows, com 2 e 6 omissões respetivamente; 44 testes Rust aprovados por SO. O teste real de substituição CPU Python 3.13 foi omitido no Windows por versão anterior. Fixa-se a série Python 3.13 no workflow existente, ação oficial setup-python v7.1.0 fixada por SHA, e regista-se a versão efetiva. Não é uma nova dependência de runtime nem uma nova execução científica. Novo CI pendente; suite local NOT_RUN. Fundação #4 preservada; proteção ativa e roadmap 0/39 à data desse lote.
+
+## Integração F00 — 2026-12-08
+A #4 entrou na main em `8d80928d798323a38fa7861c3dd34d5a9598e5ea`; [CI pré-merge 48063261449](https://github.com/croquete1/BioLab-Workbench/actions/runs/48063261449) e [CI pós-merge 48063424031](https://github.com/croquete1/BioLab-Workbench/actions/runs/48063424031) aprovados, 2/2 jobs cada. O proprietário autorizou a manutenção individual limitada a software e documentação elegíveis; ver AGENTS.md. A configuração anterior de uma aprovação obrigatória é histórica; ruleset ativo com PR, CI, base atualizada, resolução de conversas, sem bypass, force-push ou eliminação. F00.1–F00.3: evidência suficiente na main, checklist reconciliada nesta candidata; F01/F02/F09 continuam abertas. A auditoria de licenças de terceiros, decisão final de arquitetura, aprovação de execução e validação científica não decorrem da integração.

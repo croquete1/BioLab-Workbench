@@ -3,7 +3,7 @@
 ## Antes de começar
 Ler [AGENTS.md](AGENTS.md), [roadmap](docs/ROADMAP.md), [estado](docs/STATUS.md) e [engenharia](docs/ENGINEERING.md). Confirmar a main remota, a PR correspondente e as reservas existentes. Não duplicar trabalho nem alterar branches de terceiros.
 
-Este projeto ainda não tem uma release funcional de investigação. Contribuições desta etapa devem respeitar o âmbito documental e de software autorizado. Não incluir motores, modelos, datasets, dados pessoais ou alterações de permissões sem os gates aplicáveis. A proposta de licença original aguarda confirmação; não presumir direitos de terceiros.
+Este projeto ainda não tem uma release funcional de investigação. Contribuições desta etapa devem respeitar o âmbito documental e de software autorizado. Não incluir motores, modelos, datasets, dados pessoais ou alterações de permissões sem os gates aplicáveis. A licença original Apache-2.0 está autorizada; não presumir direitos de terceiros.
 
 ## Preparar uma alteração
 1. Identificar a issue, o critério e o problema reproduzível. Registar SHA base, caminhos reservados, responsável e critérios de aceitação.
@@ -15,7 +15,7 @@ Este projeto ainda não tem uma release funcional de investigação. Contribuiç
 ## Apresentar uma PR
 Usar o [modelo de PR](.github/pull_request_template.md) com título específico, objetivo, mudanças, evidências do SHA exato e limitações. Referenciar a issue; usar Closes apenas se a entrega a satisfizer realmente. Indicar skips e provas ainda em falta. Não apresentar resultados sintéticos como validação científica ou física.
 
-Antes do merge: confirmar autorização, revisão independente, resolução de findings, base reconciliada e CI aprovado no HEAD exato. Depois do merge: confirmar CI do SHA integrado e reconciliar os critérios com a evidência na main. Uma PR verde não encerra automaticamente um critério.
+Antes do merge: confirmar autorização, revisão independente quando exigida ou revisão técnica documentada no regime individual limitado de AGENTS.md, resolução de findings, base reconciliada e CI aprovado no HEAD exato. Depois do merge: confirmar CI do SHA integrado e reconciliar os critérios com a evidência na main. Uma PR verde não encerra automaticamente um critério.
 
 ## Segurança
 Para vulnerabilidades, consultar [SECURITY.md](SECURITY.md), sem divulgar detalhes sensíveis numa PR pública. Não incluir segredos, dados clínicos ou recursos sem direitos verificados. Limpar apenas os artefactos temporários da própria operação.

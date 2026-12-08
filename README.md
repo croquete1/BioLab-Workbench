@@ -6,9 +6,9 @@ Plataforma local-first para coordenar ferramentas científicas existentes, repro
 
 ## Estado
 
-A main contém a fundação inicial. Os módulos descritos abaixo encontram-se na candidata [#12](https://github.com/croquete1/BioLab-Workbench/pull/12), dependente da [#4](https://github.com/croquete1/BioLab-Workbench/pull/4). Não são uma release instalada ou um laboratório funcional. Consultar STATUS.md para o estado oficial e os bloqueios.
+A main contém a fundação integrada pela #4. Os módulos descritos abaixo encontram-se na candidata [#12](https://github.com/croquete1/BioLab-Workbench/pull/12). Não são uma release instalada ou um laboratório funcional. Consultar STATUS.md para o estado oficial e os bloqueios.
 
-- F00: fundação inicial na main e melhorias na candidata #4; proteção confirmada, revisão independente e integração pendentes.
+- F00: fundação integrada, CI pós-merge aprovado; reconciliação da checklist nesta candidata. Regime individual limitado a software, revisão científica independente obrigatória.
 - F01: fotografia documental dos 11 candidatos e validação de coerência preparadas; auditoria executável, direitos e decisão arquitetural pendentes.
 - F02/F09: nesta candidata de integração existem uma CLI Rust de metadados e um diagnóstico de hardware exclusivamente de leitura. Não são um executor científico nem comprovam capacidade de cálculo.
 - Estado oficial, evidências e bloqueios: [STATUS.md](docs/STATUS.md).
