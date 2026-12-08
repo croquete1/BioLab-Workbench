@@ -61,12 +61,15 @@ fn rejects_arguments_outside_contract() {
     }
 }
 
-
 #[test]
 fn invalid_encoding_in_either_manifest_has_no_partial_success() {
     let valid = format!("fixture\t{A}\n");
     for (previous, current, expected) in [
-        (b"\xff\n".as_slice(), valid.as_bytes(), "manifesto anterior:"),
+        (
+            b"\xff\n".as_slice(),
+            valid.as_bytes(),
+            "manifesto anterior:",
+        ),
         (valid.as_bytes(), b"\xff".as_slice(), "manifesto atual:"),
     ] {
         let mut input = previous.to_vec();
