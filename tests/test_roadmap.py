@@ -10,8 +10,8 @@ from scripts.check_roadmap import git_evidence_verifier, validate
 def fixture():
     return '\n'.join(
         f'## F{phase:02} — Fase\n' + '\n'.join(
-            f'- [ ] F{phase:02}.{i} Critério' for i in range(1, 4)
-        ) for phase in range(13)
+            f'- [ ] F{phase:02}.{i} Critério' for i in range(1, 9 if phase == 13 else 4)
+        ) for phase in range(14)
     )
 
 
@@ -24,7 +24,7 @@ class RoadmapTests(unittest.TestCase):
         root = Path(__file__).resolve().parents[1]
         # O teste estrutural usa HEAD; a CLI no CI verifica origin/main.
         closed, total = validate(text, git_evidence_verifier(root, 'HEAD'))
-        self.assertEqual(total, 39)
+        self.assertEqual(total, 47)
         self.assertIn(closed, range(total + 1))
 
     def test_non_markdown_line_separators_rejected(self):
@@ -37,10 +37,32 @@ class RoadmapTests(unittest.TestCase):
     def test_conventional_line_endings_accepted(self):
         for separator in ('\n', '\r\n', '\r'):
             with self.subTest(separator=repr(separator)):
-                self.assertEqual(validate(self.text.replace('\n', separator)), (0, 39))
+                self.assertEqual(validate(self.text.replace('\n', separator)), (0, 47))
 
     def test_initial_structure(self):
-        self.assertEqual(validate(self.text), (0, 39))
+        self.assertEqual(validate(self.text), (0, 47))
+
+    def test_f13_requires_all_eight_criteria_in_order(self):
+        for changed in (
+            self.text.replace('- [ ] F13.8 Critério', ''),
+            self.text.replace('F13.8 Critério', 'F13.7 Critério'),
+            self.text.replace('F13.8 Critério', 'F13.9 Critério'),
+            self.text.replace('F13.7 Critério', 'F13.8 Critério', 1)
+                     .replace('- [ ] F13.8 Critério\n- [ ] F13.8 Critério',
+                              '- [ ] F13.8 Critério\n- [ ] F13.7 Critério'),
+            self.text.split('## F13 — Fase')[0],
+        ):
+            with self.subTest(changed=changed[-100:]), self.assertRaises(ValueError):
+                validate(changed)
+
+    def test_f13_closed_requires_evidence(self):
+        with self.assertRaises(ValueError):
+            validate(self.text.replace('[ ] F13.8', '[x] F13.8'))
+        evidence = 'Evidência: https://github.com/croquete1/BioLab-Workbench/commit/' + 'a' * 40
+        seen = []
+        text = self.text.replace('[ ] F13.8 Critério', '[x] F13.8 Critério ' + evidence)
+        self.assertEqual(validate(text, seen.append), (1, 47))
+        self.assertEqual(seen, ['a' * 40])
 
     def test_duplicate_rejected(self):
         with self.assertRaises(ValueError):
@@ -63,7 +85,7 @@ class RoadmapTests(unittest.TestCase):
         evidence = 'Evidência: https://github.com/croquete1/BioLab-Workbench/commit/' + 'a' * 40
         text = self.text.replace('[ ] F00.1 Critério', '[x] F00.1 Critério ' + evidence)
         seen = []
-        self.assertEqual(validate(text, seen.append), (1, 39))
+        self.assertEqual(validate(text, seen.append), (1, 47))
         self.assertEqual(seen, ['a' * 40])
         with self.assertRaises(ValueError):
             validate(text)
@@ -138,7 +160,7 @@ class RoadmapTests(unittest.TestCase):
                 validate(text + '\n' + row, seen.append)
             self.assertEqual(seen, [])
         seen = []
-        self.assertEqual(validate(text, seen.append), (1, 39))
+        self.assertEqual(validate(text, seen.append), (1, 47))
         self.assertEqual(seen, ['a' * 40])
 
     def test_invalid_structure_never_queries_evidence(self):
@@ -161,7 +183,7 @@ class RoadmapTests(unittest.TestCase):
         text = text.replace('[ ] F12.3 Critério',
                             '[x] F12.3 Critério ' + prefix + 'b' * 40)
         seen = []
-        self.assertEqual(validate(text, seen.append), (2, 39))
+        self.assertEqual(validate(text, seen.append), (2, 47))
         self.assertEqual(seen, ['a' * 40, 'b' * 40])
 
     def test_invalid_checkbox_rejected(self):
@@ -200,7 +222,7 @@ class GitEvidenceTests(unittest.TestCase):
 
     def test_existing_main_commit_accepted(self):
         self.assertEqual(validate(self.roadmap(self.main_sha),
-                                  git_evidence_verifier(self.root)), (1, 39))
+                                  git_evidence_verifier(self.root)), (1, 47))
 
     def test_nonexistent_commit_rejected(self):
         with self.assertRaises(ValueError):
@@ -229,7 +251,7 @@ class GitEvidenceTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             validate(self.roadmap(self.unmerged_sha), git_evidence_verifier(self.root))
         self.assertEqual(validate(self.roadmap(self.main_sha),
-                                  git_evidence_verifier(self.root)), (1, 39))
+                                  git_evidence_verifier(self.root)), (1, 47))
 
     def test_inherited_git_dir_cannot_redirect_repository(self):
         other = self.root / 'other'
@@ -244,7 +266,7 @@ class GitEvidenceTests(unittest.TestCase):
         with patch.dict(os.environ, {'GIT_DIR': str(other / '.git'),
                                      'GIT_WORK_TREE': str(other)}):
             verifier = git_evidence_verifier(self.root)
-            self.assertEqual(validate(self.roadmap(self.main_sha), verifier), (1, 39))
+            self.assertEqual(validate(self.roadmap(self.main_sha), verifier), (1, 47))
             with self.assertRaises(ValueError):
                 validate(self.roadmap(foreign_sha), verifier)
 
@@ -256,7 +278,7 @@ class GitEvidenceTests(unittest.TestCase):
         verifier = git_evidence_verifier(self.root)
         with self.assertRaises(ValueError):
             validate(self.roadmap(unrelated), verifier)
-        self.assertEqual(validate(self.roadmap(self.main_sha), verifier), (1, 39))
+        self.assertEqual(validate(self.roadmap(self.main_sha), verifier), (1, 47))
 
     def test_inherited_graft_path_is_ignored(self):
         unrelated = self.git('commit-tree', 'HEAD^{tree}', '-m', 'independent fixture')
@@ -266,7 +288,7 @@ class GitEvidenceTests(unittest.TestCase):
             verifier = git_evidence_verifier(self.root)
             with self.assertRaises(ValueError):
                 validate(self.roadmap(unrelated), verifier)
-            self.assertEqual(validate(self.roadmap(self.main_sha), verifier), (1, 39))
+            self.assertEqual(validate(self.roadmap(self.main_sha), verifier), (1, 47))
 
     def test_parent_repository_discovery_rejected(self):
         child = self.root / 'nested'
