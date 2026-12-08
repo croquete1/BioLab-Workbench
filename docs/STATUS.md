@@ -3,7 +3,7 @@
 2026-12-08 — BioLab Workbench.
 
 ## Estado da entrega e referência da main
-- Main observada na preparação da A2: `20a2e6123705879da621db8360ffbaebb3902a23` (#56); confirmar CI pós-merge na respetiva PR.
+- Main observada na preparação da prova integral A2: `1fbff043f0015830f28d48feaab51f7b1551e32b` (#57), [CI pós-merge 48134136835](https://github.com/croquete1/BioLab-Workbench/actions/runs/48134136835) 4/4 PASS.
 - **Estado oficial confirmado: 3/39 critérios e 1/13 fases (F00).** A #12 foi integrada e o CI pós-merge passou; ver evidências abaixo.
 - Nome, proprietário e visibilidade confirmados. Manutenção da licença original Apache-2.0 autorizada por delegação do proprietário; proteção da main confirmada pela API. Regime temporário individual autorizado para software elegível; revisão científica independente permanece obrigatória.
 - Nenhum upstream, motor científico, modelo, dataset ou interface 3D integrado. Não antecipar execução nem reduzir gates.
@@ -72,8 +72,8 @@ A, B e C têm entregas preparatórias integradas. A comparação e as referênci
 
 ## Prioridade operacional — entregas maiores
 
-- A1 (#55/#56): demonstração portátil integrada, CI pré-merge 4/4 PASS; prova pós-merge na respetiva PR. Não é release do produto.
-- A2 (#11/#9): relatório local consolidado em preparação, com contrato v1, coincidência do lado atual, reutilização dos validadores e fixtures comuns Rust/Python; sem execução. Ver METADATA.md e reserva #11.
+- A1 (#55/#56): demonstração portátil integrada, [CI pós-merge 48133211472](https://github.com/croquete1/BioLab-Workbench/actions/runs/48133211472) 4/4 PASS. Falta abertura real em browser após extração e comparação de hashes entre SO; não é release do produto.
+- A2 (#11/#9/#57): relatório local consolidado integrado, CI pré/pós-merge 4/4 PASS; prova integral dos processos reais em preparação no job Rust existente. Sem execução científica. Ver METADATA.md e reserva #11.
 - A3 (#7): dossier de decisão F01; bloqueado na revisão qualificada. Não repetir inventários ou executar candidatos.
 - #50–#53 integradas com CI pré/pós-merge verde; #54 integrada com CI pós-merge [48131005257](https://github.com/croquete1/BioLab-Workbench/actions/runs/48131005257) 4/4 PASS. Manutenção incremental suspensa salvo regressão material; 3/39 critérios e 1/13 fases mantêm-se.
 
