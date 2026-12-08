@@ -464,12 +464,16 @@ mod tests {
         let changes = current_ids
             .iter()
             .rev()
-            .map(|id| format!(
-                r#"{{"identifier":"{id}","state":"added","previous_sha256":null,"current_sha256":"{DIGEST}"}}"#
-            ))
-            .chain(previous_ids.iter().map(|id| format!(
-                r#"{{"identifier":"{id}","state":"removed","previous_sha256":"{DIGEST}","current_sha256":null}}"#
-            )))
+            .map(|id| {
+                format!(
+                    r#"{{"identifier":"{id}","state":"added","previous_sha256":null,"current_sha256":"{DIGEST}"}}"#
+                )
+            })
+            .chain(previous_ids.iter().map(|id| {
+                format!(
+                    r#"{{"identifier":"{id}","state":"removed","previous_sha256":"{DIGEST}","current_sha256":null}}"#
+                )
+            }))
             .collect::<Vec<_>>()
             .join(",");
         let comparison = format!(
