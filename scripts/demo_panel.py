@@ -154,8 +154,8 @@ não foi consultado.</p>
 </nav>
 </header>
 <main id="conteudo" tabindex="-1">
-<section id="registos">
-<h2>Exemplos de estados de registo</h2>
+<section id="registos" aria-labelledby="titulo-registos">
+<h2 id="titulo-registos">Exemplos de estados de registo</h2>
 <p>Estados ilustrativos, não estados reais de execução ou progresso.</p>
 <div class="cards">
 <article><h3>Registo fictício A</h3><p><strong>Estado: pendente</strong></p>
@@ -167,8 +167,8 @@ não foi consultado.</p>
 </div>
 <p>Interpretação científica: não avaliada. Incerteza científica: não aplicável à fixture.</p>
 </section>
-<section id="referencias">
-<h2>Referências declaradas</h2>
+<section id="referencias" aria-labelledby="titulo-referencias">
+<h2 id="titulo-referencias">Referências declaradas</h2>
 <p>Fixture própria; representação compatível com a apresentação v1 de
 <code>describe-manifest</code>, sem executar a CLI.</p>
 <p>Referências: {references['reference_count']}. Conteúdo não verificado.
@@ -179,24 +179,24 @@ Revisão não verificada.</p>
 <tbody>{rows}</tbody>
 </table>
 </section>
-<section id="comparacao">
-<h2>Comparação de manifestos fictícios</h2>
+<section id="comparacao" aria-labelledby="titulo-comparacao">
+<h2 id="titulo-comparacao">Comparação de manifestos fictícios</h2>
 <p>Exemplo do contrato <code>describe-comparison</code> v1, não execução da CLI.
 Manifestos distintos das referências ilustradas acima. Conteúdo e revisão não verificados.</p>
 <p>Adicionadas: {comparison['added']} · Removidas: {comparison['removed']} ·
 Alteradas: {comparison['changed']} · Inalteradas: {comparison['unchanged']}.</p>
 <div class="cards">{changes}</div>
 </section>
-<section id="inventario">
-<h2>Inventário sintético</h2>
+<section id="inventario" aria-labelledby="titulo-inventario">
+<h2 id="titulo-inventario">Inventário sintético</h2>
 <p>Valores fictícios, não medições do computador. Relatório produzido pelo
 consumidor de inventário v6.</p>
 <details open><summary>Observações e unidades declaradas</summary>
 <pre>{inventory}</pre>
 </details>
 </section>
-<section id="limites">
-<h2>Proveniência e limitações</h2>
+<section id="limites" aria-labelledby="titulo-limites">
+<h2 id="titulo-limites">Proveniência e limitações</h2>
 <ul><li>Origem: fixtures próprias, sem significado biológico.</li>
 <li>Formato de referência v1 e inventário v6; não constituem prova científica.</li>
 <li>Não existem dados clínicos, motores, modelos, resultados ou ações de execução.</li>
