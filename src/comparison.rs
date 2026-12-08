@@ -49,11 +49,47 @@ pub struct Comparison {
     pub unchanged: usize,
 }
 
-/// Compara dois manifestos integralmente validados, sem depender da ordem das linhas.
-pub fn compare_manifests(
+/// Estado de uma identidade declarada na união dos dois manifestos.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ChangeState {
+    Added,
+    Removed,
+    Changed,
+    Unchanged,
+}
+
+impl ChangeState {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Added => "added",
+            Self::Removed => "removed",
+            Self::Changed => "changed",
+            Self::Unchanged => "unchanged",
+        }
+    }
+}
+
+/// Digests declarados, não hashes calculados nem conteúdo verificado.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ComparisonEntry {
+    pub identifier: String,
+    pub state: ChangeState,
+    pub previous_sha256: Option<String>,
+    pub current_sha256: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ComparisonDetails {
+    pub counts: Comparison,
+    pub entries: Vec<ComparisonEntry>,
+}
+
+/// Uma classificação comum evita que os detalhes e as contagens divirjam.
+fn compare_with(
     version: &str,
     previous: &[u8],
     current: &[u8],
+    mut visit: impl FnMut(&str, ChangeState, Option<&str>, Option<&str>),
 ) -> Result<Comparison, ComparisonError> {
     if version != SCHEMA_VERSION {
         return Err(ComparisonError::UnsupportedVersion);
@@ -61,25 +97,72 @@ pub fn compare_manifests(
     let previous = parse_manifest(version, previous).map_err(ComparisonError::Previous)?;
     let current = parse_manifest(version, current).map_err(ComparisonError::Current)?;
 
-    // A unicidade já foi verificada pelo parser; a comparação usa apenas identidades canónicas.
-    let previous: BTreeMap<_, _> = previous
+    // Validar os dois manifestos antes de publicar qualquer entrada ao consumidor.
+    let mut previous: BTreeMap<_, _> = previous
         .iter()
         .map(|reference| (reference.identifier(), reference.sha256()))
         .collect();
     let mut result = Comparison::default();
     for reference in &current {
-        match previous.get(reference.identifier()) {
-            None => result.added += 1,
-            Some(digest) if *digest == reference.sha256() => result.unchanged += 1,
-            Some(_) => result.changed += 1,
-        }
+        let old = previous.remove(reference.identifier());
+        let new = reference.sha256();
+        let state = match old {
+            None => {
+                result.added += 1;
+                ChangeState::Added
+            }
+            Some(digest) if digest == new => {
+                result.unchanged += 1;
+                ChangeState::Unchanged
+            }
+            Some(_) => {
+                result.changed += 1;
+                ChangeState::Changed
+            }
+        };
+        visit(reference.identifier(), state, old, Some(new));
     }
-    result.removed = previous.len() - result.changed - result.unchanged;
+    // Só ficam identidades anteriores sem correspondência no manifesto atual.
+    result.removed = previous.len();
+    for (identifier, digest) in previous {
+        visit(identifier, ChangeState::Removed, Some(digest), None);
+    }
     Ok(result)
 }
 
-/// Formato de transporte: dois manifestos TSV separados por uma linha composta por "---".
-pub fn compare_document(version: &str, input: &[u8]) -> Result<Comparison, ComparisonError> {
+/// Compara dois manifestos integralmente validados, sem depender da ordem das linhas.
+pub fn compare_manifests(
+    version: &str,
+    previous: &[u8],
+    current: &[u8],
+) -> Result<Comparison, ComparisonError> {
+    compare_with(version, previous, current, |_, _, _, _| {})
+}
+
+/// Devolve uma entrada por identidade, em ordem canónica, com ambos os digests.
+pub fn describe_comparison(
+    version: &str,
+    previous: &[u8],
+    current: &[u8],
+) -> Result<ComparisonDetails, ComparisonError> {
+    let mut entries = Vec::new();
+    let counts = compare_with(version, previous, current, |identifier, state, old, new| {
+        entries.push(ComparisonEntry {
+            identifier: identifier.to_owned(),
+            state,
+            previous_sha256: old.map(str::to_owned),
+            current_sha256: new.map(str::to_owned),
+        });
+    })?;
+    // A ordem de entrada não deve alterar a representação das diferenças.
+    entries.sort_by(|left, right| left.identifier.cmp(&right.identifier));
+    Ok(ComparisonDetails { counts, entries })
+}
+
+fn split_document<'a>(
+    version: &str,
+    input: &'a [u8],
+) -> Result<(&'a [u8], &'a [u8]), ComparisonError> {
     if version != SCHEMA_VERSION {
         return Err(ComparisonError::UnsupportedVersion);
     }
@@ -100,7 +183,19 @@ pub fn compare_document(version: &str, input: &[u8]) -> Result<Comparison, Compa
         offset += line.len();
     }
     let (start, end) = separator.ok_or(ComparisonError::MissingSeparator)?;
-    compare_manifests(version, &input[..start], &input[end..])
+    Ok((&input[..start], &input[end..]))
+}
+
+/// Formato de transporte: dois manifestos TSV separados por uma linha composta por "---".
+pub fn compare_document(version: &str, input: &[u8]) -> Result<Comparison, ComparisonError> {
+    let (previous, current) = split_document(version, input)?;
+    compare_manifests(version, previous, current)
+}
+
+/// Usa exatamente o mesmo formato e limites de transporte da comparação por contagens.
+pub fn describe_document(version: &str, input: &[u8]) -> Result<ComparisonDetails, ComparisonError> {
+    let (previous, current) = split_document(version, input)?;
+    describe_comparison(version, previous, current)
 }
 
 #[cfg(test)]
@@ -123,6 +218,77 @@ mod tests {
                 unchanged: 1,
             })
         );
+    }
+
+    #[test]
+    fn details_match_counts_and_preserve_both_digests() {
+        let previous = format!("removed\t{A}\nchanged\t{A}\nunchanged\t{B}");
+        let current = format!("unchanged\t{B}\nadded\t{A}\nchanged\t{B}");
+        let report = describe_comparison("1", previous.as_bytes(), current.as_bytes()).unwrap();
+        assert_eq!(
+            report.counts,
+            compare_manifests("1", previous.as_bytes(), current.as_bytes()).unwrap()
+        );
+        let entries: Vec<_> = report
+            .entries
+            .iter()
+            .map(|entry| {
+                (
+                    entry.identifier.as_str(),
+                    entry.state,
+                    entry.previous_sha256.as_deref(),
+                    entry.current_sha256.as_deref(),
+                )
+            })
+            .collect();
+        assert_eq!(
+            entries,
+            [
+                ("added", ChangeState::Added, None, Some(A)),
+                ("changed", ChangeState::Changed, Some(A), Some(B)),
+                ("removed", ChangeState::Removed, Some(A), None),
+                ("unchanged", ChangeState::Unchanged, Some(B), Some(B)),
+            ]
+        );
+        let reordered = format!("changed\t{A}\nunchanged\t{B}\nremoved\t{A}");
+        assert_eq!(
+            describe_comparison("1", reordered.as_bytes(), current.as_bytes()),
+            Ok(report)
+        );
+    }
+
+    #[test]
+    fn description_and_counts_reject_the_same_invalid_inputs() {
+        let valid = format!("a\t{A}\n");
+        let duplicate = format!("{valid}a\t{B}\n");
+        for input in [
+            b"---\n---".to_vec(),
+            b"no separator".to_vec(),
+            format!("---\n{valid}").into_bytes(),
+            format!("{valid}---\n{duplicate}").into_bytes(),
+            format!("{duplicate}---\n{valid}").into_bytes(),
+            vec![b'x'; MAX_COMPARISON_BYTES + 1],
+        ] {
+            assert_eq!(
+                describe_document("1", &input).unwrap_err(),
+                compare_document("1", &input).unwrap_err()
+            );
+        }
+    }
+
+    #[test]
+    fn description_contains_at_most_the_union_of_two_full_manifests() {
+        let previous: String = (0..256).map(|i| format!("old-{i}\t{A}\n")).collect();
+        let current: String = (0..256).map(|i| format!("new-{i}\t{B}\n")).collect();
+        let report = describe_comparison("1", previous.as_bytes(), current.as_bytes()).unwrap();
+        assert_eq!(report.entries.len(), 512);
+        assert_eq!(report.counts.added, 256);
+        assert_eq!(report.counts.removed, 256);
+        assert_eq!(report.counts.changed + report.counts.unchanged, 0);
+        assert!(report
+            .entries
+            .windows(2)
+            .all(|pair| pair[0].identifier < pair[1].identifier));
     }
 
     #[test]
