@@ -47,7 +47,12 @@ def capture_probe(argv, *, cwd, timeout, max_bytes):
     # Um leitor dedicado funciona com pipes anónimos em Windows e Linux.
     # A thread não pode impedir a saída se um descendente conservar a pipe aberta.
     # Preparar fila e objeto do leitor antes de adquirir o processo externo.
-    reader = threading.Thread(target=read_output, daemon=True)
+    try:
+        reader = threading.Thread(target=read_output, daemon=True)
+    except RuntimeError as error:
+        # A preparação falhou antes de adquirir qualquer processo. Usar o
+        # mesmo contrato de indisponibilidade que a falha ao iniciar a thread.
+        raise OSError('não foi possível preparar o leitor de diagnóstico') from error
     remaining()
     process = subprocess.Popen(
         argv, cwd=cwd, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
