@@ -85,6 +85,17 @@ def markdown_lines(text):
     return text.replace('\r\n', '\n').replace('\r', '\n').split('\n')
 
 
+def reject_detached_rows(lines, columns, label):
+    """Impede linhas de tabela adicionais na mesma secção após o bloco revisto."""
+    for line in lines:
+        if HEADING.match(line):
+            break
+        # A tabela canónica exige pipes externos, mas uma linha com indentação
+        # ou sem pipe inicial também pode ser apresentada como tabela Markdown.
+        if line.lstrip(' \t').startswith('|') or line.count('|') >= columns - 1:
+            raise ValueError(f'Linhas soltas na tabela {label}.')
+
+
 def validate(text):
     lines = markdown_lines(text)
     # O documento tem formato restrito: não aceitar fotografias que o leitor
@@ -166,12 +177,7 @@ def validate_license_blobs(text):
         raise ValueError('Inventário de blobs de licença incompleto.')
     # Não aceitar uma segunda sequência de linhas da mesma tabela separada por
     # espaços em branco: o Markdown não as apresenta como uma única tabela.
-    tail = lines[index + 2 + len(seen):]
-    for line in tail:
-        if HEADING.match(line):
-            break
-        if ROW.fullmatch(line):
-            raise ValueError('Linhas adicionais fora da tabela de blobs de licença.')
+    reject_detached_rows(lines[index + 2 + len(seen):], 3, 'de blobs de licença')
     return len(seen)
 
 
@@ -223,11 +229,7 @@ def validate_summary(text):
         seen.add(name)
     if seen != set(REPOS):
         raise ValueError('Tabela-resumo incompleta.')
-    for line in lines[index + 2 + len(seen):]:
-        if HEADING.match(line):
-            break
-        if line.startswith('|'):
-            raise ValueError('Linhas soltas na tabela-resumo.')
+    reject_detached_rows(lines[index + 2 + len(seen):], 4, 'de resumo')
 
 
 def validate_document(text):

@@ -248,3 +248,34 @@ class SummaryTests(unittest.TestCase):
             self.assertNotEqual(changed, data)
             with self.assertRaises(ValueError):
                 validate_document(changed)
+
+
+class DetachedTableRowsTests(unittest.TestCase):
+    def test_detached_summary_rows_rejected(self):
+        data = full_fixture()
+        lines = data.splitlines()
+        index = lines.index(SUMMARY_HEADER)
+        row = lines[index + 2]
+        end = index + 2 + len(REPOS)
+        for extra in ('  ' + row, '\t' + row, row[2:-2],
+                      '| Projeto | Licença divergente |'):
+            with self.subTest(extra=extra), self.assertRaises(ValueError):
+                validate_document('\n'.join(lines[:end] + ['', extra] + lines[end:]))
+
+    def test_detached_blob_rows_rejected_even_when_malformed(self):
+        data = full_fixture()
+        row = data.splitlines()[-1]
+        for extra in ('  ' + row, '\t' + row, row[2:-2],
+                      '| DrugClaw | blob inválido | Observação |',
+                      'DrugClaw | blob inválido | Observação'):
+            with self.subTest(extra=extra), self.assertRaises(ValueError):
+                validate_document(data + '\n\n' + extra)
+
+    def test_prose_and_separate_section_remain_allowed(self):
+        data = full_fixture()
+        lines = data.splitlines()
+        end = lines.index(SUMMARY_HEADER) + 2 + len(REPOS)
+        lines[end:end] = ['', 'Contexto com um único | separador.',
+                          '', '## Contexto complementar', '', '| A | B |', '|---|---|', '| a | b |']
+        changed = '\n'.join(lines) + '\n\nTexto de contexto.\n\n## Outra secção\n\n| A | B |\n|---|---|\n| a | b |'
+        self.assertEqual(validate_document(changed), 11)
