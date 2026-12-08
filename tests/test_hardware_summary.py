@@ -5,6 +5,9 @@ from pathlib import Path
 import subprocess
 import sys
 import unittest
+from unittest.mock import patch
+
+from scripts import hardware_inventory
 
 from scripts.hardware_summary import MAX_INPUT, parse_report
 
@@ -107,6 +110,30 @@ class HardwareSummaryTests(unittest.TestCase):
             data['graphics']['devices'][0] = {'vram_status': status, 'vram_total_bytes': value}
             with self.assertRaises(ValueError):
                 render(data)
+
+    def test_consumes_producer_contract_with_isolated_observations(self):
+        # Exercitar a composição real do produtor, não apenas uma cópia do esquema.
+        data = fixture()
+        memory = {'total_bytes': 1024, 'available_bytes': 0}
+        for system in ('Linux', 'Windows'):
+            with self.subTest(system=system), \
+                 patch.object(hardware_inventory.platform, 'system', return_value=system), \
+                 patch.object(hardware_inventory.platform, 'machine', return_value='fixture'), \
+                 patch.object(hardware_inventory, 'cpu_inventory', return_value=data['cpu']), \
+                 patch.object(hardware_inventory.cpu_topology, 'inventory',
+                              return_value=data['cpu_topology']), \
+                 patch.object(hardware_inventory, 'storage_inventory', return_value=data['storage']), \
+                 patch.object(hardware_inventory, 'read_bounded_ascii',
+                              return_value='MemTotal: 1 kB\nMemAvailable: 0 kB\n'), \
+                 patch.object(hardware_inventory, 'windows_memory', return_value=memory), \
+                 patch.object(hardware_inventory, 'linux_display_devices',
+                              return_value={'status': 'observed', 'devices': []}), \
+                 patch.object(hardware_inventory.graphics_inventory, 'linux_graphics',
+                              return_value=data['graphics']), \
+                 patch.object(hardware_inventory.graphics_inventory, 'windows_displays',
+                              return_value=data['graphics']):
+                observed = hardware_inventory.inventory()
+            self.assertEqual(render(observed), render(data))
 
     def test_process_consumes_stdin_and_never_reports_partial_success(self):
         script = Path(__file__).resolve().parents[1] / 'scripts/hardware_summary.py'
