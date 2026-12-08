@@ -142,9 +142,15 @@ mod tests {
         let input = format!("fixture-b\t{DIGEST}\r\nfixture-a\t{DIGEST}");
         let borrowed = parse_borrowed("1", input.as_bytes()).unwrap();
         assert_eq!(borrowed[0].identifier.as_ptr(), input.as_ptr());
-        assert_eq!(borrowed[0].sha256.as_ptr(), input["fixture-b\t".len()..].as_ptr());
         assert_eq!(
-            borrowed.into_iter().map(EvidenceReference::from).collect::<Vec<_>>(),
+            borrowed[0].sha256.as_ptr(),
+            input["fixture-b\t".len()..].as_ptr()
+        );
+        assert_eq!(
+            borrowed
+                .into_iter()
+                .map(EvidenceReference::from)
+                .collect::<Vec<_>>(),
             parse_manifest("1", input.as_bytes()).unwrap()
         );
     }
@@ -171,9 +177,14 @@ mod tests {
             ("2", too_large.as_slice()),
         ] {
             let owned = parse_manifest(version, input);
-            assert_eq!(count_manifest(version, input), owned.as_ref().map(Vec::len).map_err(Clone::clone));
             assert_eq!(
-                parse_borrowed(version, input).map(|rows| rows.into_iter().map(EvidenceReference::from).collect()),
+                count_manifest(version, input),
+                owned.as_ref().map(Vec::len).map_err(Clone::clone)
+            );
+            assert_eq!(
+                parse_borrowed(version, input).map(|rows| {
+                    rows.into_iter().map(EvidenceReference::from).collect::<Vec<_>>()
+                }),
                 owned
             );
         }
