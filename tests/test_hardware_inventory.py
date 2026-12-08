@@ -66,6 +66,23 @@ class HardwareInventoryTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             parse_meminfo(data)
 
+    def test_pci_attributes_reject_controls_and_extra_lines(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            entry = root / 'display'
+            entry.mkdir()
+            values = {'class': b'0x030000', 'vendor': b'0x10de', 'device': b'0x1234'}
+            for key, value in values.items():
+                (entry / key).write_bytes(value + b'\r\n')
+            self.assertEqual(len(linux_display_devices(root)['devices']), 1)
+            for key, value in values.items():
+                for suffix in (b'\r', b'\v', b'\f', b'\x1c', b'\n\n'):
+                    with self.subTest(key=key, suffix=suffix):
+                        (entry / key).write_bytes(value + suffix)
+                        self.assertEqual(linux_display_devices(root),
+                                         {'status': 'partial', 'devices': []})
+                        (entry / key).write_bytes(value + b'\r\n')
+
     def test_oversized_pci_attribute_does_not_hide_valid_device(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

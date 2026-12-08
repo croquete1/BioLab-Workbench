@@ -140,7 +140,21 @@ class GraphicsTests(unittest.TestCase):
                 result = graphics.linux_vram(device, Path('.'))
                 self.assertEqual(result['vram_total_bytes'], expected)
                 self.assertEqual(result['vram_status'], 'observed' if expected is not None else 'invalid')
-                read.assert_called_once_with('r', encoding='ascii')
+                read.assert_called_once_with('r', encoding='ascii', newline='')
+
+    def test_amd_vram_rejects_controls_and_extra_lines(self):
+        device = {'vendor_id': '0x1002', 'driver': 'amdgpu', 'pci_address': '0000:01:00.0'}
+        for value, expected in (
+                ('8192\r', None), ('8192\v', None), ('8192\f', None),
+                ('8192\x1c', None), ('8192\n\n', None), ('\n8192', None),
+                ('8192', 8192), ('8192\n', 8192), ('8192\r\n', 8192),
+                (' \t8192\t ', 8192)):
+            with self.subTest(value=repr(value)), \
+                 patch.object(graphics.Path, 'open', return_value=io.StringIO(value)) as read:
+                self.assertEqual(graphics.linux_vram(device, Path('.')), {
+                    'vram_status': 'observed' if expected is not None else 'invalid',
+                    'vram_total_bytes': expected})
+                read.assert_called_once_with('r', encoding='ascii', newline='')
 
     def test_amd_vram_portable_read_errors(self):
         device = {'vendor_id': '0x1002', 'driver': 'amdgpu', 'pci_address': '0000:01:00.0'}

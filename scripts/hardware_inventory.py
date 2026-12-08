@@ -12,9 +12,11 @@ from pathlib import Path
 
 if __package__:
     from . import cpu_topology, graphics_inventory
+    from .sysfs_text import scalar_token
 else:
     import cpu_topology
     import graphics_inventory
+    from sysfs_text import scalar_token
 
 
 SCHEMA_VERSION = 6
@@ -99,13 +101,13 @@ def linux_display_devices(root):
         return {'status': 'unavailable', 'devices': []}
     for entry in entries:
         try:
-            kind = read_bounded_ascii(entry / 'class', MAX_PCI_ATTRIBUTE_TEXT).strip()
+            kind = scalar_token(read_bounded_ascii(entry / 'class', MAX_PCI_ATTRIBUTE_TEXT))
             if not re.fullmatch(r'0x[0-9a-fA-F]{6}', kind):
                 raise ValueError('invalid PCI class')
             if not kind.lower().startswith('0x03'):
                 continue
-            vendor = read_bounded_ascii(entry / 'vendor', MAX_PCI_ATTRIBUTE_TEXT).strip().lower()
-            device = read_bounded_ascii(entry / 'device', MAX_PCI_ATTRIBUTE_TEXT).strip().lower()
+            vendor = scalar_token(read_bounded_ascii(entry / 'vendor', MAX_PCI_ATTRIBUTE_TEXT)).lower()
+            device = scalar_token(read_bounded_ascii(entry / 'device', MAX_PCI_ATTRIBUTE_TEXT)).lower()
             if not all(re.fullmatch(r'0x[0-9a-f]{4}', value) for value in (vendor, device)):
                 raise ValueError('invalid PCI identifier')
             # O campo de dispositivo PCI tem cinco bits (00–1f); não publicar endereços impossíveis.

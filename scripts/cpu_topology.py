@@ -4,8 +4,10 @@ import re
 
 if __package__:
     from . import windows_cpu
+    from .sysfs_text import scalar_token
 else:
     import windows_cpu
+    from sysfs_text import scalar_token
 
 MAX_CPUS = 4096
 MAX_CPU_ID = 65535
@@ -17,7 +19,7 @@ def parse_cpu_list(text):
     if len(text) > MAX_LIST_LENGTH:
         raise ValueError('lista de CPUs demasiado extensa')
     result = set()
-    for item in text.strip().split(','):
+    for item in scalar_token(text).split(','):
         match = re.fullmatch(r'([0-9]{1,5})(?:-([0-9]{1,5}))?', item)
         if not match:
             raise ValueError('lista de CPUs inválida')
@@ -34,7 +36,7 @@ def parse_cpu_list(text):
 
 def read_cpu_list(path):
     # Limita a leitura antes de interpretar ou expandir intervalos.
-    with path.open('r', encoding='ascii') as stream:
+    with path.open('r', encoding='ascii', newline='') as stream:
         return parse_cpu_list(stream.read(MAX_LIST_LENGTH + 1))
 
 

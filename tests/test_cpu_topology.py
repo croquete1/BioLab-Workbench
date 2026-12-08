@@ -25,6 +25,25 @@ class CpuTopologyTests(unittest.TestCase):
             with self.subTest(value=value[:32]), self.assertRaises(ValueError):
                 topology.parse_cpu_list(value)
 
+    def test_cpu_list_rejects_noncanonical_line_endings(self):
+        for value in ('0-3\r', '0-3\v', '0-3\f', '0-3\x1c',
+                      '0-3\n\n', '0-3\r\n\r\n', '\n0-3'):
+            with self.subTest(value=repr(value)), self.assertRaises(ValueError):
+                topology.parse_cpu_list(value)
+        for value in ('0-3', '0-3\n', '0-3\r\n', ' \t0-3\t '):
+            with self.subTest(value=repr(value)):
+                self.assertEqual(topology.parse_cpu_list(value), {0, 1, 2, 3})
+
+    def test_cpu_reader_preserves_raw_line_endings(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            fixture(root, '0', {0: '0'})
+            (root / 'online').write_bytes(b'0\r')
+            self.assertEqual(topology.linux_topology(root), topology.topology_result('invalid'))
+            (root / 'online').write_bytes(b'0\r\n')
+            self.assertEqual(topology.linux_topology(root),
+                             topology.topology_result('observed', 1, 1))
+
     def test_consistent_core_groups(self):
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)
