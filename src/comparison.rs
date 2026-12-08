@@ -224,10 +224,7 @@ pub struct ManifestPairDetails {
     pub comparison: ComparisonDetails,
 }
 
-pub fn describe_pair(
-    version: &str,
-    input: &[u8],
-) -> Result<ManifestPairDetails, ComparisonError> {
+pub fn describe_pair(version: &str, input: &[u8]) -> Result<ManifestPairDetails, ComparisonError> {
     let (previous, current) = split_document(version, input)?;
     let (previous, current) = parse_pair(version, previous, current)?;
     let comparison = describe_validated(&previous, &current);
