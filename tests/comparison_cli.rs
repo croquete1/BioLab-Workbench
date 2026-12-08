@@ -83,3 +83,63 @@ fn invalid_encoding_in_either_manifest_has_no_partial_success() {
         assert!(diagnostic.contains("codificação inválida"));
     }
 }
+
+#[test]
+fn describes_four_states_with_canonical_order_and_nulls() {
+    let input = format!("removed\t{A}\nchanged\t{A}\nunchanged\t{B}\r\n---\r\nunchanged\t{B}\nadded\t{A}\nchanged\t{B}");
+    let result = compare(&["describe-comparison", "1"], input.as_bytes());
+    assert!(result.status.success());
+    assert_eq!(
+        String::from_utf8(result.stdout).unwrap().trim(),
+        format!(
+            concat!(
+                r#"{{"schema_version":1,"format_valid":true,"added":1,"removed":1,"changed":1,"unchanged":1,"entries":["#,
+                r#"{{"identifier":"added","state":"added","previous_sha256":null,"current_sha256":"{}"}},"#,
+                r#"{{"identifier":"changed","state":"changed","previous_sha256":"{}","current_sha256":"{}"}},"#,
+                r#"{{"identifier":"removed","state":"removed","previous_sha256":"{}","current_sha256":null}},"#,
+                r#"{{"identifier":"unchanged","state":"unchanged","previous_sha256":"{}","current_sha256":"{}"}}"#,
+                r#"],"content_verified":false,"review_verified":false}}"#
+            ),
+            A, A, B, A, B, B
+        )
+    );
+    assert!(result.stderr.is_empty());
+}
+
+#[test]
+fn description_rejects_both_invalid_manifests_without_partial_output() {
+    let valid = format!("fixture\t{A}\n");
+    let invalid = format!("{valid}fixture\t{B}\n");
+    for (previous, current, expected) in [
+        (&invalid, &valid, "manifesto anterior:"),
+        (&valid, &invalid, "manifesto atual:"),
+    ] {
+        let input = format!("{previous}---\n{current}");
+        let result = compare(&["describe-comparison", "1"], input.as_bytes());
+        assert_eq!(result.status.code(), Some(2));
+        assert!(result.stdout.is_empty());
+        assert!(String::from_utf8(result.stderr).unwrap().contains(expected));
+    }
+}
+
+#[test]
+fn description_rejects_invalid_transport_version_and_limits() {
+    for input in [
+        b"---\n---".to_vec(),
+        b"no separator".to_vec(),
+        vec![b'x'; biolab_core::comparison::MAX_COMPARISON_BYTES + 1],
+    ] {
+        let result = compare(&["describe-comparison", "1"], &input);
+        assert_eq!(result.status.code(), Some(2));
+        assert!(result.stdout.is_empty());
+    }
+    for args in [
+        vec!["describe-comparison"],
+        vec!["describe-comparison", "2"],
+        vec!["describe-comparison", "1", "--approve"],
+    ] {
+        let result = compare(&args, b"");
+        assert_eq!(result.status.code(), Some(2));
+        assert!(result.stdout.is_empty());
+    }
+}
