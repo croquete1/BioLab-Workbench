@@ -16,6 +16,10 @@ A fundação foi integrada pela #4; os módulos de software foram inicialmente i
 - Nenhum motor científico, modelo, dataset ou interface 3D está ainda integrado.
 - Apenas investigação computacional; não é um dispositivo médico, sistema de diagnóstico ou método de aprovação de medicamentos.
 
+## Demonstração portátil
+
+Gerar o pacote ZIP da demonstração com o procedimento em [DEMO.md](docs/DEMO.md). O pacote contém o painel HTML fictício, instruções, licença e hashes; o computador de destino não precisa de Python. Não é uma release instalável nem executa experiências.
+
 ## Validação local do software
 
 Os comandos seguintes pressupõem um checkout que contenha os módulos da entrega #12. Não requerem a instalação de motores científicos, modelos ou datasets.
