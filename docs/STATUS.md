@@ -3,7 +3,7 @@
 2026-12-08 — BioLab Workbench.
 
 ## Estado da entrega e referência da main
-- Main observada: `5bad075893cc5fca607d6cfd0a62cb3be84c348b`.
+- Main observada: `edc019b76938cad47649bddd2b16d5ad3aaa7c74`.
 - **Estado oficial confirmado: 3/39 critérios e 1/13 fases (F00).** A #12 foi integrada e o CI pós-merge passou; ver evidências abaixo.
 - Nome, proprietário e visibilidade confirmados. Manutenção da licença original Apache-2.0 autorizada por delegação do proprietário; proteção da main confirmada pela API. Regime temporário individual autorizado para software elegível; revisão científica independente permanece obrigatória.
 - Nenhum upstream, motor científico, modelo, dataset ou interface 3D integrado. Não antecipar execução nem reduzir gates.
@@ -32,6 +32,7 @@
 | #30 | `751fa3b1aea9aa81df297be51bb2d44ccba2347d` | [48092685609](https://github.com/croquete1/BioLab-Workbench/actions/runs/48092685609) | 4/4 jobs Windows/Ubuntu |
 | #32 | `0d159b7ee8746ab02f6ceb4d588d5c609c93d87d` | [48094361840](https://github.com/croquete1/BioLab-Workbench/actions/runs/48094361840) | 4/4 jobs Windows/Ubuntu |
 | #33 | `5bad075893cc5fca607d6cfd0a62cb3be84c348b` | [48095121762](https://github.com/croquete1/BioLab-Workbench/actions/runs/48095121762) | 4/4 jobs Windows/Ubuntu |
+| #34 | `edc019b76938cad47649bddd2b16d5ad3aaa7c74` | [48097277482](https://github.com/croquete1/BioLab-Workbench/actions/runs/48097277482) | 4/4 jobs Windows/Ubuntu |
 
 Estes resultados referem-se aos commits identificados, não ao novo lote. Consultar a descrição das PRs para os jobs do HEAD corrente; o histórico permanece abaixo. Revisão técnica em regime individual para software elegível; revisão científica independente ainda não realizada. Proteção da main confirmada.
 
@@ -173,3 +174,6 @@ A #20 está integrada e o CI pós-merge passou 4/4. Cinco variantes de tarefa n�
 
 ## Manutenção — identidade PnP Windows
 #33 integrada, CI pós-merge 4/4 PASS; Python Ubuntu 210 PASS/2 skips, Windows 206 PASS/6 skips. Novo lote: quatro variantes de identidade PnP inválida anteriormente aceites reproduzidas por predicados isolados em Python, com três controlos válidos. Validação específica de 1–199 caracteres ASCII imprimíveis sem espaço interno nem vírgula após normalização do padding de transporte; nomes Unicode preservados. Duas regressões definidas no consumidor real. Suite integral local NOT_RUN; CI próprio exigido. Roadmap 3/39; F01/F02/F09 abertas. Consulta de alertas de segurança bloqueada pelo acesso disponível, sem declaração de ausência de vulnerabilidades.
+
+## Manutenção — rastreabilidade das PRs (#35)
+#34 integrada e CI pós-merge 4/4 PASS. Nos logs, Python Ubuntu 212 PASS/2 skips e Windows 208 PASS/6 skips; as duas regressões PnP passaram em ambos os SO. Sem prova de capacidade física. Consolidado o modelo de PR: quatro jobs explícitos, distinção de versões/SO, revisão, base/HEAD e SHA integrado; orientações de contribuição e CORE reconciliadas com evidência da #32. Alteração documental, sem mudar gates ou aprovação. CI próprio exigido; sem fecho de critérios. Roadmap 3/39; F01 continua dependente de revisão qualificada. Alertas de segurança não consultáveis pelo acesso atual.

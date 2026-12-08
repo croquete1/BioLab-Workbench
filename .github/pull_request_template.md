@@ -1,30 +1,49 @@
-## Objetivo
-<!-- Indicar o problema ou critério concreto, issue associada e dependências. -->
+## Objetivo e âmbito
+- Issue / critério:
+- Responsável / reserva:
+- SHA base:
+- SHA HEAD:
+
+<!-- Identificar o problema, o comportamento esperado e a causa-raiz. Agrupar variantes relacionadas; indicar o que fica fora do âmbito. -->
 
 ## Alterações
-<!-- Descrever o comportamento alterado e a razão. Evitar enumerar ficheiros sem explicar o impacto. Comentários de código em PT-PT quando adequado: explicar invariantes, decisões e limitações; evitar repetir a instrução seguinte. -->
+<!-- Explicar o comportamento alterado e porquê, não apenas os ficheiros. Comentários de código em PT-PT quando adequado: invariantes, decisões, limitações e motivo de soluções não óbvias. -->
 
-## Validação
-| Verificação | Ambiente / evidência | Resultado |
+## Evidências e validação
+| Verificação | Comando / ambiente / ligação | Resultado |
 |---|---|---|
-| Teste focado | Comando e SHA | NOT_RUN |
-| CI aplicável | Ligação à execução do SHA exato | NOT_RUN |
+| Reprodução anterior ou aceitação definida | | NOT_RUN |
+| Regressão negativa e controlo positivo | | NOT_RUN |
+| Suite local aplicável | | NOT_RUN |
+| docs (ubuntu-latest) | | NOT_RUN |
+| docs (windows-latest) | | NOT_RUN |
+| rust (ubuntu-latest) | | NOT_RUN |
+| rust (windows-latest) | | NOT_RUN |
 
-<!-- Usar PASS, FAIL, NOT_RUN ou BLOCKED_ENVIRONMENT. Distinguir fixtures, integração e hardware real; indicar skips e limitações. -->
+<!-- Indicar o SHA de cada prova e ligação ao job exato. Python: testes aprovados, falhas e skips por SO; Rust: distinguir versões efetivamente executadas, build, lint/formatação quando aplicáveis e testes. Não somar execuções repetidas como testes únicos. Distinguir PASS, FAIL, NOT_RUN e BLOCKED_ENVIRONMENT. Evidências de versões anteriores são históricas. Não confundir fixtures, integração e hardware real; não inventar medições. -->
 
 ## Impacto e limitações
-<!-- Compatibilidade, migrações, dependências, custos, segurança, dados e recuperação, conforme aplicável. Identificar decisões e trabalho que não está entregue. -->
+<!-- Compatibilidade, migrações, dependências, custos, segurança, dados, desempenho e recuperação, conforme aplicável. Identificar decisões, trabalho não entregue e bloqueios materiais; usar canal apropriado para detalhes sensíveis. -->
+
+## Revisão técnica
+- Revisor / regime aplicável:
+- SHA e âmbito revistos:
+- Findings / resolução:
+- Autorização / motivo de elegibilidade / limitações:
+
+<!-- Revisão independente quando exigida ou revisão técnica documentada para software elegível no regime individual de AGENTS.md. Não apresentar revisão própria como independente; os gates científicos e de segurança mantêm-se. -->
 
 ## Antes do merge
-- [ ] Regime de revisão aplicável identificado; revisão independente quando exigida ou revisão técnica documentada para software elegível no regime individual de AGENTS.md. Findings materiais resolvidos.
-<!-- Registar revisor, SHA, âmbito, autorização, limitações e motivo de elegibilidade. Não apresentar revisão própria como independente; os gates científicos e de segurança mantêm-se. -->
-- [ ] Gates aplicáveis aprovados no SHA exato e base reconciliada.
-- [ ] Autorização aplicável de integração confirmada.
+- [ ] Findings materiais resolvidos e autorização aplicável confirmada.
+- [ ] Base corrente reconciliada, HEAD exato validado e conversas resolvidas.
+- [ ] Todos os gates aplicáveis aprovados no SHA exato; revalidar após alteração de HEAD ou base.
 
 ## Após o merge
+- SHA integrado:
+- CI pós-merge / resultados:
+- Critérios afetados / reservas:
+
 - [ ] CI pós-merge aprovado no SHA efetivamente integrado.
-- [ ] Evidência na main e critérios do roadmap reconciliados.
+- [ ] Evidência na main, critérios do roadmap e reservas reconciliados.
 
-<!-- Não bloquear o merge por uma verificação que só pode ocorrer após o merge. Registar o SHA integrado e a ligação ao CI, sem reutilizar provas de um HEAD anterior. -->
-
-<!-- Não assinalar critérios parciais como concluídos. Usar Closes apenas se a issue ficar efetivamente satisfeita. -->
+<!-- Não bloquear o merge por uma verificação que só pode ocorrer após o merge. Não reutilizar resultados antigos. Não assinalar critérios parciais como concluídos. Usar Closes apenas se a issue ficar efetivamente satisfeita. -->
