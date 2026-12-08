@@ -1,0 +1,173 @@
+"""Apresenta metadados do inventário v6, sem recolher novas observações."""
+import argparse
+import json
+import sys
+
+MAX_INPUT = 1_048_576
+MAX_UINT64 = (1 << 64) - 1
+STATUS_LABELS = {
+    'observed': 'observado',
+    'partial': 'parcial',
+    'unavailable': 'indisponível',
+    'unsupported': 'não suportado',
+    'invalid': 'inválido',
+    'unstable': 'instável',
+}
+
+
+def unique_object(pairs):
+    result = {}
+    for key, value in pairs:
+        if key in result:
+            raise ValueError('campo JSON repetido')
+        result[key] = value
+    return result
+
+
+def reject_constant(_value):
+    raise ValueError('constante JSON inválida')
+
+
+def number(value, *, positive=False):
+    # bool é uma subclasse de int em Python; não representa uma medição.
+    if value is not None and (type(value) is not int
+                              or not int(positive) <= value <= MAX_UINT64):
+        raise ValueError('valor numérico inválido')
+    return value
+
+
+def status_of(section, allowed):
+    state = section['status']
+    if not isinstance(state, str) or state not in allowed:
+        raise ValueError('estado de inventário inválido')
+    return state
+
+
+def show(value, unit=''):
+    # Nunca arredondar um valor pequeno para zero, nem converter null em zero.
+    return 'desconhecido' if value is None else f'{value}{unit}'
+
+
+def state_label(state):
+    return STATUS_LABELS[state]
+
+
+def summarize(data):
+    """Valida apenas os campos consumidos; não certifica o documento ou hardware."""
+    if (type(data['schema_version']) is not int or data['schema_version'] != 6
+            or data['compute_capabilities_verified'] is not False):
+        raise ValueError('contrato de inventário não suportado')
+    cpu = data['cpu']
+    logical = number(cpu['logical_count'], positive=True)
+    usable = number(cpu['process_logical_count'], positive=True)
+    source = cpu['process_count_source']
+    if (usable is None and source is not None
+            or usable is not None and source not in ('os.process_cpu_count', 'os.sched_getaffinity')
+            or logical is not None and usable is not None and usable > logical):
+        raise ValueError('contagens CPU incoerentes')
+
+    topology = data['cpu_topology']
+    ts = status_of(topology, STATUS_LABELS)
+    online = number(topology['online_logical_count'], positive=True)
+    groups = number(topology['reported_core_group_count'], positive=True)
+    if ts == 'observed':
+        if online is None or groups is None or groups > online:
+            raise ValueError('topologia incoerente')
+    elif groups is not None or (ts not in ('partial', 'invalid') and online is not None):
+        raise ValueError('topologia incoerente')
+
+    memory = data['memory']
+    ms = status_of(memory, ('observed', 'partial', 'unavailable', 'unsupported', 'invalid'))
+    total = number(memory['total_bytes'], positive=True)
+    available = number(memory['available_bytes'])
+    if ms == 'observed':
+        if total is None or available is None or available > total:
+            raise ValueError('memória incoerente')
+    elif ms == 'partial':
+        if total is None or available is not None:
+            raise ValueError('memória incoerente')
+    elif total is not None or available is not None:
+        raise ValueError('memória incoerente')
+
+    storage = data['storage']
+    ss = status_of(storage, ('observed', 'unavailable', 'invalid'))
+    disk_total = number(storage['total_bytes'], positive=True)
+    disk_used = number(storage['used_bytes'])
+    disk_free = number(storage['available_bytes'])
+    if storage['scope'] != 'working_directory':
+        raise ValueError('âmbito de armazenamento inválido')
+    if ss == 'observed':
+        if (disk_total is None or disk_used is None or disk_free is None
+                or disk_used + disk_free > disk_total):
+            raise ValueError('armazenamento incoerente')
+    elif any(value is not None for value in (disk_total, disk_used, disk_free)):
+        raise ValueError('armazenamento incoerente')
+
+    graphics = data['graphics']
+    gs = status_of(graphics, ('observed', 'partial', 'unavailable', 'unsupported', 'invalid'))
+    devices = graphics['devices']
+    if not isinstance(devices, list) or len(devices) > 256:
+        raise ValueError('lista gráfica inválida')
+    if gs not in ('observed', 'partial') and devices:
+        raise ValueError('estado gráfico incoerente')
+    rows = []
+    for index, device in enumerate(devices, 1):
+        vs = device['vram_status']
+        if not isinstance(vs, str) or vs not in ('observed', 'unavailable', 'unsupported', 'invalid'):
+            raise ValueError('estado VRAM inválido')
+        vram = number(device['vram_total_bytes'], positive=True)
+        if ((vs == 'observed') != (vram is not None)
+                or gs == 'observed' and vs in ('invalid', 'unavailable')):
+            raise ValueError('VRAM incoerente')
+        # O número é apenas a posição no relatório, não uma identidade de dispositivo.
+        rows.append(f'  Registo {index}: VRAM {state_label(vs)}; total {show(vram, " bytes")}')
+    count = len(devices) if gs in ('observed', 'partial') else None
+    lines = [
+        'Inventário declarado (v6) — capacidade de cálculo não verificada',
+        f'CPU: lógicas {show(logical)}; observáveis ao processo {show(usable)}',
+        f'Topologia ({state_label(ts)}): online {show(online)}; grupos reportados {show(groups)}',
+        f'RAM ({state_label(ms)}): total {show(total, " bytes")}; disponível {show(available, " bytes")}',
+        f'Armazenamento ({state_label(ss)}, filesystem de trabalho):',
+        f'  total {show(disk_total, " bytes")}; utilizado {show(disk_used, " bytes")}; disponível {show(disk_free, " bytes")}',
+        f'Gráficos ({state_label(gs)}): registos recebidos {show(count)}',
+        *rows,
+        'Lista gráfica vazia não comprova ausência física. Valores não representam quotas ou reservas.',
+    ]
+    return '\n'.join(lines) + '\n'
+
+
+def parse_report(payload):
+    if len(payload) > MAX_INPUT:
+        raise ValueError('inventário demasiado extenso')
+    try:
+        data = json.loads(payload.decode('utf-8'), object_pairs_hook=unique_object,
+                          parse_constant=reject_constant)
+        return summarize(data)
+    except (ValueError, KeyError, TypeError, RecursionError, OverflowError) as error:
+        # Não copiar campos de entrada para diagnósticos; dados malformados não
+        # podem produzir um relatório parcialmente válido.
+        raise ValueError('inventário inválido ou incoerente') from error
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.parse_args()
+    try:
+        report = parse_report(sys.stdin.buffer.read(MAX_INPUT + 1))
+    except ValueError:
+        print('Inventário inválido ou incoerente.', file=sys.stderr)
+        return 2
+    except OSError:
+        print('Falha de leitura.', file=sys.stderr)
+        return 1
+    try:
+        sys.stdout.buffer.write(report.encode('utf-8'))
+        sys.stdout.buffer.flush()
+    except OSError:
+        print('Falha de escrita.', file=sys.stderr)
+        return 1
+    return 0
+
+
+if __name__ == '__main__':
+    sys.exit(main())
