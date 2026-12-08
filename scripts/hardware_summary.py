@@ -3,6 +3,11 @@ import argparse
 import json
 import sys
 
+if __package__:
+    from .cli_exit import exit_cli
+else:
+    from cli_exit import exit_cli
+
 MAX_INPUT = 1_048_576
 MAX_UINT64 = (1 << 64) - 1
 MAX_TOPOLOGY_CPUS = 65_536
@@ -188,4 +193,4 @@ def main():
 
 
 if __name__ == '__main__':
-    sys.exit(main())
+    exit_cli(main())
