@@ -5,6 +5,7 @@ import sys
 
 MAX_INPUT = 1_048_576
 MAX_UINT64 = (1 << 64) - 1
+MAX_TOPOLOGY_CPUS = 65_536
 STATUS_LABELS = {
     'observed': 'observado',
     'partial': 'parcial',
@@ -70,10 +71,18 @@ def summarize(data):
     ts = status_of(topology, STATUS_LABELS)
     online = number(topology['online_logical_count'], positive=True)
     groups = number(topology['reported_core_group_count'], positive=True)
+    # Limite comum aos produtores: Windows admite 1024 grupos de 64 CPUs;
+    # Linux tem um limite inferior. O resumo não infere o SO pela contagem.
+    if online is not None and online > MAX_TOPOLOGY_CPUS:
+        raise ValueError('topologia fora dos limites')
     if ts == 'observed':
         if online is None or groups is None or groups > online:
             raise ValueError('topologia incoerente')
-    elif groups is not None or (ts not in ('partial', 'invalid') and online is not None):
+    elif ts == 'partial':
+        # Linux confirma a lista online mesmo quando faltam dados dos grupos.
+        if online is None or groups is not None:
+            raise ValueError('topologia incoerente')
+    elif groups is not None or (ts != 'invalid' and online is not None):
         raise ValueError('topologia incoerente')
 
     memory = data['memory']
