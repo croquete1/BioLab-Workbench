@@ -1,0 +1,173 @@
+"""Gera um painel HTML local de demonstração, apenas com metadados fictícios."""
+import argparse
+from html import escape
+import json
+import sys
+
+if __package__:
+    from .hardware_summary import parse_report
+else:
+    from hardware_summary import parse_report
+
+
+def fixture_inventory():
+    """Exemplo fixo e não observado: não consultar o hardware desta máquina."""
+    return {
+        'schema_version': 6,
+        'compute_capabilities_verified': False,
+        'cpu': {'logical_count': 8, 'process_logical_count': 4,
+                'process_count_source': 'os.process_cpu_count'},
+        'cpu_topology': {'status': 'observed', 'online_logical_count': 8,
+                         'reported_core_group_count': 4},
+        'memory': {'status': 'observed', 'total_bytes': 8589934592,
+                   'available_bytes': 0},
+        'storage': {'scope': 'working_directory', 'status': 'observed',
+                    'total_bytes': 100, 'used_bytes': 80, 'available_bytes': 15},
+        'graphics': {'status': 'partial', 'devices': [
+            {'vram_status': 'unsupported', 'vram_total_bytes': None},
+            {'vram_status': 'unavailable', 'vram_total_bytes': None},
+        ]},
+    }
+
+
+def fixture_references():
+    # Espelhar a apresentação v1 de describe-manifest, não fingir que a CLI
+    # foi executada nem que estes digests correspondem a conteúdo existente.
+    return {
+        'schema_version': 1, 'format_valid': True, 'reference_count': 2,
+        'references': [
+            {'identifier': 'fixture-1', 'sha256': 'a' * 64},
+            {'identifier': 'fixture-2', 'sha256': 'b' * 64},
+        ],
+        'content_verified': False, 'review_verified': False,
+    }
+
+
+def render_panel():
+    """A apresentação não tem estado persistente, entradas livres ou executor."""
+    inventory = escape(parse_report(json.dumps(fixture_inventory()).encode('utf-8')))
+    references = fixture_references()
+    rows = ''.join(
+        '<tr><th scope="row">' + escape(ref['identifier']) +
+        '</th><td><code>' + escape(ref['sha256']) + '</code></td></tr>'
+        for ref in references['references']
+    )
+    # Elementos nativos mantêm a navegação e os detalhes utilizáveis sem scripts.
+    return f"""<!doctype html>
+<html lang="pt-PT">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>BioLab Workbench — demonstração local</title>
+<style>
+* {{ box-sizing: border-box; }}
+body {{ margin: 0; background: #f3f5f7; color: #172433;
+        font: 1rem/1.6 system-ui, sans-serif; }}
+header, main, footer {{ max-width: 70rem; margin: auto; padding: 1.25rem; }}
+h1, h2, h3 {{ line-height: 1.25; }}
+h1 {{ font-size: clamp(1.7rem, 4vw, 2.4rem); margin: .4rem 0; }}
+h2 {{ margin-top: 0; }}
+nav ul {{ display: flex; flex-wrap: wrap; gap: .75rem 1.25rem;
+          padding: 0; list-style: none; }}
+a {{ color: #154e78; text-underline-offset: .15em; }}
+:focus-visible {{ outline: 3px solid #154e78; outline-offset: 3px; }}
+.notice {{ border-left: .3rem solid #94600b; background: #fff8e9; padding: 1rem; }}
+section {{ background: white; border: 1px solid #d5dce3; border-radius: .75rem;
+           padding: clamp(1rem, 3vw, 1.5rem); margin-bottom: 1rem; }}
+.cards {{ display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr));
+          gap: .75rem; }}
+article {{ background: #f3f5f7; border-radius: .4rem; padding: .8rem 1rem; }}
+article h3 {{ margin: 0 0 .4rem; font-size: 1rem; }}
+table {{ border-collapse: collapse; width: 100%; table-layout: fixed; }}
+caption {{ text-align: left; font-weight: 600; margin-bottom: .6rem; }}
+th, td {{ text-align: left; vertical-align: top; border-bottom: 1px solid #d5dce3;
+          padding: .65rem .5rem; overflow-wrap: anywhere; }}
+th:first-child {{ width: 32%; }}
+code, pre {{ font-family: ui-monospace, monospace; overflow-wrap: anywhere; }}
+pre {{ white-space: pre-wrap; background: #f3f5f7; padding: 1rem; }}
+summary {{ cursor: pointer; font-weight: 600; }}
+footer {{ color: #435366; }}
+@media (max-width: 30rem) {{ header, main, footer {{ padding: .75rem; }} }}
+</style>
+</head>
+<body>
+<header>
+<p><strong>BioLab Workbench · protótipo local</strong></p>
+<h1>Painel de metadados</h1>
+<p class="notice"><strong>Demonstração com dados fictícios.</strong> Nenhuma tarefa foi
+executada, nenhum resultado científico foi produzido e o hardware desta máquina
+não foi consultado.</p>
+<nav aria-label="Secções do painel">
+<ul><li><a href="#registos">Registos</a></li><li><a href="#referencias">Referências</a></li>
+<li><a href="#inventario">Inventário</a></li><li><a href="#limites">Limitações</a></li></ul>
+</nav>
+</header>
+<main>
+<section id="registos">
+<h2>Exemplos de estados de registo</h2>
+<p>Estados ilustrativos, não estados reais de execução ou progresso.</p>
+<div class="cards">
+<article><h3>Registo fictício A</h3><p><strong>Estado: pendente</strong></p>
+<p>Sem observação ou resultado associado.</p></article>
+<article><h3>Registo fictício B</h3><p><strong>Estado: falhou</strong></p>
+<p>Exemplo de falha de leitura; causa simulada.</p></article>
+<article><h3>Registo fictício C</h3><p><strong>Estado: cancelado</strong></p>
+<p>Exemplo de interrupção; nenhuma tarefa iniciada.</p></article>
+</div>
+<p>Interpretação científica: não avaliada. Incerteza científica: não aplicável à fixture.</p>
+</section>
+<section id="referencias">
+<h2>Referências declaradas</h2>
+<p>Fixture própria; representação compatível com a apresentação v1 de
+<code>describe-manifest</code>, sem executar a CLI.</p>
+<p>Referências: {references['reference_count']}. Conteúdo não verificado.
+Revisão não verificada.</p>
+<table>
+<caption>Identificadores e digests fictícios</caption>
+<thead><tr><th scope="col">Identificador</th><th scope="col">SHA-256 declarado</th></tr></thead>
+<tbody>{rows}</tbody>
+</table>
+</section>
+<section id="inventario">
+<h2>Inventário sintético</h2>
+<p>Valores fictícios, não medições do computador. Relatório produzido pelo
+consumidor de inventário v6.</p>
+<details open><summary>Observações e unidades declaradas</summary>
+<pre>{inventory}</pre>
+</details>
+</section>
+<section id="limites">
+<h2>Proveniência e limitações</h2>
+<ul><li>Origem: fixtures próprias, sem significado biológico.</li>
+<li>Formato de referência v1 e inventário v6; não constituem prova científica.</li>
+<li>Não existem dados clínicos, motores, modelos, resultados ou ações de execução.</li>
+<li>Não há seleção de backend, quotas, reservas ou medição de capacidade física.</li>
+<li>Protótipo de apresentação; F06.3 permanece aberta.</li></ul>
+</section>
+</main>
+<footer><a href="#registos">Voltar aos registos</a> · Demonstração offline.</footer>
+</body>
+</html>
+"""
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.parse_args()
+    # Gerar integralmente antes de escrever; não publicar um sucesso parcial.
+    try:
+        page = render_panel().encode('utf-8')
+    except ValueError:
+        print('Fixture de demonstração inválida.', file=sys.stderr)
+        return 2
+    try:
+        sys.stdout.buffer.write(page)
+        sys.stdout.buffer.flush()
+    except OSError:
+        print('Falha de escrita.', file=sys.stderr)
+        return 1
+    return 0
+
+
+if __name__ == '__main__':
+    sys.exit(main())
