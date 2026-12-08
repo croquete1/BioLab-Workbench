@@ -8,6 +8,7 @@ use biolab_core::manifest::{parse_manifest, MAX_MANIFEST_BYTES};
 use biolab_core::{EvidenceReference, SCHEMA_VERSION};
 use std::env;
 use std::ffi::OsString;
+use std::fmt::Write as _;
 use std::io::{self, Read, Write};
 use std::process::ExitCode;
 
@@ -33,53 +34,68 @@ fn read_bounded(input: &mut impl Read, limit: usize) -> Result<Vec<u8>, CliError
     Ok(bytes)
 }
 
-fn comparison_json(report: &ComparisonDetails) -> String {
-    // Os valores foram validados como ASCII canónico; null distingue ausência.
-    let json_digest = |digest: Option<&str>| match digest {
-        Some(value) => format!(r#""{value}""#),
-        None => "null".to_owned(),
-    };
-    let entries = report
-        .entries
-        .iter()
-        .map(|entry| {
-            format!(
-                r#"{{"identifier":"{}","state":"{}","previous_sha256":{},"current_sha256":{}}}"#,
-                entry.identifier,
-                entry.state.as_str(),
-                json_digest(entry.previous_sha256.as_deref()),
-                json_digest(entry.current_sha256.as_deref())
-            )
-        })
-        .collect::<Vec<_>>()
-        .join(",");
-    let counts = report.counts;
-    format!(
-        "{{\"schema_version\":1,\"format_valid\":true,\"added\":{},\"removed\":{},\"changed\":{},\"unchanged\":{},\"entries\":[{}],\"content_verified\":false,\"review_verified\":false}}",
-        counts.added, counts.removed, counts.changed, counts.unchanged, entries
-    )
+fn append_digest(output: &mut String, digest: Option<&str>) {
+    match digest {
+        Some(value) => {
+            output.push('"');
+            output.push_str(value);
+            output.push('"');
+        }
+        None => output.push_str("null"),
+    }
 }
 
-fn manifest_json(references: &[EvidenceReference]) -> String {
-    // O parser garante identificadores e digests ASCII canónicos, sem
-    // caracteres que exijam escape JSON. Não serializar entradas brutas.
-    // A ordem original permite apresentar a mesma sequência ao operador.
-    let entries = references
-        .iter()
-        .map(|reference| {
-            format!(
-                r#"{{"identifier":"{}","sha256":"{}"}}"#,
-                reference.identifier(),
-                reference.sha256()
-            )
-        })
-        .collect::<Vec<_>>()
-        .join(",");
-    format!(
-        "{{\"schema_version\":1,\"format_valid\":true,\"reference_count\":{},\"references\":[{}],\"content_verified\":false,\"review_verified\":false}}",
-        references.len(),
-        entries
+fn append_comparison_json(output: &mut String, report: &ComparisonDetails) {
+    // O buffer final recebe os campos diretamente; não criar strings por
+    // entrada nem emitir bytes antes de validar integralmente os manifestos.
+    let counts = report.counts;
+    write!(
+        output,
+        "{{\"schema_version\":1,\"format_valid\":true,\"added\":{},\"removed\":{},\"changed\":{},\"unchanged\":{},\"entries\":[",
+        counts.added, counts.removed, counts.changed, counts.unchanged
     )
+    .expect("formatar numa String não falha");
+    for (index, entry) in report.entries.iter().enumerate() {
+        if index != 0 {
+            output.push(',');
+        }
+        write!(
+            output,
+            r#"{{"identifier":"{}","state":"{}","previous_sha256":"#,
+            entry.identifier,
+            entry.state.as_str()
+        )
+        .expect("formatar numa String não falha");
+        append_digest(output, entry.previous_sha256.as_deref());
+        output.push_str(",\"current_sha256\":");
+        append_digest(output, entry.current_sha256.as_deref());
+        output.push('}');
+    }
+    output.push_str("],\"content_verified\":false,\"review_verified\":false}");
+}
+
+fn append_manifest_json(output: &mut String, references: &[EvidenceReference]) {
+    // O parser garante ASCII canónico, sem caracteres a escapar. Preservar
+    // a ordem original e escrever diretamente no buffer do chamador.
+    write!(
+        output,
+        "{{\"schema_version\":1,\"format_valid\":true,\"reference_count\":{},\"references\":[",
+        references.len()
+    )
+    .expect("formatar numa String não falha");
+    for (index, reference) in references.iter().enumerate() {
+        if index != 0 {
+            output.push(',');
+        }
+        write!(
+            output,
+            r#"{{"identifier":"{}","sha256":"{}"}}"#,
+            reference.identifier(),
+            reference.sha256()
+        )
+        .expect("formatar numa String não falha");
+    }
+    output.push_str("],\"content_verified\":false,\"review_verified\":false}");
 }
 
 fn response(
@@ -114,18 +130,22 @@ fn response(
             let bytes = read_bounded(input, MAX_COMPARISON_BYTES)?;
             let pair =
                 describe_pair(version, &bytes).map_err(|error| invalid(error.to_string()))?;
-            return Ok(format!(
-                r#"{{"schema_version":1,"references":{},"comparison":{}}}"#,
-                manifest_json(&pair.current),
-                comparison_json(&pair.comparison)
-            ));
+            let mut output = String::new();
+            output.push_str("{\"schema_version\":1,\"references\":");
+            append_manifest_json(&mut output, &pair.current);
+            output.push_str(",\"comparison\":");
+            append_comparison_json(&mut output, &pair.comparison);
+            output.push('}');
+            return Ok(output);
         }
 
         if command == "describe-comparison" {
             let bytes = read_bounded(input, MAX_COMPARISON_BYTES)?;
             let report =
                 describe_document(version, &bytes).map_err(|error| invalid(error.to_string()))?;
-            return Ok(comparison_json(&report));
+            let mut output = String::new();
+            append_comparison_json(&mut output, &report);
+            return Ok(output);
         }
 
         if command == "compare-manifests" {
@@ -142,7 +162,9 @@ fn response(
         let references =
             parse_manifest(version, &bytes).map_err(|error| invalid(error.to_string()))?;
         if command == "describe-manifest" {
-            return Ok(manifest_json(&references));
+            let mut output = String::new();
+            append_manifest_json(&mut output, &references);
+            return Ok(output);
         }
         return Ok(format!(
             "{{\"schema_version\":1,\"format_valid\":true,\"reference_count\":{},\"content_verified\":false,\"review_verified\":false}}",
@@ -390,6 +412,82 @@ mod tests {
             },
         );
         assert_eq!(code, 2);
+    }
+
+    #[test]
+    fn exact_json_for_all_change_states() {
+        let other = "b".repeat(64);
+        let previous = format!("removed\t{DIGEST}\nchanged\t{DIGEST}\nunchanged\t{DIGEST}\n");
+        let current = format!("unchanged\t{DIGEST}\nadded\t{other}\nchanged\t{other}\n");
+        let input = format!("{previous}---\n{current}");
+        let manifest = format!(
+            r#"{{"schema_version":1,"format_valid":true,"reference_count":3,"references":[{{"identifier":"unchanged","sha256":"{DIGEST}"}},{{"identifier":"added","sha256":"{other}"}},{{"identifier":"changed","sha256":"{other}"}}],"content_verified":false,"review_verified":false}}"#
+        );
+        let comparison = format!(
+            r#"{{"schema_version":1,"format_valid":true,"added":1,"removed":1,"changed":1,"unchanged":1,"entries":[{{"identifier":"added","state":"added","previous_sha256":null,"current_sha256":"{other}"}},{{"identifier":"changed","state":"changed","previous_sha256":"{DIGEST}","current_sha256":"{other}"}},{{"identifier":"removed","state":"removed","previous_sha256":"{DIGEST}","current_sha256":null}},{{"identifier":"unchanged","state":"unchanged","previous_sha256":"{DIGEST}","current_sha256":"{DIGEST}"}}],"content_verified":false,"review_verified":false}}"#
+        );
+        let pair =
+            format!(r#"{{"schema_version":1,"references":{manifest},"comparison":{comparison}}}"#);
+        for (command, source, expected) in [
+            ("describe-manifest", current.as_str(), manifest),
+            ("describe-comparison", input.as_str(), comparison),
+            ("describe-pair", input.as_str(), pair),
+        ] {
+            let actual = response(args(&[command, "1"]), &mut source.as_bytes()).unwrap();
+            assert_eq!(actual, expected);
+        }
+    }
+
+    #[test]
+    fn exact_json_at_maximum_union_preserves_input_order_and_canonical_order() {
+        let current_ids: Vec<_> = (0..256).rev().map(|i| format!("new-{i:060}")).collect();
+        let previous_ids: Vec<_> = (0..256).map(|i| format!("old-{i:060}")).collect();
+        let current: String = current_ids
+            .iter()
+            .map(|id| format!("{id}\t{DIGEST}\n"))
+            .collect();
+        let previous: String = previous_ids
+            .iter()
+            .map(|id| format!("{id}\t{DIGEST}\n"))
+            .collect();
+        let input = format!("{previous}---\n{current}");
+        let reference_rows = current_ids
+            .iter()
+            .map(|id| format!(r#"{{"identifier":"{id}","sha256":"{DIGEST}"}}"#))
+            .collect::<Vec<_>>()
+            .join(",");
+        let manifest = format!(
+            r#"{{"schema_version":1,"format_valid":true,"reference_count":256,"references":[{reference_rows}],"content_verified":false,"review_verified":false}}"#
+        );
+        // Construir a expectativa independentemente da ordenação do produtor.
+        let changes = current_ids
+            .iter()
+            .rev()
+            .map(|id| {
+                format!(
+                    r#"{{"identifier":"{id}","state":"added","previous_sha256":null,"current_sha256":"{DIGEST}"}}"#
+                )
+            })
+            .chain(previous_ids.iter().map(|id| {
+                format!(
+                    r#"{{"identifier":"{id}","state":"removed","previous_sha256":"{DIGEST}","current_sha256":null}}"#
+                )
+            }))
+            .collect::<Vec<_>>()
+            .join(",");
+        let comparison = format!(
+            r#"{{"schema_version":1,"format_valid":true,"added":256,"removed":256,"changed":0,"unchanged":0,"entries":[{changes}],"content_verified":false,"review_verified":false}}"#
+        );
+        let pair =
+            format!(r#"{{"schema_version":1,"references":{manifest},"comparison":{comparison}}}"#);
+        for (command, source, expected) in [
+            ("describe-manifest", current.as_str(), manifest),
+            ("describe-comparison", input.as_str(), comparison),
+            ("describe-pair", input.as_str(), pair),
+        ] {
+            let actual = response(args(&[command, "1"]), &mut source.as_bytes()).unwrap();
+            assert_eq!(actual, expected);
+        }
     }
 
     #[test]

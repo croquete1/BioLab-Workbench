@@ -53,6 +53,12 @@ A apresentação de digests declarados não calcula hashes, não lê ficheiros a
 
 `describe-pair 1` recebe o mesmo documento TSV separado por `---` e os mesmos limites de `describe-comparison 1`. Produz um objeto JSON com `schema_version: 1`, `references` (resposta de `describe-manifest 1` para o lado atual, conservando a ordem original) e `comparison` (resposta de `describe-comparison 1`, ordenada canonicamente). Ambos os objetos derivam da mesma leitura e validação integral; não se relê nem se reconstrói o manifesto atual a partir da ordenação das diferenças. Os comandos anteriores conservam os seus contratos. Erro em qualquer lado devolve código 2 e stdout vazio; falhas de transporte devolvem 1. Consumir apenas após código 0. Não calcula hashes, não lê ficheiros associados, não confere autorização nem constitui verificação científica. Ver METADATA.md para compor o envelope A2.
 
+## Serialização das descrições — redução de alocações temporárias
+
+Os três comandos de descrição constroem a resposta JSON diretamente num buffer `String` após validação integral. A descrição conjunta acrescenta ambos os objetos ao mesmo buffer, sem materializar uma resposta JSON separada para cada lado, vetor de strings por entrada, concatenação intermédia ou strings de digests. O transporte continua a receber a resposta integral antes da escrita; limites, ordem, códigos de saída, campos e bytes do contrato v1 mantêm-se. Esta alteração elimina estruturas temporárias identificadas por inspeção do código; não constitui medição de tempo ou memória, nem otimização de um motor científico.
+
+Dois novos testes confrontam os bytes completos dos três comandos com expectativas independentes: quatro estados numa fixture pequena e união máxima de 512 diferenças/256 referências com identificadores de 64 caracteres e ordens distintas. As provas de I/O e integração Rust/Python anteriores continuam obrigatórias. CI do SHA correspondente exigido; sem dependências adicionais ou execução científica.
+
 ## Validação
 Toolchain de desenvolvimento fixada em 1.100.1 (release estável de 2026-11-27, consultada na API oficial em 2026-12-08). Mantém-se `rust-version = "1.85"` em Cargo.toml, com build e testes nas versões 1.85.0, 1.85.1 e 1.100.1. Nenhuma crate de terceiros. O workflow conserva os quatro jobs obrigatórios; formatação e Clippy na versão de desenvolvimento, build e testes nas três versões em Windows/Ubuntu. A instalação das toolchains pode necessitar de rede; comandos Cargo locked/offline.
 
