@@ -9,6 +9,9 @@ RAW_HTML = re.compile(r'<(?:/?[A-Za-z][A-Za-z0-9-]*(?=[\s/>]|$)|[!?])')
 MARKER = re.compile(r'\bEvidência\s*:')
 PHASE = re.compile(r'^## (F\d{2}) — .+$')
 CRITERION = re.compile(r'^- \[([ x])\] (F\d{2}\.\d+) (.+)$')
+# Detetar também variantes que o Markdown pode apresentar como tarefas,
+# mas que não pertencem à representação canónica da checklist.
+TASK_ROW = re.compile(r'^[ \t]*(?:>[ \t]*)*(?:[-+*]|[0-9]{1,9}[.)])[ \t]+\[[^]\r\n]*\](?=[ \t]|$)')
 EVIDENCE = re.compile(r'\bEvidência: https://github\.com/croquete1/BioLab-Workbench/commit/([0-9a-f]{40})(?:\s|$)')
 
 
@@ -30,7 +33,7 @@ def validate(text, verify_evidence=None):
            or RAW_HTML.search(line) or '-->' in line for line in lines):
         raise ValueError('Roadmap não admite blocos de código ou HTML bruto.')
     expected_phases = [f'F{i:02}' for i in range(13)]
-    phases, criteria = [], []
+    phases, criteria, evidence_shas = [], [], []
     phase = None
     for line in lines:
         if line.startswith('## '):
@@ -40,7 +43,7 @@ def validate(text, verify_evidence=None):
                 phases.append(phase)
         match = CRITERION.fullmatch(line)
         if not match:
-            if re.match(r'^- \[.*?\]\s+F\d', line):
+            if TASK_ROW.match(line):
                 raise ValueError('Critério mal formatado.')
             continue
         state, identifier, description = match.groups()
@@ -50,13 +53,18 @@ def validate(text, verify_evidence=None):
             evidence = EVIDENCE.findall(description)
             if len(evidence) != 1 or len(MARKER.findall(description)) != 1:
                 raise ValueError('Critério fechado requer exatamente uma referência de evidência.')
-            if verify_evidence is None:
-                raise ValueError('Verificação da evidência indisponível.')
-            verify_evidence(evidence[0])
+            evidence_shas.append(evidence[0])
         criteria.append((state, identifier))
     expected_ids = [f'{phase}.{i}' for phase in expected_phases for i in range(1, 4)]
     if phases != expected_phases or [item[1] for item in criteria] != expected_ids:
         raise ValueError('Fases ou critérios em falta, duplicados ou fora de ordem.')
+    # Só consultar evidências depois de validar a estrutura e todas as referências.
+    # Um documento rejeitado pela sua sintaxe não precisa de consultas ao Git.
+    if evidence_shas:
+        if verify_evidence is None:
+            raise ValueError('Verificação da evidência indisponível.')
+        for sha in evidence_shas:
+            verify_evidence(sha)
     return sum(state == 'x' for state, _ in criteria), len(criteria)
 
 
