@@ -12,8 +12,8 @@
 
 | PR | HEAD validado antes deste lote | CI observado | Resultado |
 |---|---|---|---|
-| #4 | `2bc2367a55aaa751be8254528baf07ff9060667e` | [47942125609](https://github.com/croquete1/BioLab-Workbench/actions/runs/47942125609) | 2/2 jobs Windows/Ubuntu |
-| #12 | `0544fae0b967657d4243072828a92b0fc2845daa` | [47955893337](https://github.com/croquete1/BioLab-Workbench/actions/runs/47955893337) | 4/4 jobs Windows/Ubuntu |
+| #4 | `165c1376f1a80b59d65c2eff568cbd137b4be8c0` | [48053191018](https://github.com/croquete1/BioLab-Workbench/actions/runs/48053191018) | 2/2 jobs Windows/Ubuntu |
+| #12 | `274fa550c4d7321bc292cb401ecd759662e66bc0` | [48053359880](https://github.com/croquete1/BioLab-Workbench/actions/runs/48053359880) | 4/4 jobs Windows/Ubuntu |
 
 Estes resultados referem-se aos commits identificados, não ao novo lote. Consultar a descrição das PRs para os jobs do HEAD corrente; o histórico permanece abaixo. Nenhuma revisão independente submetida, proteção da main reportada como desativada.
 
@@ -77,3 +77,5 @@ Lote F01.1 — avisos de terceiros: pesquisa recursiva dos onze commits fixados,
 Lote F01.1 — inspeção inicial dos seis candidatos restantes, com onze ficheiros de manifesto consultados e blobs registados; cobertura documental dos onze candidatos. Sem resolução transitiva ou instalação, sem execução científica. CI anterior `fb79c8a` ([47955414294](https://github.com/croquete1/BioLab-Workbench/actions/runs/47955414294), 4/4 jobs) aprovado; novo SHA requer validação própria. F01.1 continua aberta; F00 depende de proteção, licença e revisão independente.
 
 Lote F00.3/F01.1 — sincronização da fundação `165c137` na candidata #12: rejeição de separadores de linha não Markdown na checklist e nas duas tabelas de proveniência; quatro testes novos com variantes, incluindo LF/CRLF/CR válidos. CI anterior `0544fae` ([47955893337](https://github.com/croquete1/BioLab-Workbench/actions/runs/47955893337), 4/4 jobs) aprovado; ambos os novos SHAs exigem CI próprio. Reprodução local isolada de splitlines(); suite integral local não executada. Sem nova dependência ou execução científica. Não fechar F00.3/F01.1.
+
+Lote F01.1 — integridade do resumo: o CI passa a validar nomes, repositórios e rótulos de licença na tabela-resumo, incluindo ressalvas de dados/pesos, e rejeita colunas adicionais na tabela de blobs. Quatro novos testes com variantes; CI próprio pendente. Evita repetir as divergências documentais já corrigidas. Não implica auditoria jurídica, validação remota de upstreams ou fecho de critério. Suite local não executada. F00 permanece bloqueada.

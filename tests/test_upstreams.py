@@ -2,7 +2,8 @@ import unittest
 from pathlib import Path
 from scripts.check_upstreams import (
     EXPECTED_LICENSE_BLOBS, EXPECTED_SHAS, HEADER, LICENSE_BLOB_HEADER,
-    LICENSE_BLOB_SECTION, REPOS, TABLE_HEADER, validate, validate_document,
+    LICENSE_BLOB_SECTION, REPOS, TABLE_HEADER, SUMMARY_HEADER, SUMMARY_NAMES,
+    SUMMARY_LABELS, validate, validate_document,
 )
 
 
@@ -142,7 +143,10 @@ class UpstreamTests(unittest.TestCase):
 
 
 def full_fixture():
-    rows = [fixture(), '', LICENSE_BLOB_SECTION, '', LICENSE_BLOB_HEADER, '|---|---|---|']
+    rows = ['# Inventário', '', SUMMARY_HEADER, '|---|---|---|---|']
+    for name, repo in REPOS.items():
+        rows.append(f'| [{SUMMARY_NAMES[name]}](https://github.com/{repo}) | {SUMMARY_LABELS[name]} | Proposta | Gate |')
+    rows.extend(['', fixture(), '', LICENSE_BLOB_SECTION, '', LICENSE_BLOB_HEADER, '|---|---|---|'])
     for name, blob in EXPECTED_LICENSE_BLOBS.items():
         rows.append(f'| {name} | `{blob}` | Documento observado. |')
     return '\n'.join(rows)
@@ -203,3 +207,44 @@ class MarkdownLineTests(unittest.TestCase):
         for separator in ('\n', '\r\n', '\r'):
             with self.subTest(separator=repr(separator)):
                 self.assertEqual(validate_document(full_fixture().replace('\n', separator)), 11)
+
+
+class SummaryTests(unittest.TestCase):
+    def test_summary_cannot_disagree_with_reviewed_license(self):
+        for name, label in SUMMARY_LABELS.items():
+            with self.subTest(candidate=name):
+                row = f'| [{SUMMARY_NAMES[name]}](https://github.com/{REPOS[name]}) | {label} |'
+                changed = full_fixture().replace(row, row.replace(f' | {label} |', ' | Desconhecida |'), 1)
+                self.assertNotEqual(changed, full_fixture())
+                with self.assertRaises(ValueError):
+                    validate_document(changed)
+
+    def test_wrong_repository_and_missing_caveat_rejected(self):
+        data = full_fixture()
+        for changed in (
+                data.replace('https://github.com/DrugClaw/DrugClaw)', 'https://github.com/other/project)', 1),
+                data.replace('Apache-2.0 (código); pesos por rever', 'Apache-2.0', 1),
+                data.replace('MIT (código); datasets por rever', 'MIT', 1)):
+            self.assertNotEqual(changed, data)
+            with self.assertRaises(ValueError):
+                validate_document(changed)
+
+    def test_summary_rows_and_header_required(self):
+        lines = full_fixture().splitlines()
+        index = lines.index(SUMMARY_HEADER)
+        first = index + 2
+        for changed in (
+                lines[:index] + lines[index + 1:],
+                lines[:first] + lines[first + 1:],
+                lines[:first] + [lines[first]] + lines[first:],
+                lines[:first + 1] + [''] + lines[first + 1:]):
+            with self.assertRaises(ValueError):
+                validate_document('\n'.join(changed))
+
+    def test_extra_columns_rejected(self):
+        data = full_fixture()
+        for changed in (data.replace(' | Proposta | Gate |', ' | Proposta | Gate | Extra |', 1),
+                        data.replace(' | Documento observado. |', ' | Documento observado. | Extra |', 1)):
+            self.assertNotEqual(changed, data)
+            with self.assertRaises(ValueError):
+                validate_document(changed)

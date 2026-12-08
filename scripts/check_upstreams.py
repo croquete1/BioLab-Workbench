@@ -70,7 +70,7 @@ LICENSE_CAVEATS = {
     'MedGemma (código)': '; não abrange automaticamente pesos',
     'TDC (código)': '; não abrange automaticamente datasets',
 }
-ROW = re.compile(r'^\| ([^|]+) \| `([0-9a-f]{40})` \| (.+) \|$')
+ROW = re.compile(r'^\| ([^|]+) \| `([0-9a-f]{40})` \| ([^|]+) \|$')
 LINK = re.compile(r'^\[([^\]]+)\]\(https://github\.com/([^/]+/[^/]+)/blob/([0-9a-f]{40})/([^\s)]+)\)(; [^|]+)?$')
 RAW_HTML = re.compile(r'<(?:/?[A-Za-z][A-Za-z0-9-]*(?=[\s/>]|$)|[!?])')
 FENCE = re.compile(r'^[ \t]*(?:`{3,}|~{3,})')
@@ -175,13 +175,69 @@ def validate_license_blobs(text):
     return len(seen)
 
 
+SUMMARY_HEADER = '| Projeto | Licença de código (preliminar) | Utilização proposta | Gate |'
+# O resumo não pode contradizer a fotografia que o gate já verifica.
+SUMMARY_NAMES = {name: name for name in REPOS}
+SUMMARY_NAMES.update({
+    'AutoDock Vina (forlilab)': 'AutoDock Vina',
+    'MedGemma (código)': 'MedGemma',
+    'TDC (código)': 'TDC',
+})
+SUMMARY_LABELS = dict(LICENSE_LABELS)
+SUMMARY_LABELS.update({
+    'RDKit': 'BSD-3-Clause (documento principal)',
+    'GROMACS': 'LGPL-2.1 (texto COPYING); componentes por rever',
+    'OpenMM': 'MIT/LGPL e componentes; âmbito por rever',
+    'AutoDock Vina (forlilab)': 'Apache-2.0 (documento principal)',
+    'MedGemma (código)': 'Apache-2.0 (código); pesos por rever',
+    'TDC (código)': 'MIT (código); datasets por rever',
+})
+
+
+def validate_summary(text):
+    """Verifica identidade e licença do resumo, não o mérito dos usos propostos."""
+    lines = markdown_lines(text)
+    if lines.count(SUMMARY_HEADER) != 1:
+        raise ValueError('Tabela-resumo ausente ou duplicada.')
+    index = lines.index(SUMMARY_HEADER)
+    if (index == 0 or lines[index - 1].strip()
+            or HEADER not in lines or index >= lines.index(HEADER)
+            or lines[index + 1:index + 2] != ['|---|---|---|---|']):
+        raise ValueError('Cabeçalho da tabela-resumo inválido.')
+    expected = {
+        f'[{SUMMARY_NAMES[name]}](https://github.com/{repo})'.casefold(): name
+        for name, repo in REPOS.items()
+    }
+    seen = set()
+    for line in lines[index + 2:]:
+        if not line.strip():
+            break
+        row = re.fullmatch(r'\| ([^|]+) \| ([^|]+) \| ([^|]+) \| ([^|]+) \|', line)
+        if not row:
+            raise ValueError('Linha da tabela-resumo inválida.')
+        project, label, purpose, gate = row.groups()
+        name = expected.get(project.casefold())
+        if (name is None or name in seen or label != SUMMARY_LABELS[name]
+                or not purpose.strip() or not gate.strip()):
+            raise ValueError('Resumo divergente da fotografia revista.')
+        seen.add(name)
+    if seen != set(REPOS):
+        raise ValueError('Tabela-resumo incompleta.')
+    for line in lines[index + 2 + len(seen):]:
+        if HEADING.match(line):
+            break
+        if line.startswith('|'):
+            raise ValueError('Linhas soltas na tabela-resumo.')
+
+
 def validate_document(text):
     count = validate(text)
     validate_license_blobs(text)
+    validate_summary(text)
     return count
 
 
 if __name__ == '__main__':
     root = Path(__file__).resolve().parents[1]
     count = validate_document((root / 'docs/UPSTREAMS.md').read_text(encoding='utf-8'))
-    print(f'{count} referências e blobs de licença coerentes; sem verificação remota, jurídica ou científica.')
+    print(f'{count} referências, blobs e resumo de licenças coerentes; sem verificação remota, jurídica ou científica.')
