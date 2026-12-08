@@ -26,3 +26,5 @@ Referência complementar de implementação e aceitação. AGENTS.md rege a auto
 
 ## Registo de aprendizagem
 Quando surgir uma lição realmente reutilizável, registar data, problema, causa-raiz, invariante, teste preventivo e critério afetado; referenciar evidência verificável. Não criar relatórios repetitivos ou reproduzir dados internos de outros projetos. Rever estas regras quando um padrão falhar, preservando a autoridade de AGENTS.md e os gates científicos.
+
+- 2026-12-08, #9 — Topologia CPU Linux: respostas sysfs idênticas repetiam a análise e a expansão da mesma lista. Reutilizar apenas o último grupo interpretado no mesmo levantamento, sem dispensar nenhuma leitura nem a confirmação final das CPUs online. A regressão sintética verifica 4 098 leituras e apenas 3 interpretações para 4 096 CPUs; não é uma medição de desempenho em hardware.

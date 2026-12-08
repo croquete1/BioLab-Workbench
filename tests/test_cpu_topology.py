@@ -1,3 +1,4 @@
+import io
 import platform
 import tempfile
 import unittest
@@ -68,14 +69,24 @@ class CpuTopologyTests(unittest.TestCase):
             fixture(root, '0-2', {0: '0,2', 1: '1,2', 2: '0,2'})
             self.assertEqual(topology.linux_topology(root), topology.topology_result('invalid', 3))
 
-    def test_large_consistent_group(self):
-        online = frozenset(range(topology.MAX_CPUS))
-        # Cada leitura devolve um conjunto independente, como o parser real.
-        def read(path):
-            return frozenset(list(online))
-        with patch.object(topology, 'read_cpu_list', side_effect=read):
+    def test_large_consistent_group_reuses_parsing_not_file_reads(self):
+        count = topology.MAX_CPUS
+        raw = f'0-{count - 1}\n'
+        # Simula a mesma resposta por CPU sem visitar o sysfs desta máquina.
+        with patch.object(Path, 'open', side_effect=lambda *a, **k: io.StringIO(raw)) as opened, \
+             patch.object(topology, 'parse_cpu_list', wraps=topology.parse_cpu_list) as parsed:
             self.assertEqual(topology.linux_topology(Path('.')),
-                             topology.topology_result('observed', len(online), 1))
+                             topology.topology_result('observed', count, 1))
+        self.assertEqual(opened.call_count, count + 2)
+        self.assertEqual(parsed.call_count, 3)
+
+    def test_consecutive_probes_do_not_share_cached_groups(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            fixture(root, '0-1', {0: '0-1', 1: '0-1'})
+            self.assertEqual(topology.linux_topology(root), topology.topology_result('observed', 2, 1))
+            (root / 'online').write_text('0', encoding='ascii')
+            self.assertEqual(topology.linux_topology(root), topology.topology_result('observed', 1, 1))
 
     def test_missing_member_read_still_partial(self):
         with tempfile.TemporaryDirectory() as folder:
