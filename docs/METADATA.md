@@ -60,4 +60,6 @@ JSON determinístico para a mesma entrada, UTF-8, chaves ordenadas; código 2 e 
 
 `cargo test --locked --offline --test manifest_cli --test comparison_cli`
 
-As fixtures comuns ligam a prova do produtor Rust ao consumidor Python, mas não constituem execução encadeada dos dois programas. F02.1/F09.1 permanecem abertas; consultar o roadmap.
+As fixtures comuns ligam as provas individuais do produtor e do consumidor. A prova integral adicional, executada no job Rust existente após build e testes da toolchain atual, usa as respostas reais dos dois comandos Rust como entrada do processo Python. Verifica sucesso, incompatibilidade entre duas respostas válidas e ausência de resposta após falha do produtor. Não executa adaptadores nem constitui um orquestrador.
+
+Para repetir localmente: `cargo build --locked --offline` e `python -m unittest discover -s tests -p e2e_metadata.py -v`. Requer o binário em target/debug; ausência do binário falha explicitamente, sem saltar o teste. Python é dependência da prova de integração, não de cargo test. F02.1/F09.1 permanecem abertas; consultar o roadmap.
