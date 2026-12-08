@@ -22,7 +22,7 @@ Gerar o pacote ZIP da demonstração com o procedimento em [DEMO.md](docs/DEMO.m
 
 ## Relatório local consolidado
 
-Consultar [METADATA.md](docs/METADATA.md) para reunir a descrição e comparação de manifestos e um inventário v6 num relatório JSON coerente, sem execução de tarefas. O exemplo utiliza exclusivamente fixtures próprias.
+Consultar [METADATA.md](docs/METADATA.md) para reunir a descrição e comparação de manifestos e um inventário v6 num relatório JSON coerente, sem execução de tarefas. O exemplo utiliza exclusivamente fixtures próprias. O mesmo envelope pode ser exportado para HTML estático com `--format html`, sem servidor, e o JSON permanece o formato por defeito.
 
 ## Validação local do software
 

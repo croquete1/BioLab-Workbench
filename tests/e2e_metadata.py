@@ -58,6 +58,24 @@ class MetadataEndToEndTests(unittest.TestCase):
         self.assertEqual(json.loads(result.stdout), expected)
         self.assertEqual(result.stdout, self.consume(data).stdout)
 
+    def test_real_producers_generate_the_readable_report(self):
+        data = self.envelope()
+        command = [sys.executable, '-m', 'scripts.metadata_report', '--format', 'html']
+        result = run(command, json.dumps(data).encode('utf-8'))
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stderr, b'')
+        page = result.stdout.decode('utf-8')
+        self.assertIn('Relatório local de metadados', page)
+        self.assertIn('Referências: 3.', page)
+        self.assertEqual(page.count('Ausente no manifesto'), 2)
+        for entry in data['comparison']['entries']:
+            self.assertIn(entry['identifier'], page)
+        data['references'] = self.producer(
+            'describe-manifest', b'other-fixture\t' + b'a' * 64 + b'\n')
+        rejected = run(command, json.dumps(data).encode('utf-8'))
+        self.assertEqual(rejected.returncode, 2)
+        self.assertEqual(rejected.stdout, b'')
+
     def test_two_individually_valid_producer_outputs_can_be_incompatible(self):
         data = self.envelope()
         data['references'] = self.producer(

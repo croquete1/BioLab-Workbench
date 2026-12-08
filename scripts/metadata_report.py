@@ -6,10 +6,12 @@ import sys
 if __package__:
     from .cli_exit import exit_cli, report_error
     from .hardware_summary import MAX_INPUT, reject_constant, summarize, unique_object
+    from .metadata_html import render_report
     from .panel_contract import validate_comparison, validate_references
 else:
     from cli_exit import exit_cli, report_error
     from hardware_summary import MAX_INPUT, reject_constant, summarize, unique_object
+    from metadata_html import render_report
     from panel_contract import validate_comparison, validate_references
 
 FIELDS = {'schema_version', 'references', 'comparison', 'inventory'}
@@ -44,13 +46,17 @@ def build_report(data):
     }
 
 
-def parse_report(payload):
+def parse_report(payload, *, output_format='json'):
     if len(payload) > MAX_INPUT:
         raise ValueError('Relatório demasiado extenso.')
     try:
         data = json.loads(payload.decode('utf-8'), object_pairs_hook=unique_object,
                           parse_constant=reject_constant)
         report = build_report(data)
+        if output_format == 'html':
+            return render_report(report).encode('utf-8')
+        if output_format != 'json':
+            raise ValueError('Formato de saída não suportado.')
         return (json.dumps(report, ensure_ascii=False, sort_keys=True,
                            separators=(',', ':'), allow_nan=False) + '\n').encode('utf-8')
     except (ValueError, KeyError, TypeError, RecursionError, OverflowError) as error:
@@ -60,9 +66,11 @@ def parse_report(payload):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.parse_args()
+    parser.add_argument('--format', choices=('json', 'html'), default='json',
+                        help='formato de saída (por defeito: JSON)')
+    args = parser.parse_args()
     try:
-        result = parse_report(sys.stdin.buffer.read(MAX_INPUT + 1))
+        result = parse_report(sys.stdin.buffer.read(MAX_INPUT + 1), output_format=args.format)
     except ValueError:
         return report_error('Metadados inválidos ou incoerentes.', 2)
     except OSError:
