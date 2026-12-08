@@ -3,7 +3,7 @@
 2026-12-08 — BioLab Workbench.
 
 ## Estado da entrega e referência da main
-- Main observada: `514931e1a661acb16dd0d6b9d045aa292f1fc977`.
+- Main observada (referência desta fotografia): `c5a2d33812e2d30f413629640571f8fb3c1e71c1`.
 - **Estado oficial confirmado: 3/39 critérios e 1/13 fases (F00).** A #12 foi integrada e o CI pós-merge passou; ver evidências abaixo.
 - Nome, proprietário e visibilidade confirmados. Manutenção da licença original Apache-2.0 autorizada por delegação do proprietário; proteção da main confirmada pela API. Regime temporário individual autorizado para software elegível; revisão científica independente permanece obrigatória.
 - Nenhum upstream, motor científico, modelo, dataset ou interface 3D integrado. Não antecipar execução nem reduzir gates.
@@ -34,8 +34,9 @@
 | #33 | `5bad075893cc5fca607d6cfd0a62cb3be84c348b` | [48095121762](https://github.com/croquete1/BioLab-Workbench/actions/runs/48095121762) | 4/4 jobs Windows/Ubuntu |
 | #34 | `edc019b76938cad47649bddd2b16d5ad3aaa7c74` | [48097277482](https://github.com/croquete1/BioLab-Workbench/actions/runs/48097277482) | 4/4 jobs Windows/Ubuntu |
 | #36 | `514931e1a661acb16dd0d6b9d045aa292f1fc977` | [48098336021](https://github.com/croquete1/BioLab-Workbench/actions/runs/48098336021) | 4/4 jobs Windows/Ubuntu |
+| #38 | `c5a2d33812e2d30f413629640571f8fb3c1e71c1` | [48100850319](https://github.com/croquete1/BioLab-Workbench/actions/runs/48100850319) | 4/4 jobs Windows/Ubuntu |
 
-Estes resultados referem-se aos commits identificados, não ao novo lote. Consultar a descrição das PRs para os jobs do HEAD corrente; o histórico permanece abaixo. Revisão técnica em regime individual para software elegível; revisão científica independente ainda não realizada. Proteção da main confirmada.
+Estes resultados referem-se aos commits identificados, não ao novo lote. Consultar a descrição das PRs e as execuções GitHub Actions para os jobs do HEAD corrente e os resultados posteriores à fotografia. O histórico permanece abaixo. A própria PR documental regista o seu SHA integrado e CI pós-merge; não criar uma cadeia de PRs apenas para registar a integração da anterior, sem uma mudança material. Revisão técnica em regime individual para software elegível; revisão científica independente ainda não realizada. Proteção da main confirmada.
 
 ## Matriz de aceitação residual
 
@@ -180,4 +181,4 @@ A #20 está integrada e o CI pós-merge passou 4/4. Cinco variantes de tarefa n�
 #34 integrada e CI pós-merge 4/4 PASS. Nos logs, Python Ubuntu 212 PASS/2 skips e Windows 208 PASS/6 skips; as duas regressões PnP passaram em ambos os SO. Sem prova de capacidade física. Consolidado o modelo de PR: quatro jobs explícitos, distinção de versões/SO, revisão, base/HEAD e SHA integrado; orientações de contribuição e CORE reconciliadas com evidência da #32. Alteração documental, sem mudar gates ou aprovação. CI próprio exigido; sem fecho de critérios. Roadmap 3/39; F01 continua dependente de revisão qualificada. Alertas de segurança não consultáveis pelo acesso atual.
 
 ## Manutenção — versão mínima Rust (#37)
-#36 integrada, CI pós-merge 4/4 PASS; issue #35 encerrada. A versão mínima declarada em Cargo.toml é 1.85, mas os testes de compatibilidade anteriores cobriam apenas 1.85.1 e 1.100.1. Acrescentam-se instalação, build e testes locked/offline de 1.85.0 nos mesmos jobs Rust, mantendo todas as provas anteriores. Sem mudança de Cargo.toml, Cargo.lock, toolchain de desenvolvimento, dependências, permissões ou nomes de checks. Compilação local BLOCKED_ENVIRONMENT (cargo/rustc indisponíveis); novo CI exigido. Roadmap 3/39; F01/F02/F09 abertas. Não constitui prova científica ou auditoria de vulnerabilidades.
+#36 integrada, CI pós-merge 4/4 PASS; issue #35 encerrada. A versão mínima declarada em Cargo.toml é 1.85, mas os testes de compatibilidade anteriores cobriam apenas 1.85.1 e 1.100.1. Acrescentam-se instalação, build e testes locked/offline de 1.85.0 nos mesmos jobs Rust, mantendo todas as provas anteriores. Sem mudança de Cargo.toml, Cargo.lock, toolchain de desenvolvimento, dependências, permissões ou nomes de checks. Compilação local BLOCKED_ENVIRONMENT (cargo/rustc indisponíveis). #38 integrada em `c5a2d33812e2d30f413629640571f8fb3c1e71c1`, CI pré-merge [48100368101](https://github.com/croquete1/BioLab-Workbench/actions/runs/48100368101) e pós-merge [48100850319](https://github.com/croquete1/BioLab-Workbench/actions/runs/48100850319) 4/4 PASS cada; 44 testes Rust por versão/SO, 264 execuções aprovadas por CI. Python pós-merge Ubuntu 212 PASS/2 skips, Windows 208 PASS/6 skips. Roadmap 3/39; F01/F02/F09 abertas. Não constitui prova científica ou auditoria de vulnerabilidades.
