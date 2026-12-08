@@ -99,7 +99,9 @@ fn description_rejects_invalid_manifest_without_publishing_valid_prefix() {
         let result = manifest(&["describe-manifest", "1"], input.as_bytes());
         assert_eq!(result.status.code(), Some(2));
         assert!(result.stdout.is_empty());
-        assert!(String::from_utf8(result.stderr).unwrap().contains("linha 2"));
+        assert!(String::from_utf8(result.stderr)
+            .unwrap()
+            .contains("linha 2"));
     }
 }
 
