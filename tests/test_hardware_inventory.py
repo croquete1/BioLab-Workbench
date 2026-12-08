@@ -211,6 +211,48 @@ class HardwareInventoryTests(unittest.TestCase):
             with self.subTest(invalid=invalid), self.assertRaises(ValueError):
                 parse_meminfo('MemTotal: 1024 kB\n' + invalid)
 
+    def test_malformed_known_memory_keys_are_not_absence(self):
+        for row in ('MemAvailable : 512 kB', ' MemAvailable: 512 kB',
+                    'MemAvailable 512 kB', 'MemAvailable'):
+            with self.subTest(row=row), self.assertRaises(ValueError):
+                parse_meminfo('MemTotal: 1024 kB\n' + row)
+        self.assertIsNone(parse_meminfo('MemTotal: 1024 kB\nMemAvailableExtra: 1 kB')
+                          ['available_bytes'])
+
+    def test_memory_line_endings_are_not_control_separators(self):
+        for separator in ('\v', '\f', '\x1c', '\r', '\x85', '\u2028'):
+            with self.subTest(separator=repr(separator)), self.assertRaises(ValueError):
+                parse_meminfo('MemTotal: 1024 kB' + separator + 'MemAvailable: 512 kB')
+        for separator in ('\n', '\r\n'):
+            with self.subTest(separator=repr(separator)):
+                self.assertEqual(parse_meminfo('MemTotal: 1024 kB' + separator
+                                              + 'MemAvailable: 512 kB')['available_bytes'],
+                                 524288)
+
+    def test_memory_reader_preserves_invalid_separator(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / 'meminfo'
+            path.write_bytes(b'MemTotal: 1024 kB\rMemAvailable: 512 kB')
+            data = hw.read_bounded_ascii(path, hw.MAX_MEMINFO_TEXT)
+            self.assertIn('\r', data)
+            with self.assertRaises(ValueError):
+                parse_meminfo(data)
+
+    def test_cpu_count_disagreement_does_not_publish_inconsistent_pair(self):
+        for process_count, affinity, expected in (
+                (8, {0, 1}, (None, None, None)),
+                (None, set(range(8)), (None, None, None)),
+                (4, {0, 1}, (4, 4, 'os.process_cpu_count')),
+                (None, {0, 1}, (4, 2, 'os.sched_getaffinity'))):
+            with self.subTest(process_count=process_count, affinity=affinity), \
+                 patch.object(hw, 'cpu_count_override_possible', return_value=False), \
+                 patch.object(hw.os, 'cpu_count', return_value=4), \
+                 patch.object(hw.os, 'process_cpu_count', return_value=process_count, create=True), \
+                 patch.object(hw.os, 'sched_getaffinity', return_value=affinity, create=True):
+                cpu = hw.cpu_inventory()
+                self.assertEqual((cpu['logical_count'], cpu['process_logical_count'],
+                                  cpu['process_count_source']), expected)
+
     def test_memory_overflow(self):
         with self.assertRaises(ValueError):
             parse_meminfo('MemTotal: 18446744073709551616 kB')
