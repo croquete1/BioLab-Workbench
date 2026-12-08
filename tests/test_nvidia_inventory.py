@@ -35,6 +35,39 @@ class NvidiaInventoryTests(unittest.TestCase):
             with self.subTest(row=row), self.assertRaises(ValueError):
                 nv.parse_inventory(row)
 
+    def test_csv_rejects_controls_in_all_fields(self):
+        for control in (b'\r', b'\v', b'\f', b'\x1c', b'\x00', b'\x7f'):
+            for fields in ((control + b'0000:01:00.0', b'8192', b'620.70'),
+                           (b'0000:01:00.0', control + b'8192', b'620.70'),
+                           (b'0000:01:00.0', b'8192', b'620.70' + control)):
+                with self.subTest(control=control, fields=fields), self.assertRaises(ValueError):
+                    nv.parse_inventory(b', '.join(fields))
+
+    def test_csv_rejects_multiline_fields_and_blank_records(self):
+        for payload in (b'0000:01:00.0,8192,"620.70\n"',
+                        b'0000:01:00.0,8192,"620.70\r\n"',
+                        b'0000:01:00.0,8192,620.70\n\n',
+                        b'\n', b'\r\n'):
+            with self.subTest(payload=payload), self.assertRaises(ValueError):
+                nv.parse_inventory(payload)
+
+    def test_csv_preserves_valid_transport_and_fields(self):
+        for ending in (b'', b'\n', b'\r\n'):
+            with self.subTest(ending=ending):
+                result = nv.parse_inventory(b'0000:01:00.0,\t8192,"620.70"' + ending)
+                self.assertEqual(result['status'], 'observed')
+                self.assertEqual(result['devices'][0]['vram_total_bytes'], 8589934592)
+                self.assertEqual(result['devices'][0]['driver_version'], '620.70')
+
+    def test_invalid_second_record_never_publishes_partial_success(self):
+        with tempfile.TemporaryDirectory() as folder:
+            executable = Path(folder) / 'nvidia-smi'
+            executable.touch()
+            data = b'0000:01:00.0,8192,620.70\n0000:02:00.0,\v4096,620.70'
+            with patch.object(nv, 'system_executable', return_value=executable), \
+                 patch.object(nv, 'capture_probe', return_value=data):
+                self.assertEqual(nv.inventory(), nv.result('invalid'))
+
     def test_duplicate_normalised_address(self):
         with self.assertRaises(ValueError):
             nv.parse_inventory(b'0000:01:00.0, 1, 620.70\n00000000:01:00.0, 1, 620.70')
