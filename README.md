@@ -21,7 +21,7 @@ Os comandos seguintes pressupõem um checkout da candidata de integração, não
 
 1. Ler [AGENTS.md](AGENTS.md), [roadmap](docs/ROADMAP.md) e [arquitetura](docs/ARCHITECTURE.md).
 2. Consultar [inventário de upstreams](docs/UPSTREAMS.md) e [protocolo de validação](docs/VALIDATION.md).
-3. Num checkout Git com histórico completo, sincronizar `origin/main` com `git fetch origin main` e executar `python scripts/check_roadmap.py` (Python 3 e Git, sem pacotes externos).
+3. Num checkout Git com histórico completo, sincronizar `origin/main` com `git fetch origin main` e executar `python scripts/check_roadmap.py` (Python 3 e Git, sem pacotes externos; CI da candidata usa Python 3.13 para cobrir as APIs CPU introduzidas nessa série).
 4. Executar `python -m unittest discover -s tests`.
 5. Executar `python scripts/check_upstreams.py` para validar a coerência da fotografia documental.
 6. Consultar [diagnóstico de hardware](docs/HARDWARE.md) e [contrato Rust](docs/CORE.md); executar apenas os comandos de diagnóstico/validação descritos, sem dados biológicos.
