@@ -10,11 +10,13 @@ if __package__:
     from .cli_exit import exit_cli, report_error
     from .hardware_summary import MAX_INPUT, reject_constant, summarize, unique_object
     from .metadata_html import render_report
+    from .metadata_package import build_package
     from .panel_contract import validate_comparison, validate_references
 else:
     from cli_exit import exit_cli, report_error
     from hardware_summary import MAX_INPUT, reject_constant, summarize, unique_object
     from metadata_html import render_report
+    from metadata_package import build_package
     from panel_contract import validate_comparison, validate_references
 
 FIELDS = {'schema_version', 'references', 'comparison', 'inventory'}
@@ -65,10 +67,13 @@ def parse_report(payload, *, output_format='json', inventory_payload=None):
         report = build_report(data)
         if output_format == 'html':
             return render_report(report).encode('utf-8')
-        if output_format != 'json':
+        if output_format not in ('json', 'zip'):
             raise ValueError('Formato de saída não suportado.')
-        return (json.dumps(report, ensure_ascii=False, sort_keys=True,
-                           separators=(',', ':'), allow_nan=False) + '\n').encode('utf-8')
+        json_bytes = (json.dumps(report, ensure_ascii=False, sort_keys=True,
+                                 separators=(',', ':'), allow_nan=False) + '\n').encode('utf-8')
+        if output_format == 'zip':
+            return build_package(json_bytes, render_report(report).encode('utf-8'))
+        return json_bytes
     except (ValueError, KeyError, TypeError, RecursionError, OverflowError) as error:
         # Não apresentar texto arbitrário do documento nos diagnósticos.
         raise ValueError('Metadados inválidos ou incoerentes.') from error
@@ -86,7 +91,7 @@ def read_inventory(path, limit):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--format', choices=('json', 'html'), default='json',
+    parser.add_argument('--format', choices=('json', 'html', 'zip'), default='json',
                         help='formato de saída (por defeito: JSON)')
     parser.add_argument('--inventory', type=Path, metavar='FICHEIRO',
                         help='inventário v6 guardado; stdin contém apenas describe-pair')

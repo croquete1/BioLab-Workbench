@@ -96,6 +96,39 @@ Em PowerShell, usar `cmd /c "python scripts\metadata_report.py --format html < e
 
 O HTML apresenta as referências pela ordem de origem, as diferenças ordenadas, ambos os digests e ausências explícitas, o resumo filtrado do inventário e as limitações. Inclui navegação interna, regiões nomeadas e tabela de diferenças deslocável por teclado em ecrãs estreitos. Não contém estados de experiências fictícios: representa apenas o envelope declarado. Não prova autenticidade, conteúdo, revisão ou capacidade de cálculo. A opção `--format json` é equivalente à invocação sem opção; a demonstração portátil A1 não é alterada.
 
+## Pacote portátil de metadados
+
+A opção `--format zip` produz JSON e HTML a partir do mesmo envelope validado, numa única invocação. Funciona com o envelope completo em stdin ou com a descrição Rust e a opção `--inventory`.
+
+Em Linux ou Windows cmd.exe:
+
+```sh
+python scripts/metadata_report.py --inventory "inventario-v6.json" --format zip < descricoes-a2.json > relatorio-a2.zip
+```
+
+Em PowerShell, usar a redireção binária de cmd.exe:
+
+```powershell
+cmd /c "python scripts\metadata_report.py --inventory inventario-v6.json --format zip < descricoes-a2.json > relatorio-a2.zip"
+```
+
+Confirmar o código de saída 0 antes de extrair. O ZIP contém exatamente quatro membros:
+
+| Membro | Conteúdo |
+|---|---|
+| relatorio.json | Relatório JSON existente |
+| relatorio.html | Relatório HTML autónomo existente |
+| LEIA-ME.txt | Instruções e limitações |
+| SHA256SUMS | Hashes SHA-256 dos três restantes membros |
+
+Os bytes dos dois relatórios são iguais aos das exportações individuais para os mesmos dados. O ZIP usa nomes, atributos e datas fixos e não comprime os membros. A igualdade multiplataforma deve ser confirmada comparando as linhas A2_PACKAGE dos jobs Rust Windows/Linux do mesmo SHA; o teste regista bytes e SHA-256. Os hashes permitem verificar a integridade face à lista fornecida, não a autenticidade ou a revisão do conteúdo.
+
+Após extração, em Linux, executar `sha256sum -c SHA256SUMS` no diretório extraído. Em Windows, comparar `Get-FileHash -Algorithm SHA256` dos três membros com a lista. A exportação não inclui os documentos de entrada brutos, nomes de dispositivo, executáveis ou recursos científicos. Os identificadores e metadados do relatório podem ser privados: guardar localmente e não publicar no Git. Não é uma release ou assinatura digital.
+
+`python -m unittest discover -s tests -p test_metadata_package.py -v`
+
+A prova integral Rust/Python usa também o modo ZIP e compara os membros com as exportações individuais. F06.3/F12.2 continuam abertas; o pacote não constitui prova científica nem validação assistiva.
+
 ## Saída e limites
 
 A saída inclui `schema_version`, as duas descrições validadas, `inventory_summary` com o texto do consumidor existente, e os indicadores `content_verified`, `review_verified` e `compute_capabilities_verified` sempre falsos. Preserva ordem das listas, digests, ausência explícita, unidades e estados desconhecidos. Campos não consumidos do inventário, como nomes de dispositivo, não são republicados. As referências canónicas são incluídas; não usar identificadores que revelem informação privada.

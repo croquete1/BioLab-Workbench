@@ -3,7 +3,7 @@
 2026-12-08 — BioLab Workbench.
 
 ## Estado da entrega e referência da main
-- Main observada na preparação da entrada separada do relatório: `93c7717648019eb78e168fccf15b001b79d8b2a2` (#63), [CI pós-merge 48152831606](https://github.com/croquete1/BioLab-Workbench/actions/runs/48152831606) 4/4 PASS.
+- Main observada na preparação do pacote de metadados: `045fdcca4262e3ca98db8f963b09723647b231d9` (#64), CI pré-merge [48155533204](https://github.com/croquete1/BioLab-Workbench/actions/runs/48155533204) 4/4 PASS; [CI pós-merge 48156571964](https://github.com/croquete1/BioLab-Workbench/actions/runs/48156571964) requer confirmação antes de integrar este lote.
 - **Estado oficial confirmado: 3/39 critérios e 1/13 fases (F00).** A #12 foi integrada e o CI pós-merge passou; ver evidências abaixo.
 - Nome, proprietário e visibilidade confirmados. Manutenção da licença original Apache-2.0 autorizada por delegação do proprietário; proteção da main confirmada pela API. Regime temporário individual autorizado para software elegível; revisão científica independente permanece obrigatória.
 - Nenhum upstream, motor científico, modelo, dataset ou interface 3D integrado. Não antecipar execução nem reduzir gates.
@@ -73,7 +73,7 @@ A, B e C têm entregas preparatórias integradas. A comparação e as referênci
 ## Prioridade operacional — entregas maiores
 
 - A1 (#55/#56): demonstração portátil integrada, [CI pós-merge 48133211472](https://github.com/croquete1/BioLab-Workbench/actions/runs/48133211472) 4/4 PASS. Prova residual integrada pela #59, CI pré/pós-merge 4/4 PASS; ZIP 20234 bytes, SHA-256 idêntico em Windows/Linux, abertura real PASS. Entrega #55 encerrada; não é release do produto.
-- A2 (#11/#9/#57): relatório local consolidado integrado, CI pré/pós-merge 4/4 PASS; prova integral dos processos reais integrada pela #58, CI pré/pós-merge 4/4 PASS. Exportação HTML integrada pela #60, CI pré/pós-merge 4/4 PASS; abertura e reflow confirmados pela #61 nos dois SO, CI pré/pós-merge 4/4 PASS. Comparação declarativa de inventários integrada pela #62, CI pré/pós-merge 4/4 PASS. Descrição conjunta integrada pela #63, CI pré/pós-merge 4/4 PASS; entrada direta com inventário guardado em preparação na #11. Sem execução científica. Ver METADATA.md e HARDWARE.md.
+- A2 (#11/#9/#57): relatório local consolidado integrado, CI pré/pós-merge 4/4 PASS; prova integral dos processos reais integrada pela #58, CI pré/pós-merge 4/4 PASS. Exportação HTML integrada pela #60, CI pré/pós-merge 4/4 PASS; abertura e reflow confirmados pela #61 nos dois SO, CI pré/pós-merge 4/4 PASS. Comparação declarativa de inventários integrada pela #62, CI pré/pós-merge 4/4 PASS. Descrição conjunta integrada pela #63, CI pré/pós-merge 4/4 PASS; entrada direta com inventário guardado integrada pela #64 (CI pré-merge 4/4 PASS, pós-merge a confirmar); pacote JSON/HTML em preparação na #44. Sem execução científica. Ver METADATA.md e HARDWARE.md.
 - A3 (#7): dossier de decisão F01; bloqueado na revisão qualificada. Não repetir inventários ou executar candidatos.
 - #50–#53 integradas com CI pré/pós-merge verde; #54 integrada com CI pós-merge [48131005257](https://github.com/croquete1/BioLab-Workbench/actions/runs/48131005257) 4/4 PASS. Manutenção incremental suspensa salvo regressão material; 3/39 critérios e 1/13 fases mantêm-se.
 
