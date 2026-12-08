@@ -127,7 +127,7 @@ Após extração, em Linux, executar `sha256sum -c SHA256SUMS` no diretório ext
 
 `python -m unittest discover -s tests -p test_metadata_package.py -v`
 
-A prova integral Rust/Python usa também o modo ZIP e compara os membros com as exportações individuais. F06.3/F12.2 continuam abertas; o pacote não constitui prova científica nem validação assistiva.
+A prova integral Rust/Python usa também o modo ZIP e compara os membros com as exportações individuais. A prova de browser descrita em PANEL.md abre o pacote extraído no limite de 256 referências/512 diferenças e confronta todas as células com a fixture original, incluindo digests e ausências. F06.3/F12.2 continuam abertas; o pacote não constitui prova científica nem validação assistiva.
 
 ## Saída e limites
 
