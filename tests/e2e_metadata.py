@@ -109,6 +109,17 @@ class MetadataEndToEndTests(unittest.TestCase):
             self.assertEqual(package.returncode, 0, package.stderr)
             self.assertEqual(package.stderr, b'')
             self.assertEqual(package.stdout, run(command + ['--format', 'zip'], result.stdout).stdout)
+            # Validar a mesma CLI disponível ao operador, antes de ler o ZIP.
+            saved = Path(directory) / 'relatório.zip'
+            saved.write_bytes(package.stdout)
+            verified = run([sys.executable, '-m', 'scripts.package_verify',
+                            'metadata', str(saved)], b'')
+            self.assertEqual(verified.returncode, 0, verified.stderr)
+            self.assertEqual(verified.stderr, b'')
+            self.assertIn(b'Checksums e membros coerentes', verified.stdout)
+            self.assertEqual(saved.read_bytes(), package.stdout)
+            print(f'A2_PACKAGE_VERIFY system={sys.platform} result=PASS '
+                  f'bytes={len(package.stdout)}', flush=True)
             with ZipFile(BytesIO(package.stdout)) as archive:
                 self.assertEqual(archive.namelist(),
                                  ['LEIA-ME.txt', 'SHA256SUMS', 'relatorio.html', 'relatorio.json'])
