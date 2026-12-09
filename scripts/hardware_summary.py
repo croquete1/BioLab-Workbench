@@ -65,8 +65,8 @@ def state_label(state):
     return STATUS_LABELS[state]
 
 
-def summarize(data):
-    """Valida apenas os campos consumidos; não certifica o documento ou hardware."""
+def validate_inventory(data):
+    """Validar e projetar exclusivamente os campos consumidos, sem certificar hardware."""
     if (type(data['schema_version']) is not int or data['schema_version'] != 6
             or data['compute_capabilities_verified'] is not False):
         raise ValueError('contrato de inventário não suportado')
@@ -78,10 +78,6 @@ def summarize(data):
             or usable is not None and (not isinstance(source, str) or source not in CPU_SOURCE_LABELS)
             or logical is not None and usable is not None and usable > logical):
         raise ValueError('contagens CPU incoerentes')
-
-    # A origem é declarada pelo produtor; não implica uma quota de CPU.
-    # Usar rótulos fixos, nunca copiar texto arbitrário do inventário.
-    source_label = 'desconhecida' if source is None else CPU_SOURCE_LABELS[source]
 
     topology = data['cpu_topology']
     ts = status_of(topology, STATUS_LABELS)
@@ -135,8 +131,8 @@ def summarize(data):
         raise ValueError('lista gráfica inválida')
     if gs not in ('observed', 'partial') and devices:
         raise ValueError('estado gráfico incoerente')
-    rows = []
-    for index, device in enumerate(devices, 1):
+    records = []
+    for device in devices:
         vs = device['vram_status']
         if not isinstance(vs, str) or vs not in ('observed', 'unavailable', 'unsupported', 'invalid'):
             raise ValueError('estado VRAM inválido')
@@ -144,9 +140,43 @@ def summarize(data):
         if ((vs == 'observed') != (vram is not None)
                 or gs == 'observed' and vs in ('invalid', 'unavailable')):
             raise ValueError('VRAM incoerente')
-        # O número é apenas a posição no relatório, não uma identidade de dispositivo.
+        # Projetar apenas estado e bytes; a ordem não identifica dispositivos.
+        records.append({'vram_status': vs, 'vram_total_bytes': vram})
+    count = len(records) if gs in ('observed', 'partial') else None
+    return {
+        'schema_version': 1,
+        'inventory_schema_version': 6,
+        'compute_capabilities_verified': False,
+        'device_identity_verified': False,
+        'cpu': {'logical_count': logical, 'process_logical_count': usable,
+                'process_count_source': source},
+        'cpu_topology': {'status': ts, 'online_logical_count': online,
+                         'reported_core_group_count': groups},
+        'memory': {'status': ms, 'total_bytes': total, 'available_bytes': available},
+        'storage': {'scope': 'working_directory', 'status': ss, 'total_bytes': disk_total,
+                    'used_bytes': disk_used, 'available_bytes': disk_free},
+        'graphics': {'status': gs, 'received_records': count, 'records': records},
+    }
+
+
+def render_summary(report):
+    """Apresentar a projeção validada sem reinterpretar estados ou unidades."""
+    cpu, topology = report['cpu'], report['cpu_topology']
+    memory, storage, graphics = report['memory'], report['storage'], report['graphics']
+    logical, usable = cpu['logical_count'], cpu['process_logical_count']
+    source = cpu['process_count_source']
+    source_label = 'desconhecida' if source is None else CPU_SOURCE_LABELS[source]
+    ts, online, groups = (topology['status'], topology['online_logical_count'],
+                          topology['reported_core_group_count'])
+    ms, total, available = memory['status'], memory['total_bytes'], memory['available_bytes']
+    ss = storage['status']
+    disk_total, disk_used, disk_free = (storage['total_bytes'], storage['used_bytes'],
+                                       storage['available_bytes'])
+    gs, count = graphics['status'], graphics['received_records']
+    rows = []
+    for index, record in enumerate(graphics['records'], 1):
+        vs, vram = record['vram_status'], record['vram_total_bytes']
         rows.append(f'  Registo {index}: VRAM {state_label(vs)}; total {show(vram, " bytes")}')
-    count = len(devices) if gs in ('observed', 'partial') else None
     lines = [
         'Inventário declarado (v6) — capacidade de cálculo não verificada',
         f'CPU: lógicas {show(logical)}; observáveis ao processo {show(usable)}',
@@ -162,13 +192,23 @@ def summarize(data):
     return '\n'.join(lines) + '\n'
 
 
-def parse_report(payload):
+def summarize(data):
+    """Preservar o resumo textual utilizado pelo relatório A2."""
+    return render_summary(validate_inventory(data))
+
+
+def parse_report(payload, *, output_format='text'):
     if len(payload) > MAX_INPUT:
         raise ValueError('inventário demasiado extenso')
     try:
         data = json.loads(payload.decode('utf-8'), object_pairs_hook=unique_object,
                           parse_constant=reject_constant)
-        return summarize(data)
+        report = validate_inventory(data)
+        if output_format == 'text':
+            return render_summary(report)
+        if output_format != 'json':
+            raise ValueError('Formato de saída não suportado.')
+        return json.dumps(report, sort_keys=True, separators=(',', ':'), allow_nan=False) + '\n'
     except (ValueError, KeyError, TypeError, RecursionError, OverflowError) as error:
         # Não copiar campos de entrada para diagnósticos; dados malformados não
         # podem produzir um relatório parcialmente válido.
@@ -179,12 +219,14 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--input', type=Path, metavar='FICHEIRO',
                         help='inventário v6 guardado; não consultar stdin')
+    parser.add_argument('--format', choices=('text', 'json'), default='text',
+                        help='formato de saída (por defeito: texto)')
     args = parser.parse_args()
     try:
         # Ambos os transportes aplicam o mesmo limite e validador.
         payload = (read_regular_file(args.input, MAX_INPUT) if args.input is not None
                    else read_bounded(sys.stdin.buffer, MAX_INPUT))
-        report = parse_report(payload)
+        report = parse_report(payload, output_format=args.format)
     except ValueError:
         return report_error('Inventário inválido ou incoerente.', 2)
     except OSError:

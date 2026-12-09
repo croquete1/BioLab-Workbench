@@ -8,12 +8,12 @@ if __package__:
     from .cli_exit import exit_cli, report_error, write_output
     from .local_input import read_bounded, read_regular_file
     from .hardware_summary import (CPU_SOURCE_LABELS, MAX_INPUT, STATUS_LABELS,
-                                      reject_constant, show, summarize, unique_object)
+                                      reject_constant, show, unique_object, validate_inventory)
 else:
     from cli_exit import exit_cli, report_error, write_output
     from local_input import read_bounded, read_regular_file
     from hardware_summary import (CPU_SOURCE_LABELS, MAX_INPUT, STATUS_LABELS,
-                                  reject_constant, show, summarize, unique_object)
+                                  reject_constant, show, unique_object, validate_inventory)
 
 MAX_ENVELOPE = 2 * MAX_INPUT
 FIELDS = {
@@ -26,20 +26,20 @@ VRAM_STATES = ('observed', 'unavailable', 'unsupported', 'invalid')
 
 
 def project_inventory(data):
-    """Usar a validação do consumidor existente antes de selecionar campos."""
-    summarize(data)
-    result = {section: {key: data[section][key] for key in fields}
+    """Reutilizar a projeção validada, sem criar um resumo textual intermédio."""
+    validated = validate_inventory(data)
+    result = {section: {key: validated[section][key] for key in fields}
               for section, fields in FIELDS.items()}
-    graphics = data['graphics']
+    graphics = validated['graphics']
     # Não identificar dispositivos por ordinal nem somar VRAM. Um inventário
     # parcial descreve apenas os registos recebidos, não o hardware completo.
     available = graphics['status'] in ('observed', 'partial')
     counts = dict.fromkeys(VRAM_STATES, 0)
-    for device in graphics['devices']:
+    for device in graphics['records']:
         counts[device['vram_status']] += 1
     result['graphics'] = {
         'status': graphics['status'],
-        'received_records': len(graphics['devices']) if available else None,
+        'received_records': graphics['received_records'],
         **{f'vram_{state}_records': counts[state] if available else None
            for state in VRAM_STATES},
     }

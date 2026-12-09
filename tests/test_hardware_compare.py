@@ -265,6 +265,25 @@ class HardwareCompareTests(unittest.TestCase):
             self.assertEqual(failed.returncode, 2)
             self.assertEqual(failed.stdout, b'')
 
+    def test_projection_matches_validated_summary_without_device_identity(self):
+        data = envelope()
+        for snapshot in (data['previous'], data['current']):
+            snapshot['graphics']['devices'][0]['name'] = 'private-name'
+        data['current']['memory']['available_bytes'] = None
+        data['current']['memory']['status'] = 'partial'
+        result = self.compare(data)
+        from scripts.hardware_summary import validate_inventory
+        for side in ('previous', 'current'):
+            summary = validate_inventory(data[side])
+            for section, fields in hardware_compare.FIELDS.items():
+                for field in fields:
+                    self.assertEqual(result['sections'][section][field][side],
+                                     summary[section][field])
+            self.assertEqual(result['sections']['graphics']['received_records'][side],
+                             summary['graphics']['received_records'])
+        self.assertNotIn('private-name', json.dumps(result))
+        self.assertNotIn('vram_total_bytes', json.dumps(result))
+
 
 if __name__ == '__main__':
     unittest.main()
