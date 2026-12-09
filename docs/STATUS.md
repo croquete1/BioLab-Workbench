@@ -76,6 +76,8 @@ A, B e C têm entregas preparatórias integradas. A comparação e as referênci
 
 ## Prioridade operacional — entregas maiores
 
+- Uso permitido, limitações e incidentes — 2026-12-09 (preparação F12.1): novo [USO.md](USO.md) (usos permitidos e proibidos, interpretação dos indicadores das saídas, limitações, dados e licenças); SECURITY.md passa a registar o reporte privado do GitHub como **ativo** (API do repositório, `private-vulnerability-reporting: enabled`, 2026-12-09) e acrescenta tipos de incidente e procedimento conter/registar/corrigir/comunicar/aprender, sem prazos prometidos. Novo teste de ligações relativas e âncoras em todos os Markdown versionados (sem rede). Local, Windows 11, Python 3.15.3. F12.1 permanece aberta: depende da documentação de instalação e uso de uma release e da revisão aplicável; checklist 3/47.
+
 - Regime de decisão F01 assistida — 2026-12-09, proposto por decisão do proprietário: revisão técnica por agente (não independente) e aprovação humana registada do proprietário, limitado a decisões documentais de F01.1/F01.3. Qualquer execução, instalação ou importação de upstreams (incluindo smoke tests F01.2), downloads, isolamento, autorização, ciência e distribuição mantêm os requisitos originais. Entra em vigor apenas após merge pelo proprietário. Nenhum critério encerrado por esta alteração.
 
 - VRAM NVIDIA no resumo textual — 2026-12-09: `hardware_summary.py --nvidia` acrescenta a consulta NVIDIA guardada numa secção separada (VRAM por dispositivo, driver conhecido/desconhecido, sem PCI nem versão), resolvendo a VRAM `unsupported` observada no Windows nas duas máquinas de referência. Resumo JSON v1, comparação e A2 inalterados. Cinco testes novos; consumidor apenas, sem novas consultas. F09.1 aberta.

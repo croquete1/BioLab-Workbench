@@ -4,8 +4,8 @@
 O BioLab Workbench está em desenvolvimento inicial, sem release de produção suportada. A main e as candidatas têm estados distintos. Consultar [estado e continuidade](docs/STATUS.md) e [regras do projeto](AGENTS.md). O software não é um dispositivo médico nem um sistema de decisão clínica.
 
 ## Reporte responsável
-- Utilizar a opção de reporte privado de vulnerabilidades do GitHub, se estiver ativa no repositório, no separador Security. A disponibilidade desse canal ainda não foi confirmada.
-- Se o reporte privado não estiver disponível, pedir ao proprietário um canal privado de contacto, sem publicar detalhes técnicos sensíveis numa issue pública. Não inventar endereços de contacto.
+- Utilizar o reporte privado de vulnerabilidades do GitHub: separador Security, [Report a vulnerability](https://github.com/croquete1/BioLab-Workbench/security/advisories/new). Ativação confirmada pela API do repositório em 2026-12-09 (`private-vulnerability-reporting`: `enabled: true`); voltar a confirmar se o pedido falhar.
+- Se o canal estiver indisponível, pedir ao proprietário um canal privado de contacto, sem publicar detalhes técnicos sensíveis numa issue pública. Não inventar endereços de contacto.
 - Incluir o SHA afetado, ambiente, comportamento esperado/observado, impacto, logs sanitizados e uma reprodução mínima com dados sintéticos de software. Não enviar credenciais, dados pessoais, dados clínicos ou materiais restritos.
 - Não testar contra sistemas de terceiros sem autorização. Não incluir instruções, materiais ou exemplos biológicos perigosos.
 
@@ -14,5 +14,27 @@ O mantenedor deve confirmar receção, âmbito e impacto; registar a versão afe
 
 Se a correção ou a reprodução envolver recursos não autorizados, interromper essa atividade e solicitar revisão de âmbito. Não enfraquecer os controlos de segurança para reproduzir uma falha.
 
+## Reporte de incidentes
+
+Um incidente é qualquer evento que comprometa segurança, privacidade, direitos, âmbito permitido ou integridade da evidência, mesmo sem vulnerabilidade no código.
+
+| Tipo | Exemplos | Canal |
+|---|---|---|
+| Vulnerabilidade | Escape de limites, leitura de caminhos não pedidos, execução não autorizada | Reporte privado (acima) |
+| Segredo ou dado pessoal exposto | Credencial, inventário bruto identificável ou dado clínico num commit, log ou artefacto | Reporte privado; não repetir o dado no relato |
+| Uso fora do âmbito | Pedido ou execução relacionada com agentes perigosos, dados clínicos ou tarefas de terceiros | Reporte privado |
+| Integridade da evidência | Resultado, pontuação, hash ou estado de CI fabricado ou alterado; critério marcado sem prova | Issue pública se não houver dados sensíveis; caso contrário, privado |
+| Direitos e licenças | Recurso de terceiros incluído sem licença ou autorização verificável | Issue pública sem copiar o recurso |
+| Cadeia de fornecimento / CI | Ação, toolchain ou dependência adulterada; segredo de CI exposto | Reporte privado |
+
+Procedimento do mantenedor, sem prazos prometidos:
+1. **Conter:** parar a operação afetada, não executar mais nada no âmbito em causa e preservar a evidência necessária (SHA, comandos, logs sanitizados). Revogar e substituir credenciais expostas; a eliminação de um commit não anula a exposição.
+2. **Registar:** data, SHA ou versão afetada, tipo, impacto conhecido e incerteza, sem copiar dados sensíveis para canais públicos.
+3. **Corrigir:** regressão que reproduza a causa, correção em PR com revisão aplicável (independente quando a alteração tocar segurança, autorização, isolamento ou execução), CI no SHA exato e pós-merge.
+4. **Comunicar:** informar quem reportou e, quando aplicável, os afetados; corrigir publicamente afirmações ou critérios incorretos no [estado](docs/STATUS.md) e no roadmap, sem apagar o histórico.
+5. **Aprender:** registar a lição reutilizável em [ENGINEERING.md](docs/ENGINEERING.md#registo-de-aprendizagem) e reavaliar os gates afetados. Nunca reduzir controlos para encerrar um incidente.
+
+O [uso permitido e as limitações](docs/USO.md) definem o âmbito a partir do qual se avalia o uso indevido.
+
 ## Limites
-Esta política define o processo proposto. Não confirma que o reporte privado esteja ativo, que exista uma equipa de resposta dedicada ou que o projeto tenha sido auditado. Não estabelece autorização para execução científica, divulgação de resultados ou testes fora do âmbito aprovado.
+Esta política define o processo proposto. O canal privado do GitHub está ativo, mas não existe uma equipa de resposta dedicada, prazos garantidos nem auditoria de segurança do projeto. Não estabelece autorização para execução científica, divulgação de resultados ou testes fora do âmbito aprovado.
