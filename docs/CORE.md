@@ -63,6 +63,22 @@ Dois novos testes confrontam os bytes completos dos três comandos com expectati
 
 O parser aplica uma única validação canónica a todas as representações. `check-manifest` conta referências sem criar strings próprias por linha; o conjunto de identidades mantém a deteção de duplicados. As comparações usam fatias da entrada UTF-8 validada para ambos os manifestos. Apenas os resultados públicos que necessitam de posse (descrição de referências e detalhes das diferenças) materializam strings; `describe-pair` conserva a ordem do manifesto atual. A API pública anterior, os limites, a precedência e cadeia de erros e a serialização permanecem iguais. A redução de cópias é estrutural; não foi medido tempo, número efetivo de alocações ou pico de memória. Não é uma otimização de cálculo científico.
 
+## Baseline local de desempenho dos metadados
+
+A prova `tests/metadata_baseline.rs` inclui uma validação determinística da fixture, executada nos testes Rust existentes, e uma medição explicitamente opt-in, omitida por defeito. São três dimensões (1, 64 e 256 referências por manifesto), identificadores sintéticos de 64 caracteres e estados de comparação previstos. O teste confronta as contagens dos caminhos próprios/emprestados e da descrição antes de cronometrar. Sem dados externos, GPU, rede, dependências ou execução de adaptadores.
+
+Para medir numa máquina de desenvolvimento, na raiz do checkout:
+
+```sh
+git rev-parse HEAD
+rustc --version
+cargo test --release --locked --offline --test metadata_baseline -- --ignored --nocapture --test-threads=1
+```
+
+Registar o SHA, toolchain, hardware e condições da máquina, sem divulgar informação pessoal. A saída METADATA_BASELINE indica SO, arquitetura, debug_assertions, dimensão, operação, oito aquecimentos, 31 amostras de oito chamadas, mediana e p95 do lote em nanossegundos (dividir por oito para obter o tempo médio por chamada de cada lote). O relógio monotónico mede as chamadas e libertação do resultado, excluindo criação da fixture, validação prévia, ordenação dos tempos e I/O; black_box reduz elisão pelo compilador. Repetir em condições comparáveis e reportar variação, sem impor thresholds temporais no CI.
+
+`count_manifest` e `parse_manifest_len` são duas maneiras de obter a mesma contagem na versão atual; a comparação mede o custo de materialização adicional, não demonstra por si só o ganho histórico da #76. `compare_manifests` e `describe_comparison` têm saídas diferentes e são medidas separadas, não speedup equivalente. Uma comparação antes/depois de SHAs distintos exige o mesmo protocolo, fixture, compilador, perfil e máquina, com APIs equivalentes. Não mede alocações efetivas, memória de pico, energia, throughput científico ou desempenho frente ao Folding@home. Medição release ainda NOT_RUN; F02.1 continua aberta.
+
 ## Validação
 Toolchain de desenvolvimento fixada em 1.100.1 (release estável de 2026-11-27, consultada na API oficial em 2026-12-08). Mantém-se `rust-version = "1.85"` em Cargo.toml, com build e testes nas versões 1.85.0, 1.85.1 e 1.100.1. Nenhuma crate de terceiros. O workflow conserva os quatro jobs obrigatórios; formatação e Clippy na versão de desenvolvimento, build e testes nas três versões em Windows/Ubuntu. A instalação das toolchains pode necessitar de rede; comandos Cargo locked/offline.
 
