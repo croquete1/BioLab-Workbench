@@ -76,6 +76,8 @@ A, B e C têm entregas preparatórias integradas. A comparação e as referênci
 
 ## Prioridade operacional — entregas maiores
 
+- #99 — Comparação direta de resumos JSON v1 guardados, com seleção explícita de tipo, validação integral da projeção e equivalência JSON/texto/HTML face aos inventários v6; ambos os transportes mantidos. Cinco testes definidos (validação/mutações, equivalência e processos reais); sem novas consultas ou eliminação de dados. Base #98 `db2ab4768b8ba29b1ad2929db3091b72d49dbd3e`, CI pós-merge 48339185654 4/4 PASS. Suite integral local NOT_RUN; F02.1/F09.1 abertas.
+
 - #97 — Correção transversal de navegação offline: foco dos 11 destinos de secção A1/A2/comparação, nomes acessíveis distintos para 19 cabeçalhos de linha. Reprodução isolada RED→GREEN em Chromium/Linux; prova integral browser definida para o CI existente. File URI local bloqueado pela política do ambiente; tecnologia assistiva não avaliada. Base #96 `c423831a865695e34017aae1284c49059026926a`, CI pós-merge 48335856581 4/4 PASS. F06.3 aberta.
 
 - #95 — Comparação visual offline: formato HTML sobre a comparação v1 validada, 19 campos com estados explícitos e contagens de campos, sem scripts/recursos externos ou inferência física. Provas de processo e browser no CI existente, reflow/foco e equivalência de linhas; tecnologia assistiva não avaliada. Base #94 `0c79110ee28e85063c13410174d5c11db919b5b7`; CI pós-merge obrigatório. Suite integral local NOT_RUN; F06.3/F09.1 abertas.

@@ -53,6 +53,16 @@ python scripts/hardware_summary.py --input "atual.json" --format json
 
 A projeção contém apenas CPU e origem da contagem, topologia, RAM, armazenamento de trabalho (bytes e estados), estado gráfico, contagem de registos e lista de estados/VRAM total por registo. O valor zero é distinto de null. Uma lista vazia com estado indisponível tem contagem null, não zero. Não são copiados nomes, endereços PCI, caminhos, campos desconhecidos ou outros identificadores arbitrários; não se associa GPU por posição nem se soma VRAM. A projeção não é garantia de anonimização: a própria configuração de hardware pode ser identificadora. Os indicadores de identidade de dispositivo e capacidade de cálculo são false. A validação comum rejeita dados incoerentes antes de qualquer saída; os limites e códigos 1/2 mantêm-se. Não recolhe dados novos nem constitui quota, reserva ou prova de capacidade.
 
+### Comparar diretamente resumos guardados
+
+O consumidor de comparação aceita explicitamente dois resumos JSON v1 produzidos por `hardware_summary --format json`. Para comparar os resumos já guardados, sem os inventários brutos:
+
+```sh
+python scripts/hardware_compare.py --input-kind summary --previous resumo-anterior.json --current resumo-atual.json --format text
+```
+
+Os formatos JSON, texto e HTML produzem os mesmos bytes que a comparação dos inventários v6 correspondentes. O envelope v1 em stdin também aceita `--input-kind summary` (campos previous/current contêm os dois resumos). O modo por defeito continua a ser `--input-kind inventory`; não existe autodeteção ou mistura de tipos. O resumo exige versões/indicadores exatos, tipos, unidades, relações, contagem coerente e ausência de campos adicionais, reutilizando o validador de inventário. Os limites de leitura e os códigos de saída mantêm-se. Esta opção reduz a necessidade de conservar metadados brutos, não apaga ficheiros, não garante anonimização, não certifica autenticidade nem capacidade de cálculo. Os resumos também podem ser privados.
+
 ## Consulta NVIDIA opcional
 O comando separado de esquema 1 lê endereço PCI, memória total reportada em MiB (convertida para bytes) e versão do driver através de uma consulta fixa a nvidia-smi. Apenas procura o executável em /usr/bin no Linux e no diretório de sistema obtido pela API Windows. Instalações noutros caminhos ficam indisponíveis; não há pesquisa no PATH, instalação automática ou comandos fornecidos pelo operador. Timeout de 10 s; valida a resposta capturada (64 KiB, até 256 dispositivos), endereços e duplicados, valores numéricos e campos N/A. O limite de stdout de 64 KiB é aplicado durante a captura; stderr é descartado e stdin fechado. Não constitui uma quota de memória do processo externo. O endereço PCI é local à observação e não é identidade persistente. O módulo não confirma memória utilizável, CUDA, disponibilidade de recursos ou capacidade de cálculo. Referência: https://docs.nvidia.com/deploy/nvidia-smi/
 

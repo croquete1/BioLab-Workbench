@@ -159,6 +159,44 @@ def validate_inventory(data):
     }
 
 
+def validate_summary(data):
+    """Validar integralmente o resumo v1 guardado, sem recolher observações.
+
+    Ao contrário do inventário bruto, o resumo é uma projeção fechada:
+    nenhum campo adicional faz parte deste contrato.
+    """
+    try:
+        if (type(data) is not dict
+                or type(data['schema_version']) is not int or data['schema_version'] != 1
+                or type(data['inventory_schema_version']) is not int
+                or data['inventory_schema_version'] != 6
+                or data['compute_capabilities_verified'] is not False
+                or data['device_identity_verified'] is not False):
+            raise ValueError('contrato de resumo não suportado')
+        graphics = data['graphics']
+        # A contagem redundante também tem de ter tipo correto: True == 1
+        # em Python, mas não representa um número de registos.
+        number(graphics['received_records'])
+        # Adaptar apenas os campos já declarados à validação comum; não
+        # reconstruir identidades, inventário completo ou dados ausentes.
+        projected = validate_inventory({
+            'schema_version': 6,
+            'compute_capabilities_verified': False,
+            'cpu': data['cpu'],
+            'cpu_topology': data['cpu_topology'],
+            'memory': data['memory'],
+            'storage': data['storage'],
+            'graphics': {'status': graphics['status'], 'devices': graphics['records']},
+        })
+        # A projeção canónica confronta também a contagem derivada, os
+        # campos de todas as secções e os limites/estados de cada registo.
+        if projected != data:
+            raise ValueError('resumo incoerente ou com campos adicionais')
+        return projected
+    except (KeyError, TypeError) as error:
+        raise ValueError('estrutura de resumo inválida') from error
+
+
 def render_summary(report):
     """Apresentar a projeção validada sem reinterpretar estados ou unidades."""
     cpu, topology = report['cpu'], report['cpu_topology']

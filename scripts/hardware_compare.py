@@ -9,12 +9,14 @@ if __package__:
     from .cli_exit import exit_cli, report_error, write_output
     from .local_input import read_bounded, read_regular_file
     from .hardware_summary import (CPU_SOURCE_LABELS, MAX_INPUT, STATUS_LABELS,
-                                      reject_constant, show, unique_object, validate_inventory)
+                                      reject_constant, show, unique_object, validate_inventory,
+                                      validate_summary)
 else:
     from cli_exit import exit_cli, report_error, write_output
     from local_input import read_bounded, read_regular_file
     from hardware_summary import (CPU_SOURCE_LABELS, MAX_INPUT, STATUS_LABELS,
-                                  reject_constant, show, unique_object, validate_inventory)
+                                  reject_constant, show, unique_object, validate_inventory,
+                                      validate_summary)
 
 MAX_ENVELOPE = 2 * MAX_INPUT
 FIELDS = {
@@ -26,9 +28,15 @@ FIELDS = {
 VRAM_STATES = ('observed', 'unavailable', 'unsupported', 'invalid')
 
 
-def project_inventory(data):
+def project_inventory(data, *, input_kind='inventory'):
     """Reutilizar a projeção validada, sem criar um resumo textual intermédio."""
-    validated = validate_inventory(data)
+    # A escolha é do operador, nunca uma inferência a partir dos dados.
+    if input_kind == 'inventory':
+        validated = validate_inventory(data)
+    elif input_kind == 'summary':
+        validated = validate_summary(data)
+    else:
+        raise ValueError('Tipo de entrada não suportado.')
     result = {section: {key: validated[section][key] for key in fields}
               for section, fields in FIELDS.items()}
     graphics = validated['graphics']
@@ -54,12 +62,12 @@ def compare_value(previous, current):
     return {'previous': previous, 'current': current, 'state': state}
 
 
-def build_comparison(data):
+def build_comparison(data, *, input_kind='inventory'):
     if (type(data) is not dict or data.keys() != {'schema_version', 'previous', 'current'}
             or type(data['schema_version']) is not int or data['schema_version'] != 1):
         raise ValueError('Contrato de comparação não suportado.')
-    previous = project_inventory(data['previous'])
-    current = project_inventory(data['current'])
+    previous = project_inventory(data['previous'], input_kind=input_kind)
+    current = project_inventory(data['current'], input_kind=input_kind)
     sections = {
         section: {key: compare_value(value, current[section][key])
                   for key, value in values.items()}
@@ -230,18 +238,19 @@ deslocar a tabela horizontalmente.</p>
 """
 
 
-def parse_comparison(payload, *, current_payload=None, output_format='json'):
+def parse_comparison(payload, *, current_payload=None, output_format='json',
+                     input_kind='inventory'):
     if len(payload) + (len(current_payload) if current_payload is not None else 0) > MAX_ENVELOPE:
         raise ValueError('Comparação demasiado extensa.')
     try:
         data = json.loads(payload.decode('utf-8'), object_pairs_hook=unique_object,
                           parse_constant=reject_constant)
         if current_payload is not None:
-            # Os ficheiros contêm inventários, não um envelope nem caminhos a seguir.
+            # Os ficheiros contêm observações do tipo escolhido, não caminhos a seguir.
             current = json.loads(current_payload.decode('utf-8'), object_pairs_hook=unique_object,
                                  parse_constant=reject_constant)
             data = {'schema_version': 1, 'previous': data, 'current': current}
-        result = build_comparison(data)
+        result = build_comparison(data, input_kind=input_kind)
         if output_format == 'text':
             return render_text(result).encode('utf-8')
         if output_format == 'html':
@@ -257,9 +266,11 @@ def parse_comparison(payload, *, current_payload=None, output_format='json'):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--previous', type=Path, metavar='FICHEIRO',
-                        help='inventário anterior guardado')
+                        help='inventário ou resumo anterior guardado')
     parser.add_argument('--current', type=Path, metavar='FICHEIRO',
-                        help='inventário atual guardado')
+                        help='inventário ou resumo atual guardado')
+    parser.add_argument('--input-kind', choices=('inventory', 'summary'), default='inventory',
+                        help='tipo dos dois documentos (por defeito: inventários v6)')
     parser.add_argument('--format', choices=('json', 'text', 'html'), default='json',
                         help='formato de saída (por defeito: JSON)')
     args = parser.parse_args()
@@ -268,7 +279,7 @@ def main():
     try:
         if args.previous is None:
             output = parse_comparison(read_bounded(sys.stdin.buffer, MAX_ENVELOPE),
-                                      output_format=args.format)
+                                      output_format=args.format, input_kind=args.input_kind)
         else:
             # Não consultar stdin neste modo; o limite é comum aos dois ficheiros.
             previous = read_regular_file(args.previous, MAX_ENVELOPE)
@@ -276,7 +287,7 @@ def main():
                 raise ValueError('Comparação demasiado extensa.')
             current = read_regular_file(args.current, MAX_ENVELOPE - len(previous))
             output = parse_comparison(previous, current_payload=current,
-                                      output_format=args.format)
+                                      output_format=args.format, input_kind=args.input_kind)
     except ValueError:
         return report_error('Inventários inválidos ou incoerentes.', 2)
     except OSError:
