@@ -48,7 +48,7 @@ Fixtures e demonstrações sintéticas provam comportamento de software, não ci
 
 ## Dados e privacidade
 
-O software trabalha localmente, sem telemetria nem serviços pagos obrigatórios. Inventários podem conter informação identificável da máquina: guardar e partilhar apenas resumos sem nomes, endereços PCI ou caminhos, e só quando necessário. Não publicar inventários brutos, logs sensíveis, credenciais ou ficheiros grandes no Git. Limpar os ficheiros descartáveis criados nos exemplos.
+O software trabalha localmente, sem telemetria nem serviços pagos obrigatórios. Inventários podem conter informação identificável da máquina. Preferir os resumos, que omitem nomes, endereços PCI e caminhos, e partilhá-los só quando necessário. Mesmo assim, **os resumos não garantem anonimização**: a combinação de contagens, capacidades e estados pode continuar a identificar uma máquina, por isso devem ser tratados como possivelmente privados (ver [HARDWARE.md](HARDWARE.md)). Não publicar inventários brutos, logs sensíveis, credenciais ou ficheiros grandes no Git. Limpar os ficheiros descartáveis criados nos exemplos.
 
 ## Licenças
 
@@ -59,4 +59,4 @@ O software trabalha localmente, sem telemetria nem serviços pagos obrigatórios
 
 ## Segurança e incidentes
 
-Vulnerabilidades e incidentes seguem [SECURITY.md](../SECURITY.md), incluindo o canal privado de reporte e o procedimento de contenção.
+Vulnerabilidades e incidentes seguem [SECURITY.md](../SECURITY.md), incluindo o canal privado de reporte e o procedimento de contenção. Este documento não altera os gates de segurança nem a revisão independente exigida em AGENTS.md.

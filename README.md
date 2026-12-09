@@ -206,7 +206,7 @@ Não são permitidos dados clínicos pessoais, execução arbitrária de código
 
 Ler [CONTRIBUTING.md](CONTRIBUTING.md) e [AGENTS.md](AGENTS.md) antes de propor alterações. Cada contribuição deve respeitar as reservas de trabalho, os testes Windows/Linux, a revisão aplicável e os critérios de aceitação.
 
-Para reporte responsável de vulnerabilidades e incidentes, consultar [SECURITY.md](SECURITY.md); o reporte privado do GitHub está ativo (confirmado em 2026-12-09).
+Para reporte responsável de vulnerabilidades e incidentes, consultar [SECURITY.md](SECURITY.md); o reporte privado do GitHub estava ativo na consulta de 2026-12-09 (ver proveniência no documento).
 
 ## Licença
 
