@@ -7,14 +7,14 @@ import sys
 if __package__:
     from .cli_exit import exit_cli, report_error, write_output
     from .hardware_summary import MAX_INPUT, reject_constant, summarize, unique_object
-    from .local_input import read_regular_file as read_inventory
+    from .local_input import read_bounded, read_regular_file as read_inventory
     from .metadata_html import render_report
     from .metadata_package import build_package
     from .panel_contract import validate_comparison, validate_references
 else:
     from cli_exit import exit_cli, report_error, write_output
     from hardware_summary import MAX_INPUT, reject_constant, summarize, unique_object
-    from local_input import read_regular_file as read_inventory
+    from local_input import read_bounded, read_regular_file as read_inventory
     from metadata_html import render_report
     from metadata_package import build_package
     from panel_contract import validate_comparison, validate_references
@@ -87,7 +87,7 @@ def main():
                         help='inventário v6 guardado; stdin contém apenas describe-pair')
     args = parser.parse_args()
     try:
-        payload = sys.stdin.buffer.read(MAX_INPUT + 1)
+        payload = read_bounded(sys.stdin.buffer, MAX_INPUT)
         if len(payload) > MAX_INPUT:
             raise ValueError('Relatório demasiado extenso.')
         inventory = (read_inventory(args.inventory, MAX_INPUT - len(payload))

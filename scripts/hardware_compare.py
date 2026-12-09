@@ -6,12 +6,12 @@ import sys
 
 if __package__:
     from .cli_exit import exit_cli, report_error, write_output
-    from .local_input import read_regular_file
+    from .local_input import read_bounded, read_regular_file
     from .hardware_summary import (CPU_SOURCE_LABELS, MAX_INPUT, STATUS_LABELS,
                                       reject_constant, show, summarize, unique_object)
 else:
     from cli_exit import exit_cli, report_error, write_output
-    from local_input import read_regular_file
+    from local_input import read_bounded, read_regular_file
     from hardware_summary import (CPU_SOURCE_LABELS, MAX_INPUT, STATUS_LABELS,
                                   reject_constant, show, summarize, unique_object)
 
@@ -179,7 +179,7 @@ def main():
         parser.error('--previous e --current devem ser usados em conjunto')
     try:
         if args.previous is None:
-            output = parse_comparison(sys.stdin.buffer.read(MAX_ENVELOPE + 1),
+            output = parse_comparison(read_bounded(sys.stdin.buffer, MAX_ENVELOPE),
                                       output_format=args.format)
         else:
             # Não consultar stdin neste modo; o limite é comum aos dois ficheiros.
