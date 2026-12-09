@@ -132,6 +132,8 @@ Para combinar uma descrição `describe-pair` guardada com um inventário guarda
 python scripts/metadata_report.py --input "descricoes-a2.json" --inventory "atual.json"
 ```
 
+Para reutilizar um resumo JSON v1 guardado, acrescentar `--inventory-kind summary` e fornecer esse resumo em `--inventory`, mantendo o mesmo relatório sem depender do inventário bruto.
+
 Consultar [relatório de metadados](docs/METADATA.md). Estão disponíveis exportações JSON, HTML e ZIP, com instruções próprias para a redireção de ficheiros em Windows e Linux. Para um ZIP de metadados próprio, usar `python scripts/package_verify.py metadata relatorio.zip`, substituindo o nome pelo ficheiro guardado.
 
 ## Arquitetura e recursos

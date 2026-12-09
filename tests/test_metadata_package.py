@@ -9,7 +9,7 @@ import tempfile
 import unittest
 from zipfile import ZIP_STORED, ZipFile
 
-from scripts import demo_panel, metadata_report
+from scripts import demo_panel, hardware_summary, metadata_report
 
 ROOT = Path(__file__).resolve().parents[1]
 FIXTURES = ROOT / 'tests' / 'fixtures'
@@ -106,6 +106,30 @@ class MetadataPackageTests(unittest.TestCase):
             self.assertEqual(len(report['comparison']['entries']), 512)
             self.assertEqual(archive.read('relatorio.html'),
                              metadata_report.parse_report(payload, output_format='html'))
+
+    def test_summary_package_matches_original_and_verifies_by_real_cli(self):
+        data = envelope()
+        original = metadata_report.parse_report(encode(data), output_format='zip')
+        data['inventory'] = json.loads(hardware_summary.parse_report(
+            encode(data['inventory']), output_format='json'))
+        produced = metadata_report.parse_report(
+            encode(data), output_format='zip', inventory_kind='summary')
+        self.assertEqual(produced, original)
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / 'relatório local.zip'
+            path.write_bytes(produced)
+            result = subprocess.run(
+                [sys.executable, '-m', 'scripts.package_verify', 'metadata', str(path)],
+                cwd=ROOT, capture_output=True, timeout=15)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual(result.stderr, b'')
+            self.assertEqual(path.read_bytes(), produced)
+        with ZipFile(BytesIO(produced)) as archive:
+            self.assertEqual(archive.namelist(), MEMBERS)
+            self.assertIsNone(archive.testzip())
+            self.assertEqual(archive.read('SHA256SUMS').decode('ascii').splitlines(), [
+                f'{sha256(archive.read(name)).hexdigest()}  {name}'
+                for name in MEMBERS if name != 'SHA256SUMS'])
 
 
 if __name__ == '__main__':

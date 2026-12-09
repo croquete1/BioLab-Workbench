@@ -6,14 +6,16 @@ import sys
 
 if __package__:
     from .cli_exit import exit_cli, report_error, write_output
-    from .hardware_summary import MAX_INPUT, reject_constant, summarize, unique_object
+    from .hardware_summary import (MAX_INPUT, reject_constant, render_summary, summarize,
+                                   unique_object, validate_summary)
     from .local_input import read_bounded, read_regular_file
     from .metadata_html import render_report
     from .metadata_package import build_package
     from .panel_contract import validate_comparison, validate_references
 else:
     from cli_exit import exit_cli, report_error, write_output
-    from hardware_summary import MAX_INPUT, reject_constant, summarize, unique_object
+    from hardware_summary import (MAX_INPUT, reject_constant, render_summary, summarize,
+                                   unique_object, validate_summary)
     from local_input import read_bounded, read_regular_file
     from metadata_html import render_report
     from metadata_package import build_package
@@ -22,7 +24,7 @@ else:
 FIELDS = {'schema_version', 'references', 'comparison', 'inventory'}
 
 
-def build_report(data):
+def build_report(data, *, inventory_kind='inventory'):
     """Confrontar as descrições antes de publicar o relatório completo."""
     if (type(data) is not dict or data.keys() != FIELDS
             or type(data['schema_version']) is not int or data['schema_version'] != 1):
@@ -38,7 +40,14 @@ def build_report(data):
                for entry in comparison['entries'] if entry['current_sha256'] is not None}
     if declared != current:
         raise ValueError('Descrição não coincide com o manifesto atual.')
-    inventory = summarize(data['inventory'])
+    # O operador escolhe a representação de entrada; nunca inferir pelo JSON.
+    # Ambas as opções produzem o mesmo texto a partir da projeção validada.
+    if inventory_kind == 'inventory':
+        inventory = summarize(data['inventory'])
+    elif inventory_kind == 'summary':
+        inventory = render_summary(validate_summary(data['inventory']))
+    else:
+        raise ValueError('Tipo de inventário não suportado.')
     # Nunca republicar os campos não consumidos do inventário.
     return {
         'schema_version': 1,
@@ -51,7 +60,8 @@ def build_report(data):
     }
 
 
-def parse_report(payload, *, output_format='json', inventory_payload=None):
+def parse_report(payload, *, output_format='json', inventory_payload=None,
+                 inventory_kind='inventory'):
     if len(payload) + (len(inventory_payload) if inventory_payload is not None else 0) > MAX_INPUT:
         raise ValueError('Relatório demasiado extenso.')
     try:
@@ -64,7 +74,7 @@ def parse_report(payload, *, output_format='json', inventory_payload=None):
             data['inventory'] = json.loads(inventory_payload.decode('utf-8'),
                                            object_pairs_hook=unique_object,
                                            parse_constant=reject_constant)
-        report = build_report(data)
+        report = build_report(data, inventory_kind=inventory_kind)
         if output_format == 'html':
             return render_report(report).encode('utf-8')
         if output_format not in ('json', 'zip'):
@@ -86,7 +96,9 @@ def main():
     parser.add_argument('--input', type=Path, metavar='FICHEIRO',
                         help='envelope ou describe-pair guardado; não consultar stdin')
     parser.add_argument('--inventory', type=Path, metavar='FICHEIRO',
-                        help='inventário v6 guardado; a entrada contém apenas describe-pair')
+                        help='inventário ou resumo guardado; a entrada contém apenas describe-pair')
+    parser.add_argument('--inventory-kind', choices=('inventory', 'summary'), default='inventory',
+                        help='tipo do inventário fornecido (por defeito: v6 bruto)')
     args = parser.parse_args()
     try:
         # A opção explícita seleciona o transporte, nunca os dados recebidos.
@@ -96,7 +108,8 @@ def main():
             raise ValueError('Relatório demasiado extenso.')
         inventory = (read_regular_file(args.inventory, MAX_INPUT - len(payload))
                      if args.inventory is not None else None)
-        result = parse_report(payload, output_format=args.format, inventory_payload=inventory)
+        result = parse_report(payload, output_format=args.format, inventory_payload=inventory,
+                              inventory_kind=args.inventory_kind)
     except ValueError:
         return report_error('Metadados inválidos ou incoerentes.', 2)
     except OSError:
