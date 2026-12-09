@@ -76,6 +76,8 @@ A, B e C têm entregas preparatórias integradas. A comparação e as referênci
 
 ## Prioridade operacional — entregas maiores
 
+- #87 — Correção transversal de leitura: a #86 está integrada em `ee8cc3fbdca6244b8810d96db6fa139f61a312bb`, [CI pós-merge 48320157765](https://github.com/croquete1/BioLab-Workbench/actions/runs/48320157765) 4/4 PASS. Novo finding reproduzido isoladamente em Linux: read() aceita prefixo JSON de pipe sem EOF; readinto distingue ausência temporária. Candidata unifica leitura limitada dos consumidores locais e preserva códigos de erro. Suite integral NOT_RUN; CI próprio obrigatório.
+
 - #85 — Correção transversal de publicação Python: o padrão anterior devolvia código 0 numa escrita curta sem buffering. Reprodução isolada Linux: 65 536 de 200 000 bytes escritos com sucesso aparente. Candidata centraliza a contagem de bytes e flush em todos os consumidores existentes; regressões portáveis e prova POSIX real definidas. CI do candidato obrigatório, suite local integral NOT_RUN. Nenhum critério encerrado.
 
 - A1 (#55/#56): demonstração portátil integrada, [CI pós-merge 48133211472](https://github.com/croquete1/BioLab-Workbench/actions/runs/48133211472) 4/4 PASS. Prova residual integrada pela #59, CI pré/pós-merge 4/4 PASS; ZIP 20234 bytes, SHA-256 idêntico em Windows/Linux, abertura real PASS. Entrega #55 encerrada; não é release do produto.

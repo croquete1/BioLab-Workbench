@@ -1,6 +1,23 @@
-"""Leitura limitada de ficheiros locais escolhidos explicitamente pelo operador."""
+"""Leitura limitada de streams e ficheiros locais escolhidos pelo operador."""
 import os
 import stat
+
+
+def read_bounded(stream, limit):
+    """Ler até EOF confirmado ou um byte além do limite."""
+    data = bytearray()
+    buffer = bytearray(min(65536, limit + 1))
+    while len(data) <= limit:
+        # read() pode devolver um prefixo válido quando o pipe não bloqueante
+        # fica temporariamente vazio. readinto distingue None de EOF (zero).
+        window = memoryview(buffer)[:min(len(buffer), limit + 1 - len(data))]
+        count = stream.readinto(window)
+        if count is None:
+            raise OSError('Leitura incompleta.')
+        if count == 0:
+            break
+        data.extend(window[:count])
+    return bytes(data)
 
 
 def read_regular_file(path, limit):
@@ -12,4 +29,4 @@ def read_regular_file(path, limit):
     with path.open('rb') as stream:
         if not stat.S_ISREG(os.fstat(stream.fileno()).st_mode):
             raise ValueError('Esperado um ficheiro regular.')
-        return stream.read(limit + 1)
+        return read_bounded(stream, limit)

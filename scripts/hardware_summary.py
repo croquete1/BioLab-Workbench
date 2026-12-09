@@ -5,8 +5,10 @@ import sys
 
 if __package__:
     from .cli_exit import exit_cli, report_error, write_output
+    from .local_input import read_bounded
 else:
     from cli_exit import exit_cli, report_error, write_output
+    from local_input import read_bounded
 
 MAX_INPUT = 1_048_576
 MAX_UINT64 = (1 << 64) - 1
@@ -176,7 +178,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.parse_args()
     try:
-        report = parse_report(sys.stdin.buffer.read(MAX_INPUT + 1))
+        report = parse_report(read_bounded(sys.stdin.buffer, MAX_INPUT))
     except ValueError:
         return report_error('Inventário inválido ou incoerente.', 2)
     except OSError:
