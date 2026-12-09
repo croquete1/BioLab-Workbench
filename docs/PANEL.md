@@ -99,7 +99,7 @@ No CI existente, cópias descartáveis das três páginas recebem instrumentaç�
 
 ## Prova de teclado em browser real — Windows, 2026-12-09
 
-Primeira prova com eventos de teclado reais, não ativações programáticas. Páginas geradas a partir do checkout, sem alterações e sem instrumentação no HTML: `painel.html` (A1) e o relatório A2 HTML da fixture no SHA `5569ba1eacf13127ac29d8bfa05bbd3004272daa`, mais o relatório A2 com descritor de adaptador da #113 (HEAD `1c3c652dce2bf450142b33d2f78f6ef7ba2b867b`). Ambiente: Windows 11 Pro 10.0.26300, browser embutido da aplicação Claude (Chromium 156.0.8078.129), páginas servidas por `python -I -m http.server` ligado a 127.0.0.1 num diretório temporário. As teclas foram enviadas pelo automatizador do browser. O foco foi lido por um ouvinte `focusin` injetado na página já carregada, sem alterar o documento gerado.
+Primeira prova com eventos de teclado reais, não ativações programáticas. Páginas geradas a partir do checkout, sem alterações e sem instrumentação no HTML: `painel.html` (A1), a comparação de inventários HTML (fixture do teste de browser) e o relatório A2 HTML da fixture no SHA `5569ba1eacf13127ac29d8bfa05bbd3004272daa`, mais o relatório A2 com descritor de adaptador da #113 (HEAD `1c3c652dce2bf450142b33d2f78f6ef7ba2b867b`). Ambiente: Windows 11 Pro 10.0.26300, browser embutido da aplicação Claude (Chromium 156.0.8078.129), páginas servidas por `python -I -m http.server` ligado a 127.0.0.1 num diretório temporário. As teclas foram enviadas pelo automatizador do browser. O foco foi lido por um ouvinte `focusin` injetado na página já carregada, sem alterar o documento gerado.
 
 | Verificação | Esperado | Observado | Resultado |
 |---|---|---|---|
@@ -112,5 +112,10 @@ Primeira prova com eventos de teclado reais, não ativações programáticas. P�
 | A1: `details` | Espaço e Enter alternam o estado, com o foco mantido no `summary` | aberto → fechado (Espaço) → aberto (Enter); foco em SUMMARY | PASS |
 | A2 com adaptador (#113): ordem de Tab | ligação Adaptador entre Inventário e Limitações | `#inventario`, `#adaptador`, `#limites` | PASS |
 | A2 com adaptador: Enter em Adaptador | foco em `section#adaptador`, título "Adaptador declarado" | conforme esperado, top 0 | PASS |
+| Comparação de inventários: ordem de Tab | atalho → 2 ligações → região da tabela → rodapé → reinício | `#conteudo`, `#comparacao`, `#limites`, região "Tabela de comparação de inventários", rodapé, reinício | PASS |
+| Comparação: Enter em Limitações e Shift+Tab | foco em `section#limites`; o recuo vai para a região da tabela | `SECTION#limites`; recuo para a região | PASS |
+| Comparação a 375×812: tabela deslocável | região focada, setas deslocam, sem transbordo | 5 ensaios: 3 com `scrollLeft` 200 (2 com pausa ou leitura de layout antes das teclas), 2 com 0, ambos com teclas enviadas logo após o carregamento; sem transbordo do documento | PASS com ressalva |
 
-Limitações: só Windows e um motor Chromium; Linux, Firefox e outros motores NOT_RUN. As teclas são sintetizadas pelo automatizador, não por um teclado físico. A comparação de inventários em HTML não foi incluída. Sem leitor de ecrã nem outra tecnologia assistiva, por isso anúncios, nomes acessíveis falados e modo de navegação virtual continuam por avaliar. Revisão própria, não independente. F06.3 permanece aberta.
+Os dois ensaios com `scrollLeft` 0 na comparação não se reproduziram quando havia uma pausa entre o carregamento e as teclas. No mesmo ambiente, o relatório A2 com a sequência direta deslocou. A hipótese, não confirmada, é que as teclas sintetizadas chegaram antes da estabilização do layout emulado e não houve defeito do HTML. Fica registado para nova verificação num teclado físico.
+
+Limitações: só Windows e um motor Chromium; Linux, Firefox e outros motores NOT_RUN. As teclas são sintetizadas pelo automatizador, não por um teclado físico. Sem leitor de ecrã nem outra tecnologia assistiva, por isso anúncios, nomes acessíveis falados e modo de navegação virtual continuam por avaliar. Revisão própria, não independente. F06.3 permanece aberta.
