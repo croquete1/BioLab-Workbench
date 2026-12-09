@@ -76,6 +76,8 @@ A, B e C têm entregas preparatórias integradas. A comparação e as referênci
 
 ## Prioridade operacional — entregas maiores
 
+- #95 — Comparação visual offline: formato HTML sobre a comparação v1 validada, 19 campos com estados explícitos e contagens de campos, sem scripts/recursos externos ou inferência física. Provas de processo e browser no CI existente, reflow/foco e equivalência de linhas; tecnologia assistiva não avaliada. Base #94 `0c79110ee28e85063c13410174d5c11db919b5b7`; CI pós-merge obrigatório. Suite integral local NOT_RUN; F06.3/F09.1 abertas.
+
 - #93 — Resumo JSON v1 opt-in do inventário, com projeção validada por lista positiva comum ao resumo textual e comparação; estados e unidades preservados, sem nomes, endereços PCI ou caminhos. A2 inalterado; não constitui anonimização garantida ou capacidade verificada. Base #92 `f43cc2a46024d5320db17089e437d45e37607296`; CI pós-merge obrigatório. Quatro regressões preparadas; suite integral local NOT_RUN. Nenhum critério encerrado.
 
 - #91 — Fluxo A2 por ficheiros: opção --input nos consumidores de inventário e metadados; leitura direta de envelope ou descrição conjunta e inventário guardados, sem depender de pipe. Mantém contratos, limites e formatos; testes de processo, equivalência e fronteiras definidos. Base #90 `3d658c8f374c3dd8375e274c9947b393181b71f8`; CI pós-merge obrigatório. Sem execução científica; suite local integral NOT_RUN.

@@ -105,6 +105,8 @@ Para comparar dois inventários v6 previamente guardados e ler as diferenças no
 python scripts/hardware_compare.py --previous anterior.json --current atual.json --format text
 ```
 
+A opção `--format html` também permite produzir uma comparação visual offline dos dois inventários, com os mesmos estados e unidades, para abrir no navegador.
+
 Consultar [diagnóstico, limites e instruções para guardar e comparar inventários](docs/HARDWARE.md).
 
 ### 4. Validar o núcleo de metadados
