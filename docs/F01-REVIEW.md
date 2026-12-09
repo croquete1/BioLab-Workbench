@@ -1,0 +1,52 @@
+# Revisão técnica F01 — recomendações para decisão do proprietário
+
+**Revisão técnica por agente — não independente.** Data: 2026-12-09. Base: main `e889e84073c967110a9fc9672686fe9c88195633`. Regime: decisão F01 assistida (AGENTS.md, PR #110), que só entra em vigor depois do merge pelo proprietário. Este documento recomenda; não aprova nada. Cada linha fica **pendente** até o proprietário a decidir explicitamente num PR ou issue, com este SHA.
+
+Fontes: inventário e fotografias por SHA em [UPSTREAMS.md](UPSTREAMS.md), [ADR-001 em CORE.md](CORE.md#adr-001--núcleo-mínimo-ou-fork-integral-proposta-não-aprovada), dossier [#7](https://github.com/croquete1/BioLab-Workbench/issues/7), incluindo o parecer técnico de outra sessão de agente de 2026-12-09, que esta revisão segue sem o repetir. Não foram consultadas fontes novas, nem descarregado, instalado ou executado nenhum upstream.
+
+## Critério da revisão
+
+1. **Necessidade:** só entra quem resolve uma fase concreta do roadmap que o núcleo próprio não cobre.
+2. **Direitos:** licença de código verificada por blob. Dados e pesos exigem os termos primários do titular; sem prova, ficam excluídos.
+3. **Superfície e segurança:** são preferíveis bibliotecas com fronteira estreita a runtimes de agentes com rede, serviços ou execução de código gerado (AGENTS.md: "sem código arbitrário gerado por agentes").
+4. **Âmbito benigno:** ferramentas de química/estrutura descritiva e reprodução de benchmarks públicos; nada orientado a agentes patogénicos, toxinas ou otimização de virulência.
+
+## F01.3 — ADR-001: núcleo mínimo (B) ou fork integral DrugClaw (A)
+
+**Recomendação: aprovar B (núcleo Rust mínimo próprio, com adaptadores externos em processo separado) e rejeitar A.**
+
+- O lockfile de raiz do DrugClaw tem 595 pacotes e o manifesto declara clientes de comunicação, HTTP/TLS, armazenamento e observabilidade como dependências diretas. Um fork herdaria essa superfície e a manutenção transitiva sem necessidade demonstrada.
+- O núcleo próprio já existe sem crates de terceiros, com CI Windows/Linux e provas nas duas máquinas de referência (#105, #107).
+- A reutilização seletiva de componentes DrugClaw fica possível mais tarde, componente a componente, com necessidade e direitos comprovados.
+- **Condição que continua aberta:** o critério F01.3 exige também "provar contrato de integração". A decisão de arquitetura pode ser registada já, mas o critério só fecha com uma prova do contrato de adaptador (processo externo, versão rejeitada, limites, falha de transporte), com fixtures sem significado biológico. Recomendo isso como próximo trabalho de software.
+
+## F01.1 — seleção por candidato
+
+| Candidato | Fase | Recomendação | Motivo e condições |
+|---|---|---|---|
+| RDKit (BSD-3-Clause) | F05 | **Selecionar para smoke test F01.2** | Biblioteca descritiva estabelecida, fronteira estreita. Condição: avisos da distribuição concreta (wheel PyPI) e versão fixada. |
+| Mol* (MIT) | F06 | **Selecionar para smoke test F01.2** | Viewer obrigatório pelo roadmap. Condição: escolher uma distribuição concreta (pacote npm `molstar` com versão estável, não o workspace dev 6.0.0-dev.0) e rever os avisos do bundle. |
+| OpenMM (MIT/LGPL e componentes) | F07 | **Selecionar para smoke test F01.2** | Motor validado e amplamente usado; o licenciamento misto exige identificar os componentes efetivamente ligados (CPU apenas no smoke test). |
+| AutoDock Vina (Apache-2.0) | F07 | **Adiar** | Útil para F07, mas não é preciso antes de F05/F06. Rever quando F07 abrir. |
+| GROMACS (LGPL-2.1) | F07 | **Adiar** | Sobrepõe-se ao OpenMM; avaliar só se o OpenMM não servir. |
+| DeepMol (BSD-2-Clause) | F05 | **Adiar** | Arrasta um stack de ML pesado; RDKit cobre a análise descritiva inicial. |
+| ToolUniverse (Apache-2.0) | F03 | **Adiar, sem runtime integral** | SDK com dependências de rede e serviços externos. Para F03 basta, por agora, um cliente próprio das APIs públicas PubMed/Europe PMC. |
+| Biomni (Apache-2.0 código) | F08 | **Excluir por agora** | Runtime de agentes (LangChain) e recursos de dados com condições não comerciais ou proprietárias (license_info.md). Conflita com a regra de não executar código gerado por agentes. |
+| DrugClaw (Apache-2.0) | F01.3 | **Excluir como fork** | Ver ADR acima. |
+| MedGemma (código Apache-2.0; pesos com termos próprios) | F04 | **Excluir até verificação dos termos dos pesos** | A licença do código não cobre os pesos. Os termos primários e a VRAM necessária (8 GiB nas duas máquinas) têm de ser verificados antes de qualquer download. |
+| TDC (código MIT; datasets separados) | F05 | **Adiar** | Os datasets têm direitos próprios; entra com o registo de datasets da F05.1. |
+
+## F01.2 — smoke tests propostos (só depois do merge do #110 e da aprovação desta tabela)
+
+Em contentor cloud descartável ou runner de CI, sem dados do utilizador, modelos nem datasets: instalar a versão fixada, registar hashes, tempo, RAM e disco, e correr apenas uma importação e uma operação sintética trivial (por exemplo, ler SMILES de etanol no RDKit, criar um sistema vazio no OpenMM com plataforma CPU, ou carregar o bundle do Mol* num browser headless sem estrutura externa). Linux no contentor; Windows através de runner de CI, se o proprietário aprovar um workflow manual. Os resultados provam instalação e compatibilidade de software, não ciência.
+
+## Decisões pedidas ao proprietário
+
+Marcar cada linha no PR desta revisão, sem alterar as recomendações no texto:
+
+- [ ] ADR-001: aprovar B e rejeitar A (o critério F01.3 continua aberto até à prova do contrato).
+- [ ] Selecionar RDKit, Mol* e OpenMM para smoke test F01.2 em ambiente efémero.
+- [ ] Adiar Vina, GROMACS, DeepMol, ToolUniverse e TDC.
+- [ ] Excluir Biomni, o fork DrugClaw e os pesos MedGemma até haver nova evidência.
+
+Nenhum critério da checklist muda com esta revisão; a contagem mantém-se em 3/47.
