@@ -4,7 +4,7 @@ O relatório reúne três descrições declarativas existentes numa única saíd
 
 ## Contrato de entrada v1
 
-O comando lê um objeto JSON UTF-8 por stdin, até 1 MiB, com exatamente quatro campos:
+O comando lê um objeto JSON UTF-8 por stdin ou por ficheiro local explícito (`--input FICHEIRO`), até 1 MiB, com exatamente quatro campos:
 
 | Campo | Contrato |
 |---|---|
@@ -72,7 +72,7 @@ O consumidor A2 continua a validar ambos os relatórios, independentemente do pr
 
 ## Consumir a descrição Rust e um inventário guardado diretamente
 
-Com `--inventory FICHEIRO`, o stdin contém apenas a resposta v1 de `describe-pair`; o ficheiro contém o inventário v6 previamente guardado. Não é necessário construir o envelope manualmente. Os dois documentos devem somar no máximo 1 MiB em bytes, incluindo espaços. A opção rejeita um envelope que já contenha inventário, em vez de substituir dados silenciosamente.
+Com `--inventory FICHEIRO`, a entrada principal (stdin ou `--input`) contém apenas a resposta v1 de `describe-pair`; o ficheiro contém o inventário v6 previamente guardado. Não é necessário construir o envelope manualmente. Os dois documentos devem somar no máximo 1 MiB em bytes, incluindo espaços. A opção rejeita um envelope que já contenha inventário, em vez de substituir dados silenciosamente.
 
 Exemplo, com ficheiros locais escolhidos pelo operador e dados próprios autorizados ou sintéticos (Linux ou cmd.exe):
 
@@ -83,6 +83,14 @@ python scripts/metadata_report.py --inventory "inventario-v6.json" --format html
 Em PowerShell, usar a redireção do cmd.exe, como nos exemplos anteriores. Para JSON, omitir `--format html`. Confirmar primeiro o código 0 do produtor Rust e depois o código 0 do relatório. O modo envelope anterior continua disponível e ambos produzem os mesmos bytes para dados equivalentes.
 
 O único caminho lido é o argumento explícito do operador; o documento nunca escolhe caminhos. Usar ficheiros regulares locais estáveis, sob controlo do operador, não dispositivos, pipes ou caminhos remotos. A verificação de tipo antes e após abertura é um diagnóstico, não isolamento nem proteção contra substituição concorrente maliciosa do caminho. Ficheiro ausente ou erro de leitura devolve 1, tipo não regular ou dados inválidos devolvem 2, sem stdout de sucesso. Nenhuma recolha nova de hardware ou processo adicional é iniciado.
+
+### Abrir dois documentos guardados sem pipe
+
+```sh
+python scripts/metadata_report.py --input "descricoes-a2.json" --inventory "inventario-v6.json"
+```
+
+Também é possível fornecer o envelope completo por `--input`, sem `--inventory`. A opção explícita não consulta stdin, não executa produtores e conserva a mesma saída JSON/HTML/ZIP. Os ficheiros devem ser regulares, locais e estáveis, escolhidos pelo operador; o limite combinado mantém-se em 1 MiB. Não há proteção contra substituição concorrente do caminho. Ficheiro ausente ou falha de leitura devolve 1; tipo não regular, excesso ou conteúdo incoerente devolve 2, sem stdout de sucesso. A saída binária continua a exigir redireção adequada ao shell.
 
 ## Exportação HTML local
 
@@ -98,7 +106,7 @@ O HTML apresenta as referências pela ordem de origem, as diferenças ordenadas,
 
 ## Pacote portátil de metadados
 
-A opção `--format zip` produz JSON e HTML a partir do mesmo envelope validado, numa única invocação. Funciona com o envelope completo em stdin ou com a descrição Rust e a opção `--inventory`.
+A opção `--format zip` produz JSON e HTML a partir do mesmo envelope validado, numa única invocação. Funciona com o envelope completo em stdin ou `--input`, ou com a descrição Rust e a opção `--inventory`.
 
 Em Linux ou Windows cmd.exe:
 

@@ -76,6 +76,8 @@ A, B e C têm entregas preparatórias integradas. A comparação e as referênci
 
 ## Prioridade operacional — entregas maiores
 
+- #91 — Fluxo A2 por ficheiros: opção --input nos consumidores de inventário e metadados; leitura direta de envelope ou descrição conjunta e inventário guardados, sem depender de pipe. Mantém contratos, limites e formatos; testes de processo, equivalência e fronteiras definidos. Base #90 `3d658c8f374c3dd8375e274c9947b393181b71f8`; CI pós-merge obrigatório. Sem execução científica; suite local integral NOT_RUN.
+
 - #89 — Integridade de diagnósticos: #88 integrada em `b6587cd90c923bba5e425310b534ecb941a2c3d1`, [CI pós-merge 48321614082](https://github.com/croquete1/BioLab-Workbench/actions/runs/48321614082) 4/4 PASS. Novo finding Linux: stderr não bloqueante cheia permite perder diagnóstico com código 2; publicação binária comum devolve 1. Candidata unifica stdout/stderr e estabiliza UTF-8/LF. Prova isolada executada; CI inicial 48322229161 FAIL nos dois jobs docs por regressão própria de stderr textual em chamadas de biblioteca. Corrigida na mesma candidata, preservando a contagem também no fallback textual e verificando diagnóstico no teste de pacote. Novo CI obrigatório. Nenhum critério encerrado.
 
 - #87 — Correção transversal de leitura: a #86 está integrada em `ee8cc3fbdca6244b8810d96db6fa139f61a312bb`, [CI pós-merge 48320157765](https://github.com/croquete1/BioLab-Workbench/actions/runs/48320157765) 4/4 PASS. Novo finding reproduzido isoladamente em Linux: read() aceita prefixo JSON de pipe sem EOF; readinto distingue ausência temporária. Candidata unifica leitura limitada dos consumidores locais e preserva códigos de erro. Suite integral NOT_RUN; CI próprio obrigatório.

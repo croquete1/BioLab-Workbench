@@ -85,6 +85,12 @@ python scripts/nvidia_inventory.py
 
 O inventário consulta novamente o sistema em cada execução. A capacidade instalada ou disponível pode mudar sem alterações ao software. Os dados reportados não comprovam compatibilidade de um motor, débito de cálculo, reservas ou quotas. Guardar os relatórios localmente e não publicar identificadores da máquina.
 
+Para ler um inventário v6 previamente guardado, sem pipe:
+
+```sh
+python scripts/hardware_summary.py --input "atual.json"
+```
+
 Para comparar dois inventários v6 previamente guardados e ler as diferenças no terminal:
 
 ```sh
@@ -104,7 +110,13 @@ cargo run --locked --offline -- check-reference 1 fixture-1 abcdef0123456789abcd
 
 Este exemplo valida apenas o formato de um identificador e digest fictícios; não verifica o conteúdo associado. O núcleo também aceita manifestos TSV, compara referências e produz descrições JSON.
 
-Para combinar essas descrições com um inventário guardado, consultar [relatório de metadados](docs/METADATA.md). Estão disponíveis exportações JSON, HTML e ZIP, com instruções próprias para a redireção de ficheiros em Windows e Linux. Para um ZIP de metadados próprio, usar `python scripts/package_verify.py metadata relatorio.zip`, substituindo o nome pelo ficheiro guardado.
+Para combinar uma descrição `describe-pair` guardada com um inventário guardado, sem pipe:
+
+```sh
+python scripts/metadata_report.py --input "descricoes-a2.json" --inventory "atual.json"
+```
+
+Consultar [relatório de metadados](docs/METADATA.md). Estão disponíveis exportações JSON, HTML e ZIP, com instruções próprias para a redireção de ficheiros em Windows e Linux. Para um ZIP de metadados próprio, usar `python scripts/package_verify.py metadata relatorio.zip`, substituindo o nome pelo ficheiro guardado.
 
 ## Arquitetura e recursos
 

@@ -1,9 +1,11 @@
 """Provas do consumidor local, com inventários sintéticos sem acesso a hardware."""
 import copy
 import json
+import os
 from pathlib import Path
 import subprocess
 import sys
+import tempfile
 import unittest
 from unittest.mock import patch
 
@@ -287,6 +289,49 @@ class HardwareSummaryTests(unittest.TestCase):
             else:
                 self.assertEqual(result.stdout, b'')
                 self.assertTrue(result.stderr)
+
+    def test_saved_input_matches_stdin_without_waiting_for_eof(self):
+        payload = json.dumps(fixture()).encode('utf-8')
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / 'inventário local.json'
+            path.write_bytes(payload + b' ' * (MAX_INPUT - len(payload)))
+            reader, writer = os.pipe()
+            try:
+                result = subprocess.run(
+                    [sys.executable, '-m', 'scripts.hardware_summary', '--input', str(path)],
+                    cwd=Path(__file__).resolve().parents[1], stdin=reader,
+                    capture_output=True, timeout=15,
+                )
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual(result.stdout, render(fixture()).encode('utf-8'))
+                self.assertEqual(result.stderr, b'')
+            finally:
+                os.close(writer)
+                os.close(reader)
+
+    def test_saved_input_rejects_bad_files_without_output(self):
+        root = Path(__file__).resolve().parents[1]
+        with tempfile.TemporaryDirectory() as directory:
+            folder = Path(directory)
+            path = folder / 'inventário privado.json'
+            for payload, code in ((None, 1), (b'{}', 2),
+                                  (b' ' * (MAX_INPUT + 1), 2)):
+                with self.subTest(code=code, size=len(payload) if payload else None):
+                    if payload is not None:
+                        path.write_bytes(payload)
+                    result = subprocess.run(
+                        [sys.executable, '-m', 'scripts.hardware_summary', '--input', str(path)],
+                        cwd=root, input=b'{}', capture_output=True, timeout=15,
+                    )
+                    self.assertEqual(result.returncode, code, result.stderr)
+                    self.assertEqual(result.stdout, b'')
+                    self.assertNotIn(str(path).encode('utf-8'), result.stderr)
+            result = subprocess.run(
+                [sys.executable, '-m', 'scripts.hardware_summary', '--input', str(folder)],
+                cwd=root, input=b'{}', capture_output=True, timeout=15,
+            )
+            self.assertEqual(result.returncode, 2, result.stderr)
+            self.assertEqual(result.stdout, b'')
 
 
 if __name__ == '__main__':

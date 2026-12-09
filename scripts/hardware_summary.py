@@ -1,14 +1,15 @@
 """Apresenta metadados do inventário v6, sem recolher novas observações."""
 import argparse
 import json
+from pathlib import Path
 import sys
 
 if __package__:
     from .cli_exit import exit_cli, report_error, write_output
-    from .local_input import read_bounded
+    from .local_input import read_bounded, read_regular_file
 else:
     from cli_exit import exit_cli, report_error, write_output
-    from local_input import read_bounded
+    from local_input import read_bounded, read_regular_file
 
 MAX_INPUT = 1_048_576
 MAX_UINT64 = (1 << 64) - 1
@@ -176,9 +177,14 @@ def parse_report(payload):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.parse_args()
+    parser.add_argument('--input', type=Path, metavar='FICHEIRO',
+                        help='inventário v6 guardado; não consultar stdin')
+    args = parser.parse_args()
     try:
-        report = parse_report(read_bounded(sys.stdin.buffer, MAX_INPUT))
+        # Ambos os transportes aplicam o mesmo limite e validador.
+        payload = (read_regular_file(args.input, MAX_INPUT) if args.input is not None
+                   else read_bounded(sys.stdin.buffer, MAX_INPUT))
+        report = parse_report(payload)
     except ValueError:
         return report_error('Inventário inválido ou incoerente.', 2)
     except OSError:
