@@ -1,6 +1,7 @@
 """Provas do fluxo consolidado, com metadados fictícios e sem hardware real."""
 import copy
 import json
+import os
 from pathlib import Path
 import subprocess
 import sys
@@ -184,6 +185,75 @@ class MetadataReportTests(unittest.TestCase):
         )
         self.assertEqual(result.returncode, 2)
         self.assertEqual(result.stdout, b'')
+
+    def test_saved_input_matches_all_formats_without_waiting_for_eof(self):
+        data = fixture()
+        envelope = encode(data)
+        inventory = encode(data.pop('inventory'))
+        pair = encode(data)
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source = root / 'descrição local.json'
+            snapshot = root / 'inventário local.json'
+            snapshot.write_bytes(inventory)
+            for payload, extra in ((envelope, []),
+                                   (pair, ['--inventory', str(snapshot)])):
+                # O limite combinado exato continua válido no transporte por ficheiro.
+                remaining = metadata_report.MAX_INPUT - len(payload)
+                if extra:
+                    remaining -= len(inventory)
+                source.write_bytes(payload + b' ' * remaining)
+                for output_format in ('json', 'html', 'zip'):
+                    with self.subTest(split=bool(extra), format=output_format):
+                        reader, writer = os.pipe()
+                        try:
+                            result = subprocess.run(
+                                [sys.executable, '-m', 'scripts.metadata_report',
+                                 '--input', str(source), *extra, '--format', output_format],
+                                cwd=ROOT, stdin=reader, capture_output=True, timeout=15,
+                            )
+                            self.assertEqual(result.returncode, 0, result.stderr)
+                            self.assertEqual(result.stdout, metadata_report.parse_report(
+                                envelope, output_format=output_format))
+                            self.assertEqual(result.stderr, b'')
+                        finally:
+                            os.close(writer)
+                            os.close(reader)
+
+    def test_saved_input_rejects_ambiguous_invalid_or_excess_documents(self):
+        data = fixture()
+        envelope = encode(data)
+        inventory = encode(data.pop('inventory'))
+        pair = encode(data)
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source = root / 'descrição privada.json'
+            snapshot = root / 'inventário privado.json'
+            snapshot.write_bytes(inventory)
+            for payload, extra, code in (
+                    (None, [], 1), (b'{}', [], 2),
+                    (b' ' * (metadata_report.MAX_INPUT + 1), [], 2),
+                    (envelope, ['--inventory', str(snapshot)], 2),
+                    (pair + b' ' * (metadata_report.MAX_INPUT - len(pair) - len(inventory) + 1),
+                     ['--inventory', str(snapshot)], 2),
+                    (pair, ['--inventory', str(root / 'missing.json')], 1)):
+                with self.subTest(code=code, split=bool(extra)):
+                    if payload is not None:
+                        source.write_bytes(payload)
+                    result = subprocess.run(
+                        [sys.executable, '-m', 'scripts.metadata_report',
+                         '--input', str(source), *extra, '--format', 'zip'],
+                        cwd=ROOT, input=envelope, capture_output=True, timeout=15,
+                    )
+                    self.assertEqual(result.returncode, code, result.stderr)
+                    self.assertEqual(result.stdout, b'')
+                    self.assertNotIn(str(root).encode('utf-8'), result.stderr)
+            result = subprocess.run(
+                [sys.executable, '-m', 'scripts.metadata_report', '--input', str(root)],
+                cwd=ROOT, input=envelope, capture_output=True, timeout=15,
+            )
+            self.assertEqual(result.returncode, 2, result.stderr)
+            self.assertEqual(result.stdout, b'')
 
 
 if __name__ == '__main__':
