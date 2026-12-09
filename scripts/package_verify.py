@@ -31,7 +31,7 @@ def verify_package(payload, kind):
             infos = archive.infolist()
             # A ordem e os nomes são fixos nos produtores. A comparação integral
             # rejeita duplicados, diretórios e membros que não pertencem ao formato.
-            if tuple(info.filename for info in infos) != MEMBERS[kind]:
+            if tuple(info.orig_filename for info in infos) != MEMBERS[kind]:
                 raise ValueError('Membros inesperados.')
             if any(info.compress_type != ZIP_STORED or info.flag_bits != 0
                    or info.compress_size != info.file_size
@@ -43,6 +43,8 @@ def verify_package(payload, kind):
             # Sem extração ou interpretação dos conteúdos. ZipFile verifica o CRC
             # durante a leitura; o manifesto deve corresponder exatamente aos bytes.
             contents = {info.filename: archive.read(info) for info in infos}
+            if any(len(contents[info.filename]) != info.file_size for info in infos):
+                raise ValueError('Tamanho de membro incoerente.')
             expected = ''.join(
                 f'{sha256(data).hexdigest()}  {name}\n'
                 for name, data in contents.items() if name != 'SHA256SUMS'
