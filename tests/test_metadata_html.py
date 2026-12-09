@@ -64,6 +64,7 @@ class MetadataHtmlTests(unittest.TestCase):
         self.assertEqual(len(dom.regions), 4)
         for region in dom.regions:
             self.assertIn(region['aria-labelledby'], dom.ids)
+            self.assertEqual(region['tabindex'], '-1')
         self.assertNotIn('script', dom.tags)
         self.assertNotIn('form', dom.tags)
         for entry in data['comparison']['entries']:

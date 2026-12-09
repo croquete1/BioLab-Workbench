@@ -67,6 +67,7 @@ class DemoPanelTests(unittest.TestCase):
                 # O título visível é o primeiro elemento da região e dá-lhe o nome.
                 expected = 'titulo-' + attrs['id']
                 self.assertEqual(attrs['aria-labelledby'], expected)
+                self.assertEqual(attrs['tabindex'], '-1')
                 self.assertEqual(panel.attributes[index + 1], ('h2', {'id': expected}))
 
     def test_skip_link_precedes_navigation_and_targets_focusable_main(self):
@@ -101,7 +102,7 @@ class DemoPanelTests(unittest.TestCase):
         path = Path(__file__).parent / 'fixtures' / 'panel-references-v1.json'
         expected = json.loads(path.read_text(encoding='utf-8'))
         self.assertEqual(demo_panel.fixture_references(), expected)
-        section = demo_panel.render_panel().split('<section id="referencias" aria-labelledby="titulo-referencias">', 1)[1]
+        section = demo_panel.render_panel().split('<section id="referencias" aria-labelledby="titulo-referencias" tabindex="-1">', 1)[1]
         section = section.split('</section>', 1)[0]
         self.assertIn(f"Referências: {expected['reference_count']}", section)
         rows = section.split('<tbody>', 1)[1].split('</tbody>', 1)[0].split('<tr>')[1:]
@@ -135,7 +136,7 @@ class DemoPanelTests(unittest.TestCase):
         path = Path(__file__).parent / 'fixtures' / 'panel-comparison-v1.json'
         expected = json.loads(path.read_text(encoding='utf-8'))
         self.assertEqual(demo_panel.fixture_comparison(), expected)
-        section = demo_panel.render_panel().split('<section id="comparacao" aria-labelledby="titulo-comparacao">', 1)[1]
+        section = demo_panel.render_panel().split('<section id="comparacao" aria-labelledby="titulo-comparacao" tabindex="-1">', 1)[1]
         section = section.split('</section>', 1)[0]
         cards = section.split('<article>')[1:]
         self.assertEqual(len(cards), len(expected['entries']))

@@ -157,8 +157,12 @@ def render_html(report):
             previous = display_value(key, item['previous'])
             current = display_value(key, item['current'])
             # Mesmo os rótulos e valores já validados são escapados na fronteira HTML.
+            # O nome acessível inclui a área: "Estado de leitura" repete-se.
+            # Manter o texto visível e a ordem das cinco colunas.
+            row_name = escape(label + ' — ' + title)
             rows.append(
-                '<tr><td>' + escape(title) + '</td><th scope="row">' + escape(label) +
+                '<tr><td>' + escape(title) + '</td><th scope="row" aria-label="' +
+                row_name + '">' + escape(label) +
                 '</th><td>' + escape(previous) + '</td><td>' + escape(current) +
                 '</td><td>' + escape(CHANGE_LABELS[state]) + '</td></tr>'
             )
@@ -173,7 +177,7 @@ def render_html(report):
 body {{ margin: 0; background: #f3f5f7; color: #172433; font: 1rem/1.6 system-ui, sans-serif; }}
 header, main, footer {{ max-width: 76rem; margin: auto; padding: 1rem; }}
 a {{ color: #154e78; }}
-:focus-visible {{ outline: 3px solid #154e78; outline-offset: 3px; }}
+:focus-visible, main:focus, section:focus {{ outline: 3px solid #154e78; outline-offset: 3px; }}
 nav ul {{ display: flex; flex-wrap: wrap; gap: .75rem 1.25rem; padding: 0; list-style: none; }}
 section {{ background: white; border: 1px solid #d5dce3; border-radius: .5rem; padding: 1rem; margin-bottom: 1rem; }}
 .notice {{ background: #fff8e9; border-left: .3rem solid #94600b; padding: 1rem; }}
@@ -198,7 +202,7 @@ Igualdade de campos não prova identidade física; diferença não prova altera�
 </ul></nav>
 </header>
 <main id="conteudo" tabindex="-1">
-<section id="comparacao" aria-labelledby="titulo-comparacao">
+<section id="comparacao" aria-labelledby="titulo-comparacao" tabindex="-1">
 <h2 id="titulo-comparacao">Valores anterior e atual</h2>
 <p>Campos comparados: {len(rows)}. Alterados: {counts['changed']} ·
 Inalterados: {counts['unchanged']} · Desconhecidos: {counts['unknown']}.</p>
@@ -210,7 +214,7 @@ deslocar a tabela horizontalmente.</p>
 <th scope="col">Anterior</th><th scope="col">Atual</th><th scope="col">Estado</th></tr></thead>
 <tbody>{''.join(rows)}</tbody></table></div>
 </section>
-<section id="limites" aria-labelledby="titulo-limites">
+<section id="limites" aria-labelledby="titulo-limites" tabindex="-1">
 <h2 id="titulo-limites">Limitações e proveniência</h2>
 <ul><li>Origem: dois inventários fornecidos pelo operador; autenticidade não verificada.</li>
 <li>Identidade da máquina, filesystem, dispositivos e capacidade de cálculo não verificadas.</li>

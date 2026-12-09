@@ -299,7 +299,13 @@ class HardwareCompareTests(unittest.TestCase):
         self.assertIn(b'<td>0 bytes</td><td>desconhecido</td>'
                       b'<td>compara\xc3\xa7\xc3\xa3o desconhecida</td>', actual)
         self.assertEqual(actual.count(b'<tr>'), 20)
-        self.assertEqual(actual.count(b'<th scope="row">'), 19)
+        self.assertEqual(actual.count(b'<th scope="row" aria-label="'), 19)
+        for _section, title, labels in hardware_compare.TEXT_SECTIONS:
+            for _key, label in labels:
+                name = (label + ' — ' + title).encode('utf-8')
+                self.assertIn(b'aria-label="' + name + b'"', actual)
+        self.assertIn(b'<section id="comparacao" aria-labelledby="titulo-comparacao" tabindex="-1">', actual)
+        self.assertIn(b'<section id="limites" aria-labelledby="titulo-limites" tabindex="-1">', actual)
         self.assertNotIn(b'private-', actual)
         self.assertNotIn(b'<script', actual)
         self.assertNotIn(b'<link', actual)

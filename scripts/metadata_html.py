@@ -40,7 +40,7 @@ def render_report(report):
 body {{ margin: 0; background: #f3f5f7; color: #172433; font: 1rem/1.6 system-ui, sans-serif; }}
 header, main, footer {{ max-width: 76rem; margin: auto; padding: 1rem; }}
 a {{ color: #154e78; }}
-:focus-visible {{ outline: 3px solid #154e78; outline-offset: 3px; }}
+:focus-visible, main:focus, section:focus {{ outline: 3px solid #154e78; outline-offset: 3px; }}
 nav ul {{ display: flex; flex-wrap: wrap; gap: .75rem 1.25rem; padding: 0; list-style: none; }}
 section {{ background: white; border: 1px solid #d5dce3; border-radius: .5rem; padding: 1rem; margin-bottom: 1rem; }}
 .notice {{ background: #fff8e9; border-left: .3rem solid #94600b; padding: 1rem; }}
@@ -69,14 +69,14 @@ validação clínica, revisão ou avaliação de capacidade de cálculo.</p>
 </ul></nav>
 </header>
 <main id="conteudo" tabindex="-1">
-<section id="referencias" aria-labelledby="titulo-referencias">
+<section id="referencias" aria-labelledby="titulo-referencias" tabindex="-1">
 <h2 id="titulo-referencias">Manifesto atual</h2>
 <p>Referências: {refs['reference_count']}. Conteúdo e revisão não verificados.</p>
 <table><caption>Referências declaradas, pela ordem do manifesto</caption>
 <thead><tr><th scope="col">Identificador</th><th scope="col">SHA-256 declarado</th></tr></thead>
 <tbody>{rows}</tbody></table>
 </section>
-<section id="comparacao" aria-labelledby="titulo-comparacao">
+<section id="comparacao" aria-labelledby="titulo-comparacao" tabindex="-1">
 <h2 id="titulo-comparacao">Comparação de manifestos</h2>
 <p>O lado atual coincide com as referências acima.</p>
 <p>Adicionadas: {comparison['added']} · Removidas: {comparison['removed']} ·
@@ -88,12 +88,12 @@ Alteradas: {comparison['changed']} · Inalteradas: {comparison['unchanged']}.</p
 <th scope="col">SHA-256 anterior</th><th scope="col">SHA-256 atual</th></tr></thead>
 <tbody>{changes}</tbody></table></div>
 </section>
-<section id="inventario" aria-labelledby="titulo-inventario">
+<section id="inventario" aria-labelledby="titulo-inventario" tabindex="-1">
 <h2 id="titulo-inventario">Inventário declarado</h2>
 <p>O relatório não recolhe novas observações nem confirma capacidade de cálculo.</p>
 <pre>{inventory}</pre>
 </section>
-<section id="limites" aria-labelledby="titulo-limites">
+<section id="limites" aria-labelledby="titulo-limites" tabindex="-1">
 <h2 id="titulo-limites">Limitações e proveniência</h2>
 <ul><li>Origem: envelope fornecido pelo operador; não certifica autenticidade.</li>
 <li>Formato de referências v1, comparação v1 e inventário v6.</li>
