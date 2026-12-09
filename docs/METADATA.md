@@ -104,6 +104,19 @@ O mesmo modo aceita o envelope completo em stdin ou `--input`, com o resumo no c
 
 A prova integral `tests/e2e_metadata.py` confronta também o fluxo com resumos e o executável Rust real: dois manifestos próprios de 256 referências disjuntas, ordem atual inversa, 512 diferenças, resumo produzido pela CLI Python e três formatos por ficheiro sem conservar inventário bruto. Compara os bytes com o percurso anterior, verifica o ZIP pela CLI existente e regista `A2_SUMMARY_MAX` (contagens, bytes e SHA-256). Rejeita ainda ausência de resposta dos produtores, descrição incompatível, tipo de inventário incorreto e contagem de registos malformada, nos três formatos. Executar no job Rust existente, após `cargo build --locked --offline`, com `python -m unittest discover -s tests -p e2e_metadata.py -v`. Esta é prova de integração de software sintético, não uma medição de desempenho, validação física ou científica.
 
+## Descritor de adaptador declarado (opcional)
+
+`--adapter FICHEIRO` acrescenta ao relatório a resposta guardada de `biolab-core describe-adapter 1` (ver CORE.md). O ficheiro é lido apenas pelo caminho indicado explicitamente e conta para o limite combinado de 1 MiB com a entrada principal e o inventário. O consumidor revalida o contrato integral: campos exatos, versão `MAJOR.MINOR.PATCH`, backend `cpu`/`cuda`/`rocm`/`sycl`, limites dos requisitos, coerência VRAM/backend, rede `none` e os quatro indicadores `artifact_verified`, `resources_reserved`, `execution_authorized` e `review_verified` obrigatoriamente `false`. Qualquer violação devolve código 2 sem relatório; ficheiro ausente devolve código 1.
+
+Com descritor, o JSON ganha o campo `adapter` (cópia validada) e o HTML uma secção "Adaptador declarado" com unidades explícitas; o ZIP contém as duas representações. Sem a opção, os bytes JSON/HTML/ZIP são idênticos aos anteriores. Os requisitos declarados **não são comparados** com o inventário: o relatório não emite veredicto de compatibilidade, não seleciona backend, não reserva recursos e não autoriza execução. Exemplo com fixtures sintéticas, em Linux:
+
+```sh
+target/debug/biolab-core describe-adapter 1 < tests/fixtures/adapter-descriptor-v1.tsv > adaptador.json
+python scripts/metadata_report.py --format html --adapter adaptador.json < entrada-a2.json > relatorio-a2.html
+```
+
+Confirmar código 0 em ambos os passos antes de consumir os ficheiros; remover os descartáveis no fim.
+
 ## Exportação HTML local
 
 O mesmo envelope validado também pode ser convertido num relatório HTML autónomo, sem servidor, JavaScript, recursos externos ou execução de tarefas:
