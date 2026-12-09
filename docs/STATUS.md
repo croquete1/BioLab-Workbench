@@ -76,6 +76,8 @@ A, B e C têm entregas preparatórias integradas. A comparação e as referênci
 
 ## Prioridade operacional — entregas maiores
 
+- #103 — Prova integral dos resumos A2: executável Rust real com 256 referências por manifesto e união de 512 diferenças, CLI de resumo, consumidor por ficheiro, três formatos e verificador ZIP. Dois testes E2E definidos, incluindo falhas de produtores e incompatibilidades (15 rejeições por SO previstas). Sem código de produção, dependências ou workflows novos. Base #102 `44bdbc2647797eb6bd3da2482365e1a513ae18ed`, CI pós-merge 48343422491 4/4 PASS; E2E local NOT_RUN por ausência de compilador. F02.1 aberta.
+
 - #101 — A2 a partir de resumos JSON v1 guardados: seleção explícita, validador comum da #100, equivalência JSON/HTML/ZIP, validação cruzada e limite combinado preservados. Quatro novos testes definidos, incluindo processos reais nos dois transportes e verificação do pacote. Sem novas consultas, eliminação de dados ou execução científica. Base #100 `5be8bb84322fa1f8f98c341eaaad4cf9a1f10039`, CI pós-merge 48342302230 4/4 PASS; suite integral local NOT_RUN. F02.1 aberta.
 
 - #99 — Comparação direta de resumos JSON v1 guardados, com seleção explícita de tipo, validação integral da projeção e equivalência JSON/texto/HTML face aos inventários v6; ambos os transportes mantidos. Cinco testes definidos (validação/mutações, equivalência e processos reais); sem novas consultas ou eliminação de dados. Base #98 `db2ab4768b8ba29b1ad2929db3091b72d49dbd3e`, CI pós-merge 48339185654 4/4 PASS. Suite integral local NOT_RUN; F02.1/F09.1 abertas.
