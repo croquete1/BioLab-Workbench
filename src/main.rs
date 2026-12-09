@@ -4,7 +4,7 @@
 use biolab_core::comparison::{
     compare_document, describe_document, describe_pair, ComparisonDetails, MAX_COMPARISON_BYTES,
 };
-use biolab_core::manifest::{parse_manifest, MAX_MANIFEST_BYTES};
+use biolab_core::manifest::{count_manifest, parse_manifest, MAX_MANIFEST_BYTES};
 use biolab_core::{EvidenceReference, SCHEMA_VERSION};
 use std::env;
 use std::ffi::OsString;
@@ -159,16 +159,17 @@ fn response(
         }
 
         let bytes = read_bounded(input, MAX_MANIFEST_BYTES)?;
-        let references =
-            parse_manifest(version, &bytes).map_err(|error| invalid(error.to_string()))?;
         if command == "describe-manifest" {
+            let references =
+                parse_manifest(version, &bytes).map_err(|error| invalid(error.to_string()))?;
             let mut output = String::new();
             append_manifest_json(&mut output, &references);
             return Ok(output);
         }
+        let count = count_manifest(version, &bytes).map_err(|error| invalid(error.to_string()))?;
         return Ok(format!(
             "{{\"schema_version\":1,\"format_valid\":true,\"reference_count\":{},\"content_verified\":false,\"review_verified\":false}}",
-            references.len()
+            count
         ));
     }
 

@@ -1,0 +1,187 @@
+"""Provas de integridade local com pacotes próprios, sem extração ou rede."""
+from hashlib import sha256
+from io import BytesIO
+from pathlib import Path
+import json
+import struct
+import subprocess
+import sys
+import tempfile
+import unittest
+import warnings
+from zipfile import ZIP_DEFLATED, ZipFile
+
+from scripts import demo_package, demo_panel, metadata_report, package_verify
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+def packages():
+    fixtures = ROOT / 'tests' / 'fixtures'
+    data = {
+        'schema_version': 1,
+        'references': json.loads((fixtures / 'a2-current-v1.json').read_text(encoding='utf-8')),
+        'comparison': json.loads((fixtures / 'panel-comparison-v1.json').read_text(encoding='utf-8')),
+        'inventory': demo_panel.fixture_inventory(),
+    }
+    return (
+        ('demo', demo_package.build_package()),
+        ('metadata', metadata_report.parse_report(json.dumps(data).encode('utf-8'), output_format='zip')),
+    )
+
+
+def members(payload):
+    with ZipFile(BytesIO(payload)) as archive:
+        return [(name, archive.read(name)) for name in archive.namelist()]
+
+
+def repack(entries, *, compressed=False):
+    output = BytesIO()
+    with ZipFile(output, 'w') as archive:
+        for name, data in entries:
+            if compressed:
+                archive.writestr(name, data, compress_type=ZIP_DEFLATED)
+            else:
+                archive.writestr(name, data)
+    return output.getvalue()
+
+
+class PackageVerifyTests(unittest.TestCase):
+    def test_accepts_both_real_packages_and_rejects_wrong_kind(self):
+        for kind, payload in packages():
+            with self.subTest(kind=kind):
+                package_verify.verify_package(payload, kind)
+                other = 'metadata' if kind == 'demo' else 'demo'
+                with self.assertRaises(ValueError):
+                    package_verify.verify_package(payload, other)
+
+    def test_rejects_incoherent_content_and_manifest_with_valid_crc(self):
+        for kind, payload in packages():
+            entries = members(payload)
+            for target in ('SHA256SUMS', entries[-1][0]):
+                changed = [(name, data + b'alterado' if name == target else data)
+                           for name, data in entries]
+                with self.subTest(kind=kind, target=target), self.assertRaises(ValueError):
+                    package_verify.verify_package(repack(changed), kind)
+
+    def test_recalculated_manifest_is_not_authentication(self):
+        for kind, payload in packages():
+            entries = members(payload)
+            updated = [(name, data + b'alterado' if name == entries[-1][0] else data)
+                       for name, data in entries]
+            checksums = ''.join(
+                f'{sha256(data).hexdigest()}  {name}\n'
+                for name, data in updated if name != 'SHA256SUMS'
+            ).encode('ascii')
+            rewritten = [(name, checksums if name == 'SHA256SUMS' else data)
+                         for name, data in updated]
+            # Coerência interna não prova que o conteúdo veio do produtor original.
+            package_verify.verify_package(repack(rewritten), kind)
+
+    def test_rejects_unexpected_members_duplicates_and_compression(self):
+        for kind, payload in packages():
+            entries = members(payload)
+            with warnings.catch_warnings():
+                warnings.filterwarnings('ignore', message='Duplicate name:.*',
+                                        category=UserWarning)
+                duplicate = repack(entries + [entries[0]])
+            for variant in (repack(entries[:-1]), duplicate,
+                            repack(entries + [('extra.txt', b'fixture')]),
+                            repack(list(reversed(entries))),
+                            repack(entries, compressed=True)):
+                with self.subTest(kind=kind, length=len(variant)), self.assertRaises(ValueError):
+                    package_verify.verify_package(variant, kind)
+
+    def test_rejects_crc_damage_truncation_and_size_limit(self):
+        for kind, payload in packages():
+            # Alterar um byte do conteúdo armazenado sem atualizar CRC ou SHA.
+            with ZipFile(BytesIO(payload)) as archive:
+                info = archive.infolist()[0]
+                offset = info.header_offset + 30 + len(info.filename.encode('ascii'))
+                self.assertEqual(info.extra, b'')
+            damaged = bytearray(payload)
+            damaged[offset] ^= 1
+            for variant in (bytes(damaged), payload[:-10], b'not a zip',
+                            b'x' * (package_verify.MAX_PACKAGE_BYTES + 1)):
+                with self.subTest(kind=kind, length=len(variant)), self.assertRaises(ValueError):
+                    package_verify.verify_package(variant, kind)
+
+    def test_rejects_local_headers_contradicting_central_directory(self):
+        for kind, payload in packages():
+            with ZipFile(BytesIO(payload)) as archive:
+                infos = archive.infolist()
+            for info in (infos[0], infos[-1]):
+                # Mudar apenas campos locais; conservar o índice central,
+                # os dados e o manifesto para isolar a causa da rejeição.
+                for field, position, fmt, value in (
+                        ('signature', 0, '<I', 0),
+                        ('version', 4, '<H', info.extract_version + 1),
+                        ('flags', 6, '<H', 8),
+                        ('method', 8, '<H', 8),
+                        ('crc', 14, '<I', info.CRC ^ 1),
+                        ('compressed', 18, '<I', info.compress_size + 1),
+                        ('size', 22, '<I', info.file_size + 1),
+                        ('name_length', 26, '<H', len(info.filename) + 1),
+                        ('extra_length', 28, '<H', 1),
+                        ('name', 30, '<B', ord('X'))):
+                    damaged = bytearray(payload)
+                    struct.pack_into(fmt, damaged, info.header_offset + position, value)
+                    with (self.subTest(kind=kind, member=info.filename, field=field),
+                          self.assertRaises(ValueError)):
+                        package_verify.verify_package(bytes(damaged), kind)
+
+    def test_accepts_maximum_metadata_union(self):
+        old = [{'identifier': f'old-{i:060}', 'sha256': 'a' * 64}
+               for i in range(256)]
+        current = [{'identifier': f'new-{i:060}', 'sha256': 'b' * 64}
+                   for i in range(256)]
+        entries = [
+            {'identifier': ref['identifier'], 'state': 'added',
+             'previous_sha256': None, 'current_sha256': ref['sha256']}
+            for ref in current
+        ] + [
+            {'identifier': ref['identifier'], 'state': 'removed',
+             'previous_sha256': ref['sha256'], 'current_sha256': None}
+            for ref in old
+        ]
+        references = demo_panel.fixture_references()
+        references.update(reference_count=256, references=current)
+        comparison = demo_panel.fixture_comparison()
+        comparison.update(added=256, removed=256, changed=0, unchanged=0, entries=entries)
+        data = {'schema_version': 1, 'references': references,
+                'comparison': comparison, 'inventory': demo_panel.fixture_inventory()}
+        payload = metadata_report.parse_report(json.dumps(data).encode('utf-8'), output_format='zip')
+        self.assertLessEqual(len(payload), package_verify.MAX_PACKAGE_BYTES)
+        package_verify.verify_package(payload, 'metadata')
+
+    def test_real_process_reports_success_or_failure_without_extraction(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            path = root / 'pacote — local.zip'
+            for kind, payload in packages():
+                path.write_bytes(payload)
+                for command in ([str(ROOT / 'scripts/package_verify.py')],
+                                ['-m', 'scripts.package_verify']):
+                    for target, code in ((path, 0), (root, 2), (root / 'missing', 1)):
+                        result = subprocess.run(
+                            [sys.executable, *command, kind, str(target)],
+                            cwd=ROOT, capture_output=True, timeout=15)
+                        self.assertEqual(result.returncode, code, result.stderr)
+                        if code == 0:
+                            self.assertIn(b'Checksums e membros coerentes', result.stdout)
+                            self.assertEqual(result.stderr, b'')
+                        else:
+                            self.assertEqual(result.stdout, b'')
+                    path.write_bytes(b'bad')
+                    invalid = subprocess.run(
+                        [sys.executable, *command, kind, str(path)],
+                        cwd=ROOT, capture_output=True, timeout=15)
+                    self.assertEqual(invalid.returncode, 2, invalid.stderr)
+                    self.assertEqual(invalid.stdout, b'')
+                    path.write_bytes(payload)
+                self.assertEqual(list(root.iterdir()), [path])
+                self.assertEqual(path.read_bytes(), payload)
+
+
+if __name__ == '__main__':
+    unittest.main()
