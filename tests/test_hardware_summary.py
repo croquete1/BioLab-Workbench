@@ -11,7 +11,7 @@ from unittest.mock import patch
 
 from scripts import hardware_compare, hardware_inventory
 
-from scripts.hardware_summary import MAX_INPUT, parse_report
+from scripts.hardware_summary import MAX_INPUT, parse_report, validate_summary
 
 
 def fixture():
@@ -395,6 +395,59 @@ class HardwareSummaryTests(unittest.TestCase):
                 )
                 self.assertEqual(result.returncode, 2, result.stderr)
                 self.assertEqual(result.stdout, b'')
+
+    def test_saved_summary_canonical_validation_preserves_observations(self):
+        for state in ('observed', 'partial', 'unavailable', 'unsupported', 'invalid'):
+            with self.subTest(state=state):
+                data = fixture()
+                data['graphics'] = {'status': state, 'devices': []}
+                if state == 'partial':
+                    data['graphics']['devices'] = fixture()['graphics']['devices']
+                projected = json.loads(parse_report(json.dumps(data).encode('utf-8'),
+                                                    output_format='json'))
+                self.assertEqual(validate_summary(projected), projected)
+                self.assertIsNot(validate_summary(projected), projected)
+
+    def test_saved_summary_rejects_noncanonical_types_and_unknown_fields(self):
+        good = json.loads(parse_report(json.dumps(fixture()).encode('utf-8'),
+                                       output_format='json'))
+        variants = [
+            (('schema_version',), True),
+            (('inventory_schema_version',), 6.0),
+            (('compute_capabilities_verified',), 0),
+            (('device_identity_verified',), True),
+            (('graphics', 'received_records'), 2.0),
+            (('graphics', 'received_records'), 1),
+            (('graphics', 'received_records'), None),
+            (('graphics', 'status'), 'unavailable'),
+            (('graphics', 'records', 0, 'vram_total_bytes'), 0),
+            (('graphics', 'records', 1, 'vram_total_bytes'), 1),
+            (('graphics', 'records', 0, 'name'), 'private-device'),
+            (('cpu', 'logical_count'), 8.0),
+            (('cpu', 'extra'), 'private-cpu'),
+            (('memory', 'available_bytes'), False),
+            (('storage', 'scope'), 'other'),
+            (('host',), 'private-host'),
+        ]
+        for path, value in variants:
+            data = copy.deepcopy(good)
+            section = data
+            for key in path[:-1]:
+                section = section[key]
+            section[path[-1]] = value
+            with self.subTest(path=path, value=value), self.assertRaises(ValueError):
+                validate_summary(data)
+        for key in good:
+            data = copy.deepcopy(good)
+            del data[key]
+            with self.subTest(missing=key), self.assertRaises(ValueError):
+                validate_summary(data)
+        # A igualdade booleana não pode contornar uma contagem de um registo.
+        data = copy.deepcopy(good)
+        data['graphics']['records'].pop()
+        data['graphics']['received_records'] = True
+        with self.assertRaises(ValueError):
+            validate_summary(data)
 
 
 if __name__ == '__main__':

@@ -7,7 +7,7 @@ import sys
 import tempfile
 import unittest
 
-from scripts import demo_panel, hardware_compare
+from scripts import demo_panel, hardware_compare, hardware_summary
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -344,6 +344,101 @@ class HardwareCompareTests(unittest.TestCase):
                 )
                 self.assertEqual(result.returncode, code, result.stderr)
                 self.assertEqual(result.stdout, b'')
+
+    def test_summary_comparison_matches_all_formats_and_transports(self):
+        data = envelope()
+        data['previous']['host'] = 'private-host'
+        data['current']['memory'].update(status='partial', available_bytes=None)
+        data['current']['storage'].update(used_bytes=90, available_bytes=0)
+        data['current']['graphics'] = {'status': 'unavailable', 'devices': []}
+        summaries = {'schema_version': 1}
+        for side in ('previous', 'current'):
+            summaries[side] = json.loads(hardware_summary.parse_report(
+                encode(data[side]), output_format='json'))
+        for fmt in ('json', 'text', 'html'):
+            with self.subTest(format=fmt):
+                expected = hardware_compare.parse_comparison(encode(data), output_format=fmt)
+                self.assertEqual(hardware_compare.parse_comparison(
+                    encode(summaries), output_format=fmt, input_kind='summary'), expected)
+                self.assertEqual(hardware_compare.parse_comparison(
+                    encode(summaries['previous']), current_payload=encode(summaries['current']),
+                    output_format=fmt, input_kind='summary'), expected)
+                self.assertNotIn(b'private-host', expected)
+
+    def test_summary_comparison_rejects_mixed_modes_and_mutations_on_both_sides(self):
+        raw = envelope()
+        good = {'schema_version': 1, **{
+            side: json.loads(hardware_summary.parse_report(encode(raw[side]), output_format='json'))
+            for side in ('previous', 'current')
+        }}
+        for data, mode in ((good, 'inventory'), (raw, 'summary'), (raw, 'unknown')):
+            with self.subTest(mode=mode), self.assertRaises(ValueError):
+                hardware_compare.parse_comparison(encode(data), input_kind=mode)
+        for side in ('previous', 'current'):
+            for change in ('mixed', 'count', 'verified', 'extra', 'missing', 'boolean'):
+                data = copy.deepcopy(good)
+                if change == 'mixed':
+                    data[side] = raw[side]
+                elif change == 'count':
+                    data[side]['graphics']['received_records'] = 1
+                elif change == 'verified':
+                    data[side]['device_identity_verified'] = True
+                elif change == 'extra':
+                    data[side]['graphics']['records'][0]['name'] = 'private-device'
+                elif change == 'missing':
+                    del data[side]['cpu']
+                else:
+                    data[side]['memory']['available_bytes'] = False
+                with self.subTest(side=side, change=change), self.assertRaises(ValueError):
+                    hardware_compare.parse_comparison(encode(data), input_kind='summary')
+        first, second = encode(good['previous']), encode(good['current'])
+        padded = second + b' ' * (hardware_compare.MAX_ENVELOPE - len(first) - len(second))
+        expected = hardware_compare.parse_comparison(encode(raw))
+        self.assertEqual(hardware_compare.parse_comparison(
+            first, current_payload=padded, input_kind='summary'), expected)
+        for invalid in (padded + b' ', b'{}', b'{"a":1,"a":2}', b'{"a":NaN}', b'\xff'):
+            with self.subTest(length=len(invalid)), self.assertRaises(ValueError):
+                hardware_compare.parse_comparison(first, current_payload=invalid,
+                                                  input_kind='summary')
+
+    def test_summary_process_accepts_produced_files_without_raw_inventory(self):
+        data = envelope()
+        data['current']['memory']['total_bytes'] = 32 * 1024 ** 3
+        command = [sys.executable, '-m', 'scripts.hardware_compare', '--input-kind', 'summary']
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            paths = [root / 'anterior — resumo.json', root / 'atual — resumo.json']
+            summaries = {'schema_version': 1}
+            for side, path in zip(('previous', 'current'), paths):
+                produced = subprocess.run(
+                    [sys.executable, '-m', 'scripts.hardware_summary', '--format', 'json'],
+                    cwd=ROOT, input=encode(data[side]), capture_output=True, timeout=15)
+                self.assertEqual(produced.returncode, 0, produced.stderr)
+                self.assertEqual(produced.stderr, b'')
+                path.write_bytes(produced.stdout)
+                summaries[side] = json.loads(produced.stdout)
+            files = ['--previous', str(paths[0]), '--current', str(paths[1])]
+            for fmt in ('json', 'text', 'html'):
+                expected = hardware_compare.parse_comparison(encode(data), output_format=fmt)
+                for args, payload in (([], encode(summaries)), (files, b'{}')):
+                    with self.subTest(format=fmt, args=args):
+                        result = subprocess.run(
+                            command + ['--format', fmt, *args], cwd=ROOT, input=payload,
+                            capture_output=True, timeout=15)
+                        self.assertEqual(result.returncode, 0, result.stderr)
+                        self.assertEqual(result.stdout, expected)
+                        self.assertEqual(result.stderr, b'')
+            for invalid, code in ((encode(data['current']), 2),
+                                  (b'{"host":"private-host"}', 2), (None, 1)):
+                if invalid is None:
+                    paths[1].unlink()
+                else:
+                    paths[1].write_bytes(invalid)
+                result = subprocess.run(command + files, cwd=ROOT, input=b'{}',
+                                        capture_output=True, timeout=15)
+                self.assertEqual(result.returncode, code, result.stderr)
+                self.assertEqual(result.stdout, b'')
+                self.assertNotIn(b'private-host', result.stderr)
 
 
 if __name__ == '__main__':

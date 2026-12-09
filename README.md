@@ -105,7 +105,13 @@ Para comparar dois inventários v6 previamente guardados e ler as diferenças no
 python scripts/hardware_compare.py --previous anterior.json --current atual.json --format text
 ```
 
-A opção `--format html` também permite produzir uma comparação visual offline dos dois inventários, com os mesmos estados e unidades, para abrir no navegador.
+A opção `--format html` também permite produzir uma comparação visual offline dos dois inventários, com os mesmos estados e unidades, para abrir no navegador. Se tiver guardado os dois resumos JSON v1 em vez dos inventários v6, usar `--input-kind summary`:
+
+```sh
+python scripts/hardware_compare.py --input-kind summary --previous resumo-anterior.json --current resumo-atual.json --format text
+```
+
+A comparação não exige conservar os inventários brutos neste modo. Não elimina ficheiros nem garante anonimização.
 
 Consultar [diagnóstico, limites e instruções para guardar e comparar inventários](docs/HARDWARE.md).
 
