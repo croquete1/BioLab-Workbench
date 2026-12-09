@@ -1,4 +1,5 @@
-"""Preserva o código de saída dos consumidores Python na fronteira do processo."""
+"""Preserva o contrato de saída das ferramentas Python na fronteira do processo."""
+import json
 import sys
 
 
@@ -10,6 +11,18 @@ def report_error(message, code):
     except OSError:
         return 1
     return code
+
+
+def write_inventory_json(inventory):
+    """Publicar o inventário completo em UTF-8/LF, independentemente do stream de texto."""
+    payload = (json.dumps(inventory, indent=2, sort_keys=True) + '\n').encode('utf-8')
+    try:
+        # Não depender do flush implícito do interpretador para comunicar sucesso.
+        sys.stdout.buffer.write(payload)
+        sys.stdout.buffer.flush()
+    except OSError:
+        return report_error('Falha de escrita.', 1)
+    return 0
 
 
 def exit_cli(code):

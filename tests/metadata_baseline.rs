@@ -113,9 +113,7 @@ fn metadata_baseline_manual() {
         report(
             rows,
             "describe_comparison",
-            measure(|| {
-                describe_comparison("1", black_box(previous), black_box(current)).unwrap()
-            }),
+            measure(|| describe_comparison("1", black_box(previous), black_box(current)).unwrap()),
         );
     }
 }

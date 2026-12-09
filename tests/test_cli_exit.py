@@ -11,33 +11,63 @@ from scripts import demo_panel
 ROOT = Path(__file__).resolve().parents[1]
 
 
+def producer_commands():
+    # Executar o main e a fronteira reais, mas substituir apenas a observação.
+    # Não consultar hardware nem iniciar nvidia-smi nestes testes de transporte.
+    for module, fixture in (
+            ('hardware_inventory', 'demo_panel.fixture_inventory()'),
+            ('nvidia_inventory', 'module.result("unavailable")')):
+        source = (f'from scripts import {module} as module, demo_panel; '
+                  f'module.inventory = lambda: {fixture}; '
+                  'module.exit_cli(module.main())')
+        yield module, ['-c', source]
+
+
 def commands():
     return (
-        ('hardware_summary.py', json.dumps(demo_panel.fixture_inventory()).encode('utf-8')),
-        ('demo_panel.py', b''),
+        ('hardware_summary', [str(ROOT / 'scripts/hardware_summary.py')],
+         json.dumps(demo_panel.fixture_inventory()).encode('utf-8')),
+        ('demo_panel', [str(ROOT / 'scripts/demo_panel.py')], b''),
+        *((name, args, b'') for name, args in producer_commands()),
     )
 
 
 class CliExitTests(unittest.TestCase):
-    def assert_write_failure(self, name, payload, output):
+    def assert_write_failure(self, args, payload, output):
         result = subprocess.run(
-            [sys.executable, str(ROOT / 'scripts' / name)],
+            [sys.executable, *args], cwd=ROOT,
             input=payload, stdout=output, stderr=subprocess.PIPE, timeout=15,
         )
         self.assertEqual(result.returncode, 1, result.stderr)
         self.assertIn(b'Falha de escrita.', result.stderr)
         self.assertNotIn(b'Exception ignored', result.stderr)
 
+    def test_producer_json_is_utf8_lf_independent_of_text_encoding(self):
+        for name, args in producer_commands():
+            expected = (demo_panel.fixture_inventory() if name == 'hardware_inventory'
+                        else {'schema_version': 1, 'source': 'nvidia-smi',
+                              'status': 'unavailable', 'devices': [],
+                              'compute_capabilities_verified': False})
+            with self.subTest(producer=name):
+                result = subprocess.run(
+                    [sys.executable, *args], cwd=ROOT, capture_output=True,
+                    env=dict(os.environ, PYTHONIOENCODING='utf-16'), timeout=15,
+                )
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual(result.stderr, b'')
+                self.assertEqual(result.stdout, (json.dumps(
+                    expected, indent=2, sort_keys=True) + '\n').encode('utf-8'))
+
     def test_real_process_with_no_pipe_reader(self):
-        for name, payload in commands():
+        for name, args, payload in commands():
             with self.subTest(script=name):
                 read_fd, write_fd = os.pipe()
                 os.close(read_fd)
                 with os.fdopen(write_fd, 'wb', buffering=0) as output:
-                    self.assert_write_failure(name, payload, output)
+                    self.assert_write_failure(args, payload, output)
 
     def test_real_process_with_both_streams_without_reader(self):
-        for name, payload in commands():
+        for name, args, payload in commands():
             with self.subTest(script=name):
                 out_read, out_write = os.pipe()
                 err_read, err_write = os.pipe()
@@ -46,7 +76,7 @@ class CliExitTests(unittest.TestCase):
                 with os.fdopen(out_write, 'wb', buffering=0) as output, \
                      os.fdopen(err_write, 'wb', buffering=0) as errors:
                     result = subprocess.run(
-                        [sys.executable, str(ROOT / 'scripts' / name)],
+                        [sys.executable, *args], cwd=ROOT,
                         input=payload, stdout=output, stderr=errors, timeout=15,
                     )
                 self.assertEqual(result.returncode, 1)
@@ -65,10 +95,10 @@ class CliExitTests(unittest.TestCase):
     @unittest.skipUnless(os.name == 'posix' and Path('/dev/full').exists(),
                          'destino /dev/full indisponível neste sistema')
     def test_real_process_with_full_destination(self):
-        for name, payload in commands():
+        for name, args, payload in commands():
             with self.subTest(script=name):
                 with open('/dev/full', 'wb', buffering=0) as output:
-                    self.assert_write_failure(name, payload, output)
+                    self.assert_write_failure(args, payload, output)
 
 
 if __name__ == '__main__':
