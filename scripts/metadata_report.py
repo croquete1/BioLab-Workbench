@@ -11,7 +11,7 @@ if __package__:
     from .local_input import read_bounded, read_regular_file
     from .metadata_html import render_report
     from .metadata_package import build_package
-    from .panel_contract import validate_comparison, validate_references
+    from .panel_contract import validate_adapter, validate_comparison, validate_references
 else:
     from cli_exit import exit_cli, report_error, write_output
     from hardware_summary import (MAX_INPUT, reject_constant, render_summary, summarize,
@@ -19,12 +19,15 @@ else:
     from local_input import read_bounded, read_regular_file
     from metadata_html import render_report
     from metadata_package import build_package
-    from panel_contract import validate_comparison, validate_references
+    from panel_contract import validate_adapter, validate_comparison, validate_references
 
 FIELDS = {'schema_version', 'references', 'comparison', 'inventory'}
+# Sentinela: distingue a opção --adapter omitida de um payload recebido,
+# incluindo JSON null, que tem de ser validado e rejeitado.
+NO_ADAPTER = object()
 
 
-def build_report(data, *, inventory_kind='inventory'):
+def build_report(data, *, inventory_kind='inventory', adapter=NO_ADAPTER):
     """Confrontar as descrições antes de publicar o relatório completo."""
     if (type(data) is not dict or data.keys() != FIELDS
             or type(data['schema_version']) is not int or data['schema_version'] != 1):
@@ -49,7 +52,7 @@ def build_report(data, *, inventory_kind='inventory'):
     else:
         raise ValueError('Tipo de inventário não suportado.')
     # Nunca republicar os campos não consumidos do inventário.
-    return {
+    report = {
         'schema_version': 1,
         'references': references,
         'comparison': comparison,
@@ -58,11 +61,19 @@ def build_report(data, *, inventory_kind='inventory'):
         'review_verified': False,
         'compute_capabilities_verified': False,
     }
+    # O descritor é opcional; sem ele o relatório mantém exatamente os campos anteriores.
+    # Os requisitos declarados nunca são confrontados com o inventário: não há
+    # veredicto de compatibilidade, seleção de backend nem autorização.
+    if adapter is not NO_ADAPTER:
+        validate_adapter(adapter)
+        report['adapter'] = adapter
+    return report
 
 
 def parse_report(payload, *, output_format='json', inventory_payload=None,
-                 inventory_kind='inventory'):
-    if len(payload) + (len(inventory_payload) if inventory_payload is not None else 0) > MAX_INPUT:
+                 inventory_kind='inventory', adapter_payload=None):
+    extra = sum(len(part) for part in (inventory_payload, adapter_payload) if part is not None)
+    if len(payload) + extra > MAX_INPUT:
         raise ValueError('Relatório demasiado extenso.')
     try:
         data = json.loads(payload.decode('utf-8'), object_pairs_hook=unique_object,
@@ -74,7 +85,10 @@ def parse_report(payload, *, output_format='json', inventory_payload=None,
             data['inventory'] = json.loads(inventory_payload.decode('utf-8'),
                                            object_pairs_hook=unique_object,
                                            parse_constant=reject_constant)
-        report = build_report(data, inventory_kind=inventory_kind)
+        adapter = (json.loads(adapter_payload.decode('utf-8'), object_pairs_hook=unique_object,
+                              parse_constant=reject_constant)
+                   if adapter_payload is not None else NO_ADAPTER)
+        report = build_report(data, inventory_kind=inventory_kind, adapter=adapter)
         if output_format == 'html':
             return render_report(report).encode('utf-8')
         if output_format not in ('json', 'zip'):
@@ -99,6 +113,8 @@ def main():
                         help='inventário ou resumo guardado; a entrada contém apenas describe-pair')
     parser.add_argument('--inventory-kind', choices=('inventory', 'summary'), default='inventory',
                         help='tipo do inventário fornecido (por defeito: v6 bruto)')
+    parser.add_argument('--adapter', type=Path, metavar='FICHEIRO',
+                        help='resposta guardada de describe-adapter 1 (opcional, declarativa)')
     args = parser.parse_args()
     try:
         # A opção explícita seleciona o transporte, nunca os dados recebidos.
@@ -108,8 +124,13 @@ def main():
             raise ValueError('Relatório demasiado extenso.')
         inventory = (read_regular_file(args.inventory, MAX_INPUT - len(payload))
                      if args.inventory is not None else None)
+        used = len(payload) + (len(inventory) if inventory is not None else 0)
+        if used > MAX_INPUT:
+            raise ValueError('Relatório demasiado extenso.')
+        adapter = (read_regular_file(args.adapter, MAX_INPUT - used)
+                   if args.adapter is not None else None)
         result = parse_report(payload, output_format=args.format, inventory_payload=inventory,
-                              inventory_kind=args.inventory_kind)
+                              inventory_kind=args.inventory_kind, adapter_payload=adapter)
     except ValueError:
         return report_error('Metadados inválidos ou incoerentes.', 2)
     except OSError:

@@ -8,6 +8,7 @@ from pathlib import Path
 import posixpath
 import re
 import subprocess
+import tempfile
 import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -99,6 +100,27 @@ def broken_links(source, text, tracked, anchors_of):
     return broken
 
 
+def contained_text(root, relative):
+    """Texto de um ficheiro regular dentro de `root`, ou None.
+
+    Recusa links simbólicos no próprio ficheiro e em qualquer diretório
+    intermédio, e confirma que a resolução física fica dentro da raiz: um
+    Markdown versionado como link simbólico não pode levar a ler fora do checkout.
+    """
+    base = Path(root).resolve()
+    path = base
+    for part in Path(relative).parts:
+        path = path / part
+        if path.is_symlink():
+            return None
+    resolved = path.resolve()
+    if resolved != base and base not in resolved.parents:
+        return None
+    if not resolved.is_file():
+        return None
+    return resolved.read_text(encoding='utf-8')
+
+
 def tracked_files():
     output = subprocess.run(['git', 'ls-files', '-z'], cwd=ROOT, check=True,
                             capture_output=True).stdout
@@ -113,17 +135,19 @@ class DocumentationLinkTests(unittest.TestCase):
         cache = {}
 
         def anchors_of(relative):
-            path = ROOT / relative
-            # Não seguir links simbólicos: as âncoras vêm só de ficheiros regulares da raiz.
-            if path.is_symlink() or not path.is_file():
-                return set()
+            # As âncoras vêm só de ficheiros regulares contidos na raiz.
             if relative not in cache:
-                cache[relative] = anchors(path.read_text(encoding='utf-8'))
+                text = contained_text(ROOT, relative)
+                cache[relative] = set() if text is None else anchors(text)
             return cache[relative]
 
         failures = []
         for relative in markdown:
-            text = (ROOT / relative).read_text(encoding='utf-8')
+            # A mesma restrição aplica-se aos documentos de origem (fail-closed).
+            text = contained_text(ROOT, relative)
+            if text is None:
+                failures.append(f'{relative}: link simbólico ou fora da raiz')
+                continue
             for target in broken_links(relative, text, tracked, anchors_of):
                 failures.append(f'{relative}: {target}')
         self.assertEqual(failures, [])
@@ -167,6 +191,56 @@ class DocumentationLinkTests(unittest.TestCase):
         self.assertTrue((ROOT / 'docs').is_dir())
         self.assertEqual(self.check(text, tracked),
                          ['nao-versionado.md', '../../fora.md', '/etc/x'])
+
+
+class ContainedReadTests(unittest.TestCase):
+    """Regressões com ficheiros temporários sintéticos; não leem Markdown real."""
+
+    def setUp(self):
+        self.temporary = tempfile.TemporaryDirectory(prefix='biolab-links-')
+        self.addCleanup(self.temporary.cleanup)
+        self.root = Path(self.temporary.name) / 'raiz'
+        self.outside = Path(self.temporary.name) / 'fora'
+        (self.root / 'docs').mkdir(parents=True)
+        self.outside.mkdir()
+        (self.root / 'docs' / 'normal.md').write_text('# Dentro', encoding='utf-8')
+        (self.outside / 'segredo.md').write_text('# Fora', encoding='utf-8')
+
+    def symlink(self, link, target, directory=False):
+        try:
+            link.symlink_to(target, target_is_directory=directory)
+        except (OSError, NotImplementedError) as error:
+            self.skipTest(f'links simbólicos indisponíveis: {error}')
+
+    def test_regular_file_inside_root_is_read(self):
+        self.assertEqual(contained_text(self.root, 'docs/normal.md'), '# Dentro')
+        self.assertIsNone(contained_text(self.root, 'docs/inexistente.md'))
+        self.assertIsNone(contained_text(self.root, 'docs'))
+
+    def test_file_symlink_outside_root_is_refused(self):
+        self.symlink(self.root / 'docs' / 'ligado.md', self.outside / 'segredo.md')
+        self.assertIsNone(contained_text(self.root, 'docs/ligado.md'))
+
+    def test_file_symlink_inside_root_is_also_refused(self):
+        self.symlink(self.root / 'docs' / 'interno.md', self.root / 'docs' / 'normal.md')
+        self.assertIsNone(contained_text(self.root, 'docs/interno.md'))
+
+    def test_intermediate_directory_symlink_is_refused(self):
+        self.symlink(self.root / 'atalho', self.outside, directory=True)
+        self.assertIsNone(contained_text(self.root, 'atalho/segredo.md'))
+
+    def test_windows_junction_to_outside_is_refused(self):
+        # Junctions não exigem privilégio no Windows e não são vistas como symlink
+        # por is_symlink(): a contenção da resolução física tem de as recusar.
+        try:
+            import _winapi
+        except ImportError:
+            self.skipTest('junctions só existem no Windows')
+        _winapi.CreateJunction(str(self.outside), str(self.root / 'junction'))
+        self.assertIsNone(contained_text(self.root, 'junction/segredo.md'))
+
+    def test_dot_dot_escape_is_refused(self):
+        self.assertIsNone(contained_text(self.root, '../fora/segredo.md'))
 
 
 if __name__ == '__main__':

@@ -24,10 +24,10 @@ Um incidente é qualquer evento que comprometa segurança, privacidade, direitos
 | Segredo ou dado pessoal exposto | Credencial, inventário bruto identificável ou dado clínico num commit, log ou artefacto | Reporte privado; não repetir o dado no relato |
 | Uso fora do âmbito | Pedido ou execução relacionada com agentes perigosos, dados clínicos ou tarefas de terceiros | Reporte privado |
 | Integridade da evidência | Resultado, pontuação, hash ou estado de CI fabricado ou alterado; critério marcado sem prova | Issue pública se não houver dados sensíveis; caso contrário, privado |
-
-Nenhum tipo de incidente exige divulgação pública: em caso de dúvida, usar o canal privado.
 | Direitos e licenças | Recurso de terceiros incluído sem licença ou autorização verificável | Issue pública sem copiar o recurso; reporte privado se envolver dados sensíveis, contratos ou contactos de terceiros |
 | Cadeia de fornecimento / CI | Ação, toolchain ou dependência adulterada; segredo de CI exposto | Reporte privado |
+
+Nenhum tipo de incidente exige divulgação pública: em caso de dúvida, usar o canal privado.
 
 Procedimento do mantenedor, sem prazos prometidos:
 1. **Conter:** parar a operação afetada, não executar mais nada no âmbito em causa e preservar a evidência necessária (SHA, comandos, logs sanitizados). Revogar e substituir credenciais expostas; a eliminação de um commit não anula a exposição.
@@ -39,4 +39,4 @@ Procedimento do mantenedor, sem prazos prometidos:
 O [uso permitido e as limitações](docs/USO.md) definem o âmbito a partir do qual se avalia o uso indevido. Este procedimento acrescenta passos de resposta; não substitui nem relaxa os gates de segurança, a revisão independente ou a aprovação humana já exigidos em AGENTS.md.
 
 ## Limites
-Esta política define o processo proposto. O canal privado do GitHub está ativo, mas não existe uma equipa de resposta dedicada, prazos garantidos nem auditoria de segurança do projeto. Não estabelece autorização para execução científica, divulgação de resultados ou testes fora do âmbito aprovado.
+Esta política define o processo proposto. O canal privado do GitHub estava ativo na consulta reportada de 2026-12-09 (ver acima), sem garantia de disponibilidade permanente; não existe uma equipa de resposta dedicada, prazos garantidos nem auditoria de segurança do projeto. Não estabelece autorização para execução científica, divulgação de resultados ou testes fora do âmbito aprovado.

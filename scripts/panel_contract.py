@@ -89,3 +89,38 @@ def validate_comparison(report):
     common = actual['changed'] + actual['unchanged']
     require(1 <= common + actual['removed'] <= MAX_REFERENCES)
     require(1 <= common + actual['added'] <= MAX_REFERENCES)
+
+
+# Descritor de adaptador v1: espelha os limites do contrato Rust (src/adapter.rs).
+# São limites de plausibilidade do formato, não quotas nem capacidade observada.
+BACKENDS = ('cpu', 'cuda', 'rocm', 'sycl')
+ADAPTER_FIELDS = {'schema_version', 'format_valid', 'adapter_id', 'adapter_version', 'backend',
+                  'requirements', 'network', 'artifact_sha256', 'artifact_verified',
+                  'resources_reserved', 'execution_authorized', 'review_verified'}
+REQUIREMENT_LIMITS = {'cpu_threads': (1, 1_024), 'memory_mib': (1, 1_048_576),
+                      'vram_mib': (0, 1_048_576), 'disk_mib': (0, 16_777_216),
+                      'timeout_s': (1, 604_800)}
+VERSION = re.compile(r'(0|[1-9][0-9]{0,5})\.(0|[1-9][0-9]{0,5})\.(0|[1-9][0-9]{0,5})')
+
+
+def validate_adapter(report):
+    """Confirmar a resposta de describe-adapter 1, sem conceder autorização."""
+    fields(report, ADAPTER_FIELDS)
+    require(type(report['schema_version']) is int and report['schema_version'] == 1)
+    require(report['format_valid'] is True)
+    # Os quatro indicadores são fixos no produtor: um true nunca é aceite.
+    for flag in ('artifact_verified', 'resources_reserved', 'execution_authorized',
+                 'review_verified'):
+        require(report[flag] is False)
+    identity(report['adapter_id'])
+    require(type(report['adapter_version']) is str
+            and VERSION.fullmatch(report['adapter_version']) is not None)
+    require(report['backend'] in BACKENDS)
+    require(report['network'] == 'none')
+    digest(report['artifact_sha256'])
+    requirements = report['requirements']
+    fields(requirements, set(REQUIREMENT_LIMITS))
+    for name, (minimum, maximum) in REQUIREMENT_LIMITS.items():
+        value = requirements[name]
+        require(type(value) is int and minimum <= value <= maximum)
+    require((report['backend'] == 'cpu') == (requirements['vram_mib'] == 0))

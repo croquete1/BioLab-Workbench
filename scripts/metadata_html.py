@@ -10,6 +10,36 @@ def digest(value):
     return 'Ausente no manifesto' if value is None else '<code>' + escape(value) + '</code>'
 
 
+BACKEND_LABELS = {'cpu': 'CPU', 'cuda': 'CUDA (NVIDIA)', 'rocm': 'ROCm/HIP (AMD)',
+                  'sycl': 'SYCL/oneAPI (Intel)'}
+REQUIREMENT_LABELS = (('cpu_threads', 'Threads de CPU', 'threads'),
+                      ('memory_mib', 'RAM', 'MiB'), ('vram_mib', 'VRAM por dispositivo', 'MiB'),
+                      ('disk_mib', 'Disco temporário', 'MiB'), ('timeout_s', 'Prazo', 's'))
+
+
+def adapter_section(adapter):
+    """Secção opcional; apresenta requisitos declarados sem os comparar com o inventário."""
+    requirements = ''.join(
+        '<tr><th scope="row">' + label + '</th><td>' + str(adapter['requirements'][key]) +
+        ' ' + unit + '</td></tr>'
+        for key, label, unit in REQUIREMENT_LABELS
+    )
+    return f"""<section id="adaptador" aria-labelledby="titulo-adaptador" tabindex="-1">
+<h2 id="titulo-adaptador">Adaptador declarado</h2>
+<p class="notice"><strong>Requisitos declarados, não confrontados.</strong>
+O relatório não compara estes valores com o inventário, não seleciona backend,
+não reserva recursos e não autoriza execução. O artefacto não foi verificado.</p>
+<p>Identificador <code>{escape(adapter['adapter_id'])}</code>, versão
+<code>{escape(adapter['adapter_version'])}</code>, backend {BACKEND_LABELS[adapter['backend']]},
+rede declarada: nenhuma.</p>
+<table><caption>Requisitos declarados pelo descritor</caption>
+<thead><tr><th scope="col">Recurso</th><th scope="col">Valor declarado</th></tr></thead>
+<tbody>{requirements}</tbody></table>
+<p>SHA-256 declarado do artefacto: {digest(adapter['artifact_sha256'])}</p>
+</section>
+"""
+
+
 def render_report(report):
     """Recebe exclusivamente o modelo produzido por metadata_report.build_report."""
     refs = report['references']
@@ -27,6 +57,12 @@ def render_report(report):
         for entry in comparison['entries']
     )
     inventory = escape(report['inventory_summary'])
+    # Sem descritor, o HTML mantém exatamente os bytes anteriores.
+    adapter = report.get('adapter')
+    adapter_nav = '<li><a href="#adaptador">Adaptador</a></li>' if adapter is not None else ''
+    adapter_html = adapter_section(adapter) if adapter is not None else ''
+    adapter_limit = ('<li>Descritor de adaptador v1: requisitos declarados, não verificados '
+                     'nem comparados com o inventário.</li>\n' if adapter is not None else '')
     # Uma tabela de comparação conserva a relação anterior/atual mesmo com
     # 512 identidades; a região scrollável tem nome e recebe foco por teclado.
     return f"""<!doctype html>
@@ -65,7 +101,7 @@ Nenhuma tarefa foi executada por este relatório. Não constitui prova científi
 validação clínica, revisão ou avaliação de capacidade de cálculo.</p>
 <nav aria-label="Secções do relatório"><ul>
 <li><a href="#referencias">Referências</a></li><li><a href="#comparacao">Comparação</a></li>
-<li><a href="#inventario">Inventário</a></li><li><a href="#limites">Limitações</a></li>
+<li><a href="#inventario">Inventário</a></li>{adapter_nav}<li><a href="#limites">Limitações</a></li>
 </ul></nav>
 </header>
 <main id="conteudo" tabindex="-1">
@@ -93,11 +129,11 @@ Alteradas: {comparison['changed']} · Inalteradas: {comparison['unchanged']}.</p
 <p>O relatório não recolhe novas observações nem confirma capacidade de cálculo.</p>
 <pre>{inventory}</pre>
 </section>
-<section id="limites" aria-labelledby="titulo-limites" tabindex="-1">
+{adapter_html}<section id="limites" aria-labelledby="titulo-limites" tabindex="-1">
 <h2 id="titulo-limites">Limitações e proveniência</h2>
 <ul><li>Origem: envelope fornecido pelo operador; não certifica autenticidade.</li>
 <li>Formato de referências v1, comparação v1 e inventário v6.</li>
-<li>Conteúdo não verificado; revisão não verificada; capacidade de cálculo não verificada.</li>
+{adapter_limit}<li>Conteúdo não verificado; revisão não verificada; capacidade de cálculo não verificada.</li>
 <li>Não apresenta resultados científicos, não autoriza operações nem determina quotas.</li>
 <li>Usar apenas metadados fictícios ou próprios autorizados, sem dados biológicos ou clínicos.</li></ul>
 </section>
