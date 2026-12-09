@@ -77,7 +77,32 @@ cargo test --release --locked --offline --test metadata_baseline -- --ignored --
 
 Registar o SHA, toolchain, hardware e condições da máquina, sem divulgar informação pessoal. A saída METADATA_BASELINE indica SO, arquitetura, debug_assertions, dimensão, operação, oito aquecimentos, 31 amostras de oito chamadas, mediana e p95 do lote em nanossegundos (dividir por oito para obter o tempo médio por chamada de cada lote). O relógio monotónico mede as chamadas e libertação do resultado, excluindo criação da fixture, validação prévia, ordenação dos tempos e I/O; black_box reduz elisão pelo compilador. Repetir em condições comparáveis e reportar variação, sem impor thresholds temporais no CI.
 
-`count_manifest` e `parse_manifest_len` são duas maneiras de obter a mesma contagem na versão atual; a comparação mede o custo de materialização adicional, não demonstra por si só o ganho histórico da #76. `compare_manifests` e `describe_comparison` têm saídas diferentes e são medidas separadas, não speedup equivalente. Uma comparação antes/depois de SHAs distintos exige o mesmo protocolo, fixture, compilador, perfil e máquina, com APIs equivalentes. Não mede alocações efetivas, memória de pico, energia, throughput científico ou desempenho frente ao Folding@home. Medição release ainda NOT_RUN; F02.1 continua aberta.
+`count_manifest` e `parse_manifest_len` são duas maneiras de obter a mesma contagem na versão atual; a comparação mede o custo de materialização adicional, não demonstra por si só o ganho histórico da #76. `compare_manifests` e `describe_comparison` têm saídas diferentes e são medidas separadas, não speedup equivalente. Uma comparação antes/depois de SHAs distintos exige o mesmo protocolo, fixture, compilador, perfil e máquina, com APIs equivalentes. Não mede alocações efetivas, memória de pico, energia, throughput científico ou desempenho frente ao Folding@home. Primeira medição release registada abaixo; F02.1 continua aberta.
+
+### Medições registadas — SHA `4d5fde1997b90829bf4fe7598d478a0eee65c457` (2026-12-09)
+
+Protocolo e comando acima, `--locked --offline`, Rust 1.100.1 (`20ddd0171 2026-11-25`), código de saída 0 em todas as execuções. Valores: mediana do lote de oito chamadas em nanossegundos (p95 entre parênteses). Duas execuções seguidas no Windows; uma em Linux.
+
+| Referências | Operação | Windows 11 x86_64, exec. 1 | Windows 11 x86_64, exec. 2 | Linux x86_64 (contentor) |
+|---|---|---|---|---|
+| 1 | count_manifest | 1 400 (1 500) | 1 400 (1 500) | 1 060 (1 117) |
+| 1 | parse_manifest_len | 2 500 (2 500) | 2 500 (2 700) | 1 368 (1 434) |
+| 1 | compare_manifests | 4 400 (4 600) | 4 300 (4 500) | 2 716 (2 881) |
+| 1 | describe_comparison | 6 400 (6 500) | 5 900 (6 200) | 3 162 (3 321) |
+| 64 | count_manifest | 89 400 (112 000) | 89 700 (103 800) | 78 531 (95 759) |
+| 64 | parse_manifest_len | 125 900 (127 800) | 125 100 (134 300) | 105 969 (123 719) |
+| 64 | compare_manifests | 222 900 (241 900) | 225 100 (235 400) | 181 732 (202 013) |
+| 64 | describe_comparison | 292 600 (342 000) | 295 400 (353 700) | 261 179 (317 344) |
+| 256 | count_manifest | 398 700 (405 800) | 397 900 (406 700) | 369 760 (402 373) |
+| 256 | parse_manifest_len | 549 000 (581 900) | 589 500 (974 600) | 494 046 (511 030) |
+| 256 | compare_manifests | 1 024 200 (1 035 000) | 1 038 100 (1 058 500) | 882 265 (900 748) |
+| 256 | describe_comparison | 1 745 600 (1 875 900) | 1 722 700 (2 589 200) | 1 219 019 (1 303 132) |
+
+- Windows: máquina de referência do proprietário, Windows 11 Pro 10.0.26200, MSVC, 22 CPUs lógicas e cerca de 32 GiB de RAM observados; configuração compatível com a referência adicional do roadmap, identidade do equipamento não verificada. A resolução do relógio aparenta ser de 100 ns (valores múltiplos de 100). Ausência de outras cargas não confirmada.
+- Linux: contentor de desenvolvimento partilhado, 4 CPUs e cerca de 15 GiB visíveis; não é uma máquina de referência e o hardware subjacente é desconhecido.
+- Entre as duas execuções Windows, as medianas diferem no máximo cerca de 8 % (describe_comparison, 1 referência; 7 % em parse_manifest_len, 256). Os p95 de 256 referências na segunda execução têm picos (+67 % e +38 %) que não alteram a mediana; atribuição a ruído do sistema não demonstrada.
+- `parse_manifest_len` custa cerca de 1,3× a 1,8× `count_manifest` nas três execuções; é o custo da materialização adicional na versão atual, não o ganho histórico da #76. Não comparar Windows e Linux como speedup: máquinas, SO e condições diferem.
+- Falta a máquina de configuração inicial (Ryzen 7 5800X/RTX 3070) e repetição em condições controladas. Não mede alocações, memória de pico ou energia.
 
 ## Validação
 Toolchain de desenvolvimento fixada em 1.100.1 (release estável de 2026-11-27, consultada na API oficial em 2026-12-08). Mantém-se `rust-version = "1.85"` em Cargo.toml, com build e testes nas versões 1.85.0, 1.85.1 e 1.100.1. Nenhuma crate de terceiros. O workflow conserva os quatro jobs obrigatórios; formatação e Clippy na versão de desenvolvimento, build e testes nas três versões em Windows/Ubuntu. A instalação das toolchains pode necessitar de rede; comandos Cargo locked/offline.
