@@ -30,9 +30,9 @@ Adiar significa ordem de avaliação, não eliminação: F05.2 (RDKit/DeepMol) e
 | Mol* (MIT) | F06 | **Prioridade documental** | Viewer obrigatório pelo roadmap. Condição: escolher uma distribuição concreta (pacote npm `molstar` com versão estável, não o workspace dev 6.0.0-dev.0) e rever os avisos do bundle. |
 | OpenMM (MIT/LGPL e componentes) | F07 | **Prioridade documental** | Motor validado e amplamente usado; o licenciamento misto exige identificar os componentes efetivamente ligados (apenas CPU, numa futura avaliação). |
 | AutoDock Vina (Apache-2.0) | F07 | **Adiar** | Útil para F07, mas não é preciso antes de F05/F06. Rever quando F07 abrir. |
-| GROMACS (LGPL-2.1) | F07 | **Adiar** | Sobrepõe-se ao OpenMM; avaliar só se o OpenMM não servir. |
+| GROMACS (LGPL-2.1) | F07 | **Adiar** | Adia-se só a ordem de avaliação; a F07.1 mantém a comparação OpenMM/GROMACS/Vina, sem pressupor equivalência entre motores. |
 | DeepMol (BSD-2-Clause) | F05 | **Adiar** | Arrasta um stack de ML pesado; RDKit cobre a análise descritiva inicial. |
-| ToolUniverse (Apache-2.0) | F03 | **Adiar, sem runtime integral** | SDK com dependências de rede e serviços externos. Para F03 basta, por agora, um cliente próprio das APIs públicas PubMed/Europe PMC. |
+| ToolUniverse (Apache-2.0) | F03 | **Adiar, sem runtime integral** | SDK com dependências de rede e serviços externos. Hipótese a validar na F03: um cliente próprio das APIs públicas PubMed/Europe PMC pode ser suficiente; não está comprovado. |
 | Biomni (Apache-2.0 código) | F08 | **Excluir por agora** | Runtime de agentes (LangChain) e recursos de dados com condições não comerciais ou proprietárias (license_info.md). Conflita com a regra de não executar código gerado por agentes. |
 | DrugClaw (Apache-2.0) | F01.3 | **Excluir como fork** | Ver ADR acima. |
 | MedGemma (código Apache-2.0; pesos com termos próprios) | F04 | **Excluir até verificação dos termos dos pesos** | A licença do código não cobre os pesos. Os termos primários e a VRAM necessária (8 GiB nas duas máquinas) têm de ser verificados antes de qualquer download. |
