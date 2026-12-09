@@ -17,6 +17,34 @@ A F13 prevê uma interface própria para componentes oficiais, quando a integra�
 
 A documentação BOINC não constitui autorização de adesão automática aos seus projetos. A disponibilidade pública de código não constitui autorização de uso de marcas, redistribuição de binários, recolha de dados ou operação de uma conta em nome de terceiros.
 
+## Fotografia de proveniência fixada — 2026-12-09
+
+Consulta pela API GitHub dos três repositórios oficiais. Os SHAs abaixo fixam os documentos examinados, **não releases escolhidas para instalação**. Não foram obtidos binários, dependências ou código para execução.
+
+| Componente | Commit observado | Versão declarada | Evidência primária |
+|---|---|---|---|
+| Folding@home backend | [7c4363ae7981ece320047e26200fc244442a91bf](https://github.com/FoldingAtHome/fah-client-bastet/tree/7c4363ae7981ece320047e26200fc244442a91bf) (master) | 8.5.7 no manifesto; não prova release | [package.json](https://github.com/FoldingAtHome/fah-client-bastet/blob/7c4363ae7981ece320047e26200fc244442a91bf/package.json), blob 761537d804c79b4de335d459e6d76b8e78d0873b; [LICENSE](https://github.com/FoldingAtHome/fah-client-bastet/blob/7c4363ae7981ece320047e26200fc244442a91bf/LICENSE), blob f288702d2fa16d3cdf0035b15a9fcbc552cd88e7 |
+| Folding@home Web Control | [c54888af2a261d79270a390f289a4972965cedb4](https://github.com/FoldingAtHome/fah-web-client-bastet/tree/c54888af2a261d79270a390f289a4972965cedb4) (main) | 8.5.7 no manifesto; não prova release | [package.json](https://github.com/FoldingAtHome/fah-web-client-bastet/blob/c54888af2a261d79270a390f289a4972965cedb4/package.json), blob d1ef5903ff2fa332222ecc7bbbc4dcd8acb53344; [LICENSE](https://github.com/FoldingAtHome/fah-web-client-bastet/blob/c54888af2a261d79270a390f289a4972965cedb4/LICENSE), blob f288702d2fa16d3cdf0035b15a9fcbc552cd88e7 |
+| BOINC | [353bb4245d65a97e95ea64dfd19da23eaa3f80c9](https://github.com/BOINC/boinc/tree/353bb4245d65a97e95ea64dfd19da23eaa3f80c9) (master) | 8.3.0, BOINC_PRERELEASE=1 | [version.h](https://github.com/BOINC/boinc/blob/353bb4245d65a97e95ea64dfd19da23eaa3f80c9/version.h), blob e9b3a903dff6288de5c97533dcb74e8be2c36c55; [README](https://github.com/BOINC/boinc/blob/353bb4245d65a97e95ea64dfd19da23eaa3f80c9/README.md), blob cfdc29712fca9ce3889ad5940f4b86729e3245d5; [COPYING](https://github.com/BOINC/boinc/blob/353bb4245d65a97e95ea64dfd19da23eaa3f80c9/COPYING), blob 94a9ed024d3859793618152ea559a168bbcbb5e2; [COPYING.LESSER](https://github.com/BOINC/boinc/blob/353bb4245d65a97e95ea64dfd19da23eaa3f80c9/COPYING.LESSER), blob cca7fc278f5c81ce23a2687208f0d63a6ea44009 |
+
+### Findings e consequências
+
+- Backend Folding@home: manifesto GPL-3.0-or-later e texto GPLv3. O [README fixado](https://github.com/FoldingAtHome/fah-client-bastet/blob/7c4363ae7981ece320047e26200fc244442a91bf/README.md) identifica cbang e frontend como partes do processo de build e indica que o serviço Linux pode iniciar automaticamente após instalação. Logo, instalação não deve ser tratada como operação passiva. Verificar os componentes e comportamento do instalador da futura release escolhida; nenhuma instalação agora.
+- Web Control: o manifesto não contém campo license; existe texto GPLv3 na raiz. Não inferir a cláusula «ou posterior» apenas por igualdade do ficheiro LICENSE. O manifesto declara cinco dependências diretas e cinco de desenvolvimento com intervalos de versão. Consulta ao caminho raiz package-lock.json devolveu 404; não demonstra ausência de outros lockfiles nem permite enumerar transitivos. Rever árvore, avisos e dependências da release selecionada.
+- O [changelog fixado do backend](https://github.com/FoldingAtHome/fah-client-bastet/blob/7c4363ae7981ece320047e26200fc244442a91bf/CHANGELOG.md) inclui correções de verificação de origem de pedidos de controlo. Isto evidencia uma fronteira de segurança em evolução, não uma API de terceiros estável. Não alterar origens permitidas nem relaxar autenticação para integrar o BioLab.
+- BOINC: README e cabeçalho [lib/gui_rpc_client.h](https://github.com/BOINC/boinc/blob/353bb4245d65a97e95ea64dfd19da23eaa3f80c9/lib/gui_rpc_client.h) (blob f4ce4c8e6e5ae55cd5c2340ee9f195acbe4499e3) declaram LGPL-3.0-or-later; os dois textos de licença são consistentes com essa declaração, não prova de licenciamento uniforme de todos os componentes. O [contrato GUI RPC](https://github.com/BOINC/boinc/wiki/GuiRpc), [protocolo](https://github.com/BOINC/boinc/wiki/GuiRpcProtocol) e [autenticação](https://github.com/BOINC/boinc/wiki/RpcAuth) são documentação pública mutável; rever compatibilidade e suporte na release selecionada. O commit observado é explicitamente pré-release; não propor como binário de produção.
+- Não selecionar release por «latest» global: BOINC publica tipos de release distintos (cliente, servidor, wrappers). A escolha deve partir da distribuição oficial do cliente em Windows/Linux e reconciliar os respetivos tags/SHAs, hashes/assinaturas publicados, componentes e direitos. A fotografia fixada não fornece essa correspondência.
+
+### Alternativas a avaliar, sem decisão
+
+| Modelo | Questão a resolver antes de aprovação |
+|---|---|
+| Gestão de cliente oficial instalado separadamente | Interface documentada, consentimento e capacidade efetiva de aplicar os limites; sem presumir direitos de redistribuição |
+| Distribuição de componentes oficiais num instalador BioLab | Proveniência, obrigações de licença e código-fonte, marcas, efeitos de instalação/atualização, consentimento e revisão jurídica/técnica aplicável |
+| Fork ou integração de código | Só se necessidade demonstrada e licenças compatíveis com o modelo pretendido; custo de divergência, dependências e manutenção auditados |
+
+Nenhum destes modelos está aprovado. Não incorporar dependências, copiar código dos clientes ou executar comandos de gestão externa durante esta auditoria.
+
 ## Matriz de decisão provisória
 
 | Candidata | Estado | Condição de retoma |
@@ -42,7 +70,8 @@ Não há prioridade de integração definitivamente escolhida. A interface de ge
 | Prova F13.1 | Estado |
 |---|---|
 | Fontes públicas e distinção entre plataforma/projeto | Levantamento inicial |
-| Releases e SHAs, licenças/avisos por artefacto e direitos de distribuição | NOT_RUN |
+| Fotografia de três commits e documentos de licença raiz | PARCIAL — SHAs e blobs registados; não são releases selecionadas |
+| Releases, licenças/avisos por artefacto, transitivos e direitos de distribuição | NOT_RUN |
 | Interfaces suportadas, termos completos e confirmação dos responsáveis | BLOCKED — confirmação necessária |
 | Âmbito científico, consentimento e capacidade de aplicar política | BLOCKED — revisão e aprovação aplicáveis |
 | Decisão por plataforma e revisão independente | BLOCKED — sem revisor elegível |
