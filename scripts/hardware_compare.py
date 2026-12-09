@@ -5,12 +5,12 @@ from pathlib import Path
 import sys
 
 if __package__:
-    from .cli_exit import exit_cli, report_error
+    from .cli_exit import exit_cli, report_error, write_output
     from .local_input import read_regular_file
     from .hardware_summary import (CPU_SOURCE_LABELS, MAX_INPUT, STATUS_LABELS,
                                       reject_constant, show, summarize, unique_object)
 else:
-    from cli_exit import exit_cli, report_error
+    from cli_exit import exit_cli, report_error, write_output
     from local_input import read_regular_file
     from hardware_summary import (CPU_SOURCE_LABELS, MAX_INPUT, STATUS_LABELS,
                                   reject_constant, show, summarize, unique_object)
@@ -193,12 +193,7 @@ def main():
         return report_error('Inventários inválidos ou incoerentes.', 2)
     except OSError:
         return report_error('Falha de leitura.', 1)
-    try:
-        sys.stdout.buffer.write(output)
-        sys.stdout.buffer.flush()
-    except OSError:
-        return report_error('Falha de escrita.', 1)
-    return 0
+    return write_output(output)
 
 
 if __name__ == '__main__':

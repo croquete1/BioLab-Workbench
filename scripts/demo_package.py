@@ -3,14 +3,13 @@ import argparse
 from hashlib import sha256
 from io import BytesIO
 from pathlib import Path
-import sys
 from zipfile import ZIP_STORED, ZipFile, ZipInfo
 
 if __package__:
-    from .cli_exit import exit_cli, report_error
+    from .cli_exit import exit_cli, report_error, write_output
     from .demo_panel import render_panel
 else:
-    from cli_exit import exit_cli, report_error
+    from cli_exit import exit_cli, report_error, write_output
     from demo_panel import render_panel
 
 
@@ -65,12 +64,7 @@ def main():
         return report_error('Fixture de demonstração inválida.', 2)
     except OSError:
         return report_error('Falha ao preparar o pacote.', 1)
-    try:
-        sys.stdout.buffer.write(package)
-        sys.stdout.buffer.flush()
-    except OSError:
-        return report_error('Falha de escrita.', 1)
-    return 0
+    return write_output(package)
 
 
 if __name__ == '__main__':
