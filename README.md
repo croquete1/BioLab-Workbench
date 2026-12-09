@@ -22,6 +22,7 @@ O projeto privilegia Windows e Linux, processamento local, componentes reutiliz�
 | Validação e comparação de manifestos | CLI Rust; contratos versionados |
 | Relatório local consolidado | JSON, HTML estático e pacote ZIP com hashes |
 | Demonstração offline | Painel HTML com dados fictícios e instruções |
+| Conferência de integridade ZIP | CLI local; checksums, não autenticidade |
 | Seleção automática de CPU/GPU e gestão de cargas | Planeada; não implementada |
 | Motores científicos, modelos e visualização molecular 3D | Planeados; não integrados |
 | Computação distribuída | Condicional a validação, revisão e consentimento |
@@ -58,7 +59,13 @@ Linux:
 python scripts/demo_package.py > biolab-demo.zip
 ```
 
-Confirmar código de saída 0 antes de extrair. Extrair o ZIP para uma pasta local e abrir `painel.html` no navegador. O computador de destino não precisa de Python nem de um servidor.
+Confirmar código de saída 0 após a geração. Antes de extrair, verificar a coerência interna do pacote próprio:
+
+```sh
+python scripts/package_verify.py demo biolab-demo.zip
+```
+
+Confirmar também o código 0 do verificador. Os checksums não comprovam autenticidade ou segurança de conteúdo. Extrair apenas pacotes de origem conhecida e autorizada para uma pasta local e abrir `painel.html` no navegador. O computador de destino não precisa de Python nem de um servidor.
 
 O pacote inclui o painel fictício, instruções, licença e hashes SHA-256. Não é uma release, uma simulação científica ou uma interface 3D. Ver [demonstração e verificação do pacote](docs/DEMO.md).
 
@@ -97,7 +104,7 @@ cargo run --locked --offline -- check-reference 1 fixture-1 abcdef0123456789abcd
 
 Este exemplo valida apenas o formato de um identificador e digest fictícios; não verifica o conteúdo associado. O núcleo também aceita manifestos TSV, compara referências e produz descrições JSON.
 
-Para combinar essas descrições com um inventário guardado, consultar [relatório de metadados](docs/METADATA.md). Estão disponíveis exportações JSON, HTML e ZIP, com instruções próprias para a redireção de ficheiros em Windows e Linux.
+Para combinar essas descrições com um inventário guardado, consultar [relatório de metadados](docs/METADATA.md). Estão disponíveis exportações JSON, HTML e ZIP, com instruções próprias para a redireção de ficheiros em Windows e Linux. Para um ZIP de metadados próprio, usar `python scripts/package_verify.py metadata relatorio.zip`, substituindo o nome pelo ficheiro guardado.
 
 ## Arquitetura e recursos
 
