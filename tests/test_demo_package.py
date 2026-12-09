@@ -1,6 +1,6 @@
 """Provas de distribuição local da demonstração estática, sem rede."""
 from hashlib import sha256
-from io import BytesIO
+from io import BytesIO, StringIO
 from pathlib import Path
 import subprocess
 import sys
@@ -74,9 +74,11 @@ class DemoPackageTests(unittest.TestCase):
                                if error else patch.object(demo_package, target,
                                                           Path(directory) / 'missing'))
                 with replacement, patch.object(sys, 'argv', ['demo_package.py']), \
-                     patch.object(sys, 'stdout') as output, patch.object(sys, 'stderr'):
+                     patch.object(sys, 'stdout') as output, \
+                     patch.object(sys, 'stderr', StringIO()) as errors:
                     self.assertEqual(demo_package.main(), expected)
                     output.buffer.write.assert_not_called()
+                    self.assertTrue(errors.getvalue().strip())
 
     def test_real_process_rejects_unknown_argument(self):
         result = subprocess.run(

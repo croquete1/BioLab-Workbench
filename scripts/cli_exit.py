@@ -3,12 +3,31 @@ import json
 import sys
 
 
+def write_complete(stream, payload):
+    """Confirmar a contagem e o flush de bytes ou caracteres, sem repetir."""
+    # FileIO pode devolver uma contagem parcial ou None sem exceção.
+    # TextIOWrapper também pode ocultar esse retorno em modo não bloqueante.
+    if stream.write(payload) != len(payload):
+        raise OSError('Escrita incompleta.')
+    stream.flush()
+
+
 def report_error(message, code):
-    """Emitir um diagnóstico operacional; se o transporte falhar, devolver 1."""
+    """Emitir diagnóstico completo; em processo real, usar UTF-8/LF."""
     try:
-        # Confirmar a entrega ao stream antes de devolver o código de validação.
-        print(message, file=sys.stderr, flush=True)
-    except OSError:
+        # A fronteira real usa bytes para não perder a contagem subjacente.
+        # Chamadas de biblioteca podem redirecionar stderr para StringIO,
+        # sem interface binária; nesse caso confirmar a contagem de caracteres.
+        errors = sys.stderr
+        if errors is None:
+            return 1
+        line = message + '\n'
+        binary = getattr(errors, 'buffer', None)
+        if binary is None:
+            write_complete(errors, line)
+        else:
+            write_complete(binary, line.encode('utf-8'))
+    except (OSError, UnicodeError):
         return 1
     return code
 
@@ -22,12 +41,7 @@ def write_inventory_json(inventory):
 def write_output(payload):
     """Publicar bytes completos; uma escrita curta não constitui sucesso."""
     try:
-        # FileIO (por exemplo Python -u) pode devolver uma contagem parcial
-        # ou None sem exceção. Não repetir nem aguardar um pipe sem capacidade.
-        stream = sys.stdout.buffer
-        if stream.write(payload) != len(payload):
-            raise OSError('Escrita incompleta.')
-        stream.flush()
+        write_complete(sys.stdout.buffer, payload)
     except OSError:
         return report_error('Falha de escrita.', 1)
     return 0
