@@ -91,6 +91,14 @@ Para ler um inventário v6 previamente guardado, sem pipe:
 python scripts/hardware_summary.py --input "atual.json"
 ```
 
+Para obter um resumo JSON estruturado, sem nomes de dispositivos ou endereços PCI:
+
+```sh
+python scripts/hardware_summary.py --input "atual.json" --format json
+```
+
+Os valores de recursos continuam a ser observações declaradas; não constituem prova de identidade, capacidade de cálculo ou anonimização completa.
+
 Para comparar dois inventários v6 previamente guardados e ler as diferenças no terminal:
 
 ```sh

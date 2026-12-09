@@ -333,6 +333,69 @@ class HardwareSummaryTests(unittest.TestCase):
             self.assertEqual(result.returncode, 2, result.stderr)
             self.assertEqual(result.stdout, b'')
 
+    def test_json_projection_whitelists_fields_and_preserves_units(self):
+        data = fixture()
+        data['host'] = 'private-host'
+        data['cpu']['extra'] = 'private-cpu'
+        data['storage']['path'] = 'private-path'
+        data['graphics']['devices'][0]['name'] = 'private-device'
+        data['graphics']['devices'][0]['pci_address'] = 'private-pci'
+        payload = json.dumps(data).encode('utf-8')
+        output = parse_report(payload, output_format='json')
+        self.assertNotIn('private-', output)
+        self.assertEqual(json.loads(output), {
+            'schema_version': 1, 'inventory_schema_version': 6,
+            'compute_capabilities_verified': False, 'device_identity_verified': False,
+            'cpu': fixture()['cpu'], 'cpu_topology': fixture()['cpu_topology'],
+            'memory': fixture()['memory'], 'storage': fixture()['storage'],
+            'graphics': {'status': 'partial', 'received_records': 2,
+                         'records': fixture()['graphics']['devices']},
+        })
+        self.assertEqual(parse_report(payload), render(fixture()))
+
+    def test_json_projection_distinguishes_zero_unknown_and_empty(self):
+        for state, expected in (('observed', 0), ('unavailable', None),
+                                ('partial', 0), ('unsupported', None)):
+            with self.subTest(state=state):
+                data = fixture()
+                data['graphics'] = {'status': state, 'devices': []}
+                data['memory'].update(status='partial', available_bytes=None)
+                result = json.loads(parse_report(json.dumps(data).encode('utf-8'),
+                                                 output_format='json'))
+                self.assertIsNone(result['memory']['available_bytes'])
+                self.assertEqual(result['graphics']['received_records'], expected)
+                self.assertEqual(result['graphics']['records'], [])
+
+    def test_json_process_matches_saved_input_and_rejects_invalid_data(self):
+        data = fixture()
+        payload = json.dumps(data).encode('utf-8')
+        expected = parse_report(payload, output_format='json').encode('utf-8')
+        root = Path(__file__).resolve().parents[1]
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / 'inventário local.json'
+            path.write_bytes(payload)
+            for args, supplied in (([], payload), (['--input', str(path)], b'{}')):
+                with self.subTest(args=args):
+                    result = subprocess.run(
+                        [sys.executable, '-m', 'scripts.hardware_summary',
+                         '--format', 'json', *args], cwd=root,
+                        input=supplied, capture_output=True, timeout=15,
+                    )
+                    self.assertEqual(result.returncode, 0, result.stderr)
+                    self.assertEqual(result.stdout, expected)
+                    self.assertEqual(result.stderr, b'')
+            data['graphics']['devices'][1]['vram_total_bytes'] = 1
+            invalid = json.dumps(data).encode('utf-8')
+            path.write_bytes(invalid)
+            for args, supplied in (([], invalid), (['--input', str(path)], payload)):
+                result = subprocess.run(
+                    [sys.executable, '-m', 'scripts.hardware_summary',
+                     '--format', 'json', *args], cwd=root,
+                    input=supplied, capture_output=True, timeout=15,
+                )
+                self.assertEqual(result.returncode, 2, result.stderr)
+                self.assertEqual(result.stdout, b'')
+
 
 if __name__ == '__main__':
     unittest.main()
