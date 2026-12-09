@@ -3,6 +3,7 @@ from hashlib import sha256
 from io import BytesIO
 from pathlib import Path
 import json
+import struct
 import subprocess
 import sys
 import tempfile
@@ -104,6 +105,54 @@ class PackageVerifyTests(unittest.TestCase):
                             b'x' * (package_verify.MAX_PACKAGE_BYTES + 1)):
                 with self.subTest(kind=kind, length=len(variant)), self.assertRaises(ValueError):
                     package_verify.verify_package(variant, kind)
+
+    def test_rejects_local_headers_contradicting_central_directory(self):
+        for kind, payload in packages():
+            with ZipFile(BytesIO(payload)) as archive:
+                infos = archive.infolist()
+            for info in (infos[0], infos[-1]):
+                # Mudar apenas campos locais; conservar o índice central,
+                # os dados e o manifesto para isolar a causa da rejeição.
+                for field, position, fmt, value in (
+                        ('signature', 0, '<I', 0),
+                        ('version', 4, '<H', info.extract_version + 1),
+                        ('flags', 6, '<H', 8),
+                        ('method', 8, '<H', 8),
+                        ('crc', 14, '<I', info.CRC ^ 1),
+                        ('compressed', 18, '<I', info.compress_size + 1),
+                        ('size', 22, '<I', info.file_size + 1),
+                        ('name_length', 26, '<H', len(info.filename) + 1),
+                        ('extra_length', 28, '<H', 1),
+                        ('name', 30, '<B', ord('X'))):
+                    damaged = bytearray(payload)
+                    struct.pack_into(fmt, damaged, info.header_offset + position, value)
+                    with (self.subTest(kind=kind, member=info.filename, field=field),
+                          self.assertRaises(ValueError)):
+                        package_verify.verify_package(bytes(damaged), kind)
+
+    def test_accepts_maximum_metadata_union(self):
+        old = [{'identifier': f'old-{i:060}', 'sha256': 'a' * 64}
+               for i in range(256)]
+        current = [{'identifier': f'new-{i:060}', 'sha256': 'b' * 64}
+                   for i in range(256)]
+        entries = [
+            {'identifier': ref['identifier'], 'state': 'added',
+             'previous_sha256': None, 'current_sha256': ref['sha256']}
+            for ref in current
+        ] + [
+            {'identifier': ref['identifier'], 'state': 'removed',
+             'previous_sha256': ref['sha256'], 'current_sha256': None}
+            for ref in old
+        ]
+        references = demo_panel.fixture_references()
+        references.update(reference_count=256, references=current)
+        comparison = demo_panel.fixture_comparison()
+        comparison.update(added=256, removed=256, changed=0, unchanged=0, entries=entries)
+        data = {'schema_version': 1, 'references': references,
+                'comparison': comparison, 'inventory': demo_panel.fixture_inventory()}
+        payload = metadata_report.parse_report(json.dumps(data).encode('utf-8'), output_format='zip')
+        self.assertLessEqual(len(payload), package_verify.MAX_PACKAGE_BYTES)
+        package_verify.verify_package(payload, 'metadata')
 
     def test_real_process_reports_success_or_failure_without_extraction(self):
         with tempfile.TemporaryDirectory() as directory:

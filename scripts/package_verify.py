@@ -22,6 +22,33 @@ MEMBERS = {
 }
 
 
+def verify_local_headers(payload, infos, directory_start):
+    """Confrontar os cabeçalhos locais antes de confiar nas leituras do índice central."""
+    # Os produtores escrevem membros contíguos, sem descritores de dados, ZIP64
+    # ou campos extra locais. Os limites de 1 MiB dispensam essas extensões.
+    offset = 0
+    for info in infos:
+        if info.header_offset != offset or offset + 30 > directory_start:
+            raise ValueError('Posição de membro incoerente.')
+        (signature, version, flags, method, _time, _date, crc,
+         compressed, size, name_length, extra_length) = struct.unpack_from(
+            '<4s5H3I2H', payload, offset)
+        name = info.orig_filename.encode('ascii')
+        if (signature != b'PK\x03\x04' or version != info.extract_version
+                or flags != info.flag_bits or method != info.compress_type
+                or crc != info.CRC or compressed != info.compress_size
+                or size != info.file_size or name_length != len(name)
+                or extra_length != 0):
+            raise ValueError('Cabeçalho local incoerente.')
+        name_start = offset + 30
+        data_start = name_start + name_length
+        offset = data_start + compressed
+        if offset > directory_start or payload[name_start:data_start] != name:
+            raise ValueError('Nome ou limite físico de membro incoerente.')
+    if offset != directory_start:
+        raise ValueError('Limite dos membros incoerente.')
+
+
 def verify_package(payload, kind):
     """Verificar somente os membros esperados e os hashes declarados no próprio ZIP."""
     if len(payload) > MAX_PACKAGE_BYTES or kind not in MEMBERS:
@@ -39,6 +66,10 @@ def verify_package(payload, kind):
                 raise ValueError('Representação ZIP não suportada.')
             if sum(info.file_size for info in infos) > MAX_PACKAGE_BYTES:
                 raise ValueError('Conteúdo demasiado extenso.')
+
+            # start_dir é o limite do índice central identificado pelo leitor ZIP.
+            # Não confiar apenas nesse índice: validar os cabeçalhos locais.
+            verify_local_headers(payload, infos, archive.start_dir)
 
             # Sem extração ou interpretação dos conteúdos. ZipFile verifica o CRC
             # durante a leitura; o manifesto deve corresponder exatamente aos bytes.

@@ -59,6 +59,10 @@ Os três comandos de descrição constroem a resposta JSON diretamente num buffe
 
 Dois novos testes confrontam os bytes completos dos três comandos com expectativas independentes: quatro estados numa fixture pequena e união máxima de 512 diferenças/256 referências com identificadores de 64 caracteres e ordens distintas. As provas de I/O e integração Rust/Python anteriores continuam obrigatórias. CI do SHA correspondente exigido; sem dependências adicionais ou execução científica.
 
+## Validação e comparação — referências emprestadas
+
+O parser aplica uma única validação canónica a todas as representações. `check-manifest` conta referências sem criar strings próprias por linha; o conjunto de identidades mantém a deteção de duplicados. As comparações usam fatias da entrada UTF-8 validada para ambos os manifestos. Apenas os resultados públicos que necessitam de posse (descrição de referências e detalhes das diferenças) materializam strings; `describe-pair` conserva a ordem do manifesto atual. A API pública anterior, os limites, a precedência e cadeia de erros e a serialização permanecem iguais. A redução de cópias é estrutural; não foi medido tempo, número efetivo de alocações ou pico de memória. Não é uma otimização de cálculo científico.
+
 ## Validação
 Toolchain de desenvolvimento fixada em 1.100.1 (release estável de 2026-11-27, consultada na API oficial em 2026-12-08). Mantém-se `rust-version = "1.85"` em Cargo.toml, com build e testes nas versões 1.85.0, 1.85.1 e 1.100.1. Nenhuma crate de terceiros. O workflow conserva os quatro jobs obrigatórios; formatação e Clippy na versão de desenvolvimento, build e testes nas três versões em Windows/Ubuntu. A instalação das toolchains pode necessitar de rede; comandos Cargo locked/offline.
 
