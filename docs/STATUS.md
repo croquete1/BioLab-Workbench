@@ -76,7 +76,7 @@ A, B e C têm entregas preparatórias integradas. A comparação e as referênci
 
 ## Prioridade operacional — entregas maiores
 
-- Regime de decisão F01 assistida — 2026-12-09, proposto por decisão do proprietário: revisão técnica por agente (não independente) e aprovação humana registada do proprietário, limitado a F01.1/F01.3 e a smoke tests F01.2 de candidatos aprovados em ambiente efémero (CI ou contentor cloud). Outras execuções de upstreams, downloads, isolamento, autorização, ciência e distribuição mantêm os requisitos originais. Entra em vigor apenas após merge pelo proprietário. Nenhum critério encerrado por esta alteração.
+- Regime de decisão F01 assistida — 2026-12-09, proposto por decisão do proprietário: revisão técnica por agente (não independente) e aprovação humana registada do proprietário, limitado a decisões documentais de F01.1/F01.3. Qualquer execução, instalação ou importação de upstreams (incluindo smoke tests F01.2), downloads, isolamento, autorização, ciência e distribuição mantêm os requisitos originais. Entra em vigor apenas após merge pelo proprietário. Nenhum critério encerrado por esta alteração.
 
 - VRAM NVIDIA no resumo textual — 2026-12-09: `hardware_summary.py --nvidia` acrescenta a consulta NVIDIA guardada numa secção separada (VRAM por dispositivo, driver conhecido/desconhecido, sem PCI nem versão), resolvendo a VRAM `unsupported` observada no Windows nas duas máquinas de referência. Resumo JSON v1, comparação e A2 inalterados. Cinco testes novos; consumidor apenas, sem novas consultas. F09.1 aberta.
 
