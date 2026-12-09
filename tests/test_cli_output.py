@@ -74,6 +74,26 @@ class CliOutputTests(unittest.TestCase):
                 else:
                     stream.flush.assert_not_called()
 
+    def test_diagnostic_text_only_stream_preserves_library_contract(self):
+        errors = io.StringIO()
+        with patch.object(cli_exit.sys, 'stderr', errors):
+            self.assertEqual(cli_exit.report_error('Inválido.', 2), 2)
+        self.assertEqual(errors.getvalue(), 'Inválido.\n')
+
+    def test_diagnostic_text_only_stream_failure_and_absence(self):
+        for count, operation in ((0, None), (1, None), (None, None),
+                                 (4, 'flush'), (None, 'write')):
+            with self.subTest(count=count, operation=operation):
+                stream = Mock(spec=io.StringIO)
+                stream.write.return_value = count
+                if operation:
+                    getattr(stream, operation).side_effect = OSError('fixture')
+                with patch.object(cli_exit.sys, 'stderr', stream):
+                    self.assertEqual(cli_exit.report_error('abc', 2), 1)
+                stream.write.assert_called_once_with('abc\n')
+        with patch.object(cli_exit.sys, 'stderr', None):
+            self.assertEqual(cli_exit.report_error('abc', 2), 1)
+
     @unittest.skipUnless(os.name == 'posix', 'pipe não bloqueante POSIX')
     def test_real_demo_zip_rejects_short_unbuffered_write(self):
         reader, writer = os.pipe()

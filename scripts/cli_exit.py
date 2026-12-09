@@ -4,7 +4,7 @@ import sys
 
 
 def write_complete(stream, payload):
-    """Confirmar a contagem e o flush; não repetir uma escrita parcial."""
+    """Confirmar a contagem e o flush de bytes ou caracteres, sem repetir."""
     # FileIO pode devolver uma contagem parcial ou None sem exceção.
     # TextIOWrapper também pode ocultar esse retorno em modo não bloqueante.
     if stream.write(payload) != len(payload):
@@ -13,11 +13,21 @@ def write_complete(stream, payload):
 
 
 def report_error(message, code):
-    """Emitir diagnóstico UTF-8/LF; se o transporte falhar, devolver 1."""
+    """Emitir diagnóstico completo; em processo real, usar UTF-8/LF."""
     try:
-        # A validação só devolve 2 se o diagnóstico completo for publicado.
-        write_complete(sys.stderr.buffer, (message + '\n').encode('utf-8'))
-    except OSError:
+        # A fronteira real usa bytes para não perder a contagem subjacente.
+        # Chamadas de biblioteca podem redirecionar stderr para StringIO,
+        # sem interface binária; nesse caso confirmar a contagem de caracteres.
+        errors = sys.stderr
+        if errors is None:
+            return 1
+        line = message + '\n'
+        binary = getattr(errors, 'buffer', None)
+        if binary is None:
+            write_complete(errors, line)
+        else:
+            write_complete(binary, line.encode('utf-8'))
+    except (OSError, UnicodeError):
         return 1
     return code
 
