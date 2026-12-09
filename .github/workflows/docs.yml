@@ -38,6 +38,31 @@ jobs:
       # Provar a abertura do pacote extraído no browser já instalado no runner.
       # O hash impresso permite comparar os dois SO no mesmo SHA.
       - run: python -m unittest discover -s tests -p e2e_demo_browser.py -v
+  # Informativo, fora dos checks obrigatórios: as máquinas de referência usam
+  # séries Python mais recentes do que a do CI. Não substitui o job docs.
+  python-recent:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+        python: ['3.14', '3.15']
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 5
+    env:
+      PYTHONUTF8: '1'
+      PYTHONDONTWRITEBYTECODE: '1'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: ${{ matrix.python }}
+      - run: python --version
+      - run: python scripts/check_roadmap.py
+      - run: python scripts/check_upstreams.py
+      - run: python -m unittest discover -s tests -v
   rust:
     strategy:
       fail-fast: false
