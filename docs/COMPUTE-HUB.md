@@ -88,13 +88,27 @@ Para a futura revisão de distribuição, confrontar a composição efetiva de c
 - Documentar condições da distribuição, efeitos de instalação e atualização, termos do projeto e suporte oficial; revisão de âmbito e direitos permanece obrigatória.
 - Nenhuma alteração ao modelo de distribuição ou seleção definitiva de plataforma. F13.1 mantém-se aberta e os gates seguintes continuam bloqueados.
 
+## Termos de participação, distribuição e privacidade — revisão documental 2026-12-09
+
+Consulta adicional de fontes primárias públicas, sem aceitar termos em nome de utilizadores, criar contas, contactar serviços de trabalho, transferir executáveis ou realizar tarefas. Os documentos são mutáveis; os termos e a distribuição concretos terão de ser revistos de novo na decisão qualificada.
+
+| Plataforma | Evidência documental | Consequência para o dossier |
+|---|---|---|
+| Folding@home | [Rules & Policies](https://www.foldingathome.org/faq/rules): participação exige permissão do proprietário; instalação agregada sem conhecimento/consentimento não é permitida. As regras indicam instaladores Windows/macOS assinados, pacotes Linux não assinados e recomendam canais oficiais. Declaram comunicação de características do hardware ao servidor e publicação de identidade estatística e contributos. | Não distribuir através de espelhos nem presumir autorização de agregação. A declaração de assinatura não equivale à verificação de um artefacto específico; para Linux, a ausência de assinatura declarada exige avaliação da proveniência e integridade por mecanismo oficial. Rever consentimento e exposição de informação antes de qualquer proposta. |
+| Rosetta@home | [Acordo de licença oficial](https://boinc.bakerlab.org/rosetta/rah/rah_license.php), secções Restrictions e Distribution: proíbe redistribuir o software Rosetta recebido para participação, alterar o software ou os dados associados e utilizar os dados do projeto para outros fins. [Regras e privacidade](https://boinc.bakerlab.org/info.php): aplicações podem mudar; informação de hardware e contributo pode ser publicada. | **Excluir a redistribuição do Rosetta@home no instalador BioLab ao abrigo destes termos.** Não confundir a licença do cliente BOINC com a da aplicação Rosetta nem incorporar dados/resultados recebidos para reutilização própria. A gestão externa, mesmo sem redistribuição, continua sem aprovação e sujeita à revisão de âmbito, consentimento e suporte. |
+| World Community Grid | [Termos de utilização](https://www.worldcommunitygrid.org/endUser.t), em vigor desde 20-09-2021 na página consultada: secções 1–2 (idade mínima, autoridade de representação, credenciais e direitos do conteúdo do site), 8–11 (alteração de condições, termos adicionais, cessação e licenças de software), 12 (custos do participante). [Declaração de privacidade](https://www.worldcommunitygrid.org/viewPrivacyStatement.do), mesma data: identifica recolha de características da máquina e preferências, e possível publicação/exportação de estatísticas, identificadores e nomes de dispositivos. | Não tratar a licença BOINC como licença do conteúdo do site ou das aplicações WCG. Não reproduzir o site nem assumir autorização para gerir contas de terceiros. Rever separadamente licenças de cada componente e obrigações de cessação. Não presumir anonimato de estatísticas; exigir informação transparente ao participante, consentimento e revisão de privacidade antes de qualquer decisão. |
+
+A proibição de distribuição indicada pelo Rosetta@home refere-se à aplicação distribuída para participação nesse projeto; não é uma conclusão sobre todos os produtos com o nome Rosetta nem sobre o código BOINC. No Folding@home, a restrição de agregação sem consentimento não é uma autorização positiva para empacotar: permanecem pendentes os direitos por artefacto e a confirmação dos responsáveis. No WCG, distinguir conteúdo do site, software necessário e aplicações de investigação. Estas são consequências documentais dos termos consultados, não parecer jurídico nem decisões de participação.
+
+**Aceitação residual:** confirmação dos responsáveis, direitos de distribuição por componente, correspondência com releases e artefactos, revisão de privacidade e âmbito, e decisão qualificada independente continuam pendentes. Não implementar interfaces, automatizar adesão nem alterar gates.
+
 ## Matriz de decisão provisória
 
 | Candidata | Estado | Condição de retoma |
 |---|---|---|
 | Folding@home | CANDIDATA; sem implementação | Confirmar com responsáveis uma interface de terceiros suportada e condições de uso/distribuição do cliente oficial; demonstrar que o âmbito autorizado pode ser aplicado sem alterar atribuições ou contornar controlos |
 | BOINC | CANDIDATA; sem implementação | Fixar cliente oficial e contrato de gestão; provar fronteiras de autenticação, controlo e isolamento, incluindo comportamento perante tarefas não aprovadas |
-| Rosetta@home | NÃO APROVADA | Revisão específica do projeto e das aplicações, incluindo a possibilidade de restringir tarefas ao âmbito permitido |
+| Rosetta@home | NÃO APROVADA; redistribuição excluída nos termos consultados | Revisão específica do projeto e das aplicações; não incorporar a aplicação ou os dados recebidos; gestão externa sujeita à confirmação dos responsáveis e à revisão de âmbito |
 | World Community Grid | NÃO APROVADA | Revisão específica de termos, aplicações e seleção de projetos/tarefas, sem pressupor direitos derivados de BOINC |
 
 Não há prioridade de integração definitivamente escolhida. A interface de gestão BOINC está documentada, mas isso não torna os seus projetos elegíveis. A documentação Folding@home comprova funcionalidades do cliente oficial, não a estabilidade de uma API externa. Interfaces internas e alterações de configuração não são alternativas a uma interface autorizada.
@@ -115,7 +129,7 @@ Não há prioridade de integração definitivamente escolhida. A interface de ge
 | Fontes públicas e distinção entre plataforma/projeto | Levantamento inicial |
 | Fotografia de três commits e documentos de licença raiz | PARCIAL — SHAs e blobs registados; não são releases selecionadas |
 | Releases, licenças/avisos por artefacto, transitivos e direitos de distribuição | PARCIAL — canais públicos, três tags dos clientes/frontend e pin Cbang confrontados; correspondência binária, assinaturas, composição transitiva e direitos por artefacto NOT_RUN |
-| Interfaces suportadas, termos completos e confirmação dos responsáveis | BLOCKED — confirmação necessária |
+| Interfaces suportadas, termos e confirmação dos responsáveis | PARCIAL — termos de participação/distribuição/privacidade revistos documentalmente; confirmação de suporte, termos por artefacto e decisão qualificada BLOCKED |
 | Âmbito científico, consentimento e capacidade de aplicar política | BLOCKED — revisão e aprovação aplicáveis |
 | Decisão por plataforma e revisão independente | BLOCKED — sem revisor elegível |
 | Instalação, execução, integração ou testes de clientes | NOT_RUN; fora do âmbito deste dossier |
