@@ -387,6 +387,70 @@ class MetadataBrowserTests(unittest.TestCase):
                     print(f'A2_LAYOUT system={platform.system()} {json.dumps(measured, sort_keys=True)}',
                           flush=True)
 
+    def test_metadata_report_with_adapter_opens_navigates_and_reflows(self):
+        # Secção opcional da #113: o teste anterior (sem descritor) não a abrange.
+        fixtures = ROOT / 'tests' / 'fixtures'
+        envelope = {
+            'schema_version': 1,
+            'references': json.loads((fixtures / 'a2-current-v1.json').read_text(encoding='utf-8')),
+            'comparison': json.loads((fixtures / 'panel-comparison-v1.json').read_text(encoding='utf-8')),
+            'inventory': demo_panel.fixture_inventory(),
+        }
+        with tempfile.TemporaryDirectory(prefix='biolab-adapter-') as directory:
+            root = Path(directory)
+            generated = subprocess.run(
+                [sys.executable, '-m', 'scripts.metadata_report', '--format', 'html',
+                 '--adapter', str(fixtures / 'adapter-describe-v1.json')],
+                input=json.dumps(envelope).encode('utf-8'), cwd=ROOT,
+                capture_output=True, timeout=15,
+            )
+            self.assertEqual(generated.returncode, 0, generated.stderr)
+            self.assertEqual(generated.stderr, b'')
+            page = root / 'relatório-adaptador.html'
+            page.write_bytes(generated.stdout)
+            dom = self.open_page(page, root / 'original', 1280)
+            self.assertNotIn('script', dom.tags)
+            self.assertEqual(dom.tags.count('table'), 3)
+            self.assertEqual(dom.tables[2], [
+                ['Recurso', 'Valor declarado'],
+                ['Threads de CPU', '4 threads'],
+                ['RAM', '2048 MiB'],
+                ['VRAM por dispositivo', '1024 MiB'],
+                ['Disco temporário', '512 MiB'],
+                ['Prazo', '600 s'],
+            ])
+            self.assertEqual({region['id'] for region in dom.regions},
+                             {'referencias', 'comparacao', 'inventario', 'adaptador', 'limites'})
+            for region in dom.regions:
+                self.assertIn(region['aria-labelledby'], dom.ids)
+            self.assertIn('Requisitos declarados, não confrontados.', dom.text)
+            self.assertIn('CUDA (NVIDIA)', ''.join(dom.text))
+
+            source = generated.stdout.decode('utf-8')
+            self.assertEqual(source.count('</body>'), 1)
+            probe = root / 'prova.html'
+            probe.write_text(source.replace('</body>', LAYOUT_PROBE + '</body>'),
+                             encoding='utf-8')
+            # 640 px é a largura estreita já usada pelo teste anterior: o modo headless
+            # no Windows não reduz a janela abaixo de ~480 px (375 px mediu 477).
+            for width in (640, 1280):
+                with self.subTest(width=width):
+                    instrumented = self.open_page(probe, root / f'profile-{width}', width)
+                    assert_navigation(self, instrumented, [
+                        'conteudo', 'referencias', 'comparacao', 'inventario', 'adaptador',
+                        'limites', 'conteudo',
+                    ])
+                    measured = instrumented.measurement
+                    self.assertIsNotNone(measured)
+                    self.assertLessEqual(abs(measured['viewport'] - width), 40)
+                    # A secção do adaptador não pode provocar transbordo horizontal.
+                    self.assertEqual(measured['documentWidth'], measured['viewport'])
+                    self.assertIs(measured['focused'], True)
+                    if width == 640:
+                        self.assertGreater(measured['tableContent'], measured['tableWidth'])
+                    print(f'A2_ADAPTER_LAYOUT system={platform.system()} '
+                          f'{json.dumps(measured, sort_keys=True)}', flush=True)
+
     def test_maximum_package_extracts_and_preserves_every_browser_row(self):
         def records(prefix):
             identifiers = [f'{prefix}-{i:060d}' for i in range(256)]

@@ -22,9 +22,12 @@ else:
     from panel_contract import validate_adapter, validate_comparison, validate_references
 
 FIELDS = {'schema_version', 'references', 'comparison', 'inventory'}
+# Sentinela: distingue a opção --adapter omitida de um payload recebido,
+# incluindo JSON null, que tem de ser validado e rejeitado.
+NO_ADAPTER = object()
 
 
-def build_report(data, *, inventory_kind='inventory', adapter=None):
+def build_report(data, *, inventory_kind='inventory', adapter=NO_ADAPTER):
     """Confrontar as descrições antes de publicar o relatório completo."""
     if (type(data) is not dict or data.keys() != FIELDS
             or type(data['schema_version']) is not int or data['schema_version'] != 1):
@@ -61,7 +64,7 @@ def build_report(data, *, inventory_kind='inventory', adapter=None):
     # O descritor é opcional; sem ele o relatório mantém exatamente os campos anteriores.
     # Os requisitos declarados nunca são confrontados com o inventário: não há
     # veredicto de compatibilidade, seleção de backend nem autorização.
-    if adapter is not None:
+    if adapter is not NO_ADAPTER:
         validate_adapter(adapter)
         report['adapter'] = adapter
     return report
@@ -84,7 +87,7 @@ def parse_report(payload, *, output_format='json', inventory_payload=None,
                                            parse_constant=reject_constant)
         adapter = (json.loads(adapter_payload.decode('utf-8'), object_pairs_hook=unique_object,
                               parse_constant=reject_constant)
-                   if adapter_payload is not None else None)
+                   if adapter_payload is not None else NO_ADAPTER)
         report = build_report(data, inventory_kind=inventory_kind, adapter=adapter)
         if output_format == 'html':
             return render_report(report).encode('utf-8')

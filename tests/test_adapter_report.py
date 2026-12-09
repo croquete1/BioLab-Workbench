@@ -126,6 +126,20 @@ class AdapterReportTests(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     metadata_report.parse_report(encode(envelope()), adapter_payload=payload)
 
+    def test_explicit_null_or_scalar_is_rejected_not_treated_as_absent(self):
+        # Revisão da #113: JSON null com a opção presente não equivale a omitir a opção.
+        for payload in (b'null', b' null\n', b'false', b'0', b'""', b'[]', b'{}'):
+            for output_format in ('json', 'html', 'zip'):
+                with self.subTest(payload=payload, output_format=output_format):
+                    with self.assertRaises(ValueError):
+                        metadata_report.parse_report(encode(envelope()),
+                                                     output_format=output_format,
+                                                     adapter_payload=payload)
+        with self.assertRaises(ValueError):
+            metadata_report.build_report(envelope(), adapter=None)
+        # Sem a opção, o relatório não tem o campo e mantém o contrato anterior.
+        self.assertNotIn('adapter', metadata_report.build_report(envelope()))
+
     def test_combined_limit_includes_adapter(self):
         data = encode(envelope())
         padding = b' ' * (metadata_report.MAX_INPUT - len(data) - len(encode(adapter())) + 1)
@@ -162,13 +176,27 @@ class AdapterReportProcessTests(unittest.TestCase):
             invalid.write_bytes(encode(flagged))
             oversized = root / 'oversized.json'
             oversized.write_bytes(b' ' * metadata_report.MAX_INPUT)
+            null = root / 'null.json'
+            null.write_bytes(b'null')
             for path, code in [(root / 'missing.json', 1), (root, 2),
-                               (invalid, 2), (oversized, 2)]:
+                               (invalid, 2), (oversized, 2), (null, 2)]:
                 with self.subTest(path=path.name):
                     result = self.run_report('--adapter', str(path), payload=encode(envelope()))
                     self.assertEqual(result.returncode, code, result.stderr)
                     self.assertEqual(result.stdout, b'')
                     self.assertNotIn(str(path).encode('utf-8'), result.stderr)
+
+
+    def test_null_adapter_file_fails_in_every_format(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / 'null.json'
+            path.write_bytes(b'null')
+            for output_format in ('json', 'html', 'zip'):
+                with self.subTest(output_format=output_format):
+                    result = self.run_report('--format', output_format, '--adapter', str(path),
+                                             payload=encode(envelope()))
+                    self.assertEqual(result.returncode, 2, result.stderr)
+                    self.assertEqual(result.stdout, b'')
 
 
 if __name__ == '__main__':
