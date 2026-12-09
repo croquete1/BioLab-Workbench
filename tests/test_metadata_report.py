@@ -255,6 +255,120 @@ class MetadataReportTests(unittest.TestCase):
             self.assertEqual(result.returncode, 2, result.stderr)
             self.assertEqual(result.stdout, b'')
 
+    def test_summary_inventory_matches_all_formats_and_input_modes(self):
+        data = fixture()
+        data['inventory']['host'] = 'private-fixture-host'
+        data['inventory']['graphics']['devices'][0]['name'] = 'private-fixture-device'
+        data['inventory']['memory'].update(status='partial', available_bytes=None)
+        data['inventory']['storage'].update(used_bytes=90, available_bytes=0)
+        raw = encode(data)
+        summary = hardware_summary.parse_report(encode(data.pop('inventory')),
+                                                output_format='json').encode('utf-8')
+        pair = encode(data)
+        data['inventory'] = json.loads(summary)
+        for fmt in ('json', 'html', 'zip'):
+            with self.subTest(format=fmt):
+                expected = metadata_report.parse_report(raw, output_format=fmt)
+                self.assertEqual(metadata_report.parse_report(
+                    encode(data), output_format=fmt, inventory_kind='summary'), expected)
+                self.assertEqual(metadata_report.parse_report(
+                    pair, inventory_payload=summary, output_format=fmt,
+                    inventory_kind='summary'), expected)
+                self.assertNotIn(b'private-fixture', expected)
+
+    def test_summary_inventory_preserves_validation_and_combined_limit(self):
+        raw = fixture()
+        data = copy.deepcopy(raw)
+        summary = json.loads(hardware_summary.parse_report(
+            encode(raw['inventory']), output_format='json'))
+        data['inventory'] = summary
+        for supplied, mode in ((raw, 'summary'), (data, 'inventory'), (data, 'unknown')):
+            with self.subTest(mode=mode), self.assertRaises(ValueError):
+                metadata_report.parse_report(encode(supplied), inventory_kind=mode)
+        for section, key, value in (
+                (None, 'device_identity_verified', True),
+                (None, 'host', 'private-host'),
+                ('graphics', 'received_records', False),
+                ('graphics', 'received_records', 1),
+                ('memory', 'available_bytes', False),
+                ('cpu', 'extra', 'private-cpu')):
+            mutated = copy.deepcopy(data)
+            target = mutated['inventory'] if section is None else mutated['inventory'][section]
+            target[key] = value
+            with self.subTest(section=section, key=key), self.assertRaises(ValueError):
+                metadata_report.parse_report(encode(mutated), inventory_kind='summary')
+        modified = copy.deepcopy(data)
+        modified['references']['references'][0]['sha256'] = 'c' * 64
+        with self.assertRaises(ValueError):
+            metadata_report.parse_report(encode(modified), inventory_kind='summary')
+        pair = encode({key: value for key, value in data.items() if key != 'inventory'})
+        payload = encode(summary)
+        padded = payload + b' ' * (metadata_report.MAX_INPUT - len(pair) - len(payload))
+        self.assertEqual(metadata_report.parse_report(
+            pair, inventory_payload=padded, inventory_kind='summary'),
+            metadata_report.parse_report(encode(raw)))
+        for first, second in (
+                (pair, padded + b' '), (encode(data), payload),
+                (pair, b'{"a":1,"a":2}'), (pair, b'\xff'), (pair, b'{}')):
+            with self.subTest(lengths=(len(first), len(second))), self.assertRaises(ValueError):
+                metadata_report.parse_report(first, inventory_payload=second,
+                                             inventory_kind='summary')
+
+    def test_real_summary_process_all_formats_without_raw_inventory_files(self):
+        data = fixture()
+        raw = encode(data)
+        summary = subprocess.run(
+            [sys.executable, '-m', 'scripts.hardware_summary', '--format', 'json'],
+            cwd=ROOT, input=encode(data.pop('inventory')), capture_output=True, timeout=15)
+        self.assertEqual(summary.returncode, 0, summary.stderr)
+        self.assertEqual(summary.stderr, b'')
+        pair = encode(data)
+        data['inventory'] = json.loads(summary.stdout)
+        envelope = encode(data)
+        command = [sys.executable, '-m', 'scripts.metadata_report',
+                   '--inventory-kind', 'summary']
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source = root / 'descrição local.json'
+            snapshot = root / 'resumo local.json'
+            snapshot.write_bytes(summary.stdout)
+            for payload, extra in ((envelope, []), (pair, ['--inventory', str(snapshot)])):
+                source.write_bytes(payload)
+                for fmt in ('json', 'html', 'zip'):
+                    expected = metadata_report.parse_report(raw, output_format=fmt)
+                    with self.subTest(split=bool(extra), format=fmt, transport='stdin'):
+                        result = subprocess.run(
+                            command + extra + ['--format', fmt], cwd=ROOT, input=payload,
+                            capture_output=True, timeout=15)
+                        self.assertEqual(result.returncode, 0, result.stderr)
+                        self.assertEqual(result.stdout, expected)
+                        self.assertEqual(result.stderr, b'')
+                    with self.subTest(split=bool(extra), format=fmt, transport='file'):
+                        reader, writer = os.pipe()
+                        try:
+                            result = subprocess.run(
+                                command + extra + ['--input', str(source), '--format', fmt],
+                                cwd=ROOT, stdin=reader, capture_output=True, timeout=15)
+                            self.assertEqual(result.returncode, 0, result.stderr)
+                            self.assertEqual(result.stdout, expected)
+                            self.assertEqual(result.stderr, b'')
+                        finally:
+                            os.close(writer)
+                            os.close(reader)
+            for payload, code in ((b'{"host":"private-host"}', 2),
+                                  (encode(fixture()['inventory']), 2), (None, 1)):
+                if payload is None:
+                    snapshot.unlink()
+                else:
+                    snapshot.write_bytes(payload)
+                result = subprocess.run(
+                    command + ['--inventory', str(snapshot), '--format', 'zip'],
+                    cwd=ROOT, input=pair, capture_output=True, timeout=15)
+                self.assertEqual(result.returncode, code, result.stderr)
+                self.assertEqual(result.stdout, b'')
+                self.assertNotIn(b'private-host', result.stderr)
+                self.assertNotIn(str(snapshot).encode('utf-8'), result.stderr)
+
 
 if __name__ == '__main__':
     unittest.main()

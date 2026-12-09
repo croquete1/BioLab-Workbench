@@ -1,6 +1,6 @@
 # Relatório local consolidado — entrega A2
 
-O relatório reúne três descrições declarativas existentes numa única saída JSON: referências v1, diferenças v1 e inventário v6. Não executa a CLI Rust, não recolhe hardware, não lê ficheiros indicados pelo documento e não executa tarefas. Usar apenas metadados fictícios ou próprios autorizados, sem dados biológicos ou clínicos.
+O relatório reúne três descrições declarativas existentes numa única saída JSON: referências v1, diferenças v1 e inventário v6 (ou resumo JSON v1 explicitamente selecionado). Não executa a CLI Rust, não recolhe hardware, não lê ficheiros indicados pelo documento e não executa tarefas. Usar apenas metadados fictícios ou próprios autorizados, sem dados biológicos ou clínicos.
 
 ## Contrato de entrada v1
 
@@ -11,7 +11,7 @@ O comando lê um objeto JSON UTF-8 por stdin ou por ficheiro local explícito (`
 | schema_version | Inteiro 1 |
 | references | Saída de `describe-manifest 1` para o manifesto atual |
 | comparison | Saída de `describe-comparison 1` que inclui esse mesmo manifesto como lado atual |
-| inventory | Inventário v6, apenas os campos já consumidos pelo resumo existente |
+| inventory | Inventário v6 por defeito; resumo JSON v1 apenas com `--inventory-kind summary` |
 
 As duas descrições devem coincidir em identidades e digests do manifesto atual, independentemente da ordem das referências. Não se admite uma descrição de um manifesto diferente, mesmo com a mesma contagem. Os validadores existentes rejeitam versões, duplicados, digests, estados e contagens incoerentes. Não se certifica a existência nem o conteúdo das referências.
 
@@ -91,6 +91,16 @@ python scripts/metadata_report.py --input "descricoes-a2.json" --inventory "inve
 ```
 
 Também é possível fornecer o envelope completo por `--input`, sem `--inventory`. A opção explícita não consulta stdin, não executa produtores e conserva a mesma saída JSON/HTML/ZIP. Os ficheiros devem ser regulares, locais e estáveis, escolhidos pelo operador; o limite combinado mantém-se em 1 MiB. Não há proteção contra substituição concorrente do caminho. Ficheiro ausente ou falha de leitura devolve 1; tipo não regular, excesso ou conteúdo incoerente devolve 2, sem stdout de sucesso. A saída binária continua a exigir redireção adequada ao shell.
+
+### Reutilizar o resumo JSON v1 sem conservar o inventário bruto
+
+O resumo produzido por `hardware_summary --format json` também pode alimentar o A2:
+
+```sh
+python scripts/metadata_report.py --input "descricoes-a2.json" --inventory "resumo-atual.json" --inventory-kind summary --format zip
+```
+
+O mesmo modo aceita o envelope completo em stdin ou `--input`, com o resumo no campo `inventory`, e os formatos JSON, HTML e ZIP. O tipo é escolhido explicitamente pelo operador; o modo por defeito continua a exigir o inventário v6. Não se deteta automaticamente a versão nem se substitui um inventário presente no envelope. O resumo é validado integralmente pelo mesmo validador usado na comparação de resumos; as descrições de referências e diferenças continuam a ser confrontadas. A saída é equivalente byte a byte à do inventário correspondente. O limite combinado, os códigos de saída e a verificação de pacote mantêm-se. Para guardar o ZIP usar a redireção binária adequada ao shell, conforme abaixo. Não há nova recolha de hardware, eliminação de ficheiros, anonimização garantida ou autorização de tarefas.
 
 ## Exportação HTML local
 
