@@ -1,6 +1,7 @@
 //! CLI local: valida metadados e distingue erros de entrada de falhas de I/O.
 #![forbid(unsafe_code)]
 
+use biolab_core::adapter::{parse_descriptor, AdapterDescriptor, MAX_DESCRIPTOR_BYTES};
 use biolab_core::comparison::{
     compare_document, describe_document, describe_pair, ComparisonDetails, MAX_COMPARISON_BYTES,
 };
@@ -12,7 +13,7 @@ use std::fmt::Write as _;
 use std::io::{self, Read, Write};
 use std::process::ExitCode;
 
-const USAGE: &str = "Utilização: biolab-core check-reference <versão> <identificador> <sha256>\n       biolab-core check-manifest <versão> (TSV em stdin)\n       biolab-core describe-manifest <versão> (TSV em stdin)\n       biolab-core compare-manifests <versão> (dois TSV separados por --- em stdin)\n       biolab-core describe-comparison <versão> (mesmo transporte de comparação)\n       biolab-core describe-pair <versão> (mesmo transporte de comparação)";
+const USAGE: &str = "Utilização: biolab-core check-reference <versão> <identificador> <sha256>\n       biolab-core check-manifest <versão> (TSV em stdin)\n       biolab-core describe-manifest <versão> (TSV em stdin)\n       biolab-core compare-manifests <versão> (dois TSV separados por --- em stdin)\n       biolab-core describe-comparison <versão> (mesmo transporte de comparação)\n       biolab-core describe-pair <versão> (mesmo transporte de comparação)\n       biolab-core check-adapter <versão> (descritor TSV em stdin)\n       biolab-core describe-adapter <versão> (descritor TSV em stdin)";
 
 #[derive(Debug)]
 enum CliError {
@@ -98,6 +99,27 @@ fn append_manifest_json(output: &mut String, references: &[EvidenceReference]) {
     output.push_str("],\"content_verified\":false,\"review_verified\":false}");
 }
 
+fn append_adapter_json(output: &mut String, descriptor: &AdapterDescriptor) {
+    // Todos os campos derivam dos tipos validados (ASCII canónico, sem escapes).
+    // Os indicadores negativos são fixos: a descrição não verifica o artefacto,
+    // não reserva recursos nem autoriza execução.
+    let requirements = descriptor.requirements;
+    write!(
+        output,
+        r#"{{"schema_version":1,"format_valid":true,"adapter_id":"{}","adapter_version":"{}","backend":"{}","requirements":{{"cpu_threads":{},"memory_mib":{},"vram_mib":{},"disk_mib":{},"timeout_s":{}}},"network":"none","artifact_sha256":"{}","artifact_verified":false,"resources_reserved":false,"execution_authorized":false,"review_verified":false}}"#,
+        descriptor.adapter_id,
+        descriptor.adapter_version,
+        descriptor.backend.as_str(),
+        requirements.cpu_threads,
+        requirements.memory_mib,
+        requirements.vram_mib,
+        requirements.disk_mib,
+        requirements.timeout_s,
+        descriptor.artifact_sha256
+    )
+    .expect("formatar numa String não falha");
+}
+
 fn response(
     mut args: impl Iterator<Item = OsString>,
     input: &mut impl Read,
@@ -171,6 +193,29 @@ fn response(
             "{{\"schema_version\":1,\"format_valid\":true,\"reference_count\":{},\"content_verified\":false,\"review_verified\":false}}",
             count
         ));
+    }
+
+    if command == "check-adapter" || command == "describe-adapter" {
+        let version = args.next().ok_or_else(|| invalid(USAGE))?;
+        if args.next().is_some() {
+            return Err(invalid(USAGE));
+        }
+        let version = version
+            .to_str()
+            .ok_or_else(|| invalid("argumentos com codificação inválida"))?;
+        // Validar argumentos e versão antes de consumir uma entrada potencialmente bloqueante.
+        if version != SCHEMA_VERSION {
+            return Err(invalid("versão de contrato não suportada"));
+        }
+        let bytes = read_bounded(input, MAX_DESCRIPTOR_BYTES)?;
+        let descriptor =
+            parse_descriptor(version, &bytes).map_err(|error| invalid(error.to_string()))?;
+        if command == "check-adapter" {
+            return Ok(r#"{"schema_version":1,"format_valid":true,"artifact_verified":false,"resources_reserved":false,"execution_authorized":false,"review_verified":false}"#.to_owned());
+        }
+        let mut output = String::new();
+        append_adapter_json(&mut output, &descriptor);
+        return Ok(output);
     }
 
     if command != "check-reference" {
@@ -340,6 +385,10 @@ mod tests {
             vec!["describe-pair", "2"],
             vec!["describe-pair", "1", "extra"],
             vec!["check-reference", "1", "id"],
+            vec!["check-adapter", "2"],
+            vec!["check-adapter"],
+            vec!["describe-adapter", "1", "extra"],
+            vec!["describe-adapter", "2"],
         ] {
             let mut output = Vec::new();
             let code = run(
@@ -488,6 +537,38 @@ mod tests {
         ] {
             let actual = response(args(&[command, "1"]), &mut source.as_bytes()).unwrap();
             assert_eq!(actual, expected);
+        }
+    }
+
+    #[test]
+    fn adapter_transport_failures_never_report_success() {
+        let descriptor = include_str!("../tests/fixtures/adapter-descriptor-v1.tsv");
+        for command in ["check-adapter", "describe-adapter"] {
+            // Um descritor integralmente válido não substitui EOF confirmado.
+            let mut output = Vec::new();
+            let mut errors = Vec::new();
+            let code = run(
+                args(&[command, "1"]),
+                &mut PrefixThenFailure {
+                    prefix: descriptor.as_bytes(),
+                },
+                &mut output,
+                &mut errors,
+            );
+            assert_eq!(code, 1);
+            assert!(output.is_empty());
+            assert!(!errors.is_empty());
+            for fail_on_flush in [false, true] {
+                let mut errors = Vec::new();
+                let code = run(
+                    args(&[command, "1"]),
+                    &mut descriptor.as_bytes(),
+                    &mut FailingWriter { fail_on_flush },
+                    &mut errors,
+                );
+                assert_eq!(code, 1);
+                assert!(!errors.is_empty());
+            }
         }
     }
 
