@@ -452,3 +452,96 @@ class HardwareSummaryTests(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+def nvidia_payload(lines=b'00000000:01:00.0, 8192, 621.47\n'):
+    from scripts import nvidia_inventory
+    return json.dumps(nvidia_inventory.parse_inventory(lines)).encode('utf-8')
+
+
+class NvidiaSummaryTests(unittest.TestCase):
+    """Secção NVIDIA opcional do resumo textual, a partir do produtor real."""
+
+    def render(self, nvidia):
+        return parse_report(json.dumps(fixture()).encode('utf-8'), nvidia_payload=nvidia)
+
+    def test_producer_output_adds_separate_section_without_identity(self):
+        report = self.render(nvidia_payload())
+        self.assertTrue(report.startswith(render(fixture())))
+        self.assertIn('NVIDIA (nvidia-smi, observado): dispositivos 1', report)
+        self.assertIn('Dispositivo 1: VRAM total 8589934592 bytes; driver conhecido', report)
+        self.assertIn('não somar VRAM', report)
+        for hidden in ('00000000:01:00.0', '621.47', 'pci'):
+            self.assertNotIn(hidden, report)
+
+    def test_partial_and_empty_states_stay_explicit(self):
+        partial = self.render(nvidia_payload(b'00000000:01:00.0, [N/A], N/A\n'))
+        self.assertIn('NVIDIA (nvidia-smi, parcial): dispositivos 1', partial)
+        self.assertIn('VRAM total desconhecido; driver desconhecido', partial)
+        for state in ('unavailable', 'unsupported', 'invalid'):
+            with self.subTest(state=state):
+                data = {'schema_version': 1, 'source': 'nvidia-smi', 'status': state,
+                        'devices': [], 'compute_capabilities_verified': False}
+                report = self.render(json.dumps(data).encode('utf-8'))
+                self.assertIn('dispositivos 0', report)
+
+    def test_rejects_incoherent_or_unknown_nvidia_data(self):
+        base = json.loads(nvidia_payload())
+        mutations = [
+            lambda d: d.update(schema_version=2),
+            lambda d: d.update(source='outro'),
+            lambda d: d.update(compute_capabilities_verified=True),
+            lambda d: d.update(extra=1),
+            lambda d: d.update(status='unavailable'),
+            lambda d: d.update(status='partial'),
+            lambda d: d['devices'][0].update(vram_total_bytes=None),
+            lambda d: d['devices'][0].update(vram_total_bytes=0),
+            lambda d: d['devices'][0].update(vram_total_bytes=True),
+            lambda d: d['devices'][0].update(driver_version='x'),
+            lambda d: d['devices'][0].update(pci_address='0000:01:00.0'),
+            lambda d: d['devices'][0].update(pci_address='00000000:01:20.0'),
+            lambda d: d['devices'][0].update(nome='GPU'),
+            lambda d: d['devices'].append(dict(d['devices'][0])),
+        ]
+        for index, mutate in enumerate(mutations):
+            with self.subTest(index=index):
+                data = copy.deepcopy(base)
+                mutate(data)
+                with self.assertRaises(ValueError):
+                    self.render(json.dumps(data).encode('utf-8'))
+        with self.assertRaises(ValueError):
+            self.render(b'{"schema_version":1,"schema_version":1}')
+        with self.assertRaises(ValueError):
+            self.render(b' ' * 65_537)
+
+    def test_json_summary_contract_is_not_extended(self):
+        with self.assertRaises(ValueError):
+            parse_report(json.dumps(fixture()).encode('utf-8'), output_format='json',
+                         nvidia_payload=nvidia_payload())
+
+    def test_process_reads_saved_files_and_rejects_json_combination(self):
+        root = Path(__file__).resolve().parents[1]
+        with tempfile.TemporaryDirectory() as directory:
+            inventory = Path(directory) / 'inventário.json'
+            nvidia = Path(directory) / 'nvidia local.json'
+            inventory.write_bytes(json.dumps(fixture()).encode('utf-8'))
+            nvidia.write_bytes(nvidia_payload())
+            command = [sys.executable, '-m', 'scripts.hardware_summary',
+                       '--input', str(inventory), '--nvidia', str(nvidia)]
+            result = subprocess.run(command, cwd=root, capture_output=True, timeout=15)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual(result.stderr, b'')
+            self.assertEqual(result.stdout.decode('utf-8'), self.render(nvidia_payload()))
+            rejected = subprocess.run(command + ['--format', 'json'], cwd=root,
+                                      capture_output=True, timeout=15)
+            self.assertEqual(rejected.returncode, 2)
+            self.assertEqual(rejected.stdout, b'')
+            nvidia.write_bytes(b'{}')
+            invalid = subprocess.run(command, cwd=root, capture_output=True, timeout=15)
+            self.assertEqual(invalid.returncode, 2)
+            self.assertEqual(invalid.stdout, b'')
+            self.assertNotIn(b'{}', invalid.stderr)
+            missing = subprocess.run(command[:-1] + [str(Path(directory) / 'ausente.json')],
+                                     cwd=root, capture_output=True, timeout=15)
+            self.assertEqual(missing.returncode, 1)
+            self.assertEqual(missing.stdout, b'')

@@ -1,6 +1,7 @@
 """Apresenta metadados do inventário v6, sem recolher novas observações."""
 import argparse
 import json
+import re
 from pathlib import Path
 import sys
 
@@ -197,6 +198,68 @@ def validate_summary(data):
         raise ValueError('estrutura de resumo inválida') from error
 
 
+NVIDIA_MAX_INPUT = 65_536
+NVIDIA_DEVICE_KEYS = {'pci_address', 'vram_total_bytes', 'driver_version'}
+
+
+def validate_nvidia(data):
+    """Validar o resultado guardado de nvidia_inventory.py e projetar só VRAM e driver.
+
+    O endereço PCI é validado mas nunca publicado. Os dispositivos NVIDIA não
+    são correlacionados com os registos gráficos do inventário v6: a ordem e a
+    contagem das duas consultas não identificam o mesmo dispositivo.
+    """
+    try:
+        if (type(data) is not dict
+                or set(data) != {'schema_version', 'source', 'status', 'devices',
+                                 'compute_capabilities_verified'}
+                or type(data['schema_version']) is not int or data['schema_version'] != 1
+                or data['source'] != 'nvidia-smi'
+                or data['compute_capabilities_verified'] is not False):
+            raise ValueError('contrato NVIDIA não suportado')
+        state = status_of(data, ('observed', 'partial', 'unavailable', 'unsupported', 'invalid'))
+        devices = data['devices']
+        if not isinstance(devices, list) or len(devices) > 256:
+            raise ValueError('lista NVIDIA inválida')
+        if state not in ('observed', 'partial') and devices:
+            raise ValueError('estado NVIDIA incoerente')
+        records, seen, missing = [], set(), False
+        for device in devices:
+            if type(device) is not dict or set(device) != NVIDIA_DEVICE_KEYS:
+                raise ValueError('registo NVIDIA inválido')
+            address = device['pci_address']
+            # Forma canónica publicada pelo produtor (domínio de 8 dígitos).
+            if (not isinstance(address, str) or address in seen
+                    or not re.fullmatch(r'[0-9a-f]{8}:[0-9a-f]{2}:[01][0-9a-f]\.[0-7]', address)):
+                raise ValueError('identidade NVIDIA inválida')
+            seen.add(address)
+            vram = number(device['vram_total_bytes'], positive=True)
+            driver = device['driver_version']
+            if driver is not None and (not isinstance(driver, str) or len(driver) > 64
+                                       or not re.fullmatch(r'[0-9]+(?:\.[0-9]+){1,5}', driver)):
+                raise ValueError('driver NVIDIA inválido')
+            missing = missing or vram is None or driver is None
+            records.append({'vram_total_bytes': vram, 'driver_known': driver is not None})
+        if state == 'observed' and missing or state == 'partial' and not missing:
+            raise ValueError('estado NVIDIA incoerente')
+        return {'status': state, 'records': records}
+    except (KeyError, TypeError) as error:
+        raise ValueError('estrutura NVIDIA inválida') from error
+
+
+def render_nvidia(nvidia):
+    """Secção separada: nunca somar VRAM nem associá-la a registos CIM/PCI."""
+    rows = [f'NVIDIA (nvidia-smi, {state_label(nvidia["status"])}): '
+            f'dispositivos {len(nvidia["records"])}']
+    for index, record in enumerate(nvidia['records'], 1):
+        driver = 'conhecido' if record['driver_known'] else 'desconhecido'
+        rows.append(f'  Dispositivo {index}: VRAM total {show(record["vram_total_bytes"], " bytes")}; '
+                    f'driver {driver}')
+    rows.append('Consulta NVIDIA separada dos registos gráficos acima; '
+                'não somar VRAM nem inferir capacidade de cálculo.')
+    return '\n'.join(rows) + '\n'
+
+
 def render_summary(report):
     """Apresentar a projeção validada sem reinterpretar estados ou unidades."""
     cpu, topology = report['cpu'], report['cpu_topology']
@@ -235,13 +298,24 @@ def summarize(data):
     return render_summary(validate_inventory(data))
 
 
-def parse_report(payload, *, output_format='text'):
+def parse_report(payload, *, output_format='text', nvidia_payload=None):
     if len(payload) > MAX_INPUT:
         raise ValueError('inventário demasiado extenso')
     try:
         data = json.loads(payload.decode('utf-8'), object_pairs_hook=unique_object,
                           parse_constant=reject_constant)
         report = validate_inventory(data)
+        if nvidia_payload is not None:
+            # O resumo JSON v1 é um contrato fechado consumido pela comparação
+            # e pelo A2; a consulta NVIDIA só entra na apresentação textual.
+            if output_format != 'text':
+                raise ValueError('NVIDIA apenas no formato de texto.')
+            if len(nvidia_payload) > NVIDIA_MAX_INPUT:
+                raise ValueError('consulta NVIDIA demasiado extensa')
+            nvidia = validate_nvidia(json.loads(
+                nvidia_payload.decode('utf-8'), object_pairs_hook=unique_object,
+                parse_constant=reject_constant))
+            return render_summary(report) + render_nvidia(nvidia)
         if output_format == 'text':
             return render_summary(report)
         if output_format != 'json':
@@ -259,12 +333,19 @@ def main():
                         help='inventário v6 guardado; não consultar stdin')
     parser.add_argument('--format', choices=('text', 'json'), default='text',
                         help='formato de saída (por defeito: texto)')
+    parser.add_argument('--nvidia', type=Path, metavar='FICHEIRO',
+                        help='resultado guardado de nvidia_inventory.py; apenas com --format text')
     args = parser.parse_args()
+    if args.nvidia is not None and args.format != 'text':
+        parser.error('--nvidia só é suportado com --format text')
     try:
         # Ambos os transportes aplicam o mesmo limite e validador.
         payload = (read_regular_file(args.input, MAX_INPUT) if args.input is not None
                    else read_bounded(sys.stdin.buffer, MAX_INPUT))
-        report = parse_report(payload, output_format=args.format)
+        nvidia_payload = (read_regular_file(args.nvidia, NVIDIA_MAX_INPUT)
+                          if args.nvidia is not None else None)
+        report = parse_report(payload, output_format=args.format,
+                              nvidia_payload=nvidia_payload)
     except ValueError:
         return report_error('Inventário inválido ou incoerente.', 2)
     except OSError:
