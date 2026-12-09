@@ -53,6 +53,35 @@ A apresentação de digests declarados não calcula hashes, não lê ficheiros a
 
 `describe-pair 1` recebe o mesmo documento TSV separado por `---` e os mesmos limites de `describe-comparison 1`. Produz um objeto JSON com `schema_version: 1`, `references` (resposta de `describe-manifest 1` para o lado atual, conservando a ordem original) e `comparison` (resposta de `describe-comparison 1`, ordenada canonicamente). Ambos os objetos derivam da mesma leitura e validação integral; não se relê nem se reconstrói o manifesto atual a partir da ordenação das diferenças. Os comandos anteriores conservam os seus contratos. Erro em qualquer lado devolve código 2 e stdout vazio; falhas de transporte devolvem 1. Consumir apenas após código 0. Não calcula hashes, não lê ficheiros associados, não confere autorização nem constitui verificação científica. Ver METADATA.md para compor o envelope A2.
 
+## Descritor declarativo de adaptador (v1)
+
+Primeira parte do contrato de adaptador exigido pela F02.1: `check-adapter 1` e `describe-adapter 1` recebem por stdin um descritor TSV (`campo`, tabulação, `valor`), com exatamente dez linhas na ordem canónica abaixo. Aceita LF e CRLF, com ou sem terminador final; rejeita CR isolado, linhas vazias, campos repetidos, trocados, desconhecidos ou em falta, conteúdo adicional, espaços, sinais, zeros à esquerda e maiúsculas. Limite: 4 096 bytes. Não há texto livre, para não transportar instruções.
+
+| Campo | Valor aceite | Unidade |
+|---|---|---|
+| `adapter_id` | Identificador canónico das referências v1 (não é caminho) | — |
+| `adapter_version` | `MAJOR.MINOR.PATCH`, inteiros canónicos 0–999 999, sem sufixos | — |
+| `backend` | `cpu`, `cuda`, `rocm` ou `sycl` | — |
+| `cpu_threads` | 1–1 024 | threads |
+| `memory_mib` | 1–1 048 576 | MiB de RAM |
+| `vram_mib` | 0 se e só se `backend` = `cpu`; caso contrário 1–1 048 576 | MiB por dispositivo |
+| `disk_mib` | 0–16 777 216 | MiB temporários |
+| `timeout_s` | 1–604 800 | segundos |
+| `network` | apenas `none` (fail-closed em v1) | — |
+| `artifact_sha256` | SHA-256 canónico das referências v1 | — |
+
+Os limites são de plausibilidade do formato, não quotas, reservas nem capacidade observada. `describe-adapter` devolve os campos validados e quatro indicadores fixos: `artifact_verified`, `resources_reserved`, `execution_authorized` e `review_verified`, sempre `false`; `check-adapter` devolve apenas a validade e os mesmos indicadores. Os diagnósticos citam linha e nome do campo, nunca o valor fornecido. Códigos de saída e transporte iguais aos restantes comandos (2 entrada inválida com stdout vazio, 1 falha de leitura/escrita). Exemplo com a fixture sem significado biológico:
+
+```sh
+biolab-core describe-adapter 1 < tests/fixtures/adapter-descriptor-v1.tsv
+```
+
+```json
+{"schema_version":1,"format_valid":true,"adapter_id":"fixture-adapter","adapter_version":"1.2.3","backend":"cuda","requirements":{"cpu_threads":4,"memory_mib":2048,"vram_mib":1024,"disk_mib":512,"timeout_s":600},"network":"none","artifact_sha256":"abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789","artifact_verified":false,"resources_reserved":false,"execution_authorized":false,"review_verified":false}
+```
+
+Limitações: `network none` é uma declaração, não isolamento; o digest não é calculado nem confrontado com qualquer ficheiro; não há comparação com o inventário de hardware, seleção de backend, admissão ou execução. Falta ainda, para a F02.1, o protocolo de invocação, a ligação aos requisitos observados e a prova de contrato com um adaptador real autorizado; esses passos dependem dos gates F01/F02.3 e da revisão aplicável. F02.1 continua aberta.
+
 ## Serialização das descrições — redução de alocações temporárias
 
 Os três comandos de descrição constroem a resposta JSON diretamente num buffer `String` após validação integral. A descrição conjunta acrescenta ambos os objetos ao mesmo buffer, sem materializar uma resposta JSON separada para cada lado, vetor de strings por entrada, concatenação intermédia ou strings de digests. O transporte continua a receber a resposta integral antes da escrita; limites, ordem, códigos de saída, campos e bytes do contrato v1 mantêm-se. Esta alteração elimina estruturas temporárias identificadas por inspeção do código; não constitui medição de tempo ou memória, nem otimização de um motor científico.
@@ -175,7 +204,7 @@ CI do primeiro SHA do lote `ba7a3ac` ([48054694787](https://github.com/croquete1
 | Windows/Linux | NOT_RUN para o candidato fixado | PASS de CI do protótipo de metadados, não de produto completo |
 | Operação offline e custos | Não demonstrados; não inferir a partir do manifesto | Build/testes Cargo offline observados em CI; instalação da toolchain pode exigir rede; custo total não medido |
 | Isolamento, consentimento e quotas | Não demonstrados | Não implementados no protótipo; nenhum comando de execução de adaptadores |
-| Contrato de integração | Não demonstrado | Apenas referências, manifestos e comparação v1; contrato de adaptador por aprovar e testar |
+| Contrato de integração | Não demonstrado | Referências, manifestos, comparação e descritor declarativo de adaptador v1 (sem invocação); contrato executável por aprovar e testar |
 
 ### Evidência complementar de resolução (2026-12-08)
 

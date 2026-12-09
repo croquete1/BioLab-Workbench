@@ -1,0 +1,10 @@
+adapter_id	fixture-adapter
+adapter_version	1.2.3
+backend	cuda
+cpu_threads	4
+memory_mib	2048
+vram_mib	1024
+disk_mib	512
+timeout_s	600
+network	none
+artifact_sha256	abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789
