@@ -38,3 +38,13 @@ Após extração, em Linux: `sha256sum -c SHA256SUMS`. Em Windows, `Get-FileHash
 Os testes verificam membros exatos, hashes, bytes reproduzíveis, extração em diretório descartável, execução direta e como módulo, e rejeição de falhas de preparação. A prova adicional `python -m unittest discover -s tests -p e2e_demo_browser.py -v` usa o Chrome/Chromium já instalado no runner, gera o ZIP pelo processo real, verifica os hashes, extrai para um diretório descartável e abre o HTML por file://. Exige DOM com cinco regiões e indicadores de demonstração; publica A1_PACKAGE (SO, Python, bytes, SHA-256) e A1_BROWSER. A ausência de browser falha explicitamente. Comparar hashes dos dois jobs do mesmo SHA antes de afirmar igualdade multiplataforma. Esta prova headless não substitui leitor de ecrã nem verificação visual ou isolamento de rede. O CI existente executa os testes em Windows e Ubuntu. Não se publica uma release automaticamente.
 
 Preparação F06.3/F09.3/F12.2: o pacote não fecha esses critérios. Faltam aplicação real, experiência autorizada integrada, validação assistiva, instalação/desinstalação, SBOM, revisão de dependências e aceitação científica independente. Consultar ROADMAP.md e STATUS.md.
+
+## Conferência local de integridade do ZIP
+
+Depois de gerar o pacote, antes de o extrair, executar na raiz do checkout:
+
+```sh
+python scripts/package_verify.py demo biolab-demo.zip
+```
+
+Substituir o nome pelo ficheiro regular local escolhido pelo operador. O verificador aceita o formato gerado pelo BioLab, sem compressão e com os quatro membros fixos, até 1 MiB. Confere o CRC dos membros e a lista SHA256SUMS byte a byte; não extrai nem interpreta ficheiros, não modifica o pacote e não certifica bytes exteriores aos membros. A leitura pressupõe um ficheiro estável, não isolamento contra substituição concorrente. Código 0 confirma a coerência interna, 2 indica pacote inválido/incoerente, 1 falha de transporte. Os hashes podem ser recalculados por quem modifica o pacote; não provam autenticidade, aprovação, conteúdo científico ou segurança de um HTML. Utilizar somente pacotes próprios ou de origem já autorizada. Os produtores e os bytes exportados permanecem inalterados.
