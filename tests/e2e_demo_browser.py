@@ -35,19 +35,80 @@ def assert_verified(test, root, kind, payload):
           f'bytes={len(payload)}', flush=True)
 
 
-def browser_path():
-    for name in ('google-chrome', 'google-chrome-stable', 'chrome', 'chromium'):
-        found = shutil.which(name)
+# Chrome/Chromium primeiro, para preservar o browser dos runners do CI. O Edge
+# usa o mesmo motor Chromium e as mesmas opções headless; vem pré-instalado no
+# Windows, pelo que evita instalar outro browser só para correr a prova local.
+CHROMIUM_NAMES = ('google-chrome', 'google-chrome-stable', 'chrome', 'chromium')
+EDGE_NAMES = ('msedge', 'microsoft-edge', 'microsoft-edge-stable')
+WINDOWS_CANDIDATES = (
+    ('ProgramFiles', 'Google/Chrome/Application/chrome.exe'),
+    ('ProgramFiles(x86)', 'Google/Chrome/Application/chrome.exe'),
+    ('LOCALAPPDATA', 'Google/Chrome/Application/chrome.exe'),
+    ('ProgramFiles(x86)', 'Microsoft/Edge/Application/msedge.exe'),
+    ('ProgramFiles', 'Microsoft/Edge/Application/msedge.exe'),
+)
+
+
+def browser_path(which=shutil.which, environ=os.environ, windows=None,
+                 is_file=lambda path: path.is_file()):
+    if windows is None:
+        windows = sys.platform == 'win32'
+    for name in CHROMIUM_NAMES:
+        found = which(name)
         if found:
             return found
-    if sys.platform == 'win32':
-        for variable in ('ProgramFiles', 'ProgramFiles(x86)', 'LOCALAPPDATA'):
-            root = os.environ.get(variable)
-            if root:
-                candidate = Path(root) / 'Google/Chrome/Application/chrome.exe'
-                if candidate.is_file():
-                    return str(candidate)
-    raise RuntimeError('Chrome/Chromium preexistente indisponível.')
+    candidates = WINDOWS_CANDIDATES if windows else ()
+    chrome = [item for item in candidates if 'Chrome' in item[1]]
+    edge = [item for item in candidates if 'Edge' in item[1]]
+    for variable, relative in chrome:
+        root = environ.get(variable)
+        if root and is_file(Path(root) / relative):
+            return str(Path(root) / relative)
+    for name in EDGE_NAMES:
+        found = which(name)
+        if found:
+            return found
+    for variable, relative in edge:
+        root = environ.get(variable)
+        if root and is_file(Path(root) / relative):
+            return str(Path(root) / relative)
+    raise RuntimeError('Chrome/Chromium ou Edge preexistente indisponível.')
+
+
+class BrowserPathTests(unittest.TestCase):
+    """Seleção determinística do browser, sem abrir processos."""
+
+    def test_chrome_in_path_wins_over_edge(self):
+        found = {'chrome': '/x/chrome', 'msedge': '/x/msedge'}
+        self.assertEqual(browser_path(found.get, {}, windows=False), '/x/chrome')
+
+    def test_edge_in_path_used_without_chrome(self):
+        found = {'microsoft-edge': '/x/edge'}
+        self.assertEqual(browser_path(found.get, {}, windows=False), '/x/edge')
+
+    def test_windows_chrome_install_wins_over_edge_install(self):
+        env = {'ProgramFiles': 'C:/PF', 'ProgramFiles(x86)': 'C:/PF86'}
+        existing = {Path('C:/PF86/Microsoft/Edge/Application/msedge.exe'),
+                    Path('C:/PF/Google/Chrome/Application/chrome.exe')}
+        self.assertEqual(
+            browser_path(lambda name: None, env, True, existing.__contains__),
+            str(Path('C:/PF/Google/Chrome/Application/chrome.exe')))
+
+    def test_windows_edge_install_used_without_chrome(self):
+        env = {'ProgramFiles(x86)': 'C:/PF86'}
+        existing = {Path('C:/PF86/Microsoft/Edge/Application/msedge.exe')}
+        self.assertEqual(
+            browser_path(lambda name: None, env, True, existing.__contains__),
+            str(Path('C:/PF86/Microsoft/Edge/Application/msedge.exe')))
+
+    def test_windows_paths_ignored_elsewhere(self):
+        env = {'ProgramFiles(x86)': 'C:/PF86'}
+        with self.assertRaisesRegex(RuntimeError, 'indisponível'):
+            browser_path(lambda name: None, env, False, lambda path: True)
+
+    def test_missing_browser_fails_explicitly(self):
+        with self.assertRaisesRegex(RuntimeError, 'Edge preexistente indisponível'):
+            browser_path(lambda name: None, {}, True, lambda path: False)
 
 
 class PanelDom(HTMLParser):
@@ -159,7 +220,8 @@ class DemoBrowserTests(unittest.TestCase):
             self.assertIn('Demonstração', text)
             self.assertIn('fictícios', text)
             self.assertIn('F06.3 permanece aberta', text)
-            print(f'A1_BROWSER system={platform.system()} file_uri=PASS regions=5', flush=True)
+            print(f'A1_BROWSER system={platform.system()} browser={Path(browser_path()).stem} '
+                  f'file_uri=PASS regions=5', flush=True)
             source = page.read_text(encoding='utf-8')
             self.assertEqual(source.count('</body>'), 1)
             probe = root / 'prova-navegação.html'
