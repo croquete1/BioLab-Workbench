@@ -3,6 +3,7 @@
 
 use std::fmt;
 
+pub mod adapter;
 pub mod comparison;
 pub mod manifest;
 

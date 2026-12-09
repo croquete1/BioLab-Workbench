@@ -1,6 +1,6 @@
 # Revisão técnica F01 — recomendações para decisão do proprietário
 
-**Revisão técnica por agente — não independente.** Data: 2026-12-09. Base: main `e889e84073c967110a9fc9672686fe9c88195633`. Regime: decisão F01 assistida (AGENTS.md, PR #110), que só entra em vigor depois do merge pelo proprietário. Este documento recomenda; não aprova nada. Cada linha fica **pendente** até o proprietário a decidir explicitamente num PR ou issue, com este SHA.
+**Revisão técnica por agente — não independente.** Data: 2026-12-09. Base: main `5569ba1eacf13127ac29d8bfa05bbd3004272daa`. Regime: decisão F01 assistida (AGENTS.md), em vigor desde o merge da #110 em `98c2e941890368b49bf17fa567769d00a4d0b383`. Este documento recomenda; não aprova nada. Cada linha fica **pendente** até o proprietário a decidir explicitamente num PR ou issue, com este SHA.
 
 Fontes: inventário e fotografias por SHA em [UPSTREAMS.md](UPSTREAMS.md), [ADR-001 em CORE.md](CORE.md#adr-001--núcleo-mínimo-ou-fork-integral-proposta-não-aprovada), dossier [#7](https://github.com/croquete1/BioLab-Workbench/issues/7), incluindo o parecer técnico de outra sessão de agente de 2026-12-09, que esta revisão segue sem o repetir. Não foram consultadas fontes novas, nem descarregado, instalado ou executado nenhum upstream.
 
