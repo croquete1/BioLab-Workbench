@@ -76,7 +76,7 @@ A, B e C têm entregas preparatórias integradas. A comparação e as referênci
 
 ## Prioridade operacional — entregas maiores
 
-- Revisão técnica F01 por agente — 2026-12-09: [F01-REVIEW.md](F01-REVIEW.md) recomenda ADR-001 B (núcleo mínimo), seleção de RDKit, Mol* e OpenMM para smoke tests F01.2 em ambiente efémero, adiamento de Vina/GROMACS/DeepMol/ToolUniverse/TDC e exclusão de Biomni, fork DrugClaw e pesos MedGemma. Recomendações não independentes, pendentes de decisão do proprietário no regime F01 assistido (#110). Nenhum critério encerrado.
+- Revisão técnica F01 por agente — 2026-12-09: [F01-REVIEW.md](F01-REVIEW.md) recomenda ADR-001 B (núcleo mínimo), prioridade documental para RDKit, Mol* e OpenMM (sem execução), adiamento da avaliação de Vina/GROMACS/DeepMol/ToolUniverse/TDC e exclusão de Biomni, fork DrugClaw e pesos MedGemma. Recomendações não independentes, pendentes de decisão do proprietário no regime F01 assistido (#110). Nenhum critério encerrado.
 
 - VRAM NVIDIA no resumo textual — 2026-12-09: `hardware_summary.py --nvidia` acrescenta a consulta NVIDIA guardada numa secção separada (VRAM por dispositivo, driver conhecido/desconhecido, sem PCI nem versão), resolvendo a VRAM `unsupported` observada no Windows nas duas máquinas de referência. Resumo JSON v1, comparação e A2 inalterados. Cinco testes novos; consumidor apenas, sem novas consultas. F09.1 aberta.
 
