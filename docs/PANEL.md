@@ -89,6 +89,30 @@ A prova de fronteira gera o ZIP A2 pelo processo real, verifica CRC e SHA256SUMS
 Reutilizar o comando de browser acima. O CI confirma resultados no SHA correspondente. Não constitui prova de tecnologia assistiva, navegação física por teclado, desempenho de experiências, autenticidade ou ciência. F06.3/F12.2 permanecem abertas.
 
 
+## Teclado automatizado com eventos sintetizados — Windows/Linux no CI
+
+O teste `tests/e2e_keyboard.py` corre no job `docs` existente, a seguir ao teste de browser e sem workflow novo. Gera as páginas reais a partir do checkout, sem as alterar: A1, A2, A2 com descritor de adaptador e comparação de inventários. Abre-as no Chrome ou Edge já instalado e envia eventos de teclado sintetizados pelo protocolo DevTools (`Input.dispatchKeyEvent`). Estes eventos entram no pipeline de entrada do browser e não são disparados no DOM. Mesmo assim **não são teclado físico, leitor de ecrã nem tecnologia assistiva**, e o teste não certifica acessibilidade.
+
+Fronteiras do teste:
+- Usa só a biblioteca padrão de Python.
+- A depuração remota usa uma porta efémera, só em `127.0.0.1`. O cliente recusa alvos que não sejam `ws://127.0.0.1:porta`.
+- O perfil é temporário e o browser é terminado no fim.
+- Todas as esperas têm prazo.
+- Não há rede externa.
+
+Verificações:
+- **Ordem de Tab** nas quatro páginas, incluindo a saída do documento (`BODY`) e o regresso ao atalho, e **Shift+Tab** na ordem inversa.
+- **Enter no atalho:** foco em `main#conteudo`, e o Tab seguinte continua no conteúdo.
+- **Enter nas ligações** Comparação, Adaptador e Limitações: foco na secção, visível na janela.
+- **`details` do A1:** Espaço e Enter alternam o estado com o foco mantido no `summary`.
+- **Tabela deslocável a 375×812** em A2, A2 com adaptador e comparação, 5 ensaios cada em navegações novas. Antes de cada ensaio exige uma condição de prontidão objetiva: `readyState` `complete` e dois `requestAnimationFrame`. Regista viewport, `scrollWidth`, `clientWidth`, `scrollLeft` e foco antes e depois. Exige `scrollLeft` > 0 e documento sem transbordo, ou seja, `scrollWidth` do documento ≤ `clientWidth`, que exclui a barra vertical.
+
+Primeira execução local: Windows 11 Pro 10.0.26300, Microsoft Edge 158.0.4370.61 headless, Python 3.15.3, base `81cc9b5`. Resultado: 6 testes OK e 15/15 ensaios de deslocação PASS.
+
+**Observação:** em todos os 15 ensaios, o `scrollLeft` lido imediatamente depois das setas era 0, e chegou a 200 depois de 19–20 frames. A deslocação por teclado é animada neste browser. Isto é compatível com a hipótese de temporização registada para os negativos manuais, mas não a demonstra: esses negativos mantêm a classificação que a revisão lhes atribuiu, e o teste mede só depois de o `scrollLeft` estabilizar (10 frames iguais, prazo de 3 s).
+
+A execução em Linux fica por provar no CI deste SHA. Firefox, outros motores e tecnologia assistiva ficam NOT_RUN. F06.3 permanece aberta.
+
 ## Navegação e nomes acessíveis — 2026-12-09
 
 A1, A2 e comparação de inventários: os 11 destinos de secção recebem `tabindex="-1"`, além do main já focável. A ativação da âncora passa a transferir explicitamente o foco para o destino, sem introduzir uma paragem Tab adicional. A indicação visual de foco abrange main e secções. IDs, valores, estados e contratos JSON mantêm-se. Os 19 cabeçalhos de linha da comparação incluem campo e área no nome acessível; o texto visível e as cinco colunas mantêm-se.
