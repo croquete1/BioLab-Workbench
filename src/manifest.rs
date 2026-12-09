@@ -1,6 +1,6 @@
 //! Validação em lote de metadados; não comprova existência ou integridade do conteúdo.
 
-use crate::{EvidenceReference, ReferenceError, SCHEMA_VERSION};
+use crate::{validate_reference, EvidenceReference, ReferenceError, SCHEMA_VERSION};
 use std::collections::BTreeSet;
 use std::fmt;
 
@@ -46,11 +46,47 @@ impl std::error::Error for ManifestError {
     }
 }
 
+/// Referência validada que aponta para os bytes da entrada, sem copiar strings.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct BorrowedReference<'a> {
+    pub(crate) identifier: &'a str,
+    pub(crate) sha256: &'a str,
+}
+
+impl From<BorrowedReference<'_>> for EvidenceReference {
+    fn from(reference: BorrowedReference<'_>) -> Self {
+        Self {
+            identifier: reference.identifier.to_owned(),
+            sha256: reference.sha256.to_owned(),
+        }
+    }
+}
+
 /// Valida o manifesto integralmente, sem devolver resultados parciais em caso de erro.
 pub fn parse_manifest(
     version: &str,
     input: &[u8],
 ) -> Result<Vec<EvidenceReference>, ManifestError> {
+    parse_manifest_with(version, input, EvidenceReference::from)
+}
+
+/// Valida e conta referências sem materializar identificadores ou digests próprios.
+pub fn count_manifest(version: &str, input: &[u8]) -> Result<usize, ManifestError> {
+    parse_manifest_with(version, input, |_| ()).map(|references| references.len())
+}
+
+pub(crate) fn parse_borrowed<'a>(
+    version: &str,
+    input: &'a [u8],
+) -> Result<Vec<BorrowedReference<'a>>, ManifestError> {
+    parse_manifest_with(version, input, |reference| reference)
+}
+
+fn parse_manifest_with<'a, T>(
+    version: &str,
+    input: &'a [u8],
+    mut materialize: impl FnMut(BorrowedReference<'a>) -> T,
+) -> Result<Vec<T>, ManifestError> {
     if version != SCHEMA_VERSION {
         return Err(ManifestError::UnsupportedVersion);
     }
@@ -79,14 +115,17 @@ pub fn parse_manifest(
             return Err(ManifestError::InvalidRow { line });
         }
 
-        let reference = EvidenceReference::parse(version, identifier, digest)
+        validate_reference(version, identifier, digest)
             .map_err(|source| ManifestError::InvalidReference { line, source })?;
 
         // Uma identidade só pode ocorrer uma vez, mesmo quando o digest é igual.
         if !identifiers.insert(identifier) {
             return Err(ManifestError::DuplicateIdentifier { line });
         }
-        references.push(reference);
+        references.push(materialize(BorrowedReference {
+            identifier,
+            sha256: digest,
+        }));
     }
 
     Ok(references)
@@ -97,6 +136,61 @@ mod tests {
     use super::*;
 
     const DIGEST: &str = "abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789";
+
+    #[test]
+    fn borrowed_rows_point_into_original_input() {
+        let input = format!("fixture-b\t{DIGEST}\r\nfixture-a\t{DIGEST}");
+        let borrowed = parse_borrowed("1", input.as_bytes()).unwrap();
+        assert_eq!(borrowed[0].identifier.as_ptr(), input.as_ptr());
+        assert_eq!(
+            borrowed[0].sha256.as_ptr(),
+            input["fixture-b\t".len()..].as_ptr()
+        );
+        assert_eq!(
+            borrowed
+                .into_iter()
+                .map(EvidenceReference::from)
+                .collect::<Vec<_>>(),
+            parse_manifest("1", input.as_bytes()).unwrap()
+        );
+    }
+
+    #[test]
+    fn count_preserves_validation_and_error_precedence() {
+        let valid = format!("fixture\t{DIGEST}\n");
+        let duplicate = format!("{valid}fixture\t{DIGEST}\n");
+        let invalid_duplicate = format!("{valid}fixture\tbad\n");
+        let full: String = (0..MAX_REFERENCES)
+            .map(|index| format!("fixture-{index}\t{DIGEST}\n"))
+            .collect();
+        let excess = format!("{full}extra\t{DIGEST}");
+        let too_large = vec![b'x'; MAX_MANIFEST_BYTES + 1];
+        for (version, input) in [
+            ("1", valid.as_bytes()),
+            ("1", duplicate.as_bytes()),
+            ("1", invalid_duplicate.as_bytes()),
+            ("1", full.as_bytes()),
+            ("1", excess.as_bytes()),
+            ("1", too_large.as_slice()),
+            ("1", b"\xff".as_slice()),
+            ("1", b"".as_slice()),
+            ("2", too_large.as_slice()),
+        ] {
+            let owned = parse_manifest(version, input);
+            assert_eq!(
+                count_manifest(version, input),
+                owned.as_ref().map(Vec::len).map_err(Clone::clone)
+            );
+            assert_eq!(
+                parse_borrowed(version, input).map(|rows| {
+                    rows.into_iter()
+                        .map(EvidenceReference::from)
+                        .collect::<Vec<_>>()
+                }),
+                owned
+            );
+        }
+    }
 
     #[test]
     fn accepts_lf_and_crlf_and_preserves_order() {

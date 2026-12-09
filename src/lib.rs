@@ -37,31 +37,7 @@ pub struct EvidenceReference {
 
 impl EvidenceReference {
     pub fn parse(version: &str, identifier: &str, sha256: &str) -> Result<Self, ReferenceError> {
-        if version != SCHEMA_VERSION {
-            return Err(ReferenceError::UnsupportedVersion);
-        }
-
-        // Uma identidade canónica evita ambiguidades de comparação; nunca é usada como caminho.
-        let id = identifier.as_bytes();
-        let alphanumeric = |byte: &u8| byte.is_ascii_lowercase() || byte.is_ascii_digit();
-        if id.len() > MAX_ID_LENGTH
-            || !id.first().is_some_and(alphanumeric)
-            || !id.last().is_some_and(alphanumeric)
-            || !id.iter().all(|byte| alphanumeric(byte) || *byte == b'-')
-        {
-            return Err(ReferenceError::InvalidIdentifier);
-        }
-
-        // Validar a representação, não o conteúdo ao qual o digest alegadamente se refere.
-        if sha256.len() != 64
-            || !sha256
-                .bytes()
-                .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
-            || sha256.bytes().all(|byte| byte == b'0')
-        {
-            return Err(ReferenceError::InvalidDigest);
-        }
-
+        validate_reference(version, identifier, sha256)?;
         Ok(Self {
             identifier: identifier.to_owned(),
             sha256: sha256.to_owned(),
@@ -75,6 +51,36 @@ impl EvidenceReference {
     pub fn sha256(&self) -> &str {
         &self.sha256
     }
+}
+
+/// Validação comum, independente da representação própria ou emprestada.
+fn validate_reference(version: &str, identifier: &str, sha256: &str) -> Result<(), ReferenceError> {
+    if version != SCHEMA_VERSION {
+        return Err(ReferenceError::UnsupportedVersion);
+    }
+
+    // Uma identidade canónica evita ambiguidades de comparação; nunca é usada como caminho.
+    let id = identifier.as_bytes();
+    let alphanumeric = |byte: &u8| byte.is_ascii_lowercase() || byte.is_ascii_digit();
+    if id.len() > MAX_ID_LENGTH
+        || !id.first().is_some_and(alphanumeric)
+        || !id.last().is_some_and(alphanumeric)
+        || !id.iter().all(|byte| alphanumeric(byte) || *byte == b'-')
+    {
+        return Err(ReferenceError::InvalidIdentifier);
+    }
+
+    // Validar a representação, não o conteúdo ao qual o digest alegadamente se refere.
+    if sha256.len() != 64
+        || !sha256
+            .bytes()
+            .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
+        || sha256.bytes().all(|byte| byte == b'0')
+    {
+        return Err(ReferenceError::InvalidDigest);
+    }
+
+    Ok(())
 }
 
 #[cfg(test)]
