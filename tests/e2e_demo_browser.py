@@ -92,6 +92,8 @@ const navigationMeasurements = Array.from(document.querySelectorAll('a[href^="#"
 });
 const navigationNode = document.createElement('pre');
 navigationNode.id = 'test-navigation-measurements';
+// O registo é apenas para o parser de teste; não pode influenciar o reflow.
+navigationNode.hidden = true;
 navigationNode.textContent = JSON.stringify(navigationMeasurements);
 document.body.appendChild(navigationNode);
 """
