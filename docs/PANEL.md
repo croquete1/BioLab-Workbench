@@ -96,3 +96,21 @@ A1, A2 e comparação de inventários: os 11 destinos de secção recebem `tabin
 Reprodução isolada em Chromium 144.0.7559.96/Linux, viewport 320×640, fragmento com estrutura equivalente à original: Tab/Tab/Enter mudou a âncora mas deixou o foco sem ID; com tabindex=-1 o foco passou a comparacao. A árvore de acessibilidade expôs Estado de leitura antes e Estado de leitura — RAM depois. Prova adicional em memória confirmou três ativações programáticas sucessivas com destino e foco coincidentes. Não equivale a teste integral das páginas; a abertura file:// está bloqueada pela política do ambiente local.
 
 No CI existente, cópias descartáveis das três páginas recebem instrumentação de teste que ativa as ligações internas e confronta destino/foco/fragmento, preservando as provas de abertura original, linhas, reflow e integridade ZIP. Não são acrescentados scripts aos documentos produzidos. Os resultados só são confirmados no CI do SHA exato. Não constitui prova com leitor de ecrã, teclado físico, certificação de acessibilidade ou ciência; F06.3 aberta.
+
+## Prova de teclado em browser real — Windows, 2026-12-09
+
+Primeira prova com eventos de teclado reais, não ativações programáticas. Páginas geradas a partir do checkout, sem alterações e sem instrumentação no HTML: `painel.html` (A1) e o relatório A2 HTML da fixture no SHA `5569ba1eacf13127ac29d8bfa05bbd3004272daa`, mais o relatório A2 com descritor de adaptador da #113 (HEAD `1c3c652dce2bf450142b33d2f78f6ef7ba2b867b`). Ambiente: Windows 11 Pro 10.0.26300, browser embutido da aplicação Claude (Chromium 156.0.8078.129), páginas servidas por `python -I -m http.server` ligado a 127.0.0.1 num diretório temporário. As teclas foram enviadas pelo automatizador do browser. O foco foi lido por um ouvinte `focusin` injetado na página já carregada, sem alterar o documento gerado.
+
+| Verificação | Esperado | Observado | Resultado |
+|---|---|---|---|
+| A2: ordem de Tab | atalho → 4 ligações de navegação → região da tabela → rodapé → reinício | `#conteudo`, `#referencias`, `#comparacao`, `#inventario`, `#limites`, região "Tabela de diferenças", rodapé `#conteudo`, reinício | PASS |
+| A2: Shift+Tab | ordem inversa, sem armadilha de foco | inversa exata ao longo de 7 passos, incluindo a passagem pela interface do browser | PASS |
+| A2: Enter no atalho | foco em `main#conteudo`; o Tab seguinte vai para o próximo elemento focável | `MAIN#conteudo`; Tab seguinte na região da tabela | PASS |
+| A2: Enter na ligação Comparação | foco em `section#comparacao`, no topo da janela | `SECTION#comparacao`, top 0 | PASS |
+| A2 a 375×812: tabela deslocável | a região recebe foco, as setas deslocam-na e a página não transborda | região focada; `scrollLeft` 0 → 200 com 5× seta direita; `scrollWidth` 704 > 325; sem transbordo do documento | PASS |
+| A1: ordem de Tab | atalho → 5 ligações → `summary` → rodapé → reinício | conforme esperado | PASS |
+| A1: `details` | Espaço e Enter alternam o estado, com o foco mantido no `summary` | aberto → fechado (Espaço) → aberto (Enter); foco em SUMMARY | PASS |
+| A2 com adaptador (#113): ordem de Tab | ligação Adaptador entre Inventário e Limitações | `#inventario`, `#adaptador`, `#limites` | PASS |
+| A2 com adaptador: Enter em Adaptador | foco em `section#adaptador`, título "Adaptador declarado" | conforme esperado, top 0 | PASS |
+
+Limitações: só Windows e um motor Chromium; Linux, Firefox e outros motores NOT_RUN. As teclas são sintetizadas pelo automatizador, não por um teclado físico. A comparação de inventários em HTML não foi incluída. Sem leitor de ecrã nem outra tecnologia assistiva, por isso anúncios, nomes acessíveis falados e modo de navegação virtual continuam por avaliar. Revisão própria, não independente. F06.3 permanece aberta.
