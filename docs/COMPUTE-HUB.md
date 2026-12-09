@@ -69,6 +69,18 @@ Os nomes dos três ficheiros Linux Folding@home no índice são `fah-client_8.5.
 
 A [lista oficial de releases BOINC](https://github.com/BOINC/boinc/releases) inclui versões de servidor, wrappers e cliente, incluindo correções específicas Linux 8.2.12/8.2.13. Por isso, nem a ordenação global das releases nem a presença de um tag substituem a seleção da distribuição adequada. A release 8.2.11 é referência documental para futura avaliação, não uma decisão de instalação.
 
+### Proveniência das dependências diretas de distribuição
+
+O [README do backend 8.5.6](https://github.com/FoldingAtHome/fah-client-bastet/blob/93b96817a82ade9769fba3571ac697788f13357a/README.md), blob d2c4f298d9594e804cda69b0c3c5a42db214cacc, identifica o Cbang e o frontend como componentes da preparação do cliente. O [SConstruct](https://github.com/FoldingAtHome/fah-client-bastet/blob/93b96817a82ade9769fba3571ac697788f13357a/SConstruct), blob d009e4b239174c0175149a3b2df323b7ae3ff6e0, confirma utilização de ferramentas de build Cbang e configurações de empacotamento específicas por plataforma. Não é uma especificação dos componentes efetivamente presentes nos binários públicos.
+
+| Componente | Evidência fixada | Limite da conclusão |
+|---|---|---|
+| Cbang | Tag `bastet-v8.5.6` resolvido pela API GitHub para [20224041bbf5e5f1ed6a3e4cd1a9e10dd08b1f1d](https://github.com/cauldrondevelopmentllc/cbang/tree/20224041bbf5e5f1ed6a3e4cd1a9e10dd08b1f1d). [README.md](https://github.com/cauldrondevelopmentllc/cbang/blob/20224041bbf5e5f1ed6a3e4cd1a9e10dd08b1f1d/README.md), blob dad2b44c93c898c109ed79af9028df2f9854b003, identifica biblioteca C++ e pré-requisitos obrigatórios/opcionais. [LICENSE](https://github.com/cauldrondevelopmentllc/cbang/blob/20224041bbf5e5f1ed6a3e4cd1a9e10dd08b1f1d/LICENSE), blob 86cd459cd2b367ce13ac57d1e58d2f590fc0cb39, contém LGPL 2.1. | Não atribuir licença uniforme, cláusula «ou posterior» ou compatibilidade jurídica apenas pelo texto de raiz. Confirmar avisos dos componentes utilizados, ligação e distribuição efetivas. |
+| Web Control | Manifesto fixado no tag v8.5.6 (versão declarada 8.5.5) confirma cinco entradas dependencies e cinco devDependencies, todas com intervalos de versão. Consulta de `package-lock.json`, `yarn.lock` e `pnpm-lock.yaml` na raiz desse commit devolveu 404 em cada caminho. | Não há resolução transitiva demonstrada neste levantamento; não significa que não existam lockfiles noutros caminhos ou registos da construção oficial. Não inferir composição de produção a partir da classificação do manifesto. |
+| BOINC cliente 8.2.11 | [README.md](https://github.com/BOINC/boinc/blob/5511380b8980935c25c3ea41df3980445419e59e/README.md), blob 8ddd302871eb253e39a0614acd0f0b5e3d3fd619, declara LGPL-3.0-or-later; textos GPLv3 e LGPLv3 já confrontados. Consulta de `.gitmodules` e `vcpkg.json` na raiz desse commit devolveu 404. | Não é inventário de dependências, SBOM, nem prova de licença de todas as aplicações de projetos BOINC. |
+
+Para a futura revisão de distribuição, confrontar a composição efetiva de cada artefacto aprovado com os pins, avisos e dependências aplicáveis. Separar ferramenta de construção, biblioteca ligada, recursos incorporados e componentes distribuídos; não pressupor equivalência entre licenças de código, binários, projetos e aplicações. O novo pin Cbang é exclusivamente evidência documental; não acrescenta dependência ao BioLab. Nenhum pacote foi obtido ou construído.
+
 ### Decisões residuais
 
 - Reconciliar a distribuição exata de cada SO com tag/commit, código-fonte correspondente, componentes, hashes e assinaturas quando publicados; a consulta de manifests e licenças de raiz não prova correspondência binária ou direitos transitivos.
@@ -102,7 +114,7 @@ Não há prioridade de integração definitivamente escolhida. A interface de ge
 |---|---|
 | Fontes públicas e distinção entre plataforma/projeto | Levantamento inicial |
 | Fotografia de três commits e documentos de licença raiz | PARCIAL — SHAs e blobs registados; não são releases selecionadas |
-| Releases, licenças/avisos por artefacto, transitivos e direitos de distribuição | PARCIAL — canais públicos e três tags confrontados; correspondência binária, assinaturas, dependências e direitos por artefacto NOT_RUN |
+| Releases, licenças/avisos por artefacto, transitivos e direitos de distribuição | PARCIAL — canais públicos, três tags dos clientes/frontend e pin Cbang confrontados; correspondência binária, assinaturas, composição transitiva e direitos por artefacto NOT_RUN |
 | Interfaces suportadas, termos completos e confirmação dos responsáveis | BLOCKED — confirmação necessária |
 | Âmbito científico, consentimento e capacidade de aplicar política | BLOCKED — revisão e aprovação aplicáveis |
 | Decisão por plataforma e revisão independente | BLOCKED — sem revisor elegível |
