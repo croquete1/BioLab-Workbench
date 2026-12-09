@@ -33,7 +33,7 @@ As funcionalidades disponíveis são entregas de software preparatórias, não p
 
 ### 1. Obter o código
 
-Requisitos para os exemplos: Git e Python 3.13 (série utilizada no CI). Para compilar o núcleo Rust, consultar as toolchains em [CORE.md](docs/CORE.md). Não são necessários motores científicos, modelos, datasets, contas externas ou pacotes Python adicionais.
+Requisitos para os exemplos: Git e Python 3.13 (série utilizada no CI). Python 3.14.4 foi verificado localmente em Windows no SHA `00af01177363b6d4d3e8ad30d6c0f4c4fbacc887` (suite integral e E2E, ver STATUS.md); não é testado pelo CI. Para compilar o núcleo Rust, consultar as toolchains em [CORE.md](docs/CORE.md). Não são necessários motores científicos, modelos, datasets, contas externas ou pacotes Python adicionais.
 
 Abrir um terminal numa pasta de trabalho escolhida pelo utilizador:
 
