@@ -102,7 +102,32 @@ Protocolo e comando acima, `--locked --offline`, Rust 1.100.1 (`20ddd0171 2026-1
 - Linux: contentor de desenvolvimento partilhado, 4 CPUs e cerca de 15 GiB visíveis; não é uma máquina de referência e o hardware subjacente é desconhecido.
 - Entre as duas execuções Windows, as medianas diferem no máximo cerca de 8 % (describe_comparison, 1 referência; 7 % em parse_manifest_len, 256). Os p95 de 256 referências na segunda execução têm picos (+67 % e +38 %) que não alteram a mediana; atribuição a ruído do sistema não demonstrada.
 - `parse_manifest_len` custa cerca de 1,3× a 1,8× `count_manifest` nas três execuções; é o custo da materialização adicional na versão atual, não o ganho histórico da #76. Não comparar Windows e Linux como speedup: máquinas, SO e condições diferem.
-- Falta a máquina de configuração inicial (Ryzen 7 5800X/RTX 3070) e repetição em condições controladas. Não mede alocações, memória de pico ou energia.
+- Repetição em condições controladas continua em falta. Não mede alocações, memória de pico ou energia.
+
+### Configuração inicial — SHA `5897121a5df5289ee779dc87efc9e42dbcc0aea4` (2026-12-09)
+
+Desktop de referência inicial (Ryzen 7 5800X, RTX 3070, 16 GiB), Windows 11 Pro 10.0.26300 x86_64, Rust 1.100.1 com host `x86_64-pc-windows-gnu` (sem MSVC instalado; rustup oficial com SHA-256 confrontado com o publicado, instalado com autorização do proprietário). Mesmo comando, perfil release por omissão, duas execuções com código 0. Cerca de 2,2 GB de RAM livre antes de cada execução: havia outras cargas.
+
+| Referências | Operação | Exec. 1 | Exec. 2 |
+|---|---|---|---|
+| 1 | count_manifest | 2 000 (2 100) | 1 800 (1 800) |
+| 1 | parse_manifest_len | 3 400 (3 500) | 3 300 (3 400) |
+| 1 | compare_manifests | 6 300 (6 400) | 5 800 (5 900) |
+| 1 | describe_comparison | 8 100 (8 200) | 7 700 (7 800) |
+| 64 | count_manifest | 110 500 (120 900) | 110 100 (115 700) |
+| 64 | parse_manifest_len | 163 200 (183 900) | 164 900 (192 300) |
+| 64 | compare_manifests | 279 600 (289 600) | 280 200 (299 300) |
+| 64 | describe_comparison | 391 800 (532 400) | 395 400 (425 300) |
+| 256 | count_manifest | 509 200 (550 100) | 511 100 (540 000) |
+| 256 | parse_manifest_len | 829 800 (940 400) | 847 600 (1 095 700) |
+| 256 | compare_manifests | 1 266 200 (1 372 300) | 1 261 800 (1 308 500) |
+| 256 | describe_comparison | 2 118 900 (2 283 000) | 2 144 700 (2 337 300) |
+
+As medianas diferem até cerca de 11 % com 1 referência (resolução de 100 ns) e menos de 3 % com 64/256. `parse_manifest_len` custa cerca de 1,5× a 1,8× `count_manifest`. Toolchain GNU, SO, carga e SHA diferem da medição do portátil (MSVC, `4d5fde1`); não comparar as duas máquinas como speedup. `cargo test --locked --offline`: 66 PASS/1 ignorado, apenas com o contorno abaixo.
+
+### Toolchain GNU no Windows com caminho de perfil não ASCII
+
+No desktop acima, o perfil de utilizador tem um carácter não ASCII e a code page ANSI é 1252. Com `x86_64-pc-windows-gnu`, `cargo test`/`cargo build` em perfil debug falharam (código 101, `linking with x86_64-w64-mingw32-gcc failed`; o `ld` não encontrou `crt2.o` num caminho mal codificado, embora o ficheiro exista). O perfil release ligou sem erro. Hipótese não confirmada: o caminho é corrompido quando os argumentos passam por ficheiro de resposta, usado com mais unidades de codegen; caminhos 8.3 não resolveram. Contorno local, sem alterar o repositório: `set CARGO_INCREMENTAL=0`, `set CARGO_PROFILE_DEV_CODEGEN_UNITS=1` e `set CARGO_PROFILE_TEST_CODEGEN_UNITS=1`. Com ele, `cargo test` e `e2e_metadata` passaram. A toolchain MSVC (usada pelo CI) não foi afetada no portátil; instalar Build Tools ou usar um perfil com caminho ASCII são alternativas não testadas aqui.
 
 ## Validação
 Toolchain de desenvolvimento fixada em 1.100.1 (release estável de 2026-11-27, consultada na API oficial em 2026-12-08). Mantém-se `rust-version = "1.85"` em Cargo.toml, com build e testes nas versões 1.85.0, 1.85.1 e 1.100.1. Nenhuma crate de terceiros. O workflow conserva os quatro jobs obrigatórios; formatação e Clippy na versão de desenvolvimento, build e testes nas três versões em Windows/Ubuntu. A instalação das toolchains pode necessitar de rede; comandos Cargo locked/offline.

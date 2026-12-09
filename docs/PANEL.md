@@ -77,7 +77,7 @@ A exportação da #60 é distinta da demonstração A1: apresenta um envelope de
 
 Uma cópia descartável recebe instrumentação fixa de teste para medir largura efetiva do viewport, largura do documento e da tabela, e foco programático da região deslocável. Em 640 px a tabela pode deslocar-se sem overflow horizontal do documento; em 1280 px deve caber integralmente. Os valores medidos são publicados como A2_LAYOUT nos logs Windows/Linux. O CI confirma a prova no SHA correspondente; não confundir a definição do teste com resultado executado.
 
-Com Chrome/Chromium preexistente: `python -m unittest discover -s tests -p e2e_demo_browser.py -v`. A prova não certifica navegação por teclado físico, leitura por tecnologia assistiva, avaliação visual humana ou ausência de tráfego de fundo do browser. Nenhuma alteração ao HTML A1/A2, sandbox, workflows ou dependências. F06.3 permanece aberta.
+Com Chrome/Chromium preexistente, ou Microsoft Edge como alternativa quando nenhum Chrome/Chromium é encontrado: `python -m unittest discover -s tests -p e2e_demo_browser.py -v`. A ordem preserva o Chrome dos runners do CI; o Edge não é instalado nem descarregado pela prova. A prova não certifica navegação por teclado físico, leitura por tecnologia assistiva, avaliação visual humana ou ausência de tráfego de fundo do browser. Nenhuma alteração ao HTML A1/A2, sandbox, workflows ou dependências. F06.3 permanece aberta.
 
 
 ## Completude do pacote A2 no browser
