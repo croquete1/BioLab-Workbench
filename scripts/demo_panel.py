@@ -2,14 +2,13 @@
 import argparse
 from html import escape
 import json
-import sys
 
 if __package__:
-    from .cli_exit import exit_cli, report_error
+    from .cli_exit import exit_cli, report_error, write_output
     from .hardware_summary import parse_report
     from .panel_contract import validate_comparison, validate_references
 else:
-    from cli_exit import exit_cli, report_error
+    from cli_exit import exit_cli, report_error, write_output
     from hardware_summary import parse_report
     from panel_contract import validate_comparison, validate_references
 
@@ -225,12 +224,7 @@ def main():
         page = render_panel().encode('utf-8')
     except ValueError:
         return report_error('Fixture de demonstração inválida.', 2)
-    try:
-        sys.stdout.buffer.write(page)
-        sys.stdout.buffer.flush()
-    except OSError:
-        return report_error('Falha de escrita.', 1)
-    return 0
+    return write_output(page)
 
 
 if __name__ == '__main__':

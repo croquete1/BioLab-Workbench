@@ -4,9 +4,9 @@ import json
 import sys
 
 if __package__:
-    from .cli_exit import exit_cli, report_error
+    from .cli_exit import exit_cli, report_error, write_output
 else:
-    from cli_exit import exit_cli, report_error
+    from cli_exit import exit_cli, report_error, write_output
 
 MAX_INPUT = 1_048_576
 MAX_UINT64 = (1 << 64) - 1
@@ -181,12 +181,7 @@ def main():
         return report_error('Inventário inválido ou incoerente.', 2)
     except OSError:
         return report_error('Falha de leitura.', 1)
-    try:
-        sys.stdout.buffer.write(report.encode('utf-8'))
-        sys.stdout.buffer.flush()
-    except OSError:
-        return report_error('Falha de escrita.', 1)
-    return 0
+    return write_output(report.encode('utf-8'))
 
 
 if __name__ == '__main__':

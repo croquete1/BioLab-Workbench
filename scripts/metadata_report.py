@@ -5,14 +5,14 @@ from pathlib import Path
 import sys
 
 if __package__:
-    from .cli_exit import exit_cli, report_error
+    from .cli_exit import exit_cli, report_error, write_output
     from .hardware_summary import MAX_INPUT, reject_constant, summarize, unique_object
     from .local_input import read_regular_file as read_inventory
     from .metadata_html import render_report
     from .metadata_package import build_package
     from .panel_contract import validate_comparison, validate_references
 else:
-    from cli_exit import exit_cli, report_error
+    from cli_exit import exit_cli, report_error, write_output
     from hardware_summary import MAX_INPUT, reject_constant, summarize, unique_object
     from local_input import read_regular_file as read_inventory
     from metadata_html import render_report
@@ -97,12 +97,7 @@ def main():
         return report_error('Metadados inválidos ou incoerentes.', 2)
     except OSError:
         return report_error('Falha de leitura.', 1)
-    try:
-        sys.stdout.buffer.write(result)
-        sys.stdout.buffer.flush()
-    except OSError:
-        return report_error('Falha de escrita.', 1)
-    return 0
+    return write_output(result)
 
 
 if __name__ == '__main__':

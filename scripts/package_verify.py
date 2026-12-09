@@ -4,14 +4,13 @@ from hashlib import sha256
 from io import BytesIO
 from pathlib import Path
 import struct
-import sys
 from zipfile import BadZipFile, ZIP_STORED, ZipFile
 
 if __package__:
-    from .cli_exit import exit_cli, report_error
+    from .cli_exit import exit_cli, report_error, write_output
     from .local_input import read_regular_file
 else:
-    from cli_exit import exit_cli, report_error
+    from cli_exit import exit_cli, report_error, write_output
     from local_input import read_regular_file
 
 
@@ -101,14 +100,9 @@ def main():
         return report_error('Pacote inválido ou incoerente.', 2)
     except OSError:
         return report_error('Falha de leitura.', 1)
-    try:
-        message = ('Checksums e membros coerentes; autenticidade e conteúdo científico '
-                   'não verificados.\n')
-        sys.stdout.buffer.write(message.encode('utf-8'))
-        sys.stdout.buffer.flush()
-    except OSError:
-        return report_error('Falha de escrita.', 1)
-    return 0
+    message = ('Checksums e membros coerentes; autenticidade e conteúdo científico '
+               'não verificados.\n')
+    return write_output(message.encode('utf-8'))
 
 
 if __name__ == '__main__':

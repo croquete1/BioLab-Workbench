@@ -16,10 +16,18 @@ def report_error(message, code):
 def write_inventory_json(inventory):
     """Publicar o inventário completo em UTF-8/LF, independentemente do stream de texto."""
     payload = (json.dumps(inventory, indent=2, sort_keys=True) + '\n').encode('utf-8')
+    return write_output(payload)
+
+
+def write_output(payload):
+    """Publicar bytes completos; uma escrita curta não constitui sucesso."""
     try:
-        # Não depender do flush implícito do interpretador para comunicar sucesso.
-        sys.stdout.buffer.write(payload)
-        sys.stdout.buffer.flush()
+        # FileIO (por exemplo Python -u) pode devolver uma contagem parcial
+        # ou None sem exceção. Não repetir nem aguardar um pipe sem capacidade.
+        stream = sys.stdout.buffer
+        if stream.write(payload) != len(payload):
+            raise OSError('Escrita incompleta.')
+        stream.flush()
     except OSError:
         return report_error('Falha de escrita.', 1)
     return 0
