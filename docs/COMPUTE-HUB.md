@@ -45,6 +45,37 @@ Consulta pela API GitHub dos três repositórios oficiais. Os SHAs abaixo fixam 
 
 Nenhum destes modelos está aprovado. Não incorporar dependências, copiar código dos clientes ou executar comandos de gestão externa durante esta auditoria.
 
+## Distribuições públicas e reconciliação de versões — 2026-12-09
+
+Pesquisa documental complementar à fotografia de desenvolvimento acima. Não foi transferido qualquer instalador, binário, aplicação de projeto ou unidade de trabalho; as referências seguintes identificam páginas e código para revisão, não componentes autorizados.
+
+| Plataforma / canal | Versão observada e evidência | Consequência para revisão |
+|---|---|---|
+| Folding@home público | O [fórum de suporte](https://forum.foldingathome.org/index.php) identifica 8.5.6 como release pública Windows/Linux/macOS; o [índice oficial Linux x64](https://download.foldingathome.org/releases/public/fah-client/debian-10-64bit/release/) lista três artefactos 8.5.6, datados de 13-07-2026 | Não tomar 8.5.7 do manifesto de desenvolvimento como release pública. A [página de download](https://www.foldingathome.org/download) carrega a lista dinamicamente; não foi possível confirmar os artefactos Windows nessa página textual. O índice comprova publicação, não a correspondência binária com o código. |
+| BOINC Windows x64 | [Página oficial](https://boinc.berkeley.edu/download_all.php?platform=winx64): 8.2.11 recomendada (20-04-2026); 8.2.15 de desenvolvimento (15-06-2026) | Não confundir a versão de teste com a recomendada. |
+| BOINC Linux x64/ARM64 | [Página oficial](https://boinc.berkeley.edu/download_all.php?platform=linuxx64): 8.2.11 recomendada (30-04-2026); [documentação Linux](https://boinc.berkeley.edu/linux_install.php?os_num=1) distingue pacotes por distribuição e mecanismos de instalação | A versão indicada não identifica todos os pacotes efetivamente disponíveis em cada distribuição. Não pressupor que instalação, arranque e permissões são equivalentes. |
+
+Os nomes dos três ficheiros Linux Folding@home no índice são `fah-client_8.5.6-64bit-release.tar.bz2`, `fah-client_8.5.6_amd64.deb` e `fah_client-8.5.6-1.x86_64.rpm`; os tamanhos listados são 3996562, 3205180 e 3215688 bytes, respetivamente. São metadados do índice, não medições de ficheiros recebidos. Os aliases latest não são referências imutáveis. Não foram obtidos ou verificados hashes ou assinaturas dos artefactos.
+
+### Tags de código confrontados pela API GitHub
+
+| Repositório / tag | Commit resolvido | Manifesto e licença de raiz |
+|---|---|---|
+| Folding@home backend — v8.5.6 | [93b96817a82ade9769fba3571ac697788f13357a](https://github.com/FoldingAtHome/fah-client-bastet/tree/93b96817a82ade9769fba3571ac697788f13357a) | [package.json](https://github.com/FoldingAtHome/fah-client-bastet/blob/93b96817a82ade9769fba3571ac697788f13357a/package.json), blob 4e0b31f2f471663c8a79dc78c111a880656b0a8d: versão 8.5.6, GPL-3.0-or-later; LICENSE blob f288702d2fa16d3cdf0035b15a9fcbc552cd88e7 |
+| Folding@home Web Control — v8.5.6 | [92a73d06959051f671ecc8445cb57045c96ee6ab](https://github.com/FoldingAtHome/fah-web-client-bastet/tree/92a73d06959051f671ecc8445cb57045c96ee6ab) | [package.json](https://github.com/FoldingAtHome/fah-web-client-bastet/blob/92a73d06959051f671ecc8445cb57045c96ee6ab/package.json), blob c3cf5c0cf666b502da14452e57061983fa564563: **versão declarada 8.5.5**, sem campo license; LICENSE blob f288702d2fa16d3cdf0035b15a9fcbc552cd88e7 |
+| BOINC — client_release/8.2/8.2.11 | [5511380b8980935c25c3ea41df3980445419e59e](https://github.com/BOINC/boinc/tree/5511380b8980935c25c3ea41df3980445419e59e) | [version.h](https://github.com/BOINC/boinc/blob/5511380b8980935c25c3ea41df3980445419e59e/version.h), blob abfcee06a3e4340b54995c30ab28ab044300036d: 8.2.11, macro BOINC_PRERELEASE comentada; COPYING blob 94a9ed024d3859793618152ea559a168bbcbb5e2 e COPYING.LESSER blob cca7fc278f5c81ce23a2687208f0d63a6ea44009 |
+
+**Finding material de proveniência:** o tag v8.5.6 do Web Control aponta para um manifesto que declara 8.5.5. Não inferir erro de empacotamento nem identidade do frontend servido; exigir confirmação do mapeamento do artefacto efetivamente distribuído. Não alterar versões upstream nem propor um fork para corrigir uma divergência que pode ser apenas documental.
+
+A [lista oficial de releases BOINC](https://github.com/BOINC/boinc/releases) inclui versões de servidor, wrappers e cliente, incluindo correções específicas Linux 8.2.12/8.2.13. Por isso, nem a ordenação global das releases nem a presença de um tag substituem a seleção da distribuição adequada. A release 8.2.11 é referência documental para futura avaliação, não uma decisão de instalação.
+
+### Decisões residuais
+
+- Reconciliar a distribuição exata de cada SO com tag/commit, código-fonte correspondente, componentes, hashes e assinaturas quando publicados; a consulta de manifests e licenças de raiz não prova correspondência binária ou direitos transitivos.
+- Pedir confirmação qualificada da discrepância Web Control e da correspondência entre versões de frontend/backend, sem implementar protocolos ou utilizar interfaces internas.
+- Documentar condições da distribuição, efeitos de instalação e atualização, termos do projeto e suporte oficial; revisão de âmbito e direitos permanece obrigatória.
+- Nenhuma alteração ao modelo de distribuição ou seleção definitiva de plataforma. F13.1 mantém-se aberta e os gates seguintes continuam bloqueados.
+
 ## Matriz de decisão provisória
 
 | Candidata | Estado | Condição de retoma |
@@ -71,7 +102,7 @@ Não há prioridade de integração definitivamente escolhida. A interface de ge
 |---|---|
 | Fontes públicas e distinção entre plataforma/projeto | Levantamento inicial |
 | Fotografia de três commits e documentos de licença raiz | PARCIAL — SHAs e blobs registados; não são releases selecionadas |
-| Releases, licenças/avisos por artefacto, transitivos e direitos de distribuição | NOT_RUN |
+| Releases, licenças/avisos por artefacto, transitivos e direitos de distribuição | PARCIAL — canais públicos e três tags confrontados; correspondência binária, assinaturas, dependências e direitos por artefacto NOT_RUN |
 | Interfaces suportadas, termos completos e confirmação dos responsáveis | BLOCKED — confirmação necessária |
 | Âmbito científico, consentimento e capacidade de aplicar política | BLOCKED — revisão e aprovação aplicáveis |
 | Decisão por plataforma e revisão independente | BLOCKED — sem revisor elegível |
