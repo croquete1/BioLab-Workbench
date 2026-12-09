@@ -91,6 +91,13 @@ Para ler um inventário v6 previamente guardado, sem pipe:
 python scripts/hardware_summary.py --input "atual.json"
 ```
 
+No Windows, o inventário v6 não obtém a VRAM; a consulta NVIDIA guardada pode ser acrescentada ao resumo textual, numa secção separada, sem endereços PCI nem versão do driver:
+
+```sh
+python scripts/nvidia_inventory.py > nvidia.json
+python scripts/hardware_summary.py --input "atual.json" --nvidia nvidia.json
+```
+
 Para obter um resumo JSON estruturado, sem nomes de dispositivos ou endereços PCI:
 
 ```sh

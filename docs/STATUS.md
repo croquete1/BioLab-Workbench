@@ -76,6 +76,8 @@ A, B e C têm entregas preparatórias integradas. A comparação e as referênci
 
 ## Prioridade operacional — entregas maiores
 
+- VRAM NVIDIA no resumo textual — 2026-12-09: `hardware_summary.py --nvidia` acrescenta a consulta NVIDIA guardada numa secção separada (VRAM por dispositivo, driver conhecido/desconhecido, sem PCI nem versão), resolvendo a VRAM `unsupported` observada no Windows nas duas máquinas de referência. Resumo JSON v1, comparação e A2 inalterados. Cinco testes novos; consumidor apenas, sem novas consultas. F09.1 aberta.
+
 - Preparação local Windows/Linux — 2026-12-09: guia [INSTALL.md](INSTALL.md) com requisitos, toolchain MSVC/GNU, problema conhecido de caminhos não ASCII, verificação e desinstalação; job CI informativo `python-recent` (Python 3.14/3.15 × Ubuntu/Windows), fora dos quatro checks obrigatórios. Preparação F09.3/F12.1, não release nem fecho de critério. Revisor qualificado continua ausente: F01 e toda a execução científica permanecem bloqueadas.
 
 - Configuração inicial e E2E com Edge — 2026-12-09, SHA `5897121a5df5289ee779dc87efc9e42dbcc0aea4` (#106). Desktop Ryzen 7 5800X/RTX 3070, Windows 11: inventário/resumo/consulta NVIDIA com código 0; baseline release ×2 com Rust 1.100.1 GNU, código 0; `cargo test` 66 PASS/1 ignorado e e2e_metadata 9 OK com contorno de ligação GNU documentado em CORE.md; Python 3.15.3, 330 testes OK (10 skips POSIX/Linux). O E2E de browser falhava por exigir Chrome; esta candidata aceita o Microsoft Edge como alternativa (Chrome mantém prioridade) e passou 10/10 no desktop com Edge 158 (A1 SHA-256 igual ao CI; 768 linhas A2). Outras cargas presentes durante as medições. Sem execução científica ou dependências novas. F02.1/F09.1 abertas; checklist 3/47.
