@@ -401,13 +401,17 @@ class KeyboardTests(unittest.TestCase):
                 self.assertEqual(tools.focus(), 'BODY')
                 forward = self.tabs(tools, len(expected))
                 self.assertEqual(forward, expected)
-                # Depois do último elemento o foco sai do documento e volta ao início.
-                self.assertEqual(self.tabs(tools, 2), ['BODY', expected[0]])
+                # Sem armadilha: depois do último elemento o foco volta ao atalho. O Edge
+                # para antes em BODY (interface do browser); o Chrome do CI salta direto.
+                wrap = self.tabs(tools, 1)
+                if wrap == ['BODY']:
+                    wrap += self.tabs(tools, 1)
+                self.assertIn(wrap, (['BODY', expected[0]], [expected[0]]))
                 tools = self.browser.open(self.pages[name], 1280)
                 self.tabs(tools, len(expected))
                 backward = self.tabs(tools, len(expected) - 1, shift=True)
                 self.assertEqual(backward, expected[-2::-1])
-                log('KEYBOARD_TAB_ORDER', page=name, forward=forward, backward=backward)
+                log('KEYBOARD_TAB_ORDER', page=name, forward=forward, backward=backward, wrap=wrap)
 
     def test_enter_on_skip_link_moves_focus_to_main(self):
         for name, after in [('a2', 'DIV [Tabela de diferenças]'), ('a1', 'SUMMARY'),
