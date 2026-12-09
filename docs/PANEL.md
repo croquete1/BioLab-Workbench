@@ -87,3 +87,12 @@ A prova da #61 confirmou identidades e ausências no DOM real, mas não confront
 A prova de fronteira gera o ZIP A2 pelo processo real, verifica CRC e SHA256SUMS, extrai exclusivamente os quatro membros fixos para um diretório descartável e confronta os relatórios JSON e HTML com a fixture original. São 256 referências atuais e 512 diferenças de identidades disjuntas, com identificadores de 64 caracteres e digests distintos. O DOM do browser deve conservar as 768 linhas de dados, os dois cabeçalhos e as 512 ausências explícitas. Uma cópia instrumentada mede reflow a 640 px, com tabela deslocável, documento sem overflow horizontal e foco programático. O log A2_MAX_BROWSER regista SO, linhas, tamanho do ZIP e medições efetivas.
 
 Reutilizar o comando de browser acima. O CI confirma resultados no SHA correspondente. Não constitui prova de tecnologia assistiva, navegação física por teclado, desempenho de experiências, autenticidade ou ciência. F06.3/F12.2 permanecem abertas.
+
+
+## Navegação e nomes acessíveis — 2026-12-09
+
+A1, A2 e comparação de inventários: os 11 destinos de secção recebem `tabindex="-1"`, além do main já focável. A ativação da âncora passa a transferir explicitamente o foco para o destino, sem introduzir uma paragem Tab adicional. A indicação visual de foco abrange main e secções. IDs, valores, estados e contratos JSON mantêm-se. Os 19 cabeçalhos de linha da comparação incluem campo e área no nome acessível; o texto visível e as cinco colunas mantêm-se.
+
+Reprodução isolada em Chromium 144.0.7559.96/Linux, viewport 320×640, fragmento com estrutura equivalente à original: Tab/Tab/Enter mudou a âncora mas deixou o foco sem ID; com tabindex=-1 o foco passou a comparacao. A árvore de acessibilidade expôs Estado de leitura antes e Estado de leitura — RAM depois. Prova adicional em memória confirmou três ativações programáticas sucessivas com destino e foco coincidentes. Não equivale a teste integral das páginas; a abertura file:// está bloqueada pela política do ambiente local.
+
+No CI existente, cópias descartáveis das três páginas recebem instrumentação de teste que ativa as ligações internas e confronta destino/foco/fragmento, preservando as provas de abertura original, linhas, reflow e integridade ZIP. Não são acrescentados scripts aos documentos produzidos. Os resultados só são confirmados no CI do SHA exato. Não constitui prova com leitor de ecrã, teclado físico, certificação de acessibilidade ou ciência; F06.3 aberta.

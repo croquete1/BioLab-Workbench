@@ -76,6 +76,8 @@ A, B e C têm entregas preparatórias integradas. A comparação e as referênci
 
 ## Prioridade operacional — entregas maiores
 
+- #97 — Correção transversal de navegação offline: foco dos 11 destinos de secção A1/A2/comparação, nomes acessíveis distintos para 19 cabeçalhos de linha. Reprodução isolada RED→GREEN em Chromium/Linux; prova integral browser definida para o CI existente. File URI local bloqueado pela política do ambiente; tecnologia assistiva não avaliada. Base #96 `c423831a865695e34017aae1284c49059026926a`, CI pós-merge 48335856581 4/4 PASS. F06.3 aberta.
+
 - #95 — Comparação visual offline: formato HTML sobre a comparação v1 validada, 19 campos com estados explícitos e contagens de campos, sem scripts/recursos externos ou inferência física. Provas de processo e browser no CI existente, reflow/foco e equivalência de linhas; tecnologia assistiva não avaliada. Base #94 `0c79110ee28e85063c13410174d5c11db919b5b7`; CI pós-merge obrigatório. Suite integral local NOT_RUN; F06.3/F09.1 abertas.
 
 - #93 — Resumo JSON v1 opt-in do inventário, com projeção validada por lista positiva comum ao resumo textual e comparação; estados e unidades preservados, sem nomes, endereços PCI ou caminhos. A2 inalterado; não constitui anonimização garantida ou capacidade verificada. Base #92 `f43cc2a46024d5320db17089e437d45e37607296`; CI pós-merge obrigatório. Quatro regressões preparadas; suite integral local NOT_RUN. Nenhum critério encerrado.

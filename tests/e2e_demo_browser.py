@@ -56,6 +56,9 @@ class PanelDom(HTMLParser):
         self.regions = []
         self.ids = set()
         self.text = []
+        self.navigation = None
+        self.navigation_buffer = None
+        self.row_header_labels = []
 
     def handle_starttag(self, tag, attrs):
         attributes = dict(attrs)
@@ -63,9 +66,46 @@ class PanelDom(HTMLParser):
             self.ids.add(attributes['id'])
         if tag == 'section':
             self.regions.append(attributes)
+        if tag == 'th' and attributes.get('scope') == 'row' and 'aria-label' in attributes:
+            self.row_header_labels.append(attributes['aria-label'])
+        if tag == 'pre' and attributes.get('id') == 'test-navigation-measurements':
+            self.navigation_buffer = []
+
+    def handle_endtag(self, tag):
+        if tag == 'pre' and self.navigation_buffer is not None:
+            self.navigation = json.loads(''.join(self.navigation_buffer))
+            self.navigation_buffer = None
 
     def handle_data(self, data):
         self.text.append(data)
+        if self.navigation_buffer is not None:
+            self.navigation_buffer.append(data)
+
+
+# Ativação nativa das ligações em cópia instrumentada, não simulação de leitor
+# de ecrã nem de teclado físico. Confirmar destino e foco após cada clique.
+NAVIGATION_JS = """
+const navigationMeasurements = Array.from(document.querySelectorAll('a[href^="#"]'), link => {
+    const target = link.getAttribute('href').slice(1);
+    link.click();
+    return {target, focus: document.activeElement.id, hash: location.hash};
+});
+const navigationNode = document.createElement('pre');
+navigationNode.id = 'test-navigation-measurements';
+// O registo é apenas para o parser de teste; não pode influenciar o reflow.
+navigationNode.hidden = true;
+navigationNode.textContent = JSON.stringify(navigationMeasurements);
+document.body.appendChild(navigationNode);
+"""
+
+
+def assert_navigation(test, dom, targets):
+    test.assertEqual(dom.navigation, [
+        {'target': target, 'focus': target, 'hash': '#' + target}
+        for target in targets
+    ])
+    print(f'OFFLINE_NAVIGATION system={platform.system()} targets={len(targets)} result=PASS',
+          flush=True)
 
 
 class DemoBrowserTests(unittest.TestCase):
@@ -113,17 +153,33 @@ class DemoBrowserTests(unittest.TestCase):
                              {'registos', 'referencias', 'comparacao', 'inventario', 'limites'})
             for region in dom.regions:
                 self.assertIn(region['aria-labelledby'], dom.ids)
+                self.assertEqual(region['tabindex'], '-1')
             text = ' '.join(dom.text)
             self.assertIn('BioLab Workbench', text)
             self.assertIn('Demonstração', text)
             self.assertIn('fictícios', text)
             self.assertIn('F06.3 permanece aberta', text)
             print(f'A1_BROWSER system={platform.system()} file_uri=PASS regions=5', flush=True)
+            source = page.read_text(encoding='utf-8')
+            self.assertEqual(source.count('</body>'), 1)
+            probe = root / 'prova-navegação.html'
+            probe.write_text(source.replace('</body>', '<script>' + NAVIGATION_JS +
+                                            '</script></body>'), encoding='utf-8')
+            probe_command = command[:-3] + [
+                f'--user-data-dir={root / "profile-navigation"}', '--dump-dom', probe.as_uri(),
+            ]
+            checked = subprocess.run(probe_command, capture_output=True, timeout=45)
+            self.assertEqual(checked.returncode, 0, checked.stderr)
+            instrumented = PanelDom()
+            instrumented.feed(checked.stdout.decode('utf-8'))
+            assert_navigation(self, instrumented, [
+                'conteudo', 'registos', 'referencias', 'comparacao', 'inventario', 'limites', 'registos',
+            ])
 
 
 # Instrumentação exclusiva de uma cópia de teste. O HTML original permanece
 # sem scripts; as medições não alteram a página entregue ao operador.
-LAYOUT_PROBE = """<script>
+LAYOUT_PROBE = "<script>" + NAVIGATION_JS + """
 const table = document.querySelector('.table-scroll');
 table.focus();
 const measurements = {
@@ -163,6 +219,7 @@ class ReportDom(PanelDom):
             self.in_measurement = True
 
     def handle_endtag(self, tag):
+        super().handle_endtag(tag)
         if tag in ('td', 'th') and self.cell is not None:
             self.row.append(''.join(self.cell).strip())
             self.cell = None
@@ -251,7 +308,11 @@ class MetadataBrowserTests(unittest.TestCase):
                              encoding='utf-8')
             for width in (640, 1280):
                 with self.subTest(width=width):
-                    measured = self.open_page(probe, root / f'profile-{width}', width).measurement
+                    instrumented = self.open_page(probe, root / f'profile-{width}', width)
+                    assert_navigation(self, instrumented, [
+                        'conteudo', 'referencias', 'comparacao', 'inventario', 'limites', 'conteudo',
+                    ])
+                    measured = instrumented.measurement
                     self.assertIsNotNone(measured)
                     # Verificar largura efetiva, não apenas a opção solicitada ao browser.
                     self.assertLessEqual(abs(measured['viewport'] - width), 40)
@@ -326,7 +387,11 @@ class MetadataBrowserTests(unittest.TestCase):
             probe = root / 'prova.html'
             probe.write_text(source.replace('</body>', LAYOUT_PROBE + '</body>'),
                              encoding='utf-8')
-            measurement = self.open_page(probe, root / 'probe', 640).measurement
+            instrumented = self.open_page(probe, root / 'probe', 640)
+            assert_navigation(self, instrumented, [
+                'conteudo', 'referencias', 'comparacao', 'inventario', 'limites', 'conteudo',
+            ])
+            measurement = instrumented.measurement
             self.assertIsNotNone(measurement)
             self.assertLessEqual(abs(measurement['viewport'] - 640), 40)
             self.assertEqual(measurement['documentWidth'], measurement['viewport'])
@@ -370,6 +435,10 @@ class MetadataBrowserTests(unittest.TestCase):
             page.write_bytes(generated.stdout)
             dom = self.open_page(page, root / 'original', 1280)
             self.assertEqual(dom.tables, [expected])
+            self.assertEqual(dom.row_header_labels, [
+                row[1] + ' — ' + row[0] for row in expected[1:]
+            ])
+            self.assertEqual(len(set(dom.row_header_labels)), 19)
             self.assertNotIn('script', dom.tags)
             self.assertEqual({region['id'] for region in dom.regions},
                              {'comparacao', 'limites'})
@@ -385,6 +454,10 @@ class MetadataBrowserTests(unittest.TestCase):
                 with self.subTest(width=width):
                     rendered = self.open_page(probe, root / f'profile-{width}', width)
                     self.assertEqual(rendered.tables, [expected])
+                    self.assertEqual(rendered.row_header_labels, dom.row_header_labels)
+                    assert_navigation(self, rendered, [
+                        'conteudo', 'comparacao', 'limites', 'conteudo',
+                    ])
                     measured = rendered.measurement
                     self.assertIsNotNone(measured)
                     self.assertLessEqual(abs(measured['viewport'] - width), 40)
