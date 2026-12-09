@@ -148,3 +148,13 @@ A prova HTML inclui o limite de 256 referências/512 diferenças, rejeições, n
 As fixtures comuns ligam as provas individuais do produtor e do consumidor. A prova integral adicional, executada no job Rust existente após build e testes da toolchain atual, usa as respostas reais dos dois comandos Rust como entrada do processo Python. Verifica sucesso, incompatibilidade entre duas respostas válidas e ausência de resposta após falha do produtor. Não executa adaptadores nem constitui um orquestrador.
 
 Para repetir localmente: `cargo build --locked --offline` e `python -m unittest discover -s tests -p e2e_metadata.py -v`. Requer o binário em target/debug; ausência do binário falha explicitamente, sem saltar o teste. Python é dependência da prova de integração, não de cargo test. F02.1/F09.1 permanecem abertas; consultar o roadmap.
+
+## Conferência local de integridade do ZIP
+
+Depois de gerar o pacote, antes de o extrair, executar na raiz do checkout:
+
+```sh
+python scripts/package_verify.py metadata relatorio.zip
+```
+
+Substituir o nome pelo ficheiro regular local escolhido pelo operador. O verificador aceita o formato gerado pelo BioLab, sem compressão e com os quatro membros fixos, até 1 MiB. Confronta os cabeçalhos locais com o índice central, incluindo nomes, flags, método, CRC, tamanhos e posição física dos membros contíguos; confere também o CRC dos dados e a lista SHA256SUMS byte a byte; não extrai nem interpreta ficheiros, não modifica o pacote e não certifica bytes exteriores aos membros. A leitura pressupõe um ficheiro estável, não isolamento contra substituição concorrente. Código 0 confirma a coerência interna, 2 indica pacote inválido/incoerente, 1 falha de transporte. Os hashes podem ser recalculados por quem modifica o pacote; não provam autenticidade, aprovação, conteúdo científico ou segurança de um HTML. Utilizar somente pacotes próprios ou de origem já autorizada. Os produtores e os bytes exportados permanecem inalterados.
