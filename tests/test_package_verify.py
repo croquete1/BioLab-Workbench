@@ -1,4 +1,5 @@
 """Provas de integridade local com pacotes próprios, sem extração ou rede."""
+from hashlib import sha256
 from io import BytesIO
 from pathlib import Path
 import json
@@ -19,7 +20,7 @@ def packages():
     data = {
         'schema_version': 1,
         'references': json.loads((fixtures / 'a2-current-v1.json').read_text(encoding='utf-8')),
-        'comparison': demo_panel.fixture_comparison(),
+        'comparison': json.loads((fixtures / 'panel-comparison-v1.json').read_text(encoding='utf-8')),
         'inventory': demo_panel.fixture_inventory(),
     }
     return (
@@ -61,6 +62,20 @@ class PackageVerifyTests(unittest.TestCase):
                            for name, data in entries]
                 with self.subTest(kind=kind, target=target), self.assertRaises(ValueError):
                     package_verify.verify_package(repack(changed), kind)
+
+    def test_recalculated_manifest_is_not_authentication(self):
+        for kind, payload in packages():
+            entries = members(payload)
+            updated = [(name, data + b'alterado' if name == entries[-1][0] else data)
+                       for name, data in entries]
+            checksums = ''.join(
+                f'{sha256(data).hexdigest()}  {name}\n'
+                for name, data in updated if name != 'SHA256SUMS'
+            ).encode('ascii')
+            rewritten = [(name, checksums if name == 'SHA256SUMS' else data)
+                         for name, data in updated]
+            # Coerência interna não prova que o conteúdo veio do produtor original.
+            package_verify.verify_package(repack(rewritten), kind)
 
     def test_rejects_unexpected_members_duplicates_and_compression(self):
         for kind, payload in packages():
