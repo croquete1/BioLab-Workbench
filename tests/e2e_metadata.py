@@ -62,6 +62,31 @@ class MetadataEndToEndTests(unittest.TestCase):
         self.assertEqual(json.loads(result.stdout), expected)
         self.assertEqual(result.stdout, self.consume(data).stdout)
 
+    def test_real_adapter_descriptor_feeds_report_without_verdict(self):
+        descriptor = (FIXTURES / 'adapter-descriptor-v1.tsv').read_bytes().replace(b'\r\n', b'\n')
+        result = run([str(CORE), 'describe-adapter', '1'], descriptor)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        expected = (FIXTURES / 'adapter-describe-v1.json').read_bytes().replace(b'\r\n', b'\n')
+        # O produtor escreve LF no stdout; normalizar apenas a fixture do checkout.
+        self.assertEqual(result.stdout.replace(b'\r\n', b'\n'), expected)
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / 'adaptador.json'
+            path.write_bytes(result.stdout)
+            report = run([sys.executable, '-m', 'scripts.metadata_report', '--adapter', str(path)],
+                         json.dumps(self.envelope()).encode('utf-8'))
+            self.assertEqual(report.returncode, 0, report.stderr)
+            self.assertEqual(json.loads(report.stdout)['adapter'], json.loads(result.stdout))
+            # Uma falha do produtor não deixa ficheiro utilizável nem relatório.
+            failed = run([str(CORE), 'describe-adapter', '1'],
+                         descriptor.replace(b'network\tnone', b'network\thost'))
+            self.assertEqual(failed.returncode, 2)
+            self.assertEqual(failed.stdout, b'')
+            path.write_bytes(failed.stdout)
+            report = run([sys.executable, '-m', 'scripts.metadata_report', '--adapter', str(path)],
+                         json.dumps(self.envelope()).encode('utf-8'))
+            self.assertEqual(report.returncode, 2)
+            self.assertEqual(report.stdout, b'')
+
     def test_combined_producer_matches_existing_json_and_html(self):
         combined = self.producer('describe-pair', self.pair)
         self.assertEqual(set(combined), {'schema_version', 'references', 'comparison'})
