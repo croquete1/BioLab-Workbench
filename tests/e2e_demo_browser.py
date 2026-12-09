@@ -19,6 +19,22 @@ ROOT = Path(__file__).resolve().parents[1]
 MEMBERS = ['LEIA-ME.txt', 'LICENSE.txt', 'SHA256SUMS', 'painel.html']
 
 
+def assert_verified(test, root, kind, payload):
+    """Exercitar a CLI pública antes da extração de membros fixos."""
+    path = root / 'pacote — local.zip'
+    path.write_bytes(payload)
+    result = subprocess.run(
+        [sys.executable, '-m', 'scripts.package_verify', kind, str(path)],
+        cwd=ROOT, capture_output=True, timeout=15,
+    )
+    test.assertEqual(result.returncode, 0, result.stderr)
+    test.assertEqual(result.stderr, b'')
+    test.assertIn(b'Checksums e membros coerentes', result.stdout)
+    test.assertEqual(path.read_bytes(), payload)
+    print(f'PACKAGE_VERIFY system={platform.system()} kind={kind} result=PASS '
+          f'bytes={len(payload)}', flush=True)
+
+
 def browser_path():
     for name in ('google-chrome', 'google-chrome-stable', 'chrome', 'chromium'):
         found = shutil.which(name)
@@ -65,6 +81,7 @@ class DemoBrowserTests(unittest.TestCase):
               f'bytes={len(payload)} sha256={hashlib.sha256(payload).hexdigest()}', flush=True)
         with tempfile.TemporaryDirectory(prefix='biolab-demo-') as directory:
             root = Path(directory)
+            assert_verified(self, root, 'demo', payload)
             extracted = root / 'extraído'
             extracted.mkdir()
             with ZipFile(BytesIO(payload)) as archive:
@@ -282,6 +299,7 @@ class MetadataBrowserTests(unittest.TestCase):
         members = ['LEIA-ME.txt', 'SHA256SUMS', 'relatorio.html', 'relatorio.json']
         with tempfile.TemporaryDirectory(prefix='biolab-report-max-') as directory:
             root = Path(directory)
+            assert_verified(self, root, 'metadata', generated.stdout)
             extracted = root / 'extraído'
             extracted.mkdir()
             with ZipFile(BytesIO(generated.stdout)) as archive:
