@@ -284,6 +284,61 @@ class HardwareCompareTests(unittest.TestCase):
         self.assertNotIn('private-name', json.dumps(result))
         self.assertNotIn('vram_total_bytes', json.dumps(result))
 
+    def test_html_report_is_deterministic_and_filters_unconsumed_fields(self):
+        data = envelope()
+        data['current']['memory'].update(status='partial', available_bytes=None)
+        data['previous']['host'] = '<script>private-fixture</script>'
+        data['current']['graphics']['devices'][0]['name'] = 'private-device'
+        payload = encode(data)
+        actual = hardware_compare.parse_comparison(payload, output_format='html')
+        self.assertEqual(actual, hardware_compare.parse_comparison(
+            encode(data['previous']), current_payload=encode(data['current']),
+            output_format='html'))
+        self.assertIn(b'<html lang="pt-PT">', actual)
+        self.assertIn(b'Campos comparados: 19.', actual)
+        self.assertIn(b'<td>0 bytes</td><td>desconhecido</td>'
+                      b'<td>compara\xc3\xa7\xc3\xa3o desconhecida</td>', actual)
+        self.assertEqual(actual.count(b'<tr>'), 20)
+        self.assertEqual(actual.count(b'<th scope="row">'), 19)
+        self.assertNotIn(b'private-', actual)
+        self.assertNotIn(b'<script', actual)
+        self.assertNotIn(b'<link', actual)
+        self.assertNotIn(b'<iframe', actual)
+        self.assertNotIn(b'<img', actual)
+        self.assertNotIn(b'https://', actual)
+
+    def test_html_process_matches_saved_files_and_rejects_bad_inputs(self):
+        data = envelope()
+        payload = encode(data)
+        expected = hardware_compare.parse_comparison(payload, output_format='html')
+        with tempfile.TemporaryDirectory() as directory:
+            first = Path(directory) / 'anterior — memória.json'
+            second = Path(directory) / 'atual — memória.json'
+            first.write_bytes(encode(data['previous']))
+            second.write_bytes(encode(data['current']))
+            files = ['--previous', str(first), '--current', str(second)]
+            for options, source in (([], payload), (files, b'{}')):
+                result = subprocess.run(
+                    [sys.executable, '-m', 'scripts.hardware_compare',
+                     '--format', 'html', *options], cwd=ROOT, input=source,
+                    capture_output=True, timeout=15,
+                )
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual(result.stdout, expected)
+                self.assertEqual(result.stderr, b'')
+            for invalid, code in ((b'{}', 2), (None, 1)):
+                if invalid is None:
+                    second.unlink()
+                else:
+                    second.write_bytes(invalid)
+                result = subprocess.run(
+                    [sys.executable, '-m', 'scripts.hardware_compare',
+                     '--format', 'html', *files], cwd=ROOT, input=payload,
+                    capture_output=True, timeout=15,
+                )
+                self.assertEqual(result.returncode, code, result.stderr)
+                self.assertEqual(result.stdout, b'')
+
 
 if __name__ == '__main__':
     unittest.main()

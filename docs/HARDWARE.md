@@ -153,6 +153,18 @@ python scripts/hardware_compare.py --previous anterior.json --current atual.json
 
 O texto UTF-8 mostra todos os campos comparados, com rótulos PT-PT, valores anterior/atual, unidades em bytes e estados explícitos. Zero permanece zero; observações desconhecidas não são tratadas como igualdade. Não apresenta identificadores da máquina nem associa dispositivos. O JSON permanece o formato por defeito, idêntico a `--format json`. Ambos usam a mesma validação e classificação; o texto não constitui um novo contrato de dados.
 
+### Comparação visual offline
+
+Para gerar uma página HTML autónoma a partir dos mesmos inventários, em Linux ou cmd.exe:
+
+```sh
+python scripts/hardware_compare.py --previous anterior.json --current atual.json --format html > comparacao.html
+```
+
+Em PowerShell, usar `cmd /c "python scripts\hardware_compare.py --previous anterior.json --current atual.json --format html > comparacao.html"`. Confirmar código de saída 0 antes de abrir o HTML local. O modo envelope em stdin também aceita `--format html`.
+
+A página apresenta os 19 campos da comparação v1, com área, campo, valor anterior/atual e estado textual, sem novo contrato de dados. As contagens de campos alterados, inalterados e desconhecidos não são contagens de dispositivos. A tabela inclui cabeçalhos semânticos, navegação local, região nomeada com foco e deslocação horizontal em ecrãs estreitos. Não inclui scripts ou recursos externos. Não associa dispositivos, não soma VRAM, não prova identidade física ou capacidade e não recolhe dados novos. Os formatos JSON e texto permanecem disponíveis. O CI existente inclui a prova de abertura e reflow em browser; não constitui validação por leitor de ecrã.
+
 A saída JSON v1 contém os campos consumidos de CPU, topologia, RAM e armazenamento e contagens de registos gráficos por estado VRAM. Cada valor tem `previous`, `current` e `state`: `unchanged` para valores conhecidos iguais, `changed` para conhecidos diferentes e `unknown` se pelo menos um é nulo (incluindo dois nulos). Os estados de leitura também são comparados; zero conhecido não é desconhecido. Não são calculados deltas nem somas de VRAM, nem associadas GPUs pela posição. Mudanças na capacidade individual de VRAM não são reportadas; as contagens descrevem somente registos recebidos.
 
 A comparação não confirma a identidade da máquina, filesystem ou dispositivo, nem a capacidade de cálculo: os quatro indicadores de verificação permanecem falsos. Não interpretar igualdade de campos como igualdade de hardware nem diferença como alteração física. Sem quotas, reservas, seleção de backend ou execução. O consumidor reutiliza a validação do resumo nos dois lados, omite campos não consumidos e não certifica o documento completo. Saída determinística, código 2 para entrada inválida sem stdout, 1 para falha de transporte, 0 após flush; consumir apenas com 0.

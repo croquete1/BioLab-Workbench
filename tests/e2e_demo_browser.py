@@ -13,7 +13,7 @@ import tempfile
 import unittest
 from zipfile import ZipFile
 
-from scripts import demo_panel
+from scripts import demo_panel, hardware_compare
 
 ROOT = Path(__file__).resolve().parents[1]
 MEMBERS = ['LEIA-ME.txt', 'LICENSE.txt', 'SHA256SUMS', 'painel.html']
@@ -335,6 +335,67 @@ class MetadataBrowserTests(unittest.TestCase):
             print(f'A2_MAX_BROWSER system={platform.system()} rows=768 '
                   f'bytes={len(generated.stdout)} {json.dumps(measurement, sort_keys=True)}',
                   flush=True)
+
+    def test_hardware_comparison_opens_and_preserves_every_field(self):
+        previous = demo_panel.fixture_inventory()
+        current = demo_panel.fixture_inventory()
+        current['memory'].update(status='partial', available_bytes=None)
+        current['storage']['available_bytes'] = 0
+        current['graphics'] = {'status': 'unavailable', 'devices': []}
+        previous['host'] = 'private-fixture-host'
+        envelope = {'schema_version': 1, 'previous': previous, 'current': current}
+        payload = json.dumps(envelope).encode('utf-8')
+        comparison = json.loads(hardware_compare.parse_comparison(payload))
+        expected = [['Área', 'Campo', 'Anterior', 'Atual', 'Estado']]
+        for section, title, labels in hardware_compare.TEXT_SECTIONS:
+            for key, label in labels:
+                entry = comparison['sections'][section][key]
+                expected.append([
+                    title, label,
+                    hardware_compare.display_value(key, entry['previous']),
+                    hardware_compare.display_value(key, entry['current']),
+                    hardware_compare.CHANGE_LABELS[entry['state']],
+                ])
+        self.assertEqual(len(expected), 20)
+        generated = subprocess.run(
+            [sys.executable, '-m', 'scripts.hardware_compare', '--format', 'html'],
+            cwd=ROOT, input=payload, capture_output=True, timeout=15,
+        )
+        self.assertEqual(generated.returncode, 0, generated.stderr)
+        self.assertEqual(generated.stderr, b'')
+        self.assertNotIn(b'private-fixture-host', generated.stdout)
+        with tempfile.TemporaryDirectory(prefix='biolab-hardware-') as directory:
+            root = Path(directory)
+            page = root / 'comparação.html'
+            page.write_bytes(generated.stdout)
+            dom = self.open_page(page, root / 'original', 1280)
+            self.assertEqual(dom.tables, [expected])
+            self.assertNotIn('script', dom.tags)
+            self.assertEqual({region['id'] for region in dom.regions},
+                             {'comparacao', 'limites'})
+            for region in dom.regions:
+                self.assertIn(region['aria-labelledby'], dom.ids)
+            self.assertIn('Observações declaradas, não verificadas.', dom.text)
+            source = generated.stdout.decode('utf-8')
+            self.assertEqual(source.count('</body>'), 1)
+            probe = root / 'prova.html'
+            probe.write_text(source.replace('</body>', LAYOUT_PROBE + '</body>'),
+                             encoding='utf-8')
+            for width in (640, 1280):
+                with self.subTest(width=width):
+                    rendered = self.open_page(probe, root / f'profile-{width}', width)
+                    self.assertEqual(rendered.tables, [expected])
+                    measured = rendered.measurement
+                    self.assertIsNotNone(measured)
+                    self.assertLessEqual(abs(measured['viewport'] - width), 40)
+                    self.assertEqual(measured['documentWidth'], measured['viewport'])
+                    self.assertIs(measured['focused'], True)
+                    if width == 640:
+                        self.assertGreater(measured['tableContent'], measured['tableWidth'])
+                    else:
+                        self.assertEqual(measured['tableContent'], measured['tableWidth'])
+                    print(f'HARDWARE_COMPARISON_BROWSER system={platform.system()} rows=19 '
+                          f'{json.dumps(measured, sort_keys=True)}', flush=True)
 
 
 if __name__ == '__main__':

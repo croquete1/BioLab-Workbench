@@ -1,5 +1,6 @@
 """Compara dois inventários declarados v6; não recolhe novas observações."""
 import argparse
+from html import escape
 import json
 from pathlib import Path
 import sys
@@ -144,6 +145,87 @@ def render_text(report):
     return '\n'.join(lines) + '\n'
 
 
+def render_html(report):
+    """Renderizar a comparação validada; nenhuma nova classificação de campos."""
+    rows = []
+    counts = dict.fromkeys(CHANGE_LABELS, 0)
+    for section, title, labels in TEXT_SECTIONS:
+        for key, label in labels:
+            item = report['sections'][section][key]
+            state = item['state']
+            counts[state] += 1
+            previous = display_value(key, item['previous'])
+            current = display_value(key, item['current'])
+            # Mesmo os rótulos e valores já validados são escapados na fronteira HTML.
+            rows.append(
+                '<tr><td>' + escape(title) + '</td><th scope="row">' + escape(label) +
+                '</th><td>' + escape(previous) + '</td><td>' + escape(current) +
+                '</td><td>' + escape(CHANGE_LABELS[state]) + '</td></tr>'
+            )
+    return f"""<!doctype html>
+<html lang="pt-PT">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>BioLab Workbench — comparação de inventários</title>
+<style>
+* {{ box-sizing: border-box; }}
+body {{ margin: 0; background: #f3f5f7; color: #172433; font: 1rem/1.6 system-ui, sans-serif; }}
+header, main, footer {{ max-width: 76rem; margin: auto; padding: 1rem; }}
+a {{ color: #154e78; }}
+:focus-visible {{ outline: 3px solid #154e78; outline-offset: 3px; }}
+nav ul {{ display: flex; flex-wrap: wrap; gap: .75rem 1.25rem; padding: 0; list-style: none; }}
+section {{ background: white; border: 1px solid #d5dce3; border-radius: .5rem; padding: 1rem; margin-bottom: 1rem; }}
+.notice {{ background: #fff8e9; border-left: .3rem solid #94600b; padding: 1rem; }}
+table {{ border-collapse: collapse; width: 100%; }}
+caption {{ text-align: left; font-weight: 600; padding-bottom: .5rem; }}
+th, td {{ text-align: left; vertical-align: top; border-bottom: 1px solid #d5dce3; padding: .5rem; overflow-wrap: anywhere; }}
+.table-scroll {{ overflow-x: auto; }}
+.table-scroll table {{ min-width: 48rem; table-layout: fixed; }}
+@media (max-width: 30rem) {{ header, main, footer, section {{ padding: .75rem; }} }}
+@media print {{ body {{ background: white; }} section {{ border: 0; }} nav {{ display: none; }} .table-scroll {{ overflow: visible; }} .table-scroll table {{ min-width: 0; }} }}
+</style>
+</head>
+<body>
+<a href="#conteudo">Saltar para o conteúdo principal</a>
+<header>
+<h1>Comparação local de inventários</h1>
+<p>BioLab Workbench · comparação v1 de inventários v6</p>
+<p class="notice"><strong>Observações declaradas, não verificadas.</strong>
+Igualdade de campos não prova identidade física; diferença não prova alteração física.</p>
+<nav aria-label="Secções do relatório"><ul>
+<li><a href="#comparacao">Comparação</a></li><li><a href="#limites">Limitações</a></li>
+</ul></nav>
+</header>
+<main id="conteudo" tabindex="-1">
+<section id="comparacao" aria-labelledby="titulo-comparacao">
+<h2 id="titulo-comparacao">Valores anterior e atual</h2>
+<p>Campos comparados: {len(rows)}. Alterados: {counts['changed']} ·
+Inalterados: {counts['unchanged']} · Desconhecidos: {counts['unknown']}.</p>
+<p>Estas contagens referem-se a campos, não a dispositivos. Em ecrãs estreitos,
+deslocar a tabela horizontalmente.</p>
+<div class="table-scroll" role="region" aria-label="Tabela de comparação de inventários" tabindex="0">
+<table><caption>Valores declarados e estado de comparação</caption>
+<thead><tr><th scope="col">Área</th><th scope="col">Campo</th>
+<th scope="col">Anterior</th><th scope="col">Atual</th><th scope="col">Estado</th></tr></thead>
+<tbody>{''.join(rows)}</tbody></table></div>
+</section>
+<section id="limites" aria-labelledby="titulo-limites">
+<h2 id="titulo-limites">Limitações e proveniência</h2>
+<ul><li>Origem: dois inventários fornecidos pelo operador; autenticidade não verificada.</li>
+<li>Identidade da máquina, filesystem, dispositivos e capacidade de cálculo não verificadas.</li>
+<li>Zero conhecido é distinto de desconhecido; duas ausências não provam igualdade.</li>
+<li>Não associa dispositivos nem soma VRAM.</li>
+<li>Não representa quotas, reservas ou alterações físicas confirmadas.</li>
+<li>Não recolhe novas observações nem executa tarefas científicas.</li></ul>
+</section>
+</main>
+<footer><a href="#conteudo">Voltar ao conteúdo</a> · Relatório offline.</footer>
+</body>
+</html>
+"""
+
+
 def parse_comparison(payload, *, current_payload=None, output_format='json'):
     if len(payload) + (len(current_payload) if current_payload is not None else 0) > MAX_ENVELOPE:
         raise ValueError('Comparação demasiado extensa.')
@@ -158,6 +240,8 @@ def parse_comparison(payload, *, current_payload=None, output_format='json'):
         result = build_comparison(data)
         if output_format == 'text':
             return render_text(result).encode('utf-8')
+        if output_format == 'html':
+            return render_html(result).encode('utf-8')
         if output_format != 'json':
             raise ValueError('Formato de saída não suportado.')
         return (json.dumps(result, ensure_ascii=False, sort_keys=True,
@@ -172,7 +256,7 @@ def main():
                         help='inventário anterior guardado')
     parser.add_argument('--current', type=Path, metavar='FICHEIRO',
                         help='inventário atual guardado')
-    parser.add_argument('--format', choices=('json', 'text'), default='json',
+    parser.add_argument('--format', choices=('json', 'text', 'html'), default='json',
                         help='formato de saída (por defeito: JSON)')
     args = parser.parse_args()
     if (args.previous is None) != (args.current is None):
