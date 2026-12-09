@@ -111,7 +111,7 @@ Primeira execução local: Windows 11 Pro 10.0.26300, Microsoft Edge 158.0.4370.
 
 **Observação:** em todos os 15 ensaios, o `scrollLeft` lido imediatamente depois das setas era 0, e chegou a 200 depois de 19–20 frames. A deslocação por teclado é animada neste browser. Isto é compatível com a hipótese de temporização registada para os negativos manuais, mas não a demonstra: esses negativos mantêm a classificação que a revisão lhes atribuiu, e o teste mede só depois de o `scrollLeft` estabilizar (10 frames iguais, prazo de 3 s).
 
-A execução em Linux fica por provar no CI deste SHA. Firefox, outros motores e tecnologia assistiva ficam NOT_RUN. F06.3 permanece aberta.
+CI no HEAD `c11fd28` (run 48402489710): Linux com Chrome 158.0.8127.88 e Windows com Chrome 158.0.8127.89, 6 testes OK em cada SO e 30 linhas `KEYBOARD_SCROLL` no total (15 por SO). A primeira execução no CI mostrou que a volta ao início depois do último elemento difere entre browsers: o Chrome salta diretamente para o atalho, enquanto o Edge para antes em `BODY`. O teste aceita os dois comportamentos e exige que não haja armadilha de foco. Firefox, outros motores e tecnologia assistiva ficam NOT_RUN. F06.3 permanece aberta.
 
 ## Navegação e nomes acessíveis — 2026-12-09
 
