@@ -42,6 +42,15 @@ fn describes_fixture_with_explicit_negative_flags() {
 }
 
 #[test]
+fn shared_fixture_matches_real_output() {
+    // A mesma fixture JSON é consumida pelas provas Python do relatório A2.
+    let expected = include_str!("fixtures/adapter-describe-v1.json").replace("\r\n", "\n");
+    let result = run(&["describe-adapter", "1"], fixture_lf().as_bytes());
+    assert!(result.status.success());
+    assert_eq!(String::from_utf8(result.stdout).unwrap(), expected);
+}
+
+#[test]
 fn check_reports_validity_without_details() {
     let result = run(&["check-adapter", "1"], fixture_lf().as_bytes());
     assert!(result.status.success());
