@@ -176,6 +176,144 @@ class MetadataEndToEndTests(unittest.TestCase):
         self.assertEqual(result.returncode, 2)
         self.assertEqual(result.stdout, b'')
 
+    def test_real_maximum_pair_and_summary_produce_identical_verified_package(self):
+        # Exercitar o limite do produtor Rust, não fabricar a sua resposta JSON.
+        # A ordem atual é inversa da ordem canónica das diferenças.
+        def references(prefix, indices):
+            names = [f'{prefix}-{i:060d}' for i in indices]
+            return [{'identifier': name, 'sha256': sha256(name.encode('ascii')).hexdigest()}
+                    for name in names]
+
+        def manifest(entries):
+            return ''.join(f"{entry['identifier']}\t{entry['sha256']}\n"
+                           for entry in entries).encode('ascii')
+
+        previous = references('old', range(256))
+        current = references('new', reversed(range(256)))
+        pair = run([str(CORE), 'describe-pair', '1'],
+                   manifest(previous) + b'---\n' + manifest(current))
+        self.assertEqual(pair.returncode, 0, pair.stderr)
+        self.assertEqual(pair.stderr, b'')
+        described = json.loads(pair.stdout)
+        self.assertEqual(described['references']['references'], current)
+        comparison = described['comparison']
+        self.assertEqual([comparison[key] for key in ('added', 'removed', 'changed', 'unchanged')],
+                         [256, 256, 0, 0])
+        entries = [
+            {'identifier': entry['identifier'], 'state': 'added',
+             'previous_sha256': None, 'current_sha256': entry['sha256']}
+            for entry in reversed(current)
+        ] + [
+            {'identifier': entry['identifier'], 'state': 'removed',
+             'previous_sha256': entry['sha256'], 'current_sha256': None}
+            for entry in previous
+        ]
+        self.assertEqual(comparison['entries'], entries)
+
+        raw = demo_panel.fixture_inventory()
+        raw['host'] = 'private-fixture-host'
+        raw['graphics']['devices'][0]['name'] = 'private-fixture-device'
+        summarized = run([sys.executable, '-m', 'scripts.hardware_summary', '--format', 'json'],
+                         json.dumps(raw).encode('utf-8'))
+        self.assertEqual(summarized.returncode, 0, summarized.stderr)
+        self.assertEqual(summarized.stderr, b'')
+        self.assertNotIn(b'private-fixture-', summarized.stdout)
+        projection = json.loads(summarized.stdout)
+        self.assertEqual(projection['memory']['available_bytes'], 0)
+        self.assertIsNone(projection['graphics']['records'][1]['vram_total_bytes'])
+        self.assertEqual(projection['graphics']['records'][1]['vram_status'], 'unavailable')
+        legacy = json.dumps({**described, 'inventory': raw}).encode('utf-8')
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            description = root / 'descrição máxima.json'
+            snapshot = root / 'resumo local.json'
+            description.write_bytes(pair.stdout)
+            snapshot.write_bytes(summarized.stdout)
+            command = [sys.executable, '-m', 'scripts.metadata_report']
+            summary_command = command + ['--input', str(description), '--inventory',
+                                         str(snapshot), '--inventory-kind', 'summary']
+            outputs = {}
+            for fmt in ('json', 'html', 'zip'):
+                with self.subTest(format=fmt):
+                    expected = run(command + ['--format', fmt], legacy)
+                    actual = run(summary_command + ['--format', fmt], b'invalid')
+                    self.assertEqual(expected.returncode, 0, expected.stderr)
+                    self.assertEqual(actual.returncode, 0, actual.stderr)
+                    self.assertEqual(expected.stderr, b'')
+                    self.assertEqual(actual.stderr, b'')
+                    self.assertEqual(actual.stdout, expected.stdout)
+                    self.assertNotIn(b'private-fixture-', actual.stdout)
+                    outputs[fmt] = actual.stdout
+            report = json.loads(outputs['json'])
+            self.assertEqual(report['references']['references'], current)
+            self.assertEqual(report['comparison']['entries'], entries)
+            self.assertEqual(report['inventory_summary'], hardware_summary.summarize(raw))
+            for key in ('content_verified', 'review_verified', 'compute_capabilities_verified'):
+                self.assertIs(report[key], False)
+            saved = root / 'relatório máximo.zip'
+            saved.write_bytes(outputs['zip'])
+            verified = run([sys.executable, '-m', 'scripts.package_verify',
+                            'metadata', str(saved)], b'')
+            self.assertEqual(verified.returncode, 0, verified.stderr)
+            self.assertEqual(verified.stderr, b'')
+            self.assertIn(b'Checksums e membros coerentes', verified.stdout)
+            self.assertEqual(saved.read_bytes(), outputs['zip'])
+            with ZipFile(BytesIO(outputs['zip'])) as archive:
+                self.assertEqual(archive.namelist(),
+                                 ['LEIA-ME.txt', 'SHA256SUMS', 'relatorio.html', 'relatorio.json'])
+                self.assertIsNone(archive.testzip())
+                for fmt in ('json', 'html'):
+                    self.assertEqual(archive.read('relatorio.' + fmt), outputs[fmt])
+                hashes = [f'{sha256(archive.read(name)).hexdigest()}  {name}'
+                          for name in archive.namelist() if name != 'SHA256SUMS']
+                self.assertEqual(archive.read('SHA256SUMS').decode('ascii').splitlines(), hashes)
+            # O inventário bruto nunca foi persistido; só os três documentos próprios.
+            self.assertEqual(set(root.iterdir()), {description, snapshot, saved})
+            print(f'A2_SUMMARY_MAX system={sys.platform} references=256 differences=512 '
+                  f'bytes={len(outputs["zip"])} sha256={sha256(outputs["zip"]).hexdigest()}',
+                  flush=True)
+
+    def test_real_summary_pipeline_rejects_failed_and_incompatible_producers(self):
+        good_pair = run([str(CORE), 'describe-pair', '1'], self.pair)
+        self.assertEqual(good_pair.returncode, 0, good_pair.stderr)
+        failed_pair = run([str(CORE), 'describe-pair', '1'], b'broken')
+        self.assertEqual(failed_pair.returncode, 2)
+        self.assertEqual(failed_pair.stdout, b'')
+        raw = demo_panel.fixture_inventory()
+        summary_command = [sys.executable, '-m', 'scripts.hardware_summary', '--format', 'json']
+        good_summary = run(summary_command, json.dumps(raw).encode('utf-8'))
+        self.assertEqual(good_summary.returncode, 0, good_summary.stderr)
+        failed_summary = run(summary_command, b'{}')
+        self.assertEqual(failed_summary.returncode, 2)
+        self.assertEqual(failed_summary.stdout, b'')
+        mismatch = json.loads(good_pair.stdout)
+        mismatch['references'] = self.producer(
+            'describe-manifest', b'other-fixture\t' + b'a' * 64 + b'\n')
+        tampered = json.loads(good_summary.stdout)
+        tampered['graphics']['received_records'] = True
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            description = root / 'descrição.json'
+            snapshot = root / 'resumo.json'
+            command = [sys.executable, '-m', 'scripts.metadata_report',
+                       '--input', str(description), '--inventory', str(snapshot),
+                       '--inventory-kind', 'summary']
+            for name, pair, summary in (
+                    ('failed-pair', failed_pair.stdout, good_summary.stdout),
+                    ('failed-summary', good_pair.stdout, failed_summary.stdout),
+                    ('mismatched-references', json.dumps(mismatch).encode('utf-8'),
+                     good_summary.stdout),
+                    ('wrong-kind', good_pair.stdout, json.dumps(raw).encode('utf-8')),
+                    ('wrong-count', good_pair.stdout, json.dumps(tampered).encode('utf-8'))):
+                description.write_bytes(pair)
+                snapshot.write_bytes(summary)
+                for fmt in ('json', 'html', 'zip'):
+                    with self.subTest(case=name, format=fmt):
+                        result = run(command + ['--format', fmt], b'invalid')
+                        self.assertEqual(result.returncode, 2, result.stderr)
+                        self.assertEqual(result.stdout, b'')
+                        self.assertIn(b'Metadados', result.stderr)
+
 
 if __name__ == '__main__':
     unittest.main()
