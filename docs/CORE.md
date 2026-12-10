@@ -82,6 +82,21 @@ biolab-core describe-adapter 1 < tests/fixtures/adapter-descriptor-v1.tsv
 
 Limitações: `network none` é uma declaração, não isolamento; o digest não é calculado nem confrontado com qualquer ficheiro; não há comparação com o inventário de hardware, seleção de backend, admissão ou execução. Falta ainda, para a F02.1, o protocolo de invocação, a ligação aos requisitos observados e a prova de contrato com um adaptador real autorizado; esses passos dependem dos gates F01/F02.3 e da revisão aplicável. F02.1 continua aberta.
 
+## Contrato de mensagens de adaptador (v1)
+
+Segunda parte do contrato de integração da opção B do ADR-001: o formato dos pedidos do núcleo a um adaptador externo e das respostas, em `src/exchange.rs`. É só biblioteca de validação sobre bytes já recebidos: não cria processos, não abre canais, não localiza nem executa adaptadores, e não há comando CLI novo.
+
+Cada mensagem tem um cabeçalho TSV (`campo`, tabulação, `valor`, terminado em LF; CR rejeitado), a linha `---` e depois exatamente `payload_bytes` bytes opacos (podem ser binários e conter `---`). Limites: cabeçalho até 1 024 bytes, payload até 65 536 bytes.
+
+| Mensagem | Campos, na ordem canónica |
+|---|---|
+| Pedido | `contract` (`1`), `request_id` (1–4 294 967 295, inteiro canónico), `adapter_id`, `adapter_version`, `operation`, `payload_bytes` |
+| Resposta | os mesmos cinco primeiros campos, `status` (`ok` ou `rejected`), `payload_bytes` |
+
+Regras fail-closed: o pedido tem de nomear o mesmo `adapter_id` e `adapter_version` do descritor v1 já validado; a única operação v1 é `fixture-echo`, sintética, e qualquer outra é "fora do âmbito"; a resposta tem de repetir `request_id`, adaptador, versão e operação do pedido; `rejected` não leva payload; `ok` em `fixture-echo` devolve exatamente o payload do pedido. São rejeitados com erro tipificado: versão do contrato diferente de 1 (parâmetro ou campo), mensagem ou payload acima do limite (incluindo tamanho declarado excessivo), mensagem vazia, separador em falta, payload truncado em qualquer ponto, bytes depois do payload, cabeçalho inválido (campos trocados, em falta, extra, tabulações, UTF-8 inválido) e respostas que não correspondem ao pedido. Os diagnósticos citam só nomes do esquema, nunca valores nem payload.
+
+Evidência: nove testes unitários com fixtures sem significado biológico (`cargo test --lib exchange`), incluindo ida e volta com payload vazio, binário e no limite, e corte do pedido em todas as posições. Limitações: prova o formato e a correspondência pedido/resposta dentro do processo; não prova transporte entre processos, isolamento, timeouts, cancelamento nem um adaptador real. Esses passos dependem da F02.3 e dos gates aplicáveis. F01.3 e F02.1 continuam abertas.
+
 ## Serialização das descrições — redução de alocações temporárias
 
 Os três comandos de descrição constroem a resposta JSON diretamente num buffer `String` após validação integral. A descrição conjunta acrescenta ambos os objetos ao mesmo buffer, sem materializar uma resposta JSON separada para cada lado, vetor de strings por entrada, concatenação intermédia ou strings de digests. O transporte continua a receber a resposta integral antes da escrita; limites, ordem, códigos de saída, campos e bytes do contrato v1 mantêm-se. Esta alteração elimina estruturas temporárias identificadas por inspeção do código; não constitui medição de tempo ou memória, nem otimização de um motor científico.
@@ -184,9 +199,9 @@ Lote F02.1 — cadeia de erros da biblioteca e falhas de transporte: quatro regr
 
 CI do primeiro SHA do lote `ba7a3ac` ([48054694787](https://github.com/croquete1/BioLab-Workbench/actions/runs/48054694787)): fmt falhou nos dois SO antes dos restantes gates Rust. Corrigidas as duas diferenças de formatação indicadas nos logs; o novo SHA requer validação própria.
 
-## ADR-001 — Núcleo mínimo ou fork integral (proposta não aprovada)
+## ADR-001 — Núcleo mínimo ou fork integral
 
-**Critério:** F01.3. **Estado:** proposta para revisão, não decisão final. **Data:** 2026-12-08.
+**Critério:** F01.3. **Estado:** opção B aprovada pelo proprietário em regime F01 assistido, 2026-12-10, com base na [revisão técnica por agente — não independente](F01-REVIEW.md) ([#111](https://github.com/croquete1/BioLab-Workbench/pull/111), merge `12c4bf35a789c68e9515c8802929785991b009a2`). A opção A (fork integral DrugClaw) fica rejeitada. Não é revisão científica independente nem parecer jurídico, e fica sujeita a revisão posterior quando houver revisor elegível. **Data da proposta:** 2026-12-08.
 
 ### Contexto e evidência disponível
 
@@ -221,8 +236,8 @@ Recomenda-se manter o núcleo mínimo como candidata de referência, sem adotar 
 | F00 | Evidência na main | Fundação integrada em `8d80928`, CI pós-merge 2/2 PASS; reconciliação no roadmap desta árvore. Não autoriza execução científica |
 | F01.1 | Incompleta | Componentes selecionados e direitos, dependências e riscos auditados |
 | F01.2 | NOT_RUN para upstreams | Evidência autorizada de compatibilidade e custos de recursos em Windows/Linux, com ambiente isolado e sem serviços pagos |
-| Equivalência do contrato de integração | NOT_RUN | Prova independente com fixtures sem significado biológico; rejeição de versões inválidas, dados excessivos, falhas de transporte e operações fora do âmbito |
-| Revisão do ADR | Pendente | Responsável e revisor independente registam decisão, justificação, riscos e condições de reabertura |
+| Equivalência do contrato de integração | Parcial: formato de mensagens provado em processo ([contrato v1](#contrato-de-mensagens-de-adaptador-v1)); transporte entre processos NOT_RUN | Prova independente com fixtures sem significado biológico; rejeição de versões inválidas, dados excessivos, falhas de transporte e operações fora do âmbito |
+| Revisão do ADR | Decisão do proprietário em regime F01 assistido (#111); revisão independente pendente | Responsável e revisor independente registam decisão, justificação, riscos e condições de reabertura |
 | Publicação | Pendente | Evidência suficiente na main, CI pós-merge e reconciliação do ROADMAP.md |
 
 Se os gates não forem satisfeitos, manter a fronteira de software próprio de metadados, sem novas integrações. O replaneamento da ordem de desenvolvimento (#40, ROADMAP.md) permite preparar componentes locais autónomos e testes sintéticos sem função de execução, dentro do regime existente de AGENTS.md. Não constitui decisão final de arquitetura, autorização de adaptadores ou equivalência funcional. Não fechar F01.3 ou F02.1 com este ADR preliminar.
