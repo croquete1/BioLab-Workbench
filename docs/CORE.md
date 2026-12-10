@@ -97,6 +97,17 @@ Regras fail-closed: o pedido tem de nomear o mesmo `adapter_id` e `adapter_versi
 
 Evidência: nove testes unitários com fixtures sem significado biológico (`cargo test --lib exchange`), incluindo ida e volta com payload vazio, binário e no limite, e corte do pedido em todas as posições. Limitações: prova o formato e a correspondência pedido/resposta dentro do processo; não prova transporte entre processos, isolamento, timeouts, cancelamento nem um adaptador real. Esses passos dependem da F02.3 e dos gates aplicáveis. F01.3 e F02.1 continuam abertas.
 
+## Diretório de trabalho exclusivo por tarefa (F02.3, proposta)
+
+**Estado:** proposta em PR, à espera de revisão independente; o AGENTS.md exclui o isolamento do regime de manutenção individual. Primeira fatia da F02.3 em `src/workspace.rs`, só sobre o sistema de ficheiros:
+
+- `TaskWorkspace::create` exige uma raiz que seja um diretório real (não uma ligação simbólica) e cria `<raiz>/<tarefa>-<sufixo>` com criação exclusiva (falha se já existir e tenta outro sufixo), com permissões 0700 em Unix. O identificador da tarefa segue as regras canónicas v1.
+- `output_path` aceita apenas caminhos relativos com 1 a 4 componentes `[a-z0-9._-]` (sem começar por `.`, sem nomes reservados do Windows) e recusa atravessar ligações simbólicas.
+- `collect_outputs` percorre o diretório sem seguir ligações e falha por inteiro perante ligação simbólica, junção/reparse point Windows, ficheiro especial, nome fora da allowlist, profundidade acima de 4, mais ficheiros ou mais bytes do que a quota. Os diagnósticos não citam nomes encontrados.
+- `finish` remove o diretório e devolve o erro; `Drop` remove-o em erro, pânico ou cancelamento. A remoção só atua sobre o filho direto da raiz canónica e não segue ligações.
+
+Evidência: 12 testes de integração (`cargo test --test workspace`) com conteúdo sintético, incluindo concorrência (16 criações simultâneas), pânico, escape por ligação simbólica (Unix) e ficheiros especiais (Unix). Limitações: sem isolamento de processos, rede, CPU, RAM ou GPU; as quotas são verificadas na recolha e não impedem a escrita; um processo com as mesmas permissões pode alterar o diretório entre verificações (TOCTOU), o que exige o sandboxing de processos ainda por fazer. Os testes de ligações simbólicas e sockets correm só em Unix. F02.3 continua aberta.
+
 ## Serialização das descrições — redução de alocações temporárias
 
 Os três comandos de descrição constroem a resposta JSON diretamente num buffer `String` após validação integral. A descrição conjunta acrescenta ambos os objetos ao mesmo buffer, sem materializar uma resposta JSON separada para cada lado, vetor de strings por entrada, concatenação intermédia ou strings de digests. O transporte continua a receber a resposta integral antes da escrita; limites, ordem, códigos de saída, campos e bytes do contrato v1 mantêm-se. Esta alteração elimina estruturas temporárias identificadas por inspeção do código; não constitui medição de tempo ou memória, nem otimização de um motor científico.
