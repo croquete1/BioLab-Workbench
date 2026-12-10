@@ -9,6 +9,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 const QUOTA: Quota = Quota {
     max_files: 8,
     max_total_bytes: 1_024,
+    max_entries: 32,
 };
 
 /// Raiz própria de cada teste, removida no fim mesmo em falha.
@@ -142,6 +143,9 @@ fn output_allowlist_rejects_escape_and_ambiguous_names() {
         "com1",
         "lpt9.log",
         "a b",
+        "a.",
+        "a/b./c",
+        "con.",
         "a/b/c/d/e",
         "ü",
         &"a".repeat(65),
@@ -290,4 +294,57 @@ fn finish_tolerates_directory_already_removed() {
     let workspace = TaskWorkspace::create(&root.0, "t").unwrap();
     fs::remove_dir_all(workspace.path()).unwrap();
     workspace.finish().unwrap();
+}
+
+#[test]
+fn entry_limit_bounds_the_walk_even_without_files() {
+    let root = Root::new();
+    let workspace = TaskWorkspace::create(&root.0, "t").unwrap();
+    for index in 0..40 {
+        fs::create_dir(workspace.path().join(format!("d{index}"))).unwrap();
+    }
+    assert!(matches!(
+        workspace.collect_outputs(QUOTA),
+        Err(WorkspaceError::TooManyEntries)
+    ));
+}
+
+#[test]
+fn replaced_directory_is_neither_collected_nor_deleted() {
+    let root = Root::new();
+    let workspace = TaskWorkspace::create(&root.0, "t").unwrap();
+    let path = workspace.path().to_owned();
+    // Mover em vez de apagar mantém o inode original vivo, para não ser reutilizado.
+    fs::rename(&path, root.0.join("moved-away")).unwrap();
+    // Outro dono cria um diretório com o mesmo nome e conteúdo próprio.
+    fs::create_dir(&path).unwrap();
+    fs::write(path.join("third-party.txt"), b"keep").unwrap();
+    #[cfg(unix)]
+    {
+        assert!(matches!(
+            workspace.collect_outputs(QUOTA),
+            Err(WorkspaceError::IdentityChanged)
+        ));
+        assert!(matches!(
+            workspace.finish(),
+            Err(WorkspaceError::IdentityChanged)
+        ));
+        assert_eq!(fs::read(path.join("third-party.txt")).unwrap(), b"keep");
+    }
+    #[cfg(not(unix))]
+    drop(workspace);
+}
+
+#[test]
+fn replaced_by_file_is_not_deleted() {
+    let root = Root::new();
+    let workspace = TaskWorkspace::create(&root.0, "t").unwrap();
+    let path = workspace.path().to_owned();
+    fs::remove_dir(&path).unwrap();
+    fs::write(&path, b"keep").unwrap();
+    assert!(matches!(
+        workspace.finish(),
+        Err(WorkspaceError::IdentityChanged)
+    ));
+    assert_eq!(fs::read(&path).unwrap(), b"keep");
 }

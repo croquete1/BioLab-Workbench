@@ -1,9 +1,10 @@
 //! Diretório temporário exclusivo por tarefa (F02.3, primeira fatia).
 //!
 //! Cria um diretório novo e exclusivo dentro de uma raiz indicada, valida caminhos de
-//! saída por allowlist, recolhe as saídas com quotas e remove tudo no fim, em sucesso,
-//! erro ou cancelamento (`Drop`). Não cria processos, não isola rede, CPU ou memória e
-//! não substitui o sandboxing de processos, que continua por implementar e rever.
+//! saída por allowlist, recolhe as saídas com limites de trabalho e remove o diretório
+//! em `finish` (com erro comunicado) ou, por melhor esforço, em `Drop`. Não é um sandbox:
+//! não cria nem isola processos, rede, CPU ou memória, não impõe quotas de escrita e não
+//! garante limpeza se o processo terminar abruptamente (isso exige recuperação à parte).
 
 use std::fmt;
 use std::fs;
@@ -22,6 +23,8 @@ const CREATE_ATTEMPTS: u32 = 16;
 pub struct Quota {
     pub max_files: usize,
     pub max_total_bytes: u64,
+    /// Entradas visitadas (ficheiros e diretórios); limita o trabalho da recolha.
+    pub max_entries: usize,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -40,7 +43,10 @@ pub enum WorkspaceError {
     ForbiddenEntry,
     TooDeep,
     TooManyFiles,
+    TooManyEntries,
     QuotaExceeded,
+    /// O diretório deixou de ser o que foi criado; nada é apagado.
+    IdentityChanged,
     Exhausted,
     Io(io::Error),
 }
@@ -55,6 +61,10 @@ impl fmt::Display for WorkspaceError {
             Self::ForbiddenEntry => f.write_str("entrada proibida no diretório de trabalho"),
             Self::TooDeep => f.write_str("profundidade de saídas acima do limite"),
             Self::TooManyFiles => f.write_str("número de saídas acima da quota"),
+            Self::TooManyEntries => f.write_str("entradas visitadas acima do limite"),
+            Self::IdentityChanged => {
+                f.write_str("identidade do diretório de trabalho alterada; nada foi removido")
+            }
             Self::QuotaExceeded => f.write_str("tamanho total das saídas acima da quota"),
             Self::Exhausted => f.write_str("não foi possível criar um diretório exclusivo"),
             Self::Io(error) => write!(f, "erro de sistema de ficheiros: {}", error.kind()),
@@ -88,6 +98,8 @@ fn valid_name(name: &str) -> bool {
     !bytes.is_empty()
         && bytes.len() <= MAX_NAME_LENGTH
         && bytes[0] != b'.'
+        // O Windows ignora pontos finais: "a." e "a" seriam o mesmo ficheiro.
+        && bytes[bytes.len() - 1] != b'.'
         && bytes.iter().all(|byte| {
             byte.is_ascii_lowercase() || byte.is_ascii_digit() || matches!(byte, b'.' | b'_' | b'-')
         })
@@ -126,6 +138,7 @@ fn unique_suffix() -> String {
 pub struct TaskWorkspace {
     root: PathBuf,
     path: PathBuf,
+    identity: Identity,
     removed: bool,
 }
 
@@ -144,11 +157,13 @@ impl TaskWorkspace {
             let path = root.join(format!("{task_id}-{}", unique_suffix()));
             match create_private_dir(&path) {
                 Ok(()) => {
+                    let identity = identity_of(&fs::symlink_metadata(&path)?);
                     return Ok(Self {
                         root,
                         path,
+                        identity,
                         removed: false,
-                    })
+                    });
                 }
                 Err(error) if error.kind() == io::ErrorKind::AlreadyExists => continue,
                 Err(error) => return Err(error.into()),
@@ -180,60 +195,26 @@ impl TaskWorkspace {
 
     /// Lista as saídas, sem seguir ligações; falha por inteiro em qualquer violação.
     pub fn collect_outputs(&self, quota: Quota) -> Result<Vec<Output>, WorkspaceError> {
-        let mut outputs = Vec::new();
-        let mut total: u64 = 0;
-        self.walk(&self.path, "", 0, quota, &mut outputs, &mut total)?;
-        outputs.sort_by(|a, b| a.relative.cmp(&b.relative));
-        Ok(outputs)
+        self.verify_identity()?;
+        let mut walk = Walk {
+            quota,
+            outputs: Vec::new(),
+            total: 0,
+            visited: 0,
+        };
+        walk.visit(&self.path, "", 0)?;
+        walk.outputs.sort_by(|a, b| a.relative.cmp(&b.relative));
+        Ok(walk.outputs)
     }
 
-    fn walk(
-        &self,
-        directory: &Path,
-        prefix: &str,
-        depth: usize,
-        quota: Quota,
-        outputs: &mut Vec<Output>,
-        total: &mut u64,
-    ) -> Result<(), WorkspaceError> {
-        for entry in fs::read_dir(directory)? {
-            let entry = entry?;
-            let name = entry.file_name();
-            let name = name.to_str().unwrap_or("\u{fffd}");
-            let relative = if prefix.is_empty() {
-                name.to_owned()
-            } else {
-                format!("{prefix}/{name}")
-            };
-            if !valid_name(name) {
-                return Err(WorkspaceError::ForbiddenEntry);
-            }
-            // symlink_metadata não segue ligações; junções Windows também não são diretórios aqui.
-            let metadata = fs::symlink_metadata(entry.path())?;
-            let kind = metadata.file_type();
-            if kind.is_symlink() || is_reparse_point(&metadata) {
-                return Err(WorkspaceError::ForbiddenEntry);
-            }
-            if kind.is_dir() {
-                if depth + 1 >= MAX_DEPTH {
-                    return Err(WorkspaceError::TooDeep);
-                }
-                self.walk(&entry.path(), &relative, depth + 1, quota, outputs, total)?;
-            } else if kind.is_file() {
-                if outputs.len() >= quota.max_files {
-                    return Err(WorkspaceError::TooManyFiles);
-                }
-                *total = total.saturating_add(metadata.len());
-                if *total > quota.max_total_bytes {
-                    return Err(WorkspaceError::QuotaExceeded);
-                }
-                outputs.push(Output {
-                    relative,
-                    bytes: metadata.len(),
-                });
-            } else {
-                return Err(WorkspaceError::ForbiddenEntry);
-            }
+    fn verify_identity(&self) -> Result<(), WorkspaceError> {
+        let metadata = fs::symlink_metadata(&self.path)?;
+        if !metadata.is_dir()
+            || metadata.file_type().is_symlink()
+            || is_reparse_point(&metadata)
+            || identity_of(&metadata) != self.identity
+        {
+            return Err(WorkspaceError::IdentityChanged);
         }
         Ok(())
     }
@@ -257,14 +238,17 @@ impl TaskWorkspace {
             return Err(WorkspaceError::InvalidRoot);
         }
         match fs::symlink_metadata(&self.path) {
-            Ok(metadata) if metadata.is_dir() && !metadata.file_type().is_symlink() => {
+            Ok(metadata)
+                if metadata.is_dir()
+                    && !metadata.file_type().is_symlink()
+                    && !is_reparse_point(&metadata)
+                    && identity_of(&metadata) == self.identity =>
+            {
                 // remove_dir_all da std não segue ligações simbólicas (desde Rust 1.58.1).
                 fs::remove_dir_all(&self.path)?;
             }
-            Ok(_) => {
-                // O diretório foi substituído por outra coisa: remover só a entrada, sem a seguir.
-                fs::remove_file(&self.path).or_else(|_| fs::remove_dir(&self.path))?;
-            }
+            // Substituído por outra coisa: situação ambígua, não apagar dados de terceiros.
+            Ok(_) => return Err(WorkspaceError::IdentityChanged),
             Err(error) if error.kind() == io::ErrorKind::NotFound => {}
             Err(error) => return Err(error.into()),
         }
@@ -275,10 +259,89 @@ impl TaskWorkspace {
 
 impl Drop for TaskWorkspace {
     fn drop(&mut self) {
-        // Limpeza em erro ou cancelamento; falhas não podem ser propagadas a partir de Drop.
+        // Melhor esforço em erro ou pânico; falhas não podem ser comunicadas a partir de Drop
+        // e nada corre se o processo terminar abruptamente.
         let _ = self.remove();
     }
 }
+
+/// Estado de uma recolha: limites e contadores acumulados.
+struct Walk {
+    quota: Quota,
+    outputs: Vec<Output>,
+    total: u64,
+    visited: usize,
+}
+
+impl Walk {
+    fn visit(
+        &mut self,
+        directory: &Path,
+        prefix: &str,
+        depth: usize,
+    ) -> Result<(), WorkspaceError> {
+        for entry in fs::read_dir(directory)? {
+            let entry = entry?;
+            self.visited += 1;
+            if self.visited > self.quota.max_entries {
+                return Err(WorkspaceError::TooManyEntries);
+            }
+            let name = entry.file_name();
+            let name = name.to_str().unwrap_or("\u{fffd}");
+            let relative = if prefix.is_empty() {
+                name.to_owned()
+            } else {
+                format!("{prefix}/{name}")
+            };
+            if !valid_name(name) {
+                return Err(WorkspaceError::ForbiddenEntry);
+            }
+            // symlink_metadata não segue ligações; junções Windows também não são diretórios aqui.
+            let metadata = fs::symlink_metadata(entry.path())?;
+            let kind = metadata.file_type();
+            if kind.is_symlink() || is_reparse_point(&metadata) {
+                return Err(WorkspaceError::ForbiddenEntry);
+            }
+            if kind.is_dir() {
+                if depth + 1 >= MAX_DEPTH {
+                    return Err(WorkspaceError::TooDeep);
+                }
+                self.visit(&entry.path(), &relative, depth + 1)?;
+            } else if kind.is_file() {
+                if self.outputs.len() >= self.quota.max_files {
+                    return Err(WorkspaceError::TooManyFiles);
+                }
+                self.total = self.total.saturating_add(metadata.len());
+                if self.total > self.quota.max_total_bytes {
+                    return Err(WorkspaceError::QuotaExceeded);
+                }
+                self.outputs.push(Output {
+                    relative,
+                    bytes: metadata.len(),
+                });
+            } else {
+                return Err(WorkspaceError::ForbiddenEntry);
+            }
+        }
+        Ok(())
+    }
+}
+
+/// Identidade do diretório criado. Em Unix, dispositivo e inode; no Windows a std estável
+/// não expõe um identificador de ficheiro, e só os atributos de tipo são verificados.
+#[cfg(unix)]
+type Identity = (u64, u64);
+#[cfg(not(unix))]
+type Identity = ();
+
+#[cfg(unix)]
+fn identity_of(metadata: &fs::Metadata) -> Identity {
+    use std::os::unix::fs::MetadataExt;
+    (metadata.dev(), metadata.ino())
+}
+
+#[cfg(not(unix))]
+fn identity_of(_: &fs::Metadata) -> Identity {}
 
 #[cfg(unix)]
 fn create_private_dir(path: &Path) -> io::Result<()> {
