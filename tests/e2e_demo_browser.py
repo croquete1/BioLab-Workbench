@@ -13,7 +13,7 @@ import tempfile
 import unittest
 from zipfile import ZipFile
 
-from scripts import demo_panel
+from scripts import demo_panel, hardware_compare
 
 ROOT = Path(__file__).resolve().parents[1]
 MEMBERS = ['LEIA-ME.txt', 'LICENSE.txt', 'SHA256SUMS', 'painel.html']
@@ -35,19 +35,80 @@ def assert_verified(test, root, kind, payload):
           f'bytes={len(payload)}', flush=True)
 
 
-def browser_path():
-    for name in ('google-chrome', 'google-chrome-stable', 'chrome', 'chromium'):
-        found = shutil.which(name)
+# Chrome/Chromium primeiro, para preservar o browser dos runners do CI. O Edge
+# usa o mesmo motor Chromium e as mesmas opções headless; vem pré-instalado no
+# Windows, pelo que evita instalar outro browser só para correr a prova local.
+CHROMIUM_NAMES = ('google-chrome', 'google-chrome-stable', 'chrome', 'chromium')
+EDGE_NAMES = ('msedge', 'microsoft-edge', 'microsoft-edge-stable')
+WINDOWS_CANDIDATES = (
+    ('ProgramFiles', 'Google/Chrome/Application/chrome.exe'),
+    ('ProgramFiles(x86)', 'Google/Chrome/Application/chrome.exe'),
+    ('LOCALAPPDATA', 'Google/Chrome/Application/chrome.exe'),
+    ('ProgramFiles(x86)', 'Microsoft/Edge/Application/msedge.exe'),
+    ('ProgramFiles', 'Microsoft/Edge/Application/msedge.exe'),
+)
+
+
+def browser_path(which=shutil.which, environ=os.environ, windows=None,
+                 is_file=lambda path: path.is_file()):
+    if windows is None:
+        windows = sys.platform == 'win32'
+    for name in CHROMIUM_NAMES:
+        found = which(name)
         if found:
             return found
-    if sys.platform == 'win32':
-        for variable in ('ProgramFiles', 'ProgramFiles(x86)', 'LOCALAPPDATA'):
-            root = os.environ.get(variable)
-            if root:
-                candidate = Path(root) / 'Google/Chrome/Application/chrome.exe'
-                if candidate.is_file():
-                    return str(candidate)
-    raise RuntimeError('Chrome/Chromium preexistente indisponível.')
+    candidates = WINDOWS_CANDIDATES if windows else ()
+    chrome = [item for item in candidates if 'Chrome' in item[1]]
+    edge = [item for item in candidates if 'Edge' in item[1]]
+    for variable, relative in chrome:
+        root = environ.get(variable)
+        if root and is_file(Path(root) / relative):
+            return str(Path(root) / relative)
+    for name in EDGE_NAMES:
+        found = which(name)
+        if found:
+            return found
+    for variable, relative in edge:
+        root = environ.get(variable)
+        if root and is_file(Path(root) / relative):
+            return str(Path(root) / relative)
+    raise RuntimeError('Chrome/Chromium ou Edge preexistente indisponível.')
+
+
+class BrowserPathTests(unittest.TestCase):
+    """Seleção determinística do browser, sem abrir processos."""
+
+    def test_chrome_in_path_wins_over_edge(self):
+        found = {'chrome': '/x/chrome', 'msedge': '/x/msedge'}
+        self.assertEqual(browser_path(found.get, {}, windows=False), '/x/chrome')
+
+    def test_edge_in_path_used_without_chrome(self):
+        found = {'microsoft-edge': '/x/edge'}
+        self.assertEqual(browser_path(found.get, {}, windows=False), '/x/edge')
+
+    def test_windows_chrome_install_wins_over_edge_install(self):
+        env = {'ProgramFiles': 'C:/PF', 'ProgramFiles(x86)': 'C:/PF86'}
+        existing = {Path('C:/PF86/Microsoft/Edge/Application/msedge.exe'),
+                    Path('C:/PF/Google/Chrome/Application/chrome.exe')}
+        self.assertEqual(
+            browser_path(lambda name: None, env, True, existing.__contains__),
+            str(Path('C:/PF/Google/Chrome/Application/chrome.exe')))
+
+    def test_windows_edge_install_used_without_chrome(self):
+        env = {'ProgramFiles(x86)': 'C:/PF86'}
+        existing = {Path('C:/PF86/Microsoft/Edge/Application/msedge.exe')}
+        self.assertEqual(
+            browser_path(lambda name: None, env, True, existing.__contains__),
+            str(Path('C:/PF86/Microsoft/Edge/Application/msedge.exe')))
+
+    def test_windows_paths_ignored_elsewhere(self):
+        env = {'ProgramFiles(x86)': 'C:/PF86'}
+        with self.assertRaisesRegex(RuntimeError, 'indisponível'):
+            browser_path(lambda name: None, env, False, lambda path: True)
+
+    def test_missing_browser_fails_explicitly(self):
+        with self.assertRaisesRegex(RuntimeError, 'Edge preexistente indisponível'):
+            browser_path(lambda name: None, {}, True, lambda path: False)
 
 
 class PanelDom(HTMLParser):
@@ -56,6 +117,9 @@ class PanelDom(HTMLParser):
         self.regions = []
         self.ids = set()
         self.text = []
+        self.navigation = None
+        self.navigation_buffer = None
+        self.row_header_labels = []
 
     def handle_starttag(self, tag, attrs):
         attributes = dict(attrs)
@@ -63,9 +127,46 @@ class PanelDom(HTMLParser):
             self.ids.add(attributes['id'])
         if tag == 'section':
             self.regions.append(attributes)
+        if tag == 'th' and attributes.get('scope') == 'row' and 'aria-label' in attributes:
+            self.row_header_labels.append(attributes['aria-label'])
+        if tag == 'pre' and attributes.get('id') == 'test-navigation-measurements':
+            self.navigation_buffer = []
+
+    def handle_endtag(self, tag):
+        if tag == 'pre' and self.navigation_buffer is not None:
+            self.navigation = json.loads(''.join(self.navigation_buffer))
+            self.navigation_buffer = None
 
     def handle_data(self, data):
         self.text.append(data)
+        if self.navigation_buffer is not None:
+            self.navigation_buffer.append(data)
+
+
+# Ativação nativa das ligações em cópia instrumentada, não simulação de leitor
+# de ecrã nem de teclado físico. Confirmar destino e foco após cada clique.
+NAVIGATION_JS = """
+const navigationMeasurements = Array.from(document.querySelectorAll('a[href^="#"]'), link => {
+    const target = link.getAttribute('href').slice(1);
+    link.click();
+    return {target, focus: document.activeElement.id, hash: location.hash};
+});
+const navigationNode = document.createElement('pre');
+navigationNode.id = 'test-navigation-measurements';
+// O registo é apenas para o parser de teste; não pode influenciar o reflow.
+navigationNode.hidden = true;
+navigationNode.textContent = JSON.stringify(navigationMeasurements);
+document.body.appendChild(navigationNode);
+"""
+
+
+def assert_navigation(test, dom, targets):
+    test.assertEqual(dom.navigation, [
+        {'target': target, 'focus': target, 'hash': '#' + target}
+        for target in targets
+    ])
+    print(f'OFFLINE_NAVIGATION system={platform.system()} targets={len(targets)} result=PASS',
+          flush=True)
 
 
 class DemoBrowserTests(unittest.TestCase):
@@ -113,17 +214,34 @@ class DemoBrowserTests(unittest.TestCase):
                              {'registos', 'referencias', 'comparacao', 'inventario', 'limites'})
             for region in dom.regions:
                 self.assertIn(region['aria-labelledby'], dom.ids)
+                self.assertEqual(region['tabindex'], '-1')
             text = ' '.join(dom.text)
             self.assertIn('BioLab Workbench', text)
             self.assertIn('Demonstração', text)
             self.assertIn('fictícios', text)
             self.assertIn('F06.3 permanece aberta', text)
-            print(f'A1_BROWSER system={platform.system()} file_uri=PASS regions=5', flush=True)
+            print(f'A1_BROWSER system={platform.system()} browser={Path(browser_path()).stem} '
+                  f'file_uri=PASS regions=5', flush=True)
+            source = page.read_text(encoding='utf-8')
+            self.assertEqual(source.count('</body>'), 1)
+            probe = root / 'prova-navegação.html'
+            probe.write_text(source.replace('</body>', '<script>' + NAVIGATION_JS +
+                                            '</script></body>'), encoding='utf-8')
+            probe_command = command[:-3] + [
+                f'--user-data-dir={root / "profile-navigation"}', '--dump-dom', probe.as_uri(),
+            ]
+            checked = subprocess.run(probe_command, capture_output=True, timeout=45)
+            self.assertEqual(checked.returncode, 0, checked.stderr)
+            instrumented = PanelDom()
+            instrumented.feed(checked.stdout.decode('utf-8'))
+            assert_navigation(self, instrumented, [
+                'conteudo', 'registos', 'referencias', 'comparacao', 'inventario', 'limites', 'registos',
+            ])
 
 
 # Instrumentação exclusiva de uma cópia de teste. O HTML original permanece
 # sem scripts; as medições não alteram a página entregue ao operador.
-LAYOUT_PROBE = """<script>
+LAYOUT_PROBE = "<script>" + NAVIGATION_JS + """
 const table = document.querySelector('.table-scroll');
 table.focus();
 const measurements = {
@@ -163,6 +281,7 @@ class ReportDom(PanelDom):
             self.in_measurement = True
 
     def handle_endtag(self, tag):
+        super().handle_endtag(tag)
         if tag in ('td', 'th') and self.cell is not None:
             self.row.append(''.join(self.cell).strip())
             self.cell = None
@@ -251,7 +370,11 @@ class MetadataBrowserTests(unittest.TestCase):
                              encoding='utf-8')
             for width in (640, 1280):
                 with self.subTest(width=width):
-                    measured = self.open_page(probe, root / f'profile-{width}', width).measurement
+                    instrumented = self.open_page(probe, root / f'profile-{width}', width)
+                    assert_navigation(self, instrumented, [
+                        'conteudo', 'referencias', 'comparacao', 'inventario', 'limites', 'conteudo',
+                    ])
+                    measured = instrumented.measurement
                     self.assertIsNotNone(measured)
                     # Verificar largura efetiva, não apenas a opção solicitada ao browser.
                     self.assertLessEqual(abs(measured['viewport'] - width), 40)
@@ -263,6 +386,70 @@ class MetadataBrowserTests(unittest.TestCase):
                         self.assertEqual(measured['tableContent'], measured['tableWidth'])
                     print(f'A2_LAYOUT system={platform.system()} {json.dumps(measured, sort_keys=True)}',
                           flush=True)
+
+    def test_metadata_report_with_adapter_opens_navigates_and_reflows(self):
+        # Secção opcional da #113: o teste anterior (sem descritor) não a abrange.
+        fixtures = ROOT / 'tests' / 'fixtures'
+        envelope = {
+            'schema_version': 1,
+            'references': json.loads((fixtures / 'a2-current-v1.json').read_text(encoding='utf-8')),
+            'comparison': json.loads((fixtures / 'panel-comparison-v1.json').read_text(encoding='utf-8')),
+            'inventory': demo_panel.fixture_inventory(),
+        }
+        with tempfile.TemporaryDirectory(prefix='biolab-adapter-') as directory:
+            root = Path(directory)
+            generated = subprocess.run(
+                [sys.executable, '-m', 'scripts.metadata_report', '--format', 'html',
+                 '--adapter', str(fixtures / 'adapter-describe-v1.json')],
+                input=json.dumps(envelope).encode('utf-8'), cwd=ROOT,
+                capture_output=True, timeout=15,
+            )
+            self.assertEqual(generated.returncode, 0, generated.stderr)
+            self.assertEqual(generated.stderr, b'')
+            page = root / 'relatório-adaptador.html'
+            page.write_bytes(generated.stdout)
+            dom = self.open_page(page, root / 'original', 1280)
+            self.assertNotIn('script', dom.tags)
+            self.assertEqual(dom.tags.count('table'), 3)
+            self.assertEqual(dom.tables[2], [
+                ['Recurso', 'Valor declarado'],
+                ['Threads de CPU', '4 threads'],
+                ['RAM', '2048 MiB'],
+                ['VRAM por dispositivo', '1024 MiB'],
+                ['Disco temporário', '512 MiB'],
+                ['Prazo', '600 s'],
+            ])
+            self.assertEqual({region['id'] for region in dom.regions},
+                             {'referencias', 'comparacao', 'inventario', 'adaptador', 'limites'})
+            for region in dom.regions:
+                self.assertIn(region['aria-labelledby'], dom.ids)
+            self.assertIn('Requisitos declarados, não confrontados.', dom.text)
+            self.assertIn('CUDA (NVIDIA)', ''.join(dom.text))
+
+            source = generated.stdout.decode('utf-8')
+            self.assertEqual(source.count('</body>'), 1)
+            probe = root / 'prova.html'
+            probe.write_text(source.replace('</body>', LAYOUT_PROBE + '</body>'),
+                             encoding='utf-8')
+            # 640 px é a largura estreita já usada pelo teste anterior: o modo headless
+            # no Windows não reduz a janela abaixo de ~480 px (375 px mediu 477).
+            for width in (640, 1280):
+                with self.subTest(width=width):
+                    instrumented = self.open_page(probe, root / f'profile-{width}', width)
+                    assert_navigation(self, instrumented, [
+                        'conteudo', 'referencias', 'comparacao', 'inventario', 'adaptador',
+                        'limites', 'conteudo',
+                    ])
+                    measured = instrumented.measurement
+                    self.assertIsNotNone(measured)
+                    self.assertLessEqual(abs(measured['viewport'] - width), 40)
+                    # A secção do adaptador não pode provocar transbordo horizontal.
+                    self.assertEqual(measured['documentWidth'], measured['viewport'])
+                    self.assertIs(measured['focused'], True)
+                    if width == 640:
+                        self.assertGreater(measured['tableContent'], measured['tableWidth'])
+                    print(f'A2_ADAPTER_LAYOUT system={platform.system()} '
+                          f'{json.dumps(measured, sort_keys=True)}', flush=True)
 
     def test_maximum_package_extracts_and_preserves_every_browser_row(self):
         def records(prefix):
@@ -326,7 +513,11 @@ class MetadataBrowserTests(unittest.TestCase):
             probe = root / 'prova.html'
             probe.write_text(source.replace('</body>', LAYOUT_PROBE + '</body>'),
                              encoding='utf-8')
-            measurement = self.open_page(probe, root / 'probe', 640).measurement
+            instrumented = self.open_page(probe, root / 'probe', 640)
+            assert_navigation(self, instrumented, [
+                'conteudo', 'referencias', 'comparacao', 'inventario', 'limites', 'conteudo',
+            ])
+            measurement = instrumented.measurement
             self.assertIsNotNone(measurement)
             self.assertLessEqual(abs(measurement['viewport'] - 640), 40)
             self.assertEqual(measurement['documentWidth'], measurement['viewport'])
@@ -335,6 +526,75 @@ class MetadataBrowserTests(unittest.TestCase):
             print(f'A2_MAX_BROWSER system={platform.system()} rows=768 '
                   f'bytes={len(generated.stdout)} {json.dumps(measurement, sort_keys=True)}',
                   flush=True)
+
+    def test_hardware_comparison_opens_and_preserves_every_field(self):
+        previous = demo_panel.fixture_inventory()
+        current = demo_panel.fixture_inventory()
+        current['memory'].update(status='partial', available_bytes=None)
+        current['storage']['available_bytes'] = 0
+        current['graphics'] = {'status': 'unavailable', 'devices': []}
+        previous['host'] = 'private-fixture-host'
+        envelope = {'schema_version': 1, 'previous': previous, 'current': current}
+        payload = json.dumps(envelope).encode('utf-8')
+        comparison = json.loads(hardware_compare.parse_comparison(payload))
+        expected = [['Área', 'Campo', 'Anterior', 'Atual', 'Estado']]
+        for section, title, labels in hardware_compare.TEXT_SECTIONS:
+            for key, label in labels:
+                entry = comparison['sections'][section][key]
+                expected.append([
+                    title, label,
+                    hardware_compare.display_value(key, entry['previous']),
+                    hardware_compare.display_value(key, entry['current']),
+                    hardware_compare.CHANGE_LABELS[entry['state']],
+                ])
+        self.assertEqual(len(expected), 20)
+        generated = subprocess.run(
+            [sys.executable, '-m', 'scripts.hardware_compare', '--format', 'html'],
+            cwd=ROOT, input=payload, capture_output=True, timeout=15,
+        )
+        self.assertEqual(generated.returncode, 0, generated.stderr)
+        self.assertEqual(generated.stderr, b'')
+        self.assertNotIn(b'private-fixture-host', generated.stdout)
+        with tempfile.TemporaryDirectory(prefix='biolab-hardware-') as directory:
+            root = Path(directory)
+            page = root / 'comparação.html'
+            page.write_bytes(generated.stdout)
+            dom = self.open_page(page, root / 'original', 1280)
+            self.assertEqual(dom.tables, [expected])
+            self.assertEqual(dom.row_header_labels, [
+                row[1] + ' — ' + row[0] for row in expected[1:]
+            ])
+            self.assertEqual(len(set(dom.row_header_labels)), 19)
+            self.assertNotIn('script', dom.tags)
+            self.assertEqual({region['id'] for region in dom.regions},
+                             {'comparacao', 'limites'})
+            for region in dom.regions:
+                self.assertIn(region['aria-labelledby'], dom.ids)
+            self.assertIn('Observações declaradas, não verificadas.', dom.text)
+            source = generated.stdout.decode('utf-8')
+            self.assertEqual(source.count('</body>'), 1)
+            probe = root / 'prova.html'
+            probe.write_text(source.replace('</body>', LAYOUT_PROBE + '</body>'),
+                             encoding='utf-8')
+            for width in (640, 1280):
+                with self.subTest(width=width):
+                    rendered = self.open_page(probe, root / f'profile-{width}', width)
+                    self.assertEqual(rendered.tables, [expected])
+                    self.assertEqual(rendered.row_header_labels, dom.row_header_labels)
+                    assert_navigation(self, rendered, [
+                        'conteudo', 'comparacao', 'limites', 'conteudo',
+                    ])
+                    measured = rendered.measurement
+                    self.assertIsNotNone(measured)
+                    self.assertLessEqual(abs(measured['viewport'] - width), 40)
+                    self.assertEqual(measured['documentWidth'], measured['viewport'])
+                    self.assertIs(measured['focused'], True)
+                    if width == 640:
+                        self.assertGreater(measured['tableContent'], measured['tableWidth'])
+                    else:
+                        self.assertEqual(measured['tableContent'], measured['tableWidth'])
+                    print(f'HARDWARE_COMPARISON_BROWSER system={platform.system()} rows=19 '
+                          f'{json.dumps(measured, sort_keys=True)}', flush=True)
 
 
 if __name__ == '__main__':

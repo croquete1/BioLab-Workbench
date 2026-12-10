@@ -92,6 +92,43 @@ class CliExitTests(unittest.TestCase):
         self.assertEqual(result.returncode, 1)
         self.assertEqual(result.stdout, b'')
 
+    def test_invalid_inventory_diagnostic_utf8_lf(self):
+        for encoding in ('utf-8', 'utf-16', 'ascii'):
+            with self.subTest(encoding=encoding):
+                result = subprocess.run(
+                    [sys.executable, '-m', 'scripts.hardware_summary'],
+                    cwd=ROOT, input=b'{}', capture_output=True,
+                    env=dict(os.environ, PYTHONIOENCODING=encoding), timeout=15,
+                )
+                self.assertEqual(result.returncode, 2)
+                self.assertEqual(result.stdout, b'')
+                self.assertEqual(result.stderr,
+                                 'Inventário inválido ou incoerente.\n'.encode('utf-8'))
+
+    @unittest.skipUnless(os.name == 'posix', 'pipe não bloqueante POSIX')
+    def test_invalid_inventory_with_full_nonblocking_stderr(self):
+        reader, writer = os.pipe()
+        try:
+            os.set_blocking(writer, False)
+            chunk = b'x' * os.fpathconf(writer, 'PC_PIPE_BUF')
+            while True:
+                try:
+                    os.write(writer, chunk)
+                except BlockingIOError:
+                    break
+            for flags in ([], ['-u']):
+                with self.subTest(flags=flags):
+                    result = subprocess.run(
+                        [sys.executable, *flags, '-m', 'scripts.hardware_summary'],
+                        cwd=ROOT, input=b'{}', stdout=subprocess.PIPE,
+                        stderr=writer, timeout=15,
+                    )
+                    self.assertEqual(result.returncode, 1)
+                    self.assertEqual(result.stdout, b'')
+        finally:
+            os.close(writer)
+            os.close(reader)
+
     @unittest.skipUnless(os.name == 'posix' and Path('/dev/full').exists(),
                          'destino /dev/full indisponível neste sistema')
     def test_real_process_with_full_destination(self):

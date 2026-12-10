@@ -53,6 +53,50 @@ A apresentação de digests declarados não calcula hashes, não lê ficheiros a
 
 `describe-pair 1` recebe o mesmo documento TSV separado por `---` e os mesmos limites de `describe-comparison 1`. Produz um objeto JSON com `schema_version: 1`, `references` (resposta de `describe-manifest 1` para o lado atual, conservando a ordem original) e `comparison` (resposta de `describe-comparison 1`, ordenada canonicamente). Ambos os objetos derivam da mesma leitura e validação integral; não se relê nem se reconstrói o manifesto atual a partir da ordenação das diferenças. Os comandos anteriores conservam os seus contratos. Erro em qualquer lado devolve código 2 e stdout vazio; falhas de transporte devolvem 1. Consumir apenas após código 0. Não calcula hashes, não lê ficheiros associados, não confere autorização nem constitui verificação científica. Ver METADATA.md para compor o envelope A2.
 
+## Descritor declarativo de adaptador (v1)
+
+Primeira parte do contrato de adaptador exigido pela F02.1: `check-adapter 1` e `describe-adapter 1` recebem por stdin um descritor TSV (`campo`, tabulação, `valor`), com exatamente dez linhas na ordem canónica abaixo. Aceita LF e CRLF, com ou sem terminador final; rejeita CR isolado, linhas vazias, campos repetidos, trocados, desconhecidos ou em falta, conteúdo adicional, espaços, sinais, zeros à esquerda e maiúsculas. Limite: 4 096 bytes. Não há texto livre, para não transportar instruções.
+
+| Campo | Valor aceite | Unidade |
+|---|---|---|
+| `adapter_id` | Identificador canónico das referências v1 (não é caminho) | — |
+| `adapter_version` | `MAJOR.MINOR.PATCH`, inteiros canónicos 0–999 999, sem sufixos | — |
+| `backend` | `cpu`, `cuda`, `rocm` ou `sycl` | — |
+| `cpu_threads` | 1–1 024 | threads |
+| `memory_mib` | 1–1 048 576 | MiB de RAM |
+| `vram_mib` | 0 se e só se `backend` = `cpu`; caso contrário 1–1 048 576 | MiB por dispositivo |
+| `disk_mib` | 0–16 777 216 | MiB temporários |
+| `timeout_s` | 1–604 800 | segundos |
+| `network` | apenas `none` (fail-closed em v1) | — |
+| `artifact_sha256` | SHA-256 canónico das referências v1 | — |
+
+Os limites são de plausibilidade do formato, não quotas, reservas nem capacidade observada. `describe-adapter` devolve os campos validados e quatro indicadores fixos: `artifact_verified`, `resources_reserved`, `execution_authorized` e `review_verified`, sempre `false`; `check-adapter` devolve apenas a validade e os mesmos indicadores. Os diagnósticos citam linha e nome do campo, nunca o valor fornecido. Códigos de saída e transporte iguais aos restantes comandos (2 entrada inválida com stdout vazio, 1 falha de leitura/escrita). Exemplo com a fixture sem significado biológico:
+
+```sh
+biolab-core describe-adapter 1 < tests/fixtures/adapter-descriptor-v1.tsv
+```
+
+```json
+{"schema_version":1,"format_valid":true,"adapter_id":"fixture-adapter","adapter_version":"1.2.3","backend":"cuda","requirements":{"cpu_threads":4,"memory_mib":2048,"vram_mib":1024,"disk_mib":512,"timeout_s":600},"network":"none","artifact_sha256":"abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789","artifact_verified":false,"resources_reserved":false,"execution_authorized":false,"review_verified":false}
+```
+
+Limitações: `network none` é uma declaração, não isolamento; o digest não é calculado nem confrontado com qualquer ficheiro; não há comparação com o inventário de hardware, seleção de backend, admissão ou execução. Falta ainda, para a F02.1, o protocolo de invocação, a ligação aos requisitos observados e a prova de contrato com um adaptador real autorizado; esses passos dependem dos gates F01/F02.3 e da revisão aplicável. F02.1 continua aberta.
+
+## Contrato de mensagens de adaptador (v1)
+
+Segunda parte do contrato de integração da opção B do ADR-001: o formato dos pedidos do núcleo a um adaptador externo e das respostas, em `src/exchange.rs`. É só biblioteca de validação sobre bytes já recebidos: não cria processos, não abre canais, não localiza nem executa adaptadores, e não há comando CLI novo.
+
+Cada mensagem tem um cabeçalho TSV (`campo`, tabulação, `valor`, terminado em LF; CR rejeitado), a linha `---` e depois exatamente `payload_bytes` bytes opacos (podem ser binários e conter `---`). Limites: cabeçalho até 1 024 bytes, payload até 65 536 bytes.
+
+| Mensagem | Campos, na ordem canónica |
+|---|---|
+| Pedido | `contract` (`1`), `request_id` (1–4 294 967 295, inteiro canónico), `adapter_id`, `adapter_version`, `operation`, `payload_bytes` |
+| Resposta | os mesmos cinco primeiros campos, `status` (`ok` ou `rejected`), `payload_bytes` |
+
+Regras fail-closed: o pedido tem de nomear o mesmo `adapter_id` e `adapter_version` do descritor v1 já validado; a única operação v1 é `fixture-echo`, sintética, e qualquer outra é "fora do âmbito"; a resposta tem de repetir `request_id`, adaptador, versão e operação do pedido; `rejected` não leva payload; `ok` em `fixture-echo` devolve exatamente o payload do pedido. São rejeitados com erro tipificado: versão do contrato diferente de 1 (parâmetro ou campo), mensagem ou payload acima do limite (incluindo tamanho declarado excessivo), mensagem vazia, separador em falta, payload truncado em qualquer ponto, bytes depois do payload, cabeçalho inválido (campos trocados, em falta, extra, tabulações, UTF-8 inválido) e respostas que não correspondem ao pedido. Os diagnósticos citam só nomes do esquema, nunca valores nem payload.
+
+Evidência: nove testes unitários com fixtures sem significado biológico (`cargo test --lib exchange`), incluindo ida e volta com payload vazio, binário e no limite, e corte do pedido em todas as posições. Limitações: prova o formato e a correspondência pedido/resposta dentro do processo; não prova transporte entre processos, isolamento, timeouts, cancelamento nem um adaptador real. Esses passos dependem da F02.3 e dos gates aplicáveis. F01.3 e F02.1 continuam abertas.
+
 ## Serialização das descrições — redução de alocações temporárias
 
 Os três comandos de descrição constroem a resposta JSON diretamente num buffer `String` após validação integral. A descrição conjunta acrescenta ambos os objetos ao mesmo buffer, sem materializar uma resposta JSON separada para cada lado, vetor de strings por entrada, concatenação intermédia ou strings de digests. O transporte continua a receber a resposta integral antes da escrita; limites, ordem, códigos de saída, campos e bytes do contrato v1 mantêm-se. Esta alteração elimina estruturas temporárias identificadas por inspeção do código; não constitui medição de tempo ou memória, nem otimização de um motor científico.
@@ -77,7 +121,57 @@ cargo test --release --locked --offline --test metadata_baseline -- --ignored --
 
 Registar o SHA, toolchain, hardware e condições da máquina, sem divulgar informação pessoal. A saída METADATA_BASELINE indica SO, arquitetura, debug_assertions, dimensão, operação, oito aquecimentos, 31 amostras de oito chamadas, mediana e p95 do lote em nanossegundos (dividir por oito para obter o tempo médio por chamada de cada lote). O relógio monotónico mede as chamadas e libertação do resultado, excluindo criação da fixture, validação prévia, ordenação dos tempos e I/O; black_box reduz elisão pelo compilador. Repetir em condições comparáveis e reportar variação, sem impor thresholds temporais no CI.
 
-`count_manifest` e `parse_manifest_len` são duas maneiras de obter a mesma contagem na versão atual; a comparação mede o custo de materialização adicional, não demonstra por si só o ganho histórico da #76. `compare_manifests` e `describe_comparison` têm saídas diferentes e são medidas separadas, não speedup equivalente. Uma comparação antes/depois de SHAs distintos exige o mesmo protocolo, fixture, compilador, perfil e máquina, com APIs equivalentes. Não mede alocações efetivas, memória de pico, energia, throughput científico ou desempenho frente ao Folding@home. Medição release ainda NOT_RUN; F02.1 continua aberta.
+`count_manifest` e `parse_manifest_len` são duas maneiras de obter a mesma contagem na versão atual; a comparação mede o custo de materialização adicional, não demonstra por si só o ganho histórico da #76. `compare_manifests` e `describe_comparison` têm saídas diferentes e são medidas separadas, não speedup equivalente. Uma comparação antes/depois de SHAs distintos exige o mesmo protocolo, fixture, compilador, perfil e máquina, com APIs equivalentes. Não mede alocações efetivas, memória de pico, energia, throughput científico ou desempenho frente ao Folding@home. Primeira medição release registada abaixo; F02.1 continua aberta.
+
+### Medições registadas — SHA `4d5fde1997b90829bf4fe7598d478a0eee65c457` (2026-12-09)
+
+Protocolo e comando acima, `--locked --offline`, Rust 1.100.1 (`20ddd0171 2026-11-25`), código de saída 0 em todas as execuções. Valores: mediana do lote de oito chamadas em nanossegundos (p95 entre parênteses). Duas execuções seguidas no Windows; uma em Linux.
+
+| Referências | Operação | Windows 11 x86_64, exec. 1 | Windows 11 x86_64, exec. 2 | Linux x86_64 (contentor) |
+|---|---|---|---|---|
+| 1 | count_manifest | 1 400 (1 500) | 1 400 (1 500) | 1 060 (1 117) |
+| 1 | parse_manifest_len | 2 500 (2 500) | 2 500 (2 700) | 1 368 (1 434) |
+| 1 | compare_manifests | 4 400 (4 600) | 4 300 (4 500) | 2 716 (2 881) |
+| 1 | describe_comparison | 6 400 (6 500) | 5 900 (6 200) | 3 162 (3 321) |
+| 64 | count_manifest | 89 400 (112 000) | 89 700 (103 800) | 78 531 (95 759) |
+| 64 | parse_manifest_len | 125 900 (127 800) | 125 100 (134 300) | 105 969 (123 719) |
+| 64 | compare_manifests | 222 900 (241 900) | 225 100 (235 400) | 181 732 (202 013) |
+| 64 | describe_comparison | 292 600 (342 000) | 295 400 (353 700) | 261 179 (317 344) |
+| 256 | count_manifest | 398 700 (405 800) | 397 900 (406 700) | 369 760 (402 373) |
+| 256 | parse_manifest_len | 549 000 (581 900) | 589 500 (974 600) | 494 046 (511 030) |
+| 256 | compare_manifests | 1 024 200 (1 035 000) | 1 038 100 (1 058 500) | 882 265 (900 748) |
+| 256 | describe_comparison | 1 745 600 (1 875 900) | 1 722 700 (2 589 200) | 1 219 019 (1 303 132) |
+
+- Windows: máquina de referência do proprietário, Windows 11 Pro 10.0.26200, MSVC, 22 CPUs lógicas e cerca de 32 GiB de RAM observados; configuração compatível com a referência adicional do roadmap, identidade do equipamento não verificada. A resolução do relógio aparenta ser de 100 ns (valores múltiplos de 100). Ausência de outras cargas não confirmada.
+- Linux: contentor de desenvolvimento partilhado, 4 CPUs e cerca de 15 GiB visíveis; não é uma máquina de referência e o hardware subjacente é desconhecido.
+- Entre as duas execuções Windows, as medianas diferem no máximo cerca de 8 % (describe_comparison, 1 referência; 7 % em parse_manifest_len, 256). Os p95 de 256 referências na segunda execução têm picos (+67 % e +38 %) que não alteram a mediana; atribuição a ruído do sistema não demonstrada.
+- `parse_manifest_len` custa cerca de 1,3× a 1,8× `count_manifest` nas três execuções; é o custo da materialização adicional na versão atual, não o ganho histórico da #76. Não comparar Windows e Linux como speedup: máquinas, SO e condições diferem.
+- Repetição em condições controladas continua em falta. Não mede alocações, memória de pico ou energia.
+
+### Configuração inicial — SHA `5897121a5df5289ee779dc87efc9e42dbcc0aea4` (2026-12-09)
+
+Desktop de referência inicial (Ryzen 7 5800X, RTX 3070, 16 GiB), Windows 11 Pro 10.0.26300 x86_64, Rust 1.100.1 com host `x86_64-pc-windows-gnu` (sem MSVC instalado; rustup oficial com SHA-256 confrontado com o publicado, instalado com autorização do proprietário). Mesmo comando, perfil release por omissão, duas execuções com código 0. Cerca de 2,2 GB de RAM livre antes de cada execução: havia outras cargas.
+
+| Referências | Operação | Exec. 1 | Exec. 2 |
+|---|---|---|---|
+| 1 | count_manifest | 2 000 (2 100) | 1 800 (1 800) |
+| 1 | parse_manifest_len | 3 400 (3 500) | 3 300 (3 400) |
+| 1 | compare_manifests | 6 300 (6 400) | 5 800 (5 900) |
+| 1 | describe_comparison | 8 100 (8 200) | 7 700 (7 800) |
+| 64 | count_manifest | 110 500 (120 900) | 110 100 (115 700) |
+| 64 | parse_manifest_len | 163 200 (183 900) | 164 900 (192 300) |
+| 64 | compare_manifests | 279 600 (289 600) | 280 200 (299 300) |
+| 64 | describe_comparison | 391 800 (532 400) | 395 400 (425 300) |
+| 256 | count_manifest | 509 200 (550 100) | 511 100 (540 000) |
+| 256 | parse_manifest_len | 829 800 (940 400) | 847 600 (1 095 700) |
+| 256 | compare_manifests | 1 266 200 (1 372 300) | 1 261 800 (1 308 500) |
+| 256 | describe_comparison | 2 118 900 (2 283 000) | 2 144 700 (2 337 300) |
+
+As medianas diferem até cerca de 11 % com 1 referência (resolução de 100 ns) e menos de 3 % com 64/256. `parse_manifest_len` custa cerca de 1,5× a 1,8× `count_manifest`. Toolchain GNU, SO, carga e SHA diferem da medição do portátil (MSVC, `4d5fde1`); não comparar as duas máquinas como speedup. `cargo test --locked --offline`: 66 PASS/1 ignorado, apenas com o contorno abaixo.
+
+### Toolchain GNU no Windows com caminho de perfil não ASCII
+
+No desktop acima, o perfil de utilizador tem um carácter não ASCII e a code page ANSI é 1252. Com `x86_64-pc-windows-gnu`, `cargo test`/`cargo build` em perfil debug falharam (código 101, `linking with x86_64-w64-mingw32-gcc failed`; o `ld` não encontrou `crt2.o` num caminho mal codificado, embora o ficheiro exista). O perfil release ligou sem erro. Hipótese não confirmada: o caminho é corrompido quando os argumentos passam por ficheiro de resposta, usado com mais unidades de codegen; caminhos 8.3 não resolveram. Contorno local, sem alterar o repositório: `set CARGO_INCREMENTAL=0`, `set CARGO_PROFILE_DEV_CODEGEN_UNITS=1` e `set CARGO_PROFILE_TEST_CODEGEN_UNITS=1`. Com ele, `cargo test` e `e2e_metadata` passaram. A toolchain MSVC (usada pelo CI) não foi afetada no portátil; instalar Build Tools ou usar um perfil com caminho ASCII são alternativas não testadas aqui.
 
 ## Validação
 Toolchain de desenvolvimento fixada em 1.100.1 (release estável de 2026-11-27, consultada na API oficial em 2026-12-08). Mantém-se `rust-version = "1.85"` em Cargo.toml, com build e testes nas versões 1.85.0, 1.85.1 e 1.100.1. Nenhuma crate de terceiros. O workflow conserva os quatro jobs obrigatórios; formatação e Clippy na versão de desenvolvimento, build e testes nas três versões em Windows/Ubuntu. A instalação das toolchains pode necessitar de rede; comandos Cargo locked/offline.
@@ -105,9 +199,9 @@ Lote F02.1 — cadeia de erros da biblioteca e falhas de transporte: quatro regr
 
 CI do primeiro SHA do lote `ba7a3ac` ([48054694787](https://github.com/croquete1/BioLab-Workbench/actions/runs/48054694787)): fmt falhou nos dois SO antes dos restantes gates Rust. Corrigidas as duas diferenças de formatação indicadas nos logs; o novo SHA requer validação própria.
 
-## ADR-001 — Núcleo mínimo ou fork integral (proposta não aprovada)
+## ADR-001 — Núcleo mínimo ou fork integral
 
-**Critério:** F01.3. **Estado:** proposta para revisão, não decisão final. **Data:** 2026-12-08.
+**Critério:** F01.3. **Estado:** opção B aprovada pelo proprietário em regime F01 assistido, 2026-12-10, com base na [revisão técnica por agente — não independente](F01-REVIEW.md) ([#111](https://github.com/croquete1/BioLab-Workbench/pull/111), merge `12c4bf35a789c68e9515c8802929785991b009a2`). A opção A (fork integral DrugClaw) fica rejeitada. Não é revisão científica independente nem parecer jurídico, e fica sujeita a revisão posterior quando houver revisor elegível. **Data da proposta:** 2026-12-08.
 
 ### Contexto e evidência disponível
 
@@ -125,7 +219,7 @@ CI do primeiro SHA do lote `ba7a3ac` ([48054694787](https://github.com/croquete1
 | Windows/Linux | NOT_RUN para o candidato fixado | PASS de CI do protótipo de metadados, não de produto completo |
 | Operação offline e custos | Não demonstrados; não inferir a partir do manifesto | Build/testes Cargo offline observados em CI; instalação da toolchain pode exigir rede; custo total não medido |
 | Isolamento, consentimento e quotas | Não demonstrados | Não implementados no protótipo; nenhum comando de execução de adaptadores |
-| Contrato de integração | Não demonstrado | Apenas referências, manifestos e comparação v1; contrato de adaptador por aprovar e testar |
+| Contrato de integração | Não demonstrado | Referências, manifestos, comparação e descritor declarativo de adaptador v1 (sem invocação); contrato executável por aprovar e testar |
 
 ### Evidência complementar de resolução (2026-12-08)
 
@@ -142,8 +236,8 @@ Recomenda-se manter o núcleo mínimo como candidata de referência, sem adotar 
 | F00 | Evidência na main | Fundação integrada em `8d80928`, CI pós-merge 2/2 PASS; reconciliação no roadmap desta árvore. Não autoriza execução científica |
 | F01.1 | Incompleta | Componentes selecionados e direitos, dependências e riscos auditados |
 | F01.2 | NOT_RUN para upstreams | Evidência autorizada de compatibilidade e custos de recursos em Windows/Linux, com ambiente isolado e sem serviços pagos |
-| Equivalência do contrato de integração | NOT_RUN | Prova independente com fixtures sem significado biológico; rejeição de versões inválidas, dados excessivos, falhas de transporte e operações fora do âmbito |
-| Revisão do ADR | Pendente | Responsável e revisor independente registam decisão, justificação, riscos e condições de reabertura |
+| Equivalência do contrato de integração | Parcial: formato de mensagens provado em processo ([contrato v1](#contrato-de-mensagens-de-adaptador-v1)); transporte entre processos NOT_RUN | Prova independente com fixtures sem significado biológico; rejeição de versões inválidas, dados excessivos, falhas de transporte e operações fora do âmbito |
+| Revisão do ADR | Decisão do proprietário em regime F01 assistido (#111); revisão independente pendente | Responsável e revisor independente registam decisão, justificação, riscos e condições de reabertura |
 | Publicação | Pendente | Evidência suficiente na main, CI pós-merge e reconciliação do ROADMAP.md |
 
 Se os gates não forem satisfeitos, manter a fronteira de software próprio de metadados, sem novas integrações. O replaneamento da ordem de desenvolvimento (#40, ROADMAP.md) permite preparar componentes locais autónomos e testes sintéticos sem função de execução, dentro do regime existente de AGENTS.md. Não constitui decisão final de arquitetura, autorização de adaptadores ou equivalência funcional. Não fechar F01.3 ou F02.1 com este ADR preliminar.

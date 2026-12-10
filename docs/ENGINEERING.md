@@ -43,3 +43,13 @@ Referência complementar de implementação e aceitação. AGENTS.md rege a auto
 Quando surgir uma lição realmente reutilizável, registar data, problema, causa-raiz, invariante, teste preventivo e critério afetado; referenciar evidência verificável. Não criar relatórios repetitivos ou reproduzir dados internos de outros projetos. Rever estas regras quando um padrão falhar, preservando a autoridade de AGENTS.md e os gates científicos.
 
 - 2026-12-08, #9 — Topologia CPU Linux: respostas sysfs idênticas repetiam a análise e a expansão da mesma lista. Reutilizar apenas o último grupo interpretado no mesmo levantamento, sem dispensar nenhuma leitura nem a confirmação final das CPUs online. A regressão sintética verifica 4 098 leituras e apenas 3 interpretações para 4 096 CPUs; não é uma medição de desempenho em hardware.
+
+- 2026-12-09, #85 — Publicação Python: uma escrita sem buffering pode devolver uma contagem inferior ao payload ou None, sem exceção; flush isolado não comprova completude. Confirmar a contagem antes do flush e devolver erro de transporte sem repetir uma escrita curta. Preservar os bytes nos casos de sucesso. Regressões por streams simulados e pipe POSIX real; CI do candidato obrigatório.
+
+- 2026-12-09, #87 — Leitura Python: um prefixo JSON válido recebido de pipe não bloqueante não confirma EOF. Usar readinto com limite+1, distinguir None de zero, interromper sem resultado em falha de transporte. Sem alterar formatos ou limites. Regressões por streams fragmentados e processos POSIX reais; CI do candidato obrigatório.
+
+- 2026-12-09, #89 — Diagnósticos Python: TextIOWrapper pode ocultar a ausência de progresso de stderr não bloqueante. Usar a mesma primitiva de publicação completa de stdout, UTF-8/LF para diagnósticos operacionais; código 2 só após escrita e flush confirmados, falha de transporte código 1 sem recursão. Não alterar argparse. Prova isolada Linux executada, CI do candidato obrigatório.
+
+- 2026-12-09, #89 — Revisão após CI RED: o contrato de biblioteca permite stderr textual sem buffer; preservar esse caso com contagem de caracteres e flush. Preferir objetos de I/O reais a mocks sem semântica de escrita. CI inicial 48322229161 falhou em dois jobs docs; não reutilizar aprovação parcial.
+
+- 2026-12-09, #107 — Ambientes locais reais divergem do CI: as duas máquinas de referência não tinham Python 3.13 (3.14 e 3.15), uma não tinha Chrome (só Edge) nem MSVC, e o perfil com carácter não ASCII partia a ligação Rust GNU em debug. Provar no hardware real antes de declarar portabilidade; detetar alternativas já presentes no sistema em vez de exigir instalações; documentar contornos locais sem os impor ao repositório. Job Python recente informativo no CI e guia INSTALL.md; nenhum critério afetado.

@@ -1,17 +1,17 @@
 # Relatório local consolidado — entrega A2
 
-O relatório reúne três descrições declarativas existentes numa única saída JSON: referências v1, diferenças v1 e inventário v6. Não executa a CLI Rust, não recolhe hardware, não lê ficheiros indicados pelo documento e não executa tarefas. Usar apenas metadados fictícios ou próprios autorizados, sem dados biológicos ou clínicos.
+O relatório reúne três descrições declarativas existentes numa única saída JSON: referências v1, diferenças v1 e inventário v6 (ou resumo JSON v1 explicitamente selecionado). Não executa a CLI Rust, não recolhe hardware, não lê ficheiros indicados pelo documento e não executa tarefas. Usar apenas metadados fictícios ou próprios autorizados, sem dados biológicos ou clínicos.
 
 ## Contrato de entrada v1
 
-O comando lê um objeto JSON UTF-8 por stdin, até 1 MiB, com exatamente quatro campos:
+O comando lê um objeto JSON UTF-8 por stdin ou por ficheiro local explícito (`--input FICHEIRO`), até 1 MiB, com exatamente quatro campos:
 
 | Campo | Contrato |
 |---|---|
 | schema_version | Inteiro 1 |
 | references | Saída de `describe-manifest 1` para o manifesto atual |
 | comparison | Saída de `describe-comparison 1` que inclui esse mesmo manifesto como lado atual |
-| inventory | Inventário v6, apenas os campos já consumidos pelo resumo existente |
+| inventory | Inventário v6 por defeito; resumo JSON v1 apenas com `--inventory-kind summary` |
 
 As duas descrições devem coincidir em identidades e digests do manifesto atual, independentemente da ordem das referências. Não se admite uma descrição de um manifesto diferente, mesmo com a mesma contagem. Os validadores existentes rejeitam versões, duplicados, digests, estados e contagens incoerentes. Não se certifica a existência nem o conteúdo das referências.
 
@@ -72,7 +72,7 @@ O consumidor A2 continua a validar ambos os relatórios, independentemente do pr
 
 ## Consumir a descrição Rust e um inventário guardado diretamente
 
-Com `--inventory FICHEIRO`, o stdin contém apenas a resposta v1 de `describe-pair`; o ficheiro contém o inventário v6 previamente guardado. Não é necessário construir o envelope manualmente. Os dois documentos devem somar no máximo 1 MiB em bytes, incluindo espaços. A opção rejeita um envelope que já contenha inventário, em vez de substituir dados silenciosamente.
+Com `--inventory FICHEIRO`, a entrada principal (stdin ou `--input`) contém apenas a resposta v1 de `describe-pair`; o ficheiro contém o inventário v6 previamente guardado. Não é necessário construir o envelope manualmente. Os dois documentos devem somar no máximo 1 MiB em bytes, incluindo espaços. A opção rejeita um envelope que já contenha inventário, em vez de substituir dados silenciosamente.
 
 Exemplo, com ficheiros locais escolhidos pelo operador e dados próprios autorizados ou sintéticos (Linux ou cmd.exe):
 
@@ -83,6 +83,39 @@ python scripts/metadata_report.py --inventory "inventario-v6.json" --format html
 Em PowerShell, usar a redireção do cmd.exe, como nos exemplos anteriores. Para JSON, omitir `--format html`. Confirmar primeiro o código 0 do produtor Rust e depois o código 0 do relatório. O modo envelope anterior continua disponível e ambos produzem os mesmos bytes para dados equivalentes.
 
 O único caminho lido é o argumento explícito do operador; o documento nunca escolhe caminhos. Usar ficheiros regulares locais estáveis, sob controlo do operador, não dispositivos, pipes ou caminhos remotos. A verificação de tipo antes e após abertura é um diagnóstico, não isolamento nem proteção contra substituição concorrente maliciosa do caminho. Ficheiro ausente ou erro de leitura devolve 1, tipo não regular ou dados inválidos devolvem 2, sem stdout de sucesso. Nenhuma recolha nova de hardware ou processo adicional é iniciado.
+
+### Abrir dois documentos guardados sem pipe
+
+```sh
+python scripts/metadata_report.py --input "descricoes-a2.json" --inventory "inventario-v6.json"
+```
+
+Também é possível fornecer o envelope completo por `--input`, sem `--inventory`. A opção explícita não consulta stdin, não executa produtores e conserva a mesma saída JSON/HTML/ZIP. Os ficheiros devem ser regulares, locais e estáveis, escolhidos pelo operador; o limite combinado mantém-se em 1 MiB. Não há proteção contra substituição concorrente do caminho. Ficheiro ausente ou falha de leitura devolve 1; tipo não regular, excesso ou conteúdo incoerente devolve 2, sem stdout de sucesso. A saída binária continua a exigir redireção adequada ao shell.
+
+### Reutilizar o resumo JSON v1 sem conservar o inventário bruto
+
+O resumo produzido por `hardware_summary --format json` também pode alimentar o A2:
+
+```sh
+python scripts/metadata_report.py --input "descricoes-a2.json" --inventory "resumo-atual.json" --inventory-kind summary --format zip
+```
+
+O mesmo modo aceita o envelope completo em stdin ou `--input`, com o resumo no campo `inventory`, e os formatos JSON, HTML e ZIP. O tipo é escolhido explicitamente pelo operador; o modo por defeito continua a exigir o inventário v6. Não se deteta automaticamente a versão nem se substitui um inventário presente no envelope. O resumo é validado integralmente pelo mesmo validador usado na comparação de resumos; as descrições de referências e diferenças continuam a ser confrontadas. A saída é equivalente byte a byte à do inventário correspondente. O limite combinado, os códigos de saída e a verificação de pacote mantêm-se. Para guardar o ZIP usar a redireção binária adequada ao shell, conforme abaixo. Não há nova recolha de hardware, eliminação de ficheiros, anonimização garantida ou autorização de tarefas.
+
+A prova integral `tests/e2e_metadata.py` confronta também o fluxo com resumos e o executável Rust real: dois manifestos próprios de 256 referências disjuntas, ordem atual inversa, 512 diferenças, resumo produzido pela CLI Python e três formatos por ficheiro sem conservar inventário bruto. Compara os bytes com o percurso anterior, verifica o ZIP pela CLI existente e regista `A2_SUMMARY_MAX` (contagens, bytes e SHA-256). Rejeita ainda ausência de resposta dos produtores, descrição incompatível, tipo de inventário incorreto e contagem de registos malformada, nos três formatos. Executar no job Rust existente, após `cargo build --locked --offline`, com `python -m unittest discover -s tests -p e2e_metadata.py -v`. Esta é prova de integração de software sintético, não uma medição de desempenho, validação física ou científica.
+
+## Descritor de adaptador declarado (opcional)
+
+`--adapter FICHEIRO` acrescenta ao relatório a resposta guardada de `biolab-core describe-adapter 1` (ver CORE.md). O ficheiro é lido apenas pelo caminho indicado explicitamente e conta para o limite combinado de 1 MiB com a entrada principal e o inventário. O consumidor revalida o contrato integral: campos exatos, versão `MAJOR.MINOR.PATCH`, backend `cpu`/`cuda`/`rocm`/`sycl`, limites dos requisitos, coerência VRAM/backend, rede `none` e os quatro indicadores `artifact_verified`, `resources_reserved`, `execution_authorized` e `review_verified` obrigatoriamente `false`. Qualquer violação devolve código 2 sem relatório, incluindo um ficheiro com JSON `null` ou outro valor que não seja o objeto do contrato: a opção presente nunca equivale a omiti-la. Ficheiro ausente devolve código 1.
+
+Com descritor, o JSON ganha o campo `adapter` (cópia validada) e o HTML uma secção "Adaptador declarado" com unidades explícitas; o ZIP contém as duas representações. Sem a opção, os bytes JSON/HTML/ZIP são idênticos aos anteriores. O E2E de browser existente abre também o relatório com descritor (navegação para `#adaptador`, foco, tabela de requisitos e largura de 640/1280 px, sem transbordo) nos dois SO do CI. Os requisitos declarados **não são comparados** com o inventário: o relatório não emite veredicto de compatibilidade, não seleciona backend, não reserva recursos e não autoriza execução. Exemplo com fixtures sintéticas, em Linux:
+
+```sh
+target/debug/biolab-core describe-adapter 1 < tests/fixtures/adapter-descriptor-v1.tsv > adaptador.json
+python scripts/metadata_report.py --format html --adapter adaptador.json < entrada-a2.json > relatorio-a2.html
+```
+
+Confirmar código 0 em ambos os passos antes de consumir os ficheiros; remover os descartáveis no fim.
 
 ## Exportação HTML local
 
@@ -98,7 +131,7 @@ O HTML apresenta as referências pela ordem de origem, as diferenças ordenadas,
 
 ## Pacote portátil de metadados
 
-A opção `--format zip` produz JSON e HTML a partir do mesmo envelope validado, numa única invocação. Funciona com o envelope completo em stdin ou com a descrição Rust e a opção `--inventory`.
+A opção `--format zip` produz JSON e HTML a partir do mesmo envelope validado, numa única invocação. Funciona com o envelope completo em stdin ou `--input`, ou com a descrição Rust e a opção `--inventory`.
 
 Em Linux ou Windows cmd.exe:
 

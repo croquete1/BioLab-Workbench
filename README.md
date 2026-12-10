@@ -33,7 +33,7 @@ As funcionalidades disponíveis são entregas de software preparatórias, não p
 
 ### 1. Obter o código
 
-Requisitos para os exemplos: Git e Python 3.13 (série utilizada no CI). Para compilar o núcleo Rust, consultar as toolchains em [CORE.md](docs/CORE.md). Não são necessários motores científicos, modelos, datasets, contas externas ou pacotes Python adicionais.
+Requisitos para os exemplos: Git e Python 3.13 (série obrigatória do CI); 3.14 e 3.15 são testados por um job informativo e foram verificados localmente em Windows (ver STATUS.md). Preparação completa, problemas conhecidos e desinstalação em [INSTALL.md](docs/INSTALL.md). Para compilar o núcleo Rust, consultar as toolchains em [CORE.md](docs/CORE.md). Não são necessários motores científicos, modelos, datasets, contas externas ou pacotes Python adicionais.
 
 Abrir um terminal numa pasta de trabalho escolhida pelo utilizador:
 
@@ -85,11 +85,40 @@ python scripts/nvidia_inventory.py
 
 O inventário consulta novamente o sistema em cada execução. A capacidade instalada ou disponível pode mudar sem alterações ao software. Os dados reportados não comprovam compatibilidade de um motor, débito de cálculo, reservas ou quotas. Guardar os relatórios localmente e não publicar identificadores da máquina.
 
+Para ler um inventário v6 previamente guardado, sem pipe:
+
+```sh
+python scripts/hardware_summary.py --input "atual.json"
+```
+
+No Windows, o inventário v6 não obtém a VRAM; a consulta NVIDIA guardada pode ser acrescentada ao resumo textual, numa secção separada, sem endereços PCI nem versão do driver:
+
+```sh
+python scripts/nvidia_inventory.py > nvidia.json
+python scripts/hardware_summary.py --input "atual.json" --nvidia nvidia.json
+```
+
+Para obter um resumo JSON estruturado, sem nomes de dispositivos ou endereços PCI:
+
+```sh
+python scripts/hardware_summary.py --input "atual.json" --format json
+```
+
+Os valores de recursos continuam a ser observações declaradas; não constituem prova de identidade, capacidade de cálculo ou anonimização completa.
+
 Para comparar dois inventários v6 previamente guardados e ler as diferenças no terminal:
 
 ```sh
 python scripts/hardware_compare.py --previous anterior.json --current atual.json --format text
 ```
+
+A opção `--format html` também permite produzir uma comparação visual offline dos dois inventários, com os mesmos estados e unidades, para abrir no navegador. Se tiver guardado os dois resumos JSON v1 em vez dos inventários v6, usar `--input-kind summary`:
+
+```sh
+python scripts/hardware_compare.py --input-kind summary --previous resumo-anterior.json --current resumo-atual.json --format text
+```
+
+A comparação não exige conservar os inventários brutos neste modo. Não elimina ficheiros nem garante anonimização.
 
 Consultar [diagnóstico, limites e instruções para guardar e comparar inventários](docs/HARDWARE.md).
 
@@ -104,7 +133,15 @@ cargo run --locked --offline -- check-reference 1 fixture-1 abcdef0123456789abcd
 
 Este exemplo valida apenas o formato de um identificador e digest fictícios; não verifica o conteúdo associado. O núcleo também aceita manifestos TSV, compara referências e produz descrições JSON.
 
-Para combinar essas descrições com um inventário guardado, consultar [relatório de metadados](docs/METADATA.md). Estão disponíveis exportações JSON, HTML e ZIP, com instruções próprias para a redireção de ficheiros em Windows e Linux. Para um ZIP de metadados próprio, usar `python scripts/package_verify.py metadata relatorio.zip`, substituindo o nome pelo ficheiro guardado.
+Para combinar uma descrição `describe-pair` guardada com um inventário guardado, sem pipe:
+
+```sh
+python scripts/metadata_report.py --input "descricoes-a2.json" --inventory "atual.json"
+```
+
+Para reutilizar um resumo JSON v1 guardado, acrescentar `--inventory-kind summary` e fornecer esse resumo em `--inventory`, mantendo o mesmo relatório sem depender do inventário bruto.
+
+Consultar [relatório de metadados](docs/METADATA.md). Estão disponíveis exportações JSON, HTML e ZIP, com instruções próprias para a redireção de ficheiros em Windows e Linux. Para um ZIP de metadados próprio, usar `python scripts/package_verify.py metadata relatorio.zip`, substituindo o nome pelo ficheiro guardado.
 
 ## Arquitetura e recursos
 

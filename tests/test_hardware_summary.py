@@ -1,15 +1,17 @@
 """Provas do consumidor local, com inventários sintéticos sem acesso a hardware."""
 import copy
 import json
+import os
 from pathlib import Path
 import subprocess
 import sys
+import tempfile
 import unittest
 from unittest.mock import patch
 
 from scripts import hardware_compare, hardware_inventory
 
-from scripts.hardware_summary import MAX_INPUT, parse_report
+from scripts.hardware_summary import MAX_INPUT, parse_report, validate_summary
 
 
 def fixture():
@@ -288,6 +290,258 @@ class HardwareSummaryTests(unittest.TestCase):
                 self.assertEqual(result.stdout, b'')
                 self.assertTrue(result.stderr)
 
+    def test_saved_input_matches_stdin_without_waiting_for_eof(self):
+        payload = json.dumps(fixture()).encode('utf-8')
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / 'inventário local.json'
+            path.write_bytes(payload + b' ' * (MAX_INPUT - len(payload)))
+            reader, writer = os.pipe()
+            try:
+                result = subprocess.run(
+                    [sys.executable, '-m', 'scripts.hardware_summary', '--input', str(path)],
+                    cwd=Path(__file__).resolve().parents[1], stdin=reader,
+                    capture_output=True, timeout=15,
+                )
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual(result.stdout, render(fixture()).encode('utf-8'))
+                self.assertEqual(result.stderr, b'')
+            finally:
+                os.close(writer)
+                os.close(reader)
+
+    def test_saved_input_rejects_bad_files_without_output(self):
+        root = Path(__file__).resolve().parents[1]
+        with tempfile.TemporaryDirectory() as directory:
+            folder = Path(directory)
+            path = folder / 'inventário privado.json'
+            for payload, code in ((None, 1), (b'{}', 2),
+                                  (b' ' * (MAX_INPUT + 1), 2)):
+                with self.subTest(code=code, size=len(payload) if payload else None):
+                    if payload is not None:
+                        path.write_bytes(payload)
+                    result = subprocess.run(
+                        [sys.executable, '-m', 'scripts.hardware_summary', '--input', str(path)],
+                        cwd=root, input=b'{}', capture_output=True, timeout=15,
+                    )
+                    self.assertEqual(result.returncode, code, result.stderr)
+                    self.assertEqual(result.stdout, b'')
+                    self.assertNotIn(str(path).encode('utf-8'), result.stderr)
+            result = subprocess.run(
+                [sys.executable, '-m', 'scripts.hardware_summary', '--input', str(folder)],
+                cwd=root, input=b'{}', capture_output=True, timeout=15,
+            )
+            self.assertEqual(result.returncode, 2, result.stderr)
+            self.assertEqual(result.stdout, b'')
+
+    def test_json_projection_whitelists_fields_and_preserves_units(self):
+        data = fixture()
+        data['host'] = 'private-host'
+        data['cpu']['extra'] = 'private-cpu'
+        data['storage']['path'] = 'private-path'
+        data['graphics']['devices'][0]['name'] = 'private-device'
+        data['graphics']['devices'][0]['pci_address'] = 'private-pci'
+        payload = json.dumps(data).encode('utf-8')
+        output = parse_report(payload, output_format='json')
+        self.assertNotIn('private-', output)
+        self.assertEqual(json.loads(output), {
+            'schema_version': 1, 'inventory_schema_version': 6,
+            'compute_capabilities_verified': False, 'device_identity_verified': False,
+            'cpu': fixture()['cpu'], 'cpu_topology': fixture()['cpu_topology'],
+            'memory': fixture()['memory'], 'storage': fixture()['storage'],
+            'graphics': {'status': 'partial', 'received_records': 2,
+                         'records': fixture()['graphics']['devices']},
+        })
+        self.assertEqual(parse_report(payload), render(fixture()))
+
+    def test_json_projection_distinguishes_zero_unknown_and_empty(self):
+        for state, expected in (('observed', 0), ('unavailable', None),
+                                ('partial', 0), ('unsupported', None)):
+            with self.subTest(state=state):
+                data = fixture()
+                data['graphics'] = {'status': state, 'devices': []}
+                data['memory'].update(status='partial', available_bytes=None)
+                result = json.loads(parse_report(json.dumps(data).encode('utf-8'),
+                                                 output_format='json'))
+                self.assertIsNone(result['memory']['available_bytes'])
+                self.assertEqual(result['graphics']['received_records'], expected)
+                self.assertEqual(result['graphics']['records'], [])
+
+    def test_json_process_matches_saved_input_and_rejects_invalid_data(self):
+        data = fixture()
+        payload = json.dumps(data).encode('utf-8')
+        expected = parse_report(payload, output_format='json').encode('utf-8')
+        root = Path(__file__).resolve().parents[1]
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / 'inventário local.json'
+            path.write_bytes(payload)
+            for args, supplied in (([], payload), (['--input', str(path)], b'{}')):
+                with self.subTest(args=args):
+                    result = subprocess.run(
+                        [sys.executable, '-m', 'scripts.hardware_summary',
+                         '--format', 'json', *args], cwd=root,
+                        input=supplied, capture_output=True, timeout=15,
+                    )
+                    self.assertEqual(result.returncode, 0, result.stderr)
+                    self.assertEqual(result.stdout, expected)
+                    self.assertEqual(result.stderr, b'')
+            data['graphics']['devices'][1]['vram_total_bytes'] = 1
+            invalid = json.dumps(data).encode('utf-8')
+            path.write_bytes(invalid)
+            for args, supplied in (([], invalid), (['--input', str(path)], payload)):
+                result = subprocess.run(
+                    [sys.executable, '-m', 'scripts.hardware_summary',
+                     '--format', 'json', *args], cwd=root,
+                    input=supplied, capture_output=True, timeout=15,
+                )
+                self.assertEqual(result.returncode, 2, result.stderr)
+                self.assertEqual(result.stdout, b'')
+
+    def test_saved_summary_canonical_validation_preserves_observations(self):
+        for state in ('observed', 'partial', 'unavailable', 'unsupported', 'invalid'):
+            with self.subTest(state=state):
+                data = fixture()
+                data['graphics'] = {'status': state, 'devices': []}
+                if state == 'partial':
+                    data['graphics']['devices'] = fixture()['graphics']['devices']
+                projected = json.loads(parse_report(json.dumps(data).encode('utf-8'),
+                                                    output_format='json'))
+                self.assertEqual(validate_summary(projected), projected)
+                self.assertIsNot(validate_summary(projected), projected)
+
+    def test_saved_summary_rejects_noncanonical_types_and_unknown_fields(self):
+        good = json.loads(parse_report(json.dumps(fixture()).encode('utf-8'),
+                                       output_format='json'))
+        variants = [
+            (('schema_version',), True),
+            (('inventory_schema_version',), 6.0),
+            (('compute_capabilities_verified',), 0),
+            (('device_identity_verified',), True),
+            (('graphics', 'received_records'), 2.0),
+            (('graphics', 'received_records'), 1),
+            (('graphics', 'received_records'), None),
+            (('graphics', 'status'), 'unavailable'),
+            (('graphics', 'records', 0, 'vram_total_bytes'), 0),
+            (('graphics', 'records', 1, 'vram_total_bytes'), 1),
+            (('graphics', 'records', 0, 'name'), 'private-device'),
+            (('cpu', 'logical_count'), 8.0),
+            (('cpu', 'extra'), 'private-cpu'),
+            (('memory', 'available_bytes'), False),
+            (('storage', 'scope'), 'other'),
+            (('host',), 'private-host'),
+        ]
+        for path, value in variants:
+            data = copy.deepcopy(good)
+            section = data
+            for key in path[:-1]:
+                section = section[key]
+            section[path[-1]] = value
+            with self.subTest(path=path, value=value), self.assertRaises(ValueError):
+                validate_summary(data)
+        for key in good:
+            data = copy.deepcopy(good)
+            del data[key]
+            with self.subTest(missing=key), self.assertRaises(ValueError):
+                validate_summary(data)
+        # A igualdade booleana não pode contornar uma contagem de um registo.
+        data = copy.deepcopy(good)
+        data['graphics']['records'].pop()
+        data['graphics']['received_records'] = True
+        with self.assertRaises(ValueError):
+            validate_summary(data)
+
 
 if __name__ == '__main__':
     unittest.main()
+
+
+def nvidia_payload(lines=b'00000000:01:00.0, 8192, 621.47\n'):
+    from scripts import nvidia_inventory
+    return json.dumps(nvidia_inventory.parse_inventory(lines)).encode('utf-8')
+
+
+class NvidiaSummaryTests(unittest.TestCase):
+    """Secção NVIDIA opcional do resumo textual, a partir do produtor real."""
+
+    def render(self, nvidia):
+        return parse_report(json.dumps(fixture()).encode('utf-8'), nvidia_payload=nvidia)
+
+    def test_producer_output_adds_separate_section_without_identity(self):
+        report = self.render(nvidia_payload())
+        self.assertTrue(report.startswith(render(fixture())))
+        self.assertIn('NVIDIA (nvidia-smi, observado): dispositivos 1', report)
+        self.assertIn('Dispositivo 1: VRAM total 8589934592 bytes; driver conhecido', report)
+        self.assertIn('não somar VRAM', report)
+        for hidden in ('00000000:01:00.0', '621.47', 'pci'):
+            self.assertNotIn(hidden, report)
+
+    def test_partial_and_empty_states_stay_explicit(self):
+        partial = self.render(nvidia_payload(b'00000000:01:00.0, [N/A], N/A\n'))
+        self.assertIn('NVIDIA (nvidia-smi, parcial): dispositivos 1', partial)
+        self.assertIn('VRAM total desconhecido; driver desconhecido', partial)
+        for state in ('unavailable', 'unsupported', 'invalid'):
+            with self.subTest(state=state):
+                data = {'schema_version': 1, 'source': 'nvidia-smi', 'status': state,
+                        'devices': [], 'compute_capabilities_verified': False}
+                report = self.render(json.dumps(data).encode('utf-8'))
+                self.assertIn('dispositivos 0', report)
+
+    def test_rejects_incoherent_or_unknown_nvidia_data(self):
+        base = json.loads(nvidia_payload())
+        mutations = [
+            lambda d: d.update(schema_version=2),
+            lambda d: d.update(source='outro'),
+            lambda d: d.update(compute_capabilities_verified=True),
+            lambda d: d.update(extra=1),
+            lambda d: d.update(status='unavailable'),
+            lambda d: d.update(status='partial'),
+            lambda d: d['devices'][0].update(vram_total_bytes=None),
+            lambda d: d['devices'][0].update(vram_total_bytes=0),
+            lambda d: d['devices'][0].update(vram_total_bytes=True),
+            lambda d: d['devices'][0].update(driver_version='x'),
+            lambda d: d['devices'][0].update(pci_address='0000:01:00.0'),
+            lambda d: d['devices'][0].update(pci_address='00000000:01:20.0'),
+            lambda d: d['devices'][0].update(nome='GPU'),
+            lambda d: d['devices'].append(dict(d['devices'][0])),
+        ]
+        for index, mutate in enumerate(mutations):
+            with self.subTest(index=index):
+                data = copy.deepcopy(base)
+                mutate(data)
+                with self.assertRaises(ValueError):
+                    self.render(json.dumps(data).encode('utf-8'))
+        with self.assertRaises(ValueError):
+            self.render(b'{"schema_version":1,"schema_version":1}')
+        with self.assertRaises(ValueError):
+            self.render(b' ' * 65_537)
+
+    def test_json_summary_contract_is_not_extended(self):
+        with self.assertRaises(ValueError):
+            parse_report(json.dumps(fixture()).encode('utf-8'), output_format='json',
+                         nvidia_payload=nvidia_payload())
+
+    def test_process_reads_saved_files_and_rejects_json_combination(self):
+        root = Path(__file__).resolve().parents[1]
+        with tempfile.TemporaryDirectory() as directory:
+            inventory = Path(directory) / 'inventário.json'
+            nvidia = Path(directory) / 'nvidia local.json'
+            inventory.write_bytes(json.dumps(fixture()).encode('utf-8'))
+            nvidia.write_bytes(nvidia_payload())
+            command = [sys.executable, '-m', 'scripts.hardware_summary',
+                       '--input', str(inventory), '--nvidia', str(nvidia)]
+            result = subprocess.run(command, cwd=root, capture_output=True, timeout=15)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual(result.stderr, b'')
+            self.assertEqual(result.stdout.decode('utf-8'), self.render(nvidia_payload()))
+            rejected = subprocess.run(command + ['--format', 'json'], cwd=root,
+                                      capture_output=True, timeout=15)
+            self.assertEqual(rejected.returncode, 2)
+            self.assertEqual(rejected.stdout, b'')
+            nvidia.write_bytes(b'{}')
+            invalid = subprocess.run(command, cwd=root, capture_output=True, timeout=15)
+            self.assertEqual(invalid.returncode, 2)
+            self.assertEqual(invalid.stdout, b'')
+            self.assertNotIn(b'{}', invalid.stderr)
+            missing = subprocess.run(command[:-1] + [str(Path(directory) / 'ausente.json')],
+                                     cwd=root, capture_output=True, timeout=15)
+            self.assertEqual(missing.returncode, 1)
+            self.assertEqual(missing.stdout, b'')

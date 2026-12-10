@@ -1,12 +1,16 @@
 """Apresenta metadados do inventário v6, sem recolher novas observações."""
 import argparse
 import json
+import re
+from pathlib import Path
 import sys
 
 if __package__:
-    from .cli_exit import exit_cli, report_error
+    from .cli_exit import exit_cli, report_error, write_output
+    from .local_input import read_bounded, read_regular_file
 else:
-    from cli_exit import exit_cli, report_error
+    from cli_exit import exit_cli, report_error, write_output
+    from local_input import read_bounded, read_regular_file
 
 MAX_INPUT = 1_048_576
 MAX_UINT64 = (1 << 64) - 1
@@ -62,8 +66,8 @@ def state_label(state):
     return STATUS_LABELS[state]
 
 
-def summarize(data):
-    """Valida apenas os campos consumidos; não certifica o documento ou hardware."""
+def validate_inventory(data):
+    """Validar e projetar exclusivamente os campos consumidos, sem certificar hardware."""
     if (type(data['schema_version']) is not int or data['schema_version'] != 6
             or data['compute_capabilities_verified'] is not False):
         raise ValueError('contrato de inventário não suportado')
@@ -75,10 +79,6 @@ def summarize(data):
             or usable is not None and (not isinstance(source, str) or source not in CPU_SOURCE_LABELS)
             or logical is not None and usable is not None and usable > logical):
         raise ValueError('contagens CPU incoerentes')
-
-    # A origem é declarada pelo produtor; não implica uma quota de CPU.
-    # Usar rótulos fixos, nunca copiar texto arbitrário do inventário.
-    source_label = 'desconhecida' if source is None else CPU_SOURCE_LABELS[source]
 
     topology = data['cpu_topology']
     ts = status_of(topology, STATUS_LABELS)
@@ -132,8 +132,8 @@ def summarize(data):
         raise ValueError('lista gráfica inválida')
     if gs not in ('observed', 'partial') and devices:
         raise ValueError('estado gráfico incoerente')
-    rows = []
-    for index, device in enumerate(devices, 1):
+    records = []
+    for device in devices:
         vs = device['vram_status']
         if not isinstance(vs, str) or vs not in ('observed', 'unavailable', 'unsupported', 'invalid'):
             raise ValueError('estado VRAM inválido')
@@ -141,9 +141,143 @@ def summarize(data):
         if ((vs == 'observed') != (vram is not None)
                 or gs == 'observed' and vs in ('invalid', 'unavailable')):
             raise ValueError('VRAM incoerente')
-        # O número é apenas a posição no relatório, não uma identidade de dispositivo.
+        # Projetar apenas estado e bytes; a ordem não identifica dispositivos.
+        records.append({'vram_status': vs, 'vram_total_bytes': vram})
+    count = len(records) if gs in ('observed', 'partial') else None
+    return {
+        'schema_version': 1,
+        'inventory_schema_version': 6,
+        'compute_capabilities_verified': False,
+        'device_identity_verified': False,
+        'cpu': {'logical_count': logical, 'process_logical_count': usable,
+                'process_count_source': source},
+        'cpu_topology': {'status': ts, 'online_logical_count': online,
+                         'reported_core_group_count': groups},
+        'memory': {'status': ms, 'total_bytes': total, 'available_bytes': available},
+        'storage': {'scope': 'working_directory', 'status': ss, 'total_bytes': disk_total,
+                    'used_bytes': disk_used, 'available_bytes': disk_free},
+        'graphics': {'status': gs, 'received_records': count, 'records': records},
+    }
+
+
+def validate_summary(data):
+    """Validar integralmente o resumo v1 guardado, sem recolher observações.
+
+    Ao contrário do inventário bruto, o resumo é uma projeção fechada:
+    nenhum campo adicional faz parte deste contrato.
+    """
+    try:
+        if (type(data) is not dict
+                or type(data['schema_version']) is not int or data['schema_version'] != 1
+                or type(data['inventory_schema_version']) is not int
+                or data['inventory_schema_version'] != 6
+                or data['compute_capabilities_verified'] is not False
+                or data['device_identity_verified'] is not False):
+            raise ValueError('contrato de resumo não suportado')
+        graphics = data['graphics']
+        # A contagem redundante também tem de ter tipo correto: True == 1
+        # em Python, mas não representa um número de registos.
+        number(graphics['received_records'])
+        # Adaptar apenas os campos já declarados à validação comum; não
+        # reconstruir identidades, inventário completo ou dados ausentes.
+        projected = validate_inventory({
+            'schema_version': 6,
+            'compute_capabilities_verified': False,
+            'cpu': data['cpu'],
+            'cpu_topology': data['cpu_topology'],
+            'memory': data['memory'],
+            'storage': data['storage'],
+            'graphics': {'status': graphics['status'], 'devices': graphics['records']},
+        })
+        # A projeção canónica confronta também a contagem derivada, os
+        # campos de todas as secções e os limites/estados de cada registo.
+        if projected != data:
+            raise ValueError('resumo incoerente ou com campos adicionais')
+        return projected
+    except (KeyError, TypeError) as error:
+        raise ValueError('estrutura de resumo inválida') from error
+
+
+NVIDIA_MAX_INPUT = 65_536
+NVIDIA_DEVICE_KEYS = {'pci_address', 'vram_total_bytes', 'driver_version'}
+
+
+def validate_nvidia(data):
+    """Validar o resultado guardado de nvidia_inventory.py e projetar só VRAM e driver.
+
+    O endereço PCI é validado mas nunca publicado. Os dispositivos NVIDIA não
+    são correlacionados com os registos gráficos do inventário v6: a ordem e a
+    contagem das duas consultas não identificam o mesmo dispositivo.
+    """
+    try:
+        if (type(data) is not dict
+                or set(data) != {'schema_version', 'source', 'status', 'devices',
+                                 'compute_capabilities_verified'}
+                or type(data['schema_version']) is not int or data['schema_version'] != 1
+                or data['source'] != 'nvidia-smi'
+                or data['compute_capabilities_verified'] is not False):
+            raise ValueError('contrato NVIDIA não suportado')
+        state = status_of(data, ('observed', 'partial', 'unavailable', 'unsupported', 'invalid'))
+        devices = data['devices']
+        if not isinstance(devices, list) or len(devices) > 256:
+            raise ValueError('lista NVIDIA inválida')
+        if state not in ('observed', 'partial') and devices:
+            raise ValueError('estado NVIDIA incoerente')
+        records, seen, missing = [], set(), False
+        for device in devices:
+            if type(device) is not dict or set(device) != NVIDIA_DEVICE_KEYS:
+                raise ValueError('registo NVIDIA inválido')
+            address = device['pci_address']
+            # Forma canónica publicada pelo produtor (domínio de 8 dígitos).
+            if (not isinstance(address, str) or address in seen
+                    or not re.fullmatch(r'[0-9a-f]{8}:[0-9a-f]{2}:[01][0-9a-f]\.[0-7]', address)):
+                raise ValueError('identidade NVIDIA inválida')
+            seen.add(address)
+            vram = number(device['vram_total_bytes'], positive=True)
+            driver = device['driver_version']
+            if driver is not None and (not isinstance(driver, str) or len(driver) > 64
+                                       or not re.fullmatch(r'[0-9]+(?:\.[0-9]+){1,5}', driver)):
+                raise ValueError('driver NVIDIA inválido')
+            missing = missing or vram is None or driver is None
+            records.append({'vram_total_bytes': vram, 'driver_known': driver is not None})
+        if state == 'observed' and missing or state == 'partial' and not missing:
+            raise ValueError('estado NVIDIA incoerente')
+        return {'status': state, 'records': records}
+    except (KeyError, TypeError) as error:
+        raise ValueError('estrutura NVIDIA inválida') from error
+
+
+def render_nvidia(nvidia):
+    """Secção separada: nunca somar VRAM nem associá-la a registos CIM/PCI."""
+    rows = [f'NVIDIA (nvidia-smi, {state_label(nvidia["status"])}): '
+            f'dispositivos {len(nvidia["records"])}']
+    for index, record in enumerate(nvidia['records'], 1):
+        driver = 'conhecido' if record['driver_known'] else 'desconhecido'
+        rows.append(f'  Dispositivo {index}: VRAM total {show(record["vram_total_bytes"], " bytes")}; '
+                    f'driver {driver}')
+    rows.append('Consulta NVIDIA separada dos registos gráficos acima; '
+                'não somar VRAM nem inferir capacidade de cálculo.')
+    return '\n'.join(rows) + '\n'
+
+
+def render_summary(report):
+    """Apresentar a projeção validada sem reinterpretar estados ou unidades."""
+    cpu, topology = report['cpu'], report['cpu_topology']
+    memory, storage, graphics = report['memory'], report['storage'], report['graphics']
+    logical, usable = cpu['logical_count'], cpu['process_logical_count']
+    source = cpu['process_count_source']
+    source_label = 'desconhecida' if source is None else CPU_SOURCE_LABELS[source]
+    ts, online, groups = (topology['status'], topology['online_logical_count'],
+                          topology['reported_core_group_count'])
+    ms, total, available = memory['status'], memory['total_bytes'], memory['available_bytes']
+    ss = storage['status']
+    disk_total, disk_used, disk_free = (storage['total_bytes'], storage['used_bytes'],
+                                       storage['available_bytes'])
+    gs, count = graphics['status'], graphics['received_records']
+    rows = []
+    for index, record in enumerate(graphics['records'], 1):
+        vs, vram = record['vram_status'], record['vram_total_bytes']
         rows.append(f'  Registo {index}: VRAM {state_label(vs)}; total {show(vram, " bytes")}')
-    count = len(devices) if gs in ('observed', 'partial') else None
     lines = [
         'Inventário declarado (v6) — capacidade de cálculo não verificada',
         f'CPU: lógicas {show(logical)}; observáveis ao processo {show(usable)}',
@@ -159,13 +293,34 @@ def summarize(data):
     return '\n'.join(lines) + '\n'
 
 
-def parse_report(payload):
+def summarize(data):
+    """Preservar o resumo textual utilizado pelo relatório A2."""
+    return render_summary(validate_inventory(data))
+
+
+def parse_report(payload, *, output_format='text', nvidia_payload=None):
     if len(payload) > MAX_INPUT:
         raise ValueError('inventário demasiado extenso')
     try:
         data = json.loads(payload.decode('utf-8'), object_pairs_hook=unique_object,
                           parse_constant=reject_constant)
-        return summarize(data)
+        report = validate_inventory(data)
+        if nvidia_payload is not None:
+            # O resumo JSON v1 é um contrato fechado consumido pela comparação
+            # e pelo A2; a consulta NVIDIA só entra na apresentação textual.
+            if output_format != 'text':
+                raise ValueError('NVIDIA apenas no formato de texto.')
+            if len(nvidia_payload) > NVIDIA_MAX_INPUT:
+                raise ValueError('consulta NVIDIA demasiado extensa')
+            nvidia = validate_nvidia(json.loads(
+                nvidia_payload.decode('utf-8'), object_pairs_hook=unique_object,
+                parse_constant=reject_constant))
+            return render_summary(report) + render_nvidia(nvidia)
+        if output_format == 'text':
+            return render_summary(report)
+        if output_format != 'json':
+            raise ValueError('Formato de saída não suportado.')
+        return json.dumps(report, sort_keys=True, separators=(',', ':'), allow_nan=False) + '\n'
     except (ValueError, KeyError, TypeError, RecursionError, OverflowError) as error:
         # Não copiar campos de entrada para diagnósticos; dados malformados não
         # podem produzir um relatório parcialmente válido.
@@ -174,19 +329,28 @@ def parse_report(payload):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.parse_args()
+    parser.add_argument('--input', type=Path, metavar='FICHEIRO',
+                        help='inventário v6 guardado; não consultar stdin')
+    parser.add_argument('--format', choices=('text', 'json'), default='text',
+                        help='formato de saída (por defeito: texto)')
+    parser.add_argument('--nvidia', type=Path, metavar='FICHEIRO',
+                        help='resultado guardado de nvidia_inventory.py; apenas com --format text')
+    args = parser.parse_args()
+    if args.nvidia is not None and args.format != 'text':
+        parser.error('--nvidia só é suportado com --format text')
     try:
-        report = parse_report(sys.stdin.buffer.read(MAX_INPUT + 1))
+        # Ambos os transportes aplicam o mesmo limite e validador.
+        payload = (read_regular_file(args.input, MAX_INPUT) if args.input is not None
+                   else read_bounded(sys.stdin.buffer, MAX_INPUT))
+        nvidia_payload = (read_regular_file(args.nvidia, NVIDIA_MAX_INPUT)
+                          if args.nvidia is not None else None)
+        report = parse_report(payload, output_format=args.format,
+                              nvidia_payload=nvidia_payload)
     except ValueError:
         return report_error('Inventário inválido ou incoerente.', 2)
     except OSError:
         return report_error('Falha de leitura.', 1)
-    try:
-        sys.stdout.buffer.write(report.encode('utf-8'))
-        sys.stdout.buffer.flush()
-    except OSError:
-        return report_error('Falha de escrita.', 1)
-    return 0
+    return write_output(report.encode('utf-8'))
 
 
 if __name__ == '__main__':

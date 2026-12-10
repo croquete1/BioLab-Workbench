@@ -1,19 +1,22 @@
 """Compara dois inventários declarados v6; não recolhe novas observações."""
 import argparse
+from html import escape
 import json
 from pathlib import Path
 import sys
 
 if __package__:
-    from .cli_exit import exit_cli, report_error
-    from .local_input import read_regular_file
+    from .cli_exit import exit_cli, report_error, write_output
+    from .local_input import read_bounded, read_regular_file
     from .hardware_summary import (CPU_SOURCE_LABELS, MAX_INPUT, STATUS_LABELS,
-                                      reject_constant, show, summarize, unique_object)
+                                      reject_constant, show, unique_object, validate_inventory,
+                                      validate_summary)
 else:
-    from cli_exit import exit_cli, report_error
-    from local_input import read_regular_file
+    from cli_exit import exit_cli, report_error, write_output
+    from local_input import read_bounded, read_regular_file
     from hardware_summary import (CPU_SOURCE_LABELS, MAX_INPUT, STATUS_LABELS,
-                                  reject_constant, show, summarize, unique_object)
+                                  reject_constant, show, unique_object, validate_inventory,
+                                      validate_summary)
 
 MAX_ENVELOPE = 2 * MAX_INPUT
 FIELDS = {
@@ -25,21 +28,27 @@ FIELDS = {
 VRAM_STATES = ('observed', 'unavailable', 'unsupported', 'invalid')
 
 
-def project_inventory(data):
-    """Usar a validação do consumidor existente antes de selecionar campos."""
-    summarize(data)
-    result = {section: {key: data[section][key] for key in fields}
+def project_inventory(data, *, input_kind='inventory'):
+    """Reutilizar a projeção validada, sem criar um resumo textual intermédio."""
+    # A escolha é do operador, nunca uma inferência a partir dos dados.
+    if input_kind == 'inventory':
+        validated = validate_inventory(data)
+    elif input_kind == 'summary':
+        validated = validate_summary(data)
+    else:
+        raise ValueError('Tipo de entrada não suportado.')
+    result = {section: {key: validated[section][key] for key in fields}
               for section, fields in FIELDS.items()}
-    graphics = data['graphics']
+    graphics = validated['graphics']
     # Não identificar dispositivos por ordinal nem somar VRAM. Um inventário
     # parcial descreve apenas os registos recebidos, não o hardware completo.
     available = graphics['status'] in ('observed', 'partial')
     counts = dict.fromkeys(VRAM_STATES, 0)
-    for device in graphics['devices']:
+    for device in graphics['records']:
         counts[device['vram_status']] += 1
     result['graphics'] = {
         'status': graphics['status'],
-        'received_records': len(graphics['devices']) if available else None,
+        'received_records': graphics['received_records'],
         **{f'vram_{state}_records': counts[state] if available else None
            for state in VRAM_STATES},
     }
@@ -53,12 +62,12 @@ def compare_value(previous, current):
     return {'previous': previous, 'current': current, 'state': state}
 
 
-def build_comparison(data):
+def build_comparison(data, *, input_kind='inventory'):
     if (type(data) is not dict or data.keys() != {'schema_version', 'previous', 'current'}
             or type(data['schema_version']) is not int or data['schema_version'] != 1):
         raise ValueError('Contrato de comparação não suportado.')
-    previous = project_inventory(data['previous'])
-    current = project_inventory(data['current'])
+    previous = project_inventory(data['previous'], input_kind=input_kind)
+    current = project_inventory(data['current'], input_kind=input_kind)
     sections = {
         section: {key: compare_value(value, current[section][key])
                   for key, value in values.items()}
@@ -144,20 +153,108 @@ def render_text(report):
     return '\n'.join(lines) + '\n'
 
 
-def parse_comparison(payload, *, current_payload=None, output_format='json'):
+def render_html(report):
+    """Renderizar a comparação validada; nenhuma nova classificação de campos."""
+    rows = []
+    counts = dict.fromkeys(CHANGE_LABELS, 0)
+    for section, title, labels in TEXT_SECTIONS:
+        for key, label in labels:
+            item = report['sections'][section][key]
+            state = item['state']
+            counts[state] += 1
+            previous = display_value(key, item['previous'])
+            current = display_value(key, item['current'])
+            # Mesmo os rótulos e valores já validados são escapados na fronteira HTML.
+            # O nome acessível inclui a área: "Estado de leitura" repete-se.
+            # Manter o texto visível e a ordem das cinco colunas.
+            row_name = escape(label + ' — ' + title)
+            rows.append(
+                '<tr><td>' + escape(title) + '</td><th scope="row" aria-label="' +
+                row_name + '">' + escape(label) +
+                '</th><td>' + escape(previous) + '</td><td>' + escape(current) +
+                '</td><td>' + escape(CHANGE_LABELS[state]) + '</td></tr>'
+            )
+    return f"""<!doctype html>
+<html lang="pt-PT">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>BioLab Workbench — comparação de inventários</title>
+<style>
+* {{ box-sizing: border-box; }}
+body {{ margin: 0; background: #f3f5f7; color: #172433; font: 1rem/1.6 system-ui, sans-serif; }}
+header, main, footer {{ max-width: 76rem; margin: auto; padding: 1rem; }}
+a {{ color: #154e78; }}
+:focus-visible, main:focus, section:focus {{ outline: 3px solid #154e78; outline-offset: 3px; }}
+nav ul {{ display: flex; flex-wrap: wrap; gap: .75rem 1.25rem; padding: 0; list-style: none; }}
+section {{ background: white; border: 1px solid #d5dce3; border-radius: .5rem; padding: 1rem; margin-bottom: 1rem; }}
+.notice {{ background: #fff8e9; border-left: .3rem solid #94600b; padding: 1rem; }}
+table {{ border-collapse: collapse; width: 100%; }}
+caption {{ text-align: left; font-weight: 600; padding-bottom: .5rem; }}
+th, td {{ text-align: left; vertical-align: top; border-bottom: 1px solid #d5dce3; padding: .5rem; overflow-wrap: anywhere; }}
+.table-scroll {{ overflow-x: auto; }}
+.table-scroll table {{ min-width: 48rem; table-layout: fixed; }}
+@media (max-width: 30rem) {{ header, main, footer, section {{ padding: .75rem; }} }}
+@media print {{ body {{ background: white; }} section {{ border: 0; }} nav {{ display: none; }} .table-scroll {{ overflow: visible; }} .table-scroll table {{ min-width: 0; }} }}
+</style>
+</head>
+<body>
+<a href="#conteudo">Saltar para o conteúdo principal</a>
+<header>
+<h1>Comparação local de inventários</h1>
+<p>BioLab Workbench · comparação v1 de inventários v6</p>
+<p class="notice"><strong>Observações declaradas, não verificadas.</strong>
+Igualdade de campos não prova identidade física; diferença não prova alteração física.</p>
+<nav aria-label="Secções do relatório"><ul>
+<li><a href="#comparacao">Comparação</a></li><li><a href="#limites">Limitações</a></li>
+</ul></nav>
+</header>
+<main id="conteudo" tabindex="-1">
+<section id="comparacao" aria-labelledby="titulo-comparacao" tabindex="-1">
+<h2 id="titulo-comparacao">Valores anterior e atual</h2>
+<p>Campos comparados: {len(rows)}. Alterados: {counts['changed']} ·
+Inalterados: {counts['unchanged']} · Desconhecidos: {counts['unknown']}.</p>
+<p>Estas contagens referem-se a campos, não a dispositivos. Em ecrãs estreitos,
+deslocar a tabela horizontalmente.</p>
+<div class="table-scroll" role="region" aria-label="Tabela de comparação de inventários" tabindex="0">
+<table><caption>Valores declarados e estado de comparação</caption>
+<thead><tr><th scope="col">Área</th><th scope="col">Campo</th>
+<th scope="col">Anterior</th><th scope="col">Atual</th><th scope="col">Estado</th></tr></thead>
+<tbody>{''.join(rows)}</tbody></table></div>
+</section>
+<section id="limites" aria-labelledby="titulo-limites" tabindex="-1">
+<h2 id="titulo-limites">Limitações e proveniência</h2>
+<ul><li>Origem: dois inventários fornecidos pelo operador; autenticidade não verificada.</li>
+<li>Identidade da máquina, filesystem, dispositivos e capacidade de cálculo não verificadas.</li>
+<li>Zero conhecido é distinto de desconhecido; duas ausências não provam igualdade.</li>
+<li>Não associa dispositivos nem soma VRAM.</li>
+<li>Não representa quotas, reservas ou alterações físicas confirmadas.</li>
+<li>Não recolhe novas observações nem executa tarefas científicas.</li></ul>
+</section>
+</main>
+<footer><a href="#conteudo">Voltar ao conteúdo</a> · Relatório offline.</footer>
+</body>
+</html>
+"""
+
+
+def parse_comparison(payload, *, current_payload=None, output_format='json',
+                     input_kind='inventory'):
     if len(payload) + (len(current_payload) if current_payload is not None else 0) > MAX_ENVELOPE:
         raise ValueError('Comparação demasiado extensa.')
     try:
         data = json.loads(payload.decode('utf-8'), object_pairs_hook=unique_object,
                           parse_constant=reject_constant)
         if current_payload is not None:
-            # Os ficheiros contêm inventários, não um envelope nem caminhos a seguir.
+            # Os ficheiros contêm observações do tipo escolhido, não caminhos a seguir.
             current = json.loads(current_payload.decode('utf-8'), object_pairs_hook=unique_object,
                                  parse_constant=reject_constant)
             data = {'schema_version': 1, 'previous': data, 'current': current}
-        result = build_comparison(data)
+        result = build_comparison(data, input_kind=input_kind)
         if output_format == 'text':
             return render_text(result).encode('utf-8')
+        if output_format == 'html':
+            return render_html(result).encode('utf-8')
         if output_format != 'json':
             raise ValueError('Formato de saída não suportado.')
         return (json.dumps(result, ensure_ascii=False, sort_keys=True,
@@ -169,18 +266,20 @@ def parse_comparison(payload, *, current_payload=None, output_format='json'):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--previous', type=Path, metavar='FICHEIRO',
-                        help='inventário anterior guardado')
+                        help='inventário ou resumo anterior guardado')
     parser.add_argument('--current', type=Path, metavar='FICHEIRO',
-                        help='inventário atual guardado')
-    parser.add_argument('--format', choices=('json', 'text'), default='json',
+                        help='inventário ou resumo atual guardado')
+    parser.add_argument('--input-kind', choices=('inventory', 'summary'), default='inventory',
+                        help='tipo dos dois documentos (por defeito: inventários v6)')
+    parser.add_argument('--format', choices=('json', 'text', 'html'), default='json',
                         help='formato de saída (por defeito: JSON)')
     args = parser.parse_args()
     if (args.previous is None) != (args.current is None):
         parser.error('--previous e --current devem ser usados em conjunto')
     try:
         if args.previous is None:
-            output = parse_comparison(sys.stdin.buffer.read(MAX_ENVELOPE + 1),
-                                      output_format=args.format)
+            output = parse_comparison(read_bounded(sys.stdin.buffer, MAX_ENVELOPE),
+                                      output_format=args.format, input_kind=args.input_kind)
         else:
             # Não consultar stdin neste modo; o limite é comum aos dois ficheiros.
             previous = read_regular_file(args.previous, MAX_ENVELOPE)
@@ -188,17 +287,12 @@ def main():
                 raise ValueError('Comparação demasiado extensa.')
             current = read_regular_file(args.current, MAX_ENVELOPE - len(previous))
             output = parse_comparison(previous, current_payload=current,
-                                      output_format=args.format)
+                                      output_format=args.format, input_kind=args.input_kind)
     except ValueError:
         return report_error('Inventários inválidos ou incoerentes.', 2)
     except OSError:
         return report_error('Falha de leitura.', 1)
-    try:
-        sys.stdout.buffer.write(output)
-        sys.stdout.buffer.flush()
-    except OSError:
-        return report_error('Falha de escrita.', 1)
-    return 0
+    return write_output(output)
 
 
 if __name__ == '__main__':

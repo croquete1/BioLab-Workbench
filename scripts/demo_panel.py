@@ -2,14 +2,13 @@
 import argparse
 from html import escape
 import json
-import sys
 
 if __package__:
-    from .cli_exit import exit_cli, report_error
+    from .cli_exit import exit_cli, report_error, write_output
     from .hardware_summary import parse_report
     from .panel_contract import validate_comparison, validate_references
 else:
-    from cli_exit import exit_cli, report_error
+    from cli_exit import exit_cli, report_error, write_output
     from hardware_summary import parse_report
     from panel_contract import validate_comparison, validate_references
 
@@ -118,7 +117,7 @@ h2 {{ margin-top: 0; }}
 nav ul {{ display: flex; flex-wrap: wrap; gap: .75rem 1.25rem;
           padding: 0; list-style: none; }}
 a {{ color: #154e78; text-underline-offset: .15em; }}
-:focus-visible {{ outline: 3px solid #154e78; outline-offset: 3px; }}
+:focus-visible, main:focus, section:focus {{ outline: 3px solid #154e78; outline-offset: 3px; }}
 .skip-link {{ position: absolute; top: .5rem; left: .5rem; z-index: 1;
               padding: .5rem .75rem; background: white; transform: translateY(-200%); }}
 .skip-link:focus {{ transform: none; }}
@@ -161,7 +160,7 @@ não foi consultado.</p>
 </nav>
 </header>
 <main id="conteudo" tabindex="-1">
-<section id="registos" aria-labelledby="titulo-registos">
+<section id="registos" aria-labelledby="titulo-registos" tabindex="-1">
 <h2 id="titulo-registos">Exemplos de estados de registo</h2>
 <p>Estados ilustrativos, não estados reais de execução ou progresso.</p>
 <div class="cards">
@@ -174,7 +173,7 @@ não foi consultado.</p>
 </div>
 <p>Interpretação científica: não avaliada. Incerteza científica: não aplicável à fixture.</p>
 </section>
-<section id="referencias" aria-labelledby="titulo-referencias">
+<section id="referencias" aria-labelledby="titulo-referencias" tabindex="-1">
 <h2 id="titulo-referencias">Referências declaradas</h2>
 <p>Fixture própria; representação compatível com a apresentação v1 de
 <code>describe-manifest</code>, sem executar a CLI.</p>
@@ -186,7 +185,7 @@ Revisão não verificada.</p>
 <tbody>{rows}</tbody>
 </table>
 </section>
-<section id="comparacao" aria-labelledby="titulo-comparacao">
+<section id="comparacao" aria-labelledby="titulo-comparacao" tabindex="-1">
 <h2 id="titulo-comparacao">Comparação de manifestos fictícios</h2>
 <p>Exemplo do contrato <code>describe-comparison</code> v1, não execução da CLI.
 Manifestos distintos das referências ilustradas acima. Conteúdo e revisão não verificados.</p>
@@ -194,7 +193,7 @@ Manifestos distintos das referências ilustradas acima. Conteúdo e revisão nã
 Alteradas: {comparison['changed']} · Inalteradas: {comparison['unchanged']}.</p>
 <div class="cards">{changes}</div>
 </section>
-<section id="inventario" aria-labelledby="titulo-inventario">
+<section id="inventario" aria-labelledby="titulo-inventario" tabindex="-1">
 <h2 id="titulo-inventario">Inventário sintético</h2>
 <p>Valores fictícios, não medições do computador. Relatório produzido pelo
 consumidor de inventário v6.</p>
@@ -202,7 +201,7 @@ consumidor de inventário v6.</p>
 <pre>{inventory}</pre>
 </details>
 </section>
-<section id="limites" aria-labelledby="titulo-limites">
+<section id="limites" aria-labelledby="titulo-limites" tabindex="-1">
 <h2 id="titulo-limites">Proveniência e limitações</h2>
 <ul><li>Origem: fixtures próprias, sem significado biológico.</li>
 <li>Formato de referência v1 e inventário v6; não constituem prova científica.</li>
@@ -225,12 +224,7 @@ def main():
         page = render_panel().encode('utf-8')
     except ValueError:
         return report_error('Fixture de demonstração inválida.', 2)
-    try:
-        sys.stdout.buffer.write(page)
-        sys.stdout.buffer.flush()
-    except OSError:
-        return report_error('Falha de escrita.', 1)
-    return 0
+    return write_output(page)
 
 
 if __name__ == '__main__':

@@ -77,7 +77,7 @@ A exportação da #60 é distinta da demonstração A1: apresenta um envelope de
 
 Uma cópia descartável recebe instrumentação fixa de teste para medir largura efetiva do viewport, largura do documento e da tabela, e foco programático da região deslocável. Em 640 px a tabela pode deslocar-se sem overflow horizontal do documento; em 1280 px deve caber integralmente. Os valores medidos são publicados como A2_LAYOUT nos logs Windows/Linux. O CI confirma a prova no SHA correspondente; não confundir a definição do teste com resultado executado.
 
-Com Chrome/Chromium preexistente: `python -m unittest discover -s tests -p e2e_demo_browser.py -v`. A prova não certifica navegação por teclado físico, leitura por tecnologia assistiva, avaliação visual humana ou ausência de tráfego de fundo do browser. Nenhuma alteração ao HTML A1/A2, sandbox, workflows ou dependências. F06.3 permanece aberta.
+Com Chrome/Chromium preexistente, ou Microsoft Edge como alternativa quando nenhum Chrome/Chromium é encontrado: `python -m unittest discover -s tests -p e2e_demo_browser.py -v`. A ordem preserva o Chrome dos runners do CI; o Edge não é instalado nem descarregado pela prova. A prova não certifica navegação por teclado físico, leitura por tecnologia assistiva, avaliação visual humana ou ausência de tráfego de fundo do browser. Nenhuma alteração ao HTML A1/A2, sandbox, workflows ou dependências. F06.3 permanece aberta.
 
 
 ## Completude do pacote A2 no browser
@@ -87,3 +87,38 @@ A prova da #61 confirmou identidades e ausências no DOM real, mas não confront
 A prova de fronteira gera o ZIP A2 pelo processo real, verifica CRC e SHA256SUMS, extrai exclusivamente os quatro membros fixos para um diretório descartável e confronta os relatórios JSON e HTML com a fixture original. São 256 referências atuais e 512 diferenças de identidades disjuntas, com identificadores de 64 caracteres e digests distintos. O DOM do browser deve conservar as 768 linhas de dados, os dois cabeçalhos e as 512 ausências explícitas. Uma cópia instrumentada mede reflow a 640 px, com tabela deslocável, documento sem overflow horizontal e foco programático. O log A2_MAX_BROWSER regista SO, linhas, tamanho do ZIP e medições efetivas.
 
 Reutilizar o comando de browser acima. O CI confirma resultados no SHA correspondente. Não constitui prova de tecnologia assistiva, navegação física por teclado, desempenho de experiências, autenticidade ou ciência. F06.3/F12.2 permanecem abertas.
+
+
+## Navegação e nomes acessíveis — 2026-12-09
+
+A1, A2 e comparação de inventários: os 11 destinos de secção recebem `tabindex="-1"`, além do main já focável. A ativação da âncora passa a transferir explicitamente o foco para o destino, sem introduzir uma paragem Tab adicional. A indicação visual de foco abrange main e secções. IDs, valores, estados e contratos JSON mantêm-se. Os 19 cabeçalhos de linha da comparação incluem campo e área no nome acessível; o texto visível e as cinco colunas mantêm-se.
+
+Reprodução isolada em Chromium 144.0.7559.96/Linux, viewport 320×640, fragmento com estrutura equivalente à original: Tab/Tab/Enter mudou a âncora mas deixou o foco sem ID; com tabindex=-1 o foco passou a comparacao. A árvore de acessibilidade expôs Estado de leitura antes e Estado de leitura — RAM depois. Prova adicional em memória confirmou três ativações programáticas sucessivas com destino e foco coincidentes. Não equivale a teste integral das páginas; a abertura file:// está bloqueada pela política do ambiente local.
+
+No CI existente, cópias descartáveis das três páginas recebem instrumentação de teste que ativa as ligações internas e confronta destino/foco/fragmento, preservando as provas de abertura original, linhas, reflow e integridade ZIP. Não são acrescentados scripts aos documentos produzidos. Os resultados só são confirmados no CI do SHA exato. Não constitui prova com leitor de ecrã, teclado físico, certificação de acessibilidade ou ciência; F06.3 aberta.
+
+## Prova com eventos de teclado sintetizados em browser real — Windows, 2026-12-09
+
+Eventos de teclado sintetizados pelo automatizador num browser real; não é um teclado físico nem uma ativação programática no DOM. Páginas geradas a partir do checkout, sem alterações e sem instrumentação no HTML. A **evidência da main** (SHA `5569ba1eacf13127ac29d8bfa05bbd3004272daa`) cobre `painel.html` (A1), o relatório A2 HTML da fixture e a comparação de inventários HTML (fixture do teste de browser; SHA-256 da página `e5d65f2a649dd9052c792d02d202a79d08a85838f915ecf22699e1bd2ea85bad`). Separadamente, há **evidência de uma candidata**: o relatório com descritor gerado a partir da #113 no HEAD `1c3c652dce2bf450142b33d2f78f6ef7ba2b867b`. Esse HEAD ainda aceitava um descritor `null` (corrigido depois na #113), por isso essas linhas provam só a apresentação e a navegação da secção, não o contrato da candidata, e não são evidência da main.
+
+Ambiente: Windows 11 Pro 10.0.26300, browser embutido da aplicação Claude (Chromium 156.0.8078.129), páginas servidas por `python -I -m http.server` ligado a 127.0.0.1 num diretório temporário, que foi removido no fim. O foco foi lido por um ouvinte `focusin` ou por leitura de `document.activeElement`, ambos injetados depois do carregamento, sem alterar o documento gerado. Evidência reportada pelo autor: a revisão não reproduziu a sessão Windows.
+
+| Página / verificação | Esperado | Observado | Resultado |
+|---|---|---|---|
+| A2: ordem de Tab | atalho → 4 ligações de navegação → região da tabela → rodapé → reinício | `#conteudo`, `#referencias`, `#comparacao`, `#inventario`, `#limites`, região "Tabela de diferenças", rodapé `#conteudo`, reinício | PASS |
+| A2: Shift+Tab | ordem inversa, sem armadilha de foco | inversa exata ao longo de 7 passos, incluindo a passagem pela interface do browser | PASS |
+| A2: Enter no atalho | foco em `main#conteudo`; o Tab seguinte vai para o próximo elemento focável | `MAIN#conteudo`; Tab seguinte na região da tabela | PASS |
+| A2: Enter na ligação Comparação | foco em `section#comparacao`, no topo da janela | `SECTION#comparacao`, top 0 | PASS |
+| A2 a 375×812: tabela deslocável | a região recebe foco, as setas deslocam-na e a página não transborda | região focada; `scrollLeft` 0 → 200 com 5× seta direita; `scrollWidth` 704 > 325; sem transbordo do documento (2 ensaios) | PASS |
+| A1: ordem de Tab | atalho → 5 ligações → `summary` → rodapé → reinício | conforme esperado | PASS |
+| A1: `details` | Espaço e Enter alternam o estado, com o foco mantido no `summary` | aberto → fechado (Espaço) → aberto (Enter); foco em SUMMARY | PASS |
+| Comparação: ordem de Tab | atalho → 2 ligações → região da tabela → rodapé → reinício | `#conteudo`, `#comparacao`, `#limites`, região "Tabela de comparação de inventários", rodapé, reinício | PASS |
+| Comparação: Enter em Limitações e Shift+Tab | foco em `section#limites`; o recuo vai para a região da tabela | `SECTION#limites`; recuo para a região | PASS |
+| Comparação a 375×812, **sem** condição de prontidão: tabela deslocável | região focada, setas deslocam, sem transbordo | 8 ensaios com teclas enviadas logo após o carregamento: 6 com `scrollLeft` 200 e 2 com `scrollLeft` 0 (focada nos dois). Os 2 negativos foram os primeiros e não se reproduziram nos 3 ensaios seguintes sem prontidão. Causa não determinada | INCONCLUSIVO |
+| Comparação a 375×812, **com** condição de prontidão objetiva: tabela deslocável | antes das teclas: `readyState` `complete` e dois `requestAnimationFrame`; registar largura, scroll e foco antes e depois | 5/5 ensaios. Antes: viewport 375, `scrollWidth` 768, `clientWidth` 325, `scrollLeft` 0, foco em BODY. Depois de 4× Tab e 5× seta direita: região focada, `scrollLeft` 200, sem transbordo | PASS |
+| Candidata #113 (`1c3c652`): ordem de Tab | ligação Adaptador entre Inventário e Limitações | `#inventario`, `#adaptador`, `#limites` | PASS (candidata) |
+| Candidata #113 (`1c3c652`): Enter em Adaptador | foco em `section#adaptador`, título "Adaptador declarado" | conforme esperado, top 0 | PASS (candidata) |
+
+Totais da main: 10 PASS e 1 INCONCLUSIVO. Candidata: 2 PASS, que não contam para a main. Nenhum resultado negativo foi convertido por hipótese de causa: a linha INCONCLUSIVO mantém-se até haver uma explicação demonstrada ou verificação num teclado físico.
+
+Limitações: só Windows e um motor Chromium; Linux, Firefox e outros motores NOT_RUN. Sem leitor de ecrã nem outra tecnologia assistiva, por isso anúncios, nomes acessíveis falados e modo de navegação virtual continuam por avaliar e nenhum leitor de ecrã é dado como validado. Revisão própria, não independente. F06.3 permanece aberta.
