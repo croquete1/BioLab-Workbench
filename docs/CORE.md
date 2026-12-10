@@ -108,6 +108,18 @@ Evidência: nove testes unitários com fixtures sem significado biológico (`car
 
 Evidência: 15 testes de integração (`cargo test --test workspace`) com conteúdo sintético. Os testes concorrentes provam criações independentes e exclusivas, não contenção de um processo. Limitações: sem isolamento de processos, rede, CPU, RAM ou GPU; um processo com as mesmas permissões pode alterar o diretório entre verificações (TOCTOU); a identidade por inode não deteta reutilização de um inode já libertado; no Windows a std estável não expõe um identificador de ficheiro, por isso só são verificados o tipo e os atributos de reparse point. Os testes de ligações simbólicas, sockets e identidade correm só em Unix; faltam testes dedicados no Windows. F02.3 continua aberta.
 
+## Fila persistente de tarefas (F02.2, primeira fatia)
+
+`src/queue.rs` guarda tarefas num ficheiro TSV com cabeçalho `biolab-queue<TAB>1` e uma linha por tarefa: `id`, `key` (chave de idempotência), `adapter_id`, `state` e `attempts`. Não executa nada: é o registo de estado que um executor futuro terá de usar.
+
+- **Estados explícitos e transições fechadas:** `queued → running | cancelled`; `running → succeeded | failed | cancelled | interrupted`; `interrupted → queued | cancelled`. `succeeded`, `failed` e `cancelled` são terminais. Qualquer outra transição dá erro tipificado.
+- **Idempotência:** submeter a mesma chave com o mesmo adaptador devolve a tarefa existente, também depois de reabrir; a mesma chave com outro adaptador é conflito. Chaves e adaptadores seguem as regras canónicas v1.
+- **Gravação atómica:** cada mutação é escrita num temporário ao lado do ficheiro, sincronizada (`sync_all`) e colocada por `rename`; o estado em memória só muda depois de a gravação ter sucesso. Um temporário deixado por uma gravação interrompida é substituído.
+- **Recuperação:** ao abrir, as tarefas `running` passam a `interrupted` e isso é gravado. Uma tarefa interrompida nunca é dada como concluída nem retomada sem `requeue` explícito; `attempts` conta cada passagem a `running`.
+- **Fail-closed na leitura:** cabeçalho, número de campos, estados desconhecidos, ids não crescentes ou com zeros à esquerda, chaves repetidas, CRLF, UTF-8 inválido e tentativas incoerentes rejeitam o ficheiro inteiro, que nunca é reescrito. Limites: 10 000 tarefas, 2 MiB, 1 000 tentativas.
+
+Evidência: 7 testes de integração (`cargo test --test queue`), incluindo reabertura após "falha" do processo, gravação falhada sem alterar memória nem disco e 12 ficheiros corrompidos. Limitações: um único processo dono da fila (sem bloqueio entre processos); `rename` sobre o destino é atómico no mesmo sistema de ficheiros local, não em partilhas de rede; não há executor, cancelamento de processos nem retoma automática. F02.2 continua aberta.
+
 ## Serialização das descrições — redução de alocações temporárias
 
 Os três comandos de descrição constroem a resposta JSON diretamente num buffer `String` após validação integral. A descrição conjunta acrescenta ambos os objetos ao mesmo buffer, sem materializar uma resposta JSON separada para cada lado, vetor de strings por entrada, concatenação intermédia ou strings de digests. O transporte continua a receber a resposta integral antes da escrita; limites, ordem, códigos de saída, campos e bytes do contrato v1 mantêm-se. Esta alteração elimina estruturas temporárias identificadas por inspeção do código; não constitui medição de tempo ou memória, nem otimização de um motor científico.
