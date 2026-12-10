@@ -5,6 +5,7 @@ use std::fmt;
 
 pub mod adapter;
 pub mod comparison;
+pub mod exchange;
 pub mod manifest;
 
 pub const SCHEMA_VERSION: &str = "1";
