@@ -329,19 +329,18 @@ impl Walk {
 
 /// Identidade do diretório criado. Em Unix, dispositivo e inode; no Windows a std estável
 /// não expõe um identificador de ficheiro, e só os atributos de tipo são verificados.
-#[cfg(unix)]
-type Identity = (u64, u64);
-#[cfg(not(unix))]
-type Identity = ();
+type Identity = Option<(u64, u64)>;
 
 #[cfg(unix)]
 fn identity_of(metadata: &fs::Metadata) -> Identity {
     use std::os::unix::fs::MetadataExt;
-    (metadata.dev(), metadata.ino())
+    Some((metadata.dev(), metadata.ino()))
 }
 
 #[cfg(not(unix))]
-fn identity_of(_: &fs::Metadata) -> Identity {}
+fn identity_of(_: &fs::Metadata) -> Identity {
+    None
+}
 
 #[cfg(unix)]
 fn create_private_dir(path: &Path) -> io::Result<()> {
