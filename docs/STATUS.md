@@ -51,7 +51,7 @@ Estes resultados referem-se aos commits identificados, não ao novo lote. Consul
 | F00.3 | Validador e regressões na main, proteção confirmada, CI pós-merge 2/2 PASS | Encerrado na main |
 | F01.1 | 11 referências fixadas; documentos principais consultados e blobs registados; levantamento recursivo de avisos em 11 árvores, três documentos adicionais consultados; documento de direitos Biomni consultado; inventário de nomes de lockfiles nas onze árvores; leitura dos dois lockfiles de raiz e comparação com o lockfile próprio; onze candidatos com inspeção inicial de manifestos (cinco anteriores e seis complementares) | Revisão de dependências, direitos, componentes, riscos e âmbito; não tratar a fotografia como autorização |
 | F01.2 | Protótipo próprio mínimo de metadados, sem dependências Rust externas | Gates anteriores; sem validação funcional de upstreams |
-| F01.3 | [ADR-001 preliminar](CORE.md#adr-001--núcleo-mínimo-ou-fork-integral-proposta-não-aprovada), comparação estática e CI do protótipo | F00/F01.1/F01.2, prova do contrato de integração, revisão e decisão final; não confundir alternativas com equivalência demonstrada |
+| F01.3 | [ADR-001](CORE.md#adr-001--núcleo-mínimo-ou-fork-integral): opção B aprovada pelo proprietário em regime F01 assistido (#111); [contrato de mensagens v1](CORE.md#contrato-de-mensagens-de-adaptador-v1) provado em processo | F00/F01.1/F01.2, transporte entre processos com adaptador sintético isolado (F02.3), revisão independente; não confundir alternativas com equivalência demonstrada |
 | F02.1/F09.1 | CLI de metadados e inventário de hardware exclusivamente de leitura | Contratos e aceitação residual; inventário não comprova capacidade física nem quotas |
 | Restantes critérios | Sem evidência de conclusão na main | Manter abertos |
 
@@ -75,6 +75,8 @@ Estes resultados referem-se aos commits identificados, não ao novo lote. Consul
 A, B e C têm entregas preparatórias integradas. A comparação e as referências no painel têm provas de contrato integradas. As provas de integração das #41–#49 estão registadas nas respetivas PRs e issues; o painel não altera critérios. Não contabilizar estas entregas como fecho até aceitação integral; mantêm-se três critérios e uma fase encerrados. Revisão técnica individual limitada a software elegível; nenhuma autorização científica nova.
 
 ## Prioridade operacional — entregas maiores
+
+- Decisão ADR-001 e contrato de mensagens v1 — 2026-12-10 (#7/#11, F01.3/F02.1): o proprietário aprovou a opção B (núcleo mínimo) e rejeitou A em regime F01 assistido (#111). `src/exchange.rs` valida pedidos e respostas entre núcleo e adaptador (versão, limites, truncagem, bytes extra, operação fora do âmbito, correspondência pedido/resposta, eco de `fixture-echo`) com fixtures sintéticas; sem processos, canais ou execução. Transporte entre processos e isolamento continuam por provar; F01.3 e F02.1 abertas.
 
 - Revisão técnica F01 por agente — 2026-12-09: [F01-REVIEW.md](F01-REVIEW.md) recomenda ADR-001 B (núcleo mínimo), prioridade documental para RDKit, Mol* e OpenMM (sem execução), adiamento da avaliação de Vina/GROMACS/DeepMol/ToolUniverse/TDC e exclusão de Biomni, fork DrugClaw e pesos MedGemma. Recomendações não independentes, pendentes de decisão do proprietário no regime F01 assistido (#110). Nenhum critério encerrado.
 

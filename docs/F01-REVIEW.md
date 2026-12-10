@@ -2,7 +2,7 @@
 
 **Revisão técnica por agente — não independente.** Data: 2026-12-09. Base: main `140274f3de02585445d0801ad32c24b56aafa3a5`. Regime: decisão F01 assistida (AGENTS.md), em vigor desde o merge da #110 em `98c2e941890368b49bf17fa567769d00a4d0b383`. Este documento recomenda; não aprova nada. Cada linha fica **pendente** até o proprietário a decidir explicitamente num PR ou issue, com este SHA.
 
-Fontes: inventário e fotografias por SHA em [UPSTREAMS.md](UPSTREAMS.md), [ADR-001 em CORE.md](CORE.md#adr-001--núcleo-mínimo-ou-fork-integral-proposta-não-aprovada), dossier [#7](https://github.com/croquete1/BioLab-Workbench/issues/7), incluindo o parecer técnico de outra sessão de agente de 2026-12-09, que esta revisão segue sem o repetir. Não foram consultadas fontes novas, nem descarregado, instalado ou executado nenhum upstream.
+Fontes: inventário e fotografias por SHA em [UPSTREAMS.md](UPSTREAMS.md), [ADR-001 em CORE.md](CORE.md#adr-001--núcleo-mínimo-ou-fork-integral), dossier [#7](https://github.com/croquete1/BioLab-Workbench/issues/7), incluindo o parecer técnico de outra sessão de agente de 2026-12-09, que esta revisão segue sem o repetir. Não foram consultadas fontes novas, nem descarregado, instalado ou executado nenhum upstream.
 
 ## Critério da revisão
 
@@ -50,5 +50,7 @@ Marcar cada linha no PR desta revisão, sem alterar as recomendações no texto:
 - [ ] Dar prioridade documental a RDKit, Mol* e OpenMM (verificação de direitos, versão e composição efetiva; sem execução).
 - [ ] Adiar a avaliação de Vina, GROMACS, DeepMol, ToolUniverse e TDC (sem alterar critérios do roadmap).
 - [ ] Excluir Biomni, o fork DrugClaw e os pesos MedGemma até haver nova evidência.
+
+Registo: as quatro decisões foram aprovadas pelo proprietário em regime F01 assistido a 2026-12-10, marcadas no [#111](https://github.com/croquete1/BioLab-Workbench/pull/111) (merge `12c4bf35a789c68e9515c8802929785991b009a2`).
 
 Nenhum critério da checklist muda com esta revisão; a contagem mantém-se em 3/47.
