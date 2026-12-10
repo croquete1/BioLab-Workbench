@@ -97,6 +97,17 @@ Regras fail-closed: o pedido tem de nomear o mesmo `adapter_id` e `adapter_versi
 
 Evidência: nove testes unitários com fixtures sem significado biológico (`cargo test --lib exchange`), incluindo ida e volta com payload vazio, binário e no limite, e corte do pedido em todas as posições. Limitações: prova o formato e a correspondência pedido/resposta dentro do processo; não prova transporte entre processos, isolamento, timeouts, cancelamento nem um adaptador real. Esses passos dependem da F02.3 e dos gates aplicáveis. F01.3 e F02.1 continuam abertas.
 
+## Diretório de trabalho exclusivo por tarefa (F02.3, proposta)
+
+**Estado:** proposta em PR, à espera de revisão independente; o AGENTS.md exclui o isolamento do regime de manutenção individual. **Não é um sandbox** e não deve ser usada como tal. Primeira fatia da F02.3 em `src/workspace.rs`, só sobre o sistema de ficheiros:
+
+- `TaskWorkspace::create` exige uma raiz que seja um diretório real (não uma ligação simbólica) e cria `<raiz>/<tarefa>-<sufixo>` com criação exclusiva (falha se já existir e tenta outro sufixo), com permissões 0700 em Unix. Regista a identidade do diretório criado (dispositivo e inode em Unix).
+- `output_path` aceita apenas caminhos relativos com 1 a 4 componentes `[a-z0-9._-]`, sem `.` inicial nem final (o Windows ignora pontos finais) e sem nomes reservados do Windows; recusa atravessar ligações simbólicas.
+- `collect_outputs` verifica primeiro a identidade do diretório e percorre-o sem seguir ligações. Falha por inteiro perante ligação simbólica, reparse point Windows, ficheiro especial, nome fora da allowlist, profundidade acima de 4 ou mais entradas visitadas, ficheiros ou bytes do que os limites. Os limites aplicam-se à recolha (trabalho e resultado); **não são quotas de escrita**. Os diagnósticos não citam nomes encontrados.
+- `finish` remove o diretório e comunica o erro. Se o caminho deixou de ser o diretório criado (outro tipo de entrada, ligação, ou outro inode em Unix), não apaga nada e devolve `IdentityChanged`. `Drop` tenta o mesmo **por melhor esforço** em erro ou pânico, sem poder comunicar falhas; nada corre se o processo terminar abruptamente, o que exige uma recuperação à parte (por exemplo a partir da fila da F02.2).
+
+Evidência: 15 testes de integração (`cargo test --test workspace`) com conteúdo sintético. Os testes concorrentes provam criações independentes e exclusivas, não contenção de um processo. Limitações: sem isolamento de processos, rede, CPU, RAM ou GPU; um processo com as mesmas permissões pode alterar o diretório entre verificações (TOCTOU); a identidade por inode não deteta reutilização de um inode já libertado; no Windows a std estável não expõe um identificador de ficheiro, por isso só são verificados o tipo e os atributos de reparse point. Os testes de ligações simbólicas, sockets e identidade correm só em Unix; faltam testes dedicados no Windows. F02.3 continua aberta.
+
 ## Fila persistente de tarefas (F02.2, primeira fatia)
 
 `src/queue.rs` guarda tarefas num ficheiro TSV com cabeçalho `biolab-queue<TAB>1` e uma linha por tarefa: `id`, `key` (chave de idempotência), `adapter_id`, `state` e `attempts`. Não executa nada: é o registo de estado que um executor futuro terá de usar.
