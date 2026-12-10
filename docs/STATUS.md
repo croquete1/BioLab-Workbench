@@ -76,6 +76,8 @@ A, B e C têm entregas preparatórias integradas. A comparação e as referênci
 
 ## Prioridade operacional — entregas maiores
 
+- Distribuições concretas RDKit/Mol*/OpenMM — 2026-12-10 (#7, F01.1, regime F01 assistido): [UPSTREAMS.md](UPSTREAMS.md#distribuições-concretas-dos-candidatos-com-prioridade-documental--2026-12-10) fixa RDKit 2026.9.3 (PyPI), Mol* 5.13.1 (npm) e OpenMM 8.6.1 (PyPI) com hashes, tags e composição lida por metadados e diretório central das wheels, sem instalar ou executar. Lacunas: a wheel RDKit embute bibliotecas de terceiros sem os textos de licença (build de terceiro); a wheel OpenMM declara uma licença PSF incoerente com MIT/LGPL a montante, não traz licenças e inclui OpenCL (LGPL); o bundle Mol* não foi revisto. Nenhum critério encerrado.
+
 - Decisão ADR-001 e contrato de mensagens v1 — 2026-12-10 (#7/#11, F01.3/F02.1): o proprietário aprovou a opção B (núcleo mínimo) e rejeitou A em regime F01 assistido (#111). `src/exchange.rs` valida pedidos e respostas entre núcleo e adaptador (versão, limites, truncagem, bytes extra, operação fora do âmbito, correspondência pedido/resposta, eco de `fixture-echo`) com fixtures sintéticas; sem processos, canais ou execução. Transporte entre processos e isolamento continuam por provar; F01.3 e F02.1 abertas.
 
 - Revisão técnica F01 por agente — 2026-12-09: [F01-REVIEW.md](F01-REVIEW.md) recomenda ADR-001 B (núcleo mínimo), prioridade documental para RDKit, Mol* e OpenMM (sem execução), adiamento da avaliação de Vina/GROMACS/DeepMol/ToolUniverse/TDC e exclusão de Biomni, fork DrugClaw e pesos MedGemma. Recomendações não independentes, pendentes de decisão do proprietário no regime F01 assistido (#110). Nenhum critério encerrado.
