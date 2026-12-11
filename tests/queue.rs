@@ -288,3 +288,31 @@ fn concurrent_opens_admit_exactly_one_owner() {
     });
     assert_eq!(owners, 1);
 }
+
+#[test]
+fn id_range_is_bounded_and_the_queue_stays_reopenable() {
+    use biolab_core::queue::MAX_JOB_ID;
+    // Regressão: com o id máximo anterior, submeter transbordava `next_id` (pânico em debug)
+    // e gravava um id que a leitura rejeitava, deixando a fila impossível de reabrir.
+    let dir = Dir::new();
+    fs::write(
+        dir.file(),
+        format!("{HEADER}\n{}\ta\tx\tqueued\t0\n", MAX_JOB_ID - 1),
+    )
+    .unwrap();
+    let mut queue = Queue::open(&dir.file()).unwrap();
+    assert_eq!(queue.submit("b", "x").unwrap(), MAX_JOB_ID);
+    assert!(matches!(queue.submit("c", "x"), Err(QueueError::Full)));
+    // A idempotência continua a funcionar com o intervalo esgotado.
+    assert_eq!(queue.submit("b", "x").unwrap(), MAX_JOB_ID);
+    drop(queue);
+    assert_eq!(Queue::open(&dir.file()).unwrap().jobs().len(), 2);
+
+    let dir = Dir::new();
+    let content = format!("{HEADER}\n{}\ta\tx\tqueued\t0\n", MAX_JOB_ID + 1);
+    fs::write(dir.file(), &content).unwrap();
+    assert!(matches!(
+        Queue::open(&dir.file()),
+        Err(QueueError::Corrupt { line: 2 })
+    ));
+}

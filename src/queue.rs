@@ -15,6 +15,8 @@ pub const HEADER: &str = "biolab-queue\t1";
 pub const MAX_JOBS: usize = 10_000;
 pub const MAX_FILE_BYTES: u64 = 2 * 1024 * 1024;
 const MAX_ATTEMPTS: u32 = 1_000;
+/// Maior id aceite: 2^53 − 1, representável sem perda como número JSON (painel em JavaScript).
+pub const MAX_JOB_ID: u64 = 9_007_199_254_740_991;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum State {
@@ -250,6 +252,10 @@ impl Queue {
         if self.jobs.len() >= MAX_JOBS {
             return Err(QueueError::Full);
         }
+        // Ids nunca são reutilizados; esgotado o intervalo, a fila recusa novas tarefas.
+        if self.next_id > MAX_JOB_ID {
+            return Err(QueueError::Full);
+        }
         let id = self.next_id;
         let mut jobs = self.jobs.clone();
         jobs.push(Job {
@@ -366,7 +372,7 @@ fn parse(bytes: &[u8]) -> Result<Vec<Job>, QueueError> {
         let [id, key, adapter_id, state, attempts] = fields[..] else {
             return Err(corrupt());
         };
-        let id = parse_number(id, u64::MAX - 1)
+        let id = parse_number(id, MAX_JOB_ID)
             .filter(|id| *id >= 1)
             .ok_or_else(corrupt)?;
         let state = State::parse(state).ok_or_else(corrupt)?;
