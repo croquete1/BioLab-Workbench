@@ -162,6 +162,7 @@ fn stale_temporary_from_interrupted_save_is_replaced() {
     let mut queue = Queue::open(&dir.file()).unwrap();
     queue.submit("a", "x").unwrap();
     assert!(!PathBuf::from(&temporary).exists());
+    drop(queue);
     assert_eq!(Queue::open(&dir.file()).unwrap().jobs().len(), 1);
 }
 
@@ -213,4 +214,77 @@ fn queued_after_requeue_and_cancelled_records_are_valid() {
     .unwrap();
     let mut queue = Queue::open(&dir.file()).unwrap();
     assert_eq!(queue.submit("c", "x").unwrap(), 4);
+}
+
+fn lock_path(dir: &Dir) -> PathBuf {
+    dir.0.join("queue.tsv.lock")
+}
+
+#[test]
+fn second_open_is_refused_while_the_queue_is_held() {
+    let dir = Dir::new();
+    let mut first = Queue::open(&dir.file()).unwrap();
+    first.submit("a", "x").unwrap();
+    assert!(lock_path(&dir).exists());
+    assert!(matches!(Queue::open(&dir.file()), Err(QueueError::Locked)));
+    // A recusa não altera o ficheiro nem o bloqueio do dono.
+    first.submit("b", "x").unwrap();
+    drop(first);
+    assert!(!lock_path(&dir).exists());
+    assert_eq!(Queue::open(&dir.file()).unwrap().jobs().len(), 2);
+}
+
+#[test]
+fn stale_lock_fails_closed_until_removed_manually() {
+    let dir = Dir::new();
+    {
+        let mut queue = Queue::open(&dir.file()).unwrap();
+        queue.submit("a", "x").unwrap();
+    }
+    // Simula uma sessão que terminou sem libertar o bloqueio.
+    fs::write(lock_path(&dir), b"12345\n").unwrap();
+    let error = Queue::open(&dir.file()).unwrap_err();
+    assert!(matches!(error, QueueError::Locked));
+    assert!(error.to_string().contains(".lock"));
+    assert_eq!(fs::read(lock_path(&dir)).unwrap(), b"12345\n");
+    fs::remove_file(lock_path(&dir)).unwrap();
+    assert_eq!(Queue::open(&dir.file()).unwrap().jobs().len(), 1);
+}
+
+#[test]
+fn lock_is_released_when_open_fails() {
+    let dir = Dir::new();
+    fs::write(dir.file(), b"invalid").unwrap();
+    assert!(matches!(
+        Queue::open(&dir.file()),
+        Err(QueueError::Corrupt { .. })
+    ));
+    assert!(!lock_path(&dir).exists());
+}
+
+#[test]
+fn concurrent_opens_admit_exactly_one_owner() {
+    let dir = Dir::new();
+    let path = dir.file();
+    let barrier = std::sync::Barrier::new(8);
+    let owners = std::thread::scope(|scope| {
+        let handles: Vec<_> = (0..8)
+            .map(|_| {
+                scope.spawn(|| {
+                    barrier.wait();
+                    let result = Queue::open(&path);
+                    let owned = result.is_ok();
+                    // Manter o bloqueio até todos terem tentado.
+                    barrier.wait();
+                    owned
+                })
+            })
+            .collect();
+        handles
+            .into_iter()
+            .map(|handle| handle.join().unwrap())
+            .filter(|owned| *owned)
+            .count()
+    });
+    assert_eq!(owners, 1);
 }

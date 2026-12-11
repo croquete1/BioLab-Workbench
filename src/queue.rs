@@ -1,4 +1,4 @@
-//! Fila persistente de tarefas (F02.2, primeira fatia).
+//! Fila persistente de tarefas (F02.2).
 //!
 //! Estados explícitos, transições fechadas, submissão idempotente por chave e gravação
 //! atómica (ficheiro temporário + `rename`). Ao reabrir, tarefas que estavam `running`
@@ -97,6 +97,8 @@ pub enum QueueError {
     Corrupt {
         line: usize,
     },
+    /// Outro processo tem a fila aberta, ou ficou um bloqueio de uma sessão que terminou mal.
+    Locked,
     FileTooLarge,
     Io(io::Error),
 }
@@ -114,6 +116,9 @@ impl fmt::Display for QueueError {
             Self::Full => f.write_str("fila cheia"),
             Self::TooManyAttempts => f.write_str("número de tentativas acima do limite"),
             Self::Corrupt { line } => write!(f, "ficheiro da fila inválido na linha {line}"),
+            Self::Locked => f.write_str(
+                "fila bloqueada por outro processo; se nenhum estiver ativo, remover o ficheiro .lock manualmente",
+            ),
             Self::FileTooLarge => f.write_str("ficheiro da fila acima do limite"),
             Self::Io(error) => write!(f, "erro de E/S: {}", error.kind()),
         }
@@ -138,11 +143,54 @@ pub struct Queue {
     path: PathBuf,
     jobs: Vec<Job>,
     next_id: u64,
+    _lock: LockGuard,
+}
+
+/// Bloqueio exclusivo por ficheiro `<fila>.lock`, criado com `create_new` e removido no fim.
+/// Um bloqueio deixado por uma sessão terminada abruptamente não é removido automaticamente:
+/// sem verificar a identidade do processo dono, retomar a fila seria arriscar duas escritas.
+#[derive(Debug)]
+struct LockGuard {
+    path: PathBuf,
+}
+
+impl LockGuard {
+    fn acquire(queue: &Path) -> Result<Self, QueueError> {
+        let mut path = queue.as_os_str().to_owned();
+        path.push(".lock");
+        let path = PathBuf::from(path);
+        match fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&path)
+        {
+            Ok(mut file) => {
+                // O PID é informativo para diagnóstico manual; não é usado para decidir nada.
+                let written =
+                    writeln!(file, "{}", std::process::id()).and_then(|_| file.sync_all());
+                if let Err(error) = written {
+                    let _ = fs::remove_file(&path);
+                    return Err(error.into());
+                }
+                Ok(Self { path })
+            }
+            Err(error) if error.kind() == io::ErrorKind::AlreadyExists => Err(QueueError::Locked),
+            Err(error) => Err(error.into()),
+        }
+    }
+}
+
+impl Drop for LockGuard {
+    fn drop(&mut self) {
+        let _ = fs::remove_file(&self.path);
+    }
 }
 
 impl Queue {
-    /// Abre (ou começa vazia se o ficheiro não existir) e marca `running` como `interrupted`.
+    /// Abre com bloqueio exclusivo (ou começa vazia se o ficheiro não existir) e marca
+    /// `running` como `interrupted`. Em erro, o bloqueio é libertado.
     pub fn open(path: &Path) -> Result<Self, QueueError> {
+        let lock = LockGuard::acquire(path)?;
         let jobs = match fs::symlink_metadata(path) {
             Ok(metadata) => {
                 if !metadata.is_file() {
@@ -161,6 +209,7 @@ impl Queue {
             path: path.to_owned(),
             jobs,
             next_id,
+            _lock: lock,
         };
         // Recuperação: o processo anterior terminou sem registar o resultado.
         if queue.jobs.iter().any(|job| job.state == State::Running) {
@@ -293,6 +342,14 @@ fn serialize(jobs: &[Job]) -> String {
 
 fn parse_number(value: &str, max: u64) -> Option<u64> {
     crate::adapter::parse_canonical_integer(value, max)
+}
+
+/// Valida um ficheiro de fila completo, sem o abrir nem bloquear (para descrição só de leitura).
+pub fn parse_document(bytes: &[u8]) -> Result<Vec<Job>, QueueError> {
+    if bytes.len() as u64 > MAX_FILE_BYTES {
+        return Err(QueueError::FileTooLarge);
+    }
+    parse(bytes)
 }
 
 fn parse(bytes: &[u8]) -> Result<Vec<Job>, QueueError> {
