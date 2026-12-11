@@ -76,6 +76,8 @@ A, B e C têm entregas preparatórias integradas. A comparação e as referênci
 
 ## Prioridade operacional — entregas maiores
 
+- Fila com dono único e descrição — 2026-12-11 (#11, F02.2): bloqueio exclusivo `<fila>.lock` (segunda abertura recusada; bloqueio antigo falha fechado e exige remoção manual) e comando só de leitura `describe-queue 1` com JSON de tarefas e contagens por estado. 14 testes novos. Sem executor; F02.2 aberta.
+
 - Fila persistente (F02.2, primeira fatia) — 2026-12-10 (#11): estados explícitos com transições fechadas, submissão idempotente por chave, gravação atómica e recuperação `running → interrupted` ao reabrir, em `src/queue.rs` com 7 testes. Sem executor nem bloqueio entre processos; F02.2 aberta. A primeira fatia da F02.3 (#122) aguarda revisão independente.
 
 - Avisos de licença Mol*/RDKit — 2026-12-10 (#7, F01.1, regime F01 assistido): leitura dos pacotes descarregados (hashes confirmados, nada executado). O bundle do viewer Mol* 5.13.1 inclui 77 pacotes npm de terceiros (74 MIT, rxjs Apache-2.0, tslib 0BSD, um ISC) sem ficheiro de avisos, e as imagens não têm proveniência declarada. A wheel RDKit Windows embute freetype, zlib, expat, cairo, Boost, runtime Microsoft e outras bibliotecas sem textos de licença. Redistribuição bloqueada até haver avisos completos; nenhum critério encerrado.

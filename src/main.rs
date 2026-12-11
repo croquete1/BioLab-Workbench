@@ -6,14 +6,14 @@ use biolab_core::comparison::{
     compare_document, describe_document, describe_pair, ComparisonDetails, MAX_COMPARISON_BYTES,
 };
 use biolab_core::manifest::{count_manifest, parse_manifest, MAX_MANIFEST_BYTES};
-use biolab_core::{EvidenceReference, SCHEMA_VERSION};
+use biolab_core::{queue, EvidenceReference, SCHEMA_VERSION};
 use std::env;
 use std::ffi::OsString;
 use std::fmt::Write as _;
 use std::io::{self, Read, Write};
 use std::process::ExitCode;
 
-const USAGE: &str = "Utilização: biolab-core check-reference <versão> <identificador> <sha256>\n       biolab-core check-manifest <versão> (TSV em stdin)\n       biolab-core describe-manifest <versão> (TSV em stdin)\n       biolab-core compare-manifests <versão> (dois TSV separados por --- em stdin)\n       biolab-core describe-comparison <versão> (mesmo transporte de comparação)\n       biolab-core describe-pair <versão> (mesmo transporte de comparação)\n       biolab-core check-adapter <versão> (descritor TSV em stdin)\n       biolab-core describe-adapter <versão> (descritor TSV em stdin)";
+const USAGE: &str = "Utilização: biolab-core check-reference <versão> <identificador> <sha256>\n       biolab-core check-manifest <versão> (TSV em stdin)\n       biolab-core describe-manifest <versão> (TSV em stdin)\n       biolab-core compare-manifests <versão> (dois TSV separados por --- em stdin)\n       biolab-core describe-comparison <versão> (mesmo transporte de comparação)\n       biolab-core describe-pair <versão> (mesmo transporte de comparação)\n       biolab-core check-adapter <versão> (descritor TSV em stdin)\n       biolab-core describe-adapter <versão> (descritor TSV em stdin)\n       biolab-core describe-queue <versão> (ficheiro da fila em stdin)";
 
 #[derive(Debug)]
 enum CliError {
@@ -120,6 +120,45 @@ fn append_adapter_json(output: &mut String, descriptor: &AdapterDescriptor) {
     .expect("formatar numa String não falha");
 }
 
+fn append_queue_json(output: &mut String, jobs: &[queue::Job]) {
+    // Chaves e adaptadores são identificadores canónicos validados (ASCII, sem escapes).
+    // Uma descrição não executa nem autoriza nada, e não confirma que a fila está em uso.
+    let states = [
+        queue::State::Queued,
+        queue::State::Running,
+        queue::State::Succeeded,
+        queue::State::Failed,
+        queue::State::Cancelled,
+        queue::State::Interrupted,
+    ];
+    output.push_str(r#"{"schema_version":1,"format_valid":true,"jobs":["#);
+    for (index, job) in jobs.iter().enumerate() {
+        if index > 0 {
+            output.push(',');
+        }
+        write!(
+            output,
+            r#"{{"id":{},"key":"{}","adapter_id":"{}","state":"{}","attempts":{}}}"#,
+            job.id,
+            job.key,
+            job.adapter_id,
+            job.state.as_str(),
+            job.attempts
+        )
+        .expect("formatar numa String não falha");
+    }
+    output.push_str(r#"],"counts":{"#);
+    for (index, state) in states.iter().enumerate() {
+        if index > 0 {
+            output.push(',');
+        }
+        let count = jobs.iter().filter(|job| job.state == *state).count();
+        write!(output, r#""{}":{}"#, state.as_str(), count)
+            .expect("formatar numa String não falha");
+    }
+    output.push_str(r#"},"execution_authorized":false,"review_verified":false}"#);
+}
+
 fn response(
     mut args: impl Iterator<Item = OsString>,
     input: &mut impl Read,
@@ -215,6 +254,23 @@ fn response(
         }
         let mut output = String::new();
         append_adapter_json(&mut output, &descriptor);
+        return Ok(output);
+    }
+
+    if command == "describe-queue" {
+        let version = args.next().ok_or_else(|| invalid(USAGE))?;
+        if args.next().is_some() {
+            return Err(invalid(USAGE));
+        }
+        // Validar argumentos e versão antes de consumir uma entrada potencialmente bloqueante.
+        if version.to_str() != Some(SCHEMA_VERSION) {
+            return Err(invalid("versão de contrato não suportada"));
+        }
+        let limit = usize::try_from(queue::MAX_FILE_BYTES).expect("limite cabe em usize");
+        let bytes = read_bounded(input, limit)?;
+        let jobs = queue::parse_document(&bytes).map_err(|error| invalid(error.to_string()))?;
+        let mut output = String::new();
+        append_queue_json(&mut output, &jobs);
         return Ok(output);
     }
 

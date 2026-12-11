@@ -105,9 +105,16 @@ Evidência: nove testes unitários com fixtures sem significado biológico (`car
 - **Idempotência:** submeter a mesma chave com o mesmo adaptador devolve a tarefa existente, também depois de reabrir; a mesma chave com outro adaptador é conflito. Chaves e adaptadores seguem as regras canónicas v1.
 - **Gravação atómica:** cada mutação é escrita num temporário ao lado do ficheiro, sincronizada (`sync_all`) e colocada por `rename`; o estado em memória só muda depois de a gravação ter sucesso. Um temporário deixado por uma gravação interrompida é substituído.
 - **Recuperação:** ao abrir, as tarefas `running` passam a `interrupted` e isso é gravado. Uma tarefa interrompida nunca é dada como concluída nem retomada sem `requeue` explícito; `attempts` conta cada passagem a `running`.
-- **Fail-closed na leitura:** cabeçalho, número de campos, estados desconhecidos, ids não crescentes ou com zeros à esquerda, chaves repetidas, CRLF, UTF-8 inválido e tentativas incoerentes rejeitam o ficheiro inteiro, que nunca é reescrito. Limites: 10 000 tarefas, 2 MiB, 1 000 tentativas.
+- **Fail-closed na leitura:** cabeçalho, número de campos, estados desconhecidos, ids não crescentes ou com zeros à esquerda, chaves repetidas, CRLF, UTF-8 inválido e tentativas incoerentes rejeitam o ficheiro inteiro, que nunca é reescrito. Limites: 10 000 tarefas, 2 MiB, 1 000 tentativas e ids até 2^53 − 1 (exatos como números JSON); esgotado o intervalo, novas submissões dão `Full` e os ids nunca são reutilizados.
 
-Evidência: 7 testes de integração (`cargo test --test queue`), incluindo reabertura após "falha" do processo, gravação falhada sem alterar memória nem disco e 12 ficheiros corrompidos. Limitações: um único processo dono da fila (sem bloqueio entre processos); `rename` sobre o destino é atómico no mesmo sistema de ficheiros local, não em partilhas de rede; não há executor, cancelamento de processos nem retoma automática. F02.2 continua aberta.
+- **Dono único:** `Queue::open` cria `<fila>.lock` com `create_new` e recusa abrir (`Locked`) enquanto ele existir; o bloqueio é removido ao fechar a fila e também quando a abertura falha. Um bloqueio deixado por uma sessão que terminou abruptamente **não** é removido automaticamente: a mensagem indica que se deve confirmar que nenhum processo está ativo e remover o ficheiro à mão. O PID gravado é só informativo.
+- **Descrição só de leitura:** `describe-queue 1` lê o ficheiro da fila por stdin (até 2 MiB), aplica a mesma validação e devolve as tarefas pela ordem do ficheiro, contagens por estado e os indicadores fixos `execution_authorized` e `review_verified` a `false`. Não abre, não bloqueia e não altera a fila; códigos de saída iguais aos restantes comandos.
+
+```sh
+biolab-core describe-queue 1 < fila.tsv
+```
+
+Evidência: 11 testes de integração da biblioteca (`cargo test --test queue`), incluindo reabertura após "falha" do processo, gravação falhada sem alterar memória nem disco, 12 ficheiros corrompidos, segunda abertura recusada, bloqueio antigo que falha fechado, bloqueio libertado em erro e 8 aberturas concorrentes com exatamente um dono; 3 testes do comando (`cargo test --test queue_cli`) com JSON exato e rejeições sem stdout. Limitações: o bloqueio por ficheiro só protege processos que usem esta API; `rename` sobre o destino é atómico no mesmo sistema de ficheiros local, não em partilhas de rede; não há executor, cancelamento de processos nem retoma automática. F02.2 continua aberta.
 
 ## Serialização das descrições — redução de alocações temporárias
 
