@@ -11,6 +11,8 @@ Protótipo isolado da F02.1 para comparar a viabilidade de um núcleo Rust míni
 
 ## Utilização (fixture sem significado biológico)
 
+Num checkout novo, preparar primeiro a toolchain e a cache com `cargo fetch --locked`, quando a rede estiver autorizada. Ver [INSTALL.md](INSTALL.md). Com os componentes disponíveis, executar offline:
+
 ```sh
 cargo run --locked --offline -- check-reference 1 fixture-1 abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789
 ```
@@ -209,11 +211,13 @@ As medianas diferem até cerca de 11 % com 1 referência (resolução de 100 ns)
 No desktop acima, o perfil de utilizador tem um carácter não ASCII e a code page ANSI é 1252. Com `x86_64-pc-windows-gnu`, `cargo test`/`cargo build` em perfil debug falharam (código 101, `linking with x86_64-w64-mingw32-gcc failed`; o `ld` não encontrou `crt2.o` num caminho mal codificado, embora o ficheiro exista). O perfil release ligou sem erro. Hipótese não confirmada: o caminho é corrompido quando os argumentos passam por ficheiro de resposta, usado com mais unidades de codegen; caminhos 8.3 não resolveram. Contorno local, sem alterar o repositório: `set CARGO_INCREMENTAL=0`, `set CARGO_PROFILE_DEV_CODEGEN_UNITS=1` e `set CARGO_PROFILE_TEST_CODEGEN_UNITS=1`. Com ele, `cargo test` e `e2e_metadata` passaram. A toolchain MSVC (usada pelo CI) não foi afetada no portátil; instalar Build Tools ou usar um perfil com caminho ASCII são alternativas não testadas aqui.
 
 ## Validação
-Toolchain de desenvolvimento fixada em 1.100.1 (release estável de 2026-11-27, consultada na API oficial em 2026-12-08). Mantém-se `rust-version = "1.85"` em Cargo.toml, com build e testes nas versões 1.85.0, 1.85.1 e 1.100.1. Nenhuma crate de terceiros. O workflow conserva os quatro jobs obrigatórios; formatação e Clippy na versão de desenvolvimento, build e testes nas três versões em Windows/Ubuntu. A instalação das toolchains pode necessitar de rede; comandos Cargo locked/offline.
+Toolchain de desenvolvimento fixada em 1.100.1 (release estável de 2026-11-27, consultada na API oficial em 2026-12-08). Mantém-se `rust-version = "1.85"` em Cargo.toml, com build e testes nas versões 1.85.0, 1.85.1 e 1.100.1. Desde a #122, o manifesto inclui `winapi-util` apenas no Windows, com dependências transitivas fixadas no lockfile (ver secção Dependência Windows). O workflow conserva os quatro jobs obrigatórios; formatação e Clippy na versão de desenvolvimento, build e testes nas três versões em Windows/Ubuntu. A instalação das toolchains e `cargo fetch --locked` podem necessitar de rede. O CI prepara a cache e verifica o conjunto de pacotes e versões; os comandos de validação usam `--locked --offline`.
 
 A [#32](https://github.com/croquete1/BioLab-Workbench/pull/32) validou 1.100.1 e 1.85.1 ([pré-merge 48093297530](https://github.com/croquete1/BioLab-Workbench/actions/runs/48093297530), [pós-merge 48094361840](https://github.com/croquete1/BioLab-Workbench/actions/runs/48094361840), 4/4 PASS). A [#38](https://github.com/croquete1/BioLab-Workbench/pull/38) acrescentou e comprovou a versão mínima 1.85.0: HEAD `27e9914a473cd25f7f8889a95f32e102cbe2a794`, [CI pré-merge 48100368101](https://github.com/croquete1/BioLab-Workbench/actions/runs/48100368101); merge `c5a2d33812e2d30f413629640571f8fb3c1e71c1`, [CI pós-merge 48100850319](https://github.com/croquete1/BioLab-Workbench/actions/runs/48100850319). Ambos 4/4 PASS. Nos logs de cada execução, 44 testes em cada combinação de SO e versão (264 execuções, não testes únicos), build nas três versões e fmt/Clippy na toolchain atual. A prova refere-se aos SHAs identificados; não equivale a uma auditoria de vulnerabilidades nem fecha F02.1.
 
 ```sh
+# Preparação inicial, apenas se o acesso à rede estiver autorizado:
+cargo fetch --locked
 cargo fmt --all -- --check
 cargo clippy --locked --offline --all-targets -- -D warnings
 cargo build --locked --offline
