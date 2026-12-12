@@ -42,6 +42,7 @@ Fixtures e demonstrações sintéticas provam comportamento de software, não ci
 
 - Diagnóstico de hardware: leitura do SO e consulta opcional a `nvidia-smi`; sem benchmark, sem medição de temperatura ou energia, sem seleção de backend nem gestão de cargas (F09 aberta).
 - Metadados: o núcleo não calcula hashes de ficheiros, não lê caminhos indicados nos documentos e não executa adaptadores.
+- Diretório de trabalho por tarefa (F02.3, em aberto): não é um sandbox nem impõe quotas de escrita. Pressupõe que não há montagens dentro da pasta de trabalho, não protege contra substituição concorrente de ficheiros durante as verificações (TOCTOU) e tem identidade mais fraca em ReFS. Não autoriza a execução de adaptadores. Ver [CORE.md](CORE.md#diretório-de-trabalho-exclusivo-por-tarefa-f023-proposta).
 - Interface: HTML estático offline; tecnologia assistiva não avaliada; sem visualização molecular.
 - Plataformas: Windows e Linux; macOS não testado. Problemas conhecidos de toolchain em [INSTALL.md](INSTALL.md).
 - Sem release reproduzível, SBOM ou assinatura (F12.2 aberta).
@@ -52,8 +53,9 @@ O software trabalha localmente, sem telemetria nem serviços pagos obrigatórios
 
 ## Licenças
 
-- Código e documentação originais: [Apache-2.0](../LICENSE). A demonstração portátil inclui o texto da licença.
-- O repositório não inclui código, modelos, datasets ou pesos de terceiros; o lockfile Rust contém apenas o pacote próprio, e os scripts Python usam a biblioteca padrão.
+- Código e documentação próprios: [Apache-2.0](../LICENSE). A demonstração portátil inclui o texto da licença. Esta licença não abrange as dependências.
+- Dependências declaradas (não vendorizadas no repositório): o núcleo Rust declara `winapi-util` 0.1.11 apenas para Windows, com as transitivas `windows-sys` 0.61.2 e `windows-link` 0.2.1 fixadas no `Cargo.lock`. São descarregadas pelo Cargo com as checksums do lockfile e têm licenças próprias (`Unlicense OR MIT` e `MIT OR Apache-2.0`), registadas em [CORE.md](CORE.md#diretório-de-trabalho-exclusivo-por-tarefa-f023-proposta) ("Dependência Windows"). Em Linux não há dependências externas. Os scripts Python usam a biblioteca padrão.
+- O repositório não inclui código vendorizado, modelos, datasets ou pesos de terceiros.
 - Os candidatos externos e o estado da sua auditoria estão em [UPSTREAMS.md](UPSTREAMS.md). Acesso público não concede redistribuição: direitos de código, dados e pesos são verificados separadamente antes de qualquer integração.
 - Ferramentas instaladas pelo operador (Python, Rust, navegador, drivers) têm licenças próprias e não são distribuídas pelo projeto.
 

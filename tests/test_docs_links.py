@@ -1,8 +1,12 @@
 """Ligações relativas da documentação: destino versionado e âncora existentes (F12.1).
 
 Verifica apenas ficheiros versionados (`git ls-files`) e títulos Markdown;
-ligações externas não são consultadas (sem rede). Não é um renderizador
-Markdown completo: reconhece cercas de código por marcador e comprimento.
+ligações externas não são consultadas (sem rede). Cobre só o subconjunto
+suportado: ligações inline `[texto](destino)` sem espaços nem parênteses no
+destino, e âncoras de títulos ATX (`#`) com um slug aproximado ao do GitHub.
+Não cobre ligações por referência, autolinks, HTML nem títulos Setext. Não é
+um renderizador Markdown: reconhece cercas de código por marcador e
+comprimento.
 """
 from pathlib import Path
 import posixpath
