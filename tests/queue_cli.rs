@@ -56,6 +56,11 @@ fn rejects_invalid_input_versions_and_arguments_without_output() {
             b"biolab-queue\t1\n1\tA\tx\tqueued\t0\n",
         ),
         (vec!["describe-queue", "1"], b""),
+        (vec!["describe-queue", "1"], b"biolab-queue\t1"),
+        (
+            vec!["describe-queue", "1"],
+            b"biolab-queue\t1\n1\ta\tx\tqueued\t0",
+        ),
     ] {
         let result = run(&args, input);
         assert_eq!(result.status.code(), Some(2), "{args:?}");
