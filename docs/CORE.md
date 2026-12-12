@@ -101,15 +101,16 @@ Evidência: nove testes unitários com fixtures sem significado biológico (`car
 
 ## Propriedades de forma canónica (regressão por mutação)
 
-`tests/canonical_properties.rs` gera, em cada parser de texto do núcleo, 20 000 variantes de uma entrada válida, com substituições, inserções, remoções e truncagens. Usa um gerador determinístico com semente fixa, por isso não há dependências nem resultados variáveis no CI. Verifica cinco propriedades:
+`tests/canonical_properties.rs` gera, em cada parser de texto do núcleo, 20 000 variantes de uma entrada válida, com substituições, inserções, remoções e truncagens. Usa um gerador determinístico com semente fixa, por isso não há dependências nem resultados variáveis no CI. Verifica estas propriedades:
 
 - **Mensagens de adaptador:** um pedido ou uma resposta aceites são byte a byte iguais à serialização canónica do resultado (`encode_request`, `encode_response`).
 - **Descritor de adaptador e manifesto:** uma entrada aceite é igual à forma canónica do resultado, depois de normalizar só o que o contrato admite (CRLF e LF final opcional).
 - **Manifesto:** `count_manifest` e `parse_manifest` aceitam e recusam exatamente as mesmas entradas, com a mesma contagem.
 - **Comparação:** `compare_document`, `describe_document` e `describe_pair` aceitam e recusam as mesmas entradas, com as mesmas contagens, e o número de entradas descritas é igual à soma das contagens.
-- **Fila:** um documento aceite por `parse_document` é byte a byte a serialização canónica das tarefas. Numa em cada 20 variantes aceites, `Queue::open` devolve as mesmas tarefas e não reescreve o ficheiro. A única exceção prevista é a recuperação de `running` para `interrupted`.
+- **Fila:** um documento aceite por `parse_document` é byte a byte a serialização canónica das tarefas. Numa em cada 20 variantes aceites (contadas entre as aceites), o documento é gravado e aberto. `Queue::open` tem de devolver as tarefas com `running` passado a `interrupted`, e os bytes persistidos têm de ser a serialização desse resultado. Uma segunda abertura não reescreve nada. A fixture sem `running` prova a ausência de reescrita. Como as mutações não conseguem formar `running`, há uma segunda fixture com uma tarefa `running` para exercitar a recuperação. Os dois testes exigem pelo menos uma abertura, e o segundo exige pelo menos uma recuperação.
+- **Diretório temporário dos testes:** o guarda cria um nome exclusivo com `create_dir`, tenta o candidato seguinte em `AlreadyExists` e só remove o que criou. Nunca apaga um caminho preexistente. Há uma regressão com um candidato preexistente e uma sentinela preservada, e com limpeza em pânico.
 
-Nenhuma entrada pode provocar pânico. Os testes também confirmam que as mutações produzem variantes aceites, e não só recusas. Uma execução local com 1 000 000 de variantes por propriedade passou sem falhas. Isto não prova a ausência de erros; só garante que um parser aceita apenas formas canónicas e que comandos irmãos não divergem.
+Nenhuma entrada pode provocar pânico. Os testes também confirmam que as mutações produzem variantes aceites, e não só recusas. Uma execução local com 1 000 000 de variantes por propriedade passou sem falhas. As mutações são locais e não provam a ausência de erros; só garante que um parser aceita apenas formas canónicas e que comandos irmãos não divergem.
 
 ## Diretório de trabalho exclusivo por tarefa (F02.3, proposta)
 
