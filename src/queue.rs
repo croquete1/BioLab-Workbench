@@ -360,11 +360,19 @@ pub fn parse_document(bytes: &[u8]) -> Result<Vec<Job>, QueueError> {
 
 fn parse(bytes: &[u8]) -> Result<Vec<Job>, QueueError> {
     let text = std::str::from_utf8(bytes).map_err(|_| QueueError::Corrupt { line: 0 })?;
+    // A gravação termina sempre em `\n`; sem ele, a última linha pode estar truncada
+    // e ainda parecer válida (por exemplo, `12` tentativas lidas como `1`).
+    if !text.ends_with('\n') {
+        return Err(QueueError::Corrupt {
+            line: text.split('\n').count(),
+        });
+    }
     let mut lines = text.split_terminator('\n');
     if lines.next() != Some(HEADER) {
         return Err(QueueError::Corrupt { line: 1 });
     }
     let mut jobs: Vec<Job> = Vec::new();
+    let mut keys = std::collections::HashSet::new();
     for (index, row) in lines.enumerate() {
         let line = index + 2;
         let corrupt = || QueueError::Corrupt { line };
@@ -381,7 +389,7 @@ fn parse(bytes: &[u8]) -> Result<Vec<Job>, QueueError> {
         if !valid_id(key)
             || !valid_id(adapter_id)
             || jobs.last().is_some_and(|last| last.id >= id)
-            || jobs.iter().any(|job| job.key == key)
+            || !keys.insert(key)
             || (matches!(
                 state,
                 State::Running | State::Succeeded | State::Failed | State::Interrupted
@@ -399,6 +407,22 @@ fn parse(bytes: &[u8]) -> Result<Vec<Job>, QueueError> {
         });
     }
     Ok(jobs)
+}
+
+/// Em Unix, sincroniza o diretório para que o `rename` sobreviva a uma falha de energia.
+/// No Windows a std não abre diretórios para sincronização; o `rename` fica como está.
+fn sync_parent(path: &Path) -> io::Result<()> {
+    #[cfg(unix)]
+    {
+        let parent = match path.parent() {
+            Some(parent) if !parent.as_os_str().is_empty() => parent,
+            _ => Path::new("."),
+        };
+        fs::File::open(parent)?.sync_all()?;
+    }
+    #[cfg(not(unix))]
+    let _ = path;
+    Ok(())
 }
 
 /// Escreve num temporário ao lado do destino, sincroniza e substitui por `rename`.
@@ -421,7 +445,8 @@ fn save_atomic(path: &Path, text: &str) -> io::Result<()> {
         file.write_all(text.as_bytes())?;
         file.sync_all()?;
         drop(file);
-        fs::rename(&temporary, path)
+        fs::rename(&temporary, path)?;
+        sync_parent(path)
     })();
     if result.is_err() {
         let _ = fs::remove_file(&temporary);

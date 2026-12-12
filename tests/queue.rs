@@ -187,6 +187,9 @@ fn corrupt_files_are_rejected_fail_closed() {
         ("leading zero", format!("{HEADER}\n01\ta\tx\tqueued\t0\n")),
         ("crlf", format!("{HEADER}\r\n1\ta\tx\tqueued\t0\r\n")),
         ("utf8", "\u{ff}".into()),
+        // Sem `\n` final a última linha pode estar truncada: `12` tentativas lidas como `1`.
+        ("truncated header", HEADER.into()),
+        ("truncated row", format!("{HEADER}\n1\ta\tx\tfailed\t1")),
     ];
     for (name, content) in cases {
         let dir = Dir::new();
