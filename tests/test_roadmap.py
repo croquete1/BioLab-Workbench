@@ -107,7 +107,10 @@ class RoadmapTests(unittest.TestCase):
                 'Critério [' + reference + ' ](outro.md)',
                 'Critério ' + reference + '?query=1',
                 'Critério ' + reference + '#fragmento',
-                'Critério\\t' + reference,
+                'Critério ' + reference + ' \\t',  # barra invertida literal, não tabulação
+                'Critério ' + reference + '\u00a0',
+                'Critério ' + reference + '0',
+                'Critério\t' + reference,
                 reference):
             seen = []
             with self.subTest(description=description), self.assertRaises(ValueError):
@@ -116,7 +119,7 @@ class RoadmapTests(unittest.TestCase):
             self.assertEqual(seen, [])
         seen = []
         text = self.text.replace('[ ] F00.1 Critério',
-                                 '[x] F00.1 Critério ' + reference + ' \\t')
+                                 '[x] F00.1 Critério ' + reference + ' \t')
         self.assertEqual(validate(text, seen.append), (1, 47))
         self.assertEqual(seen, ['a' * 40])
 
