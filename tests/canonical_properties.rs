@@ -14,7 +14,7 @@ use biolab_core::manifest::{count_manifest, parse_manifest};
 use biolab_core::queue::{self, Queue, State, HEADER};
 use std::fs;
 use std::io;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 const ITERATIONS: usize = 20_000;
@@ -220,8 +220,13 @@ impl OwnedTempDir {
     }
 
     fn with_prefix(prefix: &str) -> Self {
+        Self::with_prefix_in(&std::env::temp_dir(), prefix)
+    }
+
+    /// Adquire `{parent}/{prefix}-{0..64}` com `create_dir` exclusivo.
+    fn with_prefix_in(parent: &Path, prefix: &str) -> Self {
         for attempt in 0..64 {
-            let candidate = std::env::temp_dir().join(format!("{prefix}-{attempt}"));
+            let candidate = parent.join(format!("{prefix}-{attempt}"));
             match fs::create_dir(&candidate) {
                 Ok(()) => return Self(candidate),
                 Err(error) if error.kind() == io::ErrorKind::AlreadyExists => continue,
@@ -240,19 +245,21 @@ impl Drop for OwnedTempDir {
 
 #[test]
 fn temp_dir_guard_never_takes_over_or_deletes_existing_paths() {
-    let prefix = format!(
+    // Tudo fica dentro de um pai adquirido pelo próprio guarda: se uma asserção falhar,
+    // o `Drop` do pai remove também o candidato alheio e a sentinela.
+    let parent = OwnedTempDir::with_prefix(&format!(
         "biolab-guard-regression-{}-{:x}",
         std::process::id(),
         SystemTime::now()
             .duration_since(UNIX_EPOCH)
             .map_or(0, |elapsed| elapsed.as_nanos())
-    );
-    // Candidato preexistente que não pertence ao guarda, com uma sentinela.
-    let foreign = std::env::temp_dir().join(format!("{prefix}-0"));
+    ));
+    // Candidato preexistente que não pertence ao guarda filho, com uma sentinela.
+    let foreign = parent.0.join("child-0");
     fs::create_dir(&foreign).unwrap();
     fs::write(foreign.join("sentinel"), b"keep").unwrap();
     let owned_path = {
-        let guard = OwnedTempDir::with_prefix(&prefix);
+        let guard = OwnedTempDir::with_prefix_in(&parent.0, "child");
         assert_ne!(guard.0, foreign);
         guard.0.clone()
     };
@@ -260,7 +267,7 @@ fn temp_dir_guard_never_takes_over_or_deletes_existing_paths() {
     assert_eq!(fs::read(foreign.join("sentinel")).unwrap(), b"keep");
     // Limpeza também em pânico dentro da fixture.
     let panicked_path = std::panic::catch_unwind(|| {
-        let guard = OwnedTempDir::with_prefix(&prefix);
+        let guard = OwnedTempDir::with_prefix_in(&parent.0, "child");
         let path = guard.0.clone();
         fs::write(path.join("data"), b"x").unwrap();
         std::panic::panic_any(path);
@@ -270,7 +277,9 @@ fn temp_dir_guard_never_takes_over_or_deletes_existing_paths() {
     .unwrap();
     assert!(!panicked_path.exists());
     assert_eq!(fs::read(foreign.join("sentinel")).unwrap(), b"keep");
-    fs::remove_dir_all(&foreign).unwrap();
+    let parent_path = parent.0.clone();
+    drop(parent);
+    assert!(!parent_path.exists());
 }
 
 /// Estado esperado depois de `Queue::open`: só `running` passa a `interrupted`.
@@ -288,7 +297,7 @@ fn recovered(jobs: &[queue::Job]) -> Vec<queue::Job> {
 
 /// Muta um documento válido; cada variante aceite tem de ser canónica. Uma em cada 20
 /// variantes aceites é gravada e aberta: o resultado e os bytes persistidos têm de ser a
-/// recuperação esperada, e uma segunda abertura não reescreve nada.
+/// recuperação esperada, e uma segunda abertura deixa os bytes persistidos inalterados.
 fn check_queue_document(document: &str, seed: u64) -> (usize, usize, usize) {
     let directory = OwnedTempDir::new();
     let file = directory.0.join("queue.tsv");
