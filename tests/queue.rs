@@ -261,7 +261,10 @@ fn legacy_exhausted_queued_job_remains_readable_and_explicitly_cancellable() {
     let mut queue = Queue::open(&dir.file()).unwrap();
     let jobs = queue.jobs().to_vec();
     // Não saltar a primeira tarefa nem alterar o seu estado implicitamente.
-    assert!(matches!(queue.start_next(), Err(QueueError::TooManyAttempts)));
+    assert!(matches!(
+        queue.start_next(),
+        Err(QueueError::TooManyAttempts)
+    ));
     assert_eq!(queue.jobs(), jobs);
     assert_eq!(fs::read(dir.file()).unwrap(), content.as_bytes());
     queue.cancel(1).unwrap();

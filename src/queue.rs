@@ -347,8 +347,7 @@ impl Queue {
         }
         // Não persistir uma nova tarefa queued que nunca poderá passar a running.
         // Manter a leitura/cancelamento de registos legados com tentativas esgotadas.
-        if matches!(to, State::Queued | State::Running)
-            && self.jobs[index].attempts >= MAX_ATTEMPTS
+        if matches!(to, State::Queued | State::Running) && self.jobs[index].attempts >= MAX_ATTEMPTS
         {
             return Err(QueueError::TooManyAttempts);
         }
