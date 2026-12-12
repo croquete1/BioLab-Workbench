@@ -2,7 +2,7 @@
 //!
 //! Cria um diretório novo e exclusivo dentro de uma raiz indicada, valida caminhos de
 //! saída por allowlist, recolhe as saídas com limites de trabalho e remove o diretório
-//! em `finish` (com erro comunicado) ou, por melhor esforço, em `Drop`. Não é um sandbox:
+//! em `finish` (devolve o erro) ou, por melhor esforço, em `Drop` (não devolve nada). Não é um sandbox:
 //! não cria nem isola processos, rede, CPU ou memória, não impõe quotas de escrita e não
 //! garante limpeza se o processo terminar abruptamente (isso exige recuperação à parte).
 
@@ -16,6 +16,8 @@ use std::time::{SystemTime, UNIX_EPOCH};
 const MAX_TASK_ID_LENGTH: usize = 64;
 const MAX_NAME_LENGTH: usize = 64;
 pub const MAX_DEPTH: usize = 4;
+/// Comprimento máximo de um caminho de saída: quatro nomes e três separadores.
+pub const MAX_OUTPUT_PATH_BYTES: usize = MAX_DEPTH * MAX_NAME_LENGTH + MAX_DEPTH - 1;
 const CREATE_ATTEMPTS: u32 = 16;
 /// Marcador de dono na raiz do diretório de trabalho. Reservado: não é saída válida.
 pub const OWNER_MARKER: &str = "_biolab-owner";
@@ -49,8 +51,14 @@ pub enum WorkspaceError {
     TooManyFiles,
     TooManyEntries,
     QuotaExceeded,
-    /// O diretório deixou de ser o que foi criado; nada é apagado.
+    /// O diretório deixou de ser o que foi criado, ou não foi possível confirmá-lo;
+    /// nada é criado, recolhido nem apagado.
     IdentityChanged,
+    /// O diretório de trabalho já não existe. `finish` trata isto como limpeza concluída.
+    Missing,
+    /// Windows: a std estável não expõe o número de ligações físicas, por isso não é
+    /// possível excluir que uma saída seja o mesmo ficheiro que outro fora do diretório.
+    LinkCountUnavailable,
     Exhausted,
     Io(io::Error),
 }
@@ -70,6 +78,10 @@ impl fmt::Display for WorkspaceError {
                 f.write_str("identidade do diretório de trabalho alterada; nada foi removido")
             }
             Self::QuotaExceeded => f.write_str("tamanho total das saídas acima da quota"),
+            Self::Missing => f.write_str("o diretório de trabalho já não existe"),
+            Self::LinkCountUnavailable => f.write_str(
+                "não é possível verificar ligações físicas nesta plataforma; recolha recusada",
+            ),
             Self::Exhausted => f.write_str("não foi possível criar um diretório exclusivo"),
             Self::Io(error) => write!(f, "erro de sistema de ficheiros: {}", error.kind()),
         }
@@ -120,7 +132,11 @@ fn is_windows_reserved(name: &str) -> bool {
 
 /// Valida um caminho de saída relativo, separado por `/`, e devolve os componentes.
 pub fn parse_output_path(relative: &str) -> Result<Vec<&str>, WorkspaceError> {
-    let parts: Vec<&str> = relative.split('/').collect();
+    // Limitar antes de dividir: a alocação nunca depende de entradas fora do contrato.
+    if relative.len() > MAX_OUTPUT_PATH_BYTES {
+        return Err(WorkspaceError::InvalidOutputPath);
+    }
+    let parts: Vec<&str> = relative.splitn(MAX_DEPTH + 1, '/').collect();
     // O nome do marcador de dono é reservado em qualquer componente.
     if parts.is_empty()
         || parts.len() > MAX_DEPTH
@@ -231,7 +247,9 @@ impl TaskWorkspace {
         }
         path.push(parts[parts.len() - 1]);
         match fs::symlink_metadata(&path) {
-            Ok(metadata) if is_real_file(&metadata) => {}
+            // No Windows não se verifica o número de ligações físicas: um destino que já
+            // exista pode ser o mesmo ficheiro que outro fora do diretório e é recusado.
+            Ok(metadata) if is_real_file(&metadata) && LINK_COUNT_VERIFIABLE => {}
             Ok(_) => return Err(WorkspaceError::ForbiddenEntry),
             Err(error) if error.kind() == io::ErrorKind::NotFound => {}
             Err(error) => return Err(error.into()),
@@ -249,13 +267,26 @@ impl TaskWorkspace {
             visited: 0,
         };
         walk.visit(&self.path, "", 0)?;
+        // Todas as outras regras já foram aplicadas; sem contagem de ligações físicas,
+        // nenhuma saída pode ser dada como contida.
+        if !LINK_COUNT_VERIFIABLE && !walk.outputs.is_empty() {
+            return Err(WorkspaceError::LinkCountUnavailable);
+        }
         walk.outputs.sort_by(|a, b| a.relative.cmp(&b.relative));
         Ok(walk.outputs)
     }
 
     /// Falha com `IdentityChanged` sempre que a identidade não possa ser confirmada.
+    /// A ausência do diretório é distinguida (`Missing`) para a limpeza ser idempotente;
+    /// qualquer outro erro de observação conta como identidade não confirmada.
     fn verify_identity(&self) -> Result<(), WorkspaceError> {
-        let metadata = fs::symlink_metadata(&self.path)?;
+        let metadata = match fs::symlink_metadata(&self.path) {
+            Ok(metadata) => metadata,
+            Err(error) if error.kind() == io::ErrorKind::NotFound => {
+                return Err(WorkspaceError::Missing)
+            }
+            Err(_) => return Err(WorkspaceError::IdentityChanged),
+        };
         if !is_real_dir(&metadata) {
             return Err(WorkspaceError::IdentityChanged);
         }
@@ -269,8 +300,15 @@ impl TaskWorkspace {
             Ok(metadata) if is_real_file(&metadata) && metadata.len() <= MAX_MARKER_BYTES => {}
             _ => return Err(WorkspaceError::IdentityChanged),
         }
-        match fs::read(&marker) {
-            Ok(content) if content == self.identity.token.as_bytes() => Ok(()),
+        // Ler no máximo um byte além do limite, mesmo que o ficheiro cresça depois da
+        // verificação de tamanho (não é proteção contra substituição concorrente).
+        let mut content = Vec::new();
+        let read = fs::File::open(&marker).and_then(|file| {
+            use std::io::Read;
+            file.take(MAX_MARKER_BYTES + 1).read_to_end(&mut content)
+        });
+        match read {
+            Ok(_) if content == self.identity.token.as_bytes() => Ok(()),
             _ => Err(WorkspaceError::IdentityChanged),
         }
     }
@@ -296,7 +334,7 @@ impl TaskWorkspace {
         match self.verify_identity() {
             // remove_dir_all da std não segue ligações simbólicas (desde Rust 1.58.1).
             Ok(()) => fs::remove_dir_all(&self.path)?,
-            Err(WorkspaceError::Io(error)) if error.kind() == io::ErrorKind::NotFound => {}
+            Err(WorkspaceError::Missing) => {}
             // Identidade não confirmada: situação ambígua, não apagar nada.
             Err(error) => return Err(error),
         }
@@ -367,10 +405,7 @@ impl Walk {
                 if self.outputs.len() >= self.quota.max_files {
                     return Err(WorkspaceError::TooManyFiles);
                 }
-                self.total = self.total.saturating_add(metadata.len());
-                if self.total > self.quota.max_total_bytes {
-                    return Err(WorkspaceError::QuotaExceeded);
-                }
+                self.total = add_bytes(self.total, metadata.len(), self.quota.max_total_bytes)?;
                 self.outputs.push(Output {
                     relative,
                     bytes: metadata.len(),
@@ -381,6 +416,14 @@ impl Walk {
         }
         Ok(())
     }
+}
+
+/// Soma com verificação: excesso aritmético ou acima do limite falham fechados.
+fn add_bytes(total: u64, bytes: u64, max: u64) -> Result<u64, WorkspaceError> {
+    total
+        .checked_add(bytes)
+        .filter(|sum| *sum <= max)
+        .ok_or(WorkspaceError::QuotaExceeded)
 }
 
 fn write_marker(directory: &Path, token: &str) -> io::Result<()> {
@@ -407,13 +450,17 @@ fn is_real_file(metadata: &fs::Metadata) -> bool {
         && single_link(metadata)
 }
 
+/// Se a plataforma permite confirmar que um ficheiro tem uma única ligação física.
+const LINK_COUNT_VERIFIABLE: bool = cfg!(unix);
+
 #[cfg(unix)]
 fn single_link(metadata: &fs::Metadata) -> bool {
     use std::os::unix::fs::MetadataExt;
     metadata.nlink() == 1
 }
 
-/// No Windows a contagem de ligações físicas não está na std estável; não é verificada.
+/// No Windows a contagem de ligações físicas não está na std estável (`windows_by_handle`)
+/// e o crate proíbe `unsafe`; quem depende disto consulta `LINK_COUNT_VERIFIABLE`.
 #[cfg(not(unix))]
 fn single_link(_: &fs::Metadata) -> bool {
     true
@@ -452,4 +499,28 @@ fn is_reparse_point(metadata: &fs::Metadata) -> bool {
 #[cfg(not(windows))]
 fn is_reparse_point(_: &fs::Metadata) -> bool {
     false
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn byte_sum_fails_closed_at_the_boundary_and_on_overflow() {
+        assert_eq!(add_bytes(10, 5, 15).unwrap(), 15);
+        assert!(matches!(
+            add_bytes(10, 6, 15),
+            Err(WorkspaceError::QuotaExceeded)
+        ));
+        // Com o limite máximo, a soma exata ainda é aceite e o excesso aritmético é recusado.
+        assert_eq!(add_bytes(u64::MAX - 1, 1, u64::MAX).unwrap(), u64::MAX);
+        assert!(matches!(
+            add_bytes(u64::MAX, 1, u64::MAX),
+            Err(WorkspaceError::QuotaExceeded)
+        ));
+        assert!(matches!(
+            add_bytes(u64::MAX / 2 + 1, u64::MAX / 2 + 1, u64::MAX),
+            Err(WorkspaceError::QuotaExceeded)
+        ));
+    }
 }

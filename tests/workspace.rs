@@ -2,7 +2,8 @@
 //! Só sistema de ficheiros, com conteúdo sintético; nenhum processo é criado.
 
 use biolab_core::workspace::{
-    parse_output_path, Output, Quota, TaskWorkspace, WorkspaceError, OWNER_MARKER,
+    parse_output_path, Output, Quota, TaskWorkspace, WorkspaceError, MAX_OUTPUT_PATH_BYTES,
+    OWNER_MARKER,
 };
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -36,6 +37,18 @@ impl Root {
 impl Drop for Root {
     fn drop(&mut self) {
         let _ = fs::remove_dir_all(&self.0);
+    }
+}
+
+/// Recolha que deve ser aceite. Em Unix devolve as saídas; no Windows, onde as ligações
+/// físicas não podem ser verificadas, prova que a recolha é recusada e devolve `None`.
+fn collected(workspace: &TaskWorkspace, quota: Quota) -> Option<Vec<Output>> {
+    let result = workspace.collect_outputs(quota);
+    if cfg!(unix) {
+        Some(result.unwrap())
+    } else {
+        assert!(matches!(result, Err(WorkspaceError::LinkCountUnavailable)));
+        None
     }
 }
 
@@ -169,8 +182,11 @@ fn collects_outputs_within_quota_in_canonical_order() {
     write(&workspace, "b.txt", 2);
     write(&workspace, "a/c.txt", 3);
     write(&workspace, "a/b/d/e.bin", 0);
+    let Some(outputs) = collected(&workspace, QUOTA) else {
+        return;
+    };
     assert_eq!(
-        workspace.collect_outputs(QUOTA).unwrap(),
+        outputs,
         vec![
             Output {
                 relative: "a/b/d/e.bin".into(),
@@ -375,8 +391,11 @@ fn owner_marker_is_reserved_and_not_an_output() {
         ));
     }
     write(&workspace, "a.txt", 1);
+    let Some(outputs) = collected(&workspace, QUOTA) else {
+        return;
+    };
     assert_eq!(
-        workspace.collect_outputs(QUOTA).unwrap(),
+        outputs,
         vec![Output {
             relative: "a.txt".into(),
             bytes: 1
@@ -394,7 +413,8 @@ fn final_destination_must_be_absent_or_a_regular_file() {
         Err(WorkspaceError::ForbiddenEntry)
     ));
     write(&workspace, "file.txt", 1);
-    assert!(workspace.output_path("file.txt").is_ok());
+    // No Windows um destino existente é recusado: pode ser uma ligação física.
+    assert_eq!(workspace.output_path("file.txt").is_ok(), cfg!(unix));
     // Um intermédio que é ficheiro também é recusado.
     assert!(matches!(
         workspace.output_path("file.txt/x"),
@@ -444,7 +464,9 @@ fn nested_marker_name_is_rejected_and_the_real_marker_is_preserved() {
     ));
     let marker = fs::read(workspace.path().join(OWNER_MARKER)).unwrap();
     fs::remove_file(workspace.path().join("a").join(OWNER_MARKER)).unwrap();
-    assert_eq!(workspace.collect_outputs(QUOTA).unwrap().len(), 1);
+    if let Some(outputs) = collected(&workspace, QUOTA) {
+        assert_eq!(outputs.len(), 1);
+    }
     // A recolha não altera o marcador legítimo, e a limpeza continua possível.
     assert_eq!(
         fs::read(workspace.path().join(OWNER_MARKER)).unwrap(),
@@ -471,7 +493,9 @@ fn marker_counts_as_a_visited_entry() {
         max_entries: 2,
         ..QUOTA
     };
-    assert_eq!(workspace.collect_outputs(enough).unwrap().len(), 1);
+    if let Some(outputs) = collected(&workspace, enough) {
+        assert_eq!(outputs.len(), 1);
+    }
 }
 
 #[cfg(windows)]
@@ -569,4 +593,87 @@ fn junction_inside_the_workspace_is_rejected_and_not_followed_on_cleanup() {
     workspace.finish().unwrap();
     assert_eq!(fs::read(outside.join("keep.txt")).unwrap(), b"keep");
     assert_eq!(root.entries(), 1);
+}
+
+#[cfg(windows)]
+#[test]
+fn hard_links_are_refused_conservatively_on_windows() {
+    // A std estável não expõe a contagem de ligações no Windows: o destino existente e a
+    // recolha são recusados em vez de aceites sem verificação.
+    let root = Root::new();
+    let outside = root.0.join("outside.txt");
+    fs::write(&outside, b"keep").unwrap();
+    let workspace = TaskWorkspace::create(&root.0, "t").unwrap();
+    fs::hard_link(&outside, workspace.path().join("linked.txt")).unwrap();
+    assert!(matches!(
+        workspace.output_path("linked.txt"),
+        Err(WorkspaceError::ForbiddenEntry)
+    ));
+    assert!(matches!(
+        workspace.collect_outputs(QUOTA),
+        Err(WorkspaceError::LinkCountUnavailable)
+    ));
+    workspace.finish().unwrap();
+    assert_eq!(fs::read(&outside).unwrap(), b"keep");
+    assert_eq!(root.entries(), 1);
+}
+
+#[test]
+fn output_path_parsing_is_bounded_before_splitting() {
+    // Muitos separadores: recusado pelo comprimento, sem materializar componentes.
+    assert!(matches!(
+        parse_output_path(&"/".repeat(100_000)),
+        Err(WorkspaceError::InvalidOutputPath)
+    ));
+    // Fronteira: quatro componentes de 64 bytes (259 bytes) aceites; cinco recusados.
+    let name = "a".repeat(64);
+    let four = [name.as_str(); 4].join("/");
+    assert_eq!(four.len(), MAX_OUTPUT_PATH_BYTES);
+    assert_eq!(parse_output_path(&four).unwrap().len(), 4);
+    assert!(matches!(
+        parse_output_path(&format!("{four}/b")),
+        Err(WorkspaceError::InvalidOutputPath)
+    ));
+    assert!(matches!(
+        parse_output_path("a/b/c/d/e"),
+        Err(WorkspaceError::InvalidOutputPath)
+    ));
+}
+
+#[test]
+fn oversized_marker_is_not_a_confirmed_identity() {
+    let root = Root::new();
+    let workspace = TaskWorkspace::create(&root.0, "t").unwrap();
+    let marker = workspace.path().join(OWNER_MARKER);
+    let mut content = fs::read(&marker).unwrap();
+    content.resize(300, b'x');
+    fs::write(&marker, &content).unwrap();
+    assert!(matches!(
+        workspace.collect_outputs(QUOTA),
+        Err(WorkspaceError::IdentityChanged)
+    ));
+    let path = workspace.path().to_owned();
+    assert!(matches!(
+        workspace.finish(),
+        Err(WorkspaceError::IdentityChanged)
+    ));
+    assert!(path.exists());
+}
+
+#[test]
+fn missing_directory_is_reported_and_cleanup_stays_idempotent() {
+    let root = Root::new();
+    let workspace = TaskWorkspace::create(&root.0, "t").unwrap();
+    fs::remove_dir_all(workspace.path()).unwrap();
+    assert!(matches!(
+        workspace.output_path("a.txt"),
+        Err(WorkspaceError::Missing)
+    ));
+    assert!(matches!(
+        workspace.collect_outputs(QUOTA),
+        Err(WorkspaceError::Missing)
+    ));
+    // Nada é recriado e `finish` trata a ausência como limpeza concluída.
+    assert_eq!(root.entries(), 0);
+    workspace.finish().unwrap();
 }
