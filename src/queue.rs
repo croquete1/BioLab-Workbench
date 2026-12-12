@@ -8,7 +8,7 @@
 use crate::validate_reference;
 use std::fmt;
 use std::fs;
-use std::io::{self, Write};
+use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
 
 pub const HEADER: &str = "biolab-queue\t1";
@@ -102,6 +102,10 @@ pub enum QueueError {
     /// Outro processo tem a fila aberta, ou ficou um bloqueio de uma sessão que terminou mal.
     Locked,
     FileTooLarge,
+    /// A substituição ocorreu, mas a sincronização posterior falhou.
+    DurabilityUncertain(io::Error),
+    /// A instância sofreu uma falha pós-substituição e tem de ser reaberta.
+    ReopenRequired,
     Io(io::Error),
 }
 
@@ -122,6 +126,12 @@ impl fmt::Display for QueueError {
                 "fila bloqueada por outro processo; se nenhum estiver ativo, remover o ficheiro .lock manualmente",
             ),
             Self::FileTooLarge => f.write_str("ficheiro da fila acima do limite"),
+            Self::DurabilityUncertain(error) => write!(
+                f,
+                "fila substituída, durabilidade incerta: {}; reabrir antes de alterar",
+                error.kind()
+            ),
+            Self::ReopenRequired => f.write_str("reabrir a fila antes de alterar"),
             Self::Io(error) => write!(f, "erro de E/S: {}", error.kind()),
         }
     }
@@ -139,12 +149,15 @@ fn valid_id(value: &str) -> bool {
     validate_reference(crate::SCHEMA_VERSION, value, &"1".repeat(64)).is_ok()
 }
 
-/// Fila ligada a um ficheiro. Cada mutação é gravada antes de ser aplicada em memória.
+/// Fila ligada a um ficheiro. O estado em memória acompanha a substituição do ficheiro.
+/// Se a sincronização posterior falhar, a instância fica bloqueada para novas mutações.
 #[derive(Debug)]
 pub struct Queue {
     path: PathBuf,
     jobs: Vec<Job>,
     next_id: u64,
+    reopen_required: bool,
+    sync_directory: fn(&Path) -> io::Result<()>,
     _lock: LockGuard,
 }
 
@@ -192,6 +205,13 @@ impl Queue {
     /// Abre com bloqueio exclusivo (ou começa vazia se o ficheiro não existir) e marca
     /// `running` como `interrupted`. Em erro, o bloqueio é libertado.
     pub fn open(path: &Path) -> Result<Self, QueueError> {
+        Self::open_with_sync(path, sync_parent)
+    }
+
+    fn open_with_sync(
+        path: &Path,
+        sync_directory: fn(&Path) -> io::Result<()>,
+    ) -> Result<Self, QueueError> {
         let lock = LockGuard::acquire(path)?;
         let jobs = match fs::symlink_metadata(path) {
             Ok(metadata) => {
@@ -201,7 +221,13 @@ impl Queue {
                 if metadata.len() > MAX_FILE_BYTES {
                     return Err(QueueError::FileTooLarge);
                 }
-                parse(&fs::read(path)?)?
+                // O tamanho observado antes da abertura pode estar desatualizado.
+                // Ler apenas até ao limite mais um byte, sem aceitar um prefixo truncado.
+                let mut bytes = Vec::new();
+                fs::File::open(path)?
+                    .take(MAX_FILE_BYTES + 1)
+                    .read_to_end(&mut bytes)?;
+                parse_document(&bytes)?
             }
             Err(error) if error.kind() == io::ErrorKind::NotFound => Vec::new(),
             Err(error) => return Err(error.into()),
@@ -211,6 +237,8 @@ impl Queue {
             path: path.to_owned(),
             jobs,
             next_id,
+            reopen_required: false,
+            sync_directory,
             _lock: lock,
         };
         // Recuperação: o processo anterior terminou sem registar o resultado.
@@ -226,6 +254,8 @@ impl Queue {
         Ok(queue)
     }
 
+    /// Após uma falha pós-rename, descreve os dados visíveis na substituição,
+    /// não uma confirmação de durabilidade após perda de energia.
     pub fn jobs(&self) -> &[Job] {
         &self.jobs
     }
@@ -236,6 +266,7 @@ impl Queue {
 
     /// Submete uma tarefa; a mesma chave e adaptador devolvem a tarefa existente.
     pub fn submit(&mut self, key: &str, adapter_id: &str) -> Result<u64, QueueError> {
+        self.ensure_writable()?;
         if !valid_id(key) {
             return Err(QueueError::InvalidKey);
         }
@@ -266,12 +297,12 @@ impl Queue {
             attempts: 0,
         });
         self.commit(jobs)?;
-        self.next_id += 1;
         Ok(id)
     }
 
     /// Passa a primeira tarefa `queued` (ordem de submissão) a `running`.
     pub fn start_next(&mut self) -> Result<Option<u64>, QueueError> {
+        self.ensure_writable()?;
         let Some(id) = self
             .jobs
             .iter()
@@ -302,6 +333,7 @@ impl Queue {
     }
 
     fn transition(&mut self, id: u64, to: State) -> Result<(), QueueError> {
+        self.ensure_writable()?;
         let index = self
             .jobs
             .iter()
@@ -322,10 +354,24 @@ impl Queue {
         self.commit(jobs)
     }
 
-    /// Grava primeiro; só depois substitui o estado em memória.
+    fn ensure_writable(&self) -> Result<(), QueueError> {
+        if self.reopen_required {
+            return Err(QueueError::ReopenRequired);
+        }
+        Ok(())
+    }
+
+    /// Uma falha antes do rename preserva o estado anterior. Depois do rename,
+    /// os dados novos já são visíveis; uma falha de sync não permite desfazê-los.
     fn commit(&mut self, jobs: Vec<Job>) -> Result<(), QueueError> {
+        self.ensure_writable()?;
         save_atomic(&self.path, &serialize(&jobs))?;
         self.jobs = jobs;
+        self.next_id = self.jobs.last().map_or(1, |job| job.id + 1);
+        if let Err(error) = (self.sync_directory)(&self.path) {
+            self.reopen_required = true;
+            return Err(QueueError::DurabilityUncertain(error));
+        }
         Ok(())
     }
 }
@@ -376,8 +422,15 @@ fn parse(bytes: &[u8]) -> Result<Vec<Job>, QueueError> {
     for (index, row) in lines.enumerate() {
         let line = index + 2;
         let corrupt = || QueueError::Corrupt { line };
-        let fields: Vec<&str> = row.split('\t').collect();
-        let [id, key, adapter_id, state, attempts] = fields[..] else {
+        let mut fields = row.split('\t');
+        let (Some(id), Some(key), Some(adapter_id), Some(state), Some(attempts), None) = (
+            fields.next(),
+            fields.next(),
+            fields.next(),
+            fields.next(),
+            fields.next(),
+            fields.next(),
+        ) else {
             return Err(corrupt());
         };
         let id = parse_number(id, MAX_JOB_ID)
@@ -409,7 +462,7 @@ fn parse(bytes: &[u8]) -> Result<Vec<Job>, QueueError> {
     Ok(jobs)
 }
 
-/// Em Unix, sincroniza o diretório para que o `rename` sobreviva a uma falha de energia.
+/// Em Unix, tenta sincronizar o diretório para tornar durável a substituição.
 /// No Windows a std não abre diretórios para sincronização; o `rename` fica como está.
 fn sync_parent(path: &Path) -> io::Result<()> {
     #[cfg(unix)]
@@ -425,7 +478,8 @@ fn sync_parent(path: &Path) -> io::Result<()> {
     Ok(())
 }
 
-/// Escreve num temporário ao lado do destino, sincroniza e substitui por `rename`.
+/// Sincroniza o temporário e substitui por `rename`. A sincronização posterior
+/// do diretório é responsabilidade do chamador, que distingue as duas fases.
 fn save_atomic(path: &Path, text: &str) -> io::Result<()> {
     path.file_name()
         .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "caminho sem nome"))?;
@@ -445,11 +499,109 @@ fn save_atomic(path: &Path, text: &str) -> io::Result<()> {
         file.write_all(text.as_bytes())?;
         file.sync_all()?;
         drop(file);
-        fs::rename(&temporary, path)?;
-        sync_parent(path)
+        fs::rename(&temporary, path)
     })();
     if result.is_err() {
         let _ = fs::remove_file(&temporary);
     }
     result
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::atomic::{AtomicU64, Ordering};
+
+    struct Fixture(PathBuf);
+
+    impl Fixture {
+        fn new() -> Self {
+            static N: AtomicU64 = AtomicU64::new(0);
+            let path = std::env::temp_dir().join(format!(
+                "biolab-queue-sync-{}-{}",
+                std::process::id(),
+                N.fetch_add(1, Ordering::Relaxed)
+            ));
+            fs::create_dir(&path).unwrap();
+            Self(path)
+        }
+
+        fn file(&self) -> PathBuf {
+            self.0.join("queue.tsv")
+        }
+    }
+
+    impl Drop for Fixture {
+        fn drop(&mut self) {
+            let _ = fs::remove_dir_all(&self.0);
+        }
+    }
+
+    fn fail_sync(_: &Path) -> io::Result<()> {
+        Err(io::Error::other("falha sintética depois de rename"))
+    }
+
+    #[test]
+    fn post_rename_failure_keeps_visible_state_and_blocks_all_mutations() {
+        let fixture = Fixture::new();
+        let path = fixture.file();
+        let mut queue = Queue::open_with_sync(&path, fail_sync).unwrap();
+        assert!(matches!(
+            queue.submit("a", "x"),
+            Err(QueueError::DurabilityUncertain(_))
+        ));
+        let bytes = fs::read(&path).unwrap();
+        let visible = parse_document(&bytes).unwrap();
+        assert_eq!(visible, queue.jobs());
+        assert_eq!(queue.next_id, 2);
+        assert!(matches!(
+            queue.submit("a", "x"),
+            Err(QueueError::ReopenRequired)
+        ));
+        assert!(matches!(
+            queue.submit("b", "x"),
+            Err(QueueError::ReopenRequired)
+        ));
+        assert!(matches!(
+            queue.start_next(),
+            Err(QueueError::ReopenRequired)
+        ));
+        for result in [
+            queue.succeed(1),
+            queue.fail(1),
+            queue.cancel(1),
+            queue.requeue(1),
+        ] {
+            assert!(matches!(result, Err(QueueError::ReopenRequired)));
+        }
+        assert_eq!(fs::read(&path).unwrap(), bytes);
+        assert_eq!(queue.jobs(), visible);
+        assert!(matches!(Queue::open(&path), Err(QueueError::Locked)));
+        drop(queue);
+
+        // Reabrir confirma o estado visível, não a durabilidade histórica.
+        let mut reopened = Queue::open(&path).unwrap();
+        assert_eq!(reopened.submit("a", "x").unwrap(), 1);
+        assert_eq!(reopened.submit("b", "x").unwrap(), 2);
+    }
+
+    #[test]
+    fn post_rename_failure_during_recovery_releases_lock_and_preserves_result() {
+        let fixture = Fixture::new();
+        let path = fixture.file();
+        {
+            let mut queue = Queue::open(&path).unwrap();
+            queue.submit("a", "x").unwrap();
+            assert_eq!(queue.start_next().unwrap(), Some(1));
+        }
+        assert!(matches!(
+            Queue::open_with_sync(&path, fail_sync),
+            Err(QueueError::DurabilityUncertain(_))
+        ));
+        let visible = parse_document(&fs::read(&path).unwrap()).unwrap();
+        assert_eq!(visible[0].state, State::Interrupted);
+        assert_eq!(visible[0].attempts, 1);
+        let reopened = Queue::open(&path).unwrap();
+        assert_eq!(reopened.jobs(), visible);
+    }
 }
