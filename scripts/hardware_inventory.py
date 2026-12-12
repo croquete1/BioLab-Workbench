@@ -48,8 +48,10 @@ def parse_meminfo(text):
     for line in text.split('\n'):
         key, separator, raw = line.partition(':')
         if key not in ('MemTotal', 'MemAvailable'):
-            # Um campo conhecido com separador ou espaços inválidos não é ausência.
-            if re.match(r'[ \t]*(?:MemTotal|MemAvailable)(?=[: \t]|$)', line):
+            # Reconhecer a fronteira do nome antes do delimitador, mesmo quando
+            # este é inválido (por exemplo, '='). Não confundir nomes distintos
+            # do kernel, que podem incluir letras, números, '_' ou parênteses.
+            if re.match(r'[ \t]*(?:MemTotal|MemAvailable)(?=[^A-Za-z0-9_()]|$)', line):
                 raise ValueError('campo de memória malformado')
             continue
         match = re.fullmatch(r'[ \t]+([0-9]{1,20}) kB[ \t]*', raw)

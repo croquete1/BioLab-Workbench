@@ -229,12 +229,35 @@ class HardwareInventoryTests(unittest.TestCase):
                 parse_meminfo('MemTotal: 1024 kB\n' + invalid)
 
     def test_malformed_known_memory_keys_are_not_absence(self):
-        for row in ('MemAvailable : 512 kB', ' MemAvailable: 512 kB',
-                    'MemAvailable 512 kB', 'MemAvailable'):
-            with self.subTest(row=row), self.assertRaises(ValueError):
-                parse_meminfo('MemTotal: 1024 kB\n' + row)
-        self.assertIsNone(parse_meminfo('MemTotal: 1024 kB\nMemAvailableExtra: 1 kB')
-                          ['available_bytes'])
+        for field in ('MemAvailable', 'MemTotal'):
+            for suffix in (' : 512 kB', ' 512 kB', '', '=512 kB', ';512 kB',
+                           ',512 kB', '|512 kB', '/512 kB', ' = 512 kB'):
+                row = field + suffix
+                with self.subTest(row=row), self.assertRaises(ValueError):
+                    parse_meminfo('MemTotal: 1024 kB\n' + row)
+        with self.assertRaises(ValueError):
+            parse_meminfo('MemTotal: 1024 kB\n MemAvailable: 512 kB')
+        for unknown in ('MemAvailableExtra', 'MemAvailable_Extra', 'MemAvailable(extra)',
+                        'MemTotalExtra'):
+            with self.subTest(unknown=unknown):
+                self.assertIsNone(parse_meminfo(f'MemTotal: 1024 kB\n{unknown}: 1 kB')
+                                  ['available_bytes'])
+
+    def test_linux_memory_distinguishes_missing_and_malformed_delimiters(self):
+        for suffix, expected in (
+                ('', {'status': 'partial', 'total_bytes': 1048576, 'available_bytes': None}),
+                ('\nMemAvailable=512 kB', {'status': 'invalid', 'total_bytes': None,
+                                           'available_bytes': None}),
+                ('\nMemAvailable: 0 kB', {'status': 'observed', 'total_bytes': 1048576,
+                                         'available_bytes': 0})):
+            with self.subTest(suffix=suffix), \
+                 patch.object(hw.platform, 'system', return_value='Linux'), \
+                 patch.object(hw, 'read_bounded_ascii', return_value='MemTotal: 1024 kB' + suffix), \
+                 patch.object(hw, 'linux_display_devices', return_value={'status': 'observed', 'devices': []}), \
+                 patch.object(hw.cpu_topology, 'inventory', return_value={}), \
+                 patch.object(hw, 'cpu_inventory', return_value={}), \
+                 patch.object(hw, 'storage_inventory', return_value={}):
+                self.assertEqual(inventory()['memory'], expected)
 
     def test_memory_line_endings_are_not_control_separators(self):
         for separator in ('\v', '\f', '\x1c', '\r', '\x85', '\u2028'):
