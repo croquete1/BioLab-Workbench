@@ -40,18 +40,6 @@ impl Drop for Root {
     }
 }
 
-/// Recolha que deve ser aceite. Em Unix devolve as saídas; no Windows, onde as ligações
-/// físicas não podem ser verificadas, prova que a recolha é recusada e devolve `None`.
-fn collected(workspace: &TaskWorkspace, quota: Quota) -> Option<Vec<Output>> {
-    let result = workspace.collect_outputs(quota);
-    if cfg!(unix) {
-        Some(result.unwrap())
-    } else {
-        assert!(matches!(result, Err(WorkspaceError::LinkCountUnavailable)));
-        None
-    }
-}
-
 fn write(workspace: &TaskWorkspace, relative: &str, bytes: usize) {
     fs::write(workspace.output_path(relative).unwrap(), vec![b'x'; bytes]).unwrap();
 }
@@ -182,11 +170,8 @@ fn collects_outputs_within_quota_in_canonical_order() {
     write(&workspace, "b.txt", 2);
     write(&workspace, "a/c.txt", 3);
     write(&workspace, "a/b/d/e.bin", 0);
-    let Some(outputs) = collected(&workspace, QUOTA) else {
-        return;
-    };
     assert_eq!(
-        outputs,
+        workspace.collect_outputs(QUOTA).unwrap(),
         vec![
             Output {
                 relative: "a/b/d/e.bin".into(),
@@ -391,11 +376,8 @@ fn owner_marker_is_reserved_and_not_an_output() {
         ));
     }
     write(&workspace, "a.txt", 1);
-    let Some(outputs) = collected(&workspace, QUOTA) else {
-        return;
-    };
     assert_eq!(
-        outputs,
+        workspace.collect_outputs(QUOTA).unwrap(),
         vec![Output {
             relative: "a.txt".into(),
             bytes: 1
@@ -413,8 +395,7 @@ fn final_destination_must_be_absent_or_a_regular_file() {
         Err(WorkspaceError::ForbiddenEntry)
     ));
     write(&workspace, "file.txt", 1);
-    // No Windows um destino existente é recusado: pode ser uma ligação física.
-    assert_eq!(workspace.output_path("file.txt").is_ok(), cfg!(unix));
+    assert!(workspace.output_path("file.txt").is_ok());
     // Um intermédio que é ficheiro também é recusado.
     assert!(matches!(
         workspace.output_path("file.txt/x"),
@@ -464,9 +445,7 @@ fn nested_marker_name_is_rejected_and_the_real_marker_is_preserved() {
     ));
     let marker = fs::read(workspace.path().join(OWNER_MARKER)).unwrap();
     fs::remove_file(workspace.path().join("a").join(OWNER_MARKER)).unwrap();
-    if let Some(outputs) = collected(&workspace, QUOTA) {
-        assert_eq!(outputs.len(), 1);
-    }
+    assert_eq!(workspace.collect_outputs(QUOTA).unwrap().len(), 1);
     // A recolha não altera o marcador legítimo, e a limpeza continua possível.
     assert_eq!(
         fs::read(workspace.path().join(OWNER_MARKER)).unwrap(),
@@ -493,9 +472,7 @@ fn marker_counts_as_a_visited_entry() {
         max_entries: 2,
         ..QUOTA
     };
-    if let Some(outputs) = collected(&workspace, enough) {
-        assert_eq!(outputs.len(), 1);
-    }
+    assert_eq!(workspace.collect_outputs(enough).unwrap().len(), 1);
 }
 
 #[cfg(windows)]
@@ -522,7 +499,6 @@ fn junction_root_is_rejected_on_windows() {
     fs::remove_dir(&junction).unwrap();
 }
 
-#[cfg(unix)]
 #[test]
 fn hard_links_are_neither_collected_nor_written_through() {
     let root = Root::new();
@@ -545,7 +521,6 @@ fn hard_links_are_neither_collected_nor_written_through() {
     assert_eq!(root.entries(), 1);
 }
 
-#[cfg(unix)]
 #[test]
 fn hard_linked_marker_is_not_a_confirmed_identity() {
     let root = Root::new();
@@ -592,29 +567,6 @@ fn junction_inside_the_workspace_is_rejected_and_not_followed_on_cleanup() {
     ));
     workspace.finish().unwrap();
     assert_eq!(fs::read(outside.join("keep.txt")).unwrap(), b"keep");
-    assert_eq!(root.entries(), 1);
-}
-
-#[cfg(windows)]
-#[test]
-fn hard_links_are_refused_conservatively_on_windows() {
-    // A std estável não expõe a contagem de ligações no Windows: o destino existente e a
-    // recolha são recusados em vez de aceites sem verificação.
-    let root = Root::new();
-    let outside = root.0.join("outside.txt");
-    fs::write(&outside, b"keep").unwrap();
-    let workspace = TaskWorkspace::create(&root.0, "t").unwrap();
-    fs::hard_link(&outside, workspace.path().join("linked.txt")).unwrap();
-    assert!(matches!(
-        workspace.output_path("linked.txt"),
-        Err(WorkspaceError::ForbiddenEntry)
-    ));
-    assert!(matches!(
-        workspace.collect_outputs(QUOTA),
-        Err(WorkspaceError::LinkCountUnavailable)
-    ));
-    workspace.finish().unwrap();
-    assert_eq!(fs::read(&outside).unwrap(), b"keep");
     assert_eq!(root.entries(), 1);
 }
 
@@ -676,4 +628,39 @@ fn missing_directory_is_reported_and_cleanup_stays_idempotent() {
     // Nada é recriado e `finish` trata a ausência como limpeza concluída.
     assert_eq!(root.entries(), 0);
     workspace.finish().unwrap();
+}
+
+#[test]
+fn single_link_files_are_collected_at_quota_boundaries() {
+    // Ficheiros com uma única ligação física, incluindo zero bytes, no limite exato.
+    let root = Root::new();
+    let workspace = TaskWorkspace::create(&root.0, "t").unwrap();
+    write(&workspace, "empty.txt", 0);
+    write(&workspace, "full.bin", 10);
+    let exact = Quota {
+        max_files: 2,
+        max_total_bytes: 10,
+        max_entries: 3,
+    };
+    assert_eq!(
+        workspace.collect_outputs(exact).unwrap(),
+        vec![
+            Output {
+                relative: "empty.txt".into(),
+                bytes: 0
+            },
+            Output {
+                relative: "full.bin".into(),
+                bytes: 10
+            },
+        ]
+    );
+    let one_byte_short = Quota {
+        max_total_bytes: 9,
+        ..exact
+    };
+    assert!(matches!(
+        workspace.collect_outputs(one_byte_short),
+        Err(WorkspaceError::QuotaExceeded)
+    ));
 }

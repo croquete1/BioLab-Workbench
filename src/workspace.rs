@@ -56,9 +56,6 @@ pub enum WorkspaceError {
     IdentityChanged,
     /// O diretório de trabalho já não existe. `finish` trata isto como limpeza concluída.
     Missing,
-    /// Windows: a std estável não expõe o número de ligações físicas, por isso não é
-    /// possível excluir que uma saída seja o mesmo ficheiro que outro fora do diretório.
-    LinkCountUnavailable,
     Exhausted,
     Io(io::Error),
 }
@@ -79,9 +76,6 @@ impl fmt::Display for WorkspaceError {
             }
             Self::QuotaExceeded => f.write_str("tamanho total das saídas acima da quota"),
             Self::Missing => f.write_str("o diretório de trabalho já não existe"),
-            Self::LinkCountUnavailable => f.write_str(
-                "não é possível verificar ligações físicas nesta plataforma; recolha recusada",
-            ),
             Self::Exhausted => f.write_str("não foi possível criar um diretório exclusivo"),
             Self::Io(error) => write!(f, "erro de sistema de ficheiros: {}", error.kind()),
         }
@@ -159,13 +153,14 @@ fn unique_suffix() -> String {
     format!("{:x}-{:x}-{:x}", std::process::id(), nanos, count)
 }
 
-/// Identidade registada na criação: ficheiro marcador com um token desta instância e, em
-/// Unix, dispositivo/inode do diretório. O token distingue esta instância de diretórios
+/// Identidade registada na criação: ficheiro marcador com um token desta instância e a
+/// identidade do diretório no sistema de ficheiros (Unix: dispositivo/inode; Windows: número
+/// de série do volume/índice do ficheiro, lidos por handle). O token distingue esta instância de diretórios
 /// substitutos acidentais; não é segredo e não resiste a um processo com as mesmas
 /// permissões que o copie (fora do âmbito, ver TOCTOU na documentação).
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct Identity {
-    inode: Option<(u64, u64)>,
+    file_id: (u64, u64),
     token: String,
 }
 
@@ -195,10 +190,12 @@ impl TaskWorkspace {
             match create_private_dir(&path) {
                 Ok(()) => {
                     let token = unique_suffix();
-                    let written =
-                        write_marker(&path, &token).and_then(|_| fs::symlink_metadata(&path));
-                    let metadata = match written {
-                        Ok(metadata) => metadata,
+                    let written = write_marker(&path, &token).and_then(|_| {
+                        let metadata = fs::symlink_metadata(&path)?;
+                        file_id(&path, &metadata)
+                    });
+                    let file_id = match written {
+                        Ok(file_id) => file_id,
                         Err(error) => {
                             // Diretório acabado de criar por nós e ainda sem saídas.
                             let _ = fs::remove_file(path.join(OWNER_MARKER));
@@ -209,10 +206,7 @@ impl TaskWorkspace {
                     return Ok(Self {
                         root,
                         path,
-                        identity: Identity {
-                            inode: inode_of(&metadata),
-                            token,
-                        },
+                        identity: Identity { file_id, token },
                         removed: false,
                     });
                 }
@@ -247,9 +241,8 @@ impl TaskWorkspace {
         }
         path.push(parts[parts.len() - 1]);
         match fs::symlink_metadata(&path) {
-            // No Windows não se verifica o número de ligações físicas: um destino que já
-            // exista pode ser o mesmo ficheiro que outro fora do diretório e é recusado.
-            Ok(metadata) if is_real_file(&metadata) && LINK_COUNT_VERIFIABLE => {}
+            // Um destino existente tem de ser um ficheiro regular com uma única ligação física.
+            Ok(metadata) if is_real_file(&path, &metadata) => {}
             Ok(_) => return Err(WorkspaceError::ForbiddenEntry),
             Err(error) if error.kind() == io::ErrorKind::NotFound => {}
             Err(error) => return Err(error.into()),
@@ -267,11 +260,6 @@ impl TaskWorkspace {
             visited: 0,
         };
         walk.visit(&self.path, "", 0)?;
-        // Todas as outras regras já foram aplicadas; sem contagem de ligações físicas,
-        // nenhuma saída pode ser dada como contida.
-        if !LINK_COUNT_VERIFIABLE && !walk.outputs.is_empty() {
-            return Err(WorkspaceError::LinkCountUnavailable);
-        }
         walk.outputs.sort_by(|a, b| a.relative.cmp(&b.relative));
         Ok(walk.outputs)
     }
@@ -290,14 +278,15 @@ impl TaskWorkspace {
         if !is_real_dir(&metadata) {
             return Err(WorkspaceError::IdentityChanged);
         }
-        if let Some(expected) = self.identity.inode {
-            if inode_of(&metadata) != Some(expected) {
-                return Err(WorkspaceError::IdentityChanged);
-            }
+        // Identidade não observável nunca conta como igual.
+        match file_id(&self.path, &metadata) {
+            Ok(current) if current == self.identity.file_id => {}
+            _ => return Err(WorkspaceError::IdentityChanged),
         }
         let marker = self.path.join(OWNER_MARKER);
         match fs::symlink_metadata(&marker) {
-            Ok(metadata) if is_real_file(&metadata) && metadata.len() <= MAX_MARKER_BYTES => {}
+            Ok(metadata)
+                if is_real_file(&marker, &metadata) && metadata.len() <= MAX_MARKER_BYTES => {}
             _ => return Err(WorkspaceError::IdentityChanged),
         }
         // Ler no máximo um byte além do limite, mesmo que o ficheiro cresça depois da
@@ -399,7 +388,7 @@ impl Walk {
                 }
                 self.visit(&entry.path(), &relative, depth + 1)?;
             } else if kind.is_file() {
-                if !is_real_file(&metadata) {
+                if !is_real_file(&entry.path(), &metadata) {
                     return Err(WorkspaceError::ForbiddenEntry);
                 }
                 if self.outputs.len() >= self.quota.max_files {
@@ -440,42 +429,73 @@ fn is_real_dir(metadata: &fs::Metadata) -> bool {
     metadata.is_dir() && !metadata.file_type().is_symlink() && !is_reparse_point(metadata)
 }
 
-/// Ficheiro regular, sem ligação nem reparse point e, em Unix, com uma única ligação física.
-/// Uma ligação física adicional pode apontar para um ficheiro fora do diretório de trabalho:
-/// recolhê-lo ou escrever nele afetaria esse ficheiro.
-fn is_real_file(metadata: &fs::Metadata) -> bool {
+/// Ficheiro regular, sem ligação simbólica nem reparse point e com uma única ligação física.
+/// Uma ligação física adicional pode ser o mesmo ficheiro que outro fora do diretório de
+/// trabalho: recolhê-lo ou escrever nele afetaria esse ficheiro. Qualquer falha ao observar
+/// conta como recusa.
+fn is_real_file(path: &Path, metadata: &fs::Metadata) -> bool {
     metadata.is_file()
         && !metadata.file_type().is_symlink()
         && !is_reparse_point(metadata)
-        && single_link(metadata)
+        && single_link(path, metadata)
 }
 
-/// Se a plataforma permite confirmar que um ficheiro tem uma única ligação física.
-const LINK_COUNT_VERIFIABLE: bool = cfg!(unix);
-
 #[cfg(unix)]
-fn single_link(metadata: &fs::Metadata) -> bool {
+fn single_link(_: &Path, metadata: &fs::Metadata) -> bool {
     use std::os::unix::fs::MetadataExt;
     metadata.nlink() == 1
 }
 
-/// No Windows a contagem de ligações físicas não está na std estável (`windows_by_handle`)
-/// e o crate proíbe `unsafe`; quem depende disto consulta `LINK_COUNT_VERIFIABLE`.
-#[cfg(not(unix))]
-fn single_link(_: &fs::Metadata) -> bool {
-    true
+/// No Windows a contagem é lida por handle, aberto sem seguir reparse points; o próprio
+/// handle volta a confirmar que não é um reparse point.
+#[cfg(windows)]
+fn single_link(path: &Path, _: &fs::Metadata) -> bool {
+    windows_handle::inspect(path)
+        .is_ok_and(|info| info.number_of_links() == 1 && !windows_handle::is_reparse(&info))
 }
 
 #[cfg(unix)]
-fn inode_of(metadata: &fs::Metadata) -> Option<(u64, u64)> {
+fn file_id(_: &Path, metadata: &fs::Metadata) -> io::Result<(u64, u64)> {
     use std::os::unix::fs::MetadataExt;
-    Some((metadata.dev(), metadata.ino()))
+    Ok((metadata.dev(), metadata.ino()))
 }
 
-/// A std estável não expõe um identificador de ficheiro no Windows; fica só o marcador.
-#[cfg(not(unix))]
-fn inode_of(_: &fs::Metadata) -> Option<(u64, u64)> {
-    None
+#[cfg(windows)]
+fn file_id(path: &Path, _: &fs::Metadata) -> io::Result<(u64, u64)> {
+    let info = windows_handle::inspect(path)?;
+    if windows_handle::is_reparse(&info) {
+        return Err(io::Error::other("reparse point"));
+    }
+    Ok((info.volume_serial_number(), info.file_index()))
+}
+
+/// Leitura por handle com `winapi-util` (sem `unsafe` neste crate): a std estável mantém
+/// `windows_by_handle` instável. Aprovado pelo proprietário na #122.
+#[cfg(windows)]
+mod windows_handle {
+    use std::fs;
+    use std::io;
+    use std::os::windows::fs::OpenOptionsExt;
+    use std::path::Path;
+    use winapi_util::file::{information, Information};
+
+    const FILE_READ_ATTRIBUTES: u32 = 0x0080;
+    const FILE_FLAG_OPEN_REPARSE_POINT: u32 = 0x0020_0000;
+    const FILE_FLAG_BACKUP_SEMANTICS: u32 = 0x0200_0000;
+    const FILE_ATTRIBUTE_REPARSE_POINT: u64 = 0x0400;
+
+    /// Abre só para ler atributos, sem seguir reparse points (também diretórios).
+    pub fn inspect(path: &Path) -> io::Result<Information> {
+        let file = fs::OpenOptions::new()
+            .access_mode(FILE_READ_ATTRIBUTES)
+            .custom_flags(FILE_FLAG_OPEN_REPARSE_POINT | FILE_FLAG_BACKUP_SEMANTICS)
+            .open(path)?;
+        information(&file)
+    }
+
+    pub fn is_reparse(info: &Information) -> bool {
+        info.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0
+    }
 }
 
 #[cfg(unix)]
