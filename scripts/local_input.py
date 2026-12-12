@@ -1,6 +1,7 @@
 """Leitura limitada de streams e ficheiros locais escolhidos pelo operador."""
 import os
 import stat
+import sys
 
 
 def read_bounded(stream, limit):
@@ -18,6 +19,18 @@ def read_bounded(stream, limit):
             break
         data.extend(window[:count])
     return bytes(data)
+
+
+def read_stdin(limit):
+    """Ler stdin binário; indisponibilidade ou stream fechado é falha de transporte."""
+    try:
+        stream = getattr(sys.stdin, 'buffer', None)
+        if stream is None:
+            raise OSError('Entrada binária indisponível.')
+        return read_bounded(stream, limit)
+    except ValueError as error:
+        # Um stream fechado levanta ValueError, não um erro de validação de dados.
+        raise OSError('Falha de leitura.') from error
 
 
 def read_regular_file(path, limit):

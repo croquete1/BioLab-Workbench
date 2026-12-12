@@ -27,7 +27,8 @@ def report_error(message, code):
             write_complete(errors, line)
         else:
             write_complete(binary, line.encode('utf-8'))
-    except (OSError, UnicodeError):
+    except (OSError, ValueError):
+        # Um stream fechado levanta ValueError; UnicodeError é uma subclasse.
         return 1
     return code
 
@@ -41,8 +42,13 @@ def write_inventory_json(inventory):
 def write_output(payload):
     """Publicar bytes completos; uma escrita curta não constitui sucesso."""
     try:
-        write_complete(sys.stdout.buffer, payload)
-    except OSError:
+        # Python pode arrancar sem stdout (por exemplo, sem consola no Windows).
+        # Não recorrer ao stream de texto: o contrato exige bytes UTF-8/LF.
+        binary = getattr(sys.stdout, 'buffer', None)
+        if binary is None:
+            raise OSError('Saída binária indisponível.')
+        write_complete(binary, payload)
+    except (OSError, ValueError):
         return report_error('Falha de escrita.', 1)
     return 0
 

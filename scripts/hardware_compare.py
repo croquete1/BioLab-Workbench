@@ -3,17 +3,16 @@ import argparse
 from html import escape
 import json
 from pathlib import Path
-import sys
 
 if __package__:
     from .cli_exit import exit_cli, report_error, write_output
-    from .local_input import read_bounded, read_regular_file
+    from .local_input import read_regular_file, read_stdin
     from .hardware_summary import (CPU_SOURCE_LABELS, MAX_INPUT, STATUS_LABELS,
                                       reject_constant, show, unique_object, validate_inventory,
                                       validate_summary)
 else:
     from cli_exit import exit_cli, report_error, write_output
-    from local_input import read_bounded, read_regular_file
+    from local_input import read_regular_file, read_stdin
     from hardware_summary import (CPU_SOURCE_LABELS, MAX_INPUT, STATUS_LABELS,
                                   reject_constant, show, unique_object, validate_inventory,
                                       validate_summary)
@@ -278,7 +277,7 @@ def main():
         parser.error('--previous e --current devem ser usados em conjunto')
     try:
         if args.previous is None:
-            output = parse_comparison(read_bounded(sys.stdin.buffer, MAX_ENVELOPE),
+            output = parse_comparison(read_stdin(MAX_ENVELOPE),
                                       output_format=args.format, input_kind=args.input_kind)
         else:
             # Não consultar stdin neste modo; o limite é comum aos dois ficheiros.

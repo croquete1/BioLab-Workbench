@@ -136,7 +136,7 @@ impl fmt::Display for DescriptorError {
 impl std::error::Error for DescriptorError {}
 
 /// Inteiro decimal canónico: só dígitos ASCII, sem sinal, espaços ou zeros à esquerda.
-fn parse_canonical_integer(value: &str, max: u64) -> Option<u64> {
+pub(crate) fn parse_canonical_integer(value: &str, max: u64) -> Option<u64> {
     let bytes = value.as_bytes();
     if bytes.is_empty()
         || bytes.len() > 20
@@ -152,7 +152,7 @@ fn parse_bounded(value: &str, min: u64, max: u64) -> Option<u64> {
     parse_canonical_integer(value, max).filter(|number| *number >= min)
 }
 
-fn parse_version(value: &str) -> Option<Version> {
+pub(crate) fn parse_version(value: &str) -> Option<Version> {
     let mut parts = value.split('.');
     let mut next = || parse_canonical_integer(parts.next()?, MAX_VERSION_COMPONENT);
     let version = Version {

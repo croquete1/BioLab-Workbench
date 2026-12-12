@@ -9,7 +9,6 @@ assistiva, e não certificam acessibilidade.
 """
 import base64
 import hashlib
-import http.client
 import json
 import os
 from pathlib import Path
@@ -33,6 +32,7 @@ WS_GUID = '258EAFA5-E914-47DA-95CA-C5AB0DC85B11'
 STARTUP_S = 20
 CALL_S = 15
 MAX_FRAME = 8 * 1024 * 1024
+MAX_MESSAGE = 16 * 1024 * 1024
 
 KEYS = {
     'Tab': ('Tab', 9, None),
@@ -71,8 +71,10 @@ SCROLL_JS = """(() => {
 
 
 # A deslocação por teclado pode ser animada: esperar até o scrollLeft ficar
-# igual durante 10 frames seguidos (prazo de 3 s) e devolver os frames gastos.
-SETTLE_JS = """new Promise(resolve => {
+# igual durante 10 frames seguidos, com prazo. Devolve o estado explícito:
+# `settled` só é verdadeiro se estabilizou antes do prazo; esgotar o prazo
+# com movimento contínuo dá `settled: false`, que o teste recusa.
+SETTLE_TEMPLATE = """new Promise(resolve => {
   const r = document.querySelector('[tabindex="0"]');
   let last = r.scrollLeft, still = 0, frames = 0;
   const started = performance.now();
@@ -80,35 +82,132 @@ SETTLE_JS = """new Promise(resolve => {
     frames += 1;
     still = r.scrollLeft === last ? still + 1 : 0;
     last = r.scrollLeft;
-    if (still >= 10 || performance.now() - started > 3000) resolve(frames);
+    if (still >= 10) resolve({settled: true, frames});
+    else if (performance.now() - started > %d) resolve({settled: false, frames});
     else requestAnimationFrame(step);
   };
   requestAnimationFrame(step);
 })"""
+SETTLE_MS = 3000
+SETTLE_JS = SETTLE_TEMPLATE % SETTLE_MS
+
+
+def require_settled(result):
+    """Recusa tudo o que não seja estabilização explícita antes do prazo."""
+    if not isinstance(result, dict) or result.get('settled') is not True:
+        raise DevToolsError(f'deslocação não estabilizou dentro do prazo: {result!r}')
+    return result['frames']
 
 
 class DevToolsError(RuntimeError):
     pass
 
 
-class DevTools:
-    """Cliente WebSocket mínimo (RFC 6455) para um alvo DevTools local."""
+def remaining(deadline, clock):
+    """Tempo que falta até ao prazo absoluto; erro se já passou."""
+    left = deadline - clock()
+    if left <= 0:
+        raise DevToolsError('prazo absoluto esgotado')
+    return left
 
-    def __init__(self, ws_url):
+
+def recv_before(sock, deadline, clock, size=65536):
+    """Um `recv` limitado pelo prazo absoluto, não só pelo timeout de cada leitura."""
+    sock.settimeout(remaining(deadline, clock))
+    try:
+        chunk = sock.recv(size)
+    except socket.timeout:
+        raise DevToolsError('prazo absoluto esgotado durante a leitura') from None
+    remaining(deadline, clock)
+    return chunk
+
+
+def http_json(port, path, deadline, clock=time.monotonic):
+    """GET HTTP de descoberta em 127.0.0.1, inteiro dentro do prazo absoluto.
+
+    Exige `Content-Length` (o servidor DevTools envia-o) e lê exatamente esse
+    número de bytes, com o mesmo limite de tamanho das mensagens.
+    """
+    sock = socket.create_connection(('127.0.0.1', port),
+                                    timeout=remaining(deadline, clock))
+    try:
+        sock.sendall(f'GET {path} HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\n'
+                     'Connection: close\r\n\r\n'.encode('ascii'))
+        data = b''
+        while b'\r\n\r\n' not in data:
+            chunk = recv_before(sock, deadline, clock)
+            if not chunk or len(data) > 65536:
+                raise DevToolsError('cabeçalhos HTTP DevTools incompletos')
+            data += chunk
+        head, _, body = data.partition(b'\r\n\r\n')
+        lines = head.decode('latin-1').split('\r\n')
+        if not lines[0].startswith(('HTTP/1.0 200', 'HTTP/1.1 200')):
+            raise DevToolsError(f'resposta HTTP DevTools inválida: {lines[0][:80]!r}')
+        headers = {k.strip().lower(): v.strip()
+                   for k, _, v in (line.partition(':') for line in lines[1:])}
+        length = headers.get('content-length', '')
+        if not length.isdigit() or int(length) > MAX_MESSAGE:
+            raise DevToolsError(f'Content-Length DevTools inválido: {length!r}')
+        while len(body) < int(length):
+            chunk = recv_before(sock, deadline, clock)
+            if not chunk:
+                raise DevToolsError('corpo HTTP DevTools incompleto')
+            body += chunk
+    finally:
+        sock.close()
+    return json.loads(body[:int(length)])
+
+
+class DevTools:
+    """Cliente WebSocket mínimo (RFC 6455) para um alvo DevTools local.
+
+    Cada operação tem um prazo monotónico absoluto, fixado antes do primeiro
+    envio e aplicado a cada leitura (handshake incluído). Uma resposta que só
+    fica completa depois do prazo é recusada, mesmo que já esteja no buffer.
+    O tamanho agregado de uma mensagem fragmentada é limitado antes de ler o
+    fragmento seguinte.
+    """
+
+    def __init__(self, ws_url, timeout=CALL_S, clock=time.monotonic,
+                 max_message=MAX_MESSAGE):
         parts = urlsplit(ws_url)
         # Fail-closed: só alvos de depuração na interface local.
         if parts.scheme != 'ws' or parts.hostname != '127.0.0.1' or not parts.port:
             raise DevToolsError(f'alvo DevTools não local: {ws_url}')
-        self.sock = socket.create_connection(('127.0.0.1', parts.port), timeout=CALL_S)
+        self.timeout, self.clock, self.max_message = timeout, clock, max_message
+        deadline = clock() + timeout
+        sock = socket.create_connection(('127.0.0.1', parts.port),
+                                        timeout=remaining(deadline, clock))
+        try:
+            self._handshake(sock, f'127.0.0.1:{parts.port}', parts.path, deadline)
+        except BaseException:
+            sock.close()
+            raise
+
+    @classmethod
+    def over(cls, sock, path='/x', timeout=CALL_S, clock=time.monotonic,
+             max_message=MAX_MESSAGE):
+        """Handshake sobre um socket já ligado (regressões com `socketpair`)."""
+        self = cls.__new__(cls)
+        self.timeout, self.clock, self.max_message = timeout, clock, max_message
+        try:
+            self._handshake(sock, '127.0.0.1:1', path, clock() + timeout)
+        except BaseException:
+            sock.close()
+            raise
+        return self
+
+    def _handshake(self, sock, host, path, deadline):
+        self.sock = sock
         key = base64.b64encode(os.urandom(16)).decode('ascii')
-        self.sock.sendall((
-            f'GET {parts.path} HTTP/1.1\r\nHost: 127.0.0.1:{parts.port}\r\n'
+        sock.sendall((
+            f'GET {path} HTTP/1.1\r\nHost: {host}\r\n'
             'Upgrade: websocket\r\nConnection: Upgrade\r\n'
             f'Sec-WebSocket-Key: {key}\r\nSec-WebSocket-Version: 13\r\n\r\n'
         ).encode('ascii'))
         head = b''
         while b'\r\n\r\n' not in head:
-            chunk = self.sock.recv(4096)
+            chunk = recv_before(sock, deadline, self.clock, 4096)
             if not chunk or len(head) > 65536:
                 raise DevToolsError('handshake WebSocket incompleto')
             head += chunk
@@ -130,9 +229,9 @@ class DevTools:
         except OSError:
             pass
 
-    def _read(self, size):
+    def _read(self, size, deadline):
         while len(self.buffer) < size:
-            chunk = self.sock.recv(65536)
+            chunk = recv_before(self.sock, deadline, self.clock)
             if not chunk:
                 raise DevToolsError('ligação DevTools fechada')
             self.buffer += chunk
@@ -152,43 +251,50 @@ class DevTools:
         masked = bytes(b ^ mask[i % 4] for i, b in enumerate(payload))
         self.sock.sendall(header + mask + masked)
 
-    def _message(self):
-        parts = []
+    def _message(self, deadline):
+        parts, total = [], 0
         while True:
-            first, second = self._read(2)
+            first, second = self._read(2, deadline)
             opcode, size = first & 0x0F, second & 0x7F
             if second & 0x80:
                 raise DevToolsError('o servidor não pode mascarar frames')
             if size == 126:
-                size = struct.unpack('!H', self._read(2))[0]
+                size = struct.unpack('!H', self._read(2, deadline))[0]
             elif size == 127:
-                size = struct.unpack('!Q', self._read(8))[0]
+                size = struct.unpack('!Q', self._read(8, deadline))[0]
             if size > MAX_FRAME:
                 raise DevToolsError('frame DevTools acima do limite')
-            payload = self._read(size)
+            data_frame = opcode in (0x1, 0x0)
+            # Limite agregado verificado antes de ler/acumular o fragmento.
+            if data_frame and total + size > self.max_message:
+                raise DevToolsError('mensagem DevTools acima do limite agregado')
+            payload = self._read(size, deadline)
             if opcode == 0x8:
                 raise DevToolsError('o browser fechou a ligação')
             if opcode == 0x9:
                 self._send(0xA, payload)
                 continue
-            if opcode in (0x1, 0x0):
+            if data_frame:
                 parts.append(payload)
+                total += size
                 if first & 0x80:
                     return json.loads(b''.join(parts).decode('utf-8'))
 
     def call(self, method, **params):
         self.next_id += 1
         ident = self.next_id
+        # Prazo absoluto fixado antes do envio e válido até à receção completa.
+        deadline = self.clock() + self.timeout
         self._send(0x1, json.dumps({'id': ident, 'method': method,
                                     'params': params}).encode('utf-8'))
-        deadline = time.monotonic() + CALL_S
-        while time.monotonic() < deadline:
-            message = self._message()
+        while True:
+            message = self._message(deadline)
+            # Recusa uma resposta completada depois do prazo, mesmo já em buffer.
+            remaining(deadline, self.clock)
             if message.get('id') == ident:
                 if 'error' in message:
                     raise DevToolsError(f'{method}: {message["error"]}')
                 return message.get('result', {})
-        raise DevToolsError(f'{method}: sem resposta em {CALL_S} s')
 
     def evaluate(self, expression, await_promise=False):
         result = self.call('Runtime.evaluate', expression=expression,
@@ -212,11 +318,17 @@ class DevTools:
         return self.evaluate(FOCUS_JS)
 
 
+# Marca o documento atual antes de navegar; o documento novo não a tem.
+STALE_MARK_JS = "window.__biolabPrevious = %s; true"
+STALE_CHECK_JS = "window.__biolabPrevious === undefined"
+
+
 class Browser:
     """Browser headless com perfil temporário e porta de depuração efémera."""
 
     def __init__(self, directory):
         self.profile = Path(directory) / 'perfil'
+        self.page = None
         self.process = subprocess.Popen(
             [browser_path(), '--headless', '--disable-gpu', '--no-first-run',
              '--no-default-browser-check', '--disable-extensions',
@@ -245,41 +357,48 @@ class Browser:
         raise DevToolsError('DevToolsActivePort não apareceu')
 
     def version(self):
-        connection = http.client.HTTPConnection('127.0.0.1', self.port, timeout=CALL_S)
-        try:
-            connection.request('GET', '/json/version')
-            return json.loads(connection.getresponse().read(MAX_FRAME)).get('Browser')
-        finally:
-            connection.close()
+        return http_json(self.port, '/json/version', time.monotonic() + CALL_S).get('Browser')
 
     def _page_target(self):
+        # Um único prazo absoluto cobre todas as consultas de descoberta.
         deadline = time.monotonic() + STARTUP_S
-        while time.monotonic() < deadline:
-            connection = http.client.HTTPConnection('127.0.0.1', self.port, timeout=CALL_S)
-            try:
-                connection.request('GET', '/json/list')
-                targets = json.loads(connection.getresponse().read(MAX_FRAME))
-            finally:
-                connection.close()
-            for target in targets:
+        while True:
+            for target in http_json(self.port, '/json/list', deadline):
                 if target.get('type') == 'page' and target.get('webSocketDebuggerUrl'):
                     return target['webSocketDebuggerUrl']
-            time.sleep(0.1)
-        raise DevToolsError('nenhum separador DevTools disponível')
+            time.sleep(min(0.1, remaining(deadline, time.monotonic)))
 
-    def open(self, page, width, height=812):
+    def open(self, page, width, height=812, startup_s=STARTUP_S):
+        """Navega e só devolve quando o documento ativo é o desta navegação.
+
+        Identidade da navegação, não só do URL: o `loaderId` devolvido por
+        `Page.navigate` tem de ser o do frame principal, e a marca deixada no
+        documento anterior tem de ter desaparecido. Assim, reabrir o mesmo URL
+        nunca aceita o documento anterior. `errorText` é sempre um erro.
+        """
         tools = self.page
         tools.call('Emulation.setDeviceMetricsOverride', width=width, height=height,
                    deviceScaleFactor=1, mobile=False)
         # Em headless a janela não tem foco do sistema; sem isto o foco não é aplicado.
         tools.call('Emulation.setFocusEmulationEnabled', enabled=True)
         tools.call('Page.enable')
-        tools.call('Page.navigate', url=Path(page).resolve().as_uri())
-        deadline = time.monotonic() + STARTUP_S
-        while tools.evaluate('location.protocol') != 'file:':
-            if time.monotonic() > deadline:
-                raise DevToolsError('navegação não terminou')
+        url = Path(page).resolve().as_uri()
+        tools.evaluate(STALE_MARK_JS % json.dumps(os.urandom(8).hex()))
+        navigation = tools.call('Page.navigate', url=url)
+        if navigation.get('errorText'):
+            raise DevToolsError(f'Page.navigate: {navigation["errorText"]}')
+        loader = navigation.get('loaderId')
+        if not loader:
+            raise DevToolsError('Page.navigate sem loaderId: navegação nova não identificada')
+        deadline = time.monotonic() + startup_s
+        while True:
+            frame = tools.call('Page.getFrameTree')['frameTree']['frame']
+            if frame.get('loaderId') == loader and frame.get('url') == url:
+                break
+            remaining(deadline, time.monotonic)
             time.sleep(0.05)
+        if tools.evaluate(STALE_CHECK_JS) is not True:
+            raise DevToolsError('o documento ativo ainda é o anterior')
         tools.evaluate(READY_JS, await_promise=True)
         return tools
 
@@ -287,13 +406,14 @@ class Browser:
         page = getattr(self, 'page', None)
         if page is not None:
             page.close()
-        if self.process.poll() is None:
-            self.process.terminate()
+        process = getattr(self, 'process', None)
+        if process is not None and process.poll() is None:
+            process.terminate()
             try:
-                self.process.wait(timeout=10)
+                process.wait(timeout=10)
             except subprocess.TimeoutExpired:
-                self.process.kill()
-                self.process.wait(timeout=10)
+                process.kill()
+                process.wait(timeout=10)
 
 
 def generate(module, *args, payload=b''):
@@ -342,8 +462,80 @@ def pages(directory):
     return result
 
 
+class FakeClock:
+    """Relógio simulado: só avança quando o transporte simulado o manda."""
+
+    def __init__(self):
+        self.now = 0.0
+
+    def __call__(self):
+        return self.now
+
+
+class FakeSocket:
+    """Transporte simulado, sem rede: entrega fragmentos com atrasos no relógio.
+
+    `script` é uma lista de (atraso em s, bytes). Um atraso maior do que o
+    timeout em vigor comporta-se como `socket.timeout`. A resposta ao handshake
+    é calculada a partir da chave enviada pelo cliente.
+    """
+
+    def __init__(self, clock, script, handshake_delay=0.0, send_delay=0.0, status='101'):
+        self.clock, self.script = clock, list(script)
+        self.handshake_delay, self.send_delay, self.status = handshake_delay, send_delay, status
+        self.sent, self.timeout, self.closed, self.handshaken = b'', None, False, False
+
+    def settimeout(self, value):
+        self.timeout = value
+
+    def sendall(self, data):
+        if self.handshaken:
+            self.clock.now += self.send_delay
+        self.sent += data
+
+    def _deliver(self, delay, data):
+        if self.timeout is not None and delay > self.timeout:
+            self.clock.now += self.timeout
+            raise socket.timeout('simulado')
+        self.clock.now += delay
+        return data
+
+    def recv(self, size):
+        if not self.handshaken:
+            self.handshaken = True
+            key = self.sent.split(b'Sec-WebSocket-Key: ')[1].split(b'\r\n')[0]
+            accept = base64.b64encode(hashlib.sha1(key + WS_GUID.encode('ascii')).digest())
+            return self._deliver(self.handshake_delay, (
+                f'HTTP/1.1 {self.status} Switching Protocols\r\n'.encode('ascii')
+                + b'Upgrade: websocket\r\nSec-WebSocket-Accept: ' + accept + b'\r\n\r\n'))
+        if not self.script:
+            return b''
+        delay, data = self.script.pop(0)
+        return self._deliver(delay, data)
+
+    def close(self):
+        self.closed = True
+
+
+def frame(payload, final=True, opcode=0x1):
+    """Frame de servidor (sem máscara)."""
+    first = (0x80 if final else 0) | opcode
+    size = len(payload)
+    if size < 126:
+        return bytes([first, size]) + payload
+    return bytes([first, 126]) + struct.pack('!H', size) + payload
+
+
+def fragments(message, count):
+    data = json.dumps(message).encode('utf-8')
+    step = -(-len(data) // count)
+    chunks = [data[i:i + step] for i in range(0, len(data), step)]
+    return [frame(chunk, final=index == len(chunks) - 1, opcode=0x1 if index == 0 else 0x0)
+            for index, chunk in enumerate(chunks)]
+
+
 class DevToolsClientTests(unittest.TestCase):
-    """Fronteira do cliente, sem browser: só alvos ws:// em 127.0.0.1."""
+    """Fronteira e prazos do cliente, sem browser nem rede (transporte simulado)."""
 
     def test_non_local_targets_are_refused_before_connecting(self):
         for url in ('ws://example.org:9222/devtools/page/x', 'wss://127.0.0.1:9222/x',
@@ -352,6 +544,145 @@ class DevToolsClientTests(unittest.TestCase):
             with self.subTest(url=url):
                 with self.assertRaises(DevToolsError):
                     DevTools(url)
+
+    def client(self, script, **options):
+        clock = FakeClock()
+        sock = FakeSocket(clock, script, **{k: options.pop(k) for k in
+                                           ('handshake_delay', 'send_delay', 'status')
+                                           if k in options})
+        return DevTools.over(sock, clock=clock, **options), sock, clock
+
+    def test_fragmented_reply_past_absolute_deadline_is_refused(self):
+        # RED da revisão: 3 fragmentos, 6 s cada, aceite aos 18 s com CALL_S = 15.
+        reply = {'id': 1, 'result': {'ok': True}}
+        tools, _, clock = self.client([(6.0, chunk) for chunk in fragments(reply, 3)])
+        with self.assertRaises(DevToolsError):
+            tools.call('Teste.metodo')
+        self.assertLessEqual(clock.now, CALL_S)
+
+    def test_fragmented_reply_within_deadline_is_accepted(self):
+        reply = {'id': 1, 'result': {'ok': True}}
+        tools, _, _ = self.client([(1.0, chunk) for chunk in fragments(reply, 3)])
+        self.assertEqual(tools.call('Teste.metodo'), {'ok': True})
+
+    def test_buffered_reply_completed_after_deadline_is_refused(self):
+        # As duas respostas chegam juntas na primeira chamada; a segunda chamada
+        # só termina o envio depois do prazo e não pode aceitar o que está no buffer.
+        data = frame(b'{"id": 1, "result": {}}') + frame(b'{"id": 2, "result": {}}')
+        tools, sock, _ = self.client([(0.1, data)])
+        self.assertEqual(tools.call('Teste.um'), {})
+        sock.send_delay = CALL_S + 1
+        with self.assertRaises(DevToolsError):
+            tools.call('Teste.dois')
+
+    def test_unrelated_events_do_not_extend_the_deadline(self):
+        events = [(5.0, frame(json.dumps({'method': 'Evento.x'}).encode('utf-8')))
+                  for _ in range(4)]
+        tools, _, clock = self.client(events + [(0.1, frame(b'{"id": 1, "result": {}}'))])
+        with self.assertRaises(DevToolsError):
+            tools.call('Teste.metodo')
+        self.assertLessEqual(clock.now, CALL_S)
+
+    def test_aggregate_message_limit_is_checked_before_reading_fragment(self):
+        reply = {'id': 1, 'result': {'x': 'y' * 1100}}
+        chunks = fragments(reply, 3)
+        tools, sock, _ = self.client([(0.0, chunk) for chunk in chunks], max_message=800)
+        with self.assertRaises(DevToolsError) as caught:
+            tools.call('Teste.metodo')
+        self.assertIn('agregado', str(caught.exception))
+        # Só o cabeçalho do terceiro fragmento foi lido: o payload ficou por consumir.
+        header = 4 if chunks[2][1] == 126 else 2
+        self.assertEqual(tools.buffer, chunks[2][header:])
+        tools, _, _ = self.client([(0.0, chunk) for chunk in fragments(reply, 3)],
+                                  max_message=2000)
+        self.assertEqual(tools.call('Teste.metodo'), reply['result'])
+
+    def test_slow_handshake_is_bounded_and_socket_closed(self):
+        clock = FakeClock()
+        sock = FakeSocket(clock, [], handshake_delay=CALL_S + 5)
+        with self.assertRaises(DevToolsError):
+            DevTools.over(sock, clock=clock)
+        self.assertTrue(sock.closed)
+        self.assertLessEqual(clock.now, CALL_S)
+
+    def test_refused_handshake_closes_socket(self):
+        clock = FakeClock()
+        sock = FakeSocket(clock, [], status='403')
+        with self.assertRaises(DevToolsError):
+            DevTools.over(sock, clock=clock)
+        self.assertTrue(sock.closed)
+
+    def test_settle_requires_explicit_success(self):
+        self.assertEqual(require_settled({'settled': True, 'frames': 12}), 12)
+        # Prazo esgotado com movimento contínuo, ou o formato antigo (só frames).
+        for result in ({'settled': False, 'frames': 180}, 180, None, {'frames': 3}):
+            with self.subTest(result=result):
+                with self.assertRaises(DevToolsError):
+                    require_settled(result)
+
+
+class FakeTools:
+    """Página DevTools simulada para `Browser.open`, sem browser."""
+
+    def __init__(self, navigate, frames, stale_gone=True):
+        self.navigate, self.frames, self.stale_gone = navigate, list(frames), stale_gone
+        self.calls = []
+
+    def call(self, method, **params):
+        self.calls.append(method)
+        if method == 'Page.navigate':
+            return self.navigate(params['url'])
+        if method == 'Page.getFrameTree':
+            frame = self.frames.pop(0) if len(self.frames) > 1 else self.frames[0]
+            return {'frameTree': {'frame': frame}}
+        return {}
+
+    def evaluate(self, expression, await_promise=False):
+        self.calls.append(expression[:24])
+        if expression == STALE_CHECK_JS:
+            return self.stale_gone
+        return True
+
+
+class NavigationIdentityTests(unittest.TestCase):
+    """`Browser.open` nunca aceita o documento anterior como alvo."""
+
+    def open(self, tools, startup_s=STARTUP_S):
+        browser = Browser.__new__(Browser)
+        browser.page = tools
+        return browser.open('pagina.html', 375, startup_s=startup_s)
+
+    def url(self):
+        return Path('pagina.html').resolve().as_uri()
+
+    def test_navigate_error_text_is_refused(self):
+        # RED da revisão: errorText com o documento anterior ainda em `file:`.
+        tools = FakeTools(lambda url: {'frameId': 'F', 'loaderId': 'L2',
+                                       'errorText': 'net::ERR_FILE_NOT_FOUND'},
+                          [{'loaderId': 'L1', 'url': self.url()}])
+        with self.assertRaises(DevToolsError):
+            self.open(tools)
+        self.assertNotIn('Page.getFrameTree', tools.calls)
+
+    def test_same_url_reopen_waits_for_new_loader(self):
+        url = self.url()
+        tools = FakeTools(lambda u: {'frameId': 'F', 'loaderId': 'L2'},
+                          [{'loaderId': 'L1', 'url': url}])
+        with self.assertRaises(DevToolsError):
+            self.open(tools, startup_s=0.2)
+        tools = FakeTools(lambda u: {'frameId': 'F', 'loaderId': 'L2'},
+                          [{'loaderId': 'L1', 'url': url}, {'loaderId': 'L2', 'url': url}])
+        self.assertIs(self.open(tools), tools)
+
+    def test_missing_loader_or_stale_document_is_refused(self):
+        url = self.url()
+        tools = FakeTools(lambda u: {'frameId': 'F'}, [{'loaderId': 'L1', 'url': url}])
+        with self.assertRaises(DevToolsError):
+            self.open(tools)
+        tools = FakeTools(lambda u: {'frameId': 'F', 'loaderId': 'L2'},
+                          [{'loaderId': 'L2', 'url': url}], stale_gone=False)
+        with self.assertRaises(DevToolsError):
+            self.open(tools)
 
 
 TAB_ORDER = {
@@ -376,16 +707,13 @@ class KeyboardTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.directory = tempfile.TemporaryDirectory(prefix='biolab-kbd-')
+        cls.addClassCleanup(cls.directory.cleanup)
         cls.pages = pages(cls.directory.name)
         cls.browser = Browser(cls.directory.name)
+        cls.addClassCleanup(cls.browser.close)
         log('KEYBOARD_BROWSER', browser=cls.browser.version(), python=platform.python_version(),
             pages={name: hashlib.sha256(path.read_bytes()).hexdigest()
                    for name, path in cls.pages.items()})
-
-    @classmethod
-    def tearDownClass(cls):
-        cls.browser.close()
-        cls.directory.cleanup()
 
     def tabs(self, tools, count, shift=False):
         sequence = []
@@ -468,7 +796,7 @@ class KeyboardTests(unittest.TestCase):
                     for _ in range(5):
                         tools.press('ArrowRight')
                     immediate = tools.evaluate(SCROLL_JS)['scrollLeft']
-                    frames = tools.evaluate(SETTLE_JS, await_promise=True)
+                    frames = require_settled(tools.evaluate(SETTLE_JS, await_promise=True))
                     after = tools.evaluate(SCROLL_JS)
                     self.assertIs(after['focused'], True)
                     self.assertGreater(after['scrollLeft'], 0)
@@ -476,6 +804,24 @@ class KeyboardTests(unittest.TestCase):
                     self.assertLessEqual(after['documentWidth'], after['layoutWidth'])
                     log('KEYBOARD_SCROLL', page=name, trial=trial, before=before, after=after,
                         immediate_scroll_left=immediate, settle_frames=frames)
+
+    def test_continuous_motion_until_deadline_is_not_settled(self):
+        # Regressão sintética no mesmo browser: a região move-se em todos os frames,
+        # por isso a espera tem de terminar no prazo com `settled: false`.
+        path = Path(self.directory.name) / 'movimento.html'
+        path.write_text(
+            '<!doctype html><meta charset="utf-8"><div tabindex="0" style="width:100px;'
+            'overflow-x:scroll"><div style="width:100000px;height:10px"></div></div>'
+            '<script>const r=document.querySelector("[tabindex]");'
+            'const s=()=>{r.scrollLeft+=1;requestAnimationFrame(s)};'
+            'requestAnimationFrame(s);</script>', encoding='utf-8')
+        tools = self.browser.open(path, 375)
+        result = tools.evaluate(SETTLE_TEMPLATE % 300, await_promise=True)
+        self.assertIs(result['settled'], False)
+        self.assertGreater(result['frames'], 10)
+        with self.assertRaises(DevToolsError):
+            require_settled(result)
+        log('KEYBOARD_SETTLE_NEGATIVE', frames=result['frames'])
 
 
 if __name__ == '__main__' and sys.argv[1:] == ['--explorar']:

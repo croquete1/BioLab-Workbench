@@ -97,8 +97,12 @@ Fronteiras do teste:
 - Usa só a biblioteca padrão de Python.
 - A depuração remota usa uma porta efémera, só em `127.0.0.1`. O cliente recusa alvos que não sejam `ws://127.0.0.1:porta`.
 - O perfil é temporário e o browser é terminado no fim.
-- Todas as esperas têm prazo.
-- Não há rede externa.
+- Todas as esperas têm prazo. Cada chamada DevTools tem um prazo monotónico absoluto, fixado antes do envio e aplicado a cada leitura, incluindo o handshake WebSocket e o HTTP de descoberta. Uma resposta completada depois do prazo é recusada, mesmo que já esteja no buffer. O tamanho agregado de uma mensagem fragmentada é limitado antes de ler o fragmento seguinte.
+- A navegação só é aceite quando o `loaderId` devolvido por `Page.navigate` é o do frame principal e a marca deixada no documento anterior desapareceu. Assim, reabrir o mesmo URL nunca aceita o documento anterior. `errorText` é sempre um erro.
+- A espera pela deslocação devolve um estado explícito. Esgotar o prazo com movimento contínuo dá `settled: false`, e o teste recusa-o.
+- O cliente DevTools só fala com `127.0.0.1`, e as páginas são locais (`file:`). Isto **não prova ausência de tráfego de rede**: o próprio browser pode fazer pedidos de fundo. Numa execução local num contentor com proxy de saída, o Chromium tentou ligar-se a serviços da Google, e o proxy recusou. O teste não alega isolamento de rede, que não foi testado.
+- Regressões sem browser nem rede (transporte e relógio simulados): resposta fragmentada fora do prazo (o caso RED da revisão: 3 × 6 s com prazo de 15 s), resposta em buffer completada depois do prazo, eventos alheios que não prolongam o prazo, limite agregado, handshake lento ou recusado com socket fechado, `errorText`, reabertura do mesmo URL com `loaderId` antigo, documento anterior ainda ativo e estabilização sem sucesso explícito. No mesmo browser do CI, uma página sintética com movimento contínuo tem de terminar com `settled: false`.
+- Os recursos são libertados com `addClassCleanup` logo depois de adquiridos. O socket é fechado se o handshake falhar.
 
 Verificações:
 - **Ordem de Tab** nas quatro páginas, incluindo a saída do documento (`BODY`) e o regresso ao atalho, e **Shift+Tab** na ordem inversa.
@@ -109,7 +113,7 @@ Verificações:
 
 Primeira execução local: Windows 11 Pro 10.0.26300, Microsoft Edge 158.0.4370.61 headless, Python 3.15.3, base `81cc9b5`. Resultado: 6 testes OK e 15/15 ensaios de deslocação PASS.
 
-**Observação:** em todos os 15 ensaios, o `scrollLeft` lido imediatamente depois das setas era 0, e chegou a 200 depois de 19–20 frames. A deslocação por teclado é animada neste browser. Isto é compatível com a hipótese de temporização registada para os negativos manuais, mas não a demonstra: esses negativos mantêm a classificação que a revisão lhes atribuiu, e o teste mede só depois de o `scrollLeft` estabilizar (10 frames iguais, prazo de 3 s).
+**Observação:** em todos os 15 ensaios, o `scrollLeft` lido imediatamente depois das setas era 0, e chegou a 200 depois de 19–20 frames. A deslocação por teclado é animada neste browser. Isto é compatível com a hipótese de temporização registada para os negativos manuais, mas não a demonstra: esses negativos mantêm a classificação que a revisão lhes atribuiu, e o teste mede só depois de o `scrollLeft` estabilizar (10 frames iguais, prazo de 3 s, com sucesso explícito exigido desde 2026-12-12).
 
 CI no HEAD `c11fd28` (run 48402489710): Linux com Chrome 158.0.8127.88 e Windows com Chrome 158.0.8127.89, 6 testes OK em cada SO e 30 linhas `KEYBOARD_SCROLL` no total (15 por SO). A primeira execução no CI mostrou que a volta ao início depois do último elemento difere entre browsers: o Chrome salta diretamente para o atalho, enquanto o Edge para antes em `BODY`. O teste aceita os dois comportamentos e exige que não haja armadilha de foco. Firefox, outros motores e tecnologia assistiva ficam NOT_RUN. F06.3 permanece aberta.
 
@@ -120,3 +124,29 @@ A1, A2 e comparação de inventários: os 11 destinos de secção recebem `tabin
 Reprodução isolada em Chromium 144.0.7559.96/Linux, viewport 320×640, fragmento com estrutura equivalente à original: Tab/Tab/Enter mudou a âncora mas deixou o foco sem ID; com tabindex=-1 o foco passou a comparacao. A árvore de acessibilidade expôs Estado de leitura antes e Estado de leitura — RAM depois. Prova adicional em memória confirmou três ativações programáticas sucessivas com destino e foco coincidentes. Não equivale a teste integral das páginas; a abertura file:// está bloqueada pela política do ambiente local.
 
 No CI existente, cópias descartáveis das três páginas recebem instrumentação de teste que ativa as ligações internas e confronta destino/foco/fragmento, preservando as provas de abertura original, linhas, reflow e integridade ZIP. Não são acrescentados scripts aos documentos produzidos. Os resultados só são confirmados no CI do SHA exato. Não constitui prova com leitor de ecrã, teclado físico, certificação de acessibilidade ou ciência; F06.3 aberta.
+
+## Prova com eventos de teclado sintetizados em browser real — Windows, 2026-12-09
+
+Eventos de teclado sintetizados pelo automatizador num browser real; não é um teclado físico nem uma ativação programática no DOM. Páginas geradas a partir do checkout, sem alterações e sem instrumentação no HTML. A **evidência da main** (SHA `5569ba1eacf13127ac29d8bfa05bbd3004272daa`) cobre `painel.html` (A1), o relatório A2 HTML da fixture e a comparação de inventários HTML (fixture do teste de browser; SHA-256 da página `e5d65f2a649dd9052c792d02d202a79d08a85838f915ecf22699e1bd2ea85bad`). Separadamente, há **evidência de uma candidata**: o relatório com descritor gerado a partir da #113 no HEAD `1c3c652dce2bf450142b33d2f78f6ef7ba2b867b`. Esse HEAD ainda aceitava um descritor `null` (corrigido depois na #113), por isso essas linhas provam só a apresentação e a navegação da secção, não o contrato da candidata, e não são evidência da main.
+
+Ambiente: Windows 11 Pro 10.0.26300, browser embutido da aplicação Claude (Chromium 156.0.8078.129), páginas servidas por `python -I -m http.server` ligado a 127.0.0.1 num diretório temporário, que foi removido no fim. O foco foi lido por um ouvinte `focusin` ou por leitura de `document.activeElement`, ambos injetados depois do carregamento, sem alterar o documento gerado. Evidência reportada pelo autor: a revisão não reproduziu a sessão Windows.
+
+| Página / verificação | Esperado | Observado | Resultado |
+|---|---|---|---|
+| A2: ordem de Tab | atalho → 4 ligações de navegação → região da tabela → rodapé → reinício | `#conteudo`, `#referencias`, `#comparacao`, `#inventario`, `#limites`, região "Tabela de diferenças", rodapé `#conteudo`, reinício | PASS |
+| A2: Shift+Tab | ordem inversa, sem armadilha de foco | inversa exata ao longo de 7 passos, incluindo a passagem pela interface do browser | PASS |
+| A2: Enter no atalho | foco em `main#conteudo`; o Tab seguinte vai para o próximo elemento focável | `MAIN#conteudo`; Tab seguinte na região da tabela | PASS |
+| A2: Enter na ligação Comparação | foco em `section#comparacao`, no topo da janela | `SECTION#comparacao`, top 0 | PASS |
+| A2 a 375×812: tabela deslocável | a região recebe foco, as setas deslocam-na e a página não transborda | região focada; `scrollLeft` 0 → 200 com 5× seta direita; `scrollWidth` 704 > 325; sem transbordo do documento (2 ensaios) | PASS |
+| A1: ordem de Tab | atalho → 5 ligações → `summary` → rodapé → reinício | conforme esperado | PASS |
+| A1: `details` | Espaço e Enter alternam o estado, com o foco mantido no `summary` | aberto → fechado (Espaço) → aberto (Enter); foco em SUMMARY | PASS |
+| Comparação: ordem de Tab | atalho → 2 ligações → região da tabela → rodapé → reinício | `#conteudo`, `#comparacao`, `#limites`, região "Tabela de comparação de inventários", rodapé, reinício | PASS |
+| Comparação: Enter em Limitações e Shift+Tab | foco em `section#limites`; o recuo vai para a região da tabela | `SECTION#limites`; recuo para a região | PASS |
+| Comparação a 375×812, **sem** condição de prontidão: tabela deslocável | região focada, setas deslocam, sem transbordo | 8 ensaios com teclas enviadas logo após o carregamento: 6 com `scrollLeft` 200 e 2 com `scrollLeft` 0 (focada nos dois). Os 2 negativos foram os primeiros e não se reproduziram nos 3 ensaios seguintes sem prontidão. Causa não determinada | INCONCLUSIVO |
+| Comparação a 375×812, **com** condição de prontidão objetiva: tabela deslocável | antes das teclas: `readyState` `complete` e dois `requestAnimationFrame`; registar largura, scroll e foco antes e depois | 5/5 ensaios. Antes: viewport 375, `scrollWidth` 768, `clientWidth` 325, `scrollLeft` 0, foco em BODY. Depois de 4× Tab e 5× seta direita: região focada, `scrollLeft` 200, sem transbordo | PASS |
+| Candidata #113 (`1c3c652`): ordem de Tab | ligação Adaptador entre Inventário e Limitações | `#inventario`, `#adaptador`, `#limites` | PASS (candidata) |
+| Candidata #113 (`1c3c652`): Enter em Adaptador | foco em `section#adaptador`, título "Adaptador declarado" | conforme esperado, top 0 | PASS (candidata) |
+
+Totais da main: 10 PASS e 1 INCONCLUSIVO. Candidata: 2 PASS, que não contam para a main. Nenhum resultado negativo foi convertido por hipótese de causa: a linha INCONCLUSIVO mantém-se até haver uma explicação demonstrada ou verificação num teclado físico.
+
+Limitações: só Windows e um motor Chromium; Linux, Firefox e outros motores NOT_RUN. Sem leitor de ecrã nem outra tecnologia assistiva, por isso anúncios, nomes acessíveis falados e modo de navegação virtual continuam por avaliar e nenhum leitor de ecrã é dado como validado. Revisão própria, não independente. F06.3 permanece aberta.
