@@ -120,7 +120,13 @@ fn is_windows_reserved(name: &str) -> bool {
 /// Valida um caminho de saída relativo, separado por `/`, e devolve os componentes.
 pub fn parse_output_path(relative: &str) -> Result<Vec<&str>, WorkspaceError> {
     let parts: Vec<&str> = relative.split('/').collect();
-    if parts.is_empty() || parts.len() > MAX_DEPTH || !parts.iter().all(|part| valid_name(part)) {
+    // O nome do marcador de dono é reservado em qualquer componente.
+    if parts.is_empty()
+        || parts.len() > MAX_DEPTH
+        || !parts
+            .iter()
+            .all(|part| valid_name(part) && *part != OWNER_MARKER)
+    {
         return Err(WorkspaceError::InvalidOutputPath);
     }
     Ok(parts)
@@ -161,8 +167,9 @@ impl TaskWorkspace {
         if !valid_task_id(task_id) {
             return Err(WorkspaceError::InvalidTaskId);
         }
+        // Mesma semântica de diretório real usada em todos os outros caminhos.
         let metadata = fs::symlink_metadata(root).map_err(|_| WorkspaceError::InvalidRoot)?;
-        if !metadata.is_dir() || metadata.file_type().is_symlink() {
+        if !is_real_dir(&metadata) {
             return Err(WorkspaceError::InvalidRoot);
         }
         let root = fs::canonicalize(root).map_err(|_| WorkspaceError::InvalidRoot)?;
@@ -210,9 +217,6 @@ impl TaskWorkspace {
     /// verificações são por caminho: não protegem contra substituição concorrente.
     pub fn output_path(&self, relative: &str) -> Result<PathBuf, WorkspaceError> {
         let parts = parse_output_path(relative)?;
-        if parts.contains(&OWNER_MARKER) {
-            return Err(WorkspaceError::InvalidOutputPath);
-        }
         self.verify_identity()?;
         let mut path = self.path.clone();
         for directory in &parts[..parts.len() - 1] {
@@ -336,11 +340,12 @@ impl Walk {
             } else {
                 format!("{prefix}/{name}")
             };
-            // O marcador de dono já foi verificado; não é uma saída.
+            // O marcador de dono na raiz já foi verificado e não é saída (conta como entrada
+            // visitada). Noutro nível o nome é reservado e a entrada é recusada.
             if prefix.is_empty() && name == OWNER_MARKER {
                 continue;
             }
-            if !valid_name(name) {
+            if !valid_name(name) || name == OWNER_MARKER {
                 return Err(WorkspaceError::ForbiddenEntry);
             }
             // symlink_metadata não segue ligações; junções Windows também não são diretórios aqui.

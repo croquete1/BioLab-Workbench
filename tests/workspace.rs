@@ -363,7 +363,12 @@ fn missing_or_altered_marker_means_uncertain_identity_and_nothing_is_deleted() {
 fn owner_marker_is_reserved_and_not_an_output() {
     let root = Root::new();
     let workspace = TaskWorkspace::create(&root.0, "t").unwrap();
-    for path in [OWNER_MARKER, "a/_biolab-owner"] {
+    for path in [OWNER_MARKER, "a/_biolab-owner", "_biolab-owner/x"] {
+        // O contrato público e o uso concreto rejeitam o nome reservado da mesma forma.
+        assert!(matches!(
+            parse_output_path(path),
+            Err(WorkspaceError::InvalidOutputPath)
+        ));
         assert!(matches!(
             workspace.output_path(path),
             Err(WorkspaceError::InvalidOutputPath)
@@ -424,4 +429,71 @@ fn replaced_by_file_is_not_deleted() {
         Err(WorkspaceError::IdentityChanged)
     ));
     assert_eq!(fs::read(&path).unwrap(), b"keep");
+}
+
+#[test]
+fn nested_marker_name_is_rejected_and_the_real_marker_is_preserved() {
+    let root = Root::new();
+    let workspace = TaskWorkspace::create(&root.0, "t").unwrap();
+    write(&workspace, "a/ok.txt", 1);
+    // Criado fora da API: o nome reservado num subdiretório não é saída válida.
+    fs::write(workspace.path().join("a").join(OWNER_MARKER), b"x").unwrap();
+    assert!(matches!(
+        workspace.collect_outputs(QUOTA),
+        Err(WorkspaceError::ForbiddenEntry)
+    ));
+    let marker = fs::read(workspace.path().join(OWNER_MARKER)).unwrap();
+    fs::remove_file(workspace.path().join("a").join(OWNER_MARKER)).unwrap();
+    assert_eq!(workspace.collect_outputs(QUOTA).unwrap().len(), 1);
+    // A recolha não altera o marcador legítimo, e a limpeza continua possível.
+    assert_eq!(
+        fs::read(workspace.path().join(OWNER_MARKER)).unwrap(),
+        marker
+    );
+    workspace.finish().unwrap();
+}
+
+#[test]
+fn marker_counts_as_a_visited_entry() {
+    let root = Root::new();
+    let workspace = TaskWorkspace::create(&root.0, "t").unwrap();
+    write(&workspace, "a.txt", 1);
+    let tight = Quota {
+        max_entries: 1,
+        ..QUOTA
+    };
+    // Marcador + uma saída = 2 entradas visitadas.
+    assert!(matches!(
+        workspace.collect_outputs(tight),
+        Err(WorkspaceError::TooManyEntries)
+    ));
+    let enough = Quota {
+        max_entries: 2,
+        ..QUOTA
+    };
+    assert_eq!(workspace.collect_outputs(enough).unwrap().len(), 1);
+}
+
+#[cfg(windows)]
+#[test]
+fn junction_root_is_rejected_on_windows() {
+    // Fixture descartável: junção criada com mklink /J (não exige privilégios elevados).
+    let root = Root::new();
+    let real = root.0.join("real");
+    fs::create_dir(&real).unwrap();
+    let junction = root.0.join("junction");
+    let status = std::process::Command::new("cmd")
+        .args(["/C", "mklink", "/J"])
+        .arg(&junction)
+        .arg(&real)
+        .stdout(std::process::Stdio::null())
+        .status()
+        .unwrap();
+    assert!(status.success(), "mklink /J falhou");
+    assert!(matches!(
+        TaskWorkspace::create(&junction, "t"),
+        Err(WorkspaceError::InvalidRoot)
+    ));
+    assert_eq!(fs::read_dir(&real).unwrap().count(), 0);
+    fs::remove_dir(&junction).unwrap();
 }
