@@ -2,13 +2,12 @@
 import argparse
 import json
 from pathlib import Path
-import sys
 
 if __package__:
     from .cli_exit import exit_cli, report_error, write_output
     from .hardware_summary import (MAX_INPUT, reject_constant, render_summary, summarize,
                                    unique_object, validate_summary)
-    from .local_input import read_bounded, read_regular_file
+    from .local_input import read_regular_file, read_stdin
     from .metadata_html import render_report
     from .metadata_package import build_package
     from .panel_contract import validate_adapter, validate_comparison, validate_references
@@ -16,7 +15,7 @@ else:
     from cli_exit import exit_cli, report_error, write_output
     from hardware_summary import (MAX_INPUT, reject_constant, render_summary, summarize,
                                    unique_object, validate_summary)
-    from local_input import read_bounded, read_regular_file
+    from local_input import read_regular_file, read_stdin
     from metadata_html import render_report
     from metadata_package import build_package
     from panel_contract import validate_adapter, validate_comparison, validate_references
@@ -119,7 +118,7 @@ def main():
     try:
         # A opção explícita seleciona o transporte, nunca os dados recebidos.
         payload = (read_regular_file(args.input, MAX_INPUT) if args.input is not None
-                   else read_bounded(sys.stdin.buffer, MAX_INPUT))
+                   else read_stdin(MAX_INPUT))
         if len(payload) > MAX_INPUT:
             raise ValueError('Relatório demasiado extenso.')
         inventory = (read_regular_file(args.inventory, MAX_INPUT - len(payload))

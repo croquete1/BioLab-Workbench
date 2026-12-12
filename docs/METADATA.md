@@ -166,7 +166,7 @@ A prova integral Rust/Python usa também o modo ZIP e compara os membros com as 
 
 A saída inclui `schema_version`, as duas descrições validadas, `inventory_summary` com o texto do consumidor existente, e os indicadores `content_verified`, `review_verified` e `compute_capabilities_verified` sempre falsos. Preserva ordem das listas, digests, ausência explícita, unidades e estados desconhecidos. Campos não consumidos do inventário, como nomes de dispositivo, não são republicados. As referências canónicas são incluídas; não usar identificadores que revelem informação privada.
 
-JSON e HTML determinísticos para a mesma entrada, UTF-8, chaves ordenadas; código 2 e stdout vazio para entrada inválida, código 1 para falha operacional de leitura/escrita, código 0 após flush. A escrita interrompida pode deixar bytes parciais. Não é verificação criptográfica de conteúdo, avaliação de hardware, autorização, contrato de adaptador executável ou prova científica.
+JSON e HTML determinísticos para a mesma entrada, UTF-8, chaves ordenadas; código 2 e stdout vazio para entrada inválida, código 1 para falha operacional de leitura/escrita (incluindo stdin ausente, fechado ou sem buffer binário; sem fallback textual), código 0 após flush. O leitor comum aplica o mesmo limite em stdin; EOF confirmado com conteúdo inválido continua a devolver 2. O modo `--input` não requer stdin, e as regressões comparam os bytes JSON/HTML/ZIP nos dois transportes. A escrita interrompida pode deixar bytes parciais. Não é verificação criptográfica de conteúdo, avaliação de hardware, autorização, contrato de adaptador executável ou prova científica.
 
 ## Validação
 
