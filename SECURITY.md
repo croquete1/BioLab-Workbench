@@ -36,7 +36,7 @@ Procedimento do mantenedor, sem prazos prometidos:
 4. **Comunicar:** informar quem reportou e, quando aplicável, os afetados; corrigir publicamente afirmações ou critérios incorretos no [estado](docs/STATUS.md) e no roadmap, sem apagar o histórico.
 5. **Aprender:** registar a lição reutilizável em [ENGINEERING.md](docs/ENGINEERING.md#registo-de-aprendizagem) e reavaliar os gates afetados. Nunca reduzir controlos para encerrar um incidente.
 
-O uso permitido e as limitações (AGENTS.md e, depois da #114, `docs/USO.md`) definem o âmbito a partir do qual se avalia o uso indevido. Este procedimento acrescenta passos de resposta; não substitui nem relaxa os gates de segurança, a revisão independente ou a aprovação humana já exigidos em AGENTS.md.
+O [uso permitido e as limitações](docs/USO.md) definem o âmbito a partir do qual se avalia o uso indevido. Este procedimento acrescenta passos de resposta; não substitui nem relaxa os gates de segurança, a revisão independente ou a aprovação humana já exigidos em AGENTS.md.
 
 ## Limites
 Esta política define o processo proposto. O canal privado do GitHub estava ativo na consulta reportada de 2026-12-09 (ver acima), sem garantia de disponibilidade permanente; não existe uma equipa de resposta dedicada, prazos garantidos nem auditoria de segurança do projeto. Não estabelece autorização para execução científica, divulgação de resultados ou testes fora do âmbito aprovado.
