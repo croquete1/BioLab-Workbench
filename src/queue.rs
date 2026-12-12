@@ -6,7 +6,6 @@
 //! explícita. Não executa nada: não há executor, processos nem adaptadores aqui.
 
 use crate::validate_reference;
-use std::collections::HashSet;
 use std::fmt;
 use std::fs;
 use std::io::{self, Read, Write};
@@ -367,11 +366,11 @@ pub fn parse_document(bytes: &[u8]) -> Result<Vec<Job>, QueueError> {
 
 fn parse(bytes: &[u8]) -> Result<Vec<Job>, QueueError> {
     let text = std::str::from_utf8(bytes).map_err(|_| QueueError::Corrupt { line: 0 })?;
-    // O escritor termina todas as linhas com LF. Uma última linha sem LF
-    // pode ser um prefixo de um registo interrompido, mesmo se os campos forem válidos.
+    // A gravação termina sempre em `\n`; sem ele, a última linha pode estar truncada
+    // e ainda parecer válida (por exemplo, `12` tentativas lidas como `1`).
     if !text.ends_with('\n') {
         return Err(QueueError::Corrupt {
-            line: text.bytes().filter(|&byte| byte == b'\n').count() + 1,
+            line: text.split('\n').count(),
         });
     }
     let mut lines = text.split_terminator('\n');
@@ -379,9 +378,7 @@ fn parse(bytes: &[u8]) -> Result<Vec<Job>, QueueError> {
         return Err(QueueError::Corrupt { line: 1 });
     }
     let mut jobs: Vec<Job> = Vec::new();
-    // Identidades emprestadas da entrada: uma passagem, sem copiar as chaves
-    // nem voltar a percorrer todas as tarefas por cada registo.
-    let mut keys = HashSet::new();
+    let mut keys = std::collections::HashSet::new();
     for (index, row) in lines.enumerate() {
         let line = index + 2;
         let corrupt = || QueueError::Corrupt { line };
@@ -425,6 +422,22 @@ fn parse(bytes: &[u8]) -> Result<Vec<Job>, QueueError> {
     Ok(jobs)
 }
 
+/// Em Unix, sincroniza o diretório para que o `rename` sobreviva a uma falha de energia.
+/// No Windows a std não abre diretórios para sincronização; o `rename` fica como está.
+fn sync_parent(path: &Path) -> io::Result<()> {
+    #[cfg(unix)]
+    {
+        let parent = match path.parent() {
+            Some(parent) if !parent.as_os_str().is_empty() => parent,
+            _ => Path::new("."),
+        };
+        fs::File::open(parent)?.sync_all()?;
+    }
+    #[cfg(not(unix))]
+    let _ = path;
+    Ok(())
+}
+
 /// Escreve num temporário ao lado do destino, sincroniza e substitui por `rename`.
 fn save_atomic(path: &Path, text: &str) -> io::Result<()> {
     path.file_name()
@@ -445,7 +458,8 @@ fn save_atomic(path: &Path, text: &str) -> io::Result<()> {
         file.write_all(text.as_bytes())?;
         file.sync_all()?;
         drop(file);
-        fs::rename(&temporary, path)
+        fs::rename(&temporary, path)?;
+        sync_parent(path)
     })();
     if result.is_err() {
         let _ = fs::remove_file(&temporary);
