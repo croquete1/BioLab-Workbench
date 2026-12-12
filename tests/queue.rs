@@ -1,0 +1,448 @@
+//! Testes da fila persistente (F02.2): estados, idempotência, gravação atómica e recuperação.
+//! Identificadores sintéticos; nenhuma tarefa é executada.
+
+use biolab_core::queue::{Queue, QueueError, State, HEADER};
+use std::fs;
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicU64, Ordering};
+
+struct Dir(PathBuf);
+
+impl Dir {
+    fn new() -> Self {
+        static N: AtomicU64 = AtomicU64::new(0);
+        let path = std::env::temp_dir().join(format!(
+            "biolab-queue-test-{}-{}",
+            std::process::id(),
+            N.fetch_add(1, Ordering::Relaxed)
+        ));
+        fs::create_dir(&path).unwrap();
+        Self(path)
+    }
+    fn file(&self) -> PathBuf {
+        self.0.join("queue.tsv")
+    }
+}
+
+impl Drop for Dir {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.0);
+    }
+}
+
+#[test]
+fn submit_is_idempotent_by_key_and_rejects_conflicts() {
+    let dir = Dir::new();
+    let mut queue = Queue::open(&dir.file()).unwrap();
+    let a = queue.submit("job-a", "fixture-adapter").unwrap();
+    assert_eq!(queue.submit("job-a", "fixture-adapter").unwrap(), a);
+    assert!(matches!(
+        queue.submit("job-a", "other-adapter"),
+        Err(QueueError::KeyConflict)
+    ));
+    let b = queue.submit("job-b", "fixture-adapter").unwrap();
+    assert_eq!((a, b), (1, 2));
+    assert_eq!(queue.jobs().len(), 2);
+    for key in ["", "Job", "../x", "a b"] {
+        assert!(matches!(
+            queue.submit(key, "fixture-adapter"),
+            Err(QueueError::InvalidKey)
+        ));
+    }
+    assert!(matches!(
+        queue.submit("job-c", "Bad"),
+        Err(QueueError::InvalidAdapter)
+    ));
+}
+
+#[test]
+fn lifecycle_follows_the_closed_transition_table() {
+    let dir = Dir::new();
+    let mut queue = Queue::open(&dir.file()).unwrap();
+    let a = queue.submit("a", "x").unwrap();
+    let b = queue.submit("b", "x").unwrap();
+    let c = queue.submit("c", "x").unwrap();
+    assert!(matches!(
+        queue.succeed(a),
+        Err(QueueError::InvalidTransition {
+            from: State::Queued,
+            to: State::Succeeded
+        })
+    ));
+    assert_eq!(queue.start_next().unwrap(), Some(a));
+    assert_eq!(queue.get(a).unwrap().attempts, 1);
+    queue.succeed(a).unwrap();
+    assert_eq!(queue.start_next().unwrap(), Some(b));
+    queue.fail(b).unwrap();
+    queue.cancel(c).unwrap();
+    assert_eq!(queue.start_next().unwrap(), None);
+    // Estados terminais não mudam.
+    for id in [a, b, c] {
+        assert!(queue.get(id).unwrap().state.is_terminal());
+        for attempt in [
+            queue.cancel(id),
+            queue.requeue(id),
+            queue.succeed(id),
+            queue.fail(id),
+        ] {
+            assert!(matches!(attempt, Err(QueueError::InvalidTransition { .. })));
+        }
+    }
+    assert!(matches!(queue.cancel(99), Err(QueueError::UnknownJob)));
+}
+
+#[test]
+fn state_survives_reopen_and_running_becomes_interrupted() {
+    let dir = Dir::new();
+    {
+        let mut queue = Queue::open(&dir.file()).unwrap();
+        queue.submit("done", "x").unwrap();
+        queue.submit("crash", "x").unwrap();
+        queue.submit("waiting", "x").unwrap();
+        let done = queue.start_next().unwrap().unwrap();
+        queue.succeed(done).unwrap();
+        queue.start_next().unwrap();
+        // Processo termina aqui sem registar o resultado de "crash".
+    }
+    let mut queue = Queue::open(&dir.file()).unwrap();
+    let states: Vec<_> = queue
+        .jobs()
+        .iter()
+        .map(|job| (job.key.as_str(), job.state, job.attempts))
+        .collect();
+    assert_eq!(
+        states,
+        vec![
+            ("done", State::Succeeded, 1),
+            ("crash", State::Interrupted, 1),
+            ("waiting", State::Queued, 0),
+        ]
+    );
+    // A recuperação ficou gravada; uma interrupção nunca é concluída automaticamente.
+    assert!(fs::read_to_string(dir.file())
+        .unwrap()
+        .contains("\tinterrupted\t1\n"));
+    assert!(matches!(
+        queue.succeed(2),
+        Err(QueueError::InvalidTransition { .. })
+    ));
+    queue.requeue(2).unwrap();
+    assert_eq!(queue.start_next().unwrap(), Some(2));
+    assert_eq!(queue.get(2).unwrap().attempts, 2);
+    // Ids continuam a crescer depois de reabrir.
+    assert_eq!(queue.submit("new", "x").unwrap(), 4);
+    // Idempotência também após reabrir.
+    assert_eq!(queue.submit("done", "x").unwrap(), 1);
+}
+
+#[test]
+fn failed_save_leaves_memory_and_disk_unchanged() {
+    let dir = Dir::new();
+    let mut queue = Queue::open(&dir.file()).unwrap();
+    queue.submit("a", "x").unwrap();
+    let before = fs::read(dir.file()).unwrap();
+    // Um diretório no lugar do temporário faz a gravação falhar.
+    let temporary = format!("{}.tmp-{}", dir.file().display(), std::process::id());
+    fs::create_dir(&temporary).unwrap();
+    fs::write(PathBuf::from(&temporary).join("x"), b"x").unwrap();
+    assert!(matches!(queue.submit("b", "x"), Err(QueueError::Io(_))));
+    assert!(matches!(queue.start_next(), Err(QueueError::Io(_))));
+    assert_eq!(queue.jobs().len(), 1);
+    assert_eq!(queue.get(1).unwrap().state, State::Queued);
+    assert_eq!(fs::read(dir.file()).unwrap(), before);
+    fs::remove_dir_all(&temporary).unwrap();
+    assert_eq!(queue.submit("b", "x").unwrap(), 2);
+}
+
+#[test]
+fn stale_temporary_from_interrupted_save_is_replaced() {
+    let dir = Dir::new();
+    let temporary = format!("{}.tmp-{}", dir.file().display(), std::process::id());
+    fs::write(&temporary, b"partial").unwrap();
+    let mut queue = Queue::open(&dir.file()).unwrap();
+    queue.submit("a", "x").unwrap();
+    assert!(!PathBuf::from(&temporary).exists());
+    drop(queue);
+    assert_eq!(Queue::open(&dir.file()).unwrap().jobs().len(), 1);
+}
+
+#[test]
+fn corrupt_files_are_rejected_fail_closed() {
+    let cases: Vec<(&str, String)> = vec![
+        ("header", "biolab-queue\t2\n".into()),
+        ("empty", String::new()),
+        ("fields", format!("{HEADER}\n1\ta\tx\tqueued\n")),
+        ("state", format!("{HEADER}\n1\ta\tx\tpaused\t0\n")),
+        ("id zero", format!("{HEADER}\n0\ta\tx\tqueued\t0\n")),
+        (
+            "id order",
+            format!("{HEADER}\n2\ta\tx\tqueued\t0\n1\tb\tx\tqueued\t0\n"),
+        ),
+        (
+            "dup key",
+            format!("{HEADER}\n1\ta\tx\tqueued\t0\n2\ta\tx\tqueued\t0\n"),
+        ),
+        ("bad key", format!("{HEADER}\n1\tA\tx\tqueued\t0\n")),
+        ("attempts", format!("{HEADER}\n1\ta\tx\tsucceeded\t0\n")),
+        ("leading zero", format!("{HEADER}\n01\ta\tx\tqueued\t0\n")),
+        ("crlf", format!("{HEADER}\r\n1\ta\tx\tqueued\t0\r\n")),
+        ("utf8", "\u{ff}".into()),
+        // Sem `\n` final a última linha pode estar truncada: `12` tentativas lidas como `1`.
+        ("truncated header", HEADER.into()),
+        ("truncated row", format!("{HEADER}\n1\ta\tx\tfailed\t1")),
+    ];
+    for (name, content) in cases {
+        let dir = Dir::new();
+        fs::write(dir.file(), content.as_bytes()).unwrap();
+        let result = Queue::open(&dir.file());
+        assert!(matches!(result, Err(QueueError::Corrupt { .. })), "{name}");
+        // O ficheiro inválido nunca é reescrito.
+        assert_eq!(fs::read(dir.file()).unwrap(), content.as_bytes(), "{name}");
+    }
+    let dir = Dir::new();
+    fs::create_dir(dir.file()).unwrap();
+    assert!(matches!(
+        Queue::open(&dir.file()),
+        Err(QueueError::Corrupt { .. })
+    ));
+}
+
+#[test]
+fn queued_after_requeue_and_cancelled_records_are_valid() {
+    let dir = Dir::new();
+    fs::write(
+        dir.file(),
+        format!("{HEADER}\n1\ta\tx\tqueued\t2\n3\tb\tx\tcancelled\t0\n"),
+    )
+    .unwrap();
+    let mut queue = Queue::open(&dir.file()).unwrap();
+    assert_eq!(queue.submit("c", "x").unwrap(), 4);
+}
+
+#[test]
+fn retry_limit_preserves_interrupted_state_and_allows_later_jobs() {
+    let dir = Dir::new();
+    fs::write(
+        dir.file(),
+        format!("{HEADER}\n1\ta\tx\tinterrupted\t999\n2\tb\tx\tqueued\t0\n"),
+    )
+    .unwrap();
+    {
+        let mut queue = Queue::open(&dir.file()).unwrap();
+        queue.requeue(1).unwrap();
+        assert_eq!(queue.start_next().unwrap(), Some(1));
+        assert_eq!(queue.get(1).unwrap().attempts, 1_000);
+        // Simular interrupção na última tentativa, sem executar tarefas.
+    }
+    let mut queue = Queue::open(&dir.file()).unwrap();
+    assert_eq!(queue.get(1).unwrap().state, State::Interrupted);
+    let before = fs::read(dir.file()).unwrap();
+    let jobs = queue.jobs().to_vec();
+    assert!(matches!(queue.requeue(1), Err(QueueError::TooManyAttempts)));
+    assert_eq!(queue.jobs(), jobs);
+    assert_eq!(fs::read(dir.file()).unwrap(), before);
+    // A tarefa esgotada fica interrompida, não bloqueia a tarefa seguinte.
+    assert_eq!(queue.submit("a", "x").unwrap(), 1);
+    assert_eq!(queue.start_next().unwrap(), Some(2));
+    queue.cancel(1).unwrap();
+    queue.succeed(2).unwrap();
+    drop(queue);
+    let queue = Queue::open(&dir.file()).unwrap();
+    assert_eq!(queue.get(1).unwrap().state, State::Cancelled);
+    assert_eq!(queue.get(1).unwrap().attempts, 1_000);
+    assert_eq!(queue.get(2).unwrap().state, State::Succeeded);
+}
+
+#[test]
+fn legacy_exhausted_queued_job_remains_readable_and_explicitly_cancellable() {
+    let dir = Dir::new();
+    let content = format!("{HEADER}\n1\ta\tx\tqueued\t1000\n2\tb\tx\tqueued\t0\n");
+    fs::write(dir.file(), &content).unwrap();
+    let mut queue = Queue::open(&dir.file()).unwrap();
+    let jobs = queue.jobs().to_vec();
+    // Não saltar a primeira tarefa nem alterar o seu estado implicitamente.
+    assert!(matches!(
+        queue.start_next(),
+        Err(QueueError::TooManyAttempts)
+    ));
+    assert_eq!(queue.jobs(), jobs);
+    assert_eq!(fs::read(dir.file()).unwrap(), content.as_bytes());
+    queue.cancel(1).unwrap();
+    assert_eq!(queue.start_next().unwrap(), Some(2));
+    assert_eq!(queue.get(1).unwrap().attempts, 1_000);
+}
+
+fn lock_path(dir: &Dir) -> PathBuf {
+    dir.0.join("queue.tsv.lock")
+}
+
+#[test]
+fn second_open_is_refused_while_the_queue_is_held() {
+    let dir = Dir::new();
+    let mut first = Queue::open(&dir.file()).unwrap();
+    first.submit("a", "x").unwrap();
+    assert!(lock_path(&dir).exists());
+    assert!(matches!(Queue::open(&dir.file()), Err(QueueError::Locked)));
+    // A recusa não altera o ficheiro nem o bloqueio do dono.
+    first.submit("b", "x").unwrap();
+    drop(first);
+    assert!(!lock_path(&dir).exists());
+    assert_eq!(Queue::open(&dir.file()).unwrap().jobs().len(), 2);
+}
+
+#[test]
+fn stale_lock_fails_closed_until_removed_manually() {
+    let dir = Dir::new();
+    {
+        let mut queue = Queue::open(&dir.file()).unwrap();
+        queue.submit("a", "x").unwrap();
+    }
+    // Simula uma sessão que terminou sem libertar o bloqueio.
+    fs::write(lock_path(&dir), b"12345\n").unwrap();
+    let error = Queue::open(&dir.file()).unwrap_err();
+    assert!(matches!(error, QueueError::Locked));
+    assert!(error.to_string().contains(".lock"));
+    assert_eq!(fs::read(lock_path(&dir)).unwrap(), b"12345\n");
+    fs::remove_file(lock_path(&dir)).unwrap();
+    assert_eq!(Queue::open(&dir.file()).unwrap().jobs().len(), 1);
+}
+
+#[test]
+fn lock_is_released_when_open_fails() {
+    let dir = Dir::new();
+    fs::write(dir.file(), b"invalid").unwrap();
+    assert!(matches!(
+        Queue::open(&dir.file()),
+        Err(QueueError::Corrupt { .. })
+    ));
+    assert!(!lock_path(&dir).exists());
+}
+
+#[test]
+fn concurrent_opens_admit_exactly_one_owner() {
+    let dir = Dir::new();
+    let path = dir.file();
+    let barrier = std::sync::Barrier::new(8);
+    let owners = std::thread::scope(|scope| {
+        let handles: Vec<_> = (0..8)
+            .map(|_| {
+                scope.spawn(|| {
+                    barrier.wait();
+                    let result = Queue::open(&path);
+                    let owned = result.is_ok();
+                    // Manter o bloqueio até todos terem tentado.
+                    barrier.wait();
+                    owned
+                })
+            })
+            .collect();
+        handles
+            .into_iter()
+            .map(|handle| handle.join().unwrap())
+            .filter(|owned| *owned)
+            .count()
+    });
+    assert_eq!(owners, 1);
+}
+
+#[test]
+fn id_range_is_bounded_and_the_queue_stays_reopenable() {
+    use biolab_core::queue::MAX_JOB_ID;
+    // Regressão: com o id máximo anterior, submeter transbordava `next_id` (pânico em debug)
+    // e gravava um id que a leitura rejeitava, deixando a fila impossível de reabrir.
+    let dir = Dir::new();
+    fs::write(
+        dir.file(),
+        format!("{HEADER}\n{}\ta\tx\tqueued\t0\n", MAX_JOB_ID - 1),
+    )
+    .unwrap();
+    let mut queue = Queue::open(&dir.file()).unwrap();
+    assert_eq!(queue.submit("b", "x").unwrap(), MAX_JOB_ID);
+    assert!(matches!(queue.submit("c", "x"), Err(QueueError::Full)));
+    // A idempotência continua a funcionar com o intervalo esgotado.
+    assert_eq!(queue.submit("b", "x").unwrap(), MAX_JOB_ID);
+    drop(queue);
+    assert_eq!(Queue::open(&dir.file()).unwrap().jobs().len(), 2);
+
+    let dir = Dir::new();
+    let content = format!("{HEADER}\n{}\ta\tx\tqueued\t0\n", MAX_JOB_ID + 1);
+    fs::write(dir.file(), &content).unwrap();
+    assert!(matches!(
+        Queue::open(&dir.file()),
+        Err(QueueError::Corrupt { line: 2 })
+    ));
+}
+
+#[test]
+fn incomplete_final_line_is_rejected_without_recovery_or_rewrite() {
+    for (content, line) in [
+        (HEADER.to_owned(), 1),
+        (format!("{HEADER}\n1\ta\tx\tqueued\t0"), 2),
+        (
+            format!("{HEADER}\n1\ta\tx\trunning\t1\n2\tb\tx\tqueued\t0"),
+            3,
+        ),
+    ] {
+        let dir = Dir::new();
+        fs::write(dir.file(), &content).unwrap();
+        assert!(matches!(
+            biolab_core::queue::parse_document(content.as_bytes()),
+            Err(QueueError::Corrupt { line: actual }) if actual == line
+        ));
+        assert!(matches!(
+            Queue::open(&dir.file()),
+            Err(QueueError::Corrupt { line: actual }) if actual == line
+        ));
+        assert_eq!(fs::read(dir.file()).unwrap(), content.as_bytes());
+        assert!(!lock_path(&dir).exists());
+    }
+}
+
+#[test]
+fn maximum_queue_and_late_duplicate_preserve_order_and_validation() {
+    use biolab_core::queue::{parse_document, MAX_JOBS};
+    use std::fmt::Write;
+    let mut content = format!("{HEADER}\n");
+    for id in 1..=MAX_JOBS {
+        writeln!(content, "{id}\tjob-{id}\tx\tqueued\t0").unwrap();
+    }
+    let jobs = parse_document(content.as_bytes()).unwrap();
+    assert_eq!(jobs.len(), MAX_JOBS);
+    assert_eq!(jobs[0].id, 1);
+    assert_eq!(jobs[MAX_JOBS - 1].id, MAX_JOBS as u64);
+    let last = format!("{MAX_JOBS}\tjob-{MAX_JOBS}\tx\tqueued\t0\n");
+    let duplicate = content.strip_suffix(&last).unwrap().to_owned()
+        + &format!("{MAX_JOBS}\tjob-1\tx\tqueued\t0\n");
+    assert!(matches!(
+        parse_document(duplicate.as_bytes()),
+        Err(QueueError::Corrupt { line }) if line == MAX_JOBS + 1
+    ));
+    writeln!(content, "{}\textra\tx\tqueued\t0", MAX_JOBS + 1).unwrap();
+    assert!(matches!(
+        parse_document(content.as_bytes()),
+        Err(QueueError::Corrupt { line }) if line == MAX_JOBS + 2
+    ));
+}
+
+#[test]
+fn extra_fields_and_oversized_files_are_rejected() {
+    use biolab_core::queue::{parse_document, MAX_FILE_BYTES};
+    let content = format!("{HEADER}\n1\ta\tx\tqueued\t0{}\n", "\t".repeat(65_536));
+    assert!(matches!(
+        parse_document(content.as_bytes()),
+        Err(QueueError::Corrupt { line: 2 })
+    ));
+    let dir = Dir::new();
+    let bytes = vec![b'x'; MAX_FILE_BYTES as usize + 1];
+    fs::write(dir.file(), &bytes).unwrap();
+    assert!(matches!(
+        Queue::open(&dir.file()),
+        Err(QueueError::FileTooLarge)
+    ));
+    assert!(matches!(
+        parse_document(&bytes),
+        Err(QueueError::FileTooLarge)
+    ));
+    assert_eq!(fs::read(dir.file()).unwrap(), bytes);
+    assert!(!lock_path(&dir).exists());
+}

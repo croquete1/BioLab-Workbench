@@ -8,3 +8,8 @@ license = "Apache-2.0"
 description = "Validação local de metadados de evidência"
 
 [dependencies]
+
+# Só Windows: número de ligações físicas e identidade por handle sem `unsafe` próprio
+# (a std mantém `windows_by_handle` instável). Aprovado pelo proprietário na #122.
+[target.'cfg(windows)'.dependencies]
+winapi-util = "=0.1.11"
