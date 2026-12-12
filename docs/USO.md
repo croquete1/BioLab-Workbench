@@ -22,7 +22,7 @@ O BioLab Workbench é um protótipo técnico local de investigação computacion
 - Fabricar, editar ou selecionar retrospetivamente resultados, pontuações ou progresso.
 - Descarregar ou redistribuir modelos, datasets ou pesos sem verificação de licença, direitos e autorização.
 
-Em caso de dúvida sobre o âmbito, não executar e pedir revisão (ver [incidentes](../SECURITY.md#reporte-de-incidentes)).
+Em caso de dúvida sobre o âmbito, não executar e pedir revisão (ver [SECURITY.md](../SECURITY.md#reporte-responsável)).
 
 ## Como interpretar as saídas
 
@@ -61,4 +61,4 @@ O software trabalha localmente, sem telemetria nem serviços pagos obrigatórios
 
 ## Segurança e incidentes
 
-Vulnerabilidades e incidentes seguem [SECURITY.md](../SECURITY.md), incluindo o canal privado de reporte e o procedimento de contenção. Este documento não altera os gates de segurança nem a revisão independente exigida em AGENTS.md.
+Vulnerabilidades seguem [SECURITY.md](../SECURITY.md). Um procedimento de incidentes está proposto à parte na #140, que é uma alteração de política de segurança e depende de revisão independente. Este documento não altera os gates de segurança nem a revisão independente exigida em AGENTS.md.
