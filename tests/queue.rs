@@ -219,6 +219,56 @@ fn queued_after_requeue_and_cancelled_records_are_valid() {
     assert_eq!(queue.submit("c", "x").unwrap(), 4);
 }
 
+#[test]
+fn retry_limit_preserves_interrupted_state_and_allows_later_jobs() {
+    let dir = Dir::new();
+    fs::write(
+        dir.file(),
+        format!("{HEADER}\n1\ta\tx\tinterrupted\t999\n2\tb\tx\tqueued\t0\n"),
+    )
+    .unwrap();
+    {
+        let mut queue = Queue::open(&dir.file()).unwrap();
+        queue.requeue(1).unwrap();
+        assert_eq!(queue.start_next().unwrap(), Some(1));
+        assert_eq!(queue.get(1).unwrap().attempts, 1_000);
+        // Simular interrupção na última tentativa, sem executar tarefas.
+    }
+    let mut queue = Queue::open(&dir.file()).unwrap();
+    assert_eq!(queue.get(1).unwrap().state, State::Interrupted);
+    let before = fs::read(dir.file()).unwrap();
+    let jobs = queue.jobs().to_vec();
+    assert!(matches!(queue.requeue(1), Err(QueueError::TooManyAttempts)));
+    assert_eq!(queue.jobs(), jobs);
+    assert_eq!(fs::read(dir.file()).unwrap(), before);
+    // A tarefa esgotada fica interrompida, não bloqueia a tarefa seguinte.
+    assert_eq!(queue.submit("a", "x").unwrap(), 1);
+    assert_eq!(queue.start_next().unwrap(), Some(2));
+    queue.cancel(1).unwrap();
+    queue.succeed(2).unwrap();
+    drop(queue);
+    let queue = Queue::open(&dir.file()).unwrap();
+    assert_eq!(queue.get(1).unwrap().state, State::Cancelled);
+    assert_eq!(queue.get(1).unwrap().attempts, 1_000);
+    assert_eq!(queue.get(2).unwrap().state, State::Succeeded);
+}
+
+#[test]
+fn legacy_exhausted_queued_job_remains_readable_and_explicitly_cancellable() {
+    let dir = Dir::new();
+    let content = format!("{HEADER}\n1\ta\tx\tqueued\t1000\n2\tb\tx\tqueued\t0\n");
+    fs::write(dir.file(), &content).unwrap();
+    let mut queue = Queue::open(&dir.file()).unwrap();
+    let jobs = queue.jobs().to_vec();
+    // Não saltar a primeira tarefa nem alterar o seu estado implicitamente.
+    assert!(matches!(queue.start_next(), Err(QueueError::TooManyAttempts)));
+    assert_eq!(queue.jobs(), jobs);
+    assert_eq!(fs::read(dir.file()).unwrap(), content.as_bytes());
+    queue.cancel(1).unwrap();
+    assert_eq!(queue.start_next().unwrap(), Some(2));
+    assert_eq!(queue.get(1).unwrap().attempts, 1_000);
+}
+
 fn lock_path(dir: &Dir) -> PathBuf {
     dir.0.join("queue.tsv.lock")
 }
