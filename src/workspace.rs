@@ -42,7 +42,8 @@ pub enum WorkspaceError {
     InvalidTaskId,
     InvalidRoot,
     InvalidOutputPath,
-    /// Nome fora da allowlist, ligação simbólica, junção ou ficheiro especial.
+    /// Nome fora da allowlist, ligação simbólica, junção, ficheiro especial ou, em Unix,
+    /// ficheiro com mais de uma ligação física.
     ForbiddenEntry,
     TooDeep,
     TooManyFiles,
@@ -360,6 +361,9 @@ impl Walk {
                 }
                 self.visit(&entry.path(), &relative, depth + 1)?;
             } else if kind.is_file() {
+                if !is_real_file(&metadata) {
+                    return Err(WorkspaceError::ForbiddenEntry);
+                }
                 if self.outputs.len() >= self.quota.max_files {
                     return Err(WorkspaceError::TooManyFiles);
                 }
@@ -393,8 +397,26 @@ fn is_real_dir(metadata: &fs::Metadata) -> bool {
     metadata.is_dir() && !metadata.file_type().is_symlink() && !is_reparse_point(metadata)
 }
 
+/// Ficheiro regular, sem ligação nem reparse point e, em Unix, com uma única ligação física.
+/// Uma ligação física adicional pode apontar para um ficheiro fora do diretório de trabalho:
+/// recolhê-lo ou escrever nele afetaria esse ficheiro.
 fn is_real_file(metadata: &fs::Metadata) -> bool {
-    metadata.is_file() && !metadata.file_type().is_symlink() && !is_reparse_point(metadata)
+    metadata.is_file()
+        && !metadata.file_type().is_symlink()
+        && !is_reparse_point(metadata)
+        && single_link(metadata)
+}
+
+#[cfg(unix)]
+fn single_link(metadata: &fs::Metadata) -> bool {
+    use std::os::unix::fs::MetadataExt;
+    metadata.nlink() == 1
+}
+
+/// No Windows a contagem de ligações físicas não está na std estável; não é verificada.
+#[cfg(not(unix))]
+fn single_link(_: &fs::Metadata) -> bool {
+    true
 }
 
 #[cfg(unix)]

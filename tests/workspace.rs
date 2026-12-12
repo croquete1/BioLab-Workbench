@@ -497,3 +497,76 @@ fn junction_root_is_rejected_on_windows() {
     assert_eq!(fs::read_dir(&real).unwrap().count(), 0);
     fs::remove_dir(&junction).unwrap();
 }
+
+#[cfg(unix)]
+#[test]
+fn hard_links_are_neither_collected_nor_written_through() {
+    let root = Root::new();
+    let outside = root.0.join("outside.txt");
+    fs::write(&outside, b"keep").unwrap();
+    let workspace = TaskWorkspace::create(&root.0, "t").unwrap();
+    // Ligação física para um ficheiro fora do diretório de trabalho.
+    fs::hard_link(&outside, workspace.path().join("linked.txt")).unwrap();
+    assert!(matches!(
+        workspace.collect_outputs(QUOTA),
+        Err(WorkspaceError::ForbiddenEntry)
+    ));
+    assert!(matches!(
+        workspace.output_path("linked.txt"),
+        Err(WorkspaceError::ForbiddenEntry)
+    ));
+    // A limpeza remove só a ligação; o ficheiro de fora fica intacto.
+    workspace.finish().unwrap();
+    assert_eq!(fs::read(&outside).unwrap(), b"keep");
+    assert_eq!(root.entries(), 1);
+}
+
+#[cfg(unix)]
+#[test]
+fn hard_linked_marker_is_not_a_confirmed_identity() {
+    let root = Root::new();
+    let workspace = TaskWorkspace::create(&root.0, "t").unwrap();
+    fs::hard_link(
+        workspace.path().join(OWNER_MARKER),
+        root.0.join("marker-copy"),
+    )
+    .unwrap();
+    assert!(matches!(
+        workspace.collect_outputs(QUOTA),
+        Err(WorkspaceError::IdentityChanged)
+    ));
+    fs::remove_file(root.0.join("marker-copy")).unwrap();
+    workspace.finish().unwrap();
+    assert_eq!(root.entries(), 0);
+}
+
+#[cfg(windows)]
+#[test]
+fn junction_inside_the_workspace_is_rejected_and_not_followed_on_cleanup() {
+    // Fixture descartável: junção para um diretório fora do diretório de trabalho.
+    let root = Root::new();
+    let outside = root.0.join("outside");
+    fs::create_dir(&outside).unwrap();
+    fs::write(outside.join("keep.txt"), b"keep").unwrap();
+    let workspace = TaskWorkspace::create(&root.0, "t").unwrap();
+    let junction = workspace.path().join("escape");
+    let status = std::process::Command::new("cmd")
+        .args(["/C", "mklink", "/J"])
+        .arg(&junction)
+        .arg(&outside)
+        .stdout(std::process::Stdio::null())
+        .status()
+        .unwrap();
+    assert!(status.success(), "mklink /J falhou");
+    assert!(matches!(
+        workspace.collect_outputs(QUOTA),
+        Err(WorkspaceError::ForbiddenEntry)
+    ));
+    assert!(matches!(
+        workspace.output_path("escape/x.txt"),
+        Err(WorkspaceError::ForbiddenEntry)
+    ));
+    workspace.finish().unwrap();
+    assert_eq!(fs::read(outside.join("keep.txt")).unwrap(), b"keep");
+    assert_eq!(root.entries(), 1);
+}
