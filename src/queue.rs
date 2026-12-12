@@ -6,9 +6,10 @@
 //! explícita. Não executa nada: não há executor, processos nem adaptadores aqui.
 
 use crate::validate_reference;
+use std::collections::HashSet;
 use std::fmt;
 use std::fs;
-use std::io::{self, Write};
+use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
 
 pub const HEADER: &str = "biolab-queue\t1";
@@ -201,7 +202,13 @@ impl Queue {
                 if metadata.len() > MAX_FILE_BYTES {
                     return Err(QueueError::FileTooLarge);
                 }
-                parse(&fs::read(path)?)?
+                // O tamanho observado antes da abertura pode estar desatualizado.
+                // Ler apenas até ao limite mais um byte, sem aceitar um prefixo truncado.
+                let mut bytes = Vec::new();
+                fs::File::open(path)?
+                    .take(MAX_FILE_BYTES + 1)
+                    .read_to_end(&mut bytes)?;
+                parse_document(&bytes)?
             }
             Err(error) if error.kind() == io::ErrorKind::NotFound => Vec::new(),
             Err(error) => return Err(error.into()),
@@ -360,16 +367,33 @@ pub fn parse_document(bytes: &[u8]) -> Result<Vec<Job>, QueueError> {
 
 fn parse(bytes: &[u8]) -> Result<Vec<Job>, QueueError> {
     let text = std::str::from_utf8(bytes).map_err(|_| QueueError::Corrupt { line: 0 })?;
+    // O escritor termina todas as linhas com LF. Uma última linha sem LF
+    // pode ser um prefixo de um registo interrompido, mesmo se os campos forem válidos.
+    if !text.ends_with('\n') {
+        return Err(QueueError::Corrupt {
+            line: text.bytes().filter(|&byte| byte == b'\n').count() + 1,
+        });
+    }
     let mut lines = text.split_terminator('\n');
     if lines.next() != Some(HEADER) {
         return Err(QueueError::Corrupt { line: 1 });
     }
     let mut jobs: Vec<Job> = Vec::new();
+    // Identidades emprestadas da entrada: uma passagem, sem copiar as chaves
+    // nem voltar a percorrer todas as tarefas por cada registo.
+    let mut keys = HashSet::new();
     for (index, row) in lines.enumerate() {
         let line = index + 2;
         let corrupt = || QueueError::Corrupt { line };
-        let fields: Vec<&str> = row.split('\t').collect();
-        let [id, key, adapter_id, state, attempts] = fields[..] else {
+        let mut fields = row.split('\t');
+        let (Some(id), Some(key), Some(adapter_id), Some(state), Some(attempts), None) = (
+            fields.next(),
+            fields.next(),
+            fields.next(),
+            fields.next(),
+            fields.next(),
+            fields.next(),
+        ) else {
             return Err(corrupt());
         };
         let id = parse_number(id, MAX_JOB_ID)
@@ -381,7 +405,7 @@ fn parse(bytes: &[u8]) -> Result<Vec<Job>, QueueError> {
         if !valid_id(key)
             || !valid_id(adapter_id)
             || jobs.last().is_some_and(|last| last.id >= id)
-            || jobs.iter().any(|job| job.key == key)
+            || !keys.insert(key)
             || (matches!(
                 state,
                 State::Running | State::Succeeded | State::Failed | State::Interrupted
