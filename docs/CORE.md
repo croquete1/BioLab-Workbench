@@ -99,6 +99,17 @@ Regras fail-closed: o pedido tem de nomear o mesmo `adapter_id` e `adapter_versi
 
 Evidência: nove testes unitários com fixtures sem significado biológico (`cargo test --lib exchange`), incluindo ida e volta com payload vazio, binário e no limite, e corte do pedido em todas as posições. Limitações: prova o formato e a correspondência pedido/resposta dentro do processo; não prova transporte entre processos, isolamento, timeouts, cancelamento nem um adaptador real. Esses passos dependem da F02.3 e dos gates aplicáveis. F01.3 e F02.1 continuam abertas.
 
+## Propriedades de forma canónica (regressão por mutação)
+
+`tests/canonical_properties.rs` gera, em cada parser de texto do núcleo, 20 000 variantes de uma entrada válida, com substituições, inserções, remoções e truncagens. Usa um gerador determinístico com semente fixa, por isso não há dependências nem resultados variáveis no CI. Verifica quatro propriedades:
+
+- **Mensagens de adaptador:** um pedido ou uma resposta aceites são byte a byte iguais à serialização canónica do resultado (`encode_request`, `encode_response`).
+- **Descritor de adaptador e manifesto:** uma entrada aceite é igual à forma canónica do resultado, depois de normalizar só o que o contrato admite (CRLF e LF final opcional).
+- **Manifesto:** `count_manifest` e `parse_manifest` aceitam e recusam exatamente as mesmas entradas, com a mesma contagem.
+- **Comparação:** `compare_document`, `describe_document` e `describe_pair` aceitam e recusam as mesmas entradas, com as mesmas contagens, e o número de entradas descritas é igual à soma das contagens.
+
+Nenhuma entrada pode provocar pânico. Os testes também confirmam que as mutações produzem variantes aceites, e não só recusas. Uma execução local com 1 000 000 de variantes por propriedade passou sem falhas. A fila tem os seus próprios testes de ficheiros corrompidos e fica fora deste conjunto. Isto não prova a ausência de erros; só garante que um parser aceita apenas formas canónicas e que comandos irmãos não divergem.
+
 ## Diretório de trabalho exclusivo por tarefa (F02.3, proposta)
 
 **Estado:** proposta em PR, à espera de revisão independente do modelo de contenção; o AGENTS.md exclui o isolamento do regime de manutenção individual. **Não é um sandbox** e não deve ser usada como tal. Primeira fatia da F02.3 em `src/workspace.rs`, só sobre o sistema de ficheiros:
