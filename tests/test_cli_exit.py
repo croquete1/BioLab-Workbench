@@ -5,6 +5,7 @@ import os
 from pathlib import Path
 import subprocess
 import sys
+import tempfile
 import unittest
 from unittest.mock import patch
 
@@ -29,6 +30,9 @@ def commands():
     return (
         ('hardware_summary', [str(ROOT / 'scripts/hardware_summary.py')],
          json.dumps(demo_panel.fixture_inventory()).encode('utf-8')),
+        ('hardware_compare', [str(ROOT / 'scripts/hardware_compare.py')],
+         json.dumps({'schema_version': 1, 'previous': demo_panel.fixture_inventory(),
+                     'current': demo_panel.fixture_inventory()}).encode('utf-8')),
         ('demo_panel', [str(ROOT / 'scripts/demo_panel.py')], b''),
         *((name, args, b'') for name, args in producer_commands()),
     )
@@ -104,6 +108,49 @@ class CliExitTests(unittest.TestCase):
                 self.assertNotIn(b'Exception ignored', result.stderr)
                 expected = b'Falha de escrita.\n' if 'sys.stdout' in source else b''
                 self.assertEqual(result.stderr, expected)
+
+    def test_input_transport_failure_is_distinct_from_invalid_data(self):
+        # Exercitar ambos os consumidores reais, sem consultar hardware.
+        for module in ('hardware_summary', 'hardware_compare'):
+            for setup in ('sys.stdin = None', 'sys.stdin.close()',
+                          'sys.stdin = io.StringIO("{}")'):
+                with self.subTest(module=module, setup=setup):
+                    source = (f'import sys, io; from scripts import {module} as m; '
+                              f'{setup}; m.exit_cli(m.main())')
+                    result = subprocess.run(
+                        [sys.executable, '-c', source], cwd=ROOT, input=b'{}',
+                        capture_output=True, timeout=15,
+                    )
+                    self.assertEqual(result.returncode, 1, result.stderr)
+                    self.assertEqual(result.stdout, b'')
+                    self.assertEqual(result.stderr, 'Falha de leitura.\n'.encode('utf-8'))
+            # EOF confirmado e conteúdo inválido continuam a ser erros de dados.
+            for payload in (b'', b'{}'):
+                with self.subTest(module=module, payload=payload):
+                    result = subprocess.run(
+                        [sys.executable, '-m', f'scripts.{module}'], cwd=ROOT,
+                        input=payload, capture_output=True, timeout=15,
+                    )
+                    self.assertEqual(result.returncode, 2, result.stderr)
+                    self.assertEqual(result.stdout, b'')
+
+    def test_file_modes_do_not_require_stdin(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / 'inventory.json'
+            path.write_bytes(json.dumps(demo_panel.fixture_inventory()).encode('utf-8'))
+            for module, args in (
+                    ('hardware_summary', ['--input', str(path), '--format', 'json']),
+                    ('hardware_compare', ['--previous', str(path), '--current', str(path)])):
+                with self.subTest(module=module):
+                    source = (f'import sys; from scripts import {module} as m; '
+                              'sys.stdin = None; m.exit_cli(m.main())')
+                    result = subprocess.run(
+                        [sys.executable, '-c', source, *args], cwd=ROOT,
+                        capture_output=True, timeout=15,
+                    )
+                    self.assertEqual(result.returncode, 0, result.stderr)
+                    self.assertEqual(result.stderr, b'')
+                    self.assertIsInstance(json.loads(result.stdout), dict)
 
     def test_real_process_with_no_pipe_reader(self):
         for name, args, payload in commands():

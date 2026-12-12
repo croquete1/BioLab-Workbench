@@ -3,14 +3,13 @@ import argparse
 import json
 import re
 from pathlib import Path
-import sys
 
 if __package__:
     from .cli_exit import exit_cli, report_error, write_output
-    from .local_input import read_bounded, read_regular_file
+    from .local_input import read_regular_file, read_stdin
 else:
     from cli_exit import exit_cli, report_error, write_output
-    from local_input import read_bounded, read_regular_file
+    from local_input import read_regular_file, read_stdin
 
 MAX_INPUT = 1_048_576
 MAX_UINT64 = (1 << 64) - 1
@@ -343,7 +342,7 @@ def main():
     try:
         # Ambos os transportes aplicam o mesmo limite e validador.
         payload = (read_regular_file(args.input, MAX_INPUT) if args.input is not None
-                   else read_bounded(sys.stdin.buffer, MAX_INPUT))
+                   else read_stdin(MAX_INPUT))
         nvidia_payload = (read_regular_file(args.nvidia, NVIDIA_MAX_INPUT)
                           if args.nvidia is not None else None)
         report = parse_report(payload, output_format=args.format,
