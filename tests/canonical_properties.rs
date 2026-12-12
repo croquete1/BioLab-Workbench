@@ -11,6 +11,8 @@ use biolab_core::exchange::{
     encode_request, encode_response, parse_request, parse_response, Response, Status,
 };
 use biolab_core::manifest::{count_manifest, parse_manifest};
+use biolab_core::queue::{self, Queue, State, HEADER};
+use std::fs;
 
 const ITERATIONS: usize = 20_000;
 const ALPHABET: &[u8] = b"\t\n\r-.0123456789abcdefxyz\xff ";
@@ -181,5 +183,68 @@ fn comparison_commands_agree_on_every_input() {
             );
         }
     }
+    assert!(accepted > 0);
+}
+
+fn render_queue(jobs: &[queue::Job]) -> Vec<u8> {
+    let mut text = format!("{HEADER}\n");
+    for job in jobs {
+        text.push_str(&format!(
+            "{}\t{}\t{}\t{}\t{}\n",
+            job.id,
+            job.key,
+            job.adapter_id,
+            job.state.as_str(),
+            job.attempts
+        ));
+    }
+    text.into_bytes()
+}
+
+#[test]
+fn accepted_queue_documents_are_canonical_and_reopen_without_rewrite() {
+    let document =
+        format!("{HEADER}\n1\ta\tx\tqueued\t0\n2\tb\tx\tsucceeded\t1\n3\tc\tx\tinterrupted\t2\n");
+    let directory =
+        std::env::temp_dir().join(format!("biolab-queue-properties-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&directory);
+    fs::create_dir(&directory).unwrap();
+    let file = directory.join("queue.tsv");
+    let mut mutator = Mutator(0xbf58_476d_1ce4_e5b9);
+    let mut accepted = 0;
+    // A abertura escreve no disco; um subconjunto menor das variantes mantém o teste rápido.
+    for iteration in 0..ITERATIONS {
+        let input = mutator.mutate(document.as_bytes());
+        let Ok(jobs) = queue::parse_document(&input) else {
+            continue;
+        };
+        accepted += 1;
+        // Aceite => exatamente a serialização canónica (sem `\r`, zeros ou espaços).
+        assert_eq!(render_queue(&jobs), input);
+        if iteration % 20 != 0 {
+            continue;
+        }
+        fs::write(&file, &input).unwrap();
+        let opened = Queue::open(&file).unwrap();
+        if jobs.iter().any(|job| job.state == State::Running) {
+            // A recuperação é a única reescrita prevista: running passa a interrupted.
+            let recovered: Vec<_> = jobs
+                .iter()
+                .cloned()
+                .map(|mut job| {
+                    if job.state == State::Running {
+                        job.state = State::Interrupted;
+                    }
+                    job
+                })
+                .collect();
+            assert_eq!(opened.jobs(), recovered.as_slice());
+        } else {
+            assert_eq!(opened.jobs(), jobs.as_slice());
+            drop(opened);
+            assert_eq!(fs::read(&file).unwrap(), input);
+        }
+    }
+    fs::remove_dir_all(&directory).unwrap();
     assert!(accepted > 0);
 }
