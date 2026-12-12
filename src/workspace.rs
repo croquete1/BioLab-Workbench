@@ -44,8 +44,9 @@ pub enum WorkspaceError {
     InvalidTaskId,
     InvalidRoot,
     InvalidOutputPath,
-    /// Nome fora da allowlist, ligação simbólica, junção, ficheiro especial ou, em Unix,
-    /// ficheiro com mais de uma ligação física.
+    /// Nome fora da allowlist, ligação simbólica, junção ou outro reparse point, ficheiro
+    /// especial, ficheiro com mais de uma ligação física ou, em Unix, entrada noutro
+    /// dispositivo (ponto de montagem).
     ForbiddenEntry,
     TooDeep,
     TooManyFiles,
@@ -233,7 +234,7 @@ impl TaskWorkspace {
         for directory in &parts[..parts.len() - 1] {
             path.push(directory);
             match fs::symlink_metadata(&path) {
-                Ok(metadata) if is_real_dir(&metadata) => {}
+                Ok(metadata) if is_real_dir(&metadata) && self.same_device(&metadata) => {}
                 Ok(_) => return Err(WorkspaceError::ForbiddenEntry),
                 Err(error) if error.kind() == io::ErrorKind::NotFound => fs::create_dir(&path)?,
                 Err(error) => return Err(error.into()),
@@ -242,7 +243,7 @@ impl TaskWorkspace {
         path.push(parts[parts.len() - 1]);
         match fs::symlink_metadata(&path) {
             // Um destino existente tem de ser um ficheiro regular com uma única ligação física.
-            Ok(metadata) if is_real_file(&path, &metadata) => {}
+            Ok(metadata) if is_real_file(&path, &metadata) && self.same_device(&metadata) => {}
             Ok(_) => return Err(WorkspaceError::ForbiddenEntry),
             Err(error) if error.kind() == io::ErrorKind::NotFound => {}
             Err(error) => return Err(error.into()),
@@ -258,10 +259,26 @@ impl TaskWorkspace {
             outputs: Vec::new(),
             total: 0,
             visited: 0,
+            device: self.device(),
         };
         walk.visit(&self.path, "", 0)?;
         walk.outputs.sort_by(|a, b| a.relative.cmp(&b.relative));
         Ok(walk.outputs)
+    }
+
+    /// Dispositivo do diretório de trabalho (Unix), para recusar entradas noutro sistema de
+    /// ficheiros montado dentro dele. No Windows, pastas de montagem são reparse points e já
+    /// são recusadas; não há comparação adicional.
+    fn device(&self) -> Option<u64> {
+        if cfg!(unix) {
+            Some(self.identity.file_id.0)
+        } else {
+            None
+        }
+    }
+
+    fn same_device(&self, metadata: &fs::Metadata) -> bool {
+        same_device(self.device(), metadata)
     }
 
     /// Falha com `IdentityChanged` sempre que a identidade não possa ser confirmada.
@@ -321,8 +338,14 @@ impl TaskWorkspace {
             return Err(WorkspaceError::InvalidRoot);
         }
         match self.verify_identity() {
-            // remove_dir_all da std não segue ligações simbólicas (desde Rust 1.58.1).
-            Ok(()) => fs::remove_dir_all(&self.path)?,
+            Ok(()) => {
+                // remove_dir_all da std não segue ligações simbólicas (desde Rust 1.58.1), mas
+                // não promete parar em pontos de montagem: recusar antes de apagar.
+                if foreign_device_below(&self.path, self.device())? {
+                    return Err(WorkspaceError::ForbiddenEntry);
+                }
+                fs::remove_dir_all(&self.path)?
+            }
             Err(WorkspaceError::Missing) => {}
             // Identidade não confirmada: situação ambígua, não apagar nada.
             Err(error) => return Err(error),
@@ -346,6 +369,7 @@ struct Walk {
     outputs: Vec<Output>,
     total: u64,
     visited: usize,
+    device: Option<u64>,
 }
 
 impl Walk {
@@ -379,7 +403,10 @@ impl Walk {
             // symlink_metadata não segue ligações; junções Windows também não são diretórios aqui.
             let metadata = fs::symlink_metadata(entry.path())?;
             let kind = metadata.file_type();
-            if kind.is_symlink() || is_reparse_point(&metadata) {
+            if kind.is_symlink()
+                || is_reparse_point(&metadata)
+                || !same_device(self.device, &metadata)
+            {
                 return Err(WorkspaceError::ForbiddenEntry);
             }
             if kind.is_dir() {
@@ -405,6 +432,49 @@ impl Walk {
         }
         Ok(())
     }
+}
+
+/// Em Unix, uma entrada noutro dispositivo é um sistema de ficheiros montado dentro do
+/// diretório de trabalho. Não deteta bind mounts do mesmo dispositivo (pré-condição
+/// documentada). Sem dispositivo esperado (Windows) não há comparação.
+fn same_device(expected: Option<u64>, metadata: &fs::Metadata) -> bool {
+    match expected {
+        Some(device) => device_of(metadata) == Some(device),
+        None => true,
+    }
+}
+
+#[cfg(unix)]
+fn device_of(metadata: &fs::Metadata) -> Option<u64> {
+    use std::os::unix::fs::MetadataExt;
+    Some(metadata.dev())
+}
+
+#[cfg(not(unix))]
+fn device_of(_: &fs::Metadata) -> Option<u64> {
+    None
+}
+
+/// Percorre a árvore (iterativamente, sem seguir ligações nem reparse points) e indica se
+/// alguma entrada está noutro dispositivo. Usado antes de `remove_dir_all`.
+fn foreign_device_below(root: &Path, device: Option<u64>) -> io::Result<bool> {
+    if device.is_none() {
+        return Ok(false);
+    }
+    let mut pending = vec![root.to_owned()];
+    while let Some(directory) = pending.pop() {
+        for entry in fs::read_dir(&directory)? {
+            let path = entry?.path();
+            let metadata = fs::symlink_metadata(&path)?;
+            if !same_device(device, &metadata) {
+                return Ok(true);
+            }
+            if is_real_dir(&metadata) {
+                pending.push(path);
+            }
+        }
+    }
+    Ok(false)
 }
 
 /// Soma com verificação: excesso aritmético ou acima do limite falham fechados.
@@ -526,6 +596,60 @@ fn is_reparse_point(_: &fs::Metadata) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Observação por handle que falha conta como recusa: o caminho não abre, mas os
+    /// metadados são de um ficheiro e de um diretório reais (injeção determinística).
+    #[cfg(windows)]
+    #[test]
+    fn failed_handle_observation_is_never_accepted() {
+        let directory = std::env::temp_dir().join(format!("biolab-ws-unit-{}", unique_suffix()));
+        fs::create_dir(&directory).unwrap();
+        let file = directory.join("a.txt");
+        fs::write(&file, b"x").unwrap();
+        let file_metadata = fs::symlink_metadata(&file).unwrap();
+        let directory_metadata = fs::symlink_metadata(&directory).unwrap();
+        let unreadable = directory.join("missing");
+        assert!(is_real_file(&file, &file_metadata));
+        assert!(!is_real_file(&unreadable, &file_metadata));
+        assert!(file_id(&directory, &directory_metadata).is_ok());
+        assert!(file_id(&unreadable, &directory_metadata).is_err());
+        fs::remove_dir_all(&directory).unwrap();
+    }
+
+    /// Prova sintética da política de montagens, sem montar nada: um dispositivo esperado
+    /// diferente do real faz as entradas contarem como noutro sistema de ficheiros.
+    #[cfg(unix)]
+    #[test]
+    fn entries_on_another_device_are_refused() {
+        use std::os::unix::fs::MetadataExt;
+        let directory = std::env::temp_dir().join(format!("biolab-ws-unit-{}", unique_suffix()));
+        fs::create_dir(&directory).unwrap();
+        fs::create_dir(directory.join("sub")).unwrap();
+        fs::write(directory.join("sub").join("a.txt"), b"x").unwrap();
+        let real = fs::symlink_metadata(&directory).unwrap().dev();
+        let other = Some(real.wrapping_add(1));
+
+        assert!(!foreign_device_below(&directory, Some(real)).unwrap());
+        assert!(foreign_device_below(&directory, other).unwrap());
+        let quota = Quota {
+            max_files: 8,
+            max_total_bytes: 64,
+            max_entries: 8,
+        };
+        let walk = |device| {
+            let mut walk = Walk {
+                quota,
+                outputs: Vec::new(),
+                total: 0,
+                visited: 0,
+                device,
+            };
+            walk.visit(&directory, "", 0).map(|_| walk.outputs.len())
+        };
+        assert_eq!(walk(Some(real)).unwrap(), 1);
+        assert!(matches!(walk(other), Err(WorkspaceError::ForbiddenEntry)));
+        fs::remove_dir_all(&directory).unwrap();
+    }
 
     #[test]
     fn byte_sum_fails_closed_at_the_boundary_and_on_overflow() {

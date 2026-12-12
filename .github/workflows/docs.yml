@@ -85,7 +85,8 @@ jobs:
       # Única dependência externa: winapi-util (só Windows), aprovada pelo proprietário na
       # #122. Descarregar com as checksums do Cargo.lock; os passos seguintes ficam offline.
       - run: cargo fetch --locked
-      # Falhar se a árvore de dependências (todas as plataformas) mudar sem revisão.
+      # Falhar se o conjunto de pacotes e versões (todas as plataformas) mudar sem revisão.
+      # Não verifica arestas da árvore nem vulnerabilidades.
       - name: Dependências exatas
         if: runner.os == 'Linux'
         shell: bash

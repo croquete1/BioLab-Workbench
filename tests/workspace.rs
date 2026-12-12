@@ -664,3 +664,31 @@ fn single_link_files_are_collected_at_quota_boundaries() {
         Err(WorkspaceError::QuotaExceeded)
     ));
 }
+
+#[test]
+fn substitute_with_a_copied_marker_is_not_the_same_directory() {
+    // O original continua vivo (renomeado) e o substituto tem uma cópia exata do marcador:
+    // só a identidade observada (inode ou índice de ficheiro) os distingue.
+    let root = Root::new();
+    let workspace = TaskWorkspace::create(&root.0, "t").unwrap();
+    let path = workspace.path().to_owned();
+    let marker = fs::read(path.join(OWNER_MARKER)).unwrap();
+    fs::rename(&path, root.0.join("moved-away")).unwrap();
+    fs::create_dir(&path).unwrap();
+    fs::write(path.join(OWNER_MARKER), &marker).unwrap();
+    fs::write(path.join("third-party.txt"), b"keep").unwrap();
+    assert!(matches!(
+        workspace.output_path("new.txt"),
+        Err(WorkspaceError::IdentityChanged)
+    ));
+    assert!(matches!(
+        workspace.collect_outputs(QUOTA),
+        Err(WorkspaceError::IdentityChanged)
+    ));
+    assert!(matches!(
+        workspace.finish(),
+        Err(WorkspaceError::IdentityChanged)
+    ));
+    assert_eq!(fs::read(path.join("third-party.txt")).unwrap(), b"keep");
+    assert!(root.0.join("moved-away").join(OWNER_MARKER).exists());
+}
