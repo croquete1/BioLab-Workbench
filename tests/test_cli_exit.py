@@ -1,12 +1,14 @@
 """Provas de transporte em processos reais, sem observar hardware."""
+import io
 import json
 import os
 from pathlib import Path
 import subprocess
 import sys
 import unittest
+from unittest.mock import patch
 
-from scripts import demo_panel
+from scripts import cli_exit, demo_panel
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -57,6 +59,51 @@ class CliExitTests(unittest.TestCase):
                 self.assertEqual(result.stderr, b'')
                 self.assertEqual(result.stdout, (json.dumps(
                     expected, indent=2, sort_keys=True) + '\n').encode('utf-8'))
+
+    def test_missing_binary_output_is_a_transport_failure(self):
+        for output in (None, io.StringIO()):
+            errors = io.StringIO()
+            with self.subTest(output=output), \
+                 patch.object(sys, 'stdout', output), \
+                 patch.object(sys, 'stderr', errors):
+                self.assertEqual(cli_exit.write_output(b'result'), 1)
+                self.assertEqual(errors.getvalue(), 'Falha de escrita.\n')
+                if output is not None:
+                    self.assertEqual(output.getvalue(), '')
+
+    def test_closed_output_and_diagnostic_streams_are_transport_failures(self):
+        # TextIOWrapper fornece buffer, mas a escrita no buffer fechado falha.
+        output = io.TextIOWrapper(io.BytesIO(), encoding='utf-8')
+        output.close()
+        errors = io.StringIO()
+        with patch.object(sys, 'stdout', output), patch.object(sys, 'stderr', errors):
+            self.assertEqual(cli_exit.write_output(b'result'), 1)
+            self.assertEqual(errors.getvalue(), 'Falha de escrita.\n')
+
+        for diagnostic in (None, io.StringIO(),
+                           io.TextIOWrapper(io.BytesIO(), encoding='utf-8')):
+            if diagnostic is not None:
+                diagnostic.close()
+            with self.subTest(diagnostic=diagnostic), patch.object(sys, 'stderr', diagnostic):
+                self.assertEqual(cli_exit.report_error('Entrada inválida.', 2), 1)
+
+    def test_real_process_without_output_or_diagnostic_stream(self):
+        for source in (
+                'sys.stdout = None; cli_exit.exit_cli(cli_exit.write_output(b"result"))',
+                'sys.stdout.close(); cli_exit.exit_cli(cli_exit.write_output(b"result"))',
+                'sys.stderr = None; cli_exit.exit_cli(cli_exit.report_error("invalid", 2))',
+                'sys.stderr.close(); cli_exit.exit_cli(cli_exit.report_error("invalid", 2))'):
+            with self.subTest(source=source):
+                result = subprocess.run(
+                    [sys.executable, '-c', 'import sys; from scripts import cli_exit; ' + source],
+                    cwd=ROOT, capture_output=True, timeout=15,
+                )
+                self.assertEqual(result.returncode, 1, result.stderr)
+                self.assertEqual(result.stdout, b'')
+                self.assertNotIn(b'Traceback', result.stderr)
+                self.assertNotIn(b'Exception ignored', result.stderr)
+                expected = b'Falha de escrita.\n' if 'sys.stdout' in source else b''
+                self.assertEqual(result.stderr, expected)
 
     def test_real_process_with_no_pipe_reader(self):
         for name, args, payload in commands():
