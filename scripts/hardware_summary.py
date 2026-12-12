@@ -249,8 +249,10 @@ def validate_nvidia(data):
 
 def render_nvidia(nvidia):
     """Secção separada: nunca somar VRAM nem associá-la a registos CIM/PCI."""
+    # Uma consulta falhada não observou zero dispositivos: a contagem é desconhecida.
+    count = len(nvidia['records']) if nvidia['status'] in ('observed', 'partial') else None
     rows = [f'NVIDIA (nvidia-smi, {state_label(nvidia["status"])}): '
-            f'dispositivos {len(nvidia["records"])}']
+            f'dispositivos {show(count)}']
     for index, record in enumerate(nvidia['records'], 1):
         driver = 'conhecido' if record['driver_known'] else 'desconhecido'
         rows.append(f'  Dispositivo {index}: VRAM total {show(record["vram_total_bytes"], " bytes")}; '
