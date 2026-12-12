@@ -17,6 +17,9 @@ const MAX_TASK_ID_LENGTH: usize = 64;
 const MAX_NAME_LENGTH: usize = 64;
 pub const MAX_DEPTH: usize = 4;
 const CREATE_ATTEMPTS: u32 = 16;
+/// Marcador de dono na raiz do diretório de trabalho. Reservado: não é saída válida.
+pub const OWNER_MARKER: &str = "_biolab-owner";
+const MAX_MARKER_BYTES: u64 = 256;
 
 /// Limites de recolha de saídas; não são quotas de disco do sistema operativo.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -133,7 +136,17 @@ fn unique_suffix() -> String {
     format!("{:x}-{:x}-{:x}", std::process::id(), nanos, count)
 }
 
-/// Diretório exclusivo de uma tarefa. É removido em `finish` ou ao sair de âmbito.
+/// Identidade registada na criação: ficheiro marcador com um token desta instância e, em
+/// Unix, dispositivo/inode do diretório. O token distingue esta instância de diretórios
+/// substitutos acidentais; não é segredo e não resiste a um processo com as mesmas
+/// permissões que o copie (fora do âmbito, ver TOCTOU na documentação).
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct Identity {
+    inode: Option<(u64, u64)>,
+    token: String,
+}
+
+/// Diretório exclusivo de uma tarefa. É removido em `finish` ou, por melhor esforço, em `Drop`.
 #[derive(Debug)]
 pub struct TaskWorkspace {
     root: PathBuf,
@@ -157,11 +170,25 @@ impl TaskWorkspace {
             let path = root.join(format!("{task_id}-{}", unique_suffix()));
             match create_private_dir(&path) {
                 Ok(()) => {
-                    let identity = identity_of(&fs::symlink_metadata(&path)?);
+                    let token = unique_suffix();
+                    let written =
+                        write_marker(&path, &token).and_then(|_| fs::symlink_metadata(&path));
+                    let metadata = match written {
+                        Ok(metadata) => metadata,
+                        Err(error) => {
+                            // Diretório acabado de criar por nós e ainda sem saídas.
+                            let _ = fs::remove_file(path.join(OWNER_MARKER));
+                            let _ = fs::remove_dir(&path);
+                            return Err(error.into());
+                        }
+                    };
                     return Ok(Self {
                         root,
                         path,
-                        identity,
+                        identity: Identity {
+                            inode: inode_of(&metadata),
+                            token,
+                        },
                         removed: false,
                     });
                 }
@@ -177,19 +204,33 @@ impl TaskWorkspace {
     }
 
     /// Caminho absoluto para uma saída permitida; cria os diretórios intermédios.
+    ///
+    /// Confirma primeiro a identidade do diretório de trabalho; recusa intermédios que não
+    /// sejam diretórios reais e um destino existente que não seja ficheiro regular. As
+    /// verificações são por caminho: não protegem contra substituição concorrente.
     pub fn output_path(&self, relative: &str) -> Result<PathBuf, WorkspaceError> {
         let parts = parse_output_path(relative)?;
+        if parts.contains(&OWNER_MARKER) {
+            return Err(WorkspaceError::InvalidOutputPath);
+        }
+        self.verify_identity()?;
         let mut path = self.path.clone();
         for directory in &parts[..parts.len() - 1] {
             path.push(directory);
             match fs::symlink_metadata(&path) {
-                Ok(metadata) if metadata.is_dir() && !metadata.file_type().is_symlink() => {}
+                Ok(metadata) if is_real_dir(&metadata) => {}
                 Ok(_) => return Err(WorkspaceError::ForbiddenEntry),
                 Err(error) if error.kind() == io::ErrorKind::NotFound => fs::create_dir(&path)?,
                 Err(error) => return Err(error.into()),
             }
         }
         path.push(parts[parts.len() - 1]);
+        match fs::symlink_metadata(&path) {
+            Ok(metadata) if is_real_file(&metadata) => {}
+            Ok(_) => return Err(WorkspaceError::ForbiddenEntry),
+            Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+            Err(error) => return Err(error.into()),
+        }
         Ok(path)
     }
 
@@ -207,16 +248,26 @@ impl TaskWorkspace {
         Ok(walk.outputs)
     }
 
+    /// Falha com `IdentityChanged` sempre que a identidade não possa ser confirmada.
     fn verify_identity(&self) -> Result<(), WorkspaceError> {
         let metadata = fs::symlink_metadata(&self.path)?;
-        if !metadata.is_dir()
-            || metadata.file_type().is_symlink()
-            || is_reparse_point(&metadata)
-            || identity_of(&metadata) != self.identity
-        {
+        if !is_real_dir(&metadata) {
             return Err(WorkspaceError::IdentityChanged);
         }
-        Ok(())
+        if let Some(expected) = self.identity.inode {
+            if inode_of(&metadata) != Some(expected) {
+                return Err(WorkspaceError::IdentityChanged);
+            }
+        }
+        let marker = self.path.join(OWNER_MARKER);
+        match fs::symlink_metadata(&marker) {
+            Ok(metadata) if is_real_file(&metadata) && metadata.len() <= MAX_MARKER_BYTES => {}
+            _ => return Err(WorkspaceError::IdentityChanged),
+        }
+        match fs::read(&marker) {
+            Ok(content) if content == self.identity.token.as_bytes() => Ok(()),
+            _ => Err(WorkspaceError::IdentityChanged),
+        }
     }
 
     /// Remove o diretório e devolve o erro, em vez de o ignorar como em `Drop`.
@@ -237,20 +288,12 @@ impl TaskWorkspace {
         {
             return Err(WorkspaceError::InvalidRoot);
         }
-        match fs::symlink_metadata(&self.path) {
-            Ok(metadata)
-                if metadata.is_dir()
-                    && !metadata.file_type().is_symlink()
-                    && !is_reparse_point(&metadata)
-                    && identity_of(&metadata) == self.identity =>
-            {
-                // remove_dir_all da std não segue ligações simbólicas (desde Rust 1.58.1).
-                fs::remove_dir_all(&self.path)?;
-            }
-            // Substituído por outra coisa: situação ambígua, não apagar dados de terceiros.
-            Ok(_) => return Err(WorkspaceError::IdentityChanged),
-            Err(error) if error.kind() == io::ErrorKind::NotFound => {}
-            Err(error) => return Err(error.into()),
+        match self.verify_identity() {
+            // remove_dir_all da std não segue ligações simbólicas (desde Rust 1.58.1).
+            Ok(()) => fs::remove_dir_all(&self.path)?,
+            Err(WorkspaceError::Io(error)) if error.kind() == io::ErrorKind::NotFound => {}
+            // Identidade não confirmada: situação ambígua, não apagar nada.
+            Err(error) => return Err(error),
         }
         self.removed = true;
         Ok(())
@@ -293,6 +336,10 @@ impl Walk {
             } else {
                 format!("{prefix}/{name}")
             };
+            // O marcador de dono já foi verificado; não é uma saída.
+            if prefix.is_empty() && name == OWNER_MARKER {
+                continue;
+            }
             if !valid_name(name) {
                 return Err(WorkspaceError::ForbiddenEntry);
             }
@@ -327,18 +374,33 @@ impl Walk {
     }
 }
 
-/// Identidade do diretório criado. Em Unix, dispositivo e inode; no Windows a std estável
-/// não expõe um identificador de ficheiro, e só os atributos de tipo são verificados.
-type Identity = Option<(u64, u64)>;
+fn write_marker(directory: &Path, token: &str) -> io::Result<()> {
+    use std::io::Write;
+    let mut file = fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(directory.join(OWNER_MARKER))?;
+    file.write_all(token.as_bytes())?;
+    file.sync_all()
+}
+
+fn is_real_dir(metadata: &fs::Metadata) -> bool {
+    metadata.is_dir() && !metadata.file_type().is_symlink() && !is_reparse_point(metadata)
+}
+
+fn is_real_file(metadata: &fs::Metadata) -> bool {
+    metadata.is_file() && !metadata.file_type().is_symlink() && !is_reparse_point(metadata)
+}
 
 #[cfg(unix)]
-fn identity_of(metadata: &fs::Metadata) -> Identity {
+fn inode_of(metadata: &fs::Metadata) -> Option<(u64, u64)> {
     use std::os::unix::fs::MetadataExt;
     Some((metadata.dev(), metadata.ino()))
 }
 
+/// A std estável não expõe um identificador de ficheiro no Windows; fica só o marcador.
 #[cfg(not(unix))]
-fn identity_of(_: &fs::Metadata) -> Identity {
+fn inode_of(_: &fs::Metadata) -> Option<(u64, u64)> {
     None
 }
 

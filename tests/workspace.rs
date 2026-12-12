@@ -1,7 +1,9 @@
 //! Testes da primeira fatia F02.3: temporários exclusivos, allowlist, quotas e limpeza.
 //! Só sistema de ficheiros, com conteúdo sintético; nenhum processo é criado.
 
-use biolab_core::workspace::{parse_output_path, Output, Quota, TaskWorkspace, WorkspaceError};
+use biolab_core::workspace::{
+    parse_output_path, Output, Quota, TaskWorkspace, WorkspaceError, OWNER_MARKER,
+};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -310,29 +312,104 @@ fn entry_limit_bounds_the_walk_even_without_files() {
 }
 
 #[test]
-fn replaced_directory_is_neither_collected_nor_deleted() {
+fn replaced_directory_is_neither_used_collected_nor_deleted() {
     let root = Root::new();
     let workspace = TaskWorkspace::create(&root.0, "t").unwrap();
     let path = workspace.path().to_owned();
     // Mover em vez de apagar mantém o inode original vivo, para não ser reutilizado.
     fs::rename(&path, root.0.join("moved-away")).unwrap();
-    // Outro dono cria um diretório com o mesmo nome e conteúdo próprio.
+    // Outro dono cria um diretório com o mesmo nome e conteúdo próprio, sem o marcador.
     fs::create_dir(&path).unwrap();
     fs::write(path.join("third-party.txt"), b"keep").unwrap();
-    #[cfg(unix)]
-    {
-        assert!(matches!(
-            workspace.collect_outputs(QUOTA),
-            Err(WorkspaceError::IdentityChanged)
-        ));
-        assert!(matches!(
-            workspace.finish(),
-            Err(WorkspaceError::IdentityChanged)
-        ));
-        assert_eq!(fs::read(path.join("third-party.txt")).unwrap(), b"keep");
+    assert!(matches!(
+        workspace.output_path("new.txt"),
+        Err(WorkspaceError::IdentityChanged)
+    ));
+    assert!(matches!(
+        workspace.collect_outputs(QUOTA),
+        Err(WorkspaceError::IdentityChanged)
+    ));
+    assert!(matches!(
+        workspace.finish(),
+        Err(WorkspaceError::IdentityChanged)
+    ));
+    assert_eq!(fs::read(path.join("third-party.txt")).unwrap(), b"keep");
+    assert!(!path.join("new.txt").exists());
+}
+
+#[test]
+fn missing_or_altered_marker_means_uncertain_identity_and_nothing_is_deleted() {
+    for alteration in ["missing", "altered", "directory"] {
+        let root = Root::new();
+        let workspace = TaskWorkspace::create(&root.0, "t").unwrap();
+        write(&workspace, "result.txt", 4);
+        let marker = workspace.path().join(OWNER_MARKER);
+        fs::remove_file(&marker).unwrap();
+        match alteration {
+            "altered" => fs::write(&marker, b"other-token").unwrap(),
+            "directory" => fs::create_dir(&marker).unwrap(),
+            _ => {}
+        }
+        let path = workspace.path().to_owned();
+        assert!(
+            matches!(workspace.finish(), Err(WorkspaceError::IdentityChanged)),
+            "{alteration}"
+        );
+        assert_eq!(fs::read(path.join("result.txt")).unwrap(), b"xxxx");
     }
-    #[cfg(not(unix))]
-    drop(workspace);
+}
+
+#[test]
+fn owner_marker_is_reserved_and_not_an_output() {
+    let root = Root::new();
+    let workspace = TaskWorkspace::create(&root.0, "t").unwrap();
+    for path in [OWNER_MARKER, "a/_biolab-owner"] {
+        assert!(matches!(
+            workspace.output_path(path),
+            Err(WorkspaceError::InvalidOutputPath)
+        ));
+    }
+    write(&workspace, "a.txt", 1);
+    assert_eq!(
+        workspace.collect_outputs(QUOTA).unwrap(),
+        vec![Output {
+            relative: "a.txt".into(),
+            bytes: 1
+        }]
+    );
+}
+
+#[test]
+fn final_destination_must_be_absent_or_a_regular_file() {
+    let root = Root::new();
+    let workspace = TaskWorkspace::create(&root.0, "t").unwrap();
+    fs::create_dir(workspace.path().join("taken")).unwrap();
+    assert!(matches!(
+        workspace.output_path("taken"),
+        Err(WorkspaceError::ForbiddenEntry)
+    ));
+    write(&workspace, "file.txt", 1);
+    assert!(workspace.output_path("file.txt").is_ok());
+    // Um intermédio que é ficheiro também é recusado.
+    assert!(matches!(
+        workspace.output_path("file.txt/x"),
+        Err(WorkspaceError::ForbiddenEntry)
+    ));
+}
+
+#[cfg(unix)]
+#[test]
+fn final_destination_symlink_is_refused() {
+    let root = Root::new();
+    let outside = root.0.join("outside.txt");
+    fs::write(&outside, b"keep").unwrap();
+    let workspace = TaskWorkspace::create(&root.0, "t").unwrap();
+    std::os::unix::fs::symlink(&outside, workspace.path().join("link.txt")).unwrap();
+    assert!(matches!(
+        workspace.output_path("link.txt"),
+        Err(WorkspaceError::ForbiddenEntry)
+    ));
+    assert_eq!(fs::read(&outside).unwrap(), b"keep");
 }
 
 #[test]
@@ -340,7 +417,7 @@ fn replaced_by_file_is_not_deleted() {
     let root = Root::new();
     let workspace = TaskWorkspace::create(&root.0, "t").unwrap();
     let path = workspace.path().to_owned();
-    fs::remove_dir(&path).unwrap();
+    fs::remove_dir_all(&path).unwrap();
     fs::write(&path, b"keep").unwrap();
     assert!(matches!(
         workspace.finish(),
