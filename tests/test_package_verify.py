@@ -9,7 +9,7 @@ import sys
 import tempfile
 import unittest
 import warnings
-from zipfile import ZIP_DEFLATED, ZipFile
+from zipfile import ZIP_DEFLATED, ZIP_STORED, ZipFile, ZipInfo
 
 from scripts import demo_package, demo_panel, metadata_report, package_verify
 
@@ -36,13 +36,14 @@ def members(payload):
 
 
 def repack(entries, *, compressed=False):
+    """Reempacotar com os mesmos atributos dos produtores (ficheiro regular 0644, Unix)."""
     output = BytesIO()
     with ZipFile(output, 'w') as archive:
         for name, data in entries:
-            if compressed:
-                archive.writestr(name, data, compress_type=ZIP_DEFLATED)
-            else:
-                archive.writestr(name, data)
+            info = ZipInfo(name, date_time=(1980, 1, 1, 0, 0, 0))
+            info.create_system = package_verify.CREATE_SYSTEM
+            info.external_attr = package_verify.EXTERNAL_ATTR
+            archive.writestr(info, data, compress_type=ZIP_DEFLATED if compressed else ZIP_STORED)
     return output.getvalue()
 
 
@@ -129,6 +130,40 @@ class PackageVerifyTests(unittest.TestCase):
                     with (self.subTest(kind=kind, member=info.filename, field=field),
                           self.assertRaises(ValueError)):
                         package_verify.verify_package(bytes(damaged), kind)
+
+    def test_rejects_bytes_outside_checksummed_members(self):
+        # Antes destas verificações, os quatro primeiros casos e os campos do
+        # índice central abaixo eram aceites: bytes fora dos membros verificados.
+        for kind, payload in packages():
+            with ZipFile(BytesIO(payload)) as archive:
+                infos = archive.infolist()
+                directory_start = archive.start_dir
+            end_start = len(payload) - 22
+            commented = bytearray(payload)
+            struct.pack_into('<H', commented, end_start + 20, 4)
+            cases = {
+                'lixo depois do registo final': payload + b'GARBAGE',
+                'comentário no registo final': bytes(commented) + b'NOTE',
+                'lixo antes do pacote': b'X' * 64 + payload,
+                'lixo entre membros e índice': (payload[:directory_start] + b'JUNK'
+                                                + payload[directory_start:]),
+            }
+            # Campos do índice central da primeira entrada, mantendo tudo o resto.
+            for field, position, fmt, value in (
+                    ('sistema de origem', 5, '<B', 0),
+                    ('extra_length', 30, '<H', 4),
+                    ('comment_length', 32, '<H', 4),
+                    ('disco', 34, '<H', 1),
+                    ('atributos internos', 36, '<H', 1),
+                    ('ligação simbólica', 38, '<I', 0o120777 << 16),
+                    ('executável', 38, '<I', 0o100755 << 16),
+                    ('posição do cabeçalho', 42, '<I', infos[0].header_offset + 1)):
+                damaged = bytearray(payload)
+                struct.pack_into(fmt, damaged, directory_start + position, value)
+                cases[f'índice central: {field}'] = bytes(damaged)
+            for name, data in cases.items():
+                with self.subTest(kind=kind, case=name), self.assertRaises(ValueError):
+                    package_verify.verify_package(data, kind)
 
     def test_accepts_maximum_metadata_union(self):
         old = [{'identifier': f'old-{i:060}', 'sha256': 'a' * 64}
