@@ -478,12 +478,17 @@ class NvidiaSummaryTests(unittest.TestCase):
         partial = self.render(nvidia_payload(b'00000000:01:00.0, [N/A], N/A\n'))
         self.assertIn('NVIDIA (nvidia-smi, parcial): dispositivos 1', partial)
         self.assertIn('VRAM total desconhecido; driver desconhecido', partial)
-        for state in ('unavailable', 'unsupported', 'invalid'):
+        observed_empty = self.render(nvidia_payload(b''))
+        self.assertIn('NVIDIA (nvidia-smi, observado): dispositivos 0', observed_empty)
+        from scripts import nvidia_inventory
+        for state, label in [('unavailable', 'indisponível'),
+                             ('unsupported', 'não suportado'), ('invalid', 'inválido')]:
             with self.subTest(state=state):
-                data = {'schema_version': 1, 'source': 'nvidia-smi', 'status': state,
-                        'devices': [], 'compute_capabilities_verified': False}
+                data = nvidia_inventory.result(state)
                 report = self.render(json.dumps(data).encode('utf-8'))
-                self.assertIn('dispositivos 0', report)
+                self.assertIn(f'NVIDIA (nvidia-smi, {label}): dispositivos desconhecido', report)
+                self.assertNotIn('dispositivos 0', report)
+                self.assertNotIn('Dispositivo 1:', report)
 
     def test_rejects_incoherent_or_unknown_nvidia_data(self):
         base = json.loads(nvidia_payload())
