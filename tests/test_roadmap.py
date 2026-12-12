@@ -97,6 +97,41 @@ class RoadmapTests(unittest.TestCase):
             with self.subTest(suffix=suffix), self.assertRaises(ValueError):
                 validate(text.replace(evidence, evidence + suffix), lambda sha: None)
 
+    def test_evidence_must_be_canonical_final_suffix(self):
+        reference = ('Evidência: https://github.com/croquete1/BioLab-Workbench/commit/'
+                     + 'a' * 40)
+        for description in (
+                'Critério ' + reference + ' texto posterior',
+                'Critério ~~' + reference + ' ~~',
+                'Critério `' + reference + ' `',
+                'Critério [' + reference + ' ](outro.md)',
+                'Critério ' + reference + '?query=1',
+                'Critério ' + reference + '#fragmento',
+                'Critério\\t' + reference,
+                reference):
+            seen = []
+            with self.subTest(description=description), self.assertRaises(ValueError):
+                validate(self.text.replace('[ ] F00.1 Critério',
+                                           '[x] F00.1 ' + description), seen.append)
+            self.assertEqual(seen, [])
+        seen = []
+        text = self.text.replace('[ ] F00.1 Critério',
+                                 '[x] F00.1 Critério ' + reference + ' \\t')
+        self.assertEqual(validate(text, seen.append), (1, 47))
+        self.assertEqual(seen, ['a' * 40])
+
+    def test_open_criterion_cannot_have_closure_marker(self):
+        reference = ('Evidência: https://github.com/croquete1/BioLab-Workbench/commit/'
+                     + 'a' * 40)
+        closed = self.text.replace('[ ] F00.1 Critério',
+                                   '[x] F00.1 Critério ' + reference)
+        for suffix in (reference, 'Evidência : pendente'):
+            seen = []
+            with self.subTest(suffix=suffix), self.assertRaises(ValueError):
+                validate(closed.replace('F00.2 Critério', 'F00.2 Critério ' + suffix),
+                         seen.append)
+            self.assertEqual(seen, [])
+
     def test_hidden_closed_criterion_rejected(self):
         evidence = 'Evidência: https://github.com/croquete1/BioLab-Workbench/commit/' + 'a' * 40
         row = '- [x] F00.1 Critério ' + evidence
