@@ -301,6 +301,8 @@ impl Queue {
     }
 
     /// Passa a primeira tarefa `queued` (ordem de submissão) a `running`.
+    /// Um registo legado com tentativas esgotadas devolve erro até cancelamento explícito;
+    /// não ultrapassa silenciosamente a primeira tarefa da fila.
     pub fn start_next(&mut self) -> Result<Option<u64>, QueueError> {
         self.ensure_writable()?;
         let Some(id) = self
@@ -327,7 +329,7 @@ impl Queue {
         self.transition(id, State::Cancelled)
     }
 
-    /// Recoloca explicitamente uma tarefa interrompida na fila.
+    /// Recoloca explicitamente uma tarefa interrompida na fila, se restarem tentativas.
     pub fn requeue(&mut self, id: u64) -> Result<(), QueueError> {
         self.transition(id, State::Queued)
     }
@@ -343,12 +345,15 @@ impl Queue {
         if !from.can_become(to) {
             return Err(QueueError::InvalidTransition { from, to });
         }
+        // Não persistir uma nova tarefa queued que nunca poderá passar a running.
+        // Manter a leitura/cancelamento de registos legados com tentativas esgotadas.
+        if matches!(to, State::Queued | State::Running) && self.jobs[index].attempts >= MAX_ATTEMPTS
+        {
+            return Err(QueueError::TooManyAttempts);
+        }
         let mut jobs = self.jobs.clone();
         jobs[index].state = to;
         if to == State::Running {
-            if jobs[index].attempts >= MAX_ATTEMPTS {
-                return Err(QueueError::TooManyAttempts);
-            }
             jobs[index].attempts += 1;
         }
         self.commit(jobs)
