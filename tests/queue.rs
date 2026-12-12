@@ -187,6 +187,9 @@ fn corrupt_files_are_rejected_fail_closed() {
         ("leading zero", format!("{HEADER}\n01\ta\tx\tqueued\t0\n")),
         ("crlf", format!("{HEADER}\r\n1\ta\tx\tqueued\t0\r\n")),
         ("utf8", "\u{ff}".into()),
+        // Sem `\n` final a última linha pode estar truncada: `12` tentativas lidas como `1`.
+        ("truncated header", HEADER.into()),
+        ("truncated row", format!("{HEADER}\n1\ta\tx\tfailed\t1")),
     ];
     for (name, content) in cases {
         let dir = Dir::new();
@@ -315,4 +318,78 @@ fn id_range_is_bounded_and_the_queue_stays_reopenable() {
         Queue::open(&dir.file()),
         Err(QueueError::Corrupt { line: 2 })
     ));
+}
+
+#[test]
+fn incomplete_final_line_is_rejected_without_recovery_or_rewrite() {
+    for (content, line) in [
+        (HEADER.to_owned(), 1),
+        (format!("{HEADER}\n1\ta\tx\tqueued\t0"), 2),
+        (
+            format!("{HEADER}\n1\ta\tx\trunning\t1\n2\tb\tx\tqueued\t0"),
+            3,
+        ),
+    ] {
+        let dir = Dir::new();
+        fs::write(dir.file(), &content).unwrap();
+        assert!(matches!(
+            biolab_core::queue::parse_document(content.as_bytes()),
+            Err(QueueError::Corrupt { line: actual }) if actual == line
+        ));
+        assert!(matches!(
+            Queue::open(&dir.file()),
+            Err(QueueError::Corrupt { line: actual }) if actual == line
+        ));
+        assert_eq!(fs::read(dir.file()).unwrap(), content.as_bytes());
+        assert!(!lock_path(&dir).exists());
+    }
+}
+
+#[test]
+fn maximum_queue_and_late_duplicate_preserve_order_and_validation() {
+    use biolab_core::queue::{parse_document, MAX_JOBS};
+    use std::fmt::Write;
+    let mut content = format!("{HEADER}\n");
+    for id in 1..=MAX_JOBS {
+        writeln!(content, "{id}\tjob-{id}\tx\tqueued\t0").unwrap();
+    }
+    let jobs = parse_document(content.as_bytes()).unwrap();
+    assert_eq!(jobs.len(), MAX_JOBS);
+    assert_eq!(jobs[0].id, 1);
+    assert_eq!(jobs[MAX_JOBS - 1].id, MAX_JOBS as u64);
+    let last = format!("{MAX_JOBS}\tjob-{MAX_JOBS}\tx\tqueued\t0\n");
+    let duplicate = content.strip_suffix(&last).unwrap().to_owned()
+        + &format!("{MAX_JOBS}\tjob-1\tx\tqueued\t0\n");
+    assert!(matches!(
+        parse_document(duplicate.as_bytes()),
+        Err(QueueError::Corrupt { line }) if line == MAX_JOBS + 1
+    ));
+    writeln!(content, "{}\textra\tx\tqueued\t0", MAX_JOBS + 1).unwrap();
+    assert!(matches!(
+        parse_document(content.as_bytes()),
+        Err(QueueError::Corrupt { line }) if line == MAX_JOBS + 2
+    ));
+}
+
+#[test]
+fn extra_fields_and_oversized_files_are_rejected() {
+    use biolab_core::queue::{parse_document, MAX_FILE_BYTES};
+    let content = format!("{HEADER}\n1\ta\tx\tqueued\t0{}\n", "\t".repeat(65_536));
+    assert!(matches!(
+        parse_document(content.as_bytes()),
+        Err(QueueError::Corrupt { line: 2 })
+    ));
+    let dir = Dir::new();
+    let bytes = vec![b'x'; MAX_FILE_BYTES as usize + 1];
+    fs::write(dir.file(), &bytes).unwrap();
+    assert!(matches!(
+        Queue::open(&dir.file()),
+        Err(QueueError::FileTooLarge)
+    ));
+    assert!(matches!(
+        parse_document(&bytes),
+        Err(QueueError::FileTooLarge)
+    ));
+    assert_eq!(fs::read(dir.file()).unwrap(), bytes);
+    assert!(!lock_path(&dir).exists());
 }
