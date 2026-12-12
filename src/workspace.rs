@@ -471,6 +471,8 @@ fn file_id(path: &Path, _: &fs::Metadata) -> io::Result<(u64, u64)> {
 
 /// Leitura por handle com `winapi-util` (sem `unsafe` neste crate): a std estável mantém
 /// `windows_by_handle` instável. Aprovado pelo proprietário na #122.
+/// O índice de 64 bits é único em NTFS; em ReFS a Microsoft não o garante (o marcador continua
+/// exigido). Um handle que não possa ser aberto conta como recusa.
 #[cfg(windows)]
 mod windows_handle {
     use std::fs;
