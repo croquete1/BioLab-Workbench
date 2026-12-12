@@ -179,6 +179,8 @@ O desenvolvimento é organizado em 14 fases e 47 critérios. A fundação F00 es
 | Protocolo de validação | [VALIDATION.md](docs/VALIDATION.md) |
 | Contrato do núcleo Rust | [CORE.md](docs/CORE.md) |
 | Regras de desenvolvimento | [AGENTS.md](AGENTS.md) e [ENGINEERING.md](docs/ENGINEERING.md) |
+| Uso permitido, limitações e licenças | [USO.md](docs/USO.md) |
+| Instalação e desinstalação | [INSTALL.md](docs/INSTALL.md) |
 
 Para validar o software num checkout Git com histórico completo:
 
@@ -198,7 +200,7 @@ O CI existente valida documentação e Rust em Windows e Ubuntu, incluindo a mat
 
 A plataforma destina-se exclusivamente a investigação computacional benigna e autorizada. Não é um dispositivo médico, sistema de diagnóstico, ferramenta de decisão terapêutica ou método de aprovação de medicamentos.
 
-Não são permitidos dados clínicos pessoais, execução arbitrária de código, resultados fabricados ou utilização científica sem aprovação aplicável. As demonstrações estão identificadas como fictícias. As licenças de código, dados e pesos de terceiros são avaliadas separadamente.
+Não são permitidos dados clínicos pessoais, execução arbitrária de código, resultados fabricados ou utilização científica sem aprovação aplicável. As demonstrações estão identificadas como fictícias. As licenças de código, dados e pesos de terceiros são avaliadas separadamente. Ver [uso permitido, limitações e licenças](docs/USO.md), incluindo como interpretar os indicadores das saídas.
 
 ## Contribuir
 
