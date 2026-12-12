@@ -101,14 +101,16 @@ Evidência: nove testes unitários com fixtures sem significado biológico (`car
 
 ## Propriedades de forma canónica (regressão por mutação)
 
-`tests/canonical_properties.rs` gera, em cada parser de texto do núcleo, 20 000 variantes de uma entrada válida, com substituições, inserções, remoções e truncagens. Usa um gerador determinístico com semente fixa, por isso não há dependências nem resultados variáveis no CI. Verifica quatro propriedades:
+`tests/canonical_properties.rs` gera, em cada parser de texto do núcleo, 20 000 variantes de uma entrada válida, com substituições, inserções, remoções e truncagens. Usa um gerador determinístico com semente fixa, por isso não há dependências nem resultados variáveis no CI. Verifica estas propriedades:
 
 - **Mensagens de adaptador:** um pedido ou uma resposta aceites são byte a byte iguais à serialização canónica do resultado (`encode_request`, `encode_response`).
 - **Descritor de adaptador e manifesto:** uma entrada aceite é igual à forma canónica do resultado, depois de normalizar só o que o contrato admite (CRLF e LF final opcional).
 - **Manifesto:** `count_manifest` e `parse_manifest` aceitam e recusam exatamente as mesmas entradas, com a mesma contagem.
 - **Comparação:** `compare_document`, `describe_document` e `describe_pair` aceitam e recusam as mesmas entradas, com as mesmas contagens, e o número de entradas descritas é igual à soma das contagens.
+- **Fila:** um documento aceite por `parse_document` é byte a byte a serialização canónica das tarefas. Numa em cada 20 variantes aceites (contadas entre as aceites), o documento é gravado e aberto. `Queue::open` tem de devolver as tarefas com `running` passado a `interrupted`, e os bytes persistidos têm de ser a serialização desse resultado. Depois de uma segunda abertura, os bytes persistidos ficam inalterados (o teste compara conteúdo, não observa se houve escritas ou renomeações idênticas). Na fixture sem `running`, os bytes persistidos são os gravados. Como as mutações não conseguem formar `running`, há uma segunda fixture com uma tarefa `running` para exercitar a recuperação. Cada fixture recebe 20 000 variantes (40 000 no total para a fila). Os dois testes exigem pelo menos uma abertura, e o segundo exige pelo menos uma recuperação.
+- **Diretório temporário dos testes:** o guarda cria um nome exclusivo com `create_dir`, tenta o candidato seguinte em `AlreadyExists` e só remove o que criou. Nunca apaga um caminho preexistente. A regressão trabalha dentro de um diretório pai adquirido pelo mesmo guarda, com um candidato preexistente e uma sentinela preservada, e com limpeza em pânico; se uma asserção falhar, o pai remove tudo. O guarda não protege contra outro processo que apague ou substitua o diretório depois de criado: é um diretório de teste, não uma fronteira de segurança.
 
-Nenhuma entrada pode provocar pânico. Os testes também confirmam que as mutações produzem variantes aceites, e não só recusas. Uma execução local com 1 000 000 de variantes por propriedade passou sem falhas. A fila tem os seus próprios testes de ficheiros corrompidos e fica fora deste conjunto. Isto não prova a ausência de erros; só garante que um parser aceita apenas formas canónicas e que comandos irmãos não divergem.
+Nenhuma entrada pode provocar pânico. Os testes também confirmam que as mutações produzem variantes aceites, e não só recusas. Uma execução local com 1 000 000 de variantes por propriedade passou sem falhas. As mutações são locais e não provam a ausência de erros; verificam as propriedades nas variantes exercitadas.
 
 ## Diretório de trabalho exclusivo por tarefa (F02.3, proposta)
 

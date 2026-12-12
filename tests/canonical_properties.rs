@@ -11,6 +11,11 @@ use biolab_core::exchange::{
     encode_request, encode_response, parse_request, parse_response, Response, Status,
 };
 use biolab_core::manifest::{count_manifest, parse_manifest};
+use biolab_core::queue::{self, Queue, State, HEADER};
+use std::fs;
+use std::io;
+use std::path::{Path, PathBuf};
+use std::time::{SystemTime, UNIX_EPOCH};
 
 const ITERATIONS: usize = 20_000;
 const ALPHABET: &[u8] = b"\t\n\r-.0123456789abcdefxyz\xff ";
@@ -182,4 +187,169 @@ fn comparison_commands_agree_on_every_input() {
         }
     }
     assert!(accepted > 0);
+}
+
+fn render_queue(jobs: &[queue::Job]) -> Vec<u8> {
+    let mut text = format!("{HEADER}\n");
+    for job in jobs {
+        text.push_str(&format!(
+            "{}\t{}\t{}\t{}\t{}\n",
+            job.id,
+            job.key,
+            job.adapter_id,
+            job.state.as_str(),
+            job.attempts
+        ));
+    }
+    text.into_bytes()
+}
+
+/// Diretório temporário próprio: só é usado e removido se tiver sido este guarda a criá-lo.
+/// Nunca apaga um caminho preexistente; em `AlreadyExists` tenta o candidato seguinte.
+struct OwnedTempDir(PathBuf);
+
+impl OwnedTempDir {
+    fn new() -> Self {
+        let nanos = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map_or(0, |elapsed| elapsed.as_nanos());
+        Self::with_prefix(&format!(
+            "biolab-queue-properties-{}-{nanos:x}",
+            std::process::id()
+        ))
+    }
+
+    fn with_prefix(prefix: &str) -> Self {
+        Self::with_prefix_in(&std::env::temp_dir(), prefix)
+    }
+
+    /// Adquire `{parent}/{prefix}-{0..64}` com `create_dir` exclusivo.
+    fn with_prefix_in(parent: &Path, prefix: &str) -> Self {
+        for attempt in 0..64 {
+            let candidate = parent.join(format!("{prefix}-{attempt}"));
+            match fs::create_dir(&candidate) {
+                Ok(()) => return Self(candidate),
+                Err(error) if error.kind() == io::ErrorKind::AlreadyExists => continue,
+                Err(error) => panic!("não foi possível criar o diretório temporário: {error}"),
+            }
+        }
+        panic!("sem candidato livre para o diretório temporário");
+    }
+}
+
+impl Drop for OwnedTempDir {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.0);
+    }
+}
+
+#[test]
+fn temp_dir_guard_never_takes_over_or_deletes_existing_paths() {
+    // Tudo fica dentro de um pai adquirido pelo próprio guarda: se uma asserção falhar,
+    // o `Drop` do pai remove também o candidato alheio e a sentinela.
+    let parent = OwnedTempDir::with_prefix(&format!(
+        "biolab-guard-regression-{}-{:x}",
+        std::process::id(),
+        SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map_or(0, |elapsed| elapsed.as_nanos())
+    ));
+    // Candidato preexistente que não pertence ao guarda filho, com uma sentinela.
+    let foreign = parent.0.join("child-0");
+    fs::create_dir(&foreign).unwrap();
+    fs::write(foreign.join("sentinel"), b"keep").unwrap();
+    let owned_path = {
+        let guard = OwnedTempDir::with_prefix_in(&parent.0, "child");
+        assert_ne!(guard.0, foreign);
+        guard.0.clone()
+    };
+    assert!(!owned_path.exists());
+    assert_eq!(fs::read(foreign.join("sentinel")).unwrap(), b"keep");
+    // Limpeza também em pânico dentro da fixture.
+    let panicked_path = std::panic::catch_unwind(|| {
+        let guard = OwnedTempDir::with_prefix_in(&parent.0, "child");
+        let path = guard.0.clone();
+        fs::write(path.join("data"), b"x").unwrap();
+        std::panic::panic_any(path);
+    })
+    .unwrap_err()
+    .downcast::<PathBuf>()
+    .unwrap();
+    assert!(!panicked_path.exists());
+    assert_eq!(fs::read(foreign.join("sentinel")).unwrap(), b"keep");
+    let parent_path = parent.0.clone();
+    drop(parent);
+    assert!(!parent_path.exists());
+}
+
+/// Estado esperado depois de `Queue::open`: só `running` passa a `interrupted`.
+fn recovered(jobs: &[queue::Job]) -> Vec<queue::Job> {
+    jobs.iter()
+        .cloned()
+        .map(|mut job| {
+            if job.state == State::Running {
+                job.state = State::Interrupted;
+            }
+            job
+        })
+        .collect()
+}
+
+/// Muta um documento válido; cada variante aceite tem de ser canónica. Uma em cada 20
+/// variantes aceites é gravada e aberta: o resultado e os bytes persistidos têm de ser a
+/// recuperação esperada, e uma segunda abertura deixa os bytes persistidos inalterados.
+fn check_queue_document(document: &str, seed: u64) -> (usize, usize, usize) {
+    let directory = OwnedTempDir::new();
+    let file = directory.0.join("queue.tsv");
+    let mut mutator = Mutator(seed);
+    let (mut accepted, mut opened, mut recoveries) = (0, 0, 0);
+    for _ in 0..ITERATIONS {
+        let input = mutator.mutate(document.as_bytes());
+        let Ok(jobs) = queue::parse_document(&input) else {
+            continue;
+        };
+        accepted += 1;
+        // Aceite => exatamente a serialização canónica (sem `\r`, zeros ou espaços).
+        assert_eq!(render_queue(&jobs), input);
+        if accepted % 20 != 1 {
+            continue;
+        }
+        opened += 1;
+        let expected = recovered(&jobs);
+        if expected != jobs {
+            recoveries += 1;
+        }
+        fs::write(&file, &input).unwrap();
+        let queue = Queue::open(&file).unwrap();
+        assert_eq!(queue.jobs(), expected.as_slice());
+        drop(queue);
+        let persisted = fs::read(&file).unwrap();
+        assert_eq!(persisted, render_queue(&expected));
+        // Depois da recuperação já não há `running`: reabrir não altera nada.
+        let queue = Queue::open(&file).unwrap();
+        assert_eq!(queue.jobs(), expected.as_slice());
+        drop(queue);
+        assert_eq!(fs::read(&file).unwrap(), persisted);
+    }
+    (accepted, opened, recoveries)
+}
+
+#[test]
+fn accepted_queue_documents_are_canonical_and_reopen_without_rewrite() {
+    let document =
+        format!("{HEADER}\n1\ta\tx\tqueued\t0\n2\tb\tx\tsucceeded\t1\n3\tc\tx\tinterrupted\t2\n");
+    let (accepted, opened, recoveries) = check_queue_document(&document, 0xbf58_476d_1ce4_e5b9);
+    assert!(accepted > 0 && opened > 0);
+    // O alfabeto das mutações não consegue formar `running`: nenhuma recuperação aqui.
+    assert_eq!(recoveries, 0);
+}
+
+#[test]
+fn running_jobs_are_recovered_once_and_the_result_is_stable() {
+    // Fixture com `running`, para exercitar a recuperação de forma determinística.
+    let document =
+        format!("{HEADER}\n1\ta\tx\tqueued\t0\n2\tb\tx\trunning\t1\n3\tc\tx\tinterrupted\t2\n");
+    let (accepted, opened, recoveries) = check_queue_document(&document, 0x94d0_49bb_1331_11eb);
+    assert!(accepted > 0 && opened > 0);
+    assert!(recoveries > 0);
 }
