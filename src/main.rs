@@ -445,6 +445,9 @@ mod tests {
             vec!["check-adapter"],
             vec!["describe-adapter", "1", "extra"],
             vec!["describe-adapter", "2"],
+            vec!["describe-queue"],
+            vec!["describe-queue", "2"],
+            vec!["describe-queue", "1", "extra"],
         ] {
             let mut output = Vec::new();
             let code = run(
