@@ -20,6 +20,7 @@ import sys
 import tempfile
 import time
 import unittest
+from unittest import mock
 from urllib.parse import urlsplit
 
 from scripts import demo_panel
@@ -82,8 +83,9 @@ SETTLE_TEMPLATE = """new Promise(resolve => {
     frames += 1;
     still = r.scrollLeft === last ? still + 1 : 0;
     last = r.scrollLeft;
-    if (still >= 10) resolve({settled: true, frames});
-    else if (performance.now() - started > %d) resolve({settled: false, frames});
+    // Prazo primeiro: um décimo frame igual depois do prazo não conta.
+    if (performance.now() - started >= %d) resolve({settled: false, frames});
+    else if (still >= 10) resolve({settled: true, frames});
     else requestAnimationFrame(step);
   };
   requestAnimationFrame(step);
@@ -122,6 +124,16 @@ def recv_before(sock, deadline, clock, size=65536):
     return chunk
 
 
+def send_before(sock, data, deadline, clock):
+    """`sendall` limitado pelo tempo que falta; o prazo é revalidado depois."""
+    sock.settimeout(remaining(deadline, clock))
+    try:
+        sock.sendall(data)
+    except socket.timeout:
+        raise DevToolsError('prazo absoluto esgotado durante o envio') from None
+    remaining(deadline, clock)
+
+
 def http_json(port, path, deadline, clock=time.monotonic):
     """GET HTTP de descoberta em 127.0.0.1, inteiro dentro do prazo absoluto.
 
@@ -131,8 +143,8 @@ def http_json(port, path, deadline, clock=time.monotonic):
     sock = socket.create_connection(('127.0.0.1', port),
                                     timeout=remaining(deadline, clock))
     try:
-        sock.sendall(f'GET {path} HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\n'
-                     'Connection: close\r\n\r\n'.encode('ascii'))
+        send_before(sock, f'GET {path} HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\n'
+                    'Connection: close\r\n\r\n'.encode('ascii'), deadline, clock)
         data = b''
         while b'\r\n\r\n' not in data:
             chunk = recv_before(sock, deadline, clock)
@@ -155,7 +167,9 @@ def http_json(port, path, deadline, clock=time.monotonic):
             body += chunk
     finally:
         sock.close()
-    return json.loads(body[:int(length)])
+    document = json.loads(body[:int(length)])
+    remaining(deadline, clock)
+    return document
 
 
 class DevTools:
@@ -200,11 +214,11 @@ class DevTools:
     def _handshake(self, sock, host, path, deadline):
         self.sock = sock
         key = base64.b64encode(os.urandom(16)).decode('ascii')
-        sock.sendall((
+        send_before(sock, (
             f'GET {path} HTTP/1.1\r\nHost: {host}\r\n'
             'Upgrade: websocket\r\nConnection: Upgrade\r\n'
             f'Sec-WebSocket-Key: {key}\r\nSec-WebSocket-Version: 13\r\n\r\n'
-        ).encode('ascii'))
+        ).encode('ascii'), deadline, self.clock)
         head = b''
         while b'\r\n\r\n' not in head:
             chunk = recv_before(sock, deadline, self.clock, 4096)
@@ -238,7 +252,7 @@ class DevTools:
         data, self.buffer = self.buffer[:size], self.buffer[size:]
         return data
 
-    def _send(self, opcode, payload):
+    def _send(self, opcode, payload, deadline):
         mask = os.urandom(4)
         header = bytes([0x80 | opcode])
         size = len(payload)
@@ -249,7 +263,7 @@ class DevTools:
         else:
             header += bytes([0x80 | 127]) + struct.pack('!Q', size)
         masked = bytes(b ^ mask[i % 4] for i, b in enumerate(payload))
-        self.sock.sendall(header + mask + masked)
+        send_before(self.sock, header + mask + masked, deadline, self.clock)
 
     def _message(self, deadline):
         parts, total = [], 0
@@ -272,7 +286,7 @@ class DevTools:
             if opcode == 0x8:
                 raise DevToolsError('o browser fechou a ligação')
             if opcode == 0x9:
-                self._send(0xA, payload)
+                self._send(0xA, payload, deadline)
                 continue
             if data_frame:
                 parts.append(payload)
@@ -280,13 +294,15 @@ class DevTools:
                 if first & 0x80:
                     return json.loads(b''.join(parts).decode('utf-8'))
 
-    def call(self, method, **params):
+    def call(self, method, deadline=None, **params):
+        """Chamada com prazo absoluto: o menor entre `timeout` e `deadline` dado."""
         self.next_id += 1
         ident = self.next_id
         # Prazo absoluto fixado antes do envio e válido até à receção completa.
-        deadline = self.clock() + self.timeout
+        own = self.clock() + self.timeout
+        deadline = own if deadline is None else min(own, deadline)
         self._send(0x1, json.dumps({'id': ident, 'method': method,
-                                    'params': params}).encode('utf-8'))
+                                    'params': params}).encode('utf-8'), deadline)
         while True:
             message = self._message(deadline)
             # Recusa uma resposta completada depois do prazo, mesmo já em buffer.
@@ -390,14 +406,18 @@ class Browser:
         loader = navigation.get('loaderId')
         if not loader:
             raise DevToolsError('Page.navigate sem loaderId: navegação nova não identificada')
-        deadline = time.monotonic() + startup_s
+        clock = getattr(tools, 'clock', time.monotonic)
+        deadline = clock() + startup_s
         while True:
-            frame = tools.call('Page.getFrameTree')['frameTree']['frame']
+            # Cada consulta usa só o orçamento restante, e o prazo é verificado
+            # antes de aceitar o frame: um frame correto mas tardio é recusado.
+            frame = tools.call('Page.getFrameTree', deadline=deadline)['frameTree']['frame']
+            remaining(deadline, clock)
             if frame.get('loaderId') == loader and frame.get('url') == url:
                 break
-            remaining(deadline, time.monotonic)
-            time.sleep(0.05)
-        if tools.evaluate(STALE_CHECK_JS) is not True:
+            time.sleep(min(0.05, remaining(deadline, clock)))
+        if tools.call('Runtime.evaluate', deadline=deadline, expression=STALE_CHECK_JS,
+                      returnByValue=True).get('result', {}).get('value') is not True:
             raise DevToolsError('o documento ativo ainda é o anterior')
         tools.evaluate(READY_JS, await_promise=True)
         return tools
@@ -484,13 +504,16 @@ class FakeSocket:
         self.clock, self.script = clock, list(script)
         self.handshake_delay, self.send_delay, self.status = handshake_delay, send_delay, status
         self.sent, self.timeout, self.closed, self.handshaken = b'', None, False, False
+        self.send_delays, self.send_timeouts = [], []
 
     def settimeout(self, value):
         self.timeout = value
 
     def sendall(self, data):
+        self.send_timeouts.append(self.timeout)
         if self.handshaken:
-            self.clock.now += self.send_delay
+            delay = self.send_delays.pop(0) if self.send_delays else self.send_delay
+            self._deliver(delay, b'')
         self.sent += data
 
     def _deliver(self, delay, data):
@@ -565,15 +588,59 @@ class DevToolsClientTests(unittest.TestCase):
         tools, _, _ = self.client([(1.0, chunk) for chunk in fragments(reply, 3)])
         self.assertEqual(tools.call('Teste.metodo'), {'ok': True})
 
-    def test_buffered_reply_completed_after_deadline_is_refused(self):
-        # As duas respostas chegam juntas na primeira chamada; a segunda chamada
-        # só termina o envio depois do prazo e não pode aceitar o que está no buffer.
+    def test_slow_send_is_bounded_even_with_reply_buffered(self):
+        # As duas respostas chegam juntas na primeira chamada. Na segunda, o envio
+        # lento esgota o prazo: a resposta em buffer não pode ser aceite.
         data = frame(b'{"id": 1, "result": {}}') + frame(b'{"id": 2, "result": {}}')
-        tools, sock, _ = self.client([(0.1, data)])
+        tools, sock, clock = self.client([(0.1, data)])
         self.assertEqual(tools.call('Teste.um'), {})
+        started = clock.now
         sock.send_delay = CALL_S + 1
         with self.assertRaises(DevToolsError):
             tools.call('Teste.dois')
+        self.assertLessEqual(clock.now - started, CALL_S)
+        # Dentro do prazo, a mesma resposta em buffer é aceite.
+        tools, sock, _ = self.client([(0.1, data)])
+        tools.call('Teste.um')
+        sock.send_delay = CALL_S - 1
+        self.assertEqual(tools.call('Teste.dois'), {})
+
+    def test_pong_uses_the_call_deadline(self):
+        ping = frame(b'p', opcode=0x9)
+        tools, sock, clock = self.client([(0.1, ping), (0.1, frame(b'{"id": 1, "result": {}}'))])
+        sock.send_delays = [0.0, CALL_S + 5]
+        with self.assertRaises(DevToolsError):
+            tools.call('Teste.metodo')
+        self.assertLessEqual(clock.now, CALL_S + 0.1)
+
+    def test_handshake_send_has_a_timeout(self):
+        _, sock, _ = self.client([])
+        self.assertTrue(sock.send_timeouts)
+        self.assertTrue(all(t is not None and 0 < t <= CALL_S for t in sock.send_timeouts))
+
+    def test_slow_http_discovery_is_bounded(self):
+        clock = FakeClock()
+        body = b'[{"type": "page"}]'
+        response = (b'HTTP/1.1 200 OK\r\nContent-Length: %d\r\n\r\n' % len(body)) + body
+        script = [(6.0, response[i:i + 10]) for i in range(0, len(response), 10)]
+
+        class HttpSocket(FakeSocket):
+            def recv(self, size):
+                self.handshaken = True
+                return FakeSocket.recv(self, size)
+
+        def connect(address, timeout=None):
+            sock = HttpSocket(clock, script)
+            sock.settimeout(timeout)
+            return sock
+
+        with mock.patch.object(socket, 'create_connection', connect):
+            with self.assertRaises(DevToolsError):
+                http_json(9222, '/json/list', CALL_S, clock)
+            self.assertLessEqual(clock.now, CALL_S)
+            script[:] = [(0.1, response)]
+            clock.now = 0.0
+            self.assertEqual(http_json(9222, '/json/list', CALL_S, clock), [{'type': 'page'}])
 
     def test_unrelated_events_do_not_extend_the_deadline(self):
         events = [(5.0, frame(json.dumps({'method': 'Evento.x'}).encode('utf-8')))
@@ -624,17 +691,21 @@ class DevToolsClientTests(unittest.TestCase):
 class FakeTools:
     """Página DevTools simulada para `Browser.open`, sem browser."""
 
-    def __init__(self, navigate, frames, stale_gone=True):
+    def __init__(self, navigate, frames, stale_gone=True, frame_delay=0.05):
         self.navigate, self.frames, self.stale_gone = navigate, list(frames), stale_gone
+        self.clock, self.frame_delay = FakeClock(), frame_delay
         self.calls = []
 
-    def call(self, method, **params):
+    def call(self, method, deadline=None, **params):
         self.calls.append(method)
         if method == 'Page.navigate':
             return self.navigate(params['url'])
         if method == 'Page.getFrameTree':
+            self.clock.now += self.frame_delay
             frame = self.frames.pop(0) if len(self.frames) > 1 else self.frames[0]
             return {'frameTree': {'frame': frame}}
+        if params.get('expression') == STALE_CHECK_JS:
+            return {'result': {'value': self.stale_gone}}
         return {}
 
     def evaluate(self, expression, await_promise=False):
@@ -673,6 +744,14 @@ class NavigationIdentityTests(unittest.TestCase):
         tools = FakeTools(lambda u: {'frameId': 'F', 'loaderId': 'L2'},
                           [{'loaderId': 'L1', 'url': url}, {'loaderId': 'L2', 'url': url}])
         self.assertIs(self.open(tools), tools)
+
+    def test_correct_frame_after_navigation_deadline_is_refused(self):
+        url = self.url()
+        tools = FakeTools(lambda u: {'frameId': 'F', 'loaderId': 'L2'},
+                          [{'loaderId': 'L2', 'url': url}], frame_delay=2.0)
+        with self.assertRaises(DevToolsError):
+            self.open(tools, startup_s=1.0)
+        self.assertNotIn('Runtime.evaluate', tools.calls)
 
     def test_missing_loader_or_stale_document_is_refused(self):
         url = self.url()
@@ -804,6 +883,25 @@ class KeyboardTests(unittest.TestCase):
                     self.assertLessEqual(after['documentWidth'], after['layoutWidth'])
                     log('KEYBOARD_SCROLL', page=name, trial=trial, before=before, after=after,
                         immediate_scroll_left=immediate, settle_frames=frames)
+
+    def test_tenth_still_frame_after_deadline_is_not_settled(self):
+        # Página parada, mas o 10.º frame igual só chega depois do prazo de 300 ms
+        # (bloqueio de 400 ms antes dele). O prazo é verificado primeiro.
+        tools = self.browser.open(self.pages['a2'], 375)
+        tools.evaluate("""(() => {
+          const original = requestAnimationFrame.bind(window);
+          let count = 0;
+          window.requestAnimationFrame = callback => original(time => {
+            count += 1;
+            if (count === 10) { const end = performance.now() + 400;
+                                while (performance.now() < end) {} }
+            callback(time);
+          });
+          return true;
+        })()""")
+        result = tools.evaluate(SETTLE_TEMPLATE % 300, await_promise=True)
+        self.assertEqual(result, {'settled': False, 'frames': 10})
+        log('KEYBOARD_SETTLE_LATE', frames=result['frames'])
 
     def test_continuous_motion_until_deadline_is_not_settled(self):
         # Regressão sintética no mesmo browser: a região move-se em todos os frames,
