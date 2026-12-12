@@ -13,6 +13,9 @@ use biolab_core::exchange::{
 use biolab_core::manifest::{count_manifest, parse_manifest};
 use biolab_core::queue::{self, Queue, State, HEADER};
 use std::fs;
+use std::io;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 
 const ITERATIONS: usize = 20_000;
 const ALPHABET: &[u8] = b"\t\n\r-.0123456789abcdefxyz\xff ";
@@ -201,50 +204,123 @@ fn render_queue(jobs: &[queue::Job]) -> Vec<u8> {
     text.into_bytes()
 }
 
+// Apenas fixtures de teste, num diretório temporário de confiança. A aquisição
+// nunca remove um caminho preexistente; não é uma defesa contra substituição concorrente.
+struct TestDir(PathBuf);
+
+impl TestDir {
+    fn acquire(root: &Path, prefix: &str) -> io::Result<Self> {
+        for attempt in 0..128 {
+            let path = root.join(format!("{prefix}-{attempt}"));
+            match fs::create_dir(&path) {
+                Ok(()) => return Ok(Self(path)),
+                Err(error) if error.kind() == io::ErrorKind::AlreadyExists => continue,
+                Err(error) => return Err(error),
+            }
+        }
+        Err(io::Error::new(
+            io::ErrorKind::AlreadyExists,
+            "sem diretório exclusivo para a fixture",
+        ))
+    }
+
+    fn new() -> Self {
+        static NEXT: AtomicU64 = AtomicU64::new(0);
+        let prefix = format!(
+            "biolab-queue-properties-{}-{}",
+            std::process::id(),
+            NEXT.fetch_add(1, Ordering::Relaxed)
+        );
+        Self::acquire(&std::env::temp_dir(), &prefix).unwrap()
+    }
+}
+
+impl Drop for TestDir {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.0);
+    }
+}
+
+#[test]
+fn fixture_directory_preserves_existing_candidate_and_cleans_up_on_unwind() {
+    let root = TestDir::new();
+    let occupied = root.0.join("candidate-0");
+    fs::create_dir(&occupied).unwrap();
+    let sentinel = occupied.join("sentinel");
+    fs::write(&sentinel, b"preservar").unwrap();
+    let acquired = root.0.join("candidate-1");
+    let result = std::panic::catch_unwind(|| {
+        let directory = TestDir::acquire(&root.0, "candidate").unwrap();
+        assert_eq!(directory.0, acquired);
+        fs::write(directory.0.join("fixture"), b"descartavel").unwrap();
+        std::panic::panic_any("interrupcao sintetica");
+    });
+    assert_eq!(
+        result.unwrap_err().downcast_ref::<&str>(),
+        Some(&"interrupcao sintetica")
+    );
+    assert!(!acquired.exists());
+    assert_eq!(fs::read(&sentinel).unwrap(), b"preservar");
+}
+
+fn assert_queue_reopens(file: &Path, input: &[u8], jobs: &[queue::Job]) -> bool {
+    fs::write(file, input).unwrap();
+    let mut expected = jobs.to_vec();
+    let mut recovered = false;
+    for job in &mut expected {
+        if job.state == State::Running {
+            recovered = true;
+            job.state = State::Interrupted;
+        }
+    }
+    let opened = Queue::open(file).unwrap();
+    assert_eq!(opened.jobs(), expected.as_slice());
+    drop(opened);
+    let persisted = fs::read(file).unwrap();
+    if recovered {
+        assert_eq!(persisted, render_queue(&expected));
+        let reopened = Queue::open(file).unwrap();
+        assert_eq!(reopened.jobs(), expected.as_slice());
+        drop(reopened);
+        assert_eq!(fs::read(file).unwrap(), persisted);
+    } else {
+        assert_eq!(persisted, input);
+    }
+    recovered
+}
+
 #[test]
 fn accepted_queue_documents_are_canonical_and_reopen_without_rewrite() {
-    let document =
-        format!("{HEADER}\n1\ta\tx\tqueued\t0\n2\tb\tx\tsucceeded\t1\n3\tc\tx\tinterrupted\t2\n");
-    let directory =
-        std::env::temp_dir().join(format!("biolab-queue-properties-{}", std::process::id()));
-    let _ = fs::remove_dir_all(&directory);
-    fs::create_dir(&directory).unwrap();
-    let file = directory.join("queue.tsv");
+    let documents = [
+        format!("{HEADER}\n1\ta\tx\tqueued\t0\n2\tb\tx\tsucceeded\t1\n3\tc\tx\tinterrupted\t2\n"),
+        format!("{HEADER}\n1\ta\tx\trunning\t1\n2\tb\tx\tsucceeded\t1\n3\tc\tx\tqueued\t0\n"),
+    ];
+    let directory = TestDir::new();
+    let file = directory.0.join("queue.tsv");
     let mut mutator = Mutator(0xbf58_476d_1ce4_e5b9);
-    let mut accepted = 0;
-    // A abertura escreve no disco; um subconjunto menor das variantes mantém o teste rápido.
+    // Controlos positivos explícitos: os dois caminhos são exercitados mesmo
+    // que o gerador mude. A amostragem abaixo também exige ambos os resultados.
+    for (index, document) in documents.iter().enumerate() {
+        let input = document.as_bytes();
+        let jobs = queue::parse_document(input).unwrap();
+        assert_eq!(render_queue(&jobs), input);
+        assert_eq!(assert_queue_reopens(&file, input, &jobs), index == 1);
+    }
+    let mut accepted = [0; 2];
+    let mut reopened = [0; 2];
     for iteration in 0..ITERATIONS {
-        let input = mutator.mutate(document.as_bytes());
+        let index = iteration % documents.len();
+        let input = mutator.mutate(documents[index].as_bytes());
         let Ok(jobs) = queue::parse_document(&input) else {
             continue;
         };
-        accepted += 1;
-        // Aceite => exatamente a serialização canónica (sem `\r`, zeros ou espaços).
+        accepted[index] += 1;
         assert_eq!(render_queue(&jobs), input);
-        if iteration % 20 != 0 {
-            continue;
-        }
-        fs::write(&file, &input).unwrap();
-        let opened = Queue::open(&file).unwrap();
-        if jobs.iter().any(|job| job.state == State::Running) {
-            // A recuperação é a única reescrita prevista: running passa a interrupted.
-            let recovered: Vec<_> = jobs
-                .iter()
-                .cloned()
-                .map(|mut job| {
-                    if job.state == State::Running {
-                        job.state = State::Interrupted;
-                    }
-                    job
-                })
-                .collect();
-            assert_eq!(opened.jobs(), recovered.as_slice());
-        } else {
-            assert_eq!(opened.jobs(), jobs.as_slice());
-            drop(opened);
-            assert_eq!(fs::read(&file).unwrap(), input);
+        if accepted[index] % 20 == 0 {
+            let recovered = assert_queue_reopens(&file, &input, &jobs);
+            reopened[usize::from(recovered)] += 1;
         }
     }
-    fs::remove_dir_all(&directory).unwrap();
-    assert!(accepted > 0);
+    assert!(accepted.into_iter().all(|count| count > 0));
+    assert!(reopened.into_iter().all(|count| count > 0));
 }

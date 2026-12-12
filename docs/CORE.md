@@ -107,9 +107,9 @@ Evidência: nove testes unitários com fixtures sem significado biológico (`car
 - **Descritor de adaptador e manifesto:** uma entrada aceite é igual à forma canónica do resultado, depois de normalizar só o que o contrato admite (CRLF e LF final opcional).
 - **Manifesto:** `count_manifest` e `parse_manifest` aceitam e recusam exatamente as mesmas entradas, com a mesma contagem.
 - **Comparação:** `compare_document`, `describe_document` e `describe_pair` aceitam e recusam as mesmas entradas, com as mesmas contagens, e o número de entradas descritas é igual à soma das contagens.
-- **Fila:** um documento aceite por `parse_document` é byte a byte a serialização canónica das tarefas. Numa em cada 20 variantes aceites, `Queue::open` devolve as mesmas tarefas e não reescreve o ficheiro. A única exceção prevista é a recuperação de `running` para `interrupted`.
+- **Fila:** um documento aceite por `parse_document` é byte a byte a serialização canónica das tarefas. Alternam-se duas fixtures (com e sem `running`) e abre-se uma em cada 20 variantes aceites de cada fixture. Os dois caminhos exigem contadores positivos; a recuperação de `running` para `interrupted` é confirmada nos bytes persistidos e numa segunda abertura sem nova reescrita. Controlos positivos explícitos e teste separado de colisão/limpeza em pânico protegem a validade da prova e os diretórios preexistentes. O diretório temporário é adquirido por criação exclusiva; não se alega proteção contra substituição concorrente.
 
-Nenhuma entrada pode provocar pânico. Os testes também confirmam que as mutações produzem variantes aceites, e não só recusas. Uma execução local com 1 000 000 de variantes por propriedade passou sem falhas. Isto não prova a ausência de erros; só garante que um parser aceita apenas formas canónicas e que comandos irmãos não divergem.
+Nenhuma entrada pode provocar pânico. Os testes também confirmam que as mutações produzem variantes aceites, e não só recusas. A execução local reportada de 1 000 000 de variantes por propriedade refere-se às versões anteriores (#136/#137), não ao novo lote. Estes testes verificam as propriedades nas variantes efetivamente exercitadas, não demonstram ausência de erros nem canonicidade universal.
 
 ## Diretório de trabalho exclusivo por tarefa (F02.3, proposta)
 

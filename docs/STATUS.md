@@ -76,7 +76,7 @@ A, B e C têm entregas preparatórias integradas. A comparação e as referênci
 
 ## Prioridade operacional — entregas maiores
 
-- Propriedade de forma canónica da fila — 2026-12-12 (#11, F02.2): um documento de fila aceite é exatamente a serialização canónica das tarefas, e reabri-lo não o reescreve, salvo na recuperação `running → interrupted`. São 20 000 mutações determinísticas, com 1 000 000 a passar localmente. Sem alterações de código de produção.
+- Propriedade de forma canónica da fila — 2026-12-12 (#11, F02.2): a #137 introduziu 20 000 mutações determinísticas (1 000 000 reportadas localmente), mas a revisão encontrou aquisição insegura do diretório de teste e ausência de cobertura efetiva de `running`. A correção usa criação exclusiva sem remoção prévia, limpeza por guard, fixtures com e sem `running`, contadores de abertura e comparação dos bytes após recuperação/reabertura. A execução de 1 000 000 refere-se à versão anterior; nova validação pelo CI do SHA correspondente. Sem alterações de produção; F02.2 aberta.
 
 - Propriedades de forma canónica — 2026-12-12 (#11, F02.1): `tests/canonical_properties.rs` aplica 20 000 mutações determinísticas por parser. Pedidos, respostas, descritores e manifestos aceites têm de ser a forma canónica do resultado, e os comandos de manifesto e de comparação têm de aceitar e recusar as mesmas entradas, com as mesmas contagens. 4 testes; 1 000 000 de variantes por propriedade passaram localmente. Sem dependências nem alterações de contrato.
 
