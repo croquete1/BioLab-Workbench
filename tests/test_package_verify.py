@@ -132,8 +132,8 @@ class PackageVerifyTests(unittest.TestCase):
                         package_verify.verify_package(bytes(damaged), kind)
 
     def test_rejects_bytes_outside_checksummed_members(self):
-        # Antes destas verificações, os quatro primeiros casos e os campos do
-        # índice central abaixo eram aceites: bytes fora dos membros verificados.
+        # Antes destas verificações, o lixo final, os comentários e quase todos
+        # os campos abaixo eram aceites, fora da cobertura de CRC e SHA256SUMS.
         for kind, payload in packages():
             with ZipFile(BytesIO(payload)) as archive:
                 infos = archive.infolist()
@@ -157,10 +157,20 @@ class PackageVerifyTests(unittest.TestCase):
                     ('atributos internos', 36, '<H', 1),
                     ('ligação simbólica', 38, '<I', 0o120777 << 16),
                     ('executável', 38, '<I', 0o100755 << 16),
-                    ('posição do cabeçalho', 42, '<I', infos[0].header_offset + 1)):
+                    ('posição do cabeçalho', 42, '<I', infos[0].header_offset + 1),
+                    ('versão de criação', 4, '<B', 63),
+                    ('versão de extração', 6, '<B', 45),
+                    ('byte reservado', 7, '<B', 1),
+                    ('hora DOS', 12, '<H', 1),
+                    ('data DOS', 14, '<H', 34)):
                 damaged = bytearray(payload)
                 struct.pack_into(fmt, damaged, directory_start + position, value)
                 cases[f'índice central: {field}'] = bytes(damaged)
+            # Data/hora do cabeçalho local divergentes do índice e dos produtores.
+            for field, position, value in (('hora DOS', 10, 1), ('data DOS', 12, 34)):
+                damaged = bytearray(payload)
+                struct.pack_into('<H', damaged, infos[0].header_offset + position, value)
+                cases[f'cabeçalho local: {field}'] = bytes(damaged)
             for name, data in cases.items():
                 with self.subTest(kind=kind, case=name), self.assertRaises(ValueError):
                     package_verify.verify_package(data, kind)

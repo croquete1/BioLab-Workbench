@@ -20,6 +20,11 @@ MAX_PACKAGE_BYTES = 1_048_576
 # reproduzido por extratores comuns e não pertence ao formato.
 EXTERNAL_ATTR = 0o100644 << 16
 CREATE_SYSTEM = 3
+# Valores fixos emitidos por ambos os produtores: versão 2.0 (20) para criar
+# e extrair, e data/hora DOS de 1980-01-01 00:00 (data 33, hora 0).
+ZIP_VERSION = 20
+DOS_TIME = 0
+DOS_DATE = 33
 CENTRAL_HEADER = struct.Struct('<4s4B4H3I5H2I')
 END_RECORD = struct.Struct('<4s4H2IH')
 MEMBERS = {
@@ -36,11 +41,13 @@ def verify_local_headers(payload, infos, directory_start):
     for info in infos:
         if info.header_offset != offset or offset + 30 > directory_start:
             raise ValueError('Posição de membro incoerente.')
-        (signature, version, flags, method, _time, _date, crc,
+        (signature, version, flags, method, dos_time, dos_date, crc,
          compressed, size, name_length, extra_length) = struct.unpack_from(
             '<4s5H3I2H', payload, offset)
         name = info.orig_filename.encode('ascii')
-        if (signature != b'PK\x03\x04' or version != info.extract_version
+        if (signature != b'PK\x03\x04' or version != ZIP_VERSION
+                or version != info.extract_version
+                or dos_time != DOS_TIME or dos_date != DOS_DATE
                 or flags != info.flag_bits or method != info.compress_type
                 or crc != info.CRC or compressed != info.compress_size
                 or size != info.file_size or name_length != len(name)
@@ -56,13 +63,15 @@ def verify_local_headers(payload, infos, directory_start):
 
 
 def verify_central_directory(payload, infos, directory_start):
-    """Confrontar o índice central e o registo final: nenhum byte fica por verificar.
+    """Confrontar o índice central e o registo final com o formato fixo dos produtores.
 
     Os cabeçalhos locais cobrem [0, início do índice). Aqui exige-se que o
     índice central tenha exatamente uma entrada por membro, sem campos extra
     nem comentários, e que termine no registo final, que ocupa os últimos 22
-    bytes do pacote, sem comentário. Lixo depois do registo final, comentários
-    e campos extra ficariam fora dos checksums declarados.
+    bytes do pacote, sem comentário. Cada campo de cabeçalho é um valor fixo
+    dos produtores ou é confrontado com o membro (nome, CRC, tamanhos,
+    posição), e os dados dos membros são cobertos pelo CRC e por SHA256SUMS.
+    Isto é coerência estrutural, não um hash do ZIP inteiro nem autenticidade.
     """
     end_start = len(payload) - END_RECORD.size
     if end_start < directory_start:
@@ -78,15 +87,17 @@ def verify_central_directory(payload, infos, directory_start):
     for info in infos:
         if offset + CENTRAL_HEADER.size > end_start:
             raise ValueError('Índice central truncado.')
-        (signature, made_version, made_system, extract_version, _reserved, flags, method,
-         _time, _date, crc, compressed, size, name_length, extra_length, comment_length,
+        (signature, made_version, made_system, extract_version, reserved, flags, method,
+         dos_time, dos_date, crc, compressed, size, name_length, extra_length, comment_length,
          disk_start, internal_attr, external_attr, header_offset) = CENTRAL_HEADER.unpack_from(
             payload, offset)
         name = info.orig_filename.encode('ascii')
         name_start = offset + CENTRAL_HEADER.size
+        # Valores fixos dos produtores, não os que o ZipFile leu deste mesmo índice.
         if (signature != b'PK\x01\x02' or made_system != CREATE_SYSTEM
-                or info.create_system != CREATE_SYSTEM or made_version != info.create_version
-                or extract_version != info.extract_version or flags != info.flag_bits
+                or made_version != ZIP_VERSION or extract_version != ZIP_VERSION
+                or reserved != 0 or dos_time != DOS_TIME or dos_date != DOS_DATE
+                or flags != info.flag_bits
                 or method != info.compress_type or crc != info.CRC
                 or compressed != info.compress_size or size != info.file_size
                 or name_length != len(name) or extra_length != 0 or comment_length != 0
