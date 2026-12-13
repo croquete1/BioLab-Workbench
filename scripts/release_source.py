@@ -45,75 +45,109 @@ DEPENDENCIES = {
 CRATES_IO = 'registry+https://github.com/rust-lang/crates.io-index'
 
 
-def git(*args, input_bytes=None):
-    """Comando Git fixo no checkout do projeto; nunca vindo da entrada."""
-    result = subprocess.run(['git', *args], cwd=ROOT, input=input_bytes,
+class InvalidRevision(ValueError):
+    """A revisão pedida não existe ou não é um commit (código 2)."""
+
+
+def git(root, *args, input_bytes=None):
+    """Comando Git fixo no checkout indicado; nunca vindo da entrada.
+
+    Falhas do processo Git são operacionais (OSError, código 1). Só a
+    resolução da revisão distingue uma revisão inexistente (código 2).
+    """
+    result = subprocess.run(['git', *args], cwd=root, input=input_bytes,
                             capture_output=True, timeout=60, check=False)
     if result.returncode != 0:
-        raise ValueError(f'git {args[0]} falhou')
+        raise OSError(f'git {args[0]} falhou')
     return result.stdout
 
 
-def resolve_commit(revision):
+def resolve_commit(revision, root=ROOT):
     if not re.fullmatch(r'[A-Za-z0-9_./^~-]{1,128}', revision) or revision.startswith('-'):
-        raise ValueError('revisão inválida')
-    commit = git('rev-parse', '--verify', '--end-of-options',
-                 f'{revision}^{{commit}}').decode('ascii').strip()
+        raise InvalidRevision('revisão inválida')
+    # Confirmar primeiro que é um repositório: uma falha aqui é operacional.
+    git(root, 'rev-parse', '--git-dir')
+    result = subprocess.run(['git', 'rev-parse', '--verify', '--quiet', '--end-of-options',
+                             f'{revision}^{{commit}}'], cwd=root, capture_output=True,
+                            timeout=60, check=False)
+    if result.returncode != 0:
+        raise InvalidRevision('revisão inexistente ou que não é um commit')
+    commit = result.stdout.decode('ascii').strip()
     if not re.fullmatch(r'[0-9a-f]{40}', commit):
-        raise ValueError('commit inválido')
+        raise InvalidRevision('commit inválido')
     return commit
 
 
-def tree_entries(commit):
-    """(caminho, modo Git, id do blob) por ordem de caminho; recusa o que não é ficheiro."""
-    raw = git('ls-tree', '-r', '-z', '--full-tree', commit)
+def tree_entries(commit, root=ROOT):
+    """(caminho, modo, id, tamanho) por ordem; recusa o que não é ficheiro portável."""
+    raw = git(root, 'ls-tree', '-r', '-z', '-l', '--full-tree', commit)
     entries = []
     for record in raw.split(b'\0'):
         if not record:
             continue
         meta, _, path = record.partition(b'\t')
-        mode, kind, object_id = meta.decode('ascii').split(' ')
-        entries.append((path.decode('utf-8'), mode, kind, object_id))
+        mode, kind, object_id, size = meta.decode('ascii').split()
+        entries.append((path.decode('utf-8'), mode, kind, object_id,
+                        int(size) if size.isdigit() else -1))
     return validate_entries(entries)
 
 
+# Nomes de dispositivo do Windows, reservados em qualquer diretório e com
+# qualquer extensão (por exemplo, CON.txt ou nul).
+WINDOWS_RESERVED = re.compile(r'(?:CON|PRN|AUX|NUL|COM[0-9]|LPT[0-9])(?:\..*)?', re.IGNORECASE)
+
+
 def validate_entries(entries):
+    """Só ficheiros regulares, com caminhos que se extraem iguais em Windows e Linux."""
     if not entries or len(entries) > MAX_FILES:
         raise ValueError('número de ficheiros fora dos limites')
     result = []
-    for path, mode, kind, object_id in entries:
+    for path, mode, kind, object_id, size in entries:
         # Ligações simbólicas (120000) e submódulos (160000) não pertencem ao pacote.
-        if kind != 'blob' or mode not in MODES:
+        if kind != 'blob' or mode not in MODES or size < 0:
             raise ValueError(f'entrada não suportada: {path!r} ({mode})')
-        if (not PATH_PATTERN.fullmatch(path) or path == COMMIT_FILE
-                or any(part in ('.', '..') for part in path.split('/'))):
+        parts = path.split('/')
+        if (not PATH_PATTERN.fullmatch(path)
+                or any(part in ('.', '..') or part.endswith('.')
+                       or WINDOWS_RESERVED.fullmatch(part) for part in parts)):
             raise ValueError(f'caminho não suportado: {path!r}')
-        result.append((path, mode, object_id))
+        result.append((path, mode, object_id, size))
+    if sum(size for *_, size in result) > MAX_TOTAL_BYTES:
+        # Recusar pelos tamanhos declarados antes de ler qualquer blob.
+        raise ValueError('pacote de fonte demasiado extenso')
+    # Ficheiros e diretórios, incluindo o membro gerado, não podem colidir
+    # quando a capitalização é ignorada (A/x e a/y, ou A e a/b).
+    files = [path for path, *_ in result] + [COMMIT_FILE]
+    directories = {'/'.join(path.split('/')[:depth])
+                   for path in files for depth in range(1, path.count('/') + 1)}
+    folded = {}
+    for name, kind in [(path, 'ficheiro') for path in files] + [(d, 'diretório') for d in directories]:
+        key = name.casefold()
+        if key in folded:
+            raise ValueError(f'caminhos que colidem sem distinção de capitalização: {name!r}')
+        folded[key] = (name, kind)
     result.sort(key=lambda entry: entry[0].encode('utf-8'))
-    if len({path.lower() for path, _, _ in result}) != len(result):
-        # Colisões que só diferem na capitalização dariam pacotes diferentes em Windows.
-        raise ValueError('caminhos que diferem só na capitalização')
-    return result
+    return [(path, mode, object_id) for path, mode, object_id, _ in result]
 
 
-def read_blobs(object_ids):
+def read_blobs(object_ids, root=ROOT):
     """Lê todos os blobs com uma única chamada `git cat-file --batch`."""
-    output = git('cat-file', '--batch',
+    output = git(root, 'cat-file', '--batch',
                  input_bytes=''.join(f'{oid}\n' for oid in object_ids).encode('ascii'))
     blobs, offset = [], 0
     for oid in object_ids:
         end = output.index(b'\n', offset)
         header = output[offset:end].decode('ascii').split(' ')
         if len(header) != 3 or header[0] != oid or header[1] != 'blob':
-            raise ValueError('resposta inesperada do git cat-file')
+            raise OSError('resposta inesperada do git cat-file')
         size = int(header[2])
         start = end + 1
         blobs.append(output[start:start + size])
         if output[start + size:start + size + 1] != b'\n':
-            raise ValueError('resposta truncada do git cat-file')
+            raise OSError('resposta truncada do git cat-file')
         offset = start + size + 1
     if offset != len(output):
-        raise ValueError('resposta inesperada do git cat-file')
+        raise OSError('resposta inesperada do git cat-file')
     return blobs
 
 
@@ -219,11 +253,11 @@ def build_sbom(lock_text, root_name, root_version, root_license, commit):
     return (json.dumps(sbom, ensure_ascii=False, indent=2, sort_keys=True) + '\n').encode('utf-8')
 
 
-def build_release(revision='HEAD'):
+def build_release(revision='HEAD', root=ROOT):
     """Devolve {nome: bytes} dos três artefactos; não escreve nada."""
-    commit = resolve_commit(revision)
-    entries = tree_entries(commit)
-    blobs = read_blobs([object_id for _, _, object_id in entries])
+    commit = resolve_commit(revision, root)
+    entries = tree_entries(commit, root)
+    blobs = read_blobs([object_id for _, _, object_id in entries], root)
     files = {path: blob for (path, _, _), blob in zip(entries, blobs)}
     if 'Cargo.toml' not in files or 'Cargo.lock' not in files:
         raise ValueError('Cargo.toml ou Cargo.lock ausentes do commit')
