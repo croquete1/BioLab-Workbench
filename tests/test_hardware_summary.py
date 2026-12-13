@@ -450,10 +450,6 @@ class HardwareSummaryTests(unittest.TestCase):
             validate_summary(data)
 
 
-if __name__ == '__main__':
-    unittest.main()
-
-
 def nvidia_payload(lines=b'00000000:01:00.0, 8192, 621.47\n'):
     from scripts import nvidia_inventory
     return json.dumps(nvidia_inventory.parse_inventory(lines)).encode('utf-8')
@@ -489,6 +485,44 @@ class NvidiaSummaryTests(unittest.TestCase):
                 self.assertIn(f'NVIDIA (nvidia-smi, {label}): dispositivos desconhecido', report)
                 self.assertNotIn('dispositivos 0', report)
                 self.assertNotIn('Dispositivo 1:', report)
+
+    def test_vram_units_and_numeric_boundaries_match_producer(self):
+        from scripts import nvidia_inventory
+
+        unit = 1024 ** 2
+        for mib in (1, 8192, nvidia_inventory.MAX_MIB):
+            with self.subTest(mib=mib):
+                payload = nvidia_payload(f'00000000:01:00.0, {mib}, 621.47\n'.encode('ascii'))
+                self.assertIn(f'VRAM total {mib * unit} bytes', self.render(payload))
+        data = json.loads(nvidia_payload())
+        for value in (1, unit - 1, unit + 1, (1 << 64) - 1, 1 << 64):
+            with self.subTest(value=value), self.assertRaises(ValueError):
+                data['devices'][0]['vram_total_bytes'] = value
+                self.render(json.dumps(data).encode('utf-8'))
+
+    def test_maximum_device_observation_survives_projection(self):
+        from scripts import nvidia_inventory
+
+        # 256 endereços distintos, um valor no limite e um dispositivo parcial.
+        lines = [
+            f'00000000:{bus:02x}:00.0, {nvidia_inventory.MAX_MIB if bus == 0 else 1}, 621.47\n'
+            for bus in range(nvidia_inventory.MAX_DEVICES - 1)
+        ]
+        lines.append('00000000:ff:00.0, [N/A], N/A\n')
+        payload = nvidia_payload(''.join(lines).encode('ascii'))
+        report = self.render(payload)
+        self.assertIn('NVIDIA (nvidia-smi, parcial): dispositivos 256', report)
+        self.assertIn(f'Dispositivo 1: VRAM total {nvidia_inventory.MAX_MIB * 1024 ** 2} bytes;', report)
+        self.assertIn('Dispositivo 255: VRAM total 1048576 bytes;', report)
+        self.assertIn('Dispositivo 256: VRAM total desconhecido; driver desconhecido', report)
+        self.assertEqual(report.count('  Dispositivo '), 256)
+        self.assertNotIn('00000000:', report)
+        self.assertNotIn('621.47', report)
+        data = json.loads(payload)
+        data['devices'].append({'pci_address': '00000001:00:00.0',
+                                'vram_total_bytes': 1048576, 'driver_version': '621.47'})
+        with self.assertRaises(ValueError):
+            self.render(json.dumps(data).encode('utf-8'))
 
     def test_rejects_incoherent_or_unknown_nvidia_data(self):
         base = json.loads(nvidia_payload())
@@ -541,6 +575,12 @@ class NvidiaSummaryTests(unittest.TestCase):
                                       capture_output=True, timeout=15)
             self.assertEqual(rejected.returncode, 2)
             self.assertEqual(rejected.stdout, b'')
+            impossible = json.loads(nvidia_payload())
+            impossible['devices'][0]['vram_total_bytes'] = 1
+            nvidia.write_bytes(json.dumps(impossible).encode('utf-8'))
+            units = subprocess.run(command, cwd=root, capture_output=True, timeout=15)
+            self.assertEqual(units.returncode, 2, units.stderr)
+            self.assertEqual(units.stdout, b'')
             nvidia.write_bytes(b'{}')
             invalid = subprocess.run(command, cwd=root, capture_output=True, timeout=15)
             self.assertEqual(invalid.returncode, 2)
@@ -550,3 +590,7 @@ class NvidiaSummaryTests(unittest.TestCase):
                                      cwd=root, capture_output=True, timeout=15)
             self.assertEqual(missing.returncode, 1)
             self.assertEqual(missing.stdout, b'')
+
+
+if __name__ == '__main__':
+    unittest.main()
