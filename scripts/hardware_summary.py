@@ -198,6 +198,7 @@ def validate_summary(data):
 
 
 NVIDIA_MAX_INPUT = 65_536
+NVIDIA_MIB_BYTES = 1024 ** 2
 NVIDIA_DEVICE_KEYS = {'pci_address', 'vram_total_bytes', 'driver_version'}
 
 
@@ -233,6 +234,10 @@ def validate_nvidia(data):
                 raise ValueError('identidade NVIDIA inválida')
             seen.add(address)
             vram = number(device['vram_total_bytes'], positive=True)
+            # O produtor de esquema 1 converte MiB inteiros em bytes. Não
+            # aceitar uma precisão que a consulta fixa não pode produzir.
+            if vram is not None and vram % NVIDIA_MIB_BYTES != 0:
+                raise ValueError('unidade de memória NVIDIA incoerente')
             driver = device['driver_version']
             if driver is not None and (not isinstance(driver, str) or len(driver) > 64
                                        or not re.fullmatch(r'[0-9]+(?:\.[0-9]+){1,5}', driver)):
