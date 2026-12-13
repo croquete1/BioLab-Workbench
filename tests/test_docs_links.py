@@ -3,7 +3,8 @@
 Verifica apenas ficheiros versionados (`git ls-files`) e títulos Markdown;
 ligações externas não são consultadas (sem rede). Cobre só o subconjunto
 suportado: ligações inline `[texto](destino)` sem espaços nem parênteses no
-destino, e âncoras de títulos ATX (`#`) com um slug aproximado ao do GitHub.
+destino, e âncoras de títulos ATX (`#`) com até três espaços iniciais e um
+slug aproximado ao do GitHub. Os sufixos são únicos no documento inteiro.
 Não cobre ligações por referência, autolinks, HTML nem títulos Setext. Não é
 um renderizador Markdown: reconhece cercas de código por marcador e
 comprimento.
@@ -17,7 +18,7 @@ import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
 LINK = re.compile(r'\]\(([^)\s]+)\)')
-HEADING = re.compile(r'(#{1,6})[ \t]+(.+?)[ \t]*#*[ \t]*$')
+HEADING = re.compile(r' {0,3}(#{1,6})[ \t]+(.+?)[ \t]*#*[ \t]*$')
 OPEN_FENCE = re.compile(r' {0,3}(`{3,}|~{3,})(.*)$')
 SCHEME = re.compile(r'[A-Za-z][A-Za-z0-9+.-]*:')
 
@@ -51,16 +52,22 @@ def outside_fences(text):
 
 
 def anchors(text):
-    seen = {}
+    next_suffix = {}
     result = set()
     for line in outside_fences(text):
         match = HEADING.match(line)
         if match is None:
             continue
         base = slug(match.group(2))
-        count = seen.get(base, 0)
-        seen[base] = count + 1
-        result.add(base if count == 0 else f'{base}-{count}')
+        candidate = base
+        count = next_suffix.get(base, 1)
+        # Um título literal pode ocupar um sufixo que seria gerado para outro.
+        # Reservar cada âncora no documento, não apenas por título original.
+        while candidate in result:
+            candidate = f'{base}-{count}'
+            count += 1
+        next_suffix[base] = count
+        result.add(candidate)
     return result
 
 
@@ -73,7 +80,8 @@ def resolve_target(source, file_part):
     joined = posixpath.normpath(posixpath.join(posixpath.dirname(source), file_part))
     if joined == '..' or joined.startswith('../'):
         return None
-    return joined
+    # A raiz é representada por '' no conjunto de diretórios versionados.
+    return '' if joined == '.' else joined
 
 
 def broken_links(source, text, tracked, anchors_of):
@@ -173,6 +181,42 @@ class DocumentationLinkTests(unittest.TestCase):
             '```', '[em código](inexistente-2.md)', '```',
         ])
         self.assertEqual(self.check(text), ['inexistente.md', '#nada'])
+
+    def test_anchor_suffixes_are_unique_across_distinct_headings(self):
+        cases = (
+            ('# Parte\n# Parte-1\n# Parte\n# Parte-1',
+             {'parte', 'parte-1', 'parte-2', 'parte-1-1'}),
+            ('# Parte\n# Parte\n# Parte-1\n# Parte',
+             {'parte', 'parte-1', 'parte-1-1', 'parte-2'}),
+            ('# Parte-2\n# Parte\n# Parte\n# Parte',
+             {'parte', 'parte-1', 'parte-2', 'parte-3'}),
+        )
+        for headings, expected in cases:
+            with self.subTest(headings=headings):
+                self.assertEqual(anchors(headings), expected)
+                links = ' '.join(f'[ok](#{anchor})' for anchor in sorted(expected))
+                self.assertEqual(self.check(headings + '\n' + links + ' [falta](#parte-99)'),
+                                 ['#parte-99'])
+
+    def test_atx_indentation_is_bounded_and_fences_remain_excluded(self):
+        text = '\n'.join([
+            '# Zero', ' ## Um', '  ### Dois', '   #### Três',
+            '    # Código', '\t# Tabulação', '  ```',
+            '# Oculto', '  ```', '####### Sete',
+        ])
+        self.assertEqual(anchors(text), {'zero', 'um', 'dois', 'três'})
+        self.assertEqual(self.check(text + '\n[ok](#três) [falta](#código)'),
+                         ['#código'])
+
+    def test_root_directory_links_are_valid_but_escapes_are_not(self):
+        tracked = {'README.md', 'docs/exemplo.md', 'docs/sub/ficheiro.txt'}
+        for source, target, escape in (
+                ('README.md', './', '../'),
+                ('docs/exemplo.md', '../', '../../')):
+            with self.subTest(source=source):
+                text = f'[raiz]({target}) [fora]({escape}) [absoluto](/)'
+                self.assertEqual(broken_links(source, text, tracked, lambda _: set()),
+                                 [escape, '/'])
 
     def test_fences_close_only_with_same_marker_and_length(self):
         # Quatro acentos graves: uma linha com três não fecha o bloco.
