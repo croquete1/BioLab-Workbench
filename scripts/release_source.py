@@ -12,6 +12,7 @@ import argparse
 from hashlib import sha256
 import io
 import json
+import os
 from pathlib import Path
 import re
 import subprocess
@@ -49,14 +50,27 @@ class InvalidRevision(ValueError):
     """A revisão pedida não existe ou não é um commit (código 2)."""
 
 
+def run_git(root, *args, input_bytes=None):
+    """Executa o git sem substituições de objetos nem variáveis GIT_* herdadas.
+
+    `git replace` (refs/replace) faria `ls-tree`/`cat-file` ler outro commit
+    sem mudar o SHA resolvido; GIT_DIR, GIT_OBJECT_DIRECTORY e semelhantes
+    redirecionariam a leitura para outro repositório.
+    """
+    environment = {key: value for key, value in os.environ.items()
+                   if not key.upper().startswith('GIT_')}
+    environment['GIT_NO_REPLACE_OBJECTS'] = '1'
+    return subprocess.run(['git', '--no-replace-objects', *args], cwd=root, env=environment,
+                          input=input_bytes, capture_output=True, timeout=60, check=False)
+
+
 def git(root, *args, input_bytes=None):
     """Comando Git fixo no checkout indicado; nunca vindo da entrada.
 
     Falhas do processo Git são operacionais (OSError, código 1). Só a
     resolução da revisão distingue uma revisão inexistente (código 2).
     """
-    result = subprocess.run(['git', *args], cwd=root, input=input_bytes,
-                            capture_output=True, timeout=60, check=False)
+    result = run_git(root, *args, input_bytes=input_bytes)
     if result.returncode != 0:
         raise OSError(f'git {args[0]} falhou')
     return result.stdout
@@ -66,10 +80,12 @@ def resolve_commit(revision, root=ROOT):
     if not re.fullmatch(r'[A-Za-z0-9_./^~-]{1,128}', revision) or revision.startswith('-'):
         raise InvalidRevision('revisão inválida')
     # Confirmar primeiro que é um repositório: uma falha aqui é operacional.
-    git(root, 'rev-parse', '--git-dir')
-    result = subprocess.run(['git', 'rev-parse', '--verify', '--quiet', '--end-of-options',
-                             f'{revision}^{{commit}}'], cwd=root, capture_output=True,
-                            timeout=60, check=False)
+    grafts = git(root, 'rev-parse', '--git-path', 'info/grafts').decode('utf-8').strip()
+    if (Path(root) / grafts).exists():
+        # Os enxertos (grafts, obsoletos) alteram a história lida sem mudar SHAs.
+        raise ValueError('repositório com info/grafts não suportado')
+    result = run_git(root, 'rev-parse', '--verify', '--quiet', '--end-of-options',
+                     f'{revision}^{{commit}}')
     if result.returncode != 0:
         raise InvalidRevision('revisão inexistente ou que não é um commit')
     commit = result.stdout.decode('ascii').strip()

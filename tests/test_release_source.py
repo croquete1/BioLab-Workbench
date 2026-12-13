@@ -139,6 +139,37 @@ class FixtureRepositoryTests(unittest.TestCase):
         fixture_git(self.repo, 'add', '-A')
         self.assertEqual(release_source.build_release('HEAD', self.repo), clean)
 
+    def test_replace_refs_do_not_change_the_package(self):
+        original = release_source.build_release('HEAD', self.repo)
+        commit = release_source.resolve_commit('HEAD', self.repo)
+        (self.repo / 'README.md').write_bytes(b'conteudo substituto\n')
+        fixture_git(self.repo, 'commit', '-q', '--no-verify', '-am', 'substituto')
+        other = fixture_git(self.repo, 'rev-parse', 'HEAD').decode('ascii').strip()
+        # Sem proteção, ls-tree/cat-file de `commit` leriam `other` com o mesmo SHA.
+        fixture_git(self.repo, 'replace', commit, other)
+        self.assertNotEqual(fixture_git(self.repo, 'ls-tree', commit),
+                            fixture_git(self.repo, '--no-replace-objects', 'ls-tree', commit))
+        self.assertEqual(release_source.build_release(commit, self.repo), original)
+        # Variáveis GIT_* herdadas também não redirecionam nem reativam substituições.
+        saved = {key: os.environ.get(key) for key in ('GIT_DIR', 'GIT_NO_REPLACE_OBJECTS')}
+        os.environ['GIT_DIR'] = str(Path(self.directory.name) / 'nao-existe')
+        os.environ['GIT_NO_REPLACE_OBJECTS'] = '0'
+        try:
+            self.assertEqual(release_source.build_release(commit, self.repo), original)
+        finally:
+            for key, value in saved.items():
+                if value is None:
+                    os.environ.pop(key, None)
+                else:
+                    os.environ[key] = value
+
+    def test_grafts_are_refused(self):
+        grafts = self.repo / '.git' / 'info' / 'grafts'
+        grafts.parent.mkdir(exist_ok=True)
+        grafts.write_bytes(b'')
+        with self.assertRaisesRegex(ValueError, 'grafts'):
+            release_source.build_release('HEAD', self.repo)
+
     def test_size_limit_is_checked_before_reading_blobs(self):
         original_limit = release_source.MAX_TOTAL_BYTES
         original_read = release_source.read_blobs
