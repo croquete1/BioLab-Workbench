@@ -15,6 +15,7 @@ pub const HEADER: &str = "biolab-queue\t1";
 pub const MAX_JOBS: usize = 10_000;
 pub const MAX_FILE_BYTES: u64 = 2 * 1024 * 1024;
 const MAX_ATTEMPTS: u32 = 1_000;
+const MAX_SAVE_CANDIDATES: u32 = 128;
 /// Maior id aceite: 2^53 − 1, representável sem perda como número JSON (painel em JavaScript).
 pub const MAX_JOB_ID: u64 = 9_007_199_254_740_991;
 
@@ -488,28 +489,43 @@ fn sync_parent(path: &Path) -> io::Result<()> {
 fn save_atomic(path: &Path, text: &str) -> io::Result<()> {
     path.file_name()
         .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "caminho sem nome"))?;
-    let mut temporary = path.as_os_str().to_owned();
-    temporary.push(format!(".tmp-{}", std::process::id()));
-    let temporary = PathBuf::from(temporary);
-    // Um temporário com o mesmo nome só pode ser resto de uma gravação anterior interrompida.
-    match fs::remove_file(&temporary) {
-        Err(error) if error.kind() != io::ErrorKind::NotFound => return Err(error),
-        _ => {}
-    }
-    let result = (|| {
-        let mut file = fs::OpenOptions::new()
+    // Nunca remover um candidato preexistente: o nome/PID não prova propriedade.
+    // A inspeção evita diferenças de erro entre SOs para diretórios e links;
+    // create_new continua a ser a aquisição atómica, mesmo após a inspeção.
+    for attempt in 0..MAX_SAVE_CANDIDATES {
+        let mut temporary = path.as_os_str().to_owned();
+        temporary.push(format!(".tmp-{}-{attempt}", std::process::id()));
+        let temporary = PathBuf::from(temporary);
+        match fs::symlink_metadata(&temporary) {
+            Ok(_) => continue,
+            Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+            Err(error) => return Err(error),
+        }
+        let mut file = match fs::OpenOptions::new()
             .write(true)
             .create_new(true)
-            .open(&temporary)?;
-        file.write_all(text.as_bytes())?;
-        file.sync_all()?;
+            .open(&temporary)
+        {
+            Ok(file) => file,
+            Err(error) if error.kind() == io::ErrorKind::AlreadyExists => continue,
+            Err(error) => return Err(error),
+        };
+        let result = file
+            .write_all(text.as_bytes())
+            .and_then(|_| file.sync_all());
         drop(file);
-        fs::rename(&temporary, path)
-    })();
-    if result.is_err() {
-        let _ = fs::remove_file(&temporary);
+        let result = result.and_then(|_| fs::rename(&temporary, path));
+        if result.is_err() {
+            // Apenas este candidato foi criado pela operação atual. Pressupõe
+            // um diretório local de confiança, sem substituição concorrente.
+            let _ = fs::remove_file(&temporary);
+        }
+        return result;
     }
-    result
+    Err(io::Error::new(
+        io::ErrorKind::AlreadyExists,
+        "sem nome temporário disponível para a fila",
+    ))
 }
 
 #[cfg(test)]
@@ -540,6 +556,24 @@ mod tests {
         fn drop(&mut self) {
             let _ = fs::remove_dir_all(&self.0);
         }
+    }
+
+    #[test]
+    fn failed_rename_cleans_only_the_acquired_temporary() {
+        let fixture = Fixture::new();
+        let destination = fixture.file();
+        fs::create_dir(&destination).unwrap();
+        let sentinel = destination.join("sentinel");
+        fs::write(&sentinel, b"preservar").unwrap();
+        let mut occupied = destination.as_os_str().to_owned();
+        occupied.push(format!(".tmp-{}-0", std::process::id()));
+        let occupied = PathBuf::from(occupied);
+        fs::write(&occupied, b"alheio").unwrap();
+
+        assert!(save_atomic(&destination, "fixture").is_err());
+        assert_eq!(fs::read(&sentinel).unwrap(), b"preservar");
+        assert_eq!(fs::read(&occupied).unwrap(), b"alheio");
+        assert_eq!(fs::read_dir(&fixture.0).unwrap().count(), 2);
     }
 
     fn fail_sync(_: &Path) -> io::Result<()> {
