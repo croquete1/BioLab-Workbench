@@ -479,3 +479,30 @@ fn extra_fields_and_oversized_files_are_rejected() {
     assert_eq!(fs::read(dir.file()).unwrap(), bytes);
     assert!(!lock_path(&dir).exists());
 }
+
+/// Links preexistentes nos nomes candidatos, incluindo um link pendente, não são
+/// seguidos, substituídos nem removidos. Só Unix: criar links simbólicos no
+/// Windows exige privilégio ou modo de programador, indisponíveis no CI.
+#[cfg(unix)]
+#[test]
+fn preexisting_temporary_links_are_preserved() {
+    use std::os::unix::fs::symlink;
+    let dir = Dir::new();
+    let target = dir.file().with_file_name("alvo");
+    fs::write(&target, b"alvo").unwrap();
+    let link = save_candidate(&dir, 0);
+    symlink(&target, &link).unwrap();
+    let dangling_target = dir.file().with_file_name("inexistente");
+    let dangling = save_candidate(&dir, 1);
+    symlink(&dangling_target, &dangling).unwrap();
+
+    let mut queue = Queue::open(&dir.file()).unwrap();
+    queue.submit("a", "x").unwrap();
+    assert_eq!(fs::read_link(&link).unwrap(), target);
+    assert_eq!(fs::read(&target).unwrap(), b"alvo");
+    assert_eq!(fs::read_link(&dangling).unwrap(), dangling_target);
+    assert!(!dangling_target.exists());
+    assert!(!save_candidate(&dir, 2).exists());
+    drop(queue);
+    assert_eq!(Queue::open(&dir.file()).unwrap().jobs().len(), 1);
+}

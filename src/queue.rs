@@ -510,7 +510,9 @@ fn save_atomic(path: &Path, text: &str) -> io::Result<()> {
             Err(error) if error.kind() == io::ErrorKind::AlreadyExists => continue,
             Err(error) => return Err(error),
         };
-        let result = file.write_all(text.as_bytes()).and_then(|_| file.sync_all());
+        let result = file
+            .write_all(text.as_bytes())
+            .and_then(|_| file.sync_all());
         drop(file);
         let result = result.and_then(|_| fs::rename(&temporary, path));
         if result.is_err() {
