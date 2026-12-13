@@ -61,6 +61,22 @@ python scripts/hardware_inventory.py | python scripts/hardware_summary.py
 
 `check_roadmap.py` precisa de histórico Git completo; num clone superficial, executar `git fetch --unshallow` primeiro. Com Rust e a cache preparada conforme acima: `cargo build --locked --offline`, `cargo test --locked --offline` e `python -m unittest discover -s tests -p e2e_metadata.py`. Com browser: `python -m unittest discover -s tests -p e2e_demo_browser.py`.
 
+## Pacote de fonte reproduzível (F12.2, preparação)
+
+```sh
+python scripts/release_source.py --commit HEAD --output pacote-fonte
+```
+
+Gera três ficheiros num diretório novo (nunca substitui um existente):
+
+- `biolab-workbench-<versão>-<commit12>-fonte.zip`: os ficheiros do commit indicado, lidos dos objetos Git e não da árvore de trabalho, por isso alterações locais, ficheiros não versionados e conversões de fim de linha não entram. Inclui `BIOLAB-COMMIT.txt` com o SHA completo. Sem compressão, ordem fixa, data fixa (1980-01-01) e modos 0644/0755.
+- `biolab-workbench-<versão>-<commit12>.cdx.json`: SBOM CycloneDX 1.6 sem carimbo temporal. Lista o pacote próprio (Apache-2.0) e as dependências fixadas no `Cargo.lock`, com versão, purl, SHA-256 do `.crate` e licença declarada, e o grafo de dependências. As licenças vêm de uma tabela revista no script (ver CORE.md, "Dependência Windows"). Se o lockfile mudar, o comando falha até a tabela ser revista. Os scripts Python só usam a biblioteca padrão.
+- `SHA256SUMS`: hashes dos dois ficheiros anteriores. Sem `--output`, o comando só imprime estas linhas.
+
+Duas execuções no mesmo commit dão os mesmos bytes. O teste `tests/test_release_source.py` corre no CI em Windows e Linux e imprime os hashes (`RELEASE_SOURCE`), para comparar os dois SO no mesmo SHA. O comando recusa ligações simbólicas, submódulos, caminhos não portáveis e nomes que só diferem na capitalização. Código 0 em sucesso, 2 para commit ou metadados não suportados, 1 para falhas de leitura, de escrita ou do git.
+
+Limitações: não é uma release. Não compila nem inclui binários, não descarrega dependências, não assina e não prova autenticidade nem origem (os hashes podem ser recalculados por quem altere os ficheiros). Também não valida a instalação a partir do pacote. A F12.2 continua aberta.
+
 ## Desinstalar
 
 Os scripts locais usam ficheiros temporários próprios e os destinos escolhidos pelo operador; a compilação cria `target/` no checkout. A preparação das ferramentas Rust pode ainda descarregar toolchains e dependências para `RUSTUP_HOME` e `CARGO_HOME`, habitualmente fora do checkout. Estas caches podem ser partilhadas com outros projetos.
