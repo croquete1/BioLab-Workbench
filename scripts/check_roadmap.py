@@ -15,7 +15,9 @@ TASK_ROW = re.compile(r'^[ \t]*(?:>[ \t]*)*(?:[-+*]|[0-9]{1,9}[.)])[ \t]+\[[^]\r
 # Preservar a deteção de critérios explicitamente identificados, mesmo quando
 # a sintaxe do checkbox não corresponde a uma tarefa Markdown válida.
 MALFORMED_CRITERION = re.compile(r'^- \[.*?\]\s+F\d')
-EVIDENCE = re.compile(r'\bEvidência: https://github\.com/croquete1/BioLab-Workbench/commit/([0-9a-f]{40})(?:\s|$)')
+# A referência de fecho termina a linha canónica; texto e marcação posteriores
+# não fazem parte do contrato. Não é um renderizador Markdown completo.
+EVIDENCE = re.compile(r' Evidência: https://github\.com/croquete1/BioLab-Workbench/commit/([0-9a-f]{40})[ \t]*\Z')
 
 
 def markdown_lines(text):
@@ -52,11 +54,15 @@ def validate(text, verify_evidence=None):
         state, identifier, description = match.groups()
         if identifier.split('.')[0] != phase:
             raise ValueError('Critério fora da sua fase.')
+        markers = MARKER.findall(description)
         if state == 'x':
-            evidence = EVIDENCE.findall(description)
-            if len(evidence) != 1 or len(MARKER.findall(description)) != 1:
-                raise ValueError('Critério fechado requer exatamente uma referência de evidência.')
-            evidence_shas.append(evidence[0])
+            evidence = EVIDENCE.search(description)
+            if (evidence is None or len(markers) != 1
+                    or not description[:evidence.start()].strip()):
+                raise ValueError('Critério fechado requer uma referência de evidência final canónica.')
+            evidence_shas.append(evidence[1])
+        elif markers:
+            raise ValueError('Critério aberto não admite marcador de evidência de fecho.')
         criteria.append((state, identifier))
     expected_ids = [f'{phase}.{i}' for phase in expected_phases
                     for i in range(1, 9 if phase == 'F13' else 4)]
