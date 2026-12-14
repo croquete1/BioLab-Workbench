@@ -213,8 +213,11 @@ impl Queue {
         path: &Path,
         sync_directory: fn(&Path) -> io::Result<()>,
     ) -> Result<Self, QueueError> {
-        let lock = LockGuard::acquire(path)?;
-        let jobs = match fs::symlink_metadata(path) {
+        // Fixar a resolução relativa antes de adquirir o bloqueio. Uma mudança
+        // posterior de cwd não pode redirecionar a escrita nem a limpeza.
+        let path = std::path::absolute(path)?;
+        let lock = LockGuard::acquire(&path)?;
+        let jobs = match fs::symlink_metadata(&path) {
             Ok(metadata) => {
                 if !metadata.is_file() {
                     return Err(QueueError::Corrupt { line: 0 });
@@ -225,7 +228,7 @@ impl Queue {
                 // O tamanho observado antes da abertura pode estar desatualizado.
                 // Ler apenas até ao limite mais um byte, sem aceitar um prefixo truncado.
                 let mut bytes = Vec::new();
-                fs::File::open(path)?
+                fs::File::open(&path)?
                     .take(MAX_FILE_BYTES + 1)
                     .read_to_end(&mut bytes)?;
                 parse_document(&bytes)?
@@ -235,7 +238,7 @@ impl Queue {
         };
         let next_id = jobs.iter().map(|job| job.id).max().unwrap_or(0) + 1;
         let mut queue = Self {
-            path: path.to_owned(),
+            path,
             jobs,
             next_id,
             reopen_required: false,

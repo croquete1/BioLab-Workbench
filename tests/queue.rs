@@ -30,6 +30,44 @@ impl Drop for Dir {
     }
 }
 
+// O cwd pertence ao processo inteiro; só o processo filho o pode mudar.
+#[test]
+fn relative_queue_stays_bound_to_open_directory() {
+    let dir = Dir::new();
+    let original = dir.0.join("original");
+    let other = dir.0.join("other");
+    fs::create_dir(&original).unwrap();
+    fs::create_dir(&other).unwrap();
+    fs::write(other.join("queue.tsv"), b"fila alheia").unwrap();
+    fs::write(other.join("queue.tsv.lock"), b"bloqueio alheio").unwrap();
+
+    let status = std::process::Command::new(std::env::current_exe().unwrap())
+        .current_dir(&original)
+        .args(["--ignored", "--exact", "relative_queue_child"])
+        .status()
+        .unwrap();
+    assert!(status.success());
+    assert_eq!(fs::read(other.join("queue.tsv")).unwrap(), b"fila alheia");
+    assert_eq!(
+        fs::read(other.join("queue.tsv.lock")).unwrap(),
+        b"bloqueio alheio"
+    );
+    assert!(!original.join("queue.tsv.lock").exists());
+    let queue = Queue::open(&original.join("queue.tsv")).unwrap();
+    assert_eq!(queue.jobs().len(), 2);
+    assert_eq!(queue.jobs()[1].key, "second");
+}
+
+#[test]
+#[ignore = "executado em subprocesso pelo teste de mudança de cwd"]
+fn relative_queue_child() {
+    let mut queue = Queue::open(std::path::Path::new("queue.tsv")).unwrap();
+    queue.submit("first", "x").unwrap();
+    std::env::set_current_dir("../other").unwrap();
+    queue.submit("second", "x").unwrap();
+    drop(queue);
+}
+
 #[test]
 fn submit_is_idempotent_by_key_and_rejects_conflicts() {
     let dir = Dir::new();
