@@ -135,33 +135,66 @@ fn state_survives_reopen_and_running_becomes_interrupted() {
     assert_eq!(queue.submit("done", "x").unwrap(), 1);
 }
 
+fn save_candidate(dir: &Dir, attempt: u32) -> PathBuf {
+    let mut path = dir.file().into_os_string();
+    path.push(format!(".tmp-{}-{attempt}", std::process::id()));
+    PathBuf::from(path)
+}
+
 #[test]
 fn failed_save_leaves_memory_and_disk_unchanged() {
     let dir = Dir::new();
     let mut queue = Queue::open(&dir.file()).unwrap();
     queue.submit("a", "x").unwrap();
     let before = fs::read(dir.file()).unwrap();
-    // Um diretório no lugar do temporário faz a gravação falhar.
-    let temporary = format!("{}.tmp-{}", dir.file().display(), std::process::id());
-    fs::create_dir(&temporary).unwrap();
-    fs::write(PathBuf::from(&temporary).join("x"), b"x").unwrap();
+    // Ocupar todos os candidatos do lote, incluindo um diretório com sentinela.
+    for attempt in 0..128 {
+        let candidate = save_candidate(&dir, attempt);
+        if attempt == 0 {
+            fs::create_dir(&candidate).unwrap();
+            fs::write(candidate.join("x"), b"x").unwrap();
+        } else {
+            fs::write(candidate, b"alheio").unwrap();
+        }
+    }
     assert!(matches!(queue.submit("b", "x"), Err(QueueError::Io(_))));
     assert!(matches!(queue.start_next(), Err(QueueError::Io(_))));
     assert_eq!(queue.jobs().len(), 1);
     assert_eq!(queue.get(1).unwrap().state, State::Queued);
     assert_eq!(fs::read(dir.file()).unwrap(), before);
-    fs::remove_dir_all(&temporary).unwrap();
+    assert_eq!(fs::read(save_candidate(&dir, 0).join("x")).unwrap(), b"x");
+    for attempt in 1..128 {
+        assert_eq!(fs::read(save_candidate(&dir, attempt)).unwrap(), b"alheio");
+    }
+    // Libertar um único nome permite retomar sem remover os outros.
+    fs::remove_file(save_candidate(&dir, 127)).unwrap();
     assert_eq!(queue.submit("b", "x").unwrap(), 2);
+    assert_eq!(fs::read(save_candidate(&dir, 1)).unwrap(), b"alheio");
+    assert!(!save_candidate(&dir, 127).exists());
+    drop(queue);
+    assert_eq!(Queue::open(&dir.file()).unwrap().jobs().len(), 2);
 }
 
 #[test]
-fn stale_temporary_from_interrupted_save_is_replaced() {
+fn preexisting_temporary_files_are_preserved() {
     let dir = Dir::new();
-    let temporary = format!("{}.tmp-{}", dir.file().display(), std::process::id());
-    fs::write(&temporary, b"partial").unwrap();
+    let mut legacy = dir.file().into_os_string();
+    legacy.push(format!(".tmp-{}", std::process::id()));
+    let legacy = PathBuf::from(legacy);
+    fs::write(&legacy, b"partial").unwrap();
+    let occupied = save_candidate(&dir, 0);
+    fs::write(&occupied, b"alheio").unwrap();
+    let occupied_dir = save_candidate(&dir, 1);
+    fs::create_dir(&occupied_dir).unwrap();
+    let sentinel = occupied_dir.join("x");
+    fs::write(&sentinel, b"x").unwrap();
+
     let mut queue = Queue::open(&dir.file()).unwrap();
     queue.submit("a", "x").unwrap();
-    assert!(!PathBuf::from(&temporary).exists());
+    assert_eq!(fs::read(&legacy).unwrap(), b"partial");
+    assert_eq!(fs::read(&occupied).unwrap(), b"alheio");
+    assert_eq!(fs::read(&sentinel).unwrap(), b"x");
+    assert!(!save_candidate(&dir, 2).exists());
     drop(queue);
     assert_eq!(Queue::open(&dir.file()).unwrap().jobs().len(), 1);
 }
@@ -445,4 +478,31 @@ fn extra_fields_and_oversized_files_are_rejected() {
     ));
     assert_eq!(fs::read(dir.file()).unwrap(), bytes);
     assert!(!lock_path(&dir).exists());
+}
+
+/// Links preexistentes nos nomes candidatos, incluindo um link pendente, não são
+/// seguidos, substituídos nem removidos. Só Unix: criar links simbólicos no
+/// Windows exige privilégio ou modo de programador, indisponíveis no CI.
+#[cfg(unix)]
+#[test]
+fn preexisting_temporary_links_are_preserved() {
+    use std::os::unix::fs::symlink;
+    let dir = Dir::new();
+    let target = dir.file().with_file_name("alvo");
+    fs::write(&target, b"alvo").unwrap();
+    let link = save_candidate(&dir, 0);
+    symlink(&target, &link).unwrap();
+    let dangling_target = dir.file().with_file_name("inexistente");
+    let dangling = save_candidate(&dir, 1);
+    symlink(&dangling_target, &dangling).unwrap();
+
+    let mut queue = Queue::open(&dir.file()).unwrap();
+    queue.submit("a", "x").unwrap();
+    assert_eq!(fs::read_link(&link).unwrap(), target);
+    assert_eq!(fs::read(&target).unwrap(), b"alvo");
+    assert_eq!(fs::read_link(&dangling).unwrap(), dangling_target);
+    assert!(!dangling_target.exists());
+    assert!(!save_candidate(&dir, 2).exists());
+    drop(queue);
+    assert_eq!(Queue::open(&dir.file()).unwrap().jobs().len(), 1);
 }
