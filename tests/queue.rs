@@ -43,6 +43,7 @@ fn relative_queue_stays_bound_to_open_directory() {
 
     let status = std::process::Command::new(std::env::current_exe().unwrap())
         .current_dir(&original)
+        .env("BIOLAB_QUEUE_CWD_TEST_CHILD", "1")
         .args(["--ignored", "--exact", "relative_queue_child"])
         .status()
         .unwrap();
@@ -61,6 +62,10 @@ fn relative_queue_stays_bound_to_open_directory() {
 #[test]
 #[ignore = "executado em subprocesso pelo teste de mudança de cwd"]
 fn relative_queue_child() {
+    // Uma execução genérica de testes ignorados não deve escrever no checkout.
+    if std::env::var("BIOLAB_QUEUE_CWD_TEST_CHILD").as_deref() != Ok("1") {
+        return;
+    }
     let mut queue = Queue::open(std::path::Path::new("queue.tsv")).unwrap();
     queue.submit("first", "x").unwrap();
     std::env::set_current_dir("../other").unwrap();
