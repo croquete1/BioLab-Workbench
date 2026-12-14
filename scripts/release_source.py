@@ -44,6 +44,13 @@ DEPENDENCIES = {
     ('windows-link', '0.2.1'): ('MIT OR Apache-2.0', 'windows'),
 }
 CRATES_IO = 'registry+https://github.com/rust-lang/crates.io-index'
+# Única declaração de dependências suportada no Cargo.toml. A classificação de
+# plataforma da tabela acima só é verdadeira com esta condição alvo; qualquer
+# outra (dependência comum, outro alvo, dev/build, patch, workspace) é recusada
+# até a tabela e esta fronteira serem revistas.
+MANIFEST_TARGETS = {"cfg(windows)": {'dependencies': {'winapi-util': '=0.1.11'}}}
+MANIFEST_FORBIDDEN = ('dev-dependencies', 'build-dependencies', 'patch', 'replace',
+                      'workspace')
 
 
 class InvalidRevision(ValueError):
@@ -177,7 +184,18 @@ def package_version(files):
     version = manifest['package']['version']
     if not re.fullmatch(r'[0-9]+\.[0-9]+\.[0-9]+', version):
         raise ValueError('versão do pacote inválida')
+    validate_manifest_dependencies(manifest)
     return manifest['package']['name'], version, manifest['package']['license']
+
+
+def validate_manifest_dependencies(manifest):
+    """Só a declaração revista: sem dependências comuns e winapi-util só em Windows."""
+    if manifest.get('dependencies', {}) != {}:
+        raise ValueError('dependências comuns não suportadas no Cargo.toml')
+    if any(key in manifest for key in MANIFEST_FORBIDDEN):
+        raise ValueError('secção de dependências não suportada no Cargo.toml')
+    if manifest.get('target') != MANIFEST_TARGETS:
+        raise ValueError('dependências por alvo diferentes das revistas no Cargo.toml')
 
 
 def build_zip(prefix, entries, blobs, commit):

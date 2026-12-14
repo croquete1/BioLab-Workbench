@@ -55,7 +55,9 @@ dependencies = [
 # Repositório sintético com autor, datas e conteúdo fixos: o mesmo commit e os
 # mesmos hashes esperados em Windows e Linux, comparados automaticamente na CI.
 FIXTURE_FILES = {
-    'Cargo.toml': b'[package]\nname = "biolab-core"\nversion = "0.1.0"\nlicense = "Apache-2.0"\n',
+    'Cargo.toml': (b'[package]\nname = "biolab-core"\nversion = "0.1.0"\nlicense = "Apache-2.0"\n'
+                   b'\n[dependencies]\n\n[target.\'cfg(windows)\'.dependencies]\n'
+                   b'winapi-util = "=0.1.11"\n'),
     # Cópia fixa (não o Cargo.lock atual): só muda quando a tabela de licenças mudar.
     'Cargo.lock': FIXTURE_LOCK.encode('utf-8'),
     'README.md': b'Fixture sem significado biol\xc3\xb3gico.\r\nLinha CRLF preservada.\n',
@@ -63,12 +65,12 @@ FIXTURE_FILES = {
     'docs/a/b.txt': b'',
 }
 FIXTURE_EXECUTABLE = 'scripts/run.sh'
-FIXTURE_COMMIT = 'e4cd897f99aa74efeb555413dd446a6df7484efe'
+FIXTURE_COMMIT = '1d0fcaed1f871de033a3702e72c7ccc1584ec77e'
 FIXTURE_SUMS = (
-    'be3532481ca8ef7a8ad39acc7bfa0543a1eb3a49c368d8307e12bd6b13bfb506'
-    '  biolab-workbench-0.1.0-e4cd897f99aa-fonte.zip\n'
-    'a8dd4179baf96438f867b4ee4ce7fd6750ac7c142a498e6b6de5e1a0b3646613'
-    '  biolab-workbench-0.1.0-e4cd897f99aa.cdx.json\n')
+    '05be5ebd3d30d333235b545ddb2bfa87ca86d4a9f24afa38379da6f39aa078f0'
+    '  biolab-workbench-0.1.0-1d0fcaed1f87-fonte.zip\n'
+    '8316f89a2254b43dd6dd7c44fed20076aafc36c89586b9eec347cde0ef2bcabe'
+    '  biolab-workbench-0.1.0-1d0fcaed1f87.cdx.json\n')
 
 
 def fixture_git(repo, *args, input_bytes=None):
@@ -178,6 +180,17 @@ class FixtureRepositoryTests(unittest.TestCase):
         fixture_git(Path(self.directory.name), 'clone', '-q', '--bare', str(self.repo), str(bare))
         with self.assertRaises(OSError):
             release_source.build_release('HEAD', bare)
+
+    def test_commit_with_unreviewed_manifest_is_refused(self):
+        # Cargo.lock inalterado; só a condição alvo da dependência muda.
+        manifest = FIXTURE_FILES['Cargo.toml'].replace(
+            b"[dependencies]\n\n[target.'cfg(windows)'.dependencies]\n", b'[dependencies]\n')
+        self.assertNotEqual(manifest, FIXTURE_FILES['Cargo.toml'])
+        (self.repo / 'Cargo.toml').write_bytes(manifest)
+        fixture_git(self.repo, 'commit', '-q', '--no-verify', '-am', 'dependencia comum')
+        with self.assertRaisesRegex(ValueError, 'Cargo.toml'):
+            release_source.build_release('HEAD', self.repo)
+        release_source.build_release('HEAD~1', self.repo)
 
     def test_grafts_are_refused(self):
         grafts = self.repo / '.git' / 'info' / 'grafts'
@@ -398,6 +411,26 @@ class ReleaseSourceTests(unittest.TestCase):
                            ('lockfile v3', LOCK.replace('version = 4', 'version = 3', 1))):
             with self.subTest(case=name), self.assertRaises(ValueError):
                 build(text)
+
+    def test_manifest_must_keep_the_reviewed_platform_boundary(self):
+        manifest = (ROOT / 'Cargo.toml').read_text(encoding='utf-8')
+        release_source.validate_manifest_dependencies(release_source.tomllib.loads(manifest))
+        section = "[target.'cfg(windows)'.dependencies]\n"
+        self.assertIn(section, manifest)
+        cases = {
+            # O mesmo Cargo.lock, mas winapi-util passaria a ser de todas as plataformas.
+            'dependência comum': manifest.replace(section, '[dependencies]\n'),
+            'outro alvo': manifest.replace("cfg(windows)", "cfg(unix)"),
+            'alvo adicional': manifest + '\n[target.\'cfg(unix)\'.dependencies]\nlibc = "1"\n',
+            'outra versão': manifest.replace('"=0.1.11"', '"0.1.11"'),
+            'dev-dependencies': manifest + '\n[dev-dependencies]\nx = "1"\n',
+            'build-dependencies': manifest + '\n[build-dependencies]\nx = "1"\n',
+            'patch': manifest + '\n[patch.crates-io]\nwinapi-util = { path = "x" }\n',
+            'workspace': manifest + '\n[workspace]\n',
+        }
+        for name, text in cases.items():
+            with self.subTest(case=name), self.assertRaises(ValueError):
+                release_source.validate_manifest_dependencies(release_source.tomllib.loads(text))
 
     def test_unsupported_tree_entries_are_refused(self):
         blob = '0' * 40
