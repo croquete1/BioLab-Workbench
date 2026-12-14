@@ -80,6 +80,11 @@ def resolve_commit(revision, root=ROOT):
     if not re.fullmatch(r'[A-Za-z0-9_./^~-]{1,128}', revision) or revision.startswith('-'):
         raise InvalidRevision('revisão inválida')
     # Confirmar primeiro que é um repositório: uma falha aqui é operacional.
+    toplevel = git(root, 'rev-parse', '--show-toplevel').decode('utf-8').strip()
+    if not os.path.samefile(toplevel, root):
+        # Um checkout incompleto dentro de outro repositório resolveria o HEAD
+        # do repositório pai e empacotaria a árvore errada.
+        raise ValueError('a raiz do repositório Git não é a raiz esperada do checkout')
     grafts = git(root, 'rev-parse', '--git-path', 'info/grafts').decode('utf-8').strip()
     if (Path(root) / grafts).exists():
         # Os enxertos (grafts, obsoletos) alteram a história lida sem mudar SHAs.
@@ -288,12 +293,47 @@ def build_release(revision='HEAD', root=ROOT):
     return artifacts
 
 
+PARTIAL_SUFFIX = '.parcial'
+# SHA256SUMS é publicado por último: a sua presença marca o conjunto completo.
+PUBLISH_ORDER = lambda name: (name == 'SHA256SUMS', name)
+
+
 def write_release(artifacts, output):
-    """Cria um diretório novo; nunca substitui ficheiros existentes."""
+    """Cria um diretório novo e publica os três ficheiros, SHA256SUMS por último.
+
+    O diretório é adquirido com mkdir (falha se já existir, nunca é reutilizado
+    nem substituído). Cada membro é escrito como `<nome>.parcial`, sincronizado
+    e renomeado. Em caso de falha remove só o que esta execução criou, incluindo
+    o diretório, para que uma nova tentativa no mesmo destino funcione. Não é
+    atómico para quem observe o diretório durante a escrita: sem SHA256SUMS, o
+    conjunto está incompleto.
+    """
     output.mkdir()
-    for artifact, data in artifacts.items():
-        with (output / artifact).open('xb') as stream:
-            stream.write(data)
+    created = []
+    try:
+        for artifact in sorted(artifacts, key=PUBLISH_ORDER):
+            partial = output / f'{artifact}{PARTIAL_SUFFIX}'
+            with partial.open('xb') as stream:
+                created.append(partial)
+                stream.write(artifacts[artifact])
+                stream.flush()
+                os.fsync(stream.fileno())
+            final = output / artifact
+            # O diretório é desta execução e o nome final ainda não existe.
+            partial.rename(final)
+            created[-1] = final
+    except BaseException:
+        for path in reversed(created):
+            try:
+                path.unlink()
+            except OSError:
+                pass
+        try:
+            output.rmdir()
+        except OSError:
+            # Restos alheios ou falha de remoção: não se apaga mais nada.
+            pass
+        raise
 
 
 def main():

@@ -163,6 +163,22 @@ class FixtureRepositoryTests(unittest.TestCase):
                 else:
                     os.environ[key] = value
 
+    def test_checkout_inside_another_repository_is_refused(self):
+        # Subpasta sem .git com os mesmos manifestos: o git resolveria o HEAD do pai.
+        nested = self.repo / 'copia'
+        nested.mkdir()
+        for name in ('Cargo.toml', 'Cargo.lock'):
+            (nested / name).write_bytes(FIXTURE_FILES[name])
+        with self.assertRaisesRegex(ValueError, 'raiz'):
+            release_source.build_release('HEAD', nested)
+        with self.assertRaisesRegex(ValueError, 'raiz'):
+            release_source.build_release('HEAD', self.repo / 'docs')
+        # Um repositório sem árvore de trabalho também é recusado (falha do git).
+        bare = Path(self.directory.name) / 'bare.git'
+        fixture_git(Path(self.directory.name), 'clone', '-q', '--bare', str(self.repo), str(bare))
+        with self.assertRaises(OSError):
+            release_source.build_release('HEAD', bare)
+
     def test_grafts_are_refused(self):
         grafts = self.repo / '.git' / 'info' / 'grafts'
         grafts.parent.mkdir(exist_ok=True)
@@ -222,6 +238,89 @@ class FixtureRepositoryTests(unittest.TestCase):
         no_git = subprocess.run([sys.executable, str(script)], cwd=self.repo,
                                 capture_output=True, timeout=120, env=environment)
         self.assertEqual(no_git.returncode, 1)
+
+
+class WriteReleaseTests(unittest.TestCase):
+    ARTIFACTS = {'pacote-fonte.zip': b'zip', 'pacote.cdx.json': b'{}', 'SHA256SUMS': b'sums'}
+
+    def setUp(self):
+        directory = tempfile.TemporaryDirectory(prefix='biolab-release-write-')
+        self.addCleanup(directory.cleanup)
+        self.output = Path(directory.name) / 'saida'
+
+    def failing_fsync(self, failing_call):
+        calls = []
+        original = release_source.os.fsync
+
+        def fsync(descriptor):
+            calls.append(descriptor)
+            if len(calls) == failing_call:
+                raise OSError(28, 'sem espaço (sintético)')
+            return original(descriptor)
+        return fsync
+
+    def test_sha256sums_is_published_last(self):
+        order = []
+        original = Path.rename
+        def rename(path, target):
+            order.append(Path(target).name)
+            return original(path, target)
+        Path.rename = rename
+        try:
+            release_source.write_release(self.ARTIFACTS, self.output)
+        finally:
+            Path.rename = original
+        self.assertEqual(order[-1], 'SHA256SUMS')
+        self.assertEqual({path.name: path.read_bytes() for path in self.output.iterdir()},
+                         self.ARTIFACTS)
+
+    def test_failure_on_second_or_third_artifact_leaves_nothing_and_allows_retry(self):
+        for failing_call in (2, 3):
+            with self.subTest(artifact=failing_call):
+                original = release_source.os.fsync
+                release_source.os.fsync = self.failing_fsync(failing_call)
+                try:
+                    with self.assertRaises(OSError):
+                        release_source.write_release(self.ARTIFACTS, self.output)
+                finally:
+                    release_source.os.fsync = original
+                # Nenhum ZIP/SBOM parcial visível nem diretório que bloqueie a retoma.
+                self.assertFalse(self.output.exists())
+                release_source.write_release(self.ARTIFACTS, self.output)
+                self.assertEqual(sorted(path.name for path in self.output.iterdir()),
+                                 sorted(self.ARTIFACTS))
+                for path in self.output.iterdir():
+                    path.unlink()
+                self.output.rmdir()
+
+    def test_existing_destination_is_preserved(self):
+        self.output.mkdir()
+        sentinel = self.output / 'pacote-fonte.zip'
+        sentinel.write_bytes(b'alheio')
+        with self.assertRaises(FileExistsError):
+            release_source.write_release(self.ARTIFACTS, self.output)
+        self.assertEqual(sentinel.read_bytes(), b'alheio')
+        self.assertEqual([path.name for path in self.output.iterdir()], ['pacote-fonte.zip'])
+        # Mesmo vazio, um diretório existente nunca é reutilizado.
+        empty = self.output.parent / 'vazio'
+        empty.mkdir()
+        with self.assertRaises(FileExistsError):
+            release_source.write_release(self.ARTIFACTS, empty)
+        self.assertEqual(list(empty.iterdir()), [])
+
+    def test_failed_publication_reports_failure_without_sums(self):
+        command = [sys.executable, '-c', (
+            'import os, sys; sys.path.insert(0, "scripts"); import release_source as r\n'
+            'calls = []\n'
+            'def fsync(fd):\n'
+            '    calls.append(fd)\n'
+            '    if len(calls) == 2: raise OSError(28, "sem espaço (sintético)")\n'
+            'r.os.fsync = fsync\n'
+            'sys.argv = ["release_source.py", "--output", sys.argv[1]]\n'
+            'sys.exit(r.main())\n'), str(self.output)]
+        failed = subprocess.run(command, cwd=ROOT, capture_output=True, timeout=120)
+        self.assertEqual((failed.returncode, failed.stdout), (1, b''))
+        self.assertFalse(self.output.exists())
 
 
 class ReleaseSourceTests(unittest.TestCase):
