@@ -30,6 +30,49 @@ impl Drop for Dir {
     }
 }
 
+// O cwd pertence ao processo inteiro; só o processo filho o pode mudar.
+#[test]
+fn relative_queue_stays_bound_to_open_directory() {
+    let dir = Dir::new();
+    let original = dir.0.join("original");
+    let other = dir.0.join("other");
+    fs::create_dir(&original).unwrap();
+    fs::create_dir(&other).unwrap();
+    fs::write(other.join("queue.tsv"), b"fila alheia").unwrap();
+    fs::write(other.join("queue.tsv.lock"), b"bloqueio alheio").unwrap();
+
+    let status = std::process::Command::new(std::env::current_exe().unwrap())
+        .current_dir(&original)
+        .env("BIOLAB_QUEUE_CWD_TEST_CHILD", "1")
+        .args(["--ignored", "--exact", "relative_queue_child"])
+        .status()
+        .unwrap();
+    assert!(status.success());
+    assert_eq!(fs::read(other.join("queue.tsv")).unwrap(), b"fila alheia");
+    assert_eq!(
+        fs::read(other.join("queue.tsv.lock")).unwrap(),
+        b"bloqueio alheio"
+    );
+    assert!(!original.join("queue.tsv.lock").exists());
+    let queue = Queue::open(&original.join("queue.tsv")).unwrap();
+    assert_eq!(queue.jobs().len(), 2);
+    assert_eq!(queue.jobs()[1].key, "second");
+}
+
+#[test]
+#[ignore = "executado em subprocesso pelo teste de mudança de cwd"]
+fn relative_queue_child() {
+    // Uma execução genérica de testes ignorados não deve escrever no checkout.
+    if std::env::var("BIOLAB_QUEUE_CWD_TEST_CHILD").as_deref() != Ok("1") {
+        return;
+    }
+    let mut queue = Queue::open(std::path::Path::new("queue.tsv")).unwrap();
+    queue.submit("first", "x").unwrap();
+    std::env::set_current_dir("../other").unwrap();
+    queue.submit("second", "x").unwrap();
+    drop(queue);
+}
+
 #[test]
 fn submit_is_idempotent_by_key_and_rejects_conflicts() {
     let dir = Dir::new();
@@ -53,6 +96,248 @@ fn submit_is_idempotent_by_key_and_rejects_conflicts() {
         queue.submit("job-c", "Bad"),
         Err(QueueError::InvalidAdapter)
     ));
+}
+
+#[test]
+fn batch_matches_individual_submissions_and_reopen() {
+    let dir = Dir::new();
+    let other = Dir::new();
+    let mut batch = Queue::open(&dir.file()).unwrap();
+    let mut individual = Queue::open(&other.file()).unwrap();
+    for queue in [&mut batch, &mut individual] {
+        assert_eq!(queue.submit("existing", "x").unwrap(), 1);
+    }
+    let requests = [("b", "y"), ("existing", "x"), ("c", "x"), ("b", "y")];
+    let expected: Vec<_> = requests
+        .iter()
+        .map(|(key, adapter)| individual.submit(key, adapter).unwrap())
+        .collect();
+    assert_eq!(batch.submit_batch(&requests).unwrap(), expected);
+    assert_eq!(expected, [2, 1, 3, 2]);
+    assert_eq!(batch.jobs(), individual.jobs());
+    assert_eq!(
+        fs::read(dir.file()).unwrap(),
+        fs::read(other.file()).unwrap()
+    );
+    drop(batch);
+    let mut batch = Queue::open(&dir.file()).unwrap();
+    assert_eq!(batch.submit_batch(&requests).unwrap(), expected);
+    assert_eq!(batch.start_next().unwrap(), Some(1));
+}
+
+#[test]
+fn invalid_batch_never_persists_prefix_or_consumes_ids() {
+    let dir = Dir::new();
+    let mut queue = Queue::open(&dir.file()).unwrap();
+    queue.submit("existing", "x").unwrap();
+    let before = fs::read(dir.file()).unwrap();
+    for (requests, error) in [
+        ([("new", "x"), ("existing", "y")], "conflict"),
+        ([("new", "x"), ("new", "y")], "conflict"),
+        ([("new", "x"), ("Bad", "x")], "key"),
+        ([("new", "x"), ("another", "Bad")], "adapter"),
+    ] {
+        let result = queue.submit_batch(&requests);
+        assert!(matches!(
+            (result, error),
+            (Err(QueueError::KeyConflict), "conflict")
+                | (Err(QueueError::InvalidKey), "key")
+                | (Err(QueueError::InvalidAdapter), "adapter")
+        ));
+        assert_eq!(queue.jobs().len(), 1);
+        assert_eq!(fs::read(dir.file()).unwrap(), before);
+    }
+    let oversized = vec![("existing", "x"); biolab_core::queue::MAX_JOBS + 1];
+    assert!(matches!(
+        queue.submit_batch(&oversized),
+        Err(QueueError::Full)
+    ));
+    assert_eq!(queue.submit_batch(&[("new", "x")]).unwrap(), [2]);
+}
+
+#[test]
+fn batch_capacity_and_id_exhaustion_are_atomic() {
+    use biolab_core::queue::{MAX_JOBS, MAX_JOB_ID};
+    use std::fmt::Write as _;
+
+    let dir = Dir::new();
+    let mut fixture = format!("{HEADER}\n");
+    for id in 1..MAX_JOBS {
+        writeln!(fixture, "{id}\tjob-{id}\tx\tqueued\t0").unwrap();
+    }
+    fs::write(dir.file(), &fixture).unwrap();
+    let mut queue = Queue::open(&dir.file()).unwrap();
+    assert!(matches!(
+        queue.submit_batch(&[("a", "x"), ("b", "x")]),
+        Err(QueueError::Full)
+    ));
+    assert_eq!(fs::read(dir.file()).unwrap(), fixture.as_bytes());
+    assert_eq!(queue.jobs().len(), MAX_JOBS - 1);
+    assert_eq!(
+        queue.submit_batch(&[("a", "x"), ("a", "x")]).unwrap(),
+        [MAX_JOBS as u64; 2]
+    );
+    assert_eq!(
+        queue.submit_batch(&[("a", "x")]).unwrap(),
+        [MAX_JOBS as u64]
+    );
+    drop(queue);
+
+    let fixture = format!("{HEADER}\n{}\ta\tx\tqueued\t0\n", MAX_JOB_ID - 1);
+    fs::write(dir.file(), &fixture).unwrap();
+    let mut queue = Queue::open(&dir.file()).unwrap();
+    assert!(matches!(
+        queue.submit_batch(&[("b", "x"), ("c", "x")]),
+        Err(QueueError::Full)
+    ));
+    assert_eq!(fs::read(dir.file()).unwrap(), fixture.as_bytes());
+    assert_eq!(queue.submit_batch(&[("b", "x")]).unwrap(), [MAX_JOB_ID]);
+    assert_eq!(queue.submit_batch(&[("b", "x")]).unwrap(), [MAX_JOB_ID]);
+    assert!(matches!(
+        queue.submit_batch(&[("c", "x")]),
+        Err(QueueError::Full)
+    ));
+}
+
+#[test]
+fn cancel_batch_matches_individual_cancellation_and_reopen() {
+    let dir = Dir::new();
+    let other = Dir::new();
+    let initial = format!(
+        "{HEADER}\n2\ta\tx\tinterrupted\t1\n9\tb\tx\tqueued\t0\n21\tc\tx\tqueued\t0\n22\td\tx\tqueued\t0\n"
+    );
+    fs::write(dir.file(), &initial).unwrap();
+    fs::write(other.file(), &initial).unwrap();
+    let mut batch = Queue::open(&dir.file()).unwrap();
+    let mut individual = Queue::open(&other.file()).unwrap();
+    for queue in [&mut batch, &mut individual] {
+        assert_eq!(queue.start_next().unwrap(), Some(9));
+    }
+    batch.cancel_batch(&[21, 2, 9, 21]).unwrap();
+    for id in [21, 2, 9] {
+        individual.cancel(id).unwrap();
+    }
+    assert_eq!(batch.jobs(), individual.jobs());
+    assert_eq!(
+        fs::read(dir.file()).unwrap(),
+        fs::read(other.file()).unwrap()
+    );
+    assert_eq!(batch.submit("a", "x").unwrap(), 2);
+    drop(batch);
+    let mut batch = Queue::open(&dir.file()).unwrap();
+    assert_eq!(batch.get(2).unwrap().attempts, 1);
+    assert_eq!(batch.get(9).unwrap().attempts, 1);
+    assert_eq!(batch.start_next().unwrap(), Some(22));
+    assert_eq!(batch.submit("e", "x").unwrap(), 23);
+}
+
+#[test]
+fn invalid_cancel_batch_preserves_every_job() {
+    let dir = Dir::new();
+    let mut queue = Queue::open(&dir.file()).unwrap();
+    queue
+        .submit_batch(&[("a", "x"), ("b", "x"), ("c", "x")])
+        .unwrap();
+    queue.cancel(2).unwrap();
+    let before = fs::read(dir.file()).unwrap();
+    let jobs = queue.jobs().to_vec();
+    assert!(matches!(
+        queue.cancel_batch(&[1, 99]),
+        Err(QueueError::UnknownJob)
+    ));
+    assert!(matches!(
+        queue.cancel_batch(&[1, 2]),
+        Err(QueueError::InvalidTransition {
+            from: State::Cancelled,
+            to: State::Cancelled
+        })
+    ));
+    let oversized = vec![1; biolab_core::queue::MAX_JOBS + 1];
+    assert!(matches!(
+        queue.cancel_batch(&oversized),
+        Err(QueueError::Full)
+    ));
+    queue.cancel_batch(&[]).unwrap();
+    assert_eq!(queue.jobs(), jobs);
+    assert_eq!(fs::read(dir.file()).unwrap(), before);
+    assert_eq!(queue.start_next().unwrap(), Some(1));
+}
+
+#[test]
+fn abrupt_owner_exit_requires_explicit_recovery() {
+    let dir = Dir::new();
+    let status = std::process::Command::new(std::env::current_exe().unwrap())
+        .current_dir(&dir.0)
+        .env("BIOLAB_QUEUE_ABRUPT_TEST_CHILD", "1")
+        .args(["--ignored", "--exact", "abrupt_queue_child"])
+        .status()
+        .unwrap();
+    assert_eq!(status.code(), Some(37));
+
+    let before = fs::read(dir.file()).unwrap();
+    let lock = lock_path(&dir);
+    assert!(lock.exists());
+    assert!(matches!(Queue::open(&dir.file()), Err(QueueError::Locked)));
+    assert_eq!(fs::read(dir.file()).unwrap(), before);
+    let jobs = biolab_core::queue::parse_document(&before).unwrap();
+    assert_eq!(jobs[0].state, State::Running);
+    assert_eq!(jobs[1].state, State::Queued);
+
+    // O subprocesso já terminou: só o teste remove o seu próprio bloqueio.
+    fs::remove_file(lock).unwrap();
+    let mut queue = Queue::open(&dir.file()).unwrap();
+    assert_eq!(queue.get(1).unwrap().state, State::Interrupted);
+    assert_eq!(queue.get(1).unwrap().attempts, 1);
+    assert_eq!(queue.start_next().unwrap(), Some(2));
+    assert_eq!(queue.get(1).unwrap().state, State::Interrupted);
+}
+
+#[test]
+#[ignore = "executado em subprocesso pelo teste de saída abrupta"]
+fn abrupt_queue_child() {
+    if std::env::var("BIOLAB_QUEUE_ABRUPT_TEST_CHILD").as_deref() != Ok("1") {
+        return;
+    }
+    let mut queue = Queue::open(std::path::Path::new("queue.tsv")).unwrap();
+    queue
+        .submit_batch(&[("running", "x"), ("waiting", "x")])
+        .unwrap();
+    assert_eq!(queue.start_next().unwrap(), Some(1));
+    // Não executar Drop: reproduzir uma sessão que termina sem libertar o lock.
+    std::process::exit(37);
+}
+
+#[test]
+fn sparse_ids_preserve_exact_bytes_and_lookup_after_mutations() {
+    let dir = Dir::new();
+    let path = dir.file();
+    fs::write(
+        &path,
+        format!("{HEADER}\n2\ta\tx\tqueued\t0\n9\tb\tx\tqueued\t0\n21\tc\tx\tqueued\t0\n"),
+    )
+    .unwrap();
+    let mut queue = Queue::open(&path).unwrap();
+    for missing in [0, 1, 3, 8, 10, 20, 22, u64::MAX] {
+        assert!(queue.get(missing).is_none());
+        assert!(matches!(queue.cancel(missing), Err(QueueError::UnknownJob)));
+    }
+    assert_eq!(queue.get(2).unwrap().key, "a");
+    assert_eq!(queue.get(21).unwrap().key, "c");
+    queue.cancel(9).unwrap();
+    assert_eq!(queue.start_next().unwrap(), Some(2));
+    assert_eq!(queue.submit("d", "x").unwrap(), 22);
+    assert_eq!(queue.submit("b", "x").unwrap(), 9);
+    assert_eq!(
+        fs::read_to_string(&path).unwrap(),
+        format!(
+            "{HEADER}\n2\ta\tx\trunning\t1\n9\tb\tx\tcancelled\t0\n21\tc\tx\tqueued\t0\n22\td\tx\tqueued\t0\n"
+        )
+    );
+    drop(queue);
+    let queue = Queue::open(&path).unwrap();
+    assert_eq!(queue.get(2).unwrap().state, State::Interrupted);
+    assert_eq!(queue.get(9).unwrap().state, State::Cancelled);
+    assert_eq!(queue.get(22).unwrap().key, "d");
 }
 
 #[test]
@@ -159,6 +444,16 @@ fn failed_save_leaves_memory_and_disk_unchanged() {
     }
     assert!(matches!(queue.submit("b", "x"), Err(QueueError::Io(_))));
     assert!(matches!(queue.start_next(), Err(QueueError::Io(_))));
+    assert!(matches!(
+        queue.submit_batch(&[("b", "x"), ("c", "x")]),
+        Err(QueueError::Io(_))
+    ));
+    // Mesmo sem nomes temporários livres, lotes sem alterações não escrevem.
+    assert!(queue.submit_batch(&[]).unwrap().is_empty());
+    assert_eq!(
+        queue.submit_batch(&[("a", "x"), ("a", "x")]).unwrap(),
+        [1, 1]
+    );
     assert_eq!(queue.jobs().len(), 1);
     assert_eq!(queue.get(1).unwrap().state, State::Queued);
     assert_eq!(fs::read(dir.file()).unwrap(), before);
@@ -505,4 +800,124 @@ fn preexisting_temporary_links_are_preserved() {
     assert!(!save_candidate(&dir, 2).exists());
     drop(queue);
     assert_eq!(Queue::open(&dir.file()).unwrap().jobs().len(), 1);
+}
+
+// Comparar submissões individuais e em lote com os mesmos bytes finais.
+#[test]
+#[ignore = "benchmark manual opt-in, inclui sincronizações reais"]
+fn queue_batch_baseline_manual() {
+    use std::time::Instant;
+
+    const SAMPLES: usize = 31;
+    for size in [10, 100] {
+        let keys: Vec<_> = (0..size).map(|id| format!("job-{id}")).collect();
+        let requests: Vec<_> = keys.iter().map(|key| (key.as_str(), "x")).collect();
+        let mut individual_times = Vec::with_capacity(SAMPLES);
+        let mut batch_times = Vec::with_capacity(SAMPLES);
+        for sample in 0..=SAMPLES {
+            let a = Dir::new();
+            let b = Dir::new();
+            let mut individual = Queue::open(&a.file()).unwrap();
+            let mut batch = Queue::open(&b.file()).unwrap();
+            let mut measure_individual = || {
+                let start = Instant::now();
+                for &(key, adapter) in &requests {
+                    individual.submit(key, adapter).unwrap();
+                }
+                start.elapsed().as_nanos()
+            };
+            let mut measure_batch = || {
+                let start = Instant::now();
+                assert_eq!(batch.submit_batch(&requests).unwrap().len(), size);
+                start.elapsed().as_nanos()
+            };
+            let (single_ns, batch_ns) = if sample % 2 == 0 {
+                (measure_individual(), measure_batch())
+            } else {
+                let batch_ns = measure_batch();
+                (measure_individual(), batch_ns)
+            };
+            assert_eq!(individual.jobs(), batch.jobs());
+            assert_eq!(fs::read(a.file()).unwrap(), fs::read(b.file()).unwrap());
+            if sample != 0 {
+                individual_times.push(single_ns);
+                batch_times.push(batch_ns);
+            }
+        }
+        for (operation, mut times) in [("individual", individual_times), ("batch", batch_times)] {
+            times.sort_unstable();
+            println!(
+                "QUEUE_BATCH os={} size={size} operation={operation} samples={SAMPLES} median_ns={} p95_ns={}",
+                std::env::consts::OS,
+                times[SAMPLES / 2],
+                times[(SAMPLES * 95).div_ceil(100) - 1]
+            );
+        }
+    }
+}
+
+// Mede software local com identificadores sintéticos. Sem limiar temporal no CI.
+#[test]
+#[ignore = "benchmark manual opt-in, inclui I/O e sincronização do disco"]
+fn queue_baseline_manual() {
+    use std::fmt::Write as _;
+    use std::hint::black_box;
+    use std::time::Instant;
+
+    const SAMPLES: usize = 31;
+    const LOOKUPS: usize = 1024;
+    println!(
+        "QUEUE_BASELINE os={} arch={} debug_assertions={}",
+        std::env::consts::OS,
+        std::env::consts::ARCH,
+        cfg!(debug_assertions)
+    );
+    for rows in [100_u64, 1_000, 9_999] {
+        let mut fixture = format!("{HEADER}\n");
+        for id in 1..=rows {
+            writeln!(fixture, "{id}\tjob-{id}\tx\tqueued\t0").unwrap();
+        }
+        let mut lookup = Vec::with_capacity(SAMPLES);
+        let mut submit = Vec::with_capacity(SAMPLES);
+        let mut transition = Vec::with_capacity(SAMPLES);
+        // Primeira amostra aquece o percurso; reconstruir a mesma fila fora da medição.
+        for sample in 0..=SAMPLES {
+            let dir = Dir::new();
+            fs::write(dir.file(), &fixture).unwrap();
+            let mut queue = Queue::open(&dir.file()).unwrap();
+            let start = Instant::now();
+            for index in 0..LOOKUPS {
+                let id = (index as u64 * 97) % rows + 1;
+                black_box(queue.get(black_box(id)).unwrap());
+            }
+            let lookup_ns = start.elapsed().as_nanos();
+            let start = Instant::now();
+            assert_eq!(queue.submit("new", "x").unwrap(), rows + 1);
+            let submit_ns = start.elapsed().as_nanos();
+            let start = Instant::now();
+            queue.cancel(rows).unwrap();
+            let transition_ns = start.elapsed().as_nanos();
+            let visible =
+                biolab_core::queue::parse_document(&fs::read(dir.file()).unwrap()).unwrap();
+            assert_eq!(queue.jobs(), visible);
+            assert_eq!(queue.get(rows).unwrap().state, State::Cancelled);
+            if sample != 0 {
+                lookup.push(lookup_ns);
+                submit.push(submit_ns);
+                transition.push(transition_ns);
+            }
+        }
+        for (operation, mut times) in [
+            ("lookup_batch_1024", lookup),
+            ("submit", submit),
+            ("cancel", transition),
+        ] {
+            times.sort_unstable();
+            println!(
+                "QUEUE_BASELINE rows={rows} operation={operation} samples={SAMPLES} median_ns={} p95_ns={}",
+                times[SAMPLES / 2],
+                times[(SAMPLES * 95).div_ceil(100) - 1]
+            );
+        }
+    }
 }

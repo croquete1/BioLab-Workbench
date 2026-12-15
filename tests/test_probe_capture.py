@@ -20,6 +20,44 @@ class ProbeCaptureTests(unittest.TestCase):
                          b'x' * 64)
         self.assertEqual(self.invoke("pass"), b'')
 
+    def test_fragmented_capture_and_missing_eof(self):
+        class Fragmented(io.BytesIO):
+            def __init__(self, fragments):
+                super().__init__()
+                self.fragments = iter(fragments)
+
+            def readinto(self, buffer):
+                chunk = next(self.fragments)
+                if chunk is None:
+                    return None
+                buffer[:len(chunk)] = chunk
+                return len(chunk)
+
+        for fragments in ((b'ab', b'c', b''), (b'ab', b'c', None)):
+            with self.subTest(fragments=fragments):
+                process = Mock()
+                process.stdout = Fragmented(fragments)
+                process.poll.return_value = 0
+                process.wait.return_value = 0
+                with patch.object(probe_capture.subprocess, 'Popen', return_value=process):
+                    if fragments[-1] is None:
+                        with self.assertRaises(OSError):
+                            self.invoke("pass")
+                        process.wait.assert_not_called()
+                    else:
+                        self.assertEqual(self.invoke("pass"), b'abc')
+                        process.wait.assert_called_once()
+                self.assertTrue(process.stdout.closed)
+
+    def test_multiblock_exact_limit_and_excess(self):
+        size = 2 * 65536 + 17
+        code = ("import sys; sys.stdout.buffer.write("
+                "b'a'*65536 + b'b'*65536 + b'c'*17)")
+        self.assertEqual(self.invoke(code, limit=size),
+                         b'a' * 65536 + b'b' * 65536 + b'c' * 17)
+        with self.assertRaises(ValueError):
+            self.invoke(code, limit=size - 1)
+
     def test_discard_stderr_and_close_stdin(self):
         self.assertEqual(self.invoke(
             "import sys; assert sys.stdin.buffer.read() == b''; "
