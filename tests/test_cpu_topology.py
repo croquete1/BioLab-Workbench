@@ -41,7 +41,11 @@ class CpuTopologyTests(unittest.TestCase):
         self.assertEqual(topology.parse_cpu_list('4096-6143,0-2047'), expected)
         sparse = ','.join(str(cpu) for cpu in range(0, 8192, 2))
         self.assertEqual(topology.parse_cpu_list(sparse), frozenset(range(0, 8192, 2)))
+        self.assertEqual(topology.parse_cpu_list('4,0-2,3-3,6'), frozenset({0, 1, 2, 3, 4, 6}))
         for text, error in (
+                ('1,01', 'CPU duplicada'),
+                ('1-1,01', 'CPU duplicada'),
+                ('1,0-2', 'CPU duplicada'),
                 ('10-12,11', 'CPU duplicada'),
                 ('0-4095,0', 'intervalo de CPUs fora dos limites'),
                 ('2,2,invalid', 'CPU duplicada'),
