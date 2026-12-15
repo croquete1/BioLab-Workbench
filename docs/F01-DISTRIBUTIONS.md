@@ -210,7 +210,75 @@ O mapa é de fonte, não uma afirmação de presença de cada biblioteca numa wh
 
 **Recomendação R3 (pendente):** manter OpenMM como candidato documental posterior à F02, sem adoção da wheel atual para redistribuição. Avaliar separadamente a viabilidade de uma configuração de avaliação CPU que preserve os componentes necessários ao wrapper e cumpra as licenças efetivas; excluir extras GPU e dados de aplicação não revistos do âmbito inicial da avaliação documental. Não remover plugins por simples suposição; primeiro comprovar dependências e direitos. Nenhuma aprovação de execução, utilização de estruturas, dados ou parâmetros decorre desta recomendação.
 
-## 4. Critérios residuais e sequência de decisão
+## 4. Alternativas de distribuição: decisão comparativa (2026-12-15)
+
+A disponibilidade de uma versão posterior não prova que os findings anteriores ficaram resolvidos. Foram consultados registos públicos e receitas fixadas; nenhuma instalação, resolução de ambiente por solver, compilação ou execução de upstream. Não alterar versões do Python do BioLab nem introduzir gestores de pacotes no produto. Nenhuma alternativa abaixo é aprovada para instalação ou execução.
+
+### RDKit: comparar distribuição modular conda-forge, sem alterar a versão científica
+
+A consulta ao [PyPI RDKit](https://pypi.org/project/rdkit/) continua a identificar 2026.9.3 como release estável. A [2026.9.3a1](https://pypi.org/project/rdkit/2026.9.3a1/) é uma distribuição alpha posterior, com ABI distinta; não há prova de que resolva as bibliotecas em causa. Não usar uma pré-release como correção automática.
+
+O [feedstock conda-forge/rdkit](https://github.com/conda-forge/rdkit-feedstock/tree/0d4f686ae075bc05edf39602b3217340ebaf0a9e) prepara a versão 2026.09.3, a mesma versão de origem com normalização diferente no nome. A [receita meta.yaml](https://github.com/conda-forge/rdkit-feedstock/blob/0d4f686ae075bc05edf39602b3217340ebaf0a9e/recipe/meta.yaml), blob `a40cf79ec219683faaa2ac3a5c74d950e7d293ac`, declara o SHA-256 do arquivo de fonte `3c7c113ccd3e9196f7914d895839e23a3c937da1228b9e0c1c4b50558fe17d75` e dois patches (pg_regress.patch, pyproject.patch). É o hash declarado da fonte, não de um pacote instalado. Divide a distribuição em librdkit, librdkit-dev, rdkit, rdkit-dev e rdkit-postgresql. O binding Python declara dependência exata do subpacote librdkit e dependências próprias numpy, pandas, matplotlib-base, Pillow, pycairo, reportlab e sqlalchemy. O núcleo nativo declara Cairo, FreeType, Expat, Boost e Eigen no host de build. A separação melhora a possibilidade de auditar as bibliotecas por pacote, mas aumenta o número de componentes a rever e não demonstra quais versões o solver selecionará. Não assumir que os pacotes conda resolvem os CVEs da wheel.
+
+| Plataforma x64 / Python 3.15 | Ficheiro publicado no canal conda-forge main | Configuração do build no feedstock |
+|---|---|---|
+| Windows | win-64/rdkit-2026.09.3-py315h5b87cfc_0.conda | [.ci_support/win_64_python3.15.____cp315.yaml](https://github.com/conda-forge/rdkit-feedstock/blob/0d4f686ae075bc05edf39602b3217340ebaf0a9e/.ci_support/win_64_python3.15.____cp315.yaml), blob f448ab51c522e1998356fa5a95af3a4e380afca2, VS2022 |
+| Linux | linux-64/rdkit-2026.09.3-py315h3591770_0.conda | [.ci_support/linux_64_python3.15.____cp315.yaml](https://github.com/conda-forge/rdkit-feedstock/blob/0d4f686ae075bc05edf39602b3217340ebaf0a9e/.ci_support/linux_64_python3.15.____cp315.yaml), blob 06f94619eba611d13f9c0749b2ebbc4cf04119f8, GCC 15 |
+
+Fonte de publicação: [lista de ficheiros 2026.09.3](https://anaconda.org/conda-forge/rdkit/files/manage?page=0&version=2026.09.3). As duas configurações declaram Boost 1.90, Python 3.15, NumPy 2, Expat e FreeType major 2, Cairo major 1. Existe ainda uma pinagem de configuração librdkit 2026.03.2, enquanto a receita declara pin exata do subpacote produzido. Isto deve ser reconciliado com metadados renderizados dos artefactos, não interpretado como versão efetivamente instalada. O endpoint API de metadados da release não estava acessível nesta ronda; os hashes dos pacotes, a proveniência do build e o grafo transitivo por SO não foram confirmados. Sem pacotes descarregados. O licenciamento do canal, dos pacotes e dos binários efetivos continua sujeito a revisão; não requerer um canal comercial.
+
+**Proposta R1 revista:** avaliar documentalmente conda-forge como primeira alternativa à wheel monolítica, sem selecionar ainda a distribuição. Preservar os seis hashes PyPI comprovados como referência. Exigir, por SO, metadados imutáveis dos pacotes, vínculo à receita e resolução completa das dependências nativas e Python, exclusão de saídas dev/PostgreSQL desnecessárias, avisos e auditoria de segurança. Uma alternativa com versões corrigidas demonstradas é preferível a substituir bibliotecas dentro de uma wheel existente. Se não houver evidência suficiente, manter RDKit adiado. Estado da alternativa: BLOCKED_EVIDENCE, não PASS.
+
+### Mol*: versão mais recente da branch v5 não resolve todos os findings
+
+O registo npm consultado [molstar](https://www.npmjs.com/package/molstar) identifica 5.13.1; não se confirmou publicação de 5.14.0 (página da versão inacessível). A [branch v5](https://github.com/molstar/molstar/tree/1c8f9006168ce7a4d0e4fa590a4d413ec13eead7), fixada nesta ronda, declara 5.14.0 no [package.json](https://github.com/molstar/molstar/blob/1c8f9006168ce7a4d0e4fa590a4d413ec13eead7/package.json), blob aaeab953f40b4b7d42a48a2b1f86d70cf89a2ba3. O [package-lock.json](https://github.com/molstar/molstar/blob/1c8f9006168ce7a4d0e4fa590a4d413ec13eead7/package-lock.json), blob 251df40273d6e809f6d479ff27769e1baf5b25f7, foi comparado programaticamente com o lock 5.13.1 usando os mesmos quatro registos de avisos e o mesmo algoritmo descrito na secção 2.
+
+| Medida no lock | 5.13.1 release | 5.14.0 branch v5 |
+|---|---:|---:|
+| Entradas não raiz | 825 | 835 |
+| Correspondências entrada/aviso | 7 | 11 |
+| Caminhos únicos abrangidos | 5 | 6 |
+| Caminhos abrangidos marcados não-dev | 1 | 0 |
+
+No lock 5.14.0, as entradas de raiz glob 15.0.3, minimatch 11.0.12 e qs 6.17.2 estão fora dos intervalos dos quatro avisos selecionados. Mas permanecem as seguintes cópias:
+
+| Caminho (prefixo node_modules/) | Versão | Avisos selecionados aplicáveis |
+|---|---|---|
+| @jest/reporters/node_modules/minimatch | 10.2.6 | GHSA-g3hv-75wg-m249, GHSA-c859-jr93-m5j4 |
+| jest-config/node_modules/minimatch | 10.2.6 | mesmos dois |
+| jest-runtime/node_modules/minimatch | 10.2.6 | mesmos dois |
+| test-exclude/node_modules/minimatch | 10.2.6 | mesmos dois |
+| test-exclude/node_modules/glob/node_modules/minimatch | 9.0.9 | mesmos dois |
+| test-exclude/node_modules/glob | 10.5.0 | GHSA-3g3m-2fjr-6pw4 |
+
+Os seis caminhos estão marcados dev; zero correspondências não-dev nestes quatro avisos **não** significa runtime seguro nem prova que os componentes não entram no viewer. A contagem maior não mede gravidade ou explorabilidade. A branch master de desenvolvimento no SHA `e6918d9ee9a7e165e648e7936cc1973113677c5a` usa pnpm-lock.yaml e reorganiza o workspace; não foi aplicada a esta estrutura uma comparação npm inválida. A migração v6 seria outra avaliação, não uma correção direta de 5.x.
+
+**Proposta R2 revista:** manter viewer offline como âmbito documental, rejeitar a promoção automática do snapshot 5.14.0 como alternativa corrigida. Exigir revisão da árvore completa do candidato seguinte, incluindo as cópias aninhadas; atualizar ou substituir os consumidores afetados de forma compatível, sem overrides cegos, e verificar a composição do viewer e recursos reais. Para estes quatro avisos, a aceitação documental requer zero correspondências não resolvidas ou evidência de não aplicabilidade específica, além de auditoria integral posterior. Estado: BLOCKED_FINDINGS. Nenhum npm foi instalado, lock alterado ou bundle compilado.
+
+### OpenMM: manter estabilidade e separar compatibilidade do runtime BioLab
+
+O [registo estável OpenMM 8.6.1](https://pypi.org/project/OpenMM/8.6.1/) disponibiliza também as wheels x64 CPython 3.14:
+
+| Plataforma | Ficheiro | SHA-256 publicado |
+|---|---|---|
+| Windows | openmm-8.6.1-cp314-cp314-win_amd64.whl | `b32f55a3f2c3285208c3b360b7fd3dd5dbb23a6c7fc8688bc6d6e250e1a60999` |
+| Linux | openmm-8.6.1-cp314-cp314-manylinux_2_34_x86_64.whl | `cbf75e64bc1350857c07c67bad71264fb270a15ed8ee7fa59ba0bd106af32589` |
+
+São hashes publicados, sem verificação local ou vínculo recuperado aos logs. A pré-release [8.7.0b0](https://pypi.org/project/OpenMM/8.7.0b0/), publicada em 2026-11-18 segundo o registo, disponibiliza wheels cp315 x64 nos dois SO, mas não é release estável. O feedstock conda-forge OpenMM também anuncia build 8.7 beta no commit `586ddc807a943cc5fbabefa9320d7956b42e55fd`; não constitui alternativa estável comprovada para 3.15.
+
+**Proposta R3 revista:** não alterar o Python 3.15 do BioLab por causa de uma dependência científica externa. Manter OpenMM adiado no ambiente 3.15 enquanto não houver alternativa estável comprovada. Comparar documentalmente uma futura avaliação em ambiente externo separado CPython 3.14 com aguardar uma release estável cp315. Em ambos os casos permanecem os gates de isolamento, proveniência, direitos de recursos e segurança. Não instalar um runtime adicional nem usar a beta para contornar os gates. A disponibilidade 3.14 não prova adequação a CPU ou ao hardware do proprietário. Estado: BLOCKED_EVIDENCE e BLOCKED_APPROVAL.
+
+### Aceitação das alternativas num único lote futuro
+
+| Candidato | Requisito material que falta | Evidência necessária antes da seleção |
+|---|---|---|
+| RDKit conda-forge | Grafo efetivo e composição dos artefactos | Metadados e hashes de todos os pacotes relevantes por SO; dependências resolvidas; licenças e avisos; findings de libpng/Expat tratados |
+| Mol* viewer | Cópias vulneráveis e composição | Lock fixado revisto, resolução dos quatro avisos e auditoria integral; mapa do bundle e recursos com direitos demonstrados |
+| OpenMM | Distribuição estável compatível e comprovada | Versão/ABI e artefactos por SO, proveniência, direitos de recursos, plugins e dependências; ambiente externo aprovado |
+
+Estas propostas substituem as recomendações de distribuição R1–R3 apenas para decisão documental do proprietário; não alteram a escolha já documentada da arquitetura, a política de segurança ou o caminho crítico. Não há evidência suficiente nesta ronda para declarar qualquer alternativa pronta a integrar. Se não existir alternativa demonstrada, adiar o componente é uma decisão tecnicamente válida, não fechar um critério em falta.
+
+## 5. Critérios residuais e sequência de decisão
 
 | Prioridade | Lacuna residual | Evidência de aceitação exigida | Estado |
 |---|---|---|---|
@@ -230,8 +298,8 @@ Não são novos critérios do roadmap. Os estados distinguem ausência de prova 
 
 ### Decisões residuais propostas ao proprietário (regime F01 assistido)
 
-- R1: aprovar, rejeitar ou adiar a recomendação documental RDKit acima.
-- R2: aprovar, rejeitar ou adiar o âmbito documental viewer offline e a comparação bundle/build.
-- R3: aprovar, rejeitar ou adiar a delimitação documental OpenMM CPU e a exclusão de recursos sem direitos demonstrados.
+- R1: aprovar, rejeitar ou adiar a comparação documental conda-forge RDKit como alternativa prioritária, mantendo a seleção bloqueada por evidência.
+- R2: aprovar, rejeitar ou adiar o âmbito viewer offline e a rejeição da promoção automática da branch 5.14.0; exigir árvore corrigida e composição demonstrada.
+- R3: aprovar, rejeitar ou adiar a manutenção da versão estável OpenMM como referência e a comparação documental de ABI externa 3.14 versus futura release estável 3.15, sem instalar ou reduzir gates.
 
 Registar decisões no PR com SHA exato e autorização de merge, sem o agente marcar aprovações em nome próprio. Estas decisões só delimitam o trabalho de revisão documental; **não** autorizam instalação, execução, isolamento, dados/pesos, novos direitos ou integração. A F01.1, F01.2 e F01.3 continuam abertas. Contagem oficial permanece 3/47 e 1/14. As correspondências e inventários documentais não são novas aprovações nem equivalem a critérios fechados. A próxima prova material é completar os itens residuais e tratar os findings de versão, não repetir as correspondências e omissões já resolvidas nem voltar a micro-otimizações do núcleo.
