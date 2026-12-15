@@ -17,7 +17,7 @@ Num checkout novo, preparar primeiro a toolchain e a cache com `cargo fetch --lo
 cargo run --locked --offline -- check-reference 1 fixture-1 abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789
 ```
 
-Uma referência com formato válido devolve código 0 e um objeto JSON com `format_valid: true`, `content_verified: false` e `review_verified: false`. Entrada inválida devolve código 2 e diagnóstico no stderr. Uma falha de transporte na leitura, escrita ou flush devolve código 1. Em caso de falha de escrita, podem existir bytes parciais no destino; consumir a resposta apenas se o código de saída for 0. Não lê ficheiros, não acede à rede nem interpreta comandos externos.
+Uma referência com formato válido devolve código 0 e um objeto JSON com `format_valid: true`, `content_verified: false` e `review_verified: false`. Entrada inválida devolve código 2 quando o diagnóstico no stderr é escrito e sincronizado por flush com sucesso. Uma falha de transporte na leitura, escrita ou flush (stdout ou stderr) devolve código 1, sem repetir o diagnóstico. Os testes unitários exercitam falhas de escrita e flush do diagnóstico e falhas de transporte na descrição da fila. Em caso de falha de escrita, podem existir bytes parciais no destino; consumir a resposta apenas se o código de saída for 0. Não lê ficheiros, não acede à rede nem interpreta comandos externos.
 
 ## Manifestos de referências (v1)
 

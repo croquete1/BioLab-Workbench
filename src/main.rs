@@ -297,6 +297,12 @@ fn response(
     )
 }
 
+// Um diagnóstico só foi entregue se a escrita e o flush terminarem.
+fn write_diagnostic(errors: &mut impl Write, message: &str) -> io::Result<()> {
+    writeln!(errors, "{message}")?;
+    errors.flush()
+}
+
 fn run(
     args: impl Iterator<Item = OsString>,
     input: &mut impl Read,
@@ -310,17 +316,20 @@ fn run(
                 .and_then(|_| output.flush())
                 .is_err()
             {
-                let _ = writeln!(errors, "não foi possível escrever a resposta");
+                let _ = write_diagnostic(errors, "não foi possível escrever a resposta");
                 return 1;
             }
             0
         }
         Err(CliError::Invalid(message)) => {
-            let _ = writeln!(errors, "{message}");
-            2
+            if write_diagnostic(errors, &message).is_err() {
+                1
+            } else {
+                2
+            }
         }
         Err(CliError::Read) => {
-            let _ = writeln!(errors, "não foi possível ler a entrada");
+            let _ = write_diagnostic(errors, "não foi possível ler a entrada");
             1
         }
     }
@@ -511,16 +520,65 @@ mod tests {
     }
 
     #[test]
-    fn diagnostic_failure_preserves_exit_code() {
-        let code = run(
-            args(&["check-reference"]),
-            &mut io::empty(),
-            &mut Vec::new(),
-            &mut FailingWriter {
-                fail_on_flush: false,
-            },
+    fn diagnostic_failure_is_a_transport_failure() {
+        for fail_on_flush in [false, true] {
+            let mut output = Vec::new();
+            let code = run(
+                args(&["check-reference"]),
+                &mut io::empty(),
+                &mut output,
+                &mut FailingWriter { fail_on_flush },
+            );
+            assert_eq!(code, 1);
+            assert!(output.is_empty());
+
+            // Uma entrada inválida conserva o código 2 apenas se o diagnóstico for entregue.
+            let mut errors = Vec::new();
+            assert_eq!(
+                run(
+                    args(&["check-reference"]),
+                    &mut io::empty(),
+                    &mut output,
+                    &mut errors,
+                ),
+                2
+            );
+            assert!(!errors.is_empty());
+            assert!(output.is_empty());
+        }
+    }
+
+    #[test]
+    fn queue_transport_failures_never_report_success() {
+        let queue = format!("{}\n1\tfixture\tx\tqueued\t0\n", queue::HEADER);
+        let mut output = Vec::new();
+        let mut errors = Vec::new();
+        assert_eq!(
+            run(
+                args(&["describe-queue", "1"]),
+                &mut PrefixThenFailure {
+                    prefix: queue.as_bytes(),
+                },
+                &mut output,
+                &mut errors,
+            ),
+            1
         );
-        assert_eq!(code, 2);
+        assert!(output.is_empty());
+        assert!(!errors.is_empty());
+        for fail_on_flush in [false, true] {
+            let mut errors = Vec::new();
+            assert_eq!(
+                run(
+                    args(&["describe-queue", "1"]),
+                    &mut queue.as_bytes(),
+                    &mut FailingWriter { fail_on_flush },
+                    &mut errors,
+                ),
+                1
+            );
+            assert!(!errors.is_empty());
+        }
     }
 
     #[test]
