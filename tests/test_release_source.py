@@ -408,9 +408,39 @@ class ReleaseSourceTests(unittest.TestCase):
         other_source = LOCK.replace(release_source.CRATES_IO, 'git+https://example.invalid/x', 1)
         for name, text in (('pacote novo', extra), ('versão alterada', bumped),
                            ('checksum inválido', bad_checksum), ('outra origem', other_source),
-                           ('lockfile v3', LOCK.replace('version = 4', 'version = 3', 1))):
-            with self.subTest(case=name), self.assertRaises(ValueError):
-                build(text)
+                           ('lockfile v3', LOCK.replace('version = 4', 'version = 3', 1)),
+                           # Mesmo conjunto de pacotes, grafo ou referências diferentes.
+                           ('sem aresta própria', LOCK.replace(
+                               'dependencies = [\n "winapi-util",\n]\n', '', 1)),
+                           ('aresta trocada', LOCK.replace(' "windows-sys",\n', ' "windows-link",\n', 1)),
+                           ('aresta duplicada', LOCK.replace(
+                               ' "windows-sys",\n', ' "windows-sys",\n "windows-sys",\n', 1)),
+                           ('aresta com versão', LOCK.replace(
+                               ' "windows-sys",\n', ' "windows-sys 0.61.2",\n', 1)),
+                           ('referência com lixo', LOCK.replace(
+                               ' "windows-sys",\n', ' "windows-sys 0.61.2 lixo",\n', 1)),
+                           ('aresta extra', LOCK.replace(
+                               ' "windows-sys",\n', ' "windows-sys",\n "windows-link",\n', 1)),
+                           ('campo extra', LOCK.replace(
+                               'name = "windows-link"\n', 'name = "windows-link"\nextra = 1\n', 1)),
+                           ('tipo inesperado', LOCK.replace(
+                               'dependencies = [\n "winapi-util",\n]', 'dependencies = "winapi-util"', 1)),
+                           ('secção extra', LOCK + '\n[metadata]\nx = "y"\n'),
+                           ('checksum de outro pino', LOCK.replace(
+                               'c2a7b1c03c876122', 'c2a7b1c03c876123', 1))):
+            with self.subTest(case=name):
+                self.assertNotEqual(text, LOCK)
+                with self.assertRaises(ValueError):
+                    build(text)
+
+    def test_reviewed_lock_matches_the_dependency_contract(self):
+        from tests import test_dependency_lock as contract
+        self.assertCountEqual(
+            [*release_source.REVIEWED_LOCK_PACKAGES,
+             {'name': 'biolab-core', 'version': '0.1.0',
+              'dependencies': release_source.REVIEWED_ROOT_DEPENDENCIES}],
+            contract.PACKAGES)
+        self.assertEqual(release_source.MANIFEST_TARGETS, contract.TARGET)
 
     def test_manifest_must_keep_the_reviewed_platform_boundary(self):
         manifest = (ROOT / 'Cargo.toml').read_text(encoding='utf-8')

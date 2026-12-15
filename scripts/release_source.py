@@ -48,6 +48,21 @@ CRATES_IO = 'registry+https://github.com/rust-lang/crates.io-index'
 # plataforma da tabela acima só é verdadeira com esta condição alvo; qualquer
 # outra (dependência comum, outro alvo, dev/build, patch, workspace) é recusada
 # até a tabela e esta fronteira serem revistas.
+# Blocos completos revistos do Cargo.lock (fonte, checksum e arestas), iguais
+# ao contrato de tests/test_dependency_lock.py. O pacote próprio depende só de
+# winapi-util. Um commit com o mesmo conjunto de pacotes mas outras arestas,
+# outro checksum ou campos extra é recusado, para o grafo do SBOM nunca divergir.
+REVIEWED_ROOT_DEPENDENCIES = ['winapi-util']
+REVIEWED_LOCK_PACKAGES = [
+    {'name': 'winapi-util', 'version': '0.1.11', 'source': CRATES_IO,
+     'checksum': 'c2a7b1c03c876122aa43f3020e6c3c3ee5c05081c9a00739faf7503aeba10d22',
+     'dependencies': ['windows-sys']},
+    {'name': 'windows-link', 'version': '0.2.1', 'source': CRATES_IO,
+     'checksum': 'f0805222e57f7521d6a62e36fa9163bc891acd422f971defe97d64e70d0a4fe5'},
+    {'name': 'windows-sys', 'version': '0.61.2', 'source': CRATES_IO,
+     'checksum': 'ae137229bcbd6cdf0f7b80a31df61766145077ddf49416a728b02cb3921ff3fc',
+     'dependencies': ['windows-link']},
+]
 MANIFEST_TARGETS = {"cfg(windows)": {'dependencies': {'winapi-util': '=0.1.11'}}}
 MANIFEST_FORBIDDEN = ('dev-dependencies', 'build-dependencies', 'patch', 'replace',
                       'workspace')
@@ -223,29 +238,30 @@ def purl(name, version):
 def build_sbom(lock_text, root_name, root_version, root_license, commit):
     """SBOM CycloneDX 1.6 sem carimbo temporal nem número de série aleatório."""
     lock = tomllib.loads(lock_text)
-    if lock.get('version') != 4:
-        raise ValueError('versão do Cargo.lock não suportada')
-    packages = {}
-    for package in lock['package']:
-        key = (package['name'], package['version'])
-        if key in packages:
-            raise ValueError('pacote repetido no Cargo.lock')
-        packages[key] = package
+    if set(lock) != {'version', 'package'} or lock['version'] != 4:
+        raise ValueError('versão ou estrutura do Cargo.lock não suportada')
+    root_block = {'name': root_name, 'version': root_version,
+                  'dependencies': REVIEWED_ROOT_DEPENDENCIES}
+    expected = sorted([root_block, *REVIEWED_LOCK_PACKAGES],
+                      key=lambda block: (block['name'], block['version']))
+    found = lock['package']
+    if (not isinstance(found, list) or not all(isinstance(block, dict) for block in found)
+            or sorted(found, key=lambda block: (str(block.get('name')),
+                                                str(block.get('version')))) != expected):
+        # Compara blocos completos: arestas, fonte, checksum, campos extra e repetições.
+        raise ValueError('Cargo.lock diferente da resolução revista (pacotes, grafo ou checksums)')
+    packages = {(block['name'], block['version']): block for block in found}
     root_key = (root_name, root_version)
-    if root_key not in packages or 'source' in packages[root_key]:
-        raise ValueError('pacote próprio ausente do Cargo.lock')
     external = {key: value for key, value in packages.items() if key != root_key}
     if set(external) != set(DEPENDENCIES):
         raise ValueError('dependências do Cargo.lock diferentes da tabela de licenças revista')
+    by_name = {name: (name, version) for name, version in packages}
 
     def reference(entry):
-        # Cargo.lock v4 escreve "nome" ou "nome versão" quando há ambiguidade.
-        parts = entry.split(' ')
-        candidates = [key for key in packages if key[0] == parts[0]
-                      and (len(parts) == 1 or key[1] == parts[1])]
-        if len(candidates) != 1:
-            raise ValueError('dependência ambígua no Cargo.lock')
-        return purl(*candidates[0])
+        # O contrato revisto só usa o nome simples, sem versão nem outros campos.
+        if entry not in by_name:
+            raise ValueError('referência de dependência não suportada no Cargo.lock')
+        return purl(*by_name[entry])
 
     components = []
     for (name, version), package in sorted(external.items()):
