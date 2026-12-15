@@ -129,7 +129,9 @@ class WindowsCpuTests(unittest.TestCase):
             out[0] = len(data)
             return True
 
-        self.assertEqual(cpu.read_core_records(query, lambda: 122), data)
+        with patch.object(cpu.ctypes, 'string_at') as copy:
+            self.assertEqual(cpu.read_core_records(query, lambda: 122), data)
+            copy.assert_not_called()
         self.assertEqual(calls, [True, False, False])
 
     def test_successful_shrink_copies_only_returned_bytes(self):
