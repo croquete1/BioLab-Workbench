@@ -2,7 +2,6 @@
 
 use crate::manifest::{parse_borrowed, BorrowedReference, ManifestError, MAX_MANIFEST_BYTES};
 use crate::{EvidenceReference, SCHEMA_VERSION};
-use std::cmp::Ordering;
 use std::fmt;
 
 pub const MAX_COMPARISON_BYTES: usize = 2 * MAX_MANIFEST_BYTES + 5;
@@ -113,28 +112,8 @@ fn compare_validated(
     let (mut i, mut j) = (0, 0);
     let mut result = Comparison::default();
     while i < previous.len() || j < current.len() {
-        let old = previous.get(i);
-        let new = current.get(j);
-        let order = match (old, new) {
-            (Some(old), Some(new)) => old.identifier.cmp(new.identifier),
-            (Some(_), None) => Ordering::Less,
-            (None, Some(_)) => Ordering::Greater,
-            (None, None) => break,
-        };
-        // A união é visitada em ordem canónica; os detalhes não precisam
-        // de uma segunda ordenação depois de materializar as strings.
-        match (order, old, new) {
-            (Ordering::Less, Some(old), _) => {
-                result.removed += 1;
-                visit(old.identifier, ChangeState::Removed, Some(old.sha256), None);
-                i += 1;
-            }
-            (Ordering::Greater, _, Some(new)) => {
-                result.added += 1;
-                visit(new.identifier, ChangeState::Added, None, Some(new.sha256));
-                j += 1;
-            }
-            (Ordering::Equal, Some(old), Some(new)) => {
+        match (previous.get(i), current.get(j)) {
+            (Some(old), Some(new)) if old.identifier == new.identifier => {
                 let state = if old.sha256 == new.sha256 {
                     result.unchanged += 1;
                     ChangeState::Unchanged
@@ -146,8 +125,22 @@ fn compare_validated(
                 i += 1;
                 j += 1;
             }
-            // Inalcançável: order foi determinado a partir destas mesmas opções.
-            _ => break,
+            (Some(old), Some(new)) if old.identifier < new.identifier => {
+                result.removed += 1;
+                visit(old.identifier, ChangeState::Removed, Some(old.sha256), None);
+                i += 1;
+            }
+            (_, Some(new)) => {
+                result.added += 1;
+                visit(new.identifier, ChangeState::Added, None, Some(new.sha256));
+                j += 1;
+            }
+            (Some(old), None) => {
+                result.removed += 1;
+                visit(old.identifier, ChangeState::Removed, Some(old.sha256), None);
+                i += 1;
+            }
+            (None, None) => break,
         }
     }
     result
@@ -328,7 +321,14 @@ mod tests {
                 unchanged: 1,
             }
         );
-        let permutations = [[0, 1, 2], [0, 2, 1], [1, 0, 2], [1, 2, 0], [2, 0, 1], [2, 1, 0]];
+        let permutations = [
+            [0, 1, 2],
+            [0, 2, 1],
+            [1, 0, 2],
+            [1, 2, 0],
+            [2, 0, 1],
+            [2, 1, 0],
+        ];
         for left in permutations {
             for right in permutations {
                 let old = left.map(|i| previous[i].as_str()).join("\n");
