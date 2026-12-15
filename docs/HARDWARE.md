@@ -190,3 +190,17 @@ A comparação não confirma a identidade da máquina, filesystem ou dispositivo
 Os testes usam exclusivamente fixtures próprias e processos locais de leitura; não provam medições físicas. F02.1/F09.1 continuam abertas.
 
 Manutenção da enumeração PCI (#9): concluir a enumeração limitada antes de consultar atributos, ordenar caminhos POSIX antes de materializar um `Path` de cada vez e preservar a ordem anterior nas fixtures Windows. O excesso ou uma falha durante a enumeração não publica prefixos nem inicia leituras de atributos. A enumeração continua a não ser uma fotografia atómica do sysfs. A redução de alocações temporárias não constitui uma medição do inventário integral.
+
+## Suite comparável de benchmarks de software offline (F09.1)
+
+Executar no checkout local, sem novas dependências, em ambiente estável, com o SHA de 40 caracteres obtido pelo operador através de `git rev-parse HEAD`. Substituir SHA_A e SHA_B nos comandos pelos valores reais; o programa não consulta Git nem confirma a correspondência do código com o SHA declarado.
+
+```text
+python -m scripts.benchmark_suite run --revision SHA_A --samples 9 > baseline-a.json
+python -m scripts.benchmark_suite run --revision SHA_B --samples 9 > baseline-b.json
+python -m scripts.benchmark_suite compare baseline-a.json baseline-b.json > comparacao.json
+```
+
+A suite fixa `offline-software-v1` reúne os cinco benchmarks existentes: leitura limitada, empacotamento de mensagens sintéticas, comparação de filas, validação de filas e exportação ZIP A2. Executa sequencialmente as matrizes existentes, com amostragem comum de 1–31 (9 por defeito), sem aceitar comandos ou caminhos de cargas externos. Cada benchmark confirma equivalência das suas saídas. Relatório JSON limitado a 128 KiB, com versão Python, implementação, SO, arquitetura, SHA declarado e resultados por carga/operação. Sem identificação automática da máquina, inventário bruto, temperatura, GPU, RSS, energia ou prova de capacidade física/científica. Guardar contexto experimental adicional separadamente; não interpretar rótulos iguais como prova da mesma máquina.
+
+A comparação exige versão/matriz/ordem, parâmetros, dimensões observadas, amostragem, métricas e operações compatíveis. Mantém valores anteriores/atuais de cada operação, razão de medianas (anterior / atual, nulo para denominador zero), diferença de pico rastreado e ambos os contextos. Não calcula uma aceleração global, não soma picos, não atribui diferenças exclusivamente ao código. As medições individuais têm âmbitos diferentes; p95 só quando o produtor o disponibiliza. Para mudanças da matriz, versionar a suite em vez de aceitar comparações silenciosas. Relatórios são declarações locais, sem autenticação ou verificação de proveniência. Erro de validação/divergência dá 2; falha de transporte dá 1; não publicar relatório parcial após falha de medição/validação (uma falha de escrita pode deixar bytes parciais). CI testa os mínimos reais, matriz e rejeições, não tempos mínimos. F09.1 permanece aberta: medições nas máquinas de referência e capacidade real dos backends ainda não demonstradas.
