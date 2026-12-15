@@ -154,3 +154,17 @@ Limitações: só Windows e um motor Chromium; Linux, Firefox e outros motores N
 ### Encerramento do browser de teclado — 2026-12-15
 
 O CI pós-merge [49511814732](https://github.com/croquete1/BioLab-Workbench/actions/runs/49511814732) da atualização Python registou 23 testes executados em Ubuntu, mas falhou na limpeza do perfil temporário (`ENOTEMPTY` no diretório Default). A causa provável é atividade residual do Chromium, não uma regressão Python demonstrada. O teste passa a pedir encerramento cooperativo por DevTools antes de recorrer a terminate/kill do processo próprio, com prazos explícitos, e repete a limpeza apenas em erros transitórios por até cinco segundos. Erros persistentes ou inesperados continuam a falhar. Regressões simulam ambos os percursos de encerramento e erros de limpeza; CI da candidata por validar. Não prova contenção de processos descendentes, acessibilidade física ou isolamento de rede.
+
+## Percurso de exportação A2: projeção de filas antes da serialização
+
+A CLI descodifica cada ficheiro de fila assim que o lê e não retém os bytes brutos do primeiro enquanto lê o segundo. Os documentos continuam limitados individualmente a 3 MiB. A comparação usa o contrato público de `queue_compare.compare_snapshots`, com validação integral de cada lado. A geração de JSON, HTML ou ZIP recebe somente o modelo agregado; os snapshots descodificados deixam de estar retidos pela CLI antes da serialização. A API de biblioteca mantém a assinatura e a validação, sem prometer libertar bytes pertencentes ao chamador.
+
+Preservar a ordem de acesso (fila atual, anterior, mensagens) e a precedência de transporte: JSON inválido durante a descodificação da fila é representado internamente por uma sentinela de erro, sem traceback nem bytes retidos, até terminar as leituras previstas. O excesso da fila atual continua a impedir acesso a ficheiros seguintes. Nenhuma sentinela é publicada ou tratada como ausência. Erros de leitura dão 1, erros declarativos dão 2 e nenhum relatório parcial é produzido. Formatos e projeções anteriores mantêm-se. Esta alteração não mede RAM/RSS, não altera a fila persistente e não implica autorização, execução ou validação científica. Testes de equivalência e ordem no CI existente; F06.3 continua aberta.
+
+### Medição comparativa da exportação A2
+
+```text
+python -m scripts.benchmark_a2_export --samples 9
+```
+
+Comparar o percurso anterior (retenção dos buffers e documentos até terminar a serialização) com a leitura/projeção atual, em ficheiros temporários sintéticos com 1/100/10 000 tarefas por snapshot. Ambos usam as mesmas funções de contrato e serialização; o baseline é uma reprodução estrutural do caminho anterior para esta fixture válida, não um checkout separado. O ZIP resultante é confrontado byte a byte e verificado estruturalmente fora da medição. Mediana e p95 de leitura, descodificação, validação, comparação e serialização; pico tracemalloc em execução separada. Sem arranque de processo, escrita stdout, cache de disco a frio ou RSS. O teste normal exerce os casos de 1 e 10 000 tarefas com três amostras e regista uma linha A2_EXPORT_BENCHMARK por caso nos logs existentes, sem limiares temporais. Três amostras são evidência exploratória, não um benchmark de referência nem prova de 10×. Registar SHA, SO, Python e hardware antes de interpretar; resultados por confirmar.
