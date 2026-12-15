@@ -8,14 +8,14 @@ use biolab_core::comparison::{
     compare_document, describe_document, describe_pair, ComparisonDetails, MAX_COMPARISON_BYTES,
 };
 use biolab_core::manifest::{count_manifest, parse_manifest, MAX_MANIFEST_BYTES};
-use biolab_core::{queue, validate_reference, EvidenceReference, SCHEMA_VERSION};
+use biolab_core::{exchange_log, queue, validate_reference, EvidenceReference, SCHEMA_VERSION};
 use std::env;
 use std::ffi::OsString;
 use std::fmt::Write as _;
 use std::io::{self, Read, Write};
 use std::process::ExitCode;
 
-const USAGE: &str = "Utilização: biolab-core check-reference <versão> <identificador> <sha256>\n       biolab-core check-manifest <versão> (TSV em stdin)\n       biolab-core describe-manifest <versão> (TSV em stdin)\n       biolab-core compare-manifests <versão> (dois TSV separados por --- em stdin)\n       biolab-core describe-comparison <versão> (mesmo transporte de comparação)\n       biolab-core describe-pair <versão> (mesmo transporte de comparação)\n       biolab-core check-adapter <versão> (descritor TSV em stdin)\n       biolab-core describe-adapter <versão> (descritor TSV em stdin)\n       biolab-core describe-queue <versão> (ficheiro da fila em stdin)";
+const USAGE: &str = "Utilização: biolab-core check-reference <versão> <identificador> <sha256>\n       biolab-core check-manifest <versão> (TSV em stdin)\n       biolab-core describe-manifest <versão> (TSV em stdin)\n       biolab-core compare-manifests <versão> (dois TSV separados por --- em stdin)\n       biolab-core describe-comparison <versão> (mesmo transporte de comparação)\n       biolab-core describe-pair <versão> (mesmo transporte de comparação)\n       biolab-core check-adapter <versão> (descritor TSV em stdin)\n       biolab-core describe-adapter <versão> (descritor TSV em stdin)\n       biolab-core describe-queue <versão> (ficheiro da fila em stdin)\n       biolab-core check-exchange-log <versão> (lote binário sintético em stdin)";
 
 #[derive(Debug)]
 enum CliError {
@@ -268,6 +268,30 @@ fn response(
         let mut output = String::new();
         append_adapter_json(&mut output, &descriptor);
         return Ok(output);
+    }
+
+    if command == "check-exchange-log" {
+        let version = args.next().ok_or_else(|| invalid(USAGE))?;
+        if args.next().is_some() {
+            return Err(invalid(USAGE));
+        }
+        let version = version
+            .to_str()
+            .ok_or_else(|| invalid("argumentos com codificação inválida"))?;
+        if version != SCHEMA_VERSION {
+            return Err(invalid("versão de contrato não suportada"));
+        }
+        let bytes = read_bounded(input, exchange_log::MAX_LOG_BYTES)?;
+        let summary =
+            exchange_log::check_log(version, &bytes).map_err(|error| invalid(error.to_string()))?;
+        return Ok(format!(
+            r#"{{"schema_version":1,"format_valid":true,"pair_count":{},"ok":{},"rejected":{},"request_payload_bytes":{},"response_payload_bytes":{},"transport_verified":false,"artifact_verified":false,"execution_authorized":false,"review_verified":false}}"#,
+            summary.pairs,
+            summary.ok,
+            summary.rejected,
+            summary.request_payload_bytes,
+            summary.response_payload_bytes
+        ));
     }
 
     if command == "describe-queue" {
