@@ -2,7 +2,7 @@
 
 use crate::manifest::{parse_borrowed, BorrowedReference, ManifestError, MAX_MANIFEST_BYTES};
 use crate::{EvidenceReference, SCHEMA_VERSION};
-use std::collections::BTreeMap;
+use std::cmp::Ordering;
 use std::fmt;
 
 pub const MAX_COMPARISON_BYTES: usize = 2 * MAX_MANIFEST_BYTES + 5;
@@ -102,39 +102,53 @@ fn parse_pair<'a, 'b>(
 
 /// Uma classificação comum evita que os detalhes e as contagens divirjam.
 fn compare_validated(
-    previous: &[BorrowedReference<'_>],
-    current: &[BorrowedReference<'_>],
+    previous: &mut [BorrowedReference<'_>],
+    current: &mut [BorrowedReference<'_>],
     mut visit: impl FnMut(&str, ChangeState, Option<&str>, Option<&str>),
 ) -> Comparison {
-    // Ambos os lados foram validados integralmente antes de visitar entradas.
-    let mut previous: BTreeMap<_, _> = previous
-        .iter()
-        .map(|reference| (reference.identifier, reference.sha256))
-        .collect();
+    // Ambos os lados foram validados integralmente. Ordenar apenas referências
+    // emprestadas, sem criar uma árvore temporária nem copiar identificadores.
+    previous.sort_unstable_by(|left, right| left.identifier.cmp(right.identifier));
+    current.sort_unstable_by(|left, right| left.identifier.cmp(right.identifier));
+    let (mut i, mut j) = (0, 0);
     let mut result = Comparison::default();
-    for reference in current {
-        let old = previous.remove(reference.identifier);
-        let new = reference.sha256;
-        let state = match old {
-            None => {
-                result.added += 1;
-                ChangeState::Added
-            }
-            Some(digest) if digest == new => {
-                result.unchanged += 1;
-                ChangeState::Unchanged
-            }
-            Some(_) => {
-                result.changed += 1;
-                ChangeState::Changed
-            }
+    while i < previous.len() || j < current.len() {
+        let old = previous.get(i);
+        let new = current.get(j);
+        let order = match (old, new) {
+            (Some(old), Some(new)) => old.identifier.cmp(new.identifier),
+            (Some(_), None) => Ordering::Less,
+            (None, Some(_)) => Ordering::Greater,
+            (None, None) => break,
         };
-        visit(reference.identifier, state, old, Some(new));
-    }
-    // Só ficam identidades anteriores sem correspondência no manifesto atual.
-    result.removed = previous.len();
-    for (identifier, digest) in previous {
-        visit(identifier, ChangeState::Removed, Some(digest), None);
+        // A união é visitada em ordem canónica; os detalhes não precisam
+        // de uma segunda ordenação depois de materializar as strings.
+        match (order, old, new) {
+            (Ordering::Less, Some(old), _) => {
+                result.removed += 1;
+                visit(old.identifier, ChangeState::Removed, Some(old.sha256), None);
+                i += 1;
+            }
+            (Ordering::Greater, _, Some(new)) => {
+                result.added += 1;
+                visit(new.identifier, ChangeState::Added, None, Some(new.sha256));
+                j += 1;
+            }
+            (Ordering::Equal, Some(old), Some(new)) => {
+                let state = if old.sha256 == new.sha256 {
+                    result.unchanged += 1;
+                    ChangeState::Unchanged
+                } else {
+                    result.changed += 1;
+                    ChangeState::Changed
+                };
+                visit(new.identifier, state, Some(old.sha256), Some(new.sha256));
+                i += 1;
+                j += 1;
+            }
+            // Inalcançável: order foi determinado a partir destas mesmas opções.
+            _ => break,
+        }
     }
     result
 }
@@ -145,8 +159,8 @@ pub fn compare_manifests(
     previous: &[u8],
     current: &[u8],
 ) -> Result<Comparison, ComparisonError> {
-    let (previous, current) = parse_pair(version, previous, current)?;
-    Ok(compare_validated(&previous, &current, |_, _, _, _| {}))
+    let (mut previous, mut current) = parse_pair(version, previous, current)?;
+    Ok(compare_validated(&mut previous, &mut current, |_, _, _, _| {}))
 }
 
 /// Devolve uma entrada por identidade, em ordem canónica, com ambos os digests.
@@ -155,13 +169,13 @@ pub fn describe_comparison(
     previous: &[u8],
     current: &[u8],
 ) -> Result<ComparisonDetails, ComparisonError> {
-    let (previous, current) = parse_pair(version, previous, current)?;
-    Ok(describe_validated(&previous, &current))
+    let (mut previous, mut current) = parse_pair(version, previous, current)?;
+    Ok(describe_validated(&mut previous, &mut current))
 }
 
 fn describe_validated(
-    previous: &[BorrowedReference<'_>],
-    current: &[BorrowedReference<'_>],
+    previous: &mut [BorrowedReference<'_>],
+    current: &mut [BorrowedReference<'_>],
 ) -> ComparisonDetails {
     let mut entries = Vec::new();
     let counts = compare_validated(previous, current, |identifier, state, old, new| {
@@ -172,8 +186,6 @@ fn describe_validated(
             current_sha256: new.map(str::to_owned),
         });
     });
-    // A ordem de entrada não deve alterar a representação das diferenças.
-    entries.sort_by(|left, right| left.identifier.cmp(&right.identifier));
     ComparisonDetails { counts, entries }
 }
 
@@ -228,10 +240,12 @@ pub struct ManifestPairDetails {
 
 pub fn describe_pair(version: &str, input: &[u8]) -> Result<ManifestPairDetails, ComparisonError> {
     let (previous, current) = split_document(version, input)?;
-    let (previous, current) = parse_pair(version, previous, current)?;
-    let comparison = describe_validated(&previous, &current);
+    let (mut previous, mut current) = parse_pair(version, previous, current)?;
+    // A descrição do lado atual conserva a ordem de entrada antes da fusão.
+    let original = current.iter().copied().map(EvidenceReference::from).collect();
+    let comparison = describe_validated(&mut previous, &mut current);
     Ok(ManifestPairDetails {
-        current: current.into_iter().map(EvidenceReference::from).collect(),
+        current: original,
         comparison,
     })
 }
@@ -293,6 +307,45 @@ mod tests {
             describe_comparison("1", reordered.as_bytes(), current.as_bytes()),
             Ok(report)
         );
+    }
+
+    #[test]
+    fn merge_preserves_canonical_details_and_original_current_order() {
+        let previous = [format!("b\t{A}"), format!("d\t{A}"), format!("f\t{B}")];
+        let current = [format!("a\t{A}"), format!("d\t{B}"), format!("f\t{B}")];
+        let expected = describe_comparison(
+            "1",
+            previous.join("\n").as_bytes(),
+            current.join("\n").as_bytes(),
+        )
+        .unwrap();
+        assert_eq!(
+            expected.counts,
+            Comparison {
+                added: 1,
+                removed: 1,
+                changed: 1,
+                unchanged: 1,
+            }
+        );
+        let permutations = [[0, 1, 2], [0, 2, 1], [1, 0, 2], [1, 2, 0], [2, 0, 1], [2, 1, 0]];
+        for left in permutations {
+            for right in permutations {
+                let old = left.map(|i| previous[i].as_str()).join("\n");
+                let new = right.map(|i| current[i].as_str()).join("\n");
+                let input = format!("{old}\n---\n{new}");
+                let pair = describe_pair("1", input.as_bytes()).unwrap();
+                assert_eq!(pair.comparison, expected);
+                assert_eq!(
+                    pair.current,
+                    crate::manifest::parse_manifest("1", new.as_bytes()).unwrap()
+                );
+                assert_eq!(
+                    compare_document("1", input.as_bytes()).unwrap(),
+                    expected.counts
+                );
+            }
+        }
     }
 
     #[test]
