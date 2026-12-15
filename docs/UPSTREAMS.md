@@ -223,3 +223,7 @@ Com autorização do proprietário ("sim, sê autónomo", 2026-12-10), foram des
 ### Estado
 
 As versões ficam fixadas para avaliação documental, não aprovadas para uso. Nenhuma instalação, importação ou execução decorre desta secção, e a F01.2 mantém os gates originais. Próximo passo documental: confirmar as licenças das bibliotecas embutidas na wheel RDKit nas fontes vcpkg/Conan do build, decidir se o viewer usa o bundle publicado (com um ficheiro de avisos próprio) ou um build local, e rever a composição das wheels OpenMM por plataforma.
+
+### Continuação da revisão de distribuições — 2026-12-15
+
+Consultar [F01-DISTRIBUTIONS.md](F01-DISTRIBUTIONS.md) para a cadeia de build RDKit, resolução do viewer Mol*, composição OpenMM, mapa de licenças e decisões documentais residuais. A proposta não altera as aprovações anteriores, não aprova a utilização de qualquer componente e não encerra a F01.
