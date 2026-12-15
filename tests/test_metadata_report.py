@@ -76,6 +76,69 @@ class MetadataReportTests(unittest.TestCase):
             self.assertEqual(package.read('relatorio.json'), outputs['json'])
             self.assertEqual(package.read('relatorio.html'), outputs['html'])
 
+    def test_queue_comparison_all_formats_and_unchanged_optional_path(self):
+        from io import BytesIO
+        from zipfile import ZipFile
+        from scripts import queue_compare, queue_summary
+
+        def snapshot(state):
+            counts = dict.fromkeys(queue_summary.STATES, 0)
+            counts[state] = 1
+            return encode({'schema_version': 1, 'format_valid': True,
+                           'jobs': [{'id': 1, 'key': 'private-comparison-key',
+                                     'adapter_id': 'private-comparison-adapter',
+                                     'state': state, 'attempts': 1}],
+                           'counts': counts, 'execution_authorized': False,
+                           'review_verified': False})
+        old, new = snapshot('queued'), snapshot('failed')
+        envelope = encode(fixture())
+        expected = queue_compare.parse_comparison(old, new)
+        outputs = {}
+        for fmt in ('json', 'html', 'zip'):
+            before = metadata_report.parse_report(envelope, output_format=fmt, queue_payload=new)
+            self.assertNotIn(b'queue_comparison', before)
+            outputs[fmt] = metadata_report.parse_report(envelope, output_format=fmt,
+                                                       queue_payload=new, previous_queue_payload=old)
+            self.assertNotIn(b'private-comparison', outputs[fmt])
+            self.assertNotEqual(before, outputs[fmt])
+            self.assertEqual(before, metadata_report.parse_report(
+                envelope, output_format=fmt, queue_payload=new))
+            with self.assertRaises(ValueError):
+                metadata_report.parse_report(envelope, output_format=fmt, previous_queue_payload=old)
+            with self.assertRaises(ValueError):
+                metadata_report.parse_report(envelope, output_format=fmt,
+                                             queue_payload=new, previous_queue_payload=b'null')
+        model = json.loads(outputs['json'])
+        self.assertEqual(model['queue_comparison'], expected)
+        self.assertEqual(model['queue_summary'], expected['current'])
+        self.assertIn(b'id="comparacao-fila"', outputs['html'])
+        self.assertIn(b'href="#comparacao-fila"', outputs['html'])
+        with ZipFile(BytesIO(outputs['zip'])) as package:
+            self.assertEqual(package.read('relatorio.json'), outputs['json'])
+            self.assertEqual(package.read('relatorio.html'), outputs['html'])
+        with tempfile.TemporaryDirectory() as directory:
+            left = Path(directory) / 'anterior.json'
+            right = Path(directory) / 'atual.json'
+            left.write_bytes(old)
+            right.write_bytes(new)
+            command = [sys.executable, '-m', 'scripts.metadata_report',
+                       '--previous-queue', str(left)]
+            missing = subprocess.run(command, cwd=ROOT, input=envelope,
+                                     capture_output=True, timeout=15)
+            self.assertEqual(missing.returncode, 2, missing.stderr)
+            self.assertEqual(missing.stdout, b'')
+            command += ['--queue', str(right)]
+            for fmt, expected_bytes in outputs.items():
+                actual = subprocess.run(command + ['--format', fmt], cwd=ROOT,
+                                        input=envelope, capture_output=True, timeout=15)
+                self.assertEqual(actual.returncode, 0, actual.stderr)
+                self.assertEqual(actual.stdout, expected_bytes)
+            left.unlink()
+            failed = subprocess.run(command, cwd=ROOT, input=envelope,
+                                    capture_output=True, timeout=15)
+            self.assertEqual(failed.returncode, 1, failed.stderr)
+            self.assertEqual(failed.stdout, b'')
+
     def test_queue_snapshot_transport_limits_and_invalid_inputs(self):
         from scripts import queue_summary
 
