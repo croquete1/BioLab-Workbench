@@ -225,7 +225,35 @@ O [feedstock conda-forge/rdkit](https://github.com/conda-forge/rdkit-feedstock/t
 | Windows | win-64/rdkit-2026.09.3-py315h5b87cfc_0.conda | [.ci_support/win_64_python3.15.____cp315.yaml](https://github.com/conda-forge/rdkit-feedstock/blob/0d4f686ae075bc05edf39602b3217340ebaf0a9e/.ci_support/win_64_python3.15.____cp315.yaml), blob f448ab51c522e1998356fa5a95af3a4e380afca2, VS2022 |
 | Linux | linux-64/rdkit-2026.09.3-py315h3591770_0.conda | [.ci_support/linux_64_python3.15.____cp315.yaml](https://github.com/conda-forge/rdkit-feedstock/blob/0d4f686ae075bc05edf39602b3217340ebaf0a9e/.ci_support/linux_64_python3.15.____cp315.yaml), blob 06f94619eba611d13f9c0749b2ebbc4cf04119f8, GCC 15 |
 
-Fonte de publicação: [lista de ficheiros 2026.09.3](https://anaconda.org/conda-forge/rdkit/files/manage?page=0&version=2026.09.3). As duas configurações declaram Boost 1.90, Python 3.15, NumPy 2, Expat e FreeType major 2, Cairo major 1. Existe ainda uma pinagem de configuração librdkit 2026.03.2, enquanto a receita declara pin exata do subpacote produzido. Isto deve ser reconciliado com metadados renderizados dos artefactos, não interpretado como versão efetivamente instalada. O endpoint API de metadados da release não estava acessível nesta ronda; os hashes dos pacotes, a proveniência do build e o grafo transitivo por SO não foram confirmados. Sem pacotes descarregados. O licenciamento do canal, dos pacotes e dos binários efetivos continua sujeito a revisão; não requerer um canal comercial.
+Fonte de publicação: [lista de ficheiros 2026.09.3](https://anaconda.org/conda-forge/rdkit/files/manage?page=0&version=2026.09.3). As duas configurações declaram Boost 1.90, Python 3.15, NumPy 2, Expat e FreeType major 2, Cairo major 1. Existe ainda uma pinagem de configuração librdkit 2026.03.2, enquanto a receita declara pin exata do subpacote produzido. Esta divergência fica esclarecida ao nível dos metadados publicados dos dois bindings: ambos exigem librdkit 2026.09.3 com build exato, conforme a tabela seguinte. Não é prova de ambiente instalado. O endpoint API e os índices de canal com SHA-256 continuam inacessíveis nesta sessão; obtiveram-se, contudo, as páginas de informação dos dois ficheiros. Sem pacotes descarregados. O licenciamento do canal, dos pacotes e dos binários efetivos continua sujeito a revisão; não requerer um canal comercial.
+
+### Reconciliação dos metadados dos bindings cp315 publicados
+
+Consulta em 2026-12-15 das fichas dos ficheiros identificados acima. Datas UTC de 2026-11-27. Os metadados declaram BSD-3-Clause; os MD5 são identificadores históricos publicados, não prova criptográfica suficiente nem hashes recalculados. Não se obtiveram SHA-256 dos quatro pacotes binding/núcleo.
+
+| Plataforma | Ficha de origem | Hora de publicação | MD5 publicado | Núcleo exigido (versão e build) |
+|---|---|---|---|---|
+| Windows x64 | [binding py315h5b87cfc_0](https://anaconda.org/conda-forge/rdkit/files/modal/info/6b09184db2d9a2968da2d1ca) | 05:42:35 | dd8f7fc6f83b2efc7499682fd33ea7a2 | librdkit 2026.09.3 h1f2d52e_0 |
+| Linux x64 | [binding py315h3591770_0](https://anaconda.org/conda-forge/rdkit/files/modal/info/6b0909b1263dbb5bc444b22b) | 04:40:07 | e11b92cc601ab7baa20ffe0e07b3e532 | librdkit 2026.09.3 h61648e3_0 |
+
+A pinagem exata publicada resolve a dúvida da configuração de build que ainda referia 2026.03.2. As fichas do binding cp313 ([Windows](https://anaconda.org/conda-forge/rdkit/files/modal/info/6b09167a883d6697e756a692), [Linux](https://anaconda.org/conda-forge/rdkit/files/modal/info/6b090955dd70c8b36744b234)) confirmam os mesmos dois builds de librdkit por plataforma, mas uma ABI Python diferente. O espelho [prefix.dev](https://prefix.dev/channels/conda-forge/packages/rdkit), sincronizado em 2026-12-13 segundo a página consultada, associa a release ao commit 0d4f686 do feedstock e assinala proveniência não verificada criptograficamente; não atribuir essa associação aos bytes dos dois pacotes cp315 sem prova específica.
+
+| Restrição publicada | Windows e Linux cp315 |
+|---|---|
+| Python | >=3.15,<3.16.0a0; python_abi 3.15.* *_cp315 |
+| Cairo | >=1.18.6,<2.0a0 |
+| Boost | libboost e libboost-python >=1.90.0,<1.91.0a0 |
+| Expat | libexpat >=2.11.0,<3.0a0 |
+| FreeType | libfreetype e libfreetype6 >=2.14.3 |
+| PostgreSQL client | libpq >=18.7,<19.0a0 |
+| NumPy | >=1.25,<3 |
+| Restantes dependências Python declaradas | matplotlib-base, pandas, Pillow, pycairo, reportlab, sqlalchemy |
+| Específicas Windows | ucrt >=10.0.20348.0, vc >=14.3,<15, vc14_runtime >=14.44.35211 |
+| Específicas Linux | __glibc >=2.17,<3.0.a0, libgcc e libstdcxx >=15 |
+
+**Resultado material:** a restrição direta de Expat 2.11 ou superior exclui 2.7.5 e 2.10.0 para essa dependência do binding e fica acima da fronteira corrigida 2.8.2 de CVE-2026-56132. Não prova que o pacote não incorpora outra cópia estática. Não se encontrou uma restrição direta de libpng no binding; Cairo e outras dependências podem introduzi-lo transitivamente. Exigir no grafo futuro libpng fora dos intervalos dos avisos selecionados (incluindo a fronteira 1.6.59), sem assumir que basta Cairo 1.18.6. A presença de libpq é uma dependência direta mesmo excluindo a saída rdkit-postgresql: acrescenta superfície de manutenção que deve entrar na auditoria, sem implicar instalação de um servidor de base de dados. Boost 1.90 difere da wheel PyPI 1.85; equivalência científica não é presumida.
+
+As páginas exatas dos subpacotes nativos e os índices completos de repodata com SHA-256 não foram recuperados. Não inferir que os ficheiros estão ausentes. Não há fecho transitivo, solver executado, SBOM efetiva ou verificação de binários. A recomendação documental ganha evidência sobre requisitos diretos, não autorização. Aceitar apenas após prova dos quatro pacotes binding/núcleo, grafo transitivo efetivo, licenças e avisos, e revisão dos findings; se não for possível, adiar.
 
 **Proposta R1 revista:** avaliar documentalmente conda-forge como primeira alternativa à wheel monolítica, sem selecionar ainda a distribuição. Preservar os seis hashes PyPI comprovados como referência. Exigir, por SO, metadados imutáveis dos pacotes, vínculo à receita e resolução completa das dependências nativas e Python, exclusão de saídas dev/PostgreSQL desnecessárias, avisos e auditoria de segurança. Uma alternativa com versões corrigidas demonstradas é preferível a substituir bibliotecas dentro de uma wheel existente. Se não houver evidência suficiente, manter RDKit adiado. Estado da alternativa: BLOCKED_EVIDENCE, não PASS.
 
@@ -264,7 +292,7 @@ O [registo estável OpenMM 8.6.1](https://pypi.org/project/OpenMM/8.6.1/) dispon
 | Windows | openmm-8.6.1-cp314-cp314-win_amd64.whl | `b32f55a3f2c3285208c3b360b7fd3dd5dbb23a6c7fc8688bc6d6e250e1a60999` |
 | Linux | openmm-8.6.1-cp314-cp314-manylinux_2_34_x86_64.whl | `cbf75e64bc1350857c07c67bad71264fb270a15ed8ee7fa59ba0bd106af32589` |
 
-São hashes publicados, sem verificação local ou vínculo recuperado aos logs. A pré-release [8.7.0b0](https://pypi.org/project/OpenMM/8.7.0b0/), publicada em 2026-11-18 segundo o registo, disponibiliza wheels cp315 x64 nos dois SO, mas não é release estável. O feedstock conda-forge OpenMM também anuncia build 8.7 beta no commit `586ddc807a943cc5fbabefa9320d7956b42e55fd`; não constitui alternativa estável comprovada para 3.15.
+São hashes publicados, sem verificação local ou vínculo recuperado aos logs. A pré-release [8.7.0b0](https://pypi.org/project/OpenMM/8.7.0b0/), publicada em 2026-11-18 segundo o registo, disponibiliza wheels cp315 x64 nos dois SO, mas não é release estável. O feedstock conda-forge OpenMM também anuncia build 8.7 beta no commit `586ddc807a943cc5fbabefa9320d7956b42e55fd`. A [listagem de ficheiros OpenMM](https://anaconda.org/channels/conda-forge/packages/openmm/files) coloca os builds cp315 beta na label openmm_rc, enquanto a [página estável do canal](https://anaconda.org/channels/conda-forge/packages/openmm) identifica 8.6.1. As fichas [Windows cp315](https://anaconda.org/conda-forge/openmm/files/modal/info/6afdf40d8652d5c410237ffd) e [Linux cp315](https://anaconda.org/conda-forge/openmm/files/modal/info/6afdf32b093ec3558f718941) declaram dependências CUDA e OpenCL; a segunda também declara rocm-core. Não são uma alternativa estável comprovada para 3.15 nem uma distribuição exclusiva CPU. A documentação oficial [OpenMM 8.6 — instalação](https://docs.openmm.org/latest/userguide/application/01_getting_started.html) esclarece que o pacote pip base inclui Reference, CPU e OpenCL; escolher apenas CPU numa futura avaliação não transforma a distribuição num pacote exclusivamente MIT. Não selecionar beta ou mudar canal.
 
 **Proposta R3 revista:** não alterar o Python 3.15 do BioLab por causa de uma dependência científica externa. Manter OpenMM adiado no ambiente 3.15 enquanto não houver alternativa estável comprovada. Comparar documentalmente uma futura avaliação em ambiente externo separado CPython 3.14 com aguardar uma release estável cp315. Em ambos os casos permanecem os gates de isolamento, proveniência, direitos de recursos e segurança. Não instalar um runtime adicional nem usar a beta para contornar os gates. A disponibilidade 3.14 não prova adequação a CPU ou ao hardware do proprietário. Estado: BLOCKED_EVIDENCE e BLOCKED_APPROVAL.
 
@@ -272,7 +300,7 @@ São hashes publicados, sem verificação local ou vínculo recuperado aos logs.
 
 | Candidato | Requisito material que falta | Evidência necessária antes da seleção |
 |---|---|---|
-| RDKit conda-forge | Grafo efetivo e composição dos artefactos | Metadados e hashes de todos os pacotes relevantes por SO; dependências resolvidas; licenças e avisos; findings de libpng/Expat tratados |
+| RDKit conda-forge | Grafo efetivo e composição dos artefactos | Metadados diretos cp315 e pinagem nativa reconciliados; faltam SHA-256 e metadados dos núcleos, dependências resolvidas, licenças e avisos; findings libpng/Expat tratados também quanto a código incorporado |
 | Mol* viewer | Cópias vulneráveis e composição | Lock fixado revisto, resolução dos quatro avisos e auditoria integral; mapa do bundle e recursos com direitos demonstrados |
 | OpenMM | Distribuição estável compatível e comprovada | Versão/ABI e artefactos por SO, proveniência, direitos de recursos, plugins e dependências; ambiente externo aprovado |
 
@@ -284,6 +312,8 @@ Estas propostas substituem as recomendações de distribuição R1–R3 apenas p
 |---|---|---|---|
 | P0 RDKit | Associação documental das seis wheels ao build histórico | SHA-256 final coincidente nos logs e no PyPI, checkout e receita identificados | DOCUMENTARY_MATCH (6/6; não atestação) |
 | P0 RDKit | Bibliotecas ligadas, licenças e avisos efetivos | Inventário por artefacto/SO, direitos e revisão de versões, incluindo cadeias Conan/vcpkg distintas | BLOCKED_EVIDENCE |
+| P0 RDKit alternativa | Restrições diretas cp315 e identificação do núcleo conda-forge | Duas fichas por SO, dois builds nativos fixados e libexpat >=2.11; não constitui grafo transitivo ou hash SHA-256 | DOCUMENTARY_INVENTORY |
+| P0 RDKit alternativa | Seleção da distribuição corrigida | Composição e SHA-256 dos pacotes, fecho transitivo e ausência de findings não resolvidos, incluindo libpng e código estaticamente ligado | BLOCKED_EVIDENCE |
 | P0 Mol* | Resolução declarada no lock da release e omissões de licença | 825 entradas examinadas, 823 com licença declarada, 2 omissões documentadas por fontes MIT das versões exatas | DOCUMENTARY_INVENTORY |
 | P0 Mol* | Quatro avisos selecionados contra a resolução do lock | Sete correspondências em cinco caminhos, incluindo cópias aninhadas; árvore corrigida ou não aplicabilidade por componente | BLOCKED_FINDINGS |
 | P0 Mol* | Bundle ↔ resolução exata e recursos | Manifesto das entradas realmente distribuídas, versões/avisos e proveniência de recursos; decisão bundle/build | BLOCKED_EVIDENCE |
@@ -302,4 +332,4 @@ Não são novos critérios do roadmap. Os estados distinguem ausência de prova 
 - R2: aprovar, rejeitar ou adiar o âmbito viewer offline e a rejeição da promoção automática da branch 5.14.0; exigir árvore corrigida e composição demonstrada.
 - R3: aprovar, rejeitar ou adiar a manutenção da versão estável OpenMM como referência e a comparação documental de ABI externa 3.14 versus futura release estável 3.15, sem instalar ou reduzir gates.
 
-Registar decisões no PR com SHA exato e autorização de merge, sem o agente marcar aprovações em nome próprio. Estas decisões só delimitam o trabalho de revisão documental; **não** autorizam instalação, execução, isolamento, dados/pesos, novos direitos ou integração. A F01.1, F01.2 e F01.3 continuam abertas. Contagem oficial permanece 3/47 e 1/14. As correspondências e inventários documentais não são novas aprovações nem equivalem a critérios fechados. A próxima prova material é completar os itens residuais e tratar os findings de versão, não repetir as correspondências e omissões já resolvidas nem voltar a micro-otimizações do núcleo.
+Registar decisões no PR com SHA exato e autorização de merge, sem o agente marcar aprovações em nome próprio. Encerrar a ronda documental quando as decisões forem registadas; não exigir repetição de consultas já resolvidas sem nova evidência. Na ausência de aprovação ou de prova material, preservar o estado bloqueado e prosseguir apenas com frentes independentes admissíveis. Estas decisões só delimitam o trabalho de revisão documental; **não** autorizam instalação, execução, isolamento, dados/pesos, novos direitos ou integração. A F01.1, F01.2 e F01.3 continuam abertas. Contagem oficial permanece 3/47 e 1/14. As correspondências e inventários documentais não são novas aprovações nem equivalem a critérios fechados. A próxima prova material é completar os itens residuais e tratar os findings de versão, não repetir as correspondências e omissões já resolvidas nem voltar a micro-otimizações do núcleo.
