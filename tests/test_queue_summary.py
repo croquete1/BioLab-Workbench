@@ -5,6 +5,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 
 from scripts import queue_summary as qs
 
@@ -118,6 +119,96 @@ class QueueSummaryTests(unittest.TestCase):
             data['jobs'][0] = invalid
             with self.assertRaises(ValueError):
                 qs.summarize_queue(data)
+
+    def test_adapter_cache_reuses_only_validated_exact_strings(self):
+        rows = [job(i) for i in range(1, 41)]
+        for index, row in enumerate(rows):
+            row['adapter_id'] = 'adapter-a' if index % 2 else 'adapter-b'
+        data = snapshot(rows)
+        expected = qs.summarize_queue(data)
+        with patch.object(qs, 'identity', wraps=qs.identity) as validate:
+            self.assertEqual(qs.summarize_queue(data), expected)
+            self.assertEqual(validate.call_count, len(rows) + 2)
+            # O próximo snapshot tem uma cache nova, não reutiliza resultados.
+            self.assertEqual(qs.summarize_queue(data), expected)
+            self.assertEqual(validate.call_count, 2 * (len(rows) + 2))
+
+        class StringSubclass(str):
+            pass
+
+        for invalid in (StringSubclass('adapter-a'), [], {}, None, True, 1, '../adapter'):
+            with self.subTest(invalid=invalid):
+                altered = [dict(row) for row in rows]
+                altered[-1]['adapter_id'] = invalid
+                with self.assertRaises(ValueError):
+                    qs.summarize_queue(snapshot(altered))
+
+    def test_small_snapshots_use_direct_validation(self):
+        for size in (0, 1, qs.MIN_CACHE_JOBS - 1):
+            data = snapshot([job(i + 1) for i in range(size)])
+            with self.subTest(size=size), patch.object(qs, 'identity', wraps=qs.identity) as validate:
+                self.assertEqual(qs.summarize_queue(data)['job_count'], size)
+                self.assertEqual(validate.call_count, 2 * size)
+
+    def test_adapter_cache_bound_and_independent_key_validation(self):
+        # Todos os adaptadores após o limite continuam a ser verificados.
+        limit = qs.MAX_VALIDATED_ADAPTERS
+        rows = [dict(job(i + 1), adapter_id=f'adapter-{i}')
+                for i in range(limit + 1)]
+        rows += [dict(job(limit + 2), adapter_id='adapter-0'),
+                 dict(job(limit + 3), adapter_id=f'adapter-{limit}')]
+        data = snapshot(rows)
+        with patch.object(qs, 'identity', wraps=qs.identity) as validate:
+            expected = qs.summarize_queue(data)
+            self.assertEqual(expected['job_count'], len(rows))
+            self.assertEqual(validate.call_count, 2 * len(rows))
+        self.assertEqual(qs.summarize_queue(data), expected)
+        for field, value in (('key', rows[0]['key']), ('adapter_id', 'INVALID')):
+            altered = [dict(row) for row in rows]
+            altered[-1][field] = value
+            with self.subTest(field=field), self.assertRaises(ValueError):
+                qs.summarize_queue(snapshot(altered))
+
+    def test_optimized_validation_matches_frozen_baseline(self):
+        from scripts.benchmark_queue_validation import uncached_summary
+
+        class IntSubclass(int):
+            pass
+
+        class DictSubclass(dict):
+            pass
+
+        class StrSubclass(str):
+            pass
+
+        rows = [job(i + 1, qs.STATES[i % len(qs.STATES)], i % 1000 + 1)
+                for i in range(260)]
+        for distinct in (1, 32, 129, len(rows)):
+            for i, row in enumerate(rows):
+                row['adapter_id'] = f'adapter-{i % distinct}'
+            data = snapshot(rows)
+            self.assertEqual(qs.summarize_queue(data), uncached_summary(data))
+            for index in (0, 31, 128, 259):
+                for field, invalid in (
+                        ('id', IntSubclass(index + 1)), ('id', True), ('id', -1),
+                        ('key', 'INVALID'), ('key', []), ('adapter_id', StrSubclass('adapter-0')),
+                        ('adapter_id', {}), ('state', StrSubclass('queued')), ('state', []),
+                        ('attempts', IntSubclass(1)), ('attempts', True), ('attempts', -1),
+                        ('attempts', 1001)):
+                    altered = [dict(row) for row in rows]
+                    altered[index][field] = invalid
+                    invalid_data = snapshot(rows)
+                    invalid_data['jobs'] = altered
+                    for validate in (uncached_summary, qs.summarize_queue):
+                        with self.subTest(distinct=distinct, index=index, field=field,
+                                          validator=validate.__name__), self.assertRaises(ValueError):
+                            validate(invalid_data)
+                invalid_data = snapshot(rows)
+                invalid_data['jobs'] = [dict(row) for row in rows]
+                invalid_data['jobs'][index] = DictSubclass(rows[index])
+                for validate in (uncached_summary, qs.summarize_queue):
+                    with self.assertRaises(ValueError):
+                        validate(invalid_data)
 
     def test_payload_boundaries_and_duplicate_json(self):
         raw = encode(fixture())
