@@ -152,6 +152,16 @@ O resultado JSON v1 autónomo contém os dois resumos, matriz de seis por seis e
 
 F02.2/F06.3 permanecem abertas; a comparação não abre a fila de trabalho, não muda estados, não autoriza nem inicia tarefas.
 
+### Desempenho da comparação de filas (opt-in)
+
+A CLI autónoma valida cada descrição uma única vez: primeiro a anterior, antes de abrir a atual, e depois a atual. Reutiliza os dois resumos validados na comparação linear de IDs. Os bytes JSON brutos deixam de ficar retidos após a descodificação; não se altera a estrutura de saída, os limites nem as verificações de identidade e consistência. Não se muda a persistência Rust, nem se infere um histórico real.
+
+```text
+python -m scripts.benchmark_queue_compare --samples 31
+```
+
+O benchmark usa ficheiros temporários sintéticos com 1, 100 e 10 000 tarefas por lado, sobreposição parcial de IDs, conflitos de identidade e estados variados. Compara o caminho anterior (retenção dos bytes e segunda validação da descrição anterior) com o atual, alternando a ordem após aquecimento e verificando a igualdade canónica fora da medição. Mede leitura, descodificação, validação e comparação; exclui a criação de fixtures, arranque de processo e serialização final. Regista mediana e p95 em nanossegundos, e pico de alocações rastreadas em execução separada (não RSS). Cache de disco não purgada; não representa I/O a frio. Registar SHA, SO, Python e hardware antes de interpretar os resultados; testes normais não impõem tempos mínimos. Não mede trabalho científico ou execução de tarefas.
+
 ## Diagnóstico agregado de mensagens (opcional)
 
 Guardar a resposta do validador Rust, não os frames no relatório:
