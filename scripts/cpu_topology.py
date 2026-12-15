@@ -13,6 +13,7 @@ else:
 MAX_CPUS = 4096
 MAX_CPU_ID = 65535
 MAX_LIST_LENGTH = 65536
+CPU_ITEM = re.compile(r'([0-9]{1,5})(?:-([0-9]{1,5}))?')
 
 
 def parse_cpu_list(text):
@@ -23,7 +24,7 @@ def parse_cpu_list(text):
     items = scalar_token(text).split(',')
     single = len(items) == 1
     for item in items:
-        match = re.fullmatch(r'([0-9]{1,5})(?:-([0-9]{1,5}))?', item)
+        match = CPU_ITEM.fullmatch(item)
         if not match:
             raise ValueError('lista de CPUs inválida')
         start = int(match[1])
@@ -33,6 +34,12 @@ def parse_cpu_list(text):
         # Um intervalo isolado não precisa de conjuntos mutáveis intermédios.
         if single:
             return frozenset(range(start, end + 1))
+        # Nas listas dispersas, evitar criar um set por identidade isolada.
+        if start == end:
+            if start in result:
+                raise ValueError('CPU duplicada')
+            result.add(start)
+            continue
         group = set(range(start, end + 1))
         if result & group:
             raise ValueError('CPU duplicada')
