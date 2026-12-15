@@ -169,6 +169,47 @@ class QueueSummaryTests(unittest.TestCase):
             with self.subTest(field=field), self.assertRaises(ValueError):
                 qs.summarize_queue(snapshot(altered))
 
+    def test_optimized_validation_matches_frozen_baseline(self):
+        from scripts.benchmark_queue_validation import uncached_summary
+
+        class IntSubclass(int):
+            pass
+
+        class DictSubclass(dict):
+            pass
+
+        class StrSubclass(str):
+            pass
+
+        rows = [job(i + 1, qs.STATES[i % len(qs.STATES)], i % 1000 + 1)
+                for i in range(260)]
+        for distinct in (1, 32, 129, len(rows)):
+            for i, row in enumerate(rows):
+                row['adapter_id'] = f'adapter-{i % distinct}'
+            data = snapshot(rows)
+            self.assertEqual(qs.summarize_queue(data), uncached_summary(data))
+            for index in (0, 31, 128, 259):
+                for field, invalid in (
+                        ('id', IntSubclass(index + 1)), ('id', True), ('id', -1),
+                        ('key', 'INVALID'), ('key', []), ('adapter_id', StrSubclass('adapter-0')),
+                        ('adapter_id', {}), ('state', StrSubclass('queued')), ('state', []),
+                        ('attempts', IntSubclass(1)), ('attempts', True), ('attempts', -1),
+                        ('attempts', 1001)):
+                    altered = [dict(row) for row in rows]
+                    altered[index][field] = invalid
+                    invalid_data = snapshot(rows)
+                    invalid_data['jobs'] = altered
+                    for validate in (uncached_summary, qs.summarize_queue):
+                        with self.subTest(distinct=distinct, index=index, field=field,
+                                          validator=validate.__name__), self.assertRaises(ValueError):
+                            validate(invalid_data)
+                invalid_data = snapshot(rows)
+                invalid_data['jobs'] = [dict(row) for row in rows]
+                invalid_data['jobs'][index] = DictSubclass(rows[index])
+                for validate in (uncached_summary, qs.summarize_queue):
+                    with self.assertRaises(ValueError):
+                        validate(invalid_data)
+
     def test_payload_boundaries_and_duplicate_json(self):
         raw = encode(fixture())
         padded = raw + b' ' * (qs.MAX_QUEUE_INPUT - len(raw))

@@ -128,7 +128,7 @@ def main():
     args = parser.parse_args()
     result = {'schema_version': 1, **environment(), 'cases': [
         benchmark_case(count, distinct, args.samples)
-        for count in SIZES for distinct in sorted({1, min(32, count), count})]}
+        for count in SIZES for distinct in sorted({1, min(32, count), min(129, count), count})]}
     print(json.dumps(result, sort_keys=True, allow_nan=False))
 
 

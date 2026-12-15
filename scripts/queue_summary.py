@@ -45,9 +45,13 @@ def summarize_queue(snapshot):
     total_attempts = exhausted_queued = exhausted_interrupted = 0
     fifo_head_exhausted = None
     for job in jobs:
-        fields(job, JOB_FIELDS)
+        # O percurso válido não precisa de chamadas auxiliares só para
+        # confirmar predicados. Manter a mesma ordem e diagnóstico na falha.
+        if type(job) is not dict or job.keys() != JOB_FIELDS:
+            require(False)
         job_id, key = job['id'], job['key']
-        require(type(job_id) is int and previous_id < job_id <= MAX_JOB_ID)
+        if type(job_id) is not int or not previous_id < job_id <= MAX_JOB_ID:
+            require(False)
         previous_id = job_id
         identity(key)
         adapter = job['adapter_id']
@@ -61,12 +65,14 @@ def summarize_queue(snapshot):
                 adapters = None
             else:
                 adapters.add(adapter)
-        require(key not in keys)
+        if key in keys:
+            require(False)
         keys.add(key)
         state, attempts = job['state'], job['attempts']
-        require(type(state) is str and state in STATES)
-        require(type(attempts) is int and 0 <= attempts <= MAX_ATTEMPTS)
-        require(state not in NEEDS_ATTEMPT or attempts > 0)
+        if (type(state) is not str or state not in counts
+                or type(attempts) is not int or not 0 <= attempts <= MAX_ATTEMPTS
+                or (attempts == 0 and state in NEEDS_ATTEMPT)):
+            require(False)
         counts[state] += 1
         total_attempts += attempts
         exhausted = attempts == MAX_ATTEMPTS

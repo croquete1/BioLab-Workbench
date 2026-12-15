@@ -11,10 +11,10 @@ class BenchmarkQueueValidationTests(unittest.TestCase):
     def test_equivalent_validation_repeated_and_distinct(self):
         for count, distinct in ((1, 1), (10000, 1), (10000, 32), (10000, 129), (10000, 10000)):
             with self.subTest(count=count, distinct=distinct):
-                result = bench.benchmark_case(count, distinct, samples=3)
+                result = bench.benchmark_case(count, distinct, samples=9)
                 self.assertEqual(result['jobs'], count)
                 self.assertEqual(result['distinct_adapters'], distinct)
-                self.assertEqual(result['samples'], 3)
+                self.assertEqual(result['samples'], 9)
                 self.assertEqual(set(result['operations']), {'cached', 'uncached'})
                 for operation in result['operations'].values():
                     self.assertGreaterEqual(operation['median_ns'], 0)
