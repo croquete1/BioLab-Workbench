@@ -114,6 +114,41 @@ class MetadataReportTests(unittest.TestCase):
                 self.assertEqual(actual.stdout, b'')
                 self.assertNotIn(str(path).encode('utf-8'), actual.stderr)
 
+    def test_queue_and_adapter_and_split_inventory_compose_without_changing_contracts(self):
+        from scripts import queue_summary
+
+        data = fixture()
+        raw = encode(data)
+        inventory = encode(data.pop('inventory'))
+        pair = encode(data)
+        adapter = (FIXTURES / 'adapter-describe-v1.json').read_bytes()
+        queue = encode({'schema_version': 1, 'format_valid': True, 'jobs': [],
+                        'counts': dict.fromkeys(queue_summary.STATES, 0),
+                        'execution_authorized': False, 'review_verified': False})
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            files = {'input': pair, 'inventory': inventory, 'adapter': adapter, 'queue': queue}
+            command = [sys.executable, '-m', 'scripts.metadata_report']
+            for name, payload in files.items():
+                path = root / (name + '.json')
+                path.write_bytes(payload)
+                command += ['--' + name, str(path)]
+            for fmt in ('json', 'html', 'zip'):
+                expected = metadata_report.parse_report(
+                    raw, output_format=fmt, adapter_payload=adapter, queue_payload=queue)
+                result = subprocess.run(command + ['--format', fmt], cwd=ROOT,
+                                        input=b'ignored', capture_output=True, timeout=15)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual(result.stdout, expected)
+                self.assertEqual(result.stderr, b'')
+            # Excesso conclusivo no envelope antigo precede o acesso à fila opcional.
+            (root / 'queue.json').unlink()
+            (root / 'adapter.json').write_bytes(b' ' * metadata_report.MAX_INPUT)
+            rejected = subprocess.run(command, cwd=ROOT, input=b'ignored',
+                                      capture_output=True, timeout=15)
+            self.assertEqual(rejected.returncode, 2, rejected.stderr)
+            self.assertEqual(rejected.stdout, b'')
+
     def test_cross_contract_comparison_ignores_order_but_not_digests(self):
         data = fixture()
         data['references']['references'].reverse()
