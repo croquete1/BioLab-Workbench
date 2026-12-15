@@ -362,6 +362,39 @@ class HardwareInventoryTests(unittest.TestCase):
         self.assertEqual(result['cpu']['process_logical_count'], 2)
         self.assertEqual(result['cpu']['process_count_source'], 'os.sched_getaffinity')
 
+    def test_cpu_counts_respect_summary_boundary_and_fallback(self):
+        from scripts.hardware_summary import validate_inventory
+
+        maximum = hw.MAX_BYTES
+        for logical, process, affinity, expected in (
+                (maximum, maximum, {0, 1}, (maximum, maximum, 'os.process_cpu_count')),
+                (maximum + 1, 4, {0, 1}, (None, 4, 'os.process_cpu_count')),
+                (8, maximum + 1, {0, 1}, (8, 2, 'os.sched_getaffinity')),
+                (maximum + 1, maximum + 1, {0, 1}, (None, 2, 'os.sched_getaffinity')),
+                (8, maximum + 1, OSError(), (8, None, None))):
+            with self.subTest(logical=logical, process=process), \
+                 patch.object(hw, 'cpu_count_override_possible', return_value=False), \
+                 patch.object(hw.platform, 'system', return_value='Unknown'), \
+                 patch.object(hw.os, 'cpu_count', return_value=logical), \
+                 patch.object(hw.os, 'process_cpu_count', return_value=process, create=True), \
+                 patch.object(hw.os, 'sched_getaffinity', create=True) as probe, \
+                 patch.object(hw, 'storage_inventory', return_value={
+                     'scope': 'working_directory', 'status': 'unavailable',
+                     'total_bytes': None, 'used_bytes': None, 'available_bytes': None}):
+                if isinstance(affinity, OSError):
+                    probe.side_effect = affinity
+                else:
+                    probe.return_value = affinity
+                data = inventory()
+                cpu = data['cpu']
+                self.assertEqual((cpu['logical_count'], cpu['process_logical_count'],
+                                  cpu['process_count_source']), expected)
+                self.assertEqual(validate_inventory(data)['cpu'], cpu)
+                if expected[2] == 'os.process_cpu_count':
+                    probe.assert_not_called()
+                else:
+                    probe.assert_called_once_with(0)
+
     def test_cpu_invalid_counts(self):
         with patch('scripts.hardware_inventory.platform.system', return_value='Unknown'), \
              patch('scripts.hardware_inventory.os.cpu_count', return_value=False), \

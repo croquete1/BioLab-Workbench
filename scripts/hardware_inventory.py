@@ -141,7 +141,8 @@ def linux_display_devices(root):
 
 
 def positive_count(value):
-    return value if type(value) is int and value > 0 else None
+    # O resumo v1 aceita apenas contagens positivas representáveis em uint64.
+    return value if type(value) is int and 0 < value <= MAX_BYTES else None
 
 
 def cpu_count_override_possible():
