@@ -18,7 +18,7 @@ def measured(spec, samples, median=100):
     name, _, _, fixed, sizes, operations, p95 = spec
     metric = {'median_ns': median, 'peak_traced_bytes': 400}
     if p95:
-        metric['p95_ns'] = median + 10
+        metric['p95_ns'] = median if samples == 1 else int(median) + 10
     result = {**fixed, **dict.fromkeys(sizes, 123), 'samples': samples}
     if name == 'input':
         result.update(metric)
@@ -48,6 +48,46 @@ class BenchmarkSuiteTests(unittest.TestCase):
                 suite.validate_case({'benchmark': name, 'result': runner(*args, samples=1)},
                                     spec, 1)
         self.assertEqual(seen, {'input', 'exchange', 'queue_compare', 'queue_validation', 'a2_export'})
+
+    def test_matrix_stays_fixed_and_reader_drift_fails_before_measurement(self):
+        specs = list(suite.plan())
+        self.assertEqual(len(specs), 33)
+        with patch.object(suite.reader, 'SIZES', (1,)), \
+                patch.object(suite.comparison, 'SIZES', (1,)), \
+                patch.object(suite.exchange, 'PAIRS', (1,)):
+            self.assertEqual(list(suite.plan()), specs)
+        for name, value in (('LIMIT', suite.INPUT_LIMIT + 1), ('FRAGMENT', 1)):
+            with patch.object(suite.reader, name, value), \
+                    patch.object(suite.reader, 'benchmark_case') as first:
+                with self.assertRaises(ValueError):
+                    suite.run_suite(REVISION, 1)
+                first.assert_not_called()
+
+    def test_full_real_suite_cli_roundtrip(self):
+        # Exercitar todas as dimensões reais, incluindo limites máximos,
+        # no comando publicado, sem impor tempos de desempenho.
+        command = [sys.executable, '-m', 'scripts.benchmark_suite']
+        result = subprocess.run(command + ['run', '--revision', REVISION, '--samples', '1'],
+                                cwd=ROOT, capture_output=True, timeout=180)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stderr, b'')
+        report = json.loads(result.stdout)
+        self.assertEqual(len(report['cases']), 33)
+        self.assertEqual(report['samples'], 1)
+        self.assertEqual(len(suite.validate_report(report)), 33)
+        self.assertLessEqual(len(result.stdout), suite.MAX_REPORT)
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / 'baseline.json'
+            path.write_bytes(result.stdout)
+            compared = subprocess.run(command + ['compare', str(path), str(path)],
+                                      cwd=ROOT, capture_output=True, timeout=30)
+        self.assertEqual(compared.returncode, 0, compared.stderr)
+        self.assertEqual(compared.stderr, b'')
+        for case in json.loads(compared.stdout)['cases']:
+            for values in case['operations'].values():
+                self.assertEqual(values['peak_change_bytes'], 0)
+                self.assertEqual(values['median_speedup'],
+                                 1 if values['previous']['median_ns'] else None)
 
     def test_run_fixed_matrix_and_no_partial_result(self):
         specs = list(suite.plan())
@@ -98,6 +138,8 @@ class BenchmarkSuiteTests(unittest.TestCase):
             lambda x: x['cases'][0]['result'].update(samples=8),
             lambda x: x['cases'][0]['result'].update(median_ns=float('nan')),
             lambda x: x['cases'][0]['result'].update(median_ns=float('inf')),
+            lambda x: x['cases'][0]['result'].update(median_ns=5e-324),
+            lambda x: x['cases'][0]['result'].update(median_ns=1.5),
             lambda x: x['cases'][0]['result'].update(peak_traced_bytes=True),
             lambda x: x['cases'][0]['result'].update(peak_traced_bytes=1.5),
         )
@@ -118,6 +160,27 @@ class BenchmarkSuiteTests(unittest.TestCase):
         case['result']['operations']['retained']['p95_ns'] = 0
         with self.assertRaises(ValueError):
             suite.compare_reports(old, altered)
+
+    def test_metric_precision_and_workload_bounds(self):
+        old = report(samples=2, median=100.5)
+        suite.validate_report(old)
+        altered = copy.deepcopy(old)
+        altered['cases'][0]['result']['median_ns'] = 1.25
+        with self.assertRaises(ValueError):
+            suite.validate_report(altered)
+        for name in ('exchange', 'queue_compare', 'a2_export'):
+            index = next(i for i, case in enumerate(old['cases']) if case['benchmark'] == name)
+            spec = list(suite.plan())[index]
+            for key in spec[4]:
+                altered = copy.deepcopy(old)
+                altered['cases'][index]['result'][key] = suite.SIZE_LIMITS[key] + 1
+                with self.subTest(name=name, key=key), self.assertRaises(ValueError):
+                    suite.validate_report(altered)
+        single = report(samples=1)
+        item = next(case for case in single['cases'] if case['benchmark'] == 'queue_compare')
+        item['result']['operations']['retained']['p95_ns'] += 1
+        with self.assertRaises(ValueError):
+            suite.validate_report(single)
 
     def test_compare_cli_transport_and_invalid_data(self):
         with tempfile.TemporaryDirectory() as directory:

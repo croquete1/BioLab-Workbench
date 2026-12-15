@@ -21,6 +21,16 @@ from .local_input import read_regular_file
 SUITE = 'offline-software-v1'
 MAX_REPORT = 128 * 1024
 MAX_METRIC = (1 << 53) - 1
+# Contrato da matriz v1: não derivar de limites/predefinições mutáveis dos
+# produtores. Uma alteração de dimensão/metodologia exige nova versão.
+INPUT_LIMIT = 2_097_152
+INPUT_SIZES = (256, 4096, 65536, 1048576, INPUT_LIMIT)
+INPUT_FRAGMENT = 997
+EXCHANGE_PAIRS = (1, 8, 32)
+EXCHANGE_SIZES = (1, 4096, 66560)
+QUEUE_SIZES = (1, 100, 10000)
+SIZE_LIMITS = {'envelope_bytes': 4_400_000, 'previous_bytes': 3_145_728,
+               'current_bytes': 3_145_728, 'package_bytes': 1_048_576}
 REVISION = re.compile(r'[0-9a-f]{40}')
 ENV_FIELDS = {'python', 'implementation', 'os', 'machine'}
 METRICS = {'median_ns', 'peak_traced_bytes'}
@@ -42,34 +52,37 @@ def integer(value, minimum, maximum):
     require(type(value) is int and minimum <= value <= maximum)
 
 
-def metric(value):
+def median(value, samples):
+    # perf_counter_ns e as medições por chamada são inteiros. Só a mediana
+    # de um número par de amostras pode ter uma fração de meio ns.
     require(type(value) in (int, float) and 0 <= value <= MAX_METRIC
             and math.isfinite(value))
+    require(value % 1 == 0 or (samples % 2 == 0 and value % 1 == 0.5))
 
 
 def plan():
     """Matriz fixa v1; nenhum identificador de entrada seleciona código."""
     for fragmented in (False, True):
-        for size in reader.SIZES:
+        for size in INPUT_SIZES:
             yield ('input', reader.benchmark_case, (size, fragmented),
-                   {'size_bytes': size, 'fragment_bytes': reader.FRAGMENT if fragmented else None,
-                    'calls_per_sample': max(1, min(1000, 2 * reader.LIMIT // max(size, 1)))},
+                   {'size_bytes': size, 'fragment_bytes': INPUT_FRAGMENT if fragmented else None,
+                    'calls_per_sample': max(1, min(1000, 2 * INPUT_LIMIT // max(size, 1)))},
                    (), ('current',), False)
-    for count in exchange.PAIRS:
-        for size in exchange.SIZES:
+    for count in EXCHANGE_PAIRS:
+        for size in EXCHANGE_SIZES:
             yield ('exchange', exchange.benchmark_case, (count, size),
                    {'pairs': count, 'frame_bytes': size}, ('envelope_bytes',),
                    ('retained', 'pairwise'), False)
-    for count in comparison.SIZES:
+    for count in QUEUE_SIZES:
         yield ('queue_compare', comparison.benchmark_case, (count,),
                {'jobs_per_snapshot': count}, ('previous_bytes', 'current_bytes'),
                ('retained', 'single_validation'), True)
-    for count in validation.SIZES:
+    for count in QUEUE_SIZES:
         for distinct in sorted({1, min(32, count), min(129, count), count}):
             yield ('queue_validation', validation.benchmark_case, (count, distinct),
                    {'jobs': count, 'distinct_adapters': distinct}, (),
                    ('uncached', 'cached'), True)
-    for count in a2.SIZES:
+    for count in QUEUE_SIZES:
         yield ('a2_export', a2.benchmark_case, (count,),
                {'jobs_per_snapshot': count}, ('previous_bytes', 'current_bytes', 'package_bytes'),
                ('retained', 'projected'), True)
@@ -87,16 +100,18 @@ def validate_case(case, spec, samples):
         require(type(result[key]) is type(value) and result[key] == value)
     integer(result['samples'], samples, samples)
     for key in sizes:
-        integer(result[key], 1, MAX_METRIC)
+        integer(result[key], 1, SIZE_LIMITS[key])
     measured = {'current': {key: result[key] for key in metrics}} if name == 'input' else result['operations']
     fields(measured, set(operations))
     for values in measured.values():
         fields(values, metrics)
-        for value in values.values():
-            metric(value)
+        median(values['median_ns'], samples)
         integer(values['peak_traced_bytes'], 0, MAX_METRIC)
         if p95:
+            integer(values['p95_ns'], 0, MAX_METRIC)
             require(values['p95_ns'] >= values['median_ns'])
+            if samples == 1:
+                require(values['p95_ns'] == values['median_ns'])
     workload = {key: result[key] for key in (*fixed, *sizes, 'samples')}
     return workload, measured
 
@@ -128,6 +143,9 @@ def run_suite(revision, samples):
     require(type(revision) is str and REVISION.fullmatch(revision) is not None)
     if tracemalloc.is_tracing():
         raise RuntimeError('Executar sem tracemalloc ativo.')
+    # Detetar deriva nas dimensões antes de medir. A leitura limitada usa
+    # LIMIT/FRAGMENT internamente, não basta passar a dimensão ao produtor.
+    require(reader.LIMIT == INPUT_LIMIT and reader.FRAGMENT == INPUT_FRAGMENT)
     cases = []
     for spec in plan():
         name, runner, args, *_ = spec
