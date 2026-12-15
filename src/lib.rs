@@ -68,7 +68,11 @@ fn valid_identifier(identifier: &str) -> bool {
 }
 
 /// Valida o formato da referência sem criar strings próprias nem verificar o conteúdo.
-pub fn validate_reference(version: &str, identifier: &str, sha256: &str) -> Result<(), ReferenceError> {
+pub fn validate_reference(
+    version: &str,
+    identifier: &str,
+    sha256: &str,
+) -> Result<(), ReferenceError> {
     if version != SCHEMA_VERSION {
         return Err(ReferenceError::UnsupportedVersion);
     }
