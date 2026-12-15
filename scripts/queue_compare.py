@@ -17,7 +17,12 @@ def compare_snapshots(previous, current):
     """Validar os dois contratos antes de comparar os registos declarados."""
     previous_summary = summarize_queue(previous)
     current_summary = summarize_queue(current)
-    old_jobs, new_jobs = previous['jobs'], current['jobs']
+    return _compare_validated(previous['jobs'], current['jobs'], previous_summary,
+                              current_summary)
+
+
+def _compare_validated(old_jobs, new_jobs, previous_summary, current_summary):
+    """Comparação interna: ambos os contratos já foram validados integralmente."""
     pairs = {state: dict.fromkeys(STATES, 0) for state in STATES}
     only_previous = dict.fromkeys(STATES, 0)
     only_current = dict.fromkeys(STATES, 0)
@@ -85,9 +90,26 @@ def compare_snapshots(previous, current):
 
 def parse_comparison(previous, current):
     try:
-        return compare_snapshots(decode_snapshot(previous), decode_snapshot(current))
+        old = decode_snapshot(previous)
+        old_summary = summarize_queue(old)
+        new = decode_snapshot(current)
+        new_summary = summarize_queue(new)
+        return _compare_validated(old['jobs'], new['jobs'], old_summary, new_summary)
     except (ValueError, KeyError, TypeError, RecursionError, OverflowError) as error:
         raise ValueError('Descrições de fila inválidas ou incoerentes.') from error
+
+
+def read_comparison(previous_path, current_path):
+    """Validar cada ficheiro uma vez, sem conservar os buffers JSON brutos.
+
+    A validação anterior termina antes de abrir o segundo caminho. Só as
+    estruturas decodificadas e os agregados entram na comparação.
+    """
+    old = decode_snapshot(read_regular_file(previous_path, MAX_QUEUE_INPUT))
+    old_summary = summarize_queue(old)
+    new = decode_snapshot(read_regular_file(current_path, MAX_QUEUE_INPUT))
+    new_summary = summarize_queue(new)
+    return _compare_validated(old['jobs'], new['jobs'], old_summary, new_summary)
 
 
 def main():
@@ -96,12 +118,7 @@ def main():
     parser.add_argument('--current', type=Path, required=True, metavar='FICHEIRO')
     args = parser.parse_args()
     try:
-        previous = read_regular_file(args.previous, MAX_QUEUE_INPUT)
-        # Rejeitar um lado inválido antes de aceder ao segundo ficheiro.
-        old = decode_snapshot(previous)
-        summarize_queue(old)
-        current = read_regular_file(args.current, MAX_QUEUE_INPUT)
-        comparison = compare_snapshots(old, decode_snapshot(current))
+        comparison = read_comparison(args.previous, args.current)
     except (ValueError, KeyError, TypeError, RecursionError, OverflowError):
         return report_error('Descrições de fila inválidas ou incoerentes.', 2)
     except OSError:
