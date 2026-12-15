@@ -15,6 +15,7 @@ else:
 
 
 MAX_PACKAGE_BYTES = 1_048_576
+HASH_CHUNK_BYTES = 65_536
 # Os dois produtores escrevem cada membro como ficheiro regular Unix 0644
 # (create_system 3). Outro tipo (p. ex. ligação simbólica 0o120777) seria
 # reproduzido por extratores comuns e não pertence ao formato.
@@ -110,6 +111,19 @@ def verify_central_directory(payload, infos, directory_start):
         raise ValueError('Limite do índice central incoerente.')
 
 
+def hash_member(archive, info):
+    """Ler integralmente para verificar CRC e calcular SHA sem reter o membro."""
+    digest = sha256()
+    size = 0
+    with archive.open(info) as stream:
+        while chunk := stream.read(HASH_CHUNK_BYTES):
+            size += len(chunk)
+            digest.update(chunk)
+    if size != info.file_size:
+        raise ValueError('Tamanho de membro incoerente.')
+    return digest.hexdigest()
+
+
 def verify_package(payload, kind):
     """Verificar somente os membros esperados e os hashes declarados no próprio ZIP."""
     if len(payload) > MAX_PACKAGE_BYTES or kind not in MEMBERS:
@@ -133,16 +147,15 @@ def verify_package(payload, kind):
             verify_local_headers(payload, infos, archive.start_dir)
             verify_central_directory(payload, infos, archive.start_dir)
 
-            # Sem extração ou interpretação dos conteúdos. ZipFile verifica o CRC
-            # durante a leitura; o manifesto deve corresponder exatamente aos bytes.
-            contents = {info.filename: archive.read(info) for info in infos}
-            if any(len(contents[info.filename]) != info.file_size for info in infos):
-                raise ValueError('Tamanho de membro incoerente.')
+            # Sem extração ou interpretação dos conteúdos. Ler cada membro de
+            # dados até EOF para conservar a prova de CRC e tamanho, retendo
+            # apenas o digest. O manifesto tem tamanho determinado pelos nomes.
+            manifest = archive.getinfo('SHA256SUMS')
             expected = ''.join(
-                f'{sha256(data).hexdigest()}  {name}\n'
-                for name, data in contents.items() if name != 'SHA256SUMS'
+                f'{hash_member(archive, info)}  {info.filename}\n'
+                for info in infos if info.filename != 'SHA256SUMS'
             ).encode('ascii')
-            if contents['SHA256SUMS'] != expected:
+            if manifest.file_size != len(expected) or archive.read(manifest) != expected:
                 raise ValueError('Checksums incoerentes.')
     except (BadZipFile, ValueError, RuntimeError, NotImplementedError, EOFError,
             OSError, struct.error) as error:

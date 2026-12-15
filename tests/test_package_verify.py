@@ -9,6 +9,7 @@ import sys
 import tempfile
 import unittest
 import warnings
+from unittest.mock import patch
 from zipfile import ZIP_DEFLATED, ZIP_STORED, ZipFile, ZipInfo
 
 from scripts import demo_package, demo_panel, metadata_report, package_verify
@@ -78,6 +79,43 @@ class PackageVerifyTests(unittest.TestCase):
                          for name, data in updated]
             # Coerência interna não prova que o conteúdo veio do produtor original.
             package_verify.verify_package(repack(rewritten), kind)
+
+    def test_streams_empty_and_multiblock_members_and_rejects_tail_damage(self):
+        for kind, names in package_verify.MEMBERS.items():
+            data = {name: b'' for name in names if name != 'SHA256SUMS'}
+            data[names[-1]] = b'x' * (2 * package_verify.HASH_CHUNK_BYTES + 17)
+            data['SHA256SUMS'] = ''.join(
+                f'{sha256(value).hexdigest()}  {name}\n'
+                for name, value in data.items()
+            ).encode('ascii')
+            payload = repack([(name, data[name]) for name in names])
+            original_read = ZipFile.read
+
+            def read_manifest_only(archive, info, *args, **kwargs):
+                name = info if isinstance(info, str) else info.filename
+                self.assertEqual(name, 'SHA256SUMS')
+                return original_read(archive, info, *args, **kwargs)
+
+            with self.subTest(kind=kind), patch.object(ZipFile, 'read', read_manifest_only):
+                package_verify.verify_package(payload, kind)
+
+            # A corrupção está no último bloco, não no prefixo já processado.
+            with ZipFile(BytesIO(payload)) as archive:
+                info = archive.getinfo(names[-1])
+                offset = info.header_offset + 30 + len(info.filename.encode('ascii'))
+            damaged = bytearray(payload)
+            damaged[offset + info.file_size - 1] ^= 1
+            with self.subTest(kind=kind, case='tail'), self.assertRaises(ValueError):
+                package_verify.verify_package(bytes(damaged), kind)
+
+    def test_rejects_oversized_manifest_without_materialising_it(self):
+        for kind, payload in packages():
+            changed = [(name, data + b'x' * 65536 if name == 'SHA256SUMS' else data)
+                       for name, data in members(payload)]
+            with (self.subTest(kind=kind),
+                  patch.object(ZipFile, 'read', side_effect=AssertionError('leitura integral')),
+                  self.assertRaises(ValueError)):
+                package_verify.verify_package(repack(changed), kind)
 
     def test_rejects_unexpected_members_duplicates_and_compression(self):
         for kind, payload in packages():

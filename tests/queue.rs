@@ -115,7 +115,10 @@ fn batch_matches_individual_submissions_and_reopen() {
     assert_eq!(batch.submit_batch(&requests).unwrap(), expected);
     assert_eq!(expected, [2, 1, 3, 2]);
     assert_eq!(batch.jobs(), individual.jobs());
-    assert_eq!(fs::read(dir.file()).unwrap(), fs::read(other.file()).unwrap());
+    assert_eq!(
+        fs::read(dir.file()).unwrap(),
+        fs::read(other.file()).unwrap()
+    );
     drop(batch);
     let mut batch = Queue::open(&dir.file()).unwrap();
     assert_eq!(batch.submit_batch(&requests).unwrap(), expected);
@@ -145,7 +148,10 @@ fn invalid_batch_never_persists_prefix_or_consumes_ids() {
         assert_eq!(fs::read(dir.file()).unwrap(), before);
     }
     let oversized = vec![("existing", "x"); biolab_core::queue::MAX_JOBS + 1];
-    assert!(matches!(queue.submit_batch(&oversized), Err(QueueError::Full)));
+    assert!(matches!(
+        queue.submit_batch(&oversized),
+        Err(QueueError::Full)
+    ));
     assert_eq!(queue.submit_batch(&[("new", "x")]).unwrap(), [2]);
 }
 
@@ -171,7 +177,10 @@ fn batch_capacity_and_id_exhaustion_are_atomic() {
         queue.submit_batch(&[("a", "x"), ("a", "x")]).unwrap(),
         [MAX_JOBS as u64; 2]
     );
-    assert_eq!(queue.submit_batch(&[("a", "x")]).unwrap(), [MAX_JOBS as u64]);
+    assert_eq!(
+        queue.submit_batch(&[("a", "x")]).unwrap(),
+        [MAX_JOBS as u64]
+    );
     drop(queue);
 
     let fixture = format!("{HEADER}\n{}\ta\tx\tqueued\t0\n", MAX_JOB_ID - 1);
@@ -184,7 +193,10 @@ fn batch_capacity_and_id_exhaustion_are_atomic() {
     assert_eq!(fs::read(dir.file()).unwrap(), fixture.as_bytes());
     assert_eq!(queue.submit_batch(&[("b", "x")]).unwrap(), [MAX_JOB_ID]);
     assert_eq!(queue.submit_batch(&[("b", "x")]).unwrap(), [MAX_JOB_ID]);
-    assert!(matches!(queue.submit_batch(&[("c", "x")]), Err(QueueError::Full)));
+    assert!(matches!(
+        queue.submit_batch(&[("c", "x")]),
+        Err(QueueError::Full)
+    ));
 }
 
 #[test]
@@ -330,7 +342,10 @@ fn failed_save_leaves_memory_and_disk_unchanged() {
     ));
     // Mesmo sem nomes temporários livres, lotes sem alterações não escrevem.
     assert!(queue.submit_batch(&[]).unwrap().is_empty());
-    assert_eq!(queue.submit_batch(&[("a", "x"), ("a", "x")]).unwrap(), [1, 1]);
+    assert_eq!(
+        queue.submit_batch(&[("a", "x"), ("a", "x")]).unwrap(),
+        [1, 1]
+    );
     assert_eq!(queue.jobs().len(), 1);
     assert_eq!(queue.get(1).unwrap().state, State::Queued);
     assert_eq!(fs::read(dir.file()).unwrap(), before);
