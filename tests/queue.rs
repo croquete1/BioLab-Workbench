@@ -432,9 +432,8 @@ fn start_batch_matches_individual_starts_and_preserves_attempt_numbers() {
 #[test]
 fn start_batch_refuses_entire_prefix_if_a_selected_job_is_exhausted() {
     let dir = Dir::new();
-    let initial = format!(
-        "{HEADER}\n2\ta\tx\tqueued\t0\n9\tb\tx\tqueued\t1000\n21\tc\tx\tqueued\t0\n"
-    );
+    let initial =
+        format!("{HEADER}\n2\ta\tx\tqueued\t0\n9\tb\tx\tqueued\t1000\n21\tc\tx\tqueued\t0\n");
     fs::write(dir.file(), &initial).unwrap();
     let mut queue = Queue::open(&dir.file()).unwrap();
     let before = queue.jobs().to_vec();
