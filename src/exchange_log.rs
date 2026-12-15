@@ -6,7 +6,9 @@
 use crate::adapter::{
     parse_canonical_integer, parse_descriptor, DescriptorError, MAX_DESCRIPTOR_BYTES,
 };
-use crate::exchange::{parse_request, parse_response, ExchangeError, Status, MAX_FRAME_BYTES};
+use crate::exchange::{
+    parse_request_view, parse_response_view, ExchangeError, Status, MAX_FRAME_BYTES,
+};
 use crate::SCHEMA_VERSION;
 use std::collections::BTreeSet;
 use std::fmt;
@@ -124,7 +126,7 @@ pub fn check_log(version: &str, bytes: &[u8]) -> Result<LogSummary, LogError> {
     for pair in 1..=pairs {
         let request_bytes = length(&mut input, "request_bytes", MAX_FRAME_BYTES)?;
         let response_bytes = length(&mut input, "response_bytes", MAX_FRAME_BYTES)?;
-        let request = parse_request(
+        let request = parse_request_view(
             version,
             &descriptor,
             take(&mut input, request_bytes, "request")?,
@@ -133,7 +135,7 @@ pub fn check_log(version: &str, bytes: &[u8]) -> Result<LogSummary, LogError> {
         if !ids.insert(request.request_id) {
             return Err(LogError::DuplicateRequest { pair });
         }
-        let response = parse_response(
+        let response = parse_response_view(
             version,
             &request,
             take(&mut input, response_bytes, "response")?,
