@@ -8,14 +8,14 @@ use biolab_core::comparison::{
     compare_document, describe_document, describe_pair, ComparisonDetails, MAX_COMPARISON_BYTES,
 };
 use biolab_core::manifest::{count_manifest, parse_manifest, MAX_MANIFEST_BYTES};
-use biolab_core::{queue, validate_reference, EvidenceReference, SCHEMA_VERSION};
+use biolab_core::{exchange_log, queue, validate_reference, EvidenceReference, SCHEMA_VERSION};
 use std::env;
 use std::ffi::OsString;
 use std::fmt::Write as _;
 use std::io::{self, Read, Write};
 use std::process::ExitCode;
 
-const USAGE: &str = "Utilização: biolab-core check-reference <versão> <identificador> <sha256>\n       biolab-core check-manifest <versão> (TSV em stdin)\n       biolab-core describe-manifest <versão> (TSV em stdin)\n       biolab-core compare-manifests <versão> (dois TSV separados por --- em stdin)\n       biolab-core describe-comparison <versão> (mesmo transporte de comparação)\n       biolab-core describe-pair <versão> (mesmo transporte de comparação)\n       biolab-core check-adapter <versão> (descritor TSV em stdin)\n       biolab-core describe-adapter <versão> (descritor TSV em stdin)\n       biolab-core describe-queue <versão> (ficheiro da fila em stdin)";
+const USAGE: &str = "Utilização: biolab-core check-reference <versão> <identificador> <sha256>\n       biolab-core check-manifest <versão> (TSV em stdin)\n       biolab-core describe-manifest <versão> (TSV em stdin)\n       biolab-core compare-manifests <versão> (dois TSV separados por --- em stdin)\n       biolab-core describe-comparison <versão> (mesmo transporte de comparação)\n       biolab-core describe-pair <versão> (mesmo transporte de comparação)\n       biolab-core check-adapter <versão> (descritor TSV em stdin)\n       biolab-core describe-adapter <versão> (descritor TSV em stdin)\n       biolab-core describe-queue <versão> (ficheiro da fila em stdin)\n       biolab-core check-exchange-log <versão> (lote binário sintético em stdin)";
 
 #[derive(Debug)]
 enum CliError {
@@ -268,6 +268,30 @@ fn response(
         let mut output = String::new();
         append_adapter_json(&mut output, &descriptor);
         return Ok(output);
+    }
+
+    if command == "check-exchange-log" {
+        let version = args.next().ok_or_else(|| invalid(USAGE))?;
+        if args.next().is_some() {
+            return Err(invalid(USAGE));
+        }
+        let version = version
+            .to_str()
+            .ok_or_else(|| invalid("argumentos com codificação inválida"))?;
+        if version != SCHEMA_VERSION {
+            return Err(invalid("versão de contrato não suportada"));
+        }
+        let bytes = read_bounded(input, exchange_log::MAX_LOG_BYTES)?;
+        let summary =
+            exchange_log::check_log(version, &bytes).map_err(|error| invalid(error.to_string()))?;
+        return Ok(format!(
+            r#"{{"schema_version":1,"format_valid":true,"pair_count":{},"ok":{},"rejected":{},"request_payload_bytes":{},"response_payload_bytes":{},"transport_verified":false,"artifact_verified":false,"execution_authorized":false,"review_verified":false}}"#,
+            summary.pairs,
+            summary.ok,
+            summary.rejected,
+            summary.request_payload_bytes,
+            summary.response_payload_bytes
+        ));
     }
 
     if command == "describe-queue" {
@@ -733,6 +757,70 @@ mod tests {
                 assert_eq!(code, 1);
                 assert!(!errors.is_empty());
             }
+        }
+    }
+
+    #[test]
+    fn exchange_log_transport_failures_and_version_precedence() {
+        let descriptor = include_bytes!("../tests/fixtures/adapter-descriptor-v1.tsv");
+        let request = b"contract\t1\nrequest_id\t1\nadapter_id\tfixture-adapter\nadapter_version\t1.2.3\noperation\tfixture-echo\npayload_bytes\t0\n---\n";
+        let reply = b"contract\t1\nrequest_id\t1\nadapter_id\tfixture-adapter\nadapter_version\t1.2.3\noperation\tfixture-echo\nstatus\tok\npayload_bytes\t0\n---\n";
+        let mut input = format!(
+            "biolab-exchange-log\t1\ndescriptor_bytes\t{}\npair_count\t1\n",
+            descriptor.len()
+        )
+        .into_bytes();
+        input.extend_from_slice(descriptor);
+        write!(
+            input,
+            "request_bytes\t{}\nresponse_bytes\t{}\n",
+            request.len(),
+            reply.len()
+        )
+        .unwrap();
+        input.extend_from_slice(request);
+        input.extend_from_slice(reply);
+        assert!(exchange_log::check_log("1", &input).is_ok());
+
+        let mut output = Vec::new();
+        let mut errors = Vec::new();
+        assert_eq!(
+            run(
+                args(&["check-exchange-log", "2"]),
+                &mut FailingReader,
+                &mut output,
+                &mut errors
+            ),
+            2
+        );
+        assert!(output.is_empty());
+
+        for prefix in [input.as_slice(), &input[..input.len() - 1]] {
+            let mut output = Vec::new();
+            let mut errors = Vec::new();
+            assert_eq!(
+                run(
+                    args(&["check-exchange-log", "1"]),
+                    &mut PrefixThenFailure { prefix },
+                    &mut output,
+                    &mut errors
+                ),
+                1
+            );
+            assert!(output.is_empty());
+        }
+        for fail_on_flush in [false, true] {
+            let mut errors = Vec::new();
+            assert_eq!(
+                run(
+                    args(&["check-exchange-log", "1"]),
+                    &mut input.as_slice(),
+                    &mut FailingWriter { fail_on_flush },
+                    &mut errors
+                ),
+                1
+            );
+            assert!(!errors.is_empty());
         }
     }
 

@@ -62,6 +62,62 @@ class MetadataEndToEndTests(unittest.TestCase):
         self.assertEqual(json.loads(result.stdout), expected)
         self.assertEqual(result.stdout, self.consume(data).stdout)
 
+    def test_real_exchange_log_producer_and_validator(self):
+        from scripts import exchange_log_pack as ep
+
+        command = [sys.executable, '-m', 'scripts.exchange_log_pack']
+        demo = run(command + ['--demo'], b'')
+        self.assertEqual(demo.returncode, 0, demo.stderr)
+        self.assertEqual(demo.stdout, ep.demo_log())
+        expected = {'schema_version': 1, 'format_valid': True, 'pair_count': 3,
+                    'ok': 2, 'rejected': 1,
+                    'request_payload_bytes': len(b'fixture\x00\xff\n---\n') + len(b'fixture'),
+                    'response_payload_bytes': len(b'fixture\x00\xff\n---\n'),
+                    'transport_verified': False, 'artifact_verified': False,
+                    'execution_authorized': False, 'review_verified': False}
+        self.assertEqual(self.producer('check-exchange-log', demo.stdout), expected)
+        descriptor = (FIXTURES / 'adapter-descriptor-v1.tsv').read_bytes()
+
+        def frames(i, payload):
+            prefix = (f'contract\t1\nrequest_id\t{i}\nadapter_id\tfixture-adapter\n'
+                      'adapter_version\t1.2.3\noperation\tfixture-echo\n').encode('ascii')
+            end = f'payload_bytes\t{len(payload)}\n---\n'.encode('ascii') + payload
+            return prefix + end, prefix + b'status\tok\n' + end
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            path = root / 'descritor.tsv'
+            path.write_bytes(descriptor)
+            args = command + ['--descriptor', str(path)]
+            payload = b'\x00\xff' * 32768
+            pairs = []
+            for i in range(1, ep.MAX_PAIRS + 1):
+                q, r = root / f'q{i}.bin', root / f'r{i}.bin'
+                left, right = frames(i, payload)
+                q.write_bytes(left)
+                r.write_bytes(right)
+                pairs.append((q, r))
+                args += ['--pair', str(q), str(r)]
+            packed = run(args, b'ignored')
+            self.assertEqual(packed.returncode, 0, packed.stderr)
+            self.assertEqual(packed.stderr, b'')
+            maximum = self.producer('check-exchange-log', packed.stdout)
+            self.assertEqual(maximum, dict(expected, pair_count=32, ok=32, rejected=0,
+                                          request_payload_bytes=32 * len(payload),
+                                          response_payload_bytes=32 * len(payload)))
+            # O produtor enquadra bytes; só Rust pode recusar uma resposta trocada.
+            pairs[-1][1].write_bytes(pairs[0][1].read_bytes())
+            packed = run(args, b'')
+            self.assertEqual(packed.returncode, 0, packed.stderr)
+            rejected = run([str(CORE), 'check-exchange-log', '1'], packed.stdout)
+            self.assertEqual(rejected.returncode, 2, rejected.stderr)
+            self.assertEqual(rejected.stdout, b'')
+            # Uma falha tardia do produtor também não publica bytes.
+            pairs[-1][1].unlink()
+            failed = run(args, b'')
+            self.assertEqual(failed.returncode, 1, failed.stderr)
+            self.assertEqual(failed.stdout, b'')
+
     def test_real_adapter_descriptor_feeds_report_without_verdict(self):
         descriptor = (FIXTURES / 'adapter-descriptor-v1.tsv').read_bytes().replace(b'\r\n', b'\n')
         result = run([str(CORE), 'describe-adapter', '1'], descriptor)

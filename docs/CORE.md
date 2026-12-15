@@ -86,7 +86,7 @@ Limitações: `network none` é uma declaração, não isolamento; o digest não
 
 ## Contrato de mensagens de adaptador (v1)
 
-Segunda parte do contrato de integração da opção B do ADR-001: o formato dos pedidos do núcleo a um adaptador externo e das respostas, em `src/exchange.rs`. É só biblioteca de validação sobre bytes já recebidos: não cria processos, não abre canais, não localiza nem executa adaptadores, e não há comando CLI novo.
+Segunda parte do contrato de integração da opção B do ADR-001: o formato dos pedidos do núcleo a um adaptador externo e das respostas, em `src/exchange.rs`. A biblioteca valida bytes já recebidos: não cria processos, não abre canais, não localiza nem executa adaptadores. O comando de diagnóstico offline abaixo reutiliza esta biblioteca sem alterar o contrato das mensagens.
 
 Cada mensagem tem um cabeçalho TSV (`campo`, tabulação, `valor`, terminado em LF; CR rejeitado), a linha `---` e depois exatamente `payload_bytes` bytes opacos (podem ser binários e conter `---`). Limites: cabeçalho até 1 024 bytes, payload até 65 536 bytes.
 
@@ -98,6 +98,49 @@ Cada mensagem tem um cabeçalho TSV (`campo`, tabulação, `valor`, terminado em
 Regras fail-closed: o pedido tem de nomear o mesmo `adapter_id` e `adapter_version` do descritor v1 já validado; a única operação v1 é `fixture-echo`, sintética, e qualquer outra é "fora do âmbito"; a resposta tem de repetir `request_id`, adaptador, versão e operação do pedido; `rejected` não leva payload; `ok` em `fixture-echo` devolve exatamente o payload do pedido. São rejeitados com erro tipificado: versão do contrato diferente de 1 (parâmetro ou campo), mensagem ou payload acima do limite (incluindo tamanho declarado excessivo), mensagem vazia, separador em falta, payload truncado em qualquer ponto, bytes depois do payload, cabeçalho inválido (campos trocados, em falta, extra, tabulações, UTF-8 inválido) e respostas que não correspondem ao pedido. Os diagnósticos citam só nomes do esquema, nunca valores nem payload. A validação do comprimento trabalha sobre uma fatia emprestada; a comparação de echo e a recusa de payload em `rejected` antecedem a cópia para a resposta própria. O identificador usa a gramática canónica comum, sem digest fictício. Os testes cobrem o limite de 64 KiB, a fatia original, divergência no último byte e precedência de erros. Não altera o protocolo nem autoriza execução.
 
 Evidência: nove testes unitários com fixtures sem significado biológico (`cargo test --lib exchange`), incluindo ida e volta com payload vazio, binário e no limite, e corte do pedido em todas as posições. Limitações: prova o formato e a correspondência pedido/resposta dentro do processo; não prova transporte entre processos, isolamento, timeouts, cancelamento nem um adaptador real. Esses passos dependem da F02.3 e dos gates aplicáveis. F01.3 e F02.1 continuam abertas.
+
+### Diagnóstico offline de lotes de mensagens
+
+`biolab-core check-exchange-log 1` valida um conjunto de mensagens sintéticas guardadas, por stdin binário. Não cria canais, processos ou pedidos, nem executa um adaptador. O envelope v1 contém um descritor único e 1–32 pares de pedidos/respostas `fixture-echo`, sem alteração ao contrato de mensagens existente.
+
+Formato exato, com linhas de enquadramento ASCII terminadas em LF:
+
+```text
+biolab-exchange-log<TAB>1<LF>
+descriptor_bytes<TAB>N<LF>
+pair_count<TAB>P<LF>
+[N bytes do descritor]
+request_bytes<TAB>R<LF>
+response_bytes<TAB>S<LF>
+[R bytes do pedido][S bytes da resposta]
+... repetir P vezes ...
+```
+
+Os parênteses retos e marcadores são explicativos, não fazem parte do envelope. Não acrescentar separadores nem novas linhas entre os blocos: os comprimentos em bytes delimitam tudo, inclusive payloads binários com LF, NUL ou texto semelhante ao enquadramento. Comprimentos decimais canónicos positivos, linhas de até 64 bytes, descritor até 4 096 bytes, mensagens até 66 560 bytes; limite total calculado a partir dos limites existentes (aproximadamente 4,3 MB). IDs de pedido únicos dentro do lote, sem requisito de ordenação. Cada resposta é validada exclusivamente contra o pedido do seu par, incluindo identidade/versão/operação e igualdade dos bytes para ok; rejected tem payload vazio. A validação falha integralmente perante par inválido, truncamento, ID repetido, versão, comprimento ou bytes extra. Não infere identidade real ou cronologia entre lotes.
+
+A saída JSON v1 contém pair_count, ok, rejected e somas de bytes dos payloads de pedidos/respostas (não tamanhos dos frames); transport_verified, artifact_verified, execution_authorized e review_verified são sempre false. Não republica identificadores, digests nem payloads. Erros: 2 para contrato inválido e stdout vazio, 1 para falha de transporte, 0 apenas após resposta completa. Um rejected válido não é erro do validador nem confirmação de falha de processo. Consumir apenas após código 0.
+
+#### Preparar e validar sem construir o envelope manualmente
+
+A ferramenta Python própria produz apenas o enquadramento; não interpreta nem valida a semântica das mensagens. A demonstração fixa permite experimentar o fluxo completo sem preparar ficheiros de mensagens nem executar um adaptador. Após compilar o núcleo com `cargo build --locked --offline`, em Linux:
+
+```sh
+python -m scripts.exchange_log_pack --demo > lote.bin
+target/debug/biolab-core check-exchange-log 1 < lote.bin
+```
+
+Em Windows cmd.exe, usar `target\\debug\\biolab-core.exe` e a mesma redireção; em PowerShell usar cmd.exe para a saída binária. Confirmar código 0 de cada comando separadamente. A demonstração contém três pares (dois ok, um rejected), incluindo payload binário e vazio, sem dados reais.
+
+Para preparar mensagens próprias sintéticas já guardadas, indicar os caminhos explicitamente; repetir `--pair PEDIDO RESPOSTA` até 32 vezes:
+
+```sh
+python -m scripts.exchange_log_pack --descriptor descritor.tsv --pair pedido1.bin resposta1.bin --pair pedido2.bin resposta2.bin > lote.bin
+target/debug/biolab-core check-exchange-log 1 < lote.bin
+```
+
+O produtor preserva todos os bytes e a ordem, sem converter CRLF, interpretar payloads ou consultar caminhos indicados nos dados. Aceita apenas ficheiros regulares locais estáveis, com limites por bloco; rejeita argumentos incompatíveis, blocos vazios/excessivos ou falhas de leitura sem publicar um lote parcial. Código 0 do produtor confirma apenas enquadramento e transporte: **a validação integral é feita pelo segundo comando Rust**. O lote bruto contém os dados originais e não deve ser publicado; só o diagnóstico é agregado. Não há proteção contra alterações concorrentes dos ficheiros nem execução de adaptadores. Eliminar apenas o ficheiro descartável próprio depois de utilizado.
+
+A prova de integração `cargo test --locked --offline --test exchange_log_cli` constrói o envelope com fixtures próprias, testa pares mistos, limites, duplicação, troca e truncamento, e invoca a CLI Rust como processo de teste, não um adaptador. F01.3/F02.1 continuam abertas: o diagnóstico não prova transporte de um adaptador externo, isolamento, recuperação, autorização ou ciência.
 
 ## Propriedades de forma canónica (regressão por mutação)
 
