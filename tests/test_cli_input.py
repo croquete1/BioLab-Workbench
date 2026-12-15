@@ -54,6 +54,31 @@ class CliInputTests(unittest.TestCase):
                     local_input.read_bounded(stream, 10)
                 self.assertEqual(stream.readinto.call_count, 2)
 
+    def test_invalid_read_counts_never_accept_a_prefix(self):
+        for count in (False, True, 0.0, 1.0, -1, 5, '0', object()):
+            with self.subTest(count=count):
+                stream = Mock()
+
+                def fragment(buffer):
+                    if stream.readinto.call_count == 1:
+                        buffer[:3] = b'abc'
+                        return 3
+                    # A janela final tem apenas dois bytes (limite + 1).
+                    return count
+
+                stream.readinto.side_effect = fragment
+                with self.assertRaises(OSError):
+                    local_input.read_bounded(stream, 4)
+                self.assertEqual(stream.readinto.call_count, 2)
+
+    def test_invalid_read_limits_are_rejected_without_transport(self):
+        for limit in (-1, True, 1.0, None):
+            with self.subTest(limit=limit):
+                stream = Mock()
+                with self.assertRaises(ValueError):
+                    local_input.read_bounded(stream, limit)
+                stream.readinto.assert_not_called()
+
     @unittest.skipUnless(os.name == 'posix', 'pipe não bloqueante POSIX')
     def test_real_consumers_require_eof_even_after_valid_document(self):
         inventory = demo_panel.fixture_inventory()
