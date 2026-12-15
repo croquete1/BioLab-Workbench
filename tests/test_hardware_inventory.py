@@ -144,6 +144,53 @@ class HardwareInventoryTests(unittest.TestCase):
         self.assertEqual(entries.read, 4)
         self.assertTrue(entries.closed)
 
+    def test_pci_unsorted_enumeration_preserves_read_order_and_results(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            for name in ('third', 'first', 'second'):
+                entry = root / name
+                entry.mkdir()
+                for key, value in {'class': '0x030000', 'vendor': '0x10de',
+                                   'device': {'first': '0x0001', 'second': '0x0002',
+                                              'third': '0x0003'}[name]}.items():
+                    (entry / key).write_text(value, encoding='ascii')
+            with os.scandir(root) as iterator:
+                entries = sorted(iterator, key=lambda entry: entry.path, reverse=True)
+
+            class Enumeration:
+                def __enter__(self):
+                    return iter(entries)
+
+                def __exit__(self, *args):
+                    pass
+
+            with patch.object(hw.os, 'scandir', return_value=Enumeration()), \
+                 patch.object(hw, 'read_bounded_ascii', wraps=hw.read_bounded_ascii) as read:
+                result = linux_display_devices(root)
+            self.assertEqual(result['status'], 'partial')
+            self.assertEqual([device['device_id'] for device in result['devices']],
+                             ['0x0001', '0x0002', '0x0003'])
+            self.assertEqual([call.args[0].parent.name for call in read.call_args_list
+                              if call.args[0].name == 'class'],
+                             ['first', 'second', 'third'])
+
+    def test_pci_enumeration_failure_never_reads_partial_prefix(self):
+        class Enumeration:
+            def __enter__(self):
+                def entries():
+                    yield type('Entry', (), {'path': 'first'})()
+                    raise OSError('fixture')
+                return entries()
+
+            def __exit__(self, *args):
+                pass
+
+        with patch.object(hw.os, 'scandir', return_value=Enumeration()), \
+             patch.object(hw, 'read_bounded_ascii') as read:
+            self.assertEqual(linux_display_devices(Path('fixture')),
+                             {'status': 'unavailable', 'devices': []})
+            read.assert_not_called()
+
     def test_pci_display_count_exact_limit_and_excess(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

@@ -348,6 +348,10 @@ def main():
         # Ambos os transportes aplicam o mesmo limite e validador.
         payload = (read_regular_file(args.input, MAX_INPUT) if args.input is not None
                    else read_stdin(MAX_INPUT))
+        # O excesso da entrada principal já é conclusivo; não consultar
+        # o ficheiro opcional nem trocar este erro por uma falha de transporte.
+        if len(payload) > MAX_INPUT:
+            raise ValueError('inventário demasiado extenso')
         nvidia_payload = (read_regular_file(args.nvidia, NVIDIA_MAX_INPUT)
                           if args.nvidia is not None else None)
         report = parse_report(payload, output_format=args.format,
