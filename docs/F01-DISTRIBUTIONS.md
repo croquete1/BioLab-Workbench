@@ -9,7 +9,7 @@ A identidade de um release e a sua licença de raiz não constituem prova da cad
 | Candidato fixado | Evidência nova | Lacuna que altera a decisão |
 |---|---|---|
 | RDKit 2026.9.3 | Seis hashes finais coincidentes (CPython 3.13–3.15, Windows/Linux x64), revisão de build e resolução Conan/vcpkg identificadas | Falta composição e avisos efetivos, auditoria de segurança e verificação independente dos bytes; receita modifica código e usa dependências não totalmente fixadas |
-| Mol* 5.13.1 | Lock npm da versão estável auditado: 825 entradas não raiz, 823 com licença declarada, duas sem licença; sete versões candidatas de componentes do bundle | Lock do projeto não é SBOM dos bytes publicados; build contém timestamp variável e não emite inventário do bundle nesse caminho |
+| Mol* 5.13.1 | Lock npm: 825 entradas não raiz; as duas omissões de licença resolvidas documentalmente nos commits das versões exatas. Triagem de quatro avisos: sete correspondências em cinco entradas | Lock do projeto não é SBOM dos bytes publicados; build contém timestamp variável e não emite inventário do bundle nesse caminho |
 | OpenMM 8.6.1 | Repositório empacotador, duas execuções históricas de CI, patches e matriz Python identificados | Logs de build expirados, vínculo por hash não confirmado; sem wheel CPython 3.15 publicada; API depende de plugins e pacote inclui recursos de aplicação não revistos |
 
 ## 1. RDKit: cadeia de origem e dependências nativas
@@ -76,7 +76,32 @@ O mapa abaixo liga as famílias de bibliotecas identificadas no inventário ante
 | pixman | Família identificada no inventário anterior e na receita Conan | Texto primário aplicável à versão Windows não confirmado; manter pendência |
 | Microsoft VC Runtime (msvcp140) | [Microsoft: redistribuição Visual C++](https://learn.microsoft.com/en-us/cpp/windows/redistributing-visual-cpp-files) e [ficheiros redistribuíveis](https://learn.microsoft.com/en-us/visualstudio/releases/2026/redistribution) | A redistribuição tem condições contratuais para utilizadores licenciados. Confirmar toolset, edição/termos aplicáveis, origem e direitos do distribuidor; não presumir licença aberta |
 
-Não há revisão completa de CVEs para qualquer uma das wheels: as bibliotecas nativas e as dependências Python numpy/Pillow não têm ainda uma resolução completa por SO associada aos artefactos. A análise de segurança tem de seguir a versão efetiva, inclusive de bibliotecas incorporadas, e não apenas o nome do pacote PyPI.
+### Textos de licença fixados por versão e revisão
+
+Consulta dos documentos originais por tag, resolvida para SHA completo. As seis linhas representam quatro famílias e seis versões, não seis bibliotecas adicionais. O texto upstream não prova, por si só, a composição dos binários reparados ou os avisos efetivamente incluídos.
+
+| Família/versão observada no build | Texto primário na revisão fixada | Blob Git | Termos principais declarados |
+|---|---|---|---|
+| libpng 1.6.43 | [LICENSE](https://github.com/pnggroup/libpng/blob/ed217e3e601d8e462f7fd1e04bed43ac42212429/LICENSE) | 25f298f0fcfd8757bbd9a6386d8fcb2d644cfce9 | PNG Reference Library License v2 |
+| libpng 1.6.59 | [LICENSE](https://github.com/pnggroup/libpng/blob/cd952f49f95bb27154ae77dbb103032d95f6e580/LICENSE) | 1b765ae9f96abea77d3d9a88c543e3b5f4725813 | PNG Reference Library License v2 |
+| Expat 2.7.5 | [COPYING](https://github.com/libexpat/libexpat/blob/f31adfd584b7f6c50bbf4d22eb928538ffc9145a/expat/COPYING) | c6d184a8aae845ce7bf4d195b214d8244d457f8f | MIT |
+| Expat 2.10.0 | [COPYING](https://github.com/libexpat/libexpat/blob/a70841d9ffa64ddde29ab824ed6305035ebe4c47/expat/COPYING) | c6d184a8aae845ce7bf4d195b214d8244d457f8f | MIT; mesmo blob da versão 2.7.5 |
+| Brotli 1.2.1 | [LICENSE](https://github.com/google/brotli/blob/db24a98aed38a16de78cc05ca15cdd8dc2a0d92d/LICENSE) | 33b7cdd2dbaeddce1e35aa1a13f63d71154dc42f | MIT |
+| zlib 1.4 | [README, Copyright notice](https://github.com/madler/zlib/blob/99623ef7097352da7993ba614161fd6a311e046e/README) | 265c8b47d316c409ab970894c3c94f40796a2001 | Zlib; preservar as condições de origem, alterações e avisos |
+
+O log Windows cp313 (job 140409611606, 09:09:31 UTC de 2026-11-27) regista ainda a instalação de ficheiros copyright pelos ports e um conjunto agregado de expressões SPDX, incluindo FTL ou GPL-2.0-or-later, LGPL-2.1-only ou MPL-1.1, GPL-3.0-or-later, MIT, Zlib, bzip2-1.0.6 e libpng-2.0. O resumo inclui ferramentas de build; **não atribuir uma licença desse conjunto a uma DLL por associação**, nem interpretar GPL-3.0-or-later como prova de ligação à wheel. Os ficheiros copyright do ambiente de build não são os avisos da wheel redistribuída. O resultado não resolve os direitos Microsoft nem os avisos efetivos de Boost modificado, Cairo, FreeType, Fontconfig, pixman e bzip2. As tentativas de obter os textos FreeType das tags exatas pelo conector devolveram 404, não ausência de licença.
+
+### Triagem de segurança por versão observada (2026-12-15)
+
+| Componente e versão no grafo de build | Aviso e fronteira corrigida | Decisão documental |
+|---|---|---|
+| libpng Linux 1.6.43 (Conan) | [Avisos oficiais libpng](https://www.libpng.org/pub/png/libpng.html), incluindo CVE-2025-64720 e CVE-2025-65018 (corrigidos em 1.6.51), CVE-2025-66293 (1.6.52), CVE-2026-33416 (1.6.56) | Versão observada abrangida; não aceitar o grafo como atualizado. Confirmar presença, ligação e correções aplicadas à distribuição efetiva. |
+| libpng Linux 1.6.43 / Windows vcpkg 1.6.59 | [GHSA-qvg3-h654-xq3j / CVE-2026-46675](https://github.com/pnggroup/libpng/security/advisories/GHSA-qvg3-h654-xq3j), publicado 2026-09-29, afeta 1.6.0–1.6.58; corrigido em 1.6.59 | Linux abrangido pelo intervalo; Windows 1.6.59 fora **deste** intervalo. Não é declaração de segurança global da wheel Windows. |
+| Expat 2.7.5 (Conan Linux e Windows) | [CVE-2026-56132](https://github.com/advisories/GHSA-425r-vwq2-26qv), anterior a 2.8.2; [changelog Expat 2.8.5 fixado](https://github.com/libexpat/libexpat/blob/4b3f0b06f39fb5529cead381694f8929901bc273/expat/Changes) documenta correções adicionais nas versões 2.8.2–2.8.5 | Versão observada abrangida; Expat Windows vcpkg 2.10.0 está fora deste intervalo, mas a cadeia Conan Windows também contém 2.7.5. Verificar qual código está ligado e patches. |
+
+A evidência anterior de UPSTREAMS.md identificou no Linux cp313 as sete bibliotecas Boost embutidas; não identificou libpng ou Expat como bibliotecas separadas embutidas nessa wheel. Não é lícito inferir a ausência ou presença de código estaticamente ligado só a partir dos nomes de ficheiros. Os avisos acima são correspondências de **versões de build**, não provas de explorabilidade em RDKit ou no BioLab. Não foram efetuados testes de exploração. As versões Windows distintas não herdam automaticamente a conclusão Linux. Não se atribui CVE-2025-27363 a FreeType 2.13.2 apenas por a correção de algumas distribuições ter sido publicada em 2.13.3: confirmar primeiro o intervalo do aviso e os patches efetivos.
+
+Não há revisão completa de CVEs para qualquer uma das wheels: bibliotecas nativas e dependências Python numpy/Pillow ainda não têm resolução efetiva integral por SO. A estratégia de correção proposta é selecionar uma distribuição com composição verificável e correções de segurança demonstradas, sem substituir DLLs ou bibliotecas do upstream por conta própria. As versões corrigidas acima são limites dos avisos específicos, não pins aprovados nem uma proposta de downgrade. A aceitação de uma alternativa requer nova correspondência de hashes, inventário, avisos e testes autorizados.
 
 **Recomendação R1 (pendente):** manter RDKit como candidato documental da F05, mas não adotar as wheels atuais como componente redistribuível nem declarar instalação reproduzível. Preservar a associação documental já encontrada para as seis wheels e concentrar a avaliação residual no inventário efetivamente ligado, versões/avisos, direitos de redistribuição e auditoria de segurança; avaliar alternativa se estas provas não forem obtidas. Não reabrir a procura de um build para os seis hashes sem nova evidência contraditória. A autorização posterior de uma avaliação local isolada é distinta de redistribuição. Nenhuma execução é autorizada por R1.
 
@@ -111,6 +136,33 @@ O lock também distingue dependências de desenvolvimento, peers e dependências
 
 A leitura programática do JSON lock v3 no blob fixado acima percorreu as 825 entradas não raiz. Todas têm campos de resolução e integridade declarados, com URL de resolução no domínio registry.npmjs.org. A distribuição dos campos de licença é: MIT 725; ISC 43; Apache-2.0 23; BSD-3-Clause 12; BlueOak-1.0.0 8; BSD-2-Clause 6; duas sem campo license; seis outras expressões individuais (Apache-2.0 AND BSD-3-Clause, Python-2.0, CC-BY-4.0, WTFPL OR MIT, 0BSD, MIT OR CC0-1.0). Total reconciliado: 825. As duas entradas sem licença declarada são `node_modules/glob2base` 0.0.12 e `node_modules/union` 0.5.0, ambas marcadas dev; ausência no lock não significa ausência de licença upstream nem comprova que não entram no bundle. Há 619 entradas marcadas dev e 87 marcadas optional (grupos não necessariamente disjuntos). Não se verificaram bytes dos tarballs nem assinaturas: campos de integridade e URLs são declarações do lock. Os identificadores de dependências devem ser reconciliados com o bundle efetivo antes de preparar avisos de redistribuição. A tentativa de recuperar o tarball npm nesta ronda foi bloqueada pelo acesso disponível, pelo que a análise anterior do source map não foi repetida.
 
+### Resolução das duas omissões de licença do lock
+
+| Entrada em falta | Fonte primária da versão exata | Blob do texto | Resultado |
+|---|---|---|---|
+| glob2base 0.0.12 | [LICENSE em d3fadacea](https://github.com/yocontra/glob2base/blob/d3fadacea415f4676fd431c90cd2205a2f1e6b26/LICENSE), tag v0.0.12; package.json confirma versão e campo histórico licenses | 7cbe012c64573df69f4f24c943a6e9d79b175802 | MIT; dependência direta de cpx2 9.0.0 (dev) |
+| union 0.5.0 | [LICENSE em b69c2c0e](https://github.com/flatiron/union/blob/b69c2c0eb95d48b49e72182e53c1788efa195cc0/LICENSE), tag 0.5.0; package.json confirma versão | b7e5560d77ff8111df561af239c451f89d2bc371 | MIT; dependência direta de http-server 14.1.1 (dev) |
+
+Resultado: os dois campos omitidos têm agora evidência primária de licença no código-fonte das versões fixadas. Assim, 825/825 entradas têm uma declaração no lock ou referência documental de licença para a omissão; 823 são apenas declarações do lock, não licenças de tarballs individualmente verificadas. Não substituir o lock upstream nem afirmar que o conteúdo do bundle está auditado. Se os componentes forem efetivamente distribuídos, verificar os avisos dos tarballs exatos e preservar os copyrights aplicáveis.
+
+### Triagem de segurança reproduzível da resolução npm
+
+Foram selecionados quatro avisos concretos de componentes observados no lock e lidos os registos OSV do [GitHub Advisory Database fixado](https://github.com/github/advisory-database/tree/01d7863d9cdfb37342625aa59b0aedbb68bd0546). Em JavaScript, percorreu-se o objeto packages das 825 entradas não raiz e comparou-se o nome canónico de cada caminho com package.name de cada aviso npm, rejeitando avisos retirados. Para os intervalos selecionados (exatamente introduced/fixed e versões x.y.z numéricas), compararam-se os três componentes numericamente: introduced inclusivo, fixed exclusivo, união de intervalos. Sem instalar npm, correr código de dependências ou transmitir o lock a terceiros. Resultado: **7 pares entrada/aviso, 5 caminhos únicos, 4 avisos**.
+
+| Caminho no lock (prefixo node_modules/) | Versão | Aviso | Fronteira corrigida do intervalo observado |
+|---|---|---|---|
+| glob | 13.0.6 | [GHSA-3g3m-2fjr-6pw4](https://github.com/advisories/GHSA-3g3m-2fjr-6pw4) | 13.0.7; existe também intervalo 14.0.0–antes de 14.0.2 |
+| test-exclude/node_modules/glob | 10.5.0 | GHSA-3g3m-2fjr-6pw4 | 13.0.7 |
+| minimatch | 10.2.5 | [GHSA-g3hv-75wg-m249](https://github.com/advisories/GHSA-g3hv-75wg-m249) | 11.0.1 |
+| test-exclude/node_modules/glob/node_modules/minimatch | 9.0.9 | GHSA-g3hv-75wg-m249 | 11.0.1 |
+| minimatch | 10.2.5 | [GHSA-c859-jr93-m5j4](https://github.com/advisories/GHSA-c859-jr93-m5j4) | 11.0.8 |
+| test-exclude/node_modules/glob/node_modules/minimatch | 9.0.9 | GHSA-c859-jr93-m5j4 | 11.0.8 |
+| qs | 6.16.0 | [GHSA-6pq8-jhm2-2vcw](https://github.com/advisories/GHSA-6pq8-jhm2-2vcw) | 6.16.1 |
+
+Os registos fixados são de 2026/10 (GHSA-3g3m, blob 2ce069dc44f48b2a5db05012b03a1e195fdbb752; GHSA-g3hv, 6c3b72e683ced5fccd22a50d88624335d840be1b; GHSA-6pq8, 62078f0a8f3edad59a11787c4fbc972a8a91eecf) e 2026/12 (GHSA-c859, 54005aa39611fd819ea6e23e5615df2de1ddc378). O primeiro glob tem vários consumidores de desenvolvimento (Jest, cpx2); o glob aninhado é de test-exclude. As quatro entradas glob/minimatch são dev. A entrada qs é não-dev, utilizada nas cadeias declaradas de express e union; não está comprovada a presença/utilização no viewer offline. Estes avisos exigem verificação da composição real e da árvore de build. A alteração major de glob/minimatch pode quebrar consumidores; não forçar overrides nem declarar que uma fronteira de um aviso resolve os demais. Para um build futuro aprovado, exigir que o inventário resolvido completo não contenha estas versões afetadas ou que a não aplicabilidade específica seja comprovada e revista; substituir/atualizar consumidores quando necessário, com regressões. Para um bundle publicado, confirmar presença e uso dos componentes antes de atribuir risco de runtime.
+
+**Limite da cobertura:** foram avaliados quatro avisos selecionados contra as 825 entradas, não todos os avisos do ecossistema. A consulta em lote ao endpoint global /advisories não foi permitida pelo conector disponível; sem auditoria integral, sem instalação e sem scanner executado. Não declarar as 820 restantes seguras. A proposta R2 passa a incluir esta lacuna material de segurança de build/runtime.
+
 ### Escolha técnica proposta
 
 | Alternativa | Vantagem | Limitação |
@@ -118,7 +170,7 @@ A leitura programática do JSON lock v3 no blob fixado acima percorreu as 825 en
 | Consumir o bundle publicado, com avisos próprios completos | Menor custo de manutenção e preservação do artefacto original | Precisa de provar a relação com o lock, componentes, licenças e recursos efetivamente distribuídos; o inventário anterior não é suficiente |
 | Build local do viewer a partir do commit estável | Permite produzir inventário de entradas efetivamente ligadas e delimitar os recursos a distribuir | Exige aprovação específica, ambiente isolado e resolução de dependências verificadas; timestamp variável impede prometer reprodução byte a byte sem controlar essa fonte de variação; a fonte continua externa |
 
-**Recomendação R2 (pendente):** limitar a avaliação documental à aplicação viewer offline, excluindo servidores, MVS stories, CLI, imagens de direitos incertos e recursos que não forem necessários. Preferir estudar a viabilidade de uma distribuição produzida a partir da release fixada, com mapa das entradas reais e avisos completos, em vez de incorporar o tarball integral. A decisão de produzir um build só pode ocorrer após os gates aplicáveis; não é autorização para executar npm ou criar um bundle agora. Se a opção do bundle publicado puder apresentar a mesma prova de composição, compará-la antes de manter um build próprio. Não antecipar F06 nem prometer equivalência entre distribuições.
+**Recomendação R2 (pendente):** limitar a avaliação documental à aplicação viewer offline, excluindo servidores, MVS stories, CLI, imagens de direitos incertos e recursos que não forem necessários. Preferir estudar a viabilidade de uma distribuição produzida a partir da release fixada, com mapa das entradas reais e avisos completos, em vez de incorporar o tarball integral. A decisão de produzir um build só pode ocorrer após os gates aplicáveis; não é autorização para executar npm ou criar um bundle agora. A resolução candidata deve endereçar as sete correspondências de avisos acima, inclusive cópias aninhadas e a dependência não-dev qs, e produzir evidência do âmbito efetivo. Se a opção do bundle publicado puder apresentar a mesma prova de composição, compará-la antes de manter um build próprio. Não antecipar F06 nem prometer equivalência entre distribuições.
 
 ## 3. OpenMM: o wrapper Python não equivale a uma plataforma CPU isolada
 
@@ -164,11 +216,13 @@ O mapa é de fonte, não uma afirmação de presença de cada biblioteca numa wh
 |---|---|---|---|
 | P0 RDKit | Associação documental das seis wheels ao build histórico | SHA-256 final coincidente nos logs e no PyPI, checkout e receita identificados | DOCUMENTARY_MATCH (6/6; não atestação) |
 | P0 RDKit | Bibliotecas ligadas, licenças e avisos efetivos | Inventário por artefacto/SO, direitos e revisão de versões, incluindo cadeias Conan/vcpkg distintas | BLOCKED_EVIDENCE |
-| P0 Mol* | Resolução declarada no lock da release | 825 entradas examinadas, 823 com licença declarada, 2 sem campo; origem e integridade declaradas | DOCUMENTARY_INVENTORY |
+| P0 Mol* | Resolução declarada no lock da release e omissões de licença | 825 entradas examinadas, 823 com licença declarada, 2 omissões documentadas por fontes MIT das versões exatas | DOCUMENTARY_INVENTORY |
+| P0 Mol* | Quatro avisos selecionados contra a resolução do lock | Sete correspondências em cinco caminhos, incluindo cópias aninhadas; árvore corrigida ou não aplicabilidade por componente | BLOCKED_FINDINGS |
 | P0 Mol* | Bundle ↔ resolução exata e recursos | Manifesto das entradas realmente distribuídas, versões/avisos e proveniência de recursos; decisão bundle/build | BLOCKED_EVIDENCE |
 | P0 OpenMM | Empacotador e matriz de distribuição | Fonte/receita e CI histórico identificados; ausência de wheel CPython 3.15 no registo da versão | DOCUMENTARY_INVENTORY |
 | P0 OpenMM | Correspondência de hash, distribuição mista e direitos de dados | Recuperar evidência do build final ou alternativa revista, inventário por SO, termos por componente e recursos | BLOCKED_EVIDENCE |
-| P0 F01.1 | Segurança de dependências concretas | Revisão das dependências diretas/transitivas e incorporadas com versões reais, fontes e riscos; não basta contagem ou licença raiz | NOT_RUN |
+| P0 RDKit | Triagem de segurança de libpng/Expat nos grafos de build | Versões abrangidas por avisos identificados; provar ligação, patches e alternativa corrigida | BLOCKED_FINDINGS |
+| P0 F01.1 | Segurança integral de dependências concretas | Revisão das dependências diretas/transitivas e incorporadas com versões reais, fontes e riscos; triagens parciais acima não constituem auditoria integral | NOT_RUN (integral) |
 | P0 F01.2/F02.3 | Isolamento, aprovação humana e prova autorizada | Revisão independente e provas exigidas no ROADMAP/AGENTS | BLOCKED_APPROVAL |
 | P0 F01.3 | Transporte real do contrato | Provas autorizadas de processo, limites, erros e recuperação; opção B já decidida documentalmente | BLOCKED_APPROVAL |
 
@@ -180,4 +234,4 @@ Não são novos critérios do roadmap. Os estados distinguem ausência de prova 
 - R2: aprovar, rejeitar ou adiar o âmbito documental viewer offline e a comparação bundle/build.
 - R3: aprovar, rejeitar ou adiar a delimitação documental OpenMM CPU e a exclusão de recursos sem direitos demonstrados.
 
-Registar decisões no PR com SHA exato e autorização de merge, sem o agente marcar aprovações em nome próprio. Estas decisões só delimitam o trabalho de revisão documental; **não** autorizam instalação, execução, isolamento, dados/pesos, novos direitos ou integração. A F01.1, F01.2 e F01.3 continuam abertas. Contagem oficial permanece 3/47 e 1/14. As correspondências e inventários documentais não são novas aprovações nem equivalem a critérios fechados. A próxima prova material é completar os itens residuais, não repetir as correspondências já resolvidas nem voltar a micro-otimizações do núcleo.
+Registar decisões no PR com SHA exato e autorização de merge, sem o agente marcar aprovações em nome próprio. Estas decisões só delimitam o trabalho de revisão documental; **não** autorizam instalação, execução, isolamento, dados/pesos, novos direitos ou integração. A F01.1, F01.2 e F01.3 continuam abertas. Contagem oficial permanece 3/47 e 1/14. As correspondências e inventários documentais não são novas aprovações nem equivalem a critérios fechados. A próxima prova material é completar os itens residuais e tratar os findings de versão, não repetir as correspondências e omissões já resolvidas nem voltar a micro-otimizações do núcleo.
