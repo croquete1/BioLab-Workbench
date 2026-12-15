@@ -121,7 +121,7 @@ class QueueSummaryTests(unittest.TestCase):
                 qs.summarize_queue(data)
 
     def test_adapter_cache_reuses_only_validated_exact_strings(self):
-        rows = [job(i) for i in range(1, 21)]
+        rows = [job(i) for i in range(1, 41)]
         for index, row in enumerate(rows):
             row['adapter_id'] = 'adapter-a' if index % 2 else 'adapter-b'
         data = snapshot(rows)
@@ -143,6 +143,13 @@ class QueueSummaryTests(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     qs.summarize_queue(snapshot(altered))
 
+    def test_small_snapshots_use_direct_validation(self):
+        for size in (0, 1, qs.MIN_CACHE_JOBS - 1):
+            data = snapshot([job(i + 1) for i in range(size)])
+            with self.subTest(size=size), patch.object(qs, 'identity', wraps=qs.identity) as validate:
+                self.assertEqual(qs.summarize_queue(data)['job_count'], size)
+                self.assertEqual(validate.call_count, 2 * size)
+
     def test_adapter_cache_bound_and_independent_key_validation(self):
         # Todos os adaptadores após o limite continuam a ser verificados.
         limit = qs.MAX_VALIDATED_ADAPTERS
@@ -154,9 +161,8 @@ class QueueSummaryTests(unittest.TestCase):
         with patch.object(qs, 'identity', wraps=qs.identity) as validate:
             expected = qs.summarize_queue(data)
             self.assertEqual(expected['job_count'], len(rows))
-            self.assertEqual(validate.call_count, len(rows) + limit + 2)
-        with patch.object(qs, '_make_adapter_validator', return_value=qs.identity):
-            self.assertEqual(qs.summarize_queue(data), expected)
+            self.assertEqual(validate.call_count, 2 * len(rows))
+        self.assertEqual(qs.summarize_queue(data), expected)
         for field, value in (('key', rows[0]['key']), ('adapter_id', 'INVALID')):
             altered = [dict(row) for row in rows]
             altered[-1][field] = value

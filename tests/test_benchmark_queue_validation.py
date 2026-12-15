@@ -9,7 +9,7 @@ from scripts import benchmark_queue_validation as bench
 
 class BenchmarkQueueValidationTests(unittest.TestCase):
     def test_equivalent_validation_repeated_and_distinct(self):
-        for count, distinct in ((1, 1), (10000, 1), (10000, 32), (10000, 10000)):
+        for count, distinct in ((1, 1), (10000, 1), (10000, 32), (10000, 129), (10000, 10000)):
             with self.subTest(count=count, distinct=distinct):
                 result = bench.benchmark_case(count, distinct, samples=3)
                 self.assertEqual(result['jobs'], count)
@@ -30,7 +30,6 @@ class BenchmarkQueueValidationTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 bench.benchmark_case(*args)
         original = bench.qs.summarize_queue
-        factory = bench.qs._make_adapter_validator
 
         def fail_when_tracing(data):
             if tracemalloc.is_tracing():
@@ -41,4 +40,4 @@ class BenchmarkQueueValidationTests(unittest.TestCase):
             with self.assertRaises(OSError):
                 bench.benchmark_case(1, 1, samples=1)
         self.assertFalse(tracemalloc.is_tracing())
-        self.assertIs(bench.qs._make_adapter_validator, factory)
+        self.assertIs(bench.qs.summarize_queue, original)
