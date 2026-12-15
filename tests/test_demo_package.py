@@ -9,7 +9,7 @@ import unittest
 from unittest.mock import patch
 from zipfile import ZIP_STORED, ZipFile
 
-from scripts import demo_package, demo_panel
+from scripts import demo_package, demo_panel, package_format, package_verify
 
 ROOT = Path(__file__).resolve().parents[1]
 NAMES = ['LEIA-ME.txt', 'LICENSE.txt', 'SHA256SUMS', 'painel.html']
@@ -79,6 +79,20 @@ class DemoPackageTests(unittest.TestCase):
                     self.assertEqual(demo_package.main(), expected)
                     output.buffer.write.assert_not_called()
                     self.assertTrue(errors.getvalue().strip())
+
+    def test_output_size_boundary_and_preflight(self):
+        with patch.object(demo_package, 'render_panel', return_value=''):
+            overhead = len(demo_package.build_package())
+        size = package_verify.MAX_PACKAGE_BYTES - overhead
+        with patch.object(demo_package, 'render_panel', return_value='x' * size):
+            exact = demo_package.build_package()
+        self.assertEqual(len(exact), package_verify.MAX_PACKAGE_BYTES)
+        package_verify.verify_package(exact, 'demo')
+        with (patch.object(demo_package, 'render_panel', return_value='x' * (size + 1)),
+              patch.object(package_format, 'sha256', side_effect=AssertionError('hash')),
+              patch.object(package_format, 'ZipFile', side_effect=AssertionError('ZIP')),
+              self.assertRaises(ValueError)):
+            demo_package.build_package()
 
     def test_real_process_rejects_unknown_argument(self):
         result = subprocess.run(

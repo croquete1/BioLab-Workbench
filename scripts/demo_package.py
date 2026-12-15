@@ -1,16 +1,15 @@
 """Gera um pacote ZIP portátil da demonstração fictícia; não é um instalador."""
 import argparse
-from hashlib import sha256
-from io import BytesIO
 from pathlib import Path
-from zipfile import ZIP_STORED, ZipFile, ZipInfo
 
 if __package__:
     from .cli_exit import exit_cli, report_error, write_output
     from .demo_panel import render_panel
+    from .package_format import FIXED_DATE, build_stored_package
 else:
     from cli_exit import exit_cli, report_error, write_output
     from demo_panel import render_panel
+    from package_format import FIXED_DATE, build_stored_package
 
 
 INSTRUCTIONS = """BioLab Workbench — demonstração offline
@@ -26,7 +25,6 @@ Os hashes verificam a integridade dos bytes, não autenticidade ou ciência.
 Não é uma release instalável. Consultar LICENSE.txt.
 """
 LICENSE_PATH = Path(__file__).resolve().parents[1] / 'LICENSE'
-FIXED_DATE = (1980, 1, 1, 0, 0, 0)
 
 
 def build_package():
@@ -38,21 +36,7 @@ def build_package():
         'LEIA-ME.txt': INSTRUCTIONS.encode('utf-8'),
         'painel.html': render_panel().encode('utf-8'),
     }
-    manifest = ''.join(
-        f'{sha256(data).hexdigest()}  {name}\n'
-        for name, data in sorted(contents.items())
-    )
-    contents['SHA256SUMS'] = manifest.encode('ascii')
-    output = BytesIO()
-    # Sem compressão nem timestamps do sistema: resultado estável para os mesmos bytes.
-    with ZipFile(output, 'w', compression=ZIP_STORED) as archive:
-        for name, data in sorted(contents.items()):
-            info = ZipInfo(name, date_time=FIXED_DATE)
-            info.create_system = 3
-            info.external_attr = 0o100644 << 16
-            info.compress_type = ZIP_STORED
-            archive.writestr(info, data)
-    return output.getvalue()
+    return build_stored_package('demo', contents)
 
 
 def main():
