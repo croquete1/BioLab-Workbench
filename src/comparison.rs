@@ -274,8 +274,7 @@ mod tests {
                 let mut entries = Vec::new();
                 for (i, &identifier) in identifiers.iter().enumerate() {
                     let old = (old_mask & (1 << i) != 0).then_some(A);
-                    let new = (new_mask & (1 << i) != 0)
-                        .then_some(if i % 2 == 0 { A } else { B });
+                    let new = (new_mask & (1 << i) != 0).then_some(if i % 2 == 0 { A } else { B });
                     if let Some(sha256) = old {
                         previous.push(BorrowedReference { identifier, sha256 });
                     }
