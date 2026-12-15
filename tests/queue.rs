@@ -200,6 +200,114 @@ fn batch_capacity_and_id_exhaustion_are_atomic() {
 }
 
 #[test]
+fn cancel_batch_matches_individual_cancellation_and_reopen() {
+    let dir = Dir::new();
+    let other = Dir::new();
+    let initial = format!(
+        "{HEADER}\n2\ta\tx\tinterrupted\t1\n9\tb\tx\tqueued\t0\n21\tc\tx\tqueued\t0\n22\td\tx\tqueued\t0\n"
+    );
+    fs::write(dir.file(), &initial).unwrap();
+    fs::write(other.file(), &initial).unwrap();
+    let mut batch = Queue::open(&dir.file()).unwrap();
+    let mut individual = Queue::open(&other.file()).unwrap();
+    for queue in [&mut batch, &mut individual] {
+        assert_eq!(queue.start_next().unwrap(), Some(9));
+    }
+    batch.cancel_batch(&[21, 2, 9, 21]).unwrap();
+    for id in [21, 2, 9] {
+        individual.cancel(id).unwrap();
+    }
+    assert_eq!(batch.jobs(), individual.jobs());
+    assert_eq!(
+        fs::read(dir.file()).unwrap(),
+        fs::read(other.file()).unwrap()
+    );
+    assert_eq!(batch.submit("a", "x").unwrap(), 2);
+    drop(batch);
+    let mut batch = Queue::open(&dir.file()).unwrap();
+    assert_eq!(batch.get(2).unwrap().attempts, 1);
+    assert_eq!(batch.get(9).unwrap().attempts, 1);
+    assert_eq!(batch.start_next().unwrap(), Some(22));
+    assert_eq!(batch.submit("e", "x").unwrap(), 23);
+}
+
+#[test]
+fn invalid_cancel_batch_preserves_every_job() {
+    let dir = Dir::new();
+    let mut queue = Queue::open(&dir.file()).unwrap();
+    queue
+        .submit_batch(&[("a", "x"), ("b", "x"), ("c", "x")])
+        .unwrap();
+    queue.cancel(2).unwrap();
+    let before = fs::read(dir.file()).unwrap();
+    let jobs = queue.jobs().to_vec();
+    assert!(matches!(
+        queue.cancel_batch(&[1, 99]),
+        Err(QueueError::UnknownJob)
+    ));
+    assert!(matches!(
+        queue.cancel_batch(&[1, 2]),
+        Err(QueueError::InvalidTransition {
+            from: State::Cancelled,
+            to: State::Cancelled
+        })
+    ));
+    let oversized = vec![1; biolab_core::queue::MAX_JOBS + 1];
+    assert!(matches!(
+        queue.cancel_batch(&oversized),
+        Err(QueueError::Full)
+    ));
+    queue.cancel_batch(&[]).unwrap();
+    assert_eq!(queue.jobs(), jobs);
+    assert_eq!(fs::read(dir.file()).unwrap(), before);
+    assert_eq!(queue.start_next().unwrap(), Some(1));
+}
+
+#[test]
+fn abrupt_owner_exit_requires_explicit_recovery() {
+    let dir = Dir::new();
+    let status = std::process::Command::new(std::env::current_exe().unwrap())
+        .current_dir(&dir.0)
+        .env("BIOLAB_QUEUE_ABRUPT_TEST_CHILD", "1")
+        .args(["--ignored", "--exact", "abrupt_queue_child"])
+        .status()
+        .unwrap();
+    assert_eq!(status.code(), Some(37));
+
+    let before = fs::read(dir.file()).unwrap();
+    let lock = lock_path(&dir);
+    assert!(lock.exists());
+    assert!(matches!(Queue::open(&dir.file()), Err(QueueError::Locked)));
+    assert_eq!(fs::read(dir.file()).unwrap(), before);
+    let jobs = biolab_core::queue::parse_document(&before).unwrap();
+    assert_eq!(jobs[0].state, State::Running);
+    assert_eq!(jobs[1].state, State::Queued);
+
+    // O subprocesso já terminou: só o teste remove o seu próprio bloqueio.
+    fs::remove_file(lock).unwrap();
+    let mut queue = Queue::open(&dir.file()).unwrap();
+    assert_eq!(queue.get(1).unwrap().state, State::Interrupted);
+    assert_eq!(queue.get(1).unwrap().attempts, 1);
+    assert_eq!(queue.start_next().unwrap(), Some(2));
+    assert_eq!(queue.get(1).unwrap().state, State::Interrupted);
+}
+
+#[test]
+#[ignore = "executado em subprocesso pelo teste de saída abrupta"]
+fn abrupt_queue_child() {
+    if std::env::var("BIOLAB_QUEUE_ABRUPT_TEST_CHILD").as_deref() != Ok("1") {
+        return;
+    }
+    let mut queue = Queue::open(std::path::Path::new("queue.tsv")).unwrap();
+    queue
+        .submit_batch(&[("running", "x"), ("waiting", "x")])
+        .unwrap();
+    assert_eq!(queue.start_next().unwrap(), Some(1));
+    // Não executar Drop: reproduzir uma sessão que termina sem libertar o lock.
+    std::process::exit(37);
+}
+
+#[test]
 fn sparse_ids_preserve_exact_bytes_and_lookup_after_mutations() {
     let dir = Dir::new();
     let path = dir.file();

@@ -426,6 +426,46 @@ impl Queue {
         self.transition(id, State::Cancelled)
     }
 
+    /// Cancela um lote numa única substituição; nenhum prefixo é gravado em erro.
+    /// Repetições no mesmo pedido contam uma vez; estados terminais são recusados.
+    pub fn cancel_batch(&mut self, ids: &[u64]) -> Result<(), QueueError> {
+        self.ensure_writable()?;
+        if ids.len() > MAX_JOBS {
+            return Err(QueueError::Full);
+        }
+        let mut staged = HashMap::new();
+        for &id in ids {
+            let index = self.job_index(id).ok_or(QueueError::UnknownJob)?;
+            let original = &self.jobs[index];
+            if !original.state.can_become(State::Cancelled) {
+                return Err(QueueError::InvalidTransition {
+                    from: original.state,
+                    to: State::Cancelled,
+                });
+            }
+            staged.entry(index).or_insert_with(|| {
+                let mut job = original.clone();
+                job.state = State::Cancelled;
+                job
+            });
+        }
+        if staged.is_empty() {
+            return Ok(());
+        }
+        let text = serialize(
+            self.jobs
+                .iter()
+                .enumerate()
+                .map(|(index, job)| staged.get(&index).unwrap_or(job)),
+        );
+        self.commit(&text, |queue| {
+            for (index, job) in staged {
+                queue.queued.remove(&job.id);
+                queue.jobs[index] = job;
+            }
+        })
+    }
+
     /// Recoloca explicitamente uma tarefa interrompida na fila, se restarem tentativas.
     pub fn requeue(&mut self, id: u64) -> Result<(), QueueError> {
         self.transition(id, State::Queued)
@@ -738,6 +778,8 @@ mod tests {
             fs::write(PathBuf::from(temporary), b"ocupado").unwrap();
         }
         assert!(matches!(queue.start_next(), Err(QueueError::Io(_))));
+        assert!(matches!(queue.cancel_batch(&[1]), Err(QueueError::Io(_))));
+        queue.cancel_batch(&[]).unwrap();
         assert!(matches!(queue.submit("b", "x"), Err(QueueError::Io(_))));
         assert!(matches!(
             queue.submit_batch(&[("c", "x"), ("d", "x")]),
@@ -865,6 +907,40 @@ mod tests {
         let visible = parse_document(&fs::read(&path).unwrap()).unwrap();
         assert_eq!(queue.jobs(), visible);
         assert!(matches!(queue.cancel(2), Err(QueueError::ReopenRequired)));
+    }
+
+    #[test]
+    fn cancel_batch_post_rename_failure_preserves_entire_visible_batch() {
+        let fixture = Fixture::new();
+        let path = fixture.file();
+        fs::write(
+            &path,
+            format!("{HEADER}\n2\ta\tx\tqueued\t0\n9\tb\tx\tinterrupted\t1\n"),
+        )
+        .unwrap();
+        let mut queue = Queue::open_with_sync(&path, fail_sync).unwrap();
+        assert!(matches!(
+            queue.cancel_batch(&[9, 2, 9]),
+            Err(QueueError::DurabilityUncertain(_))
+        ));
+        assert_indexes(&queue);
+        let visible = parse_document(&fs::read(&path).unwrap()).unwrap();
+        assert_eq!(queue.jobs(), visible);
+        assert!(visible.iter().all(|job| job.state == State::Cancelled));
+        assert_eq!(visible[1].attempts, 1);
+        assert!(matches!(
+            queue.cancel_batch(&[]),
+            Err(QueueError::ReopenRequired)
+        ));
+        assert!(matches!(
+            queue.cancel_batch(&[2]),
+            Err(QueueError::ReopenRequired)
+        ));
+        drop(queue);
+        let mut queue = Queue::open(&path).unwrap();
+        assert_eq!(queue.jobs(), visible);
+        assert_eq!(queue.start_next().unwrap(), None);
+        assert_eq!(queue.submit("c", "x").unwrap(), 10);
     }
 
     #[test]
