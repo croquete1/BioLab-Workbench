@@ -77,8 +77,7 @@ fn length(input: &mut &[u8], field: &'static str, max: usize) -> Result<usize, L
         .iter()
         .position(|&byte| byte == b'\n')
         .ok_or(LogError::InvalidLength { field })?;
-    let row = std::str::from_utf8(&input[..end])
-        .map_err(|_| LogError::InvalidLength { field })?;
+    let row = std::str::from_utf8(&input[..end]).map_err(|_| LogError::InvalidLength { field })?;
     let (name, value) = row
         .split_once('\t')
         .ok_or(LogError::InvalidLength { field })?;
@@ -112,11 +111,8 @@ pub fn check_log(version: &str, bytes: &[u8]) -> Result<LogSummary, LogError> {
     let mut input = bytes.strip_prefix(MAGIC).ok_or(LogError::InvalidHeader)?;
     let descriptor_bytes = length(&mut input, "descriptor_bytes", MAX_DESCRIPTOR_BYTES)?;
     let pairs = length(&mut input, "pair_count", MAX_PAIRS)?;
-    let descriptor = parse_descriptor(
-        version,
-        take(&mut input, descriptor_bytes, "descriptor")?,
-    )
-    .map_err(LogError::Descriptor)?;
+    let descriptor = parse_descriptor(version, take(&mut input, descriptor_bytes, "descriptor")?)
+        .map_err(LogError::Descriptor)?;
     let mut ids = BTreeSet::new();
     let mut summary = LogSummary {
         pairs,

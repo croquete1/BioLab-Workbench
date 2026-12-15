@@ -213,6 +213,8 @@ fn validates_full_batch_at_payload_and_pair_limits() {
     let too_many = log(DESCRIPTOR, &vec![pair(1, b"", Status::Ok); MAX_PAIRS + 1]);
     assert!(matches!(
         check_log("1", &too_many),
-        Err(LogError::InvalidLength { field: "pair_count" })
+        Err(LogError::InvalidLength {
+            field: "pair_count"
+        })
     ));
 }

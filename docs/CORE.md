@@ -120,6 +120,26 @@ Os parênteses retos e marcadores são explicativos, não fazem parte do envelop
 
 A saída JSON v1 contém pair_count, ok, rejected e somas de bytes dos payloads de pedidos/respostas (não tamanhos dos frames); transport_verified, artifact_verified, execution_authorized e review_verified são sempre false. Não republica identificadores, digests nem payloads. Erros: 2 para contrato inválido e stdout vazio, 1 para falha de transporte, 0 apenas após resposta completa. Um rejected válido não é erro do validador nem confirmação de falha de processo. Consumir apenas após código 0.
 
+#### Preparar e validar sem construir o envelope manualmente
+
+A ferramenta Python própria produz apenas o enquadramento; não interpreta nem valida a semântica das mensagens. A demonstração fixa permite experimentar o fluxo completo sem preparar ficheiros de mensagens nem executar um adaptador. Após compilar o núcleo com `cargo build --locked --offline`, em Linux:
+
+```sh
+python -m scripts.exchange_log_pack --demo > lote.bin
+target/debug/biolab-core check-exchange-log 1 < lote.bin
+```
+
+Em Windows cmd.exe, usar `target\\debug\\biolab-core.exe` e a mesma redireção; em PowerShell usar cmd.exe para a saída binária. Confirmar código 0 de cada comando separadamente. A demonstração contém três pares (dois ok, um rejected), incluindo payload binário e vazio, sem dados reais.
+
+Para preparar mensagens próprias sintéticas já guardadas, indicar os caminhos explicitamente; repetir `--pair PEDIDO RESPOSTA` até 32 vezes:
+
+```sh
+python -m scripts.exchange_log_pack --descriptor descritor.tsv --pair pedido1.bin resposta1.bin --pair pedido2.bin resposta2.bin > lote.bin
+target/debug/biolab-core check-exchange-log 1 < lote.bin
+```
+
+O produtor preserva todos os bytes e a ordem, sem converter CRLF, interpretar payloads ou consultar caminhos indicados nos dados. Aceita apenas ficheiros regulares locais estáveis, com limites por bloco; rejeita argumentos incompatíveis, blocos vazios/excessivos ou falhas de leitura sem publicar um lote parcial. Código 0 do produtor confirma apenas enquadramento e transporte: **a validação integral é feita pelo segundo comando Rust**. O lote bruto contém os dados originais e não deve ser publicado; só o diagnóstico é agregado. Não há proteção contra alterações concorrentes dos ficheiros nem execução de adaptadores. Eliminar apenas o ficheiro descartável próprio depois de utilizado.
+
 A prova de integração `cargo test --locked --offline --test exchange_log_cli` constrói o envelope com fixtures próprias, testa pares mistos, limites, duplicação, troca e truncamento, e invoca a CLI Rust como processo de teste, não um adaptador. F01.3/F02.1 continuam abertas: o diagnóstico não prova transporte de um adaptador externo, isolamento, recuperação, autorização ou ciência.
 
 ## Propriedades de forma canónica (regressão por mutação)
