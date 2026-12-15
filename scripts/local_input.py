@@ -1,4 +1,5 @@
 """Leitura limitada de streams e ficheiros locais escolhidos pelo operador."""
+from io import BytesIO
 import os
 import stat
 import sys
@@ -8,12 +9,15 @@ def read_bounded(stream, limit):
     """Ler até EOF confirmado ou um byte além do limite."""
     if type(limit) is not int or limit < 0:
         raise ValueError('Limite de leitura inválido.')
-    data = bytearray()
-    buffer = bytearray(min(65536, limit + 1))
-    while len(data) <= limit:
+    # Evitar a cópia integral de bytearray para bytes e o buffer de 64 KiB
+    # nas entradas pequenas. O limite total e o byte adicional são os mesmos.
+    data = BytesIO()
+    buffer = bytearray(min(16384, limit + 1))
+    size = 0
+    while size <= limit:
         # read() pode devolver um prefixo válido quando o pipe não bloqueante
         # fica temporariamente vazio. readinto distingue None de EOF (zero).
-        window = memoryview(buffer)[:min(len(buffer), limit + 1 - len(data))]
+        window = memoryview(buffer)[:min(len(buffer), limit + 1 - size)]
         count = stream.readinto(window)
         if count is None:
             raise OSError('Leitura incompleta.')
@@ -21,8 +25,12 @@ def read_bounded(stream, limit):
             raise OSError('Contagem de leitura inválida.')
         if count == 0:
             break
-        data.extend(window[:count])
-    return bytes(data)
+        data.write(window[:count])
+        size += count
+        # Substituir, não redimensionar, o buffer com uma vista ativa.
+        if count == len(buffer) and len(buffer) < min(65536, limit + 1 - size):
+            buffer = bytearray(min(65536, limit + 1 - size))
+    return data.getvalue()
 
 
 def read_stdin(limit):
