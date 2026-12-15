@@ -248,9 +248,7 @@ mod tests {
         ];
         for separator in ["\n", "\r\n"] {
             for order in orders {
-                let input = order
-                    .map(|id| format!("{id}\t{DIGEST}"))
-                    .join(separator);
+                let input = order.map(|id| format!("{id}\t{DIGEST}")).join(separator);
                 let references = parse_manifest("1", input.as_bytes()).unwrap();
                 assert_eq!(
                     references
