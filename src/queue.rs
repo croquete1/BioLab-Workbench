@@ -381,11 +381,7 @@ impl Queue {
 
     /// Uma falha antes do rename preserva o estado anterior. Depois do rename,
     /// os dados novos já são visíveis; uma falha de sync não permite desfazê-los.
-    fn commit(
-        &mut self,
-        text: &str,
-        apply: impl FnOnce(&mut Vec<Job>),
-    ) -> Result<(), QueueError> {
+    fn commit(&mut self, text: &str, apply: impl FnOnce(&mut Vec<Job>)) -> Result<(), QueueError> {
         self.ensure_writable()?;
         // A alteração preparada só passa para a memória após a substituição.
         // Não clonar as tarefas que não mudam; manter o mesmo protocolo de I/O.

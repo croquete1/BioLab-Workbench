@@ -583,7 +583,6 @@ fn preexisting_temporary_links_are_preserved() {
     assert_eq!(Queue::open(&dir.file()).unwrap().jobs().len(), 1);
 }
 
-
 // Mede software local com identificadores sintéticos. Sem limiar temporal no CI.
 #[test]
 #[ignore = "benchmark manual opt-in, inclui I/O e sincronização do disco"]
