@@ -1,7 +1,7 @@
 //! Testes da fila persistente (F02.2): estados, idempotência, gravação atómica e recuperação.
 //! Identificadores sintéticos; nenhuma tarefa é executada.
 
-use biolab_core::queue::{Queue, QueueError, State, HEADER};
+use biolab_core::queue::{AttemptOutcome, Queue, QueueError, State, HEADER};
 use std::fs;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -375,6 +375,69 @@ fn lifecycle_follows_the_closed_transition_table() {
         }
     }
     assert!(matches!(queue.cancel(99), Err(QueueError::UnknownJob)));
+}
+
+#[test]
+fn attempt_outcomes_reject_delayed_and_future_results_after_restart() {
+    for (outcome, expected_state) in [
+        (AttemptOutcome::Succeeded, State::Succeeded),
+        (AttemptOutcome::Failed, State::Failed),
+        (AttemptOutcome::Interrupted, State::Interrupted),
+    ] {
+        let dir = Dir::new();
+        let mut queue = Queue::open(&dir.file()).unwrap();
+        let id = queue.submit("a", "x").unwrap();
+        assert!(matches!(
+            queue.record_attempt_outcome(id, 0, outcome),
+            Err(QueueError::InvalidTransition {
+                from: State::Queued,
+                ..
+            })
+        ));
+        assert_eq!(queue.start_next().unwrap(), Some(id));
+        queue
+            .record_attempt_outcome(id, 1, AttemptOutcome::Interrupted)
+            .unwrap();
+        assert!(matches!(
+            queue.record_attempt_outcome(id, 1, outcome),
+            Err(QueueError::InvalidTransition {
+                from: State::Interrupted,
+                ..
+            })
+        ));
+        drop(queue);
+        let mut queue = Queue::open(&dir.file()).unwrap();
+        queue.requeue(id).unwrap();
+        assert_eq!(queue.start_next().unwrap(), Some(id));
+        let before = fs::read(dir.file()).unwrap();
+        let jobs = queue.jobs().to_vec();
+        for reported in [0, 1, 3, u32::MAX] {
+            assert!(matches!(
+                queue.record_attempt_outcome(id, reported, outcome),
+                Err(QueueError::StaleAttempt { reported: value, current: 2 })
+                    if value == reported
+            ));
+            assert_eq!(queue.jobs(), jobs);
+            assert_eq!(fs::read(dir.file()).unwrap(), before);
+        }
+        assert!(matches!(
+            queue.record_attempt_outcome(99, 2, outcome),
+            Err(QueueError::UnknownJob)
+        ));
+        queue.record_attempt_outcome(id, 2, outcome).unwrap();
+        assert_eq!(queue.get(id).unwrap().state, expected_state);
+        assert_eq!(queue.get(id).unwrap().attempts, 2);
+        let after = fs::read(dir.file()).unwrap();
+        assert!(matches!(
+            queue.record_attempt_outcome(id, 2, outcome),
+            Err(QueueError::InvalidTransition { .. })
+        ));
+        assert_eq!(fs::read(dir.file()).unwrap(), after);
+        drop(queue);
+        let queue = Queue::open(&dir.file()).unwrap();
+        assert_eq!(queue.get(id).unwrap().state, expected_state);
+        assert_eq!(queue.get(id).unwrap().attempts, 2);
+    }
 }
 
 #[test]
