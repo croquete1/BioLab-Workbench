@@ -45,6 +45,51 @@ fn describes_empty_queue() {
 }
 
 #[test]
+fn describes_maximum_queue_with_all_states_and_sparse_ids() {
+    use biolab_core::queue::MAX_JOBS;
+    use std::fmt::Write as _;
+
+    let states = [
+        "queued",
+        "running",
+        "succeeded",
+        "failed",
+        "cancelled",
+        "interrupted",
+    ];
+    let mut input = String::from("biolab-queue\t1\n");
+    let mut expected = String::from(r#"{"schema_version":1,"format_valid":true,"jobs":["#);
+    for index in 0..MAX_JOBS {
+        let id = 2 * index + 1;
+        let state = states[index % states.len()];
+        let attempts = usize::from(state != "queued");
+        writeln!(input, "{id}\tjob-{id}\tx\t{state}\t{attempts}").unwrap();
+        if index != 0 {
+            expected.push(',');
+        }
+        write!(
+            expected,
+            r#"{{"id":{id},"key":"job-{id}","adapter_id":"x","state":"{state}","attempts":{attempts}}}"#
+        )
+        .unwrap();
+    }
+    expected.push_str(r#"],"counts":{"#);
+    for (index, state) in states.iter().enumerate() {
+        if index != 0 {
+            expected.push(',');
+        }
+        let count = MAX_JOBS / states.len() + usize::from(index < MAX_JOBS % states.len());
+        write!(expected, r#""{state}":{count}"#).unwrap();
+    }
+    expected.push_str(r#"},"execution_authorized":false,"review_verified":false}"#);
+    expected.push('\n');
+    let result = run(&["describe-queue", "1"], input.as_bytes());
+    assert_eq!(result.status.code(), Some(0));
+    assert!(result.stderr.is_empty());
+    assert_eq!(result.stdout, expected.as_bytes());
+}
+
+#[test]
 fn rejects_invalid_input_versions_and_arguments_without_output() {
     for (args, input) in [
         (vec!["describe-queue", "2"], &b"biolab-queue\t1\n"[..]),
