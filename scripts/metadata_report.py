@@ -32,6 +32,7 @@ FIELDS = {'schema_version', 'references', 'comparison', 'inventory'}
 NO_ADAPTER = object()
 NO_QUEUE = object()
 NO_EXCHANGE = object()
+INVALID_QUEUE = object()
 
 
 def build_report(data, *, inventory_kind='inventory', adapter=NO_ADAPTER, queue=NO_QUEUE,
@@ -88,6 +89,45 @@ def build_report(data, *, inventory_kind='inventory', adapter=NO_ADAPTER, queue=
     return report
 
 
+def _parse_model(payload, *, inventory_payload=None, inventory_kind='inventory',
+                 adapter_payload=None, queue=NO_QUEUE, previous_queue=NO_QUEUE,
+                 exchange_payload=None):
+    """Construir apenas a projeção validada; não conservar os snapshots no modelo."""
+    extra = sum(len(part) for part in (inventory_payload, adapter_payload) if part is not None)
+    if len(payload) + extra > MAX_INPUT:
+        raise ValueError('Relatório demasiado extenso.')
+    if queue is INVALID_QUEUE or previous_queue is INVALID_QUEUE:
+        raise ValueError('Descrição de fila inválida.')
+    data = json.loads(payload.decode('utf-8'), object_pairs_hook=unique_object,
+                      parse_constant=reject_constant)
+    if inventory_payload is not None:
+        # Não substituir silenciosamente inventário presente no envelope.
+        if type(data) is not dict or data.keys() != FIELDS - {'inventory'}:
+            raise ValueError('Descrição conjunta inválida.')
+        data['inventory'] = json.loads(inventory_payload.decode('utf-8'),
+                                       object_pairs_hook=unique_object,
+                                       parse_constant=reject_constant)
+    adapter = (json.loads(adapter_payload.decode('utf-8'), object_pairs_hook=unique_object,
+                          parse_constant=reject_constant)
+               if adapter_payload is not None else NO_ADAPTER)
+    exchange = (decode_summary(exchange_payload)
+                if exchange_payload is not None else NO_EXCHANGE)
+    return build_report(data, inventory_kind=inventory_kind, adapter=adapter, queue=queue,
+                        previous_queue=previous_queue, exchange=exchange)
+
+
+def _encode_report(report, output_format):
+    if output_format == 'html':
+        return render_report(report).encode('utf-8')
+    if output_format not in ('json', 'zip'):
+        raise ValueError('Formato de saída não suportado.')
+    json_bytes = (json.dumps(report, ensure_ascii=False, sort_keys=True,
+                             separators=(',', ':'), allow_nan=False) + '\n').encode('utf-8')
+    if output_format == 'zip':
+        return build_package(json_bytes, render_report(report).encode('utf-8'))
+    return json_bytes
+
+
 def parse_report(payload, *, output_format='json', inventory_payload=None,
                  inventory_kind='inventory', adapter_payload=None, queue_payload=None,
                  previous_queue_payload=None, exchange_payload=None):
@@ -100,37 +140,36 @@ def parse_report(payload, *, output_format='json', inventory_payload=None,
            for part in (queue_payload, previous_queue_payload)):
         raise ValueError('Descrição de fila demasiado extensa.')
     try:
-        data = json.loads(payload.decode('utf-8'), object_pairs_hook=unique_object,
-                          parse_constant=reject_constant)
-        if inventory_payload is not None:
-            # Não substituir silenciosamente inventário presente no envelope.
-            if type(data) is not dict or data.keys() != FIELDS - {'inventory'}:
-                raise ValueError('Descrição conjunta inválida.')
-            data['inventory'] = json.loads(inventory_payload.decode('utf-8'),
-                                           object_pairs_hook=unique_object,
-                                           parse_constant=reject_constant)
-        adapter = (json.loads(adapter_payload.decode('utf-8'), object_pairs_hook=unique_object,
-                              parse_constant=reject_constant)
-                   if adapter_payload is not None else NO_ADAPTER)
         queue = decode_snapshot(queue_payload) if queue_payload is not None else NO_QUEUE
         previous_queue = (decode_snapshot(previous_queue_payload)
                           if previous_queue_payload is not None else NO_QUEUE)
-        exchange = (decode_summary(exchange_payload)
-                    if exchange_payload is not None else NO_EXCHANGE)
-        report = build_report(data, inventory_kind=inventory_kind, adapter=adapter, queue=queue,
-                              previous_queue=previous_queue, exchange=exchange)
-        if output_format == 'html':
-            return render_report(report).encode('utf-8')
-        if output_format not in ('json', 'zip'):
-            raise ValueError('Formato de saída não suportado.')
-        json_bytes = (json.dumps(report, ensure_ascii=False, sort_keys=True,
-                                 separators=(',', ':'), allow_nan=False) + '\n').encode('utf-8')
-        if output_format == 'zip':
-            return build_package(json_bytes, render_report(report).encode('utf-8'))
-        return json_bytes
+        report = _parse_model(payload, inventory_payload=inventory_payload,
+                              inventory_kind=inventory_kind, adapter_payload=adapter_payload,
+                              queue=queue, previous_queue=previous_queue,
+                              exchange_payload=exchange_payload)
+        del queue, previous_queue
+        return _encode_report(report, output_format)
     except (ValueError, KeyError, TypeError, RecursionError, OverflowError) as error:
         # Não apresentar texto arbitrário do documento nos diagnósticos.
         raise ValueError('Metadados inválidos ou incoerentes.') from error
+
+
+def _read_queue_document(path, *, early_limit=False):
+    """Descodificar um ficheiro limitado e libertar os bytes antes do seguinte.
+
+    A CLI anterior lia todos os ficheiros antes de validar JSON. Preservar a
+    precedência de falhas de transporte, sem reter uma exceção com traceback
+    que possa manter os bytes ou objetos parcialmente descodificados vivos.
+    """
+    if path is None:
+        return NO_QUEUE
+    payload = read_regular_file(path, MAX_QUEUE_INPUT)
+    if early_limit and len(payload) > MAX_QUEUE_INPUT:
+        raise ValueError('Descrição de fila demasiado extensa.')
+    try:
+        return decode_snapshot(payload)
+    except (ValueError, KeyError, TypeError, RecursionError, OverflowError):
+        return INVALID_QUEUE
 
 
 def main():
@@ -171,19 +210,19 @@ def main():
             raise ValueError('Relatório demasiado extenso.')
         # A descrição JSON da fila tem um limite independente, para cobrir a
         # fila máxima; só os agregados entram na saída e no pacote existente.
-        queue = (read_regular_file(args.queue, MAX_QUEUE_INPUT)
-                 if args.queue is not None else None)
-        if queue is not None and len(queue) > MAX_QUEUE_INPUT:
-            raise ValueError('Descrição de fila demasiado extensa.')
-        previous_queue = (read_regular_file(args.previous_queue, MAX_QUEUE_INPUT)
-                          if args.previous_queue is not None else None)
+        queue = _read_queue_document(args.queue, early_limit=True)
+        previous_queue = _read_queue_document(args.previous_queue)
         exchange = (read_regular_file(args.exchange_summary, MAX_SUMMARY_INPUT)
                     if args.exchange_summary is not None else None)
-        result = parse_report(payload, output_format=args.format, inventory_payload=inventory,
+        report = _parse_model(payload, inventory_payload=inventory,
                               inventory_kind=args.inventory_kind, adapter_payload=adapter,
-                              queue_payload=queue, previous_queue_payload=previous_queue,
+                              queue=queue, previous_queue=previous_queue,
                               exchange_payload=exchange)
-    except ValueError:
+        # O relatório contém apenas agregados. Libertar os dois snapshots
+        # e os restantes bytes antes de criar HTML, JSON ou ZIP.
+        del queue, previous_queue, payload, inventory, adapter, exchange
+        result = _encode_report(report, args.format)
+    except (ValueError, KeyError, TypeError, RecursionError, OverflowError):
         return report_error('Metadados inválidos ou incoerentes.', 2)
     except OSError:
         return report_error('Falha de leitura.', 1)

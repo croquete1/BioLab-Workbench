@@ -7,6 +7,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 
 from scripts import demo_panel, hardware_summary, metadata_report
 
@@ -201,6 +202,83 @@ class MetadataReportTests(unittest.TestCase):
                                     capture_output=True, timeout=15)
             self.assertEqual(failed.returncode, 1, failed.stderr)
             self.assertEqual(failed.stdout, b'')
+
+    def test_cli_queue_documents_are_decoded_once_and_projected_before_render(self):
+        from scripts import queue_summary
+
+        counts = dict.fromkeys(queue_summary.STATES, 0)
+        counts['queued'] = 1
+        snapshot = {'schema_version': 1, 'format_valid': True,
+                    'jobs': [{'id': 1, 'key': 'private-job', 'adapter_id': 'private-adapter',
+                              'state': 'queued', 'attempts': 0}],
+                    'counts': counts, 'execution_authorized': False, 'review_verified': False}
+        envelope, raw = encode(fixture()), encode(snapshot)
+        expected = metadata_report.parse_report(envelope, queue_payload=raw,
+                                               previous_queue_payload=raw)
+        events = []
+        decode = metadata_report.decode_snapshot
+        render = metadata_report._encode_report
+
+        def read(path, limit):
+            events.append(('read', path.name))
+            return envelope if path.name == 'input' else raw
+
+        def decode_once(payload):
+            events.append(('decode', len(payload)))
+            return decode(payload)
+
+        def encode_model(model, fmt):
+            events.append(('encode', fmt))
+            self.assertNotIn('jobs', model)
+            self.assertNotIn(b'private-job', encode(model))
+            return render(model, fmt)
+
+        with patch.object(sys, 'argv', ['metadata_report', '--input', 'input',
+                                        '--queue', 'current', '--previous-queue', 'previous']):
+            with patch.object(metadata_report, 'read_regular_file', side_effect=read):
+                with patch.object(metadata_report, 'decode_snapshot', side_effect=decode_once):
+                    with patch.object(metadata_report, '_encode_report', side_effect=encode_model):
+                        with patch.object(metadata_report, 'write_output', return_value=0) as write:
+                            self.assertEqual(metadata_report.main(), 0)
+                            write.assert_called_once_with(expected)
+        self.assertEqual(events, [('read', 'input'), ('read', 'current'), ('decode', len(raw)),
+                                  ('read', 'previous'), ('decode', len(raw)), ('encode', 'json')])
+
+    def test_cli_queue_decode_errors_preserve_transport_precedence(self):
+        from scripts import queue_summary
+
+        raw = encode({'schema_version': 1, 'format_valid': True, 'jobs': [],
+                      'counts': dict.fromkeys(queue_summary.STATES, 0),
+                      'execution_authorized': False, 'review_verified': False})
+        envelope = encode(fixture())
+        with tempfile.TemporaryDirectory() as directory:
+            current, previous, exchange = (Path(directory) / name for name in
+                                           ('current', 'previous', 'exchange'))
+            current.write_bytes(b'null')
+            command = [sys.executable, '-m', 'scripts.metadata_report',
+                       '--queue', str(current), '--previous-queue', str(previous)]
+            def invoke(extra=()):
+                return subprocess.run(command + list(extra), cwd=ROOT, input=envelope,
+                                      capture_output=True, timeout=15)
+
+            for current_payload in (b'null', b'\xff', b'{"a":1,"a":2}'):
+                current.write_bytes(current_payload)
+                previous.unlink(missing_ok=True)
+                result = invoke()
+                self.assertEqual(result.returncode, 1, result.stderr)
+                self.assertEqual(result.stdout, b'')
+                previous.write_bytes(raw)
+                result = invoke()
+                self.assertEqual(result.returncode, 2, result.stderr)
+                self.assertEqual(result.stdout, b'')
+                result = invoke(('--exchange-summary', str(exchange)))
+                self.assertEqual(result.returncode, 1, result.stderr)
+                self.assertEqual(result.stdout, b'')
+            current.write_bytes(b' ' * (queue_summary.MAX_QUEUE_INPUT + 1))
+            previous.unlink()
+            result = invoke()
+            self.assertEqual(result.returncode, 2, result.stderr)
+            self.assertEqual(result.stdout, b'')
 
     def test_queue_snapshot_transport_limits_and_invalid_inputs(self):
         from scripts import queue_summary
