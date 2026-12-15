@@ -10,17 +10,14 @@ from zlib import crc32
 if __package__:
     from .cli_exit import exit_cli, report_error, write_output
     from .local_input import read_regular_file
+    from .package_format import CREATE_SYSTEM, EXTERNAL_ATTR, MAX_PACKAGE_BYTES, MEMBERS
 else:
     from cli_exit import exit_cli, report_error, write_output
     from local_input import read_regular_file
+    from package_format import CREATE_SYSTEM, EXTERNAL_ATTR, MAX_PACKAGE_BYTES, MEMBERS
 
 
-MAX_PACKAGE_BYTES = 1_048_576
-# Os dois produtores escrevem cada membro como ficheiro regular Unix 0644
-# (create_system 3). Outro tipo (p. ex. ligação simbólica 0o120777) seria
-# reproduzido por extratores comuns e não pertence ao formato.
-EXTERNAL_ATTR = 0o100644 << 16
-CREATE_SYSTEM = 3
+# Os atributos fixos e o limite são partilhados com os produtores.
 # Valores fixos emitidos por ambos os produtores: versão 2.0 (20) para criar
 # e extrair, e data/hora DOS de 1980-01-01 00:00 (data 33, hora 0).
 ZIP_VERSION = 20
@@ -28,10 +25,6 @@ DOS_TIME = 0
 DOS_DATE = 33
 CENTRAL_HEADER = struct.Struct('<4s4B4H3I5H2I')
 END_RECORD = struct.Struct('<4s4H2IH')
-MEMBERS = {
-    'demo': ('LEIA-ME.txt', 'LICENSE.txt', 'SHA256SUMS', 'painel.html'),
-    'metadata': ('LEIA-ME.txt', 'SHA256SUMS', 'relatorio.html', 'relatorio.json'),
-}
 
 
 def verify_local_headers(payload, infos, directory_start):

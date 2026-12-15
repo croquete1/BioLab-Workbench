@@ -1,7 +1,8 @@
 """Empacota duas representações do mesmo relatório declarativo validado."""
-from hashlib import sha256
-from io import BytesIO
-from zipfile import ZIP_STORED, ZipFile, ZipInfo
+if __package__:
+    from .package_format import build_stored_package
+else:
+    from package_format import build_stored_package
 
 INSTRUCTIONS = """BioLab Workbench — relatório local de metadados
 
@@ -23,17 +24,4 @@ def build_package(json_bytes, html_bytes):
         'relatorio.json': json_bytes,
         'relatorio.html': html_bytes,
     }
-    contents['SHA256SUMS'] = ''.join(
-        f'{sha256(data).hexdigest()}  {name}\n'
-        for name, data in sorted(contents.items())
-    ).encode('ascii')
-    output = BytesIO()
-    # Sem datas da máquina, compressão ou nomes derivados da entrada.
-    with ZipFile(output, 'w', compression=ZIP_STORED) as archive:
-        for name, data in sorted(contents.items()):
-            info = ZipInfo(name, date_time=(1980, 1, 1, 0, 0, 0))
-            info.create_system = 3
-            info.external_attr = 0o100644 << 16
-            info.compress_type = ZIP_STORED
-            archive.writestr(info, data)
-    return output.getvalue()
+    return build_stored_package('metadata', contents)
