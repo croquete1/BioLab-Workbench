@@ -5,6 +5,7 @@ from io import BytesIO
 from pathlib import Path
 import struct
 from zipfile import BadZipFile, ZIP_STORED, ZipFile
+from zlib import crc32
 
 if __package__:
     from .cli_exit import exit_cli, report_error, write_output
@@ -15,7 +16,6 @@ else:
 
 
 MAX_PACKAGE_BYTES = 1_048_576
-HASH_CHUNK_BYTES = 65_536
 # Os dois produtores escrevem cada membro como ficheiro regular Unix 0644
 # (create_system 3). Outro tipo (p. ex. ligação simbólica 0o120777) seria
 # reproduzido por extratores comuns e não pertence ao formato.
@@ -39,6 +39,7 @@ def verify_local_headers(payload, infos, directory_start):
     # Os produtores escrevem membros contíguos, sem descritores de dados, ZIP64
     # ou campos extra locais. Os limites de 1 MiB dispensam essas extensões.
     offset = 0
+    ranges = {}
     for info in infos:
         if info.header_offset != offset or offset + 30 > directory_start:
             raise ValueError('Posição de membro incoerente.')
@@ -59,8 +60,10 @@ def verify_local_headers(payload, infos, directory_start):
         offset = data_start + compressed
         if offset > directory_start or payload[name_start:data_start] != name:
             raise ValueError('Nome ou limite físico de membro incoerente.')
+        ranges[info.filename] = (data_start, offset)
     if offset != directory_start:
         raise ValueError('Limite dos membros incoerente.')
+    return ranges
 
 
 def verify_central_directory(payload, infos, directory_start):
@@ -111,19 +114,6 @@ def verify_central_directory(payload, infos, directory_start):
         raise ValueError('Limite do índice central incoerente.')
 
 
-def hash_member(archive, info):
-    """Ler integralmente para verificar CRC e calcular SHA sem reter o membro."""
-    digest = sha256()
-    size = 0
-    with archive.open(info) as stream:
-        while chunk := stream.read(HASH_CHUNK_BYTES):
-            size += len(chunk)
-            digest.update(chunk)
-    if size != info.file_size:
-        raise ValueError('Tamanho de membro incoerente.')
-    return digest.hexdigest()
-
-
 def verify_package(payload, kind):
     """Verificar somente os membros esperados e os hashes declarados no próprio ZIP."""
     if len(payload) > MAX_PACKAGE_BYTES or kind not in MEMBERS:
@@ -144,18 +134,29 @@ def verify_package(payload, kind):
 
             # start_dir é o limite do índice central identificado pelo leitor ZIP.
             # Não confiar apenas nesse índice: validar os cabeçalhos locais.
-            verify_local_headers(payload, infos, archive.start_dir)
+            ranges = verify_local_headers(payload, infos, archive.start_dir)
             verify_central_directory(payload, infos, archive.start_dir)
 
-            # Sem extração ou interpretação dos conteúdos. Ler cada membro de
-            # dados até EOF para conservar a prova de CRC e tamanho, retendo
-            # apenas o digest. O manifesto tem tamanho determinado pelos nomes.
+            # Só depois de confirmar TODAS as estruturas físicas: como o
+            # formato é ZIP_STORED, as fatias contêm exatamente os dados.
+            # Não abrir/descomprimir membros nem copiar os seus conteúdos.
             manifest = archive.getinfo('SHA256SUMS')
-            expected = ''.join(
-                f'{hash_member(archive, info)}  {info.filename}\n'
-                for info in infos if info.filename != 'SHA256SUMS'
-            ).encode('ascii')
-            if manifest.file_size != len(expected) or archive.read(manifest) != expected:
+            names = [info.filename for info in infos if info.filename != 'SHA256SUMS']
+            expected_size = sum(64 + 2 + len(name) + 1 for name in names)
+            if manifest.file_size != expected_size:
+                raise ValueError('Checksums incoerentes.')
+            view = memoryview(payload)
+            digests = []
+            for info in infos:
+                start, end = ranges[info.filename]
+                member = view[start:end]
+                if len(member) != info.file_size or crc32(member) != info.CRC:
+                    raise ValueError('CRC ou tamanho de membro incoerente.')
+                if info.filename != 'SHA256SUMS':
+                    digests.append(f'{sha256(member).hexdigest()}  {info.filename}\n')
+            expected = ''.join(digests).encode('ascii')
+            start, end = ranges['SHA256SUMS']
+            if view[start:end] != expected:
                 raise ValueError('Checksums incoerentes.')
     except (BadZipFile, ValueError, RuntimeError, NotImplementedError, EOFError,
             OSError, struct.error) as error:
