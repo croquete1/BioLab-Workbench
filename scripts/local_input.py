@@ -55,3 +55,31 @@ def read_regular_file(path, limit):
         if not stat.S_ISREG(os.fstat(stream.fileno()).st_mode):
             raise ValueError('Esperado um ficheiro regular.')
         return read_bounded(stream, limit)
+
+
+def read_regular_file_into(path, buffer):
+    """Ler para scratch próprio; o último byte é a margem para detetar excesso.
+
+    A vista devolvida só é válida até à próxima leitura no mesmo buffer.
+    Tal como read_bounded, exige EOF confirmado ou preenchimento da margem.
+    """
+    if type(buffer) is not bytearray or not buffer:
+        raise ValueError('Buffer de leitura inválido.')
+    view = memoryview(buffer)
+    size = 0
+    # Mesmo contrato de ficheiro regular de read_regular_file.
+    if not stat.S_ISREG(path.stat().st_mode):
+        raise ValueError('Esperado um ficheiro regular.')
+    with path.open('rb') as stream:
+        if not stat.S_ISREG(os.fstat(stream.fileno()).st_mode):
+            raise ValueError('Esperado um ficheiro regular.')
+        while size < len(view):
+            count = stream.readinto(view[size:])
+            if count is None:
+                raise OSError('Leitura incompleta.')
+            if type(count) is not int or not 0 <= count <= len(view) - size:
+                raise OSError('Contagem de leitura inválida.')
+            if count == 0:
+                break
+            size += count
+    return view[:size]
