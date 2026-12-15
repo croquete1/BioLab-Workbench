@@ -1199,8 +1199,7 @@ fn invalid_outcome_batch_preserves_all_jobs_and_bytes() {
                     current: 2
                 }),
                 "stale"
-            )
-                | (Err(QueueError::UnknownJob), "unknown")
+            ) | (Err(QueueError::UnknownJob), "unknown")
                 | (
                     Err(QueueError::InvalidTransition {
                         from: State::Queued,
