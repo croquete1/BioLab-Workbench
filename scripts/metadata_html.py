@@ -111,6 +111,28 @@ Mesmo estado: {comparison['state_unchanged']}.</p>
 """
 
 
+def exchange_section(summary):
+    labels = (('pair_count', 'Pares'), ('ok', 'Respostas ok'),
+              ('rejected', 'Respostas rejected'),
+              ('request_payload_bytes', 'Bytes de payload dos pedidos'),
+              ('response_payload_bytes', 'Bytes de payload das respostas'))
+    rows = ''.join(
+        '<tr><th scope="row">' + label + '</th><td>' + str(summary[key]) + '</td></tr>'
+        for key, label in labels
+    )
+    return f"""<section id="mensagens" aria-labelledby="titulo-mensagens" tabindex="-1">
+<h2 id="titulo-mensagens">Mensagens sintéticas — agregado guardado</h2>
+<p class="notice"><strong>Contagens declaradas, origem não verificada.</strong>
+Não comprova transporte, execução, identidade de adaptador, artefactos ou revisão.</p>
+<table><caption>Diagnóstico agregado de mensagens</caption>
+<thead><tr><th scope="col">Indicador</th><th scope="col">Valor declarado</th></tr></thead>
+<tbody>{rows}</tbody></table>
+<p>Uma resposta rejected não é uma falha de processo comprovada.
+Não relaciona mensagens com a fila, inventário, manifesto ou descritor.</p>
+</section>
+"""
+
+
 def render_report(report):
     """Recebe exclusivamente o modelo produzido por metadata_report.build_report."""
     refs = report['references']
@@ -145,6 +167,11 @@ def render_report(report):
                             if queue_comparison is not None else '')
     queue_comparison_html = (queue_comparison_section(queue_comparison)
                              if queue_comparison is not None else '')
+    exchange = report.get('exchange_summary')
+    exchange_nav = '<li><a href="#mensagens">Mensagens</a></li>' if exchange is not None else ''
+    exchange_html = exchange_section(exchange) if exchange is not None else ''
+    exchange_limit = ('<li>Mensagens: agregado guardado, sem autenticação da origem '
+                      'ou revalidação dos frames.</li>\n' if exchange is not None else '')
     # Uma tabela de comparação conserva a relação anterior/atual mesmo com
     # 512 identidades; a região scrollável tem nome e recebe foco por teclado.
     return f"""<!doctype html>
@@ -183,7 +210,7 @@ Nenhuma tarefa foi executada por este relatório. Não constitui prova científi
 validação clínica, revisão ou avaliação de capacidade de cálculo.</p>
 <nav aria-label="Secções do relatório"><ul>
 <li><a href="#referencias">Referências</a></li><li><a href="#comparacao">Comparação</a></li>
-<li><a href="#inventario">Inventário</a></li>{adapter_nav}{queue_nav}{queue_comparison_nav}<li><a href="#limites">Limitações</a></li>
+<li><a href="#inventario">Inventário</a></li>{adapter_nav}{queue_nav}{queue_comparison_nav}{exchange_nav}<li><a href="#limites">Limitações</a></li>
 </ul></nav>
 </header>
 <main id="conteudo" tabindex="-1">
@@ -211,11 +238,11 @@ Alteradas: {comparison['changed']} · Inalteradas: {comparison['unchanged']}.</p
 <p>O relatório não recolhe novas observações nem confirma capacidade de cálculo.</p>
 <pre>{inventory}</pre>
 </section>
-{adapter_html}{queue_html}{queue_comparison_html}<section id="limites" aria-labelledby="titulo-limites" tabindex="-1">
+{adapter_html}{queue_html}{queue_comparison_html}{exchange_html}<section id="limites" aria-labelledby="titulo-limites" tabindex="-1">
 <h2 id="titulo-limites">Limitações e proveniência</h2>
 <ul><li>Origem: envelope fornecido pelo operador; não certifica autenticidade.</li>
 <li>Formato de referências v1, comparação v1 e inventário v6.</li>
-{adapter_limit}{queue_limit}<li>Conteúdo não verificado; revisão não verificada; capacidade de cálculo não verificada.</li>
+{adapter_limit}{queue_limit}{exchange_limit}<li>Conteúdo não verificado; revisão não verificada; capacidade de cálculo não verificada.</li>
 <li>Não apresenta resultados científicos, não autoriza operações nem determina quotas.</li>
 <li>Usar apenas metadados fictícios ou próprios autorizados, sem dados biológicos ou clínicos.</li></ul>
 </section>

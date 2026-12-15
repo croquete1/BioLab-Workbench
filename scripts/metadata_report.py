@@ -8,6 +8,7 @@ if __package__:
     from .hardware_summary import (MAX_INPUT, reject_constant, render_summary, summarize,
                                    unique_object, validate_summary)
     from .local_input import read_regular_file, read_stdin
+    from .exchange_summary import MAX_SUMMARY_INPUT, decode_summary, validate_summary as validate_exchange
     from .metadata_html import render_report
     from .metadata_package import build_package
     from .panel_contract import validate_adapter, validate_comparison, validate_references
@@ -18,6 +19,7 @@ else:
     from hardware_summary import (MAX_INPUT, reject_constant, render_summary, summarize,
                                    unique_object, validate_summary)
     from local_input import read_regular_file, read_stdin
+    from exchange_summary import MAX_SUMMARY_INPUT, decode_summary, validate_summary as validate_exchange
     from metadata_html import render_report
     from metadata_package import build_package
     from panel_contract import validate_adapter, validate_comparison, validate_references
@@ -29,10 +31,11 @@ FIELDS = {'schema_version', 'references', 'comparison', 'inventory'}
 # incluindo JSON null, que tem de ser validado e rejeitado.
 NO_ADAPTER = object()
 NO_QUEUE = object()
+NO_EXCHANGE = object()
 
 
 def build_report(data, *, inventory_kind='inventory', adapter=NO_ADAPTER, queue=NO_QUEUE,
-                 previous_queue=NO_QUEUE):
+                 previous_queue=NO_QUEUE, exchange=NO_EXCHANGE):
     """Confrontar as descrições antes de publicar o relatório completo."""
     if (type(data) is not dict or data.keys() != FIELDS
             or type(data['schema_version']) is not int or data['schema_version'] != 1):
@@ -80,12 +83,14 @@ def build_report(data, *, inventory_kind='inventory', adapter=NO_ADAPTER, queue=
         report['queue_comparison'] = queue_comparison
     elif queue is not NO_QUEUE:
         report['queue_summary'] = summarize_queue(queue)
+    if exchange is not NO_EXCHANGE:
+        report['exchange_summary'] = validate_exchange(exchange)
     return report
 
 
 def parse_report(payload, *, output_format='json', inventory_payload=None,
                  inventory_kind='inventory', adapter_payload=None, queue_payload=None,
-                 previous_queue_payload=None):
+                 previous_queue_payload=None, exchange_payload=None):
     extra = sum(len(part) for part in (inventory_payload, adapter_payload) if part is not None)
     if len(payload) + extra > MAX_INPUT:
         raise ValueError('Relatório demasiado extenso.')
@@ -110,8 +115,10 @@ def parse_report(payload, *, output_format='json', inventory_payload=None,
         queue = decode_snapshot(queue_payload) if queue_payload is not None else NO_QUEUE
         previous_queue = (decode_snapshot(previous_queue_payload)
                           if previous_queue_payload is not None else NO_QUEUE)
+        exchange = (decode_summary(exchange_payload)
+                    if exchange_payload is not None else NO_EXCHANGE)
         report = build_report(data, inventory_kind=inventory_kind, adapter=adapter, queue=queue,
-                              previous_queue=previous_queue)
+                              previous_queue=previous_queue, exchange=exchange)
         if output_format == 'html':
             return render_report(report).encode('utf-8')
         if output_format not in ('json', 'zip'):
@@ -142,6 +149,8 @@ def main():
                         help='resposta guardada de describe-queue 1 (resumo agregado opcional)')
     parser.add_argument('--previous-queue', type=Path, metavar='FICHEIRO',
                         help='descrição anterior; exige --queue com a descrição atual')
+    parser.add_argument('--exchange-summary', type=Path, metavar='FICHEIRO',
+                        help='agregado JSON guardado de check-exchange-log 1 (opcional)')
     args = parser.parse_args()
     try:
         if args.previous_queue is not None and args.queue is None:
@@ -168,9 +177,12 @@ def main():
             raise ValueError('Descrição de fila demasiado extensa.')
         previous_queue = (read_regular_file(args.previous_queue, MAX_QUEUE_INPUT)
                           if args.previous_queue is not None else None)
+        exchange = (read_regular_file(args.exchange_summary, MAX_SUMMARY_INPUT)
+                    if args.exchange_summary is not None else None)
         result = parse_report(payload, output_format=args.format, inventory_payload=inventory,
                               inventory_kind=args.inventory_kind, adapter_payload=adapter,
-                              queue_payload=queue, previous_queue_payload=previous_queue)
+                              queue_payload=queue, previous_queue_payload=previous_queue,
+                              exchange_payload=exchange)
     except ValueError:
         return report_error('Metadados inválidos ou incoerentes.', 2)
     except OSError:
