@@ -761,6 +761,70 @@ mod tests {
     }
 
     #[test]
+    fn exchange_log_transport_failures_and_version_precedence() {
+        let descriptor = include_bytes!("../tests/fixtures/adapter-descriptor-v1.tsv");
+        let request = b"contract\t1\nrequest_id\t1\nadapter_id\tfixture-adapter\nadapter_version\t1.2.3\noperation\tfixture-echo\npayload_bytes\t0\n---\n";
+        let reply = b"contract\t1\nrequest_id\t1\nadapter_id\tfixture-adapter\nadapter_version\t1.2.3\noperation\tfixture-echo\nstatus\tok\npayload_bytes\t0\n---\n";
+        let mut input = format!(
+            "biolab-exchange-log\t1\ndescriptor_bytes\t{}\npair_count\t1\n",
+            descriptor.len()
+        )
+        .into_bytes();
+        input.extend_from_slice(descriptor);
+        write!(
+            input,
+            "request_bytes\t{}\nresponse_bytes\t{}\n",
+            request.len(),
+            reply.len()
+        )
+        .unwrap();
+        input.extend_from_slice(request);
+        input.extend_from_slice(reply);
+        assert!(exchange_log::check_log("1", &input).is_ok());
+
+        let mut output = Vec::new();
+        let mut errors = Vec::new();
+        assert_eq!(
+            run(
+                args(&["check-exchange-log", "2"]),
+                &mut FailingReader,
+                &mut output,
+                &mut errors
+            ),
+            2
+        );
+        assert!(output.is_empty());
+
+        for prefix in [input.as_slice(), &input[..input.len() - 1]] {
+            let mut output = Vec::new();
+            let mut errors = Vec::new();
+            assert_eq!(
+                run(
+                    args(&["check-exchange-log", "1"]),
+                    &mut PrefixThenFailure { prefix },
+                    &mut output,
+                    &mut errors
+                ),
+                1
+            );
+            assert!(output.is_empty());
+        }
+        for fail_on_flush in [false, true] {
+            let mut errors = Vec::new();
+            assert_eq!(
+                run(
+                    args(&["check-exchange-log", "1"]),
+                    &mut input.as_slice(),
+                    &mut FailingWriter { fail_on_flush },
+                    &mut errors
+                ),
+                1
+            );
+            assert!(!errors.is_empty());
+        }
+    }
+
+    #[test]
     fn bounded_read_leaves_excess_unconsumed() {
         let data = [b'x'; 32];
         let mut input = data.as_slice();
