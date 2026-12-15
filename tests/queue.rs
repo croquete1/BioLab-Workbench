@@ -1138,6 +1138,84 @@ fn queue_baseline_manual() {
 }
 
 #[test]
+fn dense_prefix_and_sparse_high_ids_resolve_without_aliasing() {
+    use biolab_core::queue::MAX_JOB_ID;
+
+    let dir = Dir::new();
+    let path = dir.file();
+    let first = MAX_JOB_ID - 10;
+    let second = first + 1;
+    let third = first + 4;
+    fs::write(
+        &path,
+        format!(
+            "{HEADER}\n{first}\ta\tx\tqueued\t0\n{second}\tb\tx\tqueued\t0\n{third}\tc\tx\tqueued\t0\n"
+        ),
+    )
+    .unwrap();
+    let mut queue = Queue::open(&path).unwrap();
+    for missing in [0, first - 1, first + 2, first + 3, MAX_JOB_ID, u64::MAX] {
+        assert!(queue.get(missing).is_none());
+    }
+    for (id, key) in [(first, "a"), (second, "b"), (third, "c")] {
+        assert_eq!(queue.get(id).unwrap().key, key);
+    }
+    assert_eq!(queue.submit("d", "x").unwrap(), third + 1);
+    queue.cancel_batch(&[second]).unwrap();
+    assert_eq!(queue.start_next().unwrap(), Some(first));
+    queue
+        .record_attempt_outcomes(&[(first, 1, AttemptOutcome::Succeeded)])
+        .unwrap();
+    assert_eq!(queue.get(first).unwrap().state, State::Succeeded);
+    assert_eq!(queue.get(second).unwrap().state, State::Cancelled);
+    assert_eq!(queue.start_next().unwrap(), Some(third));
+}
+
+#[test]
+fn singleton_batches_match_individual_mutations_and_rejections() {
+    let a = Dir::new();
+    let b = Dir::new();
+    let mut batch = Queue::open(&a.file()).unwrap();
+    let mut individual = Queue::open(&b.file()).unwrap();
+    for queue in [&mut batch, &mut individual] {
+        queue
+            .submit_batch(&[("a", "x"), ("b", "x"), ("c", "x"), ("d", "x")])
+            .unwrap();
+        queue.start_batch(3).unwrap();
+    }
+    let before = fs::read(a.file()).unwrap();
+    assert!(matches!(
+        batch.record_attempt_outcomes(&[(1, 0, AttemptOutcome::Failed)]),
+        Err(QueueError::StaleAttempt { .. })
+    ));
+    assert!(matches!(
+        batch.cancel_batch(&[99]),
+        Err(QueueError::UnknownJob)
+    ));
+    assert!(matches!(
+        batch.interrupt_batch(&[4]),
+        Err(QueueError::InvalidTransition { .. })
+    ));
+    assert_eq!(fs::read(a.file()).unwrap(), before);
+    assert_eq!(batch.jobs(), individual.jobs());
+
+    batch.interrupt_batch(&[1]).unwrap();
+    individual.interrupt(1).unwrap();
+    batch
+        .record_attempt_outcomes(&[(2, 1, AttemptOutcome::Failed)])
+        .unwrap();
+    individual
+        .record_attempt_outcome(2, 1, AttemptOutcome::Failed)
+        .unwrap();
+    batch.cancel_batch(&[3]).unwrap();
+    individual.cancel(3).unwrap();
+    batch.cancel_batch(&[4]).unwrap();
+    individual.cancel(4).unwrap();
+    assert_eq!(batch.jobs(), individual.jobs());
+    assert_eq!(fs::read(a.file()).unwrap(), fs::read(b.file()).unwrap());
+}
+
+#[test]
 fn batch_outcomes_match_individual_and_reopen() {
     let a = Dir::new();
     let b = Dir::new();
