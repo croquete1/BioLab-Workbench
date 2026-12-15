@@ -20,11 +20,29 @@ MAX_QUEUE_INPUT = 3 * 1024 * 1024
 MAX_JOBS = 10_000
 MAX_JOB_ID = (1 << 53) - 1
 MAX_ATTEMPTS = 1000
+MAX_VALIDATED_ADAPTERS = 128
 STATES = ('queued', 'running', 'succeeded', 'failed', 'cancelled', 'interrupted')
 NEEDS_ATTEMPT = ('running', 'succeeded', 'failed', 'interrupted')
 SNAPSHOT_FIELDS = {'schema_version', 'format_valid', 'jobs', 'counts',
                    'execution_authorized', 'review_verified'}
 JOB_FIELDS = {'id', 'key', 'adapter_id', 'state', 'attempts'}
+
+
+def _make_adapter_validator():
+    """Memoizar só identidades exatas já validadas, durante um único snapshot."""
+    validated = set()
+
+    def validate(value):
+        # Não consultar o índice para outros tipos, incluindo subclasses de str.
+        if type(value) is str and value in validated:
+            return
+        identity(value)
+        # Sem crescimento ilimitado quando cada tarefa tem um adaptador distinto.
+        # Depois de saturar, os valores não memorizados continuam a ser validados.
+        if len(validated) < MAX_VALIDATED_ADAPTERS:
+            validated.add(value)
+
+    return validate
 
 
 def summarize_queue(snapshot):
@@ -38,6 +56,7 @@ def summarize_queue(snapshot):
     fields(snapshot['counts'], set(STATES))
     counts = dict.fromkeys(STATES, 0)
     keys = set()
+    validate_adapter = _make_adapter_validator()
     previous_id = 0
     total_attempts = exhausted_queued = exhausted_interrupted = 0
     fifo_head_exhausted = None
@@ -47,7 +66,7 @@ def summarize_queue(snapshot):
         require(type(job_id) is int and previous_id < job_id <= MAX_JOB_ID)
         previous_id = job_id
         identity(key)
-        identity(job['adapter_id'])
+        validate_adapter(job['adapter_id'])
         require(key not in keys)
         keys.add(key)
         state, attempts = job['state'], job['attempts']

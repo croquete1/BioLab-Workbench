@@ -88,3 +88,13 @@ Após a alteração, três execuções do mesmo benchmark, com blobs de produç�
 | 32 pares, frames 66 560 B | 3,797→3,550; 1,746→1,108; 1,950→1,149 | 8 532 156→4 408 854 |
 
 O lote máximo reduziu o pico rastreado em 48,33%; a aceleração observada variou entre 1,07× e 1,70×. Os casos pequenos e intermédios têm resultados temporais mistos, e o pico dos casos de 1 byte aumentou ligeiramente. Não generalizar a melhoria. Sem prova de 10×, RSS, I/O a frio, Windows, hardware de referência ou ganho científico; o ensaio manual Rust permanece por executar por indisponibilidade de cargo no ambiente local. CI testa a equivalência e os casos de falha, não limiares de tempo.
+
+## Medir validação de snapshots com adaptadores repetidos
+
+```text
+python -m scripts.benchmark_queue_validation --samples 31
+```
+
+A validação declarativa da fila reutiliza a verificação de identidades de adaptador repetidas no mesmo snapshot. A cache contém até 128 strings exatas já validadas, nunca ultrapassa a validação de tipos e não atravessa snapshots. Depois de saturar, as novas identidades continuam a ser verificadas sem retenção adicional. IDs de tarefa, chaves, estados, tentativas, contagens e flags mantêm a validação integral. Não é uma cache de execução ou autorização.
+
+O benchmark compara a validação integral em memória com e sem cache, partilhando o mesmo percurso através da fábrica privada de validadores. Usa 1/100/10 000 tarefas, com 1, até 32 ou todas as identidades distintas, alterna a ordem após aquecimento e confronta os agregados canónicos fora da medição. Mediana/p95 e pico de alocações rastreadas em execução separada; exclui leitura e JSON, não mede RSS ou ciência. O teste normal exerce os extremos e regista três amostras exploratórias por caso em QUEUE_VALIDATION_BENCHMARK, sem limiares temporais. Os casos de elevada diversidade podem não beneficiar da cache; registar medições antes da integração e não generalizar os resultados.
