@@ -369,11 +369,86 @@ fn lifecycle_follows_the_closed_transition_table() {
             queue.requeue(id),
             queue.succeed(id),
             queue.fail(id),
+            queue.interrupt(id),
         ] {
             assert!(matches!(attempt, Err(QueueError::InvalidTransition { .. })));
         }
     }
     assert!(matches!(queue.cancel(99), Err(QueueError::UnknownJob)));
+}
+
+#[test]
+fn explicit_interruptions_are_selective_and_persist_without_reopen() {
+    let dir = Dir::new();
+    let other = Dir::new();
+    let mut batch = Queue::open(&dir.file()).unwrap();
+    let mut individual = Queue::open(&other.file()).unwrap();
+    for queue in [&mut batch, &mut individual] {
+        queue
+            .submit_batch(&[("a", "x"), ("b", "x"), ("c", "x"), ("d", "x")])
+            .unwrap();
+        for id in 1..=3 {
+            assert_eq!(queue.start_next().unwrap(), Some(id));
+        }
+    }
+    let before = fs::read(dir.file()).unwrap();
+    let jobs = batch.jobs().to_vec();
+    for ids in [&[1, 4][..], &[1, 99][..]] {
+        assert!(batch.interrupt_batch(ids).is_err());
+        assert_eq!(batch.jobs(), jobs);
+        assert_eq!(fs::read(dir.file()).unwrap(), before);
+    }
+    assert!(matches!(
+        batch.interrupt_batch(&[1, 4]),
+        Err(QueueError::InvalidTransition {
+            from: State::Queued,
+            to: State::Interrupted
+        })
+    ));
+    assert!(matches!(
+        batch.interrupt_batch(&[1, 99]),
+        Err(QueueError::UnknownJob)
+    ));
+    assert!(matches!(
+        batch.interrupt_batch(&vec![1; biolab_core::queue::MAX_JOBS + 1]),
+        Err(QueueError::Full)
+    ));
+    batch.interrupt_batch(&[]).unwrap();
+    assert_eq!(fs::read(dir.file()).unwrap(), before);
+    batch.interrupt_batch(&[3, 1, 3]).unwrap();
+    individual.interrupt(3).unwrap();
+    individual.interrupt(1).unwrap();
+    assert_eq!(batch.jobs(), individual.jobs());
+    assert_eq!(
+        fs::read(dir.file()).unwrap(),
+        fs::read(other.file()).unwrap()
+    );
+    assert_eq!(
+        fs::read_to_string(dir.file()).unwrap(),
+        format!("{HEADER}\n1\ta\tx\tinterrupted\t1\n2\tb\tx\trunning\t1\n3\tc\tx\tinterrupted\t1\n4\td\tx\tqueued\t0\n")
+    );
+    let before = fs::read(dir.file()).unwrap();
+    assert!(matches!(
+        batch.interrupt_batch(&[2, 1]),
+        Err(QueueError::InvalidTransition {
+            from: State::Interrupted,
+            to: State::Interrupted
+        })
+    ));
+    assert_eq!(fs::read(dir.file()).unwrap(), before);
+    assert_eq!(batch.get(2).unwrap().state, State::Running);
+    batch.succeed(2).unwrap();
+    assert_eq!(batch.submit("a", "x").unwrap(), 1);
+    drop(batch);
+    let mut batch = Queue::open(&dir.file()).unwrap();
+    assert_eq!(batch.get(1).unwrap().state, State::Interrupted);
+    assert_eq!(batch.get(3).unwrap().state, State::Interrupted);
+    assert_eq!(batch.start_next().unwrap(), Some(4));
+    assert_eq!(batch.start_next().unwrap(), None);
+    batch.requeue(1).unwrap();
+    assert_eq!(batch.start_next().unwrap(), Some(1));
+    assert_eq!(batch.get(1).unwrap().attempts, 2);
+    assert_eq!(batch.get(3).unwrap().attempts, 1);
 }
 
 #[test]
