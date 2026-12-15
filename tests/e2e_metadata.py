@@ -87,6 +87,62 @@ class MetadataEndToEndTests(unittest.TestCase):
             self.assertEqual(report.returncode, 2)
             self.assertEqual(report.stdout, b'')
 
+    def test_real_maximum_queue_feeds_standalone_summary_and_verified_a2_package(self):
+        from scripts import queue_summary
+
+        # Descrição real Rust de uma fila máxima, sem abrir Queue nem executar tarefas.
+        states = ('queued', 'running', 'succeeded', 'failed', 'cancelled', 'interrupted')
+        start = queue_summary.MAX_JOB_ID - queue_summary.MAX_JOBS + 1
+        lines = ['biolab-queue\t1\n']
+        for i in range(queue_summary.MAX_JOBS):
+            state = states[i % len(states)]
+            attempts = 1000 if state in ('queued', 'interrupted') else 1
+            lines.append(f'{start + i}\tq-{i:062d}\t{"a" * 64}\t{state}\t{attempts}\n')
+        produced = run([str(CORE), 'describe-queue', '1'], ''.join(lines).encode('ascii'))
+        self.assertEqual(produced.returncode, 0, produced.stderr)
+        self.assertEqual(produced.stderr, b'')
+        self.assertGreater(len(produced.stdout), 1024 * 1024)
+        self.assertLessEqual(len(produced.stdout), queue_summary.MAX_QUEUE_INPUT)
+        summary = run([sys.executable, '-m', 'scripts.queue_summary'], produced.stdout)
+        self.assertEqual(summary.returncode, 0, summary.stderr)
+        self.assertEqual(summary.stderr, b'')
+        aggregate = json.loads(summary.stdout)
+        self.assertEqual(aggregate['job_count'], 10_000)
+        self.assertEqual(aggregate['counts'], json.loads(produced.stdout)['counts'])
+        self.assertEqual(aggregate['exhausted_queued'], aggregate['counts']['queued'])
+        self.assertEqual(aggregate['exhausted_interrupted'], aggregate['counts']['interrupted'])
+        self.assertIs(aggregate['fifo_head_exhausted'], True)
+        envelope = json.dumps(self.envelope()).encode('utf-8')
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            path = root / 'fila.json'
+            path.write_bytes(produced.stdout)
+            command = [sys.executable, '-m', 'scripts.metadata_report', '--queue', str(path)]
+            outputs = {}
+            for fmt in ('json', 'html', 'zip'):
+                result = run(command + ['--format', fmt], envelope)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual(result.stderr, b'')
+                self.assertNotIn(b'q-0000000000', result.stdout)
+                outputs[fmt] = result.stdout
+            self.assertEqual(json.loads(outputs['json'])['queue_summary'], aggregate)
+            saved = root / 'relatorio.zip'
+            saved.write_bytes(outputs['zip'])
+            verified = run([sys.executable, '-m', 'scripts.package_verify',
+                            'metadata', str(saved)], b'')
+            self.assertEqual(verified.returncode, 0, verified.stderr)
+            with ZipFile(BytesIO(outputs['zip'])) as archive:
+                self.assertEqual(archive.read('relatorio.json'), outputs['json'])
+                self.assertEqual(archive.read('relatorio.html'), outputs['html'])
+            # Um produtor inválido não gera entrada aproveitável.
+            failed = run([str(CORE), 'describe-queue', '1'], b'biolab-queue\t1\n1\ta\tx\trunning\t0\n')
+            self.assertEqual(failed.returncode, 2)
+            self.assertEqual(failed.stdout, b'')
+            path.write_bytes(failed.stdout)
+            rejected = run(command + ['--format', 'zip'], envelope)
+            self.assertEqual(rejected.returncode, 2)
+            self.assertEqual(rejected.stdout, b'')
+
     def test_combined_producer_matches_existing_json_and_html(self):
         combined = self.producer('describe-pair', self.pair)
         self.assertEqual(set(combined), {'schema_version', 'references', 'comparison'})

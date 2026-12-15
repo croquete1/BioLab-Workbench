@@ -451,6 +451,67 @@ class MetadataBrowserTests(unittest.TestCase):
                     print(f'A2_ADAPTER_LAYOUT system={platform.system()} '
                           f'{json.dumps(measured, sort_keys=True)}', flush=True)
 
+    def test_metadata_report_with_queue_navigates_without_exposing_identities(self):
+        fixtures = ROOT / 'tests' / 'fixtures'
+        envelope = {
+            'schema_version': 1,
+            'references': json.loads((fixtures / 'a2-current-v1.json').read_text(encoding='utf-8')),
+            'comparison': json.loads((fixtures / 'panel-comparison-v1.json').read_text(encoding='utf-8')),
+            'inventory': demo_panel.fixture_inventory(),
+        }
+        queue = {'schema_version': 1, 'format_valid': True,
+                 'execution_authorized': False, 'review_verified': False,
+                 'counts': {'queued': 1, 'running': 0, 'succeeded': 0,
+                            'failed': 1, 'cancelled': 0, 'interrupted': 0},
+                 'jobs': [
+                     {'id': 1, 'key': 'private-queue-key', 'adapter_id': 'private-adapter',
+                      'state': 'queued', 'attempts': 1000},
+                     {'id': 2, 'key': 'private-failure-key', 'adapter_id': 'private-adapter',
+                      'state': 'failed', 'attempts': 1},
+                 ]}
+        with tempfile.TemporaryDirectory(prefix='biolab-queue-report-') as directory:
+            root = Path(directory)
+            snapshot = root / 'fila.json'
+            snapshot.write_text(json.dumps(queue), encoding='utf-8')
+            generated = subprocess.run(
+                [sys.executable, '-m', 'scripts.metadata_report', '--format', 'html',
+                 '--queue', str(snapshot)], input=json.dumps(envelope).encode('utf-8'),
+                cwd=ROOT, capture_output=True, timeout=15,
+            )
+            self.assertEqual(generated.returncode, 0, generated.stderr)
+            self.assertEqual(generated.stderr, b'')
+            source = generated.stdout.decode('utf-8')
+            self.assertNotIn('private-queue-key', source)
+            self.assertNotIn('private-failure-key', source)
+            self.assertNotIn('private-adapter', source)
+            page = root / 'fila.html'
+            page.write_bytes(generated.stdout)
+            dom = self.open_page(page, root / 'original', 1280)
+            self.assertNotIn('script', dom.tags)
+            self.assertEqual(dom.tables[2], [
+                ['Estado', 'Tarefas'], ['Em fila', '1'], ['Em execução (declarado)', '0'],
+                ['Concluídas (declarado)', '0'], ['Falhadas', '1'], ['Canceladas', '0'],
+                ['Interrompidas', '0'],
+            ])
+            self.assertEqual({region['id'] for region in dom.regions},
+                             {'referencias', 'comparacao', 'inventario', 'fila', 'limites'})
+            self.assertIn('Estados declarados, não observação em tempo real.', dom.text)
+            probe = root / 'prova.html'
+            probe.write_text(source.replace('</body>', LAYOUT_PROBE + '</body>'),
+                             encoding='utf-8')
+            for width in (640, 1280):
+                with self.subTest(width=width):
+                    instrumented = self.open_page(probe, root / f'profile-{width}', width)
+                    assert_navigation(self, instrumented, [
+                        'conteudo', 'referencias', 'comparacao', 'inventario', 'fila',
+                        'limites', 'conteudo',
+                    ])
+                    measured = instrumented.measurement
+                    self.assertIsNotNone(measured)
+                    self.assertLessEqual(abs(measured['viewport'] - width), 40)
+                    self.assertEqual(measured['documentWidth'], measured['viewport'])
+                    self.assertIs(measured['focused'], True)
+
     def test_maximum_package_extracts_and_preserves_every_browser_row(self):
         def records(prefix):
             identifiers = [f'{prefix}-{i:060d}' for i in range(256)]
