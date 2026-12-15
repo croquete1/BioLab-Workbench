@@ -378,6 +378,84 @@ fn lifecycle_follows_the_closed_transition_table() {
 }
 
 #[test]
+fn start_batch_matches_individual_starts_and_preserves_attempt_numbers() {
+    let dir = Dir::new();
+    let other = Dir::new();
+    let initial = format!(
+        "{HEADER}\n2\ta\tx\tinterrupted\t3\n9\tb\tx\tqueued\t0\n21\tc\tx\tsucceeded\t1\n30\td\tx\tqueued\t999\n40\te\tx\tqueued\t0\n"
+    );
+    fs::write(dir.file(), &initial).unwrap();
+    fs::write(other.file(), &initial).unwrap();
+    let mut batch = Queue::open(&dir.file()).unwrap();
+    let mut individual = Queue::open(&other.file()).unwrap();
+    for queue in [&mut batch, &mut individual] {
+        queue.requeue(2).unwrap();
+    }
+    let before = fs::read(dir.file()).unwrap();
+    assert!(batch.start_batch(0).unwrap().is_empty());
+    assert!(matches!(
+        batch.start_batch(biolab_core::queue::MAX_JOBS + 1),
+        Err(QueueError::Full)
+    ));
+    assert_eq!(fs::read(dir.file()).unwrap(), before);
+    let started = batch.start_batch(3).unwrap();
+    assert_eq!(started, vec![(2, 4), (9, 1), (30, 1000)]);
+    for &(id, attempt) in &started {
+        assert_eq!(individual.start_next().unwrap(), Some(id));
+        assert_eq!(individual.get(id).unwrap().attempts, attempt);
+    }
+    assert_eq!(batch.jobs(), individual.jobs());
+    assert_eq!(
+        fs::read(dir.file()).unwrap(),
+        fs::read(other.file()).unwrap()
+    );
+    assert!(matches!(
+        batch.record_attempt_outcome(2, 3, AttemptOutcome::Succeeded),
+        Err(QueueError::StaleAttempt { .. })
+    ));
+    for (id, attempt) in started {
+        batch
+            .record_attempt_outcome(id, attempt, AttemptOutcome::Succeeded)
+            .unwrap();
+    }
+    assert_eq!(batch.start_batch(10).unwrap(), vec![(40, 1)]);
+    let before = fs::read(dir.file()).unwrap();
+    assert!(batch.start_batch(1).unwrap().is_empty());
+    assert_eq!(fs::read(dir.file()).unwrap(), before);
+    drop(batch);
+    let batch = Queue::open(&dir.file()).unwrap();
+    assert_eq!(batch.get(40).unwrap().state, State::Interrupted);
+    assert_eq!(batch.get(40).unwrap().attempts, 1);
+    assert_eq!(batch.get(30).unwrap().state, State::Succeeded);
+}
+
+#[test]
+fn start_batch_refuses_entire_prefix_if_a_selected_job_is_exhausted() {
+    let dir = Dir::new();
+    let initial = format!(
+        "{HEADER}\n2\ta\tx\tqueued\t0\n9\tb\tx\tqueued\t1000\n21\tc\tx\tqueued\t0\n"
+    );
+    fs::write(dir.file(), &initial).unwrap();
+    let mut queue = Queue::open(&dir.file()).unwrap();
+    let before = queue.jobs().to_vec();
+    assert!(matches!(
+        queue.start_batch(3),
+        Err(QueueError::TooManyAttempts)
+    ));
+    assert_eq!(queue.jobs(), before);
+    assert_eq!(fs::read(dir.file()).unwrap(), initial.as_bytes());
+    assert_eq!(queue.start_batch(1).unwrap(), vec![(2, 1)]);
+    let before = fs::read(dir.file()).unwrap();
+    assert!(matches!(
+        queue.start_batch(1),
+        Err(QueueError::TooManyAttempts)
+    ));
+    assert_eq!(fs::read(dir.file()).unwrap(), before);
+    queue.cancel(9).unwrap();
+    assert_eq!(queue.start_batch(10).unwrap(), vec![(21, 1)]);
+}
+
+#[test]
 fn attempt_outcomes_reject_delayed_and_future_results_after_restart() {
     for (outcome, expected_state) in [
         (AttemptOutcome::Succeeded, State::Succeeded),
