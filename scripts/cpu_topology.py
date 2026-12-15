@@ -20,7 +20,9 @@ def parse_cpu_list(text):
     if len(text) > MAX_LIST_LENGTH:
         raise ValueError('lista de CPUs demasiado extensa')
     result = set()
-    for item in scalar_token(text).split(','):
+    items = scalar_token(text).split(',')
+    single = len(items) == 1
+    for item in items:
         match = re.fullmatch(r'([0-9]{1,5})(?:-([0-9]{1,5}))?', item)
         if not match:
             raise ValueError('lista de CPUs inválida')
@@ -28,10 +30,15 @@ def parse_cpu_list(text):
         end = int(match[2]) if match[2] is not None else start
         if start > end or end > MAX_CPU_ID or len(result) + end - start + 1 > MAX_CPUS:
             raise ValueError('intervalo de CPUs fora dos limites')
+        # Um intervalo isolado não precisa de conjuntos mutáveis intermédios.
+        if single:
+            return frozenset(range(start, end + 1))
         group = set(range(start, end + 1))
         if result & group:
             raise ValueError('CPU duplicada')
         result.update(group)
+    # Libertar tokens antes da cópia final, como no percurso anterior.
+    del items
     return frozenset(result)
 
 
