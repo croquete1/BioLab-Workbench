@@ -70,6 +70,47 @@ Interrompidas com tentativas esgotadas: {summary['exhausted_interrupted']}.</p>
 """
 
 
+def queue_comparison_section(comparison):
+    # Apenas rótulos fixos e inteiros validados; nenhum identificador de tarefa.
+    rows = ''.join(
+        '<tr><th scope="row">' + label + '</th>' +
+        ''.join('<td>' + str(comparison['state_pairs'][state][target]) + '</td>'
+                for target, _ in QUEUE_LABELS) + '</tr>'
+        for state, label in QUEUE_LABELS
+    )
+    columns = ''.join('<th scope="col">' + label + '</th>' for _, label in QUEUE_LABELS)
+    scope_rows = ''.join(
+        '<tr><th scope="row">' + label + '</th>' +
+        ''.join('<td>' + str(comparison[key][state]) + '</td>' for key in
+                ('only_previous', 'only_current', 'conflicts_previous', 'conflicts_current')) +
+        '</tr>' for state, label in QUEUE_LABELS
+    )
+    return f"""<section id="comparacao-fila" aria-labelledby="titulo-comparacao-fila" tabindex="-1">
+<h2 id="titulo-comparacao-fila">Comparação de descrições da fila</h2>
+<p class="notice"><strong>Correspondência declarada, não histórico de execução.</strong>
+A identidade da fila e a ordem temporal não são verificadas. Estados distintos não provam uma transição válida.</p>
+<p>Registos anteriores: {comparison['previous']['job_count']} ·
+Atuais: {comparison['current']['job_count']} · Correspondentes: {comparison['matched']}.</p>
+<p>IDs coincidentes com chave ou adaptador diferente: {comparison['identity_conflicts']}.</p>
+<p>Correspondentes com estado diferente: {comparison['state_changed']} ·
+Mesmo estado: {comparison['state_unchanged']}.</p>
+<p>Tentativas: aumentaram em {comparison['attempts_increased']}, diminuíram em
+{comparison['attempts_decreased']} e mantiveram-se em {comparison['attempts_unchanged']} registos correspondentes.</p>
+<p>Em ecrãs estreitos, deslocar as tabelas horizontalmente.</p>
+<div class="table-scroll" role="region" aria-label="Estados anteriores e atuais da fila" tabindex="0">
+<table><caption>Pares de estados declarados — linhas anteriores, colunas atuais</caption>
+<thead><tr><th scope="col">Anterior / atual</th>{columns}</tr></thead>
+<tbody>{rows}</tbody></table></div>
+<div class="table-scroll" role="region" aria-label="Registos exclusivos e conflitos de identidade" tabindex="0">
+<table><caption>Registos sem correspondência exata por estado</caption>
+<thead><tr><th scope="col">Estado</th><th scope="col">Só anterior</th>
+<th scope="col">Só atual</th><th scope="col">Conflitos anteriores</th>
+<th scope="col">Conflitos atuais</th></tr></thead><tbody>{scope_rows}</tbody></table></div>
+<p>Não são republicados IDs, chaves ou adaptadores. Não decide recuperação ou admissão.</p>
+</section>
+"""
+
+
 def render_report(report):
     """Recebe exclusivamente o modelo produzido por metadata_report.build_report."""
     refs = report['references']
@@ -99,6 +140,11 @@ def render_report(report):
     queue_limit = ('<li>Fila: descrição guardada sem identidade ou estado atual verificados; '
                    'não comprova relação com o manifesto ou o inventário.</li>\n'
                    if queue is not None else '')
+    queue_comparison = report.get('queue_comparison')
+    queue_comparison_nav = ('<li><a href="#comparacao-fila">Comparação da fila</a></li>'
+                            if queue_comparison is not None else '')
+    queue_comparison_html = (queue_comparison_section(queue_comparison)
+                             if queue_comparison is not None else '')
     # Uma tabela de comparação conserva a relação anterior/atual mesmo com
     # 512 identidades; a região scrollável tem nome e recebe foco por teclado.
     return f"""<!doctype html>
@@ -137,7 +183,7 @@ Nenhuma tarefa foi executada por este relatório. Não constitui prova científi
 validação clínica, revisão ou avaliação de capacidade de cálculo.</p>
 <nav aria-label="Secções do relatório"><ul>
 <li><a href="#referencias">Referências</a></li><li><a href="#comparacao">Comparação</a></li>
-<li><a href="#inventario">Inventário</a></li>{adapter_nav}{queue_nav}<li><a href="#limites">Limitações</a></li>
+<li><a href="#inventario">Inventário</a></li>{adapter_nav}{queue_nav}{queue_comparison_nav}<li><a href="#limites">Limitações</a></li>
 </ul></nav>
 </header>
 <main id="conteudo" tabindex="-1">
@@ -165,7 +211,7 @@ Alteradas: {comparison['changed']} · Inalteradas: {comparison['unchanged']}.</p
 <p>O relatório não recolhe novas observações nem confirma capacidade de cálculo.</p>
 <pre>{inventory}</pre>
 </section>
-{adapter_html}{queue_html}<section id="limites" aria-labelledby="titulo-limites" tabindex="-1">
+{adapter_html}{queue_html}{queue_comparison_html}<section id="limites" aria-labelledby="titulo-limites" tabindex="-1">
 <h2 id="titulo-limites">Limitações e proveniência</h2>
 <ul><li>Origem: envelope fornecido pelo operador; não certifica autenticidade.</li>
 <li>Formato de referências v1, comparação v1 e inventário v6.</li>

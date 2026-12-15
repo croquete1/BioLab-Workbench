@@ -135,6 +135,23 @@ O resumo JSON v1 autónomo e o campo opcional `queue_summary` no relatório A2 s
 
 Provas previstas: validador Python, CLI com ficheiro e stdin, descritor Rust real até ao limite, exportações JSON/HTML/ZIP, verificador de pacote e browser nos jobs existentes. F02.2/F06.3 permanecem abertas; sem executor ou prova de recuperação de um processo real.
 
+## Comparar duas descrições guardadas da fila
+
+A comparação é um diagnóstico offline, não uma consulta de processos ou um histórico de execução. Guardar as duas descrições Rust v1 em ficheiros estáveis e escolher explicitamente os lados anterior e atual:
+
+```sh
+python -m scripts.queue_compare --previous fila-anterior.json --current fila-atual.json
+python -m scripts.metadata_report --input entrada-a2.json --queue fila-atual.json --previous-queue fila-anterior.json --format zip > relatorio-a2.zip
+```
+
+Cada descrição tem o seu limite de 3 MiB; o envelope A2 anterior mantém 1 MiB combinado e o ZIP mantém 1 MiB. `--previous-queue` sem `--queue` é erro 2. A CLI autónoma usa dois caminhos explícitos, não stdin. Ambos os contratos completos são validados antes de produzir resultados. Falhas de transporte devolvem 1 e entradas inválidas 2, sem publicar relatório parcial. As saídas mantêm exatamente o formato e os bytes anteriores se a opção não for usada.
+
+Uma correspondência exige o mesmo ID, chave e identificador de adaptador declarados nos dois lados. ID igual com chave ou adaptador diferente é conflito contado separadamente nos dois lados. ID presente apenas num lado é exclusivo desse lado, mesmo que a chave apareça com outro ID; não inferir renomeações. A comparação linear preserva as contagens: em cada estado, total anterior = soma da linha da matriz + exclusivos anteriores + conflitos anteriores; total atual = soma da coluna + exclusivos atuais + conflitos atuais. A soma de todos os pares da matriz é o número de correspondentes; a soma dos aumentos, diminuições e igualdades de tentativas também. Diminuição de tentativas é observação, não diagnóstico causal. Não interpretar diferenças entre estados como transições diretas ou legais.
+
+O resultado JSON v1 autónomo contém os dois resumos, matriz de seis por seis estados, exclusivos e conflitos por lado/estado, correspondências e alterações de estado/tentativas. Os indicadores same_queue_verified, chronology_verified, execution_authorized e review_verified são sempre false. Não republica identificadores, chaves ou adaptadores. O A2 acrescenta `queue_comparison` e usa o mesmo resumo atual em `queue_summary`; HTML apresenta as contagens e tabelas navegáveis, ZIP contém as representações geradas da mesma projeção. O verificador ZIP continua a verificar apenas integridade estrutural e hashes, não semântica de relatórios de terceiros. O teste integrado confronta os membros com as exportações individuais e os agregados do produtor; não substitui verificação de autenticidade.
+
+F02.2/F06.3 permanecem abertas; a comparação não abre a fila de trabalho, não muda estados, não autoriza nem inicia tarefas.
+
 ## Exportação HTML local
 
 O mesmo envelope validado também pode ser convertido num relatório HTML autónomo, sem servidor, JavaScript, recursos externos ou execução de tarefas:
