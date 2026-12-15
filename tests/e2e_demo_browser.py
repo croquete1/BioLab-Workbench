@@ -512,6 +512,87 @@ class MetadataBrowserTests(unittest.TestCase):
                     self.assertEqual(measured['documentWidth'], measured['viewport'])
                     self.assertIs(measured['focused'], True)
 
+    def test_queue_comparison_browser_cells_match_json_projection(self):
+        from scripts import queue_summary
+
+        fixtures = ROOT / 'tests' / 'fixtures'
+        envelope = {
+            'schema_version': 1,
+            'references': json.loads((fixtures / 'a2-current-v1.json').read_text(encoding='utf-8')),
+            'comparison': json.loads((fixtures / 'panel-comparison-v1.json').read_text(encoding='utf-8')),
+            'inventory': demo_panel.fixture_inventory(),
+        }
+
+        def snapshot(states):
+            counts = dict.fromkeys(queue_summary.STATES, 0)
+            jobs = []
+            for i, state in enumerate(states, 1):
+                counts[state] += 1
+                jobs.append({'id': i, 'key': f'private-comparison-{i}',
+                             'adapter_id': 'private-adapter', 'state': state, 'attempts': 1})
+            return {'schema_version': 1, 'format_valid': True, 'jobs': jobs,
+                    'counts': counts, 'execution_authorized': False, 'review_verified': False}
+
+        states = queue_summary.STATES
+        # Uma entrada por par (36), incluindo estados iguais.
+        previous = snapshot([a for a in states for _ in states])
+        current = snapshot([b for _ in states for b in states])
+        current['jobs'][0]['key'] = 'private-conflict'
+        # Remover o último registo atual e acrescentar um ID distinto.
+        current['jobs'][-1]['id'] += 1
+        with tempfile.TemporaryDirectory(prefix='biolab-queue-comparison-') as directory:
+            root = Path(directory)
+            left, right = root / 'anterior.json', root / 'atual.json'
+            left.write_text(json.dumps(previous), encoding='utf-8')
+            right.write_text(json.dumps(current), encoding='utf-8')
+            command = [sys.executable, '-m', 'scripts.metadata_report',
+                       '--queue', str(right), '--previous-queue', str(left)]
+            payload = json.dumps(envelope).encode('utf-8')
+            outputs = {}
+            for fmt in ('json', 'html'):
+                generated = subprocess.run(command + ['--format', fmt], input=payload,
+                                           cwd=ROOT, capture_output=True, timeout=15)
+                self.assertEqual(generated.returncode, 0, generated.stderr)
+                self.assertEqual(generated.stderr, b'')
+                self.assertNotIn(b'private-', generated.stdout)
+                outputs[fmt] = generated.stdout
+            report = json.loads(outputs['json'])['queue_comparison']
+            self.assertEqual(report['matched'], 34)
+            self.assertEqual(report['identity_conflicts'], 1)
+            page = root / 'comparacao.html'
+            page.write_bytes(outputs['html'])
+            dom = self.open_page(page, root / 'original', 1280)
+            self.assertNotIn('script', dom.tags)
+            labels = ['Em fila', 'Em execução (declarado)', 'Concluídas (declarado)',
+                      'Falhadas', 'Canceladas', 'Interrompidas']
+            expected = [['Anterior / atual', *labels]]
+            expected.extend([[label, *[str(report['state_pairs'][a][b]) for b in states]]
+                             for a, label in zip(states, labels)])
+            self.assertEqual(dom.tables[3], expected)
+            expected = [['Estado', 'Só anterior', 'Só atual', 'Conflitos anteriores',
+                         'Conflitos atuais']]
+            expected.extend([[label, *[str(report[key][state]) for key in
+                                       ('only_previous', 'only_current', 'conflicts_previous',
+                                        'conflicts_current')]]
+                             for state, label in zip(states, labels)])
+            self.assertEqual(dom.tables[4], expected)
+            self.assertIn('comparacao-fila', {region['id'] for region in dom.regions})
+            probe = root / 'prova.html'
+            probe.write_text(outputs['html'].decode('utf-8').replace('</body>', LAYOUT_PROBE + '</body>'),
+                             encoding='utf-8')
+            for width in (640, 1280):
+                with self.subTest(width=width):
+                    instrumented = self.open_page(probe, root / f'profile-{width}', width)
+                    assert_navigation(self, instrumented, [
+                        'conteudo', 'referencias', 'comparacao', 'inventario', 'fila',
+                        'comparacao-fila', 'limites', 'conteudo',
+                    ])
+                    measured = instrumented.measurement
+                    self.assertIsNotNone(measured)
+                    self.assertLessEqual(abs(measured['viewport'] - width), 40)
+                    self.assertEqual(measured['documentWidth'], measured['viewport'])
+                    self.assertIs(measured['focused'], True)
+
     def test_maximum_package_extracts_and_preserves_every_browser_row(self):
         def records(prefix):
             identifiers = [f'{prefix}-{i:060d}' for i in range(256)]
