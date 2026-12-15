@@ -11,6 +11,7 @@ if __package__:
     from .metadata_html import render_report
     from .metadata_package import build_package
     from .panel_contract import validate_adapter, validate_comparison, validate_references
+    from .queue_summary import MAX_QUEUE_INPUT, decode_snapshot, summarize_queue
 else:
     from cli_exit import exit_cli, report_error, write_output
     from hardware_summary import (MAX_INPUT, reject_constant, render_summary, summarize,
@@ -19,14 +20,16 @@ else:
     from metadata_html import render_report
     from metadata_package import build_package
     from panel_contract import validate_adapter, validate_comparison, validate_references
+    from queue_summary import MAX_QUEUE_INPUT, decode_snapshot, summarize_queue
 
 FIELDS = {'schema_version', 'references', 'comparison', 'inventory'}
 # Sentinela: distingue a opção --adapter omitida de um payload recebido,
 # incluindo JSON null, que tem de ser validado e rejeitado.
 NO_ADAPTER = object()
+NO_QUEUE = object()
 
 
-def build_report(data, *, inventory_kind='inventory', adapter=NO_ADAPTER):
+def build_report(data, *, inventory_kind='inventory', adapter=NO_ADAPTER, queue=NO_QUEUE):
     """Confrontar as descrições antes de publicar o relatório completo."""
     if (type(data) is not dict or data.keys() != FIELDS
             or type(data['schema_version']) is not int or data['schema_version'] != 1):
@@ -66,14 +69,18 @@ def build_report(data, *, inventory_kind='inventory', adapter=NO_ADAPTER):
     if adapter is not NO_ADAPTER:
         validate_adapter(adapter)
         report['adapter'] = adapter
+    if queue is not NO_QUEUE:
+        report['queue_summary'] = summarize_queue(queue)
     return report
 
 
 def parse_report(payload, *, output_format='json', inventory_payload=None,
-                 inventory_kind='inventory', adapter_payload=None):
+                 inventory_kind='inventory', adapter_payload=None, queue_payload=None):
     extra = sum(len(part) for part in (inventory_payload, adapter_payload) if part is not None)
     if len(payload) + extra > MAX_INPUT:
         raise ValueError('Relatório demasiado extenso.')
+    if queue_payload is not None and len(queue_payload) > MAX_QUEUE_INPUT:
+        raise ValueError('Descrição de fila demasiado extensa.')
     try:
         data = json.loads(payload.decode('utf-8'), object_pairs_hook=unique_object,
                           parse_constant=reject_constant)
@@ -87,7 +94,8 @@ def parse_report(payload, *, output_format='json', inventory_payload=None,
         adapter = (json.loads(adapter_payload.decode('utf-8'), object_pairs_hook=unique_object,
                               parse_constant=reject_constant)
                    if adapter_payload is not None else NO_ADAPTER)
-        report = build_report(data, inventory_kind=inventory_kind, adapter=adapter)
+        queue = decode_snapshot(queue_payload) if queue_payload is not None else NO_QUEUE
+        report = build_report(data, inventory_kind=inventory_kind, adapter=adapter, queue=queue)
         if output_format == 'html':
             return render_report(report).encode('utf-8')
         if output_format not in ('json', 'zip'):
@@ -114,6 +122,8 @@ def main():
                         help='tipo do inventário fornecido (por defeito: v6 bruto)')
     parser.add_argument('--adapter', type=Path, metavar='FICHEIRO',
                         help='resposta guardada de describe-adapter 1 (opcional, declarativa)')
+    parser.add_argument('--queue', type=Path, metavar='FICHEIRO',
+                        help='resposta guardada de describe-queue 1 (resumo agregado opcional)')
     args = parser.parse_args()
     try:
         # A opção explícita seleciona o transporte, nunca os dados recebidos.
@@ -128,8 +138,15 @@ def main():
             raise ValueError('Relatório demasiado extenso.')
         adapter = (read_regular_file(args.adapter, MAX_INPUT - used)
                    if args.adapter is not None else None)
+        if adapter is not None and used + len(adapter) > MAX_INPUT:
+            raise ValueError('Relatório demasiado extenso.')
+        # A descrição JSON da fila tem um limite independente, para cobrir a
+        # fila máxima; só os agregados entram na saída e no pacote existente.
+        queue = (read_regular_file(args.queue, MAX_QUEUE_INPUT)
+                 if args.queue is not None else None)
         result = parse_report(payload, output_format=args.format, inventory_payload=inventory,
-                              inventory_kind=args.inventory_kind, adapter_payload=adapter)
+                              inventory_kind=args.inventory_kind, adapter_payload=adapter,
+                              queue_payload=queue)
     except ValueError:
         return report_error('Metadados inválidos ou incoerentes.', 2)
     except OSError:

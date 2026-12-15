@@ -149,6 +149,7 @@ Evidência: 30 testes de integração definidos (`cargo test --test workspace`):
 
 - **Dono único:** `Queue::open` cria `<fila>.lock` com `create_new` e recusa abrir (`Locked`) enquanto ele existir; o bloqueio é removido ao fechar a fila e também quando a abertura falha. Um bloqueio deixado por uma sessão que terminou abruptamente **não** é removido automaticamente: a mensagem indica que se deve confirmar que nenhum processo está ativo e remover o ficheiro à mão. O PID gravado é só informativo.
 - **Descrição só de leitura:** `describe-queue 1` lê o ficheiro da fila por stdin (até 2 MiB), aplica a mesma validação e devolve as tarefas pela ordem do ficheiro, contagens por estado e os indicadores fixos `execution_authorized` e `review_verified` a `false`. Não abre, não bloqueia e não altera a fila; códigos de saída iguais aos restantes comandos.
+- **Consumidor de diagnóstico:** `python -m scripts.queue_summary --input fila-descrita.json` valida a resposta guardada e projeta contagens, tentativas e esgotamento FIFO sem republicar identidades. `metadata_report --queue` integra o resumo no JSON/HTML/ZIP A2. Não confirma identidade da fila, processos ativos, resultados nem autorização. Contrato e limites em [METADATA.md](METADATA.md); F02.2/F06.3 continuam abertas.
 
 ```sh
 biolab-core describe-queue 1 < fila.tsv
