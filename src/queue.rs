@@ -659,10 +659,7 @@ mod tests {
         assert_eq!(queue.next_id, 10);
         let visible = parse_document(&fs::read(&path).unwrap()).unwrap();
         assert_eq!(queue.jobs(), visible);
-        assert!(matches!(
-            queue.cancel(2),
-            Err(QueueError::ReopenRequired)
-        ));
+        assert!(matches!(queue.cancel(2), Err(QueueError::ReopenRequired)));
     }
 
     #[test]
