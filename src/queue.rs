@@ -6,6 +6,7 @@
 //! explícita. Não executa nada: não há executor, processos nem adaptadores aqui.
 
 use crate::validate_reference;
+use std::collections::HashMap;
 use std::fmt::{self, Write as _};
 use std::fs;
 use std::io::{self, Read, Write};
@@ -309,6 +310,66 @@ impl Queue {
         let text = serialize(self.jobs.iter().chain(std::iter::once(&job)));
         self.commit(&text, |jobs| jobs.push(job))?;
         Ok(id)
+    }
+
+    /// Regista até MAX_JOBS pedidos numa única substituição durável.
+    /// Os ids devolvidos seguem a ordem dos pedidos, incluindo repetições.
+    /// Uma entrada inválida ou conflito não persiste nenhuma tarefa do lote.
+    pub fn submit_batch(&mut self, requests: &[(&str, &str)]) -> Result<Vec<u64>, QueueError> {
+        self.ensure_writable()?;
+        if requests.len() > MAX_JOBS {
+            return Err(QueueError::Full);
+        }
+        if requests.is_empty() {
+            return Ok(Vec::new());
+        }
+
+        // Índice transitório: as chaves das tarefas existentes e dos pedidos
+        // são emprestadas, sem duplicar as strings da fila.
+        let mut keys: HashMap<&str, (u64, &str)> = self
+            .jobs
+            .iter()
+            .map(|job| (job.key.as_str(), (job.id, job.adapter_id.as_str())))
+            .collect();
+        let mut staged = Vec::new();
+        let mut ids = Vec::with_capacity(requests.len());
+        let mut next_id = self.next_id;
+        for &(key, adapter_id) in requests {
+            if !valid_id(key) {
+                return Err(QueueError::InvalidKey);
+            }
+            if !valid_id(adapter_id) {
+                return Err(QueueError::InvalidAdapter);
+            }
+            if let Some(&(id, existing_adapter)) = keys.get(key) {
+                if existing_adapter != adapter_id {
+                    return Err(QueueError::KeyConflict);
+                }
+                ids.push(id);
+                continue;
+            }
+            if self.jobs.len() + staged.len() >= MAX_JOBS || next_id > MAX_JOB_ID {
+                return Err(QueueError::Full);
+            }
+            let id = next_id;
+            next_id += 1;
+            keys.insert(key, (id, adapter_id));
+            staged.push(Job {
+                id,
+                key: key.to_owned(),
+                adapter_id: adapter_id.to_owned(),
+                state: State::Queued,
+                attempts: 0,
+            });
+            ids.push(id);
+        }
+        drop(keys);
+        if !staged.is_empty() {
+            let text = serialize(self.jobs.iter().chain(&staged));
+            self.jobs.reserve(staged.len());
+            self.commit(&text, |jobs| jobs.extend(staged))?;
+        }
+        Ok(ids)
     }
 
     /// Passa a primeira tarefa `queued` (ordem de submissão) a `running`.
@@ -638,6 +699,32 @@ mod tests {
         let mut reopened = Queue::open(&path).unwrap();
         assert_eq!(reopened.submit("a", "x").unwrap(), 1);
         assert_eq!(reopened.submit("b", "x").unwrap(), 2);
+    }
+
+    #[test]
+    fn batch_post_rename_failure_preserves_entire_visible_batch() {
+        let fixture = Fixture::new();
+        let path = fixture.file();
+        let mut queue = Queue::open_with_sync(&path, fail_sync).unwrap();
+        let requests = [("a", "x"), ("b", "y"), ("a", "x")];
+        assert!(matches!(
+            queue.submit_batch(&requests),
+            Err(QueueError::DurabilityUncertain(_))
+        ));
+        assert_eq!(queue.next_id, 3);
+        assert_eq!(queue.jobs().len(), 2);
+        let visible = parse_document(&fs::read(&path).unwrap()).unwrap();
+        assert_eq!(queue.jobs(), visible);
+        for batch in [&requests[..], &[][..]] {
+            assert!(matches!(
+                queue.submit_batch(batch),
+                Err(QueueError::ReopenRequired)
+            ));
+        }
+        drop(queue);
+        let mut reopened = Queue::open(&path).unwrap();
+        assert_eq!(reopened.submit_batch(&requests).unwrap(), [1, 2, 1]);
+        assert_eq!(reopened.submit("c", "x").unwrap(), 3);
     }
 
     #[test]
