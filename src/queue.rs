@@ -426,9 +426,27 @@ impl Queue {
         self.transition(id, State::Cancelled)
     }
 
+    /// Regista uma interrupção conhecida de uma tarefa running.
+    /// Só altera metadados; não controla nem confirma a saída de processos.
+    pub fn interrupt(&mut self, id: u64) -> Result<(), QueueError> {
+        self.transition(id, State::Interrupted)
+    }
+
     /// Cancela um lote numa única substituição; nenhum prefixo é gravado em erro.
     /// Repetições no mesmo pedido contam uma vez; estados terminais são recusados.
     pub fn cancel_batch(&mut self, ids: &[u64]) -> Result<(), QueueError> {
+        self.mark_batch(ids, State::Cancelled)
+    }
+
+    /// Regista interrupções de tarefas running numa única substituição.
+    /// Não altera outras tarefas nem incrementa tentativas.
+    pub fn interrupt_batch(&mut self, ids: &[u64]) -> Result<(), QueueError> {
+        self.mark_batch(ids, State::Interrupted)
+    }
+
+    // Apenas destinos que não entram no FIFO nem incrementam tentativas.
+    fn mark_batch(&mut self, ids: &[u64], to: State) -> Result<(), QueueError> {
+        debug_assert!(matches!(to, State::Cancelled | State::Interrupted));
         self.ensure_writable()?;
         if ids.len() > MAX_JOBS {
             return Err(QueueError::Full);
@@ -437,10 +455,10 @@ impl Queue {
         for &id in ids {
             let index = self.job_index(id).ok_or(QueueError::UnknownJob)?;
             let original = &self.jobs[index];
-            if !original.state.can_become(State::Cancelled) {
+            if !original.state.can_become(to) {
                 return Err(QueueError::InvalidTransition {
                     from: original.state,
-                    to: State::Cancelled,
+                    to,
                 });
             }
             staged.insert(id);
@@ -450,7 +468,7 @@ impl Queue {
         }
         let text = serialize_projected(&self.jobs, |job| {
             let state = if staged.contains(&job.id) {
-                State::Cancelled
+                to
             } else {
                 job.state
             };
@@ -460,7 +478,7 @@ impl Queue {
             for job in &mut queue.jobs {
                 if staged.contains(&job.id) {
                     queue.queued.remove(&job.id);
-                    job.state = State::Cancelled;
+                    job.state = to;
                 }
             }
         })
@@ -1021,6 +1039,66 @@ mod tests {
         assert_eq!(queue.jobs(), visible);
         assert_eq!(queue.start_next().unwrap(), None);
         assert_eq!(queue.submit("c", "x").unwrap(), 10);
+    }
+
+    #[test]
+    fn interruption_batch_preserves_state_at_both_persistence_boundaries() {
+        let fixture = Fixture::new();
+        let path = fixture.file();
+        let mut queue = Queue::open(&path).unwrap();
+        queue
+            .submit_batch(&[("a", "x"), ("b", "x"), ("c", "x")])
+            .unwrap();
+        assert_eq!(queue.start_next().unwrap(), Some(1));
+        assert_eq!(queue.start_next().unwrap(), Some(2));
+        let before = fs::read(&path).unwrap();
+        let original = queue.jobs().to_vec();
+        let mut occupied = Vec::new();
+        for candidate in 0..MAX_SAVE_CANDIDATES {
+            let mut temporary = path.as_os_str().to_owned();
+            temporary.push(format!(".tmp-{}-{candidate}", std::process::id()));
+            let temporary = PathBuf::from(temporary);
+            fs::write(&temporary, b"ocupado").unwrap();
+            occupied.push(temporary);
+        }
+        assert!(matches!(queue.interrupt(1), Err(QueueError::Io(_))));
+        assert!(matches!(
+            queue.interrupt_batch(&[2, 1]),
+            Err(QueueError::Io(_))
+        ));
+        assert_eq!(queue.jobs(), original);
+        assert_eq!(fs::read(&path).unwrap(), before);
+        assert_indexes(&queue);
+        queue.interrupt_batch(&[]).unwrap();
+        for temporary in occupied {
+            fs::remove_file(temporary).unwrap();
+        }
+
+        queue.sync_directory = fail_sync;
+        assert!(matches!(
+            queue.interrupt_batch(&[2, 1, 2]),
+            Err(QueueError::DurabilityUncertain(_))
+        ));
+        let visible = parse_document(&fs::read(&path).unwrap()).unwrap();
+        assert_eq!(queue.jobs(), visible);
+        assert_eq!(visible[0].state, State::Interrupted);
+        assert_eq!(visible[1].state, State::Interrupted);
+        assert_eq!(visible[0].attempts, 1);
+        assert_eq!(visible[1].attempts, 1);
+        assert_eq!(visible[2].state, State::Queued);
+        assert_indexes(&queue);
+        assert!(matches!(
+            queue.interrupt(1),
+            Err(QueueError::ReopenRequired)
+        ));
+        assert!(matches!(
+            queue.interrupt_batch(&[]),
+            Err(QueueError::ReopenRequired)
+        ));
+        drop(queue);
+        let mut queue = Queue::open(&path).unwrap();
+        assert_eq!(queue.jobs(), visible);
+        assert_eq!(queue.start_next().unwrap(), Some(3));
     }
 
     #[test]
