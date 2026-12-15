@@ -6,6 +6,8 @@ import sys
 
 def read_bounded(stream, limit):
     """Ler até EOF confirmado ou um byte além do limite."""
+    if type(limit) is not int or limit < 0:
+        raise ValueError('Limite de leitura inválido.')
     data = bytearray()
     buffer = bytearray(min(65536, limit + 1))
     while len(data) <= limit:
@@ -15,6 +17,8 @@ def read_bounded(stream, limit):
         count = stream.readinto(window)
         if count is None:
             raise OSError('Leitura incompleta.')
+        if type(count) is not int or not 0 <= count <= len(window):
+            raise OSError('Contagem de leitura inválida.')
         if count == 0:
             break
         data.extend(window[:count])
