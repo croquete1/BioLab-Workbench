@@ -62,3 +62,16 @@ O software trabalha localmente, sem telemetria nem serviços pagos obrigatórios
 ## Segurança e incidentes
 
 Vulnerabilidades seguem [SECURITY.md](../SECURITY.md). Um procedimento de incidentes está proposto à parte na #140, que é uma alteração de política de segurança e depende de revisão independente. Este documento não altera os gates de segurança nem a revisão independente exigida em AGENTS.md.
+
+## Medir o diagnóstico offline de lotes (opt-in)
+
+Comparar revisões na mesma máquina, SO e toolchain, com cargas externas reduzidas:
+
+```text
+python -m scripts.benchmark_exchange_log --samples 9
+cargo test --release --locked --offline --test exchange_log_cli -- --ignored --exact exchange_log_baseline_manual --nocapture --test-threads=1
+```
+
+O produtor Python compara duas estratégias no mesmo processo, em ordem alternada: retenção de todos os frames antes da montagem e montagem par a par. Utiliza ficheiros sintéticos próprios e temporários, 1/8/32 pares, frames de 1/4096/66560 bytes, incluindo a leitura de ficheiros; o resultado é confrontado byte a byte fora da medição. O pico de alocações rastreadas por tracemalloc é medido separadamente, não é RSS. A cache de disco não é purgada; não representa I/O a frio. A montagem par a par mantém o envelope completo em memória e não publica um prefixo em caso de falha; só conserva os dois frames correntes além do envelope, em vez de todos os frames lidos.
+
+O benchmark Rust usa frames sintéticos válidos, 1/8/32 pares com payload de 0/4096/65536 bytes, cada terceiro par rejected. Verifica contagens e bytes antes da medição. Exclui a construção do envelope, I/O e arranque de processo; 8 aquecimentos, 31 amostras de 8 chamadas, mediana e p95 do lote em nanossegundos. Registar SHA, hardware e condições. Os testes normais verificam fixtures, sem exigir limiares temporais. Nenhum destes ensaios mede desempenho científico, isolamento ou capacidade física de cálculo.

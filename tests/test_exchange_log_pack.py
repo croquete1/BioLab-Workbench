@@ -40,6 +40,39 @@ class ExchangeLogPackTests(unittest.TestCase):
                 ep.pack_files(Path('d'), [(Path('q'), Path('r'))] * (ep.MAX_PAIRS + 1))
             read.assert_not_called()
 
+    def test_files_append_each_pair_before_reading_next(self):
+        descriptor = Path('d')
+        pairs = [(Path('q1'), Path('r1')), (Path('q2'), Path('r2'))]
+        events = []
+        append = ep.append_pair
+
+        def read(path, limit):
+            events.append(str(path))
+            return str(path).encode('ascii')
+
+        def record(output, request, response):
+            events.append('append')
+            return append(output, request, response)
+
+        expected = ep.pack(b'd', [(b'q1', b'r1'), (b'q2', b'r2')])
+        with patch.object(ep, 'read_regular_file', side_effect=read):
+            with patch.object(ep, 'append_pair', side_effect=record):
+                self.assertEqual(ep.pack_files(descriptor, pairs), expected)
+        self.assertEqual(events, ['d', 'q1', 'r1', 'append', 'q2', 'r2', 'append'])
+
+    def test_file_producer_matches_maximum_in_memory_envelope(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            descriptor, request, response = (root / name for name in ('d', 'q', 'r'))
+            descriptor_bytes = b'd' * ep.MAX_DESCRIPTOR_BYTES
+            frame = bytes(range(256)) * (ep.MAX_FRAME_BYTES // 256)
+            descriptor.write_bytes(descriptor_bytes)
+            request.write_bytes(frame)
+            response.write_bytes(frame[::-1])
+            paths = [(request, response)] * ep.MAX_PAIRS
+            expected = ep.pack(descriptor_bytes, [(frame, frame[::-1])] * ep.MAX_PAIRS)
+            self.assertEqual(ep.pack_files(descriptor, paths), expected)
+
     def test_demo_is_deterministic_and_does_not_read_files(self):
         with patch.object(ep, 'read_regular_file') as read:
             first = ep.demo_log()
