@@ -2,7 +2,7 @@
 
 use crate::manifest::{parse_borrowed, BorrowedReference, ManifestError, MAX_MANIFEST_BYTES};
 use crate::{EvidenceReference, SCHEMA_VERSION};
-use std::fmt;
+use std::{cmp::Ordering, fmt};
 
 pub const MAX_COMPARISON_BYTES: usize = 2 * MAX_MANIFEST_BYTES + 5;
 
@@ -111,9 +111,10 @@ fn compare_validated(
     current.sort_unstable_by(|left, right| left.identifier.cmp(right.identifier));
     let (mut i, mut j) = (0, 0);
     let mut result = Comparison::default();
-    while i < previous.len() || j < current.len() {
-        match (previous.get(i), current.get(j)) {
-            (Some(old), Some(new)) if old.identifier == new.identifier => {
+    // Comparar uma vez por par; a cauda restante já está ordenada.
+    while let (Some(old), Some(new)) = (previous.get(i), current.get(j)) {
+        match old.identifier.cmp(new.identifier) {
+            Ordering::Equal => {
                 let state = if old.sha256 == new.sha256 {
                     result.unchanged += 1;
                     ChangeState::Unchanged
@@ -125,23 +126,25 @@ fn compare_validated(
                 i += 1;
                 j += 1;
             }
-            (Some(old), Some(new)) if old.identifier < new.identifier => {
+            Ordering::Less => {
                 result.removed += 1;
                 visit(old.identifier, ChangeState::Removed, Some(old.sha256), None);
                 i += 1;
             }
-            (_, Some(new)) => {
+            Ordering::Greater => {
                 result.added += 1;
                 visit(new.identifier, ChangeState::Added, None, Some(new.sha256));
                 j += 1;
             }
-            (Some(old), None) => {
-                result.removed += 1;
-                visit(old.identifier, ChangeState::Removed, Some(old.sha256), None);
-                i += 1;
-            }
-            (None, None) => break,
         }
+    }
+    result.removed += previous.len() - i;
+    for old in &previous[i..] {
+        visit(old.identifier, ChangeState::Removed, Some(old.sha256), None);
+    }
+    result.added += current.len() - j;
+    for new in &current[j..] {
+        visit(new.identifier, ChangeState::Added, None, Some(new.sha256));
     }
     result
 }
@@ -174,7 +177,8 @@ fn describe_validated(
     previous: &mut [BorrowedReference<'_>],
     current: &mut [BorrowedReference<'_>],
 ) -> ComparisonDetails {
-    let mut entries = Vec::new();
+    // A união tem pelo menos tantas entradas como o maior manifesto.
+    let mut entries = Vec::with_capacity(previous.len().max(current.len()));
     let counts = compare_validated(previous, current, |identifier, state, old, new| {
         entries.push(ComparisonEntry {
             identifier: identifier.to_owned(),
@@ -257,6 +261,65 @@ mod tests {
 
     const A: &str = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
     const B: &str = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
+
+    #[test]
+    fn merge_matches_all_subsets_and_tail_boundaries() {
+        let identifiers = ["a", "a-long", "a-long-2", "b", "b-2", "z"];
+        let limit = 1_usize << identifiers.len();
+        for old_mask in 0..limit {
+            for new_mask in 0..limit {
+                let mut previous = Vec::new();
+                let mut current = Vec::new();
+                let mut counts = Comparison::default();
+                let mut entries = Vec::new();
+                for (i, &identifier) in identifiers.iter().enumerate() {
+                    let old = (old_mask & (1 << i) != 0).then_some(A);
+                    let new = (new_mask & (1 << i) != 0).then_some(if i % 2 == 0 { A } else { B });
+                    if let Some(sha256) = old {
+                        previous.push(BorrowedReference { identifier, sha256 });
+                    }
+                    if let Some(sha256) = new {
+                        current.push(BorrowedReference { identifier, sha256 });
+                    }
+                    let state = match (old, new) {
+                        (None, None) => continue,
+                        (None, Some(_)) => {
+                            counts.added += 1;
+                            ChangeState::Added
+                        }
+                        (Some(_), None) => {
+                            counts.removed += 1;
+                            ChangeState::Removed
+                        }
+                        (Some(a), Some(b)) if a == b => {
+                            counts.unchanged += 1;
+                            ChangeState::Unchanged
+                        }
+                        (Some(_), Some(_)) => {
+                            counts.changed += 1;
+                            ChangeState::Changed
+                        }
+                    };
+                    entries.push(ComparisonEntry {
+                        identifier: identifier.to_owned(),
+                        state,
+                        previous_sha256: old.map(str::to_owned),
+                        current_sha256: new.map(str::to_owned),
+                    });
+                }
+                // O oráculo percorre a união canónica; os dados chegam em ordem inversa.
+                previous.reverse();
+                current.reverse();
+                let report = describe_validated(&mut previous, &mut current);
+                assert_eq!(report.counts, counts);
+                assert_eq!(report.entries, entries);
+                assert_eq!(
+                    compare_validated(&mut previous, &mut current, |_, _, _, _| {}),
+                    counts
+                );
+            }
+        }
+    }
 
     #[test]
     fn distinguishes_all_four_states() {
