@@ -311,7 +311,14 @@ impl Queue {
     }
 
     fn job_index(&self, id: u64) -> Option<usize> {
-        // A leitura exige ids estritamente crescentes e a submissão só acrescenta.
+        // Filas contíguas admitem acesso direto, inclusive quando começam acima de 1.
+        // Confirmar o ID: documentos legados podem ter lacunas.
+        let offset = id.checked_sub(self.jobs.first()?.id)?;
+        if let Ok(index) = usize::try_from(offset) {
+            if self.jobs.get(index).is_some_and(|job| job.id == id) {
+                return Some(index);
+            }
+        }
         self.jobs.binary_search_by_key(&id, |job| job.id).ok()
     }
 
@@ -525,6 +532,9 @@ impl Queue {
         if outcomes.is_empty() {
             return Ok(());
         }
+        if let [(id, attempt, outcome)] = outcomes {
+            return self.record_attempt_outcome(*id, *attempt, *outcome);
+        }
         let mut staged = HashMap::with_capacity(outcomes.len());
         for &(id, attempt, outcome) in outcomes {
             let job = self.get(id).ok_or(QueueError::UnknownJob)?;
@@ -598,6 +608,9 @@ impl Queue {
         self.ensure_writable()?;
         if ids.len() > MAX_JOBS {
             return Err(QueueError::Full);
+        }
+        if let [id] = ids {
+            return self.transition(*id, to);
         }
         let mut staged = std::collections::HashSet::new();
         for &id in ids {
