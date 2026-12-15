@@ -143,6 +143,63 @@ class MetadataEndToEndTests(unittest.TestCase):
             self.assertEqual(rejected.returncode, 2)
             self.assertEqual(rejected.stdout, b'')
 
+    def test_real_queue_comparison_and_package_match_standalone_projection(self):
+        from scripts import queue_summary
+
+        # Dois produtores Rust reais, ambas descrições no limite de registos.
+        start = queue_summary.MAX_JOB_ID - queue_summary.MAX_JOBS + 1
+        def produce(state, attempts):
+            lines = ['biolab-queue\t1\n']
+            for i in range(queue_summary.MAX_JOBS):
+                lines.append(f'{start + i}\tq-{i:062d}\t{"a" * 64}\t{state}\t{attempts}\n')
+            return run([str(CORE), 'describe-queue', '1'], ''.join(lines).encode('ascii'))
+        old = produce('queued', 0)
+        new = produce('failed', 1)
+        for result in (old, new):
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual(result.stderr, b'')
+        envelope = json.dumps(self.envelope()).encode('utf-8')
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            left, right = root / 'anterior.json', root / 'atual.json'
+            left.write_bytes(old.stdout)
+            right.write_bytes(new.stdout)
+            standalone = run([sys.executable, '-m', 'scripts.queue_compare',
+                              '--previous', str(left), '--current', str(right)], b'')
+            self.assertEqual(standalone.returncode, 0, standalone.stderr)
+            aggregate = json.loads(standalone.stdout)
+            self.assertEqual(aggregate['matched'], queue_summary.MAX_JOBS)
+            self.assertEqual(aggregate['state_pairs']['queued']['failed'], queue_summary.MAX_JOBS)
+            self.assertEqual(aggregate['attempts_increased'], queue_summary.MAX_JOBS)
+            self.assertEqual(aggregate['identity_conflicts'], 0)
+            self.assertEqual(aggregate['previous']['counts'], json.loads(old.stdout)['counts'])
+            self.assertEqual(aggregate['current']['counts'], json.loads(new.stdout)['counts'])
+            command = [sys.executable, '-m', 'scripts.metadata_report',
+                       '--queue', str(right), '--previous-queue', str(left)]
+            outputs = {}
+            for fmt in ('json', 'html', 'zip'):
+                result = run(command + ['--format', fmt], envelope)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual(result.stderr, b'')
+                self.assertNotIn(b'q-0000000000', result.stdout)
+                outputs[fmt] = result.stdout
+            report = json.loads(outputs['json'])
+            self.assertEqual(report['queue_comparison'], aggregate)
+            self.assertEqual(report['queue_summary'], aggregate['current'])
+            saved = root / 'relatorio.zip'
+            saved.write_bytes(outputs['zip'])
+            verified = run([sys.executable, '-m', 'scripts.package_verify',
+                            'metadata', str(saved)], b'')
+            self.assertEqual(verified.returncode, 0, verified.stderr)
+            with ZipFile(BytesIO(outputs['zip'])) as archive:
+                self.assertEqual(archive.read('relatorio.json'), outputs['json'])
+                self.assertEqual(archive.read('relatorio.html'), outputs['html'])
+            # Um lado incoerente invalida o conjunto inteiro.
+            left.write_bytes(b'null')
+            rejected = run(command + ['--format', 'zip'], envelope)
+            self.assertEqual(rejected.returncode, 2, rejected.stderr)
+            self.assertEqual(rejected.stdout, b'')
+
     def test_combined_producer_matches_existing_json_and_html(self):
         combined = self.producer('describe-pair', self.pair)
         self.assertEqual(set(combined), {'schema_version', 'references', 'comparison'})

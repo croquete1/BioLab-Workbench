@@ -12,6 +12,7 @@ if __package__:
     from .metadata_package import build_package
     from .panel_contract import validate_adapter, validate_comparison, validate_references
     from .queue_summary import MAX_QUEUE_INPUT, decode_snapshot, summarize_queue
+    from .queue_compare import compare_snapshots
 else:
     from cli_exit import exit_cli, report_error, write_output
     from hardware_summary import (MAX_INPUT, reject_constant, render_summary, summarize,
@@ -21,6 +22,7 @@ else:
     from metadata_package import build_package
     from panel_contract import validate_adapter, validate_comparison, validate_references
     from queue_summary import MAX_QUEUE_INPUT, decode_snapshot, summarize_queue
+    from queue_compare import compare_snapshots
 
 FIELDS = {'schema_version', 'references', 'comparison', 'inventory'}
 # Sentinela: distingue a opção --adapter omitida de um payload recebido,
@@ -29,7 +31,8 @@ NO_ADAPTER = object()
 NO_QUEUE = object()
 
 
-def build_report(data, *, inventory_kind='inventory', adapter=NO_ADAPTER, queue=NO_QUEUE):
+def build_report(data, *, inventory_kind='inventory', adapter=NO_ADAPTER, queue=NO_QUEUE,
+                 previous_queue=NO_QUEUE):
     """Confrontar as descrições antes de publicar o relatório completo."""
     if (type(data) is not dict or data.keys() != FIELDS
             or type(data['schema_version']) is not int or data['schema_version'] != 1):
@@ -69,17 +72,27 @@ def build_report(data, *, inventory_kind='inventory', adapter=NO_ADAPTER, queue=
     if adapter is not NO_ADAPTER:
         validate_adapter(adapter)
         report['adapter'] = adapter
-    if queue is not NO_QUEUE:
+    if previous_queue is not NO_QUEUE:
+        if queue is NO_QUEUE:
+            raise ValueError('A fila anterior exige uma fila atual.')
+        queue_comparison = compare_snapshots(previous_queue, queue)
+        report['queue_summary'] = queue_comparison['current']
+        report['queue_comparison'] = queue_comparison
+    elif queue is not NO_QUEUE:
         report['queue_summary'] = summarize_queue(queue)
     return report
 
 
 def parse_report(payload, *, output_format='json', inventory_payload=None,
-                 inventory_kind='inventory', adapter_payload=None, queue_payload=None):
+                 inventory_kind='inventory', adapter_payload=None, queue_payload=None,
+                 previous_queue_payload=None):
     extra = sum(len(part) for part in (inventory_payload, adapter_payload) if part is not None)
     if len(payload) + extra > MAX_INPUT:
         raise ValueError('Relatório demasiado extenso.')
-    if queue_payload is not None and len(queue_payload) > MAX_QUEUE_INPUT:
+    if previous_queue_payload is not None and queue_payload is None:
+        raise ValueError('A fila anterior exige uma fila atual.')
+    if any(part is not None and len(part) > MAX_QUEUE_INPUT
+           for part in (queue_payload, previous_queue_payload)):
         raise ValueError('Descrição de fila demasiado extensa.')
     try:
         data = json.loads(payload.decode('utf-8'), object_pairs_hook=unique_object,
@@ -95,7 +108,10 @@ def parse_report(payload, *, output_format='json', inventory_payload=None,
                               parse_constant=reject_constant)
                    if adapter_payload is not None else NO_ADAPTER)
         queue = decode_snapshot(queue_payload) if queue_payload is not None else NO_QUEUE
-        report = build_report(data, inventory_kind=inventory_kind, adapter=adapter, queue=queue)
+        previous_queue = (decode_snapshot(previous_queue_payload)
+                          if previous_queue_payload is not None else NO_QUEUE)
+        report = build_report(data, inventory_kind=inventory_kind, adapter=adapter, queue=queue,
+                              previous_queue=previous_queue)
         if output_format == 'html':
             return render_report(report).encode('utf-8')
         if output_format not in ('json', 'zip'):
@@ -124,8 +140,12 @@ def main():
                         help='resposta guardada de describe-adapter 1 (opcional, declarativa)')
     parser.add_argument('--queue', type=Path, metavar='FICHEIRO',
                         help='resposta guardada de describe-queue 1 (resumo agregado opcional)')
+    parser.add_argument('--previous-queue', type=Path, metavar='FICHEIRO',
+                        help='descrição anterior; exige --queue com a descrição atual')
     args = parser.parse_args()
     try:
+        if args.previous_queue is not None and args.queue is None:
+            raise ValueError('A fila anterior exige uma fila atual.')
         # A opção explícita seleciona o transporte, nunca os dados recebidos.
         payload = (read_regular_file(args.input, MAX_INPUT) if args.input is not None
                    else read_stdin(MAX_INPUT))
@@ -144,9 +164,13 @@ def main():
         # fila máxima; só os agregados entram na saída e no pacote existente.
         queue = (read_regular_file(args.queue, MAX_QUEUE_INPUT)
                  if args.queue is not None else None)
+        if queue is not None and len(queue) > MAX_QUEUE_INPUT:
+            raise ValueError('Descrição de fila demasiado extensa.')
+        previous_queue = (read_regular_file(args.previous_queue, MAX_QUEUE_INPUT)
+                          if args.previous_queue is not None else None)
         result = parse_report(payload, output_format=args.format, inventory_payload=inventory,
                               inventory_kind=args.inventory_kind, adapter_payload=adapter,
-                              queue_payload=queue)
+                              queue_payload=queue, previous_queue_payload=previous_queue)
     except ValueError:
         return report_error('Metadados inválidos ou incoerentes.', 2)
     except OSError:
