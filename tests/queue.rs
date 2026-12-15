@@ -1136,3 +1136,92 @@ fn queue_baseline_manual() {
         }
     }
 }
+
+#[test]
+fn batch_outcomes_match_individual_and_reopen() {
+    let a = Dir::new();
+    let b = Dir::new();
+    let mut batch = Queue::open(&a.file()).unwrap();
+    let mut individual = Queue::open(&b.file()).unwrap();
+    for queue in [&mut batch, &mut individual] {
+        queue
+            .submit_batch(&[("a", "x"), ("b", "x"), ("c", "x"), ("d", "x")])
+            .unwrap();
+        queue.start_batch(3).unwrap();
+    }
+    let outcomes = [
+        (3, 1, AttemptOutcome::Interrupted),
+        (1, 1, AttemptOutcome::Succeeded),
+        (2, 1, AttemptOutcome::Failed),
+    ];
+    batch.record_attempt_outcomes(&outcomes).unwrap();
+    for (id, attempt, outcome) in outcomes {
+        individual
+            .record_attempt_outcome(id, attempt, outcome)
+            .unwrap();
+    }
+    assert_eq!(batch.jobs(), individual.jobs());
+    assert_eq!(fs::read(a.file()).unwrap(), fs::read(b.file()).unwrap());
+    assert_eq!(batch.get(4).unwrap().state, State::Queued);
+    drop(batch);
+    let mut batch = Queue::open(&a.file()).unwrap();
+    assert_eq!(batch.jobs(), individual.jobs());
+    assert_eq!(batch.start_next().unwrap(), Some(4));
+}
+
+#[test]
+fn invalid_outcome_batch_preserves_all_jobs_and_bytes() {
+    let dir = Dir::new();
+    let mut queue = Queue::open(&dir.file()).unwrap();
+    queue
+        .submit_batch(&[("a", "x"), ("b", "x"), ("c", "x")])
+        .unwrap();
+    queue.start_batch(2).unwrap();
+    queue.interrupt(2).unwrap();
+    queue.requeue(2).unwrap();
+    queue.start_next().unwrap();
+    let before = fs::read(dir.file()).unwrap();
+    let jobs = queue.jobs().to_vec();
+    let valid = (1, 1, AttemptOutcome::Succeeded);
+    for (invalid, expected) in [
+        ((2, 1, AttemptOutcome::Failed), "stale"),
+        ((99, 1, AttemptOutcome::Failed), "unknown"),
+        ((3, 0, AttemptOutcome::Failed), "state"),
+        (valid, "duplicate"),
+        ((1, 1, AttemptOutcome::Failed), "duplicate"),
+    ] {
+        let result = queue.record_attempt_outcomes(&[valid, invalid]);
+        assert!(matches!(
+            (result, expected),
+            (
+                Err(QueueError::StaleAttempt {
+                    reported: 1,
+                    current: 2
+                }),
+                "stale"
+            ) | (Err(QueueError::UnknownJob), "unknown")
+                | (
+                    Err(QueueError::InvalidTransition {
+                        from: State::Queued,
+                        to: State::Failed
+                    }),
+                    "state"
+                )
+                | (Err(QueueError::DuplicateOutcome), "duplicate")
+        ));
+        assert_eq!(queue.jobs(), jobs);
+        assert_eq!(fs::read(dir.file()).unwrap(), before);
+    }
+    let oversized = vec![valid; biolab_core::queue::MAX_JOBS + 1];
+    assert!(matches!(
+        queue.record_attempt_outcomes(&oversized),
+        Err(QueueError::Full)
+    ));
+    queue.record_attempt_outcomes(&[]).unwrap();
+    assert_eq!(queue.jobs(), jobs);
+    assert_eq!(fs::read(dir.file()).unwrap(), before);
+    queue
+        .record_attempt_outcomes(&[valid, (2, 2, AttemptOutcome::Failed)])
+        .unwrap();
+    assert_eq!(queue.get(2).unwrap().state, State::Failed);
+}
