@@ -150,3 +150,7 @@ Ambiente: Windows 11 Pro 10.0.26300, browser embutido da aplicação Claude (Chr
 Totais da main: 10 PASS e 1 INCONCLUSIVO. Candidata: 2 PASS, que não contam para a main. Nenhum resultado negativo foi convertido por hipótese de causa: a linha INCONCLUSIVO mantém-se até haver uma explicação demonstrada ou verificação num teclado físico.
 
 Limitações: só Windows e um motor Chromium; Linux, Firefox e outros motores NOT_RUN. Sem leitor de ecrã nem outra tecnologia assistiva, por isso anúncios, nomes acessíveis falados e modo de navegação virtual continuam por avaliar e nenhum leitor de ecrã é dado como validado. Revisão própria, não independente. F06.3 permanece aberta.
+
+### Encerramento do browser de teclado — 2026-12-15
+
+O CI pós-merge [49511814732](https://github.com/croquete1/BioLab-Workbench/actions/runs/49511814732) da atualização Python registou 23 testes executados em Ubuntu, mas falhou na limpeza do perfil temporário (`ENOTEMPTY` no diretório Default). A causa provável é atividade residual do Chromium, não uma regressão Python demonstrada. O teste passa a pedir encerramento cooperativo por DevTools antes de recorrer a terminate/kill do processo próprio, com prazos explícitos, e repete a limpeza apenas em erros transitórios por até cinco segundos. Erros persistentes ou inesperados continuam a falhar. Regressões simulam ambos os percursos de encerramento e erros de limpeza; CI da candidata por validar. Não prova contenção de processos descendentes, acessibilidade física ou isolamento de rede.
