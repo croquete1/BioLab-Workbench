@@ -418,7 +418,7 @@ mod tests {
 
     #[test]
     fn large_response_rejections_preserve_error_precedence() {
-        let sent = request(&vec![b'a'; MAX_PAYLOAD_BYTES]);
+        let sent = request(&[b'a'; MAX_PAYLOAD_BYTES]);
         let mut reply = Response {
             request_id: sent.request_id,
             status: Status::Ok,
