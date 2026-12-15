@@ -167,8 +167,36 @@ pub(crate) fn parse_version(value: &str) -> Option<Version> {
     Some(version)
 }
 
+/// Campos já validados, emprestados da entrada quando não são valores escalares.
+struct BorrowedDescriptor<'a> {
+    adapter_id: &'a str,
+    adapter_version: Version,
+    backend: Backend,
+    requirements: Requirements,
+    artifact_sha256: &'a str,
+}
+
 /// Valida o descritor integralmente; nenhum resultado parcial é devolvido em erro.
 pub fn parse_descriptor(version: &str, input: &[u8]) -> Result<AdapterDescriptor, DescriptorError> {
+    let descriptor = parse_borrowed_descriptor(version, input)?;
+    Ok(AdapterDescriptor {
+        adapter_id: descriptor.adapter_id.to_owned(),
+        adapter_version: descriptor.adapter_version,
+        backend: descriptor.backend,
+        requirements: descriptor.requirements,
+        artifact_sha256: descriptor.artifact_sha256.to_owned(),
+    })
+}
+
+/// Valida o mesmo formato sem materializar identificador ou digest próprios.
+pub fn validate_descriptor(version: &str, input: &[u8]) -> Result<(), DescriptorError> {
+    parse_borrowed_descriptor(version, input).map(|_| ())
+}
+
+fn parse_borrowed_descriptor<'a>(
+    version: &str,
+    input: &'a [u8],
+) -> Result<BorrowedDescriptor<'a>, DescriptorError> {
     if version != SCHEMA_VERSION {
         return Err(DescriptorError::UnsupportedVersion);
     }
@@ -238,12 +266,12 @@ pub fn parse_descriptor(version: &str, input: &[u8]) -> Result<AdapterDescriptor
         return Err(invalid(8));
     }
 
-    Ok(AdapterDescriptor {
-        adapter_id: adapter_id.to_owned(),
+    Ok(BorrowedDescriptor {
+        adapter_id,
         adapter_version,
         backend,
         requirements,
-        artifact_sha256: artifact_sha256.to_owned(),
+        artifact_sha256,
     })
 }
 
@@ -288,6 +316,37 @@ mod tests {
 
     fn with(overrides: &[(usize, &str)]) -> Result<AdapterDescriptor, DescriptorError> {
         parse_descriptor("1", document(&rows(overrides), "\n").as_bytes())
+    }
+
+    #[test]
+    fn validation_only_matches_owned_descriptor() {
+        for newline in ["\n", "\r\n"] {
+            for overrides in [
+                &[][..],
+                &[(0, "A")][..],
+                &[(1, "1.2")][..],
+                &[(2, "cpu")][..],
+                &[(3, "0")][..],
+                &[(8, "host")][..],
+                &[(9, "bad")][..],
+                &[(0, "A"), (9, "bad")][..],
+            ] {
+                let input = document(&rows(overrides), newline);
+                for version in ["1", "2"] {
+                    assert_eq!(
+                        validate_descriptor(version, input.as_bytes()),
+                        parse_descriptor(version, input.as_bytes()).map(|_| ())
+                    );
+                }
+            }
+        }
+        let oversized = vec![b'x'; MAX_DESCRIPTOR_BYTES + 1];
+        for input in [b"".as_slice(), b"\xff", &oversized] {
+            assert_eq!(
+                validate_descriptor("1", input),
+                parse_descriptor("1", input).map(|_| ())
+            );
+        }
     }
 
     #[test]

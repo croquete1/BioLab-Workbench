@@ -67,8 +67,8 @@ fn valid_identifier(identifier: &str) -> bool {
         && id.iter().all(|byte| alphanumeric(byte) || *byte == b'-')
 }
 
-/// Validação comum, independente da representação própria ou emprestada.
-fn validate_reference(version: &str, identifier: &str, sha256: &str) -> Result<(), ReferenceError> {
+/// Valida o formato da referência sem criar strings próprias nem verificar o conteúdo.
+pub fn validate_reference(version: &str, identifier: &str, sha256: &str) -> Result<(), ReferenceError> {
     if version != SCHEMA_VERSION {
         return Err(ReferenceError::UnsupportedVersion);
     }
@@ -117,6 +117,20 @@ mod tests {
                 EvidenceReference::parse("2", id, ""),
                 Err(ReferenceError::UnsupportedVersion)
             );
+        }
+    }
+
+    #[test]
+    fn validation_only_matches_owned_reference() {
+        for version in ["1", "2"] {
+            for id in ["fixture", "", "A", "a-b"] {
+                for digest in [DIGEST, "", &"0".repeat(64), &"A".repeat(64)] {
+                    assert_eq!(
+                        validate_reference(version, id, digest),
+                        EvidenceReference::parse(version, id, digest).map(|_| ())
+                    );
+                }
+            }
         }
     }
 

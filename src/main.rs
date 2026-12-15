@@ -1,12 +1,14 @@
 //! CLI local: valida metadados e distingue erros de entrada de falhas de I/O.
 #![forbid(unsafe_code)]
 
-use biolab_core::adapter::{parse_descriptor, AdapterDescriptor, MAX_DESCRIPTOR_BYTES};
+use biolab_core::adapter::{
+    parse_descriptor, validate_descriptor, AdapterDescriptor, MAX_DESCRIPTOR_BYTES,
+};
 use biolab_core::comparison::{
     compare_document, describe_document, describe_pair, ComparisonDetails, MAX_COMPARISON_BYTES,
 };
 use biolab_core::manifest::{count_manifest, parse_manifest, MAX_MANIFEST_BYTES};
-use biolab_core::{queue, EvidenceReference, SCHEMA_VERSION};
+use biolab_core::{queue, validate_reference, EvidenceReference, SCHEMA_VERSION};
 use std::env;
 use std::ffi::OsString;
 use std::fmt::Write as _;
@@ -257,11 +259,12 @@ fn response(
             return Err(invalid("versão de contrato não suportada"));
         }
         let bytes = read_bounded(input, MAX_DESCRIPTOR_BYTES)?;
-        let descriptor =
-            parse_descriptor(version, &bytes).map_err(|error| invalid(error.to_string()))?;
         if command == "check-adapter" {
+            validate_descriptor(version, &bytes).map_err(|error| invalid(error.to_string()))?;
             return Ok(r#"{"schema_version":1,"format_valid":true,"artifact_verified":false,"resources_reserved":false,"execution_authorized":false,"review_verified":false}"#.to_owned());
         }
+        let descriptor =
+            parse_descriptor(version, &bytes).map_err(|error| invalid(error.to_string()))?;
         let mut output = String::new();
         append_adapter_json(&mut output, &descriptor);
         return Ok(output);
@@ -273,7 +276,10 @@ fn response(
             return Err(invalid(USAGE));
         }
         // Validar argumentos e versão antes de consumir uma entrada potencialmente bloqueante.
-        if version.to_str() != Some(SCHEMA_VERSION) {
+        let version = version
+            .to_str()
+            .ok_or_else(|| invalid("argumentos com codificação inválida"))?;
+        if version != SCHEMA_VERSION {
             return Err(invalid("versão de contrato não suportada"));
         }
         let limit = usize::try_from(queue::MAX_FILE_BYTES).expect("limite cabe em usize");
@@ -289,8 +295,9 @@ fn response(
     }
 
     // Aceitar apenas os três campos previstos, sem interpretar caminhos ou comandos.
-    let values: Vec<_> = args.take(4).collect();
-    let [version, identifier, sha256] = values.as_slice() else {
+    let (Some(version), Some(identifier), Some(sha256), None) =
+        (args.next(), args.next(), args.next(), args.next())
+    else {
         return Err(invalid(USAGE));
     };
     let (Some(version), Some(identifier), Some(sha256)) =
@@ -299,8 +306,7 @@ fn response(
         return Err(invalid("argumentos com codificação inválida"));
     };
 
-    EvidenceReference::parse(version, identifier, sha256)
-        .map_err(|error| invalid(error.to_string()))?;
+    validate_reference(version, identifier, sha256).map_err(|error| invalid(error.to_string()))?;
     Ok(
         r#"{"schema_version":1,"format_valid":true,"content_verified":false,"review_verified":false}"#
             .to_owned(),
@@ -477,6 +483,37 @@ mod tests {
             );
             assert_eq!(code, 2);
             assert!(output.is_empty());
+        }
+    }
+
+    #[cfg(any(unix, windows))]
+    #[test]
+    fn queue_invalid_encoding_diagnostic_matches_other_commands() {
+        #[cfg(unix)]
+        let invalid_version = {
+            use std::os::unix::ffi::OsStringExt;
+            OsString::from_vec(vec![0xff])
+        };
+        #[cfg(windows)]
+        let invalid_version = {
+            use std::os::windows::ffi::OsStringExt;
+            OsString::from_wide(&[0xd800])
+        };
+        for command in ["describe-queue", "check-manifest", "check-adapter"] {
+            let values = [OsString::from(command), invalid_version.clone()];
+            let mut output = Vec::new();
+            let mut errors = Vec::new();
+            assert_eq!(
+                run(
+                    values.into_iter(),
+                    &mut FailingReader,
+                    &mut output,
+                    &mut errors
+                ),
+                2
+            );
+            assert!(output.is_empty());
+            assert_eq!(errors, "argumentos com codificação inválida\n".as_bytes());
         }
     }
 
