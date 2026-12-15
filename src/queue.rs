@@ -5,7 +5,7 @@
 //! passam a `interrupted`; nunca são retomadas nem dadas como concluídas sem decisão
 //! explícita. Não executa nada: não há executor, processos nem adaptadores aqui.
 
-use crate::validate_reference;
+use crate::valid_identifier;
 use std::collections::{BTreeSet, HashMap};
 use std::fmt::{self, Write as _};
 use std::fs;
@@ -145,11 +145,6 @@ impl From<io::Error> for QueueError {
     fn from(error: io::Error) -> Self {
         Self::Io(error)
     }
-}
-
-fn valid_id(value: &str) -> bool {
-    const DIGEST: &str = "1111111111111111111111111111111111111111111111111111111111111111";
-    validate_reference(crate::SCHEMA_VERSION, value, DIGEST).is_ok()
 }
 
 /// Fila ligada a um ficheiro. O estado em memória acompanha a substituição do ficheiro.
@@ -308,10 +303,10 @@ impl Queue {
     /// Submete uma tarefa; a mesma chave e adaptador devolvem a tarefa existente.
     pub fn submit(&mut self, key: &str, adapter_id: &str) -> Result<u64, QueueError> {
         self.ensure_writable()?;
-        if !valid_id(key) {
+        if !valid_identifier(key) {
             return Err(QueueError::InvalidKey);
         }
-        if !valid_id(adapter_id) {
+        if !valid_identifier(adapter_id) {
             return Err(QueueError::InvalidAdapter);
         }
         if let Some(existing) = self.by_key(key) {
@@ -362,10 +357,10 @@ impl Queue {
         let mut ids = Vec::with_capacity(requests.len());
         let mut next_id = self.next_id;
         for &(key, adapter_id) in requests {
-            if !valid_id(key) {
+            if !valid_identifier(key) {
                 return Err(QueueError::InvalidKey);
             }
-            if !valid_id(adapter_id) {
+            if !valid_identifier(adapter_id) {
                 return Err(QueueError::InvalidAdapter);
             }
             let existing = self
@@ -560,8 +555,8 @@ fn parse(bytes: &[u8]) -> Result<Vec<Job>, QueueError> {
         let state = State::parse(state).ok_or_else(corrupt)?;
         let attempts = parse_number(attempts, u64::from(MAX_ATTEMPTS)).ok_or_else(corrupt)? as u32;
         // Coerência mínima: ids estritamente crescentes, chaves únicas, tentativas plausíveis.
-        if !valid_id(key)
-            || !valid_id(adapter_id)
+        if !valid_identifier(key)
+            || !valid_identifier(adapter_id)
             || jobs.last().is_some_and(|last| last.id >= id)
             || !keys.insert(key)
             || (matches!(
