@@ -110,6 +110,8 @@ pub enum QueueError {
     /// A mesma chave já existe com outro adaptador.
     KeyConflict,
     UnknownJob,
+    /// O mesmo ID ocorre mais de uma vez num lote de resultados.
+    DuplicateOutcome,
     /// O resultado não pertence à tentativa atual da tarefa.
     StaleAttempt {
         reported: u32,
@@ -141,6 +143,7 @@ impl fmt::Display for QueueError {
             Self::InvalidAdapter => f.write_str("identificador de adaptador inválido"),
             Self::KeyConflict => f.write_str("chave já usada com outro adaptador"),
             Self::UnknownJob => f.write_str("tarefa desconhecida"),
+            Self::DuplicateOutcome => f.write_str("resultado repetido para a mesma tarefa"),
             Self::StaleAttempt { reported, current } => {
                 write!(f, "tentativa divergente: recebida {reported}, atual {current}")
             }
@@ -506,6 +509,54 @@ impl Queue {
         }
         // Os três destinos deste enum só são válidos a partir de running.
         self.transition(id, outcome.state())
+    }
+
+    /// Regista resultados de tentativas distintas numa única substituição.
+    /// Valida todos os pedidos pela ordem recebida antes de alterar a fila.
+    /// Um ID repetido é recusado, mesmo com resultado idêntico. Não executa tarefas.
+    pub fn record_attempt_outcomes(
+        &mut self,
+        outcomes: &[(u64, u32, AttemptOutcome)],
+    ) -> Result<(), QueueError> {
+        self.ensure_writable()?;
+        if outcomes.len() > MAX_JOBS {
+            return Err(QueueError::Full);
+        }
+        if outcomes.is_empty() {
+            return Ok(());
+        }
+        let mut staged = HashMap::with_capacity(outcomes.len());
+        for &(id, attempt, outcome) in outcomes {
+            let job = self.get(id).ok_or(QueueError::UnknownJob)?;
+            if attempt != job.attempts {
+                return Err(QueueError::StaleAttempt {
+                    reported: attempt,
+                    current: job.attempts,
+                });
+            }
+            let to = outcome.state();
+            if !job.state.can_become(to) {
+                return Err(QueueError::InvalidTransition {
+                    from: job.state,
+                    to,
+                });
+            }
+            if staged.insert(id, to).is_some() {
+                return Err(QueueError::DuplicateOutcome);
+            }
+        }
+        let text = serialize_projected(&self.jobs, |job| {
+            let state = staged.get(&job.id).copied().unwrap_or(job.state);
+            (state, job.attempts)
+        });
+        self.commit(&text, |queue| {
+            // Todos os resultados partem de running: o índice FIFO não muda.
+            for job in &mut queue.jobs {
+                if let Some(&state) = staged.get(&job.id) {
+                    job.state = state;
+                }
+            }
+        })
     }
 
     /// Alteração explícita por ID; para resultados atrasados usar record_attempt_outcome.
@@ -1231,6 +1282,60 @@ mod tests {
         assert_indexes(&queue);
         assert!(matches!(
             queue.record_attempt_outcome(1, 0, AttemptOutcome::Failed),
+            Err(QueueError::ReopenRequired)
+        ));
+        drop(queue);
+        let queue = Queue::open(&path).unwrap();
+        assert_eq!(queue.jobs(), visible);
+    }
+
+    #[test]
+    fn outcome_batch_preserves_persistence_boundaries() {
+        let fixture = Fixture::new();
+        let path = fixture.file();
+        let mut queue = Queue::open(&path).unwrap();
+        queue
+            .submit_batch(&[("a", "x"), ("b", "x"), ("c", "x")])
+            .unwrap();
+        queue.start_batch(2).unwrap();
+        let outcomes = [
+            (2, 1, AttemptOutcome::Interrupted),
+            (1, 1, AttemptOutcome::Succeeded),
+        ];
+        let before = fs::read(&path).unwrap();
+        let original = queue.jobs().to_vec();
+        let mut occupied = Vec::new();
+        for candidate in 0..MAX_SAVE_CANDIDATES {
+            let mut temporary = path.as_os_str().to_owned();
+            temporary.push(format!(".tmp-{}-{candidate}", std::process::id()));
+            let temporary = PathBuf::from(temporary);
+            fs::write(&temporary, b"ocupado").unwrap();
+            occupied.push(temporary);
+        }
+        assert!(matches!(
+            queue.record_attempt_outcomes(&outcomes),
+            Err(QueueError::Io(_))
+        ));
+        assert_eq!(queue.jobs(), original);
+        assert_eq!(fs::read(&path).unwrap(), before);
+        assert_indexes(&queue);
+        for temporary in occupied {
+            fs::remove_file(temporary).unwrap();
+        }
+
+        queue.sync_directory = fail_sync;
+        assert!(matches!(
+            queue.record_attempt_outcomes(&outcomes),
+            Err(QueueError::DurabilityUncertain(_))
+        ));
+        let visible = parse_document(&fs::read(&path).unwrap()).unwrap();
+        assert_eq!(queue.jobs(), visible);
+        assert_eq!(visible[0].state, State::Succeeded);
+        assert_eq!(visible[1].state, State::Interrupted);
+        assert_eq!(visible[2].state, State::Queued);
+        assert_indexes(&queue);
+        assert!(matches!(
+            queue.record_attempt_outcomes(&[]),
             Err(QueueError::ReopenRequired)
         ));
         drop(queue);
