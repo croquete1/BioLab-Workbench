@@ -131,8 +131,19 @@ fn append_queue_json(output: &mut String, jobs: &[queue::Job]) {
         queue::State::Cancelled,
         queue::State::Interrupted,
     ];
+    let mut counts = [0_usize; 6];
     output.push_str(r#"{"schema_version":1,"format_valid":true,"jobs":["#);
     for (index, job) in jobs.iter().enumerate() {
+        // Contar durante a emissão; a correspondência é exaustiva.
+        let slot = match job.state {
+            queue::State::Queued => 0,
+            queue::State::Running => 1,
+            queue::State::Succeeded => 2,
+            queue::State::Failed => 3,
+            queue::State::Cancelled => 4,
+            queue::State::Interrupted => 5,
+        };
+        counts[slot] += 1;
         if index > 0 {
             output.push(',');
         }
@@ -148,11 +159,10 @@ fn append_queue_json(output: &mut String, jobs: &[queue::Job]) {
         .expect("formatar numa String não falha");
     }
     output.push_str(r#"],"counts":{"#);
-    for (index, state) in states.iter().enumerate() {
+    for (index, (state, count)) in states.iter().zip(counts).enumerate() {
         if index > 0 {
             output.push(',');
         }
-        let count = jobs.iter().filter(|job| job.state == *state).count();
         write!(output, r#""{}":{}"#, state.as_str(), count)
             .expect("formatar numa String não falha");
     }
