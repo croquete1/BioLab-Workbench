@@ -172,6 +172,40 @@ def _read_queue_document(path, *, early_limit=False):
         return INVALID_QUEUE
 
 
+def _read_report(args):
+    """Ler e construir a saída completa sem publicar; partilhado pelo benchmark."""
+    if args.previous_queue is not None and args.queue is None:
+        raise ValueError('A fila anterior exige uma fila atual.')
+    # A opção explícita seleciona o transporte, nunca os dados recebidos.
+    payload = (read_regular_file(args.input, MAX_INPUT) if args.input is not None
+               else read_stdin(MAX_INPUT))
+    if len(payload) > MAX_INPUT:
+        raise ValueError('Relatório demasiado extenso.')
+    inventory = (read_regular_file(args.inventory, MAX_INPUT - len(payload))
+                 if args.inventory is not None else None)
+    used = len(payload) + (len(inventory) if inventory is not None else 0)
+    if used > MAX_INPUT:
+        raise ValueError('Relatório demasiado extenso.')
+    adapter = (read_regular_file(args.adapter, MAX_INPUT - used)
+               if args.adapter is not None else None)
+    if adapter is not None and used + len(adapter) > MAX_INPUT:
+        raise ValueError('Relatório demasiado extenso.')
+    # A descrição JSON da fila tem um limite independente, para cobrir a
+    # fila máxima; só os agregados entram na saída e no pacote existente.
+    queue = _read_queue_document(args.queue, early_limit=True)
+    previous_queue = _read_queue_document(args.previous_queue)
+    exchange = (read_regular_file(args.exchange_summary, MAX_SUMMARY_INPUT)
+                if args.exchange_summary is not None else None)
+    report = _parse_model(payload, inventory_payload=inventory,
+                          inventory_kind=args.inventory_kind, adapter_payload=adapter,
+                          queue=queue, previous_queue=previous_queue,
+                          exchange_payload=exchange)
+    # O relatório contém apenas agregados. Libertar os dois snapshots
+    # e os restantes bytes antes de criar HTML, JSON ou ZIP.
+    del queue, previous_queue, payload, inventory, adapter, exchange
+    return _encode_report(report, args.format)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--format', choices=('json', 'html', 'zip'), default='json',
@@ -192,36 +226,7 @@ def main():
                         help='agregado JSON guardado de check-exchange-log 1 (opcional)')
     args = parser.parse_args()
     try:
-        if args.previous_queue is not None and args.queue is None:
-            raise ValueError('A fila anterior exige uma fila atual.')
-        # A opção explícita seleciona o transporte, nunca os dados recebidos.
-        payload = (read_regular_file(args.input, MAX_INPUT) if args.input is not None
-                   else read_stdin(MAX_INPUT))
-        if len(payload) > MAX_INPUT:
-            raise ValueError('Relatório demasiado extenso.')
-        inventory = (read_regular_file(args.inventory, MAX_INPUT - len(payload))
-                     if args.inventory is not None else None)
-        used = len(payload) + (len(inventory) if inventory is not None else 0)
-        if used > MAX_INPUT:
-            raise ValueError('Relatório demasiado extenso.')
-        adapter = (read_regular_file(args.adapter, MAX_INPUT - used)
-                   if args.adapter is not None else None)
-        if adapter is not None and used + len(adapter) > MAX_INPUT:
-            raise ValueError('Relatório demasiado extenso.')
-        # A descrição JSON da fila tem um limite independente, para cobrir a
-        # fila máxima; só os agregados entram na saída e no pacote existente.
-        queue = _read_queue_document(args.queue, early_limit=True)
-        previous_queue = _read_queue_document(args.previous_queue)
-        exchange = (read_regular_file(args.exchange_summary, MAX_SUMMARY_INPUT)
-                    if args.exchange_summary is not None else None)
-        report = _parse_model(payload, inventory_payload=inventory,
-                              inventory_kind=args.inventory_kind, adapter_payload=adapter,
-                              queue=queue, previous_queue=previous_queue,
-                              exchange_payload=exchange)
-        # O relatório contém apenas agregados. Libertar os dois snapshots
-        # e os restantes bytes antes de criar HTML, JSON ou ZIP.
-        del queue, previous_queue, payload, inventory, adapter, exchange
-        result = _encode_report(report, args.format)
+        result = _read_report(args)
     except (ValueError, KeyError, TypeError, RecursionError, OverflowError):
         return report_error('Metadados inválidos ou incoerentes.', 2)
     except OSError:
