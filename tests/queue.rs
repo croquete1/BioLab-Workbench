@@ -6,6 +6,8 @@ use std::fs;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
 
+const LOCK_MARKER: &[u8] = b"biolab-queue-lock\t2\n";
+
 struct Dir(PathBuf);
 
 impl Dir {
@@ -53,7 +55,10 @@ fn relative_queue_stays_bound_to_open_directory() {
         fs::read(other.join("queue.tsv.lock")).unwrap(),
         b"bloqueio alheio"
     );
-    assert!(!original.join("queue.tsv.lock").exists());
+    assert_eq!(
+        fs::read(original.join("queue.tsv.lock")).unwrap(),
+        LOCK_MARKER
+    );
     let queue = Queue::open(&original.join("queue.tsv")).unwrap();
     assert_eq!(queue.jobs().len(), 2);
     assert_eq!(queue.jobs()[1].key, "second");
@@ -264,7 +269,7 @@ fn invalid_cancel_batch_preserves_every_job() {
 }
 
 #[test]
-fn abrupt_owner_exit_requires_explicit_recovery() {
+fn abrupt_owner_exit_recovers_without_removing_sidecar() {
     let dir = Dir::new();
     let status = std::process::Command::new(std::env::current_exe().unwrap())
         .current_dir(&dir.0)
@@ -276,20 +281,21 @@ fn abrupt_owner_exit_requires_explicit_recovery() {
 
     let before = fs::read(dir.file()).unwrap();
     let lock = lock_path(&dir);
-    assert!(lock.exists());
-    assert!(matches!(Queue::open(&dir.file()), Err(QueueError::Locked)));
-    assert_eq!(fs::read(dir.file()).unwrap(), before);
+    assert_eq!(fs::read(&lock).unwrap(), LOCK_MARKER);
     let jobs = biolab_core::queue::parse_document(&before).unwrap();
     assert_eq!(jobs[0].state, State::Running);
     assert_eq!(jobs[1].state, State::Queued);
 
-    // O subprocesso já terminou: só o teste remove o seu próprio bloqueio.
-    fs::remove_file(lock).unwrap();
+    // O SO libertou o handle, não o nome. Nenhuma remoção manual.
     let mut queue = Queue::open(&dir.file()).unwrap();
     assert_eq!(queue.get(1).unwrap().state, State::Interrupted);
     assert_eq!(queue.get(1).unwrap().attempts, 1);
     assert_eq!(queue.start_next().unwrap(), Some(2));
     assert_eq!(queue.get(1).unwrap().state, State::Interrupted);
+    drop(queue);
+    assert_eq!(fs::read(&lock).unwrap(), LOCK_MARKER);
+    let reopened = Queue::open(&dir.file()).unwrap();
+    assert_eq!(reopened.get(2).unwrap().state, State::Interrupted);
 }
 
 #[test]
@@ -829,7 +835,7 @@ fn second_open_is_refused_while_the_queue_is_held() {
     // A recusa não altera o ficheiro nem o bloqueio do dono.
     first.submit("b", "x").unwrap();
     drop(first);
-    assert!(!lock_path(&dir).exists());
+    assert_eq!(fs::read(lock_path(&dir)).unwrap(), LOCK_MARKER);
     assert_eq!(Queue::open(&dir.file()).unwrap().jobs().len(), 2);
 }
 
@@ -843,11 +849,13 @@ fn stale_lock_fails_closed_until_removed_manually() {
     // Simula uma sessão que terminou sem libertar o bloqueio.
     fs::write(lock_path(&dir), b"12345\n").unwrap();
     let error = Queue::open(&dir.file()).unwrap_err();
-    assert!(matches!(error, QueueError::Locked));
+    assert!(matches!(error, QueueError::LockNeedsReview));
     assert!(error.to_string().contains(".lock"));
     assert_eq!(fs::read(lock_path(&dir)).unwrap(), b"12345\n");
+    // Apenas a fixture controlada, sem escritores, pode simular migração manual.
     fs::remove_file(lock_path(&dir)).unwrap();
     assert_eq!(Queue::open(&dir.file()).unwrap().jobs().len(), 1);
+    assert_eq!(fs::read(lock_path(&dir)).unwrap(), LOCK_MARKER);
 }
 
 #[test]
@@ -858,7 +866,9 @@ fn lock_is_released_when_open_fails() {
         Queue::open(&dir.file()),
         Err(QueueError::Corrupt { .. })
     ));
-    assert!(!lock_path(&dir).exists());
+    assert_eq!(fs::read(lock_path(&dir)).unwrap(), LOCK_MARKER);
+    fs::write(dir.file(), format!("{HEADER}\n")).unwrap();
+    assert!(Queue::open(&dir.file()).unwrap().jobs().is_empty());
 }
 
 #[test]
@@ -937,7 +947,7 @@ fn incomplete_final_line_is_rejected_without_recovery_or_rewrite() {
             Err(QueueError::Corrupt { line: actual }) if actual == line
         ));
         assert_eq!(fs::read(dir.file()).unwrap(), content.as_bytes());
-        assert!(!lock_path(&dir).exists());
+        assert_eq!(fs::read(lock_path(&dir)).unwrap(), LOCK_MARKER);
     }
 }
 
@@ -987,7 +997,7 @@ fn extra_fields_and_oversized_files_are_rejected() {
         Err(QueueError::FileTooLarge)
     ));
     assert_eq!(fs::read(dir.file()).unwrap(), bytes);
-    assert!(!lock_path(&dir).exists());
+    assert_eq!(fs::read(lock_path(&dir)).unwrap(), LOCK_MARKER);
 }
 
 /// Links preexistentes nos nomes candidatos, incluindo um link pendente, não são

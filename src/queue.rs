@@ -8,7 +8,7 @@
 use crate::valid_identifier;
 use std::collections::{BTreeSet, HashMap};
 use std::fmt::{self, Write as _};
-use std::fs;
+use std::fs::{self, TryLockError};
 use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
 
@@ -126,8 +126,10 @@ pub enum QueueError {
     Corrupt {
         line: usize,
     },
-    /// Outro processo tem a fila aberta, ou ficou um bloqueio de uma sessão que terminou mal.
+    /// Outro handle detém o bloqueio exclusivo da fila.
     Locked,
+    /// Sidecar legado, incompleto ou não reconhecido: não o modificar automaticamente.
+    LockNeedsReview,
     FileTooLarge,
     /// A substituição ocorreu, mas a sincronização posterior falhou.
     DurabilityUncertain(io::Error),
@@ -153,8 +155,9 @@ impl fmt::Display for QueueError {
             Self::Full => f.write_str("fila cheia"),
             Self::TooManyAttempts => f.write_str("número de tentativas acima do limite"),
             Self::Corrupt { line } => write!(f, "ficheiro da fila inválido na linha {line}"),
-            Self::Locked => f.write_str(
-                "fila bloqueada por outro processo; se nenhum estiver ativo, remover o ficheiro .lock manualmente",
+            Self::Locked => f.write_str("fila bloqueada por outro processo"),
+            Self::LockNeedsReview => f.write_str(
+                "ficheiro .lock legado, em inicialização ou não reconhecido; confirmar o estado antes de qualquer migração",
             ),
             Self::FileTooLarge => f.write_str("ficheiro da fila acima do limite"),
             Self::DurabilityUncertain(error) => write!(
@@ -190,43 +193,74 @@ pub struct Queue {
     _lock: LockGuard,
 }
 
-/// Bloqueio exclusivo por ficheiro `<fila>.lock`, criado com `create_new` e removido no fim.
-/// Um bloqueio deixado por uma sessão terminada abruptamente não é removido automaticamente:
-/// sem verificar a identidade do processo dono, retomar a fila seria arriscar duas escritas.
+/// Protocolo do ficheiro lateral, independente da versão TSV das tarefas.
+/// Nunca remover o sidecar v2: escritores antigos usam create_new e têm de falhar.
+const LOCK_MARKER: &[u8] = b"biolab-queue-lock\t2\n";
+
+/// O SO liberta o lock ao fechar o último handle, inclusive após morte abrupta.
+/// O ficheiro permanece. Pressupõe diretório local estável e de confiança.
 #[derive(Debug)]
 struct LockGuard {
-    path: PathBuf,
+    _file: fs::File,
 }
 
 impl LockGuard {
+    fn try_exclusive(file: &fs::File) -> Result<(), QueueError> {
+        match file.try_lock() {
+            Ok(()) => Ok(()),
+            Err(TryLockError::WouldBlock) => Err(QueueError::Locked),
+            Err(TryLockError::Error(error)) => Err(error.into()),
+        }
+    }
+
     fn acquire(queue: &Path) -> Result<Self, QueueError> {
         let mut path = queue.as_os_str().to_owned();
         path.push(".lock");
         let path = PathBuf::from(path);
-        match fs::OpenOptions::new()
+        let (mut file, created) = match fs::OpenOptions::new()
+            .read(true)
             .write(true)
             .create_new(true)
             .open(&path)
         {
-            Ok(mut file) => {
-                // O PID é informativo para diagnóstico manual; não é usado para decidir nada.
-                let written =
-                    writeln!(file, "{}", std::process::id()).and_then(|_| file.sync_all());
-                if let Err(error) = written {
-                    let _ = fs::remove_file(&path);
-                    return Err(error.into());
+            Ok(file) => (file, true),
+            Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {
+                // Não disputar o lock de um ficheiro ainda vazio/parcial:
+                // o criador pode não ter adquirido o handle exclusivo.
+                // Nunca seguir um link no último componente nem abrir dispositivos.
+                let metadata = fs::symlink_metadata(&path)?;
+                if !metadata.is_file() || metadata.len() != LOCK_MARKER.len() as u64 {
+                    return Err(QueueError::LockNeedsReview);
                 }
-                Ok(Self { path })
+                (fs::OpenOptions::new().read(true).write(true).open(&path)?, false)
             }
-            Err(error) if error.kind() == io::ErrorKind::AlreadyExists => Err(QueueError::Locked),
-            Err(error) => Err(error.into()),
+            Err(error) => return Err(error.into()),
+        };
+        let metadata = file.metadata()?;
+        if !metadata.is_file() || (!created && metadata.len() != LOCK_MARKER.len() as u64) {
+            return Err(QueueError::LockNeedsReview);
         }
-    }
-}
-
-impl Drop for LockGuard {
-    fn drop(&mut self) {
-        let _ = fs::remove_file(&self.path);
+        Self::try_exclusive(&file)?;
+        if created {
+            // Se falhar, preservar o marcador parcial para diagnóstico. Não
+            // apagar, pois a existência do sidecar bloqueia escritores antigos.
+            file.write_all(LOCK_MARKER)?;
+        } else {
+            // Ler sob lock e limitar o tamanho mesmo se a observação anterior
+            // estiver desatualizada; um marcador desconhecido nunca é convertido.
+            let mut marker = Vec::new();
+            (&mut file)
+                .take(LOCK_MARKER.len() as u64 + 1)
+                .read_to_end(&mut marker)?;
+            if marker != LOCK_MARKER {
+                return Err(QueueError::LockNeedsReview);
+            }
+        }
+        // Confirmar o marcador antes de permitir mutações na fila, também
+        // quando uma inicialização anterior terminou antes do sync.
+        file.sync_all()?;
+        sync_parent(&path)?;
+        Ok(Self { _file: file })
     }
 }
 
@@ -244,6 +278,18 @@ impl Queue {
         // Fixar a resolução relativa antes de adquirir o bloqueio. Uma mudança
         // posterior de cwd não pode redirecionar a escrita nem a limpeza.
         let path = std::path::absolute(path)?;
+        // Um sidecar nunca pode ser simultaneamente destino de outra fila.
+        let name = path
+            .file_name()
+            .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "caminho sem nome"))?;
+        if name
+            .to_string_lossy()
+            .trim_end_matches([' ', '.'])
+            .to_ascii_lowercase()
+            .ends_with(".lock")
+        {
+            return Err(io::Error::new(io::ErrorKind::InvalidInput, "nome .lock reservado").into());
+        }
         let lock = LockGuard::acquire(&path)?;
         let jobs = match fs::symlink_metadata(&path) {
             Ok(metadata) => {
