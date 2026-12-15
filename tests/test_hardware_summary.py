@@ -558,6 +558,23 @@ class NvidiaSummaryTests(unittest.TestCase):
             parse_report(json.dumps(fixture()).encode('utf-8'), output_format='json',
                          nvidia_payload=nvidia_payload())
 
+    def test_oversized_primary_input_precedes_missing_optional_file(self):
+        root = Path(__file__).resolve().parents[1]
+        payload = b' ' * (MAX_INPUT + 1)
+        with tempfile.TemporaryDirectory() as directory:
+            primary = Path(directory) / 'inventário.json'
+            primary.write_bytes(payload)
+            missing = Path(directory) / 'ausente.json'
+            command = [sys.executable, '-m', 'scripts.hardware_summary',
+                       '--nvidia', str(missing)]
+            for args, stdin in (([], payload), (['--input', str(primary)], b'')):
+                with self.subTest(args=args):
+                    result = subprocess.run(command + args, input=stdin, cwd=root,
+                                            capture_output=True, timeout=15)
+                    self.assertEqual(result.returncode, 2, result.stderr)
+                    self.assertEqual(result.stdout, b'')
+                    self.assertNotIn(str(missing).encode('utf-8'), result.stderr)
+
     def test_process_reads_saved_files_and_rejects_json_combination(self):
         root = Path(__file__).resolve().parents[1]
         with tempfile.TemporaryDirectory() as directory:
