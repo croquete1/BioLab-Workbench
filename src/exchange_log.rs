@@ -3,7 +3,9 @@
 //! O envelope delimita bytes, não é um protocolo de execução. Reutiliza os
 //! parsers v1 existentes; não abre processos, ficheiros, canais ou rede.
 
-use crate::adapter::{parse_canonical_integer, parse_descriptor, DescriptorError, MAX_DESCRIPTOR_BYTES};
+use crate::adapter::{
+    parse_canonical_integer, parse_descriptor, DescriptorError, MAX_DESCRIPTOR_BYTES,
+};
 use crate::exchange::{parse_request, parse_response, ExchangeError, Status, MAX_FRAME_BYTES};
 use crate::SCHEMA_VERSION;
 use std::collections::BTreeSet;

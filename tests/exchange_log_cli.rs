@@ -1,5 +1,7 @@
 use biolab_core::adapter::Version;
-use biolab_core::exchange::{encode_request, encode_response, ExchangeError, Request, Response, Status};
+use biolab_core::exchange::{
+    encode_request, encode_response, ExchangeError, Request, Response, Status,
+};
 use biolab_core::exchange_log::{check_log, LogError, MAX_LOG_BYTES, MAX_PAIRS};
 use std::io::Write;
 use std::process::{Command, Output, Stdio};
