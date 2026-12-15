@@ -899,6 +899,158 @@ fn concurrent_opens_admit_exactly_one_owner() {
 }
 
 #[test]
+fn legacy_protocol_cannot_acquire_a_v2_sidecar_even_between_sessions() {
+    let dir = Dir::new();
+    let mut queue = Queue::open(&dir.file()).unwrap();
+    queue.submit("a", "x").unwrap();
+    let old_writer = || {
+        fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(lock_path(&dir))
+    };
+    assert_eq!(
+        old_writer().unwrap_err().kind(),
+        std::io::ErrorKind::AlreadyExists
+    );
+    drop(queue);
+    assert_eq!(
+        old_writer().unwrap_err().kind(),
+        std::io::ErrorKind::AlreadyExists
+    );
+    assert_eq!(fs::read(lock_path(&dir)).unwrap(), LOCK_MARKER);
+    assert_eq!(Queue::open(&dir.file()).unwrap().jobs().len(), 1);
+}
+
+#[test]
+fn unrecognized_sidecars_are_preserved_without_recovery() {
+    let contents = format!("{HEADER}\n1\ta\tx\trunning\t1\n");
+    let invalid = [
+        Vec::new(),
+        b"12345\n".to_vec(),
+        LOCK_MARKER[..LOCK_MARKER.len() - 1].to_vec(),
+        vec![b'x'; LOCK_MARKER.len()],
+        [LOCK_MARKER, b"x"].concat(),
+    ];
+    for marker in invalid {
+        let dir = Dir::new();
+        fs::write(dir.file(), &contents).unwrap();
+        fs::write(lock_path(&dir), &marker).unwrap();
+        assert!(matches!(
+            Queue::open(&dir.file()),
+            Err(QueueError::LockNeedsReview)
+        ));
+        assert_eq!(fs::read(lock_path(&dir)).unwrap(), marker);
+        assert_eq!(fs::read(dir.file()).unwrap(), contents.as_bytes());
+    }
+}
+
+#[test]
+fn sidecar_names_are_reserved_as_queue_destinations() {
+    let dir = Dir::new();
+    let queue = Queue::open(&dir.file()).unwrap();
+    for name in ["queue.tsv.lock", "other.LOCK", "third.lock."] {
+        assert!(matches!(
+            Queue::open(&dir.0.join(name)),
+            Err(QueueError::Io(error)) if error.kind() == std::io::ErrorKind::InvalidInput
+        ));
+    }
+    drop(queue);
+    assert_eq!(fs::read(lock_path(&dir)).unwrap(), LOCK_MARKER);
+    assert!(Queue::open(&dir.file()).unwrap().jobs().is_empty());
+}
+
+#[test]
+fn directory_alias_cannot_acquire_another_handle() {
+    let dir = Dir::new();
+    let owner = Queue::open(&dir.file()).unwrap();
+    let alias = dir.0.join(".").join("queue.tsv");
+    assert!(matches!(Queue::open(&alias), Err(QueueError::Locked)));
+    #[cfg(unix)]
+    {
+        let link = dir.0.join("alias");
+        std::os::unix::fs::symlink(&dir.0, &link).unwrap();
+        assert!(matches!(
+            Queue::open(&link.join("queue.tsv")),
+            Err(QueueError::Locked)
+        ));
+        fs::remove_file(link).unwrap();
+    }
+    drop(owner);
+    assert!(Queue::open(&alias).is_ok());
+}
+
+#[cfg(unix)]
+#[test]
+fn preexisting_sidecar_link_is_not_followed_or_modified() {
+    let dir = Dir::new();
+    let target = dir.0.join("external-marker");
+    fs::write(&target, LOCK_MARKER).unwrap();
+    std::os::unix::fs::symlink(&target, lock_path(&dir)).unwrap();
+    assert!(matches!(
+        Queue::open(&dir.file()),
+        Err(QueueError::LockNeedsReview)
+    ));
+    assert_eq!(fs::read(&target).unwrap(), LOCK_MARKER);
+    assert!(fs::symlink_metadata(lock_path(&dir))
+        .unwrap()
+        .file_type()
+        .is_symlink());
+    assert!(!dir.file().exists());
+}
+
+#[test]
+fn forced_owner_death_releases_handle_and_recovers_running_metadata() {
+    use std::time::{Duration, Instant};
+
+    let dir = Dir::new();
+    let mut child = std::process::Command::new(std::env::current_exe().unwrap())
+        .current_dir(&dir.0)
+        .env("BIOLAB_QUEUE_KILL_TEST_CHILD", "1")
+        .args(["--ignored", "--exact", "queue_kill_child"])
+        .spawn()
+        .unwrap();
+    let deadline = Instant::now() + Duration::from_secs(10);
+    let ready = dir.0.join("ready");
+    while !ready.exists() && Instant::now() < deadline {
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    // Capturar observações antes de terminar o filho; as asserções são feitas
+    // depois de kill/wait para não deixar processos de teste vivos em erro.
+    let was_ready = ready.exists();
+    let denied = was_ready && matches!(Queue::open(&dir.file()), Err(QueueError::Locked));
+    let before = fs::read(dir.file());
+    let killed = child.kill();
+    let status = child.wait().unwrap();
+    assert!(was_ready, "processo de teste não inicializou");
+    assert!(denied);
+    killed.unwrap();
+    assert!(!status.success());
+    let jobs = biolab_core::queue::parse_document(&before.unwrap()).unwrap();
+    assert_eq!(jobs[0].state, State::Running);
+    let reopened = Queue::open(&dir.file()).unwrap();
+    assert_eq!(reopened.get(1).unwrap().state, State::Interrupted);
+    assert_eq!(reopened.get(1).unwrap().attempts, 1);
+    drop(reopened);
+    assert_eq!(fs::read(lock_path(&dir)).unwrap(), LOCK_MARKER);
+}
+
+#[test]
+#[ignore = "executado em subprocesso pelo teste de morte forçada"]
+fn queue_kill_child() {
+    if std::env::var("BIOLAB_QUEUE_KILL_TEST_CHILD").as_deref() != Ok("1") {
+        return;
+    }
+    let mut queue = Queue::open(std::path::Path::new("queue.tsv")).unwrap();
+    queue.submit("running", "x").unwrap();
+    assert_eq!(queue.start_next().unwrap(), Some(1));
+    fs::write("ready", b"1").unwrap();
+    // Limite de segurança do teste se o pai terminar inesperadamente.
+    std::thread::sleep(std::time::Duration::from_secs(30));
+    std::process::exit(38);
+}
+
+#[test]
 fn id_range_is_bounded_and_the_queue_stays_reopenable() {
     use biolab_core::queue::MAX_JOB_ID;
     // Regressão: com o id máximo anterior, submeter transbordava `next_id` (pânico em debug)

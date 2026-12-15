@@ -227,12 +227,16 @@ impl LockGuard {
             Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {
                 // Não disputar o lock de um ficheiro ainda vazio/parcial:
                 // o criador pode não ter adquirido o handle exclusivo.
-                // Nunca seguir um link no último componente nem abrir dispositivos.
+                // Recusar tipos não regulares observados antes de abrir.
+                // Não protege contra substituição concorrente do caminho.
                 let metadata = fs::symlink_metadata(&path)?;
                 if !metadata.is_file() || metadata.len() != LOCK_MARKER.len() as u64 {
                     return Err(QueueError::LockNeedsReview);
                 }
-                (fs::OpenOptions::new().read(true).write(true).open(&path)?, false)
+                (
+                    fs::OpenOptions::new().read(true).write(true).open(&path)?,
+                    false,
+                )
             }
             Err(error) => return Err(error.into()),
         };
@@ -282,13 +286,19 @@ impl Queue {
         let name = path
             .file_name()
             .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "caminho sem nome"))?;
+        let name = name.to_string_lossy();
         if name
-            .to_string_lossy()
             .trim_end_matches([' ', '.'])
             .to_ascii_lowercase()
             .ends_with(".lock")
+            || (cfg!(windows)
+                && (name.ends_with([' ', '.']) || name.contains(':')))
         {
-            return Err(io::Error::new(io::ErrorKind::InvalidInput, "nome .lock reservado").into());
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "nome de fila reservado ou ambíguo",
+            )
+            .into());
         }
         let lock = LockGuard::acquire(&path)?;
         let jobs = match fs::symlink_metadata(&path) {
