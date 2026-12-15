@@ -99,6 +99,39 @@ fn submit_is_idempotent_by_key_and_rejects_conflicts() {
 }
 
 #[test]
+fn sparse_ids_preserve_exact_bytes_and_lookup_after_mutations() {
+    let dir = Dir::new();
+    let path = dir.file();
+    fs::write(
+        &path,
+        format!("{HEADER}\n2\ta\tx\tqueued\t0\n9\tb\tx\tqueued\t0\n21\tc\tx\tqueued\t0\n"),
+    )
+    .unwrap();
+    let mut queue = Queue::open(&path).unwrap();
+    for missing in [0, 1, 3, 8, 10, 20, 22, u64::MAX] {
+        assert!(queue.get(missing).is_none());
+        assert!(matches!(queue.cancel(missing), Err(QueueError::UnknownJob)));
+    }
+    assert_eq!(queue.get(2).unwrap().key, "a");
+    assert_eq!(queue.get(21).unwrap().key, "c");
+    queue.cancel(9).unwrap();
+    assert_eq!(queue.start_next().unwrap(), Some(2));
+    assert_eq!(queue.submit("d", "x").unwrap(), 22);
+    assert_eq!(queue.submit("b", "x").unwrap(), 9);
+    assert_eq!(
+        fs::read_to_string(&path).unwrap(),
+        format!(
+            "{HEADER}\n2\ta\tx\trunning\t1\n9\tb\tx\tcancelled\t0\n21\tc\tx\tqueued\t0\n22\td\tx\tqueued\t0\n"
+        )
+    );
+    drop(queue);
+    let queue = Queue::open(&path).unwrap();
+    assert_eq!(queue.get(2).unwrap().state, State::Interrupted);
+    assert_eq!(queue.get(9).unwrap().state, State::Cancelled);
+    assert_eq!(queue.get(22).unwrap().key, "d");
+}
+
+#[test]
 fn lifecycle_follows_the_closed_transition_table() {
     let dir = Dir::new();
     let mut queue = Queue::open(&dir.file()).unwrap();
@@ -548,4 +581,70 @@ fn preexisting_temporary_links_are_preserved() {
     assert!(!save_candidate(&dir, 2).exists());
     drop(queue);
     assert_eq!(Queue::open(&dir.file()).unwrap().jobs().len(), 1);
+}
+
+// Mede software local com identificadores sintéticos. Sem limiar temporal no CI.
+#[test]
+#[ignore = "benchmark manual opt-in, inclui I/O e sincronização do disco"]
+fn queue_baseline_manual() {
+    use std::fmt::Write as _;
+    use std::hint::black_box;
+    use std::time::Instant;
+
+    const SAMPLES: usize = 31;
+    const LOOKUPS: usize = 1024;
+    println!(
+        "QUEUE_BASELINE os={} arch={} debug_assertions={}",
+        std::env::consts::OS,
+        std::env::consts::ARCH,
+        cfg!(debug_assertions)
+    );
+    for rows in [100_u64, 1_000, 9_999] {
+        let mut fixture = format!("{HEADER}\n");
+        for id in 1..=rows {
+            writeln!(fixture, "{id}\tjob-{id}\tx\tqueued\t0").unwrap();
+        }
+        let mut lookup = Vec::with_capacity(SAMPLES);
+        let mut submit = Vec::with_capacity(SAMPLES);
+        let mut transition = Vec::with_capacity(SAMPLES);
+        // Primeira amostra aquece o percurso; reconstruir a mesma fila fora da medição.
+        for sample in 0..=SAMPLES {
+            let dir = Dir::new();
+            fs::write(dir.file(), &fixture).unwrap();
+            let mut queue = Queue::open(&dir.file()).unwrap();
+            let start = Instant::now();
+            for index in 0..LOOKUPS {
+                let id = (index as u64 * 97) % rows + 1;
+                black_box(queue.get(black_box(id)).unwrap());
+            }
+            let lookup_ns = start.elapsed().as_nanos();
+            let start = Instant::now();
+            assert_eq!(queue.submit("new", "x").unwrap(), rows + 1);
+            let submit_ns = start.elapsed().as_nanos();
+            let start = Instant::now();
+            queue.cancel(rows).unwrap();
+            let transition_ns = start.elapsed().as_nanos();
+            let visible =
+                biolab_core::queue::parse_document(&fs::read(dir.file()).unwrap()).unwrap();
+            assert_eq!(queue.jobs(), visible);
+            assert_eq!(queue.get(rows).unwrap().state, State::Cancelled);
+            if sample != 0 {
+                lookup.push(lookup_ns);
+                submit.push(submit_ns);
+                transition.push(transition_ns);
+            }
+        }
+        for (operation, mut times) in [
+            ("lookup_batch_1024", lookup),
+            ("submit", submit),
+            ("cancel", transition),
+        ] {
+            times.sort_unstable();
+            println!(
+                "QUEUE_BASELINE rows={rows} operation={operation} samples={SAMPLES} median_ns={} p95_ns={}",
+                times[SAMPLES / 2],
+                times[(SAMPLES * 95).div_ceil(100) - 1]
+            );
+        }
+    }
 }

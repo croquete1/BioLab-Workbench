@@ -6,7 +6,7 @@
 //! explícita. Não executa nada: não há executor, processos nem adaptadores aqui.
 
 use crate::validate_reference;
-use std::fmt;
+use std::fmt::{self, Write as _};
 use std::fs;
 use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
@@ -147,7 +147,8 @@ impl From<io::Error> for QueueError {
 }
 
 fn valid_id(value: &str) -> bool {
-    validate_reference(crate::SCHEMA_VERSION, value, &"1".repeat(64)).is_ok()
+    const DIGEST: &str = "1111111111111111111111111111111111111111111111111111111111111111";
+    validate_reference(crate::SCHEMA_VERSION, value, DIGEST).is_ok()
 }
 
 /// Fila ligada a um ficheiro. O estado em memória acompanha a substituição do ficheiro.
@@ -236,7 +237,7 @@ impl Queue {
             Err(error) if error.kind() == io::ErrorKind::NotFound => Vec::new(),
             Err(error) => return Err(error.into()),
         };
-        let next_id = jobs.iter().map(|job| job.id).max().unwrap_or(0) + 1;
+        let next_id = jobs.last().map_or(1, |job| job.id + 1);
         let mut queue = Self {
             path,
             jobs,
@@ -253,7 +254,8 @@ impl Queue {
                     job.state = State::Interrupted;
                 }
             }
-            queue.commit(recovered)?;
+            let text = serialize(&recovered);
+            queue.commit(&text, |jobs| *jobs = recovered)?;
         }
         Ok(queue)
     }
@@ -265,7 +267,12 @@ impl Queue {
     }
 
     pub fn get(&self, id: u64) -> Option<&Job> {
-        self.jobs.iter().find(|job| job.id == id)
+        self.job_index(id).map(|index| &self.jobs[index])
+    }
+
+    fn job_index(&self, id: u64) -> Option<usize> {
+        // A leitura exige ids estritamente crescentes e a submissão só acrescenta.
+        self.jobs.binary_search_by_key(&id, |job| job.id).ok()
     }
 
     /// Submete uma tarefa; a mesma chave e adaptador devolvem a tarefa existente.
@@ -292,15 +299,15 @@ impl Queue {
             return Err(QueueError::Full);
         }
         let id = self.next_id;
-        let mut jobs = self.jobs.clone();
-        jobs.push(Job {
+        let job = Job {
             id,
             key: key.to_owned(),
             adapter_id: adapter_id.to_owned(),
             state: State::Queued,
             attempts: 0,
-        });
-        self.commit(jobs)?;
+        };
+        let text = serialize(self.jobs.iter().chain(std::iter::once(&job)));
+        self.commit(&text, |jobs| jobs.push(job))?;
         Ok(id)
     }
 
@@ -340,11 +347,7 @@ impl Queue {
 
     fn transition(&mut self, id: u64, to: State) -> Result<(), QueueError> {
         self.ensure_writable()?;
-        let index = self
-            .jobs
-            .iter()
-            .position(|job| job.id == id)
-            .ok_or(QueueError::UnknownJob)?;
+        let index = self.job_index(id).ok_or(QueueError::UnknownJob)?;
         let from = self.jobs[index].state;
         if !from.can_become(to) {
             return Err(QueueError::InvalidTransition { from, to });
@@ -355,12 +358,18 @@ impl Queue {
         {
             return Err(QueueError::TooManyAttempts);
         }
-        let mut jobs = self.jobs.clone();
-        jobs[index].state = to;
+        let mut job = self.jobs[index].clone();
+        job.state = to;
         if to == State::Running {
-            jobs[index].attempts += 1;
+            job.attempts += 1;
         }
-        self.commit(jobs)
+        let text = serialize(
+            self.jobs[..index]
+                .iter()
+                .chain(std::iter::once(&job))
+                .chain(&self.jobs[index + 1..]),
+        );
+        self.commit(&text, |jobs| jobs[index] = job)
     }
 
     fn ensure_writable(&self) -> Result<(), QueueError> {
@@ -372,10 +381,12 @@ impl Queue {
 
     /// Uma falha antes do rename preserva o estado anterior. Depois do rename,
     /// os dados novos já são visíveis; uma falha de sync não permite desfazê-los.
-    fn commit(&mut self, jobs: Vec<Job>) -> Result<(), QueueError> {
+    fn commit(&mut self, text: &str, apply: impl FnOnce(&mut Vec<Job>)) -> Result<(), QueueError> {
         self.ensure_writable()?;
-        save_atomic(&self.path, &serialize(&jobs))?;
-        self.jobs = jobs;
+        // A alteração preparada só passa para a memória após a substituição.
+        // Não clonar as tarefas que não mudam; manter o mesmo protocolo de I/O.
+        save_atomic(&self.path, text)?;
+        apply(&mut self.jobs);
         self.next_id = self.jobs.last().map_or(1, |job| job.id + 1);
         if let Err(error) = (self.sync_directory)(&self.path) {
             self.reopen_required = true;
@@ -385,18 +396,20 @@ impl Queue {
     }
 }
 
-fn serialize(jobs: &[Job]) -> String {
+fn serialize<'a>(jobs: impl IntoIterator<Item = &'a Job>) -> String {
     let mut text = String::from(HEADER);
     text.push('\n');
     for job in jobs {
-        text.push_str(&format!(
-            "{}\t{}\t{}\t{}\t{}\n",
+        writeln!(
+            text,
+            "{}\t{}\t{}\t{}\t{}",
             job.id,
             job.key,
             job.adapter_id,
             job.state.as_str(),
             job.attempts
-        ));
+        )
+        .expect("escrever numa String não falha");
     }
     text
 }
@@ -625,6 +638,28 @@ mod tests {
         let mut reopened = Queue::open(&path).unwrap();
         assert_eq!(reopened.submit("a", "x").unwrap(), 1);
         assert_eq!(reopened.submit("b", "x").unwrap(), 2);
+    }
+
+    #[test]
+    fn post_rename_failure_during_transition_keeps_other_jobs_and_new_state() {
+        let fixture = Fixture::new();
+        let path = fixture.file();
+        fs::write(
+            &path,
+            format!("{HEADER}\n2\ta\tx\tqueued\t0\n9\tb\tx\tqueued\t0\n"),
+        )
+        .unwrap();
+        let mut queue = Queue::open_with_sync(&path, fail_sync).unwrap();
+        assert!(matches!(
+            queue.cancel(9),
+            Err(QueueError::DurabilityUncertain(_))
+        ));
+        assert_eq!(queue.get(2).unwrap().state, State::Queued);
+        assert_eq!(queue.get(9).unwrap().state, State::Cancelled);
+        assert_eq!(queue.next_id, 10);
+        let visible = parse_document(&fs::read(&path).unwrap()).unwrap();
+        assert_eq!(queue.jobs(), visible);
+        assert!(matches!(queue.cancel(2), Err(QueueError::ReopenRequired)));
     }
 
     #[test]
