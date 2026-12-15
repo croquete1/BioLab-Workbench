@@ -8,6 +8,7 @@ sintetizados — não equivalem a teclado físico, leitor de ecrã nem tecnologi
 assistiva, e não certificam acessibilidade.
 """
 import base64
+import errno
 import hashlib
 import json
 import os
@@ -32,6 +33,8 @@ WS_GUID = '258EAFA5-E914-47DA-95CA-C5AB0DC85B11'
 # Limites explícitos: nenhuma espera do teste é ilimitada.
 STARTUP_S = 20
 CALL_S = 15
+CLOSE_S = 5
+CLEANUP_S = 5
 MAX_FRAME = 8 * 1024 * 1024
 MAX_MESSAGE = 16 * 1024 * 1024
 
@@ -339,6 +342,26 @@ STALE_MARK_JS = "window.__biolabPrevious = %s; true"
 STALE_CHECK_JS = "window.__biolabPrevious === undefined"
 
 
+class BrowserDirectory(tempfile.TemporaryDirectory):
+    """Perfil próprio: esperar de forma limitada por escritas residuais do browser."""
+
+    def cleanup(self):
+        deadline = time.monotonic() + CLEANUP_S
+        while True:
+            try:
+                super().cleanup()
+                return
+            except OSError as error:
+                # A limpeza pode encontrar ficheiros ainda em uso no Windows
+                # ou criados durante rmtree no Linux. Não ignorar falhas reais.
+                if error.errno not in (errno.ENOTEMPTY, errno.EACCES, errno.EBUSY):
+                    raise
+                left = deadline - time.monotonic()
+                if left <= 0:
+                    raise
+                time.sleep(min(0.1, left))
+
+
 class Browser:
     """Browser headless com perfil temporário e porta de depuração efémera."""
 
@@ -424,16 +447,31 @@ class Browser:
 
     def close(self):
         page = getattr(self, 'page', None)
-        if page is not None:
-            page.close()
         process = getattr(self, 'process', None)
-        if process is not None and process.poll() is None:
-            process.terminate()
+        try:
+            if page is not None and process is not None and process.poll() is None:
+                # Pedir ao Chromium que feche o perfil antes de terminar o processo.
+                # O próprio encerramento pode fechar a ligação antes da resposta.
+                try:
+                    page.call('Browser.close', deadline=time.monotonic() + CLOSE_S)
+                except (DevToolsError, OSError, ValueError):
+                    pass
+                try:
+                    process.wait(timeout=CLOSE_S)
+                except subprocess.TimeoutExpired:
+                    pass
+        finally:
             try:
-                process.wait(timeout=10)
-            except subprocess.TimeoutExpired:
-                process.kill()
-                process.wait(timeout=10)
+                if page is not None:
+                    page.close()
+            finally:
+                if process is not None and process.poll() is None:
+                    process.terminate()
+                    try:
+                        process.wait(timeout=10)
+                    except subprocess.TimeoutExpired:
+                        process.kill()
+                        process.wait(timeout=10)
 
 
 def generate(module, *args, payload=b''):
@@ -782,10 +820,80 @@ def log(kind, **fields):
           flush=True)
 
 
+class BrowserCleanupTests(unittest.TestCase):
+    def test_cooperative_close_waits_before_closing_connection(self):
+        browser = Browser.__new__(Browser)
+        browser.page = mock.Mock()
+        browser.process = mock.Mock()
+        browser.process.poll.side_effect = [None, 0]
+        events = mock.Mock()
+        events.attach_mock(browser.page, 'page')
+        events.attach_mock(browser.process, 'process')
+        browser.close()
+        self.assertEqual(events.mock_calls, [
+            mock.call.process.poll(),
+            mock.call.page.call('Browser.close', deadline=mock.ANY),
+            mock.call.process.wait(timeout=CLOSE_S),
+            mock.call.page.close(),
+            mock.call.process.poll(),
+        ])
+
+    def test_close_falls_back_to_terminate_and_kill(self):
+        browser = Browser.__new__(Browser)
+        browser.page = mock.Mock()
+        browser.process = mock.Mock()
+        browser.process.poll.return_value = None
+        browser.page.call.side_effect = DevToolsError('ligação fechada')
+        browser.process.wait.side_effect = [
+            subprocess.TimeoutExpired('browser', CLOSE_S),
+            subprocess.TimeoutExpired('browser', 10),
+            0,
+        ]
+        browser.close()
+        browser.page.close.assert_called_once_with()
+        browser.process.terminate.assert_called_once_with()
+        browser.process.kill.assert_called_once_with()
+        self.assertEqual(browser.process.wait.call_args_list, [
+            mock.call(timeout=CLOSE_S), mock.call(timeout=10), mock.call(timeout=10),
+        ])
+
+    def test_profile_cleanup_retries_transient_error(self):
+        original = tempfile.TemporaryDirectory.cleanup
+        folder = BrowserDirectory()
+        path = Path(folder.name)
+        try:
+            with mock.patch.object(tempfile.TemporaryDirectory, 'cleanup',
+                                   side_effect=[OSError(errno.ENOTEMPTY, 'ocupado'), None]) as clean:
+                with mock.patch.object(time, 'sleep') as sleep:
+                    folder.cleanup()
+                self.assertEqual(clean.call_count, 2)
+                sleep.assert_called_once()
+        finally:
+            original(folder)
+        self.assertFalse(path.exists())
+
+    def test_profile_cleanup_persistent_and_unexpected_errors_propagate(self):
+        folder = BrowserDirectory()
+        try:
+            error = OSError(errno.ENOTEMPTY, 'ocupado')
+            with mock.patch.object(tempfile.TemporaryDirectory, 'cleanup', side_effect=error):
+                with mock.patch.object(time, 'monotonic', side_effect=[0, CLEANUP_S]):
+                    with self.assertRaises(OSError) as caught:
+                        folder.cleanup()
+                self.assertIs(caught.exception, error)
+            error = OSError(errno.EIO, 'erro de disco')
+            with mock.patch.object(tempfile.TemporaryDirectory, 'cleanup', side_effect=error):
+                with self.assertRaises(OSError) as caught:
+                    folder.cleanup()
+                self.assertIs(caught.exception, error)
+        finally:
+            folder.cleanup()
+
+
 class KeyboardTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.directory = tempfile.TemporaryDirectory(prefix='biolab-kbd-')
+        cls.directory = BrowserDirectory(prefix='biolab-kbd-')
         cls.addClassCleanup(cls.directory.cleanup)
         cls.pages = pages(cls.directory.name)
         cls.browser = Browser(cls.directory.name)
@@ -923,7 +1031,7 @@ class KeyboardTests(unittest.TestCase):
 
 
 if __name__ == '__main__' and sys.argv[1:] == ['--explorar']:
-    with tempfile.TemporaryDirectory(prefix='biolab-kbd-') as directory:
+    with BrowserDirectory(prefix='biolab-kbd-') as directory:
         generated = pages(directory)
         browser = Browser(directory)
         try:
