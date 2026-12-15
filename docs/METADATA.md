@@ -152,6 +152,20 @@ O resultado JSON v1 autónomo contém os dois resumos, matriz de seis por seis e
 
 F02.2/F06.3 permanecem abertas; a comparação não abre a fila de trabalho, não muda estados, não autoriza nem inicia tarefas.
 
+## Diagnóstico agregado de mensagens (opcional)
+
+Guardar a resposta do validador Rust, não os frames no relatório:
+
+```text
+python -m scripts.exchange_log_pack --demo > lote.bin
+biolab-core check-exchange-log 1 < lote.bin > mensagens.json
+python -m scripts.metadata_report --input entrada-a2.json --exchange-summary mensagens.json --format zip > relatorio-a2.zip
+```
+
+Confirmar código 0 de cada comando; em PowerShell usar a redireção binária do cmd.exe. A opção aceita um caminho local explícito e um máximo independente de 4096 bytes, com JSON UTF-8 sem chaves duplicadas. Valida campos exatos, tipos, versão e indicadores falsos, 1–32 pares, soma ok/rejected e limites de 65536 bytes por payload. Para fixture-echo, bytes de resposta não excedem ok × 65536 e a diferença entre bytes de pedido e resposta está entre zero e rejected × 65536. Estes controlos só comprovam coerência matemática declarada.
+
+JSON, HTML navegável e ZIP apresentam o mesmo agregado; sem a opção, os formatos anteriores permanecem byte a byte. A opção compõe com descritor e snapshots de fila, mas não estabelece qualquer relação entre eles. Não recebe, republica ou revalida frames, IDs ou payloads; não autentica a origem do agregado, não confirma transporte, artefactos, processos, execução ou revisão. O ZIP mantém o limite anterior e o verificador de pacote continua estritamente estrutural. Falhas de leitura dão código 1; dados inválidos dão código 2, sem saída parcial. F02.1/F06.3 abertas.
+
 ## Exportação HTML local
 
 O mesmo envelope validado também pode ser convertido num relatório HTML autónomo, sem servidor, JavaScript, recursos externos ou execução de tarefas:

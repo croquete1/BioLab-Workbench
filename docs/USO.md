@@ -72,6 +72,19 @@ python -m scripts.benchmark_exchange_log --samples 9
 cargo test --release --locked --offline --test exchange_log_cli -- --ignored --exact exchange_log_baseline_manual --nocapture --test-threads=1
 ```
 
-O produtor Python compara duas estratégias no mesmo processo, em ordem alternada: retenção de todos os frames antes da montagem e montagem par a par. Utiliza ficheiros sintéticos próprios e temporários, 1/8/32 pares, frames de 1/4096/66560 bytes, incluindo a leitura de ficheiros; o resultado é confrontado byte a byte fora da medição. O pico de alocações rastreadas por tracemalloc é medido separadamente, não é RSS. A cache de disco não é purgada; não representa I/O a frio. A montagem par a par mantém o envelope completo em memória e não publica um prefixo em caso de falha; só conserva os dois frames correntes além do envelope, em vez de todos os frames lidos.
+O produtor Python compara duas estratégias no mesmo processo, em ordem alternada: retenção de todos os frames antes da montagem e montagem par a par. Utiliza ficheiros sintéticos próprios e temporários, 1/8/32 pares, frames de 1/4096/66560 bytes, incluindo a leitura de ficheiros; o resultado é confrontado byte a byte fora da medição. O pico de alocações rastreadas por tracemalloc é medido separadamente, não é RSS. A cache de disco não é purgada; não representa I/O a frio. A montagem par a par mantém o envelope completo em memória e não publica um prefixo em caso de falha; só conserva os dois frames correntes além do envelope, em vez de todos os frames lidos. Se ainda houver pelo menos oito pares contando o atual e os dois frames correntes somarem pelo menos 32 KiB, reserva dois buffers reutilizáveis de 66 561 bytes para os pares seguintes; preserva o byte de margem e a confirmação de EOF. A estratégia de leitura anterior mantém-se nos lotes pequenos.
 
 O benchmark Rust usa frames sintéticos válidos, 1/8/32 pares com payload de 0/4096/65536 bytes, cada terceiro par rejected. Verifica contagens e bytes antes da medição. Exclui a construção do envelope, I/O e arranque de processo; 8 aquecimentos, 31 amostras de 8 chamadas, mediana e p95 do lote em nanossegundos. Registar SHA, hardware e condições. Os testes normais verificam fixtures, sem exigir limiares temporais. Nenhum destes ensaios mede desempenho científico, isolamento ou capacidade física de cálculo.
+
+### Evidência de desempenho do produtor (2026-12-15)
+
+Linux x86_64, CPython 3.13.5, Intel Xeon Platinum 8573C, ambiente partilhado, ficheiros temporários, 31 amostras por estratégia/caso, cache de disco não purgada. Os quatro blobs da candidata inicial #222 foram reconstruídos e confrontados com os hashes Git antes das duas primeiras execuções. No lote máximo, o pico tracemalloc caiu de 8 532 156 para 4 458 727 bytes (47,74%), mas as medianas de tempo pioraram (3,713→4,041 ms e 3,039→3,771 ms). O resultado motivou a reutilização dos buffers no mesmo PR.
+
+Após a alteração, três execuções do mesmo benchmark, com blobs de produção `a1fbb87373fb960ca88d77a22086e499a6c349bf` e `7a2dec112044cc0c3a8f14b3611c68ec564b3471` (produtor e leitor respetivamente), e benchmark inalterado `6f9dd882d16f8cf344b0c7828d7343aa26494e60`:
+
+| Carga | Medianas retido → par a par (ms, três execuções) | Pico retido → par a par (bytes) |
+| --- | --- | --- |
+| 8 pares, frames 66 560 B | 0,423→0,288; 0,537→0,357; 0,407→0,312 | 2 189 424→1 257 764 |
+| 32 pares, frames 66 560 B | 3,797→3,550; 1,746→1,108; 1,950→1,149 | 8 532 156→4 408 854 |
+
+O lote máximo reduziu o pico rastreado em 48,33%; a aceleração observada variou entre 1,07× e 1,70×. Os casos pequenos e intermédios têm resultados temporais mistos, e o pico dos casos de 1 byte aumentou ligeiramente. Não generalizar a melhoria. Sem prova de 10×, RSS, I/O a frio, Windows, hardware de referência ou ganho científico; o ensaio manual Rust permanece por executar por indisponibilidade de cargo no ambiente local. CI testa a equivalência e os casos de falha, não limiares de tempo.

@@ -1,12 +1,13 @@
 """Provas do produtor de envelopes; não valida a semântica dos frames."""
 from pathlib import Path
+import stat
 import subprocess
 import sys
 import tempfile
 import unittest
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
-from scripts import exchange_log_pack as ep
+from scripts import exchange_log_pack as ep, local_input
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -72,6 +73,85 @@ class ExchangeLogPackTests(unittest.TestCase):
             paths = [(request, response)] * ep.MAX_PAIRS
             expected = ep.pack(descriptor_bytes, [(frame, frame[::-1])] * ep.MAX_PAIRS)
             self.assertEqual(ep.pack_files(descriptor, paths), expected)
+
+    def test_scratch_reader_boundaries_and_original_buffer(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / 'frame'
+            buffer = bytearray(5)
+            for payload in (b'', b'abcd', b'abcde', b'abcdef', b'z'):
+                path.write_bytes(payload)
+                view = local_input.read_regular_file_into(path, buffer)
+                self.assertIs(view.obj, buffer)
+                self.assertEqual(bytes(view), payload[:5])
+            with self.assertRaises(ValueError):
+                local_input.read_regular_file_into(path, bytearray())
+            with self.assertRaises(ValueError):
+                local_input.read_regular_file_into(Path(directory), buffer)
+
+    def test_scratch_reader_requires_eof_and_rejects_bad_counts(self):
+        path = MagicMock()
+        path.stat.return_value.st_mode = stat.S_IFREG
+        stream = path.open.return_value.__enter__.return_value
+        with patch.object(local_input.os, 'fstat', return_value=path.stat.return_value):
+            def fragment(window):
+                if stream.readinto.call_count == 1:
+                    window[:2] = b'ab'
+                    return 2
+                return 0
+
+            stream.readinto.side_effect = fragment
+            self.assertEqual(bytes(local_input.read_regular_file_into(path, bytearray(5))), b'ab')
+            self.assertEqual(stream.readinto.call_count, 2)
+            for failure in (None, -1, True, 4, OSError('fixture')):
+                stream.readinto.reset_mock()
+
+                def broken(window):
+                    if stream.readinto.call_count == 1:
+                        window[:2] = b'ab'
+                        return 2
+                    if isinstance(failure, Exception):
+                        raise failure
+                    return failure
+
+                stream.readinto.side_effect = broken
+                with self.subTest(failure=failure), self.assertRaises(OSError):
+                    local_input.read_regular_file_into(path, bytearray(5))
+                self.assertEqual(stream.readinto.call_count, 2)
+
+    def test_large_mixed_pairs_reuse_two_buffers_and_reject_late_errors(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            descriptor, large, short, last = (root / name for name in ('d', 'big', 'small', 'last'))
+            frame = bytes(range(256)) * (ep.MAX_FRAME_BYTES // 256)
+            descriptor.write_bytes(b'd')
+            large.write_bytes(frame)
+            short.write_bytes(b'\x00\xff')
+            last.write_bytes(b'last')
+            pairs = [(large, short)] + [(short, large)] * 6 + [(large, last)]
+            expected = ep.pack(b'd', [(frame, b'\x00\xff')]
+                               + [(b'\x00\xff', frame)] * 6 + [(frame, b'last')])
+            with patch.object(ep, 'read_regular_file_into',
+                              wraps=local_input.read_regular_file_into) as read:
+                self.assertEqual(ep.pack_files(descriptor, pairs), expected)
+                buffers = [call.args[1] for call in read.call_args_list]
+                self.assertEqual(len(buffers), 14)
+                self.assertIsNot(buffers[0], buffers[1])
+                for index, buffer in enumerate(buffers):
+                    self.assertIs(buffer, buffers[index % 2])
+
+            command = [sys.executable, '-m', 'scripts.exchange_log_pack',
+                       '--descriptor', str(descriptor)]
+            for left, right in pairs:
+                command.extend(['--pair', str(left), str(right)])
+            for payload, code in ((b'last', 0), (b'', 2),
+                                  (frame + b'x', 2), (None, 1)):
+                if payload is None:
+                    last.unlink()
+                else:
+                    last.write_bytes(payload)
+                result = subprocess.run(command, cwd=ROOT, capture_output=True, timeout=15)
+                self.assertEqual(result.returncode, code, result.stderr)
+                self.assertEqual(result.stdout, expected if code == 0 else b'')
 
     def test_demo_is_deterministic_and_does_not_read_files(self):
         with patch.object(ep, 'read_regular_file') as read:

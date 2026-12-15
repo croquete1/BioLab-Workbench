@@ -5,10 +5,10 @@ from pathlib import Path
 
 if __package__:
     from .cli_exit import exit_cli, report_error, write_output
-    from .local_input import read_regular_file
+    from .local_input import read_regular_file, read_regular_file_into
 else:
     from cli_exit import exit_cli, report_error, write_output
-    from local_input import read_regular_file
+    from local_input import read_regular_file, read_regular_file_into
 
 # Contrato de enquadramento v1 de src/exchange_log.rs.
 MAGIC = b'biolab-exchange-log\t1\n'
@@ -40,6 +40,10 @@ def start_envelope(descriptor, count):
 def append_pair(output, request, response):
     request = bounded_bytes(request, MAX_FRAME_BYTES)
     response = bounded_bytes(response, MAX_FRAME_BYTES)
+    write_pair(output, request, response)
+
+
+def write_pair(output, request, response):
     output.write(f'request_bytes\t{len(request)}\nresponse_bytes\t{len(response)}\n'.encode('ascii'))
     output.write(request)
     output.write(response)
@@ -65,12 +69,26 @@ def pack_files(descriptor_path, pairs):
         raise ValueError('Número de pares inválido.')
     with start_envelope(read_regular_file(descriptor_path, MAX_DESCRIPTOR_BYTES),
                         len(pairs)) as output:
+        scratch = None
+        remaining = len(pairs)
         for request, response in pairs:
-            left = bounded_bytes(read_regular_file(request, MAX_FRAME_BYTES), MAX_FRAME_BYTES)
-            right = bounded_bytes(read_regular_file(response, MAX_FRAME_BYTES), MAX_FRAME_BYTES)
-            append_pair(output, left, right)
-            # O envelope fica privado até validar todos os blocos. Libertar o
-            # par antes de ler o seguinte, sem reabrir ficheiros ou publicar.
+            if scratch is None:
+                left = bounded_bytes(read_regular_file(request, MAX_FRAME_BYTES), MAX_FRAME_BYTES)
+                right = bounded_bytes(read_regular_file(response, MAX_FRAME_BYTES), MAX_FRAME_BYTES)
+                append_pair(output, left, right)
+                # Só reservar scratch para uma sequência de frames grandes.
+                if remaining >= 8 and len(left) + len(right) >= 32768:
+                    scratch = (bytearray(MAX_FRAME_BYTES + 1), bytearray(MAX_FRAME_BYTES + 1))
+            else:
+                left = read_regular_file_into(request, scratch[0])
+                if not 1 <= len(left) <= MAX_FRAME_BYTES:
+                    raise ValueError('Bloco vazio ou excessivo.')
+                right = read_regular_file_into(response, scratch[1])
+                if not 1 <= len(right) <= MAX_FRAME_BYTES:
+                    raise ValueError('Bloco vazio ou excessivo.')
+                # BytesIO copia as vistas antes de reutilizar os buffers.
+                write_pair(output, left, right)
+            remaining -= 1
             del left, right
         return finish_envelope(output)
 
