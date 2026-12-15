@@ -99,6 +99,95 @@ fn submit_is_idempotent_by_key_and_rejects_conflicts() {
 }
 
 #[test]
+fn batch_matches_individual_submissions_and_reopen() {
+    let dir = Dir::new();
+    let other = Dir::new();
+    let mut batch = Queue::open(&dir.file()).unwrap();
+    let mut individual = Queue::open(&other.file()).unwrap();
+    for queue in [&mut batch, &mut individual] {
+        assert_eq!(queue.submit("existing", "x").unwrap(), 1);
+    }
+    let requests = [("b", "y"), ("existing", "x"), ("c", "x"), ("b", "y")];
+    let expected: Vec<_> = requests
+        .iter()
+        .map(|(key, adapter)| individual.submit(key, adapter).unwrap())
+        .collect();
+    assert_eq!(batch.submit_batch(&requests).unwrap(), expected);
+    assert_eq!(expected, [2, 1, 3, 2]);
+    assert_eq!(batch.jobs(), individual.jobs());
+    assert_eq!(fs::read(dir.file()).unwrap(), fs::read(other.file()).unwrap());
+    drop(batch);
+    let mut batch = Queue::open(&dir.file()).unwrap();
+    assert_eq!(batch.submit_batch(&requests).unwrap(), expected);
+    assert_eq!(batch.start_next().unwrap(), Some(1));
+}
+
+#[test]
+fn invalid_batch_never_persists_prefix_or_consumes_ids() {
+    let dir = Dir::new();
+    let mut queue = Queue::open(&dir.file()).unwrap();
+    queue.submit("existing", "x").unwrap();
+    let before = fs::read(dir.file()).unwrap();
+    for (requests, error) in [
+        ([("new", "x"), ("existing", "y")], "conflict"),
+        ([("new", "x"), ("new", "y")], "conflict"),
+        ([("new", "x"), ("Bad", "x")], "key"),
+        ([("new", "x"), ("another", "Bad")], "adapter"),
+    ] {
+        let result = queue.submit_batch(&requests);
+        assert!(matches!(
+            (result, error),
+            (Err(QueueError::KeyConflict), "conflict")
+                | (Err(QueueError::InvalidKey), "key")
+                | (Err(QueueError::InvalidAdapter), "adapter")
+        ));
+        assert_eq!(queue.jobs().len(), 1);
+        assert_eq!(fs::read(dir.file()).unwrap(), before);
+    }
+    let oversized = vec![("existing", "x"); biolab_core::queue::MAX_JOBS + 1];
+    assert!(matches!(queue.submit_batch(&oversized), Err(QueueError::Full)));
+    assert_eq!(queue.submit_batch(&[("new", "x")]).unwrap(), [2]);
+}
+
+#[test]
+fn batch_capacity_and_id_exhaustion_are_atomic() {
+    use biolab_core::queue::{MAX_JOBS, MAX_JOB_ID};
+    use std::fmt::Write as _;
+
+    let dir = Dir::new();
+    let mut fixture = format!("{HEADER}\n");
+    for id in 1..MAX_JOBS {
+        writeln!(fixture, "{id}\tjob-{id}\tx\tqueued\t0").unwrap();
+    }
+    fs::write(dir.file(), &fixture).unwrap();
+    let mut queue = Queue::open(&dir.file()).unwrap();
+    assert!(matches!(
+        queue.submit_batch(&[("a", "x"), ("b", "x")]),
+        Err(QueueError::Full)
+    ));
+    assert_eq!(fs::read(dir.file()).unwrap(), fixture.as_bytes());
+    assert_eq!(queue.jobs().len(), MAX_JOBS - 1);
+    assert_eq!(
+        queue.submit_batch(&[("a", "x"), ("a", "x")]).unwrap(),
+        [MAX_JOBS as u64; 2]
+    );
+    assert_eq!(queue.submit_batch(&[("a", "x")]).unwrap(), [MAX_JOBS as u64]);
+    drop(queue);
+
+    let fixture = format!("{HEADER}\n{}\ta\tx\tqueued\t0\n", MAX_JOB_ID - 1);
+    fs::write(dir.file(), &fixture).unwrap();
+    let mut queue = Queue::open(&dir.file()).unwrap();
+    assert!(matches!(
+        queue.submit_batch(&[("b", "x"), ("c", "x")]),
+        Err(QueueError::Full)
+    ));
+    assert_eq!(fs::read(dir.file()).unwrap(), fixture.as_bytes());
+    assert_eq!(queue.submit_batch(&[("b", "x")]).unwrap(), [MAX_JOB_ID]);
+    assert_eq!(queue.submit_batch(&[("b", "x")]).unwrap(), [MAX_JOB_ID]);
+    assert!(matches!(queue.submit_batch(&[("c", "x")]), Err(QueueError::Full)));
+}
+
+#[test]
 fn sparse_ids_preserve_exact_bytes_and_lookup_after_mutations() {
     let dir = Dir::new();
     let path = dir.file();
@@ -235,6 +324,13 @@ fn failed_save_leaves_memory_and_disk_unchanged() {
     }
     assert!(matches!(queue.submit("b", "x"), Err(QueueError::Io(_))));
     assert!(matches!(queue.start_next(), Err(QueueError::Io(_))));
+    assert!(matches!(
+        queue.submit_batch(&[("b", "x"), ("c", "x")]),
+        Err(QueueError::Io(_))
+    ));
+    // Mesmo sem nomes temporários livres, lotes sem alterações não escrevem.
+    assert!(queue.submit_batch(&[]).unwrap().is_empty());
+    assert_eq!(queue.submit_batch(&[("a", "x"), ("a", "x")]).unwrap(), [1, 1]);
     assert_eq!(queue.jobs().len(), 1);
     assert_eq!(queue.get(1).unwrap().state, State::Queued);
     assert_eq!(fs::read(dir.file()).unwrap(), before);
@@ -581,6 +677,60 @@ fn preexisting_temporary_links_are_preserved() {
     assert!(!save_candidate(&dir, 2).exists());
     drop(queue);
     assert_eq!(Queue::open(&dir.file()).unwrap().jobs().len(), 1);
+}
+
+// Comparar submissões individuais e em lote com os mesmos bytes finais.
+#[test]
+#[ignore = "benchmark manual opt-in, inclui sincronizações reais"]
+fn queue_batch_baseline_manual() {
+    use std::time::Instant;
+
+    const SAMPLES: usize = 31;
+    for size in [10, 100] {
+        let keys: Vec<_> = (0..size).map(|id| format!("job-{id}")).collect();
+        let requests: Vec<_> = keys.iter().map(|key| (key.as_str(), "x")).collect();
+        let mut individual_times = Vec::with_capacity(SAMPLES);
+        let mut batch_times = Vec::with_capacity(SAMPLES);
+        for sample in 0..=SAMPLES {
+            let a = Dir::new();
+            let b = Dir::new();
+            let mut individual = Queue::open(&a.file()).unwrap();
+            let mut batch = Queue::open(&b.file()).unwrap();
+            let mut measure_individual = || {
+                let start = Instant::now();
+                for &(key, adapter) in &requests {
+                    individual.submit(key, adapter).unwrap();
+                }
+                start.elapsed().as_nanos()
+            };
+            let mut measure_batch = || {
+                let start = Instant::now();
+                assert_eq!(batch.submit_batch(&requests).unwrap().len(), size);
+                start.elapsed().as_nanos()
+            };
+            let (single_ns, batch_ns) = if sample % 2 == 0 {
+                (measure_individual(), measure_batch())
+            } else {
+                let batch_ns = measure_batch();
+                (measure_individual(), batch_ns)
+            };
+            assert_eq!(individual.jobs(), batch.jobs());
+            assert_eq!(fs::read(a.file()).unwrap(), fs::read(b.file()).unwrap());
+            if sample != 0 {
+                individual_times.push(single_ns);
+                batch_times.push(batch_ns);
+            }
+        }
+        for (operation, mut times) in [("individual", individual_times), ("batch", batch_times)] {
+            times.sort_unstable();
+            println!(
+                "QUEUE_BATCH os={} size={size} operation={operation} samples={SAMPLES} median_ns={} p95_ns={}",
+                std::env::consts::OS,
+                times[SAMPLES / 2],
+                times[(SAMPLES * 95).div_ceil(100) - 1]
+            );
+        }
+    }
 }
 
 // Mede software local com identificadores sintéticos. Sem limiar temporal no CI.
