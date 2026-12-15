@@ -214,6 +214,16 @@ impl LockGuard {
     }
 
     fn acquire(queue: &Path) -> Result<Self, QueueError> {
+        Self::acquire_with_sync(queue, |file, path| {
+            file.sync_all()?;
+            sync_parent(path)
+        })
+    }
+
+    fn acquire_with_sync(
+        queue: &Path,
+        sync: fn(&fs::File, &Path) -> io::Result<()>,
+    ) -> Result<Self, QueueError> {
         let mut path = queue.as_os_str().to_owned();
         path.push(".lock");
         let path = PathBuf::from(path);
@@ -262,8 +272,7 @@ impl LockGuard {
         }
         // Confirmar o marcador antes de permitir mutações na fila, também
         // quando uma inicialização anterior terminou antes do sync.
-        file.sync_all()?;
-        sync_parent(&path)?;
+        sync(&file, &path)?;
         Ok(Self { _file: file })
     }
 }
@@ -291,8 +300,7 @@ impl Queue {
             .trim_end_matches([' ', '.'])
             .to_ascii_lowercase()
             .ends_with(".lock")
-            || (cfg!(windows)
-                && (name.ends_with([' ', '.']) || name.contains(':')))
+            || (cfg!(windows) && (name.ends_with([' ', '.']) || name.contains(':')))
         {
             return Err(io::Error::new(
                 io::ErrorKind::InvalidInput,
@@ -1470,6 +1478,30 @@ mod tests {
         let mut queue = Queue::open(&path).unwrap();
         assert_eq!(queue.jobs(), visible);
         assert_eq!(queue.start_next().unwrap(), Some(3));
+    }
+
+    #[test]
+    fn failed_lock_sync_preserves_sidecar_and_releases_handle_before_recovery() {
+        let fixture = Fixture::new();
+        let path = fixture.file();
+        let original = format!("{HEADER}\n1\ta\tx\trunning\t1\n");
+        fs::write(&path, &original).unwrap();
+        let mut sidecar = path.as_os_str().to_owned();
+        sidecar.push(".lock");
+        let sidecar = PathBuf::from(sidecar);
+        // A falha ocorre antes de Queue::open poder alterar o documento.
+        // Exercitar tanto a primeira inicialização como a reabertura.
+        for _ in 0..2 {
+            assert!(matches!(
+                LockGuard::acquire_with_sync(&path, |_, _| Err(io::Error::other("fixture"))),
+                Err(QueueError::Io(_))
+            ));
+            assert_eq!(fs::read(&sidecar).unwrap(), LOCK_MARKER);
+            assert_eq!(fs::read(&path).unwrap(), original.as_bytes());
+        }
+        let reopened = Queue::open(&path).unwrap();
+        assert_eq!(reopened.get(1).unwrap().state, State::Interrupted);
+        assert_eq!(reopened.get(1).unwrap().attempts, 1);
     }
 
     #[test]
