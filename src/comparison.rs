@@ -153,7 +153,11 @@ pub fn compare_manifests(
     current: &[u8],
 ) -> Result<Comparison, ComparisonError> {
     let (mut previous, mut current) = parse_pair(version, previous, current)?;
-    Ok(compare_validated(&mut previous, &mut current, |_, _, _, _| {}))
+    Ok(compare_validated(
+        &mut previous,
+        &mut current,
+        |_, _, _, _| {},
+    ))
 }
 
 /// Devolve uma entrada por identidade, em ordem canónica, com ambos os digests.
@@ -235,7 +239,11 @@ pub fn describe_pair(version: &str, input: &[u8]) -> Result<ManifestPairDetails,
     let (previous, current) = split_document(version, input)?;
     let (mut previous, mut current) = parse_pair(version, previous, current)?;
     // A descrição do lado atual conserva a ordem de entrada antes da fusão.
-    let original = current.iter().copied().map(EvidenceReference::from).collect();
+    let original = current
+        .iter()
+        .copied()
+        .map(EvidenceReference::from)
+        .collect();
     let comparison = describe_validated(&mut previous, &mut current);
     Ok(ManifestPairDetails {
         current: original,
