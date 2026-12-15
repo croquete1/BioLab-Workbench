@@ -64,7 +64,10 @@ class CliInputTests(unittest.TestCase):
                         buffer[:3] = b'abc'
                         return 3
                     # A janela final tem apenas dois bytes (limite + 1).
-                    return count
+                    if stream.readinto.call_count == 2:
+                        return count
+                    # Uma regressão não deve bloquear indefinidamente o teste.
+                    return 0
 
                 stream.readinto.side_effect = fragment
                 with self.assertRaises(OSError):
