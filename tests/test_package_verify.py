@@ -80,23 +80,24 @@ class PackageVerifyTests(unittest.TestCase):
             # Coerência interna não prova que o conteúdo veio do produtor original.
             package_verify.verify_package(repack(rewritten), kind)
 
-    def test_streams_empty_and_multiblock_members_and_rejects_tail_damage(self):
+    def test_borrows_empty_and_large_members_and_rejects_tail_damage(self):
         for kind, names in package_verify.MEMBERS.items():
             data = {name: b'' for name in names if name != 'SHA256SUMS'}
-            data[names[-1]] = b'x' * (2 * package_verify.HASH_CHUNK_BYTES + 17)
+            data[names[-1]] = b'x' * (2 * 65536 + 17)
             data['SHA256SUMS'] = ''.join(
                 f'{sha256(value).hexdigest()}  {name}\n'
                 for name, value in data.items()
             ).encode('ascii')
             payload = repack([(name, data[name]) for name in names])
-            original_read = ZipFile.read
+            def borrowed_hash(data):
+                self.assertIsInstance(data, memoryview)
+                self.assertIs(data.obj, payload)
+                return sha256(data)
 
-            def read_manifest_only(archive, info, *args, **kwargs):
-                name = info if isinstance(info, str) else info.filename
-                self.assertEqual(name, 'SHA256SUMS')
-                return original_read(archive, info, *args, **kwargs)
-
-            with self.subTest(kind=kind), patch.object(ZipFile, 'read', read_manifest_only):
+            with (self.subTest(kind=kind),
+                  patch.object(ZipFile, 'open', side_effect=AssertionError('abertura de membro')),
+                  patch.object(ZipFile, 'read', side_effect=AssertionError('cópia de membro')),
+                  patch.object(package_verify, 'sha256', side_effect=borrowed_hash)):
                 package_verify.verify_package(payload, kind)
 
             # A corrupção está no último bloco, não no prefixo já processado.
@@ -113,9 +114,30 @@ class PackageVerifyTests(unittest.TestCase):
             changed = [(name, data + b'x' * 65536 if name == 'SHA256SUMS' else data)
                        for name, data in members(payload)]
             with (self.subTest(kind=kind),
-                  patch.object(ZipFile, 'read', side_effect=AssertionError('leitura integral')),
+                  patch.object(package_verify, 'crc32', side_effect=AssertionError('CRC antes do limite')),
                   self.assertRaises(ValueError)):
                 package_verify.verify_package(repack(changed), kind)
+
+    def test_rejects_matching_but_wrong_crc_for_empty_data_and_manifest(self):
+        for kind, names in package_verify.MEMBERS.items():
+            data = {name: b'' for name in names if name != 'SHA256SUMS'}
+            data['SHA256SUMS'] = ''.join(
+                f'{sha256(value).hexdigest()}  {name}\n'
+                for name, value in data.items()
+            ).encode('ascii')
+            payload = repack([(name, data[name]) for name in names])
+            with ZipFile(BytesIO(payload)) as archive:
+                infos = archive.infolist()
+                central = archive.start_dir
+            for info in infos:
+                # Alterar ambos os cabeçalhos, não os bytes nem o manifesto.
+                # A concordância dos cabeçalhos não demonstra CRC correto.
+                changed = bytearray(payload)
+                struct.pack_into('<I', changed, info.header_offset + 14, info.CRC ^ 1)
+                struct.pack_into('<I', changed, central + 16, info.CRC ^ 1)
+                with self.subTest(kind=kind, member=info.filename), self.assertRaises(ValueError):
+                    package_verify.verify_package(bytes(changed), kind)
+                central += package_verify.CENTRAL_HEADER.size + len(info.filename)
 
     def test_rejects_unexpected_members_duplicates_and_compression(self):
         for kind, payload in packages():
