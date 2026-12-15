@@ -34,6 +34,31 @@ class CliOutputTests(unittest.TestCase):
                 stream.write.assert_called_once_with(payload)
                 stream.flush.assert_not_called()
 
+    def test_invalid_count_equal_to_length_is_not_success(self):
+        for payload, count in ((b'', False), (b'', 0.0), (b'x', True),
+                               (b'x', 1.0), (b'abc', 3.0)):
+            with self.subTest(payload=payload, count=count):
+                stream = Mock()
+                stream.write.return_value = count
+                errors = io.BytesIO()
+                with (patch.object(cli_exit.sys, 'stdout', Mock(buffer=stream)),
+                      patch.object(cli_exit.sys, 'stderr', Mock(buffer=errors))):
+                    self.assertEqual(cli_exit.write_output(payload), 1)
+                self.assertIn(b'Falha de escrita.', errors.getvalue())
+                stream.write.assert_called_once_with(payload)
+                stream.flush.assert_not_called()
+
+    def test_invalid_diagnostic_count_is_transport_failure(self):
+        for binary in (False, True):
+            with self.subTest(binary=binary):
+                stream = Mock() if binary else Mock(spec=io.StringIO)
+                stream.write.return_value = 4.0
+                errors = Mock(buffer=stream) if binary else stream
+                with patch.object(cli_exit.sys, 'stderr', errors):
+                    self.assertEqual(cli_exit.report_error('abc', 2), 1)
+                stream.write.assert_called_once_with(b'abc\n' if binary else 'abc\n')
+                stream.flush.assert_not_called()
+
     def test_write_and_flush_errors(self):
         for operation in ('write', 'flush'):
             with self.subTest(operation=operation):

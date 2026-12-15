@@ -258,15 +258,15 @@ impl Queue {
         };
         // Recuperação: o processo anterior terminou sem registar o resultado.
         if queue.jobs.iter().any(|job| job.state == State::Running) {
-            let mut recovered = queue.jobs.clone();
-            for job in &mut recovered {
-                if job.state == State::Running {
-                    job.state = State::Interrupted;
-                }
-            }
-            let text = serialize(&recovered);
+            let text = serialize_projected(&queue.jobs, |job| {
+                (recovered_state(job.state), job.attempts)
+            });
             // Running e Interrupted não pertencem ao índice FIFO; as chaves não mudam.
-            queue.commit(&text, |queue| queue.jobs = recovered)?;
+            queue.commit(&text, |queue| {
+                for job in &mut queue.jobs {
+                    job.state = recovered_state(job.state);
+                }
+            })?;
         }
         Ok(queue)
     }
@@ -433,7 +433,7 @@ impl Queue {
         if ids.len() > MAX_JOBS {
             return Err(QueueError::Full);
         }
-        let mut staged = HashMap::new();
+        let mut staged = std::collections::HashSet::new();
         for &id in ids {
             let index = self.job_index(id).ok_or(QueueError::UnknownJob)?;
             let original = &self.jobs[index];
@@ -443,25 +443,25 @@ impl Queue {
                     to: State::Cancelled,
                 });
             }
-            staged.entry(index).or_insert_with(|| {
-                let mut job = original.clone();
-                job.state = State::Cancelled;
-                job
-            });
+            staged.insert(id);
         }
         if staged.is_empty() {
             return Ok(());
         }
-        let text = serialize(
-            self.jobs
-                .iter()
-                .enumerate()
-                .map(|(index, job)| staged.get(&index).unwrap_or(job)),
-        );
+        let text = serialize_projected(&self.jobs, |job| {
+            let state = if staged.contains(&job.id) {
+                State::Cancelled
+            } else {
+                job.state
+            };
+            (state, job.attempts)
+        });
         self.commit(&text, |queue| {
-            for (index, job) in staged {
-                queue.queued.remove(&job.id);
-                queue.jobs[index] = job;
+            for job in &mut queue.jobs {
+                if staged.contains(&job.id) {
+                    queue.queued.remove(&job.id);
+                    job.state = State::Cancelled;
+                }
             }
         })
     }
@@ -484,17 +484,14 @@ impl Queue {
         {
             return Err(QueueError::TooManyAttempts);
         }
-        let mut job = self.jobs[index].clone();
-        job.state = to;
-        if to == State::Running {
-            job.attempts += 1;
-        }
-        let text = serialize(
-            self.jobs[..index]
-                .iter()
-                .chain(std::iter::once(&job))
-                .chain(&self.jobs[index + 1..]),
-        );
+        let attempts = self.jobs[index].attempts + u32::from(to == State::Running);
+        let text = serialize_projected(&self.jobs, |job| {
+            if job.id == id {
+                (to, attempts)
+            } else {
+                (job.state, job.attempts)
+            }
+        });
         self.commit(&text, |queue| {
             if from == State::Queued {
                 queue.queued.remove(&id);
@@ -502,7 +499,8 @@ impl Queue {
             if to == State::Queued {
                 queue.queued.insert(id);
             }
-            queue.jobs[index] = job;
+            queue.jobs[index].state = to;
+            queue.jobs[index].attempts = attempts;
         })
     }
 
@@ -530,18 +528,35 @@ impl Queue {
     }
 }
 
+fn recovered_state(state: State) -> State {
+    if state == State::Running {
+        State::Interrupted
+    } else {
+        state
+    }
+}
+
 fn serialize<'a>(jobs: impl IntoIterator<Item = &'a Job>) -> String {
+    serialize_projected(jobs, |job| (job.state, job.attempts))
+}
+
+// A projeção não possui os registos nem altera o estado visível antes de rename.
+fn serialize_projected<'a>(
+    jobs: impl IntoIterator<Item = &'a Job>,
+    mut project: impl FnMut(&Job) -> (State, u32),
+) -> String {
     let mut text = String::from(HEADER);
     text.push('\n');
     for job in jobs {
+        let (state, attempts) = project(job);
         writeln!(
             text,
             "{}\t{}\t{}\t{}\t{}",
             job.id,
             job.key,
             job.adapter_id,
-            job.state.as_str(),
-            job.attempts
+            state.as_str(),
+            attempts
         )
         .expect("escrever numa String não falha");
     }
@@ -762,6 +777,71 @@ mod tests {
         assert_eq!(queue.start_next().unwrap(), Some(22));
         assert_eq!(queue.start_next().unwrap(), Some(23));
         assert_eq!(queue.start_next().unwrap(), None);
+        assert_indexes(&queue);
+    }
+
+    #[test]
+    fn transitions_preserve_identifier_allocations_and_exact_bytes() {
+        let fixture = Fixture::new();
+        let path = fixture.file();
+        let mut queue = Queue::open(&path).unwrap();
+        queue
+            .submit_batch(&[("a", "x"), ("b", "y"), ("c", "z")])
+            .unwrap();
+        let addresses: Vec<_> = queue
+            .jobs()
+            .iter()
+            .map(|job| (job.key.as_ptr(), job.adapter_id.as_ptr()))
+            .collect();
+        assert_eq!(queue.start_next().unwrap(), Some(1));
+        queue.cancel_batch(&[3, 1, 3]).unwrap();
+        assert_indexes(&queue);
+        for (job, (key, adapter)) in queue.jobs().iter().zip(addresses) {
+            assert_eq!(job.key.as_ptr(), key);
+            assert_eq!(job.adapter_id.as_ptr(), adapter);
+        }
+        assert_eq!(
+            fs::read_to_string(&path).unwrap(),
+            format!("{HEADER}\n1\ta\tx\tcancelled\t1\n2\tb\ty\tqueued\t0\n3\tc\tz\tcancelled\t0\n")
+        );
+        assert_eq!(queue.start_next().unwrap(), Some(2));
+    }
+
+    #[test]
+    fn recovery_at_capacity_preserves_bytes_and_releases_lock_on_failed_save() {
+        let fixture = Fixture::new();
+        let path = fixture.file();
+        let mut before = format!("{HEADER}\n");
+        let mut expected = before.clone();
+        for id in 1..=MAX_JOBS {
+            let (state, attempts) = match id % 4 {
+                0 => ("running", 1),
+                1 => ("queued", 0),
+                2 => ("succeeded", 2),
+                _ => ("interrupted", 3),
+            };
+            let recovered = if state == "running" {
+                "interrupted"
+            } else {
+                state
+            };
+            writeln!(before, "{id}\tjob-{id}\tx\t{state}\t{attempts}").unwrap();
+            writeln!(expected, "{id}\tjob-{id}\tx\t{recovered}\t{attempts}").unwrap();
+        }
+        fs::write(&path, &before).unwrap();
+        for candidate in 0..MAX_SAVE_CANDIDATES {
+            let mut temporary = path.as_os_str().to_owned();
+            temporary.push(format!(".tmp-{}-{candidate}", std::process::id()));
+            fs::write(PathBuf::from(temporary), b"ocupado").unwrap();
+        }
+        assert!(matches!(Queue::open(&path), Err(QueueError::Io(_))));
+        assert_eq!(fs::read_to_string(&path).unwrap(), before);
+        let mut first = path.as_os_str().to_owned();
+        first.push(format!(".tmp-{}-0", std::process::id()));
+        fs::remove_file(PathBuf::from(first)).unwrap();
+        let queue = Queue::open(&path).unwrap();
+        assert_eq!(fs::read_to_string(&path).unwrap(), expected);
+        assert_eq!(queue.jobs().len(), MAX_JOBS);
         assert_indexes(&queue);
     }
 
