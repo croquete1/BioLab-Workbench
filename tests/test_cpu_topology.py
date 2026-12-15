@@ -20,6 +20,35 @@ class CpuTopologyTests(unittest.TestCase):
     def test_sparse_cpu_list(self):
         self.assertEqual(topology.parse_cpu_list('0-2,5,8-9\n'), {0, 1, 2, 5, 8, 9})
 
+    def test_single_interval_preserves_type_and_boundaries(self):
+        for text, expected in (
+                ('0', frozenset({0})),
+                ('65535', frozenset({65535})),
+                ('0-4095', frozenset(range(4096))),
+                ('61440-65535\r\n', frozenset(range(61440, 65536))),
+                (' 00001-00002\t', frozenset({1, 2}))):
+            with self.subTest(text=text):
+                actual = topology.parse_cpu_list(text)
+                self.assertIs(type(actual), frozenset)
+                self.assertEqual(actual, expected)
+        for text in ('0-4096', '65535-65536', '65536', '3-1'):
+            with self.subTest(text=text), self.assertRaisesRegex(
+                    ValueError, 'intervalo de CPUs fora dos limites'):
+                topology.parse_cpu_list(text)
+
+    def test_multiple_intervals_preserve_overlap_and_capacity_checks(self):
+        expected = frozenset(range(2048)) | frozenset(range(4096, 6144))
+        self.assertEqual(topology.parse_cpu_list('4096-6143,0-2047'), expected)
+        sparse = ','.join(str(cpu) for cpu in range(0, 8192, 2))
+        self.assertEqual(topology.parse_cpu_list(sparse), frozenset(range(0, 8192, 2)))
+        for text, error in (
+                ('10-12,11', 'CPU duplicada'),
+                ('0-4095,0', 'intervalo de CPUs fora dos limites'),
+                ('2,2,invalid', 'CPU duplicada'),
+                ('0-2047,4096-6144', 'intervalo de CPUs fora dos limites')):
+            with self.subTest(text=text), self.assertRaisesRegex(ValueError, error):
+                topology.parse_cpu_list(text)
+
     def test_invalid_lists(self):
         for value in ('', '1,', '1,1', '0-2,2-3', '3-1', '-1', '１', '0-65535',
                       '65536', '1-999999999', '0' * 65537):
