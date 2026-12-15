@@ -101,6 +101,8 @@ Evidência: nove testes unitários com fixtures sem significado biológico (`car
 
 ### Diagnóstico offline de lotes de mensagens
 
+O validador agregado usa vistas emprestadas dos frames já carregados, sem alocar identificadores ou copiar payloads de pedidos/respostas aceites; a API pública que devolve objetos próprios mantém-se. Para 32 pares ok com payload máximo de 65 536 bytes por mensagem, são evitadas 4 194 304 bytes de cópias de payload ao longo do lote (não memória residente simultânea). O envelope original permanece em memória; tempo e RSS por medir. Os mesmos parsers, limites, precedência de erros e comparação integral de bytes continuam a aplicar-se.
+
 `biolab-core check-exchange-log 1` valida um conjunto de mensagens sintéticas guardadas, por stdin binário. Não cria canais, processos ou pedidos, nem executa um adaptador. O envelope v1 contém um descritor único e 1–32 pares de pedidos/respostas `fixture-echo`, sem alteração ao contrato de mensagens existente.
 
 Formato exato, com linhas de enquadramento ASCII terminadas em LF:
