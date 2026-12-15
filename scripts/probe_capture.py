@@ -5,6 +5,11 @@ import subprocess
 import threading
 import time
 
+if __package__:
+    from .local_input import read_bounded
+else:
+    from local_input import read_bounded
+
 
 def capture_probe(argv, *, cwd, timeout, max_bytes):
     """Lê stdout com limite efetivo; descarta stderr e não fornece stdin.
@@ -32,15 +37,11 @@ def capture_probe(argv, *, cwd, timeout, max_bytes):
     def read_output():
         try:
             with process.stdout as stream:
-                data = bytearray()
-                while len(data) <= max_bytes:
-                    chunk = stream.read(min(65536, max_bytes + 1 - len(data)))
-                    if not chunk:
-                        break
-                    data.extend(chunk)
+                # O leitor comum reutiliza um buffer e exige EOF confirmado.
+                data = read_bounded(stream, max_bytes)
                 if len(data) > max_bytes:
                     raise ValueError('resposta de diagnóstico demasiado extensa')
-            outcome.put(bytes(data))
+            outcome.put(data)
         except (OSError, ValueError) as error:
             outcome.put(error)
 
