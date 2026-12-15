@@ -40,6 +40,36 @@ rede declarada: nenhuma.</p>
 """
 
 
+QUEUE_LABELS = (('queued', 'Em fila'), ('running', 'Em execução (declarado)'),
+                ('succeeded', 'Concluídas (declarado)'), ('failed', 'Falhadas'),
+                ('cancelled', 'Canceladas'), ('interrupted', 'Interrompidas'))
+
+
+def queue_section(summary):
+    rows = ''.join(
+        '<tr><th scope="row">' + label + '</th><td>' + str(summary['counts'][state]) +
+        '</td></tr>' for state, label in QUEUE_LABELS
+    )
+    head = summary['fifo_head_exhausted']
+    fifo = ('Sem tarefas em fila.' if head is None else
+            'A primeira tarefa em fila tem as tentativas esgotadas.' if head else
+            'A primeira tarefa em fila não tem as tentativas esgotadas.')
+    return f"""<section id="fila" aria-labelledby="titulo-fila" tabindex="-1">
+<h2 id="titulo-fila">Fila persistente — descrição guardada</h2>
+<p class="notice"><strong>Estados declarados, não observação em tempo real.</strong>
+Não confirma processos vivos, conclusão real, causa de falhas, reservas ou autorização.</p>
+<p>Tarefas: {summary['job_count']} · Tentativas registadas: {summary['total_attempts']}.</p>
+<table><caption>Contagem de tarefas por estado declarado</caption>
+<thead><tr><th scope="col">Estado</th><th scope="col">Tarefas</th></tr></thead>
+<tbody>{rows}</tbody></table>
+<p>Em fila com tentativas esgotadas: {summary['exhausted_queued']} ·
+Interrompidas com tentativas esgotadas: {summary['exhausted_interrupted']}.</p>
+<p>{fifo} Esta observação não decide admissão, recuperação nem execução.</p>
+<p>Identificadores, chaves e adaptadores das tarefas não são republicados.</p>
+</section>
+"""
+
+
 def render_report(report):
     """Recebe exclusivamente o modelo produzido por metadata_report.build_report."""
     refs = report['references']
@@ -63,6 +93,12 @@ def render_report(report):
     adapter_html = adapter_section(adapter) if adapter is not None else ''
     adapter_limit = ('<li>Descritor de adaptador v1: requisitos declarados, não verificados '
                      'nem comparados com o inventário.</li>\n' if adapter is not None else '')
+    queue = report.get('queue_summary')
+    queue_nav = '<li><a href="#fila">Fila</a></li>' if queue is not None else ''
+    queue_html = queue_section(queue) if queue is not None else ''
+    queue_limit = ('<li>Fila: descrição guardada sem identidade ou estado atual verificados; '
+                   'não comprova relação com o manifesto ou o inventário.</li>\n'
+                   if queue is not None else '')
     # Uma tabela de comparação conserva a relação anterior/atual mesmo com
     # 512 identidades; a região scrollável tem nome e recebe foco por teclado.
     return f"""<!doctype html>
@@ -101,7 +137,7 @@ Nenhuma tarefa foi executada por este relatório. Não constitui prova científi
 validação clínica, revisão ou avaliação de capacidade de cálculo.</p>
 <nav aria-label="Secções do relatório"><ul>
 <li><a href="#referencias">Referências</a></li><li><a href="#comparacao">Comparação</a></li>
-<li><a href="#inventario">Inventário</a></li>{adapter_nav}<li><a href="#limites">Limitações</a></li>
+<li><a href="#inventario">Inventário</a></li>{adapter_nav}{queue_nav}<li><a href="#limites">Limitações</a></li>
 </ul></nav>
 </header>
 <main id="conteudo" tabindex="-1">
@@ -129,11 +165,11 @@ Alteradas: {comparison['changed']} · Inalteradas: {comparison['unchanged']}.</p
 <p>O relatório não recolhe novas observações nem confirma capacidade de cálculo.</p>
 <pre>{inventory}</pre>
 </section>
-{adapter_html}<section id="limites" aria-labelledby="titulo-limites" tabindex="-1">
+{adapter_html}{queue_html}<section id="limites" aria-labelledby="titulo-limites" tabindex="-1">
 <h2 id="titulo-limites">Limitações e proveniência</h2>
 <ul><li>Origem: envelope fornecido pelo operador; não certifica autenticidade.</li>
 <li>Formato de referências v1, comparação v1 e inventário v6.</li>
-{adapter_limit}<li>Conteúdo não verificado; revisão não verificada; capacidade de cálculo não verificada.</li>
+{adapter_limit}{queue_limit}<li>Conteúdo não verificado; revisão não verificada; capacidade de cálculo não verificada.</li>
 <li>Não apresenta resultados científicos, não autoriza operações nem determina quotas.</li>
 <li>Usar apenas metadados fictícios ou próprios autorizados, sem dados biológicos ou clínicos.</li></ul>
 </section>

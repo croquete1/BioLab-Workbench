@@ -117,6 +117,24 @@ python scripts/metadata_report.py --format html --adapter adaptador.json < entra
 
 Confirmar código 0 em ambos os passos antes de consumir os ficheiros; remover os descartáveis no fim.
 
+## Fila persistente: diagnóstico de snapshots e integração A2
+
+O operador pode guardar a resposta de `describe-queue 1` para analisar uma cópia local estável da fila (não uma sessão ativa). O consumidor não abre a fila de trabalho, não a bloqueia, não altera estados e não consulta processos. Exemplo em Linux ou cmd.exe, com dados próprios autorizados ou uma fixture sintética:
+
+```sh
+biolab-core describe-queue 1 < fila-copia.tsv > fila-descrita.json
+python -m scripts.queue_summary --input fila-descrita.json
+python -m scripts.metadata_report --input entrada-a2.json --queue fila-descrita.json --format html > relatorio-a2.html
+```
+
+Em PowerShell, usar a redireção do cmd.exe como nos exemplos anteriores. Confirmar o código 0 de cada produtor e consumidor. `queue_summary` aceita também stdin binário quando não há `--input`; `--queue` é sempre um caminho local explícito do operador. A descrição JSON da fila tem um limite independente de 3 MiB, que comporta a resposta canónica para 10 000 tarefas no limite do contrato. O envelope A2, o inventário e o descritor continuam sujeitos ao limite combinado de 1 MiB; o ZIP continua limitado a 1 MiB.
+
+A descrição v1 é revalidada integralmente: campos e indicadores exatos, IDs positivos estritamente crescentes até 2^53-1, chaves únicas e identificadores canónicos, seis estados fechados, 0–1000 tentativas, tentativas positivas nos estados que exigem passagem por running, e contagens declaradas coincidentes com os registos. Fila vazia válida. JSON duplicado, nulo, truncado, incoerente, versão desconhecida ou excesso é recusado (código 2); falha de transporte devolve 1. Nenhum relatório parcial é publicado.
+
+O resumo JSON v1 autónomo e o campo opcional `queue_summary` no relatório A2 são a mesma projeção: número de tarefas, contagens dos seis estados, soma de tentativas, número de tarefas queued/interrupted com tentativas esgotadas e `fifo_head_exhausted` (true/false para a primeira tarefa queued, null se não existir). Os indicadores `snapshot_verified`, `execution_authorized` e `review_verified` são sempre false. O HTML apresenta os mesmos agregados, com navegação e tabela; o ZIP inclui ambas as representações verificáveis com a CLI existente. Sem a opção, os formatos anteriores mantêm os mesmos bytes. Não são republicados IDs, chaves ou identificadores de adaptadores da fila; isto não garante anonimização de todo o relatório. Não há associação entre a fila, referências, inventário ou descritor. Um estado running não comprova processo vivo; succeeded não comprova resultado científico; a observação FIFO não é uma decisão de admissão nem uma instrução de recuperação. Não inferir causa de falha ou estado atual. Usar apenas cópias próprias autorizadas; não publicar snapshots brutos.
+
+Provas previstas: validador Python, CLI com ficheiro e stdin, descritor Rust real até ao limite, exportações JSON/HTML/ZIP, verificador de pacote e browser nos jobs existentes. F02.2/F06.3 permanecem abertas; sem executor ou prova de recuperação de um processo real.
+
 ## Exportação HTML local
 
 O mesmo envelope validado também pode ser convertido num relatório HTML autónomo, sem servidor, JavaScript, recursos externos ou execução de tarefas:
