@@ -2,13 +2,15 @@
 import copy
 import json
 from pathlib import Path
+import random
 import subprocess
 import sys
 import tempfile
 import unittest
 from unittest.mock import patch
 
-from scripts import a2_verify, demo_panel, metadata_package, metadata_report, package_verify, queue_summary
+from scripts import (a2_verify, demo_panel, metadata_package, metadata_report,
+                     package_verify, queue_compare, queue_summary)
 from scripts.package_format import build_stored_package, MAX_PACKAGE_BYTES
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -112,7 +114,8 @@ class A2VerifyTests(unittest.TestCase):
             target = altered
             for key in path[:-1]:
                 target = target[key]
-            self.assertNotEqual(target[path[-1]], value)
+            # bool e int podem ser iguais em Python, mas não no contrato JSON.
+            self.assertNotEqual(encode(target[path[-1]]), encode(value))
             target[path[-1]] = value
             with self.subTest(path=path), self.assertRaises(ValueError):
                 a2_verify.verify_json(encode(altered))
@@ -124,6 +127,42 @@ class A2VerifyTests(unittest.TestCase):
         altered = dict(model, private_extra='private-token')
         with self.assertRaises(ValueError):
             a2_verify.verify_json(encode(altered))
+
+    def test_invalid_aggregate_with_matching_html_and_recalculated_hashes(self):
+        envelope, options = inputs()
+        model = json.loads(metadata_report.parse_report(envelope, **options))
+        model['queue_comparison']['matched'] += 1
+        package = build_stored_package('metadata', {
+            'LEIA-ME.txt': metadata_package.INSTRUCTIONS.encode('utf-8'),
+            'relatorio.json': encode(model),
+            'relatorio.html': a2_verify.render_report(model).encode('utf-8'),
+        })
+        package_verify.verify_package(package, 'metadata')
+        with self.assertRaises(ValueError):
+            a2_verify.verify_zip(package)
+
+    def test_random_projections_from_queue_producer(self):
+        rng = random.Random(229)
+        states = queue_summary.STATES
+        for _ in range(500):
+            def side():
+                ids = sorted(rng.sample(range(1, 81), rng.randrange(81)))
+                jobs = []
+                for i in ids:
+                    state = rng.choice(states)
+                    attempts = rng.choice((0, 1, 2, 999, 1000))
+                    if state in queue_summary.NEEDS_ATTEMPT:
+                        attempts = max(1, attempts)
+                    jobs.append(job(i, state, attempts, f'fixture-{i}-{rng.randrange(2)}'))
+                return snapshot(jobs)
+            previous, current = side(), side()
+            projection = queue_compare.compare_snapshots(previous, current)
+            a2_verify.validate_queue_comparison(projection)
+            # Alterar uma contagem sem alterar os restantes agregados.
+            corrupt = copy.deepcopy(projection)
+            corrupt['matched'] += 1
+            with self.assertRaises(ValueError):
+                a2_verify.validate_queue_comparison(corrupt)
 
     def test_queue_summary_boundaries(self):
         cases = ([], [job(1, 'queued', 0)], [job(1, 'queued', 1000)],
