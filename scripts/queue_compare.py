@@ -1,6 +1,8 @@
 """Comparar duas descrições guardadas da fila, sem identidade real verificada."""
 import argparse
 import json
+from bisect import bisect_left
+from operator import itemgetter
 from pathlib import Path
 
 if __package__:
@@ -11,6 +13,9 @@ else:
     from cli_exit import exit_cli, report_error, write_output
     from local_input import read_regular_file
     from queue_summary import MAX_QUEUE_INPUT, STATES, decode_snapshot, summarize_queue
+
+
+_ID = itemgetter('id')
 
 
 def compare_snapshots(previous, current):
@@ -34,6 +39,13 @@ def _compare_validated(old_jobs, new_jobs, previous_summary, current_summary):
     if (old_len and new_len and old_jobs[0]['id'] <= new_jobs[-1]['id']
             and new_jobs[0]['id'] <= old_jobs[-1]['id']):
         i = j = 0
+        # Os IDs já foram validados como estritamente crescentes.
+        # Saltar apenas prefixos sem correspondência; o ciclo principal
+        # continua linear, incluindo intervalos densos e intercalados.
+        if old_jobs[0]['id'] < new_jobs[0]['id']:
+            i = bisect_left(old_jobs, new_jobs[0]['id'], key=_ID)
+        elif new_jobs[0]['id'] < old_jobs[0]['id']:
+            j = bisect_left(new_jobs, old_jobs[0]['id'], key=_ID)
         while i < old_len and j < new_len:
             old, new = old_jobs[i], new_jobs[j]
             old_id, new_id = old['id'], new['id']
