@@ -10,45 +10,57 @@ from .local_input import read_regular_file
 
 from .report_audit_contract import (MAX_ITEMS, LIMITS, NATIVE_LIMITS, STATES, LABELS, FLAGS,
                                     validate_report, encode_report, render_text, result_code,
-                                    version_for_kinds)
+                                    version_for_kinds, _encode_validated_report,
+                                    _render_validated_text, _result_code_validated)
+
+def _json_validator(validator):
+    def validate(payload):
+        data = json.loads(payload.decode('utf-8'),
+                          object_pairs_hook=hardware_summary.unique_object,
+                          parse_constant=hardware_summary.reject_constant)
+        validator(data)
+    return validate
+
+
+# Cada tipo declarado tem de possuir exatamente um percurso de validação.
+# Nenhum tipo novo herda uma validação apenas sintática por omissão.
+PAYLOAD_VALIDATORS = {
+    **{kind: (lambda payload, kind=kind: metadata_verify.verify(payload, kind))
+       for kind in NATIVE_LIMITS},
+    'nvidia-telemetry': nvidia_telemetry.decode_report,
+    'nvidia-telemetry-comparison': nvidia_telemetry.decode_comparison,
+    'a1-zip': lambda payload: package_verify.verify_package(payload, 'demo'),
+    'a2-json': a2_verify.verify_json,
+    'a2-zip': a2_verify.verify_zip,
+    'queue-summary': lambda payload: queue_verify.verify(payload, 'summary'),
+    'queue-comparison': lambda payload: queue_verify.verify(payload, 'comparison'),
+    'inventory-summary': _json_validator(hardware_summary.validate_summary),
+    'nvidia-summary': _json_validator(nvidia_summary.validate_summary),
+    'benchmark': _json_validator(benchmark_suite.validate_report),
+    'benchmark-evidence': _json_validator(benchmark_evidence.validate_evidence),
+}
+
+
+def _check_dispatch():
+    if (PAYLOAD_VALIDATORS.keys() != LIMITS.keys()
+            or not all(callable(validator) for validator in PAYLOAD_VALIDATORS.values())):
+        raise ValueError('Registo de validação de documentos incoerente.')
+
 
 def validate_payload(kind, payload):
     """Delegar no contrato escolhido explicitamente, sem inferir formatos."""
+    _check_dispatch()
     if type(kind) is not str or kind not in LIMITS or type(payload) is not bytes:
         raise ValueError('Tipo de documento não suportado.')
     if len(payload) > LIMITS[kind]:
         raise ValueError('Documento demasiado extenso.')
-    if kind in NATIVE_LIMITS:
-        metadata_verify.verify(payload, kind)
-    elif kind == 'nvidia-telemetry':
-        nvidia_telemetry.decode_report(payload)
-    elif kind == 'nvidia-telemetry-comparison':
-        nvidia_telemetry.decode_comparison(payload)
-    elif kind == 'a1-zip':
-        package_verify.verify_package(payload, 'demo')
-    elif kind == 'a2-json':
-        a2_verify.verify_json(payload)
-    elif kind == 'a2-zip':
-        a2_verify.verify_zip(payload)
-    elif kind in ('queue-summary', 'queue-comparison'):
-        queue_verify.verify(payload, kind.removeprefix('queue-'))
-    else:
-        data = json.loads(payload.decode('utf-8'),
-                          object_pairs_hook=hardware_summary.unique_object,
-                          parse_constant=hardware_summary.reject_constant)
-        if kind == 'inventory-summary':
-            hardware_summary.validate_summary(data)
-        elif kind == 'nvidia-summary':
-            nvidia_summary.validate_summary(data)
-        elif kind == 'benchmark':
-            benchmark_suite.validate_report(data)
-        elif kind == 'benchmark-evidence':
-            benchmark_evidence.validate_evidence(data)
+    PAYLOAD_VALIDATORS[kind](payload)
 
 
 def audit(items):
     """Conferir até MAX_ITEMS documentos por ordem, sem conservar conteúdos."""
-    # Verificar a seleção toda antes de abrir o primeiro ficheiro.
+    # Verificar o despacho e a seleção antes de abrir o primeiro ficheiro.
+    _check_dispatch()
     if type(items) not in (list, tuple) or not 1 <= len(items) <= MAX_ITEMS:
         raise ValueError('Número de documentos fora dos limites.')
     for item in items:
@@ -100,18 +112,18 @@ def main():
     try:
         report = audit([(kind, Path(path)) for kind, path in args.item])
         if args.format == 'html':
-            from .report_audit_view import render_html
-            output = render_html(report, fresh=True).encode('utf-8')
+            from .report_audit_view import _render_validated_html
+            output = _render_validated_html(report, fresh=True).encode('utf-8')
         elif args.format == 'text':
-            output = render_text(report).encode('utf-8')
+            output = _render_validated_text(report).encode('utf-8')
         else:
-            output = encode_report(report)
+            output = _encode_validated_report(report)
     except (ValueError, TypeError, RecursionError, OverflowError):
         return report_error('Seleção de documentos inválida.', 2)
     # O documento de diagnóstico completo é útil mesmo quando há falhas.
     # Código 0 significa todos coerentes; escrita falhada prevalece (1).
     written = write_output(output)
-    return written or result_code(report)
+    return written or _result_code_validated(report)
 
 
 if __name__ == '__main__':
