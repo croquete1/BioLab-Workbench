@@ -107,12 +107,46 @@ def verify_central_directory(payload, infos, directory_start):
         raise ValueError('Limite do índice central incoerente.')
 
 
+def preflight_index(payload, names):
+    """Limitar o índice aos membros fixos antes de ZipFile materializar entradas."""
+    end_start = len(payload) - END_RECORD.size
+    expected_size = sum(CENTRAL_HEADER.size + len(name) for name in names)
+    if end_start < expected_size:
+        raise ValueError('Índice central ou registo final truncado.')
+    (signature, disk, directory_disk, disk_entries, total_entries,
+     directory_size, directory_offset, comment_length) = END_RECORD.unpack_from(
+        payload, end_start)
+    if (signature != b'PK\x05\x06' or disk != 0 or directory_disk != 0
+            or disk_entries != len(names) or total_entries != len(names)
+            or directory_size != expected_size
+            or directory_offset + directory_size != end_start or comment_length != 0):
+        raise ValueError('Dimensões do índice central incoerentes.')
+    offset = directory_offset
+    for name in names:
+        encoded = name.encode('ascii')
+        header = CENTRAL_HEADER.unpack_from(payload, offset)
+        start = offset + CENTRAL_HEADER.size
+        # A contagem EOCD é declarativa: conferir os registos reais, sem
+        # permitir campos variáveis que façam o leitor percorrer outro índice.
+        if (header[0] != b'PK\x01\x02' or header[13] != len(encoded)
+                or header[14] != 0 or header[15] != 0
+                or payload[start:start + len(encoded)] != encoded):
+            raise ValueError('Sequência de membros do índice incoerente.')
+        offset = start + len(encoded)
+    if offset != end_start:
+        raise ValueError('Extensão real do índice incoerente.')
+    return directory_offset
+
+
 def _verified_ranges(payload, kind):
     """Devolver os limites físicos apenas após todos os controlos de integridade."""
     if len(payload) > MAX_PACKAGE_BYTES or kind not in MEMBERS:
         raise ValueError('Pacote demasiado extenso ou formato não suportado.')
     try:
+        directory_start = preflight_index(payload, MEMBERS[kind])
         with ZipFile(BytesIO(payload)) as archive:
+            if archive.start_dir != directory_start:
+                raise ValueError('Posição do índice divergente do preflight.')
             infos = archive.infolist()
             # A ordem e os nomes são fixos nos produtores. A comparação integral
             # rejeita duplicados, diretórios e membros que não pertencem ao formato.
