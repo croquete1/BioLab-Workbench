@@ -19,7 +19,7 @@ PATTERNS = {
     'metadata': 'e2e_metadata.py',
 }
 # Pisos unitários: #321 (49827266549) e regressões #323 (49827001647),
-# 658 IDs em 59 módulos; últimas regressões aprovadas no CI 49882174286.
+# 659 IDs em 59 módulos; últimas regressões aprovadas no CI 49889489008.
 # Crescimento livre; reduções ou movimentos deliberados exigem revisão.
 MIN_MODULE_TESTS = {
     'unit': {
@@ -76,7 +76,7 @@ MIN_MODULE_TESTS = {
         'test_queue_verify': 6,
         'test_report_audit': 11,
         'test_report_audit_view': 5,
-        'test_roadmap': 37,
+        'test_roadmap': 38,
         'test_storage_inventory': 10,
         'test_telemetry_comparison_verify': 3,
         'test_upstreams': 45,

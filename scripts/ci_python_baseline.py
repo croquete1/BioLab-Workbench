@@ -5,7 +5,8 @@ aprovada nas seis configurações de #330 (654 IDs). A regressão de
 fontes do auditor #348 passou nas seis configurações de 49866232417.
 A regressão de matriz Rust #352 passou nas seis configurações de
 49867814313. As duas regressões da comparação de hardware e auditor v5
-passaram nas seis configurações de #354 (49882174286). Total: 658 IDs.
+passaram nas seis configurações de #354 (49882174286). A regressão de
+Git offline passou nas seis configurações de #358 (49889489008). Total: 659 IDs.
 Integração preservada nos dois SO, conforme #298 (49786865915).
 Alterações deliberadas da referência exigem revisão explícita.
 """
@@ -558,6 +559,7 @@ REQUIRED_TESTS = {
         'test_roadmap.GitEvidenceTests.test_non_commit_object_rejected',
         'test_roadmap.GitEvidenceTests.test_nonexistent_commit_rejected',
         'test_roadmap.GitEvidenceTests.test_parent_repository_discovery_rejected',
+        'test_roadmap.GitEvidenceTests.test_partial_shallow_clone_does_not_fetch_missing_evidence',
         'test_roadmap.GitEvidenceTests.test_repeated_evidence_checks_only_cache_success_for_fixed_tip',
         'test_roadmap.GitEvidenceTests.test_replace_ref_cannot_authorize_unmerged_commit',
         'test_roadmap.GitEvidenceTests.test_unmerged_commit_rejected',
