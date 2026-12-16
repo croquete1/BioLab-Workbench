@@ -145,7 +145,7 @@ def validate_case(case, spec, samples):
     return workload, measured
 
 
-def validate_report(report):
+def _validate_report_header(report):
     fields(report, REPORT_FIELDS)
     integer(report['schema_version'], 1, 1)
     require(type(report['suite']) is str and report['suite'] in SUITES)
@@ -156,6 +156,11 @@ def validate_report(report):
     fields(environment, ENV_FIELDS)
     for value in environment.values():
         require(type(value) is str and 0 < len(value) <= 128 and value.isprintable())
+    require(type(report['cases']) is list)
+
+
+def validate_report(report):
+    _validate_report_header(report)
     specs = tuple(plan_for(report['suite']))
     cases = report['cases']
     require(type(cases) is list and len(cases) == len(specs))
@@ -176,15 +181,19 @@ def run_suite(revision, samples, suite_id=SUITE):
     # Detetar deriva nas dimensões antes de medir. A leitura limitada usa
     # LIMIT/FRAGMENT internamente, não basta passar a dimensão ao produtor.
     require(reader.LIMIT == INPUT_LIMIT and reader.FRAGMENT == INPUT_FRAGMENT)
+    # A matriz e os resultados pertencem exclusivamente a esta invocação.
+    # Cada produtor fixo devolve um caso novo, validado antes do seguinte.
+    specs = tuple(plan_for(suite_id))
     cases = []
-    for spec in plan_for(suite_id):
+    for spec in specs:
         name, runner, args, *_ = spec
         case = {'benchmark': name, 'result': runner(*args, samples=samples)}
         validate_case(case, spec, samples)
         cases.append(case)
     report = {'schema_version': 1, 'suite': suite_id, 'revision_declared': revision,
               'samples': samples, 'environment': environment(), 'cases': cases}
-    validate_report(report)
+    _validate_report_header(report)
+    require(len(cases) == len(specs))
     return report
 
 

@@ -51,7 +51,10 @@ def run_session(revision, samples, suite_id, *, include_nvidia=False, include_te
         telemetry_after = nvidia_telemetry.validate_report(nvidia_telemetry.capture())
         data['schema_version'] = 2
         data['telemetry'] = {'before': telemetry_before, 'after': telemetry_after}
-    return benchmark_evidence.validate_evidence(data)
+    # Envelope construído aqui; matriz já conferida antes da segunda observação.
+    # Manter a validação integral do contexto, incluindo a telemetria opcional.
+    benchmark_evidence._validate_context(data, data['schema_version'])
+    return data
 
 
 def main():

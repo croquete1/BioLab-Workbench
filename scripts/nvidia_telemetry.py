@@ -208,6 +208,11 @@ def compare_reports(previous, current):
     """Comparação marginal, sem associar registos ou inferir causalidade."""
     validate_report(previous)
     validate_report(current)
+    return _compare_validated_reports(previous, current)
+
+
+def _compare_validated_reports(previous, current):
+    """Consumir apenas relatórios já conferidos neste percurso."""
     metrics = {}
     for key in METRICS:
         old, new = metric_projection(previous, key), metric_projection(current, key)
@@ -228,6 +233,13 @@ def compare_reports(previous, current):
             'previous': {key: previous[key] for key in ('status', 'received_records')},
             'current': {key: current[key] for key in ('status', 'received_records')},
             'metrics': metrics}
+
+
+def read_comparison(previous_path, current_path):
+    """Conferir cada relatório uma vez, antes de abrir o seguinte."""
+    previous = decode_report(read_regular_file(previous_path, MAX_OUTPUT))
+    current = decode_report(read_regular_file(current_path, MAX_OUTPUT))
+    return _compare_validated_reports(previous, current)
 
 
 def validate_comparison(data):
@@ -331,9 +343,7 @@ def main():
         if args.command == 'capture':
             output = encode_report(capture())
         elif args.command == 'compare':
-            previous = decode_report(read_regular_file(args.previous, MAX_OUTPUT))
-            current = decode_report(read_regular_file(args.current, MAX_OUTPUT))
-            output = encode_comparison(compare_reports(previous, current))
+            output = encode_comparison(read_comparison(args.previous, args.current))
         elif args.command == 'verify-comparison':
             decode_comparison(read_regular_file(args.input, MAX_COMPARISON))
             output = ('Comparação marginal declarada coerente; origem, identidade, '

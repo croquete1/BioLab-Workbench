@@ -1,8 +1,8 @@
-"""Identidades Python observadas no CI #304 (49795218717) e #306 (49795785279).
+"""Referência Python derivada dos CI #319 (49816611632) e #321 (49817098548).
 
-632 identidades unitárias observadas nas seis configurações de #304;
-duas regressões de #306 também observadas nas seis configurações da candidata
-anterior. A união de 634 identidades exige prova no SHA reconciliado.
+649 e 646 identidades unitárias únicas, respetivamente, observadas nas seis
+configurações de cada candidata. União de 651 IDs; todos os 640 anteriores
+preservados. A candidata reconciliada exige prova da execução conjunta.
 Integração preservada nos dois SO, conforme #298 (49786865915).
 Alterações deliberadas da referência exigem revisão explícita.
 """
@@ -48,6 +48,8 @@ REQUIRED_TESTS = {
         'test_benchmark_evidence.BenchmarkEvidenceTests.test_compare_sessions_and_unknowns',
         'test_benchmark_evidence.BenchmarkEvidenceTests.test_invalid_evidence_and_pairs',
         'test_benchmark_evidence.BenchmarkEvidenceTests.test_inventory_and_summary_produce_same_evidence',
+        'test_benchmark_evidence.BenchmarkEvidenceTests.test_observation_comparison_preserves_projection_and_validation_counts',
+        'test_benchmark_evidence.BenchmarkEvidenceTests.test_public_observation_comparisons_reject_invalid_contracts',
         'test_benchmark_evidence.BenchmarkEvidenceTests.test_real_benchmark_suite_to_evidence_and_text',
         'test_benchmark_evidence.BenchmarkEvidenceTests.test_real_cli_roundtrip_and_error_precedence',
         'test_benchmark_evidence.BenchmarkEvidenceTests.test_text_unknown_ratios_and_missing_nvidia',
@@ -67,12 +69,15 @@ REQUIRED_TESTS = {
         'test_benchmark_session.BenchmarkSessionTests.test_invalid_selection_before_any_capture',
         'test_benchmark_session.BenchmarkSessionTests.test_order_projection_and_optional_nvidia',
         'test_benchmark_session.BenchmarkSessionTests.test_real_v2_suite_with_fictitious_observations',
+        'test_benchmark_session.BenchmarkSessionTests.test_session_validates_matrix_once_before_second_observation',
         'test_benchmark_suite.BenchmarkSuiteTests.test_compare_cli_transport_and_invalid_data',
         'test_benchmark_suite.BenchmarkSuiteTests.test_compare_individual_measurements_and_environment',
         'test_benchmark_suite.BenchmarkSuiteTests.test_full_real_suite_cli_roundtrip',
         'test_benchmark_suite.BenchmarkSuiteTests.test_invalid_or_noncomparable_reports',
         'test_benchmark_suite.BenchmarkSuiteTests.test_matrix_stays_fixed_and_reader_drift_fails_before_measurement',
         'test_benchmark_suite.BenchmarkSuiteTests.test_metric_precision_and_workload_bounds',
+        'test_benchmark_suite.BenchmarkSuiteTests.test_production_rejects_bad_case_before_next_and_bad_environment',
+        'test_benchmark_suite.BenchmarkSuiteTests.test_production_validates_each_case_once_and_preserves_output',
         'test_benchmark_suite.BenchmarkSuiteTests.test_real_minimum_cases_match_contract',
         'test_benchmark_suite.BenchmarkSuiteTests.test_run_fixed_matrix_and_no_partial_result',
         'test_benchmark_suite.BenchmarkSuiteTests.test_v2_fixed_matrix_and_compatibility',
@@ -98,6 +103,11 @@ REQUIRED_TESTS = {
         'test_browser_support.BrowserDirectoryTests.test_context_manager_retries_all_supported_transient_errors',
         'test_browser_support.BrowserDirectoryTests.test_deadline_bounds_last_sleep_and_propagates_error',
         'test_browser_support.BrowserDirectoryTests.test_unexpected_error_is_not_retried',
+        'test_ci_protection.CIProtectionTests.test_cli_saved_snapshots_and_failure_codes',
+        'test_ci_protection.CIProtectionTests.test_exact_matrix_and_current_four_check_gap',
+        'test_ci_protection.CIProtectionTests.test_execution_must_match_workflow_repository_and_completed_attempt',
+        'test_ci_protection.CIProtectionTests.test_jobs_must_be_complete_successful_and_match_run_and_head',
+        'test_ci_protection.CIProtectionTests.test_ruleset_protection_and_origin_mutations',
         'test_ci_runner.CIRunnerTests.test_class_skip_cannot_hide_discovered_tests',
         'test_ci_runner.CIRunnerTests.test_coverage_floor_and_growth',
         'test_ci_runner.CIRunnerTests.test_duplicate_discovery_rejected_before_execution',
@@ -292,9 +302,11 @@ REQUIRED_TESTS = {
         'test_hardware_compare.HardwareCompareTests.test_invalid_inputs_rejected_on_either_side',
         'test_hardware_compare.HardwareCompareTests.test_process_direct_module_and_failure',
         'test_hardware_compare.HardwareCompareTests.test_projection_matches_validated_summary_without_device_identity',
+        'test_hardware_compare.HardwareCompareTests.test_saved_comparison_validates_first_before_opening_second',
         'test_hardware_compare.HardwareCompareTests.test_saved_file_failures_and_incomplete_arguments',
         'test_hardware_compare.HardwareCompareTests.test_saved_files_match_envelope_without_reading_stdin',
         'test_hardware_compare.HardwareCompareTests.test_saved_input_limit_and_invalid_documents',
+        'test_hardware_compare.HardwareCompareTests.test_sequential_files_preserve_formats_limits_and_projection_order',
         'test_hardware_compare.HardwareCompareTests.test_summary_comparison_matches_all_formats_and_transports',
         'test_hardware_compare.HardwareCompareTests.test_summary_comparison_rejects_mixed_modes_and_mutations_on_both_sides',
         'test_hardware_compare.HardwareCompareTests.test_summary_process_accepts_produced_files_without_raw_inventory',
@@ -433,6 +445,7 @@ REQUIRED_TESTS = {
         'test_nvidia_summary.NvidiaSummaryTests.test_projection_is_order_independent_and_has_no_identities',
         'test_nvidia_telemetry.TelemetryTests.test_closed_report_mutations',
         'test_nvidia_telemetry.TelemetryTests.test_comparison_cli_no_probe_and_error_precedence',
+        'test_nvidia_telemetry.TelemetryTests.test_comparison_cli_validates_each_input_once_and_preserves_output',
         'test_nvidia_telemetry.TelemetryTests.test_comparison_maximum_disjoint_distributions_and_size',
         'test_nvidia_telemetry.TelemetryTests.test_comparison_preserves_multiplicity_and_unknowns',
         'test_nvidia_telemetry.TelemetryTests.test_comparison_unknown_observation_versus_zero_known_records',
@@ -440,6 +453,7 @@ REQUIRED_TESTS = {
         'test_nvidia_telemetry.TelemetryTests.test_fixed_capture_and_failure_states',
         'test_nvidia_telemetry.TelemetryTests.test_offline_cli_and_capture_output_without_probe',
         'test_nvidia_telemetry.TelemetryTests.test_order_and_multiplicity',
+        'test_nvidia_telemetry.TelemetryTests.test_read_comparison_stops_at_first_invalid_or_missing_input',
         'test_nvidia_telemetry.TelemetryTests.test_transport_limits_and_duplicate_rejection',
         'test_nvidia_telemetry.TelemetryTests.test_unknown_zero_and_empty_are_distinct',
         'test_package_verify.PackageVerifyTests.test_accepts_both_real_packages_and_rejects_wrong_kind',
@@ -534,6 +548,7 @@ REQUIRED_TESTS = {
         'test_roadmap.GitEvidenceTests.test_non_commit_object_rejected',
         'test_roadmap.GitEvidenceTests.test_nonexistent_commit_rejected',
         'test_roadmap.GitEvidenceTests.test_parent_repository_discovery_rejected',
+        'test_roadmap.GitEvidenceTests.test_repeated_evidence_checks_only_cache_success_for_fixed_tip',
         'test_roadmap.GitEvidenceTests.test_replace_ref_cannot_authorize_unmerged_commit',
         'test_roadmap.GitEvidenceTests.test_unmerged_commit_rejected',
         'test_roadmap.RoadmapTests.test_closed_without_evidence_rejected',
@@ -557,6 +572,8 @@ REQUIRED_TESTS = {
         'test_roadmap.RoadmapTests.test_progress_with_synthetic_evidence',
         'test_roadmap.RoadmapTests.test_raw_html_block_rejected_before_evidence_verification',
         'test_roadmap.RoadmapTests.test_repository_structure',
+        'test_roadmap.RoadmapTests.test_summary_empty_and_multiple_closed_phases',
+        'test_roadmap.RoadmapTests.test_summary_requires_exact_counts_and_closed_phases',
         'test_roadmap.RoadmapTests.test_valid_document_verifies_all_evidence_in_order',
         'test_roadmap.RoadmapTests.test_wrong_phase_rejected',
         'test_storage_inventory.StorageInventoryTests.test_cli_storage_contract',

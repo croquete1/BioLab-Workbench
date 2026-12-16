@@ -16,8 +16,8 @@ PATTERNS = {
     'keyboard': 'e2e_keyboard.py',
     'metadata': 'e2e_metadata.py',
 }
-# Pisos unitários observados no CI #304 (49795218717): seis ambientes
-# com os mesmos 632 IDs; provas de integração Windows/Linux preservadas.
+# Pisos unitários: união de #319 (49816611632) e #321 (49817098548),
+# 651 IDs em 59 módulos; execução conjunta exigida no SHA reconciliado.
 # Crescimento livre; reduções ou movimentos deliberados exigem revisão.
 MIN_MODULE_TESTS = {
     'unit': {
@@ -27,18 +27,19 @@ MIN_MODULE_TESTS = {
         'test_a2_verify': 8,
         'test_adapter_report': 11,
         'test_benchmark_a2_export': 3,
-        'test_benchmark_evidence': 6,
+        'test_benchmark_evidence': 8,
         'test_benchmark_exchange_log': 3,
         'test_benchmark_input': 3,
         'test_benchmark_queue_compare': 3,
         'test_benchmark_queue_validation': 2,
-        'test_benchmark_session': 5,
-        'test_benchmark_suite': 9,
+        'test_benchmark_session': 6,
+        'test_benchmark_suite': 11,
         'test_benchmark_telemetry_context': 5,
         'test_benchmark_validation_paths': 5,
         'test_bounded_reader_views': 6,
         'test_browser_support': 6,
-        'test_ci_runner': 28,
+        'test_ci_protection': 5,
+        'test_ci_runner': 30,
         'test_ci_rust': 14,
         'test_ci_rust_versions': 5,
         'test_cli_exit': 14,
@@ -52,7 +53,7 @@ MIN_MODULE_TESTS = {
         'test_evidence_compare_once': 5,
         'test_exchange_log_pack': 10,
         'test_graphics_inventory': 31,
-        'test_hardware_compare': 17,
+        'test_hardware_compare': 19,
         'test_hardware_inventory': 37,
         'test_hardware_summary': 28,
         'test_json_object_contract': 6,
@@ -62,7 +63,7 @@ MIN_MODULE_TESTS = {
         'test_metadata_verify': 5,
         'test_nvidia_inventory': 16,
         'test_nvidia_summary': 6,
-        'test_nvidia_telemetry': 11,
+        'test_nvidia_telemetry': 13,
         'test_package_verify': 12,
         'test_panel_contract': 6,
         'test_panel_primitives': 4,
@@ -73,7 +74,7 @@ MIN_MODULE_TESTS = {
         'test_queue_verify': 6,
         'test_report_audit': 9,
         'test_report_audit_view': 5,
-        'test_roadmap': 34,
+        'test_roadmap': 37,
         'test_storage_inventory': 10,
         'test_telemetry_comparison_verify': 3,
         'test_upstreams': 45,

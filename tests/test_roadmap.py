@@ -23,9 +23,56 @@ class RoadmapTests(unittest.TestCase):
         text = (Path(__file__).resolve().parents[1] / 'docs/ROADMAP.md').read_text(encoding='utf-8')
         root = Path(__file__).resolve().parents[1]
         # O teste estrutural usa HEAD; a CLI no CI verifica origin/main.
-        closed, total = validate(text, git_evidence_verifier(root, 'HEAD'))
+        closed, total = validate(text, git_evidence_verifier(root, 'HEAD'),
+                                 require_summary=True)
         self.assertEqual(total, 47)
         self.assertIn(closed, range(total + 1))
+
+    def test_summary_requires_exact_counts_and_closed_phases(self):
+        evidence = 'Evidência: https://github.com/croquete1/BioLab-Workbench/commit/' + 'a' * 40
+        text = self.text
+        for index in range(1, 4):
+            text = text.replace(f'[ ] F00.{index} Critério', f'[x] F00.{index} Critério ' + evidence)
+        text = text.replace('[ ] F13.8 Critério', '[x] F13.8 Critério ' + evidence)
+        summary = 'Estado desta checklist: **4/47 critérios encerrados; 1/14 fases encerradas (F00)**.'
+        seen = []
+        self.assertEqual(validate(summary + '\n\n' + text, seen.append, require_summary=True),
+                         (4, 47))
+        self.assertEqual(seen, ['a' * 40] * 4)
+        for changed in (
+            summary.replace('4/47', '3/47'),
+            summary.replace('4/47', '4/39'),
+            summary.replace('1/14', '2/14'),
+            summary.replace('1/14', '1/13'),
+            summary.replace('(F00)', '(F13)'),
+            summary.replace('(F00)', '(F00, F13)'),
+            summary + ' texto posterior',
+            ' ' + summary,
+            summary + '\n' + summary,
+            '',
+        ):
+            with self.subTest(changed=changed):
+                seen = []
+                with self.assertRaisesRegex(ValueError, 'Resumo de progresso'):
+                    validate(changed + '\n\n' + text, seen.append, require_summary=True)
+                self.assertEqual(seen, [])
+        with self.assertRaisesRegex(ValueError, 'Resumo de progresso'):
+            validate(text + '\n' + summary, require_summary=True)
+        with self.assertRaisesRegex(ValueError, 'Resumo de progresso'):
+            validate(summary.replace('4/47', '3/47') + '\n' + text)
+
+    def test_summary_empty_and_multiple_closed_phases(self):
+        summary = 'Estado desta checklist: **0/47 critérios encerrados; 0/14 fases encerradas (nenhuma)**.'
+        self.assertEqual(validate(summary + '\n' + self.text, require_summary=True), (0, 47))
+        evidence = 'Evidência: https://github.com/croquete1/BioLab-Workbench/commit/' + 'a' * 40
+        text = self.text
+        for phase in ('F00', 'F13'):
+            for index in range(1, 9 if phase == 'F13' else 4):
+                text = text.replace(f'[ ] {phase}.{index} Critério',
+                                    f'[x] {phase}.{index} Critério ' + evidence)
+        summary = 'Estado desta checklist: **11/47 critérios encerrados; 2/14 fases encerradas (F00, F13)**.'
+        self.assertEqual(validate(summary + '\n' + text, lambda sha: None, require_summary=True),
+                         (11, 47))
 
     def test_non_markdown_line_separators_rejected(self):
         for separator in ('\x0b', '\x0c', '\x1c', '\x1d', '\x1e', '\x85', '\u2028', '\u2029'):
@@ -261,6 +308,21 @@ class GitEvidenceTests(unittest.TestCase):
     def test_existing_main_commit_accepted(self):
         self.assertEqual(validate(self.roadmap(self.main_sha),
                                   git_evidence_verifier(self.root)), (1, 47))
+
+    def test_repeated_evidence_checks_only_cache_success_for_fixed_tip(self):
+        verifier = git_evidence_verifier(self.root)
+        with patch('scripts.check_roadmap.subprocess.run', wraps=subprocess.run) as run:
+            verifier(self.main_sha)
+            verifier(self.main_sha)
+            self.assertEqual(run.call_count, 2)
+            for _ in range(2):
+                with self.assertRaises(ValueError):
+                    verifier(self.unmerged_sha)
+            self.assertEqual(run.call_count, 6)
+        self.git('update-ref', 'refs/remotes/origin/main', self.unmerged_sha)
+        with self.assertRaises(ValueError):
+            verifier(self.unmerged_sha)
+        git_evidence_verifier(self.root)(self.unmerged_sha)
 
     def test_nonexistent_commit_rejected(self):
         with self.assertRaises(ValueError):
