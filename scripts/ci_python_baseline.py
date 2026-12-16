@@ -13,7 +13,8 @@ Três regressões do verificador de pacote (#364, 49900038509) e uma do
 contexto CI (#366, 49900664040) passaram nas seis configurações Python.
 O diagnóstico guardado (#378) e as três provas do caderno (#380)
 passaram nas seis configurações Python de 49929173986.
-Total: 694 IDs.
+A exportação física do caderno (#382) passou nas seis configurações Python de 49931239542.
+Total: 695 IDs.
 Integração preservada nos dois SO, conforme #298 (49786865915).
 A prova de compilação própria #368 (49914932091) passou nos quatro
 percursos metadata, totalizando 16 identidades obrigatórias nessa suite.
@@ -713,6 +714,7 @@ REQUIRED_TESTS = {
         'test_windows_cpu.WindowsCpuTests.test_stable_observation',
         'test_windows_cpu.WindowsCpuTests.test_success_with_invalid_length_is_rejected_before_copy',
         'test_windows_cpu.WindowsCpuTests.test_successful_shrink_copies_only_returned_bytes',
+        'test_workspace_notebook.WorkspaceNotebookTests.test_browser_exports_actual_local_file',
         'test_workspace_notebook.WorkspaceNotebookTests.test_browser_imports_actual_local_file',
         'test_workspace_notebook.WorkspaceNotebookTests.test_browser_workflow',
         'test_workspace_notebook.WorkspaceNotebookTests.test_offline_page_structure',
