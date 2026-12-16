@@ -17,7 +17,7 @@ PATTERNS = {
     'metadata': 'e2e_metadata.py',
 }
 # Pisos unitários: #321 (49827266549) e regressões #323 (49827001647),
-# 653 IDs em 59 módulos; execução conjunta exigida no SHA reconciliado.
+# 654 IDs em 59 módulos; nova regressão aprovada no CI 49840782927.
 # Crescimento livre; reduções ou movimentos deliberados exigem revisão.
 MIN_MODULE_TESTS = {
     'unit': {
@@ -39,7 +39,7 @@ MIN_MODULE_TESTS = {
         'test_bounded_reader_views': 6,
         'test_browser_support': 6,
         'test_ci_protection': 7,
-        'test_ci_runner': 30,
+        'test_ci_runner': 31,
         'test_ci_rust': 14,
         'test_ci_rust_versions': 5,
         'test_cli_exit': 14,
