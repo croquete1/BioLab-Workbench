@@ -1,8 +1,7 @@
-"""Referência Python derivada de #321 (49827266549) e #323 (49827001647).
+"""Referência Python derivada de #323 (49828952117) e #330 (49840782927).
 
-651 identidades na main; acrescentar duas regressões de passos CI aprovadas
-nas seis configurações de #323. União de 653 IDs; todos os anteriores
-preservados. A candidata reconciliada exige prova da execução conjunta.
+653 identidades anteriores preservadas; nova regressão de descoberta
+aprovada nas seis configurações de #330. Total: 654 IDs.
 Integração preservada nos dois SO, conforme #298 (49786865915).
 Alterações deliberadas da referência exigem revisão explícita.
 """
@@ -128,6 +127,7 @@ REQUIRED_TESTS = {
         'test_ci_runner.CIRunnerTests.test_normal_error_and_failed_subtest_remain_failures',
         'test_ci_runner.CIRunnerTests.test_partial_module_reduction_is_rejected_before_execution',
         'test_ci_runner.CIRunnerTests.test_replacing_one_test_in_same_module_is_rejected_before_execution',
+        'test_ci_runner.CIRunnerTests.test_real_discovery_error_prevents_any_test_execution',
         'test_ci_runner.CIRunnerTests.test_required_id_baseline_preserves_module_floors_and_skips',
         'test_ci_runner.CIRunnerTests.test_required_ids_allow_growth_and_authorized_skip',
         'test_ci_runner.CIRunnerTests.test_skip_requires_exact_identity_and_reason',
