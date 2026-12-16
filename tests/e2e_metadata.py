@@ -223,6 +223,26 @@ class MetadataEndToEndTests(unittest.TestCase):
             with ZipFile(BytesIO(outputs['zip'])) as archive:
                 self.assertEqual(archive.read('relatorio.json'), outputs['json'])
                 self.assertEqual(archive.read('relatorio.html'), outputs['html'])
+            # A saída real de describe-queue excede 1 MiB: a extensão v4
+            # usa o limite próprio da fila e não o do pacote A2.
+            summary_path = root / 'resumo.json'
+            summary_path.write_bytes(summary.stdout)
+            audit_command = [sys.executable, '-m', 'scripts.report_audit',
+                             '--item', 'queue-snapshot', str(path),
+                             '--item', 'queue-summary', str(summary_path),
+                             '--item', 'a2-zip', str(saved)]
+            audited = run(audit_command, b'')
+            self.assertEqual(audited.returncode, 0, audited.stderr)
+            self.assertEqual(audited.stderr, b'')
+            from scripts import report_audit_contract
+            report = report_audit_contract.decode_report(audited.stdout)
+            self.assertEqual(report['schema_version'], 4)
+            self.assertEqual(report['counts'], {'coherent': 3, 'invalid': 0, 'unreadable': 0})
+            self.assertEqual([row['kind'] for row in report['items']],
+                             ['queue-snapshot', 'queue-summary', 'a2-zip'])
+            for private in (b'q-0000000000', b'a' * 64, b'fila.json', b'resumo.json'):
+                self.assertNotIn(private, audited.stdout)
+            self.assertEqual(path.read_bytes(), produced.stdout)
             # Um produtor inválido não gera entrada aproveitável.
             failed = run([str(CORE), 'describe-queue', '1'], b'biolab-queue\t1\n1\ta\tx\trunning\t0\n')
             self.assertEqual(failed.returncode, 2)
@@ -231,6 +251,14 @@ class MetadataEndToEndTests(unittest.TestCase):
             rejected = run(command + ['--format', 'zip'], envelope)
             self.assertEqual(rejected.returncode, 2)
             self.assertEqual(rejected.stdout, b'')
+            audited = run(audit_command, b'')
+            self.assertEqual(audited.returncode, 2, audited.stderr)
+            self.assertEqual(audited.stderr, b'')
+            report = report_audit_contract.decode_report(audited.stdout)
+            self.assertEqual(report['schema_version'], 4)
+            self.assertEqual([row['state'] for row in report['items']],
+                             ['invalid', 'coherent', 'coherent'])
+            self.assertEqual(report['counts'], {'coherent': 2, 'invalid': 1, 'unreadable': 0})
 
     def test_real_queue_comparison_and_package_match_standalone_projection(self):
         from scripts import queue_summary

@@ -2,6 +2,13 @@
 
 2026-12-09 — BioLab Workbench.
 
+## Atualização de continuidade — 2026-12-16
+
+- Main de base `8031e14c38bcaefeb31e1d9fc3c302e9b35d4cfe` (#348): CI pré-merge [49866232417](https://github.com/croquete1/BioLab-Workbench/actions/runs/49866232417) 8/8; pós-merge [49867004496](https://github.com/croquete1/BioLab-Workbench/actions/runs/49867004496) ainda por confirmar no momento desta edição.
+- #346 integrado em `78fcf121f3d6177f87f040b1ea5e8969caaa60da`; [CI pós-merge 49865619138](https://github.com/croquete1/BioLab-Workbench/actions/runs/49865619138) 8/8 PASS. #345 encerrada com evidência. #348 estende a conferência para 20 tipos e diagnósticos v1–v4, sem execução.
+- P0 #218 reconciliada com esta base em `7c44b9f5d8ed15d6650020e8533aa0b4912234b9`; nove blobs reservados preservados, revisão independente e novo CI exato necessários. #318 exige correção administrativa dos quatro contextos em falta; não contornar proteção.
+- #349 reforça a referência de 655 testes e a prova real de integração do auditor, sem alterar workflows. Critérios 3/47, fases 1/14, sem novos fechos. Próximo passo: prova pós-merge do #348, CI desta candidata e revisão aplicável da P0. Não antecipar ciência.
+
 ## Estado da entrega e referência da main
 - Referência validada na preparação desta prova: `a7c13a60f49281638143d3528fa9529e1bb190ae` (#78), [CI pós-merge 48294300821](https://github.com/croquete1/BioLab-Workbench/actions/runs/48294300821) 4/4 PASS. A base de edição inclui #77 (`13475a3283b3cd7cab6aa194a6b925514b22b5d3`), CI pré-merge 4/4 PASS; a confirmação pós-merge é gate obrigatório desta candidata.
 - **Estado da checklist desta revisão: 3/47 critérios e 1/14 fases (F00).** A #12 foi integrada e o CI pós-merge passou; ver evidências abaixo.
