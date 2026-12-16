@@ -9,7 +9,7 @@ import traceback
 import unittest
 
 from .ci_python_baseline import REQUIRED_TESTS
-from .cli_exit import exit_cli
+from .cli_exit import exit_cli, write_complete
 
 ROOT = Path(__file__).resolve().parents[1]
 PATTERNS = {
@@ -212,7 +212,9 @@ def finish(code, *, stream, summary, suite_name, discovered, registered,
         code = 1
     if summary is not None:
         try:
-            with summary.open('a', encoding='utf-8', newline='\n') as output:
+            # Append binário sem buffer: confirmar bytes e não repetir a escrita
+            # curta durante o encerramento de um buffer textual/binário.
+            with summary.open('ab', buffering=0) as output:
                 payload = (f'### CI Python — {suite_name}\n\n'
                              '| Estado | Descobertos | Registados | Skips | '
                              'Skips não autorizados | Falhas esperadas | Tempo |\n'
@@ -220,9 +222,7 @@ def finish(code, *, stream, summary, suite_name, discovered, registered,
                              f'| {"PASS" if code == 0 else "FAIL"} | {discovered} | '
                              f'{registered} | {skipped} | {unexpected} | '
                              f'{expected_failures} | {time.monotonic() - started_at:.3f} s |\n\n')
-                if output.write(payload) != len(payload):
-                    raise OSError('Escrita incompleta do resumo.')
-                output.flush()
+                write_complete(output, payload.encode('utf-8'))
         except (OSError, ValueError):
             print('CI: falha ao publicar resumo.', file=stream)
             stream.flush()

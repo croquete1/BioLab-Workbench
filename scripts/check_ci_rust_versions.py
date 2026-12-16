@@ -6,6 +6,8 @@ import subprocess
 import sys
 import tomllib
 
+from .cli_exit import exit_cli, report_error, write_complete
+
 ROOT = Path(__file__).resolve().parents[1]
 VERSION = re.compile(r'(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)')
 
@@ -30,6 +32,11 @@ def check_versions(current, intermediate, minimum, *, root=ROOT, run=subprocess.
         raise ValueError('Toolchain mínima diferente de Cargo.toml.')
     if channel != current:
         raise ValueError('Toolchain principal diferente de rust-toolchain.toml.')
+    # Confirmar os bytes reais, evitando que TextIOWrapper esconda uma escrita curta.
+    stream = sys.stdout
+    if stream is None:
+        raise OSError('Saída do preflight indisponível.')
+    binary = getattr(stream, 'buffer', None)
     for version in versions:
         for program in ('rustc', 'cargo'):
             result = run([program, '+' + version, '--version'], cwd=root,
@@ -38,7 +45,11 @@ def check_versions(current, intermediate, minimum, *, root=ROOT, run=subprocess.
             expected = rf'{program} {re.escape(version)}(?: \([^\r\n()]+\))?'
             if not re.fullmatch(expected, line):
                 raise ValueError(f'Versão efetiva inesperada: {program} +{version}.')
-            print(line, flush=True)
+            payload = line + '\n'
+            if binary is None:
+                write_complete(stream, payload)
+            else:
+                write_complete(binary, payload.encode('utf-8'))
 
 
 def main(argv=None):
@@ -50,10 +61,9 @@ def main(argv=None):
     try:
         check_versions(args.current, args.intermediate, args.minimum)
     except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError) as error:
-        print(f'CI Rust: {error}', file=sys.stderr)
-        return 1
+        return report_error(f'CI Rust: {error}', 1)
     return 0
 
 
 if __name__ == '__main__':
-    sys.exit(main())
+    exit_cli(main())
