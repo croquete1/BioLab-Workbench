@@ -16,8 +16,8 @@ PATTERNS = {
     'keyboard': 'e2e_keyboard.py',
     'metadata': 'e2e_metadata.py',
 }
-# Pisos unitários observados no CI #302 (49794668769): seis ambientes
-# com os mesmos 627 IDs; provas de integração Windows/Linux preservadas.
+# Pisos unitários observados no CI #304 (49795218717): seis ambientes
+# com os mesmos 632 IDs; provas de integração Windows/Linux preservadas.
 # Crescimento livre; reduções ou movimentos deliberados exigem revisão.
 MIN_MODULE_TESTS = {
     'unit': {
@@ -40,6 +40,7 @@ MIN_MODULE_TESTS = {
         'test_browser_support': 6,
         'test_ci_runner': 28,
         'test_ci_rust': 14,
+        'test_ci_rust_versions': 5,
         'test_cli_exit': 14,
         'test_cli_input': 8,
         'test_cli_output': 11,

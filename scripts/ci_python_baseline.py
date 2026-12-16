@@ -1,8 +1,9 @@
-"""Identidades Python observadas no CI #302 (49794668769).
+"""Identidades Python observadas no CI #304 (49795218717) e #306 (49795785279).
 
-627 identidades unitárias observadas nas seis configurações; duas novas
-regressões desta candidata exigidas explicitamente. Integração preservada
-nos dois SO, conforme referência anterior #298 (49786865915).
+632 identidades unitárias observadas nas seis configurações de #304;
+duas regressões de #306 também observadas nas seis configurações da candidata
+anterior. A união de 634 identidades exige prova no SHA reconciliado.
+Integração preservada nos dois SO, conforme #298 (49786865915).
 Alterações deliberadas da referência exigem revisão explícita.
 """
 
@@ -141,6 +142,11 @@ REQUIRED_TESTS = {
         'test_ci_rust.RustCITests.test_success_identity_baselines_and_platform_differences',
         'test_ci_rust.RustCITests.test_unexpected_terminal_and_conflicting_ignore',
         'test_ci_rust.RustCITests.test_unsupported_platform_never_runs_cargo',
+        'test_ci_rust_versions.RustVersionTests.test_command_error_and_timeout_are_not_success',
+        'test_ci_rust_versions.RustVersionTests.test_exact_six_commands',
+        'test_ci_rust_versions.RustVersionTests.test_invalid_configuration_prevents_commands',
+        'test_ci_rust_versions.RustVersionTests.test_manifest_exact_patch_and_migration',
+        'test_ci_rust_versions.RustVersionTests.test_wrong_version_or_prerelease_in_either_program',
         'test_cli_exit.CliExitTests.test_closed_output_and_diagnostic_streams_are_transport_failures',
         'test_cli_exit.CliExitTests.test_file_modes_do_not_require_stdin',
         'test_cli_exit.CliExitTests.test_input_transport_failure_is_distinct_from_invalid_data',
