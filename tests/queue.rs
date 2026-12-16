@@ -60,9 +60,8 @@ fn relative_queue_stays_bound_to_open_directory() {
     assert_eq!(
         report
             .lines()
-            .filter(|line| line.starts_with(
-                "test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured;"
-            ))
+            .filter(|line| line
+                .starts_with("test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured;"))
             .count(),
         1
     );
