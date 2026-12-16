@@ -262,6 +262,54 @@ class CIProtectionTests(unittest.TestCase):
             with self.subTest(selection=selection), self.assertRaises(ValueError):
                 ci.check_jobs(jobs(), HEAD, RUN, ATTEMPT, expected_versions=selection)
 
+    def test_job_context_branch_and_runner_labels(self):
+        branch = 'fix/fixture'
+        data = jobs()
+        for job in data['jobs']:
+            job['head_branch'] = branch
+            job['labels'] = ['windows-latest' if ' (windows-latest' in job['name']
+                             else 'ubuntu-latest']
+        frozen = copy.deepcopy(data)
+        ci.check_jobs(data, HEAD, RUN, ATTEMPT, expected_branch=branch,
+                      declared_branch=branch, require_runner_labels=True)
+        self.assertEqual(data, frozen)
+        self.assertEqual(ci.check_run(execution(), HEAD, RUN, ATTEMPT,
+                                      expected_branch=branch), 'pull_request')
+        with self.assertRaises(ValueError):
+            ci.check_run(execution(), HEAD, RUN, ATTEMPT, expected_branch='other')
+        for index in range(8):
+            for field, value in (('head_branch', 'other'), ('head_branch', None),
+                                 ('labels', []), ('labels', ['self-hosted']),
+                                 ('labels', ['ubuntu-latest', 'windows-latest']),
+                                 ('labels', None), ('labels', True)):
+                invalid = copy.deepcopy(data)
+                invalid['jobs'][index][field] = value
+                with self.subTest(index=index, field=field, value=value), self.assertRaises(ValueError):
+                    ci.check_jobs(invalid, HEAD, RUN, ATTEMPT, declared_branch=branch)
+            for field in ('head_branch', 'labels'):
+                invalid = copy.deepcopy(data)
+                invalid['jobs'][index].pop(field)
+                with self.assertRaises(ValueError):
+                    ci.check_jobs(invalid, HEAD, RUN, ATTEMPT, expected_branch=branch,
+                                  require_runner_labels=True)
+            invalid = copy.deepcopy(data)
+            label = invalid['jobs'][index]['labels'][0]
+            invalid['jobs'][index]['labels'] = [
+                'ubuntu-latest' if label == 'windows-latest' else 'windows-latest']
+            with self.assertRaises(ValueError):
+                ci.check_jobs(invalid, HEAD, RUN, ATTEMPT)
+        for invalid in ('', ' ', 'a..b', 'a//b', '.hidden', 'a/.b', 'a.lock',
+                        'a.', '-b', 'HEAD', 'a\\b', 'a\n', 'x' * 256, True):
+            with self.subTest(branch=invalid), self.assertRaises(ValueError):
+                ci.check_branch(invalid)
+        for valid in ('main', 'fix/foo-1.2', 'claude/topic_name'):
+            self.assertEqual(ci.check_branch(valid), valid)
+        ci.check_jobs(jobs(), HEAD, RUN, ATTEMPT, declared_branch=branch)
+        with self.assertRaises(ValueError):
+            ci.check_jobs(jobs(), HEAD, RUN, ATTEMPT, expected_branch=branch)
+        with self.assertRaises(ValueError):
+            ci.check_jobs(jobs(), HEAD, RUN, ATTEMPT, require_runner_labels=True)
+
     def test_execution_must_match_workflow_repository_and_completed_attempt(self):
         data = execution()
         frozen = copy.deepcopy(data)
@@ -387,6 +435,36 @@ class CIProtectionTests(unittest.TestCase):
                 self.assertNotIn('private-branch', err)
                 self.assertEqual([call.args[0] for call in read.call_args_list], [rules, run])
             run.write_text(json.dumps(execution()), encoding='utf-8')
+
+            code, out, err = invoke()
+            self.assertEqual((code, err), (0, ''))
+            self.assertIn('Branch declarada: 0/8 jobs conferidos', out)
+            self.assertIn('Rótulos declarados dos runners: 0/8', out)
+            data = jobs()
+            for job in data['jobs']:
+                job['head_branch'] = 'fix/fixture'
+                job['labels'] = ['windows-latest' if ' (windows-latest' in job['name']
+                                 else 'ubuntu-latest']
+            results.write_text(json.dumps(data), encoding='utf-8')
+            code, out, err = invoke(('--branch', 'fix/fixture', '--require-runner-labels'))
+            self.assertEqual((code, err), (0, ''))
+            self.assertIn('Branch declarada: 8/8 jobs conferidos; seleção externa conferida', out)
+            self.assertIn('Rótulos declarados dos runners: 8/8', out)
+            self.assertNotIn('fix/fixture', out)
+            code, out, err = invoke(('--branch', 'private-other'))
+            self.assertEqual((code, out), (2, ''))
+            self.assertNotIn('private-other', err)
+            with patch.object(ci, 'read_snapshot') as read:
+                for selection in (('--branch', 'private branch'),
+                                  ('--branch', 'private-other', '--event', 'push')):
+                    code, out, err = invoke(selection)
+                    self.assertEqual((code, out), (2, ''))
+                    self.assertNotIn('private', err)
+                read.assert_not_called()
+            results.write_text(json.dumps(jobs()), encoding='utf-8')
+            code, out, err = invoke(('--require-runner-labels',))
+            self.assertEqual((code, out), (2, ''))
+            self.assertIn('Rótulos do runner divergentes', err)
 
             missing = ruleset()
             required = missing['rules'][-1]['parameters']['required_status_checks']
