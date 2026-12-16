@@ -109,6 +109,40 @@ class BenchmarkSuiteTests(unittest.TestCase):
             with self.assertRaises(RuntimeError):
                 suite.run_suite(REVISION, 1)
 
+    def test_production_validates_each_case_once_and_preserves_output(self):
+        for suite_id in suite.SUITES:
+            specs = list(suite.plan_for(suite_id))
+
+            def fake(spec):
+                def run(*args, samples):
+                    self.assertEqual(args, spec[2])
+                    return measured(spec, samples)
+                return run
+
+            patched = [(spec[0], fake(spec), *spec[2:]) for spec in specs]
+            expected = report(samples=1, suite_id=suite_id)
+            with (patch.object(suite, 'plan_for', return_value=iter(patched)) as plan,
+                  patch.object(suite, 'environment', return_value=expected['environment']),
+                  patch.object(suite, 'validate_case', wraps=suite.validate_case) as check):
+                actual = suite.run_suite(REVISION, 1, suite_id)
+                plan.assert_called_once_with(suite_id)
+                self.assertEqual(check.call_count, len(specs))
+            self.assertEqual(suite.encode(actual), suite.encode(expected))
+            self.assertEqual(len(suite.validate_report(actual)), len(specs))
+
+    def test_production_rejects_bad_case_before_next_and_bad_environment(self):
+        with patch.object(suite.reader, 'benchmark_case', return_value={}) as run:
+            with self.assertRaises(ValueError):
+                suite.run_suite(REVISION, 1)
+            run.assert_called_once()
+        specs = list(suite.plan())
+        patched = [(spec[0], (lambda *args, samples, spec=spec: measured(spec, samples)),
+                    *spec[2:]) for spec in specs]
+        with (patch.object(suite, 'plan_for', return_value=iter(patched)),
+              patch.object(suite, 'environment', return_value={'private': True})):
+            with self.assertRaises(ValueError):
+                suite.run_suite(REVISION, 1)
+
     def test_compare_individual_measurements_and_environment(self):
         old, new = report(), report(median=50)
         new['environment']['os'] = 'win32'
