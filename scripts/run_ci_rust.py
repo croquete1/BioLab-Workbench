@@ -5,6 +5,7 @@ import re
 import subprocess
 import sys
 
+from . import ci_rust_baseline
 from .ci_rust_baseline import required_successes
 from .cli_exit import exit_cli, write_complete
 
@@ -57,12 +58,76 @@ RESULT = re.compile(r'test result: (ok|FAILED)\. (\d+) passed; (\d+) failed; '
                     r'(\d+) ignored; (\d+) measured; (\d+) filtered out; finished in [\d.]+s')
 
 
+def validate_baseline():
+    """Conferir as referências dos dois SO antes de iniciar Cargo."""
+    def invalid():
+        raise ValueError('Referência de cobertura Rust incoerente.')
+
+    common = ci_rust_baseline.COMMON
+    linux = ci_rust_baseline.LINUX_ONLY
+    windows = ci_rust_baseline.WINDOWS_ONLY
+    if (type(MIN_PASSED) is not dict or not MIN_PASSED
+            or type(WINDOWS_FLOORS) is not dict or type(IGNORED) is not dict
+            or type(common) is not dict or common.keys() != MIN_PASSED.keys()
+            or not WINDOWS_FLOORS.keys() <= MIN_PASSED.keys()
+            or not IGNORED.keys() <= MIN_PASSED.keys()):
+        invalid()
+    for floors in (MIN_PASSED, WINDOWS_FLOORS):
+        if any(type(floor) is not int or floor < 0 for floor in floors.values()):
+            invalid()
+    for table in (common, linux, windows):
+        if (type(table) is not dict or not table.keys() <= common.keys()
+                or any(type(names) is not frozenset
+                       or any(type(name) is not str or not name.strip()
+                              or any(ch.isspace() for ch in name) for name in names)
+                       for names in table.values())):
+            invalid()
+    for target, names in common.items():
+        linux_names = linux.get(target, frozenset())
+        windows_names = windows.get(target, frozenset())
+        if names & (linux_names | windows_names) or linux_names & windows_names:
+            invalid()
+        skips = IGNORED.get(target, {})
+        if (type(skips) is not dict
+                or any(type(name) is not str or not name.strip()
+                       or any(ch.isspace() for ch in name)
+                       or type(reason) is not str or not reason.strip()
+                       for name, reason in skips.items())
+                or skips.keys() & (names | linux_names | windows_names)):
+            invalid()
+    for platform in ('linux', 'win32'):
+        floors = MIN_PASSED | (WINDOWS_FLOORS if platform == 'win32' else {})
+        if {target: len(names) for target, names in required_successes(platform).items()} != floors:
+            invalid()
+
+
+def physical_lines(output):
+    """Percorrer linhas LF/CRLF, sem materializar uma lista de linhas."""
+    start = 0
+    while start < len(output):
+        end = output.find('\n', start, start + MAX_LINE_CHARS + 1)
+        if end == -1:
+            if len(output) - start > MAX_LINE_CHARS:
+                raise LogLimitError('Relatório Cargo acima dos limites de caracteres.')
+            end = len(output)
+        else:
+            end += 1
+        raw = output[start:end]
+        check_log_size(0, raw)
+        body = raw.removesuffix('\r\n') if raw.endswith('\r\n') else raw.removesuffix('\n')
+        if any(ch in body for ch in '\r\v\f\x1c\x1d\x1e\x85\u2028\u2029'):
+            raise ValueError('Separador de linha Rust inválido.')
+        yield body
+        start = end
+
+
 def verify_output(output, platform):
     """Validar relatórios libtest de um único Cargo test, num pipe comum."""
     if platform not in ('linux', 'win32'):
         raise ValueError('Plataforma Rust CI não suportada.')
     if type(output) is not str or len(output) > MAX_LOG_CHARS:
         raise LogLimitError('Relatório Cargo acima dos limites de caracteres.')
+    validate_baseline()
     floors = MIN_PASSED | (WINDOWS_FLOORS if platform == 'win32' else {})
     required = required_successes(platform)
     totals = {}
@@ -70,8 +135,7 @@ def verify_output(output, platform):
     discovered = None
     skips = {}
     successes = set()
-    for raw in output.splitlines(keepends=True):
-        check_log_size(0, raw)
+    for raw in physical_lines(output):
         line = raw.strip()
         match = TARGET.fullmatch(line)
         doc = DOC.fullmatch(line)
@@ -189,6 +253,11 @@ def run_cargo(toolchain=None, *, platform=None, stream=None):
             return 1
         if platform not in ('linux', 'win32'):
             _publish(stream, 'CI Rust: plataforma não suportada.\n')
+            return 1
+        try:
+            validate_baseline()
+        except ValueError:
+            _publish(stream, 'CI Rust: referência de cobertura incoerente; Cargo não iniciado.\n')
             return 1
         command = ['cargo'] + (['+' + toolchain] if toolchain is not None else [])
         command += ['test', '--locked', '--offline', '--color', 'never']
