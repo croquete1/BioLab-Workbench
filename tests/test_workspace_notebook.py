@@ -19,6 +19,7 @@ class NotebookParser(HTMLParser):
         self.labels = []
         self.external = []
         self.result = None
+        self.buffer = None
 
     def handle_starttag(self, tag, attrs):
         attrs = dict(attrs)
@@ -27,17 +28,18 @@ class NotebookParser(HTMLParser):
         if tag == 'label':
             self.labels.append(attrs['for'])
         if tag == 'pre' and attrs.get('id') == 'notebook-test':
-            self.result = []
+            self.buffer = []
         if tag in ('iframe', 'object', 'embed', 'link') or 'src' in attrs:
             self.external.append(tag)
 
     def handle_data(self, data):
-        if self.result is not None:
-            self.result.append(data)
+        if self.buffer is not None:
+            self.buffer.append(data)
 
     def handle_endtag(self, tag):
-        if tag == 'pre' and isinstance(self.result, list):
-            self.result = json.loads(''.join(self.result))
+        if tag == 'pre' and self.buffer is not None:
+            self.result = json.loads(''.join(self.buffer))
+            self.buffer = None
 
 
 PROBE = r"""
@@ -114,6 +116,47 @@ PROBE = r"""
     await load('x'.repeat(131073));
     check('size', $('status').textContent.includes('recusada')
       && $('contagem').textContent === '(1/1)');
+    $('modo-importacao').value = 'append';
+    window.confirm = () => false;
+    await load(saved);
+    check('append-cancel', $('contagem').textContent === '(1/1)');
+    window.confirm = () => true;
+    await load(saved);
+    check('append-remaps-id', $('contagem').textContent === '(2/2)'
+      && $('lista').textContent.includes('Editar 2'));
+    click('Editar 2');
+    $('titulo').value = 'Segundo';
+    $('guardar').click();
+    $('pesquisa').value = 'Segundo';
+    $('pesquisa').dispatchEvent(new Event('input'));
+    $('estado-lote').value = 'revisto';
+    window.confirm = () => false;
+    $('alterar-lote').click();
+    check('bulk-cancel', $('lista').textContent.includes('Em preparação'));
+    window.confirm = () => true;
+    $('alterar-lote').click();
+    check('bulk-visible-only', $('lista').textContent.includes('Revisto')
+      && $('resumo').textContent.includes('Em preparação: 1')
+      && $('resumo').textContent.includes('Revisto (apenas planeamento): 1'));
+    $('titulo').value = 'Rascunho não guardado';
+    $('estado-lote').value = 'rascunho';
+    $('alterar-lote').click();
+    check('bulk-draft-preserved', $('status').textContent.includes('edição')
+      && $('titulo').value === 'Rascunho não guardado'
+      && $('lista').textContent.includes('Revisto'));
+    $('limpar').click();
+    const tooMany = JSON.parse(saved);
+    tooMany.records = Array.from({length: 100}, (_, i) =>
+      ({...tooMany.records[0], id: i + 1}));
+    await load(JSON.stringify(tooMany));
+    check('append-atomic-limit', $('status').textContent.includes('recusada')
+      && $('contagem').textContent === '(1/2)');
+    $('pesquisa').value = '';
+    $('pesquisa').dispatchEvent(new Event('input'));
+    $('exportar').click();
+    const both = JSON.parse(await exported.text()).records;
+    check('bulk-roundtrip', both.length === 2 && both[0].state === 'preparacao'
+      && both[1].state === 'revisto' && both[1].id !== both[0].id);
   } catch (error) {
     outcomes.push('ERROR: ' + error.message);
   }
@@ -138,6 +181,11 @@ class WorkspaceNotebookTests(unittest.TestCase):
         self.assertIn('Não executa experiências', source)
         self.assertEqual(source.count('</body>'), 1)
 
+    def test_probe_parser_ignores_trailing_dom_text(self):
+        parser = NotebookParser()
+        parser.feed('<pre id="notebook-test">["ok"]</pre>\n<footer>texto</footer>\n')
+        self.assertEqual(parser.result, ['ok'])
+
     def test_browser_workflow(self):
         source = PAGE.read_text(encoding='utf-8')
         with BrowserDirectory(prefix='biolab-notebook-') as directory:
@@ -158,7 +206,9 @@ class WorkspaceNotebookTests(unittest.TestCase):
             self.assertEqual(parser.result, [
                 'create-and-text', 'edit', 'filter', 'search', 'export',
                 'invalid-preserves', 'cancel-import', 'remove', 'roundtrip',
-                'duplicate', 'size',
+                'duplicate', 'size', 'append-cancel', 'append-remaps-id',
+                'bulk-cancel', 'bulk-visible-only', 'bulk-draft-preserved',
+                'append-atomic-limit', 'bulk-roundtrip',
             ], result.stderr[-2000:])
 
 

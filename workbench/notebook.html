@@ -41,6 +41,11 @@ small { display: block; }
 </div>
 <label for="importar">Abrir caderno JSON local (até 128 KiB)</label>
 <input id="importar" type="file" accept=".json,application/json">
+<label for="modo-importacao">Modo de importação</label>
+<select id="modo-importacao">
+<option value="replace">Substituir caderno</option>
+<option value="append">Acrescentar registos (novos identificadores)</option>
+</select>
 <p id="status" role="status" aria-live="polite"></p>
 </section>
 <div class="grid">
@@ -76,6 +81,20 @@ small { display: block; }
 <option value="preparacao">Em preparação</option>
 <option value="revisto">Revisto (planeamento)</option>
 </select>
+<p id="resumo" aria-live="polite"></p>
+<fieldset>
+<legend>Alterações em lote</legend>
+<p>As operações incidem apenas nos registos atualmente visíveis. Rever o filtro antes de confirmar.</p>
+<label for="estado-lote">Novo estado de planeamento</label>
+<select id="estado-lote">
+<option value="rascunho">Rascunho</option>
+<option value="preparacao">Em preparação</option>
+<option value="revisto">Revisto (apenas planeamento)</option>
+</select>
+<div class="actions">
+<button type="button" id="alterar-lote">Alterar estado dos visíveis</button>
+</div>
+</fieldset>
 <div id="lista"></div>
 </section>
 </div>
@@ -158,13 +177,27 @@ small { display: block; }
     button.addEventListener('click', callback);
     return button;
   }
-  function render() {
+  function visibleRecords() {
     const query = $('pesquisa').value.toLocaleLowerCase('pt-PT');
     const filter = $('filtro').value;
-    const visible = records.filter(record =>
+    return records.filter(record =>
       (!filter || record.state === filter) &&
       [record.title, record.objective, record.notes].some(
         value => value.toLocaleLowerCase('pt-PT').includes(query)));
+  }
+  function nextId(used) {
+    let id = 1;
+    while (used.has(id)) id++;
+    used.add(id);
+    return id;
+  }
+  function render() {
+    const visible = visibleRecords();
+    const counts = new Map(Array.from(STATES.keys(), state => [state, 0]));
+    for (const record of records) counts.set(record.state, counts.get(record.state) + 1);
+    $('resumo').textContent = 'Caderno completo: ' + Array.from(counts,
+      ([state, count]) => STATES.get(state) + ': ' + count).join(' · ');
+    $('alterar-lote').disabled = visible.length === 0;
     $('contagem').textContent = '(' + visible.length + '/' + records.length + ')';
     const list = $('lista');
     list.replaceChildren();
@@ -195,8 +228,7 @@ small { display: block; }
       let id = editing;
       if (id === null) {
         const used = new Set(records.map(record => record.id));
-        id = 1;
-        while (used.has(id)) id++;
+        id = nextId(used);
       }
       const record = {id, title: $('titulo').value.trim(), state: $('fase').value,
         objective: $('objetivo').value.trim(), notes: $('notas').value};
@@ -220,6 +252,25 @@ small { display: block; }
   });
   $('pesquisa').addEventListener('input', render);
   $('filtro').addEventListener('change', render);
+  $('alterar-lote').addEventListener('click', () => {
+    if (draft()) { status('Guardar ou cancelar a edição antes de alterar o lote.'); return; }
+    const state = $('estado-lote').value;
+    if (!STATES.has(state)) return;
+    const ids = new Set(visibleRecords().filter(record => record.state !== state)
+      .map(record => record.id));
+    if (!ids.size) { status('Nenhum estado necessita de alteração.'); return; }
+    if (!confirm('Alterar o estado de ' + ids.size + ' registo(s) visíveis para '
+        + STATES.get(state) + '?')) return;
+    try {
+      const candidate = checked({schema_version: 1, records: records.map(record =>
+        ids.has(record.id) ? {...record, state} : record)});
+      serialized(candidate);
+      records = candidate;
+      changed = true;
+      render();
+      status(ids.size + ' registo(s) alterado(s). Exportar para conservar.');
+    } catch (error) { status(error.message); }
+  });
   $('exportar').addEventListener('click', () => {
     if (draft()) { status('Guardar ou cancelar a edição antes de exportar.'); return; }
     try {
@@ -242,12 +293,38 @@ small { display: block; }
     input.value = '';
     if (!file || importing) return;
     importing = true;
+    const mode = $('modo-importacao').value;
     input.disabled = true;
+    $('modo-importacao').disabled = true;
     try {
       if (file.size > MAX_BYTES) throw new Error('Ficheiro excede 128 KiB.');
       const text = new TextDecoder('utf-8', {fatal: true}).decode(await file.arrayBuffer());
       const candidate = checked(JSON.parse(text));
       serialized(candidate);
+      if (mode === 'append') {
+        if (draft()) { status('Guardar ou cancelar a edição antes de acrescentar.'); return; }
+        if (!candidate.length) { status('O ficheiro não contém registos para acrescentar.'); return; }
+        if (records.length + candidate.length > MAX_RECORDS) {
+          throw new Error('Demasiados registos.');
+        }
+        const used = new Set(records.map(record => record.id));
+        const combined = checked({schema_version: 1, records: [
+          ...records, ...candidate.map(record => ({...record, id: nextId(used)}))
+        ]});
+        serialized(combined);
+        if (!confirm('Acrescentar ' + candidate.length + ' registo(s) com novos identificadores?')) {
+          status('Importação cancelada. Caderno preservado.');
+          return;
+        }
+        records = combined;
+        changed = true;
+        $('pesquisa').value = '';
+        $('filtro').value = '';
+        render();
+        status(candidate.length + ' registo(s) acrescentado(s). Exportar para conservar.');
+        return;
+      }
+      if (mode !== 'replace') throw new Error('Modo de importação inválido.');
       if ((records.length || changed || draft()) &&
           !confirm('Substituir o caderno e descartar a edição em memória?')) {
         status('Importação cancelada. Caderno preservado.');
@@ -265,6 +342,7 @@ small { display: block; }
     } finally {
       importing = false;
       input.disabled = false;
+      $('modo-importacao').disabled = false;
     }
   });
   window.addEventListener('beforeunload', event => {
