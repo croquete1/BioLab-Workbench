@@ -7,7 +7,9 @@ from .cli_exit import exit_cli, report_error, write_output
 from .local_input import read_regular_file
 from .report_audit_contract import (MAX_INPUT, FLAGS, KINDS, STATES, LABELS,
                                     validate_report, decode_report, counts_by_kind,
-                                    render_text, result_code, encode_report)
+                                    render_text, result_code, encode_report,
+                                    _counts_by_kind_validated, _result_code_validated,
+                                    _render_validated_text, _encode_validated_report)
 
 KIND_LABELS = {
     'a1-zip': 'Pacote A1 (ZIP)',
@@ -41,7 +43,10 @@ FRESH_NOTE = ('Conferência local realizada nesta invocação, limitada aos cont
 
 
 def render_html(data, *, fresh=False):
-    validate_report(data)
+    return _render_validated_html(validate_report(data), fresh=fresh)
+
+
+def _render_validated_html(data, *, fresh=False):
     if type(fresh) is not bool:
         raise ValueError('Modo de apresentação inválido.')
     heading = ('Diagnóstico de conferência desta invocação' if fresh else
@@ -52,7 +57,7 @@ def render_html(data, *, fresh=False):
     code_limit = ('O código final do processo depende também do sucesso da escrita.' if fresh else
                   'Não é o código de saída observado do processo original.')
     totals = data['counts']
-    grouped = counts_by_kind(data)
+    grouped = _counts_by_kind_validated(data)
     group_rows = ''.join(
         '<tr><th scope="row">' + escape(KIND_LABELS[kind]) + '</th>'
         + ''.join(f'<td>{counts[state]}</td>' for state in STATES)
@@ -110,7 +115,7 @@ th, td {{ text-align: left; vertical-align: top; border-bottom: 1px solid #d5dce
 <h2 id="titulo-resumo">{'Resumo da conferência' if fresh else 'Resumo declarado'}</h2>
 <p>Documentos solicitados: {data['requested']}.</p>
 <dl>{cards}</dl>
-<p>{escape(code_note)}: {result_code(data)}.
+<p>{escape(code_note)}: {_result_code_validated(data)}.
 {escape(code_limit)}</p>
 </section>
 <section id="tipos" aria-labelledby="titulo-tipos" tabindex="-1">
@@ -147,13 +152,16 @@ th, td {{ text-align: left; vertical-align: top; border-bottom: 1px solid #d5dce
 
 
 def render(data, output_format):
-    validate_report(data)
+    return _render_validated(validate_report(data), output_format)
+
+
+def _render_validated(data, output_format):
     if output_format == 'html':
-        return render_html(data).encode('utf-8')
+        return _render_validated_html(data).encode('utf-8')
     if output_format == 'text':
-        return (NOTE + '\n\n' + render_text(data)).encode('utf-8')
+        return (NOTE + '\n\n' + _render_validated_text(data)).encode('utf-8')
     if output_format == 'json':
-        return encode_report(data)
+        return _encode_validated_report(data)
     raise ValueError('Formato não suportado.')
 
 
@@ -164,7 +172,7 @@ def main():
     args = parser.parse_args()
     try:
         data = decode_report(read_regular_file(args.input, MAX_INPUT))
-        output = render(data, args.format)
+        output = _render_validated(data, args.format)
     except (ValueError, KeyError, TypeError, RecursionError, OverflowError):
         return report_error('Diagnóstico guardado inválido ou incoerente.', 2)
     except OSError:

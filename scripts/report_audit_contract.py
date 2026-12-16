@@ -83,6 +83,10 @@ def decode_report(payload):
 
 
 def counts_by_kind(data):
+    return _counts_by_kind_validated(validate_report(data))
+
+
+def _counts_by_kind_validated(data):
     groups = {kind: dict.fromkeys(STATES, 0) for kind in KINDS}
     for row in data['items']:
         groups[row['kind']][row['state']] += 1
@@ -91,6 +95,10 @@ def counts_by_kind(data):
 
 def result_code(report):
     """Dados inválidos prevalecem sobre falhas de transporte no lote."""
+    return _result_code_validated(validate_report(report))
+
+
+def _result_code_validated(report):
     if report['counts']['invalid']:
         return 2
     if report['counts']['unreadable']:
@@ -99,6 +107,10 @@ def result_code(report):
 
 
 def render_text(report):
+    return _render_validated_text(validate_report(report))
+
+
+def _render_validated_text(report):
     counts = report['counts']
     lines = ['Conferência local de documentos — BioLab Workbench',
              f"Documentos: {report['requested']}; coerentes: {counts['coherent']}; "
@@ -114,6 +126,9 @@ def render_text(report):
 
 
 def encode_report(data):
-    validate_report(data)
+    return _encode_validated_report(validate_report(data))
+
+
+def _encode_validated_report(data):
     return (json.dumps(data, ensure_ascii=False, sort_keys=True,
                        separators=(',', ':'), allow_nan=False) + '\n').encode('utf-8')
