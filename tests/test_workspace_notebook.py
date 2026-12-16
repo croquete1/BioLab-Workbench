@@ -2,11 +2,10 @@
 import json
 from html.parser import HTMLParser
 from pathlib import Path
-import subprocess
 import unittest
 
 from tests.browser_support import BrowserDirectory
-from tests.e2e_demo_browser import browser_path
+from tests.e2e_keyboard import Browser
 
 ROOT = Path(__file__).resolve().parents[1]
 PAGE = ROOT / 'workbench' / 'notebook.html'
@@ -18,8 +17,6 @@ class NotebookParser(HTMLParser):
         self.ids = []
         self.labels = []
         self.external = []
-        self.result = None
-        self.buffer = None
 
     def handle_starttag(self, tag, attrs):
         attrs = dict(attrs)
@@ -27,23 +24,11 @@ class NotebookParser(HTMLParser):
             self.ids.append(attrs['id'])
         if tag == 'label':
             self.labels.append(attrs['for'])
-        if tag == 'pre' and attrs.get('id') == 'notebook-test':
-            self.buffer = []
         if tag in ('iframe', 'object', 'embed', 'link') or 'src' in attrs:
             self.external.append(tag)
 
-    def handle_data(self, data):
-        if self.buffer is not None:
-            self.buffer.append(data)
-
-    def handle_endtag(self, tag):
-        if tag == 'pre' and self.buffer is not None:
-            self.result = json.loads(''.join(self.buffer))
-            self.buffer = None
-
 
 PROBE = r"""
-<script>
 (async () => {
   const $ = id => document.getElementById(id);
   const outcomes = [];
@@ -59,11 +44,12 @@ PROBE = r"""
     const observer = new MutationObserver(() => {
       if (!input.disabled) { observer.disconnect(); resolve(); }
     });
-    observer.observe($('status'), {childList: true, subtree: true});
+    observer.observe(input, {attributes: true, attributeFilter: ['disabled']});
     const transfer = new DataTransfer();
     transfer.items.add(new File([bytes], 'caderno.json'));
     input.files = transfer.files;
     input.dispatchEvent(new Event('change'));
+    if (!input.disabled) { observer.disconnect(); resolve(); }
   });
   try {
     $('titulo').value = '<img src=x onerror=alert(1)>';
@@ -157,15 +143,25 @@ PROBE = r"""
     const both = JSON.parse(await exported.text()).records;
     check('bulk-roundtrip', both.length === 2 && both[0].state === 'preparacao'
       && both[1].state === 'revisto' && both[1].id !== both[0].id);
+    await load(new Uint8Array([255, 254]));
+    check('invalid-utf8', $('status').textContent.includes('recusada')
+      && $('contagem').textContent === '(2/2)');
+    $('titulo').value = 'Edição protegida';
+    await load(saved);
+    check('append-draft', $('status').textContent.includes('edição')
+      && $('titulo').value === 'Edição protegida'
+      && $('contagem').textContent === '(2/2)');
+    $('limpar').click();
+    const unknown = JSON.parse(saved);
+    unknown.records[0].extra = true;
+    await load(JSON.stringify(unknown));
+    check('unknown-field', $('status').textContent.includes('recusada')
+      && $('contagem').textContent === '(2/2)');
   } catch (error) {
     outcomes.push('ERROR: ' + error.message);
   }
-  const result = document.createElement('pre');
-  result.id = 'notebook-test';
-  result.textContent = JSON.stringify(outcomes);
-  document.body.append(result);
-})();
-</script>
+  return outcomes;
+})()
 """
 
 
@@ -181,35 +177,61 @@ class WorkspaceNotebookTests(unittest.TestCase):
         self.assertIn('Não executa experiências', source)
         self.assertEqual(source.count('</body>'), 1)
 
-    def test_probe_parser_ignores_trailing_dom_text(self):
-        parser = NotebookParser()
-        parser.feed('<pre id="notebook-test">["ok"]</pre>\n<footer>texto</footer>\n')
-        self.assertEqual(parser.result, ['ok'])
-
     def test_browser_workflow(self):
-        source = PAGE.read_text(encoding='utf-8')
+        # O tempo virtual de --dump-dom pode terminar antes de Blob/File
+        # completar I/O real. Esperar a Promise pelo cliente DevTools existente.
         with BrowserDirectory(prefix='biolab-notebook-') as directory:
-            root = Path(directory)
-            page = root / 'notebook.html'
-            page.write_text(source.replace('</body>', PROBE + '</body>'),
-                            encoding='utf-8')
-            result = subprocess.run([
-                browser_path(), '--headless', '--disable-gpu', '--no-first-run',
-                '--no-default-browser-check', '--disable-background-networking',
-                '--disable-component-update', '--disable-sync', '--disable-extensions',
-                f'--user-data-dir={root / "profile"}', '--virtual-time-budget=10000',
-                '--dump-dom', page.as_uri(),
-            ], capture_output=True, timeout=60)
-            self.assertEqual(result.returncode, 0, result.stderr)
-            parser = NotebookParser()
-            parser.feed(result.stdout.decode('utf-8'))
-            self.assertEqual(parser.result, [
-                'create-and-text', 'edit', 'filter', 'search', 'export',
-                'invalid-preserves', 'cancel-import', 'remove', 'roundtrip',
-                'duplicate', 'size', 'append-cancel', 'append-remaps-id',
-                'bulk-cancel', 'bulk-visible-only', 'bulk-draft-preserved',
-                'append-atomic-limit', 'bulk-roundtrip',
-            ], result.stderr[-2000:])
+            browser = Browser(directory)
+            try:
+                tools = browser.open(PAGE, width=360, height=800)
+                self.assertEqual(tools.evaluate(PROBE, await_promise=True), [
+                    'create-and-text', 'edit', 'filter', 'search', 'export',
+                    'invalid-preserves', 'cancel-import', 'remove', 'roundtrip',
+                    'duplicate', 'size', 'append-cancel', 'append-remaps-id',
+                    'bulk-cancel', 'bulk-visible-only', 'bulk-draft-preserved',
+                    'append-atomic-limit', 'bulk-roundtrip', 'invalid-utf8',
+                    'append-draft', 'unknown-field',
+                ])
+                self.assertTrue(tools.evaluate(
+                    'document.documentElement.scrollWidth <= '
+                    'document.documentElement.clientWidth'))
+            finally:
+                browser.close()
+
+    def test_browser_imports_actual_local_file(self):
+        # Além da seleção simulada com File/DataTransfer, exercitar o input
+        # nativo com um ficheiro regular descartável, sem modificar a página.
+        with BrowserDirectory(prefix='biolab-notebook-file-') as directory:
+            path = Path(directory) / 'caderno — local.json'
+            path.write_text(json.dumps({'schema_version': 1, 'records': [{
+                'id': 42, 'title': 'Fixture local', 'state': 'rascunho',
+                'objective': 'Ler ficheiro local', 'notes': 'Sem ciência',
+            }]}, ensure_ascii=False), encoding='utf-8')
+            browser = Browser(directory)
+            try:
+                tools = browser.open(PAGE, width=1280)
+                root = tools.call('DOM.getDocument')['root']['nodeId']
+                node = tools.call('DOM.querySelector', nodeId=root,
+                                  selector='#importar')['nodeId']
+                self.assertGreater(node, 0)
+                tools.call('DOM.setFileInputFiles', nodeId=node, files=[str(path)])
+                result = tools.evaluate("""new Promise(resolve => {
+                    const step = () => {
+                        const input = document.getElementById('importar');
+                        const text = document.getElementById('status').textContent;
+                        if (!input.disabled && text) {
+                            resolve([text, document.getElementById('contagem').textContent,
+                                     document.getElementById('lista').textContent]);
+                        } else requestAnimationFrame(step);
+                    };
+                    step();
+                })""", await_promise=True)
+                self.assertIn('Caderno importado', result[0])
+                self.assertEqual(result[1], '(1/1)')
+                self.assertIn('Fixture local', result[2])
+                self.assertIn('Editar 42', result[2])
+            finally:
+                browser.close()
 
 
 if __name__ == '__main__':

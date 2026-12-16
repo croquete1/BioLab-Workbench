@@ -33,6 +33,7 @@ KIND_LABELS = {
     'nvidia-inventory': 'Consulta NVIDIA guardada',
     'queue-snapshot': 'Descrição guardada da fila',
     'inventory-comparison': 'Comparação declarativa de inventários',
+    'audit-diagnostic': 'Diagnóstico de conferência guardado',
 }
 NOTE = ('Diagnóstico guardado fornecido pelo operador. A estrutura foi conferida, '
         'mas os documentos originais não foram relidos. Não comprova a realização '
@@ -146,7 +147,7 @@ th, td {{ text-align: left; vertical-align: top; border-bottom: 1px solid #d5dce
 <ul><li>Origem e autenticidade não verificadas.</li>
 <li>{'Não comprova identidade persistente dos ficheiros nem futuras alterações.' if fresh else 'Não relê ficheiros originais nem confirma a sua existência ou identidade.'}</li>
 <li>Não comprova conteúdo científico, cronologia ou capacidade de cálculo.</li>
-<li>Não autoriza execução nem inicia tarefas.</li>{'<li>Inventário v6: só são conferidos os campos consumidos pelo resumo.</li>' if any(row['kind'] == 'inventory-projection' for row in data['items']) else ''}</ul>
+<li>Não autoriza execução nem inicia tarefas.</li>{'<li>Inventário v6: só são conferidos os campos consumidos pelo resumo.</li>' if any(row['kind'] == 'inventory-projection' for row in data['items']) else ''}{'<li>Diagnóstico guardado: só se confere a estrutura declarada; os originais não são relidos nem as falhas internas reclassificadas.</li>' if any(row['kind'] == 'audit-diagnostic' for row in data['items']) else ''}</ul>
 </section>
 </main>
 <footer><a href="#conteudo">Voltar ao conteúdo</a> · Relatório offline.</footer>
