@@ -108,3 +108,46 @@ class QueueMatchingTests(unittest.TestCase):
         with patch.object(qc, 'read_comparison', return_value={}):
             with self.assertRaises(RuntimeError):
                 bench.benchmark_pipeline_case(1, 'identical', 1)
+
+    def test_prefix_alignment_both_directions_and_missing_exact_id(self):
+        # O primeiro ID do lado posterior pode não existir no outro lado.
+        # A pesquisa tem de devolver o ponto de inserção, não omitir o
+        # primeiro candidato seguinte; testar também conflito nesse ID.
+        old = bench.fixture(range(2, 20_001, 2))
+        new = bench.fixture([19_997, 19_998, 20_000, 20_001], changed=True)
+        for conflict in (False, True):
+            right = copy.deepcopy(new)
+            if conflict:
+                right['jobs'][1]['adapter_id'] = 'other-adapter'
+            for left, current in ((old, right), (right, old)):
+                with self.subTest(conflict=conflict, reverse=left is right):
+                    with patch.object(qc, 'bisect_left', wraps=qc.bisect_left) as align:
+                        actual = qc.compare_snapshots(left, current)
+                    align.assert_called_once()
+                    self.assertEqual(actual['matched'], 2 - int(conflict))
+                    self.assertEqual(actual['identity_conflicts'], int(conflict))
+                    self.assert_equal_baseline(left, current)
+
+    def test_alignment_preserves_validation_of_skipped_prefix(self):
+        old = bench.fixture(range(1, 101))
+        new = bench.fixture(range(99, 199), changed=True)
+        for invalid in (True, -1, qs.MAX_ATTEMPTS + 1):
+            left = copy.deepcopy(old)
+            left['jobs'][0]['attempts'] = invalid
+            for previous, current in ((left, new), (new, left)):
+                with self.subTest(invalid=invalid, reverse=previous is new):
+                    with patch.object(qc, 'bisect_left', wraps=qc.bisect_left) as align:
+                        with self.assertRaises(ValueError):
+                            qc.compare_snapshots(previous, current)
+                    align.assert_not_called()
+
+    def test_alignment_avoids_search_for_same_start_empty_or_disjoint(self):
+        for scenario in ('identical', 'conflicts', 'empty', 'disjoint'):
+            with self.subTest(scenario=scenario):
+                old, new = bench.snapshots(100, scenario)
+                with patch.object(qc, 'bisect_left', wraps=qc.bisect_left) as align:
+                    actual = qc.compare_snapshots(old, new)
+                align.assert_not_called()
+                expected = bench.baseline_compare(old['jobs'], new['jobs'],
+                                                   qs.summarize_queue(old), qs.summarize_queue(new))
+                self.assertEqual(actual, expected)
