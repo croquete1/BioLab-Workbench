@@ -1,8 +1,13 @@
 """Executar as suites CI existentes, sem aceitar cobertura ignorada em silêncio."""
 import argparse
+from collections import Counter
+import os
 from pathlib import Path
 import sys
+import time
 import unittest
+
+from .ci_python_baseline import REQUIRED_TESTS
 
 ROOT = Path(__file__).resolve().parents[1]
 PATTERNS = {
@@ -11,6 +16,71 @@ PATTERNS = {
     'keyboard': 'e2e_keyboard.py',
     'metadata': 'e2e_metadata.py',
 }
+# Pisos observados no CI #286 (49777822813): seis ambientes unitários
+# com os mesmos 593 IDs, e provas de integração Windows/Linux.
+# Crescimento livre; reduções ou movimentos deliberados exigem revisão.
+MIN_MODULE_TESTS = {
+    'unit': {
+        'test_a2_compare': 4,
+        'test_a2_structured_inventory': 4,
+        'test_a2_verified_members': 6,
+        'test_a2_verify': 8,
+        'test_adapter_report': 11,
+        'test_benchmark_a2_export': 3,
+        'test_benchmark_evidence': 6,
+        'test_benchmark_exchange_log': 3,
+        'test_benchmark_input': 3,
+        'test_benchmark_queue_compare': 3,
+        'test_benchmark_queue_validation': 2,
+        'test_benchmark_session': 5,
+        'test_benchmark_suite': 9,
+        'test_benchmark_telemetry_context': 5,
+        'test_bounded_reader_views': 6,
+        'test_browser_support': 6,
+        'test_ci_runner': 20,
+        'test_cli_exit': 14,
+        'test_cli_input': 8,
+        'test_cli_output': 11,
+        'test_cpu_topology': 21,
+        'test_demo_package': 7,
+        'test_demo_panel': 12,
+        'test_dependency_lock': 3,
+        'test_docs_links': 14,
+        'test_evidence_compare_once': 5,
+        'test_exchange_log_pack': 10,
+        'test_graphics_inventory': 31,
+        'test_hardware_compare': 17,
+        'test_hardware_inventory': 37,
+        'test_hardware_summary': 28,
+        'test_json_object_contract': 6,
+        'test_metadata_html': 5,
+        'test_metadata_package': 6,
+        'test_metadata_report': 22,
+        'test_metadata_verify': 5,
+        'test_nvidia_inventory': 16,
+        'test_nvidia_summary': 6,
+        'test_nvidia_telemetry': 11,
+        'test_package_verify': 12,
+        'test_panel_contract': 6,
+        'test_probe_capture': 12,
+        'test_queue_compare': 9,
+        'test_queue_matching': 7,
+        'test_queue_summary': 10,
+        'test_queue_verify': 6,
+        'test_report_audit': 9,
+        'test_report_audit_view': 5,
+        'test_roadmap': 34,
+        'test_storage_inventory': 10,
+        'test_telemetry_comparison_verify': 3,
+        'test_upstreams': 45,
+        'test_vram_distribution': 4,
+        'test_windows_cpu': 22,
+    },
+    'browser': {'e2e_demo_browser': 13},
+    'keyboard': {'e2e_keyboard': 29},
+    'metadata': {'e2e_metadata': 15},
+}
+MIN_TESTS = {name: sum(modules.values()) for name, modules in MIN_MODULE_TESTS.items()}
 # Skips observados e justificados nos runners de 64 bits do CI. Uma
 # nova exceção exige revisão explícita, inclusive quando muda a razão.
 PLATFORM_SKIPS = {
@@ -47,28 +117,139 @@ PLATFORM_SKIPS = {
 }
 
 
-def run_suite(suite, *, allowed_skips, stream):
-    """Preservar falhas de unittest e conferir a execução da suite descoberta."""
+def test_ids(suite):
+    """Enumerar antes de unittest libertar as referências dos testes."""
+    for test in suite:
+        if isinstance(test, unittest.TestSuite):
+            yield from test_ids(test)
+        else:
+            yield test.id()
+
+
+class CoverageResult(unittest.TextTestResult):
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.started = Counter()
+        self.finished = Counter()
+        self.successes = Counter()
+        self.active = None
+        self.sequence_ok = True
+
+    def startTest(self, test):
+        super().startTest(test)
+        identifier = test.id()
+        if self.active is not None:
+            self.sequence_ok = False
+        self.active = identifier
+        self.started[identifier] += 1
+
+    def stopTest(self, test):
+        super().stopTest(test)
+        identifier = test.id()
+        if self.active != identifier:
+            self.sequence_ok = False
+        self.active = None
+        self.finished[identifier] += 1
+
+    def addSuccess(self, test):
+        super().addSuccess(test)
+        identifier = test.id()
+        if self.active != identifier:
+            self.sequence_ok = False
+        self.successes[identifier] += 1
+
+    def addSkip(self, test, reason):
+        super().addSkip(test, reason)
+        if self.active != test.id():
+            self.sequence_ok = False
+
+
+def finish(code, *, stream, summary, suite_name, discovered, registered,
+           skipped, unexpected, expected_failures, started_at):
+    """Só publicar contagens e tempo; nunca caminhos ou conteúdo de fixtures."""
+    if summary is not None:
+        try:
+            with summary.open('a', encoding='utf-8', newline='\n') as output:
+                output.write(f'### CI Python — {suite_name}\n\n'
+                             '| Estado | Descobertos | Registados | Skips | '
+                             'Skips não autorizados | Falhas esperadas | Tempo |\n'
+                             '| --- | ---: | ---: | ---: | ---: | ---: | ---: |\n'
+                             f'| {"PASS" if code == 0 else "FAIL"} | {discovered} | '
+                             f'{registered} | {skipped} | {unexpected} | '
+                             f'{expected_failures} | {time.monotonic() - started_at:.3f} s |\n\n')
+        except OSError:
+            print('CI: falha ao publicar resumo.', file=stream)
+            return 1
+    return code
+
+
+def run_suite(suite, *, allowed_skips, stream, minimum=1, summary=None,
+              suite_name='unit', module_minimums=None, required_ids=None):
+    """Preservar falhas de unittest e conferir identidade e cobertura."""
+    started_at = time.monotonic()
     discovered = suite.countTestCases()
+    expected = Counter(test_ids(suite))
+
+    def done(code, result=None, unexpected=0):
+        return finish(code, stream=stream, summary=summary, suite_name=suite_name,
+                      discovered=discovered,
+                      registered=0 if result is None else result.testsRun,
+                      skipped=0 if result is None else len(result.skipped),
+                      unexpected=unexpected,
+                      expected_failures=0 if result is None else len(result.expectedFailures),
+                      started_at=started_at)
+
     if discovered == 0:
         print('CI: nenhum teste descoberto.', file=stream)
-        return 5
+        return done(5)
+    if len(expected) != discovered or any(n != 1 for n in expected.values()):
+        print('CI: identidades descobertas repetidas ou inconsistentes.', file=stream)
+        return done(1)
+    if module_minimums is not None:
+        # A descoberta CI atual usa módulos de topo na pasta tests.
+        # Um novo módulo nunca compensa a redução de um módulo observado.
+        counts = Counter(identifier.partition('.')[0] for identifier in expected)
+        deficits = [(module, counts[module], floor)
+                    for module, floor in sorted(module_minimums.items())
+                    if counts[module] < floor]
+        if deficits:
+            for module, actual, floor in deficits:
+                print(f'CI: módulo {module} abaixo do piso ({actual}/{floor}).', file=stream)
+            return done(1)
+    if required_ids is not None:
+        # A contagem pode manter-se mesmo quando um teste é substituído.
+        missing = required_ids - expected.keys()
+        if missing:
+            for identifier in sorted(missing):
+                print(f'CI: identidade obrigatória ausente: {identifier}', file=stream)
+            return done(1)
     result = unittest.TextTestRunner(
-        stream=stream, verbosity=2, durations=20,
+        stream=stream, verbosity=2, durations=20, resultclass=CoverageResult,
         warnings=None if sys.warnoptions else 'default').run(suite)
     unexpected = [test.id() for test, reason in result.skipped
                   if allowed_skips.get(test.id()) != reason]
     for identifier in unexpected:
         print(f'CI: skip não autorizado: {identifier}', file=stream)
+    identities_ok = result.started == expected and result.finished == expected
+    if not identities_ok:
+        print('CI: identidades iniciadas/concluídas diferem da descoberta.', file=stream)
+    # Uma execução elegível a PASS exige exatamente um sucesso ou skip
+    # autorizado por identidade. Início/fim não provam um resultado terminal.
+    terminal_ok = (result.sequence_ok and result.active is None
+                   and result.successes + Counter(test.id() for test, _ in result.skipped)
+                   == expected)
+    if result.wasSuccessful() and not result.expectedFailures and not terminal_ok:
+        print('CI: resultados terminais diferem da descoberta.', file=stream)
+    if discovered < minimum:
+        print(f'CI: cobertura abaixo do piso ({minimum}).', file=stream)
     print(f'CI: descobertos={discovered}; registados={result.testsRun}; '
           f'ignorados={len(result.skipped)}; skips não autorizados={len(unexpected)}; '
           f'falhas esperadas={len(result.expectedFailures)}',
           file=stream)
-    if (not result.wasSuccessful() or unexpected or result.expectedFailures
-            or result.testsRun != discovered
-            or result.testsRun <= len(result.skipped)):
-        return 1
-    return 0
+    failed = (not result.wasSuccessful() or unexpected or result.expectedFailures
+              or result.testsRun != discovered or result.testsRun <= len(result.skipped)
+              or not identities_ok or not terminal_ok or discovered < minimum)
+    return done(1 if failed else 0, result, len(unexpected))
 
 
 def main(argv=None):
@@ -80,7 +261,12 @@ def main(argv=None):
     suite = unittest.TestLoader().discover(str(ROOT / 'tests'),
                                           pattern=PATTERNS[args.suite])
     allowed = PLATFORM_SKIPS[sys.platform] if args.suite == 'unit' else {}
-    return run_suite(suite, allowed_skips=allowed, stream=sys.stderr)
+    summary = os.environ.get('GITHUB_STEP_SUMMARY')
+    return run_suite(suite, allowed_skips=allowed, stream=sys.stderr,
+                     minimum=MIN_TESTS[args.suite], suite_name=args.suite,
+                     summary=Path(summary) if summary else None,
+                     module_minimums=MIN_MODULE_TESTS[args.suite],
+                     required_ids=REQUIRED_TESTS[args.suite])
 
 
 if __name__ == '__main__':

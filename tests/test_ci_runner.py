@@ -1,5 +1,8 @@
 """Provas da descoberta e dos códigos de saída do runner CI."""
 from io import StringIO
+import os
+from pathlib import Path
+import tempfile
 import sys
 import unittest
 from unittest.mock import patch
@@ -20,9 +23,9 @@ def fixture(*, skip=False, fail=False):
     return Fixture
 
 
-def execute(suite, allowed=None):
+def execute(suite, allowed=None, **options):
     stream = StringIO()
-    code = ci.run_suite(suite, allowed_skips=allowed or {}, stream=stream)
+    code = ci.run_suite(suite, allowed_skips=allowed or {}, stream=stream, **options)
     return code, stream.getvalue()
 
 
@@ -91,6 +94,7 @@ class CIRunnerTests(unittest.TestCase):
             for name, pattern in ci.PATTERNS.items():
                 with (self.subTest(platform=platform, suite=name),
                       patch.object(ci.sys, 'platform', platform),
+                      patch.dict(os.environ, {'GITHUB_STEP_SUMMARY': ''}),
                       patch.object(ci.unittest, 'TestLoader') as loader,
                       patch.object(ci, 'run_suite', return_value=7) as run):
                     self.assertEqual(ci.main([name]), 7)
@@ -98,4 +102,335 @@ class CIRunnerTests(unittest.TestCase):
                         str(ci.ROOT / 'tests'), pattern=pattern)
                     run.assert_called_once_with(loader.return_value.discover.return_value,
                         allowed_skips=ci.PLATFORM_SKIPS[platform] if name == 'unit' else {},
-                        stream=sys.stderr)
+                        stream=sys.stderr, minimum=ci.MIN_TESTS[name],
+                        suite_name=name, summary=None,
+                        module_minimums=ci.MIN_MODULE_TESTS[name],
+                        required_ids=ci.REQUIRED_TESTS[name])
+
+    def test_duplicate_discovery_rejected_before_execution(self):
+        cls = fixture()
+        suite = unittest.TestSuite([cls('test_ok'), cls('test_ok')])
+        code, output = execute(suite)
+        self.assertEqual(code, 1)
+        self.assertIn('identidades descobertas repetidas', output)
+        self.assertNotIn('Ran 2 tests', output)
+
+    def test_equal_counts_cannot_replace_a_discovered_test(self):
+        cls = fixture()
+
+        class ReplacedSuite(unittest.TestSuite):
+            def run(self, result, debug=False):
+                cls('test_ok').run(result)
+                cls('test_ok').run(result)
+                return result
+
+        suite = ReplacedSuite([cls('test_ok'), cls('test_optional')])
+        code, output = execute(suite)
+        self.assertEqual(code, 1)
+        self.assertIn('descobertos=2; registados=2', output)
+        self.assertIn('identidades iniciadas/concluídas diferem', output)
+
+    def test_start_without_stop_rejected(self):
+        cls = fixture()
+
+        class IncompleteSuite(unittest.TestSuite):
+            def run(self, result, debug=False):
+                result.startTest(cls('test_ok'))
+                result.addSuccess(cls('test_ok'))
+                return result
+
+        code, output = execute(IncompleteSuite([cls('test_ok')]))
+        self.assertEqual(code, 1)
+        self.assertIn('identidades iniciadas/concluídas diferem', output)
+
+    def test_coverage_floor_and_growth(self):
+        self.assertEqual(ci.MIN_TESTS,
+                         {'unit': 593, 'browser': 13, 'keyboard': 29, 'metadata': 15})
+        for minimum, expected in ((1, 0), (2, 0), (3, 1)):
+            with self.subTest(minimum=minimum):
+                suite = unittest.TestLoader().loadTestsFromTestCase(fixture())
+                code, output = execute(suite, minimum=minimum)
+                self.assertEqual(code, expected)
+                if expected:
+                    self.assertIn('cobertura abaixo do piso (3)', output)
+
+    def test_summary_append_and_failure(self):
+        with tempfile.TemporaryDirectory() as directory:
+            summary = Path(directory) / 'summary.md'
+            summary.write_text('anterior\n', encoding='utf-8')
+            suite = unittest.TestLoader().loadTestsFromTestCase(fixture())
+            self.assertEqual(execute(suite, summary=summary, suite_name='browser')[0], 0)
+            self.assertEqual(execute(unittest.TestSuite(), summary=summary,
+                                     suite_name='keyboard')[0], 5)
+            data = summary.read_text(encoding='utf-8')
+            self.assertTrue(data.startswith('anterior\n'))
+            self.assertIn('### CI Python — browser', data)
+            self.assertIn('| PASS | 2 | 2 | 0 | 0 | 0 |', data)
+            self.assertIn('### CI Python — keyboard', data)
+            self.assertIn('| FAIL | 0 | 0 | 0 | 0 | 0 |', data)
+            self.assertNotIn('test_ok', data)
+            suite = unittest.TestLoader().loadTestsFromTestCase(fixture())
+            code, output = execute(suite, summary=Path(directory))
+            self.assertEqual(code, 1)
+            self.assertIn('falha ao publicar resumo', output)
+
+    def test_main_uses_summary_path_only_when_provided(self):
+        with (patch.dict(os.environ, {'GITHUB_STEP_SUMMARY': 'summary.md'}),
+              patch.object(ci.sys, 'platform', 'linux'),
+              patch.object(ci.unittest, 'TestLoader'),
+              patch.object(ci, 'run_suite', return_value=0) as run):
+            self.assertEqual(ci.main(['metadata']), 0)
+            self.assertEqual(run.call_args.kwargs['summary'], Path('summary.md'))
+            self.assertEqual(run.call_args.kwargs['minimum'], 15)
+            self.assertEqual(run.call_args.kwargs['suite_name'], 'metadata')
+
+    def test_missing_terminal_result_is_not_success(self):
+        class Fixture(unittest.TestCase):
+            def run(self, result=None):
+                result.startTest(self)
+                result.stopTest(self)
+                return result
+
+            def test_one(self):
+                pass
+
+        code, output = execute(unittest.TestSuite([Fixture('test_one')]))
+        self.assertEqual(code, 1)
+        self.assertIn('resultados terminais diferem da descoberta', output)
+
+    def test_duplicate_success_is_not_success(self):
+        class Fixture(unittest.TestCase):
+            def run(self, result=None):
+                result.startTest(self)
+                result.addSuccess(self)
+                result.addSuccess(self)
+                result.stopTest(self)
+                return result
+
+            def test_one(self):
+                pass
+
+        code, output = execute(unittest.TestSuite([Fixture('test_one')]))
+        self.assertEqual(code, 1)
+        self.assertIn('resultados terminais diferem da descoberta', output)
+
+    def test_success_for_wrong_identity_is_not_success(self):
+        class Fixture(unittest.TestCase):
+            def run(self, result=None):
+                result.startTest(self)
+                result.addSuccess(Fixture('test_two'))
+                result.stopTest(self)
+                return result
+
+            def test_one(self):
+                pass
+
+            def test_two(self):
+                pass
+
+        code, output = execute(unittest.TestSuite([Fixture('test_one')]))
+        self.assertEqual(code, 1)
+        self.assertIn('resultados terminais diferem da descoberta', output)
+
+    def test_success_and_authorized_skip_for_same_identity_rejected(self):
+        class Fixture(unittest.TestCase):
+            def run(self, result=None):
+                result.startTest(self)
+                result.addSuccess(self)
+                if self._testMethodName == 'test_one':
+                    result.addSkip(self, 'fixture opcional')
+                result.stopTest(self)
+                return result
+
+            def test_one(self):
+                pass
+
+            def test_two(self):
+                pass
+
+        allowed = {Fixture('test_one').id(): 'fixture opcional'}
+        suite = unittest.TestLoader().loadTestsFromTestCase(Fixture)
+        code, output = execute(suite, allowed)
+        self.assertEqual(code, 1)
+        self.assertIn('resultados terminais diferem da descoberta', output)
+
+    def test_successful_subtests_have_one_parent_result(self):
+        class Fixture(unittest.TestCase):
+            def test_one(self):
+                for value in (1, 2, 3):
+                    with self.subTest(value=value):
+                        self.assertGreater(value, 0)
+
+        code, output = execute(unittest.TestLoader().loadTestsFromTestCase(Fixture))
+        self.assertEqual(code, 0)
+        self.assertNotIn('resultados terminais diferem', output)
+
+    def test_normal_error_and_failed_subtest_remain_failures(self):
+        class Fixture(unittest.TestCase):
+            def test_error(self):
+                raise RuntimeError('fixture')
+
+            def test_subtest(self):
+                with self.subTest(value=0):
+                    self.fail('fixture')
+
+        for name in ('test_error', 'test_subtest'):
+            with self.subTest(name=name):
+                code, output = execute(unittest.TestSuite([Fixture(name)]))
+                self.assertEqual(code, 1)
+                self.assertNotIn('resultados terminais diferem', output)
+
+    def test_swapped_successes_are_rejected_even_with_equal_totals(self):
+        class Fixture(unittest.TestCase):
+            def run(self, result=None):
+                result.startTest(self)
+                other = 'test_two' if self._testMethodName == 'test_one' else 'test_one'
+                result.addSuccess(Fixture(other))
+                result.stopTest(self)
+                return result
+
+            def test_one(self):
+                pass
+
+            def test_two(self):
+                pass
+
+        code, output = execute(unittest.TestLoader().loadTestsFromTestCase(Fixture))
+        self.assertEqual(code, 1)
+        self.assertIn('resultados terminais diferem da descoberta', output)
+
+    def test_success_after_stop_is_rejected(self):
+        class Fixture(unittest.TestCase):
+            def run(self, result=None):
+                result.startTest(self)
+                result.stopTest(self)
+                result.addSuccess(self)
+                return result
+
+            def test_one(self):
+                pass
+
+        code, output = execute(unittest.TestSuite([Fixture('test_one')]))
+        self.assertEqual(code, 1)
+        self.assertIn('resultados terminais diferem da descoberta', output)
+
+    def test_module_floors_match_observed_suites(self):
+        self.assertEqual(set(ci.MIN_MODULE_TESTS), set(ci.PATTERNS))
+        self.assertEqual(len(ci.MIN_MODULE_TESTS['unit']), 54)
+        self.assertEqual(ci.MIN_MODULE_TESTS['unit']['test_ci_runner'], 20)
+        for name, modules in ci.MIN_MODULE_TESTS.items():
+            self.assertEqual(sum(modules.values()), ci.MIN_TESTS[name])
+            self.assertTrue(all(type(n) is int and n > 0 for n in modules.values()))
+
+    def test_missing_module_cannot_be_compensated_by_new_tests(self):
+        calls = []
+
+        class Fixture(unittest.TestCase):
+            def id(self):
+                return 'test_other.Fixture.' + self._testMethodName
+
+            def test_one(self):
+                calls.append(1)
+
+            def test_two(self):
+                calls.append(2)
+
+        suite = unittest.TestLoader().loadTestsFromTestCase(Fixture)
+        with tempfile.TemporaryDirectory() as directory:
+            summary = Path(directory) / 'summary.md'
+            code, output = execute(suite, minimum=2, summary=summary,
+                                   module_minimums={'test_missing': 1, 'test_other': 1})
+            self.assertEqual(code, 1)
+            self.assertIn('módulo test_missing abaixo do piso (0/1)', output)
+            self.assertIn('| FAIL | 2 | 0 | 0 | 0 | 0 |', summary.read_text(encoding='utf-8'))
+        self.assertEqual(calls, [])
+
+    def test_partial_module_reduction_is_rejected_before_execution(self):
+        class Fixture(unittest.TestCase):
+            def id(self):
+                module = 'test_old' if self._testMethodName == 'test_one' else 'test_new'
+                return module + '.Fixture.' + self._testMethodName
+
+            def test_one(self):
+                self.fail('não executar')
+
+            def test_two(self):
+                self.fail('não executar')
+
+        suite = unittest.TestLoader().loadTestsFromTestCase(Fixture)
+        code, output = execute(suite, minimum=2, module_minimums={'test_old': 2})
+        self.assertEqual(code, 1)
+        self.assertIn('módulo test_old abaixo do piso (1/2)', output)
+        self.assertNotIn('não executar', output)
+
+    def test_module_growth_and_new_modules_are_accepted(self):
+        class Fixture(unittest.TestCase):
+            def id(self):
+                module = 'test_new' if self._testMethodName == 'test_three' else 'test_old'
+                return module + '.Fixture.' + self._testMethodName
+
+            def test_one(self):
+                pass
+
+            def test_two(self):
+                pass
+
+            def test_three(self):
+                pass
+
+        suite = unittest.TestLoader().loadTestsFromTestCase(Fixture)
+        code, output = execute(suite, minimum=1, module_minimums={'test_old': 1})
+        self.assertEqual(code, 0)
+        self.assertIn('descobertos=3; registados=3', output)
+
+    def test_required_id_baseline_preserves_module_floors_and_skips(self):
+        from collections import Counter
+        self.assertEqual(set(ci.REQUIRED_TESTS), set(ci.PATTERNS))
+        self.assertEqual({name: len(ids) for name, ids in ci.REQUIRED_TESTS.items()},
+                         {'unit': 620, 'browser': 13, 'keyboard': 29, 'metadata': 15})
+        for name, identifiers in ci.REQUIRED_TESTS.items():
+            self.assertIsInstance(identifiers, frozenset)
+            counts = Counter(identifier.partition('.')[0] for identifier in identifiers)
+            for module, minimum in ci.MIN_MODULE_TESTS[name].items():
+                self.assertGreaterEqual(counts[module], minimum)
+        for skips in ci.PLATFORM_SKIPS.values():
+            self.assertTrue(skips.keys() <= ci.REQUIRED_TESTS['unit'])
+
+    def test_replacing_one_test_in_same_module_is_rejected_before_execution(self):
+        calls = []
+
+        class Fixture(unittest.TestCase):
+            def test_original(self):
+                calls.append('original')
+
+            def test_replacement(self):
+                calls.append('replacement')
+
+        original = Fixture('test_original').id()
+        replacement = Fixture('test_replacement')
+        with tempfile.TemporaryDirectory() as directory:
+            summary = Path(directory) / 'summary.md'
+            code, output = execute(unittest.TestSuite([replacement]), minimum=1,
+                                   module_minimums={original.partition('.')[0]: 1},
+                                   required_ids=frozenset({original}), summary=summary)
+            self.assertEqual(code, 1)
+            self.assertIn(f'identidade obrigatória ausente: {original}', output)
+            self.assertIn('| FAIL | 1 | 0 | 0 | 0 | 0 |', summary.read_text(encoding='utf-8'))
+        self.assertEqual(calls, [])
+
+    def test_required_ids_allow_growth_and_authorized_skip(self):
+        cls = fixture(skip=True)
+        optional = cls('test_optional').id()
+        suite = unittest.TestLoader().loadTestsFromTestCase(cls)
+        code, output = execute(suite, {optional: 'fixture opcional'},
+                               required_ids=frozenset({optional}))
+        self.assertEqual(code, 0)
+        self.assertIn('descobertos=2; registados=2; ignorados=1', output)
+
+    def test_missing_id_diagnostics_are_deterministic(self):
+        cls = fixture()
+        code, output = execute(unittest.TestSuite([cls('test_ok')]),
+                               required_ids=frozenset({'z.missing', 'a.missing'}))
+        self.assertEqual(code, 1)
+        self.assertLess(output.index('a.missing'), output.index('z.missing'))
+        self.assertNotIn('Ran 1 test', output)

@@ -17,7 +17,8 @@ jobs:
       matrix:
         os: [ubuntu-latest, windows-latest]
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 5
+    # Incluir instalação e checkout lentos sem cancelar testes válidos.
+    timeout-minutes: 10
     env:
       PYTHONUTF8: '1'
       # Bytecode local ao runner descartável; sem cache entre jobs ou execuções.
@@ -51,7 +52,8 @@ jobs:
         os: [ubuntu-latest, windows-latest]
         python: ['3.14.11', '3.15.3']
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 5
+    # Incluir instalação e checkout lentos sem cancelar testes válidos.
+    timeout-minutes: 10
     env:
       PYTHONUTF8: '1'
       # Bytecode local ao runner descartável; sem cache entre jobs ou execuções.
@@ -79,17 +81,22 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      # Preservar a referência de compatibilidade anterior sem manter o
-      # compilador antigo como ferramenta de desenvolvimento principal.
+      # Preservar os três níveis de compatibilidade, incluindo o mínimo
+      # aprovado na #156 para os bloqueios nativos.
       - run: rustup toolchain install 1.100.1 --profile minimal --component rustfmt --component clippy
       - run: rustup toolchain install 1.90.0 --profile minimal
       # Cargo.toml declara 1.89; testar a versão mínima e uma intermédia.
       - run: rustup toolchain install 1.89.0 --profile minimal
-      - run: rustc --version
-      - run: cargo --version
+      # Reutilizar o CPython da integração para verificar toolchains e testes Cargo.
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: ${{ runner.os == 'Windows' && '3.13.17' || '3.13.18' }}
+      - name: Confirmar CPython exato
+        run: python -c "import sys; expected = tuple(map(int, sys.argv[1].split('.'))); print(sys.version); sys.exit(0 if sys.implementation.name == 'cpython' and sys.version_info[:3] == expected and sys.version_info.releaselevel == 'final' else 1)" "${{ runner.os == 'Windows' && '3.13.17' || '3.13.18' }}"
+      - run: python -X utf8 -m scripts.check_ci_rust_versions 1.100.1 1.90.0 1.89.0
       # Única dependência externa: winapi-util (só Windows), aprovada pelo proprietário na
       # #122. Descarregar com as checksums do Cargo.lock; os passos seguintes ficam offline.
-      - run: cargo fetch --locked
+      - run: cargo +1.100.1 fetch --locked
       # Falhar se o conjunto de pacotes e versões (todas as plataformas) mudar sem revisão.
       # Não verifica arestas da árvore nem vulnerabilidades.
       - name: Dependências exatas
@@ -97,19 +104,13 @@ jobs:
         shell: bash
         run: |
           expected=$'biolab-core v0.1.0\nwinapi-util v0.1.11\nwindows-link v0.2.1\nwindows-sys v0.61.2'
-          actual=$(cargo tree --locked --offline --target all -e normal,build --prefix none | sed 's/ (.*//' | sort -u)
+          actual=$(cargo +1.100.1 tree --locked --offline --target all -e normal,build --prefix none | sed 's/ (.*//' | sort -u)
           diff <(echo "$expected") <(echo "$actual")
-      - run: cargo fmt --all -- --check
-      - run: cargo clippy --locked --offline --all-targets -- -D warnings
-      - run: cargo build --locked --offline
-      - run: cargo test --locked --offline
-      # Provar a integração real dos produtores de metadados e do consumidor,
-      # sem tornar Python uma dependência de cargo test.
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
-        with:
-          python-version: ${{ runner.os == 'Windows' && '3.13.17' || '3.13.18' }}
-      - name: Confirmar CPython exato
-        run: python -c "import sys; expected = tuple(map(int, sys.argv[1].split('.'))); print(sys.version); sys.exit(0 if sys.implementation.name == 'cpython' and sys.version_info[:3] == expected and sys.version_info.releaselevel == 'final' else 1)" "${{ runner.os == 'Windows' && '3.13.17' || '3.13.18' }}"
+      - run: cargo +1.100.1 fmt --all -- --check
+      - run: cargo +1.100.1 clippy --locked --offline --all-targets -- -D warnings
+      - run: cargo +1.100.1 build --locked --offline
+      - run: python -X utf8 -m scripts.run_ci_rust --toolchain 1.100.1
+      # Provar a integração real dos produtores de metadados e do consumidor.
       - run: python -m scripts.run_ci_tests metadata
         env:
           PYTHONUTF8: '1'
@@ -125,8 +126,8 @@ jobs:
       # O contrato de compatibilidade não é substituído pelo sucesso no Rust atual.
       - run: rustc +1.90.0 --version
       - run: cargo +1.90.0 build --locked --offline
-      - run: cargo +1.90.0 test --locked --offline
+      - run: python -X utf8 -m scripts.run_ci_rust --toolchain 1.90.0
       # Provar a versão mínima exata, sem substituir os testes anteriores.
       - run: rustc +1.89.0 --version
       - run: cargo +1.89.0 build --locked --offline
-      - run: cargo +1.89.0 test --locked --offline
+      - run: python -X utf8 -m scripts.run_ci_rust --toolchain 1.89.0

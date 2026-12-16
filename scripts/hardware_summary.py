@@ -29,11 +29,13 @@ STATUS_LABELS = {
 
 
 def unique_object(pairs):
-    result = {}
-    for key, value in pairs:
-        if key in result:
-            raise ValueError('campo JSON repetido')
-        result[key] = value
+    """Construir o objeto sem aceitar chaves JSON repetidas."""
+    # O decoder fornece uma lista completa de pares. O dict conserva a
+    # ordem de inserção; qualquer duplicado reduz a cardinalidade e invalida
+    # o objeto inteiro, incluindo chaves equivalentes após escapes Unicode.
+    result = dict(pairs)
+    if len(result) != len(pairs):
+        raise ValueError('campo JSON repetido')
     return result
 
 
