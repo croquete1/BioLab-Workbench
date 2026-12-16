@@ -105,7 +105,72 @@ class CIRunnerTests(unittest.TestCase):
                         stream=sys.stderr, minimum=ci.MIN_TESTS[name],
                         suite_name=name, summary=None,
                         module_minimums=ci.MIN_MODULE_TESTS[name],
-                        required_ids=ci.REQUIRED_TESTS[name])
+                        required_ids=ci.REQUIRED_TESTS[name], discovery_errors=())
+
+    def test_real_discovery_error_prevents_any_test_execution(self):
+        # Exercitar TestLoader real, não um _FailedTest fabricado ou uma
+        # redução artificial do piso. As importações já ocorreram.
+        good = 'test_biolab_discovery_good_fixture'
+        bad = 'test_biolab_discovery_bad_fixture'
+        identifier = good + '.Fixture.test_effect'
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            marker = root / 'marker'
+            summary = root / 'summary.md'
+            (root / (good + '.py')).write_text(
+                "import unittest\nfrom pathlib import Path\n"
+                "class Fixture(unittest.TestCase):\n"
+                "    def test_effect(self):\n"
+                f"        Path({str(marker)!r}).touch()\n", encoding='utf-8')
+            broken = root / (bad + '.py')
+            broken.write_text("raise RuntimeError('fixture import failure')\n", encoding='utf-8')
+            with patch.object(sys, 'path', list(sys.path)):
+                try:
+                    loader = unittest.TestLoader()
+                    discovered = loader.discover(str(root))
+                    self.assertEqual(discovered.countTestCases(), 2)
+                    self.assertEqual(len(loader.errors), 1)
+                    code, output = execute(discovered, minimum=1, summary=summary,
+                                           required_ids=frozenset({identifier}),
+                                           module_minimums={good: 1},
+                                           discovery_errors=tuple(loader.errors))
+                    self.assertEqual(code, 1)
+                    self.assertIn('CI: erros de descoberta: 1.', output)
+                    self.assertIn(bad, output)
+                    self.assertIn('fixture import failure', output)
+                    self.assertNotIn('Ran 2 tests', output)
+                    self.assertFalse(marker.exists())
+                    self.assertIn('| FAIL | 2 | 0 | 0 | 0 | 0 |',
+                                  summary.read_text(encoding='utf-8'))
+                    self.assertNotIn('fixture import failure',
+                                     summary.read_text(encoding='utf-8'))
+
+                    # Conservar os diagnósticos de cobertura mesmo quando a
+                    # descoberta já falhou.
+                    code, output = execute(discovered, minimum=3,
+                                           required_ids=frozenset({'missing.Fixture.test_required'}),
+                                           module_minimums={'missing': 1},
+                                           discovery_errors=tuple(loader.errors))
+                    self.assertEqual(code, 1)
+                    self.assertIn('CI: erros de descoberta: 1.', output)
+                    self.assertIn('cobertura abaixo do piso (3)', output)
+                    self.assertIn('módulo missing abaixo do piso (0/1)', output)
+                    self.assertIn('identidade obrigatória ausente: missing.Fixture.test_required', output)
+                    self.assertFalse(marker.exists())
+
+                    broken.unlink()
+                    loader = unittest.TestLoader()
+                    discovered = loader.discover(str(root))
+                    self.assertEqual(loader.errors, [])
+                    self.assertEqual(execute(discovered, minimum=1,
+                                             required_ids=frozenset({identifier}),
+                                             discovery_errors=tuple(loader.errors))[0], 0)
+                    self.assertTrue(marker.exists())
+                finally:
+                    sys.modules.pop(good, None)
+                    sys.modules.pop(bad, None)
+        self.assertEqual(execute(unittest.TestSuite(), discovery_errors=('fixture',))[0], 1)
+        self.assertEqual(execute(unittest.TestSuite())[0], 5)
 
     def test_duplicate_discovery_rejected_before_execution(self):
         cls = fixture()

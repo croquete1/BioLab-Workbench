@@ -192,7 +192,8 @@ def finish(code, *, stream, summary, suite_name, discovered, registered,
 
 
 def run_suite(suite, *, allowed_skips, stream, minimum=1, summary=None,
-              suite_name='unit', module_minimums=None, required_ids=None):
+              suite_name='unit', module_minimums=None, required_ids=None,
+              discovery_errors=()):
     """Preservar falhas de unittest e conferir identidade e cobertura."""
     started_at = time.monotonic()
     discovered = suite.countTestCases()
@@ -207,15 +208,21 @@ def run_suite(suite, *, allowed_skips, stream, minimum=1, summary=None,
                       expected_failures=0 if result is None else len(result.expectedFailures),
                       started_at=started_at)
 
+    # unittest pode representar uma importação falhada como um teste
+    # sintético; não executar a suite quando a descoberta já falhou.
+    if discovery_errors:
+        print(f'CI: erros de descoberta: {len(discovery_errors)}.', file=stream)
+        for error in discovery_errors:
+            print(error, file=stream)
     if discovered == 0:
         print('CI: nenhum teste descoberto.', file=stream)
-        return done(5)
+        return done(1 if discovery_errors else 5)
     if len(expected) != discovered or any(n != 1 for n in expected.values()):
         print('CI: identidades descobertas repetidas ou inconsistentes.', file=stream)
         return done(1)
     # A descoberta insuficiente nunca deve executar testes. Reunir todos
     # os défices numa passagem para evitar novas rondas de CI por diagnóstico.
-    coverage_ok = True
+    coverage_ok = not discovery_errors
     if discovered < minimum:
         print(f'CI: cobertura abaixo do piso ({minimum}).', file=stream)
         coverage_ok = False
@@ -271,15 +278,16 @@ def main(argv=None):
     args = parser.parse_args(argv)
     if sys.platform not in PLATFORM_SKIPS:
         parser.error('O runner CI suporta apenas Windows/Linux.')
-    suite = unittest.TestLoader().discover(str(ROOT / 'tests'),
-                                          pattern=PATTERNS[args.suite])
+    loader = unittest.TestLoader()
+    suite = loader.discover(str(ROOT / 'tests'), pattern=PATTERNS[args.suite])
     allowed = PLATFORM_SKIPS[sys.platform] if args.suite == 'unit' else {}
     summary = os.environ.get('GITHUB_STEP_SUMMARY')
     return run_suite(suite, allowed_skips=allowed, stream=sys.stderr,
                      minimum=MIN_TESTS[args.suite], suite_name=args.suite,
                      summary=Path(summary) if summary else None,
                      module_minimums=MIN_MODULE_TESTS[args.suite],
-                     required_ids=REQUIRED_TESTS[args.suite])
+                     required_ids=REQUIRED_TESTS[args.suite],
+                     discovery_errors=tuple(loader.errors))
 
 
 if __name__ == '__main__':
