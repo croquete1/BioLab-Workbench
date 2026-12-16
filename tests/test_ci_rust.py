@@ -229,6 +229,69 @@ class RustCITests(unittest.TestCase):
             wrapper.detach()
             binary.close()
 
+    def test_log_limits_reject_excess_without_accepting_prefix(self):
+        # Limites inclusivos de linha e de relatório; margem de um carácter.
+        for output, good, published in (
+                ('1234567\n123\n', True, '1234567\n123\n'),
+                ('12345678', True, '12345678'),
+                ('123456789', False, ''),
+                ('1234567\n1234\n', False, '1234567\n'),
+                ('1234567\n123\nx', False, '1234567\n123\n')):
+            with (self.subTest(output=output),
+                  patch.object(ci, 'MAX_LINE_CHARS', 8),
+                  patch.object(ci, 'MAX_LOG_CHARS', 12)):
+                process = MagicMock()
+                process.__enter__.return_value = process
+                process.stdout = StringIO(output)
+                process.poll.return_value = None
+                process.wait.return_value = 0
+                stream = StringIO()
+                with patch.object(ci.subprocess, 'Popen', return_value=process):
+                    if good:
+                        self.assertEqual(ci._run_logged(['fixture'], stream), (0, output))
+                        process.kill.assert_not_called()
+                        process.wait.assert_called_once_with()
+                    else:
+                        self.assertEqual(ci.run_cargo(platform='linux', stream=stream), 1)
+                        process.kill.assert_called_once_with()
+                        process.wait.assert_not_called()
+                        self.assertEqual(stream.getvalue(), published +
+                                         'CI Rust: relatório acima dos limites de caracteres.\n')
+                        self.assertNotIn('alvos=', stream.getvalue())
+                if good:
+                    self.assertEqual(stream.getvalue(), published)
+
+        report = fixture()
+        line_limit = max(map(len, report.splitlines(keepends=True)))
+        with (patch.object(ci, 'MAX_LOG_CHARS', len(report)),
+              patch.object(ci, 'MAX_LINE_CHARS', line_limit)):
+            self.assertEqual(len(ci.verify_output(report, 'linux')), 13)
+            with self.assertRaises(ci.LogLimitError):
+                ci.verify_output(report + 'x', 'linux')
+            with patch.object(ci, 'MAX_LINE_CHARS', line_limit - 1):
+                with self.assertRaises(ci.LogLimitError):
+                    ci.verify_output(report, 'linux')
+            # Nem um relatório válido seguido de excesso pode produzir PASS.
+            process = MagicMock()
+            process.__enter__.return_value = process
+            process.stdout = StringIO(report + 'x')
+            process.poll.return_value = None
+            stream = StringIO()
+            with patch.object(ci.subprocess, 'Popen', return_value=process):
+                self.assertEqual(ci.run_cargo(platform='linux', stream=stream), 1)
+            process.kill.assert_called_once_with()
+            self.assertTrue(stream.getvalue().startswith(report))
+            self.assertNotIn('CI Rust: alvos=', stream.getvalue())
+
+        # Filho real, saída sem LF; não esperar um relatório completo para recusar.
+        command = [sys.executable, '-u', '-c',
+                   'import sys; sys.stdout.write("x" * 4096); sys.stdout.flush()']
+        stream = StringIO()
+        with (patch.object(ci, 'MAX_LINE_CHARS', 128),
+              patch.object(ci, 'MAX_LOG_CHARS', 1024), self.assertRaises(ci.LogLimitError)):
+            ci._run_logged(command, stream)
+        self.assertEqual(stream.getvalue(), '')
+
     def test_log_failure_after_exit_does_not_report_success(self):
         process = MagicMock()
         process.__enter__.return_value = process
