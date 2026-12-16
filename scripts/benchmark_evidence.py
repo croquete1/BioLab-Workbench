@@ -6,7 +6,7 @@ import argparse
 import json
 from pathlib import Path
 
-from . import benchmark_suite, hardware_compare, hardware_summary, nvidia_summary
+from . import benchmark_suite, hardware_compare, hardware_summary, nvidia_summary, nvidia_telemetry
 from .cli_exit import exit_cli, report_error, write_output
 from .local_input import read_regular_file
 from .panel_contract import fields, require
@@ -18,6 +18,7 @@ FLAGS = ('same_host_verified', 'chronology_verified', 'revision_verified',
          'compute_capabilities_verified', 'measurement_causality_verified')
 FIELDS = {'schema_version', 'scope', 'benchmark', 'before', 'after', *FLAGS}
 OBSERVATION_FIELDS = {'inventory', 'nvidia'}
+TELEMETRY_FIELDS = {'before', 'after'}
 
 
 def decode(payload, limit):
@@ -57,8 +58,10 @@ def validate_evidence(data):
 
 def _validate_evidence(data):
     """Conservar a matriz validada para a comparação, sem alterar a API pública."""
-    fields(data, FIELDS)
-    require(type(data['schema_version']) is int and data['schema_version'] == 1)
+    require(type(data) is dict)
+    version = data.get('schema_version')
+    require(type(version) is int and version in (1, 2))
+    fields(data, FIELDS if version == 1 else FIELDS | {'telemetry'})
     require(data['scope'] == SCOPE)
     for flag in FLAGS:
         require(data[flag] is False)
@@ -66,17 +69,30 @@ def _validate_evidence(data):
     validate_observation(data['before'])
     validate_observation(data['after'])
     require((data['before']['nvidia'] is None) == (data['after']['nvidia'] is None))
+    if version == 2:
+        fields(data['telemetry'], TELEMETRY_FIELDS)
+        for phase in ('before', 'after'):
+            nvidia_telemetry.validate_report(data['telemetry'][phase])
     return measured
 
 
-def assemble(benchmark, before, after, *, inventory_kind, nvidia_before=None, nvidia_after=None):
+def assemble(benchmark, before, after, *, inventory_kind, nvidia_before=None, nvidia_after=None,
+             telemetry_before=None, telemetry_after=None):
     require((nvidia_before is None) == (nvidia_after is None))
+    require((telemetry_before is None) == (telemetry_after is None))
     measured = read_document(benchmark, benchmark_suite.MAX_REPORT)
     benchmark_suite.validate_report(measured)
     left = read_observation(before, inventory_kind, nvidia_before)
     right = read_observation(after, inventory_kind, nvidia_after)
-    return validate_evidence({'schema_version': 1, 'scope': SCOPE, 'benchmark': measured,
-                              'before': left, 'after': right, **dict.fromkeys(FLAGS, False)})
+    data = {'schema_version': 1, 'scope': SCOPE, 'benchmark': measured,
+            'before': left, 'after': right, **dict.fromkeys(FLAGS, False)}
+    if telemetry_before is not None:
+        data['schema_version'] = 2
+        data['telemetry'] = {
+            'before': read_document(telemetry_before, nvidia_telemetry.MAX_OUTPUT),
+            'after': read_document(telemetry_after, nvidia_telemetry.MAX_OUTPUT),
+        }
+    return validate_evidence(data)
 
 
 def read_evidence(path):
@@ -115,6 +131,20 @@ def compare_observations(previous, current, *, include_vram_distribution=False):
     return {'inventory': inventory, 'nvidia': compare_nvidia(previous['nvidia'], current['nvidia'])}
 
 
+def telemetry_summary(report):
+    """Projeção marginal de uma observação validada, sem conservar registos."""
+    return {'status': report['status'], 'received_records': report['received_records'],
+            'metrics': {key: nvidia_telemetry.observation_fields(
+                report, nvidia_telemetry.metric_projection(report, key))
+                for key in nvidia_telemetry.METRICS}}
+
+
+def compare_telemetry(previous, current):
+    presence = ('absent_both' if previous is None and current is None else
+                'added' if previous is None else 'removed' if current is None else 'present_both')
+    return {'presence': presence, 'previous': previous, 'current': current}
+
+
 def _prepare_evidence(data, *, include_vram_distribution):
     """Validar integralmente e conservar só os componentes da comparação."""
     measured = _validate_evidence(data)
@@ -125,6 +155,9 @@ def _prepare_evidence(data, *, include_vram_distribution):
             data[phase]['inventory'], include_vram_distribution=include_vram_distribution is True),
          data[phase]['nvidia'])
         for phase in ('before', 'after'))
+    if data['schema_version'] == 2:
+        observations = tuple((*observation, telemetry_summary(data['telemetry'][phase]))
+                             for phase, observation in zip(('before', 'after'), observations))
     return data['benchmark'], measured, observations
 
 
@@ -142,16 +175,23 @@ def _compare_prepared(left, right, *, include_vram_distribution):
     if type(include_vram_distribution) is not bool:
         raise ValueError('Opção de distribuição inválida.')
     observations = old_observations + new_observations
+    has_telemetry = any(len(observation) == 3 for observation in observations)
 
     def compare(i, j):
-        old_inventory, old_nvidia = observations[i]
-        new_inventory, new_nvidia = observations[j]
-        return {'inventory': hardware_compare._compare_projected(
-                    old_inventory, new_inventory, include_vram_distribution=include_vram_distribution),
-                'nvidia': compare_nvidia(old_nvidia, new_nvidia)}
+        old_inventory, old_nvidia = observations[i][:2]
+        new_inventory, new_nvidia = observations[j][:2]
+        result = {'inventory': hardware_compare._compare_projected(
+                      old_inventory, new_inventory, include_vram_distribution=include_vram_distribution),
+                  'nvidia': compare_nvidia(old_nvidia, new_nvidia)}
+        if has_telemetry:
+            result['telemetry'] = compare_telemetry(
+                observations[i][2] if len(observations[i]) == 3 else None,
+                observations[j][2] if len(observations[j]) == 3 else None)
+        return result
 
     # Comparar os quatro pares sem misturar fases nem inferir causalidade.
-    return {'schema_version': 1, 'scope': SCOPE, **dict.fromkeys(FLAGS, False),
+    return {'schema_version': 2 if has_telemetry else 1, 'scope': SCOPE,
+            **dict.fromkeys(FLAGS, False),
             'measurements': measurements, 'previous_session': compare(0, 1),
             'current_session': compare(2, 3), 'between_before': compare(0, 2),
             'between_after': compare(1, 3)}
@@ -230,6 +270,37 @@ def context_text(context):
             f"{env['implementation']} {env['python']}; {env['os']}; {env['machine']}")
 
 
+TELEMETRY_LABELS = {
+    'vram_total_bytes': 'VRAM total (bytes)',
+    'vram_used_bytes': 'VRAM utilizada (bytes)',
+    'vram_free_bytes': 'VRAM livre (bytes)',
+    'temperature_celsius': 'Temperatura (°C)',
+    'power_milliwatts': 'Potência reportada (mW)',
+}
+
+
+def telemetry_lines(comparison):
+    lines = ['', 'Telemetria NVIDIA — ' + PRESENCE_LABELS[comparison['presence']]]
+    for phase, label in (('previous', 'Anterior'), ('current', 'Atual')):
+        data = comparison[phase]
+        if data is None:
+            lines.append(label + ': observação omitida.')
+            continue
+        def show(value):
+            return 'desconhecido' if value is None else str(value)
+        lines.append(label + ': ' + hardware_compare.display_value('status', data['status']) +
+                     '; registos recebidos: ' + show(data['received_records']))
+        for key in nvidia_telemetry.METRICS:
+            metric = data['metrics'][key]
+            lines.append('  ' + TELEMETRY_LABELS[key] +
+                         ': conhecidos ' + show(metric['known_records']) +
+                         '; desconhecidos ' + show(metric['unknown_records']) +
+                         '; mínimo ' + show(metric['minimum']) +
+                         '; máximo ' + show(metric['maximum']))
+    lines.append('Extremos marginais; sem associação de dispositivos, energia ou causalidade.')
+    return lines
+
+
 def observation_lines(comparison):
     # Reutilizar os mesmos rótulos e estados do consumidor de inventários.
     lines = hardware_compare.render_text(comparison['inventory']).rstrip().splitlines()
@@ -246,13 +317,13 @@ def observation_lines(comparison):
                      hardware_compare.display_value('records', row['previous']) + ' / ' +
                      hardware_compare.display_value('records', row['current']) +
                      ' [' + hardware_compare.CHANGE_LABELS[row['state']] + ']')
+    if 'telemetry' in comparison:
+        lines.extend(telemetry_lines(comparison['telemetry']))
     return lines
 
 
 def render_session(data, *, include_vram_distribution=False):
-    cases = benchmark_suite.validate_report(data['benchmark'])
-    validate_observation(data['before'])
-    validate_observation(data['after'])
+    cases = _validate_evidence(data)
     lines = ['Sessão de benchmark declarada — BioLab Workbench',
              context_text(data['benchmark']),
              'Associação pelo operador; cronologia, identidade e capacidade não verificadas.',
@@ -264,9 +335,13 @@ def render_session(data, *, include_vram_distribution=False):
         lines.append(f'{index}. {BENCHMARK_LABELS[name]} — {workload_text(workload)}')
         for operation, values in sorted(measured.items()):
             lines.append(f'  {OPERATION_LABELS[operation]}: {measurement_text(values)}')
-    lines.extend(('', 'Observações antes / depois',
-                  *observation_lines(compare_observations(data['before'], data['after'],
-                      include_vram_distribution=include_vram_distribution))))
+    observations = compare_observations(data['before'], data['after'],
+                                        include_vram_distribution=include_vram_distribution)
+    if data['schema_version'] == 2:
+        observations['telemetry'] = compare_telemetry(
+            telemetry_summary(data['telemetry']['before']),
+            telemetry_summary(data['telemetry']['after']))
+    lines.extend(('', 'Observações antes / depois', *observation_lines(observations)))
     lines.extend(('', 'As observações não comprovam estabilidade durante a carga nem causalidade.'))
     return '\n'.join(lines) + '\n'
 
@@ -313,6 +388,8 @@ def main():
     pack.add_argument('--inventory-kind', choices=('inventory', 'summary'), required=True)
     pack.add_argument('--nvidia-before', type=Path)
     pack.add_argument('--nvidia-after', type=Path)
+    pack.add_argument('--telemetry-before', type=Path)
+    pack.add_argument('--telemetry-after', type=Path)
     verify = commands.add_parser('verify', help='conferir o documento guardado')
     verify.add_argument('input', type=Path)
     describe = commands.add_parser('describe', help='apresentar uma sessão validada em texto')
@@ -329,7 +406,9 @@ def main():
         if args.command == 'assemble':
             output = encode(assemble(args.benchmark, args.before, args.after,
                                      inventory_kind=args.inventory_kind,
-                                     nvidia_before=args.nvidia_before, nvidia_after=args.nvidia_after))
+                                     nvidia_before=args.nvidia_before, nvidia_after=args.nvidia_after,
+                                     telemetry_before=args.telemetry_before,
+                                     telemetry_after=args.telemetry_after))
         elif args.command == 'verify':
             read_evidence(args.input)
             output = ('Evidência declarativa coerente; origem, cronologia, identidade e capacidade '
