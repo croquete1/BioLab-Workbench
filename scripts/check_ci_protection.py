@@ -14,6 +14,7 @@ ACTIONS = 15368
 WORKFLOW_ID = 444567703
 WORKFLOW_NAME = 'Document validation'
 WORKFLOW_PATH = '.github/workflows/docs.yml'
+EVENTS = ('pull_request', 'push')
 # Referência declarada no workflow; alterações deliberadas exigem revisão.
 ACTION_PINS = {
     'checkout': '3d3c42e5aac5ba805825da76410c181273ba90b1',
@@ -91,9 +92,12 @@ def check_identity(head, run, attempt):
             and type(attempt) is int and attempt > 0, 'Identificação da execução inválida.')
 
 
-def check_run(data, head, run, attempt):
+def check_run(data, head, run, attempt, *, expected_event=None):
     """Confirmar a conclusão e o workflow na fotografia da tentativa."""
     check_identity(head, run, attempt)
+    require(expected_event is None or
+            (type(expected_event) is str and expected_event in EVENTS),
+            'Tipo de evidência solicitado inválido.')
     require(type(data) is dict, 'Fotografia da execução inválida.')
     require(type(data.get('id')) is int and data['id'] == run
             and type(data.get('run_attempt')) is int and data['run_attempt'] == attempt
@@ -105,8 +109,18 @@ def check_run(data, head, run, attempt):
         repository = data.get(field)
         require(type(repository) is dict and repository.get('full_name') == REPO,
                 'Repositório da execução inesperado.')
+    event, branch = data.get('event'), data.get('head_branch')
+    require(type(event) is str and event in EVENTS,
+            'Evento de execução incompatível com o workflow.')
+    require(type(branch) is str and bool(branch.strip()),
+            'Branch da execução ausente ou inválida.')
+    require(event != 'push' or branch == 'main',
+            'Push fora da main não constitui evidência pós-merge.')
+    require(expected_event is None or event == expected_event,
+            'Evento da execução divergente do tipo de evidência solicitado.')
     require(data.get('status') == 'completed' and data.get('conclusion') == 'success',
             'Execução sem sucesso confirmado.')
+    return event
 
 
 def check_steps(job):
@@ -218,10 +232,14 @@ def main(argv=None):
     parser.add_argument('--head', required=True)
     parser.add_argument('--run', required=True, type=int)
     parser.add_argument('--attempt', required=True, type=int)
+    parser.add_argument('--event', choices=EVENTS,
+                        help='exigir o tipo de evidência declarado (PR ou push main)')
     args = parser.parse_args(argv)
     try:
+        check_identity(args.head, args.run, args.attempt)
         check_ruleset(read_snapshot(args.ruleset))
-        check_run(read_snapshot(args.execution), args.head, args.run, args.attempt)
+        event = check_run(read_snapshot(args.execution), args.head, args.run, args.attempt,
+                          expected_event=args.event)
         check_jobs(read_snapshot(args.jobs), args.head, args.run, args.attempt)
     except OSError:
         return report_error('CI: falha de leitura da fotografia.', 1)
@@ -234,7 +252,8 @@ def main(argv=None):
         return report_error('CI: fotografia incoerente ou checks insuficientes.', 2)
     return write_output(('CI: oito checks obrigatórios e oito jobs PASS e passos '
                          'conferidos na tentativa declarada; autenticidade e '
-                         'atualidade não verificadas.\n').encode('utf-8'))
+                         'atualidade não verificadas.\n'
+                         f'Evento declarado: {event}.\n').encode('utf-8'))
 
 
 if __name__ == '__main__':

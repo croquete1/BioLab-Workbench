@@ -37,6 +37,7 @@ def execution():
             'workflow_id': ci.WORKFLOW_ID, 'name': ci.WORKFLOW_NAME,
             'path': ci.WORKFLOW_PATH, 'repository': {'full_name': ci.REPO},
             'head_repository': {'full_name': ci.REPO},
+            'event': 'pull_request', 'head_branch': 'fix/fixture',
             'status': 'completed', 'conclusion': 'success'}
 
 
@@ -242,8 +243,17 @@ class CIProtectionTests(unittest.TestCase):
     def test_execution_must_match_workflow_repository_and_completed_attempt(self):
         data = execution()
         frozen = copy.deepcopy(data)
-        ci.check_run(data, HEAD, RUN, ATTEMPT)
+        self.assertEqual(ci.check_run(data, HEAD, RUN, ATTEMPT), 'pull_request')
+        self.assertEqual(ci.check_run(data, HEAD, RUN, ATTEMPT,
+                                      expected_event='pull_request'), 'pull_request')
+        pushed = dict(data, event='push', head_branch='main')
+        self.assertEqual(ci.check_run(pushed, HEAD, RUN, ATTEMPT,
+                                      expected_event='push'), 'push')
         self.assertEqual(data, frozen)
+        for snapshot, selection in ((data, 'push'), (pushed, 'pull_request'),
+                                    (data, 'workflow_dispatch'), (data, True), (data, [])):
+            with self.subTest(selection=selection), self.assertRaises(ValueError):
+                ci.check_run(snapshot, HEAD, RUN, ATTEMPT, expected_event=selection)
         for mutate in (
                 lambda x: x.update(id=RUN + 1),
                 lambda x: x.update(head_sha='b' * 40),
@@ -256,6 +266,14 @@ class CIProtectionTests(unittest.TestCase):
                 lambda x: x['head_repository'].update(full_name='other/repo'),
                 lambda x: x.update(status='in_progress'),
                 lambda x: x.update(conclusion='failure'),
+                lambda x: x.pop('event'),
+                lambda x: x.update(event='workflow_dispatch'),
+                lambda x: x.update(event='schedule'),
+                lambda x: x.update(event=[]),
+                lambda x: x.pop('head_branch'),
+                lambda x: x.update(head_branch=' '),
+                lambda x: x.update(head_branch=True),
+                lambda x: x.update(event='push', head_branch='fix/fixture'),
                 lambda x: x.pop('run_attempt')):
             invalid = execution()
             mutate(invalid)
@@ -274,10 +292,10 @@ class CIProtectionTests(unittest.TestCase):
             args = [str(rules), str(run), str(results), '--head', HEAD,
                     '--run', str(RUN), '--attempt', str(ATTEMPT)]
             results.write_text(json.dumps(jobs()), encoding='utf-8')
-            def invoke():
+            def invoke(extra=(), argv=None):
                 out, err = BytesIO(), StringIO()
                 with redirect_stdout(SimpleNamespace(buffer=out)), redirect_stderr(err):
-                    code = ci.main(args)
+                    code = ci.main([*(args if argv is None else argv), *extra])
                 return code, out.getvalue().decode('utf-8'), err.getvalue()
 
             for payload, expected, diagnostic in (
@@ -297,6 +315,39 @@ class CIProtectionTests(unittest.TestCase):
                     self.assertEqual(err, '')
                     self.assertTrue(out.endswith('\n'))
                     self.assertIn('autenticidade e atualidade não verificadas', out)
+
+            # A identificação inválida deve falhar antes de qualquer I/O.
+            with patch.object(ci, 'read_snapshot') as read:
+                for option, value in (('--head', 'private-sha'), ('--run', '0'),
+                                      ('--attempt', '-1')):
+                    invalid_args = list(args)
+                    invalid_args[invalid_args.index(option) + 1] = value
+                    code, out, err = invoke(argv=invalid_args)
+                    self.assertEqual((code, out), (2, ''))
+                    self.assertIn('Identificação da execução inválida', err)
+                    self.assertNotIn('private-', err)
+                read.assert_not_called()
+
+            code, out, err = invoke(('--event', 'pull_request'))
+            self.assertEqual((code, err), (0, ''))
+            self.assertIn('Evento declarado: pull_request.', out)
+            code, out, err = invoke(('--event', 'push'))
+            self.assertEqual((code, out), (2, ''))
+            self.assertIn('Evento da execução divergente', err)
+            run.write_text(json.dumps(dict(execution(), event='push', head_branch='main')),
+                           encoding='utf-8')
+            code, out, err = invoke(('--event', 'push'))
+            self.assertEqual((code, err), (0, ''))
+            self.assertIn('Evento declarado: push.', out)
+            run.write_text(json.dumps(dict(execution(), event='push', head_branch='private-branch')),
+                           encoding='utf-8')
+            with patch.object(ci, 'read_snapshot', wraps=ci.read_snapshot) as read:
+                code, out, err = invoke(('--event', 'push'))
+                self.assertEqual((code, out), (2, ''))
+                self.assertIn('Push fora da main', err)
+                self.assertNotIn('private-branch', err)
+                self.assertEqual([call.args[0] for call in read.call_args_list], [rules, run])
+            run.write_text(json.dumps(execution()), encoding='utf-8')
 
             missing = ruleset()
             required = missing['rules'][-1]['parameters']['required_status_checks']
