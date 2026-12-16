@@ -465,8 +465,11 @@ class CIRunnerTests(unittest.TestCase):
 
     def test_module_floors_match_observed_suites(self):
         self.assertEqual(set(ci.MIN_MODULE_TESTS), set(ci.PATTERNS))
-        self.assertEqual(len(ci.MIN_MODULE_TESTS['unit']), 59)
+        self.assertEqual(len(ci.MIN_MODULE_TESTS['unit']), 60)
         self.assertEqual(ci.MIN_MODULE_TESTS['unit']['test_ci_runner'], 31)
+        self.assertEqual(ci.MIN_MODULE_TESTS['unit']['test_release_source'], 26)
+        self.assertEqual(ci.MIN_MODULE_TESTS['unit']['test_ci_rust'], 15)
+        self.assertEqual(ci.MIN_MODULE_TESTS['unit']['test_roadmap'], 38)
         for name, modules in ci.MIN_MODULE_TESTS.items():
             self.assertEqual(sum(modules.values()), ci.MIN_TESTS[name])
             self.assertTrue(all(type(n) is int and n > 0 for n in modules.values()))
