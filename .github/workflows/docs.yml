@@ -35,13 +35,13 @@ jobs:
         run: python -c "import sys; expected = tuple(map(int, sys.argv[1].split('.'))); print(sys.version); sys.exit(0 if sys.implementation.name == 'cpython' and sys.version_info[:3] == expected and sys.version_info.releaselevel == 'final' else 1)" "${{ runner.os == 'Windows' && '3.13.17' || '3.13.18' }}"
       - run: python scripts/check_roadmap.py
       - run: python scripts/check_upstreams.py
-      - run: python -m unittest discover -s tests -v --durations 20
+      - run: python -m scripts.run_ci_tests unit
       # Provar a abertura do pacote extraído no browser já instalado no runner.
       # O hash impresso permite comparar os dois SO no mesmo SHA.
-      - run: python -m unittest discover -s tests -p e2e_demo_browser.py -v --durations 20
+      - run: python -m scripts.run_ci_tests browser
       # F06.3: teclado com eventos sintetizados (DevTools local, porta efémera em
       # 127.0.0.1, perfil temporário); não é teclado físico nem tecnologia assistiva.
-      - run: python -m unittest discover -s tests -p e2e_keyboard.py -v --durations 20
+      - run: python -m scripts.run_ci_tests keyboard
   # Informativo, fora dos checks obrigatórios: as máquinas de referência usam
   # séries Python mais recentes do que a do CI. Não substitui o job docs.
   python-recent:
@@ -67,7 +67,7 @@ jobs:
         run: python -c "import sys; expected = tuple(map(int, sys.argv[1].split('.'))); print(sys.version); sys.exit(0 if sys.implementation.name == 'cpython' and sys.version_info[:3] == expected and sys.version_info.releaselevel == 'final' else 1)" "${{ matrix.python }}"
       - run: python scripts/check_roadmap.py
       - run: python scripts/check_upstreams.py
-      - run: python -m unittest discover -s tests -v --durations 20
+      - run: python -m scripts.run_ci_tests unit
   rust:
     strategy:
       fail-fast: false
@@ -110,7 +110,7 @@ jobs:
           python-version: ${{ runner.os == 'Windows' && '3.13.17' || '3.13.18' }}
       - name: Confirmar CPython exato
         run: python -c "import sys; expected = tuple(map(int, sys.argv[1].split('.'))); print(sys.version); sys.exit(0 if sys.implementation.name == 'cpython' and sys.version_info[:3] == expected and sys.version_info.releaselevel == 'final' else 1)" "${{ runner.os == 'Windows' && '3.13.17' || '3.13.18' }}"
-      - run: python -m unittest discover -s tests -p e2e_metadata.py -v --durations 20
+      - run: python -m scripts.run_ci_tests metadata
         env:
           PYTHONUTF8: '1'
       # Repetir a integração na série estável atual sem retirar a prova 3.13.
@@ -119,7 +119,7 @@ jobs:
           python-version: '3.15.3'
       - name: Confirmar CPython exato
         run: python -c "import sys; expected = tuple(map(int, sys.argv[1].split('.'))); print(sys.version); sys.exit(0 if sys.implementation.name == 'cpython' and sys.version_info[:3] == expected and sys.version_info.releaselevel == 'final' else 1)" "3.15.3"
-      - run: python -m unittest discover -s tests -p e2e_metadata.py -v --durations 20
+      - run: python -m scripts.run_ci_tests metadata
         env:
           PYTHONUTF8: '1'
       # O contrato de compatibilidade não é substituído pelo sucesso no Rust atual.

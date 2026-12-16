@@ -1,7 +1,8 @@
 """Contrato comum ao produtor e aos consumidores de diagnósticos offline."""
 import json
 
-from . import benchmark_evidence, benchmark_suite, hardware_summary, metadata_verify, queue_verify
+from . import (benchmark_evidence, benchmark_suite, hardware_summary, metadata_verify,
+               nvidia_telemetry, queue_verify)
 from .hardware_summary import reject_constant, unique_object
 from .package_format import MAX_PACKAGE_BYTES
 from .panel_contract import count, fields, require
@@ -19,7 +20,10 @@ V1_LIMITS = {
     'benchmark-evidence': benchmark_evidence.MAX_EVIDENCE,
 }
 NATIVE_LIMITS = dict(metadata_verify.LIMITS)
-LIMITS = {**V1_LIMITS, **NATIVE_LIMITS}
+V2_LIMITS = {**V1_LIMITS, **NATIVE_LIMITS}
+TELEMETRY_LIMITS = {'nvidia-telemetry': nvidia_telemetry.MAX_OUTPUT,
+                    'nvidia-telemetry-comparison': nvidia_telemetry.MAX_COMPARISON}
+LIMITS = {**V2_LIMITS, **TELEMETRY_LIMITS}
 STATES = ('coherent', 'invalid', 'unreadable')
 LABELS = {'coherent': 'coerente', 'invalid': 'inválido ou incoerente',
           'unreadable': 'falha de leitura'}
@@ -31,12 +35,22 @@ FLAGS = ('authenticity_verified', 'scientific_content_verified',
 KINDS = tuple(LIMITS)
 
 
+def version_for_kinds(kinds):
+    version = 1
+    for kind in kinds:
+        if kind in TELEMETRY_LIMITS:
+            return 3
+        if kind in NATIVE_LIMITS:
+            version = 2
+    return version
+
+
 def validate_report(data):
     """Contrato fechado; validar posições e derivar as contagens da tabela."""
     fields(data, {'schema_version', 'scope', 'requested', 'counts', 'items', *FLAGS})
     version = data['schema_version']
-    require(type(version) is int and version in (1, 2))
-    allowed = V1_LIMITS if version == 1 else LIMITS
+    require(type(version) is int and version in (1, 2, 3))
+    allowed = (V1_LIMITS, V2_LIMITS, LIMITS)[version - 1]
     require(data['scope'] == 'explicit_local_documents')
     for flag in FLAGS:
         require(data[flag] is False)
@@ -48,17 +62,15 @@ def validate_report(data):
         count(value, MAX_ITEMS)
     require(type(items) is list and len(items) == data['requested'])
     derived = dict.fromkeys(STATES, 0)
-    has_native = False
     for position, row in enumerate(items, 1):
         fields(row, {'position', 'kind', 'state'})
         require(type(row['position']) is int and row['position'] == position)
         require(type(row['kind']) is str and row['kind'] in allowed)
-        has_native = has_native or row['kind'] in NATIVE_LIMITS
         require(type(row['state']) is str and row['state'] in STATES)
         derived[row['state']] += 1
     require(derived == counts)
-    # Uma seleção antiga conserva o contrato v1, mesmo com falhas.
-    require((version == 2) == has_native)
+    # Seleções antigas conservam exatamente a sua versão, mesmo com falhas.
+    require(version == version_for_kinds(row['kind'] for row in items))
     return data
 
 

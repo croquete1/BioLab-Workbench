@@ -4,12 +4,13 @@ import json
 from pathlib import Path
 
 from . import (a2_verify, benchmark_evidence, benchmark_suite, hardware_summary,
-               metadata_verify, nvidia_summary, package_verify, queue_verify)
+               metadata_verify, nvidia_summary, nvidia_telemetry, package_verify, queue_verify)
 from .cli_exit import exit_cli, report_error, write_output
 from .local_input import read_regular_file
 
 from .report_audit_contract import (MAX_ITEMS, LIMITS, NATIVE_LIMITS, STATES, LABELS, FLAGS,
-                                    validate_report, encode_report, render_text, result_code)
+                                    validate_report, encode_report, render_text, result_code,
+                                    version_for_kinds)
 
 def validate_payload(kind, payload):
     """Delegar no contrato escolhido explicitamente, sem inferir formatos."""
@@ -19,6 +20,10 @@ def validate_payload(kind, payload):
         raise ValueError('Documento demasiado extenso.')
     if kind in NATIVE_LIMITS:
         metadata_verify.verify(payload, kind)
+    elif kind == 'nvidia-telemetry':
+        nvidia_telemetry.decode_report(payload)
+    elif kind == 'nvidia-telemetry-comparison':
+        nvidia_telemetry.decode_comparison(payload)
     elif kind == 'a1-zip':
         package_verify.verify_package(payload, 'demo')
     elif kind == 'a2-json':
@@ -77,7 +82,7 @@ def audit(items):
                 del payload
         counts[state] += 1
         rows.append({'position': index, 'kind': kind, 'state': state})
-    version = 2 if any(row['kind'] in NATIVE_LIMITS for row in rows) else 1
+    version = version_for_kinds(row['kind'] for row in rows)
     return validate_report({'schema_version': version, 'scope': 'explicit_local_documents',
                             **dict.fromkeys(FLAGS, False), 'requested': len(items),
                             'counts': counts, 'items': rows})
