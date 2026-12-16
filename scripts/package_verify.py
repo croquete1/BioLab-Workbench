@@ -107,8 +107,8 @@ def verify_central_directory(payload, infos, directory_start):
         raise ValueError('Limite do índice central incoerente.')
 
 
-def verify_package(payload, kind):
-    """Verificar somente os membros esperados e os hashes declarados no próprio ZIP."""
+def _verified_ranges(payload, kind):
+    """Devolver os limites físicos apenas após todos os controlos de integridade."""
     if len(payload) > MAX_PACKAGE_BYTES or kind not in MEMBERS:
         raise ValueError('Pacote demasiado extenso ou formato não suportado.')
     try:
@@ -151,10 +151,51 @@ def verify_package(payload, kind):
             start, end = ranges['SHA256SUMS']
             if view[start:end] != expected:
                 raise ValueError('Checksums incoerentes.')
+            return ranges
     except (BadZipFile, ValueError, RuntimeError, NotImplementedError, EOFError,
             OSError, struct.error) as error:
         # Não publicar nomes ou dados arbitrários provenientes do pacote.
         raise ValueError('Pacote inválido ou incoerente.') from error
+
+
+def verify_package(payload, kind):
+    """Verificar somente os membros esperados e os hashes declarados no próprio ZIP."""
+    _verified_ranges(payload, kind)
+
+
+class _VerifiedMembers:
+    """Acesso aos membros do mesmo pacote imutável já conferido."""
+    __slots__ = ('_payload', '_ranges')
+
+    def __init__(self, payload, kind):
+        if type(payload) is not bytes:
+            raise ValueError('É necessário um pacote imutável.')
+        self._ranges = _verified_ranges(payload, kind)
+        self._payload = payload
+
+    def read(self, name):
+        start, end = self._ranges[name]
+        return self._payload[start:end]
+
+    def equals(self, name, expected):
+        # startswith com limites e comprimento exato compara bytes
+        # diretamente, sem copiar o membro nem iterar uma memoryview.
+        start, end = self._ranges[name]
+        return len(expected) == end - start and self._payload.startswith(expected, start, end)
+
+    def views(self):
+        view = memoryview(self._payload)
+        return {name: view[start:end] for name, (start, end) in self._ranges.items()}
+
+
+def verified_members(payload, kind):
+    """Emprestar vistas de leitura após conferência integral."""
+    return _VerifiedMembers(payload, kind).views()
+
+
+def verified_package(payload, kind):
+    """Permitir leitura e comparação exata sem uma segunda abertura ZIP."""
+    return _VerifiedMembers(payload, kind)
 
 
 def main():

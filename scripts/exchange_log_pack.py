@@ -5,10 +5,10 @@ from pathlib import Path
 
 if __package__:
     from .cli_exit import exit_cli, report_error, write_output
-    from .local_input import read_regular_file
+    from .local_input import read_regular_file, read_regular_file_into
 else:
     from cli_exit import exit_cli, report_error, write_output
-    from local_input import read_regular_file
+    from local_input import read_regular_file, read_regular_file_into
 
 # Contrato de enquadramento v1 de src/exchange_log.rs.
 MAGIC = b'biolab-exchange-log\t1\n'
@@ -26,38 +26,71 @@ def bounded_bytes(payload, limit):
     return payload
 
 
-def pack(descriptor, pairs):
-    """Enquadrar bytes opacos; a validação semântica pertence ao núcleo Rust."""
-    if not 1 <= len(pairs) <= MAX_PAIRS:
+def start_envelope(descriptor, count):
+    if not 1 <= count <= MAX_PAIRS:
         raise ValueError('Número de pares inválido.')
     descriptor = bounded_bytes(descriptor, MAX_DESCRIPTOR_BYTES)
     output = BytesIO()
     output.write(MAGIC)
-    output.write(f'descriptor_bytes\t{len(descriptor)}\npair_count\t{len(pairs)}\n'.encode('ascii'))
+    output.write(f'descriptor_bytes\t{len(descriptor)}\npair_count\t{count}\n'.encode('ascii'))
     output.write(descriptor)
-    for request, response in pairs:
-        request = bounded_bytes(request, MAX_FRAME_BYTES)
-        response = bounded_bytes(response, MAX_FRAME_BYTES)
-        output.write(f'request_bytes\t{len(request)}\nresponse_bytes\t{len(response)}\n'.encode('ascii'))
-        output.write(request)
-        output.write(response)
+    return output
+
+
+def append_pair(output, request, response):
+    request = bounded_bytes(request, MAX_FRAME_BYTES)
+    response = bounded_bytes(response, MAX_FRAME_BYTES)
+    write_pair(output, request, response)
+
+
+def write_pair(output, request, response):
+    output.write(f'request_bytes\t{len(request)}\nresponse_bytes\t{len(response)}\n'.encode('ascii'))
+    output.write(request)
+    output.write(response)
+
+
+def finish_envelope(output):
     if output.tell() > MAX_LOG_BYTES:
         raise ValueError('Lote demasiado extenso.')
     return output.getvalue()
+
+
+def pack(descriptor, pairs):
+    """Enquadrar bytes opacos; a validação semântica pertence ao núcleo Rust."""
+    output = start_envelope(descriptor, len(pairs))
+    for request, response in pairs:
+        append_pair(output, request, response)
+    return finish_envelope(output)
 
 
 def pack_files(descriptor_path, pairs):
     """Ler só os caminhos explícitos, com limites; nunca publicar um prefixo."""
     if not 1 <= len(pairs) <= MAX_PAIRS:
         raise ValueError('Número de pares inválido.')
-    descriptor = bounded_bytes(read_regular_file(descriptor_path, MAX_DESCRIPTOR_BYTES),
-                               MAX_DESCRIPTOR_BYTES)
-    messages = []
-    for request, response in pairs:
-        left = bounded_bytes(read_regular_file(request, MAX_FRAME_BYTES), MAX_FRAME_BYTES)
-        right = bounded_bytes(read_regular_file(response, MAX_FRAME_BYTES), MAX_FRAME_BYTES)
-        messages.append((left, right))
-    return pack(descriptor, messages)
+    with start_envelope(read_regular_file(descriptor_path, MAX_DESCRIPTOR_BYTES),
+                        len(pairs)) as output:
+        scratch = None
+        remaining = len(pairs)
+        for request, response in pairs:
+            if scratch is None:
+                left = bounded_bytes(read_regular_file(request, MAX_FRAME_BYTES), MAX_FRAME_BYTES)
+                right = bounded_bytes(read_regular_file(response, MAX_FRAME_BYTES), MAX_FRAME_BYTES)
+                append_pair(output, left, right)
+                # Só reservar scratch para uma sequência de frames grandes.
+                if remaining >= 8 and len(left) + len(right) >= 32768:
+                    scratch = (bytearray(MAX_FRAME_BYTES + 1), bytearray(MAX_FRAME_BYTES + 1))
+            else:
+                left = read_regular_file_into(request, scratch[0])
+                if not 1 <= len(left) <= MAX_FRAME_BYTES:
+                    raise ValueError('Bloco vazio ou excessivo.')
+                right = read_regular_file_into(response, scratch[1])
+                if not 1 <= len(right) <= MAX_FRAME_BYTES:
+                    raise ValueError('Bloco vazio ou excessivo.')
+                # BytesIO copia as vistas antes de reutilizar os buffers.
+                write_pair(output, left, right)
+            remaining -= 1
+            del left, right
+        return finish_envelope(output)
 
 
 def demo_log():

@@ -218,3 +218,81 @@ fn validates_full_batch_at_payload_and_pair_limits() {
         })
     ));
 }
+
+fn benchmark_fixture(count: usize, payload_bytes: usize) -> Vec<u8> {
+    let payload = vec![0xA5; payload_bytes];
+    let pairs: Vec<_> = (0..count)
+        .map(|index| {
+            let status = if index % 3 == 2 {
+                Status::Rejected
+            } else {
+                Status::Ok
+            };
+            pair(index as u64 + 1, &payload, status)
+        })
+        .collect();
+    log(DESCRIPTOR, &pairs)
+}
+
+fn assert_benchmark_summary(input: &[u8], count: usize, payload_bytes: usize) {
+    let summary = check_log("1", input).unwrap();
+    let rejected = count / 3;
+    assert_eq!(summary.pairs, count);
+    assert_eq!(summary.ok, count - rejected);
+    assert_eq!(summary.rejected, rejected);
+    assert_eq!(summary.request_payload_bytes, count * payload_bytes);
+    assert_eq!(
+        summary.response_payload_bytes,
+        (count - rejected) * payload_bytes
+    );
+}
+
+#[test]
+fn benchmark_fixtures_match_expected_summary() {
+    for count in [1, 8, MAX_PAIRS] {
+        for size in [0, 4096, 65536] {
+            let input = benchmark_fixture(count, size);
+            assert_benchmark_summary(&input, count, size);
+        }
+    }
+}
+
+#[test]
+#[ignore = "medição manual opt-in, sem limite temporal em CI partilhado"]
+fn exchange_log_baseline_manual() {
+    use std::hint::black_box;
+    use std::time::Instant;
+
+    const WARMUP: usize = 8;
+    const SAMPLES: usize = 31;
+    const BATCH: usize = 8;
+    println!(
+        "EXCHANGE_LOG_BASELINE os={} arch={} debug_assertions={} warmup={WARMUP}",
+        std::env::consts::OS,
+        std::env::consts::ARCH,
+        cfg!(debug_assertions)
+    );
+    for count in [1, 8, MAX_PAIRS] {
+        for size in [0, 4096, 65536] {
+            let input = benchmark_fixture(count, size);
+            assert_benchmark_summary(&input, count, size);
+            for _ in 0..WARMUP {
+                black_box(check_log("1", black_box(&input)).unwrap());
+            }
+            let mut times = Vec::with_capacity(SAMPLES);
+            for _ in 0..SAMPLES {
+                let start = Instant::now();
+                for _ in 0..BATCH {
+                    black_box(check_log("1", black_box(&input)).unwrap());
+                }
+                times.push(start.elapsed().as_nanos());
+            }
+            times.sort_unstable();
+            let p95 = (SAMPLES * 95).div_ceil(100) - 1;
+            println!(
+                "EXCHANGE_LOG_BASELINE pairs={count} payload_bytes={size} samples={SAMPLES} batch={BATCH} median_batch_ns={} p95_batch_ns={}",
+                times[SAMPLES / 2], times[p95]
+            );
+        }
+    }
+}

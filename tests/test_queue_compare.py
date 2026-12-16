@@ -6,6 +6,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 
 from scripts import queue_compare as qc
 from scripts import queue_summary as qs
@@ -148,6 +149,58 @@ class QueueCompareTests(unittest.TestCase):
         for previous, current in ((padded + b' ', empty), (empty, padded + b' ')):
             with self.assertRaises(ValueError):
                 qc.parse_comparison(previous, current)
+
+    def test_read_comparison_validates_once_and_preserves_order(self):
+        old = snapshot([job(1), job(2, 'running')])
+        new = snapshot([job(1, 'failed'), job(3)])
+        expected = qc.compare_snapshots(old, new)
+        events = []
+        summarize = qc.summarize_queue
+        decode = qc.decode_snapshot
+
+        def read(path, limit):
+            self.assertEqual(limit, qs.MAX_QUEUE_INPUT)
+            events.append(('read', path))
+            return encode(old if path == 'old' else new)
+
+        def validate(data):
+            events.append(('validate', data))
+            return summarize(data)
+
+        with patch.object(qc, 'read_regular_file', side_effect=read):
+            with patch.object(qc, 'summarize_queue', side_effect=validate):
+                with patch.object(qc, 'decode_snapshot', wraps=decode) as decoded:
+                    self.assertEqual(qc.read_comparison('old', 'new'), expected)
+                    self.assertEqual(decoded.call_count, 2)
+        self.assertEqual(events, [('read', 'old'), ('validate', old),
+                                  ('read', 'new'), ('validate', new)])
+
+    def test_invalid_previous_never_reads_or_decodes_current(self):
+        bad = snapshot([job(1)])
+        bad['counts']['queued'] = 0
+        for invalid in (encode(bad), b'null', b'{"a":1,"a":2}', b'\xff'):
+            with self.subTest(invalid=invalid):
+                with patch.object(qc, 'read_regular_file', return_value=invalid) as read:
+                    with self.assertRaises(ValueError):
+                        qc.read_comparison('old', 'new')
+                    read.assert_called_once_with('old', qs.MAX_QUEUE_INPUT)
+                with patch.object(qc, 'decode_snapshot', wraps=qc.decode_snapshot) as decode:
+                    with self.assertRaises(ValueError):
+                        qc.parse_comparison(invalid, b'{}')
+                    decode.assert_called_once_with(invalid)
+
+    def test_real_maximum_files_match_public_comparison(self):
+        left = snapshot([job(i, 'queued', 0) for i in range(1, qs.MAX_JOBS + 1)])
+        right = snapshot([job(i, 'failed', 1) for i in range(1, qs.MAX_JOBS + 1)])
+        with tempfile.TemporaryDirectory() as directory:
+            old, new = (Path(directory) / name for name in ('old', 'new'))
+            old.write_bytes(encode(left))
+            new.write_bytes(encode(right))
+            with patch.object(qc, 'summarize_queue', wraps=qc.summarize_queue) as validate:
+                actual = qc.read_comparison(old, new)
+                self.assertEqual(validate.call_count, 2)
+            self.assertEqual(actual, qc.compare_snapshots(left, right))
+            self.assert_conservation(actual)
 
     def test_invalid_contract_either_side_and_cli(self):
         valid = encode(snapshot([job(1)]))

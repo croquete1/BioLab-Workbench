@@ -20,6 +20,8 @@ MAX_QUEUE_INPUT = 3 * 1024 * 1024
 MAX_JOBS = 10_000
 MAX_JOB_ID = (1 << 53) - 1
 MAX_ATTEMPTS = 1000
+MAX_VALIDATED_ADAPTERS = 128
+MIN_CACHE_JOBS = 32
 STATES = ('queued', 'running', 'succeeded', 'failed', 'cancelled', 'interrupted')
 NEEDS_ATTEMPT = ('running', 'succeeded', 'failed', 'interrupted')
 SNAPSHOT_FIELDS = {'schema_version', 'format_valid', 'jobs', 'counts',
@@ -38,22 +40,39 @@ def summarize_queue(snapshot):
     fields(snapshot['counts'], set(STATES))
     counts = dict.fromkeys(STATES, 0)
     keys = set()
+    adapters = set() if len(jobs) >= MIN_CACHE_JOBS else None
     previous_id = 0
     total_attempts = exhausted_queued = exhausted_interrupted = 0
     fifo_head_exhausted = None
     for job in jobs:
-        fields(job, JOB_FIELDS)
+        # O percurso válido não precisa de chamadas auxiliares só para
+        # confirmar predicados. Manter a mesma ordem e diagnóstico na falha.
+        if type(job) is not dict or job.keys() != JOB_FIELDS:
+            require(False)
         job_id, key = job['id'], job['key']
-        require(type(job_id) is int and previous_id < job_id <= MAX_JOB_ID)
+        if type(job_id) is not int or not previous_id < job_id <= MAX_JOB_ID:
+            require(False)
         previous_id = job_id
         identity(key)
-        identity(job['adapter_id'])
-        require(key not in keys)
+        adapter = job['adapter_id']
+        if adapters is None:
+            identity(adapter)
+        elif type(adapter) is not str or adapter not in adapters:
+            identity(adapter)
+            # Abandonar a cache quando a diversidade excede o limite.
+            # Todos os identificadores seguintes voltam à validação direta.
+            if len(adapters) == MAX_VALIDATED_ADAPTERS:
+                adapters = None
+            else:
+                adapters.add(adapter)
+        if key in keys:
+            require(False)
         keys.add(key)
         state, attempts = job['state'], job['attempts']
-        require(type(state) is str and state in STATES)
-        require(type(attempts) is int and 0 <= attempts <= MAX_ATTEMPTS)
-        require(state not in NEEDS_ATTEMPT or attempts > 0)
+        if (type(state) is not str or state not in counts
+                or type(attempts) is not int or not 0 <= attempts <= MAX_ATTEMPTS
+                or (attempts == 0 and state in NEEDS_ATTEMPT)):
+            require(False)
         counts[state] += 1
         total_attempts += attempts
         exhausted = attempts == MAX_ATTEMPTS

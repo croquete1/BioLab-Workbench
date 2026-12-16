@@ -190,3 +190,76 @@ A comparação não confirma a identidade da máquina, filesystem ou dispositivo
 Os testes usam exclusivamente fixtures próprias e processos locais de leitura; não provam medições físicas. F02.1/F09.1 continuam abertas.
 
 Manutenção da enumeração PCI (#9): concluir a enumeração limitada antes de consultar atributos, ordenar caminhos POSIX antes de materializar um `Path` de cada vez e preservar a ordem anterior nas fixtures Windows. O excesso ou uma falha durante a enumeração não publica prefixos nem inicia leituras de atributos. A enumeração continua a não ser uma fotografia atómica do sysfs. A redução de alocações temporárias não constitui uma medição do inventário integral.
+
+## Suite comparável de benchmarks de software offline (F09.1)
+
+Executar no checkout local, sem novas dependências, em ambiente estável, com o SHA de 40 caracteres obtido pelo operador através de `git rev-parse HEAD`. Substituir SHA_A e SHA_B nos comandos pelos valores reais; o programa não consulta Git nem confirma a correspondência do código com o SHA declarado.
+
+```text
+python -m scripts.benchmark_suite run --revision SHA_A --samples 9 > baseline-a.json
+python -m scripts.benchmark_suite run --revision SHA_B --samples 9 > baseline-b.json
+python -m scripts.benchmark_suite compare baseline-a.json baseline-b.json > comparacao.json
+```
+
+A suite fixa `offline-software-v1` reúne os cinco benchmarks existentes: leitura limitada, empacotamento de mensagens sintéticas, comparação de filas, validação de filas e exportação ZIP A2. Executa sequencialmente as 33 cargas da matriz v1 fixada independentemente das predefinições dos produtores, com amostragem comum de 1–31 (9 por defeito), sem aceitar comandos ou caminhos de cargas externos. Cada benchmark confirma equivalência das suas saídas. Relatório JSON limitado a 128 KiB, com versão Python, implementação, SO, arquitetura, SHA declarado e resultados por carga/operação. Sem identificação automática da máquina, inventário bruto, temperatura, GPU, RSS, energia ou prova de capacidade física/científica. Guardar contexto experimental adicional separadamente; não interpretar rótulos iguais como prova da mesma máquina.
+
+A comparação exige versão/matriz/ordem, parâmetros, dimensões observadas, amostragem, métricas e operações compatíveis. Mantém valores anteriores/atuais de cada operação, razão de medianas (anterior / atual, nulo para denominador zero), diferença de pico rastreado e ambos os contextos. Não calcula uma aceleração global, não soma picos, não atribui diferenças exclusivamente ao código. As medições individuais têm âmbitos diferentes; p95 só quando o produtor o disponibiliza. Para mudanças da matriz, versionar a suite em vez de aceitar comparações silenciosas. Relatórios são declarações locais, sem autenticação ou verificação de proveniência. Erro de validação/divergência dá 2; falha de transporte dá 1; não publicar relatório parcial após falha de medição/validação (uma falha de escrita pode deixar bytes parciais). CI testa o comando integral com uma amostra por cada uma das 33 cargas reais, incluindo os limites máximos, grava e compara a saída, além da matriz simulada e rejeições. Não há limiares temporais de desempenho. F09.1 permanece aberta: medições nas máquinas de referência e capacidade real dos backends ainda não demonstradas.
+
+A validação distingue contagens inteiras de medianas (nanosegundos inteiros, ou meio ns para amostragem par); p95 é inteiro e, com uma única amostra, coincide com a mediana. Rejeita valores não finitos, frações impossíveis e dimensões acima dos limites dos formatos. Isto evita também razões infinitas decorrentes de denominadores positivos subnormais. A matriz não se altera quando mudam as listas de dimensões predefinidas dos produtores. Uma alteração do limite ou fragmentação internos do leitor impede a medição sob a versão v1; outras mudanças de metodologia devem ser identificadas e versionadas pelo mantenedor. Igualdade de dimensões não prova identidade de conteúdo ou metodologia entre revisões: a proveniência continua declarada.
+
+## Contexto declarado de sessões de benchmark (F09.1)
+
+Guardar separadamente observações de hardware antes e depois do ensaio com os comandos de inventário já documentados. Associar os três ficheiros apenas após a recolha; o novo consumidor não inicia consultas ou benchmarks. Usar dois inventários v6 ou dois resumos v1 (seleção explícita). Opcionalmente juntar duas respostas guardadas NVIDIA através de `--nvidia-before` e `--nvidia-after`; ambas ou nenhuma.
+
+```text
+python -m scripts.benchmark_evidence assemble --benchmark baseline-a.json --before antes.json --after depois.json --inventory-kind inventory > sessao-a.json
+python -m scripts.benchmark_evidence verify sessao-a.json
+python -m scripts.benchmark_evidence compare sessao-a.json sessao-b.json > diferencas.json
+```
+
+A associação valida a suite e as projeções de hardware antes de publicar; omite inventário bruto, nomes de dispositivo, endereços PCI e versões de driver. O documento conserva as 33 cargas, os dois resumos e as observações NVIDIA opcionais, até 256 KiB; limites de entrada por documento permanecem 128 KiB (suite), 1 MiB (inventário), 64 KiB (NVIDIA). A comparação, até 512 KiB, preserva a comparação individual de medições e quatro comparações de observações: dentro de cada sessão e entre as fases anterior/posterior das duas sessões. Desconhecido não é zero. As diferenças de distribuição NVIDIA são multiplicidades de valores reportados, nunca soma de VRAM ou associação física. Não há classificação automática de estabilidade ou explicação causal do desempenho.
+
+A associação é uma declaração do operador: identidade, cronologia, revisão de código, capacidade e causalidade não verificadas. Mesmo observações iguais não comprovam que os recursos estiveram constantes durante o ensaio. Uma observação antes/depois não mede pico de RAM, energia, temperatura ou VRAM disponível durante a carga; não equivale a prova de backend. Guardar os relatórios localmente, pois os agregados também podem ser privados. Verificação confirma estrutura e coerência dos contratos, não autenticidade. Código 0 após saída completa, 2 incoerência, 1 falha de transporte; nenhum relatório parcial após falha declarativa. F09.1 permanece aberta. Testes usam apenas documentos fictícios e o produtor de consulta NVIDIA em memória.
+
+Relatórios legíveis, com as mesmas projeções validadas:
+
+```text
+python -m scripts.benchmark_evidence describe sessao-a.json
+python -m scripts.benchmark_evidence compare sessao-a.json sessao-b.json --format text
+```
+
+A descrição apresenta cada uma das 33 cargas, as operações, mediana, p95 quando disponível e pico rastreado, além da comparação antes/depois. O texto comparativo inclui as duas medições de cada operação, razão de medianas e diferença de pico, bem como as quatro comparações de observações, com rótulos explícitos e sem veredicto global. Mantém o JSON como formato por defeito do comparador. O CI passa a exercitar a suite real integral (uma amostra por carga) até à associação com contexto fictício e aos comandos de apresentação, sem hardware físico nem limiares temporais. Os valores medidos nesse teste são evidência de funcionamento do software, não baseline de referência.
+
+## Matriz de benchmarks v2
+
+```text
+python -m scripts.benchmark_suite run --suite offline-software-v2 --revision SHA_A --samples 9 > baseline-v2-a.json
+python -m scripts.benchmark_suite run --suite offline-software-v2 --revision SHA_B --samples 9 > baseline-v2-b.json
+python -m scripts.benchmark_suite compare baseline-v2-a.json baseline-v2-b.json > comparacao-v2.json
+```
+
+A v2 preserva as 33 cargas v1 e agrega 30 casos dos benchmarks já integrados: 18 de correspondência de filas validadas (seis cenários em 1/100/10 000 registos), nove de leitura/decode/validação/correspondência (idênticos, parciais e disjuntos nas mesmas dimensões) e três de conferência integral ZIP A2 (1/32/256 referências por manifesto, até 512 na união). Total: 63 cargas, matriz e ordem fixas, sem derivar das listas predefinidas dos produtores. Não introduz cargas científicas, consultas de hardware ou novas capacidades de execução. A escolha explícita é feita com `--suite`; por compatibilidade, v1 continua por defeito e os relatórios v1 guardados mantêm o contrato anterior. A comparação exige a mesma versão: não trunca, cruza ou inventa resultados em falta. Para comparar revisões com v2, medir as duas com esta matriz. Mantêm-se o limite de 128 KiB, a amostragem comum e as condições de compatibilidade das dimensões observadas.
+
+`benchmark_evidence` aceita v1 e v2, associa observações guardadas sem executar as cargas, e apresenta os rótulos e dimensões dos três novos grupos, indicando a versão v2 nos relatórios legíveis. As comparações de sessões exigem a mesma matriz, tal como a comparação de benchmarks. Os testes preservam o percurso CLI real v1 e exercitam o percurso integral v2 (63 cargas reais, uma amostra por carga), associação com contexto fictício, descrição, comparação, versões incompatíveis e dimensões adulteradas. Não há limiares temporais nem ganho global calculado. F09.1 continua aberta; executar medições nas máquinas de referência só prova o âmbito declarado das cargas de software, não capacidade de backend ou resultados científicos.
+
+## Distribuição opcional de VRAM do inventário geral
+
+```text
+python -m scripts.hardware_compare --previous antes.json --current depois.json --include-vram-distribution --format html
+python -m scripts.benchmark_evidence describe sessao-a.json --include-vram-distribution
+python -m scripts.benchmark_evidence compare sessao-a.json sessao-b.json --include-vram-distribution
+```
+
+A opção acrescenta `vram_distribution` à comparação do inventário geral, separadamente dos 19 campos anteriores e da consulta NVIDIA. Agrupa apenas os valores de VRAM total conhecidos nos registos recebidos, em bytes, por multiplicidade; a união contém até 512 valores distintos. Zero significa que nenhum registo recebido apresenta aquele valor conhecido, não ausência física. Se não houve enumeração válida, a multiplicidade é desconhecida. Uma consulta parcial pode omitir valores ou registos; não se associa, identifica ou agrega a capacidade de dispositivos. Os estados e as contagens existentes continuam a contextualizar a distribuição (incluindo listas vazias). O HTML disponibiliza uma tabela separada com cabeçalhos e navegação por teclado; os relatórios de sessão aplicam a mesma comparação aos pares antes/depois e entre sessões, sem correlacionar a consulta NVIDIA. Sem a opção, os formatos anteriores mantêm-se. Os testes incluem os limites de 256 registos por observação, união de 512, quatro comparações com NVIDIA e suite v2, dentro do limite de saída existente. Não recolhe hardware, determina quotas ou seleciona backends. F09.1/F06.3 abertas.
+
+## Captura integrada de baseline sintética (F09.1)
+
+Executar explicitamente, numa máquina de referência com o checkout pretendido e sem outras cargas relevantes. No PowerShell 7 ou numa shell Linux com Git e Python disponíveis:
+
+```text
+python -m scripts.benchmark_session --revision SHA_DO_CHECKOUT --samples 9 --suite offline-software-v2 > sessao.json
+python -m scripts.benchmark_evidence verify sessao.json
+python -m scripts.benchmark_evidence describe sessao.json --include-vram-distribution
+```
+
+Substituir SHA_DO_CHECKOUT pelo SHA completo de 40 caracteres obtido de `git rev-parse HEAD`. A revisão continua declarada, não verificada; registar alterações locais separadamente. A invocação é opt-in: valida opções, usa o inventário de leitura existente, mede sequencialmente apenas as 63 cargas sintéticas fixas e volta a observar o inventário. A opção `--include-nvidia` acrescenta as duas consultas NVIDIA de leitura existentes; por defeito não as inicia. Também admite `--suite offline-software-v1` para repetir uma matriz anterior. Não aceita comandos, caminhos de dados ou workloads externos, não instala software nem altera configurações ou autorizações. A sessão conserva apenas as projeções e a suite já suportada pelo contrato v1 de benchmark_evidence; identidade, cronologia, revisão, causalidade e capacidade continuam não verificadas. Não recolhe temperatura, energia ou VRAM disponível durante a carga nem prova capacidade de backend. Confirmar o código de saída antes de guardar como baseline: 0 saída completa, 2 incoerência ou falha da medição, 1 transporte/escrita. Não publica sessões parciais em caso de falha antes da escrita. Os testes simulam as observações, incluindo NVIDIA indisponível e falhas antes/depois da suite, e exercitam o percurso sintético real v2 sem sondar hardware físico no CI. F09.1 permanece aberta até às medições e condições de aceitação originais.

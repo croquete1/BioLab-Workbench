@@ -62,6 +62,39 @@ class MetadataEndToEndTests(unittest.TestCase):
         self.assertEqual(json.loads(result.stdout), expected)
         self.assertEqual(result.stdout, self.consume(data).stdout)
 
+    def test_real_exchange_summary_composes_with_a2_and_adapter(self):
+        from scripts import package_verify
+
+        packed = run([sys.executable, '-m', 'scripts.exchange_log_pack', '--demo'], b'')
+        self.assertEqual(packed.returncode, 0, packed.stderr)
+        summary = run([str(CORE), 'check-exchange-log', '1'], packed.stdout)
+        self.assertEqual(summary.returncode, 0, summary.stderr)
+        descriptor = (FIXTURES / 'adapter-descriptor-v1.tsv').read_bytes().replace(b'\r\n', b'\n')
+        adapter = run([str(CORE), 'describe-adapter', '1'], descriptor)
+        self.assertEqual(adapter.returncode, 0, adapter.stderr)
+        envelope = json.dumps(self.envelope()).encode('utf-8')
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            log_path, adapter_path = root / 'summary.json', root / 'adapter.json'
+            log_path.write_bytes(summary.stdout)
+            adapter_path.write_bytes(adapter.stdout)
+            command = [sys.executable, '-m', 'scripts.metadata_report',
+                       '--exchange-summary', str(log_path), '--adapter', str(adapter_path)]
+            outputs = {}
+            for fmt in ('json', 'html', 'zip'):
+                result = run(command + ['--format', fmt], envelope)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                outputs[fmt] = result.stdout
+            report = json.loads(outputs['json'])
+            self.assertEqual(report['exchange_summary'], json.loads(summary.stdout))
+            self.assertEqual(report['adapter'], json.loads(adapter.stdout))
+            self.assertIn(b'id="mensagens"', outputs['html'])
+            self.assertNotIn(b'fixture\\x00', outputs['json'])
+            package_verify.verify_package(outputs['zip'], 'metadata')
+            with ZipFile(BytesIO(outputs['zip'])) as package:
+                self.assertEqual(package.read('relatorio.json'), outputs['json'])
+                self.assertEqual(package.read('relatorio.html'), outputs['html'])
+
     def test_real_exchange_log_producer_and_validator(self):
         from scripts import exchange_log_pack as ep
 
@@ -255,6 +288,32 @@ class MetadataEndToEndTests(unittest.TestCase):
             rejected = run(command + ['--format', 'zip'], envelope)
             self.assertEqual(rejected.returncode, 2, rejected.stderr)
             self.assertEqual(rejected.stdout, b'')
+
+    def test_native_documents_feed_standalone_verifier(self):
+        from scripts import metadata_verify, exchange_log_pack
+
+        descriptor = (FIXTURES / 'adapter-descriptor-v1.tsv').read_bytes()
+        producers = (
+            ('references', 'describe-manifest', self.current),
+            ('comparison', 'describe-comparison', self.pair),
+            ('pair', 'describe-pair', self.pair),
+            ('adapter', 'describe-adapter', descriptor),
+            ('exchange-summary', 'check-exchange-log', exchange_log_pack.demo_log()),
+        )
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / 'native.json'
+            for kind, command, payload in producers:
+                result = run([str(CORE), command, '1'], payload)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertIsNone(metadata_verify.verify(result.stdout, kind))
+                path.write_bytes(result.stdout)
+                checked = run([sys.executable, '-m', 'scripts.metadata_verify',
+                               kind, str(path)], b'')
+                self.assertEqual(checked.returncode, 0, checked.stderr)
+                self.assertEqual(checked.stderr, b'')
+                self.assertNotEqual(checked.stdout, result.stdout)
+                self.assertNotIn(b'fixture-', checked.stdout)
+                self.assertNotIn(b'a' * 64, checked.stdout)
 
     def test_combined_producer_matches_existing_json_and_html(self):
         combined = self.producer('describe-pair', self.pair)
