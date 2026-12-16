@@ -147,3 +147,18 @@ class AuditViewTests(unittest.TestCase):
                 self.assertEqual(result.returncode, code, result.stderr)
                 self.assertEqual(result.stdout, b'')
                 self.assertNotIn(b'private-', result.stderr)
+
+    def test_current_and_saved_presentation_have_identical_tables_and_distinct_provenance(self):
+        with tempfile.TemporaryDirectory() as directory:
+            report = diagnostic(Path(directory))
+            saved, current = view.render_html(report), view.render_html(report, fresh=True)
+            import re
+            self.assertEqual(re.findall(r'<tbody>.*?</tbody>', saved, re.S),
+                             re.findall(r'<tbody>.*?</tbody>', current, re.S))
+            self.assertIn('Diagnóstico de conferência guardado', saved)
+            self.assertIn('Diagnóstico de conferência desta invocação', current)
+            self.assertIn('Não é o código de saída observado', saved)
+            self.assertIn('depende também do sucesso da escrita', current)
+            self.assertNotIn('não foram relidos', current)
+            with self.assertRaises(ValueError):
+                view.render_html(report, fresh=1)

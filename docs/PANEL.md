@@ -177,3 +177,11 @@ python -m scripts.report_audit_view diagnostico.json > diagnostico.html
 ```
 
 O primeiro comando pode devolver 0, 1 ou 2 com um diagnóstico completo; confirmar o código de saída, não confundir stdout com sucesso. O segundo lê apenas o diagnóstico explicitamente escolhido (ficheiro regular até 16 KiB), valida o contrato fechado v1, posições consecutivas, tipos, estados, flags falsas e conservação das contagens antes de apresentar. Não relê os originais, não confirma que a conferência ocorreu e não reclassifica documentos. O HTML estático local tem resumo, distribuição por tipo derivada dos estados declarados, tabela por posição, cabeçalhos, regiões focáveis, navegação interna, estilos de impressão e limitações visíveis. Sem JavaScript, recursos externos ou caminhos/identificadores dos documentos. Alternativas: `--format text` ou `--format json` (canónico, sem modificar o conteúdo declarado). Código 0 significa apresentação completa de diagnóstico estruturalmente coerente, mesmo se o lote declara falhas; 2 diagnóstico inválido; 1 falha de transporte. Não confundir este código com o processo original. Provas do percurso a partir do auditor real com dados fictícios, originais removidos, limites, mutações, HTML estático e CLI. Testes estruturais de acessibilidade não substituem teste em browser ou revisão humana. F06.3 continua aberta.
+
+### HTML direto da conferência
+
+```text
+python -m scripts.report_audit --item a2-zip relatorio.zip --item inventory-summary resumo.json --format html > diagnostico.html
+```
+
+O painel pode ser produzido numa única invocação, sem gravar ou reler JSON intermédio. Reutiliza o mesmo contrato fechado e as mesmas tabelas da apresentação guardada; a proveniência visível distingue conferência desta invocação de diagnóstico recebido, e o código de diagnóstico apresentado não promete sucesso da escrita final. Mantêm-se os códigos do auditor 0/1/2, incluindo saída completa em caso de falhas individuais. A API e as saídas anteriores do visualizador permanecem disponíveis. O contrato partilhado valida também o resultado produzido antes de o publicar. Testes de equivalência das tabelas, códigos, erro de escrita e seleção inválida antes da leitura. Não acrescenta capacidades de execução ou autenticação.

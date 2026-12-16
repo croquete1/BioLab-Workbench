@@ -1,21 +1,14 @@
 """Apresentar um diagnóstico de conferência guardado, sem reler os originais."""
 import argparse
 from html import escape
-import json
 from pathlib import Path
 
-from . import report_audit
 from .cli_exit import exit_cli, report_error, write_output
-from .hardware_summary import reject_constant, unique_object
 from .local_input import read_regular_file
-from .panel_contract import count, fields, require
+from .report_audit_contract import (MAX_INPUT, FLAGS, KINDS, STATES, LABELS,
+                                    validate_report, decode_report, counts_by_kind,
+                                    render_text, result_code, encode_report)
 
-MAX_INPUT = 16_384
-FLAGS = ('authenticity_verified', 'scientific_content_verified',
-         'device_identity_verified', 'chronology_verified', 'execution_authorized')
-KINDS = tuple(report_audit.LIMITS)
-STATES = report_audit.STATES
-LABELS = report_audit.LABELS
 KIND_LABELS = {
     'a1-zip': 'Pacote A1 (ZIP)',
     'a2-json': 'Relatório A2 (JSON)',
@@ -33,48 +26,23 @@ NOTE = ('Diagnóstico guardado fornecido pelo operador. A estrutura foi conferid
         'a autenticidade ou o conteúdo científico.')
 
 
-def validate_report(data):
-    """Contrato fechado; validar posições e derivar as contagens da tabela."""
-    fields(data, {'schema_version', 'scope', 'requested', 'counts', 'items', *FLAGS})
-    require(type(data['schema_version']) is int and data['schema_version'] == 1)
-    require(data['scope'] == 'explicit_local_documents')
-    for flag in FLAGS:
-        require(data[flag] is False)
-    count(data['requested'], report_audit.MAX_ITEMS)
-    require(data['requested'] >= 1)
-    counts, items = data['counts'], data['items']
-    fields(counts, set(STATES))
-    for value in counts.values():
-        count(value, report_audit.MAX_ITEMS)
-    require(type(items) is list and len(items) == data['requested'])
-    derived = dict.fromkeys(STATES, 0)
-    for position, row in enumerate(items, 1):
-        fields(row, {'position', 'kind', 'state'})
-        require(type(row['position']) is int and row['position'] == position)
-        require(type(row['kind']) is str and row['kind'] in KINDS)
-        require(type(row['state']) is str and row['state'] in STATES)
-        derived[row['state']] += 1
-    require(derived == counts)
-    return data
+FRESH_NOTE = ('Conferência local realizada nesta invocação, limitada aos contratos '
+              'dos documentos escolhidos. Coerência não comprova autenticidade, '
+              'identidade de dispositivos, cronologia ou conteúdo científico. '
+              'Não autoriza execução.')
 
 
-def decode_report(payload):
-    if len(payload) > MAX_INPUT:
-        raise ValueError('Diagnóstico demasiado extenso.')
-    data = json.loads(payload.decode('utf-8'), object_pairs_hook=unique_object,
-                      parse_constant=reject_constant)
-    return validate_report(data)
-
-
-def counts_by_kind(data):
-    groups = {kind: dict.fromkeys(STATES, 0) for kind in KINDS}
-    for row in data['items']:
-        groups[row['kind']][row['state']] += 1
-    return {kind: counts for kind, counts in groups.items() if sum(counts.values())}
-
-
-def render_html(data):
+def render_html(data, *, fresh=False):
     validate_report(data)
+    if type(fresh) is not bool:
+        raise ValueError('Modo de apresentação inválido.')
+    heading = ('Diagnóstico de conferência desta invocação' if fresh else
+               'Diagnóstico de conferência guardado')
+    note = (FRESH_NOTE if fresh else NOTE)
+    code_note = ('Código de diagnóstico do lote' if fresh else
+                 'Código de diagnóstico declarado pelo conteúdo')
+    code_limit = ('O código final do processo depende também do sucesso da escrita.' if fresh else
+                  'Não é o código de saída observado do processo original.')
     totals = data['counts']
     grouped = counts_by_kind(data)
     group_rows = ''.join(
@@ -96,7 +64,7 @@ def render_html(data):
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>BioLab Workbench — diagnóstico guardado</title>
+<title>BioLab Workbench — {'diagnóstico atual' if fresh else 'diagnóstico guardado'}</title>
 <style>
 * {{ box-sizing: border-box; }}
 body {{ margin: 0; background: #f3f5f7; color: #172433; font: 1rem/1.6 system-ui, sans-serif; }}
@@ -121,9 +89,9 @@ th, td {{ text-align: left; vertical-align: top; border-bottom: 1px solid #d5dce
 <body>
 <a href="#conteudo">Saltar para o conteúdo principal</a>
 <header>
-<h1>Diagnóstico de conferência guardado</h1>
+<h1>{escape(heading)}</h1>
 <p>BioLab Workbench · contrato v1</p>
-<p class="notice">{escape(NOTE)}</p>
+<p class="notice">{escape(note)}</p>
 <nav aria-label="Secções do diagnóstico"><ul>
 <li><a href="#resumo">Resumo</a></li><li><a href="#tipos">Por tipo</a></li>
 <li><a href="#documentos">Documentos</a></li><li><a href="#limites">Limitações</a></li>
@@ -131,17 +99,17 @@ th, td {{ text-align: left; vertical-align: top; border-bottom: 1px solid #d5dce
 </header>
 <main id="conteudo" tabindex="-1">
 <section id="resumo" aria-labelledby="titulo-resumo" tabindex="-1">
-<h2 id="titulo-resumo">Resumo declarado</h2>
+<h2 id="titulo-resumo">{'Resumo da conferência' if fresh else 'Resumo declarado'}</h2>
 <p>Documentos solicitados: {data['requested']}.</p>
 <dl>{cards}</dl>
-<p>Código de diagnóstico declarado pelo conteúdo: {report_audit.result_code(data)}.
-Não é o código de saída observado do processo original.</p>
+<p>{escape(code_note)}: {result_code(data)}.
+{escape(code_limit)}</p>
 </section>
 <section id="tipos" aria-labelledby="titulo-tipos" tabindex="-1">
 <h2 id="titulo-tipos">Distribuição por tipo</h2>
-<p>Contagens derivadas dos estados declarados, sem reclassificar documentos.</p>
+<p>{'Contagens derivadas dos estados da conferência.' if fresh else 'Contagens derivadas dos estados declarados, sem reclassificar documentos.'}</p>
 <div class="table-scroll" role="region" aria-label="Distribuição por tipo" tabindex="0">
-<table><caption>Tipos presentes no relatório guardado</caption>
+<table><caption>{'Tipos presentes na conferência' if fresh else 'Tipos presentes no relatório guardado'}</caption>
 <thead><tr><th scope="col">Tipo</th><th scope="col">Coerentes</th>
 <th scope="col">Inválidos</th><th scope="col">Falhas de leitura</th><th scope="col">Total</th></tr></thead>
 <tbody>{group_rows}</tbody></table>
@@ -149,9 +117,9 @@ Não é o código de saída observado do processo original.</p>
 </section>
 <section id="documentos" aria-labelledby="titulo-documentos" tabindex="-1">
 <h2 id="titulo-documentos">Resultados por posição</h2>
-<p>A posição corresponde à ordem declarada no diagnóstico, não a uma identidade de ficheiro.</p>
+<p>A posição corresponde à {'ordem fornecida pelo operador' if fresh else 'ordem declarada no diagnóstico'}, não a uma identidade de ficheiro.</p>
 <div class="table-scroll" role="region" aria-label="Resultados por posição" tabindex="0">
-<table><caption>Estados declarados dos documentos</caption>
+<table><caption>{'Estados da conferência dos documentos' if fresh else 'Estados declarados dos documentos'}</caption>
 <thead><tr><th scope="col">Posição</th><th scope="col">Tipo</th><th scope="col">Estado</th></tr></thead>
 <tbody>{item_rows}</tbody></table>
 </div>
@@ -159,7 +127,7 @@ Não é o código de saída observado do processo original.</p>
 <section id="limites" aria-labelledby="titulo-limites" tabindex="-1">
 <h2 id="titulo-limites">Limitações</h2>
 <ul><li>Origem e autenticidade não verificadas.</li>
-<li>Não relê ficheiros originais nem confirma a sua existência ou identidade.</li>
+<li>{'Não comprova identidade persistente dos ficheiros nem futuras alterações.' if fresh else 'Não relê ficheiros originais nem confirma a sua existência ou identidade.'}</li>
 <li>Não comprova conteúdo científico, cronologia ou capacidade de cálculo.</li>
 <li>Não autoriza execução nem inicia tarefas.</li></ul>
 </section>
@@ -175,10 +143,9 @@ def render(data, output_format):
     if output_format == 'html':
         return render_html(data).encode('utf-8')
     if output_format == 'text':
-        return (NOTE + '\n\n' + report_audit.render_text(data)).encode('utf-8')
+        return (NOTE + '\n\n' + render_text(data)).encode('utf-8')
     if output_format == 'json':
-        return (json.dumps(data, ensure_ascii=False, sort_keys=True,
-                           separators=(',', ':'), allow_nan=False) + '\n').encode('utf-8')
+        return encode_report(data)
     raise ValueError('Formato não suportado.')
 
 
