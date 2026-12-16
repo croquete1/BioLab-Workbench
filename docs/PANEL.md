@@ -185,3 +185,7 @@ python -m scripts.report_audit --item a2-zip relatorio.zip --item inventory-summ
 ```
 
 O painel pode ser produzido numa única invocação, sem gravar ou reler JSON intermédio. Reutiliza o mesmo contrato fechado e as mesmas tabelas da apresentação guardada; a proveniência visível distingue conferência desta invocação de diagnóstico recebido, e o código de diagnóstico apresentado não promete sucesso da escrita final. Mantêm-se os códigos do auditor 0/1/2, incluindo saída completa em caso de falhas individuais. A API e as saídas anteriores do visualizador permanecem disponíveis. O contrato partilhado valida também o resultado produzido antes de o publicar. Testes de equivalência das tabelas, códigos, erro de escrita e seleção inválida antes da leitura. Não acrescenta capacidades de execução ou autenticação.
+
+### Diagnósticos com metadados nativos (v2)
+
+O painel aceita diagnósticos v1 dos nove tipos anteriores e v2 com os seis tipos nativos adicionais. O produtor emite v2 apenas quando a seleção inclui pelo menos um tipo novo, mesmo que o documento falhe. O consumidor valida os tipos por versão e rejeita combinações incoerentes. O HTML identifica a versão e distingue integridade física A1 de correspondência com a fixture e licença do checkout corrente. Os diagnósticos v1 conservam os formatos existentes. Mantêm-se o limite de 32 documentos e a proveniência distinta entre conferência atual e diagnóstico guardado.

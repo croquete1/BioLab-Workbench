@@ -19,6 +19,12 @@ KIND_LABELS = {
     'nvidia-summary': 'Resumo NVIDIA',
     'benchmark': 'Suite de benchmarks',
     'benchmark-evidence': 'Sessão de benchmark',
+    'references': 'Referências declaradas',
+    'comparison': 'Comparação de manifestos',
+    'pair': 'Descrição conjunta de manifestos',
+    'adapter': 'Descritor de adaptador',
+    'exchange-summary': 'Agregado de mensagens',
+    'a1-fixture': 'Correspondência A1 com fixture local',
 }
 NOTE = ('Diagnóstico guardado fornecido pelo operador. A estrutura foi conferida, '
         'mas os documentos originais não foram relidos. Não comprova a realização '
@@ -90,7 +96,7 @@ th, td {{ text-align: left; vertical-align: top; border-bottom: 1px solid #d5dce
 <a href="#conteudo">Saltar para o conteúdo principal</a>
 <header>
 <h1>{escape(heading)}</h1>
-<p>BioLab Workbench · contrato v1</p>
+<p>BioLab Workbench · contrato v{data['schema_version']}</p>
 <p class="notice">{escape(note)}</p>
 <nav aria-label="Secções do diagnóstico"><ul>
 <li><a href="#resumo">Resumo</a></li><li><a href="#tipos">Por tipo</a></li>
