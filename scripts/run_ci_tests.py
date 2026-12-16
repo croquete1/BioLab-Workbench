@@ -14,8 +14,71 @@ PATTERNS = {
     'keyboard': 'e2e_keyboard.py',
     'metadata': 'e2e_metadata.py',
 }
-# Piso observado no CI #278. Reduções deliberadas exigem revisão explícita.
-MIN_TESTS = {'unit': 567, 'browser': 13, 'keyboard': 29, 'metadata': 15}
+# Pisos observados no CI #286 (49777822813): seis ambientes unitários
+# com os mesmos 593 IDs, e provas de integração Windows/Linux.
+# Crescimento livre; reduções ou movimentos deliberados exigem revisão.
+MIN_MODULE_TESTS = {
+    'unit': {
+        'test_a2_compare': 4,
+        'test_a2_structured_inventory': 4,
+        'test_a2_verified_members': 6,
+        'test_a2_verify': 8,
+        'test_adapter_report': 11,
+        'test_benchmark_a2_export': 3,
+        'test_benchmark_evidence': 6,
+        'test_benchmark_exchange_log': 3,
+        'test_benchmark_input': 3,
+        'test_benchmark_queue_compare': 3,
+        'test_benchmark_queue_validation': 2,
+        'test_benchmark_session': 5,
+        'test_benchmark_suite': 9,
+        'test_benchmark_telemetry_context': 5,
+        'test_bounded_reader_views': 6,
+        'test_browser_support': 6,
+        'test_ci_runner': 20,
+        'test_cli_exit': 14,
+        'test_cli_input': 8,
+        'test_cli_output': 11,
+        'test_cpu_topology': 21,
+        'test_demo_package': 7,
+        'test_demo_panel': 12,
+        'test_dependency_lock': 3,
+        'test_docs_links': 14,
+        'test_evidence_compare_once': 5,
+        'test_exchange_log_pack': 10,
+        'test_graphics_inventory': 31,
+        'test_hardware_compare': 17,
+        'test_hardware_inventory': 37,
+        'test_hardware_summary': 28,
+        'test_json_object_contract': 6,
+        'test_metadata_html': 5,
+        'test_metadata_package': 6,
+        'test_metadata_report': 22,
+        'test_metadata_verify': 5,
+        'test_nvidia_inventory': 16,
+        'test_nvidia_summary': 6,
+        'test_nvidia_telemetry': 11,
+        'test_package_verify': 12,
+        'test_panel_contract': 6,
+        'test_probe_capture': 12,
+        'test_queue_compare': 9,
+        'test_queue_matching': 7,
+        'test_queue_summary': 10,
+        'test_queue_verify': 6,
+        'test_report_audit': 9,
+        'test_report_audit_view': 5,
+        'test_roadmap': 34,
+        'test_storage_inventory': 10,
+        'test_telemetry_comparison_verify': 3,
+        'test_upstreams': 45,
+        'test_vram_distribution': 4,
+        'test_windows_cpu': 22,
+    },
+    'browser': {'e2e_demo_browser': 13},
+    'keyboard': {'e2e_keyboard': 29},
+    'metadata': {'e2e_metadata': 15},
+}
+MIN_TESTS = {name: sum(modules.values()) for name, modules in MIN_MODULE_TESTS.items()}
 # Skips observados e justificados nos runners de 64 bits do CI. Uma
 # nova exceção exige revisão explícita, inclusive quando muda a razão.
 PLATFORM_SKIPS = {
@@ -119,7 +182,7 @@ def finish(code, *, stream, summary, suite_name, discovered, registered,
 
 
 def run_suite(suite, *, allowed_skips, stream, minimum=1, summary=None,
-              suite_name='unit'):
+              suite_name='unit', module_minimums=None):
     """Preservar falhas de unittest e conferir identidade e cobertura."""
     started_at = time.monotonic()
     discovered = suite.countTestCases()
@@ -140,6 +203,17 @@ def run_suite(suite, *, allowed_skips, stream, minimum=1, summary=None,
     if len(expected) != discovered or any(n != 1 for n in expected.values()):
         print('CI: identidades descobertas repetidas ou inconsistentes.', file=stream)
         return done(1)
+    if module_minimums is not None:
+        # A descoberta CI atual usa módulos de topo na pasta tests.
+        # Um novo módulo nunca compensa a redução de um módulo observado.
+        counts = Counter(identifier.partition('.')[0] for identifier in expected)
+        deficits = [(module, counts[module], floor)
+                    for module, floor in sorted(module_minimums.items())
+                    if counts[module] < floor]
+        if deficits:
+            for module, actual, floor in deficits:
+                print(f'CI: módulo {module} abaixo do piso ({actual}/{floor}).', file=stream)
+            return done(1)
     result = unittest.TextTestRunner(
         stream=stream, verbosity=2, durations=20, resultclass=CoverageResult,
         warnings=None if sys.warnoptions else 'default').run(suite)
@@ -181,7 +255,8 @@ def main(argv=None):
     summary = os.environ.get('GITHUB_STEP_SUMMARY')
     return run_suite(suite, allowed_skips=allowed, stream=sys.stderr,
                      minimum=MIN_TESTS[args.suite], suite_name=args.suite,
-                     summary=Path(summary) if summary else None)
+                     summary=Path(summary) if summary else None,
+                     module_minimums=MIN_MODULE_TESTS[args.suite])
 
 
 if __name__ == '__main__':
