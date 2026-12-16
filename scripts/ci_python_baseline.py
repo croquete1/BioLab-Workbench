@@ -1,7 +1,9 @@
 """Referência Python derivada de #323 (49828952117) e #330 (49840782927).
 
 653 identidades anteriores preservadas; nova regressão de descoberta
-aprovada nas seis configurações de #330. Total: 654 IDs.
+aprovada nas seis configurações de #330 (654 IDs). A regressão de
+fontes do auditor #348 passou nas seis configurações de 49866232417.
+Total: 655 IDs.
 Integração preservada nos dois SO, conforme #298 (49786865915).
 Alterações deliberadas da referência exigem revisão explícita.
 """
@@ -535,6 +537,7 @@ REQUIRED_TESTS = {
         'test_report_audit.ReportAuditTests.test_native_mixed_cli_and_saved_panel',
         'test_report_audit.ReportAuditTests.test_no_format_inference_and_closed_json',
         'test_report_audit.ReportAuditTests.test_selection_and_limits_before_reading',
+        'test_report_audit.ReportAuditTests.test_source_documents_versions_limits_and_cli',
         'test_report_audit.ReportAuditTests.test_version_selection_and_distinct_a1_contracts',
         'test_report_audit_view.AuditViewTests.test_accessible_static_html_and_maximum_rows',
         'test_report_audit_view.AuditViewTests.test_cli_malformed_and_transport',
