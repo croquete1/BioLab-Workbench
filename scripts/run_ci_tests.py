@@ -213,26 +213,29 @@ def run_suite(suite, *, allowed_skips, stream, minimum=1, summary=None,
     if len(expected) != discovered or any(n != 1 for n in expected.values()):
         print('CI: identidades descobertas repetidas ou inconsistentes.', file=stream)
         return done(1)
+    # A descoberta insuficiente nunca deve executar testes. Reunir todos
+    # os défices numa passagem para evitar novas rondas de CI por diagnóstico.
+    coverage_ok = True
+    if discovered < minimum:
+        print(f'CI: cobertura abaixo do piso ({minimum}).', file=stream)
+        coverage_ok = False
     if module_minimums is not None:
-        # A descoberta CI atual usa módulos de topo na pasta tests.
-        # Um novo módulo nunca compensa a redução de um módulo observado.
         counts = Counter(identifier.partition('.')[0] for identifier in expected)
-        deficits = [(module, counts[module], floor)
-                    for module, floor in sorted(module_minimums.items())
-                    if counts[module] < floor]
-        if deficits:
-            for module, actual, floor in deficits:
-                print(f'CI: módulo {module} abaixo do piso ({actual}/{floor}).', file=stream)
-            return done(1)
+        for module, floor in sorted(module_minimums.items()):
+            if counts[module] < floor:
+                print(f'CI: módulo {module} abaixo do piso ({counts[module]}/{floor}).', file=stream)
+                coverage_ok = False
     if required_ids is not None:
         # A contagem pode manter-se mesmo quando um teste é substituído.
         missing = required_ids - expected.keys()
         if missing:
             for identifier in sorted(missing):
                 print(f'CI: identidade obrigatória ausente: {identifier}', file=stream)
-            return done(1)
-        # Crescimento continua permitido; tornar a diferença auditável para
-        # a próxima revisão explícita, sem incorporar IDs automaticamente.
+            coverage_ok = False
+    if not coverage_ok:
+        return done(1)
+    if required_ids is not None:
+        # Crescimento continua permitido; não incorporar IDs automaticamente.
         for identifier in sorted(expected.keys() - required_ids):
             print(f'CI: identidade nova (não consta da referência): {identifier}', file=stream)
     result = unittest.TextTestRunner(
@@ -252,15 +255,13 @@ def run_suite(suite, *, allowed_skips, stream, minimum=1, summary=None,
                    == expected)
     if result.wasSuccessful() and not result.expectedFailures and not terminal_ok:
         print('CI: resultados terminais diferem da descoberta.', file=stream)
-    if discovered < minimum:
-        print(f'CI: cobertura abaixo do piso ({minimum}).', file=stream)
     print(f'CI: descobertos={discovered}; registados={result.testsRun}; '
           f'ignorados={len(result.skipped)}; skips não autorizados={len(unexpected)}; '
           f'falhas esperadas={len(result.expectedFailures)}',
           file=stream)
     failed = (not result.wasSuccessful() or unexpected or result.expectedFailures
               or result.testsRun != discovered or result.testsRun <= len(result.skipped)
-              or not identities_ok or not terminal_ok or discovered < minimum)
+              or not identities_ok or not terminal_ok)
     return done(1 if failed else 0, result, len(unexpected))
 
 
