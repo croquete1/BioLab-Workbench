@@ -2,7 +2,7 @@
 import json
 
 from . import (benchmark_evidence, benchmark_suite, hardware_summary, metadata_verify,
-               nvidia_telemetry, queue_verify)
+               nvidia_telemetry, queue_summary, queue_verify)
 from .hardware_summary import reject_constant, unique_object
 from .package_format import MAX_PACKAGE_BYTES
 from .panel_contract import count, fields, require
@@ -23,7 +23,14 @@ NATIVE_LIMITS = dict(metadata_verify.LIMITS)
 V2_LIMITS = {**V1_LIMITS, **NATIVE_LIMITS}
 TELEMETRY_LIMITS = {'nvidia-telemetry': nvidia_telemetry.MAX_OUTPUT,
                     'nvidia-telemetry-comparison': nvidia_telemetry.MAX_COMPARISON}
-LIMITS = {**V2_LIMITS, **TELEMETRY_LIMITS}
+V3_LIMITS = {**V2_LIMITS, **TELEMETRY_LIMITS}
+SOURCE_LIMITS = {
+    'inventory-projection': hardware_summary.MAX_INPUT,
+    'nvidia-inventory': hardware_summary.NVIDIA_MAX_INPUT,
+    'queue-snapshot': queue_summary.MAX_QUEUE_INPUT,
+}
+LIMITS = {**V3_LIMITS, **SOURCE_LIMITS}
+VERSION_LIMITS = (V1_LIMITS, V2_LIMITS, V3_LIMITS, LIMITS)
 STATES = ('coherent', 'invalid', 'unreadable')
 LABELS = {'coherent': 'coerente', 'invalid': 'inválido ou incoerente',
           'unreadable': 'falha de leitura'}
@@ -38,9 +45,11 @@ KINDS = tuple(LIMITS)
 def version_for_kinds(kinds):
     version = 1
     for kind in kinds:
+        if kind in SOURCE_LIMITS:
+            return 4
         if kind in TELEMETRY_LIMITS:
-            return 3
-        if kind in NATIVE_LIMITS:
+            version = 3
+        elif kind in NATIVE_LIMITS and version == 1:
             version = 2
     return version
 
@@ -49,8 +58,8 @@ def validate_report(data):
     """Contrato fechado; validar posições e derivar as contagens da tabela."""
     fields(data, {'schema_version', 'scope', 'requested', 'counts', 'items', *FLAGS})
     version = data['schema_version']
-    require(type(version) is int and version in (1, 2, 3))
-    allowed = (V1_LIMITS, V2_LIMITS, LIMITS)[version - 1]
+    require(type(version) is int and 1 <= version <= len(VERSION_LIMITS))
+    allowed = VERSION_LIMITS[version - 1]
     require(data['scope'] == 'explicit_local_documents')
     for flag in FLAGS:
         require(data[flag] is False)
@@ -118,6 +127,8 @@ def _render_validated_text(report):
              '']
     for row in report['items']:
         lines.append(f"{row['position']}. {row['kind']}: {LABELS[row['state']]}")
+    if any(row['kind'] == 'inventory-projection' for row in report['items']):
+        lines.extend(('', 'Inventário v6: só são conferidos os campos consumidos pelo resumo.'))
     lines.extend(('', 'A posição corresponde à ordem fornecida pelo operador.',
                   'Coerência com o contrato não prova autenticidade, conteúdo científico,',
                   'identidade de dispositivos ou cronologia. Não autoriza execução.'))

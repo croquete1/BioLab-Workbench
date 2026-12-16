@@ -613,7 +613,10 @@ class CIRunnerTests(unittest.TestCase):
                 code, output = execute(suite, summary=Path('summary.md'))
                 self.assertEqual(code, 1)
                 self.assertIn('falha ao publicar resumo', output)
+                opened.assert_called_once_with('ab', buffering=0)
                 destination.write.assert_called_once()
+                self.assertIsInstance(destination.write.call_args.args[0], bytes)
+                self.assertTrue(destination.write.call_args.args[0].startswith('### CI Python — unit\n'.encode('utf-8')))
                 if failure == 'short':
                     destination.flush.assert_not_called()
                 else:

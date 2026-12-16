@@ -54,11 +54,12 @@ def documents():
     envelope = {'schema_version': 1, 'inventory': inventory,
                 'references': json.loads((fixtures / 'a2-current-v1.json').read_text(encoding='utf-8')),
                 'comparison': json.loads((fixtures / 'panel-comparison-v1.json').read_text(encoding='utf-8'))}
-    nvidia = nvidia_summary.project({
+    nvidia_raw = {
         'schema_version': 1, 'source': 'nvidia-smi', 'status': 'observed',
         'compute_capabilities_verified': False, 'devices': [
             {'pci_address': '00000000:01:00.0', 'vram_total_bytes': 8192 * 1024**2,
-             'driver_version': '620.70'}]})
+             'driver_version': '620.70'}]}
+    nvidia = nvidia_summary.project(nvidia_raw)
     old, new = snapshot('queued', 0), snapshot('failed', 1)
     v1, v2 = benchmark(benchmark_suite.SUITE), benchmark(benchmark_suite.SUITE_V2)
     obs = {'inventory': summary, 'nvidia': nvidia}
@@ -80,7 +81,10 @@ def documents():
             ('a1-fixture', demo_package.build_package()),
             *((kind, encode(data)) for kind, data in native_documents().items()),
             ('nvidia-telemetry', encode(telemetry)),
-            ('nvidia-telemetry-comparison', encode(compared))]
+            ('nvidia-telemetry-comparison', encode(compared)),
+            ('inventory-projection', encode(inventory)),
+            ('nvidia-inventory', encode(nvidia_raw)),
+            ('queue-snapshot', encode(new))]
 
 
 class ReportAuditTests(unittest.TestCase):
@@ -99,7 +103,7 @@ class ReportAuditTests(unittest.TestCase):
             items = self.save(Path(directory), inputs)
             result = report_audit.audit(items)
             self.assertEqual(set(report_audit.LIMITS), {kind for kind, _ in items})
-            self.assertEqual(result['schema_version'], 3)
+            self.assertEqual(result['schema_version'], 4)
             self.assertEqual(result['counts'], {'coherent': len(items), 'invalid': 0, 'unreadable': 0})
             self.assertEqual(result['requested'], len(items))
             self.assertEqual(report_audit.result_code(result), 0)
@@ -280,6 +284,76 @@ class ReportAuditTests(unittest.TestCase):
                 self.assertEqual([row['state'] for row in result['items']],
                                  ['unreadable', 'coherent'])
                 self.assertEqual(report_audit.result_code(result), 1)
+
+    def test_source_documents_versions_limits_and_cli(self):
+        contract = report_audit_contract
+        inputs = dict(documents())
+        kinds = ('inventory-projection', 'nvidia-inventory', 'queue-snapshot')
+        self.assertEqual(contract.SOURCE_LIMITS, {
+            'inventory-projection': 1_048_576, 'nvidia-inventory': 65_536,
+            'queue-snapshot': 3_145_728})
+        for kind in kinds:
+            report_audit.validate_payload(kind, inputs[kind])
+            for malformed in (b'{"private":1,"private":2}', b'{"x":NaN}', b'null', b'\xff'):
+                with self.subTest(kind=kind, malformed=malformed), self.assertRaises((ValueError, KeyError, TypeError)):
+                    report_audit.validate_payload(kind, malformed)
+            with self.assertRaises(ValueError):
+                report_audit.validate_payload(kind, b' ' * (contract.LIMITS[kind] + 1))
+        # Contradições nos contratos consumidos; não aceitar projeções trocadas.
+        inventory = json.loads(inputs[kinds[0]])
+        inventory['compute_capabilities_verified'] = True
+        nvidia = json.loads(inputs[kinds[1]])
+        nvidia['devices'].append(copy.deepcopy(nvidia['devices'][0]))
+        queue = json.loads(inputs[kinds[2]])
+        queue['counts']['failed'] = 0
+        for kind, data, summary in zip(kinds, (inventory, nvidia, queue),
+                                      ('inventory-summary', 'nvidia-summary', 'queue-summary')):
+            with self.subTest(kind=kind):
+                with self.assertRaises(ValueError):
+                    report_audit.validate_payload(kind, encode(data))
+                with self.assertRaises((ValueError, KeyError, TypeError)):
+                    report_audit.validate_payload(kind, inputs[summary])
+        # A versão máxima não depende da ordem, inclusive quando a telemetria precede v4.
+        for sequence in (('inventory-summary', 'references', 'nvidia-telemetry', *kinds),
+                         (*reversed(kinds), 'nvidia-telemetry', 'references', 'inventory-summary')):
+            self.assertEqual(contract.version_for_kinds(sequence), 4)
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            items = self.save(root, [('nvidia-telemetry', inputs['nvidia-telemetry']),
+                                     (kinds[0], inputs[kinds[0]]), (kinds[1], encode(nvidia)),
+                                     (kinds[2], None), (kinds[2], inputs[kinds[2]])])
+            report = report_audit.audit(items)
+            self.assertEqual(report['schema_version'], 4)
+            self.assertEqual(report['counts'], {'coherent': 3, 'invalid': 1, 'unreadable': 1})
+            self.assertEqual(report_audit.audit(items[:1])['schema_version'], 3)
+            self.assertEqual(report_audit.audit([items[3]])['schema_version'], 4)
+            for version in (1, 2, 3, 5):
+                with self.assertRaises(ValueError):
+                    contract.validate_report(dict(report, schema_version=version))
+            with self.assertRaises(ValueError):
+                contract.validate_report(dict(report_audit.audit(items[:1]), schema_version=4))
+            command = [sys.executable, '-m', 'scripts.report_audit']
+            command += [arg for kind, path in items for arg in ('--item', kind, str(path))]
+            for fmt in ('json', 'text', 'html'):
+                result = subprocess.run(command + ['--format', fmt], cwd=ROOT, capture_output=True, timeout=30)
+                self.assertEqual(result.returncode, 2, result.stderr)
+                self.assertEqual(result.stderr, b'')
+                self.assertNotIn(b'private-', result.stdout)
+                self.assertNotIn(b'620.70', result.stdout)
+                if fmt == 'json':
+                    self.assertEqual(contract.decode_report(result.stdout), report)
+                else:
+                    self.assertIn('campos consumidos pelo resumo'.encode(), result.stdout)
+            saved = root / 'diagnostico.json'
+            saved.write_bytes(contract.encode_report(report))
+            for _, path in items:
+                path.unlink(missing_ok=True)
+            result = subprocess.run([sys.executable, '-m', 'scripts.report_audit_view', str(saved)],
+                                    cwd=ROOT, capture_output=True, timeout=30)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual(result.stdout, report_audit_view.render_html(report).encode())
+            self.assertIn(b'contrato v4', result.stdout)
+            self.assertIn('campos consumidos pelo resumo'.encode(), result.stdout)
 
     def test_native_mixed_cli_and_saved_panel(self):
         from test_metadata_verify import documents as native_documents
