@@ -66,14 +66,37 @@ class CoverageResult(unittest.TextTestResult):
         super().__init__(*args, **kwargs)
         self.started = Counter()
         self.finished = Counter()
+        self.successes = Counter()
+        self.active = None
+        self.sequence_ok = True
 
     def startTest(self, test):
         super().startTest(test)
-        self.started[test.id()] += 1
+        identifier = test.id()
+        if self.active is not None:
+            self.sequence_ok = False
+        self.active = identifier
+        self.started[identifier] += 1
 
     def stopTest(self, test):
         super().stopTest(test)
-        self.finished[test.id()] += 1
+        identifier = test.id()
+        if self.active != identifier:
+            self.sequence_ok = False
+        self.active = None
+        self.finished[identifier] += 1
+
+    def addSuccess(self, test):
+        super().addSuccess(test)
+        identifier = test.id()
+        if self.active != identifier:
+            self.sequence_ok = False
+        self.successes[identifier] += 1
+
+    def addSkip(self, test, reason):
+        super().addSkip(test, reason)
+        if self.active != test.id():
+            self.sequence_ok = False
 
 
 def finish(code, *, stream, summary, suite_name, discovered, registered,
@@ -127,6 +150,13 @@ def run_suite(suite, *, allowed_skips, stream, minimum=1, summary=None,
     identities_ok = result.started == expected and result.finished == expected
     if not identities_ok:
         print('CI: identidades iniciadas/concluídas diferem da descoberta.', file=stream)
+    # Uma execução elegível a PASS exige exatamente um sucesso ou skip
+    # autorizado por identidade. Início/fim não provam um resultado terminal.
+    terminal_ok = (result.sequence_ok and result.active is None
+                   and result.successes + Counter(test.id() for test, _ in result.skipped)
+                   == expected)
+    if result.wasSuccessful() and not result.expectedFailures and not terminal_ok:
+        print('CI: resultados terminais diferem da descoberta.', file=stream)
     if discovered < minimum:
         print(f'CI: cobertura abaixo do piso ({minimum}).', file=stream)
     print(f'CI: descobertos={discovered}; registados={result.testsRun}; '
@@ -135,7 +165,7 @@ def run_suite(suite, *, allowed_skips, stream, minimum=1, summary=None,
           file=stream)
     failed = (not result.wasSuccessful() or unexpected or result.expectedFailures
               or result.testsRun != discovered or result.testsRun <= len(result.skipped)
-              or not identities_ok or discovered < minimum)
+              or not identities_ok or not terminal_ok or discovered < minimum)
     return done(1 if failed else 0, result, len(unexpected))
 
 

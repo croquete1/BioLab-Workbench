@@ -181,3 +181,133 @@ class CIRunnerTests(unittest.TestCase):
             self.assertEqual(run.call_args.kwargs['summary'], Path('summary.md'))
             self.assertEqual(run.call_args.kwargs['minimum'], 15)
             self.assertEqual(run.call_args.kwargs['suite_name'], 'metadata')
+
+    def test_missing_terminal_result_is_not_success(self):
+        class Fixture(unittest.TestCase):
+            def run(self, result=None):
+                result.startTest(self)
+                result.stopTest(self)
+                return result
+
+            def test_one(self):
+                pass
+
+        code, output = execute(unittest.TestSuite([Fixture('test_one')]))
+        self.assertEqual(code, 1)
+        self.assertIn('resultados terminais diferem da descoberta', output)
+
+    def test_duplicate_success_is_not_success(self):
+        class Fixture(unittest.TestCase):
+            def run(self, result=None):
+                result.startTest(self)
+                result.addSuccess(self)
+                result.addSuccess(self)
+                result.stopTest(self)
+                return result
+
+            def test_one(self):
+                pass
+
+        code, output = execute(unittest.TestSuite([Fixture('test_one')]))
+        self.assertEqual(code, 1)
+        self.assertIn('resultados terminais diferem da descoberta', output)
+
+    def test_success_for_wrong_identity_is_not_success(self):
+        class Fixture(unittest.TestCase):
+            def run(self, result=None):
+                result.startTest(self)
+                result.addSuccess(Fixture('test_two'))
+                result.stopTest(self)
+                return result
+
+            def test_one(self):
+                pass
+
+            def test_two(self):
+                pass
+
+        code, output = execute(unittest.TestSuite([Fixture('test_one')]))
+        self.assertEqual(code, 1)
+        self.assertIn('resultados terminais diferem da descoberta', output)
+
+    def test_success_and_authorized_skip_for_same_identity_rejected(self):
+        class Fixture(unittest.TestCase):
+            def run(self, result=None):
+                result.startTest(self)
+                result.addSuccess(self)
+                if self._testMethodName == 'test_one':
+                    result.addSkip(self, 'fixture opcional')
+                result.stopTest(self)
+                return result
+
+            def test_one(self):
+                pass
+
+            def test_two(self):
+                pass
+
+        allowed = {Fixture('test_one').id(): 'fixture opcional'}
+        suite = unittest.TestLoader().loadTestsFromTestCase(Fixture)
+        code, output = execute(suite, allowed)
+        self.assertEqual(code, 1)
+        self.assertIn('resultados terminais diferem da descoberta', output)
+
+    def test_successful_subtests_have_one_parent_result(self):
+        class Fixture(unittest.TestCase):
+            def test_one(self):
+                for value in (1, 2, 3):
+                    with self.subTest(value=value):
+                        self.assertGreater(value, 0)
+
+        code, output = execute(unittest.TestLoader().loadTestsFromTestCase(Fixture))
+        self.assertEqual(code, 0)
+        self.assertNotIn('resultados terminais diferem', output)
+
+    def test_normal_error_and_failed_subtest_remain_failures(self):
+        class Fixture(unittest.TestCase):
+            def test_error(self):
+                raise RuntimeError('fixture')
+
+            def test_subtest(self):
+                with self.subTest(value=0):
+                    self.fail('fixture')
+
+        for name in ('test_error', 'test_subtest'):
+            with self.subTest(name=name):
+                code, output = execute(unittest.TestSuite([Fixture(name)]))
+                self.assertEqual(code, 1)
+                self.assertNotIn('resultados terminais diferem', output)
+
+    def test_swapped_successes_are_rejected_even_with_equal_totals(self):
+        class Fixture(unittest.TestCase):
+            def run(self, result=None):
+                result.startTest(self)
+                other = 'test_two' if self._testMethodName == 'test_one' else 'test_one'
+                result.addSuccess(Fixture(other))
+                result.stopTest(self)
+                return result
+
+            def test_one(self):
+                pass
+
+            def test_two(self):
+                pass
+
+        code, output = execute(unittest.TestLoader().loadTestsFromTestCase(Fixture))
+        self.assertEqual(code, 1)
+        self.assertIn('resultados terminais diferem da descoberta', output)
+
+    def test_success_after_stop_is_rejected(self):
+        class Fixture(unittest.TestCase):
+            def run(self, result=None):
+                result.startTest(self)
+                result.stopTest(self)
+                result.addSuccess(self)
+                return result
+
+            def test_one(self):
+                pass
+
+        code, output = execute(unittest.TestSuite([Fixture('test_one')]))
+        self.assertEqual(code, 1)
+        self.assertIn('resultados terminais diferem da descoberta', output)
