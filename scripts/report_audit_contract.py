@@ -8,6 +8,7 @@ from .package_format import MAX_PACKAGE_BYTES
 from .panel_contract import count, fields, require
 
 MAX_ITEMS = 32
+MAX_INPUT = 16_384
 V1_LIMITS = {
     'a1-zip': MAX_PACKAGE_BYTES,
     'a2-json': MAX_PACKAGE_BYTES,
@@ -31,14 +32,15 @@ SOURCE_LIMITS = {
 }
 V4_LIMITS = {**V3_LIMITS, **SOURCE_LIMITS}
 COMPARISON_LIMITS = {'inventory-comparison': hardware_compare_verify.MAX_INPUT}
-LIMITS = {**V4_LIMITS, **COMPARISON_LIMITS}
-VERSION_LIMITS = (V1_LIMITS, V2_LIMITS, V3_LIMITS, V4_LIMITS, LIMITS)
+V5_LIMITS = {**V4_LIMITS, **COMPARISON_LIMITS}
+DIAGNOSTIC_LIMITS = {'audit-diagnostic': MAX_INPUT}
+LIMITS = {**V5_LIMITS, **DIAGNOSTIC_LIMITS}
+VERSION_LIMITS = (V1_LIMITS, V2_LIMITS, V3_LIMITS, V4_LIMITS, V5_LIMITS, LIMITS)
 STATES = ('coherent', 'invalid', 'unreadable')
 LABELS = {'coherent': 'coerente', 'invalid': 'inválido ou incoerente',
           'unreadable': 'falha de leitura'}
 
 
-MAX_INPUT = 16_384
 FLAGS = ('authenticity_verified', 'scientific_content_verified',
          'device_identity_verified', 'chronology_verified', 'execution_authorized')
 KINDS = tuple(LIMITS)
@@ -47,10 +49,12 @@ KINDS = tuple(LIMITS)
 def version_for_kinds(kinds):
     version = 1
     for kind in kinds:
+        if kind in DIAGNOSTIC_LIMITS:
+            return 6
         if kind in COMPARISON_LIMITS:
-            return 5
-        if kind in SOURCE_LIMITS:
-            version = 4
+            version = max(version, 5)
+        elif kind in SOURCE_LIMITS:
+            version = max(version, 4)
         elif kind in TELEMETRY_LIMITS:
             version = max(version, 3)
         elif kind in NATIVE_LIMITS:
@@ -133,6 +137,9 @@ def _render_validated_text(report):
         lines.append(f"{row['position']}. {row['kind']}: {LABELS[row['state']]}")
     if any(row['kind'] == 'inventory-projection' for row in report['items']):
         lines.extend(('', 'Inventário v6: só são conferidos os campos consumidos pelo resumo.'))
+    if any(row['kind'] == 'audit-diagnostic' for row in report['items']):
+        lines.extend(('', 'Diagnóstico guardado: só se confere a estrutura declarada; '
+                          'os originais não são relidos nem as falhas internas reclassificadas.'))
     lines.extend(('', 'A posição corresponde à ordem fornecida pelo operador.',
                   'Coerência com o contrato não prova autenticidade, conteúdo científico,',
                   'identidade de dispositivos ou cronologia. Não autoriza execução.'))

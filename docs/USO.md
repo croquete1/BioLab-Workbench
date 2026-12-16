@@ -173,3 +173,11 @@ python -m scripts.report_audit --item inventory-comparison comparacao.json --for
 ```
 
 A comparação JSON v1, com ou sem distribuição de VRAM, pode ser conferida sem reler os inventários. Limite de 128 KiB; campos fechados, estados derivados, regras de CPU/topologia/RAM/disco, contagens gráficas e conservação das multiplicidades por lado (até 512 categorias). Ausência de observação não equivale a zero. Não reconstrói dispositivos ou inventários, não autentica origem nem confirma cronologia ou capacidade. A CLI standalone devolve 0/1/2 para coerência/transporte/incoerência. O auditor oferece 21 tipos; v5 apenas quando `inventory-comparison` é selecionado, mesmo se falhar. V1–v4 e 32 documentos preservados. Sem sondagem ou execução.
+
+### Conferir diagnósticos guardados no mesmo lote (v6)
+
+```sh
+python -m scripts.report_audit --item audit-diagnostic diagnostico.json --item inventory-comparison comparacao.json --format html
+```
+
+O tipo explícito `audit-diagnostic` confere o contrato fechado v1–v6 de um diagnóstico guardado (até 16 KiB, 32 posições), sem reler originais ou seguir referências. Um diagnóstico estruturalmente coerente que declare falhas no lote original conta como um documento coerente nesta nova conferência; não comprova que a conferência original tenha ocorrido. Não republica as linhas ou contagens do documento original, apenas a posição, tipo e estado da nova conferência. V6 é obrigatório se este tipo for selecionado, incluindo documento inválido ou ilegível. V1–v5 permanecem inalterados; 22 tipos, mesmos códigos 0/1/2 e limites por documento. Sem recursão, execução ou autenticação.

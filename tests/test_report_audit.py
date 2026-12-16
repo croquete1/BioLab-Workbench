@@ -87,7 +87,12 @@ def documents():
             ('queue-snapshot', encode(new)),
             ('inventory-comparison', hardware_compare.parse_comparison(encode({
                 'schema_version': 1, 'previous': inventory, 'current': inventory}),
-                include_vram_distribution=True))]
+                include_vram_distribution=True)),
+            ('audit-diagnostic', report_audit_contract.encode_report({
+                'schema_version': 1, 'scope': 'explicit_local_documents',
+                'requested': 1, 'counts': {'coherent': 0, 'invalid': 1, 'unreadable': 0},
+                'items': [{'position': 1, 'kind': 'a2-json', 'state': 'invalid'}],
+                **dict.fromkeys(report_audit_contract.FLAGS, False)}))]
 
 
 class ReportAuditTests(unittest.TestCase):
@@ -106,7 +111,7 @@ class ReportAuditTests(unittest.TestCase):
             items = self.save(Path(directory), inputs)
             result = report_audit.audit(items)
             self.assertEqual(set(report_audit.LIMITS), {kind for kind, _ in items})
-            self.assertEqual(result['schema_version'], 5)
+            self.assertEqual(result['schema_version'], 6)
             self.assertEqual(result['counts'], {'coherent': len(items), 'invalid': 0, 'unreadable': 0})
             self.assertEqual(result['requested'], len(items))
             self.assertEqual(report_audit.result_code(result), 0)
@@ -144,6 +149,10 @@ class ReportAuditTests(unittest.TestCase):
         # também impede o lote inteiro antes de qualquer leitura.
         for limits, validators in (
                 (dict(report_audit.LIMITS, future=16), report_audit.PAYLOAD_VALIDATORS),
+                (dict(report_audit.LIMITS, future=16),
+                 dict(report_audit.PAYLOAD_VALIDATORS, future=lambda _: None)),
+                (dict(report_audit.LIMITS, **{item[0]: True}), report_audit.PAYLOAD_VALIDATORS),
+                (dict(report_audit.LIMITS, **{item[0]: 1}), report_audit.PAYLOAD_VALIDATORS),
                 (report_audit.LIMITS, {k: v for k, v in report_audit.PAYLOAD_VALIDATORS.items()
                                        if k != item[0]}),
                 (report_audit.LIMITS, dict(report_audit.PAYLOAD_VALIDATORS, **{item[0]: None})),
@@ -384,6 +393,64 @@ class ReportAuditTests(unittest.TestCase):
             self.assertIn('contrato v5', html)
             self.assertIn('Comparação declarativa de inventários', html)
             self.assertNotIn('private-', html)
+
+    def test_saved_diagnostics_in_mixed_audit_without_reclassification(self):
+        contract = report_audit_contract
+        kind = 'audit-diagnostic'
+        inputs = dict(documents())
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            # Produzir um diagnóstico real com falhas, depois apagar os originais.
+            originals = self.save(root, [('inventory-summary', inputs['inventory-summary']),
+                                         ('a2-json', b'null'), ('a2-json', None)])
+            original = report_audit.audit(originals)
+            self.assertEqual(report_audit.result_code(original), 2)
+            for _, path in originals:
+                path.unlink(missing_ok=True)
+            saved = contract.encode_report(original)
+            altered = copy.deepcopy(original)
+            altered['counts']['coherent'] += 1
+            cases = [('inventory-comparison', inputs['inventory-comparison']),
+                     (kind, saved), (kind, encode(altered)), (kind, None),
+                     (kind, b' ' * (contract.MAX_INPUT + 1)), (kind, b'null')]
+            items = self.save(root, cases)
+            result = report_audit.audit(items)
+            self.assertEqual(result['schema_version'], 6)
+            self.assertEqual(result['counts'], {'coherent': 2, 'invalid': 3, 'unreadable': 1})
+            self.assertEqual([row['state'] for row in result['items']],
+                             ['coherent', 'coherent', 'invalid', 'unreadable', 'invalid', 'invalid'])
+            self.assertEqual(report_audit.result_code(report_audit.audit([items[1]])), 0)
+            self.assertEqual(report_audit.audit(items[:1])['schema_version'], 5)
+            self.assertEqual(report_audit.audit(items[3:4])['schema_version'], 6)
+            for order in (('inventory-comparison', kind), (kind, 'inventory-comparison')):
+                self.assertEqual(contract.version_for_kinds(order), 6)
+            for version in range(1, 6):
+                with self.assertRaises(ValueError):
+                    contract.validate_report(dict(result, schema_version=version))
+            with self.assertRaises(ValueError):
+                contract.validate_report(dict(original, schema_version=6))
+            for bad in (b'{"x":1,"x":2}', b'{"x":NaN}', b'\\xff'):
+                with self.assertRaises((ValueError, KeyError, TypeError)):
+                    report_audit.validate_payload(kind, bad)
+            # Um diagnóstico v6 também é um documento fechado: validar apenas
+            # as suas linhas e contagens, sem recursão nem leituras adicionais.
+            with patch.object(report_audit, 'read_regular_file') as reader:
+                report_audit.validate_payload(kind, contract.encode_report(result))
+                reader.assert_not_called()
+            for fmt in ('json', 'text', 'html'):
+                command = [sys.executable, '-m', 'scripts.report_audit']
+                command += [arg for selected, path in items
+                            for arg in ('--item', selected, str(path))]
+                completed = subprocess.run(command + ['--format', fmt], cwd=ROOT,
+                                           capture_output=True, timeout=30)
+                self.assertEqual(completed.returncode, 2, completed.stderr)
+                self.assertEqual(completed.stderr, b'')
+                self.assertNotIn(b'private-', completed.stdout)
+                if fmt == 'json':
+                    self.assertEqual(contract.decode_report(completed.stdout), result)
+                else:
+                    self.assertIn('os originais não são relidos'.encode(), completed.stdout)
+            self.assertEqual(items[1][1].read_bytes(), saved)
 
     def test_native_mixed_cli_and_saved_panel(self):
         from test_metadata_verify import documents as native_documents

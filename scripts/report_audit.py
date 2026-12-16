@@ -11,7 +11,8 @@ from .local_input import read_regular_file
 
 from .report_audit_contract import (MAX_ITEMS, LIMITS, NATIVE_LIMITS, STATES, LABELS, FLAGS,
                                     validate_report, encode_report, render_text, result_code,
-                                    version_for_kinds, _encode_validated_report,
+                                    version_for_kinds, decode_report, KINDS, VERSION_LIMITS,
+                                    _encode_validated_report,
                                     _render_validated_text, _result_code_validated)
 
 def _json_validator(validator):
@@ -44,11 +45,15 @@ PAYLOAD_VALIDATORS = {
     'nvidia-inventory': nvidia_summary.decode_projection,
     'queue-snapshot': queue_summary.parse_summary,
     'inventory-comparison': hardware_compare_verify.decode_report,
+    'audit-diagnostic': decode_report,
 }
 
 
 def _check_dispatch():
-    if (PAYLOAD_VALIDATORS.keys() != LIMITS.keys()
+    if (type(LIMITS) is not dict or type(PAYLOAD_VALIDATORS) is not dict
+            or LIMITS.keys() != set(KINDS) or LIMITS != VERSION_LIMITS[-1]
+            or PAYLOAD_VALIDATORS.keys() != LIMITS.keys()
+            or any(type(limit) is not int or limit <= 0 for limit in LIMITS.values())
             or not all(callable(validator) for validator in PAYLOAD_VALIDATORS.values())):
         raise ValueError('Registo de validação de documentos incoerente.')
 
