@@ -14,6 +14,11 @@ ACTIONS = 15368
 WORKFLOW_ID = 444567703
 WORKFLOW_NAME = 'Document validation'
 WORKFLOW_PATH = '.github/workflows/docs.yml'
+# Referência declarada no workflow; alterações deliberadas exigem revisão.
+ACTION_PINS = {
+    'checkout': '3d3c42e5aac5ba805825da76410c181273ba90b1',
+    'setup-python': '6d4fd22b20465ccc0f7354476588e8df7c9ca0e0',
+}
 MAX_INPUT = 1024 * 1024
 CHECKS = frozenset(
     [f'{job} ({system}-latest)'
@@ -116,11 +121,13 @@ def check_steps(job):
         require(step.get('status') == 'completed'
                 and step.get('conclusion') == ('skipped' if skipped else 'success'),
                 'Passo obrigatório sem sucesso confirmado.')
-        # As versões/pins são verificados pelos gates próprios, não pelo nome
-        # apresentado pelo serviço. Preservar a multiplicidade das ações.
-        action = re.fullmatch(r'(Post Run|Run) actions/(checkout|setup-python)@[0-9a-f]{40}', name)
+        # Conferir a referência declarada, não o conteúdo executado pela ação.
+        # Preservar a multiplicidade, incluindo as duas pós-ações de setup Rust.
+        action = re.fullmatch(r'(Post Run|Run) actions/(checkout|setup-python)@([0-9a-f]{40})', name)
         if name.startswith(('Run actions/', 'Post Run actions/')):
             require(action is not None, 'Nome de ação sem referência SHA válida.')
+            require(action[3] == ACTION_PINS[action[2]],
+                    'Referência de ação divergente do workflow aprovado.')
         names.append(f'{action[1]} actions/{action[2]}' if action else name)
 
     start = ['Set up job', 'Run actions/checkout']
