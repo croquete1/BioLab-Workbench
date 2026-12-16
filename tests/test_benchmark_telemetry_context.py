@@ -54,9 +54,13 @@ class BenchmarkTelemetryContextTests(unittest.TestCase):
             with (patch.object(session.hardware_inventory, 'inventory', side_effect=observe),
                   patch.object(suite, 'run_suite', side_effect=measure),
                   patch.object(telemetry, 'capture', side_effect=capture),
+                  patch.object(telemetry, 'validate_report', wraps=telemetry.validate_report) as validate,
+                  patch.object(evidence, 'validate_observation', wraps=evidence.validate_observation) as obs,
                   patch.object(session.nvidia_inventory, 'inventory') as nv):
                 data = session.run_session(REVISION, 1, suite.SUITE_V2, include_telemetry=enabled)
                 nv.assert_not_called()
+                self.assertEqual(validate.call_count, 2 if enabled else 0)
+                self.assertEqual(obs.call_count, 2)
             step = ['inventory', 'telemetry'] if enabled else ['inventory']
             self.assertEqual(events, step + ['suite'] + step)
             self.assertEqual(data['schema_version'], 2 if enabled else 1)
@@ -78,6 +82,20 @@ class BenchmarkTelemetryContextTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 session.run_session(REVISION, 1, suite.SUITE_V2, include_telemetry=True)
             run.assert_not_called()
+        for bad in ({}, dict(telemetry.result('unavailable'), energy_consumption_verified=True)):
+            with (self.subTest(bad=bad),
+                  patch.object(session.hardware_inventory, 'inventory', side_effect=observations()) as inv,
+                  patch.object(telemetry, 'capture', side_effect=[telemetry.result('unavailable'), bad]) as capture,
+                  patch.object(suite, 'run_suite', return_value=report()) as run,
+                  patch.object(sys, 'argv', ['benchmark_session', '--revision', REVISION,
+                                              '--samples', '1', '--include-telemetry']),
+                  patch.object(session, 'write_output') as writer,
+                  patch.object(session, 'report_error', side_effect=lambda _, code: code)):
+                self.assertEqual(session.main(), 2)
+                self.assertEqual(inv.call_count, 2)
+                self.assertEqual(capture.call_count, 2)
+                run.assert_called_once()
+                writer.assert_not_called()
 
     def test_version_contract_and_comparison(self):
         old = fixture()
