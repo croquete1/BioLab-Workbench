@@ -125,6 +125,42 @@ PLATFORM_SKIPS = {
 }
 
 
+def validate_baseline():
+    """Conferir a referência fechada antes de importar módulos de testes."""
+    def invalid():
+        raise ValueError('Referência de cobertura CI incoerente.')
+
+    if (type(MIN_MODULE_TESTS) is not dict or type(MIN_TESTS) is not dict
+            or type(REQUIRED_TESTS) is not dict
+            or MIN_MODULE_TESTS.keys() != PATTERNS.keys()
+            or MIN_TESTS.keys() != PATTERNS.keys()
+            or REQUIRED_TESTS.keys() != PATTERNS.keys()
+            or type(PLATFORM_SKIPS) is not dict
+            or PLATFORM_SKIPS.keys() != {'linux', 'win32'}):
+        invalid()
+    for name in PATTERNS:
+        modules = MIN_MODULE_TESTS[name]
+        ids = REQUIRED_TESTS[name]
+        if (type(modules) is not dict or not modules or type(ids) is not frozenset
+                or any(type(module) is not str or not module.isidentifier()
+                       or type(floor) is not int or floor <= 0
+                       for module, floor in modules.items())
+                or any(type(identifier) is not str
+                       or len(identifier.split('.')) < 3
+                       or not all(part.isidentifier() for part in identifier.split('.'))
+                       for identifier in ids)):
+            invalid()
+        counts = Counter(identifier.partition('.')[0] for identifier in ids)
+        if (dict(counts) != modules or type(MIN_TESTS[name]) is not int
+                or MIN_TESTS[name] != len(ids)):
+            invalid()
+    for skips in PLATFORM_SKIPS.values():
+        if (type(skips) is not dict or not skips.keys() <= REQUIRED_TESTS['unit']
+                or any(type(reason) is not str or not reason.strip()
+                       for reason in skips.values())):
+            invalid()
+
+
 def test_ids(suite):
     """Enumerar antes de unittest libertar as referências dos testes."""
     for test in suite:
@@ -300,7 +336,7 @@ def run_suite(suite, *, allowed_skips, stream, minimum=1, summary=None,
         stream=stream, verbosity=2, durations=20, resultclass=CoverageResult,
         warnings=None if sys.warnoptions else 'default').run(suite)
     unexpected = [test.id() for test, reason in result.skipped
-                  if allowed_skips.get(test.id()) != reason]
+                  if test.id() not in allowed_skips or allowed_skips[test.id()] != reason]
     for identifier in unexpected:
         print(f'CI: skip não autorizado: {identifier}', file=stream)
     identities_ok = result.started == expected and result.finished == expected
@@ -329,6 +365,18 @@ def main(argv=None):
     args = parser.parse_args(argv)
     if sys.platform not in PLATFORM_SKIPS:
         parser.error('O runner CI suporta apenas Windows/Linux.')
+    summary = os.environ.get('GITHUB_STEP_SUMMARY')
+    summary = Path(summary) if summary else None
+    try:
+        validate_baseline()
+    except ValueError:
+        started_at = time.monotonic()
+        stream = CheckedLog(sys.stderr)
+        print('CI: referência de cobertura incoerente; descoberta não iniciada.',
+              file=stream)
+        return finish(1, stream=stream, summary=summary, suite_name=args.suite,
+                      discovered=0, registered=0, skipped=0, unexpected=0,
+                      expected_failures=0, started_at=started_at)
     loader = unittest.TestLoader()
     try:
         suite = loader.discover(str(ROOT / 'tests'), pattern=PATTERNS[args.suite])
@@ -341,10 +389,9 @@ def main(argv=None):
     else:
         discovery_errors = tuple(loader.errors)
     allowed = PLATFORM_SKIPS[sys.platform] if args.suite == 'unit' else {}
-    summary = os.environ.get('GITHUB_STEP_SUMMARY')
     return run_suite(suite, allowed_skips=allowed, stream=sys.stderr,
                      minimum=MIN_TESTS[args.suite], suite_name=args.suite,
-                     summary=Path(summary) if summary else None,
+                     summary=summary,
                      module_minimums=MIN_MODULE_TESTS[args.suite],
                      required_ids=REQUIRED_TESTS[args.suite],
                      discovery_errors=discovery_errors)
