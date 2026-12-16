@@ -37,11 +37,56 @@ def execution():
             'status': 'completed', 'conclusion': 'success'}
 
 
+def steps_for(name, versions=('1.100.1', '1.85.1', '1.85.0')):
+    # Nomes e ordem observados na execução 49819405313; números
+    # de pós-ação podem ter intervalos atribuídos pelo runner.
+    checkout = 'actions/checkout@' + 'a' * 40
+    setup = 'actions/setup-python@' + 'b' * 40
+    names = ['Set up job', 'Run ' + checkout]
+    current, intermediate, minimum = versions
+    if name.startswith('rust ('):
+        names += [
+            f'Run rustup toolchain install {current} --profile minimal --component rustfmt --component clippy',
+            f'Run rustup toolchain install {intermediate} --profile minimal',
+            f'Run rustup toolchain install {minimum} --profile minimal',
+            'Run ' + setup, 'Confirmar CPython exato',
+            'Run python -X utf8 -m scripts.check_ci_rust_versions ' + ' '.join(versions),
+            f'Run cargo +{current} fetch --locked', 'Dependências exatas',
+            f'Run cargo +{current} fmt --all -- --check',
+            f'Run cargo +{current} clippy --locked --offline --all-targets -- -D warnings',
+            f'Run cargo +{current} build --locked --offline',
+            f'Run python -X utf8 -m scripts.run_ci_rust --toolchain {current}',
+            'Run python -m scripts.run_ci_tests metadata',
+            'Run ' + setup, 'Confirmar CPython exato',
+            'Run python -m scripts.run_ci_tests metadata',
+            f'Run rustc +{intermediate} --version',
+            f'Run cargo +{intermediate} build --locked --offline',
+            f'Run python -X utf8 -m scripts.run_ci_rust --toolchain {intermediate}',
+            f'Run rustc +{minimum} --version',
+            f'Run cargo +{minimum} build --locked --offline',
+            f'Run python -X utf8 -m scripts.run_ci_rust --toolchain {minimum}',
+            'Post Run ' + setup,
+        ]
+    else:
+        names += ['Run ' + setup, 'Confirmar CPython exato',
+                  'Run python scripts/check_roadmap.py',
+                  'Run python scripts/check_upstreams.py',
+                  'Run python -m scripts.run_ci_tests unit']
+        if name.startswith('docs ('):
+            names += ['Run python -m scripts.run_ci_tests browser',
+                      'Run python -m scripts.run_ci_tests keyboard']
+    names += ['Post Run ' + setup, 'Post Run ' + checkout, 'Complete job']
+    return [{'name': step, 'number': index * 2 + 1, 'status': 'completed',
+             'conclusion': 'skipped' if name == 'rust (windows-latest)'
+             and step == 'Dependências exatas' else 'success'}
+            for index, step in enumerate(names)]
+
+
 def jobs():
     return {'total_count': 8, 'jobs': [
         {'id': index + 1, 'name': name, 'head_sha': HEAD, 'run_id': RUN,
          'run_attempt': ATTEMPT, 'workflow_name': ci.WORKFLOW_NAME,
-         'status': 'completed', 'conclusion': 'success'}
+         'steps': steps_for(name), 'status': 'completed', 'conclusion': 'success'}
         for index, name in enumerate(sorted(ci.CHECKS))]}
 
 
@@ -106,6 +151,55 @@ class CIProtectionTests(unittest.TestCase):
                 ci.check_jobs(invalid, HEAD, RUN, ATTEMPT)
         with self.assertRaises(ValueError):
             ci.check_jobs(data, 'invalid', RUN, ATTEMPT)
+
+    def test_steps_required_in_every_job(self):
+        for index in range(8):
+            for mutation in ('missing', 'skip', 'failure', 'duplicate', 'number', 'order', 'status'):
+                with self.subTest(job=index, mutation=mutation):
+                    invalid = jobs()
+                    steps = invalid['jobs'][index]['steps']
+                    if mutation == 'missing':
+                        steps.pop(-4)
+                    elif mutation == 'skip':
+                        steps[3]['conclusion'] = 'skipped'
+                    elif mutation == 'failure':
+                        steps[3]['conclusion'] = 'failure'
+                    elif mutation == 'duplicate':
+                        steps.insert(3, dict(steps[3]))
+                    elif mutation == 'number':
+                        steps[3]['number'] = True
+                    elif mutation == 'order':
+                        steps[3]['name'], steps[4]['name'] = steps[4]['name'], steps[3]['name']
+                    else:
+                        steps[3]['status'] = 'in_progress'
+                    with self.assertRaises(ValueError):
+                        ci.check_jobs(invalid, HEAD, RUN, ATTEMPT)
+        invalid = jobs()
+        invalid['jobs'][0].pop('steps')
+        with self.assertRaises(ValueError):
+            ci.check_jobs(invalid, HEAD, RUN, ATTEMPT)
+
+    def test_rust_steps_preserve_matrix_and_windows_exception(self):
+        data = jobs()
+        rust = [job for job in data['jobs'] if job['name'].startswith('rust (')]
+        for job in rust:
+            job['steps'] = steps_for(job['name'], ('1.100.1', '1.90.0', '1.89.0'))
+        ci.check_jobs(data, HEAD, RUN, ATTEMPT)
+        rust[0]['steps'] = steps_for(rust[0]['name'])
+        with self.assertRaisesRegex(ValueError, 'Matrizes Rust diferentes'):
+            ci.check_jobs(data, HEAD, RUN, ATTEMPT)
+        rust[0]['steps'] = steps_for(rust[0]['name'], ('1.100.1', '1.90.0', '1.89.0'))
+        for job in rust:
+            step = next(step for step in job['steps'] if step['name'] == 'Dependências exatas')
+            original = step['conclusion']
+            step['conclusion'] = 'success' if original == 'skipped' else 'skipped'
+            with self.assertRaises(ValueError):
+                ci.check_jobs(data, HEAD, RUN, ATTEMPT)
+            step['conclusion'] = original
+        step = next(step for step in rust[0]['steps'] if 'run_ci_rust --toolchain' in step['name'])
+        step['name'] = step['name'].replace('1.100.1', '1.90.0')
+        with self.assertRaises(ValueError):
+            ci.check_jobs(data, HEAD, RUN, ATTEMPT)
 
     def test_execution_must_match_workflow_repository_and_completed_attempt(self):
         data = execution()
