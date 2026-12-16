@@ -29,6 +29,10 @@ O projeto privilegia Windows e Linux, processamento local, componentes reutiliz�
 
 As funcionalidades disponíveis são entregas de software preparatórias, não provas de eficácia científica ou de capacidade de cálculo. A [checklist do roadmap](docs/ROADMAP.md) é a fonte oficial dos critérios concluídos.
 
+## Caderno local de trabalho
+
+A página [workbench/notebook.html](workbench/notebook.html), aberta diretamente num navegador a partir do checkout local, permite criar e editar planos de trabalho de software, pesquisar, alterar estados em lote e importar/exportar JSON. Sem rede, instalação ou execução científica. Consultar [instruções e limitações](docs/WORKSPACE.md).
+
 ## Começar a experimentar
 
 ### 1. Obter o código
