@@ -146,13 +146,32 @@ class CIRunnerTests(unittest.TestCase):
     def test_coverage_floor_and_growth(self):
         self.assertEqual(ci.MIN_TESTS,
                          {'unit': 653, 'browser': 13, 'keyboard': 29, 'metadata': 15})
+        calls = []
+
+        class Fixture(unittest.TestCase):
+            def test_one(self):
+                calls.append('one')
+
+            def test_two(self):
+                calls.append('two')
+
         for minimum, expected in ((1, 0), (2, 0), (3, 1)):
-            with self.subTest(minimum=minimum):
-                suite = unittest.TestLoader().loadTestsFromTestCase(fixture())
-                code, output = execute(suite, minimum=minimum)
+            with self.subTest(minimum=minimum), tempfile.TemporaryDirectory() as directory:
+                calls.clear()
+                suite = unittest.TestLoader().loadTestsFromTestCase(Fixture)
+                summary = Path(directory) / 'summary.md'
+                code, output = execute(suite, minimum=minimum, summary=summary)
                 self.assertEqual(code, expected)
                 if expected:
                     self.assertIn('cobertura abaixo do piso (3)', output)
+                    self.assertNotIn('Ran 2 tests', output)
+                    self.assertIn('| FAIL | 2 | 0 | 0 | 0 | 0 |',
+                                  summary.read_text(encoding='utf-8'))
+                    self.assertEqual(calls, [])
+                else:
+                    self.assertEqual(calls, ['one', 'two'])
+                    self.assertIn('| PASS | 2 | 2 | 0 | 0 | 0 |',
+                                  summary.read_text(encoding='utf-8'))
 
     def test_summary_append_and_failure(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -338,10 +357,14 @@ class CIRunnerTests(unittest.TestCase):
         suite = unittest.TestLoader().loadTestsFromTestCase(Fixture)
         with tempfile.TemporaryDirectory() as directory:
             summary = Path(directory) / 'summary.md'
-            code, output = execute(suite, minimum=2, summary=summary,
-                                   module_minimums={'test_missing': 1, 'test_other': 1})
+            code, output = execute(suite, minimum=3, summary=summary,
+                                   module_minimums={'test_missing': 1, 'test_other': 1},
+                                   required_ids=frozenset({'test_missing.Fixture.test_required'}))
             self.assertEqual(code, 1)
+            self.assertIn('cobertura abaixo do piso (3)', output)
             self.assertIn('módulo test_missing abaixo do piso (0/1)', output)
+            self.assertIn('identidade obrigatória ausente: test_missing.Fixture.test_required', output)
+            self.assertNotIn('Ran 2 tests', output)
             self.assertIn('| FAIL | 2 | 0 | 0 | 0 | 0 |', summary.read_text(encoding='utf-8'))
         self.assertEqual(calls, [])
 
