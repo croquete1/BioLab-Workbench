@@ -16,8 +16,8 @@ PATTERNS = {
     'keyboard': 'e2e_keyboard.py',
     'metadata': 'e2e_metadata.py',
 }
-# Pisos unitários observados no CI #304 (49795218717): seis ambientes
-# com os mesmos 632 IDs; provas de integração Windows/Linux preservadas.
+# Pisos unitários observados no CI pós-merge #310 (49809621862): seis
+# ambientes com 640 IDs iguais; provas de integração Windows/Linux preservadas.
 # Crescimento livre; reduções ou movimentos deliberados exigem revisão.
 MIN_MODULE_TESTS = {
     'unit': {
@@ -32,13 +32,13 @@ MIN_MODULE_TESTS = {
         'test_benchmark_input': 3,
         'test_benchmark_queue_compare': 3,
         'test_benchmark_queue_validation': 2,
-        'test_benchmark_session': 5,
-        'test_benchmark_suite': 9,
+        'test_benchmark_session': 6,
+        'test_benchmark_suite': 11,
         'test_benchmark_telemetry_context': 5,
         'test_benchmark_validation_paths': 5,
         'test_bounded_reader_views': 6,
         'test_browser_support': 6,
-        'test_ci_runner': 28,
+        'test_ci_runner': 30,
         'test_ci_rust': 14,
         'test_ci_rust_versions': 5,
         'test_cli_exit': 14,
@@ -73,7 +73,7 @@ MIN_MODULE_TESTS = {
         'test_queue_verify': 6,
         'test_report_audit': 9,
         'test_report_audit_view': 5,
-        'test_roadmap': 34,
+        'test_roadmap': 37,
         'test_storage_inventory': 10,
         'test_telemetry_comparison_verify': 3,
         'test_upstreams': 45,
