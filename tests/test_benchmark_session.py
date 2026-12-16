@@ -142,6 +142,26 @@ class BenchmarkSessionTests(unittest.TestCase):
                 self.assertEqual(len(result['benchmark']['cases']), 33)
                 evidence.validate_evidence(result)
 
+    def test_session_validates_matrix_once_before_second_observation(self):
+        for suite_id in suite.SUITES:
+            measured = report(suite_id=suite_id)
+            with (patch.object(session.hardware_inventory, 'inventory', side_effect=observations()),
+                  patch.object(suite, 'run_suite', return_value=measured),
+                  patch.object(suite, 'validate_report', wraps=suite.validate_report) as matrix,
+                  patch.object(evidence, '_validate_context',
+                               wraps=evidence._validate_context) as context):
+                result = session.run_session(REVISION, 1, suite_id)
+                matrix.assert_called_once_with(measured)
+                context.assert_called_once_with(result, 1)
+            self.assertEqual(evidence.validate_evidence(result), result)
+        invalid = report()
+        invalid['cases'].pop()
+        with (patch.object(session.hardware_inventory, 'inventory', side_effect=observations()) as inv,
+              patch.object(suite, 'run_suite', return_value=invalid)):
+            with self.assertRaises(ValueError):
+                session.run_session(REVISION, 1, suite.SUITE_V2)
+            inv.assert_called_once()
+
     def test_real_v2_suite_with_fictitious_observations(self):
         # Exercitar todas as cargas de software existentes, sem probes físicos.
         with (patch.object(session.hardware_inventory, 'inventory', side_effect=observations()),
