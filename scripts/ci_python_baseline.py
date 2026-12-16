@@ -8,7 +8,10 @@ A regressão de matriz Rust #352 passou nas seis configurações de
 passaram nas seis configurações de #354 (49882174286). A regressão de
 Git offline passou nas seis configurações de #358 (49889489008).
 O limite Cargo passou nas seis configurações de #360 (49890595872), e
-26 identidades release_source no pós-merge #147 (49892081729). Total: 686 IDs.
+26 identidades release_source no pós-merge #147 (49892081729).
+Três regressões do verificador de pacote (#364, 49900038509) e uma do
+contexto CI (#366, 49900664040) passaram nas seis configurações Python.
+Total: 690 IDs.
 Integração preservada nos dois SO, conforme #298 (49786865915).
 Alterações deliberadas da referência exigem revisão explícita.
 """
@@ -113,6 +116,7 @@ REQUIRED_TESTS = {
         'test_ci_protection.CIProtectionTests.test_exact_matrix_and_current_four_check_gap',
         'test_ci_protection.CIProtectionTests.test_execution_must_match_workflow_repository_and_completed_attempt',
         'test_ci_protection.CIProtectionTests.test_expected_rust_matrix_matches_both_systems',
+        'test_ci_protection.CIProtectionTests.test_job_context_branch_and_runner_labels',
         'test_ci_protection.CIProtectionTests.test_jobs_must_be_complete_successful_and_match_run_and_head',
         'test_ci_protection.CIProtectionTests.test_ruleset_protection_and_origin_mutations',
         'test_ci_protection.CIProtectionTests.test_rust_steps_preserve_matrix_and_windows_exception',
@@ -548,6 +552,9 @@ REQUIRED_TESTS = {
         'test_release_source.FixtureRepositoryTests.test_replace_refs_do_not_change_the_package',
         'test_release_source.FixtureRepositoryTests.test_size_limit_is_checked_before_reading_blobs',
         'test_release_source.FixtureRepositoryTests.test_unknown_revision_is_invalid_input',
+        'test_release_source.FixtureRepositoryTests.test_verify_source_package_closed_members_and_limits',
+        'test_release_source.FixtureRepositoryTests.test_verify_source_package_offline_and_cli',
+        'test_release_source.FixtureRepositoryTests.test_verify_source_package_rejects_rehashed_mutations',
         'test_release_source.ReleaseSourceTests.test_archive_matches_commit_blobs_not_working_tree',
         'test_release_source.ReleaseSourceTests.test_checksums_cover_the_other_two_artifacts',
         'test_release_source.ReleaseSourceTests.test_invalid_revisions_are_refused_before_git',

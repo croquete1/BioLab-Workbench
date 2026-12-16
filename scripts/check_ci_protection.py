@@ -92,12 +92,26 @@ def check_identity(head, run, attempt):
             and type(attempt) is int and attempt > 0, 'Identificação da execução inválida.')
 
 
-def check_run(data, head, run, attempt, *, expected_event=None):
+def check_branch(branch):
+    # Subconjunto portável de nomes Git usado nas branches deste projeto.
+    # Não publicar o valor fornecido, nem consultar refs no repositório.
+    require(type(branch) is str and 0 < len(branch) <= 255
+            and re.fullmatch(r'[A-Za-z0-9_.-]+(?:/[A-Za-z0-9_.-]+)*', branch)
+            and '..' not in branch and not branch.startswith('-')
+            and all(not part.startswith('.') and not part.endswith(('.', '.lock'))
+                    for part in branch.split('/'))
+            and branch != 'HEAD', 'Branch solicitada ou declarada inválida.')
+    return branch
+
+
+def check_run(data, head, run, attempt, *, expected_event=None, expected_branch=None):
     """Confirmar a conclusão e o workflow na fotografia da tentativa."""
     check_identity(head, run, attempt)
     require(expected_event is None or
             (type(expected_event) is str and expected_event in EVENTS),
             'Tipo de evidência solicitado inválido.')
+    if expected_branch is not None:
+        check_branch(expected_branch)
     require(type(data) is dict, 'Fotografia da execução inválida.')
     require(type(data.get('id')) is int and data['id'] == run
             and type(data.get('run_attempt')) is int and data['run_attempt'] == attempt
@@ -112,8 +126,9 @@ def check_run(data, head, run, attempt, *, expected_event=None):
     event, branch = data.get('event'), data.get('head_branch')
     require(type(event) is str and event in EVENTS,
             'Evento de execução incompatível com o workflow.')
-    require(type(branch) is str and bool(branch.strip()),
-            'Branch da execução ausente ou inválida.')
+    check_branch(branch)
+    require(expected_branch is None or branch == expected_branch,
+            'Branch da execução divergente da seleção esperada.')
     require(event != 'push' or branch == 'main',
             'Push fora da main não constitui evidência pós-merge.')
     require(expected_event is None or event == expected_event,
@@ -199,9 +214,31 @@ def check_steps(job):
     return versions
 
 
-def check_jobs(data, head, run, attempt, *, expected_versions=None):
+def check_job_context(job, *, expected_branch=None, require_runner_labels=False,
+                      declared_branch=None):
+    if 'head_branch' in job or expected_branch is not None:
+        branch = check_branch(job.get('head_branch'))
+        require((expected_branch is None or branch == expected_branch)
+                and (declared_branch is None or branch == declared_branch),
+                'Branch do job divergente da execução ou seleção.')
+    if 'labels' in job or require_runner_labels:
+        label = 'windows-latest' if ' (windows-latest' in job['name'] else 'ubuntu-latest'
+        # O workflow usa runs-on com um único rótulo hospedado. Não
+        # equiparar nomes de jobs a evidência do rótulo solicitado.
+        require(job.get('labels') == [label],
+                'Rótulos do runner divergentes da matriz esperada.')
+
+
+def check_jobs(data, head, run, attempt, *, expected_versions=None,
+               expected_branch=None, require_runner_labels=False, declared_branch=None):
     check_identity(head, run, attempt)
     expected = None if expected_versions is None else rust_matrix(expected_versions)
+    for branch in (expected_branch, declared_branch):
+        if branch is not None:
+            check_branch(branch)
+    require(type(require_runner_labels) is bool, 'Seleção de rótulos inválida.')
+    require(expected_branch is None or declared_branch is None or expected_branch == declared_branch,
+            'Branch da execução divergente da seleção esperada.')
     require(type(data) is dict and type(data.get('total_count')) is int
             and type(data.get('jobs')) is list
             and data['total_count'] == len(data['jobs']) == len(CHECKS),
@@ -224,6 +261,9 @@ def check_jobs(data, head, run, attempt, *, expected_versions=None):
                 'Job de outro SHA, execução, tentativa ou workflow.')
         require(job.get('status') == 'completed' and job.get('conclusion') == 'success',
                 'Job sem sucesso confirmado: ' + job['name'])
+        check_job_context(job, expected_branch=expected_branch,
+                          declared_branch=declared_branch,
+                          require_runner_labels=require_runner_labels)
         versions = check_steps(job)
         if versions is not None:
             rust_versions.add(versions)
@@ -248,15 +288,26 @@ def main(argv=None):
     parser.add_argument('--rust-versions', nargs=3,
                         metavar=('CURRENT', 'INTERMEDIATE', 'MINIMUM'),
                         help='exigir a matriz Rust exata aprovada para o SHA auditado')
+    parser.add_argument('--branch', help='exigir a branch exata na execução e nos oito jobs')
+    parser.add_argument('--require-runner-labels', action='store_true',
+                        help='exigir rótulos de runner nos oito jobs')
     args = parser.parse_args(argv)
     try:
         check_identity(args.head, args.run, args.attempt)
         expected = None if args.rust_versions is None else rust_matrix(args.rust_versions)
+        if args.branch is not None:
+            check_branch(args.branch)
+            require(args.event != 'push' or args.branch == 'main',
+                    'Push fora da main não constitui evidência pós-merge.')
         check_ruleset(read_snapshot(args.ruleset))
-        event = check_run(read_snapshot(args.execution), args.head, args.run, args.attempt,
-                          expected_event=args.event)
-        versions = check_jobs(read_snapshot(args.jobs), args.head, args.run, args.attempt,
-                              expected_versions=expected)
+        execution = read_snapshot(args.execution)
+        event = check_run(execution, args.head, args.run, args.attempt,
+                          expected_event=args.event, expected_branch=args.branch)
+        jobs = read_snapshot(args.jobs)
+        versions = check_jobs(jobs, args.head, args.run, args.attempt,
+                              expected_versions=expected, expected_branch=args.branch,
+                              declared_branch=execution['head_branch'],
+                              require_runner_labels=args.require_runner_labels)
     except OSError:
         return report_error('CI: falha de leitura da fotografia.', 1)
     except AuditContractError as error:
@@ -268,11 +319,18 @@ def main(argv=None):
         return report_error('CI: fotografia incoerente ou checks insuficientes.', 2)
     selection = ('correspondência exata conferida' if expected is not None else
                  'sem seleção externa de versões')
+    branches = sum('head_branch' in job for job in jobs['jobs'])
+    labels = sum('labels' in job for job in jobs['jobs'])
+    branch_selection = ('seleção externa conferida' if args.branch is not None else
+                        'sem seleção externa')
     return write_output(('CI: oito checks obrigatórios e oito jobs PASS e passos '
                          'conferidos na tentativa declarada; autenticidade e '
                          'atualidade não verificadas.\n'
                          f'Evento declarado: {event}.\n'
-                         f'Matriz Rust declarada: {", ".join(versions)}; {selection}.\n').encode('utf-8'))
+                         f'Matriz Rust declarada: {", ".join(versions)}; {selection}.\n'
+                         f'Branch declarada: {branches}/8 jobs conferidos; {branch_selection}.\n'
+                         f'Rótulos declarados dos runners: {labels}/8 conferidos; '
+                         'SO efetivo não verificado.\n').encode('utf-8'))
 
 
 if __name__ == '__main__':
