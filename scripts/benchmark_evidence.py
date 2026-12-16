@@ -102,14 +102,14 @@ def compare_nvidia(previous, current):
     return {'presence': presence, 'metrics': metrics, 'vram_distribution': distribution}
 
 
-def compare_observations(previous, current):
+def compare_observations(previous, current, *, include_vram_distribution=False):
     inventory = hardware_compare.build_comparison(
         {'schema_version': 1, 'previous': previous['inventory'], 'current': current['inventory']},
-        input_kind='summary')
+        input_kind='summary', include_vram_distribution=include_vram_distribution)
     return {'inventory': inventory, 'nvidia': compare_nvidia(previous['nvidia'], current['nvidia'])}
 
 
-def compare_evidence(previous, current):
+def compare_evidence(previous, current, *, include_vram_distribution=False):
     validate_evidence(previous)
     validate_evidence(current)
     measurements = benchmark_suite.compare_reports(previous['benchmark'], current['benchmark'])
@@ -117,10 +117,14 @@ def compare_evidence(previous, current):
     # que alterações de recursos explicam diferenças de desempenho.
     return {'schema_version': 1, 'scope': SCOPE, **dict.fromkeys(FLAGS, False),
             'measurements': measurements,
-            'previous_session': compare_observations(previous['before'], previous['after']),
-            'current_session': compare_observations(current['before'], current['after']),
-            'between_before': compare_observations(previous['before'], current['before']),
-            'between_after': compare_observations(previous['after'], current['after'])}
+            'previous_session': compare_observations(previous['before'], previous['after'],
+                include_vram_distribution=include_vram_distribution),
+            'current_session': compare_observations(current['before'], current['after'],
+                include_vram_distribution=include_vram_distribution),
+            'between_before': compare_observations(previous['before'], current['before'],
+                include_vram_distribution=include_vram_distribution),
+            'between_after': compare_observations(previous['after'], current['after'],
+                include_vram_distribution=include_vram_distribution)}
 
 
 BENCHMARK_LABELS = {
@@ -206,7 +210,7 @@ def observation_lines(comparison):
     return lines
 
 
-def render_session(data):
+def render_session(data, *, include_vram_distribution=False):
     cases = benchmark_suite.validate_report(data['benchmark'])
     validate_observation(data['before'])
     validate_observation(data['after'])
@@ -222,7 +226,8 @@ def render_session(data):
         for operation, values in sorted(measured.items()):
             lines.append(f'  {OPERATION_LABELS[operation]}: {measurement_text(values)}')
     lines.extend(('', 'Observações antes / depois',
-                  *observation_lines(compare_observations(data['before'], data['after']))))
+                  *observation_lines(compare_observations(data['before'], data['after'],
+                      include_vram_distribution=include_vram_distribution))))
     lines.extend(('', 'As observações não comprovam estabilidade durante a carga nem causalidade.'))
     return '\n'.join(lines) + '\n'
 
@@ -277,6 +282,9 @@ def main():
     compare.add_argument('previous', type=Path)
     compare.add_argument('current', type=Path)
     compare.add_argument('--format', choices=('json', 'text'), default='json')
+    for command in (describe, compare):
+        command.add_argument('--include-vram-distribution', action='store_true',
+                             help='incluir distribuição VRAM do inventário geral')
     args = parser.parse_args()
     try:
         if args.command == 'assemble':
@@ -288,12 +296,14 @@ def main():
             output = ('Evidência declarativa coerente; origem, cronologia, identidade e capacidade '
                       'não verificadas.\n').encode('utf-8')
         elif args.command == 'describe':
-            output = render_session(read_evidence(args.input)).encode('utf-8')
+            output = render_session(read_evidence(args.input),
+                                    include_vram_distribution=args.include_vram_distribution).encode('utf-8')
             require(len(output) <= MAX_COMPARISON)
         else:
             previous = read_evidence(args.previous)
             current = read_evidence(args.current)
-            comparison = compare_evidence(previous, current)
+            comparison = compare_evidence(previous, current,
+                                          include_vram_distribution=args.include_vram_distribution)
             output = (render_comparison(comparison).encode('utf-8') if args.format == 'text'
                       else encode(comparison, MAX_COMPARISON))
             require(len(output) <= MAX_COMPARISON)

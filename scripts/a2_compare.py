@@ -81,7 +81,7 @@ def nvidia_distribution(previous, current):
             for size in sizes]
 
 
-def compare_verified(previous, current):
+def compare_verified(previous, current, *, include_vram_distribution=False):
     """Usar exclusivamente modelos já conferidos; não inferir uma história real."""
     result = {
         'schema_version': 1, 'comparison_scope': 'declared_export_projections',
@@ -100,7 +100,7 @@ def compare_verified(previous, current):
         if left is not None and right is not None:
             details['fields'] = hardware_compare.build_comparison(
                 {'schema_version': 1, 'previous': left, 'current': right},
-                input_kind='summary')
+                input_kind='summary', include_vram_distribution=include_vram_distribution)
         result['inventory_details_comparison'] = details
     for key in OPTIONAL:
         old, new = previous.get(key), current.get(key)
@@ -118,12 +118,13 @@ def compare_verified(previous, current):
     return result
 
 
-def compare_files(previous, current, *, previous_kind, current_kind):
+def compare_files(previous, current, *, previous_kind, current_kind,
+                  include_vram_distribution=False):
     # Validar integralmente o anterior antes de abrir o atual. Não manter
     # os buffers de transporte após descodificar cada modelo.
     old = read_model(previous, previous_kind)
     new = read_model(current, current_kind)
-    return compare_verified(old, new)
+    return compare_verified(old, new, include_vram_distribution=include_vram_distribution)
 
 
 LABELS = {'absent_both': 'ausente nos dois', 'added': 'projeção acrescentada',
@@ -198,10 +199,13 @@ def main():
     parser.add_argument('--previous-kind', choices=('json', 'zip'), required=True)
     parser.add_argument('--current-kind', choices=('json', 'zip'), required=True)
     parser.add_argument('--format', choices=('json', 'text'), default='json')
+    parser.add_argument('--include-vram-distribution', action='store_true',
+                        help='comparar VRAM do inventário geral quando ambas as projeções existem')
     args = parser.parse_args()
     try:
         model = compare_files(args.previous, args.current, previous_kind=args.previous_kind,
-                              current_kind=args.current_kind)
+                              current_kind=args.current_kind,
+                              include_vram_distribution=args.include_vram_distribution)
         output = (render_text(model) if args.format == 'text' else
                   json.dumps(model, ensure_ascii=False, sort_keys=True,
                              separators=(',', ':'), allow_nan=False) + '\n').encode('utf-8')

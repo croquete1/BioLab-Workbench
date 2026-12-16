@@ -1,5 +1,6 @@
 """Compara dois inventários declarados v6; não recolhe novas observações."""
 import argparse
+from collections import Counter
 from html import escape
 import json
 from pathlib import Path
@@ -27,7 +28,7 @@ FIELDS = {
 VRAM_STATES = ('observed', 'unavailable', 'unsupported', 'invalid')
 
 
-def project_inventory(data, *, input_kind='inventory'):
+def project_inventory(data, *, input_kind='inventory', include_vram_distribution=False):
     """Reutilizar a projeção validada, sem criar um resumo textual intermédio."""
     # A escolha é do operador, nunca uma inferência a partir dos dados.
     if input_kind == 'inventory':
@@ -51,6 +52,10 @@ def project_inventory(data, *, input_kind='inventory'):
         **{f'vram_{state}_records': counts[state] if available else None
            for state in VRAM_STATES},
     }
+    if include_vram_distribution:
+        result['vram_distribution'] = (dict(Counter(
+            device['vram_total_bytes'] for device in graphics['records']
+            if device['vram_status'] == 'observed')) if available else None)
     return result
 
 
@@ -61,18 +66,24 @@ def compare_value(previous, current):
     return {'previous': previous, 'current': current, 'state': state}
 
 
-def build_comparison(data, *, input_kind='inventory'):
+def build_comparison(data, *, input_kind='inventory', include_vram_distribution=False):
     if (type(data) is not dict or data.keys() != {'schema_version', 'previous', 'current'}
             or type(data['schema_version']) is not int or data['schema_version'] != 1):
         raise ValueError('Contrato de comparação não suportado.')
-    previous = project_inventory(data['previous'], input_kind=input_kind)
-    current = project_inventory(data['current'], input_kind=input_kind)
+    if type(include_vram_distribution) is not bool:
+        raise ValueError('Opção de distribuição inválida.')
+    previous = project_inventory(data['previous'], input_kind=input_kind,
+                                 include_vram_distribution=include_vram_distribution)
+    current = project_inventory(data['current'], input_kind=input_kind,
+                                include_vram_distribution=include_vram_distribution)
+    if include_vram_distribution:
+        old, new = previous.pop('vram_distribution'), current.pop('vram_distribution')
     sections = {
         section: {key: compare_value(value, current[section][key])
                   for key, value in values.items()}
         for section, values in previous.items()
     }
-    return {
+    result = {
         'schema_version': 1,
         'inventory_schema_version': 6,
         'comparison_scope': 'declared_fields_only',
@@ -83,6 +94,16 @@ def build_comparison(data, *, input_kind='inventory'):
         'compute_capabilities_verified': False,
         'sections': sections,
     }
+    if include_vram_distribution:
+        # Os zeros contam exclusivamente valores conhecidos nos registos
+        # recebidos; ausência de enumeração não equivale a zero.
+        result['vram_distribution'] = [
+            {'vram_total_bytes': size,
+             **compare_value(old.get(size, 0) if old is not None else None,
+                             new.get(size, 0) if new is not None else None)}
+            for size in sorted((old or {}).keys() | (new or {}).keys())
+        ]
+    return result
 
 
 # Rótulos fixos para todos os campos projetados; não apresentar texto bruto.
@@ -147,9 +168,44 @@ def render_text(report):
             previous = display_value(key, item['previous'])
             current = display_value(key, item['current'])
             lines.append(f'  {label}: {previous} / {current} [{CHANGE_LABELS[item["state"]]}]')
+    if 'vram_distribution' in report:
+        lines.extend(('', 'Distribuição de VRAM — inventário geral',
+                      VRAM_DISTRIBUTION_NOTE))
+        if not report['vram_distribution']:
+            lines.append('  Nenhum valor de VRAM conhecido nos registos recebidos.')
+        for item in report['vram_distribution']:
+            lines.append(f"  {item['vram_total_bytes']} bytes (registos): "
+                         f"{display_value('records', item['previous'])} / "
+                         f"{display_value('records', item['current'])} "
+                         f"[{CHANGE_LABELS[item['state']]}]")
     lines.extend(('', 'Não representa quotas, reservas ou alterações físicas confirmadas.',
                   'Não associa dispositivos nem soma VRAM.'))
     return '\n'.join(lines) + '\n'
+
+
+VRAM_DISTRIBUTION_NOTE = (
+    'Multiplicidades de valores conhecidos nos registos recebidos, não dispositivos '
+    'identificados. Zero não comprova ausência física; não somar VRAM. '
+    'Consulta parcial pode omitir registos ou valores.'
+)
+
+
+def distribution_html(report):
+    rows = []
+    for item in report['vram_distribution']:
+        rows.append('<tr><th scope="row">' + escape(str(item['vram_total_bytes'])) +
+                    ' bytes</th><td>' + escape(display_value('records', item['previous'])) +
+                    '</td><td>' + escape(display_value('records', item['current'])) +
+                    '</td><td>' + escape(CHANGE_LABELS[item['state']]) + '</td></tr>')
+    table = ('<div class="table-scroll" role="region" aria-label="Distribuição de VRAM" tabindex="0">'
+             '<table><caption>Multiplicidades de valores conhecidos (registos)</caption>'
+             '<thead><tr><th scope="col">VRAM reportada</th><th scope="col">Anterior</th>'
+             '<th scope="col">Atual</th><th scope="col">Estado</th></tr></thead>'
+             '<tbody>' + ''.join(rows) + '</tbody></table></div>' if rows else
+             '<p>Nenhum valor de VRAM conhecido nos registos recebidos.</p>')
+    return ('<section id="distribuicao-vram" aria-labelledby="titulo-distribuicao-vram" tabindex="-1">\n'
+            '<h2 id="titulo-distribuicao-vram">Distribuição de VRAM — inventário geral</h2>\n'
+            '<p>' + escape(VRAM_DISTRIBUTION_NOTE) + '</p>\n' + table + '\n</section>\n')
 
 
 def render_html(report):
@@ -173,6 +229,9 @@ def render_html(report):
                 '</th><td>' + escape(previous) + '</td><td>' + escape(current) +
                 '</td><td>' + escape(CHANGE_LABELS[state]) + '</td></tr>'
             )
+    distribution = distribution_html(report) if 'vram_distribution' in report else ''
+    distribution_nav = ('<li><a href="#distribuicao-vram">Distribuição de VRAM</a></li>'
+                        if 'vram_distribution' in report else '')
     return f"""<!doctype html>
 <html lang="pt-PT">
 <head>
@@ -205,7 +264,7 @@ th, td {{ text-align: left; vertical-align: top; border-bottom: 1px solid #d5dce
 <p class="notice"><strong>Observações declaradas, não verificadas.</strong>
 Igualdade de campos não prova identidade física; diferença não prova alteração física.</p>
 <nav aria-label="Secções do relatório"><ul>
-<li><a href="#comparacao">Comparação</a></li><li><a href="#limites">Limitações</a></li>
+<li><a href="#comparacao">Comparação</a></li>{distribution_nav}<li><a href="#limites">Limitações</a></li>
 </ul></nav>
 </header>
 <main id="conteudo" tabindex="-1">
@@ -221,7 +280,7 @@ deslocar a tabela horizontalmente.</p>
 <th scope="col">Anterior</th><th scope="col">Atual</th><th scope="col">Estado</th></tr></thead>
 <tbody>{''.join(rows)}</tbody></table></div>
 </section>
-<section id="limites" aria-labelledby="titulo-limites" tabindex="-1">
+{distribution}<section id="limites" aria-labelledby="titulo-limites" tabindex="-1">
 <h2 id="titulo-limites">Limitações e proveniência</h2>
 <ul><li>Origem: dois inventários fornecidos pelo operador; autenticidade não verificada.</li>
 <li>Identidade da máquina, filesystem, dispositivos e capacidade de cálculo não verificadas.</li>
@@ -238,7 +297,7 @@ deslocar a tabela horizontalmente.</p>
 
 
 def parse_comparison(payload, *, current_payload=None, output_format='json',
-                     input_kind='inventory'):
+                     input_kind='inventory', include_vram_distribution=False):
     if len(payload) + (len(current_payload) if current_payload is not None else 0) > MAX_ENVELOPE:
         raise ValueError('Comparação demasiado extensa.')
     try:
@@ -249,7 +308,8 @@ def parse_comparison(payload, *, current_payload=None, output_format='json',
             current = json.loads(current_payload.decode('utf-8'), object_pairs_hook=unique_object,
                                  parse_constant=reject_constant)
             data = {'schema_version': 1, 'previous': data, 'current': current}
-        result = build_comparison(data, input_kind=input_kind)
+        result = build_comparison(data, input_kind=input_kind,
+                                  include_vram_distribution=include_vram_distribution)
         if output_format == 'text':
             return render_text(result).encode('utf-8')
         if output_format == 'html':
@@ -272,13 +332,16 @@ def main():
                         help='tipo dos dois documentos (por defeito: inventários v6)')
     parser.add_argument('--format', choices=('json', 'text', 'html'), default='json',
                         help='formato de saída (por defeito: JSON)')
+    parser.add_argument('--include-vram-distribution', action='store_true',
+                        help='comparar multiplicidades de VRAM conhecida nos registos recebidos')
     args = parser.parse_args()
     if (args.previous is None) != (args.current is None):
         parser.error('--previous e --current devem ser usados em conjunto')
     try:
         if args.previous is None:
             output = parse_comparison(read_stdin(MAX_ENVELOPE),
-                                      output_format=args.format, input_kind=args.input_kind)
+                                      output_format=args.format, input_kind=args.input_kind,
+                                      include_vram_distribution=args.include_vram_distribution)
         else:
             # Não consultar stdin neste modo; o limite é comum aos dois ficheiros.
             previous = read_regular_file(args.previous, MAX_ENVELOPE)
@@ -286,7 +349,8 @@ def main():
                 raise ValueError('Comparação demasiado extensa.')
             current = read_regular_file(args.current, MAX_ENVELOPE - len(previous))
             output = parse_comparison(previous, current_payload=current,
-                                      output_format=args.format, input_kind=args.input_kind)
+                                      output_format=args.format, input_kind=args.input_kind,
+                                      include_vram_distribution=args.include_vram_distribution)
     except ValueError:
         return report_error('Inventários inválidos ou incoerentes.', 2)
     except OSError:
