@@ -125,11 +125,12 @@ def preflight_index(payload, names):
     for name in names:
         encoded = name.encode('ascii')
         header = CENTRAL_HEADER.unpack_from(payload, offset)
+        name_length, extra_length, comment_length = header[12:15]
         start = offset + CENTRAL_HEADER.size
         # A contagem EOCD é declarativa: conferir os registos reais, sem
         # permitir campos variáveis que façam o leitor percorrer outro índice.
-        if (header[0] != b'PK\x01\x02' or header[13] != len(encoded)
-                or header[14] != 0 or header[15] != 0
+        if (header[0] != b'PK\x01\x02' or name_length != len(encoded)
+                or extra_length != 0 or comment_length != 0
                 or payload[start:start + len(encoded)] != encoded):
             raise ValueError('Sequência de membros do índice incoerente.')
         offset = start + len(encoded)
