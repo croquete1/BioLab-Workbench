@@ -26,6 +26,7 @@ from urllib.parse import urlsplit
 
 from scripts import demo_panel, hardware_compare, hardware_summary, report_audit_view
 from tests.e2e_demo_browser import browser_path
+from tests.browser_support import BrowserDirectory, CLEANUP_S
 
 ROOT = Path(__file__).resolve().parents[1]
 FIXTURES = ROOT / 'tests' / 'fixtures'
@@ -34,7 +35,6 @@ WS_GUID = '258EAFA5-E914-47DA-95CA-C5AB0DC85B11'
 STARTUP_S = 20
 CALL_S = 15
 CLOSE_S = 5
-CLEANUP_S = 5
 MAX_FRAME = 8 * 1024 * 1024
 MAX_MESSAGE = 16 * 1024 * 1024
 
@@ -340,26 +340,6 @@ class DevTools:
 # Marca o documento atual antes de navegar; o documento novo não a tem.
 STALE_MARK_JS = "window.__biolabPrevious = %s; true"
 STALE_CHECK_JS = "window.__biolabPrevious === undefined"
-
-
-class BrowserDirectory(tempfile.TemporaryDirectory):
-    """Perfil próprio: esperar de forma limitada por escritas residuais do browser."""
-
-    def cleanup(self):
-        deadline = time.monotonic() + CLEANUP_S
-        while True:
-            try:
-                super().cleanup()
-                return
-            except OSError as error:
-                # A limpeza pode encontrar ficheiros ainda em uso no Windows
-                # ou criados durante rmtree no Linux. Não ignorar falhas reais.
-                if error.errno not in (errno.ENOTEMPTY, errno.EACCES, errno.EBUSY):
-                    raise
-                left = deadline - time.monotonic()
-                if left <= 0:
-                    raise
-                time.sleep(min(0.1, left))
 
 
 class Browser:
