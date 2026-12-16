@@ -24,45 +24,60 @@ def compare_snapshots(previous, current):
 def _compare_validated(old_jobs, new_jobs, previous_summary, current_summary):
     """Comparação interna: ambos os contratos já foram validados integralmente."""
     pairs = {state: dict.fromkeys(STATES, 0) for state in STATES}
-    only_previous = dict.fromkeys(STATES, 0)
-    only_current = dict.fromkeys(STATES, 0)
     conflicts_previous = dict.fromkeys(STATES, 0)
     conflicts_current = dict.fromkeys(STATES, 0)
-    matched = state_changed = increased = decreased = unchanged = conflicts = 0
+    matched = increased = decreased = conflicts = 0
 
-    # Ambos os lados estão validados e ordenados por ID. Comparação linear,
-    # sem índice adicional e sem interpretar estados como transições reais.
-    i = j = 0
-    while i < len(old_jobs) and j < len(new_jobs):
-        old, new = old_jobs[i], new_jobs[j]
-        if old['id'] < new['id']:
-            only_previous[old['state']] += 1
+    # Intervalos disjuntos não têm qualquer ID comum. As contagens de
+    # ambos os snapshots já foram verificadas, mesmo neste caso.
+    old_len, new_len = len(old_jobs), len(new_jobs)
+    if (old_len and new_len and old_jobs[0]['id'] <= new_jobs[-1]['id']
+            and new_jobs[0]['id'] <= old_jobs[-1]['id']):
+        i = j = 0
+        while i < old_len and j < new_len:
+            old, new = old_jobs[i], new_jobs[j]
+            old_id, new_id = old['id'], new['id']
+            if old_id < new_id:
+                i += 1
+                continue
+            if new_id < old_id:
+                j += 1
+                continue
             i += 1
-            continue
-        if new['id'] < old['id']:
-            only_current[new['state']] += 1
             j += 1
-            continue
-        i += 1
-        j += 1
-        if old['key'] != new['key'] or old['adapter_id'] != new['adapter_id']:
-            conflicts += 1
-            conflicts_previous[old['state']] += 1
-            conflicts_current[new['state']] += 1
-            continue
-        matched += 1
-        pairs[old['state']][new['state']] += 1
-        state_changed += int(old['state'] != new['state'])
-        if new['attempts'] > old['attempts']:
-            increased += 1
-        elif new['attempts'] < old['attempts']:
-            decreased += 1
-        else:
-            unchanged += 1
-    for index in range(i, len(old_jobs)):
-        only_previous[old_jobs[index]['state']] += 1
-    for index in range(j, len(new_jobs)):
-        only_current[new_jobs[index]['state']] += 1
+            old_state, new_state = old['state'], new['state']
+            if old['key'] != new['key'] or old['adapter_id'] != new['adapter_id']:
+                conflicts += 1
+                conflicts_previous[old_state] += 1
+                conflicts_current[new_state] += 1
+                continue
+            matched += 1
+            pairs[old_state][new_state] += 1
+            old_attempts, new_attempts = old['attempts'], new['attempts']
+            if new_attempts > old_attempts:
+                increased += 1
+            elif new_attempts < old_attempts:
+                decreased += 1
+
+    # A conservação por estado permite obter exclusivos sem percorrer
+    # registos adicionais nem manter contadores de exclusivos no ciclo.
+    # O custo desta redução depende apenas dos seis estados fixos.
+    only_previous = previous_summary['counts'].copy()
+    only_current = current_summary['counts'].copy()
+    state_unchanged = 0
+    if matched + conflicts == 1:
+        # Só houve um ID comum: os estados da última igualdade já estão
+        # disponíveis. Evitar reduzir a matriz inteira no caso unitário.
+        only_previous[old_state] -= 1
+        only_current[new_state] -= 1
+        state_unchanged = int(matched == 1 and old_state == new_state)
+    elif matched or conflicts:
+        for state, row in pairs.items():
+            state_unchanged += row[state]
+            only_previous[state] -= sum(row.values()) + conflicts_previous[state]
+            only_current[state] -= conflicts_current[state]
+            for target, total in row.items():
+                only_current[target] -= total
 
     return {
         'schema_version': 1,
@@ -74,11 +89,11 @@ def _compare_validated(old_jobs, new_jobs, previous_summary, current_summary):
         'previous': previous_summary,
         'current': current_summary,
         'matched': matched,
-        'state_changed': state_changed,
-        'state_unchanged': matched - state_changed,
+        'state_changed': matched - state_unchanged,
+        'state_unchanged': state_unchanged,
         'attempts_increased': increased,
         'attempts_decreased': decreased,
-        'attempts_unchanged': unchanged,
+        'attempts_unchanged': matched - increased - decreased,
         'identity_conflicts': conflicts,
         'only_previous': only_previous,
         'only_current': only_current,
