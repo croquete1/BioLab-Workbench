@@ -1,6 +1,7 @@
 """Observação NVIDIA de leitura, separada do inventário e de qualquer carga."""
 import argparse
 import csv
+from collections import Counter
 import json
 from pathlib import Path
 import platform
@@ -15,6 +16,7 @@ from .probe_capture import capture_probe
 
 MAX_OUTPUT = 65_536
 MAX_DEVICES = 256
+MAX_COMPARISON = 512 * 1024
 MAX_UINT64 = (1 << 64) - 1
 MIB = 1024 ** 2
 QUERY = ('--query-gpu=pci.bus_id,memory.total,memory.used,memory.free,temperature.gpu,power.draw',
@@ -178,16 +180,72 @@ def decode_report(payload):
                                       parse_constant=reject_constant))
 
 
+def metric_projection(report, key):
+    """Multiplicidades de valores conhecidos, nunca identidades ou quotas."""
+    if report['received_records'] is None:
+        return None
+    return Counter(row[key] for row in report['records'] if row[key] is not None)
+
+
+def observation_fields(report, buckets):
+    count = report['received_records']
+    known = sum(buckets.values()) if buckets is not None else None
+    return {'known_records': known,
+            'unknown_records': count - known if count is not None else None,
+            'minimum': min(buckets) if buckets else None,
+            'maximum': max(buckets) if buckets else None}
+
+
+def compare_reports(previous, current):
+    """Comparação marginal, sem associar registos ou inferir causalidade."""
+    validate_report(previous)
+    validate_report(current)
+    metrics = {}
+    for key in METRICS:
+        old, new = metric_projection(previous, key), metric_projection(current, key)
+        rows = []
+        for value in sorted((old or {}).keys() | (new or {}).keys()):
+            left = old.get(value, 0) if old is not None else None
+            right = new.get(value, 0) if new is not None else None
+            state = ('unknown' if left is None or right is None
+                     else 'unchanged' if left == right else 'changed')
+            rows.append({'value': value, 'previous_records': left,
+                         'current_records': right, 'state': state})
+        metrics[key] = {'previous': observation_fields(previous, old),
+                        'current': observation_fields(current, new),
+                        'distribution': rows}
+    return {'schema_version': 1, 'source': 'nvidia-smi',
+            'scope': 'declared_metric_distributions',
+            **dict.fromkeys((*FLAGS, 'same_host_verified', 'chronology_verified'), False),
+            'previous': {key: previous[key] for key in ('status', 'received_records')},
+            'current': {key: current[key] for key in ('status', 'received_records')},
+            'metrics': metrics}
+
+
+def encode_comparison(data):
+    payload = (json.dumps(data, sort_keys=True, separators=(',', ':'), allow_nan=False)
+               + '\n').encode('utf-8')
+    require(len(payload) <= MAX_COMPARISON)
+    return payload
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest='command', required=True)
     commands.add_parser('capture', help='observar uma vez, com consentimento explícito')
     verify = commands.add_parser('verify', help='conferir apenas o relatório guardado')
     verify.add_argument('input', type=Path, metavar='FICHEIRO')
+    compare = commands.add_parser('compare', help='comparar duas observações guardadas')
+    compare.add_argument('previous', type=Path, metavar='ANTERIOR')
+    compare.add_argument('current', type=Path, metavar='ATUAL')
     args = parser.parse_args()
     try:
         if args.command == 'capture':
             output = encode_report(capture())
+        elif args.command == 'compare':
+            previous = decode_report(read_regular_file(args.previous, MAX_OUTPUT))
+            current = decode_report(read_regular_file(args.current, MAX_OUTPUT))
+            output = encode_comparison(compare_reports(previous, current))
         else:
             decode_report(read_regular_file(args.input, MAX_OUTPUT))
             output = ('Observação declarada coerente com o contrato; '

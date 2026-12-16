@@ -32,3 +32,11 @@ Capture devolve 0 se escrever o relatório completo, mesmo quando o estado decla
 ## Validação e limites
 
 Provas sintéticas de conversão exata, zero/null, ordem e multiplicidades, limites, duplicados, dados malformados, contrato fechado, consulta fixa simulada e CLI offline. Não executar sondagem física no CI. F09.1 permanece aberta: medir nas duas máquinas de referência, com metodologia e condições de aceitação originais; energia acumulada e utilização durante carga não são verificadas. Nenhuma seleção de backend, quota ou proteção térmica é implementada nesta entrega.
+
+## Comparar observações guardadas
+
+```text
+python -m scripts.nvidia_telemetry compare anterior.json atual.json > comparacao.json
+```
+
+Valida integralmente os dois relatórios, pela ordem fornecida, antes de emitir JSON. Não consulta o hardware, não usa a ordem dos registos para identificar dispositivos e não presume que são a mesma máquina. Para cada uma das cinco métricas, apresenta números de valores conhecidos e desconhecidos, mínimo/máximo conhecidos e união ordenada das multiplicidades por valor (até 512). Um zero de multiplicidade significa nenhum valor conhecido daquela categoria entre os registos recebidos; não significa ausência física ou ausência de valores desconhecidos. Se a enumeração falhou, as contagens desse lado são null e a comparação dessa categoria fica unknown. Uma lista válida vazia tem zero valores conhecidos e desconhecidos; mínimos e máximos são null se não há valores conhecidos. As distribuições são marginais e não permitem atribuir uma alteração a uma GPU. Não calcula soma, variação por dispositivo, causalidade, energia, cronologia ou estabilidade durante uma carga. Limite de 512 KiB de saída; os relatórios originais mantêm 64 KiB. Código 0 para comparação completa, 2 para contrato inválido, 1 para transporte. Testes com 256 registos por lado e 512 valores distintos nas cinco métricas, estados mistos, inversão de lados, ausência de sondagem e precedência de falhas.
