@@ -145,7 +145,7 @@ class CIRunnerTests(unittest.TestCase):
 
     def test_coverage_floor_and_growth(self):
         self.assertEqual(ci.MIN_TESTS,
-                         {'unit': 593, 'browser': 13, 'keyboard': 29, 'metadata': 15})
+                         {'unit': 627, 'browser': 13, 'keyboard': 29, 'metadata': 15})
         for minimum, expected in ((1, 0), (2, 0), (3, 1)):
             with self.subTest(minimum=minimum):
                 suite = unittest.TestLoader().loadTestsFromTestCase(fixture())
@@ -316,8 +316,8 @@ class CIRunnerTests(unittest.TestCase):
 
     def test_module_floors_match_observed_suites(self):
         self.assertEqual(set(ci.MIN_MODULE_TESTS), set(ci.PATTERNS))
-        self.assertEqual(len(ci.MIN_MODULE_TESTS['unit']), 54)
-        self.assertEqual(ci.MIN_MODULE_TESTS['unit']['test_ci_runner'], 20)
+        self.assertEqual(len(ci.MIN_MODULE_TESTS['unit']), 57)
+        self.assertEqual(ci.MIN_MODULE_TESTS['unit']['test_ci_runner'], 28)
         for name, modules in ci.MIN_MODULE_TESTS.items():
             self.assertEqual(sum(modules.values()), ci.MIN_TESTS[name])
             self.assertTrue(all(type(n) is int and n > 0 for n in modules.values()))
@@ -387,7 +387,7 @@ class CIRunnerTests(unittest.TestCase):
         from collections import Counter
         self.assertEqual(set(ci.REQUIRED_TESTS), set(ci.PATTERNS))
         self.assertEqual({name: len(ids) for name, ids in ci.REQUIRED_TESTS.items()},
-                         {'unit': 620, 'browser': 13, 'keyboard': 29, 'metadata': 15})
+                         {'unit': 629, 'browser': 13, 'keyboard': 29, 'metadata': 15})
         for name, identifiers in ci.REQUIRED_TESTS.items():
             self.assertIsInstance(identifiers, frozenset)
             counts = Counter(identifier.partition('.')[0] for identifier in identifiers)
@@ -434,3 +434,34 @@ class CIRunnerTests(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertLess(output.index('a.missing'), output.index('z.missing'))
         self.assertNotIn('Ran 1 test', output)
+
+    def test_growth_diagnostics_do_not_reject_new_tests(self):
+        cls = fixture()
+        suite = unittest.TestSuite([cls('test_ok'), cls('test_optional')])
+        code, output = execute(suite, required_ids=frozenset())
+        self.assertEqual(code, 0)
+        prefix = 'CI: identidade nova (não consta da referência): '
+        self.assertLess(output.index(prefix + cls('test_ok').id()),
+                        output.index(prefix + cls('test_optional').id()))
+        suite = unittest.TestLoader().loadTestsFromTestCase(cls)
+        code, output = execute(suite, required_ids=frozenset({cls('test_ok').id()}))
+        self.assertEqual(code, 0)
+        self.assertNotIn(prefix + cls('test_ok').id(), output)
+        self.assertIn(prefix + cls('test_optional').id(), output)
+
+    def test_summary_short_write_and_flush_are_failures(self):
+        for failure in ('short', 'flush'):
+            with self.subTest(failure=failure), patch.object(Path, 'open') as opened:
+                destination = opened.return_value.__enter__.return_value
+                destination.write.side_effect = lambda text: len(text) - (failure == 'short')
+                if failure == 'flush':
+                    destination.flush.side_effect = OSError('fixture')
+                suite = unittest.TestLoader().loadTestsFromTestCase(fixture())
+                code, output = execute(suite, summary=Path('summary.md'))
+                self.assertEqual(code, 1)
+                self.assertIn('falha ao publicar resumo', output)
+                destination.write.assert_called_once()
+                if failure == 'short':
+                    destination.flush.assert_not_called()
+                else:
+                    destination.flush.assert_called_once_with()

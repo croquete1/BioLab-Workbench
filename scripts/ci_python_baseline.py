@@ -1,6 +1,8 @@
-"""Identidades Python observadas no CI #298 (49786865915).
+"""Identidades Python observadas no CI #302 (49794668769).
 
-Seis configurações unitárias e integração nos dois SO.
+627 identidades unitárias observadas nas seis configurações; duas novas
+regressões desta candidata exigidas explicitamente. Integração preservada
+nos dois SO, conforme referência anterior #298 (49786865915).
 Alterações deliberadas da referência exigem revisão explícita.
 """
 
@@ -103,13 +105,18 @@ REQUIRED_TESTS = {
         'test_ci_runner.CIRunnerTests.test_equal_counts_cannot_replace_a_discovered_test',
         'test_ci_runner.CIRunnerTests.test_expected_failure_is_not_a_pass',
         'test_ci_runner.CIRunnerTests.test_fixed_patterns_and_integration_without_skips',
+        'test_ci_runner.CIRunnerTests.test_growth_diagnostics_do_not_reject_new_tests',
         'test_ci_runner.CIRunnerTests.test_main_uses_summary_path_only_when_provided',
+        'test_ci_runner.CIRunnerTests.test_missing_id_diagnostics_are_deterministic',
         'test_ci_runner.CIRunnerTests.test_missing_module_cannot_be_compensated_by_new_tests',
         'test_ci_runner.CIRunnerTests.test_missing_terminal_result_is_not_success',
         'test_ci_runner.CIRunnerTests.test_module_floors_match_observed_suites',
         'test_ci_runner.CIRunnerTests.test_module_growth_and_new_modules_are_accepted',
         'test_ci_runner.CIRunnerTests.test_normal_error_and_failed_subtest_remain_failures',
         'test_ci_runner.CIRunnerTests.test_partial_module_reduction_is_rejected_before_execution',
+        'test_ci_runner.CIRunnerTests.test_replacing_one_test_in_same_module_is_rejected_before_execution',
+        'test_ci_runner.CIRunnerTests.test_required_id_baseline_preserves_module_floors_and_skips',
+        'test_ci_runner.CIRunnerTests.test_required_ids_allow_growth_and_authorized_skip',
         'test_ci_runner.CIRunnerTests.test_skip_requires_exact_identity_and_reason',
         'test_ci_runner.CIRunnerTests.test_start_without_stop_rejected',
         'test_ci_runner.CIRunnerTests.test_success_after_stop_is_rejected',
@@ -118,11 +125,15 @@ REQUIRED_TESTS = {
         'test_ci_runner.CIRunnerTests.test_success_for_wrong_identity_is_not_success',
         'test_ci_runner.CIRunnerTests.test_successful_subtests_have_one_parent_result',
         'test_ci_runner.CIRunnerTests.test_summary_append_and_failure',
+        'test_ci_runner.CIRunnerTests.test_summary_short_write_and_flush_are_failures',
         'test_ci_runner.CIRunnerTests.test_swapped_successes_are_rejected_even_with_equal_totals',
         'test_ci_rust.RustCITests.test_baselines_and_growth',
         'test_ci_rust.RustCITests.test_cargo_command_and_failure_propagation',
         'test_ci_rust.RustCITests.test_child_success_must_not_appear_in_outer_report',
         'test_ci_rust.RustCITests.test_ignored_identity_reason_and_count',
+        'test_ci_rust.RustCITests.test_live_output_before_process_exit',
+        'test_ci_rust.RustCITests.test_log_failure_after_exit_does_not_report_success',
+        'test_ci_rust.RustCITests.test_log_write_failure_stops_direct_child_without_retry',
         'test_ci_rust.RustCITests.test_malformed_duplicate_and_missing_results',
         'test_ci_rust.RustCITests.test_missing_duplicate_or_replaced_success',
         'test_ci_rust.RustCITests.test_missing_or_reduced_target_cannot_be_compensated',
