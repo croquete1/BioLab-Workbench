@@ -1,7 +1,7 @@
 """Contrato comum ao produtor e aos consumidores de diagnósticos offline."""
 import json
 
-from . import (benchmark_evidence, benchmark_suite, hardware_summary, metadata_verify,
+from . import (benchmark_evidence, benchmark_suite, hardware_compare_verify, hardware_summary, metadata_verify,
                nvidia_telemetry, queue_summary, queue_verify)
 from .hardware_summary import reject_constant, unique_object
 from .package_format import MAX_PACKAGE_BYTES
@@ -29,8 +29,10 @@ SOURCE_LIMITS = {
     'nvidia-inventory': hardware_summary.NVIDIA_MAX_INPUT,
     'queue-snapshot': queue_summary.MAX_QUEUE_INPUT,
 }
-LIMITS = {**V3_LIMITS, **SOURCE_LIMITS}
-VERSION_LIMITS = (V1_LIMITS, V2_LIMITS, V3_LIMITS, LIMITS)
+V4_LIMITS = {**V3_LIMITS, **SOURCE_LIMITS}
+COMPARISON_LIMITS = {'inventory-comparison': hardware_compare_verify.MAX_INPUT}
+LIMITS = {**V4_LIMITS, **COMPARISON_LIMITS}
+VERSION_LIMITS = (V1_LIMITS, V2_LIMITS, V3_LIMITS, V4_LIMITS, LIMITS)
 STATES = ('coherent', 'invalid', 'unreadable')
 LABELS = {'coherent': 'coerente', 'invalid': 'inválido ou incoerente',
           'unreadable': 'falha de leitura'}
@@ -45,12 +47,14 @@ KINDS = tuple(LIMITS)
 def version_for_kinds(kinds):
     version = 1
     for kind in kinds:
+        if kind in COMPARISON_LIMITS:
+            return 5
         if kind in SOURCE_LIMITS:
-            return 4
-        if kind in TELEMETRY_LIMITS:
-            version = 3
-        elif kind in NATIVE_LIMITS and version == 1:
-            version = 2
+            version = 4
+        elif kind in TELEMETRY_LIMITS:
+            version = max(version, 3)
+        elif kind in NATIVE_LIMITS:
+            version = max(version, 2)
     return version
 
 
