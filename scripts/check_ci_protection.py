@@ -11,6 +11,9 @@ from .local_input import read_regular_file
 REPO = 'croquete1/BioLab-Workbench'
 RULESET = 29015986
 ACTIONS = 15368
+WORKFLOW_ID = 444567703
+WORKFLOW_NAME = 'Document validation'
+WORKFLOW_PATH = '.github/workflows/docs.yml'
 MAX_INPUT = 1024 * 1024
 CHECKS = frozenset(
     [f'{job} ({system}-latest)'
@@ -73,22 +76,51 @@ def check_ruleset(data):
             'Origem GitHub Actions não confirmada em todos os checks.')
 
 
-def check_jobs(data, head, run):
+def check_identity(head, run, attempt):
     require(type(head) is str and re.fullmatch(r'[0-9a-f]{40}', head) is not None
-            and type(run) is int and run > 0, 'Identificação da execução inválida.')
+            and type(run) is int and run > 0
+            and type(attempt) is int and attempt > 0, 'Identificação da execução inválida.')
+
+
+def check_run(data, head, run, attempt):
+    """Confirmar a conclusão e o workflow na fotografia da tentativa."""
+    check_identity(head, run, attempt)
+    require(type(data) is dict, 'Fotografia da execução inválida.')
+    require(type(data.get('id')) is int and data['id'] == run
+            and type(data.get('run_attempt')) is int and data['run_attempt'] == attempt
+            and data.get('head_sha') == head, 'Execução de outro SHA ou tentativa.')
+    require(type(data.get('workflow_id')) is int and data['workflow_id'] == WORKFLOW_ID
+            and data.get('name') == WORKFLOW_NAME and data.get('path') == WORKFLOW_PATH,
+            'Workflow inesperado.')
+    for field in ('repository', 'head_repository'):
+        repository = data.get(field)
+        require(type(repository) is dict and repository.get('full_name') == REPO,
+                'Repositório da execução inesperado.')
+    require(data.get('status') == 'completed' and data.get('conclusion') == 'success',
+            'Execução sem sucesso confirmado.')
+
+
+def check_jobs(data, head, run, attempt):
+    check_identity(head, run, attempt)
     require(type(data) is dict and type(data.get('total_count')) is int
             and type(data.get('jobs')) is list
             and data['total_count'] == len(data['jobs']) == len(CHECKS),
             'Fotografia de jobs incompleta ou matriz inesperada.')
     names = set()
+    identifiers = set()
     for job in data['jobs']:
         require(type(job) is dict and type(job.get('name')) is str
                 and job['name'] in CHECKS and job['name'] not in names,
                 'Nome de job inesperado ou repetido.')
         names.add(job['name'])
+        identifier = job.get('id')
+        require(type(identifier) is int and identifier > 0 and identifier not in identifiers,
+                'Identificador de job inválido ou repetido.')
+        identifiers.add(identifier)
         require(job.get('head_sha') == head and type(job.get('run_id')) is int
-                and job['run_id'] == run and job.get('workflow_name') == 'Document validation',
-                'Job de outro SHA, execução ou workflow.')
+                and job['run_id'] == run and job.get('workflow_name') == WORKFLOW_NAME
+                and type(job.get('run_attempt')) is int and job['run_attempt'] == attempt,
+                'Job de outro SHA, execução, tentativa ou workflow.')
         require(job.get('status') == 'completed' and job.get('conclusion') == 'success',
                 'Job sem sucesso confirmado: ' + job['name'])
     require(names == CHECKS, 'Matriz de jobs incompleta.')
@@ -97,13 +129,16 @@ def check_jobs(data, head, run):
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('ruleset', type=Path)
+    parser.add_argument('execution', type=Path)
     parser.add_argument('jobs', type=Path)
     parser.add_argument('--head', required=True)
     parser.add_argument('--run', required=True, type=int)
+    parser.add_argument('--attempt', required=True, type=int)
     args = parser.parse_args(argv)
     try:
         check_ruleset(read_snapshot(args.ruleset))
-        check_jobs(read_snapshot(args.jobs), args.head, args.run)
+        check_run(read_snapshot(args.execution), args.head, args.run, args.attempt)
+        check_jobs(read_snapshot(args.jobs), args.head, args.run, args.attempt)
     except OSError:
         print('CI: falha de leitura da fotografia.', file=sys.stderr)
         return 1
@@ -112,7 +147,7 @@ def main(argv=None):
         # Os diagnósticos de contrato abaixo são produzidos por valores fixos.
         print('CI: fotografia incoerente ou checks insuficientes.', file=sys.stderr)
         return 2
-    print('CI: oito checks obrigatórios e oito jobs PASS na fotografia; origem e atualidade não verificadas.')
+    print('CI: oito checks obrigatórios e oito jobs PASS na tentativa declarada; autenticidade e atualidade não verificadas.')
     return 0
 
 

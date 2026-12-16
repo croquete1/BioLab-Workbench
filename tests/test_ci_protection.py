@@ -11,6 +11,7 @@ from scripts import check_ci_protection as ci
 
 HEAD = 'a' * 40
 RUN = 123456
+ATTEMPT = 2
 
 
 def ruleset():
@@ -28,11 +29,20 @@ def ruleset():
                         for name in sorted(ci.CHECKS)]}}]}
 
 
+def execution():
+    return {'id': RUN, 'head_sha': HEAD, 'run_attempt': ATTEMPT,
+            'workflow_id': ci.WORKFLOW_ID, 'name': ci.WORKFLOW_NAME,
+            'path': ci.WORKFLOW_PATH, 'repository': {'full_name': ci.REPO},
+            'head_repository': {'full_name': ci.REPO},
+            'status': 'completed', 'conclusion': 'success'}
+
+
 def jobs():
     return {'total_count': 8, 'jobs': [
-        {'name': name, 'head_sha': HEAD, 'run_id': RUN,
-         'workflow_name': 'Document validation', 'status': 'completed', 'conclusion': 'success'}
-        for name in sorted(ci.CHECKS)]}
+        {'id': index + 1, 'name': name, 'head_sha': HEAD, 'run_id': RUN,
+         'run_attempt': ATTEMPT, 'workflow_name': ci.WORKFLOW_NAME,
+         'status': 'completed', 'conclusion': 'success'}
+        for index, name in enumerate(sorted(ci.CHECKS))]}
 
 
 class CIProtectionTests(unittest.TestCase):
@@ -73,7 +83,7 @@ class CIProtectionTests(unittest.TestCase):
     def test_jobs_must_be_complete_successful_and_match_run_and_head(self):
         data = jobs()
         frozen = copy.deepcopy(data)
-        ci.check_jobs(data, HEAD, RUN)
+        ci.check_jobs(data, HEAD, RUN, ATTEMPT)
         self.assertEqual(data, frozen)
         for mutate in (
                 lambda x: x.update(total_count=9),
@@ -81,6 +91,11 @@ class CIProtectionTests(unittest.TestCase):
                 lambda x: x['jobs'][0].update(name=x['jobs'][1]['name']),
                 lambda x: x['jobs'][0].update(head_sha='b' * 40),
                 lambda x: x['jobs'][0].update(run_id=RUN + 1),
+                lambda x: x['jobs'][0].update(run_attempt=ATTEMPT - 1),
+                lambda x: x['jobs'][0].update(run_attempt=True),
+                lambda x: x['jobs'][0].update(id=x['jobs'][1]['id']),
+                lambda x: x['jobs'][0].update(id=0),
+                lambda x: x['jobs'][0].pop('id'),
                 lambda x: x['jobs'][0].update(workflow_name='Other'),
                 lambda x: x['jobs'][0].update(status='in_progress'),
                 lambda x: x['jobs'][0].update(conclusion='skipped'),
@@ -88,15 +103,44 @@ class CIProtectionTests(unittest.TestCase):
             invalid = jobs()
             mutate(invalid)
             with self.assertRaises(ValueError):
-                ci.check_jobs(invalid, HEAD, RUN)
+                ci.check_jobs(invalid, HEAD, RUN, ATTEMPT)
         with self.assertRaises(ValueError):
-            ci.check_jobs(data, 'invalid', RUN)
+            ci.check_jobs(data, 'invalid', RUN, ATTEMPT)
+
+    def test_execution_must_match_workflow_repository_and_completed_attempt(self):
+        data = execution()
+        frozen = copy.deepcopy(data)
+        ci.check_run(data, HEAD, RUN, ATTEMPT)
+        self.assertEqual(data, frozen)
+        for mutate in (
+                lambda x: x.update(id=RUN + 1),
+                lambda x: x.update(head_sha='b' * 40),
+                lambda x: x.update(run_attempt=ATTEMPT - 1),
+                lambda x: x.update(run_attempt=True),
+                lambda x: x.update(workflow_id=0),
+                lambda x: x.update(path='.github/workflows/other.yml'),
+                lambda x: x.update(name='Other'),
+                lambda x: x['repository'].update(full_name='other/repo'),
+                lambda x: x['head_repository'].update(full_name='other/repo'),
+                lambda x: x.update(status='in_progress'),
+                lambda x: x.update(conclusion='failure'),
+                lambda x: x.pop('run_attempt')):
+            invalid = execution()
+            mutate(invalid)
+            with self.assertRaises(ValueError):
+                ci.check_run(invalid, HEAD, RUN, ATTEMPT)
+        for invalid in (0, True, -1):
+            with self.assertRaises(ValueError):
+                ci.check_run(data, HEAD, RUN, invalid)
 
     def test_cli_saved_snapshots_and_failure_codes(self):
         with tempfile.TemporaryDirectory() as directory:
             rules = Path(directory) / 'private-rules'
             results = Path(directory) / 'private-jobs'
-            args = [str(rules), str(results), '--head', HEAD, '--run', str(RUN)]
+            run = Path(directory) / 'private-run'
+            run.write_text(json.dumps(execution()), encoding='utf-8')
+            args = [str(rules), str(run), str(results), '--head', HEAD,
+                    '--run', str(RUN), '--attempt', str(ATTEMPT)]
             results.write_text(json.dumps(jobs()), encoding='utf-8')
             for payload, code in ((None, 1), (b'{"a":1,"a":2}', 2),
                                   (b' ' * (ci.MAX_INPUT + 1), 2),
@@ -107,6 +151,11 @@ class CIProtectionTests(unittest.TestCase):
                     self.assertEqual(ci.main(args), code)
                 self.assertNotIn('private-', out.getvalue() + err.getvalue())
                 self.assertEqual(bool(out.getvalue()), code == 0)
+            run.write_text(json.dumps(dict(execution(), run_attempt=ATTEMPT - 1)), encoding='utf-8')
+            with redirect_stdout(StringIO()) as out, redirect_stderr(StringIO()):
+                self.assertEqual(ci.main(args), 2)
+            self.assertEqual(out.getvalue(), '')
+            run.write_text(json.dumps(execution()), encoding='utf-8')
             results.write_text('{"total_count":8,"jobs":[]}', encoding='utf-8')
             with redirect_stdout(StringIO()) as out, redirect_stderr(StringIO()):
                 self.assertEqual(ci.main(args), 2)
