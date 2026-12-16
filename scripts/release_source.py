@@ -9,7 +9,7 @@ nada. Não é uma release: não assina, não prova autenticidade nem valida a
 instalação a partir do pacote.
 """
 import argparse
-from hashlib import sha256
+from hashlib import sha1, sha256
 import io
 import json
 import os
@@ -210,16 +210,35 @@ def read_blobs(object_ids, root=ROOT):
     output = git(root, 'cat-file', '--batch',
                  input_bytes=''.join(f'{oid}\n' for oid in object_ids).encode('ascii'))
     blobs, offset = [], 0
+    total = 0
     for oid in object_ids:
-        end = output.index(b'\n', offset)
-        header = output[offset:end].decode('ascii').split(' ')
-        if len(header) != 3 or header[0] != oid or header[1] != 'blob':
+        end = output.find(b'\n', offset)
+        if end < 0 or end - offset > 64:
+            raise OSError('cabeçalho do git cat-file inválido')
+        try:
+            header = output[offset:end].decode('ascii').split(' ')
+        except UnicodeError as error:
+            raise OSError('cabeçalho do git cat-file inválido') from error
+        if (len(header) != 3 or header[0] != oid or header[1] != 'blob'
+                or not re.fullmatch(r'[0-9a-f]{40}', oid)
+                or not re.fullmatch(r'0|[1-9][0-9]{0,9}', header[2])):
             raise OSError('resposta inesperada do git cat-file')
         size = int(header[2])
+        total += size
+        if total > MAX_TOTAL_BYTES:
+            raise OSError('conteúdo devolvido pelo Git acima do limite')
         start = end + 1
-        blobs.append(output[start:start + size])
         if output[start + size:start + size + 1] != b'\n':
             raise OSError('resposta truncada do git cat-file')
+        blob = output[start:start + size]
+        # O Git pode devolver o conteúdo de um objeto loose corrompido com
+        # o identificador original e estado zero. Conferir a identidade dos
+        # bytes no formato Git SHA-1 (não uma assinatura ou autenticação).
+        digest = sha1(f'blob {size}\0'.encode('ascii'), usedforsecurity=False)
+        digest.update(blob)
+        if digest.hexdigest() != oid:
+            raise OSError('conteúdo do blob Git incoerente com o identificador')
+        blobs.append(blob)
         offset = start + size + 1
     if offset != len(output):
         raise OSError('resposta inesperada do git cat-file')

@@ -9,6 +9,7 @@ import sys
 import tempfile
 import unittest
 from zipfile import ZIP_STORED, ZipFile
+import zlib
 
 from scripts import release_source, release_verify
 
@@ -307,6 +308,38 @@ class FixtureRepositoryTests(unittest.TestCase):
         # Um objeto em falta a meio da leitura também é falha operacional.
         with self.assertRaises(OSError):
             release_source.read_blobs(['0' * 40], self.repo)
+
+        # Objeto real num repositório descartável: cat-file pode confiar no
+        # nome do objeto loose sem verificar o hash dos bytes.
+        oid = fixture_git(self.repo, 'rev-parse', 'HEAD:README.md').decode('ascii').strip()
+        loose = self.repo / '.git' / 'objects' / oid[:2] / oid[2:]
+        original = loose.read_bytes()
+        content = FIXTURE_FILES['README.md']
+        altered = b'X' + content[1:]
+        try:
+            loose.write_bytes(zlib.compress(f'blob {len(altered)}\0'.encode('ascii') + altered))
+            with self.assertRaises(OSError):
+                release_source.build_release('HEAD', self.repo)
+        finally:
+            loose.write_bytes(original)
+        self.assertEqual(release_source.build_release('HEAD', self.repo)['SHA256SUMS'],
+                         FIXTURE_SUMS.encode('ascii'))
+
+        # Respostas operacionais malformadas, truncadas e acima do limite.
+        from unittest.mock import patch
+        header = f'{oid} blob {len(content)}\n'.encode('ascii')
+        good = header + content + b'\n'
+        for response in (b'', b'\xff\n', b'x' * 65 + b'\n',
+                         header + content, header + altered + b'\n',
+                         good + b'extra', f'{oid} blob -1\n'.encode('ascii')):
+            with self.subTest(response=response[:64]), patch.object(
+                    release_source, 'git', return_value=response):
+                with self.assertRaises(OSError):
+                    release_source.read_blobs([oid], self.repo)
+        with patch.object(release_source, 'git', return_value=good), patch.object(
+                release_source, 'MAX_TOTAL_BYTES', len(content) - 1):
+            with self.assertRaises(OSError):
+                release_source.read_blobs([oid], self.repo)
 
     def test_exit_codes_distinguish_input_from_git_failures(self):
         script = ROOT / 'scripts' / 'release_source.py'
