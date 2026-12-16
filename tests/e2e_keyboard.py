@@ -24,7 +24,7 @@ import unittest
 from unittest import mock
 from urllib.parse import urlsplit
 
-from scripts import demo_panel, hardware_compare, hardware_summary, report_audit_view
+from scripts import demo_panel, hardware_compare, hardware_summary, nvidia_telemetry, report_audit_view
 from tests.e2e_demo_browser import browser_path
 from tests.browser_support import BrowserDirectory, CLEANUP_S
 
@@ -481,29 +481,51 @@ def comparison_envelope():
 
 
 def diagnostic_fixture(root):
-    """Produzir um diagnóstico real, incluindo falhas, sem publicar caminhos."""
+    """Diagnóstico misto v5 real; remover as entradas antes da apresentação."""
     valid = root / 'private-valid.json'
     invalid = root / 'private-invalid.json'
     missing = root / 'private-missing.json'
-    valid.write_text(json.dumps(hardware_summary.validate_inventory(
-        demo_panel.fixture_inventory())), encoding='utf-8')
+    raw = root / 'private-inventory.json'
+    references = root / 'private-references.json'
+    telemetry = root / 'private-telemetry.json'
+    comparison = root / 'private-comparison.json'
+    inventory = demo_panel.fixture_inventory()
+    valid.write_text(json.dumps(hardware_summary.validate_inventory(inventory)), encoding='utf-8')
+    raw.write_text(json.dumps(inventory), encoding='utf-8')
+    references.write_bytes((FIXTURES / 'a2-current-v1.json').read_bytes())
+    # Estado indisponível sintético, sem consultar o hardware do runner.
+    telemetry.write_bytes(nvidia_telemetry.encode_report(nvidia_telemetry.result('unavailable')))
+    comparison.write_bytes(generate('scripts.hardware_compare',
+                                    '--include-vram-distribution', payload=comparison_envelope()))
     invalid.write_bytes(b'null')
-    entries = [(valid, 'coherent'), (invalid, 'invalid'), (missing, 'unreadable')]
+    entries = [
+        ('inventory-summary', valid, 'coherent'),
+        ('references', references, 'coherent'),
+        ('nvidia-telemetry', telemetry, 'coherent'),
+        ('inventory-projection', raw, 'coherent'),
+        ('inventory-comparison', comparison, 'coherent'),
+        ('inventory-comparison', invalid, 'invalid'),
+        ('inventory-comparison', missing, 'unreadable'),
+        ('inventory-summary', invalid, 'invalid'),
+        ('inventory-summary', missing, 'unreadable'),
+    ]
     items = [entries[i % len(entries)] for i in range(32)]
     command = [sys.executable, '-m', 'scripts.report_audit']
-    for path, _ in items:
-        command.extend(('--item', 'inventory-summary', str(path)))
+    for kind, path, _ in items:
+        command.extend(('--item', kind, str(path)))
     result = subprocess.run(command, cwd=ROOT, capture_output=True, timeout=30)
     if result.returncode != 2 or result.stderr:
         raise AssertionError('O diagnóstico misto não devolveu o código esperado.')
     data = report_audit_view.decode_report(result.stdout)
-    if [row['state'] for row in data['items']] != [state for _, state in items]:
-        raise AssertionError('Estados divergentes na conferência real.')
+    expected = [{'position': i, 'kind': kind, 'state': state}
+                for i, (kind, _, state) in enumerate(items, 1)]
+    if data['schema_version'] != 5 or data['items'] != expected:
+        raise AssertionError('Versão, ordem ou estados divergentes na conferência real.')
     path = root / 'diagnostico.json'
     path.write_bytes(result.stdout)
     # O consumidor só necessita do diagnóstico, não dos documentos originais.
-    valid.unlink()
-    invalid.unlink()
+    for source in (valid, invalid, raw, references, telemetry, comparison):
+        source.unlink()
     return generate('scripts.report_audit_view', str(path))
 
 
@@ -1029,6 +1051,13 @@ class KeyboardTests(unittest.TestCase):
     def test_new_reports_preserve_all_cells_and_no_declared_external_resources(self):
         root = Path(self.directory.name)
         audit = report_audit_view.decode_report((root / 'diagnostico.json').read_bytes())
+        self.assertEqual(audit['schema_version'], 5)
+        self.assertEqual(tuple(report_audit_view.counts_by_kind(audit)),
+                         ('inventory-summary', 'references', 'nvidia-telemetry',
+                          'inventory-projection', 'inventory-comparison'))
+        self.assertEqual(report_audit_view.counts_by_kind(audit)['inventory-comparison'],
+                         {'coherent': 4, 'invalid': 3, 'unreadable': 3})
+        self.assertFalse(any(root.glob('private-*.json')))
         group_rows = [[report_audit_view.KIND_LABELS[kind],
                        *[str(counts[state]) for state in report_audit_view.STATES],
                        str(sum(counts.values()))]
