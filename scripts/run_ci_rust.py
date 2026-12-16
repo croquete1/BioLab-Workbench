@@ -5,17 +5,19 @@ import subprocess
 import sys
 
 from .ci_rust_baseline import required_successes
+from .cli_exit import exit_cli, write_complete
 
-# CI #288, 49779560672: três toolchains, Linux e Windows.
+# CI #288 (49779560672) e delta de #218 (49770292981), três toolchains.
+# Identidades exteriores esperadas após a separação de relatórios de filhos.
 MIN_PASSED = {
-    'src/lib.rs': 70, 'src/main.rs': 14, 'tests/adapter_cli.rs': 5,
+    'src/lib.rs': 71, 'src/main.rs': 14, 'tests/adapter_cli.rs': 5,
     'tests/canonical_properties.rs': 7, 'tests/comparison_cli.rs': 11,
     'tests/evidence_cli.rs': 5, 'tests/exchange_log_cli.rs': 6,
     'tests/manifest_cli.rs': 11, 'tests/metadata_baseline.rs': 1,
-    'tests/queue.rs': 34, 'tests/queue_cli.rs': 4, 'tests/workspace.rs': 28,
+    'tests/queue.rs': 40, 'tests/queue_cli.rs': 4, 'tests/workspace.rs': 28,
     'doc:biolab_core': 0,
 }
-WINDOWS_FLOORS = {'tests/queue.rs': 33, 'tests/workspace.rs': 26}
+WINDOWS_FLOORS = {'tests/queue.rs': 38, 'tests/workspace.rs': 26}
 IGNORED = {
     'tests/exchange_log_cli.rs': {
         'exchange_log_baseline_manual': 'medição manual opt-in, sem limite temporal em CI partilhado',
@@ -28,6 +30,7 @@ IGNORED = {
         'queue_baseline_manual': 'benchmark manual opt-in, inclui I/O e sincronização do disco',
         'queue_batch_baseline_manual': 'benchmark manual opt-in, inclui sincronizações reais',
         'relative_queue_child': 'executado em subprocesso pelo teste de mudança de cwd',
+        'queue_kill_child': 'executado em subprocesso pelo teste de morte forçada',
     },
 }
 TARGET = re.compile(r'Running (?:unittests )?((?:src|tests)[/\\][^ ]+\.rs) \(.+\)')
@@ -122,10 +125,14 @@ class LogWriteError(OSError):
 
 def _publish(stream, text):
     try:
-        written = stream.write(text)
-        if type(written) is not int or written != len(text):
-            raise OSError('Escrita incompleta do log.')
-        stream.flush()
+        if stream is None:
+            raise OSError('Saída do runner Rust indisponível.')
+        # TextIOWrapper pode ocultar escritas curtas do stream binário.
+        binary = getattr(stream, 'buffer', None)
+        if binary is None:
+            write_complete(stream, text)
+        else:
+            write_complete(binary, text.encode('utf-8'))
     except (OSError, ValueError) as error:
         raise LogWriteError('Falha ao publicar log Rust.') from error
 
@@ -153,6 +160,8 @@ def run_cargo(toolchain=None, *, platform=None, stream=None):
     platform = sys.platform if platform is None else platform
     stream = sys.stdout if stream is None else stream
     try:
+        if stream is None:
+            return 1
         if platform not in ('linux', 'win32'):
             _publish(stream, 'CI Rust: plataforma não suportada.\n')
             return 1
@@ -188,4 +197,4 @@ def main(argv=None):
 
 
 if __name__ == '__main__':
-    sys.exit(main())
+    exit_cli(main())

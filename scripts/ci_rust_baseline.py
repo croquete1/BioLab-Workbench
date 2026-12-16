@@ -1,6 +1,8 @@
 """Identidades Rust aprovadas no CI pós-merge #294 (49784568870).
 
 Logs 153376163285 e 153376163330: três toolchains por SO.
+Delta #218: logs 153327033727 e 153327034334, sem sucessos de filhos.
+A prova conjunta exige CI no SHA reconciliado.
 Alterações deliberadas da referência exigem revisão explícita.
 """
 
@@ -58,6 +60,7 @@ COMMON = {
         'queue::tests::attempt_outcome_preserves_persistence_boundaries',
         'queue::tests::batch_post_rename_failure_preserves_entire_visible_batch',
         'queue::tests::cancel_batch_post_rename_failure_preserves_entire_visible_batch',
+        'queue::tests::failed_lock_sync_preserves_sidecar_and_releases_handle_before_recovery',
         'queue::tests::failed_rename_cleans_only_the_acquired_temporary',
         'queue::tests::interruption_batch_preserves_state_at_both_persistence_boundaries',
         'queue::tests::outcome_batch_preserves_persistence_boundaries',
@@ -155,7 +158,7 @@ COMMON = {
         'metadata_baseline_fixtures_are_equivalent',
     )),
     'tests/queue.rs': frozenset((
-        'abrupt_owner_exit_requires_explicit_recovery',
+        'abrupt_owner_exit_recovers_without_removing_sidecar',
         'attempt_outcomes_reject_delayed_and_future_results_after_restart',
         'batch_capacity_and_id_exhaustion_are_atomic',
         'batch_matches_individual_submissions_and_reopen',
@@ -164,15 +167,18 @@ COMMON = {
         'concurrent_opens_admit_exactly_one_owner',
         'corrupt_files_are_rejected_fail_closed',
         'dense_prefix_and_sparse_high_ids_resolve_without_aliasing',
+        'directory_alias_cannot_acquire_another_handle',
         'explicit_interruptions_are_selective_and_persist_without_reopen',
         'extra_fields_and_oversized_files_are_rejected',
         'failed_save_leaves_memory_and_disk_unchanged',
+        'forced_owner_death_releases_handle_and_recovers_running_metadata',
         'id_range_is_bounded_and_the_queue_stays_reopenable',
         'incomplete_final_line_is_rejected_without_recovery_or_rewrite',
         'invalid_batch_never_persists_prefix_or_consumes_ids',
         'invalid_cancel_batch_preserves_every_job',
         'invalid_outcome_batch_preserves_all_jobs_and_bytes',
         'legacy_exhausted_queued_job_remains_readable_and_explicitly_cancellable',
+        'legacy_protocol_cannot_acquire_a_v2_sidecar_even_between_sessions',
         'lifecycle_follows_the_closed_transition_table',
         'lock_is_released_when_open_fails',
         'maximum_queue_and_late_duplicate_preserve_order_and_validation',
@@ -181,6 +187,7 @@ COMMON = {
         'relative_queue_stays_bound_to_open_directory',
         'retry_limit_preserves_interrupted_state_and_allows_later_jobs',
         'second_open_is_refused_while_the_queue_is_held',
+        'sidecar_names_are_reserved_as_queue_destinations',
         'singleton_batches_match_individual_mutations_and_rejections',
         'sparse_ids_preserve_exact_bytes_and_lookup_after_mutations',
         'stale_lock_fails_closed_until_removed_manually',
@@ -188,6 +195,7 @@ COMMON = {
         'start_batch_refuses_entire_prefix_if_a_selected_job_is_exhausted',
         'state_survives_reopen_and_running_becomes_interrupted',
         'submit_is_idempotent_by_key_and_rejects_conflicts',
+        'unrecognized_sidecars_are_preserved_without_recovery',
     )),
     'tests/queue_cli.rs': frozenset((
         'describes_empty_queue',
@@ -228,6 +236,7 @@ LINUX_ONLY = {
         'workspace::tests::entries_on_another_device_are_refused',
     )),
     'tests/queue.rs': frozenset((
+        'preexisting_sidecar_link_is_not_followed_or_modified',
         'preexisting_temporary_links_are_preserved',
     )),
     'tests/workspace.rs': frozenset((
