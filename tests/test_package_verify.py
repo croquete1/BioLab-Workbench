@@ -153,6 +153,31 @@ class PackageVerifyTests(unittest.TestCase):
                 with self.subTest(kind=kind, length=len(variant)), self.assertRaises(ValueError):
                     package_verify.verify_package(variant, kind)
 
+            # Um índice grande pode declarar só quatro entradas no EOCD.
+            # Recusar antes de ZipFile alocar qualquer lista de membros.
+            large = repack(entries + [(f'extra-{i:04}.txt', b'') for i in range(2048)])
+            self.assertLessEqual(len(large), package_verify.MAX_PACKAGE_BYTES)
+            forged = bytearray(large)
+            struct.pack_into('<HH', forged, len(forged) - 14, len(entries), len(entries))
+            with ZipFile(BytesIO(payload)) as archive:
+                central = archive.start_dir
+            wrong_name = bytearray(payload)
+            wrong_name[central + package_verify.CENTRAL_HEADER.size] ^= 1
+            wrong_length = bytearray(payload)
+            struct.pack_into('<H', wrong_length, central + 28, 1)
+            wrong_extra = bytearray(payload)
+            struct.pack_into('<H', wrong_extra, central + 30, 1)
+            for variant in (large, bytes(forged), bytes(wrong_name),
+                            bytes(wrong_length), bytes(wrong_extra), payload[:-1]):
+                with (self.subTest(kind=kind, preflight=len(variant)),
+                      patch.object(package_verify, 'ZipFile') as opened,
+                      self.assertRaises(ValueError)):
+                    package_verify.verify_package(variant, kind)
+                opened.assert_not_called()
+            self.assertEqual(package_verify.preflight_index(payload, tuple(name for name, _ in entries)),
+                             central)
+            package_verify.verify_package(payload, kind)
+
     def test_rejects_crc_damage_truncation_and_size_limit(self):
         for kind, payload in packages():
             # Alterar um byte do conteúdo armazenado sem atualizar CRC ou SHA.
