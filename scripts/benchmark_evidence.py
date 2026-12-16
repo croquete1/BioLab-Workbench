@@ -88,17 +88,24 @@ def assemble(benchmark, before, after, *, inventory_kind, nvidia_before=None, nv
     measured = read_document(benchmark, benchmark_suite.MAX_REPORT)
     benchmark_suite.validate_report(measured)
     left = read_observation(before, inventory_kind, nvidia_before)
+    validate_observation(left)
     right = read_observation(after, inventory_kind, nvidia_after)
+    validate_observation(right)
+    require((left['nvidia'] is None) == (right['nvidia'] is None))
     data = {'schema_version': 1, 'scope': SCOPE, 'benchmark': measured,
             'before': left, 'after': right, **dict.fromkeys(FLAGS, False)}
     if telemetry_before is not None:
+        # Validar o contrato anterior antes de abrir o segundo ficheiro.
+        # Um JSON sintaticamente válido pode declarar uma observação inválida.
+        previous = nvidia_telemetry.validate_report(
+            read_document(telemetry_before, nvidia_telemetry.MAX_OUTPUT))
+        current = nvidia_telemetry.validate_report(
+            read_document(telemetry_after, nvidia_telemetry.MAX_OUTPUT))
         data['schema_version'] = 2
-        data['telemetry'] = {
-            'before': read_document(telemetry_before, nvidia_telemetry.MAX_OUTPUT),
-            'after': read_document(telemetry_after, nvidia_telemetry.MAX_OUTPUT),
-        }
-    # O envelope foi construído aqui e a matriz já foi validada antes das leituras.
-    _validate_context(data, data['schema_version'])
+        data['telemetry'] = {'before': previous, 'after': current}
+        fields(data['telemetry'], TELEMETRY_FIELDS)
+    # O envelope foi construído aqui; matriz, observações e par opcional
+    # já foram conferidos. A fronteira pública de leitura mantém-se integral.
     return data
 
 
