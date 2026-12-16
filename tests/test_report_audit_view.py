@@ -84,6 +84,7 @@ class AuditViewTests(unittest.TestCase):
                                 'kind': view.KINDS[i % len(view.KINDS)],
                                 'state': view.STATES[i % len(view.STATES)]}
                                for i in range(report_audit.MAX_ITEMS)]
+            report['schema_version'] = 2
             report['requested'] = len(report['items'])
             report['counts'] = {state: sum(row['state'] == state for row in report['items'])
                                 for state in view.STATES}
@@ -98,6 +99,7 @@ class AuditViewTests(unittest.TestCase):
             self.assertTrue(all(link.startswith('#') and link[1:] in page.ids for link in page.links))
             self.assertTrue(set(('script', 'iframe', 'object', 'form', 'img', 'link')).isdisjoint(page.tags))
             self.assertIn('Documentos solicitados: 32', html)
+            self.assertIn('contrato v2', html)
             self.assertIn('não foram relidos', html)
             self.assertIn('Não é o código de saída observado', html)
             self.assertEqual(view.decode_report(encode(report)), report)

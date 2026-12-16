@@ -4,11 +4,11 @@ import json
 from pathlib import Path
 
 from . import (a2_verify, benchmark_evidence, benchmark_suite, hardware_summary,
-               nvidia_summary, package_verify, queue_verify)
+               metadata_verify, nvidia_summary, package_verify, queue_verify)
 from .cli_exit import exit_cli, report_error, write_output
 from .local_input import read_regular_file
 
-from .report_audit_contract import (MAX_ITEMS, LIMITS, STATES, LABELS, FLAGS,
+from .report_audit_contract import (MAX_ITEMS, LIMITS, NATIVE_LIMITS, STATES, LABELS, FLAGS,
                                     validate_report, encode_report, render_text, result_code)
 
 def validate_payload(kind, payload):
@@ -17,7 +17,9 @@ def validate_payload(kind, payload):
         raise ValueError('Tipo de documento não suportado.')
     if len(payload) > LIMITS[kind]:
         raise ValueError('Documento demasiado extenso.')
-    if kind == 'a1-zip':
+    if kind in NATIVE_LIMITS:
+        metadata_verify.verify(payload, kind)
+    elif kind == 'a1-zip':
         package_verify.verify_package(payload, 'demo')
     elif kind == 'a2-json':
         a2_verify.verify_json(payload)
@@ -62,6 +64,9 @@ def audit(items):
         else:
             try:
                 validate_payload(kind, payload)
+            except OSError:
+                # A correspondência A1 pode falhar ao ler a licença local.
+                state = 'unreadable'
             except (ValueError, KeyError, TypeError, RecursionError, OverflowError):
                 state = 'invalid'
             else:
@@ -72,7 +77,8 @@ def audit(items):
                 del payload
         counts[state] += 1
         rows.append({'position': index, 'kind': kind, 'state': state})
-    return validate_report({'schema_version': 1, 'scope': 'explicit_local_documents',
+    version = 2 if any(row['kind'] in NATIVE_LIMITS for row in rows) else 1
+    return validate_report({'schema_version': version, 'scope': 'explicit_local_documents',
                             **dict.fromkeys(FLAGS, False), 'requested': len(items),
                             'counts': counts, 'items': rows})
 
