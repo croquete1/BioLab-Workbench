@@ -141,6 +141,38 @@ class A2VerifyTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             a2_verify.verify_zip(package)
 
+    def test_attempt_contradiction_rejected_in_json_zip_and_comparison(self):
+        from scripts import a2_compare, queue_aggregate_contract
+
+        envelope, _ = inputs()
+        options = {
+            'previous_queue_payload': encode(snapshot([job(1, 'failed', 1)])),
+            'queue_payload': encode(snapshot([job(1, 'failed', 1)])),
+            'structured_inventory': True,
+        }
+        original = metadata_report.parse_report(envelope, **options)
+        valid = a2_verify.verify_json(original)
+        model = copy.deepcopy(valid)
+        comparison = model['queue_comparison']
+        comparison.update(attempts_increased=1, attempts_unchanged=0)
+        # A estrutura e todos os totais individuais continuam coerentes.
+        queue_aggregate_contract.validate_comparison_structure(comparison)
+        with self.assertRaises(ValueError):
+            a2_verify.verify_json(encode(model))
+        package = metadata_package.build_package(
+            encode(model), a2_verify.render_report(model).encode('utf-8'))
+        package_verify.verify_package(package, 'metadata')
+        with self.assertRaises(ValueError):
+            a2_verify.verify_zip(package)
+        with tempfile.TemporaryDirectory() as directory:
+            previous = Path(directory) / 'previous.json'
+            current = Path(directory) / 'current.zip'
+            previous.write_bytes(original)
+            current.write_bytes(package)
+            with self.assertRaises(ValueError):
+                a2_compare.compare_files(previous, current, previous_kind='json',
+                                         current_kind='zip')
+
     def test_random_projections_from_queue_producer(self):
         rng = random.Random(229)
         states = queue_summary.STATES

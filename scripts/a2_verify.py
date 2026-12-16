@@ -12,42 +12,32 @@ from zipfile import ZipFile
 if __package__:
     from .cli_exit import exit_cli, report_error, write_output
     from .exchange_summary import validate_summary as validate_exchange
-    from .hardware_summary import reject_constant, unique_object
+    from .hardware_summary import reject_constant, unique_object, render_summary, validate_summary
     from .local_input import read_regular_file
     from .nvidia_summary import validate_summary as validate_nvidia_summary
     from .metadata_html import render_report
     from .metadata_package import INSTRUCTIONS
     from .package_format import MAX_PACKAGE_BYTES
     from .package_verify import verify_package
-    from .panel_contract import count, fields, require, validate_adapter, validate_comparison, validate_references
-    from .queue_summary import MAX_ATTEMPTS, MAX_JOBS, NEEDS_ATTEMPT, STATES
+    from .panel_contract import require, validate_adapter, validate_comparison, validate_references
+    from .queue_aggregate_contract import validate_queue_summary, validate_queue_comparison
 else:
     from cli_exit import exit_cli, report_error, write_output
     from exchange_summary import validate_summary as validate_exchange
-    from hardware_summary import reject_constant, unique_object
+    from hardware_summary import reject_constant, unique_object, render_summary, validate_summary
     from local_input import read_regular_file
     from nvidia_summary import validate_summary as validate_nvidia_summary
     from metadata_html import render_report
     from metadata_package import INSTRUCTIONS
     from package_format import MAX_PACKAGE_BYTES
     from package_verify import verify_package
-    from panel_contract import count, fields, require, validate_adapter, validate_comparison, validate_references
-    from queue_summary import MAX_ATTEMPTS, MAX_JOBS, NEEDS_ATTEMPT, STATES
+    from panel_contract import require, validate_adapter, validate_comparison, validate_references
+    from queue_aggregate_contract import validate_queue_summary, validate_queue_comparison
 
 BASE_FIELDS = {'schema_version', 'references', 'comparison', 'inventory_summary',
                'content_verified', 'review_verified', 'compute_capabilities_verified'}
-OPTIONAL = {'adapter', 'queue_summary', 'queue_comparison', 'exchange_summary', 'nvidia_summary'}
-SUMMARY_FLAGS = ('snapshot_verified', 'execution_authorized', 'review_verified')
-SUMMARY_FIELDS = {'schema_version', 'job_count', 'counts', 'total_attempts',
-                  'exhausted_queued', 'exhausted_interrupted', 'fifo_head_exhausted',
-                  *SUMMARY_FLAGS}
-COMPARISON_FLAGS = ('same_queue_verified', 'chronology_verified',
-                    'execution_authorized', 'review_verified')
-COMPARISON_COUNTS = ('matched', 'state_changed', 'state_unchanged', 'attempts_increased',
-                     'attempts_decreased', 'attempts_unchanged', 'identity_conflicts')
-STATE_MAPS = ('only_previous', 'only_current', 'conflicts_previous', 'conflicts_current')
-COMPARISON_FIELDS = {'schema_version', 'comparison_scope', 'previous', 'current',
-                     'state_pairs', *COMPARISON_FLAGS, *COMPARISON_COUNTS, *STATE_MAPS}
+OPTIONAL = {'adapter', 'queue_summary', 'queue_comparison', 'exchange_summary', 'nvidia_summary',
+            'inventory_details'}
 
 
 def version_and_flags(data, flags):
@@ -56,69 +46,6 @@ def version_and_flags(data, flags):
         require(data[flag] is False)
 
 
-def state_counts(data, maximum):
-    fields(data, set(STATES))
-    for value in data.values():
-        count(value, maximum)
-
-
-def validate_queue_summary(data):
-    fields(data, SUMMARY_FIELDS)
-    version_and_flags(data, SUMMARY_FLAGS)
-    jobs = data['job_count']
-    count(jobs, MAX_JOBS)
-    counts = data['counts']
-    state_counts(counts, jobs)
-    require(sum(counts.values()) == jobs)
-    eq, ei = data['exhausted_queued'], data['exhausted_interrupted']
-    count(eq, counts['queued'])
-    count(ei, counts['interrupted'])
-    head = data['fifo_head_exhausted']
-    if not counts['queued']:
-        require(head is None)
-    else:
-        require(type(head) is bool)
-        require(not head or eq > 0)
-        require(head or eq < counts['queued'])
-    total = data['total_attempts']
-    count(total, jobs * MAX_ATTEMPTS)
-    # Os interrompidos esgotados já pertencem a NEEDS_ATTEMPT.
-    minimum = sum(counts[state] for state in NEEDS_ATTEMPT)
-    minimum += eq * MAX_ATTEMPTS + ei * (MAX_ATTEMPTS - 1)
-    # Os queued/interrupted não esgotados têm no máximo MAX_ATTEMPTS-1.
-    maximum = jobs * MAX_ATTEMPTS - counts['queued'] + eq - counts['interrupted'] + ei
-    require(minimum <= total <= maximum)
-
-
-def validate_queue_comparison(data):
-    fields(data, COMPARISON_FIELDS)
-    version_and_flags(data, COMPARISON_FLAGS)
-    require(data['comparison_scope'] == 'declared_id_key_adapter')
-    previous, current = data['previous'], data['current']
-    validate_queue_summary(previous)
-    validate_queue_summary(current)
-    maximum = min(previous['job_count'], current['job_count'])
-    for name in COMPARISON_COUNTS:
-        count(data[name], maximum)
-    for name in STATE_MAPS:
-        state_counts(data[name], MAX_JOBS)
-    matrix = data['state_pairs']
-    fields(matrix, set(STATES))
-    for row in matrix.values():
-        state_counts(row, maximum)
-    matched = sum(sum(row.values()) for row in matrix.values())
-    unchanged = sum(matrix[state][state] for state in STATES)
-    require(data['matched'] == matched and data['state_unchanged'] == unchanged)
-    require(data['state_changed'] == matched - unchanged)
-    require(sum(data[name] for name in ('attempts_increased', 'attempts_decreased',
-                                        'attempts_unchanged')) == matched)
-    for side in ('previous', 'current'):
-        require(sum(data['conflicts_' + side].values()) == data['identity_conflicts'])
-        for state in STATES:
-            paired = (sum(matrix[state].values()) if side == 'previous'
-                      else sum(row[state] for row in matrix.values()))
-            require(paired + data['only_' + side][state] + data['conflicts_' + side][state]
-                    == data[side]['counts'][state])
 
 
 def validate_model(data):
@@ -135,6 +62,9 @@ def validate_model(data):
     # A projeção textual não contém o inventário bruto. Não a interpretar
     # como evidência de hardware nem alegar que foi gerada a partir dele.
     require(type(data['inventory_summary']) is str and bool(data['inventory_summary']))
+    if 'inventory_details' in data:
+        projection = validate_summary(data['inventory_details'])
+        require(data['inventory_summary'] == render_summary(projection))
     if 'adapter' in data:
         validate_adapter(data['adapter'])
     if 'exchange_summary' in data:

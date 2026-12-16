@@ -1,5 +1,4 @@
 """Provas diferenciais dos limites necessários de agregados de filas."""
-import copy
 import itertools
 import json
 from pathlib import Path
@@ -9,7 +8,7 @@ import sys
 import tempfile
 import unittest
 
-from scripts import a2_verify, queue_compare, queue_summary, queue_verify
+from scripts import a2_verify, queue_aggregate_contract, queue_compare, queue_summary, queue_verify
 
 ROOT = Path(__file__).resolve().parents[1]
 M = queue_summary.MAX_ATTEMPTS
@@ -57,7 +56,7 @@ class QueueVerifyTests(unittest.TestCase):
                 changed = dict(projection, **dict.fromkeys(
                     ('attempts_increased', 'attempts_decreased', 'attempts_unchanged'), 0))
                 changed[declared] = 1
-                a2_verify.validate_queue_comparison(changed)
+                queue_aggregate_contract.validate_comparison_structure(changed)
                 with self.assertRaises(ValueError):
                     queue_verify.verify(encode(changed), 'comparison')
 
@@ -75,7 +74,7 @@ class QueueVerifyTests(unittest.TestCase):
         projection = compare(old, new)
         self.assert_valid(projection)
         changed = dict(projection, attempts_increased=1, attempts_unchanged=0)
-        a2_verify.validate_queue_comparison(changed)
+        queue_aggregate_contract.validate_comparison_structure(changed)
         with self.assertRaises(ValueError):
             queue_verify.verify(encode(changed), 'comparison')
 
@@ -84,7 +83,7 @@ class QueueVerifyTests(unittest.TestCase):
         projection = compare([job(1, 'failed', 1), job(2, 'failed', 1)],
                              [job(1, 'failed', 2), job(2, 'failed', 1)])
         changed = dict(projection, attempts_increased=2, attempts_unchanged=0)
-        a2_verify.validate_queue_comparison(changed)
+        queue_aggregate_contract.validate_comparison_structure(changed)
         with self.assertRaises(ValueError):
             queue_verify.verify(encode(changed), 'comparison')
         # Um conflito não é um par correspondente e pode mudar os totais.
@@ -92,7 +91,7 @@ class QueueVerifyTests(unittest.TestCase):
                              [job(1, 'failed', 1), job(2, 'queued', 0, 'different-key')])
         self.assert_valid(projection)
         changed = dict(projection, attempts_decreased=1, attempts_unchanged=0)
-        a2_verify.validate_queue_comparison(changed)
+        queue_aggregate_contract.validate_comparison_structure(changed)
         with self.assertRaises(ValueError):
             queue_verify.verify(encode(changed), 'comparison')
 
@@ -115,6 +114,17 @@ class QueueVerifyTests(unittest.TestCase):
         new = [job(i, 'succeeded', M) for i in range(1, queue_summary.MAX_JOBS + 1)]
         self.assert_valid(compare(old, new))
         self.assert_valid(queue_summary.summarize_queue(snapshot(new)), 'summary')
+
+    def test_shared_contract(self):
+        self.assertIs(a2_verify.validate_queue_summary,
+                      queue_aggregate_contract.validate_queue_summary)
+        self.assertIs(a2_verify.validate_queue_comparison,
+                      queue_aggregate_contract.validate_queue_comparison)
+        data = compare([job(1, 'failed', 1)], [job(1, 'failed', 1)])
+        data.update(attempts_increased=1, attempts_unchanged=0)
+        queue_aggregate_contract.validate_comparison_structure(data)
+        with self.assertRaises(ValueError):
+            a2_verify.validate_queue_comparison(data)
 
     def test_cli_and_invalid_documents(self):
         data = compare([job(1, 'queued', 0)], [job(1, 'failed', 1)])

@@ -4,17 +4,15 @@ import json
 from pathlib import Path
 
 if __package__:
-    from .a2_verify import validate_queue_summary, validate_queue_comparison
+    from .queue_aggregate_contract import validate_queue_summary, validate_queue_comparison
     from .cli_exit import exit_cli, report_error, write_output
     from .hardware_summary import unique_object, reject_constant
     from .local_input import read_regular_file
-    from .queue_aggregate_contract import validate_attempt_consistency
 else:
-    from a2_verify import validate_queue_summary, validate_queue_comparison
+    from queue_aggregate_contract import validate_queue_summary, validate_queue_comparison
     from cli_exit import exit_cli, report_error, write_output
     from hardware_summary import unique_object, reject_constant
     from local_input import read_regular_file
-    from queue_aggregate_contract import validate_attempt_consistency
 
 MAX_INPUT = 65_536
 
@@ -30,7 +28,6 @@ def verify(payload, kind):
             validate_queue_summary(data)
         elif kind == 'comparison':
             validate_queue_comparison(data)
-            validate_attempt_consistency(data)
         else:
             raise ValueError('Tipo de agregado não suportado.')
         return data

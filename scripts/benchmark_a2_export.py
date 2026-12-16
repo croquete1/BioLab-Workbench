@@ -57,7 +57,7 @@ def benchmark_case(count, samples=SAMPLES):
         root = Path(directory)
         args = argparse.Namespace(input=root / 'input', inventory=None, inventory_kind='inventory',
                                   adapter=None, queue=root / 'current',
-                                  previous_queue=root / 'previous', exchange_summary=None, nvidia=None,
+                                  previous_queue=root / 'previous', exchange_summary=None, nvidia=None, structured_inventory=False,
                                   format='zip')
         args.input.write_bytes(canonical(envelope()))
         args.previous_queue.write_bytes(canonical(fixture(count, 0, False)))
