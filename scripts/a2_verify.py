@@ -164,17 +164,23 @@ def verify_json(payload):
         raise ValueError('Relatório A2 inválido ou incoerente.') from error
 
 
-def verify_zip(payload):
-    """Conferir integridade primeiro, e só depois a projeção e o HTML."""
+def verified_zip_model(payload):
+    """Conferir integridade e representações antes de devolver o modelo."""
     try:
         verify_package(payload, 'metadata')
         with ZipFile(BytesIO(payload)) as archive:
             require(archive.read('LEIA-ME.txt') == INSTRUCTIONS.encode('utf-8'))
             model = verify_json(archive.read('relatorio.json'))
             require(archive.read('relatorio.html') == render_report(model).encode('utf-8'))
+        return model
     except (ValueError, KeyError, TypeError, RecursionError, OverflowError,
             OSError, RuntimeError) as error:
         raise ValueError('Relatório A2 inválido ou incoerente.') from error
+
+
+def verify_zip(payload):
+    """Preservar a API de conferência sem devolver dados."""
+    verified_zip_model(payload)
 
 
 def main():
