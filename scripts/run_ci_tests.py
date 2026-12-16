@@ -19,7 +19,7 @@ PATTERNS = {
     'metadata': 'e2e_metadata.py',
 }
 # Pisos unitários: #321 (49827266549) e regressões #323 (49827001647),
-# 656 IDs em 59 módulos; regressões aprovadas em 49840782927, 49866232417 e 49867814313.
+# 658 IDs em 59 módulos; últimas regressões aprovadas no CI 49882174286.
 # Crescimento livre; reduções ou movimentos deliberados exigem revisão.
 MIN_MODULE_TESTS = {
     'unit': {
@@ -55,7 +55,7 @@ MIN_MODULE_TESTS = {
         'test_evidence_compare_once': 5,
         'test_exchange_log_pack': 10,
         'test_graphics_inventory': 31,
-        'test_hardware_compare': 19,
+        'test_hardware_compare': 20,
         'test_hardware_inventory': 37,
         'test_hardware_summary': 28,
         'test_json_object_contract': 6,
@@ -74,7 +74,7 @@ MIN_MODULE_TESTS = {
         'test_queue_matching': 10,
         'test_queue_summary': 10,
         'test_queue_verify': 6,
-        'test_report_audit': 10,
+        'test_report_audit': 11,
         'test_report_audit_view': 5,
         'test_roadmap': 37,
         'test_storage_inventory': 10,

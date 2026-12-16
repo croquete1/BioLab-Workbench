@@ -4,7 +4,8 @@
 aprovada nas seis configurações de #330 (654 IDs). A regressão de
 fontes do auditor #348 passou nas seis configurações de 49866232417.
 A regressão de matriz Rust #352 passou nas seis configurações de
-49867814313. Total: 656 IDs.
+49867814313. As duas regressões da comparação de hardware e auditor v5
+passaram nas seis configurações de #354 (49882174286). Total: 658 IDs.
 Integração preservada nos dois SO, conforme #298 (49786865915).
 Alterações deliberadas da referência exigem revisão explícita.
 """
@@ -309,6 +310,7 @@ REQUIRED_TESTS = {
         'test_hardware_compare.HardwareCompareTests.test_process_direct_module_and_failure',
         'test_hardware_compare.HardwareCompareTests.test_projection_matches_validated_summary_without_device_identity',
         'test_hardware_compare.HardwareCompareTests.test_saved_comparison_validates_first_before_opening_second',
+        'test_hardware_compare.HardwareCompareTests.test_saved_comparison_verifier_conservation_and_cli',
         'test_hardware_compare.HardwareCompareTests.test_saved_file_failures_and_incomplete_arguments',
         'test_hardware_compare.HardwareCompareTests.test_saved_files_match_envelope_without_reading_stdin',
         'test_hardware_compare.HardwareCompareTests.test_saved_input_limit_and_invalid_documents',
@@ -538,6 +540,7 @@ REQUIRED_TESTS = {
         'test_report_audit.ReportAuditTests.test_mixed_failures_continue_in_order_and_precedence',
         'test_report_audit.ReportAuditTests.test_native_mixed_cli_and_saved_panel',
         'test_report_audit.ReportAuditTests.test_no_format_inference_and_closed_json',
+        'test_report_audit.ReportAuditTests.test_saved_inventory_comparison_in_mixed_audit',
         'test_report_audit.ReportAuditTests.test_selection_and_limits_before_reading',
         'test_report_audit.ReportAuditTests.test_source_documents_versions_limits_and_cli',
         'test_report_audit.ReportAuditTests.test_version_selection_and_distinct_a1_contracts',
