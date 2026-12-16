@@ -78,10 +78,42 @@ class EvidenceCompareOnceTests(unittest.TestCase):
             with self.assertRaises(OSError):
                 evidence.read_comparison(previous, current)
 
+    def test_prepare_before_second_read_and_no_raw_graphics_retained(self):
+        old, new = bench.fixture(256, 0), bench.fixture(256, 2)
+        events = []
+        documents = iter((old, new))
+        projection = hardware_compare._project_validated_inventory
+
+        def read(path, limit):
+            events.append(str(path))
+            return next(documents)
+
+        def project(data, **options):
+            events.append('project')
+            return projection(data, **options)
+
+        with (patch.object(evidence, 'read_document', side_effect=read),
+              patch.object(hardware_compare, '_project_validated_inventory',
+                           side_effect=project)):
+            actual = evidence.read_comparison(Path('first'), Path('second'),
+                                              include_vram_distribution=True)
+        self.assertEqual(events, ['first', 'project', 'project', 'second', 'project', 'project'])
+        self.assertEqual(actual, evidence.compare_evidence(old, new, include_vram_distribution=True))
+        measured, cases, observations = evidence._prepare_evidence(
+            old, include_vram_distribution=True)
+        self.assertIs(measured, old['benchmark'])
+        self.assertEqual(len(cases), 63)
+        for inventory, nvidia in observations:
+            self.assertNotIn('records', inventory['graphics'])
+            self.assertEqual(len(inventory['vram_distribution']), 256)
+            self.assertEqual(len(nvidia['vram_distribution']), 256)
+        with self.assertRaises(ValueError):
+            evidence.compare_evidence(old, new, include_vram_distribution=1)
+
     def test_benchmark(self):
         for count in (1, 256):
             for distribution in (False, True):
-                result = bench.benchmark_case(count, distribution, 9)
+                result = bench.benchmark_case(count, distribution, 31)
                 self.assertEqual(set(result['operations']), {'repeated', 'reused'})
                 for values in result['operations'].values():
                     self.assertGreaterEqual(values['p95_ns'], values['median_ns'])

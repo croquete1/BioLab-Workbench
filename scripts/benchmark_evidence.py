@@ -115,29 +115,40 @@ def compare_observations(previous, current, *, include_vram_distribution=False):
     return {'inventory': inventory, 'nvidia': compare_nvidia(previous['nvidia'], current['nvidia'])}
 
 
+def _prepare_evidence(data, *, include_vram_distribution):
+    """Validar integralmente e conservar só os componentes da comparação."""
+    measured = _validate_evidence(data)
+    # Não conservar os registos gráficos brutos das duas sessões na CLI.
+    # A projeção de cada observação é consumida por exatamente dois pares.
+    observations = tuple(
+        (hardware_compare._project_validated_inventory(
+            data[phase]['inventory'], include_vram_distribution=include_vram_distribution is True),
+         data[phase]['nvidia'])
+        for phase in ('before', 'after'))
+    return data['benchmark'], measured, observations
+
+
 def compare_evidence(previous, current, *, include_vram_distribution=False):
-    left = _validate_evidence(previous)
-    right = _validate_evidence(current)
-    return _compare_validated_evidence(previous, current, left, right,
-                                       include_vram_distribution=include_vram_distribution)
+    left = _prepare_evidence(previous, include_vram_distribution=include_vram_distribution)
+    right = _prepare_evidence(current, include_vram_distribution=include_vram_distribution)
+    return _compare_prepared(left, right, include_vram_distribution=include_vram_distribution)
 
 
-def _compare_validated_evidence(previous, current, left, right, *, include_vram_distribution):
+def _compare_prepared(left, right, *, include_vram_distribution):
+    previous, old_cases, old_observations = left
+    current, new_cases, new_observations = right
     measurements = benchmark_suite._compare_validated_reports(
-        previous['benchmark'], current['benchmark'], left, right)
+        previous, current, old_cases, new_cases)
     if type(include_vram_distribution) is not bool:
         raise ValueError('Opção de distribuição inválida.')
-    # Os quatro resumos fechados já foram integralmente validados, incluindo
-    # a igualdade com a projeção canónica. Projetar cada um uma só vez.
-    observations = (previous['before'], previous['after'], current['before'], current['after'])
-    projected = [hardware_compare._project_validated_inventory(
-        item['inventory'], include_vram_distribution=include_vram_distribution)
-        for item in observations]
+    observations = old_observations + new_observations
 
     def compare(i, j):
+        old_inventory, old_nvidia = observations[i]
+        new_inventory, new_nvidia = observations[j]
         return {'inventory': hardware_compare._compare_projected(
-                    projected[i], projected[j], include_vram_distribution=include_vram_distribution),
-                'nvidia': compare_nvidia(observations[i]['nvidia'], observations[j]['nvidia'])}
+                    old_inventory, new_inventory, include_vram_distribution=include_vram_distribution),
+                'nvidia': compare_nvidia(old_nvidia, new_nvidia)}
 
     # Comparar os quatro pares sem misturar fases nem inferir causalidade.
     return {'schema_version': 1, 'scope': SCOPE, **dict.fromkeys(FLAGS, False),
@@ -147,13 +158,12 @@ def _compare_validated_evidence(previous, current, left, right, *, include_vram_
 
 
 def read_comparison(previous_path, current_path, *, include_vram_distribution=False):
-    """Validar o primeiro documento antes de ler o segundo, uma vez por lado."""
-    previous = read_document(previous_path, MAX_EVIDENCE)
-    left = _validate_evidence(previous)
-    current = read_document(current_path, MAX_EVIDENCE)
-    right = _validate_evidence(current)
-    return _compare_validated_evidence(previous, current, left, right,
-                                       include_vram_distribution=include_vram_distribution)
+    """Preparar o primeiro documento antes de ler o segundo, uma vez por lado."""
+    left = _prepare_evidence(read_document(previous_path, MAX_EVIDENCE),
+                             include_vram_distribution=include_vram_distribution)
+    right = _prepare_evidence(read_document(current_path, MAX_EVIDENCE),
+                              include_vram_distribution=include_vram_distribution)
+    return _compare_prepared(left, right, include_vram_distribution=include_vram_distribution)
 
 
 BENCHMARK_LABELS = {
