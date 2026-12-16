@@ -107,6 +107,14 @@ def read_evidence(path):
 
 
 def compare_nvidia(previous, current):
+    """Comparar projeções declaradas só após validar ambos os contratos."""
+    for observation in (previous, current):
+        if observation is not None:
+            nvidia_summary.validate_summary(observation)
+    return _compare_validated_nvidia(previous, current)
+
+
+def _compare_validated_nvidia(previous, current):
     if previous is None or current is None:
         presence = ('absent_both' if previous is None and current is None
                     else 'added' if previous is None else 'removed')
@@ -132,6 +140,9 @@ def compare_nvidia(previous, current):
 
 
 def compare_observations(previous, current, *, include_vram_distribution=False):
+    """Fronteira pública: conferir envelopes, inventários e projeções NVIDIA."""
+    fields(previous, OBSERVATION_FIELDS)
+    fields(current, OBSERVATION_FIELDS)
     inventory = hardware_compare.build_comparison(
         {'schema_version': 1, 'previous': previous['inventory'], 'current': current['inventory']},
         input_kind='summary', include_vram_distribution=include_vram_distribution)
@@ -148,7 +159,7 @@ def _compare_validated_observations(previous, current, *, include_vram_distribut
         current['inventory'], include_vram_distribution=include_vram_distribution)
     inventory = hardware_compare._compare_projected(
         old, new, include_vram_distribution=include_vram_distribution)
-    return {'inventory': inventory, 'nvidia': compare_nvidia(previous['nvidia'], current['nvidia'])}
+    return {'inventory': inventory, 'nvidia': _compare_validated_nvidia(previous['nvidia'], current['nvidia'])}
 
 
 def telemetry_summary(report):
@@ -202,7 +213,7 @@ def _compare_prepared(left, right, *, include_vram_distribution):
         new_inventory, new_nvidia = observations[j][:2]
         result = {'inventory': hardware_compare._compare_projected(
                       old_inventory, new_inventory, include_vram_distribution=include_vram_distribution),
-                  'nvidia': compare_nvidia(old_nvidia, new_nvidia)}
+                  'nvidia': _compare_validated_nvidia(old_nvidia, new_nvidia)}
         if has_telemetry:
             result['telemetry'] = compare_telemetry(
                 observations[i][2] if len(observations[i]) == 3 else None,
