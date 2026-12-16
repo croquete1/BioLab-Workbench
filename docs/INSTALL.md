@@ -81,6 +81,15 @@ O comando recusa ligações simbólicas, submódulos e caminhos que não se extr
 
 Limitações: não é uma release. Não compila nem inclui binários, não descarrega dependências, não assina e não prova autenticidade nem origem (os hashes podem ser recalculados por quem altere os ficheiros). Também não valida a instalação a partir do pacote. A F12.2 continua aberta.
 
+### Conferir o pacote de fonte sem Git
+
+```sh
+python -m scripts.release_verify pacote-fonte
+python -m scripts.release_verify pacote-fonte --commit <sha-completo>
+```
+
+O verificador lê apenas os três artefactos do diretório escolhido, sem extrair ou executar o ZIP e sem consultar Git ou rede. Exige nomes e SHA256SUMS canónicos, confere ambos os hashes, os caminhos e modos portáveis, o marcador de commit, o ZIP reproduzido byte a byte e o SBOM recalculado a partir dos manifestos contidos. Limites: SHA256SUMS 1 KiB, SBOM 64 KiB, ZIP 128 MiB, conteúdo de fonte 64 MiB e até 4096 ficheiros mais o marcador. Pacotes acima destes limites são recusados. Usar diretório e ficheiros locais estáveis, sem substituições concorrentes. Códigos: 0 coerente, 1 falha de leitura ou saída, 2 incoerência. A opção de commit confere apenas a declaração completa; os hashes não demonstram origem, assinatura ou equivalência aos objetos Git, nem a instalação. F12.2 permanece aberta.
+
 ## Desinstalar
 
 Os scripts locais usam ficheiros temporários próprios e os destinos escolhidos pelo operador; a compilação cria `target/` no checkout. A preparação das ferramentas Rust pode ainda descarregar toolchains e dependências para `RUSTUP_HOME` e `CARGO_HOME`, habitualmente fora do checkout. Estas caches podem ser partilhadas com outros projetos.
