@@ -65,7 +65,13 @@ def _compare_validated(old_jobs, new_jobs, previous_summary, current_summary):
     only_previous = previous_summary['counts'].copy()
     only_current = current_summary['counts'].copy()
     state_unchanged = 0
-    if matched or conflicts:
+    if matched + conflicts == 1:
+        # Só houve um ID comum: os estados da última igualdade já estão
+        # disponíveis. Evitar reduzir a matriz inteira no caso unitário.
+        only_previous[old_state] -= 1
+        only_current[new_state] -= 1
+        state_unchanged = int(matched == 1 and old_state == new_state)
+    elif matched or conflicts:
         for state, row in pairs.items():
             state_unchanged += row[state]
             only_previous[state] -= sum(row.values()) + conflicts_previous[state]
@@ -95,6 +101,7 @@ def _compare_validated(old_jobs, new_jobs, previous_summary, current_summary):
         'conflicts_current': conflicts_current,
         'state_pairs': pairs,
     }
+
 
 def parse_comparison(previous, current):
     try:

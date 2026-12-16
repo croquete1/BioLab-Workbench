@@ -1,12 +1,15 @@
-"""Benchmark opt-in da fase de correspondência de filas já validadas.
+"""Benchmark opt-in da correspondência e do percurso offline de filas.
 
-Não mede leitura, JSON, validação, persistência ou execução de tarefas.
+O modo matching mede só a correspondência; pipeline inclui leitura,
+descodificação e validação. Nenhum modo mede persistência ou execução.
 """
 import argparse
 import json
 import platform
 import statistics
 import sys
+from pathlib import Path
+import tempfile
 import time
 import tracemalloc
 
@@ -16,6 +19,7 @@ from .benchmark_queue_compare import canonical
 STATES = qs.STATES
 SCENARIOS = ('identical', 'partial', 'conflicts', 'disjoint', 'interleaved', 'empty')
 SIZES = (1, 100, qs.MAX_JOBS)
+PIPELINE_SCENARIOS = ('identical', 'partial', 'disjoint')
 
 
 def baseline_compare(old_jobs, new_jobs, previous_summary, current_summary):
@@ -130,6 +134,11 @@ def benchmark_case(count, scenario, samples=31):
     args = old['jobs'], new['jobs'], qs.summarize_queue(old), qs.summarize_queue(new)
     expected = canonical(baseline_compare(*args))
     operations = {'baseline': baseline_compare, 'conservation': qc._compare_validated}
+    return {'scenario': scenario, 'previous_jobs': len(args[0]), 'current_jobs': len(args[1]),
+            'samples': samples, 'operations': measure(operations, args, expected, samples)}
+
+
+def measure(operations, args, expected, samples):
     times = {key: [] for key in operations}
     peaks = {}
 
@@ -158,21 +167,53 @@ def benchmark_case(count, scenario, samples=31):
             tracemalloc.stop()
         check(result)
         del result
-    return {'scenario': scenario, 'previous_jobs': len(args[0]), 'current_jobs': len(args[1]),
-            'samples': samples, 'operations': {
-                key: {'median_ns': statistics.median(times[key]),
-                      'p95_ns': sorted(times[key])[(samples * 95 + 99) // 100 - 1],
-                      'peak_traced_bytes': peaks[key]} for key in operations}}
+    return {key: {'median_ns': statistics.median(times[key]),
+                  'p95_ns': sorted(times[key])[(samples * 95 + 99) // 100 - 1],
+                  'peak_traced_bytes': peaks[key]} for key in operations}
+
+
+def baseline_pipeline(previous_path, current_path):
+    """Mesmo percurso de leitura/validação da main, com correspondência congelada."""
+    old = qc.decode_snapshot(qc.read_regular_file(previous_path, qs.MAX_QUEUE_INPUT))
+    old_summary = qs.summarize_queue(old)
+    new = qc.decode_snapshot(qc.read_regular_file(current_path, qs.MAX_QUEUE_INPUT))
+    new_summary = qs.summarize_queue(new)
+    return baseline_compare(old['jobs'], new['jobs'], old_summary, new_summary)
+
+
+def benchmark_pipeline_case(count, scenario, samples=9):
+    if (type(count) is not int or not 1 <= count <= qs.MAX_JOBS
+            or scenario not in PIPELINE_SCENARIOS
+            or type(samples) is not int or not 1 <= samples <= 31):
+        raise ValueError('Parâmetros fora dos limites.')
+    if tracemalloc.is_tracing():
+        raise RuntimeError('Executar sem tracemalloc ativo.')
+    old, new = snapshots(count, scenario)
+    expected = canonical(baseline_compare(old['jobs'], new['jobs'],
+                         qs.summarize_queue(old), qs.summarize_queue(new)))
+    left, right = canonical(old), canonical(new)
+    del old, new
+    with tempfile.TemporaryDirectory() as directory:
+        previous, current = Path(directory) / 'previous', Path(directory) / 'current'
+        previous.write_bytes(left)
+        current.write_bytes(right)
+        operations = measure({'baseline': baseline_pipeline, 'conservation': qc.read_comparison},
+                             (previous, current), expected, samples)
+    return {'scenario': scenario, 'jobs_per_snapshot': count, 'samples': samples,
+            'previous_bytes': len(left), 'current_bytes': len(right), 'operations': operations}
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--samples', type=int, default=31, choices=range(1, 32))
+    parser.add_argument('--mode', choices=('matching', 'pipeline'), default='matching')
     args = parser.parse_args()
+    runner, scenarios = ((benchmark_case, SCENARIOS) if args.mode == 'matching' else
+                         (benchmark_pipeline_case, PIPELINE_SCENARIOS))
     result = {'schema_version': 1, 'python': platform.python_version(),
               'implementation': platform.python_implementation(), 'os': sys.platform,
-              'cases': [benchmark_case(count, scenario, args.samples)
-                        for count in SIZES for scenario in SCENARIOS]}
+              'mode': args.mode, 'cases': [runner(count, scenario, args.samples)
+                        for count in SIZES for scenario in scenarios]}
     print(json.dumps(result, sort_keys=True, allow_nan=False))
 
 

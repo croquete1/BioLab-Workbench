@@ -32,6 +32,21 @@ class QueueMatchingTests(unittest.TestCase):
         old, new = bench.snapshots(100, 'disjoint')
         self.assert_equal_baseline(new, old)
 
+    def test_one_common_id_after_exclusive_prefix_and_tail(self):
+        for size in (1, 100, qs.MAX_JOBS):
+            old = bench.fixture(range(1, size + 1))
+            for conflicting in (False, True):
+                new = bench.fixture(range(size, 2 * size), changed=True)
+                if conflicting:
+                    new['jobs'][0]['key'] = 'different-key'
+                self.assert_equal_baseline(old, new)
+                self.assert_equal_baseline(new, old)
+        old = bench.fixture([1])
+        new = bench.fixture([1])
+        new['jobs'][0]['adapter_id'] = 'different-adapter'
+        self.assert_equal_baseline(old, new)
+        self.assert_equal_baseline(new, old)
+
     def test_disjoint_or_empty_does_not_skip_validation(self):
         old, new = bench.snapshots(100, 'disjoint')
         for side in ('old', 'new'):
@@ -68,12 +83,28 @@ class QueueMatchingTests(unittest.TestCase):
                 bench.benchmark_case(1, 'partial', 1)
 
     def test_benchmark_measurements(self):
-        for count in (1, qs.MAX_JOBS):
+        for count in bench.SIZES:
             for scenario in bench.SCENARIOS:
                 with self.subTest(count=count, scenario=scenario):
-                    result = bench.benchmark_case(count, scenario, samples=9)
+                    result = bench.benchmark_case(count, scenario, samples=31)
                     self.assertEqual(set(result['operations']), {'baseline', 'conservation'})
                     for metric in result['operations'].values():
                         self.assertGreaterEqual(metric['p95_ns'], metric['median_ns'])
                         self.assertGreaterEqual(metric['peak_traced_bytes'], 0)
                     print('QUEUE_MATCHING_BENCHMARK ' + json.dumps(result, sort_keys=True))
+
+    def test_pipeline_measurements(self):
+        # Custo de leitura/decode/validação comum; medir também o efeito
+        # real desta mudança no percurso offline, sem limiares temporais.
+        for count in (1, qs.MAX_JOBS):
+            for scenario in bench.PIPELINE_SCENARIOS:
+                with self.subTest(count=count, scenario=scenario):
+                    result = bench.benchmark_pipeline_case(count, scenario, samples=9)
+                    self.assertEqual(set(result['operations']), {'baseline', 'conservation'})
+                    for metric in result['operations'].values():
+                        self.assertGreaterEqual(metric['p95_ns'], metric['median_ns'])
+                        self.assertGreaterEqual(metric['peak_traced_bytes'], 0)
+                    print('QUEUE_MATCHING_PIPELINE ' + json.dumps(result, sort_keys=True))
+        with patch.object(qc, 'read_comparison', return_value={}):
+            with self.assertRaises(RuntimeError):
+                bench.benchmark_pipeline_case(1, 'identical', 1)
