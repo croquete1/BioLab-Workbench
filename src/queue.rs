@@ -204,6 +204,16 @@ struct LockGuard {
     _file: fs::File,
 }
 
+impl Drop for LockGuard {
+    fn drop(&mut self) {
+        // Em Unix, flock pertence à descrição aberta: um fork concorrente
+        // pode manter uma referência até exec, mesmo após close no pai.
+        // Libertar explicitamente antes de fechar; em falha, close continua
+        // a ser a salvaguarda do SO. Nunca remover ou recriar o sidecar.
+        let _ = self._file.unlock();
+    }
+}
+
 impl LockGuard {
     fn try_exclusive(file: &fs::File) -> Result<(), QueueError> {
         match file.try_lock() {
@@ -227,7 +237,7 @@ impl LockGuard {
         let mut path = queue.as_os_str().to_owned();
         path.push(".lock");
         let path = PathBuf::from(path);
-        let (mut file, created) = match fs::OpenOptions::new()
+        let (file, created) = match fs::OpenOptions::new()
             .read(true)
             .write(true)
             .create_new(true)
@@ -255,15 +265,18 @@ impl LockGuard {
             return Err(QueueError::LockNeedsReview);
         }
         Self::try_exclusive(&file)?;
+        // A partir da aquisição, todos os retornos (também erros) libertam
+        // explicitamente o lock, antes de fechar o handle.
+        let mut guard = Self { _file: file };
         if created {
             // Se falhar, preservar o marcador parcial para diagnóstico. Não
             // apagar, pois a existência do sidecar bloqueia escritores antigos.
-            file.write_all(LOCK_MARKER)?;
+            guard._file.write_all(LOCK_MARKER)?;
         } else {
             // Ler sob lock e limitar o tamanho mesmo se a observação anterior
             // estiver desatualizada; um marcador desconhecido nunca é convertido.
             let mut marker = Vec::new();
-            (&mut file)
+            (&mut guard._file)
                 .take(LOCK_MARKER.len() as u64 + 1)
                 .read_to_end(&mut marker)?;
             if marker != LOCK_MARKER {
@@ -272,8 +285,8 @@ impl LockGuard {
         }
         // Confirmar o marcador antes de permitir mutações na fila, também
         // quando uma inicialização anterior terminou antes do sync.
-        sync(&file, &path)?;
-        Ok(Self { _file: file })
+        sync(&guard._file, &path)?;
+        Ok(guard)
     }
 }
 
@@ -1502,6 +1515,24 @@ mod tests {
         let reopened = Queue::open(&path).unwrap();
         assert_eq!(reopened.get(1).unwrap().state, State::Interrupted);
         assert_eq!(reopened.get(1).unwrap().attempts, 1);
+
+        #[cfg(unix)]
+        {
+            // Um duplicado da descrição aberta reproduz deterministicamente
+            // a retenção temporária do handle por um fork antes de exec.
+            let retained = reopened._lock._file.try_clone().unwrap();
+            assert!(matches!(Queue::open(&path), Err(QueueError::Locked)));
+            drop(reopened);
+            let next = Queue::open(&path).unwrap();
+            assert_eq!(next.get(1).unwrap().state, State::Interrupted);
+            assert_eq!(next.get(1).unwrap().attempts, 1);
+            // Fechar a descrição antiga não pode libertar o novo dono.
+            drop(retained);
+            assert!(matches!(Queue::open(&path), Err(QueueError::Locked)));
+            drop(next);
+            assert!(Queue::open(&path).is_ok());
+            assert_eq!(fs::read(&sidecar).unwrap(), LOCK_MARKER);
+        }
     }
 
     #[test]
