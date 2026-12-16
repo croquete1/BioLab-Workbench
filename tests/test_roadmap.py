@@ -328,6 +328,46 @@ class GitEvidenceTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             validate(self.roadmap('a' * 40), git_evidence_verifier(self.root))
 
+    def test_partial_shallow_clone_does_not_fetch_missing_evidence(self):
+        # O servidor e o clone são descartáveis e locais; a verificação nunca
+        # deve contactar sequer o transporte file, ainda que o clone o permita.
+        self.git('config', 'uploadpack.allowFilter', 'true')
+        self.git('config', 'uploadpack.allowAnySHA1InWant', 'true')
+        clone = self.root / 'partial-clone'
+        self.git('clone', '-q', '--no-checkout', '--depth=1', '--filter=tree:0',
+                 self.root.as_uri(), str(clone))
+        self.git('-C', str(clone), 'config', 'protocol.file.allow', 'always')
+        objects = clone / '.git' / 'objects'
+
+        def snapshot():
+            return {str(path.relative_to(objects)): path.read_bytes()
+                    for path in objects.rglob('*') if path.is_file()}
+
+        before = snapshot()
+        inherited = {'GIT_ALLOW_PROTOCOL': 'file', 'GIT_NO_LAZY_FETCH': '0',
+                     'GIT_TERMINAL_PROMPT': '1', 'GIT_ASKPASS': 'private-helper',
+                     'SSH_ASKPASS': 'private-helper', 'SSH_ASKPASS_REQUIRE': 'force'}
+        with patch.dict(os.environ, inherited), patch(
+                'scripts.check_roadmap.subprocess.run', wraps=subprocess.run) as run:
+            verifier = git_evidence_verifier(clone, 'HEAD')
+            verifier(self.unmerged_sha)
+            with self.assertRaises(ValueError):
+                verifier(self.main_sha)
+            self.assertGreaterEqual(run.call_count, 5)
+            for call in run.call_args_list:
+                command = call.args[0]
+                environment = call.kwargs['env']
+                self.assertIn('protocol.allow=never', command)
+                self.assertIn('credential.helper=', command)
+                self.assertIn('core.askPass=', command)
+                self.assertEqual(environment['GIT_ALLOW_PROTOCOL'], '')
+                self.assertEqual(environment['GIT_NO_LAZY_FETCH'], '1')
+                self.assertEqual(environment['GIT_TERMINAL_PROMPT'], '0')
+                self.assertEqual(environment['GIT_ASKPASS'], '')
+                self.assertFalse(any(key.upper().startswith('SSH_ASKPASS')
+                                     for key in environment))
+        self.assertEqual(snapshot(), before)
+
     def test_unmerged_commit_rejected(self):
         with self.assertRaises(ValueError):
             validate(self.roadmap(self.unmerged_sha),
