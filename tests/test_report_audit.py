@@ -429,7 +429,7 @@ class ReportAuditTests(unittest.TestCase):
                     contract.validate_report(dict(result, schema_version=version))
             with self.assertRaises(ValueError):
                 contract.validate_report(dict(original, schema_version=6))
-            for bad in (b'{"x":1,"x":2}', b'{"x":NaN}', b'\\xff'):
+            for bad in (b'{"x":1,"x":2}', b'{"x":NaN}', b'\xff'):
                 with self.assertRaises((ValueError, KeyError, TypeError)):
                     report_audit.validate_payload(kind, bad)
             # Um diagnóstico v6 também é um documento fechado: validar apenas

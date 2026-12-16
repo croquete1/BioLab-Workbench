@@ -113,6 +113,33 @@ class RustCITests(unittest.TestCase):
             self.assertEqual({target: len(names) for target, names in required.items()}, floors)
         self.assertNotEqual(ci.required_successes('linux')['src/lib.rs'],
                             ci.required_successes('win32')['src/lib.rs'])
+        ci.validate_baseline()
+        common = dict(ci.ci_rust_baseline.COMMON)
+        common['src/lib.rs'] = frozenset()
+        extra = dict(ci.ci_rust_baseline.LINUX_ONLY)
+        extra['tests/unknown.rs'] = frozenset({'test_unknown'})
+        overlap = dict(ci.ci_rust_baseline.WINDOWS_ONLY)
+        overlap['src/lib.rs'] = ci.ci_rust_baseline.LINUX_ONLY['src/lib.rs']
+        skips = {name: dict(values) for name, values in ci.IGNORED.items()}
+        skips['tests/queue.rs']['abrupt_queue_child'] = ''
+        ignored_success = {name: dict(values) for name, values in ci.IGNORED.items()}
+        ignored_success['tests/queue.rs'][next(iter(
+            ci.required_successes('linux')['tests/queue.rs']))] = 'fixture'
+        for owner, attribute, value in (
+                (ci, 'MIN_PASSED', dict(ci.MIN_PASSED, **{'src/lib.rs': 70})),
+                (ci, 'WINDOWS_FLOORS', dict(ci.WINDOWS_FLOORS, **{'tests/queue.rs': 37})),
+                (ci.ci_rust_baseline, 'COMMON', common),
+                (ci.ci_rust_baseline, 'LINUX_ONLY', extra),
+                (ci.ci_rust_baseline, 'WINDOWS_ONLY', overlap),
+                (ci, 'IGNORED', skips), (ci, 'IGNORED', ignored_success)):
+            with (self.subTest(attribute=attribute), patch.object(owner, attribute, value),
+                  patch.object(ci.subprocess, 'Popen') as run):
+                stream = StringIO()
+                self.assertEqual(ci.run_cargo(platform='linux', stream=stream), 1)
+                run.assert_not_called()
+                self.assertIn('referência de cobertura incoerente', stream.getvalue())
+                with self.assertRaises(ValueError):
+                    ci.verify_output('', 'win32')
 
     def test_missing_duplicate_or_replaced_success(self):
         data = fixture()
@@ -262,6 +289,13 @@ class RustCITests(unittest.TestCase):
                     self.assertEqual(stream.getvalue(), published)
 
         report = fixture()
+        self.assertEqual(ci.verify_output(report.replace('\n', '\r\n'), 'linux'),
+                         ci.verify_output(report, 'linux'))
+        for separator in ('\r', '\v', '\f', '\x1c', '\x1d', '\x1e',
+                          '\x85', '\u2028', '\u2029'):
+            with self.subTest(separator=repr(separator)), self.assertRaisesRegex(
+                    ValueError, 'Separador de linha'):
+                ci.verify_output(report.replace('\n', separator, 1), 'linux')
         line_limit = max(map(len, report.splitlines(keepends=True)))
         with (patch.object(ci, 'MAX_LOG_CHARS', len(report)),
               patch.object(ci, 'MAX_LINE_CHARS', line_limit)):
