@@ -700,7 +700,7 @@ class CIRunnerTests(unittest.TestCase):
                 return len(payload) - 1
 
         raw = ShortRaw()
-        wrapper = TextIOWrapper(raw, encoding='utf-8', write_through=True)
+        wrapper = TextIOWrapper(raw, encoding='utf-8', newline='\n', write_through=True)
         try:
             self.assertEqual(wrapper.write('ação\n'), len('ação\n'))
             self.assertEqual(raw.writes, ['ação\n'.encode('utf-8')])
@@ -722,7 +722,7 @@ class CIRunnerTests(unittest.TestCase):
         # Contagem de bytes, não de caracteres, mesmo quando o wrapper
         # exterior tem outro encoding. Preservar Unicode e LF.
         binary = BytesIO()
-        wrapper = TextIOWrapper(binary, encoding='ascii', write_through=True)
+        wrapper = TextIOWrapper(binary, encoding='ascii', newline='\r\n', write_through=True)
         try:
             log = ci.CheckedLog(wrapper)
             self.assertEqual(log.write('ação\n'), len('ação\n'))
