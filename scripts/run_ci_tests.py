@@ -1,7 +1,10 @@
 """Executar as suites CI existentes, sem aceitar cobertura ignorada em silêncio."""
 import argparse
+from collections import Counter
+import os
 from pathlib import Path
 import sys
+import time
 import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -11,6 +14,8 @@ PATTERNS = {
     'keyboard': 'e2e_keyboard.py',
     'metadata': 'e2e_metadata.py',
 }
+# Piso observado no CI #278. Reduções deliberadas exigem revisão explícita.
+MIN_TESTS = {'unit': 567, 'browser': 13, 'keyboard': 29, 'metadata': 15}
 # Skips observados e justificados nos runners de 64 bits do CI. Uma
 # nova exceção exige revisão explícita, inclusive quando muda a razão.
 PLATFORM_SKIPS = {
@@ -47,28 +52,91 @@ PLATFORM_SKIPS = {
 }
 
 
-def run_suite(suite, *, allowed_skips, stream):
-    """Preservar falhas de unittest e conferir a execução da suite descoberta."""
+def test_ids(suite):
+    """Enumerar antes de unittest libertar as referências dos testes."""
+    for test in suite:
+        if isinstance(test, unittest.TestSuite):
+            yield from test_ids(test)
+        else:
+            yield test.id()
+
+
+class CoverageResult(unittest.TextTestResult):
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.started = Counter()
+        self.finished = Counter()
+
+    def startTest(self, test):
+        super().startTest(test)
+        self.started[test.id()] += 1
+
+    def stopTest(self, test):
+        super().stopTest(test)
+        self.finished[test.id()] += 1
+
+
+def finish(code, *, stream, summary, suite_name, discovered, registered,
+           skipped, unexpected, expected_failures, started_at):
+    """Só publicar contagens e tempo; nunca caminhos ou conteúdo de fixtures."""
+    if summary is not None:
+        try:
+            with summary.open('a', encoding='utf-8', newline='\n') as output:
+                output.write(f'### CI Python — {suite_name}\n\n'
+                             '| Estado | Descobertos | Registados | Skips | '
+                             'Skips não autorizados | Falhas esperadas | Tempo |\n'
+                             '| --- | ---: | ---: | ---: | ---: | ---: | ---: |\n'
+                             f'| {"PASS" if code == 0 else "FAIL"} | {discovered} | '
+                             f'{registered} | {skipped} | {unexpected} | '
+                             f'{expected_failures} | {time.monotonic() - started_at:.3f} s |\n\n')
+        except OSError:
+            print('CI: falha ao publicar resumo.', file=stream)
+            return 1
+    return code
+
+
+def run_suite(suite, *, allowed_skips, stream, minimum=1, summary=None,
+              suite_name='unit'):
+    """Preservar falhas de unittest e conferir identidade e cobertura."""
+    started_at = time.monotonic()
     discovered = suite.countTestCases()
+    expected = Counter(test_ids(suite))
+
+    def done(code, result=None, unexpected=0):
+        return finish(code, stream=stream, summary=summary, suite_name=suite_name,
+                      discovered=discovered,
+                      registered=0 if result is None else result.testsRun,
+                      skipped=0 if result is None else len(result.skipped),
+                      unexpected=unexpected,
+                      expected_failures=0 if result is None else len(result.expectedFailures),
+                      started_at=started_at)
+
     if discovered == 0:
         print('CI: nenhum teste descoberto.', file=stream)
-        return 5
+        return done(5)
+    if len(expected) != discovered or any(n != 1 for n in expected.values()):
+        print('CI: identidades descobertas repetidas ou inconsistentes.', file=stream)
+        return done(1)
     result = unittest.TextTestRunner(
-        stream=stream, verbosity=2, durations=20,
+        stream=stream, verbosity=2, durations=20, resultclass=CoverageResult,
         warnings=None if sys.warnoptions else 'default').run(suite)
     unexpected = [test.id() for test, reason in result.skipped
                   if allowed_skips.get(test.id()) != reason]
     for identifier in unexpected:
         print(f'CI: skip não autorizado: {identifier}', file=stream)
+    identities_ok = result.started == expected and result.finished == expected
+    if not identities_ok:
+        print('CI: identidades iniciadas/concluídas diferem da descoberta.', file=stream)
+    if discovered < minimum:
+        print(f'CI: cobertura abaixo do piso ({minimum}).', file=stream)
     print(f'CI: descobertos={discovered}; registados={result.testsRun}; '
           f'ignorados={len(result.skipped)}; skips não autorizados={len(unexpected)}; '
           f'falhas esperadas={len(result.expectedFailures)}',
           file=stream)
-    if (not result.wasSuccessful() or unexpected or result.expectedFailures
-            or result.testsRun != discovered
-            or result.testsRun <= len(result.skipped)):
-        return 1
-    return 0
+    failed = (not result.wasSuccessful() or unexpected or result.expectedFailures
+              or result.testsRun != discovered or result.testsRun <= len(result.skipped)
+              or not identities_ok or discovered < minimum)
+    return done(1 if failed else 0, result, len(unexpected))
 
 
 def main(argv=None):
@@ -80,7 +148,10 @@ def main(argv=None):
     suite = unittest.TestLoader().discover(str(ROOT / 'tests'),
                                           pattern=PATTERNS[args.suite])
     allowed = PLATFORM_SKIPS[sys.platform] if args.suite == 'unit' else {}
-    return run_suite(suite, allowed_skips=allowed, stream=sys.stderr)
+    summary = os.environ.get('GITHUB_STEP_SUMMARY')
+    return run_suite(suite, allowed_skips=allowed, stream=sys.stderr,
+                     minimum=MIN_TESTS[args.suite], suite_name=args.suite,
+                     summary=Path(summary) if summary else None)
 
 
 if __name__ == '__main__':
