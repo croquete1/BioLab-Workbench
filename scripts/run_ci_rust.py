@@ -116,34 +116,67 @@ def verify_output(output, platform):
     return totals
 
 
+class LogWriteError(OSError):
+    """Falha de publicação: não tentar voltar a escrever no mesmo destino."""
+
+
+def _publish(stream, text):
+    try:
+        written = stream.write(text)
+        if type(written) is not int or written != len(text):
+            raise OSError('Escrita incompleta do log.')
+        stream.flush()
+    except (OSError, ValueError) as error:
+        raise LogWriteError('Falha ao publicar log Rust.') from error
+
+
+def _run_logged(command, stream):
+    """Publicar linhas enquanto Cargo corre, mantendo um único pipe."""
+    lines = []
+    with subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                          encoding='utf-8', errors='replace', bufsize=1) as process:
+        try:
+            for line in process.stdout:
+                _publish(stream, line)
+                lines.append(line)
+            status = process.wait()
+        except BaseException:
+            # Não esperar indefinidamente pelo filho direto se a leitura ou
+            # publicação falhar. O runner CI gere a árvore de processos.
+            if process.poll() is None:
+                process.kill()
+            raise
+    return status, ''.join(lines)
+
+
 def run_cargo(toolchain=None, *, platform=None, stream=None):
     platform = sys.platform if platform is None else platform
     stream = sys.stdout if stream is None else stream
-    if platform not in ('linux', 'win32'):
-        print('CI Rust: plataforma não suportada.', file=stream)
-        return 1
-    command = ['cargo'] + (['+' + toolchain] if toolchain is not None else [])
-    command += ['test', '--locked', '--offline', '--color', 'never']
     try:
-        result = subprocess.run(command, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-                                encoding='utf-8', errors='replace', check=False)
+        if platform not in ('linux', 'win32'):
+            _publish(stream, 'CI Rust: plataforma não suportada.\n')
+            return 1
+        command = ['cargo'] + (['+' + toolchain] if toolchain is not None else [])
+        command += ['test', '--locked', '--offline', '--color', 'never']
+        status, output = _run_logged(command, stream)
+        if status:
+            return 1
+        try:
+            totals = verify_output(output, platform)
+        except ValueError as error:
+            _publish(stream, f'CI Rust: {error}\n')
+            return 1
+        _publish(stream, f'CI Rust: alvos={len(totals)}; aprovados={sum(x[0] for x in totals.values())}; '
+                         f'ignorados={sum(x[1] for x in totals.values())}\n')
+        return 0
+    except LogWriteError:
+        return 1
     except OSError:
-        print('CI Rust: não foi possível executar Cargo.', file=stream)
+        try:
+            _publish(stream, 'CI Rust: falha ao executar ou ler Cargo.\n')
+        except LogWriteError:
+            pass
         return 1
-    # Um único pipe conserva a ordem dos relatórios. Publicar também em falha.
-    stream.write(result.stdout)
-    stream.flush()
-    if result.returncode:
-        return 1
-    try:
-        totals = verify_output(result.stdout, platform)
-    except ValueError as error:
-        print(f'CI Rust: {error}', file=stream)
-        return 1
-    print(f'CI Rust: alvos={len(totals)}; aprovados={sum(x[0] for x in totals.values())}; '
-          f'ignorados={sum(x[1] for x in totals.values())}', file=stream)
-    return 0
-
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
