@@ -4,6 +4,8 @@ import re
 import subprocess
 import sys
 
+from .ci_rust_baseline import required_successes
+
 # CI #288, 49779560672: três toolchains, Linux e Windows.
 MIN_PASSED = {
     'src/lib.rs': 70, 'src/main.rs': 14, 'tests/adapter_cli.rs': 5,
@@ -31,6 +33,7 @@ IGNORED = {
 TARGET = re.compile(r'Running (?:unittests )?((?:src|tests)[/\\][^ ]+\.rs) \(.+\)')
 DOC = re.compile(r'Doc-tests (\w+)')
 RUNNING = re.compile(r'running (\d+) tests?')
+SUCCESS = re.compile(r'test (.+?) \.\.\. ok')
 IGNORE = re.compile(r'test (.+?) \.\.\. ignored(?:, (.*))?')
 RESULT = re.compile(r'test result: (ok|FAILED)\. (\d+) passed; (\d+) failed; '
                     r'(\d+) ignored; (\d+) measured; (\d+) filtered out; finished in [\d.]+s')
@@ -41,10 +44,13 @@ def verify_output(output, platform):
     if platform not in ('linux', 'win32'):
         raise ValueError('Plataforma Rust CI não suportada.')
     floors = MIN_PASSED | (WINDOWS_FLOORS if platform == 'win32' else {})
+    required = required_successes(platform)
     totals = {}
     target = None
     discovered = None
     skips = {}
+    successes = set()
+    child_success = False
     children = []
     child_starts = 0
     for raw in output.splitlines():
@@ -58,6 +64,7 @@ def verify_output(output, platform):
             if target in totals:
                 raise ValueError('Alvo Rust repetido.')
             discovered, skips, children, child_starts = None, {}, [], 0
+            successes, child_success = set(), False
             continue
         match = RUNNING.fullmatch(line)
         if match:
@@ -72,15 +79,29 @@ def verify_output(output, platform):
             else:
                 raise ValueError('Descoberta Rust repetida ou inesperada.')
             continue
+        match = SUCCESS.fullmatch(line)
+        if match:
+            name = match[1]
+            if target is None or discovered is None:
+                raise ValueError('Sucesso Rust sem descoberta.')
+            if target == 'tests/queue.rs' and name == 'relative_queue_child':
+                if child_starts == 0 or child_success or children:
+                    raise ValueError('Sucesso de subprocesso Rust inesperado.')
+                child_success = True
+            elif name in successes or name in skips:
+                raise ValueError('Resultado Rust repetido.')
+            else:
+                successes.add(name)
+            continue
         match = IGNORE.fullmatch(line)
         if match:
-            if target is None or match[1] in skips:
+            if target is None or discovered is None or match[1] in skips or match[1] in successes:
                 raise ValueError('Teste Rust ignorado sem alvo ou repetido.')
             skips[match[1]] = match[2]
             continue
         match = RESULT.fullmatch(line)
         if not match:
-            if line.startswith('test result:'):
+            if line.startswith('test result:') or (line.startswith('test ') and ' ... ' in line):
                 raise ValueError('Resultado Rust não reconhecido.')
             continue
         if target is None or discovered is None:
@@ -90,11 +111,12 @@ def verify_output(output, platform):
             raise ValueError('Resultado Rust não aprovado.')
         if filtered:
             if (target != 'tests/queue.rs' or passed != 1 or ignored
-                    or filtered != discovered - 1):
+                    or filtered != discovered - 1 or not child_success or children):
                 raise ValueError('Filtro Rust não autorizado.')
             children.append(filtered)
             continue
-        if passed + ignored != discovered or ignored != len(skips):
+        if (passed + ignored != discovered or ignored != len(skips)
+                or passed != len(successes)):
             raise ValueError('Contagens Rust incoerentes.')
         if skips != IGNORED.get(target, {}):
             raise ValueError(f'Testes ignorados diferentes da revisão: {target}.')
@@ -102,6 +124,9 @@ def verify_output(output, platform):
             raise ValueError('Provas de subprocessos da fila incompletas.')
         if passed < floors.get(target, 1):
             raise ValueError(f'Cobertura Rust abaixo do piso: {target}.')
+        missing = required.get(target, frozenset()) - successes
+        if missing:
+            raise ValueError(f'Identidades Rust ausentes: {target}: {", ".join(sorted(missing))}.')
         totals[target] = (passed, ignored)
         target = None
     if target is not None or not floors.keys() <= totals.keys():
