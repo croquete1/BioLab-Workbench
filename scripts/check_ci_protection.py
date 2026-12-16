@@ -123,6 +123,17 @@ def check_run(data, head, run, attempt, *, expected_event=None):
     return event
 
 
+def rust_matrix(versions):
+    """Conferir exatamente três versões estáveis, com ordem decrescente."""
+    require(type(versions) in (tuple, list) and len(versions) == 3
+            and all(type(version) is str and re.fullmatch(
+                r'(0|[1-9][0-9]{0,5})[.](0|[1-9][0-9]{0,5})[.](0|[1-9][0-9]{0,5})', version)
+                for version in versions), 'Versões Rust inválidas.')
+    numeric = [tuple(map(int, version.split('.'))) for version in versions]
+    require(numeric[0] > numeric[1] > numeric[2], 'Versões Rust não decrescentes.')
+    return tuple(versions)
+
+
 def check_steps(job):
     """Conferir a sequência de passos publicada, não o conteúdo dos comandos."""
     steps = job.get('steps')
@@ -164,13 +175,8 @@ def check_steps(job):
     prefix = 'Run python -X utf8 -m scripts.check_ci_rust_versions '
     declarations = [name for name in names if name.startswith(prefix)]
     require(len(declarations) == 1, 'Declaração de versões Rust ausente ou repetida.')
-    versions = declarations[0][len(prefix):].split(' ')
-    require(len(versions) == 3 and all(re.fullmatch(
-        r'(0|[1-9][0-9]{0,5})[.](0|[1-9][0-9]{0,5})[.](0|[1-9][0-9]{0,5})', version)
-        for version in versions), 'Versões Rust inválidas.')
+    versions = rust_matrix(declarations[0][len(prefix):].split(' '))
     current, intermediate, minimum = versions
-    numeric = [tuple(map(int, version.split('.'))) for version in versions]
-    require(numeric[0] > numeric[1] > numeric[2], 'Versões Rust não decrescentes.')
     cargo = f'Run cargo +{current}'
     rust_tests = 'Run python -X utf8 -m scripts.run_ci_rust --toolchain '
     metadata = ['Run python -m scripts.run_ci_tests metadata']
@@ -190,11 +196,12 @@ def check_steps(job):
                          rust_tests + version])
     require(names == expected + ['Post Run actions/setup-python'] + end,
             'Sequência de validação Rust incompleta ou inesperada.')
-    return tuple(versions)
+    return versions
 
 
-def check_jobs(data, head, run, attempt):
+def check_jobs(data, head, run, attempt, *, expected_versions=None):
     check_identity(head, run, attempt)
+    expected = None if expected_versions is None else rust_matrix(expected_versions)
     require(type(data) is dict and type(data.get('total_count')) is int
             and type(data.get('jobs')) is list
             and data['total_count'] == len(data['jobs']) == len(CHECKS),
@@ -222,6 +229,10 @@ def check_jobs(data, head, run, attempt):
             rust_versions.add(versions)
     require(names == CHECKS, 'Matriz de jobs incompleta.')
     require(len(rust_versions) == 1, 'Matrizes Rust diferentes entre sistemas.')
+    versions = next(iter(rust_versions))
+    require(expected is None or versions == expected,
+            'Matriz Rust divergente da seleção esperada.')
+    return versions
 
 
 def main(argv=None):
@@ -234,13 +245,18 @@ def main(argv=None):
     parser.add_argument('--attempt', required=True, type=int)
     parser.add_argument('--event', choices=EVENTS,
                         help='exigir o tipo de evidência declarado (PR ou push main)')
+    parser.add_argument('--rust-versions', nargs=3,
+                        metavar=('CURRENT', 'INTERMEDIATE', 'MINIMUM'),
+                        help='exigir a matriz Rust exata aprovada para o SHA auditado')
     args = parser.parse_args(argv)
     try:
         check_identity(args.head, args.run, args.attempt)
+        expected = None if args.rust_versions is None else rust_matrix(args.rust_versions)
         check_ruleset(read_snapshot(args.ruleset))
         event = check_run(read_snapshot(args.execution), args.head, args.run, args.attempt,
                           expected_event=args.event)
-        check_jobs(read_snapshot(args.jobs), args.head, args.run, args.attempt)
+        versions = check_jobs(read_snapshot(args.jobs), args.head, args.run, args.attempt,
+                              expected_versions=expected)
     except OSError:
         return report_error('CI: falha de leitura da fotografia.', 1)
     except AuditContractError as error:
@@ -250,10 +266,13 @@ def main(argv=None):
     except (ValueError, KeyError, TypeError, RecursionError, OverflowError):
         # Não publicar conteúdo, caminhos ou mensagens do descodificador.
         return report_error('CI: fotografia incoerente ou checks insuficientes.', 2)
+    selection = ('correspondência exata conferida' if expected is not None else
+                 'sem seleção externa de versões')
     return write_output(('CI: oito checks obrigatórios e oito jobs PASS e passos '
                          'conferidos na tentativa declarada; autenticidade e '
                          'atualidade não verificadas.\n'
-                         f'Evento declarado: {event}.\n').encode('utf-8'))
+                         f'Evento declarado: {event}.\n'
+                         f'Matriz Rust declarada: {", ".join(versions)}; {selection}.\n').encode('utf-8'))
 
 
 if __name__ == '__main__':
