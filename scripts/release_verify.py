@@ -48,6 +48,19 @@ def check_archive(payload, stem, sbom, expected_commit):
     require(signature == b'PK\x05\x06' and disk == central_disk == comment == 0
             and local_count == count and 2 <= count <= source.MAX_FILES + 1
             and offset + size == len(payload) - 22)
+    # A contagem EOCD é declarativa: ZipFile percorre os registos reais,
+    # pelo que uma contagem falsificada não limita a sua alocação. Confirmar
+    # a extensão de exatamente count cabeçalhos centrais antes de abrir.
+    cursor = offset
+    end = offset + size
+    for _ in range(count):
+        require(cursor + 46 <= end)
+        header = struct.unpack_from('<4s6H3I5H2I', payload, cursor)
+        require(header[0] == b'PK\x01\x02' and header[10] > 0
+                and header[11] == header[12] == header[13] == 0)
+        cursor += 46 + header[10]
+        require(cursor <= end)
+    require(cursor == end)
     entries, blobs = [], []
     mode_names = {mode: name for name, mode in source.MODES.items()}
     prefix = stem + '/'

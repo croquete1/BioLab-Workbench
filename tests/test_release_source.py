@@ -388,6 +388,18 @@ class FixtureRepositoryTests(unittest.TestCase):
             publish(bad, sbom)
             with self.assertRaises(ValueError):
                 release_verify.verify_directory(directory)
+        # A contagem EOCD falsa não pode induzir ZipFile a alocar entradas
+        # adicionais. Recalcular hashes para alcançar o preflight estrutural.
+        from unittest.mock import patch
+        bad_count = bytearray(original)
+        declared = int.from_bytes(bad_count[-12:-10], 'little') - 1
+        bad_count[-14:-12] = declared.to_bytes(2, 'little')
+        bad_count[-12:-10] = declared.to_bytes(2, 'little')
+        publish(bytes(bad_count), sbom)
+        with patch.object(release_verify, 'ZipFile') as opened:
+            with self.assertRaises(ValueError):
+                release_verify.verify_directory(directory)
+            opened.assert_not_called()
         publish(original, sbom)
         self.assertEqual(release_verify.verify_directory(directory), FIXTURE_COMMIT)
 
