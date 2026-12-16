@@ -120,6 +120,54 @@ class BenchmarkEvidenceTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 evidence.assemble(*args, **options)
 
+    def test_real_benchmark_suite_to_evidence_and_text(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            args, options = inputs(root)
+            # O produtor executa as 33 cargas sintéticas reais, sem consultar
+            # hardware ou iniciar trabalho científico. Só o contexto é fixture.
+            run = subprocess.run([sys.executable, '-m', 'scripts.benchmark_suite',
+                                  'run', '--revision', REVISION, '--samples', '1'],
+                                 cwd=ROOT, capture_output=True, timeout=180)
+            self.assertEqual(run.returncode, 0, run.stderr)
+            args[0].write_bytes(run.stdout)
+            session = evidence.assemble(*args, **options)
+            self.assertEqual(session['benchmark'], json.loads(run.stdout))
+            path = root / 'session.json'
+            path.write_bytes(evidence.encode(session))
+            command = [sys.executable, '-m', 'scripts.benchmark_evidence']
+            result = subprocess.run(command + ['describe', str(path)], cwd=ROOT,
+                                    capture_output=True, timeout=30)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual(result.stdout, evidence.render_session(session).encode())
+            self.assertIn(b'33. ', result.stdout)
+            self.assertIn(b'8589934592 bytes', result.stdout)
+            compared = subprocess.run(command + ['compare', str(path), str(path), '--format', 'text'],
+                                      cwd=ROOT, capture_output=True, timeout=30)
+            self.assertEqual(compared.returncode, 0, compared.stderr)
+            projection = evidence.compare_evidence(session, session)
+            self.assertEqual(compared.stdout, evidence.render_comparison(projection).encode())
+            self.assertEqual(compared.stdout.count(b'33. '), 1)
+            for name in evidence.PHASE_LABELS.values():
+                self.assertIn(name.encode(), compared.stdout)
+            for private in (b'private-host', b'private-device', b'620.70', b'00000000:01:00.0'):
+                self.assertNotIn(private, result.stdout)
+                self.assertNotIn(private, compared.stdout)
+
+    def test_text_unknown_ratios_and_missing_nvidia(self):
+        with tempfile.TemporaryDirectory() as directory:
+            args, options = inputs(Path(directory), with_nvidia=False)
+            old = evidence.assemble(*args, **options)
+            new = copy.deepcopy(old)
+            new['benchmark']['cases'][0]['result']['median_ns'] = 0
+            compared = evidence.compare_evidence(old, new)
+            text = evidence.render_comparison(compared)
+            self.assertIn('razão de medianas: desconhecida', text)
+            self.assertIn('Consulta NVIDIA — ausente nos dois', text)
+            self.assertIn('Registos recebidos: desconhecido / desconhecido', text)
+            self.assertEqual(text, evidence.render_comparison(json.loads(
+                evidence.encode(compared, evidence.MAX_COMPARISON))))
+
     def test_real_cli_roundtrip_and_error_precedence(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

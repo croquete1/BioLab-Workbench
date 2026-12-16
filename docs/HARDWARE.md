@@ -220,3 +220,12 @@ python -m scripts.benchmark_evidence compare sessao-a.json sessao-b.json > difer
 A associação valida a suite e as projeções de hardware antes de publicar; omite inventário bruto, nomes de dispositivo, endereços PCI e versões de driver. O documento conserva as 33 cargas, os dois resumos e as observações NVIDIA opcionais, até 256 KiB; limites de entrada por documento permanecem 128 KiB (suite), 1 MiB (inventário), 64 KiB (NVIDIA). A comparação, até 512 KiB, preserva a comparação individual de medições e quatro comparações de observações: dentro de cada sessão e entre as fases anterior/posterior das duas sessões. Desconhecido não é zero. As diferenças de distribuição NVIDIA são multiplicidades de valores reportados, nunca soma de VRAM ou associação física. Não há classificação automática de estabilidade ou explicação causal do desempenho.
 
 A associação é uma declaração do operador: identidade, cronologia, revisão de código, capacidade e causalidade não verificadas. Mesmo observações iguais não comprovam que os recursos estiveram constantes durante o ensaio. Uma observação antes/depois não mede pico de RAM, energia, temperatura ou VRAM disponível durante a carga; não equivale a prova de backend. Guardar os relatórios localmente, pois os agregados também podem ser privados. Verificação confirma estrutura e coerência dos contratos, não autenticidade. Código 0 após saída completa, 2 incoerência, 1 falha de transporte; nenhum relatório parcial após falha declarativa. F09.1 permanece aberta. Testes usam apenas documentos fictícios e o produtor de consulta NVIDIA em memória.
+
+Relatórios legíveis, com as mesmas projeções validadas:
+
+```text
+python -m scripts.benchmark_evidence describe sessao-a.json
+python -m scripts.benchmark_evidence compare sessao-a.json sessao-b.json --format text
+```
+
+A descrição apresenta cada uma das 33 cargas, as operações, mediana, p95 quando disponível e pico rastreado, além da comparação antes/depois. O texto comparativo inclui as duas medições de cada operação, razão de medianas e diferença de pico, bem como as quatro comparações de observações, com rótulos explícitos e sem veredicto global. Mantém o JSON como formato por defeito do comparador. O CI passa a exercitar a suite real integral (uma amostra por carga) até à associação com contexto fictício e aos comandos de apresentação, sem hardware físico nem limiares temporais. Os valores medidos nesse teste são evidência de funcionamento do software, não baseline de referência.

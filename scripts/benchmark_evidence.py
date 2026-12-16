@@ -123,6 +123,118 @@ def compare_evidence(previous, current):
             'between_after': compare_observations(previous['after'], current['after'])}
 
 
+BENCHMARK_LABELS = {
+    'input': 'Leitura limitada', 'exchange': 'Empacotamento de mensagens',
+    'queue_compare': 'Comparação de filas', 'queue_validation': 'Validação de filas',
+    'a2_export': 'Exportação A2',
+}
+OPERATION_LABELS = {
+    'current': 'atual', 'retained': 'retenção original', 'pairwise': 'por par',
+    'single_validation': 'validação única', 'uncached': 'sem cache',
+    'cached': 'com cache', 'projected': 'projeção',
+}
+WORKLOAD_LABELS = {
+    'size_bytes': 'entrada (bytes)', 'fragment_bytes': 'fragmento (bytes)',
+    'calls_per_sample': 'chamadas por amostra', 'pairs': 'pares',
+    'frame_bytes': 'frame (bytes)', 'envelope_bytes': 'envelope (bytes)',
+    'jobs_per_snapshot': 'tarefas por snapshot', 'previous_bytes': 'anterior (bytes)',
+    'current_bytes': 'atual (bytes)', 'jobs': 'tarefas',
+    'distinct_adapters': 'adaptadores distintos', 'package_bytes': 'ZIP (bytes)',
+    'samples': 'amostras',
+}
+NVIDIA_LABELS = {'status': 'Estado', 'received_records': 'Registos recebidos',
+                 'vram_known_records': 'Registos com VRAM conhecida',
+                 'driver_known_records': 'Registos com driver conhecido'}
+PRESENCE_LABELS = {'absent_both': 'ausente nos dois', 'added': 'acrescentada',
+                   'removed': 'omitida', 'present_both': 'presente nos dois'}
+PHASE_LABELS = {'previous_session': 'Sessão anterior: antes / depois',
+                'current_session': 'Sessão atual: antes / depois',
+                'between_before': 'Entre sessões: observações anteriores',
+                'between_after': 'Entre sessões: observações posteriores'}
+
+
+def workload_text(workload):
+    return '; '.join(f'{WORKLOAD_LABELS[key]}: '
+                     f'{value if value is not None else "sem fragmentação"}'
+                     for key, value in sorted(workload.items()))
+
+
+def measurement_text(values):
+    parts = [f"mediana {values['median_ns']} ns"]
+    if 'p95_ns' in values:
+        parts.append(f"p95 {values['p95_ns']} ns")
+    parts.append(f"pico rastreado {values['peak_traced_bytes']} bytes")
+    return '; '.join(parts)
+
+
+def context_text(context):
+    env = context['environment']
+    return (f"SHA declarado {context['revision_declared']}; "
+            f"{env['implementation']} {env['python']}; {env['os']}; {env['machine']}")
+
+
+def observation_lines(comparison):
+    # Reutilizar os mesmos rótulos e estados do consumidor de inventários.
+    lines = hardware_compare.render_text(comparison['inventory']).rstrip().splitlines()
+    nvidia = comparison['nvidia']
+    lines.extend(('', 'Consulta NVIDIA — ' + PRESENCE_LABELS[nvidia['presence']]))
+    for key in ('status', *nvidia_summary.COUNTS):
+        row = nvidia['metrics'][key]
+        lines.append('  ' + NVIDIA_LABELS[key] + ': ' +
+                     hardware_compare.display_value(key, row['previous']) + ' / ' +
+                     hardware_compare.display_value(key, row['current']) +
+                     ' [' + hardware_compare.CHANGE_LABELS[row['state']] + ']')
+    for row in nvidia['vram_distribution']:
+        lines.append(f"  VRAM reportada {row['vram_total_bytes']} bytes (registos): " +
+                     hardware_compare.display_value('records', row['previous']) + ' / ' +
+                     hardware_compare.display_value('records', row['current']) +
+                     ' [' + hardware_compare.CHANGE_LABELS[row['state']] + ']')
+    return lines
+
+
+def render_session(data):
+    cases = benchmark_suite.validate_report(data['benchmark'])
+    validate_observation(data['before'])
+    validate_observation(data['after'])
+    lines = ['Sessão de benchmark declarada — BioLab Workbench',
+             context_text(data['benchmark']),
+             'Associação pelo operador; cronologia, identidade e capacidade não verificadas.',
+             'Picos de alocações rastreadas, não RSS; sem prova científica.', '']
+    for index, (workload, measured) in enumerate(cases, 1):
+        name = data['benchmark']['cases'][index - 1]['benchmark']
+        lines.append(f'{index}. {BENCHMARK_LABELS[name]} — {workload_text(workload)}')
+        for operation, values in sorted(measured.items()):
+            lines.append(f'  {OPERATION_LABELS[operation]}: {measurement_text(values)}')
+    lines.extend(('', 'Observações antes / depois',
+                  *observation_lines(compare_observations(data['before'], data['after']))))
+    lines.extend(('', 'As observações não comprovam estabilidade durante a carga nem causalidade.'))
+    return '\n'.join(lines) + '\n'
+
+
+def render_comparison(data):
+    measured = data['measurements']
+    lines = ['Comparação de sessões declaradas — BioLab Workbench',
+             'Anterior: ' + context_text(measured['previous']),
+             'Atual: ' + context_text(measured['current']),
+             'Rótulos de ambiente iguais: ' + ('sim' if measured['environment_labels_equal'] else 'não'),
+             'Identidade, cronologia, revisão, causalidade e capacidade não verificadas.',
+             'Não calcular uma aceleração global. Picos rastreados não são RSS.', '']
+    for index, case in enumerate(measured['cases'], 1):
+        lines.append(f"{index}. {BENCHMARK_LABELS[case['benchmark']]} — {workload_text(case['workload'])}")
+        for operation, values in sorted(case['operations'].items()):
+            ratio = values['median_speedup']
+            ratio_text = 'desconhecida' if ratio is None else f'{ratio:.6g}×'
+            lines.append(f'  {OPERATION_LABELS[operation]}:')
+            lines.append('    anterior: ' + measurement_text(values['previous']))
+            lines.append('    atual: ' + measurement_text(values['current']))
+            lines.append(f"    razão de medianas: {ratio_text}; "
+                         f"diferença de pico {values['peak_change_bytes']:+d} bytes")
+    for phase, label in PHASE_LABELS.items():
+        lines.extend(('', label, *observation_lines(data[phase])))
+    lines.extend(('', 'As diferenças de recursos não demonstram a causa das diferenças de desempenho.'))
+    return '\n'.join(lines) + '\n'
+
+
 def encode(data, limit=MAX_EVIDENCE):
     payload = (json.dumps(data, ensure_ascii=False, sort_keys=True,
                           separators=(',', ':'), allow_nan=False) + '\n').encode('utf-8')
@@ -141,9 +253,12 @@ def main():
     pack.add_argument('--nvidia-after', type=Path)
     verify = commands.add_parser('verify', help='conferir o documento guardado')
     verify.add_argument('input', type=Path)
+    describe = commands.add_parser('describe', help='apresentar uma sessão validada em texto')
+    describe.add_argument('input', type=Path)
     compare = commands.add_parser('compare', help='comparar duas sessões declaradas')
     compare.add_argument('previous', type=Path)
     compare.add_argument('current', type=Path)
+    compare.add_argument('--format', choices=('json', 'text'), default='json')
     args = parser.parse_args()
     try:
         if args.command == 'assemble':
@@ -154,10 +269,16 @@ def main():
             read_evidence(args.input)
             output = ('Evidência declarativa coerente; origem, cronologia, identidade e capacidade '
                       'não verificadas.\n').encode('utf-8')
+        elif args.command == 'describe':
+            output = render_session(read_evidence(args.input)).encode('utf-8')
+            require(len(output) <= MAX_COMPARISON)
         else:
             previous = read_evidence(args.previous)
             current = read_evidence(args.current)
-            output = encode(compare_evidence(previous, current), MAX_COMPARISON)
+            comparison = compare_evidence(previous, current)
+            output = (render_comparison(comparison).encode('utf-8') if args.format == 'text'
+                      else encode(comparison, MAX_COMPARISON))
+            require(len(output) <= MAX_COMPARISON)
     except (ValueError, KeyError, TypeError, RecursionError, OverflowError):
         return report_error('Evidência de benchmark inválida ou incoerente.', 2)
     except OSError:
