@@ -73,17 +73,31 @@ class InvalidRevision(ValueError):
 
 
 def run_git(root, *args, input_bytes=None):
-    """Executa o git sem substituições de objetos nem variáveis GIT_* herdadas.
+    """Executa o git só sobre objetos locais, sem rede, substituições nem GIT_* herdadas.
 
-    `git replace` (refs/replace) faria `ls-tree`/`cat-file` ler outro commit
-    sem mudar o SHA resolvido; GIT_DIR, GIT_OBJECT_DIRECTORY e semelhantes
-    redirecionariam a leitura para outro repositório.
+    - `git replace` (refs/replace) faria `ls-tree`/`cat-file` ler outro commit
+      sem mudar o SHA resolvido; GIT_DIR, GIT_OBJECT_DIRECTORY e semelhantes
+      redirecionariam a leitura para outro repositório.
+    - Num clone parcial, `ls-tree -l` e `cat-file` descarregariam os blobs em
+      falta (lazy fetch). GIT_NO_LAZY_FETCH (Git ≥ 2.45) e GIT_ALLOW_PROTOCOL
+      vazio (nenhum transporte permitido, em qualquer versão) impedem-no, e
+      resolve_commit recusa clones parciais antes de ler objetos.
+    - Sem pedidos de credenciais: terminal e askpass desativados.
     """
     environment = {key: value for key, value in os.environ.items()
-                   if not key.upper().startswith('GIT_')}
-    environment['GIT_NO_REPLACE_OBJECTS'] = '1'
-    return subprocess.run(['git', '--no-replace-objects', *args], cwd=root, env=environment,
-                          input=input_bytes, capture_output=True, timeout=60, check=False)
+                   if not key.upper().startswith('GIT_')
+                   and key.upper() not in ('SSH_ASKPASS', 'SSH_ASKPASS_REQUIRE')}
+    environment.update({
+        'GIT_NO_REPLACE_OBJECTS': '1',
+        'GIT_NO_LAZY_FETCH': '1',
+        'GIT_ALLOW_PROTOCOL': '',
+        'GIT_TERMINAL_PROMPT': '0',
+        'GIT_ASKPASS': '',
+    })
+    return subprocess.run(['git', '--no-replace-objects', '-c', 'protocol.allow=never',
+                           '-c', 'credential.helper=', '-c', 'core.askPass=', *args],
+                          cwd=root, env=environment, input=input_bytes,
+                          capture_output=True, timeout=60, check=False)
 
 
 def git(root, *args, input_bytes=None):
@@ -107,6 +121,14 @@ def resolve_commit(revision, root=ROOT):
         # Um checkout incompleto dentro de outro repositório resolveria o HEAD
         # do repositório pai e empacotaria a árvore errada.
         raise ValueError('a raiz do repositório Git não é a raiz esperada do checkout')
+    partial = run_git(root, 'config', '--get-regexp',
+                      r'^(extensions\.partialclone|remote\..*\.(promisor|partialclonefilter))$')
+    if partial.returncode == 0 or partial.stdout:
+        # Clone parcial: objetos em falta seriam descarregados ou o pacote ficaria
+        # incompleto. Recusar antes de ler qualquer árvore ou blob.
+        raise ValueError('clone parcial (promisor) não suportado')
+    if partial.returncode != 1:
+        raise OSError('git config falhou')
     grafts = git(root, 'rev-parse', '--git-path', 'info/grafts').decode('utf-8').strip()
     if (Path(root) / grafts).exists():
         # Os enxertos (grafts, obsoletos) alteram a história lida sem mudar SHAs.
@@ -332,6 +354,16 @@ PARTIAL_SUFFIX = '.parcial'
 PUBLISH_ORDER = lambda name: (name == 'SHA256SUMS', name)
 
 
+def write_complete(stream, data):
+    """Escreve todos os bytes ou falha; nunca aceita uma escrita curta como completa."""
+    view = memoryview(data)
+    while view:
+        written = stream.write(view)
+        if not written or written < 0 or written > len(view):
+            raise OSError('escrita incompleta do pacote')
+        view = view[written:]
+
+
 def write_release(artifacts, output):
     """Cria um diretório novo e publica os três ficheiros, SHA256SUMS por último.
 
@@ -347,10 +379,11 @@ def write_release(artifacts, output):
     try:
         for artifact in sorted(artifacts, key=PUBLISH_ORDER):
             partial = output / f'{artifact}{PARTIAL_SUFFIX}'
-            with partial.open('xb') as stream:
+            # Sem buffer: cada write devolve os bytes efetivamente aceites, e uma
+            # escrita curta continua até ao fim em vez de publicar um membro truncado.
+            with partial.open('xb', buffering=0) as stream:
                 created.append(partial)
-                stream.write(artifacts[artifact])
-                stream.flush()
+                write_complete(stream, artifacts[artifact])
                 os.fsync(stream.fileno())
             final = output / artifact
             # O diretório é desta execução e o nome final ainda não existe.

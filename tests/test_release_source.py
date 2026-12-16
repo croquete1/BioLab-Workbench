@@ -192,6 +192,62 @@ class FixtureRepositoryTests(unittest.TestCase):
             release_source.build_release('HEAD', self.repo)
         release_source.build_release('HEAD~1', self.repo)
 
+    def missing_objects(self, repo):
+        listing = fixture_git(repo, 'rev-list', '--objects', '--missing=print', '--all')
+        return sorted(line for line in listing.decode('ascii').splitlines()
+                      if line.startswith('?'))
+
+    def object_files(self, repo):
+        objects = repo / '.git' / 'objects'
+        return sorted(str(path.relative_to(objects)) for path in objects.rglob('*')
+                      if path.is_file())
+
+    def test_partial_clone_is_refused_without_fetching(self):
+        fixture_git(self.repo, 'config', 'uploadpack.allowFilter', 'true')
+        fixture_git(self.repo, 'config', 'uploadpack.allowAnySHA1InWant', 'true')
+        clone = Path(self.directory.name) / 'parcial'
+        fixture_git(Path(self.directory.name), 'clone', '-q', '--no-checkout',
+                    '--filter=blob:none', self.repo.as_uri(), str(clone))
+        missing = self.missing_objects(clone)
+        self.assertTrue(missing, 'o clone parcial devia ter blobs em falta')
+        # Controlo positivo num segundo clone: sem as proteções, este Git descarrega?
+        control = Path(self.directory.name) / 'controlo'
+        fixture_git(Path(self.directory.name), 'clone', '-q', '--no-checkout',
+                    '--filter=blob:none', self.repo.as_uri(), str(control))
+        fixture_git(control, 'config', 'protocol.file.allow', 'always')
+        before = len(self.missing_objects(control))
+        subprocess.run(['git', 'ls-tree', '-r', '-l', 'HEAD'], cwd=control, capture_output=True,
+                       env={key: value for key, value in os.environ.items()
+                            if not key.upper().startswith('GIT_')}, timeout=60, check=False)
+        fetched = len(self.missing_objects(control)) < before
+        # Registo no log do CI: indica se o cenário de descarga é reproduzível neste Git.
+        print(f'LAZY_FETCH_CONTROL sys={sys.platform} fetched={fetched}', flush=True)
+        objects = self.object_files(clone)
+        with self.assertRaisesRegex(ValueError, 'clone parcial'):
+            release_source.build_release('HEAD', clone)
+        # Mesmo que a verificação falhasse, os comandos do produtor não descarregam.
+        listing = release_source.run_git(clone, 'ls-tree', '-r', '-z', '-l', '--full-tree', 'HEAD')
+        blob = missing[0][1:]
+        content = release_source.run_git(clone, 'cat-file', '--batch',
+                                         input_bytes=f'{blob}\n'.encode('ascii'))
+        self.assertNotIn(b'fonte', listing.stdout + content.stdout)
+        self.assertEqual(self.missing_objects(clone), missing)
+        self.assertEqual(self.object_files(clone), objects)
+        # Sem a marca de clone parcial, os objetos em falta fazem o pacote falhar fechado.
+        for key in ('extensions.partialclone', 'remote.origin.promisor',
+                    'remote.origin.partialclonefilter'):
+            try:
+                fixture_git(clone, 'config', '--unset', key)
+            except subprocess.CalledProcessError as error:
+                # Código 5: a chave não existe nesta versão do Git.
+                self.assertEqual(error.returncode, 5)
+        self.assertEqual(release_source.run_git(clone, 'config', '--get-regexp',
+                                                'promisor|partialclone').returncode, 1)
+        with self.assertRaises((OSError, ValueError)):
+            release_source.build_release('HEAD', clone)
+        self.assertEqual(self.missing_objects(clone), missing)
+        self.assertEqual(self.object_files(clone), objects)
+
     def test_grafts_are_refused(self):
         grafts = self.repo / '.git' / 'info' / 'grafts'
         grafts.parent.mkdir(exist_ok=True)
@@ -305,6 +361,42 @@ class WriteReleaseTests(unittest.TestCase):
                 for path in self.output.iterdir():
                     path.unlink()
                 self.output.rmdir()
+
+    def test_short_writes_are_completed_or_refused(self):
+        original = Path.open
+        def limited(limit):
+            def open_limited(path, *args, **kwargs):
+                stream = original(path, *args, **kwargs)
+                write = stream.write
+                class Limited:
+                    def __getattr__(self, name):
+                        return getattr(stream, name)
+                    def __enter__(self):
+                        stream.__enter__()
+                        return self
+                    def __exit__(self, *exc):
+                        return stream.__exit__(*exc)
+                    def write(self, data):
+                        return write(bytes(data[:limit])) if limit else 0
+                return Limited()
+            return open_limited
+        # Escritas curtas (1 byte de cada vez) continuam até ao fim.
+        Path.open = limited(1)
+        try:
+            release_source.write_release(self.ARTIFACTS, self.output)
+        finally:
+            Path.open = original
+        self.assertEqual({path.name: path.read_bytes() for path in self.output.iterdir()},
+                         self.ARTIFACTS)
+        # Uma escrita que não avança é erro: nada publicado, nem SHA256SUMS.
+        other = self.output.parent / 'zero'
+        Path.open = limited(0)
+        try:
+            with self.assertRaisesRegex(OSError, 'incompleta'):
+                release_source.write_release(self.ARTIFACTS, other)
+        finally:
+            Path.open = original
+        self.assertFalse(other.exists())
 
     def test_existing_destination_is_preserved(self):
         self.output.mkdir()
