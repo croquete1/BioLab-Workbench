@@ -1,7 +1,8 @@
-"""Identidades Python observadas no CI pós-merge #310 (49809621862).
+"""Referência Python derivada de #321 (49827266549) e #323 (49827001647).
 
-640 identidades unitárias únicas e iguais nas seis configurações.
-Todas as 634 identidades anteriores preservadas, mais seis regressões.
+651 identidades na main; acrescentar duas regressões de passos CI aprovadas
+nas seis configurações de #323. União de 653 IDs; todos os anteriores
+preservados. A candidata reconciliada exige prova da execução conjunta.
 Integração preservada nos dois SO, conforme #298 (49786865915).
 Alterações deliberadas da referência exigem revisão explícita.
 """
@@ -47,6 +48,8 @@ REQUIRED_TESTS = {
         'test_benchmark_evidence.BenchmarkEvidenceTests.test_compare_sessions_and_unknowns',
         'test_benchmark_evidence.BenchmarkEvidenceTests.test_invalid_evidence_and_pairs',
         'test_benchmark_evidence.BenchmarkEvidenceTests.test_inventory_and_summary_produce_same_evidence',
+        'test_benchmark_evidence.BenchmarkEvidenceTests.test_observation_comparison_preserves_projection_and_validation_counts',
+        'test_benchmark_evidence.BenchmarkEvidenceTests.test_public_observation_comparisons_reject_invalid_contracts',
         'test_benchmark_evidence.BenchmarkEvidenceTests.test_real_benchmark_suite_to_evidence_and_text',
         'test_benchmark_evidence.BenchmarkEvidenceTests.test_real_cli_roundtrip_and_error_precedence',
         'test_benchmark_evidence.BenchmarkEvidenceTests.test_text_unknown_ratios_and_missing_nvidia',
@@ -100,6 +103,13 @@ REQUIRED_TESTS = {
         'test_browser_support.BrowserDirectoryTests.test_context_manager_retries_all_supported_transient_errors',
         'test_browser_support.BrowserDirectoryTests.test_deadline_bounds_last_sleep_and_propagates_error',
         'test_browser_support.BrowserDirectoryTests.test_unexpected_error_is_not_retried',
+        'test_ci_protection.CIProtectionTests.test_cli_saved_snapshots_and_failure_codes',
+        'test_ci_protection.CIProtectionTests.test_exact_matrix_and_current_four_check_gap',
+        'test_ci_protection.CIProtectionTests.test_execution_must_match_workflow_repository_and_completed_attempt',
+        'test_ci_protection.CIProtectionTests.test_jobs_must_be_complete_successful_and_match_run_and_head',
+        'test_ci_protection.CIProtectionTests.test_ruleset_protection_and_origin_mutations',
+        'test_ci_protection.CIProtectionTests.test_rust_steps_preserve_matrix_and_windows_exception',
+        'test_ci_protection.CIProtectionTests.test_steps_required_in_every_job',
         'test_ci_runner.CIRunnerTests.test_class_skip_cannot_hide_discovered_tests',
         'test_ci_runner.CIRunnerTests.test_coverage_floor_and_growth',
         'test_ci_runner.CIRunnerTests.test_duplicate_discovery_rejected_before_execution',
@@ -294,9 +304,11 @@ REQUIRED_TESTS = {
         'test_hardware_compare.HardwareCompareTests.test_invalid_inputs_rejected_on_either_side',
         'test_hardware_compare.HardwareCompareTests.test_process_direct_module_and_failure',
         'test_hardware_compare.HardwareCompareTests.test_projection_matches_validated_summary_without_device_identity',
+        'test_hardware_compare.HardwareCompareTests.test_saved_comparison_validates_first_before_opening_second',
         'test_hardware_compare.HardwareCompareTests.test_saved_file_failures_and_incomplete_arguments',
         'test_hardware_compare.HardwareCompareTests.test_saved_files_match_envelope_without_reading_stdin',
         'test_hardware_compare.HardwareCompareTests.test_saved_input_limit_and_invalid_documents',
+        'test_hardware_compare.HardwareCompareTests.test_sequential_files_preserve_formats_limits_and_projection_order',
         'test_hardware_compare.HardwareCompareTests.test_summary_comparison_matches_all_formats_and_transports',
         'test_hardware_compare.HardwareCompareTests.test_summary_comparison_rejects_mixed_modes_and_mutations_on_both_sides',
         'test_hardware_compare.HardwareCompareTests.test_summary_process_accepts_produced_files_without_raw_inventory',
@@ -435,6 +447,7 @@ REQUIRED_TESTS = {
         'test_nvidia_summary.NvidiaSummaryTests.test_projection_is_order_independent_and_has_no_identities',
         'test_nvidia_telemetry.TelemetryTests.test_closed_report_mutations',
         'test_nvidia_telemetry.TelemetryTests.test_comparison_cli_no_probe_and_error_precedence',
+        'test_nvidia_telemetry.TelemetryTests.test_comparison_cli_validates_each_input_once_and_preserves_output',
         'test_nvidia_telemetry.TelemetryTests.test_comparison_maximum_disjoint_distributions_and_size',
         'test_nvidia_telemetry.TelemetryTests.test_comparison_preserves_multiplicity_and_unknowns',
         'test_nvidia_telemetry.TelemetryTests.test_comparison_unknown_observation_versus_zero_known_records',
@@ -442,6 +455,7 @@ REQUIRED_TESTS = {
         'test_nvidia_telemetry.TelemetryTests.test_fixed_capture_and_failure_states',
         'test_nvidia_telemetry.TelemetryTests.test_offline_cli_and_capture_output_without_probe',
         'test_nvidia_telemetry.TelemetryTests.test_order_and_multiplicity',
+        'test_nvidia_telemetry.TelemetryTests.test_read_comparison_stops_at_first_invalid_or_missing_input',
         'test_nvidia_telemetry.TelemetryTests.test_transport_limits_and_duplicate_rejection',
         'test_nvidia_telemetry.TelemetryTests.test_unknown_zero_and_empty_are_distinct',
         'test_package_verify.PackageVerifyTests.test_accepts_both_real_packages_and_rejects_wrong_kind',

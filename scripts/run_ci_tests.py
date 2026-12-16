@@ -16,8 +16,8 @@ PATTERNS = {
     'keyboard': 'e2e_keyboard.py',
     'metadata': 'e2e_metadata.py',
 }
-# Pisos unitários observados no CI pós-merge #310 (49809621862): seis
-# ambientes com 640 IDs iguais; provas de integração Windows/Linux preservadas.
+# Pisos unitários: #321 (49827266549) e regressões #323 (49827001647),
+# 653 IDs em 59 módulos; execução conjunta exigida no SHA reconciliado.
 # Crescimento livre; reduções ou movimentos deliberados exigem revisão.
 MIN_MODULE_TESTS = {
     'unit': {
@@ -27,7 +27,7 @@ MIN_MODULE_TESTS = {
         'test_a2_verify': 8,
         'test_adapter_report': 11,
         'test_benchmark_a2_export': 3,
-        'test_benchmark_evidence': 6,
+        'test_benchmark_evidence': 8,
         'test_benchmark_exchange_log': 3,
         'test_benchmark_input': 3,
         'test_benchmark_queue_compare': 3,
@@ -38,6 +38,7 @@ MIN_MODULE_TESTS = {
         'test_benchmark_validation_paths': 5,
         'test_bounded_reader_views': 6,
         'test_browser_support': 6,
+        'test_ci_protection': 7,
         'test_ci_runner': 30,
         'test_ci_rust': 14,
         'test_ci_rust_versions': 5,
@@ -52,7 +53,7 @@ MIN_MODULE_TESTS = {
         'test_evidence_compare_once': 5,
         'test_exchange_log_pack': 10,
         'test_graphics_inventory': 31,
-        'test_hardware_compare': 17,
+        'test_hardware_compare': 19,
         'test_hardware_inventory': 37,
         'test_hardware_summary': 28,
         'test_json_object_contract': 6,
@@ -62,7 +63,7 @@ MIN_MODULE_TESTS = {
         'test_metadata_verify': 5,
         'test_nvidia_inventory': 16,
         'test_nvidia_summary': 6,
-        'test_nvidia_telemetry': 11,
+        'test_nvidia_telemetry': 13,
         'test_package_verify': 12,
         'test_panel_contract': 6,
         'test_panel_primitives': 4,

@@ -305,28 +305,71 @@ deslocar a tabela horizontalmente.</p>
 """
 
 
+def _encode_comparison(result, output_format):
+    if output_format == 'text':
+        return render_text(result).encode('utf-8')
+    if output_format == 'html':
+        return render_html(result).encode('utf-8')
+    if output_format != 'json':
+        raise ValueError('Formato de saída não suportado.')
+    return (json.dumps(result, ensure_ascii=False, sort_keys=True,
+                       separators=(',', ':'), allow_nan=False) + '\n').encode('utf-8')
+
+
+def _decode_project(payload, *, input_kind, include_vram_distribution):
+    data = json.loads(payload.decode('utf-8'), object_pairs_hook=unique_object,
+                      parse_constant=reject_constant)
+    return project_inventory(data, input_kind=input_kind,
+                             include_vram_distribution=include_vram_distribution)
+
+
+def _read_project(path, limit, *, input_kind, include_vram_distribution):
+    payload = read_regular_file(path, limit)
+    if len(payload) > limit:
+        raise ValueError('Comparação demasiado extensa.')
+    return (_decode_project(payload, input_kind=input_kind,
+                            include_vram_distribution=include_vram_distribution), len(payload))
+
+
+def read_comparison(previous_path, current_path, *, output_format='json',
+                    input_kind='inventory', include_vram_distribution=False):
+    """Validar e projetar cada ficheiro, mantendo só a projeção do anterior."""
+    if type(include_vram_distribution) is not bool:
+        raise ValueError('Opção de distribuição inválida.')
+    try:
+        previous, size = _read_project(
+            previous_path, MAX_ENVELOPE, input_kind=input_kind,
+            include_vram_distribution=include_vram_distribution)
+        current, _ = _read_project(
+            current_path, MAX_ENVELOPE - size, input_kind=input_kind,
+            include_vram_distribution=include_vram_distribution)
+        result = _compare_projected(previous, current,
+                                    include_vram_distribution=include_vram_distribution)
+        return _encode_comparison(result, output_format)
+    except (ValueError, KeyError, TypeError, RecursionError, OverflowError) as error:
+        raise ValueError('Inventários inválidos ou incoerentes.') from error
+
+
 def parse_comparison(payload, *, current_payload=None, output_format='json',
                      input_kind='inventory', include_vram_distribution=False):
     if len(payload) + (len(current_payload) if current_payload is not None else 0) > MAX_ENVELOPE:
         raise ValueError('Comparação demasiado extensa.')
     try:
-        data = json.loads(payload.decode('utf-8'), object_pairs_hook=unique_object,
-                          parse_constant=reject_constant)
-        if current_payload is not None:
-            # Os ficheiros contêm observações do tipo escolhido, não caminhos a seguir.
-            current = json.loads(current_payload.decode('utf-8'), object_pairs_hook=unique_object,
-                                 parse_constant=reject_constant)
-            data = {'schema_version': 1, 'previous': data, 'current': current}
-        result = build_comparison(data, input_kind=input_kind,
-                                  include_vram_distribution=include_vram_distribution)
-        if output_format == 'text':
-            return render_text(result).encode('utf-8')
-        if output_format == 'html':
-            return render_html(result).encode('utf-8')
-        if output_format != 'json':
-            raise ValueError('Formato de saída não suportado.')
-        return (json.dumps(result, ensure_ascii=False, sort_keys=True,
-                           separators=(',', ':'), allow_nan=False) + '\n').encode('utf-8')
+        if current_payload is None:
+            data = json.loads(payload.decode('utf-8'), object_pairs_hook=unique_object,
+                              parse_constant=reject_constant)
+            result = build_comparison(data, input_kind=input_kind,
+                                      include_vram_distribution=include_vram_distribution)
+        else:
+            if type(include_vram_distribution) is not bool:
+                raise ValueError('Opção de distribuição inválida.')
+            previous = _decode_project(payload, input_kind=input_kind,
+                                       include_vram_distribution=include_vram_distribution)
+            current = _decode_project(current_payload, input_kind=input_kind,
+                                      include_vram_distribution=include_vram_distribution)
+            result = _compare_projected(previous, current,
+                                        include_vram_distribution=include_vram_distribution)
+        return _encode_comparison(result, output_format)
     except (ValueError, KeyError, TypeError, RecursionError, OverflowError) as error:
         raise ValueError('Inventários inválidos ou incoerentes.') from error
 
@@ -353,13 +396,9 @@ def main():
                                       include_vram_distribution=args.include_vram_distribution)
         else:
             # Não consultar stdin neste modo; o limite é comum aos dois ficheiros.
-            previous = read_regular_file(args.previous, MAX_ENVELOPE)
-            if len(previous) > MAX_ENVELOPE:
-                raise ValueError('Comparação demasiado extensa.')
-            current = read_regular_file(args.current, MAX_ENVELOPE - len(previous))
-            output = parse_comparison(previous, current_payload=current,
-                                      output_format=args.format, input_kind=args.input_kind,
-                                      include_vram_distribution=args.include_vram_distribution)
+            output = read_comparison(args.previous, args.current,
+                                     output_format=args.format, input_kind=args.input_kind,
+                                     include_vram_distribution=args.include_vram_distribution)
     except ValueError:
         return report_error('Inventários inválidos ou incoerentes.', 2)
     except OSError:
