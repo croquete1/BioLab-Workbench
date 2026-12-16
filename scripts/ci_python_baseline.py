@@ -1,4 +1,4 @@
-"""Identidades Python observadas no CI #296 (49785219302).
+"""Identidades Python observadas no CI #298 (49786865915).
 
 Seis configurações unitárias e integração nos dois SO.
 Alterações deliberadas da referência exigem revisão explícita.
@@ -121,10 +121,14 @@ REQUIRED_TESTS = {
         'test_ci_runner.CIRunnerTests.test_swapped_successes_are_rejected_even_with_equal_totals',
         'test_ci_rust.RustCITests.test_baselines_and_growth',
         'test_ci_rust.RustCITests.test_cargo_command_and_failure_propagation',
+        'test_ci_rust.RustCITests.test_child_success_must_not_appear_in_outer_report',
         'test_ci_rust.RustCITests.test_ignored_identity_reason_and_count',
         'test_ci_rust.RustCITests.test_malformed_duplicate_and_missing_results',
+        'test_ci_rust.RustCITests.test_missing_duplicate_or_replaced_success',
         'test_ci_rust.RustCITests.test_missing_or_reduced_target_cannot_be_compensated',
-        'test_ci_rust.RustCITests.test_reject_filtered_or_incomplete_subprocess_proofs',
+        'test_ci_rust.RustCITests.test_reject_filtered_or_interleaved_subprocess_reports',
+        'test_ci_rust.RustCITests.test_success_identity_baselines_and_platform_differences',
+        'test_ci_rust.RustCITests.test_unexpected_terminal_and_conflicting_ignore',
         'test_ci_rust.RustCITests.test_unsupported_platform_never_runs_cargo',
         'test_cli_exit.CliExitTests.test_closed_output_and_diagnostic_streams_are_transport_failures',
         'test_cli_exit.CliExitTests.test_file_modes_do_not_require_stdin',
