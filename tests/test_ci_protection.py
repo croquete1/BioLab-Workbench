@@ -3,6 +3,7 @@ from contextlib import redirect_stderr, redirect_stdout
 import copy
 from io import StringIO
 import json
+import re
 from pathlib import Path
 import tempfile
 import unittest
@@ -40,8 +41,8 @@ def execution():
 def steps_for(name, versions=('1.100.1', '1.85.1', '1.85.0')):
     # Nomes e ordem observados na execução 49819405313; números
     # de pós-ação podem ter intervalos atribuídos pelo runner.
-    checkout = 'actions/checkout@' + 'a' * 40
-    setup = 'actions/setup-python@' + 'b' * 40
+    checkout = 'actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1'
+    setup = 'actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0'
     names = ['Set up job', 'Run ' + checkout]
     current, intermediate, minimum = versions
     if name.startswith('rust ('):
@@ -153,6 +154,26 @@ class CIProtectionTests(unittest.TestCase):
             ci.check_jobs(data, 'invalid', RUN, ATTEMPT)
 
     def test_steps_required_in_every_job(self):
+        # Comparação textual dirigida às declarações uses do workflow atual.
+        # Não é um parser YAML nem uma auditoria da semântica dos comandos.
+        workflow = (Path(__file__).resolve().parents[1] / ci.WORKFLOW_PATH).read_text(
+            encoding='utf-8')
+        declarations = re.findall(r'^\s*-\s*uses:\s*actions/([^@\s]+)@([^\s#]+)',
+                                  workflow, flags=re.MULTILINE)
+        self.assertEqual(len(declarations), 7)
+        self.assertEqual(set(declarations), set(ci.ACTION_PINS.items()))
+        reference = jobs()
+        ci.check_jobs(reference, HEAD, RUN, ATTEMPT)
+        for index, job in enumerate(reference['jobs']):
+            for position, step in enumerate(job['steps']):
+                if ' actions/' not in step['name']:
+                    continue
+                with self.subTest(job=job['name'], step=position):
+                    invalid = copy.deepcopy(reference)
+                    target = invalid['jobs'][index]['steps'][position]
+                    target['name'] = target['name'].split('@')[0] + '@' + 'f' * 40
+                    with self.assertRaisesRegex(ValueError, 'Referência de ação divergente'):
+                        ci.check_jobs(invalid, HEAD, RUN, ATTEMPT)
         for index in range(8):
             for mutation in ('missing', 'skip', 'failure', 'duplicate', 'number', 'order', 'status'):
                 with self.subTest(job=index, mutation=mutation):
