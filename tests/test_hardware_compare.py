@@ -6,6 +6,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 
 from scripts import demo_panel, hardware_compare, hardware_summary
 
@@ -166,6 +167,78 @@ class HardwareCompareTests(unittest.TestCase):
                         cwd=ROOT, input=b'', capture_output=True, timeout=15)
                     self.assertEqual(result.returncode, code, result.stderr)
                     self.assertEqual(result.stdout, b'')
+
+    def test_saved_comparison_validates_first_before_opening_second(self):
+        data = envelope()
+        with tempfile.TemporaryDirectory() as directory:
+            first, second = (Path(directory) / name for name in ('previous', 'current'))
+            for invalid in (b'{}', b'{"a":1,"a":2}', b'\xff',
+                            b' ' * (hardware_compare.MAX_ENVELOPE + 1)):
+                first.write_bytes(invalid)
+                with patch.object(hardware_compare, 'read_regular_file',
+                                  wraps=hardware_compare.read_regular_file) as read:
+                    with self.assertRaises(ValueError):
+                        hardware_compare.read_comparison(first, second)
+                    read.assert_called_once_with(first, hardware_compare.MAX_ENVELOPE)
+            result = subprocess.run(
+                [sys.executable, '-m', 'scripts.hardware_compare',
+                 '--previous', str(first), '--current', str(second)],
+                cwd=ROOT, capture_output=True, timeout=15)
+            self.assertEqual(result.returncode, 2)
+            self.assertEqual(result.stdout, b'')
+            first.write_bytes(encode(data['previous']))
+            with self.assertRaises(OSError):
+                hardware_compare.read_comparison(first, second)
+            second.write_bytes(b'{}')
+            with self.assertRaises(ValueError):
+                hardware_compare.read_comparison(first, second)
+
+    def test_sequential_files_preserve_formats_limits_and_projection_order(self):
+        raw = envelope()
+        raw['current']['memory']['total_bytes'] = 32 * 1024 ** 3
+        with tempfile.TemporaryDirectory() as directory:
+            first, second = (Path(directory) / name for name in ('previous', 'current'))
+            for kind in ('inventory', 'summary'):
+                data = copy.deepcopy(raw)
+                if kind == 'summary':
+                    for side in ('previous', 'current'):
+                        data[side] = hardware_summary.validate_inventory(data[side])
+                left, right = encode(data['previous']), encode(data['current'])
+                first.write_bytes(left)
+                remaining = hardware_compare.MAX_ENVELOPE - len(left)
+                padded = right + b' ' * (remaining - len(right))
+                second.write_bytes(padded)
+                for distribution in (False, True):
+                    for fmt in ('json', 'text', 'html'):
+                        expected = hardware_compare.parse_comparison(
+                            encode(data), output_format=fmt, input_kind=kind,
+                            include_vram_distribution=distribution)
+                        events = []
+                        original_read = hardware_compare.read_regular_file
+                        original_project = hardware_compare.project_inventory
+
+                        def read(path, limit):
+                            events.append(('read', path, limit))
+                            return original_read(path, limit)
+
+                        def project(value, **kwargs):
+                            events.append(('project', value['memory']['total_bytes']))
+                            return original_project(value, **kwargs)
+
+                        with (patch.object(hardware_compare, 'read_regular_file', side_effect=read),
+                              patch.object(hardware_compare, 'project_inventory', side_effect=project)):
+                            actual = hardware_compare.read_comparison(
+                                first, second, output_format=fmt, input_kind=kind,
+                                include_vram_distribution=distribution)
+                        self.assertEqual(actual, expected)
+                        self.assertEqual(events, [
+                            ('read', first, hardware_compare.MAX_ENVELOPE),
+                            ('project', data['previous']['memory']['total_bytes']),
+                            ('read', second, remaining),
+                            ('project', data['current']['memory']['total_bytes'])])
+                second.write_bytes(padded + b' ')
+                with self.assertRaises(ValueError):
+                    hardware_compare.read_comparison(first, second, input_kind=kind)
 
     def test_text_presents_every_field_and_distinguishes_zero_and_unknown(self):
         data = envelope()

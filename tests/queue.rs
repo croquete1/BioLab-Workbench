@@ -1,7 +1,7 @@
 //! Testes da fila persistente (F02.2): estados, idempotência, gravação atómica e recuperação.
 //! Identificadores sintéticos; nenhuma tarefa é executada.
 
-use biolab_core::queue::{Queue, QueueError, State, HEADER};
+use biolab_core::queue::{AttemptOutcome, Queue, QueueError, State, HEADER};
 use std::fs;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -41,13 +41,30 @@ fn relative_queue_stays_bound_to_open_directory() {
     fs::write(other.join("queue.tsv"), b"fila alheia").unwrap();
     fs::write(other.join("queue.tsv.lock"), b"bloqueio alheio").unwrap();
 
-    let status = std::process::Command::new(std::env::current_exe().unwrap())
+    // Capturar o relatório do filho: não intercalar a sua saída com libtest.
+    let output = std::process::Command::new(std::env::current_exe().unwrap())
         .current_dir(&original)
         .env("BIOLAB_QUEUE_CWD_TEST_CHILD", "1")
         .args(["--ignored", "--exact", "relative_queue_child"])
-        .status()
+        .output()
         .unwrap();
-    assert!(status.success());
+    assert!(output.status.success());
+    let report = std::str::from_utf8(&output.stdout).unwrap();
+    assert_eq!(
+        report
+            .lines()
+            .filter(|line| *line == "test relative_queue_child ... ok")
+            .count(),
+        1
+    );
+    assert_eq!(
+        report
+            .lines()
+            .filter(|line| line
+                .starts_with("test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured;"))
+            .count(),
+        1
+    );
     assert_eq!(fs::read(other.join("queue.tsv")).unwrap(), b"fila alheia");
     assert_eq!(
         fs::read(other.join("queue.tsv.lock")).unwrap(),
@@ -266,13 +283,14 @@ fn invalid_cancel_batch_preserves_every_job() {
 #[test]
 fn abrupt_owner_exit_requires_explicit_recovery() {
     let dir = Dir::new();
-    let status = std::process::Command::new(std::env::current_exe().unwrap())
+    // O filho termina sem Drop; a sua saída não pertence ao relatório exterior.
+    let output = std::process::Command::new(std::env::current_exe().unwrap())
         .current_dir(&dir.0)
         .env("BIOLAB_QUEUE_ABRUPT_TEST_CHILD", "1")
         .args(["--ignored", "--exact", "abrupt_queue_child"])
-        .status()
+        .output()
         .unwrap();
-    assert_eq!(status.code(), Some(37));
+    assert_eq!(output.status.code(), Some(37));
 
     let before = fs::read(dir.file()).unwrap();
     let lock = lock_path(&dir);
@@ -369,11 +387,226 @@ fn lifecycle_follows_the_closed_transition_table() {
             queue.requeue(id),
             queue.succeed(id),
             queue.fail(id),
+            queue.interrupt(id),
         ] {
             assert!(matches!(attempt, Err(QueueError::InvalidTransition { .. })));
         }
     }
     assert!(matches!(queue.cancel(99), Err(QueueError::UnknownJob)));
+}
+
+#[test]
+fn start_batch_matches_individual_starts_and_preserves_attempt_numbers() {
+    let dir = Dir::new();
+    let other = Dir::new();
+    let initial = format!(
+        "{HEADER}\n2\ta\tx\tinterrupted\t3\n9\tb\tx\tqueued\t0\n21\tc\tx\tsucceeded\t1\n30\td\tx\tqueued\t999\n40\te\tx\tqueued\t0\n"
+    );
+    fs::write(dir.file(), &initial).unwrap();
+    fs::write(other.file(), &initial).unwrap();
+    let mut batch = Queue::open(&dir.file()).unwrap();
+    let mut individual = Queue::open(&other.file()).unwrap();
+    for queue in [&mut batch, &mut individual] {
+        queue.requeue(2).unwrap();
+    }
+    let before = fs::read(dir.file()).unwrap();
+    assert!(batch.start_batch(0).unwrap().is_empty());
+    assert!(matches!(
+        batch.start_batch(biolab_core::queue::MAX_JOBS + 1),
+        Err(QueueError::Full)
+    ));
+    assert_eq!(fs::read(dir.file()).unwrap(), before);
+    let started = batch.start_batch(3).unwrap();
+    assert_eq!(started, vec![(2, 4), (9, 1), (30, 1000)]);
+    for &(id, attempt) in &started {
+        assert_eq!(individual.start_next().unwrap(), Some(id));
+        assert_eq!(individual.get(id).unwrap().attempts, attempt);
+    }
+    assert_eq!(batch.jobs(), individual.jobs());
+    assert_eq!(
+        fs::read(dir.file()).unwrap(),
+        fs::read(other.file()).unwrap()
+    );
+    assert!(matches!(
+        batch.record_attempt_outcome(2, 3, AttemptOutcome::Succeeded),
+        Err(QueueError::StaleAttempt { .. })
+    ));
+    for (id, attempt) in started {
+        batch
+            .record_attempt_outcome(id, attempt, AttemptOutcome::Succeeded)
+            .unwrap();
+    }
+    assert_eq!(batch.start_batch(10).unwrap(), vec![(40, 1)]);
+    let before = fs::read(dir.file()).unwrap();
+    assert!(batch.start_batch(1).unwrap().is_empty());
+    assert_eq!(fs::read(dir.file()).unwrap(), before);
+    drop(batch);
+    let batch = Queue::open(&dir.file()).unwrap();
+    assert_eq!(batch.get(40).unwrap().state, State::Interrupted);
+    assert_eq!(batch.get(40).unwrap().attempts, 1);
+    assert_eq!(batch.get(30).unwrap().state, State::Succeeded);
+}
+
+#[test]
+fn start_batch_refuses_entire_prefix_if_a_selected_job_is_exhausted() {
+    let dir = Dir::new();
+    let initial =
+        format!("{HEADER}\n2\ta\tx\tqueued\t0\n9\tb\tx\tqueued\t1000\n21\tc\tx\tqueued\t0\n");
+    fs::write(dir.file(), &initial).unwrap();
+    let mut queue = Queue::open(&dir.file()).unwrap();
+    let before = queue.jobs().to_vec();
+    assert!(matches!(
+        queue.start_batch(3),
+        Err(QueueError::TooManyAttempts)
+    ));
+    assert_eq!(queue.jobs(), before);
+    assert_eq!(fs::read(dir.file()).unwrap(), initial.as_bytes());
+    assert_eq!(queue.start_batch(1).unwrap(), vec![(2, 1)]);
+    let before = fs::read(dir.file()).unwrap();
+    assert!(matches!(
+        queue.start_batch(1),
+        Err(QueueError::TooManyAttempts)
+    ));
+    assert_eq!(fs::read(dir.file()).unwrap(), before);
+    queue.cancel(9).unwrap();
+    assert_eq!(queue.start_batch(10).unwrap(), vec![(21, 1)]);
+}
+
+#[test]
+fn attempt_outcomes_reject_delayed_and_future_results_after_restart() {
+    for (outcome, expected_state) in [
+        (AttemptOutcome::Succeeded, State::Succeeded),
+        (AttemptOutcome::Failed, State::Failed),
+        (AttemptOutcome::Interrupted, State::Interrupted),
+    ] {
+        let dir = Dir::new();
+        let mut queue = Queue::open(&dir.file()).unwrap();
+        let id = queue.submit("a", "x").unwrap();
+        assert!(matches!(
+            queue.record_attempt_outcome(id, 0, outcome),
+            Err(QueueError::InvalidTransition {
+                from: State::Queued,
+                ..
+            })
+        ));
+        assert_eq!(queue.start_next().unwrap(), Some(id));
+        queue
+            .record_attempt_outcome(id, 1, AttemptOutcome::Interrupted)
+            .unwrap();
+        assert!(matches!(
+            queue.record_attempt_outcome(id, 1, outcome),
+            Err(QueueError::InvalidTransition {
+                from: State::Interrupted,
+                ..
+            })
+        ));
+        drop(queue);
+        let mut queue = Queue::open(&dir.file()).unwrap();
+        queue.requeue(id).unwrap();
+        assert_eq!(queue.start_next().unwrap(), Some(id));
+        let before = fs::read(dir.file()).unwrap();
+        let jobs = queue.jobs().to_vec();
+        for reported in [0, 1, 3, u32::MAX] {
+            assert!(matches!(
+                queue.record_attempt_outcome(id, reported, outcome),
+                Err(QueueError::StaleAttempt { reported: value, current: 2 })
+                    if value == reported
+            ));
+            assert_eq!(queue.jobs(), jobs);
+            assert_eq!(fs::read(dir.file()).unwrap(), before);
+        }
+        assert!(matches!(
+            queue.record_attempt_outcome(99, 2, outcome),
+            Err(QueueError::UnknownJob)
+        ));
+        queue.record_attempt_outcome(id, 2, outcome).unwrap();
+        assert_eq!(queue.get(id).unwrap().state, expected_state);
+        assert_eq!(queue.get(id).unwrap().attempts, 2);
+        let after = fs::read(dir.file()).unwrap();
+        assert!(matches!(
+            queue.record_attempt_outcome(id, 2, outcome),
+            Err(QueueError::InvalidTransition { .. })
+        ));
+        assert_eq!(fs::read(dir.file()).unwrap(), after);
+        drop(queue);
+        let queue = Queue::open(&dir.file()).unwrap();
+        assert_eq!(queue.get(id).unwrap().state, expected_state);
+        assert_eq!(queue.get(id).unwrap().attempts, 2);
+    }
+}
+
+#[test]
+fn explicit_interruptions_are_selective_and_persist_without_reopen() {
+    let dir = Dir::new();
+    let other = Dir::new();
+    let mut batch = Queue::open(&dir.file()).unwrap();
+    let mut individual = Queue::open(&other.file()).unwrap();
+    for queue in [&mut batch, &mut individual] {
+        queue
+            .submit_batch(&[("a", "x"), ("b", "x"), ("c", "x"), ("d", "x")])
+            .unwrap();
+        for id in 1..=3 {
+            assert_eq!(queue.start_next().unwrap(), Some(id));
+        }
+    }
+    let before = fs::read(dir.file()).unwrap();
+    let jobs = batch.jobs().to_vec();
+    for ids in [&[1, 4][..], &[1, 99][..]] {
+        assert!(batch.interrupt_batch(ids).is_err());
+        assert_eq!(batch.jobs(), jobs);
+        assert_eq!(fs::read(dir.file()).unwrap(), before);
+    }
+    assert!(matches!(
+        batch.interrupt_batch(&[1, 4]),
+        Err(QueueError::InvalidTransition {
+            from: State::Queued,
+            to: State::Interrupted
+        })
+    ));
+    assert!(matches!(
+        batch.interrupt_batch(&[1, 99]),
+        Err(QueueError::UnknownJob)
+    ));
+    assert!(matches!(
+        batch.interrupt_batch(&vec![1; biolab_core::queue::MAX_JOBS + 1]),
+        Err(QueueError::Full)
+    ));
+    batch.interrupt_batch(&[]).unwrap();
+    assert_eq!(fs::read(dir.file()).unwrap(), before);
+    batch.interrupt_batch(&[3, 1, 3]).unwrap();
+    individual.interrupt(3).unwrap();
+    individual.interrupt(1).unwrap();
+    assert_eq!(batch.jobs(), individual.jobs());
+    assert_eq!(
+        fs::read(dir.file()).unwrap(),
+        fs::read(other.file()).unwrap()
+    );
+    assert_eq!(
+        fs::read_to_string(dir.file()).unwrap(),
+        format!("{HEADER}\n1\ta\tx\tinterrupted\t1\n2\tb\tx\trunning\t1\n3\tc\tx\tinterrupted\t1\n4\td\tx\tqueued\t0\n")
+    );
+    let before = fs::read(dir.file()).unwrap();
+    assert!(matches!(
+        batch.interrupt_batch(&[2, 1]),
+        Err(QueueError::InvalidTransition {
+            from: State::Interrupted,
+            to: State::Interrupted
+        })
+    ));
+    assert_eq!(fs::read(dir.file()).unwrap(), before);
+    assert_eq!(batch.get(2).unwrap().state, State::Running);
+    batch.succeed(2).unwrap();
+    assert_eq!(batch.submit("a", "x").unwrap(), 1);
+    drop(batch);
+    let mut batch = Queue::open(&dir.file()).unwrap();
+    assert_eq!(batch.get(1).unwrap().state, State::Interrupted);
+    assert_eq!(batch.get(3).unwrap().state, State::Interrupted);
+    assert_eq!(batch.start_next().unwrap(), Some(4));
+    assert_eq!(batch.start_next().unwrap(), None);
+    batch.requeue(1).unwrap();
+    assert_eq!(batch.start_next().unwrap(), Some(1));
+    assert_eq!(batch.get(1).unwrap().attempts, 2);
+    assert_eq!(batch.get(3).unwrap().attempts, 1);
 }
 
 #[test]
@@ -920,4 +1153,171 @@ fn queue_baseline_manual() {
             );
         }
     }
+}
+
+#[test]
+fn dense_prefix_and_sparse_high_ids_resolve_without_aliasing() {
+    use biolab_core::queue::MAX_JOB_ID;
+
+    let dir = Dir::new();
+    let path = dir.file();
+    let first = MAX_JOB_ID - 10;
+    let second = first + 1;
+    let third = first + 4;
+    fs::write(
+        &path,
+        format!(
+            "{HEADER}\n{first}\ta\tx\tqueued\t0\n{second}\tb\tx\tqueued\t0\n{third}\tc\tx\tqueued\t0\n"
+        ),
+    )
+    .unwrap();
+    let mut queue = Queue::open(&path).unwrap();
+    for missing in [0, first - 1, first + 2, first + 3, MAX_JOB_ID, u64::MAX] {
+        assert!(queue.get(missing).is_none());
+    }
+    for (id, key) in [(first, "a"), (second, "b"), (third, "c")] {
+        assert_eq!(queue.get(id).unwrap().key, key);
+    }
+    assert_eq!(queue.submit("d", "x").unwrap(), third + 1);
+    queue.cancel_batch(&[second]).unwrap();
+    assert_eq!(queue.start_next().unwrap(), Some(first));
+    queue
+        .record_attempt_outcomes(&[(first, 1, AttemptOutcome::Succeeded)])
+        .unwrap();
+    assert_eq!(queue.get(first).unwrap().state, State::Succeeded);
+    assert_eq!(queue.get(second).unwrap().state, State::Cancelled);
+    assert_eq!(queue.start_next().unwrap(), Some(third));
+}
+
+#[test]
+fn singleton_batches_match_individual_mutations_and_rejections() {
+    let a = Dir::new();
+    let b = Dir::new();
+    let mut batch = Queue::open(&a.file()).unwrap();
+    let mut individual = Queue::open(&b.file()).unwrap();
+    for queue in [&mut batch, &mut individual] {
+        queue
+            .submit_batch(&[("a", "x"), ("b", "x"), ("c", "x"), ("d", "x")])
+            .unwrap();
+        queue.start_batch(3).unwrap();
+    }
+    let before = fs::read(a.file()).unwrap();
+    assert!(matches!(
+        batch.record_attempt_outcomes(&[(1, 0, AttemptOutcome::Failed)]),
+        Err(QueueError::StaleAttempt { .. })
+    ));
+    assert!(matches!(
+        batch.cancel_batch(&[99]),
+        Err(QueueError::UnknownJob)
+    ));
+    assert!(matches!(
+        batch.interrupt_batch(&[4]),
+        Err(QueueError::InvalidTransition { .. })
+    ));
+    assert_eq!(fs::read(a.file()).unwrap(), before);
+    assert_eq!(batch.jobs(), individual.jobs());
+
+    batch.interrupt_batch(&[1]).unwrap();
+    individual.interrupt(1).unwrap();
+    batch
+        .record_attempt_outcomes(&[(2, 1, AttemptOutcome::Failed)])
+        .unwrap();
+    individual
+        .record_attempt_outcome(2, 1, AttemptOutcome::Failed)
+        .unwrap();
+    batch.cancel_batch(&[3]).unwrap();
+    individual.cancel(3).unwrap();
+    batch.cancel_batch(&[4]).unwrap();
+    individual.cancel(4).unwrap();
+    assert_eq!(batch.jobs(), individual.jobs());
+    assert_eq!(fs::read(a.file()).unwrap(), fs::read(b.file()).unwrap());
+}
+
+#[test]
+fn batch_outcomes_match_individual_and_reopen() {
+    let a = Dir::new();
+    let b = Dir::new();
+    let mut batch = Queue::open(&a.file()).unwrap();
+    let mut individual = Queue::open(&b.file()).unwrap();
+    for queue in [&mut batch, &mut individual] {
+        queue
+            .submit_batch(&[("a", "x"), ("b", "x"), ("c", "x"), ("d", "x")])
+            .unwrap();
+        queue.start_batch(3).unwrap();
+    }
+    let outcomes = [
+        (3, 1, AttemptOutcome::Interrupted),
+        (1, 1, AttemptOutcome::Succeeded),
+        (2, 1, AttemptOutcome::Failed),
+    ];
+    batch.record_attempt_outcomes(&outcomes).unwrap();
+    for (id, attempt, outcome) in outcomes {
+        individual
+            .record_attempt_outcome(id, attempt, outcome)
+            .unwrap();
+    }
+    assert_eq!(batch.jobs(), individual.jobs());
+    assert_eq!(fs::read(a.file()).unwrap(), fs::read(b.file()).unwrap());
+    assert_eq!(batch.get(4).unwrap().state, State::Queued);
+    drop(batch);
+    let mut batch = Queue::open(&a.file()).unwrap();
+    assert_eq!(batch.jobs(), individual.jobs());
+    assert_eq!(batch.start_next().unwrap(), Some(4));
+}
+
+#[test]
+fn invalid_outcome_batch_preserves_all_jobs_and_bytes() {
+    let dir = Dir::new();
+    let mut queue = Queue::open(&dir.file()).unwrap();
+    queue
+        .submit_batch(&[("a", "x"), ("b", "x"), ("c", "x")])
+        .unwrap();
+    queue.start_batch(2).unwrap();
+    queue.interrupt(2).unwrap();
+    queue.requeue(2).unwrap();
+    queue.start_next().unwrap();
+    let before = fs::read(dir.file()).unwrap();
+    let jobs = queue.jobs().to_vec();
+    let valid = (1, 1, AttemptOutcome::Succeeded);
+    for (invalid, expected) in [
+        ((2, 1, AttemptOutcome::Failed), "stale"),
+        ((99, 1, AttemptOutcome::Failed), "unknown"),
+        ((3, 0, AttemptOutcome::Failed), "state"),
+        (valid, "duplicate"),
+        ((1, 1, AttemptOutcome::Failed), "duplicate"),
+    ] {
+        let result = queue.record_attempt_outcomes(&[valid, invalid]);
+        assert!(matches!(
+            (result, expected),
+            (
+                Err(QueueError::StaleAttempt {
+                    reported: 1,
+                    current: 2
+                }),
+                "stale"
+            ) | (Err(QueueError::UnknownJob), "unknown")
+                | (
+                    Err(QueueError::InvalidTransition {
+                        from: State::Queued,
+                        to: State::Failed
+                    }),
+                    "state"
+                )
+                | (Err(QueueError::DuplicateOutcome), "duplicate")
+        ));
+        assert_eq!(queue.jobs(), jobs);
+        assert_eq!(fs::read(dir.file()).unwrap(), before);
+    }
+    let oversized = vec![valid; biolab_core::queue::MAX_JOBS + 1];
+    assert!(matches!(
+        queue.record_attempt_outcomes(&oversized),
+        Err(QueueError::Full)
+    ));
+    queue.record_attempt_outcomes(&[]).unwrap();
+    assert_eq!(queue.jobs(), jobs);
+    assert_eq!(fs::read(dir.file()).unwrap(), before);
+    queue
+        .record_attempt_outcomes(&[valid, (2, 2, AttemptOutcome::Failed)])
+        .unwrap();
+    assert_eq!(queue.get(2).unwrap().state, State::Failed);
 }

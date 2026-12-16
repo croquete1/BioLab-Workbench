@@ -10,17 +10,14 @@ from zlib import crc32
 if __package__:
     from .cli_exit import exit_cli, report_error, write_output
     from .local_input import read_regular_file
+    from .package_format import CREATE_SYSTEM, EXTERNAL_ATTR, MAX_PACKAGE_BYTES, MEMBERS
 else:
     from cli_exit import exit_cli, report_error, write_output
     from local_input import read_regular_file
+    from package_format import CREATE_SYSTEM, EXTERNAL_ATTR, MAX_PACKAGE_BYTES, MEMBERS
 
 
-MAX_PACKAGE_BYTES = 1_048_576
-# Os dois produtores escrevem cada membro como ficheiro regular Unix 0644
-# (create_system 3). Outro tipo (p. ex. ligação simbólica 0o120777) seria
-# reproduzido por extratores comuns e não pertence ao formato.
-EXTERNAL_ATTR = 0o100644 << 16
-CREATE_SYSTEM = 3
+# Os atributos fixos e o limite são partilhados com os produtores.
 # Valores fixos emitidos por ambos os produtores: versão 2.0 (20) para criar
 # e extrair, e data/hora DOS de 1980-01-01 00:00 (data 33, hora 0).
 ZIP_VERSION = 20
@@ -28,10 +25,6 @@ DOS_TIME = 0
 DOS_DATE = 33
 CENTRAL_HEADER = struct.Struct('<4s4B4H3I5H2I')
 END_RECORD = struct.Struct('<4s4H2IH')
-MEMBERS = {
-    'demo': ('LEIA-ME.txt', 'LICENSE.txt', 'SHA256SUMS', 'painel.html'),
-    'metadata': ('LEIA-ME.txt', 'SHA256SUMS', 'relatorio.html', 'relatorio.json'),
-}
 
 
 def verify_local_headers(payload, infos, directory_start):
@@ -114,8 +107,8 @@ def verify_central_directory(payload, infos, directory_start):
         raise ValueError('Limite do índice central incoerente.')
 
 
-def verify_package(payload, kind):
-    """Verificar somente os membros esperados e os hashes declarados no próprio ZIP."""
+def _verified_ranges(payload, kind):
+    """Devolver os limites físicos apenas após todos os controlos de integridade."""
     if len(payload) > MAX_PACKAGE_BYTES or kind not in MEMBERS:
         raise ValueError('Pacote demasiado extenso ou formato não suportado.')
     try:
@@ -158,10 +151,51 @@ def verify_package(payload, kind):
             start, end = ranges['SHA256SUMS']
             if view[start:end] != expected:
                 raise ValueError('Checksums incoerentes.')
+            return ranges
     except (BadZipFile, ValueError, RuntimeError, NotImplementedError, EOFError,
             OSError, struct.error) as error:
         # Não publicar nomes ou dados arbitrários provenientes do pacote.
         raise ValueError('Pacote inválido ou incoerente.') from error
+
+
+def verify_package(payload, kind):
+    """Verificar somente os membros esperados e os hashes declarados no próprio ZIP."""
+    _verified_ranges(payload, kind)
+
+
+class _VerifiedMembers:
+    """Acesso aos membros do mesmo pacote imutável já conferido."""
+    __slots__ = ('_payload', '_ranges')
+
+    def __init__(self, payload, kind):
+        if type(payload) is not bytes:
+            raise ValueError('É necessário um pacote imutável.')
+        self._ranges = _verified_ranges(payload, kind)
+        self._payload = payload
+
+    def read(self, name):
+        start, end = self._ranges[name]
+        return self._payload[start:end]
+
+    def equals(self, name, expected):
+        # startswith com limites e comprimento exato compara bytes
+        # diretamente, sem copiar o membro nem iterar uma memoryview.
+        start, end = self._ranges[name]
+        return len(expected) == end - start and self._payload.startswith(expected, start, end)
+
+    def views(self):
+        view = memoryview(self._payload)
+        return {name: view[start:end] for name, (start, end) in self._ranges.items()}
+
+
+def verified_members(payload, kind):
+    """Emprestar vistas de leitura após conferência integral."""
+    return _VerifiedMembers(payload, kind).views()
+
+
+def verified_package(payload, kind):
+    """Permitir leitura e comparação exata sem uma segunda abertura ZIP."""
+    return _VerifiedMembers(payload, kind)
 
 
 def main():

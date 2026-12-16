@@ -7,6 +7,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 
 from scripts import demo_panel, hardware_summary, metadata_report
 
@@ -38,6 +39,319 @@ class MetadataReportTests(unittest.TestCase):
         self.assertEqual(report['inventory_summary'], hardware_summary.summarize(data['inventory']))
         for key in ('content_verified', 'review_verified', 'compute_capabilities_verified'):
             self.assertIs(report[key], False)
+
+    def test_exchange_summary_all_formats_limits_and_transport(self):
+        from io import BytesIO
+        from zipfile import ZipFile
+        from scripts import exchange_summary as es, package_verify
+
+        data = {'schema_version': 1, 'format_valid': True, 'pair_count': 3,
+                'ok': 2, 'rejected': 1, 'request_payload_bytes': 65540,
+                'response_payload_bytes': 4,
+                **dict.fromkeys(es.FALSE_FLAGS, False)}
+        raw = encode(data)
+        envelope = encode(fixture())
+        outputs = {}
+        for fmt in ('json', 'html', 'zip'):
+            before = metadata_report.parse_report(envelope, output_format=fmt)
+            outputs[fmt] = metadata_report.parse_report(
+                envelope, output_format=fmt, exchange_payload=raw)
+            self.assertNotEqual(before, outputs[fmt])
+            self.assertEqual(before, metadata_report.parse_report(envelope, output_format=fmt))
+        self.assertEqual(json.loads(outputs['json'])['exchange_summary'], data)
+        self.assertIn(b'id="mensagens"', outputs['html'])
+        self.assertIn(b'href="#mensagens"', outputs['html'])
+        self.assertIn(b'<td>65540</td>', outputs['html'])
+        package_verify.verify_package(outputs['zip'], 'metadata')
+        with ZipFile(BytesIO(outputs['zip'])) as package:
+            self.assertEqual(package.read('relatorio.json'), outputs['json'])
+            self.assertEqual(package.read('relatorio.html'), outputs['html'])
+        padded = raw + b' ' * (es.MAX_SUMMARY_INPUT - len(raw))
+        self.assertEqual(metadata_report.parse_report(envelope, exchange_payload=padded),
+                         outputs['json'])
+        for key, value in (
+                ('schema_version', True), ('format_valid', 1), ('pair_count', 0),
+                ('pair_count', 33), ('ok', True), ('rejected', 0),
+                ('request_payload_bytes', 65541), ('request_payload_bytes', 3),
+                ('response_payload_bytes', 131073), ('execution_authorized', True),
+                ('transport_verified', True), ('artifact_verified', True),
+                ('review_verified', True), ('payload', 'private-frame')):
+            with self.subTest(key=key, value=value), self.assertRaises(ValueError):
+                metadata_report.parse_report(envelope, exchange_payload=encode(dict(data, **{key: value})))
+        for malformed in (b'null', b'{"ok":1,"ok":2}', b'\xff', padded + b' ',
+                          b'{"ok":NaN}', encode({k: v for k, v in data.items() if k != 'ok'})):
+            with self.assertRaises(ValueError):
+                metadata_report.parse_report(envelope, exchange_payload=malformed)
+        for pairs, ok, request, response in ((32, 32, 2097152, 2097152),
+                                               (32, 0, 2097152, 0), (1, 1, 0, 0)):
+            maximum = dict(data, pair_count=pairs, ok=ok, rejected=pairs-ok,
+                           request_payload_bytes=request, response_payload_bytes=response)
+            self.assertEqual(es.validate_summary(maximum), maximum)
+
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / 'private-summary.json'
+            command = [sys.executable, '-m', 'scripts.metadata_report',
+                       '--exchange-summary', str(path), '--format', 'zip']
+            for payload, code in ((raw, 0), (b'{"private-frame":true}', 2), (None, 1)):
+                if payload is None:
+                    path.unlink()
+                else:
+                    path.write_bytes(payload)
+                result = subprocess.run(command, cwd=ROOT, input=envelope,
+                                        capture_output=True, timeout=15)
+                self.assertEqual(result.returncode, code, result.stderr)
+                self.assertEqual(result.stdout, outputs['zip'] if code == 0 else b'')
+                self.assertNotIn(b'private-', result.stderr)
+
+    def test_queue_snapshot_optional_all_formats_and_privacy(self):
+        from io import BytesIO
+        from zipfile import ZipFile
+        from scripts import queue_summary
+
+        jobs = [
+            {'id': 5, 'key': 'private-queue-key', 'adapter_id': 'private-queue-adapter',
+             'state': 'queued', 'attempts': 1000},
+            {'id': 9, 'key': 'private-failure-key', 'adapter_id': 'private-queue-adapter',
+             'state': 'failed', 'attempts': 1},
+        ]
+        counts = dict.fromkeys(queue_summary.STATES, 0)
+        counts.update(queued=1, failed=1)
+        snapshot = {'schema_version': 1, 'format_valid': True, 'jobs': jobs,
+                    'counts': counts, 'execution_authorized': False, 'review_verified': False}
+        raw = encode(snapshot)
+        envelope = encode(fixture())
+        expected = queue_summary.parse_summary(raw)
+        outputs = {}
+        for fmt in ('json', 'html', 'zip'):
+            before = metadata_report.parse_report(envelope, output_format=fmt)
+            result = metadata_report.parse_report(envelope, output_format=fmt, queue_payload=raw)
+            outputs[fmt] = result
+            self.assertNotIn(b'private-queue', result)
+            self.assertNotIn(b'private-failure', result)
+            self.assertNotEqual(before, result)
+            self.assertEqual(before, metadata_report.parse_report(envelope, output_format=fmt))
+        self.assertEqual(json.loads(outputs['json'])['queue_summary'], expected)
+        self.assertIn(b'id="fila"', outputs['html'])
+        self.assertIn(b'href="#fila"', outputs['html'])
+        self.assertIn('A primeira tarefa em fila tem as tentativas esgotadas.'.encode('utf-8'),
+                      outputs['html'])
+        with ZipFile(BytesIO(outputs['zip'])) as package:
+            self.assertIsNone(package.testzip())
+            self.assertEqual(package.read('relatorio.json'), outputs['json'])
+            self.assertEqual(package.read('relatorio.html'), outputs['html'])
+
+    def test_queue_comparison_all_formats_and_unchanged_optional_path(self):
+        from io import BytesIO
+        from zipfile import ZipFile
+        from scripts import queue_compare, queue_summary
+
+        def snapshot(state):
+            counts = dict.fromkeys(queue_summary.STATES, 0)
+            counts[state] = 1
+            return encode({'schema_version': 1, 'format_valid': True,
+                           'jobs': [{'id': 1, 'key': 'private-comparison-key',
+                                     'adapter_id': 'private-comparison-adapter',
+                                     'state': state, 'attempts': 1}],
+                           'counts': counts, 'execution_authorized': False,
+                           'review_verified': False})
+        old, new = snapshot('queued'), snapshot('failed')
+        envelope = encode(fixture())
+        expected = queue_compare.parse_comparison(old, new)
+        outputs = {}
+        for fmt in ('json', 'html', 'zip'):
+            before = metadata_report.parse_report(envelope, output_format=fmt, queue_payload=new)
+            self.assertNotIn(b'queue_comparison', before)
+            outputs[fmt] = metadata_report.parse_report(envelope, output_format=fmt,
+                                                       queue_payload=new, previous_queue_payload=old)
+            self.assertNotIn(b'private-comparison', outputs[fmt])
+            self.assertNotEqual(before, outputs[fmt])
+            self.assertEqual(before, metadata_report.parse_report(
+                envelope, output_format=fmt, queue_payload=new))
+            with self.assertRaises(ValueError):
+                metadata_report.parse_report(envelope, output_format=fmt, previous_queue_payload=old)
+            with self.assertRaises(ValueError):
+                metadata_report.parse_report(envelope, output_format=fmt,
+                                             queue_payload=new, previous_queue_payload=b'null')
+        model = json.loads(outputs['json'])
+        self.assertEqual(model['queue_comparison'], expected)
+        self.assertEqual(model['queue_summary'], expected['current'])
+        self.assertIn(b'id="comparacao-fila"', outputs['html'])
+        self.assertIn(b'href="#comparacao-fila"', outputs['html'])
+        with ZipFile(BytesIO(outputs['zip'])) as package:
+            self.assertEqual(package.read('relatorio.json'), outputs['json'])
+            self.assertEqual(package.read('relatorio.html'), outputs['html'])
+        with tempfile.TemporaryDirectory() as directory:
+            left = Path(directory) / 'anterior.json'
+            right = Path(directory) / 'atual.json'
+            left.write_bytes(old)
+            right.write_bytes(new)
+            command = [sys.executable, '-m', 'scripts.metadata_report',
+                       '--previous-queue', str(left)]
+            missing = subprocess.run(command, cwd=ROOT, input=envelope,
+                                     capture_output=True, timeout=15)
+            self.assertEqual(missing.returncode, 2, missing.stderr)
+            self.assertEqual(missing.stdout, b'')
+            command += ['--queue', str(right)]
+            for fmt, expected_bytes in outputs.items():
+                actual = subprocess.run(command + ['--format', fmt], cwd=ROOT,
+                                        input=envelope, capture_output=True, timeout=15)
+                self.assertEqual(actual.returncode, 0, actual.stderr)
+                self.assertEqual(actual.stdout, expected_bytes)
+            left.unlink()
+            failed = subprocess.run(command, cwd=ROOT, input=envelope,
+                                    capture_output=True, timeout=15)
+            self.assertEqual(failed.returncode, 1, failed.stderr)
+            self.assertEqual(failed.stdout, b'')
+
+    def test_cli_queue_documents_are_decoded_once_and_projected_before_render(self):
+        from scripts import queue_summary
+
+        counts = dict.fromkeys(queue_summary.STATES, 0)
+        counts['queued'] = 1
+        snapshot = {'schema_version': 1, 'format_valid': True,
+                    'jobs': [{'id': 1, 'key': 'private-job', 'adapter_id': 'private-adapter',
+                              'state': 'queued', 'attempts': 0}],
+                    'counts': counts, 'execution_authorized': False, 'review_verified': False}
+        envelope, raw = encode(fixture()), encode(snapshot)
+        expected = metadata_report.parse_report(envelope, queue_payload=raw,
+                                               previous_queue_payload=raw)
+        events = []
+        decode = metadata_report.decode_snapshot
+        render = metadata_report._encode_report
+
+        def read(path, limit):
+            events.append(('read', path.name))
+            return envelope if path.name == 'input' else raw
+
+        def decode_once(payload):
+            events.append(('decode', len(payload)))
+            return decode(payload)
+
+        def encode_model(model, fmt):
+            events.append(('encode', fmt))
+            self.assertNotIn('jobs', model)
+            self.assertNotIn(b'private-job', encode(model))
+            return render(model, fmt)
+
+        with patch.object(sys, 'argv', ['metadata_report', '--input', 'input',
+                                        '--queue', 'current', '--previous-queue', 'previous']):
+            with patch.object(metadata_report, 'read_regular_file', side_effect=read):
+                with patch.object(metadata_report, 'decode_snapshot', side_effect=decode_once):
+                    with patch.object(metadata_report, '_encode_report', side_effect=encode_model):
+                        with patch.object(metadata_report, 'write_output', return_value=0) as write:
+                            self.assertEqual(metadata_report.main(), 0)
+                            write.assert_called_once_with(expected)
+        self.assertEqual(events, [('read', 'input'), ('read', 'current'), ('decode', len(raw)),
+                                  ('read', 'previous'), ('decode', len(raw)), ('encode', 'json')])
+
+    def test_cli_queue_decode_errors_preserve_transport_precedence(self):
+        from scripts import queue_summary
+
+        raw = encode({'schema_version': 1, 'format_valid': True, 'jobs': [],
+                      'counts': dict.fromkeys(queue_summary.STATES, 0),
+                      'execution_authorized': False, 'review_verified': False})
+        envelope = encode(fixture())
+        with tempfile.TemporaryDirectory() as directory:
+            current, previous, exchange = (Path(directory) / name for name in
+                                           ('current', 'previous', 'exchange'))
+            current.write_bytes(b'null')
+            command = [sys.executable, '-m', 'scripts.metadata_report',
+                       '--queue', str(current), '--previous-queue', str(previous)]
+            def invoke(extra=()):
+                return subprocess.run(command + list(extra), cwd=ROOT, input=envelope,
+                                      capture_output=True, timeout=15)
+
+            for current_payload in (b'null', b'\xff', b'{"a":1,"a":2}'):
+                current.write_bytes(current_payload)
+                previous.unlink(missing_ok=True)
+                result = invoke()
+                self.assertEqual(result.returncode, 1, result.stderr)
+                self.assertEqual(result.stdout, b'')
+                previous.write_bytes(raw)
+                result = invoke()
+                self.assertEqual(result.returncode, 2, result.stderr)
+                self.assertEqual(result.stdout, b'')
+                result = invoke(('--exchange-summary', str(exchange)))
+                self.assertEqual(result.returncode, 1, result.stderr)
+                self.assertEqual(result.stdout, b'')
+            current.write_bytes(b' ' * (queue_summary.MAX_QUEUE_INPUT + 1))
+            previous.unlink()
+            result = invoke()
+            self.assertEqual(result.returncode, 2, result.stderr)
+            self.assertEqual(result.stdout, b'')
+
+    def test_queue_snapshot_transport_limits_and_invalid_inputs(self):
+        from scripts import queue_summary
+
+        envelope = encode(fixture())
+        empty = encode({'schema_version': 1, 'format_valid': True, 'jobs': [],
+                        'counts': dict.fromkeys(queue_summary.STATES, 0),
+                        'execution_authorized': False, 'review_verified': False})
+        padded = empty + b' ' * (queue_summary.MAX_QUEUE_INPUT - len(empty))
+        self.assertEqual(metadata_report.parse_report(envelope, queue_payload=padded),
+                         metadata_report.parse_report(envelope, queue_payload=empty))
+        for invalid in (b'null', b'{}', b'{"a":1,"a":2}', b'\xff', padded + b' '):
+            for fmt in ('json', 'html', 'zip'):
+                with self.subTest(fmt=fmt, length=len(invalid)), self.assertRaises(ValueError):
+                    metadata_report.parse_report(envelope, output_format=fmt,
+                                                 queue_payload=invalid)
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / 'fila privada.json'
+            command = [sys.executable, '-m', 'scripts.metadata_report',
+                       '--queue', str(path)]
+            path.write_bytes(empty)
+            for fmt in ('json', 'html', 'zip'):
+                actual = subprocess.run(command + ['--format', fmt], cwd=ROOT,
+                                        input=envelope, capture_output=True, timeout=15)
+                self.assertEqual(actual.returncode, 0, actual.stderr)
+                self.assertEqual(actual.stdout, metadata_report.parse_report(
+                    envelope, output_format=fmt, queue_payload=empty))
+                self.assertEqual(actual.stderr, b'')
+            for invalid, code in ((b'null', 2), (padded + b' ', 2), (None, 1)):
+                if invalid is None:
+                    path.unlink()
+                else:
+                    path.write_bytes(invalid)
+                actual = subprocess.run(command + ['--format', 'zip'], cwd=ROOT,
+                                        input=envelope, capture_output=True, timeout=15)
+                self.assertEqual(actual.returncode, code, actual.stderr)
+                self.assertEqual(actual.stdout, b'')
+                self.assertNotIn(str(path).encode('utf-8'), actual.stderr)
+
+    def test_queue_and_adapter_and_split_inventory_compose_without_changing_contracts(self):
+        from scripts import queue_summary
+
+        data = fixture()
+        raw = encode(data)
+        inventory = encode(data.pop('inventory'))
+        pair = encode(data)
+        adapter = (FIXTURES / 'adapter-describe-v1.json').read_bytes()
+        queue = encode({'schema_version': 1, 'format_valid': True, 'jobs': [],
+                        'counts': dict.fromkeys(queue_summary.STATES, 0),
+                        'execution_authorized': False, 'review_verified': False})
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            files = {'input': pair, 'inventory': inventory, 'adapter': adapter, 'queue': queue}
+            command = [sys.executable, '-m', 'scripts.metadata_report']
+            for name, payload in files.items():
+                path = root / (name + '.json')
+                path.write_bytes(payload)
+                command += ['--' + name, str(path)]
+            for fmt in ('json', 'html', 'zip'):
+                expected = metadata_report.parse_report(
+                    raw, output_format=fmt, adapter_payload=adapter, queue_payload=queue)
+                result = subprocess.run(command + ['--format', fmt], cwd=ROOT,
+                                        input=b'ignored', capture_output=True, timeout=15)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual(result.stdout, expected)
+                self.assertEqual(result.stderr, b'')
+            # Excesso conclusivo no envelope antigo precede o acesso à fila opcional.
+            (root / 'queue.json').unlink()
+            (root / 'adapter.json').write_bytes(b' ' * metadata_report.MAX_INPUT)
+            rejected = subprocess.run(command, cwd=ROOT, input=b'ignored',
+                                      capture_output=True, timeout=15)
+            self.assertEqual(rejected.returncode, 2, rejected.stderr)
+            self.assertEqual(rejected.stdout, b'')
 
     def test_cross_contract_comparison_ignores_order_but_not_digests(self):
         data = fixture()

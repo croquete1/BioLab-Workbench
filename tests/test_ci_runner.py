@@ -1,0 +1,737 @@
+"""Provas da descoberta e dos códigos de saída do runner CI."""
+from io import BytesIO, RawIOBase, StringIO, TextIOWrapper
+import importlib
+import os
+from pathlib import Path
+import tempfile
+import sys
+import unittest
+from unittest.mock import patch
+
+from scripts import run_ci_tests as ci
+
+
+def fixture(*, skip=False, fail=False):
+    class Fixture(unittest.TestCase):
+        def test_ok(self):
+            if fail:
+                self.fail('fixture')
+
+        def test_optional(self):
+            if skip:
+                self.skipTest('fixture opcional')
+
+    return Fixture
+
+
+def execute(suite, allowed=None, **options):
+    stream = StringIO()
+    code = ci.run_suite(suite, allowed_skips=allowed or {}, stream=stream, **options)
+    return code, stream.getvalue()
+
+
+class CIRunnerTests(unittest.TestCase):
+    def test_success_and_diagnostics(self):
+        suite = unittest.TestLoader().loadTestsFromTestCase(fixture())
+        code, output = execute(suite)
+        self.assertEqual(code, 0)
+        self.assertIn('descobertos=2; registados=2; ignorados=0', output)
+        self.assertIn('Slowest test durations', output)
+
+    def test_skip_requires_exact_identity_and_reason(self):
+        cls = fixture(skip=True)
+        identifier = cls('test_optional').id()
+        for allowed, expected in (({}, 1), ({identifier: 'outra razão'}, 1),
+                                  ({identifier: 'fixture opcional'}, 0)):
+            with self.subTest(allowed=allowed):
+                suite = unittest.TestLoader().loadTestsFromTestCase(cls)
+                code, output = execute(suite, allowed)
+                self.assertEqual(code, expected)
+                self.assertIn('ignorados=1', output)
+                if expected:
+                    self.assertIn('skip não autorizado:', output)
+
+    def test_empty_all_skipped_and_failed_suites(self):
+        self.assertEqual(execute(unittest.TestSuite())[0], 5)
+        cls = fixture(skip=True)
+        skipped = cls('test_optional')
+        self.assertEqual(execute(unittest.TestSuite([skipped]),
+                                 {skipped.id(): 'fixture opcional'})[0], 1)
+        failed = unittest.TestLoader().loadTestsFromTestCase(fixture(fail=True))
+        self.assertEqual(execute(failed)[0], 1)
+
+    def test_class_skip_cannot_hide_discovered_tests(self):
+        class Fixture(unittest.TestCase):
+            @classmethod
+            def setUpClass(cls):
+                raise unittest.SkipTest('classe indisponível')
+
+            def test_one(self):
+                pass
+
+            def test_two(self):
+                pass
+
+        suite = unittest.TestLoader().loadTestsFromTestCase(Fixture)
+        code, output = execute(suite)
+        self.assertEqual(code, 1)
+        self.assertIn('descobertos=2; registados=0', output)
+
+    def test_expected_failure_is_not_a_pass(self):
+        class Fixture(unittest.TestCase):
+            @unittest.expectedFailure
+            def test_expected(self):
+                self.fail('fixture')
+
+        code, output = execute(unittest.TestLoader().loadTestsFromTestCase(Fixture))
+        self.assertEqual(code, 1)
+        self.assertIn('falhas esperadas=1', output)
+
+    def test_fixed_patterns_and_integration_without_skips(self):
+        self.assertEqual(ci.PATTERNS, {
+            'unit': 'test*.py', 'browser': 'e2e_demo_browser.py',
+            'keyboard': 'e2e_keyboard.py', 'metadata': 'e2e_metadata.py'})
+        for platform in ('linux', 'win32'):
+            for name, pattern in ci.PATTERNS.items():
+                with (self.subTest(platform=platform, suite=name),
+                      patch.object(ci.sys, 'platform', platform),
+                      patch.dict(os.environ, {'GITHUB_STEP_SUMMARY': ''}),
+                      patch.object(ci.unittest, 'TestLoader') as loader,
+                      patch.object(ci, 'run_suite', return_value=7) as run):
+                    self.assertEqual(ci.main([name]), 7)
+                    loader.return_value.discover.assert_called_once_with(
+                        str(ci.ROOT / 'tests'), pattern=pattern)
+                    run.assert_called_once_with(loader.return_value.discover.return_value,
+                        allowed_skips=ci.PLATFORM_SKIPS[platform] if name == 'unit' else {},
+                        stream=sys.stderr, minimum=ci.MIN_TESTS[name],
+                        suite_name=name, summary=None,
+                        module_minimums=ci.MIN_MODULE_TESTS[name],
+                        required_ids=ci.REQUIRED_TESTS[name], discovery_errors=())
+
+    def test_real_discovery_error_prevents_any_test_execution(self):
+        # Exercitar TestLoader real, não um _FailedTest fabricado ou uma
+        # redução artificial do piso. As importações já ocorreram.
+        good = 'test_biolab_discovery_good_fixture'
+        bad = 'test_biolab_discovery_bad_fixture'
+        identifier = good + '.Fixture.test_effect'
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            marker = root / 'marker'
+            summary = root / 'summary.md'
+            (root / (good + '.py')).write_text(
+                "import unittest\nfrom pathlib import Path\n"
+                "class Fixture(unittest.TestCase):\n"
+                "    def test_effect(self):\n"
+                f"        Path({str(marker)!r}).touch()\n", encoding='utf-8')
+            broken = root / (bad + '.py')
+            broken.write_text("raise RuntimeError('fixture import failure')\n", encoding='utf-8')
+            with patch.object(sys, 'path', list(sys.path)):
+                try:
+                    loader = unittest.TestLoader()
+                    discovered = loader.discover(str(root))
+                    self.assertEqual(discovered.countTestCases(), 2)
+                    self.assertEqual(len(loader.errors), 1)
+                    code, output = execute(discovered, minimum=1, summary=summary,
+                                           required_ids=frozenset({identifier}),
+                                           module_minimums={good: 1},
+                                           discovery_errors=tuple(loader.errors))
+                    self.assertEqual(code, 1)
+                    self.assertIn('CI: erros de descoberta: 1.', output)
+                    self.assertIn(bad, output)
+                    self.assertIn('fixture import failure', output)
+                    self.assertNotIn('Ran 2 tests', output)
+                    self.assertFalse(marker.exists())
+                    self.assertIn('| FAIL | 2 | 0 | 0 | 0 | 0 |',
+                                  summary.read_text(encoding='utf-8'))
+                    self.assertNotIn('fixture import failure',
+                                     summary.read_text(encoding='utf-8'))
+
+                    # Conservar os diagnósticos de cobertura mesmo quando a
+                    # descoberta já falhou.
+                    code, output = execute(discovered, minimum=3,
+                                           required_ids=frozenset({'missing.Fixture.test_required'}),
+                                           module_minimums={'missing': 1},
+                                           discovery_errors=tuple(loader.errors))
+                    self.assertEqual(code, 1)
+                    self.assertIn('CI: erros de descoberta: 1.', output)
+                    self.assertIn('cobertura abaixo do piso (3)', output)
+                    self.assertIn('módulo missing abaixo do piso (0/1)', output)
+                    self.assertIn('identidade obrigatória ausente: missing.Fixture.test_required', output)
+                    self.assertFalse(marker.exists())
+
+                    broken.unlink()
+                    loader = unittest.TestLoader()
+                    discovered = loader.discover(str(root))
+                    self.assertEqual(loader.errors, [])
+                    self.assertEqual(execute(discovered, minimum=1,
+                                             required_ids=frozenset({identifier}),
+                                             discovery_errors=tuple(loader.errors))[0], 0)
+                    self.assertTrue(marker.exists())
+                finally:
+                    sys.modules.pop(good, None)
+                    sys.modules.pop(bad, None)
+        self.assertEqual(execute(unittest.TestSuite(), discovery_errors=('fixture',))[0], 1)
+        self.assertEqual(execute(unittest.TestSuite())[0], 5)
+
+        # Colisão real de módulo: discover lança ImportError fora de
+        # loader.errors. Exercitar a entrada pública e o resumo efetivo.
+        name = 'test_biolab_discovery_shadow_fixture'
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            original = root / 'original'
+            target = root / 'tests'
+            original.mkdir()
+            target.mkdir()
+            marker = root / 'shadow-marker'
+            summary = root / 'summary.md'
+            source = ("import unittest\nfrom pathlib import Path\n"
+                      "class Fixture(unittest.TestCase):\n"
+                      "    def test_effect(self):\n"
+                      f"        Path({str(marker)!r}).touch()\n")
+            for folder in (original, target):
+                (folder / (name + '.py')).write_text(source, encoding='utf-8')
+            with patch.object(sys, 'path', [str(original), *sys.path]):
+                try:
+                    importlib.import_module(name)
+                    loader = unittest.TestLoader()
+                    with self.assertRaises(ImportError):
+                        loader.discover(str(target))
+                    self.assertEqual(loader.errors, [])
+                    stream = StringIO()
+                    with (patch.object(ci, 'ROOT', root),
+                          patch.object(ci.sys, 'stderr', stream),
+                          patch.dict(os.environ, {'GITHUB_STEP_SUMMARY': str(summary)})):
+                        self.assertEqual(ci.main(['unit']), 1)
+                    self.assertIn('CI: erros de descoberta: 1.', stream.getvalue())
+                    self.assertIn('ImportError', stream.getvalue())
+                    self.assertIn(name, stream.getvalue())
+                    self.assertIn('nenhuma suite utilizável', stream.getvalue())
+                    self.assertFalse(marker.exists())
+                    self.assertIn('| FAIL | 0 | 0 | 0 | 0 | 0 |',
+                                  summary.read_text(encoding='utf-8'))
+                    self.assertNotIn(name, summary.read_text(encoding='utf-8'))
+                finally:
+                    sys.modules.pop(name, None)
+
+        # Conservar os erros acumulados quando a descoberta aborta;
+        # não absorver interrupções nem exceções de programação arbitrárias.
+        for exception in (ImportError('fixture'), OSError('fixture'), ValueError('fixture')):
+            with (self.subTest(exception=type(exception).__name__),
+                  patch.object(ci.unittest, 'TestLoader') as mocked,
+                  patch.object(ci, 'run_suite', return_value=1) as run):
+                mocked.return_value.errors = ['erro anterior']
+                mocked.return_value.discover.side_effect = exception
+                self.assertEqual(ci.main(['unit']), 1)
+                suite = run.call_args.args[0]
+                self.assertEqual(suite.countTestCases(), 0)
+                errors = run.call_args.kwargs['discovery_errors']
+                self.assertEqual(len(errors), 2)
+                self.assertEqual(errors[0], 'erro anterior')
+                self.assertIn(type(exception).__name__, errors[1])
+        for exception in (KeyboardInterrupt(), SystemExit(7), RuntimeError('fixture')):
+            with (self.subTest(exception=type(exception).__name__),
+                  patch.object(ci.unittest, 'TestLoader') as mocked,
+                  patch.object(ci, 'run_suite') as run):
+                mocked.return_value.discover.side_effect = exception
+                with self.assertRaises(type(exception)):
+                    ci.main(['unit'])
+                run.assert_not_called()
+
+    def test_duplicate_discovery_rejected_before_execution(self):
+        cls = fixture()
+        suite = unittest.TestSuite([cls('test_ok'), cls('test_ok')])
+        code, output = execute(suite)
+        self.assertEqual(code, 1)
+        self.assertIn('identidades descobertas repetidas', output)
+        self.assertNotIn('Ran 2 tests', output)
+
+    def test_equal_counts_cannot_replace_a_discovered_test(self):
+        cls = fixture()
+
+        class ReplacedSuite(unittest.TestSuite):
+            def run(self, result, debug=False):
+                cls('test_ok').run(result)
+                cls('test_ok').run(result)
+                return result
+
+        suite = ReplacedSuite([cls('test_ok'), cls('test_optional')])
+        code, output = execute(suite)
+        self.assertEqual(code, 1)
+        self.assertIn('descobertos=2; registados=2', output)
+        self.assertIn('identidades iniciadas/concluídas diferem', output)
+
+    def test_start_without_stop_rejected(self):
+        cls = fixture()
+
+        class IncompleteSuite(unittest.TestSuite):
+            def run(self, result, debug=False):
+                result.startTest(cls('test_ok'))
+                result.addSuccess(cls('test_ok'))
+                return result
+
+        code, output = execute(IncompleteSuite([cls('test_ok')]))
+        self.assertEqual(code, 1)
+        self.assertIn('identidades iniciadas/concluídas diferem', output)
+
+    def test_coverage_floor_and_growth(self):
+        self.assertEqual(ci.MIN_TESTS,
+                         {'unit': 656, 'browser': 13, 'keyboard': 29, 'metadata': 15})
+        calls = []
+
+        class Fixture(unittest.TestCase):
+            def test_one(self):
+                calls.append('one')
+
+            def test_two(self):
+                calls.append('two')
+
+        for minimum, expected in ((1, 0), (2, 0), (3, 1)):
+            with self.subTest(minimum=minimum), tempfile.TemporaryDirectory() as directory:
+                calls.clear()
+                suite = unittest.TestLoader().loadTestsFromTestCase(Fixture)
+                summary = Path(directory) / 'summary.md'
+                code, output = execute(suite, minimum=minimum, summary=summary)
+                self.assertEqual(code, expected)
+                if expected:
+                    self.assertIn('cobertura abaixo do piso (3)', output)
+                    self.assertNotIn('Ran 2 tests', output)
+                    self.assertIn('| FAIL | 2 | 0 | 0 | 0 | 0 |',
+                                  summary.read_text(encoding='utf-8'))
+                    self.assertEqual(calls, [])
+                else:
+                    self.assertEqual(calls, ['one', 'two'])
+                    self.assertIn('| PASS | 2 | 2 | 0 | 0 | 0 |',
+                                  summary.read_text(encoding='utf-8'))
+
+    def test_summary_append_and_failure(self):
+        with tempfile.TemporaryDirectory() as directory:
+            summary = Path(directory) / 'summary.md'
+            summary.write_text('anterior\n', encoding='utf-8')
+            suite = unittest.TestLoader().loadTestsFromTestCase(fixture())
+            self.assertEqual(execute(suite, summary=summary, suite_name='browser')[0], 0)
+            self.assertEqual(execute(unittest.TestSuite(), summary=summary,
+                                     suite_name='keyboard')[0], 5)
+            data = summary.read_text(encoding='utf-8')
+            self.assertTrue(data.startswith('anterior\n'))
+            self.assertIn('### CI Python — browser', data)
+            self.assertIn('| PASS | 2 | 2 | 0 | 0 | 0 |', data)
+            self.assertIn('### CI Python — keyboard', data)
+            self.assertIn('| FAIL | 0 | 0 | 0 | 0 | 0 |', data)
+            self.assertNotIn('test_ok', data)
+            suite = unittest.TestLoader().loadTestsFromTestCase(fixture())
+            code, output = execute(suite, summary=Path(directory))
+            self.assertEqual(code, 1)
+            self.assertIn('falha ao publicar resumo', output)
+
+    def test_main_uses_summary_path_only_when_provided(self):
+        with (patch.dict(os.environ, {'GITHUB_STEP_SUMMARY': 'summary.md'}),
+              patch.object(ci.sys, 'platform', 'linux'),
+              patch.object(ci.unittest, 'TestLoader'),
+              patch.object(ci, 'run_suite', return_value=0) as run):
+            self.assertEqual(ci.main(['metadata']), 0)
+            self.assertEqual(run.call_args.kwargs['summary'], Path('summary.md'))
+            self.assertEqual(run.call_args.kwargs['minimum'], 15)
+            self.assertEqual(run.call_args.kwargs['suite_name'], 'metadata')
+
+    def test_missing_terminal_result_is_not_success(self):
+        class Fixture(unittest.TestCase):
+            def run(self, result=None):
+                result.startTest(self)
+                result.stopTest(self)
+                return result
+
+            def test_one(self):
+                pass
+
+        code, output = execute(unittest.TestSuite([Fixture('test_one')]))
+        self.assertEqual(code, 1)
+        self.assertIn('resultados terminais diferem da descoberta', output)
+
+    def test_duplicate_success_is_not_success(self):
+        class Fixture(unittest.TestCase):
+            def run(self, result=None):
+                result.startTest(self)
+                result.addSuccess(self)
+                result.addSuccess(self)
+                result.stopTest(self)
+                return result
+
+            def test_one(self):
+                pass
+
+        code, output = execute(unittest.TestSuite([Fixture('test_one')]))
+        self.assertEqual(code, 1)
+        self.assertIn('resultados terminais diferem da descoberta', output)
+
+    def test_success_for_wrong_identity_is_not_success(self):
+        class Fixture(unittest.TestCase):
+            def run(self, result=None):
+                result.startTest(self)
+                result.addSuccess(Fixture('test_two'))
+                result.stopTest(self)
+                return result
+
+            def test_one(self):
+                pass
+
+            def test_two(self):
+                pass
+
+        code, output = execute(unittest.TestSuite([Fixture('test_one')]))
+        self.assertEqual(code, 1)
+        self.assertIn('resultados terminais diferem da descoberta', output)
+
+    def test_success_and_authorized_skip_for_same_identity_rejected(self):
+        class Fixture(unittest.TestCase):
+            def run(self, result=None):
+                result.startTest(self)
+                result.addSuccess(self)
+                if self._testMethodName == 'test_one':
+                    result.addSkip(self, 'fixture opcional')
+                result.stopTest(self)
+                return result
+
+            def test_one(self):
+                pass
+
+            def test_two(self):
+                pass
+
+        allowed = {Fixture('test_one').id(): 'fixture opcional'}
+        suite = unittest.TestLoader().loadTestsFromTestCase(Fixture)
+        code, output = execute(suite, allowed)
+        self.assertEqual(code, 1)
+        self.assertIn('resultados terminais diferem da descoberta', output)
+
+    def test_successful_subtests_have_one_parent_result(self):
+        class Fixture(unittest.TestCase):
+            def test_one(self):
+                for value in (1, 2, 3):
+                    with self.subTest(value=value):
+                        self.assertGreater(value, 0)
+
+        code, output = execute(unittest.TestLoader().loadTestsFromTestCase(Fixture))
+        self.assertEqual(code, 0)
+        self.assertNotIn('resultados terminais diferem', output)
+
+    def test_normal_error_and_failed_subtest_remain_failures(self):
+        class Fixture(unittest.TestCase):
+            def test_error(self):
+                raise RuntimeError('fixture')
+
+            def test_subtest(self):
+                with self.subTest(value=0):
+                    self.fail('fixture')
+
+        for name in ('test_error', 'test_subtest'):
+            with self.subTest(name=name):
+                code, output = execute(unittest.TestSuite([Fixture(name)]))
+                self.assertEqual(code, 1)
+                self.assertNotIn('resultados terminais diferem', output)
+
+    def test_swapped_successes_are_rejected_even_with_equal_totals(self):
+        class Fixture(unittest.TestCase):
+            def run(self, result=None):
+                result.startTest(self)
+                other = 'test_two' if self._testMethodName == 'test_one' else 'test_one'
+                result.addSuccess(Fixture(other))
+                result.stopTest(self)
+                return result
+
+            def test_one(self):
+                pass
+
+            def test_two(self):
+                pass
+
+        code, output = execute(unittest.TestLoader().loadTestsFromTestCase(Fixture))
+        self.assertEqual(code, 1)
+        self.assertIn('resultados terminais diferem da descoberta', output)
+
+    def test_success_after_stop_is_rejected(self):
+        class Fixture(unittest.TestCase):
+            def run(self, result=None):
+                result.startTest(self)
+                result.stopTest(self)
+                result.addSuccess(self)
+                return result
+
+            def test_one(self):
+                pass
+
+        code, output = execute(unittest.TestSuite([Fixture('test_one')]))
+        self.assertEqual(code, 1)
+        self.assertIn('resultados terminais diferem da descoberta', output)
+
+    def test_module_floors_match_observed_suites(self):
+        self.assertEqual(set(ci.MIN_MODULE_TESTS), set(ci.PATTERNS))
+        self.assertEqual(len(ci.MIN_MODULE_TESTS['unit']), 59)
+        self.assertEqual(ci.MIN_MODULE_TESTS['unit']['test_ci_runner'], 31)
+        for name, modules in ci.MIN_MODULE_TESTS.items():
+            self.assertEqual(sum(modules.values()), ci.MIN_TESTS[name])
+            self.assertTrue(all(type(n) is int and n > 0 for n in modules.values()))
+
+    def test_missing_module_cannot_be_compensated_by_new_tests(self):
+        calls = []
+
+        class Fixture(unittest.TestCase):
+            def id(self):
+                return 'test_other.Fixture.' + self._testMethodName
+
+            def test_one(self):
+                calls.append(1)
+
+            def test_two(self):
+                calls.append(2)
+
+        suite = unittest.TestLoader().loadTestsFromTestCase(Fixture)
+        with tempfile.TemporaryDirectory() as directory:
+            summary = Path(directory) / 'summary.md'
+            code, output = execute(suite, minimum=3, summary=summary,
+                                   module_minimums={'test_missing': 1, 'test_other': 1},
+                                   required_ids=frozenset({'test_missing.Fixture.test_required'}))
+            self.assertEqual(code, 1)
+            self.assertIn('cobertura abaixo do piso (3)', output)
+            self.assertIn('módulo test_missing abaixo do piso (0/1)', output)
+            self.assertIn('identidade obrigatória ausente: test_missing.Fixture.test_required', output)
+            self.assertNotIn('Ran 2 tests', output)
+            self.assertIn('| FAIL | 2 | 0 | 0 | 0 | 0 |', summary.read_text(encoding='utf-8'))
+        self.assertEqual(calls, [])
+
+    def test_partial_module_reduction_is_rejected_before_execution(self):
+        class Fixture(unittest.TestCase):
+            def id(self):
+                module = 'test_old' if self._testMethodName == 'test_one' else 'test_new'
+                return module + '.Fixture.' + self._testMethodName
+
+            def test_one(self):
+                self.fail('não executar')
+
+            def test_two(self):
+                self.fail('não executar')
+
+        suite = unittest.TestLoader().loadTestsFromTestCase(Fixture)
+        code, output = execute(suite, minimum=2, module_minimums={'test_old': 2})
+        self.assertEqual(code, 1)
+        self.assertIn('módulo test_old abaixo do piso (1/2)', output)
+        self.assertNotIn('não executar', output)
+
+    def test_module_growth_and_new_modules_are_accepted(self):
+        class Fixture(unittest.TestCase):
+            def id(self):
+                module = 'test_new' if self._testMethodName == 'test_three' else 'test_old'
+                return module + '.Fixture.' + self._testMethodName
+
+            def test_one(self):
+                pass
+
+            def test_two(self):
+                pass
+
+            def test_three(self):
+                pass
+
+        suite = unittest.TestLoader().loadTestsFromTestCase(Fixture)
+        code, output = execute(suite, minimum=1, module_minimums={'test_old': 1})
+        self.assertEqual(code, 0)
+        self.assertIn('descobertos=3; registados=3', output)
+
+    def test_required_id_baseline_preserves_module_floors_and_skips(self):
+        from collections import Counter
+        self.assertEqual(set(ci.REQUIRED_TESTS), set(ci.PATTERNS))
+        self.assertEqual({name: len(ids) for name, ids in ci.REQUIRED_TESTS.items()},
+                         {'unit': 656, 'browser': 13, 'keyboard': 29, 'metadata': 15})
+        for name, identifiers in ci.REQUIRED_TESTS.items():
+            self.assertIsInstance(identifiers, frozenset)
+            counts = Counter(identifier.partition('.')[0] for identifier in identifiers)
+            for module, minimum in ci.MIN_MODULE_TESTS[name].items():
+                self.assertGreaterEqual(counts[module], minimum)
+        for skips in ci.PLATFORM_SKIPS.values():
+            self.assertTrue(skips.keys() <= ci.REQUIRED_TESTS['unit'])
+
+    def test_replacing_one_test_in_same_module_is_rejected_before_execution(self):
+        calls = []
+
+        class Fixture(unittest.TestCase):
+            def test_original(self):
+                calls.append('original')
+
+            def test_replacement(self):
+                calls.append('replacement')
+
+        original = Fixture('test_original').id()
+        replacement = Fixture('test_replacement')
+        with tempfile.TemporaryDirectory() as directory:
+            summary = Path(directory) / 'summary.md'
+            code, output = execute(unittest.TestSuite([replacement]), minimum=1,
+                                   module_minimums={original.partition('.')[0]: 1},
+                                   required_ids=frozenset({original}), summary=summary)
+            self.assertEqual(code, 1)
+            self.assertIn(f'identidade obrigatória ausente: {original}', output)
+            self.assertIn('| FAIL | 1 | 0 | 0 | 0 | 0 |', summary.read_text(encoding='utf-8'))
+        self.assertEqual(calls, [])
+
+    def test_required_ids_allow_growth_and_authorized_skip(self):
+        cls = fixture(skip=True)
+        optional = cls('test_optional').id()
+        suite = unittest.TestLoader().loadTestsFromTestCase(cls)
+        code, output = execute(suite, {optional: 'fixture opcional'},
+                               required_ids=frozenset({optional}))
+        self.assertEqual(code, 0)
+        self.assertIn('descobertos=2; registados=2; ignorados=1', output)
+
+    def test_missing_id_diagnostics_are_deterministic(self):
+        cls = fixture()
+        code, output = execute(unittest.TestSuite([cls('test_ok')]),
+                               required_ids=frozenset({'z.missing', 'a.missing'}))
+        self.assertEqual(code, 1)
+        self.assertLess(output.index('a.missing'), output.index('z.missing'))
+        self.assertNotIn('Ran 1 test', output)
+
+    def test_growth_diagnostics_do_not_reject_new_tests(self):
+        cls = fixture()
+        suite = unittest.TestSuite([cls('test_ok'), cls('test_optional')])
+        code, output = execute(suite, required_ids=frozenset())
+        self.assertEqual(code, 0)
+        prefix = 'CI: identidade nova (não consta da referência): '
+        self.assertLess(output.index(prefix + cls('test_ok').id()),
+                        output.index(prefix + cls('test_optional').id()))
+        suite = unittest.TestLoader().loadTestsFromTestCase(cls)
+        code, output = execute(suite, required_ids=frozenset({cls('test_ok').id()}))
+        self.assertEqual(code, 0)
+        self.assertNotIn(prefix + cls('test_ok').id(), output)
+        self.assertIn(prefix + cls('test_optional').id(), output)
+
+    def test_summary_short_write_and_flush_are_failures(self):
+        for failure in ('short', 'flush'):
+            with self.subTest(failure=failure), patch.object(Path, 'open') as opened:
+                destination = opened.return_value.__enter__.return_value
+                destination.write.side_effect = lambda text: len(text) - (failure == 'short')
+                if failure == 'flush':
+                    destination.flush.side_effect = OSError('fixture')
+                suite = unittest.TestLoader().loadTestsFromTestCase(fixture())
+                code, output = execute(suite, summary=Path('summary.md'))
+                self.assertEqual(code, 1)
+                self.assertIn('falha ao publicar resumo', output)
+                opened.assert_called_once_with('ab', buffering=0)
+                destination.write.assert_called_once()
+                self.assertIsInstance(destination.write.call_args.args[0], bytes)
+                self.assertTrue(destination.write.call_args.args[0].startswith('### CI Python — unit\n'.encode('utf-8')))
+                if failure == 'short':
+                    destination.flush.assert_not_called()
+                else:
+                    destination.flush.assert_called_once_with()
+
+        # O resumo só pode anunciar PASS quando o log também foi publicado.
+        # Simular uma falha inicial e outra na escrita/flush da linha final,
+        # sem interferir nos resultados de unittest nem repetir o transporte.
+        class Sink(StringIO):
+            def __init__(self, failure):
+                super().__init__()
+                self.failure = failure
+                self.final_line = False
+                self.failures = 0
+
+            def write(self, text):
+                if self.failures:
+                    raise AssertionError('transporte repetido após falha')
+                if text.startswith('CI: descobertos='):
+                    self.final_line = True
+                if ((self.failure == 'initial' and not self.final_line)
+                        or (self.failure == 'short' and self.final_line)):
+                    self.failures += 1
+                    return len(text) - 1
+                return super().write(text)
+
+            def flush(self):
+                if self.failures:
+                    raise AssertionError('flush repetido após falha')
+                if self.failure == 'flush' and self.final_line:
+                    self.failures += 1
+                    raise OSError('fixture')
+                return super().flush()
+
+        for failure in ('initial', 'short', 'flush', 'missing', 'none'):
+            with self.subTest(log_failure=failure), tempfile.TemporaryDirectory() as directory:
+                summary = Path(directory) / 'summary.md'
+                calls = []
+
+                class Probe(unittest.TestCase):
+                    def test_one(self):
+                        calls.append('executado')
+
+                suite = unittest.TestSuite([Probe('test_one')])
+                sink = None if failure == 'missing' else Sink(failure)
+                code = ci.run_suite(suite, allowed_skips={}, stream=sink, summary=summary)
+                self.assertEqual(code, 0 if failure == 'none' else 1)
+                registered = 0 if failure == 'missing' else 1
+                self.assertEqual(len(calls), registered)
+                status = 'PASS' if failure == 'none' else 'FAIL'
+                self.assertIn(f'| {status} | 1 | {registered} | 0 | 0 | 0 |',
+                              summary.read_text(encoding='utf-8'))
+                if sink is not None:
+                    self.assertEqual(sink.failures, int(failure != 'none'))
+
+        # Uma falha detetada ainda no diagnóstico de crescimento não
+        # deve iniciar a suite; nem sequer um flush é repetido.
+        sink = Sink('initial')
+        calls = []
+
+        class Growth(unittest.TestCase):
+            def test_one(self):
+                calls.append('executado')
+
+        with tempfile.TemporaryDirectory() as directory:
+            summary = Path(directory) / 'summary.md'
+            self.assertEqual(ci.run_suite(unittest.TestSuite([Growth('test_one')]),
+                                          allowed_skips={}, stream=sink, summary=summary,
+                                          required_ids=frozenset()), 1)
+            self.assertEqual(calls, [])
+            self.assertEqual(sink.failures, 1)
+            self.assertIn('| FAIL | 1 | 0 | 0 | 0 | 0 |',
+                          summary.read_text(encoding='utf-8'))
+
+        # TextIOWrapper em modo write_through pode reportar a contagem
+        # integral de caracteres apesar de uma escrita binária curta.
+        class ShortRaw(RawIOBase):
+            def __init__(self):
+                self.writes = []
+            def writable(self):
+                return True
+            def write(self, payload):
+                self.writes.append(bytes(payload))
+                return len(payload) - 1
+
+        raw = ShortRaw()
+        wrapper = TextIOWrapper(raw, encoding='utf-8', newline='\n', write_through=True)
+        try:
+            self.assertEqual(wrapper.write('ação\n'), len('ação\n'))
+            self.assertEqual(raw.writes, ['ação\n'.encode('utf-8')])
+            raw.writes.clear()
+            with tempfile.TemporaryDirectory() as directory:
+                summary = Path(directory) / 'summary.md'
+                calls.clear()
+                self.assertEqual(ci.run_suite(unittest.TestSuite([Growth('test_one')]),
+                                              allowed_skips={}, stream=wrapper, summary=summary,
+                                              required_ids=frozenset()), 1)
+                self.assertEqual(calls, [])
+                self.assertEqual(len(raw.writes), 1)
+                self.assertIn('| FAIL | 1 | 0 | 0 | 0 | 0 |',
+                              summary.read_text(encoding='utf-8'))
+        finally:
+            wrapper.detach()
+            raw.close()
+
+        # Contagem de bytes, não de caracteres, mesmo quando o wrapper
+        # exterior tem outro encoding. Preservar Unicode e LF.
+        binary = BytesIO()
+        wrapper = TextIOWrapper(binary, encoding='ascii', newline='\r\n', write_through=True)
+        try:
+            log = ci.CheckedLog(wrapper)
+            self.assertEqual(log.write('ação\n'), len('ação\n'))
+            log.flush()
+            self.assertFalse(log.failed)
+            self.assertEqual(binary.getvalue(), 'ação\n'.encode('utf-8'))
+        finally:
+            wrapper.detach()
+            binary.close()

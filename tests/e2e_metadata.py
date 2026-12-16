@@ -62,6 +62,95 @@ class MetadataEndToEndTests(unittest.TestCase):
         self.assertEqual(json.loads(result.stdout), expected)
         self.assertEqual(result.stdout, self.consume(data).stdout)
 
+    def test_real_exchange_summary_composes_with_a2_and_adapter(self):
+        from scripts import package_verify
+
+        packed = run([sys.executable, '-m', 'scripts.exchange_log_pack', '--demo'], b'')
+        self.assertEqual(packed.returncode, 0, packed.stderr)
+        summary = run([str(CORE), 'check-exchange-log', '1'], packed.stdout)
+        self.assertEqual(summary.returncode, 0, summary.stderr)
+        descriptor = (FIXTURES / 'adapter-descriptor-v1.tsv').read_bytes().replace(b'\r\n', b'\n')
+        adapter = run([str(CORE), 'describe-adapter', '1'], descriptor)
+        self.assertEqual(adapter.returncode, 0, adapter.stderr)
+        envelope = json.dumps(self.envelope()).encode('utf-8')
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            log_path, adapter_path = root / 'summary.json', root / 'adapter.json'
+            log_path.write_bytes(summary.stdout)
+            adapter_path.write_bytes(adapter.stdout)
+            command = [sys.executable, '-m', 'scripts.metadata_report',
+                       '--exchange-summary', str(log_path), '--adapter', str(adapter_path)]
+            outputs = {}
+            for fmt in ('json', 'html', 'zip'):
+                result = run(command + ['--format', fmt], envelope)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                outputs[fmt] = result.stdout
+            report = json.loads(outputs['json'])
+            self.assertEqual(report['exchange_summary'], json.loads(summary.stdout))
+            self.assertEqual(report['adapter'], json.loads(adapter.stdout))
+            self.assertIn(b'id="mensagens"', outputs['html'])
+            self.assertNotIn(b'fixture\\x00', outputs['json'])
+            package_verify.verify_package(outputs['zip'], 'metadata')
+            with ZipFile(BytesIO(outputs['zip'])) as package:
+                self.assertEqual(package.read('relatorio.json'), outputs['json'])
+                self.assertEqual(package.read('relatorio.html'), outputs['html'])
+
+    def test_real_exchange_log_producer_and_validator(self):
+        from scripts import exchange_log_pack as ep
+
+        command = [sys.executable, '-m', 'scripts.exchange_log_pack']
+        demo = run(command + ['--demo'], b'')
+        self.assertEqual(demo.returncode, 0, demo.stderr)
+        self.assertEqual(demo.stdout, ep.demo_log())
+        expected = {'schema_version': 1, 'format_valid': True, 'pair_count': 3,
+                    'ok': 2, 'rejected': 1,
+                    'request_payload_bytes': len(b'fixture\x00\xff\n---\n') + len(b'fixture'),
+                    'response_payload_bytes': len(b'fixture\x00\xff\n---\n'),
+                    'transport_verified': False, 'artifact_verified': False,
+                    'execution_authorized': False, 'review_verified': False}
+        self.assertEqual(self.producer('check-exchange-log', demo.stdout), expected)
+        descriptor = (FIXTURES / 'adapter-descriptor-v1.tsv').read_bytes()
+
+        def frames(i, payload):
+            prefix = (f'contract\t1\nrequest_id\t{i}\nadapter_id\tfixture-adapter\n'
+                      'adapter_version\t1.2.3\noperation\tfixture-echo\n').encode('ascii')
+            end = f'payload_bytes\t{len(payload)}\n---\n'.encode('ascii') + payload
+            return prefix + end, prefix + b'status\tok\n' + end
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            path = root / 'descritor.tsv'
+            path.write_bytes(descriptor)
+            args = command + ['--descriptor', str(path)]
+            payload = b'\x00\xff' * 32768
+            pairs = []
+            for i in range(1, ep.MAX_PAIRS + 1):
+                q, r = root / f'q{i}.bin', root / f'r{i}.bin'
+                left, right = frames(i, payload)
+                q.write_bytes(left)
+                r.write_bytes(right)
+                pairs.append((q, r))
+                args += ['--pair', str(q), str(r)]
+            packed = run(args, b'ignored')
+            self.assertEqual(packed.returncode, 0, packed.stderr)
+            self.assertEqual(packed.stderr, b'')
+            maximum = self.producer('check-exchange-log', packed.stdout)
+            self.assertEqual(maximum, dict(expected, pair_count=32, ok=32, rejected=0,
+                                          request_payload_bytes=32 * len(payload),
+                                          response_payload_bytes=32 * len(payload)))
+            # O produtor enquadra bytes; só Rust pode recusar uma resposta trocada.
+            pairs[-1][1].write_bytes(pairs[0][1].read_bytes())
+            packed = run(args, b'')
+            self.assertEqual(packed.returncode, 0, packed.stderr)
+            rejected = run([str(CORE), 'check-exchange-log', '1'], packed.stdout)
+            self.assertEqual(rejected.returncode, 2, rejected.stderr)
+            self.assertEqual(rejected.stdout, b'')
+            # Uma falha tardia do produtor também não publica bytes.
+            pairs[-1][1].unlink()
+            failed = run(args, b'')
+            self.assertEqual(failed.returncode, 1, failed.stderr)
+            self.assertEqual(failed.stdout, b'')
+
     def test_real_adapter_descriptor_feeds_report_without_verdict(self):
         descriptor = (FIXTURES / 'adapter-descriptor-v1.tsv').read_bytes().replace(b'\r\n', b'\n')
         result = run([str(CORE), 'describe-adapter', '1'], descriptor)
@@ -86,6 +175,173 @@ class MetadataEndToEndTests(unittest.TestCase):
                          json.dumps(self.envelope()).encode('utf-8'))
             self.assertEqual(report.returncode, 2)
             self.assertEqual(report.stdout, b'')
+
+    def test_real_maximum_queue_feeds_standalone_summary_and_verified_a2_package(self):
+        from scripts import queue_summary
+
+        # Descrição real Rust de uma fila máxima, sem abrir Queue nem executar tarefas.
+        states = ('queued', 'running', 'succeeded', 'failed', 'cancelled', 'interrupted')
+        start = queue_summary.MAX_JOB_ID - queue_summary.MAX_JOBS + 1
+        lines = ['biolab-queue\t1\n']
+        for i in range(queue_summary.MAX_JOBS):
+            state = states[i % len(states)]
+            attempts = 1000 if state in ('queued', 'interrupted') else 1
+            lines.append(f'{start + i}\tq-{i:062d}\t{"a" * 64}\t{state}\t{attempts}\n')
+        produced = run([str(CORE), 'describe-queue', '1'], ''.join(lines).encode('ascii'))
+        self.assertEqual(produced.returncode, 0, produced.stderr)
+        self.assertEqual(produced.stderr, b'')
+        self.assertGreater(len(produced.stdout), 1024 * 1024)
+        self.assertLessEqual(len(produced.stdout), queue_summary.MAX_QUEUE_INPUT)
+        summary = run([sys.executable, '-m', 'scripts.queue_summary'], produced.stdout)
+        self.assertEqual(summary.returncode, 0, summary.stderr)
+        self.assertEqual(summary.stderr, b'')
+        aggregate = json.loads(summary.stdout)
+        self.assertEqual(aggregate['job_count'], 10_000)
+        self.assertEqual(aggregate['counts'], json.loads(produced.stdout)['counts'])
+        self.assertEqual(aggregate['exhausted_queued'], aggregate['counts']['queued'])
+        self.assertEqual(aggregate['exhausted_interrupted'], aggregate['counts']['interrupted'])
+        self.assertIs(aggregate['fifo_head_exhausted'], True)
+        envelope = json.dumps(self.envelope()).encode('utf-8')
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            path = root / 'fila.json'
+            path.write_bytes(produced.stdout)
+            command = [sys.executable, '-m', 'scripts.metadata_report', '--queue', str(path)]
+            outputs = {}
+            for fmt in ('json', 'html', 'zip'):
+                result = run(command + ['--format', fmt], envelope)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual(result.stderr, b'')
+                self.assertNotIn(b'q-0000000000', result.stdout)
+                outputs[fmt] = result.stdout
+            self.assertEqual(json.loads(outputs['json'])['queue_summary'], aggregate)
+            saved = root / 'relatorio.zip'
+            saved.write_bytes(outputs['zip'])
+            verified = run([sys.executable, '-m', 'scripts.package_verify',
+                            'metadata', str(saved)], b'')
+            self.assertEqual(verified.returncode, 0, verified.stderr)
+            with ZipFile(BytesIO(outputs['zip'])) as archive:
+                self.assertEqual(archive.read('relatorio.json'), outputs['json'])
+                self.assertEqual(archive.read('relatorio.html'), outputs['html'])
+            # A saída real de describe-queue excede 1 MiB: a extensão v4
+            # usa o limite próprio da fila e não o do pacote A2.
+            summary_path = root / 'resumo.json'
+            summary_path.write_bytes(summary.stdout)
+            audit_command = [sys.executable, '-m', 'scripts.report_audit',
+                             '--item', 'queue-snapshot', str(path),
+                             '--item', 'queue-summary', str(summary_path),
+                             '--item', 'a2-zip', str(saved)]
+            audited = run(audit_command, b'')
+            self.assertEqual(audited.returncode, 0, audited.stderr)
+            self.assertEqual(audited.stderr, b'')
+            from scripts import report_audit_contract
+            report = report_audit_contract.decode_report(audited.stdout)
+            self.assertEqual(report['schema_version'], 4)
+            self.assertEqual(report['counts'], {'coherent': 3, 'invalid': 0, 'unreadable': 0})
+            self.assertEqual([row['kind'] for row in report['items']],
+                             ['queue-snapshot', 'queue-summary', 'a2-zip'])
+            for private in (b'q-0000000000', b'a' * 64, b'fila.json', b'resumo.json'):
+                self.assertNotIn(private, audited.stdout)
+            self.assertEqual(path.read_bytes(), produced.stdout)
+            # Um produtor inválido não gera entrada aproveitável.
+            failed = run([str(CORE), 'describe-queue', '1'], b'biolab-queue\t1\n1\ta\tx\trunning\t0\n')
+            self.assertEqual(failed.returncode, 2)
+            self.assertEqual(failed.stdout, b'')
+            path.write_bytes(failed.stdout)
+            rejected = run(command + ['--format', 'zip'], envelope)
+            self.assertEqual(rejected.returncode, 2)
+            self.assertEqual(rejected.stdout, b'')
+            audited = run(audit_command, b'')
+            self.assertEqual(audited.returncode, 2, audited.stderr)
+            self.assertEqual(audited.stderr, b'')
+            report = report_audit_contract.decode_report(audited.stdout)
+            self.assertEqual(report['schema_version'], 4)
+            self.assertEqual([row['state'] for row in report['items']],
+                             ['invalid', 'coherent', 'coherent'])
+            self.assertEqual(report['counts'], {'coherent': 2, 'invalid': 1, 'unreadable': 0})
+
+    def test_real_queue_comparison_and_package_match_standalone_projection(self):
+        from scripts import queue_summary
+
+        # Dois produtores Rust reais, ambas descrições no limite de registos.
+        start = queue_summary.MAX_JOB_ID - queue_summary.MAX_JOBS + 1
+        def produce(state, attempts):
+            lines = ['biolab-queue\t1\n']
+            for i in range(queue_summary.MAX_JOBS):
+                lines.append(f'{start + i}\tq-{i:062d}\t{"a" * 64}\t{state}\t{attempts}\n')
+            return run([str(CORE), 'describe-queue', '1'], ''.join(lines).encode('ascii'))
+        old = produce('queued', 0)
+        new = produce('failed', 1)
+        for result in (old, new):
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual(result.stderr, b'')
+        envelope = json.dumps(self.envelope()).encode('utf-8')
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            left, right = root / 'anterior.json', root / 'atual.json'
+            left.write_bytes(old.stdout)
+            right.write_bytes(new.stdout)
+            standalone = run([sys.executable, '-m', 'scripts.queue_compare',
+                              '--previous', str(left), '--current', str(right)], b'')
+            self.assertEqual(standalone.returncode, 0, standalone.stderr)
+            aggregate = json.loads(standalone.stdout)
+            self.assertEqual(aggregate['matched'], queue_summary.MAX_JOBS)
+            self.assertEqual(aggregate['state_pairs']['queued']['failed'], queue_summary.MAX_JOBS)
+            self.assertEqual(aggregate['attempts_increased'], queue_summary.MAX_JOBS)
+            self.assertEqual(aggregate['identity_conflicts'], 0)
+            self.assertEqual(aggregate['previous']['counts'], json.loads(old.stdout)['counts'])
+            self.assertEqual(aggregate['current']['counts'], json.loads(new.stdout)['counts'])
+            command = [sys.executable, '-m', 'scripts.metadata_report',
+                       '--queue', str(right), '--previous-queue', str(left)]
+            outputs = {}
+            for fmt in ('json', 'html', 'zip'):
+                result = run(command + ['--format', fmt], envelope)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual(result.stderr, b'')
+                self.assertNotIn(b'q-0000000000', result.stdout)
+                outputs[fmt] = result.stdout
+            report = json.loads(outputs['json'])
+            self.assertEqual(report['queue_comparison'], aggregate)
+            self.assertEqual(report['queue_summary'], aggregate['current'])
+            saved = root / 'relatorio.zip'
+            saved.write_bytes(outputs['zip'])
+            verified = run([sys.executable, '-m', 'scripts.package_verify',
+                            'metadata', str(saved)], b'')
+            self.assertEqual(verified.returncode, 0, verified.stderr)
+            with ZipFile(BytesIO(outputs['zip'])) as archive:
+                self.assertEqual(archive.read('relatorio.json'), outputs['json'])
+                self.assertEqual(archive.read('relatorio.html'), outputs['html'])
+            # Um lado incoerente invalida o conjunto inteiro.
+            left.write_bytes(b'null')
+            rejected = run(command + ['--format', 'zip'], envelope)
+            self.assertEqual(rejected.returncode, 2, rejected.stderr)
+            self.assertEqual(rejected.stdout, b'')
+
+    def test_native_documents_feed_standalone_verifier(self):
+        from scripts import metadata_verify, exchange_log_pack
+
+        descriptor = (FIXTURES / 'adapter-descriptor-v1.tsv').read_bytes()
+        producers = (
+            ('references', 'describe-manifest', self.current),
+            ('comparison', 'describe-comparison', self.pair),
+            ('pair', 'describe-pair', self.pair),
+            ('adapter', 'describe-adapter', descriptor),
+            ('exchange-summary', 'check-exchange-log', exchange_log_pack.demo_log()),
+        )
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / 'native.json'
+            for kind, command, payload in producers:
+                result = run([str(CORE), command, '1'], payload)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertIsNone(metadata_verify.verify(result.stdout, kind))
+                path.write_bytes(result.stdout)
+                checked = run([sys.executable, '-m', 'scripts.metadata_verify',
+                               kind, str(path)], b'')
+                self.assertEqual(checked.returncode, 0, checked.stderr)
+                self.assertEqual(checked.stderr, b'')
+                self.assertNotEqual(checked.stdout, result.stdout)
+                self.assertNotIn(b'fixture-', checked.stdout)
+                self.assertNotIn(b'a' * 64, checked.stdout)
 
     def test_combined_producer_matches_existing_json_and_html(self):
         combined = self.producer('describe-pair', self.pair)

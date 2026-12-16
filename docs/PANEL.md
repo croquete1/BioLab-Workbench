@@ -154,3 +154,46 @@ Limitações: só Windows e um motor Chromium; Linux, Firefox e outros motores N
 ### Encerramento do browser de teclado — 2026-12-15
 
 O CI pós-merge [49511814732](https://github.com/croquete1/BioLab-Workbench/actions/runs/49511814732) da atualização Python registou 23 testes executados em Ubuntu, mas falhou na limpeza do perfil temporário (`ENOTEMPTY` no diretório Default). A causa provável é atividade residual do Chromium, não uma regressão Python demonstrada. O teste passa a pedir encerramento cooperativo por DevTools antes de recorrer a terminate/kill do processo próprio, com prazos explícitos, e repete a limpeza apenas em erros transitórios por até cinco segundos. Erros persistentes ou inesperados continuam a falhar. Regressões simulam ambos os percursos de encerramento e erros de limpeza; CI da candidata por validar. Não prova contenção de processos descendentes, acessibilidade física ou isolamento de rede.
+
+## Percurso de exportação A2: projeção de filas antes da serialização
+
+A CLI descodifica cada ficheiro de fila assim que o lê e não retém os bytes brutos do primeiro enquanto lê o segundo. Os documentos continuam limitados individualmente a 3 MiB. A comparação usa o contrato público de `queue_compare.compare_snapshots`, com validação integral de cada lado. A geração de JSON, HTML ou ZIP recebe somente o modelo agregado; os snapshots descodificados deixam de estar retidos pela CLI antes da serialização. A API de biblioteca mantém a assinatura e a validação, sem prometer libertar bytes pertencentes ao chamador.
+
+Preservar a ordem de acesso (fila atual, anterior, mensagens) e a precedência de transporte: JSON inválido durante a descodificação da fila é representado internamente por uma sentinela de erro, sem traceback nem bytes retidos, até terminar as leituras previstas. O excesso da fila atual continua a impedir acesso a ficheiros seguintes. Nenhuma sentinela é publicada ou tratada como ausência. Erros de leitura dão 1, erros declarativos dão 2 e nenhum relatório parcial é produzido. Formatos e projeções anteriores mantêm-se. Esta alteração não mede RAM/RSS, não altera a fila persistente e não implica autorização, execução ou validação científica. Testes de equivalência e ordem no CI existente; F06.3 continua aberta.
+
+### Medição comparativa da exportação A2
+
+```text
+python -m scripts.benchmark_a2_export --samples 9
+```
+
+Comparar o percurso anterior (retenção dos buffers e documentos até terminar a serialização) com a leitura/projeção atual, em ficheiros temporários sintéticos com 1/100/10 000 tarefas por snapshot. Ambos usam as mesmas funções de contrato e serialização; o baseline é uma reprodução estrutural do caminho anterior para esta fixture válida, não um checkout separado. O ZIP resultante é confrontado byte a byte e verificado estruturalmente fora da medição. Mediana e p95 de leitura, descodificação, validação, comparação e serialização; pico tracemalloc em execução separada. Sem arranque de processo, escrita stdout, cache de disco a frio ou RSS. O teste normal exerce os casos de 1 e 10 000 tarefas com três amostras e regista uma linha A2_EXPORT_BENCHMARK por caso nos logs existentes, sem limiares temporais. Três amostras são evidência exploratória, não um benchmark de referência nem prova de 10×. Registar SHA, SO, Python e hardware antes de interpretar; resultados por confirmar.
+
+## Painel de diagnósticos de conferência guardados
+
+```text
+python -m scripts.report_audit --item a2-zip relatorio.zip --item inventory-summary resumo.json > diagnostico.json
+python -m scripts.report_audit_view diagnostico.json > diagnostico.html
+```
+
+O primeiro comando pode devolver 0, 1 ou 2 com um diagnóstico completo; confirmar o código de saída, não confundir stdout com sucesso. O segundo lê apenas o diagnóstico explicitamente escolhido (ficheiro regular até 16 KiB), valida o contrato fechado v1–v4, posições consecutivas, tipos, estados, flags falsas e conservação das contagens antes de apresentar. Não relê os originais, não confirma que a conferência ocorreu e não reclassifica documentos. O HTML estático local tem resumo, distribuição por tipo derivada dos estados declarados, tabela por posição, cabeçalhos, regiões focáveis, navegação interna, estilos de impressão e limitações visíveis. Sem JavaScript, recursos externos ou caminhos/identificadores dos documentos. Alternativas: `--format text` ou `--format json` (canónico, sem modificar o conteúdo declarado). Código 0 significa apresentação completa de diagnóstico estruturalmente coerente, mesmo se o lote declara falhas; 2 diagnóstico inválido; 1 falha de transporte. Não confundir este código com o processo original. Provas do percurso a partir do auditor real com dados fictícios, originais removidos, limites, mutações, HTML estático e CLI. Testes estruturais de acessibilidade não substituem teste em browser ou revisão humana. F06.3 continua aberta.
+
+### HTML direto da conferência
+
+```text
+python -m scripts.report_audit --item a2-zip relatorio.zip --item inventory-summary resumo.json --format html > diagnostico.html
+```
+
+O painel pode ser produzido numa única invocação, sem gravar ou reler JSON intermédio. Reutiliza o mesmo contrato fechado e as mesmas tabelas da apresentação guardada; a proveniência visível distingue conferência desta invocação de diagnóstico recebido, e o código de diagnóstico apresentado não promete sucesso da escrita final. Mantêm-se os códigos do auditor 0/1/2, incluindo saída completa em caso de falhas individuais. A API e as saídas anteriores do visualizador permanecem disponíveis. O contrato partilhado valida também o resultado produzido antes de o publicar. Testes de equivalência das tabelas, códigos, erro de escrita e seleção inválida antes da leitura. Não acrescenta capacidades de execução ou autenticação.
+
+### Diagnósticos com metadados nativos (v2)
+
+O painel aceita diagnósticos v1 dos nove tipos anteriores e v2 com os seis tipos nativos adicionais. O produtor emite v2 apenas quando a seleção inclui pelo menos um tipo novo, mesmo que o documento falhe. O consumidor valida os tipos por versão e rejeita combinações incoerentes. O HTML identifica a versão e distingue integridade física A1 de correspondência com a fixture e licença do checkout corrente. Os diagnósticos v1 conservam os formatos existentes. Mantêm-se o limite de 32 documentos e a proveniência distinta entre conferência atual e diagnóstico guardado.
+
+## CI — limpeza partilhada de perfis Chromium
+
+A correção da corrida de limpeza de #163 (CI 49511814732, ENOTEMPTY) estava limitada ao teclado. A mesma implementação `BrowserDirectory` passa para `tests/browser_support.py` e serve também os sete contextos temporários da suite de abertura real. Mantém perfis próprios, comandos, sandbox, verificações de browser, encerramento cooperativo do teclado e prazos anteriores. O orçamento de espera para repetir limpeza transitória é 5 s; não é um timeout absoluto de cada operação de filesystem. Só ENOTEMPTY/EACCES/EBUSY permitem nova tentativa, sem repetir a execução dos testes ou ignorar falhas persistentes. Seis regressões unitárias novas cobrem remoção real de perfil sintético, erros transitórios, prazo, erro inesperado, idempotência e propagação da exceção do corpo. Ensaio local Linux CPython 3.13.5, seis testes aprovados em 0,008 s, sem browser real. CI Windows/Linux obrigatório; não se presume redução de latência. Na referência pós-merge #278 (49771601378), o passo browser demorou 8 s no Ubuntu e 53 s no Windows; variação dos runners não é regressão comprovada. F06.3 permanece aberta.
+
+### Diagnósticos de documentos de origem (v4)
+
+A conferência aceita também `inventory-projection` (inventário v6 guardado: apenas campos usados pela projeção do resumo, não validação integral de todos os campos), `nvidia-inventory` (consulta NVIDIA guardada) e `queue-snapshot` (descrição JSON v1 da fila). O relatório continua a conter apenas estados, tipos, posições e contagens, sem caminhos, chaves ou valores de hardware. A limitação da projeção é visível no HTML e texto. O painel aceita v1–v4 e a versão mínima necessária é determinada pelos tipos, independentemente da ordem ou de falhas de leitura. Os lotes antigos mantêm os formatos e textos anteriores. Não abre a fila real, recolhe hardware ou autoriza tarefas. Limites por documento: 1 MiB, 64 KiB e 3 MiB respetivamente; 32 documentos e diagnóstico até 16 KiB. F06.3/F02.1 permanecem abertas.

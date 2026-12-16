@@ -7,9 +7,11 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 from zipfile import ZIP_STORED, ZipFile
 
-from scripts import demo_panel, hardware_summary, metadata_report
+from scripts import (demo_panel, hardware_summary, metadata_package, metadata_report,
+                     package_format, package_verify)
 
 ROOT = Path(__file__).resolve().parents[1]
 FIXTURES = ROOT / 'tests' / 'fixtures'
@@ -100,12 +102,24 @@ class MetadataPackageTests(unittest.TestCase):
         data['comparison'].update(added=256, removed=256, changed=0, unchanged=0, entries=entries)
         payload = encode(data)
         package = metadata_report.parse_report(payload, output_format='zip')
+        package_verify.verify_package(package, 'metadata')
         with ZipFile(BytesIO(package)) as archive:
             report = json.loads(archive.read('relatorio.json'))
             self.assertEqual(len(report['references']['references']), 256)
             self.assertEqual(len(report['comparison']['entries']), 512)
             self.assertEqual(archive.read('relatorio.html'),
                              metadata_report.parse_report(payload, output_format='html'))
+
+    def test_output_size_boundary_and_preflight(self):
+        overhead = len(metadata_package.build_package(b'', b''))
+        size = package_verify.MAX_PACKAGE_BYTES - overhead
+        exact = metadata_package.build_package(b'x' * size, b'')
+        self.assertEqual(len(exact), package_verify.MAX_PACKAGE_BYTES)
+        package_verify.verify_package(exact, 'metadata')
+        with (patch.object(package_format, 'sha256', side_effect=AssertionError('hash')),
+              patch.object(package_format, 'ZipFile', side_effect=AssertionError('ZIP')),
+              self.assertRaises(ValueError)):
+            metadata_package.build_package(b'x' * size, b'y')
 
     def test_summary_package_matches_original_and_verifies_by_real_cli(self):
         data = envelope()
