@@ -9,11 +9,11 @@ import platform
 import shutil
 import subprocess
 import sys
-import tempfile
 import unittest
 from zipfile import ZipFile
 
 from scripts import demo_panel, hardware_compare
+from tests.browser_support import BrowserDirectory
 
 ROOT = Path(__file__).resolve().parents[1]
 MEMBERS = ['LEIA-ME.txt', 'LICENSE.txt', 'SHA256SUMS', 'painel.html']
@@ -180,7 +180,7 @@ class DemoBrowserTests(unittest.TestCase):
         payload = generated.stdout
         print(f'A1_PACKAGE system={platform.system()} python={platform.python_version()} '
               f'bytes={len(payload)} sha256={hashlib.sha256(payload).hexdigest()}', flush=True)
-        with tempfile.TemporaryDirectory(prefix='biolab-demo-') as directory:
+        with BrowserDirectory(prefix='biolab-demo-') as directory:
             root = Path(directory)
             assert_verified(self, root, 'demo', payload)
             extracted = root / 'extraído'
@@ -343,7 +343,7 @@ class MetadataBrowserTests(unittest.TestCase):
         )
         self.assertEqual(generated.returncode, 0, generated.stderr)
         self.assertEqual(generated.stderr, b'')
-        with tempfile.TemporaryDirectory(prefix='biolab-report-') as directory:
+        with BrowserDirectory(prefix='biolab-report-') as directory:
             root = Path(directory)
             page = root / 'relatório.html'
             page.write_bytes(generated.stdout)
@@ -396,7 +396,7 @@ class MetadataBrowserTests(unittest.TestCase):
             'comparison': json.loads((fixtures / 'panel-comparison-v1.json').read_text(encoding='utf-8')),
             'inventory': demo_panel.fixture_inventory(),
         }
-        with tempfile.TemporaryDirectory(prefix='biolab-adapter-') as directory:
+        with BrowserDirectory(prefix='biolab-adapter-') as directory:
             root = Path(directory)
             generated = subprocess.run(
                 [sys.executable, '-m', 'scripts.metadata_report', '--format', 'html',
@@ -469,7 +469,7 @@ class MetadataBrowserTests(unittest.TestCase):
                      {'id': 2, 'key': 'private-failure-key', 'adapter_id': 'private-adapter',
                       'state': 'failed', 'attempts': 1},
                  ]}
-        with tempfile.TemporaryDirectory(prefix='biolab-queue-report-') as directory:
+        with BrowserDirectory(prefix='biolab-queue-report-') as directory:
             root = Path(directory)
             snapshot = root / 'fila.json'
             snapshot.write_text(json.dumps(queue), encoding='utf-8')
@@ -540,7 +540,7 @@ class MetadataBrowserTests(unittest.TestCase):
         current['jobs'][0]['key'] = 'private-conflict'
         # Remover o último registo atual e acrescentar um ID distinto.
         current['jobs'][-1]['id'] += 1
-        with tempfile.TemporaryDirectory(prefix='biolab-queue-comparison-') as directory:
+        with BrowserDirectory(prefix='biolab-queue-comparison-') as directory:
             root = Path(directory)
             left, right = root / 'anterior.json', root / 'atual.json'
             left.write_text(json.dumps(previous), encoding='utf-8')
@@ -626,7 +626,7 @@ class MetadataBrowserTests(unittest.TestCase):
         self.assertEqual(generated.returncode, 0, generated.stderr)
         self.assertEqual(generated.stderr, b'')
         members = ['LEIA-ME.txt', 'SHA256SUMS', 'relatorio.html', 'relatorio.json']
-        with tempfile.TemporaryDirectory(prefix='biolab-report-max-') as directory:
+        with BrowserDirectory(prefix='biolab-report-max-') as directory:
             root = Path(directory)
             assert_verified(self, root, 'metadata', generated.stdout)
             extracted = root / 'extraído'
@@ -697,7 +697,7 @@ class MetadataBrowserTests(unittest.TestCase):
         self.assertEqual(generated.returncode, 0, generated.stderr)
         self.assertEqual(generated.stderr, b'')
         self.assertNotIn(b'private-fixture-host', generated.stdout)
-        with tempfile.TemporaryDirectory(prefix='biolab-hardware-') as directory:
+        with BrowserDirectory(prefix='biolab-hardware-') as directory:
             root = Path(directory)
             page = root / 'comparação.html'
             page.write_bytes(generated.stdout)
