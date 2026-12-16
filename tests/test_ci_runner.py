@@ -103,7 +103,8 @@ class CIRunnerTests(unittest.TestCase):
                     run.assert_called_once_with(loader.return_value.discover.return_value,
                         allowed_skips=ci.PLATFORM_SKIPS[platform] if name == 'unit' else {},
                         stream=sys.stderr, minimum=ci.MIN_TESTS[name],
-                        suite_name=name, summary=None)
+                        suite_name=name, summary=None,
+                        module_minimums=ci.MIN_MODULE_TESTS[name])
 
     def test_duplicate_discovery_rejected_before_execution(self):
         cls = fixture()
@@ -143,7 +144,7 @@ class CIRunnerTests(unittest.TestCase):
 
     def test_coverage_floor_and_growth(self):
         self.assertEqual(ci.MIN_TESTS,
-                         {'unit': 567, 'browser': 13, 'keyboard': 29, 'metadata': 15})
+                         {'unit': 593, 'browser': 13, 'keyboard': 29, 'metadata': 15})
         for minimum, expected in ((1, 0), (2, 0), (3, 1)):
             with self.subTest(minimum=minimum):
                 suite = unittest.TestLoader().loadTestsFromTestCase(fixture())
@@ -311,3 +312,72 @@ class CIRunnerTests(unittest.TestCase):
         code, output = execute(unittest.TestSuite([Fixture('test_one')]))
         self.assertEqual(code, 1)
         self.assertIn('resultados terminais diferem da descoberta', output)
+
+    def test_module_floors_match_observed_suites(self):
+        self.assertEqual(set(ci.MIN_MODULE_TESTS), set(ci.PATTERNS))
+        self.assertEqual(len(ci.MIN_MODULE_TESTS['unit']), 54)
+        self.assertEqual(ci.MIN_MODULE_TESTS['unit']['test_ci_runner'], 20)
+        for name, modules in ci.MIN_MODULE_TESTS.items():
+            self.assertEqual(sum(modules.values()), ci.MIN_TESTS[name])
+            self.assertTrue(all(type(n) is int and n > 0 for n in modules.values()))
+
+    def test_missing_module_cannot_be_compensated_by_new_tests(self):
+        calls = []
+
+        class Fixture(unittest.TestCase):
+            def id(self):
+                return 'test_other.Fixture.' + self._testMethodName
+
+            def test_one(self):
+                calls.append(1)
+
+            def test_two(self):
+                calls.append(2)
+
+        suite = unittest.TestLoader().loadTestsFromTestCase(Fixture)
+        with tempfile.TemporaryDirectory() as directory:
+            summary = Path(directory) / 'summary.md'
+            code, output = execute(suite, minimum=2, summary=summary,
+                                   module_minimums={'test_missing': 1, 'test_other': 1})
+            self.assertEqual(code, 1)
+            self.assertIn('módulo test_missing abaixo do piso (0/1)', output)
+            self.assertIn('| FAIL | 2 | 0 | 0 | 0 | 0 |', summary.read_text(encoding='utf-8'))
+        self.assertEqual(calls, [])
+
+    def test_partial_module_reduction_is_rejected_before_execution(self):
+        class Fixture(unittest.TestCase):
+            def id(self):
+                module = 'test_old' if self._testMethodName == 'test_one' else 'test_new'
+                return module + '.Fixture.' + self._testMethodName
+
+            def test_one(self):
+                self.fail('não executar')
+
+            def test_two(self):
+                self.fail('não executar')
+
+        suite = unittest.TestLoader().loadTestsFromTestCase(Fixture)
+        code, output = execute(suite, minimum=2, module_minimums={'test_old': 2})
+        self.assertEqual(code, 1)
+        self.assertIn('módulo test_old abaixo do piso (1/2)', output)
+        self.assertNotIn('não executar', output)
+
+    def test_module_growth_and_new_modules_are_accepted(self):
+        class Fixture(unittest.TestCase):
+            def id(self):
+                module = 'test_new' if self._testMethodName == 'test_three' else 'test_old'
+                return module + '.Fixture.' + self._testMethodName
+
+            def test_one(self):
+                pass
+
+            def test_two(self):
+                pass
+
+            def test_three(self):
+                pass
+
+        suite = unittest.TestLoader().loadTestsFromTestCase(Fixture)
+        code, output = execute(suite, minimum=1, module_minimums={'test_old': 1})
+        self.assertEqual(code, 0)
+        self.assertIn('descobertos=3; registados=3', output)
