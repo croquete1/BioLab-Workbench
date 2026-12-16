@@ -5,6 +5,7 @@ import subprocess
 import sys
 
 from .ci_rust_baseline import required_successes
+from .cli_exit import exit_cli, write_complete
 
 # CI #288 (49779560672) e delta de #218 (49770292981), três toolchains.
 # Identidades exteriores esperadas após a separação de relatórios de filhos.
@@ -124,10 +125,14 @@ class LogWriteError(OSError):
 
 def _publish(stream, text):
     try:
-        written = stream.write(text)
-        if type(written) is not int or written != len(text):
-            raise OSError('Escrita incompleta do log.')
-        stream.flush()
+        if stream is None:
+            raise OSError('Saída do runner Rust indisponível.')
+        # TextIOWrapper pode ocultar escritas curtas do stream binário.
+        binary = getattr(stream, 'buffer', None)
+        if binary is None:
+            write_complete(stream, text)
+        else:
+            write_complete(binary, text.encode('utf-8'))
     except (OSError, ValueError) as error:
         raise LogWriteError('Falha ao publicar log Rust.') from error
 
@@ -155,6 +160,8 @@ def run_cargo(toolchain=None, *, platform=None, stream=None):
     platform = sys.platform if platform is None else platform
     stream = sys.stdout if stream is None else stream
     try:
+        if stream is None:
+            return 1
         if platform not in ('linux', 'win32'):
             _publish(stream, 'CI Rust: plataforma não suportada.\n')
             return 1
@@ -190,4 +197,4 @@ def main(argv=None):
 
 
 if __name__ == '__main__':
-    sys.exit(main())
+    exit_cli(main())

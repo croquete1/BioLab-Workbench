@@ -7,6 +7,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 
 from scripts import demo_panel, hardware_summary, report_audit, report_audit_view as view
 
@@ -133,8 +134,14 @@ class AuditViewTests(unittest.TestCase):
                 mutate(altered)
                 with self.assertRaises(ValueError):
                     view.decode_report(encode(altered))
-                with self.assertRaises(ValueError):
-                    view.render_html(altered)
+                for consumer in (view.render_html, view.counts_by_kind, view.result_code,
+                                 view.render_text, view.encode_report, report_audit.result_code,
+                                 report_audit.render_text):
+                    with self.subTest(consumer=consumer.__name__), self.assertRaises(ValueError):
+                        consumer(altered)
+                for fmt in ('html', 'text', 'json'):
+                    with self.assertRaises(ValueError):
+                        view.render(altered, fmt)
 
     def test_cli_malformed_and_transport(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -154,6 +161,16 @@ class AuditViewTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             report = diagnostic(Path(directory))
             saved, current = view.render_html(report), view.render_html(report, fresh=True)
+            # Cada fronteira pública valida uma vez; os percursos internos
+            # reutilizam somente o relatório acabado de conferir.
+            for fmt in ('html', 'text', 'json'):
+                expected = view.render(report, fmt)
+                with patch.object(view, 'validate_report', wraps=view.validate_report) as check:
+                    self.assertEqual(view.render(report, fmt), expected)
+                    check.assert_called_once_with(report)
+            with patch.object(view, 'validate_report', wraps=view.validate_report) as check:
+                self.assertEqual(view.render_html(report), saved)
+                check.assert_called_once_with(report)
             import re
             self.assertEqual(re.findall(r'<tbody>.*?</tbody>', saved, re.S),
                              re.findall(r'<tbody>.*?</tbody>', current, re.S))

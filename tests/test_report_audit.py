@@ -131,6 +131,26 @@ class ReportAuditTests(unittest.TestCase):
 
     def test_selection_and_limits_before_reading(self):
         item = ('a2-json', Path('private-input'))
+        self.assertEqual(report_audit.PAYLOAD_VALIDATORS.keys(), report_audit.LIMITS.keys())
+        # Uma adição só ao registo de limites não pode receber sucesso
+        # por ter JSON válido; uma ausência ou entrada inválida de despacho
+        # também impede o lote inteiro antes de qualquer leitura.
+        for limits, validators in (
+                (dict(report_audit.LIMITS, future=16), report_audit.PAYLOAD_VALIDATORS),
+                (report_audit.LIMITS, {k: v for k, v in report_audit.PAYLOAD_VALIDATORS.items()
+                                       if k != item[0]}),
+                (report_audit.LIMITS, dict(report_audit.PAYLOAD_VALIDATORS, **{item[0]: None})),
+                (report_audit.LIMITS, dict(report_audit.PAYLOAD_VALIDATORS, future=lambda _: None))):
+            with (patch.object(report_audit, 'LIMITS', limits),
+                  patch.object(report_audit, 'PAYLOAD_VALIDATORS', validators),
+                  patch.object(report_audit, 'read_regular_file') as reader):
+                with self.assertRaises(ValueError):
+                    report_audit.audit([item])
+                with self.assertRaises(ValueError):
+                    report_audit.validate_payload('future', b'{}')
+                with self.assertRaises(ValueError):
+                    report_audit.validate_payload(item[0], b'{}')
+                reader.assert_not_called()
         for invalid in ([], [item] * 33, [item, ('unknown', item[1])],
                         [item, ('a2-json', 'not-path')], [item, ('a2-json',)],
                         [item, ([], item[1])]):

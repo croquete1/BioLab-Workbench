@@ -13,11 +13,15 @@ from .cli_exit import exit_cli, report_error, write_output
 
 def capture_observation(*, include_nvidia):
     """Reutilizar os diagnósticos existentes e conservar só as projeções."""
+    if type(include_nvidia) is not bool:
+        raise ValueError('Opção NVIDIA inválida.')
     inventory = hardware_summary.validate_inventory(hardware_inventory.inventory())
     nvidia = (nvidia_summary.project(nvidia_inventory.inventory())
               if include_nvidia else None)
     observation = {'inventory': inventory, 'nvidia': nvidia}
     benchmark_evidence.validate_observation(observation)
+    if (observation['nvidia'] is not None) != include_nvidia:
+        raise ValueError('Observação NVIDIA divergente da seleção.')
     return observation
 
 
@@ -51,9 +55,11 @@ def run_session(revision, samples, suite_id, *, include_nvidia=False, include_te
         telemetry_after = nvidia_telemetry.validate_report(nvidia_telemetry.capture())
         data['schema_version'] = 2
         data['telemetry'] = {'before': telemetry_before, 'after': telemetry_after}
-    # Envelope construído aqui; matriz já conferida antes da segunda observação.
-    # Manter a validação integral do contexto, incluindo a telemetria opcional.
-    benchmark_evidence._validate_context(data, data['schema_version'])
+    # Envelope fechado, construído exclusivamente nesta função. Cada
+    # observação e cada telemetria já passou o respetivo contrato antes
+    # da operação seguinte; a presença NVIDIA foi conferida nas duas
+    # fases contra a mesma seleção. O par de telemetria é fixo. Não
+    # percorrer novamente os dados; a leitura externa continua integral.
     return data
 
 

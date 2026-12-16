@@ -1,5 +1,5 @@
 """Provas da validação de relatórios Cargo, sem exigir Rust nos jobs Python."""
-from io import StringIO
+from io import BytesIO, RawIOBase, StringIO, TextIOWrapper
 from pathlib import Path
 import subprocess
 import sys
@@ -175,7 +175,7 @@ class RustCITests(unittest.TestCase):
                 process.__enter__.return_value = process
                 process.stdout = StringIO('primeira linha\nsegunda linha\n')
                 process.poll.return_value = None
-                stream = MagicMock()
+                stream = MagicMock(spec=StringIO)
                 stream.write.return_value = 15 if failure == 'flush' else 1
                 if failure == 'write':
                     stream.write.side_effect = OSError('fixture')
@@ -185,6 +185,49 @@ class RustCITests(unittest.TestCase):
                     self.assertEqual(ci.run_cargo(platform='linux', stream=stream), 1)
                 process.kill.assert_called_once_with()
                 stream.write.assert_called_once_with('primeira linha\n')
+
+        # Reprodução da escrita binária curta escondida pelo wrapper textual.
+        class ShortRaw(RawIOBase):
+            def __init__(self):
+                self.writes = []
+            def writable(self):
+                return True
+            def write(self, payload):
+                self.writes.append(bytes(payload))
+                return len(payload) - 1
+
+        raw = ShortRaw()
+        wrapper = TextIOWrapper(raw, encoding='utf-8', newline='\n', write_through=True)
+        try:
+            self.assertEqual(wrapper.write('ação\n'), len('ação\n'))
+            raw.writes.clear()
+            process = MagicMock()
+            process.__enter__.return_value = process
+            process.stdout = StringIO('ação\nsegunda linha\n')
+            process.poll.return_value = None
+            with patch.object(ci.subprocess, 'Popen', return_value=process):
+                self.assertEqual(ci.run_cargo(platform='linux', stream=wrapper), 1)
+            process.kill.assert_called_once_with()
+            process.wait.assert_not_called()
+            self.assertEqual(raw.writes, ['ação\n'.encode('utf-8')])
+        finally:
+            wrapper.detach()
+            raw.close()
+
+        with (patch.object(ci.sys, 'stdout', None),
+              patch.object(ci.subprocess, 'Popen') as run):
+            self.assertEqual(ci.run_cargo(platform='linux'), 1)
+            run.assert_not_called()
+
+        # Um wrapper com encoding diferente não altera UTF-8/LF do log.
+        binary = BytesIO()
+        wrapper = TextIOWrapper(binary, encoding='ascii', newline='\r\n', write_through=True)
+        try:
+            ci._publish(wrapper, 'ação\n')
+            self.assertEqual(binary.getvalue(), 'ação\n'.encode('utf-8'))
+        finally:
+            wrapper.detach()
+            binary.close()
 
     def test_log_failure_after_exit_does_not_report_success(self):
         process = MagicMock()

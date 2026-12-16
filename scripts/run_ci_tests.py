@@ -5,9 +5,11 @@ import os
 from pathlib import Path
 import sys
 import time
+import traceback
 import unittest
 
 from .ci_python_baseline import REQUIRED_TESTS
+from .cli_exit import exit_cli
 
 ROOT = Path(__file__).resolve().parents[1]
 PATTERNS = {
@@ -16,8 +18,8 @@ PATTERNS = {
     'keyboard': 'e2e_keyboard.py',
     'metadata': 'e2e_metadata.py',
 }
-# Pisos unitários: união de #319 (49816611632) e #321 (49817098548),
-# 651 IDs em 59 módulos; execução conjunta exigida no SHA reconciliado.
+# Pisos unitários: #321 (49827266549) e regressões #323 (49827001647),
+# 654 IDs em 59 módulos; nova regressão aprovada no CI 49840782927.
 # Crescimento livre; reduções ou movimentos deliberados exigem revisão.
 MIN_MODULE_TESTS = {
     'unit': {
@@ -38,8 +40,8 @@ MIN_MODULE_TESTS = {
         'test_benchmark_validation_paths': 5,
         'test_bounded_reader_views': 6,
         'test_browser_support': 6,
-        'test_ci_protection': 5,
-        'test_ci_runner': 30,
+        'test_ci_protection': 7,
+        'test_ci_runner': 31,
         'test_ci_rust': 14,
         'test_ci_rust_versions': 5,
         'test_cli_exit': 14,
@@ -169,9 +171,45 @@ class CoverageResult(unittest.TextTestResult):
             self.sequence_ok = False
 
 
+class CheckedLog:
+    """Conservar falhas de transporte, sem repetir escritas nem alterar testes."""
+
+    def __init__(self, stream):
+        # No processo real, TextIOWrapper pode ocultar escritas curtas
+        # do stream binário. Usar UTF-8/LF e conferir os bytes efetivos;
+        # manter suporte a streams textuais das chamadas de biblioteca.
+        binary = getattr(stream, 'buffer', None)
+        self.binary = binary is not None
+        self.stream = binary if self.binary else stream
+        self.failed = self.stream is None
+
+    def write(self, text):
+        if not self.failed:
+            try:
+                payload = text.encode('utf-8') if self.binary else text
+                written = self.stream.write(payload)
+                if type(written) is not int or written != len(payload):
+                    self.failed = True
+            except (OSError, ValueError):
+                self.failed = True
+        # O consumidor unittest não usa a contagem. A falha fica registada
+        # para o código final, mesmo quando o próprio log já não é utilizável.
+        return 0 if self.failed else len(text)
+
+    def flush(self):
+        if not self.failed:
+            try:
+                self.stream.flush()
+            except (OSError, ValueError):
+                self.failed = True
+
+
 def finish(code, *, stream, summary, suite_name, discovered, registered,
            skipped, unexpected, expected_failures, started_at):
     """Só publicar contagens e tempo; nunca caminhos ou conteúdo de fixtures."""
+    stream.flush()
+    if stream.failed:
+        code = 1
     if summary is not None:
         try:
             with summary.open('a', encoding='utf-8', newline='\n') as output:
@@ -187,14 +225,17 @@ def finish(code, *, stream, summary, suite_name, discovered, registered,
                 output.flush()
         except (OSError, ValueError):
             print('CI: falha ao publicar resumo.', file=stream)
+            stream.flush()
             return 1
     return code
 
 
 def run_suite(suite, *, allowed_skips, stream, minimum=1, summary=None,
-              suite_name='unit', module_minimums=None, required_ids=None):
+              suite_name='unit', module_minimums=None, required_ids=None,
+              discovery_errors=()):
     """Preservar falhas de unittest e conferir identidade e cobertura."""
     started_at = time.monotonic()
+    stream = CheckedLog(stream)
     discovered = suite.countTestCases()
     expected = Counter(test_ids(suite))
 
@@ -207,34 +248,53 @@ def run_suite(suite, *, allowed_skips, stream, minimum=1, summary=None,
                       expected_failures=0 if result is None else len(result.expectedFailures),
                       started_at=started_at)
 
+    if stream.failed:
+        return done(1)
+
+    # unittest pode representar uma importação falhada como um teste
+    # sintético; não executar a suite quando a descoberta já falhou.
+    if discovery_errors:
+        print(f'CI: erros de descoberta: {len(discovery_errors)}.', file=stream)
+        for error in discovery_errors:
+            print(error, file=stream)
     if discovered == 0:
+        if discovery_errors:
+            print('CI: nenhuma suite utilizável após falha de descoberta.', file=stream)
+            return done(1)
         print('CI: nenhum teste descoberto.', file=stream)
         return done(5)
     if len(expected) != discovered or any(n != 1 for n in expected.values()):
         print('CI: identidades descobertas repetidas ou inconsistentes.', file=stream)
         return done(1)
+    # A descoberta insuficiente nunca deve executar testes. Reunir todos
+    # os défices numa passagem para evitar novas rondas de CI por diagnóstico.
+    coverage_ok = not discovery_errors
+    if discovered < minimum:
+        print(f'CI: cobertura abaixo do piso ({minimum}).', file=stream)
+        coverage_ok = False
     if module_minimums is not None:
-        # A descoberta CI atual usa módulos de topo na pasta tests.
-        # Um novo módulo nunca compensa a redução de um módulo observado.
         counts = Counter(identifier.partition('.')[0] for identifier in expected)
-        deficits = [(module, counts[module], floor)
-                    for module, floor in sorted(module_minimums.items())
-                    if counts[module] < floor]
-        if deficits:
-            for module, actual, floor in deficits:
-                print(f'CI: módulo {module} abaixo do piso ({actual}/{floor}).', file=stream)
-            return done(1)
+        for module, floor in sorted(module_minimums.items()):
+            if counts[module] < floor:
+                print(f'CI: módulo {module} abaixo do piso ({counts[module]}/{floor}).', file=stream)
+                coverage_ok = False
     if required_ids is not None:
         # A contagem pode manter-se mesmo quando um teste é substituído.
         missing = required_ids - expected.keys()
         if missing:
             for identifier in sorted(missing):
                 print(f'CI: identidade obrigatória ausente: {identifier}', file=stream)
-            return done(1)
-        # Crescimento continua permitido; tornar a diferença auditável para
-        # a próxima revisão explícita, sem incorporar IDs automaticamente.
+            coverage_ok = False
+    if not coverage_ok:
+        return done(1)
+    if required_ids is not None:
+        # Crescimento continua permitido; não incorporar IDs automaticamente.
         for identifier in sorted(expected.keys() - required_ids):
             print(f'CI: identidade nova (não consta da referência): {identifier}', file=stream)
+    # Uma falha de transporte já observada impede iniciar a execução.
+    stream.flush()
+    if stream.failed:
+        return done(1)
     result = unittest.TextTestRunner(
         stream=stream, verbosity=2, durations=20, resultclass=CoverageResult,
         warnings=None if sys.warnoptions else 'default').run(suite)
@@ -252,15 +312,13 @@ def run_suite(suite, *, allowed_skips, stream, minimum=1, summary=None,
                    == expected)
     if result.wasSuccessful() and not result.expectedFailures and not terminal_ok:
         print('CI: resultados terminais diferem da descoberta.', file=stream)
-    if discovered < minimum:
-        print(f'CI: cobertura abaixo do piso ({minimum}).', file=stream)
     print(f'CI: descobertos={discovered}; registados={result.testsRun}; '
           f'ignorados={len(result.skipped)}; skips não autorizados={len(unexpected)}; '
           f'falhas esperadas={len(result.expectedFailures)}',
           file=stream)
     failed = (not result.wasSuccessful() or unexpected or result.expectedFailures
               or result.testsRun != discovered or result.testsRun <= len(result.skipped)
-              or not identities_ok or not terminal_ok or discovered < minimum)
+              or not identities_ok or not terminal_ok)
     return done(1 if failed else 0, result, len(unexpected))
 
 
@@ -270,16 +328,26 @@ def main(argv=None):
     args = parser.parse_args(argv)
     if sys.platform not in PLATFORM_SKIPS:
         parser.error('O runner CI suporta apenas Windows/Linux.')
-    suite = unittest.TestLoader().discover(str(ROOT / 'tests'),
-                                          pattern=PATTERNS[args.suite])
+    loader = unittest.TestLoader()
+    try:
+        suite = loader.discover(str(ROOT / 'tests'), pattern=PATTERNS[args.suite])
+    except (ImportError, OSError, ValueError):
+        # A descoberta também pode abortar sem devolver uma suite, por
+        # exemplo quando um módulo homónimo foi importado de outro local.
+        # Não executar uma descoberta parcial nem confundir com suite vazia.
+        suite = unittest.TestSuite()
+        discovery_errors = (*loader.errors, traceback.format_exc())
+    else:
+        discovery_errors = tuple(loader.errors)
     allowed = PLATFORM_SKIPS[sys.platform] if args.suite == 'unit' else {}
     summary = os.environ.get('GITHUB_STEP_SUMMARY')
     return run_suite(suite, allowed_skips=allowed, stream=sys.stderr,
                      minimum=MIN_TESTS[args.suite], suite_name=args.suite,
                      summary=Path(summary) if summary else None,
                      module_minimums=MIN_MODULE_TESTS[args.suite],
-                     required_ids=REQUIRED_TESTS[args.suite])
+                     required_ids=REQUIRED_TESTS[args.suite],
+                     discovery_errors=discovery_errors)
 
 
 if __name__ == '__main__':
-    sys.exit(main())
+    exit_cli(main())

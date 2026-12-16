@@ -98,6 +98,10 @@ class BenchmarkSessionTests(unittest.TestCase):
                 inv.assert_not_called()
                 nv.assert_not_called()
                 run.assert_not_called()
+        with patch.object(session.hardware_inventory, 'inventory') as inv:
+            with self.assertRaises(ValueError):
+                session.capture_observation(include_nvidia=1)
+            inv.assert_not_called()
         with (patch.object(session.tracemalloc, 'is_tracing', return_value=True),
               patch.object(session.hardware_inventory, 'inventory') as inv):
             with self.assertRaises(RuntimeError):
@@ -148,11 +152,16 @@ class BenchmarkSessionTests(unittest.TestCase):
             with (patch.object(session.hardware_inventory, 'inventory', side_effect=observations()),
                   patch.object(suite, 'run_suite', return_value=measured),
                   patch.object(suite, 'validate_report', wraps=suite.validate_report) as matrix,
+                  patch.object(evidence, 'validate_observation',
+                               wraps=evidence.validate_observation) as observation,
                   patch.object(evidence, '_validate_context',
                                wraps=evidence._validate_context) as context):
                 result = session.run_session(REVISION, 1, suite_id)
                 matrix.assert_called_once_with(measured)
-                context.assert_called_once_with(result, 1)
+                self.assertEqual(observation.call_count, 2)
+                self.assertEqual([call.args[0] for call in observation.call_args_list],
+                                 [result['before'], result['after']])
+                context.assert_not_called()
             self.assertEqual(evidence.validate_evidence(result), result)
         invalid = report()
         invalid['cases'].pop()
@@ -161,6 +170,22 @@ class BenchmarkSessionTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 session.run_session(REVISION, 1, suite.SUITE_V2)
             inv.assert_called_once()
+
+        # Uma projeção divergente da opção não pode ser publicada nem
+        # adiar a falha para depois das restantes aquisições.
+        valid = session.nvidia_summary.project(nvidia_inventory.result('unavailable'))
+        for phases, expected_calls in (([None], 0), ([valid, None], 1),
+                                       ([{}], 0), ([valid, {}], 1)):
+            with (self.subTest(phases=len(phases), invalid=phases[-1]),
+                  patch.object(session.hardware_inventory, 'inventory', side_effect=observations()),
+                  patch.object(session.nvidia_inventory, 'inventory', return_value=None),
+                  patch.object(session.nvidia_summary, 'project', side_effect=phases),
+                  patch.object(suite, 'run_suite', return_value=report()) as run,
+                  patch.object(session.nvidia_telemetry, 'capture') as capture):
+                with self.assertRaises(ValueError):
+                    session.run_session(REVISION, 1, suite.SUITE_V2, include_nvidia=True)
+                self.assertEqual(run.call_count, expected_calls)
+                capture.assert_not_called()
 
     def test_real_v2_suite_with_fictitious_observations(self):
         # Exercitar todas as cargas de software existentes, sem probes físicos.

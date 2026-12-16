@@ -54,9 +54,13 @@ class BenchmarkTelemetryContextTests(unittest.TestCase):
             with (patch.object(session.hardware_inventory, 'inventory', side_effect=observe),
                   patch.object(suite, 'run_suite', side_effect=measure),
                   patch.object(telemetry, 'capture', side_effect=capture),
+                  patch.object(telemetry, 'validate_report', wraps=telemetry.validate_report) as validate,
+                  patch.object(evidence, 'validate_observation', wraps=evidence.validate_observation) as obs,
                   patch.object(session.nvidia_inventory, 'inventory') as nv):
                 data = session.run_session(REVISION, 1, suite.SUITE_V2, include_telemetry=enabled)
                 nv.assert_not_called()
+                self.assertEqual(validate.call_count, 2 if enabled else 0)
+                self.assertEqual(obs.call_count, 2)
             step = ['inventory', 'telemetry'] if enabled else ['inventory']
             self.assertEqual(events, step + ['suite'] + step)
             self.assertEqual(data['schema_version'], 2 if enabled else 1)
@@ -78,6 +82,20 @@ class BenchmarkTelemetryContextTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 session.run_session(REVISION, 1, suite.SUITE_V2, include_telemetry=True)
             run.assert_not_called()
+        for bad in ({}, dict(telemetry.result('unavailable'), energy_consumption_verified=True)):
+            with (self.subTest(bad=bad),
+                  patch.object(session.hardware_inventory, 'inventory', side_effect=observations()) as inv,
+                  patch.object(telemetry, 'capture', side_effect=[telemetry.result('unavailable'), bad]) as capture,
+                  patch.object(suite, 'run_suite', return_value=report()) as run,
+                  patch.object(sys, 'argv', ['benchmark_session', '--revision', REVISION,
+                                              '--samples', '1', '--include-telemetry']),
+                  patch.object(session, 'write_output') as writer,
+                  patch.object(session, 'report_error', side_effect=lambda _, code: code)):
+                self.assertEqual(session.main(), 2)
+                self.assertEqual(inv.call_count, 2)
+                self.assertEqual(capture.call_count, 2)
+                run.assert_called_once()
+                writer.assert_not_called()
 
     def test_version_contract_and_comparison(self):
         old = fixture()
@@ -142,6 +160,48 @@ class BenchmarkTelemetryContextTests(unittest.TestCase):
             self.assertEqual(result.returncode, 0, result.stderr)
             expected = attach(data, docs[3], docs[4])
             self.assertEqual(result.stdout, evidence.encode(expected))
+            # Conferir cada relatório integralmente, sem leitura antecipada
+            # do segundo nem segunda validação dos mesmos relatórios.
+            events = []
+            original_read = evidence.read_document
+            original_validate = telemetry.validate_report
+
+            def read(path, limit):
+                if path in paths[3:]:
+                    events.append(('read', path))
+                return original_read(path, limit)
+
+            def validate(document):
+                events.append(('validate', document['status']))
+                return original_validate(document)
+
+            with (patch.object(evidence, 'read_document', side_effect=read),
+                  patch.object(telemetry, 'validate_report', side_effect=validate)):
+                actual = evidence.assemble(*paths[:3], inventory_kind='summary',
+                                           telemetry_before=paths[3], telemetry_after=paths[4])
+            self.assertEqual(actual, expected)
+            self.assertEqual(events, [('read', paths[3]), ('validate', 'observed'),
+                                      ('read', paths[4]), ('validate', 'unsupported')])
+            paths[4].unlink()
+            # O primeiro documento tem JSON válido, mas contrato inválido.
+            # O erro de conteúdo (2) precede a ausência do segundo (1).
+            for invalid in ({}, dict(docs[3], received_records=True),
+                            dict(docs[3], energy_consumption_verified=True)):
+                paths[3].write_bytes(evidence.encode(invalid))
+                result_invalid = run(*args, '--telemetry-before', str(paths[3]),
+                                     '--telemetry-after', str(paths[4]))
+                self.assertEqual(result_invalid.returncode, 2, result_invalid.stderr)
+                self.assertEqual(result_invalid.stdout, b'')
+            paths[3].write_bytes(evidence.encode(docs[3]))
+            missing = run(*args, '--telemetry-before', str(paths[3]),
+                          '--telemetry-after', str(paths[4]))
+            self.assertEqual(missing.returncode, 1, missing.stderr)
+            self.assertEqual(missing.stdout, b'')
+            paths[4].write_bytes(b'{}')
+            invalid_after = run(*args, '--telemetry-before', str(paths[3]),
+                                '--telemetry-after', str(paths[4]))
+            self.assertEqual(invalid_after.returncode, 2, invalid_after.stderr)
+            self.assertEqual(invalid_after.stdout, b'')
             saved = root / 'session.json'
             saved.write_bytes(result.stdout)
             self.assertEqual(evidence.read_evidence(saved), expected)

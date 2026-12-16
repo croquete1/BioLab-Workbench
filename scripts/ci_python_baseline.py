@@ -1,8 +1,7 @@
-"""Referência Python derivada dos CI #319 (49816611632) e #321 (49817098548).
+"""Referência Python derivada de #323 (49828952117) e #330 (49840782927).
 
-649 e 646 identidades unitárias únicas, respetivamente, observadas nas seis
-configurações de cada candidata. União de 651 IDs; todos os 640 anteriores
-preservados. A candidata reconciliada exige prova da execução conjunta.
+653 identidades anteriores preservadas; nova regressão de descoberta
+aprovada nas seis configurações de #330. Total: 654 IDs.
 Integração preservada nos dois SO, conforme #298 (49786865915).
 Alterações deliberadas da referência exigem revisão explícita.
 """
@@ -108,6 +107,8 @@ REQUIRED_TESTS = {
         'test_ci_protection.CIProtectionTests.test_execution_must_match_workflow_repository_and_completed_attempt',
         'test_ci_protection.CIProtectionTests.test_jobs_must_be_complete_successful_and_match_run_and_head',
         'test_ci_protection.CIProtectionTests.test_ruleset_protection_and_origin_mutations',
+        'test_ci_protection.CIProtectionTests.test_rust_steps_preserve_matrix_and_windows_exception',
+        'test_ci_protection.CIProtectionTests.test_steps_required_in_every_job',
         'test_ci_runner.CIRunnerTests.test_class_skip_cannot_hide_discovered_tests',
         'test_ci_runner.CIRunnerTests.test_coverage_floor_and_growth',
         'test_ci_runner.CIRunnerTests.test_duplicate_discovery_rejected_before_execution',
@@ -126,6 +127,7 @@ REQUIRED_TESTS = {
         'test_ci_runner.CIRunnerTests.test_normal_error_and_failed_subtest_remain_failures',
         'test_ci_runner.CIRunnerTests.test_partial_module_reduction_is_rejected_before_execution',
         'test_ci_runner.CIRunnerTests.test_replacing_one_test_in_same_module_is_rejected_before_execution',
+        'test_ci_runner.CIRunnerTests.test_real_discovery_error_prevents_any_test_execution',
         'test_ci_runner.CIRunnerTests.test_required_id_baseline_preserves_module_floors_and_skips',
         'test_ci_runner.CIRunnerTests.test_required_ids_allow_growth_and_authorized_skip',
         'test_ci_runner.CIRunnerTests.test_skip_requires_exact_identity_and_reason',

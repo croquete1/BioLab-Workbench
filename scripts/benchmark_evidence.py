@@ -31,14 +31,23 @@ def read_document(path, limit):
     return decode(read_regular_file(path, limit), limit)
 
 
+def _check_inventory_kind(kind):
+    if type(kind) is not str or kind not in ('inventory', 'summary'):
+        raise ValueError('Tipo de inventário não suportado.')
+
+
+def _check_distribution_option(value):
+    if type(value) is not bool:
+        raise ValueError('Opção de distribuição inválida.')
+
+
 def read_observation(path, kind, nvidia_path):
+    _check_inventory_kind(kind)
     raw = read_document(path, hardware_summary.MAX_INPUT)
     if kind == 'inventory':
         inventory = hardware_summary.validate_inventory(raw)
-    elif kind == 'summary':
-        inventory = hardware_summary.validate_summary(raw)
     else:
-        raise ValueError('Tipo de inventário não suportado.')
+        inventory = hardware_summary.validate_summary(raw)
     nvidia = (nvidia_summary.project(read_document(nvidia_path, nvidia_summary.NVIDIA_MAX_INPUT))
               if nvidia_path is not None else None)
     return {'inventory': inventory, 'nvidia': nvidia}
@@ -83,22 +92,30 @@ def _validate_context(data, version):
 
 def assemble(benchmark, before, after, *, inventory_kind, nvidia_before=None, nvidia_after=None,
              telemetry_before=None, telemetry_after=None):
+    _check_inventory_kind(inventory_kind)
     require((nvidia_before is None) == (nvidia_after is None))
     require((telemetry_before is None) == (telemetry_after is None))
     measured = read_document(benchmark, benchmark_suite.MAX_REPORT)
     benchmark_suite.validate_report(measured)
     left = read_observation(before, inventory_kind, nvidia_before)
+    validate_observation(left)
     right = read_observation(after, inventory_kind, nvidia_after)
+    validate_observation(right)
+    require((left['nvidia'] is None) == (right['nvidia'] is None))
     data = {'schema_version': 1, 'scope': SCOPE, 'benchmark': measured,
             'before': left, 'after': right, **dict.fromkeys(FLAGS, False)}
     if telemetry_before is not None:
+        # Validar o contrato anterior antes de abrir o segundo ficheiro.
+        # Um JSON sintaticamente válido pode declarar uma observação inválida.
+        previous = nvidia_telemetry.validate_report(
+            read_document(telemetry_before, nvidia_telemetry.MAX_OUTPUT))
+        current = nvidia_telemetry.validate_report(
+            read_document(telemetry_after, nvidia_telemetry.MAX_OUTPUT))
         data['schema_version'] = 2
-        data['telemetry'] = {
-            'before': read_document(telemetry_before, nvidia_telemetry.MAX_OUTPUT),
-            'after': read_document(telemetry_after, nvidia_telemetry.MAX_OUTPUT),
-        }
-    # O envelope foi construído aqui e a matriz já foi validada antes das leituras.
-    _validate_context(data, data['schema_version'])
+        data['telemetry'] = {'before': previous, 'after': current}
+        fields(data['telemetry'], TELEMETRY_FIELDS)
+    # O envelope foi construído aqui; matriz, observações e par opcional
+    # já foram conferidos. A fronteira pública de leitura mantém-se integral.
     return data
 
 
@@ -141,6 +158,7 @@ def _compare_validated_nvidia(previous, current):
 
 def compare_observations(previous, current, *, include_vram_distribution=False):
     """Fronteira pública: conferir envelopes, inventários e projeções NVIDIA."""
+    _check_distribution_option(include_vram_distribution)
     fields(previous, OBSERVATION_FIELDS)
     fields(current, OBSERVATION_FIELDS)
     inventory = hardware_compare.build_comparison(
@@ -163,11 +181,31 @@ def _compare_validated_observations(previous, current, *, include_vram_distribut
 
 
 def telemetry_summary(report):
-    """Projeção marginal de uma observação validada, sem conservar registos."""
-    return {'status': report['status'], 'received_records': report['received_records'],
-            'metrics': {key: nvidia_telemetry.observation_fields(
-                report, nvidia_telemetry.metric_projection(report, key))
-                for key in nvidia_telemetry.METRICS}}
+    """Fronteira pública: conferir o relatório antes da projeção marginal."""
+    return _telemetry_summary_validated(nvidia_telemetry.validate_report(report))
+
+
+def _telemetry_summary_validated(report):
+    """Contagens e extremos com espaço auxiliar fixo, sem histogramas."""
+    count = report['received_records']
+    metrics = {}
+    for key in nvidia_telemetry.METRICS:
+        known = None if count is None else 0
+        low = high = None
+        if count is not None:
+            for row in report['records']:
+                value = row[key]
+                if value is None:
+                    continue
+                known += 1
+                if low is None or value < low:
+                    low = value
+                if high is None or value > high:
+                    high = value
+        metrics[key] = {'known_records': known,
+                        'unknown_records': count - known if count is not None else None,
+                        'minimum': low, 'maximum': high}
+    return {'status': report['status'], 'received_records': count, 'metrics': metrics}
 
 
 def compare_telemetry(previous, current):
@@ -187,12 +225,13 @@ def _prepare_evidence(data, *, include_vram_distribution):
          data[phase]['nvidia'])
         for phase in ('before', 'after'))
     if data['schema_version'] == 2:
-        observations = tuple((*observation, telemetry_summary(data['telemetry'][phase]))
+        observations = tuple((*observation, _telemetry_summary_validated(data['telemetry'][phase]))
                              for phase, observation in zip(('before', 'after'), observations))
     return data['benchmark'], measured, observations
 
 
 def compare_evidence(previous, current, *, include_vram_distribution=False):
+    _check_distribution_option(include_vram_distribution)
     left = _prepare_evidence(previous, include_vram_distribution=include_vram_distribution)
     right = _prepare_evidence(current, include_vram_distribution=include_vram_distribution)
     return _compare_prepared(left, right, include_vram_distribution=include_vram_distribution)
@@ -230,6 +269,7 @@ def _compare_prepared(left, right, *, include_vram_distribution):
 
 def read_comparison(previous_path, current_path, *, include_vram_distribution=False):
     """Preparar o primeiro documento antes de ler o segundo, uma vez por lado."""
+    _check_distribution_option(include_vram_distribution)
     left = _prepare_evidence(read_document(previous_path, MAX_EVIDENCE),
                              include_vram_distribution=include_vram_distribution)
     right = _prepare_evidence(read_document(current_path, MAX_EVIDENCE),
@@ -354,6 +394,7 @@ def observation_lines(comparison):
 
 
 def render_session(data, *, include_vram_distribution=False):
+    _check_distribution_option(include_vram_distribution)
     cases = _validate_evidence(data)
     lines = ['Sessão de benchmark declarada — BioLab Workbench',
              context_text(data['benchmark']),
@@ -370,8 +411,8 @@ def render_session(data, *, include_vram_distribution=False):
         data['before'], data['after'], include_vram_distribution=include_vram_distribution)
     if data['schema_version'] == 2:
         observations['telemetry'] = compare_telemetry(
-            telemetry_summary(data['telemetry']['before']),
-            telemetry_summary(data['telemetry']['after']))
+            _telemetry_summary_validated(data['telemetry']['before']),
+            _telemetry_summary_validated(data['telemetry']['after']))
     lines.extend(('', 'Observações antes / depois', *observation_lines(observations)))
     lines.extend(('', 'As observações não comprovam estabilidade durante a carga nem causalidade.'))
     return '\n'.join(lines) + '\n'

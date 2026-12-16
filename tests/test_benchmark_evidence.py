@@ -58,10 +58,36 @@ class BenchmarkEvidenceTests(unittest.TestCase):
     def test_inventory_and_summary_produce_same_evidence(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            args, options = inputs(root)
-            raw = evidence.assemble(*args, **options)
-            args, options = inputs(root, summary=True)
-            self.assertEqual(raw, evidence.assemble(*args, **options))
+            outputs = []
+            for summary in (False, True):
+                args, options = inputs(root, summary=summary)
+                events = []
+                original_read = evidence.read_observation
+                original_validate = evidence.validate_observation
+
+                def read(path, kind, nvidia_path):
+                    events.append(('read', path))
+                    return original_read(path, kind, nvidia_path)
+
+                def validate(observation):
+                    events.append(('validate', observation['inventory']['memory']['available_bytes']))
+                    return original_validate(observation)
+
+                with (patch.object(evidence, 'read_observation', side_effect=read),
+                      patch.object(evidence, 'validate_observation', side_effect=validate)):
+                    outputs.append(evidence.assemble(*args, **options))
+                self.assertEqual(events, [('read', args[1]), ('validate', 0),
+                                          ('read', args[2]), ('validate', 1024)])
+                # Se uma projeção não cumprir o contrato fechado, não abrir
+                # sequer o ficheiro seguinte.
+                invalid = dict(outputs[-1]['before'], unexpected=True)
+                with patch.object(evidence, 'read_observation', return_value=invalid) as reader:
+                    with self.assertRaises(ValueError):
+                        evidence.assemble(*args, **options)
+                    reader.assert_called_once_with(args[1], options['inventory_kind'],
+                                                   options['nvidia_before'])
+            raw = outputs[0]
+            self.assertEqual(raw, outputs[1])
             encoded = evidence.encode(raw)
             for private in (b'private-host', b'private-device', b'620.70', b'00000000:01:00.0'):
                 self.assertNotIn(private, encoded)

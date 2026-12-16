@@ -1,5 +1,6 @@
 """Provas da descoberta e dos códigos de saída do runner CI."""
-from io import StringIO
+from io import BytesIO, RawIOBase, StringIO, TextIOWrapper
+import importlib
 import os
 from pathlib import Path
 import tempfile
@@ -105,7 +106,136 @@ class CIRunnerTests(unittest.TestCase):
                         stream=sys.stderr, minimum=ci.MIN_TESTS[name],
                         suite_name=name, summary=None,
                         module_minimums=ci.MIN_MODULE_TESTS[name],
-                        required_ids=ci.REQUIRED_TESTS[name])
+                        required_ids=ci.REQUIRED_TESTS[name], discovery_errors=())
+
+    def test_real_discovery_error_prevents_any_test_execution(self):
+        # Exercitar TestLoader real, não um _FailedTest fabricado ou uma
+        # redução artificial do piso. As importações já ocorreram.
+        good = 'test_biolab_discovery_good_fixture'
+        bad = 'test_biolab_discovery_bad_fixture'
+        identifier = good + '.Fixture.test_effect'
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            marker = root / 'marker'
+            summary = root / 'summary.md'
+            (root / (good + '.py')).write_text(
+                "import unittest\nfrom pathlib import Path\n"
+                "class Fixture(unittest.TestCase):\n"
+                "    def test_effect(self):\n"
+                f"        Path({str(marker)!r}).touch()\n", encoding='utf-8')
+            broken = root / (bad + '.py')
+            broken.write_text("raise RuntimeError('fixture import failure')\n", encoding='utf-8')
+            with patch.object(sys, 'path', list(sys.path)):
+                try:
+                    loader = unittest.TestLoader()
+                    discovered = loader.discover(str(root))
+                    self.assertEqual(discovered.countTestCases(), 2)
+                    self.assertEqual(len(loader.errors), 1)
+                    code, output = execute(discovered, minimum=1, summary=summary,
+                                           required_ids=frozenset({identifier}),
+                                           module_minimums={good: 1},
+                                           discovery_errors=tuple(loader.errors))
+                    self.assertEqual(code, 1)
+                    self.assertIn('CI: erros de descoberta: 1.', output)
+                    self.assertIn(bad, output)
+                    self.assertIn('fixture import failure', output)
+                    self.assertNotIn('Ran 2 tests', output)
+                    self.assertFalse(marker.exists())
+                    self.assertIn('| FAIL | 2 | 0 | 0 | 0 | 0 |',
+                                  summary.read_text(encoding='utf-8'))
+                    self.assertNotIn('fixture import failure',
+                                     summary.read_text(encoding='utf-8'))
+
+                    # Conservar os diagnósticos de cobertura mesmo quando a
+                    # descoberta já falhou.
+                    code, output = execute(discovered, minimum=3,
+                                           required_ids=frozenset({'missing.Fixture.test_required'}),
+                                           module_minimums={'missing': 1},
+                                           discovery_errors=tuple(loader.errors))
+                    self.assertEqual(code, 1)
+                    self.assertIn('CI: erros de descoberta: 1.', output)
+                    self.assertIn('cobertura abaixo do piso (3)', output)
+                    self.assertIn('módulo missing abaixo do piso (0/1)', output)
+                    self.assertIn('identidade obrigatória ausente: missing.Fixture.test_required', output)
+                    self.assertFalse(marker.exists())
+
+                    broken.unlink()
+                    loader = unittest.TestLoader()
+                    discovered = loader.discover(str(root))
+                    self.assertEqual(loader.errors, [])
+                    self.assertEqual(execute(discovered, minimum=1,
+                                             required_ids=frozenset({identifier}),
+                                             discovery_errors=tuple(loader.errors))[0], 0)
+                    self.assertTrue(marker.exists())
+                finally:
+                    sys.modules.pop(good, None)
+                    sys.modules.pop(bad, None)
+        self.assertEqual(execute(unittest.TestSuite(), discovery_errors=('fixture',))[0], 1)
+        self.assertEqual(execute(unittest.TestSuite())[0], 5)
+
+        # Colisão real de módulo: discover lança ImportError fora de
+        # loader.errors. Exercitar a entrada pública e o resumo efetivo.
+        name = 'test_biolab_discovery_shadow_fixture'
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            original = root / 'original'
+            target = root / 'tests'
+            original.mkdir()
+            target.mkdir()
+            marker = root / 'shadow-marker'
+            summary = root / 'summary.md'
+            source = ("import unittest\nfrom pathlib import Path\n"
+                      "class Fixture(unittest.TestCase):\n"
+                      "    def test_effect(self):\n"
+                      f"        Path({str(marker)!r}).touch()\n")
+            for folder in (original, target):
+                (folder / (name + '.py')).write_text(source, encoding='utf-8')
+            with patch.object(sys, 'path', [str(original), *sys.path]):
+                try:
+                    importlib.import_module(name)
+                    loader = unittest.TestLoader()
+                    with self.assertRaises(ImportError):
+                        loader.discover(str(target))
+                    self.assertEqual(loader.errors, [])
+                    stream = StringIO()
+                    with (patch.object(ci, 'ROOT', root),
+                          patch.object(ci.sys, 'stderr', stream),
+                          patch.dict(os.environ, {'GITHUB_STEP_SUMMARY': str(summary)})):
+                        self.assertEqual(ci.main(['unit']), 1)
+                    self.assertIn('CI: erros de descoberta: 1.', stream.getvalue())
+                    self.assertIn('ImportError', stream.getvalue())
+                    self.assertIn(name, stream.getvalue())
+                    self.assertIn('nenhuma suite utilizável', stream.getvalue())
+                    self.assertFalse(marker.exists())
+                    self.assertIn('| FAIL | 0 | 0 | 0 | 0 | 0 |',
+                                  summary.read_text(encoding='utf-8'))
+                    self.assertNotIn(name, summary.read_text(encoding='utf-8'))
+                finally:
+                    sys.modules.pop(name, None)
+
+        # Conservar os erros acumulados quando a descoberta aborta;
+        # não absorver interrupções nem exceções de programação arbitrárias.
+        for exception in (ImportError('fixture'), OSError('fixture'), ValueError('fixture')):
+            with (self.subTest(exception=type(exception).__name__),
+                  patch.object(ci.unittest, 'TestLoader') as mocked,
+                  patch.object(ci, 'run_suite', return_value=1) as run):
+                mocked.return_value.errors = ['erro anterior']
+                mocked.return_value.discover.side_effect = exception
+                self.assertEqual(ci.main(['unit']), 1)
+                suite = run.call_args.args[0]
+                self.assertEqual(suite.countTestCases(), 0)
+                errors = run.call_args.kwargs['discovery_errors']
+                self.assertEqual(len(errors), 2)
+                self.assertEqual(errors[0], 'erro anterior')
+                self.assertIn(type(exception).__name__, errors[1])
+        for exception in (KeyboardInterrupt(), SystemExit(7), RuntimeError('fixture')):
+            with (self.subTest(exception=type(exception).__name__),
+                  patch.object(ci.unittest, 'TestLoader') as mocked,
+                  patch.object(ci, 'run_suite') as run):
+                mocked.return_value.discover.side_effect = exception
+                with self.assertRaises(type(exception)):
+                    ci.main(['unit'])
+                run.assert_not_called()
 
     def test_duplicate_discovery_rejected_before_execution(self):
         cls = fixture()
@@ -145,14 +275,33 @@ class CIRunnerTests(unittest.TestCase):
 
     def test_coverage_floor_and_growth(self):
         self.assertEqual(ci.MIN_TESTS,
-                         {'unit': 651, 'browser': 13, 'keyboard': 29, 'metadata': 15})
+                         {'unit': 654, 'browser': 13, 'keyboard': 29, 'metadata': 15})
+        calls = []
+
+        class Fixture(unittest.TestCase):
+            def test_one(self):
+                calls.append('one')
+
+            def test_two(self):
+                calls.append('two')
+
         for minimum, expected in ((1, 0), (2, 0), (3, 1)):
-            with self.subTest(minimum=minimum):
-                suite = unittest.TestLoader().loadTestsFromTestCase(fixture())
-                code, output = execute(suite, minimum=minimum)
+            with self.subTest(minimum=minimum), tempfile.TemporaryDirectory() as directory:
+                calls.clear()
+                suite = unittest.TestLoader().loadTestsFromTestCase(Fixture)
+                summary = Path(directory) / 'summary.md'
+                code, output = execute(suite, minimum=minimum, summary=summary)
                 self.assertEqual(code, expected)
                 if expected:
                     self.assertIn('cobertura abaixo do piso (3)', output)
+                    self.assertNotIn('Ran 2 tests', output)
+                    self.assertIn('| FAIL | 2 | 0 | 0 | 0 | 0 |',
+                                  summary.read_text(encoding='utf-8'))
+                    self.assertEqual(calls, [])
+                else:
+                    self.assertEqual(calls, ['one', 'two'])
+                    self.assertIn('| PASS | 2 | 2 | 0 | 0 | 0 |',
+                                  summary.read_text(encoding='utf-8'))
 
     def test_summary_append_and_failure(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -317,7 +466,7 @@ class CIRunnerTests(unittest.TestCase):
     def test_module_floors_match_observed_suites(self):
         self.assertEqual(set(ci.MIN_MODULE_TESTS), set(ci.PATTERNS))
         self.assertEqual(len(ci.MIN_MODULE_TESTS['unit']), 59)
-        self.assertEqual(ci.MIN_MODULE_TESTS['unit']['test_ci_runner'], 30)
+        self.assertEqual(ci.MIN_MODULE_TESTS['unit']['test_ci_runner'], 31)
         for name, modules in ci.MIN_MODULE_TESTS.items():
             self.assertEqual(sum(modules.values()), ci.MIN_TESTS[name])
             self.assertTrue(all(type(n) is int and n > 0 for n in modules.values()))
@@ -338,10 +487,14 @@ class CIRunnerTests(unittest.TestCase):
         suite = unittest.TestLoader().loadTestsFromTestCase(Fixture)
         with tempfile.TemporaryDirectory() as directory:
             summary = Path(directory) / 'summary.md'
-            code, output = execute(suite, minimum=2, summary=summary,
-                                   module_minimums={'test_missing': 1, 'test_other': 1})
+            code, output = execute(suite, minimum=3, summary=summary,
+                                   module_minimums={'test_missing': 1, 'test_other': 1},
+                                   required_ids=frozenset({'test_missing.Fixture.test_required'}))
             self.assertEqual(code, 1)
+            self.assertIn('cobertura abaixo do piso (3)', output)
             self.assertIn('módulo test_missing abaixo do piso (0/1)', output)
+            self.assertIn('identidade obrigatória ausente: test_missing.Fixture.test_required', output)
+            self.assertNotIn('Ran 2 tests', output)
             self.assertIn('| FAIL | 2 | 0 | 0 | 0 | 0 |', summary.read_text(encoding='utf-8'))
         self.assertEqual(calls, [])
 
@@ -387,7 +540,7 @@ class CIRunnerTests(unittest.TestCase):
         from collections import Counter
         self.assertEqual(set(ci.REQUIRED_TESTS), set(ci.PATTERNS))
         self.assertEqual({name: len(ids) for name, ids in ci.REQUIRED_TESTS.items()},
-                         {'unit': 651, 'browser': 13, 'keyboard': 29, 'metadata': 15})
+                         {'unit': 654, 'browser': 13, 'keyboard': 29, 'metadata': 15})
         for name, identifiers in ci.REQUIRED_TESTS.items():
             self.assertIsInstance(identifiers, frozenset)
             counts = Counter(identifier.partition('.')[0] for identifier in identifiers)
@@ -465,3 +618,117 @@ class CIRunnerTests(unittest.TestCase):
                     destination.flush.assert_not_called()
                 else:
                     destination.flush.assert_called_once_with()
+
+        # O resumo só pode anunciar PASS quando o log também foi publicado.
+        # Simular uma falha inicial e outra na escrita/flush da linha final,
+        # sem interferir nos resultados de unittest nem repetir o transporte.
+        class Sink(StringIO):
+            def __init__(self, failure):
+                super().__init__()
+                self.failure = failure
+                self.final_line = False
+                self.failures = 0
+
+            def write(self, text):
+                if self.failures:
+                    raise AssertionError('transporte repetido após falha')
+                if text.startswith('CI: descobertos='):
+                    self.final_line = True
+                if ((self.failure == 'initial' and not self.final_line)
+                        or (self.failure == 'short' and self.final_line)):
+                    self.failures += 1
+                    return len(text) - 1
+                return super().write(text)
+
+            def flush(self):
+                if self.failures:
+                    raise AssertionError('flush repetido após falha')
+                if self.failure == 'flush' and self.final_line:
+                    self.failures += 1
+                    raise OSError('fixture')
+                return super().flush()
+
+        for failure in ('initial', 'short', 'flush', 'missing', 'none'):
+            with self.subTest(log_failure=failure), tempfile.TemporaryDirectory() as directory:
+                summary = Path(directory) / 'summary.md'
+                calls = []
+
+                class Probe(unittest.TestCase):
+                    def test_one(self):
+                        calls.append('executado')
+
+                suite = unittest.TestSuite([Probe('test_one')])
+                sink = None if failure == 'missing' else Sink(failure)
+                code = ci.run_suite(suite, allowed_skips={}, stream=sink, summary=summary)
+                self.assertEqual(code, 0 if failure == 'none' else 1)
+                registered = 0 if failure == 'missing' else 1
+                self.assertEqual(len(calls), registered)
+                status = 'PASS' if failure == 'none' else 'FAIL'
+                self.assertIn(f'| {status} | 1 | {registered} | 0 | 0 | 0 |',
+                              summary.read_text(encoding='utf-8'))
+                if sink is not None:
+                    self.assertEqual(sink.failures, int(failure != 'none'))
+
+        # Uma falha detetada ainda no diagnóstico de crescimento não
+        # deve iniciar a suite; nem sequer um flush é repetido.
+        sink = Sink('initial')
+        calls = []
+
+        class Growth(unittest.TestCase):
+            def test_one(self):
+                calls.append('executado')
+
+        with tempfile.TemporaryDirectory() as directory:
+            summary = Path(directory) / 'summary.md'
+            self.assertEqual(ci.run_suite(unittest.TestSuite([Growth('test_one')]),
+                                          allowed_skips={}, stream=sink, summary=summary,
+                                          required_ids=frozenset()), 1)
+            self.assertEqual(calls, [])
+            self.assertEqual(sink.failures, 1)
+            self.assertIn('| FAIL | 1 | 0 | 0 | 0 | 0 |',
+                          summary.read_text(encoding='utf-8'))
+
+        # TextIOWrapper em modo write_through pode reportar a contagem
+        # integral de caracteres apesar de uma escrita binária curta.
+        class ShortRaw(RawIOBase):
+            def __init__(self):
+                self.writes = []
+            def writable(self):
+                return True
+            def write(self, payload):
+                self.writes.append(bytes(payload))
+                return len(payload) - 1
+
+        raw = ShortRaw()
+        wrapper = TextIOWrapper(raw, encoding='utf-8', newline='\n', write_through=True)
+        try:
+            self.assertEqual(wrapper.write('ação\n'), len('ação\n'))
+            self.assertEqual(raw.writes, ['ação\n'.encode('utf-8')])
+            raw.writes.clear()
+            with tempfile.TemporaryDirectory() as directory:
+                summary = Path(directory) / 'summary.md'
+                calls.clear()
+                self.assertEqual(ci.run_suite(unittest.TestSuite([Growth('test_one')]),
+                                              allowed_skips={}, stream=wrapper, summary=summary,
+                                              required_ids=frozenset()), 1)
+                self.assertEqual(calls, [])
+                self.assertEqual(len(raw.writes), 1)
+                self.assertIn('| FAIL | 1 | 0 | 0 | 0 | 0 |',
+                              summary.read_text(encoding='utf-8'))
+        finally:
+            wrapper.detach()
+            raw.close()
+
+        # Contagem de bytes, não de caracteres, mesmo quando o wrapper
+        # exterior tem outro encoding. Preservar Unicode e LF.
+        binary = BytesIO()
+        wrapper = TextIOWrapper(binary, encoding='ascii', newline='\r\n', write_through=True)
+        try:
+            log = ci.CheckedLog(wrapper)
+            self.assertEqual(log.write('ação\n'), len('ação\n'))
+            log.flush()
+            self.assertFalse(log.failed)
+            self.assertEqual(binary.getvalue(), 'ação\n'.encode('utf-8'))
+        finally:
+            wrapper.detach()
+            binary.close()
