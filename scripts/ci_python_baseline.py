@@ -1,7 +1,7 @@
-"""Referência Python derivada dos CI #319 (49816611632) e #321 (49817098548).
+"""Referência Python derivada de #321 (49827266549) e #323 (49827001647).
 
-649 e 646 identidades unitárias únicas, respetivamente, observadas nas seis
-configurações de cada candidata. União de 651 IDs; todos os 640 anteriores
+651 identidades na main; acrescentar duas regressões de passos CI aprovadas
+nas seis configurações de #323. União de 653 IDs; todos os anteriores
 preservados. A candidata reconciliada exige prova da execução conjunta.
 Integração preservada nos dois SO, conforme #298 (49786865915).
 Alterações deliberadas da referência exigem revisão explícita.
@@ -108,6 +108,8 @@ REQUIRED_TESTS = {
         'test_ci_protection.CIProtectionTests.test_execution_must_match_workflow_repository_and_completed_attempt',
         'test_ci_protection.CIProtectionTests.test_jobs_must_be_complete_successful_and_match_run_and_head',
         'test_ci_protection.CIProtectionTests.test_ruleset_protection_and_origin_mutations',
+        'test_ci_protection.CIProtectionTests.test_rust_steps_preserve_matrix_and_windows_exception',
+        'test_ci_protection.CIProtectionTests.test_steps_required_in_every_job',
         'test_ci_runner.CIRunnerTests.test_class_skip_cannot_hide_discovered_tests',
         'test_ci_runner.CIRunnerTests.test_coverage_floor_and_growth',
         'test_ci_runner.CIRunnerTests.test_duplicate_discovery_rejected_before_execution',

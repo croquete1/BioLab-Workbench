@@ -100,6 +100,74 @@ def check_run(data, head, run, attempt):
             'Execução sem sucesso confirmado.')
 
 
+def check_steps(job):
+    """Conferir a sequência de passos publicada, não o conteúdo dos comandos."""
+    steps = job.get('steps')
+    require(type(steps) is list and steps, 'Passos do job ausentes.')
+    names = []
+    previous = 0
+    for step in steps:
+        require(type(step) is dict and type(step.get('number')) is int
+                and step['number'] > previous and type(step.get('name')) is str,
+                'Passo inválido, repetido ou fora de ordem.')
+        previous = step['number']
+        name = step['name']
+        skipped = (job['name'] == 'rust (windows-latest)' and name == 'Dependências exatas')
+        require(step.get('status') == 'completed'
+                and step.get('conclusion') == ('skipped' if skipped else 'success'),
+                'Passo obrigatório sem sucesso confirmado.')
+        # As versões/pins são verificados pelos gates próprios, não pelo nome
+        # apresentado pelo serviço. Preservar a multiplicidade das ações.
+        action = re.fullmatch(r'(Post Run|Run) actions/(checkout|setup-python)@[0-9a-f]{40}', name)
+        if name.startswith(('Run actions/', 'Post Run actions/')):
+            require(action is not None, 'Nome de ação sem referência SHA válida.')
+        names.append(f'{action[1]} actions/{action[2]}' if action else name)
+
+    start = ['Set up job', 'Run actions/checkout']
+    python = ['Run actions/setup-python', 'Confirmar CPython exato']
+    end = ['Post Run actions/setup-python', 'Post Run actions/checkout', 'Complete job']
+    unit = ['Run python scripts/check_roadmap.py', 'Run python scripts/check_upstreams.py',
+            'Run python -m scripts.run_ci_tests unit']
+    if not job['name'].startswith('rust ('):
+        extra = (['Run python -m scripts.run_ci_tests browser',
+                  'Run python -m scripts.run_ci_tests keyboard']
+                 if job['name'].startswith('docs (') else [])
+        require(names == start + python + unit + extra + end,
+                'Sequência de validação Python incompleta ou inesperada.')
+        return None
+
+    prefix = 'Run python -X utf8 -m scripts.check_ci_rust_versions '
+    declarations = [name for name in names if name.startswith(prefix)]
+    require(len(declarations) == 1, 'Declaração de versões Rust ausente ou repetida.')
+    versions = declarations[0][len(prefix):].split(' ')
+    require(len(versions) == 3 and all(re.fullmatch(
+        r'(0|[1-9][0-9]{0,5})[.](0|[1-9][0-9]{0,5})[.](0|[1-9][0-9]{0,5})', version)
+        for version in versions), 'Versões Rust inválidas.')
+    current, intermediate, minimum = versions
+    numeric = [tuple(map(int, version.split('.'))) for version in versions]
+    require(numeric[0] > numeric[1] > numeric[2], 'Versões Rust não decrescentes.')
+    cargo = f'Run cargo +{current}'
+    rust_tests = 'Run python -X utf8 -m scripts.run_ci_rust --toolchain '
+    metadata = ['Run python -m scripts.run_ci_tests metadata']
+    expected = start + [
+        f'Run rustup toolchain install {current} --profile minimal --component rustfmt --component clippy',
+        f'Run rustup toolchain install {intermediate} --profile minimal',
+        f'Run rustup toolchain install {minimum} --profile minimal',
+    ] + python + declarations + [
+        cargo + ' fetch --locked', 'Dependências exatas',
+        cargo + ' fmt --all -- --check',
+        cargo + ' clippy --locked --offline --all-targets -- -D warnings',
+        cargo + ' build --locked --offline', rust_tests + current,
+    ] + metadata + python + metadata
+    for version in (intermediate, minimum):
+        expected.extend([f'Run rustc +{version} --version',
+                         f'Run cargo +{version} build --locked --offline',
+                         rust_tests + version])
+    require(names == expected + ['Post Run actions/setup-python'] + end,
+            'Sequência de validação Rust incompleta ou inesperada.')
+    return tuple(versions)
+
+
 def check_jobs(data, head, run, attempt):
     check_identity(head, run, attempt)
     require(type(data) is dict and type(data.get('total_count')) is int
@@ -108,6 +176,7 @@ def check_jobs(data, head, run, attempt):
             'Fotografia de jobs incompleta ou matriz inesperada.')
     names = set()
     identifiers = set()
+    rust_versions = set()
     for job in data['jobs']:
         require(type(job) is dict and type(job.get('name')) is str
                 and job['name'] in CHECKS and job['name'] not in names,
@@ -123,7 +192,11 @@ def check_jobs(data, head, run, attempt):
                 'Job de outro SHA, execução, tentativa ou workflow.')
         require(job.get('status') == 'completed' and job.get('conclusion') == 'success',
                 'Job sem sucesso confirmado: ' + job['name'])
+        versions = check_steps(job)
+        if versions is not None:
+            rust_versions.add(versions)
     require(names == CHECKS, 'Matriz de jobs incompleta.')
+    require(len(rust_versions) == 1, 'Matrizes Rust diferentes entre sistemas.')
 
 
 def main(argv=None):
@@ -147,7 +220,7 @@ def main(argv=None):
         # Os diagnósticos de contrato abaixo são produzidos por valores fixos.
         print('CI: fotografia incoerente ou checks insuficientes.', file=sys.stderr)
         return 2
-    print('CI: oito checks obrigatórios e oito jobs PASS na tentativa declarada; autenticidade e atualidade não verificadas.')
+    print('CI: oito checks obrigatórios e oito jobs PASS e passos conferidos na tentativa declarada; autenticidade e atualidade não verificadas.')
     return 0
 
 

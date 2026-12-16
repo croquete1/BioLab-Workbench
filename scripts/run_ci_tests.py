@@ -16,8 +16,8 @@ PATTERNS = {
     'keyboard': 'e2e_keyboard.py',
     'metadata': 'e2e_metadata.py',
 }
-# Pisos unitários: união de #319 (49816611632) e #321 (49817098548),
-# 651 IDs em 59 módulos; execução conjunta exigida no SHA reconciliado.
+# Pisos unitários: #321 (49827266549) e regressões #323 (49827001647),
+# 653 IDs em 59 módulos; execução conjunta exigida no SHA reconciliado.
 # Crescimento livre; reduções ou movimentos deliberados exigem revisão.
 MIN_MODULE_TESTS = {
     'unit': {
@@ -38,7 +38,7 @@ MIN_MODULE_TESTS = {
         'test_benchmark_validation_paths': 5,
         'test_bounded_reader_views': 6,
         'test_browser_support': 6,
-        'test_ci_protection': 5,
+        'test_ci_protection': 7,
         'test_ci_runner': 30,
         'test_ci_rust': 14,
         'test_ci_rust_versions': 5,
