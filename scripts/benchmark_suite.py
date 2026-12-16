@@ -190,6 +190,11 @@ def run_suite(revision, samples, suite_id=SUITE):
 
 def compare_reports(previous, current):
     left, right = validate_report(previous), validate_report(current)
+    return _compare_validated_reports(previous, current, left, right)
+
+
+def _compare_validated_reports(previous, current, left, right):
+    """Consumir os resultados da validação integral feita pelo chamador."""
     require(previous['suite'] == current['suite'])
     require(previous['samples'] == current['samples'])
     cases = []
