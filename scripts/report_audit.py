@@ -3,7 +3,7 @@ import argparse
 import json
 from pathlib import Path
 
-from . import (a2_verify, benchmark_evidence, benchmark_suite, hardware_summary,
+from . import (a2_verify, benchmark_evidence, benchmark_suite, hardware_compare_verify, hardware_summary,
                metadata_verify, nvidia_summary, nvidia_telemetry, package_verify,
                queue_summary, queue_verify)
 from .cli_exit import exit_cli, report_error, write_output
@@ -43,6 +43,7 @@ PAYLOAD_VALIDATORS = {
     'inventory-projection': _json_validator(hardware_summary.validate_inventory),
     'nvidia-inventory': nvidia_summary.decode_projection,
     'queue-snapshot': queue_summary.parse_summary,
+    'inventory-comparison': hardware_compare_verify.decode_report,
 }
 
 

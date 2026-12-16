@@ -8,7 +8,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from scripts import report_audit_view, report_audit_contract
+from scripts import hardware_compare, report_audit_view, report_audit_contract
 from scripts import (benchmark_evidence, benchmark_suite, demo_package, demo_panel,
                      hardware_summary, metadata_report, nvidia_summary, nvidia_telemetry,
                      queue_compare, queue_summary, report_audit)
@@ -84,7 +84,10 @@ def documents():
             ('nvidia-telemetry-comparison', encode(compared)),
             ('inventory-projection', encode(inventory)),
             ('nvidia-inventory', encode(nvidia_raw)),
-            ('queue-snapshot', encode(new))]
+            ('queue-snapshot', encode(new)),
+            ('inventory-comparison', hardware_compare.parse_comparison(encode({
+                'schema_version': 1, 'previous': inventory, 'current': inventory}),
+                include_vram_distribution=True))]
 
 
 class ReportAuditTests(unittest.TestCase):
@@ -103,7 +106,7 @@ class ReportAuditTests(unittest.TestCase):
             items = self.save(Path(directory), inputs)
             result = report_audit.audit(items)
             self.assertEqual(set(report_audit.LIMITS), {kind for kind, _ in items})
-            self.assertEqual(result['schema_version'], 4)
+            self.assertEqual(result['schema_version'], 5)
             self.assertEqual(result['counts'], {'coherent': len(items), 'invalid': 0, 'unreadable': 0})
             self.assertEqual(result['requested'], len(items))
             self.assertEqual(report_audit.result_code(result), 0)
@@ -354,6 +357,33 @@ class ReportAuditTests(unittest.TestCase):
             self.assertEqual(result.stdout, report_audit_view.render_html(report).encode())
             self.assertIn(b'contrato v4', result.stdout)
             self.assertIn('campos consumidos pelo resumo'.encode(), result.stdout)
+
+    def test_saved_inventory_comparison_in_mixed_audit(self):
+        inputs = dict(documents())
+        kind = 'inventory-comparison'
+        changed = json.loads(inputs[kind])
+        changed['sections']['memory']['available_bytes']['state'] = 'unknown'
+        with tempfile.TemporaryDirectory() as directory:
+            items = self.save(Path(directory), [('queue-snapshot', inputs['queue-snapshot']),
+                (kind, inputs[kind]), ('nvidia-telemetry', inputs['nvidia-telemetry']),
+                (kind, encode(changed)), (kind, None)])
+            result = report_audit.audit(items)
+            self.assertEqual(result['schema_version'], 5)
+            self.assertEqual(result['counts'], {'coherent': 3, 'invalid': 1, 'unreadable': 1})
+            self.assertEqual(report_audit.audit(items[:1])['schema_version'], 4)
+            self.assertEqual(report_audit.audit(items[-1:])['schema_version'], 5)
+            self.assertEqual(report_audit_contract.version_for_kinds(
+                row['kind'] for row in reversed(result['items'])), 5)
+            with self.assertRaises(ValueError):
+                report_audit_contract.validate_report(dict(result, schema_version=4))
+            with self.assertRaises(ValueError):
+                report_audit_contract.validate_report(dict(report_audit.audit(items[:1]), schema_version=5))
+            self.assertEqual(report_audit_contract.decode_report(
+                report_audit_contract.encode_report(result)), result)
+            html = report_audit_view.render_html(result)
+            self.assertIn('contrato v5', html)
+            self.assertIn('Comparação declarativa de inventários', html)
+            self.assertNotIn('private-', html)
 
     def test_native_mixed_cli_and_saved_panel(self):
         from test_metadata_verify import documents as native_documents
