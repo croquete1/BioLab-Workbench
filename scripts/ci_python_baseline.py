@@ -3,7 +3,8 @@
 653 identidades anteriores preservadas; nova regressão de descoberta
 aprovada nas seis configurações de #330 (654 IDs). A regressão de
 fontes do auditor #348 passou nas seis configurações de 49866232417.
-Total: 655 IDs.
+A regressão de matriz Rust #352 passou nas seis configurações de
+49867814313. Total: 656 IDs.
 Integração preservada nos dois SO, conforme #298 (49786865915).
 Alterações deliberadas da referência exigem revisão explícita.
 """
@@ -107,6 +108,7 @@ REQUIRED_TESTS = {
         'test_ci_protection.CIProtectionTests.test_cli_saved_snapshots_and_failure_codes',
         'test_ci_protection.CIProtectionTests.test_exact_matrix_and_current_four_check_gap',
         'test_ci_protection.CIProtectionTests.test_execution_must_match_workflow_repository_and_completed_attempt',
+        'test_ci_protection.CIProtectionTests.test_expected_rust_matrix_matches_both_systems',
         'test_ci_protection.CIProtectionTests.test_jobs_must_be_complete_successful_and_match_run_and_head',
         'test_ci_protection.CIProtectionTests.test_ruleset_protection_and_origin_mutations',
         'test_ci_protection.CIProtectionTests.test_rust_steps_preserve_matrix_and_windows_exception',

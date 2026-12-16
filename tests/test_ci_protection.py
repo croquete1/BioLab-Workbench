@@ -240,6 +240,28 @@ class CIProtectionTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             ci.check_jobs(data, HEAD, RUN, ATTEMPT)
 
+    def test_expected_rust_matrix_matches_both_systems(self):
+        previous = ('1.100.1', '1.85.1', '1.85.0')
+        migrated = ('1.100.1', '1.90.0', '1.89.0')
+        for versions, other in ((previous, migrated), (migrated, previous)):
+            data = jobs()
+            for job in data['jobs']:
+                if job['name'].startswith('rust ('):
+                    job['steps'] = steps_for(job['name'], versions)
+            frozen = copy.deepcopy(data)
+            self.assertEqual(ci.check_jobs(data, HEAD, RUN, ATTEMPT), versions)
+            self.assertEqual(ci.check_jobs(data, HEAD, RUN, ATTEMPT,
+                                           expected_versions=list(versions)), versions)
+            with self.assertRaisesRegex(ValueError, 'Matriz Rust divergente'):
+                ci.check_jobs(data, HEAD, RUN, ATTEMPT, expected_versions=other)
+            self.assertEqual(data, frozen)
+        for selection in (True, '1.100.1', (), previous[:2], (*previous, '1.0.0'),
+                          (1, *previous[1:]), ('01.100.1', *previous[1:]),
+                          ('1.1000000.1', *previous[1:]), ('1.100.1\n', *previous[1:]),
+                          (previous[0], previous[1], previous[1]), tuple(reversed(previous))):
+            with self.subTest(selection=selection), self.assertRaises(ValueError):
+                ci.check_jobs(jobs(), HEAD, RUN, ATTEMPT, expected_versions=selection)
+
     def test_execution_must_match_workflow_repository_and_completed_attempt(self):
         data = execution()
         frozen = copy.deepcopy(data)
@@ -328,6 +350,23 @@ class CIProtectionTests(unittest.TestCase):
                     self.assertNotIn('private-', err)
                 read.assert_not_called()
 
+            old_matrix = ('1.100.1', '1.85.1', '1.85.0')
+            new_matrix = ('1.100.1', '1.90.0', '1.89.0')
+            code, out, err = invoke()
+            self.assertEqual((code, err), (0, ''))
+            self.assertIn('Matriz Rust declarada: 1.100.1, 1.85.1, 1.85.0; sem seleção externa de versões.', out)
+            code, out, err = invoke(('--rust-versions', *old_matrix))
+            self.assertEqual((code, err), (0, ''))
+            self.assertIn('correspondência exata conferida', out)
+            code, out, err = invoke(('--rust-versions', *new_matrix))
+            self.assertEqual((code, out), (2, ''))
+            self.assertIn('Matriz Rust divergente', err)
+            with patch.object(ci, 'read_snapshot') as read:
+                for selection in (('private-version', *old_matrix[1:]), tuple(reversed(old_matrix))):
+                    code, out, err = invoke(('--rust-versions', *selection))
+                    self.assertEqual((code, out), (2, ''))
+                    self.assertNotIn('private-version', err)
+                read.assert_not_called()
             code, out, err = invoke(('--event', 'pull_request'))
             self.assertEqual((code, err), (0, ''))
             self.assertIn('Evento declarado: pull_request.', out)
