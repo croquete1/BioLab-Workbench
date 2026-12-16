@@ -2,6 +2,7 @@
 import json
 from hashlib import sha256
 from io import BytesIO
+import os
 from pathlib import Path
 import subprocess
 import sys
@@ -44,6 +45,82 @@ class MetadataEndToEndTests(unittest.TestCase):
     def consume(self, data):
         return run([sys.executable, '-m', 'scripts.metadata_report'],
                    json.dumps(data).encode('utf-8'))
+
+    def test_own_source_package_builds_offline_and_matches_checkout(self):
+        from scripts import release_source, release_verify
+
+        # Só código próprio do HEAD em teste, nunca um pacote indicado pelo
+        # utilizador. A coerência do verificador não autentica código alheio.
+        commit = release_source.resolve_commit('HEAD', ROOT)
+        artifacts = release_source.build_release(commit, ROOT)
+        archive_name = next(name for name in artifacts if name.endswith('-fonte.zip'))
+        stem = archive_name.removesuffix('-fonte.zip')
+        with tempfile.TemporaryDirectory(prefix='bl-src-') as directory:
+            root = Path(directory)
+            package = root / 'package'
+            release_source.write_release(artifacts, package)
+            self.assertEqual(release_verify.verify_directory(package, commit), commit)
+            extracted = root / 'source'
+            extracted.mkdir()
+            # Extrair os bytes próprios acabados de produzir, não reler uma
+            # entrada externa após verificação.
+            with ZipFile(BytesIO(artifacts[archive_name])) as archive:
+                archive.extractall(extracted)
+            checkout = extracted / stem
+            self.assertEqual((checkout / 'BIOLAB-COMMIT.txt').read_bytes(),
+                             (commit + '\n').encode('ascii'))
+            self.assertFalse((checkout / '.git').exists())
+            self.assertFalse((checkout / 'target').exists())
+            lockfile = checkout / 'Cargo.lock'
+            lock_before = lockfile.read_bytes()
+            target = root / 'build'
+            environment = dict(os.environ, RUSTUP_AUTO_INSTALL='0',
+                               CARGO_NET_OFFLINE='true')
+            # Cache de dependências/toolchain preparada pelo job Rust.
+            # Target separado: não reutilizar o binário do checkout.
+            build = subprocess.run(
+                ['cargo', '+1.100.1', 'build', '--locked', '--offline',
+                 '--target-dir', str(target)],
+                cwd=checkout, env=environment, capture_output=True, timeout=120)
+            self.assertEqual(build.returncode, 0, build.stderr)
+            binary = target / 'debug' / CORE.name
+            self.assertTrue(binary.is_file())
+            self.assertEqual(lockfile.read_bytes(), lock_before)
+            pair = (checkout / 'tests' / 'fixtures' / 'panel-comparison-v1.tsv').read_bytes()
+            self.assertEqual(pair, self.pair)
+            _, current = pair.split(b'\n---\n', 1)
+            products = {}
+            for command, data, key in (
+                    ('describe-manifest', current, 'references'),
+                    ('describe-comparison', pair, 'comparison')):
+                result = subprocess.run([str(binary), command, '1'], input=data,
+                                        cwd=checkout, capture_output=True, timeout=15)
+                reference = run([str(CORE), command, '1'], data)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual(reference.returncode, 0, reference.stderr)
+                self.assertEqual(result.stderr, b'')
+                self.assertEqual(result.stdout, reference.stdout)
+                products[key] = json.loads(result.stdout)
+            envelope = {'schema_version': 1, **products,
+                        'inventory': demo_panel.fixture_inventory()}
+            payload = json.dumps(envelope).encode('utf-8')
+            # Ignorar PYTHONPATH/PYTHONHOME e pacotes de utilizador, importar
+            # os scripts da pasta extraída; sem bytecode no pacote.
+            result = subprocess.run(
+                [sys.executable, '-E', '-s', '-B', '-m', 'scripts.metadata_report'],
+                cwd=checkout, input=payload, capture_output=True, timeout=30)
+            reference = self.consume(envelope)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual(reference.returncode, 0, reference.stderr)
+            self.assertEqual(result.stderr, b'')
+            self.assertEqual(result.stdout, reference.stdout)
+            self.assertEqual(lockfile.read_bytes(), lock_before)
+            self.assertFalse((checkout / '.git').exists())
+            self.assertEqual({path.name: path.read_bytes() for path in package.iterdir()},
+                             artifacts)
+            print(f'RELEASE_SOURCE_BUILD sys={sys.platform} commit={commit} '
+                  f'python={sys.version_info.major}.{sys.version_info.minor} '
+                  'rust=1.100.1 offline=PASS metadata=PASS', flush=True)
 
     def test_real_producers_and_consumer_preserve_complete_contract(self):
         data = self.envelope()
