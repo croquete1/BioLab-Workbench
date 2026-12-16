@@ -227,6 +227,15 @@ def read_report(path):
                       parse_constant=reject_constant)
 
 
+def read_comparison(previous_path, current_path):
+    """Validar cada relatório uma vez, preservando a precedência de leitura."""
+    previous = read_report(previous_path)
+    left = validate_report(previous)
+    current = read_report(current_path)
+    right = validate_report(current)
+    return _compare_validated_reports(previous, current, left, right)
+
+
 def encode(report):
     payload = (json.dumps(report, ensure_ascii=False, sort_keys=True,
                           separators=(',', ':'), allow_nan=False) + '\n').encode('utf-8')
@@ -250,9 +259,7 @@ def main():
         if args.command == 'run':
             result = run_suite(args.revision, args.samples, args.suite)
         else:
-            previous = read_report(args.previous)
-            validate_report(previous)
-            result = compare_reports(previous, read_report(args.current))
+            result = read_comparison(args.previous, args.current)
         output = encode(result)
     except (ValueError, KeyError, TypeError, RecursionError, OverflowError, RuntimeError):
         return report_error('Benchmark inválido, incoerente ou divergente.', 2)
