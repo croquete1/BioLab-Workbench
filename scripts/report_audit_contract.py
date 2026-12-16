@@ -1,13 +1,13 @@
 """Contrato comum ao produtor e aos consumidores de diagnósticos offline."""
 import json
 
-from . import benchmark_evidence, benchmark_suite, hardware_summary, queue_verify
+from . import benchmark_evidence, benchmark_suite, hardware_summary, metadata_verify, queue_verify
 from .hardware_summary import reject_constant, unique_object
 from .package_format import MAX_PACKAGE_BYTES
 from .panel_contract import count, fields, require
 
 MAX_ITEMS = 32
-LIMITS = {
+V1_LIMITS = {
     'a1-zip': MAX_PACKAGE_BYTES,
     'a2-json': MAX_PACKAGE_BYTES,
     'a2-zip': MAX_PACKAGE_BYTES,
@@ -18,6 +18,8 @@ LIMITS = {
     'benchmark': benchmark_suite.MAX_REPORT,
     'benchmark-evidence': benchmark_evidence.MAX_EVIDENCE,
 }
+NATIVE_LIMITS = dict(metadata_verify.LIMITS)
+LIMITS = {**V1_LIMITS, **NATIVE_LIMITS}
 STATES = ('coherent', 'invalid', 'unreadable')
 LABELS = {'coherent': 'coerente', 'invalid': 'inválido ou incoerente',
           'unreadable': 'falha de leitura'}
@@ -32,7 +34,9 @@ KINDS = tuple(LIMITS)
 def validate_report(data):
     """Contrato fechado; validar posições e derivar as contagens da tabela."""
     fields(data, {'schema_version', 'scope', 'requested', 'counts', 'items', *FLAGS})
-    require(type(data['schema_version']) is int and data['schema_version'] == 1)
+    version = data['schema_version']
+    require(type(version) is int and version in (1, 2))
+    allowed = V1_LIMITS if version == 1 else LIMITS
     require(data['scope'] == 'explicit_local_documents')
     for flag in FLAGS:
         require(data[flag] is False)
@@ -44,13 +48,17 @@ def validate_report(data):
         count(value, MAX_ITEMS)
     require(type(items) is list and len(items) == data['requested'])
     derived = dict.fromkeys(STATES, 0)
+    has_native = False
     for position, row in enumerate(items, 1):
         fields(row, {'position', 'kind', 'state'})
         require(type(row['position']) is int and row['position'] == position)
-        require(type(row['kind']) is str and row['kind'] in KINDS)
+        require(type(row['kind']) is str and row['kind'] in allowed)
+        has_native = has_native or row['kind'] in NATIVE_LIMITS
         require(type(row['state']) is str and row['state'] in STATES)
         derived[row['state']] += 1
     require(derived == counts)
+    # Uma seleção antiga conserva o contrato v1, mesmo com falhas.
+    require((version == 2) == has_native)
     return data
 
 

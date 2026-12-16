@@ -65,6 +65,7 @@ def documents():
     evidence = {'schema_version': 1, 'scope': benchmark_evidence.SCOPE,
                 'benchmark': v2, 'before': obs, 'after': copy.deepcopy(obs),
                 **dict.fromkeys(benchmark_evidence.FLAGS, False)}
+    from test_metadata_verify import documents as native_documents
     return [('a1-zip', demo_package.build_package()),
             ('a2-json', metadata_report.parse_report(encode(envelope), structured_inventory=True)),
             ('a2-zip', metadata_report.parse_report(encode(envelope), structured_inventory=True,
@@ -73,7 +74,9 @@ def documents():
             ('queue-comparison', encode(queue_compare.compare_snapshots(old, new))),
             ('inventory-summary', encode(summary)), ('nvidia-summary', encode(nvidia)),
             ('benchmark', encode(v1)), ('benchmark', encode(v2)),
-            ('benchmark-evidence', encode(evidence))]
+            ('benchmark-evidence', encode(evidence)),
+            ('a1-fixture', demo_package.build_package()),
+            *((kind, encode(data)) for kind, data in native_documents().items())]
 
 
 class ReportAuditTests(unittest.TestCase):
@@ -92,6 +95,7 @@ class ReportAuditTests(unittest.TestCase):
             items = self.save(Path(directory), inputs)
             result = report_audit.audit(items)
             self.assertEqual(set(report_audit.LIMITS), {kind for kind, _ in items})
+            self.assertEqual(result['schema_version'], 2)
             self.assertEqual(result['counts'], {'coherent': len(items), 'invalid': 0, 'unreadable': 0})
             self.assertEqual(result['requested'], len(items))
             self.assertEqual(report_audit.result_code(result), 0)
@@ -218,3 +222,77 @@ class ReportAuditTests(unittest.TestCase):
             self.assertEqual(report_audit.main(), 2)
             reader.assert_not_called()
             writer.assert_not_called()
+
+    def test_version_selection_and_distinct_a1_contracts(self):
+        from scripts.package_format import build_stored_package
+        from scripts import package_verify, metadata_verify
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            valid = demo_package.build_package()
+            members = package_verify.verified_members(valid, 'demo')
+            contents = {name: bytes(value) for name, value in members.items()
+                        if name != 'SHA256SUMS'}
+            contents['painel.html'] += b' '
+            altered = build_stored_package('demo', contents)
+            items = self.save(root, [('a1-zip', altered), ('a1-fixture', altered),
+                                     ('a1-fixture', valid), ('references', None)])
+            legacy = report_audit.audit(items[:1])
+            self.assertEqual(legacy['schema_version'], 1)
+            self.assertEqual(legacy['counts']['coherent'], 1)
+            report = report_audit.audit(items)
+            self.assertEqual(report['schema_version'], 2)
+            self.assertEqual([row['state'] for row in report['items']],
+                             ['coherent', 'invalid', 'coherent', 'unreadable'])
+            self.assertEqual(report_audit.result_code(report), 2)
+            self.assertEqual(report_audit_contract.decode_report(
+                report_audit_contract.encode_report(report)), report)
+            for original, version in ((legacy, 2), (report, 1)):
+                changed = dict(original, schema_version=version)
+                with self.assertRaises(ValueError):
+                    report_audit_contract.validate_report(changed)
+            with patch.object(metadata_verify.demo_package, 'LICENSE_PATH',
+                              root / 'missing-license'):
+                result = report_audit.audit([items[2], items[0]])
+                self.assertEqual([row['state'] for row in result['items']],
+                                 ['unreadable', 'coherent'])
+                self.assertEqual(report_audit.result_code(result), 1)
+
+    def test_native_mixed_cli_and_saved_panel(self):
+        from test_metadata_verify import documents as native_documents
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            native = native_documents()
+            wrong = copy.deepcopy(native['pair'])
+            wrong['references']['references'][0]['sha256'] = 'c' * 64
+            items = self.save(root, [('pair', encode(native['pair'])),
+                                     ('pair', encode(wrong)),
+                                     ('adapter', None),
+                                     ('exchange-summary', encode(native['exchange-summary']))])
+            command = [sys.executable, '-m', 'scripts.report_audit']
+            command += [arg for kind, path in items for arg in ('--item', kind, str(path))]
+            report = report_audit.audit(items)
+            self.assertEqual(report['schema_version'], 2)
+            self.assertEqual(report['counts'], {'coherent': 2, 'invalid': 1, 'unreadable': 1})
+            for fmt in ('json', 'text', 'html'):
+                result = subprocess.run(command + ['--format', fmt], cwd=ROOT,
+                                        capture_output=True, timeout=30)
+                self.assertEqual(result.returncode, 2, result.stderr)
+                self.assertEqual(result.stderr, b'')
+                self.assertNotIn(b'private-', result.stdout)
+                if fmt == 'json':
+                    self.assertEqual(json.loads(result.stdout), report)
+                elif fmt == 'html':
+                    self.assertEqual(result.stdout,
+                                     report_audit_view.render_html(report, fresh=True).encode())
+                    self.assertIn(b'contrato v2', result.stdout)
+                else:
+                    self.assertEqual(result.stdout, report_audit.render_text(report).encode())
+            saved = root / 'diagnostic.json'
+            saved.write_bytes(report_audit_contract.encode_report(report))
+            for _, path in items:
+                path.unlink(missing_ok=True)
+            result = subprocess.run([sys.executable, '-m', 'scripts.report_audit_view', str(saved)],
+                                    cwd=ROOT, capture_output=True, timeout=30)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual(result.stdout, report_audit_view.render_html(report).encode())
+            self.assertIn(b'contrato v2', result.stdout)
