@@ -4,10 +4,8 @@ Não autentica a origem nem recupera inventários, frames ou tarefas originais.
 A verificação ZIP estrutural mantém-se independente deste consumidor.
 """
 import argparse
-from io import BytesIO
 import json
 from pathlib import Path
-from zipfile import ZipFile
 
 if __package__:
     from .cli_exit import exit_cli, report_error, write_output
@@ -18,7 +16,7 @@ if __package__:
     from .metadata_html import render_report
     from .metadata_package import INSTRUCTIONS
     from .package_format import MAX_PACKAGE_BYTES
-    from .package_verify import verify_package
+    from .package_verify import verified_members
     from .panel_contract import require, validate_adapter, validate_comparison, validate_references
     from .queue_aggregate_contract import validate_queue_summary, validate_queue_comparison
 else:
@@ -30,7 +28,7 @@ else:
     from metadata_html import render_report
     from metadata_package import INSTRUCTIONS
     from package_format import MAX_PACKAGE_BYTES
-    from package_verify import verify_package
+    from package_verify import verified_members
     from panel_contract import require, validate_adapter, validate_comparison, validate_references
     from queue_aggregate_contract import validate_queue_summary, validate_queue_comparison
 
@@ -97,11 +95,16 @@ def verify_json(payload):
 def verified_zip_model(payload):
     """Conferir integridade e representações antes de devolver o modelo."""
     try:
-        verify_package(payload, 'metadata')
-        with ZipFile(BytesIO(payload)) as archive:
-            require(archive.read('LEIA-ME.txt') == INSTRUCTIONS.encode('utf-8'))
-            model = verify_json(archive.read('relatorio.json'))
-            require(archive.read('relatorio.html') == render_report(model).encode('utf-8'))
+        # Congelar entradas mutáveis antes de validar; a CLI já fornece bytes.
+        if type(payload) is not bytes:
+            view = memoryview(payload)
+            require(view.nbytes <= MAX_PACKAGE_BYTES)
+            payload = bytes(view)
+            del view
+        members = verified_members(payload, 'metadata')
+        require(members['LEIA-ME.txt'] == INSTRUCTIONS.encode('utf-8'))
+        model = verify_json(bytes(members['relatorio.json']))
+        require(members['relatorio.html'] == render_report(model).encode('utf-8'))
         return model
     except (ValueError, KeyError, TypeError, RecursionError, OverflowError,
             OSError, RuntimeError) as error:

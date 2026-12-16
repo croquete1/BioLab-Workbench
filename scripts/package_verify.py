@@ -107,8 +107,8 @@ def verify_central_directory(payload, infos, directory_start):
         raise ValueError('Limite do índice central incoerente.')
 
 
-def verify_package(payload, kind):
-    """Verificar somente os membros esperados e os hashes declarados no próprio ZIP."""
+def _verified_ranges(payload, kind):
+    """Devolver os limites físicos apenas após todos os controlos de integridade."""
     if len(payload) > MAX_PACKAGE_BYTES or kind not in MEMBERS:
         raise ValueError('Pacote demasiado extenso ou formato não suportado.')
     try:
@@ -151,10 +151,29 @@ def verify_package(payload, kind):
             start, end = ranges['SHA256SUMS']
             if view[start:end] != expected:
                 raise ValueError('Checksums incoerentes.')
+            return ranges
     except (BadZipFile, ValueError, RuntimeError, NotImplementedError, EOFError,
             OSError, struct.error) as error:
         # Não publicar nomes ou dados arbitrários provenientes do pacote.
         raise ValueError('Pacote inválido ou incoerente.') from error
+
+
+def verify_package(payload, kind):
+    """Verificar somente os membros esperados e os hashes declarados no próprio ZIP."""
+    _verified_ranges(payload, kind)
+
+
+def verified_members(payload, kind):
+    """Emprestar membros do mesmo buffer imutável, após conferência integral.
+
+    Não aceitar buffers mutáveis: os bytes usados pelo consumidor têm de ser
+    os mesmos que passaram todos os controlos. Não extrair nem abrir membros.
+    """
+    if type(payload) is not bytes:
+        raise ValueError('É necessário um pacote imutável.')
+    ranges = _verified_ranges(payload, kind)
+    view = memoryview(payload)
+    return {name: view[start:end] for name, (start, end) in ranges.items()}
 
 
 def main():
