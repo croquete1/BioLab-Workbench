@@ -145,7 +145,7 @@ class CIRunnerTests(unittest.TestCase):
 
     def test_coverage_floor_and_growth(self):
         self.assertEqual(ci.MIN_TESTS,
-                         {'unit': 632, 'browser': 13, 'keyboard': 29, 'metadata': 15})
+                         {'unit': 640, 'browser': 13, 'keyboard': 29, 'metadata': 15})
         for minimum, expected in ((1, 0), (2, 0), (3, 1)):
             with self.subTest(minimum=minimum):
                 suite = unittest.TestLoader().loadTestsFromTestCase(fixture())
@@ -317,7 +317,7 @@ class CIRunnerTests(unittest.TestCase):
     def test_module_floors_match_observed_suites(self):
         self.assertEqual(set(ci.MIN_MODULE_TESTS), set(ci.PATTERNS))
         self.assertEqual(len(ci.MIN_MODULE_TESTS['unit']), 58)
-        self.assertEqual(ci.MIN_MODULE_TESTS['unit']['test_ci_runner'], 28)
+        self.assertEqual(ci.MIN_MODULE_TESTS['unit']['test_ci_runner'], 30)
         for name, modules in ci.MIN_MODULE_TESTS.items():
             self.assertEqual(sum(modules.values()), ci.MIN_TESTS[name])
             self.assertTrue(all(type(n) is int and n > 0 for n in modules.values()))
@@ -387,7 +387,7 @@ class CIRunnerTests(unittest.TestCase):
         from collections import Counter
         self.assertEqual(set(ci.REQUIRED_TESTS), set(ci.PATTERNS))
         self.assertEqual({name: len(ids) for name, ids in ci.REQUIRED_TESTS.items()},
-                         {'unit': 634, 'browser': 13, 'keyboard': 29, 'metadata': 15})
+                         {'unit': 640, 'browser': 13, 'keyboard': 29, 'metadata': 15})
         for name, identifiers in ci.REQUIRED_TESTS.items():
             self.assertIsInstance(identifiers, frozenset)
             counts = Counter(identifier.partition('.')[0] for identifier in identifiers)
