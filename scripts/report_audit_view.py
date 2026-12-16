@@ -32,6 +32,7 @@ KIND_LABELS = {
     'inventory-projection': 'Inventário v6 (campos da projeção)',
     'nvidia-inventory': 'Consulta NVIDIA guardada',
     'queue-snapshot': 'Descrição guardada da fila',
+    'inventory-comparison': 'Comparação declarativa de inventários',
 }
 NOTE = ('Diagnóstico guardado fornecido pelo operador. A estrutura foi conferida, '
         'mas os documentos originais não foram relidos. Não comprova a realização '

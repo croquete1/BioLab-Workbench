@@ -1,5 +1,5 @@
 """Provas da validação de relatórios Cargo, sem exigir Rust nos jobs Python."""
-from io import StringIO
+from io import BytesIO, RawIOBase, StringIO, TextIOWrapper
 from pathlib import Path
 import subprocess
 import sys
@@ -38,9 +38,9 @@ class RustCITests(unittest.TestCase):
             for grow in (False, True):
                 totals = ci.verify_output(fixture(platform, grow=grow), platform)
                 self.assertEqual(len(totals), 13)
-                self.assertEqual(sum(value[1] for value in totals.values()), 6)
-                self.assertEqual(totals['src/lib.rs'][0], 70 + int(grow))
-                self.assertEqual(totals['tests/queue.rs'][0], 34 if platform == 'linux' else 33)
+                self.assertEqual(sum(value[1] for value in totals.values()), 7)
+                self.assertEqual(totals['src/lib.rs'][0], 71 + int(grow))
+                self.assertEqual(totals['tests/queue.rs'][0], 40 if platform == 'linux' else 38)
 
     def test_missing_or_reduced_target_cannot_be_compensated(self):
         data = fixture(grow=True)
@@ -65,16 +65,16 @@ class RustCITests(unittest.TestCase):
     def test_reject_filtered_or_interleaved_subprocess_reports(self):
         data = fixture()
         for altered in (data.replace('0 filtered out;', '1 filtered out;', 1),
-                        data.replace('running 38 tests', 'running 38 tests\nrunning 1 test'),
-                        data.replace('34 passed;', '34 passed; 1 filtered out;'),
-                        data.replace('test result: ok. 34 passed;',
+                        data.replace('running 45 tests', 'running 45 tests\nrunning 1 test'),
+                        data.replace('40 passed;', '40 passed; 1 filtered out;'),
+                        data.replace('test result: ok. 40 passed;',
                                      'test result: oktest second_open_is_refused ... . 1 passed;')):
             with self.assertRaises(ValueError):
                 ci.verify_output(altered, 'linux')
 
     def test_malformed_duplicate_and_missing_results(self):
         data = fixture()
-        for altered in (data.replace('70 passed;', '69 passed;'),
+        for altered in (data.replace('71 passed;', '70 passed;'),
                         data.replace('test result: ok.', 'test result: unfamiliar.', 1),
                         data.replace('Running unittests src/main.rs', 'Running unittests src/lib.rs'),
                         data.rsplit('test result:', 1)[0], ''):
@@ -89,8 +89,8 @@ class RustCITests(unittest.TestCase):
             process.wait.return_value = status
             process.__enter__.return_value = process
             with patch.object(ci.subprocess, 'Popen', return_value=process) as run:
-                self.assertEqual(ci.run_cargo('1.85.0', platform='linux', stream=stream), expected)
-                run.assert_called_once_with(['cargo', '+1.85.0', 'test', '--locked', '--offline', '--color', 'never'],
+                self.assertEqual(ci.run_cargo('1.89.0', platform='linux', stream=stream), expected)
+                run.assert_called_once_with(['cargo', '+1.89.0', 'test', '--locked', '--offline', '--color', 'never'],
                                             stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                                             encoding='utf-8', errors='replace', bufsize=1)
                 process.wait.assert_called_once_with()
@@ -105,7 +105,7 @@ class RustCITests(unittest.TestCase):
             run.assert_not_called()
 
     def test_success_identity_baselines_and_platform_differences(self):
-        for platform, expected in (('linux', 196), ('win32', 193)):
+        for platform, expected in (('linux', 203), ('win32', 199)):
             required = ci.required_successes(platform)
             self.assertEqual(set(required), set(ci.MIN_PASSED))
             self.assertEqual(sum(map(len, required.values())), expected)
@@ -125,9 +125,9 @@ class RustCITests(unittest.TestCase):
 
     def test_child_success_must_not_appear_in_outer_report(self):
         data = fixture()
-        for name in ('relative_queue_child', 'wrong_child', 'abrupt_queue_child'):
-            altered = data.replace('running 38 tests',
-                                   f'running 38 tests\ntest {name} ... ok')
+        for name in ('relative_queue_child', 'wrong_child', 'abrupt_queue_child', 'queue_kill_child'):
+            altered = data.replace('running 45 tests',
+                                   f'running 45 tests\ntest {name} ... ok')
             with self.assertRaises(ValueError):
                 ci.verify_output(altered, 'linux')
 
@@ -175,7 +175,7 @@ class RustCITests(unittest.TestCase):
                 process.__enter__.return_value = process
                 process.stdout = StringIO('primeira linha\nsegunda linha\n')
                 process.poll.return_value = None
-                stream = MagicMock()
+                stream = MagicMock(spec=StringIO)
                 stream.write.return_value = 15 if failure == 'flush' else 1
                 if failure == 'write':
                     stream.write.side_effect = OSError('fixture')
@@ -185,6 +185,49 @@ class RustCITests(unittest.TestCase):
                     self.assertEqual(ci.run_cargo(platform='linux', stream=stream), 1)
                 process.kill.assert_called_once_with()
                 stream.write.assert_called_once_with('primeira linha\n')
+
+        # Reprodução da escrita binária curta escondida pelo wrapper textual.
+        class ShortRaw(RawIOBase):
+            def __init__(self):
+                self.writes = []
+            def writable(self):
+                return True
+            def write(self, payload):
+                self.writes.append(bytes(payload))
+                return len(payload) - 1
+
+        raw = ShortRaw()
+        wrapper = TextIOWrapper(raw, encoding='utf-8', newline='\n', write_through=True)
+        try:
+            self.assertEqual(wrapper.write('ação\n'), len('ação\n'))
+            raw.writes.clear()
+            process = MagicMock()
+            process.__enter__.return_value = process
+            process.stdout = StringIO('ação\nsegunda linha\n')
+            process.poll.return_value = None
+            with patch.object(ci.subprocess, 'Popen', return_value=process):
+                self.assertEqual(ci.run_cargo(platform='linux', stream=wrapper), 1)
+            process.kill.assert_called_once_with()
+            process.wait.assert_not_called()
+            self.assertEqual(raw.writes, ['ação\n'.encode('utf-8')])
+        finally:
+            wrapper.detach()
+            raw.close()
+
+        with (patch.object(ci.sys, 'stdout', None),
+              patch.object(ci.subprocess, 'Popen') as run):
+            self.assertEqual(ci.run_cargo(platform='linux'), 1)
+            run.assert_not_called()
+
+        # Um wrapper com encoding diferente não altera UTF-8/LF do log.
+        binary = BytesIO()
+        wrapper = TextIOWrapper(binary, encoding='ascii', newline='\r\n', write_through=True)
+        try:
+            ci._publish(wrapper, 'ação\n')
+            self.assertEqual(binary.getvalue(), 'ação\n'.encode('utf-8'))
+        finally:
+            wrapper.detach()
+            binary.close()
 
     def test_log_failure_after_exit_does_not_report_success(self):
         process = MagicMock()
