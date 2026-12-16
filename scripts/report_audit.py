@@ -4,7 +4,8 @@ import json
 from pathlib import Path
 
 from . import (a2_verify, benchmark_evidence, benchmark_suite, hardware_summary,
-               metadata_verify, nvidia_summary, nvidia_telemetry, package_verify, queue_verify)
+               metadata_verify, nvidia_summary, nvidia_telemetry, package_verify,
+               queue_summary, queue_verify)
 from .cli_exit import exit_cli, report_error, write_output
 from .local_input import read_regular_file
 
@@ -38,6 +39,10 @@ PAYLOAD_VALIDATORS = {
     'nvidia-summary': _json_validator(nvidia_summary.validate_summary),
     'benchmark': _json_validator(benchmark_suite.validate_report),
     'benchmark-evidence': _json_validator(benchmark_evidence.validate_evidence),
+    # Inventário v6: validar apenas a projeção consumida pelo resumo.
+    'inventory-projection': _json_validator(hardware_summary.validate_inventory),
+    'nvidia-inventory': nvidia_summary.decode_projection,
+    'queue-snapshot': queue_summary.parse_summary,
 }
 
 

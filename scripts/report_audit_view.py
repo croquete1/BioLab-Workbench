@@ -29,6 +29,9 @@ KIND_LABELS = {
     'a1-fixture': 'Correspondência A1 com fixture local',
     'nvidia-telemetry': 'Observação de telemetria NVIDIA',
     'nvidia-telemetry-comparison': 'Comparação de telemetria NVIDIA',
+    'inventory-projection': 'Inventário v6 (campos da projeção)',
+    'nvidia-inventory': 'Consulta NVIDIA guardada',
+    'queue-snapshot': 'Descrição guardada da fila',
 }
 NOTE = ('Diagnóstico guardado fornecido pelo operador. A estrutura foi conferida, '
         'mas os documentos originais não foram relidos. Não comprova a realização '
@@ -142,7 +145,7 @@ th, td {{ text-align: left; vertical-align: top; border-bottom: 1px solid #d5dce
 <ul><li>Origem e autenticidade não verificadas.</li>
 <li>{'Não comprova identidade persistente dos ficheiros nem futuras alterações.' if fresh else 'Não relê ficheiros originais nem confirma a sua existência ou identidade.'}</li>
 <li>Não comprova conteúdo científico, cronologia ou capacidade de cálculo.</li>
-<li>Não autoriza execução nem inicia tarefas.</li></ul>
+<li>Não autoriza execução nem inicia tarefas.</li>{'<li>Inventário v6: só são conferidos os campos consumidos pelo resumo.</li>' if any(row['kind'] == 'inventory-projection' for row in data['items']) else ''}</ul>
 </section>
 </main>
 <footer><a href="#conteudo">Voltar ao conteúdo</a> · Relatório offline.</footer>
