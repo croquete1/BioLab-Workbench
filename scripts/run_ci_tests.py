@@ -7,6 +7,8 @@ import sys
 import time
 import unittest
 
+from .ci_python_baseline import REQUIRED_TESTS
+
 ROOT = Path(__file__).resolve().parents[1]
 PATTERNS = {
     'unit': 'test*.py',
@@ -182,7 +184,7 @@ def finish(code, *, stream, summary, suite_name, discovered, registered,
 
 
 def run_suite(suite, *, allowed_skips, stream, minimum=1, summary=None,
-              suite_name='unit', module_minimums=None):
+              suite_name='unit', module_minimums=None, required_ids=None):
     """Preservar falhas de unittest e conferir identidade e cobertura."""
     started_at = time.monotonic()
     discovered = suite.countTestCases()
@@ -213,6 +215,13 @@ def run_suite(suite, *, allowed_skips, stream, minimum=1, summary=None,
         if deficits:
             for module, actual, floor in deficits:
                 print(f'CI: módulo {module} abaixo do piso ({actual}/{floor}).', file=stream)
+            return done(1)
+    if required_ids is not None:
+        # A contagem pode manter-se mesmo quando um teste é substituído.
+        missing = required_ids - expected.keys()
+        if missing:
+            for identifier in sorted(missing):
+                print(f'CI: identidade obrigatória ausente: {identifier}', file=stream)
             return done(1)
     result = unittest.TextTestRunner(
         stream=stream, verbosity=2, durations=20, resultclass=CoverageResult,
@@ -256,7 +265,8 @@ def main(argv=None):
     return run_suite(suite, allowed_skips=allowed, stream=sys.stderr,
                      minimum=MIN_TESTS[args.suite], suite_name=args.suite,
                      summary=Path(summary) if summary else None,
-                     module_minimums=MIN_MODULE_TESTS[args.suite])
+                     module_minimums=MIN_MODULE_TESTS[args.suite],
+                     required_ids=REQUIRED_TESTS[args.suite])
 
 
 if __name__ == '__main__':

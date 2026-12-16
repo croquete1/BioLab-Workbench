@@ -104,7 +104,8 @@ class CIRunnerTests(unittest.TestCase):
                         allowed_skips=ci.PLATFORM_SKIPS[platform] if name == 'unit' else {},
                         stream=sys.stderr, minimum=ci.MIN_TESTS[name],
                         suite_name=name, summary=None,
-                        module_minimums=ci.MIN_MODULE_TESTS[name])
+                        module_minimums=ci.MIN_MODULE_TESTS[name],
+                        required_ids=ci.REQUIRED_TESTS[name])
 
     def test_duplicate_discovery_rejected_before_execution(self):
         cls = fixture()
@@ -381,3 +382,55 @@ class CIRunnerTests(unittest.TestCase):
         code, output = execute(suite, minimum=1, module_minimums={'test_old': 1})
         self.assertEqual(code, 0)
         self.assertIn('descobertos=3; registados=3', output)
+
+    def test_required_id_baseline_preserves_module_floors_and_skips(self):
+        from collections import Counter
+        self.assertEqual(set(ci.REQUIRED_TESTS), set(ci.PATTERNS))
+        self.assertEqual({name: len(ids) for name, ids in ci.REQUIRED_TESTS.items()},
+                         {'unit': 620, 'browser': 13, 'keyboard': 29, 'metadata': 15})
+        for name, identifiers in ci.REQUIRED_TESTS.items():
+            self.assertIsInstance(identifiers, frozenset)
+            counts = Counter(identifier.partition('.')[0] for identifier in identifiers)
+            for module, minimum in ci.MIN_MODULE_TESTS[name].items():
+                self.assertGreaterEqual(counts[module], minimum)
+        for skips in ci.PLATFORM_SKIPS.values():
+            self.assertTrue(skips.keys() <= ci.REQUIRED_TESTS['unit'])
+
+    def test_replacing_one_test_in_same_module_is_rejected_before_execution(self):
+        calls = []
+
+        class Fixture(unittest.TestCase):
+            def test_original(self):
+                calls.append('original')
+
+            def test_replacement(self):
+                calls.append('replacement')
+
+        original = Fixture('test_original').id()
+        replacement = Fixture('test_replacement')
+        with tempfile.TemporaryDirectory() as directory:
+            summary = Path(directory) / 'summary.md'
+            code, output = execute(unittest.TestSuite([replacement]), minimum=1,
+                                   module_minimums={original.partition('.')[0]: 1},
+                                   required_ids=frozenset({original}), summary=summary)
+            self.assertEqual(code, 1)
+            self.assertIn(f'identidade obrigatória ausente: {original}', output)
+            self.assertIn('| FAIL | 1 | 0 | 0 | 0 | 0 |', summary.read_text(encoding='utf-8'))
+        self.assertEqual(calls, [])
+
+    def test_required_ids_allow_growth_and_authorized_skip(self):
+        cls = fixture(skip=True)
+        optional = cls('test_optional').id()
+        suite = unittest.TestLoader().loadTestsFromTestCase(cls)
+        code, output = execute(suite, {optional: 'fixture opcional'},
+                               required_ids=frozenset({optional}))
+        self.assertEqual(code, 0)
+        self.assertIn('descobertos=2; registados=2; ignorados=1', output)
+
+    def test_missing_id_diagnostics_are_deterministic(self):
+        cls = fixture()
+        code, output = execute(unittest.TestSuite([cls('test_ok')]),
+                               required_ids=frozenset({'z.missing', 'a.missing'}))
+        self.assertEqual(code, 1)
+        self.assertLess(output.index('a.missing'), output.index('z.missing'))
+        self.assertNotIn('Ran 1 test', output)
