@@ -226,6 +226,70 @@ class TelemetryTests(unittest.TestCase):
         self.assertLessEqual(len(payload), telemetry.MAX_COMPARISON)
         self.assertEqual(json.loads(payload), result)
 
+    def test_comparison_cli_validates_each_input_once_and_preserves_output(self):
+        rows = [f'0000:{i:02x}:00.0,8192,{i},7000,45,37.125'.encode()
+                for i in range(256)]
+        observed = telemetry.parse_telemetry(b'\n'.join(rows))
+        partial = telemetry.parse_telemetry(b'0000:01:00.0,8192,0,N/A,45,0')
+        empty = telemetry.parse_telemetry(b'')
+        unavailable = telemetry.result('unavailable')
+        with tempfile.TemporaryDirectory() as directory:
+            previous, current = (Path(directory) / name for name in ('old', 'new'))
+            for old, new in ((observed, partial), (partial, observed),
+                             (observed, unavailable), (empty, empty)):
+                expected = telemetry.encode_comparison(telemetry.compare_reports(old, new))
+                frozen = copy.deepcopy((old, new))
+                previous.write_bytes(telemetry.encode_report(old))
+                current.write_bytes(telemetry.encode_report(new))
+                events = []
+                original_read = telemetry.read_regular_file
+                original_validate = telemetry.validate_report
+
+                def read(path, limit):
+                    events.append(('read', path))
+                    return original_read(path, limit)
+
+                def validate(report):
+                    events.append(('validate', report))
+                    return original_validate(report)
+
+                with (patch.object(sys, 'argv', ['nvidia_telemetry', 'compare',
+                                                str(previous), str(current)]),
+                      patch.object(telemetry, 'read_regular_file', side_effect=read),
+                      patch.object(telemetry, 'validate_report', side_effect=validate),
+                      patch.object(telemetry, 'validate_comparison',
+                                   wraps=telemetry.validate_comparison) as output_check,
+                      patch.object(telemetry, 'write_output', return_value=0) as writer,
+                      patch.object(telemetry, 'capture') as probe):
+                    self.assertEqual(telemetry.main(), 0)
+                    writer.assert_called_once_with(expected)
+                    output_check.assert_called_once()
+                    probe.assert_not_called()
+                self.assertEqual(events, [('read', previous), ('validate', old),
+                                          ('read', current), ('validate', new)])
+                self.assertEqual((old, new), frozen)
+
+    def test_read_comparison_stops_at_first_invalid_or_missing_input(self):
+        with tempfile.TemporaryDirectory() as directory:
+            previous, current = (Path(directory) / name for name in ('old', 'missing'))
+            with patch.object(telemetry, 'read_regular_file',
+                              wraps=telemetry.read_regular_file) as read:
+                with self.assertRaises(OSError):
+                    telemetry.read_comparison(previous, current)
+                read.assert_called_once_with(previous, telemetry.MAX_OUTPUT)
+            previous.write_bytes(b'{}')
+            with patch.object(telemetry, 'read_regular_file',
+                              wraps=telemetry.read_regular_file) as read:
+                with self.assertRaises(ValueError):
+                    telemetry.read_comparison(previous, current)
+                read.assert_called_once_with(previous, telemetry.MAX_OUTPUT)
+            previous.write_bytes(telemetry.encode_report(telemetry.parse_telemetry(ROW)))
+            with self.assertRaises(OSError):
+                telemetry.read_comparison(previous, current)
+            current.write_bytes(b'{}')
+            with self.assertRaises(ValueError):
+                telemetry.read_comparison(previous, current)
+
     def test_comparison_cli_no_probe_and_error_precedence(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
