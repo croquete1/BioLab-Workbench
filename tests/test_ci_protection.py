@@ -174,6 +174,13 @@ class CIProtectionTests(unittest.TestCase):
                         steps[3]['status'] = 'in_progress'
                     with self.assertRaises(ValueError):
                         ci.check_jobs(invalid, HEAD, RUN, ATTEMPT)
+        for name in ('Run actions/checkout', 'Run actions/checkout@main',
+                     'Run actions/checkout@' + 'a' * 39,
+                     'Run actions/checkout@' + 'g' * 40):
+            invalid = jobs()
+            invalid['jobs'][0]['steps'][1]['name'] = name
+            with self.assertRaises(ValueError):
+                ci.check_jobs(invalid, HEAD, RUN, ATTEMPT)
         invalid = jobs()
         invalid['jobs'][0].pop('steps')
         with self.assertRaises(ValueError):
@@ -185,6 +192,14 @@ class CIProtectionTests(unittest.TestCase):
         for job in rust:
             job['steps'] = steps_for(job['name'], ('1.100.1', '1.90.0', '1.89.0'))
         ci.check_jobs(data, HEAD, RUN, ATTEMPT)
+        for version in ('1x100x1', '1.0100.1', '1.100.1-beta', '1.100',
+                        '1.1000000.1', '1.100.1\n'):
+            invalid = jobs()
+            for job in invalid['jobs']:
+                if job['name'].startswith('rust ('):
+                    job['steps'] = steps_for(job['name'], (version, '1.90.0', '1.89.0'))
+            with self.subTest(version=version), self.assertRaises(ValueError):
+                ci.check_jobs(invalid, HEAD, RUN, ATTEMPT)
         rust[0]['steps'] = steps_for(rust[0]['name'])
         with self.assertRaisesRegex(ValueError, 'Matrizes Rust diferentes'):
             ci.check_jobs(data, HEAD, RUN, ATTEMPT)
