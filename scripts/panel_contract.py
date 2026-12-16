@@ -91,6 +91,24 @@ def validate_comparison(report):
     require(1 <= common + actual['added'] <= MAX_REFERENCES)
 
 
+def validate_manifest_pair(references, comparison):
+    """Conferir o lado atual sem depender da ordem original das referências."""
+    validate_references(references)
+    validate_comparison(comparison)
+    declared = {entry['identifier']: entry['sha256']
+                for entry in references['references']}
+    current = {entry['identifier']: entry['current_sha256']
+               for entry in comparison['entries'] if entry['current_sha256'] is not None}
+    if declared != current:
+        raise ValueError('Descrição não coincide com o manifesto atual.')
+
+
+def validate_pair_document(data):
+    fields(data, {'schema_version', 'references', 'comparison'})
+    require(type(data['schema_version']) is int and data['schema_version'] == 1)
+    validate_manifest_pair(data['references'], data['comparison'])
+
+
 # Descritor de adaptador v1: espelha os limites do contrato Rust (src/adapter.rs).
 # São limites de plausibilidade do formato, não quotas nem capacidade observada.
 BACKENDS = ('cpu', 'cuda', 'rocm', 'sycl')

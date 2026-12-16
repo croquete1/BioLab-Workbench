@@ -289,6 +289,32 @@ class MetadataEndToEndTests(unittest.TestCase):
             self.assertEqual(rejected.returncode, 2, rejected.stderr)
             self.assertEqual(rejected.stdout, b'')
 
+    def test_native_documents_feed_standalone_verifier(self):
+        from scripts import metadata_verify, exchange_log_pack
+
+        descriptor = (FIXTURES / 'adapter-descriptor-v1.tsv').read_bytes()
+        producers = (
+            ('references', 'describe-manifest', self.current),
+            ('comparison', 'describe-comparison', self.pair),
+            ('pair', 'describe-pair', self.pair),
+            ('adapter', 'describe-adapter', descriptor),
+            ('exchange-summary', 'check-exchange-log', exchange_log_pack.demo_log()),
+        )
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / 'native.json'
+            for kind, command, payload in producers:
+                result = run([str(CORE), command, '1'], payload)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertIsNone(metadata_verify.verify(result.stdout, kind))
+                path.write_bytes(result.stdout)
+                checked = run([sys.executable, '-m', 'scripts.metadata_verify',
+                               kind, str(path)], b'')
+                self.assertEqual(checked.returncode, 0, checked.stderr)
+                self.assertEqual(checked.stderr, b'')
+                self.assertNotEqual(checked.stdout, result.stdout)
+                self.assertNotIn(b'fixture-', checked.stdout)
+                self.assertNotIn(b'a' * 64, checked.stdout)
+
     def test_combined_producer_matches_existing_json_and_html(self):
         combined = self.producer('describe-pair', self.pair)
         self.assertEqual(set(combined), {'schema_version', 'references', 'comparison'})
