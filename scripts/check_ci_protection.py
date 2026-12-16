@@ -119,6 +119,8 @@ def check_steps(job):
         # As versões/pins são verificados pelos gates próprios, não pelo nome
         # apresentado pelo serviço. Preservar a multiplicidade das ações.
         action = re.fullmatch(r'(Post Run|Run) actions/(checkout|setup-python)@[0-9a-f]{40}', name)
+        if name.startswith(('Run actions/', 'Post Run actions/')):
+            require(action is not None, 'Nome de ação sem referência SHA válida.')
         names.append(f'{action[1]} actions/{action[2]}' if action else name)
 
     start = ['Set up job', 'Run actions/checkout']
@@ -139,7 +141,7 @@ def check_steps(job):
     require(len(declarations) == 1, 'Declaração de versões Rust ausente ou repetida.')
     versions = declarations[0][len(prefix):].split(' ')
     require(len(versions) == 3 and all(re.fullmatch(
-        r'(0|[1-9][0-9]{0,5})\\.(0|[1-9][0-9]{0,5})\\.(0|[1-9][0-9]{0,5})', version)
+        r'(0|[1-9][0-9]{0,5})[.](0|[1-9][0-9]{0,5})[.](0|[1-9][0-9]{0,5})', version)
         for version in versions), 'Versões Rust inválidas.')
     current, intermediate, minimum = versions
     numeric = [tuple(map(int, version.split('.'))) for version in versions]
