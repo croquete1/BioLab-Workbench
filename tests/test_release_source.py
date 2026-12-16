@@ -314,14 +314,21 @@ class FixtureRepositoryTests(unittest.TestCase):
         oid = fixture_git(self.repo, 'rev-parse', 'HEAD:README.md').decode('ascii').strip()
         loose = self.repo / '.git' / 'objects' / oid[:2] / oid[2:]
         original = loose.read_bytes()
+        original_mode = loose.stat().st_mode
         content = FIXTURE_FILES['README.md']
         altered = b'X' + content[1:]
+        # Git cria objetos loose sem permissão de escrita. Alterar apenas
+        # o objeto desta fixture descartável e repor bytes e modo no fim.
+        loose.chmod(original_mode | 0o200)
         try:
             loose.write_bytes(zlib.compress(f'blob {len(altered)}\0'.encode('ascii') + altered))
-            with self.assertRaises(OSError):
+            with self.assertRaisesRegex(OSError, 'conteúdo do blob Git incoerente'):
                 release_source.build_release('HEAD', self.repo)
         finally:
-            loose.write_bytes(original)
+            try:
+                loose.write_bytes(original)
+            finally:
+                loose.chmod(original_mode)
         self.assertEqual(release_source.build_release('HEAD', self.repo)['SHA256SUMS'],
                          FIXTURE_SUMS.encode('ascii'))
 
