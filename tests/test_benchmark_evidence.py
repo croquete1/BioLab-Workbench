@@ -6,9 +6,10 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 
 from scripts import benchmark_evidence as evidence, benchmark_suite, demo_panel
-from scripts import hardware_summary, nvidia_inventory
+from scripts import hardware_summary, nvidia_inventory, nvidia_summary
 
 ROOT = Path(__file__).resolve().parents[1]
 REVISION = 'a' * 40
@@ -119,6 +120,64 @@ class BenchmarkEvidenceTests(unittest.TestCase):
             options.pop('nvidia_after')
             with self.assertRaises(ValueError):
                 evidence.assemble(*args, **options)
+
+    def test_public_observation_comparisons_reject_invalid_contracts(self):
+        with tempfile.TemporaryDirectory() as directory:
+            args, options = inputs(Path(directory))
+            data = evidence.assemble(*args, **options)
+        observed = data['before']
+        unavailable = data['after']
+        for original in (observed, unavailable):
+            for mutate in (
+                    lambda x: x.update(private='unexpected'),
+                    lambda x: x.pop('nvidia'),
+                    lambda x: x['inventory']['memory'].update(available_bytes=-1),
+                    lambda x: x['nvidia'].update(received_records=True),
+                    lambda x: x['nvidia'].update(device_identity_verified=True),
+                    lambda x: x['nvidia'].update(compute_capabilities_verified=True),
+                    lambda x: x['nvidia'].update(status='unknown')):
+                invalid = copy.deepcopy(original)
+                mutate(invalid)
+                for previous, current in ((invalid, observed), (observed, invalid)):
+                    with self.assertRaises(ValueError):
+                        evidence.compare_observations(previous, current)
+        for mutate in (
+                lambda x: x.update(received_records=True),
+                lambda x: x.update(vram_known_records=0),
+                lambda x: x['vram_distribution'].append(dict(x['vram_distribution'][0])),
+                lambda x: x['vram_distribution'][0].update(records=2),
+                lambda x: x.update(device_identity_verified=True)):
+            invalid = copy.deepcopy(observed['nvidia'])
+            mutate(invalid)
+            for previous, current in ((invalid, None), (None, invalid)):
+                with self.assertRaises(ValueError):
+                    evidence.compare_nvidia(previous, current)
+
+    def test_observation_comparison_preserves_projection_and_validation_counts(self):
+        with tempfile.TemporaryDirectory() as directory:
+            args, options = inputs(Path(directory))
+            data = evidence.assemble(*args, **options)
+        before, after = data['before'], data['after']
+        absent = dict(before, nvidia=None)
+        for first, second in ((before, after), (before, absent),
+                              (absent, before), (absent, absent)):
+            frozen = copy.deepcopy((first, second))
+            for distribution in (False, True):
+                with patch.object(nvidia_summary, 'validate_summary',
+                                  wraps=nvidia_summary.validate_summary) as verify:
+                    actual = evidence.compare_observations(
+                        first, second, include_vram_distribution=distribution)
+                    self.assertEqual(verify.call_count,
+                                     sum(x['nvidia'] is not None for x in (first, second)))
+                self.assertEqual(actual, evidence._compare_validated_observations(
+                    first, second, include_vram_distribution=distribution))
+            self.assertEqual((first, second), frozen)
+        with patch.object(nvidia_summary, 'validate_summary',
+                          wraps=nvidia_summary.validate_summary) as verify:
+            result = evidence.compare_evidence(data, data)
+            self.assertEqual(verify.call_count, 4)
+        self.assertEqual(result['previous_session']['nvidia']['presence'], 'present_both')
+        self.assertEqual(result['previous_session']['nvidia']['vram_distribution'][0]['current'], None)
 
     def test_real_benchmark_suite_to_evidence_and_text(self):
         with tempfile.TemporaryDirectory() as directory:
