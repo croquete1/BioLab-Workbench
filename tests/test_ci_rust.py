@@ -25,9 +25,6 @@ def fixture(platform='linux', *, grow=False):
         lines.extend(f'test {name} ... ok' for name in names)
         for name, reason in skips.items():
             lines.append(f'test {name} ... ignored, {reason}')
-        if target == 'tests/queue.rs':
-            lines.extend(['running 1 test', 'running 1 test', 'test relative_queue_child ... ok',
-                          f'test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; {total - 1} filtered out; finished in 0.01s'])
         lines.append(f'test result: ok. {passed} passed; 0 failed; {len(skips)} ignored; 0 measured; 0 filtered out; finished in 0.01s')
     return '\n'.join(lines) + '\n'
 
@@ -62,12 +59,13 @@ class RustCITests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 ci.verify_output(altered, 'linux')
 
-    def test_reject_filtered_or_incomplete_subprocess_proofs(self):
+    def test_reject_filtered_or_interleaved_subprocess_reports(self):
         data = fixture()
-        for altered in (data.replace('37 filtered out;', '36 filtered out;'),
-                        data.replace('running 1 test\nrunning 1 test', 'running 1 test'),
-                        data.replace('0 filtered out;', '1 filtered out;', 1),
-                        data.replace('test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 37 filtered out; finished in 0.01s\n', '')):
+        for altered in (data.replace('0 filtered out;', '1 filtered out;', 1),
+                        data.replace('running 38 tests', 'running 38 tests\nrunning 1 test'),
+                        data.replace('34 passed;', '34 passed; 1 filtered out;'),
+                        data.replace('test result: ok. 34 passed;',
+                                     'test result: oktest second_open_is_refused ... . 1 passed;')):
             with self.assertRaises(ValueError):
                 ci.verify_output(altered, 'linux')
 
@@ -116,13 +114,11 @@ class RustCITests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 ci.verify_output(altered, 'linux')
 
-    def test_wrong_or_duplicate_child_success_is_rejected(self):
+    def test_child_success_must_not_appear_in_outer_report(self):
         data = fixture()
-        for altered in (data.replace('test relative_queue_child ... ok', 'test wrong_child ... ok'),
-                        data.replace('test relative_queue_child ... ok',
-                                     'test relative_queue_child ... ok\ntest relative_queue_child ... ok'),
-                        data.replace('running 1 test\nrunning 1 test\ntest relative_queue_child ... ok',
-                                     'test relative_queue_child ... ok\nrunning 1 test\nrunning 1 test')):
+        for name in ('relative_queue_child', 'wrong_child', 'abrupt_queue_child'):
+            altered = data.replace('running 38 tests',
+                                   f'running 38 tests\ntest {name} ... ok')
             with self.assertRaises(ValueError):
                 ci.verify_output(altered, 'linux')
 

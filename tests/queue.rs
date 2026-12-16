@@ -41,13 +41,31 @@ fn relative_queue_stays_bound_to_open_directory() {
     fs::write(other.join("queue.tsv"), b"fila alheia").unwrap();
     fs::write(other.join("queue.tsv.lock"), b"bloqueio alheio").unwrap();
 
-    let status = std::process::Command::new(std::env::current_exe().unwrap())
+    // Capturar o relatório do filho: não intercalar a sua saída com libtest.
+    let output = std::process::Command::new(std::env::current_exe().unwrap())
         .current_dir(&original)
         .env("BIOLAB_QUEUE_CWD_TEST_CHILD", "1")
         .args(["--ignored", "--exact", "relative_queue_child"])
-        .status()
+        .output()
         .unwrap();
-    assert!(status.success());
+    assert!(output.status.success());
+    let report = std::str::from_utf8(&output.stdout).unwrap();
+    assert_eq!(
+        report
+            .lines()
+            .filter(|line| *line == "test relative_queue_child ... ok")
+            .count(),
+        1
+    );
+    assert_eq!(
+        report
+            .lines()
+            .filter(|line| line.starts_with(
+                "test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured;"
+            ))
+            .count(),
+        1
+    );
     assert_eq!(fs::read(other.join("queue.tsv")).unwrap(), b"fila alheia");
     assert_eq!(
         fs::read(other.join("queue.tsv.lock")).unwrap(),
@@ -266,13 +284,14 @@ fn invalid_cancel_batch_preserves_every_job() {
 #[test]
 fn abrupt_owner_exit_requires_explicit_recovery() {
     let dir = Dir::new();
-    let status = std::process::Command::new(std::env::current_exe().unwrap())
+    // O filho termina sem Drop; a sua saída não pertence ao relatório exterior.
+    let output = std::process::Command::new(std::env::current_exe().unwrap())
         .current_dir(&dir.0)
         .env("BIOLAB_QUEUE_ABRUPT_TEST_CHILD", "1")
         .args(["--ignored", "--exact", "abrupt_queue_child"])
-        .status()
+        .output()
         .unwrap();
-    assert_eq!(status.code(), Some(37));
+    assert_eq!(output.status.code(), Some(37));
 
     let before = fs::read(dir.file()).unwrap();
     let lock = lock_path(&dir);

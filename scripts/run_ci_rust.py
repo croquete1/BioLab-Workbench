@@ -50,9 +50,6 @@ def verify_output(output, platform):
     discovered = None
     skips = {}
     successes = set()
-    child_success = False
-    children = []
-    child_starts = 0
     for raw in output.splitlines():
         line = raw.strip()
         match = TARGET.fullmatch(line)
@@ -63,8 +60,7 @@ def verify_output(output, platform):
             target = match[1].replace('\\', '/') if match else 'doc:' + doc[1]
             if target in totals:
                 raise ValueError('Alvo Rust repetido.')
-            discovered, skips, children, child_starts = None, {}, [], 0
-            successes, child_success = set(), False
+            discovered, skips, successes = None, {}, set()
             continue
         match = RUNNING.fullmatch(line)
         if match:
@@ -72,10 +68,6 @@ def verify_output(output, platform):
                 raise ValueError('Descoberta Rust sem alvo.')
             if discovered is None:
                 discovered = int(match[1])
-            elif target == 'tests/queue.rs' and int(match[1]) == 1:
-                # Fixtures da fila iniciam o próprio binário com filtro exato.
-                # Uma termina por exit sem resultado; outra devolve resultado.
-                child_starts += 1
             else:
                 raise ValueError('Descoberta Rust repetida ou inesperada.')
             continue
@@ -84,11 +76,7 @@ def verify_output(output, platform):
             name = match[1]
             if target is None or discovered is None:
                 raise ValueError('Sucesso Rust sem descoberta.')
-            if target == 'tests/queue.rs' and name == 'relative_queue_child':
-                if child_starts == 0 or child_success or children:
-                    raise ValueError('Sucesso de subprocesso Rust inesperado.')
-                child_success = True
-            elif name in successes or name in skips:
+            if name in successes or name in skips:
                 raise ValueError('Resultado Rust repetido.')
             else:
                 successes.add(name)
@@ -110,18 +98,12 @@ def verify_output(output, platform):
         if match[1] != 'ok' or failed or measured:
             raise ValueError('Resultado Rust não aprovado.')
         if filtered:
-            if (target != 'tests/queue.rs' or passed != 1 or ignored
-                    or filtered != discovered - 1 or not child_success or children):
-                raise ValueError('Filtro Rust não autorizado.')
-            children.append(filtered)
-            continue
+            raise ValueError('Filtro Rust não autorizado no relatório exterior.')
         if (passed + ignored != discovered or ignored != len(skips)
                 or passed != len(successes)):
             raise ValueError('Contagens Rust incoerentes.')
         if skips != IGNORED.get(target, {}):
             raise ValueError(f'Testes ignorados diferentes da revisão: {target}.')
-        if target == 'tests/queue.rs' and (child_starts != 2 or len(children) != 1):
-            raise ValueError('Provas de subprocessos da fila incompletas.')
         if passed < floors.get(target, 1):
             raise ValueError(f'Cobertura Rust abaixo do piso: {target}.')
         missing = required.get(target, frozenset()) - successes
