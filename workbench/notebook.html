@@ -39,6 +39,8 @@ small { display: block; }
 <p>Os registos ficam apenas na memória desta página. Exportar antes de fechar ou recarregar. Os ficheiros exportados não são cifrados nem assinados.</p>
 <div class="actions">
 <button type="button" id="exportar">Exportar JSON</button>
+<button type="button" id="desfazer" disabled>Desfazer</button>
+<button type="button" id="refazer" disabled>Refazer</button>
 </div>
 <label for="importar">Abrir caderno JSON local (até 128 KiB)</label>
 <input id="importar" type="file" accept=".json,application/json">
@@ -47,6 +49,7 @@ small { display: block; }
 <option value="replace">Substituir caderno</option>
 <option value="append">Acrescentar registos (novos identificadores)</option>
 </select>
+<p id="historico">Histórico em memória: até 20 alterações; não incluído no JSON.</p>
 <p id="status" role="status" aria-live="polite"></p>
 </section>
 <div class="grid">
@@ -115,6 +118,35 @@ small { display: block; }
   let editing = null;
   let changed = false;
   let importing = false;
+  const HISTORY_LIMIT = 20;
+  const undo = [];
+  const redo = [];
+  function historyButtons() {
+    $('desfazer').disabled = importing || undo.length === 0;
+    $('refazer').disabled = importing || redo.length === 0;
+  }
+  function remember(stack, snapshot) {
+    stack.push(snapshot);
+    if (stack.length > HISTORY_LIMIT) stack.shift();
+  }
+  function commit(candidate, dirty = true) {
+    // Os registos e arrays são substituídos, nunca alterados in-place.
+    remember(undo, records);
+    redo.length = 0;
+    records = candidate;
+    changed = dirty;
+    historyButtons();
+  }
+  function restore(from, to, label) {
+    if (importing || !from.length) return;
+    if (draft()) { status('Guardar ou cancelar a edição antes de recuperar o histórico.'); return; }
+    remember(to, records);
+    records = from.pop();
+    changed = true;
+    render();
+    historyButtons();
+    status(label + '. Exportar para conservar o estado recuperado.');
+  }
   const status = text => { $('status').textContent = text; };
   const exact = (obj, keys) => obj !== null && typeof obj === 'object'
     && !Array.isArray(obj) && Object.keys(obj).length === keys.length
@@ -158,6 +190,7 @@ small { display: block; }
     $('editor').textContent = 'Novo registo';
   }
   function edit(record) {
+    if (importing) return;
     if (draft() && !confirm('Descartar a edição atual?')) return;
     editing = record.id;
     $('titulo').value = record.title;
@@ -198,7 +231,8 @@ small { display: block; }
     for (const record of records) counts.set(record.state, counts.get(record.state) + 1);
     $('resumo').textContent = 'Caderno completo: ' + Array.from(counts,
       ([state, count]) => STATES.get(state) + ': ' + count).join(' · ');
-    $('alterar-lote').disabled = visible.length === 0;
+    $('alterar-lote').disabled = visible.length === 0 || importing;
+    historyButtons();
     $('contagem').textContent = '(' + visible.length + '/' + records.length + ')';
     const list = $('lista');
     list.replaceChildren();
@@ -211,10 +245,9 @@ small { display: block; }
       buttons.className = 'actions';
       buttons.append(action('Editar ' + record.id, () => edit(record)),
         action('Remover ' + record.id, () => {
-          if (!confirm('Remover este registo?')) return;
-          records = records.filter(candidate => candidate.id !== record.id);
+          if (importing || !confirm('Remover este registo?')) return;
+          commit(records.filter(candidate => candidate.id !== record.id));
           if (editing === record.id) reset();
-          changed = true;
           render();
           $('pesquisa').focus();
           status('Registo removido. Exportar para conservar a alteração.');
@@ -225,6 +258,7 @@ small { display: block; }
   }
   $('formulario').addEventListener('submit', event => {
     event.preventDefault();
+    if (importing) { status('Aguardar a conclusão da importação.'); return; }
     try {
       let id = editing;
       if (id === null) {
@@ -237,8 +271,7 @@ small { display: block; }
         : records.map(old => old.id === id ? record : old);
       const candidate = checked({schema_version: 1, records: next});
       serialized(candidate);
-      records = candidate;
-      changed = true;
+      commit(candidate);
       reset();
       $('pesquisa').value = '';
       $('filtro').value = '';
@@ -253,7 +286,10 @@ small { display: block; }
   });
   $('pesquisa').addEventListener('input', render);
   $('filtro').addEventListener('change', render);
+  $('desfazer').addEventListener('click', () => restore(undo, redo, 'Alteração desfeita'));
+  $('refazer').addEventListener('click', () => restore(redo, undo, 'Alteração refeita'));
   $('alterar-lote').addEventListener('click', () => {
+    if (importing) return;
     if (draft()) { status('Guardar ou cancelar a edição antes de alterar o lote.'); return; }
     const state = $('estado-lote').value;
     if (!STATES.has(state)) return;
@@ -266,13 +302,13 @@ small { display: block; }
       const candidate = checked({schema_version: 1, records: records.map(record =>
         ids.has(record.id) ? {...record, state} : record)});
       serialized(candidate);
-      records = candidate;
-      changed = true;
+      commit(candidate);
       render();
       status(ids.size + ' registo(s) alterado(s). Exportar para conservar.');
     } catch (error) { status(error.message); }
   });
   $('exportar').addEventListener('click', () => {
+    if (importing) { status('Aguardar a conclusão da importação.'); return; }
     if (draft()) { status('Guardar ou cancelar a edição antes de exportar.'); return; }
     try {
       const blob = new Blob([serialized(records)], {type: 'application/json'});
@@ -297,6 +333,8 @@ small { display: block; }
     const mode = $('modo-importacao').value;
     input.disabled = true;
     $('modo-importacao').disabled = true;
+    historyButtons();
+    $('alterar-lote').disabled = true;
     try {
       if (file.size > MAX_BYTES) throw new Error('Ficheiro excede 128 KiB.');
       const text = new TextDecoder('utf-8', {fatal: true}).decode(await file.arrayBuffer());
@@ -317,8 +355,7 @@ small { display: block; }
           status('Importação cancelada. Caderno preservado.');
           return;
         }
-        records = combined;
-        changed = true;
+        commit(combined);
         $('pesquisa').value = '';
         $('filtro').value = '';
         render();
@@ -331,8 +368,7 @@ small { display: block; }
         status('Importação cancelada. Caderno preservado.');
         return;
       }
-      records = candidate;
-      changed = false;
+      commit(candidate, false);
       reset();
       $('pesquisa').value = '';
       $('filtro').value = '';
@@ -344,6 +380,8 @@ small { display: block; }
       importing = false;
       input.disabled = false;
       $('modo-importacao').disabled = false;
+      historyButtons();
+      $('alterar-lote').disabled = visibleRecords().length === 0;
     }
   });
   window.addEventListener('beforeunload', event => {

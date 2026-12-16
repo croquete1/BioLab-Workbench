@@ -2,6 +2,7 @@
 import json
 from html.parser import HTMLParser
 from pathlib import Path
+import time
 import unittest
 
 from tests.browser_support import BrowserDirectory
@@ -157,6 +158,41 @@ PROBE = r"""
     await load(JSON.stringify(unknown));
     check('unknown-field', $('status').textContent.includes('recusada')
       && $('contagem').textContent === '(2/2)');
+    $('desfazer').click();
+    check('undo-bulk', $('resumo').textContent.includes('Em preparação: 2'));
+    $('refazer').click();
+    check('redo-bulk', $('resumo').textContent.includes('Revisto (apenas planeamento): 1'));
+    click('Remover 2');
+    $('titulo').value = 'Edição por guardar';
+    $('desfazer').click();
+    check('undo-protects-draft', $('contagem').textContent === '(1/1)'
+      && $('titulo').value === 'Edição por guardar');
+    $('limpar').click();
+    $('desfazer').click();
+    check('undo-removal', $('contagem').textContent === '(2/2)');
+    $('titulo').value = 'Terceiro';
+    $('objetivo').value = 'Novo plano';
+    $('guardar').click();
+    check('new-change-clears-redo', $('refazer').disabled
+      && $('contagem').textContent === '(3/3)');
+    $('modo-importacao').value = 'replace';
+    await load(saved);
+    check('replace-history', $('contagem').textContent === '(1/1)');
+    $('desfazer').click();
+    check('undo-replace', $('contagem').textContent === '(3/3)');
+    $('refazer').click();
+    check('redo-replace', $('contagem').textContent === '(1/1)');
+    for (let i = 0; i < 21; i++) {
+      $('titulo').value = 'Histórico ' + i;
+      $('objetivo').value = 'Fixture';
+      $('guardar').click();
+    }
+    for (let i = 0; i < 20; i++) $('desfazer').click();
+    check('history-bounded', $('desfazer').disabled
+      && $('contagem').textContent === '(2/2)');
+    for (let i = 0; i < 20; i++) $('refazer').click();
+    check('redo-bounded', $('refazer').disabled
+      && $('contagem').textContent === '(22/22)');
   } catch (error) {
     outcomes.push('ERROR: ' + error.message);
   }
@@ -190,7 +226,10 @@ class WorkspaceNotebookTests(unittest.TestCase):
                     'duplicate', 'size', 'append-cancel', 'append-remaps-id',
                     'bulk-cancel', 'bulk-visible-only', 'bulk-draft-preserved',
                     'append-atomic-limit', 'bulk-roundtrip', 'invalid-utf8',
-                    'append-draft', 'unknown-field',
+                    'append-draft', 'unknown-field', 'undo-bulk', 'redo-bulk',
+                    'undo-protects-draft', 'undo-removal', 'new-change-clears-redo',
+                    'replace-history', 'undo-replace', 'redo-replace',
+                    'history-bounded', 'redo-bounded',
                 ])
                 self.assertTrue(tools.evaluate(
                     'document.documentElement.scrollWidth <= '
@@ -230,6 +269,61 @@ class WorkspaceNotebookTests(unittest.TestCase):
                 self.assertEqual(result[1], '(1/1)')
                 self.assertIn('Fixture local', result[2])
                 self.assertIn('Editar 42', result[2])
+            finally:
+                browser.close()
+
+    def test_browser_exports_actual_local_file(self):
+        with BrowserDirectory(prefix='biolab-notebook-download-') as directory:
+            download = Path(directory) / 'downloads'
+            download.mkdir()
+            browser = Browser(directory)
+            try:
+                tools = browser.open(PAGE, width=1280)
+                tools.call('Browser.setDownloadBehavior', behavior='allow',
+                           downloadPath=str(download))
+                tools.evaluate("""(() => {
+                    document.getElementById('titulo').value = 'Exportação real';
+                    document.getElementById('objetivo').value = 'Fixture local';
+                    document.getElementById('guardar').click();
+                    document.getElementById('exportar').click();
+                    return true;
+                })()""")
+                target = download / 'biolab-caderno.json'
+                deadline = time.monotonic() + 10
+                while time.monotonic() < deadline:
+                    if target.is_file() and not list(download.glob('*.crdownload')):
+                        try:
+                            data = json.loads(target.read_text(encoding='utf-8'))
+                        except (OSError, ValueError):
+                            pass
+                        else:
+                            break
+                    time.sleep(0.05)
+                else:
+                    self.fail('Exportação não concluída dentro do prazo.')
+                self.assertEqual(data, {'schema_version': 1, 'records': [{
+                    'id': 1, 'title': 'Exportação real', 'state': 'rascunho',
+                    'objective': 'Fixture local', 'notes': '',
+                }]})
+                tools = browser.open(PAGE, width=1280)
+                root = tools.call('DOM.getDocument')['root']['nodeId']
+                node = tools.call('DOM.querySelector', nodeId=root,
+                                  selector='#importar')['nodeId']
+                tools.call('DOM.setFileInputFiles', nodeId=node, files=[str(target)])
+                result = tools.evaluate("""new Promise(resolve => {
+                    const step = () => {
+                        const input = document.getElementById('importar');
+                        const text = document.getElementById('status').textContent;
+                        if (!input.disabled && text) {
+                            resolve([text, document.getElementById('contagem').textContent,
+                                     document.getElementById('lista').textContent]);
+                        } else requestAnimationFrame(step);
+                    };
+                    step();
+                })""", await_promise=True)
+                self.assertIn('Caderno importado', result[0])
+                self.assertEqual(result[1], '(1/1)')
+                self.assertIn('Exportação real', result[2])
             finally:
                 browser.close()
 
