@@ -66,6 +66,12 @@ def _validate_evidence(data):
     for flag in FLAGS:
         require(data[flag] is False)
     measured = benchmark_suite.validate_report(data['benchmark'])
+    _validate_context(data, version)
+    return measured
+
+
+def _validate_context(data, version):
+    """Conferir observações e telemetria após validar a matriz de benchmark."""
     validate_observation(data['before'])
     validate_observation(data['after'])
     require((data['before']['nvidia'] is None) == (data['after']['nvidia'] is None))
@@ -73,7 +79,6 @@ def _validate_evidence(data):
         fields(data['telemetry'], TELEMETRY_FIELDS)
         for phase in ('before', 'after'):
             nvidia_telemetry.validate_report(data['telemetry'][phase])
-    return measured
 
 
 def assemble(benchmark, before, after, *, inventory_kind, nvidia_before=None, nvidia_after=None,
@@ -92,7 +97,9 @@ def assemble(benchmark, before, after, *, inventory_kind, nvidia_before=None, nv
             'before': read_document(telemetry_before, nvidia_telemetry.MAX_OUTPUT),
             'after': read_document(telemetry_after, nvidia_telemetry.MAX_OUTPUT),
         }
-    return validate_evidence(data)
+    # O envelope foi construído aqui e a matriz já foi validada antes das leituras.
+    _validate_context(data, data['schema_version'])
+    return data
 
 
 def read_evidence(path):
@@ -128,6 +135,19 @@ def compare_observations(previous, current, *, include_vram_distribution=False):
     inventory = hardware_compare.build_comparison(
         {'schema_version': 1, 'previous': previous['inventory'], 'current': current['inventory']},
         input_kind='summary', include_vram_distribution=include_vram_distribution)
+    return {'inventory': inventory, 'nvidia': compare_nvidia(previous['nvidia'], current['nvidia'])}
+
+
+def _compare_validated_observations(previous, current, *, include_vram_distribution):
+    """Reutilizar os inventários validados no mesmo percurso de apresentação."""
+    if type(include_vram_distribution) is not bool:
+        raise ValueError('Opção de distribuição inválida.')
+    old = hardware_compare._project_validated_inventory(
+        previous['inventory'], include_vram_distribution=include_vram_distribution)
+    new = hardware_compare._project_validated_inventory(
+        current['inventory'], include_vram_distribution=include_vram_distribution)
+    inventory = hardware_compare._compare_projected(
+        old, new, include_vram_distribution=include_vram_distribution)
     return {'inventory': inventory, 'nvidia': compare_nvidia(previous['nvidia'], current['nvidia'])}
 
 
@@ -335,8 +355,8 @@ def render_session(data, *, include_vram_distribution=False):
         lines.append(f'{index}. {BENCHMARK_LABELS[name]} — {workload_text(workload)}')
         for operation, values in sorted(measured.items()):
             lines.append(f'  {OPERATION_LABELS[operation]}: {measurement_text(values)}')
-    observations = compare_observations(data['before'], data['after'],
-                                        include_vram_distribution=include_vram_distribution)
+    observations = _compare_validated_observations(
+        data['before'], data['after'], include_vram_distribution=include_vram_distribution)
     if data['schema_version'] == 2:
         observations['telemetry'] = compare_telemetry(
             telemetry_summary(data['telemetry']['before']),
@@ -414,7 +434,7 @@ def main():
             output = ('Evidência declarativa coerente; origem, cronologia, identidade e capacidade '
                       'não verificadas.\n').encode('utf-8')
         elif args.command == 'describe':
-            output = render_session(read_evidence(args.input),
+            output = render_session(read_document(args.input, MAX_EVIDENCE),
                                     include_vram_distribution=args.include_vram_distribution).encode('utf-8')
             require(len(output) <= MAX_COMPARISON)
         else:
