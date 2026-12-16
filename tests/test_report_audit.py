@@ -1,0 +1,181 @@
+"""Provas do consumidor em lote de documentos sintéticos guardados."""
+import copy
+import json
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+import unittest
+from unittest.mock import patch
+
+from scripts import (benchmark_evidence, benchmark_suite, demo_package, demo_panel,
+                     hardware_summary, metadata_report, nvidia_summary,
+                     queue_compare, queue_summary, report_audit)
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+def encode(data):
+    return json.dumps(data, ensure_ascii=False, sort_keys=True).encode('utf-8')
+
+
+def benchmark(suite_id):
+    cases = []
+    for name, _, _, fixed, sizes, operations, p95 in benchmark_suite.plan_for(suite_id):
+        metrics = {'median_ns': 123, 'peak_traced_bytes': 456}
+        if p95:
+            metrics['p95_ns'] = 123
+        result = {**fixed, **{key: 1 for key in sizes}, 'samples': 1}
+        if name == 'input':
+            result.update(metrics)
+        else:
+            result['operations'] = {key: dict(metrics) for key in operations}
+        cases.append({'benchmark': name, 'result': result})
+    return {'schema_version': 1, 'suite': suite_id, 'revision_declared': 'a' * 40,
+            'samples': 1, 'environment': {'python': '3.15.3', 'implementation': 'CPython',
+                                          'os': 'linux', 'machine': 'x86_64'},
+            'cases': cases}
+
+
+def snapshot(state, attempts):
+    counts = dict.fromkeys(queue_summary.STATES, 0)
+    counts[state] = 1
+    return {'schema_version': 1, 'format_valid': True,
+            'jobs': [{'id': 1, 'key': 'private-job', 'adapter_id': 'private-adapter',
+                      'state': state, 'attempts': attempts}], 'counts': counts,
+            'execution_authorized': False, 'review_verified': False}
+
+
+def documents():
+    fixtures = ROOT / 'tests' / 'fixtures'
+    inventory = demo_panel.fixture_inventory()
+    summary = hardware_summary.validate_inventory(inventory)
+    envelope = {'schema_version': 1, 'inventory': inventory,
+                'references': json.loads((fixtures / 'a2-current-v1.json').read_text(encoding='utf-8')),
+                'comparison': json.loads((fixtures / 'panel-comparison-v1.json').read_text(encoding='utf-8'))}
+    nvidia = nvidia_summary.project({
+        'schema_version': 1, 'source': 'nvidia-smi', 'status': 'observed',
+        'compute_capabilities_verified': False, 'devices': [
+            {'pci_address': '00000000:01:00.0', 'vram_total_bytes': 8192 * 1024**2,
+             'driver_version': '620.70'}]})
+    old, new = snapshot('queued', 0), snapshot('failed', 1)
+    v1, v2 = benchmark(benchmark_suite.SUITE), benchmark(benchmark_suite.SUITE_V2)
+    obs = {'inventory': summary, 'nvidia': nvidia}
+    evidence = {'schema_version': 1, 'scope': benchmark_evidence.SCOPE,
+                'benchmark': v2, 'before': obs, 'after': copy.deepcopy(obs),
+                **dict.fromkeys(benchmark_evidence.FLAGS, False)}
+    return [('a1-zip', demo_package.build_package()),
+            ('a2-json', metadata_report.parse_report(encode(envelope), structured_inventory=True)),
+            ('a2-zip', metadata_report.parse_report(encode(envelope), structured_inventory=True,
+                                                     output_format='zip')),
+            ('queue-summary', encode(queue_summary.summarize_queue(new))),
+            ('queue-comparison', encode(queue_compare.compare_snapshots(old, new))),
+            ('inventory-summary', encode(summary)), ('nvidia-summary', encode(nvidia)),
+            ('benchmark', encode(v1)), ('benchmark', encode(v2)),
+            ('benchmark-evidence', encode(evidence))]
+
+
+class ReportAuditTests(unittest.TestCase):
+    def save(self, root, inputs):
+        items = []
+        for index, (kind, data) in enumerate(inputs):
+            path = root / f'private-document-{index}'
+            if data is not None:
+                path.write_bytes(data)
+            items.append((kind, path))
+        return items
+
+    def test_all_contracts_and_no_content_publication(self):
+        with tempfile.TemporaryDirectory() as directory:
+            inputs = documents()
+            items = self.save(Path(directory), inputs)
+            result = report_audit.audit(items)
+            self.assertEqual(set(report_audit.LIMITS), {kind for kind, _ in items})
+            self.assertEqual(result['counts'], {'coherent': len(items), 'invalid': 0, 'unreadable': 0})
+            self.assertEqual(result['requested'], len(items))
+            self.assertEqual(report_audit.result_code(result), 0)
+            self.assertEqual([row['position'] for row in result['items']], list(range(1, len(items)+1)))
+            for key, value in result.items():
+                if key.endswith('_verified') or key == 'execution_authorized':
+                    self.assertIs(value, False)
+            for raw in (encode(result), report_audit.render_text(result).encode()):
+                for private in (b'private-', b'620.70', b'00000000:01:00.0', b'a' * 40):
+                    self.assertNotIn(private, raw)
+            self.assertEqual([path.read_bytes() for _, path in items], [data for _, data in inputs])
+
+    def test_mixed_failures_continue_in_order_and_precedence(self):
+        valid = dict(documents())['inventory-summary']
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            items = self.save(root, [('inventory-summary', valid),
+                                     ('inventory-summary', b'{"a":1,"a":2}'),
+                                     ('inventory-summary', None),
+                                     ('inventory-summary', b'null'),
+                                     ('inventory-summary', valid)])
+            items.append(('inventory-summary', root))
+            result = report_audit.audit(items)
+            self.assertEqual([row['state'] for row in result['items']],
+                             ['coherent', 'invalid', 'unreadable', 'invalid', 'coherent', 'invalid'])
+            self.assertEqual(result['counts'], {'coherent': 2, 'invalid': 3, 'unreadable': 1})
+            self.assertEqual(report_audit.result_code(result), 2)
+            self.assertEqual(report_audit.result_code(report_audit.audit([items[2]])), 1)
+
+    def test_selection_and_limits_before_reading(self):
+        item = ('a2-json', Path('private-input'))
+        for invalid in ([], [item] * 33, [item, ('unknown', item[1])],
+                        [item, ('a2-json', 'not-path')], [item, ('a2-json',)],
+                        [item, ([], item[1])]):
+            with patch.object(report_audit, 'read_regular_file') as reader:
+                with self.assertRaises(ValueError):
+                    report_audit.audit(invalid)
+                reader.assert_not_called()
+        for kind, limit in report_audit.LIMITS.items():
+            with patch.object(report_audit, 'read_regular_file', return_value=b' ' * (limit + 1)) as reader:
+                result = report_audit.audit([(kind, item[1])])
+                reader.assert_called_once_with(item[1], limit)
+                self.assertEqual(result['counts']['invalid'], 1)
+        with patch.object(report_audit, 'read_regular_file', return_value=b'{}') as reader, \
+                patch.object(report_audit, 'validate_payload'):
+            result = report_audit.audit([item] * report_audit.MAX_ITEMS)
+            self.assertEqual(reader.call_count, 32)
+            self.assertEqual(result['counts']['coherent'], 32)
+
+    def test_no_format_inference_and_closed_json(self):
+        inputs = dict(documents())
+        for declared, actual in (('a2-json', 'a2-zip'), ('a1-zip', 'a2-zip'),
+                                 ('queue-summary', 'queue-comparison'),
+                                 ('benchmark', 'benchmark-evidence'),
+                                 ('inventory-summary', 'nvidia-summary')):
+            with self.assertRaises(ValueError):
+                report_audit.validate_payload(declared, inputs[actual])
+        for kind in ('inventory-summary', 'nvidia-summary', 'benchmark', 'benchmark-evidence'):
+            for bad in (b'{"x":NaN}', b'{"x":1,"x":2}', b'\xff'):
+                with self.assertRaises(ValueError):
+                    report_audit.validate_payload(kind, bad)
+
+    def test_cli_complete_diagnostic_even_on_failure(self):
+        valid = dict(documents())['inventory-summary']
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            items = self.save(root, [('inventory-summary', valid), ('inventory-summary', None),
+                                     ('inventory-summary', b'null')])
+            base = [sys.executable, '-m', 'scripts.report_audit']
+            for count, code in ((1, 0), (2, 1), (3, 2)):
+                command = base + [arg for kind, path in items[:count]
+                                  for arg in ('--item', kind, str(path))]
+                expected = report_audit.audit(items[:count])
+                for fmt in ('json', 'text'):
+                    result = subprocess.run(command + ['--format', fmt], cwd=ROOT,
+                                            input=b'ignored', capture_output=True, timeout=30)
+                    self.assertEqual(result.returncode, code, result.stderr)
+                    self.assertEqual(result.stderr, b'')
+                    if fmt == 'json':
+                        self.assertEqual(json.loads(result.stdout), expected)
+                    else:
+                        self.assertEqual(result.stdout, report_audit.render_text(expected).encode())
+                    self.assertNotIn(b'private-', result.stdout)
+            command = base + ['--item', 'unknown', str(items[0][1])]
+            result = subprocess.run(command, cwd=ROOT, capture_output=True, timeout=30)
+            self.assertEqual(result.returncode, 2)
+            self.assertEqual(result.stdout, b'')
+            self.assertNotIn(b'private-', result.stderr)
