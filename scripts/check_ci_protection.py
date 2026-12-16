@@ -3,8 +3,8 @@ import argparse
 import json
 from pathlib import Path
 import re
-import sys
 
+from .cli_exit import exit_cli, report_error, write_output
 from .hardware_summary import reject_constant, unique_object
 from .local_input import read_regular_file
 
@@ -28,9 +28,13 @@ CHECKS = frozenset(
 )
 
 
+class AuditContractError(ValueError):
+    """Diagnóstico controlado pelo auditor, nunca texto do descodificador."""
+
+
 def require(condition, message):
     if not condition:
-        raise ValueError(message)
+        raise AuditContractError(message)
 
 
 def read_snapshot(path):
@@ -220,16 +224,18 @@ def main(argv=None):
         check_run(read_snapshot(args.execution), args.head, args.run, args.attempt)
         check_jobs(read_snapshot(args.jobs), args.head, args.run, args.attempt)
     except OSError:
-        print('CI: falha de leitura da fotografia.', file=sys.stderr)
-        return 1
+        return report_error('CI: falha de leitura da fotografia.', 1)
+    except AuditContractError as error:
+        # Só require() do auditor produz esta classe: mensagens fixas,
+        # contextos do conjunto CHECKS ou nome de job já conferido.
+        return report_error(f'CI: {error}', 2)
     except (ValueError, KeyError, TypeError, RecursionError, OverflowError):
         # Não publicar conteúdo, caminhos ou mensagens do descodificador.
-        # Os diagnósticos de contrato abaixo são produzidos por valores fixos.
-        print('CI: fotografia incoerente ou checks insuficientes.', file=sys.stderr)
-        return 2
-    print('CI: oito checks obrigatórios e oito jobs PASS e passos conferidos na tentativa declarada; autenticidade e atualidade não verificadas.')
-    return 0
+        return report_error('CI: fotografia incoerente ou checks insuficientes.', 2)
+    return write_output(('CI: oito checks obrigatórios e oito jobs PASS e passos '
+                         'conferidos na tentativa declarada; autenticidade e '
+                         'atualidade não verificadas.\n').encode('utf-8'))
 
 
 if __name__ == '__main__':
-    sys.exit(main())
+    exit_cli(main())
