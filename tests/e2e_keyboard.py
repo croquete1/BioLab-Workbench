@@ -24,7 +24,7 @@ import unittest
 from unittest import mock
 from urllib.parse import urlsplit
 
-from scripts import demo_panel
+from scripts import demo_panel, hardware_compare, hardware_summary, report_audit_view
 from tests.e2e_demo_browser import browser_path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -500,6 +500,50 @@ def comparison_envelope():
                        'current': current}).encode('utf-8')
 
 
+def diagnostic_fixture(root):
+    """Produzir um diagnóstico real, incluindo falhas, sem publicar caminhos."""
+    valid = root / 'private-valid.json'
+    invalid = root / 'private-invalid.json'
+    missing = root / 'private-missing.json'
+    valid.write_text(json.dumps(hardware_summary.validate_inventory(
+        demo_panel.fixture_inventory())), encoding='utf-8')
+    invalid.write_bytes(b'null')
+    entries = [(valid, 'coherent'), (invalid, 'invalid'), (missing, 'unreadable')]
+    items = [entries[i % len(entries)] for i in range(32)]
+    command = [sys.executable, '-m', 'scripts.report_audit']
+    for path, _ in items:
+        command.extend(('--item', 'inventory-summary', str(path)))
+    result = subprocess.run(command, cwd=ROOT, capture_output=True, timeout=30)
+    if result.returncode != 2 or result.stderr:
+        raise AssertionError('O diagnóstico misto não devolveu o código esperado.')
+    data = report_audit_view.decode_report(result.stdout)
+    if [row['state'] for row in data['items']] != [state for _, state in items]:
+        raise AssertionError('Estados divergentes na conferência real.')
+    path = root / 'diagnostico.json'
+    path.write_bytes(result.stdout)
+    # O consumidor só necessita do diagnóstico, não dos documentos originais.
+    valid.unlink()
+    invalid.unlink()
+    return generate('scripts.report_audit_view', str(path))
+
+
+def distribution_fixture(root):
+    previous, current = demo_panel.fixture_inventory(), demo_panel.fixture_inventory()
+    for offset, inventory in ((0, previous), (256, current)):
+        inventory['graphics'] = {'status': 'observed', 'devices': [
+            {'vram_status': 'observed', 'vram_total_bytes': (offset + i + 1) * 1024**2,
+             'name': 'private-device'} for i in range(256)]}
+    payload = json.dumps({'schema_version': 1, 'previous': previous,
+                          'current': current}).encode('utf-8')
+    result = generate('scripts.hardware_compare', '--include-vram-distribution', payload=payload)
+    data = json.loads(result)
+    if len(data['vram_distribution']) != 512:
+        raise AssertionError('União máxima incompleta.')
+    (root / 'comparacao-vram.json').write_bytes(result)
+    return generate('scripts.hardware_compare', '--include-vram-distribution',
+                    '--format', 'html', payload=payload)
+
+
 def pages(directory):
     """Gera as páginas reais a partir do checkout, sem as alterar."""
     root = Path(directory)
@@ -511,6 +555,8 @@ def pages(directory):
                                  payload=report_envelope()),
         'comparacao': generate('scripts.hardware_compare', '--format', 'html',
                                payload=comparison_envelope()),
+        'diagnostico': diagnostic_fixture(root),
+        'comparacao-vram': distribution_fixture(root),
     }
     result = {}
     for name, content in generated.items():
@@ -811,6 +857,11 @@ TAB_ORDER = {
                      'A #adaptador', 'A #limites', 'DIV [Tabela de diferenças]', 'A #conteudo'],
     'comparacao': ['A #conteudo', 'A #comparacao', 'A #limites',
                    'DIV [Tabela de comparação de inventários]', 'A #conteudo'],
+    'diagnostico': ['A #conteudo', 'A #resumo', 'A #tipos', 'A #documentos', 'A #limites',
+                    'DIV [Distribuição por tipo]', 'DIV [Resultados por posição]', 'A #conteudo'],
+    'comparacao-vram': ['A #conteudo', 'A #comparacao', 'A #distribuicao-vram', 'A #limites',
+                       'DIV [Tabela de comparação de inventários]', 'DIV [Distribuição de VRAM]',
+                       'A #conteudo'],
 }
 REPEATS = 5
 
@@ -930,7 +981,9 @@ class KeyboardTests(unittest.TestCase):
 
     def test_enter_on_skip_link_moves_focus_to_main(self):
         for name, after in [('a2', 'DIV [Tabela de diferenças]'), ('a1', 'SUMMARY'),
-                            ('comparacao', 'DIV [Tabela de comparação de inventários]')]:
+                            ('comparacao', 'DIV [Tabela de comparação de inventários]'),
+                            ('diagnostico', 'DIV [Distribuição por tipo]'),
+                            ('comparacao-vram', 'DIV [Tabela de comparação de inventários]')]:
             with self.subTest(page=name):
                 tools = self.browser.open(self.pages[name], 1280)
                 self.assertEqual(self.tabs(tools, 1), ['A #conteudo'])
@@ -942,7 +995,8 @@ class KeyboardTests(unittest.TestCase):
 
     def test_enter_on_section_link_focuses_section_at_top(self):
         cases = [('a2', 3, 'comparacao'), ('a2-adaptador', 5, 'adaptador'),
-                 ('comparacao', 3, 'limites')]
+                 ('comparacao', 3, 'limites'), ('diagnostico', 3, 'tipos'),
+                 ('diagnostico', 4, 'documentos'), ('comparacao-vram', 3, 'distribuicao-vram')]
         for name, position, target in cases:
             with self.subTest(page=name, target=target):
                 tools = self.browser.open(self.pages[name], 1280)
@@ -991,6 +1045,82 @@ class KeyboardTests(unittest.TestCase):
                     self.assertLessEqual(after['documentWidth'], after['layoutWidth'])
                     log('KEYBOARD_SCROLL', page=name, trial=trial, before=before, after=after,
                         immediate_scroll_left=immediate, settle_frames=frames)
+
+    def test_new_reports_preserve_all_cells_and_no_declared_external_resources(self):
+        root = Path(self.directory.name)
+        audit = report_audit_view.decode_report((root / 'diagnostico.json').read_bytes())
+        group_rows = [[report_audit_view.KIND_LABELS[kind],
+                       *[str(counts[state]) for state in report_audit_view.STATES],
+                       str(sum(counts.values()))]
+                      for kind, counts in report_audit_view.counts_by_kind(audit).items()]
+        audit_rows = [[str(row['position']), report_audit_view.KIND_LABELS[row['kind']],
+                       report_audit_view.LABELS[row['state']]] for row in audit['items']]
+        comparison = json.loads((root / 'comparacao-vram.json').read_bytes())
+        inventory_rows = []
+        for section, title, labels in hardware_compare.TEXT_SECTIONS:
+            for key, label in labels:
+                item = comparison['sections'][section][key]
+                inventory_rows.append([title, label,
+                                       hardware_compare.display_value(key, item['previous']),
+                                       hardware_compare.display_value(key, item['current']),
+                                       hardware_compare.CHANGE_LABELS[item['state']]])
+        distribution_rows = [[str(row['vram_total_bytes']) + ' bytes',
+                              str(row['previous']), str(row['current']),
+                              hardware_compare.CHANGE_LABELS[row['state']]]
+                             for row in comparison['vram_distribution']]
+        self.assertEqual(len(audit_rows), 32)
+        self.assertEqual(len(inventory_rows), 19)
+        self.assertEqual(len(distribution_rows), 512)
+        self.assertEqual(sum(row['previous'] for row in comparison['vram_distribution']), 256)
+        self.assertEqual(sum(row['current'] for row in comparison['vram_distribution']), 256)
+        for name, expected in (('diagnostico', [group_rows, audit_rows]),
+                               ('comparacao-vram', [inventory_rows, distribution_rows])):
+            for width in (375, 1280):
+                with self.subTest(page=name, width=width):
+                    started = time.monotonic()
+                    tools = self.browser.open(self.pages[name], width)
+                    elapsed_ms = round((time.monotonic() - started) * 1000)
+                    actual = tools.evaluate("""Array.from(document.querySelectorAll('table'),
+                        t => Array.from(t.querySelectorAll('tbody tr'),
+                        r => Array.from(r.cells, c => c.textContent.trim())))""")
+                    self.assertEqual(actual, expected)
+                    self.assertEqual(tools.evaluate("document.querySelectorAll('script, iframe, "
+                                                   "object, embed, link, img, form, [src]').length"), 0)
+                    self.assertIs(tools.evaluate("""Array.from(document.querySelectorAll('a[href]'))
+                        .every(a => a.getAttribute('href').startsWith('#') &&
+                        document.getElementById(a.getAttribute('href').slice(1)) !== null)"""), True)
+                    self.assertIs(tools.evaluate("""document.documentElement.scrollWidth <=
+                        document.documentElement.clientWidth"""), True)
+                    self.assertNotIn('private-', tools.evaluate('document.body.textContent'))
+                    log('DIAGNOSTIC_BROWSER', page=name, width=width,
+                        rows=[len(rows) for rows in actual], navigation_ready_ms=elapsed_ms)
+
+    def test_new_reports_both_table_regions_scroll_after_keyboard_focus(self):
+        # Usar o seletor da região específica em vez de medir sempre a primeira.
+        original = "document.querySelector('[tabindex=\"0\"]')"
+        for name, positions in (('diagnostico', (6, 7)), ('comparacao-vram', (5, 6))):
+            for region, position in enumerate(positions):
+                with self.subTest(page=name, region=region):
+                    selector = f'document.querySelectorAll(\'[tabindex="0"]\')[{region}]'
+                    scroll = SCROLL_JS.replace(original, selector)
+                    settle = SETTLE_JS.replace(original, selector)
+                    self.assertNotEqual(scroll, SCROLL_JS)
+                    self.assertNotEqual(settle, SETTLE_JS)
+                    tools = self.browser.open(self.pages[name], 375)
+                    before = tools.evaluate(scroll)
+                    self.assertEqual(before['scrollLeft'], 0)
+                    self.assertGreater(before['scrollWidth'], before['clientWidth'])
+                    self.assertEqual(self.tabs(tools, position)[-1], TAB_ORDER[name][position - 1])
+                    self.assertIs(tools.evaluate(scroll)['focused'], True)
+                    for _ in range(5):
+                        tools.press('ArrowRight')
+                    frames = require_settled(tools.evaluate(settle, await_promise=True))
+                    after = tools.evaluate(scroll)
+                    self.assertIs(after['focused'], True)
+                    self.assertGreater(after['scrollLeft'], 0)
+                    self.assertLessEqual(after['documentWidth'], after['layoutWidth'])
+                    log('DIAGNOSTIC_SCROLL', page=name, region=region, before=before,
+                        after=after, settle_frames=frames)
 
     def test_tenth_still_frame_after_deadline_is_not_settled(self):
         # Página parada, mas o 10.º frame igual só chega depois do prazo de 300 ms
