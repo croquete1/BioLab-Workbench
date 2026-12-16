@@ -1,5 +1,6 @@
 """Executar Cargo test no CI e conferir cobertura dos alvos Rust observados."""
 import argparse
+from io import StringIO
 import re
 import subprocess
 import sys
@@ -33,6 +34,20 @@ IGNORED = {
         'queue_kill_child': 'executado em subprocesso pelo teste de morte forçada',
     },
 }
+MAX_LINE_CHARS = 65_536
+MAX_LOG_CHARS = 4 * 1024 * 1024
+
+
+class LogLimitError(ValueError):
+    """Saída Cargo acima dos limites do runner, não um relatório parcial."""
+
+
+def check_log_size(size, line):
+    if len(line) > MAX_LINE_CHARS or size + len(line) > MAX_LOG_CHARS:
+        raise LogLimitError('Relatório Cargo acima dos limites de caracteres.')
+    return size + len(line)
+
+
 TARGET = re.compile(r'Running (?:unittests )?((?:src|tests)[/\\][^ ]+\.rs) \(.+\)')
 DOC = re.compile(r'Doc-tests (\w+)')
 RUNNING = re.compile(r'running (\d+) tests?')
@@ -46,6 +61,8 @@ def verify_output(output, platform):
     """Validar relatórios libtest de um único Cargo test, num pipe comum."""
     if platform not in ('linux', 'win32'):
         raise ValueError('Plataforma Rust CI não suportada.')
+    if type(output) is not str or len(output) > MAX_LOG_CHARS:
+        raise LogLimitError('Relatório Cargo acima dos limites de caracteres.')
     floors = MIN_PASSED | (WINDOWS_FLOORS if platform == 'win32' else {})
     required = required_successes(platform)
     totals = {}
@@ -53,7 +70,8 @@ def verify_output(output, platform):
     discovered = None
     skips = {}
     successes = set()
-    for raw in output.splitlines():
+    for raw in output.splitlines(keepends=True):
+        check_log_size(0, raw)
         line = raw.strip()
         match = TARGET.fullmatch(line)
         doc = DOC.fullmatch(line)
@@ -139,13 +157,20 @@ def _publish(stream, text):
 
 def _run_logged(command, stream):
     """Publicar linhas enquanto Cargo corre, mantendo um único pipe."""
-    lines = []
+    # A janela de leitura inclui só um carácter de margem. Mesmo uma linha
+    # sem LF ou um fluxo contínuo não pode crescer sem limite em memória.
+    output = StringIO()
+    size = 0
     with subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                           encoding='utf-8', errors='replace', bufsize=1) as process:
         try:
-            for line in process.stdout:
+            while True:
+                line = process.stdout.readline(min(MAX_LINE_CHARS, MAX_LOG_CHARS - size) + 1)
+                if not line:
+                    break
+                size = check_log_size(size, line)
                 _publish(stream, line)
-                lines.append(line)
+                output.write(line)
             status = process.wait()
         except BaseException:
             # Não esperar indefinidamente pelo filho direto se a leitura ou
@@ -153,7 +178,7 @@ def _run_logged(command, stream):
             if process.poll() is None:
                 process.kill()
             raise
-    return status, ''.join(lines)
+    return status, output.getvalue()
 
 
 def run_cargo(toolchain=None, *, platform=None, stream=None):
@@ -179,6 +204,12 @@ def run_cargo(toolchain=None, *, platform=None, stream=None):
                          f'ignorados={sum(x[1] for x in totals.values())}\n')
         return 0
     except LogWriteError:
+        return 1
+    except LogLimitError:
+        try:
+            _publish(stream, 'CI Rust: relatório acima dos limites de caracteres.\n')
+        except LogWriteError:
+            pass
         return 1
     except OSError:
         try:
