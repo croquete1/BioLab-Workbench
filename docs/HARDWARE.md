@@ -229,3 +229,15 @@ python -m scripts.benchmark_evidence compare sessao-a.json sessao-b.json --forma
 ```
 
 A descrição apresenta cada uma das 33 cargas, as operações, mediana, p95 quando disponível e pico rastreado, além da comparação antes/depois. O texto comparativo inclui as duas medições de cada operação, razão de medianas e diferença de pico, bem como as quatro comparações de observações, com rótulos explícitos e sem veredicto global. Mantém o JSON como formato por defeito do comparador. O CI passa a exercitar a suite real integral (uma amostra por carga) até à associação com contexto fictício e aos comandos de apresentação, sem hardware físico nem limiares temporais. Os valores medidos nesse teste são evidência de funcionamento do software, não baseline de referência.
+
+## Matriz de benchmarks v2
+
+```text
+python -m scripts.benchmark_suite run --suite offline-software-v2 --revision SHA_A --samples 9 > baseline-v2-a.json
+python -m scripts.benchmark_suite run --suite offline-software-v2 --revision SHA_B --samples 9 > baseline-v2-b.json
+python -m scripts.benchmark_suite compare baseline-v2-a.json baseline-v2-b.json > comparacao-v2.json
+```
+
+A v2 preserva as 33 cargas v1 e agrega 30 casos dos benchmarks já integrados: 18 de correspondência de filas validadas (seis cenários em 1/100/10 000 registos), nove de leitura/decode/validação/correspondência (idênticos, parciais e disjuntos nas mesmas dimensões) e três de conferência integral ZIP A2 (1/32/256 referências por manifesto, até 512 na união). Total: 63 cargas, matriz e ordem fixas, sem derivar das listas predefinidas dos produtores. Não introduz cargas científicas, consultas de hardware ou novas capacidades de execução. A escolha explícita é feita com `--suite`; por compatibilidade, v1 continua por defeito e os relatórios v1 guardados mantêm o contrato anterior. A comparação exige a mesma versão: não trunca, cruza ou inventa resultados em falta. Para comparar revisões com v2, medir as duas com esta matriz. Mantêm-se o limite de 128 KiB, a amostragem comum e as condições de compatibilidade das dimensões observadas.
+
+`benchmark_evidence` aceita v1 e v2, associa observações guardadas sem executar as cargas, e apresenta os rótulos e dimensões dos três novos grupos, indicando a versão v2 nos relatórios legíveis. As comparações de sessões exigem a mesma matriz, tal como a comparação de benchmarks. Os testes preservam o percurso CLI real v1 e exercitam o percurso integral v2 (63 cargas reais, uma amostra por carga), associação com contexto fictício, descrição, comparação, versões incompatíveis e dimensões adulteradas. Não há limiares temporais nem ganho global calculado. F09.1 continua aberta; executar medições nas máquinas de referência só prova o âmbito declarado das cargas de software, não capacidade de backend ou resultados científicos.

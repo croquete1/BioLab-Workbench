@@ -124,10 +124,11 @@ class BenchmarkEvidenceTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             args, options = inputs(root)
-            # O produtor executa as 33 cargas sintéticas reais, sem consultar
+            # O produtor executa as 63 cargas sintéticas reais, sem consultar
             # hardware ou iniciar trabalho científico. Só o contexto é fixture.
             run = subprocess.run([sys.executable, '-m', 'scripts.benchmark_suite',
-                                  'run', '--revision', REVISION, '--samples', '1'],
+                                  'run', '--revision', REVISION, '--samples', '1',
+                                  '--suite', benchmark_suite.SUITE_V2],
                                  cwd=ROOT, capture_output=True, timeout=180)
             self.assertEqual(run.returncode, 0, run.stderr)
             args[0].write_bytes(run.stdout)
@@ -140,14 +141,25 @@ class BenchmarkEvidenceTests(unittest.TestCase):
                                     capture_output=True, timeout=30)
             self.assertEqual(result.returncode, 0, result.stderr)
             self.assertEqual(result.stdout, evidence.render_session(session).encode())
-            self.assertIn(b'33. ', result.stdout)
+            self.assertIn(b'63. ', result.stdout)
+            self.assertIn(benchmark_suite.SUITE_V2.encode(), result.stdout)
+            self.assertEqual(len(session['benchmark']['cases']), 63)
+            self.assertIn('intervalos disjuntos'.encode(), result.stdout)
+            self.assertIn('Conferência integral A2'.encode(), result.stdout)
             self.assertIn(b'8589934592 bytes', result.stdout)
             compared = subprocess.run(command + ['compare', str(path), str(path), '--format', 'text'],
                                       cwd=ROOT, capture_output=True, timeout=30)
             self.assertEqual(compared.returncode, 0, compared.stderr)
             projection = evidence.compare_evidence(session, session)
             self.assertEqual(compared.stdout, evidence.render_comparison(projection).encode())
-            self.assertEqual(compared.stdout.count(b'33. '), 1)
+            self.assertEqual(compared.stdout.count(b'63. '), 1)
+            self.assertEqual(projection['measurements']['suite'], benchmark_suite.SUITE_V2)
+            legacy = copy.deepcopy(session)
+            legacy['benchmark'] = benchmark(samples=1)
+            with self.assertRaises(ValueError):
+                evidence.compare_evidence(legacy, session)
+            with self.assertRaises(ValueError):
+                evidence.compare_evidence(session, legacy)
             for name in evidence.PHASE_LABELS.values():
                 self.assertIn(name.encode(), compared.stdout)
             for private in (b'private-host', b'private-device', b'620.70', b'00000000:01:00.0'):

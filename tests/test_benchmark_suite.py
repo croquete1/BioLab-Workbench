@@ -27,13 +27,13 @@ def measured(spec, samples, median=100):
     return result
 
 
-def report(samples=9, median=100):
-    return {'schema_version': 1, 'suite': suite.SUITE, 'revision_declared': REVISION,
+def report(samples=9, median=100, suite_id=suite.SUITE):
+    return {'schema_version': 1, 'suite': suite_id, 'revision_declared': REVISION,
             'samples': samples,
             'environment': {'python': '3.15.3', 'implementation': 'CPython',
                             'os': 'linux', 'machine': 'x86_64'},
             'cases': [{'benchmark': spec[0], 'result': measured(spec, samples, median)}
-                      for spec in suite.plan()]}
+                      for spec in suite.plan_for(suite_id)]}
 
 
 class BenchmarkSuiteTests(unittest.TestCase):
@@ -181,6 +181,50 @@ class BenchmarkSuiteTests(unittest.TestCase):
         item['result']['operations']['retained']['p95_ns'] += 1
         with self.assertRaises(ValueError):
             suite.validate_report(single)
+
+    def test_v2_fixed_matrix_and_compatibility(self):
+        v1 = list(suite.plan_for(suite.SUITE))
+        v2 = list(suite.plan_for(suite.SUITE_V2))
+        self.assertEqual(len(v2), 63)
+        self.assertEqual(v2[:33], v1)
+        self.assertEqual([spec[0] for spec in v2[33:]],
+                         ['queue_matching'] * 18 + ['queue_pipeline'] * 9 + ['a2_verify'] * 3)
+        self.assertEqual([spec[3]['scenario'] for spec in v2[33:39]],
+                         ['identical', 'partial', 'conflicts', 'disjoint', 'interleaved', 'empty'])
+        self.assertEqual(v2[38][3]['current_jobs'], 0)
+        self.assertEqual(v2[-1][3], {'references_per_manifest': 256, 'union_entries': 512})
+        with patch.object(suite.matching, 'SIZES', (1,)), \
+                patch.object(suite.matching, 'SCENARIOS', ('empty',)), \
+                patch.object(suite.verifier, 'SIZES', (1,)):
+            self.assertEqual(list(suite.plan_for(suite.SUITE_V2)), v2)
+        old, new = report(suite_id=suite.SUITE_V2), report(median=50, suite_id=suite.SUITE_V2)
+        self.assertEqual(len(suite.validate_report(old)), 63)
+        compared = suite.compare_reports(old, new)
+        self.assertEqual(compared['suite'], suite.SUITE_V2)
+        self.assertEqual(len(compared['cases']), 63)
+        for case in compared['cases']:
+            for metric in case['operations'].values():
+                self.assertEqual(metric['median_speedup'], 2)
+        for first, second in ((report(), old), (old, report())):
+            with self.assertRaises(ValueError):
+                suite.compare_reports(first, second)
+        for mutate in (
+                lambda x: x.update(suite=suite.SUITE),
+                lambda x: x.update(suite='offline-software-v3'),
+                lambda x: x['cases'].pop(),
+                lambda x: x['cases'][33]['result'].update(scenario='empty'),
+                lambda x: x['cases'][38]['result'].update(current_jobs=True),
+                lambda x: x['cases'][-1]['result'].update(union_entries=511),
+                lambda x: x['cases'][-1]['result'].update(package_bytes=1048577),
+                lambda x: x['cases'][-1]['result']['operations'].pop('borrowed')):
+            altered = copy.deepcopy(old)
+            mutate(altered)
+            with self.assertRaises(ValueError):
+                suite.validate_report(altered)
+        with patch.object(suite.reader, 'benchmark_case') as first:
+            with self.assertRaises(ValueError):
+                suite.run_suite(REVISION, 1, 'unknown-suite')
+            first.assert_not_called()
 
     def test_compare_cli_transport_and_invalid_data(self):
         with tempfile.TemporaryDirectory() as directory:

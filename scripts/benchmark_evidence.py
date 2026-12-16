@@ -126,12 +126,16 @@ def compare_evidence(previous, current):
 BENCHMARK_LABELS = {
     'input': 'Leitura limitada', 'exchange': 'Empacotamento de mensagens',
     'queue_compare': 'Comparação de filas', 'queue_validation': 'Validação de filas',
-    'a2_export': 'Exportação A2',
+    'a2_export': 'Exportação A2', 'queue_matching': 'Correspondência de filas',
+    'queue_pipeline': 'Percurso completo de comparação de filas',
+    'a2_verify': 'Conferência integral A2',
 }
 OPERATION_LABELS = {
     'current': 'atual', 'retained': 'retenção original', 'pairwise': 'por par',
     'single_validation': 'validação única', 'uncached': 'sem cache',
     'cached': 'com cache', 'projected': 'projeção',
+    'baseline': 'referência anterior', 'conservation': 'conservação de contagens',
+    'borrowed': 'membros verificados reutilizados',
 }
 WORKLOAD_LABELS = {
     'size_bytes': 'entrada (bytes)', 'fragment_bytes': 'fragmento (bytes)',
@@ -140,7 +144,9 @@ WORKLOAD_LABELS = {
     'jobs_per_snapshot': 'tarefas por snapshot', 'previous_bytes': 'anterior (bytes)',
     'current_bytes': 'atual (bytes)', 'jobs': 'tarefas',
     'distinct_adapters': 'adaptadores distintos', 'package_bytes': 'ZIP (bytes)',
-    'samples': 'amostras',
+    'samples': 'amostras', 'scenario': 'cenário',
+    'previous_jobs': 'tarefas anteriores', 'current_jobs': 'tarefas atuais',
+    'references_per_manifest': 'referências por manifesto', 'union_entries': 'entradas da união',
 }
 NVIDIA_LABELS = {'status': 'Estado', 'received_records': 'Registos recebidos',
                  'vram_known_records': 'Registos com VRAM conhecida',
@@ -153,9 +159,17 @@ PHASE_LABELS = {'previous_session': 'Sessão anterior: antes / depois',
                 'between_after': 'Entre sessões: observações posteriores'}
 
 
+SCENARIO_LABELS = {
+    'identical': 'idêntico', 'partial': 'sobreposição parcial', 'conflicts': 'conflitos',
+    'disjoint': 'intervalos disjuntos', 'interleaved': 'IDs intercalados',
+    'empty': 'segundo lado vazio',
+}
+
+
 def workload_text(workload):
-    return '; '.join(f'{WORKLOAD_LABELS[key]}: '
-                     f'{value if value is not None else "sem fragmentação"}'
+    return '; '.join(f'{WORKLOAD_LABELS[key]}: ' +
+                     (SCENARIO_LABELS[value] if key == 'scenario' else
+                      str(value) if value is not None else 'sem fragmentação')
                      for key, value in sorted(workload.items()))
 
 
@@ -200,6 +214,8 @@ def render_session(data):
              context_text(data['benchmark']),
              'Associação pelo operador; cronologia, identidade e capacidade não verificadas.',
              'Picos de alocações rastreadas, não RSS; sem prova científica.', '']
+    if data['benchmark']['suite'] != benchmark_suite.SUITE:
+        lines.insert(1, 'Matriz: ' + data['benchmark']['suite'])
     for index, (workload, measured) in enumerate(cases, 1):
         name = data['benchmark']['cases'][index - 1]['benchmark']
         lines.append(f'{index}. {BENCHMARK_LABELS[name]} — {workload_text(workload)}')
@@ -219,6 +235,8 @@ def render_comparison(data):
              'Rótulos de ambiente iguais: ' + ('sim' if measured['environment_labels_equal'] else 'não'),
              'Identidade, cronologia, revisão, causalidade e capacidade não verificadas.',
              'Não calcular uma aceleração global. Picos rastreados não são RSS.', '']
+    if measured['suite'] != benchmark_suite.SUITE:
+        lines.insert(1, 'Matriz: ' + measured['suite'])
     for index, case in enumerate(measured['cases'], 1):
         lines.append(f"{index}. {BENCHMARK_LABELS[case['benchmark']]} — {workload_text(case['workload'])}")
         for operation, values in sorted(case['operations'].items()):
