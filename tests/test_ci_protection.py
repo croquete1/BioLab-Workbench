@@ -1,12 +1,14 @@
 """Provas sintéticas da auditoria offline; não consultar GitHub."""
 from contextlib import redirect_stderr, redirect_stdout
 import copy
-from io import StringIO
+from io import BytesIO, StringIO
 import json
 import re
 from pathlib import Path
 import tempfile
+from types import SimpleNamespace
 import unittest
+from unittest.mock import patch
 
 from scripts import check_ci_protection as ci
 
@@ -272,21 +274,91 @@ class CIProtectionTests(unittest.TestCase):
             args = [str(rules), str(run), str(results), '--head', HEAD,
                     '--run', str(RUN), '--attempt', str(ATTEMPT)]
             results.write_text(json.dumps(jobs()), encoding='utf-8')
-            for payload, code in ((None, 1), (b'{"a":1,"a":2}', 2),
-                                  (b' ' * (ci.MAX_INPUT + 1), 2),
-                                  (json.dumps(ruleset()).encode(), 0)):
+            def invoke():
+                out, err = BytesIO(), StringIO()
+                with redirect_stdout(SimpleNamespace(buffer=out)), redirect_stderr(err):
+                    code = ci.main(args)
+                return code, out.getvalue().decode('utf-8'), err.getvalue()
+
+            for payload, expected, diagnostic in (
+                    (None, 1, 'falha de leitura'),
+                    (b'{"private-field":1,"private-field":2}', 2, 'fotografia incoerente'),
+                    (b' ' * (ci.MAX_INPUT + 1), 2, 'Fotografia demasiado extensa'),
+                    (json.dumps(ruleset()).encode(), 0, '')):
                 if payload is not None:
                     rules.write_bytes(payload)
-                with redirect_stdout(StringIO()) as out, redirect_stderr(StringIO()) as err:
-                    self.assertEqual(ci.main(args), code)
-                self.assertNotIn('private-', out.getvalue() + err.getvalue())
-                self.assertEqual(bool(out.getvalue()), code == 0)
+                code, out, err = invoke()
+                self.assertEqual(code, expected)
+                self.assertNotIn('private-', out + err)
+                self.assertEqual(bool(out), code == 0)
+                if expected:
+                    self.assertIn(diagnostic, err)
+                else:
+                    self.assertEqual(err, '')
+                    self.assertTrue(out.endswith('\n'))
+                    self.assertIn('autenticidade e atualidade não verificadas', out)
+
+            missing = ruleset()
+            required = missing['rules'][-1]['parameters']['required_status_checks']
+            required[:] = [entry for entry in required
+                           if not entry['context'].startswith('python-recent')]
+            required.append({'context': 'private-context', 'integration_id': ci.ACTIONS})
+            rules.write_text(json.dumps(missing), encoding='utf-8')
+            code, out, err = invoke()
+            self.assertEqual((code, out), (2, ''))
+            self.assertIn('Checks obrigatórios em falta:', err)
+            for name in ci.CHECKS:
+                if name.startswith('python-recent'):
+                    self.assertIn(name, err)
+            self.assertNotIn('private-context', err)
+
+            rules.write_text(json.dumps(ruleset()), encoding='utf-8')
             run.write_text(json.dumps(dict(execution(), run_attempt=ATTEMPT - 1)), encoding='utf-8')
-            with redirect_stdout(StringIO()) as out, redirect_stderr(StringIO()):
-                self.assertEqual(ci.main(args), 2)
-            self.assertEqual(out.getvalue(), '')
+            code, out, err = invoke()
+            self.assertEqual((code, out), (2, ''))
+            self.assertIn('Execução de outro SHA ou tentativa', err)
             run.write_text(json.dumps(execution()), encoding='utf-8')
             results.write_text('{"total_count":8,"jobs":[]}', encoding='utf-8')
-            with redirect_stdout(StringIO()) as out, redirect_stderr(StringIO()):
-                self.assertEqual(ci.main(args), 2)
-            self.assertEqual(out.getvalue(), '')
+            code, out, err = invoke()
+            self.assertEqual((code, out), (2, ''))
+            self.assertIn('Fotografia de jobs incompleta', err)
+
+            invalid = jobs()
+            invalid['jobs'][0]['name'] = 'private-job'
+            results.write_text(json.dumps(invalid), encoding='utf-8')
+            code, out, err = invoke()
+            self.assertEqual((code, out), (2, ''))
+            self.assertIn('Nome de job inesperado', err)
+            self.assertNotIn('private-job', err)
+            invalid = jobs()
+            name = invalid['jobs'][0]['name']
+            invalid['jobs'][0]['conclusion'] = 'failure'
+            results.write_text(json.dumps(invalid), encoding='utf-8')
+            code, out, err = invoke()
+            self.assertEqual((code, out), (2, ''))
+            self.assertIn('Job sem sucesso confirmado: ' + name, err)
+
+            # A publicação falhada nunca devolve PASS, nem tenta repetir
+            # o payload. Exercitar a fronteira real partilhada de escrita.
+            results.write_text(json.dumps(jobs()), encoding='utf-8')
+            for failure in ('short', 'flush', 'missing'):
+                with self.subTest(failure=failure), redirect_stderr(StringIO()) as err:
+                    sink = BytesIO()
+                    with (patch.object(sink, 'write', wraps=sink.write) as write,
+                          patch.object(sink, 'flush', wraps=sink.flush) as flush):
+                        if failure == 'short':
+                            write.side_effect = lambda payload: len(payload) - 1
+                        elif failure == 'flush':
+                            flush.side_effect = OSError('private-flush')
+                        output = None if failure == 'missing' else SimpleNamespace(buffer=sink)
+                        with redirect_stdout(output):
+                            self.assertEqual(ci.main(args), 1)
+                        self.assertEqual(write.call_count, int(failure != 'missing'))
+                        self.assertEqual(flush.call_count, int(failure == 'flush'))
+                    self.assertIn('Falha de escrita.', err.getvalue())
+                    self.assertNotIn('private-', err.getvalue())
+
+            # A falha de transporte do diagnóstico prevalece sobre código 2.
+            rules.write_bytes(b'null')
+            with redirect_stdout(SimpleNamespace(buffer=BytesIO())), redirect_stderr(None):
+                self.assertEqual(ci.main(args), 1)
