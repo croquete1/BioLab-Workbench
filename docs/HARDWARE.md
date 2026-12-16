@@ -251,3 +251,15 @@ python -m scripts.benchmark_evidence compare sessao-a.json sessao-b.json --inclu
 ```
 
 A opção acrescenta `vram_distribution` à comparação do inventário geral, separadamente dos 19 campos anteriores e da consulta NVIDIA. Agrupa apenas os valores de VRAM total conhecidos nos registos recebidos, em bytes, por multiplicidade; a união contém até 512 valores distintos. Zero significa que nenhum registo recebido apresenta aquele valor conhecido, não ausência física. Se não houve enumeração válida, a multiplicidade é desconhecida. Uma consulta parcial pode omitir valores ou registos; não se associa, identifica ou agrega a capacidade de dispositivos. Os estados e as contagens existentes continuam a contextualizar a distribuição (incluindo listas vazias). O HTML disponibiliza uma tabela separada com cabeçalhos e navegação por teclado; os relatórios de sessão aplicam a mesma comparação aos pares antes/depois e entre sessões, sem correlacionar a consulta NVIDIA. Sem a opção, os formatos anteriores mantêm-se. Os testes incluem os limites de 256 registos por observação, união de 512, quatro comparações com NVIDIA e suite v2, dentro do limite de saída existente. Não recolhe hardware, determina quotas ou seleciona backends. F09.1/F06.3 abertas.
+
+## Captura integrada de baseline sintética (F09.1)
+
+Executar explicitamente, numa máquina de referência com o checkout pretendido e sem outras cargas relevantes. No PowerShell 7 ou numa shell Linux com Git e Python disponíveis:
+
+```text
+python -m scripts.benchmark_session --revision SHA_DO_CHECKOUT --samples 9 --suite offline-software-v2 > sessao.json
+python -m scripts.benchmark_evidence verify sessao.json
+python -m scripts.benchmark_evidence describe sessao.json --include-vram-distribution
+```
+
+Substituir SHA_DO_CHECKOUT pelo SHA completo de 40 caracteres obtido de `git rev-parse HEAD`. A revisão continua declarada, não verificada; registar alterações locais separadamente. A invocação é opt-in: valida opções, usa o inventário de leitura existente, mede sequencialmente apenas as 63 cargas sintéticas fixas e volta a observar o inventário. A opção `--include-nvidia` acrescenta as duas consultas NVIDIA de leitura existentes; por defeito não as inicia. Também admite `--suite offline-software-v1` para repetir uma matriz anterior. Não aceita comandos, caminhos de dados ou workloads externos, não instala software nem altera configurações ou autorizações. A sessão conserva apenas as projeções e a suite já suportada pelo contrato v1 de benchmark_evidence; identidade, cronologia, revisão, causalidade e capacidade continuam não verificadas. Não recolhe temperatura, energia ou VRAM disponível durante a carga nem prova capacidade de backend. Confirmar o código de saída antes de guardar como baseline: 0 saída completa, 2 incoerência ou falha da medição, 1 transporte/escrita. Não publica sessões parciais em caso de falha antes da escrita. Os testes simulam as observações, incluindo NVIDIA indisponível e falhas antes/depois da suite, e exercitam o percurso sintético real v2 sem sondar hardware físico no CI. F09.1 permanece aberta até às medições e condições de aceitação originais.
