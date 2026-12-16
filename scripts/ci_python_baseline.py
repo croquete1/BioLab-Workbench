@@ -11,7 +11,9 @@ O limite Cargo passou nas seis configurações de #360 (49890595872), e
 26 identidades release_source no pós-merge #147 (49892081729).
 Três regressões do verificador de pacote (#364, 49900038509) e uma do
 contexto CI (#366, 49900664040) passaram nas seis configurações Python.
-Total: 690 IDs.
+O diagnóstico guardado (#378) e as três provas do caderno (#380)
+passaram nas seis configurações Python de 49929173986.
+Total: 694 IDs.
 Integração preservada nos dois SO, conforme #298 (49786865915).
 A prova de compilação própria #368 (49914932091) passou nos quatro
 percursos metadata, totalizando 16 identidades obrigatórias nessa suite.
@@ -579,6 +581,7 @@ REQUIRED_TESTS = {
         'test_report_audit.ReportAuditTests.test_mixed_failures_continue_in_order_and_precedence',
         'test_report_audit.ReportAuditTests.test_native_mixed_cli_and_saved_panel',
         'test_report_audit.ReportAuditTests.test_no_format_inference_and_closed_json',
+        'test_report_audit.ReportAuditTests.test_saved_diagnostics_in_mixed_audit_without_reclassification',
         'test_report_audit.ReportAuditTests.test_saved_inventory_comparison_in_mixed_audit',
         'test_report_audit.ReportAuditTests.test_selection_and_limits_before_reading',
         'test_report_audit.ReportAuditTests.test_source_documents_versions_limits_and_cli',
@@ -710,6 +713,9 @@ REQUIRED_TESTS = {
         'test_windows_cpu.WindowsCpuTests.test_stable_observation',
         'test_windows_cpu.WindowsCpuTests.test_success_with_invalid_length_is_rejected_before_copy',
         'test_windows_cpu.WindowsCpuTests.test_successful_shrink_copies_only_returned_bytes',
+        'test_workspace_notebook.WorkspaceNotebookTests.test_browser_imports_actual_local_file',
+        'test_workspace_notebook.WorkspaceNotebookTests.test_browser_workflow',
+        'test_workspace_notebook.WorkspaceNotebookTests.test_offline_page_structure',
     )),
     'browser': frozenset((
         'e2e_demo_browser.BrowserPathTests.test_chrome_in_path_wins_over_edge',
