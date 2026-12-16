@@ -37,6 +37,11 @@ def project_inventory(data, *, input_kind='inventory', include_vram_distribution
         validated = validate_summary(data)
     else:
         raise ValueError('Tipo de entrada não suportado.')
+    return _project_validated_inventory(validated, include_vram_distribution=include_vram_distribution)
+
+
+def _project_validated_inventory(validated, *, include_vram_distribution):
+    """Projetar um resumo integralmente validado no mesmo percurso."""
     result = {section: {key: validated[section][key] for key in fields}
               for section, fields in FIELDS.items()}
     graphics = validated['graphics']
@@ -76,12 +81,15 @@ def build_comparison(data, *, input_kind='inventory', include_vram_distribution=
                                  include_vram_distribution=include_vram_distribution)
     current = project_inventory(data['current'], input_kind=input_kind,
                                 include_vram_distribution=include_vram_distribution)
-    if include_vram_distribution:
-        old, new = previous.pop('vram_distribution'), current.pop('vram_distribution')
+    return _compare_projected(previous, current, include_vram_distribution=include_vram_distribution)
+
+
+def _compare_projected(previous, current, *, include_vram_distribution):
+    """Comparar projeções reutilizáveis sem as modificar."""
     sections = {
         section: {key: compare_value(value, current[section][key])
                   for key, value in values.items()}
-        for section, values in previous.items()
+        for section, values in previous.items() if section != 'vram_distribution'
     }
     result = {
         'schema_version': 1,
@@ -95,6 +103,7 @@ def build_comparison(data, *, input_kind='inventory', include_vram_distribution=
         'sections': sections,
     }
     if include_vram_distribution:
+        old, new = previous['vram_distribution'], current['vram_distribution']
         # Os zeros contam exclusivamente valores conhecidos nos registos
         # recebidos; ausência de enumeração não equivale a zero.
         result['vram_distribution'] = [

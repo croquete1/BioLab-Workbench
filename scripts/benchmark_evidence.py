@@ -51,16 +51,22 @@ def validate_observation(data):
 
 
 def validate_evidence(data):
+    _validate_evidence(data)
+    return data
+
+
+def _validate_evidence(data):
+    """Conservar a matriz validada para a comparação, sem alterar a API pública."""
     fields(data, FIELDS)
     require(type(data['schema_version']) is int and data['schema_version'] == 1)
     require(data['scope'] == SCOPE)
     for flag in FLAGS:
         require(data[flag] is False)
-    benchmark_suite.validate_report(data['benchmark'])
+    measured = benchmark_suite.validate_report(data['benchmark'])
     validate_observation(data['before'])
     validate_observation(data['after'])
     require((data['before']['nvidia'] is None) == (data['after']['nvidia'] is None))
-    return data
+    return measured
 
 
 def assemble(benchmark, before, after, *, inventory_kind, nvidia_before=None, nvidia_after=None):
@@ -109,22 +115,55 @@ def compare_observations(previous, current, *, include_vram_distribution=False):
     return {'inventory': inventory, 'nvidia': compare_nvidia(previous['nvidia'], current['nvidia'])}
 
 
+def _prepare_evidence(data, *, include_vram_distribution):
+    """Validar integralmente e conservar só os componentes da comparação."""
+    measured = _validate_evidence(data)
+    # Não conservar os registos gráficos brutos das duas sessões na CLI.
+    # A projeção de cada observação é consumida por exatamente dois pares.
+    observations = tuple(
+        (hardware_compare._project_validated_inventory(
+            data[phase]['inventory'], include_vram_distribution=include_vram_distribution is True),
+         data[phase]['nvidia'])
+        for phase in ('before', 'after'))
+    return data['benchmark'], measured, observations
+
+
 def compare_evidence(previous, current, *, include_vram_distribution=False):
-    validate_evidence(previous)
-    validate_evidence(current)
-    measurements = benchmark_suite.compare_reports(previous['benchmark'], current['benchmark'])
-    # Comparar os dois pares em separado. Não misturar fases nem inferir
-    # que alterações de recursos explicam diferenças de desempenho.
+    left = _prepare_evidence(previous, include_vram_distribution=include_vram_distribution)
+    right = _prepare_evidence(current, include_vram_distribution=include_vram_distribution)
+    return _compare_prepared(left, right, include_vram_distribution=include_vram_distribution)
+
+
+def _compare_prepared(left, right, *, include_vram_distribution):
+    previous, old_cases, old_observations = left
+    current, new_cases, new_observations = right
+    measurements = benchmark_suite._compare_validated_reports(
+        previous, current, old_cases, new_cases)
+    if type(include_vram_distribution) is not bool:
+        raise ValueError('Opção de distribuição inválida.')
+    observations = old_observations + new_observations
+
+    def compare(i, j):
+        old_inventory, old_nvidia = observations[i]
+        new_inventory, new_nvidia = observations[j]
+        return {'inventory': hardware_compare._compare_projected(
+                    old_inventory, new_inventory, include_vram_distribution=include_vram_distribution),
+                'nvidia': compare_nvidia(old_nvidia, new_nvidia)}
+
+    # Comparar os quatro pares sem misturar fases nem inferir causalidade.
     return {'schema_version': 1, 'scope': SCOPE, **dict.fromkeys(FLAGS, False),
-            'measurements': measurements,
-            'previous_session': compare_observations(previous['before'], previous['after'],
-                include_vram_distribution=include_vram_distribution),
-            'current_session': compare_observations(current['before'], current['after'],
-                include_vram_distribution=include_vram_distribution),
-            'between_before': compare_observations(previous['before'], current['before'],
-                include_vram_distribution=include_vram_distribution),
-            'between_after': compare_observations(previous['after'], current['after'],
-                include_vram_distribution=include_vram_distribution)}
+            'measurements': measurements, 'previous_session': compare(0, 1),
+            'current_session': compare(2, 3), 'between_before': compare(0, 2),
+            'between_after': compare(1, 3)}
+
+
+def read_comparison(previous_path, current_path, *, include_vram_distribution=False):
+    """Preparar o primeiro documento antes de ler o segundo, uma vez por lado."""
+    left = _prepare_evidence(read_document(previous_path, MAX_EVIDENCE),
+                             include_vram_distribution=include_vram_distribution)
+    right = _prepare_evidence(read_document(current_path, MAX_EVIDENCE),
+                              include_vram_distribution=include_vram_distribution)
+    return _compare_prepared(left, right, include_vram_distribution=include_vram_distribution)
 
 
 BENCHMARK_LABELS = {
@@ -300,9 +339,7 @@ def main():
                                     include_vram_distribution=args.include_vram_distribution).encode('utf-8')
             require(len(output) <= MAX_COMPARISON)
         else:
-            previous = read_evidence(args.previous)
-            current = read_evidence(args.current)
-            comparison = compare_evidence(previous, current,
+            comparison = read_comparison(args.previous, args.current,
                                           include_vram_distribution=args.include_vram_distribution)
             output = (render_comparison(comparison).encode('utf-8') if args.format == 'text'
                       else encode(comparison, MAX_COMPARISON))
