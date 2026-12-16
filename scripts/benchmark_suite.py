@@ -14,11 +14,14 @@ import tracemalloc
 from . import (benchmark_a2_export as a2, benchmark_exchange_log as exchange,
                benchmark_input as reader, benchmark_queue_compare as comparison,
                benchmark_queue_validation as validation)
+from . import benchmark_queue_matching as matching, benchmark_a2_verify as verifier
 from .cli_exit import exit_cli, report_error, write_output
 from .hardware_summary import reject_constant, unique_object
 from .local_input import read_regular_file
 
 SUITE = 'offline-software-v1'
+SUITE_V2 = 'offline-software-v2'
+SUITES = (SUITE, SUITE_V2)
 MAX_REPORT = 128 * 1024
 MAX_METRIC = (1 << 53) - 1
 # Contrato da matriz v1: não derivar de limites/predefinições mutáveis dos
@@ -29,6 +32,10 @@ INPUT_FRAGMENT = 997
 EXCHANGE_PAIRS = (1, 8, 32)
 EXCHANGE_SIZES = (1, 4096, 66560)
 QUEUE_SIZES = (1, 100, 10000)
+# Dimensões v2 congeladas, independentes das listas dos produtores.
+MATCHING_SCENARIOS = ('identical', 'partial', 'conflicts', 'disjoint', 'interleaved', 'empty')
+PIPELINE_SCENARIOS = ('identical', 'partial', 'disjoint')
+VERIFY_SIZES = (1, 32, 256)
 SIZE_LIMITS = {'envelope_bytes': 4_400_000, 'previous_bytes': 3_145_728,
                'current_bytes': 3_145_728, 'package_bytes': 1_048_576}
 REVISION = re.compile(r'[0-9a-f]{40}')
@@ -88,6 +95,28 @@ def plan():
                ('retained', 'projected'), True)
 
 
+def plan_for(suite_id):
+    """Selecionar explicitamente uma matriz fixa, sem alterar a v1."""
+    require(type(suite_id) is str and suite_id in SUITES)
+    yield from plan()
+    if suite_id == SUITE_V2:
+        for count in QUEUE_SIZES:
+            for scenario in MATCHING_SCENARIOS:
+                yield ('queue_matching', matching.benchmark_case, (count, scenario),
+                       {'scenario': scenario, 'previous_jobs': count,
+                        'current_jobs': 0 if scenario == 'empty' else count}, (),
+                       ('baseline', 'conservation'), True)
+        for count in QUEUE_SIZES:
+            for scenario in PIPELINE_SCENARIOS:
+                yield ('queue_pipeline', matching.benchmark_pipeline_case, (count, scenario),
+                       {'scenario': scenario, 'jobs_per_snapshot': count},
+                       ('previous_bytes', 'current_bytes'), ('baseline', 'conservation'), True)
+        for count in VERIFY_SIZES:
+            yield ('a2_verify', verifier.benchmark_case, (count,),
+                   {'references_per_manifest': count, 'union_entries': 2 * count},
+                   ('package_bytes',), ('baseline', 'borrowed'), True)
+
+
 def validate_case(case, spec, samples):
     name, _, _, fixed, sizes, operations, p95 = spec
     fields(case, CASE_FIELDS)
@@ -119,7 +148,7 @@ def validate_case(case, spec, samples):
 def validate_report(report):
     fields(report, REPORT_FIELDS)
     integer(report['schema_version'], 1, 1)
-    require(report['suite'] == SUITE)
+    require(type(report['suite']) is str and report['suite'] in SUITES)
     require(type(report['revision_declared']) is str
             and REVISION.fullmatch(report['revision_declared']) is not None)
     integer(report['samples'], 1, 31)
@@ -127,7 +156,7 @@ def validate_report(report):
     fields(environment, ENV_FIELDS)
     for value in environment.values():
         require(type(value) is str and 0 < len(value) <= 128 and value.isprintable())
-    specs = tuple(plan())
+    specs = tuple(plan_for(report['suite']))
     cases = report['cases']
     require(type(cases) is list and len(cases) == len(specs))
     return [validate_case(case, spec, report['samples']) for case, spec in zip(cases, specs)]
@@ -138,8 +167,9 @@ def environment():
             'os': sys.platform, 'machine': platform.machine() or 'unknown'}
 
 
-def run_suite(revision, samples):
+def run_suite(revision, samples, suite_id=SUITE):
     integer(samples, 1, 31)
+    require(type(suite_id) is str and suite_id in SUITES)
     require(type(revision) is str and REVISION.fullmatch(revision) is not None)
     if tracemalloc.is_tracing():
         raise RuntimeError('Executar sem tracemalloc ativo.')
@@ -147,12 +177,12 @@ def run_suite(revision, samples):
     # LIMIT/FRAGMENT internamente, não basta passar a dimensão ao produtor.
     require(reader.LIMIT == INPUT_LIMIT and reader.FRAGMENT == INPUT_FRAGMENT)
     cases = []
-    for spec in plan():
+    for spec in plan_for(suite_id):
         name, runner, args, *_ = spec
         case = {'benchmark': name, 'result': runner(*args, samples=samples)}
         validate_case(case, spec, samples)
         cases.append(case)
-    report = {'schema_version': 1, 'suite': SUITE, 'revision_declared': revision,
+    report = {'schema_version': 1, 'suite': suite_id, 'revision_declared': revision,
               'samples': samples, 'environment': environment(), 'cases': cases}
     validate_report(report)
     return report
@@ -160,6 +190,7 @@ def run_suite(revision, samples):
 
 def compare_reports(previous, current):
     left, right = validate_report(previous), validate_report(current)
+    require(previous['suite'] == current['suite'])
     require(previous['samples'] == current['samples'])
     cases = []
     for index, ((old_work, old_metrics), (new_work, new_metrics)) in enumerate(zip(left, right)):
@@ -175,7 +206,7 @@ def compare_reports(previous, current):
             }
         cases.append({'benchmark': previous['cases'][index]['benchmark'],
                       'workload': old_work, 'operations': changes})
-    return {'schema_version': 1, 'suite': SUITE, 'comparison_scope': 'declared_measurements',
+    return {'schema_version': 1, 'suite': previous['suite'], 'comparison_scope': 'declared_measurements',
             'same_machine_verified': False, 'revision_verified': False,
             'compute_capabilities_verified': False,
             'environment_labels_equal': previous['environment'] == current['environment'],
@@ -204,13 +235,15 @@ def main():
     run = commands.add_parser('run', help='medir a matriz sintética fixa')
     run.add_argument('--revision', required=True, help='SHA declarado do checkout (não verificado)')
     run.add_argument('--samples', type=int, default=9, choices=range(1, 32))
+    run.add_argument('--suite', choices=SUITES, default=SUITE,
+                     help='matriz explícita; v1 por defeito, v2 inclui os benchmarks recentes')
     compare = commands.add_parser('compare', help='comparar duas suites guardadas')
     compare.add_argument('previous', type=Path)
     compare.add_argument('current', type=Path)
     args = parser.parse_args()
     try:
         if args.command == 'run':
-            result = run_suite(args.revision, args.samples)
+            result = run_suite(args.revision, args.samples, args.suite)
         else:
             previous = read_report(args.previous)
             validate_report(previous)
