@@ -54,6 +54,22 @@ class BenchmarkValidationPathsTests(unittest.TestCase):
             previous.write_bytes(suite.encode(bench.fixture(1, 0)['benchmark']))
             with self.assertRaises(OSError):
                 suite.read_comparison(previous, missing)
+            for invalid in (1, 0, None, 'true', []):
+                with (self.subTest(option=invalid),
+                      patch.object(evidence, 'read_document') as read,
+                      patch.object(evidence, '_validate_evidence') as validate):
+                    with self.assertRaisesRegex(ValueError, 'Opção de distribuição inválida'):
+                        evidence.read_comparison(missing, missing, include_vram_distribution=invalid)
+                    with self.assertRaisesRegex(ValueError, 'Opção de distribuição inválida'):
+                        evidence.compare_evidence({}, {}, include_vram_distribution=invalid)
+                    read.assert_not_called()
+                    validate.assert_not_called()
+            previous.write_bytes(b'{}')
+            with self.assertRaises(ValueError):
+                evidence.read_comparison(previous, missing)
+            previous.write_bytes(evidence.encode(bench.fixture(1, 0)))
+            with self.assertRaises(OSError):
+                evidence.read_comparison(previous, missing)
 
     def test_assemble_matrix_once_and_context_v1_v2(self):
         data = bench.fixture(1, 0)
@@ -65,6 +81,14 @@ class BenchmarkValidationPathsTests(unittest.TestCase):
                     telemetry.result('unavailable')]
             for path, document in zip(paths, docs):
                 path.write_bytes(evidence.encode(document))
+            for invalid in (None, 1, [], 'unknown'):
+                with (self.subTest(kind=invalid),
+                      patch.object(evidence, 'read_document') as read):
+                    with self.assertRaisesRegex(ValueError, 'Tipo de inventário'):
+                        evidence.assemble(*paths[:3], inventory_kind=invalid)
+                    with self.assertRaisesRegex(ValueError, 'Tipo de inventário'):
+                        evidence.read_observation(paths[1], invalid, None)
+                    read.assert_not_called()
             for options in ({}, {'telemetry_before': paths[3], 'telemetry_after': paths[4]}):
                 expected = copy.deepcopy(data)
                 if options:
@@ -123,8 +147,10 @@ class BenchmarkValidationPathsTests(unittest.TestCase):
 
     def test_public_render_keeps_validation_and_strict_option(self):
         data = bench.fixture(1, 0)
-        with self.assertRaisesRegex(ValueError, 'Opção de distribuição inválida'):
-            evidence.render_session(data, include_vram_distribution=1)
+        with patch.object(evidence, '_validate_evidence') as validate:
+            with self.assertRaisesRegex(ValueError, 'Opção de distribuição inválida'):
+                evidence.render_session(data, include_vram_distribution=1)
+            validate.assert_not_called()
         for mutate in (
                 lambda d: d.update(revision_verified=True),
                 lambda d: d['benchmark']['cases'].pop(),
@@ -133,3 +159,49 @@ class BenchmarkValidationPathsTests(unittest.TestCase):
             mutate(altered)
             with self.assertRaises(ValueError):
                 evidence.render_session(altered)
+
+        # Referência independente: distribuições completas do comparador
+        # autónomo. A projeção da sessão só necessita de contagens/extremos.
+        rows = [{'vram_total_bytes': (i + 1) * telemetry.MIB,
+                 'vram_used_bytes': (i % 7) * telemetry.MIB,
+                 'vram_free_bytes': None if i % 2 else 0,
+                 'temperature_celsius': i - 128,
+                 'power_milliwatts': None}
+                for i in range(telemetry.MAX_DEVICES)]
+        reports = [telemetry.result(state) for state in
+                   ('observed', 'unavailable', 'unsupported', 'invalid')]
+        reports.extend((telemetry.result('partial', rows),
+                        telemetry.result('observed', [
+                            {'vram_total_bytes': telemetry.MIB,
+                             'vram_used_bytes': 0, 'vram_free_bytes': 0,
+                             'temperature_celsius': -273, 'power_milliwatts': 0}] * 2),
+                        telemetry.result('partial', [dict.fromkeys(telemetry.METRICS)])))
+        for report in reports:
+            with self.subTest(state=report['status'], count=report['received_records']):
+                frozen = copy.deepcopy(report)
+                expected = {'status': report['status'], 'received_records': report['received_records'],
+                            'metrics': {key: telemetry.observation_fields(
+                                report, telemetry.metric_projection(report, key))
+                                for key in telemetry.METRICS}}
+                with (patch.object(telemetry, 'validate_report', wraps=telemetry.validate_report) as check,
+                      patch.object(telemetry, 'metric_projection') as histogram):
+                    self.assertEqual(evidence.telemetry_summary(report), expected)
+                    check.assert_called_once_with(report)
+                    histogram.assert_not_called()
+                self.assertEqual(report, frozen)
+        invalid = copy.deepcopy(reports[-1])
+        invalid['energy_consumption_verified'] = True
+        with self.assertRaises(ValueError):
+            evidence.telemetry_summary(invalid)
+        data.update(schema_version=2, telemetry={'before': reports[-3], 'after': reports[-1]})
+        expected = evidence.compare_evidence(data, data)
+        with (patch.object(telemetry, 'validate_report', wraps=telemetry.validate_report) as check,
+              patch.object(telemetry, 'metric_projection') as histogram):
+            self.assertEqual(evidence.compare_evidence(data, data), expected)
+            self.assertEqual(check.call_count, 4)
+            histogram.assert_not_called()
+        with (patch.object(telemetry, 'validate_report', wraps=telemetry.validate_report) as check,
+              patch.object(telemetry, 'metric_projection') as histogram):
+            self.assertIn('Telemetria NVIDIA', evidence.render_session(data))
+            self.assertEqual(check.call_count, 2)
+            histogram.assert_not_called()
