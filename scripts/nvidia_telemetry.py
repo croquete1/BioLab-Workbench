@@ -28,6 +28,9 @@ UNKNOWN = ('N/A', '[N/A]')
 FLAGS = ('compute_capabilities_verified', 'device_identity_verified',
          'energy_consumption_verified', 'measurement_causality_verified')
 FIELDS = {'schema_version', 'source', 'status', 'received_records', 'records', *FLAGS}
+COMPARISON_FLAGS = (*FLAGS, 'same_host_verified', 'chronology_verified')
+COMPARISON_FIELDS = {'schema_version', 'source', 'scope', 'previous', 'current', 'metrics',
+                     *COMPARISON_FLAGS}
 
 
 def require(condition):
@@ -83,6 +86,17 @@ def result(status, records=None):
             'records': rows, **dict.fromkeys(FLAGS, False)}
 
 
+def validate_metric_value(key, value):
+    """Unidades e limites partilhados entre observação e distribuição."""
+    require(type(value) is int)
+    if key == 'temperature_celsius':
+        require(-273 <= value <= 1000)
+    else:
+        require(int(key == 'vram_total_bytes') <= value <= MAX_UINT64)
+        if key.startswith('vram_'):
+            require(value % MIB == 0)
+
+
 def validate_report(data):
     """Contrato fechado; estados, tipos, unidades e ordem verificáveis offline."""
     require(type(data) is dict and data.keys() == FIELDS)
@@ -106,13 +120,7 @@ def validate_report(data):
             if value is None:
                 missing = True
                 continue
-            require(type(value) is int)
-            if key == 'temperature_celsius':
-                require(-273 <= value <= 1000)
-            else:
-                require(int(key == 'vram_total_bytes') <= value <= MAX_UINT64)
-                if key.startswith('vram_'):
-                    require(value % MIB == 0)
+            validate_metric_value(key, value)
         # Não exigir soma total=usada+livre: memória reservada e arredondamento
         # podem intervir. Os valores são observações distintas, nunca quotas.
         order = row_order(row)
@@ -216,13 +224,91 @@ def compare_reports(previous, current):
                         'distribution': rows}
     return {'schema_version': 1, 'source': 'nvidia-smi',
             'scope': 'declared_metric_distributions',
-            **dict.fromkeys((*FLAGS, 'same_host_verified', 'chronology_verified'), False),
+            **dict.fromkeys(COMPARISON_FLAGS, False),
             'previous': {key: previous[key] for key in ('status', 'received_records')},
             'current': {key: current[key] for key in ('status', 'received_records')},
             'metrics': metrics}
 
 
+def validate_comparison(data):
+    """Conferir distribuições marginais guardadas, sem reler os originais."""
+    require(type(data) is dict and data.keys() == COMPARISON_FIELDS)
+    require(type(data['schema_version']) is int and data['schema_version'] == 1)
+    require(data['source'] == 'nvidia-smi' and data['scope'] == 'declared_metric_distributions')
+    for flag in COMPARISON_FLAGS:
+        require(data[flag] is False)
+
+    sides = ('previous', 'current')
+    for side in sides:
+        observation = data[side]
+        require(type(observation) is dict and observation.keys() == {'status', 'received_records'})
+        status, count = observation['status'], observation['received_records']
+        require(type(status) is str and status in STATES)
+        if status in ('observed', 'partial'):
+            require(type(count) is int and 0 <= count <= MAX_DEVICES)
+        else:
+            require(count is None)
+
+    metrics = data['metrics']
+    require(type(metrics) is dict and metrics.keys() == set(METRICS))
+    missing = dict.fromkeys(sides, False)
+    for key in METRICS:
+        metric = metrics[key]
+        require(type(metric) is dict and metric.keys() == {'previous', 'current', 'distribution'})
+        rows = metric['distribution']
+        require(type(rows) is list and len(rows) <= 2 * MAX_DEVICES)
+        buckets = {side: (None if data[side]['received_records'] is None else Counter())
+                   for side in sides}
+        last = None
+        for row in rows:
+            require(type(row) is dict and row.keys() ==
+                    {'value', 'previous_records', 'current_records', 'state'})
+            value = row['value']
+            validate_metric_value(key, value)
+            require(last is None or value > last)
+            last = value
+            for side in sides:
+                count = data[side]['received_records']
+                frequency = row[side + '_records']
+                if count is None:
+                    require(frequency is None)
+                else:
+                    require(type(frequency) is int and 0 <= frequency <= count)
+                    if frequency:
+                        buckets[side][value] = frequency
+            left, right = row['previous_records'], row['current_records']
+            # A união só inclui categorias efetivamente observadas num dos lados.
+            require(bool(left or right))
+            expected = ('unknown' if left is None or right is None
+                        else 'unchanged' if left == right else 'changed')
+            require(row['state'] == expected)
+        for side in sides:
+            summary = metric[side]
+            expected = observation_fields(data[side], buckets[side])
+            require(type(summary) is dict and summary.keys() == expected.keys())
+            for field, value in expected.items():
+                supplied = summary[field]
+                require((supplied is None) if value is None
+                        else (type(supplied) is int and supplied == value))
+            unknown = expected['unknown_records']
+            if unknown is not None:
+                require(unknown >= 0)
+                missing[side] = missing[side] or unknown > 0
+    # O estado parcial deve corresponder a pelo menos um valor desconhecido
+    # nas cinco marginais; não há informação para reconstruir dispositivos.
+    for side in sides:
+        require((data[side]['status'] == 'partial') == missing[side])
+    return data
+
+
+def decode_comparison(payload):
+    require(type(payload) is bytes and len(payload) <= MAX_COMPARISON)
+    return validate_comparison(json.loads(payload.decode('utf-8'), object_pairs_hook=unique_object,
+                                          parse_constant=reject_constant))
+
+
 def encode_comparison(data):
+    validate_comparison(data)
     payload = (json.dumps(data, sort_keys=True, separators=(',', ':'), allow_nan=False)
                + '\n').encode('utf-8')
     require(len(payload) <= MAX_COMPARISON)
@@ -235,6 +321,8 @@ def main():
     commands.add_parser('capture', help='observar uma vez, com consentimento explícito')
     verify = commands.add_parser('verify', help='conferir apenas o relatório guardado')
     verify.add_argument('input', type=Path, metavar='FICHEIRO')
+    check = commands.add_parser('verify-comparison', help='conferir comparação guardada')
+    check.add_argument('input', type=Path, metavar='FICHEIRO')
     compare = commands.add_parser('compare', help='comparar duas observações guardadas')
     compare.add_argument('previous', type=Path, metavar='ANTERIOR')
     compare.add_argument('current', type=Path, metavar='ATUAL')
@@ -246,6 +334,10 @@ def main():
             previous = decode_report(read_regular_file(args.previous, MAX_OUTPUT))
             current = decode_report(read_regular_file(args.current, MAX_OUTPUT))
             output = encode_comparison(compare_reports(previous, current))
+        elif args.command == 'verify-comparison':
+            decode_comparison(read_regular_file(args.input, MAX_COMPARISON))
+            output = ('Comparação marginal declarada coerente; origem, identidade, '
+                      'energia e causalidade não verificadas.\n').encode('utf-8')
         else:
             decode_report(read_regular_file(args.input, MAX_OUTPUT))
             output = ('Observação declarada coerente com o contrato; '

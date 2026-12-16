@@ -147,3 +147,12 @@ python -m scripts.report_audit --item pair descricao-conjunta.json --item adapte
 ```
 
 Além dos nove tipos iniciais, o auditor aceita `references`, `comparison`, `pair`, `adapter`, `exchange-summary` e `a1-fixture`, com os limites e a validação de `scripts.metadata_verify`. A seleção continua explícita e limitada a 32 documentos (15 tipos disponíveis). `a1-zip` apenas verifica o formato físico e os checksums; `a1-fixture` compara também com a demonstração, instruções e licença do checkout corrente. Se não for possível ler a licença local, o estado é falha de leitura, sem interromper os restantes documentos. Não comprova autenticidade nem compatibilidade com outras revisões. Os lotes que só contêm tipos anteriores continuam a produzir JSON v1, sem alterações de formato. Lotes com tipos novos produzem v2, incluindo falhas; o visualizador verifica ambas as versões, com o mesmo limite de 16 KiB, sem reler originais. A v2 requer pelo menos um tipo novo, a v1 não os admite. Os códigos 0/1/2, a privacidade e a distinção entre diagnóstico atual/guardado mantêm-se. Provas com metadados contraditórios, A1 alterado com checksums recalculados, licença em falta, limites e CLI.
+
+## Conferência de telemetria NVIDIA guardada
+
+```text
+python -m scripts.nvidia_telemetry verify-comparison comparacao.json
+python -m scripts.report_audit --item nvidia-telemetry observacao.json --item nvidia-telemetry-comparison comparacao.json --format html
+```
+
+A comparação marginal guardada é conferida sem reler originais: unidades, limites, ordenação estrita, união de categorias não vazias, multiplicidades por lado, estados, conservação de valores conhecidos/desconhecidos e extremos. As contagens nulas de observações indisponíveis permanecem distintas de zeros conhecidos. O contrato não reconstitui associação entre métricas/dispositivos, nem comprova origem, energia, cronologia ou capacidade. Limites: 64 KiB por observação e 512 KiB por comparação; sem sondagem ou execução. O auditor aceita 17 tipos e até 32 documentos. O diagnóstico v3 exige pelo menos um dos dois novos tipos, mesmo se inválido/ilegível; seleções anteriores conservam exatamente v1/v2. O painel lê as três versões com o mesmo limite de 16 KiB, sem republicar caminhos, valores da telemetria ou conteúdos. Mantêm-se os códigos de saída 0/1/2 e a distinção entre relatório guardado e conferência atual.

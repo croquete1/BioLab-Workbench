@@ -25,6 +25,8 @@ KIND_LABELS = {
     'adapter': 'Descritor de adaptador',
     'exchange-summary': 'Agregado de mensagens',
     'a1-fixture': 'Correspondência A1 com fixture local',
+    'nvidia-telemetry': 'Observação de telemetria NVIDIA',
+    'nvidia-telemetry-comparison': 'Comparação de telemetria NVIDIA',
 }
 NOTE = ('Diagnóstico guardado fornecido pelo operador. A estrutura foi conferida, '
         'mas os documentos originais não foram relidos. Não comprova a realização '
