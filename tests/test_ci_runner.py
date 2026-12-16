@@ -618,3 +618,72 @@ class CIRunnerTests(unittest.TestCase):
                     destination.flush.assert_not_called()
                 else:
                     destination.flush.assert_called_once_with()
+
+        # O resumo só pode anunciar PASS quando o log também foi publicado.
+        # Simular uma falha inicial e outra na escrita/flush da linha final,
+        # sem interferir nos resultados de unittest nem repetir o transporte.
+        class Sink(StringIO):
+            def __init__(self, failure):
+                super().__init__()
+                self.failure = failure
+                self.final_line = False
+                self.failures = 0
+
+            def write(self, text):
+                if self.failures:
+                    raise AssertionError('transporte repetido após falha')
+                if text.startswith('CI: descobertos='):
+                    self.final_line = True
+                if ((self.failure == 'initial' and not self.final_line)
+                        or (self.failure == 'short' and self.final_line)):
+                    self.failures += 1
+                    return len(text) - 1
+                return super().write(text)
+
+            def flush(self):
+                if self.failures:
+                    raise AssertionError('flush repetido após falha')
+                if self.failure == 'flush' and self.final_line:
+                    self.failures += 1
+                    raise OSError('fixture')
+                return super().flush()
+
+        for failure in ('initial', 'short', 'flush', 'missing', 'none'):
+            with self.subTest(log_failure=failure), tempfile.TemporaryDirectory() as directory:
+                summary = Path(directory) / 'summary.md'
+                calls = []
+
+                class Probe(unittest.TestCase):
+                    def test_one(self):
+                        calls.append('executado')
+
+                suite = unittest.TestSuite([Probe('test_one')])
+                sink = None if failure == 'missing' else Sink(failure)
+                code = ci.run_suite(suite, allowed_skips={}, stream=sink, summary=summary)
+                self.assertEqual(code, 0 if failure == 'none' else 1)
+                registered = 0 if failure == 'missing' else 1
+                self.assertEqual(len(calls), registered)
+                status = 'PASS' if failure == 'none' else 'FAIL'
+                self.assertIn(f'| {status} | 1 | {registered} | 0 | 0 | 0 |',
+                              summary.read_text(encoding='utf-8'))
+                if sink is not None:
+                    self.assertEqual(sink.failures, int(failure != 'none'))
+
+        # Uma falha detetada ainda no diagnóstico de crescimento não
+        # deve iniciar a suite; nem sequer um flush é repetido.
+        sink = Sink('initial')
+        calls = []
+
+        class Growth(unittest.TestCase):
+            def test_one(self):
+                calls.append('executado')
+
+        with tempfile.TemporaryDirectory() as directory:
+            summary = Path(directory) / 'summary.md'
+            self.assertEqual(ci.run_suite(unittest.TestSuite([Growth('test_one')]),
+                                          allowed_skips={}, stream=sink, summary=summary,
+                                          required_ids=frozenset()), 1)
+            self.assertEqual(calls, [])
+            self.assertEqual(sink.failures, 1)
+            self.assertIn('| FAIL | 1 | 0 | 0 | 0 | 0 |',
+                          summary.read_text(encoding='utf-8'))
