@@ -5,7 +5,10 @@ aprovada nas seis configurações de #330 (654 IDs). A regressão de
 fontes do auditor #348 passou nas seis configurações de 49866232417.
 A regressão de matriz Rust #352 passou nas seis configurações de
 49867814313. As duas regressões da comparação de hardware e auditor v5
-passaram nas seis configurações de #354 (49882174286). Total: 658 IDs.
+passaram nas seis configurações de #354 (49882174286). A regressão de
+Git offline passou nas seis configurações de #358 (49889489008).
+O limite Cargo passou nas seis configurações de #360 (49890595872), e
+26 identidades release_source no pós-merge #147 (49892081729). Total: 686 IDs.
 Integração preservada nos dois SO, conforme #298 (49786865915).
 Alterações deliberadas da referência exigem revisão explícita.
 """
@@ -151,6 +154,7 @@ REQUIRED_TESTS = {
         'test_ci_rust.RustCITests.test_ignored_identity_reason_and_count',
         'test_ci_rust.RustCITests.test_live_output_before_process_exit',
         'test_ci_rust.RustCITests.test_log_failure_after_exit_does_not_report_success',
+        'test_ci_rust.RustCITests.test_log_limits_reject_excess_without_accepting_prefix',
         'test_ci_rust.RustCITests.test_log_write_failure_stops_direct_child_without_retry',
         'test_ci_rust.RustCITests.test_malformed_duplicate_and_missing_results',
         'test_ci_rust.RustCITests.test_missing_duplicate_or_replaced_success',
@@ -533,6 +537,32 @@ REQUIRED_TESTS = {
         'test_queue_verify.QueueVerifyTests.test_random_and_maximum_valid_projections',
         'test_queue_verify.QueueVerifyTests.test_shared_contract',
         'test_queue_verify.QueueVerifyTests.test_unmatched_and_exhaustion_contradictions',
+        'test_release_source.FixtureRepositoryTests.test_checkout_inside_another_repository_is_refused',
+        'test_release_source.FixtureRepositoryTests.test_commit_with_unreviewed_manifest_is_refused',
+        'test_release_source.FixtureRepositoryTests.test_dirty_working_tree_does_not_change_the_package',
+        'test_release_source.FixtureRepositoryTests.test_exit_codes_distinguish_input_from_git_failures',
+        'test_release_source.FixtureRepositoryTests.test_fixed_commit_has_the_same_hashes_on_every_system',
+        'test_release_source.FixtureRepositoryTests.test_git_failures_are_operational_errors',
+        'test_release_source.FixtureRepositoryTests.test_grafts_are_refused',
+        'test_release_source.FixtureRepositoryTests.test_partial_clone_is_refused_without_fetching',
+        'test_release_source.FixtureRepositoryTests.test_replace_refs_do_not_change_the_package',
+        'test_release_source.FixtureRepositoryTests.test_size_limit_is_checked_before_reading_blobs',
+        'test_release_source.FixtureRepositoryTests.test_unknown_revision_is_invalid_input',
+        'test_release_source.ReleaseSourceTests.test_archive_matches_commit_blobs_not_working_tree',
+        'test_release_source.ReleaseSourceTests.test_checksums_cover_the_other_two_artifacts',
+        'test_release_source.ReleaseSourceTests.test_invalid_revisions_are_refused_before_git',
+        'test_release_source.ReleaseSourceTests.test_manifest_must_keep_the_reviewed_platform_boundary',
+        'test_release_source.ReleaseSourceTests.test_real_process_writes_new_directory_only',
+        'test_release_source.ReleaseSourceTests.test_reviewed_lock_matches_the_dependency_contract',
+        'test_release_source.ReleaseSourceTests.test_sbom_lists_locked_dependencies_with_declared_licenses',
+        'test_release_source.ReleaseSourceTests.test_two_builds_are_byte_identical',
+        'test_release_source.ReleaseSourceTests.test_unreviewed_lockfile_changes_are_refused',
+        'test_release_source.ReleaseSourceTests.test_unsupported_tree_entries_are_refused',
+        'test_release_source.WriteReleaseTests.test_existing_destination_is_preserved',
+        'test_release_source.WriteReleaseTests.test_failed_publication_reports_failure_without_sums',
+        'test_release_source.WriteReleaseTests.test_failure_on_second_or_third_artifact_leaves_nothing_and_allows_retry',
+        'test_release_source.WriteReleaseTests.test_sha256sums_is_published_last',
+        'test_release_source.WriteReleaseTests.test_short_writes_are_completed_or_refused',
         'test_report_audit.ReportAuditTests.test_all_contracts_and_no_content_publication',
         'test_report_audit.ReportAuditTests.test_cli_complete_diagnostic_even_on_failure',
         'test_report_audit.ReportAuditTests.test_direct_html_checks_write_failure_and_selection_before_io',
@@ -558,6 +588,7 @@ REQUIRED_TESTS = {
         'test_roadmap.GitEvidenceTests.test_non_commit_object_rejected',
         'test_roadmap.GitEvidenceTests.test_nonexistent_commit_rejected',
         'test_roadmap.GitEvidenceTests.test_parent_repository_discovery_rejected',
+        'test_roadmap.GitEvidenceTests.test_partial_shallow_clone_does_not_fetch_missing_evidence',
         'test_roadmap.GitEvidenceTests.test_repeated_evidence_checks_only_cache_success_for_fixed_tip',
         'test_roadmap.GitEvidenceTests.test_replace_ref_cannot_authorize_unmerged_commit',
         'test_roadmap.GitEvidenceTests.test_unmerged_commit_rejected',
