@@ -12,12 +12,15 @@ def read_bounded(stream, limit):
     # Evitar a cópia integral de bytearray para bytes e o buffer de 64 KiB
     # nas entradas pequenas. O limite total e o byte adicional são os mesmos.
     data = BytesIO()
-    buffer = bytearray(min(16384, limit + 1))
-    size = 0
-    while size <= limit:
+    # Reutilizar a vista enquanto a capacidade não muda. Só a janela final
+    # e uma escrita parcial necessitam de uma nova fatia.
+    view = memoryview(bytearray(min(16384, limit + 1)))
+    remaining = limit + 1
+    while remaining:
+        capacity = len(view)
+        window = view if remaining >= capacity else view[:remaining]
         # read() pode devolver um prefixo válido quando o pipe não bloqueante
         # fica temporariamente vazio. readinto distingue None de EOF (zero).
-        window = memoryview(buffer)[:min(len(buffer), limit + 1 - size)]
         count = stream.readinto(window)
         if count is None:
             raise OSError('Leitura incompleta.')
@@ -25,11 +28,11 @@ def read_bounded(stream, limit):
             raise OSError('Contagem de leitura inválida.')
         if count == 0:
             break
-        data.write(window[:count])
-        size += count
+        data.write(window if count == len(window) else window[:count])
+        remaining -= count
         # Substituir, não redimensionar, o buffer com uma vista ativa.
-        if count == len(buffer) and len(buffer) < min(65536, limit + 1 - size):
-            buffer = bytearray(min(65536, limit + 1 - size))
+        if count == capacity and capacity < 65536 and capacity < remaining:
+            view = memoryview(bytearray(min(65536, remaining)))
     return data.getvalue()
 
 
