@@ -51,6 +51,23 @@ class CIRunnerTests(unittest.TestCase):
                 if expected:
                     self.assertIn('skip não autorizado:', output)
 
+        # Um resultado de extensão unittest sem razão não pode ser tratado
+        # como autorização ausente só porque dict.get também devolveria None.
+        class MissingReason(unittest.TestCase):
+            def run(self, result=None):
+                result.startTest(self)
+                result.addSkip(self, None)
+                result.stopTest(self)
+                return result
+
+            def test_one(self):
+                pass
+
+        cls = fixture()
+        code, output = execute(unittest.TestSuite([MissingReason('test_one'), cls('test_ok')]))
+        self.assertEqual(code, 1)
+        self.assertIn('skip não autorizado:', output)
+
     def test_empty_all_skipped_and_failed_suites(self):
         self.assertEqual(execute(unittest.TestSuite())[0], 5)
         cls = fixture(skip=True)
@@ -553,6 +570,43 @@ class CIRunnerTests(unittest.TestCase):
                 self.assertGreaterEqual(counts[module], minimum)
         for skips in ci.PLATFORM_SKIPS.values():
             self.assertTrue(skips.keys() <= ci.REQUIRED_TESTS['unit'])
+        ci.validate_baseline()
+
+        # Referências inconsistentes devem falhar antes de importar módulos,
+        # mesmo numa suite diferente da referência alterada.
+        modules = {name: dict(values) for name, values in ci.MIN_MODULE_TESTS.items()}
+        modules['metadata']['e2e_metadata'] -= 1
+        moved = {name: dict(values) for name, values in ci.MIN_MODULE_TESTS.items()}
+        moved['unit']['test_ci_runner'] -= 1
+        moved['unit']['test_release_source'] += 1
+        bogus = dict(ci.REQUIRED_TESTS)
+        bogus['unit'] = frozenset(set(bogus['unit']) |
+                                  {'test_unknown.Fixture.test_extra'})
+        totals = dict(ci.MIN_TESTS, metadata=True)
+        invalid_skips = {name: dict(values) for name, values in ci.PLATFORM_SKIPS.items()}
+        invalid_skips['linux']['test_unknown.Fixture.test_skip'] = 'fixture'
+        empty_reason = {name: dict(values) for name, values in ci.PLATFORM_SKIPS.items()}
+        identifier = next(iter(empty_reason['linux']))
+        empty_reason['linux'][identifier] = ' '
+        missing_suite = dict(ci.REQUIRED_TESTS)
+        missing_suite.pop('browser')
+        for attribute, value in (
+                ('MIN_MODULE_TESTS', modules), ('MIN_MODULE_TESTS', moved),
+                ('REQUIRED_TESTS', bogus), ('MIN_TESTS', totals),
+                ('PLATFORM_SKIPS', invalid_skips), ('PLATFORM_SKIPS', empty_reason),
+                ('REQUIRED_TESTS', missing_suite)):
+            with (self.subTest(attribute=attribute), patch.object(ci, attribute, value),
+                  tempfile.TemporaryDirectory() as directory,
+                  patch.object(ci.unittest, 'TestLoader') as loader,
+                  patch.object(ci.sys, 'platform', 'linux'),
+                  patch.object(ci.sys, 'stderr', StringIO()) as log):
+                summary = Path(directory) / 'summary.md'
+                with patch.dict(os.environ, {'GITHUB_STEP_SUMMARY': str(summary)}):
+                    self.assertEqual(ci.main(['keyboard']), 1)
+                loader.assert_not_called()
+                self.assertIn('referência de cobertura incoerente', log.getvalue())
+                self.assertIn('| FAIL | 0 | 0 | 0 | 0 | 0 |',
+                              summary.read_text(encoding='utf-8'))
 
     def test_replacing_one_test_in_same_module_is_rejected_before_execution(self):
         calls = []
