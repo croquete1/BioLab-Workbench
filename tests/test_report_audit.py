@@ -10,7 +10,7 @@ from unittest.mock import patch
 
 from scripts import report_audit_view, report_audit_contract
 from scripts import (benchmark_evidence, benchmark_suite, demo_package, demo_panel,
-                     hardware_summary, metadata_report, nvidia_summary,
+                     hardware_summary, metadata_report, nvidia_summary, nvidia_telemetry,
                      queue_compare, queue_summary, report_audit)
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -66,6 +66,8 @@ def documents():
                 'benchmark': v2, 'before': obs, 'after': copy.deepcopy(obs),
                 **dict.fromkeys(benchmark_evidence.FLAGS, False)}
     from test_metadata_verify import documents as native_documents
+    telemetry = nvidia_telemetry.result('unavailable')
+    compared = nvidia_telemetry.compare_reports(telemetry, telemetry)
     return [('a1-zip', demo_package.build_package()),
             ('a2-json', metadata_report.parse_report(encode(envelope), structured_inventory=True)),
             ('a2-zip', metadata_report.parse_report(encode(envelope), structured_inventory=True,
@@ -76,7 +78,9 @@ def documents():
             ('benchmark', encode(v1)), ('benchmark', encode(v2)),
             ('benchmark-evidence', encode(evidence)),
             ('a1-fixture', demo_package.build_package()),
-            *((kind, encode(data)) for kind, data in native_documents().items())]
+            *((kind, encode(data)) for kind, data in native_documents().items()),
+            ('nvidia-telemetry', encode(telemetry)),
+            ('nvidia-telemetry-comparison', encode(compared))]
 
 
 class ReportAuditTests(unittest.TestCase):
@@ -95,7 +99,7 @@ class ReportAuditTests(unittest.TestCase):
             items = self.save(Path(directory), inputs)
             result = report_audit.audit(items)
             self.assertEqual(set(report_audit.LIMITS), {kind for kind, _ in items})
-            self.assertEqual(result['schema_version'], 2)
+            self.assertEqual(result['schema_version'], 3)
             self.assertEqual(result['counts'], {'coherent': len(items), 'invalid': 0, 'unreadable': 0})
             self.assertEqual(result['requested'], len(items))
             self.assertEqual(report_audit.result_code(result), 0)
