@@ -9,6 +9,7 @@ if __package__:
                                    unique_object, validate_summary)
     from .local_input import read_regular_file, read_stdin
     from .exchange_summary import MAX_SUMMARY_INPUT, decode_summary, validate_summary as validate_exchange
+    from .nvidia_summary import NVIDIA_MAX_INPUT, decode_projection, validate_summary as validate_nvidia_summary
     from .metadata_html import render_report
     from .metadata_package import build_package
     from .panel_contract import validate_adapter, validate_comparison, validate_references
@@ -20,6 +21,7 @@ else:
                                    unique_object, validate_summary)
     from local_input import read_regular_file, read_stdin
     from exchange_summary import MAX_SUMMARY_INPUT, decode_summary, validate_summary as validate_exchange
+    from nvidia_summary import NVIDIA_MAX_INPUT, decode_projection, validate_summary as validate_nvidia_summary
     from metadata_html import render_report
     from metadata_package import build_package
     from panel_contract import validate_adapter, validate_comparison, validate_references
@@ -32,11 +34,12 @@ FIELDS = {'schema_version', 'references', 'comparison', 'inventory'}
 NO_ADAPTER = object()
 NO_QUEUE = object()
 NO_EXCHANGE = object()
+NO_NVIDIA = object()
 INVALID_QUEUE = object()
 
 
 def build_report(data, *, inventory_kind='inventory', adapter=NO_ADAPTER, queue=NO_QUEUE,
-                 previous_queue=NO_QUEUE, exchange=NO_EXCHANGE):
+                 previous_queue=NO_QUEUE, exchange=NO_EXCHANGE, nvidia=NO_NVIDIA):
     """Confrontar as descrições antes de publicar o relatório completo."""
     if (type(data) is not dict or data.keys() != FIELDS
             or type(data['schema_version']) is not int or data['schema_version'] != 1):
@@ -86,12 +89,15 @@ def build_report(data, *, inventory_kind='inventory', adapter=NO_ADAPTER, queue=
         report['queue_summary'] = summarize_queue(queue)
     if exchange is not NO_EXCHANGE:
         report['exchange_summary'] = validate_exchange(exchange)
+    if nvidia is not NO_NVIDIA:
+        validate_nvidia_summary(nvidia)
+        report['nvidia_summary'] = nvidia
     return report
 
 
 def _parse_model(payload, *, inventory_payload=None, inventory_kind='inventory',
                  adapter_payload=None, queue=NO_QUEUE, previous_queue=NO_QUEUE,
-                 exchange_payload=None):
+                 exchange_payload=None, nvidia_payload=None):
     """Construir apenas a projeção validada; não conservar os snapshots no modelo."""
     extra = sum(len(part) for part in (inventory_payload, adapter_payload) if part is not None)
     if len(payload) + extra > MAX_INPUT:
@@ -112,8 +118,9 @@ def _parse_model(payload, *, inventory_payload=None, inventory_kind='inventory',
                if adapter_payload is not None else NO_ADAPTER)
     exchange = (decode_summary(exchange_payload)
                 if exchange_payload is not None else NO_EXCHANGE)
+    nvidia = (decode_projection(nvidia_payload) if nvidia_payload is not None else NO_NVIDIA)
     return build_report(data, inventory_kind=inventory_kind, adapter=adapter, queue=queue,
-                        previous_queue=previous_queue, exchange=exchange)
+                        previous_queue=previous_queue, exchange=exchange, nvidia=nvidia)
 
 
 def _encode_report(report, output_format):
@@ -130,7 +137,7 @@ def _encode_report(report, output_format):
 
 def parse_report(payload, *, output_format='json', inventory_payload=None,
                  inventory_kind='inventory', adapter_payload=None, queue_payload=None,
-                 previous_queue_payload=None, exchange_payload=None):
+                 previous_queue_payload=None, exchange_payload=None, nvidia_payload=None):
     extra = sum(len(part) for part in (inventory_payload, adapter_payload) if part is not None)
     if len(payload) + extra > MAX_INPUT:
         raise ValueError('Relatório demasiado extenso.')
@@ -146,7 +153,7 @@ def parse_report(payload, *, output_format='json', inventory_payload=None,
         report = _parse_model(payload, inventory_payload=inventory_payload,
                               inventory_kind=inventory_kind, adapter_payload=adapter_payload,
                               queue=queue, previous_queue=previous_queue,
-                              exchange_payload=exchange_payload)
+                              exchange_payload=exchange_payload, nvidia_payload=nvidia_payload)
         del queue, previous_queue
         return _encode_report(report, output_format)
     except (ValueError, KeyError, TypeError, RecursionError, OverflowError) as error:
@@ -196,13 +203,15 @@ def _read_report(args):
     previous_queue = _read_queue_document(args.previous_queue)
     exchange = (read_regular_file(args.exchange_summary, MAX_SUMMARY_INPUT)
                 if args.exchange_summary is not None else None)
+    nvidia = (read_regular_file(args.nvidia, NVIDIA_MAX_INPUT)
+              if args.nvidia is not None else None)
     report = _parse_model(payload, inventory_payload=inventory,
                           inventory_kind=args.inventory_kind, adapter_payload=adapter,
                           queue=queue, previous_queue=previous_queue,
-                          exchange_payload=exchange)
+                          exchange_payload=exchange, nvidia_payload=nvidia)
     # O relatório contém apenas agregados. Libertar os dois snapshots
     # e os restantes bytes antes de criar HTML, JSON ou ZIP.
-    del queue, previous_queue, payload, inventory, adapter, exchange
+    del queue, previous_queue, payload, inventory, adapter, exchange, nvidia
     return _encode_report(report, args.format)
 
 
@@ -224,6 +233,8 @@ def main():
                         help='descrição anterior; exige --queue com a descrição atual')
     parser.add_argument('--exchange-summary', type=Path, metavar='FICHEIRO',
                         help='agregado JSON guardado de check-exchange-log 1 (opcional)')
+    parser.add_argument('--nvidia', type=Path, metavar='FICHEIRO',
+                        help='consulta NVIDIA guardada (distribuição declarada, opcional)')
     args = parser.parse_args()
     try:
         result = _read_report(args)

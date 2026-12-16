@@ -14,6 +14,7 @@ if __package__:
     from .exchange_summary import validate_summary as validate_exchange
     from .hardware_summary import reject_constant, unique_object
     from .local_input import read_regular_file
+    from .nvidia_summary import validate_summary as validate_nvidia_summary
     from .metadata_html import render_report
     from .metadata_package import INSTRUCTIONS
     from .package_format import MAX_PACKAGE_BYTES
@@ -25,6 +26,7 @@ else:
     from exchange_summary import validate_summary as validate_exchange
     from hardware_summary import reject_constant, unique_object
     from local_input import read_regular_file
+    from nvidia_summary import validate_summary as validate_nvidia_summary
     from metadata_html import render_report
     from metadata_package import INSTRUCTIONS
     from package_format import MAX_PACKAGE_BYTES
@@ -34,7 +36,7 @@ else:
 
 BASE_FIELDS = {'schema_version', 'references', 'comparison', 'inventory_summary',
                'content_verified', 'review_verified', 'compute_capabilities_verified'}
-OPTIONAL = {'adapter', 'queue_summary', 'queue_comparison', 'exchange_summary'}
+OPTIONAL = {'adapter', 'queue_summary', 'queue_comparison', 'exchange_summary', 'nvidia_summary'}
 SUMMARY_FLAGS = ('snapshot_verified', 'execution_authorized', 'review_verified')
 SUMMARY_FIELDS = {'schema_version', 'job_count', 'counts', 'total_attempts',
                   'exhausted_queued', 'exhausted_interrupted', 'fifo_head_exhausted',
@@ -137,6 +139,8 @@ def validate_model(data):
         validate_adapter(data['adapter'])
     if 'exchange_summary' in data:
         validate_exchange(data['exchange_summary'])
+    if 'nvidia_summary' in data:
+        validate_nvidia_summary(data['nvidia_summary'])
     if 'queue_summary' in data:
         validate_queue_summary(data['queue_summary'])
     if 'queue_comparison' in data:
