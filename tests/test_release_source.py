@@ -9,6 +9,7 @@ import sys
 import tempfile
 import unittest
 from zipfile import ZIP_STORED, ZipFile
+import zlib
 
 from scripts import release_source, release_verify
 
@@ -268,6 +269,18 @@ class FixtureRepositoryTests(unittest.TestCase):
             release_source.MAX_TOTAL_BYTES = original_limit
             release_source.read_blobs = original_read
         self.assertEqual(calls, [])
+        # Limites finais: o produtor também recusa artefactos que o verificador
+        # não poderia aceitar, mesmo quando os blobs estão dentro dos limites.
+        from unittest.mock import patch
+        valid = release_source.build_release('HEAD', self.repo)
+        for constant, suffix in (('MAX_ARCHIVE', '.zip'), ('MAX_SBOM', '.json'),
+                                 ('MAX_SUMS', 'SHA256SUMS')):
+            payload = next(data for name, data in valid.items() if name.endswith(suffix))
+            with patch.object(release_source, constant, len(payload) - 1):
+                with self.assertRaisesRegex(ValueError, 'artefacto'):
+                    release_source.build_release('HEAD', self.repo)
+            with patch.object(release_source, constant, len(payload)):
+                self.assertEqual(release_source.build_release('HEAD', self.repo), valid)
 
     def test_unknown_revision_is_invalid_input(self):
         for revision in ('nao-existe', '0' * 40, 'HEAD~5', 'HEAD^{tree}'):
@@ -295,6 +308,45 @@ class FixtureRepositoryTests(unittest.TestCase):
         # Um objeto em falta a meio da leitura também é falha operacional.
         with self.assertRaises(OSError):
             release_source.read_blobs(['0' * 40], self.repo)
+
+        # Objeto real num repositório descartável: cat-file pode confiar no
+        # nome do objeto loose sem verificar o hash dos bytes.
+        oid = fixture_git(self.repo, 'rev-parse', 'HEAD:README.md').decode('ascii').strip()
+        loose = self.repo / '.git' / 'objects' / oid[:2] / oid[2:]
+        original = loose.read_bytes()
+        original_mode = loose.stat().st_mode
+        content = FIXTURE_FILES['README.md']
+        altered = b'X' + content[1:]
+        # Git cria objetos loose sem permissão de escrita. Alterar apenas
+        # o objeto desta fixture descartável e repor bytes e modo no fim.
+        loose.chmod(original_mode | 0o200)
+        try:
+            loose.write_bytes(zlib.compress(f'blob {len(altered)}\0'.encode('ascii') + altered))
+            with self.assertRaisesRegex(OSError, 'conteúdo do blob Git incoerente'):
+                release_source.build_release('HEAD', self.repo)
+        finally:
+            try:
+                loose.write_bytes(original)
+            finally:
+                loose.chmod(original_mode)
+        self.assertEqual(release_source.build_release('HEAD', self.repo)['SHA256SUMS'],
+                         FIXTURE_SUMS.encode('ascii'))
+
+        # Respostas operacionais malformadas, truncadas e acima do limite.
+        from unittest.mock import patch
+        header = f'{oid} blob {len(content)}\n'.encode('ascii')
+        good = header + content + b'\n'
+        for response in (b'', b'\xff\n', b'x' * 65 + b'\n',
+                         header + content, header + altered + b'\n',
+                         good + b'extra', f'{oid} blob -1\n'.encode('ascii')):
+            with self.subTest(response=response[:64]), patch.object(
+                    release_source, 'git', return_value=response):
+                with self.assertRaises(OSError):
+                    release_source.read_blobs([oid], self.repo)
+        with patch.object(release_source, 'git', return_value=good), patch.object(
+                release_source, 'MAX_TOTAL_BYTES', len(content) - 1):
+            with self.assertRaises(OSError):
+                release_source.read_blobs([oid], self.repo)
 
     def test_exit_codes_distinguish_input_from_git_failures(self):
         script = ROOT / 'scripts' / 'release_source.py'
@@ -686,6 +738,22 @@ class ReleaseSourceTests(unittest.TestCase):
         for name, text in cases.items():
             with self.subTest(case=name), self.assertRaises(ValueError):
                 release_source.validate_manifest_dependencies(release_source.tomllib.loads(text))
+        # Metadados do pacote próprio: identidade/licença e versão canónica
+        # com limites idênticos aos nomes aceites pelo verificador.
+        original = FIXTURE_FILES['Cargo.toml']
+        for field in (b'name = "other-core"', b'license = "Other"',
+                      b'version = "01.1.0"', b'version = "0.1.12345678901"',
+                      b'version = 1'):
+            key = field.split(b' = ')[0]
+            line = next(line for line in original.splitlines() if line.startswith(key + b' = '))
+            changed = original.replace(line, field)
+            with self.subTest(field=field), self.assertRaises(ValueError):
+                release_source.package_version({'Cargo.toml': changed})
+        self.assertEqual(release_source.package_version({'Cargo.toml': original}),
+                         ('biolab-core', '0.1.0', 'Apache-2.0'))
+        max_version = original.replace(b'version = "0.1.0"', b'version = "9999999999.0.0"')
+        self.assertEqual(release_source.package_version({'Cargo.toml': max_version})[1],
+                         '9999999999.0.0')
 
     def test_unsupported_tree_entries_are_refused(self):
         blob = '0' * 40
@@ -716,6 +784,11 @@ class ReleaseSourceTests(unittest.TestCase):
             'ponto final': entry('notas.'),
             'diretório com ponto final': entry('x./y.md'),
         }
+        cases.update({
+            'componente demasiado longo': entry('a' * 256),
+            'demasiados componentes': entry('/'.join(['a'] * 33)),
+            'caminho demasiado longo': entry('/'.join(['a' * 205] * 5)),
+        })
         release_source.validate_entries(ok)
         for name, bad in cases.items():
             with self.subTest(case=name), self.assertRaises(ValueError):
@@ -723,6 +796,10 @@ class ReleaseSourceTests(unittest.TestCase):
         # Nomes parecidos mas portáveis continuam aceites.
         release_source.validate_entries([*ok, entry('CONSOLE.md'), entry('com10'),
                                          entry('lpt.txt'), entry('.gitignore')])
+        # Fronteiras inclusivas: 255 por componente, 32 componentes e 1024 no caminho.
+        for path in ('a' * 255, '/'.join(['a'] * 32), '/'.join(['a' * 204] * 5)):
+            self.assertLessEqual(len(path), release_source.MAX_MEMBER_PATH)
+            release_source.validate_entries([entry(path)])
 
     def test_invalid_revisions_are_refused_before_git(self):
         for revision in ('--output=x', '', 'a b', 'HEAD:Cargo.toml', 'x' * 200):

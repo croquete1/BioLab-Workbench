@@ -275,7 +275,7 @@ class CIRunnerTests(unittest.TestCase):
 
     def test_coverage_floor_and_growth(self):
         self.assertEqual(ci.MIN_TESTS,
-                         {'unit': 690, 'browser': 13, 'keyboard': 29, 'metadata': 15})
+                         {'unit': 690, 'browser': 13, 'keyboard': 29, 'metadata': 16})
         calls = []
 
         class Fixture(unittest.TestCase):
@@ -330,7 +330,8 @@ class CIRunnerTests(unittest.TestCase):
               patch.object(ci, 'run_suite', return_value=0) as run):
             self.assertEqual(ci.main(['metadata']), 0)
             self.assertEqual(run.call_args.kwargs['summary'], Path('summary.md'))
-            self.assertEqual(run.call_args.kwargs['minimum'], 15)
+            self.assertEqual(run.call_args.kwargs['minimum'], 16)
+            self.assertEqual(run.call_args.kwargs['minimum'], ci.MIN_TESTS['metadata'])
             self.assertEqual(run.call_args.kwargs['suite_name'], 'metadata')
 
     def test_missing_terminal_result_is_not_success(self):
@@ -544,7 +545,7 @@ class CIRunnerTests(unittest.TestCase):
         from collections import Counter
         self.assertEqual(set(ci.REQUIRED_TESTS), set(ci.PATTERNS))
         self.assertEqual({name: len(ids) for name, ids in ci.REQUIRED_TESTS.items()},
-                         {'unit': 690, 'browser': 13, 'keyboard': 29, 'metadata': 15})
+                         {'unit': 690, 'browser': 13, 'keyboard': 29, 'metadata': 16})
         for name, identifiers in ci.REQUIRED_TESTS.items():
             self.assertIsInstance(identifiers, frozenset)
             counts = Counter(identifier.partition('.')[0] for identifier in identifiers)
