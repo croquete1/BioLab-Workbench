@@ -1,5 +1,5 @@
 """Provas da descoberta e dos códigos de saída do runner CI."""
-from io import StringIO
+from io import BytesIO, RawIOBase, StringIO, TextIOWrapper
 import importlib
 import os
 from pathlib import Path
@@ -687,3 +687,48 @@ class CIRunnerTests(unittest.TestCase):
             self.assertEqual(sink.failures, 1)
             self.assertIn('| FAIL | 1 | 0 | 0 | 0 | 0 |',
                           summary.read_text(encoding='utf-8'))
+
+        # TextIOWrapper em modo write_through pode reportar a contagem
+        # integral de caracteres apesar de uma escrita binária curta.
+        class ShortRaw(RawIOBase):
+            def __init__(self):
+                self.writes = []
+            def writable(self):
+                return True
+            def write(self, payload):
+                self.writes.append(bytes(payload))
+                return len(payload) - 1
+
+        raw = ShortRaw()
+        wrapper = TextIOWrapper(raw, encoding='utf-8', write_through=True)
+        try:
+            self.assertEqual(wrapper.write('ação\n'), len('ação\n'))
+            self.assertEqual(raw.writes, ['ação\n'.encode('utf-8')])
+            raw.writes.clear()
+            with tempfile.TemporaryDirectory() as directory:
+                summary = Path(directory) / 'summary.md'
+                calls.clear()
+                self.assertEqual(ci.run_suite(unittest.TestSuite([Growth('test_one')]),
+                                              allowed_skips={}, stream=wrapper, summary=summary,
+                                              required_ids=frozenset()), 1)
+                self.assertEqual(calls, [])
+                self.assertEqual(len(raw.writes), 1)
+                self.assertIn('| FAIL | 1 | 0 | 0 | 0 | 0 |',
+                              summary.read_text(encoding='utf-8'))
+        finally:
+            wrapper.detach()
+            raw.close()
+
+        # Contagem de bytes, não de caracteres, mesmo quando o wrapper
+        # exterior tem outro encoding. Preservar Unicode e LF.
+        binary = BytesIO()
+        wrapper = TextIOWrapper(binary, encoding='ascii', write_through=True)
+        try:
+            log = ci.CheckedLog(wrapper)
+            self.assertEqual(log.write('ação\n'), len('ação\n'))
+            log.flush()
+            self.assertFalse(log.failed)
+            self.assertEqual(binary.getvalue(), 'ação\n'.encode('utf-8'))
+        finally:
+            wrapper.detach()
+            binary.close()

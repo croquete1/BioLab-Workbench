@@ -175,14 +175,20 @@ class CheckedLog:
     """Conservar falhas de transporte, sem repetir escritas nem alterar testes."""
 
     def __init__(self, stream):
-        self.stream = stream
-        self.failed = stream is None
+        # No processo real, TextIOWrapper pode ocultar escritas curtas
+        # do stream binário. Usar UTF-8/LF e conferir os bytes efetivos;
+        # manter suporte a streams textuais das chamadas de biblioteca.
+        binary = getattr(stream, 'buffer', None)
+        self.binary = binary is not None
+        self.stream = binary if self.binary else stream
+        self.failed = self.stream is None
 
     def write(self, text):
         if not self.failed:
             try:
-                written = self.stream.write(text)
-                if type(written) is not int or written != len(text):
+                payload = text.encode('utf-8') if self.binary else text
+                written = self.stream.write(payload)
+                if type(written) is not int or written != len(payload):
                     self.failed = True
             except (OSError, ValueError):
                 self.failed = True
