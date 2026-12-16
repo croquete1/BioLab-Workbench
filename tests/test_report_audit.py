@@ -8,6 +8,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
+from scripts import report_audit_view, report_audit_contract
 from scripts import (benchmark_evidence, benchmark_suite, demo_package, demo_panel,
                      hardware_summary, metadata_report, nvidia_summary,
                      queue_compare, queue_summary, report_audit)
@@ -179,3 +180,41 @@ class ReportAuditTests(unittest.TestCase):
             self.assertEqual(result.returncode, 2)
             self.assertEqual(result.stdout, b'')
             self.assertNotIn(b'private-', result.stderr)
+
+    def test_direct_html_uses_same_contract_and_preserves_codes(self):
+        valid = dict(documents())['inventory-summary']
+        with tempfile.TemporaryDirectory() as directory:
+            items = self.save(Path(directory), [('inventory-summary', valid),
+                ('inventory-summary', None), ('inventory-summary', b'null')])
+            for count, code in ((1, 0), (2, 1), (3, 2)):
+                command = [sys.executable, '-m', 'scripts.report_audit', '--format', 'html']
+                command += [arg for kind, path in items[:count]
+                            for arg in ('--item', kind, str(path))]
+                result = subprocess.run(command, cwd=ROOT, capture_output=True, timeout=30)
+                self.assertEqual(result.returncode, code, result.stderr)
+                self.assertEqual(result.stderr, b'')
+                expected = report_audit.audit(items[:count])
+                self.assertEqual(result.stdout,
+                                 report_audit_view.render_html(expected, fresh=True).encode())
+                self.assertIn('desta invocação'.encode(), result.stdout)
+                self.assertNotIn(b'private-', result.stdout)
+                self.assertNotIn('documentos originais não foram relidos'.encode(), result.stdout)
+            self.assertIs(report_audit.validate_report, report_audit_view.validate_report)
+            self.assertIs(report_audit.validate_report, report_audit_contract.validate_report)
+
+    def test_direct_html_checks_write_failure_and_selection_before_io(self):
+        item = ('inventory-summary', Path('private-input'))
+        argv = ['report_audit', '--item', item[0], str(item[1]), '--format', 'html']
+        with patch.object(sys, 'argv', argv), \
+                patch.object(report_audit, 'read_regular_file', return_value=b'null'), \
+                patch.object(report_audit, 'write_output', return_value=1) as writer:
+            self.assertEqual(report_audit.main(), 1)
+            writer.assert_called_once()
+            self.assertIn(b'<html lang="pt-PT">', writer.call_args.args[0])
+        with patch.object(sys, 'argv', argv + ['--item', 'unknown', 'private-input']), \
+                patch.object(report_audit, 'read_regular_file') as reader, \
+                patch.object(report_audit, 'write_output') as writer, \
+                patch.object(report_audit, 'report_error', return_value=2):
+            self.assertEqual(report_audit.main(), 2)
+            reader.assert_not_called()
+            writer.assert_not_called()

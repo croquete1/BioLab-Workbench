@@ -7,24 +7,9 @@ from . import (a2_verify, benchmark_evidence, benchmark_suite, hardware_summary,
                nvidia_summary, package_verify, queue_verify)
 from .cli_exit import exit_cli, report_error, write_output
 from .local_input import read_regular_file
-from .package_format import MAX_PACKAGE_BYTES
 
-MAX_ITEMS = 32
-LIMITS = {
-    'a1-zip': MAX_PACKAGE_BYTES,
-    'a2-json': MAX_PACKAGE_BYTES,
-    'a2-zip': MAX_PACKAGE_BYTES,
-    'queue-summary': queue_verify.MAX_INPUT,
-    'queue-comparison': queue_verify.MAX_INPUT,
-    'inventory-summary': hardware_summary.MAX_INPUT,
-    'nvidia-summary': hardware_summary.NVIDIA_MAX_INPUT,
-    'benchmark': benchmark_suite.MAX_REPORT,
-    'benchmark-evidence': benchmark_evidence.MAX_EVIDENCE,
-}
-STATES = ('coherent', 'invalid', 'unreadable')
-LABELS = {'coherent': 'coerente', 'invalid': 'inválido ou incoerente',
-          'unreadable': 'falha de leitura'}
-
+from .report_audit_contract import (MAX_ITEMS, LIMITS, STATES, LABELS, FLAGS,
+                                    validate_report, encode_report, render_text, result_code)
 
 def validate_payload(kind, payload):
     """Delegar no contrato escolhido explicitamente, sem inferir formatos."""
@@ -87,48 +72,29 @@ def audit(items):
                 del payload
         counts[state] += 1
         rows.append({'position': index, 'kind': kind, 'state': state})
-    return {'schema_version': 1, 'scope': 'explicit_local_documents',
-            'authenticity_verified': False, 'scientific_content_verified': False,
-            'device_identity_verified': False, 'chronology_verified': False,
-            'execution_authorized': False, 'requested': len(items),
-            'counts': counts, 'items': rows}
+    return validate_report({'schema_version': 1, 'scope': 'explicit_local_documents',
+                            **dict.fromkeys(FLAGS, False), 'requested': len(items),
+                            'counts': counts, 'items': rows})
 
 
-def result_code(report):
-    """Dados inválidos prevalecem sobre falhas de transporte no lote."""
-    if report['counts']['invalid']:
-        return 2
-    if report['counts']['unreadable']:
-        return 1
-    return 0
-
-
-def render_text(report):
-    counts = report['counts']
-    lines = ['Conferência local de documentos — BioLab Workbench',
-             f"Documentos: {report['requested']}; coerentes: {counts['coherent']}; "
-             f"inválidos: {counts['invalid']}; falhas de leitura: {counts['unreadable']}.",
-             '']
-    for row in report['items']:
-        lines.append(f"{row['position']}. {row['kind']}: {LABELS[row['state']]}")
-    lines.extend(('', 'A posição corresponde à ordem fornecida pelo operador.',
-                  'Coerência com o contrato não prova autenticidade, conteúdo científico,',
-                  'identidade de dispositivos ou cronologia. Não autoriza execução.'))
-    return '\n'.join(lines) + '\n'
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--item', nargs=2, metavar=('TIPO', 'FICHEIRO'), action='append',
                         required=True, help='repetir até 32 vezes; tipo explícito')
-    parser.add_argument('--format', choices=('json', 'text'), default='json')
+    parser.add_argument('--format', choices=('json', 'text', 'html'), default='json')
     parser.epilog = 'Tipos: ' + ', '.join(LIMITS)
     args = parser.parse_args()
     try:
         report = audit([(kind, Path(path)) for kind, path in args.item])
-        output = (render_text(report) if args.format == 'text' else
-                  json.dumps(report, ensure_ascii=False, sort_keys=True,
-                             separators=(',', ':'), allow_nan=False) + '\n').encode('utf-8')
+        if args.format == 'html':
+            from .report_audit_view import render_html
+            output = render_html(report, fresh=True).encode('utf-8')
+        elif args.format == 'text':
+            output = render_text(report).encode('utf-8')
+        else:
+            output = encode_report(report)
     except (ValueError, TypeError, RecursionError, OverflowError):
         return report_error('Seleção de documentos inválida.', 2)
     # O documento de diagnóstico completo é útil mesmo quando há falhas.

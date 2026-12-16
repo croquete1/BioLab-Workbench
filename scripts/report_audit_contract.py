@@ -1,0 +1,99 @@
+"""Contrato comum ao produtor e aos consumidores de diagnósticos offline."""
+import json
+
+from . import benchmark_evidence, benchmark_suite, hardware_summary, queue_verify
+from .hardware_summary import reject_constant, unique_object
+from .package_format import MAX_PACKAGE_BYTES
+from .panel_contract import count, fields, require
+
+MAX_ITEMS = 32
+LIMITS = {
+    'a1-zip': MAX_PACKAGE_BYTES,
+    'a2-json': MAX_PACKAGE_BYTES,
+    'a2-zip': MAX_PACKAGE_BYTES,
+    'queue-summary': queue_verify.MAX_INPUT,
+    'queue-comparison': queue_verify.MAX_INPUT,
+    'inventory-summary': hardware_summary.MAX_INPUT,
+    'nvidia-summary': hardware_summary.NVIDIA_MAX_INPUT,
+    'benchmark': benchmark_suite.MAX_REPORT,
+    'benchmark-evidence': benchmark_evidence.MAX_EVIDENCE,
+}
+STATES = ('coherent', 'invalid', 'unreadable')
+LABELS = {'coherent': 'coerente', 'invalid': 'inválido ou incoerente',
+          'unreadable': 'falha de leitura'}
+
+
+MAX_INPUT = 16_384
+FLAGS = ('authenticity_verified', 'scientific_content_verified',
+         'device_identity_verified', 'chronology_verified', 'execution_authorized')
+KINDS = tuple(LIMITS)
+
+
+def validate_report(data):
+    """Contrato fechado; validar posições e derivar as contagens da tabela."""
+    fields(data, {'schema_version', 'scope', 'requested', 'counts', 'items', *FLAGS})
+    require(type(data['schema_version']) is int and data['schema_version'] == 1)
+    require(data['scope'] == 'explicit_local_documents')
+    for flag in FLAGS:
+        require(data[flag] is False)
+    count(data['requested'], MAX_ITEMS)
+    require(data['requested'] >= 1)
+    counts, items = data['counts'], data['items']
+    fields(counts, set(STATES))
+    for value in counts.values():
+        count(value, MAX_ITEMS)
+    require(type(items) is list and len(items) == data['requested'])
+    derived = dict.fromkeys(STATES, 0)
+    for position, row in enumerate(items, 1):
+        fields(row, {'position', 'kind', 'state'})
+        require(type(row['position']) is int and row['position'] == position)
+        require(type(row['kind']) is str and row['kind'] in KINDS)
+        require(type(row['state']) is str and row['state'] in STATES)
+        derived[row['state']] += 1
+    require(derived == counts)
+    return data
+
+
+def decode_report(payload):
+    if len(payload) > MAX_INPUT:
+        raise ValueError('Diagnóstico demasiado extenso.')
+    data = json.loads(payload.decode('utf-8'), object_pairs_hook=unique_object,
+                      parse_constant=reject_constant)
+    return validate_report(data)
+
+
+def counts_by_kind(data):
+    groups = {kind: dict.fromkeys(STATES, 0) for kind in KINDS}
+    for row in data['items']:
+        groups[row['kind']][row['state']] += 1
+    return {kind: counts for kind, counts in groups.items() if sum(counts.values())}
+
+
+def result_code(report):
+    """Dados inválidos prevalecem sobre falhas de transporte no lote."""
+    if report['counts']['invalid']:
+        return 2
+    if report['counts']['unreadable']:
+        return 1
+    return 0
+
+
+def render_text(report):
+    counts = report['counts']
+    lines = ['Conferência local de documentos — BioLab Workbench',
+             f"Documentos: {report['requested']}; coerentes: {counts['coherent']}; "
+             f"inválidos: {counts['invalid']}; falhas de leitura: {counts['unreadable']}.",
+             '']
+    for row in report['items']:
+        lines.append(f"{row['position']}. {row['kind']}: {LABELS[row['state']]}")
+    lines.extend(('', 'A posição corresponde à ordem fornecida pelo operador.',
+                  'Coerência com o contrato não prova autenticidade, conteúdo científico,',
+                  'identidade de dispositivos ou cronologia. Não autoriza execução.'))
+    return '\n'.join(lines) + '\n'
+
+
+
+def encode_report(data):
+    validate_report(data)
+    return (json.dumps(data, ensure_ascii=False, sort_keys=True,
+                       separators=(',', ':'), allow_nan=False) + '\n').encode('utf-8')
