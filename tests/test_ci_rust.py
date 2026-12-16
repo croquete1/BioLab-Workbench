@@ -1,8 +1,11 @@
 """Provas da validação de relatórios Cargo, sem exigir Rust nos jobs Python."""
 from io import StringIO
+from pathlib import Path
 import subprocess
+import sys
+import tempfile
 import unittest
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
 from scripts import run_ci_rust as ci
 
@@ -81,17 +84,23 @@ class RustCITests(unittest.TestCase):
     def test_cargo_command_and_failure_propagation(self):
         for status, output, expected in ((0, fixture(), 0), (0, '', 1), (101, fixture(), 1)):
             stream = StringIO()
-            with patch.object(ci.subprocess, 'run', return_value=subprocess.CompletedProcess([], status, output)) as run:
+            process = MagicMock()
+            process.stdout = StringIO(output)
+            process.wait.return_value = status
+            process.__enter__.return_value = process
+            with patch.object(ci.subprocess, 'Popen', return_value=process) as run:
                 self.assertEqual(ci.run_cargo('1.85.0', platform='linux', stream=stream), expected)
                 run.assert_called_once_with(['cargo', '+1.85.0', 'test', '--locked', '--offline', '--color', 'never'],
                                             stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-                                            encoding='utf-8', errors='replace', check=False)
+                                            encoding='utf-8', errors='replace', bufsize=1)
+                process.wait.assert_called_once_with()
+                process.kill.assert_not_called()
             self.assertTrue(stream.getvalue().startswith(output))
-        with patch.object(ci.subprocess, 'run', side_effect=OSError):
+        with patch.object(ci.subprocess, 'Popen', side_effect=OSError):
             self.assertEqual(ci.run_cargo(platform='linux', stream=StringIO()), 1)
 
     def test_unsupported_platform_never_runs_cargo(self):
-        with patch.object(ci.subprocess, 'run') as run:
+        with patch.object(ci.subprocess, 'Popen') as run:
             self.assertEqual(ci.run_cargo(platform='darwin', stream=StringIO()), 1)
             run.assert_not_called()
 
@@ -130,3 +139,68 @@ class RustCITests(unittest.TestCase):
                         data + 'test stray ... ok\n'):
             with self.assertRaises(ValueError):
                 ci.verify_output(altered, 'linux')
+
+    def test_live_output_before_process_exit(self):
+        # O filho só termina se o flush do pai publicar a primeira linha.
+        child = (
+            'import pathlib, sys, time; '
+            'ack = pathlib.Path(sys.argv[1]); print("início", flush=True); '
+            'deadline = time.monotonic() + 5\n'
+            'while not ack.exists() and time.monotonic() < deadline:\n'
+            '    time.sleep(0.01)\n'
+            'if not ack.exists(): sys.exit(9)\n'
+            'print("erro de teste", file=sys.stderr, flush=True)\n'
+            'sys.exit(7)\n')
+        with tempfile.TemporaryDirectory() as directory:
+            ack = Path(directory) / 'ack'
+
+            class AcknowledgingStream(StringIO):
+                def flush(self):
+                    if self.getvalue().startswith('início\n'):
+                        ack.touch()
+                    super().flush()
+
+            stream = AcknowledgingStream()
+            status, output = ci._run_logged(
+                [sys.executable, '-X', 'utf8', '-u', '-c', child, str(ack)], stream)
+            self.assertEqual(status, 7)
+            self.assertTrue(ack.exists())
+            self.assertEqual(output, 'início\nerro de teste\n')
+            self.assertEqual(stream.getvalue(), output)
+
+    def test_log_write_failure_stops_direct_child_without_retry(self):
+        for failure in ('short', 'write', 'flush'):
+            with self.subTest(failure=failure):
+                process = MagicMock()
+                process.__enter__.return_value = process
+                process.stdout = StringIO('primeira linha\nsegunda linha\n')
+                process.poll.return_value = None
+                stream = MagicMock()
+                stream.write.return_value = 15 if failure == 'flush' else 1
+                if failure == 'write':
+                    stream.write.side_effect = OSError('fixture')
+                if failure == 'flush':
+                    stream.flush.side_effect = OSError('fixture')
+                with patch.object(ci.subprocess, 'Popen', return_value=process):
+                    self.assertEqual(ci.run_cargo(platform='linux', stream=stream), 1)
+                process.kill.assert_called_once_with()
+                stream.write.assert_called_once_with('primeira linha\n')
+
+    def test_log_failure_after_exit_does_not_report_success(self):
+        process = MagicMock()
+        process.__enter__.return_value = process
+        process.stdout = StringIO(fixture())
+        process.wait.return_value = 0
+        stream = StringIO()
+        original_write = stream.write
+
+        def write(text):
+            if text.startswith('CI Rust: alvos='):
+                raise OSError('fixture')
+            return original_write(text)
+
+        with (patch.object(ci.subprocess, 'Popen', return_value=process),
+              patch.object(stream, 'write', side_effect=write)):
+            self.assertEqual(ci.run_cargo(platform='linux', stream=stream), 1)
+        process.kill.assert_not_called()
+        self.assertNotIn('CI Rust: alvos=', stream.getvalue())
