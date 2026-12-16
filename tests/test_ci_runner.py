@@ -1,5 +1,6 @@
 """Provas da descoberta e dos códigos de saída do runner CI."""
 from io import StringIO
+import importlib
 import os
 from pathlib import Path
 import tempfile
@@ -171,6 +172,70 @@ class CIRunnerTests(unittest.TestCase):
                     sys.modules.pop(bad, None)
         self.assertEqual(execute(unittest.TestSuite(), discovery_errors=('fixture',))[0], 1)
         self.assertEqual(execute(unittest.TestSuite())[0], 5)
+
+        # Colisão real de módulo: discover lança ImportError fora de
+        # loader.errors. Exercitar a entrada pública e o resumo efetivo.
+        name = 'test_biolab_discovery_shadow_fixture'
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            original = root / 'original'
+            target = root / 'tests'
+            original.mkdir()
+            target.mkdir()
+            marker = root / 'shadow-marker'
+            summary = root / 'summary.md'
+            source = ("import unittest\nfrom pathlib import Path\n"
+                      "class Fixture(unittest.TestCase):\n"
+                      "    def test_effect(self):\n"
+                      f"        Path({str(marker)!r}).touch()\n")
+            for folder in (original, target):
+                (folder / (name + '.py')).write_text(source, encoding='utf-8')
+            with patch.object(sys, 'path', [str(original), *sys.path]):
+                try:
+                    importlib.import_module(name)
+                    loader = unittest.TestLoader()
+                    with self.assertRaises(ImportError):
+                        loader.discover(str(target))
+                    self.assertEqual(loader.errors, [])
+                    stream = StringIO()
+                    with (patch.object(ci, 'ROOT', root),
+                          patch.object(ci.sys, 'stderr', stream),
+                          patch.dict(os.environ, {'GITHUB_STEP_SUMMARY': str(summary)})):
+                        self.assertEqual(ci.main(['unit']), 1)
+                    self.assertIn('CI: erros de descoberta: 1.', stream.getvalue())
+                    self.assertIn('ImportError', stream.getvalue())
+                    self.assertIn(name, stream.getvalue())
+                    self.assertIn('nenhuma suite utilizável', stream.getvalue())
+                    self.assertFalse(marker.exists())
+                    self.assertIn('| FAIL | 0 | 0 | 0 | 0 | 0 |',
+                                  summary.read_text(encoding='utf-8'))
+                    self.assertNotIn(name, summary.read_text(encoding='utf-8'))
+                finally:
+                    sys.modules.pop(name, None)
+
+        # Conservar os erros acumulados quando a descoberta aborta;
+        # não absorver interrupções nem exceções de programação arbitrárias.
+        for exception in (ImportError('fixture'), OSError('fixture'), ValueError('fixture')):
+            with (self.subTest(exception=type(exception).__name__),
+                  patch.object(ci.unittest, 'TestLoader') as mocked,
+                  patch.object(ci, 'run_suite', return_value=1) as run):
+                mocked.return_value.errors = ['erro anterior']
+                mocked.return_value.discover.side_effect = exception
+                self.assertEqual(ci.main(['unit']), 1)
+                suite = run.call_args.args[0]
+                self.assertEqual(suite.countTestCases(), 0)
+                errors = run.call_args.kwargs['discovery_errors']
+                self.assertEqual(len(errors), 2)
+                self.assertEqual(errors[0], 'erro anterior')
+                self.assertIn(type(exception).__name__, errors[1])
+        for exception in (KeyboardInterrupt(), SystemExit(7), RuntimeError('fixture')):
+            with (self.subTest(exception=type(exception).__name__),
+                  patch.object(ci.unittest, 'TestLoader') as mocked,
+                  patch.object(ci, 'run_suite') as run):
+                mocked.return_value.discover.side_effect = exception
+                with self.assertRaises(type(exception)):
+                    ci.main(['unit'])
+                run.assert_not_called()
 
     def test_duplicate_discovery_rejected_before_execution(self):
         cls = fixture()

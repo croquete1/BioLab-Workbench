@@ -5,6 +5,7 @@ import os
 from pathlib import Path
 import sys
 import time
+import traceback
 import unittest
 
 from .ci_python_baseline import REQUIRED_TESTS
@@ -215,8 +216,11 @@ def run_suite(suite, *, allowed_skips, stream, minimum=1, summary=None,
         for error in discovery_errors:
             print(error, file=stream)
     if discovered == 0:
+        if discovery_errors:
+            print('CI: nenhuma suite utilizável após falha de descoberta.', file=stream)
+            return done(1)
         print('CI: nenhum teste descoberto.', file=stream)
-        return done(1 if discovery_errors else 5)
+        return done(5)
     if len(expected) != discovered or any(n != 1 for n in expected.values()):
         print('CI: identidades descobertas repetidas ou inconsistentes.', file=stream)
         return done(1)
@@ -279,7 +283,16 @@ def main(argv=None):
     if sys.platform not in PLATFORM_SKIPS:
         parser.error('O runner CI suporta apenas Windows/Linux.')
     loader = unittest.TestLoader()
-    suite = loader.discover(str(ROOT / 'tests'), pattern=PATTERNS[args.suite])
+    try:
+        suite = loader.discover(str(ROOT / 'tests'), pattern=PATTERNS[args.suite])
+    except (ImportError, OSError, ValueError):
+        # A descoberta também pode abortar sem devolver uma suite, por
+        # exemplo quando um módulo homónimo foi importado de outro local.
+        # Não executar uma descoberta parcial nem confundir com suite vazia.
+        suite = unittest.TestSuite()
+        discovery_errors = (*loader.errors, traceback.format_exc())
+    else:
+        discovery_errors = tuple(loader.errors)
     allowed = PLATFORM_SKIPS[sys.platform] if args.suite == 'unit' else {}
     summary = os.environ.get('GITHUB_STEP_SUMMARY')
     return run_suite(suite, allowed_skips=allowed, stream=sys.stderr,
@@ -287,7 +300,7 @@ def main(argv=None):
                      summary=Path(summary) if summary else None,
                      module_minimums=MIN_MODULE_TESTS[args.suite],
                      required_ids=REQUIRED_TESTS[args.suite],
-                     discovery_errors=tuple(loader.errors))
+                     discovery_errors=discovery_errors)
 
 
 if __name__ == '__main__':
