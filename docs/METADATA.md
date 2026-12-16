@@ -318,3 +318,16 @@ A conferência física mantém todos os predicados existentes, incluindo ordem, 
 Primeira medição, HEAD `654396cd9daef63c8099f323f966107635951ea5`, CI [49693077574](https://github.com/croquete1/BioLab-Workbench/actions/runs/49693077574) 8/8 PASS, seis ambientes, nove amostras: mediana 16,4–26,4% menor em 1 referência por manifesto, 1,7–4,8% menor em 32; em 256, variação de -2,4% a +6,4% (regressão em cinco ambientes). Pico rastreado reduzido nos três tamanhos; no pacote de 316 262 bytes, de aproximadamente 1,332 MB para 1,214 MB (~8,8%). A versão inicial não foi integrada. A segunda versão elimina a comparação de `memoryview` com os bytes do HTML, que percorre o conteúdo com custo adicional: mantém os limites validados ligados ao buffer imutável e compara via `bytes.startswith` com posição inicial/final e comprimento exato obrigatório, sem copiar o HTML recebido. Materializa apenas os bytes do JSON necessários ao descodificador. Testes de prefixos, comprimento excedente, diferenças no primeiro/meio/último byte, fronteira do membro e ausência de vistas desnecessárias. A integridade e comparação exata mantêm-se; resultados temporais da segunda versão ainda por confirmar.
 
 Opcionalmente, `a2_compare --include-vram-distribution` acrescenta a comparação de multiplicidades de VRAM conhecida do inventário geral quando ambas as exportações contêm a projeção estruturada. Não interpreta o texto legado nem confunde essa distribuição com a consulta NVIDIA. Ausência de projeção continua a impedir a comparação; ausência de enumeração não equivale a zero. Os formatos anteriores não mudam quando a opção é omitida.
+
+## Conferência autónoma de metadados nativos
+
+```text
+python -m scripts.metadata_verify references referencias.json
+python -m scripts.metadata_verify comparison comparacao.json
+python -m scripts.metadata_verify pair descricao-conjunta.json
+python -m scripts.metadata_verify adapter descritor.json
+python -m scripts.metadata_verify exchange-summary mensagens.json
+python -m scripts.metadata_verify a1-fixture demonstracao.zip
+```
+
+Os cinco primeiros tipos correspondem às saídas guardadas da CLI Rust. A opção pair verifica o contrato fechado e a coincidência exata de identidades e digests do manifesto atual (independente da ordem original), reutilizando a mesma função que o produtor e verificador A2. Limites de 128/256/384 KiB para referências/comparação/par, 4 KiB para descritor e agregado de mensagens; não infere tipos. Aceita JSON estruturalmente válido sem exigir a ordem de chaves da CLI. O tipo a1-fixture verifica primeiro todos os cabeçalhos, CRC e SHA256SUMS do ZIP, até 1 MiB, e confronta os três membros com a demonstração, instruções e licença do checkout corrente. Um ZIP com membros alterados e checksums recalculados pode passar a conferência física mas falha a correspondência exata. Pacotes de outras revisões podem diferir legitimamente; não é uma verificação de assinatura nem substitui o verificador físico. Não abre HTML no browser, extrai membros, executa produtores ou segue caminhos contidos nos documentos. Código 0 para contrato coerente, 2 para dados inválidos, 1 para leitura/escrita falhada; mensagens não republicam conteúdos. Testes com união máxima de 512, mutações e saídas reais Rust no CI existente. F02.1/F06.3 abertas.

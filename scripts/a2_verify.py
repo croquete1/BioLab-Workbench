@@ -17,7 +17,7 @@ if __package__:
     from .metadata_package import INSTRUCTIONS
     from .package_format import MAX_PACKAGE_BYTES
     from .package_verify import verified_package
-    from .panel_contract import require, validate_adapter, validate_comparison, validate_references
+    from .panel_contract import require, validate_adapter, validate_manifest_pair
     from .queue_aggregate_contract import validate_queue_summary, validate_queue_comparison
 else:
     from cli_exit import exit_cli, report_error, write_output
@@ -29,7 +29,7 @@ else:
     from metadata_package import INSTRUCTIONS
     from package_format import MAX_PACKAGE_BYTES
     from package_verify import verified_package
-    from panel_contract import require, validate_adapter, validate_comparison, validate_references
+    from panel_contract import require, validate_adapter, validate_manifest_pair
     from queue_aggregate_contract import validate_queue_summary, validate_queue_comparison
 
 BASE_FIELDS = {'schema_version', 'references', 'comparison', 'inventory_summary',
@@ -50,13 +50,7 @@ def validate_model(data):
     require(type(data) is dict)
     require(BASE_FIELDS <= data.keys() <= BASE_FIELDS | OPTIONAL)
     version_and_flags(data, ('content_verified', 'review_verified', 'compute_capabilities_verified'))
-    validate_references(data['references'])
-    validate_comparison(data['comparison'])
-    declared = {entry['identifier']: entry['sha256']
-                for entry in data['references']['references']}
-    current = {entry['identifier']: entry['current_sha256']
-               for entry in data['comparison']['entries'] if entry['current_sha256'] is not None}
-    require(declared == current)
+    validate_manifest_pair(data['references'], data['comparison'])
     # A projeção textual não contém o inventário bruto. Não a interpretar
     # como evidência de hardware nem alegar que foi gerada a partir dele.
     require(type(data['inventory_summary']) is str and bool(data['inventory_summary']))

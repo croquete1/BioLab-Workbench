@@ -12,7 +12,7 @@ if __package__:
     from .nvidia_summary import NVIDIA_MAX_INPUT, decode_projection, validate_summary as validate_nvidia_summary
     from .metadata_html import render_report
     from .metadata_package import build_package
-    from .panel_contract import validate_adapter, validate_comparison, validate_references
+    from .panel_contract import validate_adapter, validate_manifest_pair
     from .queue_summary import MAX_QUEUE_INPUT, decode_snapshot, summarize_queue
     from .queue_compare import compare_snapshots
 else:
@@ -24,7 +24,7 @@ else:
     from nvidia_summary import NVIDIA_MAX_INPUT, decode_projection, validate_summary as validate_nvidia_summary
     from metadata_html import render_report
     from metadata_package import build_package
-    from panel_contract import validate_adapter, validate_comparison, validate_references
+    from panel_contract import validate_adapter, validate_manifest_pair
     from queue_summary import MAX_QUEUE_INPUT, decode_snapshot, summarize_queue
     from queue_compare import compare_snapshots
 
@@ -46,16 +46,7 @@ def build_report(data, *, inventory_kind='inventory', adapter=NO_ADAPTER, queue=
             or type(data['schema_version']) is not int or data['schema_version'] != 1):
         raise ValueError('Contrato de relatório não suportado.')
     references, comparison = data['references'], data['comparison']
-    validate_references(references)
-    validate_comparison(comparison)
-    # A descrição conserva a ordem original; a comparação usa ordem canónica.
-    # Comparar identidades e digests, não a posição nem apenas a contagem.
-    declared = {entry['identifier']: entry['sha256']
-                for entry in references['references']}
-    current = {entry['identifier']: entry['current_sha256']
-               for entry in comparison['entries'] if entry['current_sha256'] is not None}
-    if declared != current:
-        raise ValueError('Descrição não coincide com o manifesto atual.')
+    validate_manifest_pair(references, comparison)
     # O operador escolhe a representação de entrada; nunca inferir pelo JSON.
     # Ambas as opções produzem o mesmo texto a partir da projeção validada.
     if type(structured_inventory) is not bool:
