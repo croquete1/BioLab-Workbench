@@ -2,7 +2,14 @@
 
 2026-12-09 — BioLab Workbench.
 
-## Atualização de continuidade — 2026-12-16
+## Atualização de continuidade — 2026-12-16 (lote #367)
+
+- #218 e #362 integrados; P0 #361 encerrada após CI pós-merge [49898860451](https://github.com/croquete1/BioLab-Workbench/actions/runs/49898860451) 8/8, sem nova ocorrência nos testes observados. Causa exata das ocorrências anteriores não demonstrada.
+- #360 integrado em `22c6932fcf94930e0780950cac3baff71c92c7ad`; [CI pós-merge 49899971932](https://github.com/croquete1/BioLab-Workbench/actions/runs/49899971932) 8/8, 686 identidades obrigatórias em 60 módulos. #359 encerrada.
+- #364 integrado em `2e9bb94683b16995cdde9d94794145d31e4abb5e`; [CI pré-merge 49900038509](https://github.com/croquete1/BioLab-Workbench/actions/runs/49900038509) 8/8, 689 registados; pós-merge 49913900526 ainda a confirmar nesta edição. #366 candidato a 690 identidades (CI anterior 49900664040 8/8, novo SHA obrigatório).
+- #367 acrescenta prova de compilação offline do pacote de fonte próprio do HEAD, em diretório extraído sem Git, target separado e cache preparada. Comparar saídas Rust e Python de metadados sintéticos com checkout, conferir lockfile e artefactos intactos. Prova candidata em Windows/Linux, Python 3.13/3.15, Rust 1.100.1; não executa pacotes externos, não certifica instalação de release em máquina limpa, autenticidade ou ciência. F12.2 aberta. #318 permanece administrativo; critérios 3/47 e fases 1/14.
+
+## Atualização de continuidade — 2026-12-16 (histórico)
 
 - Main de base `8031e14c38bcaefeb31e1d9fc3c302e9b35d4cfe` (#348): CI pré-merge [49866232417](https://github.com/croquete1/BioLab-Workbench/actions/runs/49866232417) 8/8; pós-merge [49867004496](https://github.com/croquete1/BioLab-Workbench/actions/runs/49867004496) ainda por confirmar no momento desta edição.
 - #346 integrado em `78fcf121f3d6177f87f040b1ea5e8969caaa60da`; [CI pós-merge 49865619138](https://github.com/croquete1/BioLab-Workbench/actions/runs/49865619138) 8/8 PASS. #345 encerrada com evidência. #348 estende a conferência para 20 tipos e diagnósticos v1–v4, sem execução.
