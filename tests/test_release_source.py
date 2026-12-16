@@ -10,7 +10,7 @@ import tempfile
 import unittest
 from zipfile import ZIP_STORED, ZipFile
 
-from scripts import release_source
+from scripts import release_source, release_verify
 
 ROOT = Path(__file__).resolve().parents[1]
 LOCK = (ROOT / 'Cargo.lock').read_text(encoding='utf-8')
@@ -307,6 +307,139 @@ class FixtureRepositoryTests(unittest.TestCase):
         no_git = subprocess.run([sys.executable, str(script)], cwd=self.repo,
                                 capture_output=True, timeout=120, env=environment)
         self.assertEqual(no_git.returncode, 1)
+
+
+    def test_verify_source_package_offline_and_cli(self):
+        artifacts = release_source.build_release('HEAD', self.repo)
+        directory = Path(self.directory.name) / 'private-package'
+        release_source.write_release(artifacts, directory)
+        before = {path.name: path.read_bytes() for path in directory.iterdir()}
+        self.assertEqual(release_verify.verify_directory(directory, FIXTURE_COMMIT),
+                         FIXTURE_COMMIT)
+        self.assertEqual(release_verify.verify_directory(directory), FIXTURE_COMMIT)
+        for expected in ('a' * 40, 'HEAD', True):
+            with self.assertRaises(ValueError):
+                release_verify.verify_directory(directory, expected)
+        environment = dict(os.environ, PYTHONPATH=str(ROOT))
+        result = subprocess.run(
+            [sys.executable, '-m', 'scripts.release_verify', str(directory),
+             '--commit', FIXTURE_COMMIT], cwd=self.directory.name, env=environment,
+            capture_output=True, timeout=30)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn('não verificadas'.encode(), result.stdout)
+        self.assertNotIn(b'private-package', result.stdout + result.stderr)
+        self.assertEqual({path.name: path.read_bytes() for path in directory.iterdir()},
+                         before)
+        result = subprocess.run(
+            [sys.executable, '-m', 'scripts.release_verify', str(directory),
+             '--commit', 'a' * 40], cwd=self.directory.name, env=environment,
+            capture_output=True, timeout=30)
+        self.assertEqual(result.returncode, 2)
+        self.assertEqual(result.stdout, b'')
+        self.assertNotIn(b'private-package', result.stderr)
+
+    def test_verify_source_package_rejects_rehashed_mutations(self):
+        artifacts = release_source.build_release('HEAD', self.repo)
+        directory = Path(self.directory.name) / 'verify-mutations'
+        release_source.write_release(artifacts, directory)
+        archive_name = next(name for name in artifacts if name.endswith('.zip'))
+        sbom_name = next(name for name in artifacts if name.endswith('.json'))
+        prefix = archive_name.removesuffix('-fonte.zip')
+
+        def publish(archive, sbom):
+            data = {archive_name: archive, sbom_name: sbom}
+            for name, payload in data.items():
+                (directory / name).write_bytes(payload)
+            (directory / 'SHA256SUMS').write_bytes(''.join(
+                f'{sha256(payload).hexdigest()}  {name}\n'
+                for name, payload in sorted(data.items())).encode('ascii'))
+
+        original = artifacts[archive_name]
+        sbom = artifacts[sbom_name]
+        # Uma adulteração seguida de recálculo de hashes não valida o SBOM,
+        # o marcador, o manifesto de dependências ou o formato ZIP.
+        entries = [(path, '100755' if path == FIXTURE_EXECUTABLE else '100644', '')
+                   for path in sorted(FIXTURE_FILES)]
+        for changed in (
+                {'Cargo.toml': FIXTURE_FILES['Cargo.toml'].replace(
+                    b'winapi-util = "=0.1.11"', b'winapi-util = "=0.1.10"')},
+                {'Cargo.lock': b'version = 3\n'}):
+            blobs = [changed.get(path, FIXTURE_FILES[path]) for path, _, _ in entries]
+            bad = release_source.build_zip(prefix, entries, blobs, FIXTURE_COMMIT)
+            publish(bad, sbom)
+            with self.assertRaises(ValueError):
+                release_verify.verify_directory(directory)
+        bad_marker = release_source.build_zip(
+            prefix, entries, [FIXTURE_FILES[path] for path, _, _ in entries], 'a' * 40)
+        publish(bad_marker, sbom)
+        with self.assertRaises(ValueError):
+            release_verify.verify_directory(directory)
+        for bad_zip, bad_sbom in ((original + b'x', sbom),
+                                  (original, sbom + b' '),
+                                  (original, b'{}')):
+            publish(bad_zip, bad_sbom)
+            with self.assertRaises(ValueError):
+                release_verify.verify_directory(directory)
+        # ZIP sintaticamente legível com caminhos fora do contrato.
+        for path in ('../outside.txt', 'CON.txt', 'cargo.TOML',
+                     'a/' * release_verify.MAX_PATH_COMPONENTS + 'x',
+                     'a' * (release_verify.MAX_MEMBER_PATH + 1)):
+            bad_entries = entries + [(path, '100644', '')]
+            bad = release_source.build_zip(prefix, bad_entries,
+                [FIXTURE_FILES[name] for name, _, _ in entries] + [b'x'], FIXTURE_COMMIT)
+            publish(bad, sbom)
+            with self.assertRaises(ValueError):
+                release_verify.verify_directory(directory)
+        # A contagem EOCD falsa não pode induzir ZipFile a alocar entradas
+        # adicionais. Recalcular hashes para alcançar o preflight estrutural.
+        from unittest.mock import patch
+        bad_count = bytearray(original)
+        declared = int.from_bytes(bad_count[-12:-10], 'little') - 1
+        bad_count[-14:-12] = declared.to_bytes(2, 'little')
+        bad_count[-12:-10] = declared.to_bytes(2, 'little')
+        publish(bytes(bad_count), sbom)
+        with patch.object(release_verify, 'ZipFile') as opened:
+            with self.assertRaises(ValueError):
+                release_verify.verify_directory(directory)
+            opened.assert_not_called()
+        publish(original, sbom)
+        self.assertEqual(release_verify.verify_directory(directory), FIXTURE_COMMIT)
+
+    def test_verify_source_package_closed_members_and_limits(self):
+        from unittest.mock import patch
+        artifacts = release_source.build_release('HEAD', self.repo)
+        directory = Path(self.directory.name) / 'verify-limits'
+        release_source.write_release(artifacts, directory)
+        sums = directory / 'SHA256SUMS'
+        archive_name = next(name for name in artifacts if name.endswith('.zip'))
+        for data in (b'', artifacts['SHA256SUMS'] + b'\n',
+                     artifacts['SHA256SUMS'].replace(b'  biolab', b'  ../biolab', 1),
+                     artifacts['SHA256SUMS'].replace(b'\n', b'\r\n')):
+            sums.write_bytes(data)
+            with self.assertRaises(ValueError):
+                release_verify.verify_directory(directory)
+        sums.write_bytes(artifacts['SHA256SUMS'])
+        extra = directory / 'extra'
+        extra.write_bytes(b'')
+        with self.assertRaises(ValueError):
+            release_verify.verify_directory(directory)
+        extra.unlink()
+        for field, limit in (('MAX_SUMS', len(artifacts['SHA256SUMS']) - 1),
+                             ('MAX_ARCHIVE', len(artifacts[archive_name]) - 1),
+                             ('MAX_SBOM', 1)):
+            with patch.object(release_verify, field, limit), self.assertRaises(ValueError):
+                release_verify.verify_directory(directory)
+        with patch.object(release_verify, 'MAX_ARCHIVE', len(artifacts[archive_name])):
+            self.assertEqual(release_verify.verify_directory(directory), FIXTURE_COMMIT)
+        (directory / archive_name).write_bytes(artifacts[archive_name] + b'x')
+        with self.assertRaises(ValueError):
+            release_verify.verify_directory(directory)
+        (directory / archive_name).write_bytes(artifacts[archive_name])
+        with patch.object(release_source, 'run_git', side_effect=AssertionError('Git proibido')):
+            self.assertEqual(release_verify.verify_directory(directory), FIXTURE_COMMIT)
+        (directory / archive_name).unlink()
+        with self.assertRaises(ValueError):
+            release_verify.verify_directory(directory)
 
 
 class WriteReleaseTests(unittest.TestCase):
