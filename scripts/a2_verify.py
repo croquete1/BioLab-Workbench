@@ -12,7 +12,7 @@ from zipfile import ZipFile
 if __package__:
     from .cli_exit import exit_cli, report_error, write_output
     from .exchange_summary import validate_summary as validate_exchange
-    from .hardware_summary import reject_constant, unique_object
+    from .hardware_summary import reject_constant, unique_object, render_summary, validate_summary
     from .local_input import read_regular_file
     from .nvidia_summary import validate_summary as validate_nvidia_summary
     from .metadata_html import render_report
@@ -24,7 +24,7 @@ if __package__:
 else:
     from cli_exit import exit_cli, report_error, write_output
     from exchange_summary import validate_summary as validate_exchange
-    from hardware_summary import reject_constant, unique_object
+    from hardware_summary import reject_constant, unique_object, render_summary, validate_summary
     from local_input import read_regular_file
     from nvidia_summary import validate_summary as validate_nvidia_summary
     from metadata_html import render_report
@@ -36,7 +36,8 @@ else:
 
 BASE_FIELDS = {'schema_version', 'references', 'comparison', 'inventory_summary',
                'content_verified', 'review_verified', 'compute_capabilities_verified'}
-OPTIONAL = {'adapter', 'queue_summary', 'queue_comparison', 'exchange_summary', 'nvidia_summary'}
+OPTIONAL = {'adapter', 'queue_summary', 'queue_comparison', 'exchange_summary', 'nvidia_summary',
+            'inventory_details'}
 SUMMARY_FLAGS = ('snapshot_verified', 'execution_authorized', 'review_verified')
 SUMMARY_FIELDS = {'schema_version', 'job_count', 'counts', 'total_attempts',
                   'exhausted_queued', 'exhausted_interrupted', 'fifo_head_exhausted',
@@ -135,6 +136,9 @@ def validate_model(data):
     # A projeção textual não contém o inventário bruto. Não a interpretar
     # como evidência de hardware nem alegar que foi gerada a partir dele.
     require(type(data['inventory_summary']) is str and bool(data['inventory_summary']))
+    if 'inventory_details' in data:
+        projection = validate_summary(data['inventory_details'])
+        require(data['inventory_summary'] == render_summary(projection))
     if 'adapter' in data:
         validate_adapter(data['adapter'])
     if 'exchange_summary' in data:

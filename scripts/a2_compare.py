@@ -4,11 +4,13 @@ import json
 from pathlib import Path
 
 if __package__:
+    from . import hardware_compare
     from .a2_verify import verify_json, verified_zip_model, MAX_PACKAGE_BYTES
     from .cli_exit import exit_cli, report_error, write_output
     from .local_input import read_regular_file
     from .queue_summary import STATES
 else:
+    import hardware_compare
     from a2_verify import verify_json, verified_zip_model, MAX_PACKAGE_BYTES
     from cli_exit import exit_cli, report_error, write_output
     from local_input import read_regular_file
@@ -92,6 +94,14 @@ def compare_verified(previous, current):
         'embedded_manifest_comparison_state': section_state(previous['comparison'], current['comparison']),
         'sections': {},
     }
+    left, right = previous.get('inventory_details'), current.get('inventory_details')
+    if left is not None or right is not None:
+        details = {'state': section_state(left, right), 'fields': None}
+        if left is not None and right is not None:
+            details['fields'] = hardware_compare.build_comparison(
+                {'schema_version': 1, 'previous': left, 'current': right},
+                input_kind='summary')
+        result['inventory_details_comparison'] = details
     for key in OPTIONAL:
         old, new = previous.get(key), current.get(key)
         section = {'state': section_state(old, new)}
@@ -160,6 +170,13 @@ def render_text(report):
              'omitidas {removed}, alteradas {changed}, inalteradas {unchanged}.'.format(**manifest),
              'Texto do inventário: ' + LABELS[report['inventory_text_state']],
              'Comparação de manifestos incorporada: ' + LABELS[report['embedded_manifest_comparison_state']]]
+    if 'inventory_details_comparison' in report:
+        details = report['inventory_details_comparison']
+        lines.append('Inventário estruturado: ' + LABELS[details['state']])
+        if details['fields'] is not None:
+            lines.extend(hardware_compare.render_text(details['fields']).rstrip().splitlines())
+        else:
+            lines.append('  Comparação de campos indisponível: falta uma projeção estruturada.')
     for key in OPTIONAL:
         section = report['sections'][key]
         lines.append(SECTION_LABELS[key] + ': ' + LABELS[section['state']])
