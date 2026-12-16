@@ -9,6 +9,7 @@ from scripts import run_ci_rust as ci
 
 def fixture(platform='linux', *, grow=False):
     floors = ci.MIN_PASSED | (ci.WINDOWS_FLOORS if platform == 'win32' else {})
+    required = ci.required_successes(platform)
     lines = []
     for target, floor in floors.items():
         skips = ci.IGNORED.get(target, {})
@@ -18,11 +19,12 @@ def fixture(platform='linux', *, grow=False):
         passed = floor + int(grow and target == 'src/lib.rs')
         total = passed + len(skips)
         lines.extend([header, f'running {total} tests'])
+        names = sorted(required[target])
+        if grow and target == 'src/lib.rs':
+            names.append('new_test_fixture')
+        lines.extend(f'test {name} ... ok' for name in names)
         for name, reason in skips.items():
             lines.append(f'test {name} ... ignored, {reason}')
-        if target == 'tests/queue.rs':
-            lines.extend(['running 1 test', 'running 1 test', 'test relative_queue_child ... ok',
-                          f'test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; {total - 1} filtered out; finished in 0.01s'])
         lines.append(f'test result: ok. {passed} passed; 0 failed; {len(skips)} ignored; 0 measured; 0 filtered out; finished in 0.01s')
     return '\n'.join(lines) + '\n'
 
@@ -39,7 +41,9 @@ class RustCITests(unittest.TestCase):
 
     def test_missing_or_reduced_target_cannot_be_compensated(self):
         data = fixture(grow=True)
-        reduced = data.replace('running 14 tests', 'running 13 tests').replace('14 passed;', '13 passed;')
+        name = sorted(ci.required_successes('linux')['src/main.rs'])[0]
+        reduced = data.replace(f'test {name} ... ok\n', '').replace(
+            'running 14 tests', 'running 13 tests').replace('14 passed;', '13 passed;')
         with self.assertRaisesRegex(ValueError, 'piso'):
             ci.verify_output(reduced, 'linux')
         start = data.index('Running tests/adapter_cli.rs')
@@ -55,12 +59,13 @@ class RustCITests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 ci.verify_output(altered, 'linux')
 
-    def test_reject_filtered_or_incomplete_subprocess_proofs(self):
+    def test_reject_filtered_or_interleaved_subprocess_reports(self):
         data = fixture()
-        for altered in (data.replace('37 filtered out;', '36 filtered out;'),
-                        data.replace('running 1 test\nrunning 1 test', 'running 1 test'),
-                        data.replace('0 filtered out;', '1 filtered out;', 1),
-                        data.replace('test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 37 filtered out; finished in 0.01s\n', '')):
+        for altered in (data.replace('0 filtered out;', '1 filtered out;', 1),
+                        data.replace('running 38 tests', 'running 38 tests\nrunning 1 test'),
+                        data.replace('34 passed;', '34 passed; 1 filtered out;'),
+                        data.replace('test result: ok. 34 passed;',
+                                     'test result: oktest second_open_is_refused ... . 1 passed;')):
             with self.assertRaises(ValueError):
                 ci.verify_output(altered, 'linux')
 
@@ -89,3 +94,39 @@ class RustCITests(unittest.TestCase):
         with patch.object(ci.subprocess, 'run') as run:
             self.assertEqual(ci.run_cargo(platform='darwin', stream=StringIO()), 1)
             run.assert_not_called()
+
+    def test_success_identity_baselines_and_platform_differences(self):
+        for platform, expected in (('linux', 196), ('win32', 193)):
+            required = ci.required_successes(platform)
+            self.assertEqual(set(required), set(ci.MIN_PASSED))
+            self.assertEqual(sum(map(len, required.values())), expected)
+            floors = ci.MIN_PASSED | (ci.WINDOWS_FLOORS if platform == 'win32' else {})
+            self.assertEqual({target: len(names) for target, names in required.items()}, floors)
+        self.assertNotEqual(ci.required_successes('linux')['src/lib.rs'],
+                            ci.required_successes('win32')['src/lib.rs'])
+
+    def test_missing_duplicate_or_replaced_success(self):
+        data = fixture()
+        first, second = sorted(ci.required_successes('linux')['src/lib.rs'])[:2]
+        for altered in (data.replace(f'test {first} ... ok\n', '', 1),
+                        data.replace(f'test {first} ... ok', f'test {second} ... ok', 1),
+                        data.replace(f'test {first} ... ok', 'test replacement ... ok', 1)):
+            with self.assertRaises(ValueError):
+                ci.verify_output(altered, 'linux')
+
+    def test_child_success_must_not_appear_in_outer_report(self):
+        data = fixture()
+        for name in ('relative_queue_child', 'wrong_child', 'abrupt_queue_child'):
+            altered = data.replace('running 38 tests',
+                                   f'running 38 tests\ntest {name} ... ok')
+            with self.assertRaises(ValueError):
+                ci.verify_output(altered, 'linux')
+
+    def test_unexpected_terminal_and_conflicting_ignore(self):
+        data = fixture()
+        name = sorted(ci.required_successes('linux')['tests/queue.rs'])[0]
+        for altered in (data.replace(f'test {name} ... ok', f'test {name} ... FAILED'),
+                        data.replace(f'test {name} ... ok', 'test abrupt_queue_child ... ok'),
+                        data + 'test stray ... ok\n'):
+            with self.assertRaises(ValueError):
+                ci.verify_output(altered, 'linux')
