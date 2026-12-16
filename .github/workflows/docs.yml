@@ -17,7 +17,8 @@ jobs:
       matrix:
         os: [ubuntu-latest, windows-latest]
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 5
+    # Incluir instalação e checkout lentos sem cancelar testes válidos.
+    timeout-minutes: 10
     env:
       PYTHONUTF8: '1'
       # Bytecode local ao runner descartável; sem cache entre jobs ou execuções.
@@ -51,7 +52,8 @@ jobs:
         os: [ubuntu-latest, windows-latest]
         python: ['3.14.11', '3.15.3']
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 5
+    # Incluir instalação e checkout lentos sem cancelar testes válidos.
+    timeout-minutes: 10
     env:
       PYTHONUTF8: '1'
       # Bytecode local ao runner descartável; sem cache entre jobs ou execuções.
