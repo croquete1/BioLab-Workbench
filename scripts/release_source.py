@@ -33,6 +33,14 @@ MODES = {'100644': 0o100644, '100755': 0o100755}
 PATH_PATTERN = re.compile(r'[A-Za-z0-9_.-]+(?:/[A-Za-z0-9_.-]+)*')
 MAX_FILES = 4096
 MAX_TOTAL_BYTES = 64 * 1024 * 1024
+# Contrato comum ao produtor e ao verificador offline.
+MAX_ARCHIVE = 128 * 1024 * 1024
+MAX_SBOM = 64 * 1024
+MAX_SUMS = 1024
+MAX_MEMBER_PATH = 1024
+MAX_PATH_COMPONENTS = 32
+MAX_COMPONENT_LENGTH = 255
+VERSION_PATTERN = r'(?:0|[1-9][0-9]{0,9})\.(?:0|[1-9][0-9]{0,9})\.(?:0|[1-9][0-9]{0,9})'
 COMMIT_FILE = 'BIOLAB-COMMIT.txt'
 
 # Licenças declaradas das dependências fixadas no Cargo.lock, como registadas
@@ -172,8 +180,10 @@ def validate_entries(entries):
         if kind != 'blob' or mode not in MODES or size < 0:
             raise ValueError(f'entrada não suportada: {path!r} ({mode})')
         parts = path.split('/')
-        if (not PATH_PATTERN.fullmatch(path)
-                or any(part in ('.', '..') or part.endswith('.')
+        if (len(path) > MAX_MEMBER_PATH or len(parts) > MAX_PATH_COMPONENTS
+                or not PATH_PATTERN.fullmatch(path)
+                or any(len(part) > MAX_COMPONENT_LENGTH
+                       or part in ('.', '..') or part.endswith('.')
                        or WINDOWS_RESERVED.fullmatch(part) for part in parts)):
             raise ValueError(f'caminho não suportado: {path!r}')
         result.append((path, mode, object_id, size))
@@ -218,11 +228,14 @@ def read_blobs(object_ids, root=ROOT):
 
 def package_version(files):
     manifest = tomllib.loads(files['Cargo.toml'].decode('utf-8'))
-    version = manifest['package']['version']
-    if not re.fullmatch(r'[0-9]+\.[0-9]+\.[0-9]+', version):
+    package = manifest['package']
+    version = package['version']
+    if type(version) is not str or not re.fullmatch(VERSION_PATTERN, version):
         raise ValueError('versão do pacote inválida')
+    if package.get('name') != 'biolab-core' or package.get('license') != 'Apache-2.0':
+        raise ValueError('identidade ou licença do pacote diferente da revista')
     validate_manifest_dependencies(manifest)
-    return manifest['package']['name'], version, manifest['package']['license']
+    return package['name'], version, package['license']
 
 
 def validate_manifest_dependencies(manifest):
@@ -346,6 +359,9 @@ def build_release(revision='HEAD', root=ROOT):
     sums = ''.join(f'{sha256(data).hexdigest()}  {artifact}\n'
                    for artifact, data in sorted(artifacts.items()))
     artifacts['SHA256SUMS'] = sums.encode('ascii')
+    # Nunca publicar um conjunto acima dos limites do verificador.
+    if len(archive) > MAX_ARCHIVE or len(sbom) > MAX_SBOM or len(artifacts['SHA256SUMS']) > MAX_SUMS:
+        raise ValueError('artefacto de fonte demasiado extenso')
     return artifacts
 
 

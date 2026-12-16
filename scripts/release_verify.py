@@ -12,12 +12,12 @@ from . import release_source as source
 from .cli_exit import exit_cli, report_error, write_output
 from .local_input import read_regular_file
 
-MAX_ARCHIVE = 128 * 1024 * 1024
-MAX_SBOM = 64 * 1024
-MAX_SUMS = 1024
-MAX_MEMBER_PATH = 1024
-MAX_PATH_COMPONENTS = 32
-STEM = r'biolab-workbench-[0-9]+\.[0-9]+\.[0-9]+-[0-9a-f]{12}'
+MAX_ARCHIVE = source.MAX_ARCHIVE
+MAX_SBOM = source.MAX_SBOM
+MAX_SUMS = source.MAX_SUMS
+MAX_MEMBER_PATH = source.MAX_MEMBER_PATH
+MAX_PATH_COMPONENTS = source.MAX_PATH_COMPONENTS
+STEM = rf'biolab-workbench-{source.VERSION_PATTERN}-[0-9a-f]{{12}}'
 
 
 def require(condition):

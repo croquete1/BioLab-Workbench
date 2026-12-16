@@ -13,6 +13,8 @@ Três regressões do verificador de pacote (#364, 49900038509) e uma do
 contexto CI (#366, 49900664040) passaram nas seis configurações Python.
 Total: 690 IDs.
 Integração preservada nos dois SO, conforme #298 (49786865915).
+A prova de compilação própria #368 (49914932091) passou nos quatro
+percursos metadata, totalizando 16 identidades obrigatórias nessa suite.
 Alterações deliberadas da referência exigem revisão explícita.
 """
 
@@ -758,6 +760,7 @@ REQUIRED_TESTS = {
     'metadata': frozenset((
         'e2e_metadata.MetadataEndToEndTests.test_combined_producer_matches_existing_json_and_html',
         'e2e_metadata.MetadataEndToEndTests.test_native_documents_feed_standalone_verifier',
+        'e2e_metadata.MetadataEndToEndTests.test_own_source_package_builds_offline_and_matches_checkout',
         'e2e_metadata.MetadataEndToEndTests.test_pair_stdout_and_saved_inventory_feed_report_directly',
         'e2e_metadata.MetadataEndToEndTests.test_producer_failure_does_not_yield_a_report',
         'e2e_metadata.MetadataEndToEndTests.test_real_adapter_descriptor_feeds_report_without_verdict',
