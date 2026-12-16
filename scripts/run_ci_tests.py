@@ -16,8 +16,8 @@ PATTERNS = {
     'keyboard': 'e2e_keyboard.py',
     'metadata': 'e2e_metadata.py',
 }
-# Pisos observados no CI #286 (49777822813): seis ambientes unitários
-# com os mesmos 593 IDs, e provas de integração Windows/Linux.
+# Pisos unitários observados no CI #304 (49795218717): seis ambientes
+# com os mesmos 632 IDs; provas de integração Windows/Linux preservadas.
 # Crescimento livre; reduções ou movimentos deliberados exigem revisão.
 MIN_MODULE_TESTS = {
     'unit': {
@@ -35,9 +35,12 @@ MIN_MODULE_TESTS = {
         'test_benchmark_session': 5,
         'test_benchmark_suite': 9,
         'test_benchmark_telemetry_context': 5,
+        'test_benchmark_validation_paths': 5,
         'test_bounded_reader_views': 6,
         'test_browser_support': 6,
-        'test_ci_runner': 20,
+        'test_ci_runner': 28,
+        'test_ci_rust': 14,
+        'test_ci_rust_versions': 5,
         'test_cli_exit': 14,
         'test_cli_input': 8,
         'test_cli_output': 11,
@@ -62,9 +65,10 @@ MIN_MODULE_TESTS = {
         'test_nvidia_telemetry': 11,
         'test_package_verify': 12,
         'test_panel_contract': 6,
+        'test_panel_primitives': 4,
         'test_probe_capture': 12,
         'test_queue_compare': 9,
-        'test_queue_matching': 7,
+        'test_queue_matching': 10,
         'test_queue_summary': 10,
         'test_queue_verify': 6,
         'test_report_audit': 9,
@@ -170,14 +174,17 @@ def finish(code, *, stream, summary, suite_name, discovered, registered,
     if summary is not None:
         try:
             with summary.open('a', encoding='utf-8', newline='\n') as output:
-                output.write(f'### CI Python — {suite_name}\n\n'
+                payload = (f'### CI Python — {suite_name}\n\n'
                              '| Estado | Descobertos | Registados | Skips | '
                              'Skips não autorizados | Falhas esperadas | Tempo |\n'
                              '| --- | ---: | ---: | ---: | ---: | ---: | ---: |\n'
                              f'| {"PASS" if code == 0 else "FAIL"} | {discovered} | '
                              f'{registered} | {skipped} | {unexpected} | '
                              f'{expected_failures} | {time.monotonic() - started_at:.3f} s |\n\n')
-        except OSError:
+                if output.write(payload) != len(payload):
+                    raise OSError('Escrita incompleta do resumo.')
+                output.flush()
+        except (OSError, ValueError):
             print('CI: falha ao publicar resumo.', file=stream)
             return 1
     return code
@@ -223,6 +230,10 @@ def run_suite(suite, *, allowed_skips, stream, minimum=1, summary=None,
             for identifier in sorted(missing):
                 print(f'CI: identidade obrigatória ausente: {identifier}', file=stream)
             return done(1)
+        # Crescimento continua permitido; tornar a diferença auditável para
+        # a próxima revisão explícita, sem incorporar IDs automaticamente.
+        for identifier in sorted(expected.keys() - required_ids):
+            print(f'CI: identidade nova (não consta da referência): {identifier}', file=stream)
     result = unittest.TextTestRunner(
         stream=stream, verbosity=2, durations=20, resultclass=CoverageResult,
         warnings=None if sys.warnoptions else 'default').run(suite)
