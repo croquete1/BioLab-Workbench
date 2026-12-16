@@ -100,16 +100,21 @@ def validate(text, verify_evidence=None, *, require_summary=False):
 
 def git_evidence_verifier(root, main_ref='refs/remotes/origin/main'):
     # Não herdar variáveis que possam trocar o repositório, objetos, refs ou grafo.
-    # A configuração e os ficheiros do checkout continuam a exigir confiança local.
+    # GIT_NO_LAZY_FETCH só é reconhecida por Git >= 2.45. Impedir também
+    # todos os transportes, inclusive em clones promisor com Git mais antigo.
+    # Não consultar credenciais nem iniciar prompts. A configuração e os
+    # ficheiros do checkout continuam a exigir confiança local.
     env = {key: value for key, value in os.environ.items()
-           if not key.upper().startswith('GIT_')}
+           if not key.upper().startswith('GIT_')
+           and key.upper() not in ('SSH_ASKPASS', 'SSH_ASKPASS_REQUIRE')}
     env.update(GIT_GRAFT_FILE=os.devnull, GIT_NO_LAZY_FETCH='1',
-               GIT_TERMINAL_PROMPT='0')
+               GIT_ALLOW_PROTOCOL='', GIT_TERMINAL_PROMPT='0', GIT_ASKPASS='')
 
     def git(*args):
         try:
             return subprocess.run(
-                ['git', '--no-replace-objects', '-C', str(root), *args],
+                ['git', '--no-replace-objects', '-c', 'protocol.allow=never',
+                 '-c', 'credential.helper=', '-c', 'core.askPass=', '-C', str(root), *args],
                 capture_output=True, text=True, encoding='utf-8', timeout=15,
                 check=False, env=env,
             )
