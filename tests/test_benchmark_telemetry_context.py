@@ -142,6 +142,48 @@ class BenchmarkTelemetryContextTests(unittest.TestCase):
             self.assertEqual(result.returncode, 0, result.stderr)
             expected = attach(data, docs[3], docs[4])
             self.assertEqual(result.stdout, evidence.encode(expected))
+            # Conferir cada relatório integralmente, sem leitura antecipada
+            # do segundo nem segunda validação dos mesmos relatórios.
+            events = []
+            original_read = evidence.read_document
+            original_validate = telemetry.validate_report
+
+            def read(path, limit):
+                if path in paths[3:]:
+                    events.append(('read', path))
+                return original_read(path, limit)
+
+            def validate(document):
+                events.append(('validate', document['status']))
+                return original_validate(document)
+
+            with (patch.object(evidence, 'read_document', side_effect=read),
+                  patch.object(telemetry, 'validate_report', side_effect=validate)):
+                actual = evidence.assemble(*paths[:3], inventory_kind='summary',
+                                           telemetry_before=paths[3], telemetry_after=paths[4])
+            self.assertEqual(actual, expected)
+            self.assertEqual(events, [('read', paths[3]), ('validate', 'observed'),
+                                      ('read', paths[4]), ('validate', 'unsupported')])
+            paths[4].unlink()
+            # O primeiro documento tem JSON válido, mas contrato inválido.
+            # O erro de conteúdo (2) precede a ausência do segundo (1).
+            for invalid in ({}, dict(docs[3], received_records=True),
+                            dict(docs[3], energy_consumption_verified=True)):
+                paths[3].write_bytes(evidence.encode(invalid))
+                result_invalid = run(*args, '--telemetry-before', str(paths[3]),
+                                     '--telemetry-after', str(paths[4]))
+                self.assertEqual(result_invalid.returncode, 2, result_invalid.stderr)
+                self.assertEqual(result_invalid.stdout, b'')
+            paths[3].write_bytes(evidence.encode(docs[3]))
+            missing = run(*args, '--telemetry-before', str(paths[3]),
+                          '--telemetry-after', str(paths[4]))
+            self.assertEqual(missing.returncode, 1, missing.stderr)
+            self.assertEqual(missing.stdout, b'')
+            paths[4].write_bytes(b'{}')
+            invalid_after = run(*args, '--telemetry-before', str(paths[3]),
+                                '--telemetry-after', str(paths[4]))
+            self.assertEqual(invalid_after.returncode, 2, invalid_after.stderr)
+            self.assertEqual(invalid_after.stdout, b'')
             saved = root / 'session.json'
             saved.write_bytes(result.stdout)
             self.assertEqual(evidence.read_evidence(saved), expected)
