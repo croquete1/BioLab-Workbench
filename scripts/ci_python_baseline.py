@@ -1,8 +1,7 @@
-"""Identidades Python observadas no CI #304 (49795218717) e #306 (49795785279).
+"""Identidades Python observadas no CI pós-merge #310 (49809621862).
 
-632 identidades unitárias observadas nas seis configurações de #304;
-duas regressões de #306 também observadas nas seis configurações da candidata
-anterior. A união de 634 identidades exige prova no SHA reconciliado.
+640 identidades unitárias únicas e iguais nas seis configurações.
+Todas as 634 identidades anteriores preservadas, mais seis regressões.
 Integração preservada nos dois SO, conforme #298 (49786865915).
 Alterações deliberadas da referência exigem revisão explícita.
 """
@@ -67,12 +66,15 @@ REQUIRED_TESTS = {
         'test_benchmark_session.BenchmarkSessionTests.test_invalid_selection_before_any_capture',
         'test_benchmark_session.BenchmarkSessionTests.test_order_projection_and_optional_nvidia',
         'test_benchmark_session.BenchmarkSessionTests.test_real_v2_suite_with_fictitious_observations',
+        'test_benchmark_session.BenchmarkSessionTests.test_session_validates_matrix_once_before_second_observation',
         'test_benchmark_suite.BenchmarkSuiteTests.test_compare_cli_transport_and_invalid_data',
         'test_benchmark_suite.BenchmarkSuiteTests.test_compare_individual_measurements_and_environment',
         'test_benchmark_suite.BenchmarkSuiteTests.test_full_real_suite_cli_roundtrip',
         'test_benchmark_suite.BenchmarkSuiteTests.test_invalid_or_noncomparable_reports',
         'test_benchmark_suite.BenchmarkSuiteTests.test_matrix_stays_fixed_and_reader_drift_fails_before_measurement',
         'test_benchmark_suite.BenchmarkSuiteTests.test_metric_precision_and_workload_bounds',
+        'test_benchmark_suite.BenchmarkSuiteTests.test_production_rejects_bad_case_before_next_and_bad_environment',
+        'test_benchmark_suite.BenchmarkSuiteTests.test_production_validates_each_case_once_and_preserves_output',
         'test_benchmark_suite.BenchmarkSuiteTests.test_real_minimum_cases_match_contract',
         'test_benchmark_suite.BenchmarkSuiteTests.test_run_fixed_matrix_and_no_partial_result',
         'test_benchmark_suite.BenchmarkSuiteTests.test_v2_fixed_matrix_and_compatibility',
@@ -534,6 +536,7 @@ REQUIRED_TESTS = {
         'test_roadmap.GitEvidenceTests.test_non_commit_object_rejected',
         'test_roadmap.GitEvidenceTests.test_nonexistent_commit_rejected',
         'test_roadmap.GitEvidenceTests.test_parent_repository_discovery_rejected',
+        'test_roadmap.GitEvidenceTests.test_repeated_evidence_checks_only_cache_success_for_fixed_tip',
         'test_roadmap.GitEvidenceTests.test_replace_ref_cannot_authorize_unmerged_commit',
         'test_roadmap.GitEvidenceTests.test_unmerged_commit_rejected',
         'test_roadmap.RoadmapTests.test_closed_without_evidence_rejected',
@@ -557,6 +560,8 @@ REQUIRED_TESTS = {
         'test_roadmap.RoadmapTests.test_progress_with_synthetic_evidence',
         'test_roadmap.RoadmapTests.test_raw_html_block_rejected_before_evidence_verification',
         'test_roadmap.RoadmapTests.test_repository_structure',
+        'test_roadmap.RoadmapTests.test_summary_empty_and_multiple_closed_phases',
+        'test_roadmap.RoadmapTests.test_summary_requires_exact_counts_and_closed_phases',
         'test_roadmap.RoadmapTests.test_valid_document_verifies_all_evidence_in_order',
         'test_roadmap.RoadmapTests.test_wrong_phase_rejected',
         'test_storage_inventory.StorageInventoryTests.test_cli_storage_contract',
