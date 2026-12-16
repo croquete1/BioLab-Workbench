@@ -164,3 +164,12 @@ python -m scripts.report_audit --item inventory-projection inventario.json --ite
 ```
 
 A seleção explícita aceita três tipos adicionais (20 no total): `inventory-projection` valida os campos consumidos pelo resumo de inventário v6 (até 1 MiB); `nvidia-inventory` confere a consulta NVIDIA v1 guardada (64 KiB); `queue-snapshot` valida a descrição JSON v1 de `describe-queue` (3 MiB, até 10 000 registos). Coerência não significa que todos os campos do inventário tenham sido validados, que o hardware esteja disponível ou que uma tarefa esteja ativa. São reutilizados os validadores existentes, sem sondar hardware, ler uma fila viva ou executar produtores. O diagnóstico v4 é obrigatório se houver qualquer um destes tipos, ainda que o documento falhe. A presença de telemetria/nativos não altera essa regra; seleções sem tipos novos continuam a emitir v1, v2 ou v3. O painel aceita as quatro versões e não republica conteúdo, chaves ou identificadores. Mantêm-se o limite de 32 documentos, a privacidade e os códigos 0/1/2.
+
+### Conferir comparações de inventários guardadas
+
+```text
+python -m scripts.hardware_compare_verify comparacao.json
+python -m scripts.report_audit --item inventory-comparison comparacao.json --format html
+```
+
+A comparação JSON v1, com ou sem distribuição de VRAM, pode ser conferida sem reler os inventários. Limite de 128 KiB; campos fechados, estados derivados, regras de CPU/topologia/RAM/disco, contagens gráficas e conservação das multiplicidades por lado (até 512 categorias). Ausência de observação não equivale a zero. Não reconstrói dispositivos ou inventários, não autentica origem nem confirma cronologia ou capacidade. A CLI standalone devolve 0/1/2 para coerência/transporte/incoerência. O auditor oferece 21 tipos; v5 apenas quando `inventory-comparison` é selecionado, mesmo se falhar. V1–v4 e 32 documentos preservados. Sem sondagem ou execução.
