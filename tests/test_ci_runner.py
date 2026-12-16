@@ -1,5 +1,8 @@
 """Provas da descoberta e dos códigos de saída do runner CI."""
 from io import StringIO
+import os
+from pathlib import Path
+import tempfile
 import sys
 import unittest
 from unittest.mock import patch
@@ -20,9 +23,9 @@ def fixture(*, skip=False, fail=False):
     return Fixture
 
 
-def execute(suite, allowed=None):
+def execute(suite, allowed=None, **options):
     stream = StringIO()
-    code = ci.run_suite(suite, allowed_skips=allowed or {}, stream=stream)
+    code = ci.run_suite(suite, allowed_skips=allowed or {}, stream=stream, **options)
     return code, stream.getvalue()
 
 
@@ -91,6 +94,7 @@ class CIRunnerTests(unittest.TestCase):
             for name, pattern in ci.PATTERNS.items():
                 with (self.subTest(platform=platform, suite=name),
                       patch.object(ci.sys, 'platform', platform),
+                      patch.dict(os.environ, {'GITHUB_STEP_SUMMARY': ''}),
                       patch.object(ci.unittest, 'TestLoader') as loader,
                       patch.object(ci, 'run_suite', return_value=7) as run):
                     self.assertEqual(ci.main([name]), 7)
@@ -98,4 +102,82 @@ class CIRunnerTests(unittest.TestCase):
                         str(ci.ROOT / 'tests'), pattern=pattern)
                     run.assert_called_once_with(loader.return_value.discover.return_value,
                         allowed_skips=ci.PLATFORM_SKIPS[platform] if name == 'unit' else {},
-                        stream=sys.stderr)
+                        stream=sys.stderr, minimum=ci.MIN_TESTS[name],
+                        suite_name=name, summary=None)
+
+    def test_duplicate_discovery_rejected_before_execution(self):
+        cls = fixture()
+        suite = unittest.TestSuite([cls('test_ok'), cls('test_ok')])
+        code, output = execute(suite)
+        self.assertEqual(code, 1)
+        self.assertIn('identidades descobertas repetidas', output)
+        self.assertNotIn('Ran 2 tests', output)
+
+    def test_equal_counts_cannot_replace_a_discovered_test(self):
+        cls = fixture()
+
+        class ReplacedSuite(unittest.TestSuite):
+            def run(self, result, debug=False):
+                cls('test_ok').run(result)
+                cls('test_ok').run(result)
+                return result
+
+        suite = ReplacedSuite([cls('test_ok'), cls('test_optional')])
+        code, output = execute(suite)
+        self.assertEqual(code, 1)
+        self.assertIn('descobertos=2; registados=2', output)
+        self.assertIn('identidades iniciadas/concluídas diferem', output)
+
+    def test_start_without_stop_rejected(self):
+        cls = fixture()
+
+        class IncompleteSuite(unittest.TestSuite):
+            def run(self, result, debug=False):
+                result.startTest(cls('test_ok'))
+                result.addSuccess(cls('test_ok'))
+                return result
+
+        code, output = execute(IncompleteSuite([cls('test_ok')]))
+        self.assertEqual(code, 1)
+        self.assertIn('identidades iniciadas/concluídas diferem', output)
+
+    def test_coverage_floor_and_growth(self):
+        self.assertEqual(ci.MIN_TESTS,
+                         {'unit': 567, 'browser': 13, 'keyboard': 29, 'metadata': 15})
+        for minimum, expected in ((1, 0), (2, 0), (3, 1)):
+            with self.subTest(minimum=minimum):
+                suite = unittest.TestLoader().loadTestsFromTestCase(fixture())
+                code, output = execute(suite, minimum=minimum)
+                self.assertEqual(code, expected)
+                if expected:
+                    self.assertIn('cobertura abaixo do piso (3)', output)
+
+    def test_summary_append_and_failure(self):
+        with tempfile.TemporaryDirectory() as directory:
+            summary = Path(directory) / 'summary.md'
+            summary.write_text('anterior\n', encoding='utf-8')
+            suite = unittest.TestLoader().loadTestsFromTestCase(fixture())
+            self.assertEqual(execute(suite, summary=summary, suite_name='browser')[0], 0)
+            self.assertEqual(execute(unittest.TestSuite(), summary=summary,
+                                     suite_name='keyboard')[0], 5)
+            data = summary.read_text(encoding='utf-8')
+            self.assertTrue(data.startswith('anterior\n'))
+            self.assertIn('### CI Python — browser', data)
+            self.assertIn('| PASS | 2 | 2 | 0 | 0 | 0 |', data)
+            self.assertIn('### CI Python — keyboard', data)
+            self.assertIn('| FAIL | 0 | 0 | 0 | 0 | 0 |', data)
+            self.assertNotIn('test_ok', data)
+            suite = unittest.TestLoader().loadTestsFromTestCase(fixture())
+            code, output = execute(suite, summary=Path(directory))
+            self.assertEqual(code, 1)
+            self.assertIn('falha ao publicar resumo', output)
+
+    def test_main_uses_summary_path_only_when_provided(self):
+        with (patch.dict(os.environ, {'GITHUB_STEP_SUMMARY': 'summary.md'}),
+              patch.object(ci.sys, 'platform', 'linux'),
+              patch.object(ci.unittest, 'TestLoader'),
+              patch.object(ci, 'run_suite', return_value=0) as run):
+            self.assertEqual(ci.main(['metadata']), 0)
+            self.assertEqual(run.call_args.kwargs['summary'], Path('summary.md'))
+            self.assertEqual(run.call_args.kwargs['minimum'], 15)
+            self.assertEqual(run.call_args.kwargs['suite_name'], 'metadata')
