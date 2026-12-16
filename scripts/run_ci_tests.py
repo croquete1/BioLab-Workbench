@@ -9,6 +9,7 @@ import traceback
 import unittest
 
 from .ci_python_baseline import REQUIRED_TESTS
+from .cli_exit import exit_cli
 
 ROOT = Path(__file__).resolve().parents[1]
 PATTERNS = {
@@ -170,9 +171,45 @@ class CoverageResult(unittest.TextTestResult):
             self.sequence_ok = False
 
 
+class CheckedLog:
+    """Conservar falhas de transporte, sem repetir escritas nem alterar testes."""
+
+    def __init__(self, stream):
+        # No processo real, TextIOWrapper pode ocultar escritas curtas
+        # do stream binário. Usar UTF-8/LF e conferir os bytes efetivos;
+        # manter suporte a streams textuais das chamadas de biblioteca.
+        binary = getattr(stream, 'buffer', None)
+        self.binary = binary is not None
+        self.stream = binary if self.binary else stream
+        self.failed = self.stream is None
+
+    def write(self, text):
+        if not self.failed:
+            try:
+                payload = text.encode('utf-8') if self.binary else text
+                written = self.stream.write(payload)
+                if type(written) is not int or written != len(payload):
+                    self.failed = True
+            except (OSError, ValueError):
+                self.failed = True
+        # O consumidor unittest não usa a contagem. A falha fica registada
+        # para o código final, mesmo quando o próprio log já não é utilizável.
+        return 0 if self.failed else len(text)
+
+    def flush(self):
+        if not self.failed:
+            try:
+                self.stream.flush()
+            except (OSError, ValueError):
+                self.failed = True
+
+
 def finish(code, *, stream, summary, suite_name, discovered, registered,
            skipped, unexpected, expected_failures, started_at):
     """Só publicar contagens e tempo; nunca caminhos ou conteúdo de fixtures."""
+    stream.flush()
+    if stream.failed:
+        code = 1
     if summary is not None:
         try:
             with summary.open('a', encoding='utf-8', newline='\n') as output:
@@ -188,6 +225,7 @@ def finish(code, *, stream, summary, suite_name, discovered, registered,
                 output.flush()
         except (OSError, ValueError):
             print('CI: falha ao publicar resumo.', file=stream)
+            stream.flush()
             return 1
     return code
 
@@ -197,6 +235,7 @@ def run_suite(suite, *, allowed_skips, stream, minimum=1, summary=None,
               discovery_errors=()):
     """Preservar falhas de unittest e conferir identidade e cobertura."""
     started_at = time.monotonic()
+    stream = CheckedLog(stream)
     discovered = suite.countTestCases()
     expected = Counter(test_ids(suite))
 
@@ -208,6 +247,9 @@ def run_suite(suite, *, allowed_skips, stream, minimum=1, summary=None,
                       unexpected=unexpected,
                       expected_failures=0 if result is None else len(result.expectedFailures),
                       started_at=started_at)
+
+    if stream.failed:
+        return done(1)
 
     # unittest pode representar uma importação falhada como um teste
     # sintético; não executar a suite quando a descoberta já falhou.
@@ -249,6 +291,10 @@ def run_suite(suite, *, allowed_skips, stream, minimum=1, summary=None,
         # Crescimento continua permitido; não incorporar IDs automaticamente.
         for identifier in sorted(expected.keys() - required_ids):
             print(f'CI: identidade nova (não consta da referência): {identifier}', file=stream)
+    # Uma falha de transporte já observada impede iniciar a execução.
+    stream.flush()
+    if stream.failed:
+        return done(1)
     result = unittest.TextTestRunner(
         stream=stream, verbosity=2, durations=20, resultclass=CoverageResult,
         warnings=None if sys.warnoptions else 'default').run(suite)
@@ -304,4 +350,4 @@ def main(argv=None):
 
 
 if __name__ == '__main__':
-    sys.exit(main())
+    exit_cli(main())
