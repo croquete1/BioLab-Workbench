@@ -381,7 +381,9 @@ class FixtureRepositoryTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 release_verify.verify_directory(directory)
         # ZIP sintaticamente legível com caminhos fora do contrato.
-        for path in ('../outside.txt', 'CON.txt', 'cargo.TOML'):
+        for path in ('../outside.txt', 'CON.txt', 'cargo.TOML',
+                     'a/' * release_verify.MAX_PATH_COMPONENTS + 'x',
+                     'a' * (release_verify.MAX_MEMBER_PATH + 1)):
             bad_entries = entries + [(path, '100644', '')]
             bad = release_source.build_zip(prefix, bad_entries,
                 [FIXTURE_FILES[name] for name, _, _ in entries] + [b'x'], FIXTURE_COMMIT)

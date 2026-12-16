@@ -15,6 +15,8 @@ from .local_input import read_regular_file
 MAX_ARCHIVE = 128 * 1024 * 1024
 MAX_SBOM = 64 * 1024
 MAX_SUMS = 1024
+MAX_MEMBER_PATH = 1024
+MAX_PATH_COMPONENTS = 32
 STEM = r'biolab-workbench-[0-9]+\.[0-9]+\.[0-9]+-[0-9a-f]{12}'
 
 
@@ -56,7 +58,8 @@ def check_archive(payload, stem, sbom, expected_commit):
     for _ in range(count):
         require(cursor + 46 <= end)
         header = struct.unpack_from('<4s6H3I5H2I', payload, cursor)
-        require(header[0] == b'PK\x01\x02' and header[10] > 0
+        require(header[0] == b'PK\x01\x02'
+                and 0 < header[10] <= MAX_MEMBER_PATH + len(stem) + 1
                 and header[11] == header[12] == header[13] == 0)
         cursor += 46 + header[10]
         require(cursor <= end)
@@ -80,6 +83,9 @@ def check_archive(payload, stem, sbom, expected_commit):
         content_entries = []
         for info in members:
             path = info.filename[len(prefix):]
+            # Limitar também o custo de gerar os prefixos dos diretórios.
+            require(len(path) <= MAX_MEMBER_PATH
+                    and path.count('/') < MAX_PATH_COMPONENTS)
             mode = mode_names[info.external_attr >> 16]
             if path == source.COMMIT_FILE:
                 require(marker is None and info.file_size == 41 and mode == '100644')
