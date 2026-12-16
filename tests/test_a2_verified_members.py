@@ -27,12 +27,41 @@ class VerifiedMembersTests(unittest.TestCase):
                   patch.object(ZipFile, 'read', side_effect=AssertionError('leitura'))):
                 self.assertEqual(a2_verify.verified_zip_model(payload), expected)
 
+    def test_exact_member_comparison_not_prefix_or_neighbour(self):
+        payload = bench.fixture(bench.SIZES[-1])
+        verified = package_verify.verified_package(payload, 'metadata')
+        with ZipFile(BytesIO(payload)) as archive:
+            for name in archive.namelist():
+                expected = archive.read(name)
+                self.assertEqual(verified.read(name), expected)
+                self.assertTrue(verified.equals(name, expected))
+                self.assertFalse(verified.equals(name, expected[:-1]))
+                self.assertFalse(verified.equals(name, expected + b'X'))
+                for offset in (0, len(expected) // 2, len(expected) - 1):
+                    mutated = bytearray(expected)
+                    mutated[offset] ^= 1
+                    self.assertFalse(verified.equals(name, bytes(mutated)))
+                # Mesmo um prefixo seguido pelos bytes físicos do membro
+                # seguinte não é igualdade do membro validado.
+                start = payload.index(expected)
+                self.assertFalse(verified.equals(name, payload[start:start + len(expected) + 1]))
+        with self.assertRaises(KeyError):
+            verified.read('missing')
+        with self.assertRaises(KeyError):
+            verified.equals('missing', b'')
+        # O consumidor não precisa de materializar vistas dos quatro membros.
+        with patch.object(package_verify._VerifiedMembers, 'views',
+                          side_effect=AssertionError('vistas desnecessárias')):
+            self.assertEqual(a2_verify.verified_zip_model(payload), bench.baseline_verify(payload))
+
     def test_mutable_input_frozen_and_borrower_rejects_it(self):
         payload = bench.fixture(1)
         expected = bench.baseline_verify(payload)
         for mutable in (bytearray(payload), memoryview(bytearray(payload))):
             with self.assertRaises(ValueError):
                 package_verify.verified_members(mutable, 'metadata')
+            with self.assertRaises(ValueError):
+                package_verify.verified_package(mutable, 'metadata')
             self.assertEqual(a2_verify.verified_zip_model(mutable), expected)
         with self.assertRaises(ValueError):
             a2_verify.verified_zip_model(bytearray(MAX_PACKAGE_BYTES + 1))
@@ -67,7 +96,7 @@ class VerifiedMembersTests(unittest.TestCase):
 
     def test_benchmark_and_divergence(self):
         for size in bench.SIZES:
-            result = bench.benchmark_case(size, samples=9)
+            result = bench.benchmark_case(size, samples=31)
             self.assertEqual(set(result['operations']), {'baseline', 'borrowed'})
             for metric in result['operations'].values():
                 self.assertGreaterEqual(metric['p95_ns'], metric['median_ns'])

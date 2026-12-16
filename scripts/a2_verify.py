@@ -16,7 +16,7 @@ if __package__:
     from .metadata_html import render_report
     from .metadata_package import INSTRUCTIONS
     from .package_format import MAX_PACKAGE_BYTES
-    from .package_verify import verified_members
+    from .package_verify import verified_package
     from .panel_contract import require, validate_adapter, validate_comparison, validate_references
     from .queue_aggregate_contract import validate_queue_summary, validate_queue_comparison
 else:
@@ -28,7 +28,7 @@ else:
     from metadata_html import render_report
     from metadata_package import INSTRUCTIONS
     from package_format import MAX_PACKAGE_BYTES
-    from package_verify import verified_members
+    from package_verify import verified_package
     from panel_contract import require, validate_adapter, validate_comparison, validate_references
     from queue_aggregate_contract import validate_queue_summary, validate_queue_comparison
 
@@ -101,10 +101,10 @@ def verified_zip_model(payload):
             require(view.nbytes <= MAX_PACKAGE_BYTES)
             payload = bytes(view)
             del view
-        members = verified_members(payload, 'metadata')
-        require(members['LEIA-ME.txt'] == INSTRUCTIONS.encode('utf-8'))
-        model = verify_json(bytes(members['relatorio.json']))
-        require(members['relatorio.html'] == render_report(model).encode('utf-8'))
+        members = verified_package(payload, 'metadata')
+        require(members.equals('LEIA-ME.txt', INSTRUCTIONS.encode('utf-8')))
+        model = verify_json(members.read('relatorio.json'))
+        require(members.equals('relatorio.html', render_report(model).encode('utf-8')))
         return model
     except (ValueError, KeyError, TypeError, RecursionError, OverflowError,
             OSError, RuntimeError) as error:

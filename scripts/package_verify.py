@@ -163,17 +163,39 @@ def verify_package(payload, kind):
     _verified_ranges(payload, kind)
 
 
-def verified_members(payload, kind):
-    """Emprestar membros do mesmo buffer imutável, após conferência integral.
+class _VerifiedMembers:
+    """Acesso aos membros do mesmo pacote imutável já conferido."""
+    __slots__ = ('_payload', '_ranges')
 
-    Não aceitar buffers mutáveis: os bytes usados pelo consumidor têm de ser
-    os mesmos que passaram todos os controlos. Não extrair nem abrir membros.
-    """
-    if type(payload) is not bytes:
-        raise ValueError('É necessário um pacote imutável.')
-    ranges = _verified_ranges(payload, kind)
-    view = memoryview(payload)
-    return {name: view[start:end] for name, (start, end) in ranges.items()}
+    def __init__(self, payload, kind):
+        if type(payload) is not bytes:
+            raise ValueError('É necessário um pacote imutável.')
+        self._ranges = _verified_ranges(payload, kind)
+        self._payload = payload
+
+    def read(self, name):
+        start, end = self._ranges[name]
+        return self._payload[start:end]
+
+    def equals(self, name, expected):
+        # startswith com limites e comprimento exato compara bytes
+        # diretamente, sem copiar o membro nem iterar uma memoryview.
+        start, end = self._ranges[name]
+        return len(expected) == end - start and self._payload.startswith(expected, start, end)
+
+    def views(self):
+        view = memoryview(self._payload)
+        return {name: view[start:end] for name, (start, end) in self._ranges.items()}
+
+
+def verified_members(payload, kind):
+    """Emprestar vistas de leitura após conferência integral."""
+    return _VerifiedMembers(payload, kind).views()
+
+
+def verified_package(payload, kind):
+    """Permitir leitura e comparação exata sem uma segunda abertura ZIP."""
+    return _VerifiedMembers(payload, kind)
 
 
 def main():
