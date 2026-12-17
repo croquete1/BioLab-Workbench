@@ -6,6 +6,7 @@ use std::fmt;
 pub mod adapter;
 pub mod comparison;
 pub mod exchange;
+pub mod exchange_io;
 pub mod exchange_log;
 pub mod manifest;
 pub mod queue;
