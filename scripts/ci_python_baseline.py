@@ -19,7 +19,8 @@ As quatro provas de fusão de cadernos (#386) passaram nas seis configurações 
 As quatro provas do pacote portátil (#388) passaram nas seis configurações Python de 49939973309.
 As cinco provas de publicação exclusiva (#390) passaram nas seis configurações Python de 49940845307.
 A regressão de auditoria de cadernos (#392) passou nas seis configurações Python de 49942778572.
-Total: 714 IDs.
+As cinco provas de reconciliação de CI (#394) passaram nas seis configurações Python de 49943913643.
+Total: 719 IDs.
 Integração preservada nos dois SO, conforme #298 (49786865915).
 A prova de compilação própria #368 (49914932091) passou nos quatro
 percursos metadata, totalizando 16 identidades obrigatórias nessa suite.
@@ -122,6 +123,11 @@ REQUIRED_TESTS = {
         'test_browser_support.BrowserDirectoryTests.test_context_manager_retries_all_supported_transient_errors',
         'test_browser_support.BrowserDirectoryTests.test_deadline_bounds_last_sleep_and_propagates_error',
         'test_browser_support.BrowserDirectoryTests.test_unexpected_error_is_not_retried',
+        'test_ci_merge.CIMergeTests.test_checkout_observations_and_tree_mismatch',
+        'test_ci_merge.CIMergeTests.test_cli_complete_pair_and_incomplete_protection',
+        'test_ci_merge.CIMergeTests.test_mixed_runs_attempts_steps_labels_and_job_ids',
+        'test_ci_merge.CIMergeTests.test_pair_exact_and_immutable',
+        'test_ci_merge.CIMergeTests.test_wrong_pr_base_head_merge_and_repository',
         'test_ci_protection.CIProtectionTests.test_cli_saved_snapshots_and_failure_codes',
         'test_ci_protection.CIProtectionTests.test_exact_matrix_and_current_four_check_gap',
         'test_ci_protection.CIProtectionTests.test_execution_must_match_workflow_repository_and_completed_attempt',

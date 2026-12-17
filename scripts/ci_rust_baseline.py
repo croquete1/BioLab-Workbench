@@ -2,6 +2,7 @@
 
 Logs 153376163285 e 153376163330: três toolchains por SO.
 Delta #218: logs 153327033727 e 153327034334, sem sucessos de filhos.
+Delta #396: seis testes exchange_io, logs 153942846954 e 153942846814, três toolchains por SO.
 A prova conjunta exige CI no SHA reconciliado.
 Alterações deliberadas da referência exigem revisão explícita.
 """
@@ -33,6 +34,12 @@ COMMON = {
         'comparison::tests::rejects_missing_or_repeated_separator',
         'comparison::tests::rejects_unknown_version',
         'comparison::tests::validates_both_sides',
+        'exchange_io::tests::complete_prefix_is_not_eof_and_trailing_or_truncated_frames_fail',
+        'exchange_io::tests::fragmented_binary_roundtrip_and_interrupted_io',
+        'exchange_io::tests::invalid_version_and_request_are_rejected_before_io',
+        'exchange_io::tests::oversized_stream_stops_at_exact_bound_plus_one',
+        'exchange_io::tests::partial_writes_zero_progress_and_flush_failures_are_distinct',
+        'exchange_io::tests::response_mismatch_and_oversize_never_write',
         'exchange::tests::diagnostics_never_echo_values_or_payload',
         'exchange::tests::exchange_views_borrow_frames_and_preserve_owned_api',
         'exchange::tests::large_response_rejections_preserve_error_precedence',
