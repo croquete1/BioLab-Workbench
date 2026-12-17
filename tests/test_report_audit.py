@@ -548,6 +548,35 @@ class ReportAuditTests(unittest.TestCase):
             self.assertEqual(result.stdout, report_audit_view.render_html(report).encode())
             self.assertIn(b'contrato v2', result.stdout)
 
+    def test_missing_selected_input_cannot_be_created_as_output(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            missing, target, sub = root / 'missing', root / 'diagnostic', root / 'sub'
+            sub.mkdir()
+            alias = sub / '..' / missing.name
+            command = [sys.executable, '-m', 'scripts.report_audit',
+                       '--item', 'queue-summary', str(missing)]
+            for fmt in ('json', 'text', 'html'):
+                with self.subTest(format=fmt):
+                    def run(*extra):
+                        return subprocess.run(command + ['--format', fmt, *extra],
+                                              cwd=ROOT, capture_output=True, timeout=30)
+                    legacy = run()
+                    self.assertEqual((legacy.returncode, legacy.stderr), (1, b''))
+                    self.assertTrue(legacy.stdout)
+                    for destination in (missing, alias):
+                        result = run('--output', str(destination))
+                        self.assertEqual((result.returncode, result.stdout), (1, b''))
+                        self.assertTrue(result.stderr)
+                        self.assertFalse(missing.exists())
+                        self.assertEqual(set(root.iterdir()), {sub})
+                    result = run('--output', str(target))
+                    self.assertEqual((result.returncode, result.stdout, result.stderr),
+                                     (1, b'', b''))
+                    self.assertEqual(target.read_bytes(), legacy.stdout)
+                    self.assertFalse(missing.exists())
+                    target.unlink()
+
     def test_explicit_output_preserves_documents_and_diagnostic_codes(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
