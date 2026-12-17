@@ -162,8 +162,11 @@ mod tests {
     use std::io::Cursor;
 
     fn descriptor() -> AdapterDescriptor {
-        parse_descriptor("1", include_bytes!("../tests/fixtures/adapter-descriptor-v1.tsv"))
-            .unwrap()
+        parse_descriptor(
+            "1",
+            include_bytes!("../tests/fixtures/adapter-descriptor-v1.tsv"),
+        )
+        .unwrap()
     }
 
     fn request(payload: &[u8]) -> Request {
@@ -267,7 +270,10 @@ mod tests {
             assert_eq!(out.data, encode_request(&sent));
             assert_eq!(out.flushes, 1);
             let mut source = reader(out.data, 37);
-            assert_eq!(read_request("1", &descriptor, &mut source), Ok(sent.clone()));
+            assert_eq!(
+                read_request("1", &descriptor, &mut source),
+                Ok(sent.clone())
+            );
             for status in [Status::Ok, Status::Rejected] {
                 let response = Response {
                     request_id: sent.request_id,
