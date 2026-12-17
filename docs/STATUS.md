@@ -4,6 +4,8 @@
 
 ## Atualização de continuidade — 2026-12-17
 
+- #438: CI 50153524747 8/8 PASS no HEAD `d09a21c8` (Windows/Linux); nova ferramenta de benchmark compara checkouts limpos com SHAs explícitos e a mesma versão Python, 8 cenários e ordem alternada, equivalência integral canónica e memória rastreada. Regressões candidatas do worker real, divergência e mutação. Ensaio exato entre revisões e novo CI pendentes; medição isolada histórica não substitui prova no checkout. Sem execução científica ou fecho de F02.1/F09.1; checklist inalterada.
+
 - #378, #380, #382 e #384 integradas e CI pós-merge aprovado (8/8); #386 integrada em `52372853216c6aa3fa0f263f130820b9c178d436`, [CI pré-merge 49935981163](https://github.com/croquete1/BioLab-Workbench/actions/runs/49935981163) 8/8, [pós-merge 49939623117](https://github.com/croquete1/BioLab-Workbench/actions/runs/49939623117) 8/8 PASS.
 - Entregas: caderno autónomo, histórico e gravação física testada, dossier combinado e fusão offline. #388 integrada em `23d6d6748b27af8d3fba03c70e998b3e0c608db5`, [CI pré-merge 49939973309](https://github.com/croquete1/BioLab-Workbench/actions/runs/49939973309) 8/8 PASS, 708 IDs registados; [pós-merge 49940697294](https://github.com/croquete1/BioLab-Workbench/actions/runs/49940697294) a confirmar. #390 candidata a publicação exclusiva nos três comandos e piso de 708 IDs. Sem motor, instalação científica ou fecho de critério.
 - #388 pós-merge 49940697294, #390 pós-merge 49942495928 e #392 pós-merge 49943401328: 8/8 PASS cada. #394 integrada em `a8b7d8af297b417bb1db91138df60619cd7e5d0d`, CI pré-merge 49943913643 8/8, 719 identidades registadas; pós-merge 49944503252 8/8 PASS. A manutenção passa a acompanhar entregas funcionais.

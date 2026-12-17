@@ -9,6 +9,7 @@ import unittest
 from unittest.mock import patch
 
 from scripts import adapter_catalog as catalog, adapter_resources as resources
+from scripts import benchmark_adapter_catalog as benchmark
 from scripts.hardware_summary import validate_inventory
 from tests.test_hardware_summary import fixture
 
@@ -320,6 +321,58 @@ class AdapterCatalogTests(unittest.TestCase):
             result = run('--output', str(target))
             self.assertEqual((result.returncode, result.stdout), (1, b''))
             self.assertFalse(target.exists())
+
+
+class AdapterCatalogBenchmarkTests(unittest.TestCase):
+    def test_exact_worker_executes_catalog_for_all_cases(self):
+        rows = benchmark.run_checkout(ROOT)
+        self.assertEqual([tuple(row['case']) for row in rows], list(benchmark.CASES))
+        for row, (n, g, kind) in zip(rows, benchmark.CASES):
+            data, hardware = benchmark.fixture(n, g)
+            if kind == 'summary':
+                hardware = validate_inventory(hardware)
+            expected = catalog.build(data, hardware, inventory_kind=kind)
+            self.assertEqual(row['result'], benchmark.canonical(expected))
+            self.assertGreaterEqual(row['elapsed_ns'], 0)
+            self.assertGreater(row['peak_traced_bytes'], 0)
+
+    def test_compare_alternates_and_rejects_divergence(self):
+        calls = []
+
+        def run(root):
+            calls.append(root)
+            return [{'case': list(case), 'result': benchmark.canonical(list(case)),
+                     'elapsed_ns': 3 if root == 'base' else 1, 'peak_traced_bytes': 5}
+                    for case in benchmark.CASES]
+
+        report = benchmark.compare('base', 'candidate', 3, run=run)
+        self.assertEqual(calls, ['base', 'candidate', 'candidate', 'base', 'base', 'candidate'])
+        self.assertEqual(len(report), 8)
+        for row in report:
+            self.assertEqual(row['baseline']['median_ns'], 3)
+            self.assertEqual(row['candidate']['p95_ns'], 1)
+            self.assertEqual(row['candidate']['peak_traced_bytes_max'], 5)
+            self.assertEqual(len(row['result_sha256']), 64)
+
+        def divergent(root):
+            rows = run(root)
+            if root == 'candidate':
+                rows[-1]['result'] = 'null'
+            return rows
+
+        with self.assertRaisesRegex(ValueError, 'Relatórios integrais divergentes'):
+            benchmark.compare('base', 'candidate', 1, run=divergent)
+        for invalid in (0, 32, True):
+            with self.assertRaises(ValueError):
+                benchmark.compare('base', 'candidate', invalid, run=run)
+
+    def test_measure_rejects_mutation(self):
+        def mutate(data, hardware, *, inventory_kind):
+            data['descriptor_count'] = 0
+            return {'result': 1}
+
+        with self.assertRaisesRegex(ValueError, 'entrada alterada'):
+            benchmark.measure(mutate, validate_inventory, 1, 1, 'inventory')
 
 
 if __name__ == '__main__':
