@@ -5,7 +5,8 @@ from html import escape
 from pathlib import Path
 
 from . import a2_verify, hardware_summary, report_audit_contract, report_audit_view
-from .cli_exit import exit_cli, report_error, write_output
+from .cli_exit import exit_cli, report_error
+from .workspace_output import publish
 from .local_input import read_regular_file
 from .package_format import MAX_PACKAGE_BYTES
 
@@ -118,6 +119,8 @@ def main():
     metadata_group.add_argument('--metadata-json', type=Path)
     metadata_group.add_argument('--metadata-zip', type=Path)
     parser.add_argument('--audit', type=Path)
+    parser.add_argument('--output', type=Path, metavar='NOVO_FICHEIRO',
+                        help='publicar sem substituir ficheiros; exige hard links no filesystem')
     args = parser.parse_args()
     if not any((args.metadata_json, args.metadata_zip, args.audit)):
         parser.error('Selecionar pelo menos --metadata-json, --metadata-zip ou --audit.')
@@ -139,7 +142,7 @@ def main():
         return report_error('Documento inválido ou incoerente; dossier não produzido.', 2)
     except OSError:
         return report_error('Falha de leitura; dossier não produzido.', 1)
-    return write_output(payload)
+    return publish(payload, args.output)
 
 
 if __name__ == '__main__':
