@@ -63,8 +63,16 @@ def validate_model(data):
         validate_adapter(data['adapter'])
     if 'resource_comparison' in data:
         require('adapter' in data and 'inventory_details' in data)
+        comparison = data['resource_comparison']
+        require(type(comparison) is dict)
+        version = comparison.get('schema_version')
+        require(type(version) is int and version in (1, 2))
+        if version == 2:
+            require('nvidia_summary' in data and type(data['nvidia_summary']) is dict)
+        # v1 histórico também podia conter uma consulta NVIDIA separada.
         expected = compare_resources(data['adapter'], data['inventory_details'],
-                                     inventory_kind='summary')
+                                     inventory_kind='summary',
+                                     nvidia=data['nvidia_summary'] if version == 2 else None)
         # Igualdade Python aceita bool == int e float == int; confrontar
         # a representação JSON canónica para conservar os tipos exatos.
         require(json.dumps(data['resource_comparison'], sort_keys=True, allow_nan=False)

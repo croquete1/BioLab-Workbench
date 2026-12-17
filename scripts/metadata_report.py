@@ -82,9 +82,6 @@ def build_report(data, *, inventory_kind='inventory', adapter=NO_ADAPTER, queue=
     if adapter is not NO_ADAPTER:
         validate_adapter(adapter)
         report['adapter'] = adapter
-    if resource_comparison:
-        report['resource_comparison'] = compare_resources(adapter, projection,
-                                                          inventory_kind='summary')
     if previous_queue is not NO_QUEUE:
         if queue is NO_QUEUE:
             raise ValueError('A fila anterior exige uma fila atual.')
@@ -98,6 +95,10 @@ def build_report(data, *, inventory_kind='inventory', adapter=NO_ADAPTER, queue=
     if nvidia is not NO_NVIDIA:
         validate_nvidia_summary(nvidia)
         report['nvidia_summary'] = nvidia
+    if resource_comparison:
+        report['resource_comparison'] = compare_resources(
+            adapter, projection, inventory_kind='summary',
+            nvidia=nvidia if nvidia is not NO_NVIDIA else None)
     return report
 
 

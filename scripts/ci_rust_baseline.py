@@ -3,6 +3,7 @@
 Logs 153376163285 e 153376163330: três toolchains por SO.
 Delta #218: logs 153327033727 e 153327034334, sem sucessos de filhos.
 Delta #396: seis testes exchange_io, logs 153942846954 e 153942846814, três toolchains por SO.
+Delta #406: três provas streaming, logs 154207558122/154207558740, três toolchains por SO.
 A prova conjunta exige CI no SHA reconciliado.
 Alterações deliberadas da referência exigem revisão explícita.
 """
@@ -146,6 +147,9 @@ COMMON = {
         'rejects_bad_header_lengths_and_descriptor',
         'rejects_duplicate_ids_swapped_responses_and_wrong_echo',
         'rejects_every_truncated_prefix_and_trailing_bytes',
+        'streaming_matches_slice_for_every_prefix_and_single_byte_mutation',
+        'streaming_maximum_batch_and_global_limit',
+        'streaming_preserves_transport_precedence_and_first_eof',
         'validates_full_batch_at_payload_and_pair_limits',
     )),
     'tests/manifest_cli.rs': frozenset((

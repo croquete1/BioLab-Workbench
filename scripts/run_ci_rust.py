@@ -14,7 +14,7 @@ from .cli_exit import exit_cli, write_complete
 MIN_PASSED = {
     'src/lib.rs': 77, 'src/main.rs': 14, 'tests/adapter_cli.rs': 5,
     'tests/canonical_properties.rs': 7, 'tests/comparison_cli.rs': 11,
-    'tests/evidence_cli.rs': 5, 'tests/exchange_log_cli.rs': 6,
+    'tests/evidence_cli.rs': 5, 'tests/exchange_log_cli.rs': 9,
     'tests/manifest_cli.rs': 11, 'tests/metadata_baseline.rs': 1,
     'tests/queue.rs': 40, 'tests/queue_cli.rs': 4, 'tests/workspace.rs': 28,
     'doc:biolab_core': 0,

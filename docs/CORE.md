@@ -369,3 +369,11 @@ O descritor é a saída declarativa de describe-adapter 1; selecionar inventári
 ## Validação de lotes sintéticos Rust em streaming (F02.1)
 
 `check-exchange-log 1` passa a usar `exchange_log::check_log_reader` sobre o stream já fornecido. O limite total é o mesmo (MAX_LOG_BYTES + 1 para distinguir excesso), a API de fatia `check_log` mantém-se sem cópia. O percurso de stream reutiliza dois buffers de MAX_FRAME_BYTES (133 120 bytes em conjunto), um descritor de até 4096 bytes, linhas de 64 bytes e leitura/descarga de 8192 bytes; não conserva os até cerca de 4,27 MB (4,07 MiB) do envelope nem payloads anteriores. Estes são limites de buffers do algoritmo, não medição RSS ou latência. Após erro de contrato, continua a consumir até primeira EOF ou excesso global, preservando a precedência de falha de leitura e limite sobre erro interno; após falha de I/O, não tenta ler novamente. A versão é rejeitada antes de leitura. O resultado continua a ser escrito só após validação integral; formato, códigos de saída, campos e flags v1 inalterados. Três regressões candidatas com comparação diferencial para todos os prefixos e mutações unitárias, lote máximo, fragmentação, Interrupted, excesso global, falha tardia e EOF. Nenhuma abertura de processos/canais, rede, execução, isolamento ou garantia de prazo; F01.3/F02.1 abertas.
+
+## Comparação de VRAM NVIDIA declarada (F02.1/F09.1)
+
+```sh
+python -m scripts.adapter_resources --adapter descritor.json --inventory inventario.json --nvidia nvidia.json --format json --output requisitos.json
+```
+
+A consulta guardada de nvidia_inventory é validada e reduzida à distribuição de VRAM total, sem endereços PCI, driver ou ordem de dispositivos. A comparação v2 acrescenta `nvidia_vram`, uma distribuição independente do campo `vram` do inventário geral. Nunca combinar os registos, preencher os desconhecidos de uma fonte com a outra, somar memória de dispositivos ou atribuir identidade. Cada diferença é apenas total reportado menos pedido, em bytes; para backend CPU, diferença null. Zero registos observados não equivale a indisponível. Sem consulta NVIDIA o contrato v1 mantém-se. Não confirma VRAM livre, correspondência de máquina, backend, capacidade, admissão ou autorização. Quatro provas candidatas abrangem CLI, versões, estados e percurso A2; sem novas dependências/workflows.
