@@ -6,6 +6,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 
 from scripts import adapter_catalog as catalog, adapter_resources as resources
 from scripts.hardware_summary import validate_inventory
@@ -171,6 +172,56 @@ class AdapterCatalogTests(unittest.TestCase):
         for row in matrix['entries']:
             self.assertIsNone(row['comparison']['values']['cpu_process_logical']['observed'])
             self.assertIsNone(row['comparison']['values']['ram_available']['difference'])
+
+    def test_catalog_validates_projection_and_distribution_once(self):
+        data = self.fixture_catalog()
+        _, hardware = inputs()
+        prototype = data['descriptors'][0]
+        for n in (1, 32):
+            entries = [dict(prototype, adapter_id=f'fixture-{i:02}') for i in range(n)]
+            candidate = dict(data, descriptor_count=n, descriptors=entries)
+            for kind, inventory in (('inventory', hardware),
+                                    ('summary', validate_inventory(hardware))):
+                with self.subTest(n=n, kind=kind):
+                    before = copy.deepcopy((candidate, inventory))
+                    expected = [resources.build(item, inventory, inventory_kind=kind)
+                                for item in entries]
+                    with (patch.object(resources.hw, 'validate_inventory',
+                                       wraps=resources.hw.validate_inventory) as inv,
+                          patch.object(resources.hw, 'validate_summary',
+                                       wraps=resources.hw.validate_summary) as summary,
+                          patch.object(resources, '_graphics_distribution',
+                                       wraps=resources._graphics_distribution) as dist,
+                          patch.object(catalog, 'validate_adapter',
+                                       wraps=catalog.validate_adapter) as validate):
+                        actual = catalog.build(candidate, inventory, inventory_kind=kind)
+                    self.assertEqual(inv.call_count, 1)
+                    self.assertEqual(summary.call_count, int(kind == 'summary'))
+                    self.assertEqual(dist.call_count, 1)
+                    self.assertEqual(validate.call_count, n)
+                    self.assertEqual([row['comparison'] for row in actual['entries']], expected)
+                    self.assertEqual((candidate, inventory), before)
+                    if n > 1:
+                        actual['entries'][0]['comparison']['vram']['distribution'][0]['difference'] = 999
+                        self.assertEqual(actual['entries'][1]['comparison'], expected[1])
+
+    def test_catalog_rejects_invalid_inputs_before_comparison(self):
+        data = self.fixture_catalog()
+        _, hardware = inputs()
+        invalid = copy.deepcopy(data)
+        invalid['descriptors'][-1]['execution_authorized'] = True
+        with (patch.object(resources.hw, 'validate_inventory') as validate,
+              patch.object(resources, '_graphics_distribution') as dist):
+            with self.assertRaises(ValueError):
+                catalog.build(invalid, hardware)
+            validate.assert_not_called()
+            dist.assert_not_called()
+        summary = validate_inventory(hardware)
+        summary['graphics']['received_records'] = True
+        with patch.object(resources, '_build_validated') as compare:
+            with self.assertRaises(ValueError):
+                catalog.build(data, summary, inventory_kind='summary')
+            compare.assert_not_called()
 
     def test_catalog_closed_order_conflicts_and_bounds(self):
         data = self.fixture_catalog()

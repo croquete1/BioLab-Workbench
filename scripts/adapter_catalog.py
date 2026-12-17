@@ -47,9 +47,10 @@ def build(catalog, inventory, *, inventory_kind='inventory'):
         projection = hw.validate_summary(inventory)
     else:
         raise ValueError('Tipo de inventário inválido.')
+    distribution = resources._graphics_distribution(projection['graphics'])
     entries = [
         {'adapter_id': item['adapter_id'], 'adapter_version': item['adapter_version'],
-         'comparison': resources.build(item, projection, inventory_kind='summary')}
+         'comparison': resources._build_validated(item, projection, distribution)}
         for item in catalog['descriptors']
     ]
     return {'schema_version': 1, 'scope': 'declared_adapter_catalog_resources',

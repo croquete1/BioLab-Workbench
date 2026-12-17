@@ -50,6 +50,21 @@ def build(adapter, inventory, *, inventory_kind='inventory', nvidia=None, free_v
         report = hw.validate_summary(inventory)
     else:
         raise ValueError('Tipo de inventário inválido.')
+    return _build_validated(adapter, report, _graphics_distribution(report['graphics']),
+                            nvidia=nvidia, free_vram=free_vram)
+
+
+def _graphics_distribution(graphics):
+    """Distribuição imutável, apenas para uma projeção já validada."""
+    counts = Counter(row['vram_total_bytes'] for row in graphics['records']
+                     if row['vram_status'] == 'observed')
+    unknown = (None if graphics['received_records'] is None else
+               graphics['received_records'] - sum(counts.values()))
+    return tuple(sorted(counts.items())), unknown
+
+
+def _build_validated(adapter, report, distribution, *, nvidia=None, free_vram=None):
+    """Caminho interno: descritor e projeção integralmente validados pelo chamador."""
     req = adapter['requirements']
     cpu, memory, disk, graphics = (report[key] for key in
                                     ('cpu', 'memory', 'storage', 'graphics'))
@@ -64,19 +79,17 @@ def build(adapter, inventory, *, inventory_kind='inventory', nvidia=None, free_v
     }
     # Apenas distribuição dos totais reportados; nem somar dispositivos
     # nem tratar um ordinal como identidade ou confirmar backend/VRAM livre.
-    distribution = Counter(row['vram_total_bytes'] for row in graphics['records']
-                           if row['vram_status'] == 'observed')
+    sizes, unknown = distribution
     vram = {
         'required_bytes': req['vram_mib'] * MIB,
         'requested': adapter['backend'] != 'cpu',
         'graphics_status': graphics['status'],
         'received_records': graphics['received_records'],
-        'unknown_vram_records': (None if graphics['received_records'] is None else
-                                 graphics['received_records'] - sum(distribution.values())),
+        'unknown_vram_records': unknown,
         'distribution': [
             {'total_bytes': size, 'record_count': count,
              'difference': size - req['vram_mib'] * MIB if adapter['backend'] != 'cpu' else None}
-            for size, count in sorted(distribution.items())
+            for size, count in sizes
         ],
         'available_vram_verified': False,
     }
