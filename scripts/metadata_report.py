@@ -12,6 +12,7 @@ if __package__:
     from .exchange_summary import MAX_SUMMARY_INPUT, decode_summary, validate_summary as validate_exchange
     from .nvidia_summary import NVIDIA_MAX_INPUT, decode_projection, validate_summary as validate_nvidia_summary
     from .adapter_resources import build as compare_resources
+    from . import nvidia_telemetry as nt
     from .metadata_html import render_report
     from .metadata_package import build_package
     from .panel_contract import validate_adapter, validate_manifest_pair
@@ -26,6 +27,7 @@ else:
     from exchange_summary import MAX_SUMMARY_INPUT, decode_summary, validate_summary as validate_exchange
     from nvidia_summary import NVIDIA_MAX_INPUT, decode_projection, validate_summary as validate_nvidia_summary
     from adapter_resources import build as compare_resources
+    import nvidia_telemetry as nt
     from metadata_html import render_report
     from metadata_package import build_package
     from panel_contract import validate_adapter, validate_manifest_pair
@@ -39,12 +41,13 @@ NO_ADAPTER = object()
 NO_QUEUE = object()
 NO_EXCHANGE = object()
 NO_NVIDIA = object()
+NO_TELEMETRY = object()
 INVALID_QUEUE = object()
 
 
 def build_report(data, *, inventory_kind='inventory', adapter=NO_ADAPTER, queue=NO_QUEUE,
                  previous_queue=NO_QUEUE, exchange=NO_EXCHANGE, nvidia=NO_NVIDIA,
-                 structured_inventory=False, resource_comparison=False):
+                 structured_inventory=False, resource_comparison=False, free_vram=NO_TELEMETRY):
     """Confrontar as descrições antes de publicar o relatório completo."""
     if (type(data) is not dict or data.keys() != FIELDS
             or type(data['schema_version']) is not int or data['schema_version'] != 1):
@@ -57,6 +60,8 @@ def build_report(data, *, inventory_kind='inventory', adapter=NO_ADAPTER, queue=
         raise ValueError('Opção de projeção inválida.')
     if resource_comparison and (not structured_inventory or adapter is NO_ADAPTER):
         raise ValueError('Comparação de recursos exige descritor e inventário estruturado.')
+    if free_vram is not NO_TELEMETRY and not resource_comparison:
+        raise ValueError('Telemetria exige comparação de recursos.')
     if inventory_kind == 'inventory':
         projection = validate_inventory(data['inventory'])
     elif inventory_kind == 'summary':
@@ -95,17 +100,20 @@ def build_report(data, *, inventory_kind='inventory', adapter=NO_ADAPTER, queue=
     if nvidia is not NO_NVIDIA:
         validate_nvidia_summary(nvidia)
         report['nvidia_summary'] = nvidia
+    if free_vram is not NO_TELEMETRY:
+        report['nvidia_free_vram'] = nt.validate_free_vram_projection(free_vram)
     if resource_comparison:
         report['resource_comparison'] = compare_resources(
             adapter, projection, inventory_kind='summary',
-            nvidia=nvidia if nvidia is not NO_NVIDIA else None)
+            nvidia=nvidia if nvidia is not NO_NVIDIA else None,
+            free_vram=free_vram if free_vram is not NO_TELEMETRY else None)
     return report
 
 
 def _parse_model(payload, *, inventory_payload=None, inventory_kind='inventory',
                  adapter_payload=None, queue=NO_QUEUE, previous_queue=NO_QUEUE,
                  exchange_payload=None, nvidia_payload=None, structured_inventory=False,
-                 resource_comparison=False):
+                 resource_comparison=False, telemetry_payload=None):
     """Construir apenas a projeção validada; não conservar os snapshots no modelo."""
     extra = sum(len(part) for part in (inventory_payload, adapter_payload) if part is not None)
     if len(payload) + extra > MAX_INPUT:
@@ -127,10 +135,12 @@ def _parse_model(payload, *, inventory_payload=None, inventory_kind='inventory',
     exchange = (decode_summary(exchange_payload)
                 if exchange_payload is not None else NO_EXCHANGE)
     nvidia = (decode_projection(nvidia_payload) if nvidia_payload is not None else NO_NVIDIA)
+    free_vram = (nt.decode_free_vram(telemetry_payload)
+                 if telemetry_payload is not None else NO_TELEMETRY)
     return build_report(data, inventory_kind=inventory_kind, adapter=adapter, queue=queue,
                         previous_queue=previous_queue, exchange=exchange, nvidia=nvidia,
                         structured_inventory=structured_inventory,
-                        resource_comparison=resource_comparison)
+                        resource_comparison=resource_comparison, free_vram=free_vram)
 
 
 def _encode_report(report, output_format):
@@ -148,7 +158,7 @@ def _encode_report(report, output_format):
 def parse_report(payload, *, output_format='json', inventory_payload=None,
                  inventory_kind='inventory', adapter_payload=None, queue_payload=None,
                  previous_queue_payload=None, exchange_payload=None, nvidia_payload=None,
-                 structured_inventory=False, resource_comparison=False):
+                 structured_inventory=False, resource_comparison=False, telemetry_payload=None):
     extra = sum(len(part) for part in (inventory_payload, adapter_payload) if part is not None)
     if len(payload) + extra > MAX_INPUT:
         raise ValueError('Relatório demasiado extenso.')
@@ -166,7 +176,7 @@ def parse_report(payload, *, output_format='json', inventory_payload=None,
                               queue=queue, previous_queue=previous_queue,
                               exchange_payload=exchange_payload, nvidia_payload=nvidia_payload,
                               structured_inventory=structured_inventory,
-                              resource_comparison=resource_comparison)
+                              resource_comparison=resource_comparison, telemetry_payload=telemetry_payload)
         del queue, previous_queue
         return _encode_report(report, output_format)
     except (ValueError, KeyError, TypeError, RecursionError, OverflowError) as error:
@@ -218,15 +228,19 @@ def _read_report(args):
                 if args.exchange_summary is not None else None)
     nvidia = (read_regular_file(args.nvidia, NVIDIA_MAX_INPUT)
               if args.nvidia is not None else None)
+    telemetry_path = getattr(args, 'telemetry', None)
+    telemetry = (read_regular_file(telemetry_path, nt.MAX_OUTPUT)
+                 if telemetry_path is not None else None)
     report = _parse_model(payload, inventory_payload=inventory,
                           inventory_kind=args.inventory_kind, adapter_payload=adapter,
                           queue=queue, previous_queue=previous_queue,
                           exchange_payload=exchange, nvidia_payload=nvidia,
                           structured_inventory=args.structured_inventory,
-                          resource_comparison=getattr(args, 'resource_comparison', False))
+                          resource_comparison=getattr(args, 'resource_comparison', False),
+                          telemetry_payload=telemetry)
     # O relatório contém apenas agregados. Libertar os dois snapshots
     # e os restantes bytes antes de criar HTML, JSON ou ZIP.
-    del queue, previous_queue, payload, inventory, adapter, exchange, nvidia
+    del queue, previous_queue, payload, inventory, adapter, exchange, nvidia, telemetry
     return _encode_report(report, args.format)
 
 
@@ -250,6 +264,8 @@ def main():
                         help='agregado JSON guardado de check-exchange-log 1 (opcional)')
     parser.add_argument('--nvidia', type=Path, metavar='FICHEIRO',
                         help='consulta NVIDIA guardada (distribuição declarada, opcional)')
+    parser.add_argument('--telemetry', type=Path, metavar='FICHEIRO',
+                        help='VRAM livre guardada; exige --resource-comparison')
     parser.add_argument('--structured-inventory', action='store_true',
                         help='incluir projeção JSON v1 do inventário, sem campos brutos')
     parser.add_argument('--resource-comparison', action='store_true',
@@ -257,6 +273,8 @@ def main():
     parser.add_argument('--output', type=Path, metavar='NOVO_FICHEIRO',
                         help='publicar sem substituir ficheiros; exige hard links')
     args = parser.parse_args()
+    if args.telemetry is not None and not args.resource_comparison:
+        parser.error('--telemetry exige --resource-comparison.')
     if args.resource_comparison and (args.adapter is None or not args.structured_inventory):
         parser.error('--resource-comparison exige --adapter e --structured-inventory.')
     try:

@@ -306,4 +306,6 @@ A #20 está integrada e o CI pós-merge passou 4/4. Cinco variantes de tarefa n�
 
 - #404 integrada em `10b4135309ebecc09fe1639fc6eccb0bc78fd44f`, CI pré-merge 49949687832 8/8 PASS, 732 IDs unitários nas seis configurações Python e 17/17 nos quatro percursos metadata. Pós-merge 50002066528 8/8 PASS. #405 prepara validação Rust em streaming do lote sintético; referência proposta 732 unitários/69 módulos e 17 metadata, consolidação das identidades comprovadas. F01/F02 abertas.
 
-- #406 integrada em `7c4713f0a5431f7f5fb0160e7e2c78557b342a72`, CI pré-merge 50024927283 8/8 PASS, 212/208 sucessos Rust em cada toolchain Linux/Windows; pós-merge 50025754886 por confirmar. #407 prepara comparação independente da VRAM NVIDIA declarada e consolida as três provas Rust. Sem seleção/admissão; F02.1/F09.1 abertas.
+- #406 integrada em `7c4713f0a5431f7f5fb0160e7e2c78557b342a72`, CI pré-merge 50024927283 8/8 PASS, 212/208 sucessos Rust em cada toolchain Linux/Windows; pós-merge 50025754886 8/8 PASS. #407 prepara comparação independente da VRAM NVIDIA declarada e consolida as três provas Rust. Sem seleção/admissão; F02.1/F09.1 abertas.
+
+- #408 integrada em `83fa42550385340ffc66abe063f4e70710d3f606`, CI pré-merge 50026335903 8/8 PASS, 736 IDs Python nas seis configurações; pós-merge 50035025781 por confirmar. #409 prepara comparação de VRAM livre guardada e consolida quatro IDs unitários comprovados, 736/70 módulos. F02.1/F09.1 abertas.

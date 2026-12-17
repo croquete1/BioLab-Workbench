@@ -23,7 +23,8 @@ As cinco provas de reconciliação de CI (#394) passaram nas seis configuraçõe
 As cinco provas de diagnóstico de recursos (#398) passaram nas seis configurações Python de 49946158358.
 As quatro provas A2 de comparação de recursos (#402) passaram nas seis configurações Python de 49948255132.
 As quatro provas de publicação exclusiva A2 (#404) passaram nas seis configurações Python de 49949687832.
-Total: 732 IDs.
+As quatro provas de comparação NVIDIA (#408) passaram nas seis configurações Python de 50026335903.
+Total: 736 IDs.
 Integração preservada nos dois SO, conforme #298 (49786865915).
 A prova de compilação própria #368 (49914932091) passou nos quatro
 percursos metadata, totalizando 16 identidades obrigatórias nessa suite.
@@ -485,6 +486,10 @@ REQUIRED_TESTS = {
         'test_nvidia_inventory.NvidiaInventoryTests.test_reader_preparation_failure_is_unavailable',
         'test_nvidia_inventory.NvidiaInventoryTests.test_unavailable_fields',
         'test_nvidia_inventory.NvidiaInventoryTests.test_unsupported_system',
+        'test_nvidia_resources.NvidiaResourceTests.test_a2_v2_recalculation_and_historical_v1',
+        'test_nvidia_resources.NvidiaResourceTests.test_cli_saved_nvidia_and_preserve_sources',
+        'test_nvidia_resources.NvidiaResourceTests.test_separate_distributions_and_immutable_inputs',
+        'test_nvidia_resources.NvidiaResourceTests.test_zero_unknown_cpu_and_invalid_summary',
         'test_nvidia_summary.NvidiaSummaryTests.test_all_formats_and_omission',
         'test_nvidia_summary.NvidiaSummaryTests.test_cli_saved_file_errors_and_no_partial_output',
         'test_nvidia_summary.NvidiaSummaryTests.test_empty_and_unavailable_states_distinct',
