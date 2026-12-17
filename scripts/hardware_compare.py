@@ -6,13 +6,15 @@ import json
 from pathlib import Path
 
 if __package__:
-    from .cli_exit import exit_cli, report_error, write_output
+    from .cli_exit import exit_cli, report_error
+    from .workspace_output import publish
     from .local_input import read_regular_file, read_stdin
     from .hardware_summary import (CPU_SOURCE_LABELS, MAX_INPUT, STATUS_LABELS,
                                       reject_constant, show, unique_object, validate_inventory,
                                       validate_summary)
 else:
-    from cli_exit import exit_cli, report_error, write_output
+    from cli_exit import exit_cli, report_error
+    from workspace_output import publish
     from local_input import read_regular_file, read_stdin
     from hardware_summary import (CPU_SOURCE_LABELS, MAX_INPUT, STATUS_LABELS,
                                   reject_constant, show, unique_object, validate_inventory,
@@ -386,6 +388,8 @@ def main():
                         help='formato de saída (por defeito: JSON)')
     parser.add_argument('--include-vram-distribution', action='store_true',
                         help='comparar multiplicidades de VRAM conhecida nos registos recebidos')
+    parser.add_argument('--output', type=Path, metavar='NOVO_FICHEIRO',
+                        help='publicar sem substituir ficheiros; exige hard links')
     args = parser.parse_args()
     if (args.previous is None) != (args.current is None):
         parser.error('--previous e --current devem ser usados em conjunto')
@@ -403,7 +407,7 @@ def main():
         return report_error('Inventários inválidos ou incoerentes.', 2)
     except OSError:
         return report_error('Falha de leitura.', 1)
-    return write_output(output)
+    return publish(output, args.output)
 
 
 if __name__ == '__main__':
