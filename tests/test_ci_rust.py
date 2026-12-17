@@ -39,7 +39,7 @@ class RustCITests(unittest.TestCase):
                 totals = ci.verify_output(fixture(platform, grow=grow), platform)
                 self.assertEqual(len(totals), 13)
                 self.assertEqual(sum(value[1] for value in totals.values()), 7)
-                self.assertEqual(totals['src/lib.rs'][0], 71 + int(grow))
+                self.assertEqual(totals['src/lib.rs'][0], 77 + int(grow))
                 self.assertEqual(totals['tests/queue.rs'][0], 40 if platform == 'linux' else 38)
 
     def test_missing_or_reduced_target_cannot_be_compensated(self):
@@ -74,7 +74,7 @@ class RustCITests(unittest.TestCase):
 
     def test_malformed_duplicate_and_missing_results(self):
         data = fixture()
-        for altered in (data.replace('71 passed;', '70 passed;'),
+        for altered in (data.replace('77 passed;', '76 passed;'),
                         data.replace('test result: ok.', 'test result: unfamiliar.', 1),
                         data.replace('Running unittests src/main.rs', 'Running unittests src/lib.rs'),
                         data.rsplit('test result:', 1)[0], ''):
@@ -105,7 +105,7 @@ class RustCITests(unittest.TestCase):
             run.assert_not_called()
 
     def test_success_identity_baselines_and_platform_differences(self):
-        for platform, expected in (('linux', 203), ('win32', 199)):
+        for platform, expected in (('linux', 209), ('win32', 205)):
             required = ci.required_successes(platform)
             self.assertEqual(set(required), set(ci.MIN_PASSED))
             self.assertEqual(sum(map(len, required.values())), expected)
@@ -126,7 +126,7 @@ class RustCITests(unittest.TestCase):
         ignored_success['tests/queue.rs'][next(iter(
             ci.required_successes('linux')['tests/queue.rs']))] = 'fixture'
         for owner, attribute, value in (
-                (ci, 'MIN_PASSED', dict(ci.MIN_PASSED, **{'src/lib.rs': 70})),
+                (ci, 'MIN_PASSED', dict(ci.MIN_PASSED, **{'src/lib.rs': 76})),
                 (ci, 'WINDOWS_FLOORS', dict(ci.WINDOWS_FLOORS, **{'tests/queue.rs': 37})),
                 (ci.ci_rust_baseline, 'COMMON', common),
                 (ci.ci_rust_baseline, 'LINUX_ONLY', extra),

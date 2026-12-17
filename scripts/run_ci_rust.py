@@ -12,7 +12,7 @@ from .cli_exit import exit_cli, write_complete
 # CI #288 (49779560672) e delta de #218 (49770292981), três toolchains.
 # Identidades exteriores esperadas após a separação de relatórios de filhos.
 MIN_PASSED = {
-    'src/lib.rs': 71, 'src/main.rs': 14, 'tests/adapter_cli.rs': 5,
+    'src/lib.rs': 77, 'src/main.rs': 14, 'tests/adapter_cli.rs': 5,
     'tests/canonical_properties.rs': 7, 'tests/comparison_cli.rs': 11,
     'tests/evidence_cli.rs': 5, 'tests/exchange_log_cli.rs': 6,
     'tests/manifest_cli.rs': 11, 'tests/metadata_baseline.rs': 1,
