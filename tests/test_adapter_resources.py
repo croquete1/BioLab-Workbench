@@ -7,7 +7,7 @@ import sys
 import tempfile
 import unittest
 
-from scripts import adapter_resources as resources
+from scripts import adapter_catalog as catalog, adapter_resources as resources
 from scripts.hardware_summary import validate_inventory
 from tests.test_hardware_summary import fixture
 
@@ -140,6 +140,102 @@ class AdapterResourceTests(unittest.TestCase):
             path.unlink()
             result = run()
             self.assertEqual((result.returncode, result.stdout), (1, b''))
+
+
+class AdapterCatalogTests(unittest.TestCase):
+    def fixture_catalog(self):
+        path = ADAPTER.with_name('adapter-catalog-v1.json')
+        return catalog.decode_catalog(path.read_bytes())
+
+    def test_shared_catalog_matrix_and_unknowns(self):
+        data = self.fixture_catalog()
+        adapter, hardware = inputs()
+        before = copy.deepcopy((data, hardware))
+        matrix = catalog.build(data, hardware)
+        self.assertEqual((data, hardware), before)
+        self.assertEqual(matrix['descriptor_count'], 3)
+        self.assertEqual([(row['adapter_id'], row['adapter_version']) for row in matrix['entries']],
+                         [('fixture-adapter', '1.2.3'), ('fixture-adapter', '1.10.0'),
+                          ('fixture-other', '1.2.3')])
+        self.assertEqual(matrix['entries'][0]['comparison'], resources.build(adapter, hardware))
+        self.assertEqual(matrix, catalog.build(data, validate_inventory(hardware),
+                                              inventory_kind='summary'))
+        for source, row in zip(data['descriptors'], matrix['entries']):
+            self.assertEqual(row['comparison'], resources.build(source, hardware))
+            self.assertNotIn('artifact_sha256', row)
+        self.assertIsNone(matrix['entries'][1]['comparison']['vram']['distribution'][0]['difference'])
+        self.assertTrue(all(matrix[flag] is False for flag in catalog.FLAGS))
+        hardware['cpu'].update(process_logical_count=None, process_count_source=None)
+        hardware['memory'].update(status='partial', available_bytes=None)
+        matrix = catalog.build(data, hardware)
+        for row in matrix['entries']:
+            self.assertIsNone(row['comparison']['values']['cpu_process_logical']['observed'])
+            self.assertIsNone(row['comparison']['values']['ram_available']['difference'])
+
+    def test_catalog_closed_order_conflicts_and_bounds(self):
+        data = self.fixture_catalog()
+        for change in (
+                lambda d: d.update(schema_version=True),
+                lambda d: d.update(descriptor_count=True),
+                lambda d: d.update(descriptor_count=2),
+                lambda d: d.update(execution_authorized=True),
+                lambda d: d.update(extra='private'),
+                lambda d: d['descriptors'].reverse(),
+                lambda d: d['descriptors'][1].update(adapter_version='1.2.3'),
+                lambda d: d['descriptors'][0].update(resources_reserved=True),
+                lambda d: d['descriptors'][0]['requirements'].update(cpu_threads=True)):
+            invalid = copy.deepcopy(data)
+            change(invalid)
+            with self.subTest(change=change), self.assertRaises(ValueError):
+                catalog.decode_catalog(encode(invalid))
+        for bad in (b'null', b'{"a":1,"a":2}', b'{"a":NaN}', b'\xff',
+                    b' ' * (catalog.MAX_CATALOG + 1)):
+            with self.assertRaises(ValueError):
+                catalog.decode_catalog(bad)
+        _, hardware = inputs()
+        prototype = data['descriptors'][0]
+        entries = [dict(prototype, adapter_id=f'fixture-{i:02}') for i in range(32)]
+        maximum = dict(data, descriptor_count=32, descriptors=entries)
+        self.assertEqual(catalog.build(maximum, hardware)['descriptor_count'], 32)
+        with self.assertRaises(ValueError):
+            catalog.validate_catalog(dict(maximum, descriptor_count=33,
+                                          descriptors=entries + [dict(prototype, adapter_id='z')]))
+
+    def test_catalog_cli_publication_and_failure(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source, inventory, target = [root / name for name in ('catalog', 'inventory', 'out')]
+            source.write_bytes(encode(self.fixture_catalog()))
+            _, hardware = inputs()
+            inventory.write_bytes(encode(hardware))
+            command = [sys.executable, '-m', 'scripts.adapter_catalog', '--catalog', str(source),
+                       '--inventory', str(inventory)]
+
+            def run(*extra):
+                return subprocess.run(command + list(extra), cwd=ROOT, capture_output=True, timeout=30)
+
+            expected = run('--format', 'json')
+            self.assertEqual((expected.returncode, expected.stderr), (0, b''))
+            self.assertEqual(json.loads(expected.stdout), catalog.build(self.fixture_catalog(), hardware))
+            self.assertIn(b'Sem sele', run().stdout)
+            result = run('--format', 'json', '--output', str(target))
+            self.assertEqual((result.returncode, result.stdout, result.stderr), (0, b'', b''))
+            self.assertEqual(target.read_bytes(), expected.stdout)
+            for path in (source, inventory, target):
+                original = path.read_bytes()
+                result = run('--output', str(path))
+                self.assertEqual((result.returncode, result.stdout), (1, b''))
+                self.assertEqual(path.read_bytes(), original)
+            target.unlink()
+            source.write_bytes(b'null')
+            result = run('--output', str(target))
+            self.assertEqual((result.returncode, result.stdout), (2, b''))
+            self.assertFalse(target.exists())
+            source.write_bytes(encode(self.fixture_catalog()))
+            inventory.unlink()
+            result = run('--output', str(target))
+            self.assertEqual((result.returncode, result.stdout), (1, b''))
+            self.assertFalse(target.exists())
 
 
 if __name__ == '__main__':
