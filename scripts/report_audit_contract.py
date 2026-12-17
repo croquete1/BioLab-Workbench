@@ -2,7 +2,7 @@
 import json
 
 from . import (benchmark_evidence, benchmark_suite, hardware_compare_verify, hardware_summary, metadata_verify,
-               nvidia_telemetry, queue_summary, queue_verify)
+               nvidia_telemetry, queue_summary, queue_verify, workspace_notebook)
 from .hardware_summary import reject_constant, unique_object
 from .package_format import MAX_PACKAGE_BYTES
 from .panel_contract import count, fields, require
@@ -34,8 +34,12 @@ V4_LIMITS = {**V3_LIMITS, **SOURCE_LIMITS}
 COMPARISON_LIMITS = {'inventory-comparison': hardware_compare_verify.MAX_INPUT}
 V5_LIMITS = {**V4_LIMITS, **COMPARISON_LIMITS}
 DIAGNOSTIC_LIMITS = {'audit-diagnostic': MAX_INPUT}
-LIMITS = {**V5_LIMITS, **DIAGNOSTIC_LIMITS}
-VERSION_LIMITS = (V1_LIMITS, V2_LIMITS, V3_LIMITS, V4_LIMITS, V5_LIMITS, LIMITS)
+V6_LIMITS = {**V5_LIMITS, **DIAGNOSTIC_LIMITS}
+WORKSPACE_LIMITS = {'workspace-notebook': workspace_notebook.MAX_NOTEBOOK,
+                    'workspace-zip': MAX_PACKAGE_BYTES,
+                    'workspace-fixture': MAX_PACKAGE_BYTES}
+LIMITS = {**V6_LIMITS, **WORKSPACE_LIMITS}
+VERSION_LIMITS = (V1_LIMITS, V2_LIMITS, V3_LIMITS, V4_LIMITS, V5_LIMITS, V6_LIMITS, LIMITS)
 STATES = ('coherent', 'invalid', 'unreadable')
 LABELS = {'coherent': 'coerente', 'invalid': 'inválido ou incoerente',
           'unreadable': 'falha de leitura'}
@@ -49,9 +53,11 @@ KINDS = tuple(LIMITS)
 def version_for_kinds(kinds):
     version = 1
     for kind in kinds:
+        if kind in WORKSPACE_LIMITS:
+            return 7
         if kind in DIAGNOSTIC_LIMITS:
-            return 6
-        if kind in COMPARISON_LIMITS:
+            version = max(version, 6)
+        elif kind in COMPARISON_LIMITS:
             version = max(version, 5)
         elif kind in SOURCE_LIMITS:
             version = max(version, 4)
@@ -140,6 +146,9 @@ def _render_validated_text(report):
     if any(row['kind'] == 'audit-diagnostic' for row in report['items']):
         lines.extend(('', 'Diagnóstico guardado: só se confere a estrutura declarada; '
                           'os originais não são relidos nem as falhas internas reclassificadas.'))
+    if any(row['kind'] in WORKSPACE_LIMITS for row in report['items']):
+        lines.extend(('', 'Caderno: formato apenas; ZIP: integridade interna; '
+                          'fixture: correspondência com checkout local, não autenticidade.'))
     lines.extend(('', 'A posição corresponde à ordem fornecida pelo operador.',
                   'Coerência com o contrato não prova autenticidade, conteúdo científico,',
                   'identidade de dispositivos ou cronologia. Não autoriza execução.'))

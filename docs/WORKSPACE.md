@@ -56,3 +56,7 @@ Após código 0 na verificação de correspondência com um checkout de confian�
 ## Publicação exclusiva de resultados
 
 Os três comandos aceitam --output NOVO_FICHEIRO para publicar o resultado completo, sem sobrescrever dados existentes. A validação precede a criação de um temporário exclusivo na mesma pasta; escrita integral e fsync precedem a publicação por hard link exclusivo. Se outro produtor criar o destino entretanto, a publicação falha e preserva-o. Exige sistema de ficheiros local com hard links (por exemplo NTFS/ext4) e pasta estável, de confiança; não há fallback destrutivo. Não garante persistência da entrada de diretório após corte de energia. Uma interrupção abrupta ou falha de limpeza pode deixar um temporário .biolab-output-*.tmp; se o destino já foi publicado, permanece completo mesmo com código 1. Confirmar o destino antes de repetir. Sem --output mantém-se stdout; uma redireção de shell pode truncar o destino antes de o programa arrancar, pelo que se recomenda --output.
+
+## Conferência integrada
+
+O auditor comum aceita `workspace-notebook`, `workspace-zip` e `workspace-fixture`, individualmente ou misturados com os restantes tipos. O diagnóstico v7 conserva a distinção entre formato, integridade e correspondência local. Pode ser usado em `workspace_dossier --audit` sem reabrir os originais. Consultar [utilização do auditor](USO.md). Não interpreta nem publica o texto do caderno nesta conferência.

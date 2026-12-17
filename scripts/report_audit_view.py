@@ -9,7 +9,7 @@ from .report_audit_contract import (MAX_INPUT, FLAGS, KINDS, STATES, LABELS,
                                     validate_report, decode_report, counts_by_kind,
                                     render_text, result_code, encode_report,
                                     _counts_by_kind_validated, _result_code_validated,
-                                    _render_validated_text, _encode_validated_report)
+                                    _render_validated_text, _encode_validated_report, WORKSPACE_LIMITS)
 
 KIND_LABELS = {
     'a1-zip': 'Pacote A1 (ZIP)',
@@ -34,6 +34,9 @@ KIND_LABELS = {
     'queue-snapshot': 'Descrição guardada da fila',
     'inventory-comparison': 'Comparação declarativa de inventários',
     'audit-diagnostic': 'Diagnóstico de conferência guardado',
+    'workspace-notebook': 'Caderno de planeamento (formato)',
+    'workspace-zip': 'Pacote portátil (integridade interna)',
+    'workspace-fixture': 'Pacote portátil (correspondência com checkout local)',
 }
 NOTE = ('Diagnóstico guardado fornecido pelo operador. A estrutura foi conferida, '
         'mas os documentos originais não foram relidos. Não comprova a realização '
@@ -147,7 +150,7 @@ th, td {{ text-align: left; vertical-align: top; border-bottom: 1px solid #d5dce
 <ul><li>Origem e autenticidade não verificadas.</li>
 <li>{'Não comprova identidade persistente dos ficheiros nem futuras alterações.' if fresh else 'Não relê ficheiros originais nem confirma a sua existência ou identidade.'}</li>
 <li>Não comprova conteúdo científico, cronologia ou capacidade de cálculo.</li>
-<li>Não autoriza execução nem inicia tarefas.</li>{'<li>Inventário v6: só são conferidos os campos consumidos pelo resumo.</li>' if any(row['kind'] == 'inventory-projection' for row in data['items']) else ''}{'<li>Diagnóstico guardado: só se confere a estrutura declarada; os originais não são relidos nem as falhas internas reclassificadas.</li>' if any(row['kind'] == 'audit-diagnostic' for row in data['items']) else ''}</ul>
+<li>Não autoriza execução nem inicia tarefas.</li>{'<li>Inventário v6: só são conferidos os campos consumidos pelo resumo.</li>' if any(row['kind'] == 'inventory-projection' for row in data['items']) else ''}{'<li>Diagnóstico guardado: só se confere a estrutura declarada; os originais não são relidos nem as falhas internas reclassificadas.</li>' if any(row['kind'] == 'audit-diagnostic' for row in data['items']) else ''}{'<li>Caderno: formato apenas; ZIP: integridade interna; fixture: correspondência com checkout local, não autenticidade.</li>' if any(row['kind'] in WORKSPACE_LIMITS for row in data['items']) else ''}</ul>
 </section>
 </main>
 <footer><a href="#conteudo">Voltar ao conteúdo</a> · Relatório offline.</footer>
