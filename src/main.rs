@@ -281,10 +281,11 @@ fn response(
         if version != SCHEMA_VERSION {
             return Err(invalid("versão de contrato não suportada"));
         }
-        let summary = exchange_log::check_log_reader(version, input).map_err(|error| match error {
-            exchange_log::LogReadError::Contract(error) => invalid(error.to_string()),
-            exchange_log::LogReadError::Read(_) => CliError::Read,
-        })?;
+        let summary =
+            exchange_log::check_log_reader(version, input).map_err(|error| match error {
+                exchange_log::LogReadError::Contract(error) => invalid(error.to_string()),
+                exchange_log::LogReadError::Read(_) => CliError::Read,
+            })?;
         return Ok(format!(
             r#"{{"schema_version":1,"format_valid":true,"pair_count":{},"ok":{},"rejected":{},"request_payload_bytes":{},"response_payload_bytes":{},"transport_verified":false,"artifact_verified":false,"execution_authorized":false,"review_verified":false}}"#,
             summary.pairs,

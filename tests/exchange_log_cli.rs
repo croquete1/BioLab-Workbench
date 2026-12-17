@@ -2,7 +2,9 @@ use biolab_core::adapter::Version;
 use biolab_core::exchange::{
     encode_request, encode_response, ExchangeError, Request, Response, Status,
 };
-use biolab_core::exchange_log::{check_log, check_log_reader, LogError, LogReadError, MAX_LOG_BYTES, MAX_PAIRS};
+use biolab_core::exchange_log::{
+    check_log, check_log_reader, LogError, LogReadError, MAX_LOG_BYTES, MAX_PAIRS,
+};
 use std::io::{self, Read, Write};
 use std::process::{Command, Output, Stdio};
 
@@ -300,7 +302,11 @@ fn streaming_matches_slice_for_every_prefix_and_single_byte_mutation() {
 
 #[test]
 fn streaming_maximum_batch_and_global_limit() {
-    let input = benchmark_fixture(MAX_PAIRS, 65_536);
+    let payload = vec![0xA5; 65_536];
+    let pairs: Vec<_> = (1..=MAX_PAIRS)
+        .map(|id| pair(id as u64, &payload, Status::Ok))
+        .collect();
+    let input = log(DESCRIPTOR, &pairs);
     for chunk in [37, 8192, 65_536] {
         let mut reader = Fragmented::new(&input, chunk);
         assert_eq!(

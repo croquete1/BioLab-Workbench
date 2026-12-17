@@ -172,7 +172,7 @@ impl From<LogError> for LogReadError {
 impl fmt::Display for LogReadError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::Contract(error) => error.fmt(f),
+            Self::Contract(error) => fmt::Display::fmt(error, f),
             Self::Read(kind) => write!(f, "falha de leitura ({kind:?})"),
         }
     }
@@ -243,7 +243,7 @@ impl<R: Read> LogReader<R> {
                 break;
             }
             if row[index] == b'\n' {
-                return Ok(length(&mut &row[..=index], field, max)?);
+                return length(&mut &row[..=index], field, max).map_err(Into::into);
             }
         }
         Err(LogError::InvalidLength { field }.into())
@@ -267,7 +267,7 @@ fn check_stream<R: Read>(
     input: &mut LogReader<R>,
 ) -> Result<LogSummary, LogReadError> {
     let mut magic = [0; MAGIC.len()];
-    if !input.fill(&mut magic)? || magic != MAGIC {
+    if !input.fill(&mut magic)? || magic.as_slice() != MAGIC {
         return Err(LogError::InvalidHeader.into());
     }
     let descriptor_bytes = input.length("descriptor_bytes", MAX_DESCRIPTOR_BYTES)?;
@@ -319,10 +319,7 @@ fn check_stream<R: Read>(
 /// sobre sintaxe inválida, e o excesso global prevalece sobre erros internos.
 /// Por isso, mesmo após um erro de contrato, consumir até à primeira EOF ou
 /// MAX_LOG_BYTES + 1. O chamador continua responsável pelo prazo do stream.
-pub fn check_log_reader(
-    version: &str,
-    reader: &mut impl Read,
-) -> Result<LogSummary, LogReadError> {
+pub fn check_log_reader(version: &str, reader: &mut impl Read) -> Result<LogSummary, LogReadError> {
     if version != SCHEMA_VERSION {
         return Err(LogError::UnsupportedVersion.into());
     }
