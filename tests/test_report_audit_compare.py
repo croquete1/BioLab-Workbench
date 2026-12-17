@@ -113,6 +113,99 @@ class AuditCompareTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             compare.compare(previous, current)
 
+    def test_reconcile_requires_exact_marginals_not_order_or_identity(self):
+        old, new = fixtures()
+        data = compare.compare(old, new)
+        original = copy.deepcopy((data, old, new))
+        self.assertIs(compare.reconcile(data, old, new), data)
+        self.assertEqual((data, old, new), original)
+        reordered = report([(row['kind'], row['state']) for row in reversed(old['items'])])
+        self.assertIs(compare.reconcile(data, reordered, new), data)
+        alternative = report([('benchmark', 'coherent'), ('inventory-summary', 'invalid'),
+                              ('inventory-summary', 'unreadable')])
+        self.assertEqual(alternative['counts'], old['counts'])
+        for previous, current in ((new, old), (alternative, new), (old, old)):
+            with self.assertRaises(ValueError):
+                compare.reconcile(data, previous, current)
+        forged = compare.compare(alternative, new)
+        compare.validate_comparison(forged)
+        with self.assertRaises(ValueError):
+            compare.reconcile(forged, old, new)
+
+    def test_html_accessibility_and_provenance(self):
+        from test_report_audit_view import Page
+        items = [(kind, audit.STATES[i % 3]) for i, kind in enumerate(audit.KINDS)]
+        items.extend([items[0]] * (audit.MAX_ITEMS - len(items)))
+        data = compare.compare(report(items), report([('benchmark', 'invalid')]))
+        for mode, note in compare.PROVENANCE.items():
+            raw = compare.render(data, 'html', mode=mode)
+            html = raw.decode()
+            page = Page()
+            page.feed(html)
+            self.assertEqual(page.tags.count('table'), 2)
+            self.assertEqual(page.row_headers, 4 + 3 * len(audit.KINDS))
+            self.assertEqual(len(page.regions), 2)
+            self.assertTrue(all(region['tabindex'] == '0' and region['aria-label']
+                                for region in page.regions))
+            self.assertTrue(all(link.startswith('#') and link[1:] in page.ids for link in page.links))
+            self.assertTrue(set(('script', 'iframe', 'object', 'form', 'img', 'link')).isdisjoint(page.tags))
+            self.assertIn(note, html)
+            self.assertIn('Diferença = segundo menos primeiro.', html)
+            self.assertIn('não identifica documentos', html)
+            self.assertIn('Contrato v2; fontes v8 / v1.', html)
+            self.assertEqual(raw, compare.render(data, 'html', mode=mode))
+        with self.assertRaises(ValueError):
+            compare.render(data, 'html', mode='untrusted')
+
+    def test_cli_reconciles_explicit_sources_and_preserves_destinations(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            old, new, saved, out = [root / name for name in
+                                    ('private-old', 'private-new', 'private-saved', 'output')]
+            previous, current = fixtures()
+            old.write_bytes(audit.encode_report(previous))
+            new.write_bytes(audit.encode_report(current))
+
+            def run(*args):
+                return subprocess.run([sys.executable, '-m', 'scripts.report_audit_compare',
+                                       *map(str, args)], cwd=ROOT, capture_output=True, timeout=30)
+
+            produced = run('compare', old, new)
+            self.assertEqual(produced.returncode, 0)
+            saved.write_bytes(produced.stdout)
+            command = ('verify', saved, '--previous', old, '--current', new)
+            result = run(*command)
+            self.assertEqual((result.returncode, result.stdout, result.stderr),
+                             (0, produced.stdout, b''))
+            for fmt in ('text', 'html'):
+                result = run(*command, '--format', fmt)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertIn(compare.PROVENANCE['matched'].encode(), result.stdout)
+                self.assertNotIn(b'private-', result.stdout)
+            self.assertEqual(run('compare', old, new, '--format', 'html').returncode, 0)
+            self.assertEqual(run(*command, '--output', out).returncode, 0)
+            self.assertEqual(out.read_bytes(), produced.stdout)
+            for path in (old, new, saved, out):
+                original = path.read_bytes()
+                result = run(*command, '--output', path)
+                self.assertEqual((result.returncode, result.stdout), (1, b''))
+                self.assertEqual(path.read_bytes(), original)
+            out.unlink()
+            result = run('verify', saved, '--previous', old, '--output', out)
+            self.assertEqual((result.returncode, result.stdout), (2, b''))
+            self.assertFalse(out.exists())
+            wrong = report([('benchmark', 'coherent')])
+            new.write_bytes(audit.encode_report(wrong))
+            result = run(*command, '--output', out)
+            self.assertEqual((result.returncode, result.stdout), (2, b''))
+            self.assertFalse(out.exists())
+            new.unlink()
+            result = run(*command, '--output', out)
+            self.assertEqual((result.returncode, result.stdout), (1, b''))
+            self.assertFalse(out.exists())
+            self.assertEqual(run('verify', saved).stdout, produced.stdout)
+            self.assertEqual(set(root.iterdir()), {old, saved})
+
     def test_cli_publication_verification_and_failures(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
