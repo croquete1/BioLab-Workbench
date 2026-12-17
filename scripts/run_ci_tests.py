@@ -19,8 +19,8 @@ PATTERNS = {
     'metadata': 'e2e_metadata.py',
 }
 # Pisos unitários: #321 (49827266549) e regressões #323 (49827001647),
-# 747 IDs em 71 módulos; seis configurações Python de #410/#412/#414/#416
-# (50035801168, 50055169340, 50064154257 e 50073713093).
+# 749 IDs em 71 módulos; seis configurações Python de #410/#412/#414/#416/#418
+# (50035801168, 50055169340, 50064154257, 50073713093 e 50090583903).
 # Crescimento livre; reduções ou movimentos deliberados exigem revisão.
 MIN_MODULE_TESTS = {
     'unit': {
@@ -81,8 +81,8 @@ MIN_MODULE_TESTS = {
         'test_queue_summary': 11,
         'test_queue_verify': 8,
         'test_release_source': 29,
-        'test_report_audit': 13,
-        'test_report_audit_view': 5,
+        'test_report_audit': 14,
+        'test_report_audit_view': 6,
         'test_roadmap': 38,
         'test_storage_inventory': 10,
         'test_telemetry_comparison_verify': 3,
