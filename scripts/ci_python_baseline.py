@@ -17,7 +17,8 @@ A exportação física do caderno (#382) passou nas seis configurações Python 
 As cinco provas do dossier (#384) passaram nas seis configurações Python de 49932419177.
 As quatro provas de fusão de cadernos (#386) passaram nas seis configurações Python de 49935981163.
 As quatro provas do pacote portátil (#388) passaram nas seis configurações Python de 49939973309.
-Total: 708 IDs.
+As cinco provas de publicação exclusiva (#390) passaram nas seis configurações Python de 49940845307.
+Total: 713 IDs.
 Integração preservada nos dois SO, conforme #298 (49786865915).
 A prova de compilação própria #368 (49914932091) passou nos quatro
 percursos metadata, totalizando 16 identidades obrigatórias nessa suite.
@@ -730,6 +731,11 @@ REQUIRED_TESTS = {
         'test_workspace_notebook_batch.WorkspaceNotebookBatchTests.test_limits_and_no_partial_merge',
         'test_workspace_notebook_batch.WorkspaceNotebookBatchTests.test_merge_remaps_in_input_order',
         'test_workspace_notebook_batch.WorkspaceNotebookBatchTests.test_strict_contract_and_text_preservation',
+        'test_workspace_output.WorkspaceOutputTests.test_actual_publication_and_repeated_call',
+        'test_workspace_output.WorkspaceOutputTests.test_cleanup_failure_does_not_remove_published_result',
+        'test_workspace_output.WorkspaceOutputTests.test_existing_destination_and_racing_producer',
+        'test_workspace_output.WorkspaceOutputTests.test_real_notebook_and_dossier_cli_do_not_overwrite',
+        'test_workspace_output.WorkspaceOutputTests.test_write_sync_and_link_failure_leave_no_partial_destination',
         'test_workspace_package.WorkspacePackageTests.test_cli_build_verify_and_failure',
         'test_workspace_package.WorkspacePackageTests.test_extracted_notebook_import_edit_and_dossier',
         'test_workspace_package.WorkspacePackageTests.test_recomputed_hashes_do_not_prove_checkout_match',
