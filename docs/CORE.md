@@ -377,3 +377,11 @@ python -m scripts.adapter_resources --adapter descritor.json --inventory inventa
 ```
 
 A consulta guardada de nvidia_inventory é validada e reduzida à distribuição de VRAM total, sem endereços PCI, driver ou ordem de dispositivos. A comparação v2 acrescenta `nvidia_vram`, uma distribuição independente do campo `vram` do inventário geral. Nunca combinar os registos, preencher os desconhecidos de uma fonte com a outra, somar memória de dispositivos ou atribuir identidade. Cada diferença é apenas total reportado menos pedido, em bytes; para backend CPU, diferença null. Zero registos observados não equivale a indisponível. Sem consulta NVIDIA o contrato v1 mantém-se. Não confirma VRAM livre, correspondência de máquina, backend, capacidade, admissão ou autorização. Quatro provas candidatas abrangem CLI, versões, estados e percurso A2; sem novas dependências/workflows.
+
+## VRAM livre observada (F02.1/F09.1)
+
+```sh
+python -m scripts.adapter_resources --adapter descritor.json --inventory inventario.json --telemetry observacao.json --format json --output requisitos.json
+```
+
+A opção lê exclusivamente a observação v1 já guardada de `nvidia_telemetry`; não inicia uma sondagem. A projeção v3 acrescenta distribuição marginal da VRAM livre, com diferenças exatas por valor observado e multiplicidades, sem incluir temperatura, potência, identidades ou relações entre métricas. A fonte pode estar parcial por outra métrica; zero observado não significa desconhecido. Não associar nem somar dispositivos, não substituir o inventário geral ou consulta NVIDIA total, não inferir atualidade, disponibilidade garantida ou compatibilidade. Sem telemetria, v1/v2 inalteradas; a consulta NVIDIA total continua opcional. Nenhuma reserva, seleção, admissão ou execução. F02.1/F09.1 abertas.

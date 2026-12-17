@@ -37,7 +37,7 @@ else:
 BASE_FIELDS = {'schema_version', 'references', 'comparison', 'inventory_summary',
                'content_verified', 'review_verified', 'compute_capabilities_verified'}
 OPTIONAL = {'adapter', 'queue_summary', 'queue_comparison', 'exchange_summary', 'nvidia_summary',
-            'inventory_details', 'resource_comparison'}
+            'inventory_details', 'resource_comparison', 'nvidia_free_vram'}
 
 
 def version_and_flags(data, flags):
@@ -61,18 +61,22 @@ def validate_model(data):
         require(data['inventory_summary'] == render_summary(projection))
     if 'adapter' in data:
         validate_adapter(data['adapter'])
+    if 'nvidia_free_vram' in data:
+        require('resource_comparison' in data and type(data['nvidia_free_vram']) is dict)
     if 'resource_comparison' in data:
         require('adapter' in data and 'inventory_details' in data)
         comparison = data['resource_comparison']
         require(type(comparison) is dict)
         version = comparison.get('schema_version')
-        require(type(version) is int and version in (1, 2))
+        require(type(version) is int and version in (1, 2, 3))
+        require(('nvidia_free_vram' in data) == (version == 3))
         if version == 2:
             require('nvidia_summary' in data and type(data['nvidia_summary']) is dict)
         # v1 histórico também podia conter uma consulta NVIDIA separada.
         expected = compare_resources(data['adapter'], data['inventory_details'],
                                      inventory_kind='summary',
-                                     nvidia=data['nvidia_summary'] if version == 2 else None)
+                                     nvidia=data.get('nvidia_summary') if version >= 2 else None,
+                                     free_vram=data.get('nvidia_free_vram'))
         # Igualdade Python aceita bool == int e float == int; confrontar
         # a representação JSON canónica para conservar os tipos exatos.
         require(json.dumps(data['resource_comparison'], sort_keys=True, allow_nan=False)

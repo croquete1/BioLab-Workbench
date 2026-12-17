@@ -8,11 +8,18 @@ import platform
 import re
 import subprocess
 
-from . import nvidia_inventory
-from .cli_exit import exit_cli, report_error, write_output
-from .hardware_summary import reject_constant, unique_object
-from .local_input import read_regular_file
-from .probe_capture import capture_probe
+if __package__:
+    from . import nvidia_inventory
+    from .cli_exit import exit_cli, report_error, write_output
+    from .hardware_summary import reject_constant, unique_object
+    from .local_input import read_regular_file
+    from .probe_capture import capture_probe
+else:
+    import nvidia_inventory
+    from cli_exit import exit_cli, report_error, write_output
+    from hardware_summary import reject_constant, unique_object
+    from local_input import read_regular_file
+    from probe_capture import capture_probe
 
 MAX_OUTPUT = 65_536
 MAX_DEVICES = 256
@@ -186,6 +193,63 @@ def decode_report(payload):
     require(len(payload) <= MAX_OUTPUT)
     return validate_report(json.loads(payload.decode('utf-8'), object_pairs_hook=unique_object,
                                       parse_constant=reject_constant))
+
+
+def validate_free_vram_projection(data):
+    """Validar apenas a distribuição marginal de memória livre guardada."""
+    require(type(data) is dict and data.keys() ==
+            {'schema_version', 'source', 'status', 'received_records',
+             'known_records', 'distribution', 'device_identity_verified',
+             'current_availability_verified'})
+    require(type(data['schema_version']) is int and data['schema_version'] == 1)
+    require(data['source'] == 'nvidia-smi')
+    require(data['device_identity_verified'] is False
+            and data['current_availability_verified'] is False)
+    state, count, known = data['status'], data['received_records'], data['known_records']
+    require(type(state) is str and state in STATES)
+    rows = data['distribution']
+    require(type(rows) is list and len(rows) <= MAX_DEVICES)
+    if state not in ('observed', 'partial'):
+        require(count is None and known is None and not rows)
+        return data
+    require(type(count) is int and 0 <= count <= MAX_DEVICES)
+    require(type(known) is int and 0 <= known <= count)
+    if state == 'observed':
+        require(known == count)
+    else:
+        # A parcialidade pode provir de outras métricas, não só da VRAM livre.
+        require(count > 0)
+    last, total = None, 0
+    for row in rows:
+        require(type(row) is dict and row.keys() == {'free_bytes', 'records'})
+        size, frequency = row['free_bytes'], row['records']
+        validate_metric_value('vram_free_bytes', size)
+        require(last is None or size > last)
+        require(type(frequency) is int and 1 <= frequency <= count)
+        last = size
+        total += frequency
+    require(total == known)
+    return data
+
+
+def project_free_vram(data):
+    """Projetar sem conservar associações a temperatura, potência ou outros valores."""
+    validate_report(data)
+    count = data['received_records']
+    buckets = Counter(row['vram_free_bytes'] for row in data['records']
+                      if row['vram_free_bytes'] is not None)
+    return validate_free_vram_projection({
+        'schema_version': 1, 'source': 'nvidia-smi', 'status': data['status'],
+        'received_records': count,
+        'known_records': sum(buckets.values()) if count is not None else None,
+        'distribution': [{'free_bytes': size, 'records': frequency}
+                         for size, frequency in sorted(buckets.items())],
+        'device_identity_verified': False, 'current_availability_verified': False,
+    })
+
+
+def decode_free_vram(payload):
+    return project_free_vram(decode_report(payload))
 
 
 def metric_projection(report, key):

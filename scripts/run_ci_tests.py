@@ -19,7 +19,8 @@ PATTERNS = {
     'metadata': 'e2e_metadata.py',
 }
 # Pisos unitários: #321 (49827266549) e regressões #323 (49827001647),
-# 732 IDs em 69 módulos; seis configurações Python de #404 (49949687832).
+# 742 IDs em 71 módulos; seis configurações Python de #410 e #412
+# (50035801168 e 50055169340, respetivamente).
 # Crescimento livre; reduções ou movimentos deliberados exigem revisão.
 MIN_MODULE_TESTS = {
     'unit': {
@@ -52,7 +53,7 @@ MIN_MODULE_TESTS = {
         'test_cli_input': 8,
         'test_cli_output': 11,
         'test_cpu_topology': 21,
-        'test_demo_package': 7,
+        'test_demo_package': 9,
         'test_demo_panel': 12,
         'test_dependency_lock': 3,
         'test_docs_links': 14,
@@ -68,6 +69,7 @@ MIN_MODULE_TESTS = {
         'test_metadata_report': 22,
         'test_metadata_verify': 5,
         'test_nvidia_inventory': 16,
+        'test_nvidia_resources': 4,
         'test_nvidia_summary': 6,
         'test_nvidia_telemetry': 13,
         'test_package_verify': 12,
@@ -84,6 +86,7 @@ MIN_MODULE_TESTS = {
         'test_roadmap': 38,
         'test_storage_inventory': 10,
         'test_telemetry_comparison_verify': 3,
+        'test_telemetry_resources': 4,
         'test_upstreams': 45,
         'test_vram_distribution': 4,
         'test_windows_cpu': 22,
