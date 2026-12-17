@@ -33,6 +33,8 @@ FIXTURES = ROOT / 'tests' / 'fixtures'
 WS_GUID = '258EAFA5-E914-47DA-95CA-C5AB0DC85B11'
 # Limites explícitos: nenhuma espera do teste é ilimitada.
 STARTUP_S = 20
+# Apenas aquisição inicial do marcador, não navegação nem testes.
+PORT_STARTUP_S = (20, 40)
 CALL_S = 15
 CLOSE_S = 5
 MAX_FRAME = 8 * 1024 * 1024
@@ -106,6 +108,10 @@ def require_settled(result):
 
 class DevToolsError(RuntimeError):
     pass
+
+
+class StartupPortTimeout(DevToolsError):
+    """Browser ainda vivo, mas sem marcador válido dentro do prazo."""
 
 
 def remaining(deadline, clock):
@@ -346,34 +352,59 @@ class Browser:
     """Browser headless com perfil temporário e porta de depuração efémera."""
 
     def __init__(self, directory):
-        self.profile = Path(directory) / 'perfil'
-        self.page = None
-        self.process = subprocess.Popen(
-            [browser_path(), '--headless', '--disable-gpu', '--no-first-run',
-             '--no-default-browser-check', '--disable-extensions',
-             '--remote-debugging-address=127.0.0.1', '--remote-debugging-port=0',
-             f'--user-data-dir={self.profile}', 'about:blank'],
-            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-        )
-        try:
-            self.port = self._port()
-            self.page = DevTools(self._page_target())
-        except BaseException:
-            self.close()
-            raise
+        executable = browser_path()
+        for attempt, timeout in enumerate(PORT_STARTUP_S, 1):
+            # Nunca reutilizar o perfil de um processo cujo arranque falhou.
+            self.profile = Path(tempfile.mkdtemp(prefix='perfil-', dir=directory))
+            self.page = None
+            self.process = subprocess.Popen(
+                [executable, '--headless', '--disable-gpu', '--no-first-run',
+                 '--no-default-browser-check', '--disable-extensions',
+                 '--remote-debugging-address=127.0.0.1', '--remote-debugging-port=0',
+                 f'--user-data-dir={self.profile}', 'about:blank'],
+                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+            )
+            try:
+                self.port = self._port(timeout)
+                self.page = DevTools(self._page_target())
+            except StartupPortTimeout:
+                self.close()
+                # Não repetir uma falha de ligação/navegação nem um teste.
+                print(f'BROWSER_STARTUP marker_timeout attempt={attempt} '
+                      f'limit_s={timeout}', file=sys.stderr, flush=True)
+                if attempt == len(PORT_STARTUP_S):
+                    raise
+                continue
+            except BaseException:
+                self.close()
+                raise
+            if attempt > 1:
+                print(f'BROWSER_STARTUP recovered attempt={attempt}', file=sys.stderr, flush=True)
+            return
 
-    def _port(self):
+    def _port(self, timeout):
         marker = self.profile / 'DevToolsActivePort'
-        deadline = time.monotonic() + STARTUP_S
-        while time.monotonic() < deadline:
+        deadline = time.monotonic() + timeout
+        while True:
             if self.process.poll() is not None:
                 raise DevToolsError(f'browser terminou com código {self.process.returncode}')
+            if time.monotonic() >= deadline:
+                break
             try:
                 first = marker.read_text(encoding='ascii').splitlines()[0]
-                return int(first)
+                port = int(first)
             except (OSError, IndexError, ValueError):
-                time.sleep(0.1)
-        raise DevToolsError('DevToolsActivePort não apareceu')
+                pass
+            else:
+                if 1 <= port <= 65535 and time.monotonic() < deadline:
+                    return port
+            left = deadline - time.monotonic()
+            if left <= 0:
+                break
+            time.sleep(min(0.1, left))
+        if self.process.poll() is not None:
+            raise DevToolsError(f'browser terminou com código {self.process.returncode}')
+        raise StartupPortTimeout('DevToolsActivePort não apareceu dentro do prazo')
 
     def version(self):
         return http_json(self.port, '/json/version', time.monotonic() + CALL_S).get('Browser')
