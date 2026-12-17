@@ -29,7 +29,10 @@ As duas provas de publicação A1 (#412) passaram nas seis configurações de 50
 As três provas de publicação do núcleo (#414) passaram nas seis configurações de 50064154257.
 As duas provas de limites de tentativas (#416) passaram nas seis configurações de 50073713093.
 As duas provas de publicação de auditoria (#418) passaram nas seis configurações de 50090583903.
-Total: 749 IDs.
+As três provas de #421/#422 passaram nas seis configurações de 50097740701 e 50097749969.
+As quatro provas de arranque do browser (#426) passaram nas seis configurações de 50107350899.
+As quatro provas de prontidão HTTP (#428) passaram nas seis configurações de 50119103521.
+Total: 760 IDs.
 Integração preservada nos dois SO, conforme #298 (49786865915).
 A prova de compilação própria #368 (49914932091) passou nos quatro
 percursos metadata, totalizando 16 identidades obrigatórias nessa suite.
@@ -145,6 +148,14 @@ REQUIRED_TESTS = {
         'test_browser_support.BrowserDirectoryTests.test_context_manager_retries_all_supported_transient_errors',
         'test_browser_support.BrowserDirectoryTests.test_deadline_bounds_last_sleep_and_propagates_error',
         'test_browser_support.BrowserDirectoryTests.test_unexpected_error_is_not_retried',
+        'test_browser_support.BrowserStartupTests.test_marker_acceptance_is_bounded_and_validates_port',
+        'test_browser_support.BrowserStartupTests.test_marker_timeout_restarts_with_distinct_profile',
+        'test_browser_support.BrowserStartupTests.test_other_startup_errors_never_retry',
+        'test_browser_support.BrowserStartupTests.test_persistent_marker_failure_is_not_accepted',
+        'test_browser_support.BrowserStartupTests.test_target_protocol_and_process_errors_are_fatal',
+        'test_browser_support.BrowserStartupTests.test_target_readiness_recovers_only_transient_transport',
+        'test_browser_support.BrowserStartupTests.test_target_timeout_has_absolute_budget_and_rejects_late_reply',
+        'test_browser_support.BrowserStartupTests.test_target_timeout_recovers_once_before_handshake',
         'test_ci_merge.CIMergeTests.test_checkout_observations_and_tree_mismatch',
         'test_ci_merge.CIMergeTests.test_cli_complete_pair_and_incomplete_protection',
         'test_ci_merge.CIMergeTests.test_mixed_runs_attempts_steps_labels_and_job_ids',
@@ -584,6 +595,8 @@ REQUIRED_TESTS = {
         'test_queue_summary.QueueSummaryTests.test_small_snapshots_use_direct_validation',
         'test_queue_verify.QueueVerifyTests.test_all_single_record_state_attempt_boundary_pairs',
         'test_queue_verify.QueueVerifyTests.test_cli_and_invalid_documents',
+        'test_queue_verify.QueueVerifyTests.test_direction_capacity_accepts_mixed_exhaustion_and_unmatched',
+        'test_queue_verify.QueueVerifyTests.test_direction_capacity_rejects_forced_and_overlapping_pairs',
         'test_queue_verify.QueueVerifyTests.test_direction_bounds_accept_exhaustive_two_pair_boundaries',
         'test_queue_verify.QueueVerifyTests.test_direction_bounds_reject_impossible_state_floors',
         'test_queue_verify.QueueVerifyTests.test_magnitude_and_conflict_bounds',
@@ -624,6 +637,7 @@ REQUIRED_TESTS = {
         'test_report_audit.ReportAuditTests.test_direct_html_checks_write_failure_and_selection_before_io',
         'test_report_audit.ReportAuditTests.test_direct_html_uses_same_contract_and_preserves_codes',
         'test_report_audit.ReportAuditTests.test_explicit_output_preserves_documents_and_diagnostic_codes',
+        'test_report_audit.ReportAuditTests.test_missing_selected_input_cannot_be_created_as_output',
         'test_report_audit.ReportAuditTests.test_mixed_failures_continue_in_order_and_precedence',
         'test_report_audit.ReportAuditTests.test_native_mixed_cli_and_saved_panel',
         'test_report_audit.ReportAuditTests.test_no_format_inference_and_closed_json',
