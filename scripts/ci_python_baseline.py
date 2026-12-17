@@ -32,7 +32,8 @@ As duas provas de publicação de auditoria (#418) passaram nas seis configuraç
 As três provas de #421/#422 passaram nas seis configurações de 50097740701 e 50097749969.
 As quatro provas de arranque do browser (#426) passaram nas seis configurações de 50107350899.
 As quatro provas de prontidão HTTP (#428) passaram nas seis configurações de 50119103521.
-Total: 760 IDs.
+As duas provas de associação REST (#424) passaram nas seis configurações de 50121110247.
+Total: 762 IDs.
 Integração preservada nos dois SO, conforme #298 (49786865915).
 A prova de compilação própria #368 (49914932091) passou nos quatro
 percursos metadata, totalizando 16 identidades obrigatórias nessa suite.
@@ -158,6 +159,8 @@ REQUIRED_TESTS = {
         'test_browser_support.BrowserStartupTests.test_target_timeout_recovers_once_before_handshake',
         'test_ci_merge.CIMergeTests.test_checkout_observations_and_tree_mismatch',
         'test_ci_merge.CIMergeTests.test_cli_complete_pair_and_incomplete_protection',
+        'test_ci_merge.CIMergeTests.test_explicit_pr_association_and_legacy_absence',
+        'test_ci_merge.CIMergeTests.test_explicit_pr_association_rejects_contradictions',
         'test_ci_merge.CIMergeTests.test_mixed_runs_attempts_steps_labels_and_job_ids',
         'test_ci_merge.CIMergeTests.test_pair_exact_and_immutable',
         'test_ci_merge.CIMergeTests.test_wrong_pr_base_head_merge_and_repository',
