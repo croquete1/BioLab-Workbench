@@ -5,6 +5,7 @@ from pathlib import Path
 import time
 import unittest
 
+from scripts import workspace_notebook
 from tests.browser_support import BrowserDirectory
 from tests.e2e_keyboard import Browser
 
@@ -193,6 +194,29 @@ PROBE = r"""
     for (let i = 0; i < 20; i++) $('refazer').click();
     check('redo-bounded', $('refazer').disabled
       && $('contagem').textContent === '(22/22)');
+    const invalidBooks = [
+      ['duplicate-key', '{"schema_version":1,"schema_versi\\u006fn":1,"records":[]}'],
+      ['fractional-version', '{"schema_version":1.0,"records":[]}'],
+      ['fractional-id', saved.replace('"id":1', '"id":1e0')],
+      ['isolated-surrogate', saved.replace('Registo editado', '\\ud800')],
+      ['multiline-title', saved.replace('Registo editado', 'linha\\nseguinte')],
+      ['cr-in-objective', saved.replace('Fixture de software', 'linha\\rseguinte')],
+      ['empty-bom-title', saved.replace('Registo editado', '\\ufeff')]
+    ];
+    for (const [name, raw] of invalidBooks) {
+      await load(raw);
+      check(name, $('status').textContent.includes('recusada')
+        && $('contagem').textContent === '(22/22)');
+    }
+    const preserved = JSON.parse(saved);
+    preserved.records[0].title = '  Título  ';
+    preserved.records[0].objective = '  Objetivo\n  ';
+    preserved.records[0].notes = 'Chave ":" e emoji 🙂';
+    await load(JSON.stringify(preserved));
+    click('Editar 1');
+    $('guardar').click();
+    $('exportar').click();
+    check('preserve-editor-text', await exported.text() === JSON.stringify(preserved));
   } catch (error) {
     outcomes.push('ERROR: ' + error.message);
   }
@@ -229,7 +253,10 @@ class WorkspaceNotebookTests(unittest.TestCase):
                     'append-draft', 'unknown-field', 'undo-bulk', 'redo-bulk',
                     'undo-protects-draft', 'undo-removal', 'new-change-clears-redo',
                     'replace-history', 'undo-replace', 'redo-replace',
-                    'history-bounded', 'redo-bounded',
+                    'history-bounded', 'redo-bounded', 'duplicate-key',
+                    'fractional-version', 'fractional-id', 'isolated-surrogate',
+                    'multiline-title', 'cr-in-objective', 'empty-bom-title',
+                    'preserve-editor-text',
                 ])
                 self.assertTrue(tools.evaluate(
                     'document.documentElement.scrollWidth <= '
@@ -301,6 +328,8 @@ class WorkspaceNotebookTests(unittest.TestCase):
                     time.sleep(0.05)
                 else:
                     self.fail('Exportação não concluída dentro do prazo.')
+                self.assertEqual(target.read_bytes(), workspace_notebook.encode_records(
+                    workspace_notebook.decode_notebook(target.read_bytes())))
                 self.assertEqual(data, {'schema_version': 1, 'records': [{
                     'id': 1, 'title': 'Exportação real', 'state': 'rascunho',
                     'objective': 'Fixture local', 'notes': '',

@@ -153,7 +153,37 @@ small { display: block; }
     && keys.every(key => Object.prototype.hasOwnProperty.call(obj, key));
   const validText = (value, limit, required) => typeof value === 'string'
     && value.length <= limit && (!required || value.trim().length > 0)
-    && !/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/.test(value);
+    && !/[\u0000-\u0008\u000b\u000c\u000d\u000e-\u001f\u007f]/.test(value)
+    && !/[\uD800-\uDFFF]/u.test(value);
+  // JSON.parse valida a gramática; uma segunda passagem lexical rejeita
+  // chaves repetidas e números não inteiros antes de aceitar o objeto.
+  // O token de string consome escapes completos, mesmo com ':' ou '{' no texto.
+  function strictJSON(text) {
+    const data = JSON.parse(text);
+    const tokens = /"(?:[^"\\]|\\[\s\S])*"|[{}\[\]:,]|-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?|true|false|null/g;
+    const colon = /[ \t\r\n]*:/y;
+    const stack = [];
+    let match;
+    while ((match = tokens.exec(text)) !== null) {
+      const token = match[0];
+      if (token === '{') stack.push(new Set());
+      else if (token === '[') stack.push(null);
+      else if (token === '}' || token === ']') stack.pop();
+      else if (token[0] === '"') {
+        colon.lastIndex = tokens.lastIndex;
+        if (colon.test(text)) {
+          const key = JSON.parse(token);
+          const keys = stack[stack.length - 1];
+          if (keys.has(key)) throw new Error('Chave JSON repetida.');
+          keys.add(key);
+        }
+      } else if (/^-?\d/.test(token) && !/^-?\d+$/.test(token)) {
+        throw new Error('Esperado um número inteiro em JSON.');
+      }
+      if (stack.length > 3) throw new Error('Estrutura JSON demasiado profunda.');
+    }
+    return data;
+  }
   function checked(data) {
     if (!exact(data, ['schema_version', 'records']) || data.schema_version !== 1
         || !Array.isArray(data.records) || data.records.length > MAX_RECORDS) {
@@ -164,6 +194,7 @@ small { display: block; }
       if (!exact(record, ['id', 'title', 'state', 'objective', 'notes'])
           || !Number.isSafeInteger(record.id) || record.id < 1 || record.id > 1000000000
           || ids.has(record.id) || !validText(record.title, 100, true)
+          || record.title.includes('\n')
           || !STATES.has(record.state) || !validText(record.objective, 500, true)
           || !validText(record.notes, 500, false)) {
         throw new Error('Registo inválido ou identificador repetido.');
@@ -265,8 +296,8 @@ small { display: block; }
         const used = new Set(records.map(record => record.id));
         id = nextId(used);
       }
-      const record = {id, title: $('titulo').value.trim(), state: $('fase').value,
-        objective: $('objetivo').value.trim(), notes: $('notas').value};
+      const record = {id, title: $('titulo').value, state: $('fase').value,
+        objective: $('objetivo').value, notes: $('notas').value};
       const next = editing === null ? [...records, record]
         : records.map(old => old.id === id ? record : old);
       const candidate = checked({schema_version: 1, records: next});
@@ -338,7 +369,7 @@ small { display: block; }
     try {
       if (file.size > MAX_BYTES) throw new Error('Ficheiro excede 128 KiB.');
       const text = new TextDecoder('utf-8', {fatal: true}).decode(await file.arrayBuffer());
-      const candidate = checked(JSON.parse(text));
+      const candidate = checked(strictJSON(text));
       serialized(candidate);
       if (mode === 'append') {
         if (draft()) { status('Guardar ou cancelar a edição antes de acrescentar.'); return; }

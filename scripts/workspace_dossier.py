@@ -2,55 +2,14 @@
 import argparse
 from collections import Counter
 from html import escape
-import json
 from pathlib import Path
-import re
 
 from . import a2_verify, hardware_summary, report_audit_contract, report_audit_view
 from .cli_exit import exit_cli, report_error, write_output
 from .local_input import read_regular_file
 from .package_format import MAX_PACKAGE_BYTES
 
-MAX_NOTEBOOK = 128 * 1024
-MAX_RECORDS = 100
-STATES = {'rascunho': 'Rascunho', 'preparacao': 'Em preparação',
-          'revisto': 'Revisto (apenas planeamento)'}
-CONTROL = re.compile(r'[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]')
-
-
-def text_field(value, limit, required=False):
-    if (type(value) is not str or (required and not value.strip())
-            or CONTROL.search(value) or len(value.encode('utf-16-le')) // 2 > limit):
-        raise ValueError('Campo de planeamento inválido.')
-
-
-def decode_notebook(payload):
-    """Contrato v1 do caderno, com leitura JSON estrita e Unicode válido."""
-    try:
-        if len(payload) > MAX_NOTEBOOK:
-            raise ValueError('Caderno demasiado extenso.')
-        data = json.loads(payload.decode('utf-8-sig'),
-                          object_pairs_hook=hardware_summary.unique_object,
-                          parse_constant=hardware_summary.reject_constant)
-        if (type(data) is not dict or set(data) != {'schema_version', 'records'}
-                or type(data['schema_version']) is not int or data['schema_version'] != 1
-                or type(data['records']) is not list or len(data['records']) > MAX_RECORDS):
-            raise ValueError('Caderno inválido.')
-        ids = set()
-        for row in data['records']:
-            if (type(row) is not dict
-                    or set(row) != {'id', 'title', 'state', 'objective', 'notes'}
-                    or type(row['id']) is not int or not 1 <= row['id'] <= 1_000_000_000
-                    or row['id'] in ids or type(row['state']) is not str
-                    or row['state'] not in STATES):
-                raise ValueError('Registo inválido.')
-            ids.add(row['id'])
-            text_field(row['title'], 100, True)
-            text_field(row['objective'], 500, True)
-            text_field(row['notes'], 500)
-        return data['records']
-    except (ValueError, KeyError, TypeError, RecursionError, OverflowError) as error:
-        raise ValueError('Caderno inválido ou incoerente.') from error
+from .workspace_notebook import MAX_NOTEBOOK, STATES, decode_notebook
 
 
 def section(key, title, content):
