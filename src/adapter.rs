@@ -336,10 +336,7 @@ fn add_catalog_entry(
 /// Uma linha "---" separa blocos; não há separador inicial, final ou repetido.
 /// A saída canónica ordena ID e os três componentes numéricos da versão.
 /// Dois descritores com o mesmo ID e versão são erro, mesmo se iguais.
-pub fn parse_catalog(
-    version: &str,
-    input: &[u8],
-) -> Result<Vec<AdapterDescriptor>, CatalogError> {
+pub fn parse_catalog(version: &str, input: &[u8]) -> Result<Vec<AdapterDescriptor>, CatalogError> {
     if version != SCHEMA_VERSION {
         return Err(CatalogError::UnsupportedVersion);
     }

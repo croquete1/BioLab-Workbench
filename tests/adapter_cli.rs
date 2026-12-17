@@ -111,7 +111,6 @@ fn rejects_versions_arguments_size_and_encoding() {
     }
 }
 
-
 #[test]
 fn catalog_shared_fixture_and_canonical_order() {
     let input = include_str!("fixtures/adapter-catalog-v1.tsv").replace("\r\n", "\n");
