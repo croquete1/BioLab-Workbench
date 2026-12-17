@@ -1,5 +1,7 @@
 # Estado e continuidade
 
+**F09.1 — integridade da comparação Git:** o benchmark recusa entradas do índice ocultas/não regulares, transformações de conteúdo explícitas no índice/worktree (incluindo valores ambíguos), ficheiros ignorados e alterações normais; mantém conversão EOL/CRLF. Usar dois worktrees novos, sem cache local, e `python -B -m scripts.benchmark_adapter_catalog` para não criar bytecode. Git real local: nove controlos negativos e controlos limpo/CRLF passaram na função isolada; testes integrados candidatos, benchmark dos checkouts reais ainda pendente. Não é garantia contra mutação concorrente ou código hostil; sem novos workflows, dependências ou fecho de critérios.
+
 2026-12-09 — BioLab Workbench.
 
 ## Atualização de continuidade — 2026-12-17

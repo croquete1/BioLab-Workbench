@@ -102,16 +102,44 @@ def check_checkout(root, sha):
         raise ValueError('SHA Git completo obrigatório.')
     root = root.resolve(strict=True)
 
-    def git(*args):
+    def git(*args, input=None):
         return subprocess.run(['git', '--no-optional-locks', '-C', str(root), *args],
-                              capture_output=True, check=True, timeout=30).stdout
+                              input=input, capture_output=True, check=True, timeout=30).stdout
 
     if Path(git('rev-parse', '--show-toplevel').decode('utf-8').strip()).resolve() != root:
         raise ValueError('Indicar a raiz do checkout.')
     if git('rev-parse', 'HEAD').decode('ascii').strip() != sha:
         raise ValueError('SHA do checkout divergente.')
-    if git('status', '--porcelain', '--untracked-files=normal'):
-        raise ValueError('Checkout não limpo.')
+    raw = git('ls-files', '-v', '--stage', '-z')
+    tracked = set()
+    if not raw or not raw.endswith(b'\0'):
+        raise ValueError('Inventário Git incompleto.')
+    for entry in raw[:-1].split(b'\0'):
+        metadata, separator, path = entry.partition(b'\t')
+        fields = metadata.split()
+        if (not separator or not path or len(fields) != 4 or fields[0] != b'H'
+                or fields[1] not in (b'100644', b'100755') or fields[3] != b'0'
+                or path in tracked):
+            raise ValueError('Checkout contém flags ocultas ou entradas não regulares.')
+        tracked.add(path)
+    # Explicit transformations can hide modified content from git status.
+    # --all distinguishes genuine absence from names such as filter=unset.
+    dangerous = {b'filter', b'ident', b'working-tree-encoding'}
+    paths = b'\0'.join(sorted(tracked)) + b'\0'
+    for options in ((), ('--cached',)):
+        attrs = git('check-attr', *options, '--all', '-z', '--stdin', input=paths).split(b'\0')
+        if attrs[-1] != b'' or (len(attrs) - 1) % 3:
+            raise ValueError('Inventário de atributos incompleto.')
+        seen = set()
+        for path, attr, value in zip(attrs[0:-1:3], attrs[1:-1:3], attrs[2:-1:3]):
+            key = path, attr
+            if path not in tracked or not attr or key in seen:
+                raise ValueError('Inventário de atributos inválido.')
+            seen.add(key)
+            if attr in dangerous:
+                raise ValueError('Checkout contém transformações Git explícitas.')
+    if git('-c', 'core.fsmonitor=false', 'status', '--porcelain', '--untracked-files=all', '--ignored'):
+        raise ValueError('Checkout não limpo, incluindo ficheiros ignorados.')
     return root
 
 

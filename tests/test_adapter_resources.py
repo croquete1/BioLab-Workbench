@@ -366,6 +366,57 @@ class AdapterCatalogBenchmarkTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 benchmark.compare('base', 'candidate', invalid, run=run)
 
+    def test_checkout_rejects_hidden_files_flags_and_transformations(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory).resolve()
+
+            def git(*args):
+                return subprocess.run(['git', '-C', str(root), *args], check=True,
+                                      capture_output=True, timeout=30).stdout
+
+            git('init', '-q')
+            git('config', 'core.autocrlf', 'false')
+            git('config', 'commit.gpgsign', 'false')
+            source = root / 'a.py'
+            source.write_bytes(b'x=1\n')
+            git('add', 'a.py')
+            git('-c', 'user.name=Test', '-c', 'user.email=test@example.invalid',
+                'commit', '-qm', 'fixture')
+            sha = git('rev-parse', 'HEAD').decode('ascii').strip()
+            self.assertEqual(benchmark.check_checkout(root, sha), root)
+            for flag, clear in (('--assume-unchanged', '--no-assume-unchanged'),
+                                ('--skip-worktree', '--no-skip-worktree')):
+                with self.subTest(flag=flag):
+                    git('update-index', flag, 'a.py')
+                    source.write_bytes(b'x=2\n')
+                    with self.assertRaisesRegex(ValueError, 'flags ocultas'):
+                        benchmark.check_checkout(root, sha)
+                    git('update-index', clear, 'a.py')
+                    source.write_bytes(b'x=1\n')
+            info = root / '.git' / 'info'
+            (info / 'exclude').write_text('ignored.py\n', encoding='ascii')
+            ignored = root / 'ignored.py'
+            ignored.write_bytes(b'x=2\n')
+            with self.assertRaisesRegex(ValueError, 'ficheiros ignorados'):
+                benchmark.check_checkout(root, sha)
+            ignored.unlink()
+            attrs = info / 'attributes'
+            for attribute in ('filter=unset', 'filter=unspecified', '-filter',
+                              'ident', 'working-tree-encoding=UTF-8'):
+                with self.subTest(attribute=attribute):
+                    attrs.write_text(f'a.py {attribute}\n', encoding='ascii')
+                    with self.assertRaisesRegex(ValueError, 'transformações Git'):
+                        benchmark.check_checkout(root, sha)
+            attrs.write_text('a.py text eol=crlf\n', encoding='ascii')
+            source.write_bytes(b'x=1\r\n')
+            self.assertEqual(benchmark.check_checkout(root, sha), root)
+            attrs.unlink()
+            source.write_bytes(b'x=2\n')
+            with self.assertRaisesRegex(ValueError, 'Checkout não limpo'):
+                benchmark.check_checkout(root, sha)
+            source.write_bytes(b'x=1\n')
+            self.assertEqual(benchmark.check_checkout(root, sha), root)
+
     def test_measure_rejects_mutation(self):
         def mutate(data, hardware, *, inventory_kind):
             data['descriptor_count'] = 0
