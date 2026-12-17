@@ -14,6 +14,7 @@ if __package__:
     from .local_input import read_regular_file
     from .panel_contract import validate_adapter
     from . import nvidia_summary as nv
+    from . import nvidia_telemetry as nt
     from .workspace_output import publish
 else:
     import hardware_summary as hw
@@ -21,6 +22,7 @@ else:
     from local_input import read_regular_file
     from panel_contract import validate_adapter
     import nvidia_summary as nv
+    import nvidia_telemetry as nt
     from workspace_output import publish
 
 MAX_ADAPTER = 16 * 1024
@@ -39,7 +41,7 @@ def comparison(required, observed, unit):
             'difference': None if observed is None else observed - required}
 
 
-def build(adapter, inventory, *, inventory_kind='inventory', nvidia=None):
+def build(adapter, inventory, *, inventory_kind='inventory', nvidia=None, free_vram=None):
     """Calcular diferenças exatas sem modificar as entradas ou inferir capacidade."""
     validate_adapter(adapter)
     if inventory_kind == 'inventory':
@@ -79,7 +81,7 @@ def build(adapter, inventory, *, inventory_kind='inventory', nvidia=None):
         'available_vram_verified': False,
     }
     result = {
-        'schema_version': 1 if nvidia is None else 2,
+        'schema_version': 3 if free_vram is not None else 1 if nvidia is None else 2,
         'scope': 'declared_numeric_comparison',
         'backend_declared': adapter['backend'],
         'timeout_s_declared': req['timeout_s'],
@@ -121,6 +123,25 @@ def build(adapter, inventory, *, inventory_kind='inventory', nvidia=None):
             'available_vram_verified': False,
             'backend_verified': False,
         }
+    if free_vram is not None:
+        nt.validate_free_vram_projection(free_vram)
+        received = free_vram['received_records']
+        known = free_vram['known_records']
+        required = vram['required_bytes']
+        result['telemetry_vram'] = {
+            'source': free_vram['source'], 'status': free_vram['status'],
+            'received_records': received,
+            'unknown_vram_records': None if received is None else received - known,
+            'required_bytes': required, 'requested': vram['requested'],
+            'distribution': [
+                {'free_bytes': row['free_bytes'], 'record_count': row['records'],
+                 'difference': row['free_bytes'] - required if vram['requested'] else None}
+                for row in free_vram['distribution']
+            ],
+            'same_host_verified': False, 'device_identity_verified': False,
+            'current_availability_verified': False, 'backend_verified': False,
+            'chronology_verified': False,
+        }
     return result
 
 
@@ -157,6 +178,16 @@ def render_text(report):
             rows.append(f'  Total {row["total_bytes"]} bytes: {row["record_count"]} registos; '
                         f'diferença {hw.show(row["difference"])} bytes.')
         rows.append('Não cruzar, somar ou substituir registos das duas consultas.')
+    telemetry = report.get('telemetry_vram')
+    if telemetry is not None:
+        rows.extend(['VRAM livre NVIDIA (observação guardada, fonte independente):',
+                     f'  Estado: {hw.state_label(telemetry["status"])}; '
+                     f'registos: {hw.show(telemetry["received_records"])}; '
+                     f'VRAM livre desconhecida: {hw.show(telemetry["unknown_vram_records"])}.'])
+        for row in telemetry['distribution']:
+            rows.append(f'  Livre {row["free_bytes"]} bytes: {row["record_count"]} registos; '
+                        f'diferença {hw.show(row["difference"])} bytes.')
+        rows.append('Sem garantia de disponibilidade atual; não associar a outros registos.')
     rows.extend(['CPU: sem pedido de VRAM.' if not vram['requested'] else
                  'VRAM total não é VRAM disponível; não somar registos.',
                  'Diferença = observado menos pedido, não capacidade efetiva.',
@@ -166,11 +197,13 @@ def render_text(report):
 
 
 def parse_report(adapter_payload, inventory_payload, *, inventory_kind='inventory',
-                 output_format='text', nvidia_payload=None):
+                 output_format='text', nvidia_payload=None, telemetry_payload=None):
     try:
         report = build(decode(adapter_payload, MAX_ADAPTER),
                        decode(inventory_payload, hw.MAX_INPUT), inventory_kind=inventory_kind,
-                       nvidia=nv.decode_projection(nvidia_payload) if nvidia_payload is not None else None)
+                       nvidia=nv.decode_projection(nvidia_payload) if nvidia_payload is not None else None,
+                       free_vram=nt.decode_free_vram(telemetry_payload)
+                       if telemetry_payload is not None else None)
         if output_format == 'text':
             return render_text(report).encode('utf-8')
         if output_format == 'json':
@@ -188,6 +221,8 @@ def main():
     parser.add_argument('--inventory-kind', choices=('inventory', 'summary'), default='inventory')
     parser.add_argument('--nvidia', type=Path, metavar='FICHEIRO',
                         help='consulta guardada NVIDIA; distribuição separada')
+    parser.add_argument('--telemetry', type=Path, metavar='FICHEIRO',
+                        help='observação guardada de VRAM livre NVIDIA')
     parser.add_argument('--format', choices=('text', 'json'), default='text')
     parser.add_argument('--output', type=Path, metavar='NOVO_FICHEIRO')
     args = parser.parse_args()
@@ -198,8 +233,11 @@ def main():
         inventory = read_regular_file(args.inventory, hw.MAX_INPUT)
         nvidia = (read_regular_file(args.nvidia, nv.NVIDIA_MAX_INPUT)
                   if args.nvidia is not None else None)
+        telemetry = (read_regular_file(args.telemetry, nt.MAX_OUTPUT)
+                     if args.telemetry is not None else None)
         payload = parse_report(adapter, inventory, inventory_kind=args.inventory_kind,
-                               output_format=args.format, nvidia_payload=nvidia)
+                               output_format=args.format, nvidia_payload=nvidia,
+                               telemetry_payload=telemetry)
     except OSError:
         return report_error('Falha de leitura de documentos.', 1)
     except (ValueError, KeyError, TypeError, RecursionError, OverflowError):

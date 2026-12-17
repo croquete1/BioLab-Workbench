@@ -19,7 +19,7 @@ PATTERNS = {
     'metadata': 'e2e_metadata.py',
 }
 # Pisos unitários: #321 (49827266549) e regressões #323 (49827001647),
-# 732 IDs em 69 módulos; seis configurações Python de #404 (49949687832).
+# 736 IDs em 70 módulos; seis configurações Python de #408 (50026335903).
 # Crescimento livre; reduções ou movimentos deliberados exigem revisão.
 MIN_MODULE_TESTS = {
     'unit': {
@@ -68,6 +68,7 @@ MIN_MODULE_TESTS = {
         'test_metadata_report': 22,
         'test_metadata_verify': 5,
         'test_nvidia_inventory': 16,
+        'test_nvidia_resources': 4,
         'test_nvidia_summary': 6,
         'test_nvidia_telemetry': 13,
         'test_package_verify': 12,
