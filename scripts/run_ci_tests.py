@@ -19,11 +19,12 @@ PATTERNS = {
     'metadata': 'e2e_metadata.py',
 }
 # Pisos unitários: #321 (49827266549) e regressões #323 (49827001647),
-# 728 IDs em 68 módulos; seis configurações Python de #402 (49948255132).
+# 732 IDs em 69 módulos; seis configurações Python de #404 (49949687832).
 # Crescimento livre; reduções ou movimentos deliberados exigem revisão.
 MIN_MODULE_TESTS = {
     'unit': {
         'test_a2_compare': 4,
+        'test_a2_publication': 4,
         'test_a2_structured_inventory': 4,
         'test_a2_resources': 4,
         'test_a2_verified_members': 6,
@@ -94,7 +95,7 @@ MIN_MODULE_TESTS = {
     },
     'browser': {'e2e_demo_browser': 13},
     'keyboard': {'e2e_keyboard': 29},
-    'metadata': {'e2e_metadata': 16},
+    'metadata': {'e2e_metadata': 17},
 }
 MIN_TESTS = {name: sum(modules.values()) for name, modules in MIN_MODULE_TESTS.items()}
 # Skips observados e justificados nos runners de 64 bits do CI. Uma

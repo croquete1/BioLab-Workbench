@@ -12,6 +12,7 @@ use crate::exchange::{
 use crate::SCHEMA_VERSION;
 use std::collections::BTreeSet;
 use std::fmt;
+use std::io::{self, BufReader, Read, Take};
 
 const MAGIC: &[u8] = b"biolab-exchange-log\t1\n";
 const MAX_ROW_BYTES: usize = 64;
@@ -152,4 +153,190 @@ pub fn check_log(version: &str, bytes: &[u8]) -> Result<LogSummary, LogError> {
         return Err(LogError::TrailingBytes);
     }
     Ok(summary)
+}
+
+
+/// Falha do contrato ou da leitura do stream fornecido pelo chamador.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LogReadError {
+    Contract(LogError),
+    Read(io::ErrorKind),
+}
+
+impl From<LogError> for LogReadError {
+    fn from(error: LogError) -> Self {
+        Self::Contract(error)
+    }
+}
+
+impl fmt::Display for LogReadError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Contract(error) => error.fmt(f),
+            Self::Read(kind) => write!(f, "falha de leitura ({kind:?})"),
+        }
+    }
+}
+
+impl std::error::Error for LogReadError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            Self::Contract(error) => Some(error),
+            Self::Read(_) => None,
+        }
+    }
+}
+
+struct LogReader<R> {
+    reader: BufReader<Take<R>>,
+    eof: bool,
+}
+
+impl<R: Read> LogReader<R> {
+    fn new(reader: R) -> Self {
+        Self {
+            reader: BufReader::with_capacity(8192, reader.take((MAX_LOG_BYTES + 1) as u64)),
+            eof: false,
+        }
+    }
+
+    fn read_some(&mut self, out: &mut [u8]) -> Result<usize, LogReadError> {
+        if self.eof || out.is_empty() {
+            return Ok(0);
+        }
+        loop {
+            match self.reader.read(out) {
+                Ok(0) => {
+                    self.eof = true;
+                    return Ok(0);
+                }
+                Ok(count) => return Ok(count),
+                Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
+                Err(error) => return Err(LogReadError::Read(error.kind())),
+            }
+        }
+    }
+
+    fn fill(&mut self, out: &mut [u8]) -> Result<bool, LogReadError> {
+        let mut offset = 0;
+        while offset < out.len() {
+            let count = self.read_some(&mut out[offset..])?;
+            if count == 0 {
+                return Ok(false);
+            }
+            offset += count;
+        }
+        Ok(true)
+    }
+
+    fn block(&mut self, out: &mut [u8], field: &'static str) -> Result<(), LogReadError> {
+        if !self.fill(out)? {
+            return Err(LogError::Truncated { field }.into());
+        }
+        Ok(())
+    }
+
+    fn length(&mut self, field: &'static str, max: usize) -> Result<usize, LogReadError> {
+        let mut row = [0; MAX_ROW_BYTES];
+        for index in 0..MAX_ROW_BYTES {
+            if !self.fill(&mut row[index..=index])? {
+                break;
+            }
+            if row[index] == b'\n' {
+                return Ok(length(&mut &row[..=index], field, max)?);
+            }
+        }
+        Err(LogError::InvalidLength { field }.into())
+    }
+
+    fn drain(&mut self) -> Result<usize, LogReadError> {
+        let mut scratch = [0; 8192];
+        let mut total = 0;
+        loop {
+            let count = self.read_some(&mut scratch)?;
+            if count == 0 {
+                return Ok(total);
+            }
+            total += count;
+        }
+    }
+}
+
+fn check_stream<R: Read>(
+    version: &str,
+    input: &mut LogReader<R>,
+) -> Result<LogSummary, LogReadError> {
+    let mut magic = [0; MAGIC.len()];
+    if !input.fill(&mut magic)? || magic != MAGIC {
+        return Err(LogError::InvalidHeader.into());
+    }
+    let descriptor_bytes = input.length("descriptor_bytes", MAX_DESCRIPTOR_BYTES)?;
+    let pairs = input.length("pair_count", MAX_PAIRS)?;
+    let mut descriptor_buffer = [0; MAX_DESCRIPTOR_BYTES];
+    input.block(&mut descriptor_buffer[..descriptor_bytes], "descriptor")?;
+    let descriptor = parse_descriptor(version, &descriptor_buffer[..descriptor_bytes])
+        .map_err(LogError::Descriptor)?;
+
+    // Alocar uma vez, independentemente do número de pares. Nunca conservar
+    // payloads de pares anteriores nem materializar o envelope completo.
+    let mut request_buffer = vec![0; MAX_FRAME_BYTES];
+    let mut response_buffer = vec![0; MAX_FRAME_BYTES];
+    let mut ids = BTreeSet::new();
+    let mut summary = LogSummary {
+        pairs,
+        ok: 0,
+        rejected: 0,
+        request_payload_bytes: 0,
+        response_payload_bytes: 0,
+    };
+    for pair in 1..=pairs {
+        let request_bytes = input.length("request_bytes", MAX_FRAME_BYTES)?;
+        let response_bytes = input.length("response_bytes", MAX_FRAME_BYTES)?;
+        let request_frame = &mut request_buffer[..request_bytes];
+        input.block(request_frame, "request")?;
+        let request = parse_request_view(version, &descriptor, request_frame)
+            .map_err(|error| LogError::Request { pair, error })?;
+        if !ids.insert(request.request_id) {
+            return Err(LogError::DuplicateRequest { pair }.into());
+        }
+        let response_frame = &mut response_buffer[..response_bytes];
+        input.block(response_frame, "response")?;
+        let response = parse_response_view(version, &request, response_frame)
+            .map_err(|error| LogError::Response { pair, error })?;
+        match response.status {
+            Status::Ok => summary.ok += 1,
+            Status::Rejected => summary.rejected += 1,
+        }
+        summary.request_payload_bytes += request.payload.len();
+        summary.response_payload_bytes += response.payload.len();
+    }
+    Ok(summary)
+}
+
+/// Validar um lote sem conservar todos os bytes. Não abre canais nem processos.
+///
+/// Tal como a leitura integral anterior, uma falha de transporte prevalece
+/// sobre sintaxe inválida, e o excesso global prevalece sobre erros internos.
+/// Por isso, mesmo após um erro de contrato, consumir até à primeira EOF ou
+/// MAX_LOG_BYTES + 1. O chamador continua responsável pelo prazo do stream.
+pub fn check_log_reader(
+    version: &str,
+    reader: &mut impl Read,
+) -> Result<LogSummary, LogReadError> {
+    if version != SCHEMA_VERSION {
+        return Err(LogError::UnsupportedVersion.into());
+    }
+    let mut input = LogReader::new(reader);
+    let result = check_stream(version, &mut input);
+    if matches!(result, Err(LogReadError::Read(_))) {
+        return result;
+    }
+    let trailing = input.drain()?;
+    if input.reader.get_ref().limit() == 0 {
+        return Err(LogError::TooLarge.into());
+    }
+    if result.is_ok() && trailing != 0 {
+        return Err(LogError::TrailingBytes.into());
+    }
+    result
 }

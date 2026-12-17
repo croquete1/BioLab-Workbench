@@ -22,7 +22,8 @@ A regressão de auditoria de cadernos (#392) passou nas seis configurações Pyt
 As cinco provas de reconciliação de CI (#394) passaram nas seis configurações Python de 49943913643.
 As cinco provas de diagnóstico de recursos (#398) passaram nas seis configurações Python de 49946158358.
 As quatro provas A2 de comparação de recursos (#402) passaram nas seis configurações Python de 49948255132.
-Total: 728 IDs.
+As quatro provas de publicação exclusiva A2 (#404) passaram nas seis configurações Python de 49949687832.
+Total: 732 IDs.
 Integração preservada nos dois SO, conforme #298 (49786865915).
 A prova de compilação própria #368 (49914932091) passou nos quatro
 percursos metadata, totalizando 16 identidades obrigatórias nessa suite.
@@ -39,6 +40,10 @@ REQUIRED_TESTS = {
         'test_a2_structured_inventory.StructuredInventoryTests.test_maximum_graphics_and_cli',
         'test_a2_structured_inventory.StructuredInventoryTests.test_raw_and_saved_summary_equivalence_in_all_formats',
         'test_a2_structured_inventory.StructuredInventoryTests.test_structured_text_consistency_and_mutations',
+        'test_a2_publication.A2PublicationTests.test_a2_export_and_compare_formats',
+        'test_a2_publication.A2PublicationTests.test_hardware_comparison_formats_and_transports',
+        'test_a2_publication.A2PublicationTests.test_invalid_missing_and_unwritable_destinations',
+        'test_a2_publication.A2PublicationTests.test_inventory_formats_and_transports',
         'test_a2_resources.A2ResourceTests.test_cli_module_and_direct_script',
         'test_a2_resources.A2ResourceTests.test_explicit_option_and_unknown_values',
         'test_a2_resources.A2ResourceTests.test_recalculated_hashes_and_type_confusion_rejected',
@@ -821,6 +826,7 @@ REQUIRED_TESTS = {
         'e2e_metadata.MetadataEndToEndTests.test_real_producers_and_consumer_preserve_complete_contract',
         'e2e_metadata.MetadataEndToEndTests.test_real_producers_generate_the_readable_report',
         'e2e_metadata.MetadataEndToEndTests.test_real_queue_comparison_and_package_match_standalone_projection',
+        'e2e_metadata.MetadataEndToEndTests.test_real_resource_pipeline_publishes_and_verifies_without_overwriting',
         'e2e_metadata.MetadataEndToEndTests.test_real_summary_pipeline_rejects_failed_and_incompatible_producers',
         'e2e_metadata.MetadataEndToEndTests.test_two_individually_valid_producer_outputs_can_be_incompatible',
     )),
