@@ -47,7 +47,53 @@ def fixtures():
     return result
 
 
+def with_association(data):
+    pr, pre = data[:2]
+    for side in ('base', 'head'):
+        pr[side]['repo']['id'] = 1487464566
+    pre['pull_requests'] = [{
+        'number': pr['number'],
+        **{side: {'sha': pr[side]['sha'], 'ref': pr[side]['ref'],
+                  'repo': {'id': pr[side]['repo']['id']}}
+           for side in ('base', 'head')},
+    }]
+    return data
+
+
 class CIMergeTests(unittest.TestCase):
+    def test_explicit_pr_association_and_legacy_absence(self):
+        for data in (fixtures(), with_association(fixtures())):
+            original = copy.deepcopy(data)
+            self.assertEqual(merge.check_pair(*data, **SELECTION), VERSIONS)
+            self.assertEqual(data, original)
+        data = with_association(fixtures())
+        data[1]['pull_requests'].append({'number': 391})
+        self.assertEqual(merge.check_pair(*data, **SELECTION), VERSIONS)
+        data[1]['pull_requests'] = []
+        self.assertEqual(merge.check_pair(*data, **SELECTION), VERSIONS)
+
+    def test_explicit_pr_association_rejects_contradictions(self):
+        for mutate in (
+                lambda d: d[1].update(pull_requests=None),
+                lambda d: d[1].update(pull_requests={}),
+                lambda d: d[1]['pull_requests'].append(None),
+                lambda d: d[1]['pull_requests'].append({'number': True}),
+                lambda d: d[1]['pull_requests'].append({'number': 390}),
+                lambda d: d[1]['pull_requests'][0].update(number=391),
+                lambda d: d[1]['pull_requests'][0].pop('base'),
+                lambda d: d[1]['pull_requests'][0]['base'].update(sha=HEAD),
+                lambda d: d[1]['pull_requests'][0]['head'].update(sha=BASE),
+                lambda d: d[1]['pull_requests'][0]['base'].update(ref='other'),
+                lambda d: d[1]['pull_requests'][0]['head'].update(ref='other'),
+                lambda d: d[1]['pull_requests'][0]['head']['repo'].update(id=7),
+                lambda d: d[1]['pull_requests'][0]['base']['repo'].update(id=True),
+                lambda d: d[0]['base']['repo'].pop('id')):
+            data = with_association(fixtures())
+            mutate(data)
+            with self.subTest(mutation=mutate):
+                with self.assertRaises(ValueError):
+                    merge.check_pair(*data, **SELECTION)
+
     def test_pair_exact_and_immutable(self):
         data = fixtures()
         original = copy.deepcopy(data)
@@ -137,6 +183,15 @@ class CIMergeTests(unittest.TestCase):
                 self.assertIn('Checks obrigatórios em falta', err)
                 self.assertEqual([call.args[0] for call in read.call_args_list], [paths[0]])
             paths[0].write_text(json.dumps(ruleset()), encoding='utf-8')
+            linked = with_association(fixtures())
+            for path, data in zip(paths[1:], linked):
+                path.write_text(json.dumps(data), encoding='utf-8')
+            self.assertEqual(invoke()[0], 0)
+            linked[1]['pull_requests'][0]['number'] = 391
+            paths[2].write_text(json.dumps(linked[1]), encoding='utf-8')
+            self.assertEqual(invoke()[:2], (2, b''))
+            linked[1]['pull_requests'][0]['number'] = 390
+            paths[2].write_text(json.dumps(linked[1]), encoding='utf-8')
             paths[-1].write_bytes(b'null')
             self.assertEqual(invoke()[:2], (2, b''))
             paths[-1].unlink()
