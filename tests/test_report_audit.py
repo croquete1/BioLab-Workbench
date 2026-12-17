@@ -8,7 +8,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from scripts import (hardware_compare, report_audit_view, report_audit_contract,
+from scripts import (hardware_compare, report_audit_view, report_audit_contract, report_audit_compare,
                      workspace_notebook, workspace_package, package_format, workspace_dossier)
 from scripts import (benchmark_evidence, benchmark_suite, demo_package, demo_panel,
                      hardware_summary, metadata_report, nvidia_summary, nvidia_telemetry,
@@ -70,6 +70,11 @@ def documents():
     from test_metadata_verify import documents as native_documents
     telemetry = nvidia_telemetry.result('unavailable')
     compared = nvidia_telemetry.compare_reports(telemetry, telemetry)
+    legacy = {'schema_version': 1, 'scope': 'explicit_local_documents',
+              'requested': 1, 'counts': {'coherent': 0, 'invalid': 1, 'unreadable': 0},
+              'items': [{'position': 1, 'kind': 'a2-json', 'state': 'invalid'}],
+              **dict.fromkeys(report_audit_contract.FLAGS, False)}
+    comparison = report_audit_compare.compare(legacy, legacy)
     return [('a1-zip', demo_package.build_package()),
             ('a2-json', metadata_report.parse_report(encode(envelope), structured_inventory=True)),
             ('a2-zip', metadata_report.parse_report(encode(envelope), structured_inventory=True,
@@ -96,7 +101,8 @@ def documents():
                 **dict.fromkeys(report_audit_contract.FLAGS, False)})),
             ('workspace-notebook', workspace_package.example_notebook()),
             ('workspace-zip', workspace_package.build_package()),
-            ('workspace-fixture', workspace_package.build_package())]
+            ('workspace-fixture', workspace_package.build_package()),
+            ('audit-comparison', report_audit_compare.render(comparison, 'json'))]
 
 
 class ReportAuditTests(unittest.TestCase):
@@ -115,7 +121,7 @@ class ReportAuditTests(unittest.TestCase):
             items = self.save(Path(directory), inputs)
             result = report_audit.audit(items)
             self.assertEqual(set(report_audit.LIMITS), {kind for kind, _ in items})
-            self.assertEqual(result['schema_version'], 7)
+            self.assertEqual(result['schema_version'], 8)
             self.assertEqual(result['counts'], {'coherent': len(items), 'invalid': 0, 'unreadable': 0})
             self.assertEqual(result['requested'], len(items))
             self.assertEqual(report_audit.result_code(result), 0)
@@ -507,6 +513,49 @@ class ReportAuditTests(unittest.TestCase):
                                               audit=completed.stdout)
             self.assertIn('Pacote portátil (integridade interna)'.encode(), dossier)
             self.assertIn('Inválidos: 2'.encode(), dossier)
+
+    def test_audit_comparison_mixed_v8_and_dossier(self):
+        contract = report_audit_contract
+        docs = dict(documents())
+        valid = docs['audit-comparison']
+        wrong = json.loads(valid)
+        wrong['requested']['delta'] = 1
+        inputs = [('workspace-notebook', docs['workspace-notebook']),
+                  ('audit-comparison', valid), ('audit-comparison', encode(wrong)),
+                  ('audit-comparison', None), ('audit-comparison', b' ' * (contract.MAX_AUDIT_COMPARISON + 1)),
+                  ('audit-diagnostic', docs['audit-diagnostic'])]
+        with tempfile.TemporaryDirectory() as directory:
+            items = self.save(Path(directory), inputs)
+            result = report_audit.audit(items)
+            self.assertEqual(result['schema_version'], 8)
+            self.assertEqual([row['state'] for row in result['items']],
+                             ['coherent', 'coherent', 'invalid', 'unreadable', 'invalid', 'coherent'])
+            self.assertEqual(report_audit.result_code(result), 2)
+            self.assertEqual(report_audit.audit(items[:1])['schema_version'], 7)
+            for ordered in (inputs, list(reversed(inputs))):
+                self.assertEqual(contract.version_for_kinds(kind for kind, _ in ordered), 8)
+            for version in range(1, 8):
+                with self.assertRaises(ValueError):
+                    contract.validate_report(dict(result, schema_version=version))
+            with self.assertRaises(ValueError):
+                contract.validate_report(dict(report_audit.audit(items[:1]), schema_version=8))
+            command = [sys.executable, '-m', 'scripts.report_audit']
+            for kind, path in items:
+                command.extend(('--item', kind, str(path)))
+            completed = subprocess.run(command, cwd=ROOT, capture_output=True, timeout=30)
+            self.assertEqual((completed.returncode, completed.stderr), (2, b''))
+            self.assertEqual(completed.stdout, contract.encode_report(result))
+            for _, path in items:
+                if path.exists():
+                    path.unlink()
+            html = report_audit_view.render_html(result)
+            dossier = workspace_dossier.build(workspace_package.example_notebook(),
+                                              audit=completed.stdout)
+            self.assertIn('Comparação de diagnósticos guardados', html)
+            self.assertIn('marginais e conservação', html)
+            self.assertIn('Comparação de diagnósticos guardados'.encode(), dossier)
+            self.assertIn('marginais e conservação', contract.render_text(result))
+            self.assertNotIn(b'private-document-', dossier)
 
     def test_native_mixed_cli_and_saved_panel(self):
         from test_metadata_verify import documents as native_documents

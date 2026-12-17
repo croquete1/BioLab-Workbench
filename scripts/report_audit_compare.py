@@ -10,7 +10,7 @@ from .local_input import read_regular_file
 from .panel_contract import count, fields, require
 from .workspace_output import publish
 
-MAX_COMPARISON = 32768
+MAX_COMPARISON = audit.MAX_AUDIT_COMPARISON
 SIDES = ('previous', 'current')
 NOTE = ('Comparação de distribuições declaradas; não identifica documentos, '
         'não estabelece cronologia, não relê originais nem autoriza execução.')
@@ -31,7 +31,8 @@ def project(previous, current):
         rows.append({'kind': kind, 'counts': {
             state: metrics(*(group.get(kind, zero)[state] for group in groups))
             for state in audit.STATES}})
-    return {'schema_version': 1, 'scope': 'saved_audit_distributions',
+    version = 2 if max(previous['schema_version'], current['schema_version']) >= 8 else 1
+    return {'schema_version': version, 'scope': 'saved_audit_distributions',
             **dict.fromkeys(audit.FLAGS, False),
             'source_versions': {side: report['schema_version']
                                 for side, report in zip(SIDES, (previous, current))},
@@ -57,7 +58,9 @@ def validate_comparison(data):
     """Conferir marginais, versões mínimas e conservação, não autenticidade."""
     fields(data, {'schema_version', 'scope', *audit.FLAGS, 'source_versions',
                   'requested', 'counts', 'kinds'})
-    require(type(data['schema_version']) is int and data['schema_version'] == 1)
+    version = data['schema_version']
+    require(type(version) is int and version in (1, 2))
+    allowed = tuple(audit.V7_LIMITS) if version == 1 else audit.KINDS
     require(data['scope'] == 'saved_audit_distributions')
     require(all(data[flag] is False for flag in audit.FLAGS))
     fields(data['source_versions'], set(SIDES))
@@ -67,15 +70,15 @@ def validate_comparison(data):
     for value in data['counts'].values():
         check_metric(value)
     rows = data['kinds']
-    require(type(rows) is list and 1 <= len(rows) <= len(audit.KINDS))
+    require(type(rows) is list and 1 <= len(rows) <= len(allowed))
     derived = {side: dict.fromkeys(audit.STATES, 0) for side in SIDES}
     present = {side: [] for side in SIDES}
     last = -1
     for row in rows:
         fields(row, {'kind', 'counts'})
         kind = row['kind']
-        require(type(kind) is str and kind in audit.KINDS)
-        index = audit.KINDS.index(kind)
+        require(type(kind) is str and kind in allowed)
+        index = allowed.index(kind)
         require(index > last)
         last = index
         fields(row['counts'], set(audit.STATES))
@@ -88,11 +91,13 @@ def validate_comparison(data):
             for state in audit.STATES:
                 derived[side][state] += row['counts'][state][side]
     for side in SIDES:
-        version = data['source_versions'][side]
-        require(type(version) is int and version == audit.version_for_kinds(present[side]))
+        source_version = data['source_versions'][side]
+        require(type(source_version) is int
+                and source_version == audit.version_for_kinds(present[side]))
         require(sum(derived[side].values()) == data['requested'][side])
         require(all(derived[side][state] == data['counts'][state][side]
                     for state in audit.STATES))
+    require(version == (2 if max(data['source_versions'].values()) >= 8 else 1))
     return data
 
 

@@ -33,7 +33,8 @@ As três provas de #421/#422 passaram nas seis configurações de 50097740701 e 
 As quatro provas de arranque do browser (#426) passaram nas seis configurações de 50107350899.
 As quatro provas de prontidão HTTP (#428) passaram nas seis configurações de 50119103521.
 As duas provas de associação REST (#424) passaram nas seis configurações de 50121110247.
-Total: 762 IDs.
+As quatro provas de comparação de diagnósticos (#430) passaram nas seis configurações de 50123763141.
+Total: 766 IDs.
 Integração preservada nos dois SO, conforme #298 (49786865915).
 A prova de compilação própria #368 (49914932091) passou nos quatro
 percursos metadata, totalizando 16 identidades obrigatórias nessa suite.
@@ -650,6 +651,10 @@ REQUIRED_TESTS = {
         'test_report_audit.ReportAuditTests.test_source_documents_versions_limits_and_cli',
         'test_report_audit.ReportAuditTests.test_version_selection_and_distinct_a1_contracts',
         'test_report_audit.ReportAuditTests.test_workspace_mixed_audit_distinguishes_integrity_and_fixture',
+        'test_report_audit_compare.AuditCompareTests.test_cli_publication_verification_and_failures',
+        'test_report_audit_compare.AuditCompareTests.test_maximum_and_zero_differences',
+        'test_report_audit_compare.AuditCompareTests.test_mixed_versions_and_marginal_differences',
+        'test_report_audit_compare.AuditCompareTests.test_rejects_forged_comparison_and_invalid_inputs',
         'test_report_audit_view.AuditViewTests.test_accessible_static_html_and_maximum_rows',
         'test_report_audit_view.AuditViewTests.test_cli_malformed_and_transport',
         'test_report_audit_view.AuditViewTests.test_closed_contract_and_conservation',

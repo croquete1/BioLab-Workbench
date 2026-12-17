@@ -49,6 +49,25 @@ class AuditCompareTests(unittest.TestCase):
         self.assertTrue(all(reverse['counts'][s]['delta'] == -data['counts'][s]['delta']
                             for s in audit.STATES))
 
+    def test_v8_sources_require_comparison_v2_and_preserve_legacy(self):
+        old, legacy = fixtures()
+        v1 = compare.compare(old, legacy)
+        self.assertEqual(v1['schema_version'], 1)
+        self.assertEqual(compare.decode_comparison(compare.render(v1, 'json')), v1)
+        current = report([('workspace-zip', 'invalid'), ('audit-comparison', 'coherent')])
+        v2 = compare.compare(old, current)
+        self.assertEqual(v2['schema_version'], 2)
+        self.assertEqual(v2['source_versions'], {'previous': 1, 'current': 8})
+        self.assertEqual(compare.decode_comparison(compare.render(v2, 'json')), v2)
+        for data, version in ((v1, 2), (v2, 1)):
+            with self.assertRaises(ValueError):
+                compare.validate_comparison(dict(data, schema_version=version))
+        bad = copy.deepcopy(v2)
+        bad['source_versions']['current'] = 7
+        with self.assertRaises(ValueError):
+            compare.validate_comparison(bad)
+        self.assertEqual(compare.compare(current, old)['schema_version'], 2)
+
     def test_maximum_and_zero_differences(self):
         items = [(kind, audit.STATES[i % 3]) for i, kind in enumerate(audit.KINDS)]
         items.extend([items[0]] * (audit.MAX_ITEMS - len(items)))

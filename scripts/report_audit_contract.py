@@ -9,6 +9,7 @@ from .panel_contract import count, fields, require
 
 MAX_ITEMS = 32
 MAX_INPUT = 16_384
+MAX_AUDIT_COMPARISON = 32768
 V1_LIMITS = {
     'a1-zip': MAX_PACKAGE_BYTES,
     'a2-json': MAX_PACKAGE_BYTES,
@@ -38,8 +39,11 @@ V6_LIMITS = {**V5_LIMITS, **DIAGNOSTIC_LIMITS}
 WORKSPACE_LIMITS = {'workspace-notebook': workspace_notebook.MAX_NOTEBOOK,
                     'workspace-zip': MAX_PACKAGE_BYTES,
                     'workspace-fixture': MAX_PACKAGE_BYTES}
-LIMITS = {**V6_LIMITS, **WORKSPACE_LIMITS}
-VERSION_LIMITS = (V1_LIMITS, V2_LIMITS, V3_LIMITS, V4_LIMITS, V5_LIMITS, V6_LIMITS, LIMITS)
+V7_LIMITS = {**V6_LIMITS, **WORKSPACE_LIMITS}
+AUDIT_COMPARISON_LIMITS = {'audit-comparison': MAX_AUDIT_COMPARISON}
+LIMITS = {**V7_LIMITS, **AUDIT_COMPARISON_LIMITS}
+VERSION_LIMITS = (V1_LIMITS, V2_LIMITS, V3_LIMITS, V4_LIMITS, V5_LIMITS, V6_LIMITS,
+                  V7_LIMITS, LIMITS)
 STATES = ('coherent', 'invalid', 'unreadable')
 LABELS = {'coherent': 'coerente', 'invalid': 'inválido ou incoerente',
           'unreadable': 'falha de leitura'}
@@ -53,9 +57,11 @@ KINDS = tuple(LIMITS)
 def version_for_kinds(kinds):
     version = 1
     for kind in kinds:
+        if kind in AUDIT_COMPARISON_LIMITS:
+            return 8
         if kind in WORKSPACE_LIMITS:
-            return 7
-        if kind in DIAGNOSTIC_LIMITS:
+            version = max(version, 7)
+        elif kind in DIAGNOSTIC_LIMITS:
             version = max(version, 6)
         elif kind in COMPARISON_LIMITS:
             version = max(version, 5)
@@ -149,6 +155,9 @@ def _render_validated_text(report):
     if any(row['kind'] in WORKSPACE_LIMITS for row in report['items']):
         lines.extend(('', 'Caderno: formato apenas; ZIP: integridade interna; '
                           'fixture: correspondência com checkout local, não autenticidade.'))
+    if any(row['kind'] in AUDIT_COMPARISON_LIMITS for row in report['items']):
+        lines.extend(('', 'Comparação de diagnósticos: só se conferem marginais e conservação; '
+                          'não se identificam documentos nem se relêem originais.'))
     lines.extend(('', 'A posição corresponde à ordem fornecida pelo operador.',
                   'Coerência com o contrato não prova autenticidade, conteúdo científico,',
                   'identidade de dispositivos ou cronologia. Não autoriza execução.'))

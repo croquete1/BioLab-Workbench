@@ -5,7 +5,7 @@ from pathlib import Path
 
 from . import (a2_verify, benchmark_evidence, benchmark_suite, hardware_compare_verify, hardware_summary,
                metadata_verify, nvidia_summary, nvidia_telemetry, package_verify,
-               queue_summary, queue_verify, workspace_notebook, workspace_package)
+               queue_summary, queue_verify, report_audit_compare, workspace_notebook, workspace_package)
 from .cli_exit import exit_cli, report_error
 from .workspace_output import publish
 from .local_input import read_regular_file
@@ -50,6 +50,7 @@ PAYLOAD_VALIDATORS = {
     'workspace-notebook': workspace_notebook.decode_notebook,
     'workspace-zip': lambda payload: package_verify.verify_package(payload, 'workspace'),
     'workspace-fixture': workspace_package.verify_checkout,
+    'audit-comparison': report_audit_compare.decode_comparison,
 }
 
 
