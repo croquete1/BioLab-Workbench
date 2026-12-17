@@ -407,9 +407,18 @@ class AdapterCatalogBenchmarkTests(unittest.TestCase):
                     attrs.write_text(f'a.py {attribute}\n', encoding='ascii')
                     with self.assertRaisesRegex(ValueError, 'transformações Git'):
                         benchmark.check_checkout(root, sha)
-            attrs.write_text('a.py text eol=crlf\n', encoding='ascii')
+            # Keep the attribute fixture byte-identical across operating systems;
+            # the source itself is intentionally CRLF on both.
+            attrs.write_bytes(b'a.py text eol=crlf\n')
             source.write_bytes(b'x=1\r\n')
-            self.assertEqual(benchmark.check_checkout(root, sha), root)
+            try:
+                self.assertEqual(benchmark.check_checkout(root, sha), root)
+            except ValueError as error:
+                status = git('--no-optional-locks', '-c', 'core.fsmonitor=false', 'status',
+                             '--porcelain', '--untracked-files=all', '--ignored')
+                eol = git('ls-files', '--eol', '--', 'a.py')
+                effective = git('check-attr', '--all', '--', 'a.py')
+                self.fail(f'{error}; status={status!r}; eol={eol!r}; attrs={effective!r}')
             attrs.unlink()
             source.write_bytes(b'x=2\n')
             with self.assertRaisesRegex(ValueError, 'Checkout não limpo'):
