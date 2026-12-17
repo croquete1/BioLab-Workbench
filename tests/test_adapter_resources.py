@@ -410,7 +410,10 @@ class AdapterCatalogBenchmarkTests(unittest.TestCase):
             # Keep the attribute fixture byte-identical across operating systems;
             # the source itself is intentionally CRLF on both.
             attrs.write_bytes(b'a.py text eol=crlf\n')
-            source.write_bytes(b'x=1\r\n')
+            # Have Git materialize the clean CRLF checkout and refresh its
+            # index metadata. A manual rewrite can legitimately report M.
+            git('checkout-index', '--force', '--index', '--', 'a.py')
+            self.assertEqual(source.read_bytes(), b'x=1\r\n')
             try:
                 self.assertEqual(benchmark.check_checkout(root, sha), root)
             except ValueError as error:
@@ -423,7 +426,8 @@ class AdapterCatalogBenchmarkTests(unittest.TestCase):
             source.write_bytes(b'x=2\n')
             with self.assertRaisesRegex(ValueError, 'Checkout não limpo'):
                 benchmark.check_checkout(root, sha)
-            source.write_bytes(b'x=1\n')
+            git('checkout-index', '--force', '--index', '--', 'a.py')
+            self.assertEqual(source.read_bytes(), b'x=1\n')
             self.assertEqual(benchmark.check_checkout(root, sha), root)
 
     def test_measure_rejects_mutation(self):
