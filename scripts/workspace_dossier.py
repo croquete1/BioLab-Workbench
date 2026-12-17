@@ -4,7 +4,8 @@ from collections import Counter
 from html import escape
 from pathlib import Path
 
-from . import a2_verify, hardware_summary, report_audit_contract, report_audit_view
+from . import (a2_verify, adapter_resources, hardware_summary, report_audit_contract,
+               report_audit_view)
 from .cli_exit import exit_cli, report_error
 from .workspace_output import publish
 from .local_input import read_regular_file
@@ -47,6 +48,10 @@ def metadata(model):
     projection = ('<pre>' + escape(hardware_summary.render_summary(inventory)) + '</pre>'
                   if inventory is not None else
                   '<p>Inventário estruturado não fornecido; texto livre A2 omitido.</p>')
+    resources = model.get('resource_comparison')
+    resource_text = ('<h3>Comparação quantitativa de recursos</h3><pre>' +
+                     escape(adapter_resources.render_text(resources)) + '</pre>'
+                     if resources is not None else '')
     queue = model.get('queue_summary')
     queue_text = (f'<p>Fila declarada: {queue["job_count"]} tarefas; '
                   f'{queue["total_attempts"]} tentativas.</p>'
@@ -54,7 +59,7 @@ def metadata(model):
     return section('metadados', 'Metadados A2',
                    '<p>Projeção coerente com o contrato verificado, não autenticada.</p>'
                    f'<p>Referências: {refs} · {totals}</p>'
-                   + projection + queue_text)
+                   + projection + resource_text + queue_text)
 
 
 def diagnostics(report):

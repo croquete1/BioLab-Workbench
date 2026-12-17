@@ -115,6 +115,9 @@ def compare_verified(previous, current, *, include_vram_distribution=False):
             section['metrics'] = metric_fields(old, new, NVIDIA_METRICS)
             section['vram_distribution'] = nvidia_distribution(old, new)
         result['sections'][key] = section
+    left, right = previous.get('resource_comparison'), current.get('resource_comparison')
+    if left is not None or right is not None:
+        result['sections']['resource_comparison'] = {'state': section_state(left, right)}
     return result
 
 
@@ -186,6 +189,9 @@ def render_text(report):
                 lines.append(metric_line(METRIC_LABELS[metric], section[group][metric]))
         for row in section.get('vram_distribution', []):
             lines.append(metric_line(f"VRAM reportada {row['vram_total_bytes']} bytes (registos)", row))
+    if 'resource_comparison' in report['sections']:
+        lines.append('Comparação de recursos: ' +
+                     LABELS[report['sections']['resource_comparison']['state']])
     lines.extend(('', 'A ordem é declarada pelo operador. Identidade, cronologia, hardware,',
                   'conteúdo, revisão e capacidade de cálculo não verificados.',
                   'Não reconstitui tarefas, dispositivos ou frames; não autoriza execução.'))
