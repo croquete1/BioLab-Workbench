@@ -2,6 +2,12 @@
 
 2026-12-09 — BioLab Workbench.
 
+## Atualização de continuidade — 2026-12-17
+
+- #378, #380, #382 e #384 integradas e CI pós-merge aprovado (8/8); #386 integrada em `52372853216c6aa3fa0f263f130820b9c178d436`, [CI pré-merge 49935981163](https://github.com/croquete1/BioLab-Workbench/actions/runs/49935981163) 8/8, [pós-merge 49939623117](https://github.com/croquete1/BioLab-Workbench/actions/runs/49939623117) 8/8 PASS.
+- Entregas: caderno autónomo, histórico e gravação física testada, dossier combinado e fusão offline. #388 integrada em `23d6d6748b27af8d3fba03c70e998b3e0c608db5`, [CI pré-merge 49939973309](https://github.com/croquete1/BioLab-Workbench/actions/runs/49939973309) 8/8 PASS, 708 IDs registados; [pós-merge 49940697294](https://github.com/croquete1/BioLab-Workbench/actions/runs/49940697294) a confirmar. #390 candidata a publicação exclusiva nos três comandos e piso de 708 IDs. Sem motor, instalação científica ou fecho de critério.
+- F01 continua condicionada à evidência e às decisões qualificadas; #318 continua administrativo. Contagem oficial 3/47, 1/14. Próximo passo: validar pacote extraído nos dois SO, confirmar CI e retomar dossier residual F01 sem antecipar execução.
+
 ## Atualização de continuidade — 2026-12-16 (lote #367)
 
 - #218 e #362 integrados; P0 #361 encerrada após CI pós-merge [49898860451](https://github.com/croquete1/BioLab-Workbench/actions/runs/49898860451) 8/8, sem nova ocorrência nos testes observados. Causa exata das ocorrências anteriores não demonstrada.

@@ -26,10 +26,10 @@ F06.3 continua aberta. Trata-se de uma ferramenta de trabalho manual e autónoma
 Com um caderno exportado e relatórios próprios já guardados, executar a partir do checkout:
 
 ```sh
-python -m scripts.workspace_dossier --notebook caderno.json --metadata-zip relatorio-a2.zip --audit diagnostico.json > dossier.html
+python -m scripts.workspace_dossier --notebook caderno.json --metadata-zip relatorio-a2.zip --audit diagnostico.json --output dossier.html
 ```
 
-É possível substituir --metadata-zip por --metadata-json, ou omitir uma das duas fontes (A2 ou diagnóstico), mantendo pelo menos uma. Confirmar código 0 antes de abrir dossier.html no navegador ou imprimir. Em PowerShell, usar a redireção do cmd.exe para preservar UTF-8. Código 2: documento inválido; 1: falha de transporte. Uma redireção pode criar um ficheiro vazio; não consumir a saída de falha. Não há recolha nova ou execução de tarefas.
+É possível substituir --metadata-zip por --metadata-json, ou omitir uma das duas fontes (A2 ou diagnóstico), mantendo pelo menos uma. Confirmar código 0 antes de abrir dossier.html no navegador ou imprimir. Código 2: documento inválido; 1: falha de transporte/publicação. A opção --output exige destino novo, sem substituir ficheiros existentes. Não há recolha nova ou execução de tarefas.
 
 O dossier reúne planeamento manual, contagens de referências e alterações A2, inventário estruturado quando disponível, agregado de fila e posições/estados de diagnóstico. Não publica identificadores de manifestos, caminhos de origem nem texto livre de inventário A2 sem estrutura. As notas e títulos do caderno são incluídos literalmente, escapados para HTML; não introduzir informação privada. Não relaciona identidades dos documentos nem comprova que correspondem à mesma sessão. Um diagnóstico coerente que declare falhas conserva essas falhas visíveis; código 0 significa produção do dossier, não sucesso do lote original.
 
@@ -38,8 +38,21 @@ Leitura estrita do caderno v1: até 128 KiB, 100 registos, campos fechados, IDs 
 ## Validação e fusão em lote
 
 ```sh
-python -m scripts.workspace_notebook validate --input caderno.json > validado.json
-python -m scripts.workspace_notebook merge --input um.json --input dois.json --input tres.json > conjunto.json
+python -m scripts.workspace_notebook validate --input caderno.json --output validado.json
+python -m scripts.workspace_notebook merge --input um.json --input dois.json --input tres.json --output conjunto.json
 ```
 
 O primeiro comando devolve JSON v1 na ordem de campos do exportador browser. O segundo aceita 2–32 entradas explícitas, conserva IDs e ordem do primeiro caderno e atribui os menores IDs livres aos seguintes. Limites globais: 100 registos e 128 KiB. Não deduplica títulos nem associa identidades persistentes. Se qualquer entrada falhar, não é emitido JSON parcial. Código 0: saída completa; 2: inválido/limite; 1: transporte. Nunca redirecionar a saída para um ficheiro de entrada; usar destino novo, confirmar o código e só depois abrir no navegador. Nenhuma escrita nos originais é realizada pelo comando. Provas: `python -m unittest discover -s tests -p test_workspace_notebook_batch.py -v`.
+
+## Pacote portátil do caderno
+
+```sh
+python -m scripts.workspace_package build --output caderno-portatil.zip
+python -m scripts.workspace_package verify --input caderno-portatil.zip
+```
+
+Após código 0 na verificação de correspondência com um checkout de confiança, extrair para uma pasta nova. Abrir notebook.html e importar caderno-exemplo.json. O dossier-exemplo.html é claramente identificado como fictício. O navegador não necessita de Python ou Rust após a extração. O pacote é reprodutível, tem seis membros fixos, CRC e SHA-256; não inclui registos reais do operador, motores ou instalador. O comando `python -m scripts.package_verify workspace caderno-portatil.zip` verifica apenas integridade estrutural e checksums. A verificação workspace_package compara ainda os cinco membros de conteúdo com o checkout local; nenhuma autentica a origem do checkout ou substitui confiança no distribuidor. Não extrair pacotes não verificados. Testes candidatos: `python -m unittest discover -s tests -p test_workspace_package.py -v`.
+
+## Publicação exclusiva de resultados
+
+Os três comandos aceitam --output NOVO_FICHEIRO para publicar o resultado completo, sem sobrescrever dados existentes. A validação precede a criação de um temporário exclusivo na mesma pasta; escrita integral e fsync precedem a publicação por hard link exclusivo. Se outro produtor criar o destino entretanto, a publicação falha e preserva-o. Exige sistema de ficheiros local com hard links (por exemplo NTFS/ext4) e pasta estável, de confiança; não há fallback destrutivo. Não garante persistência da entrada de diretório após corte de energia. Uma interrupção abrupta ou falha de limpeza pode deixar um temporário .biolab-output-*.tmp; se o destino já foi publicado, permanece completo mesmo com código 1. Confirmar o destino antes de repetir. Sem --output mantém-se stdout; uma redireção de shell pode truncar o destino antes de o programa arrancar, pelo que se recomenda --output.

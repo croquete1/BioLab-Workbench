@@ -31,7 +31,7 @@ As funcionalidades disponíveis são entregas de software preparatórias, não p
 
 ## Caderno local de trabalho
 
-A página [workbench/notebook.html](workbench/notebook.html), aberta diretamente num navegador a partir do checkout local, permite criar e editar planos de trabalho de software, pesquisar, alterar estados em lote, desfazer/refazer alterações e importar/exportar JSON. Sem rede, instalação ou execução científica. Consultar [instruções e limitações](docs/WORKSPACE.md). O comando local `python -m scripts.workspace_dossier` reúne o caderno exportado e relatórios A2/diagnósticos guardados num HTML autónomo e imprimível. O comando `python -m scripts.workspace_notebook` valida e funde cadernos locais em lote.
+A página [workbench/notebook.html](workbench/notebook.html), aberta diretamente num navegador a partir do checkout local, permite criar e editar planos de trabalho de software, pesquisar, alterar estados em lote, desfazer/refazer alterações e importar/exportar JSON. Sem rede, instalação ou execução científica. Consultar [instruções e limitações](docs/WORKSPACE.md). O comando local `python -m scripts.workspace_dossier` reúne o caderno exportado e relatórios A2/diagnósticos guardados num HTML autónomo e imprimível. O comando `python -m scripts.workspace_notebook` valida e funde cadernos locais em lote. O comando `python -m scripts.workspace_package build --output caderno-portatil.zip` gera um pacote portátil com exemplos fictícios, licença e hashes; não é um instalador.
 
 ## Começar a experimentar
 

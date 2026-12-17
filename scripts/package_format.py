@@ -10,6 +10,8 @@ EXTERNAL_ATTR = 0o100644 << 16
 MEMBERS = {
     'demo': ('LEIA-ME.txt', 'LICENSE.txt', 'SHA256SUMS', 'painel.html'),
     'metadata': ('LEIA-ME.txt', 'SHA256SUMS', 'relatorio.html', 'relatorio.json'),
+    'workspace': ('LEIA-ME.txt', 'LICENSE.txt', 'SHA256SUMS',
+                  'caderno-exemplo.json', 'dossier-exemplo.html', 'notebook.html'),
 }
 
 

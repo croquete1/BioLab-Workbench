@@ -1,4 +1,4 @@
-"""Confere a integridade declarada dos ZIPs locais A1/A2, sem os extrair."""
+"""Confere a integridade declarada dos ZIPs locais A1/A2/caderno, sem os extrair."""
 import argparse
 from hashlib import sha256
 from io import BytesIO
@@ -236,7 +236,7 @@ def verified_package(payload, kind):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('kind', choices=tuple(MEMBERS),
-                        help='demo (A1) ou metadata (A2)')
+                        help='demo (A1), metadata (A2) ou workspace (caderno portátil)')
     parser.add_argument('package', type=Path, metavar='FICHEIRO')
     args = parser.parse_args()
     try:
