@@ -186,3 +186,42 @@ class AuditViewTests(unittest.TestCase):
             self.assertNotIn('não foram relidos', current)
             with self.assertRaises(ValueError):
                 view.render_html(report, fresh=1)
+
+    def test_explicit_output_saved_view_preserves_source_and_status(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            report = diagnostic(root)
+            saved, target = root / 'saved.json', root / 'out'
+            original = view.encode_report(report)
+            saved.write_bytes(original)
+            for path in (root / 'private-valid', root / 'private-invalid'):
+                path.unlink()
+            for fmt in ('json', 'text', 'html'):
+                with self.subTest(format=fmt):
+                    command = [sys.executable, '-m', 'scripts.report_audit_view',
+                               str(saved), '--format', fmt]
+                    def run(*extra):
+                        return subprocess.run(command + list(extra), cwd=ROOT,
+                                              capture_output=True, timeout=30)
+                    legacy = run()
+                    self.assertEqual((legacy.returncode, legacy.stderr), (0, b''))
+                    self.assertTrue(legacy.stdout)
+                    result = run('--output', str(target))
+                    self.assertEqual((result.returncode, result.stdout, result.stderr),
+                                     (0, b'', b''))
+                    self.assertEqual(target.read_bytes(), legacy.stdout)
+                    for path, expected in ((saved, original), (target, legacy.stdout)):
+                        collision = run('--output', str(path))
+                        self.assertEqual((collision.returncode, collision.stdout), (1, b''))
+                        self.assertTrue(collision.stderr)
+                        self.assertEqual(path.read_bytes(), expected)
+                    target.unlink()
+                    saved.write_bytes(b'null')
+                    result = run('--output', str(target))
+                    self.assertEqual((result.returncode, result.stdout), (2, b''))
+                    self.assertEqual(set(root.iterdir()), {saved})
+                    saved.unlink()
+                    result = run('--output', str(target))
+                    self.assertEqual((result.returncode, result.stdout), (1, b''))
+                    self.assertEqual(list(root.iterdir()), [])
+                    saved.write_bytes(original)
