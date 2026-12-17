@@ -169,6 +169,54 @@ def direction_bounds(comparison):
     return old_min, new_min, inc - loss, gain - dec
 
 
+def state_attempt_intervals(summary):
+    """Limites necessários por registo, incluindo o total e a exaustão."""
+    counts = summary['counts']
+    bounds = {state: group_bounds(summary, state, size)
+              for state, size in counts.items()}
+    total_min = sum(low for low, _ in bounds.values())
+    total_max = sum(high for _, high in bounds.values())
+    total = summary['total_attempts']
+    intervals = {}
+    for state, size in counts.items():
+        if not size:
+            continue
+        low, high = group_bounds(summary, state, 1)
+        rest_low, rest_high = group_bounds(summary, state, size - 1)
+        state_low, state_high = bounds[state]
+        other_min = total_min - state_low + rest_low
+        other_max = total_max - state_high + rest_high
+        intervals[state] = (max(low, total - other_max), min(high, total - other_min))
+    return intervals
+
+
+def validate_direction_capacity(comparison):
+    """Conferir capacidades conjuntas das três direções na matriz 6×6."""
+    old_bounds = state_attempt_intervals(comparison['previous'])
+    new_bounds = state_attempt_intervals(comparison['current'])
+    capacities = [0] * 8
+    for old, row in comparison['state_pairs'].items():
+        for new, size in row.items():
+            if not size:
+                continue
+            old_low, old_high = old_bounds[old]
+            new_low, new_high = new_bounds[new]
+            # Bits: aumento, diminuição, igualdade. Intervalos relaxados;
+            # uma direção permitida aqui não prova viabilidade individual.
+            mask = (int(new_high > old_low)
+                    | (int(old_high > new_low) << 1)
+                    | (int(max(old_low, new_low) <= min(old_high, new_high)) << 2))
+            capacities[mask] += size
+    demands = (comparison['attempts_increased'], comparison['attempts_decreased'],
+               comparison['attempts_unchanged'])
+    # Cada par só pode contribuir para uma direção. Conferir todas as sete
+    # uniões não vazias, evitando contar duas vezes um par flexível.
+    for subset in range(1, 8):
+        needed = sum(amount for index, amount in enumerate(demands) if subset & (1 << index))
+        available = sum(size for mask, size in enumerate(capacities) if subset & mask)
+        require(needed <= available)
+
+
 def validate_attempt_consistency(comparison):
     """Rejeitar contradições adicionais após a validação de estrutura/conservação."""
     old_min, old_max = matched_bounds(comparison, 'previous')
@@ -180,6 +228,7 @@ def validate_attempt_consistency(comparison):
     # e de pelo menos uma unidade livre no anterior; inverso para diminuição.
     old_min, old_max = max(old_min, dec), min(old_max, ceiling - inc)
     new_min, new_max = max(new_min, inc), min(new_max, ceiling - dec)
+    validate_direction_capacity(comparison)
     directional_old, directional_new, min_delta, max_delta = direction_bounds(comparison)
     old_min, new_min = max(old_min, directional_old), max(new_min, directional_new)
     require(old_min <= old_max and new_min <= new_max)
