@@ -239,5 +239,34 @@ class QueueCompareTests(unittest.TestCase):
                 self.assertNotIn(b'privado', result.stderr)
 
 
+    def test_explicit_output_preserves_both_snapshots(self):
+        left = encode(snapshot([job(1)]))
+        right = encode(snapshot([job(1, 'running')]))
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            old, new, target = (root / name for name in ('old', 'new', 'comparison'))
+            old.write_bytes(left)
+            new.write_bytes(right)
+            for prefix in ([str(ROOT / 'scripts' / 'queue_compare.py')],
+                           ['-m', 'scripts.queue_compare']):
+                command = [sys.executable, *prefix, '--previous', str(old), '--current', str(new)]
+                def run(*extra):
+                    return subprocess.run(command + list(extra), cwd=ROOT,
+                                          capture_output=True, timeout=15)
+                legacy = run()
+                self.assertEqual(legacy.returncode, 0, legacy.stderr)
+                result = run('--output', str(target))
+                self.assertEqual((result.returncode, result.stdout, result.stderr), (0, b'', b''))
+                self.assertEqual(target.read_bytes(), legacy.stdout)
+                for path, expected in ((old, left), (new, right), (target, legacy.stdout)):
+                    self.assertEqual(run('--output', str(path)).returncode, 1)
+                    self.assertEqual(path.read_bytes(), expected)
+                target.unlink()
+                new.write_bytes(b'null')
+                self.assertEqual(run('--output', str(target)).returncode, 2)
+                self.assertEqual(set(root.iterdir()), {old, new})
+                new.write_bytes(right)
+
+
 if __name__ == '__main__':
     unittest.main()

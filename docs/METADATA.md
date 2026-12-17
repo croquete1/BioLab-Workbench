@@ -123,7 +123,7 @@ O operador pode guardar a resposta de `describe-queue 1` para analisar uma cópi
 
 ```sh
 biolab-core describe-queue 1 < fila-copia.tsv > fila-descrita.json
-python -m scripts.queue_summary --input fila-descrita.json
+python -m scripts.queue_summary --input fila-descrita.json --output resumo-fila.json
 python -m scripts.metadata_report --input entrada-a2.json --queue fila-descrita.json --format html > relatorio-a2.html
 ```
 
@@ -140,7 +140,7 @@ Provas previstas: validador Python, CLI com ficheiro e stdin, descritor Rust rea
 A comparação é um diagnóstico offline, não uma consulta de processos ou um histórico de execução. Guardar as duas descrições Rust v1 em ficheiros estáveis e escolher explicitamente os lados anterior e atual:
 
 ```sh
-python -m scripts.queue_compare --previous fila-anterior.json --current fila-atual.json
+python -m scripts.queue_compare --previous fila-anterior.json --current fila-atual.json --output comparacao-fila.json
 python -m scripts.metadata_report --input entrada-a2.json --queue fila-atual.json --previous-queue fila-anterior.json --format zip > relatorio-a2.zip
 ```
 
@@ -177,7 +177,7 @@ No caso máximo: 20,11–21,97% menos tempo mediano (1,25–1,28×) e 12,68% men
 Guardar a resposta do validador Rust, não os frames no relatório:
 
 ```text
-python -m scripts.exchange_log_pack --demo > lote.bin
+python -m scripts.exchange_log_pack --demo --output lote.bin
 biolab-core check-exchange-log 1 < lote.bin > mensagens.json
 python -m scripts.metadata_report --input entrada-a2.json --exchange-summary mensagens.json --format zip > relatorio-a2.zip
 ```
@@ -351,3 +351,5 @@ A combinação de `--resource-comparison --structured-inventory --adapter descri
 ## VRAM livre guardada na comparação A2
 
 `--telemetry observacao.json` exige `--resource-comparison --structured-inventory --adapter descritor.json`. Introduz apenas a distribuição marginal `nvidia_free_vram`, não a observação integral nem temperatura/potência. O relatório A2 permanece v1; a comparação passa a v3 e inclui `telemetry_vram`, calculada em bytes a partir dessa distribuição. A verificação exige a projeção no v3, rejeita-a nos v1/v2 e recalcula a comparação integral, incluindo uma consulta total opcional. Relatórios anteriores permanecem compatíveis. Não autentica a observação, não estabelece cronologia, disponibilidade atual, causalidade, identidade ou equivalência entre fontes; não executa consultas ou escolhe hardware.
+
+Para os agregados autónomos de fila e os envelopes de mensagens, `--output` publica apenas num ficheiro novo após a validação aplicável, com o mesmo contrato de publicação exclusiva de A2. A saída stdout permanece disponível; não redirecionar para uma entrada ou resultado existente.

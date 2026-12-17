@@ -4,12 +4,14 @@ import json
 from pathlib import Path
 
 if __package__:
-    from .cli_exit import exit_cli, report_error, write_output
+    from .workspace_output import publish
+    from .cli_exit import exit_cli, report_error
     from .hardware_summary import reject_constant, unique_object
     from .local_input import read_regular_file, read_stdin
     from .panel_contract import fields, identity, require
 else:
-    from cli_exit import exit_cli, report_error, write_output
+    from workspace_output import publish
+    from cli_exit import exit_cli, report_error
     from hardware_summary import reject_constant, unique_object
     from local_input import read_regular_file, read_stdin
     from panel_contract import fields, identity, require
@@ -113,6 +115,8 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--input', type=Path, metavar='FICHEIRO',
                         help='resposta guardada de describe-queue 1; não consultar stdin')
+    parser.add_argument('--output', type=Path, metavar='NOVO_FICHEIRO',
+                        help='publicar sem substituir ficheiros; exige hard links')
     args = parser.parse_args()
     try:
         payload = (read_regular_file(args.input, MAX_QUEUE_INPUT) if args.input is not None
@@ -122,8 +126,8 @@ def main():
         return report_error('Descrição de fila inválida ou incoerente.', 2)
     except OSError:
         return report_error('Falha de leitura.', 1)
-    return write_output((json.dumps(summary, sort_keys=True, separators=(',', ':'),
-                                   allow_nan=False) + '\n').encode('utf-8'))
+    return publish((json.dumps(summary, sort_keys=True, separators=(',', ':'),
+                               allow_nan=False) + '\n').encode('utf-8'), args.output)
 
 
 if __name__ == '__main__':

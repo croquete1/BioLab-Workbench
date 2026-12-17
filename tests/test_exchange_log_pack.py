@@ -212,5 +212,34 @@ class ExchangeLogPackTests(unittest.TestCase):
             self.assertEqual(result.stdout, b'')
 
 
+    def test_explicit_output_preserves_frames_and_rejects_late_failure(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            descriptor, request, response, target = (root / name for name in ('d', 'q', 'r', 'log'))
+            originals = {descriptor: b'd', request: b'q\x00\xff', response: b'r\n'}
+            for path, data in originals.items():
+                path.write_bytes(data)
+            for prefix in ([str(ROOT / 'scripts' / 'exchange_log_pack.py')],
+                           ['-m', 'scripts.exchange_log_pack']):
+                command = [sys.executable, *prefix, '--descriptor', str(descriptor),
+                           '--pair', str(request), str(response)]
+                def run(*extra):
+                    return subprocess.run(command + list(extra), cwd=ROOT,
+                                          capture_output=True, timeout=15)
+                legacy = run()
+                self.assertEqual(legacy.returncode, 0, legacy.stderr)
+                result = run('--output', str(target))
+                self.assertEqual((result.returncode, result.stdout, result.stderr), (0, b'', b''))
+                self.assertEqual(target.read_bytes(), legacy.stdout)
+                for path, expected in {**originals, target: legacy.stdout}.items():
+                    self.assertEqual(run('--output', str(path)).returncode, 1)
+                    self.assertEqual(path.read_bytes(), expected)
+                target.unlink()
+                response.write_bytes(b'')
+                self.assertEqual(run('--output', str(target)).returncode, 2)
+                self.assertEqual(set(root.iterdir()), set(originals))
+                response.write_bytes(originals[response])
+
+
 if __name__ == '__main__':
     unittest.main()
