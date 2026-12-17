@@ -233,16 +233,23 @@ class MetadataReportTests(unittest.TestCase):
             self.assertNotIn(b'private-job', encode(model))
             return render(model, fmt)
 
-        with patch.object(sys, 'argv', ['metadata_report', '--input', 'input',
-                                        '--queue', 'current', '--previous-queue', 'previous']):
-            with patch.object(metadata_report, 'read_regular_file', side_effect=read):
-                with patch.object(metadata_report, 'decode_snapshot', side_effect=decode_once):
-                    with patch.object(metadata_report, '_encode_report', side_effect=encode_model):
-                        with patch.object(metadata_report, 'write_output', return_value=0) as write:
-                            self.assertEqual(metadata_report.main(), 0)
-                            write.assert_called_once_with(expected)
-        self.assertEqual(events, [('read', 'input'), ('read', 'current'), ('decode', len(raw)),
-                                  ('read', 'previous'), ('decode', len(raw)), ('encode', 'json')])
+        for destination in (None, Path('new-report.json')):
+            events.clear()
+            argv = ['metadata_report', '--input', 'input', '--queue', 'current',
+                    '--previous-queue', 'previous']
+            if destination is not None:
+                argv += ['--output', str(destination)]
+            with self.subTest(destination=destination):
+                with patch.object(sys, 'argv', argv):
+                    with patch.object(metadata_report, 'read_regular_file', side_effect=read):
+                        with patch.object(metadata_report, 'decode_snapshot', side_effect=decode_once):
+                            with patch.object(metadata_report, '_encode_report', side_effect=encode_model):
+                                with patch.object(metadata_report, 'publish', return_value=0) as write:
+                                    self.assertEqual(metadata_report.main(), 0)
+                                    write.assert_called_once_with(expected, destination)
+                self.assertEqual(events, [('read', 'input'), ('read', 'current'), ('decode', len(raw)),
+                                          ('read', 'previous'), ('decode', len(raw)), ('encode', 'json')])
+
 
     def test_cli_queue_decode_errors_preserve_transport_precedence(self):
         from scripts import queue_summary

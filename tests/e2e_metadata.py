@@ -253,6 +253,84 @@ class MetadataEndToEndTests(unittest.TestCase):
             self.assertEqual(report.returncode, 2)
             self.assertEqual(report.stdout, b'')
 
+    def test_real_resource_pipeline_publishes_and_verifies_without_overwriting(self):
+        from scripts import a2_verify, report_audit_contract
+
+        descriptor = (FIXTURES / 'adapter-descriptor-v1.tsv').read_bytes()
+        adapter = run([str(CORE), 'describe-adapter', '1'], descriptor)
+        pair = run([str(CORE), 'describe-pair', '1'], self.pair)
+        for result in (adapter, pair):
+            self.assertEqual((result.returncode, result.stderr), (0, b''))
+        inventory = demo_panel.fixture_inventory()
+        raw = json.dumps(inventory).encode('utf-8')
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            description, adapter_path, inv, summary, package, result_json, audit_path = (
+                root / name for name in ('pair.json', 'adapter.json', 'inventory.json',
+                                         'summary.json', 'a2.zip', 'a2.json', 'audit.json'))
+            description.write_bytes(pair.stdout)
+            adapter_path.write_bytes(adapter.stdout)
+            inv.write_bytes(raw)
+
+            def command(module, *args):
+                return run([sys.executable, '-m', 'scripts.' + module, *map(str, args)], b'')
+
+            saved = command('hardware_summary', '--input', inv, '--format', 'json',
+                            '--output', summary)
+            self.assertEqual((saved.returncode, saved.stdout, saved.stderr), (0, b'', b''))
+            standalone = command('adapter_resources', '--adapter', adapter_path,
+                                 '--inventory', summary, '--inventory-kind', 'summary',
+                                 '--format', 'json')
+            self.assertEqual((standalone.returncode, standalone.stderr), (0, b''))
+            args = ['--input', description, '--inventory', summary, '--inventory-kind', 'summary',
+                    '--adapter', adapter_path, '--structured-inventory', '--resource-comparison']
+            for fmt, destination in (('zip', package), ('json', result_json)):
+                saved = command('metadata_report', *args, '--format', fmt, '--output', destination)
+                self.assertEqual((saved.returncode, saved.stdout, saved.stderr), (0, b'', b''))
+                before = destination.read_bytes()
+                repeated = command('metadata_report', *args, '--format', fmt, '--output', destination)
+                self.assertEqual((repeated.returncode, repeated.stdout), (1, b''))
+                self.assertEqual(destination.read_bytes(), before)
+            model = a2_verify.verified_zip_model(package.read_bytes())
+            self.assertEqual(model, a2_verify.verify_json(result_json.read_bytes()))
+            self.assertEqual(model['resource_comparison'], json.loads(standalone.stdout))
+            self.assertEqual(model['resource_comparison']['values']['ram_available']['observed'], 0)
+            self.assertEqual(model['resource_comparison']['vram']['unknown_vram_records'], 2)
+            self.assertFalse(model['resource_comparison']['execution_authorized'])
+            compared = command('a2_compare', '--previous', result_json, '--previous-kind', 'json',
+                               '--current', package, '--current-kind', 'zip')
+            self.assertEqual((compared.returncode, compared.stderr), (0, b''))
+            self.assertEqual(json.loads(compared.stdout)['sections']['resource_comparison']['state'],
+                             'unchanged')
+            audited = command('report_audit', '--item', 'a2-json', result_json,
+                              '--item', 'a2-zip', package)
+            self.assertEqual((audited.returncode, audited.stderr), (0, b''))
+            audit_path.write_bytes(audited.stdout)
+            self.assertEqual(report_audit_contract.decode_report(audited.stdout)['counts'],
+                             {'coherent': 2, 'invalid': 0, 'unreadable': 0})
+            self.assertEqual(description.read_bytes(), pair.stdout)
+            self.assertEqual(adapter_path.read_bytes(), adapter.stdout)
+            self.assertEqual(inv.read_bytes(), raw)
+            original_summary = summary.read_bytes()
+            protected = command('metadata_report', *args, '--output', summary)
+            self.assertEqual((protected.returncode, protected.stdout), (1, b''))
+            self.assertEqual(summary.read_bytes(), original_summary)
+
+            # Uma falha real do produtor Rust não se transforma em relatório,
+            # nem substitui um resultado anterior ou publica um novo.
+            failed = run([str(CORE), 'describe-adapter', '2'], descriptor)
+            self.assertEqual((failed.returncode, failed.stdout), (2, b''))
+            adapter_path.write_bytes(failed.stdout)
+            before = package.read_bytes()
+            rejected = command('metadata_report', *args, '--format', 'zip', '--output', package)
+            self.assertEqual((rejected.returncode, rejected.stdout), (2, b''))
+            self.assertEqual(package.read_bytes(), before)
+            missing = root / 'not-created.zip'
+            rejected = command('metadata_report', *args, '--format', 'zip', '--output', missing)
+            self.assertEqual((rejected.returncode, rejected.stdout), (2, b''))
+            self.assertFalse(missing.exists())
+            self.assertEqual(list(root.glob('.biolab-output-*')), [])
+
     def test_real_maximum_queue_feeds_standalone_summary_and_verified_a2_package(self):
         from scripts import queue_summary
 
