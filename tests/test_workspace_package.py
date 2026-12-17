@@ -50,7 +50,14 @@ class WorkspacePackageTests(unittest.TestCase):
         self.assertEqual(result.stderr, b'')
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / 'pacote.zip'
-            path.write_bytes(result.stdout)
+            built = subprocess.run(prefix + ['build', '--output', str(path)], cwd=ROOT,
+                                   capture_output=True, timeout=30)
+            self.assertEqual((built.returncode, built.stdout, built.stderr), (0, b'', b''))
+            self.assertEqual(path.read_bytes(), result.stdout)
+            repeated = subprocess.run(prefix + ['build', '--output', str(path)], cwd=ROOT,
+                                      capture_output=True, timeout=30)
+            self.assertEqual((repeated.returncode, repeated.stdout), (1, b''))
+            self.assertEqual(path.read_bytes(), result.stdout)
             command = prefix + ['verify', '--input', str(path)]
             verified = subprocess.run(command, cwd=ROOT, capture_output=True, timeout=30)
             self.assertEqual(verified.returncode, 0, verified.stderr)

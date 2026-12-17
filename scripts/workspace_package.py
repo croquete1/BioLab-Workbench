@@ -9,6 +9,7 @@ from .package_verify import verified_package
 from .report_audit_contract import FLAGS, encode_report
 from .workspace_dossier import build as build_dossier
 from .workspace_notebook import encode_records, decode_notebook
+from .workspace_output import publish
 
 ROOT = Path(__file__).resolve().parents[1]
 NOTEBOOK = ROOT / 'workbench' / 'notebook.html'
@@ -99,7 +100,9 @@ def verify_checkout(payload):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     sub = parser.add_subparsers(dest='mode', required=True)
-    sub.add_parser('build')
+    build = sub.add_parser('build')
+    build.add_argument('--output', type=Path, metavar='NOVO_FICHEIRO',
+                       help='publicar sem substituir ficheiros; exige hard links no filesystem')
     check = sub.add_parser('verify')
     check.add_argument('--input', type=Path, required=True)
     args = parser.parse_args()
@@ -114,7 +117,7 @@ def main():
         return report_error('Pacote inválido ou incoerente.', 2)
     except OSError:
         return report_error('Falha de leitura ou preparação.', 1)
-    return write_output(payload)
+    return publish(payload, args.output) if args.mode == 'build' else write_output(payload)
 
 
 if __name__ == '__main__':

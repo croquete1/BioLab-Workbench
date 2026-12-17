@@ -4,7 +4,8 @@ import json
 from pathlib import Path
 import re
 
-from .cli_exit import exit_cli, report_error, write_output
+from .cli_exit import exit_cli, report_error
+from .workspace_output import publish
 from .hardware_summary import reject_constant, unique_object
 from .local_input import read_regular_file
 
@@ -101,6 +102,8 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('mode', choices=('validate', 'merge'))
     parser.add_argument('--input', action='append', type=Path, required=True)
+    parser.add_argument('--output', type=Path, metavar='NOVO_FICHEIRO',
+                        help='publicar sem substituir ficheiros; exige hard links no filesystem')
     args = parser.parse_args()
     if args.mode == 'validate' and len(args.input) != 1:
         parser.error('validate exige um único --input.')
@@ -115,7 +118,7 @@ def main():
         return report_error('Caderno inválido ou limite excedido; nenhuma saída produzida.', 2)
     except OSError:
         return report_error('Falha de leitura; nenhuma saída produzida.', 1)
-    return write_output(payload)
+    return publish(payload, args.output)
 
 
 if __name__ == '__main__':

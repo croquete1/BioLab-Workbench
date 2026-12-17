@@ -16,7 +16,8 @@ passaram nas seis configurações Python de 49929173986.
 A exportação física do caderno (#382) passou nas seis configurações Python de 49931239542.
 As cinco provas do dossier (#384) passaram nas seis configurações Python de 49932419177.
 As quatro provas de fusão de cadernos (#386) passaram nas seis configurações Python de 49935981163.
-Total: 704 IDs.
+As quatro provas do pacote portátil (#388) passaram nas seis configurações Python de 49939973309.
+Total: 708 IDs.
 Integração preservada nos dois SO, conforme #298 (49786865915).
 A prova de compilação própria #368 (49914932091) passou nos quatro
 percursos metadata, totalizando 16 identidades obrigatórias nessa suite.
@@ -729,6 +730,10 @@ REQUIRED_TESTS = {
         'test_workspace_notebook_batch.WorkspaceNotebookBatchTests.test_limits_and_no_partial_merge',
         'test_workspace_notebook_batch.WorkspaceNotebookBatchTests.test_merge_remaps_in_input_order',
         'test_workspace_notebook_batch.WorkspaceNotebookBatchTests.test_strict_contract_and_text_preservation',
+        'test_workspace_package.WorkspacePackageTests.test_cli_build_verify_and_failure',
+        'test_workspace_package.WorkspacePackageTests.test_extracted_notebook_import_edit_and_dossier',
+        'test_workspace_package.WorkspacePackageTests.test_recomputed_hashes_do_not_prove_checkout_match',
+        'test_workspace_package.WorkspacePackageTests.test_reproducible_package_and_fixture',
     )),
     'browser': frozenset((
         'e2e_demo_browser.BrowserPathTests.test_chrome_in_path_wins_over_edge',

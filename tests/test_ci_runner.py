@@ -292,7 +292,7 @@ class CIRunnerTests(unittest.TestCase):
 
     def test_coverage_floor_and_growth(self):
         self.assertEqual(ci.MIN_TESTS,
-                         {'unit': 704, 'browser': 13, 'keyboard': 29, 'metadata': 16})
+                         {'unit': 708, 'browser': 13, 'keyboard': 29, 'metadata': 16})
         calls = []
 
         class Fixture(unittest.TestCase):
@@ -483,7 +483,8 @@ class CIRunnerTests(unittest.TestCase):
 
     def test_module_floors_match_observed_suites(self):
         self.assertEqual(set(ci.MIN_MODULE_TESTS), set(ci.PATTERNS))
-        self.assertEqual(len(ci.MIN_MODULE_TESTS['unit']), 63)
+        self.assertEqual(len(ci.MIN_MODULE_TESTS['unit']), 64)
+        self.assertEqual(ci.MIN_MODULE_TESTS['unit']['test_workspace_package'], 4)
         self.assertEqual(ci.MIN_MODULE_TESTS['unit']['test_workspace_notebook_batch'], 4)
         self.assertEqual(ci.MIN_MODULE_TESTS['unit']['test_workspace_dossier'], 5)
         self.assertEqual(ci.MIN_MODULE_TESTS['unit']['test_workspace_notebook'], 4)
@@ -566,7 +567,7 @@ class CIRunnerTests(unittest.TestCase):
         from collections import Counter
         self.assertEqual(set(ci.REQUIRED_TESTS), set(ci.PATTERNS))
         self.assertEqual({name: len(ids) for name, ids in ci.REQUIRED_TESTS.items()},
-                         {'unit': 704, 'browser': 13, 'keyboard': 29, 'metadata': 16})
+                         {'unit': 708, 'browser': 13, 'keyboard': 29, 'metadata': 16})
         for name, identifiers in ci.REQUIRED_TESTS.items():
             self.assertIsInstance(identifiers, frozenset)
             counts = Counter(identifier.partition('.')[0] for identifier in identifiers)
