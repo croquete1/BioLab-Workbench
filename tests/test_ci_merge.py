@@ -37,6 +37,13 @@ def fixtures():
                                else 'ubuntu-latest'],
                        steps=steps_for(job['name'], VERSIONS))
         result.append(data)
+    tested, tree = 'd' * 40, 'e' * 40
+    result.append({'pre_commit': {'sha': tested, 'tree': {'sha': tree},
+                                  'parents': [{'sha': BASE}, {'sha': HEAD}]},
+                   'post_commit': {'sha': MERGED, 'tree': {'sha': tree},
+                                   'parents': [{'sha': BASE}]},
+                   'pre_jobs': [{'job_id': job['id'], 'sha': tested} for job in result[2]['jobs']],
+                   'post_jobs': [{'job_id': job['id'], 'sha': MERGED} for job in result[4]['jobs']]})
     return result
 
 
@@ -82,9 +89,26 @@ class CIMergeTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 merge.check_pair(*fixtures(), **selection)
 
+    def test_checkout_observations_and_tree_mismatch(self):
+        for mutate in (
+                lambda d: d['pre_commit']['tree'].update(sha='f' * 40),
+                lambda d: d['post_commit'].update(sha=HEAD),
+                lambda d: d['pre_commit']['parents'].reverse(),
+                lambda d: d['post_commit']['parents'].append({'sha': HEAD}),
+                lambda d: d['pre_jobs'][0].update(sha=HEAD),
+                lambda d: d['post_jobs'][0].update(sha=HEAD),
+                lambda d: d['pre_jobs'][0].update(job_id=d['pre_jobs'][1]['job_id']),
+                lambda d: d['pre_jobs'][0].update(job_id=True),
+                lambda d: d['post_jobs'].pop(),
+                lambda d: d.update(extra='private')):
+            data = fixtures()
+            mutate(data[-1])
+            with self.assertRaises(ValueError):
+                merge.check_pair(*data, **SELECTION)
+
     def test_cli_complete_pair_and_incomplete_protection(self):
         with tempfile.TemporaryDirectory() as directory:
-            paths = [Path(directory) / f'fixture-{i}.json' for i in range(6)]
+            paths = [Path(directory) / f'fixture-{i}.json' for i in range(7)]
             for path, data in zip(paths, [ruleset(), *fixtures()]):
                 path.write_text(json.dumps(data), encoding='utf-8')
             args = [str(path) for path in paths] + [
@@ -102,6 +126,7 @@ class CIMergeTests(unittest.TestCase):
             self.assertEqual((code, err), (0, ''))
             self.assertIn(b'8/8', out)
             self.assertIn(b'ancestralidade', out)
+            self.assertIn(b'Checkout declarado dos 16 jobs', out)
             incomplete = ruleset()
             required = incomplete['rules'][-1]['parameters']['required_status_checks']
             required[:] = [row for row in required if not row['context'].startswith('python-recent')]

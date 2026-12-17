@@ -27,7 +27,46 @@ def check_pr(data, number, base, head, merged):
     return data['head']['ref']
 
 
-def check_pair(pr, pre, pre_jobs, post, post_jobs, *, number, base, head, merged,
+def check_checkout(data, pre_jobs, post_jobs, base, head, merged):
+    """Conferir observações de checkout e árvores declaradas (squash merge)."""
+    ci.require(type(data) is dict and set(data) == {
+        'pre_commit', 'post_commit', 'pre_jobs', 'post_jobs'},
+        'Fotografia de checkout inválida.')
+    pre, post = data['pre_commit'], data['post_commit']
+    for commit in (pre, post):
+        ci.require(type(commit) is dict and type(commit.get('tree')) is dict
+                   and type(commit.get('parents')) is list,
+                   'Fotografia de commit inválida.')
+        ci.check_identity(commit.get('sha'), 1, 1)
+        ci.check_identity(commit['tree'].get('sha'), 1, 1)
+        for parent in commit['parents']:
+            ci.require(type(parent) is dict, 'Pai de commit inválido.')
+            ci.check_identity(parent.get('sha'), 1, 1)
+    ci.require(pre['sha'] not in (base, head, merged)
+               and post['sha'] == merged
+               and [p['sha'] for p in pre['parents']] == [base, head]
+               and [p['sha'] for p in post['parents']] == [base],
+               'Pais declarados incompatíveis com merge de teste e squash.')
+    ci.require(pre['tree']['sha'] == post['tree']['sha'],
+               'Árvore do merge de teste divergente da árvore integrada.')
+    for observations, jobs, revision in (
+            (data['pre_jobs'], pre_jobs, pre['sha']),
+            (data['post_jobs'], post_jobs, merged)):
+        ci.require(type(observations) is list and len(observations) == len(ci.CHECKS),
+                   'Observações de checkout incompletas.')
+        expected = {job['id'] for job in jobs['jobs']}
+        seen = set()
+        for row in observations:
+            ci.require(type(row) is dict and set(row) == {'job_id', 'sha'}
+                       and type(row['job_id']) is int
+                       and row['job_id'] in expected and row['job_id'] not in seen
+                       and row['sha'] == revision, 'Checkout de job divergente ou repetido.')
+            seen.add(row['job_id'])
+        ci.require(seen == expected, 'Observações de checkout incompletas.')
+    return pre['tree']['sha']
+
+
+def check_pair(pr, pre, pre_jobs, post, post_jobs, checkout, *, number, base, head, merged,
                pre_run, pre_attempt, post_run, post_attempt, versions):
     """Verificar a relação declarada e os dois percursos integrais de jobs."""
     branch = check_pr(pr, number, base, head, merged)
@@ -44,14 +83,16 @@ def check_pair(pr, pre, pre_jobs, post, post_jobs, *, number, base, head, merged
                       expected_branch=ref, declared_branch=ref, require_runner_labels=True)
     ci.require({job['id'] for job in pre_jobs['jobs']}.isdisjoint(
         job['id'] for job in post_jobs['jobs']), 'Identidades de jobs reutilizadas.')
-    # A API pode devolver pull_requests vazio; não inventar uma ligação.
-    # A associação confirmada aqui é apenas a coincidência de SHA/branch.
+    # A API pode devolver pull_requests vazio; a observação do checkout é
+    # fornecida separadamente e conferida com os commits declarados.
+    check_checkout(checkout, pre_jobs, post_jobs, base, head, merged)
     return versions
 
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
-    for name in ('ruleset', 'pr', 'pre_run_json', 'pre_jobs', 'post_run_json', 'post_jobs'):
+    for name in ('ruleset', 'pr', 'pre_run_json', 'pre_jobs', 'post_run_json', 'post_jobs',
+                 'checkout'):
         parser.add_argument(name, type=Path)
     parser.add_argument('--number', type=int, required=True)
     for name in ('base', 'head', 'merged'):
@@ -73,7 +114,8 @@ def main(argv=None):
         versions = ci.rust_matrix(args.rust_versions)
         ci.check_ruleset(ci.read_snapshot(args.ruleset))
         check_pair(*(ci.read_snapshot(path) for path in
-                     (args.pr, args.pre_run_json, args.pre_jobs, args.post_run_json, args.post_jobs)),
+                     (args.pr, args.pre_run_json, args.pre_jobs, args.post_run_json, args.post_jobs,
+                      args.checkout)),
                    number=args.number, base=args.base, head=args.head, merged=args.merged,
                    pre_run=args.pre_run, pre_attempt=args.pre_attempt, post_run=args.post_run,
                    post_attempt=args.post_attempt, versions=versions)
@@ -85,8 +127,9 @@ def main(argv=None):
         return report_error('CI merge: fotografias incoerentes ou insuficientes.', 2)
     return write_output(('CI merge: proteção e correspondência declarada da PR conferidas; '
                          '8/8 jobs pré-merge e 8/8 pós-merge, passos e matriz exata conferidos.\n'
-                         'Autenticidade, atualidade, ancestralidade, árvore efetivamente testada '
-                         'e revisão não verificadas. Não autoriza merge.\n').encode('utf-8'))
+                         'Checkout declarado dos 16 jobs, pais e igualdade de árvores conferidos.\n'
+                         'Autenticidade, atualidade, ancestralidade na main, árvore efetivamente '
+                         'testada e revisão não verificadas. Não autoriza merge.\n').encode('utf-8'))
 
 
 if __name__ == '__main__':
