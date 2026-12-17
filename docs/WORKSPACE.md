@@ -43,3 +43,12 @@ python -m scripts.workspace_notebook merge --input um.json --input dois.json --i
 ```
 
 O primeiro comando devolve JSON v1 na ordem de campos do exportador browser. O segundo aceita 2–32 entradas explícitas, conserva IDs e ordem do primeiro caderno e atribui os menores IDs livres aos seguintes. Limites globais: 100 registos e 128 KiB. Não deduplica títulos nem associa identidades persistentes. Se qualquer entrada falhar, não é emitido JSON parcial. Código 0: saída completa; 2: inválido/limite; 1: transporte. Nunca redirecionar a saída para um ficheiro de entrada; usar destino novo, confirmar o código e só depois abrir no navegador. Nenhuma escrita nos originais é realizada pelo comando. Provas: `python -m unittest discover -s tests -p test_workspace_notebook_batch.py -v`.
+
+## Pacote portátil do caderno
+
+```sh
+python -m scripts.workspace_package build > caderno-portatil.zip
+python -m scripts.workspace_package verify --input caderno-portatil.zip
+```
+
+Em PowerShell, usar a redireção do cmd.exe para preservar os bytes. Após código 0 na verificação de correspondência com um checkout de confiança, extrair para uma pasta nova. Abrir notebook.html e importar caderno-exemplo.json. O dossier-exemplo.html é claramente identificado como fictício. O navegador não necessita de Python ou Rust após a extração. O pacote é reprodutível, tem seis membros fixos, CRC e SHA-256; não inclui registos reais do operador, motores ou instalador. O comando `python -m scripts.package_verify workspace caderno-portatil.zip` verifica apenas integridade estrutural e checksums. A verificação workspace_package compara ainda os cinco membros de conteúdo com o checkout local; nenhuma autentica a origem do checkout ou substitui confiança no distribuidor. Não extrair pacotes não verificados. Testes candidatos: `python -m unittest discover -s tests -p test_workspace_package.py -v`.

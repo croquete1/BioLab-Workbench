@@ -12,7 +12,7 @@ import warnings
 from unittest.mock import patch
 from zipfile import ZIP_DEFLATED, ZIP_STORED, ZipFile, ZipInfo
 
-from scripts import demo_package, demo_panel, metadata_report, package_verify
+from scripts import demo_package, demo_panel, metadata_report, package_verify, workspace_package
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -28,6 +28,7 @@ def packages():
     return (
         ('demo', demo_package.build_package()),
         ('metadata', metadata_report.parse_report(json.dumps(data).encode('utf-8'), output_format='zip')),
+        ('workspace', workspace_package.build_package()),
     )
 
 
@@ -53,9 +54,10 @@ class PackageVerifyTests(unittest.TestCase):
         for kind, payload in packages():
             with self.subTest(kind=kind):
                 package_verify.verify_package(payload, kind)
-                other = 'metadata' if kind == 'demo' else 'demo'
-                with self.assertRaises(ValueError):
-                    package_verify.verify_package(payload, other)
+                for other in package_verify.MEMBERS:
+                    if other != kind:
+                        with self.assertRaises(ValueError):
+                            package_verify.verify_package(payload, other)
 
     def test_rejects_incoherent_content_and_manifest_with_valid_crc(self):
         for kind, payload in packages():
