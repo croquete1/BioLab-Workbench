@@ -335,7 +335,11 @@ Os cinco primeiros tipos correspondem às saídas guardadas da CLI Rust. A opç�
 ## Comparação quantitativa de recursos no relatório A2 (opt-in)
 
 ```sh
-python -m scripts.metadata_report --input envelope.json --adapter descritor.json --structured-inventory --resource-comparison --format zip > relatorio-a2.zip
+python -m scripts.metadata_report --input envelope.json --adapter descritor.json --structured-inventory --resource-comparison --format zip --output relatorio-a2.zip
 ```
 
 A opção exige o descritor e a projeção estruturada. Acrescenta `resource_comparison` à projeção A2 v1: exatamente o resultado do consumidor `adapter_resources` sobre o descritor e o resumo incluídos. O HTML e o dossier apresentam a mesma comparação e as limitações; o verificador A2 recalcula o campo a partir dos dois documentos incorporados e confronta os tipos JSON exatos. Hashes recalculados ou HTML coerente com um cálculo alterado não substituem esta conferência. `a2_compare` inclui o estado de presença/alteração da nova projeção apenas quando presente num dos lados. Sem a opção, os formatos e bytes existentes são preservados. Não se compara VRAM livre nem se somam registos; não se prova identidade de dispositivo, compatibilidade, seleção, admissão, autorização ou execução. O resultado é declarativo e não autentica as observações. As exportações com o novo campo exigem um consumidor atualizado. A comparação é opt-in, sem nova versão do envelope de entrada.
+
+## Publicação exclusiva A2
+
+Os produtores `metadata_report` e `a2_compare` aceitam `--output NOVO_FICHEIRO`, tal como `hardware_summary` e `hardware_compare`. O resultado completo é produzido antes de publicar; não se substituem entradas ou destinos existentes, incluindo durante corridas entre produtores. Exige hard links no filesystem local e pasta estável de confiança. Uma falha de limpeza pode deixar o destino completo e/ou um temporário; confirmar o destino antes de repetir. Não garante persistência da entrada de diretório após corte de energia. Sem a opção, stdout mantém os bytes anteriores e continua sujeito ao comportamento de redireção do shell. Código 1 para falha de leitura/publicação; 2 para contrato inválido; 0 para resultado completo. A publicação não autentica conteúdo nem constitui isolamento.

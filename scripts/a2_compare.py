@@ -6,13 +6,15 @@ from pathlib import Path
 if __package__:
     from . import hardware_compare
     from .a2_verify import verify_json, verified_zip_model, MAX_PACKAGE_BYTES
-    from .cli_exit import exit_cli, report_error, write_output
+    from .cli_exit import exit_cli, report_error
+    from .workspace_output import publish
     from .local_input import read_regular_file
     from .queue_summary import STATES
 else:
     import hardware_compare
     from a2_verify import verify_json, verified_zip_model, MAX_PACKAGE_BYTES
-    from cli_exit import exit_cli, report_error, write_output
+    from cli_exit import exit_cli, report_error
+    from workspace_output import publish
     from local_input import read_regular_file
     from queue_summary import STATES
 
@@ -207,6 +209,8 @@ def main():
     parser.add_argument('--format', choices=('json', 'text'), default='json')
     parser.add_argument('--include-vram-distribution', action='store_true',
                         help='comparar VRAM do inventário geral quando ambas as projeções existem')
+    parser.add_argument('--output', type=Path, metavar='NOVO_FICHEIRO',
+                        help='publicar sem substituir ficheiros; exige hard links')
     args = parser.parse_args()
     try:
         model = compare_files(args.previous, args.current, previous_kind=args.previous_kind,
@@ -219,7 +223,7 @@ def main():
         return report_error('Exportações A2 inválidas ou incoerentes.', 2)
     except OSError:
         return report_error('Falha de leitura.', 1)
-    return write_output(output)
+    return publish(output, args.output)
 
 
 if __name__ == '__main__':

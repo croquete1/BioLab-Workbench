@@ -301,3 +301,5 @@ A #20 está integrada e o CI pós-merge passou 4/4. Cinco variantes de tarefa n�
 ## Continuidade F02 — diagnóstico integrado
 
 - #398 integrada em `bff4f16c86f0eac8a8683715331d4ee2c2e014af`, CI pré-merge 49946158358 e pós-merge 49946634506 8/8 PASS, 724 IDs Python observados nas seis configurações. #401 prepara comparação opt-in no percurso A2 verificado e no dossier, sem seleção/admissão. F02.1/F06.3 abertas. #400 CI 49946731072 8/8, decisão documental pendente.
+
+- #402 integrada em `1878fd76d09ae5e9302c58498bedf4432d0a4399`, CI pré-merge 49948255132 8/8 PASS, 728 IDs observados nas seis configurações Python; pós-merge 49948966410 por confirmar. #403 prepara publicação exclusiva nos quatro comandos de inventário e A2, sem modificar contratos de saída; 728 IDs obrigatórios propostos.

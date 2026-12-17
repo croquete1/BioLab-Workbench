@@ -21,7 +21,8 @@ As cinco provas de publicação exclusiva (#390) passaram nas seis configuraçõ
 A regressão de auditoria de cadernos (#392) passou nas seis configurações Python de 49942778572.
 As cinco provas de reconciliação de CI (#394) passaram nas seis configurações Python de 49943913643.
 As cinco provas de diagnóstico de recursos (#398) passaram nas seis configurações Python de 49946158358.
-Total: 724 IDs.
+As quatro provas A2 de comparação de recursos (#402) passaram nas seis configurações Python de 49948255132.
+Total: 728 IDs.
 Integração preservada nos dois SO, conforme #298 (49786865915).
 A prova de compilação própria #368 (49914932091) passou nos quatro
 percursos metadata, totalizando 16 identidades obrigatórias nessa suite.
@@ -38,6 +39,10 @@ REQUIRED_TESTS = {
         'test_a2_structured_inventory.StructuredInventoryTests.test_maximum_graphics_and_cli',
         'test_a2_structured_inventory.StructuredInventoryTests.test_raw_and_saved_summary_equivalence_in_all_formats',
         'test_a2_structured_inventory.StructuredInventoryTests.test_structured_text_consistency_and_mutations',
+        'test_a2_resources.A2ResourceTests.test_cli_module_and_direct_script',
+        'test_a2_resources.A2ResourceTests.test_explicit_option_and_unknown_values',
+        'test_a2_resources.A2ResourceTests.test_recalculated_hashes_and_type_confusion_rejected',
+        'test_a2_resources.A2ResourceTests.test_roundtrip_all_formats_and_legacy',
         'test_a2_verified_members.VerifiedMembersTests.test_benchmark_and_divergence',
         'test_a2_verified_members.VerifiedMembersTests.test_exact_member_comparison_not_prefix_or_neighbour',
         'test_a2_verified_members.VerifiedMembersTests.test_invalid_packages_never_reach_model_or_render',

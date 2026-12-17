@@ -5,10 +5,12 @@ import re
 from pathlib import Path
 
 if __package__:
-    from .cli_exit import exit_cli, report_error, write_output
+    from .cli_exit import exit_cli, report_error
+    from .workspace_output import publish
     from .local_input import read_regular_file, read_stdin
 else:
-    from cli_exit import exit_cli, report_error, write_output
+    from cli_exit import exit_cli, report_error
+    from workspace_output import publish
     from local_input import read_regular_file, read_stdin
 
 MAX_INPUT = 1_048_576
@@ -343,6 +345,8 @@ def main():
                         help='formato de saída (por defeito: texto)')
     parser.add_argument('--nvidia', type=Path, metavar='FICHEIRO',
                         help='resultado guardado de nvidia_inventory.py; apenas com --format text')
+    parser.add_argument('--output', type=Path, metavar='NOVO_FICHEIRO',
+                        help='publicar sem substituir ficheiros; exige hard links')
     args = parser.parse_args()
     if args.nvidia is not None and args.format != 'text':
         parser.error('--nvidia só é suportado com --format text')
@@ -362,7 +366,7 @@ def main():
         return report_error('Inventário inválido ou incoerente.', 2)
     except OSError:
         return report_error('Falha de leitura.', 1)
-    return write_output(report.encode('utf-8'))
+    return publish(report.encode('utf-8'), args.output)
 
 
 if __name__ == '__main__':

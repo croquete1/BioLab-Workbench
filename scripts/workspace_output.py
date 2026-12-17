@@ -3,7 +3,10 @@ import os
 from pathlib import Path
 import tempfile
 
-from .cli_exit import report_error, write_complete, write_output
+if __package__:
+    from .cli_exit import report_error, write_complete, write_output
+else:
+    from cli_exit import report_error, write_complete, write_output
 
 
 def publish_new(payload, destination):

@@ -4,7 +4,8 @@ import json
 from pathlib import Path
 
 if __package__:
-    from .cli_exit import exit_cli, report_error, write_output
+    from .cli_exit import exit_cli, report_error
+    from .workspace_output import publish
     from .hardware_summary import (MAX_INPUT, reject_constant, render_summary, validate_inventory,
                                    unique_object, validate_summary)
     from .local_input import read_regular_file, read_stdin
@@ -17,7 +18,8 @@ if __package__:
     from .queue_summary import MAX_QUEUE_INPUT, decode_snapshot, summarize_queue
     from .queue_compare import compare_snapshots
 else:
-    from cli_exit import exit_cli, report_error, write_output
+    from cli_exit import exit_cli, report_error
+    from workspace_output import publish
     from hardware_summary import (MAX_INPUT, reject_constant, render_summary, validate_inventory,
                                    unique_object, validate_summary)
     from local_input import read_regular_file, read_stdin
@@ -251,6 +253,8 @@ def main():
                         help='incluir projeção JSON v1 do inventário, sem campos brutos')
     parser.add_argument('--resource-comparison', action='store_true',
                         help='comparar números; exige --adapter e --structured-inventory')
+    parser.add_argument('--output', type=Path, metavar='NOVO_FICHEIRO',
+                        help='publicar sem substituir ficheiros; exige hard links')
     args = parser.parse_args()
     if args.resource_comparison and (args.adapter is None or not args.structured_inventory):
         parser.error('--resource-comparison exige --adapter e --structured-inventory.')
@@ -260,7 +264,7 @@ def main():
         return report_error('Metadados inválidos ou incoerentes.', 2)
     except OSError:
         return report_error('Falha de leitura.', 1)
-    return write_output(result)
+    return publish(result, args.output)
 
 
 if __name__ == '__main__':
