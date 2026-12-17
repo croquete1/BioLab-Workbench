@@ -205,6 +205,39 @@ class AdapterCatalogTests(unittest.TestCase):
                         actual['entries'][0]['comparison']['vram']['distribution'][0]['difference'] = 999
                         self.assertEqual(actual['entries'][1]['comparison'], expected[1])
 
+    def test_catalog_full_graphics_inventory_mixed_backends(self):
+        data = self.fixture_catalog()
+        _, hardware = inputs()
+        hardware['graphics']['devices'] = [
+            {'vram_status': 'unavailable', 'vram_total_bytes': None}
+            if i % 5 == 4 else
+            {'vram_status': 'observed', 'vram_total_bytes': (768 + 256 * i) * MIB}
+            for i in range(256)
+        ]
+        descriptors = []
+        for i in range(32):
+            item = copy.deepcopy(data['descriptors'][0])
+            item['adapter_id'] = f'fixture-{i:02}'
+            item['backend'] = ('cuda', 'cpu', 'rocm', 'sycl')[i % 4]
+            item['requirements']['vram_mib'] = 0 if item['backend'] == 'cpu' else 1024 + i
+            descriptors.append(item)
+        candidate = dict(data, descriptor_count=len(descriptors), descriptors=descriptors)
+        expected = [resources.build(item, hardware) for item in descriptors]
+        for kind, inventory in (('inventory', hardware),
+                                ('summary', validate_inventory(hardware))):
+            with self.subTest(kind=kind):
+                before = copy.deepcopy((candidate, inventory))
+                actual = catalog.build(candidate, inventory, inventory_kind=kind)
+                self.assertEqual([entry['comparison'] for entry in actual['entries']], expected)
+                self.assertEqual((candidate, inventory), before)
+                self.assertEqual(actual['entries'][0]['comparison']['vram']['received_records'], 256)
+                self.assertEqual(actual['entries'][0]['comparison']['vram']['unknown_vram_records'], 51)
+                self.assertEqual(len(actual['entries'][0]['comparison']['vram']['distribution']), 205)
+                self.assertTrue(all(row['difference'] is None for row in
+                                    actual['entries'][1]['comparison']['vram']['distribution']))
+                actual['entries'][0]['comparison']['vram']['distribution'][0]['difference'] = 0
+                self.assertEqual(actual['entries'][2]['comparison'], expected[2])
+
     def test_catalog_rejects_invalid_inputs_before_comparison(self):
         data = self.fixture_catalog()
         _, hardware = inputs()
