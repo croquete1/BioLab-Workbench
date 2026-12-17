@@ -6,7 +6,8 @@ from pathlib import Path
 from . import (a2_verify, benchmark_evidence, benchmark_suite, hardware_compare_verify, hardware_summary,
                metadata_verify, nvidia_summary, nvidia_telemetry, package_verify,
                queue_summary, queue_verify, workspace_notebook, workspace_package)
-from .cli_exit import exit_cli, report_error, write_output
+from .cli_exit import exit_cli, report_error
+from .workspace_output import publish
 from .local_input import read_regular_file
 
 from .report_audit_contract import (MAX_ITEMS, LIMITS, NATIVE_LIMITS, STATES, LABELS, FLAGS,
@@ -122,6 +123,8 @@ def main():
                         required=True, help='repetir até 32 vezes; tipo explícito')
     parser.add_argument('--format', choices=('json', 'text', 'html'), default='json')
     parser.epilog = 'Tipos: ' + ', '.join(LIMITS)
+    parser.add_argument('--output', type=Path, metavar='NOVO_FICHEIRO',
+                        help='publicar sem substituir ficheiros; exige hard links')
     args = parser.parse_args()
     try:
         report = audit([(kind, Path(path)) for kind, path in args.item])
@@ -136,7 +139,7 @@ def main():
         return report_error('Seleção de documentos inválida.', 2)
     # O documento de diagnóstico completo é útil mesmo quando há falhas.
     # Código 0 significa todos coerentes; escrita falhada prevalece (1).
-    written = write_output(output)
+    written = publish(output, args.output)
     return written or _result_code_validated(report)
 
 

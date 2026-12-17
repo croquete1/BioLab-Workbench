@@ -3,7 +3,8 @@ import argparse
 from html import escape
 from pathlib import Path
 
-from .cli_exit import exit_cli, report_error, write_output
+from .cli_exit import exit_cli, report_error
+from .workspace_output import publish
 from .local_input import read_regular_file
 from .report_audit_contract import (MAX_INPUT, FLAGS, KINDS, STATES, LABELS,
                                     validate_report, decode_report, counts_by_kind,
@@ -177,6 +178,8 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('input', type=Path, metavar='DIAGNÓSTICO')
     parser.add_argument('--format', choices=('html', 'text', 'json'), default='html')
+    parser.add_argument('--output', type=Path, metavar='NOVO_FICHEIRO',
+                        help='publicar sem substituir ficheiros; exige hard links')
     args = parser.parse_args()
     try:
         data = decode_report(read_regular_file(args.input, MAX_INPUT))
@@ -186,7 +189,7 @@ def main():
     except OSError:
         return report_error('Falha de leitura.', 1)
     # O sucesso desta apresentação não reinterpreta o estado do lote original.
-    return write_output(output)
+    return publish(output, args.output)
 
 
 if __name__ == '__main__':

@@ -255,13 +255,14 @@ class ReportAuditTests(unittest.TestCase):
         argv = ['report_audit', '--item', item[0], str(item[1]), '--format', 'html']
         with patch.object(sys, 'argv', argv), \
                 patch.object(report_audit, 'read_regular_file', return_value=b'null'), \
-                patch.object(report_audit, 'write_output', return_value=1) as writer:
+                patch.object(report_audit, 'publish', return_value=1) as writer:
             self.assertEqual(report_audit.main(), 1)
             writer.assert_called_once()
+            self.assertIsNone(writer.call_args.args[1])
             self.assertIn(b'<html lang="pt-PT">', writer.call_args.args[0])
         with patch.object(sys, 'argv', argv + ['--item', 'unknown', 'private-input']), \
                 patch.object(report_audit, 'read_regular_file') as reader, \
-                patch.object(report_audit, 'write_output') as writer, \
+                patch.object(report_audit, 'publish') as writer, \
                 patch.object(report_audit, 'report_error', return_value=2):
             self.assertEqual(report_audit.main(), 2)
             reader.assert_not_called()
@@ -546,3 +547,37 @@ class ReportAuditTests(unittest.TestCase):
             self.assertEqual(result.returncode, 0, result.stderr)
             self.assertEqual(result.stdout, report_audit_view.render_html(report).encode())
             self.assertIn(b'contrato v2', result.stdout)
+
+    def test_explicit_output_preserves_documents_and_diagnostic_codes(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            good, bad, missing, target = (root / name for name in ('good', 'bad', 'missing', 'out'))
+            valid = encode(queue_summary.summarize_queue(snapshot('failed', 1)))
+            good.write_bytes(valid)
+            bad.write_bytes(b'null')
+            base = [sys.executable, '-m', 'scripts.report_audit']
+            for items, code in (((good,), 0), ((good, missing), 1),
+                                ((good, bad, missing), 2)):
+                command = base + [arg for path in items
+                                  for arg in ('--item', 'queue-summary', str(path))]
+                for fmt in ('json', 'text', 'html'):
+                    with self.subTest(code=code, format=fmt):
+                        def run(*extra):
+                            return subprocess.run(command + ['--format', fmt, *extra],
+                                                  cwd=ROOT, capture_output=True, timeout=30)
+                        legacy = run()
+                        self.assertEqual((legacy.returncode, legacy.stderr), (code, b''))
+                        self.assertTrue(legacy.stdout)
+                        result = run('--output', str(target))
+                        self.assertEqual((result.returncode, result.stdout, result.stderr),
+                                         (code, b'', b''))
+                        self.assertEqual(target.read_bytes(), legacy.stdout)
+                        for path, expected in ((good, valid), (bad, b'null'), (target, legacy.stdout)):
+                            collision = run('--output', str(path))
+                            self.assertEqual((collision.returncode, collision.stdout), (1, b''))
+                            self.assertTrue(collision.stderr)
+                            self.assertEqual(path.read_bytes(), expected)
+                        target.unlink()
+                        invalid = run('--output', str(target), '--item', 'unknown', str(good))
+                        self.assertEqual((invalid.returncode, invalid.stdout), (2, b''))
+                        self.assertEqual(set(root.iterdir()), {good, bad})

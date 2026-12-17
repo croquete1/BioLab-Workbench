@@ -27,7 +27,8 @@ As quatro provas de comparação NVIDIA (#408) passaram nas seis configurações
 As quatro provas de VRAM livre (#410) passaram nas seis configurações de 50035801168.
 As duas provas de publicação A1 (#412) passaram nas seis configurações de 50055169340.
 As três provas de publicação do núcleo (#414) passaram nas seis configurações de 50064154257.
-Total: 745 IDs.
+As duas provas de limites de tentativas (#416) passaram nas seis configurações de 50073713093.
+Total: 747 IDs.
 Integração preservada nos dois SO, conforme #298 (49786865915).
 A prova de compilação própria #368 (49914932091) passou nos quatro
 percursos metadata, totalizando 16 identidades obrigatórias nessa suite.
@@ -582,6 +583,8 @@ REQUIRED_TESTS = {
         'test_queue_summary.QueueSummaryTests.test_small_snapshots_use_direct_validation',
         'test_queue_verify.QueueVerifyTests.test_all_single_record_state_attempt_boundary_pairs',
         'test_queue_verify.QueueVerifyTests.test_cli_and_invalid_documents',
+        'test_queue_verify.QueueVerifyTests.test_direction_bounds_accept_exhaustive_two_pair_boundaries',
+        'test_queue_verify.QueueVerifyTests.test_direction_bounds_reject_impossible_state_floors',
         'test_queue_verify.QueueVerifyTests.test_magnitude_and_conflict_bounds',
         'test_queue_verify.QueueVerifyTests.test_random_and_maximum_valid_projections',
         'test_queue_verify.QueueVerifyTests.test_shared_contract',
