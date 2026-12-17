@@ -35,6 +35,7 @@ WS_GUID = '258EAFA5-E914-47DA-95CA-C5AB0DC85B11'
 STARTUP_S = 20
 # Apenas aquisição inicial do marcador, não navegação nem testes.
 PORT_STARTUP_S = (20, 40)
+DISCOVERY_PROBE_S = 5
 CALL_S = 15
 CLOSE_S = 5
 MAX_FRAME = 8 * 1024 * 1024
@@ -110,6 +111,14 @@ class DevToolsError(RuntimeError):
     pass
 
 
+class DevToolsDeadlineError(DevToolsError):
+    """Prazo de transporte esgotado, distinto de erro de protocolo."""
+
+
+class StartupTargetTimeout(DevToolsError):
+    """Processo vivo, mas sem alvo HTTP pronto no prazo de arranque."""
+
+
 class StartupPortTimeout(DevToolsError):
     """Browser ainda vivo, mas sem marcador válido dentro do prazo."""
 
@@ -118,7 +127,7 @@ def remaining(deadline, clock):
     """Tempo que falta até ao prazo absoluto; erro se já passou."""
     left = deadline - clock()
     if left <= 0:
-        raise DevToolsError('prazo absoluto esgotado')
+        raise DevToolsDeadlineError('prazo absoluto esgotado')
     return left
 
 
@@ -128,7 +137,7 @@ def recv_before(sock, deadline, clock, size=65536):
     try:
         chunk = sock.recv(size)
     except socket.timeout:
-        raise DevToolsError('prazo absoluto esgotado durante a leitura') from None
+        raise DevToolsDeadlineError('prazo absoluto esgotado durante a leitura') from None
     remaining(deadline, clock)
     return chunk
 
@@ -139,7 +148,7 @@ def send_before(sock, data, deadline, clock):
     try:
         sock.sendall(data)
     except socket.timeout:
-        raise DevToolsError('prazo absoluto esgotado durante o envio') from None
+        raise DevToolsDeadlineError('prazo absoluto esgotado durante o envio') from None
     remaining(deadline, clock)
 
 
@@ -366,11 +375,12 @@ class Browser:
             )
             try:
                 self.port = self._port(timeout)
-                self.page = DevTools(self._page_target())
-            except StartupPortTimeout:
+                self.page = DevTools(self._page_target(timeout))
+            except (StartupPortTimeout, StartupTargetTimeout) as error:
                 self.close()
-                # Não repetir uma falha de ligação/navegação nem um teste.
-                print(f'BROWSER_STARTUP marker_timeout attempt={attempt} '
+                # Recuperar apenas prontidão anterior ao handshake/navegação.
+                stage = 'marker' if isinstance(error, StartupPortTimeout) else 'target'
+                print(f'BROWSER_STARTUP {stage}_timeout attempt={attempt} '
                       f'limit_s={timeout}', file=sys.stderr, flush=True)
                 if attempt == len(PORT_STARTUP_S):
                     raise
@@ -409,14 +419,48 @@ class Browser:
     def version(self):
         return http_json(self.port, '/json/version', time.monotonic() + CALL_S).get('Browser')
 
-    def _page_target(self):
-        # Um único prazo absoluto cobre todas as consultas de descoberta.
-        deadline = time.monotonic() + STARTUP_S
-        while True:
-            for target in http_json(self.port, '/json/list', deadline):
-                if target.get('type') == 'page' and target.get('webSocketDebuggerUrl'):
-                    return target['webSocketDebuggerUrl']
-            time.sleep(min(0.1, remaining(deadline, time.monotonic)))
+    def _page_target(self, timeout=STARTUP_S):
+        # Uma ligação ainda não pronta não consome todo o orçamento.
+        # As sondagens curtas partilham um único prazo absoluto; nunca
+        # repetir erros de protocolo ou aceitar uma resposta tardia.
+        clock = time.monotonic
+        deadline = clock() + timeout
+        while clock() < deadline:
+            if self.process.poll() is not None:
+                raise DevToolsError(f'browser terminou com código {self.process.returncode}')
+            probe_deadline = min(deadline, clock() + DISCOVERY_PROBE_S)
+            try:
+                targets = http_json(self.port, '/json/list', probe_deadline, clock=clock)
+            except (DevToolsDeadlineError, socket.timeout, ConnectionRefusedError):
+                targets = []
+            if clock() < probe_deadline:
+                if type(targets) is not list:
+                    raise DevToolsError('lista de alvos DevTools inválida')
+                for target in targets:
+                    if type(target) is not dict:
+                        raise DevToolsError('alvo DevTools inválido')
+                    if target.get('type') != 'page' or not target.get('webSocketDebuggerUrl'):
+                        continue
+                    url = target['webSocketDebuggerUrl']
+                    if type(url) is not str:
+                        raise DevToolsError('URL DevTools inválido')
+                    parts = urlsplit(url)
+                    if (parts.scheme != 'ws' or parts.hostname != '127.0.0.1'
+                            or parts.port != self.port or parts.username is not None
+                            or parts.password is not None):
+                        raise DevToolsError('alvo DevTools divergente da porta selecionada')
+                    if self.process.poll() is not None:
+                        raise DevToolsError(f'browser terminou com código {self.process.returncode}')
+                    if clock() < probe_deadline:
+                        return url
+                    break
+            left = deadline - clock()
+            if left <= 0:
+                break
+            time.sleep(min(0.1, left))
+        if self.process.poll() is not None:
+            raise DevToolsError(f'browser terminou com código {self.process.returncode}')
+        raise StartupTargetTimeout('alvo HTTP DevTools não ficou pronto dentro do prazo')
 
     def open(self, page, width, height=812, startup_s=STARTUP_S):
         """Navega e só devolve quando o documento ativo é o desta navegação.
