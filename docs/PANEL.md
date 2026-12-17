@@ -215,3 +215,12 @@ Os runs 50099528562 (pós-merge #421) e 50099853375 (#424) falharam em Windows/C
 ### Continuação P0 — prontidão HTTP (#427)
 
 O pós-merge 50110177504 da #426 voltou a falhar em Windows/CPython 3.14.11: após timeout do marcador no primeiro arranque, o segundo encontrou a porta, mas a leitura HTTP de /json/list expirou antes da navegação. A recuperação anterior não resolve todo o percurso de prontidão. Esta candidata distingue timeout de transporte de erro de protocolo e usa sondagens HTTP de até 5 s dentro de um único prazo de descoberta por tentativa (20 s/40 s). Só indisponibilidade transitória (timeout ou ligação recusada) permite nova sondagem; prazo global esgotado permite a segunda tentativa já existente, com novo perfil. Valida o alvo local na porta selecionada, não aceita resposta tardia ou processo terminado, nem recupera erros HTTP/JSON/protocolo, handshake ou navegação. A descoberta tem orçamento separado do marcador; os prazos das interações reais não mudam. Sem alterar sandbox, testes obrigatórios, skips ou workflows. A causa do atraso continua por demonstrar; quatro regressões simuladas e CI integral aguardam confirmação.
+
+### Comparar diagnósticos guardados
+
+```sh
+python -m scripts.report_audit_compare compare lote-a.json lote-b.json --output diferencas.json
+python -m scripts.report_audit_compare verify diferencas.json --format text
+```
+
+A comparação v1 reúne marginais por tipo e estado dos diagnósticos v1–v7 (até 32 posições e 16 KiB por entrada). A diferença é segundo menos primeiro, não uma transição de documento: não emparelha posições, não identifica originais, não estabelece cronologia nem reclassifica estados. Tipos ausentes num lado contribuem zero; todos os tipos presentes na união são representados em ordem canónica. O consumidor autónomo verifica contagens, diferenças, ordem, versões mínimas e conservação dos totais (limite 32 KiB). Não autentica a comparação nem confirma os originais. Código 0 significa comparação/apresentação coerente, mesmo com falhas declaradas; 1 leitura/publicação; 2 estrutura inválida. A saída explícita exige destino novo e hard links num diretório estável; sem execução científica. F06.3 permanece aberta.
