@@ -18,7 +18,8 @@ As cinco provas do dossier (#384) passaram nas seis configurações Python de 49
 As quatro provas de fusão de cadernos (#386) passaram nas seis configurações Python de 49935981163.
 As quatro provas do pacote portátil (#388) passaram nas seis configurações Python de 49939973309.
 As cinco provas de publicação exclusiva (#390) passaram nas seis configurações Python de 49940845307.
-Total: 713 IDs.
+A regressão de auditoria de cadernos (#392) passou nas seis configurações Python de 49942778572.
+Total: 714 IDs.
 Integração preservada nos dois SO, conforme #298 (49786865915).
 A prova de compilação própria #368 (49914932091) passou nos quatro
 percursos metadata, totalizando 16 identidades obrigatórias nessa suite.
@@ -591,6 +592,7 @@ REQUIRED_TESTS = {
         'test_report_audit.ReportAuditTests.test_selection_and_limits_before_reading',
         'test_report_audit.ReportAuditTests.test_source_documents_versions_limits_and_cli',
         'test_report_audit.ReportAuditTests.test_version_selection_and_distinct_a1_contracts',
+        'test_report_audit.ReportAuditTests.test_workspace_mixed_audit_distinguishes_integrity_and_fixture',
         'test_report_audit_view.AuditViewTests.test_accessible_static_html_and_maximum_rows',
         'test_report_audit_view.AuditViewTests.test_cli_malformed_and_transport',
         'test_report_audit_view.AuditViewTests.test_closed_contract_and_conservation',
