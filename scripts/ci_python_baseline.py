@@ -24,7 +24,9 @@ As cinco provas de diagnóstico de recursos (#398) passaram nas seis configuraç
 As quatro provas A2 de comparação de recursos (#402) passaram nas seis configurações Python de 49948255132.
 As quatro provas de publicação exclusiva A2 (#404) passaram nas seis configurações Python de 49949687832.
 As quatro provas de comparação NVIDIA (#408) passaram nas seis configurações Python de 50026335903.
-Total: 736 IDs.
+As quatro provas de VRAM livre (#410) passaram nas seis configurações de 50035801168.
+As duas provas de publicação A1 (#412) passaram nas seis configurações de 50055169340.
+Total: 742 IDs.
 Integração preservada nos dois SO, conforme #298 (49786865915).
 A prova de compilação própria #368 (49914932091) passou nos quatro
 percursos metadata, totalizando 16 identidades obrigatórias nessa suite.
@@ -260,6 +262,8 @@ REQUIRED_TESTS = {
         'test_cpu_topology.CpuTopologyTests.test_unsupported_platform_is_explicit',
         'test_cpu_topology.CpuTopologyTests.test_windows_dispatch',
         'test_demo_package.DemoPackageTests.test_every_content_member_is_covered_by_digest',
+        'test_demo_package.DemoPackageTests.test_explicit_output_preparation_failure_leaves_no_file',
+        'test_demo_package.DemoPackageTests.test_explicit_publication_preserves_existing_files',
         'test_demo_package.DemoPackageTests.test_extracted_demo_has_identical_bytes_and_explicit_limitations',
         'test_demo_package.DemoPackageTests.test_invalid_fixture_and_missing_license_do_not_publish_package',
         'test_demo_package.DemoPackageTests.test_output_size_boundary_and_preflight',
@@ -676,6 +680,10 @@ REQUIRED_TESTS = {
         'test_telemetry_comparison_verify.TelemetryComparisonVerifyTests.test_cli_and_audit_version_and_no_probe',
         'test_telemetry_comparison_verify.TelemetryComparisonVerifyTests.test_reject_inconsistent_marginals_and_flags',
         'test_telemetry_comparison_verify.TelemetryComparisonVerifyTests.test_roundtrip_all_status_pairs',
+        'test_telemetry_resources.TelemetryResourceTests.test_a2_v3_and_legacy_versions_with_rebuilt_packages',
+        'test_telemetry_resources.TelemetryResourceTests.test_exact_marginal_comparison_and_immutable_sources',
+        'test_telemetry_resources.TelemetryResourceTests.test_maximum_distribution_and_cli_publication',
+        'test_telemetry_resources.TelemetryResourceTests.test_states_cpu_and_strict_projection',
         'test_upstreams.DetachedTableRowsTests.test_detached_blob_rows_rejected_even_when_malformed',
         'test_upstreams.DetachedTableRowsTests.test_detached_summary_rows_rejected',
         'test_upstreams.DetachedTableRowsTests.test_prose_and_separate_section_remain_allowed',
