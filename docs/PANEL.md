@@ -228,3 +228,11 @@ A comparação v1 reúne marginais por tipo e estado dos diagnósticos v1–v7 (
 ### Diagnóstico v8: comparações guardadas
 
 O tipo explícito `audit-comparison` confere a comparação de distribuições, sem reler originais ou os dois diagnósticos de origem. Exige diagnóstico exterior v8 mesmo em caso de falha; v1–v7 mantêm os tipos e versões anteriores. O comando de comparação aceita agora diagnósticos v8: a comparação passa a v2 apenas quando um lado é v8. Comparações v1 continuam limitadas a fontes v1–v7. O conteúdo é marginal, sem recursão ou emparelhamento. O painel e dossier apresentam o tipo e o estado declarado; não autenticam fontes. Limites anteriores mantidos. F06.3 aberta.
+
+### Conferir correspondência e apresentar diferenças em HTML
+
+```sh
+python -m scripts.report_audit_compare verify diferencas.json --previous lote-a.json --current lote-b.json --format html --output diferencas.html
+```
+
+Sem fontes, `verify` confere apenas a estrutura. Com ambos os diagnósticos explicitamente escolhidos, recalcula a projeção e exige igualdade integral de marginais, versões, totais e diferenças. Igualdade marginal não prova identidade de documentos, ordem das posições ou cronologia. Um único argumento de fonte é seleção inválida; divergência devolve 2 sem publicar, falha de leitura 1. JSON conserva o contrato v1/v2 sem acrescentar uma prova persistente de correspondência. O texto do modo com fontes e o HTML distinguem a proveniência; `compare --format html` também apresenta as diferenças acabadas de calcular. HTML estático com tabelas, cabeçalhos, regiões focáveis, navegação local, impressão e sinais explícitos. Sem JavaScript ou recursos externos. A prova de browser real deste novo HTML permanece pendente; F06.3 aberta.

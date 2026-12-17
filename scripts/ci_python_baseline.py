@@ -34,7 +34,8 @@ As quatro provas de arranque do browser (#426) passaram nas seis configurações
 As quatro provas de prontidão HTTP (#428) passaram nas seis configurações de 50119103521.
 As duas provas de associação REST (#424) passaram nas seis configurações de 50121110247.
 As quatro provas de comparação de diagnósticos (#430) passaram nas seis configurações de 50123763141.
-Total: 766 IDs.
+As duas provas de integração v8 (#432) passaram nas seis configurações de 50130628099.
+Total: 768 IDs.
 Integração preservada nos dois SO, conforme #298 (49786865915).
 A prova de compilação própria #368 (49914932091) passou nos quatro
 percursos metadata, totalizando 16 identidades obrigatórias nessa suite.
@@ -637,6 +638,7 @@ REQUIRED_TESTS = {
         'test_release_source.WriteReleaseTests.test_sha256sums_is_published_last',
         'test_release_source.WriteReleaseTests.test_short_writes_are_completed_or_refused',
         'test_report_audit.ReportAuditTests.test_all_contracts_and_no_content_publication',
+        'test_report_audit.ReportAuditTests.test_audit_comparison_mixed_v8_and_dossier',
         'test_report_audit.ReportAuditTests.test_cli_complete_diagnostic_even_on_failure',
         'test_report_audit.ReportAuditTests.test_direct_html_checks_write_failure_and_selection_before_io',
         'test_report_audit.ReportAuditTests.test_direct_html_uses_same_contract_and_preserves_codes',
@@ -655,6 +657,7 @@ REQUIRED_TESTS = {
         'test_report_audit_compare.AuditCompareTests.test_maximum_and_zero_differences',
         'test_report_audit_compare.AuditCompareTests.test_mixed_versions_and_marginal_differences',
         'test_report_audit_compare.AuditCompareTests.test_rejects_forged_comparison_and_invalid_inputs',
+        'test_report_audit_compare.AuditCompareTests.test_v8_sources_require_comparison_v2_and_preserve_legacy',
         'test_report_audit_view.AuditViewTests.test_accessible_static_html_and_maximum_rows',
         'test_report_audit_view.AuditViewTests.test_cli_malformed_and_transport',
         'test_report_audit_view.AuditViewTests.test_closed_contract_and_conservation',
