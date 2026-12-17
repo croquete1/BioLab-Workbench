@@ -115,6 +115,14 @@ def audit(items):
                             'counts': counts, 'items': rows})
 
 
+def _output_conflicts_with_input(destination, items):
+    """Distinguir caminhos selecionados, mesmo quando ainda não existem.
+
+    Resolver aliases de caminhos numa pasta estável, sem prometer proteção
+    contra mudanças concorrentes de diretório ou de ligações simbólicas.
+    """
+    target = destination.resolve(strict=False)
+    return any(Path(path).resolve(strict=False) == target for _, path in items)
 
 
 def main():
@@ -139,6 +147,14 @@ def main():
         return report_error('Seleção de documentos inválida.', 2)
     # O documento de diagnóstico completo é útil mesmo quando há falhas.
     # Código 0 significa todos coerentes; escrita falhada prevalece (1).
+    # Um documento selecionado mas ausente também é uma entrada, não um
+    # destino livre. Nunca criar o relatório no lugar dessa entrada.
+    if args.output is not None:
+        try:
+            if _output_conflicts_with_input(args.output, args.item):
+                return report_error('O destino coincide com um documento selecionado.', 1)
+        except (OSError, RuntimeError, ValueError):
+            return report_error('Não foi possível distinguir o destino das entradas.', 1)
     written = publish(output, args.output)
     return written or _result_code_validated(report)
 
