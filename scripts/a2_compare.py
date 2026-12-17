@@ -6,13 +6,15 @@ from pathlib import Path
 if __package__:
     from . import hardware_compare
     from .a2_verify import verify_json, verified_zip_model, MAX_PACKAGE_BYTES
-    from .cli_exit import exit_cli, report_error, write_output
+    from .cli_exit import exit_cli, report_error
+    from .workspace_output import publish
     from .local_input import read_regular_file
     from .queue_summary import STATES
 else:
     import hardware_compare
     from a2_verify import verify_json, verified_zip_model, MAX_PACKAGE_BYTES
-    from cli_exit import exit_cli, report_error, write_output
+    from cli_exit import exit_cli, report_error
+    from workspace_output import publish
     from local_input import read_regular_file
     from queue_summary import STATES
 
@@ -115,6 +117,9 @@ def compare_verified(previous, current, *, include_vram_distribution=False):
             section['metrics'] = metric_fields(old, new, NVIDIA_METRICS)
             section['vram_distribution'] = nvidia_distribution(old, new)
         result['sections'][key] = section
+    left, right = previous.get('resource_comparison'), current.get('resource_comparison')
+    if left is not None or right is not None:
+        result['sections']['resource_comparison'] = {'state': section_state(left, right)}
     return result
 
 
@@ -186,6 +191,9 @@ def render_text(report):
                 lines.append(metric_line(METRIC_LABELS[metric], section[group][metric]))
         for row in section.get('vram_distribution', []):
             lines.append(metric_line(f"VRAM reportada {row['vram_total_bytes']} bytes (registos)", row))
+    if 'resource_comparison' in report['sections']:
+        lines.append('Comparação de recursos: ' +
+                     LABELS[report['sections']['resource_comparison']['state']])
     lines.extend(('', 'A ordem é declarada pelo operador. Identidade, cronologia, hardware,',
                   'conteúdo, revisão e capacidade de cálculo não verificados.',
                   'Não reconstitui tarefas, dispositivos ou frames; não autoriza execução.'))
@@ -201,6 +209,8 @@ def main():
     parser.add_argument('--format', choices=('json', 'text'), default='json')
     parser.add_argument('--include-vram-distribution', action='store_true',
                         help='comparar VRAM do inventário geral quando ambas as projeções existem')
+    parser.add_argument('--output', type=Path, metavar='NOVO_FICHEIRO',
+                        help='publicar sem substituir ficheiros; exige hard links')
     args = parser.parse_args()
     try:
         model = compare_files(args.previous, args.current, previous_kind=args.previous_kind,
@@ -213,7 +223,7 @@ def main():
         return report_error('Exportações A2 inválidas ou incoerentes.', 2)
     except OSError:
         return report_error('Falha de leitura.', 1)
-    return write_output(output)
+    return publish(output, args.output)
 
 
 if __name__ == '__main__':

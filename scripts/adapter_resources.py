@@ -8,11 +8,16 @@ from collections import Counter
 import json
 from pathlib import Path
 
-from . import hardware_summary as hw
-from .cli_exit import exit_cli, report_error
-from .local_input import read_regular_file
-from .panel_contract import validate_adapter
-from .workspace_output import publish
+if __package__:
+    from . import hardware_summary as hw
+    from .cli_exit import exit_cli, report_error
+    from .local_input import read_regular_file
+    from .panel_contract import validate_adapter
+else:
+    import hardware_summary as hw
+    from cli_exit import exit_cli, report_error
+    from local_input import read_regular_file
+    from panel_contract import validate_adapter
 
 MAX_ADAPTER = 16 * 1024
 MIB = 1024 ** 2
@@ -139,6 +144,8 @@ def parse_report(adapter_payload, inventory_payload, *, inventory_kind='inventor
 
 
 def main():
+    from .workspace_output import publish
+
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--adapter', required=True, type=Path)
     parser.add_argument('--inventory', required=True, type=Path)

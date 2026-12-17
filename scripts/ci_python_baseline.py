@@ -20,7 +20,9 @@ As quatro provas do pacote portátil (#388) passaram nas seis configurações Py
 As cinco provas de publicação exclusiva (#390) passaram nas seis configurações Python de 49940845307.
 A regressão de auditoria de cadernos (#392) passou nas seis configurações Python de 49942778572.
 As cinco provas de reconciliação de CI (#394) passaram nas seis configurações Python de 49943913643.
-Total: 719 IDs.
+As cinco provas de diagnóstico de recursos (#398) passaram nas seis configurações Python de 49946158358.
+As quatro provas A2 de comparação de recursos (#402) passaram nas seis configurações Python de 49948255132.
+Total: 728 IDs.
 Integração preservada nos dois SO, conforme #298 (49786865915).
 A prova de compilação própria #368 (49914932091) passou nos quatro
 percursos metadata, totalizando 16 identidades obrigatórias nessa suite.
@@ -37,6 +39,10 @@ REQUIRED_TESTS = {
         'test_a2_structured_inventory.StructuredInventoryTests.test_maximum_graphics_and_cli',
         'test_a2_structured_inventory.StructuredInventoryTests.test_raw_and_saved_summary_equivalence_in_all_formats',
         'test_a2_structured_inventory.StructuredInventoryTests.test_structured_text_consistency_and_mutations',
+        'test_a2_resources.A2ResourceTests.test_cli_module_and_direct_script',
+        'test_a2_resources.A2ResourceTests.test_explicit_option_and_unknown_values',
+        'test_a2_resources.A2ResourceTests.test_recalculated_hashes_and_type_confusion_rejected',
+        'test_a2_resources.A2ResourceTests.test_roundtrip_all_formats_and_legacy',
         'test_a2_verified_members.VerifiedMembersTests.test_benchmark_and_divergence',
         'test_a2_verified_members.VerifiedMembersTests.test_exact_member_comparison_not_prefix_or_neighbour',
         'test_a2_verified_members.VerifiedMembersTests.test_invalid_packages_never_reach_model_or_render',
@@ -62,6 +68,11 @@ REQUIRED_TESTS = {
         'test_adapter_report.AdapterReportTests.test_invalid_or_ambiguous_adapter_yields_no_report',
         'test_adapter_report.AdapterReportTests.test_package_contains_both_representations_and_verifies',
         'test_adapter_report.AdapterReportTests.test_report_adds_only_the_adapter_and_keeps_other_fields',
+        'test_adapter_resources.AdapterResourceTests.test_cli_json_text_and_exclusive_output',
+        'test_adapter_resources.AdapterResourceTests.test_cpu_backend_and_summary_equivalence',
+        'test_adapter_resources.AdapterResourceTests.test_exact_differences_and_immutable_inputs',
+        'test_adapter_resources.AdapterResourceTests.test_reject_invalid_contracts_and_size_before_output',
+        'test_adapter_resources.AdapterResourceTests.test_unknown_not_zero_and_no_cpu_total_fallback',
         'test_benchmark_a2_export.BenchmarkA2ExportTests.test_equivalent_export_small_and_maximum',
         'test_benchmark_a2_export.BenchmarkA2ExportTests.test_invalid_parameters_and_divergence',
         'test_benchmark_a2_export.BenchmarkA2ExportTests.test_trace_stops_on_failure',

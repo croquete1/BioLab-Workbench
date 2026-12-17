@@ -4,24 +4,28 @@ import json
 from pathlib import Path
 
 if __package__:
-    from .cli_exit import exit_cli, report_error, write_output
+    from .cli_exit import exit_cli, report_error
+    from .workspace_output import publish
     from .hardware_summary import (MAX_INPUT, reject_constant, render_summary, validate_inventory,
                                    unique_object, validate_summary)
     from .local_input import read_regular_file, read_stdin
     from .exchange_summary import MAX_SUMMARY_INPUT, decode_summary, validate_summary as validate_exchange
     from .nvidia_summary import NVIDIA_MAX_INPUT, decode_projection, validate_summary as validate_nvidia_summary
+    from .adapter_resources import build as compare_resources
     from .metadata_html import render_report
     from .metadata_package import build_package
     from .panel_contract import validate_adapter, validate_manifest_pair
     from .queue_summary import MAX_QUEUE_INPUT, decode_snapshot, summarize_queue
     from .queue_compare import compare_snapshots
 else:
-    from cli_exit import exit_cli, report_error, write_output
+    from cli_exit import exit_cli, report_error
+    from workspace_output import publish
     from hardware_summary import (MAX_INPUT, reject_constant, render_summary, validate_inventory,
                                    unique_object, validate_summary)
     from local_input import read_regular_file, read_stdin
     from exchange_summary import MAX_SUMMARY_INPUT, decode_summary, validate_summary as validate_exchange
     from nvidia_summary import NVIDIA_MAX_INPUT, decode_projection, validate_summary as validate_nvidia_summary
+    from adapter_resources import build as compare_resources
     from metadata_html import render_report
     from metadata_package import build_package
     from panel_contract import validate_adapter, validate_manifest_pair
@@ -40,7 +44,7 @@ INVALID_QUEUE = object()
 
 def build_report(data, *, inventory_kind='inventory', adapter=NO_ADAPTER, queue=NO_QUEUE,
                  previous_queue=NO_QUEUE, exchange=NO_EXCHANGE, nvidia=NO_NVIDIA,
-                 structured_inventory=False):
+                 structured_inventory=False, resource_comparison=False):
     """Confrontar as descrições antes de publicar o relatório completo."""
     if (type(data) is not dict or data.keys() != FIELDS
             or type(data['schema_version']) is not int or data['schema_version'] != 1):
@@ -49,8 +53,10 @@ def build_report(data, *, inventory_kind='inventory', adapter=NO_ADAPTER, queue=
     validate_manifest_pair(references, comparison)
     # O operador escolhe a representação de entrada; nunca inferir pelo JSON.
     # Ambas as opções produzem o mesmo texto a partir da projeção validada.
-    if type(structured_inventory) is not bool:
-        raise ValueError('Opção de inventário estruturado inválida.')
+    if type(structured_inventory) is not bool or type(resource_comparison) is not bool:
+        raise ValueError('Opção de projeção inválida.')
+    if resource_comparison and (not structured_inventory or adapter is NO_ADAPTER):
+        raise ValueError('Comparação de recursos exige descritor e inventário estruturado.')
     if inventory_kind == 'inventory':
         projection = validate_inventory(data['inventory'])
     elif inventory_kind == 'summary':
@@ -71,11 +77,14 @@ def build_report(data, *, inventory_kind='inventory', adapter=NO_ADAPTER, queue=
     if structured_inventory:
         report['inventory_details'] = projection
     # O descritor é opcional; sem ele o relatório mantém exatamente os campos anteriores.
-    # Os requisitos declarados nunca são confrontados com o inventário: não há
-    # veredicto de compatibilidade, seleção de backend nem autorização.
+    # A comparação quantitativa é opt-in e não representa compatibilidade,
+    # seleção de backend nem autorização.
     if adapter is not NO_ADAPTER:
         validate_adapter(adapter)
         report['adapter'] = adapter
+    if resource_comparison:
+        report['resource_comparison'] = compare_resources(adapter, projection,
+                                                          inventory_kind='summary')
     if previous_queue is not NO_QUEUE:
         if queue is NO_QUEUE:
             raise ValueError('A fila anterior exige uma fila atual.')
@@ -94,7 +103,8 @@ def build_report(data, *, inventory_kind='inventory', adapter=NO_ADAPTER, queue=
 
 def _parse_model(payload, *, inventory_payload=None, inventory_kind='inventory',
                  adapter_payload=None, queue=NO_QUEUE, previous_queue=NO_QUEUE,
-                 exchange_payload=None, nvidia_payload=None, structured_inventory=False):
+                 exchange_payload=None, nvidia_payload=None, structured_inventory=False,
+                 resource_comparison=False):
     """Construir apenas a projeção validada; não conservar os snapshots no modelo."""
     extra = sum(len(part) for part in (inventory_payload, adapter_payload) if part is not None)
     if len(payload) + extra > MAX_INPUT:
@@ -118,7 +128,8 @@ def _parse_model(payload, *, inventory_payload=None, inventory_kind='inventory',
     nvidia = (decode_projection(nvidia_payload) if nvidia_payload is not None else NO_NVIDIA)
     return build_report(data, inventory_kind=inventory_kind, adapter=adapter, queue=queue,
                         previous_queue=previous_queue, exchange=exchange, nvidia=nvidia,
-                        structured_inventory=structured_inventory)
+                        structured_inventory=structured_inventory,
+                        resource_comparison=resource_comparison)
 
 
 def _encode_report(report, output_format):
@@ -136,7 +147,7 @@ def _encode_report(report, output_format):
 def parse_report(payload, *, output_format='json', inventory_payload=None,
                  inventory_kind='inventory', adapter_payload=None, queue_payload=None,
                  previous_queue_payload=None, exchange_payload=None, nvidia_payload=None,
-                 structured_inventory=False):
+                 structured_inventory=False, resource_comparison=False):
     extra = sum(len(part) for part in (inventory_payload, adapter_payload) if part is not None)
     if len(payload) + extra > MAX_INPUT:
         raise ValueError('Relatório demasiado extenso.')
@@ -153,7 +164,8 @@ def parse_report(payload, *, output_format='json', inventory_payload=None,
                               inventory_kind=inventory_kind, adapter_payload=adapter_payload,
                               queue=queue, previous_queue=previous_queue,
                               exchange_payload=exchange_payload, nvidia_payload=nvidia_payload,
-                              structured_inventory=structured_inventory)
+                              structured_inventory=structured_inventory,
+                              resource_comparison=resource_comparison)
         del queue, previous_queue
         return _encode_report(report, output_format)
     except (ValueError, KeyError, TypeError, RecursionError, OverflowError) as error:
@@ -209,7 +221,8 @@ def _read_report(args):
                           inventory_kind=args.inventory_kind, adapter_payload=adapter,
                           queue=queue, previous_queue=previous_queue,
                           exchange_payload=exchange, nvidia_payload=nvidia,
-                          structured_inventory=args.structured_inventory)
+                          structured_inventory=args.structured_inventory,
+                          resource_comparison=getattr(args, 'resource_comparison', False))
     # O relatório contém apenas agregados. Libertar os dois snapshots
     # e os restantes bytes antes de criar HTML, JSON ou ZIP.
     del queue, previous_queue, payload, inventory, adapter, exchange, nvidia
@@ -238,14 +251,20 @@ def main():
                         help='consulta NVIDIA guardada (distribuição declarada, opcional)')
     parser.add_argument('--structured-inventory', action='store_true',
                         help='incluir projeção JSON v1 do inventário, sem campos brutos')
+    parser.add_argument('--resource-comparison', action='store_true',
+                        help='comparar números; exige --adapter e --structured-inventory')
+    parser.add_argument('--output', type=Path, metavar='NOVO_FICHEIRO',
+                        help='publicar sem substituir ficheiros; exige hard links')
     args = parser.parse_args()
+    if args.resource_comparison and (args.adapter is None or not args.structured_inventory):
+        parser.error('--resource-comparison exige --adapter e --structured-inventory.')
     try:
         result = _read_report(args)
     except (ValueError, KeyError, TypeError, RecursionError, OverflowError):
         return report_error('Metadados inválidos ou incoerentes.', 2)
     except OSError:
         return report_error('Falha de leitura.', 1)
-    return write_output(result)
+    return publish(result, args.output)
 
 
 if __name__ == '__main__':

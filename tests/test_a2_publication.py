@@ -7,6 +7,8 @@ import tempfile
 import unittest
 
 from test_hardware_summary import fixture
+from test_a2_verify import inputs
+from scripts import a2_verify, metadata_report
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -68,6 +70,29 @@ class A2PublicationTests(unittest.TestCase):
                           ('json', 'text', 'html'), sources, root)
             self.exercise('hardware_compare', [], ('json', 'text', 'html'), sources,
                           root, stdin=encoded({'schema_version': 1, 'previous': a, 'current': b}))
+
+    def test_a2_export_and_compare_formats(self):
+        raw, options = inputs()
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            envelope, adapter = root / 'envelope.json', root / 'adapter.json'
+            envelope.write_bytes(raw)
+            adapter.write_bytes(options['adapter_payload'])
+            sources = {envelope: raw, adapter: adapter.read_bytes()}
+            self.exercise('metadata_report', ['--input', str(envelope), '--adapter',
+                                             str(adapter), '--structured-inventory',
+                                             '--resource-comparison'],
+                          ('json', 'html', 'zip'), sources, root)
+            previous, current = root / 'previous.json', root / 'current.zip'
+            previous.write_bytes(metadata_report.parse_report(raw))
+            current.write_bytes(metadata_report.parse_report(
+                raw, output_format='zip', adapter_payload=adapter.read_bytes(),
+                structured_inventory=True, resource_comparison=True))
+            self.assertIn('resource_comparison', a2_verify.verified_zip_model(current.read_bytes()))
+            self.exercise('a2_compare', ['--previous', str(previous), '--current', str(current),
+                                        '--previous-kind', 'json', '--current-kind', 'zip'],
+                          ('json', 'text'), {previous: previous.read_bytes(),
+                                            current: current.read_bytes()}, root)
 
     def test_invalid_missing_and_unwritable_destinations(self):
         with tempfile.TemporaryDirectory() as directory:
