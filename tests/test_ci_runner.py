@@ -347,7 +347,7 @@ class CIRunnerTests(unittest.TestCase):
               patch.object(ci, 'run_suite', return_value=0) as run):
             self.assertEqual(ci.main(['metadata']), 0)
             self.assertEqual(run.call_args.kwargs['summary'], Path('summary.md'))
-            self.assertEqual(run.call_args.kwargs['minimum'], 16)
+            self.assertEqual(run.call_args.kwargs['minimum'], 17)
             self.assertEqual(run.call_args.kwargs['minimum'], ci.MIN_TESTS['metadata'])
             self.assertEqual(run.call_args.kwargs['suite_name'], 'metadata')
 

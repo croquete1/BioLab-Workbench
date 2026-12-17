@@ -155,7 +155,6 @@ pub fn check_log(version: &str, bytes: &[u8]) -> Result<LogSummary, LogError> {
     Ok(summary)
 }
 
-
 /// Falha do contrato ou da leitura do stream fornecido pelo chamador.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum LogReadError {
