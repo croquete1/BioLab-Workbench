@@ -389,3 +389,12 @@ A opção lê exclusivamente a observação v1 já guardada de `nvidia_telemetry
 ## Publicação exclusiva de diagnósticos de fila e envelopes
 
 `queue_summary`, `queue_compare` e `exchange_log_pack` aceitam `--output NOVO_FICHEIRO` em Windows e Linux. Validam os documentos ou limites de enquadramento antes de publicar, não substituem destinos existentes e conservam stdout sem a opção. O produtor de envelopes não valida a semântica dos frames: a conferência continua no núcleo Rust. O publicador comum requer uma pasta estável com suporte a hard links; sem suporte, falha sem fallback destrutivo. Não usar redireção do shell para entradas. Sem alteração de estado da fila ou execução de adaptadores.
+
+## Catálogo de descritores e matriz declarativa de recursos (F02.1/F09.1)
+
+```sh
+biolab-core describe-adapter-catalog 1 < tests/fixtures/adapter-catalog-v1.tsv
+python -m scripts.adapter_catalog --catalog catalogo.json --inventory inventario.json --format json --output matriz.json
+```
+
+O primeiro comando recebe 1–32 descritores TSV completos v1 separados por uma linha `---` (LF/CRLF). Limite por bloco 4096 bytes; limite global 131227 bytes. Recusa separador inicial/final/repetido, descritores inválidos e identidade declarada (ID, versão numérica) duplicada, mesmo com conteúdo igual. O resultado JSON v1 ordena por ID e pelos três inteiros da versão, não por preferência. A fixture JSON comum é confrontada byte a byte pelo teste da CLI Rust. O consumidor Python valida o catálogo fechado e compara cada descritor com o mesmo inventário v6 guardado (ou `--inventory-kind summary` v1), através da comparação aritmética existente. Não agrega pedidos de adaptadores, não soma VRAM de dispositivos, não substitui desconhecidos por zero e não classifica ou seleciona hardware. A matriz não republica digests, mas conserva ID e versão declarados. JSON/texto e publicação exclusiva; código 0 só para diagnóstico completo, 1 para transporte/publicação, 2 para contrato inválido. Nenhuma operação de localização, instalação, admissão, reserva ou execução. F02.1/F09.1 e gates F01 continuam abertos. Testes candidatos, sem medição de desempenho ou capacidade científica.

@@ -110,3 +110,44 @@ fn rejects_versions_arguments_size_and_encoding() {
         assert!(result.stdout.is_empty());
     }
 }
+
+
+#[test]
+fn catalog_shared_fixture_and_canonical_order() {
+    let input = include_str!("fixtures/adapter-catalog-v1.tsv").replace("\r\n", "\n");
+    let expected = include_str!("fixtures/adapter-catalog-v1.json").replace("\r\n", "\n");
+    for newline in ["\n", "\r\n"] {
+        let payload = input.replace('\n', newline);
+        let result = run(&["describe-adapter-catalog", "1"], payload.as_bytes());
+        assert!(result.status.success(), "{result:?}");
+        assert!(result.stderr.is_empty());
+        assert_eq!(String::from_utf8(result.stdout).unwrap(), expected);
+    }
+}
+
+#[test]
+fn catalog_invalid_late_block_and_duplicate_never_publish() {
+    let base = fixture_lf();
+    let wrong = base.replace("network\tnone", "network\tprivate-host");
+    for input in [
+        format!("{base}---\n{wrong}"),
+        format!("{base}---\n{base}"),
+        format!("{base}---\n"),
+    ] {
+        let result = run(&["describe-adapter-catalog", "1"], input.as_bytes());
+        assert_eq!(result.status.code(), Some(2));
+        assert!(result.stdout.is_empty());
+        assert!(!String::from_utf8(result.stderr)
+            .unwrap()
+            .contains("private-host"));
+    }
+    for args in [
+        &["describe-adapter-catalog"][..],
+        &["describe-adapter-catalog", "2"][..],
+        &["describe-adapter-catalog", "1", "--authorize"][..],
+    ] {
+        let result = run(args, base.as_bytes());
+        assert_eq!(result.status.code(), Some(2));
+        assert!(result.stdout.is_empty());
+    }
+}
