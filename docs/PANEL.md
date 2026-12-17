@@ -224,3 +224,7 @@ python -m scripts.report_audit_compare verify diferencas.json --format text
 ```
 
 A comparação v1 reúne marginais por tipo e estado dos diagnósticos v1–v7 (até 32 posições e 16 KiB por entrada). A diferença é segundo menos primeiro, não uma transição de documento: não emparelha posições, não identifica originais, não estabelece cronologia nem reclassifica estados. Tipos ausentes num lado contribuem zero; todos os tipos presentes na união são representados em ordem canónica. O consumidor autónomo verifica contagens, diferenças, ordem, versões mínimas e conservação dos totais (limite 32 KiB). Não autentica a comparação nem confirma os originais. Código 0 significa comparação/apresentação coerente, mesmo com falhas declaradas; 1 leitura/publicação; 2 estrutura inválida. A saída explícita exige destino novo e hard links num diretório estável; sem execução científica. F06.3 permanece aberta.
+
+### Diagnóstico v8: comparações guardadas
+
+O tipo explícito `audit-comparison` confere a comparação de distribuições, sem reler originais ou os dois diagnósticos de origem. Exige diagnóstico exterior v8 mesmo em caso de falha; v1–v7 mantêm os tipos e versões anteriores. O comando de comparação aceita agora diagnósticos v8: a comparação passa a v2 apenas quando um lado é v8. Comparações v1 continuam limitadas a fontes v1–v7. O conteúdo é marginal, sem recursão ou emparelhamento. O painel e dossier apresentam o tipo e o estado declarado; não autenticam fontes. Limites anteriores mantidos. F06.3 aberta.

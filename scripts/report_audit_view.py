@@ -38,6 +38,7 @@ KIND_LABELS = {
     'workspace-notebook': 'Caderno de planeamento (formato)',
     'workspace-zip': 'Pacote portátil (integridade interna)',
     'workspace-fixture': 'Pacote portátil (correspondência com checkout local)',
+    'audit-comparison': 'Comparação de diagnósticos guardados',
 }
 NOTE = ('Diagnóstico guardado fornecido pelo operador. A estrutura foi conferida, '
         'mas os documentos originais não foram relidos. Não comprova a realização '
@@ -151,7 +152,7 @@ th, td {{ text-align: left; vertical-align: top; border-bottom: 1px solid #d5dce
 <ul><li>Origem e autenticidade não verificadas.</li>
 <li>{'Não comprova identidade persistente dos ficheiros nem futuras alterações.' if fresh else 'Não relê ficheiros originais nem confirma a sua existência ou identidade.'}</li>
 <li>Não comprova conteúdo científico, cronologia ou capacidade de cálculo.</li>
-<li>Não autoriza execução nem inicia tarefas.</li>{'<li>Inventário v6: só são conferidos os campos consumidos pelo resumo.</li>' if any(row['kind'] == 'inventory-projection' for row in data['items']) else ''}{'<li>Diagnóstico guardado: só se confere a estrutura declarada; os originais não são relidos nem as falhas internas reclassificadas.</li>' if any(row['kind'] == 'audit-diagnostic' for row in data['items']) else ''}{'<li>Caderno: formato apenas; ZIP: integridade interna; fixture: correspondência com checkout local, não autenticidade.</li>' if any(row['kind'] in WORKSPACE_LIMITS for row in data['items']) else ''}</ul>
+<li>Não autoriza execução nem inicia tarefas.</li>{'<li>Inventário v6: só são conferidos os campos consumidos pelo resumo.</li>' if any(row['kind'] == 'inventory-projection' for row in data['items']) else ''}{'<li>Diagnóstico guardado: só se confere a estrutura declarada; os originais não são relidos nem as falhas internas reclassificadas.</li>' if any(row['kind'] == 'audit-diagnostic' for row in data['items']) else ''}{'<li>Caderno: formato apenas; ZIP: integridade interna; fixture: correspondência com checkout local, não autenticidade.</li>' if any(row['kind'] in WORKSPACE_LIMITS for row in data['items']) else ''}{'<li>Comparação de diagnósticos: só se conferem marginais e conservação; não se identificam documentos nem se relêem originais.</li>' if any(row['kind'] == 'audit-comparison' for row in data['items']) else ''}</ul>
 </section>
 </main>
 <footer><a href="#conteudo">Voltar ao conteúdo</a> · Relatório offline.</footer>
