@@ -30,7 +30,8 @@ As três provas de publicação do núcleo (#414) passaram nas seis configuraç�
 As duas provas de limites de tentativas (#416) passaram nas seis configurações de 50073713093.
 As duas provas de publicação de auditoria (#418) passaram nas seis configurações de 50090583903.
 As três provas de #421/#422 passaram nas seis configurações de 50097740701 e 50097749969.
-Total: 752 IDs.
+As quatro provas de arranque do browser (#426) passaram nas seis configurações de 50107350899.
+Total: 756 IDs.
 Integração preservada nos dois SO, conforme #298 (49786865915).
 A prova de compilação própria #368 (49914932091) passou nos quatro
 percursos metadata, totalizando 16 identidades obrigatórias nessa suite.
@@ -146,6 +147,10 @@ REQUIRED_TESTS = {
         'test_browser_support.BrowserDirectoryTests.test_context_manager_retries_all_supported_transient_errors',
         'test_browser_support.BrowserDirectoryTests.test_deadline_bounds_last_sleep_and_propagates_error',
         'test_browser_support.BrowserDirectoryTests.test_unexpected_error_is_not_retried',
+        'test_browser_support.BrowserStartupTests.test_marker_acceptance_is_bounded_and_validates_port',
+        'test_browser_support.BrowserStartupTests.test_marker_timeout_restarts_with_distinct_profile',
+        'test_browser_support.BrowserStartupTests.test_other_startup_errors_never_retry',
+        'test_browser_support.BrowserStartupTests.test_persistent_marker_failure_is_not_accepted',
         'test_ci_merge.CIMergeTests.test_checkout_observations_and_tree_mismatch',
         'test_ci_merge.CIMergeTests.test_cli_complete_pair_and_incomplete_protection',
         'test_ci_merge.CIMergeTests.test_mixed_runs_attempts_steps_labels_and_job_ids',
