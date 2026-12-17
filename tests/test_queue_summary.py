@@ -249,5 +249,33 @@ class QueueSummaryTests(unittest.TestCase):
                 self.assertNotIn(str(path).encode('utf-8'), failed.stderr)
 
 
+    def test_explicit_output_preserves_snapshot_and_reports(self):
+        raw = encode(fixture())
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source, target = root / 'fila.json', root / 'resumo.json'
+            source.write_bytes(raw)
+            for prefix in ([str(ROOT / 'scripts' / 'queue_summary.py')],
+                           ['-m', 'scripts.queue_summary']):
+                command = [sys.executable, *prefix, '--input', str(source)]
+                def run(*extra):
+                    return subprocess.run(command + list(extra), cwd=ROOT,
+                                          capture_output=True, timeout=15)
+                legacy = run()
+                self.assertEqual(legacy.returncode, 0, legacy.stderr)
+                result = run('--output', str(target))
+                self.assertEqual((result.returncode, result.stdout, result.stderr), (0, b'', b''))
+                self.assertEqual(target.read_bytes(), legacy.stdout)
+                self.assertEqual(run('--output', str(source)).returncode, 1)
+                self.assertEqual(source.read_bytes(), raw)
+                self.assertEqual(run('--output', str(target)).returncode, 1)
+                self.assertEqual(target.read_bytes(), legacy.stdout)
+                target.unlink()
+                source.write_bytes(b'null')
+                self.assertEqual(run('--output', str(target)).returncode, 2)
+                self.assertEqual(list(root.iterdir()), [source])
+                source.write_bytes(raw)
+
+
 if __name__ == '__main__':
     unittest.main()

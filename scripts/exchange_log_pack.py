@@ -4,10 +4,12 @@ from io import BytesIO
 from pathlib import Path
 
 if __package__:
-    from .cli_exit import exit_cli, report_error, write_output
+    from .workspace_output import publish
+    from .cli_exit import exit_cli, report_error
     from .local_input import read_regular_file, read_regular_file_into
 else:
-    from cli_exit import exit_cli, report_error, write_output
+    from workspace_output import publish
+    from cli_exit import exit_cli, report_error
     from local_input import read_regular_file, read_regular_file_into
 
 # Contrato de enquadramento v1 de src/exchange_log.rs.
@@ -121,6 +123,8 @@ def main():
     parser.add_argument('--descriptor', type=Path, metavar='FICHEIRO')
     parser.add_argument('--pair', type=Path, nargs=2, action='append',
                         metavar=('PEDIDO', 'RESPOSTA'), help='repetir até 32 pares')
+    parser.add_argument('--output', type=Path, metavar='NOVO_FICHEIRO',
+                        help='publicar sem substituir ficheiros; exige hard links')
     args = parser.parse_args()
     try:
         if args.demo:
@@ -135,7 +139,7 @@ def main():
         return report_error('Dados de enquadramento inválidos.', 2)
     except OSError:
         return report_error('Falha de leitura.', 1)
-    return write_output(payload)
+    return publish(payload, args.output)
 
 
 if __name__ == '__main__':

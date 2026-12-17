@@ -6,11 +6,13 @@ from operator import itemgetter
 from pathlib import Path
 
 if __package__:
-    from .cli_exit import exit_cli, report_error, write_output
+    from .workspace_output import publish
+    from .cli_exit import exit_cli, report_error
     from .local_input import read_regular_file
     from .queue_summary import MAX_QUEUE_INPUT, STATES, decode_snapshot, summarize_queue
 else:
-    from cli_exit import exit_cli, report_error, write_output
+    from workspace_output import publish
+    from cli_exit import exit_cli, report_error
     from local_input import read_regular_file
     from queue_summary import MAX_QUEUE_INPUT, STATES, decode_snapshot, summarize_queue
 
@@ -143,6 +145,8 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--previous', type=Path, required=True, metavar='FICHEIRO')
     parser.add_argument('--current', type=Path, required=True, metavar='FICHEIRO')
+    parser.add_argument('--output', type=Path, metavar='NOVO_FICHEIRO',
+                        help='publicar sem substituir ficheiros; exige hard links')
     args = parser.parse_args()
     try:
         comparison = read_comparison(args.previous, args.current)
@@ -150,8 +154,8 @@ def main():
         return report_error('Descrições de fila inválidas ou incoerentes.', 2)
     except OSError:
         return report_error('Falha de leitura.', 1)
-    return write_output((json.dumps(comparison, sort_keys=True, separators=(',', ':'),
-                                   allow_nan=False) + '\n').encode('utf-8'))
+    return publish((json.dumps(comparison, sort_keys=True, separators=(',', ':'),
+                               allow_nan=False) + '\n').encode('utf-8'), args.output)
 
 
 if __name__ == '__main__':
