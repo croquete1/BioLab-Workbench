@@ -28,7 +28,9 @@ As quatro provas de VRAM livre (#410) passaram nas seis configurações de 50035
 As duas provas de publicação A1 (#412) passaram nas seis configurações de 50055169340.
 As três provas de publicação do núcleo (#414) passaram nas seis configurações de 50064154257.
 As duas provas de limites de tentativas (#416) passaram nas seis configurações de 50073713093.
-Total: 747 IDs.
+As duas provas de publicação de auditoria (#418) passaram nas seis configurações de 50090583903.
+As três provas de #421/#422 passaram nas seis configurações de 50097740701 e 50097749969.
+Total: 752 IDs.
 Integração preservada nos dois SO, conforme #298 (49786865915).
 A prova de compilação própria #368 (49914932091) passou nos quatro
 percursos metadata, totalizando 16 identidades obrigatórias nessa suite.
@@ -583,6 +585,8 @@ REQUIRED_TESTS = {
         'test_queue_summary.QueueSummaryTests.test_small_snapshots_use_direct_validation',
         'test_queue_verify.QueueVerifyTests.test_all_single_record_state_attempt_boundary_pairs',
         'test_queue_verify.QueueVerifyTests.test_cli_and_invalid_documents',
+        'test_queue_verify.QueueVerifyTests.test_direction_capacity_accepts_mixed_exhaustion_and_unmatched',
+        'test_queue_verify.QueueVerifyTests.test_direction_capacity_rejects_forced_and_overlapping_pairs',
         'test_queue_verify.QueueVerifyTests.test_direction_bounds_accept_exhaustive_two_pair_boundaries',
         'test_queue_verify.QueueVerifyTests.test_direction_bounds_reject_impossible_state_floors',
         'test_queue_verify.QueueVerifyTests.test_magnitude_and_conflict_bounds',
@@ -622,6 +626,8 @@ REQUIRED_TESTS = {
         'test_report_audit.ReportAuditTests.test_cli_complete_diagnostic_even_on_failure',
         'test_report_audit.ReportAuditTests.test_direct_html_checks_write_failure_and_selection_before_io',
         'test_report_audit.ReportAuditTests.test_direct_html_uses_same_contract_and_preserves_codes',
+        'test_report_audit.ReportAuditTests.test_explicit_output_preserves_documents_and_diagnostic_codes',
+        'test_report_audit.ReportAuditTests.test_missing_selected_input_cannot_be_created_as_output',
         'test_report_audit.ReportAuditTests.test_mixed_failures_continue_in_order_and_precedence',
         'test_report_audit.ReportAuditTests.test_native_mixed_cli_and_saved_panel',
         'test_report_audit.ReportAuditTests.test_no_format_inference_and_closed_json',
@@ -635,6 +641,7 @@ REQUIRED_TESTS = {
         'test_report_audit_view.AuditViewTests.test_cli_malformed_and_transport',
         'test_report_audit_view.AuditViewTests.test_closed_contract_and_conservation',
         'test_report_audit_view.AuditViewTests.test_current_and_saved_presentation_have_identical_tables_and_distinct_provenance',
+        'test_report_audit_view.AuditViewTests.test_explicit_output_saved_view_preserves_source_and_status',
         'test_report_audit_view.AuditViewTests.test_producer_roundtrip_and_presentation_after_removing_originals',
         'test_roadmap.GitEvidenceTests.test_duplicate_reference_rejected',
         'test_roadmap.GitEvidenceTests.test_existing_main_commit_accepted',
