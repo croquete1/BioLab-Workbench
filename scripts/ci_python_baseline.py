@@ -26,7 +26,8 @@ As quatro provas de publicação exclusiva A2 (#404) passaram nas seis configura
 As quatro provas de comparação NVIDIA (#408) passaram nas seis configurações Python de 50026335903.
 As quatro provas de VRAM livre (#410) passaram nas seis configurações de 50035801168.
 As duas provas de publicação A1 (#412) passaram nas seis configurações de 50055169340.
-Total: 742 IDs.
+As três provas de publicação do núcleo (#414) passaram nas seis configurações de 50064154257.
+Total: 745 IDs.
 Integração preservada nos dois SO, conforme #298 (49786865915).
 A prova de compilação própria #368 (49914932091) passou nos quatro
 percursos metadata, totalizando 16 identidades obrigatórias nessa suite.
@@ -308,6 +309,7 @@ REQUIRED_TESTS = {
         'test_exchange_log_pack.ExchangeLogPackTests.test_cli_files_and_late_errors_without_partial_output',
         'test_exchange_log_pack.ExchangeLogPackTests.test_demo_is_deterministic_and_does_not_read_files',
         'test_exchange_log_pack.ExchangeLogPackTests.test_exact_framing_binary_payload_and_order',
+        'test_exchange_log_pack.ExchangeLogPackTests.test_explicit_output_preserves_frames_and_rejects_late_failure',
         'test_exchange_log_pack.ExchangeLogPackTests.test_file_producer_matches_maximum_in_memory_envelope',
         'test_exchange_log_pack.ExchangeLogPackTests.test_files_append_each_pair_before_reading_next',
         'test_exchange_log_pack.ExchangeLogPackTests.test_large_mixed_pairs_reuse_two_buffers_and_reject_late_errors',
@@ -550,6 +552,7 @@ REQUIRED_TESTS = {
         'test_queue_compare.QueueCompareTests.test_empty_tails_and_same_key_with_different_id',
         'test_queue_compare.QueueCompareTests.test_equal_counts_hide_changes_and_conflicts',
         'test_queue_compare.QueueCompareTests.test_every_state_pair_with_independent_oracle',
+        'test_queue_compare.QueueCompareTests.test_explicit_output_preserves_both_snapshots',
         'test_queue_compare.QueueCompareTests.test_invalid_contract_either_side_and_cli',
         'test_queue_compare.QueueCompareTests.test_invalid_previous_never_reads_or_decodes_current',
         'test_queue_compare.QueueCompareTests.test_maximum_snapshots_and_size_limit',
@@ -571,6 +574,7 @@ REQUIRED_TESTS = {
         'test_queue_summary.QueueSummaryTests.test_all_states_attempts_and_fifo_head',
         'test_queue_summary.QueueSummaryTests.test_cli_saved_file_and_stdin_and_failure_codes',
         'test_queue_summary.QueueSummaryTests.test_closed_contract_and_inconsistent_counts',
+        'test_queue_summary.QueueSummaryTests.test_explicit_output_preserves_snapshot_and_reports',
         'test_queue_summary.QueueSummaryTests.test_job_validation_includes_order_keys_attempts_and_types',
         'test_queue_summary.QueueSummaryTests.test_maximum_queue_and_id_limits',
         'test_queue_summary.QueueSummaryTests.test_optimized_validation_matches_frozen_baseline',
