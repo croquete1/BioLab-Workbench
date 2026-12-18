@@ -4,6 +4,12 @@
 
 2026-12-09 — BioLab Workbench.
 
+## Atualização de continuidade — 2026-12-18 (reconciliação de CI e otimizações)
+
+- A main corrente `f7bf178ebb9b6182bf17ecf8605d75b3efa83b24` contém as integrações dos issues #275, #287, #289 e #291 através das PRs #276, #288, #290 e #292. Os quatro issues estão fechados. Evidência exact-head e resultados dirigidos em [VALIDATION.md](VALIDATION.md).
+- A otimização do runner #275/#276, a comparação de filas #287/#288, a proteção de cobertura #289/#290 e os validadores de metadados #291/#292 estão integrados; isto não fecha por si só F09.1 nem outros critérios científicos.
+- #433 continua aberto apenas para confirmar o HTML gerado num browser real. #318 continua aberto para corrigir administrativamente os quatro checks ausentes no ruleset, após aprovação aplicável; nenhuma alteração à proteção foi feita neste lote.
+
 ## Atualização de continuidade — 2026-12-17
 
 - #438: CI 50179707957 falhou o controlo CRLF no HEAD `78dd1d1c`: Git reportou modificação após a reescrita manual. A fixture corrigida usa `checkout-index` e verifica os bytes; CI 50180983134 passou os oito jobs no HEAD `a43819f3`. Benchmark entre checkouts Git dos SHAs base e candidato executado em Linux, 21 pares e oito saídas equivalentes; pormenores e limites em CORE.md. Localmente, os 15 testes do módulo alterado passaram; a suite unitária completa em CPython 3.12/Linux teve quatro erros de arranque do browser (código 127) e um skip não autorizado pelo runner. Sem execução científica ou fecho de F02.1/F09.1; checklist inalterada.
