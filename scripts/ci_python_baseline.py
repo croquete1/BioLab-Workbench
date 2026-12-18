@@ -36,7 +36,7 @@ As duas provas de associação REST (#424) passaram nas seis configurações de 
 As quatro provas de comparação de diagnósticos (#430) passaram nas seis configurações de 50123763141.
 As duas provas de integração v8 (#432) passaram nas seis configurações de 50130628099.
 As três provas de reconciliação e HTML (#434) passaram nas seis configurações de 50133660889.
-Total: 771 IDs.
+Total: 781 IDs.
 Integração preservada nos dois SO, conforme #298 (49786865915).
 A prova de compilação própria #368 (49914932091) passou nos quatro
 percursos metadata, totalizando 16 identidades obrigatórias nessa suite.
@@ -86,6 +86,16 @@ REQUIRED_TESTS = {
         'test_adapter_report.AdapterReportTests.test_invalid_or_ambiguous_adapter_yields_no_report',
         'test_adapter_report.AdapterReportTests.test_package_contains_both_representations_and_verifies',
         'test_adapter_report.AdapterReportTests.test_report_adds_only_the_adapter_and_keeps_other_fields',
+        'test_adapter_resources.AdapterCatalogBenchmarkTests.test_checkout_rejects_hidden_files_flags_and_transformations',
+        'test_adapter_resources.AdapterCatalogBenchmarkTests.test_compare_alternates_and_rejects_divergence',
+        'test_adapter_resources.AdapterCatalogBenchmarkTests.test_exact_worker_executes_catalog_for_all_cases',
+        'test_adapter_resources.AdapterCatalogBenchmarkTests.test_measure_rejects_mutation',
+        'test_adapter_resources.AdapterCatalogTests.test_catalog_cli_publication_and_failure',
+        'test_adapter_resources.AdapterCatalogTests.test_catalog_closed_order_conflicts_and_bounds',
+        'test_adapter_resources.AdapterCatalogTests.test_catalog_full_graphics_inventory_mixed_backends',
+        'test_adapter_resources.AdapterCatalogTests.test_catalog_rejects_invalid_inputs_before_comparison',
+        'test_adapter_resources.AdapterCatalogTests.test_catalog_validates_projection_and_distribution_once',
+        'test_adapter_resources.AdapterCatalogTests.test_shared_catalog_matrix_and_unknowns',
         'test_adapter_resources.AdapterResourceTests.test_cli_json_text_and_exclusive_output',
         'test_adapter_resources.AdapterResourceTests.test_cpu_backend_and_summary_equivalence',
         'test_adapter_resources.AdapterResourceTests.test_exact_differences_and_immutable_inputs',
@@ -831,6 +841,7 @@ REQUIRED_TESTS = {
         'e2e_demo_browser.MetadataBrowserTests.test_metadata_report_with_adapter_opens_navigates_and_reflows',
         'e2e_demo_browser.MetadataBrowserTests.test_metadata_report_with_queue_navigates_without_exposing_identities',
         'e2e_demo_browser.MetadataBrowserTests.test_queue_comparison_browser_cells_match_json_projection',
+        'e2e_demo_browser.MetadataBrowserTests.test_audit_comparison_cli_opens_and_reflows',
     )),
     'keyboard': frozenset((
         'e2e_keyboard.BrowserCleanupTests.test_close_falls_back_to_terminate_and_kill',

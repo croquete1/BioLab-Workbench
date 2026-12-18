@@ -157,13 +157,13 @@ td {{ font-variant-numeric: tabular-nums; }}
 <p>{escape(provenance)}</p>
 <nav aria-label="Secções"><a href="#resumo">Resumo</a> · <a href="#tipos">Por tipo</a> · <a href="#limites">Limitações</a></nav></header>
 <main id="conteudo" tabindex="-1">
-<section id="resumo"><h2>Resumo</h2><p>Diferença = segundo menos primeiro.</p>
+<section id="resumo" tabindex="-1"><h2>Resumo</h2><p>Diferença = segundo menos primeiro.</p>
 <div class="table-scroll" role="region" aria-label="Resumo de diferenças" tabindex="0">
 <table><caption>Totais e estados</caption>{columns}<tbody>{summary}</tbody></table></div></section>
-<section id="tipos"><h2>Distribuição por tipo e estado</h2>
+<section id="tipos" tabindex="-1"><h2>Distribuição por tipo e estado</h2>
 <div class="table-scroll" role="region" aria-label="Distribuição por tipo e estado" tabindex="0">
 <table><caption>Marginais declaradas</caption>{columns}<tbody>{detail}</tbody></table></div></section>
-<section id="limites"><h2>Limitações</h2><p>{escape(NOTE)}</p>
+<section id="limites" tabindex="-1"><h2>Limitações</h2><p>{escape(NOTE)}</p>
 <p>Autenticidade e conteúdo científico não verificados. Diferença não representa transição de documento.</p></section>
 </main><footer><a href="#conteudo">Voltar ao conteúdo</a> · Relatório offline.</footer></body></html>
 """.encode('utf-8')

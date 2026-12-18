@@ -12,7 +12,8 @@ import sys
 import unittest
 from zipfile import ZipFile
 
-from scripts import demo_panel, hardware_compare
+from scripts import (demo_panel, hardware_compare, report_audit_compare,
+                     report_audit_contract)
 from tests.browser_support import BrowserDirectory
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -386,6 +387,102 @@ class MetadataBrowserTests(unittest.TestCase):
                         self.assertEqual(measured['tableContent'], measured['tableWidth'])
                     print(f'A2_LAYOUT system={platform.system()} {json.dumps(measured, sort_keys=True)}',
                           flush=True)
+
+    def test_audit_comparison_cli_opens_and_reflows(self):
+        def audit_report(items):
+            states = report_audit_contract.STATES
+            return report_audit_contract.validate_report({
+                'schema_version': report_audit_contract.version_for_kinds(
+                    kind for kind, _state in items),
+                'scope': 'explicit_local_documents',
+                **dict.fromkeys(report_audit_contract.FLAGS, False),
+                'requested': len(items),
+                'counts': {state: sum(item_state == state
+                                      for _kind, item_state in items)
+                           for state in states},
+                'items': [{'position': index, 'kind': kind, 'state': state}
+                          for index, (kind, state) in enumerate(items, 1)],
+            })
+
+        previous = audit_report([
+            ('benchmark', 'coherent'), ('inventory-summary', 'invalid'),
+        ])
+        current = audit_report([
+            ('benchmark', 'invalid'), ('inventory-summary', 'coherent'),
+            ('workspace-notebook', 'coherent'), ('benchmark', 'unreadable'),
+        ])
+        comparison = report_audit_compare.compare(previous, current)
+
+        def metric_row(label, metric):
+            return [label, str(metric['previous']), str(metric['current']),
+                    f"{metric['delta']:+d}"]
+
+        columns = ['Indicador', 'Primeiro', 'Segundo', 'Diferença']
+        summary = [metric_row('Documentos', comparison['requested'])]
+        summary.extend(metric_row(report_audit_contract.LABELS[state],
+                                  comparison['counts'][state])
+                       for state in report_audit_contract.STATES)
+        details = [metric_row(item['kind'] + ' — ' +
+                              report_audit_contract.LABELS[state], item['counts'][state])
+                   for item in comparison['kinds']
+                   for state in report_audit_contract.STATES]
+
+        with BrowserDirectory(prefix='biolab-audit-compare-') as directory:
+            root = Path(directory)
+            previous_path = root / 'primeiro.json'
+            current_path = root / 'segundo.json'
+            previous_path.write_bytes(report_audit_contract.encode_report(previous))
+            current_path.write_bytes(report_audit_contract.encode_report(current))
+            generated = subprocess.run(
+                [sys.executable, '-m', 'scripts.report_audit_compare', 'compare',
+                 str(previous_path), str(current_path), '--format', 'html'],
+                cwd=ROOT, capture_output=True, timeout=30,
+            )
+            self.assertEqual(generated.returncode, 0, generated.stderr)
+            self.assertEqual(generated.stderr, b'')
+            source = generated.stdout.decode('utf-8')
+            self.assertNotIn('<script', source.lower())
+            page = root / 'comparação.html'
+            page.write_bytes(generated.stdout)
+            rendered = self.open_page(page, root / 'profile-original', 1280)
+            self.assertNotIn('script', rendered.tags)
+            self.assertEqual(rendered.tables, [[columns, *summary], [columns, *details]])
+            self.assertEqual({region['id'] for region in rendered.regions},
+                             {'resumo', 'tipos', 'limites'})
+            probe = root / 'comparação-instrumentada.html'
+            self.assertEqual(source.count('</body>'), 1)
+            probe.write_text(source.replace('</body>', LAYOUT_PROBE + '</body>'),
+                             encoding='utf-8')
+
+            for width in (480, 1280):
+                with self.subTest(width=width):
+                    dom = self.open_page(probe, root / f'profile-{width}', width)
+                    self.assertEqual(dom.tables, [[columns, *summary], [columns, *details]])
+                    self.assertEqual({region['id'] for region in dom.regions},
+                                     {'resumo', 'tipos', 'limites'})
+                    self.assertTrue(all(region['tabindex'] == '-1'
+                                        for region in dom.regions))
+                    rendered_text = ' '.join(dom.text)
+                    self.assertIn('Contrato v1; fontes v1 / v7.', rendered_text)
+                    self.assertIn('Diferença = segundo menos primeiro.', rendered_text)
+                    self.assertIn('Autenticidade e conteúdo científico não verificados.',
+                                  rendered_text)
+                    assert_navigation(self, dom, [
+                        'conteudo', 'resumo', 'tipos', 'limites', 'conteudo',
+                    ])
+                    measured = dom.measurement
+                    self.assertIsNotNone(measured)
+                    self.assertLessEqual(abs(measured['viewport'] - width), 40)
+                    self.assertEqual(measured['documentWidth'], measured['viewport'])
+                    self.assertIs(measured['focused'], True)
+                    if width == 480:
+                        self.assertGreater(measured['tableContent'], measured['tableWidth'])
+                    else:
+                        self.assertEqual(measured['tableContent'], measured['tableWidth'])
+                    print(f'AUDIT_COMPARISON_LAYOUT system={platform.system()} '
+                          f'{json.dumps(measured, sort_keys=True)}', flush=True)
+            print(f'AUDIT_COMPARISON_BROWSER system={platform.system()} rows={len(details)} '
+                  'viewports=480,1280 result=PASS', flush=True)
 
     def test_metadata_report_with_adapter_opens_navigates_and_reflows(self):
         # Secção opcional da #113: o teste anterior (sem descritor) não a abrange.
