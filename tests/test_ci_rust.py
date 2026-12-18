@@ -38,7 +38,7 @@ class RustCITests(unittest.TestCase):
             for grow in (False, True):
                 totals = ci.verify_output(fixture(platform, grow=grow), platform)
                 self.assertEqual(len(totals), 13)
-                self.assertEqual(sum(value[1] for value in totals.values()), 7)
+                self.assertEqual(sum(value[1] for value in totals.values()), 8)
                 self.assertEqual(totals['src/lib.rs'][0], 77 + int(grow))
                 self.assertEqual(totals['tests/queue.rs'][0], 40 if platform == 'linux' else 38)
 
@@ -56,16 +56,21 @@ class RustCITests(unittest.TestCase):
 
     def test_ignored_identity_reason_and_count(self):
         data = fixture()
+        missing_queue_benchmark = (
+            'test queue_transition_batch_baseline_manual ... ignored, '
+            'benchmark manual opt-in, inclui sincronizações reais\n'
+        )
         for altered in (data.replace('exchange_log_baseline_manual', 'unexpected'),
                         data.replace('medição manual opt-in', 'outra razão', 1),
-                        data.replace('test exchange_log_baseline_manual ... ignored, medição manual opt-in, sem limite temporal em CI partilhado\n', '')):
+                        data.replace('test exchange_log_baseline_manual ... ignored, medição manual opt-in, sem limite temporal em CI partilhado\n', ''),
+                        data.replace(missing_queue_benchmark, '')):
             with self.assertRaises(ValueError):
                 ci.verify_output(altered, 'linux')
 
     def test_reject_filtered_or_interleaved_subprocess_reports(self):
         data = fixture()
         for altered in (data.replace('0 filtered out;', '1 filtered out;', 1),
-                        data.replace('running 45 tests', 'running 45 tests\nrunning 1 test'),
+                        data.replace('running 46 tests', 'running 46 tests\nrunning 1 test'),
                         data.replace('40 passed;', '40 passed; 1 filtered out;'),
                         data.replace('test result: ok. 40 passed;',
                                      'test result: oktest second_open_is_refused ... . 1 passed;')):
@@ -152,9 +157,12 @@ class RustCITests(unittest.TestCase):
 
     def test_child_success_must_not_appear_in_outer_report(self):
         data = fixture()
-        for name in ('relative_queue_child', 'wrong_child', 'abrupt_queue_child', 'queue_kill_child'):
-            altered = data.replace('running 45 tests',
-                                   f'running 45 tests\ntest {name} ... ok')
+        for name in (
+            'relative_queue_child', 'wrong_child', 'abrupt_queue_child', 'queue_kill_child',
+            'queue_transition_batch_baseline_manual',
+        ):
+            altered = data.replace('running 46 tests',
+                                   f'running 46 tests\ntest {name} ... ok')
             with self.assertRaises(ValueError):
                 ci.verify_output(altered, 'linux')
 

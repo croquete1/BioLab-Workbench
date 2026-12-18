@@ -31,6 +31,7 @@ IGNORED = {
         'abrupt_queue_child': 'executado em subprocesso pelo teste de saída abrupta',
         'queue_baseline_manual': 'benchmark manual opt-in, inclui I/O e sincronização do disco',
         'queue_batch_baseline_manual': 'benchmark manual opt-in, inclui sincronizações reais',
+        'queue_transition_batch_baseline_manual': 'benchmark manual opt-in, inclui sincronizações reais',
         'relative_queue_child': 'executado em subprocesso pelo teste de mudança de cwd',
         'queue_kill_child': 'executado em subprocesso pelo teste de morte forçada',
     },
