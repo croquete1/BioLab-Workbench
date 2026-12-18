@@ -257,6 +257,21 @@ As páginas exatas dos subpacotes nativos e os índices completos de repodata co
 
 **Proposta R1 revista:** avaliar documentalmente conda-forge como primeira alternativa à wheel monolítica, sem selecionar ainda a distribuição. Preservar os seis hashes PyPI comprovados como referência. Exigir, por SO, metadados imutáveis dos pacotes, vínculo à receita e resolução completa das dependências nativas e Python, exclusão de saídas dev/PostgreSQL desnecessárias, avisos e auditoria de segurança. Uma alternativa com versões corrigidas demonstradas é preferível a substituir bibliotecas dentro de uma wheel existente. Se não houver evidência suficiente, manter RDKit adiado. Estado da alternativa: BLOCKED_EVIDENCE, não PASS.
 
+### Metadados dos núcleos nativos — 2026-12-17
+
+Revisão técnica por agente — não independente. Consolidam-se os dados registados na [issue #7](https://github.com/croquete1/BioLab-Workbench/issues/7#issuecomment-7790978191). O [espelho público prefix.dev](https://prefix.dev/channels/conda-forge/packages/librdkit), com sincronização indicada a 2026-12-17 00:02 UTC, apresenta os dois núcleos exatos exigidos pelos bindings cp315. É uma fonte secundária de metadados de canal, não uma atestação de build. A associação indicada a 0d4f686 não tem verificação criptográfica.
+
+| SO | Núcleo nativo (2026.09.3) | Tamanho aproximado reportado | Pinagem weak run export mostrada |
+|---|---|---:|---|
+| Linux x64 | h61648e3_0 | 10,42 MB | h9b810ca_0 — divergente |
+| Windows x64 | h1f2d52e_0 | 12,59 MB | h1f2d52e_0 — coincidente |
+
+A licença declarada é BSD-3-Clause, sem prova dos avisos internos. Ambos declaram Cairo >=1.18.6,<2.0a0, libboost >=1.90.0,<1.91.0a0, libexpat >=2.11.0,<3.0a0, libfreetype/libfreetype6 >=2.14.3. As dependências específicas incluem eigen-abi >=5.0.1.80,<5.0.1.81.0a0 e libgcc/libstdcxx >=15 e __glibc >=2.17,<3.0.a0 em Linux; eigen-abi >=5.0.1.100,<5.0.1.101.0a0 e ucrt, vc, vc14_runtime em Windows. São restrições, não versões resolvidas nem comprovação de ligação.
+
+**Reconciliação independente das fontes de metadados:** a [receita fixada](https://github.com/conda-forge/rdkit-feedstock/blob/0d4f686ae075bc05edf39602b3217340ebaf0a9e/recipe/meta.yaml), blob a40cf79ec219683faaa2ac3a5c74d950e7d293ac, declara pinagem exata do subpacote librdkit no run export e no binding. As fichas primárias dos bindings Linux [cp311](https://anaconda.org/conda-forge/rdkit/files/modal/info/6b090b38d006260c7b320756), [cp312](https://anaconda.org/conda-forge/rdkit/files/modal/info/6b0909743d65fb81d86d1256), [cp313](https://anaconda.org/conda-forge/rdkit/files/modal/info/6b090955dd70c8b36744b234), [cp314](https://anaconda.org/conda-forge/rdkit/files/modal/info/6b0909dcf6209beae644b23a) e [cp315](https://anaconda.org/conda-forge/rdkit/files/modal/info/6b0909b1263dbb5bc444b22b) referem h61648e3_0; a ficha adicional [Windows cp312](https://anaconda.org/conda-forge/rdkit/files/modal/info/6b0917c25b6314e65cda9ee0) refere h1f2d52e_0, tal como cp313 e cp315 já documentados. A divergência Linux é, portanto, entre a pinagem apresentada pelo espelho e a receita/identidade publicada do núcleo e dos bindings, não uma prova de incompatibilidade dos binários. A mesma divergência no espelho aparece na release 2026.09.2; isso não permite atribuir causa ao espelho ou ao pacote.
+
+Os endpoints primários de release em api.anaconda.org/release/conda-forge/librdkit/2026.09.3 e /rdkit/2026.09.3 continuaram inacessíveis nesta consulta. Exigir metadados primários imutáveis dos quatro artefactos (dois bindings e dois núcleos), SHA-256 e correspondência ao build, incluindo o run export efetivo. Não descarregar pacotes nem instalar/solver nesta ronda. A evidência direta de requisitos e identidade dos núcleos é parcial; as restrições Expat não provam ausência de cópias incorporadas nem resolvem libpng. Mantém-se BLOCKED_EVIDENCE para a seleção. R1 não passa de proposta documental; R2/R3 mantêm-se inalteradas.
+
 ### Mol*: versão mais recente da branch v5 não resolve todos os findings
 
 O registo npm consultado [molstar](https://www.npmjs.com/package/molstar) identifica 5.13.1; não se confirmou publicação de 5.14.0 (página da versão inacessível). A [branch v5](https://github.com/molstar/molstar/tree/1c8f9006168ce7a4d0e4fa590a4d413ec13eead7), fixada nesta ronda, declara 5.14.0 no [package.json](https://github.com/molstar/molstar/blob/1c8f9006168ce7a4d0e4fa590a4d413ec13eead7/package.json), blob aaeab953f40b4b7d42a48a2b1f86d70cf89a2ba3. O [package-lock.json](https://github.com/molstar/molstar/blob/1c8f9006168ce7a4d0e4fa590a4d413ec13eead7/package-lock.json), blob 251df40273d6e809f6d479ff27769e1baf5b25f7, foi comparado programaticamente com o lock 5.13.1 usando os mesmos quatro registos de avisos e o mesmo algoritmo descrito na secção 2.
@@ -300,7 +315,7 @@ São hashes publicados, sem verificação local ou vínculo recuperado aos logs.
 
 | Candidato | Requisito material que falta | Evidência necessária antes da seleção |
 |---|---|---|
-| RDKit conda-forge | Grafo efetivo e composição dos artefactos | Metadados diretos cp315 e pinagem nativa reconciliados; faltam SHA-256 e metadados dos núcleos, dependências resolvidas, licenças e avisos; findings libpng/Expat tratados também quanto a código incorporado |
+| RDKit conda-forge | Grafo efetivo e composição dos artefactos | Bindings cp315 e núcleos exatos identificados; faltam SHA-256, metadados primários dos núcleos, resolução do run export Linux divergente, dependências resolvidas, licenças e avisos; findings libpng/Expat tratados também quanto a código incorporado |
 | Mol* viewer | Cópias vulneráveis e composição | Lock fixado revisto, resolução dos quatro avisos e auditoria integral; mapa do bundle e recursos com direitos demonstrados |
 | OpenMM | Distribuição estável compatível e comprovada | Versão/ABI e artefactos por SO, proveniência, direitos de recursos, plugins e dependências; ambiente externo aprovado |
 
@@ -312,7 +327,7 @@ Estas propostas substituem as recomendações de distribuição R1–R3 apenas p
 |---|---|---|---|
 | P0 RDKit | Associação documental das seis wheels ao build histórico | SHA-256 final coincidente nos logs e no PyPI, checkout e receita identificados | DOCUMENTARY_MATCH (6/6; não atestação) |
 | P0 RDKit | Bibliotecas ligadas, licenças e avisos efetivos | Inventário por artefacto/SO, direitos e revisão de versões, incluindo cadeias Conan/vcpkg distintas | BLOCKED_EVIDENCE |
-| P0 RDKit alternativa | Restrições diretas cp315 e identificação do núcleo conda-forge | Duas fichas por SO, dois builds nativos fixados e libexpat >=2.11; não constitui grafo transitivo ou hash SHA-256 | DOCUMENTARY_INVENTORY |
+| P0 RDKit alternativa | Restrições diretas cp315 e identificação do núcleo conda-forge | Bindings e dois builds nativos identificados; espelho com restrições diretas e divergência de run export Linux; não constitui grafo transitivo ou hash SHA-256 | DOCUMENTARY_INVENTORY |
 | P0 RDKit alternativa | Seleção da distribuição corrigida | Composição e SHA-256 dos pacotes, fecho transitivo e ausência de findings não resolvidos, incluindo libpng e código estaticamente ligado | BLOCKED_EVIDENCE |
 | P0 Mol* | Resolução declarada no lock da release e omissões de licença | 825 entradas examinadas, 823 com licença declarada, 2 omissões documentadas por fontes MIT das versões exatas | DOCUMENTARY_INVENTORY |
 | P0 Mol* | Quatro avisos selecionados contra a resolução do lock | Sete correspondências em cinco caminhos, incluindo cópias aninhadas; árvore corrigida ou não aplicabilidade por componente | BLOCKED_FINDINGS |
