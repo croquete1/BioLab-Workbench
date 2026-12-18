@@ -24,8 +24,8 @@ Um incidente é qualquer evento que comprometa segurança, privacidade, direitos
 | Vulnerabilidade | Escape de limites, leitura de caminhos não pedidos, execução não autorizada | Reporte privado (acima) |
 | Segredo ou dado pessoal exposto | Credencial, inventário bruto identificável ou dado clínico num commit, log ou artefacto | Reporte privado; não repetir o dado no relato |
 | Uso fora do âmbito | Pedido ou execução relacionada com agentes perigosos, dados clínicos ou tarefas de terceiros | Reporte privado |
-| Integridade da evidência | Resultado, pontuação, hash ou estado de CI fabricado ou alterado; critério marcado sem prova | Issue pública se não houver dados sensíveis; caso contrário, privado |
-| Direitos e licenças | Recurso de terceiros incluído sem licença ou autorização verificável | Issue pública sem copiar o recurso; reporte privado se envolver dados sensíveis, contratos ou contactos de terceiros |
+| Integridade da evidência | Resultado, pontuação, hash ou estado de CI fabricado ou alterado; critério marcado sem prova | Reporte privado; se indisponível ou inadequado, apenas pedido mínimo de contacto em issue pública |
+| Direitos e licenças | Recurso de terceiros incluído sem licença ou autorização verificável | Reporte privado; se indisponível ou inadequado, apenas pedido mínimo de contacto em issue pública |
 | Cadeia de fornecimento / CI | Ação, toolchain ou dependência adulterada; segredo de CI exposto | Reporte privado |
 
 Nenhum tipo de incidente exige divulgação pública. Se a adequação do formulário privado não estiver clara ou o formulário falhar, não publicar tipo, detalhes, SHA ou dados. Usar apenas a alternativa mínima acima; não há garantia de resposta privada nem prazo.
