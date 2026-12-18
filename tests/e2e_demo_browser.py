@@ -9,11 +9,12 @@ import platform
 import shutil
 import subprocess
 import sys
-import tempfile
 import unittest
 from zipfile import ZipFile
 
-from scripts import demo_panel, hardware_compare
+from scripts import (demo_panel, hardware_compare, report_audit_compare,
+                     report_audit_contract)
+from tests.browser_support import BrowserDirectory
 
 ROOT = Path(__file__).resolve().parents[1]
 MEMBERS = ['LEIA-ME.txt', 'LICENSE.txt', 'SHA256SUMS', 'painel.html']
@@ -180,7 +181,7 @@ class DemoBrowserTests(unittest.TestCase):
         payload = generated.stdout
         print(f'A1_PACKAGE system={platform.system()} python={platform.python_version()} '
               f'bytes={len(payload)} sha256={hashlib.sha256(payload).hexdigest()}', flush=True)
-        with tempfile.TemporaryDirectory(prefix='biolab-demo-') as directory:
+        with BrowserDirectory(prefix='biolab-demo-') as directory:
             root = Path(directory)
             assert_verified(self, root, 'demo', payload)
             extracted = root / 'extraído'
@@ -343,7 +344,7 @@ class MetadataBrowserTests(unittest.TestCase):
         )
         self.assertEqual(generated.returncode, 0, generated.stderr)
         self.assertEqual(generated.stderr, b'')
-        with tempfile.TemporaryDirectory(prefix='biolab-report-') as directory:
+        with BrowserDirectory(prefix='biolab-report-') as directory:
             root = Path(directory)
             page = root / 'relatório.html'
             page.write_bytes(generated.stdout)
@@ -387,6 +388,102 @@ class MetadataBrowserTests(unittest.TestCase):
                     print(f'A2_LAYOUT system={platform.system()} {json.dumps(measured, sort_keys=True)}',
                           flush=True)
 
+    def test_audit_comparison_cli_opens_and_reflows(self):
+        def audit_report(items):
+            states = report_audit_contract.STATES
+            return report_audit_contract.validate_report({
+                'schema_version': report_audit_contract.version_for_kinds(
+                    kind for kind, _state in items),
+                'scope': 'explicit_local_documents',
+                **dict.fromkeys(report_audit_contract.FLAGS, False),
+                'requested': len(items),
+                'counts': {state: sum(item_state == state
+                                      for _kind, item_state in items)
+                           for state in states},
+                'items': [{'position': index, 'kind': kind, 'state': state}
+                          for index, (kind, state) in enumerate(items, 1)],
+            })
+
+        previous = audit_report([
+            ('benchmark', 'coherent'), ('inventory-summary', 'invalid'),
+        ])
+        current = audit_report([
+            ('benchmark', 'invalid'), ('inventory-summary', 'coherent'),
+            ('workspace-notebook', 'coherent'), ('benchmark', 'unreadable'),
+        ])
+        comparison = report_audit_compare.compare(previous, current)
+
+        def metric_row(label, metric):
+            return [label, str(metric['previous']), str(metric['current']),
+                    f"{metric['delta']:+d}"]
+
+        columns = ['Indicador', 'Primeiro', 'Segundo', 'Diferença']
+        summary = [metric_row('Documentos', comparison['requested'])]
+        summary.extend(metric_row(report_audit_contract.LABELS[state],
+                                  comparison['counts'][state])
+                       for state in report_audit_contract.STATES)
+        details = [metric_row(item['kind'] + ' — ' +
+                              report_audit_contract.LABELS[state], item['counts'][state])
+                   for item in comparison['kinds']
+                   for state in report_audit_contract.STATES]
+
+        with BrowserDirectory(prefix='biolab-audit-compare-') as directory:
+            root = Path(directory)
+            previous_path = root / 'primeiro.json'
+            current_path = root / 'segundo.json'
+            previous_path.write_bytes(report_audit_contract.encode_report(previous))
+            current_path.write_bytes(report_audit_contract.encode_report(current))
+            generated = subprocess.run(
+                [sys.executable, '-m', 'scripts.report_audit_compare', 'compare',
+                 str(previous_path), str(current_path), '--format', 'html'],
+                cwd=ROOT, capture_output=True, timeout=30,
+            )
+            self.assertEqual(generated.returncode, 0, generated.stderr)
+            self.assertEqual(generated.stderr, b'')
+            source = generated.stdout.decode('utf-8')
+            self.assertNotIn('<script', source.lower())
+            page = root / 'comparação.html'
+            page.write_bytes(generated.stdout)
+            rendered = self.open_page(page, root / 'profile-original', 1280)
+            self.assertNotIn('script', rendered.tags)
+            self.assertEqual(rendered.tables, [[columns, *summary], [columns, *details]])
+            self.assertEqual({region['id'] for region in rendered.regions},
+                             {'resumo', 'tipos', 'limites'})
+            probe = root / 'comparação-instrumentada.html'
+            self.assertEqual(source.count('</body>'), 1)
+            probe.write_text(source.replace('</body>', LAYOUT_PROBE + '</body>'),
+                             encoding='utf-8')
+
+            for width in (480, 1280):
+                with self.subTest(width=width):
+                    dom = self.open_page(probe, root / f'profile-{width}', width)
+                    self.assertEqual(dom.tables, [[columns, *summary], [columns, *details]])
+                    self.assertEqual({region['id'] for region in dom.regions},
+                                     {'resumo', 'tipos', 'limites'})
+                    self.assertTrue(all(region['tabindex'] == '-1'
+                                        for region in dom.regions))
+                    rendered_text = ' '.join(dom.text)
+                    self.assertIn('Contrato v1; fontes v1 / v7.', rendered_text)
+                    self.assertIn('Diferença = segundo menos primeiro.', rendered_text)
+                    self.assertIn('Autenticidade e conteúdo científico não verificados.',
+                                  rendered_text)
+                    assert_navigation(self, dom, [
+                        'conteudo', 'resumo', 'tipos', 'limites', 'conteudo',
+                    ])
+                    measured = dom.measurement
+                    self.assertIsNotNone(measured)
+                    self.assertLessEqual(abs(measured['viewport'] - width), 40)
+                    self.assertEqual(measured['documentWidth'], measured['viewport'])
+                    self.assertIs(measured['focused'], True)
+                    if width == 480:
+                        self.assertGreater(measured['tableContent'], measured['tableWidth'])
+                    else:
+                        self.assertEqual(measured['tableContent'], measured['tableWidth'])
+                    print(f'AUDIT_COMPARISON_LAYOUT system={platform.system()} '
+                          f'{json.dumps(measured, sort_keys=True)}', flush=True)
+            print(f'AUDIT_COMPARISON_BROWSER system={platform.system()} rows={len(details)} '
+                  'viewports=480,1280 result=PASS', flush=True)
+
     def test_metadata_report_with_adapter_opens_navigates_and_reflows(self):
         # Secção opcional da #113: o teste anterior (sem descritor) não a abrange.
         fixtures = ROOT / 'tests' / 'fixtures'
@@ -396,7 +493,7 @@ class MetadataBrowserTests(unittest.TestCase):
             'comparison': json.loads((fixtures / 'panel-comparison-v1.json').read_text(encoding='utf-8')),
             'inventory': demo_panel.fixture_inventory(),
         }
-        with tempfile.TemporaryDirectory(prefix='biolab-adapter-') as directory:
+        with BrowserDirectory(prefix='biolab-adapter-') as directory:
             root = Path(directory)
             generated = subprocess.run(
                 [sys.executable, '-m', 'scripts.metadata_report', '--format', 'html',
@@ -451,6 +548,148 @@ class MetadataBrowserTests(unittest.TestCase):
                     print(f'A2_ADAPTER_LAYOUT system={platform.system()} '
                           f'{json.dumps(measured, sort_keys=True)}', flush=True)
 
+    def test_metadata_report_with_queue_navigates_without_exposing_identities(self):
+        fixtures = ROOT / 'tests' / 'fixtures'
+        envelope = {
+            'schema_version': 1,
+            'references': json.loads((fixtures / 'a2-current-v1.json').read_text(encoding='utf-8')),
+            'comparison': json.loads((fixtures / 'panel-comparison-v1.json').read_text(encoding='utf-8')),
+            'inventory': demo_panel.fixture_inventory(),
+        }
+        queue = {'schema_version': 1, 'format_valid': True,
+                 'execution_authorized': False, 'review_verified': False,
+                 'counts': {'queued': 1, 'running': 0, 'succeeded': 0,
+                            'failed': 1, 'cancelled': 0, 'interrupted': 0},
+                 'jobs': [
+                     {'id': 1, 'key': 'private-queue-key', 'adapter_id': 'private-adapter',
+                      'state': 'queued', 'attempts': 1000},
+                     {'id': 2, 'key': 'private-failure-key', 'adapter_id': 'private-adapter',
+                      'state': 'failed', 'attempts': 1},
+                 ]}
+        with BrowserDirectory(prefix='biolab-queue-report-') as directory:
+            root = Path(directory)
+            snapshot = root / 'fila.json'
+            snapshot.write_text(json.dumps(queue), encoding='utf-8')
+            generated = subprocess.run(
+                [sys.executable, '-m', 'scripts.metadata_report', '--format', 'html',
+                 '--queue', str(snapshot)], input=json.dumps(envelope).encode('utf-8'),
+                cwd=ROOT, capture_output=True, timeout=15,
+            )
+            self.assertEqual(generated.returncode, 0, generated.stderr)
+            self.assertEqual(generated.stderr, b'')
+            source = generated.stdout.decode('utf-8')
+            self.assertNotIn('private-queue-key', source)
+            self.assertNotIn('private-failure-key', source)
+            self.assertNotIn('private-adapter', source)
+            page = root / 'fila.html'
+            page.write_bytes(generated.stdout)
+            dom = self.open_page(page, root / 'original', 1280)
+            self.assertNotIn('script', dom.tags)
+            self.assertEqual(dom.tables[2], [
+                ['Estado', 'Tarefas'], ['Em fila', '1'], ['Em execução (declarado)', '0'],
+                ['Concluídas (declarado)', '0'], ['Falhadas', '1'], ['Canceladas', '0'],
+                ['Interrompidas', '0'],
+            ])
+            self.assertEqual({region['id'] for region in dom.regions},
+                             {'referencias', 'comparacao', 'inventario', 'fila', 'limites'})
+            self.assertIn('Estados declarados, não observação em tempo real.', dom.text)
+            probe = root / 'prova.html'
+            probe.write_text(source.replace('</body>', LAYOUT_PROBE + '</body>'),
+                             encoding='utf-8')
+            for width in (640, 1280):
+                with self.subTest(width=width):
+                    instrumented = self.open_page(probe, root / f'profile-{width}', width)
+                    assert_navigation(self, instrumented, [
+                        'conteudo', 'referencias', 'comparacao', 'inventario', 'fila',
+                        'limites', 'conteudo',
+                    ])
+                    measured = instrumented.measurement
+                    self.assertIsNotNone(measured)
+                    self.assertLessEqual(abs(measured['viewport'] - width), 40)
+                    self.assertEqual(measured['documentWidth'], measured['viewport'])
+                    self.assertIs(measured['focused'], True)
+
+    def test_queue_comparison_browser_cells_match_json_projection(self):
+        from scripts import queue_summary
+
+        fixtures = ROOT / 'tests' / 'fixtures'
+        envelope = {
+            'schema_version': 1,
+            'references': json.loads((fixtures / 'a2-current-v1.json').read_text(encoding='utf-8')),
+            'comparison': json.loads((fixtures / 'panel-comparison-v1.json').read_text(encoding='utf-8')),
+            'inventory': demo_panel.fixture_inventory(),
+        }
+
+        def snapshot(states):
+            counts = dict.fromkeys(queue_summary.STATES, 0)
+            jobs = []
+            for i, state in enumerate(states, 1):
+                counts[state] += 1
+                jobs.append({'id': i, 'key': f'private-comparison-{i}',
+                             'adapter_id': 'private-adapter', 'state': state, 'attempts': 1})
+            return {'schema_version': 1, 'format_valid': True, 'jobs': jobs,
+                    'counts': counts, 'execution_authorized': False, 'review_verified': False}
+
+        states = queue_summary.STATES
+        # Uma entrada por par (36), incluindo estados iguais.
+        previous = snapshot([a for a in states for _ in states])
+        current = snapshot([b for _ in states for b in states])
+        current['jobs'][0]['key'] = 'private-conflict'
+        # Remover o último registo atual e acrescentar um ID distinto.
+        current['jobs'][-1]['id'] += 1
+        with BrowserDirectory(prefix='biolab-queue-comparison-') as directory:
+            root = Path(directory)
+            left, right = root / 'anterior.json', root / 'atual.json'
+            left.write_text(json.dumps(previous), encoding='utf-8')
+            right.write_text(json.dumps(current), encoding='utf-8')
+            command = [sys.executable, '-m', 'scripts.metadata_report',
+                       '--queue', str(right), '--previous-queue', str(left)]
+            payload = json.dumps(envelope).encode('utf-8')
+            outputs = {}
+            for fmt in ('json', 'html'):
+                generated = subprocess.run(command + ['--format', fmt], input=payload,
+                                           cwd=ROOT, capture_output=True, timeout=15)
+                self.assertEqual(generated.returncode, 0, generated.stderr)
+                self.assertEqual(generated.stderr, b'')
+                self.assertNotIn(b'private-', generated.stdout)
+                outputs[fmt] = generated.stdout
+            report = json.loads(outputs['json'])['queue_comparison']
+            self.assertEqual(report['matched'], 34)
+            self.assertEqual(report['identity_conflicts'], 1)
+            page = root / 'comparacao.html'
+            page.write_bytes(outputs['html'])
+            dom = self.open_page(page, root / 'original', 1280)
+            self.assertNotIn('script', dom.tags)
+            labels = ['Em fila', 'Em execução (declarado)', 'Concluídas (declarado)',
+                      'Falhadas', 'Canceladas', 'Interrompidas']
+            expected = [['Anterior / atual', *labels]]
+            expected.extend([[label, *[str(report['state_pairs'][a][b]) for b in states]]
+                             for a, label in zip(states, labels)])
+            self.assertEqual(dom.tables[3], expected)
+            expected = [['Estado', 'Só anterior', 'Só atual', 'Conflitos anteriores',
+                         'Conflitos atuais']]
+            expected.extend([[label, *[str(report[key][state]) for key in
+                                       ('only_previous', 'only_current', 'conflicts_previous',
+                                        'conflicts_current')]]
+                             for state, label in zip(states, labels)])
+            self.assertEqual(dom.tables[4], expected)
+            self.assertIn('comparacao-fila', {region['id'] for region in dom.regions})
+            probe = root / 'prova.html'
+            probe.write_text(outputs['html'].decode('utf-8').replace('</body>', LAYOUT_PROBE + '</body>'),
+                             encoding='utf-8')
+            for width in (640, 1280):
+                with self.subTest(width=width):
+                    instrumented = self.open_page(probe, root / f'profile-{width}', width)
+                    assert_navigation(self, instrumented, [
+                        'conteudo', 'referencias', 'comparacao', 'inventario', 'fila',
+                        'comparacao-fila', 'limites', 'conteudo',
+                    ])
+                    measured = instrumented.measurement
+                    self.assertIsNotNone(measured)
+                    self.assertLessEqual(abs(measured['viewport'] - width), 40)
+                    self.assertEqual(measured['documentWidth'], measured['viewport'])
+                    self.assertIs(measured['focused'], True)
+
     def test_maximum_package_extracts_and_preserves_every_browser_row(self):
         def records(prefix):
             identifiers = [f'{prefix}-{i:060d}' for i in range(256)]
@@ -484,7 +723,7 @@ class MetadataBrowserTests(unittest.TestCase):
         self.assertEqual(generated.returncode, 0, generated.stderr)
         self.assertEqual(generated.stderr, b'')
         members = ['LEIA-ME.txt', 'SHA256SUMS', 'relatorio.html', 'relatorio.json']
-        with tempfile.TemporaryDirectory(prefix='biolab-report-max-') as directory:
+        with BrowserDirectory(prefix='biolab-report-max-') as directory:
             root = Path(directory)
             assert_verified(self, root, 'metadata', generated.stdout)
             extracted = root / 'extraído'
@@ -555,7 +794,7 @@ class MetadataBrowserTests(unittest.TestCase):
         self.assertEqual(generated.returncode, 0, generated.stderr)
         self.assertEqual(generated.stderr, b'')
         self.assertNotIn(b'private-fixture-host', generated.stdout)
-        with tempfile.TemporaryDirectory(prefix='biolab-hardware-') as directory:
+        with BrowserDirectory(prefix='biolab-hardware-') as directory:
             root = Path(directory)
             page = root / 'comparação.html'
             page.write_bytes(generated.stdout)

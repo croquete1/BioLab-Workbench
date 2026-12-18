@@ -29,6 +29,10 @@ O projeto privilegia Windows e Linux, processamento local, componentes reutiliz�
 
 As funcionalidades disponíveis são entregas de software preparatórias, não provas de eficácia científica ou de capacidade de cálculo. A [checklist do roadmap](docs/ROADMAP.md) é a fonte oficial dos critérios concluídos.
 
+## Caderno local de trabalho
+
+A página [workbench/notebook.html](workbench/notebook.html), aberta diretamente num navegador a partir do checkout local, permite criar e editar planos de trabalho de software, pesquisar, alterar estados em lote, desfazer/refazer alterações e importar/exportar JSON. Sem rede, instalação ou execução científica. Consultar [instruções e limitações](docs/WORKSPACE.md). O comando local `python -m scripts.workspace_dossier` reúne o caderno exportado e relatórios A2/diagnósticos guardados num HTML autónomo e imprimível. O comando `python -m scripts.workspace_notebook` valida e funde cadernos locais em lote. O comando `python -m scripts.workspace_package build --output caderno-portatil.zip` gera um pacote portátil com exemplos fictícios, licença e hashes; não é um instalador.
+
 ## Começar a experimentar
 
 ### 1. Obter o código
@@ -47,17 +51,13 @@ Se já existir um checkout, entrar nessa pasta em vez de clonar novamente.
 
 ### 2. Experimentar a demonstração offline
 
-Windows PowerShell:
-
-```powershell
-cmd /c "python scripts\demo_package.py > biolab-demo.zip"
-```
-
-Linux:
+Windows (PowerShell/cmd.exe) ou Linux:
 
 ```sh
-python scripts/demo_package.py > biolab-demo.zip
+python -m scripts.demo_package --output biolab-demo.zip
 ```
+
+Usar um destino novo numa pasta local com suporte a hard links. Para gerar apenas o HTML, usar `python -m scripts.demo_panel --output painel.html`. Os produtores recusam destinos existentes; stdout continua disponível sem a opção, mas a redireção da shell pode truncar ficheiros.
 
 Confirmar código de saída 0 após a geração. Antes de extrair, verificar a coerência interna do pacote próprio:
 

@@ -5,10 +5,12 @@ import re
 from pathlib import Path
 
 if __package__:
-    from .cli_exit import exit_cli, report_error, write_output
+    from .cli_exit import exit_cli, report_error
+    from .workspace_output import publish
     from .local_input import read_regular_file, read_stdin
 else:
-    from cli_exit import exit_cli, report_error, write_output
+    from cli_exit import exit_cli, report_error
+    from workspace_output import publish
     from local_input import read_regular_file, read_stdin
 
 MAX_INPUT = 1_048_576
@@ -29,11 +31,13 @@ STATUS_LABELS = {
 
 
 def unique_object(pairs):
-    result = {}
-    for key, value in pairs:
-        if key in result:
-            raise ValueError('campo JSON repetido')
-        result[key] = value
+    """Construir o objeto sem aceitar chaves JSON repetidas."""
+    # O decoder fornece uma lista completa de pares. O dict conserva a
+    # ordem de inserção; qualquer duplicado reduz a cardinalidade e invalida
+    # o objeto inteiro, incluindo chaves equivalentes após escapes Unicode.
+    result = dict(pairs)
+    if len(result) != len(pairs):
+        raise ValueError('campo JSON repetido')
     return result
 
 
@@ -341,6 +345,8 @@ def main():
                         help='formato de saída (por defeito: texto)')
     parser.add_argument('--nvidia', type=Path, metavar='FICHEIRO',
                         help='resultado guardado de nvidia_inventory.py; apenas com --format text')
+    parser.add_argument('--output', type=Path, metavar='NOVO_FICHEIRO',
+                        help='publicar sem substituir ficheiros; exige hard links')
     args = parser.parse_args()
     if args.nvidia is not None and args.format != 'text':
         parser.error('--nvidia só é suportado com --format text')
@@ -348,6 +354,10 @@ def main():
         # Ambos os transportes aplicam o mesmo limite e validador.
         payload = (read_regular_file(args.input, MAX_INPUT) if args.input is not None
                    else read_stdin(MAX_INPUT))
+        # O excesso da entrada principal já é conclusivo; não consultar
+        # o ficheiro opcional nem trocar este erro por uma falha de transporte.
+        if len(payload) > MAX_INPUT:
+            raise ValueError('inventário demasiado extenso')
         nvidia_payload = (read_regular_file(args.nvidia, NVIDIA_MAX_INPUT)
                           if args.nvidia is not None else None)
         report = parse_report(payload, output_format=args.format,
@@ -356,7 +366,7 @@ def main():
         return report_error('Inventário inválido ou incoerente.', 2)
     except OSError:
         return report_error('Falha de leitura.', 1)
-    return write_output(report.encode('utf-8'))
+    return publish(report.encode('utf-8'), args.output)
 
 
 if __name__ == '__main__':

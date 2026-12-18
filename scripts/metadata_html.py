@@ -1,6 +1,11 @@
 """Apresentação estática do relatório A2 já validado, sem execução."""
 from html import escape
 
+if __package__:
+    from .adapter_resources import render_text as render_resources
+else:
+    from adapter_resources import render_text as render_resources
+
 LABELS = {'added': 'Adicionada', 'removed': 'Removida',
           'changed': 'Alterada', 'unchanged': 'Inalterada'}
 
@@ -17,18 +22,23 @@ REQUIREMENT_LABELS = (('cpu_threads', 'Threads de CPU', 'threads'),
                       ('disk_mib', 'Disco temporário', 'MiB'), ('timeout_s', 'Prazo', 's'))
 
 
-def adapter_section(adapter):
+def adapter_section(adapter, *, compared=False):
     """Secção opcional; apresenta requisitos declarados sem os comparar com o inventário."""
     requirements = ''.join(
         '<tr><th scope="row">' + label + '</th><td>' + str(adapter['requirements'][key]) +
         ' ' + unit + '</td></tr>'
         for key, label, unit in REQUIREMENT_LABELS
     )
+    notice = ('<strong>Requisitos declarados, não confrontados.</strong>\n'
+              'O relatório não compara estes valores com o inventário, não seleciona backend,\n'
+              'não reserva recursos e não autoriza execução. O artefacto não foi verificado.'
+              if not compared else
+              '<strong>Requisitos declarados, comparados apenas aritmeticamente.</strong>\n'
+              'Consultar a secção de comparação de recursos. Não seleciona backend,\n'
+              'não reserva recursos e não autoriza execução. O artefacto não foi verificado.')
     return f"""<section id="adaptador" aria-labelledby="titulo-adaptador" tabindex="-1">
 <h2 id="titulo-adaptador">Adaptador declarado</h2>
-<p class="notice"><strong>Requisitos declarados, não confrontados.</strong>
-O relatório não compara estes valores com o inventário, não seleciona backend,
-não reserva recursos e não autoriza execução. O artefacto não foi verificado.</p>
+<p class="notice">{notice}</p>
 <p>Identificador <code>{escape(adapter['adapter_id'])}</code>, versão
 <code>{escape(adapter['adapter_version'])}</code>, backend {BACKEND_LABELS[adapter['backend']]},
 rede declarada: nenhuma.</p>
@@ -36,6 +46,123 @@ rede declarada: nenhuma.</p>
 <thead><tr><th scope="col">Recurso</th><th scope="col">Valor declarado</th></tr></thead>
 <tbody>{requirements}</tbody></table>
 <p>SHA-256 declarado do artefacto: {digest(adapter['artifact_sha256'])}</p>
+</section>
+"""
+
+
+QUEUE_LABELS = (('queued', 'Em fila'), ('running', 'Em execução (declarado)'),
+                ('succeeded', 'Concluídas (declarado)'), ('failed', 'Falhadas'),
+                ('cancelled', 'Canceladas'), ('interrupted', 'Interrompidas'))
+
+
+def queue_section(summary):
+    rows = ''.join(
+        '<tr><th scope="row">' + label + '</th><td>' + str(summary['counts'][state]) +
+        '</td></tr>' for state, label in QUEUE_LABELS
+    )
+    head = summary['fifo_head_exhausted']
+    fifo = ('Sem tarefas em fila.' if head is None else
+            'A primeira tarefa em fila tem as tentativas esgotadas.' if head else
+            'A primeira tarefa em fila não tem as tentativas esgotadas.')
+    return f"""<section id="fila" aria-labelledby="titulo-fila" tabindex="-1">
+<h2 id="titulo-fila">Fila persistente — descrição guardada</h2>
+<p class="notice"><strong>Estados declarados, não observação em tempo real.</strong>
+Não confirma processos vivos, conclusão real, causa de falhas, reservas ou autorização.</p>
+<p>Tarefas: {summary['job_count']} · Tentativas registadas: {summary['total_attempts']}.</p>
+<table><caption>Contagem de tarefas por estado declarado</caption>
+<thead><tr><th scope="col">Estado</th><th scope="col">Tarefas</th></tr></thead>
+<tbody>{rows}</tbody></table>
+<p>Em fila com tentativas esgotadas: {summary['exhausted_queued']} ·
+Interrompidas com tentativas esgotadas: {summary['exhausted_interrupted']}.</p>
+<p>{fifo} Esta observação não decide admissão, recuperação nem execução.</p>
+<p>Identificadores, chaves e adaptadores das tarefas não são republicados.</p>
+</section>
+"""
+
+
+def queue_comparison_section(comparison):
+    # Apenas rótulos fixos e inteiros validados; nenhum identificador de tarefa.
+    rows = ''.join(
+        '<tr><th scope="row">' + label + '</th>' +
+        ''.join('<td>' + str(comparison['state_pairs'][state][target]) + '</td>'
+                for target, _ in QUEUE_LABELS) + '</tr>'
+        for state, label in QUEUE_LABELS
+    )
+    columns = ''.join('<th scope="col">' + label + '</th>' for _, label in QUEUE_LABELS)
+    scope_rows = ''.join(
+        '<tr><th scope="row">' + label + '</th>' +
+        ''.join('<td>' + str(comparison[key][state]) + '</td>' for key in
+                ('only_previous', 'only_current', 'conflicts_previous', 'conflicts_current')) +
+        '</tr>' for state, label in QUEUE_LABELS
+    )
+    return f"""<section id="comparacao-fila" aria-labelledby="titulo-comparacao-fila" tabindex="-1">
+<h2 id="titulo-comparacao-fila">Comparação de descrições da fila</h2>
+<p class="notice"><strong>Correspondência declarada, não histórico de execução.</strong>
+A identidade da fila e a ordem temporal não são verificadas. Estados distintos não provam uma transição válida.</p>
+<p>Registos anteriores: {comparison['previous']['job_count']} ·
+Atuais: {comparison['current']['job_count']} · Correspondentes: {comparison['matched']}.</p>
+<p>IDs coincidentes com chave ou adaptador diferente: {comparison['identity_conflicts']}.</p>
+<p>Correspondentes com estado diferente: {comparison['state_changed']} ·
+Mesmo estado: {comparison['state_unchanged']}.</p>
+<p>Tentativas: aumentaram em {comparison['attempts_increased']}, diminuíram em
+{comparison['attempts_decreased']} e mantiveram-se em {comparison['attempts_unchanged']} registos correspondentes.</p>
+<p>Em ecrãs estreitos, deslocar as tabelas horizontalmente.</p>
+<div class="table-scroll" role="region" aria-label="Estados anteriores e atuais da fila" tabindex="0">
+<table><caption>Pares de estados declarados — linhas anteriores, colunas atuais</caption>
+<thead><tr><th scope="col">Anterior / atual</th>{columns}</tr></thead>
+<tbody>{rows}</tbody></table></div>
+<div class="table-scroll" role="region" aria-label="Registos exclusivos e conflitos de identidade" tabindex="0">
+<table><caption>Registos sem correspondência exata por estado</caption>
+<thead><tr><th scope="col">Estado</th><th scope="col">Só anterior</th>
+<th scope="col">Só atual</th><th scope="col">Conflitos anteriores</th>
+<th scope="col">Conflitos atuais</th></tr></thead><tbody>{scope_rows}</tbody></table></div>
+<p>Não são republicados IDs, chaves ou adaptadores. Não decide recuperação ou admissão.</p>
+</section>
+"""
+
+
+def exchange_section(summary):
+    labels = (('pair_count', 'Pares'), ('ok', 'Respostas ok'),
+              ('rejected', 'Respostas rejected'),
+              ('request_payload_bytes', 'Bytes de payload dos pedidos'),
+              ('response_payload_bytes', 'Bytes de payload das respostas'))
+    rows = ''.join(
+        '<tr><th scope="row">' + label + '</th><td>' + str(summary[key]) + '</td></tr>'
+        for key, label in labels
+    )
+    return f"""<section id="mensagens" aria-labelledby="titulo-mensagens" tabindex="-1">
+<h2 id="titulo-mensagens">Mensagens sintéticas — agregado guardado</h2>
+<p class="notice"><strong>Contagens declaradas, origem não verificada.</strong>
+Não comprova transporte, execução, identidade de adaptador, artefactos ou revisão.</p>
+<table><caption>Diagnóstico agregado de mensagens</caption>
+<thead><tr><th scope="col">Indicador</th><th scope="col">Valor declarado</th></tr></thead>
+<tbody>{rows}</tbody></table>
+<p>Uma resposta rejected não é uma falha de processo comprovada.
+Não relaciona mensagens com a fila, inventário, manifesto ou descritor.</p>
+</section>
+"""
+
+
+def nvidia_section(summary):
+    labels = {'observed': 'observado', 'partial': 'parcial', 'unavailable': 'indisponível',
+              'unsupported': 'não suportado', 'invalid': 'inválido'}
+    def display(value):
+        return 'desconhecido' if value is None else str(value)
+    rows = ''.join(
+        '<tr><th scope="row">' + str(row['vram_total_bytes']) +
+        ' bytes</th><td>' + str(row['records']) + '</td></tr>'
+        for row in summary['vram_distribution'])
+    distribution = ('<table><caption>Distribuição da VRAM total reportada</caption>'
+                    '<thead><tr><th scope="col">VRAM por registo</th>'
+                    '<th scope="col">Registos</th></tr></thead><tbody>' + rows +
+                    '</tbody></table>' if rows else '<p>Sem valores de VRAM observados.</p>')
+    return f"""<section id="nvidia" aria-labelledby="titulo-nvidia" tabindex="-1">
+<h2 id="titulo-nvidia">Diagnóstico NVIDIA declarado</h2>
+<p>Estado: {labels[summary['status']]} · Registos recebidos: {display(summary['received_records'])}.</p>
+<p>VRAM conhecida: {display(summary['vram_known_records'])} · Driver conhecido: {display(summary['driver_known_records'])}.</p>
+{distribution}
+<p>Consulta guardada de nvidia-smi, independente do inventário gráfico. Sem associação de dispositivos,
+soma de VRAM, memória utilizável, seleção de backend ou capacidade de cálculo verificada.</p>
 </section>
 """
 
@@ -60,9 +187,40 @@ def render_report(report):
     # Sem descritor, o HTML mantém exatamente os bytes anteriores.
     adapter = report.get('adapter')
     adapter_nav = '<li><a href="#adaptador">Adaptador</a></li>' if adapter is not None else ''
-    adapter_html = adapter_section(adapter) if adapter is not None else ''
+    resources = report.get('resource_comparison')
+    adapter_html = (adapter_section(adapter, compared=resources is not None)
+                    if adapter is not None else '')
+    resource_nav = '<li><a href="#recursos">Recursos</a></li>' if resources is not None else ''
+    resource_html = ('<section id="recursos" aria-labelledby="titulo-recursos" tabindex="-1">'
+                     '<h2 id="titulo-recursos">Comparação quantitativa de recursos</h2><pre>'
+                     + escape(render_resources(resources)) + '</pre></section>\n'
+                     if resources is not None else '')
     adapter_limit = ('<li>Descritor de adaptador v1: requisitos declarados, não verificados '
                      'nem comparados com o inventário.</li>\n' if adapter is not None else '')
+    if resources is not None:
+        adapter_limit = ('<li>Comparação aritmética de requisitos e inventário; '
+                         'sem compatibilidade, identidade, reserva ou autorização verificadas.</li>\n')
+    queue = report.get('queue_summary')
+    queue_nav = '<li><a href="#fila">Fila</a></li>' if queue is not None else ''
+    queue_html = queue_section(queue) if queue is not None else ''
+    queue_limit = ('<li>Fila: descrição guardada sem identidade ou estado atual verificados; '
+                   'não comprova relação com o manifesto ou o inventário.</li>\n'
+                   if queue is not None else '')
+    queue_comparison = report.get('queue_comparison')
+    queue_comparison_nav = ('<li><a href="#comparacao-fila">Comparação da fila</a></li>'
+                            if queue_comparison is not None else '')
+    queue_comparison_html = (queue_comparison_section(queue_comparison)
+                             if queue_comparison is not None else '')
+    exchange = report.get('exchange_summary')
+    exchange_nav = '<li><a href="#mensagens">Mensagens</a></li>' if exchange is not None else ''
+    exchange_html = exchange_section(exchange) if exchange is not None else ''
+    exchange_limit = ('<li>Mensagens: agregado guardado, sem autenticação da origem '
+                      'ou revalidação dos frames.</li>\n' if exchange is not None else '')
+    nvidia = report.get('nvidia_summary')
+    nvidia_nav = '<li><a href="#nvidia">NVIDIA</a></li>' if nvidia is not None else ''
+    nvidia_html = nvidia_section(nvidia) if nvidia is not None else ''
+    nvidia_limit = ('<li>NVIDIA: distribuição de VRAM reportada, sem identidade ou capacidade verificadas.</li>\n'
+                    if nvidia is not None else '')
     # Uma tabela de comparação conserva a relação anterior/atual mesmo com
     # 512 identidades; a região scrollável tem nome e recebe foco por teclado.
     return f"""<!doctype html>
@@ -101,7 +259,7 @@ Nenhuma tarefa foi executada por este relatório. Não constitui prova científi
 validação clínica, revisão ou avaliação de capacidade de cálculo.</p>
 <nav aria-label="Secções do relatório"><ul>
 <li><a href="#referencias">Referências</a></li><li><a href="#comparacao">Comparação</a></li>
-<li><a href="#inventario">Inventário</a></li>{adapter_nav}<li><a href="#limites">Limitações</a></li>
+<li><a href="#inventario">Inventário</a></li>{nvidia_nav}{adapter_nav}{resource_nav}{queue_nav}{queue_comparison_nav}{exchange_nav}<li><a href="#limites">Limitações</a></li>
 </ul></nav>
 </header>
 <main id="conteudo" tabindex="-1">
@@ -129,11 +287,11 @@ Alteradas: {comparison['changed']} · Inalteradas: {comparison['unchanged']}.</p
 <p>O relatório não recolhe novas observações nem confirma capacidade de cálculo.</p>
 <pre>{inventory}</pre>
 </section>
-{adapter_html}<section id="limites" aria-labelledby="titulo-limites" tabindex="-1">
+{nvidia_html}{adapter_html}{resource_html}{queue_html}{queue_comparison_html}{exchange_html}<section id="limites" aria-labelledby="titulo-limites" tabindex="-1">
 <h2 id="titulo-limites">Limitações e proveniência</h2>
 <ul><li>Origem: envelope fornecido pelo operador; não certifica autenticidade.</li>
 <li>Formato de referências v1, comparação v1 e inventário v6.</li>
-{adapter_limit}<li>Conteúdo não verificado; revisão não verificada; capacidade de cálculo não verificada.</li>
+{nvidia_limit}{adapter_limit}{queue_limit}{exchange_limit}<li>Conteúdo não verificado; revisão não verificada; capacidade de cálculo não verificada.</li>
 <li>Não apresenta resultados científicos, não autoriza operações nem determina quotas.</li>
 <li>Usar apenas metadados fictícios ou próprios autorizados, sem dados biológicos ou clínicos.</li></ul>
 </section>

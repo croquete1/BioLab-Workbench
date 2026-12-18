@@ -13,6 +13,7 @@ else:
 MAX_CPUS = 4096
 MAX_CPU_ID = 65535
 MAX_LIST_LENGTH = 65536
+CPU_ITEM = re.compile(r'([0-9]{1,5})(?:-([0-9]{1,5}))?')
 
 
 def parse_cpu_list(text):
@@ -20,18 +21,31 @@ def parse_cpu_list(text):
     if len(text) > MAX_LIST_LENGTH:
         raise ValueError('lista de CPUs demasiado extensa')
     result = set()
-    for item in scalar_token(text).split(','):
-        match = re.fullmatch(r'([0-9]{1,5})(?:-([0-9]{1,5}))?', item)
+    items = scalar_token(text).split(',')
+    single = len(items) == 1
+    for item in items:
+        match = CPU_ITEM.fullmatch(item)
         if not match:
             raise ValueError('lista de CPUs inválida')
         start = int(match[1])
         end = int(match[2]) if match[2] is not None else start
         if start > end or end > MAX_CPU_ID or len(result) + end - start + 1 > MAX_CPUS:
             raise ValueError('intervalo de CPUs fora dos limites')
+        # Um intervalo isolado não precisa de conjuntos mutáveis intermédios.
+        if single:
+            return frozenset(range(start, end + 1))
+        # Nas listas dispersas, evitar criar um set por identidade isolada.
+        if start == end:
+            if start in result:
+                raise ValueError('CPU duplicada')
+            result.add(start)
+            continue
         group = set(range(start, end + 1))
         if result & group:
             raise ValueError('CPU duplicada')
         result.update(group)
+    # Libertar tokens antes da cópia final, como no percurso anterior.
+    del items
     return frozenset(result)
 
 

@@ -1,25 +1,23 @@
-"""Confere a integridade declarada dos ZIPs locais A1/A2, sem os extrair."""
+"""Confere a integridade declarada dos ZIPs locais A1/A2/caderno, sem os extrair."""
 import argparse
 from hashlib import sha256
 from io import BytesIO
 from pathlib import Path
 import struct
 from zipfile import BadZipFile, ZIP_STORED, ZipFile
+from zlib import crc32
 
 if __package__:
     from .cli_exit import exit_cli, report_error, write_output
     from .local_input import read_regular_file
+    from .package_format import CREATE_SYSTEM, EXTERNAL_ATTR, MAX_PACKAGE_BYTES, MEMBERS
 else:
     from cli_exit import exit_cli, report_error, write_output
     from local_input import read_regular_file
+    from package_format import CREATE_SYSTEM, EXTERNAL_ATTR, MAX_PACKAGE_BYTES, MEMBERS
 
 
-MAX_PACKAGE_BYTES = 1_048_576
-# Os dois produtores escrevem cada membro como ficheiro regular Unix 0644
-# (create_system 3). Outro tipo (p. ex. ligação simbólica 0o120777) seria
-# reproduzido por extratores comuns e não pertence ao formato.
-EXTERNAL_ATTR = 0o100644 << 16
-CREATE_SYSTEM = 3
+# Os atributos fixos e o limite são partilhados com os produtores.
 # Valores fixos emitidos por ambos os produtores: versão 2.0 (20) para criar
 # e extrair, e data/hora DOS de 1980-01-01 00:00 (data 33, hora 0).
 ZIP_VERSION = 20
@@ -27,10 +25,6 @@ DOS_TIME = 0
 DOS_DATE = 33
 CENTRAL_HEADER = struct.Struct('<4s4B4H3I5H2I')
 END_RECORD = struct.Struct('<4s4H2IH')
-MEMBERS = {
-    'demo': ('LEIA-ME.txt', 'LICENSE.txt', 'SHA256SUMS', 'painel.html'),
-    'metadata': ('LEIA-ME.txt', 'SHA256SUMS', 'relatorio.html', 'relatorio.json'),
-}
 
 
 def verify_local_headers(payload, infos, directory_start):
@@ -38,6 +32,7 @@ def verify_local_headers(payload, infos, directory_start):
     # Os produtores escrevem membros contíguos, sem descritores de dados, ZIP64
     # ou campos extra locais. Os limites de 1 MiB dispensam essas extensões.
     offset = 0
+    ranges = {}
     for info in infos:
         if info.header_offset != offset or offset + 30 > directory_start:
             raise ValueError('Posição de membro incoerente.')
@@ -58,8 +53,10 @@ def verify_local_headers(payload, infos, directory_start):
         offset = data_start + compressed
         if offset > directory_start or payload[name_start:data_start] != name:
             raise ValueError('Nome ou limite físico de membro incoerente.')
+        ranges[info.filename] = (data_start, offset)
     if offset != directory_start:
         raise ValueError('Limite dos membros incoerente.')
+    return ranges
 
 
 def verify_central_directory(payload, infos, directory_start):
@@ -110,12 +107,47 @@ def verify_central_directory(payload, infos, directory_start):
         raise ValueError('Limite do índice central incoerente.')
 
 
-def verify_package(payload, kind):
-    """Verificar somente os membros esperados e os hashes declarados no próprio ZIP."""
+def preflight_index(payload, names):
+    """Limitar o índice aos membros fixos antes de ZipFile materializar entradas."""
+    end_start = len(payload) - END_RECORD.size
+    expected_size = sum(CENTRAL_HEADER.size + len(name) for name in names)
+    if end_start < expected_size:
+        raise ValueError('Índice central ou registo final truncado.')
+    (signature, disk, directory_disk, disk_entries, total_entries,
+     directory_size, directory_offset, comment_length) = END_RECORD.unpack_from(
+        payload, end_start)
+    if (signature != b'PK\x05\x06' or disk != 0 or directory_disk != 0
+            or disk_entries != len(names) or total_entries != len(names)
+            or directory_size != expected_size
+            or directory_offset + directory_size != end_start or comment_length != 0):
+        raise ValueError('Dimensões do índice central incoerentes.')
+    offset = directory_offset
+    for name in names:
+        encoded = name.encode('ascii')
+        header = CENTRAL_HEADER.unpack_from(payload, offset)
+        name_length, extra_length, comment_length = header[12:15]
+        start = offset + CENTRAL_HEADER.size
+        # A contagem EOCD é declarativa: conferir os registos reais, sem
+        # permitir campos variáveis que façam o leitor percorrer outro índice.
+        if (header[0] != b'PK\x01\x02' or name_length != len(encoded)
+                or extra_length != 0 or comment_length != 0
+                or payload[start:start + len(encoded)] != encoded):
+            raise ValueError('Sequência de membros do índice incoerente.')
+        offset = start + len(encoded)
+    if offset != end_start:
+        raise ValueError('Extensão real do índice incoerente.')
+    return directory_offset
+
+
+def _verified_ranges(payload, kind):
+    """Devolver os limites físicos apenas após todos os controlos de integridade."""
     if len(payload) > MAX_PACKAGE_BYTES or kind not in MEMBERS:
         raise ValueError('Pacote demasiado extenso ou formato não suportado.')
     try:
+        directory_start = preflight_index(payload, MEMBERS[kind])
         with ZipFile(BytesIO(payload)) as archive:
+            if archive.start_dir != directory_start:
+                raise ValueError('Posição do índice divergente do preflight.')
             infos = archive.infolist()
             # A ordem e os nomes são fixos nos produtores. A comparação integral
             # rejeita duplicados, diretórios e membros que não pertencem ao formato.
@@ -130,30 +162,81 @@ def verify_package(payload, kind):
 
             # start_dir é o limite do índice central identificado pelo leitor ZIP.
             # Não confiar apenas nesse índice: validar os cabeçalhos locais.
-            verify_local_headers(payload, infos, archive.start_dir)
+            ranges = verify_local_headers(payload, infos, archive.start_dir)
             verify_central_directory(payload, infos, archive.start_dir)
 
-            # Sem extração ou interpretação dos conteúdos. ZipFile verifica o CRC
-            # durante a leitura; o manifesto deve corresponder exatamente aos bytes.
-            contents = {info.filename: archive.read(info) for info in infos}
-            if any(len(contents[info.filename]) != info.file_size for info in infos):
-                raise ValueError('Tamanho de membro incoerente.')
-            expected = ''.join(
-                f'{sha256(data).hexdigest()}  {name}\n'
-                for name, data in contents.items() if name != 'SHA256SUMS'
-            ).encode('ascii')
-            if contents['SHA256SUMS'] != expected:
+            # Só depois de confirmar TODAS as estruturas físicas: como o
+            # formato é ZIP_STORED, as fatias contêm exatamente os dados.
+            # Não abrir/descomprimir membros nem copiar os seus conteúdos.
+            manifest = archive.getinfo('SHA256SUMS')
+            names = [info.filename for info in infos if info.filename != 'SHA256SUMS']
+            expected_size = sum(64 + 2 + len(name) + 1 for name in names)
+            if manifest.file_size != expected_size:
                 raise ValueError('Checksums incoerentes.')
+            view = memoryview(payload)
+            digests = []
+            for info in infos:
+                start, end = ranges[info.filename]
+                member = view[start:end]
+                if len(member) != info.file_size or crc32(member) != info.CRC:
+                    raise ValueError('CRC ou tamanho de membro incoerente.')
+                if info.filename != 'SHA256SUMS':
+                    digests.append(f'{sha256(member).hexdigest()}  {info.filename}\n')
+            expected = ''.join(digests).encode('ascii')
+            start, end = ranges['SHA256SUMS']
+            if view[start:end] != expected:
+                raise ValueError('Checksums incoerentes.')
+            return ranges
     except (BadZipFile, ValueError, RuntimeError, NotImplementedError, EOFError,
             OSError, struct.error) as error:
         # Não publicar nomes ou dados arbitrários provenientes do pacote.
         raise ValueError('Pacote inválido ou incoerente.') from error
 
 
+def verify_package(payload, kind):
+    """Verificar somente os membros esperados e os hashes declarados no próprio ZIP."""
+    _verified_ranges(payload, kind)
+
+
+class _VerifiedMembers:
+    """Acesso aos membros do mesmo pacote imutável já conferido."""
+    __slots__ = ('_payload', '_ranges')
+
+    def __init__(self, payload, kind):
+        if type(payload) is not bytes:
+            raise ValueError('É necessário um pacote imutável.')
+        self._ranges = _verified_ranges(payload, kind)
+        self._payload = payload
+
+    def read(self, name):
+        start, end = self._ranges[name]
+        return self._payload[start:end]
+
+    def equals(self, name, expected):
+        # startswith com limites e comprimento exato compara bytes
+        # diretamente, sem copiar o membro nem iterar uma memoryview.
+        start, end = self._ranges[name]
+        return len(expected) == end - start and self._payload.startswith(expected, start, end)
+
+    def views(self):
+        view = memoryview(self._payload)
+        return {name: view[start:end] for name, (start, end) in self._ranges.items()}
+
+
+def verified_members(payload, kind):
+    """Emprestar vistas de leitura após conferência integral."""
+    return _VerifiedMembers(payload, kind).views()
+
+
+def verified_package(payload, kind):
+    """Permitir leitura e comparação exata sem uma segunda abertura ZIP."""
+    return _VerifiedMembers(payload, kind)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('kind', choices=tuple(MEMBERS),
-                        help='demo (A1) ou metadata (A2)')
+                        help='demo (A1), metadata (A2) ou workspace (caderno portátil)')
     parser.add_argument('package', type=Path, metavar='FICHEIRO')
     args = parser.parse_args()
     try:

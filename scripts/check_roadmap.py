@@ -29,7 +29,7 @@ def markdown_lines(text):
     return text.replace('\r\n', '\n').replace('\r', '\n').split('\n')
 
 
-def validate(text, verify_evidence=None):
+def validate(text, verify_evidence=None, *, require_summary=False):
     lines = markdown_lines(text)
     # A checklist é uma estrutura Markdown restrita, não um documento arbitrário.
     # HTML bruto pode transformar linhas da checklist em texto literal (por exemplo, pre).
@@ -68,6 +68,26 @@ def validate(text, verify_evidence=None):
                     for i in range(1, 9 if phase == 'F13' else 4)]
     if phases != expected_phases or [item[1] for item in criteria] != expected_ids:
         raise ValueError('Fases ou critérios em falta, duplicados ou fora de ordem.')
+    closed = sum(state == 'x' for state, _ in criteria)
+    closed_phases = [
+        phase for phase in expected_phases
+        if all(state == 'x' for state, identifier in criteria
+               if identifier.startswith(phase + '.'))
+    ]
+    # A CLI exige um resumo editorial único, antes da primeira fase.
+    # A API estrutural mantém suporte a fixtures sem cabeçalho, mas
+    # nunca aceita um resumo presente que contradiga a checklist.
+    summaries = [(index, line) for index, line in enumerate(lines)
+                 if re.match(r'^[ \t]*Estado desta checklist\b', line)]
+    if require_summary or summaries:
+        names = ', '.join(closed_phases) or 'nenhuma'
+        expected = (f'Estado desta checklist: **{closed}/{len(criteria)} critérios encerrados; '
+                    f'{len(closed_phases)}/{len(expected_phases)} fases encerradas ({names})**.')
+        first_phase = next(index for index, line in enumerate(lines)
+                           if PHASE.fullmatch(line))
+        if (len(summaries) != 1 or summaries[0][0] >= first_phase
+                or summaries[0][1] != expected):
+            raise ValueError('Resumo de progresso divergente da checklist ou fora do cabeçalho.')
     # Só consultar evidências depois de validar a estrutura e todas as referências.
     # Um documento rejeitado pela sua sintaxe não precisa de consultas ao Git.
     if evidence_shas:
@@ -75,21 +95,26 @@ def validate(text, verify_evidence=None):
             raise ValueError('Verificação da evidência indisponível.')
         for sha in evidence_shas:
             verify_evidence(sha)
-    return sum(state == 'x' for state, _ in criteria), len(criteria)
+    return closed, len(criteria)
 
 
 def git_evidence_verifier(root, main_ref='refs/remotes/origin/main'):
     # Não herdar variáveis que possam trocar o repositório, objetos, refs ou grafo.
-    # A configuração e os ficheiros do checkout continuam a exigir confiança local.
+    # GIT_NO_LAZY_FETCH só é reconhecida por Git >= 2.45. Impedir também
+    # todos os transportes, inclusive em clones promisor com Git mais antigo.
+    # Não consultar credenciais nem iniciar prompts. A configuração e os
+    # ficheiros do checkout continuam a exigir confiança local.
     env = {key: value for key, value in os.environ.items()
-           if not key.upper().startswith('GIT_')}
+           if not key.upper().startswith('GIT_')
+           and key.upper() not in ('SSH_ASKPASS', 'SSH_ASKPASS_REQUIRE')}
     env.update(GIT_GRAFT_FILE=os.devnull, GIT_NO_LAZY_FETCH='1',
-               GIT_TERMINAL_PROMPT='0')
+               GIT_ALLOW_PROTOCOL='', GIT_TERMINAL_PROMPT='0', GIT_ASKPASS='')
 
     def git(*args):
         try:
             return subprocess.run(
-                ['git', '--no-replace-objects', '-C', str(root), *args],
+                ['git', '--no-replace-objects', '-c', 'protocol.allow=never',
+                 '-c', 'credential.helper=', '-c', 'core.askPass=', '-C', str(root), *args],
                 capture_output=True, text=True, encoding='utf-8', timeout=15,
                 check=False, env=env,
             )
@@ -106,16 +131,21 @@ def git_evidence_verifier(root, main_ref='refs/remotes/origin/main'):
     if tip.returncode or not re.fullmatch(r'[0-9a-f]{40}', tip.stdout.strip()):
         raise ValueError('Referência da main indisponível ou inválida.')
     main_sha = tip.stdout.strip()
+    verified = set()
 
     def verify(sha):
         if not re.fullmatch(r'[0-9a-f]{40}', sha):
             raise ValueError('SHA de evidência inválido.')
+        # Apenas êxitos nesta instância e com o mesmo tip fixado.
+        if sha in verified:
+            return
         kind = git('cat-file', '-t', sha)
         if kind.returncode or kind.stdout.strip() != 'commit':
             raise ValueError('Evidência não corresponde a um commit existente.')
         ancestry = git('merge-base', '--is-ancestor', sha, main_sha)
         if ancestry.returncode:
             raise ValueError('Não foi possível comprovar a evidência na main.')
+        verified.add(sha)
 
     return verify
 
@@ -130,6 +160,7 @@ if __name__ == '__main__':
     closed, total = validate(
         roadmap.read_text(encoding='utf-8'),
         git_evidence_verifier(root, args.main_ref),
+        require_summary=True,
     )
     print(f'Estrutura válida: {closed}/{total} critérios assinalados. '
           'Ancestralidade verificada; mérito da evidência requer revisão.')

@@ -94,15 +94,19 @@ def linux_display_devices(root):
     seen_addresses = set()
     incomplete = False
     try:
-        # scandir permite limitar a enumeração antes de materializar e ordenar nomes.
+        # Concluir e limitar a enumeração antes de ler atributos. No sysfs,
+        # todos os caminhos partilham a raiz: ordenar strings preserva a
+        # ordem POSIX sem manter um objeto Path por entrada.
         with os.scandir(root) as iterator:
-            entries = [Path(entry.path) for entry in islice(iterator, MAX_PCI_ENTRIES + 1)]
+            entries = [entry.path for entry in islice(iterator, MAX_PCI_ENTRIES + 1)]
         if len(entries) > MAX_PCI_ENTRIES:
             return {'status': 'invalid', 'devices': []}
-        entries.sort()
+        # Preservar a ordenação Path nas fixtures Windows (case-insensitive).
+        entries.sort(key=Path if os.name == 'nt' else None)
     except OSError:
         return {'status': 'unavailable', 'devices': []}
-    for entry in entries:
+    for path in entries:
+        entry = Path(path)
         try:
             kind = scalar_token(read_bounded_ascii(entry / 'class', MAX_PCI_ATTRIBUTE_TEXT))
             if not re.fullmatch(r'0x[0-9a-fA-F]{6}', kind):
@@ -141,7 +145,8 @@ def linux_display_devices(root):
 
 
 def positive_count(value):
-    return value if type(value) is int and value > 0 else None
+    # O resumo v1 aceita apenas contagens positivas representáveis em uint64.
+    return value if type(value) is int and 0 < value <= MAX_BYTES else None
 
 
 def cpu_count_override_possible():

@@ -8,6 +8,7 @@ sintetizados — não equivalem a teclado físico, leitor de ecrã nem tecnologi
 assistiva, e não certificam acessibilidade.
 """
 import base64
+import errno
 import hashlib
 import json
 import os
@@ -23,15 +24,20 @@ import unittest
 from unittest import mock
 from urllib.parse import urlsplit
 
-from scripts import demo_panel
+from scripts import demo_panel, hardware_compare, hardware_summary, nvidia_telemetry, report_audit_view
 from tests.e2e_demo_browser import browser_path
+from tests.browser_support import BrowserDirectory, CLEANUP_S
 
 ROOT = Path(__file__).resolve().parents[1]
 FIXTURES = ROOT / 'tests' / 'fixtures'
 WS_GUID = '258EAFA5-E914-47DA-95CA-C5AB0DC85B11'
 # Limites explícitos: nenhuma espera do teste é ilimitada.
 STARTUP_S = 20
+# Apenas aquisição inicial do marcador, não navegação nem testes.
+PORT_STARTUP_S = (20, 40)
+DISCOVERY_PROBE_S = 5
 CALL_S = 15
+CLOSE_S = 5
 MAX_FRAME = 8 * 1024 * 1024
 MAX_MESSAGE = 16 * 1024 * 1024
 
@@ -105,11 +111,23 @@ class DevToolsError(RuntimeError):
     pass
 
 
+class DevToolsDeadlineError(DevToolsError):
+    """Prazo de transporte esgotado, distinto de erro de protocolo."""
+
+
+class StartupTargetTimeout(DevToolsError):
+    """Processo vivo, mas sem alvo HTTP pronto no prazo de arranque."""
+
+
+class StartupPortTimeout(DevToolsError):
+    """Browser ainda vivo, mas sem marcador válido dentro do prazo."""
+
+
 def remaining(deadline, clock):
     """Tempo que falta até ao prazo absoluto; erro se já passou."""
     left = deadline - clock()
     if left <= 0:
-        raise DevToolsError('prazo absoluto esgotado')
+        raise DevToolsDeadlineError('prazo absoluto esgotado')
     return left
 
 
@@ -119,7 +137,7 @@ def recv_before(sock, deadline, clock, size=65536):
     try:
         chunk = sock.recv(size)
     except socket.timeout:
-        raise DevToolsError('prazo absoluto esgotado durante a leitura') from None
+        raise DevToolsDeadlineError('prazo absoluto esgotado durante a leitura') from None
     remaining(deadline, clock)
     return chunk
 
@@ -130,7 +148,7 @@ def send_before(sock, data, deadline, clock):
     try:
         sock.sendall(data)
     except socket.timeout:
-        raise DevToolsError('prazo absoluto esgotado durante o envio') from None
+        raise DevToolsDeadlineError('prazo absoluto esgotado durante o envio') from None
     remaining(deadline, clock)
 
 
@@ -343,46 +361,106 @@ class Browser:
     """Browser headless com perfil temporário e porta de depuração efémera."""
 
     def __init__(self, directory):
-        self.profile = Path(directory) / 'perfil'
-        self.page = None
-        self.process = subprocess.Popen(
-            [browser_path(), '--headless', '--disable-gpu', '--no-first-run',
-             '--no-default-browser-check', '--disable-extensions',
-             '--remote-debugging-address=127.0.0.1', '--remote-debugging-port=0',
-             f'--user-data-dir={self.profile}', 'about:blank'],
-            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-        )
-        try:
-            self.port = self._port()
-            self.page = DevTools(self._page_target())
-        except BaseException:
-            self.close()
-            raise
+        executable = browser_path()
+        for attempt, timeout in enumerate(PORT_STARTUP_S, 1):
+            # Nunca reutilizar o perfil de um processo cujo arranque falhou.
+            self.profile = Path(tempfile.mkdtemp(prefix='perfil-', dir=directory))
+            self.page = None
+            self.process = subprocess.Popen(
+                [executable, '--headless', '--disable-gpu', '--no-first-run',
+                 '--no-default-browser-check', '--disable-extensions',
+                 '--remote-debugging-address=127.0.0.1', '--remote-debugging-port=0',
+                 f'--user-data-dir={self.profile}', 'about:blank'],
+                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+            )
+            try:
+                self.port = self._port(timeout)
+                self.page = DevTools(self._page_target(timeout))
+            except (StartupPortTimeout, StartupTargetTimeout) as error:
+                self.close()
+                # Recuperar apenas prontidão anterior ao handshake/navegação.
+                stage = 'marker' if isinstance(error, StartupPortTimeout) else 'target'
+                print(f'BROWSER_STARTUP {stage}_timeout attempt={attempt} '
+                      f'limit_s={timeout}', file=sys.stderr, flush=True)
+                if attempt == len(PORT_STARTUP_S):
+                    raise
+                continue
+            except BaseException:
+                self.close()
+                raise
+            if attempt > 1:
+                print(f'BROWSER_STARTUP recovered attempt={attempt}', file=sys.stderr, flush=True)
+            return
 
-    def _port(self):
+    def _port(self, timeout):
         marker = self.profile / 'DevToolsActivePort'
-        deadline = time.monotonic() + STARTUP_S
-        while time.monotonic() < deadline:
+        deadline = time.monotonic() + timeout
+        while True:
             if self.process.poll() is not None:
                 raise DevToolsError(f'browser terminou com código {self.process.returncode}')
+            if time.monotonic() >= deadline:
+                break
             try:
                 first = marker.read_text(encoding='ascii').splitlines()[0]
-                return int(first)
+                port = int(first)
             except (OSError, IndexError, ValueError):
-                time.sleep(0.1)
-        raise DevToolsError('DevToolsActivePort não apareceu')
+                pass
+            else:
+                if 1 <= port <= 65535 and time.monotonic() < deadline:
+                    return port
+            left = deadline - time.monotonic()
+            if left <= 0:
+                break
+            time.sleep(min(0.1, left))
+        if self.process.poll() is not None:
+            raise DevToolsError(f'browser terminou com código {self.process.returncode}')
+        raise StartupPortTimeout('DevToolsActivePort não apareceu dentro do prazo')
 
     def version(self):
         return http_json(self.port, '/json/version', time.monotonic() + CALL_S).get('Browser')
 
-    def _page_target(self):
-        # Um único prazo absoluto cobre todas as consultas de descoberta.
-        deadline = time.monotonic() + STARTUP_S
-        while True:
-            for target in http_json(self.port, '/json/list', deadline):
-                if target.get('type') == 'page' and target.get('webSocketDebuggerUrl'):
-                    return target['webSocketDebuggerUrl']
-            time.sleep(min(0.1, remaining(deadline, time.monotonic)))
+    def _page_target(self, timeout=STARTUP_S):
+        # Uma ligação ainda não pronta não consome todo o orçamento.
+        # As sondagens curtas partilham um único prazo absoluto; nunca
+        # repetir erros de protocolo ou aceitar uma resposta tardia.
+        clock = time.monotonic
+        deadline = clock() + timeout
+        while clock() < deadline:
+            if self.process.poll() is not None:
+                raise DevToolsError(f'browser terminou com código {self.process.returncode}')
+            probe_deadline = min(deadline, clock() + DISCOVERY_PROBE_S)
+            try:
+                targets = http_json(self.port, '/json/list', probe_deadline, clock=clock)
+            except (DevToolsDeadlineError, socket.timeout, ConnectionRefusedError):
+                targets = []
+            if clock() < probe_deadline:
+                if type(targets) is not list:
+                    raise DevToolsError('lista de alvos DevTools inválida')
+                for target in targets:
+                    if type(target) is not dict:
+                        raise DevToolsError('alvo DevTools inválido')
+                    if target.get('type') != 'page' or not target.get('webSocketDebuggerUrl'):
+                        continue
+                    url = target['webSocketDebuggerUrl']
+                    if type(url) is not str:
+                        raise DevToolsError('URL DevTools inválido')
+                    parts = urlsplit(url)
+                    if (parts.scheme != 'ws' or parts.hostname != '127.0.0.1'
+                            or parts.port != self.port or parts.username is not None
+                            or parts.password is not None):
+                        raise DevToolsError('alvo DevTools divergente da porta selecionada')
+                    if self.process.poll() is not None:
+                        raise DevToolsError(f'browser terminou com código {self.process.returncode}')
+                    if clock() < probe_deadline:
+                        return url
+                    break
+            left = deadline - clock()
+            if left <= 0:
+                break
+            time.sleep(min(0.1, left))
+        if self.process.poll() is not None:
+            raise DevToolsError(f'browser terminou com código {self.process.returncode}')
+        raise StartupTargetTimeout('alvo HTTP DevTools não ficou pronto dentro do prazo')
 
     def open(self, page, width, height=812, startup_s=STARTUP_S):
         """Navega e só devolve quando o documento ativo é o desta navegação.
@@ -424,16 +502,31 @@ class Browser:
 
     def close(self):
         page = getattr(self, 'page', None)
-        if page is not None:
-            page.close()
         process = getattr(self, 'process', None)
-        if process is not None and process.poll() is None:
-            process.terminate()
+        try:
+            if page is not None and process is not None and process.poll() is None:
+                # Pedir ao Chromium que feche o perfil antes de terminar o processo.
+                # O próprio encerramento pode fechar a ligação antes da resposta.
+                try:
+                    page.call('Browser.close', deadline=time.monotonic() + CLOSE_S)
+                except (DevToolsError, OSError, ValueError):
+                    pass
+                try:
+                    process.wait(timeout=CLOSE_S)
+                except subprocess.TimeoutExpired:
+                    pass
+        finally:
             try:
-                process.wait(timeout=10)
-            except subprocess.TimeoutExpired:
-                process.kill()
-                process.wait(timeout=10)
+                if page is not None:
+                    page.close()
+            finally:
+                if process is not None and process.poll() is None:
+                    process.terminate()
+                    try:
+                        process.wait(timeout=10)
+                    except subprocess.TimeoutExpired:
+                        process.kill()
+                        process.wait(timeout=10)
 
 
 def generate(module, *args, payload=b''):
@@ -462,6 +555,72 @@ def comparison_envelope():
                        'current': current}).encode('utf-8')
 
 
+def diagnostic_fixture(root):
+    """Diagnóstico misto v5 real; remover as entradas antes da apresentação."""
+    valid = root / 'private-valid.json'
+    invalid = root / 'private-invalid.json'
+    missing = root / 'private-missing.json'
+    raw = root / 'private-inventory.json'
+    references = root / 'private-references.json'
+    telemetry = root / 'private-telemetry.json'
+    comparison = root / 'private-comparison.json'
+    inventory = demo_panel.fixture_inventory()
+    valid.write_text(json.dumps(hardware_summary.validate_inventory(inventory)), encoding='utf-8')
+    raw.write_text(json.dumps(inventory), encoding='utf-8')
+    references.write_bytes((FIXTURES / 'a2-current-v1.json').read_bytes())
+    # Estado indisponível sintético, sem consultar o hardware do runner.
+    telemetry.write_bytes(nvidia_telemetry.encode_report(nvidia_telemetry.result('unavailable')))
+    comparison.write_bytes(generate('scripts.hardware_compare',
+                                    '--include-vram-distribution', payload=comparison_envelope()))
+    invalid.write_bytes(b'null')
+    entries = [
+        ('inventory-summary', valid, 'coherent'),
+        ('references', references, 'coherent'),
+        ('nvidia-telemetry', telemetry, 'coherent'),
+        ('inventory-projection', raw, 'coherent'),
+        ('inventory-comparison', comparison, 'coherent'),
+        ('inventory-comparison', invalid, 'invalid'),
+        ('inventory-comparison', missing, 'unreadable'),
+        ('inventory-summary', invalid, 'invalid'),
+        ('inventory-summary', missing, 'unreadable'),
+    ]
+    items = [entries[i % len(entries)] for i in range(32)]
+    command = [sys.executable, '-m', 'scripts.report_audit']
+    for kind, path, _ in items:
+        command.extend(('--item', kind, str(path)))
+    result = subprocess.run(command, cwd=ROOT, capture_output=True, timeout=30)
+    if result.returncode != 2 or result.stderr:
+        raise AssertionError('O diagnóstico misto não devolveu o código esperado.')
+    data = report_audit_view.decode_report(result.stdout)
+    expected = [{'position': i, 'kind': kind, 'state': state}
+                for i, (kind, _, state) in enumerate(items, 1)]
+    if data['schema_version'] != 5 or data['items'] != expected:
+        raise AssertionError('Versão, ordem ou estados divergentes na conferência real.')
+    path = root / 'diagnostico.json'
+    path.write_bytes(result.stdout)
+    # O consumidor só necessita do diagnóstico, não dos documentos originais.
+    for source in (valid, invalid, raw, references, telemetry, comparison):
+        source.unlink()
+    return generate('scripts.report_audit_view', str(path))
+
+
+def distribution_fixture(root):
+    previous, current = demo_panel.fixture_inventory(), demo_panel.fixture_inventory()
+    for offset, inventory in ((0, previous), (256, current)):
+        inventory['graphics'] = {'status': 'observed', 'devices': [
+            {'vram_status': 'observed', 'vram_total_bytes': (offset + i + 1) * 1024**2,
+             'name': 'private-device'} for i in range(256)]}
+    payload = json.dumps({'schema_version': 1, 'previous': previous,
+                          'current': current}).encode('utf-8')
+    result = generate('scripts.hardware_compare', '--include-vram-distribution', payload=payload)
+    data = json.loads(result)
+    if len(data['vram_distribution']) != 512:
+        raise AssertionError('União máxima incompleta.')
+    (root / 'comparacao-vram.json').write_bytes(result)
+    return generate('scripts.hardware_compare', '--include-vram-distribution',
+                    '--format', 'html', payload=payload)
+
+
 def pages(directory):
     """Gera as páginas reais a partir do checkout, sem as alterar."""
     root = Path(directory)
@@ -473,6 +632,8 @@ def pages(directory):
                                  payload=report_envelope()),
         'comparacao': generate('scripts.hardware_compare', '--format', 'html',
                                payload=comparison_envelope()),
+        'diagnostico': diagnostic_fixture(root),
+        'comparacao-vram': distribution_fixture(root),
     }
     result = {}
     for name, content in generated.items():
@@ -773,6 +934,11 @@ TAB_ORDER = {
                      'A #adaptador', 'A #limites', 'DIV [Tabela de diferenças]', 'A #conteudo'],
     'comparacao': ['A #conteudo', 'A #comparacao', 'A #limites',
                    'DIV [Tabela de comparação de inventários]', 'A #conteudo'],
+    'diagnostico': ['A #conteudo', 'A #resumo', 'A #tipos', 'A #documentos', 'A #limites',
+                    'DIV [Distribuição por tipo]', 'DIV [Resultados por posição]', 'A #conteudo'],
+    'comparacao-vram': ['A #conteudo', 'A #comparacao', 'A #distribuicao-vram', 'A #limites',
+                       'DIV [Tabela de comparação de inventários]', 'DIV [Distribuição de VRAM]',
+                       'A #conteudo'],
 }
 REPEATS = 5
 
@@ -782,10 +948,80 @@ def log(kind, **fields):
           flush=True)
 
 
+class BrowserCleanupTests(unittest.TestCase):
+    def test_cooperative_close_waits_before_closing_connection(self):
+        browser = Browser.__new__(Browser)
+        browser.page = mock.Mock()
+        browser.process = mock.Mock()
+        browser.process.poll.side_effect = [None, 0]
+        events = mock.Mock()
+        events.attach_mock(browser.page, 'page')
+        events.attach_mock(browser.process, 'process')
+        browser.close()
+        self.assertEqual(events.mock_calls, [
+            mock.call.process.poll(),
+            mock.call.page.call('Browser.close', deadline=mock.ANY),
+            mock.call.process.wait(timeout=CLOSE_S),
+            mock.call.page.close(),
+            mock.call.process.poll(),
+        ])
+
+    def test_close_falls_back_to_terminate_and_kill(self):
+        browser = Browser.__new__(Browser)
+        browser.page = mock.Mock()
+        browser.process = mock.Mock()
+        browser.process.poll.return_value = None
+        browser.page.call.side_effect = DevToolsError('ligação fechada')
+        browser.process.wait.side_effect = [
+            subprocess.TimeoutExpired('browser', CLOSE_S),
+            subprocess.TimeoutExpired('browser', 10),
+            0,
+        ]
+        browser.close()
+        browser.page.close.assert_called_once_with()
+        browser.process.terminate.assert_called_once_with()
+        browser.process.kill.assert_called_once_with()
+        self.assertEqual(browser.process.wait.call_args_list, [
+            mock.call(timeout=CLOSE_S), mock.call(timeout=10), mock.call(timeout=10),
+        ])
+
+    def test_profile_cleanup_retries_transient_error(self):
+        original = tempfile.TemporaryDirectory.cleanup
+        folder = BrowserDirectory()
+        path = Path(folder.name)
+        try:
+            with mock.patch.object(tempfile.TemporaryDirectory, 'cleanup',
+                                   side_effect=[OSError(errno.ENOTEMPTY, 'ocupado'), None]) as clean:
+                with mock.patch.object(time, 'sleep') as sleep:
+                    folder.cleanup()
+                self.assertEqual(clean.call_count, 2)
+                sleep.assert_called_once()
+        finally:
+            original(folder)
+        self.assertFalse(path.exists())
+
+    def test_profile_cleanup_persistent_and_unexpected_errors_propagate(self):
+        folder = BrowserDirectory()
+        try:
+            error = OSError(errno.ENOTEMPTY, 'ocupado')
+            with mock.patch.object(tempfile.TemporaryDirectory, 'cleanup', side_effect=error):
+                with mock.patch.object(time, 'monotonic', side_effect=[0, CLEANUP_S]):
+                    with self.assertRaises(OSError) as caught:
+                        folder.cleanup()
+                self.assertIs(caught.exception, error)
+            error = OSError(errno.EIO, 'erro de disco')
+            with mock.patch.object(tempfile.TemporaryDirectory, 'cleanup', side_effect=error):
+                with self.assertRaises(OSError) as caught:
+                    folder.cleanup()
+                self.assertIs(caught.exception, error)
+        finally:
+            folder.cleanup()
+
+
 class KeyboardTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.directory = tempfile.TemporaryDirectory(prefix='biolab-kbd-')
+        cls.directory = BrowserDirectory(prefix='biolab-kbd-')
         cls.addClassCleanup(cls.directory.cleanup)
         cls.pages = pages(cls.directory.name)
         cls.browser = Browser(cls.directory.name)
@@ -822,7 +1058,9 @@ class KeyboardTests(unittest.TestCase):
 
     def test_enter_on_skip_link_moves_focus_to_main(self):
         for name, after in [('a2', 'DIV [Tabela de diferenças]'), ('a1', 'SUMMARY'),
-                            ('comparacao', 'DIV [Tabela de comparação de inventários]')]:
+                            ('comparacao', 'DIV [Tabela de comparação de inventários]'),
+                            ('diagnostico', 'DIV [Distribuição por tipo]'),
+                            ('comparacao-vram', 'DIV [Tabela de comparação de inventários]')]:
             with self.subTest(page=name):
                 tools = self.browser.open(self.pages[name], 1280)
                 self.assertEqual(self.tabs(tools, 1), ['A #conteudo'])
@@ -834,7 +1072,8 @@ class KeyboardTests(unittest.TestCase):
 
     def test_enter_on_section_link_focuses_section_at_top(self):
         cases = [('a2', 3, 'comparacao'), ('a2-adaptador', 5, 'adaptador'),
-                 ('comparacao', 3, 'limites')]
+                 ('comparacao', 3, 'limites'), ('diagnostico', 3, 'tipos'),
+                 ('diagnostico', 4, 'documentos'), ('comparacao-vram', 3, 'distribuicao-vram')]
         for name, position, target in cases:
             with self.subTest(page=name, target=target):
                 tools = self.browser.open(self.pages[name], 1280)
@@ -884,6 +1123,89 @@ class KeyboardTests(unittest.TestCase):
                     log('KEYBOARD_SCROLL', page=name, trial=trial, before=before, after=after,
                         immediate_scroll_left=immediate, settle_frames=frames)
 
+    def test_new_reports_preserve_all_cells_and_no_declared_external_resources(self):
+        root = Path(self.directory.name)
+        audit = report_audit_view.decode_report((root / 'diagnostico.json').read_bytes())
+        self.assertEqual(audit['schema_version'], 5)
+        self.assertEqual(tuple(report_audit_view.counts_by_kind(audit)),
+                         ('inventory-summary', 'references', 'nvidia-telemetry',
+                          'inventory-projection', 'inventory-comparison'))
+        self.assertEqual(report_audit_view.counts_by_kind(audit)['inventory-comparison'],
+                         {'coherent': 4, 'invalid': 3, 'unreadable': 3})
+        self.assertFalse(any(root.glob('private-*.json')))
+        group_rows = [[report_audit_view.KIND_LABELS[kind],
+                       *[str(counts[state]) for state in report_audit_view.STATES],
+                       str(sum(counts.values()))]
+                      for kind, counts in report_audit_view.counts_by_kind(audit).items()]
+        audit_rows = [[str(row['position']), report_audit_view.KIND_LABELS[row['kind']],
+                       report_audit_view.LABELS[row['state']]] for row in audit['items']]
+        comparison = json.loads((root / 'comparacao-vram.json').read_bytes())
+        inventory_rows = []
+        for section, title, labels in hardware_compare.TEXT_SECTIONS:
+            for key, label in labels:
+                item = comparison['sections'][section][key]
+                inventory_rows.append([title, label,
+                                       hardware_compare.display_value(key, item['previous']),
+                                       hardware_compare.display_value(key, item['current']),
+                                       hardware_compare.CHANGE_LABELS[item['state']]])
+        distribution_rows = [[str(row['vram_total_bytes']) + ' bytes',
+                              str(row['previous']), str(row['current']),
+                              hardware_compare.CHANGE_LABELS[row['state']]]
+                             for row in comparison['vram_distribution']]
+        self.assertEqual(len(audit_rows), 32)
+        self.assertEqual(len(inventory_rows), 19)
+        self.assertEqual(len(distribution_rows), 512)
+        self.assertEqual(sum(row['previous'] for row in comparison['vram_distribution']), 256)
+        self.assertEqual(sum(row['current'] for row in comparison['vram_distribution']), 256)
+        for name, expected in (('diagnostico', [group_rows, audit_rows]),
+                               ('comparacao-vram', [inventory_rows, distribution_rows])):
+            for width in (375, 1280):
+                with self.subTest(page=name, width=width):
+                    started = time.monotonic()
+                    tools = self.browser.open(self.pages[name], width)
+                    elapsed_ms = round((time.monotonic() - started) * 1000)
+                    actual = tools.evaluate("""Array.from(document.querySelectorAll('table'),
+                        t => Array.from(t.querySelectorAll('tbody tr'),
+                        r => Array.from(r.cells, c => c.textContent.trim())))""")
+                    self.assertEqual(actual, expected)
+                    self.assertEqual(tools.evaluate("document.querySelectorAll('script, iframe, "
+                                                   "object, embed, link, img, form, [src]').length"), 0)
+                    self.assertIs(tools.evaluate("""Array.from(document.querySelectorAll('a[href]'))
+                        .every(a => a.getAttribute('href').startsWith('#') &&
+                        document.getElementById(a.getAttribute('href').slice(1)) !== null)"""), True)
+                    self.assertIs(tools.evaluate("""document.documentElement.scrollWidth <=
+                        document.documentElement.clientWidth"""), True)
+                    self.assertNotIn('private-', tools.evaluate('document.body.textContent'))
+                    log('DIAGNOSTIC_BROWSER', page=name, width=width,
+                        rows=[len(rows) for rows in actual], navigation_ready_ms=elapsed_ms)
+
+    def test_new_reports_both_table_regions_scroll_after_keyboard_focus(self):
+        # Usar o seletor da região específica em vez de medir sempre a primeira.
+        original = "document.querySelector('[tabindex=\"0\"]')"
+        for name, positions in (('diagnostico', (6, 7)), ('comparacao-vram', (5, 6))):
+            for region, position in enumerate(positions):
+                with self.subTest(page=name, region=region):
+                    selector = f'document.querySelectorAll(\'[tabindex="0"]\')[{region}]'
+                    scroll = SCROLL_JS.replace(original, selector)
+                    settle = SETTLE_JS.replace(original, selector)
+                    self.assertNotEqual(scroll, SCROLL_JS)
+                    self.assertNotEqual(settle, SETTLE_JS)
+                    tools = self.browser.open(self.pages[name], 375)
+                    before = tools.evaluate(scroll)
+                    self.assertEqual(before['scrollLeft'], 0)
+                    self.assertGreater(before['scrollWidth'], before['clientWidth'])
+                    self.assertEqual(self.tabs(tools, position)[-1], TAB_ORDER[name][position - 1])
+                    self.assertIs(tools.evaluate(scroll)['focused'], True)
+                    for _ in range(5):
+                        tools.press('ArrowRight')
+                    frames = require_settled(tools.evaluate(settle, await_promise=True))
+                    after = tools.evaluate(scroll)
+                    self.assertIs(after['focused'], True)
+                    self.assertGreater(after['scrollLeft'], 0)
+                    self.assertLessEqual(after['documentWidth'], after['layoutWidth'])
+                    log('DIAGNOSTIC_SCROLL', page=name, region=region, before=before,
+                        after=after, settle_frames=frames)
+
     def test_tenth_still_frame_after_deadline_is_not_settled(self):
         # Página parada, mas o 10.º frame igual só chega depois do prazo de 300 ms
         # (bloqueio de 400 ms antes dele). O prazo é verificado primeiro.
@@ -923,7 +1245,7 @@ class KeyboardTests(unittest.TestCase):
 
 
 if __name__ == '__main__' and sys.argv[1:] == ['--explorar']:
-    with tempfile.TemporaryDirectory(prefix='biolab-kbd-') as directory:
+    with BrowserDirectory(prefix='biolab-kbd-') as directory:
         generated = pages(directory)
         browser = Browser(directory)
         try:

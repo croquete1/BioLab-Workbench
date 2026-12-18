@@ -1,0 +1,62 @@
+# Caderno local de trabalho — F06.3 (preparação)
+
+Abrir [notebook.html](../workbench/notebook.html) diretamente a partir de um checkout local, em Chrome, Chromium ou Edge. Não abrir a vista de código do GitHub. Não é necessário Python, Rust, servidor ou instalação de dependências para utilizar a página.
+
+1. Criar um registo de planeamento de software próprio: título, objetivo/critério de aceitação, notas opcionais e estado.
+2. Guardar o registo em memória. Pesquisar ou filtrar o caderno; editar ou remover cada entrada.
+3. Exportar JSON e confirmar que o navegador guardou o ficheiro. A exportação não confirma gravação em disco. Uma edição ainda por guardar deve ser guardada ou cancelada antes de exportar.
+4. Abrir explicitamente um ficheiro JSON previamente exportado. Escolher antes se pretende substituir ou acrescentar. Ao acrescentar, os registos importados recebem identificadores novos, sem substituir entradas existentes; se exceder os limites, todo o lote é recusado. Não é uma fusão semântica nem deduplicação de títulos. Ambos os modos exigem confirmação quando alteram um caderno em uso.
+5. Utilizar Desfazer/Refazer para recuperar até 20 alterações do caderno, incluindo importações e remoções. O histórico fica apenas em memória, não acompanha o JSON; uma nova alteração elimina a sequência de refazer. Uma edição por guardar impede a recuperação; operações de escrita são bloqueadas enquanto um ficheiro está a ser importado.
+6. Para alterar estados em lote, pesquisar/filtrar os registos pretendidos, escolher o novo estado e confirmar a quantidade. Apenas registos visíveis com estado diferente são alterados; os restantes são preservados. Uma edição por guardar impede a alteração em lote. O resumo mostra sempre a distribuição do caderno completo, independentemente do filtro.
+
+O contrato v1 aceita até 100 registos, identificadores inteiros únicos positivos e campos fechados. A dimensão máxima UTF-8 é 128 KiB tanto na leitura como na exportação. O conteúdo é apresentado como texto, nunca interpretado como HTML ou como instruções; referências nas notas são texto. O navegador e o consumidor Python recusam chaves repetidas (mesmo com escapes equivalentes), números não inteiros, substitutos Unicode isolados e campos fora do contrato. Títulos são de uma linha; objetivos e notas aceitam LF, não CR, para evitar perdas na edição. Cadernos antigos importados com campos não representáveis podem necessitar de correção explícita antes da reimportação. Espaços nos campos válidos são preservados na edição. Não é um verificador de evidência ou autenticidade. Não usa armazenamento do navegador, não abre ligações externas, não inicia tarefas e não lê automaticamente ficheiros. CSP impede ligações da página à rede, sem constituir sandbox do navegador.
+
+Os registos são voláteis. O aviso ao abandonar a página é de melhor esforço e pode não ser mostrado pelo navegador. Exportar manualmente antes de fechar. Os ficheiros não são assinados nem cifrados; utilizar exclusivamente notas sintéticas ou de software próprio, sem dados pessoais, clínicos ou sensíveis. Os estados são de planeamento, não estados reais de execução ou aprovação.
+
+## Provas
+
+`python -m unittest discover -s tests -p test_workspace_notebook.py -v`
+
+O teste estrutural verifica associações dos campos, identificadores e ausência de recursos externos. O teste em Chromium abre a página original e usa o cliente DevTools local já existente para aguardar a Promise de conclusão, com prazo absoluto. Simula a escolha explícita de ficheiros com File/DataTransfer e interceta a exportação antes do diálogo do navegador. Uma prova separada utiliza o input nativo com um ficheiro regular descartável escolhido via DevTools. Exercita criação, edição, filtros, pesquisa, texto não interpretado, exportação, importação, rejeição de documentos inválidos, duplicados e excesso, cancelamento e remoção, importação cumulativa com IDs novos, limite atómico e alterações de estado filtradas, incluindo proteção da edição em curso. Confere também UTF-8 inválido, campos desconhecidos, preservação da edição ao acrescentar e ausência de transbordo horizontal a 360 px. O tempo virtual de --dump-dom foi removido desta prova por não garantir a conclusão de I/O assíncrono; não se altera a cobertura exigida pelo CI existente. A prova adicional de exportação configura um diretório descartável pelo DevTools, verifica o JSON realmente gravado e reabre-o através do input nativo. As provas de histórico exercitam recuperação, limite de 20 alterações, proteção de edição e invalidação do refazer. A configuração de download no teste não garante o comportamento de todos os browsers ou configurações do utilizador. Não comprova leitor de ecrã, revisão visual Windows ou execução científica. Reutiliza a descoberta e o browser existentes; nenhuma alteração aos workflows.
+
+F06.3 continua aberta. Trata-se de uma ferramenta de trabalho manual e autónoma, não de uma interface científica integrada.
+
+## Dossier integrado de planeamento e diagnóstico
+
+Com um caderno exportado e relatórios próprios já guardados, executar a partir do checkout:
+
+```sh
+python -m scripts.workspace_dossier --notebook caderno.json --metadata-zip relatorio-a2.zip --audit diagnostico.json --output dossier.html
+```
+
+É possível substituir --metadata-zip por --metadata-json, ou omitir uma das duas fontes (A2 ou diagnóstico), mantendo pelo menos uma. Confirmar código 0 antes de abrir dossier.html no navegador ou imprimir. Código 2: documento inválido; 1: falha de transporte/publicação. A opção --output exige destino novo, sem substituir ficheiros existentes. Não há recolha nova ou execução de tarefas.
+
+O dossier reúne planeamento manual, contagens de referências e alterações A2, inventário estruturado quando disponível, agregado de fila e posições/estados de diagnóstico. Não publica identificadores de manifestos, caminhos de origem nem texto livre de inventário A2 sem estrutura. As notas e títulos do caderno são incluídos literalmente, escapados para HTML; não introduzir informação privada. Não relaciona identidades dos documentos nem comprova que correspondem à mesma sessão. Um diagnóstico coerente que declare falhas conserva essas falhas visíveis; código 0 significa produção do dossier, não sucesso do lote original.
+
+Leitura estrita do caderno v1: até 128 KiB, 100 registos, campos fechados, IDs únicos, limites em unidades UTF-16 como no navegador; recusa chaves JSON repetidas, constantes não JSON, representação não inteira de números e substitutos Unicode isolados, com as mesmas regras de texto do importador. A2 e diagnóstico usam os validadores existentes e limites próprios. Ficheiros regulares escolhidos pelo operador, estáveis e locais. Sem rede, scripts, recursos externos ou caminhos seguidos a partir do conteúdo. Testes: `python -m unittest discover -s tests -p test_workspace_dossier.py -v`. F06.3 permanece aberta.
+
+## Validação e fusão em lote
+
+```sh
+python -m scripts.workspace_notebook validate --input caderno.json --output validado.json
+python -m scripts.workspace_notebook merge --input um.json --input dois.json --input tres.json --output conjunto.json
+```
+
+O primeiro comando devolve JSON v1 na ordem de campos do exportador browser. O segundo aceita 2–32 entradas explícitas, conserva IDs e ordem do primeiro caderno e atribui os menores IDs livres aos seguintes. Limites globais: 100 registos e 128 KiB. Não deduplica títulos nem associa identidades persistentes. Se qualquer entrada falhar, não é emitido JSON parcial. Código 0: saída completa; 2: inválido/limite; 1: transporte. Nunca redirecionar a saída para um ficheiro de entrada; usar destino novo, confirmar o código e só depois abrir no navegador. Nenhuma escrita nos originais é realizada pelo comando. Provas: `python -m unittest discover -s tests -p test_workspace_notebook_batch.py -v`.
+
+## Pacote portátil do caderno
+
+```sh
+python -m scripts.workspace_package build --output caderno-portatil.zip
+python -m scripts.workspace_package verify --input caderno-portatil.zip
+```
+
+Após código 0 na verificação de correspondência com um checkout de confiança, extrair para uma pasta nova. Abrir notebook.html e importar caderno-exemplo.json. O dossier-exemplo.html é claramente identificado como fictício. O navegador não necessita de Python ou Rust após a extração. O pacote é reprodutível, tem seis membros fixos, CRC e SHA-256; não inclui registos reais do operador, motores ou instalador. O comando `python -m scripts.package_verify workspace caderno-portatil.zip` verifica apenas integridade estrutural e checksums. A verificação workspace_package compara ainda os cinco membros de conteúdo com o checkout local; nenhuma autentica a origem do checkout ou substitui confiança no distribuidor. Não extrair pacotes não verificados. Testes candidatos: `python -m unittest discover -s tests -p test_workspace_package.py -v`.
+
+## Publicação exclusiva de resultados
+
+Os três comandos aceitam --output NOVO_FICHEIRO para publicar o resultado completo, sem sobrescrever dados existentes. A validação precede a criação de um temporário exclusivo na mesma pasta; escrita integral e fsync precedem a publicação por hard link exclusivo. Se outro produtor criar o destino entretanto, a publicação falha e preserva-o. Exige sistema de ficheiros local com hard links (por exemplo NTFS/ext4) e pasta estável, de confiança; não há fallback destrutivo. Não garante persistência da entrada de diretório após corte de energia. Uma interrupção abrupta ou falha de limpeza pode deixar um temporário .biolab-output-*.tmp; se o destino já foi publicado, permanece completo mesmo com código 1. Confirmar o destino antes de repetir. Sem --output mantém-se stdout; uma redireção de shell pode truncar o destino antes de o programa arrancar, pelo que se recomenda --output.
+
+## Conferência integrada
+
+O auditor comum aceita `workspace-notebook`, `workspace-zip` e `workspace-fixture`, individualmente ou misturados com os restantes tipos. O diagnóstico v7 conserva a distinção entre formato, integridade e correspondência local. Pode ser usado em `workspace_dossier --audit` sem reabrir os originais. Consultar [utilização do auditor](USO.md). Não interpreta nem publica o texto do caderno nesta conferência.

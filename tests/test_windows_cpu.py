@@ -129,8 +129,45 @@ class WindowsCpuTests(unittest.TestCase):
             out[0] = len(data)
             return True
 
-        self.assertEqual(cpu.read_core_records(query, lambda: 122), data)
+        with patch.object(cpu.ctypes, 'string_at') as copy:
+            self.assertEqual(cpu.read_core_records(query, lambda: 122), data)
+            copy.assert_not_called()
         self.assertEqual(calls, [True, False, False])
+
+    def test_successful_shrink_copies_only_returned_bytes(self):
+        data = record(3) + record(4)
+        capacity = cpu.MAX_BUFFER
+
+        def query(relation, buffer, length):
+            out = ctypes.cast(length, ctypes.POINTER(ctypes.c_uint32))
+            if buffer is None:
+                out[0] = capacity
+                return False
+            ctypes.memset(buffer, 255, capacity)
+            ctypes.memmove(buffer, data, len(data))
+            out[0] = len(data)
+            return True
+
+        with patch.object(cpu.ctypes, 'string_at', wraps=ctypes.string_at) as copy:
+            actual = cpu.read_core_records(query, lambda: cpu.INSUFFICIENT_BUFFER)
+            self.assertEqual(actual, data)
+            self.assertIs(type(actual), bytes)
+            copy.assert_called_once()
+            self.assertEqual(copy.call_args.args[1], len(data))
+        self.assertEqual(cpu.parse_core_records(actual), (3, 2))
+
+    def test_success_with_invalid_length_is_rejected_before_copy(self):
+        for size in (0, 49, 0xffffffff):
+            with self.subTest(size=size):
+                def query(relation, buffer, length):
+                    out = ctypes.cast(length, ctypes.POINTER(ctypes.c_uint32))
+                    out[0] = 48 if buffer is None else size
+                    return buffer is not None
+
+                with patch.object(cpu.ctypes, 'string_at') as copy:
+                    with self.assertRaises(ValueError):
+                        cpu.read_core_records(query, lambda: cpu.INSUFFICIENT_BUFFER)
+                    copy.assert_not_called()
 
     def test_invalid_buffer_size(self):
         def query(relation, buffer, length):

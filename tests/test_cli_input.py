@@ -15,13 +15,50 @@ ROOT = Path(__file__).resolve().parents[1]
 
 class CliInputTests(unittest.TestCase):
     def test_exact_limit_and_excess(self):
-        for limit in (0, 3, 65536, 65537):
+        for limit in (0, 3, 16383, 16384, 16385, 65536, 65537, 2 * 1024 * 1024):
             for size in (0, limit, limit + 1, limit + 2):
                 with self.subTest(limit=limit, size=size):
                     stream = io.BytesIO(b'x' * size)
                     expected = min(size, limit + 1)
                     self.assertEqual(local_input.read_bounded(stream, limit), b'x' * expected)
                     self.assertEqual(stream.tell(), expected)
+
+    def test_buffer_growth_preserves_fragmented_bytes_and_limit(self):
+        payload = bytes(range(256)) * 400
+        for limit in (len(payload) - 1, len(payload), len(payload) + 1):
+            with self.subTest(limit=limit):
+                stream = io.BytesIO(payload)
+                windows = []
+
+                def fragment(buffer):
+                    windows.append(len(buffer))
+                    # Encher o primeiro buffer, depois devolver fragmentos.
+                    return stream.readinto(buffer if len(windows) == 1 else buffer[:997])
+
+                result = local_input.read_bounded(Mock(readinto=fragment), limit)
+                self.assertIs(type(result), bytes)
+                self.assertEqual(result, payload[:limit + 1])
+                self.assertEqual(stream.tell(), min(len(payload), limit + 1))
+                self.assertEqual(windows[:2], [16384, 65536])
+                self.assertTrue(all(0 < size <= 65536 for size in windows))
+
+    def test_failure_after_buffer_growth_does_not_return_prefix(self):
+        for failure in (None, OSError('fixture'), -1, True):
+            with self.subTest(failure=failure):
+                windows = []
+
+                def fragment(buffer):
+                    windows.append(len(buffer))
+                    if len(windows) == 1:
+                        buffer[:] = b'x' * len(buffer)
+                        return len(buffer)
+                    if isinstance(failure, Exception):
+                        raise failure
+                    return failure
+
+                with self.assertRaises(OSError):
+                    local_input.read_bounded(Mock(readinto=fragment), 131072)
+                self.assertEqual(windows, [16384, 65536])
 
     def test_fragmented_input_requires_eof(self):
         stream = Mock()
@@ -53,6 +90,34 @@ class CliInputTests(unittest.TestCase):
                 with self.assertRaises(OSError):
                     local_input.read_bounded(stream, 10)
                 self.assertEqual(stream.readinto.call_count, 2)
+
+    def test_invalid_read_counts_never_accept_a_prefix(self):
+        for count in (False, True, 0.0, 1.0, -1, 5, '0', object()):
+            with self.subTest(count=count):
+                stream = Mock()
+
+                def fragment(buffer):
+                    if stream.readinto.call_count == 1:
+                        buffer[:3] = b'abc'
+                        return 3
+                    # A janela final tem apenas dois bytes (limite + 1).
+                    if stream.readinto.call_count == 2:
+                        return count
+                    # Uma regressão não deve bloquear indefinidamente o teste.
+                    return 0
+
+                stream.readinto.side_effect = fragment
+                with self.assertRaises(OSError):
+                    local_input.read_bounded(stream, 4)
+                self.assertEqual(stream.readinto.call_count, 2)
+
+    def test_invalid_read_limits_are_rejected_without_transport(self):
+        for limit in (-1, True, 1.0, None):
+            with self.subTest(limit=limit):
+                stream = Mock()
+                with self.assertRaises(ValueError):
+                    local_input.read_bounded(stream, limit)
+                stream.readinto.assert_not_called()
 
     @unittest.skipUnless(os.name == 'posix', 'pipe não bloqueante POSIX')
     def test_real_consumers_require_eof_even_after_valid_document(self):

@@ -1,0 +1,354 @@
+"""Provas da validação de relatórios Cargo, sem exigir Rust nos jobs Python."""
+from io import BytesIO, RawIOBase, StringIO, TextIOWrapper
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+import unittest
+from unittest.mock import MagicMock, patch
+
+from scripts import run_ci_rust as ci
+
+
+def fixture(platform='linux', *, grow=False):
+    floors = ci.MIN_PASSED | (ci.WINDOWS_FLOORS if platform == 'win32' else {})
+    required = ci.required_successes(platform)
+    lines = []
+    for target, floor in floors.items():
+        skips = ci.IGNORED.get(target, {})
+        path = target.replace('/', '\\') if platform == 'win32' else target
+        header = ('Doc-tests ' + target[4:] if target.startswith('doc:') else
+                  'Running ' + ('unittests ' if target.startswith('src/') else '') + path + ' (target/fixture)')
+        passed = floor + int(grow and target == 'src/lib.rs')
+        total = passed + len(skips)
+        lines.extend([header, f'running {total} tests'])
+        names = sorted(required[target])
+        if grow and target == 'src/lib.rs':
+            names.append('new_test_fixture')
+        lines.extend(f'test {name} ... ok' for name in names)
+        for name, reason in skips.items():
+            lines.append(f'test {name} ... ignored, {reason}')
+        lines.append(f'test result: ok. {passed} passed; 0 failed; {len(skips)} ignored; 0 measured; 0 filtered out; finished in 0.01s')
+    return '\n'.join(lines) + '\n'
+
+
+class RustCITests(unittest.TestCase):
+    def test_baselines_and_growth(self):
+        for platform in ('linux', 'win32'):
+            for grow in (False, True):
+                totals = ci.verify_output(fixture(platform, grow=grow), platform)
+                self.assertEqual(len(totals), 13)
+                self.assertEqual(sum(value[1] for value in totals.values()), 8)
+                self.assertEqual(totals['src/lib.rs'][0], 77 + int(grow))
+                self.assertEqual(totals['tests/queue.rs'][0], 40 if platform == 'linux' else 38)
+
+    def test_missing_or_reduced_target_cannot_be_compensated(self):
+        data = fixture(grow=True)
+        name = sorted(ci.required_successes('linux')['src/main.rs'])[0]
+        reduced = data.replace(f'test {name} ... ok\n', '').replace(
+            'running 14 tests', 'running 13 tests').replace('14 passed;', '13 passed;')
+        with self.assertRaisesRegex(ValueError, 'piso'):
+            ci.verify_output(reduced, 'linux')
+        start = data.index('Running tests/adapter_cli.rs')
+        end = data.index('Running tests/canonical_properties.rs')
+        with self.assertRaisesRegex(ValueError, 'ausentes'):
+            ci.verify_output(data[:start] + data[end:], 'linux')
+
+    def test_ignored_identity_reason_and_count(self):
+        data = fixture()
+        missing_queue_benchmark = (
+            'test queue_transition_batch_baseline_manual ... ignored, '
+            'benchmark manual opt-in, inclui sincronizações reais\n'
+        )
+        for altered in (data.replace('exchange_log_baseline_manual', 'unexpected'),
+                        data.replace('medição manual opt-in', 'outra razão', 1),
+                        data.replace('test exchange_log_baseline_manual ... ignored, medição manual opt-in, sem limite temporal em CI partilhado\n', ''),
+                        data.replace(missing_queue_benchmark, '')):
+            with self.assertRaises(ValueError):
+                ci.verify_output(altered, 'linux')
+
+    def test_reject_filtered_or_interleaved_subprocess_reports(self):
+        data = fixture()
+        for altered in (data.replace('0 filtered out;', '1 filtered out;', 1),
+                        data.replace('running 46 tests', 'running 46 tests\nrunning 1 test'),
+                        data.replace('40 passed;', '40 passed; 1 filtered out;'),
+                        data.replace('test result: ok. 40 passed;',
+                                     'test result: oktest second_open_is_refused ... . 1 passed;')):
+            with self.assertRaises(ValueError):
+                ci.verify_output(altered, 'linux')
+
+    def test_malformed_duplicate_and_missing_results(self):
+        data = fixture()
+        for altered in (data.replace('77 passed;', '76 passed;'),
+                        data.replace('test result: ok.', 'test result: unfamiliar.', 1),
+                        data.replace('Running unittests src/main.rs', 'Running unittests src/lib.rs'),
+                        data.rsplit('test result:', 1)[0], ''):
+            with self.assertRaises(ValueError):
+                ci.verify_output(altered, 'linux')
+
+    def test_cargo_command_and_failure_propagation(self):
+        for status, output, expected in ((0, fixture(), 0), (0, '', 1), (101, fixture(), 1)):
+            stream = StringIO()
+            process = MagicMock()
+            process.stdout = StringIO(output)
+            process.wait.return_value = status
+            process.__enter__.return_value = process
+            with patch.object(ci.subprocess, 'Popen', return_value=process) as run:
+                self.assertEqual(ci.run_cargo('1.89.0', platform='linux', stream=stream), expected)
+                run.assert_called_once_with(['cargo', '+1.89.0', 'test', '--locked', '--offline', '--color', 'never'],
+                                            stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                                            encoding='utf-8', errors='replace', bufsize=1)
+                process.wait.assert_called_once_with()
+                process.kill.assert_not_called()
+            self.assertTrue(stream.getvalue().startswith(output))
+        with patch.object(ci.subprocess, 'Popen', side_effect=OSError):
+            self.assertEqual(ci.run_cargo(platform='linux', stream=StringIO()), 1)
+
+    def test_unsupported_platform_never_runs_cargo(self):
+        with patch.object(ci.subprocess, 'Popen') as run:
+            self.assertEqual(ci.run_cargo(platform='darwin', stream=StringIO()), 1)
+            run.assert_not_called()
+
+    def test_success_identity_baselines_and_platform_differences(self):
+        for platform, expected in (('linux', 212), ('win32', 208)):
+            required = ci.required_successes(platform)
+            self.assertEqual(set(required), set(ci.MIN_PASSED))
+            self.assertEqual(sum(map(len, required.values())), expected)
+            floors = ci.MIN_PASSED | (ci.WINDOWS_FLOORS if platform == 'win32' else {})
+            self.assertEqual({target: len(names) for target, names in required.items()}, floors)
+        self.assertNotEqual(ci.required_successes('linux')['src/lib.rs'],
+                            ci.required_successes('win32')['src/lib.rs'])
+        ci.validate_baseline()
+        common = dict(ci.ci_rust_baseline.COMMON)
+        common['src/lib.rs'] = frozenset()
+        extra = dict(ci.ci_rust_baseline.LINUX_ONLY)
+        extra['tests/unknown.rs'] = frozenset({'test_unknown'})
+        overlap = dict(ci.ci_rust_baseline.WINDOWS_ONLY)
+        overlap['src/lib.rs'] = ci.ci_rust_baseline.LINUX_ONLY['src/lib.rs']
+        skips = {name: dict(values) for name, values in ci.IGNORED.items()}
+        skips['tests/queue.rs']['abrupt_queue_child'] = ''
+        ignored_success = {name: dict(values) for name, values in ci.IGNORED.items()}
+        ignored_success['tests/queue.rs'][next(iter(
+            ci.required_successes('linux')['tests/queue.rs']))] = 'fixture'
+        for owner, attribute, value in (
+                (ci, 'MIN_PASSED', dict(ci.MIN_PASSED, **{'src/lib.rs': 76})),
+                (ci, 'WINDOWS_FLOORS', dict(ci.WINDOWS_FLOORS, **{'tests/queue.rs': 37})),
+                (ci.ci_rust_baseline, 'COMMON', common),
+                (ci.ci_rust_baseline, 'LINUX_ONLY', extra),
+                (ci.ci_rust_baseline, 'WINDOWS_ONLY', overlap),
+                (ci, 'IGNORED', skips), (ci, 'IGNORED', ignored_success)):
+            with (self.subTest(attribute=attribute), patch.object(owner, attribute, value),
+                  patch.object(ci.subprocess, 'Popen') as run):
+                stream = StringIO()
+                self.assertEqual(ci.run_cargo(platform='linux', stream=stream), 1)
+                run.assert_not_called()
+                self.assertIn('referência de cobertura incoerente', stream.getvalue())
+                with self.assertRaises(ValueError):
+                    ci.verify_output('', 'win32')
+
+    def test_missing_duplicate_or_replaced_success(self):
+        data = fixture()
+        first, second = sorted(ci.required_successes('linux')['src/lib.rs'])[:2]
+        for altered in (data.replace(f'test {first} ... ok\n', '', 1),
+                        data.replace(f'test {first} ... ok', f'test {second} ... ok', 1),
+                        data.replace(f'test {first} ... ok', 'test replacement ... ok', 1)):
+            with self.assertRaises(ValueError):
+                ci.verify_output(altered, 'linux')
+
+    def test_child_success_must_not_appear_in_outer_report(self):
+        data = fixture()
+        for name in (
+            'relative_queue_child', 'wrong_child', 'abrupt_queue_child', 'queue_kill_child',
+            'queue_transition_batch_baseline_manual',
+        ):
+            altered = data.replace('running 46 tests',
+                                   f'running 46 tests\ntest {name} ... ok')
+            with self.assertRaises(ValueError):
+                ci.verify_output(altered, 'linux')
+
+    def test_unexpected_terminal_and_conflicting_ignore(self):
+        data = fixture()
+        name = sorted(ci.required_successes('linux')['tests/queue.rs'])[0]
+        for altered in (data.replace(f'test {name} ... ok', f'test {name} ... FAILED'),
+                        data.replace(f'test {name} ... ok', 'test abrupt_queue_child ... ok'),
+                        data + 'test stray ... ok\n'):
+            with self.assertRaises(ValueError):
+                ci.verify_output(altered, 'linux')
+
+    def test_live_output_before_process_exit(self):
+        # O filho só termina se o flush do pai publicar a primeira linha.
+        child = (
+            'import pathlib, sys, time; '
+            'ack = pathlib.Path(sys.argv[1]); print("início", flush=True); '
+            'deadline = time.monotonic() + 5\n'
+            'while not ack.exists() and time.monotonic() < deadline:\n'
+            '    time.sleep(0.01)\n'
+            'if not ack.exists(): sys.exit(9)\n'
+            'print("erro de teste", file=sys.stderr, flush=True)\n'
+            'sys.exit(7)\n')
+        with tempfile.TemporaryDirectory() as directory:
+            ack = Path(directory) / 'ack'
+
+            class AcknowledgingStream(StringIO):
+                def flush(self):
+                    if self.getvalue().startswith('início\n'):
+                        ack.touch()
+                    super().flush()
+
+            stream = AcknowledgingStream()
+            status, output = ci._run_logged(
+                [sys.executable, '-X', 'utf8', '-u', '-c', child, str(ack)], stream)
+            self.assertEqual(status, 7)
+            self.assertTrue(ack.exists())
+            self.assertEqual(output, 'início\nerro de teste\n')
+            self.assertEqual(stream.getvalue(), output)
+
+    def test_log_write_failure_stops_direct_child_without_retry(self):
+        for failure in ('short', 'write', 'flush'):
+            with self.subTest(failure=failure):
+                process = MagicMock()
+                process.__enter__.return_value = process
+                process.stdout = StringIO('primeira linha\nsegunda linha\n')
+                process.poll.return_value = None
+                stream = MagicMock(spec=StringIO)
+                stream.write.return_value = 15 if failure == 'flush' else 1
+                if failure == 'write':
+                    stream.write.side_effect = OSError('fixture')
+                if failure == 'flush':
+                    stream.flush.side_effect = OSError('fixture')
+                with patch.object(ci.subprocess, 'Popen', return_value=process):
+                    self.assertEqual(ci.run_cargo(platform='linux', stream=stream), 1)
+                process.kill.assert_called_once_with()
+                stream.write.assert_called_once_with('primeira linha\n')
+
+        # Reprodução da escrita binária curta escondida pelo wrapper textual.
+        class ShortRaw(RawIOBase):
+            def __init__(self):
+                self.writes = []
+            def writable(self):
+                return True
+            def write(self, payload):
+                self.writes.append(bytes(payload))
+                return len(payload) - 1
+
+        raw = ShortRaw()
+        wrapper = TextIOWrapper(raw, encoding='utf-8', newline='\n', write_through=True)
+        try:
+            self.assertEqual(wrapper.write('ação\n'), len('ação\n'))
+            raw.writes.clear()
+            process = MagicMock()
+            process.__enter__.return_value = process
+            process.stdout = StringIO('ação\nsegunda linha\n')
+            process.poll.return_value = None
+            with patch.object(ci.subprocess, 'Popen', return_value=process):
+                self.assertEqual(ci.run_cargo(platform='linux', stream=wrapper), 1)
+            process.kill.assert_called_once_with()
+            process.wait.assert_not_called()
+            self.assertEqual(raw.writes, ['ação\n'.encode('utf-8')])
+        finally:
+            wrapper.detach()
+            raw.close()
+
+        with (patch.object(ci.sys, 'stdout', None),
+              patch.object(ci.subprocess, 'Popen') as run):
+            self.assertEqual(ci.run_cargo(platform='linux'), 1)
+            run.assert_not_called()
+
+        # Um wrapper com encoding diferente não altera UTF-8/LF do log.
+        binary = BytesIO()
+        wrapper = TextIOWrapper(binary, encoding='ascii', newline='\r\n', write_through=True)
+        try:
+            ci._publish(wrapper, 'ação\n')
+            self.assertEqual(binary.getvalue(), 'ação\n'.encode('utf-8'))
+        finally:
+            wrapper.detach()
+            binary.close()
+
+    def test_log_limits_reject_excess_without_accepting_prefix(self):
+        # Limites inclusivos de linha e de relatório; margem de um carácter.
+        for output, good, published in (
+                ('1234567\n123\n', True, '1234567\n123\n'),
+                ('12345678', True, '12345678'),
+                ('123456789', False, ''),
+                ('1234567\n1234\n', False, '1234567\n'),
+                ('1234567\n123\nx', False, '1234567\n123\n')):
+            with (self.subTest(output=output),
+                  patch.object(ci, 'MAX_LINE_CHARS', 8),
+                  patch.object(ci, 'MAX_LOG_CHARS', 12)):
+                process = MagicMock()
+                process.__enter__.return_value = process
+                process.stdout = StringIO(output)
+                process.poll.return_value = None
+                process.wait.return_value = 0
+                stream = StringIO()
+                with patch.object(ci.subprocess, 'Popen', return_value=process):
+                    if good:
+                        self.assertEqual(ci._run_logged(['fixture'], stream), (0, output))
+                        process.kill.assert_not_called()
+                        process.wait.assert_called_once_with()
+                    else:
+                        self.assertEqual(ci.run_cargo(platform='linux', stream=stream), 1)
+                        process.kill.assert_called_once_with()
+                        process.wait.assert_not_called()
+                        self.assertEqual(stream.getvalue(), published +
+                                         'CI Rust: relatório acima dos limites de caracteres.\n')
+                        self.assertNotIn('alvos=', stream.getvalue())
+                if good:
+                    self.assertEqual(stream.getvalue(), published)
+
+        report = fixture()
+        self.assertEqual(ci.verify_output(report.replace('\n', '\r\n'), 'linux'),
+                         ci.verify_output(report, 'linux'))
+        for separator in ('\r', '\v', '\f', '\x1c', '\x1d', '\x1e',
+                          '\x85', '\u2028', '\u2029'):
+            with self.subTest(separator=repr(separator)), self.assertRaisesRegex(
+                    ValueError, 'Separador de linha'):
+                ci.verify_output(report.replace('\n', separator, 1), 'linux')
+        line_limit = max(map(len, report.splitlines(keepends=True)))
+        with (patch.object(ci, 'MAX_LOG_CHARS', len(report)),
+              patch.object(ci, 'MAX_LINE_CHARS', line_limit)):
+            self.assertEqual(len(ci.verify_output(report, 'linux')), 13)
+            with self.assertRaises(ci.LogLimitError):
+                ci.verify_output(report + 'x', 'linux')
+            with patch.object(ci, 'MAX_LINE_CHARS', line_limit - 1):
+                with self.assertRaises(ci.LogLimitError):
+                    ci.verify_output(report, 'linux')
+            # Nem um relatório válido seguido de excesso pode produzir PASS.
+            process = MagicMock()
+            process.__enter__.return_value = process
+            process.stdout = StringIO(report + 'x')
+            process.poll.return_value = None
+            stream = StringIO()
+            with patch.object(ci.subprocess, 'Popen', return_value=process):
+                self.assertEqual(ci.run_cargo(platform='linux', stream=stream), 1)
+            process.kill.assert_called_once_with()
+            self.assertTrue(stream.getvalue().startswith(report))
+            self.assertNotIn('CI Rust: alvos=', stream.getvalue())
+
+        # Filho real, saída sem LF; não esperar um relatório completo para recusar.
+        command = [sys.executable, '-u', '-c',
+                   'import sys; sys.stdout.write("x" * 4096); sys.stdout.flush()']
+        stream = StringIO()
+        with (patch.object(ci, 'MAX_LINE_CHARS', 128),
+              patch.object(ci, 'MAX_LOG_CHARS', 1024), self.assertRaises(ci.LogLimitError)):
+            ci._run_logged(command, stream)
+        self.assertEqual(stream.getvalue(), '')
+
+    def test_log_failure_after_exit_does_not_report_success(self):
+        process = MagicMock()
+        process.__enter__.return_value = process
+        process.stdout = StringIO(fixture())
+        process.wait.return_value = 0
+        stream = StringIO()
+        original_write = stream.write
+
+        def write(text):
+            if text.startswith('CI Rust: alvos='):
+                raise OSError('fixture')
+            return original_write(text)
+
+        with (patch.object(ci.subprocess, 'Popen', return_value=process),
+              patch.object(stream, 'write', side_effect=write)):
+            self.assertEqual(ci.run_cargo(platform='linux', stream=stream), 1)
+        process.kill.assert_not_called()
+        self.assertNotIn('CI Rust: alvos=', stream.getvalue())

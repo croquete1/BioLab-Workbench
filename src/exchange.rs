@@ -5,7 +5,7 @@
 //! `fixture-echo`, sintética e sem significado biológico, destinada a provar o contrato.
 
 use crate::adapter::{parse_canonical_integer, parse_version, AdapterDescriptor, Version};
-use crate::{validate_reference, SCHEMA_VERSION};
+use crate::{valid_identifier, SCHEMA_VERSION};
 use std::fmt;
 
 /// Limite do cabeçalho de uma mensagem, sem o payload.
@@ -69,6 +69,24 @@ pub struct Response {
     pub request_id: u64,
     pub status: Status,
     pub payload: Vec<u8>,
+}
+
+// Vistas internas ligadas aos frames originais. A API pública mantém a
+// propriedade dos dados; consumidores de diagnóstico não precisam de cópias.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct RequestView<'a> {
+    pub(crate) request_id: u64,
+    adapter_id: &'a str,
+    adapter_version: Version,
+    operation: &'static str,
+    pub(crate) payload: &'a [u8],
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct ResponseView<'a> {
+    request_id: u64,
+    pub(crate) status: Status,
+    pub(crate) payload: &'a [u8],
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -205,13 +223,13 @@ fn parse_request_id(value: &str, fields: &'static [&'static str]) -> Result<u64,
         .ok_or_else(|| invalid(fields, 1))
 }
 
-/// Confirma que o payload tem exatamente o tamanho declarado.
-fn bounded_payload(
+/// Confirma o tamanho sem copiar; materializar só depois de aceitar a mensagem.
+fn bounded_payload<'a>(
     declared: &str,
-    payload: &[u8],
+    payload: &'a [u8],
     fields: &'static [&'static str],
     index: usize,
-) -> Result<Vec<u8>, ExchangeError> {
+) -> Result<&'a [u8], ExchangeError> {
     let declared =
         parse_canonical_integer(declared, u64::MAX).ok_or_else(|| invalid(fields, index))?;
     if declared > MAX_PAYLOAD_BYTES as u64 {
@@ -221,7 +239,7 @@ fn bounded_payload(
     match payload.len() {
         length if length < declared => Err(ExchangeError::TruncatedPayload),
         length if length > declared => Err(ExchangeError::TrailingBytes),
-        _ => Ok(payload.to_vec()),
+        _ => Ok(payload),
     }
 }
 
@@ -240,19 +258,37 @@ pub fn parse_request(
     descriptor: &AdapterDescriptor,
     frame: &[u8],
 ) -> Result<Request, ExchangeError> {
+    let view = parse_request_view(version, descriptor, frame)?;
+    Ok(Request {
+        request_id: view.request_id,
+        adapter_id: view.adapter_id.to_owned(),
+        adapter_version: view.adapter_version,
+        operation: view.operation,
+        payload: view.payload.to_vec(),
+    })
+}
+
+pub(crate) fn parse_request_view<'a>(
+    version: &str,
+    descriptor: &AdapterDescriptor,
+    frame: &'a [u8],
+) -> Result<RequestView<'a>, ExchangeError> {
     let fields = &REQUEST_FIELDS;
     let (values, payload) = split_frame(version, frame, fields)?;
     let request_id = parse_request_id(values[1], fields)?;
-    validate_reference(version, values[2], &"1".repeat(64)).map_err(|_| invalid(fields, 2))?;
+    // split_frame já confirmou a versão do contrato.
+    if !valid_identifier(values[2]) {
+        return Err(invalid(fields, 2));
+    }
     let adapter_version = parse_version(values[3]).ok_or_else(|| invalid(fields, 3))?;
     if values[2] != descriptor.adapter_id || adapter_version != descriptor.adapter_version {
         return Err(ExchangeError::AdapterMismatch);
     }
     let operation = parse_operation(values[4])?;
     let payload = bounded_payload(values[5], payload, fields, 5)?;
-    Ok(Request {
+    Ok(RequestView {
         request_id,
-        adapter_id: values[2].to_owned(),
+        adapter_id: values[2],
         adapter_version,
         operation,
         payload,
@@ -265,6 +301,26 @@ pub fn parse_response(
     request: &Request,
     frame: &[u8],
 ) -> Result<Response, ExchangeError> {
+    let request = RequestView {
+        request_id: request.request_id,
+        adapter_id: &request.adapter_id,
+        adapter_version: request.adapter_version,
+        operation: request.operation,
+        payload: &request.payload,
+    };
+    let view = parse_response_view(version, &request, frame)?;
+    Ok(Response {
+        request_id: view.request_id,
+        status: view.status,
+        payload: view.payload.to_vec(),
+    })
+}
+
+pub(crate) fn parse_response_view<'a>(
+    version: &str,
+    request: &RequestView<'_>,
+    frame: &'a [u8],
+) -> Result<ResponseView<'a>, ExchangeError> {
     let fields = &RESPONSE_FIELDS;
     let (values, payload) = split_frame(version, frame, fields)?;
     let request_id = parse_request_id(values[1], fields)?;
@@ -297,7 +353,7 @@ pub fn parse_response(
         Status::Rejected if !payload.is_empty() => Err(ExchangeError::RejectedWithPayload),
         // fixture-echo prova o transporte: o payload devolvido tem de ser idêntico.
         Status::Ok if payload != request.payload => Err(ExchangeError::EchoMismatch),
-        _ => Ok(Response {
+        _ => Ok(ResponseView {
             request_id,
             status,
             payload,
@@ -391,6 +447,98 @@ mod tests {
 
     fn parse(frame: &[u8]) -> Result<Request, ExchangeError> {
         parse_request("1", &descriptor(), frame)
+    }
+
+    #[test]
+    fn validated_payload_borrows_original_bytes() {
+        let data = vec![b'x'; MAX_PAYLOAD_BYTES];
+        let length = data.len().to_string();
+        let validated = bounded_payload(&length, &data, &RESPONSE_FIELDS, 6).unwrap();
+        assert!(std::ptr::eq(validated, data.as_slice()));
+        assert_eq!(
+            bounded_payload("65535", &data, &RESPONSE_FIELDS, 6),
+            Err(ExchangeError::TrailingBytes)
+        );
+        assert_eq!(
+            bounded_payload("65536", &data[..data.len() - 1], &RESPONSE_FIELDS, 6),
+            Err(ExchangeError::TruncatedPayload)
+        );
+        assert_eq!(
+            bounded_payload("65537", &data, &RESPONSE_FIELDS, 6),
+            Err(ExchangeError::PayloadTooLarge)
+        );
+    }
+
+    #[test]
+    fn exchange_views_borrow_frames_and_preserve_owned_api() {
+        let sent = request(&[b'x'; MAX_PAYLOAD_BYTES]);
+        let descriptor = descriptor();
+        let request_frame = encode_request(&sent);
+        let view = parse_request_view("1", &descriptor, &request_frame).unwrap();
+        assert!(std::ptr::eq(
+            view.payload,
+            &request_frame[request_frame.len() - MAX_PAYLOAD_BYTES..]
+        ));
+        assert_eq!(
+            parse_request("1", &descriptor, &request_frame),
+            Ok(sent.clone())
+        );
+        for status in [Status::Ok, Status::Rejected] {
+            let response = Response {
+                request_id: sent.request_id,
+                status,
+                payload: if status == Status::Ok {
+                    sent.payload.clone()
+                } else {
+                    Vec::new()
+                },
+            };
+            let frame = encode_response(&sent, &response);
+            let parsed = parse_response_view("1", &view, &frame).unwrap();
+            assert!(std::ptr::eq(
+                parsed.payload,
+                &frame[frame.len() - response.payload.len()..]
+            ));
+            assert_eq!(parsed.status, status);
+            assert_eq!(parse_response("1", &sent, &frame), Ok(response));
+            // O caminho emprestado e o público devolvem o mesmo erro.
+            let truncated = &frame[..frame.len() - 1];
+            assert_eq!(
+                parse_response_view("1", &view, truncated).unwrap_err(),
+                parse_response("1", &sent, truncated).unwrap_err()
+            );
+        }
+    }
+
+    #[test]
+    fn large_response_rejections_preserve_error_precedence() {
+        let sent = request(&[b'a'; MAX_PAYLOAD_BYTES]);
+        let mut reply = Response {
+            request_id: sent.request_id,
+            status: Status::Ok,
+            payload: sent.payload.clone(),
+        };
+        // A divergência só aparece no último byte.
+        reply.payload[MAX_PAYLOAD_BYTES - 1] = b'b';
+        let frame = encode_response(&sent, &reply);
+        assert_eq!(
+            parse_response("1", &sent, &frame),
+            Err(ExchangeError::EchoMismatch)
+        );
+        assert_eq!(
+            parse_response("1", &sent, &frame[..frame.len() - 1]),
+            Err(ExchangeError::TruncatedPayload)
+        );
+        reply.status = Status::Rejected;
+        assert_eq!(
+            parse_response("1", &sent, &encode_response(&sent, &reply)),
+            Err(ExchangeError::RejectedWithPayload)
+        );
+        reply.payload.clear();
+        assert_eq!(
+            parse_response("1", &sent, &encode_response(&sent, &reply)),
+            Ok(reply)
+        );
     }
 
     #[test]

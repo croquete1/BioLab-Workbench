@@ -150,3 +150,89 @@ Ambiente: Windows 11 Pro 10.0.26300, browser embutido da aplicação Claude (Chr
 Totais da main: 10 PASS e 1 INCONCLUSIVO. Candidata: 2 PASS, que não contam para a main. Nenhum resultado negativo foi convertido por hipótese de causa: a linha INCONCLUSIVO mantém-se até haver uma explicação demonstrada ou verificação num teclado físico.
 
 Limitações: só Windows e um motor Chromium; Linux, Firefox e outros motores NOT_RUN. Sem leitor de ecrã nem outra tecnologia assistiva, por isso anúncios, nomes acessíveis falados e modo de navegação virtual continuam por avaliar e nenhum leitor de ecrã é dado como validado. Revisão própria, não independente. F06.3 permanece aberta.
+
+### Encerramento do browser de teclado — 2026-12-15
+
+O CI pós-merge [49511814732](https://github.com/croquete1/BioLab-Workbench/actions/runs/49511814732) da atualização Python registou 23 testes executados em Ubuntu, mas falhou na limpeza do perfil temporário (`ENOTEMPTY` no diretório Default). A causa provável é atividade residual do Chromium, não uma regressão Python demonstrada. O teste passa a pedir encerramento cooperativo por DevTools antes de recorrer a terminate/kill do processo próprio, com prazos explícitos, e repete a limpeza apenas em erros transitórios por até cinco segundos. Erros persistentes ou inesperados continuam a falhar. Regressões simulam ambos os percursos de encerramento e erros de limpeza; CI da candidata por validar. Não prova contenção de processos descendentes, acessibilidade física ou isolamento de rede.
+
+## Percurso de exportação A2: projeção de filas antes da serialização
+
+A CLI descodifica cada ficheiro de fila assim que o lê e não retém os bytes brutos do primeiro enquanto lê o segundo. Os documentos continuam limitados individualmente a 3 MiB. A comparação usa o contrato público de `queue_compare.compare_snapshots`, com validação integral de cada lado. A geração de JSON, HTML ou ZIP recebe somente o modelo agregado; os snapshots descodificados deixam de estar retidos pela CLI antes da serialização. A API de biblioteca mantém a assinatura e a validação, sem prometer libertar bytes pertencentes ao chamador.
+
+Preservar a ordem de acesso (fila atual, anterior, mensagens) e a precedência de transporte: JSON inválido durante a descodificação da fila é representado internamente por uma sentinela de erro, sem traceback nem bytes retidos, até terminar as leituras previstas. O excesso da fila atual continua a impedir acesso a ficheiros seguintes. Nenhuma sentinela é publicada ou tratada como ausência. Erros de leitura dão 1, erros declarativos dão 2 e nenhum relatório parcial é produzido. Formatos e projeções anteriores mantêm-se. Esta alteração não mede RAM/RSS, não altera a fila persistente e não implica autorização, execução ou validação científica. Testes de equivalência e ordem no CI existente; F06.3 continua aberta.
+
+### Medição comparativa da exportação A2
+
+```text
+python -m scripts.benchmark_a2_export --samples 9
+```
+
+Comparar o percurso anterior (retenção dos buffers e documentos até terminar a serialização) com a leitura/projeção atual, em ficheiros temporários sintéticos com 1/100/10 000 tarefas por snapshot. Ambos usam as mesmas funções de contrato e serialização; o baseline é uma reprodução estrutural do caminho anterior para esta fixture válida, não um checkout separado. O ZIP resultante é confrontado byte a byte e verificado estruturalmente fora da medição. Mediana e p95 de leitura, descodificação, validação, comparação e serialização; pico tracemalloc em execução separada. Sem arranque de processo, escrita stdout, cache de disco a frio ou RSS. O teste normal exerce os casos de 1 e 10 000 tarefas com três amostras e regista uma linha A2_EXPORT_BENCHMARK por caso nos logs existentes, sem limiares temporais. Três amostras são evidência exploratória, não um benchmark de referência nem prova de 10×. Registar SHA, SO, Python e hardware antes de interpretar; resultados por confirmar.
+
+## Painel de diagnósticos de conferência guardados
+
+```text
+python -m scripts.report_audit --item a2-zip relatorio.zip --item inventory-summary resumo.json --output diagnostico.json
+python -m scripts.report_audit_view diagnostico.json --output diagnostico.html
+```
+
+O primeiro comando pode devolver 0, 1 ou 2 com um diagnóstico completo; confirmar o código de saída e a existência de um resultado novo, não confundir um ficheiro existente com publicação bem-sucedida. A falha de publicação devolve 1 e diagnóstico em stderr; não substitui ficheiros existentes. Escolher destinos novos numa pasta local estável com suporte a hard links. O auditor recusa também um destino que, após resolução do caminho, coincida com uma entrada selecionada ainda inexistente; não garante proteção contra alterações concorrentes de diretórios ou ligações. Sem `--output`, stdout permanece disponível, mas a redireção do shell pode truncar entradas ou resultados anteriores. O segundo lê apenas o diagnóstico explicitamente escolhido (ficheiro regular até 16 KiB), valida o contrato fechado v1–v7, posições consecutivas, tipos, estados, flags falsas e conservação das contagens antes de apresentar. Não relê os originais, não confirma que a conferência ocorreu e não reclassifica documentos. O HTML estático local tem resumo, distribuição por tipo derivada dos estados declarados, tabela por posição, cabeçalhos, regiões focáveis, navegação interna, estilos de impressão e limitações visíveis. Sem JavaScript, recursos externos ou caminhos/identificadores dos documentos. Alternativas: `--format text` ou `--format json` (canónico, sem modificar o conteúdo declarado). Código 0 significa apresentação completa de diagnóstico estruturalmente coerente, mesmo se o lote declara falhas; 2 diagnóstico inválido; 1 falha de transporte. Não confundir este código com o processo original. Provas do percurso a partir do auditor real com dados fictícios, originais removidos, limites, mutações, HTML estático e CLI. Testes estruturais de acessibilidade não substituem teste em browser ou revisão humana. F06.3 continua aberta.
+
+### HTML direto da conferência
+
+```text
+python -m scripts.report_audit --item a2-zip relatorio.zip --item inventory-summary resumo.json --format html --output diagnostico.html
+```
+
+O painel pode ser produzido numa única invocação, sem gravar ou reler JSON intermédio. Reutiliza o mesmo contrato fechado e as mesmas tabelas da apresentação guardada; a proveniência visível distingue conferência desta invocação de diagnóstico recebido, e o código de diagnóstico apresentado não promete sucesso da escrita final. Mantêm-se os códigos do auditor 0/1/2, incluindo saída completa em caso de falhas individuais. A API e as saídas anteriores do visualizador permanecem disponíveis. O contrato partilhado valida também o resultado produzido antes de o publicar. Testes de equivalência das tabelas, códigos, erro de escrita e seleção inválida antes da leitura. Não acrescenta capacidades de execução ou autenticação.
+
+### Diagnósticos com metadados nativos (v2)
+
+O painel aceita diagnósticos v1 dos nove tipos anteriores e v2 com os seis tipos nativos adicionais. O produtor emite v2 apenas quando a seleção inclui pelo menos um tipo novo, mesmo que o documento falhe. O consumidor valida os tipos por versão e rejeita combinações incoerentes. O HTML identifica a versão e distingue integridade física A1 de correspondência com a fixture e licença do checkout corrente. Os diagnósticos v1 conservam os formatos existentes. Mantêm-se o limite de 32 documentos e a proveniência distinta entre conferência atual e diagnóstico guardado.
+
+## CI — limpeza partilhada de perfis Chromium
+
+A correção da corrida de limpeza de #163 (CI 49511814732, ENOTEMPTY) estava limitada ao teclado. A mesma implementação `BrowserDirectory` passa para `tests/browser_support.py` e serve também os sete contextos temporários da suite de abertura real. Mantém perfis próprios, comandos, sandbox, verificações de browser, encerramento cooperativo do teclado e prazos anteriores. O orçamento de espera para repetir limpeza transitória é 5 s; não é um timeout absoluto de cada operação de filesystem. Só ENOTEMPTY/EACCES/EBUSY permitem nova tentativa, sem repetir a execução dos testes ou ignorar falhas persistentes. Seis regressões unitárias novas cobrem remoção real de perfil sintético, erros transitórios, prazo, erro inesperado, idempotência e propagação da exceção do corpo. Ensaio local Linux CPython 3.13.5, seis testes aprovados em 0,008 s, sem browser real. CI Windows/Linux obrigatório; não se presume redução de latência. Na referência pós-merge #278 (49771601378), o passo browser demorou 8 s no Ubuntu e 53 s no Windows; variação dos runners não é regressão comprovada. F06.3 permanece aberta.
+
+### Diagnósticos de documentos de origem (v4)
+
+A conferência aceita também `inventory-projection` (inventário v6 guardado: apenas campos usados pela projeção do resumo, não validação integral de todos os campos), `nvidia-inventory` (consulta NVIDIA guardada) e `queue-snapshot` (descrição JSON v1 da fila). O relatório continua a conter apenas estados, tipos, posições e contagens, sem caminhos, chaves ou valores de hardware. A limitação da projeção é visível no HTML e texto. O painel aceita v1–v4 e a versão mínima necessária é determinada pelos tipos, independentemente da ordem ou de falhas de leitura. Os lotes antigos mantêm os formatos e textos anteriores. Não abre a fila real, recolhe hardware ou autoriza tarefas. Limites por documento: 1 MiB, 64 KiB e 3 MiB respetivamente; 32 documentos e diagnóstico até 16 KiB. F06.3/F02.1 permanecem abertas.
+
+### Diagnósticos de comparação de inventários (v5)
+
+`inventory-comparison` confere a comparação declarativa v1 guardada, incluindo distribuição de VRAM opcional, sem reler originais. O painel mostra apenas estado, tipo, posição e contagens do diagnóstico, não valores ou identidade. V5 exige esse tipo; sem ele mantêm-se os contratos v1–v4 e respetiva ordem. Limite de entrada da comparação 128 KiB; diagnóstico 16 KiB, até 32 documentos. Coerência não comprova observações, cronologia nem capacidade de cálculo.
+
+### Diagnósticos guardados em lotes documentais (v6)
+
+O tipo `audit-diagnostic` representa a conferência estrutural de um diagnóstico previamente guardado. O painel indica que os originais não são relidos nem as falhas internas reclassificadas. Uma entrada coerente não significa que o lote original foi bem-sucedido. O diagnóstico exterior continua limitado a 32 posições e 16 KiB; conserva a versão mínima necessária quando os tipos mais recentes não estão presentes. Sem recursão, caminhos privados ou recursos externos. F06.3 permanece aberta.
+
+O painel v7 distingue os três tipos do caderno portátil: formato do caderno, integridade interna ZIP e correspondência com checkout local. A última não autentica a origem; a primeira não valida conteúdo das notas. A seleção de um tipo novo determina v7 mesmo com falhas; diagnósticos v1–v6 continuam suportados.
+
+### Arranque do browser no CI — P0 #425
+
+Os runs 50099528562 (pós-merge #421) e 50099853375 (#424) falharam em Windows/CPython 3.14.11 no teste de exportação física do caderno, antes da navegação: o marcador DevToolsActivePort não apareceu em 20 s. A causa exata do atraso não foi demonstrada. O cliente passa a admitir uma única segunda tentativa, exclusivamente se o processo estiver vivo e o marcador não for válido dentro do prazo inicial de 20 s. Encerra primeiro o processo anterior; inicia com perfil exclusivo novo e prazo de 40 s. Regista timeout e recuperação, não repete o teste, não recupera saída prematura do processo, erros de ligação ou navegação, nem aceita um marcador tardio ou uma porta inválida. Falha persistente continua a falhar o CI. Os prazos de navegação, transporte, exportação e sandbox não mudam. Os testes simulados e o CI real ainda aguardam prova no SHA candidato; um resultado verde isolado não demonstra eliminação da instabilidade.
+
+### Continuação P0 — prontidão HTTP (#427)
+
+O pós-merge 50110177504 da #426 voltou a falhar em Windows/CPython 3.14.11: após timeout do marcador no primeiro arranque, o segundo encontrou a porta, mas a leitura HTTP de /json/list expirou antes da navegação. A recuperação anterior não resolve todo o percurso de prontidão. Esta candidata distingue timeout de transporte de erro de protocolo e usa sondagens HTTP de até 5 s dentro de um único prazo de descoberta por tentativa (20 s/40 s). Só indisponibilidade transitória (timeout ou ligação recusada) permite nova sondagem; prazo global esgotado permite a segunda tentativa já existente, com novo perfil. Valida o alvo local na porta selecionada, não aceita resposta tardia ou processo terminado, nem recupera erros HTTP/JSON/protocolo, handshake ou navegação. A descoberta tem orçamento separado do marcador; os prazos das interações reais não mudam. Sem alterar sandbox, testes obrigatórios, skips ou workflows. A causa do atraso continua por demonstrar; quatro regressões simuladas e CI integral aguardam confirmação.
+
+### Comparar diagnósticos guardados
+
+```sh
+python -m scripts.report_audit_compare compare lote-a.json lote-b.json --output diferencas.json
+python -m scripts.report_audit_compare verify diferencas.json --format text
+```
+
+A comparação v1 reúne marginais por tipo e estado dos diagnósticos v1–v7 (até 32 posições e 16 KiB por entrada). A diferença é segundo menos primeiro, não uma transição de documento: não emparelha posições, não identifica originais, não estabelece cronologia nem reclassifica estados. Tipos ausentes num lado contribuem zero; todos os tipos presentes na união são representados em ordem canónica. O consumidor autónomo verifica contagens, diferenças, ordem, versões mínimas e conservação dos totais (limite 32 KiB). Não autentica a comparação nem confirma os originais. Código 0 significa comparação/apresentação coerente, mesmo com falhas declaradas; 1 leitura/publicação; 2 estrutura inválida. A saída explícita exige destino novo e hard links num diretório estável; sem execução científica. F06.3 permanece aberta.
+
+### Diagnóstico v8: comparações guardadas
+
+O tipo explícito `audit-comparison` confere a comparação de distribuições, sem reler originais ou os dois diagnósticos de origem. Exige diagnóstico exterior v8 mesmo em caso de falha; v1–v7 mantêm os tipos e versões anteriores. O comando de comparação aceita agora diagnósticos v8: a comparação passa a v2 apenas quando um lado é v8. Comparações v1 continuam limitadas a fontes v1–v7. O conteúdo é marginal, sem recursão ou emparelhamento. O painel e dossier apresentam o tipo e o estado declarado; não autenticam fontes. Limites anteriores mantidos. F06.3 aberta.
+
+### Conferir correspondência e apresentar diferenças em HTML
+
+```sh
+python -m scripts.report_audit_compare verify diferencas.json --previous lote-a.json --current lote-b.json --format html --output diferencas.html
+```
+
+Sem fontes, `verify` confere apenas a estrutura. Com ambos os diagnósticos explicitamente escolhidos, recalcula a projeção e exige igualdade integral de marginais, versões, totais e diferenças. Igualdade marginal não prova identidade de documentos, ordem das posições ou cronologia. Um único argumento de fonte é seleção inválida; divergência devolve 2 sem publicar, falha de leitura 1. JSON conserva o contrato v1/v2 sem acrescentar uma prova persistente de correspondência. O texto do modo com fontes e o HTML distinguem a proveniência; `compare --format html` também apresenta as diferenças acabadas de calcular. HTML estático com tabelas, cabeçalhos, regiões focáveis, navegação local, impressão e sinais explícitos. Sem JavaScript ou recursos externos. A prova de browser real deste novo HTML permanece pendente; F06.3 aberta.
