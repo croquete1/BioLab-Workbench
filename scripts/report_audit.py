@@ -5,8 +5,9 @@ from pathlib import Path
 
 from . import (a2_verify, benchmark_evidence, benchmark_suite, hardware_compare_verify, hardware_summary,
                metadata_verify, nvidia_summary, nvidia_telemetry, package_verify,
-               queue_summary, queue_verify, workspace_notebook, workspace_package)
-from .cli_exit import exit_cli, report_error, write_output
+               queue_summary, queue_verify, report_audit_compare, workspace_notebook, workspace_package)
+from .cli_exit import exit_cli, report_error
+from .workspace_output import publish
 from .local_input import read_regular_file
 
 from .report_audit_contract import (MAX_ITEMS, LIMITS, NATIVE_LIMITS, STATES, LABELS, FLAGS,
@@ -49,6 +50,7 @@ PAYLOAD_VALIDATORS = {
     'workspace-notebook': workspace_notebook.decode_notebook,
     'workspace-zip': lambda payload: package_verify.verify_package(payload, 'workspace'),
     'workspace-fixture': workspace_package.verify_checkout,
+    'audit-comparison': report_audit_compare.decode_comparison,
 }
 
 
@@ -114,6 +116,14 @@ def audit(items):
                             'counts': counts, 'items': rows})
 
 
+def _output_conflicts_with_input(destination, items):
+    """Distinguir caminhos selecionados, mesmo quando ainda não existem.
+
+    Resolver aliases de caminhos numa pasta estável, sem prometer proteção
+    contra mudanças concorrentes de diretório ou de ligações simbólicas.
+    """
+    target = destination.resolve(strict=False)
+    return any(Path(path).resolve(strict=False) == target for _, path in items)
 
 
 def main():
@@ -122,6 +132,8 @@ def main():
                         required=True, help='repetir até 32 vezes; tipo explícito')
     parser.add_argument('--format', choices=('json', 'text', 'html'), default='json')
     parser.epilog = 'Tipos: ' + ', '.join(LIMITS)
+    parser.add_argument('--output', type=Path, metavar='NOVO_FICHEIRO',
+                        help='publicar sem substituir ficheiros; exige hard links')
     args = parser.parse_args()
     try:
         report = audit([(kind, Path(path)) for kind, path in args.item])
@@ -136,7 +148,15 @@ def main():
         return report_error('Seleção de documentos inválida.', 2)
     # O documento de diagnóstico completo é útil mesmo quando há falhas.
     # Código 0 significa todos coerentes; escrita falhada prevalece (1).
-    written = write_output(output)
+    # Um documento selecionado mas ausente também é uma entrada, não um
+    # destino livre. Nunca criar o relatório no lugar dessa entrada.
+    if args.output is not None:
+        try:
+            if _output_conflicts_with_input(args.output, args.item):
+                return report_error('O destino coincide com um documento selecionado.', 1)
+        except (OSError, RuntimeError, ValueError):
+            return report_error('Não foi possível distinguir o destino das entradas.', 1)
+    written = publish(output, args.output)
     return written or _result_code_validated(report)
 
 

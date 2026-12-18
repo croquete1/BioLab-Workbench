@@ -1320,6 +1320,117 @@ fn queue_baseline_manual() {
     }
 }
 
+// Compara transições individuais e em lote com persistência real e bytes idênticos.
+#[test]
+#[ignore = "benchmark manual opt-in, inclui sincronizações reais"]
+fn queue_transition_batch_baseline_manual() {
+    use std::fmt::Write as _;
+    use std::time::Instant;
+
+    const SAMPLES: usize = 31;
+    println!(
+        "QUEUE_TRANSITION_BATCH os={} arch={} debug_assertions={}",
+        std::env::consts::OS,
+        std::env::consts::ARCH,
+        cfg!(debug_assertions)
+    );
+
+    for size in [10_usize, 100] {
+        let mut fixture = format!("{HEADER}\n");
+        for id in 1..=size {
+            writeln!(fixture, "{id}\tjob-{id}\tx\tqueued\t0").unwrap();
+        }
+        let ids: Vec<_> = (1..=size as u64).collect();
+        let mut individual_start = Vec::with_capacity(SAMPLES);
+        let mut batch_start = Vec::with_capacity(SAMPLES);
+        let mut individual_cancel = Vec::with_capacity(SAMPLES);
+        let mut batch_cancel = Vec::with_capacity(SAMPLES);
+
+        for sample in 0..=SAMPLES {
+            let individual_dir = Dir::new();
+            let batch_dir = Dir::new();
+            fs::write(individual_dir.file(), &fixture).unwrap();
+            fs::write(batch_dir.file(), &fixture).unwrap();
+            let mut individual = Queue::open(&individual_dir.file()).unwrap();
+            let mut batch = Queue::open(&batch_dir.file()).unwrap();
+
+            let mut start_individual = || {
+                let start = Instant::now();
+                for _ in &ids {
+                    let _started = individual.start_next().unwrap();
+                }
+                start.elapsed().as_nanos()
+            };
+            let mut start_batch = || {
+                let start = Instant::now();
+                let started = batch.start_batch(size).unwrap();
+                let elapsed = start.elapsed().as_nanos();
+                assert_eq!(
+                    started,
+                    ids.iter().copied().map(|id| (id, 1)).collect::<Vec<_>>()
+                );
+                elapsed
+            };
+            let (individual_start_ns, batch_start_ns) = if sample % 2 == 0 {
+                (start_individual(), start_batch())
+            } else {
+                let batch_ns = start_batch();
+                (start_individual(), batch_ns)
+            };
+            assert_eq!(individual.jobs(), batch.jobs());
+            assert_eq!(
+                fs::read(individual_dir.file()).unwrap(),
+                fs::read(batch_dir.file()).unwrap()
+            );
+
+            let mut cancel_individual = || {
+                let start = Instant::now();
+                for id in &ids {
+                    individual.cancel(*id).unwrap();
+                }
+                start.elapsed().as_nanos()
+            };
+            let mut cancel_batch = || {
+                let start = Instant::now();
+                batch.cancel_batch(&ids).unwrap();
+                start.elapsed().as_nanos()
+            };
+            let (individual_cancel_ns, batch_cancel_ns) = if sample % 2 == 0 {
+                (cancel_individual(), cancel_batch())
+            } else {
+                let batch_ns = cancel_batch();
+                (cancel_individual(), batch_ns)
+            };
+            assert_eq!(individual.jobs(), batch.jobs());
+            assert_eq!(
+                fs::read(individual_dir.file()).unwrap(),
+                fs::read(batch_dir.file()).unwrap()
+            );
+
+            if sample != 0 {
+                individual_start.push(individual_start_ns);
+                batch_start.push(batch_start_ns);
+                individual_cancel.push(individual_cancel_ns);
+                batch_cancel.push(batch_cancel_ns);
+            }
+        }
+
+        for (operation, mut times) in [
+            ("individual_start", individual_start),
+            ("batch_start", batch_start),
+            ("individual_cancel", individual_cancel),
+            ("batch_cancel", batch_cancel),
+        ] {
+            times.sort_unstable();
+            println!(
+                "QUEUE_TRANSITION_BATCH size={size} operation={operation} samples={SAMPLES} median_ns={} p95_ns={}",
+                times[SAMPLES / 2],
+                times[(SAMPLES * 95).div_ceil(100) - 1]
+            );
+        }
+    }
+}
+
 #[test]
 fn dense_prefix_and_sparse_high_ids_resolve_without_aliasing() {
     use biolab_core::queue::MAX_JOB_ID;

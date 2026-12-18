@@ -1,6 +1,11 @@
 """Apresentação estática do relatório A2 já validado, sem execução."""
 from html import escape
 
+if __package__:
+    from .adapter_resources import render_text as render_resources
+else:
+    from adapter_resources import render_text as render_resources
+
 LABELS = {'added': 'Adicionada', 'removed': 'Removida',
           'changed': 'Alterada', 'unchanged': 'Inalterada'}
 
@@ -17,18 +22,23 @@ REQUIREMENT_LABELS = (('cpu_threads', 'Threads de CPU', 'threads'),
                       ('disk_mib', 'Disco temporário', 'MiB'), ('timeout_s', 'Prazo', 's'))
 
 
-def adapter_section(adapter):
+def adapter_section(adapter, *, compared=False):
     """Secção opcional; apresenta requisitos declarados sem os comparar com o inventário."""
     requirements = ''.join(
         '<tr><th scope="row">' + label + '</th><td>' + str(adapter['requirements'][key]) +
         ' ' + unit + '</td></tr>'
         for key, label, unit in REQUIREMENT_LABELS
     )
+    notice = ('<strong>Requisitos declarados, não confrontados.</strong>\n'
+              'O relatório não compara estes valores com o inventário, não seleciona backend,\n'
+              'não reserva recursos e não autoriza execução. O artefacto não foi verificado.'
+              if not compared else
+              '<strong>Requisitos declarados, comparados apenas aritmeticamente.</strong>\n'
+              'Consultar a secção de comparação de recursos. Não seleciona backend,\n'
+              'não reserva recursos e não autoriza execução. O artefacto não foi verificado.')
     return f"""<section id="adaptador" aria-labelledby="titulo-adaptador" tabindex="-1">
 <h2 id="titulo-adaptador">Adaptador declarado</h2>
-<p class="notice"><strong>Requisitos declarados, não confrontados.</strong>
-O relatório não compara estes valores com o inventário, não seleciona backend,
-não reserva recursos e não autoriza execução. O artefacto não foi verificado.</p>
+<p class="notice">{notice}</p>
 <p>Identificador <code>{escape(adapter['adapter_id'])}</code>, versão
 <code>{escape(adapter['adapter_version'])}</code>, backend {BACKEND_LABELS[adapter['backend']]},
 rede declarada: nenhuma.</p>
@@ -177,9 +187,19 @@ def render_report(report):
     # Sem descritor, o HTML mantém exatamente os bytes anteriores.
     adapter = report.get('adapter')
     adapter_nav = '<li><a href="#adaptador">Adaptador</a></li>' if adapter is not None else ''
-    adapter_html = adapter_section(adapter) if adapter is not None else ''
+    resources = report.get('resource_comparison')
+    adapter_html = (adapter_section(adapter, compared=resources is not None)
+                    if adapter is not None else '')
+    resource_nav = '<li><a href="#recursos">Recursos</a></li>' if resources is not None else ''
+    resource_html = ('<section id="recursos" aria-labelledby="titulo-recursos" tabindex="-1">'
+                     '<h2 id="titulo-recursos">Comparação quantitativa de recursos</h2><pre>'
+                     + escape(render_resources(resources)) + '</pre></section>\n'
+                     if resources is not None else '')
     adapter_limit = ('<li>Descritor de adaptador v1: requisitos declarados, não verificados '
                      'nem comparados com o inventário.</li>\n' if adapter is not None else '')
+    if resources is not None:
+        adapter_limit = ('<li>Comparação aritmética de requisitos e inventário; '
+                         'sem compatibilidade, identidade, reserva ou autorização verificadas.</li>\n')
     queue = report.get('queue_summary')
     queue_nav = '<li><a href="#fila">Fila</a></li>' if queue is not None else ''
     queue_html = queue_section(queue) if queue is not None else ''
@@ -239,7 +259,7 @@ Nenhuma tarefa foi executada por este relatório. Não constitui prova científi
 validação clínica, revisão ou avaliação de capacidade de cálculo.</p>
 <nav aria-label="Secções do relatório"><ul>
 <li><a href="#referencias">Referências</a></li><li><a href="#comparacao">Comparação</a></li>
-<li><a href="#inventario">Inventário</a></li>{nvidia_nav}{adapter_nav}{queue_nav}{queue_comparison_nav}{exchange_nav}<li><a href="#limites">Limitações</a></li>
+<li><a href="#inventario">Inventário</a></li>{nvidia_nav}{adapter_nav}{resource_nav}{queue_nav}{queue_comparison_nav}{exchange_nav}<li><a href="#limites">Limitações</a></li>
 </ul></nav>
 </header>
 <main id="conteudo" tabindex="-1">
@@ -267,7 +287,7 @@ Alteradas: {comparison['changed']} · Inalteradas: {comparison['unchanged']}.</p
 <p>O relatório não recolhe novas observações nem confirma capacidade de cálculo.</p>
 <pre>{inventory}</pre>
 </section>
-{nvidia_html}{adapter_html}{queue_html}{queue_comparison_html}{exchange_html}<section id="limites" aria-labelledby="titulo-limites" tabindex="-1">
+{nvidia_html}{adapter_html}{resource_html}{queue_html}{queue_comparison_html}{exchange_html}<section id="limites" aria-labelledby="titulo-limites" tabindex="-1">
 <h2 id="titulo-limites">Limitações e proveniência</h2>
 <ul><li>Origem: envelope fornecido pelo operador; não certifica autenticidade.</li>
 <li>Formato de referências v1, comparação v1 e inventário v6.</li>

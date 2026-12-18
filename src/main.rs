@@ -2,7 +2,8 @@
 #![forbid(unsafe_code)]
 
 use biolab_core::adapter::{
-    parse_descriptor, validate_descriptor, AdapterDescriptor, MAX_DESCRIPTOR_BYTES,
+    parse_catalog, parse_descriptor, validate_descriptor, AdapterDescriptor, MAX_CATALOG_BYTES,
+    MAX_DESCRIPTOR_BYTES,
 };
 use biolab_core::comparison::{
     compare_document, describe_document, describe_pair, ComparisonDetails, MAX_COMPARISON_BYTES,
@@ -15,7 +16,7 @@ use std::fmt::Write as _;
 use std::io::{self, Read, Write};
 use std::process::ExitCode;
 
-const USAGE: &str = "Utilização: biolab-core check-reference <versão> <identificador> <sha256>\n       biolab-core check-manifest <versão> (TSV em stdin)\n       biolab-core describe-manifest <versão> (TSV em stdin)\n       biolab-core compare-manifests <versão> (dois TSV separados por --- em stdin)\n       biolab-core describe-comparison <versão> (mesmo transporte de comparação)\n       biolab-core describe-pair <versão> (mesmo transporte de comparação)\n       biolab-core check-adapter <versão> (descritor TSV em stdin)\n       biolab-core describe-adapter <versão> (descritor TSV em stdin)\n       biolab-core describe-queue <versão> (ficheiro da fila em stdin)\n       biolab-core check-exchange-log <versão> (lote binário sintético em stdin)";
+const USAGE: &str = "Utilização: biolab-core check-reference <versão> <identificador> <sha256>\n       biolab-core check-manifest <versão> (TSV em stdin)\n       biolab-core describe-manifest <versão> (TSV em stdin)\n       biolab-core compare-manifests <versão> (dois TSV separados por --- em stdin)\n       biolab-core describe-comparison <versão> (mesmo transporte de comparação)\n       biolab-core describe-pair <versão> (mesmo transporte de comparação)\n       biolab-core check-adapter <versão> (descritor TSV em stdin)\n       biolab-core describe-adapter <versão> (descritor TSV em stdin)\n       biolab-core describe-adapter-catalog <versão> (descritores TSV separados por --- em stdin)\n       biolab-core describe-queue <versão> (ficheiro da fila em stdin)\n       biolab-core check-exchange-log <versão> (lote binário sintético em stdin)";
 
 #[derive(Debug)]
 enum CliError {
@@ -270,6 +271,38 @@ fn response(
         return Ok(output);
     }
 
+    if command == "describe-adapter-catalog" {
+        let version = args.next().ok_or_else(|| invalid(USAGE))?;
+        if args.next().is_some() {
+            return Err(invalid(USAGE));
+        }
+        let version = version
+            .to_str()
+            .ok_or_else(|| invalid("argumentos com codificação inválida"))?;
+        if version != SCHEMA_VERSION {
+            return Err(invalid("versão de contrato não suportada"));
+        }
+        let bytes = read_bounded(input, MAX_CATALOG_BYTES)?;
+        let entries = parse_catalog(version, &bytes).map_err(|error| invalid(error.to_string()))?;
+        let mut output = String::new();
+        write!(
+            output,
+            r#"{{"schema_version":1,"format_valid":true,"descriptor_count":{},"descriptors":["#,
+            entries.len()
+        )
+        .expect("formatar numa String não falha");
+        for (index, descriptor) in entries.iter().enumerate() {
+            if index != 0 {
+                output.push(',');
+            }
+            append_adapter_json(&mut output, descriptor);
+        }
+        output.push_str(
+            r#"],"artifact_verified":false,"resources_reserved":false,"execution_authorized":false,"review_verified":false}"#,
+        );
+        return Ok(output);
+    }
+
     if command == "check-exchange-log" {
         let version = args.next().ok_or_else(|| invalid(USAGE))?;
         if args.next().is_some() {
@@ -281,9 +314,11 @@ fn response(
         if version != SCHEMA_VERSION {
             return Err(invalid("versão de contrato não suportada"));
         }
-        let bytes = read_bounded(input, exchange_log::MAX_LOG_BYTES)?;
         let summary =
-            exchange_log::check_log(version, &bytes).map_err(|error| invalid(error.to_string()))?;
+            exchange_log::check_log_reader(version, input).map_err(|error| match error {
+                exchange_log::LogReadError::Contract(error) => invalid(error.to_string()),
+                exchange_log::LogReadError::Read(_) => CliError::Read,
+            })?;
         return Ok(format!(
             r#"{{"schema_version":1,"format_valid":true,"pair_count":{},"ok":{},"rejected":{},"request_payload_bytes":{},"response_payload_bytes":{},"transport_verified":false,"artifact_verified":false,"execution_authorized":false,"review_verified":false}}"#,
             summary.pairs,

@@ -20,7 +20,23 @@ As quatro provas do pacote portátil (#388) passaram nas seis configurações Py
 As cinco provas de publicação exclusiva (#390) passaram nas seis configurações Python de 49940845307.
 A regressão de auditoria de cadernos (#392) passou nas seis configurações Python de 49942778572.
 As cinco provas de reconciliação de CI (#394) passaram nas seis configurações Python de 49943913643.
-Total: 719 IDs.
+As cinco provas de diagnóstico de recursos (#398) passaram nas seis configurações Python de 49946158358.
+As quatro provas A2 de comparação de recursos (#402) passaram nas seis configurações Python de 49948255132.
+As quatro provas de publicação exclusiva A2 (#404) passaram nas seis configurações Python de 49949687832.
+As quatro provas de comparação NVIDIA (#408) passaram nas seis configurações Python de 50026335903.
+As quatro provas de VRAM livre (#410) passaram nas seis configurações de 50035801168.
+As duas provas de publicação A1 (#412) passaram nas seis configurações de 50055169340.
+As três provas de publicação do núcleo (#414) passaram nas seis configurações de 50064154257.
+As duas provas de limites de tentativas (#416) passaram nas seis configurações de 50073713093.
+As duas provas de publicação de auditoria (#418) passaram nas seis configurações de 50090583903.
+As três provas de #421/#422 passaram nas seis configurações de 50097740701 e 50097749969.
+As quatro provas de arranque do browser (#426) passaram nas seis configurações de 50107350899.
+As quatro provas de prontidão HTTP (#428) passaram nas seis configurações de 50119103521.
+As duas provas de associação REST (#424) passaram nas seis configurações de 50121110247.
+As quatro provas de comparação de diagnósticos (#430) passaram nas seis configurações de 50123763141.
+As duas provas de integração v8 (#432) passaram nas seis configurações de 50130628099.
+As três provas de reconciliação e HTML (#434) passaram nas seis configurações de 50133660889.
+Total: 781 IDs.
 Integração preservada nos dois SO, conforme #298 (49786865915).
 A prova de compilação própria #368 (49914932091) passou nos quatro
 percursos metadata, totalizando 16 identidades obrigatórias nessa suite.
@@ -37,6 +53,14 @@ REQUIRED_TESTS = {
         'test_a2_structured_inventory.StructuredInventoryTests.test_maximum_graphics_and_cli',
         'test_a2_structured_inventory.StructuredInventoryTests.test_raw_and_saved_summary_equivalence_in_all_formats',
         'test_a2_structured_inventory.StructuredInventoryTests.test_structured_text_consistency_and_mutations',
+        'test_a2_publication.A2PublicationTests.test_a2_export_and_compare_formats',
+        'test_a2_publication.A2PublicationTests.test_hardware_comparison_formats_and_transports',
+        'test_a2_publication.A2PublicationTests.test_invalid_missing_and_unwritable_destinations',
+        'test_a2_publication.A2PublicationTests.test_inventory_formats_and_transports',
+        'test_a2_resources.A2ResourceTests.test_cli_module_and_direct_script',
+        'test_a2_resources.A2ResourceTests.test_explicit_option_and_unknown_values',
+        'test_a2_resources.A2ResourceTests.test_recalculated_hashes_and_type_confusion_rejected',
+        'test_a2_resources.A2ResourceTests.test_roundtrip_all_formats_and_legacy',
         'test_a2_verified_members.VerifiedMembersTests.test_benchmark_and_divergence',
         'test_a2_verified_members.VerifiedMembersTests.test_exact_member_comparison_not_prefix_or_neighbour',
         'test_a2_verified_members.VerifiedMembersTests.test_invalid_packages_never_reach_model_or_render',
@@ -62,6 +86,21 @@ REQUIRED_TESTS = {
         'test_adapter_report.AdapterReportTests.test_invalid_or_ambiguous_adapter_yields_no_report',
         'test_adapter_report.AdapterReportTests.test_package_contains_both_representations_and_verifies',
         'test_adapter_report.AdapterReportTests.test_report_adds_only_the_adapter_and_keeps_other_fields',
+        'test_adapter_resources.AdapterCatalogBenchmarkTests.test_checkout_rejects_hidden_files_flags_and_transformations',
+        'test_adapter_resources.AdapterCatalogBenchmarkTests.test_compare_alternates_and_rejects_divergence',
+        'test_adapter_resources.AdapterCatalogBenchmarkTests.test_exact_worker_executes_catalog_for_all_cases',
+        'test_adapter_resources.AdapterCatalogBenchmarkTests.test_measure_rejects_mutation',
+        'test_adapter_resources.AdapterCatalogTests.test_catalog_cli_publication_and_failure',
+        'test_adapter_resources.AdapterCatalogTests.test_catalog_closed_order_conflicts_and_bounds',
+        'test_adapter_resources.AdapterCatalogTests.test_catalog_full_graphics_inventory_mixed_backends',
+        'test_adapter_resources.AdapterCatalogTests.test_catalog_rejects_invalid_inputs_before_comparison',
+        'test_adapter_resources.AdapterCatalogTests.test_catalog_validates_projection_and_distribution_once',
+        'test_adapter_resources.AdapterCatalogTests.test_shared_catalog_matrix_and_unknowns',
+        'test_adapter_resources.AdapterResourceTests.test_cli_json_text_and_exclusive_output',
+        'test_adapter_resources.AdapterResourceTests.test_cpu_backend_and_summary_equivalence',
+        'test_adapter_resources.AdapterResourceTests.test_exact_differences_and_immutable_inputs',
+        'test_adapter_resources.AdapterResourceTests.test_reject_invalid_contracts_and_size_before_output',
+        'test_adapter_resources.AdapterResourceTests.test_unknown_not_zero_and_no_cpu_total_fallback',
         'test_benchmark_a2_export.BenchmarkA2ExportTests.test_equivalent_export_small_and_maximum',
         'test_benchmark_a2_export.BenchmarkA2ExportTests.test_invalid_parameters_and_divergence',
         'test_benchmark_a2_export.BenchmarkA2ExportTests.test_trace_stops_on_failure',
@@ -123,8 +162,18 @@ REQUIRED_TESTS = {
         'test_browser_support.BrowserDirectoryTests.test_context_manager_retries_all_supported_transient_errors',
         'test_browser_support.BrowserDirectoryTests.test_deadline_bounds_last_sleep_and_propagates_error',
         'test_browser_support.BrowserDirectoryTests.test_unexpected_error_is_not_retried',
+        'test_browser_support.BrowserStartupTests.test_marker_acceptance_is_bounded_and_validates_port',
+        'test_browser_support.BrowserStartupTests.test_marker_timeout_restarts_with_distinct_profile',
+        'test_browser_support.BrowserStartupTests.test_other_startup_errors_never_retry',
+        'test_browser_support.BrowserStartupTests.test_persistent_marker_failure_is_not_accepted',
+        'test_browser_support.BrowserStartupTests.test_target_protocol_and_process_errors_are_fatal',
+        'test_browser_support.BrowserStartupTests.test_target_readiness_recovers_only_transient_transport',
+        'test_browser_support.BrowserStartupTests.test_target_timeout_has_absolute_budget_and_rejects_late_reply',
+        'test_browser_support.BrowserStartupTests.test_target_timeout_recovers_once_before_handshake',
         'test_ci_merge.CIMergeTests.test_checkout_observations_and_tree_mismatch',
         'test_ci_merge.CIMergeTests.test_cli_complete_pair_and_incomplete_protection',
+        'test_ci_merge.CIMergeTests.test_explicit_pr_association_and_legacy_absence',
+        'test_ci_merge.CIMergeTests.test_explicit_pr_association_rejects_contradictions',
         'test_ci_merge.CIMergeTests.test_mixed_runs_attempts_steps_labels_and_job_ids',
         'test_ci_merge.CIMergeTests.test_pair_exact_and_immutable',
         'test_ci_merge.CIMergeTests.test_wrong_pr_base_head_merge_and_repository',
@@ -243,6 +292,8 @@ REQUIRED_TESTS = {
         'test_cpu_topology.CpuTopologyTests.test_unsupported_platform_is_explicit',
         'test_cpu_topology.CpuTopologyTests.test_windows_dispatch',
         'test_demo_package.DemoPackageTests.test_every_content_member_is_covered_by_digest',
+        'test_demo_package.DemoPackageTests.test_explicit_output_preparation_failure_leaves_no_file',
+        'test_demo_package.DemoPackageTests.test_explicit_publication_preserves_existing_files',
         'test_demo_package.DemoPackageTests.test_extracted_demo_has_identical_bytes_and_explicit_limitations',
         'test_demo_package.DemoPackageTests.test_invalid_fixture_and_missing_license_do_not_publish_package',
         'test_demo_package.DemoPackageTests.test_output_size_boundary_and_preflight',
@@ -287,6 +338,7 @@ REQUIRED_TESTS = {
         'test_exchange_log_pack.ExchangeLogPackTests.test_cli_files_and_late_errors_without_partial_output',
         'test_exchange_log_pack.ExchangeLogPackTests.test_demo_is_deterministic_and_does_not_read_files',
         'test_exchange_log_pack.ExchangeLogPackTests.test_exact_framing_binary_payload_and_order',
+        'test_exchange_log_pack.ExchangeLogPackTests.test_explicit_output_preserves_frames_and_rejects_late_failure',
         'test_exchange_log_pack.ExchangeLogPackTests.test_file_producer_matches_maximum_in_memory_envelope',
         'test_exchange_log_pack.ExchangeLogPackTests.test_files_append_each_pair_before_reading_next',
         'test_exchange_log_pack.ExchangeLogPackTests.test_large_mixed_pairs_reuse_two_buffers_and_reject_late_errors',
@@ -469,6 +521,10 @@ REQUIRED_TESTS = {
         'test_nvidia_inventory.NvidiaInventoryTests.test_reader_preparation_failure_is_unavailable',
         'test_nvidia_inventory.NvidiaInventoryTests.test_unavailable_fields',
         'test_nvidia_inventory.NvidiaInventoryTests.test_unsupported_system',
+        'test_nvidia_resources.NvidiaResourceTests.test_a2_v2_recalculation_and_historical_v1',
+        'test_nvidia_resources.NvidiaResourceTests.test_cli_saved_nvidia_and_preserve_sources',
+        'test_nvidia_resources.NvidiaResourceTests.test_separate_distributions_and_immutable_inputs',
+        'test_nvidia_resources.NvidiaResourceTests.test_zero_unknown_cpu_and_invalid_summary',
         'test_nvidia_summary.NvidiaSummaryTests.test_all_formats_and_omission',
         'test_nvidia_summary.NvidiaSummaryTests.test_cli_saved_file_errors_and_no_partial_output',
         'test_nvidia_summary.NvidiaSummaryTests.test_empty_and_unavailable_states_distinct',
@@ -525,6 +581,7 @@ REQUIRED_TESTS = {
         'test_queue_compare.QueueCompareTests.test_empty_tails_and_same_key_with_different_id',
         'test_queue_compare.QueueCompareTests.test_equal_counts_hide_changes_and_conflicts',
         'test_queue_compare.QueueCompareTests.test_every_state_pair_with_independent_oracle',
+        'test_queue_compare.QueueCompareTests.test_explicit_output_preserves_both_snapshots',
         'test_queue_compare.QueueCompareTests.test_invalid_contract_either_side_and_cli',
         'test_queue_compare.QueueCompareTests.test_invalid_previous_never_reads_or_decodes_current',
         'test_queue_compare.QueueCompareTests.test_maximum_snapshots_and_size_limit',
@@ -546,6 +603,7 @@ REQUIRED_TESTS = {
         'test_queue_summary.QueueSummaryTests.test_all_states_attempts_and_fifo_head',
         'test_queue_summary.QueueSummaryTests.test_cli_saved_file_and_stdin_and_failure_codes',
         'test_queue_summary.QueueSummaryTests.test_closed_contract_and_inconsistent_counts',
+        'test_queue_summary.QueueSummaryTests.test_explicit_output_preserves_snapshot_and_reports',
         'test_queue_summary.QueueSummaryTests.test_job_validation_includes_order_keys_attempts_and_types',
         'test_queue_summary.QueueSummaryTests.test_maximum_queue_and_id_limits',
         'test_queue_summary.QueueSummaryTests.test_optimized_validation_matches_frozen_baseline',
@@ -553,6 +611,10 @@ REQUIRED_TESTS = {
         'test_queue_summary.QueueSummaryTests.test_small_snapshots_use_direct_validation',
         'test_queue_verify.QueueVerifyTests.test_all_single_record_state_attempt_boundary_pairs',
         'test_queue_verify.QueueVerifyTests.test_cli_and_invalid_documents',
+        'test_queue_verify.QueueVerifyTests.test_direction_capacity_accepts_mixed_exhaustion_and_unmatched',
+        'test_queue_verify.QueueVerifyTests.test_direction_capacity_rejects_forced_and_overlapping_pairs',
+        'test_queue_verify.QueueVerifyTests.test_direction_bounds_accept_exhaustive_two_pair_boundaries',
+        'test_queue_verify.QueueVerifyTests.test_direction_bounds_reject_impossible_state_floors',
         'test_queue_verify.QueueVerifyTests.test_magnitude_and_conflict_bounds',
         'test_queue_verify.QueueVerifyTests.test_random_and_maximum_valid_projections',
         'test_queue_verify.QueueVerifyTests.test_shared_contract',
@@ -587,9 +649,12 @@ REQUIRED_TESTS = {
         'test_release_source.WriteReleaseTests.test_sha256sums_is_published_last',
         'test_release_source.WriteReleaseTests.test_short_writes_are_completed_or_refused',
         'test_report_audit.ReportAuditTests.test_all_contracts_and_no_content_publication',
+        'test_report_audit.ReportAuditTests.test_audit_comparison_mixed_v8_and_dossier',
         'test_report_audit.ReportAuditTests.test_cli_complete_diagnostic_even_on_failure',
         'test_report_audit.ReportAuditTests.test_direct_html_checks_write_failure_and_selection_before_io',
         'test_report_audit.ReportAuditTests.test_direct_html_uses_same_contract_and_preserves_codes',
+        'test_report_audit.ReportAuditTests.test_explicit_output_preserves_documents_and_diagnostic_codes',
+        'test_report_audit.ReportAuditTests.test_missing_selected_input_cannot_be_created_as_output',
         'test_report_audit.ReportAuditTests.test_mixed_failures_continue_in_order_and_precedence',
         'test_report_audit.ReportAuditTests.test_native_mixed_cli_and_saved_panel',
         'test_report_audit.ReportAuditTests.test_no_format_inference_and_closed_json',
@@ -599,10 +664,19 @@ REQUIRED_TESTS = {
         'test_report_audit.ReportAuditTests.test_source_documents_versions_limits_and_cli',
         'test_report_audit.ReportAuditTests.test_version_selection_and_distinct_a1_contracts',
         'test_report_audit.ReportAuditTests.test_workspace_mixed_audit_distinguishes_integrity_and_fixture',
+        'test_report_audit_compare.AuditCompareTests.test_cli_publication_verification_and_failures',
+        'test_report_audit_compare.AuditCompareTests.test_cli_reconciles_explicit_sources_and_preserves_destinations',
+        'test_report_audit_compare.AuditCompareTests.test_html_accessibility_and_provenance',
+        'test_report_audit_compare.AuditCompareTests.test_maximum_and_zero_differences',
+        'test_report_audit_compare.AuditCompareTests.test_mixed_versions_and_marginal_differences',
+        'test_report_audit_compare.AuditCompareTests.test_reconcile_requires_exact_marginals_not_order_or_identity',
+        'test_report_audit_compare.AuditCompareTests.test_rejects_forged_comparison_and_invalid_inputs',
+        'test_report_audit_compare.AuditCompareTests.test_v8_sources_require_comparison_v2_and_preserve_legacy',
         'test_report_audit_view.AuditViewTests.test_accessible_static_html_and_maximum_rows',
         'test_report_audit_view.AuditViewTests.test_cli_malformed_and_transport',
         'test_report_audit_view.AuditViewTests.test_closed_contract_and_conservation',
         'test_report_audit_view.AuditViewTests.test_current_and_saved_presentation_have_identical_tables_and_distinct_provenance',
+        'test_report_audit_view.AuditViewTests.test_explicit_output_saved_view_preserves_source_and_status',
         'test_report_audit_view.AuditViewTests.test_producer_roundtrip_and_presentation_after_removing_originals',
         'test_roadmap.GitEvidenceTests.test_duplicate_reference_rejected',
         'test_roadmap.GitEvidenceTests.test_existing_main_commit_accepted',
@@ -655,6 +729,10 @@ REQUIRED_TESTS = {
         'test_telemetry_comparison_verify.TelemetryComparisonVerifyTests.test_cli_and_audit_version_and_no_probe',
         'test_telemetry_comparison_verify.TelemetryComparisonVerifyTests.test_reject_inconsistent_marginals_and_flags',
         'test_telemetry_comparison_verify.TelemetryComparisonVerifyTests.test_roundtrip_all_status_pairs',
+        'test_telemetry_resources.TelemetryResourceTests.test_a2_v3_and_legacy_versions_with_rebuilt_packages',
+        'test_telemetry_resources.TelemetryResourceTests.test_exact_marginal_comparison_and_immutable_sources',
+        'test_telemetry_resources.TelemetryResourceTests.test_maximum_distribution_and_cli_publication',
+        'test_telemetry_resources.TelemetryResourceTests.test_states_cpu_and_strict_projection',
         'test_upstreams.DetachedTableRowsTests.test_detached_blob_rows_rejected_even_when_malformed',
         'test_upstreams.DetachedTableRowsTests.test_detached_summary_rows_rejected',
         'test_upstreams.DetachedTableRowsTests.test_prose_and_separate_section_remain_allowed',
@@ -763,6 +841,7 @@ REQUIRED_TESTS = {
         'e2e_demo_browser.MetadataBrowserTests.test_metadata_report_with_adapter_opens_navigates_and_reflows',
         'e2e_demo_browser.MetadataBrowserTests.test_metadata_report_with_queue_navigates_without_exposing_identities',
         'e2e_demo_browser.MetadataBrowserTests.test_queue_comparison_browser_cells_match_json_projection',
+        'e2e_demo_browser.MetadataBrowserTests.test_audit_comparison_cli_opens_and_reflows',
     )),
     'keyboard': frozenset((
         'e2e_keyboard.BrowserCleanupTests.test_close_falls_back_to_terminate_and_kill',
@@ -810,6 +889,7 @@ REQUIRED_TESTS = {
         'e2e_metadata.MetadataEndToEndTests.test_real_producers_and_consumer_preserve_complete_contract',
         'e2e_metadata.MetadataEndToEndTests.test_real_producers_generate_the_readable_report',
         'e2e_metadata.MetadataEndToEndTests.test_real_queue_comparison_and_package_match_standalone_projection',
+        'e2e_metadata.MetadataEndToEndTests.test_real_resource_pipeline_publishes_and_verifies_without_overwriting',
         'e2e_metadata.MetadataEndToEndTests.test_real_summary_pipeline_rejects_failed_and_incompatible_producers',
         'e2e_metadata.MetadataEndToEndTests.test_two_individually_valid_producer_outputs_can_be_incompatible',
     )),

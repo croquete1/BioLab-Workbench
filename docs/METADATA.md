@@ -123,7 +123,7 @@ O operador pode guardar a resposta de `describe-queue 1` para analisar uma cópi
 
 ```sh
 biolab-core describe-queue 1 < fila-copia.tsv > fila-descrita.json
-python -m scripts.queue_summary --input fila-descrita.json
+python -m scripts.queue_summary --input fila-descrita.json --output resumo-fila.json
 python -m scripts.metadata_report --input entrada-a2.json --queue fila-descrita.json --format html > relatorio-a2.html
 ```
 
@@ -140,7 +140,7 @@ Provas previstas: validador Python, CLI com ficheiro e stdin, descritor Rust rea
 A comparação é um diagnóstico offline, não uma consulta de processos ou um histórico de execução. Guardar as duas descrições Rust v1 em ficheiros estáveis e escolher explicitamente os lados anterior e atual:
 
 ```sh
-python -m scripts.queue_compare --previous fila-anterior.json --current fila-atual.json
+python -m scripts.queue_compare --previous fila-anterior.json --current fila-atual.json --output comparacao-fila.json
 python -m scripts.metadata_report --input entrada-a2.json --queue fila-atual.json --previous-queue fila-anterior.json --format zip > relatorio-a2.zip
 ```
 
@@ -177,7 +177,7 @@ No caso máximo: 20,11–21,97% menos tempo mediano (1,25–1,28×) e 12,68% men
 Guardar a resposta do validador Rust, não os frames no relatório:
 
 ```text
-python -m scripts.exchange_log_pack --demo > lote.bin
+python -m scripts.exchange_log_pack --demo --output lote.bin
 biolab-core check-exchange-log 1 < lote.bin > mensagens.json
 python -m scripts.metadata_report --input entrada-a2.json --exchange-summary mensagens.json --format zip > relatorio-a2.zip
 ```
@@ -331,3 +331,25 @@ python -m scripts.metadata_verify a1-fixture demonstracao.zip
 ```
 
 Os cinco primeiros tipos correspondem às saídas guardadas da CLI Rust. A opção pair verifica o contrato fechado e a coincidência exata de identidades e digests do manifesto atual (independente da ordem original), reutilizando a mesma função que o produtor e verificador A2. Limites de 128/256/384 KiB para referências/comparação/par, 4 KiB para descritor e agregado de mensagens; não infere tipos. Aceita JSON estruturalmente válido sem exigir a ordem de chaves da CLI. O tipo a1-fixture verifica primeiro todos os cabeçalhos, CRC e SHA256SUMS do ZIP, até 1 MiB, e confronta os três membros com a demonstração, instruções e licença do checkout corrente. Um ZIP com membros alterados e checksums recalculados pode passar a conferência física mas falha a correspondência exata. Pacotes de outras revisões podem diferir legitimamente; não é uma verificação de assinatura nem substitui o verificador físico. Não abre HTML no browser, extrai membros, executa produtores ou segue caminhos contidos nos documentos. Código 0 para contrato coerente, 2 para dados inválidos, 1 para leitura/escrita falhada; mensagens não republicam conteúdos. Testes com união máxima de 512, mutações e saídas reais Rust no CI existente. F02.1/F06.3 abertas.
+
+## Comparação quantitativa de recursos no relatório A2 (opt-in)
+
+```sh
+python -m scripts.metadata_report --input envelope.json --adapter descritor.json --structured-inventory --resource-comparison --format zip --output relatorio-a2.zip
+```
+
+A opção exige o descritor e a projeção estruturada. Acrescenta `resource_comparison` à projeção A2 v1: exatamente o resultado do consumidor `adapter_resources` sobre o descritor e o resumo incluídos. O HTML e o dossier apresentam a mesma comparação e as limitações; o verificador A2 recalcula o campo a partir dos dois documentos incorporados e confronta os tipos JSON exatos. Hashes recalculados ou HTML coerente com um cálculo alterado não substituem esta conferência. `a2_compare` inclui o estado de presença/alteração da nova projeção apenas quando presente num dos lados. Sem a opção, os formatos e bytes existentes são preservados. Não se compara VRAM livre nem se somam registos; não se prova identidade de dispositivo, compatibilidade, seleção, admissão, autorização ou execução. O resultado é declarativo e não autentica as observações. As exportações com o novo campo exigem um consumidor atualizado. A comparação é opt-in, sem nova versão do envelope de entrada.
+
+## Publicação exclusiva A2
+
+Os produtores `metadata_report` e `a2_compare` aceitam `--output NOVO_FICHEIRO`, tal como `hardware_summary` e `hardware_compare`. O resultado completo é produzido antes de publicar; não se substituem entradas ou destinos existentes, incluindo durante corridas entre produtores. Exige hard links no filesystem local e pasta estável de confiança. Uma falha de limpeza pode deixar o destino completo e/ou um temporário; confirmar o destino antes de repetir. Não garante persistência da entrada de diretório após corte de energia. Sem a opção, stdout mantém os bytes anteriores e continua sujeito ao comportamento de redireção do shell. Código 1 para falha de leitura/publicação; 2 para contrato inválido; 0 para resultado completo. A publicação não autentica conteúdo nem constitui isolamento.
+
+## Comparação de recursos com consulta NVIDIA guardada
+
+A combinação de `--resource-comparison --structured-inventory --adapter descritor.json --nvidia nvidia.json` gera uma comparação de recursos v2 dentro do relatório A2 v1. A consulta é independente: `resource_comparison.nvidia_vram` não substitui nem completa `resource_comparison.vram`. O verificador recalcula ambas as distribuições a partir das projeções declaradas e exige igualdade de tipos e valores; v2 exige a consulta NVIDIA. Os relatórios históricos com comparação v1, mesmo com `nvidia_summary`, continuam verificáveis com a regra original. A omissão de secções opcionais não comprova autenticidade, completude ou cronologia. HTML/ZIP/dossier reutilizam a apresentação comum; não expõem endereços PCI nem versões do driver. Sem seleção ou confirmação de compatibilidade/disponibilidade física.
+
+## VRAM livre guardada na comparação A2
+
+`--telemetry observacao.json` exige `--resource-comparison --structured-inventory --adapter descritor.json`. Introduz apenas a distribuição marginal `nvidia_free_vram`, não a observação integral nem temperatura/potência. O relatório A2 permanece v1; a comparação passa a v3 e inclui `telemetry_vram`, calculada em bytes a partir dessa distribuição. A verificação exige a projeção no v3, rejeita-a nos v1/v2 e recalcula a comparação integral, incluindo uma consulta total opcional. Relatórios anteriores permanecem compatíveis. Não autentica a observação, não estabelece cronologia, disponibilidade atual, causalidade, identidade ou equivalência entre fontes; não executa consultas ou escolhe hardware.
+
+Para os agregados autónomos de fila e os envelopes de mensagens, `--output` publica apenas num ficheiro novo após a validação aplicável, com o mesmo contrato de publicação exclusiva de A2. A saída stdout permanece disponível; não redirecionar para uma entrada ou resultado existente.

@@ -3,11 +3,13 @@ import argparse
 from pathlib import Path
 
 if __package__:
-    from .cli_exit import exit_cli, report_error, write_output
+    from .workspace_output import publish
+    from .cli_exit import exit_cli, report_error
     from .demo_panel import render_panel
     from .package_format import FIXED_DATE, build_stored_package
 else:
-    from cli_exit import exit_cli, report_error, write_output
+    from workspace_output import publish
+    from cli_exit import exit_cli, report_error
     from demo_panel import render_panel
     from package_format import FIXED_DATE, build_stored_package
 
@@ -41,14 +43,16 @@ def build_package():
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.parse_args()
+    parser.add_argument('--output', type=Path, metavar='NOVO_FICHEIRO',
+                        help='publicar sem substituir ficheiros; exige hard links')
+    args = parser.parse_args()
     try:
         package = build_package()
     except ValueError:
         return report_error('Fixture de demonstração inválida.', 2)
     except OSError:
         return report_error('Falha ao preparar o pacote.', 1)
-    return write_output(package)
+    return publish(package, args.output)
 
 
 if __name__ == '__main__':

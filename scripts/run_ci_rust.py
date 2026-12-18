@@ -14,7 +14,7 @@ from .cli_exit import exit_cli, write_complete
 MIN_PASSED = {
     'src/lib.rs': 77, 'src/main.rs': 14, 'tests/adapter_cli.rs': 5,
     'tests/canonical_properties.rs': 7, 'tests/comparison_cli.rs': 11,
-    'tests/evidence_cli.rs': 5, 'tests/exchange_log_cli.rs': 6,
+    'tests/evidence_cli.rs': 5, 'tests/exchange_log_cli.rs': 9,
     'tests/manifest_cli.rs': 11, 'tests/metadata_baseline.rs': 1,
     'tests/queue.rs': 40, 'tests/queue_cli.rs': 4, 'tests/workspace.rs': 28,
     'doc:biolab_core': 0,
@@ -31,6 +31,7 @@ IGNORED = {
         'abrupt_queue_child': 'executado em subprocesso pelo teste de saída abrupta',
         'queue_baseline_manual': 'benchmark manual opt-in, inclui I/O e sincronização do disco',
         'queue_batch_baseline_manual': 'benchmark manual opt-in, inclui sincronizações reais',
+        'queue_transition_batch_baseline_manual': 'benchmark manual opt-in, inclui sincronizações reais',
         'relative_queue_child': 'executado em subprocesso pelo teste de mudança de cwd',
         'queue_kill_child': 'executado em subprocesso pelo teste de morte forçada',
     },

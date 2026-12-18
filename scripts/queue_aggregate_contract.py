@@ -127,6 +127,96 @@ def matched_bounds(comparison, side):
     return max(matched_min, total - unmatched_max), min(matched_max, total - unmatched_min)
 
 
+def minimum_extra(groups, amount, cost):
+    """Menor custo de escolher amount pares; relaxa as outras direções."""
+    buckets = [0, 0, 0]
+    for old_floor, new_floor, size in groups:
+        buckets[cost(old_floor, new_floor)] += size
+    extra = 0
+    for value, size in enumerate(buckets):
+        chosen = min(amount, size)
+        extra += chosen * value
+        amount -= chosen
+    return extra
+
+
+def direction_bounds(comparison):
+    """Condições necessárias dos pares, sem reconstruir tentativas individuais."""
+    groups = [(int(old in NEEDS_ATTEMPT), int(new in NEEDS_ATTEMPT), size)
+              for old, row in comparison['state_pairs'].items()
+              for new, size in row.items() if size]
+    inc = comparison['attempts_increased']
+    dec = comparison['attempts_decreased']
+    same = comparison['attempts_unchanged']
+    old_floor = sum(old * size for old, new, size in groups)
+    new_floor = sum(new * size for old, new, size in groups)
+
+    # Uma diminuição exige old >= new + 1; uma igualdade exige
+    # ambos >= max(old_floor, new_floor). Limites análogos para aumentos.
+    # Minimizar cada parcela separadamente relaxa a escolha conjunta:
+    # somá-las é seguro, mas não demonstra a existência de uma atribuição.
+    old_min = (old_floor
+               + minimum_extra(groups, dec, lambda old, new: max(0, new + 1 - old))
+               + minimum_extra(groups, same, lambda old, new: max(0, new - old)))
+    new_min = (new_floor
+               + minimum_extra(groups, inc, lambda old, new: max(0, old + 1 - new))
+               + minimum_extra(groups, same, lambda old, new: max(0, old - new)))
+
+    # Magnitude máxima por par depende do mínimo do estado de origem
+    # (aumento) ou destino (diminuição). Cada sentido usa pelo menos 1.
+    gain = inc * MAX_ATTEMPTS - minimum_extra(groups, inc, lambda old, new: old)
+    loss = dec * MAX_ATTEMPTS - minimum_extra(groups, dec, lambda old, new: new)
+    return old_min, new_min, inc - loss, gain - dec
+
+
+def state_attempt_intervals(summary):
+    """Limites necessários por registo, incluindo o total e a exaustão."""
+    counts = summary['counts']
+    bounds = {state: group_bounds(summary, state, size)
+              for state, size in counts.items()}
+    total_min = sum(low for low, _ in bounds.values())
+    total_max = sum(high for _, high in bounds.values())
+    total = summary['total_attempts']
+    intervals = {}
+    for state, size in counts.items():
+        if not size:
+            continue
+        low, high = group_bounds(summary, state, 1)
+        rest_low, rest_high = group_bounds(summary, state, size - 1)
+        state_low, state_high = bounds[state]
+        other_min = total_min - state_low + rest_low
+        other_max = total_max - state_high + rest_high
+        intervals[state] = (max(low, total - other_max), min(high, total - other_min))
+    return intervals
+
+
+def validate_direction_capacity(comparison):
+    """Conferir capacidades conjuntas das três direções na matriz 6×6."""
+    old_bounds = state_attempt_intervals(comparison['previous'])
+    new_bounds = state_attempt_intervals(comparison['current'])
+    capacities = [0] * 8
+    for old, row in comparison['state_pairs'].items():
+        for new, size in row.items():
+            if not size:
+                continue
+            old_low, old_high = old_bounds[old]
+            new_low, new_high = new_bounds[new]
+            # Bits: aumento, diminuição, igualdade. Intervalos relaxados;
+            # uma direção permitida aqui não prova viabilidade individual.
+            mask = (int(new_high > old_low)
+                    | (int(old_high > new_low) << 1)
+                    | (int(max(old_low, new_low) <= min(old_high, new_high)) << 2))
+            capacities[mask] += size
+    demands = (comparison['attempts_increased'], comparison['attempts_decreased'],
+               comparison['attempts_unchanged'])
+    # Cada par só pode contribuir para uma direção. Conferir todas as sete
+    # uniões não vazias, evitando contar duas vezes um par flexível.
+    for subset in range(1, 8):
+        needed = sum(amount for index, amount in enumerate(demands) if subset & (1 << index))
+        available = sum(size for mask, size in enumerate(capacities) if subset & mask)
+        require(needed <= available)
+
+
 def validate_attempt_consistency(comparison):
     """Rejeitar contradições adicionais após a validação de estrutura/conservação."""
     old_min, old_max = matched_bounds(comparison, 'previous')
@@ -138,13 +228,16 @@ def validate_attempt_consistency(comparison):
     # e de pelo menos uma unidade livre no anterior; inverso para diminuição.
     old_min, old_max = max(old_min, dec), min(old_max, ceiling - inc)
     new_min, new_max = max(new_min, inc), min(new_max, ceiling - dec)
+    validate_direction_capacity(comparison)
+    directional_old, directional_new, min_delta, max_delta = direction_bounds(comparison)
+    old_min, new_min = max(old_min, directional_old), max(new_min, directional_new)
     require(old_min <= old_max and new_min <= new_max)
 
     # Cada aumento contribui +1..MAX_ATTEMPTS; cada diminuição -MAX_ATTEMPTS..-1.
     # A diferença observada nos totais inclui também registos não correspondentes,
     # pelo que primeiro os isolámos através dos limites por estado/exaustão.
-    delta_min = max(new_min - old_max, inc - dec * MAX_ATTEMPTS)
-    delta_max = min(new_max - old_min, inc * MAX_ATTEMPTS - dec)
+    delta_min = max(new_min - old_max, min_delta)
+    delta_max = min(new_max - old_min, max_delta)
     require(delta_min <= delta_max)
 
 

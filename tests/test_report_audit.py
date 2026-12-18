@@ -8,7 +8,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from scripts import (hardware_compare, report_audit_view, report_audit_contract,
+from scripts import (hardware_compare, report_audit_view, report_audit_contract, report_audit_compare,
                      workspace_notebook, workspace_package, package_format, workspace_dossier)
 from scripts import (benchmark_evidence, benchmark_suite, demo_package, demo_panel,
                      hardware_summary, metadata_report, nvidia_summary, nvidia_telemetry,
@@ -70,6 +70,11 @@ def documents():
     from test_metadata_verify import documents as native_documents
     telemetry = nvidia_telemetry.result('unavailable')
     compared = nvidia_telemetry.compare_reports(telemetry, telemetry)
+    legacy = {'schema_version': 1, 'scope': 'explicit_local_documents',
+              'requested': 1, 'counts': {'coherent': 0, 'invalid': 1, 'unreadable': 0},
+              'items': [{'position': 1, 'kind': 'a2-json', 'state': 'invalid'}],
+              **dict.fromkeys(report_audit_contract.FLAGS, False)}
+    comparison = report_audit_compare.compare(legacy, legacy)
     return [('a1-zip', demo_package.build_package()),
             ('a2-json', metadata_report.parse_report(encode(envelope), structured_inventory=True)),
             ('a2-zip', metadata_report.parse_report(encode(envelope), structured_inventory=True,
@@ -96,7 +101,8 @@ def documents():
                 **dict.fromkeys(report_audit_contract.FLAGS, False)})),
             ('workspace-notebook', workspace_package.example_notebook()),
             ('workspace-zip', workspace_package.build_package()),
-            ('workspace-fixture', workspace_package.build_package())]
+            ('workspace-fixture', workspace_package.build_package()),
+            ('audit-comparison', report_audit_compare.render(comparison, 'json'))]
 
 
 class ReportAuditTests(unittest.TestCase):
@@ -115,7 +121,7 @@ class ReportAuditTests(unittest.TestCase):
             items = self.save(Path(directory), inputs)
             result = report_audit.audit(items)
             self.assertEqual(set(report_audit.LIMITS), {kind for kind, _ in items})
-            self.assertEqual(result['schema_version'], 7)
+            self.assertEqual(result['schema_version'], 8)
             self.assertEqual(result['counts'], {'coherent': len(items), 'invalid': 0, 'unreadable': 0})
             self.assertEqual(result['requested'], len(items))
             self.assertEqual(report_audit.result_code(result), 0)
@@ -255,13 +261,14 @@ class ReportAuditTests(unittest.TestCase):
         argv = ['report_audit', '--item', item[0], str(item[1]), '--format', 'html']
         with patch.object(sys, 'argv', argv), \
                 patch.object(report_audit, 'read_regular_file', return_value=b'null'), \
-                patch.object(report_audit, 'write_output', return_value=1) as writer:
+                patch.object(report_audit, 'publish', return_value=1) as writer:
             self.assertEqual(report_audit.main(), 1)
             writer.assert_called_once()
+            self.assertIsNone(writer.call_args.args[1])
             self.assertIn(b'<html lang="pt-PT">', writer.call_args.args[0])
         with patch.object(sys, 'argv', argv + ['--item', 'unknown', 'private-input']), \
                 patch.object(report_audit, 'read_regular_file') as reader, \
-                patch.object(report_audit, 'write_output') as writer, \
+                patch.object(report_audit, 'publish') as writer, \
                 patch.object(report_audit, 'report_error', return_value=2):
             self.assertEqual(report_audit.main(), 2)
             reader.assert_not_called()
@@ -507,6 +514,49 @@ class ReportAuditTests(unittest.TestCase):
             self.assertIn('Pacote portátil (integridade interna)'.encode(), dossier)
             self.assertIn('Inválidos: 2'.encode(), dossier)
 
+    def test_audit_comparison_mixed_v8_and_dossier(self):
+        contract = report_audit_contract
+        docs = dict(documents())
+        valid = docs['audit-comparison']
+        wrong = json.loads(valid)
+        wrong['requested']['delta'] = 1
+        inputs = [('workspace-notebook', docs['workspace-notebook']),
+                  ('audit-comparison', valid), ('audit-comparison', encode(wrong)),
+                  ('audit-comparison', None), ('audit-comparison', b' ' * (contract.MAX_AUDIT_COMPARISON + 1)),
+                  ('audit-diagnostic', docs['audit-diagnostic'])]
+        with tempfile.TemporaryDirectory() as directory:
+            items = self.save(Path(directory), inputs)
+            result = report_audit.audit(items)
+            self.assertEqual(result['schema_version'], 8)
+            self.assertEqual([row['state'] for row in result['items']],
+                             ['coherent', 'coherent', 'invalid', 'unreadable', 'invalid', 'coherent'])
+            self.assertEqual(report_audit.result_code(result), 2)
+            self.assertEqual(report_audit.audit(items[:1])['schema_version'], 7)
+            for ordered in (inputs, list(reversed(inputs))):
+                self.assertEqual(contract.version_for_kinds(kind for kind, _ in ordered), 8)
+            for version in range(1, 8):
+                with self.assertRaises(ValueError):
+                    contract.validate_report(dict(result, schema_version=version))
+            with self.assertRaises(ValueError):
+                contract.validate_report(dict(report_audit.audit(items[:1]), schema_version=8))
+            command = [sys.executable, '-m', 'scripts.report_audit']
+            for kind, path in items:
+                command.extend(('--item', kind, str(path)))
+            completed = subprocess.run(command, cwd=ROOT, capture_output=True, timeout=30)
+            self.assertEqual((completed.returncode, completed.stderr), (2, b''))
+            self.assertEqual(completed.stdout, contract.encode_report(result))
+            for _, path in items:
+                if path.exists():
+                    path.unlink()
+            html = report_audit_view.render_html(result)
+            dossier = workspace_dossier.build(workspace_package.example_notebook(),
+                                              audit=completed.stdout)
+            self.assertIn('Comparação de diagnósticos guardados', html)
+            self.assertIn('marginais e conservação', html)
+            self.assertIn('Comparação de diagnósticos guardados'.encode(), dossier)
+            self.assertIn('marginais e conservação', contract.render_text(result))
+            self.assertNotIn(b'private-document-', dossier)
+
     def test_native_mixed_cli_and_saved_panel(self):
         from test_metadata_verify import documents as native_documents
         with tempfile.TemporaryDirectory() as directory:
@@ -546,3 +596,66 @@ class ReportAuditTests(unittest.TestCase):
             self.assertEqual(result.returncode, 0, result.stderr)
             self.assertEqual(result.stdout, report_audit_view.render_html(report).encode())
             self.assertIn(b'contrato v2', result.stdout)
+
+    def test_missing_selected_input_cannot_be_created_as_output(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            missing, target, sub = root / 'missing', root / 'diagnostic', root / 'sub'
+            sub.mkdir()
+            alias = sub / '..' / missing.name
+            command = [sys.executable, '-m', 'scripts.report_audit',
+                       '--item', 'queue-summary', str(missing)]
+            for fmt in ('json', 'text', 'html'):
+                with self.subTest(format=fmt):
+                    def run(*extra):
+                        return subprocess.run(command + ['--format', fmt, *extra],
+                                              cwd=ROOT, capture_output=True, timeout=30)
+                    legacy = run()
+                    self.assertEqual((legacy.returncode, legacy.stderr), (1, b''))
+                    self.assertTrue(legacy.stdout)
+                    for destination in (missing, alias):
+                        result = run('--output', str(destination))
+                        self.assertEqual((result.returncode, result.stdout), (1, b''))
+                        self.assertTrue(result.stderr)
+                        self.assertFalse(missing.exists())
+                        self.assertEqual(set(root.iterdir()), {sub})
+                    result = run('--output', str(target))
+                    self.assertEqual((result.returncode, result.stdout, result.stderr),
+                                     (1, b'', b''))
+                    self.assertEqual(target.read_bytes(), legacy.stdout)
+                    self.assertFalse(missing.exists())
+                    target.unlink()
+
+    def test_explicit_output_preserves_documents_and_diagnostic_codes(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            good, bad, missing, target = (root / name for name in ('good', 'bad', 'missing', 'out'))
+            valid = encode(queue_summary.summarize_queue(snapshot('failed', 1)))
+            good.write_bytes(valid)
+            bad.write_bytes(b'null')
+            base = [sys.executable, '-m', 'scripts.report_audit']
+            for items, code in (((good,), 0), ((good, missing), 1),
+                                ((good, bad, missing), 2)):
+                command = base + [arg for path in items
+                                  for arg in ('--item', 'queue-summary', str(path))]
+                for fmt in ('json', 'text', 'html'):
+                    with self.subTest(code=code, format=fmt):
+                        def run(*extra):
+                            return subprocess.run(command + ['--format', fmt, *extra],
+                                                  cwd=ROOT, capture_output=True, timeout=30)
+                        legacy = run()
+                        self.assertEqual((legacy.returncode, legacy.stderr), (code, b''))
+                        self.assertTrue(legacy.stdout)
+                        result = run('--output', str(target))
+                        self.assertEqual((result.returncode, result.stdout, result.stderr),
+                                         (code, b'', b''))
+                        self.assertEqual(target.read_bytes(), legacy.stdout)
+                        for path, expected in ((good, valid), (bad, b'null'), (target, legacy.stdout)):
+                            collision = run('--output', str(path))
+                            self.assertEqual((collision.returncode, collision.stdout), (1, b''))
+                            self.assertTrue(collision.stderr)
+                            self.assertEqual(path.read_bytes(), expected)
+                        target.unlink()
+                        invalid = run('--output', str(target), '--item', 'unknown', str(good))
+                        self.assertEqual((invalid.returncode, invalid.stdout), (2, b''))
+                        self.assertEqual(set(root.iterdir()), {good, bad})

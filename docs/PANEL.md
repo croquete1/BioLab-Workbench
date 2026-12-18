@@ -172,16 +172,16 @@ Comparar o percurso anterior (retenção dos buffers e documentos até terminar 
 ## Painel de diagnósticos de conferência guardados
 
 ```text
-python -m scripts.report_audit --item a2-zip relatorio.zip --item inventory-summary resumo.json > diagnostico.json
-python -m scripts.report_audit_view diagnostico.json > diagnostico.html
+python -m scripts.report_audit --item a2-zip relatorio.zip --item inventory-summary resumo.json --output diagnostico.json
+python -m scripts.report_audit_view diagnostico.json --output diagnostico.html
 ```
 
-O primeiro comando pode devolver 0, 1 ou 2 com um diagnóstico completo; confirmar o código de saída, não confundir stdout com sucesso. O segundo lê apenas o diagnóstico explicitamente escolhido (ficheiro regular até 16 KiB), valida o contrato fechado v1–v7, posições consecutivas, tipos, estados, flags falsas e conservação das contagens antes de apresentar. Não relê os originais, não confirma que a conferência ocorreu e não reclassifica documentos. O HTML estático local tem resumo, distribuição por tipo derivada dos estados declarados, tabela por posição, cabeçalhos, regiões focáveis, navegação interna, estilos de impressão e limitações visíveis. Sem JavaScript, recursos externos ou caminhos/identificadores dos documentos. Alternativas: `--format text` ou `--format json` (canónico, sem modificar o conteúdo declarado). Código 0 significa apresentação completa de diagnóstico estruturalmente coerente, mesmo se o lote declara falhas; 2 diagnóstico inválido; 1 falha de transporte. Não confundir este código com o processo original. Provas do percurso a partir do auditor real com dados fictícios, originais removidos, limites, mutações, HTML estático e CLI. Testes estruturais de acessibilidade não substituem teste em browser ou revisão humana. F06.3 continua aberta.
+O primeiro comando pode devolver 0, 1 ou 2 com um diagnóstico completo; confirmar o código de saída e a existência de um resultado novo, não confundir um ficheiro existente com publicação bem-sucedida. A falha de publicação devolve 1 e diagnóstico em stderr; não substitui ficheiros existentes. Escolher destinos novos numa pasta local estável com suporte a hard links. O auditor recusa também um destino que, após resolução do caminho, coincida com uma entrada selecionada ainda inexistente; não garante proteção contra alterações concorrentes de diretórios ou ligações. Sem `--output`, stdout permanece disponível, mas a redireção do shell pode truncar entradas ou resultados anteriores. O segundo lê apenas o diagnóstico explicitamente escolhido (ficheiro regular até 16 KiB), valida o contrato fechado v1–v7, posições consecutivas, tipos, estados, flags falsas e conservação das contagens antes de apresentar. Não relê os originais, não confirma que a conferência ocorreu e não reclassifica documentos. O HTML estático local tem resumo, distribuição por tipo derivada dos estados declarados, tabela por posição, cabeçalhos, regiões focáveis, navegação interna, estilos de impressão e limitações visíveis. Sem JavaScript, recursos externos ou caminhos/identificadores dos documentos. Alternativas: `--format text` ou `--format json` (canónico, sem modificar o conteúdo declarado). Código 0 significa apresentação completa de diagnóstico estruturalmente coerente, mesmo se o lote declara falhas; 2 diagnóstico inválido; 1 falha de transporte. Não confundir este código com o processo original. Provas do percurso a partir do auditor real com dados fictícios, originais removidos, limites, mutações, HTML estático e CLI. Testes estruturais de acessibilidade não substituem teste em browser ou revisão humana. F06.3 continua aberta.
 
 ### HTML direto da conferência
 
 ```text
-python -m scripts.report_audit --item a2-zip relatorio.zip --item inventory-summary resumo.json --format html > diagnostico.html
+python -m scripts.report_audit --item a2-zip relatorio.zip --item inventory-summary resumo.json --format html --output diagnostico.html
 ```
 
 O painel pode ser produzido numa única invocação, sem gravar ou reler JSON intermédio. Reutiliza o mesmo contrato fechado e as mesmas tabelas da apresentação guardada; a proveniência visível distingue conferência desta invocação de diagnóstico recebido, e o código de diagnóstico apresentado não promete sucesso da escrita final. Mantêm-se os códigos do auditor 0/1/2, incluindo saída completa em caso de falhas individuais. A API e as saídas anteriores do visualizador permanecem disponíveis. O contrato partilhado valida também o resultado produzido antes de o publicar. Testes de equivalência das tabelas, códigos, erro de escrita e seleção inválida antes da leitura. Não acrescenta capacidades de execução ou autenticação.
@@ -207,3 +207,32 @@ A conferência aceita também `inventory-projection` (inventário v6 guardado: a
 O tipo `audit-diagnostic` representa a conferência estrutural de um diagnóstico previamente guardado. O painel indica que os originais não são relidos nem as falhas internas reclassificadas. Uma entrada coerente não significa que o lote original foi bem-sucedido. O diagnóstico exterior continua limitado a 32 posições e 16 KiB; conserva a versão mínima necessária quando os tipos mais recentes não estão presentes. Sem recursão, caminhos privados ou recursos externos. F06.3 permanece aberta.
 
 O painel v7 distingue os três tipos do caderno portátil: formato do caderno, integridade interna ZIP e correspondência com checkout local. A última não autentica a origem; a primeira não valida conteúdo das notas. A seleção de um tipo novo determina v7 mesmo com falhas; diagnósticos v1–v6 continuam suportados.
+
+### Arranque do browser no CI — P0 #425
+
+Os runs 50099528562 (pós-merge #421) e 50099853375 (#424) falharam em Windows/CPython 3.14.11 no teste de exportação física do caderno, antes da navegação: o marcador DevToolsActivePort não apareceu em 20 s. A causa exata do atraso não foi demonstrada. O cliente passa a admitir uma única segunda tentativa, exclusivamente se o processo estiver vivo e o marcador não for válido dentro do prazo inicial de 20 s. Encerra primeiro o processo anterior; inicia com perfil exclusivo novo e prazo de 40 s. Regista timeout e recuperação, não repete o teste, não recupera saída prematura do processo, erros de ligação ou navegação, nem aceita um marcador tardio ou uma porta inválida. Falha persistente continua a falhar o CI. Os prazos de navegação, transporte, exportação e sandbox não mudam. Os testes simulados e o CI real ainda aguardam prova no SHA candidato; um resultado verde isolado não demonstra eliminação da instabilidade.
+
+### Continuação P0 — prontidão HTTP (#427)
+
+O pós-merge 50110177504 da #426 voltou a falhar em Windows/CPython 3.14.11: após timeout do marcador no primeiro arranque, o segundo encontrou a porta, mas a leitura HTTP de /json/list expirou antes da navegação. A recuperação anterior não resolve todo o percurso de prontidão. Esta candidata distingue timeout de transporte de erro de protocolo e usa sondagens HTTP de até 5 s dentro de um único prazo de descoberta por tentativa (20 s/40 s). Só indisponibilidade transitória (timeout ou ligação recusada) permite nova sondagem; prazo global esgotado permite a segunda tentativa já existente, com novo perfil. Valida o alvo local na porta selecionada, não aceita resposta tardia ou processo terminado, nem recupera erros HTTP/JSON/protocolo, handshake ou navegação. A descoberta tem orçamento separado do marcador; os prazos das interações reais não mudam. Sem alterar sandbox, testes obrigatórios, skips ou workflows. A causa do atraso continua por demonstrar; quatro regressões simuladas e CI integral aguardam confirmação.
+
+### Comparar diagnósticos guardados
+
+```sh
+python -m scripts.report_audit_compare compare lote-a.json lote-b.json --output diferencas.json
+python -m scripts.report_audit_compare verify diferencas.json --format text
+```
+
+A comparação v1 reúne marginais por tipo e estado dos diagnósticos v1–v7 (até 32 posições e 16 KiB por entrada). A diferença é segundo menos primeiro, não uma transição de documento: não emparelha posições, não identifica originais, não estabelece cronologia nem reclassifica estados. Tipos ausentes num lado contribuem zero; todos os tipos presentes na união são representados em ordem canónica. O consumidor autónomo verifica contagens, diferenças, ordem, versões mínimas e conservação dos totais (limite 32 KiB). Não autentica a comparação nem confirma os originais. Código 0 significa comparação/apresentação coerente, mesmo com falhas declaradas; 1 leitura/publicação; 2 estrutura inválida. A saída explícita exige destino novo e hard links num diretório estável; sem execução científica. F06.3 permanece aberta.
+
+### Diagnóstico v8: comparações guardadas
+
+O tipo explícito `audit-comparison` confere a comparação de distribuições, sem reler originais ou os dois diagnósticos de origem. Exige diagnóstico exterior v8 mesmo em caso de falha; v1–v7 mantêm os tipos e versões anteriores. O comando de comparação aceita agora diagnósticos v8: a comparação passa a v2 apenas quando um lado é v8. Comparações v1 continuam limitadas a fontes v1–v7. O conteúdo é marginal, sem recursão ou emparelhamento. O painel e dossier apresentam o tipo e o estado declarado; não autenticam fontes. Limites anteriores mantidos. F06.3 aberta.
+
+### Conferir correspondência e apresentar diferenças em HTML
+
+```sh
+python -m scripts.report_audit_compare verify diferencas.json --previous lote-a.json --current lote-b.json --format html --output diferencas.html
+```
+
+Sem fontes, `verify` confere apenas a estrutura. Com ambos os diagnósticos explicitamente escolhidos, recalcula a projeção e exige igualdade integral de marginais, versões, totais e diferenças. Igualdade marginal não prova identidade de documentos, ordem das posições ou cronologia. Um único argumento de fonte é seleção inválida; divergência devolve 2 sem publicar, falha de leitura 1. JSON conserva o contrato v1/v2 sem acrescentar uma prova persistente de correspondência. O texto do modo com fontes e o HTML distinguem a proveniência; `compare --format html` também apresenta as diferenças acabadas de calcular. HTML estático com tabelas, cabeçalhos, regiões focáveis, navegação local, impressão e sinais explícitos. Sem JavaScript ou recursos externos. A prova de browser real deste novo HTML permanece pendente; F06.3 aberta.

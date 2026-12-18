@@ -27,6 +27,38 @@ def check_pr(data, number, base, head, merged):
     return data['head']['ref']
 
 
+def check_pr_association(execution, pr):
+    """Conferir a associação REST quando a API a fornece."""
+    associations = execution.get('pull_requests', [])
+    ci.require(type(associations) is list, 'Associações da execução inválidas.')
+    # A API pode omitir associações. A ausência não confirma a ligação;
+    # continua obrigatória a prova de checkout e árvores declaradas.
+    if not associations:
+        return
+    seen = set()
+    selected = None
+    for row in associations:
+        ci.require(type(row) is dict and type(row.get('number')) is int
+                   and row['number'] > 0 and row['number'] not in seen,
+                   'Associação de PR inválida ou repetida.')
+        seen.add(row['number'])
+        if row['number'] == pr['number']:
+            selected = row
+    ci.require(selected is not None, 'Execução sem associação à PR selecionada.')
+    for side in ('base', 'head'):
+        actual = selected.get(side)
+        expected = pr[side]
+        ci.require(type(actual) is dict and actual.get('sha') == expected['sha']
+                   and actual.get('ref') == expected['ref']
+                   and type(actual.get('repo')) is dict,
+                   'Revisão ou branch da associação divergente.')
+        repo_id = expected['repo'].get('id')
+        actual_id = actual['repo'].get('id')
+        ci.require(type(repo_id) is int and repo_id > 0
+                   and type(actual_id) is int and actual_id == repo_id,
+                   'Repositório da associação de PR divergente.')
+
+
 def check_checkout(data, pre_jobs, post_jobs, base, head, merged):
     """Conferir observações de checkout e árvores declaradas (squash merge)."""
     ci.require(type(data) is dict and set(data) == {
@@ -83,8 +115,8 @@ def check_pair(pr, pre, pre_jobs, post, post_jobs, checkout, *, number, base, he
                       expected_branch=ref, declared_branch=ref, require_runner_labels=True)
     ci.require({job['id'] for job in pre_jobs['jobs']}.isdisjoint(
         job['id'] for job in post_jobs['jobs']), 'Identidades de jobs reutilizadas.')
-    # A API pode devolver pull_requests vazio; a observação do checkout é
-    # fornecida separadamente e conferida com os commits declarados.
+    check_pr_association(pre, pr)
+    # A observação do checkout continua obrigatória, com ou sem associação.
     check_checkout(checkout, pre_jobs, post_jobs, base, head, merged)
     return versions
 
@@ -128,6 +160,7 @@ def main(argv=None):
     return write_output(('CI merge: proteção e correspondência declarada da PR conferidas; '
                          '8/8 jobs pré-merge e 8/8 pós-merge, passos e matriz exata conferidos.\n'
                          'Checkout declarado dos 16 jobs, pais e igualdade de árvores conferidos.\n'
+                         'Associação REST pré-merge conferida quando fornecida; ausência não prova ligação.\n'
                          'Autenticidade, atualidade, ancestralidade na main, árvore efetivamente '
                          'testada e revisão não verificadas. Não autoriza merge.\n').encode('utf-8'))
 

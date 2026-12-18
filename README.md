@@ -51,17 +51,13 @@ Se já existir um checkout, entrar nessa pasta em vez de clonar novamente.
 
 ### 2. Experimentar a demonstração offline
 
-Windows PowerShell:
-
-```powershell
-cmd /c "python scripts\demo_package.py > biolab-demo.zip"
-```
-
-Linux:
+Windows (PowerShell/cmd.exe) ou Linux:
 
 ```sh
-python scripts/demo_package.py > biolab-demo.zip
+python -m scripts.demo_package --output biolab-demo.zip
 ```
+
+Usar um destino novo numa pasta local com suporte a hard links. Para gerar apenas o HTML, usar `python -m scripts.demo_panel --output painel.html`. Os produtores recusam destinos existentes; stdout continua disponível sem a opção, mas a redireção da shell pode truncar ficheiros.
 
 Confirmar código de saída 0 após a geração. Antes de extrair, verificar a coerência interna do pacote próprio:
 

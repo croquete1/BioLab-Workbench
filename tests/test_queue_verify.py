@@ -115,6 +115,72 @@ class QueueVerifyTests(unittest.TestCase):
         self.assert_valid(compare(old, new))
         self.assert_valid(queue_summary.summarize_queue(snapshot(new)), 'summary')
 
+    def test_direction_bounds_reject_impossible_state_floors(self):
+        low = [job(1, 'failed', 1), job(2, 'succeeded', 1)]
+        high = [job(1, 'failed', M), job(2, 'succeeded', 2)]
+        cases = (
+            (compare(low, low), {'attempts_increased': 1, 'attempts_decreased': 1,
+                                 'attempts_unchanged': 0}),
+            (compare(low, high), {'attempts_increased': 1, 'attempts_unchanged': 1}),
+            (compare(high, low), {'attempts_decreased': 1, 'attempts_unchanged': 1}),
+            (compare([job(1, 'queued', 0), job(2, 'failed', 1)],
+                     [job(1, 'failed', 1), job(2, 'cancelled', 0)]),
+             {'attempts_increased': 0, 'attempts_decreased': 0, 'attempts_unchanged': 2}),
+        )
+        for valid, changes in cases:
+            self.assert_valid(valid)
+            bad = dict(valid, **changes)
+            queue_aggregate_contract.validate_comparison_structure(bad)
+            with self.subTest(changes=changes):
+                with self.assertRaises(ValueError):
+                    queue_verify.verify(encode(bad), 'comparison')
+                with self.assertRaises(ValueError):
+                    a2_verify.validate_queue_comparison(bad)
+        # Estados com mínimo zero permitem de facto uma diferença de 1000.
+        self.assert_valid(compare([job(1, 'cancelled', 0)], [job(1, 'failed', M)]))
+        self.assert_valid(compare([job(1, 'failed', M)], [job(1, 'cancelled', 0)]))
+
+    def test_direction_bounds_accept_exhaustive_two_pair_boundaries(self):
+        cases = [(state, attempts) for state in ('queued', 'failed')
+                 for attempts in (0, 1, 2, M - 1, M)
+                 if attempts or state not in queue_summary.NEEDS_ATTEMPT]
+        for first, second, third, fourth in itertools.product(cases, repeat=4):
+            value = compare([job(1, *first), job(2, *second)],
+                            [job(1, *third), job(2, *fourth)])
+            queue_aggregate_contract.validate_queue_comparison(value)
+
+    def test_direction_capacity_rejects_forced_and_overlapping_pairs(self):
+        fixed = [job(1, 'queued', M), job(2, 'failed', 1)]
+        flexible = [job(1, 'queued', M), job(2, 'queued', M),
+                    job(3, 'failed', 10), job(4, 'failed', 10)]
+        cases = (
+            (compare(fixed, fixed), dict(attempts_increased=1, attempts_decreased=1,
+                                         attempts_unchanged=0)),
+            (compare(fixed, [job(1, 'queued', M - 1), job(2, 'failed', 2)]),
+             dict(attempts_increased=0, attempts_decreased=0, attempts_unchanged=2)),
+            # Cada sentido cabe isoladamente nos dois pares flexíveis,
+            # mas três alterações não cabem na sua união.
+            (compare(flexible, flexible), dict(attempts_increased=2, attempts_decreased=1,
+                                               attempts_unchanged=1)),
+        )
+        for valid, changes in cases:
+            self.assert_valid(valid)
+            bad = dict(valid, **changes)
+            queue_aggregate_contract.validate_comparison_structure(bad)
+            with self.subTest(changes=changes):
+                with self.assertRaises(ValueError):
+                    queue_verify.verify(encode(bad), 'comparison')
+                with self.assertRaises(ValueError):
+                    a2_verify.validate_queue_comparison(bad)
+
+    def test_direction_capacity_accepts_mixed_exhaustion_and_unmatched(self):
+        cases = [('queued', 0), ('queued', M - 1), ('queued', M),
+                 ('interrupted', 1), ('interrupted', M), ('failed', 2)]
+        for first, second, third, fourth in itertools.product(cases, repeat=4):
+            old = [job(1, *first), job(2, *second), job(3, 'queued', M)]
+            new = [job(1, *third), job(2, *fourth), job(4, 'interrupted', 1)]
+            queue_aggregate_contract.validate_queue_comparison(compare(old, new))
+
     def test_shared_contract(self):
         self.assertIs(a2_verify.validate_queue_summary,
                       queue_aggregate_contract.validate_queue_summary)

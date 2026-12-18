@@ -2,8 +2,10 @@ use biolab_core::adapter::Version;
 use biolab_core::exchange::{
     encode_request, encode_response, ExchangeError, Request, Response, Status,
 };
-use biolab_core::exchange_log::{check_log, LogError, MAX_LOG_BYTES, MAX_PAIRS};
-use std::io::Write;
+use biolab_core::exchange_log::{
+    check_log, check_log_reader, LogError, LogReadError, MAX_LOG_BYTES, MAX_PAIRS,
+};
+use std::io::{self, Read, Write};
 use std::process::{Command, Output, Stdio};
 
 const DESCRIPTOR: &[u8] = include_bytes!("fixtures/adapter-descriptor-v1.tsv");
@@ -217,6 +219,136 @@ fn validates_full_batch_at_payload_and_pair_limits() {
             field: "pair_count"
         })
     ));
+}
+
+struct Fragmented<'a> {
+    remaining: &'a [u8],
+    chunk: usize,
+    interrupted: bool,
+    end_error: Option<io::ErrorKind>,
+    calls: usize,
+    eof_calls: usize,
+}
+
+impl<'a> Fragmented<'a> {
+    fn new(remaining: &'a [u8], chunk: usize) -> Self {
+        Self {
+            remaining,
+            chunk,
+            interrupted: true,
+            end_error: None,
+            calls: 0,
+            eof_calls: 0,
+        }
+    }
+}
+
+impl Read for Fragmented<'_> {
+    fn read(&mut self, out: &mut [u8]) -> io::Result<usize> {
+        self.calls += 1;
+        if self.interrupted {
+            self.interrupted = false;
+            return Err(io::ErrorKind::Interrupted.into());
+        }
+        if self.remaining.is_empty() {
+            self.eof_calls += 1;
+            return match self.end_error {
+                Some(kind) => Err(kind.into()),
+                None => Ok(0),
+            };
+        }
+        let count = out.len().min(self.chunk).min(self.remaining.len());
+        out[..count].copy_from_slice(&self.remaining[..count]);
+        self.remaining = &self.remaining[count..];
+        Ok(count)
+    }
+}
+
+#[test]
+fn streaming_matches_slice_for_every_prefix_and_single_byte_mutation() {
+    let input = log(
+        DESCRIPTOR,
+        &[
+            pair(1, b"binary\x00\xff", Status::Ok),
+            pair(2, b"last", Status::Rejected),
+        ],
+    );
+    for end in 0..=input.len() {
+        let data = &input[..end];
+        let mut reader = Fragmented::new(data, 7);
+        assert_eq!(
+            check_log_reader("1", &mut reader),
+            check_log("1", data).map_err(LogReadError::Contract),
+            "prefixo {end}"
+        );
+        assert_eq!(reader.eof_calls, 1);
+    }
+    for index in 0..input.len() {
+        let mut modified = input.clone();
+        modified[index] ^= 0x80;
+        assert_eq!(
+            check_log_reader("1", &mut modified.as_slice()),
+            check_log("1", &modified).map_err(LogReadError::Contract),
+            "mutação {index}"
+        );
+    }
+    let mut extra = input;
+    extra.push(0);
+    assert_eq!(
+        check_log_reader("1", &mut extra.as_slice()),
+        Err(LogError::TrailingBytes.into())
+    );
+}
+
+#[test]
+fn streaming_maximum_batch_and_global_limit() {
+    let payload = vec![0xA5; 65_536];
+    let pairs: Vec<_> = (1..=MAX_PAIRS)
+        .map(|id| pair(id as u64, &payload, Status::Ok))
+        .collect();
+    let input = log(DESCRIPTOR, &pairs);
+    for chunk in [37, 8192, 65_536] {
+        let mut reader = Fragmented::new(&input, chunk);
+        assert_eq!(
+            check_log_reader("1", &mut reader),
+            check_log("1", &input).map_err(LogReadError::Contract)
+        );
+        assert!(reader.remaining.is_empty());
+        assert_eq!(reader.eof_calls, 1);
+    }
+    // Mesmo um cabeçalho inválido não esconde o excesso global.
+    let extra = vec![0; MAX_LOG_BYTES + 128];
+    let mut reader = Fragmented::new(&extra, 8192);
+    assert_eq!(
+        check_log_reader("1", &mut reader),
+        Err(LogError::TooLarge.into())
+    );
+    assert_eq!(reader.remaining.len(), 127);
+    assert_eq!(reader.eof_calls, 0);
+}
+
+#[test]
+fn streaming_preserves_transport_precedence_and_first_eof() {
+    let input = log(DESCRIPTOR, &[pair(1, b"fixture", Status::Ok)]);
+    for prefix in [input.as_slice(), &input[..input.len() - 1], b"invalid"] {
+        for kind in [io::ErrorKind::BrokenPipe, io::ErrorKind::UnexpectedEof] {
+            let mut reader = Fragmented::new(prefix, 3);
+            reader.end_error = Some(kind);
+            assert_eq!(
+                check_log_reader("1", &mut reader),
+                Err(LogReadError::Read(kind))
+            );
+            assert_eq!(reader.eof_calls, 1);
+        }
+    }
+    let mut reader = Fragmented::new(&input, 1);
+    assert_eq!(
+        check_log_reader("2", &mut reader),
+        Err(LogError::UnsupportedVersion.into())
+    );
+    assert_eq!(reader.calls, 0);
+    assert!(check_log_reader("1", &mut reader).is_ok());
+    assert_eq!(reader.eof_calls, 1);
 }
 
 fn benchmark_fixture(count: usize, payload_bytes: usize) -> Vec<u8> {
