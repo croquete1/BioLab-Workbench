@@ -4,7 +4,7 @@
 O BioLab Workbench está em desenvolvimento inicial, sem release de produção suportada. A main e as candidatas têm estados distintos. Consultar [estado e continuidade](docs/STATUS.md) e [regras do projeto](AGENTS.md). O software não é um dispositivo médico nem um sistema de decisão clínica.
 
 ## Reporte responsável
-- Utilizar o reporte privado de vulnerabilidades do GitHub: separador Security, [Report a vulnerability](https://github.com/croquete1/BioLab-Workbench/security/advisories/new). Ativação confirmada por consultas só de leitura à API do repositório em 2026-12-09 e de novo em 2026-12-13 (`gh api repos/croquete1/BioLab-Workbench/private-vulnerability-reporting` → `enabled: true`). É uma fotografia, não uma garantia de disponibilidade permanente: a configuração pode mudar, por isso convém voltar a confirmar e usar a alternativa seguinte se o pedido falhar.
+- Utilizar o reporte privado de vulnerabilidades do GitHub: separador Security, [Report a vulnerability](https://github.com/croquete1/BioLab-Workbench/security/advisories/new). Ativação confirmada por consultas só de leitura à API do repositório em 2026-12-09, 2026-12-13 e 2026-12-18 (`gh api repos/croquete1/BioLab-Workbench/private-vulnerability-reporting` → `enabled: true`). É uma fotografia, não uma garantia de disponibilidade permanente: a configuração pode mudar, por isso convém voltar a confirmar e usar a alternativa seguinte se o pedido falhar.
 - Incidentes que não são vulnerabilidades de código (dado pessoal exposto, direitos, uso fora do âmbito; ver a tabela abaixo) podem tentar o mesmo formulário: um rascunho de advisory só é visível a quem reporta e a quem mantém o repositório. Não está comprovado que o formulário seja adequado a todos esses casos; nesse caso, indicar no título que é um incidente e não uma vulnerabilidade.
 - Se o formulário estiver indisponível, falhar ou não servir, abrir uma issue pública só com o pedido "contacto privado", sem tipo de incidente, descrição, dados, caminhos nem SHA afetado. Não existe ainda outro canal privado confirmado, por isso não há garantia de resposta privada nem de prazo. Não inventar endereços de contacto nem publicar os detalhes na issue.
 - Incluir o SHA afetado, ambiente, comportamento esperado/observado, impacto, logs sanitizados e uma reprodução mínima com dados sintéticos de software. Não enviar credenciais, dados pessoais, dados clínicos ou materiais restritos.
@@ -28,7 +28,7 @@ Um incidente é qualquer evento que comprometa segurança, privacidade, direitos
 | Direitos e licenças | Recurso de terceiros incluído sem licença ou autorização verificável | Issue pública sem copiar o recurso; reporte privado se envolver dados sensíveis, contratos ou contactos de terceiros |
 | Cadeia de fornecimento / CI | Ação, toolchain ou dependência adulterada; segredo de CI exposto | Reporte privado |
 
-Nenhum tipo de incidente exige divulgação pública: em caso de dúvida, usar o canal privado.
+Nenhum tipo de incidente exige divulgação pública. Se a adequação do formulário privado não estiver clara ou o formulário falhar, não publicar tipo, detalhes, SHA ou dados. Usar apenas a alternativa mínima acima; não há garantia de resposta privada nem prazo.
 
 Procedimento do mantenedor, sem prazos prometidos:
 1. **Conter:** parar a operação afetada, não executar mais nada no âmbito em causa e preservar a evidência necessária (SHA, comandos, logs sanitizados). Revogar e substituir credenciais expostas; a eliminação de um commit não anula a exposição.
@@ -40,4 +40,4 @@ Procedimento do mantenedor, sem prazos prometidos:
 O [uso permitido e as limitações](docs/USO.md) definem o âmbito a partir do qual se avalia o uso indevido. Este procedimento acrescenta passos de resposta; não substitui nem relaxa os gates de segurança, a revisão independente ou a aprovação humana já exigidos em AGENTS.md.
 
 ## Limites
-Esta política define o processo proposto. O canal privado do GitHub estava ativo nas consultas de 2026-12-09 e 2026-12-13 (ver acima), sem garantia de disponibilidade permanente; não existe uma equipa de resposta dedicada, prazos garantidos nem auditoria de segurança do projeto. Não estabelece autorização para execução científica, divulgação de resultados ou testes fora do âmbito aprovado.
+Esta política define o processo proposto. O canal privado do GitHub estava ativo nas consultas de 2026-12-09, 2026-12-13 e 2026-12-18 (ver acima), sem garantia de disponibilidade permanente; não existe uma equipa de resposta dedicada, prazos garantidos nem auditoria de segurança do projeto. Não estabelece autorização para execução científica, divulgação de resultados ou testes fora do âmbito aprovado.
