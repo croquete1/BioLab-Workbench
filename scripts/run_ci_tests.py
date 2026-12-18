@@ -19,8 +19,8 @@ PATTERNS = {
     'metadata': 'e2e_metadata.py',
 }
 # Pisos unitários: #321 (49827266549) e regressões #323 (49827001647),
-# 771 IDs em 72 módulos; três novos IDs de #434 nas seis configurações
-# de 50133660889, sobre a referência 768 anterior.
+# 781 IDs em 72 módulos: dez novos IDs do catálogo/projeção de #438 e o
+# teste de browser da comparação de auditorias preparado para #433.
 # Crescimento livre; reduções ou movimentos deliberados exigem revisão.
 MIN_MODULE_TESTS = {
     'unit': {
@@ -31,7 +31,7 @@ MIN_MODULE_TESTS = {
         'test_a2_verified_members': 6,
         'test_a2_verify': 8,
         'test_adapter_report': 11,
-        'test_adapter_resources': 5,
+        'test_adapter_resources': 15,
         'test_benchmark_a2_export': 3,
         'test_benchmark_evidence': 8,
         'test_benchmark_exchange_log': 3,
@@ -97,7 +97,7 @@ MIN_MODULE_TESTS = {
         'test_workspace_output': 5,
         'test_workspace_package': 4,
     },
-    'browser': {'e2e_demo_browser': 13},
+    'browser': {'e2e_demo_browser': 14},
     'keyboard': {'e2e_keyboard': 29},
     'metadata': {'e2e_metadata': 17},
 }
