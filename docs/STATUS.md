@@ -6,9 +6,9 @@
 
 ## Atualização de continuidade — 2026-12-19 (F06.3)
 
-- Main observada: `200331d4414feee1f3273b425670fdc2f6555067`, com PRs #443/#444 integradas. O issue #433 foi fechado depois da prova de renderização em browser da #440 e da documentação da #444; a F06.3 permanece aberta.
-- Candidata da #44, base `200331d4414feee1f3273b425670fdc2f6555067`: acrescenta uma identidade ao perfil `keyboard` existente para verificar a árvore de acessibilidade computada do HTML sintético do painel. Prova local Windows/Chrome 159.0.8154.112, Python 3.14.4: 1/1 teste PASS, 312 nós não ignorados, cinco regiões nomeadas. O teste valida semântica Chromium; não confirma fala do Narrator/NVDA nem fecha F06.3. CI da candidata Windows/Linux por executar.
-- A matriz mantém 781 identidades `unit`, 14 `browser`, 17 `metadata` e passa de 29 para 30 identidades protegidas `keyboard`; sem reduções ou novas dependências/workflows.
+- Main atual: `80a8f75db9efdc0f81288a5777aaa3c6a2d63003`, com #443/#444 e #445 integradas. O issue #433 foi fechado após a prova de browser da #440 e a documentação da #444; F06.3 permanece aberta.
+- A #445 acrescentou uma identidade ao perfil `keyboard` para verificar a árvore de acessibilidade computada do HTML sintético. Base `200331d4414feee1f3273b425670fdc2f6555067`, head `fd027b1f5a285ab8fc5d167d6569349f49275ccc`, merge `80a8f75db9efdc0f81288a5777aaa3c6a2d63003`. CI pré-merge [50507877177](https://github.com/croquete1/BioLab-Workbench/actions/runs/50507877177) e pós-merge [50508334429](https://github.com/croquete1/BioLab-Workbench/actions/runs/50508334429): 8/8 cada. Logs pós-merge [Ubuntu](https://github.com/croquete1/BioLab-Workbench/actions/runs/50508334429/job/155846784337) e [Windows](https://github.com/croquete1/BioLab-Workbench/actions/runs/50508334429/job/155846784565) confirmam 30/30 testes `keyboard`, sem skips não autorizados; cinco regiões nomeadas e árvore aprovada (319 nós não ignorados em Chrome/Linux, 312 em Chrome/Windows). Valida semântica Chromium; fala de Narrator/NVDA, revisão visual humana, experiências integradas e desempenho continuam pendentes.
+- A matriz mantém 781 identidades `unit`, 14 `browser`, 17 `metadata` e 30 identidades protegidas `keyboard`; sem reduções ou novas dependências/workflows.
 
 ## Atualização de continuidade — 2026-12-18 (reconciliação de CI e otimizações)
 

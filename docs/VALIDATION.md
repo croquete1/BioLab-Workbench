@@ -189,3 +189,9 @@ O issue [#433](https://github.com/croquete1/BioLab-Workbench/issues/433) foi fec
 
 Para a prova assistiva da [#44](https://github.com/croquete1/BioLab-Workbench/issues/44), usar apenas HTML sintético; registar SHA, sistema, browser, leitor de ecrã e idioma. Confirmar e transcrever o anúncio do título e cabeçalhos, a secção de destino após ativar uma âncora por teclado e o contexto das células ao navegar na tabela. Distinguir resultados observados, falhas e passos não executados. A nova regressão em `tests/e2e_keyboard.py` consulta a árvore de acessibilidade computada do Chromium pelo CDP e verifica landmarks, regiões, cabeçalhos, estados, incerteza, proveniência e zero/desconhecido. Complementa as verificações DOM; não observa fala, não substitui leitor de ecrã e não fecha F06.3.
 
+### F06.3 — árvore de acessibilidade computada do painel (#445)
+
+A [PR #445](https://github.com/croquete1/BioLab-Workbench/pull/445) foi integrada no commit `80a8f75db9efdc0f81288a5777aaa3c6a2d63003`. CI pré-merge [50507877177](https://github.com/croquete1/BioLab-Workbench/actions/runs/50507877177) e pós-merge [50508334429](https://github.com/croquete1/BioLab-Workbench/actions/runs/50508334429) passaram 8/8 em cada execução. Nos jobs docs pós-merge de [Ubuntu](https://github.com/croquete1/BioLab-Workbench/actions/runs/50508334429/job/155846784337) e [Windows](https://github.com/croquete1/BioLab-Workbench/actions/runs/50508334429/job/155846784565), a nova identidade concluiu 30/30 testes `keyboard`, sem skips não autorizados. Os logs `PANEL_AX_TREE` registam cinco regiões e 319/312 nós não ignorados, respetivamente.
+
+A evidência limita-se à árvore AX computada pelo Chromium da fixture sintética. Não verifica fala de leitor de ecrã ou revisão visual humana; a prova assistiva da #44 e os restantes gates de F06.3 continuam abertos.
+
