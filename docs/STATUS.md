@@ -1,5 +1,12 @@
 # Estado e continuidade
 
+## Atualização de continuidade — 2026-12-19 (F01.1, #449/#450)
+
+- Main atual: `f110d76182d0021b858be3f79768e05e557d13bc`. As PRs #449 e #450 foram integradas por squash em `6d66149031c48077332dbc07a36c6d4007e8a270` e `f110d76182d0021b858be3f79768e05e557d13bc`, respetivamente. Os CI pré e pós-merge de cada PR passaram 8/8: [#449 pré](https://github.com/croquete1/BioLab-Workbench/actions/runs/50526633489), [#449 pós](https://github.com/croquete1/BioLab-Workbench/actions/runs/50527188697), [#450 pré](https://github.com/croquete1/BioLab-Workbench/actions/runs/50527799723) e [#450 pós](https://github.com/croquete1/BioLab-Workbench/actions/runs/50528310601).
+- A #449 recalculou os SHA-256 dos arquivos nativos `librdkit` 2026.09.3 Linux/Windows e leu apenas os metadados `info/`; confirmou divergência entre o `run_exports` Linux publicado (`h9b810ca_0`) e o build associado aos bindings (`h61648e3_0`), enquanto Windows coincide. A #450 juntou os logs do run oficial de build: a receita renderizada usa `h9b810ca_0`, e o empacotamento final regista `h61648e3_0`. A causa concreta e o efeito num solver continuam desconhecidos; isto não demonstra falha de resolução nem incompatibilidade binária. Ver [F01-DISTRIBUTIONS.md](F01-DISTRIBUTIONS.md).
+- Permanecem por provar composição binária e transitiva, avisos/licenças efetivos e direitos dos recursos incorporados; os findings libpng/Expat e as lacunas de Mol*/OpenMM continuam registados no dossier. Não houve instalação, importação, resolução de ambiente ou execução de upstream. Nenhuma distribuição foi selecionada; R1/R2/R3 continuam dependentes de decisão explícita do proprietário e dos gates aplicáveis.
+- F01.1 permanece aberta. A checklist oficial mantém 3/47 critérios e 1/14 fases; nenhuma contagem foi alterada por estas entregas documentais.
+
 **F09.1 — integridade da comparação Git:** o benchmark recusa entradas do índice ocultas/não regulares, transformações de conteúdo explícitas no índice/worktree (incluindo valores ambíguos), ficheiros ignorados e alterações normais; mantém conversão EOL/CRLF. A fixture corrigida usa checkout Git; no HEAD `a43819f3`, o CI 50180983134 passou os oito jobs Windows/Linux. A medição sintética entre checkouts dos SHAs base/candidato está documentada em CORE.md. Não garante integridade contra mutação concorrente ou código hostil; sem fecho de critério.
 
 2026-12-09 — BioLab Workbench.
