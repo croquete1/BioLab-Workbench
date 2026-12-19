@@ -20,12 +20,12 @@ Consumir apenas uma geração com código de saída 0. Uma falha de escrita pode
 
 ## Âmbito e evidência
 
-- Navegação por âncoras internas; cinco regiões identificadas pelos respetivos títulos visíveis, títulos semânticos, tabela com cabeçalhos, texto de estados e detalhes nativos. CSS responsivo; atalho de teclado para o conteúdo principal, visível quando recebe foco. A validação visual parcial da versão anterior em Chromium está documentada abaixo; a secção de comparação foi novamente verificada em Chromium/Linux conforme a revisão abaixo; tecnologias assistivas ainda não foram verificadas.
+- Navegação por âncoras internas; cinco regiões identificadas pelos respetivos títulos visíveis, títulos semânticos, tabela com cabeçalhos, texto de estados e detalhes nativos. CSS responsivo; atalho de teclado para o conteúdo principal, visível quando recebe foco. A árvore de acessibilidade computada do painel foi verificada no browser em Windows; anúncios de leitor de ecrã e revisão visual humana continuam pendentes.
 - Registos fictícios de estados; sem percentagens de conclusão, pontuações ou resultados científicos.
 - Referências v1: representação da saída introduzida em #42, fixture declarada, não execução da CLI pelo painel. A fixture TSV/JSON comum em `tests/fixtures/panel-references-v1.*` é confrontada com o processo CLI Rust real e com o modelo e as linhas da tabela em Python.
 - Comparação v1: quatro estados declarativos e ambos os digests, com ausência explícita. Os manifestos do exemplo são distintos dos da secção de referências. O painel não executa a CLI. Os testes Rust e Python confrontam a saída real da CLI e a apresentação com a mesma fixture em `tests/fixtures/panel-comparison-v1.json` (entrada TSV correspondente). Os ficheiros de teste não são lidos pelo gerador em execução.
 - Inventário v6: fixture validada pelo consumidor real introduzido em #43; origem declarada da contagem CPU, zero distinto de desconhecido, sem inferência de quotas, capacidade ou ausência física.
-- Validação automatizada pelo teste estrutural HTML e execução real do gerador em Windows/Linux no CI existente. Não substitui teste em browser, acessibilidade assistiva ou medição de desempenho.
+- Validação automatizada pelo teste estrutural HTML, execução real do gerador e leitura da árvore de acessibilidade computada em Chromium/Edge no job existente de Windows/Linux. Não substitui a fala de um leitor de ecrã, revisão visual humana ou medição de desempenho.
 - F06.3 permanece aberta: falta painel integrado de experiências reais autorizadas, validação visual e de acessibilidade, desempenho e todos os gates originais. Ver ROADMAP.md e STATUS.md.
 
 `python -m unittest discover -s tests -p test_demo_panel.py -v`
@@ -63,7 +63,13 @@ Ainda falta prova visual Windows, tecnologias assistivas, desempenho de experiê
 
 ## Nomes acessíveis das regiões
 
-As cinco secções associam `aria-labelledby` ao respetivo `h2`, com IDs únicos e sem mudar os destinos das âncoras. Na reprodução isolada em Chromium/Linux com Playwright, uma secção sem nome expôs apenas o título; a mesma estrutura com `aria-labelledby` expôs uma região nomeada pelo título visível. O teste estrutural verifica as cinco relações e a navegação interna, não simula uma tecnologia assistiva. A reprodução foi feita com um fragmento HTML, não com o painel integral; validação em leitor de ecrã e browser Windows continuam pendentes. Sem alterações aos metadados ou à execução.
+As cinco secções associam `aria-labelledby` ao respetivo `h2`, com IDs únicos e sem mudar os destinos das âncoras. Na reprodução isolada em Chromium/Linux com Playwright, uma secção sem nome expôs apenas o título; a mesma estrutura com `aria-labelledby` expôs uma região nomeada pelo título visível. O teste estrutural verifica as cinco relações e a navegação interna.
+
+### Árvore de acessibilidade computada no browser — 2026-12-19
+
+O teste `e2e_keyboard.KeyboardTests.test_demo_panel_exposes_computed_accessible_semantics` executa o gerador real, abre o HTML sintético local no Chromium headless já instalado e consulta `Accessibility.getFullAXTree` pelo protocolo DevTools existente. Confere o título, quatro landmarks, cinco nomes de região, caption/cabeçalhos da tabela, estados pendente/falhou/cancelado, incerteza e proveniência declaradas, e os exemplos de zero disponível versus VRAM desconhecida. Localmente, Windows 11/Chrome 159.0.8154.112 e Python 3.14.4: 1/1 teste PASS; 312 nós não ignorados, cinco regiões nomeadas.
+
+Isto confirma a semântica computada pelo Chromium para a fixture; não regista anúncios falados, não valida Narrator/NVDA, teclado físico, revisão visual humana nem desempenho de experiências integradas. F06.3 permanece aberta. Sem hardware consultado, dependências ou workflows novos.
 
 
 ## Coerência das representações v1

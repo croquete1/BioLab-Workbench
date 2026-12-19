@@ -179,5 +179,19 @@ O percurso metadata existente passa a testar, com o binário Rust próprio compi
 | #289 / #290 — impedir perda de cobertura por módulo | `94cd845c19b6f743691d868b44adc4019af3ce97` | [49780844574](https://github.com/croquete1/BioLab-Workbench/actions/runs/49780844574), 8/8 | `test_ci_runner.py`: 31/31 |
 | #291 / #292 — reduzir custo dos validadores partilhados | `6bedbb2c21489164bb75997099dff967ff0409b8` | [49781866811](https://github.com/croquete1/BioLab-Workbench/actions/runs/49781866811), 8/8 | `test_panel_primitives.py`: 4/4 |
 
-Os commits estão presentes na main consultada em 2026-12-18. Estes resultados confirmam os gates de software indicados e os testes dirigidos; não demonstram ganho global, execução científica, aceitação de browser real ou fecho de F09.1. #433 mantém a prova de browser real pendente. #318 permanece como ação administrativa separada, sem alteração de ruleset neste lote.
+Os resultados acima confirmam apenas os testes dirigidos e não demonstram ganho global, execução científica ou fecho de F09.1. #318 permanece como ação administrativa separada, sem alteração de ruleset.
+
+### F06.3 — prova de renderização em browser (#433)
+
+A [PR #440](https://github.com/croquete1/BioLab-Workbench/pull/440) integrou o teste de abertura do HTML gerado a partir de dados sintéticos. No commit integrado `6938ea8cfdf62cc4815c93f7c2e1bfb8449f7bcb`, o [CI pós-merge 50342580286](https://github.com/croquete1/BioLab-Workbench/actions/runs/50342580286) passou 8/8. O teste `test_audit_comparison_cli_opens_and_reflows` executou sem skips no perfil de browser em [Ubuntu](https://github.com/croquete1/BioLab-Workbench/actions/runs/50342580286/job/155298753142) e [Windows](https://github.com/croquete1/BioLab-Workbench/actions/runs/50342580286/job/155298753668), ambos com 14/14 testes do perfil. É evidência de renderização e adaptação do HTML em Chromium, não de anúncios por leitor de ecrã.
+
+O issue [#433](https://github.com/croquete1/BioLab-Workbench/issues/433) foi fechado depois da prova de browser integrada por #440 e da respetiva documentação em #444. Isto confirma a renderização do relatório de comparação, não a fala de um leitor de ecrã; F06.3 continua aberta.
+
+Para a prova assistiva da [#44](https://github.com/croquete1/BioLab-Workbench/issues/44), usar apenas HTML sintético; registar SHA, sistema, browser, leitor de ecrã e idioma. Confirmar e transcrever o anúncio do título e cabeçalhos, a secção de destino após ativar uma âncora por teclado e o contexto das células ao navegar na tabela. Distinguir resultados observados, falhas e passos não executados. A nova regressão em `tests/e2e_keyboard.py` consulta a árvore de acessibilidade computada do Chromium pelo CDP e verifica landmarks, regiões, cabeçalhos, estados, incerteza, proveniência e zero/desconhecido. Complementa as verificações DOM; não observa fala, não substitui leitor de ecrã e não fecha F06.3.
+
+### F06.3 — árvore de acessibilidade computada do painel (#445)
+
+A [PR #445](https://github.com/croquete1/BioLab-Workbench/pull/445) foi integrada no commit `80a8f75db9efdc0f81288a5777aaa3c6a2d63003`. CI pré-merge [50507877177](https://github.com/croquete1/BioLab-Workbench/actions/runs/50507877177) e pós-merge [50508334429](https://github.com/croquete1/BioLab-Workbench/actions/runs/50508334429) passaram 8/8 em cada execução. Nos jobs docs pós-merge de [Ubuntu](https://github.com/croquete1/BioLab-Workbench/actions/runs/50508334429/job/155846784337) e [Windows](https://github.com/croquete1/BioLab-Workbench/actions/runs/50508334429/job/155846784565), a nova identidade concluiu 30/30 testes `keyboard`, sem skips não autorizados. Os logs `PANEL_AX_TREE` registam cinco regiões e 319/312 nós não ignorados, respetivamente.
+
+A evidência limita-se à árvore AX computada pelo Chromium da fixture sintética. Não verifica fala de leitor de ecrã ou revisão visual humana; a prova assistiva da #44 e os restantes gates de F06.3 continuam abertos.
 
