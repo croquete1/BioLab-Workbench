@@ -1,9 +1,7 @@
 """Provas da captura integrada sem consultar hardware físico no CI."""
 import copy
 import json
-from pathlib import Path
 import sys
-import tempfile
 import unittest
 from unittest.mock import patch
 
@@ -187,16 +185,13 @@ class BenchmarkSessionTests(unittest.TestCase):
                 self.assertEqual(run.call_count, expected_calls)
                 capture.assert_not_called()
 
-    def test_real_v2_suite_with_fictitious_observations(self):
-        # Exercitar todas as cargas de software existentes, sem probes físicos.
+    def test_real_v1_session_with_fictitious_observations(self):
+        # A matriz v2 real é exercitada na suite de evidências; aqui provamos
+        # o percurso da sessão sem repetir as 30 cargas adicionais.
         with (patch.object(session.hardware_inventory, 'inventory', side_effect=observations()),
               patch.object(session.nvidia_inventory, 'inventory') as nv):
-            result = session.run_session(REVISION, 1, suite.SUITE_V2)
+            result = session.run_session(REVISION, 1, suite.SUITE)
         nv.assert_not_called()
-        self.assertEqual(len(result['benchmark']['cases']), 63)
-        with tempfile.TemporaryDirectory() as directory:
-            path = Path(directory) / 'session.json'
-            path.write_bytes(evidence.encode(result))
-            self.assertEqual(evidence.read_evidence(path), result)
-            compared = evidence.compare_evidence(result, result)
-            self.assertEqual(len(compared['measurements']['cases']), 63)
+        self.assertEqual(len(result['benchmark']['cases']), 33)
+        payload = evidence.encode(result)
+        self.assertEqual(evidence.validate_evidence(json.loads(payload)), result)

@@ -36,6 +36,7 @@ As duas provas de associação REST (#424) passaram nas seis configurações de 
 As quatro provas de comparação de diagnósticos (#430) passaram nas seis configurações de 50123763141.
 As duas provas de integração v8 (#432) passaram nas seis configurações de 50130628099.
 As três provas de reconciliação e HTML (#434) passaram nas seis configurações de 50133660889.
+Na otimização da PR #447, a integração real exercita v1; a matriz v2, leitura e comparação permanecem na prova de evidências, sem repetir cargas.
 Total: 781 IDs.
 Integração preservada nos dois SO, conforme #298 (49786865915).
 A prova de compilação própria #368 (49914932091) passou nos quatro
@@ -127,7 +128,7 @@ REQUIRED_TESTS = {
         'test_benchmark_session.BenchmarkSessionTests.test_failures_stop_without_partial_publication',
         'test_benchmark_session.BenchmarkSessionTests.test_invalid_selection_before_any_capture',
         'test_benchmark_session.BenchmarkSessionTests.test_order_projection_and_optional_nvidia',
-        'test_benchmark_session.BenchmarkSessionTests.test_real_v2_suite_with_fictitious_observations',
+        'test_benchmark_session.BenchmarkSessionTests.test_real_v1_session_with_fictitious_observations',
         'test_benchmark_session.BenchmarkSessionTests.test_session_validates_matrix_once_before_second_observation',
         'test_benchmark_suite.BenchmarkSuiteTests.test_compare_cli_transport_and_invalid_data',
         'test_benchmark_suite.BenchmarkSuiteTests.test_compare_individual_measurements_and_environment',
@@ -861,6 +862,7 @@ REQUIRED_TESTS = {
         'e2e_keyboard.DevToolsClientTests.test_slow_send_is_bounded_even_with_reply_buffered',
         'e2e_keyboard.DevToolsClientTests.test_unrelated_events_do_not_extend_the_deadline',
         'e2e_keyboard.KeyboardTests.test_continuous_motion_until_deadline_is_not_settled',
+        'e2e_keyboard.KeyboardTests.test_demo_panel_exposes_computed_accessible_semantics',
         'e2e_keyboard.KeyboardTests.test_details_toggles_with_space_and_enter_keeping_focus',
         'e2e_keyboard.KeyboardTests.test_enter_on_section_link_focuses_section_at_top',
         'e2e_keyboard.KeyboardTests.test_enter_on_skip_link_moves_focus_to_main',
