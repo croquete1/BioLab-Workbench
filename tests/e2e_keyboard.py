@@ -1099,6 +1099,60 @@ class KeyboardTests(unittest.TestCase):
         self.assertEqual(tools.evaluate(state), initial)
         self.assertEqual(tools.focus(), 'SUMMARY')
 
+    def test_demo_panel_exposes_computed_accessible_semantics(self):
+        generated = subprocess.run(
+            [sys.executable, '-m', 'scripts.demo_panel'], cwd=ROOT,
+            capture_output=True, timeout=15,
+        )
+        self.assertEqual(generated.returncode, 0, generated.stderr)
+        self.assertEqual(generated.stderr, b'')
+
+        page = Path(self.directory.name) / 'painel-acessibilidade.html'
+        page.write_bytes(generated.stdout)
+        tools = self.browser.open(page, 1280)
+        nodes = tools.call('Accessibility.getFullAXTree').get('nodes')
+        self.assertIsInstance(nodes, list)
+        entries = [
+            (node.get('role', {}).get('value', ''),
+             node.get('name', {}).get('value', ''))
+            for node in nodes if node.get('ignored') is not True
+        ]
+        roles = {role for role, _ in entries}
+        self.assertTrue({
+            'RootWebArea', 'banner', 'navigation', 'main', 'contentinfo',
+            'region', 'table', 'columnheader', 'rowheader',
+        } <= roles)
+        self.assertIn(('RootWebArea', 'BioLab Workbench — demonstração local'), entries)
+        self.assertIn(('navigation', 'Secções do painel'), entries)
+        self.assertEqual(
+            {name for role, name in entries if role == 'region'},
+            {
+                'Exemplos de estados de registo', 'Referências declaradas',
+                'Comparação de manifestos fictícios', 'Inventário sintético',
+                'Proveniência e limitações',
+            },
+        )
+        self.assertIn(('table', 'Identificadores e digests fictícios'), entries)
+        self.assertEqual(
+            {name for role, name in entries if role == 'columnheader'},
+            {'Identificador', 'SHA-256 declarado'},
+        )
+        self.assertEqual(
+            {name for role, name in entries if role == 'rowheader'},
+            {'fixture-1', 'fixture-2'},
+        )
+        accessible_text = '\n'.join(name for _, name in entries)
+        for expected in (
+                'Estado: pendente', 'Estado: falhou', 'Estado: cancelado',
+                'Incerteza científica: não aplicável à fixture.',
+                'Origem: fixtures próprias, sem significado biológico.',
+                'RAM (observado): total 8589934592 bytes; disponível 0 bytes',
+                'Registo 1: VRAM não suportado; total desconhecido'):
+            with self.subTest(text=expected):
+                self.assertIn(expected, accessible_text)
+        log('PANEL_AX_TREE', browser=self.browser.version(), nodes=len(entries),
+            regions=5, result='PASS')
+
     def test_narrow_table_region_scrolls_with_arrows_after_readiness(self):
         # Prontidão objetiva antes de cada ensaio (READY_JS em Browser.open);
         # estado registado antes e depois. Repetido em navegações novas.
