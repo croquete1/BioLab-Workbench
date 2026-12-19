@@ -861,6 +861,7 @@ REQUIRED_TESTS = {
         'e2e_keyboard.DevToolsClientTests.test_slow_send_is_bounded_even_with_reply_buffered',
         'e2e_keyboard.DevToolsClientTests.test_unrelated_events_do_not_extend_the_deadline',
         'e2e_keyboard.KeyboardTests.test_continuous_motion_until_deadline_is_not_settled',
+        'e2e_keyboard.KeyboardTests.test_demo_panel_exposes_computed_accessible_semantics',
         'e2e_keyboard.KeyboardTests.test_details_toggles_with_space_and_enter_keeping_focus',
         'e2e_keyboard.KeyboardTests.test_enter_on_section_link_focuses_section_at_top',
         'e2e_keyboard.KeyboardTests.test_enter_on_skip_link_moves_focus_to_main',

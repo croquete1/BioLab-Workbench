@@ -20,7 +20,7 @@ PATTERNS = {
 }
 # Pisos unitários: #321 (49827266549) e regressões #323 (49827001647),
 # 781 IDs em 72 módulos: dez novos IDs do catálogo/projeção de #438 e o
-# teste de browser da comparação de auditorias preparado para #433.
+# teclado: árvore de acessibilidade computada do painel sintético (#44).
 # Crescimento livre; reduções ou movimentos deliberados exigem revisão.
 MIN_MODULE_TESTS = {
     'unit': {
@@ -98,7 +98,7 @@ MIN_MODULE_TESTS = {
         'test_workspace_package': 4,
     },
     'browser': {'e2e_demo_browser': 14},
-    'keyboard': {'e2e_keyboard': 29},
+    'keyboard': {'e2e_keyboard': 30},
     'metadata': {'e2e_metadata': 17},
 }
 MIN_TESTS = {name: sum(modules.values()) for name, modules in MIN_MODULE_TESTS.items()}
