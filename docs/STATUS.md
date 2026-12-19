@@ -335,3 +335,7 @@ A #20 está integrada e o CI pós-merge passou 4/4. Cinco variantes de tarefa n�
 - #406 integrada em `7c4713f0a5431f7f5fb0160e7e2c78557b342a72`, CI pré-merge 50024927283 8/8 PASS, 212/208 sucessos Rust em cada toolchain Linux/Windows; pós-merge 50025754886 8/8 PASS. #407 prepara comparação independente da VRAM NVIDIA declarada e consolida as três provas Rust. Sem seleção/admissão; F02.1/F09.1 abertas.
 
 - #408 integrada em `83fa42550385340ffc66abe063f4e70710d3f606`, CI pré-merge 50026335903 8/8 PASS, 736 IDs Python nas seis configurações; pós-merge 50035025781 por confirmar. #409 prepara comparação de VRAM livre guardada e consolida quatro IDs unitários comprovados, 736/70 módulos. F02.1/F09.1 abertas.
+
+## F01.1 — textos de licença OpenMM incluídos no pacote
+
+Na PR #453, o HEAD `5ce6144d64cd880c58f0ae57174d3482fc4e84e0` confirmou por comparação byte a byte `Licenses.txt`, `GPL.txt` e `LGPL.txt` nos quatro arquivos conda-forge OpenMM 8.6.1 cp315 (12/12 textos iguais à origem fixada). Os hashes, tamanhos e método de análise apenas em memória estão em [F01-DISTRIBUTIONS.md](F01-DISTRIBUTIONS.md). CI [50546555239](https://github.com/croquete1/BioLab-Workbench/actions/runs/50546555239) terminou 8/8 PASS nesse mesmo SHA. Esta evidência ainda não está na main: a PR continua draft e não integrada; nenhum critério ou decisão R1–R3 foi fechado. Direitos dos 97 recursos científicos, aplicabilidade por componente, fecho transitivo, segurança integral e compatibilidade de hardware permanecem por provar. Contagem oficial: 3/47; F01 permanece aberta.
