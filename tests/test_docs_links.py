@@ -15,6 +15,7 @@ import re
 import subprocess
 import tempfile
 import unittest
+from urllib.parse import unquote
 
 ROOT = Path(__file__).resolve().parents[1]
 LINK = re.compile(r'\]\(([^)\s]+)\)')
@@ -102,6 +103,8 @@ def broken_links(source, text, tracked, anchors_of):
             if SCHEME.match(target):
                 continue
             file_part, _, anchor = target.partition('#')
+            # Fragmentos URL usam UTF-8; o sinal mais nao representa um espaco.
+            anchor = unquote(anchor)
             destination = resolve_target(source, file_part)
             if destination is None or (destination not in tracked
                                        and destination not in directories):
@@ -181,6 +184,11 @@ class DocumentationLinkTests(unittest.TestCase):
             '```', '[em código](inexistente-2.md)', '```',
         ])
         self.assertEqual(self.check(text), ['inexistente.md', '#nada'])
+
+    def test_percent_encoded_fragments_use_utf8_and_preserve_plus(self):
+        text = '# Parte \u00d4\n[local](#parte-%C3%B4) [outro](outro.md#parte-%c3%b4) '
+        text += '[falta](#parte-%C3%B5) [literal](#parte+%C3%B4)'
+        self.assertEqual(self.check(text), ['#parte-%C3%B5', '#parte+%C3%B4'])
 
     def test_anchor_suffixes_are_unique_across_distinct_headings(self):
         cases = (
