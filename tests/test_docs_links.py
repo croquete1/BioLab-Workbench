@@ -7,7 +7,7 @@ destino, e âncoras de títulos ATX (`#`) com até três espaços iniciais e um
 slug aproximado ao do GitHub. Os sufixos são únicos no documento inteiro.
 Não cobre ligações por referência, autolinks, HTML nem títulos Setext. Não é
 um renderizador Markdown: reconhece cercas de código por marcador e
-comprimento.
+comprimento e ignora exemplos em codigo inline na mesma linha.
 """
 from pathlib import Path
 import posixpath
@@ -85,6 +85,31 @@ def resolve_target(source, file_part):
     return '' if joined == '.' else joined
 
 
+def inline_code_spans(line):
+    # Cada abertura procura o primeiro fecho com o mesmo comprimento.
+    runs = list(re.finditer(r'`+', line))
+    next_by_width = {}
+    closes = [None] * len(runs)
+    for index in range(len(runs) - 1, -1, -1):
+        width = len(runs[index].group())
+        closes[index] = next_by_width.get(width)
+        next_by_width[width] = index
+
+    index = 0
+    while index < len(runs):
+        close = closes[index]
+        start = runs[index].start()
+        preceding = start - 1
+        while preceding >= 0 and line[preceding] == chr(92):
+            preceding -= 1
+        escaped = (start - 1 - preceding) % 2
+        if close is None or escaped:
+            index += 1
+        else:
+            yield start, runs[close].end()
+            index = close + 1
+
+
 def broken_links(source, text, tracked, anchors_of):
     """Ligações cujo destino não está versionado ou cuja âncora não existe.
 
@@ -99,7 +124,14 @@ def broken_links(source, text, tracked, anchors_of):
             directories.add(path)
     broken = []
     for line in outside_fences(text):
-        for target in LINK.findall(line):
+        spans = iter(inline_code_spans(line))
+        span = next(spans, None)
+        for link in LINK.finditer(line):
+            while span is not None and span[1] <= link.start():
+                span = next(spans, None)
+            if span is not None and span[0] <= link.start():
+                continue
+            target = link.group(1)
             if SCHEME.match(target):
                 continue
             file_part, _, anchor = target.partition('#')
@@ -215,6 +247,15 @@ class DocumentationLinkTests(unittest.TestCase):
         self.assertEqual(anchors(text), {'zero', 'um', 'dois', 'três'})
         self.assertEqual(self.check(text + '\n[ok](#três) [falta](#código)'),
                          ['#código'])
+
+    def test_examples_inside_inline_code_are_not_links(self):
+        text = (
+            'Exemplo: `[código](inexistente.md)` [real](falta.md)\n'
+            'Dois: ``exemplo ` [código](inexistente-2.md)``\n'
+            'Sem fecho: ` [real](falta-2.md)\n'
+            '[usar `v1`](outro.md) [real](falta-3.md)'
+        )
+        self.assertEqual(self.check(text), ['falta.md', 'falta-2.md', 'falta-3.md'])
 
     def test_root_directory_links_are_valid_but_escapes_are_not(self):
         tracked = {'README.md', 'docs/exemplo.md', 'docs/sub/ficheiro.txt'}
