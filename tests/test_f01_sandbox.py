@@ -166,6 +166,8 @@ class F01SandboxTests(unittest.TestCase):
             source.index('(root / "result.json").write_text'),
             source.index('raise SystemExit(43)'),
         )
+        self.assertLess(source.index('mark("started")'), source.index('mark("network")'))
+        self.assertLess(source.index('mark("admin")'), source.index('mark("memory")'))
         valid = {
             "network_blocked": True,
             "write_up_blocked": True,
@@ -208,6 +210,16 @@ class F01SandboxTests(unittest.TestCase):
             )
             with self.assertRaisesRegex(f01_sandbox.SandboxError, "excede o limite"):
                 f01_sandbox._read_windows_metrics(metrics_path)
+            self.assertEqual(
+                f01_sandbox._read_windows_probe_stage(metrics_path.parent / "missing.txt"),
+                "process-startup",
+            )
+            metrics_path.write_text("memory", encoding="ascii")
+            self.assertEqual(f01_sandbox._read_windows_probe_stage(metrics_path), "memory")
+            metrics_path.write_text("invalid-stage", encoding="ascii")
+            self.assertEqual(
+                f01_sandbox._read_windows_probe_stage(metrics_path), "invalid-marker",
+            )
 
     def test_vhdx_cleanup_retries_only_transient_windows_locks(self):
         with tempfile.TemporaryDirectory() as temporary:

@@ -28,6 +28,10 @@ WINDOWS_VHDX_UNLOCK_RETRIES = 20
 WINDOWS_VHDX_UNLOCK_RETRY_SECONDS = 0.25
 WINDOWS_ADMIN_OPERATION_TIMEOUT_SECONDS = 60
 WINDOWS_METRICS_MAX_BYTES = 4096
+WINDOWS_PROBE_STATE_MAX_BYTES = 32
+WINDOWS_PROBE_STAGES = frozenset(
+    ("started", "network", "integrity", "admin", "memory", "processes", "accounting", "metrics")
+)
 MARKER = "F01_SYNTHETIC_METRICS="
 JOB_OBJECT_EXTENDED_LIMIT_INFORMATION = 9
 JOB_OBJECT_CPU_RATE_CONTROL_INFORMATION = 15
@@ -92,6 +96,11 @@ import sys
 import time
 
 root = Path(os.environ["F01_SANDBOX_DIR"])
+state_path = root / "probe-stage.txt"
+def mark(stage):
+    state_path.write_text(stage, encoding="ascii")
+
+mark("started")
 start = time.monotonic()
 memory = bytearray(8 * 1024 * 1024)
 (root / "probe.bin").write_bytes(memory)
@@ -100,6 +109,7 @@ try:
     socket.create_connection(("1.1.1.1", 443), timeout=2)
 except OSError:
     network_blocked = True
+mark("network")
 
 guard = Path(os.environ["F01_GUARD_FILE"])
 write_up_blocked = False
@@ -107,10 +117,12 @@ try:
     guard.write_text("unexpected", encoding="ascii")
 except OSError:
     write_up_blocked = True
+mark("integrity")
 
 admin_check = ctypes.WinDLL("shell32", use_last_error=True).IsUserAnAdmin
 admin_check.restype = wintypes.BOOL
 admin_privileges_dropped = not bool(admin_check())
+mark("admin")
 
 memory_probe = subprocess.run(
     [
@@ -130,6 +142,7 @@ memory_limit_enforced = (
     memory_probe.returncode == 0
     and memory_probe.stdout.strip() == "F01_MEMORY_LIMIT=ENFORCED"
 )
+mark("memory")
 
 children = []
 spawn_blocked = False
@@ -157,6 +170,7 @@ finally:
         except subprocess.TimeoutExpired:
             child.kill()
             child.wait(timeout=2)
+mark("processes")
 
 class PROCESS_MEMORY_COUNTERS_EX(ctypes.Structure):
     _fields_ = [
@@ -179,6 +193,7 @@ psapi.GetProcessMemoryInfo.argtypes = [
 psapi.GetProcessMemoryInfo.restype = wintypes.BOOL
 if not psapi.GetProcessMemoryInfo(kernel.GetCurrentProcess(), ctypes.byref(counters), counters.cb):
     raise OSError(ctypes.get_last_error(), "GetProcessMemoryInfo failed")
+mark("accounting")
 result = {
     "network_blocked": network_blocked,
     "write_up_blocked": write_up_blocked,
@@ -193,6 +208,7 @@ result = {
     "cpu_seconds": round(time.process_time(), 6),
 }
 (root / "result.json").write_text(json.dumps(result, sort_keys=True), encoding="ascii")
+mark("metrics")
 if any(result[name] is not True for name in (
     "network_blocked", "write_up_blocked", "admin_privileges_dropped",
     "memory_limit_enforced", "process_limit_enforced",
@@ -363,6 +379,18 @@ def _read_windows_metrics(path: Path) -> dict[str, object]:
     if len(content) > WINDOWS_METRICS_MAX_BYTES:
         raise SandboxError("ficheiro de métricas Windows excede o limite")
     return _validate_windows_metrics(json.loads(content.decode("ascii")))
+
+
+def _read_windows_probe_stage(path: Path) -> str:
+    try:
+        with path.open("rb") as stream:
+            content = stream.read(WINDOWS_PROBE_STATE_MAX_BYTES + 1)
+        if len(content) > WINDOWS_PROBE_STATE_MAX_BYTES:
+            return "invalid-marker"
+        stage = content.decode("ascii")
+    except (OSError, UnicodeDecodeError):
+        return "process-startup"
+    return stage if stage in WINDOWS_PROBE_STAGES else "invalid-marker"
 
 
 def run_linux() -> dict[str, object]:
@@ -1015,11 +1043,11 @@ def run_windows() -> dict[str, object]:
             straggler_processes_terminated = _wait_for_empty_windows_job(job, kernel)
             result_path = root / "result.json"
             if not result_path.is_file():
-                if exit_code.value != 0:
-                    raise SandboxError(
-                        f"probe Windows terminou com código {exit_code.value} antes das métricas"
-                    )
-                raise SandboxError("probe Windows não publicou métricas")
+                stage = _read_windows_probe_stage(root / "probe-stage.txt")
+                exit_status = f"0x{exit_code.value:08X}"
+                raise SandboxError(
+                    f"probe Windows terminou com código {exit_status} na fase {stage}, sem métricas"
+                )
             metrics = _read_windows_metrics(result_path)
             if exit_code.value != 0:
                 raise SandboxError(
