@@ -9,7 +9,7 @@ import tempfile
 import unittest
 from unittest.mock import Mock, patch
 
-from scripts import f01_sandbox
+from scripts import f01_artifact_smoke, f01_sandbox
 
 
 def _valid_inspect():
@@ -41,6 +41,48 @@ def _valid_inspect():
 
 
 class F01SandboxTests(unittest.TestCase):
+    def test_candidate_copy_checks_regular_files_and_exact_size(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            base = Path(temporary)
+            source = base / "source"
+            source.mkdir()
+            (source / "module.py").write_bytes(b"fixed candidate")
+            destination = base / "staged"
+            self.assertEqual(
+                f01_sandbox._copy_verified_candidate_tree(source, destination, 15), 15,
+            )
+            self.assertEqual((destination / "module.py").read_bytes(), b"fixed candidate")
+            with self.assertRaisesRegex(f01_sandbox.SandboxError, "excede"):
+                f01_sandbox._copy_verified_candidate_tree(source, base / "wrong", 14)
+
+    def test_candidate_acl_removes_inheritance_and_grants_appcontainer_read_only(self):
+        with patch.object(
+            f01_sandbox, "_powershell",
+            side_effect=["S-1-5-21-1-2-3-1000", "F01_CANDIDATE_ACL_READ_ONLY"],
+        ) as powershell:
+            f01_sandbox._prepare_windows_candidate_access(Path("V:/candidate"), "S-1-15-2-123")
+        script = powershell.call_args.args[0]
+        self.assertIn("SetAccessRuleProtection($true,$false)", script)
+        self.assertIn("FileSystemRights]::ReadAndExecute", script)
+        self.assertIn("FileSystemAccessRule]::new($sid,$readExecute,$allow)", script)
+        self.assertIn("$acl.AreAccessRulesProtected", script)
+        self.assertIn("candidate ACL grants write access", script)
+        self.assertIn("FileSystemRights]::WriteData", script)
+        self.assertNotIn("$actual -band $modify", script)
+        self.assertEqual(
+            powershell.call_args.kwargs["environment"]["F01_APP_CONTAINER_SID"],
+            "S-1-15-2-123",
+        )
+
+    def test_candidate_runner_rejects_nonfixed_wheel_before_platform_access(self):
+        with self.assertRaisesRegex(f01_sandbox.SandboxError, "não é a fixada"):
+            f01_sandbox.run_windows(
+                candidate_source=Path("V:/candidate"),
+                candidate_spec=f01_artifact_smoke.RDKIT_WHEELS["linux"],
+                archive_size=1,
+                expanded_size=1,
+            )
+
     def test_linux_command_is_pinned_and_has_all_required_limits(self):
         command = f01_sandbox.linux_create_command("biolab-f01-" + "a" * 32)
         self.assertIn(f01_sandbox.LINUX_IMAGE, command)
@@ -692,7 +734,7 @@ class F01SandboxTests(unittest.TestCase):
             ),
         ) as powershell, patch.object(
             f01_sandbox, "_windows_mandatory_label_sddl",
-            return_value="S:AI(ML;;NW;;;ME)",
+            side_effect=("S:AI(ML;OICI;NW;;;LW)", "S:AI(ML;;NW;;;ME)"),
         ) as label_sddl:
             f01_sandbox._prepare_windows_appcontainer_access(
                 Path("V:/"), Path("V:/sandbox"), Path("C:/Python"),
@@ -743,7 +785,11 @@ class F01SandboxTests(unittest.TestCase):
         self.assertIn("user VHDX ACL verification failed", volume_script)
         self.assertIn("AppContainer Python ACL verification failed", volume_script)
         self.assertIn("user Python ACL verification failed", volume_script)
-        self.assertIn("/grant $rootGrant $userRootGrant /T", volume_script)
+        self.assertIn("/reset /T /C", volume_script)
+        self.assertIn("/inheritance:r /T /C", volume_script)
+        self.assertIn("/grant:r $rootGrant $userRootGrant", volume_script)
+        self.assertIn("$rootAcl.AreAccessRulesProtected", volume_script)
+        self.assertIn("F01_SANDBOX_READ_ONLY", volume_script)
         self.assertIn("/grant $pythonGrant $userPythonGrant /T", volume_script)
         self.assertIn("$rootAcl = Get-Acl -LiteralPath $env:F01_SANDBOX_DIR", volume_script)
         self.assertIn("$pythonAcl = Get-Acl -LiteralPath $env:F01_PYTHON_DIR", volume_script)
@@ -770,7 +816,10 @@ class F01SandboxTests(unittest.TestCase):
         )
         self.assertIn("& $icaclsPath $env:F01_GUARD_FILE /setintegritylevel medium", guard_script)
         self.assertIn("Get-Acl -LiteralPath $env:F01_GUARD_FILE", guard_script)
-        label_sddl.assert_called_once_with(Path("V:/sandbox/guard.txt"))
+        self.assertEqual(
+            [call.args[0] for call in label_sddl.call_args_list],
+            [Path("V:/sandbox"), Path("V:/sandbox/guard.txt")],
+        )
         if (
             f01_sandbox.os.name == "nt"
             and f01_sandbox.os.environ.get("F01_TEST_WINDOWS_ACL") == "true"
@@ -839,6 +888,7 @@ class F01SandboxTests(unittest.TestCase):
                     "F01_SDDL_TRAVERSE_MASK": f01_sandbox.WINDOWS_SDDL_TRAVERSE_MASK,
                     "F01_SDDL_MODIFY_MASK": f01_sandbox.WINDOWS_SDDL_MODIFY_MASK,
                     "F01_SDDL_READ_EXECUTE_MASK": f01_sandbox.WINDOWS_SDDL_READ_EXECUTE_MASK,
+                    "F01_SANDBOX_READ_ONLY": "false",
                 },
                 {
                     "F01_GUARD_FILE": str(Path("V:/sandbox/guard.txt")),

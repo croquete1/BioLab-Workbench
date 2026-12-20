@@ -37,7 +37,8 @@ As quatro provas de comparação de diagnósticos (#430) passaram nas seis confi
 As duas provas de integração v8 (#432) passaram nas seis configurações de 50130628099.
 As três provas de reconciliação e HTML (#434) passaram nas seis configurações de 50133660889.
 Na otimização da PR #447, a integração real exercita v1; a matriz v2, leitura e comparação permanecem na prova de evidências, sem repetir cargas.
-Total: 797 IDs (duas regressões de links e catorze regressões sintéticas F01.2).
+Total: 817 IDs (duas regressões de links, catorze regressões sintéticas F01.2,
+dezassete regressões do smoke RDKit e três regressões adicionais da sandbox Windows).
 Integração preservada nos dois SO, conforme #298 (49786865915).
 A prova de compilação própria #368 (49914932091) passou nos quatro
 percursos metadata, totalizando 16 identidades obrigatórias nessa suite.
@@ -337,6 +338,23 @@ REQUIRED_TESTS = {
         'test_evidence_compare_once.EvidenceCompareOnceTests.test_equivalence_counts_and_no_mutation',
         'test_evidence_compare_once.EvidenceCompareOnceTests.test_prepare_before_second_read_and_no_raw_graphics_retained',
         'test_evidence_compare_once.EvidenceCompareOnceTests.test_previous_validated_before_second_read',
+        'test_f01_artifact_smoke.F01ArtifactSmokeTests.test_digest_and_filename_are_both_required',
+        'test_f01_artifact_smoke.F01ArtifactSmokeTests.test_docker_cli_does_not_inherit_github_secrets',
+        'test_f01_artifact_smoke.F01ArtifactSmokeTests.test_fixed_rdkit_wheels_are_hash_and_platform_pinned',
+        'test_f01_artifact_smoke.F01ArtifactSmokeTests.test_invalid_docker_create_response_still_removes_container',
+        'test_f01_artifact_smoke.F01ArtifactSmokeTests.test_linux_container_inspect_requires_exact_image_and_read_only_mount',
+        'test_f01_artifact_smoke.F01ArtifactSmokeTests.test_linux_image_manifest_digest_is_distinct_from_config_id',
+        'test_f01_artifact_smoke.F01ArtifactSmokeTests.test_probe_is_fixed_synthetic_and_compiles',
+        'test_f01_artifact_smoke.F01ArtifactSmokeTests.test_result_schema_requires_exact_synthetic_case_and_python',
+        'test_f01_artifact_smoke.F01ArtifactSmokeTests.test_run_requires_exact_approval_before_any_download',
+        'test_f01_artifact_smoke.F01ArtifactSmokeTests.test_scope_and_exact_owner_approval_are_bound_to_comment',
+        'test_f01_artifact_smoke.F01ArtifactSmokeTests.test_smoke_plan_is_documentary_and_does_not_download',
+        'test_f01_artifact_smoke.F01ArtifactSmokeTests.test_symlink_members_and_record_tampering_are_rejected',
+        'test_f01_artifact_smoke.F01ArtifactSmokeTests.test_synthetic_wheel_verifies_and_extracts_once',
+        'test_f01_artifact_smoke.F01ArtifactSmokeTests.test_tree_digest_detects_changes_and_refuses_symlinks',
+        'test_f01_artifact_smoke.F01ArtifactSmokeTests.test_unsafe_member_paths_are_rejected',
+        'test_f01_artifact_smoke.F01ArtifactSmokeTests.test_upstream_gate_fails_closed_outside_approved_dispatch',
+        'test_f01_artifact_smoke.F01ArtifactSmokeTests.test_verify_only_rejects_platform_outside_allowlist',
         'test_f01_sandbox.F01SandboxTests.test_linux_command_is_pinned_and_has_all_required_limits',
         'test_f01_sandbox.F01SandboxTests.test_linux_container_is_removed_even_when_start_fails',
         'test_f01_sandbox.F01SandboxTests.test_linux_inspect_rejects_writable_or_executable_tmpfs',
@@ -351,6 +369,9 @@ REQUIRED_TESTS = {
         'test_f01_sandbox.F01SandboxTests.test_vhdx_cleanup_retries_only_transient_windows_locks',
         'test_f01_sandbox.F01SandboxTests.test_windows_job_is_empty_before_cleanup_continues',
         'test_f01_sandbox.F01SandboxTests.test_windows_vhdx_dismount_checks_attachment_before_and_after',
+        'test_f01_sandbox.F01SandboxTests.test_candidate_acl_removes_inheritance_and_grants_appcontainer_read_only',
+        'test_f01_sandbox.F01SandboxTests.test_candidate_copy_checks_regular_files_and_exact_size',
+        'test_f01_sandbox.F01SandboxTests.test_candidate_runner_rejects_nonfixed_wheel_before_platform_access',
         'test_exchange_log_pack.ExchangeLogPackTests.test_cli_demo_and_conflicting_modes',
         'test_exchange_log_pack.ExchangeLogPackTests.test_cli_files_and_late_errors_without_partial_output',
         'test_exchange_log_pack.ExchangeLogPackTests.test_demo_is_deterministic_and_does_not_read_files',

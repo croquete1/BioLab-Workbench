@@ -10,6 +10,18 @@ Após as integrações #454, #457, #462 e #471, a F01 continua aberta: **3/47 cr
 
 **Próximo passo:** primeiro resolver as lacunas documentais de F01.1 ou excluir os artefactos sem direitos; depois apresentar a matriz concreta de smoke tests por SO para aprovação explícita e executar só o âmbito aprovado. Não contar provas sintéticas como smoke tests científicos.
 
+## Candidata F01.2 no PR #476 — runner RDKit bloqueado por defeito (2026-12-20)
+
+A branch `codex/f01-closeout-reconciliation-20261220`, ainda fora da main, prepara o runner para futura avaliação sem instalar pacotes. Fixa as wheels Linux/Windows por URL, nome e SHA-256; valida `RECORD`, metadados, paths ZIP, tipos de ficheiro e limites; extrai sem executar instaladores; e executa apenas a operação sintética `CCO` quando todos os gates estiverem satisfeitos.
+
+A proveniência da distribuição PyPI continua **não verificada**: a [página oficial RDKit 2026.9.3](https://pypi.org/project/rdkit/2026.9.3/) não apresenta atestação para os ficheiros. `RDKIT_PROVENANCE_GATE` fica fechado e o runner falha antes de consultar o GitHub ou descarregar a wheel. O modo `--plan` mostra dois âmbitos e templates distintos, um por SO. A futura execução exige dispatch pelo proprietário na main, workflow/job e runner GitHub-hosted esperados, SHA integral e comentário de aprovação exato do SO. Windows usa o rótulo `windows-2025` e regista `ImageOS`/`ImageVersion`; Linux usa `ubuntu-24.04` e a imagem Docker Python fixada por digest. Os comentários por SO vinculam artefacto, operação e limites a um hash do âmbito.
+
+No Windows, a árvore extraída é verificada antes da cópia; a cópia no VHDX é novamente verificada depois das ACLs read-only e antes de iniciar o processo, e após a prova. Linux verifica a árvore antes e depois do container. O workflow executa esse caminho apenas em `workflow_dispatch`; os eventos de PR/push continuam na matriz normal de validação. Nenhum upstream foi descarregado, instalado, importado ou executado nesta candidata. Os direitos dos recursos OpenMM, proveniência/avisos e dependências RDKit, e findings/distribuição Mol* continuam em aberto; F01 permanece 3/47 critérios e 1/14 fases.
+
+## Validação local da candidata F01.2
+
+No Windows local, `py_compile`, `check_roadmap.py`, `check_upstreams.py`, os testes focados do runner (17/17), sandbox (17/17), runner CI (31/31), proteção CI (9/9), links de documentação (16/16) e release source (29/29) passaram. A suite integral `python -m scripts.run_ci_tests unit` passou: 817/817 registados, zero falhas, zero skips não autorizados e 10 skips previstos para provas exclusivas de POSIX. A execução revelou que duas consultas Git do teste de release herdavam `GIT_CONFIG_*` do ambiente; ambas passaram para o helper que limpa a configuração herdada. Os três casos de symlink deixaram de depender de privilégio local e executam sem skip; a prova real de junction Windows permanece. O CI Windows/Linux no SHA candidato continua necessário para validar o harness AppContainer/VHDX e o workflow. Não houve execução RDKit.
+
 ## Atualização F01.1 — proveniência documental dos recursos OpenMM (2026-12-20)
 
 - No commit OpenMM `b399af4725573963b46d6c1083fdcf7a37615857`, a leitura integral dos 84 XML confirmou que 44 declaram pelo menos um `sourcePackage` (14 AmberTools, 10 AmberTools e OpenMM, 18 CHARMM36, 2 Drude), com 54 atributos no total devido aos dez marcadores duplos; oito XML têm `<Source>` sem pacote e 32 não têm esse elemento. Nos primeiros cinco registos dos 13 PDB, os cabeçalhos indicam sete estruturas de lípidos criadas com OpenMM, um “Villin N68H” gerado por TRJCONV e cinco modelos de água sem atribuição visível. Detalhes, versões e limites em [F01-DISTRIBUTIONS.md](F01-DISTRIBUTIONS.md).

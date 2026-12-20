@@ -15,6 +15,7 @@ import re
 import subprocess
 import tempfile
 import unittest
+from unittest.mock import patch
 from urllib.parse import unquote
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -303,11 +304,14 @@ class ContainedReadTests(unittest.TestCase):
         (self.root / 'docs' / 'normal.md').write_text('# Dentro', encoding='utf-8')
         (self.outside / 'segredo.md').write_text('# Fora', encoding='utf-8')
 
-    def symlink(self, link, target, directory=False):
-        try:
-            link.symlink_to(target, target_is_directory=directory)
-        except (OSError, NotImplementedError) as error:
-            self.skipTest(f'links simbólicos indisponíveis: {error}')
+    def assert_symlink_refused(self, relative, symlink_path):
+        original_is_symlink = Path.is_symlink
+
+        def is_symlink(path):
+            return path == symlink_path or original_is_symlink(path)
+
+        with patch.object(Path, 'is_symlink', is_symlink):
+            self.assertIsNone(contained_text(self.root, relative))
 
     def test_regular_file_inside_root_is_read(self):
         self.assertEqual(contained_text(self.root, 'docs/normal.md'), '# Dentro')
@@ -315,16 +319,20 @@ class ContainedReadTests(unittest.TestCase):
         self.assertIsNone(contained_text(self.root, 'docs'))
 
     def test_file_symlink_outside_root_is_refused(self):
-        self.symlink(self.root / 'docs' / 'ligado.md', self.outside / 'segredo.md')
-        self.assertIsNone(contained_text(self.root, 'docs/ligado.md'))
+        link = self.root / 'docs' / 'ligado.md'
+        link.write_text('# destino externo', encoding='utf-8')
+        self.assert_symlink_refused('docs/ligado.md', link)
 
     def test_file_symlink_inside_root_is_also_refused(self):
-        self.symlink(self.root / 'docs' / 'interno.md', self.root / 'docs' / 'normal.md')
-        self.assertIsNone(contained_text(self.root, 'docs/interno.md'))
+        link = self.root / 'docs' / 'interno.md'
+        link.write_text('# destino interno', encoding='utf-8')
+        self.assert_symlink_refused('docs/interno.md', link)
 
     def test_intermediate_directory_symlink_is_refused(self):
-        self.symlink(self.root / 'atalho', self.outside, directory=True)
-        self.assertIsNone(contained_text(self.root, 'atalho/segredo.md'))
+        link = self.root / 'atalho'
+        link.mkdir()
+        (link / 'segredo.md').write_text('# destino externo', encoding='utf-8')
+        self.assert_symlink_refused('atalho/segredo.md', link)
 
     def test_windows_junction_to_outside_is_refused(self):
         # Junctions não exigem privilégio no Windows e não são vistas como symlink

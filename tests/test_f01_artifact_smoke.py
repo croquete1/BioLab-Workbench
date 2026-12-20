@@ -1,0 +1,479 @@
+"""Regressões do validador de artefactos F01; apenas wheels sintéticas."""
+
+import base64
+import csv
+import hashlib
+import io
+import json
+import os
+from pathlib import Path
+import stat
+import subprocess
+import tempfile
+import unittest
+from unittest import mock
+import zipfile
+
+from scripts import f01_artifact_smoke
+
+
+def _wheel_bytes(*, extra: tuple[str, bytes, int] | None = None,
+                 corrupt_record: bool = False) -> bytes:
+    files = {
+        "rdkit/__init__.py": b"# synthetic package\n",
+        "rdkit/Chem/__init__.py": b"# synthetic chemistry package\n",
+        "rdkit/Chem/rdMolDescriptors.py": b"# synthetic descriptors\n",
+        "rdkit-2026.9.3.dist-info/METADATA": (
+            b"Metadata-Version: 2.1\nName: rdkit\nVersion: 2026.9.3\n"
+        ),
+        "rdkit-2026.9.3.dist-info/WHEEL": (
+            b"Wheel-Version: 1.0\nRoot-Is-Purelib: false\n"
+            b"Tag: cp315-cp315-manylinux_2_28_x86_64\n"
+        ),
+    }
+    modes: dict[str, int] = {}
+    if extra is not None:
+        name, content, mode = extra
+        files[name] = content
+        modes[name] = mode
+    record_name = "rdkit-2026.9.3.dist-info/RECORD"
+    record = io.StringIO(newline="")
+    writer = csv.writer(record, lineterminator="\n")
+    for name, content in files.items():
+        digest = base64.urlsafe_b64encode(hashlib.sha256(content).digest()).decode("ascii").rstrip("=")
+        if corrupt_record and name == "rdkit/__init__.py":
+            digest = "A" * len(digest)
+        writer.writerow((name, "sha256=" + digest, str(len(content))))
+    writer.writerow((record_name, "", ""))
+    files[record_name] = record.getvalue().encode("utf-8")
+
+    stream = io.BytesIO()
+    with zipfile.ZipFile(stream, "w", compression=zipfile.ZIP_DEFLATED) as archive:
+        for name, content in files.items():
+            info = zipfile.ZipInfo(name)
+            info.compress_type = zipfile.ZIP_DEFLATED
+            mode = modes.get(name, stat.S_IFREG | 0o644)
+            info.external_attr = mode << 16
+            archive.writestr(info, content)
+    return stream.getvalue()
+
+
+def _spec(filename: str, content: bytes) -> f01_artifact_smoke.WheelSpec:
+    return f01_artifact_smoke.WheelSpec(
+        platform="linux",
+        filename=filename,
+        sha256=hashlib.sha256(content).hexdigest(),
+        url="https://files.pythonhosted.org/example.whl",
+        python_tag="cp315-cp315-manylinux_2_28_x86_64",
+    )
+
+
+class F01ArtifactSmokeTests(unittest.TestCase):
+    def test_fixed_rdkit_wheels_are_hash_and_platform_pinned(self):
+        self.assertEqual(set(f01_artifact_smoke.RDKIT_WHEELS), {"linux", "windows"})
+        self.assertEqual(
+            f01_artifact_smoke.RDKIT_WHEELS["linux"].sha256,
+            "fe1be414fb8fe5854e073f9a79898fcae69cca53f5e832f645e193cdee3b75e5",
+        )
+        self.assertEqual(
+            f01_artifact_smoke.RDKIT_WHEELS["windows"].sha256,
+            "7cfd04e1a7460bd74e83f9cce2f2e3f50512f2975a4c76c9c706abc2c6830871",
+        )
+        self.assertTrue(f01_artifact_smoke.LINUX_IMAGE_DIGEST.startswith("sha256:"))
+
+    def test_synthetic_wheel_verifies_and_extracts_once(self):
+        content = _wheel_bytes()
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            artifact = root / "fixture.whl"
+            artifact.write_bytes(content)
+            spec = _spec(artifact.name, content)
+            extracted = root / "candidate"
+            with mock.patch.object(
+                f01_artifact_smoke, "inspect_wheel",
+                wraps=f01_artifact_smoke.inspect_wheel,
+            ) as inspect:
+                compressed, expanded = f01_artifact_smoke.extract_wheel(
+                    artifact, extracted, spec,
+                )
+            inspect.assert_called_once_with(artifact, spec)
+            self.assertEqual(compressed, len(content))
+            self.assertGreater(expanded, 0)
+            self.assertEqual(
+                (extracted / "rdkit" / "__init__.py").read_bytes(),
+                b"# synthetic package\n",
+            )
+            with self.assertRaisesRegex(f01_artifact_smoke.ArtifactError, "destino"):
+                f01_artifact_smoke.extract_wheel(artifact, extracted, spec)
+
+    def test_digest_and_filename_are_both_required(self):
+        content = _wheel_bytes()
+        with tempfile.TemporaryDirectory() as temporary:
+            artifact = Path(temporary) / "fixture.whl"
+            artifact.write_bytes(content)
+            spec = _spec(artifact.name, content)
+            wrong_digest = f01_artifact_smoke.WheelSpec(
+                **{**spec.__dict__, "sha256": "0" * 64}
+            )
+            with self.assertRaisesRegex(f01_artifact_smoke.ArtifactError, "SHA-256"):
+                f01_artifact_smoke.inspect_wheel(artifact, wrong_digest)
+            wrong_name = f01_artifact_smoke.WheelSpec(
+                **{**spec.__dict__, "filename": "other.whl"}
+            )
+            with self.assertRaisesRegex(f01_artifact_smoke.ArtifactError, "nome"):
+                f01_artifact_smoke.inspect_wheel(artifact, wrong_name)
+
+    def test_unsafe_member_paths_are_rejected(self):
+        for name in (
+            "../escape.txt", "/absolute.txt", "C:/drive.txt", "rdkit\\escape.py",
+            "rdkit/NUL.txt", "rdkit/CONIN$", "rdkit/COM¹.txt",
+            "rdkit/trailing.", "rdkit/control\x01.py",
+        ):
+            with self.subTest(name=name):
+                content = _wheel_bytes(extra=(name, b"x", stat.S_IFREG | 0o644))
+                with tempfile.TemporaryDirectory() as temporary:
+                    artifact = Path(temporary) / "fixture.whl"
+                    artifact.write_bytes(content)
+                    with self.assertRaises(f01_artifact_smoke.ArtifactError):
+                        f01_artifact_smoke.inspect_wheel(artifact, _spec(artifact.name, content))
+
+    def test_symlink_members_and_record_tampering_are_rejected(self):
+        for content in (
+            _wheel_bytes(extra=("rdkit/link", b"target", stat.S_IFLNK | 0o777)),
+            _wheel_bytes(corrupt_record=True),
+        ):
+            with tempfile.TemporaryDirectory() as temporary:
+                artifact = Path(temporary) / "fixture.whl"
+                artifact.write_bytes(content)
+                with self.assertRaises(f01_artifact_smoke.ArtifactError):
+                    f01_artifact_smoke.inspect_wheel(artifact, _spec(artifact.name, content))
+
+    def test_probe_is_fixed_synthetic_and_compiles(self):
+        source = f01_artifact_smoke.rdkit_probe_code("C:\\sandbox\\candidate")
+        compile(source, "<f01-rdkit-probe>", "exec")
+        self.assertIn('MolFromSmiles("CCO")', source)
+        self.assertIn('CalcMolFormula(mol)', source)
+        self.assertIn('"C2H6O"', source)
+        self.assertNotIn("subprocess", source)
+        with self.assertRaises(f01_artifact_smoke.ArtifactError):
+            f01_artifact_smoke.rdkit_probe_code("/candidate\nimport os")
+
+    def test_upstream_gate_fails_closed_outside_approved_dispatch(self):
+        with self.assertRaisesRegex(f01_artifact_smoke.ArtifactError, "aprovação"):
+            f01_artifact_smoke._require_github_smoke_gate({})
+        approved = {
+            "GITHUB_ACTIONS": "true",
+            "GITHUB_EVENT_NAME": "workflow_dispatch",
+            "GITHUB_ACTOR": "croquete1",
+            "GITHUB_REPOSITORY": "croquete1/BioLab-Workbench",
+            "GITHUB_REF": "refs/heads/main",
+            "GITHUB_WORKFLOW_REF": (
+                "croquete1/BioLab-Workbench/.github/workflows/docs.yml@refs/heads/main"
+            ),
+            "GITHUB_JOB": "upstream-smoke",
+            "F01_RUNNER_ENVIRONMENT": "github-hosted",
+            "GITHUB_SHA": "a" * 40,
+        }
+        f01_artifact_smoke._require_github_smoke_gate(approved)
+        for key in approved:
+            with self.subTest(key=key):
+                changed = dict(approved)
+                changed[key] = "false"
+                with self.assertRaises(f01_artifact_smoke.ArtifactError):
+                    f01_artifact_smoke._require_github_smoke_gate(changed)
+
+    def test_scope_and_exact_owner_approval_are_bound_to_comment(self):
+        sha = "a" * 40
+        environment = {
+            "GITHUB_ACTIONS": "true",
+            "GITHUB_EVENT_NAME": "workflow_dispatch",
+            "GITHUB_ACTOR": "croquete1",
+            "GITHUB_REPOSITORY": "croquete1/BioLab-Workbench",
+            "GITHUB_REF": "refs/heads/main",
+            "GITHUB_WORKFLOW_REF": (
+                "croquete1/BioLab-Workbench/.github/workflows/docs.yml@refs/heads/main"
+            ),
+            "GITHUB_JOB": "upstream-smoke",
+            "F01_RUNNER_ENVIRONMENT": "github-hosted",
+            "GITHUB_SHA": sha,
+            "GITHUB_TOKEN": "read-only-test-token",
+        }
+        api_url = "https://api.github.com/repos/croquete1/BioLab-Workbench/issues/comments/123"
+
+        class FakeResponse(io.BytesIO):
+            def geturl(self):
+                return api_url
+
+        for platform in f01_artifact_smoke.RDKIT_WHEELS:
+            with self.subTest(platform=platform):
+                body = f01_artifact_smoke.owner_approval_body(sha, platform)
+                approval = {
+                    "id": 123,
+                    "user": {"type": "User", "login": "croquete1"},
+                    "author_association": "OWNER",
+                    "issue_url": "https://api.github.com/repos/croquete1/BioLab-Workbench/issues/7",
+                    "body": body,
+                }
+                with mock.patch.object(
+                    f01_artifact_smoke.urllib.request,
+                    "urlopen",
+                    return_value=FakeResponse(json.dumps(approval).encode("utf-8")),
+                ):
+                    self.assertEqual(
+                        f01_artifact_smoke._verify_owner_approval(
+                            "123", platform, environment,
+                        ),
+                        sha,
+                    )
+                    if platform == "linux":
+                        with mock.patch.object(
+                            f01_artifact_smoke.urllib.request,
+                            "urlopen",
+                            return_value=FakeResponse(
+                                json.dumps(approval).encode("utf-8"),
+                            ),
+                        ):
+                            with self.assertRaises(f01_artifact_smoke.ArtifactError):
+                                f01_artifact_smoke._verify_owner_approval(
+                                    "123", "windows", environment,
+                                )
+
+                for field, value in (
+                    ("body", body + " altered"),
+                    ("issue_url", "https://api.github.com/repos/croquete1/BioLab-Workbench/issues/8"),
+                    ("author_association", "CONTRIBUTOR"),
+                ):
+                    with self.subTest(field=field):
+                        changed = dict(approval)
+                        changed[field] = value
+                        response = FakeResponse(json.dumps(changed).encode("utf-8"))
+                        with mock.patch.object(
+                            f01_artifact_smoke.urllib.request,
+                            "urlopen",
+                            return_value=response,
+                        ):
+                            with self.assertRaises(f01_artifact_smoke.ArtifactError):
+                                f01_artifact_smoke._verify_owner_approval(
+                                    "123", platform, environment,
+                                )
+
+    def test_smoke_plan_is_documentary_and_does_not_download(self):
+        output = io.StringIO()
+        with mock.patch("sys.stdout", output), mock.patch.object(
+            f01_artifact_smoke, "_download_wheel",
+        ) as download:
+            self.assertEqual(f01_artifact_smoke.main(["--plan"]), 0)
+        plan = json.loads(output.getvalue())
+        self.assertEqual(plan["execution"], "not_run")
+        self.assertFalse(plan["eligibility"]["smoke_enabled"])
+        self.assertEqual(
+            set(plan["platform_scopes"]), set(f01_artifact_smoke.RDKIT_WHEELS),
+        )
+        for platform, item in plan["platform_scopes"].items():
+            self.assertEqual(item["scope_sha256"], f01_artifact_smoke.scope_sha256(platform))
+            self.assertIn(f"PLATFORM={platform}", item["approval_template"])
+            self.assertIn("SCOPE_SHA256=", item["approval_template"])
+        download.assert_not_called()
+
+    def test_run_requires_exact_approval_before_any_download(self):
+        platform = "windows" if os.name == "nt" else "linux"
+        with mock.patch.object(
+            f01_artifact_smoke, "_require_github_smoke_gate",
+        ) as runner_gate, mock.patch.object(
+            f01_artifact_smoke, "_verify_owner_approval",
+        ) as verify_approval, mock.patch.object(
+            f01_artifact_smoke, "_download_wheel",
+        ) as download:
+            with self.assertRaisesRegex(f01_artifact_smoke.ArtifactError, "proveniência"):
+                f01_artifact_smoke._run_smoke(platform, "123")
+            runner_gate.assert_called_once_with()
+            verify_approval.assert_not_called()
+            download.assert_not_called()
+
+        with mock.patch.object(
+            f01_artifact_smoke, "RDKIT_PROVENANCE_GATE", "verified",
+        ), mock.patch.object(
+            f01_artifact_smoke, "_require_github_smoke_gate",
+        ), mock.patch.object(
+            f01_artifact_smoke, "_verify_owner_approval",
+            side_effect=f01_artifact_smoke.ArtifactError("not approved"),
+        ) as verify_approval, mock.patch.object(
+            f01_artifact_smoke, "_download_wheel",
+        ) as download:
+            with self.assertRaisesRegex(f01_artifact_smoke.ArtifactError, "not approved"):
+                f01_artifact_smoke._run_smoke(platform, "123")
+        verify_approval.assert_called_once_with("123", platform)
+        download.assert_not_called()
+
+    def test_verify_only_rejects_platform_outside_allowlist(self):
+        errors = io.StringIO()
+        with mock.patch("sys.stderr", errors):
+            self.assertEqual(
+                f01_artifact_smoke.main(["--verify-only", "macos", "missing.whl"]), 1,
+            )
+        self.assertIn("plataforma", errors.getvalue())
+
+    def test_tree_digest_detects_changes_and_refuses_symlinks(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary) / "candidate"
+            root.mkdir()
+            candidate_file = root / "module.py"
+            candidate_file.write_bytes(b"first")
+            initial = f01_artifact_smoke.tree_digest(root)
+            self.assertEqual(initial[1], 5)
+            expected = hashlib.sha256(
+                b"F\0module.py\0" + (5).to_bytes(8, "big") + b"first",
+            ).hexdigest()
+            self.assertEqual(initial[0], expected)
+            candidate_file.write_bytes(b"second")
+            self.assertNotEqual(initial[0], f01_artifact_smoke.tree_digest(root)[0])
+            link = root / "alias.py"
+            link.write_bytes(b"synthetic symlink target")
+            path_type = type(root)
+            original_is_symlink = path_type.is_symlink
+
+            def synthetic_is_symlink(path):
+                return path == link or original_is_symlink(path)
+
+            with mock.patch.object(
+                path_type, "is_symlink", autospec=True, side_effect=synthetic_is_symlink,
+            ), self.assertRaisesRegex(f01_artifact_smoke.ArtifactError, "symlink"):
+                f01_artifact_smoke.tree_digest(root)
+
+    def test_result_schema_requires_exact_synthetic_case_and_python(self):
+        spec = f01_artifact_smoke.RDKIT_WHEELS["windows"]
+        result = {
+            "candidate": "rdkit",
+            "version": spec.version,
+            "python_version": "3.15.3",
+            "synthetic_atoms": 3,
+            "synthetic_formula": "C2H6O",
+            "network_blocked": True,
+            "candidate_tree_bytes": 200,
+            "elapsed_ms": 120,
+            "cpu_seconds": 0.1,
+            "peak_working_set_bytes": 128 * 1024 * 1024,
+            "peak_commit_bytes": 160 * 1024 * 1024,
+        }
+        parsed = f01_artifact_smoke._parse_result(json.dumps(result).encode("ascii"), spec, 200)
+        self.assertEqual(parsed["synthetic_formula"], "C2H6O")
+        result["python_version"] = "3.14.11"
+        with self.assertRaisesRegex(f01_artifact_smoke.ArtifactError, "diverge"):
+            f01_artifact_smoke._parse_result(json.dumps(result).encode("ascii"), spec, 200)
+
+    def test_docker_cli_does_not_inherit_github_secrets(self):
+        completed = subprocess.CompletedProcess(["docker", "info"], 0, "linux\n", "")
+        with mock.patch.dict(os.environ, {"GITHUB_TOKEN": "must-not-leak"}, clear=False), \
+                mock.patch.object(f01_artifact_smoke.subprocess, "run", return_value=completed) as run:
+            self.assertEqual(f01_artifact_smoke._docker_run(["docker", "info"]).returncode, 0)
+        child_environment = run.call_args.kwargs["env"]
+        self.assertNotIn("GITHUB_TOKEN", child_environment)
+        self.assertEqual(child_environment.get("PATH"), os.environ.get("PATH"))
+
+    def test_linux_image_manifest_digest_is_distinct_from_config_id(self):
+        config_id = "sha256:" + "a" * 64
+        image = {
+            "Id": config_id,
+            "RepoDigests": ["python@" + f01_artifact_smoke.LINUX_IMAGE_DIGEST],
+            "Os": "linux",
+            "Architecture": "amd64",
+        }
+        completed = subprocess.CompletedProcess([], 0, json.dumps([image]), "")
+        with mock.patch.object(f01_artifact_smoke, "_docker_run", return_value=completed):
+            self.assertEqual(f01_artifact_smoke._fixed_linux_image_config_id(), config_id)
+        image["RepoDigests"] = ["python@sha256:" + "0" * 64]
+        completed = subprocess.CompletedProcess([], 0, json.dumps([image]), "")
+        with mock.patch.object(f01_artifact_smoke, "_docker_run", return_value=completed):
+            with self.assertRaisesRegex(f01_artifact_smoke.ArtifactError, "diverge"):
+                f01_artifact_smoke._fixed_linux_image_config_id()
+
+    def test_linux_container_inspect_requires_exact_image_and_read_only_mount(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            candidate = Path(temporary) / "candidate"
+            candidate.mkdir()
+            config_id = "sha256:" + "b" * 64
+            document = {
+                "Image": config_id,
+                "HostConfig": {
+                    "NetworkMode": "none",
+                    "NanoCpus": 1_000_000_000,
+                    "Memory": f01_artifact_smoke.MEMORY_LIMIT_BYTES,
+                    "MemorySwap": f01_artifact_smoke.MEMORY_LIMIT_BYTES,
+                    "PidsLimit": f01_artifact_smoke.PROCESS_LIMIT,
+                    "ShmSize": 4096,
+                    "ReadonlyRootfs": True,
+                    "CapDrop": ["ALL"],
+                    "CapAdd": [],
+                    "SecurityOpt": ["no-new-privileges:true"],
+                    "Privileged": False,
+                    "Binds": [],
+                    "Devices": [],
+                    "DeviceRequests": [],
+                    "Tmpfs": {
+                        "/tmp": "rw,noexec,nosuid,nodev,size=33554432,uid=65534,gid=65534",
+                    },
+                },
+                "Config": {
+                    "User": "65534:65534",
+                    "Entrypoint": ["/usr/local/bin/python3.15"],
+                    "Env": ["PATH=/usr/local/bin"],
+                },
+                "State": {"Status": "created"},
+                "Mounts": [{
+                    "Type": "bind", "Source": str(candidate.resolve()),
+                    "Destination": "/opt/candidate", "RW": False,
+                }],
+            }
+            f01_artifact_smoke._validate_linux_candidate_inspect(
+                document, candidate, config_id,
+            )
+            document["Mounts"][0]["RW"] = True
+            with self.assertRaisesRegex(f01_artifact_smoke.ArtifactError, "mount"):
+                f01_artifact_smoke._validate_linux_candidate_inspect(
+                    document, candidate, config_id,
+                )
+
+    def test_invalid_docker_create_response_still_removes_container(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            candidate = Path(temporary) / "candidate"
+            candidate.mkdir()
+            (candidate / "module.py").write_bytes(b"rdkit")
+            results = [
+                subprocess.CompletedProcess([], 0, "linux\n", ""),
+                subprocess.CompletedProcess([], 0, json.dumps([{
+                    "Id": "sha256:" + "a" * 64,
+                    "RepoDigests": ["python@" + f01_artifact_smoke.LINUX_IMAGE_DIGEST],
+                    "Os": "linux", "Architecture": "amd64",
+                }]), ""),
+                subprocess.CompletedProcess([], 0, "invalid id\n", ""),
+                subprocess.CompletedProcess([], 0, json.dumps([{"Id": "container-id"}]), ""),
+                subprocess.CompletedProcess([], 0, "", ""),
+                subprocess.CompletedProcess(
+                    [], 1, "", "Error: No such object: <container>\n",
+                ),
+            ]
+            responses = iter(results)
+
+            def fake_docker_run(command, **_kwargs):
+                result = next(responses)
+                if "<container>" in result.stderr:
+                    return subprocess.CompletedProcess(
+                        command, result.returncode, result.stdout,
+                        result.stderr.replace("<container>", command[2]),
+                    )
+                return result
+
+            with mock.patch.object(f01_artifact_smoke.shutil, "which", return_value="docker"), \
+                    mock.patch.object(
+                        f01_artifact_smoke, "_docker_run", side_effect=fake_docker_run,
+                    ) as run:
+                with self.assertRaisesRegex(f01_artifact_smoke.ArtifactError, "create"):
+                    f01_artifact_smoke._run_linux_candidate(
+                        candidate, f01_artifact_smoke.RDKIT_WHEELS["linux"], 10, 5,
+                    )
+            self.assertTrue(any(call.args[0][:3] == ["docker", "rm", "--force"]
+                                for call in run.call_args_list))
+
+
+if __name__ == "__main__":
+    unittest.main()
