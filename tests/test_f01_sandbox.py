@@ -329,11 +329,6 @@ class F01SandboxTests(unittest.TestCase):
                 ],
             )
             self.assertFalse(vhd_path.exists())
-
-    def test_vhdx_cleanup_does_not_remove_an_unexpected_volume_letter(self):
-        with tempfile.TemporaryDirectory() as temporary:
-            directory = Path(temporary)
-            vhd_path = directory / "workspace.vhdx"
             vhd_path.write_bytes(b"synthetic")
             with patch.object(f01_sandbox, "_diskpart") as diskpart, \
                  patch.object(f01_sandbox, "_dismount_windows_vhdx"), \
@@ -343,7 +338,7 @@ class F01SandboxTests(unittest.TestCase):
                  ):
                 with self.assertRaisesRegex(f01_sandbox.SandboxError, "volume inesperado"):
                     f01_sandbox._cleanup_windows_vhdx(
-                        Path("R:/sandbox"), "R", vhd_path, directory,
+                        root, "R", vhd_path, directory,
                         volume_mounted=True, vhd_attached=True,
                         expected_volume_total=f01_sandbox.WINDOWS_VHD_LIMIT_BYTES,
                     )
@@ -388,15 +383,13 @@ class F01SandboxTests(unittest.TestCase):
             with self.assertRaisesRegex(f01_sandbox.SandboxError, "não confirmado"):
                 f01_sandbox._dismount_windows_vhdx(Path("workspace.vhdx"))
 
-    def test_windows_drive_letter_selection_uses_only_unused_data_letters(self):
+    def test_windows_appcontainer_access_uses_bounded_admin_scope(self):
         used = (1 << (ord("C") - ord("A"))) | (1 << (ord("Z") - ord("A")))
         self.assertEqual(f01_sandbox._select_windows_drive_letter(used), "Y")
         with self.assertRaisesRegex(f01_sandbox.SandboxError, "máscara"):
             f01_sandbox._select_windows_drive_letter(True)
         with self.assertRaisesRegex(f01_sandbox.SandboxError, "livre"):
             f01_sandbox._select_windows_drive_letter(0xFFFFFFFF)
-
-    def test_windows_appcontainer_access_uses_bounded_admin_scope(self):
         self.assertEqual(
             (
                 f01_sandbox.WINDOWS_SDDL_TRAVERSE_MASK,
