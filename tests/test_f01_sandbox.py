@@ -160,6 +160,12 @@ class F01SandboxTests(unittest.TestCase):
     def test_windows_probe_code_and_metrics_require_confirmed_limits(self):
         source = f01_sandbox.WINDOWS_CHILD
         compile(source, "<f01-windows-probe>", "exec")
+        probe_code = f01_sandbox._windows_probe_code()
+        resource_probe = f01_sandbox.WINDOWS_RESOURCE_PROBE.replace(
+            "__BLOCKED_SOCKET_ERRORS__",
+            repr(f01_sandbox.WINDOWS_NETWORK_BLOCKED_SOCKET_ERRORS),
+        )
+        compile(resource_probe, "<f01-resource-probe>", "exec")
         self.assertEqual(
             f01_sandbox.WINDOWS_PROBE_CREATION_FLAGS,
             f01_sandbox.CREATE_SUSPENDED
@@ -168,31 +174,26 @@ class F01SandboxTests(unittest.TestCase):
         )
         self.assertNotIn("CREATE_NO_WINDOW", source)
         self.assertNotIn("subprocess.DEVNULL", source)
+        self.assertNotIn("powershell_probe", source)
         self.assertIn("stdin=None", source)
-        self.assertIn("F01_NET=BLOCKED", source)
+        self.assertIn("NETWORK_BLOCKED_SOCKET_ERRORS = (10013, 10050, 10051)", probe_code)
         self.assertIn("outside_sentinel.read_text", source)
         self.assertIn("GetTokenInformation", source)
         self.assertIn("TokenIntegrityLevel", source)
+        self.assertIn("TOKEN_MANDATORY_POLICY = 27", source)
+        self.assertIn("TOKEN_MANDATORY_POLICY_NO_WRITE_UP = 0x0001", source)
         self.assertIn("TOKEN_IS_APPCONTAINER = 29", source)
         self.assertIn("TOKEN_INTEGRITY_LEVEL = 25", source)
         self.assertIn("SECURITY_MANDATORY_LOW_RID = 0x1000", source)
-        self.assertIn("NETWORK_BLOCKED_SOCKET_ERRORS = (10013, 10050, 10051)", source)
-        self.assertIn('"__BLOCKED_SOCKET_ERRORS__"', source)
-        self.assertIn('".join(str(code) for code in NETWORK_BLOCKED_SOCKET_ERRORS)', source)
         self.assertIn("advapi.IsValidSid", source)
         self.assertIn('python_network_status = "timeout"', source)
-        network_start = source.index("alternate_result = subprocess.run(")
-        network_end = source.index('mark("network")', network_start)
-        network_probe = source[network_start:network_end]
-        self.assertIn("F01_NET=BLOCKED", network_probe)
-        self.assertNotIn("subprocess.PIPE", network_probe)
-        self.assertIn("stdout=None, stderr=None", network_probe)
-        memory_start = source.index("memory_probe = subprocess.run(")
-        memory_end = source.index('mark("memory")', memory_start)
-        memory_probe = source[memory_start:memory_end]
-        self.assertIn("memory-result.txt", memory_probe)
-        self.assertNotIn("subprocess.PIPE", memory_probe)
-        self.assertIn("stdout=None, stderr=None", memory_probe)
+        self.assertIn("resource-result.json", resource_probe)
+        self.assertIn("socket.create_connection", resource_probe)
+        self.assertIn("NETWORK_BLOCKED_SOCKET_ERRORS", resource_probe)
+        self.assertEqual(probe_code.count("subprocess.run("), 1)
+        self.assertNotIn("subprocess.PIPE", probe_code)
+        self.assertIn("stdout=None, stderr=None", probe_code)
+        self.assertNotIn("memory_probe_code = None", probe_code)
         self.assertLess(
             source.index("import ctypes.wintypes as wintypes"),
             source.index("IsUserAnAdmin"),
@@ -225,6 +226,7 @@ class F01SandboxTests(unittest.TestCase):
             "network_blocked": True,
             "appcontainer_isolated": True,
             "low_integrity_enforced": True,
+            "no_write_up_enforced": True,
             "write_up_blocked": True,
             "filesystem_escape_read_blocked": True,
             "filesystem_escape_write_blocked": True,
@@ -490,7 +492,7 @@ class F01SandboxTests(unittest.TestCase):
             ),
         ) as powershell, patch.object(
             f01_sandbox, "_windows_mandatory_label_sddl",
-            return_value="S:(ML;;NW;;;ME)",
+            return_value="S:AI(ML;;NW;;;ME)",
         ) as label_sddl:
             f01_sandbox._prepare_windows_appcontainer_access(
                 Path("V:/"), Path("V:/sandbox"), Path("C:/Python"),
@@ -570,6 +572,19 @@ class F01SandboxTests(unittest.TestCase):
             powershell.call_args_list[1].kwargs["timeout"],
             f01_sandbox.WINDOWS_ADMIN_OPERATION_TIMEOUT_SECONDS,
         )
+        with patch.object(
+            f01_sandbox, "_powershell", return_value="F01_GUARD_MEDIUM_SET",
+        ), patch.object(
+            f01_sandbox, "_windows_mandatory_label_sddl",
+            return_value="S:AI(ML;;NW;;;ME)(ML;;NW;;;LW)",
+        ):
+            with self.assertRaisesRegex(
+                f01_sandbox.SandboxError,
+                "integridade média da guarda não foi confirmada",
+            ):
+                f01_sandbox._set_windows_guard_integrity(
+                    Path("V:/sandbox/guard.txt"),
+                )
         run_windows_source = inspect.getsource(f01_sandbox.run_windows)
         self.assertIn('"assign letter={drive_letter}"', run_windows_source)
         self.assertLess(

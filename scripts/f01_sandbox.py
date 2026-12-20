@@ -37,6 +37,7 @@ WINDOWS_SDDL_READ_EXECUTE_MASK = "0x1200a9"
 WINDOWS_SE_FILE_OBJECT = 1
 WINDOWS_LABEL_SECURITY_INFORMATION = 0x10
 WINDOWS_SDDL_REVISION_1 = 1
+WINDOWS_NETWORK_BLOCKED_SOCKET_ERRORS = (10013, 10050, 10051)
 CREATE_SUSPENDED = 0x00000004
 CREATE_UNICODE_ENVIRONMENT = 0x00000400
 CREATE_EXTENDED_STARTUPINFO_PRESENT = 0x00080000
@@ -104,6 +105,43 @@ printf 'F01_SYNTHETIC_METRICS={"uid":65534,"memory_peak_bytes":%s,"memory_limit_
 echo
 """
 
+WINDOWS_RESOURCE_PROBE = r"""import json
+import os
+import socket
+from pathlib import Path
+
+NETWORK_BLOCKED_SOCKET_ERRORS = __BLOCKED_SOCKET_ERRORS__
+result_path = Path(os.environ["F01_SANDBOX_DIR"]) / "resource-result.json"
+network_blocked = False
+network_status = "not-tested"
+try:
+    connection = socket.create_connection(("1.1.1.1", 443), timeout=2)
+    connection.close()
+    network_status = "connected"
+except TimeoutError:
+    network_status = "timeout"
+except OSError as error:
+    error_code = getattr(error, "winerror", None)
+    network_blocked = error_code in NETWORK_BLOCKED_SOCKET_ERRORS
+    network_status = f"winerror-{error_code or error.errno}"
+
+try:
+    bytearray(768 * 1024 * 1024)
+except MemoryError:
+    memory_limit_enforced = True
+else:
+    memory_limit_enforced = False
+
+result = {
+    "network_blocked": network_blocked,
+    "network_status": network_status,
+    "memory_limit_enforced": memory_limit_enforced,
+}
+result_path.write_text(json.dumps(result, sort_keys=True), encoding="ascii")
+if not memory_limit_enforced:
+    raise SystemExit(42)
+"""
+
 WINDOWS_CHILD = r"""import ctypes
 import ctypes.wintypes as wintypes
 import json
@@ -116,11 +154,15 @@ import time
 
 kernel = ctypes.WinDLL("kernel32", use_last_error=True)
 advapi = ctypes.WinDLL("advapi32", use_last_error=True)
+kernel.LocalFree.argtypes = [wintypes.HLOCAL]
+kernel.LocalFree.restype = wintypes.HLOCAL
 TOKEN_QUERY = 0x0008
 TOKEN_IS_APPCONTAINER = 29
 TOKEN_INTEGRITY_LEVEL = 25
+TOKEN_MANDATORY_POLICY = 27
+TOKEN_MANDATORY_POLICY_NO_WRITE_UP = 0x0001
 SECURITY_MANDATORY_LOW_RID = 0x1000
-NETWORK_BLOCKED_SOCKET_ERRORS = (10013, 10050, 10051)
+NETWORK_BLOCKED_SOCKET_ERRORS = __BLOCKED_SOCKET_ERRORS__
 kernel.GetCurrentProcess.restype = wintypes.HANDLE
 kernel.CloseHandle.argtypes = [wintypes.HANDLE]
 kernel.CloseHandle.restype = wintypes.BOOL
@@ -151,59 +193,59 @@ except OSError as error:
     error_code = getattr(error, "winerror", None)
     python_network_blocked = error_code in NETWORK_BLOCKED_SOCKET_ERRORS
     python_network_status = f"winerror-{error_code or error.errno}"
-alternate_network_blocked = False
-alternate_network_exit_code = None
-alternate_network_marker = "missing"
-alternate_network_error = ""
-network_result_path = root / "network-result.txt"
-network_result_path.unlink(missing_ok=True)
-powershell = (
-    Path(os.environ["SYSTEMROOT"])
-    / "System32" / "WindowsPowerShell" / "v1.0" / "powershell.exe"
-)
-powershell_probe = (
-    "$ErrorActionPreference='Stop'; "
-    "$resultPath=Join-Path $env:F01_SANDBOX_DIR 'network-result.txt'; "
-    "$client=New-Object System.Net.Sockets.TcpClient; "
-    "try { $attempt=$client.BeginConnect('1.1.1.1',443,$null,$null); "
-    "if (!$attempt.AsyncWaitHandle.WaitOne(2000)) { "
-    "[System.IO.File]::WriteAllText($resultPath,'F01_NET=TIMEOUT'); exit 41 }; "
-    "$client.EndConnect($attempt); "
-    "[System.IO.File]::WriteAllText($resultPath,'F01_NET=CONNECTED'); exit 42 } "
-    "catch [System.Net.Sockets.SocketException] { "
-    "if ([int]$_.Exception.SocketErrorCode -in @(__BLOCKED_SOCKET_ERRORS__)) { "
-    "[System.IO.File]::WriteAllText($resultPath,'F01_NET=BLOCKED'); exit 0 }; "
-    "[System.IO.File]::WriteAllText($resultPath,('F01_NET=ERROR_'+$_.Exception.SocketErrorCode)); exit 43 } "
-    "catch { [System.IO.File]::WriteAllText($resultPath,'F01_NET=ERROR'); exit 43 } "
-    "finally { $client.Dispose() }"
-)
-powershell_probe = powershell_probe.replace(
-    "__BLOCKED_SOCKET_ERRORS__",
-    ",".join(str(code) for code in NETWORK_BLOCKED_SOCKET_ERRORS),
-)
-try:
-    alternate_result = subprocess.run(
-        [str(powershell), "-NoLogo", "-NoProfile", "-NonInteractive", "-Command", powershell_probe],
-        stdin=None, stdout=None, stderr=None, close_fds=True, timeout=4,
-    )
-    alternate_network_exit_code = alternate_result.returncode
-    if network_result_path.is_file():
-        marker_bytes = network_result_path.read_bytes()
-        alternate_network_marker = (
-            "oversized" if len(marker_bytes) > 64
-            else marker_bytes.decode("ascii", errors="replace").strip()
-        )
-    alternate_network_blocked = (
-        alternate_result.returncode == 0
-        and alternate_network_marker == "F01_NET=BLOCKED"
-    )
-except (OSError, subprocess.TimeoutExpired) as error:
-    alternate_network_error = type(error).__name__
-network_result_path.unlink(missing_ok=True)
-network_blocked = python_network_blocked and alternate_network_blocked
+child_network_blocked = False
+child_network_status = "not-tested"
+resource_result_error = ""
+resource_result_path = root / "resource-result.json"
 mark("network")
 
 guard = Path(os.environ["F01_GUARD_FILE"])
+guard_label_status = "not-queried"
+try:
+    security_descriptor = wintypes.LPVOID()
+    advapi.GetNamedSecurityInfoW.argtypes = [
+        wintypes.LPCWSTR, wintypes.DWORD, wintypes.DWORD,
+        ctypes.POINTER(wintypes.LPVOID), ctypes.POINTER(wintypes.LPVOID),
+        ctypes.POINTER(wintypes.LPVOID), ctypes.POINTER(wintypes.LPVOID),
+        ctypes.POINTER(wintypes.LPVOID),
+    ]
+    advapi.GetNamedSecurityInfoW.restype = wintypes.DWORD
+    guard_label_error = advapi.GetNamedSecurityInfoW(
+        str(guard), 1, 0x10, None, None, None, None,
+        ctypes.byref(security_descriptor),
+    )
+    if guard_label_error:
+        guard_label_status = f"query-error-{guard_label_error}"
+    else:
+        try:
+            advapi.ConvertSecurityDescriptorToStringSecurityDescriptorW.argtypes = [
+                wintypes.LPVOID, wintypes.DWORD, wintypes.DWORD,
+                ctypes.POINTER(wintypes.LPWSTR), ctypes.POINTER(wintypes.DWORD),
+            ]
+            advapi.ConvertSecurityDescriptorToStringSecurityDescriptorW.restype = (
+                wintypes.BOOL
+            )
+            guard_sddl = wintypes.LPWSTR()
+            guard_sddl_length = wintypes.DWORD()
+            if advapi.ConvertSecurityDescriptorToStringSecurityDescriptorW(
+                security_descriptor, 1, 0x10,
+                ctypes.byref(guard_sddl), ctypes.byref(guard_sddl_length),
+            ):
+                try:
+                    guard_label_status = (
+                        "sddl-" + guard_sddl.value[:128]
+                        if guard_sddl.value else "empty"
+                    )
+                finally:
+                    kernel.LocalFree(guard_sddl)
+            else:
+                guard_label_status = (
+                    f"convert-error-{ctypes.get_last_error()}"
+                )
+        finally:
+            kernel.LocalFree(security_descriptor)
+except (OSError, ValueError):
+    guard_label_status = "query-error"
 write_up_blocked = False
 write_up_error = ""
 try:
@@ -282,42 +324,79 @@ try:
     if not integrity_rid_pointer:
         raise OSError("TokenIntegrityLevel RID is unavailable")
     integrity_level_rid = integrity_rid_pointer.contents.value
+    mandatory_policy = wintypes.DWORD()
+    if not get_token_information(
+        token, TOKEN_MANDATORY_POLICY, ctypes.byref(mandatory_policy),
+        ctypes.sizeof(mandatory_policy), ctypes.byref(returned_length),
+    ):
+        raise OSError(ctypes.get_last_error(), "TokenMandatoryPolicy query failed")
 finally:
     kernel.CloseHandle(token)
 appcontainer_isolated = is_appcontainer.value == 1
 low_integrity_enforced = integrity_level_rid == SECURITY_MANDATORY_LOW_RID
-diagnostic = (
-    f"python_network={python_network_status};powershell_exit={alternate_network_exit_code};"
-    f"powershell_marker={alternate_network_marker};powershell_error={alternate_network_error};"
-    f"integrity_rid={integrity_level_rid};guard_write="
-    f"{'blocked' if write_up_blocked else 'allowed'};guard_error={write_up_error}"
+no_write_up_enforced = bool(
+    mandatory_policy.value & TOKEN_MANDATORY_POLICY_NO_WRITE_UP
 )
-(root / "probe-diagnostics.txt").write_text(diagnostic[:2048], encoding="ascii")
+def write_probe_diagnostic():
+    diagnostic = (
+        f"python_network={python_network_status};child_network={child_network_status};"
+        f"resource_result_error={resource_result_error};integrity_rid={integrity_level_rid};"
+        f"mandatory_policy=0x{mandatory_policy.value:08X};"
+        f"guard_label={guard_label_status};guard_write="
+        f"{'blocked' if write_up_blocked else 'allowed'};guard_error={write_up_error}"
+    )
+    (root / "probe-diagnostics.txt").write_text(
+        diagnostic[:2048], encoding="ascii",
+    )
+write_probe_diagnostic()
 mark("admin")
 
-memory_result_path = root / "memory-result.txt"
+memory_probe_code = None
 memory_probe = subprocess.run(
     [
         sys.executable, "-I", "-S", "-B", "-c",
-        "import os\n"
-        "from pathlib import Path\n"
-        "result_path = Path(os.environ['F01_SANDBOX_DIR']) / 'memory-result.txt'\n"
-        "try:\n"
-        "    bytearray(768 * 1024 * 1024)\n"
-        "except MemoryError:\n"
-        "    result_path.write_text('F01_MEMORY_LIMIT=ENFORCED', encoding='ascii')\n"
-        "else:\n"
-        "    raise SystemExit(42)\n",
+        memory_probe_code,
     ],
     stdin=None, stdout=None, stderr=None, close_fds=True, timeout=10,
 )
-memory_limit_enforced = (
-    memory_probe.returncode == 0
-    and memory_result_path.is_file()
-    and memory_result_path.read_text(encoding="ascii").strip()
-    == "F01_MEMORY_LIMIT=ENFORCED"
-)
-memory_result_path.unlink(missing_ok=True)
+if resource_result_path.is_file():
+    memory_limit_enforced = False
+    try:
+        with resource_result_path.open("rb") as stream:
+            resource_result_content = stream.read(257)
+        if len(resource_result_content) > 256:
+            resource_result_error = "oversized"
+        else:
+            resource_result = json.loads(resource_result_content.decode("ascii"))
+            if (
+                isinstance(resource_result, dict)
+                and set(resource_result) == {
+                    "network_blocked", "network_status", "memory_limit_enforced",
+                }
+                and type(resource_result["network_blocked"]) is bool
+                and type(resource_result["memory_limit_enforced"]) is bool
+                and isinstance(resource_result["network_status"], str)
+                and re.fullmatch(
+                    r"(?:connected|timeout|winerror-[0-9]+)",
+                    resource_result["network_status"],
+                )
+            ):
+                child_network_blocked = resource_result["network_blocked"]
+                child_network_status = resource_result["network_status"]
+                memory_limit_enforced = (
+                    memory_probe.returncode == 0
+                    and resource_result["memory_limit_enforced"]
+                )
+            else:
+                resource_result_error = "invalid-schema"
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError):
+        resource_result_error = "unreadable"
+else:
+    memory_limit_enforced = False
+    resource_result_error = "missing"
+resource_result_path.unlink(missing_ok=True)
+network_blocked = python_network_blocked and child_network_blocked
+write_probe_diagnostic()
 mark("memory")
 
 children = []
@@ -371,6 +450,7 @@ result = {
     "network_blocked": network_blocked,
     "appcontainer_isolated": appcontainer_isolated,
     "low_integrity_enforced": low_integrity_enforced,
+    "no_write_up_enforced": no_write_up_enforced,
     "write_up_blocked": write_up_blocked,
     "filesystem_escape_read_blocked": filesystem_escape_read_blocked,
     "filesystem_escape_write_blocked": filesystem_escape_write_blocked,
@@ -388,11 +468,28 @@ result = {
 mark("metrics")
 if any(result[name] is not True for name in (
     "network_blocked", "write_up_blocked", "low_integrity_enforced",
-    "admin_privileges_dropped",
+    "no_write_up_enforced", "admin_privileges_dropped",
     "memory_limit_enforced", "process_limit_enforced",
 )):
     raise SystemExit(43)
 """
+
+
+def _windows_probe_code() -> str:
+    error_codes = repr(WINDOWS_NETWORK_BLOCKED_SOCKET_ERRORS)
+    error_placeholder = "__BLOCKED_SOCKET_ERRORS__"
+    resource_placeholder = "memory_probe_code = None"
+    if WINDOWS_RESOURCE_PROBE.count(error_placeholder) != 1:
+        raise SandboxError("template do probe de recursos Windows inválido")
+    if WINDOWS_CHILD.count(error_placeholder) != 1 or WINDOWS_CHILD.count(resource_placeholder) != 1:
+        raise SandboxError("template do probe Windows inválido")
+    resource_probe = WINDOWS_RESOURCE_PROBE.replace(error_placeholder, error_codes)
+    probe = WINDOWS_CHILD.replace(
+        resource_placeholder, f"memory_probe_code = {resource_probe!r}",
+    ).replace(error_placeholder, error_codes)
+    compile(resource_probe, "<f01-resource-probe>", "exec")
+    compile(probe, "<f01-windows-probe>", "exec")
+    return probe
 
 
 class SandboxError(RuntimeError):
@@ -518,7 +615,7 @@ def _pids_limit_events(output: str) -> int:
 def _validate_windows_metrics(value: object) -> dict[str, object]:
     required = {
         "network_blocked", "appcontainer_isolated", "write_up_blocked",
-        "low_integrity_enforced",
+        "low_integrity_enforced", "no_write_up_enforced",
         "filesystem_escape_read_blocked", "filesystem_escape_write_blocked",
         "admin_privileges_dropped",
         "memory_limit_enforced", "process_limit_enforced",
@@ -529,7 +626,7 @@ def _validate_windows_metrics(value: object) -> dict[str, object]:
         raise SandboxError("esquema de métricas Windows inválido")
     boundary_fields = (
         "network_blocked", "appcontainer_isolated", "write_up_blocked",
-        "low_integrity_enforced",
+        "low_integrity_enforced", "no_write_up_enforced",
         "filesystem_escape_read_blocked", "filesystem_escape_write_blocked",
         "admin_privileges_dropped",
         "memory_limit_enforced", "process_limit_enforced",
@@ -1029,7 +1126,10 @@ def _set_windows_guard_integrity(guard: Path) -> None:
     )
     if output.strip() != "F01_GUARD_MEDIUM_SET":
         raise SandboxError("configuração de integridade média da guarda não foi confirmada")
-    if "(ML;;NW;;;ME)" not in _windows_mandatory_label_sddl(guard):
+    if not re.fullmatch(
+        r"S:(?:AI)?\(ML;;NW;;;ME\)",
+        _windows_mandatory_label_sddl(guard),
+    ):
         raise SandboxError("integridade média da guarda não foi confirmada")
 
 
@@ -1427,7 +1527,9 @@ def _start_windows_probe(
     startup.cb = ctypes.sizeof(startup_ex)
     startup.dwFlags = STARTF_USESTDHANDLES
     process = ProcessInfo()
-    command = subprocess.list2cmdline([sys.executable, "-I", "-S", "-B", "-c", WINDOWS_CHILD])
+    command = subprocess.list2cmdline([
+        sys.executable, "-I", "-S", "-B", "-c", _windows_probe_code(),
+    ])
     mutable_command = ctypes.create_unicode_buffer(command)
     environment = _windows_probe_environment(root, guard, parent)
     ordered_environment = sorted(environment.items(), key=lambda item: item[0].casefold())
