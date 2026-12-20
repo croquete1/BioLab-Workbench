@@ -792,7 +792,11 @@ def _set_windows_guard_integrity(guard: Path) -> None:
         "{ throw 'guard is not medium integrity' }; "
         "Write-Output 'F01_GUARD_MEDIUM_OK'"
     )
-    output = _powershell(script, environment={"F01_GUARD_FILE": str(guard)})
+    output = _powershell(
+        script,
+        environment={"F01_GUARD_FILE": str(guard)},
+        timeout=WINDOWS_ADMIN_OPERATION_TIMEOUT_SECONDS,
+    )
     if output.strip() != "F01_GUARD_MEDIUM_OK":
         raise SandboxError("integridade média da guarda não foi confirmada")
 

@@ -420,6 +420,10 @@ class F01SandboxTests(unittest.TestCase):
             powershell.call_args_list[0].kwargs["timeout"],
             f01_sandbox.WINDOWS_ADMIN_OPERATION_TIMEOUT_SECONDS,
         )
+        self.assertEqual(
+            powershell.call_args_list[1].kwargs["timeout"],
+            f01_sandbox.WINDOWS_ADMIN_OPERATION_TIMEOUT_SECONDS,
+        )
 
     def test_windows_job_is_empty_before_cleanup_continues(self):
         active_counts = iter((2, 1, 0))
