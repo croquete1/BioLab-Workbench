@@ -1,14 +1,22 @@
 # Estado e continuidade
 
-## Estado consolidado da F01 na main `aa416381e2f68af6f0083dc75d98627747f1c154`
+## Estado consolidado da F01 na main `c305bb0e36990232ca08cf99faf66fdb7f9c32ea`
 
-Após as integrações #454, #457, #462, #471 e #476, a F01 continua aberta: **3/47 critérios e 1/14 fases**.
+Após as integrações #454, #457, #462, #471, #476, #481 e #482, a F01 continua aberta: **3/47 critérios e 1/14 fases**.
 
 - **F01.1 — aberta:** inventários e análises estáticas estão integrados. Faltam direitos verificáveis para os recursos científicos OpenMM, delimitação de licenças/avisos por componente e fecho de dependências/proveniência e findings RDKit/Mol*. Componentes sem prova ficam excluídos da seleção de integração.
-- **F01.2 — aberta:** o harness sintético foi revisto pelo proprietário como revisor humano qualificado no SHA `7306c5be5cf4f3a7dc98f03c805fe6c80311b127`, integrado em #454 e validado por CI pré/pós-merge 8/8. A candidata de runner RDKit da #476 também recebeu revisão humana qualificada no HEAD exato `09564581b774342aa65899ffd560ecfa985ef44c`; foi integrada em `8de6f6e1b20f539362e1b9e4cfdade4864827fbc`. Falta a aprovação humana separada do âmbito, comandos e recursos permitidos em cada SO; nenhum upstream foi instalado, importado ou executado.
+- **F01.2 — aberta:** o harness sintético foi revisto pelo proprietário como revisor humano qualificado no SHA `7306c5be5cf4f3a7dc98f03c805fe6c80311b127`, integrado em #454 e validado por CI pré/pós-merge 8/8. A candidata de runner RDKit da #476 recebeu revisão humana qualificada no HEAD `09564581b774342aa65899ffd560ecfa985ef44c` e foi integrada em `8de6f6e1b20f539362e1b9e4cfdade4864827fbc`. A #482 corrigiu o seguimento de redirects no gate HTTP, recebeu revisão humana qualificada e independente no HEAD `88f70b19efd99ec492b2c2b4125f027b2a77aa42`, e foi integrada em `c305bb0e36990232ca08cf99faf66fdb7f9c32ea`. Falta a aprovação humana separada do âmbito, comandos e recursos permitidos em cada SO; nenhum upstream foi instalado, importado ou executado.
 - **F01.3 — aberta:** o proprietário aprovou a opção B (núcleo mínimo) em #111; #457 provou seis casos do contrato de mensagens v1 por processo sintético, com CI pré/pós-merge 8/8. Isto não prova compatibilidade de upstream. O ADR mantém a aceitação F01.3 sujeita às provas F01.1/F01.2 e aos gates de integração aplicáveis.
 
 **Próximo passo:** primeiro resolver as lacunas documentais de F01.1 ou excluir os artefactos sem direitos; depois apresentar a matriz concreta de smoke tests por SO para aprovação explícita e executar só o âmbito aprovado. Não contar provas sintéticas como smoke tests científicos.
+
+## Correção F01.2 — redirects no gate de artefactos (#482)
+
+O uso de `urllib` seguia redirects HTTP antes das verificações de URL final, o que podia enviar o token de leitura do GitHub para um destino redirecionado e abrir um destino inesperado durante o download. A #482 introduziu um handler que rejeita redirects, reutilizado na consulta autenticada e no download; `Authorization` também passou para `add_unredirected_header`.
+
+A regressão usa um servidor HTTP loopback sintético: confirma o token no pedido inicial e que o caminho de redirect não recebe um segundo pedido. A suite F01 local passou 17/17 no Windows. CI pré-merge [50695556693](https://github.com/croquete1/BioLab-Workbench/actions/runs/50695556693), no HEAD `88f70b19efd99ec492b2c2b4125f027b2a77aa42`, passou os oito checks obrigatórios Windows/Linux e Rust; `upstream-smoke` foi ignorado pelo gate fechado. O proprietário confirmou em chat a revisão humana qualificada e independente desse HEAD e autorizou o merge. A #482 foi integrada por squash em `c305bb0e36990232ca08cf99faf66fdb7f9c32ea`; CI pós-merge [50696473262](https://github.com/croquete1/BioLab-Workbench/actions/runs/50696473262) também passou os oito checks obrigatórios; `upstream-smoke` foi ignorado pelo gate.
+
+A revisão técnica manual do diff não encontrou outros problemas. A ferramenta Codex Security validou o setup, mas não iniciou o scan e devolveu `Review changes requires a non-bare Git worktree with a resolvable HEAD`; não há relatório formal nem alegação de ausência de findings. Nenhum upstream foi descarregado, instalado, importado ou executado.
 
 ## Candidata F01.2 no PR #476 — runner RDKit bloqueado por defeito (2026-12-20)
 
