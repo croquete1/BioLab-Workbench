@@ -1,6 +1,6 @@
 # Estado e continuidade
 
-## Estado consolidado da F01 na main `8de6f6e1b20f539362e1b9e4cfdade4864827fbc`
+## Estado consolidado da F01 na main `aa416381e2f68af6f0083dc75d98627747f1c154`
 
 Após as integrações #454, #457, #462, #471 e #476, a F01 continua aberta: **3/47 critérios e 1/14 fases**.
 
