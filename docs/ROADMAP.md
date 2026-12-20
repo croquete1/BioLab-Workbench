@@ -6,6 +6,8 @@ Estado desta checklist: **3/47 critérios encerrados; 1/14 fases encerradas (F00
 
 O estado oficial é o da checklist na main, com referência à evidência integrada e ao CI pós-merge. O resumo inicial é verificado automaticamente: deve refletir as contagens e identificar todas as fases integralmente encerradas (ou `nenhuma`), na ordem da checklist. `[x]` só com referência à evidência na main e validação pós-merge; `[ ]` significa aberto. Cada critério fechado termina com um único marcador `Evidência:` seguido do URL canónico do commit na main (SHA de 40 caracteres hexadecimais minúsculos); não incluir texto posterior nem esse marcador de fecho em critérios abertos. A validação sintática não é um renderizador Markdown nem prova do mérito da evidência. O validador aceita quebras LF, CRLF e CR; separadores Unicode ou de controlo não podem criar critérios. Não medir avanço por número de commits. Não antecipar autonomia/distribuição para compensar critérios em falta.
 
+Os títulos das fases e as descrições dos critérios usam texto simples, com pelo menos uma letra ou número. Coloca ligações, ênfase e outros elementos Markdown nas notas fora da checklist. O sufixo canónico `Evidência:` dos critérios fechados mantém-se.
+
 ## F00 — Fundação e governação
 - [x] F00.1 Nome, proprietário, visibilidade e licença do código original aprovados; repo publicado. Evidência: https://github.com/croquete1/BioLab-Workbench/commit/8d80928d798323a38fa7861c3dd34d5a9598e5ea
 - [x] F00.2 Roadmap, limites de utilização e arquitetura revistos; responsabilidade e processo de revisão definidos. Evidência: https://github.com/croquete1/BioLab-Workbench/commit/8d80928d798323a38fa7861c3dd34d5a9598e5ea
