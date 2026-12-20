@@ -1194,7 +1194,7 @@ def _set_windows_guard_integrity(guard: Path, appcontainer_sid: str) -> None:
     if output.strip() != "F01_GUARD_MEDIUM_SET":
         raise SandboxError("configuração de integridade média da guarda não foi confirmada")
     label_sddl = _windows_mandatory_label_sddl(guard)
-    if not re.fullmatch(r"S:(?:AI)?\(ML;;NW;;;ME\)", label_sddl):
+    if not re.fullmatch(r"S:(?:AI|PAI)?\(ML;;NW;;;ME\)", label_sddl):
         raise SandboxError(
             "integridade média da guarda não foi confirmada "
             f"(SDDL observado: {label_sddl[:128]!r})"

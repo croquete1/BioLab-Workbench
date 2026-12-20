@@ -592,6 +592,15 @@ class F01SandboxTests(unittest.TestCase):
         self.assertIn("F01_GUARD_MEDIUM_SET", guard_script)
         self.assertIn("Get-Acl -LiteralPath $env:F01_GUARD_FILE", guard_script)
         label_sddl.assert_called_once_with(Path("V:/sandbox/guard.txt"))
+        with patch.object(
+            f01_sandbox, "_powershell", return_value="F01_GUARD_MEDIUM_SET",
+        ), patch.object(
+            f01_sandbox, "_windows_mandatory_label_sddl",
+            return_value="S:PAI(ML;;NW;;;ME)",
+        ):
+            f01_sandbox._set_windows_guard_integrity(
+                Path("V:/sandbox/guard.txt"), "S-1-15-2-12345",
+            )
         for call, expected_environment in zip(
             powershell.call_args_list,
             (
