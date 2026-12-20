@@ -428,6 +428,7 @@ def _require_github_smoke_gate(environment: dict[str, str] | None = None) -> Non
         "GITHUB_ACTIONS": "true",
         "GITHUB_EVENT_NAME": "workflow_dispatch",
         "GITHUB_ACTOR": "croquete1",
+        "GITHUB_TRIGGERING_ACTOR": "croquete1",
         "GITHUB_REPOSITORY": "croquete1/BioLab-Workbench",
         "GITHUB_REF": "refs/heads/main",
         "GITHUB_WORKFLOW_REF": (

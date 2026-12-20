@@ -169,6 +169,7 @@ class F01ArtifactSmokeTests(unittest.TestCase):
             "GITHUB_ACTIONS": "true",
             "GITHUB_EVENT_NAME": "workflow_dispatch",
             "GITHUB_ACTOR": "croquete1",
+            "GITHUB_TRIGGERING_ACTOR": "croquete1",
             "GITHUB_REPOSITORY": "croquete1/BioLab-Workbench",
             "GITHUB_REF": "refs/heads/main",
             "GITHUB_WORKFLOW_REF": (
@@ -182,7 +183,11 @@ class F01ArtifactSmokeTests(unittest.TestCase):
         for key in approved:
             with self.subTest(key=key):
                 changed = dict(approved)
-                changed[key] = "false"
+                changed[key] = (
+                    "contributor"
+                    if key == "GITHUB_TRIGGERING_ACTOR"
+                    else "false"
+                )
                 with self.assertRaises(f01_artifact_smoke.ArtifactError):
                     f01_artifact_smoke._require_github_smoke_gate(changed)
 
@@ -192,6 +197,7 @@ class F01ArtifactSmokeTests(unittest.TestCase):
             "GITHUB_ACTIONS": "true",
             "GITHUB_EVENT_NAME": "workflow_dispatch",
             "GITHUB_ACTOR": "croquete1",
+            "GITHUB_TRIGGERING_ACTOR": "croquete1",
             "GITHUB_REPOSITORY": "croquete1/BioLab-Workbench",
             "GITHUB_REF": "refs/heads/main",
             "GITHUB_WORKFLOW_REF": (
