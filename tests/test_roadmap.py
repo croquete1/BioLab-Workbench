@@ -112,7 +112,7 @@ class RoadmapTests(unittest.TestCase):
         self.assertEqual(seen, ['a' * 40])
 
     def test_titles_and_descriptions_cannot_be_blank(self):
-        for blank in ('', ' ', '\t', '\u00a0'):
+        for blank in ('', ' ', '\t', '\u00a0', '\u200b', '\ufeff', ' \u2060 '):
             for original, prefix, reason in (
                 ('## F01 — Fase', '## F01 — ', 'título'),
                 ('- [ ] F01.1 Critério', '- [ ] F01.1 ', 'descrição'),
@@ -125,6 +125,24 @@ class RoadmapTests(unittest.TestCase):
                     with self.assertRaisesRegex(ValueError, reason):
                         validate(text.replace(original, prefix + blank), seen.append)
                     self.assertEqual(seen, [])
+
+    def test_atx_closing_hashes_do_not_substitute_phase_titles(self):
+        for suffix in ('###', ' \t## ', '\u200b ###'):
+            with self.subTest(suffix=suffix), self.assertRaisesRegex(ValueError, 'título'):
+                validate(self.text.replace('F01 — Fase', 'F01 — ' + suffix))
+        for title in ('C#', 'C# ###', 'Classificação\u200d ###'):
+            with self.subTest(title=title):
+                self.assertEqual(validate(self.text.replace('F01 — Fase', 'F01 — ' + title)),
+                                 (0, 47))
+
+    def test_invisible_description_cannot_justify_a_closed_criterion(self):
+        reference = ('Evidência: https://github.com/croquete1/BioLab-Workbench/commit/'
+                     + 'a' * 40)
+        seen = []
+        text = self.text.replace('[ ] F00.1 Critério', '[x] F00.1 \u200b ' + reference)
+        with self.assertRaisesRegex(ValueError, 'referência de evidência'):
+            validate(text, seen.append)
+        self.assertEqual(seen, [])
 
     def test_duplicate_rejected(self):
         with self.assertRaises(ValueError):
