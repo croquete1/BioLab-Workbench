@@ -45,6 +45,26 @@ def read_snapshot(path):
                       parse_constant=reject_constant)
 
 
+class SnapshotInputError(Exception):
+    """Erro de entrada seguro para apresentar, com código de saída estável."""
+
+    def __init__(self, message, exit_code):
+        super().__init__(message)
+        self.exit_code = exit_code
+
+
+def read_audit_input(path, role):
+    # role é um rótulo fixo do CLI, não um caminho fornecido pelo utilizador.
+    try:
+        return read_snapshot(path)
+    except OSError:
+        raise SnapshotInputError(f'falha de leitura da fotografia ({role}).', 1) from None
+    except AuditContractError as error:
+        raise SnapshotInputError(f'{error} ({role})', 2) from None
+    except (ValueError, KeyError, TypeError, RecursionError, OverflowError):
+        raise SnapshotInputError(f'fotografia incoerente ({role}).', 2) from None
+
+
 def check_ruleset(data):
     require(type(data) is dict, 'Ruleset inválido.')
     require(type(data.get('id')) is int and data['id'] == RULESET
@@ -299,15 +319,17 @@ def main(argv=None):
             check_branch(args.branch)
             require(args.event != 'push' or args.branch == 'main',
                     'Push fora da main não constitui evidência pós-merge.')
-        check_ruleset(read_snapshot(args.ruleset))
-        execution = read_snapshot(args.execution)
+        check_ruleset(read_audit_input(args.ruleset, 'ruleset'))
+        execution = read_audit_input(args.execution, 'execução')
         event = check_run(execution, args.head, args.run, args.attempt,
                           expected_event=args.event, expected_branch=args.branch)
-        jobs = read_snapshot(args.jobs)
+        jobs = read_audit_input(args.jobs, 'jobs')
         versions = check_jobs(jobs, args.head, args.run, args.attempt,
                               expected_versions=expected, expected_branch=args.branch,
                               declared_branch=execution['head_branch'],
                               require_runner_labels=args.require_runner_labels)
+    except SnapshotInputError as error:
+        return report_error(f'CI: {error}', error.exit_code)
     except OSError:
         return report_error('CI: falha de leitura da fotografia.', 1)
     except AuditContractError as error:
