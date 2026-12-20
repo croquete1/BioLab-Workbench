@@ -11,7 +11,8 @@
 
 - CI [50620629866](https://github.com/croquete1/BioLab-Workbench/actions/runs/50620629866), SHA `d9d3c39345b89ef6554e934ad9d5a64ae50311bd`, passou 7/8; o probe Linux terminou o container com código não zero. O probe Windows, suites Python 3.14/3.15, browser/teclado e Rust passaram. O harness não guardava os logs Docker nesta falha, pelo que a causa exata não foi recuperável.
 - A carga de memória foi substituída por duplicação geométrica de string sintética sob o mesmo teto de 512 MiB e prazo de 8 s. Localmente, a carga limitada produziu um `oom_kill` em 1,1 s; a prova Linux completa passou em 17,789 s, com pico 512/512 MiB, CPU 1,175,279 µs, limite de 32 processos exercido, `tmpfs` de 32 MiB e container removido. Falhas de `docker wait` passam a registar código, estado e logs limitados antes da limpeza.
-- Validação local focada: 60 testes (57 PASS, 3 skips por privilégio de symlink), `py_compile`, verificadores de roadmap/upstreams e `git diff --check` PASS. A candidata corrigida precisa de CI integral próprio. F01.2/F01 continuam abertas; sem smoke tests upstream.
+- CI [50621732264](https://github.com/croquete1/BioLab-Workbench/actions/runs/50621732264), SHA `07775f2d1836ed6f9276c354559b9010c98552f5`, passou 8/8. Probes Linux/Windows, suites Python 3.14/3.15, browser/teclado e Rust passaram; a métrica Windows confirma recusa exterior e da guarda, OOM, erro 1816 e zero processos ativos.
+- Validação local focada: 60 testes (57 PASS, 3 skips por privilégio de symlink), `py_compile`, verificadores de roadmap/upstreams e `git diff --check` PASS. F01.2/F01 continuam abertas até revisão humana qualificada e aprovação separada do âmbito/comandos/recursos; sem smoke tests upstream.
 
 ## Revisão F01.2 — prova estrita do limite de processos Windows (2026-12-20)
 
