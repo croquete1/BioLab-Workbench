@@ -21,7 +21,7 @@ jobs:
     timeout-minutes: 10
     env:
       PYTHONUTF8: '1'
-      F01_TEST_WINDOWS_ACL: ${{ runner.os == 'Windows' && 'true' || 'false' }}
+      F01_TEST_WINDOWS_ACL: 'true'
       # Bytecode local ao runner descartável; sem cache entre jobs ou execuções.
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
