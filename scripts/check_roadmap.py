@@ -7,8 +7,8 @@ import subprocess
 
 RAW_HTML = re.compile(r'<(?:/?[A-Za-z][A-Za-z0-9-]*(?=[\s/>]|$)|[!?])')
 MARKER = re.compile(r'\bEvidência\s*:')
-PHASE = re.compile(r'^## (F\d{2}) — .+$')
-CRITERION = re.compile(r'^- \[([ x])\] (F\d{2}\.\d+) (.+)$')
+PHASE = re.compile(r'^## (F\d{2}) — (.*)$')
+CRITERION = re.compile(r'^- \[([ x])\] (F\d{2}\.\d+) (.*)$')
 # Detetar também variantes que o Markdown pode apresentar como tarefas,
 # mas que não pertencem à representação canónica da checklist.
 TASK_ROW = re.compile(r'^[ \t]*(?:>[ \t]*)*(?:[-+*]|[0-9]{1,9}[.)])[ \t]+\[[^]\r\n]*\](?=[ \t]|$)')
@@ -44,7 +44,9 @@ def validate(text, verify_evidence=None, *, require_summary=False):
         if line.startswith('## '):
             match = PHASE.fullmatch(line)
             phase = match[1] if match else None
-            if phase:
+            if match:
+                if not match[2].strip():
+                    raise ValueError('Fase requer um título não vazio.')
                 phases.append(phase)
         match = CRITERION.fullmatch(line)
         if not match:
@@ -52,6 +54,8 @@ def validate(text, verify_evidence=None, *, require_summary=False):
                 raise ValueError('Critério mal formatado.')
             continue
         state, identifier, description = match.groups()
+        if not description.strip():
+            raise ValueError('Critério requer uma descrição não vazia.')
         if identifier.split('.')[0] != phase:
             raise ValueError('Critério fora da sua fase.')
         markers = MARKER.findall(description)
