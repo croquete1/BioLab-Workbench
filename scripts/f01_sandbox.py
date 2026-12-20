@@ -754,32 +754,70 @@ def _delete_windows_appcontainer_profile(profile_name: str) -> None:
     )
 
 
+def _prepare_windows_mount_point_access(root: Path, parent: Path, sid: str) -> None:
+    # The path resolves to the target volume after mounting, so secure the host
+    # directory while it is still directly addressable.
+    # Grant traversal before mounting, then grant write access to the VHDX root.
+    script = (
+        "$ErrorActionPreference='Stop'; "
+        "$currentUserSid = [System.Security.Principal.WindowsIdentity]::GetCurrent().User.Value; "
+        "$packageGrant = '*{0}:(X)' -f $env:F01_APP_CONTAINER_SID; "
+        "$userGrant = '*{0}:(X)' -f $currentUserSid; "
+        "foreach ($path in @($env:F01_SANDBOX_PARENT_DIR, $env:F01_MOUNT_POINT_DIR)) { "
+        "& icacls.exe $path /grant $packageGrant $userGrant | Out-Null; "
+        "if ($LASTEXITCODE -ne 0) { throw 'mount point traversal setup failed' } }; "
+        "$parentAcl = Get-Acl -LiteralPath $env:F01_SANDBOX_PARENT_DIR; "
+        "$mountAcl = Get-Acl -LiteralPath $env:F01_MOUNT_POINT_DIR; "
+        "$parentSddl = $parentAcl.Sddl; $mountSddl = $mountAcl.Sddl; "
+        "$expectedAce = 'A;;{0};;;{1})' -f $env:F01_SDDL_TRAVERSE_MASK, $env:F01_APP_CONTAINER_SID; "
+        "function Test-UserTraverse($acl) { "
+        "$required = [int][System.Security.AccessControl.FileSystemRights]::Traverse; "
+        "$rules = $acl.GetAccessRules($true, $true, [System.Security.Principal.SecurityIdentifier]); "
+        "foreach ($rule in $rules) { "
+        "if ($rule.IdentityReference.Value -eq $currentUserSid -and "
+        "$rule.AccessControlType -eq [System.Security.AccessControl.AccessControlType]::Allow -and "
+        "(([int]$rule.FileSystemRights -band $required) -eq $required)) { return $true } }; "
+        "return $false }; "
+        "if (!$parentSddl.Contains($expectedAce)) { throw 'AppContainer parent traversal ACL verification failed' }; "
+        "if (!(Test-UserTraverse $parentAcl)) { throw 'user parent traversal ACL verification failed' }; "
+        "if (!$mountSddl.Contains($expectedAce)) { throw 'AppContainer mount-point traversal ACL verification failed' }; "
+        "if (!(Test-UserTraverse $mountAcl)) { throw 'user mount-point traversal ACL verification failed' }; "
+        "Write-Output 'F01_MOUNT_POINT_ACL_OK'"
+    )
+    output = _powershell(
+        script,
+        environment={
+            "F01_SANDBOX_PARENT_DIR": str(parent),
+            "F01_MOUNT_POINT_DIR": str(root),
+            "F01_APP_CONTAINER_SID": sid,
+            "F01_SDDL_TRAVERSE_MASK": WINDOWS_SDDL_TRAVERSE_MASK,
+        },
+        timeout=WINDOWS_ADMIN_OPERATION_TIMEOUT_SECONDS,
+    )
+    if output.strip() != "F01_MOUNT_POINT_ACL_OK":
+        raise SandboxError("ACLs do ponto de montagem não foram confirmadas")
+
+
 def _prepare_windows_appcontainer_access(
-    root: Path, parent: Path, python_directory: Path, python_executable: Path, sid: str,
+    root: Path, python_directory: Path, python_executable: Path, sid: str,
 ) -> None:
     # User ACEs can be inherited or merged; the Package SID's exact ACE caps access.
     script = (
         "$ErrorActionPreference='Stop'; "
         "$currentUserSid = [System.Security.Principal.WindowsIdentity]::GetCurrent().User.Value; "
-        "$parentGrant = '*{0}:(X)' -f $env:F01_APP_CONTAINER_SID; "
         "$rootGrant = '*{0}:(OI)(CI)M' -f $env:F01_APP_CONTAINER_SID; "
         "$pythonGrant = '*{0}:(OI)(CI)RX' -f $env:F01_APP_CONTAINER_SID; "
-        "$userParentGrant = '*{0}:(X)' -f $currentUserSid; "
         "$userRootGrant = '*{0}:(OI)(CI)M' -f $currentUserSid; "
         "$userPythonGrant = '*{0}:(OI)(CI)RX' -f $currentUserSid; "
         "& icacls.exe $env:F01_SANDBOX_DIR /setintegritylevel low | Out-Null; "
         "if ($LASTEXITCODE -ne 0) { throw 'sandbox integrity setup failed' }; "
-        "& icacls.exe $env:F01_SANDBOX_PARENT_DIR /grant $parentGrant $userParentGrant | Out-Null; "
-        "if ($LASTEXITCODE -ne 0) { throw 'sandbox parent traversal setup failed' }; "
         "& icacls.exe $env:F01_SANDBOX_DIR /grant $rootGrant $userRootGrant /T | Out-Null; "
         "if ($LASTEXITCODE -ne 0) { throw 'sandbox ACL setup failed' }; "
         "& icacls.exe $env:F01_PYTHON_DIR /grant $pythonGrant $userPythonGrant /T | Out-Null; "
         "if ($LASTEXITCODE -ne 0) { throw 'Python ACL setup failed' }; "
-        "$parentAcl = Get-Acl -LiteralPath $env:F01_SANDBOX_PARENT_DIR; "
         "$rootAcl = Get-Acl -LiteralPath $env:F01_SANDBOX_DIR; "
         "$pythonAcl = Get-Acl -LiteralPath $env:F01_PYTHON_DIR; "
-        "$parentSddl = $parentAcl.Sddl; $rootSddl = $rootAcl.Sddl; $pythonSddl = $pythonAcl.Sddl; "
-        "$parentAce = 'A;;{0};;;{1})' -f $env:F01_SDDL_TRAVERSE_MASK, $env:F01_APP_CONTAINER_SID; "
+        "$rootSddl = $rootAcl.Sddl; $pythonSddl = $pythonAcl.Sddl; "
         "$rootAce = 'A;OICI;{0};;;{1})' -f $env:F01_SDDL_MODIFY_MASK, $env:F01_APP_CONTAINER_SID; "
         "$pythonAce = 'A;OICI;{0};;;{1})' -f $env:F01_SDDL_READ_EXECUTE_MASK, $env:F01_APP_CONTAINER_SID; "
         "function Test-UserAccess($acl, $rights, $inheritance) { "
@@ -793,11 +831,8 @@ def _prepare_windows_appcontainer_access(
         "{ return $true } }; return $false }; "
         "$inheritChildren = [System.Security.AccessControl.InheritanceFlags]::ContainerInherit -bor "
         "[System.Security.AccessControl.InheritanceFlags]::ObjectInherit; "
-        "$traverse = [System.Security.AccessControl.FileSystemRights]::Traverse; "
         "$modify = [System.Security.AccessControl.FileSystemRights]::Modify; "
         "$readExecute = [System.Security.AccessControl.FileSystemRights]::ReadAndExecute; "
-        "if (!$parentSddl.Contains($parentAce)) { throw 'AppContainer parent traversal ACL verification failed' }; "
-        "if (!(Test-UserAccess $parentAcl $traverse 0)) { throw 'user parent traversal ACL verification failed' }; "
         "if (!$rootSddl.Contains($rootAce)) { throw 'AppContainer VHDX ACL verification failed' }; "
         "if (!(Test-UserAccess $rootAcl $modify $inheritChildren)) { throw 'user VHDX ACL verification failed' }; "
         "if (!$pythonSddl.Contains($pythonAce)) { throw 'AppContainer Python ACL verification failed' }; "
@@ -808,11 +843,9 @@ def _prepare_windows_appcontainer_access(
         script,
         environment={
             "F01_SANDBOX_DIR": str(root),
-            "F01_SANDBOX_PARENT_DIR": str(parent),
             "F01_PYTHON_DIR": str(python_directory),
             "F01_PYTHON_EXE": str(python_executable),
             "F01_APP_CONTAINER_SID": sid,
-            "F01_SDDL_TRAVERSE_MASK": WINDOWS_SDDL_TRAVERSE_MASK,
             "F01_SDDL_MODIFY_MASK": WINDOWS_SDDL_MODIFY_MASK,
             "F01_SDDL_READ_EXECUTE_MASK": WINDOWS_SDDL_READ_EXECUTE_MASK,
         },
@@ -1410,8 +1443,14 @@ def run_windows() -> dict[str, object]:
         appcontainer_profile_created = False
         vhd_attached = False
         volume_mounted = False
-        phase = "create-vhdx"
+        phase = "create-appcontainer-profile"
         try:
+            appcontainer_sid = _create_windows_appcontainer_profile(appcontainer_profile_name)
+            appcontainer_profile_created = True
+            appcontainer_sid_text = _windows_sid_text(appcontainer_sid)
+            phase = "configure-host-mount-point-acls"
+            _prepare_windows_mount_point_access(root, parent, appcontainer_sid_text)
+            phase = "create-vhdx"
             label = f"F01{uuid.uuid4().hex[:8]}"
             _diskpart(
                 [
@@ -1437,13 +1476,9 @@ def run_windows() -> dict[str, object]:
             volume_total, disk_used, disk_free_after = _exercise_windows_disk_limit(root)
             outside_sentinel = parent / "outside-sentinel.txt"
             outside_sentinel.write_text("synthetic parent marker", encoding="ascii")
-            phase = "create-appcontainer-profile"
-            appcontainer_sid = _create_windows_appcontainer_profile(appcontainer_profile_name)
-            appcontainer_profile_created = True
-            appcontainer_sid_text = _windows_sid_text(appcontainer_sid)
             phase = "configure-appcontainer-acls"
             _prepare_windows_appcontainer_access(
-                root, parent, Path(sys.executable).parent, Path(sys.executable),
+                root, Path(sys.executable).parent, Path(sys.executable),
                 appcontainer_sid_text,
             )
             guard = root / "medium-integrity-guard.txt"

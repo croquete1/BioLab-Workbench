@@ -1,5 +1,6 @@
 """Regressões do runner F01.2 sem executar payloads fora da sandbox."""
 
+import inspect
 import json
 from pathlib import Path
 import subprocess
@@ -373,54 +374,70 @@ class F01SandboxTests(unittest.TestCase):
         )
         with patch.object(
             f01_sandbox, "_powershell",
-            side_effect=("F01_APPCONTAINER_ACL_OK", "F01_GUARD_MEDIUM_SET"),
+            side_effect=(
+                "F01_MOUNT_POINT_ACL_OK",
+                "F01_APPCONTAINER_ACL_OK",
+                "F01_GUARD_MEDIUM_SET",
+            ),
         ) as powershell, patch.object(
             f01_sandbox, "_windows_mandatory_label_sddl",
             return_value="S:(ML;;NW;;;ME)",
         ) as label_sddl:
+            f01_sandbox._prepare_windows_mount_point_access(
+                Path("V:/sandbox"), Path("V:/runner-temp"), "S-1-15-2-12345",
+            )
             f01_sandbox._prepare_windows_appcontainer_access(
-                Path("V:/sandbox"), Path("V:/runner-temp"), Path("C:/Python"),
+                Path("V:/sandbox"), Path("C:/Python"),
                 Path("C:/Python/python.exe"),
                 "S-1-15-2-12345",
             )
             f01_sandbox._set_windows_guard_integrity(Path("V:/sandbox/guard.txt"))
 
-        self.assertEqual(len(powershell.call_args_list), 2)
-        acl_script, guard_script = (call.args[0] for call in powershell.call_args_list)
-        self.assertIn("icacls.exe", acl_script)
-        self.assertIn("/setintegritylevel low", acl_script)
-        self.assertIn("WindowsIdentity]::GetCurrent().User.Value", acl_script)
-        self.assertIn("$parentGrant = '*{0}:(X)'", acl_script)
-        self.assertIn("/grant $parentGrant $userParentGrant", acl_script)
-        self.assertIn("icacls.exe $env:F01_SANDBOX_PARENT_DIR", acl_script)
-        self.assertIn("$parentAce = 'A;;{0};;;{1})'", acl_script)
-        self.assertIn("$rootAce = 'A;OICI;{0};;;{1})'", acl_script)
-        self.assertIn("$pythonAce = 'A;OICI;{0};;;{1})'", acl_script)
-        self.assertIn("function Test-UserAccess($acl, $rights, $inheritance)", acl_script)
-        self.assertIn("$rule.IdentityReference.Value -eq $currentUserSid", acl_script)
+        self.assertEqual(len(powershell.call_args_list), 3)
+        mount_script, volume_script, guard_script = (
+            call.args[0] for call in powershell.call_args_list
+        )
+        self.assertIn(
+            "foreach ($path in @($env:F01_SANDBOX_PARENT_DIR, $env:F01_MOUNT_POINT_DIR))",
+            mount_script,
+        )
+        self.assertIn("$packageGrant = '*{0}:(X)'", mount_script)
+        self.assertIn("$userGrant = '*{0}:(X)'", mount_script)
+        self.assertIn("$expectedAce = 'A;;{0};;;{1})'", mount_script)
+        self.assertIn(
+            "AppContainer mount-point traversal ACL verification failed", mount_script,
+        )
+        self.assertIn(
+            "user mount-point traversal ACL verification failed", mount_script,
+        )
+        self.assertIn("/setintegritylevel low", volume_script)
+        self.assertIn("$rootAce = 'A;OICI;{0};;;{1})'", volume_script)
+        self.assertIn("$pythonAce = 'A;OICI;{0};;;{1})'", volume_script)
+        self.assertIn("function Test-UserAccess($acl, $rights, $inheritance)", volume_script)
+        self.assertIn("$rule.IdentityReference.Value -eq $currentUserSid", volume_script)
         self.assertIn(
             "$rule.AccessControlType -eq [System.Security.AccessControl.AccessControlType]::Allow",
-            acl_script,
+            volume_script,
         )
         self.assertIn(
             "$inheritChildren = [System.Security.AccessControl.InheritanceFlags]::ContainerInherit -bor",
-            acl_script,
+            volume_script,
         )
-        self.assertIn("[System.Security.AccessControl.FileSystemRights]::Traverse", acl_script)
-        self.assertIn("[System.Security.AccessControl.FileSystemRights]::Modify", acl_script)
-        self.assertIn("[System.Security.AccessControl.FileSystemRights]::ReadAndExecute", acl_script)
-        self.assertIn("F01_SDDL_TRAVERSE_MASK", acl_script)
-        self.assertIn("AppContainer parent traversal ACL verification failed", acl_script)
-        self.assertIn("user parent traversal ACL verification failed", acl_script)
-        self.assertIn("AppContainer VHDX ACL verification failed", acl_script)
-        self.assertIn("user VHDX ACL verification failed", acl_script)
-        self.assertIn("AppContainer Python ACL verification failed", acl_script)
-        self.assertIn("user Python ACL verification failed", acl_script)
-        self.assertIn("/grant $rootGrant $userRootGrant /T", acl_script)
-        self.assertIn("/grant $pythonGrant $userPythonGrant /T", acl_script)
-        self.assertIn("$parentAcl = Get-Acl -LiteralPath $env:F01_SANDBOX_PARENT_DIR", acl_script)
-        self.assertIn("$rootAcl = Get-Acl -LiteralPath $env:F01_SANDBOX_DIR", acl_script)
-        self.assertIn("$pythonAcl = Get-Acl -LiteralPath $env:F01_PYTHON_DIR", acl_script)
+        self.assertIn(
+            "[System.Security.AccessControl.FileSystemRights]::Modify", volume_script,
+        )
+        self.assertIn(
+            "[System.Security.AccessControl.FileSystemRights]::ReadAndExecute",
+            volume_script,
+        )
+        self.assertIn("AppContainer VHDX ACL verification failed", volume_script)
+        self.assertIn("user VHDX ACL verification failed", volume_script)
+        self.assertIn("AppContainer Python ACL verification failed", volume_script)
+        self.assertIn("user Python ACL verification failed", volume_script)
+        self.assertIn("/grant $rootGrant $userRootGrant /T", volume_script)
+        self.assertIn("/grant $pythonGrant $userPythonGrant /T", volume_script)
+        self.assertIn("$rootAcl = Get-Acl -LiteralPath $env:F01_SANDBOX_DIR", volume_script)
+        self.assertIn("$pythonAcl = Get-Acl -LiteralPath $env:F01_PYTHON_DIR", volume_script)
         self.assertIn("/setintegritylevel medium", guard_script)
         self.assertIn("F01_GUARD_MEDIUM_SET", guard_script)
         self.assertNotIn("Get-Acl", guard_script)
@@ -429,12 +446,16 @@ class F01SandboxTests(unittest.TestCase):
             powershell.call_args_list,
             (
                 {
-                    "F01_SANDBOX_DIR": str(Path("V:/sandbox")),
                     "F01_SANDBOX_PARENT_DIR": str(Path("V:/runner-temp")),
+                    "F01_MOUNT_POINT_DIR": str(Path("V:/sandbox")),
+                    "F01_APP_CONTAINER_SID": "S-1-15-2-12345",
+                    "F01_SDDL_TRAVERSE_MASK": f01_sandbox.WINDOWS_SDDL_TRAVERSE_MASK,
+                },
+                {
+                    "F01_SANDBOX_DIR": str(Path("V:/sandbox")),
                     "F01_PYTHON_DIR": str(Path("C:/Python")),
                     "F01_PYTHON_EXE": str(Path("C:/Python/python.exe")),
                     "F01_APP_CONTAINER_SID": "S-1-15-2-12345",
-                    "F01_SDDL_TRAVERSE_MASK": f01_sandbox.WINDOWS_SDDL_TRAVERSE_MASK,
                     "F01_SDDL_MODIFY_MASK": f01_sandbox.WINDOWS_SDDL_MODIFY_MASK,
                     "F01_SDDL_READ_EXECUTE_MASK": f01_sandbox.WINDOWS_SDDL_READ_EXECUTE_MASK,
                 },
@@ -452,6 +473,19 @@ class F01SandboxTests(unittest.TestCase):
         self.assertEqual(
             powershell.call_args_list[1].kwargs["timeout"],
             f01_sandbox.WINDOWS_ADMIN_OPERATION_TIMEOUT_SECONDS,
+        )
+        self.assertEqual(
+            powershell.call_args_list[2].kwargs["timeout"],
+            f01_sandbox.WINDOWS_ADMIN_OPERATION_TIMEOUT_SECONDS,
+        )
+        run_windows_source = inspect.getsource(f01_sandbox.run_windows)
+        self.assertLess(
+            run_windows_source.index("_prepare_windows_mount_point_access"),
+            run_windows_source.index("_diskpart("),
+        )
+        self.assertLess(
+            run_windows_source.index("volume_mounted = True"),
+            run_windows_source.index("_prepare_windows_appcontainer_access"),
         )
 
     def test_windows_job_is_empty_before_cleanup_continues(self):
