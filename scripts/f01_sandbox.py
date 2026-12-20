@@ -30,6 +30,12 @@ WINDOWS_VHDX_UNLOCK_RETRY_SECONDS = 0.25
 WINDOWS_ADMIN_OPERATION_TIMEOUT_SECONDS = 60
 WINDOWS_METRICS_MAX_BYTES = 4096
 WINDOWS_PROBE_STATE_MAX_BYTES = 32
+CREATE_SUSPENDED = 0x00000004
+CREATE_UNICODE_ENVIRONMENT = 0x00000400
+CREATE_NO_WINDOW = 0x08000000
+# Keep the runner console attached; the restricted child repeatedly failed
+# during DLL initialization while CREATE_NO_WINDOW was enabled.
+WINDOWS_PROBE_CREATION_FLAGS = CREATE_SUSPENDED | CREATE_UNICODE_ENVIRONMENT
 WINDOWS_PROBE_STAGES = frozenset(
     ("started", "network", "integrity", "admin", "memory", "processes", "accounting", "metrics")
 )
@@ -136,7 +142,7 @@ memory_probe = subprocess.run(
         "    raise SystemExit(42)\n",
     ],
     stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-    close_fds=True, creationflags=subprocess.CREATE_NO_WINDOW,
+    close_fds=True,
     encoding="ascii", errors="replace", timeout=10,
 )
 memory_limit_enforced = (
@@ -154,7 +160,6 @@ try:
                 [sys.executable, "-I", "-S", "-c", "import time; time.sleep(30)"],
                 stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
                 stderr=subprocess.DEVNULL, close_fds=True,
-                creationflags=subprocess.CREATE_NO_WINDOW,
             ))
         except OSError:
             spawn_blocked = True
@@ -920,7 +925,7 @@ def _start_windows_probe(root: Path, guard: Path, job: int, kernel: object) -> t
     try:
         created = advapi.CreateProcessAsUserW(
             restricted, sys.executable, mutable_command, None, None, False,
-            0x00000004 | 0x08000000 | 0x00000400, ctypes.cast(block, wintypes.LPVOID),
+            WINDOWS_PROBE_CREATION_FLAGS, ctypes.cast(block, wintypes.LPVOID),
             str(root), ctypes.byref(startup), ctypes.byref(process),
         )
         if not created:

@@ -158,6 +158,16 @@ class F01SandboxTests(unittest.TestCase):
     def test_windows_probe_code_and_metrics_require_confirmed_limits(self):
         source = f01_sandbox.WINDOWS_CHILD
         compile(source, "<f01-windows-probe>", "exec")
+        self.assertEqual(
+            f01_sandbox.WINDOWS_PROBE_CREATION_FLAGS,
+            f01_sandbox.CREATE_SUSPENDED
+            | f01_sandbox.CREATE_UNICODE_ENVIRONMENT,
+        )
+        self.assertFalse(
+            f01_sandbox.WINDOWS_PROBE_CREATION_FLAGS
+            & f01_sandbox.CREATE_NO_WINDOW
+        )
+        self.assertNotIn("CREATE_NO_WINDOW", source)
         self.assertLess(
             source.index("import ctypes.wintypes as wintypes"),
             source.index("IsUserAnAdmin"),
