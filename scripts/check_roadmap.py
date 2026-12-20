@@ -9,7 +9,7 @@ import subprocess
 from string import punctuation
 from unicodedata import category
 
-RAW_HTML = re.compile(r'<(?:/?[A-Za-z][A-Za-z0-9-]*(?=[\s/>]|$)|[!?])')
+RAW_HTML = re.compile(r'<(?:/?[A-Za-z][A-Za-z0-9-]*(?=[ \t>]|/>|$)|[!?])')
 MARKER = re.compile(r'\bEvidência\s*:')
 PHASE = re.compile(r'^## (F\d{2}) — (.*)$')
 CRITERION = re.compile(r'^- \[([ x])\] (F\d{2}\.\d+) (.*)$')
@@ -60,13 +60,16 @@ def inline_link_end(value, opening):
         return None
     index = SPACE.match(value, opening + 1).end()
     size = len(value)
+    angle = None
     if value[index:index + 1] == '<':
+        start = index
         index += 1
         while index < size and value[index] not in '<>':
             index += 2 if escaped_at(value, index) else 1
         if value[index:index + 1] != '>':
             return None
         index += 1
+        angle = (start, index)
     else:
         depth = 0
         while index < size:
@@ -82,13 +85,13 @@ def inline_link_end(value, opening):
                 depth += 1
             elif char == ')':
                 if not depth:
-                    return index + 1
+                    return index + 1, angle
                 depth -= 1
             index += 1
 
     after_space = SPACE.match(value, index).end()
     if value[after_space:after_space + 1] == ')':
-        return after_space + 1
+        return after_space + 1, angle
     if after_space == index or after_space >= size:
         return None
     opener = value[after_space]
@@ -102,15 +105,38 @@ def inline_link_end(value, opening):
             continue
         if value[index] == closer:
             end = SPACE.match(value, index + 1).end()
-            return end + 1 if value[end:end + 1] == ')' else None
+            return (end + 1, angle) if value[end:end + 1] == ')' else None
         if opener == '(' and value[index] == '(':
             return None
         index += 1
     return None
 
 
-def inline_label_text(value):
-    """Retém os rótulos inline; títulos e destinos não fornecem texto."""
+REFERENCE_LABEL = re.compile(r'\[((?:\\.|[^\[\]\\])*)\]')
+REFERENCE_DEFINITION = re.compile(r' {0,3}(\[(?:\\.|[^\[\]\\])+\]):[ \t]*(.+)')
+
+
+def reference_key(label):
+    return ' '.join(label.split()).casefold()
+
+
+def reference_definition(line):
+    match = REFERENCE_DEFINITION.fullmatch(line)
+    if match is None:
+        return None
+    label = reference_key(match[1][1:-1])
+    target = '(' + match[2] + ')'
+    parsed = inline_link_end(target, 0)
+    if not label or parsed is None or parsed[0] != len(target):
+        return None
+    angle = parsed[1]
+    if angle is not None:
+        angle = tuple(offset + match.start(2) - 1 for offset in angle)
+    return label, angle
+
+
+def inline_label_text(value, references, angles=None):
+    """Retém rótulos; exclui destinos e títulos de links reconhecidos."""
     result, labels = [], []
     index = 0
     while index < len(value):
@@ -123,22 +149,46 @@ def inline_label_text(value):
             continue
         char = value[index]
         if char == '[':
-            labels.append(len(result))
+            image = bool(index and value[index - 1] == '!' and result and result[-1] == '!')
+            labels.append((len(result), index + 1, image, True))
         elif char == ']' and labels:
-            start = labels.pop()
-            end = inline_link_end(value, index + 1)
-            if end is not None:
-                if start and result[start - 1] == '!':
-                    del result[start - 1:start + 1]
-                else:
-                    del result[start]
-                index = end
-                continue
+            start, label_start, image, active = labels.pop()
+            if active:
+                parsed = inline_link_end(value, index + 1)
+                if parsed is None:
+                    trailing = REFERENCE_LABEL.match(value, index + 1)
+                    label = trailing[1] if trailing and trailing[1] else value[label_start:index]
+                    if reference_key(label) in references:
+                        parsed = (trailing.end() if trailing else index + 1, None)
+                if parsed is not None:
+                    end, angle = parsed
+                    if angles is not None and angle is not None:
+                        angles.append(angle)
+                    if image:
+                        del result[start - 1:start + 1]
+                    else:
+                        del result[start]
+                        # Outro link não pode envolver este; imagens podem.
+                        labels = [(offset, label_start, is_image, is_image)
+                                  for offset, label_start, is_image, _ in labels]
+                    index = end
+                    continue
         result.append(char)
         index += 1
     return ''.join(result)
 
-def has_text(value):
+
+def raw_html_outside_links(line, references, definition):
+    angles = []
+    if definition is not None and definition[1] is not None:
+        angles.append(definition[1])
+    inline_label_text(line, references, angles)
+    # Só excluir o destino angular de links reconhecidos, nunca o rótulo,
+    # o título ou o restante texto, onde a proibição de HTML continua ativa.
+    return any(not any(start <= match.start() < end for start, end in angles)
+               for match in RAW_HTML.finditer(line))
+
+def has_text(value, references):
     """Validação lexical restrita: código, links inline e marcas de ênfase."""
     def decode(match):
         token = match[0]
@@ -146,7 +196,7 @@ def has_text(value):
             return unescape(token)
         return html5.get(token[1:], token)
 
-    visible = inline_label_text(value)
+    visible = inline_label_text(value, references)
     # Retirar a decoração antes das entidades, para preservar sinais codificados.
     return has_glyph(ENTITY.sub(decode, visible.translate(DECORATION)))
 
@@ -162,11 +212,14 @@ def markdown_lines(text):
 
 def validate(text, verify_evidence=None, *, require_summary=False):
     lines = markdown_lines(text)
+    definitions = [reference_definition(line) for line in lines]
+    references = {definition[0] for definition in definitions if definition is not None}
     # A checklist é uma estrutura Markdown restrita, não um documento arbitrário.
     # HTML bruto pode transformar linhas da checklist em texto literal (por exemplo, pre).
     # Rejeitar estas construções antes de verificar qualquer referência.
     if any(re.match(r'^[ \t]*(?:`{3,}|~{3,})', line)
-           or RAW_HTML.search(line) or '-->' in line for line in lines):
+           or raw_html_outside_links(line, references, definition) or '-->' in line
+           for line, definition in zip(lines, definitions)):
         raise ValueError('Roadmap não admite blocos de código ou HTML bruto.')
     expected_phases = [f'F{i:02}' for i in range(14)]
     phases, criteria, evidence_shas = [], [], []
@@ -178,7 +231,7 @@ def validate(text, verify_evidence=None, *, require_summary=False):
             if match:
                 # O fecho ATX não acrescenta conteúdo ao título apresentado.
                 title = re.sub(r'(?:^|[ \t])#+[ \t]*\Z', '', match[2])
-                if not has_text(title):
+                if not has_text(title, references):
                     raise ValueError('Fase requer um título não vazio.')
                 phases.append(phase)
         match = CRITERION.fullmatch(line)
@@ -187,7 +240,7 @@ def validate(text, verify_evidence=None, *, require_summary=False):
                 raise ValueError('Critério mal formatado.')
             continue
         state, identifier, description = match.groups()
-        if not has_text(description):
+        if not has_text(description, references):
             raise ValueError('Critério requer uma descrição não vazia.')
         if identifier.split('.')[0] != phase:
             raise ValueError('Critério fora da sua fase.')
@@ -195,7 +248,7 @@ def validate(text, verify_evidence=None, *, require_summary=False):
         if state == 'x':
             evidence = EVIDENCE.search(description)
             if (evidence is None or len(markers) != 1
-                    or not has_text(description[:evidence.start()])):
+                    or not has_text(description[:evidence.start()], references)):
                 raise ValueError('Critério fechado requer uma referência de evidência final canónica.')
             evidence_shas.append(evidence[1])
         elif markers:
