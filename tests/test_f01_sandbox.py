@@ -172,6 +172,21 @@ class F01SandboxTests(unittest.TestCase):
         self.assertIn("F01_NET=BLOCKED", source)
         self.assertIn("outside_sentinel.read_text", source)
         self.assertIn("GetTokenInformation", source)
+        self.assertIn("TokenIntegrityLevel", source)
+        self.assertIn("TOKEN_IS_APPCONTAINER = 29", source)
+        self.assertIn("TOKEN_INTEGRITY_LEVEL = 25", source)
+        self.assertIn("SECURITY_MANDATORY_LOW_RID = 0x1000", source)
+        self.assertIn("NETWORK_BLOCKED_SOCKET_ERRORS = (10013, 10050, 10051)", source)
+        self.assertIn('"__BLOCKED_SOCKET_ERRORS__"', source)
+        self.assertIn('".join(str(code) for code in NETWORK_BLOCKED_SOCKET_ERRORS)', source)
+        self.assertIn("advapi.IsValidSid", source)
+        self.assertIn('python_network_status = "timeout"', source)
+        network_start = source.index("alternate_result = subprocess.run(")
+        network_end = source.index('mark("network")', network_start)
+        network_probe = source[network_start:network_end]
+        self.assertIn("F01_NET=BLOCKED", network_probe)
+        self.assertNotIn("subprocess.PIPE", network_probe)
+        self.assertIn("stdout=None, stderr=None", network_probe)
         memory_start = source.index("memory_probe = subprocess.run(")
         memory_end = source.index('mark("memory")', memory_start)
         memory_probe = source[memory_start:memory_end]
@@ -209,6 +224,7 @@ class F01SandboxTests(unittest.TestCase):
         valid = {
             "network_blocked": True,
             "appcontainer_isolated": True,
+            "low_integrity_enforced": True,
             "write_up_blocked": True,
             "filesystem_escape_read_blocked": True,
             "filesystem_escape_write_blocked": True,
@@ -246,6 +262,22 @@ class F01SandboxTests(unittest.TestCase):
             metrics_path = Path(temporary) / "result.json"
             metrics_path.write_text(json.dumps(valid), encoding="ascii")
             self.assertEqual(f01_sandbox._read_windows_metrics(metrics_path), valid)
+            (metrics_path.parent / "probe-diagnostics.txt").write_text(
+                "python_network=timeout;integrity_rid=8192;guard_write=allowed",
+                encoding="ascii",
+            )
+            metrics_path.write_text(
+                json.dumps({**valid, "low_integrity_enforced": False}),
+                encoding="ascii",
+            )
+            with self.assertRaisesRegex(
+                f01_sandbox.SandboxError,
+                "low_integrity_enforced.*diagnóstico: python_network=timeout;"
+                "integrity_rid=8192;guard_write=allowed",
+            ):
+                f01_sandbox._read_windows_metrics(metrics_path)
+            (metrics_path.parent / "probe-diagnostics.txt").unlink()
+            metrics_path.write_text(json.dumps(valid), encoding="ascii")
             metrics_path.write_text(
                 " " * (f01_sandbox.WINDOWS_METRICS_MAX_BYTES + 1), encoding="ascii",
             )
