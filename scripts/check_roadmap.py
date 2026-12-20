@@ -46,52 +46,107 @@ def has_glyph(value):
     return False
 
 
-def inline_label_text(value):
-    """Retém os rótulos das ligações inline, não os destinos."""
-    openings, endings = [], {}
-    for index, char in enumerate(value):
-        if char == '(':
-            openings.append(index)
-        elif char == ')' and openings:
-            endings[openings.pop()] = index
+SPACE = re.compile(r'[ \t]*')
 
+
+def escaped_at(value, index):
+    return (value[index] == '\\' and index + 1 < len(value)
+            and value[index + 1] in punctuation)
+
+
+def inline_link_end(value, opening):
+    """Lê destino e título separadamente; devolve o índice após o link."""
+    if value[opening:opening + 1] != '(':
+        return None
+    index = SPACE.match(value, opening + 1).end()
+    size = len(value)
+    if value[index:index + 1] == '<':
+        index += 1
+        while index < size and value[index] not in '<>':
+            index += 2 if escaped_at(value, index) else 1
+        if value[index:index + 1] != '>':
+            return None
+        index += 1
+    else:
+        depth = 0
+        while index < size:
+            char = value[index]
+            if escaped_at(value, index):
+                index += 2
+                continue
+            if char in ' \t':
+                if depth:
+                    return None
+                break
+            if char == '(':
+                depth += 1
+            elif char == ')':
+                if not depth:
+                    return index + 1
+                depth -= 1
+            index += 1
+
+    after_space = SPACE.match(value, index).end()
+    if value[after_space:after_space + 1] == ')':
+        return after_space + 1
+    if after_space == index or after_space >= size:
+        return None
+    opener = value[after_space]
+    if opener not in ('"', "'", '('):
+        return None
+    closer = ')' if opener == '(' else opener
+    index = after_space + 1
+    while index < size:
+        if escaped_at(value, index):
+            index += 2
+            continue
+        if value[index] == closer:
+            end = SPACE.match(value, index + 1).end()
+            return end + 1 if value[end:end + 1] == ')' else None
+        if opener == '(' and value[index] == '(':
+            return None
+        index += 1
+    return None
+
+
+def inline_label_text(value):
+    """Retém os rótulos inline; títulos e destinos não fornecem texto."""
     result, labels = [], []
     index = 0
     while index < len(value):
+        literal = LITERAL_INLINE.match(value, index)
+        if literal is not None:
+            code = literal['code']
+            # No código, entidades são literais; não as passar à descodificação.
+            result.append('x' if code is None or has_glyph(code) else '\u200b')
+            index = literal.end()
+            continue
         char = value[index]
         if char == '[':
             labels.append(len(result))
         elif char == ']' and labels:
             start = labels.pop()
-            end = endings.get(index + 1)
+            end = inline_link_end(value, index + 1)
             if end is not None:
-                # O destino URL, incluindo parênteses emparelhados, não é texto visível.
                 if start and result[start - 1] == '!':
-                    start -= 1
-                    del result[start:start + 2]
+                    del result[start - 1:start + 1]
                 else:
                     del result[start]
-                index = end + 1
+                index = end
                 continue
         result.append(char)
         index += 1
     return ''.join(result)
 
-
 def has_text(value):
     """Validação lexical restrita: código, links inline e marcas de ênfase."""
-    def literal(match):
-        code = match['code']
-        # Entidades dentro de código não são descodificadas pelo Markdown.
-        return 'x' if code is None or has_glyph(code) else '\u200b'
-
     def decode(match):
         token = match[0]
         if token.startswith('&#'):
             return unescape(token)
         return html5.get(token[1:], token)
 
-    visible = inline_label_text(LITERAL_INLINE.sub(literal, value))
+    visible = inline_label_text(value)
     # Retirar a decoração antes das entidades, para preservar sinais codificados.
     return has_glyph(ENTITY.sub(decode, visible.translate(DECORATION)))
 
