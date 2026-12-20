@@ -1,7 +1,9 @@
 """Regressões do runner F01.2 sem executar payloads fora da sandbox."""
 
 import json
+from pathlib import Path
 import subprocess
+import tempfile
 import unittest
 from unittest.mock import patch
 
@@ -185,6 +187,41 @@ class F01SandboxTests(unittest.TestCase):
             with self.subTest(invalid=invalid):
                 with self.assertRaises(f01_sandbox.SandboxError):
                     f01_sandbox._validate_windows_metrics(invalid)
+
+    def test_vhdx_cleanup_retries_only_transient_windows_locks(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            path = Path(temporary) / "workspace.vhdx"
+            path.write_bytes(b"synthetic")
+            original_unlink = Path.unlink
+            locked_once = True
+
+            def unlink_after_transient_lock(target, *, missing_ok=False):
+                nonlocal locked_once
+                if target == path and locked_once:
+                    locked_once = False
+                    error = PermissionError("synthetic sharing violation")
+                    error.winerror = 32
+                    raise error
+                return original_unlink(target, missing_ok=missing_ok)
+
+            with patch.object(Path, "unlink", new=unlink_after_transient_lock), \
+                 patch.object(f01_sandbox.time, "sleep") as sleep:
+                f01_sandbox._remove_vhdx(path)
+            self.assertFalse(path.exists())
+            sleep.assert_called_once_with(f01_sandbox.WINDOWS_VHDX_UNLOCK_RETRY_SECONDS)
+
+            path.write_bytes(b"synthetic")
+
+            def deny_unlink(target, *, missing_ok=False):
+                error = PermissionError("synthetic access denied")
+                error.winerror = 5
+                raise error
+
+            with patch.object(Path, "unlink", new=deny_unlink), \
+                 patch.object(f01_sandbox.time, "sleep") as sleep:
+                with self.assertRaisesRegex(f01_sandbox.SandboxError, "VHDX temporário"):
+                    f01_sandbox._remove_vhdx(path)
+            sleep.assert_not_called()
 
 
 if __name__ == "__main__":

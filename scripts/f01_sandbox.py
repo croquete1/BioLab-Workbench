@@ -24,6 +24,8 @@ TMPFS_LIMIT_BYTES = 32 * 1024 * 1024
 WINDOWS_VHD_LIMIT_BYTES = 128 * 1024 * 1024
 PROCESS_LIMIT = 32
 WALL_TIMEOUT_SECONDS = 20
+WINDOWS_VHDX_UNLOCK_RETRIES = 20
+WINDOWS_VHDX_UNLOCK_RETRY_SECONDS = 0.25
 MARKER = "F01_SYNTHETIC_METRICS="
 JOB_OBJECT_EXTENDED_LIMIT_INFORMATION = 9
 JOB_OBJECT_CPU_RATE_CONTROL_INFORMATION = 15
@@ -450,6 +452,18 @@ def _diskpart(commands: list[str], directory: Path) -> None:
             raise SandboxError(f"diskpart falhou ({result.returncode}): {result.stdout[-500:]} {result.stderr[-500:]}")
     finally:
         script_path.unlink(missing_ok=True)
+
+
+def _remove_vhdx(path: Path) -> None:
+    for attempt in range(WINDOWS_VHDX_UNLOCK_RETRIES):
+        try:
+            path.unlink(missing_ok=True)
+            return
+        except OSError as error:
+            transient_lock = getattr(error, "winerror", None) in {32, 33}
+            if not transient_lock or attempt + 1 == WINDOWS_VHDX_UNLOCK_RETRIES:
+                raise SandboxError("não foi possível remover o VHDX temporário") from error
+            time.sleep(WINDOWS_VHDX_UNLOCK_RETRY_SECONDS)
 
 
 def _windows_volume_space(path: Path) -> tuple[int, int]:
@@ -945,6 +959,7 @@ def run_windows() -> dict[str, object]:
                         _diskpart([f'select vdisk file="{vhd_path}"', "detach vdisk"], parent)
                         if volume_total and _windows_volume_space(root)[0] == volume_total:
                             raise SandboxError("o VHDX Windows permaneceu montado")
+                        _remove_vhdx(vhd_path)
             if cleanup_errors:
                 raise SandboxError(
                     "não foi possível fechar handles Windows: " + ", ".join(cleanup_errors)
