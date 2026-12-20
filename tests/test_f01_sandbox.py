@@ -1,5 +1,6 @@
 """Regressões do runner F01.2 sem executar payloads fora da sandbox."""
 
+import ctypes
 import inspect
 import json
 from pathlib import Path
@@ -171,6 +172,12 @@ class F01SandboxTests(unittest.TestCase):
         self.assertIn("F01_NET=BLOCKED", source)
         self.assertIn("outside_sentinel.read_text", source)
         self.assertIn("GetTokenInformation", source)
+        memory_start = source.index("memory_probe = subprocess.run(")
+        memory_end = source.index('mark("memory")', memory_start)
+        memory_probe = source[memory_start:memory_end]
+        self.assertIn("memory-result.txt", memory_probe)
+        self.assertNotIn("subprocess.PIPE", memory_probe)
+        self.assertIn("stdout=None, stderr=None", memory_probe)
         self.assertLess(
             source.index("import ctypes.wintypes as wintypes"),
             source.index("IsUserAnAdmin"),
@@ -293,10 +300,29 @@ class F01SandboxTests(unittest.TestCase):
     def test_vhdx_cleanup_removes_drive_letter_before_detach(self):
         with tempfile.TemporaryDirectory() as temporary:
             directory = Path(temporary)
-            root = Path("R:/sandbox")
+            volume_root = Path("R:/")
             vhd_path = directory / "workspace.vhdx"
             vhd_path.write_bytes(b"synthetic")
             calls = []
+            volume_label = "F01a1b2c3d4e5f67890"
+
+            kernel = Mock()
+
+            def read_volume_identity(
+                _path, label_buffer, _label_size, _serial, _component_length,
+                _flags, filesystem_buffer, _filesystem_size,
+            ):
+                label_buffer.value = volume_label
+                filesystem_buffer.value = "NTFS"
+                return 1
+
+            kernel.GetVolumeInformationW.side_effect = read_volume_identity
+            with patch.object(ctypes, "WinDLL", return_value=kernel, create=True):
+                self.assertEqual(
+                    f01_sandbox._windows_volume_identity(volume_root),
+                    (volume_label, "NTFS"),
+                )
+            kernel.GetVolumeInformationW.assert_called_once()
 
             def record_diskpart(commands, _directory):
                 calls.append(("diskpart", commands))
@@ -311,15 +337,19 @@ class F01SandboxTests(unittest.TestCase):
                      f01_sandbox, "_windows_volume_space",
                      return_value=(f01_sandbox.WINDOWS_VHD_LIMIT_BYTES, 900_000_000),
                  ), patch.object(
+                     f01_sandbox, "_windows_volume_identity",
+                     return_value=(volume_label, "NTFS"),
+                 ), patch.object(
                      f01_sandbox, "_windows_drive_letter_is_mapped", return_value=False,
                  ):
                 f01_sandbox._cleanup_windows_vhdx(
-                    root,
+                    volume_root,
                     "R",
                     vhd_path,
                     directory,
                     volume_mounted=True,
                     vhd_attached=True,
+                    expected_volume_label=volume_label,
                     expected_volume_total=f01_sandbox.WINDOWS_VHD_LIMIT_BYTES,
                 )
 
@@ -337,11 +367,31 @@ class F01SandboxTests(unittest.TestCase):
                  patch.object(
                      f01_sandbox, "_windows_volume_space",
                      return_value=(f01_sandbox.WINDOWS_VHD_LIMIT_BYTES + 1, 0),
+                 ), patch.object(
+                     f01_sandbox, "_windows_volume_identity",
+                     return_value=(volume_label, "NTFS"),
                  ):
                 with self.assertRaisesRegex(f01_sandbox.SandboxError, "volume inesperado"):
                     f01_sandbox._cleanup_windows_vhdx(
-                        root, "R", vhd_path, directory,
+                        volume_root, "R", vhd_path, directory,
                         volume_mounted=True, vhd_attached=True,
+                        expected_volume_label=volume_label,
+                        expected_volume_total=f01_sandbox.WINDOWS_VHD_LIMIT_BYTES,
+                    )
+            diskpart.assert_not_called()
+            self.assertFalse(vhd_path.exists())
+            vhd_path.write_bytes(b"synthetic")
+            with patch.object(f01_sandbox, "_diskpart") as diskpart, \
+                 patch.object(f01_sandbox, "_dismount_windows_vhdx"), \
+                 patch.object(
+                     f01_sandbox, "_windows_volume_identity",
+                     return_value=("F01different-volume", "NTFS"),
+                 ):
+                with self.assertRaisesRegex(f01_sandbox.SandboxError, "volume inesperado"):
+                    f01_sandbox._cleanup_windows_vhdx(
+                        volume_root, "R", vhd_path, directory,
+                        volume_mounted=True, vhd_attached=True,
+                        expected_volume_label=volume_label,
                         expected_volume_total=f01_sandbox.WINDOWS_VHD_LIMIT_BYTES,
                     )
             diskpart.assert_not_called()
@@ -490,6 +540,10 @@ class F01SandboxTests(unittest.TestCase):
         )
         run_windows_source = inspect.getsource(f01_sandbox.run_windows)
         self.assertIn('"assign letter={drive_letter}"', run_windows_source)
+        self.assertLess(
+            run_windows_source.index("_windows_volume_identity(volume_root)"),
+            run_windows_source.index("root.mkdir()"),
+        )
         self.assertLess(
             run_windows_source.index("volume_mounted = True"),
             run_windows_source.index("_prepare_windows_appcontainer_access"),

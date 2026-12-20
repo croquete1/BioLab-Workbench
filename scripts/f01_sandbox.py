@@ -212,24 +212,29 @@ finally:
 appcontainer_isolated = is_appcontainer.value == 1
 mark("admin")
 
+memory_result_path = root / "memory-result.txt"
 memory_probe = subprocess.run(
     [
         sys.executable, "-I", "-S", "-B", "-c",
+        "import os\n"
+        "from pathlib import Path\n"
+        "result_path = Path(os.environ['F01_SANDBOX_DIR']) / 'memory-result.txt'\n"
         "try:\n"
         "    bytearray(768 * 1024 * 1024)\n"
         "except MemoryError:\n"
-        "    print('F01_MEMORY_LIMIT=ENFORCED')\n"
+        "    result_path.write_text('F01_MEMORY_LIMIT=ENFORCED', encoding='ascii')\n"
         "else:\n"
         "    raise SystemExit(42)\n",
     ],
-    stdin=None, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-    close_fds=True,
-    encoding="ascii", errors="replace", timeout=10,
+    stdin=None, stdout=None, stderr=None, close_fds=True, timeout=10,
 )
 memory_limit_enforced = (
     memory_probe.returncode == 0
-    and memory_probe.stdout.strip() == "F01_MEMORY_LIMIT=ENFORCED"
+    and memory_result_path.is_file()
+    and memory_result_path.read_text(encoding="ascii").strip()
+    == "F01_MEMORY_LIMIT=ENFORCED"
 )
+memory_result_path.unlink(missing_ok=True)
 mark("memory")
 
 children = []
@@ -941,19 +946,28 @@ def _read_windows_probe_log(path: Path) -> str:
 
 
 def _cleanup_windows_vhdx(
-    root: Path,
+    volume_root: Path,
     drive_letter: str,
     vhd_path: Path,
     directory: Path,
     *,
     volume_mounted: bool,
     vhd_attached: bool,
+    expected_volume_label: str,
     expected_volume_total: int,
 ) -> None:
     errors: list[str] = []
     if volume_mounted:
         try:
-            volume_matches = _windows_volume_space(root)[0] == expected_volume_total
+            actual_label, file_system = _windows_volume_identity(volume_root)
+            volume_matches = (
+                actual_label == expected_volume_label
+                and file_system.upper() == "NTFS"
+                and (
+                    expected_volume_total == 0
+                    or _windows_volume_space(volume_root)[0] == expected_volume_total
+                )
+            )
             if not volume_matches:
                 errors.append("letra temporária aponta para volume inesperado")
             else:
@@ -977,6 +991,32 @@ def _cleanup_windows_vhdx(
             errors.append(str(error))
     if errors:
         raise SandboxError("limpeza do VHDX incompleta: " + "; ".join(errors))
+
+
+def _windows_volume_identity(path: Path) -> tuple[str, str]:
+    import ctypes
+    from ctypes import wintypes
+
+    kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+    get_volume_information = kernel.GetVolumeInformationW
+    get_volume_information.argtypes = [
+        wintypes.LPCWSTR, wintypes.LPWSTR, wintypes.DWORD,
+        ctypes.POINTER(wintypes.DWORD), ctypes.POINTER(wintypes.DWORD),
+        ctypes.POINTER(wintypes.DWORD), wintypes.LPWSTR, wintypes.DWORD,
+    ]
+    get_volume_information.restype = wintypes.BOOL
+    volume_label = ctypes.create_unicode_buffer(33)
+    file_system_name = ctypes.create_unicode_buffer(32)
+    serial_number = wintypes.DWORD()
+    maximum_component_length = wintypes.DWORD()
+    file_system_flags = wintypes.DWORD()
+    if not get_volume_information(
+        str(path), volume_label, len(volume_label), ctypes.byref(serial_number),
+        ctypes.byref(maximum_component_length), ctypes.byref(file_system_flags),
+        file_system_name, len(file_system_name),
+    ):
+        raise ctypes.WinError(ctypes.get_last_error())
+    return volume_label.value, file_system_name.value
 
 
 def _windows_volume_space(path: Path) -> tuple[int, int]:
@@ -1446,6 +1486,7 @@ def run_windows() -> dict[str, object]:
         volume_root = Path(f"{drive_letter}:\\")
         root = volume_root / "sandbox"
         vhd_path = parent / "workspace.vhdx"
+        label = f"F01{uuid.uuid4().hex[:16]}"
         job = 0
         kernel = None
         process = thread = 0
@@ -1459,7 +1500,6 @@ def run_windows() -> dict[str, object]:
             appcontainer_profile_created = True
             appcontainer_sid_text = _windows_sid_text(appcontainer_sid)
             phase = "create-vhdx"
-            label = f"F01{uuid.uuid4().hex[:8]}"
             _diskpart(
                 [
                     f'create vdisk file="{vhd_path}" maximum={WINDOWS_VHD_LIMIT_BYTES // (1024 * 1024)} type=expandable',
@@ -1476,6 +1516,10 @@ def run_windows() -> dict[str, object]:
                 parent,
             )
             volume_mounted = True
+            phase = "verify-vhdx-identity"
+            actual_label, file_system = _windows_volume_identity(volume_root)
+            if actual_label != label or file_system.upper() != "NTFS":
+                raise SandboxError("a letra atribuída não identifica o VHDX NTFS esperado")
             root.mkdir()
             phase = "verify-vhdx-capacity"
             volume_total, _ = _windows_volume_space(root)
@@ -1566,12 +1610,13 @@ def run_windows() -> dict[str, object]:
             finally:
                 try:
                     _cleanup_windows_vhdx(
-                        root,
+                        volume_root,
                         drive_letter,
                         vhd_path,
                         parent,
                         volume_mounted=volume_mounted,
                         vhd_attached=vhd_attached,
+                        expected_volume_label=label,
                         expected_volume_total=volume_total,
                     )
                 finally:
