@@ -26,8 +26,19 @@ ENTITY_START = re.compile(r'&(?:#|[A-Za-z][A-Za-z0-9]*;)')
 INVISIBLE_FIELD_CHARS = frozenset('\u115f\u1160\u2800\u3164\uffa0')
 
 
+# Contrato editorial: endereços web/e-mail ficam nas notas, mesmo sem []().
+# Não depende do algoritmo de autolinks de um renderizador em particular.
+ADDRESS = re.compile(
+    r'(?:\b(?:https?|ftp)://\S+|\bwww\.[\w.-]+|\bmailto:\S+'
+    r'|(?<![\w.+-])[\w.+-][\w.!#%&+/?=^-]*@[\w-]+(?:\.[\w-]+)+)',
+    re.IGNORECASE,
+)
+
+
 def require_plain_field(value, name):
     """Prosa canónica num único campo; não tenta interpretar Markdown."""
+    if ADDRESS.search(value):
+        raise ValueError(f'{name} contém um endereço; coloca-o nas notas fora da checklist.')
     has_word = False
     for index, char in enumerate(value):
         char_category = category(char)
