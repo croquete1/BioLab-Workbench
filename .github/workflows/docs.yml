@@ -38,7 +38,7 @@ jobs:
       - run: python scripts/check_upstreams.py
       - run: python -m scripts.run_ci_tests unit
       # Provas sintéticas apenas: imagem Ubuntu fixada por digest em Linux;
-      # runner Windows descartável, firewall por executável e Job Object.
+      # runner Windows descartável, AppContainer sem capacidade de rede e Job Object.
       - name: Obter imagem Linux fixada da prova F01.2
         if: runner.os == 'Linux'
         run: docker pull ubuntu@sha256:261d8cb462e9e7dba34577fd5e443220b1d9cc650157958bbab4523a5c5124e2

@@ -532,7 +532,7 @@ class F01SandboxTests(unittest.TestCase):
                 Path("V:/"), Path("V:/sandbox"), Path("C:/Python"),
                 "S-1-15-2-12345",
             )
-            f01_sandbox._set_windows_guard_integrity(
+            f01_sandbox._set_windows_guard_security(
                 Path("V:/sandbox/guard.txt"), "S-1-15-2-12345",
             )
 
@@ -578,12 +578,16 @@ class F01SandboxTests(unittest.TestCase):
         self.assertIn("$rootAcl = Get-Acl -LiteralPath $env:F01_SANDBOX_DIR", volume_script)
         self.assertIn("$pythonAcl = Get-Acl -LiteralPath $env:F01_PYTHON_DIR", volume_script)
         self.assertIn("/setintegritylevel medium", guard_script)
-        self.assertIn(
-            "FileSystemAccessRule]::new($sid,$rights,",
-            guard_script,
-        )
-        self.assertIn("AccessControlType]::Deny", guard_script)
-        self.assertIn("guard write-deny ACL verification failed", guard_script)
+        self.assertIn("SetAccessRuleProtection($true,$false)", guard_script)
+        self.assertIn("$acl.PurgeAccessRules($sid)", guard_script)
+        self.assertIn("$systemSid", guard_script)
+        self.assertIn("$administratorsSid", guard_script)
+        self.assertIn("FileSystemRights]::Read,", guard_script)
+        self.assertIn("FileSystemRights]::Modify,", guard_script)
+        self.assertIn("$packageWriteVerified", guard_script)
+        self.assertIn("GetAccessRules($true,$false", guard_script)
+        self.assertIn("$verifiedAcl.AreAccessRulesProtected", guard_script)
+        self.assertIn("guard AppContainer read-only ACL verification failed", guard_script)
         for right in (
             "WriteData", "AppendData", "WriteAttributes",
             "WriteExtendedAttributes", "Delete",
@@ -592,13 +596,55 @@ class F01SandboxTests(unittest.TestCase):
         self.assertIn("F01_GUARD_MEDIUM_SET", guard_script)
         self.assertIn("Get-Acl -LiteralPath $env:F01_GUARD_FILE", guard_script)
         label_sddl.assert_called_once_with(Path("V:/sandbox/guard.txt"))
+        if f01_sandbox.os.name == "nt":
+            appcontainer_sid = "S-1-15-2-12345"
+            with tempfile.TemporaryDirectory(prefix="biolab-f01-guard-acl-") as temporary:
+                guard_root = Path(temporary)
+                f01_sandbox._powershell(
+                    "$ErrorActionPreference='Stop'; "
+                    "& icacls.exe $env:F01_TEST_ROOT "
+                    "/grant '*S-1-15-2-12345:(OI)(CI)M' /Q | Out-Null; "
+                    "if ($LASTEXITCODE -ne 0) { throw 'grant failed' }",
+                    environment={"F01_TEST_ROOT": str(guard_root)},
+                )
+                guard = guard_root / "guard.txt"
+                guard.write_bytes(b"protected")
+                f01_sandbox._set_windows_guard_security(guard, appcontainer_sid)
+                acl_result = f01_sandbox._powershell(
+                    "$ErrorActionPreference='Stop'; "
+                    "$acl=Get-Acl -LiteralPath $env:F01_GUARD_FILE; "
+                    "$sid=New-Object System.Security.Principal.SecurityIdentifier($env:F01_APP_CONTAINER_SID); "
+                    "$rules=$acl.GetAccessRules($true,$false,[System.Security.Principal.SecurityIdentifier]); "
+                    "$write=[System.Security.AccessControl.FileSystemRights]::WriteData -bor "
+                    "[System.Security.AccessControl.FileSystemRights]::AppendData -bor "
+                    "[System.Security.AccessControl.FileSystemRights]::WriteAttributes -bor "
+                    "[System.Security.AccessControl.FileSystemRights]::WriteExtendedAttributes -bor "
+                    "[System.Security.AccessControl.FileSystemRights]::Delete; "
+                    "$package=@($rules | Where-Object { $_.IdentityReference.Value -eq $sid.Value }); "
+                    "$read=@($package | Where-Object { "
+                    "$_.AccessControlType -eq [System.Security.AccessControl.AccessControlType]::Allow -and "
+                    "(($_.FileSystemRights -band [System.Security.AccessControl.FileSystemRights]::Read) -eq "
+                    "[System.Security.AccessControl.FileSystemRights]::Read) }); "
+                    "$writeAllow=@($package | Where-Object { "
+                    "$_.AccessControlType -eq [System.Security.AccessControl.AccessControlType]::Allow -and "
+                    "($_.FileSystemRights -band $write) -ne 0 }); "
+                    "if (!$acl.AreAccessRulesProtected -or !$read -or $writeAllow) { "
+                    "throw 'effective guard ACL mismatch' }; "
+                    "Write-Output 'F01_GUARD_READ_ONLY_ACL_OK'",
+                    environment={
+                        "F01_GUARD_FILE": str(guard),
+                        "F01_APP_CONTAINER_SID": appcontainer_sid,
+                    },
+                )
+                self.assertEqual(acl_result, "F01_GUARD_READ_ONLY_ACL_OK")
+                self.assertEqual(guard.read_bytes(), b"protected")
         with patch.object(
             f01_sandbox, "_powershell", return_value="F01_GUARD_MEDIUM_SET",
         ), patch.object(
             f01_sandbox, "_windows_mandatory_label_sddl",
             return_value="S:PAI(ML;;NW;;;ME)",
         ):
-            f01_sandbox._set_windows_guard_integrity(
+            f01_sandbox._set_windows_guard_security(
                 Path("V:/sandbox/guard.txt"), "S-1-15-2-12345",
             )
         for call, expected_environment in zip(
@@ -642,7 +688,7 @@ class F01SandboxTests(unittest.TestCase):
                 "integridade média da guarda não foi confirmada.*"
                 r"SDDL observado: 'S:AI\(ML;;NW;;;ME\)\(ML;;NW;;;LW\)'",
             ):
-                f01_sandbox._set_windows_guard_integrity(
+                f01_sandbox._set_windows_guard_security(
                     Path("V:/sandbox/guard.txt"), "S-1-15-2-12345",
                 )
         run_windows_source = inspect.getsource(f01_sandbox.run_windows)
