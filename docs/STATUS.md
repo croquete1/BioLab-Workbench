@@ -1,5 +1,12 @@
 # Estado e continuidade
 
+## Correção técnica da PR #454 — resolução de ferramentas Windows (2026-12-20)
+
+- A revisão do diff anterior (`f885a0fadc9a30c182912ad7b64d8df3cd3481be`, base `ba0bc7b4f4c9e08488c734bb211bbbe9849ed561`) encontrou `diskpart.exe` e `icacls.exe` resolvidos pelo `PATH` durante operações administrativas no runner Windows. O código agora usa caminhos absolutos em `System32`; `diskpart` falha fechado sem `SYSTEMROOT` válido. Código: `067ca3fe3242e8449a5f67b00e9827638051f5a1`.
+- A regressão foi incorporada no teste existente, sem aumentar o total de IDs: o teste confirma caminhos absolutos, limpeza do script DiskPart temporário e falha segura sem `SYSTEMROOT`; as asserções ACL e a prova Windows usam o `icacls.exe` fixo do sistema.
+- Validação local focada: `python -m unittest tests.test_f01_sandbox tests.test_ci_runner -v` — 44/44 PASS; `py_compile` e `git diff --check` PASS. A execução integral local registou limitações deste checkout: ambiente Git injetado pelo host interfere em fixtures temporárias (o módulo roadmap passou 38/38 com `GIT_*` removido), e o fixture de release rejeita os metadados disponíveis. Três testes de symlink foram ignorados por privilégio ausente e o runner local classificou esses skips como não autorizados. O CI anterior da PR não cobre este patch; validar a nova HEAD Windows/Linux.
+- A PR #454 permanece aberta. Este lote não constitui revisão humana qualificada, não autoriza smoke tests upstream e não fecha F01.2/F01; aguardam revisão humana qualificada do SHA final e aprovação separada de âmbito, comandos e recursos por sistema operativo.
+
 ## Atualização F01.2 — códigos Win32 nativos (2026-12-20)
 
 - O CI [50618752010](https://github.com/croquete1/BioLab-Workbench/actions/runs/50618752010), SHA `084d2c19f281cfbe303c45c5851bb427b8b77eff`, mostrou que `PermissionError` do Python não expunha `winerror` dentro do AppContainer. A correção usa `CreateFileW` para exigir o erro Win32 5 e testa handles sem modificar os ficheiros; o sentinel exterior já existe dentro da área de teste.

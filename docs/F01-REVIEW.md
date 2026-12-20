@@ -162,3 +162,13 @@ Marcar cada linha no PR desta revisão, sem alterar as recomendações no texto:
 Registo: as quatro decisões foram aprovadas pelo proprietário em regime F01 assistido a 2026-12-10, marcadas no [#111](https://github.com/croquete1/BioLab-Workbench/pull/111) (merge `12c4bf35a789c68e9515c8802929785991b009a2`).
 
 Nenhum critério da checklist muda com esta revisão; a contagem mantém-se em 3/47.
+
+## Revisão técnica da PR #454 — caminhos de executáveis administrativos Windows (2026-12-20)
+
+**Âmbito revisto:** diff da PR #454 contra a base `ba0bc7b4f4c9e08488c734bb211bbbe9849ed561`, no HEAD anterior `f885a0fadc9a30c182912ad7b64d8df3cd3481be`, e resolução no commit `067ca3fe3242e8449a5f67b00e9827638051f5a1`. Ficheiros de implementação/teste: `scripts/f01_sandbox.py`, `tests/test_f01_sandbox.py` e `scripts/ci_python_baseline.py`.
+
+**Finding e resolução:** `_diskpart` iniciava `diskpart.exe` pelo nome e os scripts PowerShell resolviam `icacls.exe` pelo `PATH`. Ambos são usados enquanto a prova prepara e aplica ACLs ao VHDX no runner Windows. Um executável diferente no caminho de pesquisa poderia substituir a ferramenta do sistema durante uma operação administrativa. O código usa agora `SYSTEMROOT\System32\diskpart.exe` e `SYSTEMROOT\System32\icacls.exe`, ambos com caminho absoluto; `_diskpart` rejeita `SYSTEMROOT` ausente ou relativo. O teste Windows administrativo existente foi alargado para confirmar caminho, falha segura e eliminação do script temporário; as asserções da ACL confirmam o caminho do `icacls`. O ID foi renomeado e reconciliado na baseline, sem aumento do total de testes.
+
+**Validação local:** 13 testes do harness e 31 do runner passaram (44/44); `py_compile` e `git diff --check` passaram. O teste efetivo do AppContainer/VHDX não foi executado localmente; depende do runner Windows descartável. A suite integral local encontrou limitações do checkout/ambiente documentadas em `STATUS.md`; os jobs de CI da PR anterior não validam o novo commit.
+
+**Revisão:** revisão técnica por agente — não independente. A tentativa de iniciar o Codex Security diff scan validou o alvo, mas falhou na inicialização com “Review changes requires a non-bare Git worktree with a resolvable HEAD”; não existe relatório de scan nem se alega ausência de outros findings. O proprietário respondeu “Peço alterações” ao pedido de revisão da PR, sem fornecer findings nem confirmar revisão humana do SHA atualizado. A revisão humana qualificada do novo HEAD e a aprovação separada do âmbito continuam pendentes. Não executar upstreams e não fechar critérios.
