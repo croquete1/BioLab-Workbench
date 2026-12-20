@@ -945,10 +945,12 @@ def run_windows() -> dict[str, object]:
                     f'create vdisk file="{vhd_path}" maximum={WINDOWS_VHD_LIMIT_BYTES // (1024 * 1024)} type=expandable',
                 ], parent,
             )
-            _diskpart([f'select vdisk file="{vhd_path}"', "attach vdisk"], parent)
             vhd_attached = True
             _diskpart(
-                ["create partition primary", f"format fs=ntfs quick label={label}"],
+                [
+                    f'select vdisk file="{vhd_path}"', "attach vdisk",
+                    "create partition primary", f"format fs=ntfs quick label={label}",
+                ],
                 parent,
             )
             _diskpart(
