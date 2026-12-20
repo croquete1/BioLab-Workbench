@@ -144,6 +144,32 @@ class RoadmapTests(unittest.TestCase):
             validate(text, seen.append)
         self.assertEqual(seen, [])
 
+    def test_encoded_or_invisible_text_is_rejected_before_consulting_git(self):
+        reference = ('Evidência: https://github.com/croquete1/BioLab-Workbench/commit/'
+                     + 'a' * 40)
+        for invisible in ('&nbsp;', '&#x200B;', '&#8203;', '&ZeroWidthSpace;',
+                          '\u034f', '\ufe0f', '\U000e0100', '\u2800',
+                          '\u115f', ' &nbsp;\u034f ', '&#xFE0F;'):
+            for original, prefix, suffix, message in (
+                ('F01 — Fase', 'F01 — ', '', 'título'),
+                ('[ ] F01.1 Critério', '[ ] F01.1 ', '', 'descrição'),
+                ('[ ] F01.1 Critério', '[x] F01.1 ', ' ' + reference, 'referência'),
+            ):
+                with self.subTest(invisible=repr(invisible), field=message):
+                    seen = []
+                    with self.assertRaisesRegex(ValueError, message):
+                        validate(self.text.replace(original, prefix + invisible + suffix),
+                                 seen.append)
+                    self.assertEqual(seen, [])
+
+    def test_entity_normalization_preserves_visible_text(self):
+        for visible in ('&amp;nbsp;', '&nbsp', '&naoexiste;', '&#65;',
+                        '&#35;', '&nbsp; Guia', 'A\u034f', 'C#'):
+            with self.subTest(visible=visible):
+                text = self.text.replace('F01 — Fase', 'F01 — ' + visible + ' ###')
+                text = text.replace('F01.1 Critério', 'F01.1 ' + visible)
+                self.assertEqual(validate(text), (0, 47))
+
     def test_duplicate_rejected(self):
         with self.assertRaises(ValueError):
             validate(self.text.replace('F00.2 Critério', 'F00.1 Critério'))
