@@ -2,8 +2,8 @@
 
 Verifica apenas ficheiros versionados (`git ls-files`) e títulos Markdown;
 ligações externas não são consultadas (sem rede). Cobre só o subconjunto
-suportado: ligações inline `[texto](destino)` sem espaços nem parênteses no
-destino, e âncoras de títulos ATX (`#`) com até três espaços iniciais e um
+suportado: ligações inline numa linha (parênteses equilibrados, espaços entre ângulos
+e título opcional), e âncoras de títulos ATX (`#`) com até três espaços iniciais e um
 slug aproximado ao do GitHub. Os sufixos são únicos no documento inteiro.
 Não cobre ligações por referência, autolinks, HTML nem títulos Setext. Não é
 um renderizador Markdown: reconhece cercas de código por marcador e
@@ -13,12 +13,13 @@ from pathlib import Path
 import posixpath
 import re
 import subprocess
+from string import punctuation
 import tempfile
 import unittest
 from urllib.parse import unquote
 
 ROOT = Path(__file__).resolve().parents[1]
-LINK = re.compile(r'\]\(([^)\s]+)\)')
+SPACE = re.compile(r'[ \t]*')
 HEADING = re.compile(r' {0,3}(#{1,6})[ \t]+(.+?)[ \t]*#*[ \t]*$')
 OPEN_FENCE = re.compile(r' {0,3}(`{3,}|~{3,})(.*)$')
 SCHEME = re.compile(r'[A-Za-z][A-Za-z0-9+.-]*:')
@@ -110,6 +111,65 @@ def inline_code_spans(line):
             index = close + 1
 
 
+def inline_destination(line, opening):
+    """Lê destino inline e devolve o ponto onde a ligação acaba."""
+    if line[opening:opening + 1] != '(':
+        return None
+    size = len(line)
+    pos = SPACE.match(line, opening + 1).end()
+    angle = line[pos:pos + 1] == '<'
+    if angle:
+        pos += 1
+    chars, depth = [], 0
+    while pos < size:
+        char = line[pos]
+        if char == '\\' and pos + 1 < size and line[pos + 1] in punctuation:
+            chars.append(line[pos + 1])
+            pos += 2
+            continue
+        if angle:
+            if char == '<':
+                return None
+            if char == '>':
+                pos += 1
+                break
+        else:
+            if char.isspace():
+                if depth:
+                    return None
+                break
+            if char == '(':
+                depth += 1
+            elif char == ')':
+                if not depth:
+                    return ''.join(chars), pos + 1
+                depth -= 1
+        chars.append(char)
+        pos += 1
+    else:
+        return None
+
+    after = SPACE.match(line, pos).end()
+    if line[after:after + 1] == ')':
+        return ''.join(chars), after + 1
+    if after == pos or after >= size or line[after] not in ('"', "'", '('):
+        return None
+    opener = line[after]
+    closer = ')' if opener == '(' else opener
+    pos = after + 1
+    while pos < size:
+        if line[pos] == '\\' and pos + 1 < size and line[pos + 1] in punctuation:
+            pos += 2
+            continue
+        if line[pos] == closer:
+            end = SPACE.match(line, pos + 1).end()
+            return (''.join(chars), end + 1) if line[end:end + 1] == ')' else None
+        if opener == '(' and line[pos] == '(':
+            return None
+        pos += 1
+    return None
+
+
 def inline_link_targets(line):
     """Reconhece o destino só quando existe um rótulo fora de código."""
     spans = iter(inline_code_spans(line))
@@ -134,13 +194,14 @@ def inline_link_targets(line):
             labels.append((True, image_marker == index - 1 and index > 0))
         elif char == ']' and labels:
             active, image = labels.pop()
-            link = LINK.match(line, index) if active else None
-            if link:
-                yield link.group(1)
+            link = inline_destination(line, index + 1) if active else None
+            if link is not None:
+                target, end = link
+                yield target
                 # Um link não pode envolver outro link; imagens podem ficar dentro.
                 if not image:
                     labels = [(outer_image, outer_image) for _, outer_image in labels]
-                index = link.end()
+                index = end
                 continue
         index += 1
 
@@ -313,6 +374,22 @@ class DocumentationLinkTests(unittest.TestCase):
             'em-falta-1.md', 'em-falta-2.md', 'em-falta-3.md',
             'em-falta-4.png', 'em-falta-5.md',
         ])
+
+    def test_inline_destinations_preserve_spaces_parentheses_and_titles(self):
+        text = '\n'.join((
+            '# Título',
+            '[ângulo](<Guia Rápido.md?plain=1#t%C3%ADtulo> "Título (de leitura)")',
+            '[parênteses](Guia(a(b)).md#título)',
+            r'[escape](Guia\(A\).md)',
+            '[em falta](<Guia que falta.md> "texto )")',
+            '[com âncora em falta](Guia(a(b)).md#outra)',
+            '[malformado](Guia(a(b).md)',
+            '[vazio](<> "rótulo")',
+            '[externo](https://example.com/a(b) "Título")',
+        ))
+        tracked = {'docs/exemplo.md', 'docs/Guia Rápido.md', 'docs/Guia(a(b)).md',
+                   'docs/Guia(A).md'}
+        self.assertEqual(self.check(text, tracked), ['Guia que falta.md', 'Guia(a(b)).md#outra'])
 
     def test_examples_inside_inline_code_are_not_links(self):
         text = (
