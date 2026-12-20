@@ -1,6 +1,6 @@
 # Estado e continuidade
 
-## Estado consolidado da F01 na main `b05a17379697edbd3bcad3e4d6ac170156ae77f1`
+## Estado consolidado da F01 na main `8f84b2e090eacd6c0e0ea7cb66919e1c4d1d82a2`
 
 Após as integrações #454, #457, #462 e #471, a F01 continua aberta: **3/47 critérios e 1/14 fases**.
 
@@ -20,7 +20,7 @@ No Windows, a árvore extraída é verificada antes da cópia; a cópia no VHDX 
 
 ## Validação local da candidata F01.2
 
-No Windows local, `py_compile`, `check_roadmap.py`, `check_upstreams.py`, os testes focados do runner (17/17), sandbox (17/17), runner CI (31/31), proteção CI (9/9), links de documentação (16/16) e release source (29/29) passaram. A suite integral `python -m scripts.run_ci_tests unit` passou: 817/817 registados, zero falhas, zero skips não autorizados e 10 skips previstos para provas exclusivas de POSIX. A execução revelou que duas consultas Git do teste de release herdavam `GIT_CONFIG_*` do ambiente; ambas passaram para o helper que limpa a configuração herdada. Os três casos de symlink deixaram de depender de privilégio local e executam sem skip; a prova real de junction Windows permanece. O CI Windows/Linux no SHA candidato continua necessário para validar o harness AppContainer/VHDX e o workflow. Não houve execução RDKit.
+No Windows local, `py_compile`, `check_roadmap.py`, `check_upstreams.py`, os testes focados do runner (17/17), sandbox (17/17), runner CI (31/31), proteção CI (9/9), links de documentação (16/16) e release source (29/29) passaram. A suite integral `python -m scripts.run_ci_tests unit` passou no estado de trabalho atual: 817/817 registados, zero falhas, zero skips não autorizados e 10 skips previstos para provas exclusivas de POSIX. A execução revelou que duas consultas Git do teste de release herdavam `GIT_CONFIG_*` do ambiente; ambas passaram para o helper que limpa a configuração herdada. Os três casos de symlink deixaram de depender de privilégio local e executam sem skip; a prova real de junction Windows permanece. O run GitHub [50683878078](https://github.com/croquete1/BioLab-Workbench/actions/runs/50683878078), no SHA `9c000cc9359f8e4b250672bf0db939fa1af38c94`, validou o workflow e passou 5/8 jobs requeridos; os três jobs Windows falharam apenas nos testes simulados de symlink, cuja comparação de caminhos não normalizava o resultado de `resolve()`. O helper agora compara caminhos resolvidos, e os 16 testes de links e a suite local completa passaram após a correção. A nova execução de CI neste estado está pendente. O job upstream foi ignorado como previsto. Não houve execução RDKit.
 
 ## Atualização F01.1 — proveniência documental dos recursos OpenMM (2026-12-20)
 

@@ -80,6 +80,10 @@ class F01ArtifactSmokeTests(unittest.TestCase):
             "7cfd04e1a7460bd74e83f9cce2f2e3f50512f2975a4c76c9c706abc2c6830871",
         )
         self.assertTrue(f01_artifact_smoke.LINUX_IMAGE_DIGEST.startswith("sha256:"))
+        self.assertEqual(
+            f01_artifact_smoke.LINUX_IMAGE,
+            "python@" + f01_artifact_smoke.LINUX_IMAGE_DIGEST,
+        )
 
     def test_synthetic_wheel_verifies_and_extracts_once(self):
         content = _wheel_bytes()

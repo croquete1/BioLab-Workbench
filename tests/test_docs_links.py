@@ -306,9 +306,11 @@ class ContainedReadTests(unittest.TestCase):
 
     def assert_symlink_refused(self, relative, symlink_path):
         original_is_symlink = Path.is_symlink
+        resolved_symlink_path = symlink_path.resolve()
 
         def is_symlink(path):
-            return path == symlink_path or original_is_symlink(path)
+            return (path.resolve() == resolved_symlink_path
+                    or original_is_symlink(path))
 
         with patch.object(Path, 'is_symlink', is_symlink):
             self.assertIsNone(contained_text(self.root, relative))
