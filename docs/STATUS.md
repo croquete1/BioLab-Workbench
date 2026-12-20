@@ -1,18 +1,18 @@
 # Estado e continuidade
 
-## Estado consolidado da F01 na main `37baeaf7f3d74b83034458172ff6816dff22513d`
+## Estado consolidado da F01 na main `aa416381e2f68af6f0083dc75d98627747f1c154`
 
-Após as integrações #454, #457, #462 e #471, a F01 continua aberta: **3/47 critérios e 1/14 fases**.
+Após as integrações #454, #457, #462, #471 e #476, a F01 continua aberta: **3/47 critérios e 1/14 fases**.
 
 - **F01.1 — aberta:** inventários e análises estáticas estão integrados. Faltam direitos verificáveis para os recursos científicos OpenMM, delimitação de licenças/avisos por componente e fecho de dependências/proveniência e findings RDKit/Mol*. Componentes sem prova ficam excluídos da seleção de integração.
-- **F01.2 — aberta:** o harness sintético foi revisto pelo proprietário como revisor humano qualificado no SHA `7306c5be5cf4f3a7dc98f03c805fe6c80311b127`, integrado em #454 e validado por CI pré/pós-merge 8/8. Falta a aprovação humana separada do âmbito, comandos e recursos permitidos em cada SO; nenhum upstream foi instalado, importado ou executado.
+- **F01.2 — aberta:** o harness sintético foi revisto pelo proprietário como revisor humano qualificado no SHA `7306c5be5cf4f3a7dc98f03c805fe6c80311b127`, integrado em #454 e validado por CI pré/pós-merge 8/8. A candidata de runner RDKit da #476 também recebeu revisão humana qualificada no HEAD exato `09564581b774342aa65899ffd560ecfa985ef44c`; foi integrada em `8de6f6e1b20f539362e1b9e4cfdade4864827fbc`. Falta a aprovação humana separada do âmbito, comandos e recursos permitidos em cada SO; nenhum upstream foi instalado, importado ou executado.
 - **F01.3 — aberta:** o proprietário aprovou a opção B (núcleo mínimo) em #111; #457 provou seis casos do contrato de mensagens v1 por processo sintético, com CI pré/pós-merge 8/8. Isto não prova compatibilidade de upstream. O ADR mantém a aceitação F01.3 sujeita às provas F01.1/F01.2 e aos gates de integração aplicáveis.
 
 **Próximo passo:** primeiro resolver as lacunas documentais de F01.1 ou excluir os artefactos sem direitos; depois apresentar a matriz concreta de smoke tests por SO para aprovação explícita e executar só o âmbito aprovado. Não contar provas sintéticas como smoke tests científicos.
 
 ## Candidata F01.2 no PR #476 — runner RDKit bloqueado por defeito (2026-12-20)
 
-A branch `codex/f01-closeout-reconciliation-20261220`, ainda fora da main, prepara o runner para futura avaliação sem instalar pacotes. Fixa as wheels Linux/Windows por URL, nome e SHA-256; valida `RECORD`, metadados, paths ZIP, tipos de ficheiro e limites; extrai sem executar instaladores; e executa apenas a operação sintética `CCO` quando todos os gates estiverem satisfeitos.
+PR #476 foi integrada por squash em `8de6f6e1b20f539362e1b9e4cfdade4864827fbc`, a partir do HEAD revisto `09564581b774342aa65899ffd560ecfa985ef44c`. CI pré-merge [50691377408](https://github.com/croquete1/BioLab-Workbench/actions/runs/50691377408) e pós-merge [50692400710](https://github.com/croquete1/BioLab-Workbench/actions/runs/50692400710) passaram os 8 jobs obrigatórios; o job upstream foi ignorado pelo gate em ambos. O runner prepara uma futura avaliação sem instalar pacotes. Fixa as wheels Linux/Windows por URL, nome e SHA-256; valida `RECORD`, metadados, paths ZIP, tipos de ficheiro e limites; extrai sem executar instaladores; e executa apenas a operação sintética `CCO` quando todos os gates estiverem satisfeitos.
 
 A proveniência da distribuição PyPI continua **não verificada**: a [página oficial RDKit 2026.9.3](https://pypi.org/project/rdkit/2026.9.3/) não apresenta atestação para os ficheiros. `RDKIT_PROVENANCE_GATE` fica fechado e o runner falha antes de consultar o GitHub ou descarregar a wheel. O modo `--plan` mostra dois âmbitos e templates distintos, um por SO. A futura execução exige dispatch pelo proprietário na main, workflow/job e runner GitHub-hosted esperados, SHA integral e comentário de aprovação exato do SO. Windows usa o rótulo `windows-2025` e regista `ImageOS`/`ImageVersion`; Linux usa `ubuntu-24.04` e a imagem Docker Python fixada por digest. Os comentários por SO vinculam artefacto, operação e limites a um hash do âmbito.
 

@@ -2,15 +2,17 @@
 
 ## Reconciliação do estado atual — 2026-12-20
 
-Esta página contém revisões históricas; os parágrafos seguintes resumem o estado após as integrações #454, #457, #462 e #471. Não repetir nem tratar como atuais recomendações preliminares que tenham sido substituídas por uma decisão posterior com SHA registado.
+Esta página contém revisões históricas; os parágrafos seguintes resumem o estado após as integrações #454, #457, #462, #471 e #476. Não repetir nem tratar como atuais recomendações preliminares que tenham sido substituídas por uma decisão posterior com SHA registado.
 
-| Critério | Estado verificado na main `37baeaf7f3d74b83034458172ff6816dff22513d` | Bloqueio que resta |
+| Critério | Estado verificado na main `aa416381e2f68af6f0083dc75d98627747f1c154` | Bloqueio que resta |
 |---|---|---|
 | F01.1 | Dossier de versões/SHAs, distribuições, manifestos e avisos parciais em [UPSTREAMS.md](UPSTREAMS.md) e [F01-DISTRIBUTIONS.md](F01-DISTRIBUTIONS.md) | Direitos de recursos OpenMM, âmbito de licenças/avisos e dependências transitivas RDKit/Mol* ainda não demonstrados; candidatos sem prova não podem ser selecionados para integração |
-| F01.2 | Harness sintético integrado por #454; o proprietário confirmou revisão humana qualificada do SHA `7306c5be5cf4f3a7dc98f03c805fe6c80311b127`; CI 8/8 | A prova não executou upstreams. Falta aprovação separada do proprietário para o âmbito, comandos e recursos exatos por SO, após fixação de inputs e exclusão de recursos sem direitos |
+| F01.2 | Harness sintético integrado por #454; revisão humana qualificada no SHA `7306c5be5cf4f3a7dc98f03c805fe6c80311b127`. Runner RDKit da #476 revisto no HEAD `09564581b774342aa65899ffd560ecfa985ef44c`, integrado no merge `8de6f6e1b20f539362e1b9e4cfdade4864827fbc`; CI pré/pós-merge 8/8 | A prova não executou upstreams. Falta aprovação separada do proprietário para o âmbito, comandos e recursos exatos por SO, após fixação de inputs e exclusão de recursos sem direitos |
 | F01.3 | Opção B aprovada no regime F01 assistido (#111); contrato v1 exercitado por processo sintético na #457, CI pré/pós-merge 8/8 | O ADR mantém a aceitação da F01.3 dependente da evidência F01.1/F01.2 e dos gates de integração aplicáveis; o teste de fixture não prova compatibilidade científica nem isolamento F02.3 |
 
-F01 continua aberta e o roadmap mantém 3/47 critérios, 1/14 fases. A revisão deste agente é técnica e não independente. A aprovação documental do proprietário não é parecer jurídico nem autoriza instalação, importação, execução ou redistribuição.
+F01 continua aberta e o roadmap mantém 3/47 critérios, 1/14 fases. A revisão deste agente das escolhas e documentação é técnica, não independente. O proprietário confirmou revisão humana qualificada do diff da #476 no HEAD exato indicado acima. A aprovação documental não é parecer jurídico nem autoriza instalação, importação, execução ou redistribuição.
+
+A main avançou depois por #470, que atualiza a distinção entre os checks protegidos e a aceitação 8/8; essa PR alterou `docs/ENGINEERING.md` e `docs/VALIDATION.md`, sem alterar a evidência F01. O snapshot acima usa a main corrente `aa416381e2f68af6f0083dc75d98627747f1c154`.
 
 ## Revisão técnica da candidata F01.2 no PR #476 — runner RDKit (2026-12-20)
 
