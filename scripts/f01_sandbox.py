@@ -249,13 +249,20 @@ try:
             kernel.LocalFree(security_descriptor)
 except (OSError, ValueError):
     guard_label_status = "query-error"
-write_up_blocked = False
-write_up_error = ""
+guard_write_blocked = False
+guard_write_error = ""
 try:
-    guard.write_text("unexpected", encoding="ascii")
+    with guard.open("r+b") as stream:
+        stream.seek(0)
+        stream.write(b"X")
+        stream.flush()
 except OSError as error:
-    write_up_blocked = True
-    write_up_error = f"{type(error).__name__}-{getattr(error, 'winerror', error.errno)}"
+    guard_write_error = f"{type(error).__name__}-{getattr(error, 'winerror', error.errno)}"
+try:
+    guard_content_preserved = guard.read_bytes() == b"protected"
+except OSError:
+    guard_content_preserved = False
+guard_write_blocked = bool(guard_write_error) and guard_content_preserved
 outside_sentinel = parent / "outside-sentinel.txt"
 filesystem_escape_read_blocked = False
 try:
@@ -337,14 +344,14 @@ try:
 finally:
     kernel.CloseHandle(token)
 appcontainer_isolated = is_appcontainer.value == 1
-low_integrity_enforced = (
+low_integrity_token_configured = (
     integrity_level_rid == SECURITY_MANDATORY_LOW_RID
     and (
         integrity_level_attributes
         & (SE_GROUP_INTEGRITY | SE_GROUP_INTEGRITY_ENABLED)
     ) == (SE_GROUP_INTEGRITY | SE_GROUP_INTEGRITY_ENABLED)
 )
-no_write_up_enforced = bool(
+no_write_up_policy_configured = bool(
     mandatory_policy.value & TOKEN_MANDATORY_POLICY_NO_WRITE_UP
 )
 def write_probe_diagnostic():
@@ -353,8 +360,12 @@ def write_probe_diagnostic():
         f"resource_result_error={resource_result_error};integrity_rid={integrity_level_rid};"
         f"integrity_attributes=0x{integrity_level_attributes:08X};"
         f"mandatory_policy=0x{mandatory_policy.value:08X};"
+        f"low_integrity_token={'configured' if low_integrity_token_configured else 'unexpected'};"
+        f"no_write_up_policy={'configured' if no_write_up_policy_configured else 'unexpected'};"
         f"guard_label={guard_label_status};guard_write="
-        f"{'blocked' if write_up_blocked else 'allowed'};guard_error={write_up_error}"
+        f"{'blocked' if guard_write_blocked else 'allowed'};"
+        f"guard_content={'preserved' if guard_content_preserved else 'changed-or-unreadable'};"
+        f"guard_error={guard_write_error}"
     )
     (root / "probe-diagnostics.txt").write_text(
         diagnostic[:2048], encoding="ascii",
@@ -460,9 +471,9 @@ mark("accounting")
 result = {
     "network_blocked": network_blocked,
     "appcontainer_isolated": appcontainer_isolated,
-    "low_integrity_enforced": low_integrity_enforced,
-    "no_write_up_enforced": no_write_up_enforced,
-    "write_up_blocked": write_up_blocked,
+    "low_integrity_token_configured": low_integrity_token_configured,
+    "no_write_up_policy_configured": no_write_up_policy_configured,
+    "guard_write_blocked": guard_write_blocked,
     "filesystem_escape_read_blocked": filesystem_escape_read_blocked,
     "filesystem_escape_write_blocked": filesystem_escape_write_blocked,
     "admin_privileges_dropped": admin_privileges_dropped,
@@ -478,8 +489,8 @@ result = {
 (root / "result.json").write_text(json.dumps(result, sort_keys=True), encoding="ascii")
 mark("metrics")
 if any(result[name] is not True for name in (
-    "network_blocked", "write_up_blocked", "low_integrity_enforced",
-    "no_write_up_enforced", "admin_privileges_dropped",
+    "network_blocked", "guard_write_blocked", "low_integrity_token_configured",
+    "no_write_up_policy_configured", "admin_privileges_dropped",
     "memory_limit_enforced", "process_limit_enforced",
 )):
     raise SystemExit(43)
@@ -625,8 +636,8 @@ def _pids_limit_events(output: str) -> int:
 
 def _validate_windows_metrics(value: object) -> dict[str, object]:
     required = {
-        "network_blocked", "appcontainer_isolated", "write_up_blocked",
-        "low_integrity_enforced", "no_write_up_enforced",
+        "network_blocked", "appcontainer_isolated", "guard_write_blocked",
+        "low_integrity_token_configured", "no_write_up_policy_configured",
         "filesystem_escape_read_blocked", "filesystem_escape_write_blocked",
         "admin_privileges_dropped",
         "memory_limit_enforced", "process_limit_enforced",
@@ -636,8 +647,8 @@ def _validate_windows_metrics(value: object) -> dict[str, object]:
     if not isinstance(value, dict) or set(value) != required:
         raise SandboxError("esquema de métricas Windows inválido")
     boundary_fields = (
-        "network_blocked", "appcontainer_isolated", "write_up_blocked",
-        "low_integrity_enforced", "no_write_up_enforced",
+        "network_blocked", "appcontainer_isolated", "guard_write_blocked",
+        "low_integrity_token_configured", "no_write_up_policy_configured",
         "filesystem_escape_read_blocked", "filesystem_escape_write_blocked",
         "admin_privileges_dropped",
         "memory_limit_enforced", "process_limit_enforced",
@@ -1123,16 +1134,36 @@ def _windows_mandatory_label_sddl(path: Path) -> str:
         kernel.LocalFree(security_descriptor)
 
 
-def _set_windows_guard_integrity(guard: Path) -> None:
+def _set_windows_guard_integrity(guard: Path, appcontainer_sid: str) -> None:
     script = (
         "$ErrorActionPreference='Stop'; "
+        "$sid=New-Object System.Security.Principal.SecurityIdentifier($env:F01_APP_CONTAINER_SID); "
+        "$rights=[System.Security.AccessControl.FileSystemRights]::WriteData -bor "
+        "[System.Security.AccessControl.FileSystemRights]::AppendData -bor "
+        "[System.Security.AccessControl.FileSystemRights]::WriteAttributes -bor "
+        "[System.Security.AccessControl.FileSystemRights]::WriteExtendedAttributes -bor "
+        "[System.Security.AccessControl.FileSystemRights]::Delete; "
+        "$acl=Get-Acl -LiteralPath $env:F01_GUARD_FILE; "
+        "$rule=[System.Security.AccessControl.FileSystemAccessRule]::new($sid,$rights,"
+        "[System.Security.AccessControl.AccessControlType]::Deny); "
+        "[void]$acl.AddAccessRule($rule); "
+        "Set-Acl -LiteralPath $env:F01_GUARD_FILE -AclObject $acl; "
+        "$verifiedAcl=Get-Acl -LiteralPath $env:F01_GUARD_FILE; "
+        "$verifiedDeny=@($verifiedAcl.Access | Where-Object { "
+        "$_.IdentityReference.Value -eq $sid.Value -and "
+        "$_.AccessControlType -eq [System.Security.AccessControl.AccessControlType]::Deny -and "
+        "(($_.FileSystemRights -band $rights) -eq $rights) }); "
+        "if (!$verifiedDeny) { throw 'guard write-deny ACL verification failed' }; "
         "& icacls.exe $env:F01_GUARD_FILE /setintegritylevel medium | Out-Null; "
         "if ($LASTEXITCODE -ne 0) { throw 'guard integrity setup failed' }; "
         "Write-Output 'F01_GUARD_MEDIUM_SET'"
     )
     output = _powershell(
         script,
-        environment={"F01_GUARD_FILE": str(guard)},
+        environment={
+            "F01_GUARD_FILE": str(guard),
+            "F01_APP_CONTAINER_SID": appcontainer_sid,
+        },
         timeout=WINDOWS_ADMIN_OPERATION_TIMEOUT_SECONDS,
     )
     if output.strip() != "F01_GUARD_MEDIUM_SET":
@@ -1758,7 +1789,7 @@ def run_windows() -> dict[str, object]:
             guard = root / "medium-integrity-guard.txt"
             guard.write_text("protected", encoding="ascii")
             phase = "set-and-verify-guard-integrity"
-            _set_windows_guard_integrity(guard)
+            _set_windows_guard_integrity(guard, appcontainer_sid_text)
             phase = "create-job-object"
             job, kernel, cpu_limit_rate = _windows_job()
             phase = "start-appcontainer-probe"

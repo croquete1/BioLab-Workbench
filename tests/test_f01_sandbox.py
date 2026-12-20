@@ -178,6 +178,13 @@ class F01SandboxTests(unittest.TestCase):
         self.assertIn("stdin=None", source)
         self.assertIn("NETWORK_BLOCKED_SOCKET_ERRORS = (10013, 10050, 10051)", probe_code)
         self.assertIn("outside_sentinel.read_text", source)
+        self.assertIn('guard.open("r+b")', source)
+        self.assertIn('stream.write(b"X")', source)
+        self.assertIn('guard.read_bytes() == b"protected"', source)
+        self.assertIn(
+            "guard_write_blocked = bool(guard_write_error) and guard_content_preserved",
+            source,
+        )
         self.assertIn("GetTokenInformation", source)
         self.assertIn("TokenIntegrityLevel", source)
         self.assertIn("TOKEN_MANDATORY_POLICY = 27", source)
@@ -231,9 +238,9 @@ class F01SandboxTests(unittest.TestCase):
         valid = {
             "network_blocked": True,
             "appcontainer_isolated": True,
-            "low_integrity_enforced": True,
-            "no_write_up_enforced": True,
-            "write_up_blocked": True,
+            "low_integrity_token_configured": True,
+            "no_write_up_policy_configured": True,
+            "guard_write_blocked": True,
             "filesystem_escape_read_blocked": True,
             "filesystem_escape_write_blocked": True,
             "admin_privileges_dropped": True,
@@ -275,12 +282,12 @@ class F01SandboxTests(unittest.TestCase):
                 encoding="ascii",
             )
             metrics_path.write_text(
-                json.dumps({**valid, "low_integrity_enforced": False}),
+                json.dumps({**valid, "low_integrity_token_configured": False}),
                 encoding="ascii",
             )
             with self.assertRaisesRegex(
                 f01_sandbox.SandboxError,
-                "low_integrity_enforced.*diagnóstico: python_network=timeout;"
+                "low_integrity_token_configured.*diagnóstico: python_network=timeout;"
                 "integrity_rid=8192;guard_write=allowed",
             ):
                 f01_sandbox._read_windows_metrics(metrics_path)
@@ -504,7 +511,9 @@ class F01SandboxTests(unittest.TestCase):
                 Path("V:/"), Path("V:/sandbox"), Path("C:/Python"),
                 "S-1-15-2-12345",
             )
-            f01_sandbox._set_windows_guard_integrity(Path("V:/sandbox/guard.txt"))
+            f01_sandbox._set_windows_guard_integrity(
+                Path("V:/sandbox/guard.txt"), "S-1-15-2-12345",
+            )
 
         self.assertEqual(len(powershell.call_args_list), 2)
         volume_script, guard_script = (
@@ -548,8 +557,19 @@ class F01SandboxTests(unittest.TestCase):
         self.assertIn("$rootAcl = Get-Acl -LiteralPath $env:F01_SANDBOX_DIR", volume_script)
         self.assertIn("$pythonAcl = Get-Acl -LiteralPath $env:F01_PYTHON_DIR", volume_script)
         self.assertIn("/setintegritylevel medium", guard_script)
+        self.assertIn(
+            "FileSystemAccessRule]::new($sid,$rights,",
+            guard_script,
+        )
+        self.assertIn("AccessControlType]::Deny", guard_script)
+        self.assertIn("guard write-deny ACL verification failed", guard_script)
+        for right in (
+            "WriteData", "AppendData", "WriteAttributes",
+            "WriteExtendedAttributes", "Delete",
+        ):
+            self.assertIn(f"FileSystemRights]::{right}", guard_script)
         self.assertIn("F01_GUARD_MEDIUM_SET", guard_script)
-        self.assertNotIn("Get-Acl", guard_script)
+        self.assertIn("Get-Acl -LiteralPath $env:F01_GUARD_FILE", guard_script)
         label_sddl.assert_called_once_with(Path("V:/sandbox/guard.txt"))
         for call, expected_environment in zip(
             powershell.call_args_list,
@@ -563,7 +583,10 @@ class F01SandboxTests(unittest.TestCase):
                     "F01_SDDL_MODIFY_MASK": f01_sandbox.WINDOWS_SDDL_MODIFY_MASK,
                     "F01_SDDL_READ_EXECUTE_MASK": f01_sandbox.WINDOWS_SDDL_READ_EXECUTE_MASK,
                 },
-                {"F01_GUARD_FILE": str(Path("V:/sandbox/guard.txt"))},
+                {
+                    "F01_GUARD_FILE": str(Path("V:/sandbox/guard.txt")),
+                    "F01_APP_CONTAINER_SID": "S-1-15-2-12345",
+                },
             ),
             strict=True,
         ):
@@ -589,7 +612,7 @@ class F01SandboxTests(unittest.TestCase):
                 "integridade média da guarda não foi confirmada",
             ):
                 f01_sandbox._set_windows_guard_integrity(
-                    Path("V:/sandbox/guard.txt"),
+                    Path("V:/sandbox/guard.txt"), "S-1-15-2-12345",
                 )
         run_windows_source = inspect.getsource(f01_sandbox.run_windows)
         self.assertIn('"assign letter={drive_letter}"', run_windows_source)
