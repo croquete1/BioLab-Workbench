@@ -273,6 +273,21 @@ class F01SandboxTests(unittest.TestCase):
             with self.assertRaisesRegex(f01_sandbox.SandboxError, "não confirmado"):
                 f01_sandbox._dismount_windows_vhdx(Path("workspace.vhdx"))
 
+    def test_windows_firewall_cleanup_uses_bounded_admin_timeout(self):
+        with patch.object(f01_sandbox, "_powershell", return_value="") as powershell:
+            f01_sandbox._remove_windows_firewall_rule("BioLab-F01-test")
+
+        script = powershell.call_args.args[0]
+        self.assertIn("Remove-NetFirewallRule", script)
+        self.assertIn("rule persists", script)
+        self.assertEqual(
+            powershell.call_args.kwargs,
+            {
+                "environment": {"F01_RULE_NAME": "BioLab-F01-test"},
+                "timeout": f01_sandbox.WINDOWS_ADMIN_OPERATION_TIMEOUT_SECONDS,
+            },
+        )
+
     def test_windows_job_is_empty_before_cleanup_continues(self):
         active_counts = iter((2, 1, 0))
         job = 123

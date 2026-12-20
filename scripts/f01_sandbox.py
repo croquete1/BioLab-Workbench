@@ -26,6 +26,7 @@ PROCESS_LIMIT = 32
 WALL_TIMEOUT_SECONDS = 20
 WINDOWS_VHDX_UNLOCK_RETRIES = 20
 WINDOWS_VHDX_UNLOCK_RETRY_SECONDS = 0.25
+WINDOWS_ADMIN_OPERATION_TIMEOUT_SECONDS = 60
 MARKER = "F01_SYNTHETIC_METRICS="
 JOB_OBJECT_EXTENDED_LIMIT_INFORMATION = 9
 JOB_OBJECT_CPU_RATE_CONTROL_INFORMATION = 15
@@ -481,9 +482,27 @@ def _dismount_windows_vhdx(path: Path) -> None:
         "if ($image.Attached) { throw 'VHDX permanece anexado' }; "
         "Write-Output 'F01_VHDX_DETACHED'"
     )
-    output = _powershell(script, environment={"F01_VHD": str(path)}, timeout=60)
+    output = _powershell(
+        script,
+        environment={"F01_VHD": str(path)},
+        timeout=WINDOWS_ADMIN_OPERATION_TIMEOUT_SECONDS,
+    )
     if output.strip() != "F01_VHDX_DETACHED":
         raise SandboxError("estado de desmontagem do VHDX não confirmado")
+
+
+def _remove_windows_firewall_rule(rule_name: str) -> None:
+    script = (
+        "$ErrorActionPreference='Stop'; "
+        "Get-NetFirewallRule -DisplayName $env:F01_RULE_NAME -ErrorAction SilentlyContinue | "
+        "Remove-NetFirewallRule -ErrorAction SilentlyContinue; "
+        "if (Get-NetFirewallRule -DisplayName $env:F01_RULE_NAME -ErrorAction SilentlyContinue) { throw 'rule persists' }"
+    )
+    _powershell(
+        script,
+        environment={"F01_RULE_NAME": rule_name},
+        timeout=WINDOWS_ADMIN_OPERATION_TIMEOUT_SECONDS,
+    )
 
 
 def _cleanup_windows_vhdx(
@@ -913,12 +932,6 @@ def run_windows() -> dict[str, object]:
         "if (!$rule.Enabled -or $rule.Direction -ne 'Outbound' -or $rule.Action -ne 'Block' "
         "-or $app.Program -ine $env:F01_PROGRAM) { throw 'firewall rule mismatch' }; $rule.DisplayName"
     )
-    powershell_remove = (
-        "$ErrorActionPreference='Stop'; "
-        "Get-NetFirewallRule -DisplayName $env:F01_RULE_NAME -ErrorAction SilentlyContinue | "
-        "Remove-NetFirewallRule -ErrorAction SilentlyContinue; "
-        "if (Get-NetFirewallRule -DisplayName $env:F01_RULE_NAME -ErrorAction SilentlyContinue) { throw 'rule persists' }"
-    )
     temporary_path: Path
     root: Path
     vhd_path: Path
@@ -1023,7 +1036,7 @@ def run_windows() -> dict[str, object]:
             finally:
                 try:
                     if rule_created:
-                        _powershell(powershell_remove, environment={"F01_RULE_NAME": rule_name})
+                        _remove_windows_firewall_rule(rule_name)
                 finally:
                     _cleanup_windows_vhdx(
                         root,
