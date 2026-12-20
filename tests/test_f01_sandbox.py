@@ -288,11 +288,10 @@ class F01SandboxTests(unittest.TestCase):
                     f01_sandbox._remove_vhdx(path)
             sleep.assert_not_called()
 
-    def test_vhdx_cleanup_removes_mount_before_detach(self):
+    def test_vhdx_cleanup_removes_drive_letter_before_detach(self):
         with tempfile.TemporaryDirectory() as temporary:
             directory = Path(temporary)
-            root = directory / "sandbox"
-            root.mkdir()
+            root = Path("R:/sandbox")
             vhd_path = directory / "workspace.vhdx"
             vhd_path.write_bytes(b"synthetic")
             calls = []
@@ -306,9 +305,15 @@ class F01SandboxTests(unittest.TestCase):
                      "_dismount_windows_vhdx",
                      side_effect=lambda path: calls.append(("dismount", path)),
                  ), \
-                 patch.object(f01_sandbox, "_windows_volume_space", return_value=(1_000_000_000, 900_000_000)):
+                 patch.object(
+                     f01_sandbox, "_windows_volume_space",
+                     return_value=(f01_sandbox.WINDOWS_VHD_LIMIT_BYTES, 900_000_000),
+                 ), patch.object(
+                     f01_sandbox, "_windows_drive_letter_is_mapped", return_value=False,
+                 ):
                 f01_sandbox._cleanup_windows_vhdx(
                     root,
+                    "R",
                     vhd_path,
                     directory,
                     volume_mounted=True,
@@ -319,10 +324,30 @@ class F01SandboxTests(unittest.TestCase):
             self.assertEqual(
                 calls,
                 [
-                    ("diskpart", [f'select volume="{root}"', f'remove mount="{root}"']),
+                    ("diskpart", ["select volume=R", "remove letter=R"]),
                     ("dismount", vhd_path),
                 ],
             )
+            self.assertFalse(vhd_path.exists())
+
+    def test_vhdx_cleanup_does_not_remove_an_unexpected_volume_letter(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            directory = Path(temporary)
+            vhd_path = directory / "workspace.vhdx"
+            vhd_path.write_bytes(b"synthetic")
+            with patch.object(f01_sandbox, "_diskpart") as diskpart, \
+                 patch.object(f01_sandbox, "_dismount_windows_vhdx"), \
+                 patch.object(
+                     f01_sandbox, "_windows_volume_space",
+                     return_value=(f01_sandbox.WINDOWS_VHD_LIMIT_BYTES + 1, 0),
+                 ):
+                with self.assertRaisesRegex(f01_sandbox.SandboxError, "volume inesperado"):
+                    f01_sandbox._cleanup_windows_vhdx(
+                        Path("R:/sandbox"), "R", vhd_path, directory,
+                        volume_mounted=True, vhd_attached=True,
+                        expected_volume_total=f01_sandbox.WINDOWS_VHD_LIMIT_BYTES,
+                    )
+            diskpart.assert_not_called()
             self.assertFalse(vhd_path.exists())
 
     def test_powershell_uses_its_system_module_path_and_absolute_executable(self):
@@ -363,6 +388,14 @@ class F01SandboxTests(unittest.TestCase):
             with self.assertRaisesRegex(f01_sandbox.SandboxError, "não confirmado"):
                 f01_sandbox._dismount_windows_vhdx(Path("workspace.vhdx"))
 
+    def test_windows_drive_letter_selection_uses_only_unused_data_letters(self):
+        used = (1 << (ord("C") - ord("A"))) | (1 << (ord("Z") - ord("A")))
+        self.assertEqual(f01_sandbox._select_windows_drive_letter(used), "Y")
+        with self.assertRaisesRegex(f01_sandbox.SandboxError, "máscara"):
+            f01_sandbox._select_windows_drive_letter(True)
+        with self.assertRaisesRegex(f01_sandbox.SandboxError, "livre"):
+            f01_sandbox._select_windows_drive_letter(0xFFFFFFFF)
+
     def test_windows_appcontainer_access_uses_bounded_admin_scope(self):
         self.assertEqual(
             (
@@ -375,7 +408,6 @@ class F01SandboxTests(unittest.TestCase):
         with patch.object(
             f01_sandbox, "_powershell",
             side_effect=(
-                "F01_MOUNT_POINT_ACL_OK",
                 "F01_APPCONTAINER_ACL_OK",
                 "F01_GUARD_MEDIUM_SET",
             ),
@@ -383,33 +415,21 @@ class F01SandboxTests(unittest.TestCase):
             f01_sandbox, "_windows_mandatory_label_sddl",
             return_value="S:(ML;;NW;;;ME)",
         ) as label_sddl:
-            f01_sandbox._prepare_windows_mount_point_access(
-                Path("V:/sandbox"), Path("V:/runner-temp"), "S-1-15-2-12345",
-            )
             f01_sandbox._prepare_windows_appcontainer_access(
-                Path("V:/sandbox"), Path("C:/Python"),
-                Path("C:/Python/python.exe"),
+                Path("V:/"), Path("V:/sandbox"), Path("C:/Python"),
                 "S-1-15-2-12345",
             )
             f01_sandbox._set_windows_guard_integrity(Path("V:/sandbox/guard.txt"))
 
-        self.assertEqual(len(powershell.call_args_list), 3)
-        mount_script, volume_script, guard_script = (
+        self.assertEqual(len(powershell.call_args_list), 2)
+        volume_script, guard_script = (
             call.args[0] for call in powershell.call_args_list
         )
-        self.assertIn(
-            "foreach ($path in @($env:F01_SANDBOX_PARENT_DIR, $env:F01_MOUNT_POINT_DIR))",
-            mount_script,
-        )
-        self.assertIn("$packageGrant = '*{0}:(X)'", mount_script)
-        self.assertIn("$userGrant = '*{0}:(X)'", mount_script)
-        self.assertIn("$expectedAce = 'A;;{0};;;{1})'", mount_script)
-        self.assertIn(
-            "AppContainer mount-point traversal ACL verification failed", mount_script,
-        )
-        self.assertIn(
-            "user mount-point traversal ACL verification failed", mount_script,
-        )
+        self.assertIn("$volumePackageGrant = '*{0}:(X)'", volume_script)
+        self.assertIn("$volumeUserGrant = '*{0}:(X)'", volume_script)
+        self.assertIn("$volumeAce = 'A;;{0};;;{1})'", volume_script)
+        self.assertIn("AppContainer volume-root ACL verification failed", volume_script)
+        self.assertIn("user volume-root ACL verification failed", volume_script)
         self.assertIn("/setintegritylevel low", volume_script)
         self.assertIn("$rootAce = 'A;OICI;{0};;;{1})'", volume_script)
         self.assertIn("$pythonAce = 'A;OICI;{0};;;{1})'", volume_script)
@@ -430,6 +450,10 @@ class F01SandboxTests(unittest.TestCase):
             "[System.Security.AccessControl.FileSystemRights]::ReadAndExecute",
             volume_script,
         )
+        self.assertIn(
+            "& icacls.exe $env:F01_VOLUME_ROOT /grant $volumePackageGrant $volumeUserGrant",
+            volume_script,
+        )
         self.assertIn("AppContainer VHDX ACL verification failed", volume_script)
         self.assertIn("user VHDX ACL verification failed", volume_script)
         self.assertIn("AppContainer Python ACL verification failed", volume_script)
@@ -446,16 +470,11 @@ class F01SandboxTests(unittest.TestCase):
             powershell.call_args_list,
             (
                 {
-                    "F01_SANDBOX_PARENT_DIR": str(Path("V:/runner-temp")),
-                    "F01_MOUNT_POINT_DIR": str(Path("V:/sandbox")),
-                    "F01_APP_CONTAINER_SID": "S-1-15-2-12345",
-                    "F01_SDDL_TRAVERSE_MASK": f01_sandbox.WINDOWS_SDDL_TRAVERSE_MASK,
-                },
-                {
+                    "F01_VOLUME_ROOT": str(Path("V:/")),
                     "F01_SANDBOX_DIR": str(Path("V:/sandbox")),
                     "F01_PYTHON_DIR": str(Path("C:/Python")),
-                    "F01_PYTHON_EXE": str(Path("C:/Python/python.exe")),
                     "F01_APP_CONTAINER_SID": "S-1-15-2-12345",
+                    "F01_SDDL_TRAVERSE_MASK": f01_sandbox.WINDOWS_SDDL_TRAVERSE_MASK,
                     "F01_SDDL_MODIFY_MASK": f01_sandbox.WINDOWS_SDDL_MODIFY_MASK,
                     "F01_SDDL_READ_EXECUTE_MASK": f01_sandbox.WINDOWS_SDDL_READ_EXECUTE_MASK,
                 },
@@ -474,15 +493,8 @@ class F01SandboxTests(unittest.TestCase):
             powershell.call_args_list[1].kwargs["timeout"],
             f01_sandbox.WINDOWS_ADMIN_OPERATION_TIMEOUT_SECONDS,
         )
-        self.assertEqual(
-            powershell.call_args_list[2].kwargs["timeout"],
-            f01_sandbox.WINDOWS_ADMIN_OPERATION_TIMEOUT_SECONDS,
-        )
         run_windows_source = inspect.getsource(f01_sandbox.run_windows)
-        self.assertLess(
-            run_windows_source.index("_prepare_windows_mount_point_access"),
-            run_windows_source.index("_diskpart("),
-        )
+        self.assertIn('"assign letter={drive_letter}"', run_windows_source)
         self.assertLess(
             run_windows_source.index("volume_mounted = True"),
             run_windows_source.index("_prepare_windows_appcontainer_access"),

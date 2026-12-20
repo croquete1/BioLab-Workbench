@@ -754,70 +754,69 @@ def _delete_windows_appcontainer_profile(profile_name: str) -> None:
     )
 
 
-def _prepare_windows_mount_point_access(root: Path, parent: Path, sid: str) -> None:
-    # The path resolves to the target volume after mounting, so secure the host
-    # directory while it is still directly addressable.
-    # Grant traversal before mounting, then grant write access to the VHDX root.
-    script = (
-        "$ErrorActionPreference='Stop'; "
-        "$currentUserSid = [System.Security.Principal.WindowsIdentity]::GetCurrent().User.Value; "
-        "$packageGrant = '*{0}:(X)' -f $env:F01_APP_CONTAINER_SID; "
-        "$userGrant = '*{0}:(X)' -f $currentUserSid; "
-        "foreach ($path in @($env:F01_SANDBOX_PARENT_DIR, $env:F01_MOUNT_POINT_DIR)) { "
-        "& icacls.exe $path /grant $packageGrant $userGrant | Out-Null; "
-        "if ($LASTEXITCODE -ne 0) { throw 'mount point traversal setup failed' } }; "
-        "$parentAcl = Get-Acl -LiteralPath $env:F01_SANDBOX_PARENT_DIR; "
-        "$mountAcl = Get-Acl -LiteralPath $env:F01_MOUNT_POINT_DIR; "
-        "$parentSddl = $parentAcl.Sddl; $mountSddl = $mountAcl.Sddl; "
-        "$expectedAce = 'A;;{0};;;{1})' -f $env:F01_SDDL_TRAVERSE_MASK, $env:F01_APP_CONTAINER_SID; "
-        "function Test-UserTraverse($acl) { "
-        "$required = [int][System.Security.AccessControl.FileSystemRights]::Traverse; "
-        "$rules = $acl.GetAccessRules($true, $true, [System.Security.Principal.SecurityIdentifier]); "
-        "foreach ($rule in $rules) { "
-        "if ($rule.IdentityReference.Value -eq $currentUserSid -and "
-        "$rule.AccessControlType -eq [System.Security.AccessControl.AccessControlType]::Allow -and "
-        "(([int]$rule.FileSystemRights -band $required) -eq $required)) { return $true } }; "
-        "return $false }; "
-        "if (!$parentSddl.Contains($expectedAce)) { throw 'AppContainer parent traversal ACL verification failed' }; "
-        "if (!(Test-UserTraverse $parentAcl)) { throw 'user parent traversal ACL verification failed' }; "
-        "if (!$mountSddl.Contains($expectedAce)) { throw 'AppContainer mount-point traversal ACL verification failed' }; "
-        "if (!(Test-UserTraverse $mountAcl)) { throw 'user mount-point traversal ACL verification failed' }; "
-        "Write-Output 'F01_MOUNT_POINT_ACL_OK'"
-    )
-    output = _powershell(
-        script,
-        environment={
-            "F01_SANDBOX_PARENT_DIR": str(parent),
-            "F01_MOUNT_POINT_DIR": str(root),
-            "F01_APP_CONTAINER_SID": sid,
-            "F01_SDDL_TRAVERSE_MASK": WINDOWS_SDDL_TRAVERSE_MASK,
-        },
-        timeout=WINDOWS_ADMIN_OPERATION_TIMEOUT_SECONDS,
-    )
-    if output.strip() != "F01_MOUNT_POINT_ACL_OK":
-        raise SandboxError("ACLs do ponto de montagem não foram confirmadas")
+def _select_windows_drive_letter(used_mask: int) -> str:
+    if type(used_mask) is not int or not 0 <= used_mask <= 0xFFFFFFFF:
+        raise SandboxError("máscara de unidades Windows inválida")
+    for codepoint in range(ord("Z"), ord("C"), -1):
+        if not used_mask & (1 << (codepoint - ord("A"))):
+            return chr(codepoint)
+    raise SandboxError("não existe letra de unidade livre para o VHDX sintético")
+
+
+def _windows_logical_drive_mask() -> int:
+    import ctypes
+    from ctypes import wintypes
+
+    kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel.GetLogicalDrives.argtypes = []
+    kernel.GetLogicalDrives.restype = wintypes.DWORD
+    mask = kernel.GetLogicalDrives()
+    if not mask:
+        raise ctypes.WinError(ctypes.get_last_error())
+    return mask
+
+
+def _available_windows_drive_letter() -> str:
+    return _select_windows_drive_letter(_windows_logical_drive_mask())
+
+
+def _windows_drive_letter_is_mapped(letter: str) -> bool:
+    if not re.fullmatch(r"[D-Z]", letter):
+        raise SandboxError("letra de unidade Windows inválida")
+    return bool(_windows_logical_drive_mask() & (1 << (ord(letter) - ord("A"))))
 
 
 def _prepare_windows_appcontainer_access(
-    root: Path, python_directory: Path, python_executable: Path, sid: str,
+    volume_root: Path,
+    root: Path,
+    python_directory: Path,
+    sid: str,
 ) -> None:
-    # User ACEs can be inherited or merged; the Package SID's exact ACE caps access.
+    # Keep the VHDX on a drive letter: AppContainer traversal through mount
+    # points is unreliable even when the target volume DACL grants the SID.
     script = (
         "$ErrorActionPreference='Stop'; "
         "$currentUserSid = [System.Security.Principal.WindowsIdentity]::GetCurrent().User.Value; "
+        "$volumePackageGrant = '*{0}:(X)' -f $env:F01_APP_CONTAINER_SID; "
+        "$volumeUserGrant = '*{0}:(X)' -f $currentUserSid; "
         "$rootGrant = '*{0}:(OI)(CI)M' -f $env:F01_APP_CONTAINER_SID; "
         "$pythonGrant = '*{0}:(OI)(CI)RX' -f $env:F01_APP_CONTAINER_SID; "
         "$userRootGrant = '*{0}:(OI)(CI)M' -f $currentUserSid; "
         "$userPythonGrant = '*{0}:(OI)(CI)RX' -f $currentUserSid; "
+        "& icacls.exe $env:F01_VOLUME_ROOT /grant $volumePackageGrant $volumeUserGrant | Out-Null; "
+        "if ($LASTEXITCODE -ne 0) { throw 'volume root traversal setup failed' }; "
         "& icacls.exe $env:F01_SANDBOX_DIR /setintegritylevel low | Out-Null; "
         "if ($LASTEXITCODE -ne 0) { throw 'sandbox integrity setup failed' }; "
         "& icacls.exe $env:F01_SANDBOX_DIR /grant $rootGrant $userRootGrant /T | Out-Null; "
         "if ($LASTEXITCODE -ne 0) { throw 'sandbox ACL setup failed' }; "
         "& icacls.exe $env:F01_PYTHON_DIR /grant $pythonGrant $userPythonGrant /T | Out-Null; "
         "if ($LASTEXITCODE -ne 0) { throw 'Python ACL setup failed' }; "
+        "$volumeAcl = Get-Acl -LiteralPath $env:F01_VOLUME_ROOT; "
         "$rootAcl = Get-Acl -LiteralPath $env:F01_SANDBOX_DIR; "
         "$pythonAcl = Get-Acl -LiteralPath $env:F01_PYTHON_DIR; "
+        "$volumeSddl = $volumeAcl.Sddl; "
         "$rootSddl = $rootAcl.Sddl; $pythonSddl = $pythonAcl.Sddl; "
+        "$volumeAce = 'A;;{0};;;{1})' -f $env:F01_SDDL_TRAVERSE_MASK, $env:F01_APP_CONTAINER_SID; "
         "$rootAce = 'A;OICI;{0};;;{1})' -f $env:F01_SDDL_MODIFY_MASK, $env:F01_APP_CONTAINER_SID; "
         "$pythonAce = 'A;OICI;{0};;;{1})' -f $env:F01_SDDL_READ_EXECUTE_MASK, $env:F01_APP_CONTAINER_SID; "
         "function Test-UserAccess($acl, $rights, $inheritance) { "
@@ -831,8 +830,11 @@ def _prepare_windows_appcontainer_access(
         "{ return $true } }; return $false }; "
         "$inheritChildren = [System.Security.AccessControl.InheritanceFlags]::ContainerInherit -bor "
         "[System.Security.AccessControl.InheritanceFlags]::ObjectInherit; "
+        "$traverse = [System.Security.AccessControl.FileSystemRights]::Traverse; "
         "$modify = [System.Security.AccessControl.FileSystemRights]::Modify; "
         "$readExecute = [System.Security.AccessControl.FileSystemRights]::ReadAndExecute; "
+        "if (!$volumeSddl.Contains($volumeAce)) { throw 'AppContainer volume-root ACL verification failed' }; "
+        "if (!(Test-UserAccess $volumeAcl $traverse 0)) { throw 'user volume-root ACL verification failed' }; "
         "if (!$rootSddl.Contains($rootAce)) { throw 'AppContainer VHDX ACL verification failed' }; "
         "if (!(Test-UserAccess $rootAcl $modify $inheritChildren)) { throw 'user VHDX ACL verification failed' }; "
         "if (!$pythonSddl.Contains($pythonAce)) { throw 'AppContainer Python ACL verification failed' }; "
@@ -842,10 +844,11 @@ def _prepare_windows_appcontainer_access(
     output = _powershell(
         script,
         environment={
+            "F01_VOLUME_ROOT": str(volume_root),
             "F01_SANDBOX_DIR": str(root),
             "F01_PYTHON_DIR": str(python_directory),
-            "F01_PYTHON_EXE": str(python_executable),
             "F01_APP_CONTAINER_SID": sid,
+            "F01_SDDL_TRAVERSE_MASK": WINDOWS_SDDL_TRAVERSE_MASK,
             "F01_SDDL_MODIFY_MASK": WINDOWS_SDDL_MODIFY_MASK,
             "F01_SDDL_READ_EXECUTE_MASK": WINDOWS_SDDL_READ_EXECUTE_MASK,
         },
@@ -940,6 +943,7 @@ def _read_windows_probe_log(path: Path) -> str:
 
 def _cleanup_windows_vhdx(
     root: Path,
+    drive_letter: str,
     vhd_path: Path,
     directory: Path,
     *,
@@ -950,14 +954,18 @@ def _cleanup_windows_vhdx(
     errors: list[str] = []
     if volume_mounted:
         try:
-            _diskpart(
-                [f'select volume="{root}"', f'remove mount="{root}"'],
-                directory,
-            )
-            if _windows_volume_space(root)[0] == expected_volume_total:
-                errors.append("ponto de montagem do VHDX persistiu")
+            volume_matches = _windows_volume_space(root)[0] == expected_volume_total
+            if not volume_matches:
+                errors.append("letra temporária aponta para volume inesperado")
+            else:
+                _diskpart(
+                    [f"select volume={drive_letter}", f"remove letter={drive_letter}"],
+                    directory,
+                )
+                if _windows_drive_letter_is_mapped(drive_letter):
+                    errors.append("a letra temporária do VHDX persistiu")
         except (OSError, SandboxError, subprocess.TimeoutExpired) as error:
-            errors.append(f"não foi possível remover o ponto de montagem: {error}")
+            errors.append(f"não foi possível remover a letra do VHDX: {error}")
     if vhd_attached:
         try:
             _dismount_windows_vhdx(vhd_path)
@@ -1425,6 +1433,8 @@ def run_windows() -> dict[str, object]:
     appcontainer_profile_name = f"BioLabF01-{uuid.uuid4().hex}"
     temporary_path: Path
     root: Path
+    volume_root: Path
+    drive_letter: str
     vhd_path: Path
     volume_total = disk_used = disk_free_after = 0
     result: dict[str, object] | None = None
@@ -1433,8 +1443,9 @@ def run_windows() -> dict[str, object]:
     ) as temporary:
         parent = Path(temporary)
         temporary_path = parent
-        root = parent / "sandbox"
-        root.mkdir()
+        drive_letter = _available_windows_drive_letter()
+        volume_root = Path(f"{drive_letter}:\\")
+        root = volume_root / "sandbox"
         vhd_path = parent / "workspace.vhdx"
         job = 0
         kernel = None
@@ -1448,8 +1459,6 @@ def run_windows() -> dict[str, object]:
             appcontainer_sid = _create_windows_appcontainer_profile(appcontainer_profile_name)
             appcontainer_profile_created = True
             appcontainer_sid_text = _windows_sid_text(appcontainer_sid)
-            phase = "configure-host-mount-point-acls"
-            _prepare_windows_mount_point_access(root, parent, appcontainer_sid_text)
             phase = "create-vhdx"
             label = f"F01{uuid.uuid4().hex[:8]}"
             _diskpart(
@@ -1463,11 +1472,12 @@ def run_windows() -> dict[str, object]:
                 [
                     f'select vdisk file="{vhd_path}"', "attach vdisk",
                     "create partition primary", f"format fs=ntfs quick label={label}",
-                    f'assign mount="{root}"',
+                    f"assign letter={drive_letter}",
                 ],
                 parent,
             )
             volume_mounted = True
+            root.mkdir()
             phase = "verify-vhdx-capacity"
             volume_total, _ = _windows_volume_space(root)
             if not WINDOWS_VHD_LIMIT_BYTES * 3 // 4 <= volume_total <= WINDOWS_VHD_LIMIT_BYTES:
@@ -1478,7 +1488,7 @@ def run_windows() -> dict[str, object]:
             outside_sentinel.write_text("synthetic parent marker", encoding="ascii")
             phase = "configure-appcontainer-acls"
             _prepare_windows_appcontainer_access(
-                root, Path(sys.executable).parent, Path(sys.executable),
+                volume_root, root, Path(sys.executable).parent,
                 appcontainer_sid_text,
             )
             guard = root / "medium-integrity-guard.txt"
@@ -1558,6 +1568,7 @@ def run_windows() -> dict[str, object]:
                 try:
                     _cleanup_windows_vhdx(
                         root,
+                        drive_letter,
                         vhd_path,
                         parent,
                         volume_mounted=volume_mounted,
