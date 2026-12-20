@@ -162,6 +162,8 @@ TOKEN_IS_APPCONTAINER = 29
 TOKEN_INTEGRITY_LEVEL = 25
 TOKEN_MANDATORY_POLICY = 27
 TOKEN_MANDATORY_POLICY_NO_WRITE_UP = 0x0001
+SE_GROUP_INTEGRITY = 0x0020
+SE_GROUP_INTEGRITY_ENABLED = 0x0040
 SECURITY_MANDATORY_LOW_RID = 0x1000
 NETWORK_BLOCKED_SOCKET_ERRORS = __BLOCKED_SOCKET_ERRORS__
 kernel.GetCurrentProcess.restype = wintypes.HANDLE
@@ -325,6 +327,7 @@ try:
     if not integrity_rid_pointer:
         raise OSError("TokenIntegrityLevel RID is unavailable")
     integrity_level_rid = integrity_rid_pointer.contents.value
+    integrity_level_attributes = mandatory_label.Label.Attributes
     mandatory_policy = wintypes.DWORD()
     if not get_token_information(
         token, TOKEN_MANDATORY_POLICY, ctypes.byref(mandatory_policy),
@@ -334,7 +337,13 @@ try:
 finally:
     kernel.CloseHandle(token)
 appcontainer_isolated = is_appcontainer.value == 1
-low_integrity_enforced = integrity_level_rid == SECURITY_MANDATORY_LOW_RID
+low_integrity_enforced = (
+    integrity_level_rid == SECURITY_MANDATORY_LOW_RID
+    and (
+        integrity_level_attributes
+        & (SE_GROUP_INTEGRITY | SE_GROUP_INTEGRITY_ENABLED)
+    ) == (SE_GROUP_INTEGRITY | SE_GROUP_INTEGRITY_ENABLED)
+)
 no_write_up_enforced = bool(
     mandatory_policy.value & TOKEN_MANDATORY_POLICY_NO_WRITE_UP
 )
@@ -342,6 +351,7 @@ def write_probe_diagnostic():
     diagnostic = (
         f"python_network={python_network_status};child_network={child_network_status};"
         f"resource_result_error={resource_result_error};integrity_rid={integrity_level_rid};"
+        f"integrity_attributes=0x{integrity_level_attributes:08X};"
         f"mandatory_policy=0x{mandatory_policy.value:08X};"
         f"guard_label={guard_label_status};guard_write="
         f"{'blocked' if write_up_blocked else 'allowed'};guard_error={write_up_error}"
@@ -1448,7 +1458,9 @@ def _create_restricted_low_token() -> tuple[int, object, tuple[object, object]]:
             ctypes.byref(restricted),
         ):
             raise ctypes.WinError(ctypes.get_last_error())
-        label = MandatoryLabel(SidAndAttributes(low_sid, 0x00000020))
+        label = MandatoryLabel(
+            SidAndAttributes(low_sid, 0x00000020 | 0x00000040),
+        )
         length = wintypes.DWORD()
         if not advapi.GetLengthSid(low_sid, ctypes.byref(length)):
             raise ctypes.WinError(ctypes.get_last_error())

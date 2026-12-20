@@ -182,6 +182,11 @@ class F01SandboxTests(unittest.TestCase):
         self.assertIn("TokenIntegrityLevel", source)
         self.assertIn("TOKEN_MANDATORY_POLICY = 27", source)
         self.assertIn("TOKEN_MANDATORY_POLICY_NO_WRITE_UP = 0x0001", source)
+        self.assertIn("SE_GROUP_INTEGRITY_ENABLED = 0x0040", probe_code)
+        self.assertIn(
+            "SidAndAttributes(low_sid, 0x00000020 | 0x00000040)",
+            inspect.getsource(f01_sandbox._create_restricted_low_token),
+        )
         self.assertIn("TOKEN_IS_APPCONTAINER = 29", source)
         self.assertIn("TOKEN_INTEGRITY_LEVEL = 25", source)
         self.assertIn("SECURITY_MANDATORY_LOW_RID = 0x1000", source)
