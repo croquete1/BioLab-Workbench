@@ -2,7 +2,9 @@
 
 ## F01.2 — códigos Win32 nas provas de filesystem (2026-12-20)
 
-O CI Windows do SHA `084d2c19f281cfbe303c45c5851bb427b8b77eff` encontrou uma limitação no probe: operações Python recusadas pelo AppContainer produziram `PermissionError` sem `winerror`, pelo que a verificação conservadora não conseguiu confirmar `ERROR_ACCESS_DENIED` (5). O probe agora pede handles de leitura/escrita com `CreateFileW`, recolhe o código Win32 nativo e fecha qualquer handle concedido sem modificar os ficheiros. A prova da guarda continua a comparar os bytes antes/depois; a tentativa exterior usa o sentinel preexistente e não cria ficheiros fora do VHDX. A confirmação no runner Windows é necessária no novo SHA.
+O CI Windows do SHA `084d2c19f281cfbe303c45c5851bb427b8b77eff` encontrou uma limitação no probe: operações Python recusadas pelo AppContainer produziram `PermissionError` sem `winerror`, pelo que a verificação conservadora não conseguiu confirmar `ERROR_ACCESS_DENIED` (5). O probe agora pede handles de leitura/escrita com `CreateFileW`, recolhe o código Win32 nativo e fecha qualquer handle concedido sem modificar os ficheiros. A prova da guarda continua a comparar os bytes antes/depois; a tentativa exterior usa o sentinel preexistente e não cria ficheiros fora do VHDX.
+
+CI [50619797690](https://github.com/croquete1/BioLab-Workbench/actions/runs/50619797690), SHA `d3c8fed8b75c221c95b4ac3aa8be76ee8b15af8b`, passou 8/8. O probe Windows terminou `F01_SANDBOX=PASS` em 56,980 s: bloqueou rede, leitura/escrita exterior e escrita da guarda; confirmou memória limitada, 31 filhos ativos antes de `ERROR_NOT_ENOUGH_QUOTA` (1816), zero processos restantes e nenhum artefacto persistente. O probe Linux e as suites Python 3.14/3.15, browser/teclado e Rust passaram em Ubuntu/Windows. Esta prova cobre apenas cargas sintéticas. F01.2 permanece aberta até revisão humana qualificada deste SHA e aprovação humana separada do âmbito/comandos/recursos por OS; não houve smoke test upstream.
 
 ## F01.2 — validação do limite de processos Windows (2026-12-20)
 

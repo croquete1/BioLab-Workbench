@@ -1,5 +1,12 @@
 # Estado e continuidade
 
+## Atualização F01.2 — códigos Win32 nativos (2026-12-20)
+
+- O CI [50618752010](https://github.com/croquete1/BioLab-Workbench/actions/runs/50618752010), SHA `084d2c19f281cfbe303c45c5851bb427b8b77eff`, mostrou que `PermissionError` do Python não expunha `winerror` dentro do AppContainer. A correção usa `CreateFileW` para exigir o erro Win32 5 e testa handles sem modificar os ficheiros; o sentinel exterior já existe dentro da área de teste.
+- CI [50619797690](https://github.com/croquete1/BioLab-Workbench/actions/runs/50619797690), SHA `d3c8fed8b75c221c95b4ac3aa8be76ee8b15af8b`, passou 8/8. Windows: `F01_SANDBOX=PASS`, 56,980 ms, rede e filesystem exterior bloqueados, guarda intacta, limite de memória exercido, 31 filhos e erro 1816, zero processos ativos e zero artefactos. Linux, testes Python 3.14/3.15, browser/teclado e Rust também passaram nos dois SO.
+- Validação local focada: 60 testes (57 PASS, 3 skips por privilégio de symlink), `py_compile`, `check_roadmap.py`, `check_upstreams.py` e `git diff --check` PASS. Sem novos IDs de teste.
+- F01.2 e F01 continuam abertas até revisão humana qualificada do SHA e aprovação separada do âmbito/comandos/recursos por OS. Não executar smoke tests upstream. F01.1/F01.3 permanecem abertas; roadmap 3/47 critérios e 1/14 fases.
+
 ## Revisão F01.2 — prova estrita do limite de processos Windows (2026-12-20)
 
 - A revisão da PR #454 encontrou um falso positivo: qualquer falha de `Popen` podia ser contada como prova do Job Object. A correção exige 31 filhos ainda ativos e `ERROR_NOT_ENOUGH_QUOTA` (1816) na tentativa seguinte; o JSON e o validador confirmam contagem e erro exatos. O código do diagnóstico é inicializado antes da primeira gravação. Referências: [contrato Win32 do Job Object](https://learn.microsoft.com/en-us/windows/win32/api/winnt/ns-winnt-jobobject_basic_limit_information) e [reprodução Microsoft do erro 1816](https://learn.microsoft.com/en-us/answers/questions/6034784/windows-job-object-reports-activeprocesses-1-after).
