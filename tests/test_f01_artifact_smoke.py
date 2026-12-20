@@ -90,8 +90,31 @@ class F01ArtifactSmokeTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
             artifact = root / "fixture.whl"
-            artifact.write_bytes(content)
             spec = _spec(artifact.name, content)
+            download = root / "download.whl"
+
+            class FakeDownloadResponse(io.BytesIO):
+                def __init__(self, value: bytes):
+                    super().__init__(value)
+                    self.headers = {"Content-Length": str(len(value))}
+
+                def geturl(self):
+                    return spec.url
+
+            with mock.patch.object(
+                f01_artifact_smoke,
+                "_open_without_redirects",
+                return_value=FakeDownloadResponse(content),
+            ) as open_download:
+                self.assertEqual(
+                    f01_artifact_smoke._download_wheel(spec, download), len(content),
+                )
+            open_download.assert_called_once()
+            self.assertEqual(open_download.call_args.args[0].full_url, spec.url)
+            self.assertEqual(open_download.call_args.kwargs["timeout"], 30)
+            self.assertEqual(download.read_bytes(), content)
+
+            artifact.write_bytes(content)
             extracted = root / "candidate"
             with mock.patch.object(
                 f01_artifact_smoke, "inspect_wheel",
@@ -225,20 +248,25 @@ class F01ArtifactSmokeTests(unittest.TestCase):
                     "body": body,
                 }
                 with mock.patch.object(
-                    f01_artifact_smoke.urllib.request,
-                    "urlopen",
+                    f01_artifact_smoke,
+                    "_open_without_redirects",
                     return_value=FakeResponse(json.dumps(approval).encode("utf-8")),
-                ):
+                ) as open_approval:
                     self.assertEqual(
                         f01_artifact_smoke._verify_owner_approval(
                             "123", platform, environment,
                         ),
                         sha,
                     )
+                    request = open_approval.call_args.args[0]
+                    self.assertEqual(
+                        request.unredirected_hdrs.get("Authorization"),
+                        "Bearer read-only-test-token",
+                    )
                     if platform == "linux":
                         with mock.patch.object(
-                            f01_artifact_smoke.urllib.request,
-                            "urlopen",
+                            f01_artifact_smoke,
+                            "_open_without_redirects",
                             return_value=FakeResponse(
                                 json.dumps(approval).encode("utf-8"),
                             ),
@@ -258,14 +286,55 @@ class F01ArtifactSmokeTests(unittest.TestCase):
                         changed[field] = value
                         response = FakeResponse(json.dumps(changed).encode("utf-8"))
                         with mock.patch.object(
-                            f01_artifact_smoke.urllib.request,
-                            "urlopen",
+                            f01_artifact_smoke,
+                            "_open_without_redirects",
                             return_value=response,
                         ):
                             with self.assertRaises(f01_artifact_smoke.ArtifactError):
                                 f01_artifact_smoke._verify_owner_approval(
                                     "123", platform, environment,
                                 )
+
+                if platform == "linux":
+                    request = f01_artifact_smoke.urllib.request.Request(
+                        api_url,
+                    )
+                    request.add_unredirected_header(
+                        "Authorization", "Bearer read-only-test-token",
+                    )
+                    redirect_targets: list[str] = []
+                    opener = mock.Mock()
+                    opener_factory = mock.Mock(return_value=opener)
+
+                    def simulate_redirect(actual_request, timeout):
+                        self.assertEqual(timeout, 15)
+                        self.assertEqual(
+                            actual_request.unredirected_hdrs.get("Authorization"),
+                            "Bearer read-only-test-token",
+                        )
+                        handler = opener_factory.call_args.args[0]
+                        redirected_request = handler.redirect_request(
+                            actual_request,
+                            mock.sentinel.response,
+                            302,
+                            "Found",
+                            mock.sentinel.headers,
+                            "https://attacker.example/collect",
+                        )
+                        redirect_targets.append(redirected_request.full_url)
+
+                    opener.open.side_effect = simulate_redirect
+                    with self.assertRaisesRegex(
+                        f01_artifact_smoke.ArtifactError,
+                        "redirecionamento HTTP não permitido",
+                    ):
+                        with mock.patch.object(
+                            f01_artifact_smoke.urllib.request,
+                            "build_opener",
+                            opener_factory,
+                        ):
+                            f01_artifact_smoke._open_without_redirects(request, 15)
+                    self.assertEqual(redirect_targets, [])
 
     def test_smoke_plan_is_documentary_and_does_not_download(self):
         output = io.StringIO()
