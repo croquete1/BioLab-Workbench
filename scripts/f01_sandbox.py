@@ -1,0 +1,973 @@
+"""Provas sintéticas de isolamento F01.2; nunca executa upstreams."""
+
+from __future__ import annotations
+
+import argparse
+import json
+import math
+import os
+from pathlib import Path
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+import uuid
+
+
+LINUX_IMAGE = (
+    "ubuntu@sha256:261d8cb462e9e7dba34577fd5e443220b1d9cc650157958bbab4523a5c5124e2"
+)
+MEMORY_LIMIT_BYTES = 512 * 1024 * 1024
+TMPFS_LIMIT_BYTES = 32 * 1024 * 1024
+WINDOWS_VHD_LIMIT_BYTES = 128 * 1024 * 1024
+PROCESS_LIMIT = 32
+WALL_TIMEOUT_SECONDS = 20
+MARKER = "F01_SYNTHETIC_METRICS="
+JOB_OBJECT_EXTENDED_LIMIT_INFORMATION = 9
+JOB_OBJECT_CPU_RATE_CONTROL_INFORMATION = 15
+JOB_OBJECT_LIMIT_PROCESS_TIME = 0x0002
+JOB_OBJECT_LIMIT_ACTIVE_PROCESS = 0x0008
+JOB_OBJECT_LIMIT_JOB_MEMORY = 0x0200
+JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE = 0x2000
+JOB_OBJECT_CPU_RATE_CONTROL_ENABLE = 0x0001
+JOB_OBJECT_CPU_RATE_CONTROL_HARD_CAP = 0x0004
+
+LINUX_PROBE = r"""set -eu
+test "$(id -u)" = 65534
+test ! -w /etc
+if touch /etc/biolab-f01-must-fail 2>/dev/null; then exit 41; fi
+test -w /tmp
+mount_options=$(awk '$2 == "/tmp" {print $4}' /proc/mounts)
+case ",$mount_options," in *,noexec,*) ;; *) exit 42 ;; esac
+case ",$mount_options," in *,nosuid,*) ;; *) exit 42 ;; esac
+case ",$mount_options," in *,nodev,*) ;; *) exit 42 ;; esac
+test ! -s /proc/net/route
+memory_limit=$(cat /sys/fs/cgroup/memory.max)
+read cpu_quota cpu_period < /sys/fs/cgroup/cpu.max
+pids_limit=$(cat /sys/fs/cgroup/pids.max)
+dd if=/dev/zero of=/tmp/f01-memory.bin bs=1048576 count=4 status=none
+rm /tmp/f01-memory.bin
+if dd if=/dev/zero of=/tmp/f01-disk.bin bs=1048576 count=40 status=none 2>/dev/null; then
+  exit 43
+fi
+disk_bytes=$(wc -c < /tmp/f01-disk.bin)
+rm /tmp/f01-disk.bin
+test "$disk_bytes" -lt 41943040
+test "$disk_bytes" -ge 31457280
+(
+  attempts=0
+  while [ "$attempts" -lt 200 ]; do
+    read event_name event_count < /sys/fs/cgroup/pids.events
+    if [ "$event_name" = "max" ] && [ "$event_count" -gt 0 ]; then
+      echo "F01_PIDS_LIMIT_EVENTS=$event_count"
+      exit 0
+    fi
+    sleep 0.1 2>/dev/null || true
+    attempts=$((attempts + 1))
+  done
+) &
+sleep 15
+wait
+memory_peak=$(cat /sys/fs/cgroup/memory.peak)
+cpu_usec=$(awk '$1 == "usage_usec" {print $2}' /sys/fs/cgroup/cpu.stat)
+printf 'F01_SYNTHETIC_METRICS={"uid":65534,"memory_peak_bytes":%s,"memory_limit_bytes":%s,"cpu_usage_usec":%s,"cpu_quota_usec":%s,"cpu_period_usec":%s,"process_limit":%s,"tmpfs_limit_bytes":33554432,"tmpfs_bytes_written_before_rejection":%s,"network_routes":0}' \
+  "$memory_peak" "$memory_limit" "$cpu_usec" "$cpu_quota" "$cpu_period" "$pids_limit" "$disk_bytes"
+echo
+"""
+
+WINDOWS_CHILD = r"""import ctypes
+import ctypes.wintypes as wintypes
+import json
+import os
+from pathlib import Path
+import socket
+import subprocess
+import sys
+import time
+
+root = Path(os.environ["F01_SANDBOX_DIR"])
+start = time.monotonic()
+memory = bytearray(8 * 1024 * 1024)
+(root / "probe.bin").write_bytes(memory)
+network_blocked = False
+try:
+    socket.create_connection(("1.1.1.1", 443), timeout=2)
+except OSError:
+    network_blocked = True
+
+guard = Path(os.environ["F01_GUARD_FILE"])
+write_up_blocked = False
+try:
+    guard.write_text("unexpected", encoding="ascii")
+except OSError:
+    write_up_blocked = True
+
+admin_check = ctypes.WinDLL("shell32", use_last_error=True).IsUserAnAdmin
+admin_check.restype = wintypes.BOOL
+admin_privileges_dropped = not bool(admin_check())
+
+memory_probe = subprocess.run(
+    [
+        sys.executable, "-I", "-S", "-c",
+        "try:\n"
+        "    bytearray(768 * 1024 * 1024)\n"
+        "except MemoryError:\n"
+        "    print('F01_MEMORY_LIMIT=ENFORCED')\n"
+        "else:\n"
+        "    raise SystemExit(42)\n",
+    ],
+    stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+    close_fds=True, creationflags=subprocess.CREATE_NO_WINDOW,
+    encoding="ascii", errors="replace", timeout=10,
+)
+memory_limit_enforced = (
+    memory_probe.returncode == 0
+    and memory_probe.stdout.strip() == "F01_MEMORY_LIMIT=ENFORCED"
+)
+
+children = []
+spawn_blocked = False
+try:
+    for _ in range(40):
+        try:
+            children.append(subprocess.Popen(
+                [sys.executable, "-I", "-S", "-c", "import time; time.sleep(30)"],
+                stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL, close_fds=True,
+                creationflags=subprocess.CREATE_NO_WINDOW,
+            ))
+        except OSError:
+            spawn_blocked = True
+            break
+finally:
+    for child in children:
+        try:
+            child.terminate()
+        except OSError:
+            pass
+    for child in children:
+        try:
+            child.wait(timeout=2)
+        except subprocess.TimeoutExpired:
+            child.kill()
+            child.wait(timeout=2)
+
+class PROCESS_MEMORY_COUNTERS_EX(ctypes.Structure):
+    _fields_ = [
+        ("cb", ctypes.c_ulong), ("PageFaultCount", ctypes.c_ulong),
+        ("PeakWorkingSetSize", ctypes.c_size_t), ("WorkingSetSize", ctypes.c_size_t),
+        ("QuotaPeakPagedPoolUsage", ctypes.c_size_t), ("QuotaPagedPoolUsage", ctypes.c_size_t),
+        ("QuotaPeakNonPagedPoolUsage", ctypes.c_size_t), ("QuotaNonPagedPoolUsage", ctypes.c_size_t),
+        ("PagefileUsage", ctypes.c_size_t), ("PeakPagefileUsage", ctypes.c_size_t),
+        ("PrivateUsage", ctypes.c_size_t),
+    ]
+
+counters = PROCESS_MEMORY_COUNTERS_EX()
+counters.cb = ctypes.sizeof(counters)
+kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+psapi = ctypes.WinDLL("psapi", use_last_error=True)
+kernel.GetCurrentProcess.restype = wintypes.HANDLE
+psapi.GetProcessMemoryInfo.argtypes = [
+    wintypes.HANDLE, ctypes.POINTER(PROCESS_MEMORY_COUNTERS_EX), wintypes.DWORD,
+]
+psapi.GetProcessMemoryInfo.restype = wintypes.BOOL
+if not psapi.GetProcessMemoryInfo(kernel.GetCurrentProcess(), ctypes.byref(counters), counters.cb):
+    raise OSError(ctypes.get_last_error(), "GetProcessMemoryInfo failed")
+if (not network_blocked or not write_up_blocked or not spawn_blocked
+        or not admin_privileges_dropped or not memory_limit_enforced):
+    raise SystemExit("a synthetic Windows isolation boundary was not enforced")
+result = {
+    "network_blocked": network_blocked,
+    "write_up_blocked": write_up_blocked,
+    "admin_privileges_dropped": admin_privileges_dropped,
+    "memory_limit_enforced": memory_limit_enforced,
+    "process_limit_enforced": spawn_blocked,
+    "processes_started_before_limit": len(children),
+    "peak_working_set_bytes": counters.PeakWorkingSetSize,
+    "peak_commit_bytes": counters.PeakPagefileUsage,
+    "synthetic_disk_bytes": (root / "probe.bin").stat().st_size,
+    "elapsed_ms": int((time.monotonic() - start) * 1000),
+    "cpu_seconds": round(time.process_time(), 6),
+}
+(root / "result.json").write_text(json.dumps(result, sort_keys=True), encoding="ascii")
+"""
+
+
+class SandboxError(RuntimeError):
+    """The disposable isolation proof failed or was incomplete."""
+
+
+def _run(command: list[str], *, timeout: float = WALL_TIMEOUT_SECONDS) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(
+        command,
+        check=False,
+        capture_output=True,
+        encoding="utf-8",
+        errors="replace",
+        timeout=timeout,
+    )
+
+
+def _require_success(result: subprocess.CompletedProcess[str], operation: str) -> str:
+    if result.returncode != 0:
+        detail = result.stderr.strip()[-1000:]
+        raise SandboxError(f"{operation} falhou ({result.returncode}): {detail}")
+    return result.stdout.strip()
+
+
+def linux_create_command(name: str) -> list[str]:
+    """Construir apenas o container fixo de prova, sem aceitar comandos externos."""
+    if not re.fullmatch(r"biolab-f01-[0-9a-f]{32}", name):
+        raise ValueError("nome de container inválido")
+    return [
+        "docker", "create", "--name", name,
+        "--network", "none", "--cpus", "1",
+        "--memory", str(MEMORY_LIMIT_BYTES), "--memory-swap", str(MEMORY_LIMIT_BYTES),
+        "--pids-limit", str(PROCESS_LIMIT), "--read-only",
+        "--tmpfs", "/tmp:rw,noexec,nosuid,nodev,size=33554432,uid=65534,gid=65534",
+        "--cap-drop", "ALL", "--security-opt", "no-new-privileges:true",
+        "--user", "65534:65534", "--workdir", "/tmp", LINUX_IMAGE,
+        "/bin/sh", "-eu", "-c", LINUX_PROBE,
+    ]
+
+
+def validate_linux_inspect(document: dict[str, object]) -> None:
+    config = document.get("HostConfig")
+    runtime = document.get("Config")
+    if not isinstance(config, dict) or not isinstance(runtime, dict):
+        raise SandboxError("docker inspect sem HostConfig")
+    security_options = config.get("SecurityOpt")
+    capabilities = config.get("CapDrop")
+    resources = (
+        config.get("NetworkMode") == "none"
+        and config.get("NanoCpus") == 1_000_000_000
+        and config.get("Memory") == MEMORY_LIMIT_BYTES
+        and config.get("MemorySwap") == MEMORY_LIMIT_BYTES
+        and config.get("PidsLimit") == PROCESS_LIMIT
+        and config.get("ReadonlyRootfs") is True
+        and capabilities == ["ALL"]
+        and isinstance(security_options, list)
+        and "no-new-privileges:true" in security_options
+        and config.get("UsernsMode") in ("", None)
+        and runtime.get("User") == "65534:65534"
+    )
+    tmpfs = config.get("Tmpfs")
+    mount = tmpfs.get("/tmp") if isinstance(tmpfs, dict) else None
+    required_mount_options = ("rw", "noexec", "nosuid", "nodev", "size=33554432", "uid=65534", "gid=65534")
+    mount_ok = isinstance(mount, str) and all(option in mount.split(",") for option in required_mount_options)
+    if not resources or not mount_ok:
+        raise SandboxError("perfil Docker diverge dos limites aprovados")
+
+
+def _docker_json(container_id: str) -> dict[str, object]:
+    output = _require_success(_run(["docker", "inspect", container_id]), "docker inspect")
+    documents = json.loads(output)
+    if not isinstance(documents, list) or len(documents) != 1 or not isinstance(documents[0], dict):
+        raise SandboxError("resposta docker inspect inválida")
+    return documents[0]
+
+
+def _probe_metrics(output: str) -> dict[str, int]:
+    lines = [line.partition(MARKER)[2] for line in output.splitlines() if MARKER in line]
+    if len(lines) != 1:
+        raise SandboxError(f"probe Linux não produziu exatamente uma métrica: {output[-500:]!r}")
+    value = json.loads(lines[0])
+    expected = {
+        "uid": 65534,
+        "memory_limit_bytes": MEMORY_LIMIT_BYTES,
+        "process_limit": PROCESS_LIMIT,
+        "tmpfs_limit_bytes": TMPFS_LIMIT_BYTES,
+        "network_routes": 0,
+    }
+    measured = {
+        "memory_peak_bytes", "cpu_usage_usec", "cpu_quota_usec", "cpu_period_usec",
+        "tmpfs_bytes_written_before_rejection",
+    }
+    if not isinstance(value, dict) or set(value) != (set(expected) | measured):
+        raise SandboxError("esquema de métricas Linux inválido")
+    if any(value.get(key) != expected_value for key, expected_value in expected.items()):
+        raise SandboxError("probe Linux não confirmou os limites sintéticos")
+    for key in measured | set(expected):
+        if type(value.get(key)) is not int or value[key] < 0:
+            raise SandboxError(f"métrica Linux inválida: {key}")
+    if value["memory_peak_bytes"] == 0 or value["cpu_usage_usec"] == 0:
+        raise SandboxError("o kernel não reportou consumo de memória e CPU")
+    if value["memory_peak_bytes"] > MEMORY_LIMIT_BYTES:
+        raise SandboxError("memória observada excedeu o teto cgroup")
+    if value["cpu_quota_usec"] <= 0 or value["cpu_quota_usec"] != value["cpu_period_usec"]:
+        raise SandboxError("quota cgroup não corresponde a um CPU")
+    if value["cpu_usage_usec"] > WALL_TIMEOUT_SECONDS * 1_000_000:
+        raise SandboxError("CPU observada excedeu a janela da prova")
+    if not 30 * 1024 * 1024 <= value["tmpfs_bytes_written_before_rejection"] < 40 * 1024 * 1024:
+        raise SandboxError("limite de escrita tmpfs não foi exercitado")
+    return value
+
+
+def _pids_limit_events(output: str) -> int:
+    values = [
+        line.partition("F01_PIDS_LIMIT_EVENTS=")[2]
+        for line in output.splitlines() if "F01_PIDS_LIMIT_EVENTS=" in line
+    ]
+    if len(values) != 1 or not values[0].isdecimal() or int(values[0]) <= 0:
+        raise SandboxError("o kernel não registou a recusa por limite de processos")
+    return int(values[0])
+
+
+def _validate_windows_metrics(value: object) -> dict[str, object]:
+    required = {
+        "network_blocked", "write_up_blocked", "admin_privileges_dropped",
+        "memory_limit_enforced", "process_limit_enforced",
+        "processes_started_before_limit", "peak_working_set_bytes",
+        "peak_commit_bytes", "synthetic_disk_bytes", "elapsed_ms", "cpu_seconds",
+    }
+    if not isinstance(value, dict) or set(value) != required:
+        raise SandboxError("esquema de métricas Windows inválido")
+    for key in (
+        "network_blocked", "write_up_blocked", "admin_privileges_dropped",
+        "memory_limit_enforced", "process_limit_enforced",
+    ):
+        if value[key] is not True:
+            raise SandboxError(f"probe Windows não confirmou a fronteira: {key}")
+    integer_limits = {
+        "processes_started_before_limit": (1, PROCESS_LIMIT - 1),
+        "peak_working_set_bytes": (1, MEMORY_LIMIT_BYTES),
+        "peak_commit_bytes": (1, MEMORY_LIMIT_BYTES),
+        "synthetic_disk_bytes": (8 * 1024 * 1024, 8 * 1024 * 1024),
+        "elapsed_ms": (1, 14_999),
+    }
+    for key, (minimum, maximum) in integer_limits.items():
+        measured = value[key]
+        if type(measured) is not int or not minimum <= measured <= maximum:
+            raise SandboxError(f"métrica Windows inválida: {key}")
+    cpu_seconds = value["cpu_seconds"]
+    if (type(cpu_seconds) not in (int, float) or not math.isfinite(cpu_seconds)
+            or not 0 < cpu_seconds < 30):
+        raise SandboxError("métrica Windows inválida: cpu_seconds")
+    return value
+
+
+def run_linux() -> dict[str, object]:
+    if shutil.which("docker") is None:
+        raise SandboxError("Docker CLI indisponível")
+    engine_os = _require_success(_run(["docker", "info", "--format", "{{.OSType}}"]), "docker info")
+    if engine_os != "linux":
+        raise SandboxError("a prova F01.2 exige um Docker Engine Linux")
+    image = _run(["docker", "image", "inspect", LINUX_IMAGE, "--format", "{{.Id}}"])
+    _require_success(image, "verificação da imagem por digest")
+    name = f"biolab-f01-{uuid.uuid4().hex}"
+    container_id = ""
+    started = time.monotonic()
+    try:
+        container_id = _require_success(_run(linux_create_command(name)), "docker create")
+        if not re.fullmatch(r"[0-9a-f]{12,64}", container_id):
+            raise SandboxError("Docker devolveu um identificador inválido")
+        validate_linux_inspect(_docker_json(container_id))
+        _require_success(_run(["docker", "start", container_id]), "docker start")
+
+        successful_execs = 0
+        process_cap_enforced = False
+        for _ in range(PROCESS_LIMIT + 8):
+            result = _run(["docker", "exec", "--detach", container_id, "/bin/sleep", "30"])
+            if result.returncode != 0:
+                process_cap_enforced = True
+                break
+            successful_execs += 1
+        if not process_cap_enforced:
+            raise SandboxError("Docker aceitou mais processos do que o limite configurado")
+
+        pids_result = _run(["docker", "stats", "--no-stream", "--format", "{{.PIDs}}", container_id])
+        pids_text = _require_success(pids_result, "docker stats de processos")
+        if not pids_text.isdecimal() or not 1 <= int(pids_text) <= PROCESS_LIMIT:
+            raise SandboxError(f"contagem de processos Docker inválida: {pids_text!r}")
+        wait_result = _run(["docker", "wait", container_id], timeout=WALL_TIMEOUT_SECONDS + 5)
+        if _require_success(wait_result, "docker wait") != "0":
+            raise SandboxError("probe Linux não terminou com estado zero")
+
+        output = _require_success(_run(["docker", "logs", container_id]), "docker logs")
+        metrics = _probe_metrics(output)
+        pids_limit_events = _pids_limit_events(output)
+        state = _docker_json(container_id).get("State", {})
+        if not isinstance(state, dict) or state.get("Status") != "exited" or state.get("ExitCode") != 0:
+            raise SandboxError("probe Linux não terminou com estado zero")
+        return {
+            "os": "linux",
+            "image": LINUX_IMAGE,
+            "cpu_limit": 1,
+            "memory_limit_bytes": MEMORY_LIMIT_BYTES,
+            "vram_status": "not_available_no_gpu_passthrough",
+            "process_limit": PROCESS_LIMIT,
+            "process_cap_enforced": process_cap_enforced,
+            "processes_started_before_limit": successful_execs,
+            "kernel_pids_limit_events": pids_limit_events,
+            "synthetic_expected_failures": 3,
+            "metrics": metrics,
+            "elapsed_ms": int((time.monotonic() - started) * 1000),
+            "container_removed": True,
+        }
+    finally:
+        if container_id:
+            removal = _run(["docker", "rm", "--force", container_id])
+            if removal.returncode != 0:
+                raise SandboxError("não foi possível remover o container sintético")
+            remaining = _run(["docker", "inspect", container_id])
+            if remaining.returncode == 0:
+                raise SandboxError("container sintético persistiu após a limpeza")
+
+
+def _powershell(script: str, *, environment: dict[str, str]) -> str:
+    inherited = {
+        key: os.environ[key]
+        for key in ("SYSTEMROOT", "WINDIR", "PATH", "PATHEXT", "PSModulePath", "TEMP", "TMP", "USERPROFILE")
+        if key in os.environ
+    }
+    result = subprocess.run(
+        ["powershell.exe", "-NoLogo", "-NoProfile", "-NonInteractive", "-Command", script],
+        check=False,
+        capture_output=True,
+        encoding="utf-8",
+        errors="replace",
+        env={**inherited, **environment},
+        timeout=15,
+    )
+    return _require_success(result, "PowerShell de isolamento")
+
+
+def _diskpart(commands: list[str], directory: Path) -> None:
+    script_path = directory / f"diskpart-{uuid.uuid4().hex}.txt"
+    script_path.write_text("\r\n".join(commands) + "\r\n", encoding="ascii")
+    try:
+        result = subprocess.run(
+            ["diskpart.exe", "/s", str(script_path)],
+            check=False,
+            capture_output=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=30,
+        )
+        if result.returncode != 0:
+            raise SandboxError(f"diskpart falhou ({result.returncode}): {result.stdout[-500:]} {result.stderr[-500:]}")
+    finally:
+        script_path.unlink(missing_ok=True)
+
+
+def _windows_volume_space(path: Path) -> tuple[int, int]:
+    import ctypes
+    from ctypes import wintypes
+
+    kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel.GetDiskFreeSpaceExW.argtypes = [
+        wintypes.LPCWSTR, ctypes.POINTER(ctypes.c_ulonglong),
+        ctypes.POINTER(ctypes.c_ulonglong), ctypes.POINTER(ctypes.c_ulonglong),
+    ]
+    kernel.GetDiskFreeSpaceExW.restype = wintypes.BOOL
+    available = ctypes.c_ulonglong()
+    total = ctypes.c_ulonglong()
+    free = ctypes.c_ulonglong()
+    if not kernel.GetDiskFreeSpaceExW(
+        str(path), ctypes.byref(available), ctypes.byref(total), ctypes.byref(free),
+    ):
+        raise ctypes.WinError(ctypes.get_last_error())
+    return total.value, available.value
+
+
+def _exercise_windows_disk_limit(root: Path) -> tuple[int, int, int]:
+    path = root / "capacity-probe.bin"
+    block = bytes(1024 * 1024)
+    total, available_before = _windows_volume_space(root)
+    written = 0
+    disk_full = False
+    try:
+        with path.open("xb", buffering=0) as stream:
+            while written < WINDOWS_VHD_LIMIT_BYTES + len(block):
+                try:
+                    count = stream.write(block)
+                except OSError as error:
+                    if error.errno != 28 and getattr(error, "winerror", None) != 112:
+                        raise
+                    disk_full = True
+                    break
+                if count != len(block):
+                    disk_full = True
+                    written += count
+                    break
+                written += count
+    finally:
+        path.unlink(missing_ok=True)
+    if not disk_full or not WINDOWS_VHD_LIMIT_BYTES // 2 <= written < WINDOWS_VHD_LIMIT_BYTES + len(block):
+        raise SandboxError("o volume Windows não impôs o teto sintético de disco")
+    total_after, available_after = _windows_volume_space(root)
+    if total_after != total or available_after < available_before - 1024 * 1024:
+        raise SandboxError("o espaço do volume sintético não foi reposto após limpeza")
+    return total, written, available_after
+
+
+def _windows_job() -> tuple[int, object, int]:
+    import ctypes
+    from ctypes import wintypes
+
+    class IoCounters(ctypes.Structure):
+        _fields_ = [(name, ctypes.c_ulonglong) for name in (
+            "ReadOperationCount", "WriteOperationCount", "OtherOperationCount",
+            "ReadTransferCount", "WriteTransferCount", "OtherTransferCount",
+        )]
+
+    class BasicLimit(ctypes.Structure):
+        _fields_ = [
+            ("PerProcessUserTimeLimit", ctypes.c_longlong), ("PerJobUserTimeLimit", ctypes.c_longlong),
+            ("LimitFlags", wintypes.DWORD), ("MinimumWorkingSetSize", ctypes.c_size_t),
+            ("MaximumWorkingSetSize", ctypes.c_size_t), ("ActiveProcessLimit", wintypes.DWORD),
+            ("Affinity", ctypes.c_size_t), ("PriorityClass", wintypes.DWORD),
+            ("SchedulingClass", wintypes.DWORD),
+        ]
+
+    class ExtendedLimit(ctypes.Structure):
+        _fields_ = [
+            ("BasicLimitInformation", BasicLimit), ("IoInfo", IoCounters),
+            ("ProcessMemoryLimit", ctypes.c_size_t), ("JobMemoryLimit", ctypes.c_size_t),
+            ("PeakProcessMemoryUsed", ctypes.c_size_t), ("PeakJobMemoryUsed", ctypes.c_size_t),
+        ]
+
+    class CpuRateControl(ctypes.Structure):
+        _fields_ = [("ControlFlags", wintypes.DWORD), ("CpuRate", wintypes.DWORD)]
+
+    kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel.CreateJobObjectW.argtypes = [ctypes.c_void_p, wintypes.LPCWSTR]
+    kernel.CreateJobObjectW.restype = wintypes.HANDLE
+    kernel.SetInformationJobObject.argtypes = [
+        wintypes.HANDLE, wintypes.INT, ctypes.c_void_p, wintypes.DWORD,
+    ]
+    kernel.SetInformationJobObject.restype = wintypes.BOOL
+    kernel.QueryInformationJobObject.argtypes = [
+        wintypes.HANDLE, wintypes.INT, ctypes.c_void_p, wintypes.DWORD,
+        ctypes.POINTER(wintypes.DWORD),
+    ]
+    kernel.QueryInformationJobObject.restype = wintypes.BOOL
+    kernel.CloseHandle.argtypes = [wintypes.HANDLE]
+    kernel.CloseHandle.restype = wintypes.BOOL
+    handle = kernel.CreateJobObjectW(None, None)
+    if not handle:
+        raise ctypes.WinError(ctypes.get_last_error())
+    limits = ExtendedLimit()
+    required_limit_flags = (
+        JOB_OBJECT_LIMIT_PROCESS_TIME | JOB_OBJECT_LIMIT_ACTIVE_PROCESS
+        | JOB_OBJECT_LIMIT_JOB_MEMORY | JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
+    )
+    limits.BasicLimitInformation.LimitFlags = required_limit_flags
+    limits.BasicLimitInformation.PerProcessUserTimeLimit = 30 * 10_000_000
+    limits.BasicLimitInformation.ActiveProcessLimit = PROCESS_LIMIT
+    limits.JobMemoryLimit = MEMORY_LIMIT_BYTES
+    if not kernel.SetInformationJobObject(handle, 9, ctypes.byref(limits), ctypes.sizeof(limits)):
+        error = ctypes.WinError(ctypes.get_last_error())
+        kernel.CloseHandle(handle)
+        raise error
+    logical_cpus = os.cpu_count() or 1
+    expected_cpu_rate = min(10_000, max(1, round(10_000 / logical_cpus)))
+    cpu_limit = CpuRateControl(
+        JOB_OBJECT_CPU_RATE_CONTROL_ENABLE | JOB_OBJECT_CPU_RATE_CONTROL_HARD_CAP,
+        expected_cpu_rate,
+    )
+    if not kernel.SetInformationJobObject(handle, 15, ctypes.byref(cpu_limit), ctypes.sizeof(cpu_limit)):
+        error = ctypes.WinError(ctypes.get_last_error())
+        kernel.CloseHandle(handle)
+        raise error
+    actual_limits = ExtendedLimit()
+    returned_length = wintypes.DWORD()
+    if not kernel.QueryInformationJobObject(
+        handle, JOB_OBJECT_EXTENDED_LIMIT_INFORMATION, ctypes.byref(actual_limits),
+        ctypes.sizeof(actual_limits), ctypes.byref(returned_length),
+    ):
+        error = ctypes.WinError(ctypes.get_last_error())
+        kernel.CloseHandle(handle)
+        raise error
+    if (
+        actual_limits.BasicLimitInformation.LimitFlags & required_limit_flags != required_limit_flags
+        or actual_limits.BasicLimitInformation.ActiveProcessLimit != PROCESS_LIMIT
+        or actual_limits.JobMemoryLimit != MEMORY_LIMIT_BYTES
+        or returned_length.value != ctypes.sizeof(actual_limits)
+    ):
+        kernel.CloseHandle(handle)
+        raise SandboxError("Job Object não aplicou os limites de memória/processos pedidos")
+    actual_cpu_limit = CpuRateControl()
+    if not kernel.QueryInformationJobObject(
+        handle, JOB_OBJECT_CPU_RATE_CONTROL_INFORMATION, ctypes.byref(actual_cpu_limit),
+        ctypes.sizeof(actual_cpu_limit), ctypes.byref(returned_length),
+    ):
+        error = ctypes.WinError(ctypes.get_last_error())
+        kernel.CloseHandle(handle)
+        raise error
+    expected_cpu_flags = JOB_OBJECT_CPU_RATE_CONTROL_ENABLE | JOB_OBJECT_CPU_RATE_CONTROL_HARD_CAP
+    if (
+        actual_cpu_limit.ControlFlags & expected_cpu_flags != expected_cpu_flags
+        or actual_cpu_limit.CpuRate != expected_cpu_rate
+        or returned_length.value != ctypes.sizeof(actual_cpu_limit)
+    ):
+        kernel.CloseHandle(handle)
+        raise SandboxError("Job Object não aplicou o teto de CPU pedido")
+    kernel.AssignProcessToJobObject.argtypes = [wintypes.HANDLE, wintypes.HANDLE]
+    kernel.AssignProcessToJobObject.restype = wintypes.BOOL
+    kernel.ResumeThread.argtypes = [wintypes.HANDLE]
+    kernel.ResumeThread.restype = wintypes.DWORD
+    kernel.TerminateProcess.argtypes = [wintypes.HANDLE, wintypes.UINT]
+    kernel.TerminateJobObject.argtypes = [wintypes.HANDLE, wintypes.UINT]
+    kernel.WaitForSingleObject.argtypes = [wintypes.HANDLE, wintypes.DWORD]
+    kernel.WaitForSingleObject.restype = wintypes.DWORD
+    kernel.GetExitCodeProcess.argtypes = [wintypes.HANDLE, ctypes.POINTER(wintypes.DWORD)]
+    kernel.GetExitCodeProcess.restype = wintypes.BOOL
+    return handle, kernel, expected_cpu_rate
+
+
+def _create_restricted_low_token() -> tuple[int, object, tuple[object, object]]:
+    import ctypes
+    from ctypes import wintypes
+
+    class SidAndAttributes(ctypes.Structure):
+        _fields_ = [("Sid", wintypes.LPVOID), ("Attributes", wintypes.DWORD)]
+
+    class MandatoryLabel(ctypes.Structure):
+        _fields_ = [("Label", SidAndAttributes)]
+
+    advapi = ctypes.WinDLL("advapi32", use_last_error=True)
+    kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel.GetCurrentProcess.restype = wintypes.HANDLE
+    kernel.CloseHandle.argtypes = [wintypes.HANDLE]
+    kernel.CloseHandle.restype = wintypes.BOOL
+    kernel.LocalFree.argtypes = [wintypes.HLOCAL]
+    kernel.LocalFree.restype = wintypes.HLOCAL
+    advapi.OpenProcessToken.argtypes = [wintypes.HANDLE, wintypes.DWORD, ctypes.POINTER(wintypes.HANDLE)]
+    advapi.OpenProcessToken.restype = wintypes.BOOL
+    advapi.CreateRestrictedToken.argtypes = [
+        wintypes.HANDLE, wintypes.DWORD, wintypes.DWORD,
+        ctypes.POINTER(SidAndAttributes), wintypes.DWORD, ctypes.c_void_p,
+        wintypes.DWORD, ctypes.c_void_p, ctypes.POINTER(wintypes.HANDLE),
+    ]
+    advapi.CreateRestrictedToken.restype = wintypes.BOOL
+    advapi.ConvertStringSidToSidW.argtypes = [wintypes.LPCWSTR, ctypes.POINTER(wintypes.LPVOID)]
+    advapi.ConvertStringSidToSidW.restype = wintypes.BOOL
+    advapi.GetLengthSid.argtypes = [wintypes.LPVOID, ctypes.POINTER(wintypes.DWORD)]
+    advapi.GetLengthSid.restype = wintypes.BOOL
+    advapi.SetTokenInformation.argtypes = [wintypes.HANDLE, wintypes.INT, ctypes.c_void_p, wintypes.DWORD]
+    advapi.SetTokenInformation.restype = wintypes.BOOL
+    advapi.DuplicateToken.argtypes = [wintypes.HANDLE, wintypes.DWORD, ctypes.POINTER(wintypes.HANDLE)]
+    advapi.DuplicateToken.restype = wintypes.BOOL
+    advapi.CheckTokenMembership.argtypes = [wintypes.HANDLE, wintypes.LPVOID, ctypes.POINTER(wintypes.BOOL)]
+    advapi.CheckTokenMembership.restype = wintypes.BOOL
+
+    original = wintypes.HANDLE()
+    restricted = wintypes.HANDLE()
+    impersonation = wintypes.HANDLE()
+    admin_sid = wintypes.LPVOID()
+    low_sid = wintypes.LPVOID()
+    if not advapi.OpenProcessToken(
+        kernel.GetCurrentProcess(), 0x0002 | 0x0008 | 0x0001 | 0x0080 | 0x0100,
+        ctypes.byref(original),
+    ):
+        raise ctypes.WinError(ctypes.get_last_error())
+    try:
+        if not advapi.ConvertStringSidToSidW("S-1-5-32-544", ctypes.byref(admin_sid)):
+            raise ctypes.WinError(ctypes.get_last_error())
+        if not advapi.ConvertStringSidToSidW("S-1-16-4096", ctypes.byref(low_sid)):
+            raise ctypes.WinError(ctypes.get_last_error())
+        disabled = (SidAndAttributes * 1)(SidAndAttributes(admin_sid, 0))
+        if not advapi.CreateRestrictedToken(
+            original, 0x0001 | 0x0004, 1, disabled, 0, None, 0, None,
+            ctypes.byref(restricted),
+        ):
+            raise ctypes.WinError(ctypes.get_last_error())
+        label = MandatoryLabel(SidAndAttributes(low_sid, 0x00000020))
+        length = wintypes.DWORD()
+        if not advapi.GetLengthSid(low_sid, ctypes.byref(length)):
+            raise ctypes.WinError(ctypes.get_last_error())
+        if not advapi.SetTokenInformation(
+            restricted, 25, ctypes.byref(label), ctypes.sizeof(label) + length.value,
+        ):
+            raise ctypes.WinError(ctypes.get_last_error())
+        # CheckTokenMembership requires an impersonation token, while the
+        # restricted token used to launch the probe is a primary token.
+        if not advapi.DuplicateToken(restricted, 2, ctypes.byref(impersonation)):
+            raise ctypes.WinError(ctypes.get_last_error())
+        is_admin = wintypes.BOOL()
+        if not advapi.CheckTokenMembership(impersonation, admin_sid, ctypes.byref(is_admin)):
+            raise ctypes.WinError(ctypes.get_last_error())
+        if is_admin.value:
+            raise SandboxError("token restrito ainda tem pertença administrativa")
+        return restricted, kernel, (admin_sid, low_sid)
+    except Exception:
+        if restricted:
+            kernel.CloseHandle(restricted)
+        for sid in (admin_sid, low_sid):
+            if sid:
+                kernel.LocalFree(sid)
+        raise
+    finally:
+        if impersonation:
+            kernel.CloseHandle(impersonation)
+        kernel.CloseHandle(original)
+
+
+def _start_windows_probe(root: Path, guard: Path, job: int, kernel: object) -> tuple[int, int]:
+    import ctypes
+    from ctypes import wintypes
+
+    class StartupInfo(ctypes.Structure):
+        _fields_ = [
+            ("cb", wintypes.DWORD), ("lpReserved", wintypes.LPWSTR),
+            ("lpDesktop", wintypes.LPWSTR), ("lpTitle", wintypes.LPWSTR),
+            ("dwX", wintypes.DWORD), ("dwY", wintypes.DWORD),
+            ("dwXSize", wintypes.DWORD), ("dwYSize", wintypes.DWORD),
+            ("dwXCountChars", wintypes.DWORD), ("dwYCountChars", wintypes.DWORD),
+            ("dwFillAttribute", wintypes.DWORD), ("dwFlags", wintypes.DWORD),
+            ("wShowWindow", wintypes.WORD), ("cbReserved2", wintypes.WORD),
+            ("lpReserved2", ctypes.POINTER(ctypes.c_ubyte)),
+            ("hStdInput", wintypes.HANDLE), ("hStdOutput", wintypes.HANDLE),
+            ("hStdError", wintypes.HANDLE),
+        ]
+
+    class ProcessInfo(ctypes.Structure):
+        _fields_ = [
+            ("hProcess", wintypes.HANDLE), ("hThread", wintypes.HANDLE),
+            ("dwProcessId", wintypes.DWORD), ("dwThreadId", wintypes.DWORD),
+        ]
+
+    startup = StartupInfo()
+    startup.cb = ctypes.sizeof(startup)
+    process = ProcessInfo()
+    command = subprocess.list2cmdline([sys.executable, "-I", "-S", "-c", WINDOWS_CHILD])
+    mutable_command = ctypes.create_unicode_buffer(command)
+    environment = {
+        "SYSTEMROOT": os.environ.get("SYSTEMROOT", r"C:\Windows"),
+        "PATH": "",
+        "TEMP": str(root), "TMP": str(root),
+        "F01_SANDBOX_DIR": str(root), "F01_GUARD_FILE": str(guard),
+        "PYTHONDONTWRITEBYTECODE": "1", "PYTHONNOUSERSITE": "1", "PYTHONUTF8": "1",
+    }
+    ordered_environment = sorted(environment.items(), key=lambda item: item[0].casefold())
+    block = ctypes.create_unicode_buffer(
+        "\0".join(f"{key}={value}" for key, value in ordered_environment) + "\0\0"
+    )
+    restricted, token_kernel, allocated_sids = _create_restricted_low_token()
+    advapi = ctypes.WinDLL("advapi32", use_last_error=True)
+    advapi.CreateProcessAsUserW.argtypes = [
+        wintypes.HANDLE, wintypes.LPCWSTR, wintypes.LPWSTR,
+        ctypes.c_void_p, ctypes.c_void_p, wintypes.BOOL, wintypes.DWORD,
+        wintypes.LPVOID, wintypes.LPCWSTR, ctypes.POINTER(StartupInfo),
+        ctypes.POINTER(ProcessInfo),
+    ]
+    advapi.CreateProcessAsUserW.restype = wintypes.BOOL
+    try:
+        created = advapi.CreateProcessAsUserW(
+            restricted, sys.executable, mutable_command, None, None, False,
+            0x00000004 | 0x08000000 | 0x00000400, ctypes.cast(block, wintypes.LPVOID),
+            str(root), ctypes.byref(startup), ctypes.byref(process),
+        )
+        if not created:
+            raise ctypes.WinError(ctypes.get_last_error())
+        if not kernel.AssignProcessToJobObject(job, process.hProcess):
+            raise ctypes.WinError(ctypes.get_last_error())
+        if kernel.ResumeThread(process.hThread) == 0xFFFFFFFF:
+            raise ctypes.WinError(ctypes.get_last_error())
+        return process.hProcess, process.hThread
+    except Exception:
+        kernel.TerminateProcess(process.hProcess, 1)
+        kernel.CloseHandle(process.hThread)
+        kernel.CloseHandle(process.hProcess)
+        raise
+    finally:
+        token_kernel.CloseHandle(restricted)
+        for sid in allocated_sids:
+            token_kernel.LocalFree(sid)
+
+
+def _windows_job_active_processes(job: int, kernel: object) -> int:
+    import ctypes
+    from ctypes import wintypes
+
+    class BasicAccounting(ctypes.Structure):
+        _fields_ = [
+            ("TotalUserTime", ctypes.c_longlong),
+            ("TotalKernelTime", ctypes.c_longlong),
+            ("ThisPeriodTotalUserTime", ctypes.c_longlong),
+            ("ThisPeriodTotalKernelTime", ctypes.c_longlong),
+            ("TotalPageFaultCount", wintypes.DWORD),
+            ("TotalProcesses", wintypes.DWORD),
+            ("ActiveProcesses", wintypes.DWORD),
+            ("TotalTerminatedProcesses", wintypes.DWORD),
+        ]
+
+    accounting = BasicAccounting()
+    returned_length = wintypes.DWORD()
+    if not kernel.QueryInformationJobObject(
+        job, 1, ctypes.byref(accounting), ctypes.sizeof(accounting),
+        ctypes.byref(returned_length),
+    ):
+        raise ctypes.WinError(ctypes.get_last_error())
+    if returned_length.value != ctypes.sizeof(accounting):
+        raise SandboxError("Job Object devolveu contagem de processos incompleta")
+    return accounting.ActiveProcesses
+
+
+def _wait_for_empty_windows_job(job: int, kernel: object) -> bool:
+    if _windows_job_active_processes(job, kernel) == 0:
+        return False
+    if not kernel.TerminateJobObject(job, 1):
+        import ctypes
+
+        raise ctypes.WinError(ctypes.get_last_error())
+    deadline = time.monotonic() + 3
+    while time.monotonic() < deadline:
+        if _windows_job_active_processes(job, kernel) == 0:
+            return True
+        time.sleep(0.05)
+    raise SandboxError("processos sintéticos persistiram no Job Object")
+
+
+def run_windows() -> dict[str, object]:
+    import ctypes
+    from ctypes import wintypes
+
+    if (os.name != "nt" or os.environ.get("GITHUB_ACTIONS") != "true"
+            or os.environ.get("F01_RUNNER_ENVIRONMENT") != "github-hosted"):
+        raise SandboxError("o perfil Windows só corre no runner GitHub Actions descartável")
+    if os.environ.get("GITHUB_EVENT_NAME") not in {"pull_request", "push"}:
+        raise SandboxError("evento GitHub não permitido para a prova sintética")
+
+    started = time.monotonic()
+    run_id = re.sub(r"[^0-9A-Za-z-]", "", os.environ.get("GITHUB_RUN_ID", ""))
+    rule_name = f"BioLab-F01-{run_id}-{uuid.uuid4().hex}"
+    powershell_add = (
+        "$ErrorActionPreference='Stop'; "
+        "if (Get-NetFirewallRule -DisplayName $env:F01_RULE_NAME -ErrorAction SilentlyContinue) { throw 'duplicate rule' }; "
+        "New-NetFirewallRule -DisplayName $env:F01_RULE_NAME -Direction Outbound -Action Block "
+        "-Program $env:F01_PROGRAM -Profile Any -Enabled True | Out-Null; "
+        "$rule=Get-NetFirewallRule -DisplayName $env:F01_RULE_NAME; "
+        "$app=$rule | Get-NetFirewallApplicationFilter; "
+        "if (!$rule.Enabled -or $rule.Direction -ne 'Outbound' -or $rule.Action -ne 'Block' "
+        "-or $app.Program -ine $env:F01_PROGRAM) { throw 'firewall rule mismatch' }; $rule.DisplayName"
+    )
+    powershell_remove = (
+        "$ErrorActionPreference='Stop'; "
+        "Get-NetFirewallRule -DisplayName $env:F01_RULE_NAME -ErrorAction SilentlyContinue | "
+        "Remove-NetFirewallRule -ErrorAction SilentlyContinue; "
+        "if (Get-NetFirewallRule -DisplayName $env:F01_RULE_NAME -ErrorAction SilentlyContinue) { throw 'rule persists' }"
+    )
+    temporary_path: Path
+    root: Path
+    vhd_path: Path
+    volume_total = disk_used = disk_free_after = 0
+    result: dict[str, object] | None = None
+    with tempfile.TemporaryDirectory(prefix="biolab-f01-") as temporary:
+        parent = Path(temporary)
+        temporary_path = parent
+        root = parent / "sandbox"
+        root.mkdir()
+        vhd_path = parent / "workspace.vhdx"
+        job = 0
+        kernel = None
+        process = thread = 0
+        rule_created = False
+        try:
+            label = f"F01{uuid.uuid4().hex[:8]}"
+            _diskpart(
+                [
+                    f'create vdisk file="{vhd_path}" maximum={WINDOWS_VHD_LIMIT_BYTES // (1024 * 1024)} type=expandable',
+                    f'select vdisk file="{vhd_path}"', "attach vdisk", "create partition primary",
+                    f"format fs=ntfs quick label={label}", f'assign mount="{root}"',
+                ],
+                parent,
+            )
+            volume_total, _ = _windows_volume_space(root)
+            if not WINDOWS_VHD_LIMIT_BYTES * 3 // 4 <= volume_total <= WINDOWS_VHD_LIMIT_BYTES:
+                raise SandboxError("capacidade do VHDX Windows diverge do teto de 128 MiB")
+            volume_total, disk_used, disk_free_after = _exercise_windows_disk_limit(root)
+            guard = parent / "medium-integrity-guard.txt"
+            guard.write_text("protected", encoding="ascii")
+            _powershell(
+                "$ErrorActionPreference='Stop'; & icacls.exe $env:F01_SANDBOX_DIR /setintegritylevel low | Out-Null; "
+                "if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }; "
+                "& icacls.exe $env:F01_GUARD_FILE /setintegritylevel medium | Out-Null; exit $LASTEXITCODE",
+                environment={"F01_SANDBOX_DIR": str(root), "F01_GUARD_FILE": str(guard)},
+            )
+            rule_created = True
+            _powershell(
+                powershell_add,
+                environment={"F01_RULE_NAME": rule_name, "F01_PROGRAM": sys.executable},
+            )
+            job, kernel, cpu_limit_rate = _windows_job()
+            process, thread = _start_windows_probe(root, guard, job, kernel)
+            if kernel.WaitForSingleObject(process, 15_000) != 0:
+                kernel.TerminateJobObject(job, 1)
+                raise SandboxError("probe Windows excedeu 15 segundos")
+            exit_code = wintypes.DWORD()
+            if not kernel.GetExitCodeProcess(process, ctypes.byref(exit_code)) or exit_code.value != 0:
+                raise SandboxError("probe Windows não confirmou os limites sintéticos")
+            straggler_processes_terminated = _wait_for_empty_windows_job(job, kernel)
+            result_path = root / "result.json"
+            if not result_path.is_file():
+                raise SandboxError("probe Windows não publicou métricas")
+            metrics = _validate_windows_metrics(
+                json.loads(result_path.read_text(encoding="ascii"))
+            )
+            disk_total_after_probe, disk_free_after = _windows_volume_space(root)
+            if disk_total_after_probe != volume_total:
+                raise SandboxError("o probe saiu do volume VHDX limitado")
+            metrics["disk_limit_bytes"] = volume_total
+            metrics["disk_capacity_probe_bytes"] = disk_used
+            metrics["disk_free_after_probe_bytes"] = disk_free_after
+            metrics["cpu_limit_rate_permyriad"] = cpu_limit_rate
+            metrics["cpu_limit_percent_system"] = cpu_limit_rate / 100
+            metrics["active_processes_after_probe"] = 0
+            metrics["straggler_processes_terminated"] = straggler_processes_terminated
+            metrics["vram_status"] = "not_available_on_github_hosted_runner"
+            metrics["synthetic_expected_failures"] = 5
+            result = {
+                "os": "windows",
+                "runner_ephemeral": True,
+                "network_rule_program": Path(sys.executable).name,
+                "process_limit": PROCESS_LIMIT,
+                "memory_limit_bytes": MEMORY_LIMIT_BYTES,
+                "metrics": metrics,
+                "elapsed_ms": int((time.monotonic() - started) * 1000),
+                "artifacts_persist": False,
+            }
+        finally:
+            cleanup_errors: list[str] = []
+            try:
+                for label, handle in (("Job Object", job), ("thread", thread), ("processo", process)):
+                    if handle and kernel is not None and not kernel.CloseHandle(handle):
+                        cleanup_errors.append(label)
+            finally:
+                try:
+                    if rule_created:
+                        _powershell(powershell_remove, environment={"F01_RULE_NAME": rule_name})
+                finally:
+                    if vhd_path.exists():
+                        _diskpart([f'select vdisk file="{vhd_path}"', "detach vdisk"], parent)
+                        if volume_total and _windows_volume_space(root)[0] == volume_total:
+                            raise SandboxError("o VHDX Windows permaneceu montado")
+            if cleanup_errors:
+                raise SandboxError(
+                    "não foi possível fechar handles Windows: " + ", ".join(cleanup_errors)
+                )
+    if result is None:
+        raise SandboxError("prova Windows não produziu resultado")
+    if temporary_path.exists() or root.exists():
+        raise SandboxError("artefactos temporários Windows persistiram")
+    return result
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("platform", choices=("linux", "windows"))
+    args = parser.parse_args(argv)
+    try:
+        result = run_linux() if args.platform == "linux" else run_windows()
+    except (OSError, ValueError, SandboxError, subprocess.TimeoutExpired, json.JSONDecodeError) as error:
+        print(f"F01_SANDBOX=FAIL: {error}", file=sys.stderr)
+        return 1
+    print("F01_SANDBOX=PASS " + json.dumps(result, sort_keys=True))
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

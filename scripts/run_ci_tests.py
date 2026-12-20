@@ -19,7 +19,7 @@ PATTERNS = {
     'metadata': 'e2e_metadata.py',
 }
 # Pisos unitários: #321 (49827266549) e regressões #323 (49827001647),
-# 781 IDs em 72 módulos: dez novos IDs do catálogo/projeção de #438 e o
+# 790 IDs em 73 módulos: dez novos IDs do catálogo/projeção de #438 e o
 # teclado: árvore de acessibilidade computada do painel sintético (#44).
 # Crescimento livre; reduções ou movimentos deliberados exigem revisão.
 MIN_MODULE_TESTS = {
@@ -56,8 +56,9 @@ MIN_MODULE_TESTS = {
         'test_demo_package': 9,
         'test_demo_panel': 12,
         'test_dependency_lock': 3,
-        'test_docs_links': 14,
+        'test_docs_links': 16,
         'test_evidence_compare_once': 5,
+        'test_f01_sandbox': 7,
         'test_exchange_log_pack': 11,
         'test_graphics_inventory': 31,
         'test_hardware_compare': 20,

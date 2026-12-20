@@ -1,0 +1,191 @@
+"""Regressões do runner F01.2 sem executar payloads fora da sandbox."""
+
+import json
+import subprocess
+import unittest
+from unittest.mock import patch
+
+from scripts import f01_sandbox
+
+
+def _valid_inspect():
+    return {
+        "Config": {"User": "65534:65534"},
+        "HostConfig": {
+            "NetworkMode": "none",
+            "NanoCpus": 1_000_000_000,
+            "Memory": f01_sandbox.MEMORY_LIMIT_BYTES,
+            "MemorySwap": f01_sandbox.MEMORY_LIMIT_BYTES,
+            "PidsLimit": f01_sandbox.PROCESS_LIMIT,
+            "ReadonlyRootfs": True,
+            "CapDrop": ["ALL"],
+            "SecurityOpt": ["no-new-privileges:true"],
+            "UsernsMode": "",
+            "Tmpfs": {
+                "/tmp": "rw,noexec,nosuid,nodev,size=33554432,uid=65534,gid=65534",
+            },
+        },
+    }
+
+
+class F01SandboxTests(unittest.TestCase):
+    def test_linux_command_is_pinned_and_has_all_required_limits(self):
+        command = f01_sandbox.linux_create_command("biolab-f01-" + "a" * 32)
+        self.assertIn(f01_sandbox.LINUX_IMAGE, command)
+        self.assertIn("none", command)
+        self.assertIn(str(f01_sandbox.MEMORY_LIMIT_BYTES), command)
+        self.assertIn("--pids-limit", command)
+        self.assertIn("--read-only", command)
+        self.assertIn("--cap-drop", command)
+        self.assertIn("no-new-privileges:true", command)
+        self.assertIn(f01_sandbox.LINUX_PROBE, command)
+        self.assertNotIn("pip", " ".join(command).lower())
+        with self.assertRaises(ValueError):
+            f01_sandbox.linux_create_command("biolab-f01-" + "../" + "a" * 29)
+
+    def test_linux_inspect_requires_every_enforced_boundary(self):
+        f01_sandbox.validate_linux_inspect(_valid_inspect())
+        unsafe_changes = (
+            ("NetworkMode", "bridge"),
+            ("NanoCpus", 0),
+            ("Memory", 0),
+            ("MemorySwap", 0),
+            ("PidsLimit", 0),
+            ("ReadonlyRootfs", False),
+            ("CapDrop", []),
+            ("SecurityOpt", []),
+        )
+        for field, unsafe in unsafe_changes:
+            with self.subTest(field=field):
+                document = _valid_inspect()
+                document["HostConfig"][field] = unsafe
+                with self.assertRaises(f01_sandbox.SandboxError):
+                    f01_sandbox.validate_linux_inspect(document)
+
+    def test_linux_inspect_rejects_writable_or_executable_tmpfs(self):
+        invalid_mounts = (
+            "rw,exec,nosuid,nodev,size=33554432,uid=65534,gid=65534",
+            "rw,noexec,suid,nodev,size=33554432,uid=65534,gid=65534",
+            "rw,noexec,nosuid,dev,size=33554432,uid=65534,gid=65534",
+            "rw,noexec,nosuid,nodev,size=33554433,uid=65534,gid=65534",
+            "rw,noexec,nosuid,nodev,size=33554432,uid=0,gid=65534",
+            "rw,noexec,nosuid,nodev,size=33554432,uid=65534,gid=0",
+        )
+        for mount in invalid_mounts:
+            with self.subTest(mount=mount):
+                document = _valid_inspect()
+                document["HostConfig"]["Tmpfs"]["/tmp"] = mount
+                with self.assertRaises(f01_sandbox.SandboxError):
+                    f01_sandbox.validate_linux_inspect(document)
+
+    def test_linux_metrics_require_bounded_memory_and_exercised_disk_limit(self):
+        valid = {
+            "uid": 65534,
+            "memory_peak_bytes": 8 * 1024 * 1024,
+            "memory_limit_bytes": f01_sandbox.MEMORY_LIMIT_BYTES,
+            "cpu_usage_usec": 125,
+            "cpu_quota_usec": 100_000,
+            "cpu_period_usec": 100_000,
+            "process_limit": f01_sandbox.PROCESS_LIMIT,
+            "tmpfs_limit_bytes": f01_sandbox.TMPFS_LIMIT_BYTES,
+            "tmpfs_bytes_written_before_rejection": 32 * 1024 * 1024,
+            "network_routes": 0,
+        }
+        parsed = f01_sandbox._probe_metrics(
+            f"prefix {f01_sandbox.MARKER}{json.dumps(valid)}\n"
+        )
+        self.assertEqual(parsed, valid)
+        self.assertEqual(f01_sandbox._pids_limit_events("F01_PIDS_LIMIT_EVENTS=3\n"), 3)
+        with self.assertRaises(f01_sandbox.SandboxError):
+            f01_sandbox._pids_limit_events("F01_PIDS_LIMIT_EVENTS=0\n")
+        for changes in (
+            {"uid": 0},
+            {"memory_peak_bytes": 0},
+            {"memory_peak_bytes": -1},
+            {"cpu_usage_usec": 0},
+            {"memory_limit_bytes": f01_sandbox.MEMORY_LIMIT_BYTES * 2},
+            {"cpu_period_usec": 50_000},
+            {"tmpfs_bytes_written_before_rejection": 0},
+            {"network_routes": 1},
+        ):
+            with self.subTest(changes=changes):
+                invalid = {**valid, **changes}
+                with self.assertRaises(f01_sandbox.SandboxError):
+                    f01_sandbox._probe_metrics(
+                        f"{f01_sandbox.MARKER}{json.dumps(invalid)}"
+                    )
+        for invalid in ("[]", json.dumps({**valid, "unexpected": 1})):
+            with self.subTest(invalid=invalid):
+                with self.assertRaises(f01_sandbox.SandboxError):
+                    f01_sandbox._probe_metrics(f"{f01_sandbox.MARKER}{invalid}")
+
+    def test_linux_container_is_removed_even_when_start_fails(self):
+        inspect = json.dumps([_valid_inspect()])
+        calls = []
+
+        def fake_run(command, **_kwargs):
+            calls.append(command)
+            if command[:3] == ["docker", "info", "--format"]:
+                return subprocess.CompletedProcess(command, 0, "linux", "")
+            if command[:3] == ["docker", "image", "inspect"]:
+                return subprocess.CompletedProcess(command, 0, "sha256:image", "")
+            if command[:2] == ["docker", "create"]:
+                return subprocess.CompletedProcess(command, 0, "a" * 64, "")
+            if command[:2] == ["docker", "inspect"]:
+                if len([item for item in calls if item[:2] == ["docker", "inspect"]]) == 1:
+                    return subprocess.CompletedProcess(command, 0, inspect, "")
+                return subprocess.CompletedProcess(command, 1, "", "No such object")
+            if command[:3] == ["docker", "start", "a" * 64]:
+                return subprocess.CompletedProcess(command, 1, "", "synthetic failure")
+            if command[:3] == ["docker", "rm", "--force"]:
+                return subprocess.CompletedProcess(command, 0, "a" * 64, "")
+            self.fail(f"comando Docker inesperado: {command}")
+
+        with patch.object(f01_sandbox.shutil, "which", return_value="docker"), \
+             patch.object(f01_sandbox, "_run", side_effect=fake_run):
+            with self.assertRaises(f01_sandbox.SandboxError):
+                f01_sandbox.run_linux()
+        self.assertEqual(sum(call[:3] == ["docker", "rm", "--force"] for call in calls), 1)
+
+    def test_windows_probe_refuses_local_or_non_github_execution(self):
+        with patch.dict(f01_sandbox.os.environ, {}, clear=True), \
+             patch.object(f01_sandbox.os, "name", "nt"):
+            with self.assertRaisesRegex(f01_sandbox.SandboxError, "runner GitHub Actions"):
+                f01_sandbox.run_windows()
+
+    def test_windows_probe_code_and_metrics_require_confirmed_limits(self):
+        source = f01_sandbox.WINDOWS_CHILD
+        compile(source, "<f01-windows-probe>", "exec")
+        self.assertLess(
+            source.index("import ctypes.wintypes as wintypes"),
+            source.index("IsUserAnAdmin"),
+        )
+        valid = {
+            "network_blocked": True,
+            "write_up_blocked": True,
+            "admin_privileges_dropped": True,
+            "memory_limit_enforced": True,
+            "process_limit_enforced": True,
+            "processes_started_before_limit": 31,
+            "peak_working_set_bytes": 16 * 1024 * 1024,
+            "peak_commit_bytes": 24 * 1024 * 1024,
+            "synthetic_disk_bytes": 8 * 1024 * 1024,
+            "elapsed_ms": 4_000,
+            "cpu_seconds": 1.25,
+        }
+        self.assertEqual(f01_sandbox._validate_windows_metrics(valid), valid)
+        for invalid in (
+            [],
+            {**valid, "memory_limit_enforced": False},
+            {**valid, "peak_commit_bytes": f01_sandbox.MEMORY_LIMIT_BYTES + 1},
+            {**valid, "processes_started_before_limit": f01_sandbox.PROCESS_LIMIT},
+            {**valid, "cpu_seconds": float("nan")},
+            {**valid, "unexpected": True},
+        ):
+            with self.subTest(invalid=invalid):
+                with self.assertRaises(f01_sandbox.SandboxError):
+                    f01_sandbox._validate_windows_metrics(invalid)
+
+
+if __name__ == "__main__":
+    unittest.main()
