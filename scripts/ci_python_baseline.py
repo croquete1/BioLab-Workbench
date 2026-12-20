@@ -344,7 +344,7 @@ REQUIRED_TESTS = {
         'test_f01_sandbox.F01SandboxTests.test_linux_metrics_require_bounded_memory_and_exercised_disk_limit',
         'test_f01_sandbox.F01SandboxTests.test_windows_probe_refuses_local_or_non_github_execution',
         'test_f01_sandbox.F01SandboxTests.test_windows_probe_code_and_metrics_require_confirmed_limits',
-        'test_f01_sandbox.F01SandboxTests.test_powershell_uses_its_system_module_path_and_absolute_executable',
+        'test_f01_sandbox.F01SandboxTests.test_windows_admin_commands_use_absolute_system_executables',
         'test_f01_sandbox.F01SandboxTests.test_windows_appcontainer_access_uses_bounded_admin_scope',
         'test_f01_sandbox.F01SandboxTests.test_vhdx_cleanup_removes_drive_letter_before_detach',
         'test_f01_sandbox.F01SandboxTests.test_vhdx_cleanup_retries_only_transient_windows_locks',

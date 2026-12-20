@@ -1029,11 +1029,15 @@ def _powershell(
 
 
 def _diskpart(commands: list[str], directory: Path) -> None:
+    system_root = os.environ.get("SYSTEMROOT")
+    if not system_root or not ntpath.isabs(system_root):
+        raise SandboxError("SYSTEMROOT não está definido para as operações Windows")
+    diskpart_executable = ntpath.join(system_root, "System32", "diskpart.exe")
     script_path = directory / f"diskpart-{uuid.uuid4().hex}.txt"
     script_path.write_text("\r\n".join(commands) + "\r\n", encoding="ascii")
     try:
         result = subprocess.run(
-            ["diskpart.exe", "/s", str(script_path)],
+            [diskpart_executable, "/s", str(script_path)],
             check=False,
             capture_output=True,
             encoding="utf-8",
@@ -1202,6 +1206,7 @@ def _prepare_windows_appcontainer_access(
     # points is unreliable even when the target volume DACL grants the SID.
     script = (
         "$ErrorActionPreference='Stop'; "
+        "$icaclsPath = Join-Path $env:SYSTEMROOT 'System32\\icacls.exe'; "
         "$currentUserSid = [System.Security.Principal.WindowsIdentity]::GetCurrent().User.Value; "
         "$volumePackageGrant = '*{0}:(X)' -f $env:F01_APP_CONTAINER_SID; "
         "$volumeUserGrant = '*{0}:(X)' -f $currentUserSid; "
@@ -1209,13 +1214,13 @@ def _prepare_windows_appcontainer_access(
         "$pythonGrant = '*{0}:(OI)(CI)RX' -f $env:F01_APP_CONTAINER_SID; "
         "$userRootGrant = '*{0}:(OI)(CI)M' -f $currentUserSid; "
         "$userPythonGrant = '*{0}:(OI)(CI)RX' -f $currentUserSid; "
-        "& icacls.exe $env:F01_VOLUME_ROOT /grant $volumePackageGrant $volumeUserGrant | Out-Null; "
+        "& $icaclsPath $env:F01_VOLUME_ROOT /grant $volumePackageGrant $volumeUserGrant | Out-Null; "
         "if ($LASTEXITCODE -ne 0) { throw 'volume root traversal setup failed' }; "
-        "& icacls.exe $env:F01_SANDBOX_DIR /setintegritylevel low | Out-Null; "
+        "& $icaclsPath $env:F01_SANDBOX_DIR /setintegritylevel low | Out-Null; "
         "if ($LASTEXITCODE -ne 0) { throw 'sandbox integrity setup failed' }; "
-        "& icacls.exe $env:F01_SANDBOX_DIR /grant $rootGrant $userRootGrant /T | Out-Null; "
+        "& $icaclsPath $env:F01_SANDBOX_DIR /grant $rootGrant $userRootGrant /T | Out-Null; "
         "if ($LASTEXITCODE -ne 0) { throw 'sandbox ACL setup failed' }; "
-        "& icacls.exe $env:F01_PYTHON_DIR /grant $pythonGrant $userPythonGrant /T | Out-Null; "
+        "& $icaclsPath $env:F01_PYTHON_DIR /grant $pythonGrant $userPythonGrant /T | Out-Null; "
         "if ($LASTEXITCODE -ne 0) { throw 'Python ACL setup failed' }; "
         "$volumeAcl = Get-Acl -LiteralPath $env:F01_VOLUME_ROOT; "
         "$rootAcl = Get-Acl -LiteralPath $env:F01_SANDBOX_DIR; "
@@ -1321,6 +1326,7 @@ def _windows_mandatory_label_sddl(path: Path) -> str:
 def _set_windows_guard_security(guard: Path, appcontainer_sid: str) -> None:
     script = (
         "$ErrorActionPreference='Stop'; "
+        "$icaclsPath = Join-Path $env:SYSTEMROOT 'System32\\icacls.exe'; "
         "$sid=New-Object System.Security.Principal.SecurityIdentifier($env:F01_APP_CONTAINER_SID); "
         "$currentUserSid=[System.Security.Principal.WindowsIdentity]::GetCurrent().User; "
         "$systemSid=[System.Security.Principal.SecurityIdentifier]::new("
@@ -1332,7 +1338,7 @@ def _set_windows_guard_security(guard: Path, appcontainer_sid: str) -> None:
         "[System.Security.AccessControl.FileSystemRights]::WriteAttributes -bor "
         "[System.Security.AccessControl.FileSystemRights]::WriteExtendedAttributes -bor "
         "[System.Security.AccessControl.FileSystemRights]::Delete; "
-        "& icacls.exe $env:F01_GUARD_FILE /setintegritylevel medium | Out-Null; "
+        "& $icaclsPath $env:F01_GUARD_FILE /setintegritylevel medium | Out-Null; "
         "if ($LASTEXITCODE -ne 0) { throw 'guard integrity setup failed' }; "
         "$acl=Get-Acl -LiteralPath $env:F01_GUARD_FILE; "
         "$acl.SetAccessRuleProtection($true,$false); $acl.PurgeAccessRules($sid); "

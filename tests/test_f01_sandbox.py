@@ -589,29 +589,45 @@ class F01SandboxTests(unittest.TestCase):
             diskpart.assert_not_called()
             self.assertFalse(vhd_path.exists())
 
-    def test_powershell_uses_its_system_module_path_and_absolute_executable(self):
+    def test_windows_admin_commands_use_absolute_system_executables(self):
         completed = subprocess.CompletedProcess(
             args=[], returncode=0, stdout="F01_OK\n", stderr="",
         )
-        with patch.object(
-            f01_sandbox.os, "environ",
-            {"SYSTEMROOT": r"C:\Windows", "PSModulePath": r"C:\PowerShell7\Modules"},
-        ), patch.object(
-            f01_sandbox.subprocess, "run", return_value=completed,
-        ) as run:
-            output = f01_sandbox._powershell("Write-Output F01_OK", environment={})
+        with tempfile.TemporaryDirectory(prefix="biolab-f01-diskpart-test-") as temporary:
+            with patch.object(
+                f01_sandbox.os, "environ",
+                {"SYSTEMROOT": r"C:\Windows", "PSModulePath": r"C:\PowerShell7\Modules"},
+            ), patch.object(
+                f01_sandbox.subprocess, "run", return_value=completed,
+            ) as run:
+                output = f01_sandbox._powershell(
+                    "Write-Output F01_OK", environment={},
+                )
+                powershell_command = run.call_args.args[0]
+                powershell_environment = run.call_args.kwargs["env"]
+                powershell_timeout = run.call_args.kwargs["timeout"]
+                f01_sandbox._diskpart(["list disk"], Path(temporary))
+                diskpart_command = run.call_args.args[0]
+                with patch.object(f01_sandbox.os, "environ", {}):
+                    with self.assertRaisesRegex(
+                        f01_sandbox.SandboxError, "SYSTEMROOT",
+                    ):
+                        f01_sandbox._diskpart(["list disk"], Path(temporary))
 
         self.assertEqual(output, "F01_OK")
-        command = run.call_args.args[0]
         self.assertEqual(
-            command[0],
+            powershell_command[0],
             r"C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe",
         )
         self.assertEqual(
-            run.call_args.kwargs["env"]["PSModulePath"],
+            powershell_environment["PSModulePath"],
             r"C:\Windows\System32\WindowsPowerShell\v1.0\Modules",
         )
-        self.assertEqual(run.call_args.kwargs["timeout"], 15)
+        self.assertEqual(powershell_timeout, 15)
+        self.assertEqual(diskpart_command[0], r"C:\Windows\System32\diskpart.exe")
+        self.assertTrue(f01_sandbox.ntpath.isabs(diskpart_command[0]))
+        self.assertEqual(diskpart_command[1], "/s")
+        self.assertFalse(Path(diskpart_command[2]).exists())
 
     def test_windows_vhdx_dismount_checks_attachment_before_and_after(self):
         outputs = iter(("F01_VHDX_DETACHED", ""))
@@ -689,7 +705,11 @@ class F01SandboxTests(unittest.TestCase):
             volume_script,
         )
         self.assertIn(
-            "& icacls.exe $env:F01_VOLUME_ROOT /grant $volumePackageGrant $volumeUserGrant",
+            "$icaclsPath = Join-Path $env:SYSTEMROOT 'System32\\icacls.exe'",
+            volume_script,
+        )
+        self.assertIn(
+            "& $icaclsPath $env:F01_VOLUME_ROOT /grant $volumePackageGrant $volumeUserGrant",
             volume_script,
         )
         self.assertIn("AppContainer VHDX ACL verification failed", volume_script)
@@ -717,6 +737,11 @@ class F01SandboxTests(unittest.TestCase):
         ):
             self.assertIn(f"FileSystemRights]::{right}", guard_script)
         self.assertIn("F01_GUARD_MEDIUM_SET", guard_script)
+        self.assertIn(
+            "$icaclsPath = Join-Path $env:SYSTEMROOT 'System32\\icacls.exe'",
+            guard_script,
+        )
+        self.assertIn("& $icaclsPath $env:F01_GUARD_FILE /setintegritylevel medium", guard_script)
         self.assertIn("Get-Acl -LiteralPath $env:F01_GUARD_FILE", guard_script)
         label_sddl.assert_called_once_with(Path("V:/sandbox/guard.txt"))
         if (
@@ -728,7 +753,8 @@ class F01SandboxTests(unittest.TestCase):
                 guard_root = Path(temporary)
                 f01_sandbox._powershell(
                     "$ErrorActionPreference='Stop'; "
-                    "& icacls.exe $env:F01_TEST_ROOT "
+                    "$icaclsPath = Join-Path $env:SYSTEMROOT 'System32\\icacls.exe'; "
+                    "& $icaclsPath $env:F01_TEST_ROOT "
                     "/grant '*S-1-15-2-12345:(OI)(CI)M' /Q | Out-Null; "
                     "if ($LASTEXITCODE -ne 0) { throw 'grant failed' }",
                     environment={"F01_TEST_ROOT": str(guard_root)},
