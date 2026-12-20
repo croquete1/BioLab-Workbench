@@ -107,8 +107,7 @@ def make_fixture_repo(directory):
 
 
 def head_blob(path):
-    return subprocess.run(['git', 'show', f'HEAD:{path}'], cwd=ROOT, capture_output=True,
-                          check=True).stdout
+    return release_source.git(ROOT, 'show', f'HEAD:{path}')
 
 
 class FixtureRepositoryTests(unittest.TestCase):
@@ -632,8 +631,17 @@ class ReleaseSourceTests(unittest.TestCase):
     def test_archive_matches_commit_blobs_not_working_tree(self):
         name, archive = self.archive()
         prefix = name.removesuffix('-fonte.zip')
-        tracked = subprocess.run(['git', 'ls-tree', '-r', '--name-only', '-z', 'HEAD'],
-                                 cwd=ROOT, capture_output=True, check=True).stdout
+        from unittest.mock import patch
+
+        # A consulta ao repositório deve usar o mesmo ambiente Git isolado que
+        # o empacotador, mesmo quando o processo herda caminhos Git inválidos.
+        with patch.dict(os.environ, {
+            'GIT_DIR': str(ROOT / '.git' / 'inexistente'),
+            'GIT_WORK_TREE': str(ROOT.parent),
+        }, clear=False):
+            tracked = release_source.git(
+                ROOT, 'ls-tree', '-r', '--name-only', '-z', 'HEAD',
+            )
         paths = sorted(path.decode('utf-8') for path in tracked.split(b'\0') if path)
         names = [info.filename for info in archive.infolist()]
         self.assertEqual(names, sorted(names, key=lambda item: item.encode('utf-8')))
