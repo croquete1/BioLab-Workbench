@@ -168,6 +168,17 @@ class F01SandboxTests(unittest.TestCase):
         )
         self.assertLess(source.index('mark("started")'), source.index('mark("network")'))
         self.assertLess(source.index('mark("admin")'), source.index('mark("memory")'))
+        with patch.dict(
+            f01_sandbox.os.environ, {"SYSTEMROOT": r"C:\Windows"}, clear=True,
+        ), patch.object(f01_sandbox.sys, "executable", r"C:\tools\python.exe"):
+            environment = f01_sandbox._windows_probe_environment(
+                Path("V:/sandbox"), Path("V:/guard"),
+            )
+        self.assertEqual(
+            environment["PATH"],
+            r"C:\Windows\System32;C:\tools;C:\tools\DLLs",
+        )
+        self.assertNotIn("V:/sandbox", environment["PATH"])
         valid = {
             "network_blocked": True,
             "write_up_blocked": True,

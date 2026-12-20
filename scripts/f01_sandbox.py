@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import json
 import math
+import ntpath
 import os
 from pathlib import Path
 import re
@@ -391,6 +392,26 @@ def _read_windows_probe_stage(path: Path) -> str:
     except (OSError, UnicodeDecodeError):
         return "process-startup"
     return stage if stage in WINDOWS_PROBE_STAGES else "invalid-marker"
+
+
+def _windows_probe_environment(root: Path, guard: Path) -> dict[str, str]:
+    system_root = os.environ.get("SYSTEMROOT") or r"C:\Windows"
+    python_executable = sys.executable
+    if not ntpath.isabs(system_root) or not ntpath.isabs(python_executable):
+        raise SandboxError("ambiente Windows da prova não contém caminhos absolutos")
+    python_directory = ntpath.dirname(python_executable)
+    path = ";".join((
+        ntpath.join(system_root, "System32"),
+        python_directory,
+        ntpath.join(python_directory, "DLLs"),
+    ))
+    return {
+        "SYSTEMROOT": system_root,
+        "PATH": path,
+        "TEMP": str(root), "TMP": str(root),
+        "F01_SANDBOX_DIR": str(root), "F01_GUARD_FILE": str(guard),
+        "PYTHONDONTWRITEBYTECODE": "1", "PYTHONNOUSERSITE": "1", "PYTHONUTF8": "1",
+    }
 
 
 def run_linux() -> dict[str, object]:
@@ -882,13 +903,7 @@ def _start_windows_probe(root: Path, guard: Path, job: int, kernel: object) -> t
     process = ProcessInfo()
     command = subprocess.list2cmdline([sys.executable, "-I", "-S", "-c", WINDOWS_CHILD])
     mutable_command = ctypes.create_unicode_buffer(command)
-    environment = {
-        "SYSTEMROOT": os.environ.get("SYSTEMROOT", r"C:\Windows"),
-        "PATH": "",
-        "TEMP": str(root), "TMP": str(root),
-        "F01_SANDBOX_DIR": str(root), "F01_GUARD_FILE": str(guard),
-        "PYTHONDONTWRITEBYTECODE": "1", "PYTHONNOUSERSITE": "1", "PYTHONUTF8": "1",
-    }
+    environment = _windows_probe_environment(root, guard)
     ordered_environment = sorted(environment.items(), key=lambda item: item[0].casefold())
     block = ctypes.create_unicode_buffer(
         "\0".join(f"{key}={value}" for key, value in ordered_environment) + "\0\0"
