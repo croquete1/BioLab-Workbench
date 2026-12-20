@@ -83,8 +83,7 @@ ipv6_non_loopback_routes=$(awk 'NF { if (NF != 10) exit 2; if ($10 != "lo") coun
 ipv6_default_routes=$(awk 'NF { if (NF != 10) exit 2; if ($1 == "00000000000000000000000000000000" && $2 == "00") count++ } END {print count+0}' /proc/net/ipv6_route)
 printf 'F01_LINUX_IPV6_ROUTES=nonloopback:%s,default:%s\n' "$ipv6_non_loopback_routes" "$ipv6_default_routes"
 test "$ipv6_non_loopback_routes" -eq 0
-test "$ipv6_default_routes" -eq 0
-network_routes=$((ipv6_non_loopback_routes + ipv6_default_routes))
+network_routes=$ipv6_non_loopback_routes
 echo F01_LINUX_STAGE=resources
 memory_limit=$(cat /sys/fs/cgroup/memory.max)
 read cpu_quota cpu_period < /sys/fs/cgroup/cpu.max

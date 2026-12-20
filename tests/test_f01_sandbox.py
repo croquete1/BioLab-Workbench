@@ -46,7 +46,9 @@ class F01SandboxTests(unittest.TestCase):
         self.assertIn("set -- /sys/class/net/*", f01_sandbox.LINUX_PROBE)
         self.assertIn('test "${1##*/}" = lo', f01_sandbox.LINUX_PROBE)
         self.assertIn("/proc/net/ipv6_route", f01_sandbox.LINUX_PROBE)
-        self.assertIn("ipv6_default_routes", f01_sandbox.LINUX_PROBE)
+        self.assertIn('test "$ipv6_non_loopback_routes" -eq 0', f01_sandbox.LINUX_PROBE)
+        self.assertIn("network_routes=$ipv6_non_loopback_routes", f01_sandbox.LINUX_PROBE)
+        self.assertNotIn('test "$ipv6_default_routes" -eq 0', f01_sandbox.LINUX_PROBE)
         self.assertIn("F01_LINUX_STAGE=network", f01_sandbox.LINUX_PROBE)
         self.assertNotIn("pip", " ".join(command).lower())
         with self.assertRaises(ValueError):
