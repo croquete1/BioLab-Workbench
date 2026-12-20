@@ -135,9 +135,11 @@ def broken_links(source, text, tracked, anchors_of):
             if SCHEME.match(target):
                 continue
             file_part, _, anchor = target.partition('#')
-            # Fragmentos URL usam UTF-8; o sinal mais nao representa um espaco.
+            # Separar os delimitadores antes de descodificar: %23 e %3F podem
+            # fazer parte do nome. Normalizar só depois de descodificar o caminho.
+            file_part, _, _query = file_part.partition('?')
             anchor = unquote(anchor)
-            destination = resolve_target(source, file_part)
+            destination = resolve_target(source, unquote(file_part))
             if destination is None or (destination not in tracked
                                        and destination not in directories):
                 broken.append(target)
@@ -216,6 +218,24 @@ class DocumentationLinkTests(unittest.TestCase):
             '```', '[em código](inexistente-2.md)', '```',
         ])
         self.assertEqual(self.check(text), ['inexistente.md', '#nada'])
+
+    def test_local_links_decode_paths_and_keep_query_out_of_lookup(self):
+        text = (
+            '# Título\n'
+            '[espaço](Guia%20R%C3%A1pido.md?plain=1#t%C3%ADtulo) '
+            '[mesma página](?plain=1#título) '
+            '[hash no nome](nota%231.md) [interrogação no nome](nota%3F1.md) '
+            '[sem segunda descodificação](nota%25231.md) '
+            '[âncora em falta](Guia%20R%C3%A1pido.md?plain=1#inexistente) '
+            '[caminho absoluto](%2Fdocs/nota%231.md) '
+            '[fora da raiz](%2e%2e/%2E%2E/fora.md)'
+        )
+        tracked = {'docs/exemplo.md', 'docs/Guia Rápido.md', 'docs/nota#1.md',
+                   'docs/nota?1.md'}
+        self.assertEqual(self.check(text, tracked), [
+            'nota%25231.md', 'Guia%20R%C3%A1pido.md?plain=1#inexistente',
+            '%2Fdocs/nota%231.md', '%2e%2e/%2E%2E/fora.md',
+        ])
 
     def test_percent_encoded_fragments_use_utf8_and_preserve_plus(self):
         text = '# Parte \u00d4\n[local](#parte-%C3%B4) [outro](outro.md#parte-%c3%b4) '
