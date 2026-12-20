@@ -3,6 +3,7 @@
 import base64
 import csv
 import hashlib
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import io
 import json
 import os
@@ -10,6 +11,7 @@ from pathlib import Path
 import stat
 import subprocess
 import tempfile
+import threading
 import unittest
 from unittest import mock
 import zipfile
@@ -90,8 +92,31 @@ class F01ArtifactSmokeTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
             artifact = root / "fixture.whl"
-            artifact.write_bytes(content)
             spec = _spec(artifact.name, content)
+            download = root / "download.whl"
+
+            class FakeDownloadResponse(io.BytesIO):
+                def __init__(self, value: bytes):
+                    super().__init__(value)
+                    self.headers = {"Content-Length": str(len(value))}
+
+                def geturl(self):
+                    return spec.url
+
+            with mock.patch.object(
+                f01_artifact_smoke,
+                "_open_without_redirects",
+                return_value=FakeDownloadResponse(content),
+            ) as open_download:
+                self.assertEqual(
+                    f01_artifact_smoke._download_wheel(spec, download), len(content),
+                )
+            open_download.assert_called_once()
+            self.assertEqual(open_download.call_args.args[0].full_url, spec.url)
+            self.assertEqual(open_download.call_args.kwargs["timeout"], 30)
+            self.assertEqual(download.read_bytes(), content)
+
+            artifact.write_bytes(content)
             extracted = root / "candidate"
             with mock.patch.object(
                 f01_artifact_smoke, "inspect_wheel",
@@ -225,20 +250,25 @@ class F01ArtifactSmokeTests(unittest.TestCase):
                     "body": body,
                 }
                 with mock.patch.object(
-                    f01_artifact_smoke.urllib.request,
-                    "urlopen",
+                    f01_artifact_smoke,
+                    "_open_without_redirects",
                     return_value=FakeResponse(json.dumps(approval).encode("utf-8")),
-                ):
+                ) as open_approval:
                     self.assertEqual(
                         f01_artifact_smoke._verify_owner_approval(
                             "123", platform, environment,
                         ),
                         sha,
                     )
+                    request = open_approval.call_args.args[0]
+                    self.assertEqual(
+                        request.unredirected_hdrs.get("Authorization"),
+                        "Bearer read-only-test-token",
+                    )
                     if platform == "linux":
                         with mock.patch.object(
-                            f01_artifact_smoke.urllib.request,
-                            "urlopen",
+                            f01_artifact_smoke,
+                            "_open_without_redirects",
                             return_value=FakeResponse(
                                 json.dumps(approval).encode("utf-8"),
                             ),
@@ -258,14 +288,65 @@ class F01ArtifactSmokeTests(unittest.TestCase):
                         changed[field] = value
                         response = FakeResponse(json.dumps(changed).encode("utf-8"))
                         with mock.patch.object(
-                            f01_artifact_smoke.urllib.request,
-                            "urlopen",
+                            f01_artifact_smoke,
+                            "_open_without_redirects",
                             return_value=response,
                         ):
                             with self.assertRaises(f01_artifact_smoke.ArtifactError):
                                 f01_artifact_smoke._verify_owner_approval(
                                     "123", platform, environment,
                                 )
+
+                if platform == "linux":
+                    class RedirectHandler(BaseHTTPRequestHandler):
+                        requests: list[tuple[str, str | None]] = []
+
+                        def do_GET(self) -> None:
+                            self.requests.append(
+                                (self.path, self.headers.get("Authorization")),
+                            )
+                            self.send_response(302)
+                            self.send_header(
+                                "Location",
+                                f"http://127.0.0.1:{self.server.server_port}/collect",
+                            )
+                            self.end_headers()
+
+                        def log_message(self, format: str, *args: object) -> None:
+                            del format, args
+
+                    RedirectHandler.requests.clear()
+                    with ThreadingHTTPServer(
+                        ("127.0.0.1", 0), RedirectHandler,
+                    ) as server:
+                        server_thread = threading.Thread(
+                            target=server.serve_forever,
+                            daemon=True,
+                        )
+                        server_thread.start()
+                        request = f01_artifact_smoke.urllib.request.Request(
+                            f"http://127.0.0.1:{server.server_port}/redirect",
+                        )
+                        request.add_unredirected_header(
+                            "Authorization", "Bearer read-only-test-token",
+                        )
+                        try:
+                            with self.assertRaisesRegex(
+                                f01_artifact_smoke.ArtifactError,
+                                "redirecionamento HTTP não permitido",
+                            ):
+                                f01_artifact_smoke._open_without_redirects(
+                                    request, 15,
+                                )
+                        finally:
+                            server.shutdown()
+                            server.server_close()
+                            server_thread.join(timeout=5)
+                        self.assertFalse(server_thread.is_alive())
+                    self.assertEqual(
+                        RedirectHandler.requests,
+                        [("/redirect", "Bearer read-only-test-token")],
+                    )
 
     def test_smoke_plan_is_documentary_and_does_not_download(self):
         output = io.StringIO()

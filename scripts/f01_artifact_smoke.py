@@ -6,7 +6,9 @@ import argparse
 import base64
 import csv
 from dataclasses import dataclass
+from email.message import Message
 import hashlib
+from http.client import HTTPResponse
 import io
 import json
 import os
@@ -18,7 +20,9 @@ import subprocess
 import sys
 import tempfile
 import time
+from typing import NoReturn
 import urllib.request
+from urllib.response import addinfourl
 import uuid
 import zipfile
 
@@ -76,6 +80,27 @@ RDKIT_PROVENANCE_GATE = "blocked-no-pypi-attestation"
 
 class ArtifactError(ValueError):
     """The input wheel is not the fixed, structurally valid artifact."""
+
+
+class _RejectHttpRedirects(urllib.request.HTTPRedirectHandler):
+    def redirect_request(
+        self,
+        req: urllib.request.Request,
+        fp: HTTPResponse,
+        code: int,
+        msg: str,
+        headers: Message,
+        newurl: str,
+    ) -> NoReturn:
+        raise ArtifactError("redirecionamento HTTP não permitido")
+
+
+def _open_without_redirects(
+    request: urllib.request.Request,
+    timeout: int,
+) -> addinfourl:
+    opener = urllib.request.build_opener(_RejectHttpRedirects())
+    return opener.open(request, timeout=timeout)
 
 
 def _safe_member_path(raw_name: str) -> tuple[PurePosixPath, bool]:
@@ -541,13 +566,13 @@ def _verify_owner_approval(
         api_url,
         headers={
             "Accept": "application/vnd.github+json",
-            "Authorization": f"Bearer {token}",
             "User-Agent": "BioLab-F01-smoke-gate",
             "X-GitHub-Api-Version": "2022-11-28",
         },
     )
+    request.add_unredirected_header("Authorization", f"Bearer {token}")
     try:
-        with urllib.request.urlopen(request, timeout=15) as response:
+        with _open_without_redirects(request, timeout=15) as response:
             from urllib.parse import urlparse
 
             response_url = urlparse(response.geturl())
@@ -591,7 +616,7 @@ def _download_wheel(spec: WheelSpec, destination: Path) -> int:
     digest = hashlib.sha256()
     total = 0
     try:
-        with urllib.request.urlopen(request, timeout=30) as response:
+        with _open_without_redirects(request, timeout=30) as response:
             from urllib.parse import urlparse
 
             final_url = urlparse(response.geturl())
