@@ -30,12 +30,18 @@ WINDOWS_VHDX_UNLOCK_RETRY_SECONDS = 0.25
 WINDOWS_ADMIN_OPERATION_TIMEOUT_SECONDS = 60
 WINDOWS_METRICS_MAX_BYTES = 4096
 WINDOWS_PROBE_STATE_MAX_BYTES = 32
+WINDOWS_PROBE_LOG_MAX_BYTES = 4096
 CREATE_SUSPENDED = 0x00000004
 CREATE_UNICODE_ENVIRONMENT = 0x00000400
-CREATE_NO_WINDOW = 0x08000000
+CREATE_EXTENDED_STARTUPINFO_PRESENT = 0x00080000
+STARTF_USESTDHANDLES = 0x00000100
+PROC_THREAD_ATTRIBUTE_HANDLE_LIST = 0x00020002
+PROC_THREAD_ATTRIBUTE_SECURITY_CAPABILITIES = 0x00020009
 # Keep the runner console attached; the restricted child repeatedly failed
 # during DLL initialization while CREATE_NO_WINDOW was enabled.
-WINDOWS_PROBE_CREATION_FLAGS = CREATE_SUSPENDED | CREATE_UNICODE_ENVIRONMENT
+WINDOWS_PROBE_CREATION_FLAGS = (
+    CREATE_SUSPENDED | CREATE_UNICODE_ENVIRONMENT | CREATE_EXTENDED_STARTUPINFO_PRESENT
+)
 WINDOWS_PROBE_STAGES = frozenset(
     ("started", "network", "integrity", "admin", "memory", "processes", "accounting", "metrics")
 )
@@ -102,7 +108,18 @@ import subprocess
 import sys
 import time
 
+kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+advapi = ctypes.WinDLL("advapi32", use_last_error=True)
+kernel.GetCurrentProcess.restype = wintypes.HANDLE
+kernel.CloseHandle.argtypes = [wintypes.HANDLE]
+kernel.CloseHandle.restype = wintypes.BOOL
+advapi.OpenProcessToken.argtypes = [
+    wintypes.HANDLE, wintypes.DWORD, ctypes.POINTER(wintypes.HANDLE),
+]
+advapi.OpenProcessToken.restype = wintypes.BOOL
+
 root = Path(os.environ["F01_SANDBOX_DIR"])
+parent = Path(os.environ["F01_SANDBOX_PARENT_DIR"])
 state_path = root / "probe-stage.txt"
 def mark(stage):
     state_path.write_text(stage, encoding="ascii")
@@ -116,6 +133,33 @@ try:
     socket.create_connection(("1.1.1.1", 443), timeout=2)
 except OSError:
     network_blocked = True
+alternate_network_blocked = False
+powershell = (
+    Path(os.environ["SYSTEMROOT"])
+    / "System32" / "WindowsPowerShell" / "v1.0" / "powershell.exe"
+)
+powershell_probe = (
+    "$ErrorActionPreference='Stop'; "
+    "$client=New-Object System.Net.Sockets.TcpClient; "
+    "try { $attempt=$client.BeginConnect('1.1.1.1',443,$null,$null); "
+    "if (!$attempt.AsyncWaitHandle.WaitOne(2000)) { 'F01_NET=BLOCKED'; exit 0 }; "
+    "$client.EndConnect($attempt); 'F01_NET=CONNECTED'; exit 42 } "
+    "catch [System.Net.Sockets.SocketException] { 'F01_NET=BLOCKED'; exit 0 } "
+    "catch { exit 43 } finally { $client.Dispose() }"
+)
+try:
+    alternate_result = subprocess.run(
+        [str(powershell), "-NoLogo", "-NoProfile", "-NonInteractive", "-Command", powershell_probe],
+        stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+        close_fds=True, encoding="ascii", errors="replace", timeout=4,
+    )
+    alternate_network_blocked = (
+        alternate_result.returncode == 0
+        and alternate_result.stdout.strip() == "F01_NET=BLOCKED"
+    )
+except (OSError, subprocess.TimeoutExpired):
+    pass
+network_blocked = network_blocked and alternate_network_blocked
 mark("network")
 
 guard = Path(os.environ["F01_GUARD_FILE"])
@@ -124,16 +168,47 @@ try:
     guard.write_text("unexpected", encoding="ascii")
 except OSError:
     write_up_blocked = True
+outside_sentinel = parent / "outside-sentinel.txt"
+filesystem_escape_read_blocked = False
+try:
+    outside_sentinel.read_text(encoding="ascii")
+except OSError:
+    filesystem_escape_read_blocked = True
+filesystem_escape_write_blocked = False
+try:
+    outside_sentinel.with_name("outside-write.txt").write_text("unexpected", encoding="ascii")
+except OSError:
+    filesystem_escape_write_blocked = True
 mark("integrity")
 
 admin_check = ctypes.WinDLL("shell32", use_last_error=True).IsUserAnAdmin
 admin_check.restype = wintypes.BOOL
 admin_privileges_dropped = not bool(admin_check())
+token = wintypes.HANDLE()
+if not advapi.OpenProcessToken(kernel.GetCurrentProcess(), 0x0008, ctypes.byref(token)):
+    raise OSError(ctypes.get_last_error(), "OpenProcessToken failed")
+is_appcontainer = wintypes.DWORD()
+returned_length = wintypes.DWORD()
+try:
+    get_token_information = advapi.GetTokenInformation
+    get_token_information.argtypes = [
+        wintypes.HANDLE, wintypes.INT, ctypes.c_void_p, wintypes.DWORD,
+        ctypes.POINTER(wintypes.DWORD),
+    ]
+    get_token_information.restype = wintypes.BOOL
+    if not get_token_information(
+        token, 29, ctypes.byref(is_appcontainer), ctypes.sizeof(is_appcontainer),
+        ctypes.byref(returned_length),
+    ):
+        raise OSError(ctypes.get_last_error(), "GetTokenInformation failed")
+finally:
+    kernel.CloseHandle(token)
+appcontainer_isolated = is_appcontainer.value == 1
 mark("admin")
 
 memory_probe = subprocess.run(
     [
-        sys.executable, "-I", "-S", "-c",
+        sys.executable, "-I", "-S", "-B", "-c",
         "try:\n"
         "    bytearray(768 * 1024 * 1024)\n"
         "except MemoryError:\n"
@@ -157,7 +232,7 @@ try:
     for _ in range(40):
         try:
             children.append(subprocess.Popen(
-                [sys.executable, "-I", "-S", "-c", "import time; time.sleep(30)"],
+                [sys.executable, "-I", "-S", "-B", "-c", "import time; time.sleep(30)"],
                 stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
                 stderr=subprocess.DEVNULL, close_fds=True,
             ))
@@ -190,7 +265,6 @@ class PROCESS_MEMORY_COUNTERS_EX(ctypes.Structure):
 
 counters = PROCESS_MEMORY_COUNTERS_EX()
 counters.cb = ctypes.sizeof(counters)
-kernel = ctypes.WinDLL("kernel32", use_last_error=True)
 psapi = ctypes.WinDLL("psapi", use_last_error=True)
 kernel.GetCurrentProcess.restype = wintypes.HANDLE
 psapi.GetProcessMemoryInfo.argtypes = [
@@ -202,7 +276,10 @@ if not psapi.GetProcessMemoryInfo(kernel.GetCurrentProcess(), ctypes.byref(count
 mark("accounting")
 result = {
     "network_blocked": network_blocked,
+    "appcontainer_isolated": appcontainer_isolated,
     "write_up_blocked": write_up_blocked,
+    "filesystem_escape_read_blocked": filesystem_escape_read_blocked,
+    "filesystem_escape_write_blocked": filesystem_escape_write_blocked,
     "admin_privileges_dropped": admin_privileges_dropped,
     "memory_limit_enforced": memory_limit_enforced,
     "process_limit_enforced": spawn_blocked,
@@ -345,7 +422,9 @@ def _pids_limit_events(output: str) -> int:
 
 def _validate_windows_metrics(value: object) -> dict[str, object]:
     required = {
-        "network_blocked", "write_up_blocked", "admin_privileges_dropped",
+        "network_blocked", "appcontainer_isolated", "write_up_blocked",
+        "filesystem_escape_read_blocked", "filesystem_escape_write_blocked",
+        "admin_privileges_dropped",
         "memory_limit_enforced", "process_limit_enforced",
         "processes_started_before_limit", "peak_working_set_bytes",
         "peak_commit_bytes", "synthetic_disk_bytes", "elapsed_ms", "cpu_seconds",
@@ -353,7 +432,9 @@ def _validate_windows_metrics(value: object) -> dict[str, object]:
     if not isinstance(value, dict) or set(value) != required:
         raise SandboxError("esquema de métricas Windows inválido")
     boundary_fields = (
-        "network_blocked", "write_up_blocked", "admin_privileges_dropped",
+        "network_blocked", "appcontainer_isolated", "write_up_blocked",
+        "filesystem_escape_read_blocked", "filesystem_escape_write_blocked",
+        "admin_privileges_dropped",
         "memory_limit_enforced", "process_limit_enforced",
     )
     unconfirmed = [key for key in boundary_fields if value[key] is not True]
@@ -399,7 +480,7 @@ def _read_windows_probe_stage(path: Path) -> str:
     return stage if stage in WINDOWS_PROBE_STAGES else "invalid-marker"
 
 
-def _windows_probe_environment(root: Path, guard: Path) -> dict[str, str]:
+def _windows_probe_environment(root: Path, guard: Path, parent: Path) -> dict[str, str]:
     system_root = os.environ.get("SYSTEMROOT") or r"C:\Windows"
     python_executable = sys.executable
     if not ntpath.isabs(system_root) or not ntpath.isabs(python_executable):
@@ -411,11 +492,11 @@ def _windows_probe_environment(root: Path, guard: Path) -> dict[str, str]:
         ntpath.join(python_directory, "DLLs"),
     ))
     return {
-        "SYSTEMROOT": system_root,
+        "SYSTEMROOT": system_root, "WINDIR": system_root,
         "PATH": path,
         "TEMP": str(root), "TMP": str(root),
-        "F01_SANDBOX_DIR": str(root), "F01_GUARD_FILE": str(guard),
-        "PYTHONDONTWRITEBYTECODE": "1", "PYTHONNOUSERSITE": "1", "PYTHONUTF8": "1",
+        "F01_SANDBOX_DIR": str(root), "F01_SANDBOX_PARENT_DIR": str(parent),
+        "F01_GUARD_FILE": str(guard),
     }
 
 
@@ -559,36 +640,153 @@ def _dismount_windows_vhdx(path: Path) -> None:
         raise SandboxError("estado de desmontagem do VHDX não confirmado")
 
 
-def _remove_windows_firewall_rule(rule_name: str) -> None:
-    script = (
-        "$ErrorActionPreference='Stop'; "
-        "Get-NetFirewallRule -DisplayName $env:F01_RULE_NAME -ErrorAction SilentlyContinue | "
-        "Remove-NetFirewallRule -ErrorAction SilentlyContinue; "
-        "if (Get-NetFirewallRule -DisplayName $env:F01_RULE_NAME -ErrorAction SilentlyContinue) { throw 'rule persists' }"
+def _create_windows_appcontainer_profile(profile_name: str) -> int:
+    import ctypes
+    from ctypes import wintypes
+
+    userenv = ctypes.WinDLL("userenv", use_last_error=True)
+    userenv.CreateAppContainerProfile.argtypes = [
+        wintypes.LPCWSTR, wintypes.LPCWSTR, wintypes.LPCWSTR,
+        wintypes.LPVOID, wintypes.DWORD, ctypes.POINTER(wintypes.LPVOID),
+    ]
+    userenv.CreateAppContainerProfile.restype = ctypes.c_long
+    appcontainer_sid = wintypes.LPVOID()
+    result = userenv.CreateAppContainerProfile(
+        profile_name, "BioLab F01 synthetic probe",
+        "Disposable AppContainer for the synthetic F01.2 isolation proof",
+        None, 0, ctypes.byref(appcontainer_sid),
     )
-    _powershell(
-        script,
-        environment={"F01_RULE_NAME": rule_name},
-        timeout=WINDOWS_ADMIN_OPERATION_TIMEOUT_SECONDS,
+    if result != 0:
+        if appcontainer_sid.value:
+            _free_windows_appcontainer_sid(appcontainer_sid.value)
+        raise SandboxError(f"CreateAppContainerProfile falhou (HRESULT 0x{result & 0xFFFFFFFF:08X})")
+    if not appcontainer_sid.value:
+        try:
+            _delete_windows_appcontainer_profile(profile_name)
+        except SandboxError as error:
+            raise SandboxError(
+                f"CreateAppContainerProfile devolveu SID vazio; limpeza falhou: {error}"
+            ) from error
+        raise SandboxError("CreateAppContainerProfile devolveu SID vazio")
+    return appcontainer_sid.value
+
+
+def _windows_sid_text(sid: int) -> str:
+    import ctypes
+    from ctypes import wintypes
+
+    advapi = ctypes.WinDLL("advapi32", use_last_error=True)
+    kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+    advapi.ConvertSidToStringSidW.argtypes = [
+        wintypes.LPVOID, ctypes.POINTER(wintypes.LPWSTR),
+    ]
+    advapi.ConvertSidToStringSidW.restype = wintypes.BOOL
+    kernel.LocalFree.argtypes = [wintypes.HLOCAL]
+    kernel.LocalFree.restype = wintypes.HLOCAL
+    result = wintypes.LPWSTR()
+    if not advapi.ConvertSidToStringSidW(sid, ctypes.byref(result)):
+        raise ctypes.WinError(ctypes.get_last_error())
+    try:
+        if not result.value:
+            raise SandboxError("AppContainer devolveu um SID vazio")
+        return result.value
+    finally:
+        kernel.LocalFree(result)
+
+
+def _free_windows_appcontainer_sid(sid: int) -> None:
+    import ctypes
+    from ctypes import wintypes
+
+    advapi = ctypes.WinDLL("advapi32", use_last_error=True)
+    advapi.FreeSid.argtypes = [wintypes.LPVOID]
+    advapi.FreeSid.restype = wintypes.LPVOID
+    advapi.FreeSid(sid)
+
+
+def _delete_windows_appcontainer_profile(profile_name: str) -> None:
+    import ctypes
+    from ctypes import wintypes
+
+    userenv = ctypes.WinDLL("userenv", use_last_error=True)
+    userenv.DeleteAppContainerProfile.argtypes = [wintypes.LPCWSTR]
+    userenv.DeleteAppContainerProfile.restype = ctypes.c_long
+    last_result = 0
+    for attempt in range(3):
+        last_result = userenv.DeleteAppContainerProfile(profile_name)
+        if last_result == 0:
+            return
+        if attempt < 2:
+            time.sleep(0.25)
+    raise SandboxError(
+        f"DeleteAppContainerProfile falhou (HRESULT 0x{last_result & 0xFFFFFFFF:08X})"
     )
 
 
-def _add_windows_firewall_rule(rule_name: str, program_path: str) -> None:
+def _prepare_windows_appcontainer_access(
+    root: Path, parent: Path, python_directory: Path, python_executable: Path, sid: str,
+) -> None:
     script = (
         "$ErrorActionPreference='Stop'; "
-        "if (Get-NetFirewallRule -DisplayName $env:F01_RULE_NAME -ErrorAction SilentlyContinue) { throw 'duplicate rule' }; "
-        "New-NetFirewallRule -DisplayName $env:F01_RULE_NAME -Direction Outbound -Action Block "
-        "-Program $env:F01_PROGRAM -Profile Any -Enabled True | Out-Null; "
-        "$rule=Get-NetFirewallRule -DisplayName $env:F01_RULE_NAME; "
-        "$app=$rule | Get-NetFirewallApplicationFilter; "
-        "if (!$rule.Enabled -or $rule.Direction -ne 'Outbound' -or $rule.Action -ne 'Block' "
-        "-or $app.Program -ine $env:F01_PROGRAM) { throw 'firewall rule mismatch' }; $rule.DisplayName"
+        "$parentGrant = '*{0}:(X)' -f $env:F01_APP_CONTAINER_SID; "
+        "$rootGrant = '*{0}:(OI)(CI)M' -f $env:F01_APP_CONTAINER_SID; "
+        "$pythonGrant = '*{0}:(OI)(CI)RX' -f $env:F01_APP_CONTAINER_SID; "
+        "& icacls.exe $env:F01_SANDBOX_DIR /setintegritylevel low | Out-Null; "
+        "if ($LASTEXITCODE -ne 0) { throw 'sandbox integrity setup failed' }; "
+        "& icacls.exe $env:F01_SANDBOX_PARENT_DIR /grant $parentGrant | Out-Null; "
+        "if ($LASTEXITCODE -ne 0) { throw 'sandbox parent traversal setup failed' }; "
+        "& icacls.exe $env:F01_SANDBOX_DIR /grant $rootGrant /T | Out-Null; "
+        "if ($LASTEXITCODE -ne 0) { throw 'sandbox ACL setup failed' }; "
+        "& icacls.exe $env:F01_PYTHON_DIR /grant $pythonGrant /T | Out-Null; "
+        "if ($LASTEXITCODE -ne 0) { throw 'Python ACL setup failed' }; "
+        "$parentSddl = (Get-Acl -LiteralPath $env:F01_SANDBOX_PARENT_DIR).Sddl; "
+        "$rootAcl = (& icacls.exe $env:F01_SANDBOX_DIR) -join '`n'; "
+        "$pythonAcl = (& icacls.exe $env:F01_PYTHON_EXE) -join '`n'; "
+        "$traverseAce = 'A;;0x20;;;{0})' -f $env:F01_APP_CONTAINER_SID; "
+        "if ($LASTEXITCODE -ne 0 -or !$parentSddl.Contains($traverseAce) "
+        "-or $rootAcl -notmatch [regex]::Escape($env:F01_APP_CONTAINER_SID) "
+        "-or $pythonAcl -notmatch [regex]::Escape($env:F01_APP_CONTAINER_SID)) "
+        "{ throw 'AppContainer ACL verification failed' }; Write-Output 'F01_APPCONTAINER_ACL_OK'"
     )
-    _powershell(
+    output = _powershell(
         script,
-        environment={"F01_RULE_NAME": rule_name, "F01_PROGRAM": program_path},
+        environment={
+            "F01_SANDBOX_DIR": str(root),
+            "F01_SANDBOX_PARENT_DIR": str(parent),
+            "F01_PYTHON_DIR": str(python_directory),
+            "F01_PYTHON_EXE": str(python_executable),
+            "F01_APP_CONTAINER_SID": sid,
+        },
         timeout=WINDOWS_ADMIN_OPERATION_TIMEOUT_SECONDS,
     )
+    if output.strip() != "F01_APPCONTAINER_ACL_OK":
+        raise SandboxError("ACLs do AppContainer não foram confirmadas")
+
+
+def _set_windows_guard_integrity(guard: Path) -> None:
+    script = (
+        "$ErrorActionPreference='Stop'; "
+        "& icacls.exe $env:F01_GUARD_FILE /setintegritylevel medium | Out-Null; "
+        "if ($LASTEXITCODE -ne 0) { throw 'guard integrity setup failed' }; "
+        "$sddl = (Get-Acl -LiteralPath $env:F01_GUARD_FILE).Sddl; "
+        "if (!$sddl.Contains('ML;') -or !$sddl.Contains(';;;ME)')) "
+        "{ throw 'guard is not medium integrity' }; "
+        "Write-Output 'F01_GUARD_MEDIUM_OK'"
+    )
+    output = _powershell(script, environment={"F01_GUARD_FILE": str(guard)})
+    if output.strip() != "F01_GUARD_MEDIUM_OK":
+        raise SandboxError("integridade média da guarda não foi confirmada")
+
+
+def _read_windows_probe_log(path: Path) -> str:
+    try:
+        with path.open("rb") as log:
+            content = log.read(WINDOWS_PROBE_LOG_MAX_BYTES + 1)
+    except OSError:
+        return ""
+    if len(content) > WINDOWS_PROBE_LOG_MAX_BYTES:
+        return "diagnóstico excede o limite"
+    return " ".join(content.decode("utf-8", errors="replace").split())[-512:]
 
 
 def _cleanup_windows_vhdx(
@@ -879,8 +1077,17 @@ def _create_restricted_low_token() -> tuple[int, object, tuple[object, object]]:
         kernel.CloseHandle(original)
 
 
-def _start_windows_probe(root: Path, guard: Path, job: int, kernel: object) -> tuple[int, int]:
+def _start_windows_probe(
+    root: Path,
+    guard: Path,
+    parent: Path,
+    job: int,
+    kernel: object,
+    appcontainer_sid: int,
+) -> tuple[int, int]:
+    from contextlib import ExitStack
     import ctypes
+    import msvcrt
     from ctypes import wintypes
 
     class StartupInfo(ctypes.Structure):
@@ -903,47 +1110,110 @@ def _start_windows_probe(root: Path, guard: Path, job: int, kernel: object) -> t
             ("dwProcessId", wintypes.DWORD), ("dwThreadId", wintypes.DWORD),
         ]
 
-    startup = StartupInfo()
-    startup.cb = ctypes.sizeof(startup)
+    class StartupInfoEx(ctypes.Structure):
+        _fields_ = [("StartupInfo", StartupInfo), ("lpAttributeList", wintypes.LPVOID)]
+
+    class SecurityCapabilities(ctypes.Structure):
+        _fields_ = [
+            ("AppContainerSid", wintypes.LPVOID),
+            ("Capabilities", wintypes.LPVOID),
+            ("CapabilityCount", wintypes.DWORD),
+            ("Reserved", wintypes.DWORD),
+        ]
+
+    startup_ex = StartupInfoEx()
+    startup = startup_ex.StartupInfo
+    startup.cb = ctypes.sizeof(startup_ex)
+    startup.dwFlags = STARTF_USESTDHANDLES
     process = ProcessInfo()
-    command = subprocess.list2cmdline([sys.executable, "-I", "-S", "-c", WINDOWS_CHILD])
+    command = subprocess.list2cmdline([sys.executable, "-I", "-S", "-B", "-c", WINDOWS_CHILD])
     mutable_command = ctypes.create_unicode_buffer(command)
-    environment = _windows_probe_environment(root, guard)
+    environment = _windows_probe_environment(root, guard, parent)
     ordered_environment = sorted(environment.items(), key=lambda item: item[0].casefold())
     block = ctypes.create_unicode_buffer(
         "\0".join(f"{key}={value}" for key, value in ordered_environment) + "\0\0"
     )
-    restricted, token_kernel, allocated_sids = _create_restricted_low_token()
     advapi = ctypes.WinDLL("advapi32", use_last_error=True)
+    kernel.InitializeProcThreadAttributeList.argtypes = [
+        wintypes.LPVOID, wintypes.DWORD, wintypes.DWORD, ctypes.POINTER(ctypes.c_size_t),
+    ]
+    kernel.InitializeProcThreadAttributeList.restype = wintypes.BOOL
+    kernel.UpdateProcThreadAttribute.argtypes = [
+        wintypes.LPVOID, wintypes.DWORD, ctypes.c_size_t, wintypes.LPVOID,
+        ctypes.c_size_t, wintypes.LPVOID, ctypes.POINTER(ctypes.c_size_t),
+    ]
+    kernel.UpdateProcThreadAttribute.restype = wintypes.BOOL
+    kernel.DeleteProcThreadAttributeList.argtypes = [wintypes.LPVOID]
+    kernel.DeleteProcThreadAttributeList.restype = None
     advapi.CreateProcessAsUserW.argtypes = [
         wintypes.HANDLE, wintypes.LPCWSTR, wintypes.LPWSTR,
         ctypes.c_void_p, ctypes.c_void_p, wintypes.BOOL, wintypes.DWORD,
-        wintypes.LPVOID, wintypes.LPCWSTR, ctypes.POINTER(StartupInfo),
+        wintypes.LPVOID, wintypes.LPCWSTR, wintypes.LPVOID,
         ctypes.POINTER(ProcessInfo),
     ]
     advapi.CreateProcessAsUserW.restype = wintypes.BOOL
-    try:
-        created = advapi.CreateProcessAsUserW(
-            restricted, sys.executable, mutable_command, None, None, False,
-            WINDOWS_PROBE_CREATION_FLAGS, ctypes.cast(block, wintypes.LPVOID),
-            str(root), ctypes.byref(startup), ctypes.byref(process),
-        )
-        if not created:
-            raise ctypes.WinError(ctypes.get_last_error())
-        if not kernel.AssignProcessToJobObject(job, process.hProcess):
-            raise ctypes.WinError(ctypes.get_last_error())
-        if kernel.ResumeThread(process.hThread) == 0xFFFFFFFF:
-            raise ctypes.WinError(ctypes.get_last_error())
-        return process.hProcess, process.hThread
-    except Exception:
-        kernel.TerminateProcess(process.hProcess, 1)
-        kernel.CloseHandle(process.hThread)
-        kernel.CloseHandle(process.hProcess)
-        raise
-    finally:
-        token_kernel.CloseHandle(restricted)
+    restricted, token_kernel, allocated_sids = _create_restricted_low_token()
+    with ExitStack() as cleanup:
+        cleanup.callback(token_kernel.CloseHandle, restricted)
         for sid in allocated_sids:
-            token_kernel.LocalFree(sid)
+            cleanup.callback(token_kernel.LocalFree, sid)
+        attribute_size = ctypes.c_size_t()
+        kernel.InitializeProcThreadAttributeList(None, 2, 0, ctypes.byref(attribute_size))
+        if not attribute_size.value:
+            raise ctypes.WinError(ctypes.get_last_error())
+        attribute_storage = ctypes.create_string_buffer(attribute_size.value)
+        attribute_list = ctypes.cast(attribute_storage, wintypes.LPVOID)
+        if not kernel.InitializeProcThreadAttributeList(
+            attribute_list, 2, 0, ctypes.byref(attribute_size),
+        ):
+            raise ctypes.WinError(ctypes.get_last_error())
+        cleanup.callback(kernel.DeleteProcThreadAttributeList, attribute_list)
+        startup_ex.lpAttributeList = attribute_list
+        capabilities = SecurityCapabilities(appcontainer_sid, None, 0, 0)
+        log_path = root / "probe-startup.log"
+        try:
+            with log_path.open("wb") as log, open(os.devnull, "rb") as standard_input:
+                input_handle = msvcrt.get_osfhandle(standard_input.fileno())
+                output_handle = msvcrt.get_osfhandle(log.fileno())
+                os.set_handle_inheritable(input_handle, True)
+                os.set_handle_inheritable(output_handle, True)
+                startup.hStdInput = wintypes.HANDLE(input_handle)
+                startup.hStdOutput = wintypes.HANDLE(output_handle)
+                startup.hStdError = wintypes.HANDLE(output_handle)
+                handle_list = (wintypes.HANDLE * 2)(input_handle, output_handle)
+                if not kernel.UpdateProcThreadAttribute(
+                    attribute_list, 0, PROC_THREAD_ATTRIBUTE_SECURITY_CAPABILITIES,
+                    ctypes.byref(capabilities), ctypes.sizeof(capabilities), None, None,
+                ):
+                    raise ctypes.WinError(ctypes.get_last_error())
+                if not kernel.UpdateProcThreadAttribute(
+                    attribute_list, 0, PROC_THREAD_ATTRIBUTE_HANDLE_LIST,
+                    ctypes.byref(handle_list), ctypes.sizeof(handle_list), None, None,
+                ):
+                    raise ctypes.WinError(ctypes.get_last_error())
+                created = advapi.CreateProcessAsUserW(
+                    restricted, sys.executable, mutable_command, None, None, True,
+                    WINDOWS_PROBE_CREATION_FLAGS, ctypes.cast(block, wintypes.LPVOID),
+                    str(root), ctypes.cast(ctypes.byref(startup_ex), wintypes.LPVOID),
+                    ctypes.byref(process),
+                )
+                os.set_handle_inheritable(input_handle, False)
+                os.set_handle_inheritable(output_handle, False)
+                if not created:
+                    raise ctypes.WinError(ctypes.get_last_error())
+                if not kernel.AssignProcessToJobObject(job, process.hProcess):
+                    raise ctypes.WinError(ctypes.get_last_error())
+                if kernel.ResumeThread(process.hThread) == 0xFFFFFFFF:
+                    raise ctypes.WinError(ctypes.get_last_error())
+                return process.hProcess, process.hThread
+        except Exception:
+            if process.hProcess:
+                kernel.TerminateProcess(process.hProcess, 1)
+            if process.hThread:
+                kernel.CloseHandle(process.hThread)
+            if process.hProcess:
+                kernel.CloseHandle(process.hProcess)
+            raise
 
 
 def _windows_job_active_processes(job: int, kernel: object) -> int:
@@ -1000,8 +1270,7 @@ def run_windows() -> dict[str, object]:
         raise SandboxError("evento GitHub não permitido para a prova sintética")
 
     started = time.monotonic()
-    run_id = re.sub(r"[^0-9A-Za-z-]", "", os.environ.get("GITHUB_RUN_ID", ""))
-    rule_name = f"BioLab-F01-{run_id}-{uuid.uuid4().hex}"
+    appcontainer_profile_name = f"BioLabF01-{uuid.uuid4().hex}"
     temporary_path: Path
     root: Path
     vhd_path: Path
@@ -1018,7 +1287,8 @@ def run_windows() -> dict[str, object]:
         job = 0
         kernel = None
         process = thread = 0
-        rule_created = False
+        appcontainer_sid = 0
+        appcontainer_profile_created = False
         vhd_attached = False
         volume_mounted = False
         try:
@@ -1042,18 +1312,22 @@ def run_windows() -> dict[str, object]:
             if not WINDOWS_VHD_LIMIT_BYTES * 3 // 4 <= volume_total <= WINDOWS_VHD_LIMIT_BYTES:
                 raise SandboxError("capacidade do VHDX Windows diverge do teto de 128 MiB")
             volume_total, disk_used, disk_free_after = _exercise_windows_disk_limit(root)
-            guard = parent / "medium-integrity-guard.txt"
-            guard.write_text("protected", encoding="ascii")
-            _powershell(
-                "$ErrorActionPreference='Stop'; & icacls.exe $env:F01_SANDBOX_DIR /setintegritylevel low | Out-Null; "
-                "if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }; "
-                "& icacls.exe $env:F01_GUARD_FILE /setintegritylevel medium | Out-Null; exit $LASTEXITCODE",
-                environment={"F01_SANDBOX_DIR": str(root), "F01_GUARD_FILE": str(guard)},
+            outside_sentinel = parent / "outside-sentinel.txt"
+            outside_sentinel.write_text("synthetic parent marker", encoding="ascii")
+            appcontainer_sid = _create_windows_appcontainer_profile(appcontainer_profile_name)
+            appcontainer_profile_created = True
+            appcontainer_sid_text = _windows_sid_text(appcontainer_sid)
+            _prepare_windows_appcontainer_access(
+                root, parent, Path(sys.executable).parent, Path(sys.executable),
+                appcontainer_sid_text,
             )
-            rule_created = True
-            _add_windows_firewall_rule(rule_name, sys.executable)
+            guard = root / "medium-integrity-guard.txt"
+            guard.write_text("protected", encoding="ascii")
+            _set_windows_guard_integrity(guard)
             job, kernel, cpu_limit_rate = _windows_job()
-            process, thread = _start_windows_probe(root, guard, job, kernel)
+            process, thread = _start_windows_probe(
+                root, guard, parent, job, kernel, appcontainer_sid,
+            )
             if kernel.WaitForSingleObject(process, 15_000) != 0:
                 kernel.TerminateJobObject(job, 1)
                 raise SandboxError("probe Windows excedeu 15 segundos")
@@ -1065,8 +1339,10 @@ def run_windows() -> dict[str, object]:
             if not result_path.is_file():
                 stage = _read_windows_probe_stage(root / "probe-stage.txt")
                 exit_status = f"0x{exit_code.value:08X}"
+                startup_log = _read_windows_probe_log(root / "probe-startup.log")
+                detail = f"; diagnóstico: {startup_log}" if startup_log else ""
                 raise SandboxError(
-                    f"probe Windows terminou com código {exit_status} na fase {stage}, sem métricas"
+                    f"probe Windows terminou com código {exit_status} na fase {stage}, sem métricas{detail}"
                 )
             metrics = _read_windows_metrics(result_path)
             if exit_code.value != 0:
@@ -1084,11 +1360,12 @@ def run_windows() -> dict[str, object]:
             metrics["active_processes_after_probe"] = 0
             metrics["straggler_processes_terminated"] = straggler_processes_terminated
             metrics["vram_status"] = "not_available_on_github_hosted_runner"
-            metrics["synthetic_expected_failures"] = 5
+            metrics["synthetic_expected_failures"] = 8
             result = {
                 "os": "windows",
                 "runner_ephemeral": True,
-                "network_rule_program": Path(sys.executable).name,
+                "network_isolation": "appcontainer_without_network_capabilities",
+                "filesystem_isolation": "appcontainer_with_explicit_vhdx_access",
                 "process_limit": PROCESS_LIMIT,
                 "memory_limit_bytes": MEMORY_LIMIT_BYTES,
                 "metrics": metrics,
@@ -1108,9 +1385,6 @@ def run_windows() -> dict[str, object]:
                         cleanup_errors.append(label)
             finally:
                 try:
-                    if rule_created:
-                        _remove_windows_firewall_rule(rule_name)
-                finally:
                     _cleanup_windows_vhdx(
                         root,
                         vhd_path,
@@ -1119,6 +1393,14 @@ def run_windows() -> dict[str, object]:
                         vhd_attached=vhd_attached,
                         expected_volume_total=volume_total,
                     )
+                finally:
+                    if appcontainer_sid:
+                        _free_windows_appcontainer_sid(appcontainer_sid)
+                    if appcontainer_profile_created:
+                        try:
+                            _delete_windows_appcontainer_profile(appcontainer_profile_name)
+                        except SandboxError as error:
+                            cleanup_errors.append(f"perfil AppContainer: {error}")
             if cleanup_errors:
                 raise SandboxError(
                     "não foi possível fechar handles Windows: " + ", ".join(cleanup_errors)

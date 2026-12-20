@@ -161,13 +161,13 @@ class F01SandboxTests(unittest.TestCase):
         self.assertEqual(
             f01_sandbox.WINDOWS_PROBE_CREATION_FLAGS,
             f01_sandbox.CREATE_SUSPENDED
-            | f01_sandbox.CREATE_UNICODE_ENVIRONMENT,
-        )
-        self.assertFalse(
-            f01_sandbox.WINDOWS_PROBE_CREATION_FLAGS
-            & f01_sandbox.CREATE_NO_WINDOW
+            | f01_sandbox.CREATE_UNICODE_ENVIRONMENT
+            | f01_sandbox.CREATE_EXTENDED_STARTUPINFO_PRESENT,
         )
         self.assertNotIn("CREATE_NO_WINDOW", source)
+        self.assertIn("F01_NET=BLOCKED", source)
+        self.assertIn("outside_sentinel.read_text", source)
+        self.assertIn("GetTokenInformation", source)
         self.assertLess(
             source.index("import ctypes.wintypes as wintypes"),
             source.index("IsUserAnAdmin"),
@@ -182,16 +182,20 @@ class F01SandboxTests(unittest.TestCase):
             f01_sandbox.os.environ, {"SYSTEMROOT": r"C:\Windows"}, clear=True,
         ), patch.object(f01_sandbox.sys, "executable", r"C:\tools\python.exe"):
             environment = f01_sandbox._windows_probe_environment(
-                Path("V:/sandbox"), Path("V:/guard"),
+                Path("V:/sandbox"), Path("V:/guard"), Path("C:/runner-temp"),
             )
         self.assertEqual(
             environment["PATH"],
             r"C:\Windows\System32;C:\tools;C:\tools\DLLs",
         )
         self.assertNotIn("V:/sandbox", environment["PATH"])
+        self.assertEqual(environment["F01_SANDBOX_PARENT_DIR"], str(Path("C:/runner-temp")))
         valid = {
             "network_blocked": True,
+            "appcontainer_isolated": True,
             "write_up_blocked": True,
+            "filesystem_escape_read_blocked": True,
+            "filesystem_escape_write_blocked": True,
             "admin_privileges_dropped": True,
             "memory_limit_enforced": True,
             "process_limit_enforced": True,
@@ -327,34 +331,51 @@ class F01SandboxTests(unittest.TestCase):
             with self.assertRaisesRegex(f01_sandbox.SandboxError, "não confirmado"):
                 f01_sandbox._dismount_windows_vhdx(Path("workspace.vhdx"))
 
-    def test_windows_firewall_rule_changes_use_bounded_admin_timeout(self):
-        with patch.object(f01_sandbox, "_powershell", return_value="") as powershell:
-            f01_sandbox._add_windows_firewall_rule(
-                "BioLab-F01-test", "C:/Python/python.exe",
+    def test_windows_appcontainer_access_uses_bounded_admin_scope(self):
+        with patch.object(
+            f01_sandbox, "_powershell",
+            side_effect=("F01_APPCONTAINER_ACL_OK", "F01_GUARD_MEDIUM_OK"),
+        ) as powershell:
+            f01_sandbox._prepare_windows_appcontainer_access(
+                Path("V:/sandbox"), Path("V:/runner-temp"), Path("C:/Python"),
+                Path("C:/Python/python.exe"),
+                "S-1-15-2-12345",
             )
-            f01_sandbox._remove_windows_firewall_rule("BioLab-F01-test")
+            f01_sandbox._set_windows_guard_integrity(Path("V:/sandbox/guard.txt"))
 
         self.assertEqual(len(powershell.call_args_list), 2)
-        add_script, remove_script = (call.args[0] for call in powershell.call_args_list)
-        self.assertIn("New-NetFirewallRule", add_script)
-        self.assertIn("firewall rule mismatch", add_script)
-        self.assertIn("Remove-NetFirewallRule", remove_script)
-        self.assertIn("rule persists", remove_script)
+        acl_script, guard_script = (call.args[0] for call in powershell.call_args_list)
+        self.assertIn("icacls.exe", acl_script)
+        self.assertIn("/setintegritylevel low", acl_script)
+        self.assertIn("$parentGrant = '*{0}:(X)'", acl_script)
+        self.assertIn("/grant $parentGrant", acl_script)
+        self.assertIn("$traverseAce = 'A;;0x20;;;{0})'", acl_script)
+        self.assertIn("/grant $rootGrant /T", acl_script)
+        self.assertIn("/grant $pythonGrant /T", acl_script)
+        self.assertIn("AppContainer ACL verification failed", acl_script)
+        self.assertIn("/setintegritylevel medium", guard_script)
+        self.assertIn(";;;ME)", guard_script)
         for call, expected_environment in zip(
             powershell.call_args_list,
             (
-                {"F01_RULE_NAME": "BioLab-F01-test", "F01_PROGRAM": "C:/Python/python.exe"},
-                {"F01_RULE_NAME": "BioLab-F01-test"},
+                {
+                    "F01_SANDBOX_DIR": str(Path("V:/sandbox")),
+                    "F01_SANDBOX_PARENT_DIR": str(Path("V:/runner-temp")),
+                    "F01_PYTHON_DIR": str(Path("C:/Python")),
+                    "F01_PYTHON_EXE": str(Path("C:/Python/python.exe")),
+                    "F01_APP_CONTAINER_SID": "S-1-15-2-12345",
+                },
+                {"F01_GUARD_FILE": str(Path("V:/sandbox/guard.txt"))},
             ),
             strict=True,
         ):
             self.assertEqual(
-                call.kwargs,
-                {
-                    "environment": expected_environment,
-                    "timeout": f01_sandbox.WINDOWS_ADMIN_OPERATION_TIMEOUT_SECONDS,
-                },
+                call.kwargs["environment"], expected_environment,
             )
+        self.assertEqual(
+            powershell.call_args_list[0].kwargs["timeout"],
+            f01_sandbox.WINDOWS_ADMIN_OPERATION_TIMEOUT_SECONDS,
+        )
 
     def test_windows_job_is_empty_before_cleanup_continues(self):
         active_counts = iter((2, 1, 0))
