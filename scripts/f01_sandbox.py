@@ -37,7 +37,7 @@ WINDOWS_SDDL_READ_EXECUTE_MASK = "0x1200a9"
 WINDOWS_SE_FILE_OBJECT = 1
 WINDOWS_LABEL_SECURITY_INFORMATION = 0x10
 WINDOWS_SDDL_REVISION_1 = 1
-WINDOWS_NETWORK_BLOCKED_SOCKET_ERRORS = (10013, 10050, 10051)
+WINDOWS_NETWORK_BLOCKED_SOCKET_ERRORS = (10013,)
 CREATE_SUSPENDED = 0x00000004
 CREATE_UNICODE_ENVIRONMENT = 0x00000400
 CREATE_EXTENDED_STARTUPINFO_PRESENT = 0x00080000
@@ -72,6 +72,14 @@ case ",$mount_options," in *,noexec,*) ;; *) exit 42 ;; esac
 case ",$mount_options," in *,nosuid,*) ;; *) exit 42 ;; esac
 case ",$mount_options," in *,nodev,*) ;; *) exit 42 ;; esac
 test ! -s /proc/net/route
+set -- /sys/class/net/*
+test "$#" -eq 1
+test "${1##*/}" = lo
+ipv6_non_loopback_routes=$(awk 'NF { if (NF != 10) exit 2; if ($10 != "lo") count++ } END {print count+0}' /proc/net/ipv6_route)
+ipv6_default_routes=$(awk 'NF { if (NF != 10) exit 2; if ($1 == "00000000000000000000000000000000" && $2 == "00") count++ } END {print count+0}' /proc/net/ipv6_route)
+test "$ipv6_non_loopback_routes" -eq 0
+test "$ipv6_default_routes" -eq 0
+network_routes=$((ipv6_non_loopback_routes + ipv6_default_routes))
 memory_limit=$(cat /sys/fs/cgroup/memory.max)
 read cpu_quota cpu_period < /sys/fs/cgroup/cpu.max
 pids_limit=$(cat /sys/fs/cgroup/pids.max)
@@ -100,8 +108,8 @@ sleep 15
 wait
 memory_peak=$(cat /sys/fs/cgroup/memory.peak)
 cpu_usec=$(awk '$1 == "usage_usec" {print $2}' /sys/fs/cgroup/cpu.stat)
-printf 'F01_SYNTHETIC_METRICS={"uid":65534,"memory_peak_bytes":%s,"memory_limit_bytes":%s,"cpu_usage_usec":%s,"cpu_quota_usec":%s,"cpu_period_usec":%s,"process_limit":%s,"tmpfs_limit_bytes":33554432,"tmpfs_bytes_written_before_rejection":%s,"network_routes":0}' \
-  "$memory_peak" "$memory_limit" "$cpu_usec" "$cpu_quota" "$cpu_period" "$pids_limit" "$disk_bytes"
+printf 'F01_SYNTHETIC_METRICS={"uid":65534,"memory_peak_bytes":%s,"memory_limit_bytes":%s,"cpu_usage_usec":%s,"cpu_quota_usec":%s,"cpu_period_usec":%s,"process_limit":%s,"tmpfs_limit_bytes":33554432,"tmpfs_bytes_written_before_rejection":%s,"network_routes":%s}' \
+  "$memory_peak" "$memory_limit" "$cpu_usec" "$cpu_quota" "$cpu_period" "$pids_limit" "$disk_bytes" "$network_routes"
 echo
 """
 

@@ -1,5 +1,9 @@
 # Estado e continuidade
 
+## Revisão F01.2 — confirmação estrita de rede (2026-12-20)
+
+- A revisão do probe encontrou dois falsos positivos possíveis: o Windows aceitava `WSAENETDOWN`/`WSAENETUNREACH` como bloqueio AppContainer; o Linux só inspecionava rotas IPv4. A candidata aceita apenas `WSAEACCES` no Windows e confere interface única `lo`, rotas IPv4 vazias e ausência de rotas IPv6 não-loopback/default no container. Foram acrescentadas regressões às asserções existentes, sem criar testes repetidos nem novas identidades. Validação local e CI do novo SHA ainda pendentes; nenhuma execução upstream.
+
 ## Atualização de continuidade — 2026-12-20 (F01.2, harness sintético)
 
 - CI [50596828143](https://github.com/croquete1/BioLab-Workbench/actions/runs/50596828143), SHA `2d547fc50a21d4e8874c1ece4b9d0babb9f4f928`: 8/8 jobs passaram. Os jobs docs Ubuntu/Windows repetiram 796 testes (3/10 skips autorizados) e os probes sintéticos Linux/Windows passaram; AppContainer bloqueou rede e acesso exterior, `guard_write_blocked=true`, quotas foram aplicadas e a limpeza não deixou artefactos. Quatro jobs Python recente e dois Rust passaram. PR #454 continua draft; revisão humana independente do SHA e aprovação separada de âmbito, comandos e recursos por SO continuam pendentes; não há smoke tests upstream nem fecho F01.
