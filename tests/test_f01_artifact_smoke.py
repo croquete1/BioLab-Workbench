@@ -3,6 +3,7 @@
 import base64
 import csv
 import hashlib
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import io
 import json
 import os
@@ -10,6 +11,7 @@ from pathlib import Path
 import stat
 import subprocess
 import tempfile
+import threading
 import unittest
 from unittest import mock
 import zipfile
@@ -296,45 +298,55 @@ class F01ArtifactSmokeTests(unittest.TestCase):
                                 )
 
                 if platform == "linux":
-                    request = f01_artifact_smoke.urllib.request.Request(
-                        api_url,
-                    )
-                    request.add_unredirected_header(
-                        "Authorization", "Bearer read-only-test-token",
-                    )
-                    redirect_targets: list[str] = []
-                    opener = mock.Mock()
-                    opener_factory = mock.Mock(return_value=opener)
+                    class RedirectHandler(BaseHTTPRequestHandler):
+                        requests: list[tuple[str, str | None]] = []
 
-                    def simulate_redirect(actual_request, timeout):
-                        self.assertEqual(timeout, 15)
-                        self.assertEqual(
-                            actual_request.unredirected_hdrs.get("Authorization"),
-                            "Bearer read-only-test-token",
-                        )
-                        handler = opener_factory.call_args.args[0]
-                        redirected_request = handler.redirect_request(
-                            actual_request,
-                            mock.sentinel.response,
-                            302,
-                            "Found",
-                            mock.sentinel.headers,
-                            "https://attacker.example/collect",
-                        )
-                        redirect_targets.append(redirected_request.full_url)
+                        def do_GET(self) -> None:
+                            self.requests.append(
+                                (self.path, self.headers.get("Authorization")),
+                            )
+                            self.send_response(302)
+                            self.send_header(
+                                "Location",
+                                f"http://127.0.0.1:{self.server.server_port}/collect",
+                            )
+                            self.end_headers()
 
-                    opener.open.side_effect = simulate_redirect
-                    with self.assertRaisesRegex(
-                        f01_artifact_smoke.ArtifactError,
-                        "redirecionamento HTTP não permitido",
-                    ):
-                        with mock.patch.object(
-                            f01_artifact_smoke.urllib.request,
-                            "build_opener",
-                            opener_factory,
-                        ):
-                            f01_artifact_smoke._open_without_redirects(request, 15)
-                    self.assertEqual(redirect_targets, [])
+                        def log_message(self, format: str, *args: object) -> None:
+                            del format, args
+
+                    RedirectHandler.requests.clear()
+                    with ThreadingHTTPServer(
+                        ("127.0.0.1", 0), RedirectHandler,
+                    ) as server:
+                        server_thread = threading.Thread(
+                            target=server.serve_forever,
+                            daemon=True,
+                        )
+                        server_thread.start()
+                        request = f01_artifact_smoke.urllib.request.Request(
+                            f"http://127.0.0.1:{server.server_port}/redirect",
+                        )
+                        request.add_unredirected_header(
+                            "Authorization", "Bearer read-only-test-token",
+                        )
+                        try:
+                            with self.assertRaisesRegex(
+                                f01_artifact_smoke.ArtifactError,
+                                "redirecionamento HTTP não permitido",
+                            ):
+                                f01_artifact_smoke._open_without_redirects(
+                                    request, 15,
+                                )
+                        finally:
+                            server.shutdown()
+                            server.server_close()
+                            server_thread.join(timeout=5)
+                        self.assertFalse(server_thread.is_alive())
+                    self.assertEqual(
+                        RedirectHandler.requests,
+                        [("/redirect", "Bearer read-only-test-token")],
+                    )
 
     def test_smoke_plan_is_documentary_and_does_not_download(self):
         output = io.StringIO()
