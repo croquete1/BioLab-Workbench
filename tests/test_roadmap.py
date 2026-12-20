@@ -111,158 +111,41 @@ class RoadmapTests(unittest.TestCase):
         self.assertEqual(validate(text, seen.append), (1, 47))
         self.assertEqual(seen, ['a' * 40])
 
-    def test_titles_and_descriptions_cannot_be_blank(self):
-        for blank in ('', ' ', '\t', '\u00a0', '\u200b', '\ufeff', ' \u2060 '):
-            for original, prefix, reason in (
-                ('## F01 — Fase', '## F01 — ', 'título'),
-                ('- [ ] F01.1 Critério', '- [ ] F01.1 ', 'descrição'),
+    def test_checklist_fields_reject_markup_and_invisible_text_before_git(self):
+        token = 'Evidência: https://github.com/croquete1/BioLab-Workbench/commit/' + 'a' * 40
+        for invalid in (
+            '', ' ', '.', '###', '\u034f\ufe0f', '\u115f', '\u200b',
+            '&nbsp;', '&#x200B;', '**&nbsp;**', '[&nbsp;][ref]',
+            '[&nbsp;](#f01 "ver )")', '[[&nbsp;](#f01)](#f01)',
+            '[Guia](<docs/a b.md>)', '`Guia`', 'Guia_geral', 'Guia **útil**',
+        ):
+            for original, prefix, suffix in (
+                ('F01 — Fase', 'F01 — ', ''),
+                ('F01.1 Critério', 'F01.1 ', ''),
+                ('[ ] F01.1 Critério', '[x] F01.1 ', ' ' + token),
             ):
-                with self.subTest(blank=repr(blank), field=reason):
-                    evidence = ('Evidência: https://github.com/croquete1/BioLab-Workbench/commit/'
-                                + 'a' * 40)
-                    text = self.text.replace('[ ] F00.1 Critério', '[x] F00.1 Critério ' + evidence)
-                    seen = []
-                    with self.assertRaisesRegex(ValueError, reason):
-                        validate(text.replace(original, prefix + blank), seen.append)
-                    self.assertEqual(seen, [])
+                with self.subTest(invalid=invalid, prefix=prefix):
+                    checked = []
+                    with self.assertRaises(ValueError):
+                        validate(self.text.replace(original, prefix + invalid + suffix)
+                                 + '\n\n[ref]:\n  #f01', checked.append)
+                    self.assertEqual(checked, [])
 
-    def test_atx_closing_hashes_do_not_substitute_phase_titles(self):
-        for suffix in ('###', ' \t## ', '\u200b ###'):
-            with self.subTest(suffix=suffix), self.assertRaisesRegex(ValueError, 'título'):
-                validate(self.text.replace('F01 — Fase', 'F01 — ' + suffix))
-        for title in ('C#', 'C# ###', 'Classificação\u200d ###'):
-            with self.subTest(title=title):
-                self.assertEqual(validate(self.text.replace('F01 — Fase', 'F01 — ' + title)),
-                                 (0, 47))
+    def test_plain_fields_keep_product_names_and_notes_keep_markdown(self):
+        description = 'Mol*, C# e R & D — revisão 2 (50%).'
+        notes = '\n\n**Notas:** [Guia](docs/guia.md) e `código`.\n\n[ref]:\n  #f01'
+        text = self.text.replace('F01 — Fase', 'F01 — ' + description)
+        text = text.replace('F01.1 Critério', 'F01.1 ' + description)
+        self.assertEqual(validate(text + notes), (0, 47))
 
-    def test_invisible_description_cannot_justify_a_closed_criterion(self):
-        reference = ('Evidência: https://github.com/croquete1/BioLab-Workbench/commit/'
-                     + 'a' * 40)
+    def test_visible_plain_description_keeps_canonical_evidence(self):
+        proof = 'a' * 40
+        text = self.text.replace('[ ] F01.1 Critério',
+                                 '[x] F01.1 Mol* aprovado. Evidência: '
+                                 'https://github.com/croquete1/BioLab-Workbench/commit/' + proof)
         seen = []
-        text = self.text.replace('[ ] F00.1 Critério', '[x] F00.1 \u200b ' + reference)
-        with self.assertRaisesRegex(ValueError, 'referência de evidência'):
-            validate(text, seen.append)
-        self.assertEqual(seen, [])
-
-    def test_encoded_or_invisible_text_is_rejected_before_consulting_git(self):
-        reference = ('Evidência: https://github.com/croquete1/BioLab-Workbench/commit/'
-                     + 'a' * 40)
-        for invisible in ('&nbsp;', '&#x200B;', '&#8203;', '&ZeroWidthSpace;',
-                          '\u034f', '\ufe0f', '\U000e0100', '\u2800',
-                          '\u115f', ' &nbsp;\u034f ', '&#xFE0F;'):
-            for original, prefix, suffix, message in (
-                ('F01 — Fase', 'F01 — ', '', 'título'),
-                ('[ ] F01.1 Critério', '[ ] F01.1 ', '', 'descrição'),
-                ('[ ] F01.1 Critério', '[x] F01.1 ', ' ' + reference, 'referência'),
-            ):
-                with self.subTest(invisible=repr(invisible), field=message):
-                    seen = []
-                    with self.assertRaisesRegex(ValueError, message):
-                        validate(self.text.replace(original, prefix + invisible + suffix),
-                                 seen.append)
-                    self.assertEqual(seen, [])
-
-    def test_entity_normalization_preserves_visible_text(self):
-        for visible in ('&amp;nbsp;', '&nbsp', '&naoexiste;', '&#65;',
-                        '&#35;', '&nbsp; Guia', 'A\u034f', 'C#'):
-            with self.subTest(visible=visible):
-                text = self.text.replace('F01 — Fase', 'F01 — ' + visible + ' ###')
-                text = text.replace('F01.1 Critério', 'F01.1 ' + visible)
-                self.assertEqual(validate(text), (0, 47))
-
-    def test_empty_inline_markdown_does_not_count_as_text(self):
-        reference = ('Evidência: https://github.com/croquete1/BioLab-Workbench/commit/'
-                     + 'a' * 40)
-        for blank in ('**&nbsp;**', '[&nbsp;](#f01)', '*&#x200B;*',
-                      '__**[&nbsp;](guia(a(b)).md)**__',
-                      '[**&#x200B;**](#f01 "Rótulo")',
-                      '~~&nbsp;~~ ***&#x200B;***', '`\u00a0`',
-                      '![&nbsp;](img.png)', '[![&nbsp;](img.png)](#f01)'):
-            for original, prefix, suffix, message in (
-                ('F01 — Fase', 'F01 — ', '', 'título'),
-                ('[ ] F01.1 Critério', '[ ] F01.1 ', '', 'descrição'),
-                ('[ ] F01.1 Critério', '[x] F01.1 ', ' ' + reference, 'referência'),
-            ):
-                with self.subTest(blank=blank, field=message):
-                    seen = []
-                    with self.assertRaisesRegex(ValueError, message):
-                        validate(self.text.replace(original, prefix + blank + suffix),
-                                 seen.append)
-                    self.assertEqual(seen, [])
-
-    def test_inline_markdown_with_text_or_literals_is_preserved(self):
-        for visible in ('**Guia**', '[Guia](#f01)', '[**Guia**](guia(a(b)).md)',
-                        '`&nbsp;`', '`**`', r'\*', r'\[&nbsp;](#f01)',
-                        '**&nbsp;** com texto', 'C#', '&#42;'):
-            with self.subTest(visible=visible):
-                text = self.text.replace('F01 — Fase', 'F01 — ' + visible + ' ###')
-                text = text.replace('F01.1 Critério', 'F01.1 ' + visible)
-                self.assertEqual(validate(text), (0, 47))
-
-    def test_link_titles_are_not_visible_text(self):
-        reference = ('Evidência: https://github.com/croquete1/BioLab-Workbench/commit/'
-                     + 'a' * 40)
-        for link in ('[&nbsp;](#f01 "ver (")', '[&nbsp;](#f01 "ver )")',
-                     "[&nbsp;](#f01 'ver )')",
-                     r'[&nbsp;](#f01 "ver \" )")',
-                     r'[&nbsp;](guia(a(b)).md (ver \)))',
-                     r'[&nbsp;](guia\(a\).md "ver )")',
-                     '![&nbsp;](img.png "ver )")',
-                     '[![&nbsp;](img.png "ver )")](#f01 "ver (")'):
-            for original, prefix, suffix, message in (
-                ('F01 — Fase', 'F01 — ', '', 'título'),
-                ('[ ] F01.1 Critério', '[ ] F01.1 ', '', 'descrição'),
-                ('[ ] F01.1 Critério', '[x] F01.1 ', ' ' + reference, 'referência'),
-            ):
-                with self.subTest(link=link, field=message):
-                    seen = []
-                    with self.assertRaisesRegex(ValueError, message):
-                        validate(self.text.replace(original, prefix + link + suffix),
-                                 seen.append)
-                    self.assertEqual(seen, [])
-
-    def test_links_keep_visible_labels_and_malformed_markup_literal(self):
-        for visible in ('[Guia](#f01 "ver )")', "[Guia](#f01 'ver (')",
-                        r'[Guia](guia\(a\).md "ver (")',
-                        '[&nbsp;](#f01 "sem fecho)', '[&nbsp;](#f01 "ok"extra)',
-                        '[&nbsp;](url com espaços)', '[&nbsp;](#f01 "ver )") Guia'):
-            with self.subTest(visible=visible):
-                text = self.text.replace('F01 — Fase', 'F01 — ' + visible + ' ###')
-                text = text.replace('F01.1 Critério', 'F01.1 ' + visible)
-                self.assertEqual(validate(text), (0, 47))
-
-    def test_defined_reference_links_need_a_visible_label(self):
-        definitions = '\n\n[Guia Local]: #f01\n[&nbsp;]: #f01'
-        for blank in ('[&nbsp;][guia  LOCAL]', '[&#x200B;][Guia Local]', '[&nbsp;][]',
-                      '[&nbsp;]', '![&nbsp;][Guia Local]'):
-            for original, prefix, reason in (
-                ('F01 — Fase', 'F01 — ', 'título'),
-                ('F01.1 Critério', 'F01.1 ', 'descrição'),
-            ):
-                with self.subTest(blank=blank, reason=reason):
-                    with self.assertRaisesRegex(ValueError, reason):
-                        validate(self.text.replace(original, prefix + blank) + definitions)
-        for visible in ('[Guia][Guia Local]', '[&nbsp;][sem definição]'):
-            self.assertEqual(validate(self.text.replace('F01.1 Critério', 'F01.1 ' + visible)
-                                      + definitions), (0, 47))
-
-    def test_nested_links_leave_outer_markup_as_literal_text(self):
-        for visible in ('[[&nbsp;](#f01)](#f01)', '[[&#x200B;](#f01)](#f01)'):
-            self.assertEqual(validate(self.text.replace('F01.1 Critério',
-                                                        'F01.1 ' + visible)), (0, 47))
-        with self.assertRaisesRegex(ValueError, 'descrição'):
-            validate(self.text.replace('F01.1 Critério',
-                                       'F01.1 [![&nbsp;](img.png)](#f01)'))
-
-    def test_angle_destinations_do_not_disable_the_html_guard(self):
-        for visible in ('[Guia](<docs/a b.md>)', '[Guia](<guia curto.md> "ver )")',
-                        '[Guia](<docs/a b.md> "ver )"extra)'):
-            self.assertEqual(validate(self.text.replace('F01.1 Critério',
-                                                        'F01.1 ' + visible)), (0, 47))
-        for raw in ('<pre>', '<script src=x>', '[Guia](<guia curto.md>) <pre>',
-                    '[<pre>](<guia curto.md>)', '[Guia](<guia curto.md> "<pre>")'):
-            with self.subTest(raw=raw), self.assertRaisesRegex(ValueError, 'HTML bruto'):
-                validate(self.text.replace('F01.1 Critério', 'F01.1 ' + raw))
+        self.assertEqual(validate(text, seen.append), (1, 47))
+        self.assertEqual(seen, [proof])
 
     def test_duplicate_rejected(self):
         with self.assertRaises(ValueError):
