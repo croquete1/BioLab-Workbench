@@ -14,21 +14,29 @@ from scripts import f01_sandbox
 
 def _valid_inspect():
     return {
-        "Config": {"User": "65534:65534"},
         "HostConfig": {
             "NetworkMode": "none",
             "NanoCpus": 1_000_000_000,
             "Memory": f01_sandbox.MEMORY_LIMIT_BYTES,
             "MemorySwap": f01_sandbox.MEMORY_LIMIT_BYTES,
             "PidsLimit": f01_sandbox.PROCESS_LIMIT,
+            "ShmSize": f01_sandbox.SHM_LIMIT_BYTES,
             "ReadonlyRootfs": True,
             "CapDrop": ["ALL"],
+            "CapAdd": None,
             "SecurityOpt": ["no-new-privileges:true"],
             "UsernsMode": "",
+            "Binds": None,
+            "VolumesFrom": None,
+            "Mounts": None,
+            "Devices": None,
+            "DeviceRequests": None,
+            "Privileged": False,
             "Tmpfs": {
                 "/tmp": "rw,noexec,nosuid,nodev,size=33554432,uid=65534,gid=65534",
             },
         },
+        "Config": {"User": "65534:65534", "Volumes": None},
     }
 
 
@@ -39,6 +47,8 @@ class F01SandboxTests(unittest.TestCase):
         self.assertIn("none", command)
         self.assertIn(str(f01_sandbox.MEMORY_LIMIT_BYTES), command)
         self.assertIn("--pids-limit", command)
+        self.assertIn("--shm-size", command)
+        self.assertIn(str(f01_sandbox.SHM_LIMIT_BYTES), command)
         self.assertIn("--read-only", command)
         self.assertIn("--cap-drop", command)
         self.assertIn("no-new-privileges:true", command)
@@ -50,6 +60,11 @@ class F01SandboxTests(unittest.TestCase):
         self.assertIn("network_routes=$ipv6_non_loopback_routes", f01_sandbox.LINUX_PROBE)
         self.assertNotIn('test "$ipv6_default_routes" -eq 0', f01_sandbox.LINUX_PROBE)
         self.assertIn("F01_LINUX_STAGE=network", f01_sandbox.LINUX_PROBE)
+        self.assertIn("stat -c '%a:%u:%g' /var/tmp", f01_sandbox.LINUX_PROBE)
+        self.assertIn("/dev/shm", f01_sandbox.LINUX_PROBE)
+        self.assertIn("size=4k", f01_sandbox.LINUX_PROBE)
+        self.assertIn("memory_oom_kill_events", f01_sandbox.LINUX_PROBE)
+        self.assertIn("memory.events", f01_sandbox.LINUX_PROBE)
         self.assertNotIn("pip", " ".join(command).lower())
         with self.assertRaises(ValueError):
             f01_sandbox.linux_create_command("biolab-f01-" + "../" + "a" * 29)
@@ -62,9 +77,18 @@ class F01SandboxTests(unittest.TestCase):
             ("Memory", 0),
             ("MemorySwap", 0),
             ("PidsLimit", 0),
+            ("ShmSize", 64 * 1024 * 1024),
             ("ReadonlyRootfs", False),
             ("CapDrop", []),
             ("SecurityOpt", []),
+            ("SecurityOpt", ["no-new-privileges:true", "seccomp=unconfined"]),
+            ("CapAdd", ["SYS_ADMIN"]),
+            ("Binds", ["/:/host"]),
+            ("VolumesFrom", ["host"]),
+            ("Mounts", [{"Target": "/etc"}]),
+            ("Devices", [{"PathOnHost": "/dev/mem"}]),
+            ("DeviceRequests", [{"Count": -1}]),
+            ("Privileged", True),
         )
         for field, unsafe in unsafe_changes:
             with self.subTest(field=field):
@@ -72,6 +96,10 @@ class F01SandboxTests(unittest.TestCase):
                 document["HostConfig"][field] = unsafe
                 with self.assertRaises(f01_sandbox.SandboxError):
                     f01_sandbox.validate_linux_inspect(document)
+        document = _valid_inspect()
+        document["Config"]["Volumes"] = {"/host": {}}
+        with self.assertRaises(f01_sandbox.SandboxError):
+            f01_sandbox.validate_linux_inspect(document)
 
     def test_linux_inspect_rejects_writable_or_executable_tmpfs(self):
         invalid_mounts = (
@@ -81,6 +109,7 @@ class F01SandboxTests(unittest.TestCase):
             "rw,noexec,nosuid,nodev,size=33554433,uid=65534,gid=65534",
             "rw,noexec,nosuid,nodev,size=33554432,uid=0,gid=65534",
             "rw,noexec,nosuid,nodev,size=33554432,uid=65534,gid=0",
+            "rw,noexec,exec,nosuid,nodev,size=33554432,uid=65534,gid=65534",
         )
         for mount in invalid_mounts:
             with self.subTest(mount=mount):
@@ -99,7 +128,9 @@ class F01SandboxTests(unittest.TestCase):
             "cpu_period_usec": 100_000,
             "process_limit": f01_sandbox.PROCESS_LIMIT,
             "tmpfs_limit_bytes": f01_sandbox.TMPFS_LIMIT_BYTES,
+            "shm_limit_bytes": f01_sandbox.SHM_LIMIT_BYTES,
             "tmpfs_bytes_written_before_rejection": 32 * 1024 * 1024,
+            "memory_oom_kill_events": 1,
             "network_routes": 0,
         }
         parsed = f01_sandbox._probe_metrics(
@@ -136,8 +167,10 @@ class F01SandboxTests(unittest.TestCase):
             {"memory_peak_bytes": -1},
             {"cpu_usage_usec": 0},
             {"memory_limit_bytes": f01_sandbox.MEMORY_LIMIT_BYTES * 2},
+            {"shm_limit_bytes": 64 * 1024 * 1024},
             {"cpu_period_usec": 50_000},
             {"tmpfs_bytes_written_before_rejection": 0},
+            {"memory_oom_kill_events": 0},
             {"network_routes": 1},
         ):
             with self.subTest(changes=changes):
@@ -246,6 +279,7 @@ class F01SandboxTests(unittest.TestCase):
         self.assertIn("NETWORK_BLOCKED_SOCKET_ERRORS = (10013,)", probe_code)
         self.assertIn("PROCESS_LIMIT = 32", probe_code)
         self.assertIn("PROCESS_LIMIT_ERROR_CODE = 1816", probe_code)
+        self.assertIn("WINDOWS_ACCESS_DENIED_ERROR_CODE = 5", probe_code)
         self.assertNotIn("__PROCESS_LIMIT__", probe_code)
         self.assertNotIn("__PROCESS_LIMIT_ERROR_CODE__", probe_code)
         self.assertIn("len(children) == PROCESS_LIMIT - 1", probe_code)
@@ -257,11 +291,15 @@ class F01SandboxTests(unittest.TestCase):
         self.assertNotIn("10050", probe_code)
         self.assertNotIn("10051", probe_code)
         self.assertIn("outside_sentinel.read_text", source)
+        self.assertIn(
+            'getattr(error, "winerror", None) == WINDOWS_ACCESS_DENIED_ERROR_CODE',
+            source,
+        )
         self.assertIn('guard.open("r+b")', source)
         self.assertIn('stream.write(b"X")', source)
         self.assertIn('guard.read_bytes() == b"protected"', source)
         self.assertIn(
-            "guard_write_blocked = bool(guard_write_error) and guard_content_preserved",
+            "guard_write_error_code == WINDOWS_ACCESS_DENIED_ERROR_CODE",
             source,
         )
         self.assertIn("GetTokenInformation", source)

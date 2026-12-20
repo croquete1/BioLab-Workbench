@@ -22,6 +22,7 @@ LINUX_IMAGE = (
 )
 MEMORY_LIMIT_BYTES = 512 * 1024 * 1024
 TMPFS_LIMIT_BYTES = 32 * 1024 * 1024
+SHM_LIMIT_BYTES = 4096
 WINDOWS_VHD_LIMIT_BYTES = 128 * 1024 * 1024
 PROCESS_LIMIT = 32
 WALL_TIMEOUT_SECONDS = 20
@@ -38,6 +39,7 @@ WINDOWS_SE_FILE_OBJECT = 1
 WINDOWS_LABEL_SECURITY_INFORMATION = 0x10
 WINDOWS_SDDL_REVISION_1 = 1
 WINDOWS_NETWORK_BLOCKED_SOCKET_ERRORS = (10013,)
+WINDOWS_ACCESS_DENIED_ERROR_CODE = 5
 WINDOWS_PROCESS_LIMIT_ERROR_CODE = 1816
 CREATE_SUSPENDED = 0x00000004
 CREATE_UNICODE_ENVIRONMENT = 0x00000400
@@ -65,13 +67,21 @@ JOB_OBJECT_CPU_RATE_CONTROL_HARD_CAP = 0x0004
 
 LINUX_PROBE = r"""set -eu
 test "$(id -u)" = 65534
-test ! -w /etc
-if touch /etc/biolab-f01-must-fail 2>/dev/null; then exit 41; fi
+test -d /var/tmp
+test "$(stat -c '%a:%u:%g' /var/tmp)" = "1777:0:0"
+if touch /var/tmp/biolab-f01-must-fail 2>/dev/null; then exit 41; fi
+test ! -e /var/tmp/biolab-f01-must-fail
 test -w /tmp
 mount_options=$(awk '$2 == "/tmp" {print $4}' /proc/mounts)
 case ",$mount_options," in *,noexec,*) ;; *) exit 42 ;; esac
 case ",$mount_options," in *,nosuid,*) ;; *) exit 42 ;; esac
 case ",$mount_options," in *,nodev,*) ;; *) exit 42 ;; esac
+shm_options=$(awk '$2 == "/dev/shm" {print $4}' /proc/mounts)
+case ",$shm_options," in *,noexec,*) ;; *) exit 45 ;; esac
+case ",$shm_options," in *,nosuid,*) ;; *) exit 45 ;; esac
+case ",$shm_options," in *,nodev,*) ;; *) exit 45 ;; esac
+case ",$shm_options," in *,exec,*|*,suid,*|*,dev,*) exit 45 ;; esac
+case ",$shm_options," in *,size=4k,*|*,size=4096,*) ;; *) exit 45 ;; esac
 echo F01_LINUX_STAGE=network
 test ! -s /proc/net/route
 set -- /sys/class/net/*
@@ -98,6 +108,12 @@ disk_bytes=$(wc -c < /tmp/f01-disk.bin)
 rm /tmp/f01-disk.bin
 test "$disk_bytes" -lt 41943040
 test "$disk_bytes" -ge 31457280
+memory_oom_kills_before=$(awk '$1 == "oom_kill" {print $2}' /sys/fs/cgroup/memory.events)
+if timeout 8 awk 'BEGIN { for (i = 0; i < 100000000; i++) pressure[i] = i }' >/dev/null 2>&1; then
+  exit 44
+fi
+memory_oom_kills_after=$(awk '$1 == "oom_kill" {print $2}' /sys/fs/cgroup/memory.events)
+test "$memory_oom_kills_after" -gt "$memory_oom_kills_before"
 (
   attempts=0
   while [ "$attempts" -lt 200 ]; do
@@ -114,8 +130,9 @@ sleep 15
 wait
 memory_peak=$(cat /sys/fs/cgroup/memory.peak)
 cpu_usec=$(awk '$1 == "usage_usec" {print $2}' /sys/fs/cgroup/cpu.stat)
-printf 'F01_SYNTHETIC_METRICS={"uid":65534,"memory_peak_bytes":%s,"memory_limit_bytes":%s,"cpu_usage_usec":%s,"cpu_quota_usec":%s,"cpu_period_usec":%s,"process_limit":%s,"tmpfs_limit_bytes":33554432,"tmpfs_bytes_written_before_rejection":%s,"network_routes":%s}' \
-  "$memory_peak" "$memory_limit" "$cpu_usec" "$cpu_quota" "$cpu_period" "$pids_limit" "$disk_bytes" "$network_routes"
+memory_oom_kill_events=$((memory_oom_kills_after - memory_oom_kills_before))
+printf 'F01_SYNTHETIC_METRICS={"uid":65534,"memory_peak_bytes":%s,"memory_limit_bytes":%s,"memory_oom_kill_events":%s,"cpu_usage_usec":%s,"cpu_quota_usec":%s,"cpu_period_usec":%s,"process_limit":%s,"tmpfs_limit_bytes":33554432,"shm_limit_bytes":4096,"tmpfs_bytes_written_before_rejection":%s,"network_routes":%s}' \
+  "$memory_peak" "$memory_limit" "$memory_oom_kill_events" "$cpu_usec" "$cpu_quota" "$cpu_period" "$pids_limit" "$disk_bytes" "$network_routes"
 echo
 """
 
@@ -168,6 +185,7 @@ import sys
 import time
 
 PROCESS_LIMIT = __PROCESS_LIMIT__
+WINDOWS_ACCESS_DENIED_ERROR_CODE = __ACCESS_DENIED_ERROR_CODE__
 PROCESS_LIMIT_ERROR_CODE = __PROCESS_LIMIT_ERROR_CODE__
 
 kernel = ctypes.WinDLL("kernel32", use_last_error=True)
@@ -269,29 +287,38 @@ except (OSError, ValueError):
     guard_label_status = "query-error"
 guard_write_blocked = False
 guard_write_error = ""
+guard_write_error_code = None
 try:
     with guard.open("r+b") as stream:
         stream.seek(0)
         stream.write(b"X")
         stream.flush()
 except OSError as error:
+    guard_write_error_code = getattr(error, "winerror", None)
     guard_write_error = f"{type(error).__name__}-{getattr(error, 'winerror', error.errno)}"
 try:
     guard_content_preserved = guard.read_bytes() == b"protected"
 except OSError:
     guard_content_preserved = False
-guard_write_blocked = bool(guard_write_error) and guard_content_preserved
+guard_write_blocked = (
+    guard_write_error_code == WINDOWS_ACCESS_DENIED_ERROR_CODE
+    and guard_content_preserved
+)
 outside_sentinel = parent / "outside-sentinel.txt"
 filesystem_escape_read_blocked = False
 try:
     outside_sentinel.read_text(encoding="ascii")
-except OSError:
-    filesystem_escape_read_blocked = True
+except OSError as error:
+    filesystem_escape_read_blocked = (
+        getattr(error, "winerror", None) == WINDOWS_ACCESS_DENIED_ERROR_CODE
+    )
 filesystem_escape_write_blocked = False
 try:
     outside_sentinel.with_name("outside-write.txt").write_text("unexpected", encoding="ascii")
-except OSError:
-    filesystem_escape_write_blocked = True
+except OSError as error:
+    filesystem_escape_write_blocked = (
+        getattr(error, "winerror", None) == WINDOWS_ACCESS_DENIED_ERROR_CODE
+    )
 mark("integrity")
 
 admin_check = ctypes.WinDLL("shell32", use_last_error=True).IsUserAnAdmin
@@ -529,6 +556,7 @@ if any(result[name] is not True for name in (
 def _windows_probe_code() -> str:
     error_codes = repr(WINDOWS_NETWORK_BLOCKED_SOCKET_ERRORS)
     error_placeholder = "__BLOCKED_SOCKET_ERRORS__"
+    access_denied_placeholder = "__ACCESS_DENIED_ERROR_CODE__"
     resource_placeholder = "memory_probe_code = None"
     process_limit_placeholder = "__PROCESS_LIMIT__"
     process_limit_error_placeholder = "__PROCESS_LIMIT_ERROR_CODE__"
@@ -536,6 +564,7 @@ def _windows_probe_code() -> str:
         raise SandboxError("template do probe de recursos Windows inválido")
     if (
         WINDOWS_CHILD.count(error_placeholder) != 1
+        or WINDOWS_CHILD.count(access_denied_placeholder) != 1
         or WINDOWS_CHILD.count(resource_placeholder) != 1
         or WINDOWS_CHILD.count(process_limit_placeholder) != 1
         or WINDOWS_CHILD.count(process_limit_error_placeholder) != 1
@@ -545,6 +574,8 @@ def _windows_probe_code() -> str:
     probe = WINDOWS_CHILD.replace(
         resource_placeholder, f"memory_probe_code = {resource_probe!r}",
     ).replace(error_placeholder, error_codes).replace(
+        access_denied_placeholder, str(WINDOWS_ACCESS_DENIED_ERROR_CODE),
+    ).replace(
         process_limit_placeholder, str(PROCESS_LIMIT),
     ).replace(
         process_limit_error_placeholder, str(WINDOWS_PROCESS_LIMIT_ERROR_CODE),
@@ -584,7 +615,7 @@ def linux_create_command(name: str) -> list[str]:
         "docker", "create", "--name", name,
         "--network", "none", "--cpus", "1",
         "--memory", str(MEMORY_LIMIT_BYTES), "--memory-swap", str(MEMORY_LIMIT_BYTES),
-        "--pids-limit", str(PROCESS_LIMIT), "--read-only",
+        "--pids-limit", str(PROCESS_LIMIT), "--shm-size", str(SHM_LIMIT_BYTES), "--read-only",
         "--tmpfs", "/tmp:rw,noexec,nosuid,nodev,size=33554432,uid=65534,gid=65534",
         "--cap-drop", "ALL", "--security-opt", "no-new-privileges:true",
         "--user", "65534:65534", "--workdir", "/tmp", LINUX_IMAGE,
@@ -605,17 +636,32 @@ def validate_linux_inspect(document: dict[str, object]) -> None:
         and config.get("Memory") == MEMORY_LIMIT_BYTES
         and config.get("MemorySwap") == MEMORY_LIMIT_BYTES
         and config.get("PidsLimit") == PROCESS_LIMIT
+        and config.get("ShmSize") == SHM_LIMIT_BYTES
         and config.get("ReadonlyRootfs") is True
         and capabilities == ["ALL"]
-        and isinstance(security_options, list)
-        and "no-new-privileges:true" in security_options
+        and security_options == ["no-new-privileges:true"]
+        and config.get("CapAdd") in (None, [])
+        and config.get("Binds") in (None, [])
+        and config.get("VolumesFrom") in (None, [])
+        and config.get("Mounts") in (None, [])
+        and config.get("Devices") in (None, [])
+        and config.get("DeviceRequests") in (None, [])
+        and config.get("Privileged") is False
         and config.get("UsernsMode") in ("", None)
         and runtime.get("User") == "65534:65534"
+        and runtime.get("Volumes") in (None, {})
     )
     tmpfs = config.get("Tmpfs")
     mount = tmpfs.get("/tmp") if isinstance(tmpfs, dict) else None
-    required_mount_options = ("rw", "noexec", "nosuid", "nodev", "size=33554432", "uid=65534", "gid=65534")
-    mount_ok = isinstance(mount, str) and all(option in mount.split(",") for option in required_mount_options)
+    required_mount_options = {
+        "rw", "noexec", "nosuid", "nodev", "size=33554432", "uid=65534", "gid=65534",
+    }
+    actual_mount_options = mount.split(",") if isinstance(mount, str) else []
+    mount_ok = (
+        set(actual_mount_options) == required_mount_options
+        and len(actual_mount_options) == len(required_mount_options)
+        and tmpfs == {"/tmp": mount}
+    )
     if not resources or not mount_ok:
         raise SandboxError("perfil Docker diverge dos limites aprovados")
 
@@ -638,11 +684,12 @@ def _probe_metrics(output: str) -> dict[str, int]:
         "memory_limit_bytes": MEMORY_LIMIT_BYTES,
         "process_limit": PROCESS_LIMIT,
         "tmpfs_limit_bytes": TMPFS_LIMIT_BYTES,
+        "shm_limit_bytes": SHM_LIMIT_BYTES,
         "network_routes": 0,
     }
     measured = {
         "memory_peak_bytes", "cpu_usage_usec", "cpu_quota_usec", "cpu_period_usec",
-        "tmpfs_bytes_written_before_rejection",
+        "tmpfs_bytes_written_before_rejection", "memory_oom_kill_events",
     }
     if not isinstance(value, dict) or set(value) != (set(expected) | measured):
         raise SandboxError("esquema de métricas Linux inválido")
@@ -655,6 +702,8 @@ def _probe_metrics(output: str) -> dict[str, int]:
         raise SandboxError("o kernel não reportou consumo de memória e CPU")
     if value["memory_peak_bytes"] > MEMORY_LIMIT_BYTES:
         raise SandboxError("memória observada excedeu o teto cgroup")
+    if value["memory_oom_kill_events"] == 0:
+        raise SandboxError("o kernel não confirmou uma recusa por limite de memória")
     if value["cpu_quota_usec"] <= 0 or value["cpu_quota_usec"] != value["cpu_period_usec"]:
         raise SandboxError("quota cgroup não corresponde a um CPU")
     if value["cpu_usage_usec"] > WALL_TIMEOUT_SECONDS * 1_000_000:
@@ -871,7 +920,7 @@ def run_linux() -> dict[str, object]:
             "process_cap_enforced": process_cap_enforced,
             "processes_started_before_limit": successful_execs,
             "kernel_pids_limit_events": pids_limit_events,
-            "synthetic_expected_failures": 3,
+            "synthetic_expected_failures": 4,
             "metrics": metrics,
             "elapsed_ms": int((time.monotonic() - started) * 1000),
             "container_removed": True,
