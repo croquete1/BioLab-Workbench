@@ -267,6 +267,7 @@ class F01SandboxTests(unittest.TestCase):
         ) as powershell:
             f01_sandbox._dismount_windows_vhdx(Path("workspace.vhdx"))
             script = powershell.call_args.args[0]
+            self.assertEqual(powershell.call_args.kwargs["timeout"], 60)
             self.assertEqual(script.count("Get-DiskImage -ImagePath"), 2)
             self.assertIn("if ($image.Attached) { Dismount-DiskImage", script)
             with self.assertRaisesRegex(f01_sandbox.SandboxError, "não confirmado"):

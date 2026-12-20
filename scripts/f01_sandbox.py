@@ -418,7 +418,12 @@ def run_linux() -> dict[str, object]:
                 raise SandboxError("container sintético persistiu após a limpeza")
 
 
-def _powershell(script: str, *, environment: dict[str, str]) -> str:
+def _powershell(
+    script: str,
+    *,
+    environment: dict[str, str],
+    timeout: int = 15,
+) -> str:
     inherited = {
         key: os.environ[key]
         for key in ("SYSTEMROOT", "WINDIR", "PATH", "PATHEXT", "PSModulePath", "TEMP", "TMP", "USERPROFILE")
@@ -431,7 +436,7 @@ def _powershell(script: str, *, environment: dict[str, str]) -> str:
         encoding="utf-8",
         errors="replace",
         env={**inherited, **environment},
-        timeout=15,
+        timeout=timeout,
     )
     return _require_success(result, "PowerShell de isolamento")
 
@@ -476,7 +481,7 @@ def _dismount_windows_vhdx(path: Path) -> None:
         "if ($image.Attached) { throw 'VHDX permanece anexado' }; "
         "Write-Output 'F01_VHDX_DETACHED'"
     )
-    output = _powershell(script, environment={"F01_VHD": str(path)})
+    output = _powershell(script, environment={"F01_VHD": str(path)}, timeout=60)
     if output.strip() != "F01_VHDX_DETACHED":
         raise SandboxError("estado de desmontagem do VHDX não confirmado")
 
