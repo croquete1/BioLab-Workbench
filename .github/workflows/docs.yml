@@ -76,8 +76,7 @@ jobs:
     runs-on: ${{ matrix.os }}
     timeout-minutes: 20
     env:
-      F01_RUNNER_ENVIRONMENT: ${{ runner.environment }}
-      F01_APPROVAL_COMMENT_ID: ${{ runner.os == 'Windows' && inputs.approval_comment_id_windows || inputs.approval_comment_id_linux }}
+      F01_APPROVAL_COMMENT_ID: ${{ matrix.os == 'windows-2025' && inputs.approval_comment_id_windows || inputs.approval_comment_id_linux }}
       PYTHONUTF8: '1'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -92,6 +91,7 @@ jobs:
       - name: Executar smoke aprovado e isolado
         run: python -m scripts.f01_artifact_smoke --run
         env:
+          F01_RUNNER_ENVIRONMENT: ${{ runner.environment }}
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
   # Informativo, fora dos checks obrigatórios: as máquinas de referência usam
   # séries Python mais recentes do que a do CI. Não substitui o job docs.
