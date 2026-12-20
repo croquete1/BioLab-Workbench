@@ -231,6 +231,39 @@ class RoadmapTests(unittest.TestCase):
                 text = text.replace('F01.1 Critério', 'F01.1 ' + visible)
                 self.assertEqual(validate(text), (0, 47))
 
+    def test_defined_reference_links_need_a_visible_label(self):
+        definitions = '\n\n[Guia Local]: #f01\n[&nbsp;]: #f01'
+        for blank in ('[&nbsp;][guia  LOCAL]', '[&#x200B;][Guia Local]', '[&nbsp;][]',
+                      '[&nbsp;]', '![&nbsp;][Guia Local]'):
+            for original, prefix, reason in (
+                ('F01 — Fase', 'F01 — ', 'título'),
+                ('F01.1 Critério', 'F01.1 ', 'descrição'),
+            ):
+                with self.subTest(blank=blank, reason=reason):
+                    with self.assertRaisesRegex(ValueError, reason):
+                        validate(self.text.replace(original, prefix + blank) + definitions)
+        for visible in ('[Guia][Guia Local]', '[&nbsp;][sem definição]'):
+            self.assertEqual(validate(self.text.replace('F01.1 Critério', 'F01.1 ' + visible)
+                                      + definitions), (0, 47))
+
+    def test_nested_links_leave_outer_markup_as_literal_text(self):
+        for visible in ('[[&nbsp;](#f01)](#f01)', '[[&#x200B;](#f01)](#f01)'):
+            self.assertEqual(validate(self.text.replace('F01.1 Critério',
+                                                        'F01.1 ' + visible)), (0, 47))
+        with self.assertRaisesRegex(ValueError, 'descrição'):
+            validate(self.text.replace('F01.1 Critério',
+                                       'F01.1 [![&nbsp;](img.png)](#f01)'))
+
+    def test_angle_destinations_do_not_disable_the_html_guard(self):
+        for visible in ('[Guia](<docs/a b.md>)', '[Guia](<guia curto.md> "ver )")',
+                        '[Guia](<docs/a b.md> "ver )"extra)'):
+            self.assertEqual(validate(self.text.replace('F01.1 Critério',
+                                                        'F01.1 ' + visible)), (0, 47))
+        for raw in ('<pre>', '<script src=x>', '[Guia](<guia curto.md>) <pre>',
+                    '[<pre>](<guia curto.md>)', '[Guia](<guia curto.md> "<pre>")'):
+            with self.subTest(raw=raw), self.assertRaisesRegex(ValueError, 'HTML bruto'):
+                validate(self.text.replace('F01.1 Critério', 'F01.1 ' + raw))
+
     def test_duplicate_rejected(self):
         with self.assertRaises(ValueError):
             validate(self.text.replace('F00.2 Critério', 'F00.1 Critério'))
