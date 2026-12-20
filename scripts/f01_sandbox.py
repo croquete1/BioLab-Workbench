@@ -27,6 +27,7 @@ WALL_TIMEOUT_SECONDS = 20
 WINDOWS_VHDX_UNLOCK_RETRIES = 20
 WINDOWS_VHDX_UNLOCK_RETRY_SECONDS = 0.25
 WINDOWS_ADMIN_OPERATION_TIMEOUT_SECONDS = 60
+WINDOWS_METRICS_MAX_BYTES = 4096
 MARKER = "F01_SYNTHETIC_METRICS="
 JOB_OBJECT_EXTENDED_LIMIT_INFORMATION = 9
 JOB_OBJECT_CPU_RATE_CONTROL_INFORMATION = 15
@@ -178,9 +179,6 @@ psapi.GetProcessMemoryInfo.argtypes = [
 psapi.GetProcessMemoryInfo.restype = wintypes.BOOL
 if not psapi.GetProcessMemoryInfo(kernel.GetCurrentProcess(), ctypes.byref(counters), counters.cb):
     raise OSError(ctypes.get_last_error(), "GetProcessMemoryInfo failed")
-if (not network_blocked or not write_up_blocked or not spawn_blocked
-        or not admin_privileges_dropped or not memory_limit_enforced):
-    raise SystemExit("a synthetic Windows isolation boundary was not enforced")
 result = {
     "network_blocked": network_blocked,
     "write_up_blocked": write_up_blocked,
@@ -195,6 +193,11 @@ result = {
     "cpu_seconds": round(time.process_time(), 6),
 }
 (root / "result.json").write_text(json.dumps(result, sort_keys=True), encoding="ascii")
+if any(result[name] is not True for name in (
+    "network_blocked", "write_up_blocked", "admin_privileges_dropped",
+    "memory_limit_enforced", "process_limit_enforced",
+)):
+    raise SystemExit(43)
 """
 
 
@@ -327,12 +330,15 @@ def _validate_windows_metrics(value: object) -> dict[str, object]:
     }
     if not isinstance(value, dict) or set(value) != required:
         raise SandboxError("esquema de métricas Windows inválido")
-    for key in (
+    boundary_fields = (
         "network_blocked", "write_up_blocked", "admin_privileges_dropped",
         "memory_limit_enforced", "process_limit_enforced",
-    ):
-        if value[key] is not True:
-            raise SandboxError(f"probe Windows não confirmou a fronteira: {key}")
+    )
+    unconfirmed = [key for key in boundary_fields if value[key] is not True]
+    if unconfirmed:
+        raise SandboxError(
+            "probe Windows não confirmou as fronteiras: " + ", ".join(unconfirmed)
+        )
     integer_limits = {
         "processes_started_before_limit": (1, PROCESS_LIMIT - 1),
         "peak_working_set_bytes": (1, MEMORY_LIMIT_BYTES),
@@ -349,6 +355,14 @@ def _validate_windows_metrics(value: object) -> dict[str, object]:
             or not 0 < cpu_seconds < 30):
         raise SandboxError("métrica Windows inválida: cpu_seconds")
     return value
+
+
+def _read_windows_metrics(path: Path) -> dict[str, object]:
+    with path.open("rb") as stream:
+        content = stream.read(WINDOWS_METRICS_MAX_BYTES + 1)
+    if len(content) > WINDOWS_METRICS_MAX_BYTES:
+        raise SandboxError("ficheiro de métricas Windows excede o limite")
+    return _validate_windows_metrics(json.loads(content.decode("ascii")))
 
 
 def run_linux() -> dict[str, object]:
@@ -996,15 +1010,21 @@ def run_windows() -> dict[str, object]:
                 kernel.TerminateJobObject(job, 1)
                 raise SandboxError("probe Windows excedeu 15 segundos")
             exit_code = wintypes.DWORD()
-            if not kernel.GetExitCodeProcess(process, ctypes.byref(exit_code)) or exit_code.value != 0:
-                raise SandboxError("probe Windows não confirmou os limites sintéticos")
+            if not kernel.GetExitCodeProcess(process, ctypes.byref(exit_code)):
+                raise ctypes.WinError(ctypes.get_last_error())
             straggler_processes_terminated = _wait_for_empty_windows_job(job, kernel)
             result_path = root / "result.json"
             if not result_path.is_file():
+                if exit_code.value != 0:
+                    raise SandboxError(
+                        f"probe Windows terminou com código {exit_code.value} antes das métricas"
+                    )
                 raise SandboxError("probe Windows não publicou métricas")
-            metrics = _validate_windows_metrics(
-                json.loads(result_path.read_text(encoding="ascii"))
-            )
+            metrics = _read_windows_metrics(result_path)
+            if exit_code.value != 0:
+                raise SandboxError(
+                    f"probe Windows terminou com código inesperado {exit_code.value}"
+                )
             disk_total_after_probe, disk_free_after = _windows_volume_space(root)
             if disk_total_after_probe != volume_total:
                 raise SandboxError("o probe saiu do volume VHDX limitado")

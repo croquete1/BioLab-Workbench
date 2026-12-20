@@ -162,6 +162,10 @@ class F01SandboxTests(unittest.TestCase):
             source.index("import ctypes.wintypes as wintypes"),
             source.index("IsUserAnAdmin"),
         )
+        self.assertLess(
+            source.index('(root / "result.json").write_text'),
+            source.index('raise SystemExit(43)'),
+        )
         valid = {
             "network_blocked": True,
             "write_up_blocked": True,
@@ -176,6 +180,13 @@ class F01SandboxTests(unittest.TestCase):
             "cpu_seconds": 1.25,
         }
         self.assertEqual(f01_sandbox._validate_windows_metrics(valid), valid)
+        with self.assertRaisesRegex(
+            f01_sandbox.SandboxError,
+            "fronteiras: network_blocked, memory_limit_enforced",
+        ):
+            f01_sandbox._validate_windows_metrics(
+                {**valid, "network_blocked": False, "memory_limit_enforced": False}
+            )
         for invalid in (
             [],
             {**valid, "memory_limit_enforced": False},
@@ -187,6 +198,16 @@ class F01SandboxTests(unittest.TestCase):
             with self.subTest(invalid=invalid):
                 with self.assertRaises(f01_sandbox.SandboxError):
                     f01_sandbox._validate_windows_metrics(invalid)
+
+        with tempfile.TemporaryDirectory() as temporary:
+            metrics_path = Path(temporary) / "result.json"
+            metrics_path.write_text(json.dumps(valid), encoding="ascii")
+            self.assertEqual(f01_sandbox._read_windows_metrics(metrics_path), valid)
+            metrics_path.write_text(
+                " " * (f01_sandbox.WINDOWS_METRICS_MAX_BYTES + 1), encoding="ascii",
+            )
+            with self.assertRaisesRegex(f01_sandbox.SandboxError, "excede o limite"):
+                f01_sandbox._read_windows_metrics(metrics_path)
 
     def test_vhdx_cleanup_retries_only_transient_windows_locks(self):
         with tempfile.TemporaryDirectory() as temporary:
