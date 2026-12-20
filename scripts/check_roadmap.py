@@ -1,5 +1,7 @@
 """Valida a estrutura do roadmap e a ancestralidade Git das evidências."""
 import argparse
+from html import unescape
+from html.entities import html5
 import os
 from pathlib import Path
 import re
@@ -21,9 +23,28 @@ MALFORMED_CRITERION = re.compile(r'^- \[.*?\]\s+F\d')
 EVIDENCE = re.compile(r' Evidência: https://github\.com/croquete1/BioLab-Workbench/commit/([0-9a-f]{40})[ \t]*\Z')
 
 
+ENTITY = re.compile(r'&(?:#[0-9]{1,7}|#[xX][0-9a-fA-F]{1,6}|[A-Za-z][A-Za-z0-9]+);')
+# Preenchimentos e marcas sem glifo próprio não abrangidos por Cc/Cf.
+BLANK_MARKS = frozenset('\u034f\u115f\u1160\u17b4\u17b5\u2800\u3164\uffa0')
+
+
 def has_text(value):
-    """Espaços, controlos e marcas de formatação não são texto por si só."""
-    return any(not char.isspace() and category(char) not in ('Cc', 'Cf') for char in value)
+    """Verificação lexical de texto: não interpreta Markdown integral."""
+    def decode(match):
+        token = match[0]
+        if token.startswith('&#'):
+            return unescape(token)
+        return html5.get(token[1:], token)
+
+    # Só referências completas e uma passagem: &amp;nbsp; continua legível.
+    for char in ENTITY.sub(decode, value):
+        point = ord(char)
+        if (not char.isspace() and category(char) not in ('Cc', 'Cf')
+                and char not in BLANK_MARKS
+                and not (0x180B <= point <= 0x180D or point == 0x180F
+                         or 0xFE00 <= point <= 0xFE0F or 0xE0100 <= point <= 0xE01EF)):
+            return True
+    return False
 
 
 def markdown_lines(text):
