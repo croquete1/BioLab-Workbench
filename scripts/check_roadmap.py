@@ -4,6 +4,7 @@ import os
 from pathlib import Path
 import re
 import subprocess
+from unicodedata import category
 
 RAW_HTML = re.compile(r'<(?:/?[A-Za-z][A-Za-z0-9-]*(?=[\s/>]|$)|[!?])')
 MARKER = re.compile(r'\bEvidência\s*:')
@@ -18,6 +19,11 @@ MALFORMED_CRITERION = re.compile(r'^- \[.*?\]\s+F\d')
 # A referência de fecho termina a linha canónica; texto e marcação posteriores
 # não fazem parte do contrato. Não é um renderizador Markdown completo.
 EVIDENCE = re.compile(r' Evidência: https://github\.com/croquete1/BioLab-Workbench/commit/([0-9a-f]{40})[ \t]*\Z')
+
+
+def has_text(value):
+    """Espaços, controlos e marcas de formatação não são texto por si só."""
+    return any(not char.isspace() and category(char) not in ('Cc', 'Cf') for char in value)
 
 
 def markdown_lines(text):
@@ -45,7 +51,9 @@ def validate(text, verify_evidence=None, *, require_summary=False):
             match = PHASE.fullmatch(line)
             phase = match[1] if match else None
             if match:
-                if not match[2].strip():
+                # O fecho ATX não acrescenta conteúdo ao título apresentado.
+                title = re.sub(r'(?:^|[ \t])#+[ \t]*\Z', '', match[2])
+                if not has_text(title):
                     raise ValueError('Fase requer um título não vazio.')
                 phases.append(phase)
         match = CRITERION.fullmatch(line)
@@ -54,7 +62,7 @@ def validate(text, verify_evidence=None, *, require_summary=False):
                 raise ValueError('Critério mal formatado.')
             continue
         state, identifier, description = match.groups()
-        if not description.strip():
+        if not has_text(description):
             raise ValueError('Critério requer uma descrição não vazia.')
         if identifier.split('.')[0] != phase:
             raise ValueError('Critério fora da sua fase.')
@@ -62,7 +70,7 @@ def validate(text, verify_evidence=None, *, require_summary=False):
         if state == 'x':
             evidence = EVIDENCE.search(description)
             if (evidence is None or len(markers) != 1
-                    or not description[:evidence.start()].strip()):
+                    or not has_text(description[:evidence.start()])):
                 raise ValueError('Critério fechado requer uma referência de evidência final canónica.')
             evidence_shas.append(evidence[1])
         elif markers:
