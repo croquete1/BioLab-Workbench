@@ -21,6 +21,7 @@ jobs:
     timeout-minutes: 10
     env:
       PYTHONUTF8: '1'
+      F01_TEST_WINDOWS_ACL: 'true'
       # Bytecode local ao runner descartável; sem cache entre jobs ou execuções.
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -37,6 +38,15 @@ jobs:
       - run: python scripts/check_roadmap.py
       - run: python scripts/check_upstreams.py
       - run: python -m scripts.run_ci_tests unit
+      # Provas sintéticas apenas: imagem Ubuntu fixada por digest em Linux;
+      # runner Windows descartável, AppContainer sem capacidade de rede e Job Object.
+      - name: Obter imagem Linux fixada da prova F01.2
+        if: runner.os == 'Linux'
+        run: docker pull ubuntu@sha256:261d8cb462e9e7dba34577fd5e443220b1d9cc650157958bbab4523a5c5124e2
+      - name: Provar limites sintéticos F01.2
+        run: python -m scripts.f01_sandbox ${{ runner.os == 'Windows' && 'windows' || 'linux' }}
+        env:
+          F01_RUNNER_ENVIRONMENT: ${{ runner.environment }}
       # Provar a abertura do pacote extraído no browser já instalado no runner.
       # O hash impresso permite comparar os dois SO no mesmo SHA.
       - run: python -m scripts.run_ci_tests browser
