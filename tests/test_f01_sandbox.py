@@ -102,6 +102,27 @@ class F01SandboxTests(unittest.TestCase):
         self.assertEqual(f01_sandbox._pids_limit_events("F01_PIDS_LIMIT_EVENTS=3\n"), 3)
         with self.assertRaises(f01_sandbox.SandboxError):
             f01_sandbox._pids_limit_events("F01_PIDS_LIMIT_EVENTS=0\n")
+        with patch.object(
+            f01_sandbox, "_run",
+            side_effect=(
+                subprocess.CompletedProcess([], 0, "0", ""),
+                subprocess.CompletedProcess([], 0, "7", ""),
+            ),
+        ) as run, patch.object(f01_sandbox.time, "sleep") as sleep:
+            self.assertEqual(f01_sandbox._docker_process_count("a" * 64), 7)
+        self.assertEqual(run.call_count, 2)
+        sleep.assert_called_once_with(0.2)
+        with patch.object(
+            f01_sandbox, "_run",
+            side_effect=[subprocess.CompletedProcess([], 0, "0", "")] * 3,
+        ), patch.object(
+            f01_sandbox, "_docker_json", return_value={"State": {"Status": "running"}},
+        ), patch.object(f01_sandbox.time, "sleep"):
+            with self.assertRaisesRegex(
+                f01_sandbox.SandboxError,
+                "após três leituras: '0'; estado=running",
+            ):
+                f01_sandbox._docker_process_count("a" * 64)
         for changes in (
             {"uid": 0},
             {"memory_peak_bytes": 0},
@@ -609,7 +630,8 @@ class F01SandboxTests(unittest.TestCase):
         ):
             with self.assertRaisesRegex(
                 f01_sandbox.SandboxError,
-                "integridade média da guarda não foi confirmada",
+                "integridade média da guarda não foi confirmada.*"
+                r"SDDL observado: 'S:AI\(ML;;NW;;;ME\)\(ML;;NW;;;LW\)'",
             ):
                 f01_sandbox._set_windows_guard_integrity(
                     Path("V:/sandbox/guard.txt"), "S-1-15-2-12345",

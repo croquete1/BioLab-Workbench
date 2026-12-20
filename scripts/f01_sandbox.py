@@ -634,6 +634,34 @@ def _pids_limit_events(output: str) -> int:
     return int(values[0])
 
 
+def _docker_process_count(container_id: str) -> int:
+    command = ["docker", "stats", "--no-stream", "--format", "{{.PIDs}}", container_id]
+    last_count = ""
+    for attempt in range(3):
+        output = _require_success(
+            _run(command, timeout=5), "docker stats de processos",
+        )
+        last_count = output
+        if output.isdecimal():
+            count = int(output)
+            if 1 <= count <= PROCESS_LIMIT:
+                return count
+            if count != 0:
+                raise SandboxError(f"contagem de processos Docker inválida: {output!r}")
+        else:
+            raise SandboxError(f"contagem de processos Docker inválida: {output!r}")
+        if attempt + 1 < 3:
+            time.sleep(0.2)
+
+    document = _docker_json(container_id)
+    state = document.get("State")
+    status = state.get("Status") if isinstance(state, dict) else "desconhecido"
+    raise SandboxError(
+        f"contagem de processos Docker inválida após três leituras: {last_count!r}; "
+        f"estado={status}"
+    )
+
+
 def _validate_windows_metrics(value: object) -> dict[str, object]:
     required = {
         "network_blocked", "appcontainer_isolated", "guard_write_blocked",
@@ -768,10 +796,7 @@ def run_linux() -> dict[str, object]:
         if not process_cap_enforced:
             raise SandboxError("Docker aceitou mais processos do que o limite configurado")
 
-        pids_result = _run(["docker", "stats", "--no-stream", "--format", "{{.PIDs}}", container_id])
-        pids_text = _require_success(pids_result, "docker stats de processos")
-        if not pids_text.isdecimal() or not 1 <= int(pids_text) <= PROCESS_LIMIT:
-            raise SandboxError(f"contagem de processos Docker inválida: {pids_text!r}")
+        _docker_process_count(container_id)
         wait_result = _run(["docker", "wait", container_id], timeout=WALL_TIMEOUT_SECONDS + 5)
         if _require_success(wait_result, "docker wait") != "0":
             raise SandboxError("probe Linux não terminou com estado zero")
@@ -1168,11 +1193,12 @@ def _set_windows_guard_integrity(guard: Path, appcontainer_sid: str) -> None:
     )
     if output.strip() != "F01_GUARD_MEDIUM_SET":
         raise SandboxError("configuração de integridade média da guarda não foi confirmada")
-    if not re.fullmatch(
-        r"S:(?:AI)?\(ML;;NW;;;ME\)",
-        _windows_mandatory_label_sddl(guard),
-    ):
-        raise SandboxError("integridade média da guarda não foi confirmada")
+    label_sddl = _windows_mandatory_label_sddl(guard)
+    if not re.fullmatch(r"S:(?:AI)?\(ML;;NW;;;ME\)", label_sddl):
+        raise SandboxError(
+            "integridade média da guarda não foi confirmada "
+            f"(SDDL observado: {label_sddl[:128]!r})"
+        )
 
 
 def _read_windows_probe_log(path: Path) -> str:
