@@ -47,6 +47,7 @@ class F01SandboxTests(unittest.TestCase):
         self.assertIn('test "${1##*/}" = lo', f01_sandbox.LINUX_PROBE)
         self.assertIn("/proc/net/ipv6_route", f01_sandbox.LINUX_PROBE)
         self.assertIn("ipv6_default_routes", f01_sandbox.LINUX_PROBE)
+        self.assertIn("F01_LINUX_STAGE=network", f01_sandbox.LINUX_PROBE)
         self.assertNotIn("pip", " ".join(command).lower())
         with self.assertRaises(ValueError):
             f01_sandbox.linux_create_command("biolab-f01-" + "../" + "a" * 29)
@@ -173,6 +174,44 @@ class F01SandboxTests(unittest.TestCase):
         with patch.object(f01_sandbox.shutil, "which", return_value="docker"), \
              patch.object(f01_sandbox, "_run", side_effect=fake_run):
             with self.assertRaises(f01_sandbox.SandboxError):
+                f01_sandbox.run_linux()
+        self.assertEqual(sum(call[:3] == ["docker", "rm", "--force"] for call in calls), 1)
+
+        calls.clear()
+
+        def fake_early_exit(command, **_kwargs):
+            calls.append(command)
+            if command[:3] == ["docker", "info", "--format"]:
+                return subprocess.CompletedProcess(command, 0, "linux", "")
+            if command[:3] == ["docker", "image", "inspect"]:
+                return subprocess.CompletedProcess(command, 0, "sha256:image", "")
+            if command[:2] == ["docker", "create"]:
+                return subprocess.CompletedProcess(command, 0, "a" * 64, "")
+            if command[:2] == ["docker", "inspect"]:
+                inspect_count = sum(item[:2] == ["docker", "inspect"] for item in calls)
+                if inspect_count == 1:
+                    return subprocess.CompletedProcess(command, 0, inspect, "")
+                if inspect_count == 2:
+                    return subprocess.CompletedProcess(
+                        command, 0, json.dumps([{"State": {"Status": "exited"}}]), "",
+                    )
+                return subprocess.CompletedProcess(command, 1, "", "No such object")
+            if command[:2] == ["docker", "start"]:
+                return subprocess.CompletedProcess(command, 0, "a" * 64, "")
+            if command[:3] == ["docker", "exec", "--detach"]:
+                return subprocess.CompletedProcess(command, 1, "", "container stopped")
+            if command[:2] == ["docker", "logs"]:
+                return subprocess.CompletedProcess(command, 0, "F01_LINUX_STAGE=network", "")
+            if command[:3] == ["docker", "rm", "--force"]:
+                return subprocess.CompletedProcess(command, 0, "a" * 64, "")
+            self.fail(f"comando Docker inesperado: {command}")
+
+        with patch.object(f01_sandbox.shutil, "which", return_value="docker"), \
+             patch.object(f01_sandbox, "_run", side_effect=fake_early_exit):
+            with self.assertRaisesRegex(
+                f01_sandbox.SandboxError,
+                "terminou antes da prova do limite de processos.*F01_LINUX_STAGE=network",
+            ):
                 f01_sandbox.run_linux()
         self.assertEqual(sum(call[:3] == ["docker", "rm", "--force"] for call in calls), 1)
 

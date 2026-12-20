@@ -2,7 +2,7 @@
 
 ## Revisão F01.2 — confirmação estrita de rede (2026-12-20)
 
-- A revisão do probe encontrou dois falsos positivos possíveis: o Windows aceitava `WSAENETDOWN`/`WSAENETUNREACH` como bloqueio AppContainer; o Linux só inspecionava rotas IPv4. A candidata aceita apenas `WSAEACCES` no Windows e confere interface única `lo`, rotas IPv4 vazias e ausência de rotas IPv6 não-loopback/default no container. Foram acrescentadas regressões às asserções existentes, sem criar testes repetidos nem novas identidades. Validação local e CI do novo SHA ainda pendentes; nenhuma execução upstream.
+- A revisão do probe encontrou dois falsos positivos possíveis: o Windows aceitava `WSAENETDOWN`/`WSAENETUNREACH` como bloqueio AppContainer; o Linux só inspecionava rotas IPv4. A candidata aceita apenas `WSAEACCES` no Windows e confere interface única `lo`, rotas IPv4 vazias e ausência de rotas IPv6 não-loopback/default no container. As 44 regressões focadas, links documentais (13 PASS/3 skips autorizados), verificadores de roadmap/upstreams e `git diff --check` passaram localmente. CI [50600687248](https://github.com/croquete1/BioLab-Workbench/actions/runs/50600687248), SHA `362681b4900c892338d32e0f8e62215d3d80b751`, passou 7/8; o probe Linux terminou antes da prova de processos e a contagem Docker zero ocultou a falha original. A candidata atual inclui diagnóstico do estado/logs e marcadores de estágio; novo CI exato pendente. Nenhuma execução upstream.
 
 ## Atualização de continuidade — 2026-12-20 (F01.2, harness sintético)
 

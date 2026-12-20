@@ -71,15 +71,21 @@ mount_options=$(awk '$2 == "/tmp" {print $4}' /proc/mounts)
 case ",$mount_options," in *,noexec,*) ;; *) exit 42 ;; esac
 case ",$mount_options," in *,nosuid,*) ;; *) exit 42 ;; esac
 case ",$mount_options," in *,nodev,*) ;; *) exit 42 ;; esac
+echo F01_LINUX_STAGE=network
 test ! -s /proc/net/route
 set -- /sys/class/net/*
+printf 'F01_LINUX_INTERFACES='
+printf '%s ' "$@"
+echo
 test "$#" -eq 1
 test "${1##*/}" = lo
 ipv6_non_loopback_routes=$(awk 'NF { if (NF != 10) exit 2; if ($10 != "lo") count++ } END {print count+0}' /proc/net/ipv6_route)
 ipv6_default_routes=$(awk 'NF { if (NF != 10) exit 2; if ($1 == "00000000000000000000000000000000" && $2 == "00") count++ } END {print count+0}' /proc/net/ipv6_route)
+printf 'F01_LINUX_IPV6_ROUTES=nonloopback:%s,default:%s\n' "$ipv6_non_loopback_routes" "$ipv6_default_routes"
 test "$ipv6_non_loopback_routes" -eq 0
 test "$ipv6_default_routes" -eq 0
 network_routes=$((ipv6_non_loopback_routes + ipv6_default_routes))
+echo F01_LINUX_STAGE=resources
 memory_limit=$(cat /sys/fs/cgroup/memory.max)
 read cpu_quota cpu_period < /sys/fs/cgroup/cpu.max
 pids_limit=$(cat /sys/fs/cgroup/pids.max)
@@ -803,6 +809,16 @@ def run_linux() -> dict[str, object]:
             successful_execs += 1
         if not process_cap_enforced:
             raise SandboxError("Docker aceitou mais processos do que o limite configurado")
+
+        state = _docker_json(container_id).get("State", {})
+        if not isinstance(state, dict) or state.get("Status") != "running":
+            logs = _run(["docker", "logs", container_id])
+            detail = (logs.stdout or logs.stderr)[-2000:]
+            raise SandboxError(
+                "probe Linux terminou antes da prova do limite de processos; "
+                f"estado={state.get('Status') if isinstance(state, dict) else 'inválido'}; "
+                f"logs={detail!r}"
+            )
 
         _docker_process_count(container_id)
         wait_result = _run(["docker", "wait", container_id], timeout=WALL_TIMEOUT_SECONDS + 5)
