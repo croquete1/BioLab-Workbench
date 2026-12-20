@@ -1,5 +1,15 @@
 # Estado e continuidade
 
+## Estado consolidado da F01 na main `b05a17379697edbd3bcad3e4d6ac170156ae77f1`
+
+Após as integrações #454, #457, #462 e #471, a F01 continua aberta: **3/47 critérios e 1/14 fases**.
+
+- **F01.1 — aberta:** inventários e análises estáticas estão integrados. Faltam direitos verificáveis para os recursos científicos OpenMM, delimitação de licenças/avisos por componente e fecho de dependências/proveniência e findings RDKit/Mol*. Componentes sem prova ficam excluídos da seleção de integração.
+- **F01.2 — aberta:** o harness sintético foi revisto pelo proprietário como revisor humano qualificado no SHA `7306c5be5cf4f3a7dc98f03c805fe6c80311b127`, integrado em #454 e validado por CI pré/pós-merge 8/8. Falta a aprovação humana separada do âmbito, comandos e recursos permitidos em cada SO; nenhum upstream foi instalado, importado ou executado.
+- **F01.3 — aberta:** o proprietário aprovou a opção B (núcleo mínimo) em #111; #457 provou seis casos do contrato de mensagens v1 por processo sintético, com CI pré/pós-merge 8/8. Isto não prova compatibilidade de upstream. O ADR mantém a aceitação F01.3 sujeita às provas F01.1/F01.2 e aos gates de integração aplicáveis.
+
+**Próximo passo:** primeiro resolver as lacunas documentais de F01.1 ou excluir os artefactos sem direitos; depois apresentar a matriz concreta de smoke tests por SO para aprovação explícita e executar só o âmbito aprovado. Não contar provas sintéticas como smoke tests científicos.
+
 ## Atualização F01.1 — proveniência documental dos recursos OpenMM (2026-12-20)
 
 - No commit OpenMM `b399af4725573963b46d6c1083fdcf7a37615857`, a leitura integral dos 84 XML confirmou que 44 declaram pelo menos um `sourcePackage` (14 AmberTools, 10 AmberTools e OpenMM, 18 CHARMM36, 2 Drude), com 54 atributos no total devido aos dez marcadores duplos; oito XML têm `<Source>` sem pacote e 32 não têm esse elemento. Nos primeiros cinco registos dos 13 PDB, os cabeçalhos indicam sete estruturas de lípidos criadas com OpenMM, um “Villin N68H” gerado por TRJCONV e cinco modelos de água sem atribuição visível. Detalhes, versões e limites em [F01-DISTRIBUTIONS.md](F01-DISTRIBUTIONS.md).
@@ -196,21 +206,22 @@ Estes resultados referem-se aos commits identificados, não ao novo lote. Consul
 | Critério | Prova existente | Falta para fechar |
 |---|---|---|
 | F00.1 | Repositório, nome, proprietário, visibilidade e licença autorizada; fundação integrada e CI pós-merge aprovado | Encerrado na main |
-| F00.2 | Revisão técnica da arquitetura proposta, limites, responsabilidades e regime individual autorizado integrados na main | Encerrado na main; ADR final F01.3 e revisão científica continuam em aberto |
+| F00.2 | Revisão técnica da arquitetura proposta, limites, responsabilidades e regime individual autorizado integrados na main | Encerrado na main; ADR-001 B está decidido, mas a aceitação F01.3 permanece sujeita às provas e gates documentados em CORE.md |
 | F00.3 | Validador e regressões na main, proteção confirmada, CI pós-merge 2/2 PASS | Encerrado na main |
 | F01.1 | 11 referências fixadas; documentos principais consultados e blobs registados; levantamento recursivo de avisos em 11 árvores, três documentos adicionais consultados; documento de direitos Biomni consultado; inventário de nomes de lockfiles nas onze árvores; leitura dos dois lockfiles de raiz e comparação com o lockfile próprio; onze candidatos com inspeção inicial de manifestos (cinco anteriores e seis complementares) | Revisão de dependências, direitos, componentes, riscos e âmbito; não tratar a fotografia como autorização |
 | F01.2 | Protótipo próprio mínimo de metadados, sem dependências Rust externas | Gates anteriores; sem validação funcional de upstreams |
-| F01.3 | [ADR-001](CORE.md#adr-001--núcleo-mínimo-ou-fork-integral): opção B aprovada pelo proprietário em regime F01 assistido (#111); [contrato de mensagens v1](CORE.md#contrato-de-mensagens-de-adaptador-v1) provado em processo | F00/F01.1/F01.2, transporte entre processos com adaptador sintético isolado (F02.3), revisão independente; não confundir alternativas com equivalência demonstrada |
+| F01.3 | [ADR-001](CORE.md#adr-001--núcleo-mínimo-ou-fork-integral): opção B aprovada em #111; contrato v1 exercitado por processo sintético na #457 | F01.1/F01.2 e gates de integração aplicáveis; o fixture não prova compatibilidade upstream, isolamento F02.3 ou execução científica |
 | F02.1/F09.1 | CLI de metadados e inventário de hardware exclusivamente de leitura | Contratos e aceitação residual; inventário não comprova capacidade física nem quotas |
 | Restantes critérios | Sem evidência de conclusão na main | Manter abertos |
 
 ## Ordem de integração e bloqueios
 1. F00 encerrada na main com evidências e CI pós-merge das PRs #4/#12. As issues documentais #1, #3 e #5 foram encerradas; #7, #9 e #11 permanecem abertas para lacunas reais.
-2. F01.1: delimitar componentes efetivamente necessários para revisão humana e auditoria das dependências aplicáveis, direitos e riscos; não selecionar nem obter recursos não aprovados. O documento de direitos Biomni confirma condições distintas da licença do código. Ver UPSTREAMS.md.
-3. F01.2/F01.3: manter bloqueadas as execuções e decisões que dependam de direitos, âmbito benigno e revisão independente aplicável. O protótipo próprio não substitui essas provas.
-4. Proteção da main: [ruleset 29015986](https://github.com/croquete1/BioLab-Workbench/rules/29015986) confirmado por leitura da API em 2026-12-08: ativo na branch por defeito, quatro checks docs/Rust Windows/Ubuntu obrigatórios (todos associados à integração GitHub Actions 15368), base estrita, PR obrigatório, resolução de conversas, proibição de force-push e eliminação, sem atores de bypass. Aprovações obrigatórias: zero, apenas no regime individual temporário de AGENTS.md; revisão independente e aprovação qualificada continuam obrigatórias quando aplicáveis. Nenhum gate foi alterado nesta verificação.
-5. Não fechar F01/F02/F09 com base em testes de formato ou diagnóstico.
-6. Replaneamento #40: preparar software próprio autónomo sem função de execução em paralelo com o dossier F01, conforme ROADMAP.md. Esta ordem de trabalho não altera critérios, autorização, revisão independente, segurança, direitos ou dependências de aceitação. Nenhuma fase científica é desbloqueada.
+2. F01.1: fechar a auditoria de dependências, direitos e riscos dos candidatos efetivamente elegíveis; excluir da seleção os componentes sem prova. Não obter recursos não aprovados. Ver UPSTREAMS.md e F01-DISTRIBUTIONS.md.
+3. F01.2: a revisão qualificada do harness no SHA registado foi concluída; manter upstreams por executar até aprovação separada do âmbito, comandos e recursos por SO e até inputs/documentos serem elegíveis.
+4. F01.3: a decisão arquitetural B e o teste sintético do protocolo estão registados; manter a aceitação do critério pendente das provas F01.1/F01.2 e dos gates aplicáveis. Não inferir compatibilidade científica pelo fixture.
+5. Proteção da main: [ruleset 29015986](https://github.com/croquete1/BioLab-Workbench/rules/29015986) confirmado por leitura da API em 2026-12-08: ativo na branch por defeito, quatro checks docs/Rust Windows/Ubuntu obrigatórios (todos associados à integração GitHub Actions 15368), base estrita, PR obrigatório, resolução de conversas, proibição de force-push e eliminação, sem atores de bypass. Aprovações obrigatórias: zero, apenas no regime individual temporário de AGENTS.md; revisão independente e aprovação qualificada continuam obrigatórias quando aplicáveis. Nenhum gate foi alterado nesta verificação.
+6. Não fechar F01/F02/F09 com base em testes de formato ou diagnóstico.
+7. Replaneamento #40: preparar software próprio autónomo sem função de execução em paralelo com o dossier F01, conforme ROADMAP.md. Esta ordem de trabalho não altera critérios, autorização, revisão independente, segurança, direitos ou dependências de aceitação. Nenhuma fase científica é desbloqueada.
 
 ### Próximas frentes de preparação técnica
 
