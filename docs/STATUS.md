@@ -1,5 +1,14 @@
 # Estado e continuidade
 
+## Atualização F01.1 — fixação do build RDKit Windows cp315 (2026-12-20)
+
+- No commit observado do empacotador `555c515cc082c6e48460b0215047f990d90ab449`, `vcpkg.json` não contém `builtin-baseline`, pins/overrides de versão, e o repositório não contém `vcpkg-configuration.json`. O workflow usa `vcpkg install` e label `windows-2022`; as versões dos logs são fotografia do run, não lock reproduzível. A documentação oficial do vcpkg descreve o comportamento sem baseline: <https://learn.microsoft.com/en-us/vcpkg/users/versioning>.
+- O workflow declara `contents: write` e disponibiliza `GITHUB_TOKEN` ao job que compila código do evento `pull_request`; as permissões efetivas dependem do evento e da configuração do repositório, e PRs de forks são read-only por defeito ([GitHub Actions](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#workflows-in-forked-repositories)). É um finding de configuração para revisão de least privilege, não prova de escrita efetiva ou exploração. Não foi localizada atestação assinada nas fontes consultadas.
+- Os logs Windows cp315/cp313 no run [45970542734](https://github.com/kuelumbus/rdkit-pypi/actions/runs/45970542734) têm versões de ports equivalentes, mas fingerprints ABI distintos para alguns pacotes; fingerprints não são hashes do conteúdo. A evidência está em [F01-DISTRIBUTIONS.md](F01-DISTRIBUTIONS.md).
+- Recomendação do agente, pendente de decisão do proprietário: antes de qualquer smoke test, exigir evidência de inputs fixados ou mitigação local, privilégio mínimo efetivo e proveniência verificável. Isto não altera a priorização R1 já registada, não seleciona outra distribuição e não aprova redistribuição; instalação/importação/execução continuam sem autorização.
+
+F01.1 permanece aberta. Nenhum upstream foi instalado, importado ou executado. Checklist: 3/47 critérios, 1/14 fases.
+
 ## Atualização F01.1 — composição estática das wheels RDKit cp315 (2026-12-20)
 
 - Trabalho reservado no comentário [#7886501970](https://github.com/croquete1/BioLab-Workbench/issues/7#issuecomment-7886501970), base `ba0bc7b4f4c9e08488c734bb211bbbe9849ed561`; branch `docs/f01-rdkit-wheel-composition-20261220`.
