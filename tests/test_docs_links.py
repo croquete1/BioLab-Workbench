@@ -110,6 +110,41 @@ def inline_code_spans(line):
             index = close + 1
 
 
+def inline_link_targets(line):
+    """Reconhece o destino só quando existe um rótulo fora de código."""
+    spans = iter(inline_code_spans(line))
+    span = next(spans, None)
+    labels = []
+    image_marker = -1
+    index = 0
+    while index < len(line):
+        while span is not None and span[1] <= index:
+            span = next(spans, None)
+        if span is not None and span[0] <= index:
+            index = span[1]
+            continue
+        char = line[index]
+        if char == '\\':
+            # Uma barra escapa o próximo delimitador; pares de barras cancelam-se.
+            index += 2
+            continue
+        if char == '!':
+            image_marker = index
+        elif char == '[':
+            labels.append((True, image_marker == index - 1 and index > 0))
+        elif char == ']' and labels:
+            active, image = labels.pop()
+            link = LINK.match(line, index) if active else None
+            if link:
+                yield link.group(1)
+                # Um link não pode envolver outro link; imagens podem ficar dentro.
+                if not image:
+                    labels = [(outer_image, outer_image) for _, outer_image in labels]
+                index = link.end()
+                continue
+        index += 1
+
+
 def broken_links(source, text, tracked, anchors_of):
     """Ligações cujo destino não está versionado ou cuja âncora não existe.
 
@@ -124,14 +159,7 @@ def broken_links(source, text, tracked, anchors_of):
             directories.add(path)
     broken = []
     for line in outside_fences(text):
-        spans = iter(inline_code_spans(line))
-        span = next(spans, None)
-        for link in LINK.finditer(line):
-            while span is not None and span[1] <= link.start():
-                span = next(spans, None)
-            if span is not None and span[0] <= link.start():
-                continue
-            target = link.group(1)
+        for target in inline_link_targets(line):
             if SCHEME.match(target):
                 continue
             file_part, _, anchor = target.partition('#')
@@ -267,6 +295,24 @@ class DocumentationLinkTests(unittest.TestCase):
         self.assertEqual(anchors(text), {'zero', 'um', 'dois', 'três'})
         self.assertEqual(self.check(text + '\n[ok](#três) [falta](#código)'),
                          ['#código'])
+
+    def test_literal_closing_brackets_are_not_links(self):
+        text = '\n'.join((
+            'Sem rótulo ](ignorar-1.md)',
+            r'\[Rótulo literal](ignorar-2.md)',
+            r'[Rótulo\](ignorar-3.md)',
+            '[Rótulo fechado] e texto ](ignorar-4.md)',
+            '`[` Exemplo ](ignorar-5.md)',
+            '[`opção`](em-falta-1.md)',
+            r'[Rótulo \] com texto](em-falta-2.md)',
+            r'\\[Rótulo](em-falta-3.md)',
+            '[Guia](outro.md)',
+            '[![Imagem](em-falta-4.png)](em-falta-5.md)',
+        ))
+        self.assertEqual(self.check(text), [
+            'em-falta-1.md', 'em-falta-2.md', 'em-falta-3.md',
+            'em-falta-4.png', 'em-falta-5.md',
+        ])
 
     def test_examples_inside_inline_code_are_not_links(self):
         text = (
