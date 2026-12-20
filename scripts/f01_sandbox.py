@@ -38,6 +38,7 @@ WINDOWS_SE_FILE_OBJECT = 1
 WINDOWS_LABEL_SECURITY_INFORMATION = 0x10
 WINDOWS_SDDL_REVISION_1 = 1
 WINDOWS_NETWORK_BLOCKED_SOCKET_ERRORS = (10013,)
+WINDOWS_PROCESS_LIMIT_ERROR_CODE = 1816
 CREATE_SUSPENDED = 0x00000004
 CREATE_UNICODE_ENVIRONMENT = 0x00000400
 CREATE_EXTENDED_STARTUPINFO_PRESENT = 0x00080000
@@ -166,6 +167,9 @@ import subprocess
 import sys
 import time
 
+PROCESS_LIMIT = __PROCESS_LIMIT__
+PROCESS_LIMIT_ERROR_CODE = __PROCESS_LIMIT_ERROR_CODE__
+
 kernel = ctypes.WinDLL("kernel32", use_last_error=True)
 advapi = ctypes.WinDLL("advapi32", use_last_error=True)
 kernel.LocalFree.argtypes = [wintypes.HLOCAL]
@@ -189,6 +193,7 @@ advapi.OpenProcessToken.restype = wintypes.BOOL
 
 root = Path(os.environ["F01_SANDBOX_DIR"])
 parent = Path(os.environ["F01_SANDBOX_PARENT_DIR"])
+process_limit_error_code = 0
 state_path = root / "probe-stage.txt"
 def mark(stage):
     state_path.write_text(stage, encoding="ascii")
@@ -371,6 +376,7 @@ def write_probe_diagnostic():
     diagnostic = (
         f"python_network={python_network_status};child_network={child_network_status};"
         f"resource_result_error={resource_result_error};integrity_rid={integrity_level_rid};"
+        f"process_limit_error_code={process_limit_error_code};"
         f"integrity_attributes=0x{integrity_level_attributes:08X};"
         f"mandatory_policy=0x{mandatory_policy.value:08X};"
         f"low_integrity_token={'configured' if low_integrity_token_configured else 'unexpected'};"
@@ -437,14 +443,22 @@ mark("memory")
 children = []
 spawn_blocked = False
 try:
-    for _ in range(40):
+    for _ in range(PROCESS_LIMIT + 8):
         try:
             children.append(subprocess.Popen(
                 [sys.executable, "-I", "-S", "-B", "-c", "import time; time.sleep(30)"],
                 stdin=None, stdout=None, stderr=None, close_fds=True,
             ))
-        except OSError:
-            spawn_blocked = True
+        except OSError as error:
+            observed_error_code = getattr(error, "winerror", None)
+            process_limit_error_code = (
+                observed_error_code if type(observed_error_code) is int else 0
+            )
+            spawn_blocked = (
+                process_limit_error_code == PROCESS_LIMIT_ERROR_CODE
+                and len(children) == PROCESS_LIMIT - 1
+                and all(child.poll() is None for child in children)
+            )
             break
 finally:
     for child in children:
@@ -458,6 +472,7 @@ finally:
         except subprocess.TimeoutExpired:
             child.kill()
             child.wait(timeout=2)
+write_probe_diagnostic()
 mark("processes")
 
 class PROCESS_MEMORY_COUNTERS_EX(ctypes.Structure):
@@ -493,6 +508,7 @@ result = {
     "memory_limit_enforced": memory_limit_enforced,
     "process_limit_enforced": spawn_blocked,
     "processes_started_before_limit": len(children),
+    "process_limit_error_code": process_limit_error_code,
     "peak_working_set_bytes": counters.PeakWorkingSetSize,
     "peak_commit_bytes": counters.PeakPagefileUsage,
     "synthetic_disk_bytes": (root / "probe.bin").stat().st_size,
@@ -514,14 +530,25 @@ def _windows_probe_code() -> str:
     error_codes = repr(WINDOWS_NETWORK_BLOCKED_SOCKET_ERRORS)
     error_placeholder = "__BLOCKED_SOCKET_ERRORS__"
     resource_placeholder = "memory_probe_code = None"
+    process_limit_placeholder = "__PROCESS_LIMIT__"
+    process_limit_error_placeholder = "__PROCESS_LIMIT_ERROR_CODE__"
     if WINDOWS_RESOURCE_PROBE.count(error_placeholder) != 1:
         raise SandboxError("template do probe de recursos Windows inválido")
-    if WINDOWS_CHILD.count(error_placeholder) != 1 or WINDOWS_CHILD.count(resource_placeholder) != 1:
+    if (
+        WINDOWS_CHILD.count(error_placeholder) != 1
+        or WINDOWS_CHILD.count(resource_placeholder) != 1
+        or WINDOWS_CHILD.count(process_limit_placeholder) != 1
+        or WINDOWS_CHILD.count(process_limit_error_placeholder) != 1
+    ):
         raise SandboxError("template do probe Windows inválido")
     resource_probe = WINDOWS_RESOURCE_PROBE.replace(error_placeholder, error_codes)
     probe = WINDOWS_CHILD.replace(
         resource_placeholder, f"memory_probe_code = {resource_probe!r}",
-    ).replace(error_placeholder, error_codes)
+    ).replace(error_placeholder, error_codes).replace(
+        process_limit_placeholder, str(PROCESS_LIMIT),
+    ).replace(
+        process_limit_error_placeholder, str(WINDOWS_PROCESS_LIMIT_ERROR_CODE),
+    )
     compile(resource_probe, "<f01-resource-probe>", "exec")
     compile(probe, "<f01-windows-probe>", "exec")
     return probe
@@ -682,7 +709,8 @@ def _validate_windows_metrics(value: object) -> dict[str, object]:
         "filesystem_escape_read_blocked", "filesystem_escape_write_blocked",
         "admin_privileges_dropped",
         "memory_limit_enforced", "process_limit_enforced",
-        "processes_started_before_limit", "peak_working_set_bytes",
+        "processes_started_before_limit", "process_limit_error_code",
+        "peak_working_set_bytes",
         "peak_commit_bytes", "synthetic_disk_bytes", "elapsed_ms", "cpu_seconds",
     }
     if not isinstance(value, dict) or set(value) != required:
@@ -700,7 +728,10 @@ def _validate_windows_metrics(value: object) -> dict[str, object]:
             "probe Windows não confirmou as fronteiras: " + ", ".join(unconfirmed)
         )
     integer_limits = {
-        "processes_started_before_limit": (1, PROCESS_LIMIT - 1),
+        "processes_started_before_limit": (PROCESS_LIMIT - 1, PROCESS_LIMIT - 1),
+        "process_limit_error_code": (
+            WINDOWS_PROCESS_LIMIT_ERROR_CODE, WINDOWS_PROCESS_LIMIT_ERROR_CODE,
+        ),
         "peak_working_set_bytes": (1, MEMORY_LIMIT_BYTES),
         "peak_commit_bytes": (1, MEMORY_LIMIT_BYTES),
         "synthetic_disk_bytes": (8 * 1024 * 1024, 8 * 1024 * 1024),

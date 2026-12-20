@@ -112,7 +112,7 @@ class CIRunnerTests(unittest.TestCase):
             for name, pattern in ci.PATTERNS.items():
                 with (self.subTest(platform=platform, suite=name),
                       patch.object(ci.sys, 'platform', platform),
-                      patch.dict(os.environ, {'GITHUB_STEP_SUMMARY': ''}),
+                      patch.object(ci.os, 'environ', {'GITHUB_STEP_SUMMARY': ''}),
                       patch.object(ci.unittest, 'TestLoader') as loader,
                       patch.object(ci, 'run_suite', return_value=7) as run):
                     self.assertEqual(ci.main([name]), 7)
@@ -217,7 +217,7 @@ class CIRunnerTests(unittest.TestCase):
                     stream = StringIO()
                     with (patch.object(ci, 'ROOT', root),
                           patch.object(ci.sys, 'stderr', stream),
-                          patch.dict(os.environ, {'GITHUB_STEP_SUMMARY': str(summary)})):
+                          patch.object(ci.os, 'environ', {'GITHUB_STEP_SUMMARY': str(summary)})):
                         self.assertEqual(ci.main(['unit']), 1)
                     self.assertIn('CI: erros de descoberta: 1.', stream.getvalue())
                     self.assertIn('ImportError', stream.getvalue())
@@ -341,7 +341,7 @@ class CIRunnerTests(unittest.TestCase):
             self.assertIn('falha ao publicar resumo', output)
 
     def test_main_uses_summary_path_only_when_provided(self):
-        with (patch.dict(os.environ, {'GITHUB_STEP_SUMMARY': 'summary.md'}),
+        with (patch.object(ci.os, 'environ', {'GITHUB_STEP_SUMMARY': 'summary.md'}),
               patch.object(ci.sys, 'platform', 'linux'),
               patch.object(ci.unittest, 'TestLoader'),
               patch.object(ci, 'run_suite', return_value=0) as run):
@@ -615,7 +615,7 @@ class CIRunnerTests(unittest.TestCase):
                   patch.object(ci.sys, 'platform', 'linux'),
                   patch.object(ci.sys, 'stderr', StringIO()) as log):
                 summary = Path(directory) / 'summary.md'
-                with patch.dict(os.environ, {'GITHUB_STEP_SUMMARY': str(summary)}):
+                with patch.object(ci.os, 'environ', {'GITHUB_STEP_SUMMARY': str(summary)}):
                     self.assertEqual(ci.main(['keyboard']), 1)
                 loader.assert_not_called()
                 self.assertIn('referência de cobertura incoerente', log.getvalue())

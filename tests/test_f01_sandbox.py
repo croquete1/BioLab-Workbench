@@ -218,7 +218,7 @@ class F01SandboxTests(unittest.TestCase):
         self.assertEqual(sum(call[:3] == ["docker", "rm", "--force"] for call in calls), 1)
 
     def test_windows_probe_refuses_local_or_non_github_execution(self):
-        with patch.dict(f01_sandbox.os.environ, {}, clear=True), \
+        with patch.object(f01_sandbox.os, "environ", {"GITHUB_ACTIONS": "false"}), \
              patch.object(f01_sandbox.os, "name", "nt"):
             with self.assertRaisesRegex(f01_sandbox.SandboxError, "runner GitHub Actions"):
                 f01_sandbox.run_windows()
@@ -244,6 +244,16 @@ class F01SandboxTests(unittest.TestCase):
         self.assertIn("stdin=None", source)
         self.assertEqual(f01_sandbox.WINDOWS_NETWORK_BLOCKED_SOCKET_ERRORS, (10013,))
         self.assertIn("NETWORK_BLOCKED_SOCKET_ERRORS = (10013,)", probe_code)
+        self.assertIn("PROCESS_LIMIT = 32", probe_code)
+        self.assertIn("PROCESS_LIMIT_ERROR_CODE = 1816", probe_code)
+        self.assertNotIn("__PROCESS_LIMIT__", probe_code)
+        self.assertNotIn("__PROCESS_LIMIT_ERROR_CODE__", probe_code)
+        self.assertIn("len(children) == PROCESS_LIMIT - 1", probe_code)
+        self.assertIn("process_limit_error_code == PROCESS_LIMIT_ERROR_CODE", probe_code)
+        self.assertLess(
+            probe_code.index("process_limit_error_code = 0"),
+            probe_code.index("\nwrite_probe_diagnostic()\nmark(\"admin\")"),
+        )
         self.assertNotIn("10050", probe_code)
         self.assertNotIn("10051", probe_code)
         self.assertIn("outside_sentinel.read_text", source)
@@ -286,8 +296,8 @@ class F01SandboxTests(unittest.TestCase):
         )
         self.assertLess(source.index('mark("started")'), source.index('mark("network")'))
         self.assertLess(source.index('mark("admin")'), source.index('mark("memory")'))
-        with patch.dict(
-            f01_sandbox.os.environ, {"SYSTEMROOT": r"C:\Windows"}, clear=True,
+        with patch.object(
+            f01_sandbox.os, "environ", {"SYSTEMROOT": r"C:\Windows"},
         ), patch.object(f01_sandbox.sys, "executable", r"C:\tools\python.exe"):
             environment = f01_sandbox._windows_probe_environment(
                 Path("V:/sandbox"), Path("V:/guard"), Path("C:/runner-temp"),
@@ -316,6 +326,7 @@ class F01SandboxTests(unittest.TestCase):
             "memory_limit_enforced": True,
             "process_limit_enforced": True,
             "processes_started_before_limit": 31,
+            "process_limit_error_code": 1816,
             "peak_working_set_bytes": 16 * 1024 * 1024,
             "peak_commit_bytes": 24 * 1024 * 1024,
             "synthetic_disk_bytes": 8 * 1024 * 1024,
@@ -334,6 +345,8 @@ class F01SandboxTests(unittest.TestCase):
             [],
             {**valid, "memory_limit_enforced": False},
             {**valid, "peak_commit_bytes": f01_sandbox.MEMORY_LIMIT_BYTES + 1},
+            {**valid, "processes_started_before_limit": 30},
+            {**valid, "process_limit_error_code": 5},
             {**valid, "processes_started_before_limit": f01_sandbox.PROCESS_LIMIT},
             {**valid, "cpu_seconds": float("nan")},
             {**valid, "unexpected": True},
@@ -517,10 +530,9 @@ class F01SandboxTests(unittest.TestCase):
         completed = subprocess.CompletedProcess(
             args=[], returncode=0, stdout="F01_OK\n", stderr="",
         )
-        with patch.dict(
-            f01_sandbox.os.environ,
+        with patch.object(
+            f01_sandbox.os, "environ",
             {"SYSTEMROOT": r"C:\Windows", "PSModulePath": r"C:\PowerShell7\Modules"},
-            clear=True,
         ), patch.object(
             f01_sandbox.subprocess, "run", return_value=completed,
         ) as run:
