@@ -591,20 +591,23 @@ def _powershell(
     inherited["PSModulePath"] = ntpath.join(
         system_root, "System32", "WindowsPowerShell", "v1.0", "Modules",
     )
-    result = subprocess.run(
-        [
-            ntpath.join(
-                system_root, "System32", "WindowsPowerShell", "v1.0", "powershell.exe",
-            ),
-            "-NoLogo", "-NoProfile", "-NonInteractive", "-Command", script,
-        ],
-        check=False,
-        capture_output=True,
-        encoding="utf-8",
-        errors="replace",
-        env={**inherited, **environment},
-        timeout=timeout,
-    )
+    try:
+        result = subprocess.run(
+            [
+                ntpath.join(
+                    system_root, "System32", "WindowsPowerShell", "v1.0", "powershell.exe",
+                ),
+                "-NoLogo", "-NoProfile", "-NonInteractive", "-Command", script,
+            ],
+            check=False,
+            capture_output=True,
+            encoding="utf-8",
+            errors="replace",
+            env={**inherited, **environment},
+            timeout=timeout,
+        )
+    except OSError as error:
+        raise SandboxError(f"Windows PowerShell não arrancou: {error}") from error
     return _require_success(result, "PowerShell de isolamento")
 
 
@@ -813,7 +816,9 @@ def _windows_mandatory_label_sddl(path: Path) -> str:
         ctypes.byref(security_descriptor),
     )
     if result != 0:
-        raise ctypes.WinError(result)
+        raise SandboxError(
+            f"GetNamedSecurityInfoW não leu a etiqueta (WinError {result})"
+        )
     try:
         sddl = wintypes.LPWSTR()
         sddl_length = wintypes.DWORD()
@@ -822,7 +827,11 @@ def _windows_mandatory_label_sddl(path: Path) -> str:
             WINDOWS_LABEL_SECURITY_INFORMATION,
             ctypes.byref(sddl), ctypes.byref(sddl_length),
         ):
-            raise ctypes.WinError(ctypes.get_last_error())
+            error = ctypes.get_last_error()
+            raise SandboxError(
+                "ConvertSecurityDescriptorToStringSecurityDescriptorW falhou "
+                f"(WinError {error})"
+            )
         try:
             if not sddl.value:
                 raise SandboxError("Windows devolveu uma etiqueta de integridade vazia")
@@ -1273,7 +1282,10 @@ def _start_windows_probe(
                 os.set_handle_inheritable(input_handle, False)
                 os.set_handle_inheritable(output_handle, False)
                 if not created:
-                    raise ctypes.WinError(ctypes.get_last_error())
+                    error = ctypes.get_last_error()
+                    raise SandboxError(
+                        f"CreateProcessAsUserW falhou (WinError {error})"
+                    )
                 if not kernel.AssignProcessToJobObject(job, process.hProcess):
                     raise ctypes.WinError(ctypes.get_last_error())
                 if kernel.ResumeThread(process.hThread) == 0xFFFFFFFF:
@@ -1364,6 +1376,7 @@ def run_windows() -> dict[str, object]:
         appcontainer_profile_created = False
         vhd_attached = False
         volume_mounted = False
+        phase = "create-vhdx"
         try:
             label = f"F01{uuid.uuid4().hex[:8]}"
             _diskpart(
@@ -1372,6 +1385,7 @@ def run_windows() -> dict[str, object]:
                 ], parent,
             )
             vhd_attached = True
+            phase = "format-and-mount-vhdx"
             _diskpart(
                 [
                     f'select vdisk file="{vhd_path}"', "attach vdisk",
@@ -1381,47 +1395,60 @@ def run_windows() -> dict[str, object]:
                 parent,
             )
             volume_mounted = True
+            phase = "verify-vhdx-capacity"
             volume_total, _ = _windows_volume_space(root)
             if not WINDOWS_VHD_LIMIT_BYTES * 3 // 4 <= volume_total <= WINDOWS_VHD_LIMIT_BYTES:
                 raise SandboxError("capacidade do VHDX Windows diverge do teto de 128 MiB")
+            phase = "exercise-vhdx-quota"
             volume_total, disk_used, disk_free_after = _exercise_windows_disk_limit(root)
             outside_sentinel = parent / "outside-sentinel.txt"
             outside_sentinel.write_text("synthetic parent marker", encoding="ascii")
+            phase = "create-appcontainer-profile"
             appcontainer_sid = _create_windows_appcontainer_profile(appcontainer_profile_name)
             appcontainer_profile_created = True
             appcontainer_sid_text = _windows_sid_text(appcontainer_sid)
+            phase = "configure-appcontainer-acls"
             _prepare_windows_appcontainer_access(
                 root, parent, Path(sys.executable).parent, Path(sys.executable),
                 appcontainer_sid_text,
             )
             guard = root / "medium-integrity-guard.txt"
             guard.write_text("protected", encoding="ascii")
+            phase = "set-and-verify-guard-integrity"
             _set_windows_guard_integrity(guard)
+            phase = "create-job-object"
             job, kernel, cpu_limit_rate = _windows_job()
+            phase = "start-appcontainer-probe"
             process, thread = _start_windows_probe(
                 root, guard, parent, job, kernel, appcontainer_sid,
             )
+            phase = "wait-for-probe"
             if kernel.WaitForSingleObject(process, 15_000) != 0:
                 kernel.TerminateJobObject(job, 1)
                 raise SandboxError("probe Windows excedeu 15 segundos")
+            phase = "collect-probe-exit-code"
             exit_code = wintypes.DWORD()
             if not kernel.GetExitCodeProcess(process, ctypes.byref(exit_code)):
                 raise ctypes.WinError(ctypes.get_last_error())
+            phase = "check-probe-descendants"
             straggler_processes_terminated = _wait_for_empty_windows_job(job, kernel)
+            phase = "read-probe-metrics"
             result_path = root / "result.json"
             if not result_path.is_file():
-                stage = _read_windows_probe_stage(root / "probe-stage.txt")
+                probe_stage = _read_windows_probe_stage(root / "probe-stage.txt")
                 exit_status = f"0x{exit_code.value:08X}"
                 startup_log = _read_windows_probe_log(root / "probe-startup.log")
                 detail = f"; diagnóstico: {startup_log}" if startup_log else ""
                 raise SandboxError(
-                    f"probe Windows terminou com código {exit_status} na fase {stage}, sem métricas{detail}"
+                    f"probe Windows terminou com código {exit_status} na fase "
+                    f"{probe_stage}, sem métricas{detail}"
                 )
             metrics = _read_windows_metrics(result_path)
             if exit_code.value != 0:
                 raise SandboxError(
                     f"probe Windows terminou com código inesperado {exit_code.value}"
                 )
+            phase = "verify-volume-after-probe"
             disk_total_after_probe, disk_free_after = _windows_volume_space(root)
             if disk_total_after_probe != volume_total:
                 raise SandboxError("o probe saiu do volume VHDX limitado")
@@ -1445,6 +1472,8 @@ def run_windows() -> dict[str, object]:
                 "elapsed_ms": int((time.monotonic() - started) * 1000),
                 "artifacts_persist": False,
             }
+        except (OSError, ValueError, SandboxError, subprocess.TimeoutExpired) as error:
+            raise SandboxError(f"fase Windows {phase}: {error}") from error
         finally:
             cleanup_errors: list[str] = []
             if job and kernel is not None:
