@@ -117,7 +117,7 @@ class RoadmapTests(unittest.TestCase):
             '', ' ', '.', '###', '\u034f\ufe0f', '\u115f', '\u200b',
             '&nbsp;', '&#x200B;', '**&nbsp;**', '[&nbsp;][ref]',
             '[&nbsp;](#f01 "ver )")', '[[&nbsp;](#f01)](#f01)',
-            '[Guia](<docs/a b.md>)', '`Guia`', 'Guia_geral', 'Guia **útil**',
+            '[Guia](<docs/a b.md>)', '`Guia`', '_Guia_', 'Guia **útil**',
         ):
             for original, prefix, suffix in (
                 ('F01 — Fase', 'F01 — ', ''),
@@ -146,6 +146,28 @@ class RoadmapTests(unittest.TestCase):
         seen = []
         self.assertEqual(validate(text, seen.append), (1, 47))
         self.assertEqual(seen, [proof])
+
+    def test_plain_fields_keep_unicode_punctuation_and_identifiers(self):
+        for visible in (
+            'Medição «em vazio»', 'Temperatura de 40 °C', 'Latência ≤ 50 ms',
+            'Desvio ± 1 ms', 'Atraso… se necessário', 'Campo task_id',
+            'Medição de 40\u00a0ms', 'cafe\u0301_id', '30\u202f°C',
+        ):
+            with self.subTest(visible=visible):
+                text = self.text.replace('F01 — Fase', 'F01 — ' + visible)
+                text = text.replace('F01.1 Critério', 'F01.1 ' + visible)
+                self.assertEqual(validate(text), (0, 47))
+
+    def test_literal_symbols_do_not_admit_markdown_or_invisible_fillers(self):
+        for invalid in (
+            'Campo __privado__', 'Campo task__id', 'Campo _id', 'Campo id_',
+            'Temperatura \u2800atual', 'Temperatura \u202e40 °C', 'Ação $x$',
+            'Campo [Guia](#f01)', 'Medida &deg;C', '± … «»',
+        ):
+            with self.subTest(invalid=invalid):
+                text = self.text.replace('F01.1 Critério', 'F01.1 ' + invalid)
+                with self.assertRaises(ValueError):
+                    validate(text)
 
     def test_duplicate_rejected(self):
         with self.assertRaises(ValueError):
