@@ -505,6 +505,24 @@ def _remove_windows_firewall_rule(rule_name: str) -> None:
     )
 
 
+def _add_windows_firewall_rule(rule_name: str, program_path: str) -> None:
+    script = (
+        "$ErrorActionPreference='Stop'; "
+        "if (Get-NetFirewallRule -DisplayName $env:F01_RULE_NAME -ErrorAction SilentlyContinue) { throw 'duplicate rule' }; "
+        "New-NetFirewallRule -DisplayName $env:F01_RULE_NAME -Direction Outbound -Action Block "
+        "-Program $env:F01_PROGRAM -Profile Any -Enabled True | Out-Null; "
+        "$rule=Get-NetFirewallRule -DisplayName $env:F01_RULE_NAME; "
+        "$app=$rule | Get-NetFirewallApplicationFilter; "
+        "if (!$rule.Enabled -or $rule.Direction -ne 'Outbound' -or $rule.Action -ne 'Block' "
+        "-or $app.Program -ine $env:F01_PROGRAM) { throw 'firewall rule mismatch' }; $rule.DisplayName"
+    )
+    _powershell(
+        script,
+        environment={"F01_RULE_NAME": rule_name, "F01_PROGRAM": program_path},
+        timeout=WINDOWS_ADMIN_OPERATION_TIMEOUT_SECONDS,
+    )
+
+
 def _cleanup_windows_vhdx(
     root: Path,
     vhd_path: Path,
@@ -922,16 +940,6 @@ def run_windows() -> dict[str, object]:
     started = time.monotonic()
     run_id = re.sub(r"[^0-9A-Za-z-]", "", os.environ.get("GITHUB_RUN_ID", ""))
     rule_name = f"BioLab-F01-{run_id}-{uuid.uuid4().hex}"
-    powershell_add = (
-        "$ErrorActionPreference='Stop'; "
-        "if (Get-NetFirewallRule -DisplayName $env:F01_RULE_NAME -ErrorAction SilentlyContinue) { throw 'duplicate rule' }; "
-        "New-NetFirewallRule -DisplayName $env:F01_RULE_NAME -Direction Outbound -Action Block "
-        "-Program $env:F01_PROGRAM -Profile Any -Enabled True | Out-Null; "
-        "$rule=Get-NetFirewallRule -DisplayName $env:F01_RULE_NAME; "
-        "$app=$rule | Get-NetFirewallApplicationFilter; "
-        "if (!$rule.Enabled -or $rule.Direction -ne 'Outbound' -or $rule.Action -ne 'Block' "
-        "-or $app.Program -ine $env:F01_PROGRAM) { throw 'firewall rule mismatch' }; $rule.DisplayName"
-    )
     temporary_path: Path
     root: Path
     vhd_path: Path
@@ -981,10 +989,7 @@ def run_windows() -> dict[str, object]:
                 environment={"F01_SANDBOX_DIR": str(root), "F01_GUARD_FILE": str(guard)},
             )
             rule_created = True
-            _powershell(
-                powershell_add,
-                environment={"F01_RULE_NAME": rule_name, "F01_PROGRAM": sys.executable},
-            )
+            _add_windows_firewall_rule(rule_name, sys.executable)
             job, kernel, cpu_limit_rate = _windows_job()
             process, thread = _start_windows_probe(root, guard, job, kernel)
             if kernel.WaitForSingleObject(process, 15_000) != 0:

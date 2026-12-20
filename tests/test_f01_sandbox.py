@@ -273,20 +273,34 @@ class F01SandboxTests(unittest.TestCase):
             with self.assertRaisesRegex(f01_sandbox.SandboxError, "não confirmado"):
                 f01_sandbox._dismount_windows_vhdx(Path("workspace.vhdx"))
 
-    def test_windows_firewall_cleanup_uses_bounded_admin_timeout(self):
+    def test_windows_firewall_rule_changes_use_bounded_admin_timeout(self):
         with patch.object(f01_sandbox, "_powershell", return_value="") as powershell:
+            f01_sandbox._add_windows_firewall_rule(
+                "BioLab-F01-test", "C:/Python/python.exe",
+            )
             f01_sandbox._remove_windows_firewall_rule("BioLab-F01-test")
 
-        script = powershell.call_args.args[0]
-        self.assertIn("Remove-NetFirewallRule", script)
-        self.assertIn("rule persists", script)
-        self.assertEqual(
-            powershell.call_args.kwargs,
-            {
-                "environment": {"F01_RULE_NAME": "BioLab-F01-test"},
-                "timeout": f01_sandbox.WINDOWS_ADMIN_OPERATION_TIMEOUT_SECONDS,
-            },
-        )
+        self.assertEqual(len(powershell.call_args_list), 2)
+        add_script, remove_script = (call.args[0] for call in powershell.call_args_list)
+        self.assertIn("New-NetFirewallRule", add_script)
+        self.assertIn("firewall rule mismatch", add_script)
+        self.assertIn("Remove-NetFirewallRule", remove_script)
+        self.assertIn("rule persists", remove_script)
+        for call, expected_environment in zip(
+            powershell.call_args_list,
+            (
+                {"F01_RULE_NAME": "BioLab-F01-test", "F01_PROGRAM": "C:/Python/python.exe"},
+                {"F01_RULE_NAME": "BioLab-F01-test"},
+            ),
+            strict=True,
+        ):
+            self.assertEqual(
+                call.kwargs,
+                {
+                    "environment": expected_environment,
+                    "timeout": f01_sandbox.WINDOWS_ADMIN_OPERATION_TIMEOUT_SECONDS,
+                },
+            )
 
     def test_windows_job_is_empty_before_cleanup_continues(self):
         active_counts = iter((2, 1, 0))
