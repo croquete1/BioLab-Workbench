@@ -189,6 +189,10 @@ class F01SandboxTests(unittest.TestCase):
             r"C:\Windows\System32;C:\tools;C:\tools\DLLs",
         )
         self.assertNotIn("V:/sandbox", environment["PATH"])
+        self.assertEqual(environment["SYSTEMDRIVE"], "C:")
+        self.assertEqual(environment["LOCALAPPDATA"], str(Path("V:/sandbox")))
+        self.assertEqual(environment["TEMP"], environment["LOCALAPPDATA"])
+        self.assertEqual(environment["TMP"], environment["LOCALAPPDATA"])
         self.assertEqual(environment["F01_SANDBOX_PARENT_DIR"], str(Path("C:/runner-temp")))
         valid = {
             "network_blocked": True,

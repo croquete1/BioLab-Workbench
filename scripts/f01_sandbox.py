@@ -489,7 +489,14 @@ def _read_windows_probe_stage(path: Path) -> str:
 def _windows_probe_environment(root: Path, guard: Path, parent: Path) -> dict[str, str]:
     system_root = os.environ.get("SYSTEMROOT") or r"C:\Windows"
     python_executable = sys.executable
-    if not ntpath.isabs(system_root) or not ntpath.isabs(python_executable):
+    local_app_data = ntpath.normpath(str(root))
+    system_drive, _ = ntpath.splitdrive(system_root)
+    if (
+        not ntpath.isabs(system_root)
+        or not system_drive
+        or not ntpath.isabs(python_executable)
+        or not ntpath.isabs(local_app_data)
+    ):
         raise SandboxError("ambiente Windows da prova não contém caminhos absolutos")
     python_directory = ntpath.dirname(python_executable)
     path = ";".join((
@@ -498,8 +505,10 @@ def _windows_probe_environment(root: Path, guard: Path, parent: Path) -> dict[st
         ntpath.join(python_directory, "DLLs"),
     ))
     return {
+        "SYSTEMDRIVE": system_drive,
         "SYSTEMROOT": system_root, "WINDIR": system_root,
         "PATH": path,
+        "LOCALAPPDATA": local_app_data,
         "TEMP": str(root), "TMP": str(root),
         "F01_SANDBOX_DIR": str(root), "F01_SANDBOX_PARENT_DIR": str(parent),
         "F01_GUARD_FILE": str(guard),
