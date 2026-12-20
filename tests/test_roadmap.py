@@ -111,6 +111,21 @@ class RoadmapTests(unittest.TestCase):
         self.assertEqual(validate(text, seen.append), (1, 47))
         self.assertEqual(seen, ['a' * 40])
 
+    def test_titles_and_descriptions_cannot_be_blank(self):
+        for blank in ('', ' ', '\t', '\u00a0'):
+            for original, prefix, reason in (
+                ('## F01 — Fase', '## F01 — ', 'título'),
+                ('- [ ] F01.1 Critério', '- [ ] F01.1 ', 'descrição'),
+            ):
+                with self.subTest(blank=repr(blank), field=reason):
+                    evidence = ('Evidência: https://github.com/croquete1/BioLab-Workbench/commit/'
+                                + 'a' * 40)
+                    text = self.text.replace('[ ] F00.1 Critério', '[x] F00.1 Critério ' + evidence)
+                    seen = []
+                    with self.assertRaisesRegex(ValueError, reason):
+                        validate(text.replace(original, prefix + blank), seen.append)
+                    self.assertEqual(seen, [])
+
     def test_duplicate_rejected(self):
         with self.assertRaises(ValueError):
             validate(self.text.replace('F00.2 Critério', 'F00.1 Critério'))
