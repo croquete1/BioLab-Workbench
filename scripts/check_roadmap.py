@@ -6,6 +6,7 @@ import os
 from pathlib import Path
 import re
 import subprocess
+from string import punctuation
 from unicodedata import category
 
 RAW_HTML = re.compile(r'<(?:/?[A-Za-z][A-Za-z0-9-]*(?=[\s/>]|$)|[!?])')
@@ -28,16 +29,14 @@ ENTITY = re.compile(r'&(?:#[0-9]{1,7}|#[xX][0-9a-fA-F]{1,6}|[A-Za-z][A-Za-z0-9]+
 BLANK_MARKS = frozenset('\u034f\u115f\u1160\u17b4\u17b5\u2800\u3164\uffa0')
 
 
-def has_text(value):
-    """Verificação lexical de texto: não interpreta Markdown integral."""
-    def decode(match):
-        token = match[0]
-        if token.startswith('&#'):
-            return unescape(token)
-        return html5.get(token[1:], token)
+LITERAL_INLINE = re.compile(
+    r'\\[' + re.escape(punctuation) + r']|(?<!`)(?P<ticks>`+)(?!`)'
+    r'(?P<code>.*?)(?<!`)(?P=ticks)(?!`)')
+DECORATION = str.maketrans('', '', '*_~')
 
-    # Só referências completas e uma passagem: &amp;nbsp; continua legível.
-    for char in ENTITY.sub(decode, value):
+
+def has_glyph(value):
+    for char in value:
         point = ord(char)
         if (not char.isspace() and category(char) not in ('Cc', 'Cf')
                 and char not in BLANK_MARKS
@@ -45,6 +44,56 @@ def has_text(value):
                          or 0xFE00 <= point <= 0xFE0F or 0xE0100 <= point <= 0xE01EF)):
             return True
     return False
+
+
+def inline_label_text(value):
+    """Retém os rótulos das ligações inline, não os destinos."""
+    openings, endings = [], {}
+    for index, char in enumerate(value):
+        if char == '(':
+            openings.append(index)
+        elif char == ')' and openings:
+            endings[openings.pop()] = index
+
+    result, labels = [], []
+    index = 0
+    while index < len(value):
+        char = value[index]
+        if char == '[':
+            labels.append(len(result))
+        elif char == ']' and labels:
+            start = labels.pop()
+            end = endings.get(index + 1)
+            if end is not None:
+                # O destino URL, incluindo parênteses emparelhados, não é texto visível.
+                if start and result[start - 1] == '!':
+                    start -= 1
+                    del result[start:start + 2]
+                else:
+                    del result[start]
+                index = end + 1
+                continue
+        result.append(char)
+        index += 1
+    return ''.join(result)
+
+
+def has_text(value):
+    """Validação lexical restrita: código, links inline e marcas de ênfase."""
+    def literal(match):
+        code = match['code']
+        # Entidades dentro de código não são descodificadas pelo Markdown.
+        return 'x' if code is None or has_glyph(code) else '\u200b'
+
+    def decode(match):
+        token = match[0]
+        if token.startswith('&#'):
+            return unescape(token)
+        return html5.get(token[1:], token)
+
+    visible = inline_label_text(LITERAL_INLINE.sub(literal, value))
+    # Retirar a decoração antes das entidades, para preservar sinais codificados.
+    return has_glyph(ENTITY.sub(decode, visible.translate(DECORATION)))
 
 
 def markdown_lines(text):
