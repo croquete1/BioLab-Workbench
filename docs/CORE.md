@@ -1,7 +1,7 @@
 # Núcleo Rust — contrato preliminar de referência
 
 ## Âmbito
-Protótipo isolado da F02.1 para comparar a viabilidade de um núcleo Rust mínimo. Não é uma decisão final da F01.3. Não importa nem executa adaptadores, motores, modelos ou datasets. Regista tarefas numa fila persistente (secção própria abaixo), mas não as executa nem gere recursos, permissões ou decisões científicas.
+Protótipo isolado da F02.1 que implementa a opção B aprovada no ADR-001: núcleo Rust mínimo. A decisão de arquitetura não conclui, por si só, a aceitação da F01.3 nem seleciona adaptadores. Não importa nem executa motores, modelos ou datasets. Regista tarefas numa fila persistente (secção própria abaixo), mas não as executa nem gere recursos, permissões ou decisões científicas.
 
 ## Contrato v1
 - Versão de referência: exatamente `1`.
@@ -328,15 +328,15 @@ CI do primeiro SHA do lote `ba7a3ac` ([48054694787](https://github.com/croquete1
 | Windows/Linux | NOT_RUN para o candidato fixado | PASS de CI do protótipo de metadados, não de produto completo |
 | Operação offline e custos | Não demonstrados; não inferir a partir do manifesto | Build/testes Cargo offline observados em CI; instalação da toolchain pode exigir rede; custo total não medido |
 | Isolamento, consentimento e quotas | Não demonstrados | Não implementados no protótipo; nenhum comando de execução de adaptadores |
-| Contrato de integração | Não demonstrado | Referências, manifestos, comparação e descritor declarativo de adaptador v1 (sem invocação); contrato executável por aprovar e testar |
+| Contrato de integração | Não demonstrado | Referências, manifestos, comparação e descritor declarativo v1; contrato de mensagens v1 comprovado por seis testes de processo com fixture sintética na #457, sem executar upstreams |
 
 ### Evidência complementar de resolução (2026-12-08)
 
-A leitura estática dos lockfiles de raiz acrescenta uma medida de dimensão declarada, não uma comparação de execução: DrugClaw tem 595 blocos de pacote (587 com origem no registo e checksum declarado; oito sem source); o lockfile do protótipo na base `e638bd048` tem apenas biolab-core. Ver blobs e limites em [UPSTREAMS.md](UPSTREAMS.md#conteúdo-e-âmbito-dos-lockfiles--2026-12-08). O conjunto de dependências realmente ativo, as obrigações de licença e o custo de manutenção permanecem por medir. Esta evidência não altera a preferência provisória nem aprova a arquitetura.
+A leitura estática dos lockfiles de raiz acrescenta uma medida de dimensão declarada, não uma comparação de execução: DrugClaw tem 595 blocos de pacote (587 com origem no registo e checksum declarado; oito sem source); o lockfile do protótipo na base `e638bd048` tem apenas biolab-core. Ver blobs e limites em [UPSTREAMS.md](UPSTREAMS.md#conteúdo-e-âmbito-dos-lockfiles--2026-12-08). O conjunto de dependências realmente ativo, as obrigações de licença e o custo de manutenção permanecem por medir; por isso, a decisão B não afirma equivalência funcional ou menor custo total.
 
-### Preferência provisória
+### Decisão registada
 
-Recomenda-se manter o núcleo mínimo como candidata de referência, sem adotar agora o runtime integral. A evidência disponível favorece uma fronteira de software estreita, mas é insuficiente para afirmar melhor desempenho, menor custo total de manutenção ou equivalência funcional. Reutilização seletiva pode voltar a ser considerada se houver necessidade demonstrada, direitos confirmados e revisão independente. Nenhuma alternativa recebe autorização de execução científica por esta proposta.
+O proprietário aprovou a opção B e rejeitou o fork integral A no regime F01 assistido (#111, decisão registada no SHA então revisto). O núcleo mínimo é a arquitetura escolhida para a base do produto; isto não afirma melhor desempenho, menor custo total de manutenção ou equivalência funcional com DrugClaw. Reutilização seletiva só pode ser considerada com necessidade demonstrada, direitos confirmados e os gates aplicáveis. A decisão não autoriza execução científica nem seleciona qualquer upstream para integração.
 
 ### Condições de decisão final
 
@@ -345,11 +345,11 @@ Recomenda-se manter o núcleo mínimo como candidata de referência, sem adotar 
 | F00 | Evidência na main | Fundação integrada em `8d80928`, CI pós-merge 2/2 PASS; reconciliação no roadmap desta árvore. Não autoriza execução científica |
 | F01.1 | Incompleta | Componentes selecionados e direitos, dependências e riscos auditados |
 | F01.2 | NOT_RUN para upstreams | Evidência autorizada de compatibilidade e custos de recursos em Windows/Linux, com ambiente isolado e sem serviços pagos |
-| Equivalência do contrato de integração | Seis testes de processo passaram em Windows/Linux nas três toolchains Rust no HEAD `403489e1b1a30e5b8d843611eb732eb3fc2786c9`; CI pré-merge [50633736610](https://github.com/croquete1/BioLab-Workbench/actions/runs/50633736610) e pós-merge [50634379279](https://github.com/croquete1/BioLab-Workbench/actions/runs/50634379279) passaram 8/8; integrado por squash em `d65568204a43de741487b680cc7396376f1d4c4a` | A prova cobre ida e volta, rejeições antes de I/O, respostas truncadas/versão incorreta, saída não zero e stdout excedente com término do fixture; não prova isolamento, autorização ou compatibilidade científica |
-| Revisão do ADR | Decisão do proprietário em regime F01 assistido (#111); revisão independente pendente | Responsável e revisor independente registam decisão, justificação, riscos e condições de reabertura |
-| Publicação | Pendente | Evidência suficiente na main, CI pós-merge e reconciliação do ROADMAP.md |
+| Equivalência do contrato de integração | Seis testes de processo passaram em Windows/Linux nas três toolchains Rust no HEAD `403489e1b1a30e5b8d843611eb732eb3fc2786c9`; CI pré-merge [50633736610](https://github.com/croquete1/BioLab-Workbench/actions/runs/50633736610) e pós-merge [50634379279](https://github.com/croquete1/BioLab-Workbench/actions/runs/50634379279) passaram 8/8; integrado por squash em `d65568204a43de741487b680cc7396376f1d4c4a` | A prova cobre o descritor v1 e ida e volta do protocolo por stdin/stdout, rejeições antes de I/O, respostas truncadas/versão incorreta, saída não zero e stdout excedente com término do fixture. É sintética; não prova isolamento F02.3, autorização, compatibilidade científica ou funcionamento de upstream |
+| Revisão do ADR | Aprovação explícita do proprietário em regime F01 assistido (#111) | A escolha arquitetural está registada com justificação, riscos e condições de reabertura; não é revisão independente nem aprovação de execução |
+| Fecho do critério/publicação | Pendente | A matriz de aceitação F01 mantém F01.1 e F01.2 abertas; satisfazer os seus gates antes de declarar a fase concluída e atualizar o ROADMAP.md na main |
 
-Se os gates não forem satisfeitos, manter a fronteira de software próprio de metadados, sem novas integrações. O replaneamento da ordem de desenvolvimento (#40, ROADMAP.md) permite preparar componentes locais autónomos e testes sintéticos sem função de execução, dentro do regime existente de AGENTS.md. Não constitui decisão final de arquitetura, autorização de adaptadores ou equivalência funcional. Não fechar F01.3 ou F02.1 com este ADR preliminar.
+Enquanto F01.1/F01.2 ou os gates de integração aplicáveis estiverem abertos, manter o núcleo no âmbito de metadados e não integrar adaptadores científicos. O replaneamento (#40, ROADMAP.md) permite preparar software próprio autónomo e testes sintéticos sem função de execução. A decisão B é final para a arquitetura-base, mas não representa integração, autorização de adaptadores, equivalência funcional ou fecho da F01.3/F02.1.
 
 ## Codec de streams de adaptador (F02.1/F01.3)
 

@@ -1,4 +1,34 @@
-# Revisão técnica F01 — recomendações para decisão do proprietário
+# Dossier de revisão técnica F01
+
+## Reconciliação do estado atual — 2026-12-20
+
+Esta página contém revisões históricas; os parágrafos seguintes resumem o estado após as integrações #454, #457, #462 e #471. Não repetir nem tratar como atuais recomendações preliminares que tenham sido substituídas por uma decisão posterior com SHA registado.
+
+| Critério | Estado verificado na main `37baeaf7f3d74b83034458172ff6816dff22513d` | Bloqueio que resta |
+|---|---|---|
+| F01.1 | Dossier de versões/SHAs, distribuições, manifestos e avisos parciais em [UPSTREAMS.md](UPSTREAMS.md) e [F01-DISTRIBUTIONS.md](F01-DISTRIBUTIONS.md) | Direitos de recursos OpenMM, âmbito de licenças/avisos e dependências transitivas RDKit/Mol* ainda não demonstrados; candidatos sem prova não podem ser selecionados para integração |
+| F01.2 | Harness sintético integrado por #454; o proprietário confirmou revisão humana qualificada do SHA `7306c5be5cf4f3a7dc98f03c805fe6c80311b127`; CI 8/8 | A prova não executou upstreams. Falta aprovação separada do proprietário para o âmbito, comandos e recursos exatos por SO, após fixação de inputs e exclusão de recursos sem direitos |
+| F01.3 | Opção B aprovada no regime F01 assistido (#111); contrato v1 exercitado por processo sintético na #457, CI pré/pós-merge 8/8 | O ADR mantém a aceitação da F01.3 dependente da evidência F01.1/F01.2 e dos gates de integração aplicáveis; o teste de fixture não prova compatibilidade científica nem isolamento F02.3 |
+
+F01 continua aberta e o roadmap mantém 3/47 critérios, 1/14 fases. A revisão deste agente é técnica e não independente. A aprovação documental do proprietário não é parecer jurídico nem autoriza instalação, importação, execução ou redistribuição.
+
+## Revisão técnica da candidata F01.2 no PR #476 — runner RDKit (2026-12-20)
+
+**Revisão técnica por agente — não independente.** A revisão encontrou quatro lacunas no runner preparado: a aprovação era partilhada entre Linux e Windows; os gates não confirmavam o workflow/job e o tipo de runner; a hash da cópia Windows só era comparada depois da execução; e o caminho normal validava a wheel uma vez antes de chamar uma extração que já a valida. A implementação agora requer comentários separados com hash de âmbito por SO, fixa workflow/job e GitHub-hosted no gate, verifica a árvore Windows depois do staging/ACL e antes do processo, mantém a verificação posterior, e deixa a extração fazer a única inspeção completa do ZIP.
+
+O scope explicita os rótulos `ubuntu-24.04`/`windows-2025`, a imagem Docker Linux por digest, o limite de CPU Windows dependente dos processadores lógicos, memória, processos, tempo, VHDX, rede e filesystem. `--verify-only` rejeita plataformas fora da allowlist com erro controlado; os nomes reservados Windows incluem `CONIN$`, `CONOUT$` e os algarismos sobrescritos de `COM`/`LPT`. O hash da árvore tem regressão do formato canónico; o teste de extração exige uma única inspeção.
+
+A execução integral revelou duas fragilidades nos testes existentes: as consultas Git do teste de release herdavam `GIT_CONFIG_*` do processo, e três testes de symlink eram ignorados quando o Windows não dava privilégio para os criar. Passei as leituras Git para o helper que limpa o ambiente herdado; os casos de ficheiro e diretório agora simulam a condição de symlink na API, mantendo a prova de contenção real com junction Windows. O CI no SHA `9c000cc9359f8e4b250672bf0db939fa1af38c94` expôs que a simulação comparava caminhos antes e depois de `resolve()` sem normalização; os três jobs Windows falharam nesses mesmos casos, enquanto os cinco jobs Linux/Rust passaram. A comparação agora usa o caminho resolvido. Após essa correção, a suite local completa passou com 817 testes registados, zero falhas, zero skips não autorizados e 10 skips POSIX esperados; os 16 testes de links passaram sem skips. O CI [50684745967](https://github.com/croquete1/BioLab-Workbench/actions/runs/50684745967), no SHA `97a62f65c1c01258913e085d9ff06c44c58ee38d`, passou os 8 jobs requeridos Windows/Linux e Rust; o job de smoke upstream foi ignorado. Nenhum upstream foi descarregado, instalado, importado ou executado.
+
+Após a main avançar por #480 para `37baeaf7f3d74b83034458172ff6816dff22513d`, sincronizei a branch sem conflitos. O teste de diagnóstico novo foi reportado como crescimento permitido pelo baseline; a suite local integral passou no estado sincronizado com 818/818 testes registados, zero falhas, zero skips não autorizados e 10 skips POSIX esperados. O CI [50686038235](https://github.com/croquete1/BioLab-Workbench/actions/runs/50686038235) passou 8/8 no SHA pré-sincronização `d690977210c75ba7bc0b496eb96ffe88fc65f236`; o CI [50687160846](https://github.com/croquete1/BioLab-Workbench/actions/runs/50687160846), no SHA sincronizado `92f2cb90646c6acd0b576c94ea0c6ccb18e71631`, também passou 8/8. O job upstream foi ignorado nos dois runs. Depois, a main avançou pela #479, apenas com documentação F12.3 em `docs/MANUTENCAO.md`; sincronizei-a sem conflitos no merge `e5574b662f192afa7068e579d08b9aa02fbad029`. A sincronização não alterou o runner nem os testes F01.
+
+**Limite material preservado:** o artefacto PyPI ainda não tem atestação de proveniência e a elegibilidade mantém-se bloqueada antes da API/download. Esta revisão não valida a execução do processo candidato, não concede direitos, não substitui a revisão humana qualificada exigida ao SHA final e não aprova o âmbito de smoke test. Nenhum critério F01 foi fechado. O CI [50685290711](https://github.com/croquete1/BioLab-Workbench/actions/runs/50685290711) no SHA `5fe063d1c82d5226225b37626063fbdb226eb3be` passou os 8 jobs requeridos Windows/Linux e Rust; o job upstream foi ignorado. A main mantém 3/47 critérios e 1/14 fases.
+
+### Revisão adicional do gate de dispatch — reexecução por colaborador (2026-12-20)
+
+A revisão do job manual encontrou que `GITHUB_ACTOR` identifica o ator original mesmo quando outra pessoa com escrita volta a executar o workflow. O gate agora exige também `GITHUB_TRIGGERING_ACTOR=croquete1`, para que cada dispatch ou reexecução seja iniciada pelo proprietário. A regressão altera o ator de reexecução no mesmo teste de gate existente; não cria um ID de teste adicional. A aprovação continua vinculada ao SHA e ao hash de âmbito por SO. Este ajuste não abre o gate de proveniência nem autoriza smoke tests. Fonte: [documentação GitHub sobre reexecuções e atores](https://docs.github.com/en/actions/reference/workflows-and-actions/contexts).
+
+No commit `6a36ba33bf4ec1f746c17b13e79787ddaa7cc77f`, a regressão passou localmente no Windows (suite F01.2: 17/17; ligações de documentação: 16/16), assim como `py_compile`, `check_roadmap.py`, `check_upstreams.py` e `git diff --check`. O CI [50690551161](https://github.com/croquete1/BioLab-Workbench/actions/runs/50690551161) validou esse SHA em Windows/Linux e Rust: 8/8 jobs requeridos PASS; `upstream-smoke` foi ignorado pelo gate. Nenhum pacote RDKit foi descarregado, instalado, importado ou executado.
 
 ## F01.2 — probe Linux de memória e diagnóstico de saída (2026-12-20)
 
@@ -121,12 +151,12 @@ Fontes: inventário e fotografias por SHA em [UPSTREAMS.md](UPSTREAMS.md), [ADR-
 
 ## F01.3 — ADR-001: núcleo mínimo (B) ou fork integral DrugClaw (A)
 
-**Recomendação: aprovar B (núcleo Rust mínimo próprio, com adaptadores externos em processo separado) e rejeitar A.**
+**Decisão registada:** o proprietário aprovou B (núcleo Rust mínimo próprio, com adaptadores externos em processo separado) e rejeitou A no regime F01 assistido, em #111. A revisão inicial abaixo é a fundamentação técnica dessa decisão, não uma decisão independente.
 
-- O lockfile de raiz do DrugClaw tem 595 blocos de pacote, dos quais 587 com origem no registo (não equivale a 595 dependências únicas ou ativas, nem a um custo de manutenção medido), e o manifesto declara clientes de comunicação, HTTP/TLS, armazenamento e observabilidade como dependências diretas. Um fork herdaria uma superfície declarada maior sem necessidade demonstrada. A preferência por B é tecnicamente razoável; não demonstra equivalência funcional nem constitui ADR final comprovado.
+- O lockfile de raiz do DrugClaw tem 595 blocos de pacote, dos quais 587 com origem no registo (não equivale a 595 dependências únicas ou ativas, nem a um custo de manutenção medido), e o manifesto declara clientes de comunicação, HTTP/TLS, armazenamento e observabilidade como dependências diretas. Um fork herdaria uma superfície declarada maior sem necessidade demonstrada. Esta comparação sustenta a fronteira mais estreita de B, mas não demonstra equivalência funcional; o proprietário aprovou B posteriormente no ADR-001 (#111).
 - O núcleo próprio já existe sem crates de terceiros, com CI Windows/Linux e provas nas duas máquinas de referência (#105, #107).
 - A reutilização seletiva de componentes DrugClaw fica possível mais tarde, componente a componente, com necessidade e direitos comprovados.
-- **Condição que continua aberta:** o critério F01.3 exige também "provar contrato de integração". A decisão de arquitetura pode ser registada já, mas o critério só fecha com uma prova do contrato de adaptador (processo externo, versão rejeitada, limites, falha de transporte), com fixtures sem significado biológico. Recomendo isso como próximo trabalho de software.
+- **Prova posterior:** a #457 integrou seis testes de processo do contrato v1 com fixture sem significado biológico. O teste comprova o protocolo sintético e os limites testados; a aceitação F01.3 continua sujeita às dependências registadas no ADR-001 e no estado atual acima.
 
 ## F01.1 — priorização por candidato
 
@@ -148,18 +178,11 @@ Adiar significa ordem de avaliação, não eliminação: F05.2 (RDKit/DeepMol) e
 
 ## F01.2 — sem alteração
 
-Os smoke tests continuam sujeitos aos gates originais: isolamento avaliado e provado, revisão e aprovação aplicáveis. Esta revisão não propõe workflows, ambientes nem execuções. O próximo passo de software elegível é a prova do contrato de adaptador do ADR-001 com fixtures sem significado biológico, sem upstreams.
+Os smoke tests continuam sujeitos aos gates originais: isolamento avaliado e provado, revisão e aprovação aplicáveis. A prova sintética do contrato de adaptador já foi integrada na #457. Não houve smoke test upstream; o próximo passo depende da resolução documental F01.1 e da aprovação específica do âmbito, comandos e recursos de F01.2.
 
-## Decisões pedidas ao proprietário
+## Decisões documentais registadas
 
-Marcar cada linha no PR desta revisão, sem alterar as recomendações no texto:
-
-- [ ] ADR-001: aprovar B e rejeitar A (o critério F01.3 continua aberto até à prova do contrato).
-- [ ] Dar prioridade documental a RDKit, Mol* e OpenMM (verificação de direitos, versão e composição efetiva; sem execução).
-- [ ] Adiar a avaliação de Vina, GROMACS, DeepMol, ToolUniverse e TDC (sem alterar critérios do roadmap).
-- [ ] Excluir Biomni, o fork DrugClaw e os pesos MedGemma até haver nova evidência.
-
-Registo: as quatro decisões foram aprovadas pelo proprietário em regime F01 assistido a 2026-12-10, marcadas no [#111](https://github.com/croquete1/BioLab-Workbench/pull/111) (merge `12c4bf35a789c68e9515c8802929785991b009a2`).
+As quatro decisões iniciais (ADR-001 B; prioridades documentais; adiamentos; exclusões provisórias) foram aprovadas pelo proprietário em regime F01 assistido a 2026-12-10 na [#111](https://github.com/croquete1/BioLab-Workbench/pull/111), merge `12c4bf35a789c68e9515c8802929785991b009a2`. As decisões de distribuição e condições de avaliação foram depois revistas nos SHAs e comentários indicados em [F01-DISTRIBUTIONS.md](F01-DISTRIBUTIONS.md); a aprovação de prioridade nunca equivale a licença, seleção de integração ou autorização de execução.
 
 Nenhum critério da checklist muda com esta revisão; a contagem mantém-se em 3/47.
 
@@ -188,3 +211,7 @@ Revisão por agente — não independente. Base BioLab `d39df3c9eed14be54831efe9
 ## F01.1 — avisos dev Mol* na cadeia de build (2026-12-20)
 
 Revisão técnica por agente — não independente. Base BioLab `dd6e7ff9aee71750f5b6cf8f92f79d91eb27b53a`; Mol* 5.14.0 `gitHead 1c8f9006168ce7a4d0e4fa590a4d413ec13eead7`, workflow blob `e23b6adf867623cf7cd11b245b4757caf233fad7`. O workflow fixado em `push`/`pull_request` executa `npm ci`, lint, Jest e build; os avisos OSV estão em caminhos `dev` e não são omitidos explicitamente. Confirmada presença da árvore dev na cadeia CI/build, sem prova de exploração, entrada adversarial ou inclusão no viewer distribuído. Nenhum upstream foi instalado/importado/executado. R2 mantém o viewer prebuilt/offline e bloqueia a promoção de 5.14.0 enquanto os findings estiverem por resolver. Nenhum critério foi fechado.
+
+## F01.1 — marcadores de origem dos recursos OpenMM (2026-12-20)
+
+Revisão técnica por agente — não independente. Base `9c9ba7855f602a3832412b43e6edffeee96fba2a`; reserva [#7889681897](https://github.com/croquete1/BioLab-Workbench/issues/7#issuecomment-7889681897). No commit OpenMM `b399af4725573963b46d6c1083fdcf7a37615857`, li integralmente em memória os 84 XML: 44 declaram pelo menos um `sourcePackage` e 54 atributos no total, pois dez XML declaram `AmberTools` e `OpenMM`; oito XML têm `<Source>` sem pacote e 32 não têm esse elemento. Nos primeiros cinco registos dos 13 PDB, os cabeçalhos indicam sete modelos de lípidos criados pelo OpenMM, um teste “Villin N68H” gerado por `TRJCONV` e cinco estruturas de água sem atribuição visível. Para Drude, a página oficial lista as releases de 2019 e 2023 e os respetivos nomes de arquivo. Os XML 2019/2023 declaram caminho, arquivo e MD5 por membro; esses hashes não foram verificados contra os arquivos. O repositório GitHub fixado em `2dfd3d1bdb1f4cb6148468e4b9e4ab9254b44059` contém licença MIT e `drude_toppar_v2023.tar.gz`, com nome diferente do marcador OpenMM; a data julho de 2023 coincide, mas não prova identidade dos bytes nem aplicação dos termos à conversão XML. Não descarreguei nem comparei os arquivos Drude. Para CHARMM aditivo, a licença de raiz MIT está junto do arquivo de julho de 2024, sem resolver a aplicação dos termos aos parâmetros. A publicação dos autores de AmberTools descreve os force fields Amber como domínio público, sem resolver os direitos de cada conversão/estrutura. Não emiti interpretação jurídica. A licença OpenMM não associa termos aos 97 recursos; `RESOURCE_RIGHTS_BLOCKED` permanece. Nenhum upstream instalado/importado/executado; nenhum critério fechado.
