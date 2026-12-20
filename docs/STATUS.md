@@ -7,6 +7,12 @@
 - Validação local focada: 60 testes (57 PASS, 3 skips por privilégio de symlink), `py_compile`, `check_roadmap.py`, `check_upstreams.py` e `git diff --check` PASS. Sem novos IDs de teste.
 - F01.2 e F01 continuam abertas até revisão humana qualificada do SHA e aprovação separada do âmbito/comandos/recursos por OS. Não executar smoke tests upstream. F01.1/F01.3 permanecem abertas; roadmap 3/47 critérios e 1/14 fases.
 
+## Correção do probe Linux F01.2 (2026-12-20)
+
+- CI [50620629866](https://github.com/croquete1/BioLab-Workbench/actions/runs/50620629866), SHA `d9d3c39345b89ef6554e934ad9d5a64ae50311bd`, passou 7/8; o probe Linux terminou o container com código não zero. O probe Windows, suites Python 3.14/3.15, browser/teclado e Rust passaram. O harness não guardava os logs Docker nesta falha, pelo que a causa exata não foi recuperável.
+- A carga de memória foi substituída por duplicação geométrica de string sintética sob o mesmo teto de 512 MiB e prazo de 8 s. Localmente, a carga limitada produziu um `oom_kill` em 1,1 s; a prova Linux completa passou em 17,789 s, com pico 512/512 MiB, CPU 1,175,279 µs, limite de 32 processos exercido, `tmpfs` de 32 MiB e container removido. Falhas de `docker wait` passam a registar código, estado e logs limitados antes da limpeza.
+- Validação local focada: 60 testes (57 PASS, 3 skips por privilégio de symlink), `py_compile`, verificadores de roadmap/upstreams e `git diff --check` PASS. A candidata corrigida precisa de CI integral próprio. F01.2/F01 continuam abertas; sem smoke tests upstream.
+
 ## Revisão F01.2 — prova estrita do limite de processos Windows (2026-12-20)
 
 - A revisão da PR #454 encontrou um falso positivo: qualquer falha de `Popen` podia ser contada como prova do Job Object. A correção exige 31 filhos ainda ativos e `ERROR_NOT_ENOUGH_QUOTA` (1816) na tentativa seguinte; o JSON e o validador confirmam contagem e erro exatos. O código do diagnóstico é inicializado antes da primeira gravação. Referências: [contrato Win32 do Job Object](https://learn.microsoft.com/en-us/windows/win32/api/winnt/ns-winnt-jobobject_basic_limit_information) e [reprodução Microsoft do erro 1816](https://learn.microsoft.com/en-us/answers/questions/6034784/windows-job-object-reports-activeprocesses-1-after).

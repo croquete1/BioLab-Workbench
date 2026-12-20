@@ -1,5 +1,9 @@
 # Revisão técnica F01 — recomendações para decisão do proprietário
 
+## F01.2 — probe Linux de memória e diagnóstico de saída (2026-12-20)
+
+CI [50620629866](https://github.com/croquete1/BioLab-Workbench/actions/runs/50620629866), SHA `d9d3c39345b89ef6554e934ad9d5a64ae50311bd`, passou no Windows e nas suites, mas falhou no probe Linux com saída não zero do container. O harness anterior removia o container sem incluir `docker logs` no diagnóstico, pelo que a causa exata não ficou disponível. O ensaio `awk` crescia uma tabela de até 100 milhões de entradas sob prazo de 8 s, tornando a pressão dependente da velocidade do runner. O código agora duplica uma string sintética até o cgroup produzir um evento OOM; uma reprodução local isolada confirmou `oom_kill=1` em 1,1 s. O harness recolhe agora código de saída, estado e até 2 000 caracteres dos logs Docker antes da limpeza. Prova Linux completa na imagem fixada passou localmente em 17,789 s, com pico 512/512 MiB, um `oom_kill`, CPU 1,175,279 µs, 32 processos limitados, escrita tmpfs até 32 MiB e container removido. Runner hosted precisa confirmar a candidata seguinte.
+
 ## F01.2 — códigos Win32 nas provas de filesystem (2026-12-20)
 
 O CI Windows do SHA `084d2c19f281cfbe303c45c5851bb427b8b77eff` encontrou uma limitação no probe: operações Python recusadas pelo AppContainer produziram `PermissionError` sem `winerror`, pelo que a verificação conservadora não conseguiu confirmar `ERROR_ACCESS_DENIED` (5). O probe agora pede handles de leitura/escrita com `CreateFileW`, recolhe o código Win32 nativo e fecha qualquer handle concedido sem modificar os ficheiros. A prova da guarda continua a comparar os bytes antes/depois; a tentativa exterior usa o sentinel preexistente e não cria ficheiros fora do VHDX.

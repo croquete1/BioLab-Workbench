@@ -109,7 +109,7 @@ rm /tmp/f01-disk.bin
 test "$disk_bytes" -lt 41943040
 test "$disk_bytes" -ge 31457280
 memory_oom_kills_before=$(awk '$1 == "oom_kill" {print $2}' /sys/fs/cgroup/memory.events)
-if timeout 8 awk 'BEGIN { for (i = 0; i < 100000000; i++) pressure[i] = i }' >/dev/null 2>&1; then
+if timeout 8 awk 'BEGIN { payload = sprintf("%4096s", "x"); while (1) payload = payload payload }' >/dev/null 2>&1; then
   exit 44
 fi
 memory_oom_kills_after=$(awk '$1 == "oom_kill" {print $2}' /sys/fs/cgroup/memory.events)
@@ -694,6 +694,35 @@ def _docker_json(container_id: str) -> dict[str, object]:
     return documents[0]
 
 
+def _docker_exit_diagnostics(container_id: str, wait_exit_code: str) -> str:
+    try:
+        logs = _run(["docker", "logs", container_id], timeout=5)
+        log_output = ((logs.stdout or "") + "\n" + (logs.stderr or ""))
+        log_output = " ".join(log_output.split())[-2000:]
+        log_return_code = logs.returncode
+    except (OSError, subprocess.SubprocessError) as error:
+        log_output = ""
+        log_return_code = type(error).__name__
+    try:
+        state = _docker_json(container_id).get("State", {})
+    except (OSError, subprocess.SubprocessError, SandboxError, json.JSONDecodeError) as error:
+        state = {}
+        state_error = type(error).__name__
+    else:
+        state_error = "none"
+    if isinstance(state, dict):
+        status = state.get("Status", "unknown")
+        exit_code = state.get("ExitCode", "unknown")
+    else:
+        status = "invalid"
+        exit_code = "invalid"
+    return (
+        f"docker_wait={wait_exit_code!r}; estado={status!r}; "
+        f"exit={exit_code!r}; logs_rc={log_return_code!r}; "
+        f"inspect_error={state_error}; logs={log_output!r}"
+    )
+
+
 def _probe_metrics(output: str) -> dict[str, int]:
     lines = [line.partition(MARKER)[2] for line in output.splitlines() if MARKER in line]
     if len(lines) != 1:
@@ -921,15 +950,22 @@ def run_linux() -> dict[str, object]:
 
         _docker_process_count(container_id)
         wait_result = _run(["docker", "wait", container_id], timeout=WALL_TIMEOUT_SECONDS + 5)
-        if _require_success(wait_result, "docker wait") != "0":
-            raise SandboxError("probe Linux não terminou com estado zero")
+        wait_exit_code = _require_success(wait_result, "docker wait")
+        if wait_exit_code != "0":
+            detail = _docker_exit_diagnostics(container_id, wait_exit_code)
+            raise SandboxError(
+                f"probe Linux não terminou com estado zero; {detail}"
+            )
 
         output = _require_success(_run(["docker", "logs", container_id]), "docker logs")
         metrics = _probe_metrics(output)
         pids_limit_events = _pids_limit_events(output)
         state = _docker_json(container_id).get("State", {})
         if not isinstance(state, dict) or state.get("Status") != "exited" or state.get("ExitCode") != 0:
-            raise SandboxError("probe Linux não terminou com estado zero")
+            detail = _docker_exit_diagnostics(container_id, wait_exit_code)
+            raise SandboxError(
+                f"probe Linux não terminou com estado zero; {detail}"
+            )
         return {
             "os": "linux",
             "image": LINUX_IMAGE,

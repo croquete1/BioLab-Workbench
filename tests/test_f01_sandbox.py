@@ -65,6 +65,11 @@ class F01SandboxTests(unittest.TestCase):
         self.assertIn("size=4k", f01_sandbox.LINUX_PROBE)
         self.assertIn("memory_oom_kill_events", f01_sandbox.LINUX_PROBE)
         self.assertIn("memory.events", f01_sandbox.LINUX_PROBE)
+        self.assertIn(
+            'timeout 8 awk \'BEGIN { payload = sprintf("%4096s", "x"); '
+            'while (1) payload = payload payload }\'',
+            f01_sandbox.LINUX_PROBE,
+        )
         self.assertNotIn("pip", " ".join(command).lower())
         with self.assertRaises(ValueError):
             f01_sandbox.linux_create_command("biolab-f01-" + "../" + "a" * 29)
@@ -211,6 +216,21 @@ class F01SandboxTests(unittest.TestCase):
             with self.assertRaises(f01_sandbox.SandboxError):
                 f01_sandbox.run_linux()
         self.assertEqual(sum(call[:3] == ["docker", "rm", "--force"] for call in calls), 1)
+
+        logs = subprocess.CompletedProcess(
+            ["docker", "logs", "a" * 64], 0,
+            "F01_LINUX_STAGE=resources\nF01_MEMORY_PROBE=timeout\n", "",
+        )
+        with patch.object(f01_sandbox, "_run", return_value=logs) as run, \
+             patch.object(
+                 f01_sandbox, "_docker_json",
+                 return_value={"State": {"Status": "exited", "ExitCode": 137}},
+             ):
+            detail = f01_sandbox._docker_exit_diagnostics("a" * 64, "137")
+        run.assert_called_once_with(["docker", "logs", "a" * 64], timeout=5)
+        self.assertIn("docker_wait='137'", detail)
+        self.assertIn("exit=137", detail)
+        self.assertIn("F01_LINUX_STAGE=resources", detail)
 
         calls.clear()
 
