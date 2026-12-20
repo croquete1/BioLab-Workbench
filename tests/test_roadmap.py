@@ -169,6 +169,33 @@ class RoadmapTests(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     validate(text)
 
+    def test_addresses_belong_in_notes_not_checklist_fields(self):
+        token = 'Evidência: https://github.com/croquete1/BioLab-Workbench/commit/' + 'a' * 40
+        for address in ('https://example.com/guia', 'http://example.com/docs',
+                        'www.example.com/guia', 'docs@example.com',
+                        '(docs+qa@exemplo.pt)', 'HTTPS://example.com',
+                        'mailto:docs@example.com', 'ftp://example.com/guia',
+                        '+qa@example.com', '-qa@example.com'):
+            for original, prefix, suffix in (
+                ('F01 — Fase', 'F01 — Ver ', ''),
+                ('F01.1 Critério', 'F01.1 Ver ', ''),
+                ('[ ] F01.1 Critério', '[x] F01.1 Ver ', ' ' + token),
+            ):
+                with self.subTest(address=address, field=original):
+                    seen = []
+                    with self.assertRaisesRegex(ValueError, 'endereço'):
+                        validate(self.text.replace(original, prefix + address + suffix),
+                                 seen.append)
+                    self.assertEqual(seen, [])
+
+    def test_ordinary_tokens_and_addresses_in_notes_are_preserved(self):
+        text = self.text.replace('F01.1 Critério',
+                                 'F01.1 Rever Folding@home, task_id e a versão 1.2.3.')
+        for notes in ('\n\nVer https://example.com/guia ou docs@example.com.',
+                      '\n\nVer [Guia](https://example.com/guia) ou www.example.com.'):
+            with self.subTest(notes=notes):
+                self.assertEqual(validate(text + notes), (0, 47))
+
     def test_duplicate_rejected(self):
         with self.assertRaises(ValueError):
             validate(self.text.replace('F00.2 Critério', 'F00.1 Critério'))
