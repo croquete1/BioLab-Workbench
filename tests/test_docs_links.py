@@ -16,7 +16,7 @@ import subprocess
 from string import punctuation
 import tempfile
 import unittest
-from urllib.parse import unquote
+from urllib.parse import unquote, urlsplit
 
 ROOT = Path(__file__).resolve().parents[1]
 SPACE = re.compile(r'[ \t]*')
@@ -206,6 +206,20 @@ def inline_link_targets(line):
         index += 1
 
 
+def is_external_target(target):
+    if SCHEME.match(target):
+        return True
+    if not target.startswith('//'):
+        return False
+    try:
+        # Uma referência //host/path herda o protocolo. Não é um destino Git.
+        authority = urlsplit(target)
+        return bool(authority.hostname) and not any(char.isspace() for char in authority.netloc)
+    except ValueError:
+        # Uma autoridade malformada não deve suprimir o diagnóstico do destino.
+        return False
+
+
 def broken_links(source, text, tracked, anchors_of):
     """Ligações cujo destino não está versionado ou cuja âncora não existe.
 
@@ -221,16 +235,20 @@ def broken_links(source, text, tracked, anchors_of):
     broken = []
     for line in outside_fences(text):
         for target in inline_link_targets(line):
-            if SCHEME.match(target):
+            if is_external_target(target):
                 continue
             file_part, _, anchor = target.partition('#')
             # Separar os delimitadores antes de descodificar: %23 e %3F podem
             # fazer parte do nome. Normalizar só depois de descodificar o caminho.
             file_part, _, _query = file_part.partition('?')
             anchor = unquote(anchor)
-            destination = resolve_target(source, unquote(file_part))
-            if destination is None or (destination not in tracked
-                                       and destination not in directories):
+            file_part = unquote(file_part)
+            destination = resolve_target(source, file_part)
+            # O separador final só é válido quando o destino é uma pasta.
+            directory_required = bool(file_part) and file_part.rsplit('/', 1)[-1] in ('', '.', '..')
+            if (destination is None or
+                    (destination not in directories and
+                     (directory_required or destination not in tracked))):
                 broken.append(target)
             elif anchor and destination.endswith('.md') and (
                     destination not in tracked or anchor not in anchors_of(destination)):
@@ -390,6 +408,36 @@ class DocumentationLinkTests(unittest.TestCase):
         tracked = {'docs/exemplo.md', 'docs/Guia Rápido.md', 'docs/Guia(a(b)).md',
                    'docs/Guia(A).md'}
         self.assertEqual(self.check(text, tracked), ['Guia que falta.md', 'Guia(a(b)).md#outra'])
+
+    def test_external_authorities_do_not_turn_into_local_paths(self):
+        text = '\n'.join((
+            '[externo](//example.com/docs)',
+            '[externo com porta](//example.com:8443/docs?x=1#secao)',
+            '[externo explícito](https://example.com/docs)',
+            '[sem autoridade](///docs/outro.md)',
+            '[autoridade inválida](//[exemplo/docs)',
+            '[absoluto local](/docs/outro.md)',
+            '[separadores codificados](%2F%2Fexample.com/docs)',
+        ))
+        self.assertEqual(self.check(text), [
+            '///docs/outro.md', '//[exemplo/docs', '/docs/outro.md',
+            '%2F%2Fexample.com/docs',
+        ])
+
+    def test_trailing_directory_marker_requires_a_tracked_directory(self):
+        text = '\n'.join((
+            '[ficheiro](outro.md)',
+            '[pasta](guias/)',
+            '[raiz](../)',
+            '[pasta codificada](guias%2F)',
+            '[ficheiro como pasta](outro.md/)',
+            '[ficheiro com marcador de pasta](outro.md/.)',
+            '[ficheiro com barra codificada](outro.md%2F)',
+        ))
+        tracked = {'docs/exemplo.md', 'docs/outro.md', 'docs/guias/intro.md'}
+        self.assertEqual(self.check(text, tracked), [
+            'outro.md/', 'outro.md/.', 'outro.md%2F',
+        ])
 
     def test_examples_inside_inline_code_are_not_links(self):
         text = (
