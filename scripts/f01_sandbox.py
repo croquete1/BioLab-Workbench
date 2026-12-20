@@ -960,23 +960,29 @@ def _cleanup_windows_vhdx(
     if volume_mounted:
         try:
             actual_label, file_system = _windows_volume_identity(volume_root)
-            volume_matches = (
-                actual_label == expected_volume_label
-                and file_system.upper() == "NTFS"
-                and (
-                    expected_volume_total == 0
-                    or _windows_volume_space(volume_root)[0] == expected_volume_total
+            if (actual_label.casefold() != expected_volume_label.casefold()
+                    or file_system.casefold() != "ntfs"):
+                errors.append(
+                    "letra temporária aponta para volume inesperado "
+                    f"(rótulo={actual_label!r}, sistema={file_system!r})"
                 )
-            )
-            if not volume_matches:
-                errors.append("letra temporária aponta para volume inesperado")
             else:
-                _diskpart(
-                    [f"select volume={drive_letter}", f"remove letter={drive_letter}"],
-                    directory,
+                actual_total = (
+                    expected_volume_total if expected_volume_total == 0
+                    else _windows_volume_space(volume_root)[0]
                 )
-                if _windows_drive_letter_is_mapped(drive_letter):
-                    errors.append("a letra temporária do VHDX persistiu")
+                if actual_total != expected_volume_total:
+                    errors.append(
+                        "letra temporária aponta para volume inesperado "
+                        f"(capacidade={actual_total}, esperada={expected_volume_total})"
+                    )
+                else:
+                    _diskpart(
+                        [f"select volume={drive_letter}", f"remove letter={drive_letter}"],
+                        directory,
+                    )
+                    if _windows_drive_letter_is_mapped(drive_letter):
+                        errors.append("a letra temporária do VHDX persistiu")
         except (OSError, SandboxError, subprocess.TimeoutExpired) as error:
             errors.append(f"não foi possível remover a letra do VHDX: {error}")
     if vhd_attached:
@@ -1518,7 +1524,8 @@ def run_windows() -> dict[str, object]:
             volume_mounted = True
             phase = "verify-vhdx-identity"
             actual_label, file_system = _windows_volume_identity(volume_root)
-            if actual_label != label or file_system.upper() != "NTFS":
+            if (actual_label.casefold() != label.casefold()
+                    or file_system.casefold() != "ntfs"):
                 raise SandboxError("a letra atribuída não identifica o VHDX NTFS esperado")
             root.mkdir()
             phase = "verify-vhdx-capacity"
@@ -1604,9 +1611,11 @@ def run_windows() -> dict[str, object]:
                 except (OSError, SandboxError) as error:
                     cleanup_errors.append(f"processos do Job Object: {error}")
             try:
-                for label, handle in (("thread", thread), ("processo", process), ("Job Object", job)):
+                for handle_name, handle in (
+                    ("thread", thread), ("processo", process), ("Job Object", job),
+                ):
                     if handle and kernel is not None and not kernel.CloseHandle(handle):
-                        cleanup_errors.append(label)
+                        cleanup_errors.append(handle_name)
             finally:
                 try:
                     _cleanup_windows_vhdx(

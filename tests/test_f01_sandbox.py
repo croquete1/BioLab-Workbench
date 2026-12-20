@@ -312,15 +312,15 @@ class F01SandboxTests(unittest.TestCase):
                 _path, label_buffer, _label_size, _serial, _component_length,
                 _flags, filesystem_buffer, _filesystem_size,
             ):
-                label_buffer.value = volume_label
-                filesystem_buffer.value = "NTFS"
+                label_buffer.value = volume_label.upper()
+                filesystem_buffer.value = "ntfs"
                 return 1
 
             kernel.GetVolumeInformationW.side_effect = read_volume_identity
             with patch.object(ctypes, "WinDLL", return_value=kernel, create=True):
                 self.assertEqual(
                     f01_sandbox._windows_volume_identity(volume_root),
-                    (volume_label, "NTFS"),
+                    (volume_label.upper(), "ntfs"),
                 )
             kernel.GetVolumeInformationW.assert_called_once()
 
@@ -338,7 +338,7 @@ class F01SandboxTests(unittest.TestCase):
                      return_value=(f01_sandbox.WINDOWS_VHD_LIMIT_BYTES, 900_000_000),
                  ), patch.object(
                      f01_sandbox, "_windows_volume_identity",
-                     return_value=(volume_label, "NTFS"),
+                     return_value=(volume_label.upper(), "ntfs"),
                  ), patch.object(
                      f01_sandbox, "_windows_drive_letter_is_mapped", return_value=False,
                  ):
@@ -369,7 +369,7 @@ class F01SandboxTests(unittest.TestCase):
                      return_value=(f01_sandbox.WINDOWS_VHD_LIMIT_BYTES + 1, 0),
                  ), patch.object(
                      f01_sandbox, "_windows_volume_identity",
-                     return_value=(volume_label, "NTFS"),
+                     return_value=(volume_label.upper(), "ntfs"),
                  ):
                 with self.assertRaisesRegex(f01_sandbox.SandboxError, "volume inesperado"):
                     f01_sandbox._cleanup_windows_vhdx(
@@ -544,6 +544,9 @@ class F01SandboxTests(unittest.TestCase):
             run_windows_source.index("_windows_volume_identity(volume_root)"),
             run_windows_source.index("root.mkdir()"),
         )
+        self.assertIn("actual_label.casefold()", run_windows_source)
+        self.assertIn("for handle_name, handle in", run_windows_source)
+        self.assertNotIn("for label, handle in", run_windows_source)
         self.assertLess(
             run_windows_source.index("volume_mounted = True"),
             run_windows_source.index("_prepare_windows_appcontainer_access"),
