@@ -37,7 +37,7 @@ As quatro provas de comparação de diagnósticos (#430) passaram nas seis confi
 As duas provas de integração v8 (#432) passaram nas seis configurações de 50130628099.
 As três provas de reconciliação e HTML (#434) passaram nas seis configurações de 50133660889.
 Na otimização da PR #447, a integração real exercita v1; a matriz v2, leitura e comparação permanecem na prova de evidências, sem repetir cargas.
-Total: 781 IDs.
+Total: 797 IDs (duas regressões de links e catorze regressões sintéticas F01.2).
 Integração preservada nos dois SO, conforme #298 (49786865915).
 A prova de compilação própria #368 (49914932091) passou nos quatro
 percursos metadata, totalizando 16 identidades obrigatórias nessa suite.
@@ -327,6 +327,8 @@ REQUIRED_TESTS = {
         'test_docs_links.DocumentationLinkTests.test_destination_must_be_tracked_and_inside_root',
         'test_docs_links.DocumentationLinkTests.test_detects_missing_files_and_anchors_but_ignores_external_and_code',
         'test_docs_links.DocumentationLinkTests.test_fences_close_only_with_same_marker_and_length',
+        'test_docs_links.DocumentationLinkTests.test_examples_inside_inline_code_are_not_links',
+        'test_docs_links.DocumentationLinkTests.test_percent_encoded_fragments_use_utf8_and_preserve_plus',
         'test_docs_links.DocumentationLinkTests.test_root_directory_links_are_valid_but_escapes_are_not',
         'test_docs_links.DocumentationLinkTests.test_slug_matches_known_heading_forms',
         'test_docs_links.DocumentationLinkTests.test_tracked_markdown_links_resolve',
@@ -335,6 +337,20 @@ REQUIRED_TESTS = {
         'test_evidence_compare_once.EvidenceCompareOnceTests.test_equivalence_counts_and_no_mutation',
         'test_evidence_compare_once.EvidenceCompareOnceTests.test_prepare_before_second_read_and_no_raw_graphics_retained',
         'test_evidence_compare_once.EvidenceCompareOnceTests.test_previous_validated_before_second_read',
+        'test_f01_sandbox.F01SandboxTests.test_linux_command_is_pinned_and_has_all_required_limits',
+        'test_f01_sandbox.F01SandboxTests.test_linux_container_is_removed_even_when_start_fails',
+        'test_f01_sandbox.F01SandboxTests.test_linux_inspect_rejects_writable_or_executable_tmpfs',
+        'test_f01_sandbox.F01SandboxTests.test_linux_inspect_requires_every_enforced_boundary',
+        'test_f01_sandbox.F01SandboxTests.test_linux_metrics_require_bounded_memory_and_exercised_disk_limit',
+        'test_f01_sandbox.F01SandboxTests.test_linux_process_test_waits_for_probe_readiness',
+        'test_f01_sandbox.F01SandboxTests.test_windows_probe_refuses_local_or_non_github_execution',
+        'test_f01_sandbox.F01SandboxTests.test_windows_probe_code_and_metrics_require_confirmed_limits',
+        'test_f01_sandbox.F01SandboxTests.test_windows_admin_commands_use_absolute_system_executables',
+        'test_f01_sandbox.F01SandboxTests.test_windows_appcontainer_access_uses_bounded_admin_scope',
+        'test_f01_sandbox.F01SandboxTests.test_vhdx_cleanup_removes_drive_letter_before_detach',
+        'test_f01_sandbox.F01SandboxTests.test_vhdx_cleanup_retries_only_transient_windows_locks',
+        'test_f01_sandbox.F01SandboxTests.test_windows_job_is_empty_before_cleanup_continues',
+        'test_f01_sandbox.F01SandboxTests.test_windows_vhdx_dismount_checks_attachment_before_and_after',
         'test_exchange_log_pack.ExchangeLogPackTests.test_cli_demo_and_conflicting_modes',
         'test_exchange_log_pack.ExchangeLogPackTests.test_cli_files_and_late_errors_without_partial_output',
         'test_exchange_log_pack.ExchangeLogPackTests.test_demo_is_deterministic_and_does_not_read_files',
