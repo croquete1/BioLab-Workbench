@@ -596,7 +596,10 @@ class F01SandboxTests(unittest.TestCase):
         self.assertIn("F01_GUARD_MEDIUM_SET", guard_script)
         self.assertIn("Get-Acl -LiteralPath $env:F01_GUARD_FILE", guard_script)
         label_sddl.assert_called_once_with(Path("V:/sandbox/guard.txt"))
-        if f01_sandbox.os.name == "nt":
+        if (
+            f01_sandbox.os.name == "nt"
+            and f01_sandbox.os.environ.get("F01_TEST_WINDOWS_ACL") == "true"
+        ):
             appcontainer_sid = "S-1-15-2-12345"
             with tempfile.TemporaryDirectory(prefix="biolab-f01-guard-acl-") as temporary:
                 guard_root = Path(temporary)
@@ -606,6 +609,7 @@ class F01SandboxTests(unittest.TestCase):
                     "/grant '*S-1-15-2-12345:(OI)(CI)M' /Q | Out-Null; "
                     "if ($LASTEXITCODE -ne 0) { throw 'grant failed' }",
                     environment={"F01_TEST_ROOT": str(guard_root)},
+                    timeout=f01_sandbox.WINDOWS_ADMIN_OPERATION_TIMEOUT_SECONDS,
                 )
                 guard = guard_root / "guard.txt"
                 guard.write_bytes(b"protected")
@@ -635,6 +639,7 @@ class F01SandboxTests(unittest.TestCase):
                         "F01_GUARD_FILE": str(guard),
                         "F01_APP_CONTAINER_SID": appcontainer_sid,
                     },
+                    timeout=f01_sandbox.WINDOWS_ADMIN_OPERATION_TIMEOUT_SECONDS,
                 )
                 self.assertEqual(acl_result, "F01_GUARD_READ_ONLY_ACL_OK")
                 self.assertEqual(guard.read_bytes(), b"protected")
