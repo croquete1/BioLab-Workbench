@@ -199,6 +199,38 @@ class RoadmapTests(unittest.TestCase):
                 text = text.replace('F01.1 Critério', 'F01.1 ' + visible)
                 self.assertEqual(validate(text), (0, 47))
 
+    def test_link_titles_are_not_visible_text(self):
+        reference = ('Evidência: https://github.com/croquete1/BioLab-Workbench/commit/'
+                     + 'a' * 40)
+        for link in ('[&nbsp;](#f01 "ver (")', '[&nbsp;](#f01 "ver )")',
+                     "[&nbsp;](#f01 'ver )')",
+                     r'[&nbsp;](#f01 "ver \" )")',
+                     r'[&nbsp;](guia(a(b)).md (ver \)))',
+                     r'[&nbsp;](guia\(a\).md "ver )")',
+                     '![&nbsp;](img.png "ver )")',
+                     '[![&nbsp;](img.png "ver )")](#f01 "ver (")'):
+            for original, prefix, suffix, message in (
+                ('F01 — Fase', 'F01 — ', '', 'título'),
+                ('[ ] F01.1 Critério', '[ ] F01.1 ', '', 'descrição'),
+                ('[ ] F01.1 Critério', '[x] F01.1 ', ' ' + reference, 'referência'),
+            ):
+                with self.subTest(link=link, field=message):
+                    seen = []
+                    with self.assertRaisesRegex(ValueError, message):
+                        validate(self.text.replace(original, prefix + link + suffix),
+                                 seen.append)
+                    self.assertEqual(seen, [])
+
+    def test_links_keep_visible_labels_and_malformed_markup_literal(self):
+        for visible in ('[Guia](#f01 "ver )")', "[Guia](#f01 'ver (')",
+                        r'[Guia](guia\(a\).md "ver (")',
+                        '[&nbsp;](#f01 "sem fecho)', '[&nbsp;](#f01 "ok"extra)',
+                        '[&nbsp;](url com espaços)', '[&nbsp;](#f01 "ver )") Guia'):
+            with self.subTest(visible=visible):
+                text = self.text.replace('F01 — Fase', 'F01 — ' + visible + ' ###')
+                text = text.replace('F01.1 Critério', 'F01.1 ' + visible)
+                self.assertEqual(validate(text), (0, 47))
+
     def test_duplicate_rejected(self):
         with self.assertRaises(ValueError):
             validate(self.text.replace('F00.2 Critério', 'F00.1 Critério'))
