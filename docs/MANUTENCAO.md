@@ -6,8 +6,8 @@ Proposta parcial para F12.3 do [roadmap](ROADMAP.md). Aplica-se a documentação
 
 | Quando | Responsável | Verificação e registo |
 |---|---|---|
-| Após cada merge | Mantenedor da alteração | Confirmar CI do SHA na main. Distinguir falha, cancelamento e resultado não executado. Abrir ou atualizar uma única issue se existir uma regressão material. |
-| Semanalmente | Mantenedor designado pelo proprietário | Rever as falhas abertas, avisos das ferramentas de software já em uso e pendências de revisão. Registar data e decisão na issue existente, sem repetir relatórios sem alterações. |
+| Após cada merge | Mantenedor da alteração | Confirmar os oito jobs no CI de push do SHA exato na main. Distinguir pendente, falha, cancelamento e resultado não executado. Abrir ou atualizar uma única issue se existir uma regressão material. |
+| Semanalmente | Mantenedor designado pelo proprietário | Rever as falhas abertas, avisos das ferramentas de software já em uso e pendências de revisão. Registar data, responsável e decisão numa única issue permanente de manutenção, mesmo quando não existam regressões abertas: basta «sem alterações». Reutilizar o registo nas revisões seguintes e ligar as issues afetadas, se existirem. |
 | Mensalmente, ou antes de uma nova despesa | Proprietário | Rever utilização e custos, cobertura dos responsáveis e exceções em aberto. Qualquer serviço pago ou aumento de orçamento requer autorização prévia. |
 
 Sem responsável identificado, registar a revisão como pendente, nunca como realizada. Uma proposta de atualização do software próprio indica versão, impacto, regressão a cobrir e forma de reversão. Esta proposta não aprova alterações a upstreams nem define uma cadência de revisão científica; esses pontos precisam de decisão separada do proprietário e de revisão qualificada.
@@ -16,7 +16,7 @@ Sem responsável identificado, registar a revisão como pendente, nunca como rea
 
 | Sinal | Decisão imediata | Evidência mínima para retomar |
 |---|---|---|
-| CI pós-merge falha em verificação necessária | Suspender novas integrações dependentes. Registar o SHA, execução e verificação afetada. | Causa identificada, correção ou reversão revista e CI aprovado no SHA corrigido da main. |
+| CI pós-merge pendente, falhado, incompleto ou cancelado | Não avançar com integrações dependentes enquanto a execução não for conclusiva. Registar o SHA, a execução e o job afetado. Se necessário, preparar uma correção ou reversão pelo processo de revisão normal. | Confirmar 8/8 jobs aprovados na mesma tentativa do push, no SHA exato da main. Jobs ausentes, ignorados, cancelados ou de outro SHA não contam. Se houve falha, demonstrar também a causa e a respetiva correção ou reversão revista. |
 | Indício credível de exposição de dados ou de perda de integridade | Suspender a operação afetada e usar o canal indicado em SECURITY.md. Não colocar conteúdo sensível em issues ou logs públicos. | Âmbito apurado, contenção confirmada, verificação de recuperação e autorização do proprietário. |
 | Custo ou acesso excede o autorizado | Não iniciar a operação ou suspender a parte afetada. | Limite reposto ou autorização explícita registada; confirmar que a causa não subsiste. |
 
@@ -24,6 +24,6 @@ Quem deteta o problema pode parar a sua própria operação e sinalizar o bloque
 
 ## Registo mínimo
 
-Data UTC, responsável, âmbito, SHA, ligação à evidência, estado, efeito observado, decisão e condição de retoma. Usar PASS, FAIL, NOT_RUN ou BLOCKED_ENVIRONMENT para cada verificação. Registar apenas o necessário; não incluir segredos, dados pessoais ou conteúdo de perfis locais.
+Data UTC, responsável, âmbito, SHA, ligação à evidência, estado, efeito observado, decisão e condição de retoma. Usar PASS, FAIL, NOT_RUN ou BLOCKED_ENVIRONMENT para cada verificação concluída. Anotar explicitamente os estados pendente e cancelado, sem os converter em PASS. Registar apenas o necessário; não incluir segredos, dados pessoais ou conteúdo de perfis locais.
 
 F12.3 continua aberto: este documento não demonstra que a cadência foi cumprida, que algum incidente foi resolvido ou que houve revisão científica.
