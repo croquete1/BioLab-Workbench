@@ -489,13 +489,15 @@ def _read_windows_probe_stage(path: Path) -> str:
 def _windows_probe_environment(root: Path, guard: Path, parent: Path) -> dict[str, str]:
     system_root = os.environ.get("SYSTEMROOT") or r"C:\Windows"
     python_executable = sys.executable
-    local_app_data = ntpath.normpath(str(root))
+    sandbox_root = ntpath.normpath(str(root))
+    guard_file = ntpath.normpath(str(guard))
+    sandbox_parent = ntpath.normpath(str(parent))
     system_drive, _ = ntpath.splitdrive(system_root)
     if (
         not ntpath.isabs(system_root)
         or not system_drive
         or not ntpath.isabs(python_executable)
-        or not ntpath.isabs(local_app_data)
+        or not all(ntpath.isabs(path) for path in (sandbox_root, guard_file, sandbox_parent))
     ):
         raise SandboxError("ambiente Windows da prova não contém caminhos absolutos")
     python_directory = ntpath.dirname(python_executable)
@@ -508,10 +510,10 @@ def _windows_probe_environment(root: Path, guard: Path, parent: Path) -> dict[st
         "SYSTEMDRIVE": system_drive,
         "SYSTEMROOT": system_root, "WINDIR": system_root,
         "PATH": path,
-        "LOCALAPPDATA": local_app_data,
-        "TEMP": str(root), "TMP": str(root),
-        "F01_SANDBOX_DIR": str(root), "F01_SANDBOX_PARENT_DIR": str(parent),
-        "F01_GUARD_FILE": str(guard),
+        "LOCALAPPDATA": sandbox_root,
+        "TEMP": sandbox_root, "TMP": sandbox_root,
+        "F01_SANDBOX_DIR": sandbox_root, "F01_SANDBOX_PARENT_DIR": sandbox_parent,
+        "F01_GUARD_FILE": guard_file,
     }
 
 
@@ -755,6 +757,7 @@ def _delete_windows_appcontainer_profile(profile_name: str) -> None:
 def _prepare_windows_appcontainer_access(
     root: Path, parent: Path, python_directory: Path, python_executable: Path, sid: str,
 ) -> None:
+    # User ACEs can be inherited or merged; the Package SID's exact ACE caps access.
     script = (
         "$ErrorActionPreference='Stop'; "
         "$currentUserSid = [System.Security.Principal.WindowsIdentity]::GetCurrent().User.Value; "
@@ -772,21 +775,33 @@ def _prepare_windows_appcontainer_access(
         "if ($LASTEXITCODE -ne 0) { throw 'sandbox ACL setup failed' }; "
         "& icacls.exe $env:F01_PYTHON_DIR /grant $pythonGrant $userPythonGrant /T | Out-Null; "
         "if ($LASTEXITCODE -ne 0) { throw 'Python ACL setup failed' }; "
-        "$parentSddl = (Get-Acl -LiteralPath $env:F01_SANDBOX_PARENT_DIR).Sddl; "
-        "$rootSddl = (Get-Acl -LiteralPath $env:F01_SANDBOX_DIR).Sddl; "
-        "$pythonSddl = (Get-Acl -LiteralPath $env:F01_PYTHON_DIR).Sddl; "
+        "$parentAcl = Get-Acl -LiteralPath $env:F01_SANDBOX_PARENT_DIR; "
+        "$rootAcl = Get-Acl -LiteralPath $env:F01_SANDBOX_DIR; "
+        "$pythonAcl = Get-Acl -LiteralPath $env:F01_PYTHON_DIR; "
+        "$parentSddl = $parentAcl.Sddl; $rootSddl = $rootAcl.Sddl; $pythonSddl = $pythonAcl.Sddl; "
         "$parentAce = 'A;;{0};;;{1})' -f $env:F01_SDDL_TRAVERSE_MASK, $env:F01_APP_CONTAINER_SID; "
         "$rootAce = 'A;OICI;{0};;;{1})' -f $env:F01_SDDL_MODIFY_MASK, $env:F01_APP_CONTAINER_SID; "
         "$pythonAce = 'A;OICI;{0};;;{1})' -f $env:F01_SDDL_READ_EXECUTE_MASK, $env:F01_APP_CONTAINER_SID; "
-        "$userParentAce = 'A;;{0};;;{1})' -f $env:F01_SDDL_TRAVERSE_MASK, $currentUserSid; "
-        "$userRootAce = 'A;OICI;{0};;;{1})' -f $env:F01_SDDL_MODIFY_MASK, $currentUserSid; "
-        "$userPythonAce = 'A;OICI;{0};;;{1})' -f $env:F01_SDDL_READ_EXECUTE_MASK, $currentUserSid; "
-        "if (!$parentSddl.Contains($parentAce) -or !$parentSddl.Contains($userParentAce)) "
-        "{ throw 'AppContainer/user parent traversal ACL verification failed' }; "
-        "if (!$rootSddl.Contains($rootAce) -or !$rootSddl.Contains($userRootAce)) "
-        "{ throw 'AppContainer/user VHDX ACL verification failed' }; "
-        "if (!$pythonSddl.Contains($pythonAce) -or !$pythonSddl.Contains($userPythonAce)) "
-        "{ throw 'AppContainer/user Python ACL verification failed' }; "
+        "function Test-UserAccess($acl, $rights, $inheritance) { "
+        "$requiredRights = [int]$rights; $requiredInheritance = [int]$inheritance; "
+        "$rules = $acl.GetAccessRules($true, $true, [System.Security.Principal.SecurityIdentifier]); "
+        "foreach ($rule in $rules) { "
+        "if ($rule.IdentityReference.Value -eq $currentUserSid -and "
+        "$rule.AccessControlType -eq [System.Security.AccessControl.AccessControlType]::Allow -and "
+        "(([int]$rule.FileSystemRights -band $requiredRights) -eq $requiredRights) -and "
+        "(([int]$rule.InheritanceFlags -band $requiredInheritance) -eq $requiredInheritance)) "
+        "{ return $true } }; return $false }; "
+        "$inheritChildren = [System.Security.AccessControl.InheritanceFlags]::ContainerInherit -bor "
+        "[System.Security.AccessControl.InheritanceFlags]::ObjectInherit; "
+        "$traverse = [System.Security.AccessControl.FileSystemRights]::Traverse; "
+        "$modify = [System.Security.AccessControl.FileSystemRights]::Modify; "
+        "$readExecute = [System.Security.AccessControl.FileSystemRights]::ReadAndExecute; "
+        "if (!$parentSddl.Contains($parentAce)) { throw 'AppContainer parent traversal ACL verification failed' }; "
+        "if (!(Test-UserAccess $parentAcl $traverse 0)) { throw 'user parent traversal ACL verification failed' }; "
+        "if (!$rootSddl.Contains($rootAce)) { throw 'AppContainer VHDX ACL verification failed' }; "
+        "if (!(Test-UserAccess $rootAcl $modify $inheritChildren)) { throw 'user VHDX ACL verification failed' }; "
+        "if (!$pythonSddl.Contains($pythonAce)) { throw 'AppContainer Python ACL verification failed' }; "
+        "if (!(Test-UserAccess $pythonAcl $readExecute $inheritChildren)) { throw 'user Python ACL verification failed' }; "
         "Write-Output 'F01_APPCONTAINER_ACL_OK'"
     )
     output = _powershell(

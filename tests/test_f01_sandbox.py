@@ -190,13 +190,12 @@ class F01SandboxTests(unittest.TestCase):
         )
         self.assertNotIn("V:/sandbox", environment["PATH"])
         self.assertEqual(environment["SYSTEMDRIVE"], "C:")
-        self.assertEqual(
-            environment["LOCALAPPDATA"],
-            f01_sandbox.ntpath.normpath(str(Path("V:/sandbox"))),
-        )
+        self.assertEqual(environment["LOCALAPPDATA"], r"V:\sandbox")
         self.assertEqual(environment["TEMP"], environment["LOCALAPPDATA"])
         self.assertEqual(environment["TMP"], environment["LOCALAPPDATA"])
-        self.assertEqual(environment["F01_SANDBOX_PARENT_DIR"], str(Path("C:/runner-temp")))
+        self.assertEqual(environment["F01_SANDBOX_DIR"], environment["LOCALAPPDATA"])
+        self.assertEqual(environment["F01_SANDBOX_PARENT_DIR"], r"C:\runner-temp")
+        self.assertEqual(environment["F01_GUARD_FILE"], r"V:\guard")
         valid = {
             "network_blocked": True,
             "appcontainer_isolated": True,
@@ -397,17 +396,31 @@ class F01SandboxTests(unittest.TestCase):
         self.assertIn("$parentAce = 'A;;{0};;;{1})'", acl_script)
         self.assertIn("$rootAce = 'A;OICI;{0};;;{1})'", acl_script)
         self.assertIn("$pythonAce = 'A;OICI;{0};;;{1})'", acl_script)
-        self.assertIn("$userParentAce = 'A;;{0};;;{1})'", acl_script)
-        self.assertIn("$userRootAce = 'A;OICI;{0};;;{1})'", acl_script)
-        self.assertIn("$userPythonAce = 'A;OICI;{0};;;{1})'", acl_script)
+        self.assertIn("function Test-UserAccess($acl, $rights, $inheritance)", acl_script)
+        self.assertIn("$rule.IdentityReference.Value -eq $currentUserSid", acl_script)
+        self.assertIn(
+            "$rule.AccessControlType -eq [System.Security.AccessControl.AccessControlType]::Allow",
+            acl_script,
+        )
+        self.assertIn(
+            "$inheritChildren = [System.Security.AccessControl.InheritanceFlags]::ContainerInherit -bor",
+            acl_script,
+        )
+        self.assertIn("[System.Security.AccessControl.FileSystemRights]::Traverse", acl_script)
+        self.assertIn("[System.Security.AccessControl.FileSystemRights]::Modify", acl_script)
+        self.assertIn("[System.Security.AccessControl.FileSystemRights]::ReadAndExecute", acl_script)
         self.assertIn("F01_SDDL_TRAVERSE_MASK", acl_script)
-        self.assertIn("AppContainer/user VHDX ACL verification failed", acl_script)
-        self.assertIn("AppContainer/user Python ACL verification failed", acl_script)
+        self.assertIn("AppContainer parent traversal ACL verification failed", acl_script)
+        self.assertIn("user parent traversal ACL verification failed", acl_script)
+        self.assertIn("AppContainer VHDX ACL verification failed", acl_script)
+        self.assertIn("user VHDX ACL verification failed", acl_script)
+        self.assertIn("AppContainer Python ACL verification failed", acl_script)
+        self.assertIn("user Python ACL verification failed", acl_script)
         self.assertIn("/grant $rootGrant $userRootGrant /T", acl_script)
         self.assertIn("/grant $pythonGrant $userPythonGrant /T", acl_script)
-        self.assertIn("$env:F01_SANDBOX_PARENT_DIR).Sddl", acl_script)
-        self.assertIn("$env:F01_SANDBOX_DIR).Sddl", acl_script)
-        self.assertIn("$env:F01_PYTHON_DIR).Sddl", acl_script)
+        self.assertIn("$parentAcl = Get-Acl -LiteralPath $env:F01_SANDBOX_PARENT_DIR", acl_script)
+        self.assertIn("$rootAcl = Get-Acl -LiteralPath $env:F01_SANDBOX_DIR", acl_script)
+        self.assertIn("$pythonAcl = Get-Acl -LiteralPath $env:F01_PYTHON_DIR", acl_script)
         self.assertIn("/setintegritylevel medium", guard_script)
         self.assertIn("F01_GUARD_MEDIUM_SET", guard_script)
         self.assertNotIn("Get-Acl", guard_script)

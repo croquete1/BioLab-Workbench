@@ -37,7 +37,7 @@ As quatro provas de comparação de diagnósticos (#430) passaram nas seis confi
 As duas provas de integração v8 (#432) passaram nas seis configurações de 50130628099.
 As três provas de reconciliação e HTML (#434) passaram nas seis configurações de 50133660889.
 Na otimização da PR #447, a integração real exercita v1; a matriz v2, leitura e comparação permanecem na prova de evidências, sem repetir cargas.
-Total: 795 IDs (duas regressões de links e doze regressões sintéticas F01.2).
+Total: 796 IDs (duas regressões de links e treze regressões sintéticas F01.2).
 Integração preservada nos dois SO, conforme #298 (49786865915).
 A prova de compilação própria #368 (49914932091) passou nos quatro
 percursos metadata, totalizando 16 identidades obrigatórias nessa suite.
@@ -344,6 +344,7 @@ REQUIRED_TESTS = {
         'test_f01_sandbox.F01SandboxTests.test_linux_metrics_require_bounded_memory_and_exercised_disk_limit',
         'test_f01_sandbox.F01SandboxTests.test_windows_probe_refuses_local_or_non_github_execution',
         'test_f01_sandbox.F01SandboxTests.test_windows_probe_code_and_metrics_require_confirmed_limits',
+        'test_f01_sandbox.F01SandboxTests.test_powershell_uses_its_system_module_path_and_absolute_executable',
         'test_f01_sandbox.F01SandboxTests.test_windows_appcontainer_access_uses_bounded_admin_scope',
         'test_f01_sandbox.F01SandboxTests.test_vhdx_cleanup_removes_mount_before_detach',
         'test_f01_sandbox.F01SandboxTests.test_vhdx_cleanup_retries_only_transient_windows_locks',
