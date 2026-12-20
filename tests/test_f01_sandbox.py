@@ -166,6 +166,8 @@ class F01SandboxTests(unittest.TestCase):
             | f01_sandbox.CREATE_EXTENDED_STARTUPINFO_PRESENT,
         )
         self.assertNotIn("CREATE_NO_WINDOW", source)
+        self.assertNotIn("subprocess.DEVNULL", source)
+        self.assertIn("stdin=None", source)
         self.assertIn("F01_NET=BLOCKED", source)
         self.assertIn("outside_sentinel.read_text", source)
         self.assertIn("GetTokenInformation", source)

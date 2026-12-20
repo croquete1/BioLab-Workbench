@@ -156,7 +156,7 @@ powershell_probe = (
 try:
     alternate_result = subprocess.run(
         [str(powershell), "-NoLogo", "-NoProfile", "-NonInteractive", "-Command", powershell_probe],
-        stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+        stdin=None, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
         close_fds=True, encoding="ascii", errors="replace", timeout=4,
     )
     alternate_network_blocked = (
@@ -222,7 +222,7 @@ memory_probe = subprocess.run(
         "else:\n"
         "    raise SystemExit(42)\n",
     ],
-    stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+    stdin=None, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
     close_fds=True,
     encoding="ascii", errors="replace", timeout=10,
 )
@@ -239,8 +239,7 @@ try:
         try:
             children.append(subprocess.Popen(
                 [sys.executable, "-I", "-S", "-B", "-c", "import time; time.sleep(30)"],
-                stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
-                stderr=subprocess.DEVNULL, close_fds=True,
+                stdin=None, stdout=None, stderr=None, close_fds=True,
             ))
         except OSError:
             spawn_blocked = True
