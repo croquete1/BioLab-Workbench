@@ -1,5 +1,10 @@
 # Estado e continuidade
 
+## Atualização F01.1 — advisories Mol* no workflow de build (2026-12-20)
+
+- A leitura do workflow `node.yml` no gitHead Mol* 5.14.0 confirma que PRs executam `npm ci`, lint, Jest e build; os cinco GHSAs estão em caminhos `dev` da lock e não são omitidos explicitamente pelo workflow. Isto confirma presença na cadeia de build, mas não prova exploração nem inclusão das dependências vulneráveis no viewer publicado. Fonte: [workflow fixado](https://github.com/molstar/molstar/blob/1c8f9006168ce7a4d0e4fa590a4d413ec13eead7/.github/workflows/node.yml), blob `e23b6adf867623cf7cd11b245b4757caf233fad7`.
+- R2 mantém âmbito viewer prebuilt/offline e promoção bloqueada até resolver findings; sem instalação/importação/execução. F01.1 continua aberta; checklist 3/47 critérios, 1/14 fases.
+
 ## Atualização F01.1 — fixação do build RDKit Windows cp315 (2026-12-20)
 
 - No commit observado do empacotador `555c515cc082c6e48460b0215047f990d90ab449`, `vcpkg.json` não contém `builtin-baseline`, pins/overrides de versão, e o repositório não contém `vcpkg-configuration.json`. O workflow usa `vcpkg install` e label `windows-2022`; as versões dos logs são fotografia do run, não lock reproduzível. A documentação oficial do vcpkg descreve o comportamento sem baseline: <https://learn.microsoft.com/en-us/vcpkg/users/versioning>.
