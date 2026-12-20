@@ -5,7 +5,7 @@ import sys
 MAX_HEADER_BYTES = 1_024
 MAX_PAYLOAD_BYTES = 65_536
 MAX_FRAME_BYTES = MAX_HEADER_BYTES + MAX_PAYLOAD_BYTES
-MODES = {"echo", "truncated", "wrong-version", "exit-nonzero"}
+MODES = {"echo", "truncated", "wrong-version", "exit-nonzero", "overflow"}
 
 
 def fail() -> None:
@@ -93,6 +93,10 @@ def main() -> None:
     sys.stdout.buffer.flush()
     if mode == "exit-nonzero":
         raise SystemExit(23)
+    if mode == "overflow":
+        while True:
+            sys.stdout.buffer.write(b"!" * 8_192)
+            sys.stdout.buffer.flush()
 
 
 if __name__ == "__main__":

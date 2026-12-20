@@ -1,5 +1,7 @@
 use biolab_core::adapter::{parse_descriptor, AdapterDescriptor, Version};
-use biolab_core::exchange::{ExchangeError, Request, Response, Status, MAX_PAYLOAD_BYTES};
+use biolab_core::exchange::{
+    ExchangeError, Request, Response, Status, MAX_FRAME_BYTES, MAX_PAYLOAD_BYTES,
+};
 use biolab_core::exchange_io::{read_response, write_request, TransportError};
 use std::io::{self, Cursor, Read, Write};
 use std::process::{Child, ChildStdin, Command, ExitStatus, Stdio};
@@ -43,6 +45,7 @@ impl Drop for ChildGuard {
 struct Invocation {
     stdout: Vec<u8>,
     status: ExitStatus,
+    stdout_over_limit: bool,
 }
 
 fn start_fixture(mode: &str) -> ChildGuard {
@@ -72,13 +75,46 @@ fn start_fixture(mode: &str) -> ChildGuard {
 
 fn finish_fixture(mut guard: ChildGuard) -> Invocation {
     let child = guard.0.as_mut().expect("fixture child exists");
-    let mut stdout = child.stdout.take().expect("fixture stdout is piped");
-    let reader = thread::spawn(move || {
+    let stdout = child.stdout.take().expect("fixture stdout is piped");
+    let mut reader = Some(thread::spawn(move || {
         let mut bytes = Vec::new();
-        stdout.read_to_end(&mut bytes).map(|_| bytes)
-    });
+        stdout
+            .take((MAX_FRAME_BYTES + 1) as u64)
+            .read_to_end(&mut bytes)
+            .map(|_| bytes)
+    }));
+    let mut captured_stdout = None;
     let deadline = Instant::now() + FIXTURE_TIMEOUT;
     let status = loop {
+        if reader.as_ref().is_some_and(thread::JoinHandle::is_finished) {
+            let bytes = reader
+                .take()
+                .expect("fixture stdout reader exists")
+                .join()
+                .expect("fixture stdout reader did not panic")
+                .expect("fixture stdout is readable");
+            if bytes.len() > MAX_FRAME_BYTES {
+                let status = match child.try_wait() {
+                    Ok(Some(status)) => status,
+                    Ok(None) => {
+                        let _ = child.kill();
+                        child.wait().expect("overflowing fixture process exits")
+                    }
+                    Err(error) => {
+                        let _ = child.kill();
+                        let _ = child.wait();
+                        panic!("could not observe overflowing fixture process: {error}");
+                    }
+                };
+                guard.0.take();
+                return Invocation {
+                    stdout: bytes,
+                    status,
+                    stdout_over_limit: true,
+                };
+            }
+            captured_stdout = Some(bytes);
+        }
         match child.try_wait() {
             Ok(Some(status)) => break status,
             Ok(None) if Instant::now() < deadline => {
@@ -87,23 +123,40 @@ fn finish_fixture(mut guard: ChildGuard) -> Invocation {
             Ok(None) => {
                 let _ = child.kill();
                 let _ = child.wait();
-                let _ = reader.join();
+                if let Some(reader) = reader.take() {
+                    let _ = reader.join();
+                }
                 panic!("synthetic adapter fixture exceeded its test watchdog");
             }
             Err(error) => {
                 let _ = child.kill();
                 let _ = child.wait();
-                let _ = reader.join();
+                if let Some(reader) = reader.take() {
+                    let _ = reader.join();
+                }
                 panic!("could not observe synthetic adapter fixture: {error}");
             }
         }
     };
-    let stdout = reader
-        .join()
-        .expect("fixture stdout reader did not panic")
-        .expect("fixture stdout is readable");
+    let stdout = match captured_stdout {
+        Some(bytes) => bytes,
+        None => reader
+            .take()
+            .expect("fixture stdout reader exists")
+            .join()
+            .expect("fixture stdout reader did not panic")
+            .expect("fixture stdout is readable"),
+    };
+    assert!(
+        stdout.len() <= MAX_FRAME_BYTES,
+        "fixture stdout exceeds frame limit"
+    );
     guard.0.take();
-    Invocation { stdout, status }
+    Invocation {
+        stdout,
+        status,
+        stdout_over_limit: false,
+    }
 }
 
 fn run_fixture(mode: &str, sent: &Request) -> (Result<Response, TransportError>, Invocation) {
@@ -118,6 +171,7 @@ fn run_fixture(mode: &str, sent: &Request) -> (Result<Response, TransportError>,
     drop(stdin);
 
     let invocation = finish_fixture(child);
+    assert!(!invocation.stdout_over_limit);
     let mut stdout = Cursor::new(invocation.stdout.as_slice());
     let response = read_response("1", &descriptor, sent, &mut stdout);
     (response, invocation)
@@ -173,6 +227,7 @@ fn assert_rejected_before_process_io(
     drop(writer);
 
     let invocation = finish_fixture(child);
+    assert!(!invocation.stdout_over_limit);
     assert_eq!(invocation.status.code(), Some(2));
     assert!(invocation.stdout.is_empty());
 }
@@ -248,4 +303,23 @@ fn nonzero_exit_is_reported_with_a_valid_response() {
         })
     );
     assert_eq!(process.status.code(), Some(23));
+}
+
+#[test]
+fn overflowing_fixture_stdout_is_capped_and_stopped() {
+    let sent = request(b"overflow".to_vec());
+    let descriptor = descriptor();
+    let mut child = start_fixture("overflow");
+    let mut stdin = child
+        .0
+        .as_mut()
+        .and_then(|process| process.stdin.take())
+        .expect("fixture stdin is piped");
+    write_request("1", &descriptor, &sent, &mut stdin).expect("valid request is written");
+    drop(stdin);
+
+    let invocation = finish_fixture(child);
+    assert!(invocation.stdout_over_limit);
+    assert_eq!(invocation.stdout.len(), MAX_FRAME_BYTES + 1);
+    assert!(!invocation.status.success());
 }
