@@ -4,6 +4,7 @@ Logs 153376163285 e 153376163330: três toolchains por SO.
 Delta #218: logs 153327033727 e 153327034334, sem sucessos de filhos.
 Delta #396: seis testes exchange_io, logs 153942846954 e 153942846814, três toolchains por SO.
 Delta #406: três provas streaming, logs 154207558122/154207558740, três toolchains por SO.
+F01.3: provas sintéticas de transporte entre processos; CI do candidato pendente.
 A prova conjunta exige CI no SHA reconciliado.
 Alterações deliberadas da referência exigem revisão explícita.
 """
@@ -239,6 +240,13 @@ COMMON = {
         'replaced_directory_is_neither_used_collected_nor_deleted',
         'single_link_files_are_collected_at_quota_boundaries',
         'substitute_with_a_copied_marker_is_not_the_same_directory',
+    )),
+    'tests/exchange_process.rs': frozenset((
+        'external_fixture_round_trips_empty_and_binary_payloads',
+        'maximum_payload_round_trips_across_process_boundary',
+        'unsupported_version_and_oversized_payload_are_rejected_before_process_io',
+        'truncated_and_wrong_version_responses_fail_after_child_eof',
+        'nonzero_exit_is_reported_with_a_valid_response',
     )),
 }
 

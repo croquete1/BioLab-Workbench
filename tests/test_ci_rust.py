@@ -37,7 +37,7 @@ class RustCITests(unittest.TestCase):
         for platform in ('linux', 'win32'):
             for grow in (False, True):
                 totals = ci.verify_output(fixture(platform, grow=grow), platform)
-                self.assertEqual(len(totals), 13)
+                self.assertEqual(len(totals), 14)
                 self.assertEqual(sum(value[1] for value in totals.values()), 8)
                 self.assertEqual(totals['src/lib.rs'][0], 77 + int(grow))
                 self.assertEqual(totals['tests/queue.rs'][0], 40 if platform == 'linux' else 38)
@@ -110,7 +110,7 @@ class RustCITests(unittest.TestCase):
             run.assert_not_called()
 
     def test_success_identity_baselines_and_platform_differences(self):
-        for platform, expected in (('linux', 212), ('win32', 208)):
+        for platform, expected in (('linux', 217), ('win32', 213)):
             required = ci.required_successes(platform)
             self.assertEqual(set(required), set(ci.MIN_PASSED))
             self.assertEqual(sum(map(len, required.values())), expected)
@@ -307,7 +307,7 @@ class RustCITests(unittest.TestCase):
         line_limit = max(map(len, report.splitlines(keepends=True)))
         with (patch.object(ci, 'MAX_LOG_CHARS', len(report)),
               patch.object(ci, 'MAX_LINE_CHARS', line_limit)):
-            self.assertEqual(len(ci.verify_output(report, 'linux')), 13)
+            self.assertEqual(len(ci.verify_output(report, 'linux')), 14)
             with self.assertRaises(ci.LogLimitError):
                 ci.verify_output(report + 'x', 'linux')
             with patch.object(ci, 'MAX_LINE_CHARS', line_limit - 1):

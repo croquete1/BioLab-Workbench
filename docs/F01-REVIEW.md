@@ -20,6 +20,8 @@ Fontes: inventário e fotografias por SHA em [UPSTREAMS.md](UPSTREAMS.md), [ADR-
 - A reutilização seletiva de componentes DrugClaw fica possível mais tarde, componente a componente, com necessidade e direitos comprovados.
 - **Condição que continua aberta:** o critério F01.3 exige também "provar contrato de integração". A decisão de arquitetura pode ser registada já, mas o critério só fecha com uma prova do contrato de adaptador (processo externo, versão rejeitada, limites, falha de transporte), com fixtures sem significado biológico. Recomendo isso como próximo trabalho de software.
 
+**Prova candidata em revisão:** a reserva F01.3 acrescenta cinco testes de contrato entre o núcleo Rust e um processo Python descartável, cobrindo ida e volta, payload máximo, rejeição antes de I/O, respostas truncadas/versão incorreta e saída não zero. A execução local foi feita em Windows; o CI Linux/Windows do SHA final ainda é necessário. A prova continua sintética e não demonstra isolamento, autorização ou compatibilidade científica.
+
 ## F01.1 — priorização por candidato
 
 Adiar significa ordem de avaliação, não eliminação: F05.2 (RDKit/DeepMol) e F07.1 (OpenMM/GROMACS/Vina) mantêm a aceitação do roadmap. "Prioridade documental" significa completar primeiro a verificação de direitos, versão e composição efetiva da distribuição concreta; não autoriza instalação, importação nem execução.
