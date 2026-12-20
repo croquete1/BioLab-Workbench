@@ -60,6 +60,11 @@ class F01SandboxTests(unittest.TestCase):
         self.assertIn("network_routes=$ipv6_non_loopback_routes", f01_sandbox.LINUX_PROBE)
         self.assertNotIn('test "$ipv6_default_routes" -eq 0', f01_sandbox.LINUX_PROBE)
         self.assertIn("F01_LINUX_STAGE=network", f01_sandbox.LINUX_PROBE)
+        self.assertIn(f01_sandbox.LINUX_PROCESS_TEST_READY_MARKER, f01_sandbox.LINUX_PROBE)
+        self.assertLess(
+            f01_sandbox.LINUX_PROBE.index("sleep 15 &"),
+            f01_sandbox.LINUX_PROBE.index(f01_sandbox.LINUX_PROCESS_TEST_READY_MARKER),
+        )
         self.assertIn("stat -c '%a:%u:%g' /var/tmp", f01_sandbox.LINUX_PROBE)
         self.assertIn("/dev/shm", f01_sandbox.LINUX_PROBE)
         self.assertIn("size=4k", f01_sandbox.LINUX_PROBE)
@@ -73,6 +78,28 @@ class F01SandboxTests(unittest.TestCase):
         self.assertNotIn("pip", " ".join(command).lower())
         with self.assertRaises(ValueError):
             f01_sandbox.linux_create_command("biolab-f01-" + "../" + "a" * 29)
+
+    def test_linux_process_test_waits_for_probe_readiness(self):
+        commands = []
+
+        def fake_run(command, **_kwargs):
+            commands.append(command)
+            output = (
+                "F01_LINUX_STAGE=resources\n"
+                if len(commands) == 1
+                else f"{f01_sandbox.LINUX_PROCESS_TEST_READY_MARKER}\n"
+            )
+            return subprocess.CompletedProcess(command, 0, output, "")
+
+        with patch.object(f01_sandbox, "_run", side_effect=fake_run), \
+             patch.object(
+                 f01_sandbox, "_docker_json", return_value={"State": {"Status": "running"}},
+             ), patch.object(f01_sandbox.time, "sleep") as sleep:
+            f01_sandbox._wait_for_linux_process_test_ready("a" * 64)
+
+        self.assertEqual(len(commands), 2)
+        self.assertEqual(commands[0], ["docker", "logs", "a" * 64])
+        sleep.assert_called_once_with(0.1)
 
     def test_linux_inspect_requires_every_enforced_boundary(self):
         f01_sandbox.validate_linux_inspect(_valid_inspect())

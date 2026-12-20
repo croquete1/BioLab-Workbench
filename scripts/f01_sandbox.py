@@ -26,6 +26,8 @@ SHM_LIMIT_BYTES = 4096
 WINDOWS_VHD_LIMIT_BYTES = 128 * 1024 * 1024
 PROCESS_LIMIT = 32
 WALL_TIMEOUT_SECONDS = 20
+LINUX_PROCESS_TEST_READY_MARKER = "F01_LINUX_PROCESS_TEST_READY=1"
+LINUX_PROCESS_TEST_CHILD_SECONDS = 8
 WINDOWS_VHDX_UNLOCK_RETRIES = 20
 WINDOWS_VHDX_UNLOCK_RETRY_SECONDS = 0.25
 WINDOWS_ADMIN_OPERATION_TIMEOUT_SECONDS = 60
@@ -126,7 +128,11 @@ test "$memory_oom_kills_after" -gt "$memory_oom_kills_before"
     attempts=$((attempts + 1))
   done
 ) &
-sleep 15
+# Keep PID 1 alive before the host starts filling the cgroup's remaining slots.
+sleep 15 &
+keep_alive_pid=$!
+echo F01_LINUX_PROCESS_TEST_READY=1
+wait "$keep_alive_pid"
 wait
 memory_peak=$(cat /sys/fs/cgroup/memory.peak)
 cpu_usec=$(awk '$1 == "usage_usec" {print $2}' /sys/fs/cgroup/cpu.stat)
@@ -800,6 +806,33 @@ def _docker_process_count(container_id: str) -> int:
     )
 
 
+def _wait_for_linux_process_test_ready(container_id: str) -> None:
+    deadline = time.monotonic() + WALL_TIMEOUT_SECONDS
+    while True:
+        logs = _require_success(
+            _run(["docker", "logs", container_id], timeout=5),
+            "docker logs de prontidão do probe Linux",
+        )
+        if LINUX_PROCESS_TEST_READY_MARKER in logs.splitlines():
+            return
+
+        state = _docker_json(container_id).get("State", {})
+        status = state.get("Status") if isinstance(state, dict) else None
+        if status != "running":
+            raise SandboxError(
+                "probe Linux terminou antes da prova do limite de processos; "
+                f"estado={status or 'inválido'}; logs={logs[-2000:]!r}"
+            )
+
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            raise SandboxError(
+                "probe Linux não ficou pronto para o limite de processos; "
+                f"estado={status}; logs={logs[-2000:]!r}"
+            )
+        time.sleep(min(0.1, remaining))
+
+
 def _validate_windows_metrics(value: object) -> dict[str, object]:
     required = {
         "network_blocked", "appcontainer_isolated", "guard_write_blocked",
@@ -926,11 +959,15 @@ def run_linux() -> dict[str, object]:
             raise SandboxError("Docker devolveu um identificador inválido")
         validate_linux_inspect(_docker_json(container_id))
         _require_success(_run(["docker", "start", container_id]), "docker start")
+        _wait_for_linux_process_test_ready(container_id)
 
         successful_execs = 0
         process_cap_enforced = False
         for _ in range(PROCESS_LIMIT + 8):
-            result = _run(["docker", "exec", "--detach", container_id, "/bin/sleep", "30"])
+            result = _run([
+                "docker", "exec", "--detach", container_id,
+                "/bin/sleep", str(LINUX_PROCESS_TEST_CHILD_SECONDS),
+            ])
             if result.returncode != 0:
                 process_cap_enforced = True
                 break
