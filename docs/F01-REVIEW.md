@@ -56,3 +56,7 @@ Marcar cada linha no PR desta revisão, sem alterar as recomendações no texto:
 Registo: as quatro decisões foram aprovadas pelo proprietário em regime F01 assistido a 2026-12-10, marcadas no [#111](https://github.com/croquete1/BioLab-Workbench/pull/111) (merge `12c4bf35a789c68e9515c8802929785991b009a2`).
 
 Nenhum critério da checklist muda com esta revisão; a contagem mantém-se em 3/47.
+
+## F01.3 — limite de saída do fixture (PR #457)
+
+Na revisão técnica da prova entre processos, `finish_fixture` usava `read_to_end` sem limite. Um fixture defeituoso podia emitir stdout indefinidamente antes do watchdog e esgotar a memória do executor. O commit `56e03d1ebea2740ad0efe69de4bd24661f070c7c` limita a captura a `MAX_FRAME_BYTES + 1`, termina e recolhe o filho ao detetar excesso, e acrescenta um único ID de regressão que produz saída contínua; os cinco casos anteriores continuam com as mesmas identidades. Validação local em Windows: teste Rust de processo 6/6, Clippy com `-D warnings`, rustfmt, validador Python da referência 15/15, compilação sintática do fixture e `git diff --check` passaram. O CI cross-platform da PR no SHA documental final ainda é necessário. A prova continua sintética: não demonstra limites do transporte de produção, isolamento, autorização ou compatibilidade científica. PR #457 permanece draft; F01.3 não fecha sem revisão aplicável, CI, integração e CI pós-merge. Esta é revisão técnica do agente, não revisão independente.
