@@ -146,6 +146,7 @@ WINDOWS_CHILD = r"""import ctypes
 import ctypes.wintypes as wintypes
 import json
 import os
+import re
 from pathlib import Path
 import socket
 import subprocess

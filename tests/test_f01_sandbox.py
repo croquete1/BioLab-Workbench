@@ -190,6 +190,7 @@ class F01SandboxTests(unittest.TestCase):
         self.assertIn("resource-result.json", resource_probe)
         self.assertIn("socket.create_connection", resource_probe)
         self.assertIn("NETWORK_BLOCKED_SOCKET_ERRORS", resource_probe)
+        self.assertIn("import re", probe_code)
         self.assertEqual(probe_code.count("subprocess.run("), 1)
         self.assertNotIn("subprocess.PIPE", probe_code)
         self.assertIn("stdout=None, stderr=None", probe_code)
