@@ -170,6 +170,35 @@ class RoadmapTests(unittest.TestCase):
                 text = text.replace('F01.1 Critério', 'F01.1 ' + visible)
                 self.assertEqual(validate(text), (0, 47))
 
+    def test_empty_inline_markdown_does_not_count_as_text(self):
+        reference = ('Evidência: https://github.com/croquete1/BioLab-Workbench/commit/'
+                     + 'a' * 40)
+        for blank in ('**&nbsp;**', '[&nbsp;](#f01)', '*&#x200B;*',
+                      '__**[&nbsp;](guia(a(b)).md)**__',
+                      '[**&#x200B;**](#f01 "Rótulo")',
+                      '~~&nbsp;~~ ***&#x200B;***', '`\u00a0`',
+                      '![&nbsp;](img.png)', '[![&nbsp;](img.png)](#f01)'):
+            for original, prefix, suffix, message in (
+                ('F01 — Fase', 'F01 — ', '', 'título'),
+                ('[ ] F01.1 Critério', '[ ] F01.1 ', '', 'descrição'),
+                ('[ ] F01.1 Critério', '[x] F01.1 ', ' ' + reference, 'referência'),
+            ):
+                with self.subTest(blank=blank, field=message):
+                    seen = []
+                    with self.assertRaisesRegex(ValueError, message):
+                        validate(self.text.replace(original, prefix + blank + suffix),
+                                 seen.append)
+                    self.assertEqual(seen, [])
+
+    def test_inline_markdown_with_text_or_literals_is_preserved(self):
+        for visible in ('**Guia**', '[Guia](#f01)', '[**Guia**](guia(a(b)).md)',
+                        '`&nbsp;`', '`**`', r'\*', r'\[&nbsp;](#f01)',
+                        '**&nbsp;** com texto', 'C#', '&#42;'):
+            with self.subTest(visible=visible):
+                text = self.text.replace('F01 — Fase', 'F01 — ' + visible + ' ###')
+                text = text.replace('F01.1 Critério', 'F01.1 ' + visible)
+                self.assertEqual(validate(text), (0, 47))
+
     def test_duplicate_rejected(self):
         with self.assertRaises(ValueError):
             validate(self.text.replace('F00.2 Critério', 'F00.1 Critério'))
