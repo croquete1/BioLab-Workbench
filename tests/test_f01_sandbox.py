@@ -290,18 +290,23 @@ class F01SandboxTests(unittest.TestCase):
         )
         self.assertNotIn("10050", probe_code)
         self.assertNotIn("10051", probe_code)
-        self.assertIn("outside_sentinel.read_text", source)
-        self.assertIn(
-            'getattr(error, "winerror", None) == WINDOWS_ACCESS_DENIED_ERROR_CODE',
-            source,
-        )
-        self.assertIn('guard.open("r+b")', source)
-        self.assertIn('stream.write(b"X")', source)
+        self.assertIn("kernel.CreateFileW.argtypes", source)
+        self.assertIn("kernel.CreateFileW.restype = ctypes.c_void_p", source)
+        self.assertIn("GENERIC_READ = 0x80000000", source)
+        self.assertIn("GENERIC_WRITE = 0x40000000", source)
+        self.assertIn("OPEN_EXISTING = 3", source)
+        self.assertIn("def open_with_access(path, desired_access):", source)
+        self.assertIn("return False, ctypes.get_last_error()", source)
+        self.assertIn("open_with_access(guard, GENERIC_WRITE)", source)
+        self.assertIn("open_with_access(\n    outside_sentinel, GENERIC_READ,", source)
+        self.assertIn("open_with_access(\n    outside_sentinel, GENERIC_WRITE,", source)
         self.assertIn('guard.read_bytes() == b"protected"', source)
         self.assertIn(
             "guard_write_error_code == WINDOWS_ACCESS_DENIED_ERROR_CODE",
             source,
         )
+        self.assertNotIn('guard.open("r+b")', source)
+        self.assertNotIn("outside_sentinel.read_text", source)
         self.assertIn("GetTokenInformation", source)
         self.assertIn("TokenIntegrityLevel", source)
         self.assertIn("TOKEN_MANDATORY_POLICY = 27", source)

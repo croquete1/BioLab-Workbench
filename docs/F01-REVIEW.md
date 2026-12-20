@@ -1,5 +1,9 @@
 # Revisão técnica F01 — recomendações para decisão do proprietário
 
+## F01.2 — códigos Win32 nas provas de filesystem (2026-12-20)
+
+O CI Windows do SHA `084d2c19f281cfbe303c45c5851bb427b8b77eff` encontrou uma limitação no probe: operações Python recusadas pelo AppContainer produziram `PermissionError` sem `winerror`, pelo que a verificação conservadora não conseguiu confirmar `ERROR_ACCESS_DENIED` (5). O probe agora pede handles de leitura/escrita com `CreateFileW`, recolhe o código Win32 nativo e fecha qualquer handle concedido sem modificar os ficheiros. A prova da guarda continua a comparar os bytes antes/depois; a tentativa exterior usa o sentinel preexistente e não cria ficheiros fora do VHDX. A confirmação no runner Windows é necessária no novo SHA.
+
 ## F01.2 — validação do limite de processos Windows (2026-12-20)
 
 A revisão da PR #454 encontrou um falso positivo no probe Windows: qualquer `OSError` ao criar um filho era tratado como prova do limite do Job Object. A nova condição só confirma o limite configurado de 32 membros quando a tentativa do 32.º filho falha com `ERROR_NOT_ENOUGH_QUOTA` (1816), depois de 31 filhos permanecerem ativos. O processo probe ocupa o outro lugar do limite. O diagnóstico inicial define o código como zero antes de poder ser escrito e as métricas reportam o código observado; o validador exige exatamente 31 filhos e o código 1816. Assim, falhas de criação por outros motivos permanecem inconclusivas e não passam.

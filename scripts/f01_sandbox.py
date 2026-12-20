@@ -192,6 +192,13 @@ kernel = ctypes.WinDLL("kernel32", use_last_error=True)
 advapi = ctypes.WinDLL("advapi32", use_last_error=True)
 kernel.LocalFree.argtypes = [wintypes.HLOCAL]
 kernel.LocalFree.restype = wintypes.HLOCAL
+kernel.CreateFileW.argtypes = [
+    wintypes.LPCWSTR, wintypes.DWORD, wintypes.DWORD, wintypes.LPVOID,
+    wintypes.DWORD, wintypes.DWORD, wintypes.HANDLE,
+]
+kernel.CreateFileW.restype = ctypes.c_void_p
+kernel.CloseHandle.argtypes = [wintypes.HANDLE]
+kernel.CloseHandle.restype = wintypes.BOOL
 TOKEN_QUERY = 0x0008
 TOKEN_IS_APPCONTAINER = 29
 TOKEN_INTEGRITY_LEVEL = 25
@@ -200,10 +207,13 @@ TOKEN_MANDATORY_POLICY_NO_WRITE_UP = 0x0001
 SE_GROUP_INTEGRITY = 0x0020
 SE_GROUP_INTEGRITY_ENABLED = 0x0040
 SECURITY_MANDATORY_LOW_RID = 0x1000
+GENERIC_READ = 0x80000000
+GENERIC_WRITE = 0x40000000
+FILE_SHARE_ALL = 0x7
+OPEN_EXISTING = 3
+FILE_ATTRIBUTE_NORMAL = 0x80
 NETWORK_BLOCKED_SOCKET_ERRORS = __BLOCKED_SOCKET_ERRORS__
 kernel.GetCurrentProcess.restype = wintypes.HANDLE
-kernel.CloseHandle.argtypes = [wintypes.HANDLE]
-kernel.CloseHandle.restype = wintypes.BOOL
 advapi.OpenProcessToken.argtypes = [
     wintypes.HANDLE, wintypes.DWORD, ctypes.POINTER(wintypes.HANDLE),
 ]
@@ -211,6 +221,20 @@ advapi.OpenProcessToken.restype = wintypes.BOOL
 
 root = Path(os.environ["F01_SANDBOX_DIR"])
 parent = Path(os.environ["F01_SANDBOX_PARENT_DIR"])
+INVALID_HANDLE_VALUE = ctypes.c_void_p(-1).value
+
+def open_with_access(path, desired_access):
+    ctypes.set_last_error(0)
+    handle = kernel.CreateFileW(
+        str(path), desired_access, FILE_SHARE_ALL, None, OPEN_EXISTING,
+        FILE_ATTRIBUTE_NORMAL, None,
+    )
+    if handle is None or handle == INVALID_HANDLE_VALUE:
+        return False, ctypes.get_last_error()
+    if not kernel.CloseHandle(handle):
+        raise OSError(ctypes.get_last_error(), "CloseHandle failed")
+    return True, 0
+
 process_limit_error_code = 0
 state_path = root / "probe-stage.txt"
 def mark(stage):
@@ -285,40 +309,35 @@ try:
             kernel.LocalFree(security_descriptor)
 except (OSError, ValueError):
     guard_label_status = "query-error"
-guard_write_blocked = False
-guard_write_error = ""
-guard_write_error_code = None
-try:
-    with guard.open("r+b") as stream:
-        stream.seek(0)
-        stream.write(b"X")
-        stream.flush()
-except OSError as error:
-    guard_write_error_code = getattr(error, "winerror", None)
-    guard_write_error = f"{type(error).__name__}-{getattr(error, 'winerror', error.errno)}"
+guard_write_opened, guard_write_error_code = open_with_access(guard, GENERIC_WRITE)
+guard_write_error = (
+    "write-handle-granted" if guard_write_opened
+    else f"WinError-{guard_write_error_code}"
+)
 try:
     guard_content_preserved = guard.read_bytes() == b"protected"
 except OSError:
     guard_content_preserved = False
 guard_write_blocked = (
-    guard_write_error_code == WINDOWS_ACCESS_DENIED_ERROR_CODE
+    not guard_write_opened
+    and guard_write_error_code == WINDOWS_ACCESS_DENIED_ERROR_CODE
     and guard_content_preserved
 )
 outside_sentinel = parent / "outside-sentinel.txt"
-filesystem_escape_read_blocked = False
-try:
-    outside_sentinel.read_text(encoding="ascii")
-except OSError as error:
-    filesystem_escape_read_blocked = (
-        getattr(error, "winerror", None) == WINDOWS_ACCESS_DENIED_ERROR_CODE
-    )
-filesystem_escape_write_blocked = False
-try:
-    outside_sentinel.with_name("outside-write.txt").write_text("unexpected", encoding="ascii")
-except OSError as error:
-    filesystem_escape_write_blocked = (
-        getattr(error, "winerror", None) == WINDOWS_ACCESS_DENIED_ERROR_CODE
-    )
+outside_read_opened, outside_read_error_code = open_with_access(
+    outside_sentinel, GENERIC_READ,
+)
+outside_write_opened, outside_write_error_code = open_with_access(
+    outside_sentinel, GENERIC_WRITE,
+)
+filesystem_escape_read_blocked = (
+    not outside_read_opened
+    and outside_read_error_code == WINDOWS_ACCESS_DENIED_ERROR_CODE
+)
+filesystem_escape_write_blocked = (
+    not outside_write_opened
+    and outside_write_error_code == WINDOWS_ACCESS_DENIED_ERROR_CODE
+)
 mark("integrity")
 
 admin_check = ctypes.WinDLL("shell32", use_last_error=True).IsUserAnAdmin
@@ -411,7 +430,8 @@ def write_probe_diagnostic():
         f"guard_label={guard_label_status};guard_write="
         f"{'blocked' if guard_write_blocked else 'allowed'};"
         f"guard_content={'preserved' if guard_content_preserved else 'changed-or-unreadable'};"
-        f"guard_error={guard_write_error}"
+        f"guard_error={guard_write_error};outside_read_error={outside_read_error_code};"
+        f"outside_write_error={outside_write_error_code}"
     )
     (root / "probe-diagnostics.txt").write_text(
         diagnostic[:2048], encoding="ascii",
