@@ -1,5 +1,11 @@
 # Estado e continuidade
 
+## Atualização F01.1 — proveniência documental dos recursos OpenMM (2026-12-20)
+
+- No commit OpenMM `b399af4725573963b46d6c1083fdcf7a37615857`, a leitura integral dos 84 XML confirmou que 44 declaram pelo menos um `sourcePackage` (14 AmberTools, 10 AmberTools e OpenMM, 18 CHARMM36, 2 Drude), com 54 atributos no total devido aos dez marcadores duplos; oito XML têm `<Source>` sem pacote e 32 não têm esse elemento. Nos primeiros cinco registos dos 13 PDB, os cabeçalhos indicam sete estruturas de lípidos criadas com OpenMM, um “Villin N68H” gerado por TRJCONV e cinco modelos de água sem atribuição visível. Detalhes, versões e limites em [F01-DISTRIBUTIONS.md](F01-DISTRIBUTIONS.md).
+- O repositório Mackerell inclui o arquivo CHARMM36 de julho de 2024 ao lado de uma licença MIT de raiz, sem delimitar se ela cobre os parâmetros; uma publicação de AmberTools afirma que os force fields Amber são de domínio público, mas não resolve cada conversão ou PDB. Os avisos OpenMM não atribuem direitos por recurso. `RESOURCE_RIGHTS_BLOCKED` permanece; não houve download de upstream, instalação, importação ou execução, nem fecho de critério.
+- Revisão técnica por agente — não independente, na reserva [#7889681897](https://github.com/croquete1/BioLab-Workbench/issues/7#issuecomment-7889681897), base `9c9ba7855f602a3832412b43e6edffeee96fba2a`. F01.1 continua aberta; checklist 3/47 critérios, 1/14 fases.
+
 ## Atualização F01.1 — advisories Mol* no workflow de build (2026-12-20)
 
 - A leitura do workflow `node.yml` no gitHead Mol* 5.14.0 confirma que PRs executam `npm ci`, lint, Jest e build; os cinco GHSAs estão em caminhos `dev` da lock e não são omitidos explicitamente pelo workflow. Isto confirma presença na cadeia de build, mas não prova exploração nem inclusão das dependências vulneráveis no viewer publicado. Fonte: [workflow fixado](https://github.com/molstar/molstar/blob/1c8f9006168ce7a4d0e4fa590a4d413ec13eead7/.github/workflows/node.yml), blob `e23b6adf867623cf7cd11b245b4757caf233fad7`.
