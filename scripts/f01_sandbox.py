@@ -34,6 +34,9 @@ WINDOWS_PROBE_LOG_MAX_BYTES = 4096
 WINDOWS_SDDL_TRAVERSE_MASK = "WP"
 WINDOWS_SDDL_MODIFY_MASK = "0x1301bf"
 WINDOWS_SDDL_READ_EXECUTE_MASK = "0x1200a9"
+WINDOWS_SE_FILE_OBJECT = 1
+WINDOWS_LABEL_SECURITY_INFORMATION = 0x10
+WINDOWS_SDDL_REVISION_1 = 1
 CREATE_SUSPENDED = 0x00000004
 CREATE_UNICODE_ENVIRONMENT = 0x00000400
 CREATE_EXTENDED_STARTUPINFO_PRESENT = 0x00080000
@@ -782,22 +785,69 @@ def _prepare_windows_appcontainer_access(
         raise SandboxError("ACLs do AppContainer não foram confirmadas")
 
 
+def _windows_mandatory_label_sddl(path: Path) -> str:
+    import ctypes
+    from ctypes import wintypes
+
+    advapi = ctypes.WinDLL("advapi32", use_last_error=True)
+    kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+    advapi.GetNamedSecurityInfoW.argtypes = [
+        wintypes.LPCWSTR, wintypes.DWORD, wintypes.DWORD,
+        ctypes.POINTER(wintypes.LPVOID), ctypes.POINTER(wintypes.LPVOID),
+        ctypes.POINTER(wintypes.LPVOID), ctypes.POINTER(wintypes.LPVOID),
+        ctypes.POINTER(wintypes.LPVOID),
+    ]
+    advapi.GetNamedSecurityInfoW.restype = wintypes.DWORD
+    advapi.ConvertSecurityDescriptorToStringSecurityDescriptorW.argtypes = [
+        wintypes.LPVOID, wintypes.DWORD, wintypes.DWORD,
+        ctypes.POINTER(wintypes.LPWSTR), ctypes.POINTER(wintypes.DWORD),
+    ]
+    advapi.ConvertSecurityDescriptorToStringSecurityDescriptorW.restype = wintypes.BOOL
+    kernel.LocalFree.argtypes = [wintypes.HLOCAL]
+    kernel.LocalFree.restype = wintypes.HLOCAL
+
+    security_descriptor = wintypes.LPVOID()
+    result = advapi.GetNamedSecurityInfoW(
+        str(path), WINDOWS_SE_FILE_OBJECT, WINDOWS_LABEL_SECURITY_INFORMATION,
+        None, None, None, None,
+        ctypes.byref(security_descriptor),
+    )
+    if result != 0:
+        raise ctypes.WinError(result)
+    try:
+        sddl = wintypes.LPWSTR()
+        sddl_length = wintypes.DWORD()
+        if not advapi.ConvertSecurityDescriptorToStringSecurityDescriptorW(
+            security_descriptor, WINDOWS_SDDL_REVISION_1,
+            WINDOWS_LABEL_SECURITY_INFORMATION,
+            ctypes.byref(sddl), ctypes.byref(sddl_length),
+        ):
+            raise ctypes.WinError(ctypes.get_last_error())
+        try:
+            if not sddl.value:
+                raise SandboxError("Windows devolveu uma etiqueta de integridade vazia")
+            return sddl.value
+        finally:
+            kernel.LocalFree(sddl)
+    finally:
+        kernel.LocalFree(security_descriptor)
+
+
 def _set_windows_guard_integrity(guard: Path) -> None:
     script = (
         "$ErrorActionPreference='Stop'; "
         "& icacls.exe $env:F01_GUARD_FILE /setintegritylevel medium | Out-Null; "
         "if ($LASTEXITCODE -ne 0) { throw 'guard integrity setup failed' }; "
-        "$sddl = (Get-Acl -LiteralPath $env:F01_GUARD_FILE).Sddl; "
-        "if (!$sddl.Contains('ML;') -or !$sddl.Contains(';;;ME)')) "
-        "{ throw 'guard is not medium integrity' }; "
-        "Write-Output 'F01_GUARD_MEDIUM_OK'"
+        "Write-Output 'F01_GUARD_MEDIUM_SET'"
     )
     output = _powershell(
         script,
         environment={"F01_GUARD_FILE": str(guard)},
         timeout=WINDOWS_ADMIN_OPERATION_TIMEOUT_SECONDS,
     )
-    if output.strip() != "F01_GUARD_MEDIUM_OK":
+    if output.strip() != "F01_GUARD_MEDIUM_SET":
+        raise SandboxError("configuração de integridade média da guarda não foi confirmada")
+    if "(ML;;NW;;;ME)" not in _windows_mandatory_label_sddl(guard):
         raise SandboxError("integridade média da guarda não foi confirmada")
 
 

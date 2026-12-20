@@ -367,8 +367,11 @@ class F01SandboxTests(unittest.TestCase):
         )
         with patch.object(
             f01_sandbox, "_powershell",
-            side_effect=("F01_APPCONTAINER_ACL_OK", "F01_GUARD_MEDIUM_OK"),
-        ) as powershell:
+            side_effect=("F01_APPCONTAINER_ACL_OK", "F01_GUARD_MEDIUM_SET"),
+        ) as powershell, patch.object(
+            f01_sandbox, "_windows_mandatory_label_sddl",
+            return_value="S:(ML;;NW;;;ME)",
+        ) as label_sddl:
             f01_sandbox._prepare_windows_appcontainer_access(
                 Path("V:/sandbox"), Path("V:/runner-temp"), Path("C:/Python"),
                 Path("C:/Python/python.exe"),
@@ -395,7 +398,9 @@ class F01SandboxTests(unittest.TestCase):
         self.assertIn("$env:F01_SANDBOX_DIR).Sddl", acl_script)
         self.assertIn("$env:F01_PYTHON_DIR).Sddl", acl_script)
         self.assertIn("/setintegritylevel medium", guard_script)
-        self.assertIn(";;;ME)", guard_script)
+        self.assertIn("F01_GUARD_MEDIUM_SET", guard_script)
+        self.assertNotIn("Get-Acl", guard_script)
+        label_sddl.assert_called_once_with(Path("V:/sandbox/guard.txt"))
         for call, expected_environment in zip(
             powershell.call_args_list,
             (
