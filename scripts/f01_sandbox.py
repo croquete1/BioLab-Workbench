@@ -31,6 +31,9 @@ WINDOWS_ADMIN_OPERATION_TIMEOUT_SECONDS = 60
 WINDOWS_METRICS_MAX_BYTES = 4096
 WINDOWS_PROBE_STATE_MAX_BYTES = 32
 WINDOWS_PROBE_LOG_MAX_BYTES = 4096
+WINDOWS_SDDL_TRAVERSE_MASK = "WP"
+WINDOWS_SDDL_MODIFY_MASK = "0x1301bf"
+WINDOWS_SDDL_READ_EXECUTE_MASK = "0x1200a9"
 CREATE_SUSPENDED = 0x00000004
 CREATE_UNICODE_ENVIRONMENT = 0x00000400
 CREATE_EXTENDED_STARTUPINFO_PRESENT = 0x00080000
@@ -750,17 +753,16 @@ def _prepare_windows_appcontainer_access(
         "if ($LASTEXITCODE -ne 0) { throw 'sandbox ACL setup failed' }; "
         "& icacls.exe $env:F01_PYTHON_DIR /grant $pythonGrant /T | Out-Null; "
         "if ($LASTEXITCODE -ne 0) { throw 'Python ACL setup failed' }; "
-        "$parentAcl = (& icacls.exe $env:F01_SANDBOX_PARENT_DIR) -join ' '; "
-        "if ($LASTEXITCODE -ne 0) { throw 'sandbox parent ACL verification failed' }; "
-        "$rootAcl = (& icacls.exe $env:F01_SANDBOX_DIR) -join '`n'; "
-        "if ($LASTEXITCODE -ne 0) { throw 'sandbox ACL verification failed' }; "
-        "$pythonAcl = (& icacls.exe $env:F01_PYTHON_EXE) -join '`n'; "
-        "if ($LASTEXITCODE -ne 0) { throw 'Python ACL verification failed' }; "
-        "$traverseAce = [regex]::Escape($env:F01_APP_CONTAINER_SID) + ':(X)(?:\\s|$)'; "
-        "if ($parentAcl -notmatch $traverseAce "
-        "-or $rootAcl -notmatch [regex]::Escape($env:F01_APP_CONTAINER_SID) "
-        "-or $pythonAcl -notmatch [regex]::Escape($env:F01_APP_CONTAINER_SID)) "
-        "{ throw 'AppContainer ACL verification failed' }; Write-Output 'F01_APPCONTAINER_ACL_OK'"
+        "$parentSddl = (Get-Acl -LiteralPath $env:F01_SANDBOX_PARENT_DIR).Sddl; "
+        "$rootSddl = (Get-Acl -LiteralPath $env:F01_SANDBOX_DIR).Sddl; "
+        "$pythonSddl = (Get-Acl -LiteralPath $env:F01_PYTHON_DIR).Sddl; "
+        "$parentAce = 'A;;{0};;;{1})' -f $env:F01_SDDL_TRAVERSE_MASK, $env:F01_APP_CONTAINER_SID; "
+        "$rootAce = 'A;OICI;{0};;;{1})' -f $env:F01_SDDL_MODIFY_MASK, $env:F01_APP_CONTAINER_SID; "
+        "$pythonAce = 'A;OICI;{0};;;{1})' -f $env:F01_SDDL_READ_EXECUTE_MASK, $env:F01_APP_CONTAINER_SID; "
+        "if (!$parentSddl.Contains($parentAce)) { throw 'AppContainer parent traversal ACL verification failed' }; "
+        "if (!$rootSddl.Contains($rootAce)) { throw 'AppContainer VHDX ACL verification failed' }; "
+        "if (!$pythonSddl.Contains($pythonAce)) { throw 'AppContainer Python ACL verification failed' }; "
+        "Write-Output 'F01_APPCONTAINER_ACL_OK'"
     )
     output = _powershell(
         script,
@@ -770,6 +772,9 @@ def _prepare_windows_appcontainer_access(
             "F01_PYTHON_DIR": str(python_directory),
             "F01_PYTHON_EXE": str(python_executable),
             "F01_APP_CONTAINER_SID": sid,
+            "F01_SDDL_TRAVERSE_MASK": WINDOWS_SDDL_TRAVERSE_MASK,
+            "F01_SDDL_MODIFY_MASK": WINDOWS_SDDL_MODIFY_MASK,
+            "F01_SDDL_READ_EXECUTE_MASK": WINDOWS_SDDL_READ_EXECUTE_MASK,
         },
         timeout=WINDOWS_ADMIN_OPERATION_TIMEOUT_SECONDS,
     )

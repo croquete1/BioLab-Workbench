@@ -357,6 +357,14 @@ class F01SandboxTests(unittest.TestCase):
                 f01_sandbox._dismount_windows_vhdx(Path("workspace.vhdx"))
 
     def test_windows_appcontainer_access_uses_bounded_admin_scope(self):
+        self.assertEqual(
+            (
+                f01_sandbox.WINDOWS_SDDL_TRAVERSE_MASK,
+                f01_sandbox.WINDOWS_SDDL_MODIFY_MASK,
+                f01_sandbox.WINDOWS_SDDL_READ_EXECUTE_MASK,
+            ),
+            ("WP", "0x1301bf", "0x1200a9"),
+        )
         with patch.object(
             f01_sandbox, "_powershell",
             side_effect=("F01_APPCONTAINER_ACL_OK", "F01_GUARD_MEDIUM_OK"),
@@ -375,12 +383,17 @@ class F01SandboxTests(unittest.TestCase):
         self.assertIn("$parentGrant = '*{0}:(X)'", acl_script)
         self.assertIn("/grant $parentGrant", acl_script)
         self.assertIn("icacls.exe $env:F01_SANDBOX_PARENT_DIR", acl_script)
-        self.assertIn("+ ':(X)(?:\\s|$)'", acl_script)
-        self.assertNotIn("Get-Acl", acl_script)
-        self.assertIn("-join ' '", acl_script)
+        self.assertIn("$parentAce = 'A;;{0};;;{1})'", acl_script)
+        self.assertIn("$rootAce = 'A;OICI;{0};;;{1})'", acl_script)
+        self.assertIn("$pythonAce = 'A;OICI;{0};;;{1})'", acl_script)
+        self.assertIn("F01_SDDL_TRAVERSE_MASK", acl_script)
+        self.assertIn("AppContainer VHDX ACL verification failed", acl_script)
+        self.assertIn("AppContainer Python ACL verification failed", acl_script)
         self.assertIn("/grant $rootGrant /T", acl_script)
         self.assertIn("/grant $pythonGrant /T", acl_script)
-        self.assertIn("AppContainer ACL verification failed", acl_script)
+        self.assertIn("$env:F01_SANDBOX_PARENT_DIR).Sddl", acl_script)
+        self.assertIn("$env:F01_SANDBOX_DIR).Sddl", acl_script)
+        self.assertIn("$env:F01_PYTHON_DIR).Sddl", acl_script)
         self.assertIn("/setintegritylevel medium", guard_script)
         self.assertIn(";;;ME)", guard_script)
         for call, expected_environment in zip(
@@ -392,6 +405,9 @@ class F01SandboxTests(unittest.TestCase):
                     "F01_PYTHON_DIR": str(Path("C:/Python")),
                     "F01_PYTHON_EXE": str(Path("C:/Python/python.exe")),
                     "F01_APP_CONTAINER_SID": "S-1-15-2-12345",
+                    "F01_SDDL_TRAVERSE_MASK": f01_sandbox.WINDOWS_SDDL_TRAVERSE_MASK,
+                    "F01_SDDL_MODIFY_MASK": f01_sandbox.WINDOWS_SDDL_MODIFY_MASK,
+                    "F01_SDDL_READ_EXECUTE_MASK": f01_sandbox.WINDOWS_SDDL_READ_EXECUTE_MASK,
                 },
                 {"F01_GUARD_FILE": str(Path("V:/sandbox/guard.txt"))},
             ),
