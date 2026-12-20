@@ -466,6 +466,21 @@ def _remove_vhdx(path: Path) -> None:
             time.sleep(WINDOWS_VHDX_UNLOCK_RETRY_SECONDS)
 
 
+def _dismount_windows_vhdx(path: Path) -> None:
+    script = (
+        "$ErrorActionPreference='Stop'; "
+        "$image=Get-DiskImage -ImagePath $env:F01_VHD; "
+        "if ($image.Attached) { "
+        "Dismount-DiskImage -ImagePath $env:F01_VHD -ErrorAction Stop | Out-Null }; "
+        "$image=Get-DiskImage -ImagePath $env:F01_VHD; "
+        "if ($image.Attached) { throw 'VHDX permanece anexado' }; "
+        "Write-Output 'F01_VHDX_DETACHED'"
+    )
+    output = _powershell(script, environment={"F01_VHD": str(path)})
+    if output.strip() != "F01_VHDX_DETACHED":
+        raise SandboxError("estado de desmontagem do VHDX não confirmado")
+
+
 def _cleanup_windows_vhdx(
     root: Path,
     vhd_path: Path,
@@ -488,7 +503,7 @@ def _cleanup_windows_vhdx(
             errors.append(f"não foi possível remover o ponto de montagem: {error}")
     if vhd_attached:
         try:
-            _diskpart([f'select vdisk file="{vhd_path}"', "detach vdisk"], directory)
+            _dismount_windows_vhdx(vhd_path)
         except (OSError, SandboxError, subprocess.TimeoutExpired) as error:
             errors.append(f"não foi possível destacar o VHDX: {error}")
     if vhd_path.exists():
@@ -995,8 +1010,13 @@ def run_windows() -> dict[str, object]:
             }
         finally:
             cleanup_errors: list[str] = []
+            if job and kernel is not None:
+                try:
+                    _wait_for_empty_windows_job(job, kernel)
+                except (OSError, SandboxError) as error:
+                    cleanup_errors.append(f"processos do Job Object: {error}")
             try:
-                for label, handle in (("Job Object", job), ("thread", thread), ("processo", process)):
+                for label, handle in (("thread", thread), ("processo", process), ("Job Object", job)):
                     if handle and kernel is not None and not kernel.CloseHandle(handle):
                         cleanup_errors.append(label)
             finally:

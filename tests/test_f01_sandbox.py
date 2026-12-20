@@ -5,7 +5,7 @@ from pathlib import Path
 import subprocess
 import tempfile
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 from scripts import f01_sandbox
 
@@ -233,9 +233,14 @@ class F01SandboxTests(unittest.TestCase):
             calls = []
 
             def record_diskpart(commands, _directory):
-                calls.append(commands)
+                calls.append(("diskpart", commands))
 
             with patch.object(f01_sandbox, "_diskpart", side_effect=record_diskpart), \
+                 patch.object(
+                     f01_sandbox,
+                     "_dismount_windows_vhdx",
+                     side_effect=lambda path: calls.append(("dismount", path)),
+                 ), \
                  patch.object(f01_sandbox, "_windows_volume_space", return_value=(1_000_000_000, 900_000_000)):
                 f01_sandbox._cleanup_windows_vhdx(
                     root,
@@ -249,11 +254,37 @@ class F01SandboxTests(unittest.TestCase):
             self.assertEqual(
                 calls,
                 [
-                    [f'select volume="{root}"', f'remove mount="{root}"'],
-                    [f'select vdisk file="{vhd_path}"', "detach vdisk"],
+                    ("diskpart", [f'select volume="{root}"', f'remove mount="{root}"']),
+                    ("dismount", vhd_path),
                 ],
             )
             self.assertFalse(vhd_path.exists())
+
+    def test_windows_vhdx_dismount_checks_attachment_before_and_after(self):
+        outputs = iter(("F01_VHDX_DETACHED", ""))
+        with patch.object(
+            f01_sandbox, "_powershell", side_effect=lambda script, **_kwargs: next(outputs),
+        ) as powershell:
+            f01_sandbox._dismount_windows_vhdx(Path("workspace.vhdx"))
+            script = powershell.call_args.args[0]
+            self.assertEqual(script.count("Get-DiskImage -ImagePath"), 2)
+            self.assertIn("if ($image.Attached) { Dismount-DiskImage", script)
+            with self.assertRaisesRegex(f01_sandbox.SandboxError, "não confirmado"):
+                f01_sandbox._dismount_windows_vhdx(Path("workspace.vhdx"))
+
+    def test_windows_job_is_empty_before_cleanup_continues(self):
+        active_counts = iter((2, 1, 0))
+        job = 123
+        kernel = Mock()
+        kernel.TerminateJobObject.return_value = 1
+        with patch.object(
+            f01_sandbox,
+            "_windows_job_active_processes",
+            side_effect=lambda _job, _kernel: next(active_counts),
+        ), patch.object(f01_sandbox.time, "sleep") as sleep:
+            self.assertTrue(f01_sandbox._wait_for_empty_windows_job(job, kernel))
+        kernel.TerminateJobObject.assert_called_once_with(job, 1)
+        sleep.assert_called_once_with(0.05)
 
 
 if __name__ == "__main__":
