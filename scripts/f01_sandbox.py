@@ -574,13 +574,24 @@ def _powershell(
     environment: dict[str, str],
     timeout: int = 15,
 ) -> str:
+    system_root = os.environ.get("SYSTEMROOT")
+    if not system_root:
+        raise SandboxError("SYSTEMROOT não está definido para as operações Windows")
     inherited = {
         key: os.environ[key]
-        for key in ("SYSTEMROOT", "WINDIR", "PATH", "PATHEXT", "PSModulePath", "TEMP", "TMP", "USERPROFILE")
+        for key in ("SYSTEMROOT", "WINDIR", "PATH", "PATHEXT", "TEMP", "TMP", "USERPROFILE")
         if key in os.environ
     }
+    inherited["PSModulePath"] = ntpath.join(
+        system_root, "System32", "WindowsPowerShell", "v1.0", "Modules",
+    )
     result = subprocess.run(
-        ["powershell.exe", "-NoLogo", "-NoProfile", "-NonInteractive", "-Command", script],
+        [
+            ntpath.join(
+                system_root, "System32", "WindowsPowerShell", "v1.0", "powershell.exe",
+            ),
+            "-NoLogo", "-NoProfile", "-NonInteractive", "-Command", script,
+        ],
         check=False,
         capture_output=True,
         encoding="utf-8",
@@ -739,11 +750,14 @@ def _prepare_windows_appcontainer_access(
         "if ($LASTEXITCODE -ne 0) { throw 'sandbox ACL setup failed' }; "
         "& icacls.exe $env:F01_PYTHON_DIR /grant $pythonGrant /T | Out-Null; "
         "if ($LASTEXITCODE -ne 0) { throw 'Python ACL setup failed' }; "
-        "$parentSddl = (Get-Acl -LiteralPath $env:F01_SANDBOX_PARENT_DIR).Sddl; "
+        "$parentAcl = (& icacls.exe $env:F01_SANDBOX_PARENT_DIR) -join ' '; "
+        "if ($LASTEXITCODE -ne 0) { throw 'sandbox parent ACL verification failed' }; "
         "$rootAcl = (& icacls.exe $env:F01_SANDBOX_DIR) -join '`n'; "
+        "if ($LASTEXITCODE -ne 0) { throw 'sandbox ACL verification failed' }; "
         "$pythonAcl = (& icacls.exe $env:F01_PYTHON_EXE) -join '`n'; "
-        "$traverseAce = 'A;;0x20;;;{0})' -f $env:F01_APP_CONTAINER_SID; "
-        "if ($LASTEXITCODE -ne 0 -or !$parentSddl.Contains($traverseAce) "
+        "if ($LASTEXITCODE -ne 0) { throw 'Python ACL verification failed' }; "
+        "$traverseAce = [regex]::Escape($env:F01_APP_CONTAINER_SID) + ':(X)(?:\\s|$)'; "
+        "if ($parentAcl -notmatch $traverseAce "
         "-or $rootAcl -notmatch [regex]::Escape($env:F01_APP_CONTAINER_SID) "
         "-or $pythonAcl -notmatch [regex]::Escape($env:F01_APP_CONTAINER_SID)) "
         "{ throw 'AppContainer ACL verification failed' }; Write-Output 'F01_APPCONTAINER_ACL_OK'"

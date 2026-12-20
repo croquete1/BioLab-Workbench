@@ -318,6 +318,31 @@ class F01SandboxTests(unittest.TestCase):
             )
             self.assertFalse(vhd_path.exists())
 
+    def test_powershell_uses_its_system_module_path_and_absolute_executable(self):
+        completed = subprocess.CompletedProcess(
+            args=[], returncode=0, stdout="F01_OK\n", stderr="",
+        )
+        with patch.dict(
+            f01_sandbox.os.environ,
+            {"SYSTEMROOT": r"C:\Windows", "PSModulePath": r"C:\PowerShell7\Modules"},
+            clear=True,
+        ), patch.object(
+            f01_sandbox.subprocess, "run", return_value=completed,
+        ) as run:
+            output = f01_sandbox._powershell("Write-Output F01_OK", environment={})
+
+        self.assertEqual(output, "F01_OK")
+        command = run.call_args.args[0]
+        self.assertEqual(
+            command[0],
+            r"C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe",
+        )
+        self.assertEqual(
+            run.call_args.kwargs["env"]["PSModulePath"],
+            r"C:\Windows\System32\WindowsPowerShell\v1.0\Modules",
+        )
+        self.assertEqual(run.call_args.kwargs["timeout"], 15)
+
     def test_windows_vhdx_dismount_checks_attachment_before_and_after(self):
         outputs = iter(("F01_VHDX_DETACHED", ""))
         with patch.object(
@@ -349,7 +374,10 @@ class F01SandboxTests(unittest.TestCase):
         self.assertIn("/setintegritylevel low", acl_script)
         self.assertIn("$parentGrant = '*{0}:(X)'", acl_script)
         self.assertIn("/grant $parentGrant", acl_script)
-        self.assertIn("$traverseAce = 'A;;0x20;;;{0})'", acl_script)
+        self.assertIn("icacls.exe $env:F01_SANDBOX_PARENT_DIR", acl_script)
+        self.assertIn("+ ':(X)(?:\\s|$)'", acl_script)
+        self.assertNotIn("Get-Acl", acl_script)
+        self.assertIn("-join ' '", acl_script)
         self.assertIn("/grant $rootGrant /T", acl_script)
         self.assertIn("/grant $pythonGrant /T", acl_script)
         self.assertIn("AppContainer ACL verification failed", acl_script)
