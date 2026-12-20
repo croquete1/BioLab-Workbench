@@ -223,6 +223,38 @@ class F01SandboxTests(unittest.TestCase):
                     f01_sandbox._remove_vhdx(path)
             sleep.assert_not_called()
 
+    def test_vhdx_cleanup_removes_mount_before_detach(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            directory = Path(temporary)
+            root = directory / "sandbox"
+            root.mkdir()
+            vhd_path = directory / "workspace.vhdx"
+            vhd_path.write_bytes(b"synthetic")
+            calls = []
+
+            def record_diskpart(commands, _directory):
+                calls.append(commands)
+
+            with patch.object(f01_sandbox, "_diskpart", side_effect=record_diskpart), \
+                 patch.object(f01_sandbox, "_windows_volume_space", return_value=(1_000_000_000, 900_000_000)):
+                f01_sandbox._cleanup_windows_vhdx(
+                    root,
+                    vhd_path,
+                    directory,
+                    volume_mounted=True,
+                    vhd_attached=True,
+                    expected_volume_total=f01_sandbox.WINDOWS_VHD_LIMIT_BYTES,
+                )
+
+            self.assertEqual(
+                calls,
+                [
+                    [f'select volume="{root}"', f'remove mount="{root}"'],
+                    [f'select vdisk file="{vhd_path}"', "detach vdisk"],
+                ],
+            )
+            self.assertFalse(vhd_path.exists())
+
 
 if __name__ == "__main__":
     unittest.main()

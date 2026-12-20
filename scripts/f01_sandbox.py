@@ -466,6 +466,40 @@ def _remove_vhdx(path: Path) -> None:
             time.sleep(WINDOWS_VHDX_UNLOCK_RETRY_SECONDS)
 
 
+def _cleanup_windows_vhdx(
+    root: Path,
+    vhd_path: Path,
+    directory: Path,
+    *,
+    volume_mounted: bool,
+    vhd_attached: bool,
+    expected_volume_total: int,
+) -> None:
+    errors: list[str] = []
+    if volume_mounted:
+        try:
+            _diskpart(
+                [f'select volume="{root}"', f'remove mount="{root}"'],
+                directory,
+            )
+            if _windows_volume_space(root)[0] == expected_volume_total:
+                errors.append("ponto de montagem do VHDX persistiu")
+        except (OSError, SandboxError, subprocess.TimeoutExpired) as error:
+            errors.append(f"não foi possível remover o ponto de montagem: {error}")
+    if vhd_attached:
+        try:
+            _diskpart([f'select vdisk file="{vhd_path}"', "detach vdisk"], directory)
+        except (OSError, SandboxError, subprocess.TimeoutExpired) as error:
+            errors.append(f"não foi possível destacar o VHDX: {error}")
+    if vhd_path.exists():
+        try:
+            _remove_vhdx(vhd_path)
+        except (OSError, SandboxError) as error:
+            errors.append(str(error))
+    if errors:
+        raise SandboxError("limpeza do VHDX incompleta: " + "; ".join(errors))
+
+
 def _windows_volume_space(path: Path) -> tuple[int, int]:
     import ctypes
     from ctypes import wintypes
@@ -870,7 +904,9 @@ def run_windows() -> dict[str, object]:
     vhd_path: Path
     volume_total = disk_used = disk_free_after = 0
     result: dict[str, object] | None = None
-    with tempfile.TemporaryDirectory(prefix="biolab-f01-") as temporary:
+    with tempfile.TemporaryDirectory(
+        prefix="biolab-f01-", ignore_cleanup_errors=True,
+    ) as temporary:
         parent = Path(temporary)
         temporary_path = parent
         root = parent / "sandbox"
@@ -880,16 +916,29 @@ def run_windows() -> dict[str, object]:
         kernel = None
         process = thread = 0
         rule_created = False
+        vhd_attached = False
+        volume_mounted = False
         try:
             label = f"F01{uuid.uuid4().hex[:8]}"
             _diskpart(
                 [
                     f'create vdisk file="{vhd_path}" maximum={WINDOWS_VHD_LIMIT_BYTES // (1024 * 1024)} type=expandable',
-                    f'select vdisk file="{vhd_path}"', "attach vdisk", "create partition primary",
-                    f"format fs=ntfs quick label={label}", f'assign mount="{root}"',
+                ], parent,
+            )
+            _diskpart([f'select vdisk file="{vhd_path}"', "attach vdisk"], parent)
+            vhd_attached = True
+            _diskpart(
+                ["create partition primary", f"format fs=ntfs quick label={label}"],
+                parent,
+            )
+            _diskpart(
+                [
+                    f'select vdisk file="{vhd_path}"', "select partition=1",
+                    f'assign mount="{root}"',
                 ],
                 parent,
             )
+            volume_mounted = True
             volume_total, _ = _windows_volume_space(root)
             if not WINDOWS_VHD_LIMIT_BYTES * 3 // 4 <= volume_total <= WINDOWS_VHD_LIMIT_BYTES:
                 raise SandboxError("capacidade do VHDX Windows diverge do teto de 128 MiB")
@@ -955,11 +1004,14 @@ def run_windows() -> dict[str, object]:
                     if rule_created:
                         _powershell(powershell_remove, environment={"F01_RULE_NAME": rule_name})
                 finally:
-                    if vhd_path.exists():
-                        _diskpart([f'select vdisk file="{vhd_path}"', "detach vdisk"], parent)
-                        if volume_total and _windows_volume_space(root)[0] == volume_total:
-                            raise SandboxError("o VHDX Windows permaneceu montado")
-                        _remove_vhdx(vhd_path)
+                    _cleanup_windows_vhdx(
+                        root,
+                        vhd_path,
+                        parent,
+                        volume_mounted=volume_mounted,
+                        vhd_attached=vhd_attached,
+                        expected_volume_total=volume_total,
+                    )
             if cleanup_errors:
                 raise SandboxError(
                     "não foi possível fechar handles Windows: " + ", ".join(cleanup_errors)
