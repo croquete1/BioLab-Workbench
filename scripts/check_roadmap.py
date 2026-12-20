@@ -21,19 +21,29 @@ MALFORMED_CRITERION = re.compile(r'^- \[.*?\]\s+F\d')
 EVIDENCE = re.compile(r' Evidência: https://github\.com/croquete1/BioLab-Workbench/commit/([0-9a-f]{40})[ \t]*\Z')
 
 
-FIELD_PUNCTUATION = frozenset(' .,;:!?-–—/()"\'’“”#&@+%')
+FIELD_MARKUP = frozenset('[]<>\x60\\*_~$|')
 ENTITY_START = re.compile(r'&(?:#|[A-Za-z][A-Za-z0-9]*;)')
-INVISIBLE_LETTERS = frozenset('\u115f\u1160\u3164\uffa0')
+INVISIBLE_FIELD_CHARS = frozenset('\u115f\u1160\u2800\u3164\uffa0')
 
 
 def require_plain_field(value, name):
     """Prosa canónica num único campo; não tenta interpretar Markdown."""
     has_word = False
     for index, char in enumerate(value):
-        kind = category(char)[0]
-        if kind in ('L', 'N') and char not in INVISIBLE_LETTERS:
+        char_category = category(char)
+        kind = char_category[0]
+        if char in INVISIBLE_FIELD_CHARS:
+            raise ValueError(f'{name} contém um carácter de preenchimento invisível.')
+        if kind in ('L', 'N'):
             has_word = True
-        elif kind == 'M' or char in FIELD_PUNCTUATION:
+        elif kind == 'M' or char_category == 'Zs':
+            continue
+        elif kind in ('P', 'S') and char not in FIELD_MARKUP:
+            continue
+        elif (char == '_' and 0 < index < len(value) - 1
+              and (value[index - 1].isalnum() or category(value[index - 1])[0] == 'M')
+              and value[index + 1].isalnum()):
+            # Um sublinhado entre caracteres de uma palavra é um identificador literal.
             continue
         elif (char == '*' and index > 0 and value[index - 1].isalnum()
               and (index + 1 == len(value) or value[index + 1] in ' .,;:!?)/')):
