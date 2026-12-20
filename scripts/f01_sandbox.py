@@ -950,12 +950,6 @@ def run_windows() -> dict[str, object]:
                 [
                     f'select vdisk file="{vhd_path}"', "attach vdisk",
                     "create partition primary", f"format fs=ntfs quick label={label}",
-                ],
-                parent,
-            )
-            _diskpart(
-                [
-                    f'select vdisk file="{vhd_path}"', "select partition=1",
                     f'assign mount="{root}"',
                 ],
                 parent,
