@@ -1,5 +1,9 @@
 # Dossier de revisão técnica F01
 
+## Proveniência MSVC após a #512
+
+Revisão técnica por agente — não independente. [Quatro VSIX e dez DLL](F01-LLVM.md) conferidos. Separar a correspondência dos sete membros da amostra e a validade das assinaturas à data dos carimbos da confiança na distribuição. A seleção original omitia Store e Redist. Manter a nova seleção fora de execução até reconciliar o canal, o catálogo e os tamanhos, validar os termos aplicáveis e rever o ambiente real. Sem decisão de redistribuição.
+
 ## Ubuntu após a #511
 
 Revisão técnica por agente — não independente. Os [registos Launchpad](F01-LLVM.md) corroboram os quatro signatários primários e os 24 binários do inventário. A comparação offline fixa os 14 registos publicados. Não autentica a identidade dos titulares nem atesta a construção. Rever confiança e direitos sobre os ficheiros efetivamente usados antes de admitir uma imagem. A divergência canal–catálogo Windows mantém-se.

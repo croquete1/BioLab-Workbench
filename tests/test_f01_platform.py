@@ -58,6 +58,45 @@ class PlatformTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 platform.catalog(io.BytesIO(alternative + b"x"), alternative=True)
 
+    def test_msvc_binds_exact_paths_and_package_roles(self):
+        digest = hashlib.sha256(b"x").hexdigest()
+        sample = {f"msvc/lib/x64/{i}.lib": {"bytes": 1, "sha256": digest} for i in range(7)}
+        dlls = {platform.CRT_ROOT + f"{i}.dll": (1, digest) for i in range(10)}
+
+        def verify(lib_dir="lib/x64/", role="lib/x64/", change=False):
+            pins = {}
+            data = bytearray()
+            for label, kind in (("a", role), ("b", "runtime")):
+                buf = io.BytesIO()
+                with zipfile.ZipFile(buf, "w") as archive:
+                    if label == "a":
+                        for i in range(7):
+                            archive.writestr(platform.MSVC_ROOT + lib_dir + f"{i}.lib", b"x")
+                    else:
+                        archive.writestr("Contents/VC/Redist/debug_nonredist/test.dll", b"x")
+                        for name in dlls:
+                            archive.writestr(name, b"y" if change else b"x")
+                raw = buf.getvalue()
+                pins[label] = (len(raw), hashlib.sha256(raw).hexdigest(), kind)
+                data.extend(frame(label.encode()) + frame(raw))
+            with patch.multiple(platform, MSVC_PACKAGES=pins, CRT_TOTAL=10,
+                                CRT_SELECTION=platform.fingerprint(dlls)), patch.object(
+                    platform, "llvm_reference", return_value={"sdk_observation": sample}):
+                return platform.msvc_inventory(io.BytesIO(data))
+
+        self.assertEqual(verify()["runtime_dlls"], 10)
+        for options in ({"lib_dir": "lib/x64/uwp/"}, {"role": "include/"}, {"change": True}):
+            with self.subTest(options=options), self.assertRaises(ValueError):
+                verify(**options)
+
+    def test_msvc_rejects_mixed_tools_before_reading_zip(self):
+        first = min(platform.MSVC_PACKAGES)
+        other = b"Microsoft.VC.14.44.17.14.CRT.x64.Desktop.base.vsix"
+        with patch.object(zipfile, "ZipFile", side_effect=AssertionError):
+            for data in (frame(other), frame(first.encode()) + frame(b"invalid")):
+                with self.assertRaises(ValueError):
+                    platform.msvc_inventory(io.BytesIO(data))
+
     def test_inventory_rejects_unknown_package_before_zip(self):
         with patch.object(platform, "NUGET_SDK", {"pkg": (3, "0" * 64)}), patch.object(
                 zipfile, "ZipFile", side_effect=AssertionError):

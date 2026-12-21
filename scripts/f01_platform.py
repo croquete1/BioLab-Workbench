@@ -61,17 +61,75 @@ SDK_TOTAL = 345_134_816
 SDK_MAX_MEMBER = 44_217_734
 
 
+def pinned_archive(stream: BinaryIO, package: str, size: int, digest: str) -> zipfile.ZipFile:
+    check_member_header(stream, package, size)
+    raw = stream.read(size)
+    if len(raw) != size or hashlib.sha256(raw).hexdigest() != digest:
+        raise ValueError
+    return zipfile.ZipFile(io.BytesIO(raw))
+
+
+MSVC_PACKAGES = {
+    "Microsoft.VC.14.44.17.14.CRT.Headers.base.vsix": (
+        2_116_223, "852382a9aa73502b7849c1bcadfb603ba7175c4e8b60e6aba03c7de711d4ece5", "include/"),
+    "Microsoft.VC.14.44.17.14.CRT.Redist.X64.base.vsix": (
+        3_224_191, "4aaf54db0bfc9435f7c3660e1a00237a4b556042bfeea64bde44c2e0194e6ee5", "runtime"),
+    "Microsoft.VC.14.44.17.14.CRT.x64.Store.base.vsix": (
+        27_596_908, "9135b03c0df53c7a0aa9bef7230a1c2ff4263a0ee7baa7e419d034f484f6bb56", "lib/x64/"),
+    "Microsoft.VC.14.44.17.14.Tools.HostX64.TargetX64.base.vsix": (
+        26_607_271, "f4ad3cee4ef18e9f36382399261de27be6910ab3467178d7e687377ec841306d", "bin/Hostx64/x64/"),
+}
+MSVC_ROOT = "Contents/VC/Tools/MSVC/14.44.35207/"
+CRT_ROOT = "Contents/VC/Redist/MSVC/14.44.35112/x64/Microsoft.VC143.CRT/"
+CRT_TOTAL = 1_845_512
+CRT_SELECTION = "4f75f43a273a1b8e1f899d15a5b9996c830a39d8990c6677408d31dc148433c8"
+
+
+def msvc_inventory(stream: BinaryIO) -> dict[str, object]:
+    sample = llvm_reference("windows-x64")["sdk_observation"]
+    expected = {MSVC_ROOT + k[5:]: v for k, v in sample.items() if k.startswith("msvc/")}
+    runtime: dict[str, object] = {}
+    seen = set()
+    total = 0
+    for package, (size, digest, role) in sorted(MSVC_PACKAGES.items()):
+        with pinned_archive(stream, package, size, digest) as archive:
+            for entry in archive.infolist():
+                name = entry.filename
+                if role == "runtime":
+                    if not name.startswith(CRT_ROOT):
+                        continue
+                    if not name.endswith(".dll") or total + entry.file_size > CRT_TOTAL:
+                        raise ValueError
+                elif name not in expected or not name.startswith(MSVC_ROOT + role):
+                    continue
+                elif entry.file_size != expected[name]["bytes"]:
+                    raise ValueError
+                if name.casefold() in seen:
+                    raise ValueError
+                seen.add(name.casefold())
+                with archive.open(entry) as member:
+                    sha, length = digest_stream(member, entry.file_size)
+                if length != entry.file_size:
+                    raise ValueError
+                if role == "runtime":
+                    runtime[name] = (length, sha)
+                    total += length
+                elif sha != expected[name]["sha256"]:
+                    raise ValueError
+    if (stream.read(1) or len(expected) != 7 or len(seen) != 17 or len(runtime) != 10
+            or total != CRT_TOTAL or fingerprint(runtime) != CRT_SELECTION):
+        raise ValueError
+    return {"sample_matches": len(expected), "runtime_dlls": len(runtime),
+            "runtime_bytes": total, "runtime_sha256": CRT_SELECTION, "compatibility_verified": False}
+
+
 def sdk_inventory(stream: BinaryIO) -> dict[str, object]:
     rows: dict[str, object] = {}
     seen = set()
     total = 0
     for package, (size, digest) in sorted(NUGET_SDK.items()):
-        check_member_header(stream, package, size)
-        raw = stream.read(size)
-        if len(raw) != size or hashlib.sha256(raw).hexdigest() != digest:
-            raise ValueError
         # Only parse pinned packages. Never extract paths or load their binaries.
-        with zipfile.ZipFile(io.BytesIO(raw)) as archive:
+        with pinned_archive(stream, package, size, digest) as archive:
             for entry in archive.infolist():
                 name = entry.filename
                 if not name.startswith(SDK_PREFIXES) and name not in SDK_TOOLS:
@@ -86,7 +144,6 @@ def sdk_inventory(stream: BinaryIO) -> dict[str, object]:
                     raise ValueError
                 rows[name] = (length, sha)
                 total += length
-        del raw
     if stream.read(1) or total != SDK_TOTAL or fingerprint(rows) != SDK_SELECTION:
         raise ValueError
     return {"members": len(rows), "selected_bytes": total, "selection_sha256": SDK_SELECTION,
@@ -148,7 +205,7 @@ def catalog(stream: BinaryIO, *, framed: bool = False,
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
     parser.add_argument("mode", choices=("channel", "catalog", "packages", "sample", "nuget-sdk",
-                                         "nuget-inventory"))
+                                         "nuget-inventory", "msvc-inventory"))
     parser.add_argument("--alternative", action="store_true", help="VS 17.14.38010.16 only")
     args = parser.parse_args()
     if args.alternative and args.mode not in ("catalog", "packages"):
@@ -158,6 +215,9 @@ def main() -> int:
         "mode": args.mode, "execution_authorized": False, "signature_verified": False,
         "provenance_verified": False, "rights_verified": False, "isolation_verified": False,
     }
+    if args.mode == "msvc-inventory":
+        result.update(msvc_inventory(stream))
+        return write_inventory_json(result)
     if args.mode == "nuget-inventory":
         result.update(sdk_inventory(stream))
         return write_inventory_json(result)
