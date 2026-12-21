@@ -18,6 +18,40 @@ class Clang64Tests(unittest.TestCase):
         path = Path(__file__).resolve().parents[1] / "docs" / "f01-clang64.json"
         self.raw = path.read_bytes().replace(b"\r\n", b"\n")
         self.rows = json.loads(self.raw)["packages"]
+        self.selection = path.with_name("f01-clang64-members.json").read_bytes()
+
+    def test_selected_members(self):
+        members = platform.clang64_reference(io.BytesIO(self.raw), io.BytesIO(self.selection))
+        self.assertEqual(len(members), 55)
+        self.assertEqual(sum(size for size, _ in members.values()), 246830955)
+        self.assertEqual(sum("/share/licenses/" in name for name in members), 28)
+        with self.assertRaises(ValueError):
+            platform.clang64_reference(io.BytesIO(self.raw), io.BytesIO(self.selection + b" "))
+
+    def test_missing_dll_or_notice(self):
+        for path in ("clang64/bin/libz-1.dll", "clang64/bin/zlib1.dll", "clang64/bin/libLLVM-23.dll",
+                     "clang64/bin/clang.exe"):
+            doc = json.loads(self.selection)
+            del doc["members"][path]
+            with self.subTest(path=path), self.assertRaises(ValueError):
+                platform.check_clang64_members(doc, set(self.rows))
+        doc = json.loads(self.selection)
+        doc["members"] = {k: v for k, v in doc["members"].items()
+                          if not (v["package"] == "clang" and "/share/licenses/" in k)}
+        with self.assertRaises(ValueError):
+            platform.check_clang64_members(doc, set(self.rows))
+
+    def test_clang64_import_boundaries(self):
+        for dependency in ("unlisted.dll", "msvcp140.dll"):
+            doc = json.loads(self.selection)
+            doc["members"]["clang64/bin/clang.exe"]["imports"].append(dependency)
+            with self.subTest(dependency=dependency), self.assertRaises(ValueError):
+                platform.check_clang64_members(doc, set(self.rows))
+        for name in ("extra.dll", "LIBZ-1.DLL"):
+            doc = json.loads(self.selection)
+            doc["members"]["clang64/bin/" + name] = doc["members"]["clang64/bin/libz-1.dll"]
+            with self.subTest(name=name), self.assertRaises(ValueError):
+                platform.check_clang64_members(doc, set(self.rows))
 
     def test_inventory_and_signature_pairs(self):
         members = platform.clang64_reference(io.BytesIO(self.raw.replace(b"\n", b"\r\n")))

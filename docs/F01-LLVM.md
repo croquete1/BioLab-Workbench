@@ -230,3 +230,40 @@ Para repetir a comparação de bytes, fornecer a python -m scripts.f01_platform 
 ### Comparação com LLVM-MinGW
 
 O [arquivo UCRT x86_64 20261215](https://github.com/mstorsjo/llvm-mingw/releases/tag/20261215) tem 190 743 735 bytes e SHA-256 3a8a99a53ba23f48e8f9c41214e3170a97aeb1b0b7d9dd2eb4e2c514669a2797, recalculado em memória. A tag c2c348640473387f9955d596791ebe39c6b52d0b e o [commit](https://github.com/mstorsjo/llvm-mingw/tree/75e3a85a31b8375785d5a8b1656b3c5bf1c5144a) surgiram sem assinatura. A consulta de atestação por digest devolveu HTTP 404, resultado inconclusivo. A [licença ISC](https://github.com/mstorsjo/llvm-mingw/blob/75e3a85a31b8375785d5a8b1656b3c5bf1c5144a/LICENSE.txt) abrange os componentes próprios. O ZIP inclui outras arquiteturas, Python e BusyBox com termos separados. Adiar esta via devido à proveniência mais fraca e à seleção adicional necessária.
+
+## CLANG64 para a avaliação documental de OpenMM Windows
+
+[Reserva](https://github.com/croquete1/BioLab-Workbench/issues/7#issuecomment-7927793478), base 190e4afa4196efa667f241270d408d59ca95465e. A [aprovação do proprietário em regime F01 assistido](https://github.com/croquete1/BioLab-Workbench/pull/515#issuecomment-7927785493) prioriza apenas esta avaliação documental. Mantêm-se adiadas a via LLVM-MinGW e a troca direta no RDKit.
+
+### Observação estática no Windows
+
+Conferi os 20 pacotes contra [a referência da #515](f01-clang64.json) em tamanho e SHA-256 antes de percorrer os arquivos com Python 3.14.4. Sem instalação ou importação de código. Para a inspeção estática usei dumpbin.exe /dependents de MSVC 14.44.35207 já instalado (SHA-256 CFEE7ED764B7B0866AAE0BE12F9C0AD2A7F5AECC4046BA2B7DE26335827CA815), após verificar Authenticode de dumpbin e link. Ficheiros temporários numerados .bin em pasta exclusiva removida no fim. O comparador offline não requer MSVC, dumpbin ou o canal Visual Studio.
+
+O [inventário de membros](f01-clang64-members.json) fixa caminhos, pacotes, tamanhos, hashes e nomes importados. A segunda leitura dos pacotes conferiu a origem de cada membro e a máquina PE AMD64 dos 20 binários. A seleção de 55 ficheiros compreende os seguintes grupos.
+
+| Grupo | Total | Alcance |
+|---|---:|---|
+| Ferramentas e bibliotecas de partida | 12 | Oito executáveis e quatro DLL candidatas, incluindo libc++, libomp, libunwind e libwinpthread. A seleção inicial não demonstra utilização. |
+| DLL adicionais | 8 | libclang-cpp, libLLVM-23, libffi-8, libiconv-2, libxml2-16, libz-1, zlib1 e libzstd. |
+| Amostras de cabeçalhos, objetos e bibliotecas | 7 | windows.h, vector, crt2.o, libkernel32.a, libucrt.a, libc++.a e builtins x86_64. |
+| Avisos e documentação de licença | 28 | 19 conteúdos distintos, com pelo menos um ficheiro por pacote. Preservar a associação mesmo quando os hashes coincidem. |
+
+ld.lld.exe e libLLVM-23.dll referenciam libz-1.dll. libxml2-16.dll referencia zlib1.dll. Ambas pertencem ao pacote zlib. Conferir os dois nomes sem tratar um como substituto do outro. Restam 22 nomes externos declarados, incluindo contratos API Set e UCRT. A lista externa não concede autorização de carregamento. Não foi demonstrada a resolução numa imagem Windows isolada, a ausência de cargas dinâmicas, a cobertura de processos auxiliares ou a suficiência dos sete ficheiros de amostra.
+
+### Repetição independente da análise de arquivos
+
+Usar python -m scripts.f01_platform clang64-members com os 55 pares caminho e conteúdo, por ordem lexicográfica dos caminhos completos em members. Cada bloco começa pelo comprimento em oito bytes sem sinal big-endian. Comparação real de 246 830 955 bytes. O modo clang64 anterior continua a conferir os 45 materiais de distribuição. A nova comparação exige os dois índices locais fixados, confere o grafo declarado e os bytes recebidos. Não descomprime pacotes nem volta a calcular importações. A origem dos membros e as assinaturas exigem validação externa.
+
+Antes da próxima decisão, delimitar os materiais em falta e conferir a imagem Windows, as dependências externas e os direitos dos membros efetivamente usados. Manter as receitas existentes inalteradas até revisão dos requisitos de compatibilidade e isolamento.
+
+### Triagem dos 19 textos distintos
+
+Conferi os hashes dos 28 ficheiros e comparei cabeçalhos, identificadores e ressalvas dos textos distintos com as declarações do índice. Prefixos SHA-256 remetem para os valores integrais no inventário. A triagem não substitui a leitura integral dos termos e das exceções aplicáveis por ficheiro.
+
+| Componentes | Prefixos | Observação |
+|---|---|---|
+| clang, compiler-rt, libc++, libunwind, lld, LLVM e OpenMP | ebcd9bbf, 1a8f1058, 539dd7ae, b5efebca, f7891568, 8d85c105, fdad1758 | Apache 2.0 com exceções LLVM nos cabeçalhos. Conservar as sete variantes. |
+| CRT e headers MinGW-w64 | 99a69660, 1db8da07, f38e6194, 8d8f9924 | ZPL 2.1 com ressalvas, avisos próprios de runtime e referências a componentes GPL. O DDK opcional refere ReactOS e termos mistos. Não presumir que integra a seleção necessária. |
+| libiconv | 8ceb4b9e, 20e50fe7, ff0400ff | README distingue bibliotecas e cabeçalhos LGPL do programa e documentação GPL. O grafo inclui libiconv-2.dll via libxml2-16.dll. |
+| libffi, winpthreads e libxml2 | 17b64dc6, 63263614, 5d487388 | Termos permissivos com avisos distintos. Rever ressalvas de libxml2 e secções BSD de winpthreads. |
+| zlib e zstd | e32ff4e0, 70552664 | Aviso zlib e texto BSD de Zstandard. O índice de zstd menciona também alternativa GPL. Não concluir que o conjunto de avisos é suficiente para redistribuição. |

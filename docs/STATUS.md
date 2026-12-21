@@ -1,5 +1,9 @@
 # Estado e continuidade
 
+## F01.1 após a [#515](https://github.com/croquete1/BioLab-Workbench/pull/515)
+
+Integrada em 190e4af com [aprovação do proprietário em regime F01 assistido](https://github.com/croquete1/BioLab-Workbench/pull/515#issuecomment-7927785493) sobre 3ef06d7404975f767f69f9ad7dae02d321359896. [CI pós-merge](https://github.com/croquete1/BioLab-Workbench/actions/runs/50907669592) Windows/Linux 8/8, upstream-smoke dispensado. Prioridade documental CLANG64 para OpenMM Windows. Adiados LLVM-MinGW e troca direta para RDKit. [Amostra e dependências](F01-LLVM.md) com 55 membros e 22 nomes externos. Conferir os fornecedores desses nomes na imagem Windows proposta e rever os termos dos membros necessários. Sem autorização de execução. F01 aberta, 3/47 e 1/14.
+
 ## F01.1 após a [#514](https://github.com/croquete1/BioLab-Workbench/pull/514)
 
 Integrada em 66d62f0 com [autorização de merge](https://github.com/croquete1/BioLab-Workbench/pull/514#issuecomment-7927240850). [CI pós-merge](https://github.com/croquete1/BioLab-Workbench/actions/runs/50903850048) Windows/Linux 8/8, upstream-smoke dispensado. [Alternativa CLANG64](F01-LLVM.md) com 20 pacotes assinados para avaliação documental sem depender do canal Visual Studio. Aguardar [decisão por candidato](F01-REVIEW.md), conferir confiança nas chaves, membros e direitos. Sem mudança nos planos ou autorização de execução. F01 aberta, 3/47 e 1/14.

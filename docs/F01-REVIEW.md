@@ -1,12 +1,18 @@
 # Dossier de revisão técnica F01
 
-## Alternativa Windows após a #514
+## Decisão documental da #515 e avaliação CLANG64
+
+[Aprovação do proprietário em regime F01 assistido](https://github.com/croquete1/BioLab-Workbench/pull/515#issuecomment-7927785493) no SHA 3ef06d7404975f767f69f9ad7dae02d321359896. Priorizar a avaliação CLANG64 para o núcleo OpenMM no Windows. Adiar LLVM-MinGW e a troca direta no RDKit. Merge da documentação e do comparador autorizado sem execução. A decisão não constitui revisão científica independente ou parecer jurídico.
+
+Revisão técnica por agente — não independente. O [inventário CLANG64](F01-LLVM.md) permite conferir a amostra e identifica oito DLL adicionais. O grafo estático não mostrou importações diretas de msvcp140.dll ou vcruntime140.dll nos 20 binários examinados. A resolução dos 22 nomes externos, o conteúdo final da imagem, as licenças e a compatibilidade continuam pendentes. Não integrar estes materiais nos planos executáveis.
+
+## Proposta histórica após a #514
 
 Revisão técnica por agente — não independente. Recomendo avaliar [MSYS2 CLANG64](F01-LLVM.md) primeiro no núcleo nativo Windows do OpenMM. O plano já desliga os bindings Python. Manter a exigência de intérprete para etapas de construção, CMake e Ninja fixados, sem invocar pacman ou scripts de instalação. A alternativa exige uma receita distinta para clang/clang++, ld.lld, llvm-ar, llvm-ranlib, recursos e runtime libc++. Fixar os membros necessários, verificar a cadeia de DLL e rever os avisos antes de pedir avaliação de isolamento e aprovação. Preservar os testes de referência, exclusões de recursos e requisitos de atestação. Não há prova de compilação ou execução.
 
 Para RDKit, a receita exige python315.lib, NumPy e Boost.Python. A fotografia CLANG64 fornece Python 3.14.11-1, NumPy 2.5.5-1 e Boost 1.93.0-2. O [Python MSYS2](https://www.msys2.org/docs/python/) tem ABI de extensões distinta da distribuição oficial. Não trocar o intérprete ou reutilizar wheels CPython. Exigir uma pilha coerente com a versão e ABI aprovadas ou manter esta frente bloqueada.
 
-Decisão solicitada ao proprietário em regime F01 assistido: priorizar ou adiar a avaliação documental de CLANG64 para OpenMM Windows. Adiar LLVM-MinGW e a substituição direta para RDKit. A alternativa não corrige o catálogo Microsoft e a aprovação documental não autoriza execução.
+Proposta entretanto decidida na #515 em regime F01 assistido: priorizar ou adiar a avaliação documental de CLANG64 para OpenMM Windows. Adiar LLVM-MinGW e a substituição direta para RDKit. A alternativa não corrige o catálogo Microsoft e a aprovação documental não autoriza execução.
 
 ## Distribuição Microsoft após a #513
 
