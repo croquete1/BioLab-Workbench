@@ -1,5 +1,9 @@
 # Estado e continuidade
 
+## F01.1 após a [#513](https://github.com/croquete1/BioLab-Workbench/pull/513)
+
+Integrada em c57961e com [autorização de merge](https://github.com/croquete1/BioLab-Workbench/pull/513#issuecomment-7926808008). [CI pós-merge](https://github.com/croquete1/BioLab-Workbench/actions/runs/50900792797) Windows/Linux 8/8, upstream-smoke dispensado. O [diagnóstico Microsoft](F01-LLVM.md) separa a divergência do catálogo (tamanho e SHA-256) dos quatro VSIX (tamanhos). Obter confirmação do fornecedor ou uma distribuição coerente e repetir channel-declared antes de rever assinaturas, direitos e conteúdo. Relatório preparado, sem envio ou execução de upstreams. F01 aberta, 3/47 e 1/14.
+
 ## F01.1 após a [#512](https://github.com/croquete1/BioLab-Workbench/pull/512)
 
 Integrada em e6419eb com [autorização de merge](https://github.com/croquete1/BioLab-Workbench/pull/512#issuecomment-7926408192). [CI pós-merge](https://github.com/croquete1/BioLab-Workbench/actions/runs/50897996197) Windows/Linux 8/8, upstream-smoke dispensado. [Proveniência MSVC](F01-LLVM.md) rastreada até quatro VSIX. A seleção anterior omitia as bibliotecas de importação e as DLL. Reconciliar a distribuição Microsoft e rever os direitos dos componentes antes de qualquer proposta de execução. F01 aberta, 3/47 e 1/14.

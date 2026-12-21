@@ -40,9 +40,52 @@ class PlatformTests(unittest.TestCase):
                 report = platform.channel_report(io.BytesIO(pair))
                 self.assertEqual(report["size_matches"], size_ok)
                 self.assertEqual(report["sha256_matches"], hash_ok)
+                if size_ok and hash_ok:
+                    with patch.object(platform, "read_catalog", side_effect=AssertionError):
+                        self.assertTrue(platform.declared_catalog(io.BytesIO(pair))["declaration_matches"])
+                else:
+                    with self.assertRaises(ValueError):
+                        platform.declared_catalog(io.BytesIO(pair))
                 for bad in (b"", b"x" + pair[1:], pair[:-1], pair + b"x", pair[:-1] + b"x"):
                     with self.assertRaises(ValueError):
                         platform.channel_report(io.BytesIO(bad))
+                    with self.assertRaises(ValueError):
+                        platform.declared_catalog(io.BytesIO(bad))
+
+    def test_channel_msvc_separates_declared_sizes_and_pinned_bytes(self):
+        digest = hashlib.sha256(self.payload).hexdigest()
+        name = "tool.vsix"
+        data = frame(name.encode()) + frame(self.payload)
+        payload = self.package["payloads"][0]
+        payload["fileName"] = name
+        self.package["type"] = "Vsix"
+        with patch.multiple(platform, TOOLS_ID="tool", MSVC_PACKAGES={},
+                            ALTERNATIVE_TOOLS_SHA=digest, VSIX_BYTES={digest: len(self.payload)}):
+            def compare(raw=data):
+                return platform.compare_vsix(io.BytesIO(raw), [self.package])[name]
+
+            self.assertTrue(compare()["size_matches"])
+            payload["size"] += 1
+            self.assertFalse(compare()["size_matches"])
+            self.assertTrue(compare()["sha256_matches"])
+            payload["sha256"] = "0" * 64
+            self.assertFalse(compare()["sha256_matches"])
+            for bad in (data[:-1], data + b"x", data[:-1] + b"x", data.replace(b"tool", b"host")):
+                with self.assertRaises(ValueError):
+                    compare(bad)
+            with self.assertRaises(ValueError):
+                platform.compare_vsix(io.BytesIO(data), [self.package, self.package])
+
+    def test_extended_channel_requires_every_check(self):
+        checks = ("size_matches", "sha256_matches", "build_matches", "vsix_matches")
+        for failed in (*checks, None):
+            result = {key: key != failed for key in checks}
+            with patch.object(platform.sys, "argv", ["platform", "channel-msvc"]), patch.object(
+                    platform, "channel_report", return_value=result), patch.object(
+                    platform, "write_inventory_json", return_value=0) as write:
+                self.assertEqual(platform.main(), int(failed is not None))
+                for flag in ("execution_authorized", "signature_verified", "provenance_verified"):
+                    self.assertFalse(write.call_args.args[0][flag])
 
     def test_separate_catalogs(self):
         alternative = self.raw + b" "
