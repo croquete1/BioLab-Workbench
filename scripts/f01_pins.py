@@ -1,6 +1,15 @@
 """Reviewed input identities shared between the offline F01 tools."""
 
 INDEX_SHA256 = "920049fd6bdadfed57169a0fac436ad0de4cb06c18a38a04d5d47a867e41cda4"
+NOTICES_SHA256 = "326553c729c4ed1b67c7b0e9bd6da1e1320e853d5af55e50ac6f499bfe4958ab"
+VIEWER_ORIGINALS = {
+    "src/apps/viewer/extensions.ts": "886373fd8e373deca698e2524df06088b3a702baa797af483b9c3de19f28b0ac",
+    "src/apps/viewer/index.ts": "d23a8782a6f88a47c574fad0d0afabea6430718573bc6757d1b5d7c6049cdc95",
+}
+VIEWER_DERIVED = {
+    "src/apps/viewer/extensions.ts": "501f184fe5a166a15b6389f98605e1170a5b5efdf084fafe226856bb94d683ad",
+    "src/apps/viewer/index.ts": "52f721ca0e2de876e7e0f7d3b00ac04f3cc34e7bcf59b866b57ceb11b3e5e14b",
+}
 VIEWER_DIGESTS = {
     "package.json": "017f5e7fe61e3e4abd8c76da903506b59f28f9683641f96b381aeae803b3889f",
     "package-lock.json": "d40889eefb7590de4895c59fe31cdea8464ca9fa3fcdd9c9f3fba55028177ef0",

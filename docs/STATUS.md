@@ -1,5 +1,9 @@
 # Estado e continuidade
 
+## F01 após a integração da #493
+
+[PR #493](https://github.com/croquete1/BioLab-Workbench/pull/493) integrada em efc95d0. [CI](https://github.com/croquete1/BioLab-Workbench/actions/runs/50818829733) com oito verificações aprovadas e uma omitida. A [correção proposta para Mol*](F01-VIEWER.md) exige nova revisão nos dois sistemas. F01 aberta, 3/47 e 1/14. Sem compilação nem autorização de execução.
+
 ## F01 após a integração da #492
 
 O [proprietário aprovou a preparação](https://github.com/croquete1/BioLab-Workbench/pull/492#issuecomment-7914220462) no SHA `8fd2dd62e463dc57d37dd9e38e44606cd7bd0c85`. A main `b584058c6084ad2d758802f6d3496d3cc3cab576` tem a mesma árvore. A [CI pós-merge](https://github.com/croquete1/BioLab-Workbench/actions/runs/50815371705) passou 8/8 checks obrigatórios, com upstream-smoke ignorado. A [versão v2 proposta dos planos](F01-BUILDS.md) inclui a seleção npm e o índice OpenMM nos âmbitos próprios e fixa quatro arquivos adicionais de RDKit. A análise detetou escritas de CMake na árvore de origem que exigem preparação isolada. Ainda faltam a composição final, os direitos aplicáveis, o isolamento demonstrado, a identidade do produtor, revisão qualificada e autorização de execução por SO. Nenhum build ou smoke de upstream foi executado. F01 aberta, 3/47 critérios e 1/14 fases.

@@ -1,5 +1,7 @@
 # F01.1 — materiais do viewer e exclusões OpenMM
 
+Consultar o [índice de avisos e as limitações da projeção](F01-VIEWER.md).
+
 Base `8a5f08b179afd67fee533c54efd2ff5f62635c7d`, reservas [#7913735726](https://github.com/croquete1/BioLab-Workbench/issues/7#issuecomment-7913735726), [#7913808196](https://github.com/croquete1/BioLab-Workbench/issues/7#issuecomment-7913808196) e [#7913903401](https://github.com/croquete1/BioLab-Workbench/issues/7#issuecomment-7913903401). Revisão técnica por agente — não independente. Observações de 2026-12-21. Nenhum pacote foi instalado, importado ou executado.
 
 ## Inventário npm completo
@@ -27,7 +29,7 @@ Os hashes dos documentos usam JSON ASCII ordenado por chave, sem espaços separa
 
 ### Avisos da seleção
 
-A seleção declara 191 MIT, duas Apache-2.0, uma combinação Apache-2.0 AND BSD-3-Clause, uma ISC, uma Python-2.0, uma BSD-3-Clause e uma 0BSD. Entre os arquivos sem ficheiro separado identificado, permanecem na projeção as 26 variantes @esbuild, @bufbuild/protobuf e varint.
+A seleção declara 191 MIT, duas Apache-2.0, uma combinação Apache-2.0 AND BSD-3-Clause, uma ISC, uma Python-2.0, uma BSD-3-Clause e uma 0BSD. Entre os arquivos sem ficheiro separado identificado, permanecem na projeção as 26 variantes @esbuild, sass-embedded-all-unknown, sass-embedded-unknown-all, @bufbuild/protobuf e varint (30 no total). Os dois pacotes Sass partilham o gitHead do pacote principal e a [licença do repositório](https://github.com/sass/embedded-host-node/blob/6a4b569e4b2f098dab342df7084a7fbd2a754ae1/LICENSE) coincide com a do arquivo principal. Esta correspondência não determina os direitos de distribuição.
 
 - Os pacotes Linux e Windows x64 de esbuild 0.28.2 indicam o mesmo gitHead. O [texto de origem](https://github.com/evanw/esbuild/blob/609683d892977362a0f99026cb74b96263d728a9/LICENSE.md) tem SHA-256 `b40ec5baec7bb34fa5b1c09521fa3cd52d5fad7adafed74932a2010d3612a681`. Verificar componentes incorporados nos binários em separado.
 - Para @bufbuild/protobuf 2.17.0, [LICENSE](https://github.com/bufbuild/protobuf-es/blob/01a8c3b7c95d17758c641b2b9e8ee2f14a3ee9d7/LICENSE) tem SHA-256 `c04b4216f1cd4c5a4f7fb2f2a1b0ae70d847e9e0cac7c9dee9bf8cc03177c449`. Os ficheiros dist/cjs/wire/varint.js e dist/esm/wire/varint.js incluem atribuição Google e condições de redistribuição. Preservar ambas as origens.
