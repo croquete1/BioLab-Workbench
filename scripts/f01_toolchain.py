@@ -53,6 +53,22 @@ def compare_members(stream: BinaryIO, members: dict[str, tuple[int, str]]) -> in
     return total
 
 
+# These native plans declare no extra search roots, rule files or build helpers.
+EMPTY_CACHE_FIELDS = frozenset({
+    "CMAKE_SYSROOT", "CMAKE_FIND_ROOT_PATH", "CMAKE_PREFIX_PATH", "CMAKE_MODULE_PATH",
+    "CMAKE_PROGRAM_PATH", "CMAKE_INCLUDE_PATH", "CMAKE_LIBRARY_PATH", "CMAKE_FRAMEWORK_PATH",
+    "CMAKE_APPBUNDLE_PATH", "CMAKE_VS_WINDOWS_TARGET_PLATFORM_VERSION", "CMAKE_WINDOWS_KITS_10_DIR",
+    "CMAKE_TOOLCHAIN_FILE", "CMAKE_PROJECT_INCLUDE", "CMAKE_PROJECT_INCLUDE_BEFORE",
+    "CMAKE_PROJECT_TOP_LEVEL_INCLUDES", "CMAKE_USER_MAKE_RULES_OVERRIDE",
+} | {
+    f"CMAKE_{language}_{suffix}"
+    for language in ("C", "CXX")
+    for suffix in ("COMPILER_EXTERNAL_TOOLCHAIN", "COMPILER_LAUNCHER", "LINKER_LAUNCHER",
+                   "COMPILER_TARGET", "CLANG_TIDY", "CPPCHECK", "CPPLINT", "INCLUDE_WHAT_YOU_USE")
+})
+EMPTY_CACHE_PREFIXES = ("CMAKE_SYSROOT_", "CMAKE_FIND_ROOT_PATH_", "CMAKE_USER_MAKE_RULES_OVERRIDE_")
+
+
 def check_cache(data: bytes, candidate: str, system: str) -> int:
     """Compare declared cache values only. CMake can also use non-cache variables."""
     spec = recipe(candidate, system)
@@ -63,6 +79,7 @@ def check_cache(data: bytes, candidate: str, system: str) -> int:
     expected.update(CMAKE_COMMAND=command[0], CMAKE_CTEST_COMMAND=spec["expected_ctest"],
                     CMAKE_GENERATOR="Ninja")
     seen = set()
+    redirects = cache_dir = ""
     text = data.decode("utf-8").replace("\r\n", "\n")
     if "\x00" in text or "\r" in text:
         raise ValueError
@@ -90,16 +107,24 @@ def check_cache(data: bytes, candidate: str, system: str) -> int:
             public = key[1:].removesuffix("_RELEASE")
             if expected.get(public) != value:
                 raise ValueError
-        if value and (key.startswith(("CMAKE_SYSROOT_", "CMAKE_FIND_ROOT_PATH_"))
-                      or key in {"CMAKE_SYSROOT", "CMAKE_FIND_ROOT_PATH", "CMAKE_PREFIX_PATH",
-                                 "CMAKE_PROGRAM_PATH", "CMAKE_INCLUDE_PATH", "CMAKE_LIBRARY_PATH",
-                                 "CMAKE_VS_WINDOWS_TARGET_PLATFORM_VERSION", "CMAKE_WINDOWS_KITS_10_DIR",
-                                 "CMAKE_C_COMPILER_EXTERNAL_TOOLCHAIN", "CMAKE_CXX_COMPILER_EXTERNAL_TOOLCHAIN",
-                                 "CMAKE_C_LINKER_LAUNCHER", "CMAKE_CXX_LINKER_LAUNCHER"}):
+        if value and (key in EMPTY_CACHE_FIELDS or key.startswith(EMPTY_CACHE_PREFIXES)):
             raise ValueError
-        if key in {"CMAKE_TOOLCHAIN_FILE", "CMAKE_PROJECT_INCLUDE", "CMAKE_PROJECT_INCLUDE_BEFORE",
-                   "CMAKE_PROJECT_TOP_LEVEL_INCLUDES", "CMAKE_C_COMPILER_LAUNCHER",
-                   "CMAKE_CXX_COMPILER_LAUNCHER"} and value:
+        if key == "CMAKE_FIND_PACKAGE_REDIRECTS_DIR" and value:
+            redirects = value
+        if key == "CMAKE_CACHEFILE_DIR":
+            cache_dir = value
+    # CMake generates this entry. Check consistency, not the identity of the build root.
+    if redirects:
+        parts = cache_dir.split("/")
+        if (parts[-1] != "out" or any(part in {"", ".", ".."} for part in parts[1:])
+                or ";" in cache_dir or "\\" in cache_dir
+                or redirects != cache_dir + "/CMakeFiles/pkgRedirects"):
+            raise ValueError
+        if system == "windows-x64":
+            drive = parts[0]
+            if len(drive) != 2 or not drive[0].isascii() or not drive[0].isalpha() or drive[1] != ":":
+                raise ValueError
+        elif parts[0]:
             raise ValueError
     if not expected.keys() <= seen:
         raise ValueError
