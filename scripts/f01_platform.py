@@ -2,13 +2,15 @@
 
 import argparse
 import hashlib
+import io
 import json
 import sys
 from typing import BinaryIO
+import zipfile
 
 from scripts.cli_exit import exit_cli, report_error, write_inventory_json
-from scripts.f01_build_plan import frame_length, llvm_reference, unique_fields
-from scripts.f01_toolchain import compare_members
+from scripts.f01_build_plan import digest_stream, fingerprint, frame_length, llvm_reference, unique_fields
+from scripts.f01_toolchain import check_member_header, compare_members
 
 CATALOG_BYTES = 17_954_732
 CATALOG_SHA256 = "f0a50ea157222c29abd5ea6ff01bfc3c33b04e011c5e45ee2ca38ef0778e5643"
@@ -46,6 +48,49 @@ ALTERNATIVE_PACKAGES = {
 
 CHANNEL_BYTES = 91_703
 CHANNEL_SHA256 = "14ccdd4929aa08b2a381f35cb19b2fd65242db2fa2a7dd387c595b817a7ed99b"
+
+
+SDK_PREFIXES = (
+    "c/Include/10.0.26100.0/um/", "c/Include/10.0.26100.0/shared/",
+    "c/Include/10.0.26100.0/ucrt/", "c/um/x64/", "c/ucrt/x64/",
+)
+SDK_TOOLS = {"c/bin/10.0.26100.0/x64/" + tool
+             for tool in ("mt.exe", "mt.exe.config", "rc.exe", "rcdll.dll")}
+SDK_SELECTION = "b8c2859d1181563e21df1343b7a45f6f950d1b415f1fd91cc4ba916d42e3496f"
+SDK_TOTAL = 345_134_816
+SDK_MAX_MEMBER = 44_217_734
+
+
+def sdk_inventory(stream: BinaryIO) -> dict[str, object]:
+    rows: dict[str, object] = {}
+    seen = set()
+    total = 0
+    for package, (size, digest) in sorted(NUGET_SDK.items()):
+        check_member_header(stream, package, size)
+        raw = stream.read(size)
+        if len(raw) != size or hashlib.sha256(raw).hexdigest() != digest:
+            raise ValueError
+        # Only parse pinned packages. Never extract paths or load their binaries.
+        with zipfile.ZipFile(io.BytesIO(raw)) as archive:
+            for entry in archive.infolist():
+                name = entry.filename
+                if not name.startswith(SDK_PREFIXES) and name not in SDK_TOOLS:
+                    continue
+                if (name.casefold() in seen or not 0 < entry.file_size <= SDK_MAX_MEMBER
+                        or total + entry.file_size > SDK_TOTAL):
+                    raise ValueError
+                seen.add(name.casefold())
+                with archive.open(entry) as member:
+                    sha, length = digest_stream(member, entry.file_size)
+                if length != entry.file_size:
+                    raise ValueError
+                rows[name] = (length, sha)
+                total += length
+        del raw
+    if stream.read(1) or total != SDK_TOTAL or fingerprint(rows) != SDK_SELECTION:
+        raise ValueError
+    return {"members": len(rows), "selected_bytes": total, "selection_sha256": SDK_SELECTION,
+            "compatibility_verified": False}
 
 
 def channel_report(stream: BinaryIO) -> dict[str, object]:
@@ -102,7 +147,8 @@ def catalog(stream: BinaryIO, *, framed: bool = False,
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
-    parser.add_argument("mode", choices=("channel", "catalog", "packages", "sample", "nuget-sdk"))
+    parser.add_argument("mode", choices=("channel", "catalog", "packages", "sample", "nuget-sdk",
+                                         "nuget-inventory"))
     parser.add_argument("--alternative", action="store_true", help="VS 17.14.38010.16 only")
     args = parser.parse_args()
     if args.alternative and args.mode not in ("catalog", "packages"):
@@ -112,6 +158,9 @@ def main() -> int:
         "mode": args.mode, "execution_authorized": False, "signature_verified": False,
         "provenance_verified": False, "rights_verified": False, "isolation_verified": False,
     }
+    if args.mode == "nuget-inventory":
+        result.update(sdk_inventory(stream))
+        return write_inventory_json(result)
     if args.mode == "channel":
         result.update(channel_report(stream))
         status = write_inventory_json(result)
@@ -140,5 +189,5 @@ def main() -> int:
 if __name__ == "__main__":
     try:
         exit_cli(main())
-    except (ValueError, OSError):
+    except (ValueError, OSError, zipfile.BadZipFile):
         exit_cli(report_error("Observação de plataforma divergente ou indisponível.", 1))

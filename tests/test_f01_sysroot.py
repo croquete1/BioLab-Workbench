@@ -1,3 +1,4 @@
+import hashlib
 import io
 import json
 from pathlib import Path
@@ -13,6 +14,37 @@ class SysrootTests(unittest.TestCase):
         path = Path(__file__).resolve().parents[1] / "docs" / "f01-sysroot.json"
         self.data = path.read_bytes().replace(b"\r\n", b"\n")
         self.rows = json.loads(self.data)["packages"]
+
+    def test_build_record_pairs(self):
+        def frame(raw):
+            return len(raw).to_bytes(8, "big") + raw
+
+        def verify(files):
+            pins = {k: (len(v), hashlib.sha256(v).hexdigest()) for k, v in files.items()}
+            data = b"".join(frame(k.encode()) + frame(files[k]) for k in sorted(files))
+            with patch.object(linux, "BUILD_RECORDS", pins):
+                return linux.compare_records(io.BytesIO(data), members)
+
+        members = {"pool/main/a/alpha/a.deb": (12, "a" * 64)}
+        info = b"Checksums-Sha256:\n " + b"a" * 64 + b" 12 a.deb\n"
+        link = f" {hashlib.sha256(info).hexdigest()} {len(info)} alpha_1.buildinfo\n".encode()
+        pair = {"alpha_1.buildinfo": info, "alpha_1.changes": info + link}
+        self.assertEqual(verify(pair), 2 * len(info) + len(link))
+        for bad in (info, info + link + link, info.replace(b"12", b"13") + link,
+                    info + link.replace(b"alpha", b"other"), info.replace(b"Sha256", b"Sha1") + link):
+            with self.assertRaises(ValueError):
+                verify({**pair, "alpha_1.changes": bad})
+        with self.assertRaises(ValueError):
+            verify({"alpha_1.buildinfo": info})
+        members["pool/main/b/beta/b.deb"] = (1, "b" * 64)
+        with self.assertRaises(ValueError):
+            verify(pair)
+
+    def test_pinned_build_record_inventory(self):
+        self.assertEqual(len(linux.BUILD_RECORDS), 14)
+        self.assertEqual(sum(size for size, _ in linux.BUILD_RECORDS.values()), 345179)
+        with self.assertRaises(ValueError):
+            linux.compare_records(io.BytesIO(b""), linux.reference(io.BytesIO(self.data)))
 
     def test_pinned_ranges(self):
         if sys.platform == "linux":

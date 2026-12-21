@@ -32,7 +32,27 @@ class ToolchainTests(unittest.TestCase):
                     self.assertEqual(fields["CMAKE_DISABLE_FIND_PACKAGE_" + name], "TRUE")
                 cache = "".join(f"{key}:STRING={value}\r\n" for key, value in fields.items()).encode()
                 self.assertEqual(tools.check_cache(cache, candidate, system), len(fields))
+                generated = (b"CMAKE_FIND_PACKAGE_REDIRECTS_DIR:STATIC=/tmp/out/CMakeFiles/pkgRedirects\n"
+                             b"CMAKE_CACHEFILE_DIR:INTERNAL=/tmp/out\n")
+                if system == "windows-x64":
+                    generated = generated.replace(b"/tmp", b"C:/tmp")
+                self.assertEqual(tools.check_cache(cache + generated, candidate, system), len(fields))
+                for key in ("CMAKE_MODULE_PATH", "CMAKE_FRAMEWORK_PATH", "CMAKE_APPBUNDLE_PATH",
+                            "CMAKE_USER_MAKE_RULES_OVERRIDE", "CMAKE_USER_MAKE_RULES_OVERRIDE_C",
+                            "CMAKE_USER_MAKE_RULES_OVERRIDE_CXX", "CMAKE_C_COMPILER_TARGET",
+                            "CMAKE_CXX_CLANG_TIDY", "CMAKE_C_CPPCHECK", "CMAKE_CXX_CPPLINT",
+                            "CMAKE_C_INCLUDE_WHAT_YOU_USE", "CMAKE_FIND_PACKAGE_REDIRECTS_DIR"):
+                    with self.subTest(candidate=candidate, system=system, key=key):
+                        entry = f'"{key}":STRING='.encode()
+                        self.assertEqual(tools.check_cache(cache + entry, candidate, system), len(fields))
+                        with self.assertRaises(ValueError):
+                            tools.check_cache(cache + entry + b"/host/tool", candidate, system)
                 for invalid in (
+                    cache + generated.replace(b"/tmp/out/", b"/host/out/"),
+                    cache + generated.splitlines()[0],
+                    cache + generated.replace(b"/tmp", b"/tmp/.."),
+                    cache + generated.replace(b"/out", b"/other"),
+                    cache + generated.replace(b"/tmp", b"/tmp;/external"),
                     cache.replace(root.encode(), b"/host/", 1),
                     cache.replace(b"=TRUE", b"=FALSE", 1),
                     cache.replace(b"CMAKE_GENERATOR:", b"OTHER:"),

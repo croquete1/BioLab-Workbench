@@ -1,5 +1,9 @@
 # Dossier de revisão técnica F01
 
+## Ubuntu após a #511
+
+Revisão técnica por agente — não independente. Os [registos Launchpad](F01-LLVM.md) corroboram os quatro signatários primários e os 24 binários do inventário. A comparação offline fixa os 14 registos publicados. Não autentica a identidade dos titulares nem atesta a construção. Rever confiança e direitos sobre os ficheiros efetivamente usados antes de admitir uma imagem. A divergência canal–catálogo Windows mantém-se.
+
 ## Distribuições após a #509
 
 Revisão técnica por agente — não independente. No Windows, a resposta HTTP 206 ao pedido dos bytes 0–63 do catálogo alternativo indica um total de 17 957 851 bytes, coerente com a transferência completa da #508. O canal de SHA-256 14ccdd4929aa08b2a381f35cb19b2fd65242db2fa2a7dd387c595b817a7ed99b declara 30 443 625. A divergência permanece. Exigir um par canal e manifesto coerente e assinado antes de propor a distribuição. Não substituir o hash declarado pelo observado.

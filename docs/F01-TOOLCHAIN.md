@@ -52,3 +52,9 @@ Um produtor independente terá de observar os caminhos efetivos e comprovar a pr
 ## Origens externas de plataforma
 
 Após a #506, a cache rejeita também valores não vazios para caminhos de pesquisa explícitos de programas, bibliotecas, cabeçalhos e prefixos, raízes de pesquisa, sysroot geral, de compilação ou ligação, versões e diretórios Windows identificados no verificador, toolchains externos e lançadores de ligação C/C++. Esta comparação parcial não observa variáveis de ambiente nem argumentos efetivos. A [amostra Windows](F01-LLVM.md) não habilita esses caminhos.
+
+## Cache dos quatro planos após a #511
+
+[Reserva](https://github.com/croquete1/BioLab-Workbench/issues/7#issuecomment-7925238550), base 83132e695e7b8fd100b7065c7e198e2dc1ee86fc. A comparação offline rejeita entradas não vazias para [módulos adicionais](https://cmake.org/cmake/help/latest/variable/CMAKE_MODULE_PATH.html), frameworks, aplicações, [ficheiros de regras](https://cmake.org/cmake/help/latest/variable/CMAKE_USER_MAKE_RULES_OVERRIDE.html), alvos externos do compilador e ferramentas auxiliares C/C++ (clang-tidy, cppcheck, cpplint e include-what-you-use). Nenhum dos quatro planos declara estas opções.
+
+Se a cache indicar o [diretório de redirecionamento de pacotes](https://cmake.org/cmake/help/latest/variable/CMAKE_FIND_PACKAGE_REDIRECTS_DIR.html), exigir coerência com CMAKE_CACHEFILE_DIR e o diretório out dos planos. A comparação espera caminhos absolutos com barras normais e o sufixo out/CMakeFiles/pkgRedirects. Uma cache parcial sem a raiz declarada falha quando indica redirecionamentos. Recolher a cache completa para repetir a verificação. A raiz declarada pode ser falsa. Os testes sintéticos não provam a origem dos ficheiros, a resolução efetiva ou o isolamento.

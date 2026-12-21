@@ -69,7 +69,7 @@ Usar `python -m scripts.f01_sysroot reference --check-versions` ou o mesmo argum
 
 A alternativa NuGet separa o SDK dos pacotes MSVC. Fixei [Microsoft.Windows.SDK.CPP](https://www.nuget.org/packages/Microsoft.Windows.SDK.CPP/10.0.26100.9457) e [Microsoft.Windows.SDK.CPP.x64](https://www.nuget.org/packages/Microsoft.Windows.SDK.CPP.x64/10.0.26100.9457) em 10.0.26100.9457. O segundo exige exatamente a versão do primeiro. Verifiquei tamanhos e SHA-512 no índice NuGet e calculei os SHA-256 em NUGET_SDK. Em Windows PowerShell 5.1, NuGet.Packaging 6.14.3.1 com Authenticode válido, usei PackageSignatureVerifier com IntegrityVerificationProvider e SignatureTrustAndValidityVerificationProvider, alvo All, revogação Online, recusando pacotes sem assinatura, sem timestamp ou com revogação desconhecida. Ambos devolveram IsValid e assinatura Author de Microsoft Corporation. Os resultados externos não são inferidos pelo comparador.
 
-Repetir a comparação de bytes com `python -m scripts.f01_platform nuget-sdk`, dois pares de blocos nome e conteúdo na ordem dos identificadores NUGET_SDK, sem catálogo. Não combinar com --alternative. Nos sete membros SDK da amostra da #506, coincidiram Windows.h, windef.h, stdio.h e ucrt.lib. Divergiram kernel32.Lib, mt.exe e rc.exe. Não misturar versões. Para admitir esta via é preciso rever os [termos indicados nos pacotes](https://aka.ms/WinSDKLicenseURL), fixar uma seleção própria de membros, provar compatibilidade e resolver separadamente o runtime MSVC. Nenhum pacote foi instalado.
+Repetir a comparação de bytes com `python -m scripts.f01_platform nuget-sdk`, dois pares de blocos nome e conteúdo na ordem dos identificadores NUGET_SDK, sem catálogo. Não combinar com --alternative. Nos sete membros SDK da amostra da #506, coincidiram Windows.h, windef.h, stdio.h e ucrt.lib. Divergiram kernel32.Lib, mt.exe e rc.exe. Não misturar versões. Para admitir esta via é preciso rever os [termos indicados nos pacotes](https://aka.ms/WinSDKLicenseURL), rever a seleção própria abaixo, provar compatibilidade e resolver separadamente o runtime MSVC. Nenhum pacote foi instalado.
 
 ## Avisos da plataforma Ubuntu após a #508
 
@@ -130,3 +130,41 @@ O modo channel fixa ambos os ficheiros por tamanho e SHA-256 antes de comparar o
 O [canal estável](https://aka.ms/vs/stable/channel) 18.13.12514.329 de SHA-256 b4bfc6b76c0408a363a00b4e7369c892cc24f46b13859dc58a9645a97941dd27 declara 32 010 258 bytes e f20d9f1ee37641a79e4ae049ae4fbb8727d65aee2837e5609caf84623d8bb70f. Observei 18 824 106 bytes e 3f82f14d31c63915cdf1e3caee5c562bb937727423e0d557abe52594addfc29f. Nos quatro pacotes alternativos, as 227 referências coincidem por nome, tamanho declarado, URL e SHA-256 entre catálogos. A comparação manual dos metadados não confirma os binários nem as assinaturas. Manter ambas as versões fora da execução até obter uma distribuição coerente e verificar os restantes requisitos.
 
 No linux-libc-dev fixado, conferi o tamanho e SHA-256 do pacote antes de ler os 988 cabeçalhos sem instalação. Dos dez com SPDX mas sem Linux-syscall-note, cinco indicam MIT e cinco BSD-3-Clause. Em sound/compress_params.h a expressão combina GPL-2.0 WITH Linux-syscall-note e MIT por AND, não por OR. Dos 89 sem SPDX, 58 contêm comentários com termos como copyright, licença ou garantia e 31 ficaram sem correspondência nessa pesquisa. Rever os textos e a utilização efetiva antes de decidir direitos.
+
+## Conferência dos registos de compilação Ubuntu no Launchpad
+
+[Reserva](https://github.com/croquete1/BioLab-Workbench/issues/7#issuecomment-7925882761), base 83132e695e7b8fd100b7065c7e198e2dc1ee86fc. Revisão técnica por agente — não independente. Para as versões acima, consultei getPublishedSources em ubuntu/+archive/primary da API 1.0, série noble, estado Published e série de publicação Release ou Updates conforme o índice. As impressões digitais primárias das contas indicadas por package_signer_link coincidem com A a D da tabela anterior. Para A comparei a primária associada à subchave de assinatura. Contas observadas em [A](https://api.launchpad.net/1.0/~juliank/gpg_keys), [B](https://api.launchpad.net/1.0/~mdeslaur/gpg_keys), [C](https://api.launchpad.net/1.0/~smb/gpg_keys) e [D](https://api.launchpad.net/1.0/~mrmajumder/gpg_keys).
+
+| Fonte | Publicação | Build amd64 | Chave | Binários fixados |
+|---|---|---|---|---:|
+| gcc-13 | [19232879](https://api.launchpad.net/1.0/ubuntu/+archive/primary/+sourcepub/19232879) | [34099684](https://api.launchpad.net/1.0/~ubuntu-security/+archive/ubuntu/ubuntu-security-staging/+build/34099684) | B | 3 |
+| gcc-14 | [19232882](https://api.launchpad.net/1.0/ubuntu/+archive/primary/+sourcepub/19232882) | [34099714](https://api.launchpad.net/1.0/~ubuntu-security/+archive/ubuntu/ubuntu-security-staging/+build/34099714) | B | 12 |
+| glibc | [19025421](https://api.launchpad.net/1.0/ubuntu/+archive/primary/+sourcepub/19025421) | [34068405](https://api.launchpad.net/1.0/~ubuntu-security/+archive/ubuntu/ppa/+build/34068405) | B | 3 |
+| libxcrypt | [15978175](https://api.launchpad.net/1.0/ubuntu/+archive/primary/+sourcepub/15978175) | [28038216](https://api.launchpad.net/1.0/ubuntu/+source/libxcrypt/1:4.4.36-4build1/+build/28038216) | A | 2 |
+| linux | [19012012](https://api.launchpad.net/1.0/ubuntu/+archive/primary/+sourcepub/19012012) | [34057663](https://api.launchpad.net/1.0/~canonical-kernel-security-team/+archive/ubuntu/ppa/+build/34057663) | C | 1 |
+| rpcsvc-proto | [15978315](https://api.launchpad.net/1.0/ubuntu/+archive/primary/+sourcepub/15978315) | [28038980](https://api.launchpad.net/1.0/ubuntu/+source/rpcsvc-proto/1.4.2-0ubuntu7/+build/28038980) | A | 1 |
+| zlib | [18894654](https://api.launchpad.net/1.0/ubuntu/+archive/primary/+sourcepub/18894654) | [33864355](https://api.launchpad.net/1.0/~ubuntu-security-proposed/+archive/ubuntu/ppa/+build/33864355) | D | 2 |
+
+Percorri as páginas de getPublishedBinaries de cada publicação. Para cada nome e versão fixados encontrei uma entrada publicada na mesma série e arquitetura noble/amd64. Os sete build_link indicam Successfully built para a fonte e versão esperadas. Os arquivos de construção indicados pelo Launchpad incluem áreas de preparação. A seleção de binários continua limitada ao índice Ubuntu assinado.
+
+Para repetir offline, obter previamente os campos buildinfo_url e changesfile_url de cada build. Ordenar os 14 nomes de ficheiro como em BUILD_RECORDS de scripts/f01_sysroot.py, por ordem lexicográfica crescente. Fornecer a python -m scripts.f01_sysroot build-records pela entrada padrão os pares nome UTF-8 e conteúdo original, cada bloco precedido do respetivo comprimento em oito bytes sem sinal, big-endian. O verificador não acede à rede.
+
+Em Windows, 345 179 bytes comparados com os hashes fixados. Para cada pacote, nome, tamanho e SHA-256 coincidem com Checksums-Sha256 dos dois registos. Cada .changes também identifica o .buildinfo correspondente. Alteração do último byte, truncagem e byte extra deram saída 1. Os registos recebidos por HTTPS não constituem atestação assinada de build ou reprodução independente. A associação às contas é corroborativa e continua sujeita a revisão de confiança.
+
+
+## Seleção separada do SDK NuGet x64
+
+[Reserva](https://github.com/croquete1/BioLab-Workbench/issues/7#issuecomment-7926201575), base 83132e695e7b8fd100b7065c7e198e2dc1ee86fc. Revisão técnica por agente — não independente. Os canais Visual Studio 17.12, 17.10 e 17.8 LTSC também devolveram Content-Length diferente do tamanho declarado para o catálogo. A consulta HEAD não verifica o conteúdo. Mantém-se a divergência do canal 17.14. A via NuGet permite conferir o SDK separadamente, sem resolver a origem do runtime MSVC.
+
+Usar python -m scripts.f01_platform nuget-inventory com a mesma entrada binária de nuget-sdk. Cada pacote tem dois blocos, nome UTF-8 e conteúdo original, com comprimento de oito bytes sem sinal em big-endian antes de cada bloco. Ordem crescente dos dois nomes em NUGET_SDK. O verificador compara o tamanho e SHA-256 de cada pacote antes de abrir o ZIP em memória. Lê apenas os seguintes membros, sem escrever ficheiros ou executar ferramentas.
+
+| Seleção dentro dos pacotes 10.0.26100.9457 | Membros |
+|---|---:|
+| c/Include/10.0.26100.0/um/ | 2191 |
+| c/Include/10.0.26100.0/shared/ | 304 |
+| c/Include/10.0.26100.0/ucrt/ | 66 |
+| c/um/x64/ | 482 |
+| c/ucrt/x64/ | 8 |
+| c/bin/10.0.26100.0/x64/ apenas mt.exe, mt.exe.config, rc.exe e rcdll.dll | 4 |
+
+Windows, Python 3.14. Nos dois pacotes fixados, 3055 membros, 345 134 816 bytes descomprimidos, máximo de 44 217 734 bytes por membro. SHA-256 do mapa de caminhos originais para pares de tamanho e SHA-256, serializado com fingerprint do plano, b8c2859d1181563e21df1343b7a45f6f950d1b415f1fd91cc4ba916d42e3496f. Duplicados sem distinção de maiúsculas, divergências e bytes extra invalidam a comparação. Os diretórios incluem ficheiros auxiliares e variantes de bibliotecas. Este inventário não identifica o subconjunto mínimo usado nem concede direitos de distribuição. A comparação não verifica assinaturas, não altera os planos e não demonstra compatibilidade.
