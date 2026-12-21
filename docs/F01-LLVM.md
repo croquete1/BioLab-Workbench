@@ -87,4 +87,32 @@ Repetir a comparação de bytes com `python -m scripts.f01_platform nuget-sdk`, 
 
 No pacote linux-libc-dev 6.8.0-155.155, percorri os 988 membros regulares com sufixo .h e procurei em todos os bytes os literais SPDX-License-Identifier: e Linux-syscall-note. Ambos ocorrem em 889, só o primeiro em dez e nenhum em 89. A ausência do marcador não determina a licença. A contagem não interpreta expressões SPDX nem identifica quais os ficheiros que entram no produto.
 
-O [descritor Ubuntu glibc](https://archive.ubuntu.com/ubuntu/pool/main/g/glibc/glibc_2.39-0ubuntu8.13.dsc) observado por HTTPS tem SHA-256 94247f84ef4e06270320dfffbc608d7fefa5f3afa5426a1699e87ca9aedbe28b. O [arquivo Debian](https://archive.ubuntu.com/ubuntu/pool/main/g/glibc/glibc_2.39-0ubuntu8.13.debian.tar.xz) coincidiu com os 518 964 bytes e SHA-256 55f770650ed35a69b68cb8cf4d3bbc7e6e14d98855c6ff25540a37682c334be8 declarados. O membro regular debian/copyright tem SHA-256 d3c95b56fa33e28b57860580f0baf4e4f4de2a268a2b80f1d031a5191bade265, igual aos três avisos binários. A menção antiga já existe no empacotamento. Não validei a assinatura do descritor nem a cobertura dos ficheiros upstream.
+O [descritor Ubuntu glibc](https://archive.ubuntu.com/ubuntu/pool/main/g/glibc/glibc_2.39-0ubuntu8.13.dsc) observado por HTTPS tem SHA-256 94247f84ef4e06270320dfffbc608d7fefa5f3afa5426a1699e87ca9aedbe28b. O [arquivo Debian](https://archive.ubuntu.com/ubuntu/pool/main/g/glibc/glibc_2.39-0ubuntu8.13.debian.tar.xz) coincidiu com os 518 964 bytes e SHA-256 55f770650ed35a69b68cb8cf4d3bbc7e6e14d98855c6ff25540a37682c334be8 declarados. O membro regular debian/copyright tem SHA-256 d3c95b56fa33e28b57860580f0baf4e4f4de2a268a2b80f1d031a5191bade265, igual aos três avisos binários. A menção antiga já existe no empacotamento. A verificação posterior da assinatura consta abaixo. A cobertura dos ficheiros upstream continua por demonstrar.
+
+## Ligação dos 24 binários Ubuntu a sete descritores fonte
+
+[Reserva](https://github.com/croquete1/BioLab-Workbench/issues/7#issuecomment-7923711129), base fd28be211aa7e5a0739dedfe7e03f6966914c9e7. Em Windows, GnuPG com chaveiro temporário e recuperação automática desativada. Exigi o SHA-256 de InRelease do [índice local](f01-sysroot.json), código zero e VALIDSIG da chave de arquivo F6ECB3762474EDA9D21B7022871920D1991BC93C. A primeira tentativa com caminho Windows absoluto do chaveiro falhou. Repeti no diretório temporário com homedir relativo.
+
+Para cada série, comparei comprimento e SHA-256 de main/binary-amd64/Packages.xz e main/source/Sources.xz com InRelease antes de descomprimir. Em Packages conferi nome, versão e SHA-256 dos 24 binários e a correspondência de Source (ou nome do pacote) com o inventário. Em Sources usei nome e versão incluindo epoch, mas o nome do ficheiro segue o índice. Conferi tamanho, SHA-256 e assinatura de cada .dsc. Os índices fonte observados foram os seguintes.
+
+- [noble](https://archive.ubuntu.com/ubuntu/dists/noble/main/source/Sources.xz), 1 383 940 bytes, 4f8e45d8f84dd2a6b7ce87695c70336114b9e96e6fd6db066c115f758e39308e.
+- [noble-updates](https://archive.ubuntu.com/ubuntu/dists/noble-updates/main/source/Sources.xz), 630 840 bytes, b1cbb9c85a47eab2a9f0bfdce402af0e643f22ebb182a2cdf375987757b061ff.
+
+| Descritor | Bytes | SHA-256 | Chave |
+|---|---:|---|---|
+| libxcrypt_4.4.36-4build1.dsc | 2300 | 68df46e1ca34983971acc5490a3eec493c6e88cdf4868acdcafba2831e910d78 | A |
+| rpcsvc-proto_1.4.2-0ubuntu7.dsc | 2113 | 6b709480ee2da21cd97a17c9e030fcbb257fec9d3081741986705ebf21fbe6f2 | A |
+| gcc-13_13.3.0-6ubuntu2~24.04.2.dsc | 39535 | ecb2742f6afe4629ea8302c7d7def886c43104bd452005b612cd141cba9096c4 | B |
+| gcc-14_14.2.0-4ubuntu2~24.04.2.dsc | 46925 | a9e320890099ff59d9f20deaf2077ef70f33e444dbfb58336212f07577b4b0ad | B |
+| glibc_2.39-0ubuntu8.13.dsc | 9391 | 94247f84ef4e06270320dfffbc608d7fefa5f3afa5426a1699e87ca9aedbe28b | B |
+| linux_6.8.0-155.155.dsc | 9351 | 3f7f320bd76ecc4f0d24f6ad006dace1bb6fa346c9752e1384464aa73458763f | C |
+| zlib_1.3.dfsg-3.1ubuntu2.3.dsc | 3162 | 01d8c26d0549eacbbd65bc4b51c076c407e9e429d081e4d472a13ec499ec2a3a | D |
+
+Impressões digitais VALIDSIG observadas com código zero após importar as chaves públicas do [servidor Ubuntu](https://keyserver.ubuntu.com/).
+
+- A — 4FB588A84C2DDE79A74C77876FA458DD1DB03F71, primária AEE1C8AAAAF0B7684019C546021B361B6B031B00.
+- B — 50C4A0DDCF31E452CEB19B516569D855A744BE93.
+- C — DB5D7CCAF3994E3395DA4D3EE8675DEECBEECEA3.
+- D — 5FA4328810B0321AE1AD7DC3BFA4F6851081F31D.
+
+A verificação liga metadados publicados. O chaveiro temporário não estabelece confiança nas identidades. Faltam revisão de confiança, termos por ficheiro e prova da construção dos binários. Nenhuma instalação ou execução de pacotes.
