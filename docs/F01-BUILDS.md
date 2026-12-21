@@ -2,6 +2,8 @@
 
 [Reserva #7](https://github.com/croquete1/BioLab-Workbench/issues/7#issuecomment-7913118544), base `d96863a7c2b5ecb51389dd6d5b0e9e39b1f164ef`. O proprietário aprovou em sessão a preparação. A [ferramenta offline](../scripts/f01_build_plan.py) não cria processos, não acede à rede e não executa o plano. Não há assinatura, autorização de compilação ou aprovação de distribuição implícita. Revisão técnica por agente, não independente.
 
+A [verificação adicional dos materiais](F01-MATERIALS.md) propõe um lock de viewer separado. A proposta não altera nenhum dos seis planos abaixo.
+
 ## Planos para revisão
 
 A partir da raiz, executar `python -m scripts.f01_build_plan rdkit linux-x64 --plan`. Substituir o candidato por molstar ou openmm e o sistema por windows-x64 conforme a linha. Cada SHA-256 cobre o JSON do plano ordenado por chave, ASCII, sem espaços separadores nem LF final. Alterar um pin ou limite requer nova revisão.

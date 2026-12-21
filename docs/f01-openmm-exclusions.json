@@ -1,0 +1,487 @@
+[
+  {
+    "path": "DLPC.pdb",
+    "git_blob": "2d095afba706be09110bc92fdd1799a55ace282c",
+    "size": 2330220
+  },
+  {
+    "path": "DLPE.pdb",
+    "git_blob": "d8f55e0ff1c3de300c441d8ca6d190791dabb879",
+    "size": 2521902
+  },
+  {
+    "path": "DMPC.pdb",
+    "git_blob": "1590f40993a889bdc4544971d1a69e5671229577",
+    "size": 2488428
+  },
+  {
+    "path": "DOPC.pdb",
+    "git_blob": "0de599f46d8d3a43d6ba08973cc93c29a8115cb2",
+    "size": 3062446
+  },
+  {
+    "path": "DPPC.pdb",
+    "git_blob": "d7c02285129db0d31c6777aa2727f1f902e16a27",
+    "size": 2645932
+  },
+  {
+    "path": "POPC.pdb",
+    "git_blob": "abeec8b51a0afd2997cc64c0cae43565a59d75c9",
+    "size": 3009686
+  },
+  {
+    "path": "POPE.pdb",
+    "git_blob": "6660059cecaf10ffb8f1367c8d05d9209512d341",
+    "size": 2828309
+  },
+  {
+    "path": "amber03.xml",
+    "git_blob": "87876e7bce1bd8f4ab192d8b8ca8ffcb6a603bee",
+    "size": 468591
+  },
+  {
+    "path": "amber03_obc.xml",
+    "git_blob": "9ba87f73801aef8bf2ab30d802776bf658bec2a0",
+    "size": 131492
+  },
+  {
+    "path": "amber10.xml",
+    "git_blob": "8f93a1f13c7e49394ac4e7c6977c474ec3d589a5",
+    "size": 494016
+  },
+  {
+    "path": "amber10_obc.xml",
+    "git_blob": "36e5e7f6e32649a6e7909bc2c694d818bcfacf9a",
+    "size": 129706
+  },
+  {
+    "path": "amber14-all.xml",
+    "git_blob": "8c1e0d838d72827ce5cae7c3d457766d4b7c8c1e",
+    "size": 190
+  },
+  {
+    "path": "amber14/DNA.OL15.xml",
+    "git_blob": "a405344791408e16276d2ccf3e3f252c0bf68ba7",
+    "size": 105594
+  },
+  {
+    "path": "amber14/DNA.bsc1.xml",
+    "git_blob": "92fbd8e373771a5b1a0a77fdf3de3ecd6a3bd1ee",
+    "size": 102752
+  },
+  {
+    "path": "amber14/GLYCAM_06j-1.xml",
+    "git_blob": "bb29d763a4a7aa3d404629309a3d49ee4700a231",
+    "size": 3368907
+  },
+  {
+    "path": "amber14/RNA.OL3.xml",
+    "git_blob": "e9e670e088c6ac6f3b7c63d25edc742cae917d30",
+    "size": 97695
+  },
+  {
+    "path": "amber14/lipid17.xml",
+    "git_blob": "165cb93edcc4b44897a679f08791eab89f9b0cc7",
+    "size": 534086
+  },
+  {
+    "path": "amber14/opc.xml",
+    "git_blob": "eb2a2104bf1f79bca538aa2c5d1cb068c21ad679",
+    "size": 24487
+  },
+  {
+    "path": "amber14/opc3.xml",
+    "git_blob": "a13af34ed412abb32d5516bd2c10e50862e3f494",
+    "size": 24390
+  },
+  {
+    "path": "amber14/protein.ff14SB.xml",
+    "git_blob": "909706da0f5905fc1af80e4d69cb9bc91a83adcc",
+    "size": 224056
+  },
+  {
+    "path": "amber14/protein.ff15ipq.xml",
+    "git_blob": "60f4809fa5f956833818e723d21dfb6a0c4d275d",
+    "size": 298257
+  },
+  {
+    "path": "amber14/spce.xml",
+    "git_blob": "a8eca31f6c9d1edcc055906831044dbc5bf3d9d3",
+    "size": 18755
+  },
+  {
+    "path": "amber14/tip3p.xml",
+    "git_blob": "99aa5d9c8cbc0edf4cf5396dc2c42a5f86a1659b",
+    "size": 19070
+  },
+  {
+    "path": "amber14/tip3pfb.xml",
+    "git_blob": "cef70c2dc0b94c90fba444554683c6f5928e9dff",
+    "size": 19596
+  },
+  {
+    "path": "amber14/tip4pew.xml",
+    "git_blob": "c99d7818fa1285279b48eb8b905949851753b4c4",
+    "size": 20076
+  },
+  {
+    "path": "amber14/tip4pfb.xml",
+    "git_blob": "306d3f8a7838c228ac0bb32afefe296afbd6a8a7",
+    "size": 19897
+  },
+  {
+    "path": "amber19-all.xml",
+    "git_blob": "87cb5d305fd65ec49299d984bcadd21fc4749a77",
+    "size": 191
+  },
+  {
+    "path": "amber19/DNA.OL21.xml",
+    "git_blob": "9f9095fc1e5f472c5f69e6f86c9c87dd839400a2",
+    "size": 111292
+  },
+  {
+    "path": "amber19/lipid21.xml",
+    "git_blob": "eaaa768255697e61723a676710107f5036c4fbde",
+    "size": 538110
+  },
+  {
+    "path": "amber19/opc.xml",
+    "git_blob": "eb2a2104bf1f79bca538aa2c5d1cb068c21ad679",
+    "size": 24487
+  },
+  {
+    "path": "amber19/opc3.xml",
+    "git_blob": "a13af34ed412abb32d5516bd2c10e50862e3f494",
+    "size": 24390
+  },
+  {
+    "path": "amber19/protein.ff19SB.xml",
+    "git_blob": "69f221c2750da4611579cdf12ca71d16af77d5db",
+    "size": 400895
+  },
+  {
+    "path": "amber19/spce.xml",
+    "git_blob": "a8eca31f6c9d1edcc055906831044dbc5bf3d9d3",
+    "size": 18755
+  },
+  {
+    "path": "amber19/tip3p.xml",
+    "git_blob": "99aa5d9c8cbc0edf4cf5396dc2c42a5f86a1659b",
+    "size": 19070
+  },
+  {
+    "path": "amber19/tip3pfb.xml",
+    "git_blob": "cef70c2dc0b94c90fba444554683c6f5928e9dff",
+    "size": 19596
+  },
+  {
+    "path": "amber19/tip4pew.xml",
+    "git_blob": "c99d7818fa1285279b48eb8b905949851753b4c4",
+    "size": 20076
+  },
+  {
+    "path": "amber19/tip4pfb.xml",
+    "git_blob": "306d3f8a7838c228ac0bb32afefe296afbd6a8a7",
+    "size": 19897
+  },
+  {
+    "path": "amber96.xml",
+    "git_blob": "c5b438780b4b761a6605f02de15ec7feba7b7ea4",
+    "size": 450806
+  },
+  {
+    "path": "amber96_obc.xml",
+    "git_blob": "321d3c87d13b02c4f5436b612c4a23f1c47a9969",
+    "size": 129706
+  },
+  {
+    "path": "amber99Test.xml",
+    "git_blob": "d0eae8a14abd7c27271144d21234b0020619a77d",
+    "size": 467939
+  },
+  {
+    "path": "amber99_obc.xml",
+    "git_blob": "321d3c87d13b02c4f5436b612c4a23f1c47a9969",
+    "size": 129706
+  },
+  {
+    "path": "amber99sb.xml",
+    "git_blob": "21fa3329b6bd2b3b5424737a845386f61fab141e",
+    "size": 467697
+  },
+  {
+    "path": "amber99sbildn.xml",
+    "git_blob": "203fdc1485041b56584539c9d55341e72f02b0e1",
+    "size": 473784
+  },
+  {
+    "path": "amber99sbnmr.xml",
+    "git_blob": "e3e377b8f8dbb0159ab3f7a8a3e765c7bb1b6d99",
+    "size": 467729
+  },
+  {
+    "path": "amberfb15.xml",
+    "git_blob": "e60f87c9bd1d9fd14818837c0f5312d9c0030778",
+    "size": 571750
+  },
+  {
+    "path": "amoeba2009.xml",
+    "git_blob": "d6f52d00cd58bf41a591e0c0d2d4234d779da3c7",
+    "size": 845077
+  },
+  {
+    "path": "amoeba2009_gk.xml",
+    "git_blob": "1710b79dd60cbd77ef71bd2c0276c7303dde252d",
+    "size": 39913
+  },
+  {
+    "path": "amoeba2013.xml",
+    "git_blob": "a63c2b711de8883f071bf758d60a37dda4928ff5",
+    "size": 439671
+  },
+  {
+    "path": "amoeba2013_gk.xml",
+    "git_blob": "684bf6e8b627b014a9fde9cc3d3e3df2efdb7a43",
+    "size": 25860
+  },
+  {
+    "path": "amoeba2018.xml",
+    "git_blob": "f560f13c651959c7826d90d79dbebffcdee7e51a",
+    "size": 678882
+  },
+  {
+    "path": "amoeba2018_gk.xml",
+    "git_blob": "a5c14153ca00fdcb69aa0e98ee708a5a957e816f",
+    "size": 37688
+  },
+  {
+    "path": "charmm36.xml",
+    "git_blob": "d98e27011cac5f338c50201a603cf2b7033afd6f",
+    "size": 5897483
+  },
+  {
+    "path": "charmm36/spce.xml",
+    "git_blob": "7160a613ab1da0d103ad83dd54ec3107dfb7e2f6",
+    "size": 7215
+  },
+  {
+    "path": "charmm36/tip3p-pme-b.xml",
+    "git_blob": "eeeef0cc8b02c6db895f22f23dc017ab15720769",
+    "size": 7241
+  },
+  {
+    "path": "charmm36/tip3p-pme-f.xml",
+    "git_blob": "b6cdbdb0b6febd0b47035354f47c4fb2826ff542",
+    "size": 7240
+  },
+  {
+    "path": "charmm36/tip4p2005.xml",
+    "git_blob": "6fe5f095a1ac18124ad811ad83bbcb917324c2c1",
+    "size": 7698
+  },
+  {
+    "path": "charmm36/tip4pew.xml",
+    "git_blob": "026353640fc58ac3a7e995c2d6a12a273c369079",
+    "size": 7663
+  },
+  {
+    "path": "charmm36/tip5p.xml",
+    "git_blob": "e13fdeead6be4bc277d4953ce8f9e056e55d2031",
+    "size": 8139
+  },
+  {
+    "path": "charmm36/tip5pew.xml",
+    "git_blob": "d21cc20e404a734d5e5ac82b50861b9ae0f4a77d",
+    "size": 8016
+  },
+  {
+    "path": "charmm36/water.xml",
+    "git_blob": "1310ee096c42e8501c42ae3fe543c5c28559178f",
+    "size": 8238
+  },
+  {
+    "path": "charmm36_2024.xml",
+    "git_blob": "46a068699d0ad1ffe2e16bb4082d95083d2e93d8",
+    "size": 16912610
+  },
+  {
+    "path": "charmm36_2024/spce.xml",
+    "git_blob": "d8cbca6a62162809e587b73388794b671a2786a6",
+    "size": 24182
+  },
+  {
+    "path": "charmm36_2024/tip3p-pme-b.xml",
+    "git_blob": "3c28f49935991dfd22ed9fd52a39ee4634b9b785",
+    "size": 24209
+  },
+  {
+    "path": "charmm36_2024/tip3p-pme-f.xml",
+    "git_blob": "47657ea941ca425e98808d8088cc66707d4227ee",
+    "size": 24208
+  },
+  {
+    "path": "charmm36_2024/tip4p2005.xml",
+    "git_blob": "fb92496f47fbe71d491cc6ff881524f1ff6f8f37",
+    "size": 24676
+  },
+  {
+    "path": "charmm36_2024/tip4pew.xml",
+    "git_blob": "ffe02ad093b33e76a0547fd1d9b4c9fe9b35e017",
+    "size": 24641
+  },
+  {
+    "path": "charmm36_2024/tip5p.xml",
+    "git_blob": "68623343b89643e5b60f4370c4758a28cb277278",
+    "size": 25168
+  },
+  {
+    "path": "charmm36_2024/tip5pew.xml",
+    "git_blob": "4db5f89b04cad90971eb8dbaad44b79fc4271e22",
+    "size": 25045
+  },
+  {
+    "path": "charmm36_2024/water.xml",
+    "git_blob": "912a32704bcd493359a47f314e426114208445db",
+    "size": 27403
+  },
+  {
+    "path": "charmm_polar_2013.xml",
+    "git_blob": "27872cdb5839e49f8bea43dda5762c7a35f7cb26",
+    "size": 1282247
+  },
+  {
+    "path": "charmm_polar_2019.xml",
+    "git_blob": "9c9a9c27b8964b6d968114ea03fdbadfccb3ccdb",
+    "size": 1575555
+  },
+  {
+    "path": "charmm_polar_2023.xml",
+    "git_blob": "f4ea34c21308fea7aa336b4468299beafa83c9e4",
+    "size": 2631040
+  },
+  {
+    "path": "glycam-hydrogens.xml",
+    "git_blob": "fac1dc73d9c56d38852c5719df78560aacd4b7c3",
+    "size": 476602
+  },
+  {
+    "path": "hydrogens.xml",
+    "git_blob": "781f2297b6f960ceb2ed9e7a5b937e9dc7d69a5b",
+    "size": 13147
+  },
+  {
+    "path": "iamoeba.xml",
+    "git_blob": "a65fed21dba4bb0102317f20153249ed955bb749",
+    "size": 2643
+  },
+  {
+    "path": "implicit/gbn.xml",
+    "git_blob": "45ae62a48d390cd73161e42d875f72168fa356f2",
+    "size": 1960
+  },
+  {
+    "path": "implicit/gbn2.xml",
+    "git_blob": "1a61af416f9239db26444baae228b8a918d8abdb",
+    "size": 1981
+  },
+  {
+    "path": "implicit/hct.xml",
+    "git_blob": "3f84856526c66beccfba20b4db43432af8b2811d",
+    "size": 1960
+  },
+  {
+    "path": "implicit/obc1.xml",
+    "git_blob": "e0c00ff914fd690dacf9930154bfa3ac89edd9fa",
+    "size": 1963
+  },
+  {
+    "path": "implicit/obc2.xml",
+    "git_blob": "6015a0b420981b6475c6d785aa5c3260fbd52ed0",
+    "size": 1963
+  },
+  {
+    "path": "opc.xml",
+    "git_blob": "67e70b3298714918ecea72a143c8dbfa9ba67f1a",
+    "size": 1746
+  },
+  {
+    "path": "opc3.xml",
+    "git_blob": "f21f3e89c458530b2375ecc0589440f8bb5975fa",
+    "size": 1333
+  },
+  {
+    "path": "pdbNames.xml",
+    "git_blob": "e1a7c3535ad62fe7cad19dcd954438bd543e714f",
+    "size": 10448
+  },
+  {
+    "path": "residues.xml",
+    "git_blob": "bd33c1d2106d08673d27621ee8b37c59028475ce",
+    "size": 24896
+  },
+  {
+    "path": "spce.pdb",
+    "git_blob": "73011f9cc5d878c1e18ec6d43d5979cf443efeb3",
+    "size": 179998
+  },
+  {
+    "path": "spce.xml",
+    "git_blob": "eb649be751b468f80c5cc51939eacf73b072147b",
+    "size": 883
+  },
+  {
+    "path": "swm4ndp.pdb",
+    "git_blob": "c3e683130d7eb404ea7ff043736dc7fccd14b861",
+    "size": 362625
+  },
+  {
+    "path": "swm4ndp.xml",
+    "git_blob": "eccd4d85048c7a03c36fb32cf5d40aaad41a4378",
+    "size": 1461
+  },
+  {
+    "path": "test.pdb",
+    "git_blob": "7fbcb44d1565b9f4152823048ae4802f353459f1",
+    "size": 594292
+  },
+  {
+    "path": "tip3p.pdb",
+    "git_blob": "feddf94cdb845eeeea30b689c3c2db31360d4405",
+    "size": 179998
+  },
+  {
+    "path": "tip3p.xml",
+    "git_blob": "246677b8a333134171090d41fcdc37f9d87890b1",
+    "size": 891
+  },
+  {
+    "path": "tip3pfb.xml",
+    "git_blob": "bb022ffd2d9cb685d7765884867d156e93ce155f",
+    "size": 1215
+  },
+  {
+    "path": "tip4pew.pdb",
+    "git_blob": "abe5f44629f94cfa055db9261ebf94a7c43d7c32",
+    "size": 239963
+  },
+  {
+    "path": "tip4pew.xml",
+    "git_blob": "155b607907e1185f62ec3e5ae814ac86cf6dbe36",
+    "size": 1199
+  },
+  {
+    "path": "tip4pfb.xml",
+    "git_blob": "5131460a56903c220a196e13817ef968eaf8a953",
+    "size": 1533
+  },
+  {
+    "path": "tip5p.pdb",
+    "git_blob": "6f1843312c0b2496f815a66d7a7584011576e16c",
+    "size": 299928
+  },
+  {
+    "path": "tip5p.xml",
+    "git_blob": "8fce83101add264eca1243389cd040c33afe3cf1",
+    "size": 1380
+  }
+]

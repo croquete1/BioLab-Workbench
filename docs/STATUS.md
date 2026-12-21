@@ -1,5 +1,9 @@
 # Estado e continuidade
 
+## F01 após a integração da #491
+
+A preparação aprovada pelo proprietário no SHA `60b64174af0e2543b1e9c4d9b15a8e6996cb77e1` foi [integrada](https://github.com/croquete1/BioLab-Workbench/pull/491#issuecomment-7913721098) na main `8a5f08b179afd67fee533c54efd2ff5f62635c7d` sem diferença de árvore. [CI pós-merge](https://github.com/croquete1/BioLab-Workbench/actions/runs/50812079620) com 8/8 checks obrigatórios e upstream-smoke ignorado. A [verificação complementar dos materiais](F01-MATERIALS.md) cobre os 734 arquivos distintos do lock Mol*, uma seleção candidata de 198 caminhos e o índice dos 97 recursos OpenMM. O fecho da composição real, os direitos, o isolamento, as atestações finais e a aprovação por SO continuam pendentes. F01 aberta, 3/47 critérios e 1/14 fases.
+
 ## Estado consolidado da F01 na main `d96863a7c2b5ecb51389dd6d5b0e9e39b1f164ef`
 
 O proprietário aprovou em sessão a [preparação de compilações próprias](F01-BUILDS.md). A #491 inclui seis planos offline e verificações de materiais, medições e campos das declarações de proveniência. Continuam pendentes o fecho transitivo, direitos, isolamento comprovado, produtor de atestações, revisão e autorização por sistema. Compilações e smoke tests externos não executados.
