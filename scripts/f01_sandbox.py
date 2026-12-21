@@ -534,6 +534,51 @@ finally:
 write_probe_diagnostic()
 mark("processes")
 
+def verify_system_imports():
+    if not appcontainer_isolated:
+        raise RuntimeError("AppContainer")
+    import base64
+    import zlib
+
+    imports = json.loads(zlib.decompress(base64.b64decode(__SYSTEM_IMPORTS__, validate=True)))
+    kernel.GetSystemDirectoryW.argtypes = [wintypes.LPWSTR, wintypes.UINT]
+    kernel.GetSystemDirectoryW.restype = wintypes.UINT
+    kernel.LoadLibraryExW.argtypes = [wintypes.LPCWSTR, wintypes.HANDLE, wintypes.DWORD]
+    kernel.LoadLibraryExW.restype = wintypes.HMODULE
+    kernel.GetModuleFileNameW.argtypes = [wintypes.HMODULE, wintypes.LPWSTR, wintypes.DWORD]
+    kernel.GetModuleFileNameW.restype = wintypes.DWORD
+    kernel.GetProcAddress.argtypes = [wintypes.HMODULE, ctypes.c_char_p]
+    kernel.GetProcAddress.restype = ctypes.c_void_p
+    kernel.FreeLibrary.argtypes = [wintypes.HMODULE]
+    kernel.FreeLibrary.restype = wintypes.BOOL
+    buffer = ctypes.create_unicode_buffer(32768)
+    if not 0 < kernel.GetSystemDirectoryW(buffer, len(buffer)) < len(buffer):
+        raise ctypes.WinError()
+    directory = Path(buffer.value)
+    providers = set()
+    pairs = 0
+    for name, provider, symbols in imports:
+        handle = kernel.LoadLibraryExW(name, None, 0x800)  # LOAD_LIBRARY_SEARCH_SYSTEM32
+        if not handle:
+            raise ctypes.WinError()
+        try:
+            if not 0 < kernel.GetModuleFileNameW(handle, buffer, len(buffer)) < len(buffer):
+                raise ctypes.WinError()
+            if Path(buffer.value) != directory / provider:
+                raise RuntimeError("System32")
+            providers.add(provider)
+            for symbol in symbols:
+                if not kernel.GetProcAddress(handle, symbol.encode("ascii")):
+                    raise ctypes.WinError()
+                pairs += 1
+        finally:
+            if not kernel.FreeLibrary(handle):
+                raise ctypes.WinError()
+    return len(imports), len(providers), pairs
+
+references, providers, symbol_pairs = verify_system_imports()
+
+
 class PROCESS_MEMORY_COUNTERS_EX(ctypes.Structure):
     _fields_ = [
         ("cb", ctypes.c_ulong), ("PageFaultCount", ctypes.c_ulong),
@@ -558,6 +603,9 @@ mark("accounting")
 result = {
     "network_blocked": network_blocked,
     "appcontainer_isolated": appcontainer_isolated,
+    "system_references": references,
+    "system_providers": providers,
+    "system_symbol_pairs": symbol_pairs,
     "low_integrity_token_configured": low_integrity_token_configured,
     "no_write_up_policy_configured": no_write_up_policy_configured,
     "guard_write_blocked": guard_write_blocked,
@@ -585,6 +633,21 @@ if any(result[name] is not True for name in (
 """
 
 
+def _windows_system_imports() -> bytes:
+    import base64
+    import zlib
+
+    from scripts.f01_windows_providers import expected_providers, pinned_inputs
+
+    names, symbols = pinned_inputs()
+    providers = expected_providers(names)
+    if symbols.keys() != providers.keys() or sum(map(len, symbols.values())) != 447:
+        raise SandboxError("inventário de símbolos Windows inválido")
+    rows = [(name, providers[name], symbols[name]) for name in names]
+    # Only pinned data crosses into the standalone -I -S child.
+    return base64.b64encode(zlib.compress(json.dumps(rows).encode("ascii")))
+
+
 def _windows_probe_code() -> str:
     error_codes = repr(WINDOWS_NETWORK_BLOCKED_SOCKET_ERRORS)
     error_placeholder = "__BLOCKED_SOCKET_ERRORS__"
@@ -595,7 +658,8 @@ def _windows_probe_code() -> str:
     if WINDOWS_RESOURCE_PROBE.count(error_placeholder) != 1:
         raise SandboxError("template do probe de recursos Windows inválido")
     if (
-        WINDOWS_CHILD.count(error_placeholder) != 1
+        WINDOWS_CHILD.count("__SYSTEM_IMPORTS__") != 1
+        or WINDOWS_CHILD.count(error_placeholder) != 1
         or WINDOWS_CHILD.count(access_denied_placeholder) != 1
         or WINDOWS_CHILD.count(resource_placeholder) != 1
         or WINDOWS_CHILD.count(process_limit_placeholder) != 1
@@ -603,7 +667,7 @@ def _windows_probe_code() -> str:
     ):
         raise SandboxError("template do probe Windows inválido")
     resource_probe = WINDOWS_RESOURCE_PROBE.replace(error_placeholder, error_codes)
-    probe = WINDOWS_CHILD.replace(
+    probe = WINDOWS_CHILD.replace("__SYSTEM_IMPORTS__", repr(_windows_system_imports())).replace(
         resource_placeholder, f"memory_probe_code = {resource_probe!r}",
     ).replace(error_placeholder, error_codes).replace(
         access_denied_placeholder, str(WINDOWS_ACCESS_DENIED_ERROR_CODE),
@@ -841,6 +905,7 @@ def _wait_for_linux_process_test_ready(container_id: str) -> None:
 
 def _validate_windows_metrics(value: object) -> dict[str, object]:
     required = {
+        "system_references", "system_providers", "system_symbol_pairs",
         "network_blocked", "appcontainer_isolated", "guard_write_blocked",
         "low_integrity_token_configured", "no_write_up_policy_configured",
         "filesystem_escape_read_blocked", "filesystem_escape_write_blocked",
@@ -865,6 +930,9 @@ def _validate_windows_metrics(value: object) -> dict[str, object]:
             "probe Windows não confirmou as fronteiras: " + ", ".join(unconfirmed)
         )
     integer_limits = {
+        "system_references": (22, 22),
+        "system_providers": (10, 10),
+        "system_symbol_pairs": (447, 447),
         "processes_started_before_limit": (PROCESS_LIMIT - 1, PROCESS_LIMIT - 1),
         "process_limit_error_code": (
             WINDOWS_PROCESS_LIMIT_ERROR_CODE, WINDOWS_PROCESS_LIMIT_ERROR_CODE,
