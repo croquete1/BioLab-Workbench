@@ -497,6 +497,8 @@ Estas propostas substituem as recomendações de distribuição R1–R3 apenas p
 
 ## 5. Critérios residuais e sequência de decisão
 
+A [comparação de alternativas](F01-ALTERNATIVES.md) confirma a proveniência Sigstore de RDKit MinimalLib para WebAssembly e de quatro dependências candidatas do viewer. As wheels CPython, o build do viewer e os binários OpenMM continuam sem prova equivalente. Manter as restrições de execução e distribuição.
+
 | Prioridade | Lacuna residual | Evidência de aceitação exigida | Estado |
 |---|---|---|---|
 | P0 RDKit | Associação documental das seis wheels ao build histórico | SHA-256 final coincidente nos logs e no PyPI, checkout e receita identificados | DOCUMENTARY_MATCH (6/6; não atestação) |

@@ -2,6 +2,8 @@
 
 ## Estado consolidado da F01 na main `d96863a7c2b5ecb51389dd6d5b0e9e39b1f164ef`
 
+A [comparação de alternativas](F01-ALTERNATIVES.md) confirma a proveniência Sigstore de RDKit MinimalLib para WebAssembly e de quatro dependências candidatas do viewer. As wheels CPython, o build do viewer e os binários OpenMM continuam sem prova equivalente. Manter as restrições de execução e distribuição.
+
 A [CI pós-merge da #490](https://github.com/croquete1/BioLab-Workbench/actions/runs/50790119730) passou 8/8 checks obrigatórios, com upstream-smoke ignorado. Na [PR #491](https://github.com/croquete1/BioLab-Workbench/pull/491), a [análise Mol*](F01-MOLSTAR.md) identifica 78 ficheiros de licença e oito recursos visuais. O [inventário nativo](F01-NATIVE.md) cobre 88 objetos OpenMM e 305 RDKit, incluindo a verificação de imports diferidos no Windows. Continuam por resolver as dependências externas e os direitos. Revisão por agente, não independente.
 
 Após as integrações #454, #457, #462, #471, #476, #481, #482, #483, #484, #485, #486, #487, #488, #489 e #490, a F01 continua aberta: **3/47 critérios e 1/14 fases**. Os CI pós-merge da reconciliação documental #486 ([50772198394](https://github.com/croquete1/BioLab-Workbench/actions/runs/50772198394)), da análise AMOEBA #487 ([50776732023](https://github.com/croquete1/BioLab-Workbench/actions/runs/50776732023)), da decisão de proveniência PDB #488 ([50781391213](https://github.com/croquete1/BioLab-Workbench/actions/runs/50781391213)) e da reconciliação #489 ([50786519315](https://github.com/croquete1/BioLab-Workbench/actions/runs/50786519315)) passaram os oito checks obrigatórios; o upstream-smoke foi ignorado pelo gate fechado em cada run.
