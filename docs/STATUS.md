@@ -1,5 +1,9 @@
 # Estado e continuidade
 
+## F01 após a integração da #501
+
+[PR #501](https://github.com/croquete1/BioLab-Workbench/pull/501) integrada em 6d8d051 com [aprovação do proprietário para preparação](https://github.com/croquete1/BioLab-Workbench/pull/501#issuecomment-7918579574). [CI pós-merge](https://github.com/croquete1/BioLab-Workbench/actions/runs/50843288118) com oito verificações obrigatórias aprovadas. A [comparação histórica](F01-NPM-HISTORY.md) encontrou os SHA-512 de 61 dos 75 pares da projeção. Avaliar a suficiência das raízes ESM sem promover a alternativa nem aceitar a chave expirada. F01 aberta, 3/47 e 1/14. Sem instalação ou execução dos pacotes.
+
 ## F01 após a integração da #500
 
 [PR #500](https://github.com/croquete1/BioLab-Workbench/pull/500) integrada em afc06a4 com [aprovação do proprietário para preparação](https://github.com/croquete1/BioLab-Workbench/pull/500#issuecomment-7918194499). [CI pós-merge](https://github.com/croquete1/BioLab-Workbench/actions/runs/50840850962). A [projeção de ferramentas](F01-NPM-TOOLS.md) contém 75 pares distintos com SHA-1 no lock. SHA-512 suplementar conferido, mas as assinaturas usam uma chave expirada. Exigir prova independente de origem antes de promover entradas. F01 aberta, 3/47 e 1/14. Sem instalação ou execução dos pacotes.

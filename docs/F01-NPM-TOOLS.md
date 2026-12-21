@@ -1,5 +1,7 @@
 # F01.1 — ferramentas de RxJS e fp-ts
 
+A [comparação histórica](F01-NPM-HISTORY.md) identifica registos de terceiros anteriores à expiração da chave e as ferramentas que introduzem os pares sem confirmação.
+
 [Reserva](https://github.com/croquete1/BioLab-Workbench/issues/7#issuecomment-7918212789), base afc06a4cfe38e8d5586365737e806226c48e5d7e. Revisão técnica por agente — não independente. Windows, 2026-12-21. Sem instalação ou execução dos pacotes.
 
 ## Âmbito observado
