@@ -11,7 +11,10 @@ import re
 import sys
 from typing import BinaryIO
 
-from scripts.f01_pins import INDEX_SHA256, RDKIT_ARCHIVES, VIEWER_DIGESTS, VIEWER_SET_SHA256, staging_pins
+from scripts.f01_pins import (
+    INDEX_SHA256, NOTICES_SHA256, RDKIT_ARCHIVES, VIEWER_DERIVED,
+    VIEWER_DIGESTS, VIEWER_ORIGINALS, VIEWER_SET_SHA256, staging_pins,
+)
 from scripts.cli_exit import exit_cli, report_error, write_inventory_json, write_output
 
 MAX_INPUT = 2 * 1024 * 1024
@@ -54,6 +57,7 @@ SOURCES = {
         "213d3eca13c9d6551fdec2c2780388ea3b9db1e5",
         "ef5b5513e9b9435cc7ae5f52b030c96fef912947311d0a42a21a1925238ed2c0",
         1797060189, {
+            **VIEWER_ORIGINALS,
             "package.json": "467b53a9900c1afbbd2a7a1c493dac81d1955cce49c28cb18e4eeae24fded617",
             "package-lock.json": "6e7f27c19f4b52471da210f545a8d77bf971d262c5c783ec22ad3cf30443cfed",
             "LICENSE": "aa42900c6ea7bfcf22d25a4c369025e01a526c66501fd9193f9a8aecee7a0753",
@@ -121,6 +125,8 @@ def inputs_for(candidate: str) -> dict[str, str]:
             **{"viewer-inputs/" + name: digest for name, digest in VIEWER_DIGESTS.items()},
             "viewer-inputs/archive-inventory": VIEWER_SET_SHA256,
             "viewer-inputs/patched-build.mjs": PATCHED_SHA256,
+            "f01-viewer-notices.json": NOTICES_SHA256,
+            **{"viewer-inputs/" + path: digest for path, digest in VIEWER_DERIVED.items()},
         }
     if candidate == "openmm":
         return {"f01-openmm-exclusions.json": INDEX_SHA256}
@@ -137,7 +143,8 @@ def recipe(candidate: str, system: str) -> dict[str, object]:
             "install": ["npm", "ci", "--offline", "--ignore-scripts", "--no-audit", "--no-fund"],
             "build": ["node", VIEWER_SCRIPT, "--prd", "--no-src-map", "--apps", "viewer"],
             "deliverables": ["molstar.js", "molstar.css"],
-            "exclude": ["images", "favicon.ico", "source maps", "servers", "CLI"],
+            "exclude": ["images", "favicon.ico", "source maps", "servers", "CLI",
+                        "mp4-export", "h264-mp4-encoder", "backgrounds", "HTML"],
         }
     flags = {
         "CMAKE_C_COMPILER": "clang-cl" if system == "windows-x64" else "clang",

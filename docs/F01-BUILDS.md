@@ -1,5 +1,7 @@
 # F01 — preparação de compilações próprias
 
+Os dois planos Mol* exigem nova revisão para o [perfil restrito](F01-VIEWER.md). Invalidar os hashes anteriores. Além de --viewer-patch, rever os dois diffs --patch. Incluir os originais, os derivados em viewer-inputs/src/apps/viewer/ e f01-viewer-notices.json com LF.
+
 [Reserva #7](https://github.com/croquete1/BioLab-Workbench/issues/7#issuecomment-7913118544), base `d96863a7c2b5ecb51389dd6d5b0e9e39b1f164ef`. O proprietário aprovou em sessão a preparação. A [ferramenta offline](../scripts/f01_build_plan.py) não cria processos, não acede à rede e não executa o plano. Não há assinatura, autorização de compilação ou aprovação de distribuição implícita. Revisão técnica por agente, não independente.
 
 ## Segunda versão dos planos
@@ -16,14 +18,14 @@ A partir da raiz, executar `python -m scripts.f01_build_plan rdkit linux-x64 --p
 |---|---|---|
 | rdkit | linux-x64 | b355217d7e65d89c2fbacce58cde476e649233b9739d2b51e8e90b7e5e79c833 |
 | rdkit | windows-x64 | 37371d4567c39820d971db93d0ac0cb7dc9ee6ef4d7e5eb2a5a9336565753756 |
-| molstar | linux-x64 | f7c2a0d6d5189f58966d3991d4db20dca5860b891d5b2a2f94687b8b11370300 |
-| molstar | windows-x64 | 0cc618a9cb9031cf873cf56a366f6db4130a82ca57724cd4edebffc1bece57ce |
+| molstar | linux-x64 | 6cca2cb9ad8f00b0421538ceb184e947c26d26567c670e9ad987fbdbfb950e9e |
+| molstar | windows-x64 | 0dd0a95652de149170453330a4d29814d5d9ff148181b83802e9ba3b71e842be |
 | openmm | linux-x64 | 809ebc0e2d2f0dc135bc3019cdc2b724c2ec60151add33e4ae3bd4aa1d30e5f2 |
 | openmm | windows-x64 | 1b7fb233d102cd35c2bd4987cbe3d240fbf5045ac611e20c6e0129399cd23ac0 |
 
 ## Origem e materiais
 
-Em 2026-12-21, as árvores recursivas GitHub dos três commits fixados, sem truncamento, e 16 ficheiros de receita, manifesto e licença coincidiram com os pins. O inventário inclui as entradas não diretório, no formato binário de `git ls-tree -rz --full-tree <commit>`. A identidade da árvore não valida uma cópia de trabalho alterada. Conferir os objetos e montar apenas ficheiros regulares aprovados a partir da origem verificada, sem resolver links.
+Em 2026-12-21, as árvores recursivas GitHub dos três commits fixados, sem truncamento, e 18 ficheiros de receita, manifesto e licença coincidiram com os pins. O inventário inclui as entradas não diretório, no formato binário de `git ls-tree -rz --full-tree <commit>`. A identidade da árvore não valida uma cópia de trabalho alterada. Conferir os objetos e montar apenas ficheiros regulares aprovados a partir da origem verificada, sem resolver links.
 
 | Fonte | Entradas | Preparação e pendências |
 |---|---:|---|
@@ -37,7 +39,7 @@ Usar cada modo com os mesmos argumentos de candidato e sistema. Fornecer stdin b
 |---|---|
 | `--check-material git-tree` | Inventário Git completo, com NUL após cada entrada. |
 | `--check-material NOME` | Bytes originais de um ficheiro listado em source.files. |
-| `--required-materials` | Lista de entradas obrigatórias da versão atual, sem ler stdin. São 20 para RDKit, 11 para Mol* e 10 para OpenMM por sistema. |
+| `--required-materials` | Lista de entradas obrigatórias da versão atual, sem ler stdin. São 20 para RDKit, 16 para Mol* e 10 para OpenMM por sistema. |
 | `--check-input NOME` | Bytes originais específicos do candidato, até 512 MiB. Usar o nome exato de input_sha256. Para o índice JSON, usar o blob Git com LF, sem conversão Windows. |
 | `--check-tool NOME` | Arquivo original listado em tool_sha256 para o par candidato/sistema. Compara o digest em fluxo, sem verificar novamente a assinatura. |
 | `--npm-inventory` | package-lock.json original. Devolve caminhos, versões, URLs e integridade, sem downloads. |

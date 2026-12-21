@@ -205,7 +205,7 @@ class BuildPlanTests(unittest.TestCase):
             build.check_statements(json.dumps(record).encode(), "rdkit", "linux-x64")
 
     def test_each_scope_binds_the_candidate_inputs(self):
-        for name, count in (("openmm", 1), ("rdkit", 4), ("molstar", 4)):
+        for name, count in (("openmm", 1), ("rdkit", 4), ("molstar", 7)):
             for system in build.SYSTEMS:
                 scope = build.plan(name, system)
                 self.assertEqual(scope["schema"], "f01-build-plan-v2")

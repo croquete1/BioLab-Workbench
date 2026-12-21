@@ -1,5 +1,7 @@
 # Mol* 5.14.0 — fontes do visualizador
 
+Correção posterior — os 78 pacotes não abrangem as seis fontes webpack://HME/ do [codificador MP4](F01-VIEWER.md).
+
 F01.1, [reserva](https://github.com/croquete1/BioLab-Workbench/issues/7#issuecomment-7911772297). Revisão documental por agente, não independente.
 
 Das 1 552 entradas do mapa JS do viewer, a comparação cobre 302 pares distintos de pacote e caminho de terceiros (78 nomes). Para 301 há igualdade byte a byte com ficheiros publicados. A fonte restante coincide com conteúdo incorporado em mapas do próprio pacote.
