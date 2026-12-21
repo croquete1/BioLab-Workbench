@@ -22,6 +22,10 @@ MAX_NPM_BYTES = 5_092_084
 NPM_SET_SHA256 = "da8b408b4c0ee41abb77fee19fd05093085dab7ff532e3263b0ee9afc4c84788"
 MAX_BLOB = 512 * 1024**2
 
+DIRECT_DIGESTS = {
+    "package.json": "06a1ef4e5edf8bca92e489432c7ee5e81bb3f90dbb6715e5c71aff05f249e741",
+    "package-lock.json": "280d41e42bdca84ee31785e2c464ddd0d1d5187fbc24f50ebfcc4560612bd9f6",
+}
 VIEWER_ROOTS = (
     "argparse", "esbuild", "esbuild-sass-plugin", "sass", "react", "react-dom",
     "immutable", "io-ts", "mutative", "react-markdown", "remark-gfm", "rxjs", "tslib",
@@ -38,8 +42,14 @@ def resolve(packages: dict, parent: str, dependency: str) -> str | None:
         parent = parent.rpartition("/node_modules/")[0]
 
 
-def viewer_paths(packages: dict) -> list[str]:
-    pending = ["node_modules/" + name for name in VIEWER_ROOTS]
+def viewer_roots(direct_sass: bool) -> tuple[str, ...]:
+    if direct_sass:
+        return tuple(name for name in VIEWER_ROOTS if name != "esbuild-sass-plugin")
+    return VIEWER_ROOTS
+
+
+def viewer_paths(packages: dict, *, direct_sass: bool = False) -> list[str]:
+    pending = ["node_modules/" + name for name in viewer_roots(direct_sass)]
     seen: set[str] = set()
     while pending:
         path = pending.pop()
@@ -59,16 +69,16 @@ def viewer_paths(packages: dict) -> list[str]:
                     raise ValueError
     return sorted(seen)
 
-def viewer_lock(data: bytes) -> dict[str, object]:
+def viewer_lock(data: bytes, *, direct_sass: bool = False) -> dict[str, object]:
     check_material(SOURCES["molstar"], "package-lock.json", data)
     packages = json.loads(data)["packages"]
-    paths = viewer_paths(packages)
+    paths = viewer_paths(packages, direct_sass=direct_sass)
     names = {path.split("node_modules/")[-1] for path in paths}
-    if len(paths) != 198 or names.intersection({"glob", "minimatch", "@scarf/scarf", "jest"}):
+    if len(paths) != (164 if direct_sass else 198) or names.intersection({"glob", "minimatch", "@scarf/scarf", "jest"}):
         raise ValueError
     manifest = {
         "name": "biolab-viewer-inputs", "version": "0.0.0", "private": True,
-        "dependencies": {name: packages["node_modules/" + name]["version"] for name in VIEWER_ROOTS},
+        "dependencies": {name: packages["node_modules/" + name]["version"] for name in viewer_roots(direct_sass)},
     }
     # Keep upstream integrity and nesting. The new project has no devDependencies.
     selected = {path: {key: value for key, value in packages[path].items() if key != "dev"}
@@ -80,7 +90,7 @@ def viewer_lock(data: bytes) -> dict[str, object]:
     result = {"package.json": manifest, "package-lock.json": lock}
     for name, item in result.items():
         encoded = json.dumps(item, sort_keys=True, separators=(",", ":")).encode("ascii")
-        if hashlib.sha256(encoded).hexdigest() != VIEWER_DIGESTS[name]:
+        if hashlib.sha256(encoded).hexdigest() != (DIRECT_DIGESTS if direct_sass else VIEWER_DIGESTS)[name]:
             raise ValueError
     return result
 

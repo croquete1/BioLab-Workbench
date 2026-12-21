@@ -1,5 +1,9 @@
 # Estado e continuidade
 
+## F01 após a integração da #496
+
+[PR #496](https://github.com/croquete1/BioLab-Workbench/pull/496) integrada em e5f649b com [aprovação do proprietário para preparação](https://github.com/croquete1/BioLab-Workbench/pull/496#issuecomment-7916274503). [CI pós-merge](https://github.com/croquete1/BioLab-Workbench/actions/runs/50827909601). A [alternativa Sass direto](F01-VIEWER.md) retira 34 dependências e identifica dois PNG incorporados a excluir no teste. Os planos vigentes permanecem inalterados. F01 aberta, 3/47 e 1/14. Rever a alternativa e os componentes binários antes de propor novos planos. Sem execução de upstream.
+
 ## F01 após a integração da #495
 
 [PR #495](https://github.com/croquete1/BioLab-Workbench/pull/495) integrada em 3209155 com [aprovação do proprietário para preparação](https://github.com/croquete1/BioLab-Workbench/pull/495#issuecomment-7915970806). [CI pós-merge](https://github.com/croquete1/BioLab-Workbench/actions/runs/50825854022). A [reserva F01.1](https://github.com/croquete1/BioLab-Workbench/issues/7#issuecomment-7915985750) liga os bytes de dois artefactos às declarações dos [seis planos](F01-BUILDS.md). Revisão técnica por agente — não independente. Apenas testes sintéticos. F01 aberta, 3/47 e 1/14. Antes de executar, resolver direitos e proveniência, obter revisão qualificada do isolamento e aprovação de âmbito por sistema. A comparação local não substitui a validação de assinaturas.

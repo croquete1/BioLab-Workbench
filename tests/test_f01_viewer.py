@@ -36,6 +36,45 @@ def analyze(doc):
 
 
 class ViewerTests(unittest.TestCase):
+    def test_style_exclusion_never_reproduces_asset(self):
+        prefix = b"before\n"
+        line = b"background-image: url(data:image/png;base64,private-marker);\n"
+        data = prefix + line + b"after"
+        path = next(iter(viewer.STYLE_PINS))
+        pins = tuple(hashlib.sha256(item).hexdigest() for item in (data, prefix + b"after"))
+        with patch.dict(viewer.STYLE_PINS, {path: pins}):
+            report = viewer.style_exclusion(path, data)
+            self.assertEqual((report["offset"], report["delete_bytes"]), (len(prefix), len(line)))
+            self.assertNotIn("private-marker", json.dumps(report))
+            self.assertFalse(report["execution_authorized"])
+            with self.assertRaises(ValueError):
+                viewer.style_exclusion(path, data + b"x")
+        with patch.dict(viewer.STYLE_PINS, {path: (pins[0], "0" * 64)}), self.assertRaises(ValueError):
+            viewer.style_exclusion(path, data)
+
+    def test_direct_sass_removes_only_the_plugin_root(self):
+        from scripts import f01_materials as materials
+        roots = set(materials.viewer_roots(False))
+        self.assertIn("sass", roots)
+        self.assertEqual(set(materials.viewer_roots(True)), roots - {"esbuild-sass-plugin"})
+        with self.assertRaises(ValueError):
+            viewer.direct_inputs(b"{}")
+        with self.assertRaises(ValueError):
+            viewer.direct_patch(b"untrusted")
+
+    def test_direct_sass_rejects_lost_mapped_package(self):
+        rows = viewer.index()
+        packages = {key: {} for key, row in rows.items() if row["mapped"]}
+        doc = {"package-lock.json": {"packages": packages}}
+        with patch.object(viewer, "viewer_lock", return_value=doc):
+            self.assertEqual(viewer.direct_inputs(b""), doc)
+            packages["node_modules/varint"] = {}
+            with self.assertRaises(ValueError):
+                viewer.direct_inputs(b"")
+            del packages["node_modules/varint"], packages["node_modules/react"]
+            with self.assertRaises(ValueError):
+                viewer.direct_inputs(b"")
+
     def test_disconnected_cycles_and_transitive_imports(self):
         doc = sample()
         entry = doc["inputs"][viewer.ENTRY]

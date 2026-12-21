@@ -12,7 +12,10 @@ import sys
 from typing import BinaryIO
 
 from scripts.cli_exit import exit_cli, report_error, write_inventory_json, write_output
-from scripts.f01_build_plan import MAX_INPUT, digest_stream, frame_length, metadata_frame, read_small, unique_fields
+from scripts.f01_build_plan import (
+    MAX_INPUT, VIEWER_SCRIPT, digest_stream, frame_length, metadata_frame, read_small,
+    unique_fields, viewer_script,
+)
 from scripts.f01_materials import npm_set, viewer_lock
 from scripts.f01_pins import NOTICES_SHA256, VIEWER_DERIVED, VIEWER_ORIGINALS
 
@@ -21,6 +24,40 @@ ENTRY = "src/apps/viewer/index.ts"
 JS = "build/viewer/molstar.js"
 CSS = "build/viewer/molstar.css"
 MAX_BYTES = 512 * 1024**2
+DIRECT_SCRIPT_SHA256 = "ecef04f633c4e3848b10d4255fa7bce26c134f109cc2fa1699c4ff01cf4d112d"
+STYLE_PINS = {
+    "src/mol-plugin-ui/skin/base/components/controls-base.scss": (
+        "5b1441c72d2709452bb4c96694e4bbb022d180b5b318f23992d33406afab6f9d",
+        "18f5af11528371569d65bcd5ee4f5e4a0090d5d970b992e5a59e8fff0209c960",
+    ),
+    "src/mol-plugin-ui/skin/base/logo.scss": (
+        "2660e772c8f3b36e7466ac6732429635f5c47b2fcb9f2203695dac83e9a37834",
+        "5119834df5228633792528c94104f2d03afb77c733b974df113db5c53ee4e2b7",
+    ),
+}
+DIRECT_SASS = r"""import * as sass from 'sass';
+import { fileURLToPath } from 'node:url';
+
+function sassPlugin({ logger, silenceDeprecations }) {
+    return {
+        name: 'review-light-skin',
+        setup(build) {
+            build.onLoad({ filter: /\.scss$/ }, async ({ path: entry }) => {
+                const root = path.resolve('src/mol-plugin-ui/skin');
+                if (entry !== path.join(root, 'light.scss')) throw new Error('Unexpected skin');
+                const result = await sass.compileAsync(entry, { logger, silenceDeprecations });
+                if (/url\s*\(|data:|@import/i.test(result.css)) throw new Error('Review CSS assets');
+                for (const url of result.loadedUrls) {
+                    if (['sass:math', 'sass:color', 'sass:meta'].includes(url.href)) continue;
+                    if (url.protocol !== 'file:' || !fileURLToPath(url).startsWith(root + path.sep)) {
+                        throw new Error('Unexpected stylesheet');
+                    }
+                }
+                return { contents: result.css, loader: 'css', resolveDir: root };
+            });
+        },
+    };
+}"""
 REMOVE = {
     ENTRY: ("import './mvs.html';", "import './embedded.html';",
             "import './favicon.ico';", "import './index.html';"),
@@ -54,6 +91,61 @@ def compare_lock(data: bytes) -> dict[str, int]:
     npm_set(json.dumps(observations).encode(), viewer=True)
     return {"paths": len(records), "mapped": sum(row["mapped"] for row in records.values()),
             "no_separate_notice": sum(not row["notices"] for row in records.values())}
+
+
+def style_exclusion(path: str, data: bytes) -> dict[str, object]:
+    # Emit only a deletion range. A unified diff would reproduce the PNG.
+    if path not in STYLE_PINS:
+        raise ValueError
+    before, after = STYLE_PINS[path]
+    if hashlib.sha256(data).hexdigest() != before:
+        raise ValueError
+    lines = data.splitlines(keepends=True)
+    matches = [i for i, line in enumerate(lines) if b"data:image/png;base64," in line]
+    if len(matches) != 1:
+        raise ValueError
+    offset = sum(map(len, lines[:matches[0]]))
+    length = len(lines.pop(matches[0]))
+    if hashlib.sha256(b"".join(lines)).hexdigest() != after:
+        raise ValueError
+    return {"path": path, "source_sha256": before, "derived_sha256": after,
+            "offset": offset, "delete_bytes": length, "execution_authorized": False}
+
+
+def direct_script(data: bytes) -> str:
+    # Derived from the pinned deterministic recipe, never from a working copy.
+    script = viewer_script(data)
+    for before, after in (
+        ("import { sassPlugin } from 'esbuild-sass-plugin';", DIRECT_SASS),
+        ("name: 'viewer', themes: ['light', 'dark', 'blue']", "name: 'viewer'"),
+        ("            fileLoaderPlugin({ out: prefix }),\n", ""),
+    ):
+        if script.count(before) != 1:
+            raise ValueError
+        script = script.replace(before, after)
+    return script
+
+
+def direct_patch(data: bytes) -> bytes:
+    script = direct_script(data)
+    if hashlib.sha256(script.encode()).hexdigest() != DIRECT_SCRIPT_SHA256:
+        raise ValueError
+    return "".join(difflib.unified_diff(
+        data.decode().splitlines(True), script.splitlines(True),
+        "a/" + VIEWER_SCRIPT, "b/" + VIEWER_SCRIPT,
+    )).encode()
+
+
+def direct_inputs(data: bytes) -> dict[str, object]:
+    result = viewer_lock(data, direct_sass=True)
+    paths = set(result["package-lock.json"]["packages"]) - {""}
+    records = index()
+    if (not paths <= records.keys()
+            or any(row["mapped"] and key not in paths for key, row in records.items())
+            or any(not records[key]["notices"] and not key.startswith("node_modules/@esbuild/")
+                   for key in paths)):
+        raise ValueError
+    return result
 
 
 def profile_patch(path: str, data: bytes) -> bytes:
@@ -195,12 +287,22 @@ def main() -> int:
     mode.add_argument("--lock", action="store_true")
     mode.add_argument("--metafile", action="store_true")
     mode.add_argument("--outputs", action="store_true")
+    mode.add_argument("--direct-sass-patch", action="store_true")
+    mode.add_argument("--style-exclusion", choices=tuple(STYLE_PINS))
+    mode.add_argument("--direct-sass-input", choices=("package.json", "package-lock.json"))
     mode.add_argument("--notice", metavar="LOCK_PATH")
     args = parser.parse_args()
     stream = getattr(sys.stdin, "buffer", None)
     if stream is None:
         raise ValueError
     data = metadata_frame(stream) if args.outputs else read_small(stream)
+    if args.style_exclusion:
+        return write_inventory_json(style_exclusion(args.style_exclusion, data))
+    if args.direct_sass_patch:
+        return write_output(direct_patch(data))
+    if args.direct_sass_input:
+        doc = direct_inputs(data)[args.direct_sass_input]
+        return write_output(json.dumps(doc, sort_keys=True, separators=(",", ":")).encode())
     if args.patch:
         return write_output(profile_patch(args.patch, data))
     if args.notice is not None:

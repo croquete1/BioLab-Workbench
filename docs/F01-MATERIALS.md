@@ -1,5 +1,7 @@
 # F01.1 — materiais do viewer e exclusões OpenMM
 
+A [alternativa com Sass direto](F01-VIEWER.md) exclui a cadeia que introduz varint e @bufbuild/protobuf. Os números da seleção de 198 pacotes abaixo continuam a descrever os planos vigentes.
+
 Consultar o [índice de avisos e as limitações da projeção](F01-VIEWER.md).
 
 Base `8a5f08b179afd67fee533c54efd2ff5f62635c7d`, reservas [#7913735726](https://github.com/croquete1/BioLab-Workbench/issues/7#issuecomment-7913735726), [#7913808196](https://github.com/croquete1/BioLab-Workbench/issues/7#issuecomment-7913808196) e [#7913903401](https://github.com/croquete1/BioLab-Workbench/issues/7#issuecomment-7913903401). Revisão técnica por agente — não independente. Observações de 2026-12-21. Nenhum pacote foi instalado, importado ou executado.
