@@ -1,5 +1,9 @@
 # Estado e continuidade
 
+## F01 após a integração da #497
+
+[PR #497](https://github.com/croquete1/BioLab-Workbench/pull/497) integrada em a8f0450 com [aprovação do proprietário para preparação](https://github.com/croquete1/BioLab-Workbench/pull/497#issuecomment-7916678760). [CI pós-merge](https://github.com/croquete1/BioLab-Workbench/actions/runs/50830484168). A [seleção nativa proposta](F01-VIEWER-NATIVE.md) mantém 121 caminhos por sistema e exclui watcher. F01 aberta, 3/47 e 1/14. Rever assinaturas, componentes incorporados e viabilidade da instalação isolada antes de propor novos planos. Sem execução de upstream.
+
 ## F01 após a integração da #496
 
 [PR #496](https://github.com/croquete1/BioLab-Workbench/pull/496) integrada em e5f649b com [aprovação do proprietário para preparação](https://github.com/croquete1/BioLab-Workbench/pull/496#issuecomment-7916274503). [CI pós-merge](https://github.com/croquete1/BioLab-Workbench/actions/runs/50827909601). A [alternativa Sass direto](F01-VIEWER.md) retira 34 dependências e identifica dois PNG incorporados a excluir no teste. Os planos vigentes permanecem inalterados. F01 aberta, 3/47 e 1/14. Rever a alternativa e os componentes binários antes de propor novos planos. Sem execução de upstream.

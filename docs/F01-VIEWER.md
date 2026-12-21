@@ -28,6 +28,8 @@ O último recebe o [metafile do esbuild](https://esbuild.github.io/api/#metafile
 
 ## Alternativa com Sass direto
 
+Ver a [seleção de componentes nativos por sistema](F01-VIEWER-NATIVE.md) para a proposta sem watcher e os limites da prova de origem.
+
 [Reserva F01.1](https://github.com/croquete1/BioLab-Workbench/issues/7#issuecomment-7916304128). Revisão técnica por agente — não independente. No [lock original](https://github.com/molstar/molstar/blob/1c8f9006168ce7a4d0e4fa590a4d413ec13eead7/package-lock.json), esbuild-sass-plugin 3.7.0 exige o peer sass-embedded. Este depende de varint e @bufbuild/protobuf. Omitir apenas o peer deixaria uma dependência obrigatória por satisfazer.
 
 Como alternativa, retirar a raiz esbuild-sass-plugin e recalcular o fecho, incluindo peers e opcionais. A seleção passa de 198 para 164 caminhos (122 454 701 bytes de arquivos no índice), preservando os 78 mapeados. Dos 164, 138 têm avisos separados. Restam 26 variantes @esbuild sem aviso separado. Continuam por verificar os componentes incorporados nos binários. A alternativa não altera os planos ativos.
