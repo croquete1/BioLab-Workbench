@@ -242,7 +242,7 @@ def check_material(source: Source, name: str, data: bytes) -> str:
     return expected
 
 
-def viewer_patch(data: bytes) -> bytes:
+def viewer_script(data: bytes) -> str:
     check_material(SOURCES["molstar"], VIEWER_SCRIPT, data)
     text = data.decode("utf-8")
     updated = text.replace("const TIMESTAMP = Date.now();", "const TIMESTAMP = 1797060189000;")
@@ -254,6 +254,12 @@ def viewer_patch(data: bytes) -> bytes:
     await fs.promises.writeFile(key[0] + '.meta.json', JSON.stringify(result.metafile), { flag: 'wx' });""")
     if hashlib.sha256(updated.encode()).hexdigest() != PATCHED_SHA256:
         raise ValueError
+    return updated
+
+
+def viewer_patch(data: bytes) -> bytes:
+    updated = viewer_script(data)
+    text = data.decode("utf-8")
     diff = difflib.unified_diff(text.splitlines(True), updated.splitlines(True),
                                 "a/" + VIEWER_SCRIPT, "b/" + VIEWER_SCRIPT)
     return "".join(diff).encode()
