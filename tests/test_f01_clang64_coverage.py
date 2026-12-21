@@ -1,8 +1,6 @@
 """Offline CLANG64 coverage checks without third-party binaries."""
 
-import hashlib
 import io
-import sys
 import tarfile
 import unittest
 
@@ -37,18 +35,20 @@ class CoverageTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 audit.scan(io.BytesIO(raw), {"bytes": 1, "sha256": "0" * 64}, set())
 
-    @unittest.skipUnless(sys.version_info >= (3, 14), "requires tarfile zstd")
     def test_scan_rejects_case_collision_and_links(self):
         for kind in (tarfile.REGTYPE, tarfile.SYMTYPE):
             buf = io.BytesIO()
-            with tarfile.open(fileobj=buf, mode="w:zst") as archive:
+            with tarfile.open(fileobj=buf, mode="w") as archive:
                 entry = tarfile.TarInfo("clang64/bin/a")
                 entry.type = kind
                 archive.addfile(entry)
-            raw = buf.getvalue()
-            package = {"bytes": len(raw), "sha256": hashlib.sha256(raw).hexdigest()}
+            def inspect(occupied):
+                buf.seek(0)
+                with tarfile.open(fileobj=buf, mode="r|") as source:
+                    return audit.scan_members(source, occupied)
+
             if kind == tarfile.REGTYPE:
-                files = audit.scan(io.BytesIO(raw), package, set())
+                files = inspect(set())
                 self.assertEqual(files[entry.name]["bytes"], 0)
             with self.assertRaises(ValueError):
-                audit.scan(io.BytesIO(raw), package, {"clang64/bin/a"} if kind == tarfile.REGTYPE else set())
+                inspect({"clang64/bin/a"} if kind == tarfile.REGTYPE else set())

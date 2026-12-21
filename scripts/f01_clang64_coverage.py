@@ -31,30 +31,34 @@ def scan(stream: BinaryIO, package: dict, occupied: set[str]) -> dict:
     raw = stream.read(package["bytes"])
     if len(raw) != package["bytes"] or hashlib.sha256(raw).hexdigest() != package["sha256"]:
         raise ValueError
+    with tarfile.open(fileobj=io.BytesIO(raw), mode="r|zst") as archive:
+        return scan_members(archive, occupied)
+
+
+def scan_members(archive: tarfile.TarFile, occupied: set[str]) -> dict:
     files = {}
     total = 0
-    with tarfile.open(fileobj=io.BytesIO(raw), mode="r|zst") as archive:
-        for member in archive:
-            if member.isdir():
-                continue
-            path = member.name
-            total += member.size
-            if not member.isfile() or total > 512 * 1024 * 1024 or path in files:
+    for member in archive:
+        if member.isdir():
+            continue
+        path = member.name
+        total += member.size
+        if not member.isfile() or total > 512 * 1024 * 1024 or path in files:
+            raise ValueError
+        if path.startswith("clang64/"):
+            if path.casefold() in occupied:
                 raise ValueError
-            if path.startswith("clang64/"):
-                if path.casefold() in occupied:
-                    raise ValueError
-                occupied.add(path.casefold())
-            elif path not in {".BUILDINFO", ".MTREE", ".PKGINFO", ".INSTALL"}:
-                raise ValueError
-            with archive.extractfile(member) as content:
-                if member.size:
-                    digest, size = digest_stream(content, member.size)
-                else:
-                    digest, size = hashlib.sha256(b"").hexdigest(), 0
-            if size != member.size:
-                raise ValueError
-            files[path] = {"sha256": digest, "bytes": size}
+            occupied.add(path.casefold())
+        elif path not in {".BUILDINFO", ".MTREE", ".PKGINFO", ".INSTALL"}:
+            raise ValueError
+        with archive.extractfile(member) as content:
+            if member.size:
+                digest, size = digest_stream(content, member.size)
+            else:
+                digest, size = hashlib.sha256(b"").hexdigest(), 0
+        if size != member.size:
+            raise ValueError
+        files[path] = {"sha256": digest, "bytes": size}
     return files
 
 
