@@ -44,6 +44,33 @@ ALTERNATIVE_PACKAGES = {
 }
 
 
+CHANNEL_BYTES = 91_703
+CHANNEL_SHA256 = "14ccdd4929aa08b2a381f35cb19b2fd65242db2fa2a7dd387c595b817a7ed99b"
+
+
+def channel_report(stream: BinaryIO) -> dict[str, object]:
+    """Compare the pinned VS 17.14.38010.16 channel and observed catalog offline."""
+    raw = stream.read(CHANNEL_BYTES)
+    if len(raw) != CHANNEL_BYTES or hashlib.sha256(raw).hexdigest() != CHANNEL_SHA256:
+        raise ValueError
+    doc = json.loads(raw, object_pairs_hook=unique_fields)
+    item, = (entry for entry in doc["channelItems"]
+             if entry["id"] == "Microsoft.VisualStudio.Manifests.VisualStudio")
+    payload, = item["payloads"]
+    if (item["version"] != "17.14.38010.16" or item["type"] != "Manifest"
+            or payload["fileName"] != "VisualStudio.vsman"):
+        raise ValueError
+    members = catalog(stream, alternative=True)
+    return {
+        "channel_sha256": CHANNEL_SHA256, "version": item["version"],
+        "declared_bytes": payload["size"], "observed_bytes": ALTERNATIVE_BYTES,
+        "declared_sha256": payload["sha256"], "observed_sha256": ALTERNATIVE_SHA256,
+        "size_matches": payload["size"] == ALTERNATIVE_BYTES,
+        "sha256_matches": payload["sha256"] == ALTERNATIVE_SHA256,
+        "members": len(members),
+    }
+
+
 def catalog(stream: BinaryIO, *, framed: bool = False,
             alternative: bool = False) -> dict[str, tuple[int, str]]:
     length = ALTERNATIVE_BYTES if alternative else CATALOG_BYTES
@@ -75,7 +102,7 @@ def catalog(stream: BinaryIO, *, framed: bool = False,
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
-    parser.add_argument("mode", choices=("catalog", "packages", "sample", "nuget-sdk"))
+    parser.add_argument("mode", choices=("channel", "catalog", "packages", "sample", "nuget-sdk"))
     parser.add_argument("--alternative", action="store_true", help="VS 17.14.38010.16 only")
     args = parser.parse_args()
     if args.alternative and args.mode not in ("catalog", "packages"):
@@ -85,6 +112,12 @@ def main() -> int:
         "mode": args.mode, "execution_authorized": False, "signature_verified": False,
         "provenance_verified": False, "rights_verified": False, "isolation_verified": False,
     }
+    if args.mode == "channel":
+        result.update(channel_report(stream))
+        status = write_inventory_json(result)
+        if status:
+            return status
+        return 0 if result["size_matches"] and result["sha256_matches"] else 1
     if args.mode == "nuget-sdk":
         members = NUGET_SDK
     elif args.mode == "sample":

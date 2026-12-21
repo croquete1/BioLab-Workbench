@@ -1,5 +1,9 @@
 # Estado e continuidade
 
+## F01.1 após a [#510](https://github.com/croquete1/BioLab-Workbench/pull/510)
+
+Base bb6fff4. [Diagnóstico do canal](F01-LLVM.md) reproduz a divergência em Linux. Obter canal e catálogo coerentes com assinaturas verificadas e rever os termos dos ficheiros usados. Sem autorização de execução. F01 aberta, 3/47 e 1/14.
+
 ## F01 após a integração da #509
 
 [PR #509](https://github.com/croquete1/BioLab-Workbench/pull/509) integrada em fd28be2 com [autorização de merge](https://github.com/croquete1/BioLab-Workbench/pull/509#issuecomment-7923703833). [CI pós-merge](https://github.com/croquete1/BioLab-Workbench/actions/runs/50879076549) Windows/Linux 8/8, upstream-smoke dispensado. [Sete assinaturas de descritores](F01-LLVM.md) conferidas. Rever confiança nas chaves e termos dos ficheiros usados. No Windows, obter um par canal e manifesto coerente. [Limitações](F01-REVIEW.md). Sem autorização de execução. F01 aberta, 3/47 e 1/14.
