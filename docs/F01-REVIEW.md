@@ -1,5 +1,9 @@
 # Dossier de revisão técnica F01
 
+## Revisão dos avisos Ubuntu da #508
+
+Revisão técnica por agente — não independente. O [mapa de avisos](F01-LLVM.md) cobre as referências dos 24 pacotes sem demonstrar autorização para distribuir uma imagem ou binários. O aviso glibc coincide com o do empacotamento fonte 2.39, incluindo a menção a 2.23. Faltam autenticar o descritor e confirmar os termos dos ficheiros usados. Para o kernel, separar os dez cabeçalhos com identificador sem menção à exceção dos 89 sem identificador. Manter a distribuição fora de execução. Sem parecer jurídico ou decisão do proprietário.
+
 ## Alternativas de distribuição após a #507
 
 Revisão técnica por agente — não independente. Base 235dd5c202e977471f9947fad33f6d8cacfca20d. Consultei os endpoints de proveniência PyPI por nome de ficheiro e GitHub por SHA-256 nos repositórios kuelumbus/rdkit-pypi e openmm/openmm. As duas wheels x64 cp315 de [RDKit](https://pypi.org/pypi/rdkit/2026.9.3/json) e as duas cp314 de [OpenMM](https://pypi.org/pypi/openmm/8.6.1/json), Windows e Linux, devolveram Not Found em ambos. Isso não prova ausência de outras atestações. A versão cp314 não substitui cp315. O [registo Mol* 5.14.0](https://registry.npmjs.org/molstar/5.14.0) inclui dist.signatures, sem dist.attestations. Não usar assinaturas de registo como prova de build.
