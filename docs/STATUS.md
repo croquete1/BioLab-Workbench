@@ -1,5 +1,9 @@
 # Estado e continuidade
 
+## F01.1 após a [#516](https://github.com/croquete1/BioLab-Workbench/pull/516)
+
+Integrada em a284b78 com [autorização de merge](https://github.com/croquete1/BioLab-Workbench/pull/516#issuecomment-7928978187). [CI pós-merge](https://github.com/croquete1/BioLab-Workbench/actions/runs/50916310284) Windows/Linux 8/8, upstream-smoke dispensado. O [diagnóstico no Windows local](F01-LLVM.md) confirmou 22 referências externas, dez fornecedores e 447 pares de módulo e símbolo. Conferir os resultados na imagem isolada após revisão e autorização aplicáveis. Manter a revisão de direitos e a verificação de suficiência dos materiais em aberto. F01 aberta, 3/47 e 1/14. Sem execução de upstreams.
+
 ## F01.1 após a [#515](https://github.com/croquete1/BioLab-Workbench/pull/515)
 
 Integrada em 190e4af com [aprovação do proprietário em regime F01 assistido](https://github.com/croquete1/BioLab-Workbench/pull/515#issuecomment-7927785493) sobre 3ef06d7404975f767f69f9ad7dae02d321359896. [CI pós-merge](https://github.com/croquete1/BioLab-Workbench/actions/runs/50907669592) Windows/Linux 8/8, upstream-smoke dispensado. Prioridade documental CLANG64 para OpenMM Windows. Adiados LLVM-MinGW e troca direta para RDKit. [Amostra e dependências](F01-LLVM.md) com 55 membros e 22 nomes externos. Conferir os fornecedores desses nomes na imagem Windows proposta e rever os termos dos membros necessários. Sem autorização de execução. F01 aberta, 3/47 e 1/14.

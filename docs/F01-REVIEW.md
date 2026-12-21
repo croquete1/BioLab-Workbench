@@ -1,5 +1,9 @@
 # Dossier de revisão técnica F01
 
+## Verificação do sistema Windows após a #516
+
+Revisão técnica por agente — não independente. [Os 22 nomes e 447 pares externos](F01-LLVM.md) foram verificados no processo de diagnóstico Windows local. A correspondência abrange as funções procuradas nos dez fornecedores e não demonstra que o carregador encontrará os mesmos módulos no ambiente restrito. Conservar a distinção entre o host observado, a imagem da CI e a futura imagem isolada. Antes de admitir materiais, exigir identificação e revisão da imagem concreta, resolução sob o isolamento aplicável e revisão dos termos. Não alterar a autorização de execução.
+
 ## Decisão documental da #515 e avaliação CLANG64
 
 [Aprovação do proprietário em regime F01 assistido](https://github.com/croquete1/BioLab-Workbench/pull/515#issuecomment-7927785493) no SHA 3ef06d7404975f767f69f9ad7dae02d321359896. Priorizar a avaliação CLANG64 para o núcleo OpenMM no Windows. Adiar LLVM-MinGW e a troca direta no RDKit. Merge da documentação e do comparador autorizado sem execução. A decisão não constitui revisão científica independente ou parecer jurídico.
