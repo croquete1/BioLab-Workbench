@@ -1,0 +1,79 @@
+# F01.1 — alternativas de distribuição e prova de origem
+
+Revisão técnica por agente, não independente, 2026-12-21. [Reserva #7](https://github.com/croquete1/BioLab-Workbench/issues/7#issuecomment-7912181020), base `d96863a7c2b5ecb51389dd6d5b0e9e39b1f164ef`. Apenas análise documental e verificação de assinaturas sobre bytes em memória. Sem instalação, importação, compilação ou execução de candidatos.
+
+## Decisões propostas ao proprietário
+
+O proprietário aprovou em sessão a [preparação de compilações próprias](F01-BUILDS.md). A #491 inclui seis planos offline e verificações de materiais, medições e campos das declarações de proveniência. Continuam pendentes o fecho transitivo, direitos, isolamento comprovado, produtor de atestações, revisão e autorização por sistema. Compilações e smoke tests externos não executados.
+
+| Candidato | Resultado | Condição para avançar |
+|---|---|---|
+| RDKit CPython | Manter R1 suspensa. A prova de origem do pacote npm não cobre wheels. | Obter um par de wheels com proveniência verificável, dependências nativas fixadas e avisos completos, ou concluir a preparação aprovada e submeter a compilação controlada a revisão com esses requisitos. |
+| RDKit MinimalLib | Aceitar a identidade da publicação npm apenas como evidência para avaliar uma variante WebAssembly. Não substituir o teste Python. | Fechar a composição compilada e os direitos. Definir e rever um âmbito isolado próprio em ambos os sistemas, preservando todos os controlos e resultados requeridos. |
+| Mol* | Conservar R2 suspensa. A assinatura do registo liga os bytes à versão. Falta a ligação assinada ao build do viewer. | Obter proveniência do produtor ou reconstruir em ambiente aprovado com lock, ferramentas e entradas fixadas, inventário do bundler, avisos e recursos autorizados. Reavaliar os findings de build. |
+| OpenMM | Conservar R3 suspensa. Há um commit verificado para avaliar a fonte. | Demonstrar a ligação ao binário e os direitos, ou preparar uma variante mínima sem recursos pendentes, com testes de ausência e compatibilidade. Não promover os pacotes conda-forge por associação ao commit. |
+
+Uma compilação própria exige revisão prévia da receita e do isolamento, autorização separada, aquisição por hashes, build sem rede, inventário transitivo e atestação do produtor ligada aos artefactos finais. Assinar novamente um binário adquirido não demonstra como foi construído. Os critérios do [dossier](F01-DISTRIBUTIONS.md) e a decisão de arquitetura mantêm-se.
+
+## Pesquisa de canais
+
+No [índice PyPI](https://pypi.org/simple/) em JSON, contar os ficheiros por nome de projeto e filtrar os que não foram retirados e têm o campo provenance preenchido. Encontrados zero após o filtro em cada linha. Contagens antes do filtro em 2026-12-21.
+
+| Projeto consultado | Ficheiros |
+|---|---:|
+| rdkit | 1105 |
+| rdkit-pypi | 490 |
+| openmm | 605 |
+| tooluniverse | 194 |
+| biomni | 14 |
+| deepmol | 72 |
+| vina | 76 |
+| gmxapi | 34 |
+| pytdc | 66 |
+
+drugclaw devolveu HTTP 404. Os nomes são termos de pesquisa, sem atribuição automática de identidade aos upstreams. A pesquisa não exclui outros canais. A [API de integridade](https://docs.pypi.org/api/integrity/) trata a proveniência por ficheiro. Um manifesto de outro formato ou outra plataforma não cobre esse ficheiro.
+
+Nos metadados npm, dist.attestations aparece em quatro das 69 versões de [@rdkit/rdkit](https://registry.npmjs.org/@rdkit/rdkit), zero de 331 de [molstar](https://registry.npmjs.org/molstar) e zero de 207 de [@rcsb/rcsb-molstar](https://registry.npmjs.org/@rcsb/rcsb-molstar). O wrapper também não resolve a proveniência do viewer. As contagens são observações do índice, sem inferência sobre versões futuras.
+
+## RDKit 2026.9.3 em WebAssembly
+
+O [tarball](https://registry.npmjs.org/@rdkit/rdkit/-/rdkit-2026.9.3.tgz) tem 2 468 328 bytes. O SHA-512 recalculado coincide com o SRI do [manifesto](https://registry.npmjs.org/@rdkit/rdkit/2026.9.3) e o sujeito `pkg:npm/%40rdkit/rdkit@2026.9.3` de ambos os envelopes de [atestação](https://registry.npmjs.org/-/npm/v1/attestations/@rdkit%2frdkit@2026.9.3).
+
+`f79b5140ebffa2e55d8b5df6bee2c91a24c58415a47c23376d300d1d677a97b701ae88a56e435fadfa5a2a248cba210bcb68bdf131758119e505369e75b5d7ab`
+
+Para reproduzir a verificação, usar Node 24.22.3 e sigstore 4.1.1. Selecionar o bundle de predicado `https://slsa.dev/provenance/v1`. Aplicar sigstore.verify ao bundle com certificateIssuer igual a `https://token.actions.githubusercontent.com` e certificateIdentityURI igual a `https://github.com/rdkit/rdkit/.github/workflows/minimallib-publish.yml@refs/tags/Release_2026_09_3`. Verificação bem-sucedida, índice de transparência 4133319762. O controlo negativo com identidade `https://example.invalid/wrong` foi rejeitado. O envelope npm publish foi comparado pelo sujeito, sem validação independente da sua assinatura DSSE.
+
+O [workflow](https://github.com/rdkit/rdkit/blob/2b54009e0b381fa12447402412dd0701d16f8138/.github/workflows/minimallib-publish.yml) e a [execução 45882973763](https://github.com/rdkit/rdkit/actions/runs/45882973763) correspondem ao evento release e ao commit `2b54009e0b381fa12447402412dd0701d16f8138` declarado em resolvedDependencies e gitHead.
+
+| Ficheiro regular sob package/ | Bytes | SHA-256 |
+|---|---:|---|
+| dist/RDKit_minimal.js | 106303 | e6ba26be4e7c14935fade921d7576cb9a4f81741ad7575cc3e69435bf9330ed8 |
+| package.json | 721 | 9fa7fb8667725c706124c8bd56b228f2b8353dd7d27b28d074c6b7800a1d0bf1 |
+| README.md | 3472 | 17f50e9cca93f8d5ecf29b3a0cef1f6526dcc1979652d372794295f3c3ec168b |
+| dist/RDKit_minimal.d.ts | 9528 | 47ae3b158c36cbee6c69ac240a086d4a9b3bc96fd32a631454ae18108b224c1b |
+| dist/RDKit_minimal.wasm | 7493201 | 64836395649f16aa1247341f0ec6b2fabb023fd86f2e6a70744559c472e38dfb |
+
+O manifesto declara BSD-3-Clause, sem scripts ou dependências npm diretas, opcionais ou peer. Não há ficheiro de licença autónomo no tarball. O [texto de raiz](https://github.com/rdkit/rdkit/blob/2b54009e0b381fa12447402412dd0701d16f8138/license.txt) tem SHA-256 `daeb8d194502cbcf34c05c39541a0d02be65bc9bada5b891c1974cd24e9fca30`. A [receita](https://github.com/rdkit/rdkit/blob/2b54009e0b381fa12447402412dd0701d16f8138/Code/MinimalLib/docker/01_deps.Dockerfile) usa debian:bookworm, EMSDK latest e downloads de Boost 1.87.0, FreeType 2.13.3 e zlib 1.3.2 sem conferência SHA-256 explícita nesse ficheiro. As actions usam tags. A proveniência confirmada não fixa essas entradas transitivas.
+
+As declarações TypeScript contêm version, get_mol e get_num_atoms. Não foi identificada uma declaração de fórmula equivalente à do [teste CPython](../scripts/f01_artifact_smoke.py). Mesmo com equivalência funcional futura, o módulo não prova o carregamento das extensões Python. Manter o runner e os dois âmbitos bloqueados.
+
+## Mol* e assinaturas npm
+
+Com Node crypto.verify, SHA-256 e as [chaves públicas do registo](https://registry.npmjs.org/-/npm/v1/keys), verificar a mensagem UTF-8 `nome@versão:dist.integrity` e comparar a integridade com os bytes. Para molstar 5.14.0 e @rdkit/rdkit 2026.9.3, os dois registos de assinatura de cada pacote validaram com a mesma chave `SHA256:DhQ8wR5APBvFHLF/+Tc+AYvPOdTpcIDqOhxsBHRwC7U`, sem expiração indicada. O controlo com um carácter adicional falhou nos quatro casos. Há uma única chave por pacote.
+
+Para os [80 caminhos candidatos](F01-MOLSTAR.md), nome, versão e integridade coincidem com o registo. 35 validaram com a chave anterior. Os restantes 45 só deram correspondência com `SHA256:jl3bwswu80PjjokCgh0o2w5c2U4LhQAE57gj9cz1kzA`, expirada em 2025-01-29. Não aceitar essa correspondência isoladamente como prova de confiança atual. São caminhos candidatos, incluindo versões alternativas.
+
+Quatro entradas anunciam SLSA v1. Para cada uma, sigstore.verify aceitou o emissor GitHub Actions acima e o URI do workflow indicado com o respetivo ref. O SHA-512 do sujeito coincide com o SRI e o workflow existe no commit indicado. Estas provas são dos pacotes individuais. Não demonstram a inclusão no build publicado de Mol*.
+
+| Entrada | Workflow no commit | Ref | Índice |
+|---|---|---|---:|
+| style-to-object 2.0.2 | [release-please](https://github.com/remarkablemark/style-to-object/blob/47983c26b25d8462d54d32d51578ceaddf9e7be6/.github/workflows/release-please.yml) | refs/heads/master | 2084180720 |
+| inline-style-parser 0.2.9 | [release-please](https://github.com/remarkablemark/inline-style-parser/blob/9ef0acd9cdb926363ec1cf9dcebde8ee216d1d07/.github/workflows/release-please.yml) | refs/heads/master | 2084087313 |
+| mutative 1.3.0 | [npm-publish](https://github.com/unadlib/mutative/blob/01945e3274e9730706799e4d432c22248a6bdeb1/.github/workflows/npm-publish.yml) | refs/tags/v1.3.0 | 543738186 |
+| immutable 5.2.1 | [release](https://github.com/immutable-js/immutable-js/blob/4c18997be6706ea9b817e23c19efa218c4068c89/.github/workflows/release.yml) | refs/tags/v5.2.1 | 3841823090 |
+
+A [tag Mol*](https://api.github.com/repos/molstar/molstar/git/tags/58043e50b1b8c75d68ea09de61ea40b7ee4bdd8e) e o commit de destino foram classificados como unsigned pelo GitHub. A assinatura do registo não supre essa lacuna.
+
+## OpenMM 8.6.1
+
+O GitHub indica assinatura válida de web-flow no [commit b399af4](https://github.com/openmm/openmm/commit/b399af4725573963b46d6c1083fdcf7a37615857). A tag aponta diretamente ao commit. A [release](https://github.com/openmm/openmm/releases/tag/8.6.1) não lista assets binários anexos. No [workflow conda-forge](https://github.com/conda-forge/openmm-feedstock/blob/1ad7774bf5f7c11690c1d0c242dde07f2d90db9f/.github/workflows/conda-build.yml) não foi identificado um passo explícito de atestação. A consulta GitHub por digest do pacote Linux CUDA 13.4 devolveu 404, resultado inconclusivo. Manter as exclusões dos 97 recursos até demonstrar o âmbito dos direitos ou a sua ausência na variante proposta.

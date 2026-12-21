@@ -454,7 +454,9 @@ class F01ArtifactSmokeTests(unittest.TestCase):
 
     def test_docker_cli_does_not_inherit_github_secrets(self):
         completed = subprocess.CompletedProcess(["docker", "info"], 0, "linux\n", "")
-        with mock.patch.dict(os.environ, {"GITHUB_TOKEN": "must-not-leak"}, clear=False), \
+        # Restoring os.environ in place can delete empty Git config values on Windows.
+        environment = {**os.environ, "GITHUB_TOKEN": "must-not-leak"}
+        with mock.patch.object(os, "environ", environment), \
                 mock.patch.object(f01_artifact_smoke.subprocess, "run", return_value=completed) as run:
             self.assertEqual(f01_artifact_smoke._docker_run(["docker", "info"]).returncode, 0)
         child_environment = run.call_args.kwargs["env"]
