@@ -262,6 +262,7 @@ def catalog_members(doc: dict, packages: dict[str, tuple[str, int]]) -> dict[str
 
 
 CLANG64_SHA256 = "02ae5927263dad44708750321c2933297e18eaaf5d94e5d0d44d04345b17a855"
+CLANG64_MEMBERS_SHA256 = "d499157d1920b53c3f3ae9c43b6cff123e1886a11a1c69e7bf2444d826a109be"
 CLANG64_SIGNER = "5F944B027F7FE2091985AA2EFA11531AA0AA7F57"
 
 
@@ -292,12 +293,55 @@ def check_clang64_dependencies(rows: dict) -> None:
         raise ValueError
 
 
-def clang64_reference(stream: BinaryIO) -> dict[str, tuple[int, str]]:
+def pinned_document(stream: BinaryIO, expected: str) -> dict:
     raw = read_small(stream).replace(b"\r\n", b"\n")
-    if hashlib.sha256(raw).hexdigest() != CLANG64_SHA256:
+    if hashlib.sha256(raw).hexdigest() != expected:
         raise ValueError
-    doc = json.loads(raw, object_pairs_hook=unique_fields)
+    return json.loads(raw, object_pairs_hook=unique_fields)
+
+
+def check_clang64_members(doc: dict, packages: set[str]) -> None:
+    binaries = {}
+    notices = set()
+    for path, row in doc["members"].items():
+        if row["package"] not in packages:
+            raise ValueError
+        if path.startswith("clang64/share/licenses/"):
+            notices.add(row["package"])
+        if path.startswith("clang64/bin/"):
+            name = path.removeprefix("clang64/bin/").casefold()
+            if name in binaries or "/" in name or not row.get("imports"):
+                raise ValueError
+            binaries[name] = row["imports"]
+    external = set(doc["external"])
+    if notices != packages or external.intersection(binaries):
+        raise ValueError
+    pending = list(doc["roots"])
+    visited = set()
+    required = set()
+    while pending:
+        name = pending.pop()
+        if name in visited:
+            continue
+        if name not in binaries:
+            raise ValueError
+        visited.add(name)
+        for dependency in binaries[name]:
+            if dependency in binaries:
+                pending.append(dependency)
+            else:
+                required.add(dependency)
+    if visited != binaries.keys() or required != external:
+        raise ValueError
+
+
+def clang64_reference(stream: BinaryIO, selection: BinaryIO | None = None) -> dict[str, tuple[int, str]]:
+    doc = pinned_document(stream, CLANG64_SHA256)
     check_clang64_dependencies(doc["packages"])
+    if selection is not None:
+        inventory = pinned_document(selection, CLANG64_MEMBERS_SHA256)
+        check_clang64_members(inventory, set(doc["packages"]))
+        return {name: (row["bytes"], row["sha256"]) for name, row in inventory["members"].items()}
     members = {name: (doc[key][0], doc[key][1]) for name, key in (
         ("clang64.db", "index"), ("clang64.db.sig", "signature"), ("msys2.gpg", "keyring"),
         ("msys2-trusted", "msys2-trusted"), ("msys2-revoked", "msys2-revoked"))}
@@ -314,7 +358,7 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
     parser.add_argument("mode", choices=("channel", "channel-msvc", "channel-declared",
                                          "catalog", "packages", "sample", "nuget-sdk",
-                                         "nuget-inventory", "msvc-inventory", "clang64"))
+                                         "nuget-inventory", "msvc-inventory", "clang64", "clang64-members"))
     parser.add_argument("--alternative", action="store_true", help="VS 17.14.38010.16 only")
     args = parser.parse_args()
     if args.alternative and args.mode not in ("catalog", "packages"):
@@ -324,10 +368,15 @@ def main() -> int:
         "mode": args.mode, "execution_authorized": False, "signature_verified": False,
         "provenance_verified": False, "rights_verified": False, "isolation_verified": False,
     }
-    if args.mode == "clang64":
+    if args.mode in ("clang64", "clang64-members"):
         path = Path(__file__).resolve().parents[1] / "docs" / "f01-clang64.json"
         with path.open("rb") as source:
-            records = clang64_reference(source)
+            if args.mode == "clang64-members":
+                with path.with_name("f01-clang64-members.json").open("rb") as selection:
+                    records = clang64_reference(source, selection)
+                result.update(host_resolution_verified=False, package_origin_verified=False)
+            else:
+                records = clang64_reference(source)
         result.update(compared_bytes=compare_members(stream, records), members=len(records),
                       compatibility_verified=False, attestation_verified=False)
         return write_inventory_json(result)

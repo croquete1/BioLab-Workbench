@@ -1,0 +1,607 @@
+{
+  "external": [
+    "advapi32.dll",
+    "api-ms-win-core-synch-l1-2-0.dll",
+    "api-ms-win-crt-convert-l1-1-0.dll",
+    "api-ms-win-crt-environment-l1-1-0.dll",
+    "api-ms-win-crt-filesystem-l1-1-0.dll",
+    "api-ms-win-crt-heap-l1-1-0.dll",
+    "api-ms-win-crt-locale-l1-1-0.dll",
+    "api-ms-win-crt-math-l1-1-0.dll",
+    "api-ms-win-crt-multibyte-l1-1-0.dll",
+    "api-ms-win-crt-private-l1-1-0.dll",
+    "api-ms-win-crt-runtime-l1-1-0.dll",
+    "api-ms-win-crt-stdio-l1-1-0.dll",
+    "api-ms-win-crt-string-l1-1-0.dll",
+    "api-ms-win-crt-time-l1-1-0.dll",
+    "api-ms-win-crt-utility-l1-1-0.dll",
+    "bcrypt.dll",
+    "kernel32.dll",
+    "ntdll.dll",
+    "ole32.dll",
+    "shell32.dll",
+    "version.dll",
+    "ws2_32.dll"
+  ],
+  "members": {
+    "clang64/bin/clang++.exe": {
+      "bytes": 161280,
+      "imports": [
+        "api-ms-win-crt-environment-l1-1-0.dll",
+        "api-ms-win-crt-heap-l1-1-0.dll",
+        "api-ms-win-crt-locale-l1-1-0.dll",
+        "api-ms-win-crt-math-l1-1-0.dll",
+        "api-ms-win-crt-private-l1-1-0.dll",
+        "api-ms-win-crt-runtime-l1-1-0.dll",
+        "api-ms-win-crt-stdio-l1-1-0.dll",
+        "api-ms-win-crt-string-l1-1-0.dll",
+        "api-ms-win-crt-utility-l1-1-0.dll",
+        "kernel32.dll",
+        "libc++.dll",
+        "libclang-cpp.dll",
+        "libllvm-23.dll"
+      ],
+      "package": "clang",
+      "sha256": "182ecfc294c408a8858fb44f525c0c86198675cfcbb9c8a52ab912086f60685f"
+    },
+    "clang64/bin/clang.exe": {
+      "bytes": 161280,
+      "imports": [
+        "api-ms-win-crt-environment-l1-1-0.dll",
+        "api-ms-win-crt-heap-l1-1-0.dll",
+        "api-ms-win-crt-locale-l1-1-0.dll",
+        "api-ms-win-crt-math-l1-1-0.dll",
+        "api-ms-win-crt-private-l1-1-0.dll",
+        "api-ms-win-crt-runtime-l1-1-0.dll",
+        "api-ms-win-crt-stdio-l1-1-0.dll",
+        "api-ms-win-crt-string-l1-1-0.dll",
+        "api-ms-win-crt-utility-l1-1-0.dll",
+        "kernel32.dll",
+        "libc++.dll",
+        "libclang-cpp.dll",
+        "libllvm-23.dll"
+      ],
+      "package": "clang",
+      "sha256": "182ecfc294c408a8858fb44f525c0c86198675cfcbb9c8a52ab912086f60685f"
+    },
+    "clang64/bin/ld.lld.exe": {
+      "bytes": 5969408,
+      "imports": [
+        "api-ms-win-crt-convert-l1-1-0.dll",
+        "api-ms-win-crt-environment-l1-1-0.dll",
+        "api-ms-win-crt-heap-l1-1-0.dll",
+        "api-ms-win-crt-locale-l1-1-0.dll",
+        "api-ms-win-crt-math-l1-1-0.dll",
+        "api-ms-win-crt-private-l1-1-0.dll",
+        "api-ms-win-crt-runtime-l1-1-0.dll",
+        "api-ms-win-crt-stdio-l1-1-0.dll",
+        "api-ms-win-crt-string-l1-1-0.dll",
+        "api-ms-win-crt-time-l1-1-0.dll",
+        "api-ms-win-crt-utility-l1-1-0.dll",
+        "kernel32.dll",
+        "libc++.dll",
+        "libllvm-23.dll",
+        "libz-1.dll",
+        "libzstd.dll"
+      ],
+      "package": "lld",
+      "sha256": "34a228a1a873a40b8a183b85174e7f56f7fefe203442d73a4657d0644041bfd2"
+    },
+    "clang64/bin/libLLVM-23.dll": {
+      "bytes": 161838080,
+      "imports": [
+        "advapi32.dll",
+        "api-ms-win-crt-convert-l1-1-0.dll",
+        "api-ms-win-crt-environment-l1-1-0.dll",
+        "api-ms-win-crt-filesystem-l1-1-0.dll",
+        "api-ms-win-crt-heap-l1-1-0.dll",
+        "api-ms-win-crt-locale-l1-1-0.dll",
+        "api-ms-win-crt-math-l1-1-0.dll",
+        "api-ms-win-crt-private-l1-1-0.dll",
+        "api-ms-win-crt-runtime-l1-1-0.dll",
+        "api-ms-win-crt-stdio-l1-1-0.dll",
+        "api-ms-win-crt-string-l1-1-0.dll",
+        "api-ms-win-crt-time-l1-1-0.dll",
+        "api-ms-win-crt-utility-l1-1-0.dll",
+        "kernel32.dll",
+        "libc++.dll",
+        "libffi-8.dll",
+        "libxml2-16.dll",
+        "libz-1.dll",
+        "libzstd.dll",
+        "ntdll.dll",
+        "ole32.dll",
+        "shell32.dll",
+        "ws2_32.dll"
+      ],
+      "package": "llvm-libs",
+      "sha256": "aed60bec5ed85bf3e28eac8040b5b1ae4f5cc29406220a42d51d8344110116ae"
+    },
+    "clang64/bin/libc++.dll": {
+      "bytes": 1582080,
+      "imports": [
+        "api-ms-win-crt-convert-l1-1-0.dll",
+        "api-ms-win-crt-environment-l1-1-0.dll",
+        "api-ms-win-crt-filesystem-l1-1-0.dll",
+        "api-ms-win-crt-heap-l1-1-0.dll",
+        "api-ms-win-crt-locale-l1-1-0.dll",
+        "api-ms-win-crt-math-l1-1-0.dll",
+        "api-ms-win-crt-multibyte-l1-1-0.dll",
+        "api-ms-win-crt-private-l1-1-0.dll",
+        "api-ms-win-crt-runtime-l1-1-0.dll",
+        "api-ms-win-crt-stdio-l1-1-0.dll",
+        "api-ms-win-crt-string-l1-1-0.dll",
+        "api-ms-win-crt-time-l1-1-0.dll",
+        "api-ms-win-crt-utility-l1-1-0.dll",
+        "kernel32.dll"
+      ],
+      "package": "libc++-runtime",
+      "sha256": "963d8f45e3c3fbce647187b6a21ea92d1384e9af14731bf5ef0ce59c1a19874b"
+    },
+    "clang64/bin/libclang-cpp.dll": {
+      "bytes": 65913856,
+      "imports": [
+        "api-ms-win-crt-convert-l1-1-0.dll",
+        "api-ms-win-crt-environment-l1-1-0.dll",
+        "api-ms-win-crt-filesystem-l1-1-0.dll",
+        "api-ms-win-crt-heap-l1-1-0.dll",
+        "api-ms-win-crt-locale-l1-1-0.dll",
+        "api-ms-win-crt-math-l1-1-0.dll",
+        "api-ms-win-crt-private-l1-1-0.dll",
+        "api-ms-win-crt-runtime-l1-1-0.dll",
+        "api-ms-win-crt-stdio-l1-1-0.dll",
+        "api-ms-win-crt-string-l1-1-0.dll",
+        "api-ms-win-crt-time-l1-1-0.dll",
+        "api-ms-win-crt-utility-l1-1-0.dll",
+        "kernel32.dll",
+        "libc++.dll",
+        "libllvm-23.dll",
+        "version.dll"
+      ],
+      "package": "clang-libs",
+      "sha256": "fe06d3f61e32a67ad6cd81174106b49d65f1e5e6f78629ff838ea7a4ebb3f549"
+    },
+    "clang64/bin/libffi-8.dll": {
+      "bytes": 34816,
+      "imports": [
+        "api-ms-win-crt-heap-l1-1-0.dll",
+        "api-ms-win-crt-private-l1-1-0.dll",
+        "api-ms-win-crt-runtime-l1-1-0.dll",
+        "api-ms-win-crt-stdio-l1-1-0.dll",
+        "api-ms-win-crt-string-l1-1-0.dll",
+        "api-ms-win-crt-utility-l1-1-0.dll",
+        "kernel32.dll"
+      ],
+      "package": "libffi",
+      "sha256": "0d2a863ca11914336432a091cfab572b72f651b359ea5084ca06431198eea480"
+    },
+    "clang64/bin/libiconv-2.dll": {
+      "bytes": 1120768,
+      "imports": [
+        "api-ms-win-crt-convert-l1-1-0.dll",
+        "api-ms-win-crt-heap-l1-1-0.dll",
+        "api-ms-win-crt-locale-l1-1-0.dll",
+        "api-ms-win-crt-private-l1-1-0.dll",
+        "api-ms-win-crt-runtime-l1-1-0.dll",
+        "api-ms-win-crt-stdio-l1-1-0.dll",
+        "api-ms-win-crt-string-l1-1-0.dll",
+        "api-ms-win-crt-utility-l1-1-0.dll",
+        "kernel32.dll"
+      ],
+      "package": "libiconv",
+      "sha256": "de91a00fc21d31a7a672ab04f44cd86db05d8711e07c873a8d5c57cd4a093d7a"
+    },
+    "clang64/bin/libomp.dll": {
+      "bytes": 930304,
+      "imports": [
+        "api-ms-win-crt-convert-l1-1-0.dll",
+        "api-ms-win-crt-environment-l1-1-0.dll",
+        "api-ms-win-crt-filesystem-l1-1-0.dll",
+        "api-ms-win-crt-heap-l1-1-0.dll",
+        "api-ms-win-crt-locale-l1-1-0.dll",
+        "api-ms-win-crt-private-l1-1-0.dll",
+        "api-ms-win-crt-runtime-l1-1-0.dll",
+        "api-ms-win-crt-stdio-l1-1-0.dll",
+        "api-ms-win-crt-string-l1-1-0.dll",
+        "api-ms-win-crt-utility-l1-1-0.dll",
+        "kernel32.dll"
+      ],
+      "package": "llvm-openmp",
+      "sha256": "5d197cc7adb0ed0358ab3a1c6b8a0bfb0ee7ebf2d73aae83f0030777092c8d88"
+    },
+    "clang64/bin/libunwind.dll": {
+      "bytes": 60928,
+      "imports": [
+        "api-ms-win-crt-convert-l1-1-0.dll",
+        "api-ms-win-crt-environment-l1-1-0.dll",
+        "api-ms-win-crt-filesystem-l1-1-0.dll",
+        "api-ms-win-crt-heap-l1-1-0.dll",
+        "api-ms-win-crt-locale-l1-1-0.dll",
+        "api-ms-win-crt-private-l1-1-0.dll",
+        "api-ms-win-crt-runtime-l1-1-0.dll",
+        "api-ms-win-crt-stdio-l1-1-0.dll",
+        "api-ms-win-crt-string-l1-1-0.dll",
+        "api-ms-win-crt-utility-l1-1-0.dll",
+        "kernel32.dll"
+      ],
+      "package": "libunwind",
+      "sha256": "06a5d8207600b193c09afc3ca4ea3ed837eb2cc33c763c87f2e89715f15b30b5"
+    },
+    "clang64/bin/libwinpthread-1.dll": {
+      "bytes": 78336,
+      "imports": [
+        "api-ms-win-core-synch-l1-2-0.dll",
+        "api-ms-win-crt-heap-l1-1-0.dll",
+        "api-ms-win-crt-private-l1-1-0.dll",
+        "api-ms-win-crt-runtime-l1-1-0.dll",
+        "api-ms-win-crt-stdio-l1-1-0.dll",
+        "api-ms-win-crt-string-l1-1-0.dll",
+        "api-ms-win-crt-utility-l1-1-0.dll",
+        "kernel32.dll"
+      ],
+      "package": "libwinpthread",
+      "sha256": "49bba1a8198c8efe4bbb647edfaa71cb32d67c1570f72bd9a0411a41e6cec171"
+    },
+    "clang64/bin/libxml2-16.dll": {
+      "bytes": 1298944,
+      "imports": [
+        "api-ms-win-crt-convert-l1-1-0.dll",
+        "api-ms-win-crt-environment-l1-1-0.dll",
+        "api-ms-win-crt-filesystem-l1-1-0.dll",
+        "api-ms-win-crt-heap-l1-1-0.dll",
+        "api-ms-win-crt-locale-l1-1-0.dll",
+        "api-ms-win-crt-math-l1-1-0.dll",
+        "api-ms-win-crt-private-l1-1-0.dll",
+        "api-ms-win-crt-runtime-l1-1-0.dll",
+        "api-ms-win-crt-stdio-l1-1-0.dll",
+        "api-ms-win-crt-string-l1-1-0.dll",
+        "api-ms-win-crt-utility-l1-1-0.dll",
+        "bcrypt.dll",
+        "kernel32.dll",
+        "libiconv-2.dll",
+        "zlib1.dll"
+      ],
+      "package": "libxml2",
+      "sha256": "ff9077e63a3e32a8371f974fdcc72cf272a2f0f05631f9a4c0d6c5e19d71a654"
+    },
+    "clang64/bin/libz-1.dll": {
+      "bytes": 133120,
+      "imports": [
+        "api-ms-win-crt-convert-l1-1-0.dll",
+        "api-ms-win-crt-heap-l1-1-0.dll",
+        "api-ms-win-crt-locale-l1-1-0.dll",
+        "api-ms-win-crt-private-l1-1-0.dll",
+        "api-ms-win-crt-runtime-l1-1-0.dll",
+        "api-ms-win-crt-stdio-l1-1-0.dll",
+        "api-ms-win-crt-string-l1-1-0.dll",
+        "api-ms-win-crt-utility-l1-1-0.dll",
+        "kernel32.dll"
+      ],
+      "package": "zlib",
+      "sha256": "c648f09bc7ed68cd92ffb300a43ab2be0c63bcb93cc8be9791ccb86c2c482ea6"
+    },
+    "clang64/bin/libzstd.dll": {
+      "bytes": 814080,
+      "imports": [
+        "api-ms-win-crt-convert-l1-1-0.dll",
+        "api-ms-win-crt-filesystem-l1-1-0.dll",
+        "api-ms-win-crt-heap-l1-1-0.dll",
+        "api-ms-win-crt-locale-l1-1-0.dll",
+        "api-ms-win-crt-private-l1-1-0.dll",
+        "api-ms-win-crt-runtime-l1-1-0.dll",
+        "api-ms-win-crt-stdio-l1-1-0.dll",
+        "api-ms-win-crt-string-l1-1-0.dll",
+        "api-ms-win-crt-time-l1-1-0.dll",
+        "api-ms-win-crt-utility-l1-1-0.dll",
+        "kernel32.dll"
+      ],
+      "package": "zstd",
+      "sha256": "5270c7497d3f91b4508bd66e4a30b983252dc7f78b9d6e22261782050b0bab66"
+    },
+    "clang64/bin/llvm-ar.exe": {
+      "bytes": 119808,
+      "imports": [
+        "api-ms-win-crt-convert-l1-1-0.dll",
+        "api-ms-win-crt-environment-l1-1-0.dll",
+        "api-ms-win-crt-heap-l1-1-0.dll",
+        "api-ms-win-crt-locale-l1-1-0.dll",
+        "api-ms-win-crt-math-l1-1-0.dll",
+        "api-ms-win-crt-private-l1-1-0.dll",
+        "api-ms-win-crt-runtime-l1-1-0.dll",
+        "api-ms-win-crt-stdio-l1-1-0.dll",
+        "api-ms-win-crt-string-l1-1-0.dll",
+        "api-ms-win-crt-utility-l1-1-0.dll",
+        "kernel32.dll",
+        "libc++.dll",
+        "libllvm-23.dll"
+      ],
+      "package": "llvm-tools",
+      "sha256": "ef33e4227004213b15790ad4a2d7992434e3797babff53fadc1063e13bf80b38"
+    },
+    "clang64/bin/llvm-cvtres.exe": {
+      "bytes": 38400,
+      "imports": [
+        "api-ms-win-crt-environment-l1-1-0.dll",
+        "api-ms-win-crt-heap-l1-1-0.dll",
+        "api-ms-win-crt-locale-l1-1-0.dll",
+        "api-ms-win-crt-math-l1-1-0.dll",
+        "api-ms-win-crt-private-l1-1-0.dll",
+        "api-ms-win-crt-runtime-l1-1-0.dll",
+        "api-ms-win-crt-stdio-l1-1-0.dll",
+        "api-ms-win-crt-string-l1-1-0.dll",
+        "api-ms-win-crt-time-l1-1-0.dll",
+        "api-ms-win-crt-utility-l1-1-0.dll",
+        "kernel32.dll",
+        "libc++.dll",
+        "libllvm-23.dll"
+      ],
+      "package": "llvm-tools",
+      "sha256": "d4283146f81f6a13bc9296f0bd97306bdc4d837983bd4b8486d01ff7ef6003a4"
+    },
+    "clang64/bin/llvm-ranlib.exe": {
+      "bytes": 119808,
+      "imports": [
+        "api-ms-win-crt-convert-l1-1-0.dll",
+        "api-ms-win-crt-environment-l1-1-0.dll",
+        "api-ms-win-crt-heap-l1-1-0.dll",
+        "api-ms-win-crt-locale-l1-1-0.dll",
+        "api-ms-win-crt-math-l1-1-0.dll",
+        "api-ms-win-crt-private-l1-1-0.dll",
+        "api-ms-win-crt-runtime-l1-1-0.dll",
+        "api-ms-win-crt-stdio-l1-1-0.dll",
+        "api-ms-win-crt-string-l1-1-0.dll",
+        "api-ms-win-crt-utility-l1-1-0.dll",
+        "kernel32.dll",
+        "libc++.dll",
+        "libllvm-23.dll"
+      ],
+      "package": "llvm-tools",
+      "sha256": "ef33e4227004213b15790ad4a2d7992434e3797babff53fadc1063e13bf80b38"
+    },
+    "clang64/bin/llvm-rc.exe": {
+      "bytes": 221184,
+      "imports": [
+        "api-ms-win-crt-environment-l1-1-0.dll",
+        "api-ms-win-crt-heap-l1-1-0.dll",
+        "api-ms-win-crt-locale-l1-1-0.dll",
+        "api-ms-win-crt-math-l1-1-0.dll",
+        "api-ms-win-crt-private-l1-1-0.dll",
+        "api-ms-win-crt-runtime-l1-1-0.dll",
+        "api-ms-win-crt-stdio-l1-1-0.dll",
+        "api-ms-win-crt-string-l1-1-0.dll",
+        "api-ms-win-crt-utility-l1-1-0.dll",
+        "kernel32.dll",
+        "libc++.dll",
+        "libllvm-23.dll"
+      ],
+      "package": "llvm-tools",
+      "sha256": "77d1890cc0730ce85da9563ec083c5dc2a7977cf412a8b0b2df38f98ff3666c1"
+    },
+    "clang64/bin/windres.exe": {
+      "bytes": 221184,
+      "imports": [
+        "api-ms-win-crt-environment-l1-1-0.dll",
+        "api-ms-win-crt-heap-l1-1-0.dll",
+        "api-ms-win-crt-locale-l1-1-0.dll",
+        "api-ms-win-crt-math-l1-1-0.dll",
+        "api-ms-win-crt-private-l1-1-0.dll",
+        "api-ms-win-crt-runtime-l1-1-0.dll",
+        "api-ms-win-crt-stdio-l1-1-0.dll",
+        "api-ms-win-crt-string-l1-1-0.dll",
+        "api-ms-win-crt-utility-l1-1-0.dll",
+        "kernel32.dll",
+        "libc++.dll",
+        "libllvm-23.dll"
+      ],
+      "package": "llvm-tools",
+      "sha256": "77d1890cc0730ce85da9563ec083c5dc2a7977cf412a8b0b2df38f98ff3666c1"
+    },
+    "clang64/bin/zlib1.dll": {
+      "bytes": 174080,
+      "imports": [
+        "api-ms-win-crt-convert-l1-1-0.dll",
+        "api-ms-win-crt-filesystem-l1-1-0.dll",
+        "api-ms-win-crt-heap-l1-1-0.dll",
+        "api-ms-win-crt-locale-l1-1-0.dll",
+        "api-ms-win-crt-private-l1-1-0.dll",
+        "api-ms-win-crt-runtime-l1-1-0.dll",
+        "api-ms-win-crt-stdio-l1-1-0.dll",
+        "api-ms-win-crt-string-l1-1-0.dll",
+        "api-ms-win-crt-time-l1-1-0.dll",
+        "api-ms-win-crt-utility-l1-1-0.dll",
+        "kernel32.dll"
+      ],
+      "package": "zlib",
+      "sha256": "a75bf60bb041f9f2eddac798d6ec9efa1780b32d57a5c465221b8e260eb8d35a"
+    },
+    "clang64/include/c++/v1/vector": {
+      "bytes": 14609,
+      "package": "libc++",
+      "sha256": "8e5ac7de6c7f8124671f291e4a914f23a360ea7ae432af5a7bf1c22f29c3b54a"
+    },
+    "clang64/include/windows.h": {
+      "bytes": 2358,
+      "package": "headers",
+      "sha256": "27989fe84a308dcc876b5860fafe797030b0b68421ef10da814bc867e3f5e549"
+    },
+    "clang64/lib/clang/23/lib/windows/libclang_rt.builtins-x86_64.a": {
+      "bytes": 249804,
+      "package": "compiler-rt",
+      "sha256": "25ac4446778feb8f1e83c45bd9e65e95aba4d7e986d91266f7a992ebee2bbad1"
+    },
+    "clang64/lib/crt2.o": {
+      "bytes": 5613,
+      "package": "crt",
+      "sha256": "f6cf8eef2cb352adbf4348787ed5b2a0affa73eae8c027bea848dbcbf277748d"
+    },
+    "clang64/lib/libc++.a": {
+      "bytes": 4112010,
+      "package": "libc++",
+      "sha256": "b46efa6494d5633be2dca2cc39e0c66498c131fd11d7d8066f094f0636b65eac"
+    },
+    "clang64/lib/libkernel32.a": {
+      "bytes": 458458,
+      "package": "crt",
+      "sha256": "3d070c41a0cee95ab48c083b7074343a21f209f9282867eeafab2c28306b9ee3"
+    },
+    "clang64/lib/libucrt.a": {
+      "bytes": 673044,
+      "package": "crt",
+      "sha256": "f059577d9f4c2725bafbdc79f0fa31ce4612731da26b6c498b47b515cdec1cd7"
+    },
+    "clang64/share/licenses/clang-libs/LICENSE": {
+      "bytes": 15140,
+      "package": "clang-libs",
+      "sha256": "ebcd9bbf783a73d05c53ba4d586b8d5813dcdf3bbec50265860ccc885e606f47"
+    },
+    "clang64/share/licenses/clang/LICENSE": {
+      "bytes": 15140,
+      "package": "clang",
+      "sha256": "ebcd9bbf783a73d05c53ba4d586b8d5813dcdf3bbec50265860ccc885e606f47"
+    },
+    "clang64/share/licenses/compiler-rt/LICENSE": {
+      "bytes": 16708,
+      "package": "compiler-rt",
+      "sha256": "1a8f1058753f1ba890de984e48f0242a3a5c29a6a8f2ed9fd813f36985387e8d"
+    },
+    "clang64/share/licenses/crt/COPYING": {
+      "bytes": 2326,
+      "package": "crt",
+      "sha256": "99a69660981156c21336fdb5661f89341b013c94e4bf9e1c7467b4745718397f"
+    },
+    "clang64/share/licenses/crt/COPYING.MinGW-w64-runtime.txt": {
+      "bytes": 12155,
+      "package": "crt",
+      "sha256": "1db8da07b436c68833c0673ffee3d9fcb2526047f3820b81661865dfedc79a1f"
+    },
+    "clang64/share/licenses/crt/COPYING.MinGW-w64.txt": {
+      "bytes": 5905,
+      "package": "crt",
+      "sha256": "f38e6194bd3bfa1b654f118e5acefe0aead437bbe669eee43957ccc65a7127f1"
+    },
+    "clang64/share/licenses/headers/COPYING": {
+      "bytes": 2326,
+      "package": "headers",
+      "sha256": "99a69660981156c21336fdb5661f89341b013c94e4bf9e1c7467b4745718397f"
+    },
+    "clang64/share/licenses/headers/COPYING.MinGW-w64-runtime.txt": {
+      "bytes": 12155,
+      "package": "headers",
+      "sha256": "1db8da07b436c68833c0673ffee3d9fcb2526047f3820b81661865dfedc79a1f"
+    },
+    "clang64/share/licenses/headers/COPYING.MinGW-w64.txt": {
+      "bytes": 5905,
+      "package": "headers",
+      "sha256": "f38e6194bd3bfa1b654f118e5acefe0aead437bbe669eee43957ccc65a7127f1"
+    },
+    "clang64/share/licenses/headers/ddk-readme.txt": {
+      "bytes": 650,
+      "package": "headers",
+      "sha256": "8d8f9924e4ea5466932000bdb9a4104da1d8ca3e4c979bb8207225522ba63826"
+    },
+    "clang64/share/licenses/libc++-runtime/LICENSE": {
+      "bytes": 16703,
+      "package": "libc++-runtime",
+      "sha256": "539dd7aed86e8a4f12cbdd0e6c50c189c7d74847e4fecc64ce2c6ee3a01da38b"
+    },
+    "clang64/share/licenses/libc++/LICENSE": {
+      "bytes": 16703,
+      "package": "libc++",
+      "sha256": "539dd7aed86e8a4f12cbdd0e6c50c189c7d74847e4fecc64ce2c6ee3a01da38b"
+    },
+    "clang64/share/licenses/libffi/LICENSE": {
+      "bytes": 1132,
+      "package": "libffi",
+      "sha256": "17b64dc60f3b6897a60f971e288b973f655c2edcdf08b25f3c3dd5549857881c"
+    },
+    "clang64/share/licenses/libiconv/COPYING": {
+      "bytes": 35147,
+      "package": "libiconv",
+      "sha256": "8ceb4b9ee5adedde47b31e975c1d90c73ad27b6b165a1dcd80c7c545eb65b903"
+    },
+    "clang64/share/licenses/libiconv/COPYING.LIB": {
+      "bytes": 26419,
+      "package": "libiconv",
+      "sha256": "20e50fe7aae3e56378ebf0417d9de904f55a0e61e4df315333e632a4d3555d95"
+    },
+    "clang64/share/licenses/libiconv/README": {
+      "bytes": 5743,
+      "package": "libiconv",
+      "sha256": "ff0400ffb0c3dace1a64012f4125f292a3fef58c5b8486c7f9ba0c01a0637f3c"
+    },
+    "clang64/share/licenses/libiconv/libcharset/COPYING.LIB": {
+      "bytes": 26419,
+      "package": "libiconv",
+      "sha256": "20e50fe7aae3e56378ebf0417d9de904f55a0e61e4df315333e632a4d3555d95"
+    },
+    "clang64/share/licenses/libunwind/LICENSE": {
+      "bytes": 16706,
+      "package": "libunwind",
+      "sha256": "b5efebcaca80879234098e52d1725e6d9eb8fb96a19fce625d39184b705f7b6d"
+    },
+    "clang64/share/licenses/libwinpthread/COPYING": {
+      "bytes": 2883,
+      "package": "libwinpthread",
+      "sha256": "63263614cdd29f2f93cba85e992f041b31f9fc7b4033692f31269489a8a1b177"
+    },
+    "clang64/share/licenses/libxml2/COPYING": {
+      "bytes": 1314,
+      "package": "libxml2",
+      "sha256": "5d4873884a890122a4b9b20ad56ac6f7da1d796a5bfcf04a427970ac96217626"
+    },
+    "clang64/share/licenses/lld/LICENSE": {
+      "bytes": 15138,
+      "package": "lld",
+      "sha256": "f7891568956e34643eb6a0db1462db30820d40d7266e2a78063f2fe233ece5a0"
+    },
+    "clang64/share/licenses/llvm-libs/LICENSE": {
+      "bytes": 15141,
+      "package": "llvm-libs",
+      "sha256": "8d85c1057d742e597985c7d4e6320b015a9139385cff4cbae06ffc0ebe89afee"
+    },
+    "clang64/share/licenses/llvm-tools/LICENSE": {
+      "bytes": 15141,
+      "package": "llvm-tools",
+      "sha256": "8d85c1057d742e597985c7d4e6320b015a9139385cff4cbae06ffc0ebe89afee"
+    },
+    "clang64/share/licenses/llvm/LICENSE": {
+      "bytes": 15141,
+      "package": "llvm",
+      "sha256": "8d85c1057d742e597985c7d4e6320b015a9139385cff4cbae06ffc0ebe89afee"
+    },
+    "clang64/share/licenses/openmp/LICENSE": {
+      "bytes": 19741,
+      "package": "llvm-openmp",
+      "sha256": "fdad1758a9e1f9d5a81e18879b3406772115edc92c24bfa36b70c654f325e8e4"
+    },
+    "clang64/share/licenses/winpthreads/COPYING": {
+      "bytes": 2883,
+      "package": "winpthreads",
+      "sha256": "63263614cdd29f2f93cba85e992f041b31f9fc7b4033692f31269489a8a1b177"
+    },
+    "clang64/share/licenses/zlib/LICENSE": {
+      "bytes": 1002,
+      "package": "zlib",
+      "sha256": "e32ff4e00d9d94930537635291da39e7e612703334bf6fde8c7f1686fe8a45a2"
+    },
+    "clang64/share/licenses/zstd/LICENSE": {
+      "bytes": 1549,
+      "package": "zstd",
+      "sha256": "7055266497633c9025b777c78eb7235af13922117480ed5c674677adc381c9d8"
+    }
+  },
+  "roots": [
+    "clang++.exe",
+    "clang.exe",
+    "ld.lld.exe",
+    "libc++.dll",
+    "libomp.dll",
+    "libunwind.dll",
+    "libwinpthread-1.dll",
+    "llvm-ar.exe",
+    "llvm-cvtres.exe",
+    "llvm-ranlib.exe",
+    "llvm-rc.exe",
+    "windres.exe"
+  ]
+}
