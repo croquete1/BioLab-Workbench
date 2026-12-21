@@ -1,6 +1,7 @@
 """Synthetic viewer reports only. No packages installed or executed."""
 
 import hashlib
+import io
 import json
 import subprocess
 import sys
@@ -16,7 +17,9 @@ STYLE = "src/mol-plugin-ui/skin/light.scss"
 def sample():
     return {
         "inputs": {
-            viewer.ENTRY: {"bytes": 42, "imports": [{"path": REACT, "kind": "import-statement"}]},
+            viewer.ENTRY: {"bytes": 42, "imports": [
+                {"path": target, "kind": "import-statement"} for target in (REACT, STYLE)
+            ]},
             REACT: {"bytes": 99, "imports": []},
             STYLE: {"bytes": 88, "imports": []},
         },
@@ -33,6 +36,40 @@ def analyze(doc):
 
 
 class ViewerTests(unittest.TestCase):
+    def test_disconnected_cycles_and_transitive_imports(self):
+        doc = sample()
+        entry = doc["inputs"][viewer.ENTRY]
+        style = entry["imports"].pop()
+        doc["inputs"][STYLE]["imports"].append({"path": REACT, "kind": "import-statement"})
+        doc["inputs"][REACT]["imports"].append(style)
+        self.assertIn("node_modules/react", analyze(doc)["contributors"])
+        entry["imports"].clear()
+        with self.assertRaises(ValueError):
+            analyze(doc)
+
+    def test_output_frames(self):
+        meta = json.dumps(sample()).encode()
+        js, css = b"x" * 100, b"y" * 19
+
+        def frame(data):
+            return len(data).to_bytes(8, "big") + data
+
+        body = frame(js) + frame(css)
+        for bad in (body[:-1], body + b"x", frame(css) + frame(js),
+                    frame(js[:-1]) + frame(css + b"x"), frame(js) + b"\x00" * 7):
+            with self.assertRaises(ValueError):
+                viewer.contributions(meta, io.BytesIO(bad))
+        result = subprocess.run(
+            [sys.executable, "-m", "scripts.f01_viewer", "--outputs"],
+            input=frame(meta) + body, capture_output=True, timeout=15, check=True,
+        )
+        report = json.loads(result.stdout)["observation"]
+        self.assertFalse(report["bundle_verified"])
+        for name, data in ((viewer.JS, js), (viewer.CSS, css)):
+            self.assertEqual(report["outputs"][name], {
+                "bytes": len(data), "sha256": hashlib.sha256(data).hexdigest(),
+            })
+
     def test_inventory_matches_pinned_population(self):
         rows = viewer.index()
         self.assertEqual(len(rows), 198)
@@ -119,7 +156,7 @@ class ViewerTests(unittest.TestCase):
 
     def test_cli_rejects_untrusted_inputs_without_echoing(self):
         for mode in (["--notice", "node_modules/react"], ["--lock"], ["--metafile"],
-                     ["--patch", viewer.ENTRY]):
+                     ["--outputs"], ["--patch", viewer.ENTRY]):
             result = subprocess.run(
                 [sys.executable, "-m", "scripts.f01_viewer", *mode],
                 input=b"private-marker", capture_output=True, timeout=15, check=False,

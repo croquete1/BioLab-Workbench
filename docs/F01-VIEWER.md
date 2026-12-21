@@ -26,4 +26,12 @@ Os dois primeiros recebem o original indicado e emitem apenas diffs para revisã
 
 O último recebe o [metafile do esbuild](https://esbuild.github.io/api/#metafile) do perfil restrito. Rejeita entradas fora do perfil e contabiliza contribuições declaradas por pacote. Foi testado com dados sintéticos. Verificar separadamente resultados reais, cópias externas ao bundler, código dinâmico, licenças, isolamento, reprodução e atestação. Nenhum comando autoriza execução.
 
+## Grafo e ficheiros de saída
+
+Na base e1759d6, retirar todos os imports da entrada da fixture ainda atribuía bytes ao React. Agora cada entrada do mapa tem de ser alcançável a partir de src/apps/viewer/index.ts. Ciclos alcançáveis são válidos. Um segundo ponto de entrada separado exige revisão do perfil.
+
+O modo opcional `python -m scripts.f01_viewer --outputs` recebe três blocos em stdin binário, por ordem fixa. Cada bloco começa pelo seu tamanho real em 8 bytes sem sinal, big-endian, seguido pelos bytes originais. Enviar o metafile (até 2 MiB), molstar.js e molstar.css (até 512 MiB cada), sem separadores ou sufixo. O produtor deve medir cada ficheiro separadamente. Exemplo sintético para um bloco em Python com `len(data).to_bytes(8, "big") + data`.
+
+O verificador compara os tamanhos com o mapa, calcula SHA-256 de cada saída e rejeita truncamento ou excedentes. O modo --metafile continua a aceitar apenas JSON e não observa ficheiros. Uma substituição do mesmo tamanho muda o hash mas pode passar a comparação de tamanhos. Confrontar ambos os hashes com atestações independentes antes de qualquer decisão. O relatório mantém bundle_verified falso.
+
 Testes locais com `python -m unittest tests.test_f01_viewer tests.test_f01_build_plan`.
