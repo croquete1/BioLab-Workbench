@@ -1,14 +1,14 @@
 # Estado e continuidade
 
-## Estado consolidado da F01 na main `bd8577efa3dcfa44f479b800bf1a82836fd7f4c2`
+## Estado consolidado da F01 na main `1af147066a2817ea53a2ee27b56e0e1602c47c65`
 
-Após as integrações #454, #457, #462, #471, #476, #481, #482, #483 e #484, a F01 continua aberta: **3/47 critérios e 1/14 fases**.
+Após as integrações #454, #457, #462, #471, #476, #481, #482, #483, #484 e #485, a F01 continua aberta: **3/47 critérios e 1/14 fases**.
 
-- **F01.1 — aberta:** inventários e análises estáticas estão integrados. Faltam direitos verificáveis para os recursos científicos OpenMM, delimitação de licenças/avisos por componente e fecho de dependências/proveniência e findings RDKit/Mol*. Componentes sem prova ficam excluídos da seleção de integração.
+- **F01.1 — aberta:** a avaliação documental da compilação-fonte RDKit concluiu que não é um fallback auditável; o proprietário aprovou essa conclusão no comentário [#7907473723](https://github.com/croquete1/BioLab-Workbench/issues/7#issuecomment-7907473723), integrada na #485 (`1af147066a2817ea53a2ee27b56e0e1602c47c65`). R1 PyPI mantém-se como prioridade documental, sem seleção de distribuição nem autorização de execução. Persistem direitos verificáveis dos recursos OpenMM, licenças/avisos por componente, fecho de dependências/proveniência e findings RDKit/Mol*. Componentes sem prova ficam excluídos da seleção de integração.
 - **F01.2 — aberta:** o harness sintético foi revisto pelo proprietário como revisor humano qualificado no SHA `7306c5be5cf4f3a7dc98f03c805fe6c80311b127`, integrado em #454 e validado por CI pré/pós-merge 8/8. A candidata de runner RDKit da #476 recebeu revisão humana qualificada no HEAD `09564581b774342aa65899ffd560ecfa985ef44c` e foi integrada em `8de6f6e1b20f539362e1b9e4cfdade4864827fbc`. A #482 corrigiu o seguimento de redirects no gate HTTP, recebeu revisão humana qualificada e independente no HEAD `88f70b19efd99ec492b2c2b4125f027b2a77aa42`, e foi integrada em `c305bb0e36990232ca08cf99faf66fdb7f9c32ea`. Após o timeout Windows da #483, a correção da [#484](https://github.com/croquete1/BioLab-Workbench/pull/484) foi revista pelo proprietário no HEAD `e29a275334cc2494f6e69bcfe092631575491e0a` e integrada em `bd8577efa3dcfa44f479b800bf1a82836fd7f4c2`. CI pré-merge [50700305402](https://github.com/croquete1/BioLab-Workbench/actions/runs/50700305402) e pós-merge [50765801209](https://github.com/croquete1/BioLab-Workbench/actions/runs/50765801209) passaram os oito checks obrigatórios Windows/Linux e Rust; o passo sintético AppContainer passou e `upstream-smoke` foi ignorado em ambos pelo gate fechado. Falta a aprovação humana separada do âmbito, comandos e recursos permitidos em cada SO; nenhum upstream foi instalado, importado ou executado.
 - **F01.3 — aberta:** o proprietário aprovou a opção B (núcleo mínimo) em #111; #457 provou seis casos do contrato de mensagens v1 por processo sintético, com CI pré/pós-merge 8/8. Isto não prova compatibilidade de upstream. O ADR mantém a aceitação F01.3 sujeita às provas F01.1/F01.2 e aos gates de integração aplicáveis.
 
-**Próximo passo:** primeiro resolver as lacunas documentais de F01.1 ou excluir os artefactos sem direitos; depois apresentar a matriz concreta de smoke tests por SO para aprovação explícita e executar só o âmbito aprovado. Não contar provas sintéticas como smoke tests científicos.
+**Próximo passo:** resolver as lacunas documentais remanescentes de F01.1 ou excluir artefactos sem direitos; depois apresentar a matriz concreta de smoke tests por SO para aprovação explícita e executar só o âmbito aprovado. Não contar provas sintéticas como smoke tests científicos.
 
 ## Falha pós-merge do CI Windows na #483 — correção integrada na #484
 
