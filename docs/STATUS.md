@@ -2,6 +2,8 @@
 
 ## Estado consolidado da F01 na main `d96863a7c2b5ecb51389dd6d5b0e9e39b1f164ef`
 
+O proprietário aprovou em sessão a [preparação de compilações próprias](F01-BUILDS.md). A #491 inclui seis planos offline e verificações de materiais, medições e campos das declarações de proveniência. Continuam pendentes o fecho transitivo, direitos, isolamento comprovado, produtor de atestações, revisão e autorização por sistema. Compilações e smoke tests externos não executados.
+
 A [comparação de alternativas](F01-ALTERNATIVES.md) confirma a proveniência Sigstore de RDKit MinimalLib para WebAssembly e de quatro dependências candidatas do viewer. As wheels CPython, o build do viewer e os binários OpenMM continuam sem prova equivalente. Manter as restrições de execução e distribuição.
 
 A [CI pós-merge da #490](https://github.com/croquete1/BioLab-Workbench/actions/runs/50790119730) passou 8/8 checks obrigatórios, com upstream-smoke ignorado. Na [PR #491](https://github.com/croquete1/BioLab-Workbench/pull/491), a [análise Mol*](F01-MOLSTAR.md) identifica 78 ficheiros de licença e oito recursos visuais. O [inventário nativo](F01-NATIVE.md) cobre 88 objetos OpenMM e 305 RDKit, incluindo a verificação de imports diferidos no Windows. Continuam por resolver as dependências externas e os direitos. Revisão por agente, não independente.

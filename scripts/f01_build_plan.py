@@ -1,0 +1,400 @@
+"""Prepare immutable F01 inputs. Never execute, sign or authorize a build."""
+
+from __future__ import annotations
+
+import argparse
+from dataclasses import asdict, dataclass
+import difflib
+import hashlib
+import json
+import re
+import sys
+from typing import BinaryIO
+
+from scripts.cli_exit import exit_cli, report_error, write_inventory_json, write_output
+
+MAX_INPUT = 2 * 1024 * 1024
+MAX_ARTIFACT = 512 * 1024 * 1024
+MAX_TOOL = 1_201_033_408  # Largest pinned tool is the Linux LLVM archive.
+SYSTEMS = ("linux-x64", "windows-x64")
+VIEWER_SCRIPT = "scripts/build.mjs"
+PATCHED_SHA256 = "8aa1f77b9f9309c0cc67aa0114de06f5e8ffc45cc9b0959cdf188dee99d234cd"
+
+
+@dataclass(frozen=True)
+class Source:
+    repository: str
+    commit: str
+    tree: str
+    inventory_sha256: str
+    epoch: int
+    files: dict[str, str]
+
+
+SOURCES = {
+    "rdkit": Source(
+        "rdkit/rdkit", "2b54009e0b381fa12447402412dd0701d16f8138",
+        "d398ffdf984a24ac9cb2aee1640401487014cfb8",
+        "271c3da2b0d23060088a3905351077d7b19ee323a6a38b556f262024c9c180c1",
+        1795704514, {
+            "CMakeLists.txt": "e2694f818adf87319dc319361904867c5c89b8f09f35e4ddaeb6fb857962eb35",
+            "license.txt": "daeb8d194502cbcf34c05c39541a0d02be65bc9bada5b891c1974cd24e9fca30",
+            "External/CMakeLists.txt": "9c8a13a02c0652924652d944c6c11fb3d62a26c2d6650c1ff7eb08febf34e028",
+            "External/Eigen/CMakeLists.txt": "73ff36eaf3eb465686d036e40fe4fa36baed537bc9e72efb1f9d0655b80bfa81",
+            "Code/cmake/Modules/RDKitUtils.cmake": "6b7485dee598bd08b023a047c9faf5b397a63a038a242c4540cca756cbc94d05",
+        },
+    ),
+    "molstar": Source(
+        "molstar/molstar", "1c8f9006168ce7a4d0e4fa590a4d413ec13eead7",
+        "213d3eca13c9d6551fdec2c2780388ea3b9db1e5",
+        "ef5b5513e9b9435cc7ae5f52b030c96fef912947311d0a42a21a1925238ed2c0",
+        1797060189, {
+            "package.json": "467b53a9900c1afbbd2a7a1c493dac81d1955cce49c28cb18e4eeae24fded617",
+            "package-lock.json": "6e7f27c19f4b52471da210f545a8d77bf971d262c5c783ec22ad3cf30443cfed",
+            "LICENSE": "aa42900c6ea7bfcf22d25a4c369025e01a526c66501fd9193f9a8aecee7a0753",
+            VIEWER_SCRIPT: "2f03fcbe098076b03ece6c193d4c3fcc11d57f3184ba6794d25040c7990326fd",
+        },
+    ),
+    "openmm": Source(
+        "openmm/openmm", "b399af4725573963b46d6c1083fdcf7a37615857",
+        "1e37cf7dbd4f4876fcb8299dfbf3d643cffb9ecd",
+        "2c13ebe08e515ebb64db7e6c29b566f5ff99e47f639b076f967536c4331d7847",
+        1788478374, {
+            "CMakeLists.txt": "e1dd4a203460fff5c9cf4d9aaca0eb66acf7c59cb0b200cba3582ab14d9dc5c6",
+            "docs-source/licenses/Licenses.txt": "437b7168cc997abea3b5f2a9e0fb6894f96de77b9c69be428ccfcfe9bed58293",
+            "wrappers/python/CMakeLists.txt": "80eb1332810201879f2bac88ac1a36f9c0e12ea2ea0d0a67732e80f477bad0cc",
+        },
+    ),
+}
+
+
+TOOLS = {
+    "linux-x64": {
+        "LLVM-23.1.7-Linux-X64.tar.zst":
+            "bfee2ae6c504a25959214f4af7bfaa7e29b4aaef54f98f59daa3385449c5baf0",
+        "cpython-3.15.3+20261215-x86_64-unknown-linux-gnu-install_only.tar.gz":
+            "77d546b24ce1aa47a12680ce41ed6daab65f55777fe56de6592a1bab71dbe49f",
+        "cmake-4.5.1-py3-none-manylinux2014_x86_64.manylinux_2_17_x86_64.whl":
+            "05f9049726eea26e73392069898c454035e0e27b81a0b17bbaab92250e38fe08",
+        "ninja-1.13.2-py3-none-manylinux2014_x86_64.manylinux_2_17_x86_64.whl":
+            "65a24341b5ac09fcadcc37082660be40a94174e51a937fabf6e2cae26225fa2c",
+        "numpy-2.5.5-cp315-cp315-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl":
+            "9c3e1ac3cd5d3329f4d38709ff4c21f0621bbe8779c094d6de8ec8347246fcdc",
+        "node-v24.22.3-linux-x64.tar.xz":
+            "4f2b175a6d53a5c617a80dba2676238a0688cef28c6da4eba35c7d844e66fcfb",
+    },
+    "windows-x64": {
+        "clang+llvm-23.1.7-x86_64-pc-windows-msvc.tar.zst":
+            "525654af41500b4ead89a02f1657d23fc1351ffb3950a936155fd19bf77c5322",
+        "cpython-3.15.3+20261215-x86_64-pc-windows-msvc-install_only.tar.gz":
+            "99a8b2506ed3cf898e92b8eb1105dde2e86e22a22e107206c316edbe5082fa68",
+        "cmake-4.5.1-py3-none-win_amd64.whl":
+            "0ed06e4d5cee956328663a33ad6b76f0ec36a8df611dba8b212c282776263fdb",
+        "ninja-1.13.2-py3-none-win_amd64.whl":
+            "1293f4078278b70d0ee4b6cc8f3a9e030656c9b2f59909970343c4fe76070118",
+        "numpy-2.5.5-cp315-cp315-win_amd64.whl":
+            "ae9cfe4e985139c5f2db69d4310de7348bd0abc02cfdc06991c4419065f6fdca",
+        "node-v24.22.3-win-x64.zip":
+            "e612af99f626ab415ea225af6bce5c971feb448cb5cae250bb1c3fa50c5f7d9f",
+    },
+}
+
+
+def tools_for(candidate: str, system: str) -> dict[str, str]:
+    native = ("cmake-", "ninja-", "LLVM-", "clang+llvm-", "cpython-")
+    prefixes = {
+        "rdkit": native + ("numpy-",),
+        "openmm": native,
+        "molstar": ("node-",),
+    }
+    return {k: v for k, v in TOOLS[system].items() if k.startswith(prefixes[candidate])}
+
+
+def recipe(candidate: str, system: str) -> dict[str, object]:
+    if candidate == "molstar":
+        return {
+            "patched_script_sha256": PATCHED_SHA256,
+            "install": ["npm", "ci", "--offline", "--ignore-scripts", "--no-audit", "--no-fund"],
+            "build": ["node", VIEWER_SCRIPT, "--prd", "--no-src-map", "--apps", "viewer"],
+            "deliverables": ["molstar.js", "molstar.css"],
+            "exclude": ["images", "favicon.ico", "source maps", "servers", "CLI"],
+        }
+    flags = {
+        "CMAKE_C_COMPILER": "clang-cl" if system == "windows-x64" else "clang",
+        "CMAKE_CXX_COMPILER": "clang-cl" if system == "windows-x64" else "clang++",
+        "CMAKE_BUILD_TYPE": "Release",
+        "CMAKE_FIND_USE_PACKAGE_REGISTRY": "OFF",
+        "CMAKE_FIND_USE_SYSTEM_PACKAGE_REGISTRY": "OFF",
+        "FETCHCONTENT_FULLY_DISCONNECTED": "ON",
+    }
+    if candidate == "rdkit":
+        flags.update(
+            RDK_BUILD_PYTHON_WRAPPERS="ON", RDK_BUILD_BOOST_PYTHON_WRAPPERS="ON",
+            RDK_BUILD_NANOBIND_WRAPPERS="OFF", RDK_BUILD_DESCRIPTORS3D="OFF",
+            RDK_BUILD_CHEMDRAW_SUPPORT="OFF", RDK_BUILD_COORDGEN_SUPPORT="OFF",
+            RDK_BUILD_MAEPARSER_SUPPORT="OFF", RDK_BUILD_INCHI_SUPPORT="OFF",
+            RDK_BUILD_AVALON_SUPPORT="OFF", RDK_INSTALL_INTREE="OFF",
+            RDK_OPTIMIZE_POPCNT="OFF", RDK_BUILD_CPP_TESTS="ON",
+        )
+        extra = {
+            "python": "CPython 3.15.3 final",
+            "boost": "1bed2b0712b2119f20d66c5053def9173c8462a5",
+            "catch2": "6e79e682b726f524310d55dec8ddac4e9c52fb5f",
+            "better_enums": "c35576bed0295689540b39873126129adfa0b4c8",
+            "exclude": ["unreviewed data", "fixtures", "fonts"],
+        }
+    elif candidate == "openmm":
+        flags.update(
+            OPENMM_BUILD_SHARED_LIB="ON", OPENMM_BUILD_STATIC_LIB="OFF",
+            OPENMM_BUILD_CPU_LIB="ON", OPENMM_BUILD_REFERENCE_TESTS="ON",
+            OPENMM_BUILD_PYTHON_WRAPPERS="OFF", OPENMM_BUILD_EXAMPLES="OFF",
+            OPENMM_BUILD_C_AND_FORTRAN_WRAPPERS="OFF",
+        )
+        for component in ("CUDA_LIB", "OPENCL_LIB", "HIP_LIB", "AMOEBA_PLUGIN",
+                          "DRUDE_PLUGIN", "RPMD_PLUGIN", "PME_PLUGIN"):
+            flags["OPENMM_BUILD_" + component] = "OFF"
+        extra = {"exclude": ["wrappers/python/openmm/app/data/", "symlinks", "examples"]}
+    else:
+        raise ValueError
+    return {
+        **extra,
+        "configure": ["cmake", "-S", "src", "-B", "out", "-G", "Ninja",
+                      *(f"-D{k}={v}" for k, v in sorted(flags.items()))],
+        "build": ["cmake", "--build", "out", "--parallel", "1"],
+    }
+
+
+def plan(candidate: str, system: str) -> dict[str, object]:
+    if candidate not in SOURCES or system not in SYSTEMS:
+        raise ValueError
+    source = SOURCES[candidate]
+    return {
+        "schema": "f01-build-plan-v1", "candidate": candidate, "system": system,
+        "tool_sha256": tools_for(candidate, system),
+        "source": asdict(source), "recipe": recipe(candidate, system),
+        "environment": {"SOURCE_DATE_EPOCH": str(source.epoch), "TZ": "UTC", "LC_ALL": "C"},
+        "requirements": {
+            "clean_builds": 2, "network": "none", "secrets": "none",
+            "source": "read-only", "workspace": "disposable", "privileged": False,
+            "runner": "ubuntu-24.04" if system == "linux-x64" else "windows-2025",
+            "limits": {"cpu_count": 2, "ram_bytes": 6 * 1024**3, "scratch_bytes": 10 * 1024**3,
+                       "processes": 128, "wall_seconds": 3600, "gpu_count": 0},
+            "evidence": ["sbom", "notices", "resource-inventory", "isolation-report",
+                         "signed-slsa-v1", "independent-byte-comparison"],
+        },
+        "execution_authorized": False,
+        "pending": ["toolchain-and-dependency-lock", "resource-rights", "isolation-review",
+                    "builder-identity", "owner-scope", "build-and-verification"],
+    }
+
+
+def fingerprint(document: dict[str, object]) -> str:
+    encoded = json.dumps(document, sort_keys=True, separators=(",", ":")).encode("ascii")
+    return hashlib.sha256(encoded).hexdigest()
+
+
+def read_small(stream: BinaryIO) -> bytes:
+    data = stream.read(MAX_INPUT + 1)
+    if not data or len(data) > MAX_INPUT:
+        raise ValueError
+    return data
+
+
+def check_material(source: Source, name: str, data: bytes) -> str:
+    expected = source.inventory_sha256 if name == "git-tree" else source.files.get(name)
+    if not expected or hashlib.sha256(data).hexdigest() != expected:
+        raise ValueError
+    return expected
+
+
+def viewer_patch(data: bytes) -> bytes:
+    check_material(SOURCES["molstar"], VIEWER_SCRIPT, data)
+    text = data.decode("utf-8")
+    updated = text.replace("const TIMESTAMP = Date.now();", "const TIMESTAMP = 1797060189000;")
+    updated = updated.replace("const ctx = await esbuild.context({\n",
+                              "const ctx = await esbuild.context({\n        metafile: true,\n")
+    updated = updated.replace("    await ctx.rebuild();", r"""    const result = await ctx.rebuild();
+    const key = Object.keys(result.metafile.outputs).filter(name => name.endsWith('.js'));
+    if (key.length !== 1 || !/^build\/viewer\/(molstar|theme\/(blue|dark|light))\.js$/.test(key[0])) throw new Error('Unexpected output');
+    await fs.promises.writeFile(key[0] + '.meta.json', JSON.stringify(result.metafile), { flag: 'wx' });""")
+    if hashlib.sha256(updated.encode()).hexdigest() != PATCHED_SHA256:
+        raise ValueError
+    diff = difflib.unified_diff(text.splitlines(True), updated.splitlines(True),
+                                "a/" + VIEWER_SCRIPT, "b/" + VIEWER_SCRIPT)
+    return "".join(diff).encode()
+
+
+def digest_stream(stream: BinaryIO, limit: int) -> tuple[str, int]:
+    digest = hashlib.sha256()
+    size = 0
+    while chunk := stream.read(65536):
+        size += len(chunk)
+        if size > limit:
+            raise ValueError
+        digest.update(chunk)
+    if not size:
+        raise ValueError
+    return digest.hexdigest(), size
+
+
+def measure(stream: BinaryIO, plan_sha256: str) -> dict[str, object]:
+    digest, size = digest_stream(stream, MAX_ARTIFACT)
+    return {"plan_sha256": plan_sha256, "sha256": digest, "bytes": size}
+
+
+def npm_inventory(data: bytes) -> list[dict[str, str]]:
+    check_material(SOURCES["molstar"], "package-lock.json", data)
+    entries = json.loads(data)["packages"]
+    inventory = []
+    for path, item in sorted(entries.items()):
+        if not path:
+            continue
+        if (not item["resolved"].startswith("https://registry.npmjs.org/")
+                or not re.fullmatch(r"sha512-[A-Za-z0-9+/]{86}==", item["integrity"])):
+            raise ValueError
+        inventory.append({"path": path, "version": item["version"],
+                          "integrity": item["integrity"], "url": item["resolved"]})
+    return inventory
+
+
+def unique_fields(pairs: list[tuple[str, object]]) -> dict[str, object]:
+    fields = dict(pairs)
+    if len(fields) != len(pairs):
+        raise ValueError
+    return fields
+
+
+def compare(data: bytes, plan_sha256: str) -> dict[str, object]:
+    pair = json.loads(data.decode("utf-8"), object_pairs_hook=unique_fields)
+    if not isinstance(pair, list) or len(pair) != 2:
+        raise ValueError
+    for item in pair:
+        if (not isinstance(item, dict) or set(item) != {"plan_sha256", "sha256", "bytes"}
+                or item["plan_sha256"] != plan_sha256
+                or type(item["bytes"]) is not int or not 0 < item["bytes"] <= MAX_ARTIFACT
+                or not isinstance(item["sha256"], str)
+                or not re.fullmatch("[0-9a-f]{64}", item["sha256"])):
+            raise ValueError
+    if pair[0] != pair[1]:
+        raise ValueError
+    # Equal measurements alone cannot establish independent runs or authenticity.
+    return {"measurements_match": True, "attestation_verified": False,
+            "execution_authorized": False, "measurement": pair[0]}
+
+
+def check_statements(data: bytes, candidate: str, system: str) -> dict[str, object]:
+    """Cross-check two decoded statements. Signature verification is external."""
+    plan_sha256 = fingerprint(plan(candidate, system))
+    source = SOURCES[candidate]
+    required = [
+        {"uri": f"git+https://github.com/{source.repository}@{source.commit}",
+         "digest": {"gitCommit": source.commit}},
+        {"uri": "file:git-tree", "digest": {"sha256": source.inventory_sha256}},
+        *({"uri": "file:" + name, "digest": {"sha256": digest}}
+          for name, digest in tools_for(candidate, system).items()),
+    ]
+    record = json.loads(data.decode("utf-8"), object_pairs_hook=unique_fields)
+    if not isinstance(record, dict) or set(record) != {"measurements", "statements"}:
+        raise ValueError
+    result = compare(json.dumps(record["measurements"]).encode(), plan_sha256)
+    statements = record["statements"]
+    if not isinstance(statements, list) or len(statements) != 2:
+        raise ValueError
+    digest = record["measurements"][0]["sha256"]
+    runs: set[str] = set()
+    try:
+        for statement in statements:
+            predicate = statement["predicate"]
+            definition = predicate["buildDefinition"]
+            details = predicate["runDetails"]
+            run = details["metadata"]["invocationId"]
+            materials = definition["resolvedDependencies"]
+            if not isinstance(materials, list) or not all(isinstance(m, dict) for m in materials):
+                raise ValueError
+            uris = [m["uri"] for m in materials]
+            if (not all(isinstance(uri, str) and uri for uri in uris)
+                    or len(set(uris)) != len(uris) or not all(m in materials for m in required)):
+                raise ValueError
+            for material in materials:
+                if material != required[0]:
+                    hashes = material["digest"]
+                    if (not isinstance(hashes, dict) or set(hashes) != {"sha256"}
+                            or not isinstance(hashes["sha256"], str)
+                            or not re.fullmatch("[0-9a-f]{64}", hashes["sha256"])):
+                        raise ValueError
+            if (statement["_type"] != "https://in-toto.io/Statement/v1"
+                    or statement["predicateType"] != "https://slsa.dev/provenance/v1"
+                    or statement["subject"] != [{"name": "artifact", "digest": {"sha256": digest}}]
+                    or definition["buildType"] != "https://github.com/croquete1/BioLab-Workbench/build/f01/v1"
+                    or definition["externalParameters"] != {"plan_sha256": plan_sha256}
+                    or details["builder"]["id"] != "https://github.com/actions/runner/github-hosted"
+                    or not isinstance(run, str)):
+                raise ValueError
+            match = re.fullmatch(
+                r"https://github\.com/croquete1/BioLab-Workbench/actions/runs/([1-9][0-9]*)/attempts/[1-9][0-9]*",
+                run,
+            )
+            if not match:
+                raise ValueError
+            runs.add(match[1])
+    except (KeyError, TypeError) as error:
+        raise ValueError from error
+    if (len(runs) != 2 or statements[0]["predicate"]["buildDefinition"]
+            != statements[1]["predicate"]["buildDefinition"]):
+        raise ValueError
+    return {**result, "statement_fields_match": True}
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
+    parser.add_argument("candidate", choices=SOURCES)
+    parser.add_argument("system", choices=SYSTEMS)
+    mode = parser.add_mutually_exclusive_group(required=True)
+    mode.add_argument("--plan", action="store_true")
+    mode.add_argument("--check-material", metavar="NAME")
+    mode.add_argument("--check-tool", metavar="FILENAME")
+    mode.add_argument("--npm-inventory", action="store_true")
+    mode.add_argument("--viewer-patch", action="store_true")
+    mode.add_argument("--measure", action="store_true")
+    mode.add_argument("--compare", action="store_true")
+    mode.add_argument("--check-statements", action="store_true")
+    args = parser.parse_args()
+    document = plan(args.candidate, args.system)
+    key = fingerprint(document)
+    if args.plan:
+        return write_inventory_json({"plan": document, "plan_sha256": key})
+    try:
+        stream = getattr(sys.stdin, "buffer", None)
+        if stream is None:
+            raise ValueError
+        if args.check_tool is not None:
+            expected = tools_for(args.candidate, args.system).get(args.check_tool)
+            if not expected or digest_stream(stream, MAX_TOOL)[0] != expected:
+                raise ValueError
+            return write_inventory_json({"tool_sha256": expected, "plan_sha256": key,
+                                         "execution_authorized": False})
+        if args.measure:
+            return write_inventory_json(measure(stream, key))
+        data = read_small(stream)
+        if args.check_statements:
+            return write_inventory_json(check_statements(data, args.candidate, args.system))
+        if args.compare:
+            return write_inventory_json(compare(data, key))
+        if args.npm_inventory:
+            if args.candidate != "molstar":
+                raise ValueError
+            return write_inventory_json({"materials": npm_inventory(data), "plan_sha256": key,
+                                         "execution_authorized": False})
+        if args.viewer_patch:
+            if args.candidate != "molstar":
+                raise ValueError
+            return write_output(viewer_patch(data))
+        digest = check_material(SOURCES[args.candidate], args.check_material, data)
+        return write_inventory_json({"material_sha256": digest, "plan_sha256": key,
+                                     "execution_authorized": False})
+    except (ValueError, RecursionError, OSError):
+        return report_error("Entrada inválida ou divergente do plano F01.", 1)
+
+
+if __name__ == "__main__":
+    exit_cli(main())

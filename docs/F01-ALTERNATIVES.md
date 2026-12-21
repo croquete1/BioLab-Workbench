@@ -4,9 +4,11 @@ Revisão técnica por agente, não independente, 2026-12-21. [Reserva #7](https:
 
 ## Decisões propostas ao proprietário
 
+O proprietário aprovou em sessão a [preparação de compilações próprias](F01-BUILDS.md). A #491 inclui seis planos offline e verificações de materiais, medições e campos das declarações de proveniência. Continuam pendentes o fecho transitivo, direitos, isolamento comprovado, produtor de atestações, revisão e autorização por sistema. Compilações e smoke tests externos não executados.
+
 | Candidato | Resultado | Condição para avançar |
 |---|---|---|
-| RDKit CPython | Manter R1 suspensa. A prova de origem do pacote npm não cobre wheels. | Obter um par de wheels com proveniência verificável, dependências nativas fixadas e avisos completos, ou aprovar em separado a preparação de uma compilação controlada com esses requisitos. |
+| RDKit CPython | Manter R1 suspensa. A prova de origem do pacote npm não cobre wheels. | Obter um par de wheels com proveniência verificável, dependências nativas fixadas e avisos completos, ou concluir a preparação aprovada e submeter a compilação controlada a revisão com esses requisitos. |
 | RDKit MinimalLib | Aceitar a identidade da publicação npm apenas como evidência para avaliar uma variante WebAssembly. Não substituir o teste Python. | Fechar a composição compilada e os direitos. Definir e rever um âmbito isolado próprio em ambos os sistemas, preservando todos os controlos e resultados requeridos. |
 | Mol* | Conservar R2 suspensa. A assinatura do registo liga os bytes à versão. Falta a ligação assinada ao build do viewer. | Obter proveniência do produtor ou reconstruir em ambiente aprovado com lock, ferramentas e entradas fixadas, inventário do bundler, avisos e recursos autorizados. Reavaliar os findings de build. |
 | OpenMM | Conservar R3 suspensa. Há um commit verificado para avaliar a fonte. | Demonstrar a ligação ao binário e os direitos, ou preparar uma variante mínima sem recursos pendentes, com testes de ausência e compatibilidade. Não promover os pacotes conda-forge por associação ao commit. |
