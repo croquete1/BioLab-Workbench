@@ -259,15 +259,36 @@ def viewer_patch(data: bytes) -> bytes:
     return "".join(diff).encode()
 
 
-def digest_stream(stream: BinaryIO, limit: int) -> tuple[str, int]:
+def frame_length(stream: BinaryIO, limit: int) -> int:
+    header = stream.read(8)
+    length = int.from_bytes(header, "big")
+    if len(header) != 8 or not 0 < length <= limit:
+        raise ValueError
+    return length
+
+
+def metadata_frame(stream: BinaryIO) -> bytes:
+    length = frame_length(stream, MAX_INPUT)
+    data = stream.read(length)
+    if len(data) != length:
+        raise ValueError
+    return data
+
+
+def digest_stream(stream: BinaryIO, limit: int, *, framed: bool = False) -> tuple[str, int]:
     digest = hashlib.sha256()
     size = 0
-    while chunk := stream.read(65536):
+    # Only an unframed stream permits reading one extra byte to detect overflow.
+    budget = limit if framed else limit + 1
+    while size < budget:
+        chunk = stream.read(min(65536, budget - size))
+        if not chunk:
+            break
         size += len(chunk)
         if size > limit:
             raise ValueError
         digest.update(chunk)
-    if not size:
+    if not size or (framed and size != limit):
         raise ValueError
     return digest.hexdigest(), size
 
@@ -340,11 +361,34 @@ def check_statements(data: bytes, candidate: str, system: str) -> dict[str, obje
     record = json.loads(data.decode("utf-8"), object_pairs_hook=unique_fields)
     if not isinstance(record, dict) or set(record) != {"measurements", "statements"}:
         raise ValueError
-    result = compare(json.dumps(record["measurements"]).encode(), plan_sha256)
-    statements = record["statements"]
+    return check_pair(record["statements"], record["measurements"], plan_sha256, required)
+
+
+def check_observed(stream: BinaryIO, candidate: str, system: str) -> dict[str, object]:
+    statements = json.loads(metadata_frame(stream).decode("utf-8"), object_pairs_hook=unique_fields)
     if not isinstance(statements, list) or len(statements) != 2:
         raise ValueError
-    digest = record["measurements"][0]["sha256"]
+    key = fingerprint(plan(candidate, system))
+    measurements = []
+    for _ in range(2):
+        length = frame_length(stream, MAX_ARTIFACT)
+        digest, size = digest_stream(stream, length, framed=True)
+        measurements.append({"plan_sha256": key, "sha256": digest, "bytes": size})
+    if stream.read(1):
+        raise ValueError
+    result = check_pair(statements, measurements, key, required_materials(candidate, system))
+    return {**result, "artifacts_observed": 2}
+
+
+def check_pair(statements: object, measurements: object, plan_sha256: str,
+               required: list[dict[str, object]]) -> dict[str, object]:
+    result = compare(json.dumps(measurements).encode(), plan_sha256)
+    if not isinstance(statements, list) or len(statements) != 2:
+        raise ValueError
+    measurement = result["measurement"]
+    if not isinstance(measurement, dict):
+        raise ValueError
+    digest = measurement["sha256"]
     runs: set[str] = set()
     try:
         for statement in statements:
@@ -397,6 +441,7 @@ def main() -> int:
     mode.add_argument("--measure", action="store_true")
     mode.add_argument("--compare", action="store_true")
     mode.add_argument("--required-materials", action="store_true")
+    mode.add_argument("--check-observed", action="store_true")
     mode.add_argument("--check-statements", action="store_true")
     args = parser.parse_args()
     document = plan(args.candidate, args.system)
@@ -423,6 +468,8 @@ def main() -> int:
                 raise ValueError
             return write_inventory_json({field: digest, "plan_sha256": key,
                                          "execution_authorized": False})
+        if args.check_observed:
+            return write_inventory_json(check_observed(stream, args.candidate, args.system))
         if args.measure:
             return write_inventory_json(measure(stream, key))
         data = read_small(stream)

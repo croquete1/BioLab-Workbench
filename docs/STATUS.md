@@ -1,5 +1,9 @@
 # Estado e continuidade
 
+## F01 após a integração da #495
+
+[PR #495](https://github.com/croquete1/BioLab-Workbench/pull/495) integrada em 3209155 com [aprovação do proprietário para preparação](https://github.com/croquete1/BioLab-Workbench/pull/495#issuecomment-7915970806). [CI pós-merge](https://github.com/croquete1/BioLab-Workbench/actions/runs/50825854022). A [reserva F01.1](https://github.com/croquete1/BioLab-Workbench/issues/7#issuecomment-7915985750) liga os bytes de dois artefactos às declarações dos [seis planos](F01-BUILDS.md). Revisão técnica por agente — não independente. Apenas testes sintéticos. F01 aberta, 3/47 e 1/14. Antes de executar, resolver direitos e proveniência, obter revisão qualificada do isolamento e aprovação de âmbito por sistema. A comparação local não substitui a validação de assinaturas.
+
 ## F01 após a integração da #494
 
 [PR #494](https://github.com/croquete1/BioLab-Workbench/pull/494) integrada em e1759d6 com [aprovação do proprietário](https://github.com/croquete1/BioLab-Workbench/pull/494#issuecomment-7915715225) para preparação. [CI pós-merge](https://github.com/croquete1/BioLab-Workbench/actions/runs/50824110760). A [reserva F01.1](https://github.com/croquete1/BioLab-Workbench/issues/7#issuecomment-7915726435) corrige contribuições desligadas e acrescenta a [observação dos ficheiros](F01-VIEWER.md). Revisão técnica por agente — não independente. Testes sintéticos em Windows. F01 aberta, 3/47 e 1/14. Rever direitos, isolamento e âmbito por sistema antes de produzir e confrontar saídas atestadas.

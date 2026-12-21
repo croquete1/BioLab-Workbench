@@ -157,6 +157,43 @@ class BuildPlanTests(unittest.TestCase):
             })
         return {"statements": statements, "measurements": [self.sample, self.sample]}
 
+    @staticmethod
+    def frame(data):
+        return len(data).to_bytes(8, "big") + data
+
+    def test_observed_all_plans(self):
+        for candidate in build.SOURCES:
+            for system in build.SYSTEMS:
+                statements = self.statement_pair()["statements"]
+                key = build.fingerprint(build.plan(candidate, system))
+                for item in statements:
+                    definition = item["predicate"]["buildDefinition"]
+                    definition["externalParameters"] = {"plan_sha256": key}
+                    definition["resolvedDependencies"] = build.required_materials(candidate, system)
+                stream = self.frame(json.dumps(statements).encode()) + 2 * self.frame(b"fixture")
+                result = build.check_observed(io.BytesIO(stream), candidate, system)
+                self.assertEqual(result["artifacts_observed"], 2)
+                self.assertEqual(result["measurement"], self.sample | {"plan_sha256": key})
+                self.assertFalse(result["attestation_verified"])
+                self.assertFalse(result["execution_authorized"])
+
+    def test_observed_rejects_substitution_and_invalid_frames(self):
+        record = self.statement_pair()
+        header = self.frame(json.dumps(record["statements"]).encode())
+        good = self.frame(b"fixture")
+        bad = self.frame(b"fixturX")
+        valid = header + good * 2
+        for data in (header + good + bad, header + bad + good, header + bad * 2,
+                     header + good, valid[:-1], valid + b"x", valid[:7],
+                     self.frame(json.dumps(record).encode()) + good * 2,
+                     header + (build.MAX_ARTIFACT + 1).to_bytes(8, "big")):
+            with self.assertRaises(ValueError):
+                build.check_observed(io.BytesIO(data), "rdkit", "linux-x64")
+        cli = [sys.executable, "-m", "scripts.f01_build_plan", "rdkit", "linux-x64",
+               "--check-observed"]
+        result = subprocess.run(cli, input=valid, capture_output=True, timeout=15, check=True)
+        self.assertEqual(json.loads(result.stdout)["artifacts_observed"], 2)
+
     def test_synthetic_statements_cannot_authorize(self):
         data = json.dumps(self.statement_pair()).encode()
         result = build.check_statements(data, "rdkit", "linux-x64")
