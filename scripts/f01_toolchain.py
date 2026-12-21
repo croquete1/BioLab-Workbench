@@ -37,14 +37,18 @@ def compare(stream: BinaryIO, ref: dict) -> int:
     return compare_members(stream, {k: (size, digest) for k, (_, size, digest) in ref["members"].items()})
 
 
+def check_member_header(stream: BinaryIO, name: str, size: int) -> None:
+    label = name.encode("utf-8")
+    if frame_length(stream, len(label)) != len(label) or stream.read(len(label)) != label:
+        raise ValueError
+    if frame_length(stream, size) != size:
+        raise ValueError
+
+
 def compare_members(stream: BinaryIO, members: dict[str, tuple[int, str]]) -> int:
     total = 0
     for name, (size, digest) in sorted(members.items()):
-        label = name.encode("utf-8")
-        if frame_length(stream, len(label)) != len(label) or stream.read(len(label)) != label:
-            raise ValueError
-        if frame_length(stream, size) != size:
-            raise ValueError
+        check_member_header(stream, name, size)
         if digest_stream(stream, size, framed=True) != (digest, size):
             raise ValueError
         total += size
