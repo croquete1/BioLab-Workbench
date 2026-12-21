@@ -23,7 +23,7 @@ A partir do lock original com SHA-256 fixado, o modo viewer-lock gera dois docum
 | Simulação em Windows | npm ci com dry-run, offline, ignore-scripts, no-audit e no-fund, cache temporária vazia. Linux x64 glibc planeou 147 pacotes, Windows x64 145. Não foi criado node_modules. A simulação Linux ainda inclui variantes musl de Sass e Parcel. Rever a lista final antes do staging. |
 | Avisos conhecidos | Para os 198 pares, nenhuma correspondência devolvida pelo [OSV](https://api.osv.dev/v1/querybatch) e pelo [registo npm](https://registry.npmjs.org/-/npm/v1/security/advisories/bulk) na data da análise. Sem inferir ausência de vulnerabilidades ou cobertura de código compilado. |
 
-Os hashes dos documentos usam JSON ASCII ordenado por chave, sem espaços separadores nem LF final. A seleção continua a incluir esbuild e @parcel/watcher com scripts de instalação declarados. Manter esses scripts desativados. A simulação não demonstra que o viewer compile ou funcione. Rever a projeção, fixá-la num novo plano após aceitação e comparar o metafile efetivo antes de considerar a integração.
+Os hashes dos documentos usam JSON ASCII ordenado por chave, sem espaços separadores nem LF final. A verificação adicional dos 198 arquivos confirmou o inventário de 20 207 bytes, SHA-256 `45c94349fd92a4a7802aed38e97463a1648b47eb960f5506d0461c16a49d41ba`. A medição do lock integral não substitui a da seleção. A seleção continua a incluir esbuild e @parcel/watcher com scripts de instalação declarados. Manter esses scripts desativados. A simulação não demonstra que o viewer compile ou funcione. Rever a projeção, fixá-la num novo plano após aceitação e comparar o metafile efetivo antes de considerar a integração.
 
 ### Avisos da seleção
 
@@ -47,6 +47,7 @@ Executar `python -m scripts.f01_materials MODO` com stdin binário. O resultado 
 |---|---|
 | npm-archive | Bytes de um tgz. Recolher o campo observation de cada saída. |
 | npm-set | Array JSON das 734 observações, uma por arquivo distinto. Confere a contagem, o total e o digest da lista ordenada de pares SRI e tamanho. A origem das medições tem de ser confiável. |
+| viewer-set | Array das 198 medições exclusivas da projeção. Verifica os 198 929 177 bytes e o hash dos pares SRI/tamanho. O campo archive_inventory da observação, codificado em ASCII sem acrescentar LF, é a entrada viewer-inputs/archive-inventory do plano v2. |
 | viewer-lock | Bytes do lock original, sem recodificação. A saída contém os dois documentos candidatos em observation. |
 | openmm-blob | Bytes de um membro regular já delimitado, até 512 MiB. Correspondência bloqueada devolve erro. |
 

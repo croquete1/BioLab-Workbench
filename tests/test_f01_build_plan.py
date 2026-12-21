@@ -113,7 +113,8 @@ class BuildPlanTests(unittest.TestCase):
                 build.compare(payload.encode(), self.key)
 
     def test_cli_fails_closed_without_echoing_input(self):
-        for mode in (["--compare"], ["--check-tool", "../tool"], ["--viewer-patch"],
+        for mode in (["--compare"], ["--check-tool", "../tool"], ["--check-input", "../archive"],
+                     ["--viewer-patch"],
                      ["--check-material", "git-tree"], ["--npm-inventory"]):
             result = subprocess.run(
                 [sys.executable, "-m", "scripts.f01_build_plan", "rdkit", "linux-x64", *mode],
@@ -129,6 +130,9 @@ class BuildPlanTests(unittest.TestCase):
             {"uri": f"git+https://github.com/{src.repository}@{src.commit}",
              "digest": {"gitCommit": src.commit}},
             {"uri": "file:git-tree", "digest": {"sha256": src.inventory_sha256}},
+            *({"uri": "file:src/" + k, "digest": {"sha256": v}} for k, v in src.files.items()),
+            *({"uri": "file:" + k, "digest": {"sha256": v}}
+              for k, v in build.inputs_for("rdkit").items()),
             *({"uri": "file:" + k, "digest": {"sha256": v}}
               for k, v in build.tools_for("rdkit", "linux-x64").items()),
         ]
@@ -183,3 +187,39 @@ class BuildPlanTests(unittest.TestCase):
                 items.append({"uri": "file:other", "digest": {"sha256": "1" * 64}})
             with self.assertRaises(ValueError):
                 build.check_statements(json.dumps(record).encode(), "rdkit", "linux-x64")
+
+    def test_identical_extras_in_both_runs_still_fail(self):
+        record = self.statement_pair()
+        for statement in record["statements"]:
+            materials = statement["predicate"]["buildDefinition"]["resolvedDependencies"]
+            materials.append({"uri": "file:undeclared", "digest": {"sha256": "a" * 64}})
+        with self.assertRaises(ValueError):
+            build.check_statements(json.dumps(record).encode(), "rdkit", "linux-x64")
+
+    def test_identical_undeclared_parameters_are_rejected(self):
+        record = self.statement_pair()
+        for statement in record["statements"]:
+            definition = statement["predicate"]["buildDefinition"]
+            definition["internalParameters"] = {"unreviewed": True}
+        with self.assertRaises(ValueError):
+            build.check_statements(json.dumps(record).encode(), "rdkit", "linux-x64")
+
+    def test_each_scope_binds_the_candidate_inputs(self):
+        for name, count in (("openmm", 1), ("rdkit", 4), ("molstar", 4)):
+            for system in build.SYSTEMS:
+                scope = build.plan(name, system)
+                self.assertEqual(scope["schema"], "f01-build-plan-v2")
+                self.assertEqual(len(scope["input_sha256"]), count)
+                items = build.required_materials(name, system)
+                self.assertEqual(len(items), len({m["uri"] for m in items}))
+                for path, digest in scope["input_sha256"].items():
+                    self.assertIn({"uri": "file:" + path, "digest": {"sha256": digest}}, items)
+        self.assertIn("RingDecomposerLib.tar.gz", build.inputs_for("rdkit"))
+        self.assertIn("viewer-inputs/package-lock.json", build.inputs_for("molstar"))
+        self.assertIn("f01-openmm-exclusions.json", build.inputs_for("openmm"))
+
+    def test_offline_profile_excludes_optional_downloads(self):
+        options = build.recipe("rdkit", "windows-x64")["configure"]
+        for key in ("RDK_INSTALL_COMIC_FONTS", "RDK_BUILD_PUBCHEMSHAPE_SUPPORT",
+                    "RDK_BUILD_FREETYPE_SUPPORT", "RDK_BUILD_SWIG_JAVA_WRAPPER"):
+            self.assertIn("-D" + key + "=OFF", options)

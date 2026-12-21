@@ -2,7 +2,11 @@
 
 [Reserva #7](https://github.com/croquete1/BioLab-Workbench/issues/7#issuecomment-7913118544), base `d96863a7c2b5ecb51389dd6d5b0e9e39b1f164ef`. O proprietário aprovou em sessão a preparação. A [ferramenta offline](../scripts/f01_build_plan.py) não cria processos, não acede à rede e não executa o plano. Não há assinatura, autorização de compilação ou aprovação de distribuição implícita. Revisão técnica por agente, não independente.
 
-A [verificação adicional dos materiais](F01-MATERIALS.md) propõe um lock de viewer separado. A proposta não altera nenhum dos seis planos abaixo.
+## Segunda versão dos planos
+
+[Reserva F01.1](https://github.com/croquete1/BioLab-Workbench/issues/7#issuecomment-7914233835), base `b584058c6084ad2d758802f6d3496d3cc3cab576`. A preparação da [seleção de materiais](F01-MATERIALS.md) foi aprovada na #492. A versão v2 liga os ficheiros de origem fixados, os arquivos auxiliares, o índice de exclusão e a seleção npm aos respetivos planos. Os seis identificadores mudaram. Conservar os relatórios v1 como evidência histórica. Regenerar as medições no novo âmbito e nunca converter autorizações anteriores. O formato in-toto/SLSA mantém-se. O campo plan_sha256 distingue as versões.
+
+A verificação de campos rejeita materiais adicionais mesmo quando os dois produtores declaram o mesmo extra. Exige o conjunto exato de URI e digest, sem duplicados, e definições de build idênticas, incluindo a ordem das entradas entre as duas execuções. Cada definição contém apenas buildType, externalParameters e resolvedDependencies. Não omitir dependências para fazer coincidir o conjunto. Uma entrada nova requer revisão dos pins e novo plano. A composição real ainda não foi demonstrada.
 
 ## Planos para revisão
 
@@ -10,16 +14,16 @@ A partir da raiz, executar `python -m scripts.f01_build_plan rdkit linux-x64 --p
 
 | Candidato | Sistema | SHA-256 do plano de preparação |
 |---|---|---|
-| rdkit | linux-x64 | edf99cbf61c12c80e56a71a4870c46635f962d235bb85921867c8ae2ed3999d8 |
-| rdkit | windows-x64 | 12262b3006a858a877ac66b7b22ce74b8c425d2ec8addc477797adc64a38000a |
-| molstar | linux-x64 | cdcef0f5095b5834c77c31fd4e150d9d1b5038fcf4057984aeac3e37e3f20a95 |
-| molstar | windows-x64 | c5f4bd2790ccdd7a01924be50a3d303b58ea645a17d0fade7dab326d6888b02e |
-| openmm | linux-x64 | 8059798101530fc41590ac399f4b25af080c693d217cafee5ef137b3acf0f32c |
-| openmm | windows-x64 | 9bc6edcaeee77dc9695c46790320871a6c4ea5037dd0f09bb747dd3d2599cb13 |
+| rdkit | linux-x64 | b355217d7e65d89c2fbacce58cde476e649233b9739d2b51e8e90b7e5e79c833 |
+| rdkit | windows-x64 | 37371d4567c39820d971db93d0ac0cb7dc9ee6ef4d7e5eb2a5a9336565753756 |
+| molstar | linux-x64 | f7c2a0d6d5189f58966d3991d4db20dca5860b891d5b2a2f94687b8b11370300 |
+| molstar | windows-x64 | 0cc618a9cb9031cf873cf56a366f6db4130a82ca57724cd4edebffc1bece57ce |
+| openmm | linux-x64 | 809ebc0e2d2f0dc135bc3019cdc2b724c2ec60151add33e4ae3bd4aa1d30e5f2 |
+| openmm | windows-x64 | 1b7fb233d102cd35c2bd4987cbe3d240fbf5045ac611e20c6e0129399cd23ac0 |
 
 ## Origem e materiais
 
-Em 2026-12-21, as árvores recursivas GitHub dos três commits fixados, sem truncamento, e 12 ficheiros de receita, manifesto e licença coincidiram com os pins. O inventário inclui as entradas não diretório, no formato binário de `git ls-tree -rz --full-tree <commit>`. A identidade da árvore não valida uma cópia de trabalho alterada. Conferir os objetos e montar apenas ficheiros regulares aprovados a partir da origem verificada, sem resolver links.
+Em 2026-12-21, as árvores recursivas GitHub dos três commits fixados, sem truncamento, e 16 ficheiros de receita, manifesto e licença coincidiram com os pins. O inventário inclui as entradas não diretório, no formato binário de `git ls-tree -rz --full-tree <commit>`. A identidade da árvore não valida uma cópia de trabalho alterada. Conferir os objetos e montar apenas ficheiros regulares aprovados a partir da origem verificada, sem resolver links.
 
 | Fonte | Entradas | Preparação e pendências |
 |---|---:|---|
@@ -33,6 +37,8 @@ Usar cada modo com os mesmos argumentos de candidato e sistema. Fornecer stdin b
 |---|---|
 | `--check-material git-tree` | Inventário Git completo, com NUL após cada entrada. |
 | `--check-material NOME` | Bytes originais de um ficheiro listado em source.files. |
+| `--required-materials` | Lista de entradas obrigatórias da versão atual, sem ler stdin. São 20 para RDKit, 11 para Mol* e 10 para OpenMM por sistema. |
+| `--check-input NOME` | Bytes originais específicos do candidato, até 512 MiB. Usar o nome exato de input_sha256. Para o índice JSON, usar o blob Git com LF, sem conversão Windows. |
 | `--check-tool NOME` | Arquivo original listado em tool_sha256 para o par candidato/sistema. Compara o digest em fluxo, sem verificar novamente a assinatura. |
 | `--npm-inventory` | package-lock.json original. Devolve caminhos, versões, URLs e integridade, sem downloads. |
 | `--viewer-patch` | scripts/build.mjs original. Devolve diff unificado para revisão. Confere o digest antes e depois da transformação. |
@@ -41,6 +47,29 @@ Usar cada modo com os mesmos argumentos de candidato e sistema. Fornecer stdin b
 | `--check-statements` | Objeto JSON com measurements e statements, dois elementos em cada array. Verifica campos e coerência, sem validar assinaturas. |
 
 O patch Mol* gera SHA-256 `6d358f2ad92077fdec50f2e5781d732579472c6a993b8cc406baabd53133db40` em UTF-8/LF. Fixa o timestamp em milissegundos a partir do commit, pede metafile nos dois contextos esbuild e usa criação exclusiva para os inventários. Conferir o pós-patch `8aa1f77b9f9309c0cc67aa0114de06f5e8ffc45cc9b0959cdf188dee99d234cd` antes de montar a fonte só de leitura. Só foi validada a transformação estática. Uma referência a ficheiro excluído, um output extra ou metadados em falta devem bloquear o empacotamento.
+
+## Dependências adicionais de RDKit
+
+A leitura estática de 248 ficheiros CMakeLists.txt ou .cmake de RDKit e 67 de OpenMM procurou referências a aquisições externas. Não cobre todos os scripts nem a configuração efetiva. O plano desliga explicitamente os downloads opcionais de [fontes Comic Neue](https://github.com/rdkit/rdkit/blob/2b54009e0b381fa12447402412dd0701d16f8138/Code/GraphMol/MolDraw2D/CMakeLists.txt) e [PubChem Shape](https://github.com/rdkit/rdkit/blob/2b54009e0b381fa12447402412dd0701d16f8138/External/pubchem_shape/CMakeLists.txt) e mantém os testes C++ ativos. A proposta restringe o perfil ao teste mínimo. A compatibilidade com desenho, renderização e extensões opcionais não foi provada.
+
+Os quatro arquivos foram lidos em fluxo, sem extração para disco. O [módulo de pins](../scripts/f01_pins.py) fixa os SHA-256 verificados por --check-input. O nome local serve para comparação e não é interpretado como caminho pelo verificador.
+
+| Entrada | Bytes | Origem e avisos |
+|---|---:|---|
+| boost_1_90_0.tar.bz2 | 170662122 | O [manifesto oficial](https://archives.boost.io/release/1.90.0/source/boost_1_90_0.tar.bz2.json) liga o digest ao commit 1bed2b0712b2119f20d66c5053def9173c8462a5. [Licença de raiz BSL-1.0](https://github.com/boostorg/boost/blob/1bed2b0712b2119f20d66c5053def9173c8462a5/LICENSE_1_0.txt). Rever os componentes efetivamente ligados. |
+| Catch2.tar.gz | 1113426 | [Arquivo por commit](https://codeload.github.com/catchorg/Catch2/tar.gz/6e79e682b726f524310d55dec8ddac4e9c52fb5f). LICENSE.txt, BSL-1.0, SHA-256 `c9bff75738922193e67fa726fa225535870d2aa1059f91452c411736284ad566`. |
+| better-enums.tar.gz | 137228 | [Arquivo por commit](https://codeload.github.com/aantron/better-enums/tar.gz/c35576bed0295689540b39873126129adfa0b4c8). LICENSE.md, BSD-2-Clause, SHA-256 `e35e8f6bc2f8fa1e7956e9ec808fe7cbae60d97a0a9718135ad5aa5d02d06c49`. |
+| RingDecomposerLib.tar.gz | 138000 | [Arquivo por commit](https://codeload.github.com/rareylab/RingDecomposerLib/tar.gz/7b1629781cfb7fda29716d1af14a6110bb553892) da tag v1.1.3_rdkit. [LICENSE](https://github.com/rareylab/RingDecomposerLib/blob/7b1629781cfb7fda29716d1af14a6110bb553892/LICENSE) com SHA-256 `510d2b0c6b68597ac15f227b3aa22ebe7041dbaf0d5a703efa33069e8bb35762`. GitHub indica NOASSERTION. Preservar atribuições, condições e exclusões de responsabilidade e rever a cláusula de não endosso. |
+
+**Bloqueio de preparação da árvore.** O [CMake de RingFamilies](https://github.com/rdkit/rdkit/blob/2b54009e0b381fa12447402412dd0701d16f8138/External/RingFamilies/CMakeLists.txt) tenta descarregar a biblioteca se faltar o cabeçalho. Também prevê alterações condicionais a três ficheiros C e a um cabeçalho adicional em Windows. [RDGeneral](https://github.com/rdkit/rdkit/blob/2b54009e0b381fa12447402412dd0701d16f8138/Code/RDGeneral/CMakeLists.txt) gera três ficheiros na árvore e copia enum.h. Uma montagem apenas de leitura pode portanto falhar. staging_review regista estes destinos para revisão, sem conceder escrita. Manter a fonte original imutável. Antes de compilar, demonstrar redirecionamento para árvore derivada descartável e comparar o diff com os destinos autorizados. Rejeitar resolução de rede, alterações imprevistas ou reutilização de uma árvore modificada.
+
+### Verificação da cópia de trabalho RDKit
+
+[Reserva complementar](https://github.com/croquete1/BioLab-Workbench/issues/7#issuecomment-7914430994). Para comparar duas observações usar `python -m scripts.f01_staging linux-x64` ou o equivalente windows-x64. O [verificador](../scripts/f01_staging.py) só lê JSON de stdin. O [teste sintético](../tests/test_f01_staging.py) fornece o esquema. O objeto contém plan_sha256 e deltas, um par de mapas completos de alterações, indexados pelos caminhos relativos indicados em recipe.staging_review. Cada valor contém before e after em SHA-256 minúsculo, mais mode igual à cadeia 100644. O valor before é nulo para uma criação.
+
+Os pins da receita são pares de digest inicial e previsão estática do digest final. As projeções de RingFamilies reproduzem em memória as substituições de texto do CMake fixado para os bytes LF do arquivo original. Não foram observadas numa compilação. As sete entradas Linux e oito Windows incluem enum.h copiado sem alteração e três saídas de configuração sem digest final conhecido. Nestas três, o digest projetado nulo obriga a manter a revisão de conteúdo pendente mesmo quando as medições coincidem. Divergência, eliminação, caminho adicional, link declarado, modo inesperado ou alteração do identificador do plano fazem falhar a comparação.
+
+A observação futura tem de ser recolhida fora do processo não confiável, verificando a árvore inicial, os tipos reais, hardlinks, reparse points, permissões e alterações completas. Duas declarações iguais não provam que o inventário esteja completo. O comparador não cria a cópia, não dá acesso de escrita e não implementa o isolamento.
 
 ## Evidência das ferramentas
 
@@ -63,7 +92,7 @@ Para as seis wheels, obter os envelopes da [API de integridade](https://docs.pyp
 2. Rever e provar o isolamento antes de executar. Proposta por compilação em ambiente descartável sem rede, privilégios, GPU, credenciais ou cache partilhada, fonte só de leitura, dois CPUs, 6 GiB de RAM, 10 GiB temporários, 128 processos e 3600 segundos. Falhar se algum limite não for imposto. Destruir o ambiente também em falha ou cancelamento. Estes valores não alteram os limites do smoke.
 3. Após revisão qualificada e aprovação específica por SO, produzir dois builds limpos em execuções distintas. Repetir a configuração e o inventário de entradas. Registar RAM, disco, tempo, falhas, testes, SBOM, avisos, ficheiros e hashes. Comparar os bytes finais sem remover diferenças depois da compilação. Nunca usar o próprio processo de build para atestar o seu resultado.
 4. Vincular a identidade de um produtor independente ao workflow e commit aprovados. O produtor deve calcular o digest diretamente sobre a entrega imutável. Assinar fora do ambiente não confiável, sem expor chaves ou tokens ao build. Verificar cada bundle contra raiz de confiança, emissor, identidade, digest de origem e do workflow, transparência, sujeito e bytes. O produtor ainda não está configurado. Não confiar em JSON fornecido pelo candidato.
-5. Só depois confrontar os campos dos dois statements verificados. O perfil proposto usa in-toto Statement v1 e SLSA provenance v1, buildType `https://github.com/croquete1/BioLab-Workbench/build/f01/v1` como identificador, sujeito único artifact e externalParameters limitado a plan_sha256. Exige definições iguais, materiais de origem e ferramentas, identificadores de execuções GitHub distintos e builder GitHub-hosted. O [teste sintético](../tests/test_f01_build_plan.py) exemplifica o formato. Estender a lista obrigatória ao fechar o lock. Campos coerentes não provam assinatura, isolamento ou independência.
+5. Só depois confrontar os campos dos dois statements verificados. O perfil proposto usa in-toto Statement v1 e SLSA provenance v1, buildType `https://github.com/croquete1/BioLab-Workbench/build/f01/v1` como identificador, sujeito único artifact e externalParameters limitado a plan_sha256. Exige definições iguais, materiais de origem e ferramentas, identificadores de execuções GitHub distintos e builder GitHub-hosted. O [teste sintético](../tests/test_f01_build_plan.py) exemplifica o formato. Fixar também os materiais ainda em falta antes de aprovar a receita final. Campos coerentes não provam assinatura, isolamento ou independência.
 6. Só considerar o smoke após aceitação das provas e nova revisão do runner. Os planos de preparação não são âmbitos executáveis. Os gates atuais permanecem fechados. Não reutilizar autorizações antigas.
 
-Validação local sem upstreams com `python -m unittest tests.test_f01_build_plan tests.test_f01_artifact_smoke tests.test_f01_sandbox tests.test_docs_links tests.test_roadmap`. A preparação não fecha critérios da F01.
+Validação local sem upstreams com `python -m unittest tests.test_f01_build_plan tests.test_f01_staging tests.test_f01_materials tests.test_f01_artifact_smoke tests.test_f01_sandbox tests.test_docs_links tests.test_roadmap`. A preparação não fecha critérios da F01.
