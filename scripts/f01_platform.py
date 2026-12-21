@@ -12,6 +12,12 @@ from scripts.f01_toolchain import compare_members
 
 CATALOG_BYTES = 17_954_732
 CATALOG_SHA256 = "f0a50ea157222c29abd5ea6ff01bfc3c33b04e011c5e45ee2ca38ef0778e5643"
+# The three catalog size fields differ from the hashed VSIX downloads.
+VSIX_BYTES = {
+    "852382a9aa73502b7849c1bcadfb603ba7175c4e8b60e6aba03c7de711d4ece5": 2_116_223,
+    "f01f701a7bcd9587a340898c851424f6a52bb913a70c185ff0d5bf0288c5831a": 50_776_097,
+    "f4ad3cee4ef18e9f36382399261de27be6910ab3467178d7e687377ec841306d": 26_607_271,
+}
 PACKAGES = {
     "Microsoft.VC.14.44.17.14.CRT.Headers.base": ("14.44.35220", 1),
     "Microsoft.VC.14.44.17.14.CRT.x64.Desktop.base": ("14.44.35226", 1),
@@ -38,7 +44,8 @@ def catalog(stream: BinaryIO, *, framed: bool = False) -> dict[str, tuple[int, s
             label = name + "/" + payload["fileName"].replace("\\", "/")
             if label in result:
                 raise ValueError
-            result[label] = (payload["size"], payload["sha256"].lower())
+            digest = payload["sha256"].lower()
+            result[label] = (VSIX_BYTES.get(digest, payload["size"]), digest)
     if seen != PACKAGES.keys():
         raise ValueError
     return result

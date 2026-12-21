@@ -2,7 +2,7 @@
 
 ## F01 após a integração da #506
 
-[PR #506](https://github.com/croquete1/BioLab-Workbench/pull/506) integrada em f0e0d15 com [aprovação do proprietário para preparação](https://github.com/croquete1/BioLab-Workbench/pull/506#issuecomment-7920730387). [CI pós-merge](https://github.com/croquete1/BioLab-Workbench/actions/runs/50858251394). A [conferência Windows](F01-LLVM.md) distingue a amostra instalada dos pacotes esperados. Falta autenticar a distribuição, verificar direitos, dependências e sysroot Linux e provar a montagem isolada. F01 aberta, 3/47 e 1/14. Sem instalação ou execução de upstreams.
+[PR #506](https://github.com/croquete1/BioLab-Workbench/pull/506) integrada em f0e0d15 com [aprovação do proprietário para preparação](https://github.com/croquete1/BioLab-Workbench/pull/506#issuecomment-7920730387). [CI pós-merge](https://github.com/croquete1/BioLab-Workbench/actions/runs/50858251394). A [conferência Windows](F01-LLVM.md) comparou os 14 ficheiros da amostra e os 232 conteúdos do catálogo, corrigindo três tamanhos VSIX divergentes. Para Linux foram conferidos três índices assinados e 24 pacotes candidatos. Falta autenticar a distribuição Windows, confirmar a confiança na chave Linux, verificar direitos e dependências e provar a montagem isolada. F01 aberta, 3/47 e 1/14. Sem instalação ou execução de upstreams.
 
 ## F01 após a integração da #505
 

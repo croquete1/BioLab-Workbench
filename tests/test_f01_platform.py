@@ -32,6 +32,19 @@ class PlatformTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 platform.compare_members(io.BytesIO(bad), rows)
 
+    def test_catalog_size_is_not_always_download_length(self):
+        digest = hashlib.sha256(self.payload).hexdigest()
+        self.package["payloads"][0]["size"] += 1
+        raw = json.dumps({"packages": [self.package]}).encode()
+        with patch.multiple(platform, CATALOG_BYTES=len(raw),
+                            CATALOG_SHA256=hashlib.sha256(raw).hexdigest(),
+                            VSIX_BYTES={digest: len(self.payload)}):
+            rows = platform.catalog(io.BytesIO(raw))
+            self.assertEqual(platform.compare_members(io.BytesIO(self.body), rows), len(self.payload))
+            for bad in (self.body + b"x", self.body[:-1] + b"z"):
+                with self.assertRaises(ValueError):
+                    platform.compare_members(io.BytesIO(bad), rows)
+
     def test_catalog_binding_before_parse(self):
         with patch.object(json, "loads", side_effect=AssertionError):
             for bad in (self.raw[:-1], self.raw + b"x", self.raw[:-1] + b"x"):
