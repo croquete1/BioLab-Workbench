@@ -1,5 +1,9 @@
 # Estado e continuidade
 
+## F01 após a integração da #509
+
+[PR #509](https://github.com/croquete1/BioLab-Workbench/pull/509) integrada em fd28be2 com [autorização de merge](https://github.com/croquete1/BioLab-Workbench/pull/509#issuecomment-7923703833). [CI pós-merge](https://github.com/croquete1/BioLab-Workbench/actions/runs/50879076549) Windows/Linux 8/8, upstream-smoke dispensado. [Sete assinaturas de descritores](F01-LLVM.md) conferidas. Rever confiança nas chaves e termos dos ficheiros usados. No Windows, obter um par canal e manifesto coerente. [Limitações](F01-REVIEW.md). Sem autorização de execução. F01 aberta, 3/47 e 1/14.
+
 ## F01 após a integração da #508
 
 [PR #508](https://github.com/croquete1/BioLab-Workbench/pull/508) integrada em 078e6b9 com [autorização de merge](https://github.com/croquete1/BioLab-Workbench/pull/508#issuecomment-7923324184). [CI pós-merge](https://github.com/croquete1/BioLab-Workbench/actions/runs/50876275001) Windows/Linux 8/8, upstream-smoke dispensado. Windows, 138 testes F01 passaram. [Avisos Ubuntu](F01-LLVM.md) conferidos, incluindo a coincidência do aviso glibc com o empacotamento fonte. Autenticar o descritor, rever os termos por ficheiro e resolver a ligação entre canal e catálogo Windows antes de qualquer proposta de execução. F01 aberta, 3/47 e 1/14.

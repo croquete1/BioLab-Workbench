@@ -1,8 +1,12 @@
 # Dossier de revisão técnica F01
 
+## Distribuições após a #509
+
+Revisão técnica por agente — não independente. No Windows, a resposta HTTP 206 ao pedido dos bytes 0–63 do catálogo alternativo indica um total de 17 957 851 bytes, coerente com a transferência completa da #508. O canal de SHA-256 14ccdd4929aa08b2a381f35cb19b2fd65242db2fa2a7dd387c595b817a7ed99b declara 30 443 625. A divergência permanece. Exigir um par canal e manifesto coerente e assinado antes de propor a distribuição. Não substituir o hash declarado pelo observado.
+
 ## Revisão dos avisos Ubuntu da #508
 
-Revisão técnica por agente — não independente. O [mapa de avisos](F01-LLVM.md) cobre as referências dos 24 pacotes sem demonstrar autorização para distribuir uma imagem ou binários. O aviso glibc coincide com o do empacotamento fonte 2.39, incluindo a menção a 2.23. Faltam autenticar o descritor e confirmar os termos dos ficheiros usados. Para o kernel, separar os dez cabeçalhos com identificador sem menção à exceção dos 89 sem identificador. Manter a distribuição fora de execução. Sem parecer jurídico ou decisão do proprietário.
+Revisão técnica por agente — não independente. O [mapa de avisos](F01-LLVM.md) cobre as referências dos 24 pacotes sem demonstrar autorização para distribuir uma imagem ou binários. O aviso glibc coincide com o do empacotamento fonte 2.39, incluindo a menção a 2.23. Após a #509, conferi as assinaturas dos sete descritores e a ligação aos 24 binários pelos índices assinados. Faltam confirmar a confiança nas chaves e os termos dos ficheiros usados. Para o kernel, separar os dez cabeçalhos com identificador sem menção à exceção dos 89 sem identificador. Manter a distribuição fora de execução. Sem parecer jurídico ou decisão do proprietário.
 
 ## Alternativas de distribuição após a #507
 
