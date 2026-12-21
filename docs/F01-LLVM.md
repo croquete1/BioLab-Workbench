@@ -267,3 +267,21 @@ Conferi os hashes dos 28 ficheiros e comparei cabeçalhos, identificadores e res
 | libiconv | 8ceb4b9e, 20e50fe7, ff0400ff | README distingue bibliotecas e cabeçalhos LGPL do programa e documentação GPL. O grafo inclui libiconv-2.dll via libxml2-16.dll. |
 | libffi, winpthreads e libxml2 | 17b64dc6, 63263614, 5d487388 | Termos permissivos com avisos distintos. Rever ressalvas de libxml2 e secções BSD de winpthreads. |
 | zlib e zstd | e32ff4e0, 70552664 | Aviso zlib e texto BSD de Zstandard. O índice de zstd menciona também alternativa GPL. Não concluir que o conjunto de avisos é suficiente para redistribuição. |
+
+## Fornecedores Windows das 22 referências CLANG64
+
+[Reserva](https://github.com/croquete1/BioLab-Workbench/issues/7#issuecomment-7928986118) e [extensão](https://github.com/croquete1/BioLab-Workbench/issues/7#issuecomment-7929042993), base a284b78d43cd527068e32793582b1b2beeb3a43b. Revisão técnica por agente — não independente. Apenas observação do sistema operativo. Nenhum binário CLANG64 ou científico foi carregado como código.
+
+Com o dumpbin identificado acima e /imports, reli os 20 PE após conferir tamanho e SHA-256 dos pacotes e SHA-256 dos membros. Exigi correspondência dos nomes importados de cada PE com o [grafo da #516](f01-clang64-members.json). Os 1485 registos externos por nome deram [447 pares distintos de módulo e símbolo](f01-windows-symbols.json). A mesma função em dois contratos conta duas vezes. A segunda leitura produziu o mesmo mapa ordenado. Os ficheiros temporários da inspeção foram eliminados.
+
+| Referências | Fornecedor observado em Windows x64 | Pares |
+|---|---|---:|
+| Treze contratos api-ms-win-crt | ucrtbase.dll | 220 |
+| api-ms-win-core-synch-l1-2-0.dll | kernelbase.dll | 4 |
+| advapi32, bcrypt, kernel32, ntdll, ole32, shell32, version e ws2_32 | Oito DLL homónimas | 223 |
+
+Executar python -m scripts.f01_windows_providers sem argumentos num processo CPython Windows AMD64. Os dois inventários são fixados por hash. O diagnóstico usa o [carregador de API Set](https://learn.microsoft.com/en-us/windows/win32/apiindex/windows-apisets) com pesquisa limitada a System32 para os 22 nomes autorizados. Confere o fornecedor efetivo de cada nome mesmo quando partilham a mesma DLL. Exige GetProcAddress para cada símbolo, sem invocar as funções ou emitir endereços. Liberta cada referência e calcula o tamanho e SHA-256 dos dez ficheiros no disco. Uma ausência ou divergência impede o relatório de sucesso. As restantes plataformas recusam a operação.
+
+Windows local 10.0.26200.10251, CPython 3.14.4, 22 nomes resolvidos e 447 pares disponíveis. Impressão do mapa dos ficheiros b992a69dcbc31e6af97f9ca0b1d3f958cfa4ec84c652b290d461cd4f0ceea5d6. Conferência separada com Get-FileHash e Get-AuthenticodeSignature em System32, dez hashes coincidentes e dez estados Valid. O diagnóstico portátil não afirma ter validado assinaturas. Uma atualização do Windows pode mudar os hashes.
+
+O teste Windows regista F01_WINDOWS_PROVIDERS, build do SO e impressão do mapa no log da CI. Verificar a identificação da imagem nesse mesmo job. A prova refere-se ao processo de diagnóstico na imagem observada. Não comprova resolução no AppContainer, compatibilidade ABI, carga dinâmica completa, ausência de redirecionamentos posteriores ou aprovação da imagem de execução.

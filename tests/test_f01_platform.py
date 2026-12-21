@@ -2,15 +2,86 @@ import hashlib
 import io
 import json
 from pathlib import Path
+import subprocess
+import sys
+import tempfile
 import unittest
 import zipfile
 from unittest.mock import patch
 
 from scripts import f01_platform as platform
+from scripts import f01_windows_providers as providers
 
 
 def frame(data):
     return len(data).to_bytes(8, "big") + data
+
+
+class WindowsProviderTests(unittest.TestCase):
+    def setUp(self):
+        self.names = sorted(providers.DIRECT | providers.CRT | {providers.SYNCH})
+        self.symbols = {name: ["Example"] for name in self.names}
+
+    def test_platform_probe(self):
+        result = subprocess.run([sys.executable, "-m", "scripts.f01_windows_providers"],
+                                cwd=Path(__file__).resolve().parents[1], capture_output=True, timeout=30)
+        if sys.platform != "win32":
+            self.assertEqual((result.returncode, result.stdout), (1, b""))
+            return
+        self.assertEqual(result.returncode, 0)
+        report = json.loads(result.stdout)
+        self.assertEqual(report["providers"], providers.expected_providers(self.names))
+        self.assertEqual(len(report["providers"]), 22)
+        self.assertEqual(len(report["files"]), 10)
+        self.assertEqual(report["symbol_pairs"], 447)
+        self.assertEqual(set(report["files"]), set(report["providers"].values()))
+        self.assertEqual(report["files_sha256"], platform.fingerprint(report["files"]))
+        for flag in ("execution_authorized", "image_approved", "compatibility_verified",
+                     "isolation_verified", "signature_verified"):
+            self.assertIs(report[flag], False)
+        with self.assertRaises(OSError):
+            providers.system_module_path("kernel32.dll", ["BioLabMissingSymbolForTest"])
+        print("F01_WINDOWS_PROVIDERS", report["windows_build"], report["files_sha256"], flush=True)
+
+    def test_symbol_inventory(self):
+        path = Path(__file__).resolve().parents[1] / "docs" / "f01-windows-symbols.json"
+        with path.open("rb") as source:
+            symbols = platform.pinned_document(source, providers.SYMBOLS_SHA256)
+        self.assertEqual(sorted(symbols), self.names)
+        self.assertEqual(sum(map(len, symbols.values())), 447)
+        for group in ([], ["duplicate", "duplicate"], ["bad\x00name"]):
+            with self.assertRaises(ValueError):
+                providers.observe(self.names, Path.cwd(), {**symbols, "kernel32.dll": group})
+
+    def test_unknown_or_incomplete_contract_fails_before_load(self):
+        for name in ("../kernel32.dll", "api-ms-win-crt-other-l1-1-0.dll", "host.dll"):
+            with self.assertRaises(ValueError):
+                providers.system_module_path(name, [])
+        with patch.object(providers, "system_module_path") as load:
+            for names in (self.names[:-1], self.names + ["host.dll"], self.names * 2):
+                with self.assertRaises(ValueError):
+                    providers.observe(names, Path.cwd(), self.symbols)
+            load.assert_not_called()
+
+    def test_every_contract_is_checked_even_for_shared_providers(self):
+        mapping = providers.expected_providers(self.names)
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / "system"
+            root.mkdir()
+            for name in set(mapping.values()):
+                (root / name).write_bytes(name.encode())
+            paths = {key: root / name for key, name in mapping.items()}
+            with patch.object(providers, "system_module_path", side_effect=lambda key, _: paths[key]) as load:
+                report = providers.observe(self.names, root, self.symbols)
+                self.assertEqual(load.call_count, 22)
+                self.assertEqual(len(report["files"]), 10)
+                last = sorted(providers.CRT)[-1]
+                outside = Path(tmp) / "ucrtbase.dll"
+                outside.write_bytes(b"fixture")
+                for bad in (outside, root / "kernel32.dll", root / "missing.dll"):
+                    paths[last] = bad
+                    with self.assertRaises((ValueError, OSError)):
+                        providers.observe(self.names, root, self.symbols)
 
 
 class Clang64Tests(unittest.TestCase):
