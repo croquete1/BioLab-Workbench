@@ -11,21 +11,16 @@ import re
 import sys
 from typing import BinaryIO
 
+from scripts.f01_pins import INDEX_SHA256, VIEWER_DIGESTS, VIEWER_SET_SHA256
 from scripts.cli_exit import exit_cli, report_error, write_inventory_json
 from scripts.f01_build_plan import SOURCES, check_material, read_small, unique_fields
 
 INDEX = Path(__file__).resolve().parents[1] / "docs" / "f01-openmm-exclusions.json"
-INDEX_SHA256 = "920049fd6bdadfed57169a0fac436ad0de4cb06c18a38a04d5d47a867e41cda4"
 NPM_COUNT = 734
 NPM_BYTES = 239_689_030
 MAX_NPM_BYTES = 5_092_084
 NPM_SET_SHA256 = "da8b408b4c0ee41abb77fee19fd05093085dab7ff532e3263b0ee9afc4c84788"
 MAX_BLOB = 512 * 1024**2
-VIEWER_DIGESTS = {
-    "package.json": "017f5e7fe61e3e4abd8c76da903506b59f28f9683641f96b381aeae803b3889f",
-    "package-lock.json": "d40889eefb7590de4895c59fe31cdea8464ca9fa3fcdd9c9f3fba55028177ef0",
-}
-
 
 VIEWER_ROOTS = (
     "argparse", "esbuild", "esbuild-sass-plugin", "sass", "react", "react-dom",
@@ -138,9 +133,13 @@ def npm_archive(stream: BinaryIO) -> dict[str, object]:
     return {"bytes": len(data), "integrity": "sha512-" + integrity}
 
 
-def npm_set(data: bytes) -> dict[str, object]:
+def npm_set(data: bytes, *, viewer: bool = False) -> dict[str, object]:
+    count, size_total, expected = (
+        (198, 198_929_177, VIEWER_SET_SHA256) if viewer
+        else (NPM_COUNT, NPM_BYTES, NPM_SET_SHA256)
+    )
     rows = json.loads(data.decode("utf-8"), object_pairs_hook=unique_fields)
-    if not isinstance(rows, list) or len(rows) != NPM_COUNT:
+    if not isinstance(rows, list) or len(rows) != count:
         raise ValueError
     seen: dict[str, int] = {}
     total = 0
@@ -155,15 +154,20 @@ def npm_set(data: bytes) -> dict[str, object]:
         seen[sri] = size
         total += size
     canonical = "".join(f"{key} {seen[key]}\n" for key in sorted(seen)).encode("ascii")
-    if total != NPM_BYTES or hashlib.sha256(canonical).hexdigest() != NPM_SET_SHA256:
+    if total != size_total or hashlib.sha256(canonical).hexdigest() != expected:
         raise ValueError
-    return {"distinct_integrities": len(seen), "total_bytes": total,
-            "reported_integrities_match": True}
+    report: dict[str, object] = {
+        "set_sha256": expected, "distinct_integrities": len(seen), "total_bytes": total,
+        "reported_integrities_match": True,
+    }
+    if viewer:
+        report["archive_inventory"] = canonical.decode("ascii")
+    return report
 
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
-    parser.add_argument("mode", choices=("npm-archive", "npm-set", "openmm-blob", "viewer-lock"))
+    parser.add_argument("mode", choices=("npm-archive", "npm-set", "viewer-set", "openmm-blob", "viewer-lock"))
     args = parser.parse_args()
     try:
         stream = getattr(sys.stdin, "buffer", None)
@@ -173,8 +177,8 @@ def main() -> int:
             result = viewer_lock(read_small(stream))
         elif args.mode == "openmm-blob":
             result = inspect_blob(stream)
-        elif args.mode == "npm-set":
-            result = npm_set(read_small(stream))
+        elif args.mode in ("npm-set", "viewer-set"):
+            result = npm_set(read_small(stream), viewer=args.mode == "viewer-set")
         else:
             result = npm_archive(stream)
         return write_inventory_json({"observation": result, "execution_authorized": False,

@@ -1,5 +1,9 @@
 # Estado e continuidade
 
+## F01 após a integração da #492
+
+O [proprietário aprovou a preparação](https://github.com/croquete1/BioLab-Workbench/pull/492#issuecomment-7914220462) no SHA `8fd2dd62e463dc57d37dd9e38e44606cd7bd0c85`. A main `b584058c6084ad2d758802f6d3496d3cc3cab576` tem a mesma árvore. A [CI pós-merge](https://github.com/croquete1/BioLab-Workbench/actions/runs/50815371705) passou 8/8 checks obrigatórios, com upstream-smoke ignorado. A [versão v2 proposta dos planos](F01-BUILDS.md) inclui a seleção npm e o índice OpenMM nos âmbitos próprios e fixa quatro arquivos adicionais de RDKit. A análise detetou escritas de CMake na árvore de origem que exigem preparação isolada. Ainda faltam a composição final, os direitos aplicáveis, o isolamento demonstrado, a identidade do produtor, revisão qualificada e autorização de execução por SO. Nenhum build ou smoke de upstream foi executado. F01 aberta, 3/47 critérios e 1/14 fases.
+
 ## F01 após a integração da #491
 
 A preparação aprovada pelo proprietário no SHA `60b64174af0e2543b1e9c4d9b15a8e6996cb77e1` foi [integrada](https://github.com/croquete1/BioLab-Workbench/pull/491#issuecomment-7913721098) na main `8a5f08b179afd67fee533c54efd2ff5f62635c7d` sem diferença de árvore. [CI pós-merge](https://github.com/croquete1/BioLab-Workbench/actions/runs/50812079620) com 8/8 checks obrigatórios e upstream-smoke ignorado. A [verificação complementar dos materiais](F01-MATERIALS.md) cobre os 734 arquivos distintos do lock Mol*, uma seleção candidata de 198 caminhos e o índice dos 97 recursos OpenMM. O fecho da composição real, os direitos, o isolamento, as atestações finais e a aprovação por SO continuam pendentes. F01 aberta, 3/47 critérios e 1/14 fases.

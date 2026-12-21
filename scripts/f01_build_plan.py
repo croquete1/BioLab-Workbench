@@ -11,6 +11,7 @@ import re
 import sys
 from typing import BinaryIO
 
+from scripts.f01_pins import INDEX_SHA256, RDKIT_ARCHIVES, VIEWER_DIGESTS, VIEWER_SET_SHA256, staging_pins
 from scripts.cli_exit import exit_cli, report_error, write_inventory_json, write_output
 
 MAX_INPUT = 2 * 1024 * 1024
@@ -40,6 +41,10 @@ SOURCES = {
             "CMakeLists.txt": "e2694f818adf87319dc319361904867c5c89b8f09f35e4ddaeb6fb857962eb35",
             "license.txt": "daeb8d194502cbcf34c05c39541a0d02be65bc9bada5b891c1974cd24e9fca30",
             "External/CMakeLists.txt": "9c8a13a02c0652924652d944c6c11fb3d62a26c2d6650c1ff7eb08febf34e028",
+            "External/RingFamilies/CMakeLists.txt": "28ec4bdaf5d19f115bda08cc4836e23af229b9017ded928e307ab1edacd5eaa0",
+            "External/pubchem_shape/CMakeLists.txt": "b88d7bb915e09fda5201c47ba9c61c4b1fde9c9a218928f54ae40e29fc041f0e",
+            "Code/GraphMol/MolDraw2D/CMakeLists.txt": "0fd28bd2f2a8caf0e2bbaca87496192caeee72d3b7e9f7d2ddc56da6e034e12c",
+            "Code/RDGeneral/CMakeLists.txt": "113ee049e6537e5b9c20264373f7a8624db0cbc4d09b5e4d03854eb5cf84c212",
             "External/Eigen/CMakeLists.txt": "73ff36eaf3eb465686d036e40fe4fa36baed537bc9e72efb1f9d0655b80bfa81",
             "Code/cmake/Modules/RDKitUtils.cmake": "6b7485dee598bd08b023a047c9faf5b397a63a038a242c4540cca756cbc94d05",
         },
@@ -110,10 +115,25 @@ def tools_for(candidate: str, system: str) -> dict[str, str]:
     return {k: v for k, v in TOOLS[system].items() if k.startswith(prefixes[candidate])}
 
 
+def inputs_for(candidate: str) -> dict[str, str]:
+    if candidate == "molstar":
+        return {
+            **{"viewer-inputs/" + name: digest for name, digest in VIEWER_DIGESTS.items()},
+            "viewer-inputs/archive-inventory": VIEWER_SET_SHA256,
+            "viewer-inputs/patched-build.mjs": PATCHED_SHA256,
+        }
+    if candidate == "openmm":
+        return {"f01-openmm-exclusions.json": INDEX_SHA256}
+    if candidate == "rdkit":
+        return dict(RDKIT_ARCHIVES)
+    raise ValueError
+
+
 def recipe(candidate: str, system: str) -> dict[str, object]:
     if candidate == "molstar":
         return {
             "patched_script_sha256": PATCHED_SHA256,
+            "dependency_project": "viewer-inputs",
             "install": ["npm", "ci", "--offline", "--ignore-scripts", "--no-audit", "--no-fund"],
             "build": ["node", VIEWER_SCRIPT, "--prd", "--no-src-map", "--apps", "viewer"],
             "deliverables": ["molstar.js", "molstar.css"],
@@ -134,12 +154,19 @@ def recipe(candidate: str, system: str) -> dict[str, object]:
             RDK_BUILD_CHEMDRAW_SUPPORT="OFF", RDK_BUILD_COORDGEN_SUPPORT="OFF",
             RDK_BUILD_MAEPARSER_SUPPORT="OFF", RDK_BUILD_INCHI_SUPPORT="OFF",
             RDK_BUILD_AVALON_SUPPORT="OFF", RDK_INSTALL_INTREE="OFF",
+            RDK_BUILD_PUBCHEMSHAPE_SUPPORT="OFF", RDK_INSTALL_COMIC_FONTS="OFF",
+            RDK_BUILD_FREETYPE_SUPPORT="OFF", RDK_BUILD_CAIRO_SUPPORT="OFF",
+            RDK_BUILD_FREESASA_SUPPORT="OFF", RDK_BUILD_YAEHMOP_SUPPORT="OFF",
+            RDK_BUILD_SWIG_WRAPPERS="OFF", RDK_BUILD_SWIG_JAVA_WRAPPER="OFF",
             RDK_OPTIMIZE_POPCNT="OFF", RDK_BUILD_CPP_TESTS="ON",
         )
         extra = {
             "python": "CPython 3.15.3 final",
             "boost": "1bed2b0712b2119f20d66c5053def9173c8462a5",
             "catch2": "6e79e682b726f524310d55dec8ddac4e9c52fb5f",
+            "ring_decomposer": "7b1629781cfb7fda29716d1af14a6110bb553892",
+            "ring_source": "src/External/RingFamilies/RingDecomposerLib",
+            "staging_review": staging_pins(system),
             "better_enums": "c35576bed0295689540b39873126129adfa0b4c8",
             "exclude": ["unreviewed data", "fixtures", "fonts"],
         }
@@ -169,7 +196,8 @@ def plan(candidate: str, system: str) -> dict[str, object]:
         raise ValueError
     source = SOURCES[candidate]
     return {
-        "schema": "f01-build-plan-v1", "candidate": candidate, "system": system,
+        "schema": "f01-build-plan-v2", "candidate": candidate, "system": system,
+        "input_sha256": inputs_for(candidate),
         "tool_sha256": tools_for(candidate, system),
         "source": asdict(source), "recipe": recipe(candidate, system),
         "environment": {"SOURCE_DATE_EPOCH": str(source.epoch), "TZ": "UTC", "LC_ALL": "C"},
@@ -282,17 +310,26 @@ def compare(data: bytes, plan_sha256: str) -> dict[str, object]:
             "execution_authorized": False, "measurement": pair[0]}
 
 
+def required_materials(candidate: str, system: str) -> list[dict[str, object]]:
+    source = SOURCES[candidate]
+    files = {
+        "git-tree": source.inventory_sha256,
+        **{"src/" + path: digest for path, digest in source.files.items()},
+        **tools_for(candidate, system),
+        **inputs_for(candidate),
+    }
+    return [
+        {"uri": f"git+https://github.com/{source.repository}@{source.commit}",
+         "digest": {"gitCommit": source.commit}},
+        *({"uri": "file:" + name, "digest": {"sha256": digest}}
+          for name, digest in sorted(files.items())),
+    ]
+
+
 def check_statements(data: bytes, candidate: str, system: str) -> dict[str, object]:
     """Cross-check two decoded statements. Signature verification is external."""
     plan_sha256 = fingerprint(plan(candidate, system))
-    source = SOURCES[candidate]
-    required = [
-        {"uri": f"git+https://github.com/{source.repository}@{source.commit}",
-         "digest": {"gitCommit": source.commit}},
-        {"uri": "file:git-tree", "digest": {"sha256": source.inventory_sha256}},
-        *({"uri": "file:" + name, "digest": {"sha256": digest}}
-          for name, digest in tools_for(candidate, system).items()),
-    ]
+    required = required_materials(candidate, system)
     record = json.loads(data.decode("utf-8"), object_pairs_hook=unique_fields)
     if not isinstance(record, dict) or set(record) != {"measurements", "statements"}:
         raise ValueError
@@ -306,28 +343,22 @@ def check_statements(data: bytes, candidate: str, system: str) -> dict[str, obje
         for statement in statements:
             predicate = statement["predicate"]
             definition = predicate["buildDefinition"]
+            if (not isinstance(definition, dict)
+                    or set(definition) != {"buildType", "externalParameters", "resolvedDependencies"}):
+                raise ValueError
             details = predicate["runDetails"]
             run = details["metadata"]["invocationId"]
             materials = definition["resolvedDependencies"]
-            if not isinstance(materials, list) or not all(isinstance(m, dict) for m in materials):
+            # Both runs can contain the same undeclared dependency. Compare each to the plan.
+            if (not isinstance(materials, list) or len(materials) != len(required)
+                    or not all(item in materials for item in required)):
                 raise ValueError
-            uris = [m["uri"] for m in materials]
-            if (not all(isinstance(uri, str) and uri for uri in uris)
-                    or len(set(uris)) != len(uris) or not all(m in materials for m in required)):
-                raise ValueError
-            for material in materials:
-                if material != required[0]:
-                    hashes = material["digest"]
-                    if (not isinstance(hashes, dict) or set(hashes) != {"sha256"}
-                            or not isinstance(hashes["sha256"], str)
-                            or not re.fullmatch("[0-9a-f]{64}", hashes["sha256"])):
-                        raise ValueError
             if (statement["_type"] != "https://in-toto.io/Statement/v1"
                     or statement["predicateType"] != "https://slsa.dev/provenance/v1"
                     or statement["subject"] != [{"name": "artifact", "digest": {"sha256": digest}}]
                     or definition["buildType"] != "https://github.com/croquete1/BioLab-Workbench/build/f01/v1"
                     or definition["externalParameters"] != {"plan_sha256": plan_sha256}
-                    or details["builder"]["id"] != "https://github.com/actions/runner/github-hosted"
+                    or details["builder"] != {"id": "https://github.com/actions/runner/github-hosted"}
                     or not isinstance(run, str)):
                 raise ValueError
             match = re.fullmatch(
@@ -352,26 +383,38 @@ def main() -> int:
     mode = parser.add_mutually_exclusive_group(required=True)
     mode.add_argument("--plan", action="store_true")
     mode.add_argument("--check-material", metavar="NAME")
+    mode.add_argument("--check-input", metavar="NAME")
     mode.add_argument("--check-tool", metavar="FILENAME")
     mode.add_argument("--npm-inventory", action="store_true")
     mode.add_argument("--viewer-patch", action="store_true")
     mode.add_argument("--measure", action="store_true")
     mode.add_argument("--compare", action="store_true")
+    mode.add_argument("--required-materials", action="store_true")
     mode.add_argument("--check-statements", action="store_true")
     args = parser.parse_args()
     document = plan(args.candidate, args.system)
     key = fingerprint(document)
+    if args.required_materials:
+        return write_inventory_json({"plan_sha256": key, "execution_authorized": False,
+                                     "materials": required_materials(args.candidate, args.system)})
     if args.plan:
         return write_inventory_json({"plan": document, "plan_sha256": key})
     try:
         stream = getattr(sys.stdin, "buffer", None)
         if stream is None:
             raise ValueError
-        if args.check_tool is not None:
-            expected = tools_for(args.candidate, args.system).get(args.check_tool)
-            if not expected or digest_stream(stream, MAX_TOOL)[0] != expected:
+        if args.check_input is not None or args.check_tool is not None:
+            if args.check_input is not None:
+                field, name, limit = "input_sha256", args.check_input, MAX_ARTIFACT
+            else:
+                field, name, limit = "tool_sha256", args.check_tool, MAX_TOOL
+            pins = document[field]
+            if not isinstance(pins, dict) or name not in pins:
                 raise ValueError
-            return write_inventory_json({"tool_sha256": expected, "plan_sha256": key,
+            digest = digest_stream(stream, limit)[0]
+            if digest != pins[name]:
+                raise ValueError
+            return write_inventory_json({field: digest, "plan_sha256": key,
                                          "execution_authorized": False})
         if args.measure:
             return write_inventory_json(measure(stream, key))

@@ -31,6 +31,12 @@ class MaterialsTests(unittest.TestCase):
         self.assertTrue(report["reported_integrities_match"])
         self.assertEqual(report["total_bytes"], 4)
 
+    def test_full_snapshot_cannot_substitute_for_viewer_inventory(self):
+        with self.assertRaises(ValueError):
+            materials.npm_set(json.dumps(self.rows).encode(), viewer=True)
+        with self.assertRaises(ValueError):
+            materials.npm_set(json.dumps([self.rows[0]] * 198).encode(), viewer=True)
+
     def test_reject_substitution_and_compensating_sizes(self):
         a, b = self.rows
         for rows in ([a], [a, a], [a, b, a], [a | {"bytes": True}, b],
@@ -78,13 +84,13 @@ class MaterialsTests(unittest.TestCase):
                     materials.inspect_blob(ShortReader(payload))
 
     def test_cli_never_authorizes(self):
-        for mode in ("openmm-blob", "npm-archive", "npm-set", "viewer-lock"):
+        for mode in ("openmm-blob", "npm-archive", "npm-set", "viewer-set", "viewer-lock"):
             result = subprocess.run(
                 [sys.executable, "-m", "scripts.f01_materials", mode],
                 input=b"private-marker", capture_output=True, timeout=15, check=False,
             )
             self.assertNotIn(b"private-marker", result.stdout + result.stderr)
-            if mode in ("npm-set", "viewer-lock"):
+            if mode in ("npm-set", "viewer-set", "viewer-lock"):
                 self.assertEqual(result.returncode, 1)
                 self.assertFalse(result.stdout)
             else:
