@@ -1,5 +1,9 @@
 # Estado e continuidade
 
+## F01.1 em revisão na [#508](https://github.com/croquete1/BioLab-Workbench/pull/508)
+
+Corrigida a aceitação do aviso de libc6 para libasan8 numa cópia em memória. O hash do índice original já impedia a troca no CLI. Os 13 alias exigem agora a base GCC correspondente. [Evidência Ubuntu](F01-LLVM.md). F01 aberta, 3/47 e 1/14. Mantêm-se pendentes os direitos por componente e a divergência do canal Windows.
+
 ## F01 após a integração da #507
 
 [PR #507](https://github.com/croquete1/BioLab-Workbench/pull/507) integrada em 235dd5c com [aprovação do proprietário para preparação](https://github.com/croquete1/BioLab-Workbench/pull/507#issuecomment-7921532016). [CI pós-merge](https://github.com/croquete1/BioLab-Workbench/actions/runs/50863330407) 8/8 obrigatórios, upstream-smoke dispensado. [Alternativas avaliadas](F01-REVIEW.md). Manter ambas as distribuições fora da execução. Obter uma ligação verificável entre canal e catálogo Windows, validar direitos e imagem por SO e submeter a revisão qualificada. F01 aberta, 3/47 e 1/14.

@@ -48,9 +48,20 @@ def check_packages(rows: dict, *, versions: bool = False) -> None:
         if row["arch"] not in ("all", "amd64"):
             raise ValueError
         notices = row["copyright"]
-        target = notices.get("alias:" + DOC + name, name)
-        if target not in rows or DOC + target + "/copyright" not in rows[target]["copyright"]:
-            raise ValueError
+        direct = DOC + name + "/copyright"
+        if notices.keys() == {direct}:
+            digest = notices[direct]
+            if not isinstance(digest, str) or not re.fullmatch(r"[a-f0-9]{64}", digest):
+                raise ValueError
+        else:
+            # Only GCC packages share notices in this pinned Ubuntu inventory.
+            alias = "alias:" + DOC + name
+            target = notices.get(alias)
+            if (notices.keys() != {alias} or target not in ("gcc-13-base", "gcc-14-base")
+                    or target not in rows or rows[target]["version"] != row["version"]
+                    or DOC + target + "/copyright" not in rows[target]["copyright"]
+                    or f"{target} (= {row['version']})" not in row["depends"].split(", ")):
+                raise ValueError
         for field in ("depends", "pre"):
             for group in filter(None, row[field].split(",")):
                 parts = group.partition("|")[0].split()

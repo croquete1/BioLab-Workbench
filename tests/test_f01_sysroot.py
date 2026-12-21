@@ -68,6 +68,29 @@ class SysrootTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             linux.check_packages(self.rows)
 
+    def test_notice_requires_matching_gcc_base(self):
+        for target in ("libc6", "gcc-13-base"):
+            with self.subTest(target=target), self.assertRaises(ValueError):
+                self.rows["libasan8"]["copyright"] = {"alias:./usr/share/doc/libasan8": target}
+                linux.check_packages(self.rows)
+
+    def test_notice_requires_exact_dependency(self):
+        row = self.rows["libasan8"]
+        row["depends"] = row["depends"].replace("(=", "(>=")
+        with self.assertRaises(ValueError):
+            linux.check_packages(self.rows)
+
+    def test_notice_digest_and_alias_are_exclusive(self):
+        notices = self.rows["gcc-14-base"]["copyright"]
+        notices["alias:./usr/share/doc/gcc-14-base"] = "gcc-14-base"
+        with self.assertRaises(ValueError):
+            linux.check_packages(self.rows)
+
+    def test_invalid_notice_digest(self):
+        self.rows["gcc-14-base"]["copyright"] = {"./usr/share/doc/gcc-14-base/copyright": "invalid"}
+        with self.assertRaises(ValueError):
+            linux.check_packages(self.rows)
+
     def test_architecture(self):
         self.rows["libc6"]["arch"] = "arm64"
         with self.assertRaises(ValueError):
