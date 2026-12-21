@@ -1,6 +1,10 @@
 # Estado e continuidade
 
-## F01.1 em revisão na [#508](https://github.com/croquete1/BioLab-Workbench/pull/508)
+## F01 após a integração da #508
+
+[PR #508](https://github.com/croquete1/BioLab-Workbench/pull/508) integrada em 078e6b9 com [autorização de merge](https://github.com/croquete1/BioLab-Workbench/pull/508#issuecomment-7923324184). [CI pós-merge](https://github.com/croquete1/BioLab-Workbench/actions/runs/50876275001) Windows/Linux 8/8, upstream-smoke dispensado. Windows, 138 testes F01 passaram. [Avisos Ubuntu](F01-LLVM.md) conferidos, incluindo a coincidência do aviso glibc com o empacotamento fonte. Autenticar o descritor, rever os termos por ficheiro e resolver a ligação entre canal e catálogo Windows antes de qualquer proposta de execução. F01 aberta, 3/47 e 1/14.
+
+## Histórico da [#508](https://github.com/croquete1/BioLab-Workbench/pull/508)
 
 Corrigida a aceitação do aviso de libc6 para libasan8 numa cópia em memória. O hash do índice original já impedia a troca no CLI. Os 13 alias exigem agora a base GCC correspondente na primeira alternativa. Corrigida também a aceitação de libc6:arm64 no índice amd64. Para a suite integral, usar um clone completo do SHA revisto. O empacotador recusa corretamente o checkout parcial com filtro blob:none. [Evidência Ubuntu](F01-LLVM.md). F01 aberta, 3/47 e 1/14. Mantêm-se pendentes os direitos por componente e a divergência do canal Windows.
 
