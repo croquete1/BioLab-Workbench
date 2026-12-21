@@ -28,7 +28,7 @@ O último recebe o [metafile do esbuild](https://esbuild.github.io/api/#metafile
 
 ## Alternativa com Sass direto
 
-Ver a [seleção de componentes nativos por sistema](F01-NATIVE.md) para a proposta sem watcher e os limites da prova de origem.
+Ver a [seleção de componentes nativos por sistema](F01-VIEWER-NATIVE.md) para a proposta sem watcher e os limites da prova de origem.
 
 [Reserva F01.1](https://github.com/croquete1/BioLab-Workbench/issues/7#issuecomment-7916304128). Revisão técnica por agente — não independente. No [lock original](https://github.com/molstar/molstar/blob/1c8f9006168ce7a4d0e4fa590a4d413ec13eead7/package-lock.json), esbuild-sass-plugin 3.7.0 exige o peer sass-embedded. Este depende de varint e @bufbuild/protobuf. Omitir apenas o peer deixaria uma dependência obrigatória por satisfazer.
 
