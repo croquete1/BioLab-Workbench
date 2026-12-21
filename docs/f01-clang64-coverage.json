@@ -1,0 +1,320 @@
+{
+  "additional": {
+    "clang64/include/llvm/Support/LICENSE.TXT": {
+      "bytes": 303,
+      "package": "llvm",
+      "sha256": "54cbc326a78b9400065bfc5830a57fdcdaf808286d4ac35d8a9e324aa77b7241"
+    },
+    "clang64/lib/crtbegin.o": {
+      "bytes": 628,
+      "package": "crt",
+      "sha256": "bb1c953d4f8c5ab2f7a70595155561eda3e71f5c676c6d153d854ba647e4c586"
+    },
+    "clang64/lib/crtend.o": {
+      "bytes": 628,
+      "package": "crt",
+      "sha256": "a5f867980d84a1527e5ba74621905b599ab3bb901961769c65683e0f3b1ec144"
+    },
+    "clang64/lib/dllcrt2.o": {
+      "bytes": 4279,
+      "package": "crt",
+      "sha256": "97b9c948be3855fe3979f95b6abb6d3ba6a3511b5d410f5bcab671a2f4832ad2"
+    },
+    "clang64/lib/libadvapi32.a": {
+      "bytes": 200914,
+      "package": "crt",
+      "sha256": "25af7787cd9a365f6485900f0f39ce42b40e90561e41843e3e13cb77a5273270"
+    },
+    "clang64/lib/libc++.dll.a": {
+      "bytes": 734236,
+      "package": "libc++",
+      "sha256": "0d00fd939752f957438c254b366312edfc4d32d0dddb05187eda4abd667ff5f0"
+    },
+    "clang64/lib/libc++abi.a": {
+      "bytes": 907236,
+      "package": "libc++",
+      "sha256": "c5a893cc1272ef9a45ac0e3269f43019d2aef42b2f6d4b5f79fd03c01f2965fb"
+    },
+    "clang64/lib/libmingw32.a": {
+      "bytes": 52038,
+      "package": "crt",
+      "sha256": "3d099495b8770acf02ecb82211c6f016c4a369313e967efc48425027754f5187"
+    },
+    "clang64/lib/libmingwex.a": {
+      "bytes": 580504,
+      "package": "crt",
+      "sha256": "5fee1f7fc6518ae6fc152860fede519ef59e11335410debe44a90884f4c710b6"
+    },
+    "clang64/lib/libmsvcrt.a": {
+      "bytes": 673044,
+      "package": "crt",
+      "sha256": "f059577d9f4c2725bafbdc79f0fa31ce4612731da26b6c498b47b515cdec1cd7"
+    },
+    "clang64/lib/libomp.dll.a": {
+      "bytes": 216962,
+      "package": "llvm-openmp",
+      "sha256": "81233bc152fb836a0cc99474b01fc81c1b2f7c091ffba4975dae496a7d59b499"
+    },
+    "clang64/lib/libpthread.dll.a": {
+      "bytes": 38648,
+      "package": "winpthreads",
+      "sha256": "59cae6824c548d90845bb3a6e74df22bf4643e883f43f917c1bc146ae1b9f93f"
+    },
+    "clang64/lib/libshell32.a": {
+      "bytes": 89824,
+      "package": "crt",
+      "sha256": "8866a1499e4c562e5d8e237add08cfd3f9596f1c00716b5c672488be405bead2"
+    },
+    "clang64/lib/libunwind.dll.a": {
+      "bytes": 8588,
+      "package": "libunwind",
+      "sha256": "f0362d35e12a3dfe4a4566f3672739ea1fb5523770b2993f0bc56e23e8744b5a"
+    },
+    "clang64/lib/libuser32.a": {
+      "bytes": 207984,
+      "package": "crt",
+      "sha256": "6b2bea0a02e6a95bcbb684ff4ede16a4a51c8bd0a55e7e15b81255c4467190bb"
+    },
+    "clang64/lib/libwinpthread.dll.a": {
+      "bytes": 38648,
+      "package": "winpthreads",
+      "sha256": "59cae6824c548d90845bb3a6e74df22bf4643e883f43f917c1bc146ae1b9f93f"
+    },
+    "clang64/share/doc/zlib/zlib/LICENSE": {
+      "bytes": 1002,
+      "package": "zlib",
+      "sha256": "e32ff4e00d9d94930537635291da39e7e612703334bf6fde8c7f1686fe8a45a2"
+    },
+    "clang64/share/doc/zlib/zlib1-dll/LICENSE": {
+      "bytes": 1002,
+      "package": "zlib",
+      "sha256": "e32ff4e00d9d94930537635291da39e7e612703334bf6fde8c7f1686fe8a45a2"
+    }
+  },
+  "build_verified": false,
+  "execution_authorized": false,
+  "imports": {
+    "runtime_candidates": [
+      "libc++.dll",
+      "libomp.dll",
+      "libunwind.dll",
+      "libwinpthread-1.dll"
+    ],
+    "tools": [
+      "clang++.exe",
+      "clang.exe",
+      "ld.lld.exe",
+      "libc++.dll",
+      "libclang-cpp.dll",
+      "libffi-8.dll",
+      "libiconv-2.dll",
+      "libllvm-23.dll",
+      "libxml2-16.dll",
+      "libz-1.dll",
+      "libzstd.dll",
+      "llvm-ar.exe",
+      "llvm-cvtres.exe",
+      "llvm-ranlib.exe",
+      "llvm-rc.exe",
+      "windres.exe",
+      "zlib1.dll"
+    ]
+  },
+  "packages": {
+    "clang": {
+      "bytes": 311913666,
+      "excluded_install": null,
+      "files": 1413,
+      "manifest_sha256": "9219e39e104fdd7414d5bc6ea8935085a54229a90bd9c24c15ea4a733ef14583",
+      "notices": [
+        "clang64/share/licenses/clang/LICENSE"
+      ]
+    },
+    "clang-libs": {
+      "bytes": 103727396,
+      "excluded_install": null,
+      "files": 3,
+      "manifest_sha256": "37cb132b3c41447b3433f909cf1c231b1522c147018abbb066b9bbcb696ef00b",
+      "notices": [
+        "clang64/share/licenses/clang-libs/LICENSE"
+      ]
+    },
+    "compiler-rt": {
+      "bytes": 29090358,
+      "excluded_install": null,
+      "files": 43,
+      "manifest_sha256": "3ccd2ed069ed33393471d62d631e7f2be0d22f0bd8cfe4be8ec974769e8735d2",
+      "notices": [
+        "clang64/share/licenses/compiler-rt/LICENSE"
+      ]
+    },
+    "crt": {
+      "bytes": 50238038,
+      "excluded_install": null,
+      "files": 959,
+      "manifest_sha256": "ed5005c38ba2033c5ccf9b55f03a279c7a95308e25f48dd213ca08a2b0a2f94f",
+      "notices": [
+        "clang64/share/licenses/crt/COPYING",
+        "clang64/share/licenses/crt/COPYING.MinGW-w64-runtime.txt",
+        "clang64/share/licenses/crt/COPYING.MinGW-w64.txt"
+      ]
+    },
+    "headers": {
+      "bytes": 95818897,
+      "excluded_install": null,
+      "files": 2044,
+      "manifest_sha256": "a254bc5d5aa9ac464a5d2f9d8a288d473a0b9df51282c4e7fc858ee98e663d8d",
+      "notices": [
+        "clang64/share/licenses/headers/COPYING",
+        "clang64/share/licenses/headers/COPYING.MinGW-w64-runtime.txt",
+        "clang64/share/licenses/headers/COPYING.MinGW-w64.txt",
+        "clang64/share/licenses/headers/ddk-readme.txt"
+      ]
+    },
+    "libc++": {
+      "bytes": 18736827,
+      "excluded_install": null,
+      "files": 1828,
+      "manifest_sha256": "f7d399cdc65025334eaae32a1ed3d9c8b7ce836ab50fb7e8d4df396572c8a252",
+      "notices": [
+        "clang64/share/licenses/libc++/LICENSE"
+      ]
+    },
+    "libc++-runtime": {
+      "bytes": 1598783,
+      "excluded_install": null,
+      "files": 2,
+      "manifest_sha256": "5929949b278c0cf05f81b2170cd22fd2d9983c621c1a2e2b14bbbad533a6d0cd",
+      "notices": [
+        "clang64/share/licenses/libc++-runtime/LICENSE"
+      ]
+    },
+    "libffi": {
+      "bytes": 127131,
+      "excluded_install": null,
+      "files": 12,
+      "manifest_sha256": "2828e6ff9f7c719b51d3430965d963224de56347c9e1eb1f5c4adf8951dc36bd",
+      "notices": [
+        "clang64/share/licenses/libffi/LICENSE"
+      ]
+    },
+    "libiconv": {
+      "bytes": 2485761,
+      "excluded_install": null,
+      "files": 24,
+      "manifest_sha256": "43a1ff000ecc2751476d25b53fb067ff5fc4adfc9e65b70c55c15c2ae0a258fc",
+      "notices": [
+        "clang64/share/licenses/libiconv/COPYING",
+        "clang64/share/licenses/libiconv/COPYING.LIB",
+        "clang64/share/licenses/libiconv/README",
+        "clang64/share/licenses/libiconv/libcharset/COPYING.LIB"
+      ]
+    },
+    "libunwind": {
+      "bytes": 262482,
+      "excluded_install": null,
+      "files": 11,
+      "manifest_sha256": "0d1a6d7cb9af4582077e6b64a7b0979ec984dc44c23b5ff8642eee233ce29926",
+      "notices": [
+        "clang64/share/licenses/libunwind/LICENSE"
+      ]
+    },
+    "libwinpthread": {
+      "bytes": 81219,
+      "excluded_install": null,
+      "files": 2,
+      "manifest_sha256": "50813735390438eb00aeb9435a5677b317923c80df4223a0b12b1f85a049d9e6",
+      "notices": [
+        "clang64/share/licenses/libwinpthread/COPYING"
+      ]
+    },
+    "libxml2": {
+      "bytes": 5366070,
+      "excluded_install": {
+        "bytes": 272,
+        "sha256": "67b90f5eb2c56d3ee301d460df29b3d6506a1d19682436c77b5a8cd9fc20872c"
+      },
+      "files": 66,
+      "manifest_sha256": "56a42d63d6d2785166ae9fbe6f727ea404bc4254efc33f0303a26006d2870ca0",
+      "notices": [
+        "clang64/share/licenses/libxml2/COPYING"
+      ]
+    },
+    "lld": {
+      "bytes": 53259834,
+      "excluded_install": null,
+      "files": 34,
+      "manifest_sha256": "bded4094bac1a899362c9199b5eda77c20e2b5ea489cb8070d458885967f7a19",
+      "notices": [
+        "clang64/share/licenses/lld/LICENSE"
+      ]
+    },
+    "llvm": {
+      "bytes": 459598681,
+      "excluded_install": null,
+      "files": 2647,
+      "manifest_sha256": "fdb5dcbb3840573ed88a51f409ec1c7498b07db04fb703bdc72faf0cecbc285d",
+      "notices": [
+        "clang64/include/llvm/Support/LICENSE.TXT",
+        "clang64/share/licenses/llvm/LICENSE"
+      ]
+    },
+    "llvm-libs": {
+      "bytes": 161954597,
+      "excluded_install": null,
+      "files": 4,
+      "manifest_sha256": "afe53b6de036461ca6088679c9c8009498a149dd9f3451cd24f85e64a8988bc3",
+      "notices": [
+        "clang64/share/licenses/llvm-libs/LICENSE"
+      ]
+    },
+    "llvm-openmp": {
+      "bytes": 3236137,
+      "excluded_install": null,
+      "files": 9,
+      "manifest_sha256": "bb791798e5026b929a2a688dd15b67b06d104e160850e4ff0f32a4902abaf6e4",
+      "notices": [
+        "clang64/share/licenses/openmp/LICENSE"
+      ]
+    },
+    "llvm-tools": {
+      "bytes": 130255700,
+      "excluded_install": null,
+      "files": 128,
+      "manifest_sha256": "1d3c9aeed552beee722099f9304a94c71e92b86e6bd39681f82e950d9e2379cc",
+      "notices": [
+        "clang64/share/licenses/llvm-tools/LICENSE"
+      ]
+    },
+    "winpthreads": {
+      "bytes": 322300,
+      "excluded_install": null,
+      "files": 12,
+      "manifest_sha256": "43b1d23b04e1e9e17e6aac250045b4364cc6b00e64ad159a111df8962e93b1ca",
+      "notices": [
+        "clang64/share/licenses/winpthreads/COPYING"
+      ]
+    },
+    "zlib": {
+      "bytes": 1682707,
+      "excluded_install": null,
+      "files": 30,
+      "manifest_sha256": "d222d5d0a1178fd32cfd1fdd4f877b468342b97878d692f59894626e538b2065",
+      "notices": [
+        "clang64/share/doc/zlib/zlib/LICENSE",
+        "clang64/share/doc/zlib/zlib1-dll/LICENSE",
+        "clang64/share/licenses/zlib/LICENSE"
+      ]
+    },
+    "zstd": {
+      "bytes": 2548115,
+      "excluded_install": null,
+      "files": 18,
+      "manifest_sha256": "2182c1ea22aaacb0816febb5f0817c21128ae5851352da65ef168640e6e59dfe",
+      "notices": [
+        "clang64/share/licenses/zstd/LICENSE"
+      ]
+    }
+  },
+  "redistribution_authorized": false
+}
