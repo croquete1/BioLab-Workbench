@@ -1,5 +1,9 @@
 # Dossier de revisão técnica F01
 
+## Distribuição Microsoft após a #513
+
+Revisão técnica por agente — não independente. [Comparação direta e relatório reproduzível](F01-LLVM.md). O catálogo recebido diverge do canal em tamanho e hash. Os quatro VSIX conferidos divergem em tamanho, apesar dos hashes coincidentes. A coincidência das versões não determina que bytes são autoritativos. Aguardar uma referência coerente ou um procedimento de verificação documentado pelo fornecedor. Não substituir os valores declarados. Qualquer novo canal ou catálogo requer revisão antes de integrar a distribuição.
+
 ## Proveniência MSVC após a #512
 
 Revisão técnica por agente — não independente. [Quatro VSIX e dez DLL](F01-LLVM.md) conferidos. Separar a correspondência dos sete membros da amostra e a validade das assinaturas à data dos carimbos da confiança na distribuição. A seleção original omitia Store e Redist. Manter a nova seleção fora de execução até reconciliar o canal, o catálogo e os tamanhos, validar os termos aplicáveis e rever o ambiente real. Sem decisão de redistribuição.

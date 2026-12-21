@@ -189,3 +189,24 @@ Em PowerShell moderno com .NET, li EncodedTime, SignatureValue e X509Certificate
 Get-AuthenticodeSignature indicou Valid nas dez DLL de versão 14.44.35211.0 em Contents/VC/Redist/MSVC/14.44.35112/x64/Microsoft.VC143.CRT/. Excluídos debug_nonredist, OneCore, Spectre e OpenMP. A verificação usou temporários exclusivos, removidos no fim, sem carregar as DLL como código ou instalar pacotes.
 
 Repetir a comparação offline com python -m scripts.f01_platform msvc-inventory. Fornecer por stdin os quatro pares nome VSIX e conteúdo na ordem lexicográfica de MSVC_PACKAGES. Cada bloco começa pelo comprimento em oito bytes sem sinal big-endian. O mapa dos caminhos originais das dez DLL para tamanho e SHA-256 soma 1 845 512 bytes e tem fingerprint 4f75f43a273a1b8e1f899d15a5b9996c830a39d8990c6677408d31dc148433c8. O modo recusa mistura de versões, truncagem e cauda extra. Não verifica assinaturas, não identifica as DLL efetivamente carregadas nem demonstra direitos ou compatibilidade.
+
+## Comparação direta da distribuição 17.14.38010.16
+
+[Reserva](https://github.com/croquete1/BioLab-Workbench/issues/7#issuecomment-7926817205), base c57961eebc7fa8ebb7c3fc68a920d8c92a29aeb6. Windows, Python 3.14.4. O modo channel anterior só reconhece os bytes observados. Não conseguia confirmar uma nova transferência que correspondesse exatamente à declaração do canal. Os modos adicionais separam a comparação direta da reprodução do incidente. Nenhum altera os planos.
+
+- python -m scripts.f01_platform channel-declared recebe o canal fixado seguido do catálogo sem prefixos. Compara os bytes em fluxo com o tamanho e SHA-256 declarados pelo próprio canal, sem interpretar o catálogo. Só produz JSON em caso de igualdade. Excesso, truncagem, canal desconhecido ou hash divergente dão saída 1. Uma transferência corrigida teria ainda de passar por revisão de assinaturas e de conteúdo.
+- python -m scripts.f01_platform channel-msvc recebe o mesmo canal e o catálogo observado da #511, seguidos de quatro pares nome VSIX e conteúdo. Cada bloco do par começa pelo comprimento em oito bytes sem sinal big-endian. Ordem da tabela, com nomes completos Microsoft.VC.14.44.17.14. seguidos da coluna Pacote e de .vsix. Comparar apenas as ferramentas 14.44.35230 neste diagnóstico. O modo msvc-inventory da #513 mantém 14.44.35229.
+- O relatório exige igualdade de buildVersion e productDisplayVersion, tamanho e SHA-256 do catálogo e dos quatro VSIX. A comparação dos tamanhos declarados lê o catálogo original antes de qualquer ajuste usado pelo inventário local. Os 227 membros referem-se à seleção histórica da #511. A secção vsix confere separadamente quatro ficheiros, incluindo Store e Redist. Uma divergência conhecida produz JSON e saída 1. Bytes não fixados nesta reprodução são recusados sem relatório.
+
+### Relatório para o fornecedor, não enviado
+
+Visual Studio 2022 Release 17.14.47, build 17.14.38010.16. Obter o [canal](https://aka.ms/vs/17/release/channel) de 91 703 bytes e SHA-256 14ccdd4929aa08b2a381f35cb19b2fd65242db2fa2a7dd387c595b817a7ed99b. Localizar Microsoft.VisualStudio.Manifests.VisualStudio e comparar o [ficheiro apontado](https://download.visualstudio.microsoft.com/download/pr/818333a1-5ddd-4c7f-90ab-8c5c9d9fe944/f026598c793676fad0c8dfd413108f108123689687c6f04063d6d8119c11bcb4/VisualStudio.vsman) sem reformatação. Versão e build coincidem. O canal declara 30 443 625 bytes e SHA-256 f026598c793676fad0c8dfd413108f108123689687c6f04063d6d8119c11bcb4. Recebidos 17 957 851 bytes e SHA-256 bd78f6c7cb9edc1e9247ef071a42c47fb0a5fe5c5636a118744c8388d801dae1. Comparar também os payloads abaixo pelos URLs do catálogo.
+
+| Pacote | Bytes declarados | Bytes recebidos | SHA-256 |
+|---|---:|---:|---|
+| CRT.Headers.base | 2 128 977 | 2 116 223 | igual |
+| CRT.Redist.X64.base | 3 236 248 | 3 224 191 | igual |
+| CRT.x64.Store.base | 28 032 384 | 27 596 908 | igual |
+| Tools.HostX64.TargetX64.base | 26 662 736 | 26 606 933 | igual |
+
+Solicita-se a identificação da representação a que se aplicam os campos size e sha256, o procedimento oficial de validação e, se necessário, a publicação de referências corrigidas. Existe um [relato da versão 17.14.41 no Microsoft Q&A](https://learn.microsoft.com/en-us/answers/questions/6007242/visual-studio-build-tools-2022-official-catalog-si) sem explicação confirmada. Não extrapolar a causa entre versões.
