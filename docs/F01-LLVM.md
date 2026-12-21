@@ -293,3 +293,25 @@ O teste Windows regista F01_WINDOWS_PROVIDERS, build do SO e impressão do mapa 
 No job docs Windows, o modo sintético de `python -m scripts.f01_sandbox windows` reutiliza os dois inventários verificados por SHA-256 no processo pai. Para respeitar o limite da linha de comandos e evitar acesso ao checkout pelo filho, só a tabela de nomes, fornecedores e símbolos segue como dados JSON comprimidos em Base64. O filho confirma o token AppContainer, restringe LoadLibraryExW a System32, confere o caminho devolvido por GetModuleFileNameW e exige GetProcAddress para cada par antes de libertar o módulo. Não invoca os símbolos pesquisados.
 
 Aceitação no mesmo resultado das restantes fronteiras da sandbox, com `system_references` igual a 22, `system_providers` igual a 10 e `system_symbol_pairs` igual a 447. Um caminho diferente, exportação ausente ou métrica incompleta impede o sucesso. A resolução no processo Python da imagem observada não prova a carga do OpenMM, a ABI, a identidade binária dos destinos de reencaminhamento ou os direitos de distribuição. Nenhuma alteração às permissões, aos limites ou ao modo de candidatos.
+
+## Suficiência dos materiais CLANG64 e perímetro de distribuição
+
+[Reserva #7](https://github.com/croquete1/BioLab-Workbench/issues/7#issuecomment-7929848664) sobre e6f832e34060433b9b13c0e4b6ee570711e3a2e9. Revisão técnica por agente — não independente. [Cobertura por pacote e hashes adicionais](f01-clang64-coverage.json). Complementa os 55 membros sem modificar a seleção aprovada.
+
+Windows, Python 3.14.4. Repetir com `python -m scripts.f01_clang64_coverage` e stdin binário contendo os 20 arquivos originais concatenados por ordem lexicográfica das chaves de packages em [f01-clang64.json](f01-clang64.json), sem separadores. Comparei os 297 315 213 bytes comprimidos por tamanho e SHA-256 antes de interpretar cada arquivo. Não repeti a autenticação das assinaturas. A segunda passagem pelo CLI reproduziu o JSON. Não extrair nem executar scripts.
+
+- 9 289 ficheiros regulares em clang64/, 1 432 304 699 bytes, sem colisões por casefold. Cada manifest_sha256 cobre o mapa de caminhos para bytes e sha256 em JSON ASCII compacto com chaves ordenadas. Não inclui metadados do pacote. O único .INSTALL, de libxml2, fica excluído. Não assumir a existência de um catálogo XML criado durante a instalação.
+- Os 55 membros anteriores conferem por pacote, caminho, tamanho e SHA-256. Aos sete materiais de amostra juntam-se 15 entradas candidatas de ligação, incluindo início e fim do CRT, arranque de DLL, bibliotecas MinGW, ABI C++, importação de runtimes e bibliotecas do sistema. Presença verificada, utilização por demonstrar. Não misturar bibliotecas estáticas e de importação por omissão.
+- 31 caminhos de avisos, 20 conteúdos distintos. As duas cópias adicionais de zlib repetem e32ff4e0. O ficheiro LLVM Support/LICENSE.TXT (54cbc326) identifica Apache-2.0 WITH LLVM-exception e remete para a [licença LLVM](https://llvm.org/LICENSE.txt). Preservar todos os caminhos. A pesquisa por diretório e nomes não deteta todas as ressalvas incorporadas nos fontes.
+
+### Separação por finalidade
+
+| Perímetro observado | Tratamento proposto e prova em falta |
+|---|---|
+| Oito ferramentas e nove DLL alcançáveis pelas importações declaradas | Manter no ambiente de construção. Não distribuir a cadeia com o produto. A via libLLVM-23 → libxml2-16 → libiconv-2 pertence a este grupo. |
+| libiconv e libcharset | O README distingue as bibliotecas LGPL do programa e documentação GPL. Conferi COPYING.LIB 2.1, secções 4 e 6. Para propor distribuição da DLL, reunir fonte correspondente da versão empacotada, alterações e instruções de construção. Avaliar ainda avisos, cópia da licença, substituição da biblioteca e termos da obra ligada. O inventário binário não contém esta prova. |
+| libc++, libunwind, libomp e libwinpthread | As quatro raízes candidatas não atingem libiconv no grafo observado. Apenas libc++.dll é comum aos dois grupos. Conservar licenças LLVM específicas e avisos de winpthreads incluindo secções BSD. Determinar quais entram realmente no produto pelo mapa de ligação, importações finais e cargas dinâmicas. |
+| CRT, builtins, headers e objetos estáticos | Rastrear membros incorporados por ficheiro, incluindo exceções LLVM, ressalvas MinGW e material de terceiros. Deixar DDK fora da proposta. Uma DLL ausente do grafo não exclui incorporação estática. |
+| Windows e UCRT | Usar apenas os fornecedores da imagem revista. Não copiar ficheiros de System32. A prova de resolução da #518 não concede direitos sobre a imagem. |
+
+Recomendação documental — adiar a redistribuição. Não há pacote final aprovado. Antes de alegar suficiência, cruzar a receita OpenMM com as ferramentas auxiliares, cabeçalhos e bibliotecas requeridos, verificar as fontes e avisos correspondentes e obter revisão aplicável. Nenhuma instalação, compilação ou execução de upstream, alteração de receita ou concessão de direitos.

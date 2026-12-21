@@ -1,5 +1,9 @@
 # Estado e continuidade
 
+## F01 após a [#518](https://github.com/croquete1/BioLab-Workbench/pull/518)
+
+Integrada em e6f832e com [autorização de merge](https://github.com/croquete1/BioLab-Workbench/pull/518#issuecomment-7929839920). [CI pós-merge](https://github.com/croquete1/BioLab-Workbench/actions/runs/50922310003) Windows/Linux 8/8, upstream-smoke dispensado. O AppContainer confirmou 22 referências, dez fornecedores e 447 pares. A [revisão dos 20 pacotes CLANG64](F01-LLVM.md) acrescenta 15 entradas de ligação e três avisos. Próximo passo documental — cruzar a receita OpenMM com os materiais inventariados e localizar as fontes correspondentes das dependências a distribuir. Redistribuição e execução de upstreams sem autorização. F01 aberta, 3/47 e 1/14.
+
 ## F01.2 após a [#517](https://github.com/croquete1/BioLab-Workbench/pull/517)
 
 Integrada em 039c32c com [autorização de merge](https://github.com/croquete1/BioLab-Workbench/pull/517#issuecomment-7929380630). [CI pós-merge](https://github.com/croquete1/BioLab-Workbench/actions/runs/50919145142) Windows/Linux 8/8, upstream-smoke dispensado. A [sonda sintética](F01-LLVM.md) passa a exigir a resolução das 22 referências e dos 447 pares nos dez fornecedores dentro do AppContainer. Confirmar as métricas no job Windows e rever a suficiência dos materiais e direitos da cadeia CLANG64 antes de qualquer proposta de execução. F01 aberta, 3/47 e 1/14. Sem execução de upstreams.
