@@ -38,6 +38,9 @@ class ToolchainTests(unittest.TestCase):
                     cache.replace(b"CMAKE_GENERATOR:", b"OTHER:"),
                     cache + b'"CMAKE_COMMAND":INTERNAL=/host/cmake\n',
                     cache + b"_Python_EXECUTABLE:INTERNAL=/host/python\n",
+                    cache + b"CMAKE_C_COMPILER_AR:FILEPATH=/host/ar\n",
+                    cache + b"CMAKE_CXX_COMPILER_RANLIB:FILEPATH=/host/ranlib\n",
+                    cache + b"CMAKE_PROJECT_Test_INCLUDE_BEFORE:STRING=/host/setup\n",
                     cache + b"CMAKE_TOOLCHAIN_FILE:FILEPATH=/host/toolchain.cmake\n",
                     cache + b"CMAKE_C_COMPILER_LAUNCHER:STRING=wrapper\n",
                     cache + b"\x00",
@@ -50,7 +53,7 @@ class ToolchainTests(unittest.TestCase):
             rd = tools.reference("rdkit", system)
             mm = tools.reference("openmm", system)
             self.assertNotEqual(rd["plan_sha256"], mm["plan_sha256"])
-            self.assertEqual(len(rd["members"]), 331 if system == "linux-x64" else 332)
+            self.assertEqual(len(rd["members"]), 664 if system == "linux-x64" else 660)
             self.assertIn("Python_NumPy_INCLUDE_DIR", rd["selection"])
             self.assertNotIn("Python_NumPy_INCLUDE_DIR", mm["selection"])
             self.assertEqual(rd["selection"]["Python_EXECUTABLE"],

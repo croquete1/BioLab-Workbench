@@ -18,12 +18,12 @@ A partir da raiz, executar `python -m scripts.f01_build_plan rdkit linux-x64 --p
 
 | Candidato | Sistema | SHA-256 do plano de preparação |
 |---|---|---|
-| rdkit | linux-x64 | 4c4b43bc99c9cd49c43011deedec304a22f7f7415f3231999bb8321ec64c5b1a |
-| rdkit | windows-x64 | 7dd1279ad7bbbdffb2c9be0bfeacb73e4a1db49486618357019a7b3393f91882 |
+| rdkit | linux-x64 | c47bd99ff2b176128fb5736bf7b88a752bf0e49ec6d20caf304905aee27440c2 |
+| rdkit | windows-x64 | 4630eaace5751f855811a1d3740ac79cea55d72e3d7bac1f355af45869393858 |
 | molstar | linux-x64 | 6cca2cb9ad8f00b0421538ceb184e947c26d26567c670e9ad987fbdbfb950e9e |
 | molstar | windows-x64 | 0dd0a95652de149170453330a4d29814d5d9ff148181b83802e9ba3b71e842be |
-| openmm | linux-x64 | 6cc8f211476599e4521e3fce0fa475c26bd74c334cfeb7efc61da22d4609f58f |
-| openmm | windows-x64 | db683c710cf07d82b597a8ff403cafca34a7dff04b94337ee2e537cbe05d71d7 |
+| openmm | linux-x64 | 007f0aac8997ece5a8b1f01b082db53043d3c9d2f9f5192d196ebe57aabfaedc |
+| openmm | windows-x64 | 9d01bdf2732dcaccbb3ed355e97b895d02bca39fffce552de140f0ab2b20f6f8 |
 
 ## Origem e materiais
 
@@ -41,7 +41,7 @@ Usar cada modo com os mesmos argumentos de candidato e sistema. Fornecer stdin b
 |---|---|
 | `--check-material git-tree` | Inventário Git completo, com NUL após cada entrada. |
 | `--check-material NOME` | Bytes originais de um ficheiro listado em source.files. |
-| `--required-materials` | Lista de entradas obrigatórias da versão atual, sem ler stdin. São 21 para RDKit, 16 para Mol* e 11 para OpenMM por sistema. |
+| `--required-materials` | Lista de entradas obrigatórias da versão atual, sem ler stdin. São 22 para RDKit, 16 para Mol* e 12 para OpenMM por sistema. |
 | `--check-input NOME` | Bytes originais específicos do candidato, até 512 MiB. Usar o nome exato de input_sha256. Para o índice JSON, usar o blob Git com LF, sem conversão Windows. |
 | `--check-tool NOME` | Arquivo original listado em tool_sha256 para o par candidato/sistema. Compara o digest em fluxo, sem verificar novamente a assinatura. |
 | `--npm-inventory` | package-lock.json original. Devolve caminhos, versões, URLs e integridade, sem downloads. |

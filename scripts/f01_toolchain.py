@@ -24,6 +24,7 @@ def reference(candidate: str, system: str) -> dict:
         expected.add("numpy")
     if roles != expected:
         raise ValueError
+    roles.add("llvm")
     members = {k: v for k, v in doc["members"].items() if v[0] in roles}
     return {"plan_sha256": fingerprint(plan(candidate, system)), "selection": selection,
             "members": members}
@@ -73,6 +74,12 @@ def check_cache(data: bytes, candidate: str, system: str) -> int:
                 or kind not in {"BOOL", "STRING", "PATH", "FILEPATH", "INTERNAL", "UNINITIALIZED", "STATIC"}):
             raise ValueError
         seen.add(key)
+        if key.startswith("CMAKE_PROJECT_") and key.endswith(("_INCLUDE", "_INCLUDE_BEFORE")):
+            raise ValueError
+        if key.startswith(("CMAKE_C_COMPILER_", "CMAKE_CXX_COMPILER_")):
+            suffix = key.rsplit("_", 1)[1]
+            if suffix in {"AR", "RANLIB"} and expected.get("CMAKE_" + suffix) != value:
+                raise ValueError
         if key in expected and value != expected[key]:
             raise ValueError
         if key in {"_Python_EXECUTABLE", "_Python_LIBRARY_RELEASE", "_Python_INCLUDE_DIR",
