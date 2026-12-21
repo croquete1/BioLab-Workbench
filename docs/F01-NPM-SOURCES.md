@@ -16,6 +16,8 @@ Dos 1496 ficheiros .js, .cjs e .mjs, 328 coincidem. Em 72 arquivos com JavaScrip
 
 ## Receitas que concentram as diferenças
 
+A [análise das ferramentas](F01-NPM-TOOLS.md) distingue a projeção das receitas do lock completo e documenta a limitação das assinaturas históricas.
+
 - [RxJS 7.8.2](https://github.com/ReactiveX/rxjs/blob/e5351d02e225e275ac0e497c7b66eaa5f0c88791/package.json) gera CommonJS, ESM, ESM5 e declarações. A [preparação](https://github.com/ReactiveX/rxjs/blob/e5351d02e225e275ac0e497c7b66eaa5f0c88791/tools/prepare-package.js) transforma ESM5 após compilação. O lock v2 fixa TypeScript 4.2.4 e tem SHA-256 8374266c90a1cd40f77440767c36f445e627c0d5b7c622ab4211ed77ac9ad0e8. Dos 1160 caminhos além da raiz, 310 não têm integrity iniciado por sha512-.
 - [fp-ts 2.16.11](https://github.com/gcanti/fp-ts/blob/09045f5819af260b5a6c4aeabdf2fbc8d9b9e335/package.json) usa duas configurações TypeScript, [prepara dist](https://github.com/gcanti/fp-ts/blob/09045f5819af260b5a6c4aeabdf2fbc8d9b9e335/scripts/build.ts) e formata declarações. O lock v2 fixa TypeScript 5.5.2 e tem SHA-256 8d71954fa82bd3f98f105867da9c6d592254d4198ce9c7f569e7a871df8ca459. Dos 530 caminhos além da raiz, 90 não têm integrity iniciado por sha512- e dois não têm resolved com o prefixo HTTPS do registo npm.
 

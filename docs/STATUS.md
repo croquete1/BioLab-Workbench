@@ -1,5 +1,9 @@
 # Estado e continuidade
 
+## F01 após a integração da #500
+
+[PR #500](https://github.com/croquete1/BioLab-Workbench/pull/500) integrada em afc06a4 com [aprovação do proprietário para preparação](https://github.com/croquete1/BioLab-Workbench/pull/500#issuecomment-7918194499). [CI pós-merge](https://github.com/croquete1/BioLab-Workbench/actions/runs/50840850962). A [projeção de ferramentas](F01-NPM-TOOLS.md) contém 75 pares distintos com SHA-1 no lock. SHA-512 suplementar conferido, mas as assinaturas usam uma chave expirada. Exigir prova independente de origem antes de promover entradas. F01 aberta, 3/47 e 1/14. Sem instalação ou execução dos pacotes.
+
 ## F01 após a integração da #499
 
 [PR #499](https://github.com/croquete1/BioLab-Workbench/pull/499) integrada em ecda392 com [aprovação do proprietário para preparação](https://github.com/croquete1/BioLab-Workbench/pull/499#issuecomment-7917545232). [CI pós-merge](https://github.com/croquete1/BioLab-Workbench/actions/runs/50836350159). A [comparação de fontes](F01-NPM-SOURCES.md) cobre 112 arquivos sem SLSA. Onze coincidem em todos os ficheiros. Rever receitas de RxJS e fp-ts e módulos usados antes de propor novos planos. F01 aberta, 3/47 e 1/14. Sem instalação ou execução dos pacotes.
