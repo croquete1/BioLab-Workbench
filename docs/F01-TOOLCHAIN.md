@@ -48,3 +48,7 @@ python -m unittest tests.test_f01_toolchain
 O modo reference devolve plan_sha256, selection e members em reference. Cada membro contém a ferramenta, o tamanho e o SHA-256. O modo compare recebe stdin binário. Prefixar cada bloco pelo tamanho real em oito bytes sem sinal big-endian. Primeiro enviar um bloco JSON UTF-8 contendo apenas plan_sha256 e selection. Em seguida, por ordem ASCII dos caminhos em members, enviar um bloco de caminho e outro de conteúdo original. Não acrescentar separadores nem sufixos.
 
 Um produtor independente terá de observar os caminhos efetivos e comprovar a proveniência dos bytes e a ausência de redirecionamentos antes de os apresentar. Copiar o cabeçalho de referência apenas testa o protocolo. A comparação não verifica o filesystem, bibliotecas carregadas, SDK, sysroot, carregamento efetivo de LLVM, configuração de Boost ou isolamento. Não autoriza execução. Manter os planos bloqueados até existir prova ambiental e revisão qualificada.
+
+## Origens externas de plataforma
+
+Após a #506, a cache rejeita também valores não vazios para caminhos de pesquisa explícitos de programas, bibliotecas, cabeçalhos e prefixos, raízes de pesquisa, sysroot geral, de compilação ou ligação, versões e diretórios Windows identificados no verificador, toolchains externos e lançadores de ligação C/C++. Esta comparação parcial não observa variáveis de ambiente nem argumentos efetivos. A [amostra Windows](F01-LLVM.md) não habilita esses caminhos.

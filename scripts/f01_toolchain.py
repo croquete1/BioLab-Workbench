@@ -34,17 +34,20 @@ def compare(stream: BinaryIO, ref: dict) -> int:
     header = json.loads(metadata_frame(stream).decode("utf-8"), object_pairs_hook=unique_fields)
     if header != {"plan_sha256": ref["plan_sha256"], "selection": ref["selection"]}:
         raise ValueError
+    return compare_members(stream, {k: (size, digest) for k, (_, size, digest) in ref["members"].items()})
+
+
+def compare_members(stream: BinaryIO, members: dict[str, tuple[int, str]]) -> int:
     total = 0
-    for path, (_, size, expected) in sorted(ref["members"].items()):
-        encoded = path.encode("ascii")
-        if frame_length(stream, 1024) != len(encoded) or stream.read(len(encoded)) != encoded:
+    for name, (size, digest) in sorted(members.items()):
+        label = name.encode("utf-8")
+        if frame_length(stream, len(label)) != len(label) or stream.read(len(label)) != label:
             raise ValueError
         if frame_length(stream, size) != size:
             raise ValueError
-        digest, length = digest_stream(stream, size, framed=True)
-        if digest != expected:
+        if digest_stream(stream, size, framed=True) != (digest, size):
             raise ValueError
-        total += length
+        total += size
     if stream.read(1):
         raise ValueError
     return total
@@ -87,6 +90,13 @@ def check_cache(data: bytes, candidate: str, system: str) -> int:
             public = key[1:].removesuffix("_RELEASE")
             if expected.get(public) != value:
                 raise ValueError
+        if value and (key.startswith(("CMAKE_SYSROOT_", "CMAKE_FIND_ROOT_PATH_"))
+                      or key in {"CMAKE_SYSROOT", "CMAKE_FIND_ROOT_PATH", "CMAKE_PREFIX_PATH",
+                                 "CMAKE_PROGRAM_PATH", "CMAKE_INCLUDE_PATH", "CMAKE_LIBRARY_PATH",
+                                 "CMAKE_VS_WINDOWS_TARGET_PLATFORM_VERSION", "CMAKE_WINDOWS_KITS_10_DIR",
+                                 "CMAKE_C_COMPILER_EXTERNAL_TOOLCHAIN", "CMAKE_CXX_COMPILER_EXTERNAL_TOOLCHAIN",
+                                 "CMAKE_C_LINKER_LAUNCHER", "CMAKE_CXX_LINKER_LAUNCHER"}):
+            raise ValueError
         if key in {"CMAKE_TOOLCHAIN_FILE", "CMAKE_PROJECT_INCLUDE", "CMAKE_PROJECT_INCLUDE_BEFORE",
                    "CMAKE_PROJECT_TOP_LEVEL_INCLUDES", "CMAKE_C_COMPILER_LAUNCHER",
                    "CMAKE_CXX_COMPILER_LAUNCHER"} and value:

@@ -1,0 +1,47 @@
+import io
+import json
+from pathlib import Path
+import unittest
+
+from scripts import f01_sysroot as linux
+
+
+class SysrootTests(unittest.TestCase):
+    def setUp(self):
+        path = Path(__file__).resolve().parents[1] / "docs" / "f01-sysroot.json"
+        self.data = path.read_bytes().replace(b"\r\n", b"\n")
+        self.rows = json.loads(self.data)["packages"]
+
+    def test_inventory(self):
+        members = linux.reference(io.BytesIO(self.data.replace(b"\n", b"\r\n")))
+        self.assertEqual(len(members), 30)
+        self.assertEqual(sum(v[0] for k, v in members.items() if k.startswith("pool/")), 24622378)
+        with self.assertRaises(ValueError):
+            linux.reference(io.BytesIO(self.data + b" "))
+        with self.assertRaises(ValueError):
+            linux.compare_members(io.BytesIO(b""), members)
+
+    def test_missing_dependency(self):
+        del self.rows["linux-libc-dev"]
+        with self.assertRaises(ValueError):
+            linux.check_packages(self.rows)
+
+    def test_unrelated_package(self):
+        self.rows["other"] = self.rows["libc6"]
+        with self.assertRaises(ValueError):
+            linux.check_packages(self.rows)
+
+    def test_exact_version(self):
+        self.rows["libc6"]["version"] = "0"
+        with self.assertRaises(ValueError):
+            linux.check_packages(self.rows)
+
+    def test_notice_redirect(self):
+        self.rows["libasan8"]["copyright"] = {"alias:./usr/share/doc/libasan8": "../other"}
+        with self.assertRaises(ValueError):
+            linux.check_packages(self.rows)
+
+    def test_architecture(self):
+        self.rows["libc6"]["arch"] = "arm64"
+        with self.assertRaises(ValueError):
+            linux.check_packages(self.rows)
