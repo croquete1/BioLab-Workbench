@@ -47,6 +47,11 @@ Usar cada modo com os mesmos argumentos de candidato e sistema. Fornecer stdin b
 | `--measure` | Um artefacto final até 512 MiB. Regista tamanho, SHA-256 e plano escolhido. |
 | `--compare` | Array JSON de duas medições. Rejeita chaves repetidas, tipos errados, planos e bytes divergentes. |
 | `--check-statements` | Objeto JSON com measurements e statements, dois elementos em cada array. Verifica campos e coerência, sem validar assinaturas. |
+| `--check-observed` | Três blocos binários em stdin. Primeiro o array JSON dos dois statements, depois os dois artefactos na mesma ordem. Mede os bytes diretamente e aplica o mesmo perfil de verificação. |
+
+Para `--check-observed`, prefixar cada bloco pelo seu tamanho real em 8 bytes sem sinal, big-endian. Limites de 2 MiB para o JSON e 512 MiB por artefacto. Não incluir medições pré-calculadas nem bytes adicionais. Exemplo de invocação com stdin binário preparado pelo produtor responsável pelos dois artefactos — `python -m scripts.f01_build_plan rdkit linux-x64 --check-observed`. O formato é comum aos seis planos. O teste test_observed_all_plans exemplifica a construção dos blocos.
+
+A comparação deteta substituições mesmo com o mesmo tamanho se o digest divergir do sujeito declarado. Repetir os mesmos bytes com declarações fabricadas pode produzir coerência local. Exigir verificação externa das assinaturas, origem e independência das execuções. O modo não descomprime o conteúdo, não atesta direitos e mantém execução bloqueada.
 
 O patch Mol* gera SHA-256 `6d358f2ad92077fdec50f2e5781d732579472c6a993b8cc406baabd53133db40` em UTF-8/LF. Fixa o timestamp em milissegundos a partir do commit, pede metafile nos dois contextos esbuild e usa criação exclusiva para os inventários. Conferir o pós-patch `8aa1f77b9f9309c0cc67aa0114de06f5e8ffc45cc9b0959cdf188dee99d234cd` antes de montar a fonte só de leitura. Só foi validada a transformação estática. Uma referência a ficheiro excluído, um output extra ou metadados em falta devem bloquear o empacotamento.
 

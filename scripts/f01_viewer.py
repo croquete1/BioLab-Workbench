@@ -12,7 +12,7 @@ import sys
 from typing import BinaryIO
 
 from scripts.cli_exit import exit_cli, report_error, write_inventory_json, write_output
-from scripts.f01_build_plan import MAX_INPUT, read_small, unique_fields
+from scripts.f01_build_plan import MAX_INPUT, digest_stream, frame_length, metadata_frame, read_small, unique_fields
 from scripts.f01_materials import npm_set, viewer_lock
 from scripts.f01_pins import NOTICES_SHA256, VIEWER_DERIVED, VIEWER_ORIGINALS
 
@@ -119,18 +119,6 @@ def check_reachability(inputs: dict) -> None:
         raise ValueError
 
 
-def observe_output(stream: BinaryIO, length: int) -> dict[str, str | int]:
-    remaining = length
-    digest = hashlib.sha256()
-    while remaining:
-        chunk = stream.read(min(remaining, 65536))
-        if not chunk:
-            raise ValueError
-        digest.update(chunk)
-        remaining -= len(chunk)
-    return {"bytes": length, "sha256": digest.hexdigest()}
-
-
 def contributions(data: bytes, stream: BinaryIO | None = None) -> dict[str, object]:
     if len(data) > MAX_INPUT:
         raise ValueError
@@ -190,9 +178,10 @@ def contributions(data: bytes, stream: BinaryIO | None = None) -> dict[str, obje
         for name in (JS, CSS):
             # Independent framing prevents a short JS file consuming CSS bytes.
             length = outputs[name]["bytes"]
-            if stream.read(8) != length.to_bytes(8, "big"):
+            if frame_length(stream, MAX_BYTES) != length:
                 raise ValueError
-            observed[name] = observe_output(stream, length)
+            digest, size = digest_stream(stream, length, framed=True)
+            observed[name] = {"bytes": size, "sha256": digest}
         if stream.read(1):
             raise ValueError
         result["outputs"] = observed
@@ -211,16 +200,7 @@ def main() -> int:
     stream = getattr(sys.stdin, "buffer", None)
     if stream is None:
         raise ValueError
-    if args.outputs:
-        header = stream.read(8)
-        length = int.from_bytes(header, "big")
-        if len(header) != 8 or not 0 < length <= MAX_INPUT:
-            raise ValueError
-        data = stream.read(length)
-        if len(data) != length:
-            raise ValueError
-    else:
-        data = read_small(stream)
+    data = metadata_frame(stream) if args.outputs else read_small(stream)
     if args.patch:
         return write_output(profile_patch(args.patch, data))
     if args.notice is not None:
