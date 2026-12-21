@@ -1,5 +1,7 @@
 # F01.1 — referências históricas dos arquivos npm
 
+A [comparação ESM](F01-ESM.md) identifica os módulos adicionais a considerar nas duas variantes de RxJS e os limites das referências publicadas.
+
 [Reserva](https://github.com/croquete1/BioLab-Workbench/issues/7#issuecomment-7918592083) na base 6d8d0518b36f80f969bd890e139bc21a2d367827. Revisão técnica por agente — não independente. Windows, 2026-12-21. Sem instalação ou execução dos pacotes.
 
 ## Evidência e alcance

@@ -1,5 +1,9 @@
 # Estado e continuidade
 
+## F01 após a integração da #502
+
+[PR #502](https://github.com/croquete1/BioLab-Workbench/pull/502) integrada em ccf59b3 com [aprovação do proprietário para preparação](https://github.com/croquete1/BioLab-Workbench/pull/502#issuecomment-7918999137). [CI pós-merge](https://github.com/croquete1/BioLab-Workbench/actions/runs/50845904878). A [comparação ESM](F01-ESM.md) fixa 237 fontes e 240 módulos por variante. Antes de promover uma variante, rever ferramentas, direitos e isolamento e demonstrar a resolução efetiva e a reprodução das saídas. F01 aberta, 3/47 e 1/14. Sem instalação ou execução dos pacotes.
+
 ## F01 após a integração da #501
 
 [PR #501](https://github.com/croquete1/BioLab-Workbench/pull/501) integrada em 6d8d051 com [aprovação do proprietário para preparação](https://github.com/croquete1/BioLab-Workbench/pull/501#issuecomment-7918579574). [CI pós-merge](https://github.com/croquete1/BioLab-Workbench/actions/runs/50843288118) com oito verificações obrigatórias aprovadas. A [comparação histórica](F01-NPM-HISTORY.md) encontrou os SHA-512 de 61 dos 75 pares da projeção. Avaliar a suficiência das raízes ESM sem promover a alternativa nem aceitar a chave expirada. F01 aberta, 3/47 e 1/14. Sem instalação ou execução dos pacotes.
