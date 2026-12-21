@@ -1,42 +1,27 @@
 """Offline observations for pinned native toolchain members, never execution."""
 
 import argparse
-import hashlib
 import json
-from pathlib import Path
 import sys
 from typing import BinaryIO
 
 from scripts.cli_exit import exit_cli, report_error, write_inventory_json
 from scripts.f01_build_plan import (
-    SYSTEMS, TOOLS, digest_stream, fingerprint, frame_length, metadata_frame,
-    plan, read_small, tools_for, unique_fields,
+    SYSTEMS, digest_stream, fingerprint, frame_length, metadata_frame,
+    native_reference, plan, read_small, recipe, tools_for, unique_fields,
 )
 
-INDEX = Path(__file__).resolve().parents[1] / "docs" / "f01-toolchain.json"
-SHA256 = "c03e28179c876a090350440ec4922d0455a7b47dedc5b3995af2dcf7110dd609"
 CANDIDATES = ("rdkit", "openmm")
 
 
 def reference(candidate: str, system: str) -> dict:
-    if candidate not in CANDIDATES or system not in SYSTEMS:
-        raise ValueError
-    with INDEX.open("rb") as stream:
-        raw = read_small(stream).replace(b"\r\n", b"\n")
-    if hashlib.sha256(raw).hexdigest() != SHA256:
-        raise ValueError
-    doc = json.loads(raw, object_pairs_hook=unique_fields)[system]
-    if any(TOOLS[system].get(name) != digest for name, digest in doc["archives"].items()):
-        raise ValueError
+    doc = native_reference(candidate, system)
     active = tools_for(candidate, system)
     roles = {name.split("-")[0] for name in doc["archives"] if name in active}
     expected = {"cmake", "ninja", "cpython"}
     selection = doc["selection"]
     if candidate == "rdkit":
         expected.add("numpy")
-        selection["Python_EXECUTABLE"] = selection.pop("PYTHON_EXECUTABLE")
-    else:
-        selection = {k: v for k, v in selection.items() if not k.startswith("Python_")}
     if roles != expected:
         raise ValueError
     members = {k: v for k, v in doc["members"].items() if v[0] in roles}
@@ -64,11 +49,51 @@ def compare(stream: BinaryIO, ref: dict) -> int:
     return total
 
 
+def check_cache(data: bytes, candidate: str, system: str) -> int:
+    """Compare declared cache values only. CMake can also use non-cache variables."""
+    spec = recipe(candidate, system)
+    command = spec["configure"]
+    if not isinstance(command, list):
+        raise ValueError
+    expected = dict(arg[2:].split("=", 1) for arg in command if arg.startswith("-D"))
+    expected.update(CMAKE_COMMAND=command[0], CMAKE_CTEST_COMMAND=spec["expected_ctest"],
+                    CMAKE_GENERATOR="Ninja")
+    seen = set()
+    text = data.decode("utf-8").replace("\r\n", "\n")
+    if "\x00" in text or "\r" in text:
+        raise ValueError
+    for line in text.split("\n"):
+        if not line or line.startswith(("#", "//")):
+            continue
+        field, sep, value = line.partition("=")
+        key, colon, kind = field.rpartition(":")
+        if key.startswith('"') and key.endswith('"'):
+            key = key[1:-1]
+        if (not sep or not colon or not key or key.strip() != key or key in seen
+                or kind not in {"BOOL", "STRING", "PATH", "FILEPATH", "INTERNAL", "UNINITIALIZED", "STATIC"}):
+            raise ValueError
+        seen.add(key)
+        if key in expected and value != expected[key]:
+            raise ValueError
+        if key in {"_Python_EXECUTABLE", "_Python_LIBRARY_RELEASE", "_Python_INCLUDE_DIR",
+                   "_Python_NumPy_INCLUDE_DIR"}:
+            public = key[1:].removesuffix("_RELEASE")
+            if expected.get(public) != value:
+                raise ValueError
+        if key in {"CMAKE_TOOLCHAIN_FILE", "CMAKE_PROJECT_INCLUDE", "CMAKE_PROJECT_INCLUDE_BEFORE",
+                   "CMAKE_PROJECT_TOP_LEVEL_INCLUDES", "CMAKE_C_COMPILER_LAUNCHER",
+                   "CMAKE_CXX_COMPILER_LAUNCHER"} and value:
+            raise ValueError
+    if not expected.keys() <= seen:
+        raise ValueError
+    return len(expected)
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
     parser.add_argument("candidate", choices=CANDIDATES)
     parser.add_argument("system", choices=SYSTEMS)
-    parser.add_argument("mode", choices=("reference", "compare"))
+    parser.add_argument("mode", choices=("reference", "compare", "cache"))
     args = parser.parse_args()
     ref = reference(args.candidate, args.system)
     result: dict[str, object] = {
@@ -81,8 +106,11 @@ def main() -> int:
         stream = getattr(sys.stdin, "buffer", None)
         if stream is None:
             raise ValueError
-        result.update(compared_bytes=compare(stream, ref), members=len(ref["members"]),
-                      plan_sha256=ref["plan_sha256"])
+        result["plan_sha256"] = ref["plan_sha256"]
+        if args.mode == "cache":
+            result["cache_fields"] = check_cache(read_small(stream), args.candidate, args.system)
+        else:
+            result.update(compared_bytes=compare(stream, ref), members=len(ref["members"]))
     return write_inventory_json(result)
 
 

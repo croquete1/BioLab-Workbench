@@ -12,16 +12,18 @@ A verificação de campos rejeita materiais adicionais mesmo quando os dois prod
 
 ## Planos para revisão
 
+Após a #504, rever os quatro planos nativos com o novo material obrigatório f01-toolchain.json em UTF-8/LF. Regenerar todas as medições, deltas e declarações afetadas. Não reutilizar autorizações ou resultados dos identificadores anteriores. Os dois planos Mol* não mudaram. Consultar a [seleção de caminhos e a verificação de cache](F01-TOOLCHAIN.md).
+
 A partir da raiz, executar `python -m scripts.f01_build_plan rdkit linux-x64 --plan`. Substituir o candidato por molstar ou openmm e o sistema por windows-x64 conforme a linha. Cada SHA-256 cobre o JSON do plano ordenado por chave, ASCII, sem espaços separadores nem LF final. Alterar um pin ou limite requer nova revisão.
 
 | Candidato | Sistema | SHA-256 do plano de preparação |
 |---|---|---|
-| rdkit | linux-x64 | b355217d7e65d89c2fbacce58cde476e649233b9739d2b51e8e90b7e5e79c833 |
-| rdkit | windows-x64 | 37371d4567c39820d971db93d0ac0cb7dc9ee6ef4d7e5eb2a5a9336565753756 |
+| rdkit | linux-x64 | 4c4b43bc99c9cd49c43011deedec304a22f7f7415f3231999bb8321ec64c5b1a |
+| rdkit | windows-x64 | 7dd1279ad7bbbdffb2c9be0bfeacb73e4a1db49486618357019a7b3393f91882 |
 | molstar | linux-x64 | 6cca2cb9ad8f00b0421538ceb184e947c26d26567c670e9ad987fbdbfb950e9e |
 | molstar | windows-x64 | 0dd0a95652de149170453330a4d29814d5d9ff148181b83802e9ba3b71e842be |
-| openmm | linux-x64 | 809ebc0e2d2f0dc135bc3019cdc2b724c2ec60151add33e4ae3bd4aa1d30e5f2 |
-| openmm | windows-x64 | 1b7fb233d102cd35c2bd4987cbe3d240fbf5045ac611e20c6e0129399cd23ac0 |
+| openmm | linux-x64 | 6cc8f211476599e4521e3fce0fa475c26bd74c334cfeb7efc61da22d4609f58f |
+| openmm | windows-x64 | db683c710cf07d82b597a8ff403cafca34a7dff04b94337ee2e537cbe05d71d7 |
 
 ## Origem e materiais
 
@@ -39,7 +41,7 @@ Usar cada modo com os mesmos argumentos de candidato e sistema. Fornecer stdin b
 |---|---|
 | `--check-material git-tree` | Inventário Git completo, com NUL após cada entrada. |
 | `--check-material NOME` | Bytes originais de um ficheiro listado em source.files. |
-| `--required-materials` | Lista de entradas obrigatórias da versão atual, sem ler stdin. São 20 para RDKit, 16 para Mol* e 10 para OpenMM por sistema. |
+| `--required-materials` | Lista de entradas obrigatórias da versão atual, sem ler stdin. São 21 para RDKit, 16 para Mol* e 11 para OpenMM por sistema. |
 | `--check-input NOME` | Bytes originais específicos do candidato, até 512 MiB. Usar o nome exato de input_sha256. Para o índice JSON, usar o blob Git com LF, sem conversão Windows. |
 | `--check-tool NOME` | Arquivo original listado em tool_sha256 para o par candidato/sistema. Compara o digest em fluxo, sem verificar novamente a assinatura. |
 | `--npm-inventory` | package-lock.json original. Devolve caminhos, versões, URLs e integridade, sem downloads. |
@@ -57,7 +59,7 @@ O patch Mol* gera SHA-256 `6d358f2ad92077fdec50f2e5781d732579472c6a993b8cc406baa
 
 ## Dependências adicionais de RDKit
 
-Para RDKit e OpenMM, consultar a [seleção de membros das ferramentas nativas](F01-TOOLCHAIN.md) antes de avaliar o resultado da resolução CMake. Os identificadores dos planos permanecem inalterados.
+Para RDKit e OpenMM, consultar a [seleção de membros das ferramentas nativas](F01-TOOLCHAIN.md) antes de avaliar o resultado da resolução CMake. Os quatro identificadores nativos foram atualizados para incluir a seleção.
 
 A leitura estática de 248 ficheiros CMakeLists.txt ou .cmake de RDKit e 67 de OpenMM procurou referências a aquisições externas. Não cobre todos os scripts nem a configuração efetiva. O plano desliga explicitamente os downloads opcionais de [fontes Comic Neue](https://github.com/rdkit/rdkit/blob/2b54009e0b381fa12447402412dd0701d16f8138/Code/GraphMol/MolDraw2D/CMakeLists.txt) e [PubChem Shape](https://github.com/rdkit/rdkit/blob/2b54009e0b381fa12447402412dd0701d16f8138/External/pubchem_shape/CMakeLists.txt) e mantém os testes C++ ativos. A proposta restringe o perfil ao teste mínimo. A compatibilidade com desenho, renderização e extensões opcionais não foi provada.
 

@@ -7,12 +7,13 @@ from dataclasses import asdict, dataclass
 import difflib
 import hashlib
 import json
+from pathlib import Path
 import re
 import sys
 from typing import BinaryIO
 
 from scripts.f01_pins import (
-    INDEX_SHA256, NOTICES_SHA256, RDKIT_ARCHIVES, VIEWER_DERIVED,
+    INDEX_SHA256, NOTICES_SHA256, RDKIT_ARCHIVES, TOOLCHAIN_SHA256, VIEWER_DERIVED,
     VIEWER_DIGESTS, VIEWER_ORIGINALS, VIEWER_SET_SHA256, staging_pins,
 )
 from scripts.cli_exit import exit_cli, report_error, write_inventory_json, write_output
@@ -128,11 +129,31 @@ def inputs_for(candidate: str) -> dict[str, str]:
             "f01-viewer-notices.json": NOTICES_SHA256,
             **{"viewer-inputs/" + path: digest for path, digest in VIEWER_DERIVED.items()},
         }
+    native = {"f01-toolchain.json": TOOLCHAIN_SHA256}
     if candidate == "openmm":
-        return {"f01-openmm-exclusions.json": INDEX_SHA256}
+        return {**native, "f01-openmm-exclusions.json": INDEX_SHA256}
     if candidate == "rdkit":
-        return dict(RDKIT_ARCHIVES)
+        return {**native, **RDKIT_ARCHIVES}
     raise ValueError
+
+
+def native_reference(candidate: str, system: str) -> dict:
+    if candidate not in ("rdkit", "openmm") or system not in SYSTEMS:
+        raise ValueError
+    path = Path(__file__).resolve().parents[1] / "docs" / "f01-toolchain.json"
+    with path.open("rb") as stream:
+        raw = read_small(stream).replace(b"\r\n", b"\n")
+    if hashlib.sha256(raw).hexdigest() != TOOLCHAIN_SHA256:
+        raise ValueError
+    doc = json.loads(raw, object_pairs_hook=unique_fields)[system]
+    if any(TOOLS[system].get(name) != digest for name, digest in doc["archives"].items()):
+        raise ValueError
+    selection = doc["selection"]
+    if candidate == "rdkit":
+        selection["Python_EXECUTABLE"] = selection.pop("PYTHON_EXECUTABLE")
+    else:
+        doc["selection"] = {k: v for k, v in selection.items() if not k.startswith("Python_")}
+    return doc
 
 
 def recipe(candidate: str, system: str) -> dict[str, object]:
@@ -146,9 +167,18 @@ def recipe(candidate: str, system: str) -> dict[str, object]:
             "exclude": ["images", "favicon.ico", "source maps", "servers", "CLI",
                         "mp4-export", "h264-mp4-encoder", "backgrounds", "HTML"],
         }
+    root = "C:/f01/tools/" if system == "windows-x64" else "/f01/tools/"
+    paths = {k: root + v for k, v in native_reference(candidate, system)["selection"].items()}
+    cmake = paths.pop("CMAKE_COMMAND")
+    ctest = paths.pop("CMAKE_CTEST_COMMAND")
+    llvm = root + "llvm/bin/"
     flags = {
-        "CMAKE_C_COMPILER": "clang-cl" if system == "windows-x64" else "clang",
-        "CMAKE_CXX_COMPILER": "clang-cl" if system == "windows-x64" else "clang++",
+        **paths,
+        "CMAKE_C_COMPILER": llvm + ("clang-cl.exe" if system == "windows-x64" else "clang"),
+        "CMAKE_CXX_COMPILER": llvm + ("clang-cl.exe" if system == "windows-x64" else "clang++"),
+        "CMAKE_FIND_USE_CMAKE_ENVIRONMENT_PATH": "OFF",
+        "CMAKE_FIND_USE_SYSTEM_ENVIRONMENT_PATH": "OFF",
+        "CMAKE_FIND_USE_CMAKE_SYSTEM_PATH": "OFF",
         "CMAKE_BUILD_TYPE": "Release",
         "CMAKE_FIND_USE_PACKAGE_REGISTRY": "OFF",
         "CMAKE_FIND_USE_SYSTEM_PACKAGE_REGISTRY": "OFF",
@@ -156,6 +186,7 @@ def recipe(candidate: str, system: str) -> dict[str, object]:
     }
     if candidate == "rdkit":
         flags.update(
+            CMAKE_DISABLE_FIND_PACKAGE_Eigen3="TRUE", CMAKE_DISABLE_FIND_PACKAGE_TBB="TRUE",
             RDK_BUILD_PYTHON_WRAPPERS="ON", RDK_BUILD_BOOST_PYTHON_WRAPPERS="ON",
             RDK_BUILD_NANOBIND_WRAPPERS="OFF", RDK_BUILD_DESCRIPTORS3D="OFF",
             RDK_BUILD_CHEMDRAW_SUPPORT="OFF", RDK_BUILD_COORDGEN_SUPPORT="OFF",
@@ -179,6 +210,9 @@ def recipe(candidate: str, system: str) -> dict[str, object]:
         }
     elif candidate == "openmm":
         flags.update(
+            CMAKE_DISABLE_FIND_PACKAGE_CUDAToolkit="TRUE",
+            CMAKE_DISABLE_FIND_PACKAGE_OpenCL="TRUE", CMAKE_DISABLE_FIND_PACKAGE_HIP="TRUE",
+            OPENMM_BUILD_COMMON="OFF",
             OPENMM_BUILD_SHARED_LIB="ON", OPENMM_BUILD_STATIC_LIB="OFF",
             OPENMM_BUILD_CPU_LIB="ON", OPENMM_BUILD_REFERENCE_TESTS="ON",
             OPENMM_BUILD_PYTHON_WRAPPERS="OFF", OPENMM_BUILD_EXAMPLES="OFF",
@@ -192,9 +226,10 @@ def recipe(candidate: str, system: str) -> dict[str, object]:
         raise ValueError
     return {
         **extra,
-        "configure": ["cmake", "-S", "src", "-B", "out", "-G", "Ninja",
+        "expected_ctest": ctest,
+        "configure": [cmake, "-S", "src", "-B", "out", "-G", "Ninja",
                       *(f"-D{k}={v}" for k, v in sorted(flags.items()))],
-        "build": ["cmake", "--build", "out", "--parallel", "1"],
+        "build": [cmake, "--build", "out", "--parallel", "1"],
     }
 
 
@@ -450,14 +485,14 @@ def main() -> int:
     mode.add_argument("--check-observed", action="store_true")
     mode.add_argument("--check-statements", action="store_true")
     args = parser.parse_args()
-    document = plan(args.candidate, args.system)
-    key = fingerprint(document)
-    if args.required_materials:
-        return write_inventory_json({"plan_sha256": key, "execution_authorized": False,
-                                     "materials": required_materials(args.candidate, args.system)})
-    if args.plan:
-        return write_inventory_json({"plan": document, "plan_sha256": key})
     try:
+        document = plan(args.candidate, args.system)
+        key = fingerprint(document)
+        if args.required_materials:
+            return write_inventory_json({"plan_sha256": key, "execution_authorized": False,
+                                         "materials": required_materials(args.candidate, args.system)})
+        if args.plan:
+            return write_inventory_json({"plan": document, "plan_sha256": key})
         stream = getattr(sys.stdin, "buffer", None)
         if stream is None:
             raise ValueError

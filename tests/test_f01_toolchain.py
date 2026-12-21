@@ -4,6 +4,7 @@ import json
 import unittest
 from unittest.mock import patch
 
+from scripts import f01_build_plan as build
 from scripts import f01_toolchain as tools
 
 
@@ -12,6 +13,38 @@ def frame(data):
 
 
 class ToolchainTests(unittest.TestCase):
+    def test_native_cache_and_discovery(self):
+        for system in tools.SYSTEMS:
+            root = "C:/f01/tools/" if system == "windows-x64" else "/f01/tools/"
+            for candidate in tools.CANDIDATES:
+                spec = build.recipe(candidate, system)
+                command = spec["configure"]
+                self.assertEqual(command[0], spec["build"][0])
+                fields = dict(arg[2:].split("=", 1) for arg in command if arg.startswith("-D"))
+                fields.update(CMAKE_COMMAND=command[0], CMAKE_CTEST_COMMAND=spec["expected_ctest"],
+                              CMAKE_GENERATOR="Ninja")
+                for key, path in tools.reference(candidate, system)["selection"].items():
+                    self.assertEqual(fields[key], root + path)
+                for key in ("CMAKE_C_COMPILER", "CMAKE_CXX_COMPILER"):
+                    self.assertTrue(fields[key].startswith(root + "llvm/bin/"))
+                disabled = ("TBB", "Eigen3") if candidate == "rdkit" else ("CUDAToolkit", "HIP", "OpenCL")
+                for name in disabled:
+                    self.assertEqual(fields["CMAKE_DISABLE_FIND_PACKAGE_" + name], "TRUE")
+                cache = "".join(f"{key}:STRING={value}\r\n" for key, value in fields.items()).encode()
+                self.assertEqual(tools.check_cache(cache, candidate, system), len(fields))
+                for invalid in (
+                    cache.replace(root.encode(), b"/host/", 1),
+                    cache.replace(b"=TRUE", b"=FALSE", 1),
+                    cache.replace(b"CMAKE_GENERATOR:", b"OTHER:"),
+                    cache + b'"CMAKE_COMMAND":INTERNAL=/host/cmake\n',
+                    cache + b"_Python_EXECUTABLE:INTERNAL=/host/python\n",
+                    cache + b"CMAKE_TOOLCHAIN_FILE:FILEPATH=/host/toolchain.cmake\n",
+                    cache + b"CMAKE_C_COMPILER_LAUNCHER:STRING=wrapper\n",
+                    cache + b"\x00",
+                ):
+                    with self.assertRaises(ValueError):
+                        tools.check_cache(invalid, candidate, system)
+
     def test_platform_and_candidate(self):
         for system in tools.SYSTEMS:
             rd = tools.reference("rdkit", system)
@@ -49,9 +82,9 @@ class ToolchainTests(unittest.TestCase):
                 tools.compare(io.BytesIO(frame(json.dumps(invalid).encode()) + payload), ref)
 
     def test_pin_drift(self):
-        with patch.object(tools, "SHA256", "0" * 64), self.assertRaises(ValueError):
+        with patch.object(build, "TOOLCHAIN_SHA256", "0" * 64), self.assertRaises(ValueError):
             tools.reference("rdkit", "windows-x64")
-        with patch.dict(tools.TOOLS, {"linux-x64": {}}), self.assertRaises(ValueError):
+        with patch.dict(build.TOOLS, {"linux-x64": {}}), self.assertRaises(ValueError):
             tools.reference("openmm", "linux-x64")
         with self.assertRaises(ValueError):
             tools.reference("molstar", "linux-x64")
