@@ -1,5 +1,19 @@
 # F01.1 — seleção das ferramentas nativas
 
+## Revisão das receitas após a #504
+
+[Reserva](https://github.com/croquete1/BioLab-Workbench/issues/7#issuecomment-7919902031) na base 6bfa387712c919d9825842f636ebbaec52296aa3. Revisão técnica por agente — não independente. Os comandos anteriores usavam nomes genéricos e não vinculavam o índice de membros aos planos. O [CMake de OpenMM](https://github.com/openmm/openmm/blob/b399af4725573963b46d6c1083fdcf7a37615857/CMakeLists.txt#L323-L364) procura CUDAToolkit, OpenCL e HIP antes de avaliar as plataformas. O [CMake de RDKit](https://github.com/rdkit/rdkit/blob/2b54009e0b381fa12447402412dd0701d16f8138/CMakeLists.txt) procura Eigen3 e TBB mesmo no perfil proposto.
+
+As receitas usam [CMAKE_DISABLE_FIND_PACKAGE](https://cmake.org/cmake/help/latest/variable/CMAKE_DISABLE_FIND_PACKAGE_PackageName.html) para essas cinco pesquisas opcionais desde a primeira configuração. Exigir uma árvore de build nova. Desligar também as categorias de pesquisa por ambiente CMake, [ambiente do sistema](https://cmake.org/cmake/help/latest/variable/CMAKE_FIND_USE_SYSTEM_ENVIRONMENT_PATH.html) e caminhos de sistema CMake. Estes parâmetros não isolam o processo. Por exemplo, o projeto OpenMM acrescenta ROCM_PATH e /opt/rocm à lista de prefixos. Manter ambiente limpo e acesso restrito e comprovar cada resolução.
+
+Raízes propostas de montagem exclusivamente no ambiente descartável — /f01/tools/ e C:/f01/tools/. Nenhum diretório é criado pelo verificador. As receitas usam os caminhos do índice sob essa raiz e nomes de montagem propostos em llvm/bin para clang, clang++ e clang-cl.exe. Ainda falta validar os membros LLVM, incluindo eventuais aliases, e fixar o SDK, sysroot e caminhos adicionais necessários a Boost, Catch2 e compressão. Uma falha de descoberta obriga a rever os materiais, sem permitir pesquisa implícita. O caminho de CTest é uma expectativa a conferir.
+
+### Comparação da cache declarada
+
+Usar `python -m scripts.f01_toolchain rdkit linux-x64 cache` com CMakeCache.txt original em stdin binário até 2 MiB. Substituir candidato e sistema pelos do plano revisto. Conferir os valores de todas as opções -D, gerador, CMake e CTest. Rejeitar campos duplicados, divergências nos aliases Python internos cobertos, ficheiros de toolchain e lançadores de compilador não previstos. Não apresentar conteúdo da cache nos erros. O leitor aceita apenas o subconjunto textual testado. Uma representação diferente requer revisão.
+
+Foram repetidas as quatro comparações dos membros dos oito arquivos. Apenas caches sintéticas foram testadas. A presença de uma variável na cache não prova que foi consumida. A comparação não cobre todas as variáveis internas, overrides fora da cache, resolução de links ou processos efetivos. Manter host_resolution_verified e execution_authorized falsos.
+
 [Reserva](https://github.com/croquete1/BioLab-Workbench/issues/7#issuecomment-7919384588) e [âmbito](https://github.com/croquete1/BioLab-Workbench/issues/7#issuecomment-7919414589) na base 46e4a9494f5dc72a946d16abe79965ebea57ab03. Revisão técnica por agente — não independente. Windows, 2026-12-21. Comparação estática em memória dos arquivos destinados aos dois sistemas. Sem instalação ou execução dos binários.
 
 ## Lacuna e referências

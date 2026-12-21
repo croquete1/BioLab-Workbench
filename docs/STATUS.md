@@ -1,5 +1,9 @@
 # Estado e continuidade
 
+## F01 após a integração da #504
+
+[PR #504](https://github.com/croquete1/BioLab-Workbench/pull/504) integrada em 6bfa387 com [aprovação do proprietário para preparação](https://github.com/croquete1/BioLab-Workbench/pull/504#issuecomment-7919875099). [CI pós-merge](https://github.com/croquete1/BioLab-Workbench/actions/runs/50852137637). As [quatro receitas nativas revistas](F01-BUILDS.md) vinculam o índice de ferramentas e restringem pesquisas implícitas. Rever as novas referências, resolver os materiais LLVM e SDK e exigir prova de seleção efetiva em isolamento. F01 aberta, 3/47 e 1/14. Sem execução de upstream.
+
 ## F01 após a integração da #503
 
 [PR #503](https://github.com/croquete1/BioLab-Workbench/pull/503) integrada em 46e4a94 com [aprovação do proprietário para preparação](https://github.com/croquete1/BioLab-Workbench/pull/503#issuecomment-7919364193). [CI pós-merge](https://github.com/croquete1/BioLab-Workbench/actions/runs/50848490616). A [comparação das ferramentas nativas](F01-TOOLCHAIN.md) cobre membros de oito arquivos para quatro planos. Falta comprovar a seleção efetiva em ambiente isolado, incluindo a ausência de resolução pelo anfitrião. F01 aberta, 3/47 e 1/14. Sem instalação ou execução dos artefactos.
