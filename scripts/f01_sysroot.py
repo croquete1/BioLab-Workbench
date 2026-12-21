@@ -33,6 +33,26 @@ def check_version(actual: str, operator: str, required: str) -> None:
         raise ValueError from error
 
 
+# Restricted to the syntax of the pinned amd64 index, not a Debian resolver.
+DEPENDENCY = re.compile(
+    r"([a-z0-9][a-z0-9+.-]+)(?: \((=|>=|>>|<<) ([0-9][0-9a-zA-Z.+:~-]*)\))?"
+)
+
+
+def selected_dependencies(field: str) -> list[tuple[str, str, str]]:
+    if not field:
+        return []
+    selected = []
+    for group in field.split(","):
+        for index, option in enumerate(group.split("|")):
+            match = DEPENDENCY.fullmatch(option.strip())
+            if not match:
+                raise ValueError
+            if index == 0:
+                selected.append(match.groups(""))
+    return selected
+
+
 def check_packages(rows: dict, *, versions: bool = False) -> None:
     # Only the first alternative of the pinned Depends fields was selected.
     todo = list(ROOTS)
@@ -47,6 +67,7 @@ def check_packages(rows: dict, *, versions: bool = False) -> None:
         row = rows[name]
         if row["arch"] not in ("all", "amd64"):
             raise ValueError
+        depends = selected_dependencies(row["depends"])
         notices = row["copyright"]
         direct = DOC + name + "/copyright"
         if notices.keys() == {direct}:
@@ -60,24 +81,17 @@ def check_packages(rows: dict, *, versions: bool = False) -> None:
             if (notices.keys() != {alias} or target not in ("gcc-13-base", "gcc-14-base")
                     or target not in rows or rows[target]["version"] != row["version"]
                     or DOC + target + "/copyright" not in rows[target]["copyright"]
-                    or f"{target} (= {row['version']})" not in row["depends"].split(", ")):
+                    or (target, "=", row["version"]) not in depends):
                 raise ValueError
-        for field in ("depends", "pre"):
-            for group in filter(None, row[field].split(",")):
-                parts = group.partition("|")[0].split()
-                dep = parts[0].partition(":")[0]
-                if dep not in rows:
-                    raise ValueError
-                if len(parts) != 1:
-                    if len(parts) != 3 or not parts[1].startswith("(") or not parts[2].endswith(")"):
-                        raise ValueError
-                    operator, required = parts[1][1:], parts[2][:-1]
-                    actual = rows[dep]["version"]
-                    if operator not in OPERATORS or (operator == "=" and required != actual):
-                        raise ValueError
-                    if versions:
-                        check_version(actual, operator, required)
-                todo.append(dep)
+        for dep, operator, required in depends + selected_dependencies(row["pre"]):
+            if dep not in rows:
+                raise ValueError
+            actual = rows[dep]["version"]
+            if operator == "=" and required != actual:
+                raise ValueError
+            if versions and operator:
+                check_version(actual, operator, required)
+            todo.append(dep)
     if seen != rows.keys():
         raise ValueError
 

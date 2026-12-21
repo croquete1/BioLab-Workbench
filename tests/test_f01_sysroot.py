@@ -39,6 +39,25 @@ class SysrootTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             linux.check_packages(self.rows)
 
+    def test_reject_unsupported_dependency_syntax(self):
+        for field in ("depends", "pre"):
+            for value in ("libc6:arm64", "libc6 | libc6:arm64", "libc6 |", ",libc6",
+                          "libc6,,libc6", "libc6 (>= )", "libc6 (>= bad)", "libc6 (<= 3)"):
+                with self.subTest(field=field, value=value), self.assertRaises(ValueError):
+                    row = self.rows["libc-dev-bin"].copy()
+                    row[field] = value
+                    linux.check_packages({**self.rows, "libc-dev-bin": row})
+
+    def test_first_alternative_and_epoch(self):
+        self.assertEqual(linux.selected_dependencies("libc6-dev | libc-dev,libcrypt1 (= 1:4.4)"),
+                         [("libc6-dev", "", ""), ("libcrypt1", "=", "1:4.4")])
+
+    def test_notice_cannot_use_unselected_alternative(self):
+        row = self.rows["libasan8"]
+        row["depends"] = "libc6 | " + row["depends"]
+        with self.assertRaises(ValueError):
+            linux.check_packages(self.rows)
+
     def test_inventory(self):
         members = linux.reference(io.BytesIO(self.data.replace(b"\n", b"\r\n")))
         self.assertEqual(len(members), 30)
