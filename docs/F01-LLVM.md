@@ -168,3 +168,24 @@ Usar python -m scripts.f01_platform nuget-inventory com a mesma entrada binária
 | c/bin/10.0.26100.0/x64/ apenas mt.exe, mt.exe.config, rc.exe e rcdll.dll | 4 |
 
 Windows, Python 3.14. Nos dois pacotes fixados, 3055 membros, 345 134 816 bytes descomprimidos, máximo de 44 217 734 bytes por membro. SHA-256 do mapa de caminhos originais para pares de tamanho e SHA-256, serializado com fingerprint do plano, b8c2859d1181563e21df1343b7a45f6f950d1b415f1fd91cc4ba916d42e3496f. Duplicados sem distinção de maiúsculas, divergências e bytes extra invalidam a comparação. Os diretórios incluem ficheiros auxiliares e variantes de bibliotecas. Este inventário não identifica o subconjunto mínimo usado nem concede direitos de distribuição. A comparação não verifica assinaturas, não altera os planos e não demonstra compatibilidade.
+
+## Proveniência MSVC x64 após a #512
+
+[Reserva](https://github.com/croquete1/BioLab-Workbench/issues/7#issuecomment-7926418748), base e6419eb2877c0b414d82736266c5092a70a97944. Revisão técnica por agente — não independente. No [catálogo 17.14.37710.0](https://download.visualstudio.microsoft.com/download/pr/bc92e2cb-33de-4a0c-995d-efa817f16b16/6e470016e4324c84c255ffd0beb3767d17ec89cc8561e9409ee3e1f6d29400f5/VisualStudio.vsman), conferido contra CATALOG_SHA256, selecionei os quatro VSIX abaixo. Transferências HTTPS sem redirecionamentos. Comparei SHA-256 antes de abrir os arquivos. MSVC_PACKAGES em scripts/f01_platform.py fixa nomes, tamanhos observados e hashes. Os tamanhos declarados dos VSIX divergem, incluindo Store (28 032 384 declarados e 27 596 908 observados) e Redist (3 236 248 declarados e 3 224 191 observados). A ligação ao canal continua sem prova.
+
+| Pacote após Microsoft.VC.14.44.17.14. | Versão | Conteúdo conferido | Carimbo UTC |
+|---|---|---|---|
+| CRT.Headers.base | 14.44.35220 | include/vcruntime.h e include/vector | 2025-10-17 06:45:50.480 |
+| CRT.Redist.X64.base | 14.44.35211 | Dez DLL de Microsoft.VC143.CRT | 2025-06-11 04:58:39.330 |
+| CRT.x64.Store.base | 14.44.35226 | lib/x64/msvcprt.lib, msvcrt.lib e vcruntime.lib | 2026-04-10 19:52:15.780 |
+| Tools.HostX64.TargetX64.base | 14.44.35229 | bin/Hostx64/x64/lib.exe e link.exe | 2026-08-27 17:25:09.179 |
+
+A amostra local coincide em sete de sete ficheiros por tamanho e SHA-256 sob Contents/VC/Tools/MSVC/14.44.35207/. O pacote Desktop anteriormente observado não contém as três bibliotecas de importação. O pacote Store inclui os caminhos normais, sem usar os subdiretórios store ou uwp. Não substituir as ferramentas pelas de 14.44.35230 do catálogo alternativo, cujos dois hashes diferem. Os três VSIX CRT têm hashes iguais entre os dois catálogos. A observação dos 232 conteúdos anteriores mantém o seu âmbito original.
+
+Em Windows PowerShell 5.1, após verificar Authenticode de Setup e Setup.Common instaladas, SignatureManager.AddDefaultVerifiers e Verify sobre os quatro VSIX devolveram Success para Microsoft Corporation, OU=OPC. PackageDigitalSignatureManager.VerifySignatures(false) devolveu Success e zero partes de Contents fora da assinatura em cada pacote. A cadeia X509 direta à data da consulta devolveu NotTimeValid nos três CRT (certificados expirados em 6 de maio de 2026) e passou em Tools. Não ignorar expiração.
+
+Em PowerShell moderno com .NET, li EncodedTime, SignatureValue e X509Certificate da assinatura OPC. Para os quatro carimbos, Rfc3161TimestampToken.TryDecode consumiu o conteúdo completo. VerifySignatureForData aceitou os bytes descodificados de SignatureValue e recusou a alteração de um bit. X509Chain.Build para signatário e autoridade temporal, com VerificationTime do carimbo e revogação Online, passou nas oito cadeias até Microsoft Root Certificate Authority 2010. Impressões digitais dos certificados de assinatura, por ordem da tabela, 5A8A06A92FB7DED12E278B3505570A469E888328, 8D68C42C0E1487E33AFCD85B764E514AFC2F8772 para ambos os pacotes seguintes e DD6E7B7522E2CC300982AC84BF0CD0CC59CB7310 para Tools.
+
+Get-AuthenticodeSignature indicou Valid nas dez DLL de versão 14.44.35211.0 em Contents/VC/Redist/MSVC/14.44.35112/x64/Microsoft.VC143.CRT/. Excluídos debug_nonredist, OneCore, Spectre e OpenMP. A verificação usou temporários exclusivos, removidos no fim, sem carregar as DLL como código ou instalar pacotes.
+
+Repetir a comparação offline com python -m scripts.f01_platform msvc-inventory. Fornecer por stdin os quatro pares nome VSIX e conteúdo na ordem lexicográfica de MSVC_PACKAGES. Cada bloco começa pelo comprimento em oito bytes sem sinal big-endian. O mapa dos caminhos originais das dez DLL para tamanho e SHA-256 soma 1 845 512 bytes e tem fingerprint 4f75f43a273a1b8e1f899d15a5b9996c830a39d8990c6677408d31dc148433c8. O modo recusa mistura de versões, truncagem e cauda extra. Não verifica assinaturas, não identifica as DLL efetivamente carregadas nem demonstra direitos ou compatibilidade.

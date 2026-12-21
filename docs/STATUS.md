@@ -1,5 +1,9 @@
 # Estado e continuidade
 
+## F01.1 após a [#512](https://github.com/croquete1/BioLab-Workbench/pull/512)
+
+Integrada em e6419eb com [autorização de merge](https://github.com/croquete1/BioLab-Workbench/pull/512#issuecomment-7926408192). [CI pós-merge](https://github.com/croquete1/BioLab-Workbench/actions/runs/50897996197) Windows/Linux 8/8, upstream-smoke dispensado. [Proveniência MSVC](F01-LLVM.md) rastreada até quatro VSIX. A seleção anterior omitia as bibliotecas de importação e as DLL. Reconciliar a distribuição Microsoft e rever os direitos dos componentes antes de qualquer proposta de execução. F01 aberta, 3/47 e 1/14.
+
 ## F01.1 após a [#511](https://github.com/croquete1/BioLab-Workbench/pull/511)
 
 [CI pós-merge](https://github.com/croquete1/BioLab-Workbench/actions/runs/50887475488) 8/8 em 83132e6. Corrigida a aceitação de módulos, regras, ferramentas auxiliares e redirecionamentos incoerentes nas [caches sintéticas](F01-TOOLCHAIN.md). Os [14 registos Launchpad](F01-LLVM.md) correspondem aos 24 binários Ubuntu e as quatro chaves primárias coincidem com as contas dos signatários. A [seleção SDK NuGet x64](F01-LLVM.md) fixa 3055 membros dos dois pacotes, sem substituir o runtime MSVC. Mantêm-se a divergência do canal Windows e a revisão de confiança e direitos dos componentes. Obter um manifesto assinado coerente com o canal antes de propor a distribuição. Sem execução de upstreams. F01 aberta, 3/47 e 1/14.
