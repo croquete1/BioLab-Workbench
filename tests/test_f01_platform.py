@@ -1,6 +1,7 @@
 import hashlib
 import io
 import json
+from pathlib import Path
 import unittest
 import zipfile
 from unittest.mock import patch
@@ -10,6 +11,38 @@ from scripts import f01_platform as platform
 
 def frame(data):
     return len(data).to_bytes(8, "big") + data
+
+
+class Clang64Tests(unittest.TestCase):
+    def setUp(self):
+        path = Path(__file__).resolve().parents[1] / "docs" / "f01-clang64.json"
+        self.raw = path.read_bytes().replace(b"\r\n", b"\n")
+        self.rows = json.loads(self.raw)["packages"]
+
+    def test_inventory_and_signature_pairs(self):
+        members = platform.clang64_reference(io.BytesIO(self.raw.replace(b"\n", b"\r\n")))
+        self.assertEqual(len(members), 45)
+        self.assertEqual(sum(size for size, _ in members.values()), 297964419)
+        for row in self.rows.values():
+            self.assertIn(row["file"] + ".sig", members)
+        with self.assertRaises(ValueError):
+            platform.clang64_reference(io.BytesIO(self.raw + b" "))
+        with self.assertRaises(ValueError):
+            platform.compare_members(io.BytesIO(frame(b"clang64.db") + frame(b"x")), members)
+
+    def test_incomplete_or_unrelated_snapshot(self):
+        for missing in ("headers", "libc++-runtime", "llvm-openmp"):
+            with self.subTest(missing=missing), self.assertRaises(ValueError):
+                platform.check_clang64_dependencies({k: v for k, v in self.rows.items() if k != missing})
+        with self.assertRaises(ValueError):
+            platform.check_clang64_dependencies({**self.rows, "extra": self.rows["clang"]})
+
+    def test_signer_provider_and_versions(self):
+        for name, field, value in (("libc++-runtime", "provides", []), ("clang", "signer", "other"),
+                                   ("llvm-libs", "version", "22.1.0-1"),
+                                   ("libc++-runtime", "version", "23.1.8-2")):
+            with self.subTest(name=name, field=field), self.assertRaises(ValueError):
+                platform.check_clang64_dependencies({**self.rows, name: {**self.rows[name], field: value}})
 
 
 class PlatformTests(unittest.TestCase):

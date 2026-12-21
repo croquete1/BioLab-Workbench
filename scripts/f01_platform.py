@@ -4,12 +4,13 @@ import argparse
 import hashlib
 import io
 import json
+from pathlib import Path
 import sys
 from typing import BinaryIO
 import zipfile
 
 from scripts.cli_exit import exit_cli, report_error, write_inventory_json
-from scripts.f01_build_plan import digest_stream, fingerprint, frame_length, llvm_reference, unique_fields
+from scripts.f01_build_plan import digest_stream, fingerprint, frame_length, llvm_reference, read_small, unique_fields
 from scripts.f01_toolchain import check_member_header, compare_members
 
 CATALOG_BYTES = 17_954_732
@@ -260,11 +261,60 @@ def catalog_members(doc: dict, packages: dict[str, tuple[str, int]]) -> dict[str
     return result
 
 
+CLANG64_SHA256 = "02ae5927263dad44708750321c2933297e18eaaf5d94e5d0d44d04345b17a855"
+CLANG64_SIGNER = "5F944B027F7FE2091985AA2EFA11531AA0AA7F57"
+
+
+def check_clang64_dependencies(rows: dict) -> None:
+    # Only the exact dependency syntax and single virtual provider in this snapshot.
+    if rows.get("libc++-runtime", {}).get("provides") != ["cc-libs"]:
+        raise ValueError
+    pending = ["clang", "llvm", "llvm-openmp"]
+    seen = set()
+    while pending:
+        name = pending.pop()
+        if name in seen:
+            continue
+        if name not in rows or rows[name]["signer"] != CLANG64_SIGNER:
+            raise ValueError
+        seen.add(name)
+        for constraint in rows[name]["depends"]:
+            dep, sep, version = constraint.partition("=")
+            if dep == "cc-libs":
+                dep = "libc++-runtime"
+            if dep not in rows:
+                raise ValueError
+            actual = rows[dep]["version"]
+            if sep and version not in (actual, actual.rsplit("-", 1)[0]):
+                raise ValueError
+            pending.append(dep)
+    if seen != rows.keys():
+        raise ValueError
+
+
+def clang64_reference(stream: BinaryIO) -> dict[str, tuple[int, str]]:
+    raw = read_small(stream).replace(b"\r\n", b"\n")
+    if hashlib.sha256(raw).hexdigest() != CLANG64_SHA256:
+        raise ValueError
+    doc = json.loads(raw, object_pairs_hook=unique_fields)
+    check_clang64_dependencies(doc["packages"])
+    members = {name: (doc[key][0], doc[key][1]) for name, key in (
+        ("clang64.db", "index"), ("clang64.db.sig", "signature"), ("msys2.gpg", "keyring"),
+        ("msys2-trusted", "msys2-trusted"), ("msys2-revoked", "msys2-revoked"))}
+    for row in doc["packages"].values():
+        name = row["file"]
+        if name in members:
+            raise ValueError
+        members[name] = (row["bytes"], row["sha256"])
+        members[name + ".sig"] = (row["signature_bytes"], row["signature_sha256"])
+    return members
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
     parser.add_argument("mode", choices=("channel", "channel-msvc", "channel-declared",
                                          "catalog", "packages", "sample", "nuget-sdk",
-                                         "nuget-inventory", "msvc-inventory"))
+                                         "nuget-inventory", "msvc-inventory", "clang64"))
     parser.add_argument("--alternative", action="store_true", help="VS 17.14.38010.16 only")
     args = parser.parse_args()
     if args.alternative and args.mode not in ("catalog", "packages"):
@@ -274,6 +324,13 @@ def main() -> int:
         "mode": args.mode, "execution_authorized": False, "signature_verified": False,
         "provenance_verified": False, "rights_verified": False, "isolation_verified": False,
     }
+    if args.mode == "clang64":
+        path = Path(__file__).resolve().parents[1] / "docs" / "f01-clang64.json"
+        with path.open("rb") as source:
+            records = clang64_reference(source)
+        result.update(compared_bytes=compare_members(stream, records), members=len(records),
+                      compatibility_verified=False, attestation_verified=False)
+        return write_inventory_json(result)
     if args.mode == "channel-declared":
         result.update(declared_catalog(stream))
         return write_inventory_json(result)

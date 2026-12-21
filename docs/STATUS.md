@@ -1,5 +1,9 @@
 # Estado e continuidade
 
+## F01.1 após a [#514](https://github.com/croquete1/BioLab-Workbench/pull/514)
+
+Integrada em 66d62f0 com [autorização de merge](https://github.com/croquete1/BioLab-Workbench/pull/514#issuecomment-7927240850). [CI pós-merge](https://github.com/croquete1/BioLab-Workbench/actions/runs/50903850048) Windows/Linux 8/8, upstream-smoke dispensado. [Alternativa CLANG64](F01-LLVM.md) com 20 pacotes assinados para avaliação documental sem depender do canal Visual Studio. Aguardar [decisão por candidato](F01-REVIEW.md), conferir confiança nas chaves, membros e direitos. Sem mudança nos planos ou autorização de execução. F01 aberta, 3/47 e 1/14.
+
 ## F01.1 após a [#513](https://github.com/croquete1/BioLab-Workbench/pull/513)
 
 Integrada em c57961e com [autorização de merge](https://github.com/croquete1/BioLab-Workbench/pull/513#issuecomment-7926808008). [CI pós-merge](https://github.com/croquete1/BioLab-Workbench/actions/runs/50900792797) Windows/Linux 8/8, upstream-smoke dispensado. O [diagnóstico Microsoft](F01-LLVM.md) separa a divergência do catálogo (tamanho e SHA-256) dos quatro VSIX (tamanhos). Obter confirmação do fornecedor ou uma distribuição coerente e repetir channel-declared antes de rever assinaturas, direitos e conteúdo. Relatório preparado, sem envio ou execução de upstreams. F01 aberta, 3/47 e 1/14.
