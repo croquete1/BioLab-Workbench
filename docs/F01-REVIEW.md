@@ -1,5 +1,13 @@
 # Dossier de revisão técnica F01
 
+## Alternativa Windows após a #514
+
+Revisão técnica por agente — não independente. Recomendo avaliar [MSYS2 CLANG64](F01-LLVM.md) primeiro no núcleo nativo Windows do OpenMM. O plano já desliga os bindings Python. Manter a exigência de intérprete para etapas de construção, CMake e Ninja fixados, sem invocar pacman ou scripts de instalação. A alternativa exige uma receita distinta para clang/clang++, ld.lld, llvm-ar, llvm-ranlib, recursos e runtime libc++. Fixar os membros necessários, verificar a cadeia de DLL e rever os avisos antes de pedir avaliação de isolamento e aprovação. Preservar os testes de referência, exclusões de recursos e requisitos de atestação. Não há prova de compilação ou execução.
+
+Para RDKit, a receita exige python315.lib, NumPy e Boost.Python. A fotografia CLANG64 fornece Python 3.14.11-1, NumPy 2.5.5-1 e Boost 1.93.0-2. O [Python MSYS2](https://www.msys2.org/docs/python/) tem ABI de extensões distinta da distribuição oficial. Não trocar o intérprete ou reutilizar wheels CPython. Exigir uma pilha coerente com a versão e ABI aprovadas ou manter esta frente bloqueada.
+
+Decisão solicitada ao proprietário em regime F01 assistido: priorizar ou adiar a avaliação documental de CLANG64 para OpenMM Windows. Adiar LLVM-MinGW e a substituição direta para RDKit. A alternativa não corrige o catálogo Microsoft e a aprovação documental não autoriza execução.
+
 ## Distribuição Microsoft após a #513
 
 Revisão técnica por agente — não independente. [Comparação direta e relatório reproduzível](F01-LLVM.md). O catálogo recebido diverge do canal em tamanho e hash. Os quatro VSIX conferidos divergem em tamanho, apesar dos hashes coincidentes. A coincidência das versões não determina que bytes são autoritativos. Aguardar uma referência coerente ou um procedimento de verificação documentado pelo fornecedor. Não substituir os valores declarados. Qualquer novo canal ou catálogo requer revisão antes de integrar a distribuição.
