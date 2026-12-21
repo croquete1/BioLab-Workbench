@@ -27,6 +27,14 @@ PACKAGES = {
 }
 
 
+# Separate candidate distribution, never a supplement to a VS catalog.
+NUGET_SDK = {
+    "Microsoft.Windows.SDK.CPP.10.0.26100.9457.nupkg": (
+        160_635_998, "1c8b332abba402808880ddba4d70e663f834ded44cf4771a2c191e9485e7cdcd"),
+    "Microsoft.Windows.SDK.CPP.x64.10.0.26100.9457.nupkg": (
+        52_996_057, "52bd17c63d3b6d268f385c358f34d0eb595b9c1deb3273855abd2ec5c095d132"),
+}
+
 ALTERNATIVE_BYTES = 17_957_851
 ALTERNATIVE_SHA256 = "bd78f6c7cb9edc1e9247ef071a42c47fb0a5fe5c5636a118744c8388d801dae1"
 ALTERNATIVE_PACKAGES = {
@@ -67,17 +75,19 @@ def catalog(stream: BinaryIO, *, framed: bool = False,
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
-    parser.add_argument("mode", choices=("catalog", "packages", "sample"))
+    parser.add_argument("mode", choices=("catalog", "packages", "sample", "nuget-sdk"))
     parser.add_argument("--alternative", action="store_true", help="VS 17.14.38010.16 only")
     args = parser.parse_args()
-    if args.alternative and args.mode == "sample":
+    if args.alternative and args.mode not in ("catalog", "packages"):
         raise ValueError
     stream = sys.stdin.buffer
     result: dict[str, object] = {
         "mode": args.mode, "execution_authorized": False, "signature_verified": False,
         "provenance_verified": False, "rights_verified": False, "isolation_verified": False,
     }
-    if args.mode == "sample":
+    if args.mode == "nuget-sdk":
+        members = NUGET_SDK
+    elif args.mode == "sample":
         sample = llvm_reference("windows-x64")["sdk_observation"]
         members = {k: (v["bytes"], v["sha256"]) for k, v in sample.items()}
     else:

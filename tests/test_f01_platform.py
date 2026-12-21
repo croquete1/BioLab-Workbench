@@ -37,6 +37,15 @@ class PlatformTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 platform.catalog(io.BytesIO(alternative + b"x"), alternative=True)
 
+    def test_sdk_pair_only(self):
+        members = platform.NUGET_SDK
+        self.assertEqual(len(members), 2)
+        self.assertEqual(sum(v[0] for v in members.values()), 213632055)
+        wrong = frame(sorted(members)[1].encode()) + frame(b"x")
+        for data in (self.raw, self.body, wrong, b""):
+            with self.assertRaises(ValueError):
+                platform.compare_members(io.BytesIO(data), members)
+
     def test_compare_packages(self):
         source = io.BytesIO(self.raw + self.body)
         rows = platform.catalog(source, framed=True)
