@@ -1,5 +1,7 @@
 # F01.1 — componentes nativos do perfil Sass direto
 
+A [verificação posterior das assinaturas](F01-NPM-PROVENANCE.md) cobre os dois arquivos esbuild. O modo provenance abaixo mantém-se limitado à comparação do payload.
+
 [Reserva](https://github.com/croquete1/BioLab-Workbench/issues/7#issuecomment-7916719308). Revisão técnica por agente — não independente. Base a8f045027395f4a42750d20368aba53610f4ebcd. Observações estáticas em Windows. Sem instalação ou execução dos componentes.
 
 ## Seleção por sistema

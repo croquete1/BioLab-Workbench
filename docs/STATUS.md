@@ -1,5 +1,9 @@
 # Estado e continuidade
 
+## F01 após a integração da #498
+
+[PR #498](https://github.com/croquete1/BioLab-Workbench/pull/498) integrada em fdc1766 com [aprovação do proprietário para preparação](https://github.com/croquete1/BioLab-Workbench/pull/498#issuecomment-7917141709). [CI pós-merge](https://github.com/croquete1/BioLab-Workbench/actions/runs/50833571322). A [verificação npm](F01-NPM-PROVENANCE.md) validou assinaturas do registo para 122 arquivos e proveniência SLSA para dez. Obter evidência de origem dos restantes 112 ou propor alternativas auditáveis. F01 aberta, 3/47 e 1/14. Sem instalação ou execução dos pacotes.
+
 ## F01 após a integração da #497
 
 [PR #497](https://github.com/croquete1/BioLab-Workbench/pull/497) integrada em a8f0450 com [aprovação do proprietário para preparação](https://github.com/croquete1/BioLab-Workbench/pull/497#issuecomment-7916678760). [CI pós-merge](https://github.com/croquete1/BioLab-Workbench/actions/runs/50830484168). A [seleção nativa proposta](F01-VIEWER-NATIVE.md) mantém 121 caminhos por sistema e exclui watcher. F01 aberta, 3/47 e 1/14. Rever assinaturas, componentes incorporados e viabilidade da instalação isolada antes de propor novos planos. Sem execução de upstream.
