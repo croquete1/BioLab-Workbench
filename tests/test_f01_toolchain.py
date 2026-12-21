@@ -1,0 +1,57 @@
+import hashlib
+import io
+import json
+import unittest
+from unittest.mock import patch
+
+from scripts import f01_toolchain as tools
+
+
+def frame(data):
+    return len(data).to_bytes(8, "big") + data
+
+
+class ToolchainTests(unittest.TestCase):
+    def test_platform_and_candidate(self):
+        for system in tools.SYSTEMS:
+            rd = tools.reference("rdkit", system)
+            mm = tools.reference("openmm", system)
+            self.assertNotEqual(rd["plan_sha256"], mm["plan_sha256"])
+            self.assertEqual(len(rd["members"]), 331 if system == "linux-x64" else 332)
+            self.assertIn("Python_NumPy_INCLUDE_DIR", rd["selection"])
+            self.assertNotIn("Python_NumPy_INCLUDE_DIR", mm["selection"])
+            self.assertEqual(rd["selection"]["Python_EXECUTABLE"],
+                             mm["selection"]["PYTHON_EXECUTABLE"])
+            for ref in (rd, mm):
+                for key, path in ref["selection"].items():
+                    if key.endswith("_DIR"):
+                        self.assertTrue(any(p.startswith(path + "/") for p in ref["members"]))
+                    else:
+                        self.assertIn(path, ref["members"])
+            self.assertNotIn("python/bin/python3", rd["members"])
+            self.assertNotIn("python/libs/python3t.lib", rd["members"])
+            self.assertFalse(any(row[0] == "numpy" for row in mm["members"].values()))
+
+    def test_binding_and_framing(self):
+        header = {"plan_sha256": "1" * 64, "selection": {"Python_EXECUTABLE": "python/python.exe"}}
+        ref = dict(header, members={"python/python.exe": ["cpython", 1, hashlib.sha256(b"x").hexdigest()]})
+        payload = frame(b"python/python.exe") + frame(b"x")
+        valid = frame(json.dumps(header).encode()) + payload
+        self.assertEqual(tools.compare(io.BytesIO(valid), ref), 1)
+        for data in (valid + b"x", valid[:-1], valid[:-1] + b"y", valid.replace(b"python.exe", b"Python.exe"),
+                     valid.replace(b"1" * 64, b"2" * 64), valid[:-9] + frame(b"xx"),
+                     frame(b'{"selection":{},"selection":{}}') + payload):
+            with self.assertRaises(ValueError):
+                tools.compare(io.BytesIO(data), ref)
+        for path in ("C:/host/python.exe", "../python.exe", "python/python3t.exe"):
+            invalid = dict(header, selection={"Python_EXECUTABLE": path})
+            with self.assertRaises(ValueError):
+                tools.compare(io.BytesIO(frame(json.dumps(invalid).encode()) + payload), ref)
+
+    def test_pin_drift(self):
+        with patch.object(tools, "SHA256", "0" * 64), self.assertRaises(ValueError):
+            tools.reference("rdkit", "windows-x64")
+        with patch.dict(tools.TOOLS, {"linux-x64": {}}), self.assertRaises(ValueError):
+            tools.reference("openmm", "linux-x64")
+        with self.assertRaises(ValueError):
+            tools.reference("molstar", "linux-x64")

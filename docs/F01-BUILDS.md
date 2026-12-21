@@ -57,6 +57,8 @@ O patch Mol* gera SHA-256 `6d358f2ad92077fdec50f2e5781d732579472c6a993b8cc406baa
 
 ## Dependências adicionais de RDKit
 
+Para RDKit e OpenMM, consultar a [seleção de membros das ferramentas nativas](F01-TOOLCHAIN.md) antes de avaliar o resultado da resolução CMake. Os identificadores dos planos permanecem inalterados.
+
 A leitura estática de 248 ficheiros CMakeLists.txt ou .cmake de RDKit e 67 de OpenMM procurou referências a aquisições externas. Não cobre todos os scripts nem a configuração efetiva. O plano desliga explicitamente os downloads opcionais de [fontes Comic Neue](https://github.com/rdkit/rdkit/blob/2b54009e0b381fa12447402412dd0701d16f8138/Code/GraphMol/MolDraw2D/CMakeLists.txt) e [PubChem Shape](https://github.com/rdkit/rdkit/blob/2b54009e0b381fa12447402412dd0701d16f8138/External/pubchem_shape/CMakeLists.txt) e mantém os testes C++ ativos. A proposta restringe o perfil ao teste mínimo. A compatibilidade com desenho, renderização e extensões opcionais não foi provada.
 
 Os quatro arquivos foram lidos em fluxo, sem extração para disco. O [módulo de pins](../scripts/f01_pins.py) fixa os SHA-256 verificados por --check-input. O nome local serve para comparação e não é interpretado como caminho pelo verificador.
