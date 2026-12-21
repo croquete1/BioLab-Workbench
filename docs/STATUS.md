@@ -1,5 +1,9 @@
 # Estado e continuidade
 
+## F01.2 após a [#517](https://github.com/croquete1/BioLab-Workbench/pull/517)
+
+Integrada em 039c32c com [autorização de merge](https://github.com/croquete1/BioLab-Workbench/pull/517#issuecomment-7929380630). [CI pós-merge](https://github.com/croquete1/BioLab-Workbench/actions/runs/50919145142) Windows/Linux 8/8, upstream-smoke dispensado. A [sonda sintética](F01-LLVM.md) passa a exigir a resolução das 22 referências e dos 447 pares nos dez fornecedores dentro do AppContainer. Confirmar as métricas no job Windows e rever a suficiência dos materiais e direitos da cadeia CLANG64 antes de qualquer proposta de execução. F01 aberta, 3/47 e 1/14. Sem execução de upstreams.
+
 ## F01.1 após a [#516](https://github.com/croquete1/BioLab-Workbench/pull/516)
 
 Integrada em a284b78 com [autorização de merge](https://github.com/croquete1/BioLab-Workbench/pull/516#issuecomment-7928978187). [CI pós-merge](https://github.com/croquete1/BioLab-Workbench/actions/runs/50916310284) Windows/Linux 8/8, upstream-smoke dispensado. O [diagnóstico no Windows local](F01-LLVM.md) confirmou 22 referências externas, dez fornecedores e 447 pares de módulo e símbolo. Conferir os resultados na imagem isolada após revisão e autorização aplicáveis. Manter a revisão de direitos e a verificação de suficiência dos materiais em aberto. F01 aberta, 3/47 e 1/14. Sem execução de upstreams.

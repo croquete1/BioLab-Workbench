@@ -285,3 +285,11 @@ Executar python -m scripts.f01_windows_providers sem argumentos num processo CPy
 Windows local 10.0.26200.10251, CPython 3.14.4, 22 nomes resolvidos e 447 pares disponíveis. Impressão do mapa dos ficheiros b992a69dcbc31e6af97f9ca0b1d3f958cfa4ec84c652b290d461cd4f0ceea5d6. Conferência separada com Get-FileHash e Get-AuthenticodeSignature em System32, dez hashes coincidentes e dez estados Valid. O diagnóstico portátil não afirma ter validado assinaturas. Uma atualização do Windows pode mudar os hashes.
 
 O teste Windows regista F01_WINDOWS_PROVIDERS, build do SO e impressão do mapa no log da CI. Verificar a identificação da imagem nesse mesmo job. A prova refere-se ao processo de diagnóstico na imagem observada. Não comprova resolução no AppContainer, compatibilidade ABI, carga dinâmica completa, ausência de redirecionamentos posteriores ou aprovação da imagem de execução.
+
+## Resolução no AppContainer Windows
+
+[Reserva #7](https://github.com/croquete1/BioLab-Workbench/issues/7#issuecomment-7929387128) sobre 039c32c9abc8ed5689089ea60bb744c4fbefb3aa. Revisão técnica por agente — não independente.
+
+No job docs Windows, o modo sintético de `python -m scripts.f01_sandbox windows` reutiliza os dois inventários verificados por SHA-256 no processo pai. Para respeitar o limite da linha de comandos e evitar acesso ao checkout pelo filho, só a tabela de nomes, fornecedores e símbolos segue como dados JSON comprimidos em Base64. O filho confirma o token AppContainer, restringe LoadLibraryExW a System32, confere o caminho devolvido por GetModuleFileNameW e exige GetProcAddress para cada par antes de libertar o módulo. Não invoca os símbolos pesquisados.
+
+Aceitação no mesmo resultado das restantes fronteiras da sandbox, com `system_references` igual a 22, `system_providers` igual a 10 e `system_symbol_pairs` igual a 447. Um caminho diferente, exportação ausente ou métrica incompleta impede o sucesso. A resolução no processo Python da imagem observada não prova a carga do OpenMM, a ABI, a identidade binária dos destinos de reencaminhamento ou os direitos de distribuição. Nenhuma alteração às permissões, aos limites ou ao modo de candidatos.
