@@ -1,5 +1,9 @@
 # Estado e continuidade
 
+## F01 após a integração da #494
+
+[PR #494](https://github.com/croquete1/BioLab-Workbench/pull/494) integrada em e1759d6 com [aprovação do proprietário](https://github.com/croquete1/BioLab-Workbench/pull/494#issuecomment-7915715225) para preparação. [CI pós-merge](https://github.com/croquete1/BioLab-Workbench/actions/runs/50824110760). A [reserva F01.1](https://github.com/croquete1/BioLab-Workbench/issues/7#issuecomment-7915726435) corrige contribuições desligadas e acrescenta a [observação dos ficheiros](F01-VIEWER.md). Revisão técnica por agente — não independente. Testes sintéticos em Windows. F01 aberta, 3/47 e 1/14. Rever direitos, isolamento e âmbito por sistema antes de produzir e confrontar saídas atestadas.
+
 ## F01 após a integração da #493
 
 [PR #493](https://github.com/croquete1/BioLab-Workbench/pull/493) integrada em efc95d0. [CI](https://github.com/croquete1/BioLab-Workbench/actions/runs/50818829733) com oito verificações aprovadas e uma omitida. A [correção proposta para Mol*](F01-VIEWER.md) exige nova revisão nos dois sistemas. F01 aberta, 3/47 e 1/14. Sem compilação nem autorização de execução.

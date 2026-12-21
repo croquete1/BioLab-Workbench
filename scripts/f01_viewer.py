@@ -9,9 +9,10 @@ import json
 from pathlib import Path
 import re
 import sys
+from typing import BinaryIO
 
 from scripts.cli_exit import exit_cli, report_error, write_inventory_json, write_output
-from scripts.f01_build_plan import read_small, unique_fields
+from scripts.f01_build_plan import MAX_INPUT, read_small, unique_fields
 from scripts.f01_materials import npm_set, viewer_lock
 from scripts.f01_pins import NOTICES_SHA256, VIEWER_DERIVED, VIEWER_ORIGINALS
 
@@ -105,7 +106,34 @@ def byte_count(value: object, minimum: int = 0) -> int:
     return value
 
 
-def contributions(data: bytes) -> dict[str, object]:
+def check_reachability(inputs: dict) -> None:
+    seen = {ENTRY}
+    pending = [ENTRY]
+    while pending:
+        for edge in inputs[pending.pop()]["imports"]:
+            target = edge["path"]
+            if target not in seen:
+                seen.add(target)
+                pending.append(target)
+    if seen != inputs.keys():
+        raise ValueError
+
+
+def observe_output(stream: BinaryIO, length: int) -> dict[str, str | int]:
+    remaining = length
+    digest = hashlib.sha256()
+    while remaining:
+        chunk = stream.read(min(remaining, 65536))
+        if not chunk:
+            raise ValueError
+        digest.update(chunk)
+        remaining -= len(chunk)
+    return {"bytes": length, "sha256": digest.hexdigest()}
+
+
+def contributions(data: bytes, stream: BinaryIO | None = None) -> dict[str, object]:
+    if len(data) > MAX_INPUT:
+        raise ValueError
     meta = json.loads(data.decode("utf-8"), object_pairs_hook=unique_fields)
     if not isinstance(meta, dict) or set(meta) != {"inputs", "outputs"}:
         raise ValueError
@@ -128,6 +156,7 @@ def contributions(data: bytes) -> dict[str, object]:
                     or edge.get("external", False) is not False or edge["path"] not in inputs):
                 raise ValueError
         owners[path] = owner
+    check_reachability(inputs)
     totals: dict[str, int] = {}
     for name, output in outputs.items():
         if (not isinstance(output, dict) or output.get("imports") != []
@@ -150,10 +179,24 @@ def contributions(data: bytes) -> dict[str, object]:
             raise ValueError
     if not totals:
         raise ValueError
-    return {"metadata_sha256": hashlib.sha256(data).hexdigest(),
-            "contributors": {key: {"bytes_in_output": totals[key], "archive": records[key]}
-                             for key in sorted(totals)},
-            "bundle_verified": False}
+    result: dict[str, object] = {
+        "metadata_sha256": hashlib.sha256(data).hexdigest(),
+        "contributors": {key: {"bytes_in_output": totals[key], "archive": records[key]}
+                         for key in sorted(totals)},
+        "bundle_verified": False,
+    }
+    if stream is not None:
+        observed = {}
+        for name in (JS, CSS):
+            # Independent framing prevents a short JS file consuming CSS bytes.
+            length = outputs[name]["bytes"]
+            if stream.read(8) != length.to_bytes(8, "big"):
+                raise ValueError
+            observed[name] = observe_output(stream, length)
+        if stream.read(1):
+            raise ValueError
+        result["outputs"] = observed
+    return result
 
 
 def main() -> int:
@@ -162,12 +205,22 @@ def main() -> int:
     mode.add_argument("--patch", choices=REMOVE)
     mode.add_argument("--lock", action="store_true")
     mode.add_argument("--metafile", action="store_true")
+    mode.add_argument("--outputs", action="store_true")
     mode.add_argument("--notice", metavar="LOCK_PATH")
     args = parser.parse_args()
     stream = getattr(sys.stdin, "buffer", None)
     if stream is None:
         raise ValueError
-    data = read_small(stream)
+    if args.outputs:
+        header = stream.read(8)
+        length = int.from_bytes(header, "big")
+        if len(header) != 8 or not 0 < length <= MAX_INPUT:
+            raise ValueError
+        data = stream.read(length)
+        if len(data) != length:
+            raise ValueError
+    else:
+        data = read_small(stream)
     if args.patch:
         return write_output(profile_patch(args.patch, data))
     if args.notice is not None:
@@ -177,7 +230,7 @@ def main() -> int:
             raise ValueError
         result = {"package": args.notice, "notice_sha256": digest}
     else:
-        result = compare_lock(data) if args.lock else contributions(data)
+        result = compare_lock(data) if args.lock else contributions(data, stream if args.outputs else None)
     return write_inventory_json({"observation": result, "rights_verified": False,
                                  "execution_authorized": False, "attestation_verified": False})
 
