@@ -1,163 +1,37 @@
-# Dependências nativas dos candidatos CPython 3.15 x64
+# F01.1 — componentes nativos do perfil Sass direto
 
-F01.1, [reserva](https://github.com/croquete1/BioLab-Workbench/issues/7#issuecomment-7911819174). Revisão documental por agente, não independente.
+[Reserva](https://github.com/croquete1/BioLab-Workbench/issues/7#issuecomment-7916719308). Revisão técnica por agente — não independente. Base a8f045027395f4a42750d20368aba53610f4ebcd. Observações estáticas em Windows. Sem instalação ou execução dos componentes.
 
-## Método e interpretação
+## Seleção por sistema
 
-Conferir os SHA-256 no [dossier](F01-DISTRIBUTIONS.md) para os quatro pacotes OpenMM do canal conda-forge e as duas wheels RDKit do PyPI. Ler em memória os membros regulares do tar pkg-*.tar.zst ou do ZIP. Identificar ELF64 little-endian e PE32+ pela assinatura. Percorrer DT_NEEDED em SHT_DYNAMIC e os diretórios PE Import e Delay Import. Comparar por nome de ficheiro, em minúsculas no Windows. Não houve colisões de nomes nativos.
+O [lock do Mol*](https://github.com/molstar/molstar/blob/1c8f9006168ce7a4d0e4fa590a4d413ec13eead7/package-lock.json) tem as classificações do projeto completo. Na [alternativa de 164 caminhos](F01-VIEWER.md), Sass 1.109.0 declara @parcel/watcher opcional. O carregador sass.js prevê MODULE_NOT_FOUND. As variantes Linux x64 glibc e musl e Windows x64 de watcher 2.6.0 indicam [b46c53f](https://github.com/parcel-bundler/watcher/tree/b46c53feb075c9dfd2c87d2183eb259df384d90b) e incluem LICENSE com SHA-256 5cfba9d5711264d45a2431a53c79f597cef12720cc7c764db2602daa92d0bd2a. Nas consultas npm por versão, nenhuma das três apresentou dist.attestations.
 
-Cada linha externa conta objetos distintos que referenciam o nome. As referências totais incluem as internas. O SHA-256 do grafo usa linhas UTF-8 ordenadas lexicograficamente, uma por referência, com origem, tipo (I imediato ou D diferido) e destino separados por tabulação, terminadas por LF. Uma biblioteca externa pode ser fornecida pelo SO. A presença do nome no pacote não prova resolução pelo loader, compatibilidade ABI ou direitos. A análise não observa cargas dinâmicas, bibliotecas estáticas nem dependências dos fornecedores externos.
+Filtrar apenas pelo campo optional manteria seis caminhos adicionais — @parcel/watcher, node-addon-api, detect-libc, is-glob, is-extglob e picomatch. A proposta recalcula dependências e peers a partir do manifesto reduzido e exige explicitamente o esbuild da plataforma. Exclui as restantes arestas opcionais. Não aplicar uma omissão global de opcionais sem garantir o binário correto.
 
-## Diferenças relevantes
+| Perfil | Caminhos | Bytes dos arquivos | Binário esbuild 0.28.2 | Bytes do binário |
+|---|---:|---:|---|---:|
+| linux-x64 | 121 | 9 784 854 | [package/bin/esbuild](https://registry.npmjs.org/@esbuild/linux-x64/0.28.2) | 11 427 952 |
+| windows-x64 | 121 | 9 872 725 | [package/esbuild.exe](https://registry.npmjs.org/@esbuild/win32-x64/0.28.2) | 11 694 592 |
 
-No Windows, a variante CUDA 12.9 referencia nvcuda.dll diretamente e a variante 13.4 não apresenta essa entrada. Isso não dispensa o driver. Em Linux as duas variantes incluem referências HIP, OpenCL e CUDA. A tabela abrange todos os plugins do arquivo e não determina quais seriam carregados por um processo específico. Não instalar runtimes com base nesta lista.
+Cada perfil preserva os 78 caminhos mapeados. Dos 121, 120 têm aviso separado no índice. O restante é o esbuild nativo. A lista serve para confronto posterior com os ficheiros efetivamente presentes. Não é um lock instalável. Não foram demonstrados o funcionamento sem watcher, a ausência de outros recursos incorporados ou o comportamento dos scripts de instalação, que permanecem desativados.
 
-## openmm-8.6.1-py315ha2fd1d8_1.conda
+## Proveniência e avisos
 
-24 objetos, 185 referências, 14 nomes externos.
+Conferidos os SRI dos cinco arquivos nativos e do Sass antes de inspecionar os membros em memória. Os registos de [Linux](https://registry.npmjs.org/-/npm/v1/attestations/@esbuild%2flinux-x64@0.28.2) e [Windows](https://registry.npmjs.org/-/npm/v1/attestations/@esbuild%2fwin32-x64@0.28.2) contêm declarações SLSA v1 com o SHA-512 de cada arquivo e a mesma [execução declarada](https://github.com/evanw/esbuild/actions/runs/31275288675/attempts/1). A referência é o [workflow](https://github.com/evanw/esbuild/blob/609683d892977362a0f99026cb74b96263d728a9/.github/workflows/publish.yml) no commit 609683d892977362a0f99026cb74b96263d728a9. Isto não prova duas compilações independentes.
 
-SHA-256 do grafo feff7ad7663d1cb69181eea9f48b403a38575576b550d9c6c301793d71906905.
+- [LICENSE.md de esbuild](https://github.com/evanw/esbuild/blob/609683d892977362a0f99026cb74b96263d728a9/LICENSE.md) tem SHA-256 b40ec5baec7bb34fa5b1c09521fa3cd52d5fad7adafed74932a2010d3612a681.
+- [go.version](https://github.com/evanw/esbuild/blob/609683d892977362a0f99026cb74b96263d728a9/go.version) indica 1.26.5. Ambos os binários contêm a sequência go1.26.5. [LICENSE de Go](https://github.com/golang/go/blob/go1.26.5/LICENSE) tem SHA-256 911f8f5782931320f5b8d1160a76365b83aea6447ee6c04fa6d5591467db9dad.
+- [go.mod](https://github.com/evanw/esbuild/blob/609683d892977362a0f99026cb74b96263d728a9/go.mod) identifica golang.org/x/sys em c0bba94af5f8. [LICENSE](https://github.com/golang/sys/blob/c0bba94af5f85fbad9f6dc2e04ed5b8fac9696cf/LICENSE) tem SHA-256 2d36597f7117c38b006835ae7f537487207d8ec407aa9d9980794b2030cbc067. [PATENTS de Go](https://github.com/golang/go/blob/go1.26.5/PATENTS) e [PATENTS de x/sys](https://github.com/golang/sys/blob/c0bba94af5f85fbad9f6dc2e04ed5b8fac9696cf/PATENTS) coincidem em 96f408bfae65bf137fc2525d3ecb030271c50c1e90799f87abf8846d8dd505cc.
 
-| Nome externo | Objetos |
-|---|---:|
-| ld-linux-x86-64.so.2 | 8 |
-| libOpenCL.so.1 | 4 |
-| libamdhip64.so.6 | 1 |
-| libc.so.6 | 24 |
-| libcuda.so.1 | 1 |
-| libcufft.so.12 | 1 |
-| libdl.so.2 | 24 |
-| libgcc_s.so.1 | 23 |
-| libhiprtc.so.6 | 1 |
-| libm.so.6 | 22 |
-| libnvrtc.so.13 | 1 |
-| libpthread.so.0 | 10 |
-| librt.so.1 | 1 |
-| libstdc++.so.6 | 23 |
+Preservar os avisos aplicáveis. Uma sequência de texto não prova a composição do binário. Exigir revisão de terceiros incorporados, assinaturas, identidade e origem antes de promover qualquer material.
 
-## openmm-8.6.1-py315h904a111_1.conda
+## Repetição
 
-24 objetos, 185 referências, 14 nomes externos.
+Executar `python -m scripts.f01_native linux-x64 inventory` ou substituir o sistema por `windows-x64`. Usar um modo por chamada com stdin binário.
 
-SHA-256 do grafo f03ae5cad520d80bbbd1e841abfa768850dbbbcbeaf40fd9e0779cc4929bb1c8.
+- `inventory` recebe o package-lock.json original. O resumo SHA-256 cobre linhas ASCII por caminho ordenado, com caminho, SRI e tamanho separados por espaço e LF final.
+- `archive` recebe o tgz original e confronta tamanho e SRI.
+- `binary` recebe os bytes do membro indicado e compara SHA-256. Não extrai nem executa.
+- `provenance` recebe a resposta npm de atestações. Confere o SHA-256 do payload fixado e o sujeito contra o SRI. Não valida o envelope, assinatura ou certificado. A segunda declaração de publicação não é autenticada.
 
-| Nome externo | Objetos |
-|---|---:|
-| ld-linux-x86-64.so.2 | 8 |
-| libOpenCL.so.1 | 4 |
-| libamdhip64.so.6 | 1 |
-| libc.so.6 | 24 |
-| libcuda.so.1 | 1 |
-| libcufft.so.11 | 1 |
-| libdl.so.2 | 24 |
-| libgcc_s.so.1 | 23 |
-| libhiprtc.so.6 | 1 |
-| libm.so.6 | 22 |
-| libnvrtc.so.12 | 1 |
-| libpthread.so.0 | 10 |
-| librt.so.1 | 1 |
-| libstdc++.so.6 | 23 |
-
-## openmm-8.6.1-py315hcb6335c_1.conda
-
-20 objetos, 211 referências, 19 nomes externos. Sem imports diferidos.
-
-SHA-256 do grafo 19cbe2a80e899dd0649df0174ec40040d4e7a1add305634b88be987f08d6953a.
-
-| Nome externo | Objetos |
-|---|---:|
-| advapi32.dll | 1 |
-| api-ms-win-crt-convert-l1-1-0.dll | 1 |
-| api-ms-win-crt-environment-l1-1-0.dll | 5 |
-| api-ms-win-crt-filesystem-l1-1-0.dll | 1 |
-| api-ms-win-crt-heap-l1-1-0.dll | 19 |
-| api-ms-win-crt-locale-l1-1-0.dll | 1 |
-| api-ms-win-crt-math-l1-1-0.dll | 19 |
-| api-ms-win-crt-runtime-l1-1-0.dll | 20 |
-| api-ms-win-crt-stdio-l1-1-0.dll | 6 |
-| api-ms-win-crt-string-l1-1-0.dll | 18 |
-| api-ms-win-crt-utility-l1-1-0.dll | 1 |
-| cufft64_12.dll | 1 |
-| kernel32.dll | 20 |
-| msvcp140.dll | 19 |
-| nvrtc64_130_0.dll | 1 |
-| opencl.dll | 1 |
-| python315.dll | 3 |
-| vcruntime140.dll | 20 |
-| vcruntime140_1.dll | 19 |
-
-## openmm-8.6.1-py315hcadeba4_1.conda
-
-20 objetos, 212 referências, 20 nomes externos. Sem imports diferidos.
-
-SHA-256 do grafo a823696014c5e15d3504298fb32aace2b2d1aae6a3e114888871d5040cb645f9.
-
-| Nome externo | Objetos |
-|---|---:|
-| advapi32.dll | 1 |
-| api-ms-win-crt-convert-l1-1-0.dll | 1 |
-| api-ms-win-crt-environment-l1-1-0.dll | 5 |
-| api-ms-win-crt-filesystem-l1-1-0.dll | 1 |
-| api-ms-win-crt-heap-l1-1-0.dll | 19 |
-| api-ms-win-crt-locale-l1-1-0.dll | 1 |
-| api-ms-win-crt-math-l1-1-0.dll | 19 |
-| api-ms-win-crt-runtime-l1-1-0.dll | 20 |
-| api-ms-win-crt-stdio-l1-1-0.dll | 6 |
-| api-ms-win-crt-string-l1-1-0.dll | 18 |
-| api-ms-win-crt-utility-l1-1-0.dll | 1 |
-| cufft64_11.dll | 1 |
-| kernel32.dll | 20 |
-| msvcp140.dll | 19 |
-| nvcuda.dll | 1 |
-| nvrtc64_120_0.dll | 1 |
-| opencl.dll | 1 |
-| python315.dll | 3 |
-| vcruntime140.dll | 20 |
-| vcruntime140_1.dll | 19 |
-
-## rdkit-2026.9.3-cp315-cp315-manylinux_2_28_x86_64.whl
-
-149 objetos, 3969 referências, 9 nomes externos.
-
-SHA-256 do grafo e105852ebc1427ec35418573602effb34609a70c93424a40833af66e106d1c29.
-
-| Nome externo | Objetos |
-|---|---:|
-| ld-linux-x86-64.so.2 | 19 |
-| libc.so.6 | 149 |
-| libdl.so.2 | 133 |
-| libgcc_s.so.1 | 145 |
-| libm.so.6 | 145 |
-| libpthread.so.0 | 149 |
-| librt.so.1 | 149 |
-| libstdc++.so.6 | 145 |
-| libutil.so.1 | 2 |
-
-## rdkit-2026.9.3-cp315-cp315-win_amd64.whl
-
-156 objetos, 2017 referências, 20 nomes externos. Sem imports diferidos.
-
-SHA-256 do grafo 40d906d60025b0222d389713c998b82f502e820527aed4326758739520cbefe0.
-
-| Nome externo | Objetos |
-|---|---:|
-| api-ms-win-crt-convert-l1-1-0.dll | 22 |
-| api-ms-win-crt-environment-l1-1-0.dll | 15 |
-| api-ms-win-crt-filesystem-l1-1-0.dll | 31 |
-| api-ms-win-crt-heap-l1-1-0.dll | 155 |
-| api-ms-win-crt-locale-l1-1-0.dll | 33 |
-| api-ms-win-crt-math-l1-1-0.dll | 63 |
-| api-ms-win-crt-multibyte-l1-1-0.dll | 1 |
-| api-ms-win-crt-runtime-l1-1-0.dll | 156 |
-| api-ms-win-crt-stdio-l1-1-0.dll | 49 |
-| api-ms-win-crt-string-l1-1-0.dll | 124 |
-| api-ms-win-crt-time-l1-1-0.dll | 11 |
-| api-ms-win-crt-utility-l1-1-0.dll | 12 |
-| gdi32.dll | 1 |
-| kernel32.dll | 156 |
-| msimg32.dll | 1 |
-| ole32.dll | 2 |
-| python315.dll | 66 |
-| user32.dll | 2 |
-| vcruntime140.dll | 156 |
-| vcruntime140_1.dll | 142 |
+Os hashes estão em [PROFILES](../scripts/f01_native.py). Os oito casos reais passaram, assim como a rejeição das seis trocas entre plataformas nos três últimos modos. Testes sintéticos com `python -m unittest tests.test_f01_native`. Sem alterações aos planos ou aos gates.
