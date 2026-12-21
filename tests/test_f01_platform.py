@@ -23,6 +23,29 @@ class PlatformTests(unittest.TestCase):
             platform, PACKAGES={"tool": ("1", 1)}, CATALOG_BYTES=len(self.raw),
             CATALOG_SHA256=hashlib.sha256(self.raw).hexdigest()))
 
+    def test_separate_catalogs(self):
+        alternative = self.raw + b" "
+        with patch.multiple(platform, ALTERNATIVE_BYTES=len(alternative),
+                            ALTERNATIVE_SHA256=hashlib.sha256(alternative).hexdigest(),
+                            ALTERNATIVE_PACKAGES={"tool": ("1", 1)}):
+            with self.assertRaises(ValueError):
+                platform.catalog(io.BytesIO(self.raw), alternative=True)
+            with self.assertRaises(ValueError):
+                platform.catalog(io.BytesIO(alternative))
+            rows = platform.catalog(io.BytesIO(alternative), alternative=True)
+            self.assertEqual(platform.compare_members(io.BytesIO(self.body), rows), len(self.payload))
+            with self.assertRaises(ValueError):
+                platform.catalog(io.BytesIO(alternative + b"x"), alternative=True)
+
+    def test_sdk_pair_only(self):
+        members = platform.NUGET_SDK
+        self.assertEqual(len(members), 2)
+        self.assertEqual(sum(v[0] for v in members.values()), 213632055)
+        wrong = frame(sorted(members)[1].encode()) + frame(b"x")
+        for data in (self.raw, self.body, wrong, b""):
+            with self.assertRaises(ValueError):
+                platform.compare_members(io.BytesIO(data), members)
+
     def test_compare_packages(self):
         source = io.BytesIO(self.raw + self.body)
         rows = platform.catalog(source, framed=True)
