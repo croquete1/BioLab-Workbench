@@ -2,6 +2,7 @@ import hashlib
 import io
 import json
 import unittest
+import zipfile
 from unittest.mock import patch
 
 from scripts import f01_platform as platform
@@ -56,6 +57,50 @@ class PlatformTests(unittest.TestCase):
             self.assertEqual(platform.compare_members(io.BytesIO(self.body), rows), len(self.payload))
             with self.assertRaises(ValueError):
                 platform.catalog(io.BytesIO(alternative + b"x"), alternative=True)
+
+    def test_inventory_rejects_unknown_package_before_zip(self):
+        with patch.object(platform, "NUGET_SDK", {"pkg": (3, "0" * 64)}), patch.object(
+                zipfile, "ZipFile", side_effect=AssertionError):
+            with self.assertRaises(ValueError):
+                platform.sdk_inventory(io.BytesIO(frame(b"pkg") + frame(b"bad")))
+
+    def test_separate_sdk_inventory(self):
+        def package(entries):
+            buf = io.BytesIO()
+            with zipfile.ZipFile(buf, "w") as archive:
+                for name, data in entries:
+                    archive.writestr(name, data)
+            return buf.getvalue()
+
+        def identity(data):
+            return len(data), hashlib.sha256(data).hexdigest()
+
+        header = "c/Include/10.0.26100.0/um/Windows.h"
+        library = "c/um/x64/kernel32.Lib"
+        tool = "c/bin/10.0.26100.0/x64/rc.exe"
+        selected = {header: identity(b"h"), library: identity(b"l"), tool: identity(b"t")}
+        first = package([(header, b"h"), (tool, b"t"), ("c/bin/10.0.26100.0/x86/rc.exe", b"x")])
+        second = package([(library, b"l")])
+        data = frame(b"a") + frame(first) + frame(b"b") + frame(second)
+        with patch.multiple(platform, NUGET_SDK={"a": identity(first), "b": identity(second)},
+                            SDK_TOTAL=3, SDK_SELECTION=platform.fingerprint(selected)):
+            result = platform.sdk_inventory(io.BytesIO(data))
+            self.assertEqual(result["members"], 3)
+            self.assertFalse(result["compatibility_verified"])
+            for bad in (data[:-1], data + b"x", frame(b"b") + frame(second), data[:-1] + b"!"):
+                with self.assertRaises(ValueError):
+                    platform.sdk_inventory(io.BytesIO(bad))
+            with patch.object(platform, "SDK_SELECTION", "0" * 64), self.assertRaises(ValueError):
+                platform.sdk_inventory(io.BytesIO(data))
+            with patch.object(platform, "SDK_TOTAL", 2), self.assertRaises(ValueError):
+                platform.sdk_inventory(io.BytesIO(data))
+
+        duplicate = package([(library, b"a"), (library.lower(), b"b")])
+        with patch.multiple(platform, NUGET_SDK={"a": identity(duplicate)}, SDK_TOTAL=2,
+                            SDK_SELECTION=platform.fingerprint({library: identity(b"a"),
+                                                                library.lower(): identity(b"b")})):
+            with self.assertRaises(ValueError):
+                platform.sdk_inventory(io.BytesIO(frame(b"a") + frame(duplicate)))
 
     def test_sdk_pair_only(self):
         members = platform.NUGET_SDK
