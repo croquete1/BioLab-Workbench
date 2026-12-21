@@ -1,5 +1,7 @@
 # F01.1 — assinaturas npm do viewer
 
+Ver a [comparação posterior dos 112 arquivos com fontes fixadas](F01-NPM-SOURCES.md). A correspondência de ficheiros não comprova a proveniência de uma compilação.
+
 [Reserva](https://github.com/croquete1/BioLab-Workbench/issues/7#issuecomment-7917161023) na base fdc176686b9a72ccbdb7e79056bde7eab1163dba. Revisão técnica por agente — não independente. Windows, 2026-12-21. Não houve instalação, importação ou execução de pacotes.
 
 ## Resultado

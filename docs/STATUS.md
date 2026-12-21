@@ -1,5 +1,9 @@
 # Estado e continuidade
 
+## F01 após a integração da #499
+
+[PR #499](https://github.com/croquete1/BioLab-Workbench/pull/499) integrada em ecda392 com [aprovação do proprietário para preparação](https://github.com/croquete1/BioLab-Workbench/pull/499#issuecomment-7917545232). [CI pós-merge](https://github.com/croquete1/BioLab-Workbench/actions/runs/50836350159). A [comparação de fontes](F01-NPM-SOURCES.md) cobre 112 arquivos sem SLSA. Onze coincidem em todos os ficheiros. Rever receitas de RxJS e fp-ts e módulos usados antes de propor novos planos. F01 aberta, 3/47 e 1/14. Sem instalação ou execução dos pacotes.
+
 ## F01 após a integração da #498
 
 [PR #498](https://github.com/croquete1/BioLab-Workbench/pull/498) integrada em fdc1766 com [aprovação do proprietário para preparação](https://github.com/croquete1/BioLab-Workbench/pull/498#issuecomment-7917141709). [CI pós-merge](https://github.com/croquete1/BioLab-Workbench/actions/runs/50833571322). A [verificação npm](F01-NPM-PROVENANCE.md) validou assinaturas do registo para 122 arquivos e proveniência SLSA para dez. Obter evidência de origem dos restantes 112 ou propor alternativas auditáveis. F01 aberta, 3/47 e 1/14. Sem instalação ou execução dos pacotes.
