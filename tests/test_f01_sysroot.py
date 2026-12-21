@@ -1,7 +1,9 @@
 import io
 import json
 from pathlib import Path
+import sys
 import unittest
+from unittest.mock import patch
 
 from scripts import f01_sysroot as linux
 
@@ -11,6 +13,31 @@ class SysrootTests(unittest.TestCase):
         path = Path(__file__).resolve().parents[1] / "docs" / "f01-sysroot.json"
         self.data = path.read_bytes().replace(b"\r\n", b"\n")
         self.rows = json.loads(self.data)["packages"]
+
+    def test_pinned_ranges(self):
+        if sys.platform == "linux":
+            linux.reference(io.BytesIO(self.data), versions=True)
+            self.rows["libc-dev-bin"]["depends"] = "libc6 (<< 2.39)"
+            with self.assertRaises(ValueError):
+                linux.check_packages(self.rows, versions=True)
+        else:
+            with self.assertRaises(ValueError):
+                linux.reference(io.BytesIO(self.data), versions=True)
+
+    def test_unavailable_comparator(self):
+        with patch.object(sys, "platform", "linux"), patch.object(
+                linux.subprocess, "run", side_effect=FileNotFoundError) as run:
+            with self.assertRaises(ValueError):
+                linux.check_version("--help", "=", "1")
+            run.assert_not_called()
+            with self.assertRaises(ValueError):
+                linux.check_version("2.39", ">>", "2.38")
+            run.assert_called_once()
+
+    def test_unknown_constraint(self):
+        self.rows["libc-dev-bin"]["depends"] = "libc6 (!= 2.39)"
+        with self.assertRaises(ValueError):
+            linux.check_packages(self.rows)
 
     def test_inventory(self):
         members = linux.reference(io.BytesIO(self.data.replace(b"\n", b"\r\n")))

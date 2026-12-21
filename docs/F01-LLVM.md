@@ -42,4 +42,25 @@ O [inventário](f01-sysroot.json) fixa por série o SHA-256 e tamanho de InRelea
 
 Repeti a comparação de 30 entradas com 29 403 508 bytes. Usar `python -m scripts.f01_sysroot reference` para obter os nomes, tamanhos e SHA-256 e `python -m scripts.f01_sysroot compare` com os pares de blocos nome e conteúdo do protocolo Windows, sem catálogo inicial. O [comparador](../scripts/f01_sysroot.py) recusa alterações ao índice, referências em falta, arquiteturas estranhas, versões de igualdade divergentes e pacotes extra. A verificação GnuPG é externa. Os índices remotos são mutáveis. Uma alteração exige nova revisão, sem atualizar automaticamente os hashes.
 
-A seleção ainda não é um sysroot montado. Falta resolver intervalos de versões, pacotes essenciais, licenças e avisos aplicáveis, compatibilidade ABI e resolução real de bibliotecas por configuração. Não executar scripts de instalação nem incorporar estes pacotes nos planos sem revisão. Nenhuma instalação, montagem ou execução de upstream.
+A seleção ainda não é um sysroot montado. A verificação de intervalos é descrita abaixo. Faltam pacotes essenciais, licenças e avisos aplicáveis, compatibilidade ABI e resolução real de bibliotecas por configuração. Não executar scripts de instalação nem incorporar estes pacotes nos planos sem revisão. Nenhuma instalação, montagem ou execução de upstream.
+
+## Alternativas após a #507
+
+[Reserva Windows](https://github.com/croquete1/BioLab-Workbench/issues/7#issuecomment-7921745493) e [Linux](https://github.com/croquete1/BioLab-Workbench/issues/7#issuecomment-7921756004) na base 235dd5c202e977471f9947fad33f6d8cacfca20d. Revisão técnica por agente — não independente.
+
+### Windows
+
+Comparei o catálogo local com uma [versão distinta do catálogo](https://download.visualstudio.microsoft.com/download/pr/818333a1-5ddd-4c7f-90ab-8c5c9d9fe944/f026598c793676fad0c8dfd413108f108123689687c6f04063d6d8119c11bcb4/VisualStudio.vsman). A [documentação Microsoft](https://learn.microsoft.com/en-us/visualstudio/install/create-a-network-installation-of-visual-studio) descreve a opção de fixar a versão de instalação. Não executei o instalador. A [verificação anterior](https://github.com/croquete1/BioLab-Workbench/issues/7#issuecomment-7921676689) continua aplicável à divergência entre canal e manifesto. Não aceitar um canal com digest divergente.
+
+| Catálogo | Componentes | Conteúdos com hash e assinatura conferidos | Nome do signatário coincidente |
+|---|---|---:|---:|
+| 17.14.37710.0 | Seleção da #507 | 232 | 158 |
+| 17.14.38010.16 | Mesmos CRT, Tools 14.44.35230, SDK 10.0.26100.18 | 227 | 227 |
+
+Procedimento em Windows PowerShell 5.1 com as DLL Microsoft verificadas na #507. Para cada entrada, obtive o ficheiro por HTTPS de download.visualstudio.microsoft.com sem redirects e conferi o SHA-256 antes de verificar a assinatura. Usei um temporário exclusivo com nome derivado do digest e extensão do tipo de pacote. Em SignatureManager com AddDefaultVerifiers, passei o stream, caminho e VerificationContext com Signer obtido por referência no catálogo. Exigi Success e comparei a lista Signers com subjectName separadamente, sem remover campos. Na primeira série, 74 MSI devolveram um nome sem OU=MOPR esperado no catálogo. A segunda série não apresentou esta diferença. Os resultados são observações externas e não são produzidos pelo comparador Python.
+
+Para repetir a comparação de bytes, acrescentar `--alternative` a `python -m scripts.f01_platform catalog` e a `python -m scripts.f01_platform packages`. Mesmos blocos de entrada. O catálogo alternativo tem 17 957 851 bytes e SHA-256 bd78f6c7cb9edc1e9247ef071a42c47fb0a5fe5c5636a118744c8388d801dae1. Comparei os 615 578 230 bytes dos três VSIX e 224 conteúdos SDK. O novo VSIX Tools tem 26 606 933 bytes confirmados pelo hash. Sem mistura com a amostra instalada ou substituição automática do plano. Faltam a correspondência canal–catálogo, direitos de utilização, fecho de dependências e prova em ambiente isolado.
+
+### Linux
+
+Usar `python -m scripts.f01_sysroot reference --check-versions` ou o mesmo argumento no modo compare. Para o inventário fixado, consultar apenas /usr/bin/dpkg --compare-versions no Linux, sem instalar ou consultar a base local de pacotes. Comparar cada restrição da primeira alternativa selecionada, incluindo epoch e revisão Ubuntu. Falta de ferramenta, operador inesperado, timeout ou versão incompatível impedem sucesso. Nos outros sistemas a opção recusa a validação. O modo sem a opção mantém version_constraints_checked falso. A [impressão digital no arquivo Ubuntu](https://lists.ubuntu.com/archives/foundations-bugs/2020-May/422931.html) corrobora a chave usada na #507. Esta verificação não avalia dependências implícitas da imagem, ABI ou licenças.

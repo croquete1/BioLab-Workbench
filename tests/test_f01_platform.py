@@ -23,6 +23,20 @@ class PlatformTests(unittest.TestCase):
             platform, PACKAGES={"tool": ("1", 1)}, CATALOG_BYTES=len(self.raw),
             CATALOG_SHA256=hashlib.sha256(self.raw).hexdigest()))
 
+    def test_separate_catalogs(self):
+        alternative = self.raw + b" "
+        with patch.multiple(platform, ALTERNATIVE_BYTES=len(alternative),
+                            ALTERNATIVE_SHA256=hashlib.sha256(alternative).hexdigest(),
+                            ALTERNATIVE_PACKAGES={"tool": ("1", 1)}):
+            with self.assertRaises(ValueError):
+                platform.catalog(io.BytesIO(self.raw), alternative=True)
+            with self.assertRaises(ValueError):
+                platform.catalog(io.BytesIO(alternative))
+            rows = platform.catalog(io.BytesIO(alternative), alternative=True)
+            self.assertEqual(platform.compare_members(io.BytesIO(self.body), rows), len(self.payload))
+            with self.assertRaises(ValueError):
+                platform.catalog(io.BytesIO(alternative + b"x"), alternative=True)
+
     def test_compare_packages(self):
         source = io.BytesIO(self.raw + self.body)
         rows = platform.catalog(source, framed=True)

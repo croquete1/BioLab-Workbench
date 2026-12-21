@@ -1,5 +1,11 @@
 # Dossier de revisão técnica F01
 
+## Alternativas de distribuição após a #507
+
+Revisão técnica por agente — não independente. Base 235dd5c202e977471f9947fad33f6d8cacfca20d. Consultei os endpoints de proveniência PyPI por nome de ficheiro e GitHub por SHA-256 nos repositórios kuelumbus/rdkit-pypi e openmm/openmm. As duas wheels x64 cp315 de [RDKit](https://pypi.org/pypi/rdkit/2026.9.3/json) e as duas cp314 de [OpenMM](https://pypi.org/pypi/openmm/8.6.1/json), Windows e Linux, devolveram Not Found em ambos. Isso não prova ausência de outras atestações. A versão cp314 não substitui cp315. O [registo Mol* 5.14.0](https://registry.npmjs.org/molstar/5.14.0) inclui dist.signatures, sem dist.attestations. Não usar assinaturas de registo como prova de build.
+
+Manter a preparação dos [planos próprios](F01-BUILDS.md) com [materiais separados por sistema](F01-LLVM.md). A seleção alternativa Windows resolve a diferença de signatário observada nos MSI. Não resolve a divergência canal–catálogo. Antes de qualquer execução são necessárias evidências de direitos, dependências, imagens e isolamento real, revisão qualificada e aprovação específica por SO. Atestações e medições reais dependem de execuções futuras. As exclusões de recursos continuam em vigor. A opção B do ADR e o contrato sintético permanecem insuficientes para declarar integração real.
+
 ## Reconciliação do estado atual — 2026-12-21
 
 A [CI pós-merge da #490](https://github.com/croquete1/BioLab-Workbench/actions/runs/50790119730) passou 8/8 checks obrigatórios, com upstream-smoke ignorado. Na [PR #491](https://github.com/croquete1/BioLab-Workbench/pull/491), a [análise Mol*](F01-MOLSTAR.md) identifica 78 ficheiros de licença e oito recursos visuais. O [inventário nativo](F01-NATIVE.md) cobre 88 objetos OpenMM e 305 RDKit, incluindo a verificação de imports diferidos no Windows. Continuam por resolver as dependências externas e os direitos. Revisão por agente, não independente.

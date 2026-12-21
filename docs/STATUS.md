@@ -1,5 +1,9 @@
 # Estado e continuidade
 
+## F01 após a integração da #507
+
+[PR #507](https://github.com/croquete1/BioLab-Workbench/pull/507) integrada em 235dd5c com [aprovação do proprietário para preparação](https://github.com/croquete1/BioLab-Workbench/pull/507#issuecomment-7921532016). [CI pós-merge](https://github.com/croquete1/BioLab-Workbench/actions/runs/50863330407) 8/8 obrigatórios, upstream-smoke dispensado. [Alternativas avaliadas](F01-REVIEW.md). Manter ambas as distribuições fora da execução. Obter uma ligação verificável entre canal e catálogo Windows, validar direitos e imagem por SO e submeter a revisão qualificada. F01 aberta, 3/47 e 1/14.
+
 ## F01 após a integração da #506
 
 [PR #506](https://github.com/croquete1/BioLab-Workbench/pull/506) integrada em f0e0d15 com [aprovação do proprietário para preparação](https://github.com/croquete1/BioLab-Workbench/pull/506#issuecomment-7920730387). [CI pós-merge](https://github.com/croquete1/BioLab-Workbench/actions/runs/50858251394). A [conferência Windows](F01-LLVM.md) comparou os 14 ficheiros da amostra e os 232 conteúdos do catálogo, corrigindo três tamanhos VSIX divergentes. Para Linux foram conferidos três índices assinados e 24 pacotes candidatos. Falta autenticar a distribuição Windows, confirmar a confiança na chave Linux, verificar direitos e dependências e provar a montagem isolada. F01 aberta, 3/47 e 1/14. Sem instalação ou execução de upstreams.
