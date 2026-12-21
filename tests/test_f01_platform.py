@@ -1,0 +1,48 @@
+import hashlib
+import io
+import json
+import unittest
+from unittest.mock import patch
+
+from scripts import f01_platform as platform
+
+
+def frame(data):
+    return len(data).to_bytes(8, "big") + data
+
+
+class PlatformTests(unittest.TestCase):
+    def setUp(self):
+        self.payload = b"fixture"
+        self.package = {"id": "tool", "version": "1", "payloads": [
+            {"fileName": "tools\\x", "size": len(self.payload),
+             "sha256": hashlib.sha256(self.payload).hexdigest()}]}
+        self.raw = json.dumps({"packages": [self.package]}).encode()
+        self.body = frame(b"tool/tools/x") + frame(self.payload)
+        self.enterContext(patch.multiple(
+            platform, PACKAGES={"tool": ("1", 1)}, CATALOG_BYTES=len(self.raw),
+            CATALOG_SHA256=hashlib.sha256(self.raw).hexdigest()))
+
+    def test_compare_packages(self):
+        source = io.BytesIO(self.raw + self.body)
+        rows = platform.catalog(source, framed=True)
+        self.assertEqual(platform.compare_members(source, rows), len(self.payload))
+        for bad in (b"", self.body[:-1], self.body + b"x", self.body * 2,
+                    self.body.replace(b"tools/x", b"tools/y"), self.body[:-1] + b"z"):
+            with self.assertRaises(ValueError):
+                platform.compare_members(io.BytesIO(bad), rows)
+
+    def test_catalog_binding_before_parse(self):
+        with patch.object(json, "loads", side_effect=AssertionError):
+            for bad in (self.raw[:-1], self.raw + b"x", self.raw[:-1] + b"x"):
+                with self.assertRaises(ValueError):
+                    platform.catalog(io.BytesIO(bad))
+
+    def test_package_identity(self):
+        for packages in ([], [self.package] * 2, [dict(self.package, version="2")],
+                         [dict(self.package, payloads=[])]):
+            raw = json.dumps({"packages": packages}).encode()
+            with patch.multiple(platform, CATALOG_BYTES=len(raw),
+                                CATALOG_SHA256=hashlib.sha256(raw).hexdigest()):
+                with self.assertRaises(ValueError):
+                    platform.catalog(io.BytesIO(raw))
