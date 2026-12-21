@@ -1,5 +1,6 @@
 """Reviewed input identities shared between the offline F01 tools."""
 
+LLVM_SHA256 = "fbff17a19092d809b6df2351dd813e128b5092b6cb9be8255f46aa78858e57ab"
 TOOLCHAIN_SHA256 = "c03e28179c876a090350440ec4922d0455a7b47dedc5b3995af2dcf7110dd609"
 INDEX_SHA256 = "920049fd6bdadfed57169a0fac436ad0de4cb06c18a38a04d5d47a867e41cda4"
 NOTICES_SHA256 = "326553c729c4ed1b67c7b0e9bd6da1e1320e853d5af55e50ac6f499bfe4958ab"

@@ -6,7 +6,7 @@
 
 As receitas usam [CMAKE_DISABLE_FIND_PACKAGE](https://cmake.org/cmake/help/latest/variable/CMAKE_DISABLE_FIND_PACKAGE_PackageName.html) para essas cinco pesquisas opcionais desde a primeira configuração. Exigir uma árvore de build nova. Desligar também as categorias de pesquisa por ambiente CMake, [ambiente do sistema](https://cmake.org/cmake/help/latest/variable/CMAKE_FIND_USE_SYSTEM_ENVIRONMENT_PATH.html) e caminhos de sistema CMake. Estes parâmetros não isolam o processo. Por exemplo, o projeto OpenMM acrescenta ROCM_PATH e /opt/rocm à lista de prefixos. Manter ambiente limpo e acesso restrito e comprovar cada resolução.
 
-Raízes propostas de montagem exclusivamente no ambiente descartável — /f01/tools/ e C:/f01/tools/. Nenhum diretório é criado pelo verificador. As receitas usam os caminhos do índice sob essa raiz e nomes de montagem propostos em llvm/bin para clang, clang++ e clang-cl.exe. Ainda falta validar os membros LLVM, incluindo eventuais aliases, e fixar o SDK, sysroot e caminhos adicionais necessários a Boost, Catch2 e compressão. Uma falha de descoberta obriga a rever os materiais, sem permitir pesquisa implícita. O caminho de CTest é uma expectativa a conferir.
+Raízes propostas de montagem exclusivamente no ambiente descartável — /f01/tools/ e C:/f01/tools/. Nenhum diretório é criado pelo verificador. As receitas usam os caminhos do índice sob essa raiz e nomes de montagem propostos em llvm/bin para clang, clang++ e clang-cl.exe. A [seleção LLVM](F01-LLVM.md) confere os membros e as ligações após a #505. Falta fixar o SDK, sysroot e caminhos adicionais necessários a Boost, Catch2 e compressão. Uma falha de descoberta obriga a rever os materiais, sem permitir pesquisa implícita. O caminho de CTest é uma expectativa a conferir.
 
 ### Comparação da cache declarada
 
@@ -26,7 +26,7 @@ O [índice](f01-toolchain.json) fixa as referências de caminhos relativos na or
 - Windows usa python/python.exe, python/python315.dll e python/libs/python315.lib. Não substituir pela biblioteca de ABI genérica ou pelas variantes com sufixo t.
 - Em ambos, incluir os ficheiros regulares em python/include/, os executáveis cmake e ctest da wheel CMake e ninja da wheel Ninja. Para RDKit, acrescentar os 29 ficheiros regulares em numpy/_core/include/. Para OpenMM, a presença de cabeçalhos no inventário de CPython não significa que tenham sido usados pelo compilador.
 
-## Comparação repetida
+## Comparação repetida antes da inclusão de LLVM
 
 As assinaturas documentadas nos [planos](F01-BUILDS.md) constituem evidência anterior. Voltei a obter os dois arquivos CPython e as seis wheels CMake, Ninja e NumPy, confirmei os SHA-256 completos e comparei os membros regulares com o [verificador](../scripts/f01_toolchain.py). A seleção de referência foi fornecida no cabeçalho. Não foi observada uma configuração real de CMake.
 
@@ -47,4 +47,4 @@ python -m unittest tests.test_f01_toolchain
 
 O modo reference devolve plan_sha256, selection e members em reference. Cada membro contém a ferramenta, o tamanho e o SHA-256. O modo compare recebe stdin binário. Prefixar cada bloco pelo tamanho real em oito bytes sem sinal big-endian. Primeiro enviar um bloco JSON UTF-8 contendo apenas plan_sha256 e selection. Em seguida, por ordem ASCII dos caminhos em members, enviar um bloco de caminho e outro de conteúdo original. Não acrescentar separadores nem sufixos.
 
-Um produtor independente terá de observar os caminhos efetivos e comprovar a proveniência dos bytes e a ausência de redirecionamentos antes de os apresentar. Copiar o cabeçalho de referência apenas testa o protocolo. A comparação não verifica o filesystem, bibliotecas carregadas, SDK, sysroot, LLVM, configuração de Boost ou isolamento. Não autoriza execução. Manter os planos bloqueados até existir prova ambiental e revisão qualificada.
+Um produtor independente terá de observar os caminhos efetivos e comprovar a proveniência dos bytes e a ausência de redirecionamentos antes de os apresentar. Copiar o cabeçalho de referência apenas testa o protocolo. A comparação não verifica o filesystem, bibliotecas carregadas, SDK, sysroot, carregamento efetivo de LLVM, configuração de Boost ou isolamento. Não autoriza execução. Manter os planos bloqueados até existir prova ambiental e revisão qualificada.

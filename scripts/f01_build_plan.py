@@ -13,7 +13,7 @@ import sys
 from typing import BinaryIO
 
 from scripts.f01_pins import (
-    INDEX_SHA256, NOTICES_SHA256, RDKIT_ARCHIVES, TOOLCHAIN_SHA256, VIEWER_DERIVED,
+    INDEX_SHA256, LLVM_SHA256, NOTICES_SHA256, RDKIT_ARCHIVES, TOOLCHAIN_SHA256, VIEWER_DERIVED,
     VIEWER_DIGESTS, VIEWER_ORIGINALS, VIEWER_SET_SHA256, staging_pins,
 )
 from scripts.cli_exit import exit_cli, report_error, write_inventory_json, write_output
@@ -129,12 +129,26 @@ def inputs_for(candidate: str) -> dict[str, str]:
             "f01-viewer-notices.json": NOTICES_SHA256,
             **{"viewer-inputs/" + path: digest for path, digest in VIEWER_DERIVED.items()},
         }
-    native = {"f01-toolchain.json": TOOLCHAIN_SHA256}
+    native = {"f01-llvm.json": LLVM_SHA256, "f01-toolchain.json": TOOLCHAIN_SHA256}
     if candidate == "openmm":
         return {**native, "f01-openmm-exclusions.json": INDEX_SHA256}
     if candidate == "rdkit":
         return {**native, **RDKIT_ARCHIVES}
     raise ValueError
+
+
+def llvm_reference(system: str) -> dict:
+    if system not in SYSTEMS:
+        raise ValueError
+    path = Path(__file__).resolve().parents[1] / "docs" / "f01-llvm.json"
+    with path.open("rb") as stream:
+        raw = read_small(stream).replace(b"\r\n", b"\n")
+    if hashlib.sha256(raw).hexdigest() != LLVM_SHA256:
+        raise ValueError
+    doc = json.loads(raw, object_pairs_hook=unique_fields)[system]
+    if TOOLS[system].get(doc["archive"]) != doc["sha256"]:
+        raise ValueError
+    return doc
 
 
 def native_reference(candidate: str, system: str) -> dict:
@@ -153,6 +167,9 @@ def native_reference(candidate: str, system: str) -> dict:
         selection["Python_EXECUTABLE"] = selection.pop("PYTHON_EXECUTABLE")
     else:
         doc["selection"] = {k: v for k, v in selection.items() if not k.startswith("Python_")}
+    llvm = llvm_reference(system)
+    doc["selection"].update(llvm["selection"])
+    doc["members"].update({key: ["llvm", *row] for key, row in llvm["members"].items()})
     return doc
 
 
@@ -171,11 +188,8 @@ def recipe(candidate: str, system: str) -> dict[str, object]:
     paths = {k: root + v for k, v in native_reference(candidate, system)["selection"].items()}
     cmake = paths.pop("CMAKE_COMMAND")
     ctest = paths.pop("CMAKE_CTEST_COMMAND")
-    llvm = root + "llvm/bin/"
     flags = {
         **paths,
-        "CMAKE_C_COMPILER": llvm + ("clang-cl.exe" if system == "windows-x64" else "clang"),
-        "CMAKE_CXX_COMPILER": llvm + ("clang-cl.exe" if system == "windows-x64" else "clang++"),
         "CMAKE_FIND_USE_CMAKE_ENVIRONMENT_PATH": "OFF",
         "CMAKE_FIND_USE_SYSTEM_ENVIRONMENT_PATH": "OFF",
         "CMAKE_FIND_USE_CMAKE_SYSTEM_PATH": "OFF",

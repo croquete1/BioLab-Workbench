@@ -1,5 +1,9 @@
 # Estado e continuidade
 
+## F01 após a integração da #505
+
+[PR #505](https://github.com/croquete1/BioLab-Workbench/pull/505) integrada em 8b04d83 com [aprovação do proprietário para preparação](https://github.com/croquete1/BioLab-Workbench/pull/505#issuecomment-7920157397). [CI pós-merge](https://github.com/croquete1/BioLab-Workbench/actions/runs/50854189615). A [seleção LLVM](F01-LLVM.md) compara os arquivos Windows e Linux sem executar ferramentas. Próximo passo — verificar proveniência, direitos e dependências do SDK e sysroot antes de rever a montagem isolada. F01 aberta, 3/47 e 1/14.
+
 ## F01 após a integração da #504
 
 [PR #504](https://github.com/croquete1/BioLab-Workbench/pull/504) integrada em 6bfa387 com [aprovação do proprietário para preparação](https://github.com/croquete1/BioLab-Workbench/pull/504#issuecomment-7919875099). [CI pós-merge](https://github.com/croquete1/BioLab-Workbench/actions/runs/50852137637). As [quatro receitas nativas revistas](F01-BUILDS.md) vinculam o índice de ferramentas e restringem pesquisas implícitas. Rever as novas referências, resolver os materiais LLVM e SDK e exigir prova de seleção efetiva em isolamento. F01 aberta, 3/47 e 1/14. Sem execução de upstream.
