@@ -116,3 +116,17 @@ Impressões digitais VALIDSIG observadas com código zero após importar as chav
 - D — 5FA4328810B0321AE1AD7DC3BFA4F6851081F31D.
 
 A verificação liga metadados publicados. O chaveiro temporário não estabelece confiança nas identidades. Faltam revisão de confiança, termos por ficheiro e prova da construção dos binários. Nenhuma instalação ou execução de pacotes.
+
+## Diagnóstico offline do canal Visual Studio 17.14.38010.16
+
+F01.1, #7, base bb6fff45dddcb42ce3dbeb0422aa98cb58aa137d. Revisão técnica por agente — não independente. No Linux, comparei o [canal 17](https://aka.ms/vs/17/release/channel) com o catálogo alternativo acima. Para reproduzir com cópias locais, fornecer os 91 703 bytes do canal seguidos dos bytes do catálogo, sem separador ou conversão de texto.
+
+~~~sh
+cat canal.json VisualStudio.vsman | python3 -m scripts.f01_platform channel
+~~~
+
+O modo channel fixa ambos os ficheiros por tamanho e SHA-256 antes de comparar os metadados. Não abre URLs. O canal de SHA-256 14ccdd4929aa08b2a381f35cb19b2fd65242db2fa2a7dd387c595b817a7ed99b declara 30 443 625 bytes e f026598c793676fad0c8dfd413108f108123689687c6f04063d6d8119c11bcb4. Confirmados 17 957 851 bytes e bd78f6c7cb9edc1e9247ef071a42c47fb0a5fe5c5636a118744c8388d801dae1. O resultado esperado é JSON com size_matches e sha256_matches falsos e saída 1. Entradas desconhecidas são recusadas sem relatório de comparação. Os modos catalog e packages continuam a comparar observações locais.
+
+O [canal estável](https://aka.ms/vs/stable/channel) 18.13.12514.329 de SHA-256 b4bfc6b76c0408a363a00b4e7369c892cc24f46b13859dc58a9645a97941dd27 declara 32 010 258 bytes e f20d9f1ee37641a79e4ae049ae4fbb8727d65aee2837e5609caf84623d8bb70f. Observei 18 824 106 bytes e 3f82f14d31c63915cdf1e3caee5c562bb937727423e0d557abe52594addfc29f. Nos quatro pacotes alternativos, as 227 referências coincidem por nome, tamanho declarado, URL e SHA-256 entre catálogos. A comparação manual dos metadados não confirma os binários nem as assinaturas. Manter ambas as versões fora da execução até obter uma distribuição coerente e verificar os restantes requisitos.
+
+No linux-libc-dev fixado, conferi o tamanho e SHA-256 do pacote antes de ler os 988 cabeçalhos sem instalação. Dos dez com SPDX mas sem Linux-syscall-note, cinco indicam MIT e cinco BSD-3-Clause. Em sound/compress_params.h a expressão combina GPL-2.0 WITH Linux-syscall-note e MIT por AND, não por OR. Dos 89 sem SPDX, 58 contêm comentários com termos como copyright, licença ou garantia e 31 ficaram sem correspondência nessa pesquisa. Rever os textos e a utilização efetiva antes de decidir direitos.

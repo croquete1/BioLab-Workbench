@@ -23,6 +23,26 @@ class PlatformTests(unittest.TestCase):
             platform, PACKAGES={"tool": ("1", 1)}, CATALOG_BYTES=len(self.raw),
             CATALOG_SHA256=hashlib.sha256(self.raw).hexdigest()))
 
+    def test_channel_reports_both_mismatches_and_rejects_unpinned_input(self):
+        digest = hashlib.sha256(self.raw).hexdigest()
+        for size_ok, hash_ok in ((True, True), (False, True), (True, False), (False, False)):
+            payload = {"fileName": "VisualStudio.vsman", "size": len(self.raw) + int(not size_ok),
+                       "sha256": digest if hash_ok else "0" * 64}
+            item = {"id": "Microsoft.VisualStudio.Manifests.VisualStudio", "type": "Manifest",
+                    "version": "17.14.38010.16", "payloads": [payload]}
+            channel = json.dumps({"channelItems": [item]}).encode()
+            pair = channel + self.raw
+            with patch.multiple(platform, CHANNEL_BYTES=len(channel),
+                                CHANNEL_SHA256=hashlib.sha256(channel).hexdigest(),
+                                ALTERNATIVE_BYTES=len(self.raw), ALTERNATIVE_SHA256=digest,
+                                ALTERNATIVE_PACKAGES=platform.PACKAGES):
+                report = platform.channel_report(io.BytesIO(pair))
+                self.assertEqual(report["size_matches"], size_ok)
+                self.assertEqual(report["sha256_matches"], hash_ok)
+                for bad in (b"", b"x" + pair[1:], pair[:-1], pair + b"x", pair[:-1] + b"x"):
+                    with self.assertRaises(ValueError):
+                        platform.channel_report(io.BytesIO(bad))
+
     def test_separate_catalogs(self):
         alternative = self.raw + b" "
         with patch.multiple(platform, ALTERNATIVE_BYTES=len(alternative),
