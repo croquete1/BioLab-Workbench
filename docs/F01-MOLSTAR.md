@@ -102,6 +102,10 @@ O bloco Bundled license information de molstar.js identifica duas entradas React
 
 Foram encontrados 78 ficheiros com 26 hashes distintos. A igualdade de textos não dispensa identificar cada pacote abrangido. Para cada nome, selecionar o candidato com conteúdo coincidente, incluindo a correspondência indireta de inline-style-parser. Repetir a pesquisa de nomes de licença em todas as subpastas. Os hashes SHA-256 referem-se aos bytes originais sem conversão de fim de linha. Um ficheiro com outro nome ou uma atribuição no próprio código pode escapar a este filtro. A lista serve para conferir os textos antes da revisão de distribuição.
 
+Dos 78 textos, 75 contêm a expressão MIT License nos primeiros 35 caracteres após normalização. Os restantes correspondem aos candidatos @ungap/structured-clone (ISC), rxjs (Apache-2.0) e tslib (0BSD declarado na lock). É uma triagem de títulos, sem classificação jurídica automática.
+
+Nenhum dos 26 textos distintos foi encontrado integralmente como substring de molstar.js nem do bloco final de licenças, após descodificar UTF-8, converter para minúsculas, reduzir sequências de espaços em branco a um espaço e aparar os extremos. Prefixos de comentários, escapes e reformatação podem impedir a correspondência. Não inferir incumprimento. Para uma distribuição futura, preparar os textos completos por pacote, conservar atribuições e confrontar o conjunto com o manifesto do build efetivo.
+
 | Pacote | Caminho relativo | Bytes | SHA-256 |
 |---|---|---:|---|
 | @ungap/structured-clone | LICENSE | 765 | dc6d4961d8b6ee747231582ae9c53ce1d66bf76bc9f5a28f554c0e97210953bf |
