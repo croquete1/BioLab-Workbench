@@ -1,5 +1,9 @@
 # Estado e continuidade
 
+## F01 após a [#519](https://github.com/croquete1/BioLab-Workbench/pull/519)
+
+Integrada em bd7a1ec com [autorização de merge](https://github.com/croquete1/BioLab-Workbench/pull/519#issuecomment-7930427400). [CI pós-merge](https://github.com/croquete1/BioLab-Workbench/actions/runs/50926532999) Windows/Linux 8/8, upstream-smoke dispensado. [Revisão OpenMM Windows](F01-LLVM.md) com 20 associações PKGBUILD e 11 assinaturas de fontes conferidas. A receita exclui PME apesar da dependência dos testes CPU. Rever a inclusão de PME e dos respetivos testes, a necessidade de llvm-mt e as fontes internas antes de mudar o plano. Sem execução de upstreams ou redistribuição. F01 aberta, 3/47 e 1/14.
+
 ## F01 após a [#518](https://github.com/croquete1/BioLab-Workbench/pull/518)
 
 Integrada em e6f832e com [autorização de merge](https://github.com/croquete1/BioLab-Workbench/pull/518#issuecomment-7929839920). [CI pós-merge](https://github.com/croquete1/BioLab-Workbench/actions/runs/50922310003) Windows/Linux 8/8, upstream-smoke dispensado. O AppContainer confirmou 22 referências, dez fornecedores e 447 pares. A [revisão dos 20 pacotes CLANG64](F01-LLVM.md) acrescenta 15 entradas de ligação e três avisos. Próximo passo documental — cruzar a receita OpenMM com os materiais inventariados e localizar as fontes correspondentes das dependências a distribuir. Redistribuição e execução de upstreams sem autorização. F01 aberta, 3/47 e 1/14.

@@ -315,3 +315,27 @@ Windows, Python 3.14.4. Repetir com `python -m scripts.f01_clang64_coverage` e s
 | Windows e UCRT | Usar apenas os fornecedores da imagem revista. Não copiar ficheiros de System32. A prova de resolução da #518 não concede direitos sobre a imagem. |
 
 Recomendação documental — adiar a redistribuição. Não há pacote final aprovado. Antes de alegar suficiência, cruzar a receita OpenMM com as ferramentas auxiliares, cabeçalhos e bibliotecas requeridos, verificar as fontes e avisos correspondentes e obter revisão aplicável. Nenhuma instalação, compilação ou execução de upstream, alteração de receita ou concessão de direitos.
+
+## OpenMM Windows — correspondência de fontes e requisitos da receita
+
+[Reserva #7](https://github.com/croquete1/BioLab-Workbench/issues/7#issuecomment-7930432453) sobre bd7a1ecb2a0fe976fe25597dcd511f30674bf865. Revisão técnica por agente — não independente. [Índice de bytes e SHA-256](f01-openmm-inputs.json). Windows e Python 3.14.4. Não executar o plano Windows 9d01bdf2 como se já selecionasse CLANG64.
+
+### Bloqueio de configuração reproduzido por leitura estática
+
+O [CMake principal](https://github.com/openmm/openmm/blob/b399af4725573963b46d6c1083fdcf7a37615857/CMakeLists.txt#L469-L474) inclui CTest e emite SEND_ERROR quando os testes CPU estão ativos sem PME. O [subdiretório CPU](https://github.com/openmm/openmm/blob/b399af4725573963b46d6c1083fdcf7a37615857/platforms/cpu/CMakeLists.txt#L15-L19) ativa esses testes por defeito. A [ligação do teste ConstantPotentialForce](https://github.com/openmm/openmm/blob/b399af4725573963b46d6c1083fdcf7a37615857/platforms/cpu/tests/CMakeLists.txt#L20-L28) requer OpenMMPME na configuração partilhada. O plano atual desativa PME. Desligar BUILD_TESTING também impediria os testes de referência.
+
+Proposta para revisão — fixar BUILD_TESTING, OPENMM_BUILD_CPU_TESTS e OPENMM_BUILD_PME_PLUGIN em ON, preservando referência, CPU e biblioteca partilhada. O comparador calcula só o diferencial documental contra o hash completo do plano existente. A alteração acrescentaria o plugin CPU PME e os seus testes ao âmbito. Rever antes de mudar planos, hashes ou autorizações. Não foram gerados comandos de execução.
+
+Conferi dez ficheiros CMake e o cabeçalho PocketFFT contra os blobs da árvore do commit indicado. O [plugin](https://github.com/openmm/openmm/blob/b399af4725573963b46d6c1083fdcf7a37615857/plugins/cpupme/CMakeLists.txt#L67-L74) cita libraries/include/pocketfft. O [ficheiro efetivo](https://github.com/openmm/openmm/blob/b399af4725573963b46d6c1083fdcf7a37615857/libraries/pocketfft/include/pocketfft_hdronly.h) fica em libraries/pocketfft/include, com libraries/pocketfft nos subdiretórios globais. Confirmar a ordem efetiva de inclusão. Preservar os avisos do cabeçalho, condições, ressalvas e restrição de endosso, inclusive nos materiais que acompanhem binários. A presença do ficheiro não prova a sua utilização.
+
+### Ferramentas e fontes
+
+O plano vigente seleciona clang-cl e lld-link. A alternativa candidata liga as funções C, C++, arquivo, ligação e recursos a clang, clang++, llvm-ar, ld.lld e windres. A sexta função, CMAKE_MT, tem llvm-mt.exe em llvm-tools, 34 304 bytes conferidos, fora do grafo de importações anterior. Verificar se é exigida no perfil MinGW e, se utilizada, conferir as importações antes de ampliar a prova isolada. Não transferir a prova das 22 referências para binários adicionais. CMake, CTest, Ninja e Python continuam externos aos 20 pacotes. A receita aponta para Python MSVC mesmo sem wrappers. Rever a procura PythonInterp, o suporte a -pthread e a seleção efetiva do linker. Não há demonstração de suficiência ou de ABI.
+
+Voltei a conferir tamanho e SHA-256 dos 20 [binários empacotados](f01-clang64.json) antes de ler .BUILDINFO. Para cada nome e versão associei pkgbase ao [arquivo de fontes MSYS2](https://repo.msys2.org/mingw/sources/) e comparei pkgbuild_sha256sum com os bytes de PKGBUILD. Os 20 conferem, repartidos por 11 arquivos de 745 697 851 bytes no total. GnuPG do Git para Windows, chaveiro fixado na #515 em diretório temporário, recuperação de chaves desativada. As 11 assinaturas destacadas devolveram código zero e VALIDSIG 5F944B027F7FE2091985AA2EFA11531AA0AA7F57. Mantém-se a ressalva de confiança independente nas raízes.
+
+Inclui libiconv 1.19.1-1 com receita e patches, e as bases LLVM, libc++, llvm-openmp, CRT, headers, winpthreads, libffi, libxml2, zlib e zstd. As três bases MinGW de versão 14.0.0.r777.g38da246f8-2 incluem repositórios Git. Conferir os objetos e revisões necessários, materiais internos, alterações, instruções e completude em ambiente desconectado antes de propor uma oferta de fontes. A correspondência da receita não prova reprodução do binário. Não redistribuir.
+
+### Repetição sem rede
+
+Fornecer a `python -m scripts.f01_openmm_inputs` os conteúdos binários concatenados, sem separadores, pelos tamanhos do índice. Primeiro manifest_tool, depois os ficheiros openmm por chave ordenada, depois .BUILDINFO por chave de binaries, finalmente cada arquivo de sources por chave seguido imediatamente da sua assinatura .sig. Comparação real de 746 022 843 bytes. O modo exige suporte tar Zstandard. Confere hashes e associações sem repetir GnuPG nem validar a extração inicial. Não instala, não invoca CMake e não concede autorização.
