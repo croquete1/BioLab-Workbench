@@ -2,9 +2,9 @@
 
 ## Reconciliação do estado atual — 2026-12-20
 
-Esta página contém revisões históricas; os parágrafos seguintes resumem o estado após as integrações #454, #457, #462, #471, #476, #481 e #482. Não repetir nem tratar como atuais recomendações preliminares que tenham sido substituídas por uma decisão posterior com SHA registado.
+Esta página contém revisões históricas; os parágrafos seguintes resumem o estado após as integrações #454, #457, #462, #471, #476, #481, #482 e #483. Não repetir nem tratar como atuais recomendações preliminares que tenham sido substituídas por uma decisão posterior com SHA registado.
 
-| Critério | Estado verificado na main `c305bb0e36990232ca08cf99faf66fdb7f9c32ea` | Bloqueio que resta |
+| Critério | Estado verificado na main `da9ccd7262ae2deecac03daec554752fde6c6dd3` | Bloqueio que resta |
 |---|---|---|
 | F01.1 | Dossier de versões/SHAs, distribuições, manifestos e avisos parciais em [UPSTREAMS.md](UPSTREAMS.md) e [F01-DISTRIBUTIONS.md](F01-DISTRIBUTIONS.md) | Direitos de recursos OpenMM, âmbito de licenças/avisos e dependências transitivas RDKit/Mol* ainda não demonstrados; candidatos sem prova não podem ser selecionados para integração |
 | F01.2 | Harness sintético integrado por #454; revisão humana qualificada no SHA `7306c5be5cf4f3a7dc98f03c805fe6c80311b127`. Runner RDKit da #476 revisto no HEAD `09564581b774342aa65899ffd560ecfa985ef44c`, integrado em `8de6f6e1b20f539362e1b9e4cfdade4864827fbc`. A #482 corrigiu redirects HTTP, teve revisão humana qualificada e independente no HEAD `88f70b19efd99ec492b2c2b4125f027b2a77aa42` e foi integrada em `c305bb0e36990232ca08cf99faf66fdb7f9c32ea`; CI pré-merge 8/8 | A prova não executou upstreams. Falta aprovação separada do proprietário para o âmbito, comandos e recursos exatos por SO, após fixação de inputs e exclusão de recursos sem direitos |
@@ -12,7 +12,7 @@ Esta página contém revisões históricas; os parágrafos seguintes resumem o e
 
 F01 continua aberta e o roadmap mantém 3/47 critérios, 1/14 fases. As revisões técnicas deste agente são não independentes. O proprietário confirmou revisão humana qualificada e independente da #476 no HEAD exato indicado acima e da #482 no HEAD `88f70b19efd99ec492b2c2b4125f027b2a77aa42`; a confirmação da #482 e autorização de merge ficaram registadas no chat. A aprovação documental não é parecer jurídico nem autoriza instalação, importação, execução ou redistribuição.
 
-O snapshot acima usa a main `c305bb0e36990232ca08cf99faf66fdb7f9c32ea`, após a reconciliação documental #481 e a correção de segurança #482. Estas integrações não fecham critérios F01 nem autorizam smoke tests.
+O snapshot acima usa a main `da9ccd7262ae2deecac03daec554752fde6c6dd3`, após a reconciliação documental #481, a correção de segurança #482 e a atualização factual #483. Estas integrações não fecham critérios F01 nem autorizam smoke tests.
 
 ## Revisão técnica da candidata F01.2 no PR #476 — runner RDKit (2026-12-20)
 
@@ -227,3 +227,11 @@ A implementação cria `_RejectHttpRedirects` e `_open_without_redirects`, usado
 O proprietário confirmou no chat a revisão humana qualificada e independente do agente no HEAD exato `88f70b19efd99ec492b2c2b4125f027b2a77aa42` e autorizou o merge. CI pré-merge [50695556693](https://github.com/croquete1/BioLab-Workbench/actions/runs/50695556693) passou 8/8 checks obrigatórios Windows/Linux e Rust; `upstream-smoke` foi ignorado pelo gate fechado. A PR foi integrada por squash em `c305bb0e36990232ca08cf99faf66fdb7f9c32ea`. CI pós-merge [50696473262](https://github.com/croquete1/BioLab-Workbench/actions/runs/50696473262) também passou 8/8 checks obrigatórios; `upstream-smoke` foi ignorado pelo gate. Estes resultados validam código e documentação nos runners, não execução de upstream.
 
 A revisão técnica manual do diff não identificou outros problemas no âmbito revisto. O setup Codex Security foi validado, mas o scan não iniciou e devolveu `Review changes requires a non-bare Git worktree with a resolvable HEAD`; não há relatório formal nem alegação de ausência de findings. Não foi descarregado, instalado, importado ou executado upstream. A correção não abre `RDKIT_PROVENANCE_GATE`, não altera o âmbito aprovado e não fecha critério F01.2.
+
+## F01.2 — timeout pós-merge na configuração de ACLs Windows (#483)
+
+**Revisão técnica por agente — não independente.** Main/base `da9ccd7262ae2deecac03daec554752fde6c6dd3`; reserva [#7897267892](https://github.com/croquete1/BioLab-Workbench/issues/7#issuecomment-7897267892). O CI pós-merge da #483, run [50697846734](https://github.com/croquete1/BioLab-Workbench/actions/runs/50697846734), falhou apenas no job Windows docs: `python -m scripts.f01_sandbox windows` expirou na fase `configure-appcontainer-acls`, após o limite de 60 s. O job não iniciou o smoke upstream.
+
+A fase aplicava `/reset /T`, `/inheritance:r /T` e `/grant:r /T` à pasta sandbox recém-criada e vazia, e um `/grant /T` a toda a instalação Python. Os ACEs Python e sandbox já declaram herança (OI)(CI). Um ensaio Windows local confirmou que acrescentar um ACE desse tipo sem `/T` torna-o efetivo num ficheiro existente descendente. A candidata elimina essas travessias; preserva o grant de leitura/execução do Python, a ACL não herdada da sandbox, a opção read-only, os limites e a validação de ACL efetiva.
+
+A regressão expande o teste existente `test_windows_appcontainer_access_uses_bounded_admin_scope`, sem novo ID. Em Windows local, `F01_TEST_WINDOWS_ACL=true` executou a aplicação e leitura das ACLs numa árvore temporária e confirmou ACE herdado de leitura/execução no ficheiro Python e ausência de escrita pelo AppContainer na raiz read-only. Suite `tests.test_f01_sandbox`: 17/17; integração ACL dirigida: 1/1; `py_compile` e `git diff --check`: PASS. A execução completa do processo AppContainer não é permitida fora de GitHub Actions e a validação Windows/Linux do novo SHA ainda está pendente. Nenhum upstream foi instalado, importado ou executado; F01 mantém 3/47 critérios, 1/14 fases.

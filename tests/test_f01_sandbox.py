@@ -785,12 +785,16 @@ class F01SandboxTests(unittest.TestCase):
         self.assertIn("user VHDX ACL verification failed", volume_script)
         self.assertIn("AppContainer Python ACL verification failed", volume_script)
         self.assertIn("user Python ACL verification failed", volume_script)
-        self.assertIn("/reset /T /C", volume_script)
-        self.assertIn("/inheritance:r /T /C", volume_script)
+        self.assertIn("/reset /C", volume_script)
+        self.assertIn("/inheritance:r /C", volume_script)
         self.assertIn("/grant:r $rootGrant $userRootGrant", volume_script)
+        self.assertNotIn("/T", volume_script)
         self.assertIn("$rootAcl.AreAccessRulesProtected", volume_script)
         self.assertIn("F01_SANDBOX_READ_ONLY", volume_script)
-        self.assertIn("/grant $pythonGrant $userPythonGrant /T", volume_script)
+        self.assertIn(
+            "& $icaclsPath $env:F01_PYTHON_DIR /grant $pythonGrant $userPythonGrant | Out-Null",
+            volume_script,
+        )
         self.assertIn("$rootAcl = Get-Acl -LiteralPath $env:F01_SANDBOX_DIR", volume_script)
         self.assertIn("$pythonAcl = Get-Acl -LiteralPath $env:F01_PYTHON_DIR", volume_script)
         self.assertIn("/setintegritylevel medium", guard_script)
@@ -868,6 +872,63 @@ class F01SandboxTests(unittest.TestCase):
                 )
                 self.assertEqual(acl_result, "F01_GUARD_READ_ONLY_ACL_OK")
                 self.assertEqual(guard.read_bytes(), b"protected")
+            with tempfile.TemporaryDirectory(prefix="biolab-f01-inherited-acl-") as temporary:
+                volume_root = Path(temporary) / "volume"
+                volume_root.mkdir()
+                sandbox_root = volume_root / "sandbox"
+                sandbox_root.mkdir()
+                python_root = volume_root / "python"
+                python_file = python_root / "Lib" / "probe.py"
+                python_file.parent.mkdir(parents=True)
+                python_file.write_bytes(b"pass\n")
+
+                f01_sandbox._prepare_windows_appcontainer_access(
+                    volume_root,
+                    sandbox_root,
+                    python_root,
+                    appcontainer_sid,
+                    read_only_sandbox=True,
+                )
+                inherited_acl_result = f01_sandbox._powershell(
+                    "$ErrorActionPreference='Stop'; "
+                    "$sid='S-1-15-2-12345'; "
+                    "$pythonAcl=Get-Acl -LiteralPath $env:F01_TEST_PYTHON_FILE; "
+                    "$pythonRules=$pythonAcl.GetAccessRules($true,$true,"
+                    "[System.Security.Principal.SecurityIdentifier]); "
+                    "$pythonPackage=@($pythonRules | Where-Object { "
+                    "$_.IdentityReference.Value -eq $sid -and $_.IsInherited -and "
+                    "$_.AccessControlType -eq [System.Security.AccessControl.AccessControlType]::Allow }); "
+                    "$read=[System.Security.AccessControl.FileSystemRights]::ReadAndExecute; "
+                    "$write=[System.Security.AccessControl.FileSystemRights]::WriteData -bor "
+                    "[System.Security.AccessControl.FileSystemRights]::AppendData -bor "
+                    "[System.Security.AccessControl.FileSystemRights]::WriteAttributes -bor "
+                    "[System.Security.AccessControl.FileSystemRights]::WriteExtendedAttributes -bor "
+                    "[System.Security.AccessControl.FileSystemRights]::Delete; "
+                    "$pythonReadOnly=@($pythonPackage | Where-Object { "
+                    "($_.FileSystemRights -band $read) -eq $read -and "
+                    "($_.FileSystemRights -band $write) -eq 0 }); "
+                    "$sandboxAcl=Get-Acl -LiteralPath $env:F01_TEST_SANDBOX; "
+                    "$sandboxRules=$sandboxAcl.GetAccessRules($true,$true,"
+                    "[System.Security.Principal.SecurityIdentifier]); "
+                    "$sandboxPackage=@($sandboxRules | Where-Object { "
+                    "$_.IdentityReference.Value -eq $sid -and "
+                    "$_.AccessControlType -eq [System.Security.AccessControl.AccessControlType]::Allow }); "
+                    "$sandboxReadOnly=@($sandboxPackage | Where-Object { "
+                    "($_.FileSystemRights -band $read) -eq $read -and "
+                    "($_.FileSystemRights -band $write) -eq 0 }); "
+                    "if (!$pythonReadOnly -or !$sandboxAcl.AreAccessRulesProtected -or !$sandboxReadOnly) { "
+                    "throw 'inherited Python or read-only sandbox ACL mismatch' }; "
+                    "Write-Output 'F01_INHERITED_PYTHON_ACL_OK'",
+                    environment={
+                        "F01_TEST_PYTHON_FILE": str(python_file),
+                        "F01_TEST_SANDBOX": str(sandbox_root),
+                    },
+                    timeout=f01_sandbox.WINDOWS_ADMIN_OPERATION_TIMEOUT_SECONDS,
+                )
+                self.assertEqual(
+                    inherited_acl_result,
+                    "F01_INHERITED_PYTHON_ACL_OK",
+                )
         with patch.object(
             f01_sandbox, "_powershell", return_value="F01_GUARD_MEDIUM_SET",
         ), patch.object(
