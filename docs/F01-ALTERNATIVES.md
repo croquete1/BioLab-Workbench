@@ -1,5 +1,22 @@
 # F01.1 — alternativas de distribuição e prova de origem
 
+## MinimalLib — referências por função e fronteira JavaScript
+
+Revisão técnica por agente — não independente. [Reserva](https://github.com/croquete1/BioLab-Workbench/issues/7#issuecomment-7970652689), base 9d05a3daae95138a0d6ab065a0ea5dab13b860a8. Mesmo pacote, log, fontes, avisos e restrições da revisão abaixo. Nenhum dado ou peso adicional.
+
+1. Aceitar para triagem documental a leitura de instruções com `python -m scripts.f01_wasm_attribution pacote.tgz job.log`. No módulo fixado, os 7 295 corpos contêm 34 370 pares distintos de chamador e destino direto. Há chamadas indiretas em 1 722 corpos. Uma constante i32 coincide com o início de um dos caminhos em 633 corpos (626 com um caminho, sete com dois). Os outros 6 662 não têm esta pista. Cobertura de 146 dos 153 literais, ficando sete do Boost.JSON sem referência imediata. Coincidência numérica, código incorporado e funções partilhadas impedem inferir autoria ou direitos por este método. Manter a atribuição integral pendente e a alternativa de nova construção atestada.
+2. Avaliar o contrato sintético dos 49 imports em Windows e Linux x64. Há 213 pares diretos entre corpos e imports, cobrindo todas as chaves do carregador. A sonda Node reexporta funções simuladas num módulo sem código do candidato, com memória definida internamente e 23 assinaturas distintas. Confere a conversão de resultados e rejeita imports ausentes e Number no lugar de BigInt. A primeira letra de cada assinatura é o retorno (v vazio, i i32, j i64, d f64). E, I, J, K, M e S recebem i64. Comparar a sequência de shape do relatório com shapes da sonda, pela ordem de importação.
+
+| Operação a rever | Índices WebAssembly dos chamadores diretos |
+|---|---|
+| Ficheiros, descritores e mapeamentos | 1314, 2620, 4375–4378, 4703, 6831 |
+| globalThis ou Module | 488, 1301, 2320, 3702, 3842, 6969 |
+| Crescimento de memória | 995 |
+| Ambiente | 7343 |
+| Aleatoriedade | 5205 |
+
+O grafo inclui ramos que podem nunca correr. A sonda do anfitrião corre fora do AppContainer e do contentor Linux. A política Node de leitura não prova negação de rede. Rever separadamente o executável e dependências em cada imagem e demonstrar a sonda no recinto com 512 MiB, 32 processos e 45 s, incluindo erro de leitura, cancelamento e limpeza. Não transferir a autorização do perfil Python. O carregador publicado, ensaio real e redistribuição continuam adiados.
+
 ## MinimalLib — composição observável sem mapa
 
 Revisão técnica por agente — não independente. [Reserva](https://github.com/croquete1/BioLab-Workbench/issues/7#issuecomment-7969995693), base 1f37e277d60d3ef4d448d2f3aec9c2eaef615ae6. Mantêm-se a proveniência, licenças, avisos e lacunas do SDK descritos abaixo. Sem dados, pesos ou instalação.
