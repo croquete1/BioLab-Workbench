@@ -234,9 +234,34 @@ def check_receipt(statement: dict, times: list[datetime], measured: dict, artifa
         raise ValueError from error
 
 
+def profile(system: str, revision: str) -> dict:
+    if system not in build.SYSTEMS:
+        raise ValueError
+    workflow = "f01-openmm-" + system + ".yml"
+    ref = Reference(PROJECT, "1487464566", "16768315", "refs/heads/main", workflow, revision)
+    fields = ref.fields()
+    requirements = build.plan("openmm", system)["requirements"]
+    return {"workflow": workflow, "revision": revision, "trigger": "workflow_dispatch",
+            "jobs": {"build": requirements["runner"], "sign": "ubuntu-24.04"},
+            "limits": requirements["limits"], "runs": 2,
+            "plan_sha256": build.fingerprint(delivery.proposal(system)),
+            "verify_args": ["attestation", "verify", "artifact", "--repo", PROJECT,
+                            "--deny-self-hosted-runners", "--cert-oidc-issuer", ISSUER,
+                            "--cert-identity", fields["subjectAlternativeName"],
+                            "--signer-digest", revision, "--source-ref", ref.ref,
+                            "--source-digest", revision, "--predicate-type", PREDICATE,
+                            "--format", "json"],
+            "producer_qualified": False, "execution_authorized": False,
+            "redistribution_authorized": False}
+
+
 def compare(stream: BinaryIO, system: str, workflow: str, revision: str,
             names: tuple[str, str] | None = None, *, transfers: bool = False,
-            receipts: bool = False) -> dict:
+            receipts: bool = False, joint: bool = False) -> dict:
+    if joint:
+        config = profile(system, revision)
+        if workflow != config["workflow"] or names != ("build", "sign") or not receipts:
+            raise ValueError
     if receipts and not transfers:
         raise ValueError
     signers = []
@@ -245,19 +270,43 @@ def compare(stream: BinaryIO, system: str, workflow: str, revision: str,
     uploads = []
     reference = Reference(PROJECT, "1487464566", "16768315", "refs/heads/main", workflow, revision)
     key = build.fingerprint(delivery.proposal(system))
-    exports = [read_export(build.metadata_frame(stream), reference) for _ in range(2)]
-    statements = [row[0] for row in exports]
+    if joint:
+        records = decode(build.metadata_frame(stream))
+        if not isinstance(records, list) or len(records) != 2:
+            raise ValueError
+        exports = [read_export(json.dumps([row], allow_nan=False).encode(), reference) for row in records]
+        # The registry returns attestations by digest, in no guaranteed run order.
+        pending = {row[2]["runInvocationURI"]: row for row in exports}
+        if len(pending) != 2:
+            raise ValueError
+        exports = []
+    else:
+        exports = [read_export(build.metadata_frame(stream), reference) for _ in range(2)]
     if names is not None:
         label = build.plan("openmm", system)["requirements"]["runner"]
         runners = set()
-        for _, times, cert in exports:
+        for index in range(2):
             run = decode(build.metadata_frame(stream))
             jobs = decode(build.metadata_frame(stream))
+            if joint:
+                if not isinstance(run, dict) or run.get("event") != config["trigger"]:
+                    raise ValueError
+                run_id, attempt = identifier(run.get("id")), identifier(run.get("run_attempt"))
+                uri = f"https://github.com/{PROJECT}/actions/runs/{run_id}/attempts/{attempt}"
+                if uri not in pending:
+                    raise ValueError
+                exports.append(pending.pop(uri))
+            _, times, cert = exports[index]
             runners.update(check_run(reference, cert, times, run, jobs, names, label))
             if transfers:
                 job = selected_job(jobs["jobs"], names[0], run["id"], run["run_attempt"], revision)
                 if receipts:
                     signers.append(selected_job(jobs["jobs"], names[1], run["id"], run["run_attempt"], revision))
+                if joint:
+                    labels = signers[-1].get("labels")
+                    if (len(jobs["jobs"]) != 2 or not isinstance(labels, list)
+                            or config["jobs"]["sign"] not in labels):
+                        raise ValueError
                 uploads.append((decode(build.metadata_frame(stream)), run, job))
         if len(runners) != 4:
             raise ValueError
@@ -277,6 +326,7 @@ def compare(stream: BinaryIO, system: str, workflow: str, revision: str,
         for i, (statement, times, _) in enumerate(exports):
             _, run, job = uploads[i]
             check_receipt(statement, times, observations[i], ids[i], run, job, signers[i])
+    statements = [row[0] for row in exports]
     result = build.check_pair(statements, observations, key, delivery.materials(system))
     return {**result, "transfer_records_match": transfers, "artifact_ids": ids,
             "receipt_fields_match": receipts,
@@ -287,6 +337,13 @@ def compare(stream: BinaryIO, system: str, workflow: str, revision: str,
 
 
 def main() -> int:
+    if len(sys.argv) == 4 and sys.argv[1] in ("--profile", "--joint-receipts"):
+        system, revision = sys.argv[2:]
+        config = profile(system, revision)
+        if sys.argv[1] == "--profile":
+            return write_inventory_json(config)
+        return write_inventory_json(compare(sys.stdin.buffer, system, config["workflow"], revision,
+                                            ("build", "sign"), transfers=True, receipts=True, joint=True))
     if sys.argv[1:2] == ["--measure-receipt"]:
         if len(sys.argv) != 8 or any(not re.fullmatch(r"[1-9][0-9]{0,19}", v) for v in sys.argv[3:]):
             raise ValueError
