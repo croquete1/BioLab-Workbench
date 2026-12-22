@@ -1,5 +1,38 @@
 # F01.1 — alternativas de distribuição e prova de origem
 
+## MinimalLib — alvos de ligação e candidato Windows
+
+Revisão técnica por agente — não independente. [Reserva](https://github.com/croquete1/BioLab-Workbench/issues/7#issuecomment-7967681909), base 641ab535474a6f7b8fa0c70651a47e61784fabff. Em Windows, sem instalação ou execução de candidatos, dados ou pesos adicionais.
+
+### Limite da evidência de ligação
+
+O [run 45882973763](https://github.com/rdkit/rdkit/actions/runs/45882973763) devolveu zero artefactos pela API. A [release](https://github.com/rdkit/rdkit/releases/tag/Release_2026_09_3) não apresenta anexos. Os cinco membros do tarball npm não incluem mapa de ligação. Não foi encontrado um mapa original nestes canais. O [grafo de alvos](f01-wasm-link-inputs.json) descreve dependências de compilação. Continua a faltar a atribuição de objetos e intervalos do módulo final pelo linker.
+
+O grafo fixa os SHA-256 de 39 ficheiros CMake da [revisão RDKit](https://github.com/rdkit/rdkit/tree/2b54009e0b381fa12447402412dd0701d16f8138). A partir de [MinimalLib](https://github.com/rdkit/rdkit/blob/2b54009e0b381fa12447402412dd0701d16f8138/Code/MinimalLib/CMakeLists.txt), considerar as opções registadas no [job 140126606056](https://github.com/rdkit/rdkit/actions/runs/45882973763/job/140126606056) e os valores por omissão de RXN e SUBSTRUCTLIBRARY. Deduplicar RGroupDecomposition. Seguir LINK_LIBRARIES entre alvos RDKit, incluindo as ligações condicionais Depictor a coordgen, GraphMol a RingDecomposerLib e RDInchiLib a Inchi. A [resolução de Inchi](https://github.com/rdkit/rdkit/blob/2b54009e0b381fa12447402412dd0701d16f8138/Code/cmake/Modules/FindInchi.cmake) prevê também uma biblioteca externa. A projeção local é coerente com a criação de libRDKitInchi.a.
+
+O [verificador](../scripts/f01_wasm_rights.py) confronta o conjunto alcançável de 20 alvos diretos e 18 transitivos com as 38 linhas de criação de bibliotecas estáticas RDKit. Não inclui libfreetype.a ou libz.a na contagem. Preservar os bytes do log original, sem conversão de terminal. O comando `python -m scripts.f01_wasm_rights link-log build.log --inchi INCHI-1-SRC.zip` requer a fotografia SHA-256 5a2e6a7671a0a10d71adbb0f2faa9c7601b4e2d60f613ef274094b1373d6c022. O hash permite repetir a análise. A assinatura SLSA do tarball não autentica o log.
+
+### Direitos transitivos
+
+Os 57 caminhos C de Inchi.dir no log correspondem a ficheiros do [ZIP 1.07.3](https://github.com/IUPAC-InChI/InChI/releases/download/v1.07.3/INCHI-1-SRC.zip), SHA-256 b42d828b5d645bd60bc43df7e0516215808d92e5a46c28e12b1f4f75dfaae333. Os 57 identificadores Git calculados coincidem com a [árvore da tag](https://github.com/IUPAC-InChI/InChI/tree/0b3e941d29289f3e5024c9ecfd45186285319420/INCHI-1-SRC). O verificador repete a comparação com o índice SHA-256 dos caminhos e conteúdos. O log não fixa o hash do ZIP usado na máquina de compilação.
+
+Em 56 fontes consta o aviso MIT de IUPAC e InChI Trust. A [fonte restante](https://github.com/IUPAC-InChI/InChI/blob/0b3e941d29289f3e5024c9ecfd45186285319420/INCHI-1-SRC/INCHI_BASE/src/sha2.c) atribui autoria a Paul Bakker e Christophe Devine e limita a indicação MIT à combinação com InChI. **Excluir** a distribuição avulsa dessa fonte. Preservar ambos os avisos e rever a combinação efetiva antes de promover o módulo. O ZIP contém também uma licença Apache-2.0 em INCHI_API/tbb. Nenhum dos 57 caminhos está nessa pasta. A análise não cobre todos os cabeçalhos, objetos incorporados ou modificações locais.
+
+| Componente da receita | Fonte do aviso | SHA-256 do texto |
+|---|---|---|
+| Boost 1.87.0 | [BSL-1.0](https://github.com/boostorg/boost/blob/c89e6267665516192015a9e40955e154466f4f68/LICENSE_1_0.txt) | c9bff75738922193e67fa726fa225535870d2aa1059f91452c411736284ad566 |
+| FreeType 2.13.3 | [FTL](https://github.com/freetype/freetype/blob/42608f77f20749dd6ddc9e0536788eaad70ea4b5/docs/FTL.TXT) | 08c135755dd589039470f1fdbb400daaabaaa50d0b366d19cebff4d22986baa1 |
+| FreeType 2.13.3 | [GPLv2](https://github.com/freetype/freetype/blob/42608f77f20749dd6ddc9e0536788eaad70ea4b5/docs/GPLv2.TXT) | c4120c6752c910c299e3bd9cb3a46ff262c268303ca2069b61f92f10a5656c18 |
+| zlib 1.3.2 | [Zlib](https://github.com/madler/zlib/blob/da607da739fa6047df13e66a2af6b8bec7c2a498/LICENSE) | e32ff4e00d9d94930537635291da39e7e612703334bf6fde8c7f1686fe8a45a2 |
+
+O comando de configuração de FreeType desativa zlib, bzip2, PNG, HarfBuzz e Brotli nessa biblioteca. O build RDKit configura zlib separadamente. A escolha de termos para FreeType e a verificação de componentes de Emscripten ficam pendentes.
+
+### Windows x64 e equivalência do ensaio
+
+**Avaliar** Node.js 24.22.3 x64 com o mesmo módulo npm nos dois sistemas. O node.exe instalado tem 93 944 648 bytes, SHA-256 86fc4785327db5f5c7558dc6156c543b433c313e813a222e088086222ab4afa6 igual à entrada win-x64/node.exe no [manifesto](https://nodejs.org/dist/v24.22.3/SHASUMS256.txt) com [verificação anterior](F01-BUILDS.md). Get-AuthenticodeSignature indicou Valid e OpenJS Foundation. Os [avisos de Node](https://github.com/nodejs/node/blob/v24.22.3/LICENSE) têm SHA-256 5888dbb9a1d2b18f2c3e6c5f6af1b39de658372b402a0577b002777f14c62ace. As 11 referências PE diretas incluem WS2_32.dll e USERENV.dll. Isso não prova resolução no AppContainer nem acesso efetivo. As bases MSYS2 clang64, ucrt64 e mingw64 consultadas não continham entrada rdkit.
+
+O [âmbito atual](../scripts/f01_artifact_smoke.py) fixa CPython 3.15.3, uma wheel por sistema, 512 MiB, 32 processos e 45 segundos. Exige contagem de átomos e fórmula. O ficheiro de declarações de MinimalLib contém get_num_atoms. Não foi identificado um método direto para a fórmula. O [código de get_descriptors](https://github.com/rdkit/rdkit/blob/2b54009e0b381fa12447402412dd0701d16f8138/Code/MinimalLib/common.h) serializa valores numéricos. Não aceitar um resultado parcial como equivalente. O perfil Node fica fora do runner até demonstrar o contrato completo, validar as bibliotecas em isolamento, rever o carregador e obter autorização por sistema. Não herdar a aprovação do runner Python.
+
 ## Carregador MinimalLib e publicação Debian
 
 Revisão técnica por agente — não independente. [Reserva](https://github.com/croquete1/BioLab-Workbench/issues/7#issuecomment-7965854998) na base e0333632303fe71b252e2fa55776e1542d2a1dc1. Verificação em Windows sem executar candidatos, instalar pacotes ou descarregar rdkit-data.

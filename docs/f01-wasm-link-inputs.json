@@ -1,0 +1,289 @@
+{
+  "cmake_sha256": {
+    "CMakeLists.txt": "e2694f818adf87319dc319361904867c5c89b8f09f35e4ddaeb6fb857962eb35",
+    "Code/Catalogs/CMakeLists.txt": "ad71e165df3d8d404472e089a23a646e560e51ce4834777abdf5e60cf88d8baa",
+    "Code/DataStructs/CMakeLists.txt": "dcae48e4482f37a1ad6972b2de5423359037c601b85ef420431d10f2176fc23a",
+    "Code/Geometry/CMakeLists.txt": "5c5e51e319b26e445b4f7246ab3de110bd03a915d98b66161a15bc86873e2a37",
+    "Code/GraphMol/Abbreviations/CMakeLists.txt": "c471a7d762013cbe970d3098ad276b1bef57dd5f058af18ea827a05af6f798b1",
+    "Code/GraphMol/CIPLabeler/CMakeLists.txt": "22f9a3025ea6cc8d3bc05401a9ea2b269604243c0bbe81e5e9cf2411e64a0fef",
+    "Code/GraphMol/CMakeLists.txt": "d63dfa28b6635e87bf424b32a405557afa9411dc2c446d0350cb7e0f0d661c6f",
+    "Code/GraphMol/ChemReactions/CMakeLists.txt": "8eb98e5931fdc028fc1e85e3493ccbccb7e3bbd71e9d9aca970fa80596b553b6",
+    "Code/GraphMol/ChemTransforms/CMakeLists.txt": "0a14b83f32880b210cecb36a43b968eefd34bb0ba2b4454d1608bdf75662d83d",
+    "Code/GraphMol/Depictor/CMakeLists.txt": "c2a0bd4f19b82bd7354c4000be4e06fb41d1f59bb227e49e10703f702c39c6d2",
+    "Code/GraphMol/Descriptors/CMakeLists.txt": "de3752a8928198c446cd795bdd2f4fbab6fc3480d17083f5cca04191ccd051d8",
+    "Code/GraphMol/FMCS/CMakeLists.txt": "4a0b8c9559b490540f07b75c9b397d750ffe7eadf1c5cd7afad198ce25ae0177",
+    "Code/GraphMol/FileParsers/CMakeLists.txt": "9c74fe1ad961956337f9af235abd410462bbd259b52e73ee680a82ca28484004",
+    "Code/GraphMol/FilterCatalog/CMakeLists.txt": "61c1218a691c163971560f6f9c3141f3ca52917a79ea28ce5b6b47a68fca35d0",
+    "Code/GraphMol/Fingerprints/CMakeLists.txt": "faa486adb0dcbe682458a4df8da90df74aa9675471a24283f60a6dd125e85f28",
+    "Code/GraphMol/GeneralizedSubstruct/CMakeLists.txt": "1eca849a4f28bfe27611a8c8b5b35a3aeefca0fad331d74c434b38d91a2bc2ef",
+    "Code/GraphMol/GenericGroups/CMakeLists.txt": "1b62c4bb5c0ebd5a6bc0d04dd6dd8cdcfcd7b268941c7d6a66ce8618b1c86506",
+    "Code/GraphMol/MMPA/CMakeLists.txt": "64e040c669c142ae57e77e99933bb3bb83842cf26e3a6ea27178891219459ad3",
+    "Code/GraphMol/MolAlign/CMakeLists.txt": "e25787874e89d4a0b5fc8b6b4557743a4365abbbdde612ff54e21dfc414af164",
+    "Code/GraphMol/MolDraw2D/CMakeLists.txt": "0fd28bd2f2a8caf0e2bbaca87496192caeee72d3b7e9f7d2ddc56da6e034e12c",
+    "Code/GraphMol/MolEnumerator/CMakeLists.txt": "36bdde8a6a23427e4ad1d291099adcfbe763aa6429d57aecb971e947712863d6",
+    "Code/GraphMol/MolInterchange/CMakeLists.txt": "4a9ce25d4d3d0cf80ad9c3d41b2e5dba8b781b551e4792f9eaa6ae6083fb0c78",
+    "Code/GraphMol/MolStandardize/CMakeLists.txt": "ac57e5756258f6025046c26cdb57592c5a0b6626f5fc508ce55005fd24950ea9",
+    "Code/GraphMol/MolTransforms/CMakeLists.txt": "c0ea69e37ab9bdcc50dff9cf9bbb481fffedd96bf5e06d6fdcc4ff915e2680b2",
+    "Code/GraphMol/PartialCharges/CMakeLists.txt": "031f1b0fa0c4e3fba3054bbebb26a9988d0c5b8bf59f807e61f77d1d0ee40d4f",
+    "Code/GraphMol/RGroupDecomposition/CMakeLists.txt": "3970a12fc927b34a51bd3c20270d835002f801fca51857c2221f95e57cd1ea0a",
+    "Code/GraphMol/SmilesParse/CMakeLists.txt": "b6d992e0a998d57f8694307effcb66ce2c809b1a6633873d453a968ed3792aa5",
+    "Code/GraphMol/Subgraphs/CMakeLists.txt": "34b7506d688e3fb49583b66437aa544500ed89bb48b84937e6041209abf207d1",
+    "Code/GraphMol/Substruct/CMakeLists.txt": "953e7ada8ecea68c9d44e9b71c4fe1992f76cd7a98d748fb605561a4ea855255",
+    "Code/GraphMol/SubstructLibrary/CMakeLists.txt": "47a04536fca0d8e260a0c06affad6c717d0a09bbabd4f7a7c685abb3b5bbce55",
+    "Code/GraphMol/TautomerQuery/CMakeLists.txt": "028e122ad96f019c93bebfec014c048a39974ea778fb5d79509416756c10e961",
+    "Code/MinimalLib/CMakeLists.txt": "97afea28c3db1477bfe9c6fbec6987d26a5e72cf30091205e52f3cc673307600",
+    "Code/Numerics/Alignment/CMakeLists.txt": "0b4f8e68c26b845d09d2b493a1996dcfe6fd87eba34b11a3ca5b29bfca358fd2",
+    "Code/Numerics/EigenSolvers/CMakeLists.txt": "86b5b1c624bdda0473ec02d970b392fb8134a77d39de645803719ed38a6661f0",
+    "Code/RDGeneral/CMakeLists.txt": "113ee049e6537e5b9c20264373f7a8624db0cbc4d09b5e4d03854eb5cf84c212",
+    "External/CoordGen/CMakeLists.txt": "4cdb6d5a60b23f916ec1dc5b9f30ea10fa5c369092b12981802234ba571420ff",
+    "External/GA/CMakeLists.txt": "757d450d5006c2bdbbc7e09eea0c8f1af2a4330c11c9ecec0cc84b211b367a7c",
+    "External/INCHI-API/CMakeLists.txt": "f6ba04e338dbaf60547adde0e6be62e647f5d2bcaaddb392482ec0500bcdb41a",
+    "External/RingFamilies/CMakeLists.txt": "28ec4bdaf5d19f115bda08cc4836e23af229b9017ded928e307ab1edacd5eaa0"
+  },
+  "commit": "2b54009e0b381fa12447402412dd0701d16f8138",
+  "direct": [
+    "Abbreviations",
+    "CIPLabeler",
+    "ChemReactions",
+    "ChemTransforms",
+    "Depictor",
+    "Descriptors",
+    "FMCS",
+    "FileParsers",
+    "Fingerprints",
+    "GraphMol",
+    "MMPA",
+    "MolDraw2D",
+    "MolInterchange",
+    "RDGeneral",
+    "RDGeometryLib",
+    "RDInchiLib",
+    "RGroupDecomposition",
+    "SmilesParse",
+    "SubstructLibrary",
+    "SubstructMatch"
+  ],
+  "job": 140126606056,
+  "original_link_map": false,
+  "targets": {
+    "Abbreviations": [
+      "GraphMol",
+      "RDGeneral",
+      "SmilesParse",
+      "SubstructMatch"
+    ],
+    "Alignment": [
+      "RDGeometryLib"
+    ],
+    "CIPLabeler": [
+      "GraphMol"
+    ],
+    "Catalogs": [
+      "RDGeneral"
+    ],
+    "ChemReactions": [
+      "ChemTransforms",
+      "DataStructs",
+      "Depictor",
+      "FileParsers",
+      "FilterCatalog",
+      "Fingerprints",
+      "GraphMol",
+      "SubstructMatch"
+    ],
+    "ChemTransforms": [
+      "Depictor",
+      "GraphMol",
+      "SmilesParse",
+      "SubstructMatch"
+    ],
+    "DataStructs": [
+      "RDGeneral"
+    ],
+    "Depictor": [
+      "GraphMol",
+      "MolAlign",
+      "MolTransforms",
+      "RDGeneral",
+      "SmilesParse",
+      "SubstructMatch",
+      "coordgen"
+    ],
+    "Descriptors": [
+      "ChemTransforms",
+      "EigenSolvers",
+      "FileParsers",
+      "Fingerprints",
+      "GraphMol",
+      "MolTransforms",
+      "PartialCharges",
+      "RDGeneral",
+      "SmilesParse",
+      "Subgraphs",
+      "SubstructMatch"
+    ],
+    "EigenSolvers": [
+      "RDGeneral"
+    ],
+    "FMCS": [
+      "ChemTransforms",
+      "Depictor",
+      "FileParsers",
+      "GraphMol",
+      "SmilesParse",
+      "SubstructMatch"
+    ],
+    "FileParsers": [
+      "ChemTransforms",
+      "Depictor",
+      "GenericGroups",
+      "GraphMol",
+      "SmilesParse",
+      "SubstructMatch"
+    ],
+    "FilterCatalog": [
+      "Catalogs",
+      "GraphMol",
+      "SmilesParse",
+      "Subgraphs",
+      "SubstructMatch"
+    ],
+    "Fingerprints": [
+      "CIPLabeler",
+      "DataStructs",
+      "GraphMol",
+      "RDGeneral",
+      "SmilesParse",
+      "Subgraphs",
+      "SubstructMatch"
+    ],
+    "GeneralizedSubstruct": [
+      "Fingerprints",
+      "GraphMol",
+      "MolEnumerator",
+      "SmilesParse",
+      "SubstructMatch",
+      "TautomerQuery"
+    ],
+    "GenericGroups": [
+      "GraphMol",
+      "RDGeneral"
+    ],
+    "GraphMol": [
+      "RDGeneral",
+      "RDGeometryLib",
+      "RingDecomposerLib"
+    ],
+    "Inchi": [],
+    "MMPA": [
+      "ChemTransforms",
+      "Depictor",
+      "FileParsers",
+      "GraphMol",
+      "RDGeneral",
+      "SubstructMatch"
+    ],
+    "MolAlign": [
+      "Alignment",
+      "GraphMol",
+      "MolTransforms",
+      "RDGeneral",
+      "SmilesParse",
+      "SubstructMatch"
+    ],
+    "MolDraw2D": [
+      "ChemReactions",
+      "Depictor",
+      "EigenSolvers",
+      "GraphMol",
+      "MolTransforms",
+      "Subgraphs",
+      "SubstructMatch"
+    ],
+    "MolEnumerator": [
+      "ChemReactions",
+      "ChemTransforms",
+      "FileParsers",
+      "GraphMol",
+      "RDGeneral",
+      "SubstructMatch"
+    ],
+    "MolInterchange": [
+      "GraphMol"
+    ],
+    "MolStandardize": [
+      "ChemReactions",
+      "ChemTransforms",
+      "GraphMol",
+      "SmilesParse",
+      "SubstructMatch"
+    ],
+    "MolTransforms": [
+      "EigenSolvers",
+      "GraphMol",
+      "RDGeneral"
+    ],
+    "PartialCharges": [
+      "GraphMol",
+      "RDGeneral"
+    ],
+    "RDGeneral": [],
+    "RDGeometryLib": [
+      "DataStructs",
+      "RDGeneral"
+    ],
+    "RDInchiLib": [
+      "Depictor",
+      "GraphMol",
+      "Inchi",
+      "RDGeneral",
+      "SmilesParse",
+      "SubstructMatch"
+    ],
+    "RGroupDecomposition": [
+      "ChemTransforms",
+      "FMCS",
+      "Fingerprints",
+      "GraphMol",
+      "MolEnumerator",
+      "RDGeneral",
+      "SmilesParse",
+      "SubstructMatch",
+      "TautomerQuery",
+      "ga"
+    ],
+    "RingDecomposerLib": [],
+    "SmilesParse": [
+      "GraphMol",
+      "RDGeneral"
+    ],
+    "Subgraphs": [
+      "GraphMol",
+      "RDGeneral"
+    ],
+    "SubstructLibrary": [
+      "Catalogs",
+      "DataStructs",
+      "Fingerprints",
+      "GeneralizedSubstruct",
+      "GraphMol",
+      "MolStandardize",
+      "RDGeneral",
+      "SmilesParse",
+      "SubstructMatch",
+      "TautomerQuery"
+    ],
+    "SubstructMatch": [
+      "GenericGroups",
+      "GraphMol",
+      "RDGeneral"
+    ],
+    "TautomerQuery": [
+      "GraphMol",
+      "MolStandardize",
+      "RDGeneral"
+    ],
+    "coordgen": [],
+    "ga": []
+  }
+}

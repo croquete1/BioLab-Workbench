@@ -1,5 +1,9 @@
 # Estado e continuidade
 
+## F01 — Ligação de MinimalLib e alternativa Windows
+
+A [#556](https://github.com/croquete1/BioLab-Workbench/pull/556) entrou em 641ab53 com [aprovação do proprietário em regime F01 assistido](https://github.com/croquete1/BioLab-Workbench/pull/556#issuecomment-7966022285) e [CI pós-merge](https://github.com/croquete1/BioLab-Workbench/actions/runs/51160089817). A [revisão de ligação](F01-ALTERNATIVES.md) cruza 20 alvos diretos e 18 transitivos e distingue o aviso específico de uma das 57 fontes C do InChI. O mapa original continua indisponível. A via Windows com Node requer prova de equivalência da fórmula, ambiente revisto e autorização própria. Ensaios de candidatos NOT_RUN. F01 aberta, 3/47 e 1/14.
+
 ## F01 — Carregador e publicação Python
 
 A [#555](https://github.com/croquete1/BioLab-Workbench/pull/555) entrou em e033363 com [aprovação do proprietário em regime F01 assistido](https://github.com/croquete1/BioLab-Workbench/pull/555#issuecomment-7965295907) e [CI pós-merge](https://github.com/croquete1/BioLab-Workbench/actions/runs/51154927464). A [revisão do carregador](F01-ALTERNATIVES.md) cruza 49 funções, identifica materiais da compilação e verifica a publicação Debian Linux de outra versão Python do RDKit. A alternativa não substitui as wheels nem o par Windows/Linux. Permanecem pendentes o mapa de ligação, os direitos transitivos e a revisão e autorização do âmbito real por sistema. Sondas sintéticas separadas dos ensaios upstream NOT_RUN. F01 aberta, 3/47 e 1/14.
