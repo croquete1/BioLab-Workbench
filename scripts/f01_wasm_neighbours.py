@@ -1,9 +1,13 @@
 """Triagem por vizinhos imediatos. Não propagar inferências como origem."""
 import argparse
 from collections import Counter, defaultdict, deque
+import io
 import json
 from pathlib import Path
+import tarfile
 
+from scripts import f01_wasm_coverage as coverage
+from scripts import f01_wasm_rights as rights
 from scripts.f01_wasm_attribution import analyse
 
 
@@ -63,10 +67,50 @@ def classify(report: dict) -> dict:
     return report
 
 
+def table_evidence(report: dict, payload: bytes) -> dict:
+    stream = io.BytesIO(payload)
+    if stream.read(5) != b"\x01\x00\x41\x01\x0b":
+        raise ValueError("Segmento inicial inesperado")
+    slots = [rights._number(stream) for _ in range(rights._number(stream))]
+    if stream.read(1):
+        raise ValueError("Dados excedentes na tabela")
+    types = {x["index"]: x["type_index"] for x in report["functions"] + report["imports"]}
+    candidates = defaultdict(set)
+    for index in slots:
+        candidates[types[index]].add(index)
+    used = {k for x in report["functions"] for k in x["indirect_types"]}
+    counts = Counter()
+    for row in report["triage"]:
+        index = row["index"]
+        signature = types[index]
+        possible = candidates[signature]
+        if index not in possible:
+            evidence = "outside"
+        elif signature not in used:
+            evidence = "unused_type"
+        else:
+            evidence = "single" if len(possible) == 1 else "ambiguous"
+        row["initial_table"] = evidence
+        if row["from_anchor"] is None and row["to_anchor"] is None:
+            counts[evidence] += 1
+    report["disconnected_table_counts"] = dict(counts)
+    return report
+
+
+def investigate(package: bytes, log: bytes) -> dict:
+    report = classify(analyse(package, log))
+    with tarfile.open(fileobj=io.BytesIO(package)) as archive:
+        module = rights._member(archive, "package/dist/RDKit_minimal.wasm")
+    section = next(x for x in report["sections"] if x.get("id") == 9)
+    stream = io.BytesIO(module)
+    stream.seek(section["offset"] + 1)
+    return table_evidence(report, coverage._block(stream))
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("package", type=Path)
     parser.add_argument("log", type=Path)
     args = parser.parse_args()
-    print(json.dumps(classify(analyse(args.package.read_bytes(), args.log.read_bytes())),
+    print(json.dumps(investigate(args.package.read_bytes(), args.log.read_bytes()),
                      sort_keys=True))

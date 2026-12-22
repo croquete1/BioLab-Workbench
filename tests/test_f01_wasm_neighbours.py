@@ -1,6 +1,6 @@
 import unittest
 
-from scripts.f01_wasm_neighbours import classify
+from scripts.f01_wasm_neighbours import classify, table_evidence
 
 
 def row(index, calls, *paths):
@@ -9,6 +9,17 @@ def row(index, calls, *paths):
 
 
 class NeighbourTests(unittest.TestCase):
+    def test_table_counts_distinct_targets_including_imports(self):
+        report = classify(dict(references={}, imports=[dict(index=0, type_index=0)],
+                               functions=[dict(row(1, []), indirect_types=[0, 1]),
+                                          dict(row(2, []), type_index=1)]))
+        segment = bytes.fromhex("01 00 41 01 0b 04 00 01 02 02")
+        result = table_evidence(report, segment)
+        self.assertEqual(result["disconnected_table_counts"], {"ambiguous": 1, "single": 1})
+        for bad in (segment[1:], segment[:-1], segment + b"x"):
+            with self.assertRaises(ValueError):
+                table_evidence(report, bad)
+
     def test_conflicts_and_cycles(self):
         report = classify(dict(
             references={"a": ["repo", "a", "1", "lib"], "b": ["repo", "b", "2", "lib"],
