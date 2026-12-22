@@ -199,3 +199,44 @@ Usar o mesmo módulo com `--image windows-x64 cpu`, substituindo o sistema por `
 Não há binários OpenMM nem mapas de ligação no checkout. O ensaio sobre version.dll e a extensão Python _ssl em Windows verifica leitura do formato. As entradas sintéticas PE e ELF exercitam as regras de dependências. Nenhuma destas provas identifica um produto OpenMM. O papel é declarado pelo operador. Um ficheiro renomeado, ligação estática, dependências transitivas ou carregamento dinâmico podem escapar à observação. O leitor não é um validador completo de executáveis nem uma autorização de utilização.
 
 Para fechar a composição, relacionar os hashes reais dos três binários de cada sistema com a atestação do plano, entradas efetivas do compilador por objeto, mapas de ligação, dependências resolvidas e inventário de distribuição. Manter a execução, a ligação final e a redistribuição por confirmar. A ausência de binários é um bloqueio material.
+
+## F01.1 — Cobertura Debian e alternativa para entregas com mapas
+
+Revisão técnica por agente — não independente. Base af5abffc5f4702580d65555b6bc11f947b1ae1db, [reserva](https://github.com/croquete1/BioLab-Workbench/issues/7#issuecomment-7946561323). Consulta de 2026-12-22. Manter as decisões da #526.
+
+### Cholesky e Eigenvalue
+
+O [inventário de direitos Debian](https://salsa.debian.org/debichem-team/openmm/-/blob/1ca606c334e0bcc59bd19d6032cdde91b6a472f3/debian/copyright) de OpenMM 8.6.1+dfsg-3 tem uma entrada específica para libraries/jama/include/jama_* com atribuição Mathworks e NIST e identificador Jama-public-domain. A entrada genérica Expat não é a base desta conclusão. A API Salsa resolveu a tag debian/8.6.1+dfsg-3 para 1ca606c334e0bcc59bd19d6032cdde91b6a472f3. Os três ficheiros foram obtidos pela tag. O acesso direto por SHA devolveu HTTP 503 durante a repetição.
+
+| Ficheiro | Bytes | SHA-256 |
+|---|---:|---|
+| debian/copyright | 30915 | 7cae559f4e0537313e94b5e3917f3f599062119cca72d3c9c5a24c143de36d92 |
+| jama_cholesky.h | 5276 | 725148110a2d7eb82a482cb6756861051be68e361f50b9e630e6f6ed1c663f2d |
+| jama_eig.h | 28407 | 40deb5e985eec09fb0a68d8c01a640687196abd7b4bae7bc456adeedbf1fd1eb |
+
+Os dois cabeçalhos, incluindo as alterações identificadas na #526, coincidem integralmente com o [índice OpenMM](f01-embedded-rights.json). Conferi ainda o mesmo aviso no [pacote de manutenção Debian](https://deb.debian.org/debian/pool/main/o/openmm/openmm_8.6.1+dfsg-3.debian.tar.xz) SHA-256 d71449fdd9395f7e5e771a8eacc52062cfaf63a37b23988e34694061bba3a243. A única menção a jama nos patches inspecionados ocorre no contexto CMake de SIMDe.patch, sem edição dos dois cabeçalhos. Não verifiquei assinatura Debian nem equivalência de toda a árvore.
+
+Proposta 1. Aceitar esta classificação como evidência documental externa para as cópias exatas. Não há atribuição específica aos autores das alterações C++ nessa entrada. Manter adiada a distribuição dos consumidores até esclarecer a cobertura com o titular ou obter revisão qualificada, preservando avisos. Não substituir silenciosamente as versões nem omitir fontes correspondentes. Sem parecer jurídico, integração de dados ou pesos.
+
+### Comparação de canais
+
+O [tag 8.6.1](https://github.com/openmm/openmm/releases/tag/8.6.1) aponta para b399af4725573963b46d6c1083fdcf7a37615857. A API GitHub devolveu zero assets anexos e zero runs disponíveis filtradas por esse SHA. O [índice simples PyPI](https://pypi.org/simple/openmm/) apresentou dez wheels 8.6.1 Windows AMD64 ou manylinux x86_64 sem URL de proveniência. A [API conda-forge](https://api.anaconda.org/release/conda-forge/openmm/8.6.1) listou 36 distribuições win-64 ou linux-64. O rótulo global LGPL-3.0-or-later desses pacotes e o campo de licença Python Software Foundation do [PyPI](https://pypi.org/pypi/OpenMM/8.6.1/json) não resolvem a classificação por componente. Não descarreguei pacotes binários. Estes metadados não demonstram uma entrega com mapas, as opções fixadas ou as duas execuções independentes exigidas.
+
+### Proposta 2 — duas entregas reproduzíveis com mapas
+
+Usar futuramente dois ambientes limpos do projeto, um por execução e por sistema, e o produtor de atestações separado previsto acima. O [comparador offline](../scripts/f01_openmm_delivery.py) deriva um perfil experimental dos 33 materiais de cada plano e adiciona o próprio perfil como 34.º material. Sem alteração dos planos vigentes nem criação de workflow. O perfil é um contrato de evidência para revisão. Não instala ferramentas, não assina nem produz binários.
+
+| Sistema | SHA-256 da proposta | Opção privada por alvo |
+|---|---|---|
+| linux-x64 | 432e410bb3ebd400e5dbc7c65cf33627bee63343f9bf49f37654d18a2734514a | LINKER:-Map=ALVO.map |
+| windows-x64 | b4e82e411c65723f57e16553b4840790fab2b4e4e3a4380717fbe2bc040fc102 | LINKER:/MAP:ALVO.map |
+
+Em eventual receita revista, aplicar [target_link_options](https://cmake.org/cmake/help/latest/command/target_link_options.html) a OpenMM, OpenMMCPU e OpenMMPME separadamente. Preservar todos os testes. Não usar uma opção global que sobrescreva o mesmo mapa. Confirmar o comando efetivo, formato dos mapas e reprodutibilidade em dois builds. A proposta Windows deriva de clang-cl/lld-link. Não transferir a opção para CLANG64, que exige novo perfil e revisão. Permanecem pendentes os materiais de construção, o isolamento, a identidade do produtor e a autorização por SO. Não confundir o contrato proposto com uma receita validada.
+
+Repetir com Python 3.14.4 em Windows a partir da raiz.
+
+- `python -m scripts.f01_openmm_delivery --debian` recebe os três ficheiros acima por stdin, na ordem da tabela e sem separadores. Foram aceites 64 598 bytes e rejeitados truncamento, sufixo e alteração do cabeçalho.
+- `python -m scripts.f01_openmm_delivery --proposal linux-x64` ou o equivalente windows-x64 apresenta a proposta e os materiais. O digest cobre apenas o objeto proposal em JSON ASCII compacto com chaves ordenadas. Não reutilizar o digest do plano base.
+- `python -m scripts.f01_openmm_delivery linux-x64` ou o equivalente windows-x64 recebe os mesmos três blocos de --check-observed. Cada entrega é o conteúdo do sujeito artifact. Contém nove blocos internos, por ordem core, cpu e pme. Cada trio contém binário, mapa bruto e inventário textual de dependências do compilador por objeto. Cada bloco externo e interno tem tamanho em oito bytes big-endian antes do conteúdo. O digest do sujeito cobre os nove blocos com os respetivos prefixos internos. Limites de 512 MiB por entrega, 128 MiB por imagem e 32 MiB por mapa ou inventário. Usar caminhos estáveis e texto sem NUL.
+
+O comparador exige duas entregas idênticas, IDs de execução distintos, os 34 materiais, importações coerentes, objetos esperados nos mapas e inventários e referências esperadas a Cholesky e Eigenvalue. Rejeita repetição de conteúdos dentro de uma entrega, a fábrica PME nos outros alvos e referências inesperadas a SVD ou CSR. Estes testes são lexicais. Um nome num comentário, secção descartada ou inventário incompleto pode induzir em erro. Não provam associação semântica de cada objeto, autenticidade, independência nem ligação final. Exigir conferência externa de assinatura, identidade, entradas reais e mapas completos. Só existem ensaios sintéticos do formato, sem execução upstream.

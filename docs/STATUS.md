@@ -1,5 +1,9 @@
 # Estado e continuidade
 
+## F01 após a [#526](https://github.com/croquete1/BioLab-Workbench/pull/526)
+
+Integrada em af5abff com [aprovação do proprietário em regime F01 assistido](https://github.com/croquete1/BioLab-Workbench/pull/526#issuecomment-7946339220) da exclusão avulsa de SVD e CSR e do adiamento da distribuição dos consumidores de Cholesky e Eigenvalue. [CI pós-merge Windows/Linux 8/8](https://github.com/croquete1/BioLab-Workbench/actions/runs/51028655985), upstream-smoke dispensado. A sonda Windows confirmou 22 referências e 447 pares em dez fornecedores. Os [dois cabeçalhos Debian e a proposta de entrega com mapas](F01-BUILDS.md) acrescentam evidência para revisão. Falta esclarecer a cobertura dos deltas e obter dois produtos atestados por SO com mapas e dependências. Sem execução de upstreams ou redistribuição. F01 aberta, 3/47 e 1/14.
+
 ## F01 após a [#525](https://github.com/croquete1/BioLab-Workbench/pull/525)
 
 Integrada em 32cc501 com [aprovação do proprietário em regime F01 assistido](https://github.com/croquete1/BioLab-Workbench/pull/525#issuecomment-7945945437) da proveniência documental de Jama/TNT e da separação do PME. [CI pós-merge Windows/Linux 8/8](https://github.com/croquete1/BioLab-Workbench/actions/runs/51026108513), upstream-smoke dispensado. O [levantamento de direitos e composição](F01-BUILDS.md) identifica consumidores de Cholesky e Eigenvalue. Para SVD e CSR não há consumidores externos identificados entre os 747 ficheiros. Nenhuma distribuição aprovada. Falta comprovar a cobertura dos deltas usados e confrontar binários, dependências de compilação e mapas de ligação com os planos fixados. Não há produtos OpenMM no checkout. Sem execução de upstreams. F01 aberta, 3/47 e 1/14.
