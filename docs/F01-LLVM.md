@@ -460,3 +460,33 @@ O [inventário de avisos](f01-source-recovery.json) associa 119 caminhos regular
 Repetir com `python -m scripts.f01_source_recovery --archives`. Manter a entrada anterior e inserir os 187 arquivos .pkg.tar.zst, por chave ordenada de metadata_bytes, entre os .PKGINFO e os cinco .BUILDINFO. O modo exige os hashes dos arquivos e dos metadados internos. Recusa ligações simbólicas, destinos físicos ausentes, caminhos ambíguos, ficheiros sobrepostos e colisões com diretórios. Sem a opção, os campos de caminhos, avisos e scripts ficam nulos.
 
 Windows, Python 3.14.4. Aceites 12 880 724 bytes no modo anterior e 360 421 394 bytes no modo completo. A ausência do primeiro pacote e a alteração de um bit no mesmo deram código 1 sem saída parcial. Estes resultados não aprovam a mudança de base, a execução ou a redistribuição.
+
+## Direitos dos 106 pacotes sem avisos na pesquisa binária
+
+[Reserva #7](https://github.com/croquete1/BioLab-Workbench/issues/7#issuecomment-7944205421) sobre f369b8d7856644a6c2d34f59f104ac7cfd9ab32f. [Aprovação do proprietário em regime F01 assistido](https://github.com/croquete1/BioLab-Workbench/pull/522#issuecomment-7944197908) limitada à avaliação documental de libpsl 0.23.3-2, curl e libcurl 8.24.0-2. Revisão técnica por agente — não independente. [Índice individual de licenças declaradas, ressalvas e textos nas fontes](f01-builder-rights.json).
+
+A seleção é a diferença exata entre os 187 pacotes da alternativa e os 81 com avisos localizados pela #522. Comparei os arquivos binários e .PKGINFO com os hashes fixados. Conferi nome, versão, arquitetura e base com .BUILDINFO. Os 106 hashes pkgbuild_sha256sum coincidem com o PKGBUILD dos 99 arquivos-fonte correspondentes. A divisão de uma receita em vários binários não estabelece que todos incorporem os mesmos componentes.
+
+| Resultado por binário | Total | Alcance |
+|---|---:|---|
+| Candidato a aviso na fonte | 94 | Localizado por nome ou suplemento. Rever a aplicação ao ficheiro efetivamente distribuído. |
+| Referência incorporada | 8 | filesystem e sete módulos Perl. Examinar os textos por componente. |
+| Tamanho instalado declarado zero | 2 | base e base-devel. As dependências mantêm as próprias condições. |
+| Apenas declaração | 2 | msys2-keyring e pacman-mirrors. Adiar distribuição. |
+
+### Ressalvas por componente
+
+- Os campos license são preservados sem converter rótulos antigos em versões específicas. Quinze pacotes têm rótulos sem prefixo SPDX e 14 múltiplas linhas. Os grupos sobrepõem-se. Não interpretar múltiplas linhas como escolha livre. Preservar LicenseRef-Heimdal e a exceção PCRE2. O LICENSE de db 6.2.32 menciona AGPL e libdb declara AGPL-3.0-or-later. Manter a ferramenta fora da proposta de distribuição.
+- Em filesystem, avisos de dedicação ao domínio público em scripts coexistem com a declaração BSD-3-Clause. Em Clone, Encode-Locale, HTML-Tagset, HTTP-Negotiate, IO-Socket-SSL, MailTools e Net-SMTP-SSL há referências aos termos de Perl. Conferir Artistic e Copying na fonte de Perl. PublicSuffix.pm de IO-Socket-SSL contém ainda uma referência MPL 2.0 para a lista incorporada. Separar essa lista dos termos do módulo.
+- Para pacman-mirrors 20261201-1, os ficheiros mirrorlist.mingw, mirrorlist.msys e PKGBUILD conferem com o [commit MSYS2](https://github.com/msys2/MSYS2-packages/tree/8de77de4a2cec4e84384f43355ebbabd2cc2ef3a/pacman-mirrors). O pacote declara GPL-3.0-or-later. O [texto na raiz](https://github.com/msys2/MSYS2-packages/blob/8de77de4a2cec4e84384f43355ebbabd2cc2ef3a/LICENSE) tem SHA-256 e08ac31ef517ea449b7f402ab7940c750127c1de0566458d8e80635be9fa4055 e condições BSD. Falta confirmar o âmbito aplicável às listas. Não selecionar automaticamente o texto mais permissivo.
+- Para msys2-keyring 1~20261203-1, comparei msys2.gpg, msys2-trusted e msys2-revoked com o [commit publicado](https://github.com/msys2/MSYS2-keyring/tree/09dd3f6477316d883839ce86288ee7fcd8a0d24b). Os três conferem. O pacote declara GPL-3.0-or-later. Não localizei um texto próprio na fonte. A correspondência não estabelece confiança independente nas chaves.
+
+Recomendação — manter os 106 pacotes como materiais de construção excluídos da distribuição proposta. Conferir a lista final, ficheiros copiados, objetos incorporados e bibliotecas ligadas antes de rever esta delimitação. Para distribuir qualquer deles, resolver os termos aplicáveis e reunir avisos, fontes correspondentes e instruções exigíveis. Não há parecer jurídico, decisão de redistribuição, instalação ou execução de upstreams.
+
+### Prova reproduzível
+
+Windows, Python 3.14.4. Obtive os arquivos de [MSYS](https://repo.msys2.org/msys/sources/) e [MinGW](https://repo.msys2.org/mingw/sources/). GnuPG em chaveiro temporário fixado na #515, sem recuperação automática, devolveu sucesso e VALIDSIG 5F944B027F7FE2091985AA2EFA11531AA0AA7F57 para as 99 assinaturas externas antes da leitura dos membros. Mantém-se a ressalva sobre as raízes.
+
+O [comparador](../scripts/f01_builder_rights.py) lê os conteúdos sem os instalar. Nos arquivos internos gzip, XZ e bzip2 pesquisa nomes até três componentes, e módulos Perl até sete. Regista candidatos por nome, indícios textuais e atribuições separadamente. AUTHORS isolado não conta como licença. O inventário inclui 149 candidatos por nome, 324 referências textuais e 52 atribuições. A pesquisa é limitada e não demonstra exaustividade. Três suplementos foram conferidos separadamente. Nos dois pacotes pacman, reconstruí o índice do pack com git index-pack --strict em repositórios bare temporários sem configuração do pacote e li COPYING no commit e3dc296ba35d5039775c6e53decc7296b3bce396. Para wget, li wget-1.25.0/COPYING do tar.lz com bsdtar 3.8.9 para stdout.
+
+Para repetir, fornecer a `python -m scripts.f01_builder_rights` por stdin os 106 pacotes binários ordenados por chave de packages, depois os 99 arquivos por chave de sources, cada um seguido da sua assinatura .sig e, se existir supplement, dos bytes de COPYING. Sem separadores. O modo exige suporte tar Zstandard. Confere hashes e associações sem repetir GnuPG nem a recolha dos suplementos. Aceitou 466 430 409 bytes e rejeitou truncamento e alteração de um bit no primeiro pacote, ambos com código 1 sem saída parcial.
