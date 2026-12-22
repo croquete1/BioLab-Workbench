@@ -1,5 +1,9 @@
 # Estado e continuidade
 
+## F01 — Distribuição sem OpenMM ou JAMA
+
+A [#549](https://github.com/croquete1/BioLab-Workbench/pull/549) entrou em d0e5952 com [aprovação do proprietário em regime F01 assistido](https://github.com/croquete1/BioLab-Workbench/pull/549#issuecomment-7960999709) e [CI pós-merge](https://github.com/croquete1/BioLab-Workbench/actions/runs/51124485941). A [#5687](https://github.com/openmm/openmm/issues/5687#issuecomment-7961098206) foi encerrada sem esclarecimento definitivo. O proprietário escolheu [excluir OpenMM/JAMA da distribuição e manter a avaliação privada](F01-REVIEW.md#separar-a-distribuição-biolab-da-avaliação-privada-de-openmm). O pacote de fonte passa a recusar conteúdo identificado. As quatro compilações privadas permanecem NOT_RUN. Faltam direitos aplicáveis ao uso e transferência, isolamento, produtor revisto, autorização por SO, atestações, mapas e composição integral. F01 aberta, 3/47 e 1/14.
+
 ## F01 — Fontes por alvo e cobertura dos mapas
 
 A [#548](https://github.com/croquete1/BioLab-Workbench/pull/548) entrou em 9323ee4 com [aprovação do proprietário em regime F01 assistido](https://github.com/croquete1/BioLab-Workbench/pull/548#issuecomment-7960195369) e [CI pós-merge](https://github.com/croquete1/BioLab-Workbench/actions/runs/51119189547). A [revisão dos grupos de fontes](F01-BUILDS.md#fontes-por-alvo) separa 316 candidatas, mostra fontes sem registo e cabeçalhos externos, e rejeita atribuições entre alvos. Sem entregas compatíveis nos 13 forks adicionais. A [issue OpenMM](https://github.com/openmm/openmm/issues/5687) aguarda resposta sobre JAMA. Faltam quatro compilações atestadas, prova de composição integral e revisão independente. 3/47 e 1/14.
