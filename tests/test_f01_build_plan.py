@@ -45,6 +45,19 @@ class BuildPlanTests(unittest.TestCase):
             for value in build.TOOLS[system].values():
                 self.assertRegex(value, r"^[0-9a-f]{64}$")
 
+    def test_openmm_cpu_tests_require_pme_and_pinned_sources(self):
+        for system in build.SYSTEMS:
+            args = build.recipe("openmm", system)["configure"]
+            for key in ("BUILD_TESTING", "OPENMM_BUILD_REFERENCE_TESTS", "OPENMM_BUILD_CPU_LIB",
+                        "OPENMM_BUILD_CPU_TESTS", "OPENMM_BUILD_PME_PLUGIN"):
+                self.assertEqual([arg for arg in args if arg.startswith("-D" + key + "=")],
+                                 ["-D" + key + "=ON"])
+            materials = build.required_materials("openmm", system)
+            self.assertEqual(len(materials), 22)
+            for path in ("plugins/cpupme/CMakeLists.txt", "plugins/cpupme/tests/CMakeLists.txt",
+                         "libraries/pocketfft/include/pocketfft_hdronly.h"):
+                self.assertIn("file:src/" + path, {row["uri"] for row in materials})
+
     def test_profile_restrictions(self):
         for name in ("openmm", "rdkit"):
             self.assertIn("-DFETCHCONTENT_FULLY_DISCONNECTED=ON", build.recipe(name, "linux-x64")["configure"])

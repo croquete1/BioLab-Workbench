@@ -71,6 +71,16 @@ SOURCES = {
         "2c13ebe08e515ebb64db7e6c29b566f5ff99e47f639b076f967536c4331d7847",
         1788478374, {
             "CMakeLists.txt": "e1dd4a203460fff5c9cf4d9aaca0eb66acf7c59cb0b200cba3582ab14d9dc5c6",
+            "docs-source/CMakeLists.txt": "55d2294a148c04da3dbee42b957cdcf239b6333b817651fca5d4e5dc1515573b",
+            "libraries/pocketfft/include/pocketfft_hdronly.h": "95b1625640da48c8ccbdef1c4baf197c75681fbe61235d9b3f20ff96488cebc8",
+            "platforms/cpu/CMakeLists.txt": "23451dce62b6bc44f739afec4da92eb2c9e10fb5480d985a4884ddc3e395bb4f",
+            "platforms/cpu/sharedTarget/CMakeLists.txt": "42a4506458f6e33e18e54b2f8e80306146557cb7736d434434a755bca3964880",
+            "platforms/cpu/tests/CMakeLists.txt": "d3bd77fca7528428d50a12b5a26e52ec8a776bf34441b5ad66e6cc16809e40f4",
+            "platforms/reference/tests/CMakeLists.txt": "f235f9207f2c6badc73dbc1dfed77efa2cc2b725f622d4b69c855bea39f6d99e",
+            "plugins/cpupme/CMakeLists.txt": "893b60244b4bfacdbbba57709ba2681e3c48ca0a4166b4f5d915c55c1beded13",
+            "plugins/cpupme/tests/CMakeLists.txt": "f3a10da15a078a29ff6360c609fe49f02b37690ca25736892f8787e76fa745e1",
+            "serialization/CMakeLists.txt": "48f2e727dbcc2954a3e26779d02486f90d0677de5e1b7e8a18fdbb157f8e99aa",
+            "tests/CMakeLists.txt": "5e7260cf79f74db61d9b0852b8ef2d16b7dd3fc1bb5f32bfead302f9d30cfa85",
             "docs-source/licenses/Licenses.txt": "437b7168cc997abea3b5f2a9e0fb6894f96de77b9c69be428ccfcfe9bed58293",
             "wrappers/python/CMakeLists.txt": "80eb1332810201879f2bac88ac1a36f9c0e12ea2ea0d0a67732e80f477bad0cc",
         },
@@ -226,6 +236,7 @@ def recipe(candidate: str, system: str) -> dict[str, object]:
         flags.update(
             CMAKE_DISABLE_FIND_PACKAGE_CUDAToolkit="TRUE",
             CMAKE_DISABLE_FIND_PACKAGE_OpenCL="TRUE", CMAKE_DISABLE_FIND_PACKAGE_HIP="TRUE",
+            BUILD_TESTING="ON", OPENMM_BUILD_CPU_TESTS="ON", OPENMM_BUILD_PME_PLUGIN="ON",
             OPENMM_BUILD_COMMON="OFF",
             OPENMM_BUILD_SHARED_LIB="ON", OPENMM_BUILD_STATIC_LIB="OFF",
             OPENMM_BUILD_CPU_LIB="ON", OPENMM_BUILD_REFERENCE_TESTS="ON",
@@ -233,7 +244,7 @@ def recipe(candidate: str, system: str) -> dict[str, object]:
             OPENMM_BUILD_C_AND_FORTRAN_WRAPPERS="OFF",
         )
         for component in ("CUDA_LIB", "OPENCL_LIB", "HIP_LIB", "AMOEBA_PLUGIN",
-                          "DRUDE_PLUGIN", "RPMD_PLUGIN", "PME_PLUGIN"):
+                          "DRUDE_PLUGIN", "RPMD_PLUGIN"):
             flags["OPENMM_BUILD_" + component] = "OFF"
         extra = {"exclude": ["wrappers/python/openmm/app/data/", "symlinks", "examples"]}
     else:

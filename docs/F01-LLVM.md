@@ -339,3 +339,23 @@ Inclui libiconv 1.19.1-1 com receita e patches, e as bases LLVM, libc++, llvm-op
 ### Repetição sem rede
 
 Fornecer a `python -m scripts.f01_openmm_inputs` os conteúdos binários concatenados, sem separadores, pelos tamanhos do índice. Primeiro manifest_tool, depois os ficheiros openmm por chave ordenada, depois .BUILDINFO por chave de binaries, finalmente cada arquivo de sources por chave seguido imediatamente da sua assinatura .sig. Comparação real de 746 022 843 bytes. O modo exige suporte tar Zstandard. Confere hashes e associações sem repetir GnuPG nem validar a extração inicial. Não instala, não invoca CMake e não concede autorização.
+
+## Cobertura interna das fontes após a #520
+
+[Reserva #7](https://github.com/croquete1/BioLab-Workbench/issues/7#issuecomment-7930880904), [correção da receita](F01-BUILDS.md) e [inventário de cobertura](f01-source-coverage.json). Revisão técnica por agente — não independente. No Windows, Python 3.14.4 e Git 2.56.1.windows.1, conferi os 11 arquivos contra os pins da #520 antes de ler os membros. A análise anterior da divergência de PME descreve o plano antigo.
+
+As 39 entradas source dos ficheiros .SRCINFO estão presentes. Os 33 SHA-256 declarados conferem. As seis entradas SKIP são assinaturas destacadas internas. Foram fixadas por hash nesta leitura, sem autenticação criptográfica individual. Não confundir com as 11 assinaturas externas verificadas na #520. O comparador rejeita SKIP em materiais que não sejam assinaturas e não interpreta shell.
+
+### MinGW-w64
+
+Para CRT, headers e winpthreads usei separadamente apenas o pack de objetos de cada arquivo num repositório bare temporário vazio sem modelos, rede, configuração global ou hooks do pacote. Git index-pack --strict reconstruiu os índices. O commit 38da246f8b5ba7bf4a8c7f01fca63febd2de53a1 resolveu nos três casos para a árvore 62edd24eac304543f4aca2379d82542b74aa72fd, com 6 981 entradas recursivas. Git archive em tar sem prefixo produziu, em cada caso, 141 035 520 bytes e SHA-256 d0ea6ec2d56a34e37f16274873926cea86c1159b1b910d33140f7b7bba2af661, igual ao declarado. Nenhum checkout ou execução dos conteúdos.
+
+### Material suplementar libxml2
+
+A receita seleciona o script pelo ambiente. O arquivo 2.15.4-3 só inclui libxml2-UCRT64.install. No [commit MSYS2 correspondente](https://github.com/msys2/MINGW-packages/tree/b70f4095dc6950d66c86dff9e949691894d6987e/mingw-w64-libxml2) o PKGBUILD tem o mesmo SHA-256 do pacote. A cópia UCRT64 coincide com o membro do arquivo. O [original CLANG64](https://github.com/msys2/MINGW-packages/blob/b70f4095dc6950d66c86dff9e949691894d6987e/mingw-w64-libxml2/libxml2-CLANG64.install) tem 272 bytes e coincide integralmente com .INSTALL de libxml2 na #519. Os dois scripts diferem apenas no valor inicial de MINGW_INSTALL. Exigir o original CLANG64 como evidência adicional. Mantê-lo fora da montagem e não o executar.
+
+### Repetição
+
+Usar `python -m scripts.f01_source_coverage` com Python 3.14 e suporte tar Zstandard. Em stdin binário concatenar os arquivos de sources do [índice](f01-openmm-inputs.json) por chave ordenada, sem assinaturas externas. Imediatamente após cada arquivo CRT, headers e winpthreads inserir o tar Git correspondente. Terminar com o original CLANG64 de libxml2. O comparador confere os bytes dos tar fornecidos. A regeneração dos tar a partir dos packs é uma verificação externa separada.
+
+Entrada real de 1 168 804 683 bytes aceite. Um bit alterado no último byte e um sufixo adicional, em ensaios separados, deram código 1 sem resultado parcial. Esta prova cobre materiais declarados e o suplemento identificado. Não demonstra a completude de dependências de construção, a correspondência de todos os scripts condicionais, a reprodução dos binários ou o direito de redistribuição.
