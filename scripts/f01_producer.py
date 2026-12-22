@@ -1,6 +1,7 @@
 """Cross-check exported gh verification results. No exported JSON is a trust anchor."""
 
 import base64
+import hashlib
 from dataclasses import dataclass
 from datetime import datetime, timezone
 import json
@@ -278,6 +279,29 @@ def profile(system: str, revision: str, origin: Origin = LOCAL) -> dict:
 
 def compare(stream: BinaryIO, system: str, workflow: str, revision: str,
             names: tuple[str, str] | None = None, *, transfers: bool = False,
+            receipts: bool = False, joint: bool = False, origin: Origin = LOCAL) -> dict:
+    result = _read_pair(stream, system, workflow, revision, names, transfers=transfers,
+                        receipts=receipts, joint=joint, origin=origin)
+    if stream.read(1):
+        raise ValueError
+    return result
+
+
+class ReviewStream:
+    """Hash the original framing and payloads in the same pass as the parser."""
+
+    def __init__(self, stream: BinaryIO):
+        self.stream = stream
+        self.digest = hashlib.sha256()
+
+    def read(self, size: int) -> bytes:
+        data = self.stream.read(size)
+        self.digest.update(data)
+        return data
+
+
+def _read_pair(stream: BinaryIO | ReviewStream, system: str, workflow: str, revision: str,
+            names: tuple[str, str] | None = None, *, transfers: bool = False,
             receipts: bool = False, joint: bool = False,
             origin: Origin = LOCAL) -> dict:
     if origin != LOCAL and not joint:
@@ -334,9 +358,9 @@ def compare(stream: BinaryIO, system: str, workflow: str, revision: str,
                 uploads.append((decode(build.metadata_frame(stream)), run, job))
         if len(runners) != 4:
             raise ValueError
-    observations = [delivery.delivery(stream, system, key)[0] for _ in range(2)]
-    if stream.read(1):
-        raise ValueError
+    first, images = delivery.delivery(stream, system, key)
+    second, _ = delivery.delivery(stream, system, key)
+    observations = [first, second]
     ids = []
     if transfers:
         ids = [check_transfer(*upload, measured)
@@ -354,10 +378,36 @@ def compare(stream: BinaryIO, system: str, workflow: str, revision: str,
     result = build.check_pair(statements, observations, key, delivery.materials(system),
                               run_repository=origin.repository)
     return {**result, "origin": vars(origin).copy(), "transfer_records_match": transfers, "artifact_ids": ids,
-            "receipt_fields_match": receipts,
+            "images": images, "receipt_fields_match": receipts,
+            "run_ids": [run["id"] for _, run, _ in uploads],
+            "job_ids": sorted(job_ids) if receipts else [],
+            "runner_ids": sorted(runners) if names is not None else [],
             "immutable_transfer_verified": False, "run_records_match": names is not None,
             "exported_identity_fields_match": True, "producer_qualified": False,
             "independent_producers_verified": False, "final_linkage_verified": False,
+            "redistribution_authorized": False}
+
+
+def four_builds(stream: BinaryIO, revision: str, origin: Origin) -> dict:
+    """One external supplier and revision, two independent pairs in fixed order."""
+    if origin == LOCAL:
+        raise ValueError
+    evidence = ReviewStream(stream)
+    pairs = {}
+    for system in ("linux-x64", "windows-x64"):
+        workflow = profile(system, revision, origin)["workflow"]
+        pairs[system] = _read_pair(evidence, system, workflow, revision, ("build", "sign"),
+                                   transfers=True, receipts=True, joint=True, origin=origin)
+    if stream.read(1):
+        raise ValueError
+    for field, count in (("run_ids", 4), ("artifact_ids", 4), ("job_ids", 8), ("runner_ids", 8)):
+        if len({value for pair in pairs.values() for value in pair[field]}) != count:
+            raise ValueError
+    return {"review_sha256": evidence.digest.hexdigest(), "revision": revision,
+            "pairs": pairs, "distinct_run_records": 4,
+            "attestation_verified": False, "final_linkage_verified": False,
+            "independent_review_verified": False, "producer_qualified": False,
+            "immutable_transfer_verified": False, "execution_authorized": False,
             "redistribution_authorized": False}
 
 
@@ -365,7 +415,7 @@ def main() -> int:
     args = sys.argv
     origin = LOCAL
     if args[1:2] == ["--external"]:
-        if len(args) < 6 or args[5] not in ("--profile", "--joint-receipts", "--measure-receipt"):
+        if len(args) < 6 or args[5] not in ("--profile", "--joint-receipts", "--measure-receipt", "--four-builds"):
             raise ValueError
         origin = Origin(*args[2:5])
         if (origin.repository.lower() == PROJECT.lower() or origin.repository_id == LOCAL.repository_id
@@ -373,6 +423,8 @@ def main() -> int:
                 or origin.repository.split("/")[0].lower() == PROJECT.split("/")[0].lower()):
             raise ValueError
         args = [args[0], *args[5:]]
+    if len(args) == 3 and args[1] == "--four-builds":
+        return write_inventory_json(four_builds(sys.stdin.buffer, args[2], origin))
     if len(args) == 4 and args[1] in ("--profile", "--joint-receipts"):
         system, revision = args[2:]
         config = profile(system, revision, origin)

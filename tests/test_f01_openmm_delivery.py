@@ -140,6 +140,19 @@ class DeliveryTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 audit.verify(io.BytesIO(data), system)
 
+    def test_archive_owners_are_preserved(self):
+        for system, owner, row in (
+            ("windows-x64", b"helper:extra.obj",
+             b" 0001:00000010 extra 0000000140001010 helper:extra.obj\n"),
+            ("linux-x64", b"out/libhelper.a(extra.o)",
+             b" 1100 1100 2c 4 out/libhelper.a(extra.o):(.text)\n"),
+        ):
+            parts = sample(system)
+            parts[1] += row * 2
+            raw = b"".join(map(frame, parts))
+            _, reports = audit.delivery(io.BytesIO(frame(raw)), system, "test")
+            self.assertEqual(reports["core"]["mapped_objects"].count(owner.decode()), 1)
+
     def test_scope(self):
         with self.assertRaises(ValueError):
             audit.debian(io.BytesIO(b"wrong notice"))

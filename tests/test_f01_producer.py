@@ -236,33 +236,64 @@ class ProducerTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 check(records)
 
+    def external_records(self, origin, system, first=1):
+        config = producer.profile(system, REF.revision, origin)
+        self.assertIn(origin.repository, config["verify_args"])
+        reference = origin.reference(config["workflow"], REF.revision)
+        raw = b"".join(map(frame, sample(system)))
+        measured = producer.build.measure(io.BytesIO(raw), config["plan_sha256"])
+        records, metadata = [], []
+        for n, statement in enumerate(statements_for(system, raw), first):
+            run, jobs = attempt(n, system)
+            run["repository"].update(id=101, full_name=origin.repository, owner={"id": 102})
+            run["path"] = ".github/workflows/" + config["workflow"]
+            jobs["jobs"][1]["labels"] = [config["jobs"]["sign"]]
+            artifact = artifact_record(n, raw)
+            artifact["workflow_run"].update(repository_id=101, head_repository_id=101)
+            artifact["url"] = artifact["url"].replace(REF.repository, origin.repository)
+            metadata.extend((run, jobs, artifact))
+            details = statement["predicate"]["runDetails"]
+            details["metadata"]["invocationId"] = (
+                f"https://github.com/{origin.repository}/actions/runs/{n}/attempts/1")
+            item = producer.receipt(measured, n, 1, n*10, n*10+1, n,
+                                    "2026-01-01T10:02:30Z", repository=origin.repository)
+            details["byproducts"] = [item]
+            record = export(statement)
+            record["verificationResult"]["signature"]["certificate"].update(reference.fields())
+            records.append(record)
+
+        return config, reference, raw, measured, records, metadata
+
+    def test_four_external_builds(self):
+        origin = producer.Origin("independent/binaries", "101", "102")
+
+        def pair(system, first, collision=None):
+            _, _, raw, _, records, metadata = self.external_records(origin, system, first)
+            if collision:
+                metadata[1]["jobs"][0]["runner_id"] = 100
+            return b"".join(frame(json.dumps(row).encode()) for row in [records, *metadata]) + frame(raw)*2
+
+        linux = pair("linux-x64", 1)
+        windows = pair("windows-x64", 3)
+        data = linux + windows
+        result = producer.four_builds(io.BytesIO(data), REF.revision, origin)
+        self.assertEqual(result["review_sha256"], hashlib.sha256(data).hexdigest())
+        self.assertEqual(result["distinct_run_records"], 4)
+        self.assertFalse(result["independent_review_verified"])
+        self.assertFalse(result["attestation_verified"])
+        for report in result["pairs"].values():
+            self.assertTrue(report["images"]["cpu"]["mapped_objects"])
+        for bad in (linux, windows + linux, data[:-1], data + b"x",
+                    linux + pair("windows-x64", 1), linux + pair("windows-x64", 3, True)):
+            with self.assertRaises(ValueError):
+                producer.four_builds(io.BytesIO(bad), REF.revision, origin)
+
     def test_external_pair(self):
         origin = producer.Origin("independent/binaries", "101", "102")
         for system in producer.build.SYSTEMS:
-            config = producer.profile(system, REF.revision, origin)
-            self.assertIn(origin.repository, config["verify_args"])
-            reference = origin.reference(config["workflow"], REF.revision)
-            raw = b"".join(map(frame, sample(system)))
-            measured = producer.build.measure(io.BytesIO(raw), config["plan_sha256"])
-            records, metadata = [], []
-            for n, statement in enumerate(statements_for(system, raw), 1):
-                run, jobs = attempt(n, system)
-                run["repository"].update(id=101, full_name=origin.repository, owner={"id": 102})
-                run["path"] = ".github/workflows/" + config["workflow"]
-                jobs["jobs"][1]["labels"] = [config["jobs"]["sign"]]
-                artifact = artifact_record(n, raw)
-                artifact["workflow_run"].update(repository_id=101, head_repository_id=101)
-                artifact["url"] = artifact["url"].replace(REF.repository, origin.repository)
-                metadata.extend((run, jobs, artifact))
-                details = statement["predicate"]["runDetails"]
-                details["metadata"]["invocationId"] = details["metadata"]["invocationId"].replace(
-                    REF.repository, origin.repository)
-                item = producer.receipt(measured, n, 1, n*10, n*10+1, n,
-                                        "2026-01-01T10:02:30Z", repository=origin.repository)
-                details["byproducts"] = [item]
-                record = export(statement)
-                record["verificationResult"]["signature"]["certificate"].update(reference.fields())
-                records.append(record)
+            config, reference, raw, measured, records, metadata = self.external_records(origin, system)
+            statement = records[-1]["verificationResult"]["statement"]
+            details = statement["predicate"]["runDetails"]
 
             def check(expected):
                 info = b"".join(frame(json.dumps(row).encode()) for row in [records, *metadata])
