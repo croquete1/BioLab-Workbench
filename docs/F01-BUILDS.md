@@ -22,8 +22,8 @@ A partir da raiz, executar `python -m scripts.f01_build_plan rdkit linux-x64 --p
 | rdkit | windows-x64 | 4630eaace5751f855811a1d3740ac79cea55d72e3d7bac1f355af45869393858 |
 | molstar | linux-x64 | 6cca2cb9ad8f00b0421538ceb184e947c26d26567c670e9ad987fbdbfb950e9e |
 | molstar | windows-x64 | 0dd0a95652de149170453330a4d29814d5d9ff148181b83802e9ba3b71e842be |
-| openmm | linux-x64 | 8416c66dbeaf55d12a63db7d3e567d2304b0c4f9a712fdc0923e844420fe506a |
-| openmm | windows-x64 | fbe13041a79c4c4e74aca11479c13f6571c14f046618ae9c5cf6bfaf85c31112 |
+| openmm | linux-x64 | 29a3657e5289664ae59697f8dee0359ee85f47b1526cdd84dbe8449c433ccfe5 |
+| openmm | windows-x64 | 6c2860c7d96717014df14144f07a9360f82e1dbdca271d615b864c081fa46914 |
 
 ## Origem e materiais
 
@@ -41,7 +41,7 @@ Usar cada modo com os mesmos argumentos de candidato e sistema. Fornecer stdin b
 |---|---|
 | `--check-material git-tree` | Inventário Git completo, com NUL após cada entrada. |
 | `--check-material NOME` | Bytes originais de um ficheiro listado em source.files. |
-| `--required-materials` | Lista de entradas obrigatórias da versão atual, sem ler stdin. São 22 para RDKit, 16 para Mol* e 32 para OpenMM por sistema. |
+| `--required-materials` | Lista de entradas obrigatórias da versão atual, sem ler stdin. São 22 para RDKit, 16 para Mol* e 33 para OpenMM por sistema. |
 | `--check-input NOME` | Bytes originais específicos do candidato, até 512 MiB. Usar o nome exato de input_sha256. Para o índice JSON, usar o blob Git com LF, sem conversão Windows. |
 | `--check-tool NOME` | Arquivo original listado em tool_sha256 para o par candidato/sistema. Compara o digest em fluxo, sem verificar novamente a assinatura. |
 | `--npm-inventory` | package-lock.json original. Devolve caminhos, versões, URLs e integridade, sem downloads. |
@@ -134,7 +134,7 @@ Recomendação — manter PME e os testes no plano documental e adiar a redistri
 | PocketFFT e SFMT | Preservar os avisos dos autores e as condições nos ficheiros específicos. Incluir os créditos dos casos DCT-IV de PocketFFT. |
 | AsmJit, irrXML e vecmath | Conservar origem, avisos e marcação de alterações segundo os textos de tipo zlib. Conferir os anos próprios de cada variante de AsmJit e os dois cabeçalhos vetoriais. |
 | L-BFGS, Lepton e VkFFT | Há textos de tipo MIT. Validar as exceções por ficheiro. O diretório de VkFFT aparece na lista CMake, o que não comprova incorporação ou ativação de GPU. |
-| Jama/TNT, Quern e csha1 | Existem declarações de domínio público em partes destas árvores. Não generalizar às restantes. O [NIST](https://math.nist.gov/tnt/download.html) declara domínio público para o seu software e pede atribuição. Os downloads de tnt_126.zip e jama125.zip devolveram HTTP 403. Falta comparar as cópias, sobretudo sete cabeçalhos sem essa expressão. |
+| Jama/TNT, Quern e csha1 | Existem declarações de domínio público em partes destas árvores. Não generalizar às restantes. O [NIST](https://math.nist.gov/tnt/download.html) declara domínio público para o seu software e pede atribuição. Os downloads de tnt_126.zip e jama125.zip devolveram HTTP 403. A comparação dos sete cabeçalhos consta da secção de proveniência abaixo. |
 
 ### Conferência de materiais
 
@@ -145,3 +145,30 @@ Os planos Windows e Linux passam de 22 para 32 materiais. Exigem o índice e nov
 Windows, Python 3.14.4. Repetir com `python -m scripts.f01_embedded_rights` e stdin binário com os conteúdos de files concatenados por chave ordenada, sem separadores. O [comparador](../scripts/f01_embedded_rights.py) aceitou 10 800 359 bytes e rejeitou truncamento, sufixo e alteração de um bit. A aquisição inicial e a validação da árvore Git são externas.
 
 O modo `--check-archive` recebe um arquivo por stdin. Compara o SHA-256 com os 106 excluídos, independentemente do nome. O pacote base-2022.06-1-any real foi rejeitado. Uma entrada sintética diferente manteve a redistribuição desautorizada. Não deteta automaticamente reempacotamento, extração, ligação estática ou cópias parciais. Exigir lista positiva do produto, mapa de ligação, dependências efetivas, avisos e revisão de direitos antes de distribuir.
+
+## F01.1 — Proveniência dos cabeçalhos e separação do PME
+
+Revisão técnica por agente — não independente. Base 67f3237, OpenMM b399af4725573963b46d6c1083fdcf7a37615857. O [manifesto](f01-openmm-boundary.json) vincula os dois planos a 33 materiais cada. Substituir os identificadores fbe13041 e 8416c66d pelos hashes completos da tabela. Não reutilizar medições anteriores.
+
+### Comparação documental
+
+O NIST também devolveu HTTP 403 para jama125src.zip. Comparei os arquivos originais referenciados pelos descritores Debian [libjama 1.2.5-2](https://deb.debian.org/debian/pool/main/libj/libjama/libjama_1.2.5-2.dsc) e [libtnt 1.2.6-3](https://deb.debian.org/debian/pool/main/libt/libtnt/libtnt_1.2.6-3.dsc). Conferi SHA-256 e tamanho dos arquivos orig e debian, incluindo o hash de debian/copyright em cada pacote. Os avisos identificam MathWorks/NIST para Jama e Roldan Pozo para TNT e declaram domínio público para os originais. Preservar atribuições e ressalvas. A comparação usa espelhos, sem autenticação das assinaturas dos descritores ou comparação direta dos ZIP NIST. Não prova o canal histórico de aquisição.
+
+Os 26 objetos Git da [importação](https://github.com/openmm/openmm/commit/6fd7f3bbd14024553043323c0cce68769597d26a) correspondem aos conteúdos Debian. Na revisão selecionada, 22 são idênticos byte a byte. A tabela cobre os sete sem declaração local explícita e a quarta divergência detetada no conjunto completo.
+
+| Ficheiros | Evidência no OpenMM |
+|---|---|
+| jama_lu.h, jama_qr.h, tnt_array3d_utils.h, tnt_math_utils.h | Idênticos à importação e aos originais comparados. |
+| jama_eig.h, jama_svd.h | [Adaptação de JAMA 1.0.3](https://github.com/openmm/openmm/commit/cdc8d9dc0810d959eef144149939ec7a3618b208) com alterações de controlo e limites numéricos. |
+| jama_cholesky.h | Mesma adaptação e [alteração posterior](https://github.com/openmm/openmm/commit/f55abcaa5f70fbafe25f290a008c7482e3dfce1a) na resolução de sistemas. |
+| tnt_sparse_matrix_csr.h | [Alteração de qualificadores](https://github.com/openmm/openmm/commit/319018edf131cfd56c6bdff124e9bcd52c94272a) nos índices. |
+
+Aceitar como evidência de origem para avaliação. Conservar os avisos do OpenMM e rever a cobertura das quatro modificações antes de distribuir. Não estender automaticamente as declarações dos originais às mudanças. Sem dados ou pesos neste lote.
+
+### Fronteira de construção
+
+O CMake principal cria OpenMM e exige o plugin para os testes CPU. OpenMMCPU e OpenMMPME declaram ligação ao núcleo e ambos instalam em lib/plugins. O CMake dos testes CPU liga os casos ConstantPotentialForce também a OpenMMPME. Os testes do próprio plugin ligam ao plugin e ao núcleo. Manter as bibliotecas partilhadas, os testes CPU e Reference e o plugin ativos, com bibliotecas estáticas desativadas. Excluir a cópia integral de lib/plugins. Separar OpenMMPME e a fábrica LGPL-3.0-or-later para revisão própria, sem remover ReferencePME do núcleo. Adiar distribuição até conferir mapas de ligação, dependências, carregamento efetivo, fontes correspondentes e avisos. A separação por nome não determina direitos nem demonstra funcionamento sem o plugin.
+
+Windows, Python 3.14.4. Executar `python -m scripts.f01_openmm_boundary` com conteúdos binários concatenados sem separadores, por URL Debian ordenado e nome ordenado dentro de cada URL, depois os 26 caminhos libraries/jama/include/ do índice incorporado e os seis caminhos cmake do manifesto, cada grupo ordenado. Foram aceites 287 336 bytes. Truncamento, sufixo e inversão de um bit foram rejeitados. Os identificadores de objetos Git em changes seguem a ordem cronológica do manifesto. A aquisição e verificação do histórico Git ficam fora do comparador.
+
+O mesmo comando com `--partition windows-x64` ou `--partition linux-x64` recebe por stdin três caminhos ASCII, um por linha. Usar lib/OpenMM.dll, lib/plugins/OpenMMCPU.dll e lib/plugins/OpenMMPME.dll em Windows, ou lib/libOpenMM.so, lib/plugins/libOpenMMCPU.so e lib/plugins/libOpenMMPME.so em Linux. A saída separa o plugin. O ensaio sintético rejeita omissões, duplicados, desvios de caminho e extras. Não lê binários, não valida um pacote completo e não autoriza execução nem redistribuição.

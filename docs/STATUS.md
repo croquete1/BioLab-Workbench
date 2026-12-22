@@ -1,5 +1,9 @@
 # Estado e continuidade
 
+## F01 após a [#524](https://github.com/croquete1/BioLab-Workbench/pull/524)
+
+Integrada em 67f3237 com [autorização de merge](https://github.com/croquete1/BioLab-Workbench/pull/524#issuecomment-7945363514) e [CI pós-merge Windows/Linux 8/8](https://github.com/croquete1/BioLab-Workbench/actions/runs/51022282582), upstream-smoke dispensado. O [comparador documental](F01-BUILDS.md) rastreia os sete cabeçalhos Jama/TNT e os restantes 19 até à importação. Quatro dos 26 foram modificados. Os planos passam a 33 materiais. A proposta separa OpenMMPME dos outros dois binários por caminho e preserva os testes. Rever os direitos das quatro alterações e a composição efetiva antes de distribuir. Sem execução de upstreams ou autorização de redistribuição. F01 aberta, 3/47 e 1/14.
+
 ## F01 após a [#523](https://github.com/croquete1/BioLab-Workbench/pull/523)
 
 Integrada em 851a62d com [aprovação do proprietário em regime F01 assistido](https://github.com/croquete1/BioLab-Workbench/pull/523#issuecomment-7944847026) da exclusão dos 106 pacotes de construção da distribuição. [CI pós-merge](https://github.com/croquete1/BioLab-Workbench/actions/runs/51018992440) Windows/Linux 8/8, upstream-smoke dispensado. O [inventário de componentes incorporados](F01-BUILDS.md) identifica LGPL-3.0-or-later em CpuPmeKernelFactory.cpp e avisos próprios em ReferencePME, Lucent e Hilbert. Os dois planos documentais exigem 32 materiais. Rever a separação do plugin PME e a proveniência de Jama/TNT antes de propor distribuição. A composição final ainda exige prova. Sem execução de upstreams ou redistribuição. F01 aberta, 3/47 e 1/14.
