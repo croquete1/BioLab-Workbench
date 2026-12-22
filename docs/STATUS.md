@@ -1,5 +1,9 @@
 # Estado e continuidade
 
+## F01 — Mapas de ligação externos
+
+A [#542](https://github.com/croquete1/BioLab-Workbench/pull/542) entrou em e9b4c84 com [aprovação do proprietário em regime F01 assistido](https://github.com/croquete1/BioLab-Workbench/pull/542#issuecomment-7955141927) e [CI pós-merge](https://github.com/croquete1/BioLab-Workbench/actions/runs/51085384786). A [comparação de mapas](F01-BUILDS.md#alternativas-e-validação-dos-mapas-originais) rejeita listas de nomes sem registos de ligação. Dez inventários PyPI sem mapas identificados e receita Nixpkgs divergente. Faltam dois pares externos com mapas por alvo, assinaturas e revisão de composição. Sem ativação do produtor próprio. Questão OpenMM pendente. 3/47 e 1/14.
+
 ## F01 — Entregas de produtor externo
 
 A [#541](https://github.com/croquete1/BioLab-Workbench/pull/541) entrou em 1dc2672 com [aprovação do proprietário em regime F01 assistido](https://github.com/croquete1/BioLab-Workbench/pull/541#issuecomment-7954407827) e [CI pós-merge](https://github.com/croquete1/BioLab-Workbench/actions/runs/51080588814). A [alternativa externa](F01-BUILDS.md#entregas-de-terceiros) permite conferir um par por SO sem ativar o produtor próprio. Os ensaios Debian mostram reprodutibilidade em Linux e os pacotes conferidos correspondem ao índice assinado. Faltam mapas e atestações de cada execução. Sem par Windows disponível no pipeline consultado. Zero pares aceites. Mantêm-se 3/47 e 1/14, ativação adiada e questão OpenMM pendente.

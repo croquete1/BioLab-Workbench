@@ -411,3 +411,19 @@ Nenhum inventário contém .map. O segundo inclui libOpenMMCPU.so e libOpenMMPME
 #### Windows x64
 
 Os [checks da receita](https://github.com/conda-forge/openmm-feedstock/commit/10a1121dcf0363f65f86deed205753dbc25f58c8/checks) incluem oito variantes win_64. Entre 37 execuções consultadas da definição Azure 8065, uma correspondia a este SHA, [1587343](https://dev.azure.com/conda-forge/84710dde-1620-425b-80d0-4cf5baca359d/_build/results?buildId=1587343). A [API de artefactos](https://dev.azure.com/conda-forge/84710dde-1620-425b-80d0-4cf5baca359d/_apis/build/builds/1587343/artifacts?api-version=7.1) devolveu zero. Variantes diferentes não constituem repetições da mesma receita. Nenhuma qualificação ou distribuição proposta. Procurar um fornecedor externo capaz de entregar as quatro compilações com os mapas originais e atestações verificáveis.
+
+### Alternativas e validação dos mapas originais
+
+Em 2026-12-22 consultei a [versão 8.6.1 no PyPI](https://pypi.org/pypi/OpenMM/8.6.1/json). Selecionei os dez nomes terminados em win_amd64.whl ou manylinux_2_34_x86_64.whl, CPython 3.10 a 3.14. Li apenas os últimos 262144 bytes por HTTPS com Range e resposta 206. Os diretórios centrais continham 566 entradas por wheel Windows e 571 por wheel Linux. Nenhum nome terminou em .map, .lldmap, .sig, .intoto.jsonl, .sigstore, .jws ou .p7s, sem distinguir maiúsculas. SHA-256 8f1ab7f88b8aa0e9a2d1db4b1593cf2413b85fdfefcf8a07eb8c35fc4fc62558 do JSON compacto da lista ordenada de tuplos com nome, contagem, lista de correspondências e SHA-256 hexadecimal do intervalo. Sem validar os bytes completos ou excluir provas publicadas separadamente.
+
+A [receita Nixpkgs](https://github.com/NixOS/nixpkgs/blob/5230a0cd5aaa2490a28988fcc2abe9f55e2df634/pkgs/by-name/op/openmm/package.nix) fixa 8.6.1. Inclui AMOEBA, Drude, RPMD e wrappers adicionais. Não encontrei opções de mapas por alvo nessa receita. A pesquisa de código GitHub pelos nomes OpenMMCPU.map e OpenMMPME.map não devolveu resultados. A pesquisa não abrange todos os artefactos de CI. Proponho excluir estas entregas tal como publicadas do par exigido. Manter a via de um fornecedor externo com a receita fixada e mapas originais para os três alvos. Sem importar ou executar upstreams, alterar direitos ou contactar terceiros.
+
+#### Compatibilidade do leitor
+
+A comparação anterior aceitava nomes de objetos soltos. O leitor passa a exigir a tabela e os registos correspondentes ao linker do perfil, com base nos testes de LLVM 23.1.7 para [ELF](https://github.com/llvm/llvm-project/blob/llvmorg-23.1.7/lld/test/ELF/map-file.s) e [COFF](https://github.com/llvm/llvm-project/blob/llvmorg-23.1.7/lld/test/COFF/map.test).
+
+- Linux, ld.lld -Map, tabela VMA/LMA com contribuição de tamanho positivo e secção de entrada do objeto .o.
+- Windows, lld-link /MAP, tabela Publics by Value com endereço em secção diferente de zero, RVA mais base e proprietário .obj. O formato /lldmap é distinto.
+- A lista de dependências deve usar a extensão do sistema. O limite é 65536 bytes por linha de mapa. Preservar os originais. Uma entrega antiga com meras listas de nomes necessita dos mapas originais e de nova atestação se os bytes mudarem.
+
+As opções de ligação e os hashes de plano permanecem iguais. As provas sintéticas verificam o formato mínimo, sem estabelecer que os endereços correspondem ao binário ou que todas as entradas foram declaradas. A revisão independente da composição e a verificação de assinaturas permanecem obrigatórias.
