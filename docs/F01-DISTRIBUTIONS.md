@@ -1,5 +1,28 @@
 # F01.1 — Proveniência, composição e decisão sobre as distribuições prioritárias
 
+## F01.1 — Dependências dos dois perfis x64
+
+Revisão técnica por agente — não independente. [Reserva](https://github.com/croquete1/BioLab-Workbench/issues/7#issuecomment-7963342407), base c929f2de3b16a500f74046d373ba6dcefd27236d. Em Windows, sem instalação, importação ou execução de terceiros. O objetivo é identificar a composição declarada e os obstáculos ao ensaio.
+
+### RDKit e dependências Python
+
+As wheels cp315 de [RDKit 2026.9.3](https://pypi.org/pypi/rdkit/2026.9.3/json) declaram NumPy e Pillow sem limites. A projeção com [NumPy 2.5.5](https://pypi.org/pypi/numpy/2.5.5/json) e [Pillow 13.0.0](https://pypi.org/pypi/pillow/13.0.0/json) não acrescenta outras dependências Python obrigatórias sem extras. São seis arquivos, com os SHA-256 fixados no [inventário](../scripts/f01_wheel_closure.py) e no [runner](../scripts/f01_artifact_smoke.py). O runner fixa só RDKit. Não pressupor que os outros pacotes existem no ambiente isolado.
+
+| Sistema | Objetos RDKit / NumPy / Pillow | Imports diretos | Nomes externos | SHA-256 do relatório JSON com LF |
+|---|---|---:|---:|---|
+| Linux | 149 / 20 / 26 | 4 095 | 10 | 0684c9a4ced5562173459cfbcba55128b991635a7723875162b0552c4d8e886f |
+| Windows | 156 / 21 / 8 | 2 231 | 23 | c88f33070546b380fddc171733c0cd06e770a075f4452f7b9f38fa2f9110cf7f |
+
+Reproduzir com `python -m scripts.f01_wheel_closure linux RDKit.whl NumPy.whl Pillow.whl`, passando os caminhos reais pela ordem indicada. Substituir linux por windows para o segundo lote. A comparação valida RECORD e inventaria, por sistema, 19 ficheiros de licença em dist-info (1, 17 e 1), com caminho e SHA-256. Os dois manifestos CycloneDX de Pillow no Linux declaram 2 e 24 componentes, o de Windows declara 24. Não somar listas como componentes distintos. Os nomes externos resultam da diferença entre imports e nomes de ficheiro. Não demonstram resolução pelo loader, imports diferidos, código estático, compatibilidade ou direitos. A lista de licenças não cobre avisos fora de dist-info.
+
+Nos quatro documentos de publicação PyPI de NumPy e Pillow, nome e SHA-256 dos sujeitos coincidem. Os publicadores declarados são numpy/numpy-release e python-pillow/Pillow, ambos em wheels.yml. Assinaturas não verificadas. No [índice RDKit](https://pypi.org/simple/rdkit/) nenhum dos 1 105 ficheiros consultados indicava provenance. O [aviso GHSA-rr9w-vmjp-9cg9](https://github.com/advisories/GHSA-rr9w-vmjp-9cg9) inclui Pillow 13.0.0 e não indicava versão corrigida à data da consulta. A presença de ImageMath não demonstra alcance pelo ensaio. A versão 12.3.0 também consta do intervalo afetado.
+
+**Aceitar** a fotografia documental e **adiar** a seleção para execução. Reavaliar Pillow quando existir versão corrigida, exigir proveniência de RDKit e rever ABI, licenças e avisos nativos. Qualquer alteração do âmbito do runner requer nova revisão e autorização por sistema. Nenhuma instalação implícita.
+
+### Mol* e avisos da ferramenta de construção
+
+Na [projeção Sass direto](F01-VIEWER-NATIVE.md), as listas de 121 caminhos por sistema partilham 120 caminhos. A partir da [lock fixada](https://github.com/molstar/molstar/blob/1c8f9006168ce7a4d0e4fa590a4d413ec13eead7/package-lock.json), foram confrontados tamanho e SRI dos 122 arquivos npm distintos e os hashes dos 120 avisos indexados (40 conteúdos distintos). Para repetir, obter a união dos caminhos de `scripts.f01_native.inventory` para os dois perfis e verificar cada membro indicado pelo [índice](f01-viewer-notices.json) após validar o arquivo. Os dois caminhos sem aviso separado são os binários esbuild específicos de cada plataforma. Conservar os avisos de origem de esbuild, Go e x/sys abaixo. **Aceitar** a correspondência dos avisos indexados e manter adiada a promoção do viewer até validar os componentes efetivos e o build. A projeção não substitui os planos ativos.
+
 ## RDKit e Mol* — correspondência dos arquivos publicados
 
 Revisão técnica por agente — não independente. [Reserva F01.1](https://github.com/croquete1/BioLab-Workbench/issues/7#issuecomment-7962198866). Análise em memória sem instalação nem extração para disco. O [verificador local](../scripts/f01_package_evidence.py) recusa arquivos com SHA-256 diferente antes de os interpretar.
