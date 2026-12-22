@@ -364,6 +364,11 @@ class F01SandboxTests(unittest.TestCase):
             with self.assertRaises(f01_sandbox.SandboxError):
                 f01_sandbox._windows_probe_code()
 
+    def test_synthetic_node_refuses_workspace_binary(self):
+        with patch.object(f01_sandbox.shutil, "which", return_value=r"C:\project\node.exe"):
+            with self.assertRaises(f01_sandbox.SandboxError):
+                f01_sandbox._stage_synthetic_node(Path("unused"), "unused")
+
     def test_windows_probe_code_and_metrics_require_confirmed_limits(self):
         source = f01_sandbox.WINDOWS_CHILD
         compile(source, "<f01-windows-probe>", "exec")
