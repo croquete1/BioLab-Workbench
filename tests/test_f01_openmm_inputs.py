@@ -10,9 +10,7 @@ from scripts import f01_openmm_inputs as audit
 
 class InputReviewTests(unittest.TestCase):
     def test_test_dependencies_remain_enabled(self):
-        self.assertEqual(audit.review_delta(), {
-            "BUILD_TESTING": "ON", "OPENMM_BUILD_CPU_TESTS": "ON", "OPENMM_BUILD_PME_PLUGIN": "ON",
-        })
+        self.assertEqual(audit.review_delta(), {})
         with patch.object(audit, "BASE_PLAN", "0" * 64), self.assertRaises(ValueError):
             audit.review_delta()
 

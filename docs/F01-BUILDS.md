@@ -22,8 +22,8 @@ A partir da raiz, executar `python -m scripts.f01_build_plan rdkit linux-x64 --p
 | rdkit | windows-x64 | 4630eaace5751f855811a1d3740ac79cea55d72e3d7bac1f355af45869393858 |
 | molstar | linux-x64 | 6cca2cb9ad8f00b0421538ceb184e947c26d26567c670e9ad987fbdbfb950e9e |
 | molstar | windows-x64 | 0dd0a95652de149170453330a4d29814d5d9ff148181b83802e9ba3b71e842be |
-| openmm | linux-x64 | 007f0aac8997ece5a8b1f01b082db53043d3c9d2f9f5192d196ebe57aabfaedc |
-| openmm | windows-x64 | 9d01bdf2732dcaccbb3ed355e97b895d02bca39fffce552de140f0ab2b20f6f8 |
+| openmm | linux-x64 | 68a7cbe93d24622e0792bbe31468d7b3616e55ab934c230c92c5d0c6f54fdf20 |
+| openmm | windows-x64 | 628e4d39560c48bdfd3343079d11b3735c851b9be237cda6c2abcc868f337c5f |
 
 ## Origem e materiais
 
@@ -41,7 +41,7 @@ Usar cada modo com os mesmos argumentos de candidato e sistema. Fornecer stdin b
 |---|---|
 | `--check-material git-tree` | Inventário Git completo, com NUL após cada entrada. |
 | `--check-material NOME` | Bytes originais de um ficheiro listado em source.files. |
-| `--required-materials` | Lista de entradas obrigatórias da versão atual, sem ler stdin. São 22 para RDKit, 16 para Mol* e 12 para OpenMM por sistema. |
+| `--required-materials` | Lista de entradas obrigatórias da versão atual, sem ler stdin. São 22 para RDKit, 16 para Mol* e 22 para OpenMM por sistema. |
 | `--check-input NOME` | Bytes originais específicos do candidato, até 512 MiB. Usar o nome exato de input_sha256. Para o índice JSON, usar o blob Git com LF, sem conversão Windows. |
 | `--check-tool NOME` | Arquivo original listado em tool_sha256 para o par candidato/sistema. Compara o digest em fluxo, sem verificar novamente a assinatura. |
 | `--npm-inventory` | package-lock.json original. Devolve caminhos, versões, URLs e integridade, sem downloads. |
@@ -107,3 +107,11 @@ Para as seis wheels, obter os envelopes da [API de integridade](https://docs.pyp
 6. Só considerar o smoke após aceitação das provas e nova revisão do runner. Os planos de preparação não são âmbitos executáveis. Os gates atuais permanecem fechados. Não reutilizar autorizações antigas.
 
 Validação local sem upstreams com `python -m unittest tests.test_f01_build_plan tests.test_f01_staging tests.test_f01_materials tests.test_f01_artifact_smoke tests.test_f01_sandbox tests.test_docs_links tests.test_roadmap`. A preparação não fecha critérios da F01.
+
+## Correção documental do perfil OpenMM após a #520
+
+[Reserva #7](https://github.com/croquete1/BioLab-Workbench/issues/7#issuecomment-7930880904) sobre 3399ad8ef53576e6098c83f907fb56d623857ba3. [Aprovação do proprietário em regime F01 assistido](https://github.com/croquete1/BioLab-Workbench/pull/520#issuecomment-7930875756) para avaliação documental de PME CPU e PocketFFT. Revisão técnica por agente — não independente.
+
+A condição de erro do CMake é comum a Windows e Linux. Os dois planos passam a fixar BUILD_TESTING, OPENMM_BUILD_CPU_TESTS e OPENMM_BUILD_PME_PLUGIN em ON. Mantêm os testes de referência, a biblioteca CPU partilhada e as exclusões de GPU, wrappers, exemplos e recursos. Conferi os 11 ficheiros OpenMM do [índice](f01-openmm-inputs.json) contra o commit b399af4725573963b46d6c1083fdcf7a37615857. Além do CMake principal já obrigatório, os dois planos exigem mais nove ficheiros CMake e o cabeçalho PocketFFT, todos identificados por SHA-256. A lista de materiais passa de 12 para 22 por sistema.
+
+Invalidar para novas medições os planos Linux 007f0aac e Windows 9d01bdf2. Conservar os relatórios históricos, regenerar as listas de materiais e exigir novas atestações para os identificadores completos da tabela. Não transferir aprovações. O diferencial review_only_delta do comparador Windows passa a vazio. A seleção de ferramentas continua inalterada, incluindo clang-cl no Windows. Esta correção resolve o conflito estático de opções. A execução, a compatibilidade, os direitos e a adoção de CLANG64 continuam pendentes.

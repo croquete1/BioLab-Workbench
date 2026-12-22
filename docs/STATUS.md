@@ -1,5 +1,9 @@
 # Estado e continuidade
 
+## F01 após a [#520](https://github.com/croquete1/BioLab-Workbench/pull/520)
+
+Integrada em 3399ad8 com [aprovação do proprietário em regime F01 assistido](https://github.com/croquete1/BioLab-Workbench/pull/520#issuecomment-7930875756) para avaliação documental de PME CPU e PocketFFT. [CI pós-merge](https://github.com/croquete1/BioLab-Workbench/actions/runs/50929759159) Windows/Linux 8/8, upstream-smoke dispensado. [Planos OpenMM](F01-BUILDS.md) com PME e testes CPU ativos na receita e 22 materiais exigidos por sistema. [Fontes CLANG64](F01-LLVM.md) com 39 entradas declaradas, três árvores Git conferidas e suplemento libxml2 identificado. Verificar as seis assinaturas internas e as dependências de construção antes de alegar suficiência. A adoção de CLANG64 continua pendente. Sem execução de upstreams ou redistribuição. F01 aberta, 3/47 e 1/14.
+
 ## F01 após a [#519](https://github.com/croquete1/BioLab-Workbench/pull/519)
 
 Integrada em bd7a1ec com [autorização de merge](https://github.com/croquete1/BioLab-Workbench/pull/519#issuecomment-7930427400). [CI pós-merge](https://github.com/croquete1/BioLab-Workbench/actions/runs/50926532999) Windows/Linux 8/8, upstream-smoke dispensado. [Revisão OpenMM Windows](F01-LLVM.md) com 20 associações PKGBUILD e 11 assinaturas de fontes conferidas. A receita exclui PME apesar da dependência dos testes CPU. Rever a inclusão de PME e dos respetivos testes, a necessidade de llvm-mt e as fontes internas antes de mudar o plano. Sem execução de upstreams ou redistribuição. F01 aberta, 3/47 e 1/14.
