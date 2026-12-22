@@ -22,8 +22,8 @@ A partir da raiz, executar `python -m scripts.f01_build_plan rdkit linux-x64 --p
 | rdkit | windows-x64 | 4630eaace5751f855811a1d3740ac79cea55d72e3d7bac1f355af45869393858 |
 | molstar | linux-x64 | 6cca2cb9ad8f00b0421538ceb184e947c26d26567c670e9ad987fbdbfb950e9e |
 | molstar | windows-x64 | 0dd0a95652de149170453330a4d29814d5d9ff148181b83802e9ba3b71e842be |
-| openmm | linux-x64 | 68a7cbe93d24622e0792bbe31468d7b3616e55ab934c230c92c5d0c6f54fdf20 |
-| openmm | windows-x64 | 628e4d39560c48bdfd3343079d11b3735c851b9be237cda6c2abcc868f337c5f |
+| openmm | linux-x64 | 8416c66dbeaf55d12a63db7d3e567d2304b0c4f9a712fdc0923e844420fe506a |
+| openmm | windows-x64 | fbe13041a79c4c4e74aca11479c13f6571c14f046618ae9c5cf6bfaf85c31112 |
 
 ## Origem e materiais
 
@@ -41,7 +41,7 @@ Usar cada modo com os mesmos argumentos de candidato e sistema. Fornecer stdin b
 |---|---|
 | `--check-material git-tree` | Inventário Git completo, com NUL após cada entrada. |
 | `--check-material NOME` | Bytes originais de um ficheiro listado em source.files. |
-| `--required-materials` | Lista de entradas obrigatórias da versão atual, sem ler stdin. São 22 para RDKit, 16 para Mol* e 22 para OpenMM por sistema. |
+| `--required-materials` | Lista de entradas obrigatórias da versão atual, sem ler stdin. São 22 para RDKit, 16 para Mol* e 32 para OpenMM por sistema. |
 | `--check-input NOME` | Bytes originais específicos do candidato, até 512 MiB. Usar o nome exato de input_sha256. Para o índice JSON, usar o blob Git com LF, sem conversão Windows. |
 | `--check-tool NOME` | Arquivo original listado em tool_sha256 para o par candidato/sistema. Compara o digest em fluxo, sem verificar novamente a assinatura. |
 | `--npm-inventory` | package-lock.json original. Devolve caminhos, versões, URLs e integridade, sem downloads. |
@@ -115,3 +115,33 @@ Validação local sem upstreams com `python -m unittest tests.test_f01_build_pla
 A condição de erro do CMake é comum a Windows e Linux. Os dois planos passam a fixar BUILD_TESTING, OPENMM_BUILD_CPU_TESTS e OPENMM_BUILD_PME_PLUGIN em ON. Mantêm os testes de referência, a biblioteca CPU partilhada e as exclusões de GPU, wrappers, exemplos e recursos. Conferi os 11 ficheiros OpenMM do [índice](f01-openmm-inputs.json) contra o commit b399af4725573963b46d6c1083fdcf7a37615857. Além do CMake principal já obrigatório, os dois planos exigem mais nove ficheiros CMake e o cabeçalho PocketFFT, todos identificados por SHA-256. A lista de materiais passa de 12 para 22 por sistema.
 
 Invalidar para novas medições os planos Linux 007f0aac e Windows 9d01bdf2. Conservar os relatórios históricos, regenerar as listas de materiais e exigir novas atestações para os identificadores completos da tabela. Não transferir aprovações. O diferencial review_only_delta do comparador Windows passa a vazio. A seleção de ferramentas continua inalterada, incluindo clang-cl no Windows. Esta correção resolve o conflito estático de opções. A execução, a compatibilidade, os direitos e a adoção de CLANG64 continuam pendentes.
+
+## Inventário de componentes incorporados após a #523
+
+[Reserva #7](https://github.com/croquete1/BioLab-Workbench/issues/7#issuecomment-7944855530) e [extensão](https://github.com/croquete1/BioLab-Workbench/issues/7#issuecomment-7944908101) sobre 851a62d0c8d70d50012b8bf5d73662db939f5db9. [Aprovação do proprietário em regime F01 assistido](https://github.com/croquete1/BioLab-Workbench/pull/523#issuecomment-7944847026) da exclusão da distribuição dos 106 pacotes fixados na #523. Revisão técnica por agente — não independente.
+
+### Licenças específicas do perfil CPU
+
+O [aviso geral](https://github.com/openmm/openmm/blob/b399af4725573963b46d6c1083fdcf7a37615857/docs-source/licenses/Licenses.txt) identifica MIT para API, Reference e CPU. Há condições adicionais nos próprios ficheiros. O [CMake de PME](https://github.com/openmm/openmm/blob/b399af4725573963b46d6c1083fdcf7a37615857/plugins/cpupme/CMakeLists.txt) inclui os .cpp de src no alvo partilhado. A [fábrica do plugin](https://github.com/openmm/openmm/blob/b399af4725573963b46d6c1083fdcf7a37615857/plugins/cpupme/src/CpuPmeKernelFactory.cpp#L7-L22) declara LGPL-3.0-or-later. O cabeçalho da fábrica e os dois ficheiros CpuPmeKernels têm permissões de tipo MIT. Manter a distinção por ficheiro.
+
+Recomendação — manter PME e os testes no plano documental e adiar a redistribuição do plugin. Rever o pacote final, alterações, fontes correspondentes, avisos e as condições de ligação e substituição da biblioteca nos termos da [LGPL v3](https://github.com/openmm/openmm/blob/b399af4725573963b46d6c1083fdcf7a37615857/docs-source/licenses/LGPL.txt) e da [GPL v3](https://github.com/openmm/openmm/blob/b399af4725573963b46d6c1083fdcf7a37615857/docs-source/licenses/GPL.txt). O uso de um alvo partilhado não demonstra cumprimento. Excluir o plugin exigiria rever o perfil e resolver a dependência dos testes CPU descrita acima.
+
+| Componente ou ficheiro | Evidência a preservar e lacunas |
+|---|---|
+| ReferencePME.h e ReferencePME.cpp | Dois avisos de tipo BSD de três cláusulas, com listas de autores diferentes. O .cpp inclui Evan Pretti. Conservar ambos, incluindo ressalvas e restrições de endosso. |
+| serialization/src/dtoa.cpp e g_fmt.cpp | Avisos Lucent de anos diferentes. Preservar cada texto integral. |
+| Hilbert | A implementação e o aviso geral especificam a atribuição «Hilbert Curve implementation copyright 1998, Rice University» onde o utilizador vê os direitos do produto. Verificar a apresentação final se incorporada. |
+| PocketFFT e SFMT | Preservar os avisos dos autores e as condições nos ficheiros específicos. Incluir os créditos dos casos DCT-IV de PocketFFT. |
+| AsmJit, irrXML e vecmath | Conservar origem, avisos e marcação de alterações segundo os textos de tipo zlib. Conferir os anos próprios de cada variante de AsmJit e os dois cabeçalhos vetoriais. |
+| L-BFGS, Lepton e VkFFT | Há textos de tipo MIT. Validar as exceções por ficheiro. O diretório de VkFFT aparece na lista CMake, o que não comprova incorporação ou ativação de GPU. |
+| Jama/TNT, Quern e csha1 | Existem declarações de domínio público em partes destas árvores. Não generalizar às restantes. O [NIST](https://math.nist.gov/tnt/download.html) declara domínio público para o seu software e pede atribuição. Os downloads de tnt_126.zip e jama125.zip devolveram HTTP 403. Falta comparar as cópias, sobretudo sete cabeçalhos sem essa expressão. |
+
+### Conferência de materiais
+
+No [índice](f01-embedded-rights.json), fixei a árvore 1e37cf7dbd4f4876fcb8299dfbf3d643cffb9ecd do commit b399af4725573963b46d6c1083fdcf7a37615857. Conferi tamanho, identidade Git do blob e SHA-256 de 747 ficheiros. Inclui 243 membros de 12 bibliotecas, excluindo doc e example de irrXML, oito ficheiros de plugins/cpupme, 213 de openmmapi, 169 de platforms, 101 de serialization, nove de olla, três textos de licença e o CMake principal. A pesquisa literal nos primeiros 6 500 bytes de cada .c, .cpp, .h e .hpp encontrou o nome completo GNU Lesser General Public License na fábrica PME. Não identifica todas as variantes de licença nem substitui revisão humana.
+
+Os planos Windows e Linux passam de 22 para 32 materiais. Exigem o índice e nove ficheiros adicionais, incluindo a fábrica PME, os textos LGPL e GPL, os dois avisos ReferencePME, os dois Lucent e os de AsmJit e SFMT. Invalidar os identificadores anteriores 628e4d39 e 68a7cbe9 para novas medições. Os hashes integrais na tabela acima vinculam o novo conjunto. Não reutilizar atestações. Sem alteração de opções, isolamento ou permissões.
+
+Windows, Python 3.14.4. Repetir com `python -m scripts.f01_embedded_rights` e stdin binário com os conteúdos de files concatenados por chave ordenada, sem separadores. O [comparador](../scripts/f01_embedded_rights.py) aceitou 10 800 359 bytes e rejeitou truncamento, sufixo e alteração de um bit. A aquisição inicial e a validação da árvore Git são externas.
+
+O modo `--check-archive` recebe um arquivo por stdin. Compara o SHA-256 com os 106 excluídos, independentemente do nome. O pacote base-2022.06-1-any real foi rejeitado. Uma entrada sintética diferente manteve a redistribuição desautorizada. Não deteta automaticamente reempacotamento, extração, ligação estática ou cópias parciais. Exigir lista positiva do produto, mapa de ligação, dependências efetivas, avisos e revisão de direitos antes de distribuir.

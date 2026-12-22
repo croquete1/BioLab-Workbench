@@ -1,5 +1,9 @@
 # Estado e continuidade
 
+## F01 após a [#523](https://github.com/croquete1/BioLab-Workbench/pull/523)
+
+Integrada em 851a62d com [aprovação do proprietário em regime F01 assistido](https://github.com/croquete1/BioLab-Workbench/pull/523#issuecomment-7944847026) da exclusão dos 106 pacotes de construção da distribuição. [CI pós-merge](https://github.com/croquete1/BioLab-Workbench/actions/runs/51018992440) Windows/Linux 8/8, upstream-smoke dispensado. O [inventário de componentes incorporados](F01-BUILDS.md) identifica LGPL-3.0-or-later em CpuPmeKernelFactory.cpp e avisos próprios em ReferencePME, Lucent e Hilbert. Os dois planos documentais exigem 32 materiais. Rever a separação do plugin PME e a proveniência de Jama/TNT antes de propor distribuição. A composição final ainda exige prova. Sem execução de upstreams ou redistribuição. F01 aberta, 3/47 e 1/14.
+
 ## F01 após a [#522](https://github.com/croquete1/BioLab-Workbench/pull/522)
 
 Integrada em f369b8d com [aprovação do proprietário em regime F01 assistido](https://github.com/croquete1/BioLab-Workbench/pull/522#issuecomment-7944197908) para avaliação documental da revisão 2 de libpsl, curl e libcurl. [CI pós-merge](https://github.com/croquete1/BioLab-Workbench/actions/runs/51015590499) Windows/Linux 8/8, upstream-smoke dispensado. [Triagem dos 106 pacotes](F01-LLVM.md) com 99 fontes assinadas, 94 associações a avisos candidatos, oito referências incorporadas, dois metapacotes de tamanho zero e dois casos apenas declarados. Manter os ambientes de construção fora da distribuição proposta. Rever a fronteira de incorporação no produto e as ressalvas de pacman-mirrors, msys2-keyring e PublicSuffix.pm antes de qualquer proposta de inclusão. Sem execução de upstreams ou redistribuição. F01 aberta, 3/47 e 1/14.
