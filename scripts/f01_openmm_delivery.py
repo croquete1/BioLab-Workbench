@@ -12,12 +12,11 @@ from typing import BinaryIO
 from scripts import f01_build_plan as build
 from scripts.cli_exit import exit_cli, report_error, write_inventory_json
 from scripts.f01_openmm_boundary import PREFIX, inventory
-from scripts.f01_openmm_composition import MAX_IMAGE, elf_layout, image, offset, pe_layout
+from scripts.f01_openmm_composition import MAX_IMAGE, TARGETS, elf_layout, image, offset, pe_layout
 from scripts.f01_openmm_inputs import checked
 
 COPYRIGHT = {"bytes": 30915,
              "sha256": "7cae559f4e0537313e94b5e3917f3f599062119cca72d3c9c5a24c143de36d92"}
-TARGETS = {"core": "OpenMM", "cpu": "OpenMMCPU", "pme": "OpenMMPME"}
 ANCHORS = {"core": ("ReferenceConstantPotential", "ReferenceRMSDForce"),
            "cpu": ("CpuConstantPotentialForce",), "pme": ("CpuPmeKernelFactory",)}
 HEADERS = ("jama_cholesky.h", "jama_eig.h")

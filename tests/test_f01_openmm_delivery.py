@@ -17,12 +17,12 @@ def sample(system):
     parts = []
     for index, role in enumerate(audit.TARGETS):
         if system == "windows-x64":
-            binary = bytearray(pe(b"OpenMM.dll" if index else b"kernel32.dll"))
+            binary = bytearray(pe(b"OpenMM.dll" if index else b"kernel32.dll", role))
             struct.pack_into("<Q", binary, 112, 0x140000000)
             struct.pack_into("<I", binary, 336, 512)
             binary = bytes(binary)
         else:
-            binary = bytearray(elf(b"libOpenMM.so" if index else b"libc.so.6"))
+            binary = bytearray(elf(b"libOpenMM.so" if index else b"libc.so.6", role))
             struct.pack_into("<Q", binary, 104, 512)
             binary = bytes(binary)
         windows = system == "windows-x64"
@@ -130,6 +130,15 @@ class DeliveryTests(unittest.TestCase):
             struct.pack_into("<I", image, location, 16)
             with self.assertRaises(ValueError):
                 audit.inspect_text(system, "core", parts[1], parts[2], bytes(image))
+
+    def test_swapped_plugins_with_recomputed_hashes(self):
+        for system in audit.build.SYSTEMS:
+            parts = sample(system)
+            parts[3], parts[6] = parts[6], parts[3]
+            artifact = b"".join(map(frame, parts))
+            data = frame(json.dumps(statements_for(system, artifact)).encode()) + frame(artifact)*2
+            with self.assertRaises(ValueError):
+                audit.verify(io.BytesIO(data), system)
 
     def test_scope(self):
         with self.assertRaises(ValueError):
