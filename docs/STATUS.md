@@ -1,5 +1,9 @@
 # Estado e continuidade
 
+## F01 — Chamadas e tipos do WebAssembly
+
+A [#559](https://github.com/croquete1/BioLab-Workbench/pull/559) entrou em 9d05a3d com [aprovação do proprietário em regime F01 assistido](https://github.com/croquete1/BioLab-Workbench/pull/559#issuecomment-7970640144) e [CI pós-merge](https://github.com/croquete1/BioLab-Workbench/actions/runs/51190077878). A [análise por função](F01-ALTERNATIVES.md) localiza pistas em 633 corpos e identifica chamadas aos 49 imports. Faltam atribuição integral, qualificação do Node dentro de cada ambiente isolado, revisão e autorização. Ensaios de candidatos NOT_RUN. F01 aberta, 3/47 e 1/14.
+
 ## F01 — Composição do WebAssembly
 
 A [#558](https://github.com/croquete1/BioLab-Workbench/pull/558) entrou em 1f37e27 com [aprovação do proprietário em regime F01 assistido](https://github.com/croquete1/BioLab-Workbench/pull/558#issuecomment-7969487843) e [CI pós-merge](https://github.com/croquete1/BioLab-Workbench/actions/runs/51182771915). O [inventário](F01-ALTERNATIVES.md) cobre 7 295 corpos e cruza 111 caminhos com o log. Próximo passo: atribuir código sem referências e rever carregador, imports e limites reais em ambos os sistemas. Sonda sintética separada. Ensaios de candidatos NOT_RUN. F01 aberta, 3/47 e 1/14.
