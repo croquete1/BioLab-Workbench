@@ -320,3 +320,20 @@ O leitor confere IDs dos repositórios e da execução, branch, revisão, URL, n
 Em Windows com Python 3.14.4, comparei em memória os bytes recebidos do [artefacto 11475405383](https://api.github.com/repos/actions/upload-artifact/actions/artifacts/11475405383) do [workflow de teste](https://github.com/actions/upload-artifact/blob/cf430e030ddbb5b0abf93d22962f4752f3646cd9/.github/workflows/test.yml). Apesar do sufixo /zip do endpoint, recebi diretamente report.html, 1 359 bytes, SHA-256 e85418a28846f798a84420d207865c21502f2abe042637a00584c12f50f3a04b. Não renderizei nem executei o conteúdo.
 
 A criação em 2026-10-07 às 10:13:22 UTC coincide com o [job 112741190979](https://github.com/actions/upload-artifact/actions/runs/37604537230/job/112741190979) da tentativa 2, entre 10:13:03 e 10:13:24. A tentativa 1 terminou o job homónimo às 10:01:25. O comparador rejeitou essa janela, truncamento e alteração de um bit. Este controlo exercitou só a comparação de transferência com nome externo. O percurso de dez blocos usa dados sintéticos dos dois sistemas. O projeto ainda não dispõe de duas entregas OpenMM verificadas. Sem novos acessos, workflows, dados científicos ou execução de upstreams.
+
+### Recibo do assinante
+
+A igualdade dos produtos permite trocar entregas sem mudar o digest. Para distinguir as duas receções, avaliar um recibo por declaração no campo byproducts de [SLSA Provenance v1](https://slsa.dev/spec/v1.1/provenance).
+
+```text
+python -m scripts.f01_producer --measure-receipt SISTEMA RUN TENTATIVA JOB_BUILD_ID JOB_SIGN_ID ARTEFACTO_ID
+python -m scripts.f01_producer SISTEMA WORKFLOW_FILE SHA --receipts JOB_BUILD_NAME JOB_SIGN_NAME
+```
+
+O primeiro comando lê uma vez os bytes brutos de artifact pela entrada padrão, sem o comprimento exterior, de 1 byte a 512 MiB. Não abre executáveis nem assina. Devolve subject e byproduct. O conteúdo deste último é JSON ASCII compacto com chaves ordenadas, codificado em base64 e acompanhado pelo SHA-256 do JSON. O esquema f01-signer-receipt-v1 liga repositório, execução, tentativa, jobs, ID do artefacto, plano, tamanho e SHA-256 à hora UTC de fim de leitura.
+
+O job isolado teria de obter os IDs por canal autenticado, descarregar por ID, conferir o tamanho e digest publicados e construir o predicado em contexto de confiança. Usar a mesma medição em [subject-name e subject-digest](https://github.com/actions/attest/blob/1e69f48acb82d1966a394da916b4c1698aa569d6/src/subject.ts) com nome artifact e prefixo sha256:, sem reler um caminho mutável. Incluir o descritor como único elemento de predicate.runDetails.byproducts no [predicado personalizado](https://github.com/actions/attest/blob/1e69f48acb82d1966a394da916b4c1698aa569d6/src/predicate.ts). Não aceitar um predicado fornecido pelo construtor.
+
+O segundo comando usa os dez blocos de --transfers. Reconstrói cada recibo e exige quatro IDs de jobs distintos e receção entre o início do respetivo job de assinatura e o primeiro carimbo verificado declarado. receipt_fields_match indica coerência. Os IDs fornecidos, relógio local e exportações podem ser falsos. Exigir verificação externa das assinaturas e identidades, revisão independente das permissões, isolamento e registos autenticados da transferência e duas entregas reais por sistema com mapas de ligação. Nenhum comando qualifica o produtor ou autoriza execução ou distribuição.
+
+No controlo externo acima, a medição com IDs sintéticos coincidiu com o digest publicado. O truncamento para 1 358 bytes e a alteração de um bit deram digests divergentes. A medição isolada não rejeita esses fluxos. Os testes sintéticos exercitam a comparação completa, incluindo recibos trocados entre produtos idênticos.

@@ -46,6 +46,21 @@ def attempt(number, system):
     return run, {"total_count": 2, "jobs": jobs}
 
 
+def artifact_record(n, artifact):
+    return {
+        "id": n, "name": "artifact", "size_in_bytes": len(artifact),
+        "digest": "sha256:" + hashlib.sha256(artifact).hexdigest(),
+        "url": f"https://api.github.com/repos/{REF.repository}/actions/artifacts/{n}",
+        "expired": False, "created_at": "2026-01-01T10:01:00Z",
+        "expires_at": "2026-01-02T10:01:00Z",
+        "workflow_run": {
+            "id": n, "head_sha": REF.revision, "head_branch": "main",
+            "repository_id": int(REF.repository_id),
+            "head_repository_id": int(REF.repository_id),
+        },
+    }
+
+
 class ProducerTests(unittest.TestCase):
     def test_synthetic_exports_cannot_qualify(self):
         for system in producer.build.SYSTEMS:
@@ -98,18 +113,7 @@ class ProducerTests(unittest.TestCase):
 
             def upload(n):
                 run, jobs = attempt(n, system)
-                record = {
-                    "id": n, "name": "artifact", "size_in_bytes": len(artifact),
-                    "digest": "sha256:" + hashlib.sha256(artifact).hexdigest(),
-                    "url": f"https://api.github.com/repos/{REF.repository}/actions/artifacts/{n}",
-                    "expired": False, "created_at": "2026-01-01T10:01:00Z",
-                    "expires_at": "2026-01-02T10:01:00Z",
-                    "workflow_run": {
-                        "id": n, "head_sha": run["head_sha"], "head_branch": run["head_branch"],
-                        "repository_id": run["repository"]["id"],
-                        "head_repository_id": run["head_repository"]["id"],
-                    },
-                }
+                record = artifact_record(n, artifact)
                 return run, jobs, record
 
             def check(second):
@@ -138,6 +142,72 @@ class ProducerTests(unittest.TestCase):
             repeated[2].update(id=1, url=upload(1)[2]["url"])
             with self.assertRaises(ValueError):
                 check(repeated)
+
+    def test_receipt_requires_the_actual_signer_job_and_measured_bytes(self):
+        for system in producer.build.SYSTEMS:
+            raw = b"".join(map(frame, sample(system)))
+            statements = statements_for(system, raw)
+            metadata = []
+            for n, statement in enumerate(statements, 1):
+                run, jobs = attempt(n, system)
+                record = artifact_record(n, raw)
+                metadata.extend((run, jobs, record))
+                measured = producer.build.measure(io.BytesIO(raw),
+                    producer.build.fingerprint(producer.delivery.proposal(system)))
+                item = producer.receipt(measured, n, 1, n*10, n*10+1, n, "2026-01-01T10:02:30Z")
+                statement["predicate"]["runDetails"]["byproducts"] = [item]
+
+            def check():
+                prefix = b"".join(frame(encoded(export(s))) for s in statements)
+                info = b"".join(frame(json.dumps(row).encode()) for row in metadata)
+                stream = io.BytesIO(prefix + info + frame(raw) * 2)
+                return producer.compare(stream, system, REF.workflow, REF.revision,
+                                        ("build", "sign"), transfers=True, receipts=True)
+
+            result = check()
+            self.assertTrue(result["receipt_fields_match"])
+            self.assertFalse(result["immutable_transfer_verified"])
+            self.assertFalse(result["producer_qualified"])
+            second = statements[1]["predicate"]["runDetails"]
+            wrong = producer.build.measure(io.BytesIO(raw + b"!"), measured["plan_sha256"])
+            for invalid in ([], [item, item], [{"content": "!"}], [dict(item, digest={})],
+                            statements[0]["predicate"]["runDetails"]["byproducts"],
+                            [producer.receipt(wrong, 2, 1, 20, 21, 2, "2026-01-01T10:02:30Z")]):
+                second["byproducts"] = invalid
+                with self.assertRaises(ValueError):
+                    check()
+            for ids in ((3, 1, 20, 21, 2), (2, 2, 20, 21, 2), (2, 1, 11, 21, 2),
+                        (2, 1, 20, 11, 2), (2, 1, 20, 21, 1)):
+                second["byproducts"] = [producer.receipt(measured, *ids, "2026-01-01T10:02:30Z")]
+                with self.assertRaises(ValueError):
+                    check()
+            signer = next(job for job in metadata[4]["jobs"] if job["id"] == 21)
+            signer["id"] = 11
+            second["byproducts"] = [producer.receipt(measured, 2, 1, 20, 11, 2, "2026-01-01T10:02:30Z")]
+            with self.assertRaises(ValueError):
+                check()
+            signer["id"] = 21
+            for moment in ("10:01:59", "10:03:01"):
+                second["byproducts"] = [producer.receipt(measured, 2, 1, 20, 21, 2,
+                                                        f"2026-01-01T{moment}Z")]
+                with self.assertRaises(ValueError):
+                    check()
+
+    def test_measurement_is_over_the_raw_subject(self):
+        system = "linux-x64"
+        data = b"".join(map(frame, sample(system)))
+        result = producer.measure_receipt(io.BytesIO(data), system, [1, 1, 10, 11, 15])
+        item = result["byproduct"]
+        content = base64.b64decode(item["content"], validate=True)
+        self.assertEqual(hashlib.sha256(content).hexdigest(), item["digest"]["sha256"])
+        body = json.loads(content)
+        self.assertEqual(body["sha256"], hashlib.sha256(data).hexdigest())
+        self.assertEqual(body["bytes"], len(data))
+        self.assertEqual(result["subject"]["digest"]["sha256"], body["sha256"])
+        with self.assertRaises(ValueError):
+            producer.measure_receipt(io.BytesIO(), system, [1, 1, 10, 11, 15])
+        with self.assertRaises(ValueError):
+            producer.measure_receipt(io.BytesIO(data), system, [1, 1, 10, 10, 15])
 
     def test_malformed_evidence(self):
         record = export(statements_for("linux-x64", b"fixture")[0])

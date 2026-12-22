@@ -2,7 +2,7 @@
 
 import base64
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import datetime, timezone
 import json
 import re
 import struct
@@ -181,8 +181,65 @@ def check_transfer(record: dict, run: dict, job: dict, observed: dict,
         raise ValueError from error
 
 
+def receipt(measured: dict, run_id: int, attempt: int, build_job: int, signer_job: int,
+            artifact_id: int, received_at: str) -> dict:
+    """Bind the byte measurement to one handoff, not just to a shared digest."""
+    for value in (run_id, attempt, build_job, signer_job, artifact_id):
+        identifier(value)
+    if build_job == signer_job:
+        raise ValueError
+    timestamp(received_at)
+    body = {
+        "schema": "f01-signer-receipt-v1", "repository": PROJECT,
+        "run_id": run_id, "attempt": attempt, "build_job": build_job, "signer_job": signer_job,
+        "artifact_id": artifact_id, "received_at": received_at,
+        "plan_sha256": measured["plan_sha256"], "sha256": measured["sha256"],
+        "bytes": measured["bytes"],
+    }
+    encoded = json.dumps(body, sort_keys=True, separators=(",", ":")).encode("ascii")
+    return {"name": "signer-receipt.json", "digest": {"sha256": build.fingerprint(body)},
+            "content": base64.b64encode(encoded).decode("ascii")}
+
+
+def measure_receipt(stream: BinaryIO, system: str, ids: list[int]) -> dict:
+    # Never reopen a mutable path, accept a caller's digest or parse untrusted executables here.
+    if len(ids) != 5:
+        raise ValueError
+    key = build.fingerprint(delivery.proposal(system))
+    measured = build.measure(stream, key)
+    now = datetime.now(timezone.utc).isoformat(timespec="seconds").replace("+00:00", "Z")
+    return {"subject": {"name": "artifact", "digest": {"sha256": measured["sha256"]}},
+            "byproduct": receipt(measured, *ids, received_at=now),
+            "attestation_verified": False, "producer_qualified": False,
+            "immutable_transfer_verified": False,
+            "execution_authorized": False, "redistribution_authorized": False}
+
+
+def check_receipt(statement: dict, times: list[datetime], measured: dict, artifact_id: int,
+                  run: dict, job: dict, signer: dict) -> None:
+    try:
+        byproducts = statement["predicate"]["runDetails"]["byproducts"]
+        if not isinstance(byproducts, list) or len(byproducts) != 1:
+            raise ValueError
+        item = byproducts[0]
+        body = decode(base64.b64decode(item["content"], validate=True))
+        received = body["received_at"]
+        if not timestamp(signer["started_at"]) <= timestamp(received) <= min(times):
+            raise ValueError
+        expected = receipt(measured, run["id"], run["run_attempt"], job["id"],
+                           signer["id"], artifact_id, received)
+        if item != expected:
+            raise ValueError
+    except (TypeError, KeyError) as error:
+        raise ValueError from error
+
+
 def compare(stream: BinaryIO, system: str, workflow: str, revision: str,
-            names: tuple[str, str] | None = None, *, transfers: bool = False) -> dict:
+            names: tuple[str, str] | None = None, *, transfers: bool = False,
+            receipts: bool = False) -> dict:
+    if receipts and not transfers:
+        raise ValueError
+    signers = []
     if transfers and names is None:
         raise ValueError
     uploads = []
@@ -199,6 +256,8 @@ def compare(stream: BinaryIO, system: str, workflow: str, revision: str,
             runners.update(check_run(reference, cert, times, run, jobs, names, label))
             if transfers:
                 job = selected_job(jobs["jobs"], names[0], run["id"], run["run_attempt"], revision)
+                if receipts:
+                    signers.append(selected_job(jobs["jobs"], names[1], run["id"], run["run_attempt"], revision))
                 uploads.append((decode(build.metadata_frame(stream)), run, job))
         if len(runners) != 4:
             raise ValueError
@@ -211,8 +270,16 @@ def compare(stream: BinaryIO, system: str, workflow: str, revision: str,
                for upload, measured in zip(uploads, observations, strict=True)]
         if len(set(ids)) != 2:
             raise ValueError
+    if receipts:
+        job_ids = {job["id"] for _, _, job in uploads} | {job["id"] for job in signers}
+        if len(job_ids) != 4:
+            raise ValueError
+        for i, (statement, times, _) in enumerate(exports):
+            _, run, job = uploads[i]
+            check_receipt(statement, times, observations[i], ids[i], run, job, signers[i])
     result = build.check_pair(statements, observations, key, delivery.materials(system))
     return {**result, "transfer_records_match": transfers, "artifact_ids": ids,
+            "receipt_fields_match": receipts,
             "immutable_transfer_verified": False, "run_records_match": names is not None,
             "exported_identity_fields_match": True, "producer_qualified": False,
             "independent_producers_verified": False, "final_linkage_verified": False,
@@ -220,13 +287,20 @@ def compare(stream: BinaryIO, system: str, workflow: str, revision: str,
 
 
 def main() -> int:
+    if sys.argv[1:2] == ["--measure-receipt"]:
+        if len(sys.argv) != 8 or any(not re.fullmatch(r"[1-9][0-9]{0,19}", v) for v in sys.argv[3:]):
+            raise ValueError
+        return write_inventory_json(measure_receipt(sys.stdin.buffer, sys.argv[2],
+                                                    [int(v) for v in sys.argv[3:]]))
     names = None
-    transfers = len(sys.argv) == 7 and sys.argv[4] == "--transfers"
-    if len(sys.argv) == 7 and sys.argv[4] in ("--runs", "--transfers"):
+    receipts = len(sys.argv) == 7 and sys.argv[4] == "--receipts"
+    transfers = receipts or (len(sys.argv) == 7 and sys.argv[4] == "--transfers")
+    if len(sys.argv) == 7 and sys.argv[4] in ("--runs", "--transfers", "--receipts"):
         names = (sys.argv[5], sys.argv[6])
     elif len(sys.argv) != 4:
         raise ValueError
-    return write_inventory_json(compare(sys.stdin.buffer, *sys.argv[1:4], names=names, transfers=transfers))
+    return write_inventory_json(compare(sys.stdin.buffer, *sys.argv[1:4], names=names,
+                                        transfers=transfers, receipts=receipts))
 
 
 if __name__ == "__main__":
