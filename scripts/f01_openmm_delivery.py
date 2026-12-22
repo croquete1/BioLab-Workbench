@@ -1,6 +1,7 @@
 """Offline checks for a proposed OpenMM binary + map delivery, never a build runner."""
 
 import hashlib
+import io
 import json
 import re
 import struct
@@ -51,12 +52,50 @@ def materials(system: str) -> list[dict]:
              "digest": {"sha256": build.fingerprint(proposal(system))}}]
 
 
-def inspect_text(role: str, link_map: bytes, dependencies: bytes) -> None:
+def mapped_objects(system: str, role: str, data: bytes) -> None:
+    """Require input contributions in ELF maps or symbol owners in COFF maps."""
+    windows = system == "windows-x64"
+    header = (b"Address Publics by Value Rva+Base Lib:Object" if windows
+              else b"VMA LMA Size Align Out In Symbol")
+    missing = {name.encode() for name in ANCHORS[role]}
+    started = False
+    for line in io.BytesIO(data):
+        if len(line) > 65536:
+            raise ValueError
+        if not started:
+            started = b" ".join(line.split()) == header
+            continue
+        if windows:
+            fields = line.split(None, 3)
+            if (len(fields) != 4 or not re.fullmatch(rb"[\da-fA-F]{4}:[\da-fA-F]{8}", fields[0])
+                    or fields[0].startswith(b"0000:") or not re.fullmatch(rb"[\da-fA-F]{16}", fields[2])):
+                continue
+            owner = fields[3].strip().rsplit(b":", 1)[-1]
+            ext = b".obj"
+        else:
+            fields = line.split(None, 4)
+            if (len(fields) != 5 or not all(re.fullmatch(rb"[\da-fA-F]{1,16}", v) for v in fields[:3])
+                    or not int(fields[2], 16) or not re.fullmatch(rb"[1-9]\d{0,9}", fields[3])):
+                continue
+            path, sep, section = fields[4].strip().rpartition(b":(")
+            if not sep or not section.startswith(b".") or not section.endswith(b")"):
+                continue
+            owner = path.rsplit(b"/", 1)[-1]
+            ext = b".o"
+        if owner.endswith(ext):
+            missing.discard(owner.removesuffix(ext).removesuffix(b".cpp"))
+    if missing:
+        raise ValueError
+
+
+def inspect_text(system: str, role: str, link_map: bytes, dependencies: bytes) -> None:
     if b"\0" in link_map or b"\0" in dependencies:
         raise ValueError
+    mapped_objects(system, role, link_map)
+    suffix = rb"\.obj" if system == "windows-x64" else rb"\.o"
     for name in ANCHORS[role]:
-        token = rb"(?<![\w.-])" + name.encode() + rb"(?:\.cpp)?\.(?:obj|o)(?![\w.-])"
-        if not re.search(token, link_map) or not re.search(token, dependencies):
+        token = rb"(?<![\w.-])" + name.encode() + rb"(?:\.cpp)?" + suffix + rb"(?![\w.-])"
+        if not re.search(token, dependencies):
             raise ValueError
     if role != "pme" and any(b"cpupmekernelfactory" in data.lower()
                              for data in (link_map, dependencies)):
@@ -93,7 +132,7 @@ def delivery(stream: BinaryIO, system: str, key: str) -> tuple[dict, dict]:
         report = image(frame(MAX_IMAGE), system, role)
         link_map = frame(MAX_MAP)
         deps = frame(MAX_MAP)
-        inspect_text(role, link_map, deps)
+        inspect_text(system, role, link_map, deps)
         report["map_sha256"] = hashlib.sha256(link_map).hexdigest()
         report["deps_sha256"] = hashlib.sha256(deps).hexdigest()
         for field in ("sha256", "map_sha256", "deps_sha256"):

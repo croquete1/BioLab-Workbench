@@ -19,9 +19,17 @@ def sample(system):
             binary = pe(b"OpenMM.dll" if index else b"kernel32.dll")
         else:
             binary = elf(b"libOpenMM.so" if index else b"libc.so.6")
-        objects = b" ".join(name.encode() + b".cpp.o" for name in audit.ANCHORS[role])
+        windows = system == "windows-x64"
+        names = [name.encode() + (b".cpp.obj" if windows else b".cpp.o") for name in audit.ANCHORS[role]]
+        if windows:
+            link_map = b"Address Publics by Value Rva+Base Lib:Object\r\n" + b"".join(
+                b" 0001:00000010 symbol 0000000140001010 out:" + name + b"\r\n" for name in names)
+        else:
+            link_map = b"VMA LMA Size Align Out In Symbol\n" + b"".join(
+                b" 2013c4 2013c4 2c 4 out/" + name + b":(.text)\n" for name in names)
+        objects = b" ".join(b"out/" + name for name in names)
         headers = (b"jama_cholesky.h jama_eig.h", b"jama_cholesky.h", b"")[index]
-        parts.extend((binary + bytes([index]), b"out/ " + objects, objects + b": " + headers))
+        parts.extend((binary + bytes([index]), link_map, objects + b": " + headers))
     return parts
 
 
@@ -79,6 +87,20 @@ class DeliveryTests(unittest.TestCase):
             data = frame(json.dumps(statements_for(system, artifact)).encode()) + frame(artifact) * 2
             with self.assertRaises(ValueError):
                 audit.verify(io.BytesIO(data), system)
+
+    def test_names_are_not_link_records(self):
+        for system in audit.build.SYSTEMS:
+            parts = sample(system)
+            original = parts[1]
+            header, rows = original.split(b"\n", 1)
+            other = "linux-x64" if system == "windows-x64" else "windows-x64"
+            with self.assertRaises(ValueError):
+                audit.inspect_text(system, "core", original, sample(other)[2])
+            for invalid in (rows, header + b"\n" + parts[2], sample(other)[1],
+                            original.replace(b"ReferenceRMSDForce", b"prefixReferenceRMSDForce"),
+                            original.replace(b"0001:", b"0000:").replace(b" 2c ", b" 00 ")):
+                with self.assertRaises(ValueError):
+                    audit.inspect_text(system, "core", invalid, parts[2])
 
     def test_scope(self):
         with self.assertRaises(ValueError):
