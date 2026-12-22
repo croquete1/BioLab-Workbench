@@ -7,6 +7,7 @@ import json
 import re
 import sys
 import tarfile
+import zipfile
 from pathlib import Path
 
 from scripts.f01_wheel_rights import FONT_PINS, ROBOTO
@@ -14,6 +15,11 @@ from scripts.f01_wheel_rights import FONT_PINS, ROBOTO
 NPM = "9ab999d80d39a0087a76cea0c4db2685a2eda47ba39333369d309a9f699e1ac6"
 MODULE = "64836395649f16aa1247341f0ec6b2fabb023fd86f2e6a70744559c472e38dfb"
 LOADER = "e6ba26be4e7c14935fade921d7576cb9a4f81741ad7575cc3e69435bf9330ed8"
+TYPES = "47ae3b158c36cbee6c69ac240a086d4a9b3bc96fd32a631454ae18108b224c1b"
+LINK_INDEX = Path(__file__).resolve().parents[1] / "docs" / "f01-wasm-link-inputs.json"
+BUILD_LOG = "5a2e6a7671a0a10d71adbb0f2faa9c7601b4e2d60f613ef274094b1373d6c022"
+INCHI_ARCHIVE = "b42d828b5d645bd60bc43df7e0516215808d92e5a46c28e12b1f4f75dfaae333"
+INCHI_SOURCES = "2681a8d3ea90fd91f268e1d1355d5e6f63c24868ab594eba927e39fa44055d56"
 UBUNTU = "3a789a314e81aa132314b9c04271146ce5de6040ff44962713024ac09aae8ee2"
 NOTICE = "bb096c596b17cba1889dcf21ee34b648036a07ed4e0d42cc4be3bbefcb9ab9a0"
 # Limite para o prefixo de dados observado, independente da memória do runtime.
@@ -136,11 +142,67 @@ def _memory(section: bytes) -> tuple[int, int]:
     return initial * 65536, maximum * 65536
 
 
+def _link_groups(direct: list[str], targets: dict[str, list[str]]) -> dict[str, list[str]]:
+    pending = set(direct)
+    if not pending or len(pending) != len(direct):
+        raise ValueError("Raízes inválidas")
+    seen: set[str] = set()
+    while pending:
+        name = pending.pop()
+        if name not in targets:
+            raise ValueError("Dependência sem alvo")
+        seen.add(name)
+        pending.update(set(targets[name]) - seen)
+    if seen != targets.keys():
+        raise ValueError("Alvo sem caminho a partir de MinimalLib")
+    return {"direct": sorted(direct), "transitive": sorted(seen.difference(direct))}
+
+
+def _inchi_notices(log: bytes, archive: bytes) -> dict[str, object]:
+    _check(archive, INCHI_ARCHIVE)
+    paths = re.findall(
+        rb"Building C object External/INCHI-API/CMakeFiles/Inchi\.dir/src/(\S+)\.o\r?$",
+        log, re.MULTILINE,
+    )
+    if len(paths) != 57 or len(set(paths)) != 57:
+        raise ValueError("Lista de fontes InChI divergente")
+    rows = []
+    with zipfile.ZipFile(io.BytesIO(archive)) as bundle:
+        for path in sorted(paths):
+            name = "INCHI-1-SRC/" + path.decode("ascii")
+            digest = hashlib.sha256(bundle.read(name)).hexdigest()
+            rows.append(f"{digest}  {name}\n")
+    _check("".join(rows).encode("ascii"), INCHI_SOURCES)
+    return {"source_count": len(rows), "index_sha256": INCHI_SOURCES,
+            "combination_notice": "INCHI-1-SRC/INCHI_BASE/src/sha2.c"}
+
+
+def inspect_link_log(data: bytes, inchi: bytes | None = None) -> dict[str, object]:
+    _check(data, BUILD_LOG)
+    # O Git pode converter LF em CRLF no Windows.
+    raw = LINK_INDEX.read_bytes().replace(b"\r\n", b"\n")
+    _check(raw, "5d80dba24aa1661a79285cf2102fdbdbbf9475f8833dbc3c380e783d4fea95fa")
+    index = json.loads(raw)
+    targets = index["targets"]
+    groups = _link_groups(index["direct"], targets)
+    built = re.findall(
+        rb"Linking C(?:XX)? static library [^\r\n]*?libRDKit([A-Za-z0-9_]+)\.a\r?$",
+        data, re.MULTILINE,
+    )
+    if sorted(name.decode("ascii") for name in built) != sorted(targets):
+        raise ValueError("Bibliotecas construídas divergentes")
+    return {**groups, "reference_job": index["job"], "original_link_map": False,
+            "inchi": _inchi_notices(data, inchi) if inchi is not None else None,
+            "log_authenticated": False, "composition_verified": False}
+
+
 def inspect_npm(data: bytes) -> dict[str, object]:
     _check(data, NPM)
     with tarfile.open(fileobj=io.BytesIO(data), mode="r:gz") as bundle:
         wasm = _member(bundle, "package/dist/RDKit_minimal.wasm")
         loader = _member(bundle, "package/dist/RDKit_minimal.js")
+        types = _member(bundle, "package/dist/RDKit_minimal.d.ts")
+    _check(types, TYPES)
     _check(loader, LOADER)
     _check(wasm, MODULE)
     stream = io.BytesIO(wasm)
@@ -165,6 +227,10 @@ def inspect_npm(data: bytes) -> dict[str, object]:
             return {"module": MODULE, "segments": 1403, "prefix_bytes": len(memory),
                     "function_imports": len(imports), "memory_limits_bytes": limits,
                     "loader_sha256": LOADER, "import_types": imports,
+                    "declarations_sha256": TYPES,
+                    "declared_methods": sorted(set(re.findall(
+                        r"^\s*(get_\w+)\(", types.decode("utf-8"), re.MULTILINE))),
+                    "python_scope_compatible": False,
                     "loader_groups": _loader_groups(loader, imports),
                     "fonts": FONTS, "executed": False}
     raise ValueError("Sem secção de dados")
@@ -182,19 +248,27 @@ def inspect_ubuntu(data: bytes) -> dict[str, str]:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("profile", choices=["npm", "ubuntu"])
+    profiles = {"npm": inspect_npm, "ubuntu": inspect_ubuntu, "link-log": inspect_link_log}
+    parser.add_argument("profile", choices=profiles)
     parser.add_argument("archive", type=Path)
+    parser.add_argument("--inchi", type=Path)
     args = parser.parse_args()
     if args.archive.is_symlink() or not args.archive.is_file():
         raise ValueError
     with args.archive.open("rb") as stream:
-        data = stream.read(2_468_329)
-    result = inspect_npm(data) if args.profile == "npm" else inspect_ubuntu(data)
+        data = stream.read(16 * 1024 * 1024 + 1 if args.profile == "link-log" else 2_468_329)
+    if args.inchi is not None:
+        if args.profile != "link-log" or args.inchi.is_symlink() or not args.inchi.is_file():
+            raise ValueError
+        with args.inchi.open("rb") as stream:
+            result = inspect_link_log(data, stream.read(6_513_780))
+    else:
+        result = profiles[args.profile](data)
     print(json.dumps(result, sort_keys=True))
 
 
 if __name__ == "__main__":
     try:
         main()
-    except (ValueError, OSError, tarfile.TarError, KeyError):
+    except (ValueError, OSError, tarfile.TarError, zipfile.BadZipFile, KeyError):
         sys.exit("Arquivo inválido ou ilegível")

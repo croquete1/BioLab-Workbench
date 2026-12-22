@@ -1,10 +1,47 @@
+import hashlib
 import io
+import json
 import unittest
+from unittest.mock import patch
 
 from scripts import f01_wasm_rights as report
 
 
 class WasmRightsTests(unittest.TestCase):
+    def test_log_match_never_authenticates_or_proves_composition(self) -> None:
+        targets = json.loads(report.LINK_INDEX.read_bytes())["targets"]
+        log = "".join(f"Linking CXX static library libRDKit{name}.a\n" for name in targets).encode()
+        with patch.object(report, "BUILD_LOG", hashlib.sha256(log).hexdigest()):
+            result = report.inspect_link_log(log)
+            for flag in ("log_authenticated", "original_link_map", "composition_verified"):
+                self.assertFalse(result[flag])
+            self.assertIsNone(result["inchi"])
+        for bad in (log + log, log.split(b"\n", 1)[1]):
+            with patch.object(report, "BUILD_LOG", hashlib.sha256(bad).hexdigest()):
+                with self.assertRaisesRegex(ValueError, "Bibliotecas"):
+                    report.inspect_link_log(bad)
+
+    def test_graph_coverage(self) -> None:
+        index = json.loads(report.LINK_INDEX.read_bytes())
+        groups = report._link_groups(index["direct"], index["targets"])
+        self.assertEqual(len(groups["direct"]), 20)
+        self.assertEqual(len(groups["transitive"]), 18)
+        self.assertIn("Inchi", groups["transitive"])
+        self.assertFalse(index["original_link_map"])
+
+    def test_missing_edges_and_targets(self) -> None:
+        for graph in ({"a": ["b"]}, {"a": [], "b": []}):
+            with self.assertRaises(ValueError):
+                report._link_groups(["a"], graph)
+        with self.assertRaises(ValueError):
+            report._link_groups(["a", "a"], {"a": []})
+
+    def test_unpinned_log_and_archive(self) -> None:
+        with self.assertRaises(ValueError):
+            report.inspect_link_log(b"Linking C static library libRDKitInchi.a")
+        with self.assertRaises(ValueError):
+            report._inchi_notices(b"", b"invalid")
+
     def test_import_kinds_and_limits(self) -> None:
         self.assertEqual(report._function_imports(b"\x01\x01a\x01b\x00\x02"), {"b": 2})
         with self.assertRaises(ValueError):
