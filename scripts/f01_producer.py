@@ -2,6 +2,7 @@
 
 import base64
 from dataclasses import dataclass
+from datetime import datetime
 import json
 import re
 import struct
@@ -48,7 +49,26 @@ def decode(data: bytes) -> object:
     return json.loads(data.decode("utf-8"), object_pairs_hook=build.unique_fields)
 
 
-def extract(data: bytes, reference: Reference) -> dict:
+def timestamp(value: str) -> datetime:
+    if not isinstance(value, str) or not re.fullmatch(
+            r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(?:\.[0-9]{1,6})?Z", value):
+        raise ValueError
+    return datetime.fromisoformat(value[:-1] + "+00:00")
+
+
+def evidence(envelope: dict, result: dict) -> list[datetime]:
+    signatures = envelope["signatures"]
+    times = result["verifiedTimestamps"]
+    if not isinstance(signatures, list) or not signatures or not isinstance(times, list) or not times:
+        raise ValueError
+    for signature in signatures:
+        value = signature["sig"]
+        if not isinstance(value, str) or not base64.b64decode(value, validate=True):
+            raise ValueError
+    return [timestamp(item["timestamp"]) for item in times]
+
+
+def read_export(data: bytes, reference: Reference) -> tuple[dict, list[datetime], dict]:
     entries = decode(data)
     if not isinstance(entries, list) or len(entries) != 1:
         raise ValueError
@@ -60,10 +80,10 @@ def extract(data: bytes, reference: Reference) -> dict:
         envelope = record["attestation"]["bundle"]["dsseEnvelope"]
         if (not isinstance(cert, dict) or not isinstance(statement, dict)
                 or envelope["payloadType"] != "application/vnd.in-toto+json"
-                or not envelope["signatures"] or not result["verifiedTimestamps"]
                 or result["verifiedIdentity"]["runnerEnvironment"] != "github-hosted"
                 or any(cert.get(k) != v for k, v in reference.fields().items())):
             raise ValueError
+        times = evidence(envelope, result)
         payload = decode(base64.b64decode(envelope["payload"], validate=True))
         run = statement["predicate"]["runDetails"]["metadata"]["invocationId"]
         prefix = f"https://github.com/{reference.repository}/actions/runs/"
@@ -76,26 +96,99 @@ def extract(data: bytes, reference: Reference) -> dict:
             raise ValueError
     except (TypeError, KeyError, IndexError) as error:
         raise ValueError from error
-    return statement
+    return statement, times, cert
 
 
-def compare(stream: BinaryIO, system: str, workflow: str, revision: str) -> dict:
+def extract(data: bytes, reference: Reference) -> dict:
+    return read_export(data, reference)[0]
+
+
+def identifier(value: object) -> int:
+    if type(value) is not int or value <= 0:
+        raise ValueError
+    return value
+
+
+def selected_job(rows: list[dict], name: str, run_id: int, attempt: int, revision: str) -> dict:
+    job, = [row for row in rows if row["name"] == name]
+    if (identifier(job["run_id"]) != run_id or identifier(job["run_attempt"]) != attempt
+            or job["head_sha"] != revision or job["status"] != "completed"
+            or job["conclusion"] != "success" or job["runner_group_name"] != "GitHub Actions"):
+        raise ValueError
+    return job
+
+
+def check_run(reference: Reference, cert: dict, times: list[datetime], run: dict, jobs: dict,
+              names: tuple[str, str], runner_label: str) -> tuple[int, int]:
+    """Cross-check a single attempt against its full jobs response, including chronology."""
+    try:
+        run_id = identifier(run["id"])
+        attempt = identifier(run["run_attempt"])
+        expected = f"https://github.com/{reference.repository}/actions/runs/{run_id}/attempts/{attempt}"
+        if (not times or not all(names) or cert["runInvocationURI"] != expected or run["head_sha"] != reference.revision
+                or run["path"] != ".github/workflows/" + reference.workflow
+                or "refs/heads/" + run["head_branch"] != reference.ref
+                or run["event"] != cert["buildTrigger"]
+                or run["status"] != "completed" or run["conclusion"] != "success"):
+            raise ValueError
+        for repo in (run["repository"], run["head_repository"]):
+            if (repo["full_name"] != reference.repository
+                    or str(identifier(repo["id"])) != reference.repository_id
+                    or str(identifier(repo["owner"]["id"])) != reference.owner_id):
+                raise ValueError
+        rows = jobs["jobs"]
+        if (not isinstance(rows, list) or len(rows) != identifier(jobs["total_count"])
+                or len({identifier(row["id"]) for row in rows}) != len(rows)):
+            raise ValueError
+        build_job, signer = (selected_job(rows, name, run_id, attempt, reference.revision)
+                             for name in names)
+        runners = identifier(build_job["runner_id"]), identifier(signer["runner_id"])
+        if (runners[0] == runners[1] or not isinstance(build_job["labels"], list)
+                or runner_label not in build_job["labels"]):
+            raise ValueError
+        chronology = [timestamp(run["run_started_at"]), timestamp(build_job["started_at"]),
+                      timestamp(build_job["completed_at"]), timestamp(signer["started_at"]),
+                      min(times), max(times), timestamp(signer["completed_at"]),
+                      timestamp(run["updated_at"])]
+        if chronology != sorted(chronology):
+            raise ValueError
+        return runners
+    except (TypeError, KeyError, IndexError) as error:
+        raise ValueError from error
+
+
+def compare(stream: BinaryIO, system: str, workflow: str, revision: str,
+            names: tuple[str, str] | None = None) -> dict:
     reference = Reference(PROJECT, "1487464566", "16768315", "refs/heads/main", workflow, revision)
     key = build.fingerprint(delivery.proposal(system))
-    statements = [extract(build.metadata_frame(stream), reference) for _ in range(2)]
+    exports = [read_export(build.metadata_frame(stream), reference) for _ in range(2)]
+    statements = [row[0] for row in exports]
+    if names is not None:
+        label = build.plan("openmm", system)["requirements"]["runner"]
+        runners = set()
+        for _, times, cert in exports:
+            run = decode(build.metadata_frame(stream))
+            jobs = decode(build.metadata_frame(stream))
+            runners.update(check_run(reference, cert, times, run, jobs, names, label))
+        if len(runners) != 4:
+            raise ValueError
     observations = [delivery.delivery(stream, system, key)[0] for _ in range(2)]
     if stream.read(1):
         raise ValueError
     result = build.check_pair(statements, observations, key, delivery.materials(system))
-    return {**result, "exported_identity_fields_match": True, "producer_qualified": False,
+    return {**result, "run_records_match": names is not None,
+            "exported_identity_fields_match": True, "producer_qualified": False,
             "independent_producers_verified": False, "final_linkage_verified": False,
             "redistribution_authorized": False}
 
 
 def main() -> int:
-    if len(sys.argv) != 4:
+    names = None
+    if len(sys.argv) == 7 and sys.argv[4] == "--runs":
+        names = (sys.argv[5], sys.argv[6])
+    elif len(sys.argv) != 4:
         raise ValueError
-    return write_inventory_json(compare(sys.stdin.buffer, *sys.argv[1:]))
+    return write_inventory_json(compare(sys.stdin.buffer, *sys.argv[1:4], names=names))
 
 
 if __name__ == "__main__":

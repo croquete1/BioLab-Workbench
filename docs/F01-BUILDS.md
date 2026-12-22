@@ -280,3 +280,25 @@ O ensaio exige o repositório público croquete1/BioLab-Workbench (1487464566), 
 `python -m scripts.f01_producer SISTEMA FICHEIRO_WORKFLOW SHA` recebe quatro blocos por stdin, com tamanho de oito bytes big-endian antes de cada conteúdo. Primeiro os dois resultados JSON de gh, um por execução e até 2 MiB cada, depois as duas entregas da #527 pela mesma ordem. O leitor exige um resultado por JSON, confronta os campos de identidade e o URI de execução do certificado com a declaração, compara o payload DSSE descodificado com a declaração apresentada e reaplica o contrato de materiais, mapas e medições. Os testes sintéticos usam identidades fictícias em ambos os sistemas.
 
 JSON exportado é falsificável. O comparador não valida certificados ou assinaturas, não comprova independência, isolamento, ligação final nem a veracidade dos materiais declarados. Mesmo uma correspondência integral mantém producer_qualified, attestation_verified, execution_authorized e redistribution_authorized falsos. Antes da qualificação faltam desenho e revisão independente da fronteira de confiança, autorização de âmbito e acessos, dois builds isolados por sistema, provas reais do produtor e verificação externa sobre as próprias entregas. Sem dados ou pesos adicionais. Sem parecer jurídico.
+
+## F01.1 — Conferência dos registos de construção e assinatura
+
+Revisão técnica por agente — não independente. [Reserva](https://github.com/croquete1/BioLab-Workbench/issues/7#issuecomment-7947705049), base 65023d4f31b68e5dd8ac1406159e11b603d89aa1. O proprietário autorizou a publicação da [pergunta aos mantenedores do OpenMM](https://github.com/openmm/openmm/discussions/5685). Aguardar indicação da licença aplicável a cada alteração. Conservar as exclusões e adiamentos da #526.
+
+### Correção no comparador
+
+A versão da #528 aceitava listas não vazias com a cadeia fixture no lugar dos objetos de assinatura e data. O teste positivo anterior reproduzia o problema. Agora cada assinatura precisa de sig em Base64 válido e não vazio e cada data de um timestamp UTC válido no formato observado. O formato de quatro blocos mantém-se disponível para exportações reais. Regenerar exportações incompletas com o verificador oficial. Não preencher campos à mão. Sem os registos adicionais a saída indica run_records_match falso.
+
+O modo opcional `python -m scripts.f01_producer SISTEMA FICHEIRO_WORKFLOW SHA --runs JOB_BUILD JOB_ASSINATURA` compara as entregas com as duas tentativas observadas. Usar nomes de jobs completos da revisão aprovada, incluindo eventuais sufixos da matriz. A ordem dos oito blocos em stdin é a seguinte.
+
+1. Resultados JSON das verificações externas A e B, conforme a #528.
+2. Resposta da tentativa A e respetiva lista de jobs, depois o mesmo par para B. Para cada execução recolher separadamente os JSON de `repos/croquete1/BioLab-Workbench/actions/runs/ID/attempts/N` e do mesmo caminho com `/jobs?per_page=100`. Exigir lista completa com total_count. Se paginada, reunir todas as páginas, preservar o total e rejeitar IDs repetidos ou lacunas antes da comparação.
+3. As entregas A e B descritas na #527.
+
+Cada bloco tem prefixo de oito bytes big-endian. Cada JSON tem limite de 2 MiB. O perfil compara repositório, proprietário, origem da revisão, branch, evento, workflow, SHA, URI de execução e tentativa. Exige conclusão com sucesso, nomes sem ambiguidade, grupo GitHub Actions e etiqueta da plataforma do plano no build. Verifica a sequência temporal de construção, assinatura e registo da atestação. Para este ensaio restrito os quatro IDs de runner devem ser distintos. Diferenças de relógio, formatos ou nomes exigem análise separada. Sem confirmação de independência física ou de permissões a partir destes campos.
+
+### Prova externa limitada
+
+Windows, Python 3.14.4, gh 2.105.0. Repeti a verificação estrita do ZIP oficial da secção anterior. Comparei o resultado com a [tentativa 1](https://api.github.com/repos/cli/cli/actions/runs/44202191449/attempts/1) e os [cinco jobs](https://api.github.com/repos/cli/cli/actions/runs/44202191449/attempts/1/jobs) da publicação. O job windows terminou em 2026-11-17 às 23:57:07 UTC no runner 1024111031. O job release decorreu das 00:15:26 às 00:18:54 UTC do dia seguinte no runner 1024112686. O timestamp verificado de 00:16:49 está nesse intervalo. O comparador rejeitou separadamente a troca de tentativa, a contagem incompleta, a reutilização do runner e o início do job posterior à atestação.
+
+Este controlo exercita uma só tentativa externa em windows-2022. Não é uma entrega BioLab. O percurso de oito blocos foi testado com entradas sintéticas em ambos os perfis. Os registos exportados podem ser adulterados. A sequência observada não prova a transferência imutável do produto entre jobs nem que apenas o job independente podia assinar. Exigir revisão da configuração efetiva, isolamento e permissões, prova de transferência por digest e verificação externa das duas entregas antes de qualificar o produtor. Sem mudança de política, novos acessos ou execução de upstreams.
