@@ -1,5 +1,9 @@
 # Estado e continuidade
 
+## F01 — Conferência conjunta das quatro entregas
+
+A [#545](https://github.com/croquete1/BioLab-Workbench/pull/545) entrou em 723d70c com [aprovação do proprietário em regime F01 assistido](https://github.com/croquete1/BioLab-Workbench/pull/545#issuecomment-7957819969) e [CI pós-merge](https://github.com/croquete1/BioLab-Workbench/actions/runs/51103213113). A [conferência conjunta](F01-BUILDS.md#revisão-conjunta-das-quatro-entregas) cruza IDs entre sistemas e conserva os objetos reconhecidos para revisão. Apenas ensaios sintéticos. Faltam quatro compilações reais com mapas e atestações, prova de composição integral e revisão independente. Questão OpenMM pendente. 3/47 e 1/14.
+
 ## F01 — Composição do núcleo e dos plugins
 
 A [#544](https://github.com/croquete1/BioLab-Workbench/pull/544) entrou em 7270760 com [aprovação do proprietário em regime F01 assistido](https://github.com/croquete1/BioLab-Workbench/pull/544#issuecomment-7956572112) e [CI pós-merge](https://github.com/croquete1/BioLab-Workbench/actions/runs/51094849866). A [revisão dos nomes internos](F01-BUILDS.md#nomes-internos-e-dependências) cruza os papéis declarados com PE e ELF. Seis imagens reais coerentes e doze atribuições erradas rejeitadas. O canal donnelly_hpc só ofereceu ppc64le. Continuam em falta dois pares x64 atestados com mapas e prova da composição integral. Questão OpenMM pendente. 3/47 e 1/14.

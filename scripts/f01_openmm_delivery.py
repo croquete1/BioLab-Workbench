@@ -82,13 +82,15 @@ def address_check(system: str, binary: bytes) -> Callable[[list[bytes]], None]:
     return check_range
 
 
-def mapped_objects(system: str, role: str, data: bytes, binary: bytes) -> None:
+def mapped_objects(system: str, role: str, data: bytes, binary: bytes) -> list[str]:
     """Require input contributions in ELF maps or symbol owners in COFF maps."""
     windows = system == "windows-x64"
     header = (b"Address Publics by Value Rva+Base Lib:Object" if windows
               else b"VMA LMA Size Align Out In Symbol")
     required = {name.encode() for name in ANCHORS[role]}
     missing = required.copy()
+    owners: set[bytes] = set()
+    total = 0
     check = address_check(system, binary)
     started = False
     for line in io.BytesIO(data):
@@ -102,7 +104,8 @@ def mapped_objects(system: str, role: str, data: bytes, binary: bytes) -> None:
             if (len(fields) != 4 or not re.fullmatch(rb"[\da-fA-F]{4}:[\da-fA-F]{8}", fields[0])
                     or fields[0].startswith(b"0000:") or not re.fullmatch(rb"[\da-fA-F]{16}", fields[2])):
                 continue
-            owner = fields[3].strip().rsplit(b":", 1)[-1]
+            source = fields[3].strip()
+            owner = source.rsplit(b":", 1)[-1]
             ext = b".obj"
         else:
             fields = line.split(None, 4)
@@ -112,21 +115,31 @@ def mapped_objects(system: str, role: str, data: bytes, binary: bytes) -> None:
             path, sep, section = fields[4].strip().rpartition(b":(")
             if not sep or not section.startswith(b".") or not section.endswith(b")"):
                 continue
+            source = path
+            # ELF LLD prints archive.a(member.o) for extracted archive members.
+            if path.endswith(b")") and b"(" in path:
+                path = path.rsplit(b"(", 1)[1][:-1]
             owner = path.rsplit(b"/", 1)[-1]
             ext = b".o"
         if owner.endswith(ext):
+            if source not in owners:
+                total += len(source)
+                if len(owners) >= 16384 or total > 1048576:
+                    raise ValueError
+                owners.add(source)
             name = owner.removesuffix(ext).removesuffix(b".cpp")
-            if name in required:
+            if name in required and (windows or not source.endswith(b")")):
                 check(fields)
                 missing.discard(name)
     if missing:
         raise ValueError
+    return [entry.decode("utf-8") for entry in sorted(owners)]
 
 
-def inspect_text(system: str, role: str, link_map: bytes, dependencies: bytes, binary: bytes) -> None:
+def inspect_text(system: str, role: str, link_map: bytes, dependencies: bytes, binary: bytes) -> list[str]:
     if b"\0" in link_map or b"\0" in dependencies:
         raise ValueError
-    mapped_objects(system, role, link_map, binary)
+    owners = mapped_objects(system, role, link_map, binary)
     suffix = rb"\.obj" if system == "windows-x64" else rb"\.o"
     for name in ANCHORS[role]:
         token = rb"(?<![\w.-])" + name.encode() + rb"(?:\.cpp)?" + suffix + rb"(?![\w.-])"
@@ -143,6 +156,7 @@ def inspect_text(system: str, role: str, link_map: bytes, dependencies: bytes, b
     expected = {"core": set(HEADERS), "cpu": {HEADERS[0]}, "pme": set()}
     if names & {h.encode() for h in HEADERS} != {h.encode() for h in expected[role]}:
         raise ValueError
+    return owners
 
 
 def delivery(stream: BinaryIO, system: str, key: str) -> tuple[dict, dict]:
@@ -168,7 +182,7 @@ def delivery(stream: BinaryIO, system: str, key: str) -> tuple[dict, dict]:
         report = image(binary, system, role)
         link_map = frame(MAX_MAP)
         deps = frame(MAX_MAP)
-        inspect_text(system, role, link_map, deps, binary)
+        report["mapped_objects"] = inspect_text(system, role, link_map, deps, binary)
         del binary
         report["map_sha256"] = hashlib.sha256(link_map).hexdigest()
         report["deps_sha256"] = hashlib.sha256(deps).hexdigest()

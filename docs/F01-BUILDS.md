@@ -462,3 +462,21 @@ Em Windows, Python 3.14.4, obtive as duas wheels CPython 3.12 x64 do [catálogo 
 As seis atribuições esperadas passaram e as doze alternativas falharam. Em cada SO ambos os plugins importam o núcleo. Nenhum núcleo declara esses plugins como dependências diretas. As três DLL importam MSVCP140.dll, VCRUNTIME140.dll e VCRUNTIME140_1.dll. Os três ELF dependem de libstdc++.so.6 e libgcc_s.so.1. A inspeção não estabelece ausência de código incorporado estaticamente, carregamento dinâmico, cobertura de licenças ou equivalência com o perfil aprovado. Para repetir, passar cada biblioteca bruta por stdin a `python -m scripts.f01_openmm_composition --image SISTEMA PAPEL` para core, cpu e pme.
 
 Na [pesquisa Anaconda](https://api.anaconda.org/search?name=openmm) de 2026-12-22, dos 15 resultados com nome exato openmm, apenas conda-forge e donnelly_hpc listavam 8.6.1. A [segunda origem](https://api.anaconda.org/release/donnelly_hpc/openmm/8.6.1) só publicou dois pacotes linux-ppc64le, CUDA 12.4, Python 3.12 e 3.13. Proponho excluir essas duas variantes dos perfis x64. Sem alteração de direitos ou ativação do produtor.
+
+### Revisão conjunta das quatro entregas
+
+Para um fornecedor externo com o mesmo repositório e revisão nos dois sistemas, avaliar o seguinte modo offline.
+
+```text
+python -m scripts.f01_producer --external DONO/REPO REPO_ID DONO_ID --four-builds SHA
+```
+
+Usar os valores previamente revistos por canal independente. Concatenar na entrada padrão os nove blocos originais de --joint-receipts para linux-x64 e os nove de windows-x64, sem separadores. O [comparador](../scripts/f01_producer.py) mantém as verificações de cada par e exige quatro IDs de execução, quatro IDs de artefacto, oito IDs de job e oito IDs de runner distintos dentro das respetivas categorias. Outros fornecedores ou revisões diferentes continuam sujeitos à conferência individual. Não misturar repositórios para comparar identificadores locais. Uma diferença entre sistemas é esperada. A igualdade de bytes é exigida dentro de cada par.
+
+review_sha256 identifica os 18 blocos originais, incluindo comprimentos e exportações. Guardar o lote e a medição de forma protegida. Alterar a ordem ou reserializar JSON muda a impressão digital. A medição local não autentica o remetente.
+
+O [inventário](../scripts/f01_openmm_delivery.py) conserva mapped_objects por imagem do primeiro produto de cada par idêntico. Regista objetos .o e .obj reconhecidos, incluindo arquivo.a(membro.o) e biblioteca:membro.obj. Mantém nomes distintos ordenados e sem duplicados. Limites por imagem de 16384 nomes e 1 MiB de nomes UTF-8. Os caminhos podem conter dados locais e devem ser revistos antes de qualquer partilha. A presença de membros adicionais é informação para revisão. Apenas os objetos obrigatórios têm conferência de endereço. Membros de arquivos ELF não substituem os objetos diretos exigidos.
+
+O revisor independente deve registar a sua identidade, revisão do produtor, review_sha256, resultados das verificações externas de assinatura e transferência e decisão por alvo. Confrontar cada objeto com a origem e licença, cruzar entradas do linker e dependências do compilador com os mapas, justificar entradas omitidas e identificar código incorporado por cabeçalhos, otimização ou bibliotecas estáticas. Um mapa parcial ou símbolos removidos deixam lacunas. A revisão técnica do autor não satisfaz este requisito.
+
+A consulta dos artefactos Actions de BioLab, openmm/openmm e conda-forge/openmm-feedstock e dos anexos da release OpenMM 8.6.1 devolveu zero em cada caso. Nenhuma prova real foi substituída por fixtures. As opções de qualificação, revisão independente, execução e distribuição permanecem falsas.
