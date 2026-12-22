@@ -1,5 +1,16 @@
 # F01.1 — alternativas de distribuição e prova de origem
 
+## MinimalLib — composição observável sem mapa
+
+Revisão técnica por agente — não independente. [Reserva](https://github.com/croquete1/BioLab-Workbench/issues/7#issuecomment-7969995693), base 1f37e277d60d3ef4d448d2f3aec9c2eaef615ae6. Mantêm-se a proveniência, licenças, avisos e lacunas do SDK descritos abaixo. Sem dados, pesos ou instalação.
+
+1. Proponho aceitar para comparação documental o inventário físico de @rdkit/rdkit 2026.9.3. Usar `python -m scripts.f01_wasm_coverage pacote.tgz job.log` com os bytes originais do [pacote](https://registry.npmjs.org/@rdkit/rdkit/-/rdkit-2026.9.3.tgz) e do [job](https://github.com/rdkit/rdkit/actions/runs/45882973763/job/140126606056). O cabeçalho e 12 secções cobrem 7 493 201 bytes. Os 7 295 corpos locais ocupam 6 197 426 bytes sem prefixos de tamanho. O relatório identifica posição, tipo e SHA-256 de cada corpo. Índices podem mudar entre builds.
+2. Proponho avaliar o perfil de memória em Windows e Linux x64 com `python -m scripts.f01_wasm_host`. Só usa um módulo sintético sem funções, com memória importada de 256 a 65 536 páginas. Testa também limites numa memória separada e a negação de leitura do executável. Node já presente, sem opções herdadas. Os 4 GiB declarados exigem um limite externo de RAM. Faltam validar o carregador e os 49 imports, rede, disco, tempo, CPU, cancelamento e descendentes com o perfil real sob isolamento revisto. Manter execução adiada.
+
+O [índice](f01-wasm-paths.json) associa cada literal a repositório, caminho, blob Git e alvo observado ou nulo. São 138 referências [RDKit](https://github.com/rdkit/rdkit/tree/2b54009e0b381fa12447402412dd0701d16f8138) (137 caminhos após normalizar FMCS/../Atom.h), 13 [Boost](https://github.com/boostorg/boost/tree/c89e6267665516192015a9e40955e154466f4f68) e duas [libc++abi](https://github.com/emscripten-core/emscripten/tree/ac0578743420bcbe9a4f77d0b6599c25f8d43702). O cruzamento literal com linhas de compilação encontra 111 correspondências em 26 das 38 bibliotecas e no alvo final. Os caminhos são tratados como dados. Uma cadeia pode sobreviver à otimização sem identificar a função de origem. Ausência de referências nas outras 12 bibliotecas não prova exclusão.
+
+Para atribuição integral, alternativa sujeita a autorização e revisão independente: nova compilação com mapa próprio, lista de membros extraídos e hashes dos objetos, atestados com o módulo resultante. Tratar esse digest como novo candidato. Preservar todos os avisos e adiar redistribuição até reconciliar também o código sem literais.
+
 ## MinimalLib — fórmula, ambiente e materiais do SDK
 
 Revisão técnica por agente — não independente. [Reserva](https://github.com/croquete1/BioLab-Workbench/issues/7#issuecomment-7969293000), base 1c67cbbabc4c2dcc7909e150cd7768e9e99021b1. Sem executar RDKit ou instalar candidatos. Nenhum dado ou peso adicionado.

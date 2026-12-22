@@ -1,5 +1,9 @@
 # Estado e continuidade
 
+## F01 — Composição do WebAssembly
+
+A [#558](https://github.com/croquete1/BioLab-Workbench/pull/558) entrou em 1f37e27 com [aprovação do proprietário em regime F01 assistido](https://github.com/croquete1/BioLab-Workbench/pull/558#issuecomment-7969487843) e [CI pós-merge](https://github.com/croquete1/BioLab-Workbench/actions/runs/51182771915). O [inventário](F01-ALTERNATIVES.md) cobre 7 295 corpos e cruza 111 caminhos com o log. Próximo passo: atribuir código sem referências e rever carregador, imports e limites reais em ambos os sistemas. Sonda sintética separada. Ensaios de candidatos NOT_RUN. F01 aberta, 3/47 e 1/14.
+
 ## F01 — Fórmula, materiais e ambiente
 
 A [#557](https://github.com/croquete1/BioLab-Workbench/pull/557) entrou em 1c67cbb com [aprovação do proprietário em regime F01 assistido](https://github.com/croquete1/BioLab-Workbench/pull/557#issuecomment-7968082370) e [CI pós-merge](https://github.com/croquete1/BioLab-Workbench/actions/runs/51172610557). A [revisão de MinimalLib](F01-ALTERNATIVES.md) distingue a alteração pré-compilação de util.c, fixa sete avisos do SDK e testa um comparador sintético para CCO. Sem mapa original recuperado. Faltam composição efetiva, revisão dos ambientes, autorização e equivalência observada nos dois sistemas. Ensaios de candidatos NOT_RUN. F01 aberta, 3/47 e 1/14.
