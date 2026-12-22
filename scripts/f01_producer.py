@@ -157,8 +157,35 @@ def check_run(reference: Reference, cert: dict, times: list[datetime], run: dict
         raise ValueError from error
 
 
+def check_transfer(record: dict, run: dict, job: dict, observed: dict,
+                   name: str = "artifact") -> int:
+    """Compare the raw artifact to the selected build window, never infer job ownership."""
+    try:
+        artifact_id = identifier(record["id"])
+        source = record["workflow_run"]
+        repo = run["repository"]
+        url = f"https://api.github.com/repos/{repo['full_name']}/actions/artifacts/{artifact_id}"
+        created = timestamp(record["created_at"])
+        if (record["name"] != name or record["url"] != url or record["expired"] is not False
+                or identifier(source["id"]) != run["id"]
+                or identifier(source["repository_id"]) != repo["id"]
+                or identifier(source["head_repository_id"]) != run["head_repository"]["id"]
+                or source["head_sha"] != run["head_sha"] or source["head_branch"] != run["head_branch"]
+                or identifier(record["size_in_bytes"]) != observed["bytes"]
+                or record["digest"] != "sha256:" + observed["sha256"]
+                or not timestamp(job["started_at"]) <= created <= timestamp(job["completed_at"])
+                or timestamp(record["expires_at"]) <= timestamp(run["updated_at"])):
+            raise ValueError
+        return artifact_id
+    except (TypeError, KeyError) as error:
+        raise ValueError from error
+
+
 def compare(stream: BinaryIO, system: str, workflow: str, revision: str,
-            names: tuple[str, str] | None = None) -> dict:
+            names: tuple[str, str] | None = None, *, transfers: bool = False) -> dict:
+    if transfers and names is None:
+        raise ValueError
+    uploads = []
     reference = Reference(PROJECT, "1487464566", "16768315", "refs/heads/main", workflow, revision)
     key = build.fingerprint(delivery.proposal(system))
     exports = [read_export(build.metadata_frame(stream), reference) for _ in range(2)]
@@ -170,13 +197,23 @@ def compare(stream: BinaryIO, system: str, workflow: str, revision: str,
             run = decode(build.metadata_frame(stream))
             jobs = decode(build.metadata_frame(stream))
             runners.update(check_run(reference, cert, times, run, jobs, names, label))
+            if transfers:
+                job = selected_job(jobs["jobs"], names[0], run["id"], run["run_attempt"], revision)
+                uploads.append((decode(build.metadata_frame(stream)), run, job))
         if len(runners) != 4:
             raise ValueError
     observations = [delivery.delivery(stream, system, key)[0] for _ in range(2)]
     if stream.read(1):
         raise ValueError
+    ids = []
+    if transfers:
+        ids = [check_transfer(*upload, measured)
+               for upload, measured in zip(uploads, observations, strict=True)]
+        if len(set(ids)) != 2:
+            raise ValueError
     result = build.check_pair(statements, observations, key, delivery.materials(system))
-    return {**result, "run_records_match": names is not None,
+    return {**result, "transfer_records_match": transfers, "artifact_ids": ids,
+            "immutable_transfer_verified": False, "run_records_match": names is not None,
             "exported_identity_fields_match": True, "producer_qualified": False,
             "independent_producers_verified": False, "final_linkage_verified": False,
             "redistribution_authorized": False}
@@ -184,11 +221,12 @@ def compare(stream: BinaryIO, system: str, workflow: str, revision: str,
 
 def main() -> int:
     names = None
-    if len(sys.argv) == 7 and sys.argv[4] == "--runs":
+    transfers = len(sys.argv) == 7 and sys.argv[4] == "--transfers"
+    if len(sys.argv) == 7 and sys.argv[4] in ("--runs", "--transfers"):
         names = (sys.argv[5], sys.argv[6])
     elif len(sys.argv) != 4:
         raise ValueError
-    return write_inventory_json(compare(sys.stdin.buffer, *sys.argv[1:4], names=names))
+    return write_inventory_json(compare(sys.stdin.buffer, *sys.argv[1:4], names=names, transfers=transfers))
 
 
 if __name__ == "__main__":

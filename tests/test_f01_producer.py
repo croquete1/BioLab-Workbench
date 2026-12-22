@@ -1,6 +1,7 @@
 """Synthetic exports exercise consistency only. No signatures are generated."""
 
 import base64
+import hashlib
 import io
 import json
 import unittest
@@ -89,6 +90,54 @@ class ProducerTests(unittest.TestCase):
                 [*rows, *rows[1]["jobs"]][index][key] = value
                 with self.subTest(key=key, value=value), self.assertRaises(ValueError):
                     check(rows)
+
+    def test_raw_artifacts_must_match_each_attempt_and_signed_bytes(self):
+        for system in producer.build.SYSTEMS:
+            artifact = b"".join(map(frame, sample(system)))
+            prefix = b"".join(frame(encoded(export(s))) for s in statements_for(system, artifact))
+
+            def upload(n):
+                run, jobs = attempt(n, system)
+                record = {
+                    "id": n, "name": "artifact", "size_in_bytes": len(artifact),
+                    "digest": "sha256:" + hashlib.sha256(artifact).hexdigest(),
+                    "url": f"https://api.github.com/repos/{REF.repository}/actions/artifacts/{n}",
+                    "expired": False, "created_at": "2026-01-01T10:01:00Z",
+                    "expires_at": "2026-01-02T10:01:00Z",
+                    "workflow_run": {
+                        "id": n, "head_sha": run["head_sha"], "head_branch": run["head_branch"],
+                        "repository_id": run["repository"]["id"],
+                        "head_repository_id": run["head_repository"]["id"],
+                    },
+                }
+                return run, jobs, record
+
+            def check(second):
+                rows = [*upload(1), *second]
+                metadata = b"".join(frame(json.dumps(row).encode()) for row in rows)
+                stream = io.BytesIO(prefix + metadata + frame(artifact) * 2)
+                return producer.compare(stream, system, REF.workflow, REF.revision,
+                                        ("build", "sign"), transfers=True)
+
+            result = check(upload(2))
+            self.assertEqual(result["artifact_ids"], [1, 2])
+            self.assertTrue(result["transfer_records_match"])
+            for field in ("immutable_transfer_verified", "attestation_verified",
+                          "execution_authorized", "producer_qualified"):
+                self.assertIs(result[field], False)
+            for field, value in (("name", "artifact.zip"), ("expired", True), ("expired", 0),
+                                 ("digest", "sha256:" + "0" * 64), ("size_in_bytes", True),
+                                 ("created_at", "2026-01-01T10:02:01Z"),
+                                 ("expires_at", "2026-01-01T10:04:59Z"), ("url", "other"),
+                                 ("workflow_run", upload(1)[2]["workflow_run"])):
+                second = upload(2)
+                second[2][field] = value
+                with self.subTest(field=field), self.assertRaises(ValueError):
+                    check(second)
+            repeated = upload(2)
+            repeated[2].update(id=1, url=upload(1)[2]["url"])
+            with self.assertRaises(ValueError):
+                check(repeated)
 
     def test_malformed_evidence(self):
         record = export(statements_for("linux-x64", b"fixture")[0])
