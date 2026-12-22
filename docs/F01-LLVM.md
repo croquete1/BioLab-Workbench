@@ -359,3 +359,104 @@ A receita seleciona o script pelo ambiente. O arquivo 2.15.4-3 só inclui libxml
 Usar `python -m scripts.f01_source_coverage` com Python 3.14 e suporte tar Zstandard. Em stdin binário concatenar os arquivos de sources do [índice](f01-openmm-inputs.json) por chave ordenada, sem assinaturas externas. Imediatamente após cada arquivo CRT, headers e winpthreads inserir o tar Git correspondente. Terminar com o original CLANG64 de libxml2. O comparador confere os bytes dos tar fornecidos. A regeneração dos tar a partir dos packs é uma verificação externa separada.
 
 Entrada real de 1 168 804 683 bytes aceite. Um bit alterado no último byte e um sufixo adicional, em ensaios separados, deram código 1 sem resultado parcial. Esta prova cobre materiais declarados e o suplemento identificado. Não demonstra a completude de dependências de construção, a correspondência de todos os scripts condicionais, a reprodução dos binários ou o direito de redistribuição.
+
+## Assinaturas internas e ambientes de construção CLANG64
+
+[Reserva #7](https://github.com/croquete1/BioLab-Workbench/issues/7#issuecomment-7932656518) e [extensão](https://github.com/croquete1/BioLab-Workbench/issues/7#issuecomment-7932826704) sobre 5a461bcb1681a548880e15d130c045bf36f2df4b. Revisão técnica por agente — não independente. [Assinaturas, pacotes, versões e proveniência por ambiente](f01-source-trust.json).
+
+### Seis assinaturas internas
+
+Windows, Python 3.14.4 e GnuPG 2.4.9. Conferi os 11 arquivos contra os pins da #520 e os pares internos contra a #521. Obtive as quatro chaves públicas no [servidor Ubuntu](https://keyserver.ubuntu.com/) por impressão completa, em chaveiro temporário sem recuperação automática. Para cada entrada exigi código zero de gpg --verify, VALIDSIG e impressão contida em validpgpkeys do .SRCINFO correspondente. Repetir com a assinatura destacada primeiro e o ficheiro assinado depois. Os hashes das respostas do servidor são observações locais. Não instalei confiança permanente.
+
+| Material | Ocorrências | Impressão VALIDSIG | Algoritmo de resumo |
+|---|---:|---|---|
+| llvm-project 23.1.8 | 3 | D574BD5D1D0E98895E3BF90044F2485E45D59042 | SHA-256 |
+| libiconv 1.19.1 | 1 | E0FFBD975397F77A32AB76ECB6301D9E1BBEAC08 | SHA-512 |
+| zlib 1.4 | 1 | 5ED46A6721D365587791E2AA783FCD8E58BCAFBA | SHA-1 |
+| zstd 1.6.0 | 1 | 4EF4AC63455FC9F4545D9B7DEF8FE99528B52FFD | SHA-512 |
+
+Três receitas partilham o mesmo par LLVM. Quatro pares distintos. A alteração de um bit numa cópia de zlib produziu BADSIG e código 1. Manter a ressalva do algoritmo legado em zlib, os SHA-256 fixados e a exigência de confirmação independente das raízes. O resultado de GnuPG não prova a identidade civil do assinante.
+
+### Dependências de construção
+
+Li .PKGINFO dos 20 pacotes CLANG64 fixados e os respetivos .BUILDINFO, em vez de converter os nomes UCRT64 de .SRCINFO. As 128 declarações diretas abrangem 26 nomes e 32 pacotes com versão e arquitetura. Os 32 estão assinados e disponíveis. O fornecedor de cc depende do ambiente e inclui cinco versões de clang. Não juntar as versões num ambiente único.
+
+Nos 20 registos de construção há 393 identificadores instalados distintos. Obtive 390 arquivos, 1 630 966 716 bytes, com assinaturas destacadas verificadas antes de interpretar os metadados. Mesma chave MSYS2 fixada na #515, VALIDSIG 5F944B027F7FE2091985AA2EFA11531AA0AA7F57. Uma primeira leitura parcial de MLIR falhou. Repeti com o tamanho completo de 169 086 032 bytes e a assinatura conferiu. Os identificadores originais não fixam hashes dos pacotes instalados. Os hashes observados são de arquivos assinados com o mesmo identificador.
+
+A pesquisa de dependências segue depend e provides no ambiente de cada produtor, com controlo de ciclos. Conferi 48 restrições distintas de igualdade ou mínimo numérico no subconjunto observado. Os 393 identificadores incluem ferramentas instaladas que podem não participar na compilação. Há três lacunas no [repositório MSYS2](https://repo.msys2.org/msys/x86_64/) e nos [espelhos consultados](https://www.msys2.org/docs/mirrors/).
+
+- libpsl-0.23.3-1-x86_64 impede resolver a árvore de CRT, headers, libwinpthread e winpthreads.
+- curl-8.24.0-1-x86_64 e libcurl-8.24.0-1-x86_64 pertencem ao ambiente zlib, fora do percurso observado a partir das dependências diretas.
+- Os índices consultados oferecem revisão 2. Não substituir silenciosamente a revisão 1. Procurar os arquivos originais assinados ou propor nova base com novos pins e repetição independente.
+
+O metapacote autotools 2026.08.04-1 declara tamanho instalado zero e não contém campo license em .PKGINFO. Não inferir direitos dos componentes agregados. Git MSYS declara GPL-2.0-only. Manter as ferramentas de construção fora da distribuição. Rever separadamente os componentes incorporados e os avisos finais.
+
+### llvm-mt e adoção
+
+Conferi o membro da #520 e as duas DLL da #516 por SHA-256. Inspeção estática com dumpbin /imports e /exports, mesmo hash da #516 e Authenticode Valid para dumpbin e link. As 39 importações de sistema são subconjunto dos 447 pares da #518. Encontrei as 33 exportações requeridas de libLLVM-23.dll e as sete de libc++.dll. O campo imports_unverified do comparador histórico da #520 descreve os limites daquele comparador. A nova leitura não demonstra carga, ABI, encaminhamento de exportações ou necessidade efetiva de CMAKE_MT no perfil MinGW.
+
+Recomendação — adiar a adoção em planos executáveis e a redistribuição. Conservar a alternativa documental CLANG64. Não houve instalação ou execução de qualquer pacote.
+
+### Repetição offline
+
+Usar `python -m scripts.f01_source_trust` com Python 3.14 e suporte tar Zstandard. Em stdin binário concatenar, por ordem lexicográfica de chave em cada grupo do índice, os seis .SRCINFO de signatures, cada pacote de archives com a sua assinatura e, para cada chave de owners, .BUILDINFO seguido de .PKGINFO. Os nomes de archives recebem .pkg.tar.zst e a assinatura acrescenta .sig. Usar [CLANG64](https://repo.msys2.org/mingw/clang64/) para o prefixo mingw-w64-clang-x86_64- e MSYS x86_64 para os restantes.
+
+Entrada real de 1 631 353 742 bytes conferida. O comparador valida os pins, a elegibilidade das chaves declaradas, os metadados e a resolução por ambiente. Não repete GnuPG, dumpbin ou a extração inicial dos registos dos produtores. Uma comparação bem-sucedida preserva a lista de arquivos indisponíveis e não autoriza execução.
+
+## Recuperação das fontes e avaliação de uma base alternativa
+
+[Extensão da reserva](https://github.com/croquete1/BioLab-Workbench/issues/7#issuecomment-7933157219). Revisão técnica por agente — não independente. [Pins suplementares](f01-source-recovery.json). Comparação estática no Windows com Python 3.14.4 e GnuPG 2.4.9.
+
+### Proveniência de zlib 1.4
+
+Conferi duas transferências do tar.xz de 1 320 316 bytes, pelo [site zlib](https://zlib.net/) e pela [publicação v1.4](https://github.com/madler/zlib/releases/tag/v1.4). Os conteúdos coincidem integralmente. O SHA-256 4f11c512053d7bab8d9e9b89bde3575add3e4c50a383b42ef6cb837035fc5a7c coincide com o site, o digest do ativo GitHub e o valor da receita no arquivo MSYS2 assinado. A assinatura interna SHA-1 continua registada como legado. A comparação exige SHA-256 mesmo que aquela assinatura seja aceite por GnuPG. Os dois canais do projeto não constituem validação independente da identidade do autor.
+
+### O que foi recuperado da revisão 1
+
+Consultei os [arquivos de fontes MSYS](https://repo.msys2.org/msys/sources/) e espelhos adicionais da [lista MSYS2](https://github.com/msys2/MSYS2-packages/blob/master/pacman-mirrors/mirrorlist.msys). Não encontrei os três binários históricos. Recuperei as receitas e os patches nos commits [curl e libcurl](https://github.com/msys2/MSYS2-packages/tree/e683efe5214a91899548f3f25d2e4c20e145cb5c/curl) e [libpsl](https://github.com/msys2/MSYS2-packages/tree/e7e5f23bfb47faff83b7d7551ef714f232010f47/libpsl).
+
+Os arquivos upstream disponíveis na revisão 2 conferem com os resumos originais da revisão 1. Verifiquei SHA-256 do tar curl e do patch wcurl, SHA-512 do tar libpsl e dos dois patches dafsa. A assinatura destacada de curl devolveu VALIDSIG 27EDEAF22F3ABCEB50DB9A125CC908FDB71E12C2, SHA-512, chave indicada na receita e obtida pelo servidor Ubuntu em chaveiro temporário. A revisão 2 migra curl para CMake e libpsl para Meson. Não se pode inferir igualdade dos binários.
+
+### Cenário separado com revisão 2
+
+Os três pacotes alternativos já constavam nos 390 arquivos fixados. Revalidei as assinaturas desses três binários e dos dois arquivos-fonte da revisão 2, com VALIDSIG 5F944B027F7FE2091985AA2EFA11531AA0AA7F57. Conferi os PKGBUILD contra os três .BUILDINFO, incluindo a associação de libcurl à receita curl. Verifiquei 187 arquivos distintos contra os hashes do inventário e reli .PKGINFO. Só neste cenário, aplicar libpsl 0.23.3-2 aos quatro ambientes MinGW afetados e curl e libcurl 8.24.0-2 ao ambiente zlib.
+
+| Produtor | Pacotes alcançáveis, incluindo os substitutos | Dependências declaradas sem fornecedor |
+|---|---:|---:|
+| CRT | 95 | 0 |
+| headers | 77 | 0 |
+| libwinpthread | 95 | 0 |
+| winpthreads | 95 | 0 |
+| zlib | 83 | 0 |
+
+As dependências diretas permanecem idênticas. O percurso de zlib inclui explicitamente curl e libcurl para avaliar também as ferramentas presentes fora das raízes originais. As contagens são por ambiente. Os 393 identificadores históricos, as três ausências e os planos vigentes ficam inalterados.
+
+Os três pacotes declaram MIT. O aviso real de curl exige preservar os avisos de autoria e permissão e restringe o uso dos nomes para promoção. O pacote libcurl não contém uma cópia em share/licenses. Conservar a associação a usr/share/licenses/curl/COPYING (SHA-256 82f2f4427d6545ee5aaac4f0b80428da6cc8ba41c2cf5da3a03680ec327b9681). Preservar também autoria e permissão em usr/share/licenses/libpsl/COPYING (e7c9f0d8498d28a360a7e8293ea70fd7bd952955b636938322c13d60a03b5a45). Não incluir estas ferramentas no produto. A revisão documental não concede direitos.
+
+### Repetição e decisão
+
+Usar `python -m scripts.f01_source_recovery` com Python 3.14 e suporte tar Zstandard. Em stdin binário concatenar os dois tar.xz de zlib, depois source_files por chave, os .PKGINFO por chave de metadata_bytes e os .BUILDINFO dos cinco produtores afetados por ordem lexicográfica. O sufixo .old identifica o PKGBUILD da revisão 1 e .newbuild identifica .BUILDINFO do binário da revisão 2. Os restantes nomes correspondem aos arquivos de fontes, assinaturas e patches. Comparação real de 12 880 724 bytes. Um bit alterado na segunda cópia e um sufixo adicional foram recusados separadamente. A CLI confere os pins sem repetir GnuPG ou recolher dados.
+
+Recomendação — aceitar a revisão 2 apenas para avaliação documental de uma base nova. Adiar a adoção em planos executáveis e a redistribuição. A resolução dos nomes e versões não demonstra que o ambiente produz os mesmos resultados. Exigir revisão da base, novas medições isoladas e revisão dos avisos do produto antes de decidir.
+
+### Verificação de todos os pacotes da alternativa
+
+[Extensão da reserva #7](https://github.com/croquete1/BioLab-Workbench/issues/7#issuecomment-7936100390) na base 5a461bcb1681a548880e15d130c045bf36f2df4b. A [pesquisa adicional no arquivo MSYS2](https://github.com/msys2/msys2-archive) encontrou índices históricos, sem os três binários da revisão 1. Mantém-se a distinção entre reprodução histórica e cenário proposto.
+
+O percurso a partir das dependências diretas deixava de fora pacotes presentes nos ambientes. Repeti a resolução usando todos os pacotes como raízes. A primeira tentativa falhou nos cinco ambientes por rejeitar mintty 1~3.8.3-1 perante o requisito 1~2.2.1. O comparador aceita agora a parte numérica para o mesmo prefixo de época, rejeita épocas diferentes e verifica as declarações conflict contra os outros pacotes e fornecedores. Não implementa todas as regras de ordenação do pacman.
+
+| Ambiente | Pacotes | Declarações de conflito verificadas | Caminhos de ficheiros |
+|---|---:|---:|---:|
+| CRT | 146 | 49 | 24 522 |
+| headers | 128 | 41 | 17 889 |
+| libwinpthread | 146 | 49 | 24 522 |
+| winpthreads | 146 | 49 | 24 522 |
+| zlib | 140 | 19 | 36 243 |
+
+Nos cinco ambientes alternativos, zero dependências declaradas por resolver, conflitos ativos ou colisões observadas por casefold. Não somar como ficheiros únicos entre ambientes. Nos 187 arquivos distintos, 42 149 ficheiros regulares e 941 ligações físicas de conteúdo, com destino regular no próprio pacote. Excluí os controlos de empacotamento da contagem. Não houve montagem. A comparação não simula todas as regras de nomes Windows nem os efeitos de instalação.
+
+O [inventário de avisos](f01-source-recovery.json) associa 119 caminhos regulares a 72 conteúdos distintos em 81 pacotes. A pesquisa considera share/licenses e nomes LICENSE, COPYING, COPYRIGHT ou NOTICE. Os outros 106 pacotes exigem triagem separada para localizar avisos partilhados ou incorporados antes de qualquer proposta de distribuição. Sete .INSTALL identificados em ca-certificates MSYS e CLANG64, dash, gnupg, libxml2 CLANG64, msys2-keyring e perl-convert-binhex. Não executar estes scripts nem presumir os seus efeitos.
+
+Repetir com `python -m scripts.f01_source_recovery --archives`. Manter a entrada anterior e inserir os 187 arquivos .pkg.tar.zst, por chave ordenada de metadata_bytes, entre os .PKGINFO e os cinco .BUILDINFO. O modo exige os hashes dos arquivos e dos metadados internos. Recusa ligações simbólicas, destinos físicos ausentes, caminhos ambíguos, ficheiros sobrepostos e colisões com diretórios. Sem a opção, os campos de caminhos, avisos e scripts ficam nulos.
+
+Windows, Python 3.14.4. Aceites 12 880 724 bytes no modo anterior e 360 421 394 bytes no modo completo. A ausência do primeiro pacote e a alteração de um bit no mesmo deram código 1 sem saída parcial. Estes resultados não aprovam a mudança de base, a execução ou a redistribuição.
