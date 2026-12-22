@@ -1,5 +1,9 @@
 # Estado e continuidade
 
+## F01.1 — Proveniência de RDKit e Mol*
+
+A [#551](https://github.com/croquete1/BioLab-Workbench/pull/551) integrou os créditos em 3480a82 com [aprovação do proprietário em regime F01 assistido](https://github.com/croquete1/BioLab-Workbench/pull/551#issuecomment-7962067815). A [comparação dos arquivos](F01-DISTRIBUTIONS.md) confirmou igualdade direta entre CI e PyPI para as duas wheels RDKit cp315 x64 e identificou 1 244 entradas próprias do mapa JS e 25 do CSS de Mol* na árvore fixada. Permanecem por provar os inputs completos e a produção dos binários. Próximo passo documental para RDKit e Mol* é resolver os avisos de terceiros e a composição das dependências incorporadas. Sem execução de upstreams. F01 aberta, 3/47 e 1/14.
+
 ## F01 — Créditos e fim da pesquisa sobre JAMA
 
 Com a [#550](https://github.com/croquete1/BioLab-Workbench/pull/550) integrada em 2568485 e [CI pós-merge aprovado](https://github.com/croquete1/BioLab-Workbench/actions/runs/51128689432), encerra-se a pesquisa sobre redistribuição de JAMA para o pacote atual. Os [créditos](../README.md#créditos-de-projetos-avaliados) identificam os autores dos projetos avaliados. A [resposta do mantenedor](https://github.com/openmm/openmm/discussions/5685#discussioncomment-20632358) descreve uma intenção presumida. A avaliação privada fica adiada, com 0/4 compilações executadas.
