@@ -1,5 +1,9 @@
 # Estado e continuidade
 
+## F01 após a [#527](https://github.com/croquete1/BioLab-Workbench/pull/527)
+
+Integrada em fe8d380 com [aprovação do proprietário em regime F01 assistido](https://github.com/croquete1/BioLab-Workbench/pull/527#issuecomment-7946979771) da evidência Debian e do contrato de duas entregas com mapas. [CI pós-merge Windows/Linux 8/8](https://github.com/croquete1/BioLab-Workbench/actions/runs/51032810243), upstream-smoke dispensado. A [revisão dos termos históricos e do produtor](F01-BUILDS.md) identifica a ambiguidade dos avisos C++ e confirma a verificação de uma publicação externa do CLI com rejeição do SHA incorreto. Falta esclarecer a licença dos deltas, rever a fronteira de assinatura e obter provas de duas entregas reais por SO. Sem produtor qualificado, execução upstream ou distribuição. F01 aberta, 3/47 e 1/14.
+
 ## F01 após a [#526](https://github.com/croquete1/BioLab-Workbench/pull/526)
 
 Integrada em af5abff com [aprovação do proprietário em regime F01 assistido](https://github.com/croquete1/BioLab-Workbench/pull/526#issuecomment-7946339220) da exclusão avulsa de SVD e CSR e do adiamento da distribuição dos consumidores de Cholesky e Eigenvalue. [CI pós-merge Windows/Linux 8/8](https://github.com/croquete1/BioLab-Workbench/actions/runs/51028655985), upstream-smoke dispensado. A sonda Windows confirmou 22 referências e 447 pares em dez fornecedores. Os [dois cabeçalhos Debian e a proposta de entrega com mapas](F01-BUILDS.md) acrescentam evidência para revisão. Falta esclarecer a cobertura dos deltas e obter dois produtos atestados por SO com mapas e dependências. Sem execução de upstreams ou redistribuição. F01 aberta, 3/47 e 1/14.

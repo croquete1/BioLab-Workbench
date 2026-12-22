@@ -240,3 +240,43 @@ Repetir com Python 3.14.4 em Windows a partir da raiz.
 - `python -m scripts.f01_openmm_delivery linux-x64` ou o equivalente windows-x64 recebe os mesmos três blocos de --check-observed. Cada entrega é o conteúdo do sujeito artifact. Contém nove blocos internos, por ordem core, cpu e pme. Cada trio contém binário, mapa bruto e inventário textual de dependências do compilador por objeto. Cada bloco externo e interno tem tamanho em oito bytes big-endian antes do conteúdo. O digest do sujeito cobre os nove blocos com os respetivos prefixos internos. Limites de 512 MiB por entrega, 128 MiB por imagem e 32 MiB por mapa ou inventário. Usar caminhos estáveis e texto sem NUL.
 
 O comparador exige duas entregas idênticas, IDs de execução distintos, os 34 materiais, importações coerentes, objetos esperados nos mapas e inventários e referências esperadas a Cholesky e Eigenvalue. Rejeita repetição de conteúdos dentro de uma entrega, a fábrica PME nos outros alvos e referências inesperadas a SVD ou CSR. Estes testes são lexicais. Um nome num comentário, secção descartada ou inventário incompleto pode induzir em erro. Não provam associação semântica de cada objeto, autenticidade, independência nem ligação final. Exigir conferência externa de assinatura, identidade, entradas reais e mapas completos. Só existem ensaios sintéticos do formato, sem execução upstream.
+
+## F01.1 — Termos à data das contribuições e qualificação do produtor
+
+Revisão técnica por agente — não independente. [Reserva](https://github.com/croquete1/BioLab-Workbench/issues/7#issuecomment-7947290217), base fe8d3809470af00911809f5880b07eed7677f4db. Verificação de 2026-12-22. Manter as decisões das #526 e #527.
+
+### Cobertura dos deltas C++
+
+| Contribuição ao OpenMM | Termos GitHub consultados à data da abertura | SHA-256 do texto |
+|---|---|---|
+| [#2626](https://github.com/openmm/openmm/pull/2626), 2020-04-01, Eigenvalue e Cholesky | [D.6, vigência de 2019-11-13](https://github.com/github/site-policy/blob/c5d933162b56db36f3b64e425a24683694df9a23/Policies/github-terms-of-service.md) | 046a8d71d24f4065555a675b28c4e38f00245c3fe48af68975082b7276c6f135 |
+| [#4870](https://github.com/openmm/openmm/pull/4870), 2025-03-29, Cholesky | [D.6, vigência de 2020-11-16](https://github.com/github/site-policy/blob/1f733ea7bb5b67002957e33d9678b427f4f2b7f0/Policies/github-terms/github-terms-of-service.md) | 003a8ab881f99726b177c8f1eb8f2e45eecd2a4842cd05dc3620776e7333f19c |
+
+Conferi os mesmos hashes nas revisões de política 4e9e3265 e 285aedfa próximas das alterações. A cláusula D.6 remete as contribuições para os termos assinalados no repositório, com ressalva de acordos separados. Os avisos históricos do OpenMM abrangem componentes sob licenças diferentes. A cláusula não identifica qual deles cobre os deltas em libraries/jama. Não encontrei indicação específica de licença pelas expressões licen[cs], copyright, public domain, SPDX ou contributor agreement nos 14 comentários gerais, sete revisões e onze comentários de diff da #4870. A #2626 não devolveu comentários nem revisões. Nas 93 mensagens de commit consultei também Signed-off-by em vez de contributor agreement, sem correspondências. Pesquisa limitada ao texto disponível nas APIs públicas. Não exclui acordos externos.
+
+**Proposta 1.** Conservar os termos históricos como evidência complementar à classificação Debian dos dois ficheiros exatos. Adiar distribuição até confirmação qualificada da abrangência dos avisos, sem presumir MIT nem estender o domínio público dos originais. A alternativa de regressar aos originais perde correções e exigiria revalidação. Não alterar os ficheiros ou os testes.
+
+Pergunta preparada para os mantenedores, ainda não enviada.
+
+> For OpenMM 8.6.1 at b399af4725573963b46d6c1083fdcf7a37615857, which license and notices cover the C++ changes to libraries/jama/include/jama_eig.h and jama_cholesky.h introduced by cdc8d9dc0810d959eef144149939ec7a3618b208, and the later changes to jama_cholesky.h in f55abcaa5f70fbafe25f290a008c7482e3dfce1a? Could you point to a statement covering redistribution of these changes in source and compiled forms, separately from the original NIST and MathWorks material?
+
+### Prova externa de verificação
+
+Windows, gh 2.105.0. O ficheiro de checksums da release não devolveu atestações. A verificação local do exemplo reusable-workflow-artifact com o bundle de teste do CLI também falhou na verificação do emissor. Não alterei a raiz de confiança. Usei como controlo positivo o [ZIP oficial do CLI](https://github.com/cli/cli/releases/download/v2.105.0/gh_2.105.0_windows_amd64.zip), SHA-256 8813a72c899900afaa10e3fec8fbc64b908c89dbfe837e95ed2fa500fc140627, sem extrair nem executar o seu conteúdo.
+
+```powershell
+$sha = 'e1219499a578b69e3437adaa31cd60614e23c802'
+gh attestation verify gh_2.105.0_windows_amd64.zip --repo cli/cli --deny-self-hosted-runners --signer-workflow cli/cli/.github/workflows/deployment.yml --signer-digest $sha --source-ref refs/heads/trunk --source-digest $sha --predicate-type https://slsa.dev/provenance/v1 --format json
+```
+
+O [verificador oficial](https://cli.github.com/manual/gh_attestation_verify) aceitou a [execução 44202191449](https://github.com/cli/cli/actions/runs/44202191449/attempts/1). A troca apenas do signer-digest pela base deste lote foi rejeitada. O [comparador](../scripts/f01_producer.py) leu o resultado real com referência de controlo cli/cli, IDs 212613049 e 59704711, e rejeitou separadamente alterações de workflow, SHA e ID do repositório. Esta publicação tem 21 sujeitos e buildType https://actions.github.io/buildtypes/workflow/v1. O builder identifica o workflow. Uma assinatura válida deste formato não satisfaz o sujeito único, o builder nem a definição F01.
+
+### Perfil candidato do projeto
+
+**Proposta 2.** Avaliar um job de assinatura separado dentro do mesmo workflow revisto, em runner GitHub alojado distinto do build. O único workflow atual, Document validation, não é um produtor elegível. Não foram criados workflows nem atribuídos acessos. O [modo personalizado de actions/attest v4.2.2](https://github.com/actions/attest/blob/1e69f48acb82d1966a394da916b4c1698aa569d6/src/predicate.ts) aceita um predicado JSON. Esta observação documental não qualifica a action, a sua cadeia de dependências ou o produtor. Manter o formato F01 exato. Rejeitar um predicado entregue pelo código compilado. O job de confiança deve medir a entrega imutável, reconstruir o predicado dos 34 materiais observados e obter a identidade de execução fora do ambiente não confiável. Não conceder ao build tokens de assinatura. Um workflow reutilizável com identidade distinta exigirá referência separada e nova revisão.
+
+O ensaio exige o repositório público croquete1/BioLab-Workbench (1487464566), proprietário 16768315, refs/heads/main e emissor GitHub Actions. O SHA do produtor é o da revisão BioLab aprovada para o workflow. O SHA OpenMM pertence aos materiais. Não substituir um pelo outro. Obter externamente os dois resultados de verificação estrita com os parâmetros equivalentes ao controlo acima, fixando o workflow aprovado e a revisão de origem e de assinatura. Rejeitar qualquer falha antes de ler o JSON. O nome de ficheiro e o SHA devem vir da decisão revista, nunca do próprio certificado.
+
+`python -m scripts.f01_producer SISTEMA FICHEIRO_WORKFLOW SHA` recebe quatro blocos por stdin, com tamanho de oito bytes big-endian antes de cada conteúdo. Primeiro os dois resultados JSON de gh, um por execução e até 2 MiB cada, depois as duas entregas da #527 pela mesma ordem. O leitor exige um resultado por JSON, confronta os campos de identidade e o URI de execução do certificado com a declaração, compara o payload DSSE descodificado com a declaração apresentada e reaplica o contrato de materiais, mapas e medições. Os testes sintéticos usam identidades fictícias em ambos os sistemas.
+
+JSON exportado é falsificável. O comparador não valida certificados ou assinaturas, não comprova independência, isolamento, ligação final nem a veracidade dos materiais declarados. Mesmo uma correspondência integral mantém producer_qualified, attestation_verified, execution_authorized e redistribution_authorized falsos. Antes da qualificação faltam desenho e revisão independente da fronteira de confiança, autorização de âmbito e acessos, dois builds isolados por sistema, provas reais do produtor e verificação externa sobre as próprias entregas. Sem dados ou pesos adicionais. Sem parecer jurídico.
