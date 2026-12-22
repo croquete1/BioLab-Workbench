@@ -5,12 +5,13 @@
 //! passam a `interrupted`; nunca são retomadas nem dadas como concluídas sem decisão
 //! explícita. Não executa nada: não há executor, processos nem adaptadores aqui.
 
-use crate::valid_identifier;
+use crate::{exchange::Status, valid_identifier};
 use std::collections::{BTreeSet, HashMap};
 use std::fmt::{self, Write as _};
 use std::fs::{self, TryLockError};
 use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
+use std::process::ExitStatus;
 
 pub const HEADER: &str = "biolab-queue\t1";
 pub const MAX_JOBS: usize = 10_000;
@@ -91,6 +92,43 @@ impl AttemptOutcome {
             Self::Interrupted => State::Interrupted,
         }
     }
+}
+
+/// Observação do supervisor, sem criar processos nem conceder autorização.
+/// Só comunicar paragens confirmadas após recolher o estado de saída.
+#[derive(Debug, Clone, Copy)]
+pub enum ProcessEnd {
+    LaunchFailed,
+    /// O estado da resposta vem do leitor do contrato. Ausência ou erro dão None.
+    Exited {
+        exit: ExitStatus,
+        response: Option<Status>,
+    },
+    Cancelled(ExitStatus),
+    Interrupted(ExitStatus),
+}
+
+impl ProcessEnd {
+    fn state(self) -> State {
+        match self {
+            Self::Exited {
+                exit,
+                response: Some(Status::Ok),
+            } if exit.success() => State::Succeeded,
+            Self::Exited { .. } | Self::LaunchFailed => State::Failed,
+            Self::Cancelled(_) => State::Cancelled,
+            Self::Interrupted(_) => State::Interrupted,
+        }
+    }
+}
+
+/// O chamador conserva a associação entre a tentativa e o processo observado.
+#[derive(Debug, Clone, Copy)]
+pub struct ProcessReport<'a> {
+    pub id: u64,
+    pub attempt: u32,
+    pub adapter_id: &'a str,
+    pub end: ProcessEnd,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -592,14 +630,7 @@ impl Queue {
         outcome: AttemptOutcome,
     ) -> Result<(), QueueError> {
         self.ensure_writable()?;
-        let current = self.get(id).ok_or(QueueError::UnknownJob)?.attempts;
-        if attempt != current {
-            return Err(QueueError::StaleAttempt {
-                reported: attempt,
-                current,
-            });
-        }
-        // Os três destinos deste enum só são válidos a partir de running.
+        self.check_report(id, attempt, None, outcome.state())?;
         self.transition(id, outcome.state())
     }
 
@@ -610,32 +641,85 @@ impl Queue {
         &mut self,
         outcomes: &[(u64, u32, AttemptOutcome)],
     ) -> Result<(), QueueError> {
-        self.ensure_writable()?;
-        if outcomes.len() > MAX_JOBS {
-            return Err(QueueError::Full);
-        }
-        if outcomes.is_empty() {
-            return Ok(());
-        }
         if let [(id, attempt, outcome)] = outcomes {
             return self.record_attempt_outcome(*id, *attempt, *outcome);
         }
-        let mut staged = HashMap::with_capacity(outcomes.len());
-        for &(id, attempt, outcome) in outcomes {
-            let job = self.get(id).ok_or(QueueError::UnknownJob)?;
-            if attempt != job.attempts {
-                return Err(QueueError::StaleAttempt {
-                    reported: attempt,
-                    current: job.attempts,
-                });
-            }
-            let to = outcome.state();
-            if !job.state.can_become(to) {
-                return Err(QueueError::InvalidTransition {
-                    from: job.state,
-                    to,
-                });
-            }
+        self.commit_reports(
+            outcomes
+                .iter()
+                .map(|&(id, attempt, outcome)| (id, attempt, None, outcome.state())),
+        )
+    }
+
+    /// Confere a tentativa antes de pedir cancelamento. Não altera a fila, não
+    /// identifica um processo por PID e não substitui a conferência na gravação.
+    pub fn check_process_cancellation(
+        &self,
+        id: u64,
+        attempt: u32,
+        adapter_id: &str,
+    ) -> Result<(), QueueError> {
+        self.ensure_writable()?;
+        self.check_report(id, attempt, Some(adapter_id), State::Cancelled)
+    }
+
+    fn check_report(
+        &self,
+        id: u64,
+        attempt: u32,
+        adapter: Option<&str>,
+        to: State,
+    ) -> Result<(), QueueError> {
+        let job = self.get(id).ok_or(QueueError::UnknownJob)?;
+        if adapter.is_some_and(|name| name != job.adapter_id) {
+            return Err(QueueError::InvalidAdapter);
+        }
+        if attempt != job.attempts {
+            return Err(QueueError::StaleAttempt {
+                reported: attempt,
+                current: job.attempts,
+            });
+        }
+        // Cancelled também é um destino administrativo sem processo ativo.
+        if job.state != State::Running || !job.state.can_become(to) {
+            return Err(QueueError::InvalidTransition {
+                from: job.state,
+                to,
+            });
+        }
+        Ok(())
+    }
+
+    /// Confere todas as observações antes de persistir o lote numa única substituição.
+    /// Um cancelamento atrasado nunca pode atingir uma tentativa mais recente.
+    pub fn record_process_reports(
+        &mut self,
+        reports: &[ProcessReport<'_>],
+    ) -> Result<(), QueueError> {
+        self.commit_reports(reports.iter().map(|report| {
+            (
+                report.id,
+                report.attempt,
+                Some(report.adapter_id),
+                report.end.state(),
+            )
+        }))
+    }
+
+    fn commit_reports<'a>(
+        &mut self,
+        reports: impl ExactSizeIterator<Item = (u64, u32, Option<&'a str>, State)>,
+    ) -> Result<(), QueueError> {
+        self.ensure_writable()?;
+        if reports.len() > MAX_JOBS {
+            return Err(QueueError::Full);
+        }
+        if reports.len() == 0 {
+            return Ok(());
+        }
+        let mut staged = HashMap::with_capacity(reports.len());
+        for (id, attempt, adapter, to) in reports {
+            self.check_report(id, attempt, adapter, to)?;
             if staged.insert(id, to).is_some() {
                 return Err(QueueError::DuplicateOutcome);
             }
