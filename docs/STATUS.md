@@ -1,5 +1,9 @@
 # Estado e continuidade
 
+## F01 — Revisão de ativação e amostras conda-forge
+
+A [#540](https://github.com/croquete1/BioLab-Workbench/pull/540) entrou em 32b8a06 com [aprovação do proprietário em regime F01 assistido](https://github.com/croquete1/BioLab-Workbench/pull/540#issuecomment-7953574961) e [CI pós-merge](https://github.com/croquete1/BioLab-Workbench/actions/runs/51075203480). A [revisão de ativação](F01-BUILDS.md#revisão-de-ativação) identificou lacunas de revisão e de produção. Duas amostras reais 8.6.1 coincidiram com os hashes publicados por conda-forge. Ambas declaram CUDA e PME e não listam mapas .map. Proposta de excluir as duas entregas do perfil atual. Sem prova de receção pelo assinante. Permanecem pendentes a revisão independente e duas entregas atestadas por sistema. Questão OpenMM pendente. 3/47 e 1/14.
+
 ## F01 — Configuração proposta do produtor e respostas conjuntas
 
 A [#539](https://github.com/croquete1/BioLab-Workbench/pull/539) entrou em 4426495 com [aprovação do proprietário em regime F01 assistido](https://github.com/croquete1/BioLab-Workbench/pull/539#issuecomment-7953083965) e [CI pós-merge](https://github.com/croquete1/BioLab-Workbench/actions/runs/51071963581). Os [perfis de produtor](F01-BUILDS.md#perfis-de-produtor) fixam jobs, runners e identidade proposta por sistema. O leitor aceita a resposta conjunta para duas entregas idênticas e associa cada declaração à tentativa correta. Controlo externo positivo e negativo com gh, recibos sintéticos. Sem workflow de produção ou artefactos do projeto. Pendente revisão independente do produtor, execução autorizada e receção autenticada das duas entregas por SO. OpenMM continua pendente. 3/47 e 1/14.

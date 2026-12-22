@@ -355,3 +355,30 @@ Para cada cópia de artifact num diretório protegido, o responsável pela verif
 Em Windows, gh 2.105.0, verifiquei o ZIP oficial já identificado acima, guardado como artifact, com os argumentos do perfil adaptados à identidade, branch e revisão de cli/cli. A [tentativa 1](https://github.com/cli/cli/actions/runs/44202191449/attempts/1) passou. Substituir apenas o SHA do assinante por quarenta algarismos 4 falhou com BuildSignerDigest divergente. Sem extração ou execução do ZIP. Este controlo exercita a assinatura de um sujeito externo. As duas declarações com recibos são sintéticas.
 
 Na consulta do projeto em 4426495, Actions permitia todas as ações sem exigir pins por SHA e as permissões por defeito eram de leitura. Só existia Document validation e havia zero artefactos. Antes de qualificar, rever independentemente os pins de todas as ações, permissões efetivas por job, isolamento e origem dos IDs. Exigir registos autenticados da leitura por ID e da medição que alimentou a assinatura, além dos mapas e entregas reais. A análise de JSON não prova essas condições. Nenhuma opção inicia processos externos ou altera permissões.
+
+### Revisão de ativação
+
+Revisão técnica por agente — não independente. Base 32b8a0643adbe55bf6870f51ba3b9d5fdf7e0468. O autor dos perfis da #540 reviu a configuração proposta e o estado do repositório a pedido do proprietário. Recomendo adiar a ativação.
+
+| Observação em 2026-12-22 | Prova ainda necessária |
+| --- | --- |
+| A regra main guard 29015986 exige PR e resolução de conversas, aceita zero aprovações e não exige aprovação do último push. Só o proprietário consta como colaborador. | Revisão independente documentada no SHA exato do produtor e controlo de alterações subsequentes. Uma aprovação documental da F01.1 não cobre a ativação. |
+| Actions permite todas as ações sem impor pins. Permissões por defeito de leitura. Nenhum ambiente listado. | Rever código e pins imutáveis de cada ação, permissões efetivas, proteção da assinatura e isolamento do construtor. A configuração global não prova as permissões por job. |
+| Só Document validation ativo e zero artefactos Actions no projeto. Os perfis geram parâmetros, sem implementação dos jobs. | Avaliar separadamente uma implementação antes de a ativar. Conferir que o assinante obtém o ID por canal autenticado, mede os bytes e assina o recibo sem executar material do construtor. Exigir duas execuções distintas por sistema e verificação externa das assinaturas, mapas e dependências. |
+
+Reproduzir as observações com gh api nos caminhos relativos a repos/croquete1/BioLab-Workbench para rules/branches/main, collaborators, actions/permissions, actions/permissions/workflow, environments, actions/workflows e actions/artifacts. O estado remoto pode mudar sem alteração do commit. Nenhuma proteção foi modificada.
+
+### Alternativa conda-forge 8.6.1
+
+A [receita do feedstock](https://github.com/conda-forge/openmm-feedstock/blob/10a1121dcf0363f65f86deed205753dbc25f58c8/recipe/meta.yaml) indica a revisão curta b399af4 e LGPL-3.0-or-later. Na [API da versão](https://api.anaconda.org/release/conda-forge/openmm/8.6.1), as 18 variantes linux-64 e as 18 win-64 declaram cuda-version. Para confrontar as duas plataformas escolhi Python 3.12, build 0, CUDA 12.9. A identidade do construtor não foi autenticada.
+
+| Amostra obtida por HTTPS | Bytes | SHA-256 conferido com o catálogo | info/files |
+| --- | ---: | --- | --- |
+| [Linux](https://conda.anaconda.org/conda-forge/linux-64/openmm-8.6.1-py312h5a97af1_0.conda) | 14233152 | c07b936e74f972c47f143691b1a575bff683741882e9d4abf85bb306b4bbce8d | 690 entradas, lib/plugins/libOpenMMPME.so |
+| [Windows](https://conda.anaconda.org/conda-forge/win-64/openmm-8.6.1-py312h6844119_0.conda) | 12422377 | 9804556f6ac64cb82b32362397d5948d69213962204feed4c1c344fff9cca2b8 | 669 entradas, Library/lib/plugins/OpenMMPME.dll |
+
+Em Windows com Python 3.14.4, passar o pacote bruto por stdin a `python -m scripts.f01_conda_receipt SISTEMA` para linux-x64 ou windows-x64. O [leitor](../scripts/f01_conda_receipt.py) verifica tamanho e digest antes de abrir apenas info, limitado a 8 MiB após descompressão. Exige compression.zstd e confere o hash do inventário. Os dois originais passaram. Truncar um byte ou inverter um bit falhou em ambos. Sem instalação, importação, abertura de pkg, execução ou retenção dos pacotes no Git.
+
+Nenhum dos dois inventários lista ficheiros .map. Ambos declaram cuda-version >=12.9,<13 e incluem avisos GPL, LGPL e Licenses.txt. Não inferir os direitos dos componentes nem a composição efetiva a partir do inventário. As consultas GitHub de atestações por cada digest nos repositórios openmm/openmm e conda-forge/openmm-feedstock devolveram HTTP 404. Isto não exclui outros canais de assinatura. HTTPS e o catálogo do mesmo distribuidor permitem conferir os bytes recebidos localmente, sem provar a receção imutável pelo assinante.
+
+Proposta de excluir estas duas amostras como entregas do perfil CPU. Manter a alternativa de um produtor externo revisto que forneça o perfil correto, declarações verificáveis e mapas. Não generalizar a inspeção dos dois inventários às outras 34 variantes. Sem integração de dados ou pesos, execução científica ou autorização de redistribuição.
