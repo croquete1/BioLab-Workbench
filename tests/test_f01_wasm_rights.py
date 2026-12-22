@@ -8,6 +8,26 @@ from scripts import f01_wasm_rights as report
 
 
 class WasmRightsTests(unittest.TestCase):
+    def test_fixed_formula_comparison(self) -> None:
+        fixture = {"input": "CCO", "inchi": "InChI=1S/C2H6O/c1-2-3/h3H,2H2,1H3",
+                   "python_formula": "C2H6O", "python_atoms": 3, "wasm_atoms": 3}
+        data = json.dumps(fixture).encode()
+        self.assertEqual(report.compare_fixture(data), {
+            "fixture_match": True, "executed": False, "provenance_verified": False,
+        })
+        for change in ({"input": "COC"}, {"inchi": "InChI=1S/C2H6O/c1-3-2/h1-2H3"},
+                       {"inchi": "InChI=1S/C2H6O"}, {"python_atoms": 3.0}, {"wasm_atoms": True},
+                       {"wasm_atoms": 2}, {"python_formula": "C2H4O"}, {"executed": True}):
+            with self.subTest(change=change), self.assertRaises(ValueError):
+                report.compare_fixture(json.dumps(fixture | change).encode())
+        for bad in (b"{}", b"null", b" " * 513, b'{"input":"CCO",' + data[1:]):
+            with self.assertRaises(ValueError):
+                report.compare_fixture(bad)
+
+    def test_util_rejects_noncanonical_source(self) -> None:
+        with self.assertRaises(ValueError):
+            report._project_util(b"&& defined(__APPLE__)")
+
     def test_log_match_never_authenticates_or_proves_composition(self) -> None:
         targets = json.loads(report.LINK_INDEX.read_bytes())["targets"]
         log = "".join(f"Linking CXX static library libRDKit{name}.a\n" for name in targets).encode()

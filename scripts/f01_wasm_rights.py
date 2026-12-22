@@ -158,6 +158,18 @@ def _link_groups(direct: list[str], targets: dict[str, list[str]]) -> dict[str, 
     return {"direct": sorted(direct), "transitive": sorted(seen.difference(direct))}
 
 
+def _project_util(source: bytes) -> str:
+    # Substituição literal de 03_build.Dockerfile, sem invocar sed ou compilar.
+    _check(source, "0a785f94a5df5775fcecabf0844068ae744d1630b0276c14e86a39b17ef37027")
+    pattern = b"&& defined(__APPLE__)"
+    if source.count(pattern) != 1:
+        raise ValueError("Substituição InChI divergente")
+    projected = source.replace(pattern, b"", 1)
+    digest = "5d9105f14ab1d088340175a0527186c721a8ff960b1edd5678b02d063f12347f"
+    _check(projected, digest)
+    return digest
+
+
 def _inchi_notices(log: bytes, archive: bytes) -> dict[str, object]:
     _check(archive, INCHI_ARCHIVE)
     paths = re.findall(
@@ -168,12 +180,14 @@ def _inchi_notices(log: bytes, archive: bytes) -> dict[str, object]:
         raise ValueError("Lista de fontes InChI divergente")
     rows = []
     with zipfile.ZipFile(io.BytesIO(archive)) as bundle:
+        util = _project_util(bundle.read("INCHI-1-SRC/INCHI_BASE/src/util.c"))
         for path in sorted(paths):
             name = "INCHI-1-SRC/" + path.decode("ascii")
             digest = hashlib.sha256(bundle.read(name)).hexdigest()
             rows.append(f"{digest}  {name}\n")
     _check("".join(rows).encode("ascii"), INCHI_SOURCES)
     return {"source_count": len(rows), "index_sha256": INCHI_SOURCES,
+            "projected_util_sha256": util,
             "combination_notice": "INCHI-1-SRC/INCHI_BASE/src/sha2.c"}
 
 
@@ -246,9 +260,37 @@ def inspect_ubuntu(data: bytes) -> dict[str, str]:
     return {"deb": UBUNTU, "font": FONT_PINS["FreeSans.ttf"], "notice": NOTICE}
 
 
+def _unique(pairs: list[tuple[str, object]]) -> dict[str, object]:
+    result = dict(pairs)
+    if len(result) != len(pairs):
+        raise ValueError("Campo repetido")
+    return result
+
+
+def compare_fixture(data: bytes) -> dict[str, object]:
+    """Confronto offline exclusivo do caso CCO. Não produz um resultado do runner."""
+    if len(data) > 512:
+        raise ValueError("Ficha demasiado grande")
+    record = json.loads(data.decode("utf-8"), object_pairs_hook=_unique)
+    if not isinstance(record, dict) or set(record) != {
+        "input", "inchi", "wasm_atoms", "python_atoms", "python_formula",
+    }:
+        raise ValueError("Campos divergentes")
+    if record["input"] != "CCO" or record["inchi"] != "InChI=1S/C2H6O/c1-2-3/h3H,2H2,1H3":
+        raise ValueError("Referência NIST divergente")
+    for key in ("wasm_atoms", "python_atoms"):
+        if type(record[key]) is not int or record[key] != 3:
+            raise ValueError("Contagem divergente")
+    formula = record["inchi"].split("/", 2)[1]
+    if record["python_formula"] != formula:
+        raise ValueError("Fórmula divergente")
+    return {"fixture_match": True, "executed": False, "provenance_verified": False}
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    profiles = {"npm": inspect_npm, "ubuntu": inspect_ubuntu, "link-log": inspect_link_log}
+    profiles = {"npm": inspect_npm, "ubuntu": inspect_ubuntu, "link-log": inspect_link_log,
+                "fixture": compare_fixture}
     parser.add_argument("profile", choices=profiles)
     parser.add_argument("archive", type=Path)
     parser.add_argument("--inchi", type=Path)
@@ -256,7 +298,8 @@ def main() -> None:
     if args.archive.is_symlink() or not args.archive.is_file():
         raise ValueError
     with args.archive.open("rb") as stream:
-        data = stream.read(16 * 1024 * 1024 + 1 if args.profile == "link-log" else 2_468_329)
+        limit = {"fixture": 512, "link-log": 16 * 1024 * 1024}.get(args.profile, 2_468_328)
+        data = stream.read(limit + 1)
     if args.inchi is not None:
         if args.profile != "link-log" or args.inchi.is_symlink() or not args.inchi.is_file():
             raise ValueError

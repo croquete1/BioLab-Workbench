@@ -1,5 +1,51 @@
 # F01.1 — alternativas de distribuição e prova de origem
 
+## MinimalLib — fórmula, ambiente e materiais do SDK
+
+Revisão técnica por agente — não independente. [Reserva](https://github.com/croquete1/BioLab-Workbench/issues/7#issuecomment-7969293000), base 1c67cbbabc4c2dcc7909e150cd7768e9e99021b1. Sem executar RDKit ou instalar candidatos. Nenhum dado ou peso adicionado.
+
+### Recuperação do mapa
+
+O [workflow de publicação](https://github.com/rdkit/rdkit/blob/2b54009e0b381fa12447402412dd0701d16f8138/.github/workflows/minimallib-publish.yml) usa GET_SRC=copy. Na tentativa 1 do [run](https://github.com/rdkit/rdkit/actions/runs/45882973763), o [script](https://github.com/rdkit/rdkit/blob/2b54009e0b381fa12447402412dd0701d16f8138/Code/MinimalLib/scripts/build_rdkitjs.sh) exporta a imagem local. A [receita](https://github.com/rdkit/rdkit/blob/2b54009e0b381fa12447402412dd0701d16f8138/Code/MinimalLib/docker/03_build.Dockerfile) copia RDKit_minimal.* para dist e emite declarações TypeScript. Não pede mapa de ligação nas opções explícitas. A consulta de caches Actions na referência refs/tags/Release_2026_09_3 devolveu zero entradas. Não há etapa de publicação da imagem de construção ou do diretório de objetos nesse workflow.
+
+Para recuperar o original, seria necessário um arquivo da ligação conservado pelo produtor, ligado ao SHA-256 do módulo e à execução. Não houve contacto externo. Se esse arquivo não existir, uma nova compilação com mapa exigirá identidade e revisão próprias. Não atribuir ao release existente um mapa gerado depois.
+
+### Alteração na receita InChI
+
+O inventário de 57 ficheiros da #557 representa a entrada do ZIP. No passo 10/27 a receita remove uma ocorrência de `&& defined(__APPLE__)` de INCHI_BASE/src/util.c antes da compilação. O log também regista util.c.o. O modo link-log com --inchi verifica o SHA-256 original 0a785f94a5df5775fcecabf0844068ae744d1630b0276c14e86a39b17ef37027 e calcula a projeção 5d9105f14ab1d088340175a0527186c721a8ff960b1edd5678b02d063f12347f sem executar o script. A alteração preserva o aviso MIT. Não há hash emitido pelo produtor para o ficheiro modificado. A restrição de sha2.c continua separada.
+
+### Direitos transitivos do SDK
+
+O [DEPS da revisão do SDK](https://chromium.googlesource.com/emscripten-releases/+/9146b21a8350e85c9934cf570f7a6ceb7470623b/DEPS) tem SHA-256 b52c12097cfde104863162fc3d9ee08fe91b50d06950d9ac229b4961f15fc3f7. A revisão Emscripten coincide com a tag 7.0.1. Preservar os textos e os avisos específicos das bibliotecas, incluindo as exceções e atribuições. Distinguir ferramentas de compilação de código incluído no resultado.
+
+| Componente e texto fixado | SHA-256 |
+|---|---|
+| [Emscripten, MIT ou NCSA](https://github.com/emscripten-core/emscripten/blob/ac0578743420bcbe9a4f77d0b6599c25f8d43702/LICENSE) | 620a78084fc7ca97c0b5dea9abf891f3ffcadfdbf305276f099c9c4e12fc1d86 |
+| [musl e atribuições](https://github.com/emscripten-core/emscripten/blob/ac0578743420bcbe9a4f77d0b6599c25f8d43702/system/lib/libc/musl/COPYRIGHT) | b870108ec5e7790e9f9919064f1b9421d62d5f9b0e6c230c6adf7ea2da62e97b |
+| [libc++](https://github.com/emscripten-core/emscripten/blob/ac0578743420bcbe9a4f77d0b6599c25f8d43702/system/lib/libcxx/LICENSE.TXT) | 539dd7aed86e8a4f12cbdd0e6c50c189c7d74847e4fecc64ce2c6ee3a01da38b |
+| [libc++abi](https://github.com/emscripten-core/emscripten/blob/ac0578743420bcbe9a4f77d0b6599c25f8d43702/system/lib/libcxxabi/LICENSE.TXT) | e2b35be49f7284a45b7baca8fc7b3ab7440e7902392b2528a457816b5bb2a15c |
+| [compiler-rt](https://github.com/emscripten-core/emscripten/blob/ac0578743420bcbe9a4f77d0b6599c25f8d43702/system/lib/compiler-rt/LICENSE.TXT) | 1a8f1058753f1ba890de984e48f0242a3a5c29a6a8f2ed9fd813f36985387e8d |
+| [Binaryen](https://github.com/WebAssembly/binaryen/blob/e7a4b90f3c638d57dc5a9bf5b49a9a0342278af4/LICENSE) | 64c0d02491e16eced74826440ecd2bcf7722d37fa586faf457b2494293afbffe |
+| [LLVM](https://github.com/llvm/llvm-project/blob/d361f7b3f5946f69f9e9e54fb28feac5da45d7d0/llvm/LICENSE.TXT) | 8d85c1057d742e597985c7d4e6320b015a9139385cff4cbae06ffc0ebe89afee |
+
+**Aceitar** a identificação dos avisos e a projeção de util.c para revisão. Manter a distribuição adiada. A declaração DEPS não identifica os membros efetivamente ligados nem substitui a correspondência com os arquivos de ferramentas descarregados pelo produtor.
+
+### Comparação limitada ao caso CCO
+
+O [wrapper](https://github.com/rdkit/rdkit/blob/2b54009e0b381fa12447402412dd0701d16f8138/Code/MinimalLib/jswrapper.cpp) expõe get_inchi e get_num_atoms. As [sobrecargas sem argumentos](https://github.com/rdkit/rdkit/blob/2b54009e0b381fa12447402412dd0701d16f8138/Code/MinimalLib/minilib.h) usam opções vazias e heavyOnly=false. A [implementação](https://github.com/rdkit/rdkit/blob/2b54009e0b381fa12447402412dd0701d16f8138/Code/MinimalLib/minilib.cpp) chama MolToInchi e getNumAtoms. O [teste do produtor](https://github.com/rdkit/rdkit/blob/2b54009e0b381fa12447402412dd0701d16f8138/Code/MinimalLib/tests/tests.js#L45) usa outro composto.
+
+**Avaliar** a via InChI padrão exclusivamente para este caso. O comando `python -m scripts.f01_wasm_rights fixture ficha.json` compara a ficha sintética abaixo com o [identificador integral do NIST](https://webbook.nist.gov/cgi/cbook.cgi?ID=C64175), exige três átomos em ambos os lados e compara a camada de fórmula com o campo Python. Rejeita outra conectividade mesmo com fórmula idêntica. Não extrapolar para outros compostos ou formas de normalização. Não substitui CalcMolFormula, a autenticação dos resultados ou o ensaio real.
+
+```json
+{"input":"CCO","inchi":"InChI=1S/C2H6O/c1-2-3/h3H,2H2,1H3","python_formula":"C2H6O","python_atoms":3,"wasm_atoms":3}
+```
+
+### Revisão do ambiente
+
+No Windows local com Node 24.22.3 x64, --permission e --disable-wasm-trap-handler, uma sonda própria instanciou apenas um módulo vazio de oito bytes. Separadamente criou memória linear com os limites declarados de 256 e 65 536 páginas. Foram observados 16 777 216 bytes iniciais e 57 012 224 bytes de RSS do processo numa leitura. A tentativa de abrir o próprio executável para leitura devolveu ERR_ACCESS_DENIED. Não houve teste de rede, crescimento até ao limite ou execução em AppContainer nessa sonda.
+
+O ambiente Windows atual fixa diretórios Python e ACL do candidato. A imagem Linux e o contrato de saída também são específicos de Python. O CI do produtor testa com Node 26. O Node 24 local não foi qualificado para MinimalLib. Antes de ativar, exigir ambiente revisto por SO, entradas imutáveis, falha fechada sem fallback de rede ou disco, controlo de descendentes, prova de recursos e autorização por sistema. A comparação offline não altera o gate do runner.
+
 ## MinimalLib — alvos de ligação e candidato Windows
 
 Revisão técnica por agente — não independente. [Reserva](https://github.com/croquete1/BioLab-Workbench/issues/7#issuecomment-7967681909), base 641ab535474a6f7b8fa0c70651a47e61784fabff. Em Windows, sem instalação ou execução de candidatos, dados ou pesos adicionais.

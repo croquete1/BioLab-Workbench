@@ -1,5 +1,9 @@
 # Estado e continuidade
 
+## F01 — Fórmula, materiais e ambiente
+
+A [#557](https://github.com/croquete1/BioLab-Workbench/pull/557) entrou em 1c67cbb com [aprovação do proprietário em regime F01 assistido](https://github.com/croquete1/BioLab-Workbench/pull/557#issuecomment-7968082370) e [CI pós-merge](https://github.com/croquete1/BioLab-Workbench/actions/runs/51172610557). A [revisão de MinimalLib](F01-ALTERNATIVES.md) distingue a alteração pré-compilação de util.c, fixa sete avisos do SDK e testa um comparador sintético para CCO. Sem mapa original recuperado. Faltam composição efetiva, revisão dos ambientes, autorização e equivalência observada nos dois sistemas. Ensaios de candidatos NOT_RUN. F01 aberta, 3/47 e 1/14.
+
 ## F01 — Ligação de MinimalLib e alternativa Windows
 
 A [#556](https://github.com/croquete1/BioLab-Workbench/pull/556) entrou em 641ab53 com [aprovação do proprietário em regime F01 assistido](https://github.com/croquete1/BioLab-Workbench/pull/556#issuecomment-7966022285) e [CI pós-merge](https://github.com/croquete1/BioLab-Workbench/actions/runs/51160089817). A [revisão de ligação](F01-ALTERNATIVES.md) cruza 20 alvos diretos e 18 transitivos e distingue o aviso específico de uma das 57 fontes C do InChI. O mapa original continua indisponível. A via Windows com Node requer prova de equivalência da fórmula, ambiente revisto e autorização própria. Ensaios de candidatos NOT_RUN. F01 aberta, 3/47 e 1/14.
