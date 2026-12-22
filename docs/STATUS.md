@@ -1,5 +1,9 @@
 # Estado e continuidade
 
+## F01 — Proveniência de MinimalLib e origem de FreeSans
+
+A [#554](https://github.com/croquete1/BioLab-Workbench/pull/554) entrou em 7aef1af com [aprovação do proprietário em regime F01 assistido](https://github.com/croquete1/BioLab-Workbench/pull/554#issuecomment-7964577946) e [CI pós-merge](https://github.com/croquete1/BioLab-Workbench/actions/runs/51148723971). A [revisão de MinimalLib](F01-ALTERNATIVES.md) confirma os envelopes npm e SLSA, identifica Telex e Roboto nos dados do módulo e localiza uma cópia Ubuntu exata de FreeSans das wheels. Faltam a revisão dos componentes estáticos restantes e do carregador, proveniência das wheels Python e autorização dos ensaios isolados por sistema. Sem distribuição ou execução de candidatos. F01 aberta, 3/47 e 1/14.
+
 ## F01.1 — Alternativas Pillow e RDKit
 
 A [#553](https://github.com/croquete1/BioLab-Workbench/pull/553) entrou em 086c72e com [aprovação do proprietário em regime F01 assistido](https://github.com/croquete1/BioLab-Workbench/pull/553#issuecomment-7963565816) e [CI pós-merge](https://github.com/croquete1/BioLab-Workbench/actions/runs/51142643137). A [comparação das alternativas](F01-DISTRIBUTIONS.md) identificou duas wheels Pillow de desenvolvimento posteriores à correção e duas RDKit ABI3 sem atestação recuperada. Roboto e Telex estão incorporados em MolDraw2D nos dois sistemas. O aviso Amadeus declara ausência de licença. Não redistribuir as wheels integrais. Faltam proveniência autenticada, direitos dos restantes componentes e ensaios isolados autorizados. ADR pendente de aceitação final. F01 aberta, 3/47 e 1/14.
