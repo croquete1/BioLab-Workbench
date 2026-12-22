@@ -1,5 +1,9 @@
 # Estado e continuidade
 
+## F01 — Composição do núcleo e dos plugins
+
+A [#544](https://github.com/croquete1/BioLab-Workbench/pull/544) entrou em 7270760 com [aprovação do proprietário em regime F01 assistido](https://github.com/croquete1/BioLab-Workbench/pull/544#issuecomment-7956572112) e [CI pós-merge](https://github.com/croquete1/BioLab-Workbench/actions/runs/51094849866). A [revisão dos nomes internos](F01-BUILDS.md#nomes-internos-e-dependências) cruza os papéis declarados com PE e ELF. Seis imagens reais coerentes e doze atribuições erradas rejeitadas. O canal donnelly_hpc só ofereceu ppc64le. Continuam em falta dois pares x64 atestados com mapas e prova da composição integral. Questão OpenMM pendente. 3/47 e 1/14.
+
 ## F01 — Endereços dos mapas e limites das imagens
 
 A [#543](https://github.com/croquete1/BioLab-Workbench/pull/543) entrou em 9455517 com [aprovação do proprietário em regime F01 assistido](https://github.com/croquete1/BioLab-Workbench/pull/543#issuecomment-7955706490) e [CI pós-merge](https://github.com/croquete1/BioLab-Workbench/actions/runs/51089027609). O [leitor de mapas](F01-BUILDS.md#endereços-dos-objetos) passa a cruzar endereços dos objetos exigidos com as imagens. Spack e EasyBuild não listam a versão fixada nas revisões consultadas. Continuam em falta quatro entregas externas atestadas com mapas e revisão da composição. Questão OpenMM pendente. 3/47 e 1/14.

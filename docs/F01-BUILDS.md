@@ -440,3 +440,25 @@ Este perfil conservador pode recusar símbolos apenas em memória, incluindo BSS
 Em Windows, Python 3.14.4, li a extensão local _ssl como dados (SHA-256 06f51fbe150c831af619890eea2d9fca9ce8b49758bfe3f382883551c592e6b3). Para cada secção com bytes, o cálculo aceitou o endereço inicial e rejeitou uma divergência de um byte na coluna absoluta. Os registos deste controlo foram construídos para o teste. Os ensaios sintéticos dos dois sistemas incluem pares com hashes recalculados após adulteração.
 
 A [receita Spack](https://github.com/spack/spack-packages/blob/b0e72a8d917211504c61c38c549d4583bd84293f/repos/spack_repo/builtin/packages/openmm/package.py) e o [catálogo EasyBuild](https://github.com/easybuilders/easybuild-easyconfigs/tree/eb6c953149e4d255daef52a3c14d2085e3a98460/easybuild/easyconfigs/o/OpenMM) incluem 8.5.2 e não listam 8.6.1. Proponho adiar estas duas vias até existir receita compatível e evidência das execuções com mapas. Sem mudar a versão, integrar dados, alterar licenças ou ativar o produtor.
+
+### Nomes internos e dependências
+
+As dependências diretas do núcleo e dos plugins não distinguem CPU de PME. O [leitor](../scripts/f01_openmm_composition.py) exige o nome da DLL no diretório de exportação PE ou DT_SONAME na tabela dinâmica ELF. Compara o nome com OpenMM, OpenMMCPU ou OpenMMPME, com prefixo lib e sufixo .so em Linux ou sufixo .dll em Windows. A comparação Windows ignora maiúsculas. A ausência do nome ou uma divergência invalida a entrega. Preservar os binários originais para revisão. Não renomear nem alterar imagens para satisfazer o leitor. O nome interno pode ser falsificado e não substitui mapas, proveniência ou assinatura.
+
+Em Windows, Python 3.14.4, obtive as duas wheels CPython 3.12 x64 do [catálogo PyPI](https://pypi.org/pypi/OpenMM/8.6.1/json). Conferi os SHA-256 completos antes de ler apenas as seis bibliotecas em memória. Sem instalação, importação, execução ou retenção no repositório. Mantém-se a exclusão aprovada na #543. Estes ficheiros servem apenas de controlo do leitor.
+
+- manylinux_2_34_x86_64, 14413848 bytes, c198fa3a0cb236ab2e8c6405b59ee8acc4ffb6b1a54d001e29c4afb8419e959b.
+- win_amd64, 13167407 bytes, 81d2db56d6cfc9d7ade0adc0039020cb995d3606915087fab3563499981e739a.
+
+| Nome interno | Dependências diretas | SHA-256 da imagem |
+| --- | ---: | --- |
+| libOpenMM.so | 5 | ec5bd42778fdbb3c347cdd8acbc743cd00a53ba5ea1216da43bec878dfe60973 |
+| libOpenMMCPU.so | 5 | 8681807a6f29d1ac272c1baf4a354dcad778c02c71f12331c052495550dd5df0 |
+| libOpenMMPME.so | 6 | 3c0f5896d738e7c7d5c0e8ac86da7ff891437f09f8821d9877a244bd147efb54 |
+| OpenMM.dll | 12 | 1f31f524c69ef6a712f198074fc7c4326b81bad456dd766891ee5dcfa5af7e4d |
+| OpenMMCPU.dll | 10 | 63bffb059ba1a8208b22b18b3bd1181610af9be15512db835a11ee2565e6408c |
+| OpenMMPME.dll | 10 | 4e9f44d358414f49e04939756613554a0ec55f76423b9495f535babee857676d |
+
+As seis atribuições esperadas passaram e as doze alternativas falharam. Em cada SO ambos os plugins importam o núcleo. Nenhum núcleo declara esses plugins como dependências diretas. As três DLL importam MSVCP140.dll, VCRUNTIME140.dll e VCRUNTIME140_1.dll. Os três ELF dependem de libstdc++.so.6 e libgcc_s.so.1. A inspeção não estabelece ausência de código incorporado estaticamente, carregamento dinâmico, cobertura de licenças ou equivalência com o perfil aprovado. Para repetir, passar cada biblioteca bruta por stdin a `python -m scripts.f01_openmm_composition --image SISTEMA PAPEL` para core, cpu e pme.
+
+Na [pesquisa Anaconda](https://api.anaconda.org/search?name=openmm) de 2026-12-22, dos 15 resultados com nome exato openmm, apenas conda-forge e donnelly_hpc listavam 8.6.1. A [segunda origem](https://api.anaconda.org/release/donnelly_hpc/openmm/8.6.1) só publicou dois pacotes linux-ppc64le, CUDA 12.4, Python 3.12 e 3.13. Proponho excluir essas duas variantes dos perfis x64. Sem alteração de direitos ou ativação do produtor.
