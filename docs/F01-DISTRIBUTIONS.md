@@ -15,6 +15,10 @@ No [run 45970542734](https://github.com/kuelumbus/rdkit-pypi/actions/runs/459705
 
 Enquanto disponíveis, obter os ZIP pela API de artefactos de kuelumbus/rdkit-pypi e passar os bytes a `verify_rdkit(zip_ci, wheel_pypi, windows=True)` ou `windows=False` para Linux. Um ZIP refeito perde a identidade original. **Aceitar** a correspondência CI–PyPI destas duas wheels. Manter as reservas de [composição nativa](F01-NATIVE.md), avisos BSD e de terceiros, dependências e ausência de atestação assinada. Não extrapolar para conda-forge.
 
+### Efeito da receita de RDKit
+
+Correção do inventário anterior. As duas substituições literais comuns a Windows e Linux em [setup.py](https://github.com/kuelumbus/rdkit-pypi/blob/245e983778c3b9d8c0f647be1abaaade23b4acab/setup.py#L132-L154) têm zero correspondências. O [CMake original](https://github.com/rdkit/rdkit/blob/2b54009e0b381fa12447402412dd0701d16f8138/CMakeLists.txt#L447) já pede Development.Module e NumPy sem Development.Embed nessa linha. [SubstructDetails.h](https://github.com/rdkit/rdkit/blob/2b54009e0b381fa12447402412dd0701d16f8138/Code/GraphMol/Substruct/SubstructDetails.h#L26) já exporta RecursiveLocker. A função `verify_rdkit_recipe(setup, cmake, header)` confere os três ficheiros nessa ordem, normalizando CRLF nos dois últimos. O resultado refere-se ao texto destas duas substituições. Não cobre opções de compilação, dependências ou o ramo macOS.
+
 ### Mol* 5.14.0
 
 **Aceitar** a correspondência das fontes próprias dos mapas principais do viewer com a [árvore Git](https://github.com/molstar/molstar/tree/1c8f9006168ce7a4d0e4fa590a4d413ec13eead7). A árvore recursiva consultada estava completa. Das 1 552 entradas JS, 1 237 correspondem a texto UTF-8 em src e sete referem imagens JPEG verificadas pelos bytes em build/viewer/images. As outras 308 são as [302 entradas de terceiros](F01-MOLSTAR.md) e as [seis do codificador](F01-VIEWER.md). As 25 fontes SCSS do mapa CSS coincidem também.
@@ -22,6 +26,12 @@ Enquanto disponíveis, obter os ZIP pela API de artefactos de kuelumbus/rdkit-py
 Para reproduzir, passar os bytes do [tarball](https://registry.npmjs.org/molstar/-/molstar-5.14.0.tgz) a `verify_molstar(archive)`. Para reconstruir cada índice de referência, selecionar os caminhos ../../src/ do mapa, retirar ../../ e procurar cada caminho na árvore do gitHead. Ordenar por caminho e concatenar em UTF-8 o identificador do blob, dois espaços, caminho e LF. Os dois SHA-256 em INDEXES foram conferidos contra a árvore. O verificador recalcula os identificadores a partir dos conteúdos publicados.
 
 Os mapas podem ser produzidos separadamente do código executável. Fica **adiada** a aceitação do build pré-compilado até prova do produtor e dos inputs, resolução dos avisos de terceiros e avaliação dos findings da cadeia de build. A licença MIT de raiz não resolve a situação de todos os recursos. Nenhuma seleção de dados, pesos, instalação, execução ou redistribuição decorre destas comparações.
+
+### Duas origens de x/sys na cadeia proposta de Mol*
+
+Após verificação SRI pelo [índice](f01-viewer-notices.json), a leitura estática dos binários [esbuild 0.28.2](F01-VIEWER-NATIVE.md) encontrou 15 ocorrências de vendor/golang.org/x/sys/cpu em cada um. O [manifesto de Go 1.26.5](https://github.com/golang/go/blob/c19862e5f8415b4f24b189d065ed739517c548ba/src/vendor/modules.txt) associa esse caminho a v0.39.0. Os SHA-256 de [LICENSE](https://github.com/golang/go/blob/c19862e5f8415b4f24b189d065ed739517c548ba/src/vendor/golang.org/x/sys/LICENSE) e [PATENTS](https://github.com/golang/go/blob/c19862e5f8415b4f24b189d065ed739517c548ba/src/vendor/golang.org/x/sys/PATENTS) coincidem com os de Go no inventário nativo.
+
+Só o binário Linux apresenta também 14 ocorrências de golang.org/x/sys/unix e uma linha de dependência Go com v0.0.0-20220715151400-c0bba94af5f8. Preservar separadamente o aviso dessa revisão indicado no inventário. A ausência da linha no Windows não prova exclusão. Estas observações dizem respeito à ferramenta de construção proposta, sem inferir inclusão no viewer ou composição integral.
 
 ## Histórico da revisão
 
@@ -45,7 +55,7 @@ A pesquisa de commits do empacotador `kuelumbus/rdkit-pypi` encontrou [555c515cc
 
 | Documento no commit do empacotador | Blob Git | Evidência nova |
 |---|---|---|
-| [setup.py](https://github.com/kuelumbus/rdkit-pypi/blob/555c515cc082c6e48460b0215047f990d90ab449/setup.py) | aeaeeb15cd6e7aa8d4108be51a30bdb402d9e5e4 | Clona a tag RDKit, aplica alterações ao código, incluindo exportação de RecursiveLocker; configura visibilidade de símbolos, usa Boost 1.85.0 e recolhe bibliotecas nativas. A tag oficial isolada não representa toda a fonte compilada. |
+| [setup.py](https://github.com/kuelumbus/rdkit-pypi/blob/555c515cc082c6e48460b0215047f990d90ab449/setup.py) | aeaeeb15cd6e7aa8d4108be51a30bdb402d9e5e4 | Clona a tag RDKit e tenta duas substituições sem efeito textual nesta versão. Configura visibilidade de símbolos, usa Boost 1.85.0 e recolhe bibliotecas nativas. A tag oficial isolada não representa toda a fonte compilada. |
 | [conanfile.py](https://github.com/kuelumbus/rdkit-pypi/blob/555c515cc082c6e48460b0215047f990d90ab449/conanfile.py) | 8db51cecf26f6ae1bee418a22ccd21c64540121e | Boost 1.85.0 em receita modificada chris/mod_boost; expat 2.7.5 declarado. Para Linux/macOS nas condições do manifesto, pixman 0.43.4, Cairo 1.18.0, libpng 1.6.43, Fontconfig 2.15.0 e FreeType 2.13.2. Não é a resolução transitiva nem prova das versões ligadas. |
 | [vcpkg.json](https://github.com/kuelumbus/rdkit-pypi/blob/555c515cc082c6e48460b0215047f990d90ab449/vcpkg.json) | 2f5f9dda649b716655f036bbfede680782780cf2 | Cairo e FreeType para Windows, sem versão/baseline neste manifesto. Não permite atribuir as versões das DLLs apenas a este ficheiro. |
 | [pyproject.toml](https://github.com/kuelumbus/rdkit-pypi/blob/555c515cc082c6e48460b0215047f990d90ab449/pyproject.toml) | 0da8d792ba272b222070f1503d120bafa0cdc85d | Imagem manylinux com tag latest, atualização de pacotes do SO, várias dependências de build sem versão fixa; repair Linux auditwheel e Windows delvewheel com diretórios adicionais de bibliotecas. Os dois binários têm cadeias distintas. |

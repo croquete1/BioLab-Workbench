@@ -37,6 +37,26 @@ def _check(data: bytes, digest: str) -> None:
         raise ValueError("SHA-256 divergente")
 
 
+def verify_rdkit_recipe(setup: bytes, cmake: bytes, header: bytes) -> None:
+    """Conferir as duas substituições literais comuns aos dois sistemas."""
+    _check(setup, "25081e8c53b8788f5438e53f6b514c333ac9652bc6c96af869425819d9a388ac")
+    cmake = cmake.replace(b"\r\n", b"\n")
+    header = header.replace(b"\r\n", b"\n")
+    _check(cmake, "e2694f818adf87319dc319361904867c5c89b8f09f35e4ddaeb6fb857962eb35")
+    _check(header, "6f29429557c65d304ccf7ea3622f22ff794e2ee4bec89551bf74c553afc90c57")
+    _check_replacements(setup, cmake, header)
+
+
+def _check_replacements(setup: bytes, cmake: bytes, header: bytes) -> None:
+    python = b"find_package(Python COMPONENTS Interpreter Development.Module Development.Embed NumPy)"
+    locker = b"struct RecursiveLocker {"
+    for data, pattern in ((cmake, python), (header, locker)):
+        if setup.count(pattern) != 1 or pattern in data:
+            raise ValueError("Rever substituição do empacotador")
+    if header.count(b"struct RDKIT_SUBSTRUCTMATCH_EXPORT RecursiveLocker {") != 1:
+        raise ValueError("Exportação original divergente")
+
+
 def verify_rdkit(archive: bytes, published: bytes, *, windows: bool) -> None:
     pin = WINDOWS if windows else LINUX
     _check(archive, pin.archive_sha256)

@@ -13,6 +13,16 @@ def mapping(paths: list[str], texts: list[str]) -> bytes:
 
 
 class PackageEvidenceTests(unittest.TestCase):
+    def test_inactive_replacements(self) -> None:
+        python = b"find_package(Python COMPONENTS Interpreter Development.Module Development.Embed NumPy)"
+        locker = b"struct RecursiveLocker {"
+        setup = python + b"\n" + locker
+        header = b"struct RDKIT_SUBSTRUCTMATCH_EXPORT RecursiveLocker {"
+        evidence._check_replacements(setup, b"", header)
+        for cmake, source in ((python, header), (b"", locker), (b"", b"")):
+            with self.assertRaises(ValueError):
+                evidence._check_replacements(setup, cmake, source)
+
     def test_compare_published_bytes(self) -> None:
         stream = io.BytesIO()
         with zipfile.ZipFile(stream, "w") as archive:
