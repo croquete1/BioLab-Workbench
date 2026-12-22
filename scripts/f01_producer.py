@@ -32,6 +32,11 @@ class Origin:
                        for value in (self.repository_id, self.owner_id))):
             raise ValueError
 
+    def require_separate_owner(self, other: "Origin") -> None:
+        if (self.repository_id == other.repository_id or self.owner_id == other.owner_id
+                or self.repository.split("/")[0].lower() == other.repository.split("/")[0].lower()):
+            raise ValueError
+
     def reference(self, workflow: str, revision: str) -> "Reference":
         return Reference(self.repository, self.repository_id, self.owner_id,
                          "refs/heads/main", workflow, revision)
@@ -388,22 +393,30 @@ def _read_pair(stream: BinaryIO | ReviewStream, system: str, workflow: str, revi
             "redistribution_authorized": False}
 
 
-def four_builds(stream: BinaryIO, revision: str, origin: Origin) -> dict:
-    """One external supplier and revision, two independent pairs in fixed order."""
-    if origin == LOCAL:
-        raise ValueError
+def four_builds(stream: BinaryIO, revision: str, origin: Origin, *,
+                windows: tuple[Origin, str] | None = None) -> dict:
+    """Check two fixed-order pairs against identities supplied outside the evidence."""
+    origin.require_separate_owner(LOCAL)
+    if windows is not None:
+        windows[0].require_separate_owner(LOCAL)
+        windows[0].require_separate_owner(origin)
+    suppliers = {"linux-x64": (origin, revision), "windows-x64": windows or (origin, revision)}
     evidence = ReviewStream(stream)
     pairs = {}
-    for system in ("linux-x64", "windows-x64"):
-        workflow = profile(system, revision, origin)["workflow"]
-        pairs[system] = _read_pair(evidence, system, workflow, revision, ("build", "sign"),
-                                   transfers=True, receipts=True, joint=True, origin=origin)
+    for system, (supplier, commit) in suppliers.items():
+        workflow = profile(system, commit, supplier)["workflow"]
+        pairs[system] = _read_pair(evidence, system, workflow, commit, ("build", "sign"),
+                                   transfers=True, receipts=True, joint=True, origin=supplier)
+        pairs[system]["revision"] = commit
     if stream.read(1):
         raise ValueError
     for field, count in (("run_ids", 4), ("artifact_ids", 4), ("job_ids", 8), ("runner_ids", 8)):
         if len({value for pair in pairs.values() for value in pair[field]}) != count:
             raise ValueError
-    return {"review_sha256": evidence.digest.hexdigest(), "revision": revision,
+    return {"review_sha256": evidence.digest.hexdigest(),
+            "revision": revision if windows is None else None,
+            "separate_supplier_records": windows is not None,
+            "independent_producers_verified": False,
             "pairs": pairs, "distinct_run_records": 4,
             "attestation_verified": False, "final_linkage_verified": False,
             "independent_review_verified": False, "producer_qualified": False,
@@ -414,14 +427,18 @@ def four_builds(stream: BinaryIO, revision: str, origin: Origin) -> dict:
 def main() -> int:
     args = sys.argv
     origin = LOCAL
+    if args[1:2] == ["--split-suppliers"]:
+        if len(args) != 10:
+            raise ValueError
+        linux = Origin(*args[2:5])
+        windows = Origin(*args[6:9])
+        return write_inventory_json(four_builds(sys.stdin.buffer, args[5], linux,
+                                                windows=(windows, args[9])))
     if args[1:2] == ["--external"]:
         if len(args) < 6 or args[5] not in ("--profile", "--joint-receipts", "--measure-receipt", "--four-builds"):
             raise ValueError
         origin = Origin(*args[2:5])
-        if (origin.repository.lower() == PROJECT.lower() or origin.repository_id == LOCAL.repository_id
-                or origin.owner_id == LOCAL.owner_id
-                or origin.repository.split("/")[0].lower() == PROJECT.split("/")[0].lower()):
-            raise ValueError
+        origin.require_separate_owner(LOCAL)
         args = [args[0], *args[5:]]
     if len(args) == 3 and args[1] == "--four-builds":
         return write_inventory_json(four_builds(sys.stdin.buffer, args[2], origin))

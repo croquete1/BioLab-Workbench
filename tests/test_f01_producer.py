@@ -236,20 +236,25 @@ class ProducerTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 check(records)
 
-    def external_records(self, origin, system, first=1):
-        config = producer.profile(system, REF.revision, origin)
+    def external_records(self, origin, system, first=1, revision=REF.revision):
+        config = producer.profile(system, revision, origin)
         self.assertIn(origin.repository, config["verify_args"])
-        reference = origin.reference(config["workflow"], REF.revision)
+        reference = origin.reference(config["workflow"], revision)
         raw = b"".join(map(frame, sample(system)))
         measured = producer.build.measure(io.BytesIO(raw), config["plan_sha256"])
         records, metadata = [], []
         for n, statement in enumerate(statements_for(system, raw), first):
             run, jobs = attempt(n, system)
-            run["repository"].update(id=101, full_name=origin.repository, owner={"id": 102})
+            run["repository"].update(id=int(origin.repository_id), full_name=origin.repository,
+                                     owner={"id": int(origin.owner_id)})
+            run["head_sha"] = revision
+            for job in jobs["jobs"]:
+                job["head_sha"] = revision
             run["path"] = ".github/workflows/" + config["workflow"]
             jobs["jobs"][1]["labels"] = [config["jobs"]["sign"]]
             artifact = artifact_record(n, raw)
-            artifact["workflow_run"].update(repository_id=101, head_repository_id=101)
+            artifact["workflow_run"].update(repository_id=int(origin.repository_id),
+                                            head_repository_id=int(origin.repository_id), head_sha=revision)
             artifact["url"] = artifact["url"].replace(REF.repository, origin.repository)
             metadata.extend((run, jobs, artifact))
             details = statement["predicate"]["runDetails"]
@@ -287,6 +292,45 @@ class ProducerTests(unittest.TestCase):
                     linux + pair("windows-x64", 1), linux + pair("windows-x64", 3, True)):
             with self.assertRaises(ValueError):
                 producer.four_builds(io.BytesIO(bad), REF.revision, origin)
+
+    def test_split_suppliers(self):
+        linux = producer.Origin("linux-team/builds", "101", "102")
+        windows = producer.Origin("windows-team/builds", "201", "202")
+        sha = "b" * 40
+
+        def pair(origin, system, first, commit):
+            _, _, raw, _, records, metadata = self.external_records(origin, system, first, commit)
+            return b"".join(frame(json.dumps(row).encode()) for row in [records, *metadata]) + frame(raw)*2
+
+        first = pair(linux, "linux-x64", 1, REF.revision)
+        second = pair(windows, "windows-x64", 3, sha)
+        data = first + second
+        result = producer.four_builds(io.BytesIO(data), REF.revision, linux, windows=(windows, sha))
+        args = ["cli", "--split-suppliers", linux.repository, "101", "102", REF.revision,
+                windows.repository, "201", "202", sha]
+        with patch.object(producer.sys, "argv", args), patch.object(producer.sys, "stdin") as stdin, \
+                patch.object(producer, "write_inventory_json", return_value=0) as write:
+            stdin.buffer = io.BytesIO(data)
+            self.assertEqual(producer.main(), 0)
+            write.assert_called_once_with(result)
+        self.assertIsNone(result["revision"])
+        self.assertEqual(result["pairs"]["windows-x64"]["revision"], sha)
+        self.assertEqual(result["pairs"]["linux-x64"]["origin"]["repository"], linux.repository)
+        self.assertEqual(result["review_sha256"], hashlib.sha256(data).hexdigest())
+        self.assertFalse(result["independent_producers_verified"])
+        self.assertFalse(result["producer_qualified"])
+        for invalid, expected in ((data, None), (data, (windows, REF.revision)),
+                                  (second + first, (windows, sha)),
+                                  (first + pair(windows, "windows-x64", 1, sha), (windows, sha))):
+            with self.assertRaises(ValueError):
+                producer.four_builds(io.BytesIO(invalid), REF.revision, linux, windows=expected)
+        for other in (producer.Origin("Linux-Team/other", "201", "202"),
+                      producer.Origin("other/build", "101", "202"),
+                      producer.Origin("other/build", "201", "102"), linux):
+            with self.assertRaises(ValueError):
+                other.require_separate_owner(linux)
+        with self.assertRaises(ValueError):
+            producer.four_builds(io.BytesIO(data), REF.revision, linux, windows=(producer.LOCAL, sha))
 
     def test_external_pair(self):
         origin = producer.Origin("independent/binaries", "101", "102")

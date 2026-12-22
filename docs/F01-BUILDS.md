@@ -504,3 +504,21 @@ Regenerar --proposal e --profile e obter novas medições, recibos e atestaçõe
 | windows-x64 | b271ffc98922ff29558f840d604ad4d485a00cd39bb9916152a346616207bc76 |
 
 A cobertura é limitada às linhas que o leitor reconhece nos mapas. A correspondência entre declarações não prova a sua autenticidade, a ausência de objetos omitidos, os direitos ou a ligação efetiva. Sem ativação ou execução de upstreams.
+
+### Dois fornecedores externos por lote
+
+Como alternativa a exigir um único fornecedor com ambos os sistemas, avaliar dois pares fornecidos por proprietários distintos. O modo anterior --four-builds permanece disponível. O novo modo só compara metadados e entregas locais. Não contacta produtores.
+
+```text
+python -m scripts.f01_producer --split-suppliers DONO_L/REPO_L REPO_ID_L DONO_ID_L SHA_L DONO_W/REPO_W REPO_ID_W DONO_ID_W SHA_W
+```
+
+Fixar separadamente a origem Linux e a origem Windows antes de receber as provas. Usar --external com --profile para cada origem e respetivo SHA. Manter a ordem dos 18 blocos, Linux primeiro. As duas compilações de cada par têm de pertencer à mesma revisão do respetivo fornecedor e cumprir o contrato v2. Os planos de cada SO e os materiais OpenMM permanecem fixos. Exigir revisão independente de ambos os produtores, assinaturas externas e conferência integral da composição.
+
+O [comparador](../scripts/f01_producer.py) rejeita a origem local, nomes de proprietário coincidentes sem distinguir maiúsculas, IDs de proprietário ou repositório partilhados e reutilização dos IDs de execução, artefacto, job ou runner entre pares. Este último teste é conservador e pode rejeitar colisões numéricas entre repositórios. Não inferir independência de IDs distintos. No modo dividido revision global fica nulo e cada par regista a sua origem e revisão. review_sha256 cobre os bytes originais do lote. As declarações externas continuam sujeitas a autenticação.
+
+#### Pesquisa de 2026-12-22
+
+Selecionei, entre os [100 forks mais recentes](https://api.github.com/repos/openmm/openmm/forks?sort=newest&per_page=100), os 72 com pushed_at desde 2026-09-11. SHA-256 da lista de full_name ordenada, UTF-8 com LF entre nomes e sem LF final, 5f4e064b2dcd864236cea697727db919bf2aa098d08f38c59a827a93ffef49c7. Consultei o total de artefactos Actions e os anexos das primeiras 30 releases de cada fork. Em 70 não encontrei entregas nesses canais. Para christasantiago6y7gq-max/openmm ambos os endpoints devolveram 404, resultado inconclusivo. A amostra é temporal e não cobre canais privados ou artefactos expirados.
+
+O [fork Genesis](https://github.com/genesistherapeutics/openmm/releases/tag/genesis-v8.5.1-2) publicou o pacote CPU openmm-linux-64-cpu-py312.conda, 12340206 bytes, SHA-256 indicado fdd823e7f24b1f33e5b9ae93b095331c91bc32f44e219a7a8f92ae76d26650cd. O [workflow](https://github.com/genesistherapeutics/openmm/blob/7e3fd4056d2b6bdcc52b53de1ef5313936df0161/.github/workflows/build-conda.yml) cobre Linux. A consulta de atestações pelo digest devolveu 404. Os seis anexos são pacotes conda e a versão é 8.5.1. Não descarreguei os pacotes. A [receita Rise](https://github.com/riseproject-dev/python-wheels/blob/ec508bf6fa14ab3d04c1a1b72ab8ecaba3f3259d/.github/workflows/build-openmm.yml) usa riscv64 e a [execução consultada](https://github.com/riseproject-dev/python-wheels/actions/runs/50842565831) não apresentava artefactos disponíveis. Proponho excluir estas entregas dos perfis 8.6.1 x64. Nenhuma conclusão sobre outros produtos destes fornecedores ou direitos de redistribuição.

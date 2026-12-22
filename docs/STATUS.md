@@ -1,5 +1,9 @@
 # Estado e continuidade
 
+## F01 — Fornecedores por sistema
+
+A [#547](https://github.com/croquete1/BioLab-Workbench/pull/547) entrou em be81869 com [aprovação do proprietário em regime F01 assistido](https://github.com/croquete1/BioLab-Workbench/pull/547#issuecomment-7959736084) e [CI pós-merge](https://github.com/croquete1/BioLab-Workbench/actions/runs/51116111103). A [alternativa de dois fornecedores](F01-BUILDS.md#dois-fornecedores-externos-por-lote) admite uma origem externa por sistema, mantendo duas execuções por revisão. A pesquisa de 72 forks e a análise da receita Rise não identificaram entregas compatíveis. Só foram comparados lotes sintéticos. Faltam quatro compilações atestadas com mapas originais, composição integral e revisão independente. Questão OpenMM pendente. 3/47 e 1/14.
+
 ## F01 — Dependências dos objetos ligados
 
 A [#546](https://github.com/croquete1/BioLab-Workbench/pull/546) entrou em b9e99da com [aprovação do proprietário em regime F01 assistido](https://github.com/croquete1/BioLab-Workbench/pull/546#issuecomment-7958435487) e [CI pós-merge](https://github.com/croquete1/BioLab-Workbench/actions/runs/51107407261). A [proposta v2](F01-BUILDS.md#dependências-por-objeto) liga cada objeto reconhecido à fonte e aos cabeçalhos declarados. As medições v1 ficam históricas. Testes sintéticos, sem quatro entregas reais, composição integral ou revisão independente. Questão OpenMM pendente. 3/47 e 1/14.
