@@ -1,5 +1,55 @@
 # F01.1 — alternativas de distribuição e prova de origem
 
+## Carregador MinimalLib e publicação Debian
+
+Revisão técnica por agente — não independente. [Reserva](https://github.com/croquete1/BioLab-Workbench/issues/7#issuecomment-7965854998) na base e0333632303fe71b252e2fa55776e1542d2a1dc1. Verificação em Windows sem executar candidatos, instalar pacotes ou descarregar rdkit-data.
+
+### Fronteira do carregador 2026.9.3
+
+O comando npm do [verificador](../scripts/f01_wasm_rights.py) confere separadamente os hashes do arquivo, módulo e carregador. Regista os índices de tipo da secção de imports e compara os nomes com as chaves da tabela JS em a. A correspondência de nomes é exata para as 49 funções. A classificação é manual, limitada ao JS fixado. O programa não interpreta JS nem prova compatibilidade das assinaturas em execução.
+
+| Grupo observado | Chaves |
+|---|---|
+| Operações sobre ficheiros e descritores | q Q R P B r z M A |
+| Mapeamento de ficheiros | I J |
+| Registo de tipos e funções | E V l o a T D f k x g y U s W |
+| Operações sobre valores JavaScript | e b u t j i n d v h p c m w |
+| Tempo e fuso horário | K L S C |
+| Crescimento de memória, ambiente, aleatoriedade e interrupção | G, N O, F, H |
+
+A versão publicada procura RDKit_minimal.wasm através de locateFile. O caminho normal chama instantiateAsync com o primeiro argumento indefinido. Não lê Module.wasmBinary. Na via Node, readAsync usa readFileSync. O código inclui ainda caminhos de browser com fetch e XMLHttpRequest. A opção instantiateWasm aceita uma função do anfitrião. As entradas u e t referem globalThis e Module. A presença dessas funções não demonstra que o módulo as invoque em determinado ensaio.
+
+**Adiar** a utilização do carregador tal como publicado. Para uma proposta isolada, fixar o anfitrião e o carregador, controlar os bytes na instanciação, proibir opções e callbacks fornecidos por tarefas e provar ausência de leituras alternativas em erro. Testar ficheiro ausente ou alterado, rede negada, ambiente mínimo, limites, cancelamento e limpeza. Não presumir que fornecer wasmBinary isola a leitura. A execução requer revisão independente e autorização por sistema antes dos testes reais.
+
+### Composição observada na compilação
+
+O [log do produtor](https://github.com/rdkit/rdkit/actions/runs/45882973763/job/140126606056) resolve latest para Emscripten SDK 7.0.1, revisão 9146b21a8350e85c9934cf570f7a6ceb7470623b, com Node 24.19.0. Regista Debian bookworm e o digest de imagem sha256:1d04200c2ece1d4d75a2a6f8e11ebce7d86a2ae28b34bb2c9cbb3ee9f4953e75. Foram observadas 37 bibliotecas estáticas C++ libRDKit, libRDKitInchi.a em C, libfreetype.a e libz.a. A criação de arquivos estáticos não prova que todos os seus membros entraram no resultado final.
+
+| Fonte fixada no seguimento dos downloads registados | Evidência e aviso a preservar |
+|---|---|
+| [InChI 1.07.3](https://github.com/IUPAC-InChI/InChI/blob/0b3e941d29289f3e5024c9ecfd45186285319420/LICENSE) | Compilação observada. MIT na raiz. Conferir separadamente o ZIP de release. |
+| [coordgenlibs 3.0.2](https://github.com/schrodinger/coordgenlibs/blob/c4dd5b0e1f1971c06c7ab85725c185e47211814e/LICENSE) | Compilação observada. BSD-3-Clause. |
+| [RingDecomposerLib 1.1.3_rdkit](https://github.com/rareylab/RingDecomposerLib/blob/7b1629781cfb7fda29716d1af14a6110bb553892/LICENSE) | Compilação observada. Preservar o texto integral e a cláusula de não endosso. |
+| [maeparser 1.3.3](https://github.com/schrodinger/maeparser/blob/da0679ef5a41a33a238f823c43603a319337a866/LICENSE.txt) | Download registado, MIT. Sem prova de incorporação. |
+| [pubchem-align3d](https://github.com/ncbi/pubchem-align3d/blob/daefab3dd0c90ca56da9d3d5e375fe4d651e6be3/LICENSE) | Download registado. Preservar o aviso NCBI. Sem prova de incorporação. |
+
+O registo inclui também o download de Comic Neue e OFL.txt. A [comparação das fontes](F01-DISTRIBUTIONS.md) cobre as wheels. Não transferir a conclusão para o módulo. Faltam mapa de ligação, integridade de todos os materiais e revisão dos avisos aplicáveis antes da redistribuição.
+
+### Alternativa Python com índice assinado
+
+**Aceitar** a identidade de publicação de python3-rdkit 202609.1-4 apenas para comparação Linux amd64. **Adiar** a seleção. A versão difere de 2026.9.3, o formato não é wheel, não há par Windows nesta via e a assinatura do arquivo Debian não atesta a compilação. O âmbito de execução atual permanece inalterado.
+
+Na fotografia [InRelease de unstable](https://deb.debian.org/debian/dists/unstable/InRelease) de 22 de dezembro de 2026 às 14h10 UTC, válida até 29 de dezembro às 14h10 UTC, gpgv terminou com código zero. Conferi VALIDSIG das [chaves primárias Debian](https://ftp-master.debian.org/keys.html) B8B80B5B623EAB6AD8775C45B7C5D7D6350947F8 e 04B54C3CDCA79751B16BC6B5225629DF75B188BD em chaveiro temporário. Conferi tamanho e SHA-256 do índice antes da descompressão e dos dois pacotes antes da leitura em memória.
+
+| Material | SHA-256 |
+|---|---|
+| InRelease | 9bd31c7132dfb11aabae8b40402faa1356b95ecd1d589718b6d74c8e975e2dc6 |
+| [Packages.xz](https://deb.debian.org/debian/dists/unstable/main/binary-amd64/by-hash/SHA256/530411f6c8cda237250218f2b1e2c62ce6d44375284859cf8885ee7bb4470935) | 530411f6c8cda237250218f2b1e2c62ce6d44375284859cf8885ee7bb4470935 |
+| [python3-rdkit](https://deb.debian.org/debian/pool/main/r/rdkit/python3-rdkit_202609.1-4_amd64.deb) | cebaae6e48d5102f2eea3d4dbba09c690f6fcb7513ce162f462c6cc846da9a47 |
+| [python3-pil](https://deb.debian.org/debian/pool/main/p/pillow/python3-pil_13.0.0-1+b1_amd64.deb) | fd2d3f48430586d56f9bc09d051e2943a246fdce10595ed51dedaa2f03b94ac8 |
+
+Há 58 extensões .so identificadas para CPython 3.14 e 58 para 3.15. FreeSans.ttf é uma ligação para o pacote de fontes do sistema. O manifesto exige também rdkit-data, NumPy e python3-pil. A revisão 13.0.0-1+b1 de python3-pil não foi qualificada quanto à correção de ImageMath. Não presumir elegibilidade de dados, compatibilidade do interpretador, direitos das dependências ou correção pelo número da versão. Revalidar índices correntes antes de qualquer nova seleção.
+
 ## RDKit 2026.9.3 — prova conjunta e composição de MinimalLib
 
 Revisão técnica por agente — não independente. [Reserva](https://github.com/croquete1/BioLab-Workbench/issues/7#issuecomment-7965055309), base 7aef1afc9771a6fcef5d67cd57c0345c3b0dc3c4. Análise em Windows, sem instalação, importação ou execução de candidatos. As observações seguintes atualizam a verificação parcial dos envelopes descrita no histórico.

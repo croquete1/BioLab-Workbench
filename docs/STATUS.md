@@ -1,5 +1,9 @@
 # Estado e continuidade
 
+## F01 — Carregador e publicação Python
+
+A [#555](https://github.com/croquete1/BioLab-Workbench/pull/555) entrou em e033363 com [aprovação do proprietário em regime F01 assistido](https://github.com/croquete1/BioLab-Workbench/pull/555#issuecomment-7965295907) e [CI pós-merge](https://github.com/croquete1/BioLab-Workbench/actions/runs/51154927464). A [revisão do carregador](F01-ALTERNATIVES.md) cruza 49 funções, identifica materiais da compilação e verifica a publicação Debian Linux de outra versão Python do RDKit. A alternativa não substitui as wheels nem o par Windows/Linux. Permanecem pendentes o mapa de ligação, os direitos transitivos e a revisão e autorização do âmbito real por sistema. Sondas sintéticas separadas dos ensaios upstream NOT_RUN. F01 aberta, 3/47 e 1/14.
+
 ## F01 — Proveniência de MinimalLib e origem de FreeSans
 
 A [#554](https://github.com/croquete1/BioLab-Workbench/pull/554) entrou em 7aef1af com [aprovação do proprietário em regime F01 assistido](https://github.com/croquete1/BioLab-Workbench/pull/554#issuecomment-7964577946) e [CI pós-merge](https://github.com/croquete1/BioLab-Workbench/actions/runs/51148723971). A [revisão de MinimalLib](F01-ALTERNATIVES.md) confirma os envelopes npm e SLSA, identifica Telex e Roboto nos dados do módulo e localiza uma cópia Ubuntu exata de FreeSans das wheels. Faltam a revisão dos componentes estáticos restantes e do carregador, proveniência das wheels Python e autorização dos ensaios isolados por sistema. Sem distribuição ou execução de candidatos. F01 aberta, 3/47 e 1/14.
