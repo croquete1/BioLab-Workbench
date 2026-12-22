@@ -90,7 +90,7 @@ def name_at(data: bytes, pos: int, limit: int) -> str:
     return name
 
 
-def pe_imports(data: bytes) -> list[str]:
+def pe_layout(data: bytes) -> tuple[int, list[tuple[int, int, int]]]:
     pe, = struct.unpack_from("<I", data, 60)
     magic, machine, count, _, _, _, size, flags = struct.unpack_from("<4sHHIIIHH", data, pe)
     opt = pe + 24
@@ -106,6 +106,11 @@ def pe_imports(data: bytes) -> list[str]:
         if start + length > len(data):
             raise ValueError
         sections.append((base, start, length))
+    return opt, sections
+
+
+def pe_imports(data: bytes) -> list[str]:
+    opt, sections = pe_layout(data)
     addr, length = struct.unpack_from("<II", data, opt + 120)
     if not 20 <= length <= 1048576:
         raise ValueError
@@ -124,7 +129,8 @@ def pe_imports(data: bytes) -> list[str]:
     raise ValueError
 
 
-def elf_imports(data: bytes) -> list[str]:
+def elf_layout(data: bytes, *, check_memory: bool = False
+               ) -> tuple[list[tuple[int, int, int]], tuple[int, int]]:
     if data[:7] != b"\x7fELF\x02\x01\x01" or struct.unpack_from("<HH", data, 16) != (3, 62):
         raise ValueError
     table, = struct.unpack_from("<Q", data, 32)
@@ -138,10 +144,19 @@ def elf_imports(data: bytes) -> list[str]:
         if start + length > len(data) or kind == 3:  # PT_INTERP
             raise ValueError
         if kind == 1:
+            if check_memory:
+                memory, = struct.unpack_from("<Q", data, table + i*width + 40)
+                if memory < length or base + memory > 1 << 64:
+                    raise ValueError
             segments.append((base, start, length))
         if kind == 2:
             dynamic.append((start, length))
     (start, length), = dynamic
+    return segments, (start, length)
+
+
+def elf_imports(data: bytes) -> list[str]:
+    segments, (start, length) = elf_layout(data)
     if not 16 <= length <= 65536 or length % 16:
         raise ValueError
     needed = []

@@ -1,5 +1,6 @@
 """Offline checks for a proposed OpenMM binary + map delivery, never a build runner."""
 
+from collections.abc import Callable
 import hashlib
 import io
 import json
@@ -11,7 +12,7 @@ from typing import BinaryIO
 from scripts import f01_build_plan as build
 from scripts.cli_exit import exit_cli, report_error, write_inventory_json
 from scripts.f01_openmm_boundary import PREFIX, inventory
-from scripts.f01_openmm_composition import MAX_IMAGE, image
+from scripts.f01_openmm_composition import MAX_IMAGE, elf_layout, image, offset, pe_layout
 from scripts.f01_openmm_inputs import checked
 
 COPYRIGHT = {"bytes": 30915,
@@ -52,12 +53,44 @@ def materials(system: str) -> list[dict]:
              "digest": {"sha256": build.fingerprint(proposal(system))}}]
 
 
-def mapped_objects(system: str, role: str, data: bytes) -> None:
+def address_check(system: str, binary: bytes) -> Callable[[list[bytes]], None]:
+    if system == "windows-x64":
+        opt, sections = pe_layout(binary)
+        base, = struct.unpack_from("<Q", binary, opt + 24)
+        size, = struct.unpack_from("<H", binary, opt - 4)
+
+        def check_symbol(fields: list[bytes]) -> None:
+            number, delta = (int(value, 16) for value in fields[0].split(b":"))
+            if not 1 <= number <= len(sections):
+                raise ValueError
+            rva, _, length = sections[number - 1]
+            virtual, = struct.unpack_from("<I", binary, opt + size + 40*(number-1) + 8)
+            address = rva + delta
+            if delta >= min(length, virtual) or base + address != int(fields[2], 16):
+                raise ValueError
+            offset(sections, address, 1)
+
+        return check_symbol
+
+    segments, _ = elf_layout(binary, check_memory=True)
+
+    def check_range(fields: list[bytes]) -> None:
+        address, size = int(fields[0], 16), int(fields[2], 16)
+        if address + size > 1 << 64:
+            raise ValueError
+        offset(segments, address, size)
+
+    return check_range
+
+
+def mapped_objects(system: str, role: str, data: bytes, binary: bytes) -> None:
     """Require input contributions in ELF maps or symbol owners in COFF maps."""
     windows = system == "windows-x64"
     header = (b"Address Publics by Value Rva+Base Lib:Object" if windows
               else b"VMA LMA Size Align Out In Symbol")
-    missing = {name.encode() for name in ANCHORS[role]}
+    required = {name.encode() for name in ANCHORS[role]}
+    missing = required.copy()
+    check = address_check(system, binary)
     started = False
     for line in io.BytesIO(data):
         if len(line) > 65536:
@@ -83,15 +116,18 @@ def mapped_objects(system: str, role: str, data: bytes) -> None:
             owner = path.rsplit(b"/", 1)[-1]
             ext = b".o"
         if owner.endswith(ext):
-            missing.discard(owner.removesuffix(ext).removesuffix(b".cpp"))
+            name = owner.removesuffix(ext).removesuffix(b".cpp")
+            if name in required:
+                check(fields)
+                missing.discard(name)
     if missing:
         raise ValueError
 
 
-def inspect_text(system: str, role: str, link_map: bytes, dependencies: bytes) -> None:
+def inspect_text(system: str, role: str, link_map: bytes, dependencies: bytes, binary: bytes) -> None:
     if b"\0" in link_map or b"\0" in dependencies:
         raise ValueError
-    mapped_objects(system, role, link_map)
+    mapped_objects(system, role, link_map, binary)
     suffix = rb"\.obj" if system == "windows-x64" else rb"\.o"
     for name in ANCHORS[role]:
         token = rb"(?<![\w.-])" + name.encode() + rb"(?:\.cpp)?" + suffix + rb"(?![\w.-])"
@@ -129,10 +165,12 @@ def delivery(stream: BinaryIO, system: str, key: str) -> tuple[dict, dict]:
     reports = {}
     seen = set()
     for role in TARGETS:
-        report = image(frame(MAX_IMAGE), system, role)
+        binary = frame(MAX_IMAGE)
+        report = image(binary, system, role)
         link_map = frame(MAX_MAP)
         deps = frame(MAX_MAP)
-        inspect_text(system, role, link_map, deps)
+        inspect_text(system, role, link_map, deps, binary)
+        del binary
         report["map_sha256"] = hashlib.sha256(link_map).hexdigest()
         report["deps_sha256"] = hashlib.sha256(deps).hexdigest()
         for field in ("sha256", "map_sha256", "deps_sha256"):
