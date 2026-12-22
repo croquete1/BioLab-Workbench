@@ -1,5 +1,11 @@
 # Estado e continuidade
 
+## F01 — Créditos e fim da pesquisa sobre JAMA
+
+Com a [#550](https://github.com/croquete1/BioLab-Workbench/pull/550) integrada em 2568485 e [CI pós-merge aprovado](https://github.com/croquete1/BioLab-Workbench/actions/runs/51128689432), encerra-se a pesquisa sobre redistribuição de JAMA para o pacote atual. Os [créditos](../README.md#créditos-de-projetos-avaliados) identificam os autores dos projetos avaliados. A [resposta do mantenedor](https://github.com/openmm/openmm/discussions/5685#discussioncomment-20632358) descreve uma intenção presumida. A avaliação privada fica adiada, com 0/4 compilações executadas.
+
+F01 aberta (3/47 critérios e 1/14 fases concluídos). Retomar pela proveniência e pelos avisos de RDKit e Mol* na F01.1. Faltam os ensaios isolados autorizados em Windows e Linux da F01.2 e a aceitação final do ADR da F01.3.
+
 ## F01 — Distribuição sem OpenMM ou JAMA
 
 A [#549](https://github.com/croquete1/BioLab-Workbench/pull/549) entrou em d0e5952 com [aprovação do proprietário em regime F01 assistido](https://github.com/croquete1/BioLab-Workbench/pull/549#issuecomment-7960999709) e [CI pós-merge](https://github.com/croquete1/BioLab-Workbench/actions/runs/51124485941). A [#5687](https://github.com/openmm/openmm/issues/5687#issuecomment-7961098206) foi encerrada sem esclarecimento definitivo. O proprietário escolheu [excluir OpenMM/JAMA da distribuição e manter a avaliação privada](F01-REVIEW.md#separar-a-distribuição-biolab-da-avaliação-privada-de-openmm). O pacote de fonte passa a recusar conteúdo identificado. As quatro compilações privadas permanecem NOT_RUN. Faltam direitos aplicáveis ao uso e transferência, isolamento, produtor revisto, autorização por SO, atestações, mapas e composição integral. F01 aberta, 3/47 e 1/14.
