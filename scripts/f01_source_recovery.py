@@ -1,5 +1,6 @@
 """Review a separate MSYS revision-2 scenario. Never change the recorded builds."""
 
+from dataclasses import dataclass
 import hashlib
 import io
 import sys
@@ -10,9 +11,9 @@ from scripts.cli_exit import exit_cli, report_error, write_inventory_json
 from scripts.f01_openmm_inputs import DOCS, INPUTS_SHA256, checked
 from scripts.f01_platform import pinned_document
 from scripts.f01_source_coverage import COVERAGE_SHA256, inspect_archive
-from scripts.f01_source_trust import TRUST_SHA256, metadata, resolve, values
+from scripts.f01_source_trust import TRUST_SHA256, check_conflicts, metadata, resolve, values
 
-RECOVERY_SHA256 = "fbeb9c48f586ca278276dfe74c0681f78f49fd3647f87eafccb18e6c2aae48c4"
+RECOVERY_SHA256 = "058659ec1ebac5adb9312ff4624316604170ccfb82099885f5a59e7c72e6e940"
 ALTERNATIVES = {
     "curl-8.24.0-1-x86_64": "curl-8.24.0-2-x86_64",
     "libcurl-8.24.0-1-x86_64": "libcurl-8.24.0-2-x86_64",
@@ -62,7 +63,80 @@ def scenario(installed: list[str], missing: list[str]) -> list[str]:
     return proposed
 
 
-def review(stream: BinaryIO) -> dict:
+@dataclass(frozen=True)
+class Payload:
+    files: set[str]
+    directories: set[str]
+    notices: dict[str, str]
+    install_script: bool
+
+
+def read_payload(stream: BinaryIO, metadata_digest: str, mode: str = "r|zst") -> Payload:
+    files = set()
+    regular = set()
+    targets = set()
+    directories = set()
+    notices = {}
+    controls = set()
+    with tarfile.open(fileobj=stream, mode=mode) as archive:
+        for member in archive:
+            path = member.name
+            if any(part in ("", ".", "..") or part.endswith((" ", ".")) for part in path.split("/")):
+                raise ValueError
+            if ":" in path or chr(92) in path:
+                raise ValueError
+            if member.isdir():
+                directories.add(path.casefold())
+                continue
+            if path in {".BUILDINFO", ".INSTALL", ".MTREE", ".PKGINFO"}:
+                if path in controls or not member.isfile():
+                    raise ValueError
+                controls.add(path)
+                if path == ".PKGINFO":
+                    if member.size > 1024**2:
+                        raise ValueError
+                    with archive.extractfile(member) as content:
+                        if hashlib.sha256(content.read()).hexdigest() != metadata_digest:
+                            raise ValueError
+                continue
+            if member.isfile():
+                regular.add(path)
+                leaf = path.rsplit("/", 1)[-1].casefold().split(".")[0]
+                if "/share/licenses/" in path or leaf in {"license", "copying", "copyright", "notice"}:
+                    with archive.extractfile(member) as content:
+                        notices[path] = hashlib.file_digest(content, "sha256").hexdigest()
+            elif member.islnk():
+                targets.add(member.linkname)
+            else:
+                raise ValueError
+            if path.casefold() in files:
+                raise ValueError
+            files.add(path.casefold())
+    if ".PKGINFO" not in controls or not targets <= regular:
+        raise ValueError
+    return Payload(files, directories, notices, ".INSTALL" in controls)
+
+
+def check_layout(proposed: list[str], paths: dict[str, Payload]) -> int:
+    occupied = set()
+    directories = set()
+    for key in proposed:
+        if not occupied.isdisjoint(paths[key].files):
+            raise ValueError
+        occupied.update(paths[key].files)
+        directories.update(paths[key].directories)
+    if not occupied.isdisjoint(directories):
+        raise ValueError
+    for path in occupied | directories:
+        parent = path.rpartition("/")[0]
+        while parent:
+            if parent in occupied:
+                raise ValueError
+            parent = parent.rpartition("/")[0]
+    return len(occupied)
+
+
+def review(stream: BinaryIO, *, archives: bool = False) -> dict:
     pins = pinned("f01-source-recovery.json", RECOVERY_SHA256)
     trust = pinned("f01-source-trust.json", TRUST_SHA256)
     builders = pinned("f01-openmm-inputs.json", INPUTS_SHA256)["binaries"]
@@ -78,7 +152,17 @@ def review(stream: BinaryIO) -> dict:
         if item["id"] != key:
             raise ValueError
         packages[key] = item
+    paths = {}
+    if archives:
+        for key in sorted(packages):
+            row = trust["archives"][key]
+            paths[key] = read_payload(io.BytesIO(checked(stream, row)), row["metadata_sha256"])
+        actual = {key: {"notices": payload.notices, "install_script": payload.install_script}
+                  for key, payload in paths.items()}
+        if actual != pins["payloads"]:
+            raise ValueError
     results = {}
+    environments = {}
     for owner, row in sorted(trust["owners"].items()):
         previous = row["resolution"]
         missing = previous["unavailable_archives"]
@@ -96,17 +180,26 @@ def review(stream: BinaryIO) -> dict:
         if expanded["unavailable_archives"] or expanded["unresolved"]:
             raise ValueError
         results[owner] = expanded["reachable_names_with_versions"]
+        complete = resolve([packages[k]["name"] for k in proposed], proposed, packages)
+        if complete["unresolved"] or complete["reachable_names_with_versions"] != len(proposed):
+            raise ValueError
+        environments[owner] = {
+            "packages": len(proposed), "conflicts_checked": check_conflicts(proposed, packages),
+            "paths_checked": check_layout(proposed, paths) if archives else None,
+        }
     if stream.read(1) or len(results) != 5:
         raise ValueError
-    return {"alternative_reachable": results, "historical_missing": sorted(ALTERNATIVES),
+    return {"notice_files": sum(len(p.notices) for p in paths.values()) if archives else None,
+            "install_scripts": sum(p.install_script for p in paths.values()) if archives else None,
+            "environments": environments, "alternative_reachable": results, "historical_missing": sorted(ALTERNATIVES),
             "signatures_reverified": False, "build_verified": False,
             "execution_authorized": False, "redistribution_authorized": False}
 
 
 if __name__ == "__main__":
     try:
-        if len(sys.argv) != 1:
+        if sys.argv[1:] not in ([], ["--archives"]):
             raise ValueError
-        exit_cli(write_inventory_json(review(sys.stdin.buffer)))
+        exit_cli(write_inventory_json(review(sys.stdin.buffer, archives=len(sys.argv) == 2)))
     except (OSError, ValueError, tarfile.TarError):
         exit_cli(report_error("Materiais de recuperação divergentes.", 1))

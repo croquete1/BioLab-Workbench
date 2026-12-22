@@ -438,3 +438,25 @@ Os três pacotes declaram MIT. O aviso real de curl exige preservar os avisos de
 Usar `python -m scripts.f01_source_recovery` com Python 3.14 e suporte tar Zstandard. Em stdin binário concatenar os dois tar.xz de zlib, depois source_files por chave, os .PKGINFO por chave de metadata_bytes e os .BUILDINFO dos cinco produtores afetados por ordem lexicográfica. O sufixo .old identifica o PKGBUILD da revisão 1 e .newbuild identifica .BUILDINFO do binário da revisão 2. Os restantes nomes correspondem aos arquivos de fontes, assinaturas e patches. Comparação real de 12 880 724 bytes. Um bit alterado na segunda cópia e um sufixo adicional foram recusados separadamente. A CLI confere os pins sem repetir GnuPG ou recolher dados.
 
 Recomendação — aceitar a revisão 2 apenas para avaliação documental de uma base nova. Adiar a adoção em planos executáveis e a redistribuição. A resolução dos nomes e versões não demonstra que o ambiente produz os mesmos resultados. Exigir revisão da base, novas medições isoladas e revisão dos avisos do produto antes de decidir.
+
+### Verificação de todos os pacotes da alternativa
+
+[Extensão da reserva #7](https://github.com/croquete1/BioLab-Workbench/issues/7#issuecomment-7936100390) na base 5a461bcb1681a548880e15d130c045bf36f2df4b. A [pesquisa adicional no arquivo MSYS2](https://github.com/msys2/msys2-archive) encontrou índices históricos, sem os três binários da revisão 1. Mantém-se a distinção entre reprodução histórica e cenário proposto.
+
+O percurso a partir das dependências diretas deixava de fora pacotes presentes nos ambientes. Repeti a resolução usando todos os pacotes como raízes. A primeira tentativa falhou nos cinco ambientes por rejeitar mintty 1~3.8.3-1 perante o requisito 1~2.2.1. O comparador aceita agora a parte numérica para o mesmo prefixo de época, rejeita épocas diferentes e verifica as declarações conflict contra os outros pacotes e fornecedores. Não implementa todas as regras de ordenação do pacman.
+
+| Ambiente | Pacotes | Declarações de conflito verificadas | Caminhos de ficheiros |
+|---|---:|---:|---:|
+| CRT | 146 | 49 | 24 522 |
+| headers | 128 | 41 | 17 889 |
+| libwinpthread | 146 | 49 | 24 522 |
+| winpthreads | 146 | 49 | 24 522 |
+| zlib | 140 | 19 | 36 243 |
+
+Nos cinco ambientes alternativos, zero dependências declaradas por resolver, conflitos ativos ou colisões observadas por casefold. Não somar como ficheiros únicos entre ambientes. Nos 187 arquivos distintos, 42 149 ficheiros regulares e 941 ligações físicas de conteúdo, com destino regular no próprio pacote. Excluí os controlos de empacotamento da contagem. Não houve montagem. A comparação não simula todas as regras de nomes Windows nem os efeitos de instalação.
+
+O [inventário de avisos](f01-source-recovery.json) associa 119 caminhos regulares a 72 conteúdos distintos em 81 pacotes. A pesquisa considera share/licenses e nomes LICENSE, COPYING, COPYRIGHT ou NOTICE. Os outros 106 pacotes exigem triagem separada para localizar avisos partilhados ou incorporados antes de qualquer proposta de distribuição. Sete .INSTALL identificados em ca-certificates MSYS e CLANG64, dash, gnupg, libxml2 CLANG64, msys2-keyring e perl-convert-binhex. Não executar estes scripts nem presumir os seus efeitos.
+
+Repetir com `python -m scripts.f01_source_recovery --archives`. Manter a entrada anterior e inserir os 187 arquivos .pkg.tar.zst, por chave ordenada de metadata_bytes, entre os .PKGINFO e os cinco .BUILDINFO. O modo exige os hashes dos arquivos e dos metadados internos. Recusa ligações simbólicas, destinos físicos ausentes, caminhos ambíguos, ficheiros sobrepostos e colisões com diretórios. Sem a opção, os campos de caminhos, avisos e scripts ficam nulos.
+
+Windows, Python 3.14.4. Aceites 12 880 724 bytes no modo anterior e 360 421 394 bytes no modo completo. A ausência do primeiro pacote e a alteração de um bit no mesmo deram código 1 sem saída parcial. Estes resultados não aprovam a mudança de base, a execução ou a redistribuição.

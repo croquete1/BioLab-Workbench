@@ -55,3 +55,21 @@ class SourceTrustTests(unittest.TestCase):
             audit.verify_signers(io.BytesIO(), {}, {
                 "example": {"sources": {"a.sig": {"checksum_declared": False}}},
             })
+
+    def test_same_epoch_requires_numeric_version(self):
+        package = {"name": "mintty", "version": "1~3.8.3-1"}
+        audit.check_requirement("mintty>=1~2.2.1", package)
+        for bad in ("mintty>=2~2.2.1", "mintty>=1~4", "mintty>=1~x"):
+            with self.assertRaises(ValueError):
+                audit.check_requirement(bad, package)
+
+    def test_conflicts_distinguish_release_and_ignore_self(self):
+        packages = {
+            "a": {"name": "a", "provides": ["self"], "conflicts": ["self", "b<2.1-3"]},
+            "b": {"name": "b", "provides": [], "conflicts": [], "version": "2.1-3"},
+        }
+        self.assertEqual(audit.check_conflicts(["a", "b"], packages), 2)
+        for bad in ("b<=2.1-3", "b", "b<2.1-4", "b>2"):
+            packages["a"]["conflicts"] = [bad]
+            with self.assertRaises(ValueError):
+                audit.check_conflicts(["a", "b"], packages)

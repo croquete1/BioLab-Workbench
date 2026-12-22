@@ -27,7 +27,25 @@ def metadata(raw: bytes) -> dict:
     arch, = values(raw, "arch")
     return {"id": f"{name}-{version}-{arch}", "name": name, "version": version,
             "provides": values(raw, "provides"), "depends": values(raw, "depend"),
-            "licenses": values(raw, "license")}
+            "licenses": values(raw, "license"), "conflicts": values(raw, "conflict")}
+
+
+def numeric_order(version: str, expected: str) -> int:
+    # Only compare the numeric forms observed here, never infer an order across epochs.
+    upstream, release = version.rsplit("-", 1)
+    target, _, revision = expected.partition("-")
+    if upstream.rpartition("~")[0] != target.rpartition("~")[0]:
+        raise ValueError
+    parts = []
+    for value in (upstream, target):
+        if not re.fullmatch(r"(?:[0-9]+~)?[0-9]+(?:[.][0-9]+)*", value):
+            raise ValueError
+        parts.append(tuple(map(int, value.rpartition("~")[2].split("."))))
+    if parts[0] == parts[1] and revision:
+        if not release.isdecimal() or not revision.isdecimal():
+            raise ValueError
+        return int(release) - int(revision)
+    return (parts[0] > parts[1]) - (parts[0] < parts[1])
 
 
 def check_requirement(requirement: str, package: dict) -> None:
@@ -43,10 +61,32 @@ def check_requirement(requirement: str, package: dict) -> None:
         if expected != (version if "-" in expected else upstream):
             raise ValueError
         return
-    if not all(re.fullmatch(r"[0-9]+(?:[.][0-9]+)*", part) for part in (upstream, expected)):
+    if numeric_order(version, expected) < 0:
         raise ValueError
-    if tuple(map(int, upstream.split("."))) < tuple(map(int, expected.split("."))):
-        raise ValueError
+
+
+def check_conflicts(installed: list[str], packages: dict) -> int:
+    providers = {}
+    for key in installed:
+        row = packages[key]
+        for alias in [row["name"], *row["provides"]]:
+            providers.setdefault(alias.split("=")[0], set()).add(key)
+    count = 0
+    for key in installed:
+        for declaration in packages[key]["conflicts"]:
+            match = re.fullmatch(r"([^<>=]+)(?:(<=?)([^<>=]+))?", declaration)
+            if not match:
+                raise ValueError
+            name, operator, limit = match.groups()
+            count += 1
+            for other in providers.get(name, set()) - {key}:
+                candidate = packages[other]
+                if not operator or candidate["name"] != name:
+                    raise ValueError
+                order = numeric_order(candidate["version"], limit)
+                if order < 0 or (order == 0 and operator == "<="):
+                    raise ValueError
+    return count
 
 
 def resolve(roots: list[str], installed: list[str], packages: dict) -> dict:

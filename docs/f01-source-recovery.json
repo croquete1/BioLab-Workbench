@@ -188,6 +188,956 @@
     "zlib-1.4-1-x86_64": 485,
     "zstd-1.6.0-1-x86_64": 498
   },
+  "payloads": {
+    "base-2022.06-1-any": {
+      "install_script": false,
+      "notices": {}
+    },
+    "base-devel-2026.11-1-any": {
+      "install_script": false,
+      "notices": {}
+    },
+    "bash-5.3.20-3-x86_64": {
+      "install_script": false,
+      "notices": {}
+    },
+    "bash-completion-2.18.0-1-any": {
+      "install_script": false,
+      "notices": {}
+    },
+    "bash-completion-2.19.0-1-any": {
+      "install_script": false,
+      "notices": {}
+    },
+    "binutils-2.47-1-x86_64": {
+      "install_script": false,
+      "notices": {}
+    },
+    "brotli-1.2.1-1-x86_64": {
+      "install_script": false,
+      "notices": {
+        "usr/share/licenses/brotli/LICENSE": "3d180008e36922a4e8daec11c34c7af264fed5962d07924aea928c38e8663c94"
+      }
+    },
+    "bsdtar-3.8.11-3-x86_64": {
+      "install_script": false,
+      "notices": {}
+    },
+    "bzip2-1.0.8-5-x86_64": {
+      "install_script": false,
+      "notices": {}
+    },
+    "ca-certificates-20261123-2-any": {
+      "install_script": true,
+      "notices": {}
+    },
+    "coreutils-9.0-1-x86_64": {
+      "install_script": false,
+      "notices": {}
+    },
+    "curl-8.23.0-2-x86_64": {
+      "install_script": false,
+      "notices": {
+        "usr/share/licenses/curl/COPYING": "82f2f4427d6545ee5aaac4f0b80428da6cc8ba41c2cf5da3a03680ec327b9681"
+      }
+    },
+    "curl-8.24.0-2-x86_64": {
+      "install_script": false,
+      "notices": {
+        "usr/share/licenses/curl/COPYING": "82f2f4427d6545ee5aaac4f0b80428da6cc8ba41c2cf5da3a03680ec327b9681"
+      }
+    },
+    "dash-0.5.13.6-1-x86_64": {
+      "install_script": true,
+      "notices": {
+        "usr/share/licenses/dash/COPYING": "254a7894923ff62e69184a991dcbccae97edee58a1105e8efbe78caf10595d72"
+      }
+    },
+    "diffutils-3.12-1-x86_64": {
+      "install_script": false,
+      "notices": {}
+    },
+    "file-5.48-3-x86_64": {
+      "install_script": false,
+      "notices": {
+        "usr/share/licenses/file/COPYING": "0bfa856a9930bddadbef95d1be1cf4e163c0be618e76ea3275caaf255283e274"
+      }
+    },
+    "filesystem-2026.10.29-1-x86_64": {
+      "install_script": false,
+      "notices": {}
+    },
+    "findutils-4.11.0-2-x86_64": {
+      "install_script": false,
+      "notices": {}
+    },
+    "gawk-5.4.2-1-x86_64": {
+      "install_script": false,
+      "notices": {}
+    },
+    "gcc-libs-16.2.0-1-x86_64": {
+      "install_script": false,
+      "notices": {
+        "usr/share/licenses/gcc-libs/COPYING.LIB": "32434afcc8666ba060e111d715bfdb6c2d5dd8a35fa4d3ab8ad67d8f850d2f2b",
+        "usr/share/licenses/gcc-libs/COPYING3": "8ceb4b9ee5adedde47b31e975c1d90c73ad27b6b165a1dcd80c7c545eb65b903",
+        "usr/share/licenses/gcc-libs/RUNTIME.LIBRARY.EXCEPTION": "9d6b43ce4d8de0c878bf16b54d8e7a10d9bd42b75178153e3af6a815bdc90f74"
+      }
+    },
+    "getent-2.18.90-6-x86_64": {
+      "install_script": false,
+      "notices": {}
+    },
+    "gettext-0.22.5-1-x86_64": {
+      "install_script": false,
+      "notices": {}
+    },
+    "git-2.56.1-1-x86_64": {
+      "install_script": false,
+      "notices": {
+        "usr/share/git/subtree/COPYING": "ab15fd526bd8dd18a9e77ebc139656bf4d33e97fc7238cd11bf60e2b9b8666c6"
+      }
+    },
+    "gmp-6.3.0-2-x86_64": {
+      "install_script": false,
+      "notices": {}
+    },
+    "gnupg-2.4.9-3-x86_64": {
+      "install_script": true,
+      "notices": {}
+    },
+    "grep-1~3.12-1-x86_64": {
+      "install_script": false,
+      "notices": {}
+    },
+    "gzip-1.15-1-x86_64": {
+      "install_script": false,
+      "notices": {}
+    },
+    "heimdal-7.8.0-10-x86_64": {
+      "install_script": false,
+      "notices": {
+        "usr/share/licenses/heimdal/LICENSE": "0c4b07bf5b98f7a1d01f8e60722d6c6747ef052c2aa6d2043daf690d4e1b0a7f"
+      }
+    },
+    "heimdal-libs-7.8.0-10-x86_64": {
+      "install_script": false,
+      "notices": {}
+    },
+    "inetutils-2.8-1-x86_64": {
+      "install_script": false,
+      "notices": {}
+    },
+    "info-7.2-4-x86_64": {
+      "install_script": false,
+      "notices": {}
+    },
+    "less-710-1-x86_64": {
+      "install_script": false,
+      "notices": {}
+    },
+    "libargp-20260115-1-x86_64": {
+      "install_script": false,
+      "notices": {
+        "usr/share/licenses/libargp/COPYING.LESSERv3": "e3a994d82e644b03a792a930f574002658412f62407f5fee083f2555c5f23118"
+      }
+    },
+    "libasprintf-0.22.5-1-x86_64": {
+      "install_script": false,
+      "notices": {}
+    },
+    "libassuan-3.0.2-1-x86_64": {
+      "install_script": false,
+      "notices": {
+        "usr/share/licenses/libassuan/COPYING": "fc82ca8b6fdb18d4e3e85cfd8ab58d1bcd3f1b29abe782895abd91d64763f8e7"
+      }
+    },
+    "libbz2-1.0.8-5-x86_64": {
+      "install_script": false,
+      "notices": {}
+    },
+    "libcbor-0.15.1-1-x86_64": {
+      "install_script": false,
+      "notices": {}
+    },
+    "libcurl-8.23.0-2-x86_64": {
+      "install_script": false,
+      "notices": {}
+    },
+    "libcurl-8.24.0-2-x86_64": {
+      "install_script": false,
+      "notices": {}
+    },
+    "libdb-6.2.32-6-x86_64": {
+      "install_script": false,
+      "notices": {}
+    },
+    "libedit-20240808_3.1-1-x86_64": {
+      "install_script": false,
+      "notices": {
+        "usr/share/licenses/libedit/LICENSE": "9da6c9c74987a36c84302982799d17d2f748ba1c1c0c471425716173c1d07649"
+      }
+    },
+    "libexpat-2.11.0-1-x86_64": {
+      "install_script": false,
+      "notices": {}
+    },
+    "libffi-3.8.3-1-x86_64": {
+      "install_script": false,
+      "notices": {
+        "usr/share/licenses/libffi/LICENSE": "17b64dc60f3b6897a60f971e288b973f655c2edcdf08b25f3c3dd5549857881c"
+      }
+    },
+    "libfido2-1.17.0-3-x86_64": {
+      "install_script": false,
+      "notices": {}
+    },
+    "libgcrypt-1.12.4-1-x86_64": {
+      "install_script": false,
+      "notices": {}
+    },
+    "libgcrypt-1.12.5-1-x86_64": {
+      "install_script": false,
+      "notices": {}
+    },
+    "libgettextpo-0.22.5-1-x86_64": {
+      "install_script": false,
+      "notices": {}
+    },
+    "libgnutls-3.8.14-1-x86_64": {
+      "install_script": false,
+      "notices": {}
+    },
+    "libgpg-error-1.61-1-x86_64": {
+      "install_script": false,
+      "notices": {}
+    },
+    "libhogweed-4.0-1-x86_64": {
+      "install_script": false,
+      "notices": {}
+    },
+    "libiconv-1.19.1-1-x86_64": {
+      "install_script": false,
+      "notices": {}
+    },
+    "libidn2-2.3.8-1-x86_64": {
+      "install_script": false,
+      "notices": {}
+    },
+    "libintl-0.22.5-1-x86_64": {
+      "install_script": false,
+      "notices": {}
+    },
+    "libksba-1.9.1-1-x86_64": {
+      "install_script": false,
+      "notices": {
+        "usr/share/licenses/libksba/COPYING": "6197b98c6bf69838c624809c509d84333de1bc847155168c0e84527446a27076"
+      }
+    },
+    "liblz4-1.11.1-1-x86_64": {
+      "install_script": false,
+      "notices": {}
+    },
+    "liblzma-5.8.5-1-x86_64": {
+      "install_script": false,
+      "notices": {}
+    },
+    "libnettle-4.0-1-x86_64": {
+      "install_script": false,
+      "notices": {}
+    },
+    "libnghttp2-1.71.0-2-x86_64": {
+      "install_script": false,
+      "notices": {
+        "usr/share/licenses/libnghttp2/COPYING": "6b94f3abc1aabd0c72a7c7d92a77f79dda7c8a0cb3df839a97890b4116a2de2a"
+      }
+    },
+    "libnghttp3-1.19.0-1-x86_64": {
+      "install_script": false,
+      "notices": {
+        "usr/share/licenses/libnghttp3/COPYING": "58cc3fc8c6d6cb2485ab35eb5918e849b5bf1e56522974e106d7a39a88d61dcd"
+      }
+    },
+    "libngtcp2-1.26.0-2-x86_64": {
+      "install_script": false,
+      "notices": {
+        "usr/share/licenses/libngtcp2/COPYING": "542dd526d2ea23565f0571cc68df6f05ed11248a90ff0f32de19d8ba589db513"
+      }
+    },
+    "libnpth-1.8-1-x86_64": {
+      "install_script": false,
+      "notices": {}
+    },
+    "libopenssl-4.1.1-2-x86_64": {
+      "install_script": false,
+      "notices": {
+        "usr/share/licenses/libopenssl/LICENSE.txt": "7d5450cb2d142651b8afa315b5f238efc805dad827d91ba367d8516bc9d49e7a"
+      }
+    },
+    "libp11-kit-0.26.6-1-x86_64": {
+      "install_script": false,
+      "notices": {}
+    },
+    "libpcre-8.45-5-x86_64": {
+      "install_script": false,
+      "notices": {}
+    },
+    "libpcre2_8-10.49-1-x86_64": {
+      "install_script": false,
+      "notices": {}
+    },
+    "libpsl-0.23.3-2-x86_64": {
+      "install_script": false,
+      "notices": {
+        "usr/share/licenses/libpsl/COPYING": "e7c9f0d8498d28a360a7e8293ea70fd7bd952955b636938322c13d60a03b5a45"
+      }
+    },
+    "libreadline-8.3.006-2-x86_64": {
+      "install_script": false,
+      "notices": {}
+    },
+    "libsqlite-3.54.1-1-x86_64": {
+      "install_script": false,
+      "notices": {
+        "usr/share/licenses/libsqlite/LICENSE": "0b76663a90e034f3d7f2af5bfada4cedec5ebc275361899eccc5c18e6f01ff1f"
+      }
+    },
+    "libsqlite-3.55.0-1-x86_64": {
+      "install_script": false,
+      "notices": {
+        "usr/share/licenses/libsqlite/LICENSE": "0b76663a90e034f3d7f2af5bfada4cedec5ebc275361899eccc5c18e6f01ff1f"
+      }
+    },
+    "libssh2-1.11.1-2-x86_64": {
+      "install_script": false,
+      "notices": {
+        "usr/share/licenses/libssh2/LICENSE": "f7f9633cf9ff2f1333f3d7ce46973a8716a4d2a2815ad56f30d437d5fea7bafe"
+      }
+    },
+    "libtasn1-4.21.0-1-x86_64": {
+      "install_script": false,
+      "notices": {}
+    },
+    "libunistring-1.5-1-x86_64": {
+      "install_script": false,
+      "notices": {}
+    },
+    "libutil-linux-2.42.4-1-x86_64": {
+      "install_script": false,
+      "notices": {}
+    },
+    "libxcrypt-4.5.2-1-x86_64": {
+      "install_script": false,
+      "notices": {}
+    },
+    "libzstd-1.6.0-1-x86_64": {
+      "install_script": false,
+      "notices": {}
+    },
+    "make-4.4.1-3-x86_64": {
+      "install_script": false,
+      "notices": {}
+    },
+    "mingw-w64-clang-x86_64-brotli-1.2.1-1-any": {
+      "install_script": false,
+      "notices": {
+        "clang64/share/licenses/brotli/LICENSE": "3d180008e36922a4e8daec11c34c7af264fed5962d07924aea928c38e8663c94"
+      }
+    },
+    "mingw-w64-clang-x86_64-bzip2-1.0.8-4-any": {
+      "install_script": false,
+      "notices": {
+        "clang64/share/licenses/bzip2/LICENSE": "c6dbbf828498be844a89eaa3b84adbab3199e342eb5cb2ed2f0d4ba7ec0f38a3"
+      }
+    },
+    "mingw-w64-clang-x86_64-ca-certificates-20261123-2-any": {
+      "install_script": true,
+      "notices": {}
+    },
+    "mingw-w64-clang-x86_64-clang-23.1.7-1-any": {
+      "install_script": false,
+      "notices": {
+        "clang64/share/licenses/clang/LICENSE": "ebcd9bbf783a73d05c53ba4d586b8d5813dcdf3bbec50265860ccc885e606f47"
+      }
+    },
+    "mingw-w64-clang-x86_64-clang-libs-23.1.7-1-any": {
+      "install_script": false,
+      "notices": {
+        "clang64/share/licenses/clang-libs/LICENSE": "ebcd9bbf783a73d05c53ba4d586b8d5813dcdf3bbec50265860ccc885e606f47"
+      }
+    },
+    "mingw-w64-clang-x86_64-cmake-4.5.1-2-any": {
+      "install_script": false,
+      "notices": {
+        "clang64/share/doc/cmake/LICENSE.rst": "4382e7c1879ac90e3f101a395d23846fa4dbcaa1eed7265b43681e348754825d",
+        "clang64/share/doc/cmake/cmrapidhash/LICENSE": "66bd64605a9dd4830c15ecdbef51ad0af49e467958e543fcd712c330646e7bfd",
+        "clang64/share/doc/cmake/cmsys/Copyright.txt": "7aa92ae0b86f73f81947d177639556fe7f8ea42a74762ecdf563e3daf7106a40"
+      }
+    },
+    "mingw-w64-clang-x86_64-compiler-rt-23.1.7-1-any": {
+      "install_script": false,
+      "notices": {
+        "clang64/share/licenses/compiler-rt/LICENSE": "1a8f1058753f1ba890de984e48f0242a3a5c29a6a8f2ed9fd813f36985387e8d"
+      }
+    },
+    "mingw-w64-clang-x86_64-cppdap-1.65.r11.g6464cd7-1-any": {
+      "install_script": false,
+      "notices": {
+        "clang64/share/licenses/cppdap/LICENSE": "58d1e17ffe5109a7ae296caafcadfdbe6a7d176f0bc4ab01e12a689b0499d8bd"
+      }
+    },
+    "mingw-w64-clang-x86_64-crt-14.0.0.r777.g38da246f8-1-any": {
+      "install_script": false,
+      "notices": {
+        "clang64/share/licenses/crt/COPYING": "99a69660981156c21336fdb5661f89341b013c94e4bf9e1c7467b4745718397f",
+        "clang64/share/licenses/crt/COPYING.MinGW-w64-runtime.txt": "1db8da07b436c68833c0673ffee3d9fcb2526047f3820b81661865dfedc79a1f",
+        "clang64/share/licenses/crt/COPYING.MinGW-w64.txt": "f38e6194bd3bfa1b654f118e5acefe0aead437bbe669eee43957ccc65a7127f1"
+      }
+    },
+    "mingw-w64-clang-x86_64-crt-14.0.0.r777.g38da246f8-2-any": {
+      "install_script": false,
+      "notices": {
+        "clang64/share/licenses/crt/COPYING": "99a69660981156c21336fdb5661f89341b013c94e4bf9e1c7467b4745718397f",
+        "clang64/share/licenses/crt/COPYING.MinGW-w64-runtime.txt": "1db8da07b436c68833c0673ffee3d9fcb2526047f3820b81661865dfedc79a1f",
+        "clang64/share/licenses/crt/COPYING.MinGW-w64.txt": "f38e6194bd3bfa1b654f118e5acefe0aead437bbe669eee43957ccc65a7127f1"
+      }
+    },
+    "mingw-w64-clang-x86_64-curl-8.24.0-1-any": {
+      "install_script": false,
+      "notices": {
+        "clang64/share/licenses/curl/COPYING": "82f2f4427d6545ee5aaac4f0b80428da6cc8ba41c2cf5da3a03680ec327b9681"
+      }
+    },
+    "mingw-w64-clang-x86_64-expat-2.11.0-1-any": {
+      "install_script": false,
+      "notices": {
+        "clang64/share/licenses/expat/COPYING": "31b15de82aa19a845156169a17a5488bf597e561b2c318d159ed583139b25e87"
+      }
+    },
+    "mingw-w64-clang-x86_64-gettext-runtime-1.0-1-any": {
+      "install_script": false,
+      "notices": {
+        "clang64/share/licenses/gettext-runtime/COPYING": "7ef2cdfe58e0c0460657b6598b49af29d4e03c1e41cbaf0e1da1eb8ad74b95d0",
+        "clang64/share/licenses/gettext-runtime/intl/COPYING.LIB": "20e50fe7aae3e56378ebf0417d9de904f55a0e61e4df315333e632a4d3555d95",
+        "clang64/share/licenses/gettext-runtime/libasprintf/COPYING": "03133addae5b99a6148c538300e6d97074453089be1423b741bd081f18e2b298",
+        "clang64/share/licenses/gettext-runtime/libasprintf/COPYING.LIB": "20e50fe7aae3e56378ebf0417d9de904f55a0e61e4df315333e632a4d3555d95"
+      }
+    },
+    "mingw-w64-clang-x86_64-gmp-6.3.0-3-any": {
+      "install_script": false,
+      "notices": {}
+    },
+    "mingw-w64-clang-x86_64-gnutls-3.8.14-1-any": {
+      "install_script": false,
+      "notices": {}
+    },
+    "mingw-w64-clang-x86_64-headers-14.0.0.r777.g38da246f8-2-any": {
+      "install_script": false,
+      "notices": {
+        "clang64/share/licenses/headers/COPYING": "99a69660981156c21336fdb5661f89341b013c94e4bf9e1c7467b4745718397f",
+        "clang64/share/licenses/headers/COPYING.MinGW-w64-runtime.txt": "1db8da07b436c68833c0673ffee3d9fcb2526047f3820b81661865dfedc79a1f",
+        "clang64/share/licenses/headers/COPYING.MinGW-w64.txt": "f38e6194bd3bfa1b654f118e5acefe0aead437bbe669eee43957ccc65a7127f1",
+        "clang64/share/licenses/headers/ddk-readme.txt": "8d8f9924e4ea5466932000bdb9a4104da1d8ca3e4c979bb8207225522ba63826"
+      }
+    },
+    "mingw-w64-clang-x86_64-jsoncpp-1.9.8-1-any": {
+      "install_script": false,
+      "notices": {
+        "clang64/share/licenses/jsoncpp/LICENSE": "cec0db5f6d7ed6b3a72647bd50aed02e13c3377fd44382b96dc2915534c042ad"
+      }
+    },
+    "mingw-w64-clang-x86_64-libarchive-3.8.11-3-any": {
+      "install_script": false,
+      "notices": {
+        "clang64/share/licenses/libarchive/LICENSE": "30e556b3959e3985d66efefec5eaac51d4995053caa1d3cffe6eb916f146f229"
+      }
+    },
+    "mingw-w64-clang-x86_64-libb2-0.98.1-3-any": {
+      "install_script": false,
+      "notices": {
+        "clang64/share/licenses/libb2/LICENSE": "6a1ee543e5282cd9061881edf462e6fdab181f328da71fc2c9a6950a80e94d01"
+      }
+    },
+    "mingw-w64-clang-x86_64-libc++-23.1.7-1-any": {
+      "install_script": false,
+      "notices": {
+        "clang64/share/licenses/libc++/LICENSE": "539dd7aed86e8a4f12cbdd0e6c50c189c7d74847e4fecc64ce2c6ee3a01da38b"
+      }
+    },
+    "mingw-w64-clang-x86_64-libc++-runtime-23.1.7-1-any": {
+      "install_script": false,
+      "notices": {
+        "clang64/share/licenses/libc++-runtime/LICENSE": "539dd7aed86e8a4f12cbdd0e6c50c189c7d74847e4fecc64ce2c6ee3a01da38b"
+      }
+    },
+    "mingw-w64-clang-x86_64-libffi-3.8.3-1-any": {
+      "install_script": false,
+      "notices": {
+        "clang64/share/licenses/libffi/LICENSE": "17b64dc60f3b6897a60f971e288b973f655c2edcdf08b25f3c3dd5549857881c"
+      }
+    },
+    "mingw-w64-clang-x86_64-libiconv-1.19.1-1-any": {
+      "install_script": false,
+      "notices": {
+        "clang64/share/licenses/libiconv/COPYING": "8ceb4b9ee5adedde47b31e975c1d90c73ad27b6b165a1dcd80c7c545eb65b903",
+        "clang64/share/licenses/libiconv/COPYING.LIB": "20e50fe7aae3e56378ebf0417d9de904f55a0e61e4df315333e632a4d3555d95",
+        "clang64/share/licenses/libiconv/README": "ff0400ffb0c3dace1a64012f4125f292a3fef58c5b8486c7f9ba0c01a0637f3c",
+        "clang64/share/licenses/libiconv/libcharset/COPYING.LIB": "20e50fe7aae3e56378ebf0417d9de904f55a0e61e4df315333e632a4d3555d95"
+      }
+    },
+    "mingw-w64-clang-x86_64-libidn2-2.3.8-5-any": {
+      "install_script": false,
+      "notices": {}
+    },
+    "mingw-w64-clang-x86_64-libpsl-0.23.3-1-any": {
+      "install_script": false,
+      "notices": {
+        "clang64/share/licenses/libpsl/COPYING": "e7c9f0d8498d28a360a7e8293ea70fd7bd952955b636938322c13d60a03b5a45"
+      }
+    },
+    "mingw-w64-clang-x86_64-libssh2-1.11.1-4-any": {
+      "install_script": false,
+      "notices": {
+        "clang64/share/doc/libssh2/COPYING": "f7f9633cf9ff2f1333f3d7ce46973a8716a4d2a2815ad56f30d437d5fea7bafe",
+        "clang64/share/licenses/libssh2/COPYING": "f7f9633cf9ff2f1333f3d7ce46973a8716a4d2a2815ad56f30d437d5fea7bafe"
+      }
+    },
+    "mingw-w64-clang-x86_64-libtasn1-4.21.0-2-any": {
+      "install_script": false,
+      "notices": {
+        "clang64/share/licenses/libtasn1/COPYING": "3972dc9744f6499f0f9b2dbf76696f2ae7ad8af9b23dde66d6af86c9dfb36986",
+        "clang64/share/licenses/libtasn1/COPYING.LESSERv2": "20e50fe7aae3e56378ebf0417d9de904f55a0e61e4df315333e632a4d3555d95"
+      }
+    },
+    "mingw-w64-clang-x86_64-libunistring-1.5-1-any": {
+      "install_script": false,
+      "notices": {
+        "clang64/share/licenses/libunistring/LICENSE": "3972dc9744f6499f0f9b2dbf76696f2ae7ad8af9b23dde66d6af86c9dfb36986",
+        "clang64/share/licenses/libunistring/LICENSE.LIB": "a853c2ffec17057872340eee242ae4d96cbf2b520ae27d903e1b2fef1a5f9d1c"
+      }
+    },
+    "mingw-w64-clang-x86_64-libunwind-23.1.7-1-any": {
+      "install_script": false,
+      "notices": {
+        "clang64/share/licenses/libunwind/LICENSE": "b5efebcaca80879234098e52d1725e6d9eb8fb96a19fce625d39184b705f7b6d"
+      }
+    },
+    "mingw-w64-clang-x86_64-libuv-1.53.0-1-any": {
+      "install_script": false,
+      "notices": {
+        "clang64/share/doc/libuv/LICENSE": "16de0c32b265cb7d46a6d3bd614f259dd4d693a5e26b3407b04aae8d73041f0c",
+        "clang64/share/licenses/libuv/LICENSE": "16de0c32b265cb7d46a6d3bd614f259dd4d693a5e26b3407b04aae8d73041f0c"
+      }
+    },
+    "mingw-w64-clang-x86_64-libwinpthread-14.0.0.r777.g38da246f8-1-any": {
+      "install_script": false,
+      "notices": {
+        "clang64/share/licenses/libwinpthread/COPYING": "63263614cdd29f2f93cba85e992f041b31f9fc7b4033692f31269489a8a1b177"
+      }
+    },
+    "mingw-w64-clang-x86_64-libwinpthread-14.0.0.r777.g38da246f8-2-any": {
+      "install_script": false,
+      "notices": {
+        "clang64/share/licenses/libwinpthread/COPYING": "63263614cdd29f2f93cba85e992f041b31f9fc7b4033692f31269489a8a1b177"
+      }
+    },
+    "mingw-w64-clang-x86_64-libxml2-2.15.4-3-any": {
+      "install_script": true,
+      "notices": {
+        "clang64/share/licenses/libxml2/COPYING": "5d4873884a890122a4b9b20ad56ac6f7da1d796a5bfcf04a427970ac96217626"
+      }
+    },
+    "mingw-w64-clang-x86_64-lld-23.1.7-1-any": {
+      "install_script": false,
+      "notices": {
+        "clang64/share/licenses/lld/LICENSE": "f7891568956e34643eb6a0db1462db30820d40d7266e2a78063f2fe233ece5a0"
+      }
+    },
+    "mingw-w64-clang-x86_64-llvm-libs-23.1.7-1-any": {
+      "install_script": false,
+      "notices": {
+        "clang64/share/licenses/llvm-libs/LICENSE": "8d85c1057d742e597985c7d4e6320b015a9139385cff4cbae06ffc0ebe89afee"
+      }
+    },
+    "mingw-w64-clang-x86_64-llvm-tools-23.1.7-1-any": {
+      "install_script": false,
+      "notices": {
+        "clang64/share/licenses/llvm-tools/LICENSE": "8d85c1057d742e597985c7d4e6320b015a9139385cff4cbae06ffc0ebe89afee"
+      }
+    },
+    "mingw-w64-clang-x86_64-lz4-1.11.1-2-any": {
+      "install_script": false,
+      "notices": {}
+    },
+    "mingw-w64-clang-x86_64-nettle-4.0-1-any": {
+      "install_script": false,
+      "notices": {}
+    },
+    "mingw-w64-clang-x86_64-nghttp2-1.71.0-1-any": {
+      "install_script": false,
+      "notices": {
+        "clang64/share/licenses/nghttp2/COPYING": "6b94f3abc1aabd0c72a7c7d92a77f79dda7c8a0cb3df839a97890b4116a2de2a"
+      }
+    },
+    "mingw-w64-clang-x86_64-nghttp3-1.19.0-1-any": {
+      "install_script": false,
+      "notices": {
+        "clang64/share/licenses/nghttp3/COPYING": "58cc3fc8c6d6cb2485ab35eb5918e849b5bf1e56522974e106d7a39a88d61dcd"
+      }
+    },
+    "mingw-w64-clang-x86_64-ngtcp2-1.26.0-3-any": {
+      "install_script": false,
+      "notices": {
+        "clang64/share/licenses/ngtcp2/COPYING": "542dd526d2ea23565f0571cc68df6f05ed11248a90ff0f32de19d8ba589db513"
+      }
+    },
+    "mingw-w64-clang-x86_64-ninja-1.13.2-1-any": {
+      "install_script": false,
+      "notices": {
+        "clang64/share/licenses/ninja/COPYING": "eb7e9ab9690124c5c9f42bdc81383d886a3dede26345b6ed15bbad7caf81f7ea"
+      }
+    },
+    "mingw-w64-clang-x86_64-openssl-4.1.1-2-any": {
+      "install_script": false,
+      "notices": {
+        "clang64/share/licenses/openssl/LICENSE": "7d5450cb2d142651b8afa315b5f238efc805dad827d91ba367d8516bc9d49e7a"
+      }
+    },
+    "mingw-w64-clang-x86_64-p11-kit-0.26.6-1-any": {
+      "install_script": false,
+      "notices": {}
+    },
+    "mingw-w64-clang-x86_64-pcre2-10.49-2-any": {
+      "install_script": false,
+      "notices": {
+        "clang64/share/licenses/pcre2/COPYING": "99272c55f3dcfa07a8a7e15a5c1a33096e4727de74241d65fa049fccfdd59507",
+        "clang64/share/licenses/pcre2/LICENCE.md": "197d8a73ffee0d6b09adba2f9c677b5f5aede24edf89258a68e48248d010d811"
+      }
+    },
+    "mingw-w64-clang-x86_64-pkgconf-1~3.0.11-2-any": {
+      "install_script": false,
+      "notices": {
+        "clang64/share/doc/pkgconf/COPYING": "055a265b839672a62f590869b0a1f8e4f5147e8f073c9ba77b17b8d7ad653966"
+      }
+    },
+    "mingw-w64-clang-x86_64-rhash-1.4.6-1-any": {
+      "install_script": false,
+      "notices": {
+        "clang64/share/licenses/rhash/LICENSE": "953e55838353335148c90b5a38a4894292680b1d4c37228ffddddbf18ce54bf5"
+      }
+    },
+    "mingw-w64-clang-x86_64-wineditline-2.208-1-any": {
+      "install_script": false,
+      "notices": {
+        "clang64/share/licenses/wineditline/LICENSE": "e1a9520a9b3143ad64adb356c5d2fca6bb09a3ad3950cf1f7213946543582440"
+      }
+    },
+    "mingw-w64-clang-x86_64-winpthreads-14.0.0.r777.g38da246f8-1-any": {
+      "install_script": false,
+      "notices": {
+        "clang64/share/licenses/winpthreads/COPYING": "63263614cdd29f2f93cba85e992f041b31f9fc7b4033692f31269489a8a1b177"
+      }
+    },
+    "mingw-w64-clang-x86_64-winpthreads-14.0.0.r777.g38da246f8-2-any": {
+      "install_script": false,
+      "notices": {
+        "clang64/share/licenses/winpthreads/COPYING": "63263614cdd29f2f93cba85e992f041b31f9fc7b4033692f31269489a8a1b177"
+      }
+    },
+    "mingw-w64-clang-x86_64-xz-5.8.5-1-any": {
+      "install_script": false,
+      "notices": {
+        "clang64/share/doc/xz/COPYING": "616a3ad264ce29b8f1cb97e53037b139d406899ca8d1f799651e17bfa09830b8",
+        "clang64/share/doc/xz/COPYING.0BSD": "0b01625d853911cd0e2e088dcfb743261034a091bb379246cb25a14cc4c74bf1",
+        "clang64/share/doc/xz/COPYING.GPLv2": "edaef632cbb643e4e7a221717a6c441a4c1a7c918e6e4d56debc3d8739b233f6",
+        "clang64/share/licenses/xz/COPYING": "616a3ad264ce29b8f1cb97e53037b139d406899ca8d1f799651e17bfa09830b8",
+        "clang64/share/licenses/xz/COPYING.0BSD": "0b01625d853911cd0e2e088dcfb743261034a091bb379246cb25a14cc4c74bf1",
+        "clang64/share/licenses/xz/COPYING.GPLv2": "edaef632cbb643e4e7a221717a6c441a4c1a7c918e6e4d56debc3d8739b233f6",
+        "clang64/share/licenses/xz/COPYING.GPLv3": "3972dc9744f6499f0f9b2dbf76696f2ae7ad8af9b23dde66d6af86c9dfb36986",
+        "clang64/share/licenses/xz/COPYING.LGPLv2.1": "20e50fe7aae3e56378ebf0417d9de904f55a0e61e4df315333e632a4d3555d95"
+      }
+    },
+    "mingw-w64-clang-x86_64-zlib-1.4-2-any": {
+      "install_script": false,
+      "notices": {
+        "clang64/share/doc/zlib/zlib/LICENSE": "e32ff4e00d9d94930537635291da39e7e612703334bf6fde8c7f1686fe8a45a2",
+        "clang64/share/doc/zlib/zlib1-dll/LICENSE": "e32ff4e00d9d94930537635291da39e7e612703334bf6fde8c7f1686fe8a45a2",
+        "clang64/share/licenses/zlib/LICENSE": "e32ff4e00d9d94930537635291da39e7e612703334bf6fde8c7f1686fe8a45a2"
+      }
+    },
+    "mingw-w64-clang-x86_64-zstd-1.6.0-1-any": {
+      "install_script": false,
+      "notices": {
+        "clang64/share/licenses/zstd/LICENSE": "7055266497633c9025b777c78eb7235af13922117480ed5c674677adc381c9d8"
+      }
+    },
+    "mintty-1~3.8.3-1-x86_64": {
+      "install_script": false,
+      "notices": {
+        "usr/share/licenses/mintty/LICENSE": "f0e51f2e813834d6d1841573af74243d817920dc940caa7a014e4fa36ee9bba5",
+        "usr/share/licenses/mintty/LICENSE.GPL": "3972dc9744f6499f0f9b2dbf76696f2ae7ad8af9b23dde66d6af86c9dfb36986",
+        "usr/share/licenses/mintty/LICENSE.Oxygen": "3eb788f81e3b40f6366318f08a3168ea714ecbd59d378b62532dbbb356160489",
+        "usr/share/licenses/mintty/LICENSE.PuTTY": "867b1e03a9a1bd0131b5ab7cb0cc617750cbd9edec9dee1903e15b306bb8f94b",
+        "usr/share/licenses/mintty/LICENSE.bundling": "50571950d79d9a84632aba64316ac06324c370cafbc351f2d7e1766accb75761"
+      }
+    },
+    "mpfr-4.2.2-1-x86_64": {
+      "install_script": false,
+      "notices": {
+        "usr/share/doc/mpfr/COPYING": "3972dc9744f6499f0f9b2dbf76696f2ae7ad8af9b23dde66d6af86c9dfb36986",
+        "usr/share/doc/mpfr/COPYING.LESSER": "e3a994d82e644b03a792a930f574002658412f62407f5fee083f2555c5f23118"
+      }
+    },
+    "msys2-keyring-1~20261203-1-any": {
+      "install_script": true,
+      "notices": {}
+    },
+    "msys2-launcher-1.5-3-x86_64": {
+      "install_script": false,
+      "notices": {}
+    },
+    "msys2-runtime-3.6.12-1-x86_64": {
+      "install_script": false,
+      "notices": {
+        "usr/share/doc/Cygwin/COPYING": "8ceb4b9ee5adedde47b31e975c1d90c73ad27b6b165a1dcd80c7c545eb65b903"
+      }
+    },
+    "nano-9.3-1-x86_64": {
+      "install_script": false,
+      "notices": {}
+    },
+    "ncurses-6.6-2-x86_64": {
+      "install_script": false,
+      "notices": {
+        "usr/share/licenses/ncurses/LICENSE": "708999f95527e1ffa670c6fce288c6c600cb477dd04afcc1171422b3dd4ee226"
+      }
+    },
+    "nettle-4.0-1-x86_64": {
+      "install_script": false,
+      "notices": {}
+    },
+    "openssh-10.6p2-3-x86_64": {
+      "install_script": false,
+      "notices": {
+        "usr/share/licenses/openssh/LICENCE": "5bb5b160726ef5756e4f32fe95b35249c294962419650f48d05134b486d27ccb"
+      }
+    },
+    "openssl-4.1.1-2-x86_64": {
+      "install_script": false,
+      "notices": {}
+    },
+    "p11-kit-0.26.6-1-x86_64": {
+      "install_script": false,
+      "notices": {
+        "usr/share/licenses/p11-kit/COPYING": "2e1ba993904df807a10c3eda1e5c272338edc35674b679773a8b3ad460731054"
+      }
+    },
+    "pacman-6.1.0-33-x86_64": {
+      "install_script": false,
+      "notices": {}
+    },
+    "pacman-6.1.0-34-x86_64": {
+      "install_script": false,
+      "notices": {}
+    },
+    "pacman-contrib-1.13.1-2-x86_64": {
+      "install_script": false,
+      "notices": {}
+    },
+    "pacman-mirrors-20261201-1-any": {
+      "install_script": false,
+      "notices": {}
+    },
+    "patch-2.8.1-1-x86_64": {
+      "install_script": false,
+      "notices": {}
+    },
+    "perl-5.44.0-1-x86_64": {
+      "install_script": false,
+      "notices": {}
+    },
+    "perl-authen-sasl-2.2100-2-any": {
+      "install_script": false,
+      "notices": {}
+    },
+    "perl-clone-0.51-2-x86_64": {
+      "install_script": false,
+      "notices": {}
+    },
+    "perl-convert-binhex-1.125-3-any": {
+      "install_script": true,
+      "notices": {}
+    },
+    "perl-encode-locale-1.05-3-any": {
+      "install_script": false,
+      "notices": {}
+    },
+    "perl-error-0.17031-1-any": {
+      "install_script": false,
+      "notices": {}
+    },
+    "perl-file-listing-6.16-2-any": {
+      "install_script": false,
+      "notices": {}
+    },
+    "perl-html-parser-3.87-2-x86_64": {
+      "install_script": false,
+      "notices": {}
+    },
+    "perl-html-tagset-3.24-2-any": {
+      "install_script": false,
+      "notices": {}
+    },
+    "perl-http-cookiejar-0.014-2-any": {
+      "install_script": false,
+      "notices": {}
+    },
+    "perl-http-cookies-6.12-2-any": {
+      "install_script": false,
+      "notices": {}
+    },
+    "perl-http-daemon-6.17-2-any": {
+      "install_script": false,
+      "notices": {}
+    },
+    "perl-http-date-6.08-2-any": {
+      "install_script": false,
+      "notices": {}
+    },
+    "perl-http-message-7.04-2-any": {
+      "install_script": false,
+      "notices": {}
+    },
+    "perl-http-negotiate-6.01-4-any": {
+      "install_script": false,
+      "notices": {}
+    },
+    "perl-io-html-1.004-3-any": {
+      "install_script": false,
+      "notices": {}
+    },
+    "perl-io-socket-ssl-2.099-2-any": {
+      "install_script": false,
+      "notices": {}
+    },
+    "perl-io-stringy-2.113-4-any": {
+      "install_script": false,
+      "notices": {}
+    },
+    "perl-libwww-6.83-3-any": {
+      "install_script": false,
+      "notices": {}
+    },
+    "perl-lwp-mediatypes-6.05-2-any": {
+      "install_script": false,
+      "notices": {}
+    },
+    "perl-mailtools-2.22-2-any": {
+      "install_script": false,
+      "notices": {}
+    },
+    "perl-mime-tools-5.523-1-any": {
+      "install_script": false,
+      "notices": {}
+    },
+    "perl-net-http-6.24-2-any": {
+      "install_script": false,
+      "notices": {}
+    },
+    "perl-net-smtp-ssl-1.04-3-any": {
+      "install_script": false,
+      "notices": {}
+    },
+    "perl-net-ssleay-1.96-5-x86_64": {
+      "install_script": false,
+      "notices": {
+        "usr/share/licenses/perl-net-ssleay/LICENSE": "03f9cbbe14b1e258d6e1cc15b9bd5328031c0ec52d7c11ea339b167d90952ab6"
+      }
+    },
+    "perl-termreadkey-2.38-10-x86_64": {
+      "install_script": false,
+      "notices": {
+        "usr/share/licenses/perl-termreadkey/LICENSE": "7a53a057d4771ea25d1d1b40009382c06f043172d5248da8116d953d1040c4a5"
+      }
+    },
+    "perl-timedate-2.35-2-any": {
+      "install_script": false,
+      "notices": {}
+    },
+    "perl-try-tiny-0.32-2-any": {
+      "install_script": false,
+      "notices": {
+        "usr/share/licenses/perl-try-tiny/LICENSE": "f1864ede834871a1207fcd19838b6bd5e1ff0a8704f5cc523fc397126041ed0b"
+      }
+    },
+    "perl-uri-5.40-1-any": {
+      "install_script": false,
+      "notices": {}
+    },
+    "perl-www-robotrules-6.03-2-any": {
+      "install_script": false,
+      "notices": {}
+    },
+    "pinentry-1.3.3-1-x86_64": {
+      "install_script": false,
+      "notices": {}
+    },
+    "rebase-4.6.6-2-x86_64": {
+      "install_script": false,
+      "notices": {
+        "usr/share/doc/rebase/COPYING": "dcc100d4161cc0b7177545ab6e47216f84857cda3843847c792a25289852dcaa"
+      }
+    },
+    "sed-4.10-1-x86_64": {
+      "install_script": false,
+      "notices": {}
+    },
+    "tar-1.35-3-x86_64": {
+      "install_script": false,
+      "notices": {}
+    },
+    "time-1.10-1-x86_64": {
+      "install_script": false,
+      "notices": {}
+    },
+    "tzcode-2026f-1-x86_64": {
+      "install_script": false,
+      "notices": {
+        "usr/share/licenses/tzcode/LICENSE": "0613408568889f5739e5ae252b722a2659c02002839ad970a63dc5e9174b27cf"
+      }
+    },
+    "util-linux-2.42.4-1-x86_64": {
+      "install_script": false,
+      "notices": {}
+    },
+    "wget-1.25.0-7-x86_64": {
+      "install_script": false,
+      "notices": {}
+    },
+    "which-2.25-1-x86_64": {
+      "install_script": false,
+      "notices": {}
+    },
+    "xz-5.8.5-1-x86_64": {
+      "install_script": false,
+      "notices": {
+        "usr/share/doc/xz/COPYING": "616a3ad264ce29b8f1cb97e53037b139d406899ca8d1f799651e17bfa09830b8",
+        "usr/share/doc/xz/COPYING.0BSD": "0b01625d853911cd0e2e088dcfb743261034a091bb379246cb25a14cc4c74bf1",
+        "usr/share/doc/xz/COPYING.GPLv2": "edaef632cbb643e4e7a221717a6c441a4c1a7c918e6e4d56debc3d8739b233f6"
+      }
+    },
+    "zlib-1.4-1-x86_64": {
+      "install_script": false,
+      "notices": {
+        "usr/share/licenses/zlib/LICENSE": "e32ff4e00d9d94930537635291da39e7e612703334bf6fde8c7f1686fe8a45a2"
+      }
+    },
+    "zstd-1.6.0-1-x86_64": {
+      "install_script": false,
+      "notices": {
+        "usr/share/licenses/zstd/LICENSE": "7055266497633c9025b777c78eb7235af13922117480ed5c674677adc381c9d8"
+      }
+    }
+  },
   "source_files": {
     "0.16.0-install-dafsa.patch": {
       "bytes": 313,

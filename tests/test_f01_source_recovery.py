@@ -1,6 +1,8 @@
 """Regression tests for the separate revision-2 review."""
 
+import hashlib
 import io
+import tarfile
 import unittest
 
 from scripts import f01_source_recovery as recovery
@@ -36,3 +38,33 @@ class RecoveryTests(unittest.TestCase):
     def test_reject_incomplete_evidence(self):
         with self.assertRaises(ValueError):
             recovery.review(io.BytesIO(b"partial"))
+
+    def test_collisions_and_shadowed_paths(self):
+        def payload(*files, directories=()):
+            return recovery.Payload(set(files), set(directories), {}, False)
+
+        paths = {"a": payload("usr/bin/tool"), "b": payload("usr/bin/other")}
+        self.assertEqual(recovery.check_layout(["a", "b"], paths), 2)
+        for bad in (payload("usr/bin/tool"), payload("usr"), payload(directories=["usr/bin/tool"])):
+            with self.assertRaises(ValueError):
+                recovery.check_layout(["a", "b"], {**paths, "b": bad})
+
+    def test_archive_paths_and_hardlinks(self):
+        def archive(name, target=None):
+            data = io.BytesIO()
+            with tarfile.open(fileobj=data, mode="w") as tar:
+                for path in (".PKGINFO", "bin/a", "share/licenses/a/LICENSE", ".INSTALL", name):
+                    item = tarfile.TarInfo(path)
+                    if path == name and target:
+                        item.type = tarfile.LNKTYPE
+                        item.linkname = target
+                    tar.addfile(item)
+            return data.getvalue()
+
+        digest = hashlib.sha256(b"").hexdigest()
+        result = recovery.read_payload(io.BytesIO(archive("bin/b", "bin/a")), digest, "r|")
+        self.assertTrue(result.install_script)
+        self.assertEqual(result.notices, {"share/licenses/a/LICENSE": digest})
+        for name, target in (("bin/B", "missing"), ("BIN/A", None), ("../a", None)):
+            with self.assertRaises(ValueError):
+                recovery.read_payload(io.BytesIO(archive(name, target)), digest, "r|")
