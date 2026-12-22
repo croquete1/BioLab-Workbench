@@ -402,3 +402,39 @@ Recomendação — adiar a adoção em planos executáveis e a redistribuição.
 Usar `python -m scripts.f01_source_trust` com Python 3.14 e suporte tar Zstandard. Em stdin binário concatenar, por ordem lexicográfica de chave em cada grupo do índice, os seis .SRCINFO de signatures, cada pacote de archives com a sua assinatura e, para cada chave de owners, .BUILDINFO seguido de .PKGINFO. Os nomes de archives recebem .pkg.tar.zst e a assinatura acrescenta .sig. Usar [CLANG64](https://repo.msys2.org/mingw/clang64/) para o prefixo mingw-w64-clang-x86_64- e MSYS x86_64 para os restantes.
 
 Entrada real de 1 631 353 742 bytes conferida. O comparador valida os pins, a elegibilidade das chaves declaradas, os metadados e a resolução por ambiente. Não repete GnuPG, dumpbin ou a extração inicial dos registos dos produtores. Uma comparação bem-sucedida preserva a lista de arquivos indisponíveis e não autoriza execução.
+
+## Recuperação das fontes e avaliação de uma base alternativa
+
+[Extensão da reserva](https://github.com/croquete1/BioLab-Workbench/issues/7#issuecomment-7933157219). Revisão técnica por agente — não independente. [Pins suplementares](f01-source-recovery.json). Comparação estática no Windows com Python 3.14.4 e GnuPG 2.4.9.
+
+### Proveniência de zlib 1.4
+
+Conferi duas transferências do tar.xz de 1 320 316 bytes, pelo [site zlib](https://zlib.net/) e pela [publicação v1.4](https://github.com/madler/zlib/releases/tag/v1.4). Os conteúdos coincidem integralmente. O SHA-256 4f11c512053d7bab8d9e9b89bde3575add3e4c50a383b42ef6cb837035fc5a7c coincide com o site, o digest do ativo GitHub e o valor da receita no arquivo MSYS2 assinado. A assinatura interna SHA-1 continua registada como legado. A comparação exige SHA-256 mesmo que aquela assinatura seja aceite por GnuPG. Os dois canais do projeto não constituem validação independente da identidade do autor.
+
+### O que foi recuperado da revisão 1
+
+Consultei os [arquivos de fontes MSYS](https://repo.msys2.org/msys/sources/) e espelhos adicionais da [lista MSYS2](https://github.com/msys2/MSYS2-packages/blob/master/pacman-mirrors/mirrorlist.msys). Não encontrei os três binários históricos. Recuperei as receitas e os patches nos commits [curl e libcurl](https://github.com/msys2/MSYS2-packages/tree/e683efe5214a91899548f3f25d2e4c20e145cb5c/curl) e [libpsl](https://github.com/msys2/MSYS2-packages/tree/e7e5f23bfb47faff83b7d7551ef714f232010f47/libpsl).
+
+Os arquivos upstream disponíveis na revisão 2 conferem com os resumos originais da revisão 1. Verifiquei SHA-256 do tar curl e do patch wcurl, SHA-512 do tar libpsl e dos dois patches dafsa. A assinatura destacada de curl devolveu VALIDSIG 27EDEAF22F3ABCEB50DB9A125CC908FDB71E12C2, SHA-512, chave indicada na receita e obtida pelo servidor Ubuntu em chaveiro temporário. A revisão 2 migra curl para CMake e libpsl para Meson. Não se pode inferir igualdade dos binários.
+
+### Cenário separado com revisão 2
+
+Os três pacotes alternativos já constavam nos 390 arquivos fixados. Revalidei as assinaturas desses três binários e dos dois arquivos-fonte da revisão 2, com VALIDSIG 5F944B027F7FE2091985AA2EFA11531AA0AA7F57. Conferi os PKGBUILD contra os três .BUILDINFO, incluindo a associação de libcurl à receita curl. Verifiquei 187 arquivos distintos contra os hashes do inventário e reli .PKGINFO. Só neste cenário, aplicar libpsl 0.23.3-2 aos quatro ambientes MinGW afetados e curl e libcurl 8.24.0-2 ao ambiente zlib.
+
+| Produtor | Pacotes alcançáveis, incluindo os substitutos | Dependências declaradas sem fornecedor |
+|---|---:|---:|
+| CRT | 95 | 0 |
+| headers | 77 | 0 |
+| libwinpthread | 95 | 0 |
+| winpthreads | 95 | 0 |
+| zlib | 83 | 0 |
+
+As dependências diretas permanecem idênticas. O percurso de zlib inclui explicitamente curl e libcurl para avaliar também as ferramentas presentes fora das raízes originais. As contagens são por ambiente. Os 393 identificadores históricos, as três ausências e os planos vigentes ficam inalterados.
+
+Os três pacotes declaram MIT. O aviso real de curl exige preservar os avisos de autoria e permissão e restringe o uso dos nomes para promoção. O pacote libcurl não contém uma cópia em share/licenses. Conservar a associação a usr/share/licenses/curl/COPYING (SHA-256 82f2f4427d6545ee5aaac4f0b80428da6cc8ba41c2cf5da3a03680ec327b9681). Preservar também autoria e permissão em usr/share/licenses/libpsl/COPYING (e7c9f0d8498d28a360a7e8293ea70fd7bd952955b636938322c13d60a03b5a45). Não incluir estas ferramentas no produto. A revisão documental não concede direitos.
+
+### Repetição e decisão
+
+Usar `python -m scripts.f01_source_recovery` com Python 3.14 e suporte tar Zstandard. Em stdin binário concatenar os dois tar.xz de zlib, depois source_files por chave, os .PKGINFO por chave de metadata_bytes e os .BUILDINFO dos cinco produtores afetados por ordem lexicográfica. O sufixo .old identifica o PKGBUILD da revisão 1 e .newbuild identifica .BUILDINFO do binário da revisão 2. Os restantes nomes correspondem aos arquivos de fontes, assinaturas e patches. Comparação real de 12 880 724 bytes. Um bit alterado na segunda cópia e um sufixo adicional foram recusados separadamente. A CLI confere os pins sem repetir GnuPG ou recolher dados.
+
+Recomendação — aceitar a revisão 2 apenas para avaliação documental de uma base nova. Adiar a adoção em planos executáveis e a redistribuição. A resolução dos nomes e versões não demonstra que o ambiente produz os mesmos resultados. Exigir revisão da base, novas medições isoladas e revisão dos avisos do produto antes de decidir.
