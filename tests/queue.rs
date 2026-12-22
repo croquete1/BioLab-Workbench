@@ -666,6 +666,76 @@ fn save_candidate(dir: &Dir, attempt: u32) -> PathBuf {
 }
 
 #[test]
+fn requeue_batch_restores_fifo_after_recovery_and_rejects_stale_results() {
+    let dir = Dir::new();
+    let path = dir.file();
+    fs::write(
+        &path,
+        format!("{HEADER}\n2\ta\tx\trunning\t1\n5\tb\tx\tqueued\t0\n9\tc\tx\trunning\t999\n"),
+    )
+    .unwrap();
+    let mut queue = Queue::open(&path).unwrap();
+    queue.requeue_batch(&[9, 2, 9]).unwrap();
+    let expected =
+        format!("{HEADER}\n2\ta\tx\tqueued\t1\n5\tb\tx\tqueued\t0\n9\tc\tx\tqueued\t999\n");
+    assert_eq!(fs::read(&path).unwrap(), expected.as_bytes());
+    assert_eq!(queue.start_batch(3).unwrap(), [(2, 2), (5, 1), (9, 1000)]);
+    assert!(matches!(
+        queue.record_attempt_outcome(2, 1, AttemptOutcome::Succeeded),
+        Err(QueueError::StaleAttempt { .. })
+    ));
+    drop(queue);
+    let mut reopened = Queue::open(&path).unwrap();
+    assert!(matches!(
+        reopened.requeue_batch(&[2, 9]),
+        Err(QueueError::TooManyAttempts)
+    ));
+    assert_eq!(reopened.start_next().unwrap(), None);
+    reopened.requeue_batch(&[5, 2]).unwrap();
+    drop(reopened);
+    let mut again = Queue::open(&path).unwrap();
+    assert_eq!(again.start_batch(3).unwrap(), [(2, 3), (5, 2)]);
+}
+
+#[test]
+fn requeue_batch_never_commits_a_prefix_on_error() {
+    let dir = Dir::new();
+    let path = dir.file();
+    let before = format!(
+        "{HEADER}\n1\ta\tx\tinterrupted\t1\n2\tb\tx\tinterrupted\t2\n3\tc\tx\tcancelled\t0\n"
+    );
+    fs::write(&path, &before).unwrap();
+    let mut queue = Queue::open(&path).unwrap();
+    let jobs = queue.jobs().to_vec();
+    assert!(matches!(
+        queue.requeue_batch(&[1, 2, 4]),
+        Err(QueueError::UnknownJob)
+    ));
+    assert!(matches!(
+        queue.requeue_batch(&[1, 2, 3]),
+        Err(QueueError::InvalidTransition { .. })
+    ));
+    assert!(matches!(
+        queue.requeue_batch(&vec![1; biolab_core::queue::MAX_JOBS + 1]),
+        Err(QueueError::Full)
+    ));
+    for attempt in 0..128 {
+        fs::write(save_candidate(&dir, attempt), b"occupied").unwrap();
+    }
+    queue.requeue_batch(&[]).unwrap();
+    assert!(matches!(
+        queue.requeue_batch(&[2, 1]),
+        Err(QueueError::Io(_))
+    ));
+    assert_eq!(queue.jobs(), jobs);
+    assert_eq!(queue.start_next().unwrap(), None);
+    assert_eq!(fs::read(&path).unwrap(), before.as_bytes());
+    fs::remove_file(save_candidate(&dir, 127)).unwrap();
+    queue.requeue_batch(&[2]).unwrap();
+    assert_eq!(queue.start_next().unwrap(), Some(2));
+}
+
+#[test]
 fn failed_save_leaves_memory_and_disk_unchanged() {
     let dir = Dir::new();
     let mut queue = Queue::open(&dir.file()).unwrap();
