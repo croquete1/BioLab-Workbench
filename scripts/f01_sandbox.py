@@ -1016,6 +1016,45 @@ def _windows_probe_environment(root: Path, guard: Path, parent: Path) -> dict[st
     }
 
 
+def _remove_linux_probe(container_id: str) -> None:
+    if not re.fullmatch(r"[0-9a-f]{64}", container_id):
+        raise SandboxError("identificador de limpeza inválido")
+    removed = _require_success(
+        _run(["docker", "rm", "--force", container_id]), "remoção do contentor sintético",
+    )
+    if removed != container_id:
+        raise SandboxError("remoção não confirmou o identificador do contentor")
+    remaining = _require_success(
+        _run(["docker", "container", "ls", "--all", "--quiet", "--no-trunc",
+              "--filter", f"id={container_id}"]),
+        "confirmação da ausência do contentor",
+    )
+    if remaining:
+        raise SandboxError("contentor sintético persistiu após a limpeza")
+
+
+def _inspect_created_probe(container_id: str, name: str) -> dict[str, object]:
+    if not re.fullmatch(r"[0-9a-f]{64}", container_id):
+        raise SandboxError(f"identificador inválido, limpeza não confirmada para {name}")
+    errors = (SandboxError, OSError, ValueError, subprocess.TimeoutExpired)
+    initial_error = None
+    try:
+        document = _docker_json(container_id)
+    except errors as first:
+        # A segunda leitura só pode recuperar a limpeza, nunca autorizar o arranque.
+        initial_error = first
+        try:
+            document = _docker_json(container_id)
+        except errors as second:
+            raise SandboxError(f"inspeção falhou, limpeza não confirmada para {name}") from second
+    if document.get("Id") != container_id or document.get("Name") != "/" + name:
+        raise SandboxError(f"identidade divergente, limpeza não confirmada para {name}")
+    if initial_error is not None:
+        _remove_linux_probe(container_id)
+        raise SandboxError("inspeção inicial falhou, contentor removido sem arranque") from initial_error
+    return document
+
+
 def run_linux() -> dict[str, object]:
     if shutil.which("docker") is None:
         raise SandboxError("Docker CLI indisponível")
@@ -1025,13 +1064,12 @@ def run_linux() -> dict[str, object]:
     image = _run(["docker", "image", "inspect", LINUX_IMAGE, "--format", "{{.Id}}"])
     _require_success(image, "verificação da imagem por digest")
     name = f"biolab-f01-{uuid.uuid4().hex}"
-    container_id = ""
     started = time.monotonic()
+    container_id = _require_success(_run(linux_create_command(name)), "docker create")
+    document = _inspect_created_probe(container_id, name)
+    # Só uma identidade confirmada pode chegar ao arranque ou ao bloco de limpeza.
     try:
-        container_id = _require_success(_run(linux_create_command(name)), "docker create")
-        if not re.fullmatch(r"[0-9a-f]{12,64}", container_id):
-            raise SandboxError("Docker devolveu um identificador inválido")
-        validate_linux_inspect(_docker_json(container_id))
+        validate_linux_inspect(document)
         _require_success(_run(["docker", "start", container_id]), "docker start")
         _wait_for_linux_process_test_ready(container_id)
 
@@ -1093,13 +1131,7 @@ def run_linux() -> dict[str, object]:
             "container_removed": True,
         }
     finally:
-        if container_id:
-            removal = _run(["docker", "rm", "--force", container_id])
-            if removal.returncode != 0:
-                raise SandboxError("não foi possível remover o container sintético")
-            remaining = _run(["docker", "inspect", container_id])
-            if remaining.returncode == 0:
-                raise SandboxError("container sintético persistiu após a limpeza")
+        _remove_linux_probe(container_id)
 
 
 def _powershell(

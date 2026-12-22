@@ -258,8 +258,71 @@ class F01SandboxTests(unittest.TestCase):
                 with self.assertRaises(f01_sandbox.SandboxError):
                     f01_sandbox._probe_metrics(f"{f01_sandbox.MARKER}{invalid}")
 
+    def test_linux_unconfirmed_identity_never_starts_or_removes(self):
+        for created, inspected, name in (
+            ("other", "a" * 64, None), ("a" * 12, "a" * 64, None),
+            ("a" * 64, "b" * 64, None), ("a" * 64, "a" * 64, "/other"),
+        ):
+            calls = []
+
+            def fake(command, **kwargs):
+                calls.append(command)
+                if command[1] == "create":
+                    output = created
+                elif command[1] == "inspect":
+                    generated = next(c[3] for c in calls if c[1] == "create")
+                    output = json.dumps([{**_valid_inspect(), "Id": inspected,
+                                          "Name": name or "/" + generated}])
+                elif command[1] in ("info", "image"):
+                    output = "linux"
+                else:
+                    self.fail(f"unexpected operation {command[1]}")
+                return subprocess.CompletedProcess(command, 0, output, "")
+
+            with self.subTest(created=created, inspected=inspected, name=name), \
+                    patch.object(f01_sandbox.shutil, "which", return_value="docker"), \
+                    patch.object(f01_sandbox, "_run", side_effect=fake):
+                with self.assertRaises(f01_sandbox.SandboxError):
+                    f01_sandbox.run_linux()
+                self.assertNotIn("rm", [c[1] for c in calls])
+
+    def test_linux_inspection_retry_only_recovers_cleanup(self):
+        identity = "a" * 64
+        name = "biolab-f01-" + "b" * 32
+        for retry, removable in (
+            ({"Id": identity, "Name": "/" + name}, True),
+            ({"Id": identity, "Name": "/other"}, False),
+            (OSError("offline"), False),
+        ):
+            with self.subTest(removable=removable), patch.object(
+                f01_sandbox, "_docker_json", side_effect=[ValueError("invalid JSON"), retry],
+            ), patch.object(f01_sandbox, "_remove_linux_probe") as remove:
+                message = "removido sem arranque" if removable else "limpeza não confirmada"
+                with self.assertRaisesRegex(f01_sandbox.SandboxError, message):
+                    f01_sandbox._inspect_created_probe(identity, name)
+                if removable:
+                    remove.assert_called_once_with(identity)
+                else:
+                    remove.assert_not_called()
+
+    def test_linux_cleanup_requires_positive_absence(self):
+        identity = "a" * 64
+        for removed, code, output in (("other", 0, ""), (identity, 1, ""),
+                                      (identity, 0, identity), (identity, 0, "unexpected")):
+            with self.subTest(removed=removed, code=code, output=output), patch.object(
+                f01_sandbox, "_run", side_effect=[
+                    subprocess.CompletedProcess([], 0, removed, ""),
+                    subprocess.CompletedProcess([], code, output, "unavailable"),
+                ],
+            ):
+                with self.assertRaises(f01_sandbox.SandboxError):
+                    f01_sandbox._remove_linux_probe(identity)
+
     def test_linux_container_is_removed_even_when_start_fails(self):
-        inspect = json.dumps([_valid_inspect()])
+        def inspected():
+            name = next(c[3] for c in calls if c[1] == "create")
+            return json.dumps([{**_valid_inspect(), "Id": "a" * 64, "Name": "/" + name}])
+
         calls = []
 
         def fake_run(command, **_kwargs):
@@ -272,10 +335,13 @@ class F01SandboxTests(unittest.TestCase):
                 return subprocess.CompletedProcess(command, 0, "a" * 64, "")
             if command[:2] == ["docker", "inspect"]:
                 if len([item for item in calls if item[:2] == ["docker", "inspect"]]) == 1:
-                    return subprocess.CompletedProcess(command, 0, inspect, "")
+                    return subprocess.CompletedProcess(command, 0, inspected(), "")
                 return subprocess.CompletedProcess(command, 1, "", "No such object")
             if command[:3] == ["docker", "start", "a" * 64]:
                 return subprocess.CompletedProcess(command, 1, "", "synthetic failure")
+            if command[:3] == ["docker", "container", "ls"]:
+                self.assertEqual(command[3:], ["--all", "--quiet", "--no-trunc", "--filter", "id=" + "a" * 64])
+                return subprocess.CompletedProcess(command, 0, "", "")
             if command[:3] == ["docker", "rm", "--force"]:
                 return subprocess.CompletedProcess(command, 0, "a" * 64, "")
             self.fail(f"comando Docker inesperado: {command}")
@@ -314,7 +380,7 @@ class F01SandboxTests(unittest.TestCase):
             if command[:2] == ["docker", "inspect"]:
                 inspect_count = sum(item[:2] == ["docker", "inspect"] for item in calls)
                 if inspect_count == 1:
-                    return subprocess.CompletedProcess(command, 0, inspect, "")
+                    return subprocess.CompletedProcess(command, 0, inspected(), "")
                 if inspect_count == 2:
                     return subprocess.CompletedProcess(
                         command, 0, json.dumps([{"State": {"Status": "exited"}}]), "",
@@ -326,6 +392,9 @@ class F01SandboxTests(unittest.TestCase):
                 return subprocess.CompletedProcess(command, 1, "", "container stopped")
             if command[:2] == ["docker", "logs"]:
                 return subprocess.CompletedProcess(command, 0, "F01_LINUX_STAGE=network", "")
+            if command[:3] == ["docker", "container", "ls"]:
+                self.assertEqual(command[3:], ["--all", "--quiet", "--no-trunc", "--filter", "id=" + "a" * 64])
+                return subprocess.CompletedProcess(command, 0, "", "")
             if command[:3] == ["docker", "rm", "--force"]:
                 return subprocess.CompletedProcess(command, 0, "a" * 64, "")
             self.fail(f"comando Docker inesperado: {command}")
