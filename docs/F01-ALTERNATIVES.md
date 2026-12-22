@@ -1,5 +1,16 @@
 # F01.1 — alternativas de distribuição e prova de origem
 
+## MinimalLib — triagem das 6 662 funções e Node em isolamento
+
+Revisão técnica por agente — não independente. [Reserva](https://github.com/croquete1/BioLab-Workbench/issues/7#issuecomment-7971514087), base 211074e80b06395f3e779dda9b1186d251971c27. Mantêm-se o pacote, o log, as licenças e os avisos da análise abaixo. Sem redistribuição, instalação de candidatos ou dados adicionais.
+
+1. Avaliar para triagem o relatório de `python -m scripts.f01_wasm_neighbours pacote.tgz job.log`. Entre os 6 662 corpos sem constantes de caminho, nenhum tem cópia byte a byte com o mesmo índice de tipo. Usando apenas as 633 funções com pistas originais, 769 têm pistas só em chamadores, 520 só em destinos, uma num único vizinho recíproco e 194 têm pistas mistas ou incompletas nos dois sentidos. Quatro (1256, 2067, 2068, 2085) convergem num caminho e 14 num alvo de compilação comum a caminhos diferentes. Priorizar a comparação dessas 18 com objetos de uma construção autorizada. Uma biblioteca utilitária pode servir vários alvos. Não imputar direitos, autoria ou exclusões pela proximidade.
+2. Avaliar a compatibilidade sintética do Node x64 nos dois ambientes. O ensaio Docker local usou a imagem já instalada node:24.22.1-bookworm-slim, digest sha256:be8204d4bd327363357f532187b752ff62759c31bedf98e9e18fc08c9cbd605c. Para repetir, conservar as opções de linux_create_command anteriores à imagem, acrescentar --pull=never e --entrypoint /usr/local/bin/node, usar a imagem por digest com --permission --disable-wasm-trap-handler -e e apenas a constante PROBE de [f01_wasm_host](../scripts/f01_wasm_host.py). Conferir identidade, ausência de volumes e validate_linux_inspect antes do arranque. Limitar a 20 s e remover pelo ID integral confirmado. Resultado local em 0,398 s de arranque até saída, 49 assinaturas na ordem esperada, código zero, sem OOM, remoção confirmada. Um CPU, 512 MiB, 32 tarefas, raiz só de leitura e rede none. A imagem Debian difere do Ubuntu fixado para a prova geral. Não promover esta imagem a ambiente do candidato.
+
+Dos 5 160 corpos sem pista imediata, 507 têm caminhos orientados de e para funções com pistas, 589 apenas a partir delas, 759 apenas em direção a elas e 3 305 nenhum dos dois. A pesquisa em largura termina em ciclos e não infere destinos de chamadas indiretas. O próximo passo para estes últimos é conferir a tabela de funções com os tipos das chamadas indiretas antes de considerar qualquer associação.
+
+No Windows, o filho Python sintético invoca a mesma sonda Node no AppContainer e Job Object existentes, sem novas permissões, com limite de oito segundos e versão obrigatória nas métricas. A versão do runtime instalado no runner pode mudar. Exigir identidade fixada, revisão independente e autorização antes de qualquer ensaio real. As sondas não demonstram o comportamento do carregador do candidato.
+
 ## MinimalLib — referências por função e fronteira JavaScript
 
 Revisão técnica por agente — não independente. [Reserva](https://github.com/croquete1/BioLab-Workbench/issues/7#issuecomment-7970652689), base 9d05a3daae95138a0d6ab065a0ea5dab13b860a8. Mesmo pacote, log, fontes, avisos e restrições da revisão abaixo. Nenhum dado ou peso adicional.

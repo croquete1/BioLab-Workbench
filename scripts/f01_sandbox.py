@@ -578,6 +578,17 @@ def verify_system_imports():
 
 references, providers, symbol_pairs = verify_system_imports()
 
+# O filho herda o AppContainer e o Job Object. Não copiar o runtime para o VHDX.
+node_command = __NODE_COMMAND__
+node_result = subprocess.run(node_command, timeout=8, close_fds=True, capture_output=True)
+if node_result.returncode or len(node_result.stdout) > 2048:
+    raise RuntimeError(f"Node sintético falhou ({node_result.returncode})")
+node_report = json.loads(node_result.stdout)
+if (node_report["os"] != "win32" or node_report["arch"] != "x64"
+        or node_report["initial"] != 16777216 or len(node_report["shapes"]) != 49
+        or not re.fullmatch(r"v[0-9]+\.[0-9]+\.[0-9]+", node_report["version"])):
+    raise RuntimeError("Perfil Node inesperado")
+
 
 class PROCESS_MEMORY_COUNTERS_EX(ctypes.Structure):
     _fields_ = [
@@ -606,6 +617,7 @@ result = {
     "system_references": references,
     "system_providers": providers,
     "system_symbol_pairs": symbol_pairs,
+    "synthetic_node_x64": node_report["version"],
     "low_integrity_token_configured": low_integrity_token_configured,
     "no_write_up_policy_configured": no_write_up_policy_configured,
     "guard_write_blocked": guard_write_blocked,
@@ -649,6 +661,17 @@ def _windows_system_imports() -> bytes:
 
 
 def _windows_probe_code() -> str:
+    from .f01_wasm_host import PROBE
+
+    node = r"C:\Program Files\nodejs\node.exe"
+    if os.name == "nt" and os.environ.get("GITHUB_ACTIONS") == "true":
+        node = shutil.which("node.exe") or ""
+        if not re.fullmatch(
+            r"[C-D]:\\(?:Program Files\\nodejs|hostedtoolcache\\windows\\node\\"
+            r"[0-9]+\.[0-9]+\.[0-9]+\\x64)\\node\.exe", node, re.IGNORECASE,
+        ):
+            raise SandboxError("Node fora dos caminhos do runner")
+    node_command = [node, "--permission", "--disable-wasm-trap-handler", "-e", PROBE]
     error_codes = repr(WINDOWS_NETWORK_BLOCKED_SOCKET_ERRORS)
     error_placeholder = "__BLOCKED_SOCKET_ERRORS__"
     access_denied_placeholder = "__ACCESS_DENIED_ERROR_CODE__"
@@ -659,6 +682,7 @@ def _windows_probe_code() -> str:
         raise SandboxError("template do probe de recursos Windows inválido")
     if (
         WINDOWS_CHILD.count("__SYSTEM_IMPORTS__") != 1
+        or WINDOWS_CHILD.count("__NODE_COMMAND__") != 1
         or WINDOWS_CHILD.count(error_placeholder) != 1
         or WINDOWS_CHILD.count(access_denied_placeholder) != 1
         or WINDOWS_CHILD.count(resource_placeholder) != 1
@@ -676,6 +700,7 @@ def _windows_probe_code() -> str:
     ).replace(
         process_limit_error_placeholder, str(WINDOWS_PROCESS_LIMIT_ERROR_CODE),
     )
+    probe = probe.replace("__NODE_COMMAND__", repr(node_command))
     compile(resource_probe, "<f01-resource-probe>", "exec")
     compile(probe, "<f01-windows-probe>", "exec")
     return probe
@@ -915,8 +940,12 @@ def _validate_windows_metrics(value: object) -> dict[str, object]:
         "peak_working_set_bytes",
         "peak_commit_bytes", "synthetic_disk_bytes", "elapsed_ms", "cpu_seconds",
     }
+    required.add("synthetic_node_x64")
     if not isinstance(value, dict) or set(value) != required:
         raise SandboxError("esquema de métricas Windows inválido")
+    version = value["synthetic_node_x64"]
+    if not isinstance(version, str) or not re.fullmatch(r"v[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}", version):
+        raise SandboxError("versão da sonda Node inválida")
     boundary_fields = (
         "network_blocked", "appcontainer_isolated", "guard_write_blocked",
         "low_integrity_token_configured", "no_write_up_policy_configured",

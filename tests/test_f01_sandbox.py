@@ -436,7 +436,10 @@ class F01SandboxTests(unittest.TestCase):
         self.assertIn("socket.create_connection", resource_probe)
         self.assertIn("NETWORK_BLOCKED_SOCKET_ERRORS", resource_probe)
         self.assertIn("import re", probe_code)
-        self.assertEqual(probe_code.count("subprocess.run("), 1)
+        self.assertEqual(probe_code.count("subprocess.run("), 2)
+        self.assertIn("subprocess.run(node_command, timeout=8, close_fds=True", probe_code)
+        self.assertIn("--disable-wasm-trap-handler", probe_code)
+        self.assertNotIn("__NODE_COMMAND__", probe_code)
         self.assertNotIn("subprocess.PIPE", probe_code)
         self.assertIn("stdout=None, stderr=None", probe_code)
         self.assertNotIn("memory_probe_code = None", probe_code)
@@ -474,6 +477,7 @@ class F01SandboxTests(unittest.TestCase):
             "system_references": 22,
             "system_providers": 10,
             "system_symbol_pairs": 447,
+            "synthetic_node_x64": "v22.24.0",
             "low_integrity_token_configured": True,
             "no_write_up_policy_configured": True,
             "guard_write_blocked": True,
@@ -505,6 +509,8 @@ class F01SandboxTests(unittest.TestCase):
             {**valid, "system_references": 21},
             {**valid, "system_providers": True},
             {**valid, "system_symbol_pairs": 446},
+            {**valid, "synthetic_node_x64": True},
+            {**valid, "synthetic_node_x64": "v22.24.0x"},
             {key: value for key, value in valid.items() if key != "system_symbol_pairs"},
             {**valid, "processes_started_before_limit": 30},
             {**valid, "process_limit_error_code": 5},
