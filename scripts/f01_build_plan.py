@@ -460,7 +460,8 @@ def check_observed(stream: BinaryIO, candidate: str, system: str) -> dict[str, o
 
 
 def check_pair(statements: object, measurements: object, plan_sha256: str,
-               required: list[dict[str, object]]) -> dict[str, object]:
+               required: list[dict[str, object]], *,
+               run_repository: str = "croquete1/BioLab-Workbench") -> dict[str, object]:
     result = compare(json.dumps(measurements).encode(), plan_sha256)
     if not isinstance(statements, list) or len(statements) != 2:
         raise ValueError
@@ -492,7 +493,7 @@ def check_pair(statements: object, measurements: object, plan_sha256: str,
                     or not isinstance(run, str)):
                 raise ValueError
             match = re.fullmatch(
-                r"https://github\.com/croquete1/BioLab-Workbench/actions/runs/([1-9][0-9]*)/attempts/[1-9][0-9]*",
+                re.escape(f"https://github.com/{run_repository}") + r"/actions/runs/([1-9][0-9]*)/attempts/[1-9][0-9]*",
                 run,
             )
             if not match:
