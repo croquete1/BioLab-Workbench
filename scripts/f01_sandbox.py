@@ -580,10 +580,18 @@ references, providers, symbol_pairs = verify_system_imports()
 
 # O filho herda o AppContainer e o Job Object. Não copiar o runtime para o VHDX.
 node_command = __NODE_COMMAND__
-node_result = subprocess.run(node_command, timeout=8, close_fds=True, capture_output=True)
-if node_result.returncode or len(node_result.stdout) > 2048:
-    raise RuntimeError(f"Node sintético falhou ({node_result.returncode})")
-node_report = json.loads(node_result.stdout)
+# CreatePipe é negado neste perfil. Usar apenas o VHDX já limitado.
+node_output = root / "node-result.json"
+try:
+    with node_output.open("xb") as output:
+        node_result = subprocess.run(node_command, timeout=8, close_fds=True, stdout=output)
+    with node_output.open("rb") as output:
+        response = output.read(2049)
+    if node_result.returncode or len(response) > 2048:
+        raise RuntimeError(f"Node sintético falhou ({node_result.returncode})")
+    node_report = json.loads(response)
+finally:
+    node_output.unlink(missing_ok=True)
 if (node_report["os"] != "win32" or node_report["arch"] != "x64"
         or node_report["initial"] != 16777216 or len(node_report["shapes"]) != 49
         or not re.fullmatch(r"v[0-9]+\.[0-9]+\.[0-9]+", node_report["version"])):
