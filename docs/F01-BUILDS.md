@@ -480,3 +480,27 @@ O [inventário](../scripts/f01_openmm_delivery.py) conserva mapped_objects por i
 O revisor independente deve registar a sua identidade, revisão do produtor, review_sha256, resultados das verificações externas de assinatura e transferência e decisão por alvo. Confrontar cada objeto com a origem e licença, cruzar entradas do linker e dependências do compilador com os mapas, justificar entradas omitidas e identificar código incorporado por cabeçalhos, otimização ou bibliotecas estáticas. Um mapa parcial ou símbolos removidos deixam lacunas. A revisão técnica do autor não satisfaz este requisito.
 
 A consulta dos artefactos Actions de BioLab, openmm/openmm e conda-forge/openmm-feedstock e dos anexos da release OpenMM 8.6.1 devolveu zero em cada caso. Nenhuma prova real foi substituída por fixtures. As opções de qualificação, revisão independente, execução e distribuição permanecem falsas.
+
+### Dependências por objeto
+
+Na #546, adicionar helper:extra.obj em COFF ou out/libhelper.a(extra.o) em ELF sem dependências correspondentes ainda permitia passar a comparação. Os nomes de cabeçalhos eram conferidos globalmente. A proposta openmm-link-evidence-v2 mantém nove blocos por produto e substitui o texto livre de dependências em cada alvo por JSON Lines UTF-8. Cada linha contém exatamente os seguintes campos.
+
+| Campo | Conteúdo |
+| --- | --- |
+| owner | Identificador integral do mapa, incluindo arquivo e membro quando aplicável. Uma linha por identificador distinto. |
+| source | Caminho relativo da unidade de compilação no índice fixado, separado por barras. |
+| sha256 | Digest da fonte idêntico ao do índice. |
+| headers | Objeto de caminhos relativos dos cabeçalhos e respetivos SHA-256 minúsculos. Até 1 MiB por linha e 32 MiB por bloco. |
+
+O [leitor](../scripts/f01_openmm_delivery.py) exige o mesmo conjunto de identificadores no mapa e no JSONL. Rejeita repetições, objetos sem registo, fontes desconhecidas e divergências de nome ou hash. Os cabeçalhos indexados são conferidos pelo digest. Para cabeçalhos externos só existe validação de formato, sujeita a revisão. Preservar registos originais do compilador para verificar a transformação. Não fabricar entradas nem omitir objetos da toolchain que não tenham fonte indexada. Neste caso a comparação fica bloqueada até revisão e ampliação dos materiais.
+
+Em [8.6.1](https://github.com/openmm/openmm/tree/b399af4725573963b46d6c1083fdcf7a37615857), conferi as inclusões de [ReferenceConstantPotential](https://github.com/openmm/openmm/blob/b399af4725573963b46d6c1083fdcf7a37615857/platforms/reference/include/ReferenceConstantPotential.h) e [CpuConstantPotentialForce](https://github.com/openmm/openmm/blob/b399af4725573963b46d6c1083fdcf7a37615857/platforms/cpu/include/CpuConstantPotentialForce.h) para Cholesky e de [ReferenceRMSDForce](https://github.com/openmm/openmm/blob/b399af4725573963b46d6c1083fdcf7a37615857/platforms/reference/src/SimTKReference/ReferenceRMSDForce.cpp) e [ReferenceOrientationRestraintForce](https://github.com/openmm/openmm/blob/b399af4725573963b46d6c1083fdcf7a37615857/platforms/reference/src/SimTKReference/ReferenceOrientationRestraintForce.cpp) para Eigenvalue. Exigir o cabeçalho esperado no próprio registo do consumidor identificado.
+
+Regenerar --proposal e --profile e obter novas medições, recibos e atestações. Preservar as provas anteriores para consulta com a revisão b9e99da. Não transferir aprovações nem converter declarações antigas sem recompilar com evidência adequada.
+
+| Sistema | SHA-256 da proposta v2 |
+| --- | --- |
+| linux-x64 | 06be2e88eba6b610009811a1e6f8be7eef6bcf7a3b2933228af3d1315b53e3e0 |
+| windows-x64 | b271ffc98922ff29558f840d604ad4d485a00cd39bb9916152a346616207bc76 |
+
+A cobertura é limitada às linhas que o leitor reconhece nos mapas. A correspondência entre declarações não prova a sua autenticidade, a ausência de objetos omitidos, os direitos ou a ligação efetiva. Sem ativação ou execução de upstreams.

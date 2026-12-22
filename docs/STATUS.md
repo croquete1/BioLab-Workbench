@@ -1,5 +1,9 @@
 # Estado e continuidade
 
+## F01 — Dependências dos objetos ligados
+
+A [#546](https://github.com/croquete1/BioLab-Workbench/pull/546) entrou em b9e99da com [aprovação do proprietário em regime F01 assistido](https://github.com/croquete1/BioLab-Workbench/pull/546#issuecomment-7958435487) e [CI pós-merge](https://github.com/croquete1/BioLab-Workbench/actions/runs/51107407261). A [proposta v2](F01-BUILDS.md#dependências-por-objeto) liga cada objeto reconhecido à fonte e aos cabeçalhos declarados. As medições v1 ficam históricas. Testes sintéticos, sem quatro entregas reais, composição integral ou revisão independente. Questão OpenMM pendente. 3/47 e 1/14.
+
 ## F01 — Conferência conjunta das quatro entregas
 
 A [#545](https://github.com/croquete1/BioLab-Workbench/pull/545) entrou em 723d70c com [aprovação do proprietário em regime F01 assistido](https://github.com/croquete1/BioLab-Workbench/pull/545#issuecomment-7957819969) e [CI pós-merge](https://github.com/croquete1/BioLab-Workbench/actions/runs/51103213113). A [conferência conjunta](F01-BUILDS.md#revisão-conjunta-das-quatro-entregas) cruza IDs entre sistemas e conserva os objetos reconhecidos para revisão. Apenas ensaios sintéticos. Faltam quatro compilações reais com mapas e atestações, prova de composição integral e revisão independente. Questão OpenMM pendente. 3/47 e 1/14.

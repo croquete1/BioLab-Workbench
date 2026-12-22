@@ -79,7 +79,7 @@ class ProducerTests(unittest.TestCase):
                           "final_linkage_verified", "redistribution_authorized"):
                 self.assertIs(result[field], False)
             for wrong in (a + a + pair, data[:-1], data + b"x", data[:-1] + b"!",
-                          a + b + frame(artifact.replace(b"out/", b"alt/")) * 2):
+                          a + b + frame(artifact.replace(b"out", b"alt")) * 2):
                 with self.assertRaises(ValueError):
                     check(wrong)
 

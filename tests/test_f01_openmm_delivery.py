@@ -13,6 +13,17 @@ from tests.test_f01_openmm_composition import elf, pe
 frame = plans.BuildPlanTests.frame
 
 
+def dependency(owner, key):
+    source, header = audit.SOURCES[key]
+    files = audit.inventory()["files"]
+    headers = {}
+    if header:
+        path = audit.PREFIX + header
+        headers[path] = files[path]["sha256"]
+    return json.dumps({"owner": owner, "source": source, "sha256": files[source]["sha256"],
+                       "headers": headers}).encode() + b"\n"
+
+
 def sample(system):
     parts = []
     for index, role in enumerate(audit.TARGETS):
@@ -33,9 +44,9 @@ def sample(system):
         else:
             link_map = b"VMA LMA Size Align Out In Symbol\n" + b"".join(
                 b" 1100 1100 2c 4 out/" + name + b":(.text)\n" for name in names)
-        objects = b" ".join(b"out/" + name for name in names)
-        headers = (b"jama_cholesky.h jama_eig.h", b"jama_cholesky.h", b"")[index]
-        parts.extend((binary + bytes([index]), link_map, objects + b": " + headers))
+        deps = b"".join(dependency(("out:" if windows else "out/") + name.decode(), key)
+                        for name, key in zip(names, audit.ANCHORS[role], strict=True))
+        parts.extend((binary + bytes([index]), link_map, deps))
     return parts
 
 
@@ -67,7 +78,7 @@ class DeliveryTests(unittest.TestCase):
                 self.assertIs(result[field], False)
             for data in (stream[:-1], stream + b"x", prefix + frame(artifact + b"x") * 2,
                          prefix + frame(artifact) + frame(artifact[:-1] + b"!"),
-                         prefix + frame(artifact.replace(b"out/", b"alt/")) * 2,
+                         prefix + frame(artifact.replace(b"out", b"alt")) * 2,
                          prefix + frame(artifact.replace(b"libc", b"libx")
                                         .replace(b"kernel32", b"kernel33")) * 2):
                 with self.assertRaises(ValueError):
@@ -148,10 +159,31 @@ class DeliveryTests(unittest.TestCase):
              b" 1100 1100 2c 4 out/libhelper.a(extra.o):(.text)\n"),
         ):
             parts = sample(system)
-            parts[1] += row * 2
+            key = "ReferenceOrientationRestraintForce"
+            owner = owner.replace(b"extra", key.encode())
+            parts[1] += row.replace(b"extra", key.encode()) * 2
+            with self.assertRaises(ValueError):
+                audit.inspect_text(system, "core", parts[1], parts[2], parts[0])
+            parts[2] += dependency(owner.decode(), key)
             raw = b"".join(map(frame, parts))
             _, reports = audit.delivery(io.BytesIO(frame(raw)), system, "test")
             self.assertEqual(reports["core"]["mapped_objects"].count(owner.decode()), 1)
+
+    def test_per_object_evidence(self):
+        for system in audit.build.SYSTEMS:
+            parts = sample(system)
+            a, b = map(json.loads, parts[2].splitlines())
+            for wrong in (dict(a, owner=b["owner"]), dict(a, sha256="0"*64),
+                          dict(a, source=b["source"], sha256=b["sha256"]),
+                          dict(a, headers=b["headers"]),
+                          dict(a, headers={path: "0"*64 for path in a["headers"]}),
+                          dict(a, headers={**a["headers"], "jama_svd.h": "0"*64}),
+                          dict(a, headers={**a["headers"], "../bad": "0"*64})):
+                parts[2] = b"".join(json.dumps(row).encode() + b"\n" for row in (wrong, b))
+                artifact = b"".join(map(frame, parts))
+                data = frame(json.dumps(statements_for(system, artifact)).encode()) + frame(artifact)*2
+                with self.assertRaises(ValueError):
+                    audit.verify(io.BytesIO(data), system)
 
     def test_scope(self):
         with self.assertRaises(ValueError):
