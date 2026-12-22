@@ -1,5 +1,9 @@
 # Estado e continuidade
 
+## F01 após a [#521](https://github.com/croquete1/BioLab-Workbench/pull/521)
+
+Integrada em 5a461bc com [registo da instrução](https://github.com/croquete1/BioLab-Workbench/pull/521#issuecomment-7932650417). [CI pós-merge](https://github.com/croquete1/BioLab-Workbench/actions/runs/50942160951) Windows/Linux 8/8, upstream-smoke dispensado. [Verificação CLANG64](F01-LLVM.md) com seis assinaturas internas, 32 pacotes diretos e 390 de 393 arquivos dos ambientes. As importações estáticas de llvm-mt estão cobertas. Recuperar as revisões originais de libpsl, curl e libcurl ou avaliar uma base nova. Manter pendentes a confiança independente, os direitos e a adoção de CLANG64. Sem execução de upstreams ou redistribuição. F01 aberta, 3/47 e 1/14.
+
 ## F01 após a [#520](https://github.com/croquete1/BioLab-Workbench/pull/520)
 
 Integrada em 3399ad8 com [aprovação do proprietário em regime F01 assistido](https://github.com/croquete1/BioLab-Workbench/pull/520#issuecomment-7930875756) para avaliação documental de PME CPU e PocketFFT. [CI pós-merge](https://github.com/croquete1/BioLab-Workbench/actions/runs/50929759159) Windows/Linux 8/8, upstream-smoke dispensado. [Planos OpenMM](F01-BUILDS.md) com PME e testes CPU ativos na receita e 22 materiais exigidos por sistema. [Fontes CLANG64](F01-LLVM.md) com 39 entradas declaradas, três árvores Git conferidas e suplemento libxml2 identificado. Verificar as seis assinaturas internas e as dependências de construção antes de alegar suficiência. A adoção de CLANG64 continua pendente. Sem execução de upstreams ou redistribuição. F01 aberta, 3/47 e 1/14.

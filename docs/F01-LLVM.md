@@ -359,3 +359,46 @@ A receita seleciona o script pelo ambiente. O arquivo 2.15.4-3 só inclui libxml
 Usar `python -m scripts.f01_source_coverage` com Python 3.14 e suporte tar Zstandard. Em stdin binário concatenar os arquivos de sources do [índice](f01-openmm-inputs.json) por chave ordenada, sem assinaturas externas. Imediatamente após cada arquivo CRT, headers e winpthreads inserir o tar Git correspondente. Terminar com o original CLANG64 de libxml2. O comparador confere os bytes dos tar fornecidos. A regeneração dos tar a partir dos packs é uma verificação externa separada.
 
 Entrada real de 1 168 804 683 bytes aceite. Um bit alterado no último byte e um sufixo adicional, em ensaios separados, deram código 1 sem resultado parcial. Esta prova cobre materiais declarados e o suplemento identificado. Não demonstra a completude de dependências de construção, a correspondência de todos os scripts condicionais, a reprodução dos binários ou o direito de redistribuição.
+
+## Assinaturas internas e ambientes de construção CLANG64
+
+[Reserva #7](https://github.com/croquete1/BioLab-Workbench/issues/7#issuecomment-7932656518) e [extensão](https://github.com/croquete1/BioLab-Workbench/issues/7#issuecomment-7932826704) sobre 5a461bcb1681a548880e15d130c045bf36f2df4b. Revisão técnica por agente — não independente. [Assinaturas, pacotes, versões e proveniência por ambiente](f01-source-trust.json).
+
+### Seis assinaturas internas
+
+Windows, Python 3.14.4 e GnuPG 2.4.9. Conferi os 11 arquivos contra os pins da #520 e os pares internos contra a #521. Obtive as quatro chaves públicas no [servidor Ubuntu](https://keyserver.ubuntu.com/) por impressão completa, em chaveiro temporário sem recuperação automática. Para cada entrada exigi código zero de gpg --verify, VALIDSIG e impressão contida em validpgpkeys do .SRCINFO correspondente. Repetir com a assinatura destacada primeiro e o ficheiro assinado depois. Os hashes das respostas do servidor são observações locais. Não instalei confiança permanente.
+
+| Material | Ocorrências | Impressão VALIDSIG | Algoritmo de resumo |
+|---|---:|---|---|
+| llvm-project 23.1.8 | 3 | D574BD5D1D0E98895E3BF90044F2485E45D59042 | SHA-256 |
+| libiconv 1.19.1 | 1 | E0FFBD975397F77A32AB76ECB6301D9E1BBEAC08 | SHA-512 |
+| zlib 1.4 | 1 | 5ED46A6721D365587791E2AA783FCD8E58BCAFBA | SHA-1 |
+| zstd 1.6.0 | 1 | 4EF4AC63455FC9F4545D9B7DEF8FE99528B52FFD | SHA-512 |
+
+Três receitas partilham o mesmo par LLVM. Quatro pares distintos. A alteração de um bit numa cópia de zlib produziu BADSIG e código 1. Manter a ressalva do algoritmo legado em zlib, os SHA-256 fixados e a exigência de confirmação independente das raízes. O resultado de GnuPG não prova a identidade civil do assinante.
+
+### Dependências de construção
+
+Li .PKGINFO dos 20 pacotes CLANG64 fixados e os respetivos .BUILDINFO, em vez de converter os nomes UCRT64 de .SRCINFO. As 128 declarações diretas abrangem 26 nomes e 32 pacotes com versão e arquitetura. Os 32 estão assinados e disponíveis. O fornecedor de cc depende do ambiente e inclui cinco versões de clang. Não juntar as versões num ambiente único.
+
+Nos 20 registos de construção há 393 identificadores instalados distintos. Obtive 390 arquivos, 1 630 966 716 bytes, com assinaturas destacadas verificadas antes de interpretar os metadados. Mesma chave MSYS2 fixada na #515, VALIDSIG 5F944B027F7FE2091985AA2EFA11531AA0AA7F57. Uma primeira leitura parcial de MLIR falhou. Repeti com o tamanho completo de 169 086 032 bytes e a assinatura conferiu. Os identificadores originais não fixam hashes dos pacotes instalados. Os hashes observados são de arquivos assinados com o mesmo identificador.
+
+A pesquisa de dependências segue depend e provides no ambiente de cada produtor, com controlo de ciclos. Conferi 48 restrições distintas de igualdade ou mínimo numérico no subconjunto observado. Os 393 identificadores incluem ferramentas instaladas que podem não participar na compilação. Há três lacunas no [repositório MSYS2](https://repo.msys2.org/msys/x86_64/) e nos [espelhos consultados](https://www.msys2.org/docs/mirrors/).
+
+- libpsl-0.23.3-1-x86_64 impede resolver a árvore de CRT, headers, libwinpthread e winpthreads.
+- curl-8.24.0-1-x86_64 e libcurl-8.24.0-1-x86_64 pertencem ao ambiente zlib, fora do percurso observado a partir das dependências diretas.
+- Os índices consultados oferecem revisão 2. Não substituir silenciosamente a revisão 1. Procurar os arquivos originais assinados ou propor nova base com novos pins e repetição independente.
+
+O metapacote autotools 2026.08.04-1 declara tamanho instalado zero e não contém campo license em .PKGINFO. Não inferir direitos dos componentes agregados. Git MSYS declara GPL-2.0-only. Manter as ferramentas de construção fora da distribuição. Rever separadamente os componentes incorporados e os avisos finais.
+
+### llvm-mt e adoção
+
+Conferi o membro da #520 e as duas DLL da #516 por SHA-256. Inspeção estática com dumpbin /imports e /exports, mesmo hash da #516 e Authenticode Valid para dumpbin e link. As 39 importações de sistema são subconjunto dos 447 pares da #518. Encontrei as 33 exportações requeridas de libLLVM-23.dll e as sete de libc++.dll. O campo imports_unverified do comparador histórico da #520 descreve os limites daquele comparador. A nova leitura não demonstra carga, ABI, encaminhamento de exportações ou necessidade efetiva de CMAKE_MT no perfil MinGW.
+
+Recomendação — adiar a adoção em planos executáveis e a redistribuição. Conservar a alternativa documental CLANG64. Não houve instalação ou execução de qualquer pacote.
+
+### Repetição offline
+
+Usar `python -m scripts.f01_source_trust` com Python 3.14 e suporte tar Zstandard. Em stdin binário concatenar, por ordem lexicográfica de chave em cada grupo do índice, os seis .SRCINFO de signatures, cada pacote de archives com a sua assinatura e, para cada chave de owners, .BUILDINFO seguido de .PKGINFO. Os nomes de archives recebem .pkg.tar.zst e a assinatura acrescenta .sig. Usar [CLANG64](https://repo.msys2.org/mingw/clang64/) para o prefixo mingw-w64-clang-x86_64- e MSYS x86_64 para os restantes.
+
+Entrada real de 1 631 353 742 bytes conferida. O comparador valida os pins, a elegibilidade das chaves declaradas, os metadados e a resolução por ambiente. Não repete GnuPG, dumpbin ou a extração inicial dos registos dos produtores. Uma comparação bem-sucedida preserva a lista de arquivos indisponíveis e não autoriza execução.
