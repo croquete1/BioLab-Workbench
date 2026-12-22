@@ -226,6 +226,20 @@ A regressão de morte abrupta liga dois processos de teste por um pipe. O teste 
 
 A biblioteca não inicia, sinaliza ou espera processos. A classificação recebe a causa da paragem do supervisor, sem a inferir de um código de saída. Não autentica a origem, não identifica árvores de processos nem deteta filhos órfãos. Uma saída técnica bem-sucedida não valida resultados científicos. A integração de um executor continua sujeita às condições de revisão e isolamento do roadmap.
 
+### F02.2 — Revisão técnica do isolamento de processos
+
+Base b6a6c96, [reserva #534](https://github.com/croquete1/BioLab-Workbench/issues/534). Revisão por agente, não independente. A saída do proprietário liberta o bloqueio da fila. A reabertura converte running em interrupted. Nenhuma destas observações confirma a saída dos descendentes. A nova [prova sintética](../tests/test_process_tree.py) usa uma [fixture fixa](../tests/fixtures/process_tree.py) que cria um descendente e termina com código 37. O descendente sobrevive ao EOF, sinaliza que está ativo e tem vida limitada a 30 segundos. Nenhum PID é persistido na fila.
+
+| Fronteira | Prova e limite |
+|---|---|
+| Windows | O líder aguarda sinal após associação ao Job Object da sonda existente. Depois da saída do líder, conferir um processo ativo e um handle ainda não sinalizado. Num ensaio, terminar o Job Object, exigir zero processos e conferir o handle. Noutro, fechar o último handle do job com KILL_ON_JOB_CLOSE e observar o fim pelo handle do descendente. O próprio teste não configura AppContainer. |
+| Linux | Um intérprete de teste separado recebe o papel de subreaper. Depois de recolher o líder, confirma por waitpid que o órfão é seu filho vivo. Usa pidfd para sinalizar a mesma identidade. O trabalhador ignora TERM. Após KILL, exigir o estado de saída pelo sinal esperado e ausência de filhos por waitpid. Não demonstra confinamento por cgroup nem morte do próprio subreaper. |
+| Falha de limpeza | A contagem simulada que continua positiva após o prazo Windows tem de devolver erro. Em Linux a revisão de run_linux encontrou um ID ainda por validar no caminho de limpeza e a interpretação de qualquer erro de inspect como remoção. Tratar separadamente antes de confiar nessa prova. |
+
+Reproduzir com `python -W error -m unittest -v tests.test_process_tree`. Os testes são autónomos, sem comandos fornecidos pelo utilizador, instalação ou execução científica. Não transferir a associação tardia de um líder cooperante para processos externos.
+
+Para produção, a revisão independente deve cobrir a associação antes da primeira instrução não confiável, a continuidade da supervisão se o proprietário morrer, a terminação de toda a árvore e a prova de ausência de processos antes de libertar recursos ou retomar. Testar falha de captura, perda do supervisor, falha de observação, cancelamento concorrente, timeout e falha de limpeza. Uma observação inconclusiva não autoriza retoma. A API atual só regista metadados. O executor e alterações de isolamento estão fora da vertente A do [roadmap](ROADMAP.md).
+
 ## Serialização das descrições — redução de alocações temporárias
 
 Os três comandos de descrição constroem a resposta JSON diretamente num buffer `String` após validação integral. A descrição conjunta acrescenta ambos os objetos ao mesmo buffer, sem materializar uma resposta JSON separada para cada lado, vetor de strings por entrada, concatenação intermédia ou strings de digests. O transporte continua a receber a resposta integral antes da escrita; limites, ordem, códigos de saída, campos e bytes do contrato v1 mantêm-se. Esta alteração elimina estruturas temporárias identificadas por inspeção do código; não constitui medição de tempo ou memória, nem otimização de um motor científico.
