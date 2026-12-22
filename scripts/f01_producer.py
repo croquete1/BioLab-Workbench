@@ -19,6 +19,27 @@ PREDICATE = "https://slsa.dev/provenance/v1"
 
 
 @dataclass(frozen=True)
+class Origin:
+    repository: str
+    repository_id: str
+    owner_id: str
+
+    def __post_init__(self) -> None:
+        if (not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9-]{0,38}/[a-zA-Z0-9_][a-zA-Z0-9_.-]{0,99}",
+                             self.repository)
+                or any(not re.fullmatch("[1-9][0-9]{0,19}", value)
+                       for value in (self.repository_id, self.owner_id))):
+            raise ValueError
+
+    def reference(self, workflow: str, revision: str) -> "Reference":
+        return Reference(self.repository, self.repository_id, self.owner_id,
+                         "refs/heads/main", workflow, revision)
+
+
+LOCAL = Origin(PROJECT, "1487464566", "16768315")
+
+
+@dataclass(frozen=True)
 class Reference:
     repository: str
     repository_id: str
@@ -182,7 +203,7 @@ def check_transfer(record: dict, run: dict, job: dict, observed: dict,
 
 
 def receipt(measured: dict, run_id: int, attempt: int, build_job: int, signer_job: int,
-            artifact_id: int, received_at: str) -> dict:
+            artifact_id: int, received_at: str, *, repository: str = PROJECT) -> dict:
     """Bind the byte measurement to one handoff, not just to a shared digest."""
     for value in (run_id, attempt, build_job, signer_job, artifact_id):
         identifier(value)
@@ -190,7 +211,7 @@ def receipt(measured: dict, run_id: int, attempt: int, build_job: int, signer_jo
         raise ValueError
     timestamp(received_at)
     body = {
-        "schema": "f01-signer-receipt-v1", "repository": PROJECT,
+        "schema": "f01-signer-receipt-v1", "repository": repository,
         "run_id": run_id, "attempt": attempt, "build_job": build_job, "signer_job": signer_job,
         "artifact_id": artifact_id, "received_at": received_at,
         "plan_sha256": measured["plan_sha256"], "sha256": measured["sha256"],
@@ -201,7 +222,7 @@ def receipt(measured: dict, run_id: int, attempt: int, build_job: int, signer_jo
             "content": base64.b64encode(encoded).decode("ascii")}
 
 
-def measure_receipt(stream: BinaryIO, system: str, ids: list[int]) -> dict:
+def measure_receipt(stream: BinaryIO, system: str, ids: list[int], *, origin: Origin = LOCAL) -> dict:
     # Never reopen a mutable path, accept a caller's digest or parse untrusted executables here.
     if len(ids) != 5:
         raise ValueError
@@ -209,7 +230,7 @@ def measure_receipt(stream: BinaryIO, system: str, ids: list[int]) -> dict:
     measured = build.measure(stream, key)
     now = datetime.now(timezone.utc).isoformat(timespec="seconds").replace("+00:00", "Z")
     return {"subject": {"name": "artifact", "digest": {"sha256": measured["sha256"]}},
-            "byproduct": receipt(measured, *ids, received_at=now),
+            "byproduct": receipt(measured, *ids, received_at=now, repository=origin.repository),
             "attestation_verified": False, "producer_qualified": False,
             "immutable_transfer_verified": False,
             "execution_authorized": False, "redistribution_authorized": False}
@@ -227,25 +248,25 @@ def check_receipt(statement: dict, times: list[datetime], measured: dict, artifa
         if not timestamp(signer["started_at"]) <= timestamp(received) <= min(times):
             raise ValueError
         expected = receipt(measured, run["id"], run["run_attempt"], job["id"],
-                           signer["id"], artifact_id, received)
+                           signer["id"], artifact_id, received, repository=run["repository"]["full_name"])
         if item != expected:
             raise ValueError
     except (TypeError, KeyError) as error:
         raise ValueError from error
 
 
-def profile(system: str, revision: str) -> dict:
+def profile(system: str, revision: str, origin: Origin = LOCAL) -> dict:
     if system not in build.SYSTEMS:
         raise ValueError
     workflow = "f01-openmm-" + system + ".yml"
-    ref = Reference(PROJECT, "1487464566", "16768315", "refs/heads/main", workflow, revision)
+    ref = origin.reference(workflow, revision)
     fields = ref.fields()
     requirements = build.plan("openmm", system)["requirements"]
-    return {"workflow": workflow, "revision": revision, "trigger": "workflow_dispatch",
+    return {"origin": vars(origin).copy(), "workflow": workflow, "revision": revision, "trigger": "workflow_dispatch",
             "jobs": {"build": requirements["runner"], "sign": "ubuntu-24.04"},
             "limits": requirements["limits"], "runs": 2,
             "plan_sha256": build.fingerprint(delivery.proposal(system)),
-            "verify_args": ["attestation", "verify", "artifact", "--repo", PROJECT,
+            "verify_args": ["attestation", "verify", "artifact", "--repo", origin.repository,
                             "--deny-self-hosted-runners", "--cert-oidc-issuer", ISSUER,
                             "--cert-identity", fields["subjectAlternativeName"],
                             "--signer-digest", revision, "--source-ref", ref.ref,
@@ -257,9 +278,12 @@ def profile(system: str, revision: str) -> dict:
 
 def compare(stream: BinaryIO, system: str, workflow: str, revision: str,
             names: tuple[str, str] | None = None, *, transfers: bool = False,
-            receipts: bool = False, joint: bool = False) -> dict:
+            receipts: bool = False, joint: bool = False,
+            origin: Origin = LOCAL) -> dict:
+    if origin != LOCAL and not joint:
+        raise ValueError
     if joint:
-        config = profile(system, revision)
+        config = profile(system, revision, origin)
         if workflow != config["workflow"] or names != ("build", "sign") or not receipts:
             raise ValueError
     if receipts and not transfers:
@@ -268,7 +292,7 @@ def compare(stream: BinaryIO, system: str, workflow: str, revision: str,
     if transfers and names is None:
         raise ValueError
     uploads = []
-    reference = Reference(PROJECT, "1487464566", "16768315", "refs/heads/main", workflow, revision)
+    reference = origin.reference(workflow, revision)
     key = build.fingerprint(delivery.proposal(system))
     if joint:
         records = decode(build.metadata_frame(stream))
@@ -292,7 +316,7 @@ def compare(stream: BinaryIO, system: str, workflow: str, revision: str,
                 if not isinstance(run, dict) or run.get("event") != config["trigger"]:
                     raise ValueError
                 run_id, attempt = identifier(run.get("id")), identifier(run.get("run_attempt"))
-                uri = f"https://github.com/{PROJECT}/actions/runs/{run_id}/attempts/{attempt}"
+                uri = f"https://github.com/{origin.repository}/actions/runs/{run_id}/attempts/{attempt}"
                 if uri not in pending:
                     raise ValueError
                 exports.append(pending.pop(uri))
@@ -327,8 +351,9 @@ def compare(stream: BinaryIO, system: str, workflow: str, revision: str,
             _, run, job = uploads[i]
             check_receipt(statement, times, observations[i], ids[i], run, job, signers[i])
     statements = [row[0] for row in exports]
-    result = build.check_pair(statements, observations, key, delivery.materials(system))
-    return {**result, "transfer_records_match": transfers, "artifact_ids": ids,
+    result = build.check_pair(statements, observations, key, delivery.materials(system),
+                              run_repository=origin.repository)
+    return {**result, "origin": vars(origin).copy(), "transfer_records_match": transfers, "artifact_ids": ids,
             "receipt_fields_match": receipts,
             "immutable_transfer_verified": False, "run_records_match": names is not None,
             "exported_identity_fields_match": True, "producer_qualified": False,
@@ -337,18 +362,31 @@ def compare(stream: BinaryIO, system: str, workflow: str, revision: str,
 
 
 def main() -> int:
-    if len(sys.argv) == 4 and sys.argv[1] in ("--profile", "--joint-receipts"):
-        system, revision = sys.argv[2:]
-        config = profile(system, revision)
-        if sys.argv[1] == "--profile":
+    args = sys.argv
+    origin = LOCAL
+    if args[1:2] == ["--external"]:
+        if len(args) < 6 or args[5] not in ("--profile", "--joint-receipts", "--measure-receipt"):
+            raise ValueError
+        origin = Origin(*args[2:5])
+        if (origin.repository.lower() == PROJECT.lower() or origin.repository_id == LOCAL.repository_id
+                or origin.owner_id == LOCAL.owner_id
+                or origin.repository.split("/")[0].lower() == PROJECT.split("/")[0].lower()):
+            raise ValueError
+        args = [args[0], *args[5:]]
+    if len(args) == 4 and args[1] in ("--profile", "--joint-receipts"):
+        system, revision = args[2:]
+        config = profile(system, revision, origin)
+        if args[1] == "--profile":
             return write_inventory_json(config)
         return write_inventory_json(compare(sys.stdin.buffer, system, config["workflow"], revision,
-                                            ("build", "sign"), transfers=True, receipts=True, joint=True))
-    if sys.argv[1:2] == ["--measure-receipt"]:
-        if len(sys.argv) != 8 or any(not re.fullmatch(r"[1-9][0-9]{0,19}", v) for v in sys.argv[3:]):
+                                            ("build", "sign"), transfers=True, receipts=True, joint=True, origin=origin))
+    if args[1:2] == ["--measure-receipt"]:
+        if len(args) != 8 or any(not re.fullmatch(r"[1-9][0-9]{0,19}", v) for v in args[3:]):
             raise ValueError
-        return write_inventory_json(measure_receipt(sys.stdin.buffer, sys.argv[2],
-                                                    [int(v) for v in sys.argv[3:]]))
+        return write_inventory_json(measure_receipt(sys.stdin.buffer, args[2],
+                                                    [int(v) for v in args[3:]], origin=origin))
+    if origin != LOCAL:
+        raise ValueError
     names = None
     receipts = len(sys.argv) == 7 and sys.argv[4] == "--receipts"
     transfers = receipts or (len(sys.argv) == 7 and sys.argv[4] == "--transfers")

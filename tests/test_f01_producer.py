@@ -5,6 +5,7 @@ import hashlib
 import io
 import json
 import unittest
+from unittest.mock import patch
 
 from scripts import f01_producer as producer
 from tests.test_f01_openmm_delivery import frame, sample, statements_for
@@ -234,6 +235,61 @@ class ProducerTests(unittest.TestCase):
             jobs["jobs"][1]["labels"] = ["other"]
             with self.assertRaises(ValueError):
                 check(records)
+
+    def test_external_pair(self):
+        origin = producer.Origin("independent/binaries", "101", "102")
+        for system in producer.build.SYSTEMS:
+            config = producer.profile(system, REF.revision, origin)
+            self.assertIn(origin.repository, config["verify_args"])
+            reference = origin.reference(config["workflow"], REF.revision)
+            raw = b"".join(map(frame, sample(system)))
+            measured = producer.build.measure(io.BytesIO(raw), config["plan_sha256"])
+            records, metadata = [], []
+            for n, statement in enumerate(statements_for(system, raw), 1):
+                run, jobs = attempt(n, system)
+                run["repository"].update(id=101, full_name=origin.repository, owner={"id": 102})
+                run["path"] = ".github/workflows/" + config["workflow"]
+                jobs["jobs"][1]["labels"] = [config["jobs"]["sign"]]
+                artifact = artifact_record(n, raw)
+                artifact["workflow_run"].update(repository_id=101, head_repository_id=101)
+                artifact["url"] = artifact["url"].replace(REF.repository, origin.repository)
+                metadata.extend((run, jobs, artifact))
+                details = statement["predicate"]["runDetails"]
+                details["metadata"]["invocationId"] = details["metadata"]["invocationId"].replace(
+                    REF.repository, origin.repository)
+                item = producer.receipt(measured, n, 1, n*10, n*10+1, n,
+                                        "2026-01-01T10:02:30Z", repository=origin.repository)
+                details["byproducts"] = [item]
+                record = export(statement)
+                record["verificationResult"]["signature"]["certificate"].update(reference.fields())
+                records.append(record)
+
+            def check(expected):
+                info = b"".join(frame(json.dumps(row).encode()) for row in [records, *metadata])
+                return producer.compare(io.BytesIO(info + frame(raw)*2), system, config["workflow"],
+                                        REF.revision, ("build", "sign"), transfers=True, receipts=True,
+                                        joint=True, origin=expected)
+
+            result = check(origin)
+            self.assertTrue(result["receipt_fields_match"])
+            self.assertFalse(result["producer_qualified"])
+            for other in (producer.LOCAL, producer.Origin(origin.repository, "101", "103"),
+                          producer.Origin(origin.repository, "104", "102")):
+                with self.assertRaises(ValueError):
+                    check(other)
+            details["byproducts"] = [producer.receipt(measured, 2, 1, 20, 21, 2, "2026-01-01T10:02:30Z")]
+            records[-1] = export(statement)
+            records[-1]["verificationResult"]["signature"]["certificate"].update(reference.fields())
+            with self.assertRaises(ValueError):
+                check(origin)
+
+    def test_external_cli_rejects_local_or_malformed_identity(self):
+        for repo, rid, oid in (("croquete1/other", "1", "2"), ("other/repo", REF.repository_id, "2"),
+                               ("other/repo", "1", REF.owner_id), ("other/..", "1", "2"),
+                               ("other/repo", "01", "2"), ("other/repo", "1", "0")):
+            args = ["cli", "--external", repo, rid, oid, "--profile", "linux-x64", REF.revision]
+            with patch.object(producer.sys, "argv", args), self.assertRaises(ValueError):
+                producer.main()
 
     def test_measurement_is_over_the_raw_subject(self):
         system = "linux-x64"

@@ -1,5 +1,9 @@
 # Estado e continuidade
 
+## F01 — Entregas de produtor externo
+
+A [#541](https://github.com/croquete1/BioLab-Workbench/pull/541) entrou em 1dc2672 com [aprovação do proprietário em regime F01 assistido](https://github.com/croquete1/BioLab-Workbench/pull/541#issuecomment-7954407827) e [CI pós-merge](https://github.com/croquete1/BioLab-Workbench/actions/runs/51080588814). A [alternativa externa](F01-BUILDS.md#entregas-de-terceiros) permite conferir um par por SO sem ativar o produtor próprio. Os ensaios Debian mostram reprodutibilidade em Linux e os pacotes conferidos correspondem ao índice assinado. Faltam mapas e atestações de cada execução. Sem par Windows disponível no pipeline consultado. Zero pares aceites. Mantêm-se 3/47 e 1/14, ativação adiada e questão OpenMM pendente.
+
 ## F01 — Revisão de ativação e amostras conda-forge
 
 A [#540](https://github.com/croquete1/BioLab-Workbench/pull/540) entrou em 32b8a06 com [aprovação do proprietário em regime F01 assistido](https://github.com/croquete1/BioLab-Workbench/pull/540#issuecomment-7953574961) e [CI pós-merge](https://github.com/croquete1/BioLab-Workbench/actions/runs/51075203480). A [revisão de ativação](F01-BUILDS.md#revisão-de-ativação) identificou lacunas de revisão e de produção. Duas amostras reais 8.6.1 coincidiram com os hashes publicados por conda-forge. Ambas declaram CUDA e PME e não listam mapas .map. Proposta de excluir as duas entregas do perfil atual. Sem prova de receção pelo assinante. Permanecem pendentes a revisão independente e duas entregas atestadas por sistema. Questão OpenMM pendente. 3/47 e 1/14.

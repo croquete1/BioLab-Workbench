@@ -382,3 +382,32 @@ Em Windows com Python 3.14.4, passar o pacote bruto por stdin a `python -m scrip
 Nenhum dos dois inventários lista ficheiros .map. Ambos declaram cuda-version >=12.9,<13 e incluem avisos GPL, LGPL e Licenses.txt. Não inferir os direitos dos componentes nem a composição efetiva a partir do inventário. As consultas GitHub de atestações por cada digest nos repositórios openmm/openmm e conda-forge/openmm-feedstock devolveram HTTP 404. Isto não exclui outros canais de assinatura. HTTPS e o catálogo do mesmo distribuidor permitem conferir os bytes recebidos localmente, sem provar a receção imutável pelo assinante.
 
 Proposta de excluir estas duas amostras como entregas do perfil CPU. Manter a alternativa de um produtor externo revisto que forneça o perfil correto, declarações verificáveis e mapas. Não generalizar a inspeção dos dois inventários às outras 34 variantes. Sem integração de dados ou pesos, execução científica ou autorização de redistribuição.
+
+### Entregas de terceiros
+
+O leitor anterior fixava o BioLab como repositório de execução, inclusive nas URIs das tentativas e no recibo. Proponho avaliar um produtor GitHub Actions de outro proprietário por par. Fixar previamente por canal independente o nome completo, IDs numéricos de repositório e proprietário e SHA da main externa. Nunca retirar esses valores da entrega a avaliar. Não confiar apenas no nome do repositório. A identidade diferente não prova independência operacional.
+
+```text
+python -m scripts.f01_producer --external DONO/REPO REPO_ID DONO_ID --profile SISTEMA SHA
+python -m scripts.f01_producer --external DONO/REPO REPO_ID DONO_ID --measure-receipt SISTEMA RUN TENTATIVA JOB_BUILD_ID JOB_SIGN_ID ARTEFACTO_ID
+python -m scripts.f01_producer --external DONO/REPO REPO_ID DONO_ID --joint-receipts SISTEMA SHA
+```
+
+O perfil devolve os argumentos de verificação para a origem externa. A medição destina-se ao assinante externo. A comparação exige os nove blocos descritos acima, duas execuções distintas do mesmo workflow externo por SO e o recibo correspondente a cada entrega. Mantêm-se o buildType do contrato BioLab, plano, materiais, imagens, mapas e dependências dos três alvos. Os modos anteriores continuam locais. Conferir externamente a identidade do produtor, revisão independente, assinaturas, permissões, isolamento, cronologia e composição efetiva. O software só compara evidência offline. Não concede acesso nem ativa qualquer produtor.
+
+#### Linux amd64
+
+O [ensaio Debian](https://tests.reproducible-builds.org/debian/rb-pkg/unstable/amd64/openmm.html) de 2026-12-04 para 8.6.1+dfsg-3 reporta duas compilações reproduzíveis. O [registo](https://tests.reproducible-builds.org/debian/rbuild/unstable/amd64/openmm_8.6.1+dfsg-3.rbuild.log.gz) indica a remoção dos dois ficheiros .buildinfo.asc. O [segundo log](https://tests.reproducible-builds.org/debian/logs/unstable/amd64/openmm_8.6.1+dfsg-3.build2.log.gz) inclui a ligação de CPU e PME. Os cinco SHA-256 publicados no [ensaio](https://tests.reproducible-builds.org/debian/buildinfo/unstable/amd64/openmm_8.6.1+dfsg-3_amd64.buildinfo) coincidem com os do [buildinfo de distribuição](https://buildinfos.debian.net/buildinfo-pool/o/openmm/openmm_8.6.1+dfsg-3_amd64.buildinfo). SHA-256 dos dois documentos, respetivamente 30a6153a0759b8c5d3547177e72817564aee1281254f520579c59dba1554260e e 9b3cf33a9bd8085a5a537b0164e23073bb9207273bd673c2c29d1fdd678af8fc. A verificação individual do segundo ficou pendente por falta da chave E59235957BF95A38472158EC37C520CAEF5D4224.
+
+Em Windows, Python 3.14.4 e gpgv do Git, conferi o [InRelease](https://deb.debian.org/debian/dists/unstable/InRelease) de 2026-12-22, SHA-256 ddc2481a0d5dc11b15d262308163368e8e05ded72e68a04b2caa71d16e559ee9, com as [chaves públicas Debian](https://ftp-master.debian.org/keys.html) 11 a 13 num chaveiro temporário. gpgv terminou com código 0 e VALIDSIG para as chaves primárias B8B80B5B623EAB6AD8775C45B7C5D7D6350947F8 e 04B54C3CDCA79751B16BC6B5225629DF75B188BD. Verifiquei o [Packages.xz por SHA-256](https://deb.debian.org/debian/dists/unstable/main/binary-amd64/by-hash/SHA256/63d064de51f278636ffe7df2ca386a9980234ff15da878e548c26363fb3b4253) e os bytes de dois pacotes. O índice é rotativo.
+
+| Pacote 8.6.1+dfsg-3 amd64 | SHA-256 | Entradas em data.tar |
+| --- | --- | ---: |
+| libopenmm-dev | 142438723ffa37f369cfa544f74f1cc079a0e5f3dc4fc9f94737ba34bff83940 | 255 |
+| libopenmm-plugins | 2360519534aa00af68e05aa55eeae64af5ce7240b360a5906fff22e232dceb7f | 18 |
+
+Nenhum inventário contém .map. O segundo inclui libOpenMMCPU.so e libOpenMMPME.so. As duas assinaturas cobrem o mesmo índice. Não identificam duas execuções. Manter como controlo de reprodutibilidade, sem presumir equivalência da receita Debian, dos direitos ou dos materiais. Sem instalação ou execução dos pacotes.
+
+#### Windows x64
+
+Os [checks da receita](https://github.com/conda-forge/openmm-feedstock/commit/10a1121dcf0363f65f86deed205753dbc25f58c8/checks) incluem oito variantes win_64. Entre 37 execuções consultadas da definição Azure 8065, uma correspondia a este SHA, [1587343](https://dev.azure.com/conda-forge/84710dde-1620-425b-80d0-4cf5baca359d/_build/results?buildId=1587343). A [API de artefactos](https://dev.azure.com/conda-forge/84710dde-1620-425b-80d0-4cf5baca359d/_apis/build/builds/1587343/artifacts?api-version=7.1) devolveu zero. Variantes diferentes não constituem repetições da mesma receita. Nenhuma qualificação ou distribuição proposta. Procurar um fornecedor externo capaz de entregar as quatro compilações com os mapas originais e atestações verificáveis.
