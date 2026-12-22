@@ -4,6 +4,7 @@ import argparse
 import hashlib
 import io
 import json
+import re
 import sys
 import tarfile
 from pathlib import Path
@@ -12,6 +13,7 @@ from scripts.f01_wheel_rights import FONT_PINS, ROBOTO
 
 NPM = "9ab999d80d39a0087a76cea0c4db2685a2eda47ba39333369d309a9f699e1ac6"
 MODULE = "64836395649f16aa1247341f0ec6b2fabb023fd86f2e6a70744559c472e38dfb"
+LOADER = "e6ba26be4e7c14935fade921d7576cb9a4f81741ad7575cc3e69435bf9330ed8"
 UBUNTU = "3a789a314e81aa132314b9c04271146ce5de6040ff44962713024ac09aae8ee2"
 NOTICE = "bb096c596b17cba1889dcf21ee34b648036a07ed4e0d42cc4be3bbefcb9ab9a0"
 # Limite para o prefixo de dados observado, independente da memória do runtime.
@@ -79,22 +81,49 @@ def _member(bundle: tarfile.TarFile, name: str) -> bytes:
         return stream.read()
 
 
-def _function_imports(section: bytes) -> int:
+def _function_imports(section: bytes) -> dict[str, int]:
     stream = io.BytesIO(section)
     count = _number(stream)
     if not 0 < count <= 1024:
         raise ValueError("Número de imports inesperado")
+    imports = {}
     for _ in range(count):
-        for _ in range(2):
-            size = _number(stream)
-            if not 0 < size <= 256 or len(stream.read(size)) != size:
-                raise ValueError("Nome inválido")
+        if stream.read(3) != b"\x01a\x01":
+            raise ValueError("Espaço de nomes ou comprimento fora do perfil")
+        name = stream.read(1).decode("ascii")
+        if not name.isalpha() or name in imports:
+            raise ValueError("Nome inválido ou duplicado")
         if stream.read(1) != b"\x00":
             raise ValueError("Import fora do perfil")
-        _number(stream)
+        imports[name] = _number(stream)
     if stream.read(1):
         raise ValueError("Imports excedentes")
-    return count
+    return imports
+
+
+def _loader_groups(source: bytes, imports: dict[str, int]) -> dict[str, str]:
+    # Formato exclusivo do carregador fixado por SHA-256, sem avaliar JavaScript.
+    if source.count(b"wasmImports={") != 1 or source.count(b"var imports={a:wasmImports}") != 1:
+        raise ValueError("Ligação do carregador divergente")
+    table, end, _ = source.split(b"wasmImports=", 1)[1].partition(b"};function applySignatureConversions")
+    keys = re.findall(rb"[{,]([a-zA-Z]):", table)
+    if not end or len(keys) != len(imports) or {k.decode() for k in keys} != imports.keys():
+        raise ValueError("Funções do carregador divergentes")
+    groups = {
+        "filesystem": "qQRPBrzMA",
+        "bindings": "EVloaTDfkxgyUsW",
+        "emval": "ebutjindvhpcmw",
+        "file_mapping": "IJ",
+        "clock": "KLSC",
+        "heap": "G",
+        "environment": "NO",
+        "random": "F",
+        "abort": "H",
+    }
+    labels = "".join(groups.values())
+    if len(labels) != len(imports) or set(labels) != imports.keys():
+        raise ValueError("Classificação incompleta")
+    return groups
 
 
 def _memory(section: bytes) -> tuple[int, int]:
@@ -111,6 +140,8 @@ def inspect_npm(data: bytes) -> dict[str, object]:
     _check(data, NPM)
     with tarfile.open(fileobj=io.BytesIO(data), mode="r:gz") as bundle:
         wasm = _member(bundle, "package/dist/RDKit_minimal.wasm")
+        loader = _member(bundle, "package/dist/RDKit_minimal.js")
+    _check(loader, LOADER)
     _check(wasm, MODULE)
     stream = io.BytesIO(wasm)
     if stream.read(8) != b"\x00asm\x01\x00\x00\x00":
@@ -132,7 +163,9 @@ def inspect_npm(data: bytes) -> dict[str, object]:
             for start, length, digest in FONTS.values():
                 _check(bytes(memory[start:start + length]), digest)
             return {"module": MODULE, "segments": 1403, "prefix_bytes": len(memory),
-                    "function_imports": imports, "memory_limits_bytes": limits,
+                    "function_imports": len(imports), "memory_limits_bytes": limits,
+                    "loader_sha256": LOADER, "import_types": imports,
+                    "loader_groups": _loader_groups(loader, imports),
                     "fonts": FONTS, "executed": False}
     raise ValueError("Sem secção de dados")
 
