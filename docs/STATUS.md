@@ -1,5 +1,11 @@
 # Estado e continuidade
 
+## F01 — Recibo de receção do assinante
+
+A [#538](https://github.com/croquete1/BioLab-Workbench/pull/538) entrou em b4cee4f com [aprovação do proprietário em regime F01 assistido](https://github.com/croquete1/BioLab-Workbench/pull/538#issuecomment-7951082350) e [CI pós-merge](https://github.com/croquete1/BioLab-Workbench/actions/runs/51058955338). O [comparador de recibos](F01-BUILDS.md#recibo-do-assinante) cruza a medição do fluxo com os IDs de cada entrega. Prova sintética nos dois perfis e controlo de medição com ficheiro público. Contagens mantidas em 3/47 e 1/14.
+
+Na consulta da #7 só existia o workflow de validação documental e não havia artefactos Actions disponíveis. Falta qualificar o produtor com revisão independente e recolher duas entregas verificadas por sistema. A questão para OpenMM fica pendente. Execução e distribuição bloqueadas.
+
 ## F01 — Conferência da transferência entre jobs
 
 [Reserva #7](https://github.com/croquete1/BioLab-Workbench/issues/7#issuecomment-7950754801), base 8113f60. A [resposta pública sobre JAMA](https://github.com/openmm/openmm/discussions/5685#discussioncomment-20623833) é uma interpretação pessoal. A distribuição permanece adiada. O [comparador de transferências](F01-BUILDS.md) liga dois registos de artefactos a tentativas e aos bytes medidos. Um controlo público de upload-artifact confirmou o digest e rejeitou troca de janela, truncamento e alteração de um bit. Falta a prova de receção pelo assinante, revisão independente e duas entregas reais por SO. Sem autorização de execução ou distribuição. F01 aberta, 3/47 e 1/14.
