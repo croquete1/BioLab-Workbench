@@ -103,6 +103,22 @@ pub struct Job {
     pub attempts: u32,
 }
 
+impl Job {
+    fn validate_transition(&self, to: State) -> Result<(), QueueError> {
+        if !self.state.can_become(to) {
+            return Err(QueueError::InvalidTransition {
+                from: self.state,
+                to,
+            });
+        }
+        // Registos legados esgotados continuam legíveis e canceláveis.
+        if matches!(to, State::Queued | State::Running) && self.attempts >= MAX_ATTEMPTS {
+            return Err(QueueError::TooManyAttempts);
+        }
+        Ok(())
+    }
+}
+
 #[derive(Debug)]
 pub enum QueueError {
     InvalidKey,
@@ -538,15 +554,7 @@ impl Queue {
         let mut started = Vec::with_capacity(limit.min(self.queued.len()));
         for &id in self.queued.iter().take(limit) {
             let job = self.get(id).ok_or(QueueError::UnknownJob)?;
-            if !job.state.can_become(State::Running) {
-                return Err(QueueError::InvalidTransition {
-                    from: job.state,
-                    to: State::Running,
-                });
-            }
-            if job.attempts >= MAX_ATTEMPTS {
-                return Err(QueueError::TooManyAttempts);
-            }
+            job.validate_transition(State::Running)?;
             started.push((id, job.attempts + 1));
         }
         let Some(&(last_id, _)) = started.last() else {
@@ -679,9 +687,18 @@ impl Queue {
         self.mark_batch(ids, State::Interrupted)
     }
 
-    // Apenas destinos que não entram no FIFO nem incrementam tentativas.
+    /// Recoloca tarefas interrompidas em FIFO por ID numa única substituição.
+    /// IDs repetidos contam uma vez. Uma tentativa esgotada invalida o lote inteiro.
+    pub fn requeue_batch(&mut self, ids: &[u64]) -> Result<(), QueueError> {
+        self.mark_batch(ids, State::Queued)
+    }
+
+    // Apenas destinos que conservam o contador de tentativas.
     fn mark_batch(&mut self, ids: &[u64], to: State) -> Result<(), QueueError> {
-        debug_assert!(matches!(to, State::Cancelled | State::Interrupted));
+        debug_assert!(matches!(
+            to,
+            State::Cancelled | State::Interrupted | State::Queued
+        ));
         self.ensure_writable()?;
         if ids.len() > MAX_JOBS {
             return Err(QueueError::Full);
@@ -691,14 +708,9 @@ impl Queue {
         }
         let mut staged = std::collections::HashSet::new();
         for &id in ids {
-            let index = self.job_index(id).ok_or(QueueError::UnknownJob)?;
-            let original = &self.jobs[index];
-            if !original.state.can_become(to) {
-                return Err(QueueError::InvalidTransition {
-                    from: original.state,
-                    to,
-                });
-            }
+            self.get(id)
+                .ok_or(QueueError::UnknownJob)?
+                .validate_transition(to)?;
             staged.insert(id);
         }
         if staged.is_empty() {
@@ -715,7 +727,11 @@ impl Queue {
         self.commit(&text, |queue| {
             for job in &mut queue.jobs {
                 if staged.contains(&job.id) {
-                    queue.queued.remove(&job.id);
+                    if to == State::Queued {
+                        queue.queued.insert(job.id);
+                    } else {
+                        queue.queued.remove(&job.id);
+                    }
                     job.state = to;
                 }
             }
@@ -731,15 +747,7 @@ impl Queue {
         self.ensure_writable()?;
         let index = self.job_index(id).ok_or(QueueError::UnknownJob)?;
         let from = self.jobs[index].state;
-        if !from.can_become(to) {
-            return Err(QueueError::InvalidTransition { from, to });
-        }
-        // Não persistir uma nova tarefa queued que nunca poderá passar a running.
-        // Manter a leitura/cancelamento de registos legados com tentativas esgotadas.
-        if matches!(to, State::Queued | State::Running) && self.jobs[index].attempts >= MAX_ATTEMPTS
-        {
-            return Err(QueueError::TooManyAttempts);
-        }
+        self.jobs[index].validate_transition(to)?;
         let attempts = self.jobs[index].attempts + u32::from(to == State::Running);
         let text = serialize_projected(&self.jobs, |job| {
             if job.id == id {
@@ -1220,6 +1228,38 @@ mod tests {
         let mut reopened = Queue::open(&path).unwrap();
         assert_eq!(reopened.submit_batch(&requests).unwrap(), [1, 2, 1]);
         assert_eq!(reopened.submit("c", "x").unwrap(), 3);
+    }
+
+    #[test]
+    fn requeue_batch_preserves_visible_fifo_on_sync_failure() {
+        let fixture = Fixture::new();
+        let path = fixture.file();
+        fs::write(
+            &path,
+            format!("{HEADER}\n2\ta\tx\tinterrupted\t1\n9\tb\tx\tinterrupted\t2\n"),
+        )
+        .unwrap();
+        let mut queue = Queue::open_with_sync(&path, fail_sync).unwrap();
+        assert!(matches!(
+            queue.requeue_batch(&[9, 2]),
+            Err(QueueError::DurabilityUncertain(_))
+        ));
+        assert_indexes(&queue);
+        assert_eq!(
+            queue.jobs(),
+            parse_document(&fs::read(&path).unwrap()).unwrap()
+        );
+        assert!(matches!(
+            queue.requeue_batch(&[]),
+            Err(QueueError::ReopenRequired)
+        ));
+        assert!(matches!(
+            queue.start_next(),
+            Err(QueueError::ReopenRequired)
+        ));
+        drop(queue);
+        let mut reopened = Queue::open(&path).unwrap();
+        assert_eq!(reopened.start_batch(2).unwrap(), [(2, 2), (9, 3)]);
     }
 
     #[test]
