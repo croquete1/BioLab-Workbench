@@ -1,5 +1,48 @@
 # F01.1 — Proveniência, composição e decisão sobre as distribuições prioritárias
 
+## Alternativas e tipos de letra incorporados
+
+Revisão técnica por agente — não independente. [Reserva](https://github.com/croquete1/BioLab-Workbench/issues/7#issuecomment-7964032574), base 086c72e100bea0345b9b9409567d9dcb5c8ba57f. Análise estática em Windows, sem instalação, compilação ou importação de candidatos. Sem dados ou pesos adicionais. O [verificador](../scripts/f01_wheel_rights.py) compara as duas alternativas com identidades fixadas e inventaria as fontes da wheel RDKit estável. Não qualifica um produtor.
+
+### Pillow após a correção
+
+O [run oficial 50586443388](https://github.com/python-pillow/Pillow/actions/runs/50586443388) usa a revisão 5c3205589bea62291698c760e7d12bbf12392897, descendente da [correção](https://github.com/python-pillow/Pillow/pull/10641) do [aviso](https://github.com/advisories/GHSA-rr9w-vmjp-9cg9). O blob de src/_imagingmath.c continua e8dcdb80956d75b4ef184edb21389de4a119aa81. O job de publicação no canal de desenvolvimento passou. O de PyPI foi dispensado. O SHA-256 das wheels cp315 13.1.0.dev0 nos dois ZIP originais coincide com os bytes descarregados do [canal scientific-python-nightly-wheels](https://api.anaconda.org/package/scientific-python-nightly-wheels/pillow).
+
+| Sistema | ID do artefacto CI | SHA-256 da wheel |
+|---|---|---|
+| Linux x64 | 17350657099 | 74b1c722694a2893172ad2b13cb9d9d7d376a184d402ceb101d108f2f56e38dd |
+| Windows x64 | 17350269789 | 3f1442863ec96258e882e849ed30d320a616ac924825624beedcc52c825d0240 |
+
+**Aceitar** a correspondência para avaliação documental. Os nomes do canal podem ser reutilizados. Manter a versão de desenvolvimento fora do runner. O GitHub respondeu 404 à consulta de atestações pelos dois digests. A revisão de origem não prova o efeito da correção no binário. A [receita conda-forge](https://github.com/conda-forge/pillow-feedstock/blob/be259d12a064d0804b9a2255514441f712eff572/recipe/recipe.yaml) continua em 13.0.0, revisão 1, sem referência à correção nos quatro patches listados.
+
+### RDKit com ABI estável do CPython
+
+Comparação de duas execuções de abi3_nanobind. O [run 46632384408](https://github.com/kuelumbus/rdkit-pypi/actions/runs/46632384408) em 7df90482ecf88d93da5db170a909476234e365fc produziu as wheels cp312-abi3 de [2026.9.3a1](https://pypi.org/pypi/rdkit/2026.9.3a1/json) correspondentes ao PyPI. O [run 48271609166](https://github.com/kuelumbus/rdkit-pypi/actions/runs/48271609166) em d2388954e2b6032263d4abde5b339a7d68bededf produziu os mesmos nomes com outros bytes. Os commits diferem, pelo que a divergência não demonstra falha de reprodução da mesma revisão.
+
+| Sistema | ID correspondente / posterior | SHA-256 publicado / posterior |
+|---|---|---|
+| Linux x64 | 15485441136 / 16269828365 | aef995a639a82e8844c8cb1392bcc6b41a7e8202b1c5cafec34f2d8d638a7a79 / f15ded874150144f44a15e15d6e5f2ab731fcf7019de4ccc4ee009e5ba9e5d67 |
+| Windows x64 | 15484650406 / 16270755861 | d6c862abdd306dc7d0e4210f4e16c77b28ccf7eab275797f33cf2590aa85d500 / 3ada4816b5a4ebd3623cd07ff5659c088244cfc589848f43296f7269dbfd79e1 |
+
+**Excluir** a variante alfa como substituta do lote cp315. Mantém Requires-Dist para Pillow e NumPy. As consultas de proveniência PyPI por nome e GitHub por SHA-256 publicado no repositório do empacotador devolveram 404. Nenhuma prova autenticada recuperada. A [alternativa WebAssembly](F01-ALTERNATIVES.md) tem identidade de publicação verificada, mas não cobre o contrato Python.
+
+### Evidência de incorporação em RDKit 2026.9.3 cp315
+
+Em ambas as wheels estáveis, a pesquisa dos bytes completos dos cinco tipos de letra em todas as imagens PE e ELF encontrou apenas duas correspondências por sistema, ambas em MolDraw2D. Posições em bytes desde zero.
+
+| Biblioteca | Roboto 2.137, 168 260 bytes | Telex 1.100, 38 940 bytes |
+|---|---:|---:|
+| libRDKitMolDraw2D-53296aac.so.1 | 3 828 960 | 3 997 248 |
+| RDKitMolDraw2D-b5f4a7e34d2ff5178488b38e06e50449.dll | 668 016 | 629 072 |
+
+Roboto foi reconstruído dos literais hexadecimais do [cabeçalho](https://github.com/rdkit/rdkit/blob/2b54009e0b381fa12447402412dd0701d16f8138/Code/GraphMol/MolDraw2D/Fonts/roboto_regular.h). O campo 13 da tabela name indica Apache-2.0. O TTF de Telex coincide com o [segundo cabeçalho](https://github.com/rdkit/rdkit/blob/2b54009e0b381fa12447402412dd0701d16f8138/Code/GraphMol/MolDraw2D/Fonts/telex_regular.h) e indica OFL 1.1. Preservar os textos e créditos também ao avaliar uma biblioteca avulsa. Retirar os TTF externos não remove as cópias incorporadas.
+
+As quatro fontes avulsas coincidem nos dois sistemas. Comic Neue 2.003 e OFL.txt coincidem com os [originais fixados](https://github.com/google/fonts/tree/6b14a9ece26ffab0a37c9a697faf75b36f31f883/ofl/comicneue). A [receita](https://github.com/rdkit/rdkit/blob/2b54009e0b381fa12447402412dd0701d16f8138/Code/GraphMol/MolDraw2D/CMakeLists.txt) refere main. Telex e Amadeus coincidem com [Data/Fonts](https://github.com/rdkit/rdkit/tree/2b54009e0b381fa12447402412dd0701d16f8138/Data/Fonts). O [aviso Amadeus](https://github.com/rdkit/rdkit/blob/2b54009e0b381fa12447402412dd0701d16f8138/Data/Fonts/amadeus_font_license.txt) declara que a fonte chegou sem licença. [FreeSans](https://github.com/rdkit/rdkit/blob/2b54009e0b381fa12447402412dd0701d16f8138/rdkit/Chem/Draw/FreeSans.ttf), revisão 1.79, indica GPL sem versão no campo 13 em inglês. Não presumir exceção.
+
+**Excluir** Amadeus e a redistribuição das wheels intactas que o incluem. Adiar FreeSans até confirmar termos e fonte correspondente. Alterar a wheel invalidaria a identidade conferida. A pesquisa literal não exclui versões transformadas. A composição restante das bibliotecas nativas e os direitos do runtime continuam pendentes.
+
+Repetir com `python -m scripts.f01_wheel_rights linux RDKit.whl roboto_regular.h Pillow-dev.whl RDKit-abi3.whl` e substituir linux por windows no outro lote, passando os caminhos reais. A ferramenta confere os três RECORD por sistema e indica hashes dos avisos e posições das cópias. A comparação de runs, as consultas externas e a leitura das tabelas name são verificações separadas.
+
 ## F01.1 — Dependências dos dois perfis x64
 
 Revisão técnica por agente — não independente. [Reserva](https://github.com/croquete1/BioLab-Workbench/issues/7#issuecomment-7963342407), base c929f2de3b16a500f74046d373ba6dcefd27236d. Em Windows, sem instalação, importação ou execução de terceiros. O objetivo é identificar a composição declarada e os obstáculos ao ensaio.
