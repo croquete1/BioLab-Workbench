@@ -1,0 +1,5051 @@
+{
+  "packages": {
+    "base-2022.06-1-any": {
+      "evidence": "empty_payload",
+      "installed_bytes": 0,
+      "licenses": [
+        "GPL"
+      ],
+      "recipe": "5a567b24d2d96d10e9db9316a3e445355ba8fbabb5b9543f3198eb2db681653a",
+      "review": [
+        "legacy_label"
+      ],
+      "source": "base-2022.06-1.src.tar.zst"
+    },
+    "base-devel-2026.11-1-any": {
+      "evidence": "empty_payload",
+      "installed_bytes": 0,
+      "licenses": [
+        "spdx:BSD-3-Clause"
+      ],
+      "recipe": "42dce816b6c91c2db948c387725e8d71b2ae13d81e1e040bc4e6b843f4cfa411",
+      "review": [],
+      "source": "base-devel-2026.11-1.src.tar.zst"
+    },
+    "bash-5.3.20-3-x86_64": {
+      "evidence": "source_notice",
+      "installed_bytes": 12829196,
+      "licenses": [
+        "spdx:GPL-3.0-or-later"
+      ],
+      "recipe": "8835c0809989417d95a9c6bba8d2f8f7d0904d58e8c280f0ddf5a44fd3f4c21a",
+      "review": [],
+      "source": "bash-5.3.20-3.src.tar.zst"
+    },
+    "bash-completion-2.18.0-1-any": {
+      "evidence": "source_notice",
+      "installed_bytes": 2973926,
+      "licenses": [
+        "spdx:GPL-2.0-only"
+      ],
+      "recipe": "9a6b3e220fa8dd9419d93e466c6f0dd9c9d8e51642862c55ed3720444fa958f0",
+      "review": [],
+      "source": "bash-completion-2.18.0-1.src.tar.zst"
+    },
+    "bash-completion-2.19.0-1-any": {
+      "evidence": "source_notice",
+      "installed_bytes": 2992226,
+      "licenses": [
+        "spdx:GPL-2.0-only"
+      ],
+      "recipe": "b6dd8be75dc20690ac1b1ff0d9d68da79532f111a0975b3b2cd408a2f3fca9d5",
+      "review": [],
+      "source": "bash-completion-2.19.0-1.src.tar.zst"
+    },
+    "binutils-2.47-1-x86_64": {
+      "evidence": "source_notice",
+      "installed_bytes": 45597191,
+      "licenses": [
+        "spdx:GPL-3.0-or-later"
+      ],
+      "recipe": "e2ea3c3df5a887f77bdb5fa2bc703db7095131bfbc025470255428a10089a2ca",
+      "review": [],
+      "source": "binutils-2.47-1.src.tar.zst"
+    },
+    "bsdtar-3.8.11-3-x86_64": {
+      "evidence": "source_notice",
+      "installed_bytes": 850839,
+      "licenses": [
+        "spdx:BSD-2-Clause"
+      ],
+      "recipe": "dde82dfebafc1a9b60d44a09225356cc780d76652b694cfb4c665187643c565e",
+      "review": [],
+      "source": "libarchive-3.8.11-3.src.tar.zst"
+    },
+    "bzip2-1.0.8-5-x86_64": {
+      "evidence": "source_notice",
+      "installed_bytes": 330289,
+      "licenses": [
+        "spdx:bzip2-1.0.6"
+      ],
+      "recipe": "56d6fdff832174f69cb6aa801d41a6c29833f254d8cd0e63f9b0a5dcde4f3ac1",
+      "review": [],
+      "source": "bzip2-1.0.8-5.src.tar.zst"
+    },
+    "ca-certificates-20261123-2-any": {
+      "evidence": "source_notice",
+      "installed_bytes": 1047313,
+      "licenses": [
+        "spdx:MPL-2.0 AND GPL-2.0-or-later"
+      ],
+      "recipe": "ec893bc7bedd760d36f8bcd1c16b2c7b7b23c40503451f5375cea191b51652e9",
+      "review": [],
+      "source": "ca-certificates-20261123-2.src.tar.zst"
+    },
+    "coreutils-9.0-1-x86_64": {
+      "evidence": "source_notice",
+      "installed_bytes": 27653321,
+      "licenses": [
+        "spdx:GPL-3.0-or-later"
+      ],
+      "recipe": "915fc6341e77d50d686183aa32c06934bd9c9a09e94a16137452510fc89f3670",
+      "review": [],
+      "source": "coreutils-9.0-1.src.tar.zst"
+    },
+    "diffutils-3.12-1-x86_64": {
+      "evidence": "source_notice",
+      "installed_bytes": 1746735,
+      "licenses": [
+        "spdx:GPL-3.0-or-later"
+      ],
+      "recipe": "1e23b99903475f289ec3cf75c4e5d11a415d871f54601c25d1d8196c8b6e6375",
+      "review": [],
+      "source": "diffutils-3.12-1.src.tar.zst"
+    },
+    "filesystem-2026.10.29-1-x86_64": {
+      "evidence": "embedded_review",
+      "installed_bytes": 249120,
+      "licenses": [
+        "spdx:BSD-3-Clause"
+      ],
+      "recipe": "419506851714f1bd925a1ffb325df5bb98280d4fbceeac30be4efa06fc00460a",
+      "review": [],
+      "source": "filesystem-2026.10.29-1.src.tar.zst"
+    },
+    "findutils-4.11.0-2-x86_64": {
+      "evidence": "source_notice",
+      "installed_bytes": 2395986,
+      "licenses": [
+        "spdx:GPL-3.0-or-later"
+      ],
+      "recipe": "9dd07b5ca4d9c5ed7fa0b910413ad486a05d7dbb7c49c048ec1fde5f53b4c617",
+      "review": [],
+      "source": "findutils-4.11.0-2.src.tar.zst"
+    },
+    "gawk-5.4.2-1-x86_64": {
+      "evidence": "source_notice",
+      "installed_bytes": 4341826,
+      "licenses": [
+        "spdx:GPL-3.0-or-later"
+      ],
+      "recipe": "2eb6612d6756da38b9a30a69cda14de287fd81373af360ba9138f8a1adcd7e92",
+      "review": [],
+      "source": "gawk-5.4.2-1.src.tar.zst"
+    },
+    "getent-2.18.90-6-x86_64": {
+      "evidence": "source_notice",
+      "installed_bytes": 23196,
+      "licenses": [
+        "LGPL"
+      ],
+      "recipe": "7bf95e8d0c009f047577791585491ff94cb8844e9d49e472f9dfc6b79b492ef1",
+      "review": [
+        "legacy_label"
+      ],
+      "source": "getent-2.18.90-6.src.tar.zst"
+    },
+    "gettext-0.22.5-1-x86_64": {
+      "evidence": "source_notice",
+      "installed_bytes": 7640190,
+      "licenses": [
+        "GPL"
+      ],
+      "recipe": "86adbd786e7fd8b4cf04cf6275fd876a9574dc65d79c6cf28e56e21ab398df0f",
+      "review": [
+        "legacy_label"
+      ],
+      "source": "gettext-0.22.5-1.src.tar.zst"
+    },
+    "gmp-6.3.0-2-x86_64": {
+      "evidence": "source_notice",
+      "installed_bytes": 766237,
+      "licenses": [
+        "LGPL3"
+      ],
+      "recipe": "666c879b6e1e1bf2c661e6c5cc8f62d3634c039e2f07321db111420b6f852a8b",
+      "review": [
+        "legacy_label"
+      ],
+      "source": "gmp-6.3.0-2.src.tar.zst"
+    },
+    "gnupg-2.4.9-3-x86_64": {
+      "evidence": "source_notice",
+      "installed_bytes": 11546671,
+      "licenses": [
+        "spdx:GPL-3.0-or-later"
+      ],
+      "recipe": "a9a5f20c342821e31cffeb2eba5601e74c3bdc74b9a4d1e6e43d5bd7b47bef29",
+      "review": [],
+      "source": "gnupg-2.4.9-3.src.tar.zst"
+    },
+    "grep-1~3.12-1-x86_64": {
+      "evidence": "source_notice",
+      "installed_bytes": 1044591,
+      "licenses": [
+        "spdx:GPL-3.0-or-later"
+      ],
+      "recipe": "beb80a53cf219c3445b69f99808005f75e3aea556a92900dd9daa1f7f070c02c",
+      "review": [],
+      "source": "grep-1~3.12-1.src.tar.zst"
+    },
+    "gzip-1.15-1-x86_64": {
+      "evidence": "source_notice",
+      "installed_bytes": 172699,
+      "licenses": [
+        "spdx:GPL-3.0-or-later"
+      ],
+      "recipe": "83a4bd4892314e81f0450c17bf3b5f12e531055a8e56e89aca3d20ad91a4beb6",
+      "review": [],
+      "source": "gzip-1.15-1.src.tar.zst"
+    },
+    "heimdal-libs-7.8.0-10-x86_64": {
+      "evidence": "source_notice",
+      "installed_bytes": 2657270,
+      "licenses": [
+        "spdx:LicenseRef-Heimdal"
+      ],
+      "recipe": "90a838c51258c15f0ca54fc0c180998ea6cdeae3500b5c6e69df808ee197146a",
+      "review": [
+        "specific_terms"
+      ],
+      "source": "heimdal-7.8.0-10.src.tar.zst"
+    },
+    "inetutils-2.8-1-x86_64": {
+      "evidence": "source_notice",
+      "installed_bytes": 684639,
+      "licenses": [
+        "spdx:GPL-3.0-or-later"
+      ],
+      "recipe": "c0463506824238ee2f1241b0610fa1db3c5cff77473d28a31393caf3a8074e51",
+      "review": [],
+      "source": "inetutils-2.8-1.src.tar.zst"
+    },
+    "info-7.2-4-x86_64": {
+      "evidence": "source_notice",
+      "installed_bytes": 483828,
+      "licenses": [
+        "spdx:GPL-3.0-or-later"
+      ],
+      "recipe": "f33f8b5b20c26e825bc573eb4251cbc76fa77c1b3df1296ac6cf740ec52cb3e0",
+      "review": [],
+      "source": "texinfo-7.2-4.src.tar.zst"
+    },
+    "less-710-1-x86_64": {
+      "evidence": "source_notice",
+      "installed_bytes": 319418,
+      "licenses": [
+        "spdx:GPL-3.0-or-later"
+      ],
+      "recipe": "66655dd7c669093689e734aa3c2fd94f97568f8fc361e913e69331ffb4779102",
+      "review": [],
+      "source": "less-710-1.src.tar.zst"
+    },
+    "libasprintf-0.22.5-1-x86_64": {
+      "evidence": "source_notice",
+      "installed_bytes": 11346,
+      "licenses": [
+        "GPL"
+      ],
+      "recipe": "86adbd786e7fd8b4cf04cf6275fd876a9574dc65d79c6cf28e56e21ab398df0f",
+      "review": [
+        "legacy_label"
+      ],
+      "source": "gettext-0.22.5-1.src.tar.zst"
+    },
+    "libbz2-1.0.8-5-x86_64": {
+      "evidence": "source_notice",
+      "installed_bytes": 74439,
+      "licenses": [
+        "spdx:bzip2-1.0.6"
+      ],
+      "recipe": "56d6fdff832174f69cb6aa801d41a6c29833f254d8cd0e63f9b0a5dcde4f3ac1",
+      "review": [],
+      "source": "bzip2-1.0.8-5.src.tar.zst"
+    },
+    "libcbor-0.15.1-1-x86_64": {
+      "evidence": "source_notice",
+      "installed_bytes": 58693,
+      "licenses": [
+        "spdx:MIT"
+      ],
+      "recipe": "366fb6f5072e408330880e87cba63290697e5f37990b76c39194546cd3d87e6e",
+      "review": [],
+      "source": "libcbor-0.15.1-1.src.tar.zst"
+    },
+    "libcurl-8.23.0-2-x86_64": {
+      "evidence": "source_notice",
+      "installed_bytes": 954861,
+      "licenses": [
+        "spdx:MIT"
+      ],
+      "recipe": "c8ac69144b83b3e7bd24df0c44ae3a6fbd96a35455424ebf04dd045eee1d1982",
+      "review": [],
+      "source": "curl-8.23.0-2.src.tar.zst"
+    },
+    "libcurl-8.24.0-2-x86_64": {
+      "evidence": "source_notice",
+      "installed_bytes": 1399596,
+      "licenses": [
+        "spdx:MIT"
+      ],
+      "recipe": "9e40e2173a6a630dd3f7896a7cdd85f18087aa0554ce84f85508e5de3924af04",
+      "review": [],
+      "source": "curl-8.24.0-2.src.tar.zst"
+    },
+    "libdb-6.2.32-6-x86_64": {
+      "evidence": "source_notice",
+      "installed_bytes": 3791372,
+      "licenses": [
+        "spdx:AGPL-3.0-or-later"
+      ],
+      "recipe": "ae9afc285176a312f229081910e62f324d530d5208a270d274e1bd44cb8c4011",
+      "review": [
+        "agpl_review"
+      ],
+      "source": "db-6.2.32-6.src.tar.zst"
+    },
+    "libexpat-2.11.0-1-x86_64": {
+      "evidence": "source_notice",
+      "installed_bytes": 186675,
+      "licenses": [
+        "spdx:MIT"
+      ],
+      "recipe": "b2569e850837f8f86e51bfd2902f1a938ffc24227d0f8cc280fbf485f27dc4c7",
+      "review": [],
+      "source": "expat-2.11.0-1.src.tar.zst"
+    },
+    "libfido2-1.17.0-3-x86_64": {
+      "evidence": "source_notice",
+      "installed_bytes": 227853,
+      "licenses": [
+        "spdx:BSD-2-Clause"
+      ],
+      "recipe": "01d9113883fb384562d0134285c0e0420a31b82eae1e29d67aa17f0c9de0085f",
+      "review": [],
+      "source": "libfido2-1.17.0-3.src.tar.zst"
+    },
+    "libgcrypt-1.12.4-1-x86_64": {
+      "evidence": "source_notice",
+      "installed_bytes": 1206299,
+      "licenses": [
+        "spdx:LGPL-2.1-or-later AND GPL-2.0-or-later"
+      ],
+      "recipe": "17eea8e5bcea8e2dd5b24bdb94551b2c35e60af03cc7a29dd67ab2321b2b0618",
+      "review": [],
+      "source": "libgcrypt-1.12.4-1.src.tar.zst"
+    },
+    "libgcrypt-1.12.5-1-x86_64": {
+      "evidence": "source_notice",
+      "installed_bytes": 1215042,
+      "licenses": [
+        "spdx:LGPL-2.1-or-later AND GPL-2.0-or-later"
+      ],
+      "recipe": "00efa3a816672e0a7238b0fc89674529469a4353945d80f8eb7f18034db5638e",
+      "review": [],
+      "source": "libgcrypt-1.12.5-1.src.tar.zst"
+    },
+    "libgettextpo-0.22.5-1-x86_64": {
+      "evidence": "source_notice",
+      "installed_bytes": 363923,
+      "licenses": [
+        "GPL"
+      ],
+      "recipe": "86adbd786e7fd8b4cf04cf6275fd876a9574dc65d79c6cf28e56e21ab398df0f",
+      "review": [
+        "legacy_label"
+      ],
+      "source": "gettext-0.22.5-1.src.tar.zst"
+    },
+    "libgnutls-3.8.14-1-x86_64": {
+      "evidence": "source_notice",
+      "installed_bytes": 3369212,
+      "licenses": [
+        "spdx:GPL-3.0-or-later",
+        "spdx:LGPL-2.1-or-later"
+      ],
+      "recipe": "ed277d5870bf61a92879a99df424be1bfe47863c5c180069174aed1f8b5c864f",
+      "review": [
+        "multiple_labels"
+      ],
+      "source": "gnutls-3.8.14-1.src.tar.zst"
+    },
+    "libgpg-error-1.61-1-x86_64": {
+      "evidence": "source_notice",
+      "installed_bytes": 834054,
+      "licenses": [
+        "spdx:LGPL-2.1-or-later"
+      ],
+      "recipe": "83b30c5f14a5089fbaef721a88993444224234b408bfb1e532cecd6b52effaa0",
+      "review": [],
+      "source": "libgpg-error-1.61-1.src.tar.zst"
+    },
+    "libhogweed-4.0-1-x86_64": {
+      "evidence": "source_notice",
+      "installed_bytes": 265491,
+      "licenses": [
+        "spdx:GPL-2.0-or-later OR LGPL-3.0-or-later"
+      ],
+      "recipe": "fb10835254735b049e36f258a9c1040d88e2e45d64141bfa79ea89691a0d85a5",
+      "review": [],
+      "source": "nettle-4.0-1.src.tar.zst"
+    },
+    "libiconv-1.19.1-1-x86_64": {
+      "evidence": "source_notice",
+      "installed_bytes": 1419448,
+      "licenses": [
+        "spdx:GPL-3.0-only AND LGPL-2.1-only"
+      ],
+      "recipe": "ab78a279515fd7d66ee7eaca1df21c8a9abdb13c7e936e87135e31c97633c42c",
+      "review": [],
+      "source": "libiconv-1.19.1-1.src.tar.zst"
+    },
+    "libidn2-2.3.8-1-x86_64": {
+      "evidence": "source_notice",
+      "installed_bytes": 378191,
+      "licenses": [
+        "GPL3",
+        "LGPL"
+      ],
+      "recipe": "dd6babac38b1f366e446972245109cc1978e13fe4d4aac79feee23811d89cf1f",
+      "review": [
+        "legacy_label",
+        "multiple_labels"
+      ],
+      "source": "libidn2-2.3.8-1.src.tar.zst"
+    },
+    "libintl-0.22.5-1-x86_64": {
+      "evidence": "source_notice",
+      "installed_bytes": 111181,
+      "licenses": [
+        "GPL"
+      ],
+      "recipe": "86adbd786e7fd8b4cf04cf6275fd876a9574dc65d79c6cf28e56e21ab398df0f",
+      "review": [
+        "legacy_label"
+      ],
+      "source": "gettext-0.22.5-1.src.tar.zst"
+    },
+    "liblz4-1.11.1-1-x86_64": {
+      "evidence": "source_notice",
+      "installed_bytes": 177258,
+      "licenses": [
+        "spdx:GPL-2.0-or-later"
+      ],
+      "recipe": "019a38ad1a94f793616c96b2e3ae81c50bc9f9768cb948f3ec1d468ce5bb17b9",
+      "review": [],
+      "source": "lz4-1.11.1-1.src.tar.zst"
+    },
+    "liblzma-5.8.5-1-x86_64": {
+      "evidence": "source_notice",
+      "installed_bytes": 184405,
+      "licenses": [
+        "spdx:LGPL-2.1-or-later"
+      ],
+      "recipe": "545244ac2614f2dde2d8b8c39b3c7bf5624a81ac464f210fc5e4e3b75d54443c",
+      "review": [],
+      "source": "xz-5.8.5-1.src.tar.zst"
+    },
+    "libnettle-4.0-1-x86_64": {
+      "evidence": "source_notice",
+      "installed_bytes": 308110,
+      "licenses": [
+        "spdx:GPL-2.0-or-later OR LGPL-3.0-or-later"
+      ],
+      "recipe": "fb10835254735b049e36f258a9c1040d88e2e45d64141bfa79ea89691a0d85a5",
+      "review": [],
+      "source": "nettle-4.0-1.src.tar.zst"
+    },
+    "libnpth-1.8-1-x86_64": {
+      "evidence": "source_notice",
+      "installed_bytes": 17194,
+      "licenses": [
+        "LGPL"
+      ],
+      "recipe": "9f4da7cb0239a5ba3ea5b87faeed9233a09ef679d9d81b1982d3ee94f7508cb2",
+      "review": [
+        "legacy_label"
+      ],
+      "source": "npth-1.8-1.src.tar.zst"
+    },
+    "libp11-kit-0.26.6-1-x86_64": {
+      "evidence": "source_notice",
+      "installed_bytes": 1624645,
+      "licenses": [
+        "spdx:BSD-3-Clause"
+      ],
+      "recipe": "9762640275b0ef0e90a462efb64b2bee9dedfa99672955165fee4051e1ce2dcc",
+      "review": [],
+      "source": "p11-kit-0.26.6-1.src.tar.zst"
+    },
+    "libpcre-8.45-5-x86_64": {
+      "evidence": "source_notice",
+      "installed_bytes": 289270,
+      "licenses": [
+        "BSD"
+      ],
+      "recipe": "6d24aa11bfc711b8ecbd4329f4b4b20cda4c1b33868b63a205a6a14b86fffc38",
+      "review": [
+        "legacy_label"
+      ],
+      "source": "pcre-8.45-5.src.tar.zst"
+    },
+    "libpcre2_8-10.49-1-x86_64": {
+      "evidence": "source_notice",
+      "installed_bytes": 443825,
+      "licenses": [
+        "spdx:BSD-3-Clause WITH PCRE2-exception"
+      ],
+      "recipe": "862943154dbea0e3dca44796f84693591181a0b971f3bac3b5856b331407da14",
+      "review": [
+        "specific_terms"
+      ],
+      "source": "pcre2-10.49-1.src.tar.zst"
+    },
+    "libreadline-8.3.006-2-x86_64": {
+      "evidence": "source_notice",
+      "installed_bytes": 1409307,
+      "licenses": [
+        "spdx:GPL-3.0-or-later"
+      ],
+      "recipe": "898422f605125f1c16454fc01d605aa8d72ab5d6761a574c621fedd14f0495fa",
+      "review": [],
+      "source": "readline-8.3.006-2.src.tar.zst"
+    },
+    "libtasn1-4.21.0-1-x86_64": {
+      "evidence": "source_notice",
+      "installed_bytes": 134972,
+      "licenses": [
+        "GPL3",
+        "LGPL"
+      ],
+      "recipe": "c253cb4091d2f9faf2866d98f5289695b5d4a3ed497137b10e1c1fd798256084",
+      "review": [
+        "legacy_label",
+        "multiple_labels"
+      ],
+      "source": "libtasn1-4.21.0-1.src.tar.zst"
+    },
+    "libunistring-1.5-1-x86_64": {
+      "evidence": "source_notice",
+      "installed_bytes": 2855062,
+      "licenses": [
+        "spdx:LGPL-3.0-or-later OR GPL-2.0-or-later"
+      ],
+      "recipe": "6e37dbe9e33aa16269133829ffaa7c046eda41b65de1515763511d5338e768e6",
+      "review": [],
+      "source": "libunistring-1.5-1.src.tar.zst"
+    },
+    "libutil-linux-2.42.4-1-x86_64": {
+      "evidence": "source_notice",
+      "installed_bytes": 1007465,
+      "licenses": [
+        "spdx:GPL-2.0-or-later"
+      ],
+      "recipe": "50ebce81f53d2a1d053c4ba6984d87dd544600f6629d693cca63aa5f989f8274",
+      "review": [],
+      "source": "util-linux-2.42.4-1.src.tar.zst"
+    },
+    "libxcrypt-4.5.2-1-x86_64": {
+      "evidence": "source_notice",
+      "installed_bytes": 219319,
+      "licenses": [
+        "spdx:LGPL-2.1-or-later"
+      ],
+      "recipe": "bc4971d32ad680d097d3d3248def2f3454331de428829325d41afb342de28436",
+      "review": [],
+      "source": "libxcrypt-4.5.2-1.src.tar.zst"
+    },
+    "libzstd-1.6.0-1-x86_64": {
+      "evidence": "source_notice",
+      "installed_bytes": 860575,
+      "licenses": [
+        "spdx:BSD-3-Clause OR GPL-2.0-only"
+      ],
+      "recipe": "976abcf56659c40bacff96066a8aadc783a48f116b58b40a60bcc4c40b09d075",
+      "review": [],
+      "source": "zstd-1.6.0-1.src.tar.zst"
+    },
+    "make-4.4.1-3-x86_64": {
+      "evidence": "source_notice",
+      "installed_bytes": 1695019,
+      "licenses": [
+        "GPL3"
+      ],
+      "recipe": "69f87ad52645f139fece88d002729ae58741910346fb60cf6049b2e36a5bfb04",
+      "review": [
+        "legacy_label"
+      ],
+      "source": "make-4.4.1-3.src.tar.zst"
+    },
+    "mingw-w64-clang-x86_64-ca-certificates-20261123-2-any": {
+      "evidence": "source_notice",
+      "installed_bytes": 1066286,
+      "licenses": [
+        "MPL",
+        "GPL"
+      ],
+      "recipe": "5d04005f53fc15e95ba1b4e690a7c8fa2077a27494253ceed89e37b09026e374",
+      "review": [
+        "legacy_label",
+        "multiple_labels"
+      ],
+      "source": "mingw-w64-ca-certificates-20261123-2.src.tar.zst"
+    },
+    "mingw-w64-clang-x86_64-gmp-6.3.0-3-any": {
+      "evidence": "source_notice",
+      "installed_bytes": 2657298,
+      "licenses": [
+        "spdx:LGPL-3.0-or-later AND GPL-2.0-or-later"
+      ],
+      "recipe": "13b4ba7895516d398b6d5be58a84a3710b58275febfdc274b0472f6f832e0c4f",
+      "review": [],
+      "source": "mingw-w64-gmp-6.3.0-3.src.tar.zst"
+    },
+    "mingw-w64-clang-x86_64-gnutls-3.8.14-1-any": {
+      "evidence": "source_notice",
+      "installed_bytes": 14227673,
+      "licenses": [
+        "spdx:GPL-3.0-or-later",
+        "spdx:LGPL-2.1-or-later"
+      ],
+      "recipe": "7566f6aa2873728c8625361af4eae358cada9b4b70b3d18bf22a6f6c75e28e1c",
+      "review": [
+        "multiple_labels"
+      ],
+      "source": "mingw-w64-gnutls-3.8.14-1.src.tar.zst"
+    },
+    "mingw-w64-clang-x86_64-libidn2-2.3.8-5-any": {
+      "evidence": "source_notice",
+      "installed_bytes": 747211,
+      "licenses": [
+        "spdx:GPL-2.0-or-later",
+        "spdx:LGPL-3.0-or-later"
+      ],
+      "recipe": "a2a5971e1ea9ac243e64e42a984e4ad5218dd24f5256af91000e6a6e8766b412",
+      "review": [
+        "multiple_labels"
+      ],
+      "source": "mingw-w64-libidn2-2.3.8-5.src.tar.zst"
+    },
+    "mingw-w64-clang-x86_64-lz4-1.11.1-2-any": {
+      "evidence": "source_notice",
+      "installed_bytes": 1856992,
+      "licenses": [
+        "spdx:BSD-2-Clause AND GPL-2.0-or-later"
+      ],
+      "recipe": "e8a7022402567e92f1f3a7cd994aeb74f7453be58935aa8e4344b7cdccc0ff1d",
+      "review": [],
+      "source": "mingw-w64-lz4-1.11.1-2.src.tar.zst"
+    },
+    "mingw-w64-clang-x86_64-nettle-4.0-1-any": {
+      "evidence": "source_notice",
+      "installed_bytes": 2498156,
+      "licenses": [
+        "spdx:GPL-2.0-or-later",
+        "spdx:LGPL-3.0-or-later"
+      ],
+      "recipe": "7d82c0e2504f0dabc0170e7b5790f55c4c25a7be7c7dd973ab5d17ebe04d8ae1",
+      "review": [
+        "multiple_labels"
+      ],
+      "source": "mingw-w64-nettle-4.0-1.src.tar.zst"
+    },
+    "mingw-w64-clang-x86_64-p11-kit-0.26.6-1-any": {
+      "evidence": "source_notice",
+      "installed_bytes": 4033201,
+      "licenses": [
+        "spdx:BSD-3-Clause"
+      ],
+      "recipe": "694ae1c849ee12a46abfc03677d43a1b256e29f86096963e481fa1b27ecd54ee",
+      "review": [],
+      "source": "mingw-w64-p11-kit-0.26.6-1.src.tar.zst"
+    },
+    "msys2-keyring-1~20261203-1-any": {
+      "evidence": "declaration_only",
+      "installed_bytes": 55262,
+      "licenses": [
+        "spdx:GPL-3.0-or-later"
+      ],
+      "recipe": "60d60cda3fa3664be34c0bfb2a74a4a5859d783ec66ac9ee93b12b015be03d7b",
+      "review": [],
+      "source": "msys2-keyring-1~20261203-1.src.tar.zst"
+    },
+    "msys2-launcher-1.5-3-x86_64": {
+      "evidence": "source_notice",
+      "installed_bytes": 501475,
+      "licenses": [
+        "spdx:MIT"
+      ],
+      "recipe": "91720d84fe5503e38d17e97808ad356c3a6317fcb5582c09f65d470c27bb28f6",
+      "review": [],
+      "source": "msys2-launcher-1.5-3.src.tar.zst"
+    },
+    "nano-9.3-1-x86_64": {
+      "evidence": "source_notice",
+      "installed_bytes": 3558062,
+      "licenses": [
+        "spdx:GPL-3.0-or-later"
+      ],
+      "recipe": "a0aa7bd8087a489b281da3d6f72e9f1240158113302d2fb92ce2d1d3b8971cd4",
+      "review": [],
+      "source": "nano-9.3-1.src.tar.zst"
+    },
+    "nettle-4.0-1-x86_64": {
+      "evidence": "source_notice",
+      "installed_bytes": 174876,
+      "licenses": [
+        "spdx:GPL-2.0-or-later OR LGPL-3.0-or-later"
+      ],
+      "recipe": "fb10835254735b049e36f258a9c1040d88e2e45d64141bfa79ea89691a0d85a5",
+      "review": [],
+      "source": "nettle-4.0-1.src.tar.zst"
+    },
+    "openssl-4.1.1-2-x86_64": {
+      "evidence": "source_notice",
+      "installed_bytes": 1514635,
+      "licenses": [
+        "spdx:Apache-2.0"
+      ],
+      "recipe": "c04c5b4c6e9fb7d98d1d14710bdab34a6a21a07a976b685da016e5a03fd50cdf",
+      "review": [],
+      "source": "openssl-4.1.1-2.src.tar.zst"
+    },
+    "pacman-6.1.0-33-x86_64": {
+      "evidence": "source_notice",
+      "installed_bytes": 37256870,
+      "licenses": [
+        "spdx:GPL-2.0-or-later"
+      ],
+      "recipe": "5c0048d5bc28dd5cc0bd5a2fd5081feec886820a77aa95a8cb6c6d6b070d05c9",
+      "review": [],
+      "source": "pacman-6.1.0-33.src.tar.zst"
+    },
+    "pacman-6.1.0-34-x86_64": {
+      "evidence": "source_notice",
+      "installed_bytes": 37661906,
+      "licenses": [
+        "spdx:GPL-2.0-or-later"
+      ],
+      "recipe": "0106f67988b085b94f24a76e444f3862db347cc4989e9ba249f5c8ae83d58626",
+      "review": [],
+      "source": "pacman-6.1.0-34.src.tar.zst"
+    },
+    "pacman-contrib-1.13.1-2-x86_64": {
+      "evidence": "source_notice",
+      "installed_bytes": 10949303,
+      "licenses": [
+        "spdx:GPL-2.0-or-later"
+      ],
+      "recipe": "49c1dc4171cb2762b3b9998d56619b0eb82756c3363bc4aa7260b412f2da026a",
+      "review": [],
+      "source": "pacman-contrib-1.13.1-2.src.tar.zst"
+    },
+    "pacman-mirrors-20261201-1-any": {
+      "evidence": "declaration_only",
+      "installed_bytes": 3808,
+      "licenses": [
+        "spdx:GPL-3.0-or-later"
+      ],
+      "recipe": "b9b5f78d07d410dc626102628e9ce8137e28892803c5f25337466c843ea59313",
+      "review": [
+        "repository_license_differs"
+      ],
+      "source": "pacman-mirrors-20261201-1.src.tar.zst"
+    },
+    "patch-2.8.1-1-x86_64": {
+      "evidence": "source_notice",
+      "installed_bytes": 177106,
+      "licenses": [
+        "spdx:GPL-3.0-or-later"
+      ],
+      "recipe": "cfce463162c22863b2c9c5a67b4ea09545b1e0bdecdea3c5f3e6e9984c130296",
+      "review": [],
+      "source": "patch-2.8.1-1.src.tar.zst"
+    },
+    "perl-5.44.0-1-x86_64": {
+      "evidence": "source_notice",
+      "installed_bytes": 42453722,
+      "licenses": [
+        "spdx:Artistic-1.0-Perl OR GPL-1.0-or-later"
+      ],
+      "recipe": "5fa6ed5fba549365cb097513b468f2137e1e1b8fb60f01ff9a52e447fe185adf",
+      "review": [],
+      "source": "perl-5.44.0-1.src.tar.zst"
+    },
+    "perl-authen-sasl-2.2100-2-any": {
+      "evidence": "source_notice",
+      "installed_bytes": 90122,
+      "licenses": [
+        "spdx:Artistic-1.0-Perl OR GPL-1.0-or-later"
+      ],
+      "recipe": "b647fe769b2d9c5c17be6a62fcb4689cea6a817ce0a95f6731de25233ca9e0aa",
+      "review": [],
+      "source": "perl-authen-sasl-2.2100-2.src.tar.zst"
+    },
+    "perl-clone-0.51-2-x86_64": {
+      "evidence": "embedded_review",
+      "installed_bytes": 33092,
+      "licenses": [
+        "spdx:GPL-1.0-or-later",
+        "spdx:Artistic-1.0-Perl"
+      ],
+      "recipe": "c6c957d458ba5d25f3a46e192a1216d48f04f2be5ea42815f5f3eb4133558cd4",
+      "review": [
+        "multiple_labels"
+      ],
+      "source": "perl-clone-0.51-2.src.tar.zst"
+    },
+    "perl-convert-binhex-1.125-3-any": {
+      "evidence": "source_notice",
+      "installed_bytes": 64250,
+      "licenses": [
+        "spdx:Artistic-1.0-Perl OR GPL-1.0-or-later"
+      ],
+      "recipe": "60aa4cbf8002bfed3c0378484cceeb681bfe85dfcff202e18d17135a94de964e",
+      "review": [],
+      "source": "perl-convert-binhex-1.125-3.src.tar.zst"
+    },
+    "perl-encode-locale-1.05-3-any": {
+      "evidence": "embedded_review",
+      "installed_bytes": 16271,
+      "licenses": [
+        "spdx:Artistic-1.0-Perl OR GPL-1.0-or-later"
+      ],
+      "recipe": "1ea5823d3136f5e46c9133b4a672f08f8dcc51e099f8cf840280ea71fef732b0",
+      "review": [],
+      "source": "perl-encode-locale-1.05-3.src.tar.zst"
+    },
+    "perl-error-0.17031-1-any": {
+      "evidence": "source_notice",
+      "installed_bytes": 42866,
+      "licenses": [
+        "spdx:Artistic-1.0-Perl OR GPL-1.0-or-later"
+      ],
+      "recipe": "e70cd32e86cc5df9e3ad78b883d9d6c4ab5dcd9856d94b73dd580ce3ddb02a7b",
+      "review": [],
+      "source": "perl-error-0.17031-1.src.tar.zst"
+    },
+    "perl-file-listing-6.16-2-any": {
+      "evidence": "source_notice",
+      "installed_bytes": 16859,
+      "licenses": [
+        "spdx:Artistic-1.0-Perl",
+        "spdx:GPL-1.0-or-later"
+      ],
+      "recipe": "70f1bca001a22cacef5c1078f971306c9cb36369deb087ad49ad078c0fbdce82",
+      "review": [
+        "multiple_labels"
+      ],
+      "source": "perl-file-listing-6.16-2.src.tar.zst"
+    },
+    "perl-html-parser-3.87-2-x86_64": {
+      "evidence": "source_notice",
+      "installed_bytes": 169678,
+      "licenses": [
+        "spdx:Artistic-1.0-Perl",
+        "spdx:GPL-1.0-or-later"
+      ],
+      "recipe": "67033480f03215d227bc0c1278ef7615831a4acec6fde3ecc80fc4573ef78cd9",
+      "review": [
+        "multiple_labels"
+      ],
+      "source": "perl-html-parser-3.87-2.src.tar.zst"
+    },
+    "perl-html-tagset-3.24-2-any": {
+      "evidence": "embedded_review",
+      "installed_bytes": 16314,
+      "licenses": [
+        "spdx:Artistic-1.0-Perl OR GPL-1.0-or-later"
+      ],
+      "recipe": "046671f7d1c02dc575d8b7472f1d634f11e6f3730ab44cb1259a1738f1717703",
+      "review": [],
+      "source": "perl-html-tagset-3.24-2.src.tar.zst"
+    },
+    "perl-http-cookiejar-0.014-2-any": {
+      "evidence": "source_notice",
+      "installed_bytes": 26831,
+      "licenses": [
+        "spdx:Apache-2.0"
+      ],
+      "recipe": "f22ce90d8cb92eed08ffffed98cacf6fd6c04123957a819f68e677c8cb290f4c",
+      "review": [],
+      "source": "perl-http-cookiejar-0.014-2.src.tar.zst"
+    },
+    "perl-http-cookies-6.12-2-any": {
+      "evidence": "source_notice",
+      "installed_bytes": 50654,
+      "licenses": [
+        "spdx:Artistic-1.0-Perl OR GPL-1.0-or-later"
+      ],
+      "recipe": "910debcd8a430bd0c9cad664e3947aacf193aa99e117a7fe9aabf877d6a5c3ca",
+      "review": [],
+      "source": "perl-http-cookies-6.12-2.src.tar.zst"
+    },
+    "perl-http-daemon-6.17-2-any": {
+      "evidence": "source_notice",
+      "installed_bytes": 39937,
+      "licenses": [
+        "spdx:Artistic-1.0-Perl",
+        "spdx:GPL-1.0-or-later"
+      ],
+      "recipe": "d8948128df4e8c922737981893c13b5c9e60b26e825342897b51acddb9dc4022",
+      "review": [
+        "multiple_labels"
+      ],
+      "source": "perl-http-daemon-6.17-2.src.tar.zst"
+    },
+    "perl-http-date-6.08-2-any": {
+      "evidence": "source_notice",
+      "installed_bytes": 16625,
+      "licenses": [
+        "spdx:Artistic-1.0-Perl OR GPL-1.0-or-later"
+      ],
+      "recipe": "33899f64320fbea9b2ba495a9134bedc9fb59f084ad12d9635589c95a713e5fc",
+      "review": [],
+      "source": "perl-http-date-6.08-2.src.tar.zst"
+    },
+    "perl-http-message-7.04-2-any": {
+      "evidence": "source_notice",
+      "installed_bytes": 174925,
+      "licenses": [
+        "spdx:Artistic-1.0-Perl OR GPL-1.0-or-later"
+      ],
+      "recipe": "cea04a4e0ead426950978f36f9f5a79cd724997dc84462917e14f6e0632daae4",
+      "review": [],
+      "source": "perl-http-message-7.04-2.src.tar.zst"
+    },
+    "perl-http-negotiate-6.01-4-any": {
+      "evidence": "embedded_review",
+      "installed_bytes": 20044,
+      "licenses": [
+        "spdx:Artistic-1.0-Perl OR GPL-1.0-or-later"
+      ],
+      "recipe": "6e71f259f92029704047ec0fe9147704e2f58060c57a5dc33a0207dbad863d48",
+      "review": [],
+      "source": "perl-http-negotiate-6.01-4.src.tar.zst"
+    },
+    "perl-io-html-1.004-3-any": {
+      "evidence": "source_notice",
+      "installed_bytes": 25100,
+      "licenses": [
+        "spdx:Artistic-1.0-Perl OR GPL-1.0-or-later"
+      ],
+      "recipe": "5ba0d88eac598c4ec02fadc8f49a65db5da73427df5148a626404bb3a1421a8c",
+      "review": [],
+      "source": "perl-io-html-1.004-3.src.tar.zst"
+    },
+    "perl-io-socket-ssl-2.099-2-any": {
+      "evidence": "embedded_review",
+      "installed_bytes": 539915,
+      "licenses": [
+        "spdx:Artistic-1.0-Perl OR GPL-1.0-or-later"
+      ],
+      "recipe": "74966d2798bc7b257e9a16365df0fc01b5ebca7ed0d3f0a18f9a539616abb4df",
+      "review": [
+        "embedded_public_suffix_list"
+      ],
+      "source": "perl-io-socket-ssl-2.099-2.src.tar.zst"
+    },
+    "perl-io-stringy-2.113-4-any": {
+      "evidence": "source_notice",
+      "installed_bytes": 96257,
+      "licenses": [
+        "spdx:Artistic-1.0-Perl OR GPL-1.0-or-later"
+      ],
+      "recipe": "09cee2b37c8e2fe0bc6865839a408213f415495092c6eb6f98e9297784e12334",
+      "review": [],
+      "source": "perl-io-stringy-2.113-4.src.tar.zst"
+    },
+    "perl-libwww-6.83-3-any": {
+      "evidence": "source_notice",
+      "installed_bytes": 299346,
+      "licenses": [
+        "spdx:Artistic-1.0-Perl",
+        "spdx:GPL-1.0-or-later"
+      ],
+      "recipe": "22922136fe83dca73a855d1023224cd805b3a487efd184457985f66ccb151bd5",
+      "review": [
+        "multiple_labels"
+      ],
+      "source": "perl-libwww-6.83-3.src.tar.zst"
+    },
+    "perl-lwp-mediatypes-6.05-2-any": {
+      "evidence": "source_notice",
+      "installed_bytes": 58991,
+      "licenses": [
+        "spdx:Artistic-1.0-Perl OR GPL-1.0-or-later"
+      ],
+      "recipe": "80b464a7230b9b2f480e32ac87b67533123448a205fb03eccf498c7d7720dee4",
+      "review": [],
+      "source": "perl-lwp-mediatypes-6.05-2.src.tar.zst"
+    },
+    "perl-mailtools-2.22-2-any": {
+      "evidence": "embedded_review",
+      "installed_bytes": 106752,
+      "licenses": [
+        "spdx:Artistic-1.0-Perl OR GPL-1.0-or-later"
+      ],
+      "recipe": "42e9dfbac87263611e80f96b1e563d27e9131ccb6283359571109ddce52c575c",
+      "review": [],
+      "source": "perl-mailtools-2.22-2.src.tar.zst"
+    },
+    "perl-mime-tools-5.523-1-any": {
+      "evidence": "source_notice",
+      "installed_bytes": 423381,
+      "licenses": [
+        "spdx:Artistic-1.0-Perl",
+        "spdx:GPL-1.0-or-later"
+      ],
+      "recipe": "fb3e1fd303484f9c8e3735d58d9978d7ebf8417560a74b2f525faae78a5700f5",
+      "review": [
+        "multiple_labels"
+      ],
+      "source": "perl-mime-tools-5.523-1.src.tar.zst"
+    },
+    "perl-net-http-6.24-2-any": {
+      "evidence": "source_notice",
+      "installed_bytes": 42892,
+      "licenses": [
+        "spdx:Artistic-1.0-Perl OR GPL-1.0-or-later"
+      ],
+      "recipe": "0e241a36e8a8e252a177e3fae690f537b0cee05005d335b548b6d493d8ce9893",
+      "review": [],
+      "source": "perl-net-http-6.24-2.src.tar.zst"
+    },
+    "perl-net-smtp-ssl-1.04-3-any": {
+      "evidence": "embedded_review",
+      "installed_bytes": 3113,
+      "licenses": [
+        "spdx:Artistic-1.0-Perl OR GPL-1.0-or-later"
+      ],
+      "recipe": "6b7a9413ff05655b18af277cec82473f7356cc28040eb3301ba7382626cd32db",
+      "review": [],
+      "source": "perl-net-smtp-ssl-1.04-3.src.tar.zst"
+    },
+    "perl-timedate-2.35-2-any": {
+      "evidence": "source_notice",
+      "installed_bytes": 157807,
+      "licenses": [
+        "spdx:Artistic-1.0-Perl"
+      ],
+      "recipe": "8eea348fffdb151b4015cdb3bdf39bac7e36a19dc9686b24759101b39135af4e",
+      "review": [],
+      "source": "perl-timedate-2.35-2.src.tar.zst"
+    },
+    "perl-uri-5.40-1-any": {
+      "evidence": "source_notice",
+      "installed_bytes": 228307,
+      "licenses": [
+        "spdx:Artistic-1.0-Perl OR GPL-1.0-or-later"
+      ],
+      "recipe": "329f0969291a1b249f3d3a54667ec8d8b55563e4b9b837437fd35222b5bf907e",
+      "review": [],
+      "source": "perl-uri-5.40-1.src.tar.zst"
+    },
+    "perl-www-robotrules-6.03-2-any": {
+      "evidence": "source_notice",
+      "installed_bytes": 25675,
+      "licenses": [
+        "spdx:Artistic-1.0-Perl",
+        "spdx:GPL-1.0-or-later"
+      ],
+      "recipe": "02b9068d692e530601e93eff5fce836b28b24a394a5e7f8e239d4a907d80de2e",
+      "review": [
+        "multiple_labels"
+      ],
+      "source": "perl-www-robotrules-6.03-2.src.tar.zst"
+    },
+    "pinentry-1.3.3-1-x86_64": {
+      "evidence": "source_notice",
+      "installed_bytes": 172209,
+      "licenses": [
+        "spdx:GPL-2.0-or-later"
+      ],
+      "recipe": "d20cdcf3a81a55a98fff6c4b26c30b80357bc9dc706a1e5825905d6e7c8b956e",
+      "review": [],
+      "source": "pinentry-1.3.3-1.src.tar.zst"
+    },
+    "sed-4.10-1-x86_64": {
+      "evidence": "source_notice",
+      "installed_bytes": 866284,
+      "licenses": [
+        "spdx:GPL-3.0-or-later"
+      ],
+      "recipe": "e9702f3c31226f3b4ce8838da67085f120d99fa40746e46626f8b3e2c873b1c1",
+      "review": [],
+      "source": "sed-4.10-1.src.tar.zst"
+    },
+    "tar-1.35-3-x86_64": {
+      "evidence": "source_notice",
+      "installed_bytes": 3020278,
+      "licenses": [
+        "GPL3"
+      ],
+      "recipe": "66617bfeded597d119202f8bad6e06d2200a80b17f7efe115a643510238a01f3",
+      "review": [
+        "legacy_label"
+      ],
+      "source": "tar-1.35-3.src.tar.zst"
+    },
+    "time-1.10-1-x86_64": {
+      "evidence": "source_notice",
+      "installed_bytes": 39788,
+      "licenses": [
+        "spdx:GPL-3.0-or-later"
+      ],
+      "recipe": "3918c2d882155c9dedfb615e8b998092fc9dbc672ad96d5a8eb8c895a8e0b70e",
+      "review": [],
+      "source": "time-1.10-1.src.tar.zst"
+    },
+    "util-linux-2.42.4-1-x86_64": {
+      "evidence": "source_notice",
+      "installed_bytes": 14858492,
+      "licenses": [
+        "spdx:GPL-2.0-or-later"
+      ],
+      "recipe": "50ebce81f53d2a1d053c4ba6984d87dd544600f6629d693cca63aa5f989f8274",
+      "review": [],
+      "source": "util-linux-2.42.4-1.src.tar.zst"
+    },
+    "wget-1.25.0-7-x86_64": {
+      "evidence": "source_notice",
+      "installed_bytes": 3482839,
+      "licenses": [
+        "spdx:GPL-3.0-or-later"
+      ],
+      "recipe": "5e8997edd90e64d68bc044e1b84eaead045b9a17901fe6da14decbed4fb759c4",
+      "review": [],
+      "source": "wget-1.25.0-7.src.tar.zst"
+    },
+    "which-2.25-1-x86_64": {
+      "evidence": "source_notice",
+      "installed_bytes": 35009,
+      "licenses": [
+        "GPL3"
+      ],
+      "recipe": "e0f05ba7a1d60d2487d2ca144d7a9c3816ea98fa0297a3d9e3c48ac3a113eb3a",
+      "review": [
+        "legacy_label"
+      ],
+      "source": "which-2.25-1.src.tar.zst"
+    }
+  },
+  "sources": {
+    "base-2022.06-1.src.tar.zst": {
+      "bytes": 966,
+      "sha256": "ae8db568ec9b22a634d52bd0d3d03c8058631d42418cd040976f5c2b3e586d7f",
+      "signature": {
+        "bytes": 566,
+        "sha256": "81f7f6e0b0bfd4a3821b036a30d64de39872aa7039ce3439b115a2338d21344c"
+      },
+      "signer": "5F944B027F7FE2091985AA2EFA11531AA0AA7F57",
+      "texts": {}
+    },
+    "base-devel-2026.11-1.src.tar.zst": {
+      "bytes": 725,
+      "sha256": "61a73c7e688bbbfc5c8f5701fb98eed6932b325980088cff46656e93aca2ed55",
+      "signature": {
+        "bytes": 566,
+        "sha256": "e92d3de88e7e0b16e7b19af1344b88f4e68ccfc4a35dc38b131904b14d25094f"
+      },
+      "signer": "5F944B027F7FE2091985AA2EFA11531AA0AA7F57",
+      "texts": {}
+    },
+    "bash-5.3.20-3.src.tar.zst": {
+      "bytes": 11344884,
+      "sha256": "a6a1c7fb72f1258406b6358acd043776acb83543f3cf5cec1c619f5e65f1897c",
+      "signature": {
+        "bytes": 566,
+        "sha256": "3dcbf625f90812cfe59e692407a810739f0335d8613114e58fdd30022940471c"
+      },
+      "signer": "5F944B027F7FE2091985AA2EFA11531AA0AA7F57",
+      "texts": {
+        "bash/bash-5.3.tar.gz": {
+          "bash-5.3/AUTHORS": {
+            "bytes": 17220,
+            "kind": "attribution",
+            "sha256": "8ea258e958e649cd29f8094c23e6f58efb83fa0745adb5943d811735a627983a"
+          },
+          "bash-5.3/COPYING": {
+            "bytes": 35147,
+            "kind": "notice",
+            "sha256": "8ceb4b9ee5adedde47b31e975c1d90c73ad27b6b165a1dcd80c7c545eb65b903"
+          },
+          "bash-5.3/README": {
+            "bytes": 4848,
+            "kind": "embedded",
+            "sha256": "0dda3f5817ac4d88c4cc17ecbe42f05223db368fb353d88e01fcb7259a50fe07"
+          },
+          "bash-5.3/tests/COPYRIGHT": {
+            "bytes": 367,
+            "kind": "notice",
+            "sha256": "e649815d1b6becdc545dda87c91f1b65497ddf6461240b904b2d8511a63476fb"
+          },
+          "bash-5.3/tests/README": {
+            "bytes": 62,
+            "kind": "embedded",
+            "sha256": "42fae73cf58d93df9af56776bfe0faa9967b010ee5f0d138dbbc1f428efe768d"
+          }
+        }
+      }
+    },
+    "bash-completion-2.18.0-1.src.tar.zst": {
+      "bytes": 493224,
+      "sha256": "9fd827abe2bc45a2d3b0b514b42a58e77f73671d252da5941ba1f7f36848ef5d",
+      "signature": {
+        "bytes": 566,
+        "sha256": "32690bf918be637db6a2e3211c546a59ff9737b4466f7f4b6738674ca51f6040"
+      },
+      "signer": "5F944B027F7FE2091985AA2EFA11531AA0AA7F57",
+      "texts": {
+        "bash-completion/bash-completion-2.18.0.tar.xz": {
+          "bash-completion-2.18.0/AUTHORS": {
+            "bytes": 285,
+            "kind": "attribution",
+            "sha256": "20d988a746a268f52c1224b688124e54f7f7741582168a9d38ec46940e5a2bf8"
+          },
+          "bash-completion-2.18.0/COPYING": {
+            "bytes": 18092,
+            "kind": "notice",
+            "sha256": "8177f97513213526df2cf6184d8ff986c675afb514d4e68a404010521b880643"
+          }
+        }
+      }
+    },
+    "bash-completion-2.19.0-1.src.tar.zst": {
+      "bytes": 496591,
+      "sha256": "8b573f69b790e9c6f364ee3c560abc6cd521b00dcf19e8882828100eb071e9b8",
+      "signature": {
+        "bytes": 566,
+        "sha256": "2de2691c53a410164423751b0c5b3aae3a95e6d0716faa74a9c6b023062a5990"
+      },
+      "signer": "5F944B027F7FE2091985AA2EFA11531AA0AA7F57",
+      "texts": {
+        "bash-completion/bash-completion-2.19.0.tar.xz": {
+          "bash-completion-2.19.0/AUTHORS": {
+            "bytes": 285,
+            "kind": "attribution",
+            "sha256": "20d988a746a268f52c1224b688124e54f7f7741582168a9d38ec46940e5a2bf8"
+          },
+          "bash-completion-2.19.0/COPYING": {
+            "bytes": 18092,
+            "kind": "notice",
+            "sha256": "8177f97513213526df2cf6184d8ff986c675afb514d4e68a404010521b880643"
+          }
+        }
+      }
+    },
+    "binutils-2.47-1.src.tar.zst": {
+      "bytes": 29041002,
+      "sha256": "2cf54a4208a6683ca2793fb14eb6ca4b3ddec9474e60738c90050bb2ee359276",
+      "signature": {
+        "bytes": 566,
+        "sha256": "042e79d344c8009c93aa5016442181728de4951d885b848cee923090ccc11ba8"
+      },
+      "signer": "5F944B027F7FE2091985AA2EFA11531AA0AA7F57",
+      "texts": {
+        "binutils/binutils-2.47.tar.xz": {
+          "binutils-2.47/COPYING": {
+            "bytes": 18002,
+            "kind": "notice",
+            "sha256": "231f7edcc7352d7734a96eef0b8030f77982678c516876fcb81e25b32d68564c"
+          },
+          "binutils-2.47/COPYING.LIB": {
+            "bytes": 25291,
+            "kind": "notice",
+            "sha256": "56bdea73b6145ef6ac5259b3da390b981d840c24cb03b8e1cbc678de7ecfa18d"
+          },
+          "binutils-2.47/README": {
+            "bytes": 1678,
+            "kind": "embedded",
+            "sha256": "dfd8ec4586c3c2cb55234793b0b955e600ae8e708f13b6be143768273c57c9e7"
+          },
+          "binutils-2.47/bfd/COPYING": {
+            "bytes": 35147,
+            "kind": "notice",
+            "sha256": "8ceb4b9ee5adedde47b31e975c1d90c73ad27b6b165a1dcd80c7c545eb65b903"
+          },
+          "binutils-2.47/bfd/README": {
+            "bytes": 2310,
+            "kind": "embedded",
+            "sha256": "55ccb7bedaea39f90b44994cad5a01cc237299c4056f2dbe55c1a64f761d721f"
+          },
+          "binutils-2.47/binutils/README": {
+            "bytes": 12023,
+            "kind": "embedded",
+            "sha256": "bb7a61b0eb22afddc61211826056778b9149039354ea43c48e292a1cdccb94e0"
+          },
+          "binutils-2.47/binutils/README-how-to-make-a-release": {
+            "bytes": 26184,
+            "kind": "embedded",
+            "sha256": "295cdde0be74226009e1083398d3b033235e0b7f36631adaaff27baeafcb6fb9"
+          },
+          "binutils-2.47/gas/COPYING": {
+            "bytes": 35147,
+            "kind": "notice",
+            "sha256": "8ceb4b9ee5adedde47b31e975c1d90c73ad27b6b165a1dcd80c7c545eb65b903"
+          },
+          "binutils-2.47/gas/README": {
+            "bytes": 6182,
+            "kind": "embedded",
+            "sha256": "172a4ffe594e27b0f8c1394e29459d3b767d0b10cf281d19e2e78ac96ad7da63"
+          },
+          "binutils-2.47/gprof/README": {
+            "bytes": 17649,
+            "kind": "embedded",
+            "sha256": "8034ab6209d4604a48ad17866a615ed6bf674a72fb1057d96c241ffa78967a00"
+          },
+          "binutils-2.47/include/COPYING": {
+            "bytes": 18002,
+            "kind": "notice",
+            "sha256": "231f7edcc7352d7734a96eef0b8030f77982678c516876fcb81e25b32d68564c"
+          },
+          "binutils-2.47/ld/README": {
+            "bytes": 2646,
+            "kind": "embedded",
+            "sha256": "5bc742ca9747714b5f53981850b627039780bd93b93aeaf12e8f07fa0bfa1d63"
+          },
+          "binutils-2.47/libiberty/COPYING.LIB": {
+            "bytes": 26440,
+            "kind": "notice",
+            "sha256": "32434afcc8666ba060e111d715bfdb6c2d5dd8a35fa4d3ab8ad67d8f850d2f2b"
+          },
+          "binutils-2.47/libiberty/copying-lib.texi": {
+            "bytes": 26755,
+            "kind": "notice",
+            "sha256": "048be075e2f6468c1f32840499d9970240306fd401570d876aafc4f81327b4d3"
+          },
+          "binutils-2.47/zlib/LICENSE": {
+            "bytes": 1002,
+            "kind": "notice",
+            "sha256": "845efc77857d485d91fb3e0b884aaa929368c717ae8186b66fe1ed2495753243"
+          },
+          "binutils-2.47/zlib/README": {
+            "bytes": 5422,
+            "kind": "embedded",
+            "sha256": "b26523518ce4d8daa62124d05c5b47f5649f2a8345aa5688806157c0de0078a6"
+          }
+        }
+      }
+    },
+    "bzip2-1.0.8-5.src.tar.zst": {
+      "bytes": 842660,
+      "sha256": "719825055d29aa7aaa636f6a33817e6ff51fedb9fc5029ce8e96f329596840dd",
+      "signature": {
+        "bytes": 566,
+        "sha256": "3d8aa04331adafd3f391986978b1a59819f478b43ee0bdc89c18c7edca69d07c"
+      },
+      "signer": "5F944B027F7FE2091985AA2EFA11531AA0AA7F57",
+      "texts": {
+        "bzip2/bzip2-1.0.8.tar.gz": {
+          "bzip2-1.0.8/LICENSE": {
+            "bytes": 1896,
+            "kind": "notice",
+            "sha256": "c6dbbf828498be844a89eaa3b84adbab3199e342eb5cb2ed2f0d4ba7ec0f38a3"
+          },
+          "bzip2-1.0.8/README": {
+            "bytes": 7451,
+            "kind": "embedded",
+            "sha256": "152f0da2867a1160a8f956628296ff45e766e492ad0d7054ffb8d981f7518782"
+          },
+          "bzip2-1.0.8/README.COMPILATION.PROBLEMS": {
+            "bytes": 2500,
+            "kind": "embedded",
+            "sha256": "8d19a9e83b36016aa55d7e4014da04ef0def40b43b34f40a370f7f8ff582939e"
+          },
+          "bzip2-1.0.8/README.XML.STUFF": {
+            "bytes": 1359,
+            "kind": "embedded",
+            "sha256": "5c0bc2b3a1ed9103dcf65d0aa23d3082318ab99fb96d862eb63f5e37537e5d8d"
+          }
+        }
+      }
+    },
+    "ca-certificates-20261123-2.src.tar.zst": {
+      "bytes": 281049,
+      "sha256": "6d4f9c73155c65a71adcd4883e0670cdcb3bf890413653dbf873e15d0eb368f5",
+      "signature": {
+        "bytes": 566,
+        "sha256": "4964b227332b8a44f76221e0c6a8d3b8997461d25fee2c7392fbddce08fc54bc"
+      },
+      "signer": "5F944B027F7FE2091985AA2EFA11531AA0AA7F57",
+      "texts": {
+        "ca-certificates/ca-certificates_20261123.tar.xz": {
+          "ca-certificates/debian/copyright": {
+            "bytes": 18922,
+            "kind": "notice",
+            "sha256": "1ae033c4679e4440848d2fcf6bc8e57d4da2644662775f401e2fede57862674c"
+          }
+        }
+      }
+    },
+    "coreutils-9.0-1.src.tar.zst": {
+      "bytes": 5738440,
+      "sha256": "bddbcc39a8f08539f0ae34e37136155e79e2f2301c59d21239cf448a19b96fa5",
+      "signature": {
+        "bytes": 566,
+        "sha256": "c148d7212b14f784b13656ae6e08c2e7d002e8510e873e302bb6339e090f8a1b"
+      },
+      "signer": "5F944B027F7FE2091985AA2EFA11531AA0AA7F57",
+      "texts": {
+        "coreutils/coreutils-9.0-1-src.tar.xz": {},
+        "coreutils/coreutils-9.0.tar.xz": {
+          "coreutils-9.0/AUTHORS": {
+            "bytes": 3827,
+            "kind": "attribution",
+            "sha256": "164a3bc86c0fe9a7aa15cfa9156e9be1124aad69ea757a011be1f1a13502409f"
+          },
+          "coreutils-9.0/COPYING": {
+            "bytes": 35149,
+            "kind": "notice",
+            "sha256": "3972dc9744f6499f0f9b2dbf76696f2ae7ad8af9b23dde66d6af86c9dfb36986"
+          },
+          "coreutils-9.0/README": {
+            "bytes": 10774,
+            "kind": "embedded",
+            "sha256": "d7f41049c647af6f239bd419468b7af4e7af6698e61ee9ec79f109bfa5d1ecec"
+          }
+        }
+      }
+    },
+    "curl-8.23.0-2.src.tar.zst": {
+      "bytes": 2993942,
+      "sha256": "94101ac257b4e297aabca3fbc3b3397e2fbed4a562ed0fc9ebde301f185ff517",
+      "signature": {
+        "bytes": 566,
+        "sha256": "998b95e6e2ad9d5d127c3ce7a9f09006bae265be4a0a26136eb6d3b2f3600e4c"
+      },
+      "signer": "5F944B027F7FE2091985AA2EFA11531AA0AA7F57",
+      "texts": {
+        "curl/curl-8.23.0.tar.xz": {
+          "curl-8.23.0/COPYING": {
+            "bytes": 1088,
+            "kind": "notice",
+            "sha256": "82f2f4427d6545ee5aaac4f0b80428da6cc8ba41c2cf5da3a03680ec327b9681"
+          },
+          "curl-8.23.0/docs/README.md": {
+            "bytes": 593,
+            "kind": "embedded",
+            "sha256": "4252c06f90f9b7a0251eaea8309f24e4eaaa3bfed87ee3d0a39dc1d981f8f019"
+          },
+          "curl-8.23.0/include/README.md": {
+            "bytes": 585,
+            "kind": "embedded",
+            "sha256": "41db0602a2b6e0469160b9e9aee57925d98816a77960169ab5dcf2510627e3a8"
+          },
+          "curl-8.23.0/projects/README.md": {
+            "bytes": 343,
+            "kind": "embedded",
+            "sha256": "a4654db7877002facf36bf0016014b15446be2ecd65c57804a1c0eeff1153a01"
+          }
+        }
+      }
+    },
+    "curl-8.24.0-2.src.tar.zst": {
+      "bytes": 3047099,
+      "sha256": "d812c25a003d291f6ba284ed62797fa2ee9c71a1b8e8aed4aea5283390f3dc6c",
+      "signature": {
+        "bytes": 566,
+        "sha256": "dfc62026948295f4120534c5e0dc2336590532973c741339b5fbeffb70d4d9c2"
+      },
+      "signer": "5F944B027F7FE2091985AA2EFA11531AA0AA7F57",
+      "texts": {
+        "curl/curl-8.24.0.tar.xz": {
+          "curl-8.24.0/COPYING": {
+            "bytes": 1088,
+            "kind": "notice",
+            "sha256": "82f2f4427d6545ee5aaac4f0b80428da6cc8ba41c2cf5da3a03680ec327b9681"
+          },
+          "curl-8.24.0/docs/README.md": {
+            "bytes": 593,
+            "kind": "embedded",
+            "sha256": "4252c06f90f9b7a0251eaea8309f24e4eaaa3bfed87ee3d0a39dc1d981f8f019"
+          },
+          "curl-8.24.0/include/README.md": {
+            "bytes": 585,
+            "kind": "embedded",
+            "sha256": "41db0602a2b6e0469160b9e9aee57925d98816a77960169ab5dcf2510627e3a8"
+          },
+          "curl-8.24.0/projects/README.md": {
+            "bytes": 343,
+            "kind": "embedded",
+            "sha256": "a4654db7877002facf36bf0016014b15446be2ecd65c57804a1c0eeff1153a01"
+          }
+        }
+      }
+    },
+    "db-6.2.32-6.src.tar.zst": {
+      "bytes": 44421183,
+      "sha256": "ca33d813847b2a544faa23cc732fdef5fcb84b6a4b73f1c22eefadb7dbcb7f17",
+      "signature": {
+        "bytes": 566,
+        "sha256": "c2f5233f004f669b81bed4a993fa645f0e48fc03476341e2b86ab7e86527c40d"
+      },
+      "signer": "5F944B027F7FE2091985AA2EFA11531AA0AA7F57",
+      "texts": {
+        "db/db-6.2.32.tar.gz": {
+          "db-6.2.32/LICENSE": {
+            "bytes": 42230,
+            "kind": "notice",
+            "sha256": "733de00e355f9a86635c663543fd4091cf30dda3d9b8960edebdc5f5431486ad"
+          }
+        }
+      }
+    },
+    "diffutils-3.12-1.src.tar.zst": {
+      "bytes": 1941123,
+      "sha256": "474c4a3528a2afbb8d9608c65ad1bdbbd81ff42c143a438d7d56272a61b1bfac",
+      "signature": {
+        "bytes": 566,
+        "sha256": "03ba37a35ef6bac44cd03944fc474623c93b10549c4be72ac85bcdf1ec16395c"
+      },
+      "signer": "5F944B027F7FE2091985AA2EFA11531AA0AA7F57",
+      "texts": {
+        "diffutils/diffutils-3.12.tar.xz": {
+          "diffutils-3.12/AUTHORS": {
+            "bytes": 1640,
+            "kind": "attribution",
+            "sha256": "6af782a92c0fb8e2a940ecf6ad0c3b5221206f31183ff2e84c7805112c13dd7b"
+          },
+          "diffutils-3.12/COPYING": {
+            "bytes": 35147,
+            "kind": "notice",
+            "sha256": "8ceb4b9ee5adedde47b31e975c1d90c73ad27b6b165a1dcd80c7c545eb65b903"
+          },
+          "diffutils-3.12/README": {
+            "bytes": 2865,
+            "kind": "embedded",
+            "sha256": "f4fac95d83ce6284fc73fd6b25fff9c239fdbf213a67b3c1d5fad14663f0d008"
+          }
+        }
+      }
+    },
+    "expat-2.11.0-1.src.tar.zst": {
+      "bytes": 562260,
+      "sha256": "925e4ce92ad138d004a6fe3586b5c997e87aa59cd405b51e02bf86cb51f72532",
+      "signature": {
+        "bytes": 566,
+        "sha256": "40d6ca80a0fe80dea3cbf02ef2f44d1f1a4b8f04394d44c22e4f09e3521e47ad"
+      },
+      "signer": "5F944B027F7FE2091985AA2EFA11531AA0AA7F57",
+      "texts": {
+        "expat/expat-2.11.0.tar.xz": {
+          "expat-2.11.0/AUTHORS": {
+            "bytes": 142,
+            "kind": "attribution",
+            "sha256": "59f14371c6b75912cfebb46e6247ee5146766e803a0365b124e5d3011e7d0877"
+          },
+          "expat-2.11.0/COPYING": {
+            "bytes": 1144,
+            "kind": "notice",
+            "sha256": "31b15de82aa19a845156169a17a5488bf597e561b2c318d159ed583139b25e87"
+          },
+          "expat-2.11.0/README.md": {
+            "bytes": 9935,
+            "kind": "embedded",
+            "sha256": "fd436601769a87a62c20a930487cafc51eb8a69486a05eca82910068901a755c"
+          }
+        }
+      }
+    },
+    "filesystem-2026.10.29-1.src.tar.zst": {
+      "bytes": 92884,
+      "sha256": "50baeba29f9eccd7b595f037c1de90883bcc9859350c38c024aaec3a61e84495",
+      "signature": {
+        "bytes": 566,
+        "sha256": "315abfbf981760a2cf413402119087fba0ed121e061076b50747294194f72f58"
+      },
+      "signer": "5F944B027F7FE2091985AA2EFA11531AA0AA7F57",
+      "texts": {
+        "packaging": {
+          "filesystem/bash.bashrc": {
+            "bytes": 1618,
+            "kind": "embedded",
+            "sha256": "55c2ed5c3b556801f5d915d4e59b491b599322f6e92b539ecb5c532c8cd7e69f"
+          },
+          "filesystem/cmd": {
+            "bytes": 225,
+            "kind": "embedded",
+            "sha256": "99eae6e37081edd73b399009c85f4a67a0c14481241ee4937ab45c4178b540fb"
+          },
+          "filesystem/dot.bash_profile": {
+            "bytes": 1250,
+            "kind": "embedded",
+            "sha256": "7528b368266ce4756d784f006850611c2a2e43e27877e978d1e329158c6e8a2f"
+          },
+          "filesystem/dot.bashrc": {
+            "bytes": 5808,
+            "kind": "embedded",
+            "sha256": "3c7bff98612ac56ecb5d29aa3cd46657a89773acde3690db93d2ead8629bf35d"
+          },
+          "filesystem/dot.profile": {
+            "bytes": 1004,
+            "kind": "embedded",
+            "sha256": "2628acc1b1c32ec24192648e332b676bdb0046eeefd748a4c2f5a004f9f1d4b6"
+          },
+          "filesystem/main-config.site": {
+            "bytes": 871,
+            "kind": "embedded",
+            "sha256": "28c42ec8a6888e63b2156a802d93e74b544eff211ec688fb6ce8e67e12b81156"
+          },
+          "filesystem/msystem": {
+            "bytes": 796,
+            "kind": "embedded",
+            "sha256": "74bd56de00e49c3917deca2ede723eecd1312a86357b100ae8aabd219f6e7d5e"
+          },
+          "filesystem/profile": {
+            "bytes": 6057,
+            "kind": "embedded",
+            "sha256": "7bc08cd251f1d5df587ded148894822b32e21508c7695841b7a300e65e6f6aab"
+          },
+          "filesystem/profile.lang.sh": {
+            "bytes": 826,
+            "kind": "embedded",
+            "sha256": "9c34abe5c219e1f7f069c778844ac5b16ec76d288c21ef6124f97e318a53b27e"
+          },
+          "filesystem/profile.tzset.sh": {
+            "bytes": 1009,
+            "kind": "embedded",
+            "sha256": "662275aadf8f7221ea6537c6e963e79cd424fe641d8107434001c6962f022d0e"
+          },
+          "filesystem/redirect-config.site": {
+            "bytes": 253,
+            "kind": "embedded",
+            "sha256": "26bf8d1acade9431d60c035a7ddfa9cb0775d5b9a457c5aca56f51c5f2f93f98"
+          },
+          "filesystem/shell": {
+            "bytes": 2733,
+            "kind": "embedded",
+            "sha256": "70d8b1351768765976d71ee2b7b66eb65cc23a263698cfcecf65cef3bf57177c"
+          },
+          "filesystem/start": {
+            "bytes": 239,
+            "kind": "embedded",
+            "sha256": "e96c1f54ffff792e738aa032815c82c30821b0683806e5ed0ba2a759db2fd494"
+          }
+        }
+      }
+    },
+    "findutils-4.11.0-2.src.tar.zst": {
+      "bytes": 2454027,
+      "sha256": "92edf442f61f8873318811a688ba327a0d2878a63a9ed21992b5cce12b0ae146",
+      "signature": {
+        "bytes": 566,
+        "sha256": "b691715412b30f9d3332cf8397ebf5e55b7525812a218f07438f3812fd264923"
+      },
+      "signer": "5F944B027F7FE2091985AA2EFA11531AA0AA7F57",
+      "texts": {
+        "findutils/findutils-4.11.0.tar.xz": {
+          "findutils-4.11.0/AUTHORS": {
+            "bytes": 1375,
+            "kind": "attribution",
+            "sha256": "a406e80dc71aabaf208eaf4f8514ff99c296bb07e28cffa426c0f71eaf5c09f7"
+          },
+          "findutils-4.11.0/COPYING": {
+            "bytes": 35149,
+            "kind": "notice",
+            "sha256": "3972dc9744f6499f0f9b2dbf76696f2ae7ad8af9b23dde66d6af86c9dfb36986"
+          },
+          "findutils-4.11.0/README": {
+            "bytes": 5006,
+            "kind": "embedded",
+            "sha256": "b735d5e5875483854e62a6e4b608155451aa75c39628e40d5b501cd0f464f527"
+          },
+          "findutils-4.11.0/README-hacking": {
+            "bytes": 9369,
+            "kind": "embedded",
+            "sha256": "ab190f714a8d327e78356a16edba2d00c7d538b7b117275eab638df5e35171fe"
+          }
+        }
+      }
+    },
+    "gawk-5.4.2-1.src.tar.zst": {
+      "bytes": 6890663,
+      "sha256": "761c111374c9eb08c6e94174d69e0998947a5456afbd7c8c8769d6d0364bc0db",
+      "signature": {
+        "bytes": 566,
+        "sha256": "390b96a8131c8868576eddffe0b58e1a7532b3ee7e7b8b35ce322f7a9a98d136"
+      },
+      "signer": "5F944B027F7FE2091985AA2EFA11531AA0AA7F57",
+      "texts": {
+        "gawk/gawk-5.4.2.tar.gz": {
+          "gawk-5.4.2/AUTHORS": {
+            "bytes": 814,
+            "kind": "attribution",
+            "sha256": "fdd33a21b7705d8fdb49ac3b2969047e229b01ca3e142e8b732c13029110de4e"
+          },
+          "gawk-5.4.2/COPYING": {
+            "bytes": 35147,
+            "kind": "notice",
+            "sha256": "8ceb4b9ee5adedde47b31e975c1d90c73ad27b6b165a1dcd80c7c545eb65b903"
+          },
+          "gawk-5.4.2/README": {
+            "bytes": 3914,
+            "kind": "embedded",
+            "sha256": "93c6f370c19945a10a5271d2805eae6f538e64e2feb2bb7953e6471412dcc6a8"
+          },
+          "gawk-5.4.2/README_d/README.VMS": {
+            "bytes": 7729,
+            "kind": "embedded",
+            "sha256": "dcbf3ee30659418c4c5fa1a74b6ec66be5200f76ef29104d5c70e02995f490bf"
+          },
+          "gawk-5.4.2/README_d/README.development": {
+            "bytes": 3503,
+            "kind": "embedded",
+            "sha256": "26cd0648bfda964ea05f2ce265bbfbbbd55c0fe7f920d38668d3bbfe29fc9662"
+          },
+          "gawk-5.4.2/doc/README.card": {
+            "bytes": 807,
+            "kind": "embedded",
+            "sha256": "a2f605418f0366504a373aa9e8caec8f202a990a89236b795fccbd40c1b04d92"
+          },
+          "gawk-5.4.2/extension/AUTHORS": {
+            "bytes": 495,
+            "kind": "attribution",
+            "sha256": "e3c25acbdb1de25778f2c57e7baeb9fc7bc7e8c5c4a3fc6541f2cc701c44f7b7"
+          },
+          "gawk-5.4.2/extension/COPYING": {
+            "bytes": 35147,
+            "kind": "notice",
+            "sha256": "8ceb4b9ee5adedde47b31e975c1d90c73ad27b6b165a1dcd80c7c545eb65b903"
+          },
+          "gawk-5.4.2/extension/README": {
+            "bytes": 351,
+            "kind": "embedded",
+            "sha256": "37342895114934813066c433cbfaf2ac152e5dbd88d00c18e861ca3532844bba"
+          },
+          "gawk-5.4.2/extension/README.fts": {
+            "bytes": 2570,
+            "kind": "embedded",
+            "sha256": "f68245e0219193634bddf4acae1811114e6388ef2fe14ad5e1d66f6dab384acb"
+          },
+          "gawk-5.4.2/missing_d/COPYING.LIB": {
+            "bytes": 25202,
+            "kind": "notice",
+            "sha256": "9d5d268bbcbdcd395a8b74ed9028ef7b326b915bb06196ea01c78685e3f57bba"
+          },
+          "gawk-5.4.2/missing_d/README": {
+            "bytes": 415,
+            "kind": "embedded",
+            "sha256": "16a84b196b4947e54dcde6d1c97d2397a9ebba75afd931d80858fda968052f5b"
+          }
+        }
+      }
+    },
+    "getent-2.18.90-6.src.tar.zst": {
+      "bytes": 89464,
+      "sha256": "636e270274f7714aef82e6b17bc6c2f9fc63f5dc780d71adb26585ee3822f0a8",
+      "signature": {
+        "bytes": 566,
+        "sha256": "cc435f27af68a54b32839a5dfafb24f4e7105ba38b713c90843a73cffdac737c"
+      },
+      "signer": "5F944B027F7FE2091985AA2EFA11531AA0AA7F57",
+      "texts": {
+        "getent/getent-2.18.90.tar.gz": {
+          "getent-2.18.90/COPYING.LIB": {
+            "bytes": 26530,
+            "kind": "notice",
+            "sha256": "dc626520dcd53a22f727af3ee42c770e56c97a64fe3adb063799d8ab032fe551"
+          }
+        }
+      }
+    },
+    "gettext-0.22.5-1.src.tar.zst": {
+      "bytes": 21732949,
+      "sha256": "e07a0b3e6716aae86dc0edd2dcdc8864731d56051345592b53659a3840ccfbd8",
+      "signature": {
+        "bytes": 566,
+        "sha256": "00fc748f3353f8e0d722efb69684fd90e172ee2af9bd6ae1fb06c7e9f413488b"
+      },
+      "signer": "5F944B027F7FE2091985AA2EFA11531AA0AA7F57",
+      "texts": {
+        "gettext/gettext-0.22.5.tar.gz": {
+          "gettext-0.22.5/AUTHORS": {
+            "bytes": 1462,
+            "kind": "attribution",
+            "sha256": "b5a0860df3e21b2bfdef52893bfcdd5ca3a81f3714d5591682c845a1cbf46359"
+          },
+          "gettext-0.22.5/COPYING": {
+            "bytes": 35151,
+            "kind": "notice",
+            "sha256": "e79e9c8a0c85d735ff98185918ec94ed7d175efc377012787aebcf3b80f0d90b"
+          },
+          "gettext-0.22.5/gettext-runtime/AUTHORS": {
+            "bytes": 109,
+            "kind": "attribution",
+            "sha256": "d013195954f932a5234c357ef74c4e872d0a067c8b60aa1f57ce8e68f8026f4c"
+          },
+          "gettext-0.22.5/gettext-runtime/COPYING": {
+            "bytes": 495,
+            "kind": "notice",
+            "sha256": "7ef2cdfe58e0c0460657b6598b49af29d4e03c1e41cbaf0e1da1eb8ad74b95d0"
+          },
+          "gettext-0.22.5/gettext-tools/AUTHORS": {
+            "bytes": 60,
+            "kind": "attribution",
+            "sha256": "4027705b723299dd8e6153939ab73395e22685503994cc8de92fa2ebaa432a49"
+          },
+          "gettext-0.22.5/gettext-tools/COPYING": {
+            "bytes": 78,
+            "kind": "notice",
+            "sha256": "5d4cff30d5038f82a0edc79798456049b61e1752fdb7e9ab1f4bfb9fae3a7303"
+          },
+          "gettext-0.22.5/libtextstyle/AUTHORS": {
+            "bytes": 271,
+            "kind": "attribution",
+            "sha256": "71c0580cb05d28848b341e5a4da2761d4a8eb482592358d646dab104648a8303"
+          },
+          "gettext-0.22.5/libtextstyle/COPYING": {
+            "bytes": 35151,
+            "kind": "notice",
+            "sha256": "e79e9c8a0c85d735ff98185918ec94ed7d175efc377012787aebcf3b80f0d90b"
+          },
+          "gettext-0.22.5/libtextstyle/README": {
+            "bytes": 1075,
+            "kind": "embedded",
+            "sha256": "7e4a703772a8b0af4b1ed2e8a5aa7064541e5eb8532999ad7ef0db8b6d498c50"
+          }
+        }
+      }
+    },
+    "gmp-6.3.0-2.src.tar.zst": {
+      "bytes": 2096699,
+      "sha256": "02356ca25ce362edb883ce7c060050de2cec5f2b1227a1c56ef7c0a0f99ff667",
+      "signature": {
+        "bytes": 566,
+        "sha256": "1f1f6347df95c4353e4be15a33e62321a6618b984a703813b3691ebc7b6be9f0"
+      },
+      "signer": "5F944B027F7FE2091985AA2EFA11531AA0AA7F57",
+      "texts": {
+        "gmp/gmp-6.3.0.tar.xz": {
+          "gmp-6.3.0/AUTHORS": {
+            "bytes": 4098,
+            "kind": "attribution",
+            "sha256": "da5870e2f0482c5dc15b4cfed8bbfb51ce1279c8f8fc52bdb8c13c7cee949c32"
+          },
+          "gmp-6.3.0/COPYING": {
+            "bytes": 35147,
+            "kind": "notice",
+            "sha256": "8ceb4b9ee5adedde47b31e975c1d90c73ad27b6b165a1dcd80c7c545eb65b903"
+          },
+          "gmp-6.3.0/COPYING.LESSERv3": {
+            "bytes": 7639,
+            "kind": "notice",
+            "sha256": "a853c2ffec17057872340eee242ae4d96cbf2b520ae27d903e1b2fef1a5f9d1c"
+          },
+          "gmp-6.3.0/README": {
+            "bytes": 4051,
+            "kind": "embedded",
+            "sha256": "5e9f9325fd702bc4bcda27d7a78fea88a2a09fa39b4b15ac7b9b205e0863dc7e"
+          },
+          "gmp-6.3.0/mini-gmp/README": {
+            "bytes": 3048,
+            "kind": "embedded",
+            "sha256": "ea2f6c327b3c567d40deacedda546e8daca5ebd651d61a2ed6e9eb8318fe7f37"
+          },
+          "gmp-6.3.0/mpn/README": {
+            "bytes": 1702,
+            "kind": "embedded",
+            "sha256": "4f310b9c8d34f39558110fb68a9eb7b05457401ba71cba69aeedc1fc50554d46"
+          },
+          "gmp-6.3.0/tune/README": {
+            "bytes": 19572,
+            "kind": "embedded",
+            "sha256": "cbe6211fefe549a3631f0edd9752e01418be8fc1452cc64bf2bd4d64ef2023b6"
+          }
+        }
+      }
+    },
+    "gnupg-2.4.9-3.src.tar.zst": {
+      "bytes": 8110267,
+      "sha256": "db8f75af2bf507f5dd638f93560e827ff0e079e7ce958370f57e3e7307b8c5ba",
+      "signature": {
+        "bytes": 566,
+        "sha256": "48d7e6ec32ec3bafbde1cac8ca65de05b1e6c3abf80e43a02687d50172928a41"
+      },
+      "signer": "5F944B027F7FE2091985AA2EFA11531AA0AA7F57",
+      "texts": {
+        "gnupg/gnupg-2.4.9.tar.bz2": {
+          "gnupg-2.4.9/AUTHORS": {
+            "bytes": 10498,
+            "kind": "attribution",
+            "sha256": "5d1f8271a87c92417cf85ad9ac77ff792649b3f1b00c5f06eff0ca2e8f71192e"
+          },
+          "gnupg-2.4.9/COPYING": {
+            "bytes": 35069,
+            "kind": "notice",
+            "sha256": "bc2d6664f6276fa0a72d57633b3ae68dc7dcb677b71018bf08c8e93e509f1357"
+          },
+          "gnupg-2.4.9/COPYING.CC0": {
+            "bytes": 7114,
+            "kind": "notice",
+            "sha256": "ec4a7d97de212428cd53e09e0524616f0f584528e0698203fb4d71d6c55b48c5"
+          },
+          "gnupg-2.4.9/COPYING.GPL2": {
+            "bytes": 18092,
+            "kind": "notice",
+            "sha256": "8177f97513213526df2cf6184d8ff986c675afb514d4e68a404010521b880643"
+          },
+          "gnupg-2.4.9/COPYING.LGPL21": {
+            "bytes": 26599,
+            "kind": "notice",
+            "sha256": "d31a714a7ab67eb95ccae12b701e74fe307d771682f8792af7ed4e1ba33074a6"
+          },
+          "gnupg-2.4.9/COPYING.LGPL3": {
+            "bytes": 7704,
+            "kind": "notice",
+            "sha256": "b40f7806e14dd7aad5e0254c04c61bf1212de37296f1cd5782ffbc9e98cbee87"
+          },
+          "gnupg-2.4.9/COPYING.other": {
+            "bytes": 7400,
+            "kind": "notice",
+            "sha256": "909878b98dc2eaf3b07bbe1694ecd9f0523b7a621467c508d55daf28e0408be1"
+          },
+          "gnupg-2.4.9/README": {
+            "bytes": 11335,
+            "kind": "embedded",
+            "sha256": "f8e096054c453a5464a05981292d33465c0b3746fccc78ca26776ae32cdaa9a9"
+          }
+        }
+      }
+    },
+    "gnutls-3.8.14-1.src.tar.zst": {
+      "bytes": 7379053,
+      "sha256": "2af926a4e3ee24078a65c6ad2b3ca13089345360b5a51f693aa6c8ac15277f9e",
+      "signature": {
+        "bytes": 566,
+        "sha256": "dafaf4d25ce5a5372b6dc02bce9df876f1e607debe38c0cffed3305236141eaa"
+      },
+      "signer": "5F944B027F7FE2091985AA2EFA11531AA0AA7F57",
+      "texts": {
+        "gnutls/gnutls-3.8.14.tar.xz": {
+          "gnutls-3.8.14/AUTHORS": {
+            "bytes": 11824,
+            "kind": "attribution",
+            "sha256": "d9777d55324dce281c626418e6c7b9f4e3e070fa6cc2c786774f15ec4893715c"
+          },
+          "gnutls-3.8.14/COPYING": {
+            "bytes": 35149,
+            "kind": "notice",
+            "sha256": "3972dc9744f6499f0f9b2dbf76696f2ae7ad8af9b23dde66d6af86c9dfb36986"
+          },
+          "gnutls-3.8.14/COPYING.LESSERv2": {
+            "bytes": 26419,
+            "kind": "notice",
+            "sha256": "20e50fe7aae3e56378ebf0417d9de904f55a0e61e4df315333e632a4d3555d95"
+          },
+          "gnutls-3.8.14/README.md": {
+            "bytes": 9367,
+            "kind": "embedded",
+            "sha256": "5e4aca90e8e08e47558dfd21e2a42251a139242b0016a06708739eeb8f0da60c"
+          }
+        }
+      }
+    },
+    "grep-1~3.12-1.src.tar.zst": {
+      "bytes": 1930441,
+      "sha256": "731926123f2e03d02f25cdc73a19aff6cef96e201b27ea1902fb361de00fec11",
+      "signature": {
+        "bytes": 566,
+        "sha256": "3e8646bf77e3b2ad2ba7f41bdfcaff452e11a6c9c646a0acde69a1061e01364a"
+      },
+      "signer": "5F944B027F7FE2091985AA2EFA11531AA0AA7F57",
+      "texts": {
+        "grep/grep-3.12.tar.xz": {
+          "grep-3.12/AUTHORS": {
+            "bytes": 2769,
+            "kind": "attribution",
+            "sha256": "8e739ebb5aff4f3367b6e4682fd48d9080682d8c77f6b59835b661f2d3cf117e"
+          },
+          "grep-3.12/COPYING": {
+            "bytes": 35149,
+            "kind": "notice",
+            "sha256": "3972dc9744f6499f0f9b2dbf76696f2ae7ad8af9b23dde66d6af86c9dfb36986"
+          },
+          "grep-3.12/README": {
+            "bytes": 2370,
+            "kind": "embedded",
+            "sha256": "82200e18fdbb700ff459ede6ee5f2934638bf8801b0c6272128487fc845d0db2"
+          },
+          "grep-3.12/README-alpha": {
+            "bytes": 1561,
+            "kind": "embedded",
+            "sha256": "a19949539fa19b39236790e1c82c4379fbe6efd8d4c4dc201b9dc457246d7b26"
+          }
+        }
+      }
+    },
+    "gzip-1.15-1.src.tar.zst": {
+      "bytes": 811076,
+      "sha256": "edf0bbd51c3f366b9d19cf5d6f1f2830caefae68d0fc626ad2befbd25d5f21eb",
+      "signature": {
+        "bytes": 566,
+        "sha256": "544d1747154e7e5a9b0cf95556c69b4877b15d551880dbdcb8207328a1bd944b"
+      },
+      "signer": "5F944B027F7FE2091985AA2EFA11531AA0AA7F57",
+      "texts": {
+        "gzip/gzip-1.15.tar.xz": {
+          "gzip-1.15/AUTHORS": {
+            "bytes": 98,
+            "kind": "attribution",
+            "sha256": "58e1a9f3214339e95cee6cfea7d4d80f00cbc18d85a94161e25adc4483282d10"
+          },
+          "gzip-1.15/COPYING": {
+            "bytes": 35149,
+            "kind": "notice",
+            "sha256": "3972dc9744f6499f0f9b2dbf76696f2ae7ad8af9b23dde66d6af86c9dfb36986"
+          },
+          "gzip-1.15/README": {
+            "bytes": 6146,
+            "kind": "embedded",
+            "sha256": "82c8b2b3303eb0e5853187b15b634aa6457ebb9c3aa7e45cf2dc212a15ee396e"
+          }
+        }
+      }
+    },
+    "heimdal-7.8.0-10.src.tar.zst": {
+      "bytes": 9898510,
+      "sha256": "06d795f981df90f171622bb75dbd939fcffefe9ea013ee067040d788d6f69ce7",
+      "signature": {
+        "bytes": 566,
+        "sha256": "01c1dd02d37c722c513b618f3d245f60d867ed194cd8a411788bf6d4b13fe992"
+      },
+      "signer": "5F944B027F7FE2091985AA2EFA11531AA0AA7F57",
+      "texts": {
+        "heimdal/heimdal-7.8.0.tar.gz": {
+          "heimdal-7.8.0/LICENSE": {
+            "bytes": 1644,
+            "kind": "notice",
+            "sha256": "0c4b07bf5b98f7a1d01f8e60722d6c6747ef052c2aa6d2043daf690d4e1b0a7f"
+          },
+          "heimdal-7.8.0/doc/copyright.texi": {
+            "bytes": 20011,
+            "kind": "notice",
+            "sha256": "b7cab01601d5349711c11e2c67fbccb5c55d7064547fec1c4346be7bcf80c5ef"
+          }
+        }
+      }
+    },
+    "inetutils-2.8-1.src.tar.zst": {
+      "bytes": 2798095,
+      "sha256": "2c576390500cb8658b0eadf43bf11dd6011583635942d41c09f1ac6dbee189b2",
+      "signature": {
+        "bytes": 566,
+        "sha256": "2ea89382bf4407355c0e2f5641dccefc0c3b6cb20026107a413643b1908372c3"
+      },
+      "signer": "5F944B027F7FE2091985AA2EFA11531AA0AA7F57",
+      "texts": {
+        "inetutils/inetutils-2.8.tar.gz": {
+          "inetutils-2.8/AUTHORS": {
+            "bytes": 732,
+            "kind": "attribution",
+            "sha256": "ee1317dee09bf23d9a30aa68bf075d4014034ae80fdba27ccd4c671b4967a2b1"
+          },
+          "inetutils-2.8/COPYING": {
+            "bytes": 35149,
+            "kind": "notice",
+            "sha256": "3972dc9744f6499f0f9b2dbf76696f2ae7ad8af9b23dde66d6af86c9dfb36986"
+          },
+          "inetutils-2.8/README": {
+            "bytes": 7186,
+            "kind": "embedded",
+            "sha256": "aa7fab108340984077e3fd6a848f0d3b3e24bf70c4c63f22e79784936ff54268"
+          }
+        }
+      }
+    },
+    "less-710-1.src.tar.zst": {
+      "bytes": 1159335,
+      "sha256": "115d438589a12bbc1ebf4fc9c88d0e465b1650a0b272f76b2df06d993832990c",
+      "signature": {
+        "bytes": 566,
+        "sha256": "430e6c64ee20cc68729deb8fd1f6d22242649fe357ce5ddb66cb2732e5d53b73"
+      },
+      "signer": "5F944B027F7FE2091985AA2EFA11531AA0AA7F57",
+      "texts": {
+        "less/v710.tar.gz": {
+          "less-710/COPYING": {
+            "bytes": 35149,
+            "kind": "notice",
+            "sha256": "3972dc9744f6499f0f9b2dbf76696f2ae7ad8af9b23dde66d6af86c9dfb36986"
+          },
+          "less-710/LICENSE": {
+            "bytes": 1271,
+            "kind": "notice",
+            "sha256": "0f94cd7f9b1d122522e1b988e42be49c88a997781494615113e7bbcf28d2c952"
+          },
+          "less-710/README": {
+            "bytes": 9733,
+            "kind": "embedded",
+            "sha256": "92b4800e94d271c70de5cd3c767de820ac246f4f38526d258d2715bdc40c89a4"
+          },
+          "less-710/copyright": {
+            "bytes": 237,
+            "kind": "notice",
+            "sha256": "56152e37d34288384aba50213f3cdd2c71412911c5939217c2b90dd7ecf72234"
+          }
+        }
+      }
+    },
+    "libarchive-3.8.11-3.src.tar.zst": {
+      "bytes": 6757225,
+      "sha256": "3273060ffaf28924018f9d45fb2ca9a744fc36debe39b5b9d9ec91922c767045",
+      "signature": {
+        "bytes": 566,
+        "sha256": "9b032f69d64b4ee00904e6b77379fe077c42cb27f16c9cc5df3c3d35840e36fc"
+      },
+      "signer": "5F944B027F7FE2091985AA2EFA11531AA0AA7F57",
+      "texts": {
+        "libarchive/libarchive-3.8.11.tar.xz": {
+          "libarchive-3.8.11/COPYING": {
+            "bytes": 3089,
+            "kind": "notice",
+            "sha256": "30e556b3959e3985d66efefec5eaac51d4995053caa1d3cffe6eb916f146f229"
+          }
+        }
+      }
+    },
+    "libcbor-0.15.1-1.src.tar.zst": {
+      "bytes": 397820,
+      "sha256": "29af51d35ea877d58d371f5fecdf3ece5a61115613cc838b5d29d907cf3e0f90",
+      "signature": {
+        "bytes": 566,
+        "sha256": "c010ea3f476b1c76a72be8e363aac5656553fbb5a15e5445cb45919bfda45392"
+      },
+      "signer": "5F944B027F7FE2091985AA2EFA11531AA0AA7F57",
+      "texts": {
+        "libcbor/libcbor-0.15.1.tar.gz": {
+          "libcbor-0.15.1/LICENSE.md": {
+            "bytes": 1075,
+            "kind": "notice",
+            "sha256": "aaf14d11b48def676ffb33aa93671a12314cebb5c658b336d1faaa93d791f5df"
+          },
+          "libcbor-0.15.1/README.md": {
+            "bytes": 5838,
+            "kind": "embedded",
+            "sha256": "0e013c749968c7d16a7adea8c6a84eb96e86715a7461f638e0754d566aeb5249"
+          }
+        }
+      }
+    },
+    "libfido2-1.17.0-3.src.tar.zst": {
+      "bytes": 716827,
+      "sha256": "a38301f72ffce50c7e5cb604e174faf13bde7ad4fca82fb25de47dcd8326a412",
+      "signature": {
+        "bytes": 566,
+        "sha256": "237f9b454da079db4b179ce514e226482dcd4142cb987a182de8187b326d748b"
+      },
+      "signer": "5F944B027F7FE2091985AA2EFA11531AA0AA7F57",
+      "texts": {
+        "libfido2/libfido2-1.17.0.tar.gz": {
+          "libfido2-1.17.0/LICENSE": {
+            "bytes": 1361,
+            "kind": "notice",
+            "sha256": "4aad6cad5e570c10cccd1a6124bf2690eedb548b709fede991ed41326122ee2a"
+          },
+          "libfido2-1.17.0/README.adoc": {
+            "bytes": 5714,
+            "kind": "embedded",
+            "sha256": "7f8ae469ad043791c94947843eca7ba990e79a3718e0d984c0e017b30fc220e8"
+          }
+        }
+      }
+    },
+    "libgcrypt-1.12.4-1.src.tar.zst": {
+      "bytes": 4474749,
+      "sha256": "a51332b5e6495e114eee93107a7d2872b34a28fe7f19af48710acac4185efdfb",
+      "signature": {
+        "bytes": 566,
+        "sha256": "89fed7220a0f3bf0e49edc273af2bf6b5d44267c56aeec7fea75422282272538"
+      },
+      "signer": "5F944B027F7FE2091985AA2EFA11531AA0AA7F57",
+      "texts": {
+        "libgcrypt/libgcrypt-1.12.4.tar.bz2": {
+          "libgcrypt-1.12.4/AUTHORS": {
+            "bytes": 9112,
+            "kind": "attribution",
+            "sha256": "481225960dca5cdffc76a5d326f8a8227de869c947c1b2a1e3957cce82156758"
+          },
+          "libgcrypt-1.12.4/COPYING": {
+            "bytes": 17984,
+            "kind": "notice",
+            "sha256": "edaef632cbb643e4e7a221717a6c441a4c1a7c918e6e4d56debc3d8739b233f6"
+          },
+          "libgcrypt-1.12.4/COPYING.LIB": {
+            "bytes": 26419,
+            "kind": "notice",
+            "sha256": "20e50fe7aae3e56378ebf0417d9de904f55a0e61e4df315333e632a4d3555d95"
+          },
+          "libgcrypt-1.12.4/LICENSES": {
+            "bytes": 16356,
+            "kind": "notice",
+            "sha256": "2a047a5799926c3cd705ce6df4b560d67578061ad5019fbff2a4609a3f0090bd"
+          },
+          "libgcrypt-1.12.4/README": {
+            "bytes": 12110,
+            "kind": "embedded",
+            "sha256": "49946dd84485695e64198cce8d582212f6b8f8da008584f5c4b2dd08e2460240"
+          }
+        }
+      }
+    },
+    "libgcrypt-1.12.5-1.src.tar.zst": {
+      "bytes": 4528286,
+      "sha256": "66b1b762f0d14856d4ffdcf160250d22c3517476c0cf5a522ba1339b10111f76",
+      "signature": {
+        "bytes": 566,
+        "sha256": "55837acd5836d65b60ef1aa93bd93a91c456f6be4648757ce4f4db114b37b3d6"
+      },
+      "signer": "5F944B027F7FE2091985AA2EFA11531AA0AA7F57",
+      "texts": {
+        "libgcrypt/libgcrypt-1.12.5.tar.bz2": {
+          "libgcrypt-1.12.5/AUTHORS": {
+            "bytes": 9218,
+            "kind": "attribution",
+            "sha256": "81148d2da6eaff6c0ef530a3c3243f420c9f2866789e3a8df6f9dd9d1dd3a548"
+          },
+          "libgcrypt-1.12.5/COPYING": {
+            "bytes": 17984,
+            "kind": "notice",
+            "sha256": "edaef632cbb643e4e7a221717a6c441a4c1a7c918e6e4d56debc3d8739b233f6"
+          },
+          "libgcrypt-1.12.5/COPYING.LIB": {
+            "bytes": 26419,
+            "kind": "notice",
+            "sha256": "20e50fe7aae3e56378ebf0417d9de904f55a0e61e4df315333e632a4d3555d95"
+          },
+          "libgcrypt-1.12.5/LICENSES": {
+            "bytes": 16386,
+            "kind": "notice",
+            "sha256": "0ec58e46efc3df06d6a53ef8c6b1c0f0af0035b87fbdb784260a8d8c50275286"
+          },
+          "libgcrypt-1.12.5/README": {
+            "bytes": 12110,
+            "kind": "embedded",
+            "sha256": "49946dd84485695e64198cce8d582212f6b8f8da008584f5c4b2dd08e2460240"
+          }
+        }
+      }
+    },
+    "libgpg-error-1.61-1.src.tar.zst": {
+      "bytes": 1127088,
+      "sha256": "760da07c2407b8da443f7b8df3d11ae35ae8f48eebee57cce6ab958b114f2a11",
+      "signature": {
+        "bytes": 566,
+        "sha256": "e46fb10aaa55f67e4690756e6477c36c28710eeb6d9fb109c2f9830232870a1f"
+      },
+      "signer": "5F944B027F7FE2091985AA2EFA11531AA0AA7F57",
+      "texts": {
+        "libgpg-error/libgpg-error-1.61.tar.bz2": {
+          "libgpg-error-1.61/AUTHORS": {
+            "bytes": 2468,
+            "kind": "attribution",
+            "sha256": "341d1631ccd3eb5b8a054177cfdaeb5e16357f27fd985486da5f38faf879db3f"
+          },
+          "libgpg-error-1.61/COPYING": {
+            "bytes": 18002,
+            "kind": "notice",
+            "sha256": "231f7edcc7352d7734a96eef0b8030f77982678c516876fcb81e25b32d68564c"
+          },
+          "libgpg-error-1.61/COPYING.LIB": {
+            "bytes": 26527,
+            "kind": "notice",
+            "sha256": "a9bdde5616ecdd1e980b44f360600ee8783b1f99b8cc83a2beb163a0a390e861"
+          },
+          "libgpg-error-1.61/README": {
+            "bytes": 6973,
+            "kind": "embedded",
+            "sha256": "f95a8f196358432937cb838d0fefd109393b9c8f9571950232e1d00ef39fea47"
+          },
+          "libgpg-error-1.61/src/README": {
+            "bytes": 2067,
+            "kind": "embedded",
+            "sha256": "3db4e86059105cb34ff0afc34eec55e01a6d6656a7b0510deb96486fe3aeb074"
+          }
+        }
+      }
+    },
+    "libiconv-1.19.1-1.src.tar.zst": {
+      "bytes": 5110064,
+      "sha256": "215b4b911198803ca9488e46c286501d3f5f5bb84099a35d4a51f7a2847be0e0",
+      "signature": {
+        "bytes": 566,
+        "sha256": "95341f2bb6a5061ad1f8896ab8c834dd773fba6ba5144473a2bea018033cbe5a"
+      },
+      "signer": "5F944B027F7FE2091985AA2EFA11531AA0AA7F57",
+      "texts": {
+        "libiconv/libiconv-1.19.1.tar.gz": {
+          "libiconv-1.19.1/AUTHORS": {
+            "bytes": 31,
+            "kind": "attribution",
+            "sha256": "ed10ef2a01effb12849006d43262ffde5cf72a7d5423bbc8aa66fc6959774c0c"
+          },
+          "libiconv-1.19.1/COPYING": {
+            "bytes": 35147,
+            "kind": "notice",
+            "sha256": "8ceb4b9ee5adedde47b31e975c1d90c73ad27b6b165a1dcd80c7c545eb65b903"
+          },
+          "libiconv-1.19.1/COPYING.LIB": {
+            "bytes": 26419,
+            "kind": "notice",
+            "sha256": "20e50fe7aae3e56378ebf0417d9de904f55a0e61e4df315333e632a4d3555d95"
+          },
+          "libiconv-1.19.1/README": {
+            "bytes": 5743,
+            "kind": "embedded",
+            "sha256": "ff0400ffb0c3dace1a64012f4125f292a3fef58c5b8486c7f9ba0c01a0637f3c"
+          },
+          "libiconv-1.19.1/libcharset/AUTHORS": {
+            "bytes": 31,
+            "kind": "attribution",
+            "sha256": "ed10ef2a01effb12849006d43262ffde5cf72a7d5423bbc8aa66fc6959774c0c"
+          },
+          "libiconv-1.19.1/libcharset/COPYING.LIB": {
+            "bytes": 26419,
+            "kind": "notice",
+            "sha256": "20e50fe7aae3e56378ebf0417d9de904f55a0e61e4df315333e632a4d3555d95"
+          }
+        }
+      }
+    },
+    "libidn2-2.3.8-1.src.tar.zst": {
+      "bytes": 2147323,
+      "sha256": "c77c550e8cc2f595ed10b4a3996085cc6e6a3f5f650916a14701bd48d5d9fd7d",
+      "signature": {
+        "bytes": 566,
+        "sha256": "48791ee65760f7e6818cb8825d3b7bd71bc15aec6906d895b276637e8066e463"
+      },
+      "signer": "5F944B027F7FE2091985AA2EFA11531AA0AA7F57",
+      "texts": {
+        "libidn2/libidn2-2.3.8.tar.gz": {
+          "libidn2-2.3.8/AUTHORS": {
+            "bytes": 212,
+            "kind": "attribution",
+            "sha256": "7719304df806ca5cd68c1f1c7e0139e0c11ed14fede560ae192d3c4d1989e839"
+          },
+          "libidn2-2.3.8/COPYING": {
+            "bytes": 35149,
+            "kind": "notice",
+            "sha256": "3972dc9744f6499f0f9b2dbf76696f2ae7ad8af9b23dde66d6af86c9dfb36986"
+          },
+          "libidn2-2.3.8/COPYING.LESSERv3": {
+            "bytes": 7652,
+            "kind": "notice",
+            "sha256": "e3a994d82e644b03a792a930f574002658412f62407f5fee083f2555c5f23118"
+          },
+          "libidn2-2.3.8/COPYING.unicode": {
+            "bytes": 8782,
+            "kind": "notice",
+            "sha256": "01d621eef165cf4d3d3dbb737aa0699178d94c6f18cf87e9dde6db3ca7790f46"
+          },
+          "libidn2-2.3.8/README": {
+            "bytes": 4213,
+            "kind": "embedded",
+            "sha256": "fd8b5fd38cb6e5599ff412bf7411108e83c830aea75a47bcc96c86f05b8ff607"
+          },
+          "libidn2-2.3.8/README.md": {
+            "bytes": 4213,
+            "kind": "embedded",
+            "sha256": "fd8b5fd38cb6e5599ff412bf7411108e83c830aea75a47bcc96c86f05b8ff607"
+          },
+          "libidn2-2.3.8/fuzz/README.md": {
+            "bytes": 2991,
+            "kind": "embedded",
+            "sha256": "f33cb3006a63dc4155796b431ba7a0b8be4f96ef1449438ade34b969911dae1e"
+          }
+        }
+      }
+    },
+    "libtasn1-4.21.0-1.src.tar.zst": {
+      "bytes": 1732145,
+      "sha256": "3b3f93112cd0b7c626483b1aa95a2b63f36a682f47f13f5c416547602c4602e8",
+      "signature": {
+        "bytes": 566,
+        "sha256": "984a87f11b45a5bc7f85f6173f2dc1c4c3521783b446660926f262fd0ba2b412"
+      },
+      "signer": "5F944B027F7FE2091985AA2EFA11531AA0AA7F57",
+      "texts": {
+        "libtasn1/libtasn1-4.21.0.tar.gz": {
+          "libtasn1-4.21.0/AUTHORS": {
+            "bytes": 456,
+            "kind": "attribution",
+            "sha256": "34384e8860c713e31e9339a5d4eb0727a9a93d2a5bb74b36053d9a66920bff9e"
+          },
+          "libtasn1-4.21.0/COPYING": {
+            "bytes": 35149,
+            "kind": "notice",
+            "sha256": "3972dc9744f6499f0f9b2dbf76696f2ae7ad8af9b23dde66d6af86c9dfb36986"
+          },
+          "libtasn1-4.21.0/COPYING.LESSERv2": {
+            "bytes": 26419,
+            "kind": "notice",
+            "sha256": "20e50fe7aae3e56378ebf0417d9de904f55a0e61e4df315333e632a4d3555d95"
+          },
+          "libtasn1-4.21.0/README": {
+            "bytes": 3230,
+            "kind": "embedded",
+            "sha256": "990ef6a87f29a9d3db33698b94ea026a5d0f81bbf9806333d73699a250b7e5d6"
+          },
+          "libtasn1-4.21.0/README.md": {
+            "bytes": 3230,
+            "kind": "embedded",
+            "sha256": "990ef6a87f29a9d3db33698b94ea026a5d0f81bbf9806333d73699a250b7e5d6"
+          }
+        }
+      }
+    },
+    "libunistring-1.5-1.src.tar.zst": {
+      "bytes": 2859307,
+      "sha256": "587f66c90ba30a06cba92ca5a79dc7166b6747c521526b618a87baf37d3d628a",
+      "signature": {
+        "bytes": 566,
+        "sha256": "9392cd0ab341eeac38065b3ce6f885576ee1c4adade32ff68529b65a4e0b147c"
+      },
+      "signer": "5F944B027F7FE2091985AA2EFA11531AA0AA7F57",
+      "texts": {
+        "libunistring/libunistring-1.5.tar.xz": {
+          "libunistring-1.5/AUTHORS": {
+            "bytes": 444,
+            "kind": "attribution",
+            "sha256": "9877ee5d24b5fa059fcc3ff2f4af36918f7c5676de000b9cb5ec11efa6aac149"
+          },
+          "libunistring-1.5/COPYING": {
+            "bytes": 35149,
+            "kind": "notice",
+            "sha256": "3972dc9744f6499f0f9b2dbf76696f2ae7ad8af9b23dde66d6af86c9dfb36986"
+          },
+          "libunistring-1.5/COPYING.LIB": {
+            "bytes": 7639,
+            "kind": "notice",
+            "sha256": "a853c2ffec17057872340eee242ae4d96cbf2b520ae27d903e1b2fef1a5f9d1c"
+          },
+          "libunistring-1.5/README": {
+            "bytes": 2977,
+            "kind": "embedded",
+            "sha256": "0b77c6e58bab43cf80f817c778e917e25bd42a154893492d8ae284e3853cfa56"
+          }
+        }
+      }
+    },
+    "libxcrypt-4.5.2-1.src.tar.zst": {
+      "bytes": 672527,
+      "sha256": "dc3e44cea067417ff61c25c981d7d58bb0f343b824ba10fd2a0a3b8badc55746",
+      "signature": {
+        "bytes": 566,
+        "sha256": "0bb8c089f1e1b1283d693140b74dd7d694ef5d218d06fa0846ef434c4557fa6b"
+      },
+      "signer": "5F944B027F7FE2091985AA2EFA11531AA0AA7F57",
+      "texts": {
+        "libxcrypt/libxcrypt-4.5.2.tar.xz": {
+          "libxcrypt-4.5.2/AUTHORS": {
+            "bytes": 1850,
+            "kind": "attribution",
+            "sha256": "6d1e45c055b6d9e9bf4e9521419eb3dee4ca42a02dd4d824beaaad476dacfdca"
+          },
+          "libxcrypt-4.5.2/COPYING.LIB": {
+            "bytes": 26530,
+            "kind": "notice",
+            "sha256": "dc626520dcd53a22f727af3ee42c770e56c97a64fe3adb063799d8ab032fe551"
+          },
+          "libxcrypt-4.5.2/README": {
+            "bytes": 10017,
+            "kind": "embedded",
+            "sha256": "3a93ea9e3be5a6e1a763a7b9e1b049e22bb3c214419ef2acb09b4f6a6b799a01"
+          }
+        }
+      }
+    },
+    "lz4-1.11.1-1.src.tar.zst": {
+      "bytes": 554666,
+      "sha256": "98f33a047074d2262545d1fc4de03825c071ce2cdc163b8e4d63cd10f52842d9",
+      "signature": {
+        "bytes": 566,
+        "sha256": "cff41fd165d4196572f7297bd8dacb4e47d4b75037331710ba27f13910a44cf2"
+      },
+      "signer": "5F944B027F7FE2091985AA2EFA11531AA0AA7F57",
+      "texts": {
+        "lz4/lz4-1.11.1.tar.gz": {
+          "lz4-1.11.1/LICENSE": {
+            "bytes": 646,
+            "kind": "notice",
+            "sha256": "4bc9c403f6b679cc076dee210e0e21c27b4e8f6d3fb43d85364c76657bfaaac5"
+          },
+          "lz4-1.11.1/README.md": {
+            "bytes": 5343,
+            "kind": "embedded",
+            "sha256": "9e236f029541bfc6211816f12c3be20b2983e8636bdce6cc5003f291abf9136a"
+          },
+          "lz4-1.11.1/examples/COPYING": {
+            "bytes": 14901,
+            "kind": "notice",
+            "sha256": "609b910ef05c9c855ecc1da155a36ed0f57514eac452cf93446530b5ea4b3bc3"
+          },
+          "lz4-1.11.1/examples/README.md": {
+            "bytes": 313,
+            "kind": "embedded",
+            "sha256": "3dac202b4aa4c03b4921da6ffd2db11791373826ad668614b8ae48fab8283bb5"
+          },
+          "lz4-1.11.1/lib/LICENSE": {
+            "bytes": 1311,
+            "kind": "notice",
+            "sha256": "8b58c446121a109ccf32edc094bba3010a3d85e4ee3702950db55e4d3e87736c"
+          },
+          "lz4-1.11.1/lib/README.md": {
+            "bytes": 11668,
+            "kind": "embedded",
+            "sha256": "6baebbd5e125588d80a5fbaf9b2d2e56c6dc3c93e4e4506e56b285d15828f949"
+          },
+          "lz4-1.11.1/programs/COPYING": {
+            "bytes": 14901,
+            "kind": "notice",
+            "sha256": "609b910ef05c9c855ecc1da155a36ed0f57514eac452cf93446530b5ea4b3bc3"
+          },
+          "lz4-1.11.1/programs/README.md": {
+            "bytes": 7015,
+            "kind": "embedded",
+            "sha256": "d935c30990fad9baa70f5eaf9e19e622e7b4be9a24a04fa2a0c279ba71d214c2"
+          },
+          "lz4-1.11.1/tests/README.md": {
+            "bytes": 5234,
+            "kind": "embedded",
+            "sha256": "6834c6f1488375f438389ba9544b12a04d35a276248d4d07fae0a58363001d21"
+          }
+        }
+      }
+    },
+    "make-4.4.1-3.src.tar.zst": {
+      "bytes": 2348028,
+      "sha256": "b4ca441780273aba4ac44437ea1606dc058a6c0924e16296783c2b3107d32de1",
+      "signature": {
+        "bytes": 566,
+        "sha256": "1b3dd9618082ee7b05e5ded3c3293e4f2f3bb19db601601d2efb99bda50ff386"
+      },
+      "signer": "5F944B027F7FE2091985AA2EFA11531AA0AA7F57",
+      "texts": {
+        "make/make-4.4.1.tar.gz": {
+          "make-4.4.1/AUTHORS": {
+            "bytes": 4466,
+            "kind": "attribution",
+            "sha256": "602720d79792fc690cc90e36507385299e86279a9947b0d188e90477917c6db7"
+          },
+          "make-4.4.1/COPYING": {
+            "bytes": 35151,
+            "kind": "notice",
+            "sha256": "e79e9c8a0c85d735ff98185918ec94ed7d175efc377012787aebcf3b80f0d90b"
+          },
+          "make-4.4.1/README": {
+            "bytes": 8712,
+            "kind": "embedded",
+            "sha256": "21e8a99fb97a6f175d25eafe67d6b8645c11077ba9a7c54d8e37ecea00045004"
+          },
+          "make-4.4.1/README.Amiga": {
+            "bytes": 2854,
+            "kind": "embedded",
+            "sha256": "aa51693264c51928326d4bd5aff0d973db57eda4128ebc97541cd82e43d221c9"
+          },
+          "make-4.4.1/README.DOS": {
+            "bytes": 13738,
+            "kind": "embedded",
+            "sha256": "258095c81beb61dcf8fda91efd123e1901f89862e664ff4f35517bbba44d909b"
+          },
+          "make-4.4.1/README.OS2": {
+            "bytes": 6732,
+            "kind": "embedded",
+            "sha256": "1104364e6604dd6165d2c86a83c1475f24cef8ffcb99377ff4169f01ab4f12bf"
+          },
+          "make-4.4.1/README.W32": {
+            "bytes": 15547,
+            "kind": "embedded",
+            "sha256": "494a0d55e3487c2fde204010e5802afaa4a7b5b40700cd16a8d5857b72e0a3a0"
+          },
+          "make-4.4.1/README.customs": {
+            "bytes": 4496,
+            "kind": "embedded",
+            "sha256": "3eb07151ec1eb883e684b1f6b6d6a496cd7a804ff8b39bac78403d3ac769d24a"
+          },
+          "make-4.4.1/tests/README": {
+            "bytes": 4454,
+            "kind": "embedded",
+            "sha256": "f1a0afbb5a579cccf1af6a9d961ea36ce7112b2a1192c03b5ffd2fd29cfdfb24"
+          }
+        }
+      }
+    },
+    "mingw-w64-ca-certificates-20261123-2.src.tar.zst": {
+      "bytes": 281122,
+      "sha256": "51890ffabbc0c53ad42514bb53e37b5c357e493d2f974a116dfe56d68a5ee046",
+      "signature": {
+        "bytes": 566,
+        "sha256": "05eac2a7891c56f973a7bf9623e8ecca9fcb718741d5c6b18514efa1b6c9db65"
+      },
+      "signer": "5F944B027F7FE2091985AA2EFA11531AA0AA7F57",
+      "texts": {
+        "mingw-w64-ca-certificates/ca-certificates_20261123.tar.xz": {
+          "ca-certificates/debian/copyright": {
+            "bytes": 18922,
+            "kind": "notice",
+            "sha256": "1ae033c4679e4440848d2fcf6bc8e57d4da2644662775f401e2fede57862674c"
+          }
+        }
+      }
+    },
+    "mingw-w64-gmp-6.3.0-3.src.tar.zst": {
+      "bytes": 2097857,
+      "sha256": "b6c3b65a1d7139fd143b1bc5dd210e59cf5ec8b846692a044732bddfcfe24770",
+      "signature": {
+        "bytes": 566,
+        "sha256": "c39ed581b3796d298f4a73a0f6a30e469a62a0dc361de70c87636c25fa6e89c9"
+      },
+      "signer": "5F944B027F7FE2091985AA2EFA11531AA0AA7F57",
+      "texts": {
+        "mingw-w64-gmp/gmp-6.3.0.tar.xz": {
+          "gmp-6.3.0/AUTHORS": {
+            "bytes": 4098,
+            "kind": "attribution",
+            "sha256": "da5870e2f0482c5dc15b4cfed8bbfb51ce1279c8f8fc52bdb8c13c7cee949c32"
+          },
+          "gmp-6.3.0/COPYING": {
+            "bytes": 35147,
+            "kind": "notice",
+            "sha256": "8ceb4b9ee5adedde47b31e975c1d90c73ad27b6b165a1dcd80c7c545eb65b903"
+          },
+          "gmp-6.3.0/COPYING.LESSERv3": {
+            "bytes": 7639,
+            "kind": "notice",
+            "sha256": "a853c2ffec17057872340eee242ae4d96cbf2b520ae27d903e1b2fef1a5f9d1c"
+          },
+          "gmp-6.3.0/README": {
+            "bytes": 4051,
+            "kind": "embedded",
+            "sha256": "5e9f9325fd702bc4bcda27d7a78fea88a2a09fa39b4b15ac7b9b205e0863dc7e"
+          },
+          "gmp-6.3.0/mini-gmp/README": {
+            "bytes": 3048,
+            "kind": "embedded",
+            "sha256": "ea2f6c327b3c567d40deacedda546e8daca5ebd651d61a2ed6e9eb8318fe7f37"
+          },
+          "gmp-6.3.0/mpn/README": {
+            "bytes": 1702,
+            "kind": "embedded",
+            "sha256": "4f310b9c8d34f39558110fb68a9eb7b05457401ba71cba69aeedc1fc50554d46"
+          },
+          "gmp-6.3.0/tune/README": {
+            "bytes": 19572,
+            "kind": "embedded",
+            "sha256": "cbe6211fefe549a3631f0edd9752e01418be8fc1452cc64bf2bd4d64ef2023b6"
+          }
+        }
+      }
+    },
+    "mingw-w64-gnutls-3.8.14-1.src.tar.zst": {
+      "bytes": 7379950,
+      "sha256": "2e72998f38e4a41b4e46f8c74dc3129e888a38b5f7dd7fa1d3e96fbbbe62ac94",
+      "signature": {
+        "bytes": 566,
+        "sha256": "eb6a43acc71f48148dd098e19780b0d665d9d3c2013c06cc4c4d73792a50283e"
+      },
+      "signer": "5F944B027F7FE2091985AA2EFA11531AA0AA7F57",
+      "texts": {
+        "mingw-w64-gnutls/gnutls-3.8.14.tar.xz": {
+          "gnutls-3.8.14/AUTHORS": {
+            "bytes": 11824,
+            "kind": "attribution",
+            "sha256": "d9777d55324dce281c626418e6c7b9f4e3e070fa6cc2c786774f15ec4893715c"
+          },
+          "gnutls-3.8.14/COPYING": {
+            "bytes": 35149,
+            "kind": "notice",
+            "sha256": "3972dc9744f6499f0f9b2dbf76696f2ae7ad8af9b23dde66d6af86c9dfb36986"
+          },
+          "gnutls-3.8.14/COPYING.LESSERv2": {
+            "bytes": 26419,
+            "kind": "notice",
+            "sha256": "20e50fe7aae3e56378ebf0417d9de904f55a0e61e4df315333e632a4d3555d95"
+          },
+          "gnutls-3.8.14/README.md": {
+            "bytes": 9367,
+            "kind": "embedded",
+            "sha256": "5e4aca90e8e08e47558dfd21e2a42251a139242b0016a06708739eeb8f0da60c"
+          }
+        }
+      }
+    },
+    "mingw-w64-libidn2-2.3.8-5.src.tar.zst": {
+      "bytes": 2147264,
+      "sha256": "0d8c964fc0a203bd982070c736e0fad9ca53db409c95e215b907f8a384d2e3ec",
+      "signature": {
+        "bytes": 566,
+        "sha256": "4c12f61469611c18c11340e96f68c8f8118204ebc737e5aae8dd2bc3d132f040"
+      },
+      "signer": "5F944B027F7FE2091985AA2EFA11531AA0AA7F57",
+      "texts": {
+        "mingw-w64-libidn2/libidn2-2.3.8.tar.gz": {
+          "libidn2-2.3.8/AUTHORS": {
+            "bytes": 212,
+            "kind": "attribution",
+            "sha256": "7719304df806ca5cd68c1f1c7e0139e0c11ed14fede560ae192d3c4d1989e839"
+          },
+          "libidn2-2.3.8/COPYING": {
+            "bytes": 35149,
+            "kind": "notice",
+            "sha256": "3972dc9744f6499f0f9b2dbf76696f2ae7ad8af9b23dde66d6af86c9dfb36986"
+          },
+          "libidn2-2.3.8/COPYING.LESSERv3": {
+            "bytes": 7652,
+            "kind": "notice",
+            "sha256": "e3a994d82e644b03a792a930f574002658412f62407f5fee083f2555c5f23118"
+          },
+          "libidn2-2.3.8/COPYING.unicode": {
+            "bytes": 8782,
+            "kind": "notice",
+            "sha256": "01d621eef165cf4d3d3dbb737aa0699178d94c6f18cf87e9dde6db3ca7790f46"
+          },
+          "libidn2-2.3.8/README": {
+            "bytes": 4213,
+            "kind": "embedded",
+            "sha256": "fd8b5fd38cb6e5599ff412bf7411108e83c830aea75a47bcc96c86f05b8ff607"
+          },
+          "libidn2-2.3.8/README.md": {
+            "bytes": 4213,
+            "kind": "embedded",
+            "sha256": "fd8b5fd38cb6e5599ff412bf7411108e83c830aea75a47bcc96c86f05b8ff607"
+          },
+          "libidn2-2.3.8/fuzz/README.md": {
+            "bytes": 2991,
+            "kind": "embedded",
+            "sha256": "f33cb3006a63dc4155796b431ba7a0b8be4f96ef1449438ade34b969911dae1e"
+          }
+        }
+      }
+    },
+    "mingw-w64-lz4-1.11.1-2.src.tar.zst": {
+      "bytes": 554603,
+      "sha256": "d973e3fda2c3e771267e53dbecbddc8d15d221e4158022ef4d9329403296dddd",
+      "signature": {
+        "bytes": 566,
+        "sha256": "5a27c34bdf6e7c3c7bff4d23f9ead2243f9ee8ea395c807e4055b12bbab0ea6d"
+      },
+      "signer": "5F944B027F7FE2091985AA2EFA11531AA0AA7F57",
+      "texts": {
+        "mingw-w64-lz4/lz4-1.11.1.tar.gz": {
+          "lz4-1.11.1/LICENSE": {
+            "bytes": 646,
+            "kind": "notice",
+            "sha256": "4bc9c403f6b679cc076dee210e0e21c27b4e8f6d3fb43d85364c76657bfaaac5"
+          },
+          "lz4-1.11.1/README.md": {
+            "bytes": 5343,
+            "kind": "embedded",
+            "sha256": "9e236f029541bfc6211816f12c3be20b2983e8636bdce6cc5003f291abf9136a"
+          },
+          "lz4-1.11.1/examples/COPYING": {
+            "bytes": 14901,
+            "kind": "notice",
+            "sha256": "609b910ef05c9c855ecc1da155a36ed0f57514eac452cf93446530b5ea4b3bc3"
+          },
+          "lz4-1.11.1/examples/README.md": {
+            "bytes": 313,
+            "kind": "embedded",
+            "sha256": "3dac202b4aa4c03b4921da6ffd2db11791373826ad668614b8ae48fab8283bb5"
+          },
+          "lz4-1.11.1/lib/LICENSE": {
+            "bytes": 1311,
+            "kind": "notice",
+            "sha256": "8b58c446121a109ccf32edc094bba3010a3d85e4ee3702950db55e4d3e87736c"
+          },
+          "lz4-1.11.1/lib/README.md": {
+            "bytes": 11668,
+            "kind": "embedded",
+            "sha256": "6baebbd5e125588d80a5fbaf9b2d2e56c6dc3c93e4e4506e56b285d15828f949"
+          },
+          "lz4-1.11.1/programs/COPYING": {
+            "bytes": 14901,
+            "kind": "notice",
+            "sha256": "609b910ef05c9c855ecc1da155a36ed0f57514eac452cf93446530b5ea4b3bc3"
+          },
+          "lz4-1.11.1/programs/README.md": {
+            "bytes": 7015,
+            "kind": "embedded",
+            "sha256": "d935c30990fad9baa70f5eaf9e19e622e7b4be9a24a04fa2a0c279ba71d214c2"
+          },
+          "lz4-1.11.1/tests/README.md": {
+            "bytes": 5234,
+            "kind": "embedded",
+            "sha256": "6834c6f1488375f438389ba9544b12a04d35a276248d4d07fae0a58363001d21"
+          }
+        }
+      }
+    },
+    "mingw-w64-nettle-4.0-1.src.tar.zst": {
+      "bytes": 2630115,
+      "sha256": "453187e86139bce3c5b94542cc709ead7f523f0fc33ce4cc2b8fe9d5a9719cdd",
+      "signature": {
+        "bytes": 566,
+        "sha256": "8e4ca0e65db427c15e616c137f218c80d8eb3a0dda2205852fa5ce754237b682"
+      },
+      "signer": "5F944B027F7FE2091985AA2EFA11531AA0AA7F57",
+      "texts": {
+        "mingw-w64-nettle/nettle-4.0.tar.gz": {
+          "nettle-4.0/AUTHORS": {
+            "bytes": 4267,
+            "kind": "attribution",
+            "sha256": "6fd91e60caa0c33dd22888b710fcfa36532bbbef00d85c78de385dcd97f7b9ee"
+          },
+          "nettle-4.0/COPYING.LESSERv3": {
+            "bytes": 7652,
+            "kind": "notice",
+            "sha256": "e3a994d82e644b03a792a930f574002658412f62407f5fee083f2555c5f23118"
+          },
+          "nettle-4.0/README": {
+            "bytes": 2428,
+            "kind": "embedded",
+            "sha256": "8558ba992eaba3880260946e6e45dcabbca4fb086926ff4c77ec896dfd1be57a"
+          }
+        }
+      }
+    },
+    "mingw-w64-p11-kit-0.26.6-1.src.tar.zst": {
+      "bytes": 1161380,
+      "sha256": "88422fd04de790924798e82133e56dc6731b29d785f4e694b7a086d50f7c6ae2",
+      "signature": {
+        "bytes": 566,
+        "sha256": "6071fc36acdc69d5d1136c47ddc805f31426590a90d5dc62e51e0d99c9e60519"
+      },
+      "signer": "5F944B027F7FE2091985AA2EFA11531AA0AA7F57",
+      "texts": {
+        "mingw-w64-p11-kit/p11-kit-0.26.6.tar.xz": {
+          "p11-kit-0.26.6/AUTHORS": {
+            "bytes": 36,
+            "kind": "attribution",
+            "sha256": "cde5ccbf5083e28d1b38333b5817be06c158fb3218f21ee5594b6125a9372591"
+          },
+          "p11-kit-0.26.6/COPYING": {
+            "bytes": 1447,
+            "kind": "notice",
+            "sha256": "2e1ba993904df807a10c3eda1e5c272338edc35674b679773a8b3ad460731054"
+          }
+        }
+      }
+    },
+    "msys2-keyring-1~20261203-1.src.tar.zst": {
+      "bytes": 42288,
+      "sha256": "ad6de5d9896aa50a866b0a570af4c3af35de77fe512350a134130ece58e8246e",
+      "signature": {
+        "bytes": 566,
+        "sha256": "4ddecfe83db6505aadd5abdf56ecf5999c04fe2021393c072683ded524cce982"
+      },
+      "signer": "5F944B027F7FE2091985AA2EFA11531AA0AA7F57",
+      "texts": {
+        "msys2-keyring/20261203.tar.gz": {}
+      }
+    },
+    "msys2-launcher-1.5-3.src.tar.zst": {
+      "bytes": 105284,
+      "sha256": "f1b6973834195f468976af8af85867943b5bc831653f88027848151e1892eff3",
+      "signature": {
+        "bytes": 566,
+        "sha256": "e90785033f6318bf4b210a5fe7a6959af2ace7eb6f1744c5d57149b499a0379c"
+      },
+      "signer": "5F944B027F7FE2091985AA2EFA11531AA0AA7F57",
+      "texts": {
+        "msys2-launcher/v1.5.tar.gz": {
+          "msys2-launcher-1.5/LICENSE.md": {
+            "bytes": 1090,
+            "kind": "notice",
+            "sha256": "568ee49de8f3cca9602ba4374323b1dbc24e28b24dfb97ac4bc3320fd2763933"
+          }
+        }
+      }
+    },
+    "nano-9.3-1.src.tar.zst": {
+      "bytes": 1778989,
+      "sha256": "414492ba9b70bae937ad726fce4afe0846b3328d637a5ba8b484753979f6ebd9",
+      "signature": {
+        "bytes": 566,
+        "sha256": "5a8cdbbde59235a5d800eacaf3c6d2c7154f4498d2ee32c3e192a5fb7938cebc"
+      },
+      "signer": "5F944B027F7FE2091985AA2EFA11531AA0AA7F57",
+      "texts": {
+        "nano/nano-9.3.tar.xz": {
+          "nano-9.3/AUTHORS": {
+            "bytes": 2936,
+            "kind": "attribution",
+            "sha256": "ae7a2b7362e8eefa24004f0ff4e72181e9be3a470cc9ae26736489ac1363cacd"
+          },
+          "nano-9.3/COPYING": {
+            "bytes": 35068,
+            "kind": "notice",
+            "sha256": "fc82ca8b6fdb18d4e3e85cfd8ab58d1bcd3f1b29abe782895abd91d64763f8e7"
+          },
+          "nano-9.3/COPYING.DOC": {
+            "bytes": 20403,
+            "kind": "notice",
+            "sha256": "f45cc81b400a048b56c9edbd4c3317f7a8958463dfd55aa96f268ecfd6baa12c"
+          },
+          "nano-9.3/README": {
+            "bytes": 5428,
+            "kind": "embedded",
+            "sha256": "29d2c288b49258e5098eb4df29c7cccb139d69ef49c0fd43573a55c28393e15b"
+          }
+        }
+      }
+    },
+    "nettle-4.0-1.src.tar.zst": {
+      "bytes": 2630813,
+      "sha256": "25454dea637f906ac5dfb1e7ff8534b289b7f1ad5a1ce60568af8ff1082015b1",
+      "signature": {
+        "bytes": 566,
+        "sha256": "10bf21b2b85185f80b52b4a998fe1a4a4faef5368a743e181a44c9d243703659"
+      },
+      "signer": "5F944B027F7FE2091985AA2EFA11531AA0AA7F57",
+      "texts": {
+        "nettle/nettle-4.0.tar.gz": {
+          "nettle-4.0/AUTHORS": {
+            "bytes": 4267,
+            "kind": "attribution",
+            "sha256": "6fd91e60caa0c33dd22888b710fcfa36532bbbef00d85c78de385dcd97f7b9ee"
+          },
+          "nettle-4.0/COPYING.LESSERv3": {
+            "bytes": 7652,
+            "kind": "notice",
+            "sha256": "e3a994d82e644b03a792a930f574002658412f62407f5fee083f2555c5f23118"
+          },
+          "nettle-4.0/README": {
+            "bytes": 2428,
+            "kind": "embedded",
+            "sha256": "8558ba992eaba3880260946e6e45dcabbca4fb086926ff4c77ec896dfd1be57a"
+          }
+        }
+      }
+    },
+    "npth-1.8-1.src.tar.zst": {
+      "bytes": 319723,
+      "sha256": "632b95011ea51c7a883388e97171618b43d5056f653c1c26c5eeae23a07a398a",
+      "signature": {
+        "bytes": 566,
+        "sha256": "d69fc5575bd536a0fd3f7060e4712c5d2a2c672b3aa00314f49643af2d66be84"
+      },
+      "signer": "5F944B027F7FE2091985AA2EFA11531AA0AA7F57",
+      "texts": {
+        "npth/npth-1.8.tar.bz2": {
+          "npth-1.8/AUTHORS": {
+            "bytes": 1787,
+            "kind": "attribution",
+            "sha256": "0000affd607b90d5e29202c81c96267a502671be3f973feba21934b64b719ea3"
+          },
+          "npth-1.8/COPYING.LIB": {
+            "bytes": 26525,
+            "kind": "notice",
+            "sha256": "ce64d5f7b49ea6d80fdb6d4cdee6839d1a94274f7493dc797c3b55b65ec8e9ed"
+          },
+          "npth-1.8/README": {
+            "bytes": 1129,
+            "kind": "embedded",
+            "sha256": "f42b755aed78bb40a4ec3fe1ad54fde17aa23549d8ad1db3454ac9945468629a"
+          }
+        }
+      }
+    },
+    "openssl-4.1.1-2.src.tar.zst": {
+      "bytes": 55760354,
+      "sha256": "8b30ddd71aea688410979b91e4fba213bfbc7c558f38eed563e1fac6ea1bef2b",
+      "signature": {
+        "bytes": 566,
+        "sha256": "1a42ec6c3102ca824dea6c59700379f030e1952bbe84660fbcc7f8ce8cc32cf9"
+      },
+      "signer": "5F944B027F7FE2091985AA2EFA11531AA0AA7F57",
+      "texts": {
+        "openssl/openssl-4.1.1.tar.gz": {
+          "openssl-4.1.1/AUTHORS.md": {
+            "bytes": 1022,
+            "kind": "attribution",
+            "sha256": "b9f638dfc06b59c2d3b808186c3b30f713805a5db390f5b77b1703ac58acb83e"
+          },
+          "openssl-4.1.1/LICENSE.txt": {
+            "bytes": 10175,
+            "kind": "notice",
+            "sha256": "7d5450cb2d142651b8afa315b5f238efc805dad827d91ba367d8516bc9d49e7a"
+          },
+          "openssl-4.1.1/README.md": {
+            "bytes": 8594,
+            "kind": "embedded",
+            "sha256": "d83a5c8eecdec0523bdb598e16c94620a959e84bbf88a5e31e570793f403f9c1"
+          }
+        }
+      }
+    },
+    "p11-kit-0.26.6-1.src.tar.zst": {
+      "bytes": 1152550,
+      "sha256": "5d6f673e517969c236ba7cadcdfbcc3949990edf62eb40c941d24290253f2c67",
+      "signature": {
+        "bytes": 566,
+        "sha256": "6ee50ddf49c134335790c7f3192d18baa107f39375638819b1d5e9cc846279b9"
+      },
+      "signer": "5F944B027F7FE2091985AA2EFA11531AA0AA7F57",
+      "texts": {
+        "p11-kit/p11-kit-0.26.6.tar.xz": {
+          "p11-kit-0.26.6/AUTHORS": {
+            "bytes": 36,
+            "kind": "attribution",
+            "sha256": "cde5ccbf5083e28d1b38333b5817be06c158fb3218f21ee5594b6125a9372591"
+          },
+          "p11-kit-0.26.6/COPYING": {
+            "bytes": 1447,
+            "kind": "notice",
+            "sha256": "2e1ba993904df807a10c3eda1e5c272338edc35674b679773a8b3ad460731054"
+          }
+        }
+      }
+    },
+    "pacman-6.1.0-33.src.tar.zst": {
+      "bytes": 32707742,
+      "sha256": "71ce5a9cfb049fbeaa93f3da4b124489a5b5762d204fffb7dc97c918622dde8a",
+      "signature": {
+        "bytes": 566,
+        "sha256": "c7cbe3917c0e3f40fd5ad76fd19db8bf8a4e746b5cdd88fbad84df4d39c9ec27"
+      },
+      "signer": "5F944B027F7FE2091985AA2EFA11531AA0AA7F57",
+      "supplement": {
+        "bytes": 17987,
+        "sha256": "ab15fd526bd8dd18a9e77ebc139656bf4d33e97fc7238cd11bf60e2b9b8666c6"
+      },
+      "texts": {}
+    },
+    "pacman-6.1.0-34.src.tar.zst": {
+      "bytes": 32707193,
+      "sha256": "c9bbf2a4492417fff83a1c116298924b588a39efb36351117109c9e71379bd77",
+      "signature": {
+        "bytes": 566,
+        "sha256": "a7e0c19ed745567269ebd0241f37051a9702d91e3402918b5590048c3660aa94"
+      },
+      "signer": "5F944B027F7FE2091985AA2EFA11531AA0AA7F57",
+      "supplement": {
+        "bytes": 17987,
+        "sha256": "ab15fd526bd8dd18a9e77ebc139656bf4d33e97fc7238cd11bf60e2b9b8666c6"
+      },
+      "texts": {}
+    },
+    "pacman-contrib-1.13.1-2.src.tar.zst": {
+      "bytes": 63845,
+      "sha256": "e1590bd8a11ddf1a35c9bc69db03e9ae1296e7fa8c1694dc4790b73ddad42b8d",
+      "signature": {
+        "bytes": 566,
+        "sha256": "cdf0bc88e900d34882346925afb2d3b8df6370bdc55882df50ba97fea6a30bf8"
+      },
+      "signer": "5F944B027F7FE2091985AA2EFA11531AA0AA7F57",
+      "texts": {
+        "pacman-contrib/pacman-contrib-v1.13.1.tar.gz": {
+          "pacman-contrib-v1.13.1/AUTHORS.md": {
+            "bytes": 184,
+            "kind": "attribution",
+            "sha256": "56a298dcbec89379fc6cb44f58e703829da22dda8be9174e127bc7374650b276"
+          },
+          "pacman-contrib-v1.13.1/COPYING": {
+            "bytes": 17987,
+            "kind": "notice",
+            "sha256": "ab15fd526bd8dd18a9e77ebc139656bf4d33e97fc7238cd11bf60e2b9b8666c6"
+          }
+        }
+      }
+    },
+    "pacman-mirrors-20261201-1.src.tar.zst": {
+      "bytes": 1301,
+      "sha256": "d5defba260ef6df2d61a0ba844afa41bc84edbb6910cc52216bcea6089f3c607",
+      "signature": {
+        "bytes": 566,
+        "sha256": "5060034bba2692124f55af408f05656b6b746795b07158b8129612059be8fb7f"
+      },
+      "signer": "5F944B027F7FE2091985AA2EFA11531AA0AA7F57",
+      "texts": {}
+    },
+    "patch-2.8.1-1.src.tar.zst": {
+      "bytes": 943365,
+      "sha256": "6c5e245d1f5334240d50e33c4792fb5a37b7cbefdedf2e674699878048747604",
+      "signature": {
+        "bytes": 566,
+        "sha256": "45b9ed73b7d509f076ed997b336afa0b7f8517e96801296cf231e3231e05ecf0"
+      },
+      "signer": "5F944B027F7FE2091985AA2EFA11531AA0AA7F57",
+      "texts": {
+        "patch/patch-2.8.1.tar.xz": {
+          "patch-2.8.1/AUTHORS": {
+            "bytes": 335,
+            "kind": "attribution",
+            "sha256": "528481ea03694753f86a597ae141e4f7cc39b29574d4b3e5f53d1daaabf4c803"
+          },
+          "patch-2.8.1/COPYING": {
+            "bytes": 35147,
+            "kind": "notice",
+            "sha256": "8ceb4b9ee5adedde47b31e975c1d90c73ad27b6b165a1dcd80c7c545eb65b903"
+          },
+          "patch-2.8.1/README": {
+            "bytes": 2916,
+            "kind": "embedded",
+            "sha256": "8c1ffd7b87211f91271250ac185a2047311394f548faf2d1460f38e40a5a5ed9"
+          }
+        }
+      }
+    },
+    "pcre-8.45-5.src.tar.zst": {
+      "bytes": 1577595,
+      "sha256": "f7104aa31f29655689b404ead9923332e2fa6aadfe97c060d0dfc02f4661d6b5",
+      "signature": {
+        "bytes": 566,
+        "sha256": "0d5a4bf37a3b03f24713ca90493762c2aa8f494f9768c8fb607e508bede31714"
+      },
+      "signer": "5F944B027F7FE2091985AA2EFA11531AA0AA7F57",
+      "texts": {
+        "pcre/pcre-8.45.tar.bz2": {
+          "pcre-8.45/AUTHORS": {
+            "bytes": 859,
+            "kind": "attribution",
+            "sha256": "27c960c4c02e24b2f1aa40d47dddf3a35cf1b6e5eceefaa536ed90177f6ca2a3"
+          },
+          "pcre-8.45/COPYING": {
+            "bytes": 95,
+            "kind": "notice",
+            "sha256": "17abe1dbb92b21ab173cf9757dd57b0b15cd8d863b2ccdef635fdbef03077fb0"
+          },
+          "pcre-8.45/LICENCE": {
+            "bytes": 3190,
+            "kind": "notice",
+            "sha256": "51b3dea44f63338b84b9c97b3d793826a8397309068cf9379a423216ab8ea5b2"
+          },
+          "pcre-8.45/README": {
+            "bytes": 45463,
+            "kind": "embedded",
+            "sha256": "1f7cf9ce8917a5a3d504f9713ca49c36e0c605744abbab82cd31979915b5585d"
+          },
+          "pcre-8.45/cmake/COPYING-CMAKE-SCRIPTS": {
+            "bytes": 1327,
+            "kind": "notice",
+            "sha256": "46cde7dc11e64c78d650b4851b88f6704b4665ff60f22a1caf68ceb15e217e5b"
+          }
+        }
+      }
+    },
+    "pcre2-10.49-1.src.tar.zst": {
+      "bytes": 2183626,
+      "sha256": "2ea315e233443321a6581ddaefc057289f91fdd4b396c1d0dffae5320e064e4b",
+      "signature": {
+        "bytes": 566,
+        "sha256": "89e58bb78c0b9672e78397494aad6986a095f94a0d130f8253ed10ade7acecf1"
+      },
+      "signer": "5F944B027F7FE2091985AA2EFA11531AA0AA7F57",
+      "texts": {
+        "pcre2/pcre2-10.49.tar.bz2": {
+          "pcre2-10.49/AUTHORS.md": {
+            "bytes": 4232,
+            "kind": "attribution",
+            "sha256": "412ace3355a4d6a4d835c350a7df172903811eafda7b13500dacf58429ee757e"
+          },
+          "pcre2-10.49/COPYING": {
+            "bytes": 97,
+            "kind": "notice",
+            "sha256": "99272c55f3dcfa07a8a7e15a5c1a33096e4727de74241d65fa049fccfdd59507"
+          },
+          "pcre2-10.49/LICENCE.md": {
+            "bytes": 4011,
+            "kind": "notice",
+            "sha256": "197d8a73ffee0d6b09adba2f9c677b5f5aede24edf89258a68e48248d010d811"
+          },
+          "pcre2-10.49/README": {
+            "bytes": 47878,
+            "kind": "embedded",
+            "sha256": "47319985a9919d7d6030373a33233ce0449b6459a9bce23537afadb2305e2fc2"
+          },
+          "pcre2-10.49/cmake/COPYING-CMAKE-SCRIPTS": {
+            "bytes": 1326,
+            "kind": "notice",
+            "sha256": "c666ec2313dba24523ccad88f4c04ea4b24fad6545263a35b1d4ab2b08efe50a"
+          }
+        }
+      }
+    },
+    "perl-5.44.0-1.src.tar.zst": {
+      "bytes": 14936494,
+      "sha256": "b15520cdc62a6167bff2230b51b2b4e929e0e5220269e6e2b1c9f9914323f6b0",
+      "signature": {
+        "bytes": 566,
+        "sha256": "5a7d42ad73018d976e3ec08a2b069808ef291301c86b8a362de469f83828461f"
+      },
+      "signer": "5F944B027F7FE2091985AA2EFA11531AA0AA7F57",
+      "texts": {
+        "perl/perl-5.44.0.tar.xz": {
+          "perl-5.44.0/AUTHORS": {
+            "bytes": 76025,
+            "kind": "attribution",
+            "sha256": "898fbe43bb2f78e5d7c710035a6651ef7bec84e91af76a556869362858709f7a"
+          },
+          "perl-5.44.0/Artistic": {
+            "bytes": 6321,
+            "kind": "notice",
+            "sha256": "dd90d4f42e4dcadf5a7c09eea0189d93c7b37ae560c91f0f6d5233ed3b9292a2"
+          },
+          "perl-5.44.0/Copying": {
+            "bytes": 12522,
+            "kind": "notice",
+            "sha256": "8979e6dd61852041643c5c5c40ea63b2bd1b438a67d114e62cbaef808c514315"
+          },
+          "perl-5.44.0/README": {
+            "bytes": 5277,
+            "kind": "embedded",
+            "sha256": "16381bf5fe73ad96ed26449b52eb4a85b2a32a49763c8a788d43af80f3add548"
+          }
+        }
+      }
+    },
+    "perl-authen-sasl-2.2100-2.src.tar.zst": {
+      "bytes": 43252,
+      "sha256": "4850d39c6f080d38bbbe2cd93770eff8c4008d21707fa28bb8390c6785ef89dc",
+      "signature": {
+        "bytes": 566,
+        "sha256": "60134c5bffed2192697a4a6f1a6b637302f60ead5751f885afd68f9f502a681c"
+      },
+      "signer": "5F944B027F7FE2091985AA2EFA11531AA0AA7F57",
+      "texts": {
+        "perl-authen-sasl/Authen-SASL-2.2100.tar.gz": {
+          "Authen-SASL-2.2100/LICENSE": {
+            "bytes": 19786,
+            "kind": "notice",
+            "sha256": "7491476383efc0b589b15c28fc7624cf480ce1054bc3038646f5ce25105e2048"
+          },
+          "Authen-SASL-2.2100/lib/Authen/SASL.pm": {
+            "bytes": 2732,
+            "kind": "embedded",
+            "sha256": "7484ad26aada01907082fd7c41de8e4e607861bd0c65e1438123f53596f25ad9"
+          },
+          "Authen-SASL-2.2100/lib/Authen/SASL.pod": {
+            "bytes": 8684,
+            "kind": "embedded",
+            "sha256": "b6aae9df5794d07c197a4838f488ca6cd1c61707d2eaa65be2e50b1e7d7109ef"
+          },
+          "Authen-SASL-2.2100/lib/Authen/SASL/CRAM_MD5.pm": {
+            "bytes": 474,
+            "kind": "embedded",
+            "sha256": "9dccdd3946e28d85bf34c29a4110de1b1ec04175f394df2c99d929edbffaebda"
+          },
+          "Authen-SASL-2.2100/lib/Authen/SASL/EXTERNAL.pm": {
+            "bytes": 331,
+            "kind": "embedded",
+            "sha256": "2e396320250d0610c5b60b62235be2fa7b34d1b6a8ee4bc1bc1598cc1b394aa0"
+          },
+          "Authen-SASL-2.2100/lib/Authen/SASL/Perl.pm": {
+            "bytes": 8105,
+            "kind": "embedded",
+            "sha256": "41cbb8d8ff131c5b293548dfbf09f10460f99062d7692a26316fa6b9e9b8841b"
+          },
+          "Authen-SASL-2.2100/lib/Authen/SASL/Perl.pod": {
+            "bytes": 5211,
+            "kind": "embedded",
+            "sha256": "f96882401f484cdb4990cf58f2ee61994ea792382e5679b931bb1e563d4b4640"
+          },
+          "Authen-SASL-2.2100/lib/Authen/SASL/Perl/ANONYMOUS.pm": {
+            "bytes": 1822,
+            "kind": "embedded",
+            "sha256": "04cddb195cb7dabc886c9fafef2e3294dc210f81213da68985f0ec15033d4386"
+          },
+          "Authen-SASL-2.2100/lib/Authen/SASL/Perl/CRAM_MD5.pm": {
+            "bytes": 2508,
+            "kind": "embedded",
+            "sha256": "b834c9d7d09d2f4b12f9e17a890e60aee48d5be4c4047721d9b89ee431d6f336"
+          },
+          "Authen-SASL-2.2100/lib/Authen/SASL/Perl/DIGEST_MD5.pm": {
+            "bytes": 24305,
+            "kind": "embedded",
+            "sha256": "d07519ef67351570c56ef4114c34b91d037c1c58a6becdd73500e69640945ed6"
+          },
+          "Authen-SASL-2.2100/lib/Authen/SASL/Perl/EXTERNAL.pm": {
+            "bytes": 1853,
+            "kind": "embedded",
+            "sha256": "ac8395b5135450e85cb7a13ebcda55ba215064a1bfae3343ffcdd3bb4d65d803"
+          },
+          "Authen-SASL-2.2100/lib/Authen/SASL/Perl/GSSAPI.pm": {
+            "bytes": 10847,
+            "kind": "embedded",
+            "sha256": "ba284c15054ceb9d67bef40644a2c4cdd88d4bb904db0f96d8ee664a6d3da3bb"
+          },
+          "Authen-SASL-2.2100/lib/Authen/SASL/Perl/LOGIN.pm": {
+            "bytes": 4550,
+            "kind": "embedded",
+            "sha256": "51a61218e8ee404c375e94d51a00d500f2c5cd4e3a7a19cb7245d8fbbeedb54b"
+          },
+          "Authen-SASL-2.2100/lib/Authen/SASL/Perl/OAUTHBEARER.pm": {
+            "bytes": 3605,
+            "kind": "embedded",
+            "sha256": "760f05387d4c5b80c543f9070885fea2fa70b3d0784aa65452983a554d42bd5a"
+          },
+          "Authen-SASL-2.2100/lib/Authen/SASL/Perl/PLAIN.pm": {
+            "bytes": 3700,
+            "kind": "embedded",
+            "sha256": "3fa2d99c41347deb34cb16bab29d1812fa5decfb6c8238fa913fdefd0d65f084"
+          },
+          "Authen-SASL-2.2100/lib/Authen/SASL/Perl/XOAUTH2.pm": {
+            "bytes": 2292,
+            "kind": "embedded",
+            "sha256": "b41e29b1c82743bfdf98b6eb5d36c522ea41400564c936607a07f543e2c1fa9c"
+          }
+        }
+      }
+    },
+    "perl-clone-0.51-2.src.tar.zst": {
+      "bytes": 195816,
+      "sha256": "a31c30a24a904873fd7327e5a7fbb9a5476afad0681abc12c2f1a42991698666",
+      "signature": {
+        "bytes": 566,
+        "sha256": "462b55b3debebe2faa5dd9a000cf056d98b99a8488d46baa3d32f4343ef2927b"
+      },
+      "signer": "5F944B027F7FE2091985AA2EFA11531AA0AA7F57",
+      "texts": {
+        "perl-clone/Clone-0.51.tar.gz": {
+          "Clone-0.51/Clone.pm": {
+            "bytes": 6965,
+            "kind": "embedded",
+            "sha256": "bdc02134de3eab5311df677e47626d936acf0ef5758533a49975e54571ac3211"
+          },
+          "Clone-0.51/README.md": {
+            "bytes": 6713,
+            "kind": "embedded",
+            "sha256": "ef9ff0dfbd1bda7c74ad764a806ddafc976f2d5b6568b16a3ede8bdd2e8469e2"
+          }
+        }
+      }
+    },
+    "perl-convert-binhex-1.125-3.src.tar.zst": {
+      "bytes": 73954,
+      "sha256": "ac4671323b443a402334bd594373844e97cf14e5eb8674159bab846721b534aa",
+      "signature": {
+        "bytes": 566,
+        "sha256": "f70c7e6ede9af86b7c0d28e1689a47f5816367272d2d5cbb98306322a44f34f5"
+      },
+      "signer": "5F944B027F7FE2091985AA2EFA11531AA0AA7F57",
+      "texts": {
+        "perl-convert-binhex/Convert-BinHex-1.125.tar.gz": {
+          "Convert-BinHex-1.125/COPYING": {
+            "bytes": 12487,
+            "kind": "notice",
+            "sha256": "b3b511d19c75500f83604bcb37582d3c28d505dc3484cfd8d4dff801b2cf3e55"
+          },
+          "Convert-BinHex-1.125/LICENSE": {
+            "bytes": 18379,
+            "kind": "notice",
+            "sha256": "6419c8e73450590b90c7500ed946ca418faab1c2e4d6f97e8de9c2eb5ad7f3e0"
+          },
+          "Convert-BinHex-1.125/lib/Convert/BinHex.pm": {
+            "bytes": 44013,
+            "kind": "embedded",
+            "sha256": "4942c1e83127a293453b2bb0c4d136e11bbf73a023850f1e2fe2f1aee7d80eb9"
+          }
+        }
+      }
+    },
+    "perl-encode-locale-1.05-3.src.tar.zst": {
+      "bytes": 9525,
+      "sha256": "6bc426315669483806bc6cc151e68c2158fd299e769f0abbc353fe417ac29ecf",
+      "signature": {
+        "bytes": 566,
+        "sha256": "963030d39724124d4908e94172991c142faf06c625f42ee7ec0bbac643beb3c6"
+      },
+      "signer": "5F944B027F7FE2091985AA2EFA11531AA0AA7F57",
+      "texts": {
+        "perl-encode-locale/Encode-Locale-1.05.tar.gz": {
+          "Encode-Locale-1.05/README": {
+            "bytes": 359,
+            "kind": "embedded",
+            "sha256": "edfeacafbed5a0f2c4a2a3db3fb0274a7f210768d01c853c60b7feac841c83c8"
+          },
+          "Encode-Locale-1.05/lib/Encode/Locale.pm": {
+            "bytes": 12353,
+            "kind": "embedded",
+            "sha256": "1b5ded6313c0d57aeb8159171c34ca4c16607d260f590cf815471f5f69184fe3"
+          }
+        }
+      }
+    },
+    "perl-error-0.17031-1.src.tar.zst": {
+      "bytes": 34846,
+      "sha256": "1c06ef49c4ec2dcf4cacfc3d8c1792d72a1f71d2c5cf7bd83dc359a79a2e3a2e",
+      "signature": {
+        "bytes": 566,
+        "sha256": "fc3c75753c5c2eed1691dd93d2780a645dba1acaf65d978c4306fc8ce870059e"
+      },
+      "signer": "5F944B027F7FE2091985AA2EFA11531AA0AA7F57",
+      "texts": {
+        "perl-error/Error-0.17031.tar.gz": {
+          "Error-0.17031/LICENSE": {
+            "bytes": 20569,
+            "kind": "notice",
+            "sha256": "cbfeb2e3998b95512198f7d61d51cd0a451454a599ed84baaa9bfab646dfa158"
+          },
+          "Error-0.17031/README": {
+            "bytes": 400,
+            "kind": "embedded",
+            "sha256": "46173e34524b10c16589cc6e5e9a40ab6e2dd5b16d58a3cf1a3ecb58a5d350e7"
+          },
+          "Error-0.17031/lib/Error.pm": {
+            "bytes": 29839,
+            "kind": "embedded",
+            "sha256": "ab04433a71ed077b373742b7dc1a3f88e32e54768f60cdd5890b21ba86038c3e"
+          },
+          "Error-0.17031/lib/Error/Simple.pm": {
+            "bytes": 3788,
+            "kind": "embedded",
+            "sha256": "a9ab5aafa348c5cec0d4e40952beca3e213045fdc67f4bd17db6bcc0cd658e4f"
+          }
+        }
+      }
+    },
+    "perl-file-listing-6.16-2.src.tar.zst": {
+      "bytes": 61009,
+      "sha256": "3dce2446330beb6e7892204af1a116e54cdd9c66d8ffe183685b83e605b4b687",
+      "signature": {
+        "bytes": 566,
+        "sha256": "90104d972aaf5e6c749356b9bae89ed3d70fd52d22543ced9a7eb57b17babfd5"
+      },
+      "signer": "5F944B027F7FE2091985AA2EFA11531AA0AA7F57",
+      "texts": {
+        "perl-file-listing/File-Listing-6.16.tar.gz": {
+          "File-Listing-6.16/LICENSE": {
+            "bytes": 18350,
+            "kind": "notice",
+            "sha256": "330a553de82a111970d17fdf302bfe4af055f61bfe83d1c5617d5c3f5525a226"
+          },
+          "File-Listing-6.16/README": {
+            "bytes": 4208,
+            "kind": "embedded",
+            "sha256": "80029df7aa6e031b14bee9ac2264dbbeee7b1051ede2f0d989432dcc90968365"
+          },
+          "File-Listing-6.16/lib/File/Listing.pm": {
+            "bytes": 14109,
+            "kind": "embedded",
+            "sha256": "1aedee1e309d4b3990e306f8c9808a588a20cdf74b77ca201efb93bbde0bfed9"
+          }
+        }
+      }
+    },
+    "perl-html-parser-3.87-2.src.tar.zst": {
+      "bytes": 154419,
+      "sha256": "fb69d422ead3830eac4ee7206f47a84dbb4a5e4c4025deb6a18b36990ae65562",
+      "signature": {
+        "bytes": 566,
+        "sha256": "06288fa10bd71049eb65a409fb1f25506229b3e49f6755da98f4f2a3f56cf852"
+      },
+      "signer": "5F944B027F7FE2091985AA2EFA11531AA0AA7F57",
+      "texts": {
+        "perl-html-parser/HTML-Parser-3.87.tar.gz": {
+          "HTML-Parser-3.87/LICENSE": {
+            "bytes": 19820,
+            "kind": "notice",
+            "sha256": "c371a9aed7094062bb8cfad3da1bc45fa1984b706443c78cdcd8dbc06a63c509"
+          },
+          "HTML-Parser-3.87/README": {
+            "bytes": 40257,
+            "kind": "embedded",
+            "sha256": "b32b56f6cf817f2b8fdcba7b432202b7028cd45757bb6ebf823f9231a619db19"
+          },
+          "HTML-Parser-3.87/lib/HTML/Entities.pm": {
+            "bytes": 15729,
+            "kind": "embedded",
+            "sha256": "c09be743f1d6ae58ba518463bb8d8fe1bc6d6e457acfdd1a195b950e0adb1ca5"
+          },
+          "HTML-Parser-3.87/lib/HTML/Filter.pm": {
+            "bytes": 2662,
+            "kind": "embedded",
+            "sha256": "1487dda8545db2c2f87bd266ee11aec7c7c95200201aefcbd61e4d81a794b8c5"
+          },
+          "HTML-Parser-3.87/lib/HTML/HeadParser.pm": {
+            "bytes": 8515,
+            "kind": "embedded",
+            "sha256": "623da3d2d5af61c4dfef1b2ba2683f19f397daa0e68caea42cb514774ab90342"
+          },
+          "HTML-Parser-3.87/lib/HTML/LinkExtor.pm": {
+            "bytes": 4504,
+            "kind": "embedded",
+            "sha256": "b2e6ab0bd8476ab57cde633505877511bddaf274d569753aff279ba8eb1b54f6"
+          },
+          "HTML-Parser-3.87/lib/HTML/Parser.pm": {
+            "bytes": 39416,
+            "kind": "embedded",
+            "sha256": "3dcbf138da7ee75c64d64bde02763db5e01770ef1442e5820caa52693bfad485"
+          },
+          "HTML-Parser-3.87/lib/HTML/PullParser.pm": {
+            "bytes": 5692,
+            "kind": "embedded",
+            "sha256": "4170f7ecf70ae4befa5c8507ef15e24b8eddb69276f33b5a9c96269134e8f8a2"
+          },
+          "HTML-Parser-3.87/lib/HTML/TokeParser.pm": {
+            "bytes": 10116,
+            "kind": "embedded",
+            "sha256": "c31821f92c2dff934784e1371da45d6ea41885c20a7f0ebb2de4e10611a266e1"
+          }
+        }
+      }
+    },
+    "perl-html-tagset-3.24-2.src.tar.zst": {
+      "bytes": 9193,
+      "sha256": "dab767a706bd067d0bdb23226fbf84f45cf37f34b17e809cd247979a90084619",
+      "signature": {
+        "bytes": 566,
+        "sha256": "5c6d03b2b576f8aa0cf9d8d05739eb12804340ac2f8425350c596313270cfe9c"
+      },
+      "signer": "5F944B027F7FE2091985AA2EFA11531AA0AA7F57",
+      "texts": {
+        "perl-html-tagset/HTML-Tagset-3.24.tar.gz": {
+          "HTML-Tagset-3.24/README.md": {
+            "bytes": 1105,
+            "kind": "embedded",
+            "sha256": "ffe7dd5ca8da47fbbd00d35f57b2f17fffcc2b2eb91417d1e3df68fa1841262c"
+          },
+          "HTML-Tagset-3.24/lib/HTML/Tagset.pm": {
+            "bytes": 12793,
+            "kind": "embedded",
+            "sha256": "7fd74ba11d5585ac26757dc7210e44b375e08c2be52af6cc966a6e052e0f79d8"
+          }
+        }
+      }
+    },
+    "perl-http-cookiejar-0.014-2.src.tar.zst": {
+      "bytes": 30163,
+      "sha256": "436b32c0be74e7f0eef77b5cc94c952700aa1730f613d505f5ec4fe22abbf40a",
+      "signature": {
+        "bytes": 566,
+        "sha256": "c2beb4f1b9e43182b4383f007c3423f9ffabe29b1386de3a9d8e907e9d5c093e"
+      },
+      "signer": "5F944B027F7FE2091985AA2EFA11531AA0AA7F57",
+      "texts": {
+        "perl-http-cookiejar/HTTP-CookieJar-0.014.tar.gz": {
+          "HTTP-CookieJar-0.014/LICENSE": {
+            "bytes": 11485,
+            "kind": "notice",
+            "sha256": "ee54c1c6b8801f09313b61372b84251a00dc9a71ecc0c9945ad6d8c2a7a0fcd8"
+          },
+          "HTTP-CookieJar-0.014/README": {
+            "bytes": 6570,
+            "kind": "embedded",
+            "sha256": "67a88c742fa1156c6a6904eef971ccc0b197cb541e7ef44cd4c1bee89b2d4030"
+          },
+          "HTTP-CookieJar-0.014/lib/HTTP/CookieJar.pm": {
+            "bytes": 19315,
+            "kind": "embedded",
+            "sha256": "821d62fbcd4f6c4ca2283f597c10f600af1cacce144e87d4c88bb60e11b367db"
+          },
+          "HTTP-CookieJar-0.014/lib/HTTP/CookieJar/LWP.pm": {
+            "bytes": 2603,
+            "kind": "embedded",
+            "sha256": "f419d48e8e05e05dc365cc83e9948a3995298d3492b1e35681f81f1517ec8ad1"
+          }
+        }
+      }
+    },
+    "perl-http-cookies-6.12-2.src.tar.zst": {
+      "bytes": 50607,
+      "sha256": "2159f963c939fecd65b1ef69c4bff90d4b5bb7ed35a3b822af9bfcd3813b63a1",
+      "signature": {
+        "bytes": 566,
+        "sha256": "285da8fe0361978ebd53df74111a6aa24d9366ee2dce0d68db6c40b966e31d1d"
+      },
+      "signer": "5F944B027F7FE2091985AA2EFA11531AA0AA7F57",
+      "texts": {
+        "perl-http-cookies/HTTP-Cookies-6.12.tar.gz": {
+          "HTTP-Cookies-6.12/LICENSE": {
+            "bytes": 19640,
+            "kind": "notice",
+            "sha256": "ff475f885983812d894a319f652b2e9361c4df9c2636464707198d9687f6a10e"
+          },
+          "HTTP-Cookies-6.12/README.md": {
+            "bytes": 7596,
+            "kind": "embedded",
+            "sha256": "9f8f277e143c3858bcf1147fb00725934a5c18aab3207275ecbc2ae383e52426"
+          },
+          "HTTP-Cookies-6.12/lib/HTTP/Cookies.pm": {
+            "bytes": 29824,
+            "kind": "embedded",
+            "sha256": "82106a0c67c24597872cad9c94461329a20f8d4497fcb426595b700a232f5e72"
+          },
+          "HTTP-Cookies-6.12/lib/HTTP/Cookies/Microsoft.pm": {
+            "bytes": 9789,
+            "kind": "embedded",
+            "sha256": "d07e9ecd8ca7f443692131275c5bc73b37d5edea6ccc4da777b66053b7918d16"
+          },
+          "HTTP-Cookies-6.12/lib/HTTP/Cookies/Netscape.pm": {
+            "bytes": 3662,
+            "kind": "embedded",
+            "sha256": "537f81109f48eef3b4fd0a4e50a6c6a06bac657c51f6817acc9ea78da4c8526a"
+          }
+        }
+      }
+    },
+    "perl-http-daemon-6.17-2.src.tar.zst": {
+      "bytes": 49774,
+      "sha256": "d5da0f87bc046d5368678a54c1aa824db78b0043e8659446e87a2cd6227128df",
+      "signature": {
+        "bytes": 566,
+        "sha256": "66ac246a470217ef2b2cefabbc546586d34066ae183f816bec842c5b5bc2d02c"
+      },
+      "signer": "5F944B027F7FE2091985AA2EFA11531AA0AA7F57",
+      "texts": {
+        "perl-http-daemon/HTTP-Daemon-6.17.tar.gz": {
+          "HTTP-Daemon-6.17/LICENCE": {
+            "bytes": 19640,
+            "kind": "notice",
+            "sha256": "994ab45a4f8ef43f47b7baabc48d100838c42d226d8d161d6ac1f49c5f9d7c84"
+          },
+          "HTTP-Daemon-6.17/README": {
+            "bytes": 355,
+            "kind": "embedded",
+            "sha256": "96954414a4323e8febf48ec7cc59478bdfbebc03ec51147ffd4a6c21650d0dc3"
+          },
+          "HTTP-Daemon-6.17/lib/HTTP/Daemon.pm": {
+            "bytes": 32666,
+            "kind": "embedded",
+            "sha256": "e7984fc4beefa542fdf5293101f6331ba0686e3918ebdea66812d0b047c54cd3"
+          }
+        }
+      }
+    },
+    "perl-http-date-6.08-2.src.tar.zst": {
+      "bytes": 36647,
+      "sha256": "7ea8b251ce093c8a60e061beb46227bc7c1876191bb357333dda0ebd31694133",
+      "signature": {
+        "bytes": 566,
+        "sha256": "2e7b8a8f44b84d290e6fce03a81c0fa9a90ab7ca5b16983398e0c7c43458336d"
+      },
+      "signer": "5F944B027F7FE2091985AA2EFA11531AA0AA7F57",
+      "texts": {
+        "perl-http-date/HTTP-Date-6.08.tar.gz": {
+          "HTTP-Date-6.08/LICENSE": {
+            "bytes": 19640,
+            "kind": "notice",
+            "sha256": "994ab45a4f8ef43f47b7baabc48d100838c42d226d8d161d6ac1f49c5f9d7c84"
+          },
+          "HTTP-Date-6.08/README.md": {
+            "bytes": 5817,
+            "kind": "embedded",
+            "sha256": "71519d0d70e2e6afe468d2e70c6a4bf20f9e8ccaabf4215cd861e924c11bc778"
+          },
+          "HTTP-Date-6.08/lib/HTTP/Date.pm": {
+            "bytes": 13385,
+            "kind": "embedded",
+            "sha256": "df81cbe19d25e205920d69f95c2767f5c62d4244744f2866c07da8090d01e540"
+          }
+        }
+      }
+    },
+    "perl-http-message-7.04-2.src.tar.zst": {
+      "bytes": 98243,
+      "sha256": "5e931132208b85aa353305d979f474f617c3b54b5de4f8cfc3bf162fc77a3cdf",
+      "signature": {
+        "bytes": 566,
+        "sha256": "9cd7453286c4c1ab71c76bc4f1c6d27798bca3d6a473f6ef1aa7e18ab5237c7c"
+      },
+      "signer": "5F944B027F7FE2091985AA2EFA11531AA0AA7F57",
+      "texts": {
+        "perl-http-message/HTTP-Message-7.04.tar.gz": {
+          "HTTP-Message-7.04/LICENSE": {
+            "bytes": 19640,
+            "kind": "notice",
+            "sha256": "ad83c994e0d5899c09dcab1a45da14380f8f99afacbf383f759c05f8b8e21e60"
+          },
+          "HTTP-Message-7.04/README.md": {
+            "bytes": 11832,
+            "kind": "embedded",
+            "sha256": "94029f1aae88beb9b6a21331ba694bdbea94ad5d4964d9820d9385529a4567af"
+          },
+          "HTTP-Message-7.04/lib/HTTP/Config.pm": {
+            "bytes": 11813,
+            "kind": "embedded",
+            "sha256": "d99ad6ac39aacf2a86a845f4c673088db5103b658d64323fbbf48ba0420a015a"
+          },
+          "HTTP-Message-7.04/lib/HTTP/Headers.pm": {
+            "bytes": 24964,
+            "kind": "embedded",
+            "sha256": "2475c0c763cd5173e7f24e297ad79f7b5c4e89b342af2103bfea4ec7c7f6e509"
+          },
+          "HTTP-Message-7.04/lib/HTTP/Headers/Auth.pm": {
+            "bytes": 2350,
+            "kind": "embedded",
+            "sha256": "2ee00a749e5c485bae847b5bf0835df68313a57478ea3925b3c246f15b067b88"
+          },
+          "HTTP-Message-7.04/lib/HTTP/Headers/ETag.pm": {
+            "bytes": 2550,
+            "kind": "embedded",
+            "sha256": "d6d45341b499cece9cd018b25b25308373fcffa30bc8bafc76263aa0c7e63f5c"
+          },
+          "HTTP-Message-7.04/lib/HTTP/Headers/Util.pm": {
+            "bytes": 5088,
+            "kind": "embedded",
+            "sha256": "96212ff24e408de7c18e62e2ae33c52c2b973be1c8161364edf45bcd1848f041"
+          },
+          "HTTP-Message-7.04/lib/HTTP/Message.pm": {
+            "bytes": 34756,
+            "kind": "embedded",
+            "sha256": "dfee7cc5d29832a7c72e3a3ce9b8b0be4966d2294b51817572e3087bb8d4333f"
+          },
+          "HTTP-Message-7.04/lib/HTTP/Request.pm": {
+            "bytes": 9167,
+            "kind": "embedded",
+            "sha256": "7441040f691f9f46d3171738dc554abc48fa29e29ce88871b9e0ce42f19d1837"
+          },
+          "HTTP-Message-7.04/lib/HTTP/Request/Common.pm": {
+            "bytes": 17073,
+            "kind": "embedded",
+            "sha256": "3f70f2372b833f4471811262116bb7bdc7581149e2f291ad04d8a606d68fdb13"
+          },
+          "HTTP-Message-7.04/lib/HTTP/Response.pm": {
+            "bytes": 17174,
+            "kind": "embedded",
+            "sha256": "7c85fd9c0bd7e6757146f9304598e700910a7744e50c5553a18e426ec5e5b0da"
+          },
+          "HTTP-Message-7.04/lib/HTTP/Status.pm": {
+            "bytes": 14157,
+            "kind": "embedded",
+            "sha256": "c13977fa6f94ca6cf76448e88bfd54efd433b9efdab7d234139f99147f2681bd"
+          }
+        }
+      }
+    },
+    "perl-http-negotiate-6.01-4.src.tar.zst": {
+      "bytes": 9798,
+      "sha256": "afeae5880678c66a455e4f86b793505bc338f330238b86b93b924a130eb1057c",
+      "signature": {
+        "bytes": 566,
+        "sha256": "a8c2fdaf3a841470509c7d63d4c38c3bda64b1de7d336f00ca9d353d61113b35"
+      },
+      "signer": "5F944B027F7FE2091985AA2EFA11531AA0AA7F57",
+      "texts": {
+        "perl-http-negotiate/HTTP-Negotiate-6.01.tar.gz": {
+          "HTTP-Negotiate-6.01/README": {
+            "bytes": 7764,
+            "kind": "embedded",
+            "sha256": "7a2114bb46279309f8a67e359ab0a578a4e9a7c7add0d1725de46b44f6da6514"
+          },
+          "HTTP-Negotiate-6.01/lib/HTTP/Negotiate.pm": {
+            "bytes": 16100,
+            "kind": "embedded",
+            "sha256": "11b15afe7736f0818b9fee791baa8d34cc67fa137380bafbb0c2c963a6f01e88"
+          }
+        }
+      }
+    },
+    "perl-io-html-1.004-3.src.tar.zst": {
+      "bytes": 22015,
+      "sha256": "a46b72f65a0f0960226d708b3e9abf5b34c7e57a15535e5f3ffedac4e72be1d2",
+      "signature": {
+        "bytes": 566,
+        "sha256": "0cc080fd91ba4832ead69495fabc57d1ef12d8f8373687d326d9e0affe78cebf"
+      },
+      "signer": "5F944B027F7FE2091985AA2EFA11531AA0AA7F57",
+      "texts": {
+        "perl-io-html/IO-HTML-1.004.tar.gz": {
+          "IO-HTML-1.004/LICENSE": {
+            "bytes": 18376,
+            "kind": "notice",
+            "sha256": "669fdd41b60ef6169a975b87a5fe35c50e81b9efc8f96b2459f4fbb238079d84"
+          },
+          "IO-HTML-1.004/README": {
+            "bytes": 959,
+            "kind": "embedded",
+            "sha256": "a4b4f6734608c9900a5e3261b99a9c322c825b37b59d1382f048c30d596f61d8"
+          },
+          "IO-HTML-1.004/lib/IO/HTML.pm": {
+            "bytes": 19691,
+            "kind": "embedded",
+            "sha256": "83066f6a1b40d2fe6b41c059af06350733a36b8bad6b85036adf9645d7d28daf"
+          }
+        }
+      }
+    },
+    "perl-io-socket-ssl-2.099-2.src.tar.zst": {
+      "bytes": 283305,
+      "sha256": "845f7fa1123f54bbf68de20f5d52e875c141ee012f3fec5e14cf4e8475612ae5",
+      "signature": {
+        "bytes": 566,
+        "sha256": "6803fb8d0ce1c2dcac54e3551a7ba219bc7d8fc17a6f13b9c87f1c1efb334b0a"
+      },
+      "signer": "5F944B027F7FE2091985AA2EFA11531AA0AA7F57",
+      "texts": {
+        "perl-io-socket-ssl/IO-Socket-SSL-2.099.tar.gz": {
+          "IO-Socket-SSL-2.099/lib/IO/Socket/SSL.pod": {
+            "bytes": 95401,
+            "kind": "embedded",
+            "sha256": "fc8a38a25ab9ad87e3fcf44f48a6f237d4ba1901081440973bd98424201e1f2a"
+          },
+          "IO-Socket-SSL-2.099/lib/IO/Socket/SSL/PublicSuffix.pm": {
+            "bytes": 330278,
+            "kind": "embedded",
+            "sha256": "2ebb05d1aa15648f93e4f52f0a6a8a8e2a7d453be4b772b6194ef6d2125536a9"
+          }
+        }
+      }
+    },
+    "perl-io-stringy-2.113-4.src.tar.zst": {
+      "bytes": 48931,
+      "sha256": "a36003ce241c2896acb20b4f60f1b3f8d9d281b45de2ac24e137430e46f943b1",
+      "signature": {
+        "bytes": 566,
+        "sha256": "a19cf721c41122a6d43a0c7d4e5ee77c6ac648c57d5c50e2b0d7b4bf563d1243"
+      },
+      "signer": "5F944B027F7FE2091985AA2EFA11531AA0AA7F57",
+      "texts": {
+        "perl-io-stringy/IO-Stringy-2.113.tar.gz": {
+          "IO-Stringy-2.113/COPYING": {
+            "bytes": 1931,
+            "kind": "notice",
+            "sha256": "567545399add02ffb7495d29303d84d24cb1af2c64c0958f0008a581294d1580"
+          },
+          "IO-Stringy-2.113/LICENSE": {
+            "bytes": 18397,
+            "kind": "notice",
+            "sha256": "cc06cd9a50caa60113dec8077dc3feae179de5e5788a0b12f8b6585b1892edcb"
+          },
+          "IO-Stringy-2.113/README": {
+            "bytes": 1709,
+            "kind": "embedded",
+            "sha256": "c9576a5aa5f47c4533a0508f993ea447fef216f5eda868bbe6c583b3797e3338"
+          },
+          "IO-Stringy-2.113/lib/IO/AtomicFile.pm": {
+            "bytes": 5370,
+            "kind": "embedded",
+            "sha256": "216b75a51a11def1a863eb036170f9c08be630100ff92b031adbecea553c3a5b"
+          },
+          "IO-Stringy-2.113/lib/IO/InnerFile.pm": {
+            "bytes": 7041,
+            "kind": "embedded",
+            "sha256": "d716f1b98bcdfd4a4e4f498e10c4325f5575e16b088b5b37624b4b9128b1269f"
+          },
+          "IO-Stringy-2.113/lib/IO/Lines.pm": {
+            "bytes": 4170,
+            "kind": "embedded",
+            "sha256": "bd24a6c02d960612130ae86660ac57c0975400a276d73ff857a41bfb52dfe946"
+          },
+          "IO-Stringy-2.113/lib/IO/Scalar.pm": {
+            "bytes": 15028,
+            "kind": "embedded",
+            "sha256": "bd1c2bbc072285d3041b2300688534cbdf9cad144818635de2576690c2ac64ef"
+          },
+          "IO-Stringy-2.113/lib/IO/ScalarArray.pm": {
+            "bytes": 16447,
+            "kind": "embedded",
+            "sha256": "0417cbecbc2076125e0350acc17c66045558ee9868d72af42935fd75d244df53"
+          },
+          "IO-Stringy-2.113/lib/IO/Stringy.pm": {
+            "bytes": 1821,
+            "kind": "embedded",
+            "sha256": "03faa498d91ff0271af10ec94538c117de5c6ab146ce0444b2ef1eaaabaf4750"
+          },
+          "IO-Stringy-2.113/lib/IO/Wrap.pm": {
+            "bytes": 8789,
+            "kind": "embedded",
+            "sha256": "da0568f060a8fd81ea474d00c1f32179367e748d4059c124bdaf60b89ea4586e"
+          },
+          "IO-Stringy-2.113/lib/IO/WrapTie.pm": {
+            "bytes": 14716,
+            "kind": "embedded",
+            "sha256": "ed05ce55238733f4faa7dd815f04661476795546114668102f6088fe0ab24367"
+          }
+        }
+      }
+    },
+    "perl-libwww-6.83-3.src.tar.zst": {
+      "bytes": 192137,
+      "sha256": "788a71037499483111e2a0448419e065c5df848cc721d54f97ec506047019461",
+      "signature": {
+        "bytes": 566,
+        "sha256": "5e0110890c79199cf36ad5efb5d01ecae6431a4c14755855b1d2bd4f596dd33a"
+      },
+      "signer": "5F944B027F7FE2091985AA2EFA11531AA0AA7F57",
+      "texts": {
+        "perl-libwww/libwww-perl-6.83.tar.gz": {
+          "libwww-perl-6.83/LICENSE": {
+            "bytes": 19640,
+            "kind": "notice",
+            "sha256": "994ab45a4f8ef43f47b7baabc48d100838c42d226d8d161d6ac1f49c5f9d7c84"
+          },
+          "libwww-perl-6.83/lib/LWP.pm": {
+            "bytes": 21657,
+            "kind": "embedded",
+            "sha256": "6e808d25531ebe781d949dea187d5538e54d920e1257f0425c82a446b7de9eaf"
+          },
+          "libwww-perl-6.83/lib/LWP/Authen/Ntlm.pm": {
+            "bytes": 5398,
+            "kind": "embedded",
+            "sha256": "cb6551863519071cc50843de0eb2fa71d40ff1f997a76fcd4f024e7fcb5bf2ca"
+          },
+          "libwww-perl-6.83/lib/LWP/ConnCache.pm": {
+            "bytes": 8751,
+            "kind": "embedded",
+            "sha256": "0fa1befad29dafbc9e487711472baf75c00a93358e56b69fa1244de65bcef90f"
+          },
+          "libwww-perl-6.83/lib/LWP/Protocol.pm": {
+            "bytes": 9590,
+            "kind": "embedded",
+            "sha256": "5ea5da93d8604a6db65fa086d725af891c398e86156706f279b3c91e71ce5856"
+          },
+          "libwww-perl-6.83/lib/LWP/RobotUA.pm": {
+            "bytes": 7891,
+            "kind": "embedded",
+            "sha256": "f4ee670aa2926a9823a60fb9465c3f7785e4fe11aca8c2bf85ca9c2e96f58aa4"
+          },
+          "libwww-perl-6.83/lib/LWP/UserAgent.pm": {
+            "bytes": 80263,
+            "kind": "embedded",
+            "sha256": "1ef27020eac3ecc2aabbe467fda3ac96e75889aedd2a8e67d857906ef525fb4e"
+          },
+          "libwww-perl-6.83/lwpcook.pod": {
+            "bytes": 9265,
+            "kind": "embedded",
+            "sha256": "de82e287826d9dfd826bd231fd34a9fd615c48a90a1423f2c3a65e427a52864d"
+          },
+          "libwww-perl-6.83/lwptut.pod": {
+            "bytes": 24950,
+            "kind": "embedded",
+            "sha256": "ffb5d5f3a6ce4086e382a0ad88a7cb704aad9e737d20982f3ac9f8876cc5c53a"
+          }
+        }
+      }
+    },
+    "perl-lwp-mediatypes-6.05-2.src.tar.zst": {
+      "bytes": 41291,
+      "sha256": "28ee8adc49da4770e95cf47840c5b273c0cfe11b7c06ee7931bd7e3db996a767",
+      "signature": {
+        "bytes": 566,
+        "sha256": "8ff1278c85d895115e3acab4926ba2dd0f8c905c4575b5076c15dc17d93da5b5"
+      },
+      "signer": "5F944B027F7FE2091985AA2EFA11531AA0AA7F57",
+      "texts": {
+        "perl-lwp-mediatypes/LWP-MediaTypes-6.05.tar.gz": {
+          "LWP-MediaTypes-6.05/LICENSE": {
+            "bytes": 19640,
+            "kind": "notice",
+            "sha256": "994ab45a4f8ef43f47b7baabc48d100838c42d226d8d161d6ac1f49c5f9d7c84"
+          },
+          "LWP-MediaTypes-6.05/README": {
+            "bytes": 2713,
+            "kind": "embedded",
+            "sha256": "0844071ccbc184e7376c61051986c0b7bc3f0e6094c052ceaafd3d057673c17d"
+          },
+          "LWP-MediaTypes-6.05/lib/LWP/MediaTypes.pm": {
+            "bytes": 6911,
+            "kind": "embedded",
+            "sha256": "fd25f7c0ba63491f0968e4fb8fe2e2a5f71009ac5d23f14442400933d2e9e6f3"
+          }
+        }
+      }
+    },
+    "perl-mailtools-2.22-2.src.tar.zst": {
+      "bytes": 59700,
+      "sha256": "f4b9a53ec11e66128122f10ff4d2128365f6741685771168ce18152df89e1f28",
+      "signature": {
+        "bytes": 566,
+        "sha256": "4616f03b72f3b9894eb8e80c7a8f9ebabbf54d6a2385ddc199c3d3219c88bd9e"
+      },
+      "signer": "5F944B027F7FE2091985AA2EFA11531AA0AA7F57",
+      "texts": {
+        "perl-mailtools/MailTools-2.22.tar.gz": {
+          "MailTools-2.22/README.md": {
+            "bytes": 3016,
+            "kind": "embedded",
+            "sha256": "1d59d08e0e3ff2d59d3884afb93ba1d9d9a212a8447754ded74d73b680b0cc3a"
+          },
+          "MailTools-2.22/lib/Mail/Address.pm": {
+            "bytes": 6994,
+            "kind": "embedded",
+            "sha256": "16c3865aff1e9fe0cd4880b4eb21580973e89cf25fea3c8166203c5e24518f48"
+          },
+          "MailTools-2.22/lib/Mail/Address.pod": {
+            "bytes": 4172,
+            "kind": "embedded",
+            "sha256": "7baa2233bc1f1e962a71f3c1de68837f2504b00a852f09edcc9a4230ad6e1421"
+          },
+          "MailTools-2.22/lib/Mail/Cap.pm": {
+            "bytes": 6564,
+            "kind": "embedded",
+            "sha256": "99e019ef7b4ff822eea4fb781dbd414b6a7daf8fdf2fdf8b3bea23f6b4bb0d69"
+          },
+          "MailTools-2.22/lib/Mail/Cap.pod": {
+            "bytes": 3869,
+            "kind": "embedded",
+            "sha256": "c1e33dad5653361cd13ab45b341161a7a6436466542da86da91e28a3bd9d8bab"
+          },
+          "MailTools-2.22/lib/Mail/Field.pm": {
+            "bytes": 5043,
+            "kind": "embedded",
+            "sha256": "02515b15ce9be82380f1e0e117fa078b78b72b915b6357f88520b10c05b9b997"
+          },
+          "MailTools-2.22/lib/Mail/Field.pod": {
+            "bytes": 5030,
+            "kind": "embedded",
+            "sha256": "1b800d36cb4b8960894b3b0117a1f035d7d68c81a3d42b21f63ec0a8325c6627"
+          },
+          "MailTools-2.22/lib/Mail/Field/AddrList.pm": {
+            "bytes": 1601,
+            "kind": "embedded",
+            "sha256": "77da6dc8ab056c32c06a8a709c4632bdbf969fe55c560e8b4325b7ad4fa356c8"
+          },
+          "MailTools-2.22/lib/Mail/Field/AddrList.pod": {
+            "bytes": 4152,
+            "kind": "embedded",
+            "sha256": "99450bb680b1a0ef1f18728d996656d52a30a54b0fbda75a5eb0b25d16559f68"
+          },
+          "MailTools-2.22/lib/Mail/Field/Date.pm": {
+            "bytes": 1304,
+            "kind": "embedded",
+            "sha256": "f0baa51bc3d709e9c91ae615a01c300517e07f7ffb08848022419584a1dd39e6"
+          },
+          "MailTools-2.22/lib/Mail/Field/Date.pod": {
+            "bytes": 3041,
+            "kind": "embedded",
+            "sha256": "ec6f949e8719fd99f84501b94b940d7a6df9fa04d9d9a3b5efed03c1d5a3695e"
+          },
+          "MailTools-2.22/lib/Mail/Field/Generic.pm": {
+            "bytes": 764,
+            "kind": "embedded",
+            "sha256": "7dee0ce39b9aeb62827690a97b61c044ea19b7ef6b98a0800006a6e5c48c13d9"
+          },
+          "MailTools-2.22/lib/Mail/Field/Generic.pod": {
+            "bytes": 3128,
+            "kind": "embedded",
+            "sha256": "ee42bcfe0f6ab3d66bfff77f7bc156e99de309ba196c81d0a9dad765525b3391"
+          },
+          "MailTools-2.22/lib/Mail/Filter.pm": {
+            "bytes": 1460,
+            "kind": "embedded",
+            "sha256": "4afdff32f50a19f1c633058aa2c4038ada293784df9361ce6c91d8f62b66d8d6"
+          },
+          "MailTools-2.22/lib/Mail/Filter.pod": {
+            "bytes": 2886,
+            "kind": "embedded",
+            "sha256": "293f0c894762e68535aeb30058f60d385502d3f0228ad2c440678d3c0c4d2b98"
+          },
+          "MailTools-2.22/lib/Mail/Header.pm": {
+            "bytes": 14139,
+            "kind": "embedded",
+            "sha256": "2b847eedc7c578b539f0f0eddc07e5cfddad98e2bfb40e2637df6de7ede4dd0c"
+          },
+          "MailTools-2.22/lib/Mail/Header.pod": {
+            "bytes": 7948,
+            "kind": "embedded",
+            "sha256": "ff3372aa6eea956244903f58743664cd771726ddef6495f8e6427563aa9a0bec"
+          },
+          "MailTools-2.22/lib/Mail/Internet.pm": {
+            "bytes": 12252,
+            "kind": "embedded",
+            "sha256": "5074e1883592103afbb35815ce6d4254f266560c7c1bc1615d2099bb7aace812"
+          },
+          "MailTools-2.22/lib/Mail/Internet.pod": {
+            "bytes": 10483,
+            "kind": "embedded",
+            "sha256": "8426dec7b98effbba9bfdc718b5c3df604bc82ba306ec18596e4f386a0ee2122"
+          },
+          "MailTools-2.22/lib/Mail/Mailer.pm": {
+            "bytes": 5052,
+            "kind": "embedded",
+            "sha256": "bdfbbc1bb97efc5cd7ab0557561231d5551a52735412772e8c426f9d04df7584"
+          },
+          "MailTools-2.22/lib/Mail/Mailer.pod": {
+            "bytes": 4177,
+            "kind": "embedded",
+            "sha256": "cf6741d91db40dc9fd4a67b33598e016cb3cee49a259091838069138ce7f3079"
+          },
+          "MailTools-2.22/lib/Mail/Mailer/qmail.pm": {
+            "bytes": 736,
+            "kind": "embedded",
+            "sha256": "14b3ac7bfef1e417f1b2a1c5152deaa217ef298ee1dff449593c9efe625d4f55"
+          },
+          "MailTools-2.22/lib/Mail/Mailer/rfc822.pm": {
+            "bytes": 981,
+            "kind": "embedded",
+            "sha256": "62bdb26c82bafa03417b9a5af1bf8d8035341fbb54493b2eb0503a5f697869ad"
+          },
+          "MailTools-2.22/lib/Mail/Mailer/sendmail.pm": {
+            "bytes": 957,
+            "kind": "embedded",
+            "sha256": "7cd2b7210c884cf6dfd8a4056a211b6ac2c9a754a235637275094142b4bc3ceb"
+          },
+          "MailTools-2.22/lib/Mail/Mailer/smtp.pm": {
+            "bytes": 2222,
+            "kind": "embedded",
+            "sha256": "f4714548f823dd2666edcbc05074b926be37ef271f65701fe0fa672b9453ad9f"
+          },
+          "MailTools-2.22/lib/Mail/Mailer/smtps.pm": {
+            "bytes": 2296,
+            "kind": "embedded",
+            "sha256": "fefa6eae42a97caecde01419158eee30429aadba545262cb87b41e3375befb26"
+          },
+          "MailTools-2.22/lib/Mail/Mailer/testfile.pm": {
+            "bytes": 1356,
+            "kind": "embedded",
+            "sha256": "cb23c5f696852f100e1651fd6ae8d3a0d92c087d1d2b25177a01389376f1b0fe"
+          },
+          "MailTools-2.22/lib/Mail/Send.pm": {
+            "bytes": 1370,
+            "kind": "embedded",
+            "sha256": "ee056a9d7d1e05beceed923233148bb70c2cb23fffd350cfb4024b944c3f021c"
+          },
+          "MailTools-2.22/lib/Mail/Send.pod": {
+            "bytes": 3249,
+            "kind": "embedded",
+            "sha256": "2ac21ca89f9cb2d1ddfffa2833fac9b149709a63911dbbee9eb95f45410b8b36"
+          },
+          "MailTools-2.22/lib/Mail/Util.pm": {
+            "bytes": 3426,
+            "kind": "embedded",
+            "sha256": "b49fb10e91e652ec52f572299d69318b4aec08d1dfee13fad10089ff70d96801"
+          },
+          "MailTools-2.22/lib/Mail/Util.pod": {
+            "bytes": 3164,
+            "kind": "embedded",
+            "sha256": "9213adadecd4b2383a6d1f0b55e806b07b4ca87980b5140e13555f561aa34cc2"
+          },
+          "MailTools-2.22/lib/MailTools.pm": {
+            "bytes": 444,
+            "kind": "embedded",
+            "sha256": "168e6f17f11da7f249904a03422f43c9db0b05970d4c2f604816b43d56176c41"
+          },
+          "MailTools-2.22/lib/MailTools.pod": {
+            "bytes": 2293,
+            "kind": "embedded",
+            "sha256": "ce8d16850ffada94f086243f585f0a0cf1f2506d4accc0b95e4fbd6429fc17e0"
+          }
+        }
+      }
+    },
+    "perl-mime-tools-5.523-1.src.tar.zst": {
+      "bytes": 441736,
+      "sha256": "3df6bc025a37c58234013a73bafb489ffcda4883bb7dc40c34e834ce0f19db53",
+      "signature": {
+        "bytes": 566,
+        "sha256": "195a5a3515c0a223b98715d1a9d81344353fd6fcf3566204ae5ebbefc4527d96"
+      },
+      "signer": "5F944B027F7FE2091985AA2EFA11531AA0AA7F57",
+      "texts": {
+        "perl-mime-tools/MIME-tools-5.523.tar.gz": {
+          "MIME-tools-5.523/COPYING": {
+            "bytes": 1921,
+            "kind": "notice",
+            "sha256": "151cd94e37eb05239c5a678c7d1c4d9d5241a7c9c138760b85152bc1947e2b93"
+          },
+          "MIME-tools-5.523/README": {
+            "bytes": 29973,
+            "kind": "embedded",
+            "sha256": "8c9cb5d0882300fb622bda19206912a369afdbe5348dbdec932509fe203fa5db"
+          },
+          "MIME-tools-5.523/inc/Module/Install.pm": {
+            "bytes": 12431,
+            "kind": "embedded",
+            "sha256": "ecf110d1ef31fb4f047f88f25031284e0884ca0b1f17aa1f62ad589b10383fee"
+          },
+          "MIME-tools-5.523/inc/Module/Install/Makefile.pm": {
+            "bytes": 12063,
+            "kind": "embedded",
+            "sha256": "cc5ab9bcd31fc7a5f4a3e9bb3f13d3a998e163bc9eabe7bf933b81f1b107f074"
+          },
+          "MIME-tools-5.523/inc/Module/Install/Metadata.pm": {
+            "bytes": 18114,
+            "kind": "embedded",
+            "sha256": "e6d532802e9a64958baed6dd3891be40a4373ab73c0288fa7c9a2f5e5a50b02d"
+          },
+          "MIME-tools-5.523/lib/MIME/Body.pm": {
+            "bytes": 16114,
+            "kind": "embedded",
+            "sha256": "ad2c4de2d0f2e722f85c8d0fef27f3512ed43d1dd3ef285cde825ad209d37e87"
+          },
+          "MIME-tools-5.523/lib/MIME/Decoder.pm": {
+            "bytes": 16311,
+            "kind": "embedded",
+            "sha256": "9e06bf4273251e1f19d75cb5b06e78f17e8a2707574c9bbc9c95c7aa3f2b174a"
+          },
+          "MIME-tools-5.523/lib/MIME/Decoder/Base64.pm": {
+            "bytes": 4340,
+            "kind": "embedded",
+            "sha256": "2ec17e5724fe7010b62d5fd7dbb640c628016cdbdeb70c765d79d285ed790cab"
+          },
+          "MIME-tools-5.523/lib/MIME/Decoder/BinHex.pm": {
+            "bytes": 3840,
+            "kind": "embedded",
+            "sha256": "b7d493a271e05e6ef05a7435552ef012df8a2fbf83965e8cb986de7439fba7e2"
+          },
+          "MIME-tools-5.523/lib/MIME/Decoder/Binary.pm": {
+            "bytes": 1796,
+            "kind": "embedded",
+            "sha256": "0b2b09d6a6ec50b6e00dc33312ad137e5708007b41e6ed2d4d51038154f09581"
+          },
+          "MIME-tools-5.523/lib/MIME/Decoder/Gzip64.pm": {
+            "bytes": 2754,
+            "kind": "embedded",
+            "sha256": "80ce21235300376912ee8f0621d67a9e7838a1d444b0f73009e8d9f5df07b271"
+          },
+          "MIME-tools-5.523/lib/MIME/Decoder/NBit.pm": {
+            "bytes": 4533,
+            "kind": "embedded",
+            "sha256": "f17c6e315fb84a9df39ed4be5351e531bea22bb088ec77910b90455aaf70c212"
+          },
+          "MIME-tools-5.523/lib/MIME/Decoder/QuotedPrint.pm": {
+            "bytes": 4088,
+            "kind": "embedded",
+            "sha256": "1b523fb65094e020d5b437cd518864653c9bed73acab5684358d5c0775a0e2b4"
+          },
+          "MIME-tools-5.523/lib/MIME/Decoder/UU.pm": {
+            "bytes": 3119,
+            "kind": "embedded",
+            "sha256": "d1696228b69b15bc743b745f8d91f1d2c6ad6c960b8a2b1fdb41e945f1e6dd2d"
+          },
+          "MIME-tools-5.523/lib/MIME/Entity.pm": {
+            "bytes": 66885,
+            "kind": "embedded",
+            "sha256": "5c147c80665f10463cbf2c8a3b8ba4022fc13a4c1d4de4c70a3c31541bcdd026"
+          },
+          "MIME-tools-5.523/lib/MIME/Head.pm": {
+            "bytes": 29463,
+            "kind": "embedded",
+            "sha256": "0d7051bdcf7ef798798de5c36f7649d8b9ad0d03191698fc404a07a4eb142a31"
+          },
+          "MIME-tools-5.523/lib/MIME/Parser.pm": {
+            "bytes": 57142,
+            "kind": "embedded",
+            "sha256": "b6a26a39313be7d06a788445ef688e3383731bffb58f7c5f9dedb3d61d9f95d7"
+          },
+          "MIME-tools-5.523/lib/MIME/Parser/Filer.pm": {
+            "bytes": 26160,
+            "kind": "embedded",
+            "sha256": "47b622b7647aded939b67d4273d8947d05385385fa499e406c0260107d04b271"
+          },
+          "MIME-tools-5.523/lib/MIME/Parser/Results.pm": {
+            "bytes": 3181,
+            "kind": "embedded",
+            "sha256": "42518b9c318e922592f2b8b8216d7fb366a5c5cb1b047b1efb87ce3a994f4e80"
+          },
+          "MIME-tools-5.523/lib/MIME/Tools.pm": {
+            "bytes": 31329,
+            "kind": "embedded",
+            "sha256": "8708b05de7ac30b68ea73ace5fe2f5ad4faab7282a20fe9fbfbb58d9fd9a3a0e"
+          },
+          "MIME-tools-5.523/lib/MIME/Words.pm": {
+            "bytes": 9992,
+            "kind": "embedded",
+            "sha256": "af97d6a16e5b22c2cdccc00a69f21224381db5f05cdbf8eb1a96e7db4a74c629"
+          }
+        }
+      }
+    },
+    "perl-net-http-6.24-2.src.tar.zst": {
+      "bytes": 44944,
+      "sha256": "caf72941bb0ee80d5019d71ec68569a03b81a6dd427a01263ce30a346ba1fa9b",
+      "signature": {
+        "bytes": 566,
+        "sha256": "253433f99284f7c955cf9c8d91a1a13b1de5a6c9c482da94d8320d504f3ccf4b"
+      },
+      "signer": "5F944B027F7FE2091985AA2EFA11531AA0AA7F57",
+      "texts": {
+        "perl-net-http/Net-HTTP-6.24.tar.gz": {
+          "Net-HTTP-6.24/LICENSE": {
+            "bytes": 19726,
+            "kind": "notice",
+            "sha256": "bd8fcd2e2a8c322e3d9ff9dc943b0ca651760327bdcb82f0adecd8573442c096"
+          },
+          "Net-HTTP-6.24/README.md": {
+            "bytes": 9662,
+            "kind": "embedded",
+            "sha256": "0fd2a87cfa3f572714904b72db7b26d8fc4a938e47f357dc4b9625700b296428"
+          },
+          "Net-HTTP-6.24/lib/Net/HTTP.pm": {
+            "bytes": 10257,
+            "kind": "embedded",
+            "sha256": "6624aab1992bc2c1b3591cc9abe9b6ce37b004aab704b51c3039016790c0e318"
+          },
+          "Net-HTTP-6.24/lib/Net/HTTP/Methods.pm": {
+            "bytes": 17494,
+            "kind": "embedded",
+            "sha256": "499696174bad9c3220a9fcf30428cd22c4bf3cf11b83ad0d7e2366675a0e27dc"
+          },
+          "Net-HTTP-6.24/lib/Net/HTTP/NB.pm": {
+            "bytes": 2516,
+            "kind": "embedded",
+            "sha256": "7bec7b704edb0b2b1bd83514927c0ebb323b2496662492d14e675940d6f2d24a"
+          },
+          "Net-HTTP-6.24/lib/Net/HTTPS.pm": {
+            "bytes": 3529,
+            "kind": "embedded",
+            "sha256": "39bde1b18eb9d18c7d446da1ca11dbf8daf8190d0192037e848be4c52d9f7afb"
+          }
+        }
+      }
+    },
+    "perl-net-smtp-ssl-1.04-3.src.tar.zst": {
+      "bytes": 3550,
+      "sha256": "de49f76a42a14bbcf28f5ae0b5d7d165d61b86c8a2df2f301528d8a0ef53cecf",
+      "signature": {
+        "bytes": 566,
+        "sha256": "de97752d818ee5fe42f000a0016ffa1a0d285e80ed13e3c275737b10023a861b"
+      },
+      "signer": "5F944B027F7FE2091985AA2EFA11531AA0AA7F57",
+      "texts": {
+        "perl-net-smtp-ssl/Net-SMTP-SSL-1.04.tar.gz": {
+          "Net-SMTP-SSL-1.04/README": {
+            "bytes": 867,
+            "kind": "embedded",
+            "sha256": "e20bb6c98b3362f9191089d4819a44b14b2fe8646e404c014edbe4ac18d1ff56"
+          },
+          "Net-SMTP-SSL-1.04/lib/Net/SMTP/SSL.pm": {
+            "bytes": 1646,
+            "kind": "embedded",
+            "sha256": "1690b5ee9585b9205ccef2a732d4f9a9f5b7d32c5bafeb6a7f73db42f3a8e245"
+          }
+        }
+      }
+    },
+    "perl-timedate-2.35-2.src.tar.zst": {
+      "bytes": 69821,
+      "sha256": "85bfece906cfc69cefcd3f562b6bbb6f87e09257f89a0c7e470a8156d952f860",
+      "signature": {
+        "bytes": 566,
+        "sha256": "a738dc433506e13389ff22173f873956d15d5829ca0718db7bf826378504720a"
+      },
+      "signer": "5F944B027F7FE2091985AA2EFA11531AA0AA7F57",
+      "texts": {
+        "perl-timedate/TimeDate-2.35.tar.gz": {
+          "TimeDate-2.35/LICENSE": {
+            "bytes": 19646,
+            "kind": "notice",
+            "sha256": "76f019211fce0b5cb773d602f9a9be9a6f8534991f251cee760a65ace1c97408"
+          },
+          "TimeDate-2.35/README": {
+            "bytes": 364,
+            "kind": "embedded",
+            "sha256": "6a1c5e57b691f9e7ff2109930f57130f772bd72fb72b82d4ed0e77da9ee74697"
+          },
+          "TimeDate-2.35/lib/Date/Format.pm": {
+            "bytes": 5232,
+            "kind": "embedded",
+            "sha256": "991cad4cfa1338c71347b051ce0d48dd4b675ab0aba9556652cad90f9edad902"
+          },
+          "TimeDate-2.35/lib/Date/Format/Generic.pm": {
+            "bytes": 5804,
+            "kind": "embedded",
+            "sha256": "53ff1858944de3aab177fb755eb9bfbf439021d531dc02061425529915966050"
+          },
+          "TimeDate-2.35/lib/Date/Language.pm": {
+            "bytes": 3720,
+            "kind": "embedded",
+            "sha256": "d58ccf5271f90edd1a403534c331cc797dc43ce9e87d4e8fd5060576870f47fe"
+          },
+          "TimeDate-2.35/lib/Date/Language/Afar.pm": {
+            "bytes": 1411,
+            "kind": "embedded",
+            "sha256": "35bafaa662a5138188cecc69418c747811d88863773c013f497461c6d3331f8d"
+          },
+          "TimeDate-2.35/lib/Date/Language/Amharic.pm": {
+            "bytes": 2315,
+            "kind": "embedded",
+            "sha256": "03591d808f26033c6206438ac5ff79b37dabc6dfb412a98a56fb1eb8e08b2c4b"
+          },
+          "TimeDate-2.35/lib/Date/Language/Arabic.pm": {
+            "bytes": 1429,
+            "kind": "embedded",
+            "sha256": "d72fa152ccfe0579345639f7ac64e1d742c3338d89164ae158801fdda4cd63e4"
+          },
+          "TimeDate-2.35/lib/Date/Language/Austrian.pm": {
+            "bytes": 1787,
+            "kind": "embedded",
+            "sha256": "de5640bad9f364e55d6b2e3ca5e8300eba3088cce938bd86acf6cf1c515d9358"
+          },
+          "TimeDate-2.35/lib/Date/Language/Brazilian.pm": {
+            "bytes": 1362,
+            "kind": "embedded",
+            "sha256": "fe7b11111527201bd3b440b529d4d2f9b0a8edf1c05d8877fa48afe3cfc0b6f2"
+          },
+          "TimeDate-2.35/lib/Date/Language/Bulgarian.pm": {
+            "bytes": 2902,
+            "kind": "embedded",
+            "sha256": "051c8ee81c44c67a56bd245cbc8b9a89165501930df14edaa64dddfe173e1f81"
+          },
+          "TimeDate-2.35/lib/Date/Language/Chinese.pm": {
+            "bytes": 1366,
+            "kind": "embedded",
+            "sha256": "3e575ebaa06415fcb47d0edc6fc95b3c1ddfe9e783f0ef324858a6b3d0ca7a4f"
+          },
+          "TimeDate-2.35/lib/Date/Language/Chinese_GB.pm": {
+            "bytes": 2127,
+            "kind": "embedded",
+            "sha256": "95350df20c57c63039d5a2bc825cec286a1d6047c97cdf06b57f7bfb08f7a5fb"
+          },
+          "TimeDate-2.35/lib/Date/Language/Czech.pm": {
+            "bytes": 1822,
+            "kind": "embedded",
+            "sha256": "aafc1e51a6571006bc0c8a6d24c5908977830b7f98f4fcd865b3e4e939d6f5a3"
+          },
+          "TimeDate-2.35/lib/Date/Language/Danish.pm": {
+            "bytes": 1376,
+            "kind": "embedded",
+            "sha256": "9b1105d28251dd2748c07bf9d05f9fe1910e38f0e75c1d01b78ea8cb84a2d1b5"
+          },
+          "TimeDate-2.35/lib/Date/Language/Dutch.pm": {
+            "bytes": 1467,
+            "kind": "embedded",
+            "sha256": "6aab005f7cc75b2ba99ce8037d09c883e579c30caed3a4794e6957bcd54a7067"
+          },
+          "TimeDate-2.35/lib/Date/Language/English.pm": {
+            "bytes": 1363,
+            "kind": "embedded",
+            "sha256": "d715e663468f159b59f42f477331c1e1eb7bc4b264089d8c9e85ca706380db29"
+          },
+          "TimeDate-2.35/lib/Date/Language/Finnish.pm": {
+            "bytes": 1624,
+            "kind": "embedded",
+            "sha256": "d54b572307f77a2a65be2820f29a099c38b78a163c2dda2a98cbf5572be524a3"
+          },
+          "TimeDate-2.35/lib/Date/Language/French.pm": {
+            "bytes": 1422,
+            "kind": "embedded",
+            "sha256": "278937f0a7ac59214db869f3dc7b4b5aba3569544a970f09cd278ddeae067a47"
+          },
+          "TimeDate-2.35/lib/Date/Language/Gedeo.pm": {
+            "bytes": 1446,
+            "kind": "embedded",
+            "sha256": "3c242d1bf5d69b7cddb99877357a1605b005d299dca4164bde1b1d0566325c12"
+          },
+          "TimeDate-2.35/lib/Date/Language/German.pm": {
+            "bytes": 1778,
+            "kind": "embedded",
+            "sha256": "152b66a73c9fb833b1ba8f0b56f0b386c1bd5178286d10e18f9e2a647b4e727c"
+          },
+          "TimeDate-2.35/lib/Date/Language/Greek.pm": {
+            "bytes": 2010,
+            "kind": "embedded",
+            "sha256": "2f6e0b2d6d5e7d94398f552aa3c1f2b6d27331e1dc596004fc02fdc12e69105f"
+          },
+          "TimeDate-2.35/lib/Date/Language/Hungarian.pm": {
+            "bytes": 2630,
+            "kind": "embedded",
+            "sha256": "6b5bbb270e5995cf81a2d2e7957701c1e7863fb14cfd879d95e0ae0678f728c8"
+          },
+          "TimeDate-2.35/lib/Date/Language/Icelandic.pm": {
+            "bytes": 1440,
+            "kind": "embedded",
+            "sha256": "ff0540eecf3660c6043f2483c034b42fa8bcd65e930533d696575a2de104b0bf"
+          },
+          "TimeDate-2.35/lib/Date/Language/Italian.pm": {
+            "bytes": 1396,
+            "kind": "embedded",
+            "sha256": "6c1d71f22aafa4a76fb3cc9c1c88a259be5f71474058fb553f2c9f14814d2ca8"
+          },
+          "TimeDate-2.35/lib/Date/Language/Norwegian.pm": {
+            "bytes": 1389,
+            "kind": "embedded",
+            "sha256": "a23f82842bc9048ecaa85b85a6ee5ebb7b7f2340fa482cb130aabee789f16aab"
+          },
+          "TimeDate-2.35/lib/Date/Language/Occitan.pm": {
+            "bytes": 1360,
+            "kind": "embedded",
+            "sha256": "446a2436ceedc094767c995fbdfe3d0d917b1a1eca3f455dc9b25ca865668529"
+          },
+          "TimeDate-2.35/lib/Date/Language/Oromo.pm": {
+            "bytes": 1381,
+            "kind": "embedded",
+            "sha256": "3df1566a42dd0ec79322e8394d3d624000fab8a98973b0db6d6fe2d105c1c11f"
+          },
+          "TimeDate-2.35/lib/Date/Language/Portuguese.pm": {
+            "bytes": 1391,
+            "kind": "embedded",
+            "sha256": "3eb731860647767bcbf48d9c4108925784e4eb6391867f9d1751f114946b09f0"
+          },
+          "TimeDate-2.35/lib/Date/Language/Romanian.pm": {
+            "bytes": 1288,
+            "kind": "embedded",
+            "sha256": "11e79165a28bcaf6baf06c16c606ba5f58ff43c0957832e52990dad29a6bc751"
+          },
+          "TimeDate-2.35/lib/Date/Language/Russian.pm": {
+            "bytes": 4292,
+            "kind": "embedded",
+            "sha256": "58bdde15888625e6b67cc58291d37ea1c0a507f3bbcc8291ad698dba4ee0b3a2"
+          },
+          "TimeDate-2.35/lib/Date/Language/Russian_cp1251.pm": {
+            "bytes": 2686,
+            "kind": "embedded",
+            "sha256": "c8d7713833d36d4456b0324ef3da04ae5dea7ef1e920f9c01f29d212a201e36d"
+          },
+          "TimeDate-2.35/lib/Date/Language/Russian_koi8r.pm": {
+            "bytes": 2694,
+            "kind": "embedded",
+            "sha256": "de4034232d0f1839738fe4d67c94fa7ed325cc1938d42a7cc1bb752f71e0bb90"
+          },
+          "TimeDate-2.35/lib/Date/Language/Sidama.pm": {
+            "bytes": 1365,
+            "kind": "embedded",
+            "sha256": "4404d77e1617c326070ff57e5ffa01a8783a13d8d80205fd12deb0e9502c4f40"
+          },
+          "TimeDate-2.35/lib/Date/Language/Somali.pm": {
+            "bytes": 1540,
+            "kind": "embedded",
+            "sha256": "6349f3f233e24608159604b1d1ae40dc938b08ca1862a3cf2808484931304f6f"
+          },
+          "TimeDate-2.35/lib/Date/Language/Spanish.pm": {
+            "bytes": 1310,
+            "kind": "embedded",
+            "sha256": "25c8012048bb5794f8157b281882c6dcfd8fac2691ff8fecf08384fe0fc33a00"
+          },
+          "TimeDate-2.35/lib/Date/Language/Swedish.pm": {
+            "bytes": 1473,
+            "kind": "embedded",
+            "sha256": "25e8b9e8179831e280e5f8fb7fa57f1b54afc89c0d8bcb3ac7e3450f1d9e740e"
+          },
+          "TimeDate-2.35/lib/Date/Language/Tigrinya.pm": {
+            "bytes": 1825,
+            "kind": "embedded",
+            "sha256": "f406a3229dc5eb49fb4e1268feab1ae5b6b5fec8c1dbb3e52bc1060ac1b99794"
+          },
+          "TimeDate-2.35/lib/Date/Language/TigrinyaEritrean.pm": {
+            "bytes": 2295,
+            "kind": "embedded",
+            "sha256": "1300568ecd9cebe23bb61db19663e15509ad7cdc1d04527cfb983c921309295f"
+          },
+          "TimeDate-2.35/lib/Date/Language/TigrinyaEthiopian.pm": {
+            "bytes": 2350,
+            "kind": "embedded",
+            "sha256": "41461fe13f4214ce7b50e1330c97d487bc5279825792a1483bdd44abe93868ba"
+          },
+          "TimeDate-2.35/lib/Date/Language/Turkish.pm": {
+            "bytes": 2443,
+            "kind": "embedded",
+            "sha256": "9cbd08dcfd57bb33f07bfcfac0dc1f2743a2e6e401b857ee001afa2f374f0296"
+          },
+          "TimeDate-2.35/lib/Date/Parse.pm": {
+            "bytes": 12902,
+            "kind": "embedded",
+            "sha256": "ed9c38ff5d7cc91cfe9d6fc44514e552e169d85aa2d85add75e85dacd4ca1b9e"
+          },
+          "TimeDate-2.35/lib/Time/Zone.pm": {
+            "bytes": 11470,
+            "kind": "embedded",
+            "sha256": "d9debb4dbb52489da52d7c40305c170eba8c42555109189f8a6026a436903ddd"
+          },
+          "TimeDate-2.35/lib/TimeDate.pm": {
+            "bytes": 1726,
+            "kind": "embedded",
+            "sha256": "1440faf825e0beb747d90e3bec484154c5d32c4e3b0830384af09617f9da499e"
+          }
+        }
+      }
+    },
+    "perl-uri-5.40-1.src.tar.zst": {
+      "bytes": 141762,
+      "sha256": "3263f1408f8ef92f896080530a61a6cc7341e3ab58ece29c61cb25895aa377a3",
+      "signature": {
+        "bytes": 566,
+        "sha256": "7566090f387b74ee8768844753b597ecd27e48eb6f79388144a6d51ae2cb9c6d"
+      },
+      "signer": "5F944B027F7FE2091985AA2EFA11531AA0AA7F57",
+      "texts": {
+        "perl-uri/URI-5.40.tar.gz": {
+          "URI-5.40/LICENSE": {
+            "bytes": 19640,
+            "kind": "notice",
+            "sha256": "e956d5d73e1b569e04b5603864903f5135103686f55f7ed2a8d92b416514268a"
+          },
+          "URI-5.40/README": {
+            "bytes": 373,
+            "kind": "embedded",
+            "sha256": "a04a219ca4c571ac19d086605e591a52b5a08db6682957bb5140fd936792a06b"
+          },
+          "URI-5.40/lib/URI.pm": {
+            "bytes": 43902,
+            "kind": "embedded",
+            "sha256": "71e8f86fbbc1200e507c10594e8156f1d7ad34a79a22f7e02d5ae56a77154a71"
+          },
+          "URI-5.40/lib/URI/Escape.pm": {
+            "bytes": 7924,
+            "kind": "embedded",
+            "sha256": "98bd6e78c1062b0289a3b842173c6791e4474b1a2a2a8aa048c1fc55c98b55d6"
+          },
+          "URI-5.40/lib/URI/Heuristic.pm": {
+            "bytes": 7694,
+            "kind": "embedded",
+            "sha256": "2a4598aeee952f10ca11ad8023468855c437f357fe9d683cb119a85c15adc575"
+          },
+          "URI-5.40/lib/URI/QueryParam.pm": {
+            "bytes": 655,
+            "kind": "embedded",
+            "sha256": "c4da88fafda7161cf9652726c735020f9c7891ebe8441c511165d563bffccf1e"
+          },
+          "URI-5.40/lib/URI/Split.pm": {
+            "bytes": 2424,
+            "kind": "embedded",
+            "sha256": "7b405c2c1a526ddb285e60fae4bd72b0cc779619beaa53edf527ab1cf8783feb"
+          },
+          "URI-5.40/lib/URI/URL.pm": {
+            "bytes": 5719,
+            "kind": "embedded",
+            "sha256": "9367e3cd73d8d3bd691a4b60e03d6bcc18cef68ef1422442fd961aaf4a03d6f0"
+          },
+          "URI-5.40/lib/URI/WithBase.pm": {
+            "bytes": 3901,
+            "kind": "embedded",
+            "sha256": "b8cca1313a055a0efc486ea0dd8ac40bdd6f1e4d2e74ab0fd8358079b35b12df"
+          },
+          "URI-5.40/lib/URI/_ldap.pm": {
+            "bytes": 3476,
+            "kind": "embedded",
+            "sha256": "3660181cbb1c1a64400e6c799245df27d93e42b29774db9104ab571fec093362"
+          },
+          "URI-5.40/lib/URI/_punycode.pm": {
+            "bytes": 6299,
+            "kind": "embedded",
+            "sha256": "f80e4e5f85a25e4e462590746f66e3a875db63034bcfdc47c5f918ca60c6809c"
+          },
+          "URI-5.40/lib/URI/data.pm": {
+            "bytes": 3573,
+            "kind": "embedded",
+            "sha256": "483948025c6f21e22aa8b002d0585fe4a10460bc7c06f8abc4b859018cd12f0d"
+          },
+          "URI-5.40/lib/URI/file.pm": {
+            "bytes": 9819,
+            "kind": "embedded",
+            "sha256": "b4de142e86a408e0dbae9b91c5e0e340aef3bd0a5843d1f216b0907caf54d941"
+          },
+          "URI-5.40/lib/URI/geo.pm": {
+            "bytes": 10973,
+            "kind": "embedded",
+            "sha256": "da6e0dfa4d3a1da58dbad3d90b0bd37dcc83110f8775cfcb23e263360fdb5e1a"
+          },
+          "URI-5.40/lib/URI/icap.pm": {
+            "bytes": 1495,
+            "kind": "embedded",
+            "sha256": "f5ff9879475b49895109fd2291bf2d0717bb72ad95ed9d2a7ed3b04c145b285c"
+          },
+          "URI-5.40/lib/URI/icaps.pm": {
+            "bytes": 1442,
+            "kind": "embedded",
+            "sha256": "656bf92609d79b6af6455258f16f8c632536aa1b8d8c504675d712541a8e094c"
+          },
+          "URI-5.40/lib/URI/ldap.pm": {
+            "bytes": 2922,
+            "kind": "embedded",
+            "sha256": "7fd9c2617f49c0db04446b55dbccefa08ac76eaadf034f158ebbbc2b271cc3bb"
+          },
+          "URI-5.40/lib/URI/otpauth.pm": {
+            "bytes": 8552,
+            "kind": "embedded",
+            "sha256": "5d73ecb1ab4008dbfae813567c58c9e54f4f44b2622eb14360210b79cc71ecc5"
+          },
+          "URI-5.40/lib/URI/sip.pm": {
+            "bytes": 1781,
+            "kind": "embedded",
+            "sha256": "3076eb80d4d80b38971279452870f67ab7febab90991416786a2405ea6352109"
+          },
+          "URI-5.40/lib/URI/smb.pm": {
+            "bytes": 2936,
+            "kind": "embedded",
+            "sha256": "bacbbf4203869ab9892574c1cfacde1c4f20d1c5fe91a4159e91226130239aa4"
+          },
+          "URI-5.40/lib/URI/ws.pm": {
+            "bytes": 1172,
+            "kind": "embedded",
+            "sha256": "cfaf37830ee799ed806ed0c1b99b1ccb63e331fefb5a53e77bb99a1e43dc4253"
+          },
+          "URI-5.40/lib/URI/wss.pm": {
+            "bytes": 1210,
+            "kind": "embedded",
+            "sha256": "7d95adf31ed87d1266065798b015f0286fabf8c37da8dd01f4b62875a8aaf4c6"
+          }
+        }
+      }
+    },
+    "perl-www-robotrules-6.03-2.src.tar.zst": {
+      "bytes": 30743,
+      "sha256": "2e6eb4f4ef6be7d9630f18f00f404e2dc4208d489c814246085294e54620dbc3",
+      "signature": {
+        "bytes": 566,
+        "sha256": "2994082e419b775aa1bf97d53219e8d37bc810b2f6378d29871a78c3fd65c288"
+      },
+      "signer": "5F944B027F7FE2091985AA2EFA11531AA0AA7F57",
+      "texts": {
+        "perl-www-robotrules/WWW-RobotRules-6.03.tar.gz": {
+          "WWW-RobotRules-6.03/LICENSE": {
+            "bytes": 19640,
+            "kind": "notice",
+            "sha256": "994ab45a4f8ef43f47b7baabc48d100838c42d226d8d161d6ac1f49c5f9d7c84"
+          },
+          "WWW-RobotRules-6.03/lib/WWW/RobotRules.pm": {
+            "bytes": 11974,
+            "kind": "embedded",
+            "sha256": "99bd80a1d937894fe04e854b21c34ba7156fd327970f96bcd6b1b6129445996f"
+          }
+        }
+      }
+    },
+    "pinentry-1.3.3-1.src.tar.zst": {
+      "bytes": 623187,
+      "sha256": "2233f33cda06f84d70c973ad62c77a143c1de8d5d7f7e4c6d33500ccb6262539",
+      "signature": {
+        "bytes": 566,
+        "sha256": "61d2c0a59dabb7df38dc6bddd1ad770ba20da00459a6f923ca90eb24a333c8e3"
+      },
+      "signer": "5F944B027F7FE2091985AA2EFA11531AA0AA7F57",
+      "texts": {
+        "pinentry/pinentry-1.3.3.tar.bz2": {
+          "pinentry-1.3.3/AUTHORS": {
+            "bytes": 1751,
+            "kind": "attribution",
+            "sha256": "05078871914543e41de4d9c7161e98a5a562f2fd7b51e7f0d61f96bfe29ae6ab"
+          },
+          "pinentry-1.3.3/COPYING": {
+            "bytes": 18092,
+            "kind": "notice",
+            "sha256": "8177f97513213526df2cf6184d8ff986c675afb514d4e68a404010521b880643"
+          }
+        }
+      }
+    },
+    "readline-8.3.006-2.src.tar.zst": {
+      "bytes": 3358072,
+      "sha256": "baca6acfecb24eb630f593d5cd59dd14b37114b745a70ed9ff977980a416d716",
+      "signature": {
+        "bytes": 566,
+        "sha256": "c475ad41bccf22e4c9fa0c89c4d8823d53c8641fe90e4642d04b8101c16a2e47"
+      },
+      "signer": "5F944B027F7FE2091985AA2EFA11531AA0AA7F57",
+      "texts": {
+        "readline/readline-8.3.tar.gz": {
+          "readline-8.3/COPYING": {
+            "bytes": 35147,
+            "kind": "notice",
+            "sha256": "8ceb4b9ee5adedde47b31e975c1d90c73ad27b6b165a1dcd80c7c545eb65b903"
+          },
+          "readline-8.3/README": {
+            "bytes": 8146,
+            "kind": "embedded",
+            "sha256": "c66390595e51c1ab99aeac37ee9cd5f7cd652e1ee5da86dea7682f769205e57c"
+          }
+        }
+      }
+    },
+    "sed-4.10-1.src.tar.zst": {
+      "bytes": 1735732,
+      "sha256": "e185f0f687e418979dda82cae8643b2998c1341628e7ce85b1a6f54d63186efc",
+      "signature": {
+        "bytes": 566,
+        "sha256": "b348243f0153eb230c8b0efc535ccf69046c5806bf753f5e7951888ddaefe46a"
+      },
+      "signer": "5F944B027F7FE2091985AA2EFA11531AA0AA7F57",
+      "texts": {
+        "sed/sed-4.10.tar.xz": {
+          "sed-4.10/AUTHORS": {
+            "bytes": 318,
+            "kind": "attribution",
+            "sha256": "082ea0557bced7f7e444226c063a6801aaa95618a8a57136c3a3667b8e3bc1d0"
+          },
+          "sed-4.10/COPYING": {
+            "bytes": 35149,
+            "kind": "notice",
+            "sha256": "3972dc9744f6499f0f9b2dbf76696f2ae7ad8af9b23dde66d6af86c9dfb36986"
+          }
+        }
+      }
+    },
+    "tar-1.35-3.src.tar.zst": {
+      "bytes": 2322225,
+      "sha256": "eeef1210f2f3db98bdf301ab72e0e8886b8348938e58dfc58897639143eebf0b",
+      "signature": {
+        "bytes": 566,
+        "sha256": "efd60e0c80823aebad176d386a4998b5c968fce9a8e85d45a70ad60ebf331c44"
+      },
+      "signer": "5F944B027F7FE2091985AA2EFA11531AA0AA7F57",
+      "texts": {
+        "tar/tar-1.35.tar.xz": {
+          "tar-1.35/AUTHORS": {
+            "bytes": 601,
+            "kind": "attribution",
+            "sha256": "876a77923efd06818de5bd58bf38a7175a820ec4375af888d49d969abf6c9b5f"
+          },
+          "tar-1.35/COPYING": {
+            "bytes": 35149,
+            "kind": "notice",
+            "sha256": "3972dc9744f6499f0f9b2dbf76696f2ae7ad8af9b23dde66d6af86c9dfb36986"
+          },
+          "tar-1.35/README": {
+            "bytes": 9756,
+            "kind": "embedded",
+            "sha256": "f1ef0e4c574d75e6282357d6d85c699a5889d9fcc9362b76abb506a7b15374c8"
+          }
+        }
+      }
+    },
+    "texinfo-7.2-4.src.tar.zst": {
+      "bytes": 6412986,
+      "sha256": "c0ca1930917f9745ec7c86ef3ef0fa6a5404a47fc5395177db089c821468baaf",
+      "signature": {
+        "bytes": 566,
+        "sha256": "bc1d435cc616fd335a074b8ebaa7f8e3ff28593a0f83db5633224ef56944eb0a"
+      },
+      "signer": "5F944B027F7FE2091985AA2EFA11531AA0AA7F57",
+      "texts": {
+        "texinfo/texinfo-7.2.tar.xz": {
+          "texinfo-7.2/AUTHORS": {
+            "bytes": 1212,
+            "kind": "attribution",
+            "sha256": "9a2168bdbb691de4f0c6639202d4e493bc5ecb05d7d1585bc966d56873865831"
+          },
+          "texinfo-7.2/COPYING": {
+            "bytes": 35149,
+            "kind": "notice",
+            "sha256": "3972dc9744f6499f0f9b2dbf76696f2ae7ad8af9b23dde66d6af86c9dfb36986"
+          },
+          "texinfo-7.2/Pod-Simple-Texinfo/README": {
+            "bytes": 2053,
+            "kind": "embedded",
+            "sha256": "3def638f7966a920d0da4b3861849e6c714f08b2ead24ff367d5fc07d9ffaf74"
+          },
+          "texinfo-7.2/README": {
+            "bytes": 5259,
+            "kind": "embedded",
+            "sha256": "4ff096428d7e91fc6c0d2a18af1458e884f2302ab4a2e14c451a64d9601c8892"
+          },
+          "texinfo-7.2/README-hacking": {
+            "bytes": 23295,
+            "kind": "embedded",
+            "sha256": "25e0994c49f877903a66fd169a91d2092a9a251a8faa8ff375cff00697a506d4"
+          },
+          "texinfo-7.2/install-info/README": {
+            "bytes": 408,
+            "kind": "embedded",
+            "sha256": "28987cfdf8b58af5f5b212553b89ba9c8bd34396b6cec1b7b09282d5014b154b"
+          },
+          "texinfo-7.2/tp/README": {
+            "bytes": 2894,
+            "kind": "embedded",
+            "sha256": "68dacffed21fa17283adf8b4f474230ef0f4aef9b5ec5b417bea6acd43c04a95"
+          },
+          "texinfo-7.2/util/README": {
+            "bytes": 1041,
+            "kind": "embedded",
+            "sha256": "6d9c70904c70a2b8101f021c4526621ea3e9776e2523e909febd4f414fd29e5b"
+          }
+        }
+      }
+    },
+    "time-1.10-1.src.tar.zst": {
+      "bytes": 851492,
+      "sha256": "3070f7f6db57042ab04e34838503570464da26f6ba701244b0c167b3dcc2d1b6",
+      "signature": {
+        "bytes": 566,
+        "sha256": "f940e3d4df84a3245e593f84572ed1577281b54a03ae3d303320d809ea862dea"
+      },
+      "signer": "5F944B027F7FE2091985AA2EFA11531AA0AA7F57",
+      "texts": {
+        "time/time-1.10.tar.gz": {
+          "time-1.10/AUTHORS": {
+            "bytes": 264,
+            "kind": "attribution",
+            "sha256": "4856c035d6eeaac8eaa15665c5c10d0206dd539bb6576f313720023672af021f"
+          },
+          "time-1.10/COPYING": {
+            "bytes": 35147,
+            "kind": "notice",
+            "sha256": "8ceb4b9ee5adedde47b31e975c1d90c73ad27b6b165a1dcd80c7c545eb65b903"
+          },
+          "time-1.10/README": {
+            "bytes": 1382,
+            "kind": "embedded",
+            "sha256": "01a7b561150dd4982cb1e10112a82f4d0aed6af07a20682fd37c133cc0996e31"
+          }
+        }
+      }
+    },
+    "util-linux-2.42.4-1.src.tar.zst": {
+      "bytes": 10738289,
+      "sha256": "187ffb6a70b69564ecbe96384c6dc4e73eb409b26e7c98a9995cfc1533dc8462",
+      "signature": {
+        "bytes": 566,
+        "sha256": "b2996b6c7d19c1b12151663500a0ed9137c42578b314a3751c5fa26520ab1246"
+      },
+      "signer": "5F944B027F7FE2091985AA2EFA11531AA0AA7F57",
+      "texts": {
+        "util-linux/util-linux-2.42.4.tar.xz": {
+          "util-linux-2.42.4/AUTHORS": {
+            "bytes": 4499,
+            "kind": "attribution",
+            "sha256": "00543cc35375cdca7546340d5d078f319c026c50a0ffcce25b7801971522c3e2"
+          },
+          "util-linux-2.42.4/COPYING": {
+            "bytes": 18092,
+            "kind": "notice",
+            "sha256": "8177f97513213526df2cf6184d8ff986c675afb514d4e68a404010521b880643"
+          },
+          "util-linux-2.42.4/README.licensing": {
+            "bytes": 1037,
+            "kind": "embedded",
+            "sha256": "4c2db318192bda62f3f8fcf71488bb5e602ae4385eba281d711b46cc13a40bb3"
+          },
+          "util-linux-2.42.4/libblkid/COPYING": {
+            "bytes": 361,
+            "kind": "notice",
+            "sha256": "f03b01c1251bc3bfee959aea99ed7906a0b08a2ff132d55a1ece18ee573a52a1"
+          },
+          "util-linux-2.42.4/libfdisk/COPYING": {
+            "bytes": 361,
+            "kind": "notice",
+            "sha256": "f03b01c1251bc3bfee959aea99ed7906a0b08a2ff132d55a1ece18ee573a52a1"
+          },
+          "util-linux-2.42.4/liblastlog2/COPYING": {
+            "bytes": 1303,
+            "kind": "notice",
+            "sha256": "d0a359f02d74adc85263c88a1f2e9911e96619fef67067e832ef7936b0606863"
+          },
+          "util-linux-2.42.4/libmount/COPYING": {
+            "bytes": 355,
+            "kind": "notice",
+            "sha256": "5f12c2408a84be40fbff8ad7e281aa4e884fb92ee3f9a61aedf886a9503d3500"
+          },
+          "util-linux-2.42.4/libsmartcols/COPYING": {
+            "bytes": 361,
+            "kind": "notice",
+            "sha256": "f03b01c1251bc3bfee959aea99ed7906a0b08a2ff132d55a1ece18ee573a52a1"
+          },
+          "util-linux-2.42.4/libuuid/COPYING": {
+            "bytes": 224,
+            "kind": "notice",
+            "sha256": "5068749ee9c2f2c545af4a4de9fde3c39dc8d90af47cc0b3a42700116f9b7e71"
+          },
+          "util-linux-2.42.4/pam_lastlog2/COPYING": {
+            "bytes": 1303,
+            "kind": "notice",
+            "sha256": "d0a359f02d74adc85263c88a1f2e9911e96619fef67067e832ef7936b0606863"
+          }
+        }
+      }
+    },
+    "wget-1.25.0-7.src.tar.zst": {
+      "bytes": 2585320,
+      "sha256": "7ee5d9918e2c01963783a492245c91e84c941768818830e295378d308a2394da",
+      "signature": {
+        "bytes": 566,
+        "sha256": "bd009e64fbb77f3121edc6632388013ec7eb49499af90e81439b84312053c5f5"
+      },
+      "signer": "5F944B027F7FE2091985AA2EFA11531AA0AA7F57",
+      "supplement": {
+        "bytes": 35157,
+        "sha256": "f7dc7522e7e1be9227f3dc8de8b39a4d1d2471968c893af15f00c1a2076a0eec"
+      },
+      "texts": {}
+    },
+    "which-2.25-1.src.tar.zst": {
+      "bytes": 204710,
+      "sha256": "374eb8f909ee69c57bdf9b4f4baf696459eb6e47e96e3e7f396661614d8628b0",
+      "signature": {
+        "bytes": 566,
+        "sha256": "49598d8a399bb717b7e3bb18a02cb5f6796bb02e2b5272aca9c3bfd94508f43a"
+      },
+      "signer": "5F944B027F7FE2091985AA2EFA11531AA0AA7F57",
+      "texts": {
+        "which/which-2.25.tar.gz": {
+          "which-2.25/AUTHORS": {
+            "bytes": 241,
+            "kind": "attribution",
+            "sha256": "a97cd692ae5f31286bc897a42f68509ab89fa38bf65ca590f3a3d732b5e56d55"
+          },
+          "which-2.25/COPYING": {
+            "bytes": 35147,
+            "kind": "notice",
+            "sha256": "8ceb4b9ee5adedde47b31e975c1d90c73ad27b6b165a1dcd80c7c545eb65b903"
+          }
+        }
+      }
+    },
+    "xz-5.8.5-1.src.tar.zst": {
+      "bytes": 1857722,
+      "sha256": "3b1577d712b012874a0e424d58b5c36310b6d16eddedc50c1c92d47460496665",
+      "signature": {
+        "bytes": 566,
+        "sha256": "f6d7579711c603205cb0ac22205de9bcc016b282000b2406927e07cb96063da0"
+      },
+      "signer": "5F944B027F7FE2091985AA2EFA11531AA0AA7F57",
+      "texts": {
+        "xz/v5.8.5.tar.gz": {
+          "xz-5.8.5/AUTHORS": {
+            "bytes": 2146,
+            "kind": "attribution",
+            "sha256": "01e6df90d71d591f4307db3f397a5a4fac93b18533f5a3862156f1a0a7dc8610"
+          },
+          "xz-5.8.5/COPYING": {
+            "bytes": 3119,
+            "kind": "notice",
+            "sha256": "616a3ad264ce29b8f1cb97e53037b139d406899ca8d1f799651e17bfa09830b8"
+          },
+          "xz-5.8.5/COPYING.0BSD": {
+            "bytes": 607,
+            "kind": "notice",
+            "sha256": "0b01625d853911cd0e2e088dcfb743261034a091bb379246cb25a14cc4c74bf1"
+          },
+          "xz-5.8.5/COPYING.GPLv2": {
+            "bytes": 17984,
+            "kind": "notice",
+            "sha256": "edaef632cbb643e4e7a221717a6c441a4c1a7c918e6e4d56debc3d8739b233f6"
+          },
+          "xz-5.8.5/COPYING.GPLv3": {
+            "bytes": 35149,
+            "kind": "notice",
+            "sha256": "3972dc9744f6499f0f9b2dbf76696f2ae7ad8af9b23dde66d6af86c9dfb36986"
+          },
+          "xz-5.8.5/COPYING.LGPLv2.1": {
+            "bytes": 26419,
+            "kind": "notice",
+            "sha256": "20e50fe7aae3e56378ebf0417d9de904f55a0e61e4df315333e632a4d3555d95"
+          },
+          "xz-5.8.5/README": {
+            "bytes": 11393,
+            "kind": "embedded",
+            "sha256": "63835489293d61f417043b97bad206447c390e007605ddff97fc70a31e9d6d55"
+          },
+          "xz-5.8.5/build-aux/license-check.sh": {
+            "bytes": 5127,
+            "kind": "notice",
+            "sha256": "2b3fa1d23cb2ab084f3d919908159473cc0e1eed059d106e2a2857c0ec8af98a"
+          },
+          "xz-5.8.5/windows/README-Windows.txt": {
+            "bytes": 3856,
+            "kind": "embedded",
+            "sha256": "e2807e7c7704eca8e19e6406b5c4e0b258217bca7231c2f21a4323fa062204d9"
+          }
+        }
+      }
+    },
+    "zstd-1.6.0-1.src.tar.zst": {
+      "bytes": 2529960,
+      "sha256": "c6bda4507cefa11ddee73548abd8f3519edbf516969a39a6e790c2932a793f57",
+      "signature": {
+        "bytes": 566,
+        "sha256": "ad6271555c0228cd05f93fda812784b4bebdbe1202889f45c46bca6eda0f8758"
+      },
+      "signer": "5F944B027F7FE2091985AA2EFA11531AA0AA7F57",
+      "texts": {
+        "zstd/zstd-1.6.0.tar.gz": {
+          "zstd-1.6.0/COPYING": {
+            "bytes": 18091,
+            "kind": "notice",
+            "sha256": "f9c375a1be4a41f7b70301dd83c91cb89e41567478859b77eef375a52d782505"
+          },
+          "zstd-1.6.0/LICENSE": {
+            "bytes": 1549,
+            "kind": "notice",
+            "sha256": "7055266497633c9025b777c78eb7235af13922117480ed5c674677adc381c9d8"
+          },
+          "zstd-1.6.0/README.md": {
+            "bytes": 11836,
+            "kind": "embedded",
+            "sha256": "a93d4d36c00b44462639fdb9e38d7b1ae2a1f60bb0ba236123d93488e0ed4f76"
+          }
+        }
+      }
+    }
+  }
+}
