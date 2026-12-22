@@ -1,5 +1,9 @@
 # Estado e continuidade
 
+## F01.1 — Alternativas Pillow e RDKit
+
+A [#553](https://github.com/croquete1/BioLab-Workbench/pull/553) entrou em 086c72e com [aprovação do proprietário em regime F01 assistido](https://github.com/croquete1/BioLab-Workbench/pull/553#issuecomment-7963565816) e [CI pós-merge](https://github.com/croquete1/BioLab-Workbench/actions/runs/51142643137). A [comparação das alternativas](F01-DISTRIBUTIONS.md) identificou duas wheels Pillow de desenvolvimento posteriores à correção e duas RDKit ABI3 sem atestação recuperada. Roboto e Telex estão incorporados em MolDraw2D nos dois sistemas. O aviso Amadeus declara ausência de licença. Não redistribuir as wheels integrais. Faltam proveniência autenticada, direitos dos restantes componentes e ensaios isolados autorizados. ADR pendente de aceitação final. F01 aberta, 3/47 e 1/14.
+
 ## F01 — Composição de RDKit e Mol*
 
 Após a [#552](https://github.com/croquete1/BioLab-Workbench/pull/552) em c929f2d com [aprovação do proprietário em regime F01 assistido](https://github.com/croquete1/BioLab-Workbench/pull/552#issuecomment-7962723435) e [CI pós-merge](https://github.com/croquete1/BioLab-Workbench/actions/runs/51136081220), o [inventário](F01-DISTRIBUTIONS.md) cobre seis wheels, 380 objetos nativos e 120 avisos npm. O âmbito RDKit omite NumPy e Pillow. Falta uma versão corrigida de Pillow, proveniência admissível de RDKit, composição estática e revisão dos direitos. Manter os ensaios reais NOT_RUN até revisão do ambiente e autorização por SO. O [ADR-001](CORE.md) mantém a opção B e aguarda as provas de integração. F01 aberta, 3/47 e 1/14.
