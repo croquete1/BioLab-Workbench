@@ -18,6 +18,7 @@ from scripts.f01_pins import (
 )
 from scripts.cli_exit import exit_cli, report_error, write_inventory_json, write_output
 
+BOUNDARY_SHA256 = "2fdb62964b1c2081359b28befc63438e25e60d26c944c53978f9cbd3667ee3b1"
 EMBEDDED_SHA256 = "f234031fc93e7c2155646382882fbb1e21f20e7271f51e5f2021975317903a60"
 MAX_INPUT = 2 * 1024 * 1024
 MAX_ARTIFACT = 512 * 1024 * 1024
@@ -152,7 +153,8 @@ def inputs_for(candidate: str) -> dict[str, str]:
     native = {"f01-llvm.json": LLVM_SHA256, "f01-toolchain.json": TOOLCHAIN_SHA256}
     if candidate == "openmm":
         return {**native, "f01-openmm-exclusions.json": INDEX_SHA256,
-                "f01-embedded-rights.json": EMBEDDED_SHA256}
+                "f01-embedded-rights.json": EMBEDDED_SHA256,
+                "f01-openmm-boundary.json": BOUNDARY_SHA256}
     if candidate == "rdkit":
         return {**native, **RDKIT_ARCHIVES}
     raise ValueError
