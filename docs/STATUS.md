@@ -1,5 +1,9 @@
 # Estado e continuidade
 
+## F01 após a [#525](https://github.com/croquete1/BioLab-Workbench/pull/525)
+
+Integrada em 32cc501 com [aprovação do proprietário em regime F01 assistido](https://github.com/croquete1/BioLab-Workbench/pull/525#issuecomment-7945945437) da proveniência documental de Jama/TNT e da separação do PME. [CI pós-merge Windows/Linux 8/8](https://github.com/croquete1/BioLab-Workbench/actions/runs/51026108513), upstream-smoke dispensado. O [levantamento de direitos e composição](F01-BUILDS.md) identifica consumidores de Cholesky e Eigenvalue. Para SVD e CSR não há consumidores externos identificados entre os 747 ficheiros. Nenhuma distribuição aprovada. Falta comprovar a cobertura dos deltas usados e confrontar binários, dependências de compilação e mapas de ligação com os planos fixados. Não há produtos OpenMM no checkout. Sem execução de upstreams. F01 aberta, 3/47 e 1/14.
+
 ## F01 após a [#524](https://github.com/croquete1/BioLab-Workbench/pull/524)
 
 Integrada em 67f3237 com [autorização de merge](https://github.com/croquete1/BioLab-Workbench/pull/524#issuecomment-7945363514) e [CI pós-merge Windows/Linux 8/8](https://github.com/croquete1/BioLab-Workbench/actions/runs/51022282582), upstream-smoke dispensado. O [comparador documental](F01-BUILDS.md) rastreia os sete cabeçalhos Jama/TNT e os restantes 19 até à importação. Quatro dos 26 foram modificados. Os planos passam a 33 materiais. A proposta separa OpenMMPME dos outros dois binários por caminho e preserva os testes. Rever os direitos das quatro alterações e a composição efetiva antes de distribuir. Sem execução de upstreams ou autorização de redistribuição. F01 aberta, 3/47 e 1/14.
