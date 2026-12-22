@@ -1,5 +1,30 @@
 # F01.1 — Proveniência, composição e decisão sobre as distribuições prioritárias
 
+## RDKit e Mol* — correspondência dos arquivos publicados
+
+Revisão técnica por agente — não independente. [Reserva F01.1](https://github.com/croquete1/BioLab-Workbench/issues/7#issuecomment-7962198866). Análise em memória sem instalação nem extração para disco. O [verificador local](../scripts/f01_package_evidence.py) recusa arquivos com SHA-256 diferente antes de os interpretar.
+
+### RDKit 2026.9.3 cp315 x64
+
+No [run 45970542734](https://github.com/kuelumbus/rdkit-pypi/actions/runs/45970542734), tentativa 1, os dois logs registam a mudança para o [commit RDKit](https://github.com/rdkit/rdkit/commit/2b54009e0b381fa12447402412dd0701d16f8138) da tag Release_2026_09_3 e o ID do artefacto correspondente. O commit do empacotador e o merge de teste estão discriminados abaixo. Cada ZIP original contém uma única wheel. Comparação direta com os bytes do [PyPI](https://pypi.org/pypi/rdkit/2026.9.3/json) após verificar os SHA-256 internos da tabela cp315 e externos da API GitHub.
+
+| Sistema e job | ID e SHA-256 do ZIP | Bytes idênticos da wheel |
+|---|---|---:|
+| [Windows](https://github.com/kuelumbus/rdkit-pypi/actions/runs/45970542734/job/140409611473) | 15187735848 `43234286290b681449e075b068c6452afdf17913f4cceaa47e44aad6552f5c89` | 26 037 419 |
+| [Linux](https://github.com/kuelumbus/rdkit-pypi/actions/runs/45970542734/job/140409611486) | 15187410091 `095b9ef1b4d8ed3d1adbc21eab8022023a757bd55c1e10bcda278a77cdef87e6` | 29 677 225 |
+
+Enquanto disponíveis, obter os ZIP pela API de artefactos de kuelumbus/rdkit-pypi e passar os bytes a `verify_rdkit(zip_ci, wheel_pypi, windows=True)` ou `windows=False` para Linux. Um ZIP refeito perde a identidade original. **Aceitar** a correspondência CI–PyPI destas duas wheels. Manter as reservas de [composição nativa](F01-NATIVE.md), avisos BSD e de terceiros, dependências e ausência de atestação assinada. Não extrapolar para conda-forge.
+
+### Mol* 5.14.0
+
+**Aceitar** a correspondência das fontes próprias dos mapas principais do viewer com a [árvore Git](https://github.com/molstar/molstar/tree/1c8f9006168ce7a4d0e4fa590a4d413ec13eead7). A árvore recursiva consultada estava completa. Das 1 552 entradas JS, 1 237 correspondem a texto UTF-8 em src e sete referem imagens JPEG verificadas pelos bytes em build/viewer/images. As outras 308 são as [302 entradas de terceiros](F01-MOLSTAR.md) e as [seis do codificador](F01-VIEWER.md). As 25 fontes SCSS do mapa CSS coincidem também.
+
+Para reproduzir, passar os bytes do [tarball](https://registry.npmjs.org/molstar/-/molstar-5.14.0.tgz) a `verify_molstar(archive)`. Para reconstruir cada índice de referência, selecionar os caminhos ../../src/ do mapa, retirar ../../ e procurar cada caminho na árvore do gitHead. Ordenar por caminho e concatenar em UTF-8 o identificador do blob, dois espaços, caminho e LF. Os dois SHA-256 em INDEXES foram conferidos contra a árvore. O verificador recalcula os identificadores a partir dos conteúdos publicados.
+
+Os mapas podem ser produzidos separadamente do código executável. Fica **adiada** a aceitação do build pré-compilado até prova do produtor e dos inputs, resolução dos avisos de terceiros e avaliação dos findings da cadeia de build. A licença MIT de raiz não resolve a situação de todos os recursos. Nenhuma seleção de dados, pesos, instalação, execução ou redistribuição decorre destas comparações.
+
+## Histórico da revisão
+
 **Revisão técnica por agente — não independente.** Atualização documental RDKit, Mol* e OpenMM em 2026-12-19; base BioLab `d55a5177e1dc614535e9bce6ff1efd18cfbe661f`, sobre a base de integração `cc6abc0e11f8d80cd6ec78fe359d5b10a47b3ff0`. Dossier central [#7](https://github.com/croquete1/BioLab-Workbench/issues/7), decisão documental anterior [#111](https://github.com/croquete1/BioLab-Workbench/pull/111). Esta análise complementa [UPSTREAMS.md](UPSTREAMS.md) sem substituir [F01-REVIEW.md](F01-REVIEW.md). As wheels PyPI cp314 e os ficheiros-fonte `openmm/app/data/` da auditoria anterior foram mantidos apenas em memória. Nesta atualização, quatro arquivos `.conda` RDKit cp315, quatro OpenMM cp315 e o tarball oficial Mol* 5.14.0 foram obtidos e analisados exclusivamente em memória; não foram gravados em ficheiro, extraídos para disco, instalados, importados ou executados. Foram consultados os logs públicos dos builds conda-forge, metadados NPM/Anaconda, os locks Mol* fixados e a API OSV; não foi executado solver, build ou código de upstream. As constatações distinguem declarações, hashes recalculados, inspeção estática e logs upstream. Esta recolha documental não autoriza instalações, importações ou execuções futuras.
 
 ## Resultado de engenharia
