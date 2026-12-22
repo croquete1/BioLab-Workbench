@@ -193,6 +193,48 @@ class ProducerTests(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     check()
 
+    def test_joint_registry_response(self):
+        for system in producer.build.SYSTEMS:
+            config = producer.profile(system, REF.revision)
+            self.assertFalse(config["producer_qualified"])
+            self.assertIn("--deny-self-hosted-runners", config["verify_args"])
+            raw = b"".join(map(frame, sample(system)))
+            measured = producer.build.measure(io.BytesIO(raw), config["plan_sha256"])
+            records, metadata = [], []
+            for n, statement in enumerate(statements_for(system, raw), 1):
+                run, jobs = attempt(n, system)
+                run["path"] = ".github/workflows/" + config["workflow"]
+                jobs["jobs"][1]["labels"] = [config["jobs"]["sign"]]
+                metadata.extend((run, jobs, artifact_record(n, raw)))
+                item = producer.receipt(measured, n, 1, n*10, n*10+1, n, "2026-01-01T10:02:30Z")
+                statement["predicate"]["runDetails"]["byproducts"] = [item]
+                record = export(statement)
+                cert = record["verificationResult"]["signature"]["certificate"]
+                for key in ("subjectAlternativeName", "buildSignerURI", "buildConfigURI"):
+                    cert[key] = cert[key].replace(REF.workflow, config["workflow"])
+                records.append(record)
+
+            def check(rows):
+                info = b"".join(frame(json.dumps(row).encode()) for row in [rows, *metadata])
+                return producer.compare(io.BytesIO(info + frame(raw)*2), system, config["workflow"],
+                                        REF.revision, ("build", "sign"), transfers=True, receipts=True,
+                                        joint=True)
+
+            result = check(records[::-1])
+            self.assertEqual(result["artifact_ids"], [1, 2])
+            self.assertTrue(result["receipt_fields_match"])
+            self.assertFalse(result["attestation_verified"])
+            for bad in (records[:1], records * 2, records[:1] * 2):
+                with self.assertRaises(ValueError):
+                    check(bad)
+            metadata[0]["run_attempt"] = 2
+            with self.assertRaises(ValueError):
+                check(records)
+            metadata[0]["run_attempt"] = 1
+            jobs["jobs"][1]["labels"] = ["other"]
+            with self.assertRaises(ValueError):
+                check(records)
+
     def test_measurement_is_over_the_raw_subject(self):
         system = "linux-x64"
         data = b"".join(map(frame, sample(system)))

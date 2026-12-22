@@ -337,3 +337,21 @@ O job isolado teria de obter os IDs por canal autenticado, descarregar por ID, c
 O segundo comando usa os dez blocos de --transfers. Reconstrói cada recibo e exige quatro IDs de jobs distintos e receção entre o início do respetivo job de assinatura e o primeiro carimbo verificado declarado. receipt_fields_match indica coerência. Os IDs fornecidos, relógio local e exportações podem ser falsos. Exigir verificação externa das assinaturas e identidades, revisão independente das permissões, isolamento e registos autenticados da transferência e duas entregas reais por sistema com mapas de ligação. Nenhum comando qualifica o produtor ou autoriza execução ou distribuição.
 
 No controlo externo acima, a medição com IDs sintéticos coincidiu com o digest publicado. O truncamento para 1 358 bytes e a alteração de um bit deram digests divergentes. A medição isolada não rejeita esses fluxos. Os testes sintéticos exercitam a comparação completa, incluindo recibos trocados entre produtos idênticos.
+
+### Perfis de produtor
+
+A #539 exigia duas exportações individuais. Como os produtos reproduzíveis partilham o digest, o [gh attestation verify](https://cli.github.com/manual/gh_attestation_verify) pode devolver várias atestações numa consulta. Preservar a resposta integral. O perfil é uma proposta inativa para revisão, sem workflow instalado.
+
+```text
+python -m scripts.f01_producer --profile linux-x64 SHA
+python -m scripts.f01_producer --profile windows-x64 SHA
+python -m scripts.f01_producer --joint-receipts SISTEMA SHA
+```
+
+Usar o SHA completo da main revisto separadamente. Gerar um perfil por SO. Cada perfil prevê duas execuções distintas de workflow_dispatch do mesmo workflow, com apenas build e sign. Construção em ubuntu-24.04 ou windows-2025 conforme o plano. Assinatura separada em ubuntu-24.04 nos dois casos. O perfil declara os limites do plano. A aplicação dos limites requer prova própria.
+
+Para cada cópia de artifact num diretório protegido, o responsável pela verificação deve aplicar os argumentos verify_args ao gh oficial em contexto de confiança e exigir sucesso. Conservar ambos os resultados originais, confirmar que identificam o mesmo par de declarações e guardar a evidência da consulta REST por ID. Usar uma resposta completa como primeiro bloco, seguida dos dois trios tentativa, jobs e artefacto REST e dos dois produtos na ordem dos trios. Mesma codificação de comprimentos de --transfers, nove blocos. O leitor associa por URI de execução e tentativa do certificado, rejeita duplicados, respostas ambíguas e jobs adicionais. Se houver mais de duas atestações, interromper e rever a seleção. A ordem do registo não determina a associação.
+
+Em Windows, gh 2.105.0, verifiquei o ZIP oficial já identificado acima, guardado como artifact, com os argumentos do perfil adaptados à identidade, branch e revisão de cli/cli. A [tentativa 1](https://github.com/cli/cli/actions/runs/44202191449/attempts/1) passou. Substituir apenas o SHA do assinante por quarenta algarismos 4 falhou com BuildSignerDigest divergente. Sem extração ou execução do ZIP. Este controlo exercita a assinatura de um sujeito externo. As duas declarações com recibos são sintéticas.
+
+Na consulta do projeto em 4426495, Actions permitia todas as ações sem exigir pins por SHA e as permissões por defeito eram de leitura. Só existia Document validation e havia zero artefactos. Antes de qualificar, rever independentemente os pins de todas as ações, permissões efetivas por job, isolamento e origem dos IDs. Exigir registos autenticados da leitura por ID e da medição que alimentou a assinatura, além dos mapas e entregas reais. A análise de JSON não prova essas condições. Nenhuma opção inicia processos externos ou altera permissões.

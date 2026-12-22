@@ -1,5 +1,9 @@
 # Estado e continuidade
 
+## F01 — Configuração proposta do produtor e respostas conjuntas
+
+A [#539](https://github.com/croquete1/BioLab-Workbench/pull/539) entrou em 4426495 com [aprovação do proprietário em regime F01 assistido](https://github.com/croquete1/BioLab-Workbench/pull/539#issuecomment-7953083965) e [CI pós-merge](https://github.com/croquete1/BioLab-Workbench/actions/runs/51071963581). Os [perfis de produtor](F01-BUILDS.md#perfis-de-produtor) fixam jobs, runners e identidade proposta por sistema. O leitor aceita a resposta conjunta para duas entregas idênticas e associa cada declaração à tentativa correta. Controlo externo positivo e negativo com gh, recibos sintéticos. Sem workflow de produção ou artefactos do projeto. Pendente revisão independente do produtor, execução autorizada e receção autenticada das duas entregas por SO. OpenMM continua pendente. 3/47 e 1/14.
+
 ## F01 — Recibo de receção do assinante
 
 A [#538](https://github.com/croquete1/BioLab-Workbench/pull/538) entrou em b4cee4f com [aprovação do proprietário em regime F01 assistido](https://github.com/croquete1/BioLab-Workbench/pull/538#issuecomment-7951082350) e [CI pós-merge](https://github.com/croquete1/BioLab-Workbench/actions/runs/51058955338). O [comparador de recibos](F01-BUILDS.md#recibo-do-assinante) cruza a medição do fluxo com os IDs de cada entrega. Prova sintética nos dois perfis e controlo de medição com ficheiro público. Contagens mantidas em 3/47 e 1/14.
