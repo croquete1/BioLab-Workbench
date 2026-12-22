@@ -1,5 +1,9 @@
 # Estado e continuidade
 
+## F01 — Composição de RDKit e Mol*
+
+Após a [#552](https://github.com/croquete1/BioLab-Workbench/pull/552) em c929f2d com [aprovação do proprietário em regime F01 assistido](https://github.com/croquete1/BioLab-Workbench/pull/552#issuecomment-7962723435) e [CI pós-merge](https://github.com/croquete1/BioLab-Workbench/actions/runs/51136081220), o [inventário](F01-DISTRIBUTIONS.md) cobre seis wheels, 380 objetos nativos e 120 avisos npm. O âmbito RDKit omite NumPy e Pillow. Falta uma versão corrigida de Pillow, proveniência admissível de RDKit, composição estática e revisão dos direitos. Manter os ensaios reais NOT_RUN até revisão do ambiente e autorização por SO. O [ADR-001](CORE.md) mantém a opção B e aguarda as provas de integração. F01 aberta, 3/47 e 1/14.
+
 ## F01.1 — Proveniência de RDKit e Mol*
 
 A [#551](https://github.com/croquete1/BioLab-Workbench/pull/551) integrou os créditos em 3480a82 com [aprovação do proprietário em regime F01 assistido](https://github.com/croquete1/BioLab-Workbench/pull/551#issuecomment-7962067815). A [comparação dos arquivos](F01-DISTRIBUTIONS.md) confirmou igualdade direta entre CI e PyPI para as duas wheels RDKit cp315 x64 e identificou 1 244 entradas próprias do mapa JS e 25 do CSS de Mol* na árvore fixada. Permanecem por provar os inputs completos e a produção dos binários. Próximo passo documental para RDKit e Mol* é resolver os avisos de terceiros e a composição das dependências incorporadas. Sem execução de upstreams. F01 aberta, 3/47 e 1/14.

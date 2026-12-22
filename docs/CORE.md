@@ -385,6 +385,8 @@ O proprietário aprovou a opção B e rejeitou o fork integral A no regime F01 a
 | Revisão do ADR | Aprovação explícita do proprietário em regime F01 assistido (#111) | A escolha arquitetural está registada com justificação, riscos e condições de reabertura; não é revisão independente nem aprovação de execução |
 | Fecho do critério/publicação | Pendente | A matriz de aceitação F01 mantém F01.1 e F01.2 abertas; satisfazer os seus gates antes de declarar a fase concluída e atualizar o ROADMAP.md na main |
 
+O [inventário dos perfis x64](F01-DISTRIBUTIONS.md) confirma que o âmbito do ensaio RDKit não fixa NumPy e Pillow. Manter a opção B da #111. As dependências específicas do adaptador ficam fora do núcleo Rust. O contrato sintético não resolve dependências nem concede autorização. Para aceitar a integração, associar a cada sistema o âmbito revisto, o resultado real do ensaio e as medições exigidas na F01.2.
+
 Enquanto F01.1/F01.2 ou os gates de integração aplicáveis estiverem abertos, manter o núcleo no âmbito de metadados e não integrar adaptadores científicos. O replaneamento (#40, ROADMAP.md) permite preparar software próprio autónomo e testes sintéticos sem função de execução. A decisão B é final para a arquitetura-base, mas não representa integração, autorização de adaptadores, equivalência funcional ou fecho da F01.3/F02.1.
 
 ## Codec de streams de adaptador (F02.1/F01.3)
