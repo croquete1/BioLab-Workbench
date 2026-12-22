@@ -1,5 +1,52 @@
 # F01.1 — alternativas de distribuição e prova de origem
 
+## RDKit 2026.9.3 — prova conjunta e composição de MinimalLib
+
+Revisão técnica por agente — não independente. [Reserva](https://github.com/croquete1/BioLab-Workbench/issues/7#issuecomment-7965055309), base 7aef1afc9771a6fcef5d67cd57c0345c3b0dc3c4. Análise em Windows, sem instalação, importação ou execução de candidatos. As observações seguintes atualizam a verificação parcial dos envelopes descrita no histórico.
+
+### Duas assinaturas sobre o mesmo arquivo
+
+O [tarball npm](https://registry.npmjs.org/@rdkit/rdkit/-/rdkit-2026.9.3.tgz) tem SHA-256 9ab999d80d39a0087a76cea0c4db2685a2eda47ba39333369d309a9f699e1ac6. Nos dois [bundles](https://registry.npmjs.org/-/npm/v1/attestations/@rdkit%2frdkit@2026.9.3), conferi o predicado interno e o sujeito único pkg:npm/%40rdkit/rdkit@2026.9.3 com SHA-512 recalculado. Node 24.22.3 e sigstore 4.1.1 validaram ambos os envelopes DSSE com createVerifier e verify. Substituir o payload pela codificação base64 de um objeto JSON vazio invalidou ambos.
+
+| Declaração | Identidade exigida | Índice de transparência |
+|---|---|---:|
+| Publicação npm v0.1 | keySelector limitado à [chave npm](https://registry.npmjs.org/-/npm/v1/keys) SHA256:DhQ8wR5APBvFHLF/+Tc+AYvPOdTpcIDqOhxsBHRwC7U, SPKI convertido para PEM | 4133360981 |
+| SLSA v1 | Issuer https://token.actions.githubusercontent.com e URI https://github.com/rdkit/rdkit/.github/workflows/minimallib-publish.yml@refs/tags/Release_2026_09_3 | 4133319762 |
+
+**Aceitar** a proveniência autenticada do arquivo npm como alternativa documental para o mesmo release. As duas declarações referem-se à mesma publicação. Não constituem builds independentes, não autenticam as wheels Python e não resolvem os inputs transitivos da receita descrita abaixo.
+
+### Composição estática e avisos
+
+Executar `python -m scripts.f01_wasm_rights npm rdkit-2026.9.3.tgz` com o arquivo original. O [verificador](../scripts/f01_wasm_rights.py) exige o hash do arquivo e do módulo antes de ler a secção final de dados. Reconstrói 1 403 segmentos ativos nas posições declaradas, com zeros nas lacunas. O prefixo resultante tem 1 282 261 bytes. Não carrega o JavaScript nem instancia o módulo. A verificação de assinaturas é separada.
+
+| Fonte | Posição desde zero | Bytes | Evidência |
+|---|---:|---:|---|
+| Telex | 850 288 | 38 940 | SHA-256 igual ao [TTF](https://github.com/rdkit/rdkit/blob/2b54009e0b381fa12447402412dd0701d16f8138/Data/Fonts/Telex-Regular.ttf), [OFL 1.1](https://github.com/rdkit/rdkit/blob/2b54009e0b381fa12447402412dd0701d16f8138/Data/Fonts/telex_font_license.txt) |
+| Roboto | 889 232 | 168 260 | SHA-256 igual aos bytes do [cabeçalho](https://github.com/rdkit/rdkit/blob/2b54009e0b381fa12447402412dd0701d16f8138/Code/GraphMol/MolDraw2D/Fonts/roboto_regular.h), [aviso Apache-2.0](https://github.com/rdkit/rdkit/blob/2b54009e0b381fa12447402412dd0701d16f8138/Data/Fonts/roboto_regular_license.txt) |
+
+Uma pesquisa literal no .wasm falhou para ambas. No prefixo reconstruído também procurei os bytes completos de Amadeus e FreeSans da [revisão RDKit](F01-DISTRIBUTIONS.md), sem correspondência. Não exclui transformações ou outros recursos. **Preservar** as duas atribuições incorporadas além do BSD-3-Clause da raiz. A distribuição permanece adiada até rever avisos completos, componentes estáticos restantes e recursos do carregador.
+
+### FreeSans das wheels Python
+
+O [arquivo Ubuntu](https://old-releases.ubuntu.com/ubuntu/pool/main/t/ttf-freefont/) contém uma correspondência exata para os 459 764 bytes de rdkit/Chem/Draw/FreeSans.ttf. O pacote Debian de igual versão, SHA-256 0e0da19a88a4beb4c5d3ed6cc91f81214abd23435562f16694ae01c2ca403e49, difere em 25 bytes. Para repetir a comparação por digest com o TTF fixado na #554, usar `python -m scripts.f01_wasm_rights ubuntu ttf-freefont_20060501cvs-12_all.deb`. O verificador confere também o aviso usr/share/doc/ttf-freefont/copyright, que declara GPL versão 2 ou posterior para o pacote.
+
+| Ficheiro no arquivo Ubuntu | SHA-256 |
+|---|---|
+| ttf-freefont_20060501cvs-12_all.deb | 3a789a314e81aa132314b9c04271146ce5de6040ff44962713024ac09aae8ee2 |
+| ttf-freefont_20060501cvs-12.dsc | 081b904628d6f14c113e0b95880a1c51f19a9d447b70251046ef17fc5d46377c |
+| ttf-freefont_20060501cvs.orig.tar.gz | bc842c3041aacabdec7a4a62348d1a9c17bae68d2e0b25ae6c7be72b836be73f |
+| ttf-freefont_20060501cvs-12.diff.gz | c254c44e75e810e4ebe36b20fa44c06fd3cceec1eb2d2daafd2aef3774f2b617 |
+
+Os três materiais de origem coincidem com o [snapshot Debian](https://snapshot.debian.org/package/ttf-freefont/20060501cvs-12/). O original inclui sfd/FreeSans.sfd e o diff contém alterações a esse ficheiro. **Aceitar** a correspondência binária e os materiais como evidência documental. Não foi verificada a assinatura histórica do arquivo nem reproduzida a geração do TTF. Manter a redistribuição adiada, sem presumir exceção ou direitos sobre Amadeus.
+
+### Limites da prova de isolamento
+
+O módulo importa 49 funções e declara uma memória linear de 256 a 65 536 páginas de 64 KiB (16 MiB a 4 GiB). O máximo excede o limite da sonda e não representa consumo medido. O carregador JS fixado abaixo contém referências a node:fs, node:crypto, readFileSync, fetch e XMLHttpRequest. A presença de caminhos para ambientes diferentes não demonstra acesso efetivo. Rever as funções expostas pelo anfitrião, restringir a leitura aos bytes aprovados e verificar a negação de rede e o comportamento sob o limite existente antes de qualquer promoção. Não ampliar a quota com base no máximo declarado.
+
+Na [main de base](https://github.com/croquete1/BioLab-Workbench/actions/runs/51148723971), o [ensaio Linux](https://github.com/croquete1/BioLab-Workbench/actions/runs/51148723971/job/157963224841) registou zero rotas de rede, 32 processos como limite e remoção do contentor. O [ensaio Windows](https://github.com/croquete1/BioLab-Workbench/actions/runs/51148723971/job/157963224659) confirmou AppContainer, bloqueio de leitura e escrita fora da área permitida e zero processos ativos após a sonda. Ambos aplicaram limite de memória de 512 MiB. Os números pertencem à sonda sintética. O âmbito de RDKit Python não inclui WebAssembly. Antes de qualquer ensaio real é preciso rever o runtime e carregador concretos, os recursos, o isolamento e a autorização por sistema. F01.2 permanece NOT_RUN.
+
+## Histórico da revisão
+
 Revisão técnica por agente, não independente, 2026-12-21. [Reserva #7](https://github.com/croquete1/BioLab-Workbench/issues/7#issuecomment-7912181020), base `d96863a7c2b5ecb51389dd6d5b0e9e39b1f164ef`. Apenas análise documental e verificação de assinaturas sobre bytes em memória. Sem instalação, importação, compilação ou execução de candidatos.
 
 ## Decisões propostas ao proprietário
