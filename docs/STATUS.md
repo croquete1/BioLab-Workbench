@@ -1,5 +1,9 @@
 # Estado e continuidade
 
+## F01 após a [#528](https://github.com/croquete1/BioLab-Workbench/pull/528)
+
+Integrada em 65023d4 com [aprovação do proprietário em regime F01 assistido](https://github.com/croquete1/BioLab-Workbench/pull/528#issuecomment-7947690199) dos termos históricos e da avaliação de um job de assinatura separado. [CI pós-merge Windows/Linux 8/8](https://github.com/croquete1/BioLab-Workbench/actions/runs/51037466538), upstream-smoke dispensado. [Pergunta publicada no OpenMM](https://github.com/openmm/openmm/discussions/5685) sobre os deltas C++. O [comparador de registos](F01-BUILDS.md) confronta a tentativa, os jobs e os tempos com os dados exportados. Falta esclarecer a licença, rever independentemente o produtor e provar a transferência imutável entre jobs com entregas reais. Sem execução upstream ou distribuição. F01 aberta, 3/47 e 1/14.
+
 ## F01 após a [#527](https://github.com/croquete1/BioLab-Workbench/pull/527)
 
 Integrada em fe8d380 com [aprovação do proprietário em regime F01 assistido](https://github.com/croquete1/BioLab-Workbench/pull/527#issuecomment-7946979771) da evidência Debian e do contrato de duas entregas com mapas. [CI pós-merge Windows/Linux 8/8](https://github.com/croquete1/BioLab-Workbench/actions/runs/51032810243), upstream-smoke dispensado. A [revisão dos termos históricos e do produtor](F01-BUILDS.md) identifica a ambiguidade dos avisos C++ e confirma a verificação de uma publicação externa do CLI com rejeição do SHA incorreto. Falta esclarecer a licença dos deltas, rever a fronteira de assinatura e obter provas de duas entregas reais por SO. Sem produtor qualificado, execução upstream ou distribuição. F01 aberta, 3/47 e 1/14.

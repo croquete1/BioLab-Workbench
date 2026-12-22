@@ -15,16 +15,34 @@ REF = producer.Reference(producer.PROJECT, "1487464566", "16768315", "refs/heads
 def export(statement):
     cert = REF.fields()
     cert["runInvocationURI"] = statement["predicate"]["runDetails"]["metadata"]["invocationId"]
-    envelope = {"payloadType": "application/vnd.in-toto+json", "signatures": ["fixture"],
+    cert["buildTrigger"] = "workflow_dispatch"
+    envelope = {"payloadType": "application/vnd.in-toto+json", "signatures": [{"sig": "dGVzdA=="}],
                 "payload": base64.b64encode(json.dumps(statement).encode()).decode()}
     return {"attestation": {"bundle": {"dsseEnvelope": envelope}},
-            "verificationResult": {"verifiedTimestamps": ["fixture"],
+            "verificationResult": {"verifiedTimestamps": [{"timestamp": "2026-01-01T10:03:00Z"}],
                                    "verifiedIdentity": {"runnerEnvironment": "github-hosted"},
                                    "signature": {"certificate": cert}, "statement": statement}}
 
 
 def encoded(record):
     return json.dumps([record]).encode()
+
+
+def attempt(number, system):
+    repo = {"id": int(REF.repository_id), "full_name": REF.repository, "owner": {"id": int(REF.owner_id)}}
+    shared = {"head_sha": REF.revision, "status": "completed", "conclusion": "success", "run_attempt": 1}
+    run = {**shared, "id": number, "repository": repo, "head_repository": repo,
+           "path": ".github/workflows/" + REF.workflow, "head_branch": "main",
+           "event": "workflow_dispatch", "run_started_at": "2026-01-01T10:00:00Z",
+           "updated_at": "2026-01-01T10:05:00Z"}
+    jobs = []
+    for index, name in enumerate(("build", "sign")):
+        jobs.append({**shared, "id": number * 10 + index, "name": name, "run_id": number,
+                     "runner_id": number * 100 + index, "runner_group_name": "GitHub Actions",
+                     "labels": ["ubuntu-24.04" if system == "linux-x64" else "windows-2025"],
+                     "started_at": f"2026-01-01T10:0{index*2}:00Z",
+                     "completed_at": f"2026-01-01T10:0{index*2+2}:00Z"})
+    return run, {"total_count": 2, "jobs": jobs}
 
 
 class ProducerTests(unittest.TestCase):
@@ -47,6 +65,43 @@ class ProducerTests(unittest.TestCase):
                           a + b + frame(artifact.replace(b"out/", b"alt/")) * 2):
                 with self.assertRaises(ValueError):
                     check(wrong)
+
+    def test_attempt_binding(self):
+        for system in producer.build.SYSTEMS:
+            artifact = b"".join(map(frame, sample(system)))
+            prefix = b"".join(frame(encoded(export(s))) for s in statements_for(system, artifact))
+
+            def check(records):
+                metadata = b"".join(frame(json.dumps(row).encode()) for row in records)
+                stream = io.BytesIO(prefix + metadata + frame(artifact) * 2)
+                return producer.compare(stream, system, REF.workflow, REF.revision, ("build", "sign"))
+
+            records = [*attempt(1, system), *attempt(2, system)]
+            self.assertTrue(check(records)["run_records_match"])
+            for index, key, value in (
+                (0, "run_attempt", 2), (0, "head_sha", "b" * 40), (0, "event", "pull_request"),
+                (1, "total_count", 3), (2, "head_branch", "other"), (2, "id", True),
+                (4, "labels", ["self-hosted"]), (4, "completed_at", "2026-01-01T10:04:00Z"),
+                (5, "runner_id", 100), (5, "runner_id", 201), (5, "conclusion", "failure"),
+                (5, "started_at", "2026-01-01T10:03:01Z"), (5, "name", "build"),
+            ):
+                rows = [*attempt(1, system), *attempt(2, system)]
+                [*rows, *rows[1]["jobs"]][index][key] = value
+                with self.subTest(key=key, value=value), self.assertRaises(ValueError):
+                    check(rows)
+
+    def test_malformed_evidence(self):
+        record = export(statements_for("linux-x64", b"fixture")[0])
+        envelope = record["attestation"]["bundle"]["dsseEnvelope"]
+        for bad in (["fixture"], [{"sig": "!"}], [{"sig": ""}], {}):
+            envelope["signatures"] = bad
+            with self.assertRaises(ValueError):
+                producer.extract(encoded(record), REF)
+        envelope["signatures"] = [{"sig": "dGVzdA=="}]
+        for bad in (["fixture"], [{}], [{"timestamp": "2026-02-31T10:00:00Z"}]):
+            record["verificationResult"]["verifiedTimestamps"] = bad
+            with self.assertRaises(ValueError):
+                producer.extract(encoded(record), REF)
 
     def test_identity_and_payload(self):
         statement = statements_for("linux-x64", b"fixture")[0]
