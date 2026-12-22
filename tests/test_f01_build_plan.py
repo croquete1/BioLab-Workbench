@@ -53,7 +53,7 @@ class BuildPlanTests(unittest.TestCase):
                 self.assertEqual([arg for arg in args if arg.startswith("-D" + key + "=")],
                                  ["-D" + key + "=ON"])
             materials = build.required_materials("openmm", system)
-            self.assertEqual(len(materials), 22)
+            self.assertEqual(len(materials), 32)
             for path in ("plugins/cpupme/CMakeLists.txt", "plugins/cpupme/tests/CMakeLists.txt",
                          "libraries/pocketfft/include/pocketfft_hdronly.h"):
                 self.assertIn("file:src/" + path, {row["uri"] for row in materials})
@@ -255,7 +255,7 @@ class BuildPlanTests(unittest.TestCase):
             build.check_statements(json.dumps(record).encode(), "rdkit", "linux-x64")
 
     def test_each_scope_binds_the_candidate_inputs(self):
-        for name, count in (("openmm", 3), ("rdkit", 6), ("molstar", 7)):
+        for name, count in (("openmm", 4), ("rdkit", 6), ("molstar", 7)):
             for system in build.SYSTEMS:
                 scope = build.plan(name, system)
                 self.assertEqual(scope["schema"], "f01-build-plan-v2")
@@ -267,6 +267,7 @@ class BuildPlanTests(unittest.TestCase):
         self.assertIn("RingDecomposerLib.tar.gz", build.inputs_for("rdkit"))
         self.assertIn("viewer-inputs/package-lock.json", build.inputs_for("molstar"))
         self.assertIn("f01-openmm-exclusions.json", build.inputs_for("openmm"))
+        self.assertIn("f01-embedded-rights.json", build.inputs_for("openmm"))
 
     def test_offline_profile_excludes_optional_downloads(self):
         options = build.recipe("rdkit", "windows-x64")["configure"]

@@ -18,6 +18,7 @@ from scripts.f01_pins import (
 )
 from scripts.cli_exit import exit_cli, report_error, write_inventory_json, write_output
 
+EMBEDDED_SHA256 = "f234031fc93e7c2155646382882fbb1e21f20e7271f51e5f2021975317903a60"
 MAX_INPUT = 2 * 1024 * 1024
 MAX_ARTIFACT = 512 * 1024 * 1024
 MAX_TOOL = 1_201_033_408  # Largest pinned tool is the Linux LLVM archive.
@@ -81,6 +82,15 @@ SOURCES = {
             "plugins/cpupme/tests/CMakeLists.txt": "f3a10da15a078a29ff6360c609fe49f02b37690ca25736892f8787e76fa745e1",
             "serialization/CMakeLists.txt": "48f2e727dbcc2954a3e26779d02486f90d0677de5e1b7e8a18fdbb157f8e99aa",
             "tests/CMakeLists.txt": "5e7260cf79f74db61d9b0852b8ef2d16b7dd3fc1bb5f32bfead302f9d30cfa85",
+            "plugins/cpupme/src/CpuPmeKernelFactory.cpp": "0972800cea5b0258b817c3ff086b0a91563e3866de309b040c2cc7330ebf98e4",
+            "docs-source/licenses/LGPL.txt": "9ccf26cfe845e0eb8bb58053e47366e7ab6b697ae010f7650978d4b71b7d1fc1",
+            "docs-source/licenses/GPL.txt": "8ceb4b9ee5adedde47b31e975c1d90c73ad27b6b165a1dcd80c7c545eb65b903",
+            "platforms/reference/include/ReferencePME.h": "a1f4ca638b93a2eba9eefce1e0ce4bdccad01657444e391eb50170d6af726ef5",
+            "platforms/reference/src/SimTKReference/ReferencePME.cpp": "864d25f8b1d3f22fbb8ddae80d4f876797583e40dade6b09dea87c670e7d7b04",
+            "serialization/src/dtoa.cpp": "41485b3b9c78cec1c01d307919367338c35c40884f6011e7360e5210c2a8acf3",
+            "serialization/src/g_fmt.cpp": "fc4006dcebf37a6754c9f6ebec08e3938b4fca415f899d253edd0c351b7d2416",
+            "libraries/asmjit/asmjit/LICENSE.md": "a80880a56c0f7f1e8cf838544ff193d30e66dd562c117e07acba58c9063c62f9",
+            "libraries/sfmt/LICENSE.txt": "34a32f97ac258a2d8f9f7c9155504c2e3fb97f1ae4b577e18e08ea07eee1f4ed",
             "docs-source/licenses/Licenses.txt": "437b7168cc997abea3b5f2a9e0fb6894f96de77b9c69be428ccfcfe9bed58293",
             "wrappers/python/CMakeLists.txt": "80eb1332810201879f2bac88ac1a36f9c0e12ea2ea0d0a67732e80f477bad0cc",
         },
@@ -141,7 +151,8 @@ def inputs_for(candidate: str) -> dict[str, str]:
         }
     native = {"f01-llvm.json": LLVM_SHA256, "f01-toolchain.json": TOOLCHAIN_SHA256}
     if candidate == "openmm":
-        return {**native, "f01-openmm-exclusions.json": INDEX_SHA256}
+        return {**native, "f01-openmm-exclusions.json": INDEX_SHA256,
+                "f01-embedded-rights.json": EMBEDDED_SHA256}
     if candidate == "rdkit":
         return {**native, **RDKIT_ARCHIVES}
     raise ValueError
