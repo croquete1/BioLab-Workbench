@@ -1,5 +1,9 @@
 # Estado e continuidade
 
+## F01 — Fontes por alvo e cobertura dos mapas
+
+A [#548](https://github.com/croquete1/BioLab-Workbench/pull/548) entrou em 9323ee4 com [aprovação do proprietário em regime F01 assistido](https://github.com/croquete1/BioLab-Workbench/pull/548#issuecomment-7960195369) e [CI pós-merge](https://github.com/croquete1/BioLab-Workbench/actions/runs/51119189547). A [revisão dos grupos de fontes](F01-BUILDS.md#fontes-por-alvo) separa 316 candidatas, mostra fontes sem registo e cabeçalhos externos, e rejeita atribuições entre alvos. Sem entregas compatíveis nos 13 forks adicionais. A [issue OpenMM](https://github.com/openmm/openmm/issues/5687) aguarda resposta sobre JAMA. Faltam quatro compilações atestadas, prova de composição integral e revisão independente. 3/47 e 1/14.
+
 ## F01 — Fornecedores por sistema
 
 A [#547](https://github.com/croquete1/BioLab-Workbench/pull/547) entrou em be81869 com [aprovação do proprietário em regime F01 assistido](https://github.com/croquete1/BioLab-Workbench/pull/547#issuecomment-7959736084) e [CI pós-merge](https://github.com/croquete1/BioLab-Workbench/actions/runs/51116111103). A [alternativa de dois fornecedores](F01-BUILDS.md#dois-fornecedores-externos-por-lote) admite uma origem externa por sistema, mantendo duas execuções por revisão. A pesquisa de 72 forks e a análise da receita Rise não identificaram entregas compatíveis. Só foram comparados lotes sintéticos. Faltam quatro compilações atestadas com mapas originais, composição integral e revisão independente. Questão OpenMM pendente. 3/47 e 1/14.
