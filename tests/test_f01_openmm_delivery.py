@@ -3,6 +3,7 @@
 import hashlib
 import io
 import json
+import struct
 import unittest
 
 from scripts import f01_openmm_delivery as audit
@@ -16,9 +17,14 @@ def sample(system):
     parts = []
     for index, role in enumerate(audit.TARGETS):
         if system == "windows-x64":
-            binary = pe(b"OpenMM.dll" if index else b"kernel32.dll")
+            binary = bytearray(pe(b"OpenMM.dll" if index else b"kernel32.dll"))
+            struct.pack_into("<Q", binary, 112, 0x140000000)
+            struct.pack_into("<I", binary, 336, 512)
+            binary = bytes(binary)
         else:
-            binary = elf(b"libOpenMM.so" if index else b"libc.so.6")
+            binary = bytearray(elf(b"libOpenMM.so" if index else b"libc.so.6"))
+            struct.pack_into("<Q", binary, 104, 512)
+            binary = bytes(binary)
         windows = system == "windows-x64"
         names = [name.encode() + (b".cpp.obj" if windows else b".cpp.o") for name in audit.ANCHORS[role]]
         if windows:
@@ -26,7 +32,7 @@ def sample(system):
                 b" 0001:00000010 symbol 0000000140001010 out:" + name + b"\r\n" for name in names)
         else:
             link_map = b"VMA LMA Size Align Out In Symbol\n" + b"".join(
-                b" 2013c4 2013c4 2c 4 out/" + name + b":(.text)\n" for name in names)
+                b" 1100 1100 2c 4 out/" + name + b":(.text)\n" for name in names)
         objects = b" ".join(b"out/" + name for name in names)
         headers = (b"jama_cholesky.h jama_eig.h", b"jama_cholesky.h", b"")[index]
         parts.extend((binary + bytes([index]), link_map, objects + b": " + headers))
@@ -95,12 +101,35 @@ class DeliveryTests(unittest.TestCase):
             header, rows = original.split(b"\n", 1)
             other = "linux-x64" if system == "windows-x64" else "windows-x64"
             with self.assertRaises(ValueError):
-                audit.inspect_text(system, "core", original, sample(other)[2])
+                audit.inspect_text(system, "core", original, sample(other)[2], parts[0])
             for invalid in (rows, header + b"\n" + parts[2], sample(other)[1],
                             original.replace(b"ReferenceRMSDForce", b"prefixReferenceRMSDForce"),
                             original.replace(b"0001:", b"0000:").replace(b" 2c ", b" 00 ")):
                 with self.assertRaises(ValueError):
-                    audit.inspect_text(system, "core", invalid, parts[2])
+                    audit.inspect_text(system, "core", invalid, parts[2], parts[0])
+
+    def test_map_must_fit_the_image_even_with_matching_digests(self):
+        for system, substitutions in (
+            ("windows-x64", [(b"0001:", b"0002:"), (b"140001010", b"140001011"),
+                             (b"00000010", b"00000011")]),
+            ("linux-x64", [(b"1100 1100", b"1200 1200"), (b"2c 4", b"101 4")]),
+        ):
+            for before, after in substitutions:
+                parts = sample(system)
+                self.assertIn(before, parts[1])
+                parts[1] = parts[1].replace(before, after)
+                artifact = b"".join(map(frame, parts))
+                data = frame(json.dumps(statements_for(system, artifact)).encode()) + frame(artifact)*2
+                with self.subTest(system=system, after=after), self.assertRaises(ValueError):
+                    audit.verify(io.BytesIO(data), system)
+
+    def test_image_bounds_cannot_be_extended_by_padding(self):
+        for system, location in (("windows-x64", 336), ("linux-x64", 104)):
+            parts = sample(system)
+            image = bytearray(parts[0])
+            struct.pack_into("<I", image, location, 16)
+            with self.assertRaises(ValueError):
+                audit.inspect_text(system, "core", parts[1], parts[2], bytes(image))
 
     def test_scope(self):
         with self.assertRaises(ValueError):

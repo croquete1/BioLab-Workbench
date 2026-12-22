@@ -427,3 +427,16 @@ A comparação anterior aceitava nomes de objetos soltos. O leitor passa a exigi
 - A lista de dependências deve usar a extensão do sistema. O limite é 65536 bytes por linha de mapa. Preservar os originais. Uma entrega antiga com meras listas de nomes necessita dos mapas originais e de nova atestação se os bytes mudarem.
 
 As opções de ligação e os hashes de plano permanecem iguais. As provas sintéticas verificam o formato mínimo, sem estabelecer que os endereços correspondem ao binário ou que todas as entradas foram declaradas. A revisão independente da composição e a verificação de assinaturas permanecem obrigatórias.
+
+### Endereços dos objetos
+
+A #543 verificava a forma dos registos. Duas cópias idênticas com endereços fora da imagem podiam passar. O [leitor](../scripts/f01_openmm_delivery.py) reutiliza as tabelas de [secções e segmentos](../scripts/f01_openmm_composition.py) e verifica os registos reconhecidos dos objetos exigidos por alvo.
+
+- COFF, lld-link 23.1.7. Recalcular a coluna Rva+Base pela base preferencial da imagem, RVA da secção indicada e deslocamento do símbolo, conforme o [emissor de mapas](https://github.com/llvm/llvm-project/blob/llvmorg-23.1.7/lld/COFF/MapFile.cpp). O deslocamento tem de caber na dimensão virtual e nos bytes presentes no ficheiro.
+- ELF, ld.lld. Exigir o intervalo VMA e tamanho integralmente num único segmento PT_LOAD com bytes no ficheiro. Recusar tamanho em memória inferior ao tamanho em ficheiro e transbordo de 64 bits.
+
+Este perfil conservador pode recusar símbolos apenas em memória, incluindo BSS. Guardar o mapa original para revisão. Nunca editar um mapa para passar a verificação. Um endereço dentro dos limites ainda pode pertencer a outro símbolo. A origem integral, a composição e as assinaturas continuam por demonstrar. Planos e recibos inalterados.
+
+Em Windows, Python 3.14.4, li a extensão local _ssl como dados (SHA-256 06f51fbe150c831af619890eea2d9fca9ce8b49758bfe3f382883551c592e6b3). Para cada secção com bytes, o cálculo aceitou o endereço inicial e rejeitou uma divergência de um byte na coluna absoluta. Os registos deste controlo foram construídos para o teste. Os ensaios sintéticos dos dois sistemas incluem pares com hashes recalculados após adulteração.
+
+A [receita Spack](https://github.com/spack/spack-packages/blob/b0e72a8d917211504c61c38c549d4583bd84293f/repos/spack_repo/builtin/packages/openmm/package.py) e o [catálogo EasyBuild](https://github.com/easybuilders/easybuild-easyconfigs/tree/eb6c953149e4d255daef52a3c14d2085e3a98460/easybuild/easyconfigs/o/OpenMM) incluem 8.5.2 e não listam 8.6.1. Proponho adiar estas duas vias até existir receita compatível e evidência das execuções com mapas. Sem mudar a versão, integrar dados, alterar licenças ou ativar o produtor.

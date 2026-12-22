@@ -1,5 +1,9 @@
 # Estado e continuidade
 
+## F01 — Endereços dos mapas e limites das imagens
+
+A [#543](https://github.com/croquete1/BioLab-Workbench/pull/543) entrou em 9455517 com [aprovação do proprietário em regime F01 assistido](https://github.com/croquete1/BioLab-Workbench/pull/543#issuecomment-7955706490) e [CI pós-merge](https://github.com/croquete1/BioLab-Workbench/actions/runs/51089027609). O [leitor de mapas](F01-BUILDS.md#endereços-dos-objetos) passa a cruzar endereços dos objetos exigidos com as imagens. Spack e EasyBuild não listam a versão fixada nas revisões consultadas. Continuam em falta quatro entregas externas atestadas com mapas e revisão da composição. Questão OpenMM pendente. 3/47 e 1/14.
+
 ## F01 — Mapas de ligação externos
 
 A [#542](https://github.com/croquete1/BioLab-Workbench/pull/542) entrou em e9b4c84 com [aprovação do proprietário em regime F01 assistido](https://github.com/croquete1/BioLab-Workbench/pull/542#issuecomment-7955141927) e [CI pós-merge](https://github.com/croquete1/BioLab-Workbench/actions/runs/51085384786). A [comparação de mapas](F01-BUILDS.md#alternativas-e-validação-dos-mapas-originais) rejeita listas de nomes sem registos de ligação. Dez inventários PyPI sem mapas identificados e receita Nixpkgs divergente. Faltam dois pares externos com mapas por alvo, assinaturas e revisão de composição. Sem ativação do produtor próprio. Questão OpenMM pendente. 3/47 e 1/14.
