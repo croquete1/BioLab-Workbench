@@ -153,12 +153,32 @@ def source_path(path: object) -> str:
     return path
 
 
-def inspect_text(system: str, role: str, link_map: bytes, dependencies: bytes, binary: bytes) -> list[str]:
+# Source groups selected by the pinned shared x64 CMake configuration.
+CORE_DIRS = frozenset({
+    "src", "openmmapi/src", "olla/src", "serialization/src", "platforms/reference/src",
+    "platforms/reference/src/SimTKReference", "libraries/quern/src", "libraries/lepton/src",
+    "libraries/sfmt/src", "libraries/lbfgs/src", "libraries/hilbert/src", "libraries/csha1/src",
+    "libraries/irrxml/src", "libraries/vecmath/src", "libraries/asmjit/asmjit/core",
+    "libraries/asmjit/asmjit/arm", "libraries/asmjit/asmjit/x86",
+})
+
+
+def target_sources(files: dict, role: str) -> set[str]:
+    if role == "core":
+        return {p for p in files if p.endswith(".cpp") and p.rpartition("/")[0] in CORE_DIRS}
+    prefix = {"cpu": "platforms/cpu/src/", "pme": "plugins/cpupme/src/"}[role]
+    return {p for p in files if p.startswith(prefix) and p.endswith((".cpp", ".c"))}
+
+
+def inspect_text(system: str, role: str, link_map: bytes, dependencies: bytes, binary: bytes) -> dict:
     if b"\0" in link_map or b"\0" in dependencies:
         raise ValueError
     owners = mapped_objects(system, role, link_map, binary)
     remaining = set(owners)
     files = inventory()["files"]
+    candidates = target_sources(files, role)
+    sources = {}
+    external_headers = {}
     allowed = {"core": set(HEADERS), "cpu": {HEADERS[0]}, "pme": set()}
     if role != "pme" and b"cpupmekernelfactory" in link_map.lower():
         raise ValueError
@@ -174,10 +194,9 @@ def inspect_text(system: str, role: str, link_map: bytes, dependencies: bytes, b
             raise ValueError
         remaining.remove(owner)
         source = source_path(row["source"])
-        if source not in files or files[source]["sha256"] != row["sha256"]:
+        if source not in candidates or files[source]["sha256"] != row["sha256"]:
             raise ValueError
-        if role != "pme" and "cpupmekernelfactory" in source.lower():
-            raise ValueError
+        sources[owner] = source
         name = owner.rstrip(")").replace("\\", "/").rsplit("(", 1)[-1].rsplit("/", 1)[-1].rsplit(":", 1)[-1]
         stem = name.removesuffix(".obj").removesuffix(".o")
         filename = source.rsplit("/", 1)[-1]
@@ -192,6 +211,9 @@ def inspect_text(system: str, role: str, link_map: bytes, dependencies: bytes, b
                 raise ValueError
             if path in files and files[path]["sha256"] != digest:
                 raise ValueError
+            if path not in files:
+                if external_headers.setdefault(path, digest) != digest or len(external_headers) > 16384:
+                    raise ValueError
             if leaf in ("jama_svd.h", "tnt_sparse_matrix_csr.h"):
                 raise ValueError
             if leaf in HEADERS and (leaf not in allowed[role] or path != PREFIX + leaf):
@@ -207,7 +229,9 @@ def inspect_text(system: str, role: str, link_map: bytes, dependencies: bytes, b
                 raise ValueError
     if remaining or seen_headers != allowed[role]:
         raise ValueError
-    return owners
+    return {"mapped_objects": owners, "object_sources": sources,
+            "unobserved_sources": sorted(candidates.difference(sources.values())),
+            "unindexed_headers": sorted(external_headers), "composition_verified": False}
 
 
 def delivery(stream: BinaryIO, system: str, key: str) -> tuple[dict, dict]:
@@ -233,7 +257,7 @@ def delivery(stream: BinaryIO, system: str, key: str) -> tuple[dict, dict]:
         report = image(binary, system, role)
         link_map = frame(MAX_MAP)
         deps = frame(MAX_MAP)
-        report["mapped_objects"] = inspect_text(system, role, link_map, deps, binary)
+        report.update(inspect_text(system, role, link_map, deps, binary))
         del binary
         report["map_sha256"] = hashlib.sha256(link_map).hexdigest()
         report["deps_sha256"] = hashlib.sha256(deps).hexdigest()

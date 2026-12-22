@@ -522,3 +522,21 @@ O [comparador](../scripts/f01_producer.py) rejeita a origem local, nomes de prop
 Selecionei, entre os [100 forks mais recentes](https://api.github.com/repos/openmm/openmm/forks?sort=newest&per_page=100), os 72 com pushed_at desde 2026-09-11. SHA-256 da lista de full_name ordenada, UTF-8 com LF entre nomes e sem LF final, 5f4e064b2dcd864236cea697727db919bf2aa098d08f38c59a827a93ffef49c7. Consultei o total de artefactos Actions e os anexos das primeiras 30 releases de cada fork. Em 70 não encontrei entregas nesses canais. Para christasantiago6y7gq-max/openmm ambos os endpoints devolveram 404, resultado inconclusivo. A amostra é temporal e não cobre canais privados ou artefactos expirados.
 
 O [fork Genesis](https://github.com/genesistherapeutics/openmm/releases/tag/genesis-v8.5.1-2) publicou o pacote CPU openmm-linux-64-cpu-py312.conda, 12340206 bytes, SHA-256 indicado fdd823e7f24b1f33e5b9ae93b095331c91bc32f44e219a7a8f92ae76d26650cd. O [workflow](https://github.com/genesistherapeutics/openmm/blob/7e3fd4056d2b6bdcc52b53de1ef5313936df0161/.github/workflows/build-conda.yml) cobre Linux. A consulta de atestações pelo digest devolveu 404. Os seis anexos são pacotes conda e a versão é 8.5.1. Não descarreguei os pacotes. A [receita Rise](https://github.com/riseproject-dev/python-wheels/blob/ec508bf6fa14ab3d04c1a1b72ab8ecaba3f3259d/.github/workflows/build-openmm.yml) usa riscv64 e a [execução consultada](https://github.com/riseproject-dev/python-wheels/actions/runs/50842565831) não apresentava artefactos disponíveis. Proponho excluir estas entregas dos perfis 8.6.1 x64. Nenhuma conclusão sobre outros produtos destes fornecedores ou direitos de redistribuição.
+
+### Fontes por alvo
+
+Em 2026-12-22 confrontei o índice de 747 ficheiros com a [árvore de 8.6.1](https://github.com/openmm/openmm/tree/b399af4725573963b46d6c1083fdcf7a37615857) e os grupos de fontes CMake. A resposta recursiva da árvore indicava truncated=false. O leitor anterior aceitava CpuPmeKernels.cpp, TestCpuPme.cpp e CpuPlatform.cpp no núcleo com os hashes certos. O [leitor atualizado](../scripts/f01_openmm_delivery.py) restringe cada unidade de compilação à lista do alvo.
+
+| Alvo | Candidatas | Critério de seleção no índice |
+| --- | ---: | --- |
+| [OpenMM](https://github.com/openmm/openmm/blob/b399af4725573963b46d6c1083fdcf7a37615857/CMakeLists.txt) | 287 | Grupos .cpp do núcleo, incluindo vecmath e os três diretórios de asmjit selecionados pelo CMake para x64 partilhado. Wrappers desligados. |
+| [OpenMMCPU](https://github.com/openmm/openmm/blob/b399af4725573963b46d6c1083fdcf7a37615857/platforms/cpu/CMakeLists.txt) | 27 | .cpp e .c em platforms/cpu/src e descendentes. |
+| [OpenMMPME](https://github.com/openmm/openmm/blob/b399af4725573963b46d6c1083fdcf7a37615857/plugins/cpupme/CMakeLists.txt) | 2 | CpuPmeKernelFactory.cpp e CpuPmeKernels.cpp em plugins/cpupme/src. |
+
+Os grupos são disjuntos. libraries/sfmt/test.c e plugins/cpupme/tests/TestCpuPme.cpp ficam fora. Os 316 caminhos representam entradas possíveis. A seleção de ficheiros pelo CMake não demonstra quais os objetos ligados ou que código sobreviveu à otimização.
+
+Cada imagem inclui object_sources, unobserved_sources e unindexed_headers. Conferir os caminhos ausentes com os comandos originais, ficheiros de resposta e mapas. Exigir prova separada dos cabeçalhos externos. O mesmo caminho externo com hashes diferentes no mesmo alvo invalida o relatório. Mesmo sem ausências, composition_verified permanece falso. O formato v2 e as medições não mudam. Conservar entregas rejeitadas para revisão, sem reatribuir objetos.
+
+Ampliei a pesquisa dos forks de openmm/openmm às páginas 2 a 8 por ordem de criação decrescente, 100 por página, com pushed_at desde 2026-09-11. Excluí os nomes da primeira página. Nos 13 repositórios adicionais, zero artefactos Actions e zero anexos nas primeiras 30 releases consultadas por repositório. SHA-256 da lista ordenada de full_name em UTF-8 com LF entre nomes, 0b2ad0b439eb5da00083a3f91c7895136b844697cbb8f4e33ba8671f923812c3. A consulta não cobre canais privados ou artefactos expirados.
+
+A [issue 5687](https://github.com/openmm/openmm/issues/5687) foi publicada com resumo humano traduzido e declaração de uso de IA. Mantém-se o adiamento da distribuição definido na #526. Sem novos acessos ou execução de upstreams.

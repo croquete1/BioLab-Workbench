@@ -185,6 +185,44 @@ class DeliveryTests(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     audit.verify(io.BytesIO(data), system)
 
+    def test_source_groups(self):
+        files = audit.inventory()["files"]
+        groups = {role: audit.target_sources(files, role) for role in audit.TARGETS}
+        self.assertEqual({k: len(v) for k, v in groups.items()}, {"core": 287, "cpu": 27, "pme": 2})
+        self.assertEqual(len(set.union(*groups.values())), 316)
+        for system in audit.build.SYSTEMS:
+            parts = sample(system)
+            for path in ("plugins/cpupme/src/CpuPmeKernels.cpp", "plugins/cpupme/tests/TestCpuPme.cpp",
+                         "platforms/cpu/src/CpuPlatform.cpp", "libraries/sfmt/test.c"):
+                windows = system == "windows-x64"
+                owner = (("out:" if windows else "out/") + path.split("/")[-1]
+                         + (".obj" if windows else ".o"))
+                row = (f" 0001:00000010 extra 0000000140001010 {owner}\n" if windows
+                       else f" 1100 1100 2c 4 {owner}:(.text)\n")
+                dep = json.dumps(dict(owner=owner, source=path, sha256=files[path]["sha256"],
+                                      headers={})).encode()
+                with self.subTest(path=path, system=system), self.assertRaises(ValueError):
+                    audit.inspect_text(system, "core", parts[1]+row.encode(), parts[2]+dep, parts[0])
+
+    def test_report_distinguishes_unobserved_sources_and_external_headers(self):
+        parts = sample("linux-x64")
+        row = json.loads(parts[8])
+        row["headers"]["external/sdk.h"] = "1"*64
+        result = audit.inspect_text("linux-x64", "pme", parts[7], json.dumps(row).encode(), parts[6])
+        self.assertEqual(result["unobserved_sources"], ["plugins/cpupme/src/CpuPmeKernels.cpp"])
+        self.assertEqual(result["unindexed_headers"], ["external/sdk.h"])
+        self.assertEqual(result["object_sources"], {row["owner"]: row["source"]})
+        self.assertFalse(result["composition_verified"])
+
+    def test_conflicting_external_header(self):
+        parts = sample("linux-x64")
+        rows = [json.loads(line) for line in parts[2].splitlines()]
+        for i, row in enumerate(rows):
+            row["headers"]["external/sdk.h"] = str(i)*64
+        deps = b"\n".join(json.dumps(row).encode() for row in rows)
+        with self.assertRaises(ValueError):
+            audit.inspect_text("linux-x64", "core", parts[1], deps, parts[0])
+
     def test_scope(self):
         with self.assertRaises(ValueError):
             audit.debian(io.BytesIO(b"wrong notice"))
