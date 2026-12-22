@@ -1,5 +1,9 @@
 # Estado e continuidade
 
+## F01 — Conferência da transferência entre jobs
+
+[Reserva #7](https://github.com/croquete1/BioLab-Workbench/issues/7#issuecomment-7950754801), base 8113f60. A [resposta pública sobre JAMA](https://github.com/openmm/openmm/discussions/5685#discussioncomment-20623833) é uma interpretação pessoal. A distribuição permanece adiada. O [comparador de transferências](F01-BUILDS.md) liga dois registos de artefactos a tentativas e aos bytes medidos. Um controlo público de upload-artifact confirmou o digest e rejeitou troca de janela, truncamento e alteração de um bit. Falta a prova de receção pelo assinante, revisão independente e duas entregas reais por SO. Sem autorização de execução ou distribuição. F01 aberta, 3/47 e 1/14.
+
 ## F01 após a [#528](https://github.com/croquete1/BioLab-Workbench/pull/528)
 
 Integrada em 65023d4 com [aprovação do proprietário em regime F01 assistido](https://github.com/croquete1/BioLab-Workbench/pull/528#issuecomment-7947690199) dos termos históricos e da avaliação de um job de assinatura separado. [CI pós-merge Windows/Linux 8/8](https://github.com/croquete1/BioLab-Workbench/actions/runs/51037466538), upstream-smoke dispensado. [Pergunta publicada no OpenMM](https://github.com/openmm/openmm/discussions/5685) sobre os deltas C++. O [comparador de registos](F01-BUILDS.md) confronta a tentativa, os jobs e os tempos com os dados exportados. Falta esclarecer a licença, rever independentemente o produtor e provar a transferência imutável entre jobs com entregas reais. Sem execução upstream ou distribuição. F01 aberta, 3/47 e 1/14.
