@@ -12,7 +12,7 @@ from unittest.mock import Mock, patch
 from scripts import f01_artifact_smoke, f01_sandbox
 
 
-def _valid_inspect():
+def _valid_inspect(label=None):
     return {
         "HostConfig": {
             "NetworkMode": "none",
@@ -36,8 +36,17 @@ def _valid_inspect():
                 "/tmp": "rw,noexec,nosuid,nodev,size=33554432,uid=65534,gid=65534",
             },
         },
-        "Config": {"User": "65534:65534", "Volumes": None},
+        "Config": {
+            "User": "65534:65534",
+            "Volumes": None,
+            "Labels": ({f01_sandbox.LINUX_PROBE_LABEL: label} if label else None),
+        },
     }
+
+
+def _write_linux_cidfile(command, identity):
+    cidfile = Path(command[command.index("--cidfile") + 1])
+    cidfile.write_text(identity + "\n", encoding="ascii")
 
 
 class F01SandboxTests(unittest.TestCase):
@@ -84,7 +93,15 @@ class F01SandboxTests(unittest.TestCase):
             )
 
     def test_linux_command_is_pinned_and_has_all_required_limits(self):
-        command = f01_sandbox.linux_create_command("biolab-f01-" + "a" * 32)
+        with tempfile.TemporaryDirectory() as temporary:
+            cidfile = Path(temporary) / "container.id"
+            marker = "b" * 32
+            command = f01_sandbox.linux_create_command(
+                "biolab-f01-" + "a" * 32, cidfile, marker,
+            )
+            self.assertIn("--cidfile", command)
+            self.assertIn(str(cidfile), command)
+            self.assertIn(f"{f01_sandbox.LINUX_PROBE_LABEL}={marker}", command)
         self.assertIn(f01_sandbox.LINUX_IMAGE, command)
         self.assertIn("none", command)
         self.assertIn(str(f01_sandbox.MEMORY_LIMIT_BYTES), command)
@@ -119,7 +136,9 @@ class F01SandboxTests(unittest.TestCase):
         )
         self.assertNotIn("pip", " ".join(command).lower())
         with self.assertRaises(ValueError):
-            f01_sandbox.linux_create_command("biolab-f01-" + "../" + "a" * 29)
+            f01_sandbox.linux_create_command(
+                "biolab-f01-" + "../" + "a" * 29, Path("missing.cid"), "b" * 32,
+            )
 
     def test_linux_process_test_waits_for_probe_readiness(self):
         commands = []
@@ -258,8 +277,65 @@ class F01SandboxTests(unittest.TestCase):
                 with self.assertRaises(f01_sandbox.SandboxError):
                     f01_sandbox._probe_metrics(f"{f01_sandbox.MARKER}{invalid}")
 
-    def test_linux_container_is_removed_even_when_start_fails(self):
-        inspect = json.dumps([_valid_inspect()])
+    def test_linux_unconfirmed_identity_never_starts_and_removes_only_created_id(self):
+        for created, inspected, name in (
+            ("other", "a" * 64, None), ("a" * 12, "a" * 64, None),
+            ("a" * 64, "b" * 64, None), ("a" * 64, "a" * 64, "/other"),
+        ):
+            calls = []
+
+            def fake(command, **kwargs):
+                calls.append(command)
+                if command[1] == "create":
+                    output = created
+                    if f01_sandbox.re.fullmatch(r"[0-9a-f]{64}", created):
+                        _write_linux_cidfile(command, created)
+                elif command[1] == "inspect":
+                    create_command = next(c for c in calls if c[1] == "create")
+                    generated = create_command[create_command.index("--name") + 1]
+                    marker = create_command[create_command.index("--label") + 1].split("=", 1)[1]
+                    output = json.dumps([{**_valid_inspect(marker), "Id": inspected,
+                                          "Name": name or "/" + generated}])
+                elif command[1] == "rm":
+                    output = created
+                elif command[1] == "container":
+                    output = ""
+                elif command[1] in ("info", "image"):
+                    output = "linux"
+                else:
+                    self.fail(f"unexpected operation {command[1]}")
+                return subprocess.CompletedProcess(command, 0, output, "")
+
+            with self.subTest(created=created, inspected=inspected, name=name), \
+                    patch.object(f01_sandbox.shutil, "which", return_value="docker"), \
+                    patch.object(f01_sandbox, "_run", side_effect=fake):
+                with self.assertRaises(f01_sandbox.SandboxError):
+                    f01_sandbox.run_linux()
+                self.assertNotIn("start", [c[1] for c in calls])
+                removals = [c[3] for c in calls if c[:3] == ["docker", "rm", "--force"]]
+                if f01_sandbox.re.fullmatch(r"[0-9a-f]{64}", created):
+                    self.assertEqual(removals, [created])
+                else:
+                    self.assertEqual(removals, [])
+
+    def test_linux_inspection_retry_never_authorizes_start(self):
+        identity = "a" * 64
+        name = "biolab-f01-" + "b" * 32
+        marker = "c" * 32
+        for retry, removable in (
+            ({**_valid_inspect(marker), "Id": identity, "Name": "/" + name}, True),
+            ({**_valid_inspect(marker), "Id": identity, "Name": "/other"}, False),
+            (OSError("offline"), False),
+        ):
+            with self.subTest(removable=removable), patch.object(
+                f01_sandbox, "_docker_json", side_effect=[ValueError("invalid JSON"), retry],
+            ), patch.object(f01_sandbox, "_remove_linux_probe") as remove:
+                with self.assertRaises(f01_sandbox.SandboxError):
+                    f01_sandbox._inspect_created_probe(identity, name, marker)
+                remove.assert_not_called()
+
+    def test_linux_created_container_is_removed_when_both_inspections_fail(self):
+        identity = "a" * 64
         calls = []
 
         def fake_run(command, **_kwargs):
@@ -269,13 +345,179 @@ class F01SandboxTests(unittest.TestCase):
             if command[:3] == ["docker", "image", "inspect"]:
                 return subprocess.CompletedProcess(command, 0, "sha256:image", "")
             if command[:2] == ["docker", "create"]:
+                _write_linux_cidfile(command, identity)
+                return subprocess.CompletedProcess(command, 0, identity, "")
+            if command[:2] == ["docker", "inspect"]:
+                return subprocess.CompletedProcess(command, 1, "", "daemon temporarily unavailable")
+            if command[:3] == ["docker", "rm", "--force"]:
+                return subprocess.CompletedProcess(command, 0, identity, "")
+            if command[:3] == ["docker", "container", "ls"]:
+                return subprocess.CompletedProcess(command, 0, "", "")
+            self.fail(f"comando Docker inesperado: {command}")
+
+        with patch.object(f01_sandbox.shutil, "which", return_value="docker"), \
+             patch.object(f01_sandbox, "_run", side_effect=fake_run):
+            with self.assertRaisesRegex(f01_sandbox.SandboxError, "inspeção falhou"):
+                f01_sandbox.run_linux()
+
+        self.assertNotIn("start", [command[1] for command in calls])
+        self.assertEqual(
+            [command[3] for command in calls if command[:3] == ["docker", "rm", "--force"]],
+            [identity],
+        )
+        self.assertTrue(any(command[:3] == ["docker", "container", "ls"] for command in calls))
+
+    def test_linux_malformed_create_output_is_cleaned_by_cidfile(self):
+        identity = "a" * 64
+        calls = []
+
+        def fake_run(command, **_kwargs):
+            calls.append(command)
+            if command[:3] == ["docker", "info", "--format"]:
+                return subprocess.CompletedProcess(command, 0, "linux", "")
+            if command[:3] == ["docker", "image", "inspect"]:
+                return subprocess.CompletedProcess(command, 0, "sha256:image", "")
+            if command[:2] == ["docker", "create"]:
+                _write_linux_cidfile(command, identity)
+                return subprocess.CompletedProcess(command, 0, "truncated", "")
+            if command[:3] == ["docker", "rm", "--force"]:
+                return subprocess.CompletedProcess(command, 0, identity, "")
+            if command[:3] == ["docker", "container", "ls"]:
+                return subprocess.CompletedProcess(command, 0, "", "")
+            self.fail(f"comando Docker inesperado: {command}")
+
+        with patch.object(f01_sandbox.shutil, "which", return_value="docker"), \
+             patch.object(f01_sandbox, "_run", side_effect=fake_run):
+            with self.assertRaisesRegex(f01_sandbox.SandboxError, "identidade inválida"):
+                f01_sandbox.run_linux()
+
+        self.assertNotIn("start", [command[1] for command in calls])
+        self.assertNotIn("inspect", [command[1] for command in calls])
+        self.assertEqual(
+            [command[3] for command in calls if command[:3] == ["docker", "rm", "--force"]],
+            [identity],
+        )
+
+    def test_linux_create_timeout_recovers_only_unique_labelled_probe(self):
+        identity = "a" * 64
+        calls = []
+
+        def fake_run(command, **_kwargs):
+            calls.append(command)
+            if command[:3] == ["docker", "info", "--format"]:
+                return subprocess.CompletedProcess(command, 0, "linux", "")
+            if command[:3] == ["docker", "image", "inspect"]:
+                return subprocess.CompletedProcess(command, 0, "sha256:image", "")
+            if command[:2] == ["docker", "create"]:
+                raise subprocess.TimeoutExpired(command, 20)
+            if command[:5] == ["docker", "container", "ls", "--all", "--quiet"]:
+                filter_value = command[-1]
+                if filter_value.startswith("label="):
+                    marker = filter_value.rsplit("=", 1)[1]
+                    self.assertRegex(marker, r"^[0-9a-f]{32}$")
+                    return subprocess.CompletedProcess(command, 0, identity, "")
+                self.assertEqual(filter_value, "id=" + identity)
+                return subprocess.CompletedProcess(command, 0, "", "")
+            if command[:2] == ["docker", "inspect"]:
+                create_command = next(item for item in calls if item[:2] == ["docker", "create"])
+                name = create_command[create_command.index("--name") + 1]
+                marker = create_command[create_command.index("--label") + 1].split("=", 1)[1]
+                return subprocess.CompletedProcess(
+                    command, 0,
+                    json.dumps([{**_valid_inspect(marker), "Id": identity, "Name": "/" + name}]),
+                    "",
+                )
+            if command[:3] == ["docker", "rm", "--force"]:
+                return subprocess.CompletedProcess(command, 0, identity, "")
+            if command[:3] == ["docker", "container", "ls"]:
+                return subprocess.CompletedProcess(command, 0, "", "")
+            self.fail(f"comando Docker inesperado: {command}")
+
+        with patch.object(f01_sandbox.shutil, "which", return_value="docker"), \
+             patch.object(f01_sandbox, "_run", side_effect=fake_run):
+            with self.assertRaises(subprocess.TimeoutExpired):
+                f01_sandbox.run_linux()
+
+        self.assertNotIn("start", [command[1] for command in calls])
+        self.assertEqual(
+            [command[3] for command in calls if command[:3] == ["docker", "rm", "--force"]],
+            [identity],
+        )
+
+    def test_linux_create_timeout_recovers_cidfile_before_label_lookup(self):
+        identity = "a" * 64
+        calls = []
+
+        def fake_run(command, **_kwargs):
+            calls.append(command)
+            if command[:3] == ["docker", "info", "--format"]:
+                return subprocess.CompletedProcess(command, 0, "linux", "")
+            if command[:3] == ["docker", "image", "inspect"]:
+                return subprocess.CompletedProcess(command, 0, "sha256:image", "")
+            if command[:2] == ["docker", "create"]:
+                _write_linux_cidfile(command, identity)
+                raise subprocess.TimeoutExpired(command, 20)
+            if command[:3] == ["docker", "rm", "--force"]:
+                return subprocess.CompletedProcess(command, 0, identity, "")
+            if command[:3] == ["docker", "container", "ls"]:
+                self.assertEqual(command[-1], "id=" + identity)
+                return subprocess.CompletedProcess(command, 0, "", "")
+            self.fail(f"comando Docker inesperado: {command}")
+
+        with patch.object(f01_sandbox.shutil, "which", return_value="docker"), \
+             patch.object(f01_sandbox, "_run", side_effect=fake_run):
+            with self.assertRaises(subprocess.TimeoutExpired):
+                f01_sandbox.run_linux()
+
+        self.assertNotIn("start", [command[1] for command in calls])
+        self.assertNotIn("inspect", [command[1] for command in calls])
+        self.assertEqual(
+            [command[3] for command in calls if command[:3] == ["docker", "rm", "--force"]],
+            [identity],
+        )
+
+    def test_linux_cleanup_requires_positive_absence(self):
+        identity = "a" * 64
+        for removed, code, output in (("other", 0, ""), (identity, 1, ""),
+                                      (identity, 0, identity), (identity, 0, "unexpected")):
+            with self.subTest(removed=removed, code=code, output=output), patch.object(
+                f01_sandbox, "_run", side_effect=[
+                    subprocess.CompletedProcess([], 0, removed, ""),
+                    subprocess.CompletedProcess([], code, output, "unavailable"),
+                ],
+            ):
+                with self.assertRaises(f01_sandbox.SandboxError):
+                    f01_sandbox._remove_linux_probe(identity)
+
+    def test_linux_container_is_removed_even_when_start_fails(self):
+        def inspected():
+            create_command = next(c for c in calls if c[1] == "create")
+            name = create_command[create_command.index("--name") + 1]
+            marker = create_command[create_command.index("--label") + 1].split("=", 1)[1]
+            return json.dumps([
+                {**_valid_inspect(marker), "Id": "a" * 64, "Name": "/" + name},
+            ])
+
+        calls = []
+
+        def fake_run(command, **_kwargs):
+            calls.append(command)
+            if command[:3] == ["docker", "info", "--format"]:
+                return subprocess.CompletedProcess(command, 0, "linux", "")
+            if command[:3] == ["docker", "image", "inspect"]:
+                return subprocess.CompletedProcess(command, 0, "sha256:image", "")
+            if command[:2] == ["docker", "create"]:
+                _write_linux_cidfile(command, "a" * 64)
                 return subprocess.CompletedProcess(command, 0, "a" * 64, "")
             if command[:2] == ["docker", "inspect"]:
                 if len([item for item in calls if item[:2] == ["docker", "inspect"]]) == 1:
-                    return subprocess.CompletedProcess(command, 0, inspect, "")
+                    return subprocess.CompletedProcess(command, 0, inspected(), "")
                 return subprocess.CompletedProcess(command, 1, "", "No such object")
             if command[:3] == ["docker", "start", "a" * 64]:
                 return subprocess.CompletedProcess(command, 1, "", "synthetic failure")
+            if command[:3] == ["docker", "container", "ls"]:
+                self.assertEqual(command[3:], ["--all", "--quiet", "--no-trunc", "--filter", "id=" + "a" * 64])
+                return subprocess.CompletedProcess(command, 0, "", "")
             if command[:3] == ["docker", "rm", "--force"]:
                 return subprocess.CompletedProcess(command, 0, "a" * 64, "")
             self.fail(f"comando Docker inesperado: {command}")
@@ -310,11 +552,12 @@ class F01SandboxTests(unittest.TestCase):
             if command[:3] == ["docker", "image", "inspect"]:
                 return subprocess.CompletedProcess(command, 0, "sha256:image", "")
             if command[:2] == ["docker", "create"]:
+                _write_linux_cidfile(command, "a" * 64)
                 return subprocess.CompletedProcess(command, 0, "a" * 64, "")
             if command[:2] == ["docker", "inspect"]:
                 inspect_count = sum(item[:2] == ["docker", "inspect"] for item in calls)
                 if inspect_count == 1:
-                    return subprocess.CompletedProcess(command, 0, inspect, "")
+                    return subprocess.CompletedProcess(command, 0, inspected(), "")
                 if inspect_count == 2:
                     return subprocess.CompletedProcess(
                         command, 0, json.dumps([{"State": {"Status": "exited"}}]), "",
@@ -326,6 +569,9 @@ class F01SandboxTests(unittest.TestCase):
                 return subprocess.CompletedProcess(command, 1, "", "container stopped")
             if command[:2] == ["docker", "logs"]:
                 return subprocess.CompletedProcess(command, 0, "F01_LINUX_STAGE=network", "")
+            if command[:3] == ["docker", "container", "ls"]:
+                self.assertEqual(command[3:], ["--all", "--quiet", "--no-trunc", "--filter", "id=" + "a" * 64])
+                return subprocess.CompletedProcess(command, 0, "", "")
             if command[:3] == ["docker", "rm", "--force"]:
                 return subprocess.CompletedProcess(command, 0, "a" * 64, "")
             self.fail(f"comando Docker inesperado: {command}")
