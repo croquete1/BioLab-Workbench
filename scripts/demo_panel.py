@@ -121,6 +121,8 @@ nav ul {{ display: flex; flex-wrap: wrap; gap: .75rem 1.25rem;
           padding: 0; list-style: none; }}
 a {{ color: #154e78; text-underline-offset: .15em; }}
 :focus-visible, main:focus, section:focus {{ outline: 3px solid #154e78; outline-offset: 3px; }}
+/* O conteúdo principal pode tocar nas bordas do ecrã; manter o foco dentro. */
+main:focus {{ outline-offset: -3px; }}
 .skip-link {{ position: absolute; top: .5rem; left: .5rem; z-index: 1;
               padding: .5rem .75rem; background: white; transform: translateY(-200%); }}
 .skip-link:focus {{ transform: none; }}

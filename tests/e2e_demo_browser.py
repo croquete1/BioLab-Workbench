@@ -447,8 +447,14 @@ class MetadataBrowserTests(unittest.TestCase):
             rendered = self.open_page(page, root / 'profile-original', 1280)
             self.assertNotIn('script', rendered.tags)
             self.assertEqual(rendered.tables, [[columns, *summary], [columns, *details]])
-            self.assertEqual({region['id'] for region in rendered.regions},
-                             {'resumo', 'tipos', 'limites'})
+            self.assertEqual({region['id']: region.get('aria-labelledby')
+                              for region in rendered.regions}, {
+                'resumo': 'titulo-resumo',
+                'tipos': 'titulo-tipos',
+                'limites': 'titulo-limites',
+            })
+            self.assertTrue({'titulo-resumo', 'titulo-tipos', 'titulo-limites'}
+                            .issubset(rendered.ids))
             probe = root / 'comparação-instrumentada.html'
             self.assertEqual(source.count('</body>'), 1)
             probe.write_text(source.replace('</body>', LAYOUT_PROBE + '</body>'),

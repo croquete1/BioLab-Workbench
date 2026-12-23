@@ -102,6 +102,7 @@ def check_archive(payload, stem, sbom, expected_commit):
         content = dict(content_entries)
         blobs = [archive.read(content[path]) for path, _, _ in entries]
     files = {path: blob for (path, _, _), blob in zip(entries, blobs)}
+    source.check_source_payload(files)
     require('Cargo.toml' in files and 'Cargo.lock' in files)
     name, version, license_id = source.package_version(files)
     require(stem == f'biolab-workbench-{version}-{commit[:12]}')
