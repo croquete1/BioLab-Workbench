@@ -37,8 +37,8 @@ As quatro provas de comparação de diagnósticos (#430) passaram nas seis confi
 As duas provas de integração v8 (#432) passaram nas seis configurações de 50130628099.
 As três provas de reconciliação e HTML (#434) passaram nas seis configurações de 50133660889.
 Na otimização da PR #447, a integração real exercita v1; a matriz v2, leitura e comparação permanecem na prova de evidências, sem repetir cargas.
-Total: 817 IDs (duas regressões de links, catorze regressões sintéticas F01.2,
-dezassete regressões do smoke RDKit e três regressões adicionais da sandbox Windows).
+Total: 819 IDs (duas regressões de links, catorze regressões sintéticas F01.2,
+dezanove regressões do smoke RDKit (#568) e três regressões adicionais da sandbox Windows).
 Integração preservada nos dois SO, conforme #298 (49786865915).
 A prova de compilação própria #368 (49914932091) passou nos quatro
 percursos metadata, totalizando 16 identidades obrigatórias nessa suite.
@@ -341,7 +341,9 @@ REQUIRED_TESTS = {
         'test_f01_artifact_smoke.F01ArtifactSmokeTests.test_digest_and_filename_are_both_required',
         'test_f01_artifact_smoke.F01ArtifactSmokeTests.test_docker_cli_does_not_inherit_github_secrets',
         'test_f01_artifact_smoke.F01ArtifactSmokeTests.test_fixed_rdkit_wheels_are_hash_and_platform_pinned',
-        'test_f01_artifact_smoke.F01ArtifactSmokeTests.test_invalid_docker_create_response_still_removes_container',
+        'test_f01_artifact_smoke.F01ArtifactSmokeTests.test_candidate_identity_and_cleanup_only_retry',
+        'test_f01_artifact_smoke.F01ArtifactSmokeTests.test_invalid_create_never_removes_by_name',
+        'test_f01_artifact_smoke.F01ArtifactSmokeTests.test_removal_requires_confirmation_and_absence',
         'test_f01_artifact_smoke.F01ArtifactSmokeTests.test_linux_container_inspect_requires_exact_image_and_read_only_mount',
         'test_f01_artifact_smoke.F01ArtifactSmokeTests.test_linux_image_manifest_digest_is_distinct_from_config_id',
         'test_f01_artifact_smoke.F01ArtifactSmokeTests.test_probe_is_fixed_synthetic_and_compiles',
