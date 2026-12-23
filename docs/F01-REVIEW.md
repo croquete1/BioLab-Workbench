@@ -254,6 +254,47 @@ Fontes: inventário e fotografias por SHA em [UPSTREAMS.md](UPSTREAMS.md), [ADR-
 - A reutilização seletiva de componentes DrugClaw fica possível mais tarde, componente a componente, com necessidade e direitos comprovados.
 - **Prova posterior:** a #457 integrou seis testes de processo do contrato v1 com fixture sem significado biológico. O teste comprova o protocolo sintético e os limites testados; a aceitação F01.3 continua sujeita às dependências registadas no ADR-001 e no estado atual acima.
 
+## F01.1 — revisão técnica por agente — não independente
+
+Main revista `4cee788037dec909ee7123cd8f3fb46d47560f1e` após #574. [Inventário e fontes fixadas](https://github.com/croquete1/BioLab-Workbench/blob/4cee788037dec909ee7123cd8f3fb46d47560f1e/docs/UPSTREAMS.md). Windows, Python, check_upstreams.py passou. Verificação remota adicional em memória com urllib e hashlib. Para cada URL dos dois quadros de manifestos e da licença principal usei raw.githubusercontent.com no mesmo repositório, SHA e caminho, exigi URL final idêntico e recalculei o ID Git sobre cabeçalho blob, tamanho decimal, NUL e bytes originais. 11/11 licenças coincidem com EXPECTED_LICENSE_BLOBS. Os 11 manifestos do quadro complementar coincidem com os IDs publicados. Registo também os seis IDs do primeiro quadro. Ordem dos ficheiros igual à de cada linha original.
+
+| Candidato | Blobs dos manifestos |
+|---|---|
+| DrugClaw | 76f83c5f718d7aa7d70d7d13f2804a59c95830a1 |
+| ToolUniverse | 254b42b2e88e7ca4aaecffb27d3d118a3729029b |
+| Biomni | 0fad3a913d4c52aef30c7d4812f373021b5da618 |
+| DeepMol | e90d29380c3a96d749a1d986453f982629a1ace5, 48063908f25307b395c59207aa1b119bdec60731 |
+| Mol* | 2e75a18fa7c1d7d95df5e1dcda10df6a7c2d6625 |
+| RDKit | bed98c16be2c1b1f8149284520e63c83afb9688c |
+| GROMACS | f47d85ccd65e91e9e8aa17ccf5f2ba15ca0dae0e, a3b4c2c4d3ae35e91dab87377b089e860f70b7c3 |
+| OpenMM | 1d8521ded6425296258843ad94a07126c0694f7e, 356e6deb39c7a774744ae97a771a4e650240eab4 |
+| AutoDock Vina (forlilab) | 6ba1a117a0cfe596f4c4c27028a12f6ea8d136c5, 0e7287299d95cb849599afdea389994405451369 |
+| MedGemma (código) | 1da461936e05812d627f65f307b16fd6a6328999, 3ff3321e865dbad40db2edf8a52f57fa87ec35fd |
+| TDC (código) | ae4261eef27d155cfb9d85b210c53618b913a7f1, b0001814332a4ae17b7d1fe6d04b0d62b5204f8f |
+
+
+### Compatibilidade dos requisitos
+
+ToolUniverse e TDC exigem intervalos disjuntos de NumPy. O perfil de serving MedGemma também diverge do mínimo de ToolUniverse. Excluir um ambiente Python único que reúna estes requisitos. Se forem reavaliados, resolver cada ambiente em separado e verificar os respetivos locks. Esta incompatibilidade decorre dos manifestos fixados, sem ensaio de instalação.
+
+### Proposta para decisão do proprietário por item no HEAD da PR
+
+| Candidato | Decisão documental proposta | Fundamento e limite |
+|---|---|---|
+| DrugClaw | Excluir fork | Cargo inclui clientes de mensagens e rede. Manter núcleo Rust mínimo do ADR-001. |
+| ToolUniverse | Adiar | Python ≥3.10, NumPy ≥2.2.0, rede e extras nativos. Falta delimitar dependências offline. |
+| Biomni | Excluir runtime | Python ≥3.11 e LangChain. Recursos com termos distintos e execução de agentes fora do âmbito. |
+| DeepMol | Adiar | Python ≥3.10, dependências nativas e referência Git móvel nos metadados. |
+| Mol* | Aceitar inventário de fonte | Node ≥22.13 no workspace. Separar do npm 5.14.0. Excluir entrega até comprovar composição, recursos e avisos do bundle. |
+| RDKit | Aceitar inventário de fonte | CMake ≥3.18, C++20 e FetchContent. Excluir wheels 2026.9.3 até autenticar produtor, inputs, composição estática e avisos. #574 confirma apenas bytes. |
+| OpenMM | Aceitar inventário de fonte | CMake ≥3.24 e C++17. Wrapper Python com NumPy e setuptools. Excluir distribuição e 97 recursos sem prova completa de direitos e ligação dos componentes. |
+| GROMACS | Adiar | CMake ≥3.28 e C++17 por defeito. gmxapi exige Python ≥3.9. COPYING isolado não delimita todos os componentes. |
+| AutoDock Vina | Adiar | NumPy ≥1.18, setuptools, extensão nativa e processos externos no empacotamento. |
+| MedGemma | Excluir pesos | Serving fixa NumPy 1.26.4 e setuptools 84.2.1. Licença de código insuficiente para admitir pesos. |
+| TDC | Adiar e excluir datasets | NumPy ≥1.26.4 e <2.0.0 e direitos próprios por conjunto. |
+
+As identidades acima pertencem à fotografia de código de 07/12. Não transferir a conclusão para outras revisões ou binários. A revisão não resolve dependências transitivas, findings, direitos ou proveniência das distribuições. Nenhum upstream instalado, importado ou executado. Sem alteração de gates ou contagens. Registar aprovar, rejeitar ou adiar por item com o SHA da PR. A decisão cobre apenas o inventário documental.
+
 ## F01.1 — priorização por candidato
 
 Adiar significa ordem de avaliação, não eliminação: F05.2 (RDKit/DeepMol) e F07.1 (OpenMM/GROMACS/Vina) mantêm a aceitação do roadmap. "Prioridade documental" significa completar primeiro a verificação de direitos, versão e composição efetiva da distribuição concreta; não autoriza instalação, importação nem execução.
