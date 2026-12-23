@@ -1905,7 +1905,9 @@ def _windows_volume_space(path: Path) -> tuple[int, int]:
     return total.value, available.value
 
 
-def _exercise_windows_disk_limit(root: Path) -> tuple[int, int, int]:
+def _exercise_windows_disk_limit(root: Path, limit: int) -> tuple[int, int, int]:
+    if limit not in (WINDOWS_VHD_LIMIT_BYTES, WINDOWS_SMOKE_VHD_LIMIT_BYTES):
+        raise SandboxError("quota sintética desconhecida")
     path = root / "capacity-probe.bin"
     block = bytes(1024 * 1024)
     total, available_before = _windows_volume_space(root)
@@ -1913,7 +1915,7 @@ def _exercise_windows_disk_limit(root: Path) -> tuple[int, int, int]:
     disk_full = False
     try:
         with path.open("xb", buffering=0) as stream:
-            while written < WINDOWS_VHD_LIMIT_BYTES + len(block):
+            while written < limit + len(block):
                 try:
                     count = stream.write(block)
                 except OSError as error:
@@ -1922,13 +1924,11 @@ def _exercise_windows_disk_limit(root: Path) -> tuple[int, int, int]:
                     disk_full = True
                     break
                 if count != len(block):
-                    disk_full = True
-                    written += count
-                    break
+                    raise SandboxError("escrita parcial sem confirmação de disco cheio")
                 written += count
     finally:
         path.unlink(missing_ok=True)
-    if not disk_full or not WINDOWS_VHD_LIMIT_BYTES // 2 <= written < WINDOWS_VHD_LIMIT_BYTES + len(block):
+    if not disk_full or not limit // 2 <= written <= total <= limit:
         raise SandboxError("o volume Windows não impôs o teto sintético de disco")
     total_after, available_after = _windows_volume_space(root)
     if total_after != total or available_after < available_before - 1024 * 1024:
@@ -2401,6 +2401,7 @@ def _wait_for_empty_windows_job(job: int, kernel: object) -> bool:
 
 def run_windows(
     *,
+    synthetic_smoke_capacity: bool = False,
     candidate_source: Path | None = None,
     candidate_spec: WheelSpec | None = None,
     archive_size: int = 0,
@@ -2410,6 +2411,8 @@ def run_windows(
     from ctypes import wintypes
 
     candidate_mode = candidate_source is not None
+    if type(synthetic_smoke_capacity) is not bool or (candidate_mode and synthetic_smoke_capacity):
+        raise SandboxError("perfil sintético incompatível com candidato")
     if candidate_mode:
         from .f01_artifact_smoke import (
             MAX_ARCHIVE_BYTES, MAX_EXPANDED_BYTES, RDKIT_WHEELS, tree_digest,
@@ -2469,8 +2472,11 @@ def run_windows(
         vhd_attached = False
         volume_mounted = False
         volume_limit = (
-            WINDOWS_SMOKE_VHD_LIMIT_BYTES if candidate_mode else WINDOWS_VHD_LIMIT_BYTES
+            WINDOWS_SMOKE_VHD_LIMIT_BYTES
+            if candidate_mode or synthetic_smoke_capacity else WINDOWS_VHD_LIMIT_BYTES
         )
+        if shutil.disk_usage(parent).free < 2 * volume_limit:
+            raise SandboxError("espaço insuficiente para distinguir a quota do limite do anfitrião")
         phase = "create-appcontainer-profile"
         try:
             appcontainer_sid = _create_windows_appcontainer_profile(appcontainer_profile_name)
@@ -2505,7 +2511,7 @@ def run_windows(
                 raise SandboxError("capacidade do VHDX Windows diverge do teto fixado")
             if not candidate_mode:
                 phase = "exercise-vhdx-quota"
-                volume_total, disk_used, disk_free_after = _exercise_windows_disk_limit(root)
+                volume_total, disk_used, disk_free_after = _exercise_windows_disk_limit(root, volume_limit)
             outside_sentinel = parent / "outside-sentinel.txt"
             outside_sentinel.write_text("synthetic parent marker", encoding="ascii")
             if candidate_mode:
@@ -2703,6 +2709,9 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     try:
         result = run_linux() if args.platform == "linux" else run_windows()
+        if args.platform == "windows":
+            # Só criar o segundo volume após confirmar a limpeza integral do primeiro.
+            result["synthetic_smoke_capacity"] = run_windows(synthetic_smoke_capacity=True)
     except (OSError, ValueError, SandboxError, subprocess.TimeoutExpired, json.JSONDecodeError) as error:
         print(f"F01_SANDBOX=FAIL: {error}", file=sys.stderr)
         return 1

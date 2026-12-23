@@ -7,7 +7,7 @@ from pathlib import Path
 import subprocess
 import tempfile
 import unittest
-from unittest.mock import Mock, patch
+from unittest.mock import MagicMock, Mock, patch
 
 from scripts import f01_artifact_smoke, f01_sandbox
 
@@ -84,6 +84,12 @@ class F01SandboxTests(unittest.TestCase):
         )
 
     def test_candidate_runner_rejects_nonfixed_wheel_before_platform_access(self):
+        with self.assertRaisesRegex(f01_sandbox.SandboxError, "perfil sintético"):
+            f01_sandbox.run_windows(
+                synthetic_smoke_capacity=True, candidate_source=Path("V:/candidate"),
+                candidate_spec=f01_artifact_smoke.RDKIT_WHEELS["windows"],
+                archive_size=1, expanded_size=1,
+            )
         with self.assertRaisesRegex(f01_sandbox.SandboxError, "não é a fixada"):
             f01_sandbox.run_windows(
                 candidate_source=Path("V:/candidate"),
@@ -810,6 +816,20 @@ class F01SandboxTests(unittest.TestCase):
             )
 
     def test_vhdx_cleanup_retries_only_transient_windows_locks(self):
+        api = f01_sandbox
+        self.assertEqual(api.WINDOWS_SMOKE_VHD_LIMIT_BYTES, f01_artifact_smoke.WINDOWS_VOLUME_LIMIT_BYTES)
+        for limit in (api.WINDOWS_VHD_LIMIT_BYTES, api.WINDOWS_SMOKE_VHD_LIMIT_BYTES):
+            root = MagicMock()
+            target = root / "capacity-probe.bin"
+            stream = target.open.return_value.__enter__.return_value
+            block = 1024 * 1024
+            with patch.object(api, "_windows_volume_space", return_value=(limit, limit)):
+                stream.write.side_effect = [block] * (limit // block - 1) + [OSError(28, "full")]
+                self.assertEqual(api._exercise_windows_disk_limit(root, limit), (limit, limit - block, limit))
+                stream.write.side_effect = [block // 2]
+                with self.assertRaisesRegex(api.SandboxError, "parcial"):
+                    api._exercise_windows_disk_limit(root, limit)
+                self.assertEqual(target.unlink.call_count, 2)
         with tempfile.TemporaryDirectory() as temporary:
             path = Path(temporary) / "workspace.vhdx"
             path.write_bytes(b"synthetic")
