@@ -526,7 +526,7 @@ class F01ArtifactSmokeTests(unittest.TestCase):
                     document, candidate, config_id,
                 )
 
-    def test_invalid_docker_create_response_still_removes_container(self):
+    def test_invalid_create_never_removes_by_name(self):
         with tempfile.TemporaryDirectory() as temporary:
             candidate = Path(temporary) / "candidate"
             candidate.mkdir()
@@ -539,33 +539,47 @@ class F01ArtifactSmokeTests(unittest.TestCase):
                     "Os": "linux", "Architecture": "amd64",
                 }]), ""),
                 subprocess.CompletedProcess([], 0, "invalid id\n", ""),
-                subprocess.CompletedProcess([], 0, json.dumps([{"Id": "container-id"}]), ""),
-                subprocess.CompletedProcess([], 0, "", ""),
-                subprocess.CompletedProcess(
-                    [], 1, "", "Error: No such object: <container>\n",
-                ),
             ]
-            responses = iter(results)
-
-            def fake_docker_run(command, **_kwargs):
-                result = next(responses)
-                if "<container>" in result.stderr:
-                    return subprocess.CompletedProcess(
-                        command, result.returncode, result.stdout,
-                        result.stderr.replace("<container>", command[2]),
-                    )
-                return result
-
             with mock.patch.object(f01_artifact_smoke.shutil, "which", return_value="docker"), \
-                    mock.patch.object(
-                        f01_artifact_smoke, "_docker_run", side_effect=fake_docker_run,
-                    ) as run:
+                    mock.patch.object(f01_artifact_smoke, "_docker_run", side_effect=results) as run:
                 with self.assertRaisesRegex(f01_artifact_smoke.ArtifactError, "create"):
                     f01_artifact_smoke._run_linux_candidate(
                         candidate, f01_artifact_smoke.RDKIT_WHEELS["linux"], 10, 5,
                     )
-            self.assertTrue(any(call.args[0][:3] == ["docker", "rm", "--force"]
-                                for call in run.call_args_list))
+            self.assertEqual(run.call_count, 3)
+
+    def test_candidate_identity_and_cleanup_only_retry(self):
+        api = f01_artifact_smoke
+        cid = "a" * 64
+        valid = {"Id": cid, "Name": "/candidate"}
+        with mock.patch.object(api, "_docker_inspect") as inspect, \
+                mock.patch.object(api, "_remove_candidate") as remove:
+            for doc in (dict(valid, Id="b" * 64), dict(valid, Name="/other")):
+                inspect.return_value = doc
+                with self.assertRaisesRegex(api.ArtifactError, "identidade"):
+                    api._identify_candidate(cid, "candidate")
+            inspect.return_value = valid
+            self.assertEqual(api._identify_candidate(cid, "candidate"), valid)
+            remove.assert_not_called()
+            inspect.side_effect = [api.ArtifactError("timeout"), valid]
+            with self.assertRaisesRegex(api.ArtifactError, "removido"):
+                api._identify_candidate(cid, "candidate")
+            remove.assert_called_once_with(cid)
+
+    def test_removal_requires_confirmation_and_absence(self):
+        api = f01_artifact_smoke
+        cid = "a" * 64
+        success = subprocess.CompletedProcess([], 0, cid, "")
+        empty = subprocess.CompletedProcess([], 0, "", "")
+        failure = subprocess.CompletedProcess([], 1, "", "error")
+        for replies in ([failure], [empty], [success, failure], [success, success]):
+            with mock.patch.object(api, "_docker_run", side_effect=replies):
+                with self.assertRaises(api.ArtifactError):
+                    api._remove_candidate(cid)
+        with mock.patch.object(api, "_docker_run", side_effect=[success, empty]) as run:
+            api._remove_candidate(cid)
+            self.assertEqual(run.call_args_list[0].args[0], ["docker", "rm", "--force", cid])
+            self.assertIn("id=" + cid, run.call_args.args[0])
 
 
 if __name__ == "__main__":
