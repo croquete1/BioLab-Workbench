@@ -238,6 +238,7 @@ def contributions(data: bytes, stream: BinaryIO | None = None) -> dict[str, obje
         owners[path] = owner
     check_reachability(inputs)
     totals: dict[str, int] = {}
+    coverage = {}
     for name, output in outputs.items():
         if (not isinstance(output, dict) or output.get("imports") != []
                 or not isinstance(output.get("inputs"), dict) or not output["inputs"]):
@@ -247,6 +248,7 @@ def contributions(data: bytes, stream: BinaryIO | None = None) -> dict[str, obje
             raise ValueError
         length = byte_count(output.get("bytes"), 1)
         used = 0
+        dependencies = 0
         for path, item in output["inputs"].items():
             if path not in owners or not isinstance(item, dict) or set(item) != {"bytesInOutput"}:
                 raise ValueError
@@ -254,13 +256,19 @@ def contributions(data: bytes, stream: BinaryIO | None = None) -> dict[str, obje
             used += size
             owner = owners[path]
             if owner and size:
+                dependencies += size
                 totals[owner] = totals.get(owner, 0) + size
-        if used > length:
-            raise ValueError
+        if not 0 < used <= length:
+            raise ValueError("Atribuição inválida por saída")
+        coverage[name] = {
+            "bytes": length, "source_bytes": used - dependencies,
+            "dependency_bytes": dependencies, "unattributed_bytes": length - used,
+        }
     if not totals:
         raise ValueError
     result: dict[str, object] = {
         "metadata_sha256": hashlib.sha256(data).hexdigest(),
+        "coverage": coverage,
         "contributors": {key: {"bytes_in_output": totals[key], "archive": records[key]}
                          for key in sorted(totals)},
         "bundle_verified": False,

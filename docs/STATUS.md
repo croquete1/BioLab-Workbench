@@ -1,5 +1,11 @@
 # Estado e continuidade
 
+## F01 — Composição do viewer e isolamento
+
+Base 2f1e0cb, [reserva #7](https://github.com/croquete1/BioLab-Workbench/issues/7#issuecomment-7987225027). O [comparador](F01-VIEWER.md) passa a distinguir a cobertura de JS e CSS. O lote de seis planos e dois âmbitos continua bloqueado. Em 2026-12-23, os três endpoints consultados por `python -m scripts.f01_batch --check-registries` devolveram HTTP 404. Exigir atestações autenticadas dos artefactos exatos e revisão da composição e dos direitos.
+
+Sondas sintéticas da base com F01_SANDBOX=PASS em [Linux](https://github.com/croquete1/BioLab-Workbench/actions/runs/51294287801/job/158453032448) e [Windows](https://github.com/croquete1/BioLab-Workbench/actions/runs/51294287801/job/158453033150). Linux declarou remoção do contentor. A confirmação reforçada da identidade e ausência aguarda revisão independente na #537. Windows registou AppContainer com VHDX e zero processos ativos após a sonda. Falta qualificar os ambientes para os artefactos reais. Execução de candidatos NOT_RUN. Contagens inalteradas.
+
 ## F01 — Viewer mínimo e matriz RDKit
 
 A [#564](https://github.com/croquete1/BioLab-Workbench/pull/564) entrou em 7429d41 com [aprovação do proprietário em regime F01 assistido](https://github.com/croquete1/BioLab-Workbench/pull/564#issuecomment-7975127621) e [CI pós-merge](https://github.com/croquete1/BioLab-Workbench/actions/runs/51219870045). Perfis [Mol*](F01-VIEWER.md) preparados com 164 caminhos sem dependência declarada do encoder. Os quatro arquivos [RDKit conda](F01-DISTRIBUTIONS.md) correspondem a logs da matriz. Próximo passo: rever materiais, produtor e ambiente para construções autorizadas e verificar atestações reais. Construções e candidatos NOT_RUN. F01 aberta, 3/47 e 1/14.

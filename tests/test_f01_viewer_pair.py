@@ -50,6 +50,9 @@ class PairTests(unittest.TestCase):
             meta = frame(json.dumps(records).encode())
             result = pair.compare(io.BytesIO(meta + raw * 2), system)
             self.assertTrue(result["statement_fields_match"])
+            composition = result["composition"]
+            self.assertFalse(composition["bundle_verified"])
+            self.assertEqual(composition["coverage"][pair.viewer.CSS]["unattributed_bytes"], 5)
             for key in ("execution_authorized", "attestation_verified", "codec_absence_proven"):
                 self.assertFalse(result[key])
             for bad in (raw[:-1], raw + b"x", package(b"x" * 100)):
