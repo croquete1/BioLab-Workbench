@@ -2,6 +2,8 @@
 
 ## F01.2 — recolha Linux e identidade de versão
 
+A #577 mede um ficheiro residente na sandbox durante a compilação repetida de uma fixture fixa. O alvo de teste é 5 GiB no tmpfs e 10 112 MiB no NTFS. Ambos ficam abaixo de 10 GiB. Os campos resident_verified_bytes e compiler não qualificam o produtor nem substituem a compilação dos candidatos.
+
 A #577 acrescenta escrita e releitura de 10 GiB no armazenamento temporário do runner, carga sintética de pelo menos 20 segundos na sandbox e verificação da separação dos jobs. O ficheiro de capacidade não entra na sandbox. Os 10 GiB úteis no isolamento e a identidade independente do signatário continuam por demonstrar.
 
 A #577 passa a testar cancelamento após escrita sintética de 16 MiB nos dois sistemas. O perfil Windows usa AppContainer, Job Object e VHDX expansível com teto de 10 GiB. A capacidade formatada e o espaço livre são registados separadamente. Linux mantém tmpfs. O ensaio não prova 10 GiB utilizáveis nem compilação sustentada.

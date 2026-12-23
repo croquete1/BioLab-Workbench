@@ -736,6 +736,30 @@ BUILD_MEMORY = 6 * 1024**3
 BUILD_PIDS = 128
 BUILD_CPUS = 2
 BUILD_SCRATCH = 10 * 1024**3
+LINUX_RESIDENT = 5 * 1024**3
+WINDOWS_RESIDENT = 10112 * 1024**2
+WINDOWS_STORAGE_PROBE = """
+import os
+from pathlib import Path
+root = Path(os.environ["F01_SANDBOX_DIR"])
+block = bytearray(os.urandom(4 * 1024**2))
+with (root / "capacity.bin").open("xb", buffering=0) as target:
+    for index in range(2528):
+        block[:8] = index.to_bytes(8, "little")
+        if target.write(block) != len(block):
+            raise OSError("short write")
+    os.fsync(target.fileno())
+with (root / "capacity.bin").open("rb", buffering=0) as source:
+    check = bytearray(len(block))
+    for index in range(2528):
+        block[:8] = index.to_bytes(8, "little")
+        if source.readinto(check) != len(check) or check != block:
+            raise OSError("storage mismatch")
+    if source.read(1):
+        raise OSError("unexpected trailing data")
+"""
+
+
 BUILD_PROBE = """
 test "$(cat /sys/fs/cgroup/memory.max)" = 6442450944
 test "$(cat /sys/fs/cgroup/memory.swap.max)" = 0
@@ -753,9 +777,21 @@ echo probe > /tmp/fixture
 test "$(cat /tmp/fixture)" = probe
 dd if=/dev/zero of=/tmp/load bs=1048576 count=16 status=none
 test "$(stat -c %s /tmp/load)" = 16777216
+dd if=/dev/zero of=/tmp/capacity bs=1048576 count=5120 conv=fsync status=none
+test "$(stat -c %s /tmp/capacity)" = 5368709120
+set -- $(sha256sum /tmp/capacity)
+test "$1" = 7f06c62352aebd8125b2a1841e2b9e1ffcbed602f381c3dcb3200200e383d1d5
+printf '%s' 'function sum(x, y) { return x + y } BEGIN { print sum(2, 3) }' > /tmp/fixture.awk
+mawk -W dump -f /tmp/fixture.awk > /tmp/reference
+test -s /tmp/reference
+set -- $(sha256sum /tmp/reference)
+expected="$1"
 read start rest < /proc/uptime
 rounds=0
 while true; do
+    mawk -W dump -f /tmp/fixture.awk > /tmp/compiled
+    set -- $(sha256sum /tmp/compiled)
+    test "$1" = "$expected"
     set -- $(sha256sum /tmp/load)
     test "$1" = 080acf35a507ac9849cfcba47dc2ad83e01b75663a516279c8b9d243b719643e
     rounds=$((rounds + 1))
@@ -1215,6 +1251,7 @@ def _cancel_linux_build_probe(container_id: str) -> dict[str, object]:
             or state["OOMKilled"] is not False or state["Pid"] != 0 or state["Error"]):
         raise SandboxError("Unconfirmed cancellation")
     return {"cgroup_verified": True, "tmpfs_bytes": BUILD_SCRATCH, "disk_capacity_verified": False,
+            "resident_verified_bytes": LINUX_RESIDENT, "compiler": "mawk-dump",
             "load_seconds_min": 20, "passes": rounds,
             "fixture_bytes": 16 * 1024**2, "cancellation_verified": True}
 
@@ -2277,6 +2314,8 @@ def _start_windows_probe(
         probe_code = _windows_probe_code()
         if candidate_dir is not None:
             raise SandboxError("probe sintético não recebe artefactos")
+    elif probe_kind == "storage" and candidate_dir is None:
+        probe_code = WINDOWS_STORAGE_PROBE
     elif probe_kind == "build-cancel" and candidate_dir is None:
         probe_code = """
 import hashlib, os, time
@@ -2287,9 +2326,13 @@ with (root / "load.bin").open("xb") as f:
         f.write(bytes(1024**2))
     f.flush()
     os.fsync(f.fileno())
+source = "def sum_pair(x, y): return x + y"
+reference = compile(source, "<fixture>", "exec")
 started = time.monotonic()
 rounds = 0
 while time.monotonic() - started < 20:
+    if compile(source, "<fixture>", "exec") != reference:
+        raise ValueError("compiler mismatch")
     with (root / "load.bin").open("rb") as f:
         if hashlib.file_digest(f, "sha256").hexdigest() != "080acf35a507ac9849cfcba47dc2ad83e01b75663a516279c8b9d243b719643e":
             raise ValueError
@@ -2500,6 +2543,18 @@ def _wait_for_empty_windows_job(job: int, kernel: object) -> bool:
     raise SandboxError("processos sintéticos persistiram no Job Object")
 
 
+def _verify_windows_storage(root: Path, job: int, kernel: object, process: int) -> None:
+    import ctypes
+    from ctypes import wintypes
+
+    code = wintypes.DWORD()
+    if (kernel.WaitForSingleObject(process, 240_000) != 0
+            or not kernel.GetExitCodeProcess(process, ctypes.byref(code)) or code.value != 0
+            or _windows_job_active_processes(job, kernel) != 0
+            or (root / "capacity.bin").stat().st_size != WINDOWS_RESIDENT):
+        raise SandboxError("Incomplete isolated storage check")
+
+
 def _cancel_windows_build_probe(root: Path, job: int, kernel: object, process: int) -> int:
     deadline = time.monotonic() + 55
     while not (root / "ready").exists():
@@ -2671,6 +2726,18 @@ def run_windows(
                 _set_windows_guard_security(guard, appcontainer_sid_text)
             phase = "create-job-object"
             job, kernel, cpu_limit_rate = _windows_job(build_probe=True) if build_probe else _windows_job()
+            if build_probe:
+                phase = "verify-appcontainer-storage"
+                process, thread = _start_windows_probe(
+                    root, guard, parent, job, kernel, appcontainer_sid, probe_kind="storage",
+                )
+                _verify_windows_storage(root, job, kernel, process)
+                if not kernel.CloseHandle(thread):
+                    raise SandboxError("Storage thread cleanup failed")
+                thread = 0
+                if not kernel.CloseHandle(process):
+                    raise SandboxError("Storage process cleanup failed")
+                process = 0
             phase = "start-appcontainer-probe"
             process, thread = _start_windows_probe(
                 root, guard, parent, job, kernel, appcontainer_sid,
@@ -2686,6 +2753,7 @@ def run_windows(
                 result = {"job_limits_read_back": True, "cpu_rate": cpu_limit_rate,
                           "disk_capacity_verified": False, "volume_bytes": total,
                           "available_bytes": free, "vhdx_max_bytes": volume_limit,
+                          "resident_verified_bytes": WINDOWS_RESIDENT, "compiler": "cpython",
                           "load_seconds_min": 20, "passes": rounds,
                           "fixture_bytes": 16 * 1024**2, "cancellation_verified": True}
             else:

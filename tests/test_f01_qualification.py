@@ -7,6 +7,23 @@ from tests.test_f01_sandbox import _valid_inspect
 
 
 class QualificationTests(unittest.TestCase):
+    def test_isolated_storage_is_not_full_build_capacity(self):
+        for size in (q.sandbox.WINDOWS_RESIDENT, q.sandbox.LINUX_RESIDENT):
+            self.assertLess(size, q.sandbox.BUILD_SCRATCH)
+        compile(q.sandbox.WINDOWS_STORAGE_PROBE, "<storage>", "exec")
+        root, kernel = MagicMock(), Mock()
+        kernel.WaitForSingleObject.return_value = 0
+        path = root / "capacity.bin"
+        with patch.object(q.sandbox, "_windows_job_active_processes", return_value=0):
+            path.stat.return_value.st_size = q.sandbox.WINDOWS_RESIDENT
+            q.sandbox._verify_windows_storage(root, 1, kernel, 2)
+            path.stat.return_value.st_size -= 1
+            with self.assertRaises(q.sandbox.SandboxError):
+                q.sandbox._verify_windows_storage(root, 1, kernel, 2)
+            kernel.WaitForSingleObject.return_value = 258
+            with self.assertRaises(q.sandbox.SandboxError):
+                q.sandbox._verify_windows_storage(root, 1, kernel, 2)
+
     def test_receipt_requires_separate_runner_and_completed_probe(self):
         repo = {"full_name": q.prep.producer.PROJECT, "id": 1487464566, "owner": {"id": 16768315}}
         base = {"head_sha": "a"*40, "status": "completed", "conclusion": "success", "run_attempt": 1}
