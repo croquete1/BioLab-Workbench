@@ -565,7 +565,7 @@ class F01ArtifactSmokeTests(unittest.TestCase):
             self.assertEqual(api._identify_candidate(cid, "candidate"), valid)
             remove.assert_not_called()
 
-    def test_candidate_with_unavailable_identity_is_removed_by_create_id(self):
+    def test_candidate_with_unavailable_identity_is_removed_by_cidfile(self):
         api = f01_artifact_smoke
         cid = "a" * 64
         with tempfile.TemporaryDirectory() as temporary:
@@ -579,6 +579,8 @@ class F01ArtifactSmokeTests(unittest.TestCase):
                 if command[:3] == ["docker", "info", "--format"]:
                     return subprocess.CompletedProcess(command, 0, "linux\n", "")
                 if command[:2] == ["docker", "create"]:
+                    cidfile = Path(command[command.index("--cidfile") + 1])
+                    cidfile.write_text(cid + "\n", encoding="ascii")
                     return subprocess.CompletedProcess(command, 0, cid + "\n", "")
                 if command[:2] == ["docker", "inspect"]:
                     return subprocess.CompletedProcess(command, 1, "", "daemon unavailable")
@@ -592,6 +594,76 @@ class F01ArtifactSmokeTests(unittest.TestCase):
                     mock.patch.object(api, "_fixed_linux_image_config_id", return_value="sha256:" + "b" * 64), \
                     mock.patch.object(api, "_docker_run", side_effect=fake_run):
                 with self.assertRaisesRegex(api.ArtifactError, "limpeza não confirmada"):
+                    api._run_linux_candidate(
+                        candidate, api.RDKIT_WHEELS["linux"], 10, api.tree_digest(candidate)[1],
+                    )
+
+        removal = next(command for command in commands if command[:3] == ["docker", "rm", "--force"])
+        self.assertEqual(removal[-1], cid)
+
+    def test_invalid_create_output_still_cleans_id_from_cidfile(self):
+        api = f01_artifact_smoke
+        cid = "a" * 64
+        with tempfile.TemporaryDirectory() as temporary:
+            candidate = Path(temporary) / "candidate"
+            candidate.mkdir()
+            (candidate / "module.py").write_bytes(b"rdkit")
+            commands = []
+
+            def fake_run(command, **_kwargs):
+                commands.append(command)
+                if command[:3] == ["docker", "info", "--format"]:
+                    return subprocess.CompletedProcess(command, 0, "linux\n", "")
+                if command[:2] == ["docker", "create"]:
+                    Path(command[command.index("--cidfile") + 1]).write_text(
+                        cid + "\n", encoding="ascii",
+                    )
+                    return subprocess.CompletedProcess(command, 0, "malformed\n", "")
+                if command[:3] == ["docker", "rm", "--force"]:
+                    return subprocess.CompletedProcess(command, 0, cid + "\n", "")
+                if command[:5] == ["docker", "container", "ls", "--all", "--quiet"]:
+                    return subprocess.CompletedProcess(command, 0, "", "")
+                raise AssertionError(command)
+
+            with mock.patch.object(api.shutil, "which", return_value="docker"), \
+                    mock.patch.object(api, "_fixed_linux_image_config_id", return_value="sha256:" + "b" * 64), \
+                    mock.patch.object(api, "_docker_run", side_effect=fake_run):
+                with self.assertRaisesRegex(api.ArtifactError, "identidade inválida"):
+                    api._run_linux_candidate(
+                        candidate, api.RDKIT_WHEELS["linux"], 10, api.tree_digest(candidate)[1],
+                    )
+
+        removal = next(command for command in commands if command[:3] == ["docker", "rm", "--force"])
+        self.assertEqual(removal[-1], cid)
+
+    def test_create_timeout_still_cleans_id_from_cidfile(self):
+        api = f01_artifact_smoke
+        cid = "a" * 64
+        with tempfile.TemporaryDirectory() as temporary:
+            candidate = Path(temporary) / "candidate"
+            candidate.mkdir()
+            (candidate / "module.py").write_bytes(b"rdkit")
+            commands = []
+
+            def fake_run(command, **_kwargs):
+                commands.append(command)
+                if command[:3] == ["docker", "info", "--format"]:
+                    return subprocess.CompletedProcess(command, 0, "linux\n", "")
+                if command[:2] == ["docker", "create"]:
+                    Path(command[command.index("--cidfile") + 1]).write_text(
+                        cid + "\n", encoding="ascii",
+                    )
+                    raise api.ArtifactError("timeout")
+                if command[:3] == ["docker", "rm", "--force"]:
+                    return subprocess.CompletedProcess(command, 0, cid + "\n", "")
+                if command[:5] == ["docker", "container", "ls", "--all", "--quiet"]:
+                    return subprocess.CompletedProcess(command, 0, "", "")
+                raise AssertionError(command)
+
+            with mock.patch.object(api.shutil, "which", return_value="docker"), \
+                    mock.patch.object(api, "_fixed_linux_image_config_id", return_value="sha256:" + "b" * 64), \
+                    mock.patch.object(api, "_docker_run", side_effect=fake_run):
+                with self.assertRaisesRegex(api.ArtifactError, "timeout"):
                     api._run_linux_candidate(
                         candidate, api.RDKIT_WHEELS["linux"], 10, api.tree_digest(candidate)[1],
                     )

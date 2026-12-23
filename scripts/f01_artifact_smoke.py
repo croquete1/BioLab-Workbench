@@ -812,6 +812,18 @@ def _remove_candidate(container_id: str) -> None:
         raise ArtifactError("ausência do contentor não confirmada")
 
 
+def _read_created_container_id(cidfile: Path) -> str:
+    if cidfile.is_symlink() or not cidfile.is_file():
+        raise ArtifactError("docker create não deixou um cidfile regular")
+    try:
+        container_id = cidfile.read_text(encoding="ascii").strip()
+    except (OSError, UnicodeDecodeError) as error:
+        raise ArtifactError("cidfile do docker create não pôde ser lido") from error
+    if not re.fullmatch(r"[0-9a-f]{64}", container_id):
+        raise ArtifactError("cidfile do docker create contém um ID inválido")
+    return container_id
+
+
 def _identify_candidate(container_id: str, name: str) -> dict[str, object]:
     if not re.fullmatch(r"[0-9a-f]{64}", container_id):
         raise ArtifactError(f"docker create inválido, limpeza não confirmada para {name}")
@@ -883,6 +895,9 @@ def _run_linux_candidate(
     if "," in source or not candidate_root.is_dir() or candidate_root.is_symlink():
         raise ArtifactError("caminho de staging Linux inválido")
     name = "biolab-f01-smoke-" + uuid.uuid4().hex
+    cidfile = candidate_root.parent / f"{name}.cid"
+    if cidfile.exists() or cidfile.is_symlink():
+        raise ArtifactError("cidfile temporário já existe")
     result_path: Path | None = None
     started = time.monotonic()
     created_id: str | None = None
@@ -891,7 +906,8 @@ def _run_linux_candidate(
         raise ArtifactError("árvore extraída diverge do tamanho validado")
     try:
         command = [
-            "docker", "create", "--name", name, "--log-driver", "none",
+            "docker", "create", "--cidfile", str(cidfile), "--name", name,
+            "--log-driver", "none",
             "--network", "none", "--cpus", "1", "--memory", str(MEMORY_LIMIT_BYTES),
             "--memory-swap", str(MEMORY_LIMIT_BYTES), "--pids-limit", str(PROCESS_LIMIT),
             "--shm-size", "4096", "--read-only",
@@ -905,28 +921,29 @@ def _run_linux_candidate(
             "-I", "-S", "-B", "-c", rdkit_probe_code("/opt/candidate"),
         ]
         created = _docker_run(command)
+        if cidfile.exists() or cidfile.is_symlink():
+            created_id = _read_created_container_id(cidfile)
         if created.returncode != 0:
             raise ArtifactError(f"docker create falhou, limpeza não confirmada para {name}")
-        container_id = created.stdout.strip()
-        if re.fullmatch(r"[0-9a-f]{64}", container_id):
-            created_id = container_id
-        document = _identify_candidate(container_id, name)
+        if created_id is None or created.stdout.strip() != created_id:
+            raise ArtifactError(f"docker create devolveu identidade inválida para {name}")
+        document = _identify_candidate(created_id, name)
         _validate_linux_candidate_inspect(document, candidate_root, image_id)
-        started_result = _docker_run(["docker", "start", container_id])
+        started_result = _docker_run(["docker", "start", created_id])
         if started_result.returncode != 0:
             raise ArtifactError("docker start do smoke test falhou")
         try:
-            waited = _docker_run(["docker", "wait", container_id], timeout=WALL_TIMEOUT_SECONDS + 10)
+            waited = _docker_run(["docker", "wait", created_id], timeout=WALL_TIMEOUT_SECONDS + 10)
         except ArtifactError:
-            _docker_run(["docker", "kill", container_id])
+            _docker_run(["docker", "kill", created_id])
             raise
         if waited.returncode != 0 or waited.stdout.strip() != "0":
             raise ArtifactError("processo do smoke test terminou com falha")
-        state = _docker_inspect(container_id).get("State")
+        state = _docker_inspect(created_id).get("State")
         if not isinstance(state, dict) or state.get("OOMKilled") is not False or state.get("ExitCode") != 0:
             raise ArtifactError("container terminou por OOM ou com código inesperado")
         result_path = candidate_root.parent / "f01-result.json"
-        copied = _docker_run(["docker", "cp", f"{container_id}:/tmp/f01-result.json", str(result_path)])
+        copied = _docker_run(["docker", "cp", f"{created_id}:/tmp/f01-result.json", str(result_path)])
         if copied.returncode != 0 or result_path.is_symlink() or not result_path.is_file():
             raise ArtifactError("não foi possível recolher o resultado limitado")
         if result_path.stat().st_size > MAX_RESULT_BYTES:
@@ -953,9 +970,12 @@ def _run_linux_candidate(
         }
     finally:
         try:
+            if created_id is None and (cidfile.exists() or cidfile.is_symlink()):
+                created_id = _read_created_container_id(cidfile)
             if created_id is not None:
                 _remove_candidate(created_id)
         finally:
+            cidfile.unlink(missing_ok=True)
             if result_path is not None:
                 result_path.unlink(missing_ok=True)
 
