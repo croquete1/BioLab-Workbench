@@ -362,3 +362,13 @@ O índice fixado [f01-viewer-notices.json](f01-viewer-notices.json) cobre os 78 
 | tslib 2.9.1 | 0BSD | package/LICENSE.txt, SHA-256 210b19e543130388c68654b7497e967119ce17145f66ab7d85688fbd70f08751 |
 
 Para a ferramenta esbuild, a revisão da [#567](https://github.com/croquete1/BioLab-Workbench/pull/567) encontrou referências Go em ambos os binários. Os avisos Go e x/sys Linux constam de [F01-VIEWER-NATIVE.md](F01-VIEWER-NATIVE.md). São dependências da ferramenta de construção. Se o produto continuar a distribuir só JS/CSS, estas ferramentas não fazem parte do artefacto final. Se distribuir ferramentas ou caches, deve incluir os avisos aplicáveis. Manter a distribuição BioLab suspensa até fixar composição completa, confirmar os avisos transitivos e obter aprovação documental no SHA desta revisão. Este inventário não é parecer jurídico.
+
+## Textos de aviso do perfil Mol*
+
+Revisão técnica por agente — não independente. Base `103a8986eca38a058c4edf79b4579a2b28ca6dd7`, reserva [#7](https://github.com/croquete1/BioLab-Workbench/issues/7). Consulta documental em 2026-12-23.
+
+Os 78 pacotes atribuídos no índice têm 78 referências a avisos e 26 conteúdos SHA-256 distintos. [F01-VIEWER-NOTICES.md](F01-VIEWER-NOTICES.md) indexa os 26 ficheiros que preservam os bytes completos, agrupa os 78 pacotes por digest e regista os caminhos dos avisos nos tarballs. A regra `.gitattributes` do diretório impede a normalização de linhas e preserva os hashes. Para cada conteúdo, um tarball npm representativo foi conferido pelo tamanho e SRI do índice, identidade e versão em `package.json`, caminho regular e SHA-256 exato dos bytes do aviso. Nenhum pacote foi instalado, importado ou executado.
+
+Os 120 caminhos restantes do lock não estão atribuídos ao perfil. Trinta não têm um ficheiro separado de aviso no inventário: 26 variantes `@esbuild`, duas variantes `sass-embedded` para plataforma desconhecida, `@bufbuild/protobuf` e `varint`. O analisador [f01_viewer.py](../scripts/f01_viewer.py) recusa um metafile que atribua a saída a um pacote sem mapeamento. Isso é um controlo fail-closed sobre o metafile fornecido; não prova a composição de uma compilação que não foi executada. As proveniências e os avisos das ferramentas de build também não demonstram inclusão ou ausência de código gerado.
+
+O lote fecha a recuperação documental dos textos associados aos 78 pacotes atribuídos. Não fecha a revisão da composição efetiva, a cobertura de componentes gerados ou a elegibilidade de distribuição. A futura compilação tem de fornecer metafile e saídas autenticadas para essa decisão. Nenhuma distribuição ou execução foi autorizada.

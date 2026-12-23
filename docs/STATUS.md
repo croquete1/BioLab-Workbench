@@ -8,6 +8,10 @@ Correção metodológica: o primeiro pedido usava rota inválida. A segunda cons
 
 A #537 trata a sonda sintética Linux. A #569, HEAD 84f8ba6, usa o ID validado devolvido por docker create, acrescenta limpeza confirmada após falha de inspeção e exige 820 identidades na suite. O CI 51309290735 passou 8/8. As duas PRs têm comentários de revisão técnica por agente. A revisão independente do isolamento continua pendente. Em Windows, a sonda de 128 MiB não valida o VHDX de 1 GiB do candidato. Ambos os ensaios reais continuam NOT_RUN.
 
+A #570 entrou em `103a8986eca38a058c4edf79b4579a2b28ca6dd7`; o CI pré-merge `51318970188` e o pós-merge `51321613155` passaram os oito gates requeridos. A [revisão dos avisos](F01-ALTERNATIVES.md) materializa os 26 textos dos 78 pacotes atribuídos. Trinta nós do lock sem aviso autónomo estão fora da atribuição atual, e o analisador rejeita a sua atribuição num metafile fornecido. Isto não prova a composição de uma compilação real. A distribuição permanece suspensa.
+
+As #537 e #569 continuam baseadas em `8c6830da22bb68ba43d90d83149b9df9620c0a6e`, anterior à #570. O merge da #570 alterou apenas documentação; antes de qualquer merge das duas PRs, revalidar base, diff e os oito gates no SHA atualizado. A revisão independente de isolamento continua necessária.
+
 ## F01 — Composição do viewer e isolamento
 
 Base 2f1e0cb, [reserva #7](https://github.com/croquete1/BioLab-Workbench/issues/7#issuecomment-7987225027). O [comparador](F01-VIEWER.md) passa a distinguir a cobertura de JS e CSS. O lote de seis planos e dois âmbitos continua bloqueado. Em 2026-12-23, os três endpoints consultados por `python -m scripts.f01_batch --check-registries` devolveram HTTP 404. Exigir atestações autenticadas dos artefactos exatos e revisão da composição e dos direitos.

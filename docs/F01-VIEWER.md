@@ -43,7 +43,7 @@ python -m scripts.f01_viewer --notice node_modules/react
 python -m scripts.f01_viewer --metafile
 ~~~
 
-Os dois primeiros recebem o original indicado e emitem apenas diffs para revisão. Conferir os hashes dos originais e derivados em scripts/f01_pins.py. O terceiro recebe o package-lock.json original e compara a projeção com o [índice](f01-viewer-notices.json). O quarto recebe os bytes de um aviso do pacote indicado. Dos 198 pacotes, 168 têm avisos separados (59 textos distintos), incluindo os 78 mapeados. Os [30 restantes](F01-MATERIALS.md) exigem análise.
+Os dois primeiros recebem o original indicado e emitem apenas diffs para revisão. Conferir os hashes dos originais e derivados em scripts/f01_pins.py. O terceiro recebe o package-lock.json original e compara a projeção com o [índice](f01-viewer-notices.json). O quarto recebe os bytes de um aviso do pacote indicado. Dos 198 pacotes, 168 têm avisos separados (59 textos distintos); os 78 atribuídos ao perfil estão preservados em [F01-VIEWER-NOTICES.md](F01-VIEWER-NOTICES.md), em 26 textos distintos. Os [30 restantes](F01-MATERIALS.md) não têm aviso autónomo no índice e estão sem atribuição atual. O analisador recusa atribuições de pacote sem mapeamento no metafile, mas a composição real continua por validar.
 
 O último recebe o [metafile do esbuild](https://esbuild.github.io/api/#metafile) do perfil restrito. Rejeita entradas fora do perfil e contabiliza contribuições declaradas por pacote. Foi testado com dados sintéticos. Verificar separadamente resultados reais, cópias externas ao bundler, código dinâmico, licenças, isolamento, reprodução e atestação. Nenhum comando autoriza execução.
 
