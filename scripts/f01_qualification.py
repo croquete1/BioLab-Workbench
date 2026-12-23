@@ -1,9 +1,5 @@
 """Generate and validate the six synthetic-only producer probes."""
 import argparse
-import hashlib
-import shutil
-import tempfile
-import time
 import json
 import os
 from pathlib import Path
@@ -149,35 +145,6 @@ def check_probe_pair(candidate: str, system: str, head: str, run: dict, jobs: di
         raise ValueError("Incomplete runner evidence") from exc
 
 
-def runner_storage() -> dict:
-    """Check disposable host storage only. Never expose this file to a sandbox."""
-    size = sandbox.BUILD_SCRATCH
-    chunk = 4 * 1024**2
-    started = time.monotonic()
-    with tempfile.TemporaryDirectory(prefix="f01-storage-") as directory:
-        if shutil.disk_usage(directory).free < size * 2:
-            raise ValueError("Insufficient runner headroom")
-        path = Path(directory) / "capacity.bin"
-        written = hashlib.sha256()
-        with path.open("xb") as target:
-            for offset in range(0, size, chunk):
-                if time.monotonic() - started > 240 or (
-                    offset % (256 * 1024**2) == 0 and shutil.disk_usage(directory).free < size
-                ):
-                    raise ValueError("Runner storage budget exceeded")
-                block = os.urandom(min(chunk, size - offset))
-                if target.write(block) != len(block):
-                    raise ValueError("Incomplete write")
-                written.update(block)
-            target.flush()
-            os.fsync(target.fileno())
-        with path.open("rb") as source:
-            if path.stat().st_size != size or hashlib.file_digest(source, "sha256").digest() != written.digest():
-                raise ValueError("Storage verification failed")
-    return {"verified_runner_bytes": size, "elapsed_ms": int((time.monotonic() - started) * 1000),
-            "sha256": written.hexdigest(), "sandbox_access": False}
-
-
 def measure(report: dict) -> dict:
     limits = report["limits_required"]
     if limits != {"cpu_count": sandbox.BUILD_CPUS, "ram_bytes": sandbox.BUILD_MEMORY,
@@ -205,7 +172,8 @@ def main() -> None:
         report = inventory(args.candidate, args.system, os.environ)
         if args.limits:
             report["observed"] = measure(report)
-            report["runner_storage"] = runner_storage()
+            runner = sandbox.run_windows if os.name == "nt" else sandbox.run_linux
+            report["runner_storage"] = runner(build_probe=True, stream_probe=True)
             with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
                 print("digest=" + prep.build.fingerprint(report), file=output)
         print(json.dumps(report, sort_keys=True))

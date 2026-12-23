@@ -2,6 +2,8 @@
 
 ## F01.2 — recolha Linux e identidade de versão
 
+A #577 substitui a prova de armazenamento limitada ao anfitrião por uma prova de fluxo dedicado de 10 GiB. A escrita e a releitura isoladas são sequenciais, numa fase separada da compilação. O contrato de produção continua bloqueado até demonstrar espaço útil para ficheiros dos compiladores, revisão qualificada, proveniência e identidade independente do signatário.
+
 A #577 mede um ficheiro residente na sandbox durante a compilação repetida de uma fixture fixa. O alvo de teste é 5 GiB no tmpfs e 10 112 MiB no NTFS. Ambos ficam abaixo de 10 GiB. Os campos resident_verified_bytes e compiler não qualificam o produtor nem substituem a compilação dos candidatos.
 
 A #577 acrescenta escrita e releitura de 10 GiB no armazenamento temporário do runner, carga sintética de pelo menos 20 segundos na sandbox e verificação da separação dos jobs. O ficheiro de capacidade não entra na sandbox. Os 10 GiB úteis no isolamento e a identidade independente do signatário continuam por demonstrar.

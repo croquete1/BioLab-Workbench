@@ -1,3 +1,6 @@
+import hashlib
+import io
+import tempfile
 import unittest
 from unittest.mock import MagicMock, Mock, patch
 from subprocess import CompletedProcess
@@ -45,14 +48,31 @@ class QualificationTests(unittest.TestCase):
         for value in ("19", "0", "20x", "020", "2000000"):
             with self.assertRaises(q.sandbox.SandboxError):
                 q.sandbox._load_rounds(value)
-        with patch.object(q.sandbox, "BUILD_SCRATCH", 1024):
-            self.assertEqual(q.runner_storage()["verified_runner_bytes"], 1024)
-            with patch.object(q.shutil, "disk_usage", return_value=Mock(free=2047)):
-                with self.assertRaises(ValueError):
-                    q.runner_storage()
-            with patch.object(q.hashlib, "file_digest", return_value=Mock()):
-                with self.assertRaises(ValueError):
-                    q.runner_storage()
+        with patch.object(q.sandbox, "BUILD_SCRATCH", 1024), tempfile.TemporaryDirectory() as directory:
+            with patch.object(q.sandbox.shutil, "disk_usage", return_value=Mock(free=2047)):
+                with self.assertRaises(q.sandbox.SandboxError):
+                    q.sandbox._dedicated_stream(Mock())
+            for length in (0, 1023, 1024, 1025):
+                data = bytes(length)
+                with tempfile.TemporaryFile(dir=directory) as target:
+                    if length == 1024:
+                        self.assertEqual(q.sandbox._store_stream(io.BytesIO(data), target, directory),
+                                         hashlib.sha256(data).hexdigest())
+                    else:
+                        with self.assertRaises(q.sandbox.SandboxError):
+                            q.sandbox._store_stream(io.BytesIO(data), target, directory)
+                    self.assertLessEqual(target.tell(), 1024)
+            with tempfile.TemporaryFile(dir=directory) as target, patch.object(
+                    hashlib, "file_digest", return_value=Mock()):
+                with self.assertRaises(q.sandbox.SandboxError):
+                    q.sandbox._store_stream(io.BytesIO(bytes(1024)), target, directory)
+
+    def test_stream_requires_synthetic_profile(self):
+        for args in ({"build_probe": False}, {"build_probe": True, "candidate_source": Mock()}):
+            with self.assertRaises(q.sandbox.SandboxError):
+                q.sandbox.run_windows(stream_probe=True, **args)
+        with self.assertRaises(q.sandbox.SandboxError):
+            q.sandbox.validate_linux_inspect(_valid_inspect(), stream_probe=True)
 
     def test_linux_cancel_rejects_oom_and_residual_pid(self):
         state = dict(ExitCode=137, Running=False, OOMKilled=False, Pid=0, Error="")
