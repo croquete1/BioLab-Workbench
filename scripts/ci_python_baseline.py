@@ -37,8 +37,8 @@ As quatro provas de comparação de diagnósticos (#430) passaram nas seis confi
 As duas provas de integração v8 (#432) passaram nas seis configurações de 50130628099.
 As três provas de reconciliação e HTML (#434) passaram nas seis configurações de 50133660889.
 Na otimização da PR #447, a integração real exercita v1; a matriz v2, leitura e comparação permanecem na prova de evidências, sem repetir cargas.
-Total: 822 IDs (duas regressões de links, catorze regressões sintéticas F01.2,
-vinte e duas regressões do smoke RDKit (#568/#569) e três regressões adicionais da sandbox Windows).
+Total: 823 IDs (duas regressões de links, catorze regressões sintéticas F01.2,
+vinte e três regressões do smoke RDKit (#568/#569) e três regressões adicionais da sandbox Windows).
 Integração preservada nos dois SO, conforme #298 (49786865915).
 A prova de compilação própria #368 (49914932091) passou nos quatro
 percursos metadata, totalizando 16 identidades obrigatórias nessa suite.
@@ -346,6 +346,7 @@ REQUIRED_TESTS = {
         'test_f01_artifact_smoke.F01ArtifactSmokeTests.test_invalid_create_never_removes_by_name',
         'test_f01_artifact_smoke.F01ArtifactSmokeTests.test_invalid_create_output_still_cleans_id_from_cidfile',
         'test_f01_artifact_smoke.F01ArtifactSmokeTests.test_create_timeout_still_cleans_id_from_cidfile',
+        'test_f01_artifact_smoke.F01ArtifactSmokeTests.test_create_timeout_without_cidfile_recovers_only_labelled_id',
         'test_f01_artifact_smoke.F01ArtifactSmokeTests.test_removal_requires_confirmation_and_absence',
         'test_f01_artifact_smoke.F01ArtifactSmokeTests.test_linux_container_inspect_requires_exact_image_and_read_only_mount',
         'test_f01_artifact_smoke.F01ArtifactSmokeTests.test_linux_image_manifest_digest_is_distinct_from_config_id',

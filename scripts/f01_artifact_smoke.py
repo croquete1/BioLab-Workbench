@@ -72,6 +72,7 @@ LINUX_IMAGE = "python@" + LINUX_IMAGE_DIGEST
 MEMORY_LIMIT_BYTES = 512 * 1024 * 1024
 PROCESS_LIMIT = 32
 TMPFS_LIMIT_BYTES = 32 * 1024 * 1024
+CANDIDATE_LABEL = "org.biolab.f01.smoke"
 WALL_TIMEOUT_SECONDS = 45
 WINDOWS_VOLUME_LIMIT_BYTES = 1024 * 1024 * 1024
 RESULT_MARKER = "F01_RDKIT_RESULT="
@@ -839,6 +840,27 @@ def _identify_candidate(container_id: str, name: str) -> dict[str, object]:
     return document
 
 
+def _find_candidate_by_label(name: str, marker: str) -> str | None:
+    result = _docker_run([
+        "docker", "container", "ls", "--all", "--quiet", "--no-trunc",
+        "--filter", f"label={CANDIDATE_LABEL}={marker}",
+    ])
+    if result.returncode != 0:
+        raise ArtifactError("não foi possível procurar o contentor criado")
+    identifiers = result.stdout.splitlines()
+    if not identifiers:
+        return None
+    if len(identifiers) != 1 or not re.fullmatch(r"[0-9a-f]{64}", identifiers[0]):
+        raise ArtifactError("a procura do contentor devolveu IDs ambíguos ou inválidos")
+    container_id = identifiers[0]
+    document = _identify_candidate(container_id, name)
+    config = document.get("Config")
+    labels = config.get("Labels") if isinstance(config, dict) else None
+    if not isinstance(labels, dict) or labels.get(CANDIDATE_LABEL) != marker:
+        raise ArtifactError("etiqueta do contentor não confirma a tentativa")
+    return container_id
+
+
 def _fixed_linux_image_config_id() -> str | None:
     result = _docker_run(["docker", "image", "inspect", LINUX_IMAGE])
     if result.returncode != 0:
@@ -894,7 +916,8 @@ def _run_linux_candidate(
     source = str(candidate_root.resolve())
     if "," in source or not candidate_root.is_dir() or candidate_root.is_symlink():
         raise ArtifactError("caminho de staging Linux inválido")
-    name = "biolab-f01-smoke-" + uuid.uuid4().hex
+    marker = uuid.uuid4().hex
+    name = "biolab-f01-smoke-" + marker
     cidfile = candidate_root.parent / f"{name}.cid"
     if cidfile.exists() or cidfile.is_symlink():
         raise ArtifactError("cidfile temporário já existe")
@@ -907,7 +930,7 @@ def _run_linux_candidate(
     try:
         command = [
             "docker", "create", "--cidfile", str(cidfile), "--name", name,
-            "--log-driver", "none",
+            "--label", f"{CANDIDATE_LABEL}={marker}", "--log-driver", "none",
             "--network", "none", "--cpus", "1", "--memory", str(MEMORY_LIMIT_BYTES),
             "--memory-swap", str(MEMORY_LIMIT_BYTES), "--pids-limit", str(PROCESS_LIMIT),
             "--shm-size", "4096", "--read-only",
@@ -971,7 +994,14 @@ def _run_linux_candidate(
     finally:
         try:
             if created_id is None and (cidfile.exists() or cidfile.is_symlink()):
-                created_id = _read_created_container_id(cidfile)
+                try:
+                    created_id = _read_created_container_id(cidfile)
+                except ArtifactError as cidfile_error:
+                    created_id = _find_candidate_by_label(name, marker)
+                    if created_id is None:
+                        raise cidfile_error
+            elif created_id is None:
+                created_id = _find_candidate_by_label(name, marker)
             if created_id is not None:
                 _remove_candidate(created_id)
         finally:

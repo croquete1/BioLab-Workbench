@@ -19,7 +19,7 @@ PATTERNS = {
     'metadata': 'e2e_metadata.py',
 }
 # Pisos unitários: #321 (49827266549) e regressões #323 (49827001647),
-# 822 IDs em 74 módulos: inclui a prova F01.2 de artefacto fixado e as
+# 823 IDs em 74 módulos: inclui a prova F01.2 de artefacto fixado e as
 # regressões de staging/ACL Windows, sem repetir os casos sintéticos existentes.
 # Crescimento livre; reduções ou movimentos deliberados exigem revisão.
 MIN_MODULE_TESTS = {
@@ -58,7 +58,7 @@ MIN_MODULE_TESTS = {
         'test_dependency_lock': 3,
         'test_docs_links': 16,
         'test_evidence_compare_once': 5,
-        'test_f01_artifact_smoke': 22,
+        'test_f01_artifact_smoke': 23,
         'test_f01_sandbox': 17,
         'test_exchange_log_pack': 11,
         'test_graphics_inventory': 31,

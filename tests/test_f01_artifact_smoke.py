@@ -539,6 +539,7 @@ class F01ArtifactSmokeTests(unittest.TestCase):
                     "Os": "linux", "Architecture": "amd64",
                 }]), ""),
                 subprocess.CompletedProcess([], 0, "invalid id\n", ""),
+                subprocess.CompletedProcess([], 0, "", ""),
             ]
             with mock.patch.object(f01_artifact_smoke.shutil, "which", return_value="docker"), \
                     mock.patch.object(f01_artifact_smoke, "_docker_run", side_effect=results) as run:
@@ -546,7 +547,7 @@ class F01ArtifactSmokeTests(unittest.TestCase):
                     f01_artifact_smoke._run_linux_candidate(
                         candidate, f01_artifact_smoke.RDKIT_WHEELS["linux"], 10, 5,
                     )
-            self.assertEqual(run.call_count, 3)
+            self.assertEqual(run.call_count, 4)
 
     def test_candidate_identity_and_cleanup_only_retry(self):
         api = f01_artifact_smoke
@@ -668,6 +669,66 @@ class F01ArtifactSmokeTests(unittest.TestCase):
                         candidate, api.RDKIT_WHEELS["linux"], 10, api.tree_digest(candidate)[1],
                     )
 
+        removal = next(command for command in commands if command[:3] == ["docker", "rm", "--force"])
+        self.assertEqual(removal[-1], cid)
+
+    def test_create_timeout_without_cidfile_recovers_only_labelled_id(self):
+        api = f01_artifact_smoke
+        cid = "a" * 64
+        with tempfile.TemporaryDirectory() as temporary:
+            candidate = Path(temporary) / "candidate"
+            candidate.mkdir()
+            (candidate / "module.py").write_bytes(b"rdkit")
+            commands = []
+            marker = None
+            container_name = None
+
+            def fake_run(command, **_kwargs):
+                nonlocal marker, container_name
+                commands.append(command)
+                if command[:3] == ["docker", "info", "--format"]:
+                    return subprocess.CompletedProcess(command, 0, "linux\n", "")
+                if command[:2] == ["docker", "create"]:
+                    label = command[command.index("--label") + 1]
+                    self.assertRegex(label, r"^org\.biolab\.f01\.smoke=[0-9a-f]{32}$")
+                    marker = label.partition("=")[2]
+                    container_name = command[command.index("--name") + 1]
+                    raise api.ArtifactError("timeout")
+                if command[:6] == ["docker", "container", "ls", "--all", "--quiet", "--no-trunc"]:
+                    if any(argument.startswith("label=") for argument in command):
+                        return subprocess.CompletedProcess(command, 0, cid + "\n", "")
+                    return subprocess.CompletedProcess(command, 0, "", "")
+                if command[:2] == ["docker", "inspect"]:
+                    self.assertIsNotNone(marker)
+                    self.assertIsNotNone(container_name)
+                    return subprocess.CompletedProcess(command, 0, json.dumps([{
+                        "Id": cid,
+                        "Name": "/" + container_name,
+                        "Config": {"Labels": {api.CANDIDATE_LABEL: marker}},
+                    }]), "")
+                if command[:3] == ["docker", "rm", "--force"]:
+                    return subprocess.CompletedProcess(command, 0, cid + "\n", "")
+                if command[:5] == ["docker", "container", "ls", "--all", "--quiet"]:
+                    return subprocess.CompletedProcess(command, 0, "", "")
+                raise AssertionError(command)
+
+            with mock.patch.object(api.shutil, "which", return_value="docker"), \
+                    mock.patch.object(api, "_fixed_linux_image_config_id", return_value="sha256:" + "b" * 64), \
+                    mock.patch.object(api, "_docker_run", side_effect=fake_run):
+                with self.assertRaisesRegex(api.ArtifactError, "timeout"):
+                    api._run_linux_candidate(
+                        candidate, api.RDKIT_WHEELS["linux"], 10, api.tree_digest(candidate)[1],
+                    )
+
+        lookup = next(
+            command for command in commands
+            if command[:3] == ["docker", "container", "ls"]
+            and any(argument.startswith("label=") for argument in command)
+        )
+        self.assertTrue(any(
+            argument.startswith("label=" + api.CANDIDATE_LABEL + "=")
+            for argument in lookup
+        ))
         removal = next(command for command in commands if command[:3] == ["docker", "rm", "--force"])
         self.assertEqual(removal[-1], cid)
 
