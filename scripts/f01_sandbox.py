@@ -1082,8 +1082,7 @@ def _inspect_created_probe(container_id: str, name: str) -> dict[str, object]:
     if document.get("Id") != container_id or document.get("Name") != "/" + name:
         raise SandboxError(f"identidade divergente, limpeza não confirmada para {name}")
     if initial_error is not None:
-        _remove_linux_probe(container_id)
-        raise SandboxError("inspeção inicial falhou, contentor removido sem arranque") from initial_error
+        raise SandboxError("inspeção inicial falhou, contentor não será iniciado") from initial_error
     return document
 
 
@@ -1098,9 +1097,10 @@ def run_linux() -> dict[str, object]:
     name = f"biolab-f01-{uuid.uuid4().hex}"
     started = time.monotonic()
     container_id = _require_success(_run(linux_create_command(name)), "docker create")
-    document = _inspect_created_probe(container_id, name)
-    # Só uma identidade confirmada pode chegar ao arranque ou ao bloco de limpeza.
     try:
+        # A inspeção decide se pode arrancar; a limpeza usa apenas o ID completo
+        # devolvido diretamente por `docker create`, nunca o nome do contentor.
+        document = _inspect_created_probe(container_id, name)
         validate_linux_inspect(document)
         _require_success(_run(["docker", "start", container_id]), "docker start")
         _wait_for_linux_process_test_ready(container_id)

@@ -258,7 +258,7 @@ class F01SandboxTests(unittest.TestCase):
                 with self.assertRaises(f01_sandbox.SandboxError):
                     f01_sandbox._probe_metrics(f"{f01_sandbox.MARKER}{invalid}")
 
-    def test_linux_unconfirmed_identity_never_starts_or_removes(self):
+    def test_linux_unconfirmed_identity_never_starts_and_removes_only_created_id(self):
         for created, inspected, name in (
             ("other", "a" * 64, None), ("a" * 12, "a" * 64, None),
             ("a" * 64, "b" * 64, None), ("a" * 64, "a" * 64, "/other"),
@@ -273,6 +273,10 @@ class F01SandboxTests(unittest.TestCase):
                     generated = next(c[3] for c in calls if c[1] == "create")
                     output = json.dumps([{**_valid_inspect(), "Id": inspected,
                                           "Name": name or "/" + generated}])
+                elif command[1] == "rm":
+                    output = created
+                elif command[1] == "container":
+                    output = ""
                 elif command[1] in ("info", "image"):
                     output = "linux"
                 else:
@@ -284,9 +288,14 @@ class F01SandboxTests(unittest.TestCase):
                     patch.object(f01_sandbox, "_run", side_effect=fake):
                 with self.assertRaises(f01_sandbox.SandboxError):
                     f01_sandbox.run_linux()
-                self.assertNotIn("rm", [c[1] for c in calls])
+                self.assertNotIn("start", [c[1] for c in calls])
+                removals = [c[3] for c in calls if c[:3] == ["docker", "rm", "--force"]]
+                if f01_sandbox.re.fullmatch(r"[0-9a-f]{64}", created):
+                    self.assertEqual(removals, [created])
+                else:
+                    self.assertEqual(removals, [])
 
-    def test_linux_inspection_retry_only_recovers_cleanup(self):
+    def test_linux_inspection_retry_never_authorizes_start(self):
         identity = "a" * 64
         name = "biolab-f01-" + "b" * 32
         for retry, removable in (
@@ -297,13 +306,41 @@ class F01SandboxTests(unittest.TestCase):
             with self.subTest(removable=removable), patch.object(
                 f01_sandbox, "_docker_json", side_effect=[ValueError("invalid JSON"), retry],
             ), patch.object(f01_sandbox, "_remove_linux_probe") as remove:
-                message = "removido sem arranque" if removable else "limpeza não confirmada"
-                with self.assertRaisesRegex(f01_sandbox.SandboxError, message):
+                with self.assertRaises(f01_sandbox.SandboxError):
                     f01_sandbox._inspect_created_probe(identity, name)
-                if removable:
-                    remove.assert_called_once_with(identity)
-                else:
-                    remove.assert_not_called()
+                remove.assert_not_called()
+
+    def test_linux_created_container_is_removed_when_both_inspections_fail(self):
+        identity = "a" * 64
+        calls = []
+
+        def fake_run(command, **_kwargs):
+            calls.append(command)
+            if command[:3] == ["docker", "info", "--format"]:
+                return subprocess.CompletedProcess(command, 0, "linux", "")
+            if command[:3] == ["docker", "image", "inspect"]:
+                return subprocess.CompletedProcess(command, 0, "sha256:image", "")
+            if command[:2] == ["docker", "create"]:
+                return subprocess.CompletedProcess(command, 0, identity, "")
+            if command[:2] == ["docker", "inspect"]:
+                return subprocess.CompletedProcess(command, 1, "", "daemon temporarily unavailable")
+            if command[:3] == ["docker", "rm", "--force"]:
+                return subprocess.CompletedProcess(command, 0, identity, "")
+            if command[:3] == ["docker", "container", "ls"]:
+                return subprocess.CompletedProcess(command, 0, "", "")
+            self.fail(f"comando Docker inesperado: {command}")
+
+        with patch.object(f01_sandbox.shutil, "which", return_value="docker"), \
+             patch.object(f01_sandbox, "_run", side_effect=fake_run):
+            with self.assertRaisesRegex(f01_sandbox.SandboxError, "inspeção falhou"):
+                f01_sandbox.run_linux()
+
+        self.assertNotIn("start", [command[1] for command in calls])
+        self.assertEqual(
+            [command[3] for command in calls if command[:3] == ["docker", "rm", "--force"]],
+            [identity],
+        )
+        self.assertTrue(any(command[:3] == ["docker", "container", "ls"] for command in calls))
 
     def test_linux_cleanup_requires_positive_absence(self):
         identity = "a" * 64
