@@ -2,11 +2,11 @@
 
 ## F01 — Avisos nativos e atestações por digest
 
-Na base 17e6169, [53 e 45 referências Go](F01-VIEWER-NATIVE.md) nos dois esbuild. Em 2026-12-23, consulta alternativa ao [registo GitHub por organização](https://docs.github.com/en/rest/orgs/attestations) com gh api orgs/ORG/attestations/sha256:DIGEST. HTTP 404 para os quatro SHA-256 finais de ROWS em scripts/f01_rdkit_matrix.py sob conda-forge e para as duas wheels de scripts/f01_batch.py sob rdkit. Não foi recuperado qualquer envelope por esta via. Um 404 não estabelece inexistência global. Exigir o bundle verificável do produtor para os bytes exatos. Sem mudança de elegibilidade ou contagens.
+Na base 17e6169, [53 e 45 referências Go](F01-VIEWER-NATIVE.md) nos dois esbuild. A consulta GitHub documentada e a evidência direta do PyPI constam abaixo. Os resultados não alteram a elegibilidade de nenhum artefacto.
 
 Correção metodológica: o primeiro pedido usava rota inválida. A segunda consulta usou o POST bulk-list documentado por digest e também devolveu 404. PyPI identifica expressamente as duas wheels cp315 Linux e Windows como sem proveniência. [F01-ALTERNATIVES.md](F01-ALTERNATIVES.md) compara as vias. Assinar localmente ou publicar noutro canal provaria, no máximo, o publicador. Uma compilação própria atestada poderia qualificar artefactos novos após revisão independente e autorização de execução. Nenhuma distribuição aprovada.
 
-A #537 trata a sonda sintética Linux. Na base indicada, o ensaio RDKit ainda usa o nome para gestão e remoção, sem a mesma confirmação de identidade. Exigir revisão própria antes de ativar. Em Windows, a sonda de 128 MiB não valida o VHDX de 1 GiB do candidato. Ambos os ensaios reais continuam NOT_RUN.
+A #537 trata a sonda sintética Linux. A #569, HEAD 84f8ba6, usa o ID validado devolvido por docker create, acrescenta limpeza confirmada após falha de inspeção e exige 820 identidades na suite. O CI 51309290735 passou 8/8. As duas PRs têm comentários de revisão técnica por agente. A revisão independente do isolamento continua pendente. Em Windows, a sonda de 128 MiB não valida o VHDX de 1 GiB do candidato. Ambos os ensaios reais continuam NOT_RUN.
 
 ## F01 — Composição do viewer e isolamento
 
