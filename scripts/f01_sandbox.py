@@ -26,6 +26,7 @@ if TYPE_CHECKING:
 LINUX_IMAGE = (
     "ubuntu@sha256:261d8cb462e9e7dba34577fd5e443220b1d9cc650157958bbab4523a5c5124e2"
 )
+LINUX_PROBE_LABEL = "org.biolab.f01.probe"
 MEMORY_LIMIT_BYTES = 512 * 1024 * 1024
 TMPFS_LIMIT_BYTES = 32 * 1024 * 1024
 SHM_LIMIT_BYTES = 4096
@@ -731,12 +732,17 @@ def _require_success(result: subprocess.CompletedProcess[str], operation: str) -
     return result.stdout.strip()
 
 
-def linux_create_command(name: str) -> list[str]:
+def linux_create_command(name: str, cidfile: Path, marker: str) -> list[str]:
     """Construir apenas o container fixo de prova, sem aceitar comandos externos."""
     if not re.fullmatch(r"biolab-f01-[0-9a-f]{32}", name):
         raise ValueError("nome de container inválido")
+    if not re.fullmatch(r"[0-9a-f]{32}", marker):
+        raise ValueError("etiqueta de container inválida")
+    if cidfile.exists() or cidfile.is_symlink():
+        raise ValueError("cidfile já existe")
     return [
-        "docker", "create", "--name", name,
+        "docker", "create", "--cidfile", str(cidfile), "--name", name,
+        "--label", f"{LINUX_PROBE_LABEL}={marker}",
         "--network", "none", "--cpus", "1",
         "--memory", str(MEMORY_LIMIT_BYTES), "--memory-swap", str(MEMORY_LIMIT_BYTES),
         "--pids-limit", str(PROCESS_LIMIT), "--shm-size", str(SHM_LIMIT_BYTES), "--read-only",
@@ -1048,6 +1054,102 @@ def _windows_probe_environment(root: Path, guard: Path, parent: Path) -> dict[st
     }
 
 
+def _remove_linux_probe(container_id: str) -> None:
+    if not re.fullmatch(r"[0-9a-f]{64}", container_id):
+        raise SandboxError("identificador de limpeza inválido")
+    removed = _require_success(
+        _run(["docker", "rm", "--force", container_id]), "remoção do contentor sintético",
+    )
+    if removed != container_id:
+        raise SandboxError("remoção não confirmou o identificador do contentor")
+    remaining = _require_success(
+        _run(["docker", "container", "ls", "--all", "--quiet", "--no-trunc",
+              "--filter", f"id={container_id}"]),
+        "confirmação da ausência do contentor",
+    )
+    if remaining:
+        raise SandboxError("contentor sintético persistiu após a limpeza")
+
+
+def _read_linux_probe_id(cidfile: Path) -> str:
+    if cidfile.is_symlink() or not cidfile.is_file():
+        raise SandboxError("cidfile não é um ficheiro regular")
+    try:
+        data = cidfile.read_bytes()
+        if len(data) > 66:
+            raise SandboxError("cidfile excede o limite")
+        text = data.decode("ascii")
+    except (OSError, UnicodeDecodeError) as error:
+        raise SandboxError("cidfile inválido") from error
+    if text.endswith("\r\n"):
+        text = text[:-2]
+    elif text.endswith("\n"):
+        text = text[:-1]
+    if not re.fullmatch(r"[0-9a-f]{64}", text):
+        raise SandboxError("cidfile não contém um ID completo")
+    return text
+
+
+def _find_linux_probe_by_label(name: str, marker: str) -> str | None:
+    result = _run([
+        "docker", "container", "ls", "--all", "--quiet", "--no-trunc",
+        "--filter", f"label={LINUX_PROBE_LABEL}={marker}",
+    ])
+    if result.returncode != 0:
+        raise SandboxError("não foi possível procurar o contentor criado")
+    identifiers = result.stdout.splitlines()
+    if not identifiers:
+        return None
+    if len(identifiers) != 1 or not re.fullmatch(r"[0-9a-f]{64}", identifiers[0]):
+        raise SandboxError("a procura por etiqueta devolveu IDs ambíguos ou inválidos")
+    container_id = identifiers[0]
+    document = _docker_json(container_id)
+    config = document.get("Config")
+    labels = config.get("Labels") if isinstance(config, dict) else None
+    if (document.get("Id") != container_id or document.get("Name") != "/" + name
+            or not isinstance(labels, dict)
+            or labels.get(LINUX_PROBE_LABEL) != marker):
+        raise SandboxError("a identidade do contentor não confirma a tentativa")
+    return container_id
+
+
+def _recover_linux_probe_id(cidfile: Path, name: str, marker: str) -> str | None:
+    if cidfile.exists() or cidfile.is_symlink():
+        try:
+            return _read_linux_probe_id(cidfile)
+        except SandboxError as cidfile_error:
+            recovered = _find_linux_probe_by_label(name, marker)
+            if recovered is None:
+                raise cidfile_error
+            return recovered
+    return _find_linux_probe_by_label(name, marker)
+
+
+def _inspect_created_probe(container_id: str, name: str, marker: str) -> dict[str, object]:
+    if not re.fullmatch(r"[0-9a-f]{64}", container_id):
+        raise SandboxError(f"identificador inválido, limpeza não confirmada para {name}")
+    errors = (SandboxError, OSError, ValueError, subprocess.TimeoutExpired)
+    initial_error = None
+    try:
+        document = _docker_json(container_id)
+    except errors as first:
+        # A segunda leitura pode confirmar a identidade, nunca autorizar o arranque.
+        initial_error = first
+        try:
+            document = _docker_json(container_id)
+        except errors as second:
+            raise SandboxError(f"inspeção falhou, limpeza não confirmada para {name}") from second
+    config = document.get("Config")
+    labels = config.get("Labels") if isinstance(config, dict) else None
+    if (document.get("Id") != container_id or document.get("Name") != "/" + name
+            or not isinstance(labels, dict)
+            or labels.get(LINUX_PROBE_LABEL) != marker):
+        raise SandboxError(f"identidade divergente, limpeza não confirmada para {name}")
+    if initial_error is not None:
+        raise SandboxError("inspeção inicial falhou, contentor não será iniciado") from initial_error
+    return document
+
+
 def run_linux() -> dict[str, object]:
     if shutil.which("docker") is None:
         raise SandboxError("Docker CLI indisponível")
@@ -1056,14 +1158,40 @@ def run_linux() -> dict[str, object]:
         raise SandboxError("a prova F01.2 exige um Docker Engine Linux")
     image = _run(["docker", "image", "inspect", LINUX_IMAGE, "--format", "{{.Id}}"])
     _require_success(image, "verificação da imagem por digest")
-    name = f"biolab-f01-{uuid.uuid4().hex}"
-    container_id = ""
+    marker = uuid.uuid4().hex
+    name = f"biolab-f01-{marker}"
+    probe_directory = tempfile.TemporaryDirectory(prefix="biolab-f01-probe-")
+    cidfile = Path(probe_directory.name) / "container.id"
     started = time.monotonic()
+    created_id: str | None = None
+    recovery_by_label = False
     try:
-        container_id = _require_success(_run(linux_create_command(name)), "docker create")
-        if not re.fullmatch(r"[0-9a-f]{12,64}", container_id):
-            raise SandboxError("Docker devolveu um identificador inválido")
-        validate_linux_inspect(_docker_json(container_id))
+        created = _run(linux_create_command(name, cidfile, marker))
+        try:
+            cidfile_id = _read_linux_probe_id(cidfile)
+            created_id = cidfile_id
+        except SandboxError:
+            cidfile_id = None
+        output_id = created.stdout.strip()
+        if (created.returncode == 0 and re.fullmatch(r"[0-9a-f]{64}", output_id)
+                and cidfile_id is not None and output_id != cidfile_id):
+            created_id = None
+            recovery_by_label = True
+            created_id = _find_linux_probe_by_label(name, marker)
+        elif created.returncode == 0 and re.fullmatch(r"[0-9a-f]{64}", output_id):
+            created_id = output_id
+        elif cidfile_id is None:
+            created_id = _find_linux_probe_by_label(name, marker)
+        if created.returncode != 0:
+            _require_success(created, "docker create")
+        if (not re.fullmatch(r"[0-9a-f]{64}", output_id)
+                or cidfile_id is None or output_id != cidfile_id):
+            raise SandboxError(f"docker create devolveu identidade inválida para {name}")
+        container_id = output_id
+        # A inspeção decide se pode arrancar; a limpeza usa apenas o ID completo
+        # confirmado no stdout e no cidfile, nunca o nome do contentor.
+        document = _inspect_created_probe(container_id, name, marker)
+        validate_linux_inspect(document)
         _require_success(_run(["docker", "start", container_id]), "docker start")
         _wait_for_linux_process_test_ready(container_id)
 
@@ -1125,13 +1253,16 @@ def run_linux() -> dict[str, object]:
             "container_removed": True,
         }
     finally:
-        if container_id:
-            removal = _run(["docker", "rm", "--force", container_id])
-            if removal.returncode != 0:
-                raise SandboxError("não foi possível remover o container sintético")
-            remaining = _run(["docker", "inspect", container_id])
-            if remaining.returncode == 0:
-                raise SandboxError("container sintético persistiu após a limpeza")
+        try:
+            if created_id is None:
+                if recovery_by_label:
+                    created_id = _find_linux_probe_by_label(name, marker)
+                else:
+                    created_id = _recover_linux_probe_id(cidfile, name, marker)
+            if created_id is not None:
+                _remove_linux_probe(created_id)
+        finally:
+            probe_directory.cleanup()
 
 
 def _powershell(
