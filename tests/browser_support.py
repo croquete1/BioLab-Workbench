@@ -9,6 +9,19 @@ CLEANUP_S = 5
 class BrowserDirectory(tempfile.TemporaryDirectory):
     """Perfil próprio: esperar de forma limitada por escritas residuais do browser."""
 
+    def __exit__(self, exc_type, exc_value, traceback):
+        try:
+            return super().__exit__(exc_type, exc_value, traceback)
+        except OSError as cleanup_error:
+            if exc_value is None:
+                raise
+            # A limpeza não deve ocultar a falha que levou à saída do teste.
+            # Anotar só o código, sem publicar o caminho do perfil temporário.
+            code = cleanup_error.errno
+            suffix = f' (errno {code})' if type(code) is int else ''
+            exc_value.add_note(f'Falhou também a limpeza do perfil Chromium{suffix}.')
+            return False
+
     def cleanup(self):
         deadline = time.monotonic() + CLEANUP_S
         while True:
