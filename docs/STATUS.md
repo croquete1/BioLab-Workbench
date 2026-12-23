@@ -1,5 +1,9 @@
 # Estado e continuidade
 
+## F01.1 — revisão de requisitos dos onze candidatos
+
+Na base 4cee788 após a #574 (CI pré e pós-merge 8/8), a [revisão dos manifestos](F01-REVIEW.md) confirma os 11 blobs de licença e regista os 17 manifestos do [dossier](https://github.com/croquete1/BioLab-Workbench/issues/7#issuecomment-7999124154). ToolUniverse e TDC têm requisitos incompatíveis de NumPy num ambiente comum. Aguardar decisão do proprietário por item no HEAD revisto. Mantêm-se as exclusões de distribuição e execução e os bloqueios de composição, direitos e proveniência. Sem alteração à checklist.
+
 ## F01 — Avisos nativos e atestações por digest
 
 Na base 17e6169, [53 e 45 referências Go](F01-VIEWER-NATIVE.md) nos dois esbuild. A consulta GitHub documentada e a evidência direta do PyPI constam abaixo. Os resultados não alteram a elegibilidade de nenhum artefacto.
