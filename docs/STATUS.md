@@ -2,7 +2,11 @@
 
 ## F01.1 — revisão de requisitos dos onze candidatos
 
-Na base 4cee788 após a #574 (CI pré e pós-merge 8/8), a [revisão dos manifestos](F01-REVIEW.md) confirma os 11 blobs de licença e regista os 17 manifestos do [dossier](https://github.com/croquete1/BioLab-Workbench/issues/7#issuecomment-7999124154). ToolUniverse e TDC têm requisitos incompatíveis de NumPy num ambiente comum. Aguardar decisão do proprietário por item no HEAD revisto. Mantêm-se as exclusões de distribuição e execução e os bloqueios de composição, direitos e proveniência. Sem alteração à checklist.
+F01.1 encerrada. A checklist passa a 4/47 critérios e 1/14 fases. O [inventário](UPSTREAMS.md) fixa as revisões e licenças de código dos onze candidatos. A [revisão dos 17 manifestos](F01-REVIEW.md) regista requisitos, dependências e riscos, incluindo os intervalos incompatíveis de NumPy de ToolUniverse e TDC. A verificação dos onze documentos de licença e dos manifestos usou apenas leitura em memória, sem importar recursos.
+
+A [aprovação do proprietário em regime F01 assistido](https://github.com/croquete1/BioLab-Workbench/pull/575#issuecomment-7999213322) abrange cada item da #575 em `e04fdc10e401dae0e3e421494293982705aea0a1`. O [merge](https://github.com/croquete1/BioLab-Workbench/commit/5b27172adfe3e231842c2f233aaff37c2b81608e) preservou a árvore aprovada. O [CI pré-merge](https://github.com/croquete1/BioLab-Workbench/actions/runs/51374905502) e o [pós-merge](https://github.com/croquete1/BioLab-Workbench/actions/runs/51376460354) passaram 8/8 em Windows e Linux. Revisão técnica por agente — não independente.
+
+F01.2 e F01.3 continuam abertas. O job `upstream-smoke` foi ignorado nos dois runs. Mantêm-se todas as exclusões e adiamentos da #575. Antes de qualquer ensaio, demonstrar proveniência, composição e direitos do artefacto específico, qualificar o isolamento e obter revisão e autorização aplicáveis por sistema operativo. Nenhuma distribuição foi admitida.
 
 ## F01 — Avisos nativos e atestações por digest
 

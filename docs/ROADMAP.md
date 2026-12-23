@@ -2,7 +2,7 @@
 
 **Revisão 0.4 · 2026-12-08 · 14 fases / 47 critérios**
 
-Estado desta checklist: **3/47 critérios encerrados; 1/14 fases encerradas (F00)**.
+Estado desta checklist: **4/47 critérios encerrados; 1/14 fases encerradas (F00)**.
 
 O estado oficial é o da checklist na main, com referência à evidência integrada e ao CI pós-merge. O resumo inicial é verificado automaticamente: deve refletir as contagens e identificar todas as fases integralmente encerradas (ou `nenhuma`), na ordem da checklist. `[x]` só com referência à evidência na main e validação pós-merge; `[ ]` significa aberto. Cada critério fechado termina com um único marcador `Evidência:` seguido do URL canónico do commit na main (SHA de 40 caracteres hexadecimais minúsculos); não incluir texto posterior nem esse marcador de fecho em critérios abertos. A validação sintática não é um renderizador Markdown nem prova do mérito da evidência. O validador aceita quebras LF, CRLF e CR; separadores Unicode ou de controlo não podem criar critérios. Não medir avanço por número de commits. Não antecipar autonomia/distribuição para compensar critérios em falta.
 
@@ -14,7 +14,7 @@ Os títulos das fases e as descrições dos critérios usam texto simples, com p
 - [x] F00.3 Validador documental e regras de proteção verificadas na main. Evidência: https://github.com/croquete1/BioLab-Workbench/commit/8d80928d798323a38fa7861c3dd34d5a9598e5ea
 
 ## F01 — Auditoria e seleção de upstreams
-- [ ] F01.1 Fixar SHA/tag, licença, requisitos, dependências e riscos de DrugClaw, ToolUniverse, Biomni, DeepMol, Mol*, RDKit e candidatos de execução; inventário verificável, sem importar recursos não autorizados.
+- [x] F01.1 Fixar SHA/tag, licença, requisitos, dependências e riscos de DrugClaw, ToolUniverse, Biomni, DeepMol, Mol*, RDKit e candidatos de execução; inventário verificável, sem importar recursos não autorizados. Evidência: https://github.com/croquete1/BioLab-Workbench/commit/5b27172adfe3e231842c2f233aaff37c2b81608e
 - [ ] F01.2 Compilar/executar smoke tests mínimos dos candidatos em Windows/Linux, com ambiente isolado, sem APIs pagas; medir RAM/VRAM/disco/tempo e falhas; registar incompatibilidades.
 - [ ] F01.3 Comparar fork DrugClaw vs núcleo Rust mínimo com adaptadores externos, provar contrato de integração e decidir em ADR; não confundir compatibilidade documental com testes.
 
