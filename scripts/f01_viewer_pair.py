@@ -43,11 +43,11 @@ def prepare(files: dict[str, bytes]) -> dict:
                 profiles={system: profile(system) for system in builds.SYSTEMS})
 
 
-def measure(stream: BinaryIO, key: str) -> dict:
+def _inspect(stream: BinaryIO, key: str) -> tuple[dict, dict]:
     digest = hashlib.sha256()
     meta = builds.metadata_frame(stream)
-    viewer.contributions(meta)
-    outputs = json.loads(meta)["outputs"]
+    report = viewer.contributions(meta)
+    outputs = report["coverage"]
     digest.update(len(meta).to_bytes(8, "big"))
     digest.update(meta)
     total = 8 + len(meta)
@@ -68,14 +68,19 @@ def measure(stream: BinaryIO, key: str) -> dict:
             tail = window[-max(map(len, BLOCKED)):]
             digest.update(chunk)
             length -= len(chunk)
-    return dict(plan_sha256=key, sha256=digest.hexdigest(), bytes=total)
+    return dict(plan_sha256=key, sha256=digest.hexdigest(), bytes=total), report
+
+
+def measure(stream: BinaryIO, key: str) -> dict:
+    return _inspect(stream, key)[0]
 
 
 def compare(stream: BinaryIO, system: str) -> dict:
     document = profile(system)
     key = builds.fingerprint(document)
     statements = json.loads(builds.metadata_frame(stream), object_pairs_hook=builds.unique_fields)
-    measured = [measure(stream, key) for _ in range(2)]
+    first, report = _inspect(stream, key)
+    measured = [first, measure(stream, key)]
     if stream.read(1):
         raise ValueError("Dados excedentes")
     required = builds.required_materials("molstar", system)
@@ -84,7 +89,8 @@ def compare(stream: BinaryIO, system: str) -> dict:
         if name in document["input_sha256"]:
             item["digest"] = {"sha256": document["input_sha256"][name]}
     result = builds.check_pair(statements, measured, key, required)
-    return {**result, "artifacts_observed": 2, "codec_absence_proven": False}
+    return {**result, "artifacts_observed": 2, "codec_absence_proven": False,
+            "composition": report}
 
 
 if __name__ == "__main__":
