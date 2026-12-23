@@ -31,11 +31,25 @@ const imports = names.flatMap((name, i) =>
   [1,97,1,name.charCodeAt(0),0,signatures.indexOf(shapes[i])]);
 const exportsList = names.flatMap((name, i) => [1,name.charCodeAt(0),0,i]);
 // Sem código do candidato. Reexporta apenas funções sintéticas.
-const profile = new WebAssembly.Module(Uint8Array.from([
+const fixture = Uint8Array.from([
   0,97,115,109,1,0,0,0,
   ...section(1,[signatures.length,...types]), ...section(2,[names.length,...imports]),
   ...section(5,[1,1,128,2,128,128,4]), ...section(7,[names.length,...exportsList])
-]));
+]);
+function loadFixture(input) {
+  if (!(input instanceof Uint8Array) || input.length !== 694) throw Error('size');
+  const copy = new Uint8Array(input);
+  const digest = require('node:crypto').createHash('sha256').update(copy).digest('hex');
+  if (digest !== '8039e252a09de27ae05d927fcbd85cbcb76c86217ba53b00fc0d693fb173d86d')
+    throw Error('digest');
+  return new WebAssembly.Module(copy);
+}
+assert.throws(() => loadFixture(), /^Error: size$/);
+assert.throws(() => loadFixture(fixture.subarray(1)), /^Error: size$/);
+const changed = fixture.slice();
+changed[changed.length - 1] ^= 1;
+assert.throws(() => loadFixture(changed), /^Error: digest$/);
+const profile = loadFixture(fixture);
 assert.throws(() => new WebAssembly.Instance(profile,{a:{}}), WebAssembly.LinkError);
 const mocks = Object.fromEntries(names.map((name,i) => [name,(...args) => {
   assert.deepEqual(args,[...shapes[i].slice(1)].map(t => t === 'j' ? 1n : 1));

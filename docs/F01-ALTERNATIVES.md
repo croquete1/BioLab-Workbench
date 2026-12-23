@@ -1,5 +1,21 @@
 # F01.1 — alternativas de distribuição e prova de origem
 
+## MinimalLib — identidade dos registos e revisão da inicialização
+
+Revisão técnica por agente — não independente. [Reserva](https://github.com/croquete1/BioLab-Workbench/issues/7#issuecomment-7972839020), base 10a28052bf15dedc3f42ba9fd08e30f50dd13f44. Manter as versões, hashes, avisos e restrições da revisão abaixo. Nenhum dado ou peso adicionado.
+
+1. Aceitar para inventário a identidade funcional registada no pacote @rdkit/rdkit 2026.9.3. Com os materiais da secção de composição, correr `python -m scripts.f01_wasm_bindings pacote.tgz job.log`. O analisador lê o corpo 3807, verifica a sequência das instruções, segue os ponteiros de nome na memória inicial e cruza as posições com a tabela inicial. Distingue a função invocadora do destino, incluindo os pares com ajuste zero. Cruza também dez exportações com o carregador fixado. O resultado contém 392 registos para 267 índices distintos (145 métodos, 33 funções livres, cinco construtores, 183 invocadores, oito consultas de tipo, oito destrutores e dez exportações). Destes índices, 266 pertencem aos 6 662 sem constantes de caminho, incluindo 74 dos 3 305 sem ligação direta a pistas. Restam 6 396 sem estas duas formas de identificação. Um nome público identifica o papel declarado no registo. A origem integral dos objetos e a autoria continuam pendentes.
+2. Avaliar o carregamento sintético de bytes fixos. A sonda verifica uma cópia privada de 694 bytes por SHA-256 antes de compilar e recusa ausência, truncagem e alteração de um byte. Windows local com Node 24.22.3 e Docker local com Node 24.22.1 na [base Ubuntu e procedimento anteriores](https://github.com/croquete1/BioLab-Workbench/issues/7#issuecomment-7972307327), executável conferido, 49 imports, 0,438 s até saída zero, sem OOM. Confirmada remoção do contentor e da imagem temporária. Verificar separadamente no CI a versão 22.24.0 dentro do AppContainer. Não usar estes tempos como referência científica.
+
+| Entrada fixada | Índice | Invocador | Imports por chamadas diretas a partir do destino | Corpos com chamadas indiretas nesse percurso |
+|---|---:|---:|---|---:|
+| Inicialização | 7343 | — | C D E G H K L N O T U V W a f g k l o s x y | 37 |
+| get_mol(input) | 7094 | 1724 | C G H K L | 351 |
+| Mol.get_num_atoms() | 3978 | 786 | nenhum | 1 |
+| Mol.get_inchi() | 6114 | 1678 | C G H K L S | 202 |
+
+O relatório guarda um caminho mínimo por import para as sete raízes, incluindo os invocadores. A inicialização alcança N e O (ambiente). Rever o ambiente mínimo e o tempo/fuso horário antes do ensaio real. A pesquisa exclui chamadas indiretas e não demonstra acesso efetivo ou ausência de operações de ficheiros. Adiar o carregador publicado e a redistribuição. Manter a alternativa de nova construção atestada para atribuição por objeto, a revisão independente e a autorização por sistema.
+
 ## MinimalLib — triagem das 6 662 funções e Node em isolamento
 
 Revisão técnica por agente — não independente. [Reserva](https://github.com/croquete1/BioLab-Workbench/issues/7#issuecomment-7971514087), base 211074e80b06395f3e779dda9b1186d251971c27. Mantêm-se o pacote, o log, as licenças e os avisos da análise abaixo. Sem redistribuição, instalação de candidatos ou dados adicionais.

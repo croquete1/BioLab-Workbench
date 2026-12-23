@@ -1,5 +1,9 @@
 # Estado e continuidade
 
+## F01 — Identidade funcional e inicialização
+
+A [#561](https://github.com/croquete1/BioLab-Workbench/pull/561) entrou em 10a2805 com [aprovação do proprietário em regime F01 assistido](https://github.com/croquete1/BioLab-Workbench/pull/561#issuecomment-7972831962) e [CI pós-merge](https://github.com/croquete1/BioLab-Workbench/actions/runs/51204726901). A [revisão dos registos](F01-ALTERNATIVES.md) identifica o papel de 266 funções sem pistas diretas. Faltam atribuição por objeto, revisão dos acessos indiretos, do ambiente e do carregador, e autorização. Candidatos NOT_RUN. F01 aberta, 3/47 e 1/14.
+
 ## F01 — Vizinhos das funções e Node isolado
 
 A [#560](https://github.com/croquete1/BioLab-Workbench/pull/560) entrou em 211074e com [aprovação do proprietário em regime F01 assistido](https://github.com/croquete1/BioLab-Workbench/pull/560#issuecomment-7971074725) e [CI pós-merge](https://github.com/croquete1/BioLab-Workbench/actions/runs/51193004290). A [triagem](F01-ALTERNATIVES.md) separa 18 convergências de vizinhança para comparação. Sonda Node em Docker local e prova sintética Windows no AppContainer. Faltam atribuição integral, identidade do runtime por sistema, revisão e autorização. Candidatos NOT_RUN. F01 aberta, 3/47 e 1/14.
