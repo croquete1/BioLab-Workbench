@@ -7,11 +7,25 @@ import json
 import subprocess
 import sys
 import unittest
+from unittest.mock import patch
 
 from scripts import f01_native as native
 
 
 class NativeTests(unittest.TestCase):
+    def test_go_paths_require_pinned_binary_and_inventory(self):
+        path = b"vendor/golang.org/x/net/a.go"
+        data = b"\0" + path + b"\0" + path + b"\0"
+        profile = replace(native.PROFILES["linux-x64"], binary=hashlib.sha256(data).hexdigest())
+        with self.assertRaises(ValueError):
+            native.go_paths(data, profile)
+        with patch.dict(native.GO_PATHS, linux=hashlib.sha256(path + b"\n").hexdigest()):
+            result = native.go_paths(data, profile)
+            self.assertEqual(result["paths"], [path.decode()])
+            self.assertFalse(result["composition_verified"])
+            with self.assertRaises(ValueError):
+                native.go_paths(data + b"x", profile)
+
     def test_closure_follows_required_graph_instead_of_flags(self):
         for profile in native.PROFILES.values():
             packages = {

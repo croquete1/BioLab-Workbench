@@ -1,5 +1,11 @@
 # Estado e continuidade
 
+## F01 — Avisos nativos e atestações por digest
+
+Na base 17e6169, [53 e 45 referências Go](F01-VIEWER-NATIVE.md) nos dois esbuild. Em 2026-12-23, consulta alternativa ao [registo GitHub por organização](https://docs.github.com/en/rest/orgs/attestations) com gh api orgs/ORG/attestations/sha256:DIGEST. HTTP 404 para os quatro SHA-256 finais de ROWS em scripts/f01_rdkit_matrix.py sob conda-forge e para as duas wheels de scripts/f01_batch.py sob rdkit. Não foi recuperado qualquer envelope por esta via. Um 404 não estabelece inexistência global. Exigir o bundle verificável do produtor para os bytes exatos. Sem mudança de elegibilidade ou contagens.
+
+A #537 trata a sonda sintética Linux. Na base indicada, o ensaio RDKit ainda usa o nome para gestão e remoção, sem a mesma confirmação de identidade. Exigir revisão própria antes de ativar. Em Windows, a sonda de 128 MiB não valida o VHDX de 1 GiB do candidato. Ambos os ensaios reais continuam NOT_RUN.
+
 ## F01 — Composição do viewer e isolamento
 
 Base 2f1e0cb, [reserva #7](https://github.com/croquete1/BioLab-Workbench/issues/7#issuecomment-7987225027). O [comparador](F01-VIEWER.md) passa a distinguir a cobertura de JS e CSS. O lote de seis planos e dois âmbitos continua bloqueado. Em 2026-12-23, os três endpoints consultados por `python -m scripts.f01_batch --check-registries` devolveram HTTP 404. Exigir atestações autenticadas dos artefactos exatos e revisão da composição e dos direitos.
