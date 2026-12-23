@@ -81,6 +81,39 @@ class BrowserDirectoryTests(unittest.TestCase):
         self.assertIs(caught.exception, error)
         self.assertFalse(Path(directory).exists())
 
+    def test_context_manager_preserves_body_exception_even_if_cleanup_fails(self):
+        original = RuntimeError('falha original')
+        # O erro de limpeza pode incluir um caminho local que não deve ir para o CI.
+        cleanup_error = OSError(errno.EIO, 'fixture', 'perfil-privado')
+        folder = support.BrowserDirectory()
+        try:
+            with mock.patch.object(tempfile.TemporaryDirectory, 'cleanup',
+                                   side_effect=cleanup_error) as clean:
+                with self.assertRaises(RuntimeError) as caught:
+                    with folder:
+                        raise original
+            self.assertIs(caught.exception, original)
+            notes = caught.exception.__notes__
+            self.assertEqual(len(notes), 1)
+            self.assertIn('limpeza do perfil Chromium', notes[0])
+            self.assertNotIn('perfil-privado', notes[0])
+            clean.assert_called_once_with()
+        finally:
+            folder.cleanup()
+
+    def test_context_manager_propagates_cleanup_failure_without_body_error(self):
+        cleanup_error = OSError(errno.EIO, 'fixture')
+        folder = support.BrowserDirectory()
+        try:
+            with mock.patch.object(tempfile.TemporaryDirectory, 'cleanup',
+                                   side_effect=cleanup_error) as clean:
+                with self.assertRaises(OSError) as caught:
+                    with folder:
+                        pass
+            self.assertIs(caught.exception, cleanup_error)
+            clean.assert_called_once_with()
+        finally:
+            folder.cleanup()
 
 
 class BrowserStartupTests(unittest.TestCase):
