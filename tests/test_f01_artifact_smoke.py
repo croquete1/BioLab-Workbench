@@ -562,9 +562,42 @@ class F01ArtifactSmokeTests(unittest.TestCase):
             self.assertEqual(api._identify_candidate(cid, "candidate"), valid)
             remove.assert_not_called()
             inspect.side_effect = [api.ArtifactError("timeout"), valid]
-            with self.assertRaisesRegex(api.ArtifactError, "removido"):
-                api._identify_candidate(cid, "candidate")
-            remove.assert_called_once_with(cid)
+            self.assertEqual(api._identify_candidate(cid, "candidate"), valid)
+            remove.assert_not_called()
+
+    def test_candidate_with_unavailable_identity_is_removed_by_create_id(self):
+        api = f01_artifact_smoke
+        cid = "a" * 64
+        with tempfile.TemporaryDirectory() as temporary:
+            candidate = Path(temporary) / "candidate"
+            candidate.mkdir()
+            (candidate / "module.py").write_bytes(b"rdkit")
+            commands = []
+
+            def fake_run(command, **_kwargs):
+                commands.append(command)
+                if command[:3] == ["docker", "info", "--format"]:
+                    return subprocess.CompletedProcess(command, 0, "linux\n", "")
+                if command[:2] == ["docker", "create"]:
+                    return subprocess.CompletedProcess(command, 0, cid + "\n", "")
+                if command[:2] == ["docker", "inspect"]:
+                    return subprocess.CompletedProcess(command, 1, "", "daemon unavailable")
+                if command[:3] == ["docker", "rm", "--force"]:
+                    return subprocess.CompletedProcess(command, 0, cid + "\n", "")
+                if command[:5] == ["docker", "container", "ls", "--all", "--quiet"]:
+                    return subprocess.CompletedProcess(command, 0, "", "")
+                raise AssertionError(command)
+
+            with mock.patch.object(api.shutil, "which", return_value="docker"), \
+                    mock.patch.object(api, "_fixed_linux_image_config_id", return_value="sha256:" + "b" * 64), \
+                    mock.patch.object(api, "_docker_run", side_effect=fake_run):
+                with self.assertRaisesRegex(api.ArtifactError, "limpeza não confirmada"):
+                    api._run_linux_candidate(
+                        candidate, api.RDKIT_WHEELS["linux"], 10, api.tree_digest(candidate)[1],
+                    )
+
+        removal = next(command for command in commands if command[:3] == ["docker", "rm", "--force"])
+        self.assertEqual(removal[-1], cid)
 
     def test_removal_requires_confirmation_and_absence(self):
         api = f01_artifact_smoke

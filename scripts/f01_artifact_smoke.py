@@ -815,20 +815,15 @@ def _remove_candidate(container_id: str) -> None:
 def _identify_candidate(container_id: str, name: str) -> dict[str, object]:
     if not re.fullmatch(r"[0-9a-f]{64}", container_id):
         raise ArtifactError(f"docker create inválido, limpeza não confirmada para {name}")
-    initial_error = None
     try:
         document = _docker_inspect(container_id)
-    except (ArtifactError, OSError) as error:
-        initial_error = error
+    except (ArtifactError, OSError):
         try:
             document = _docker_inspect(container_id)
         except (ArtifactError, OSError) as retry:
             raise ArtifactError(f"limpeza não confirmada para {name}") from retry
     if document.get("Id") != container_id or document.get("Name") != "/" + name:
         raise ArtifactError(f"identidade divergente, limpeza não confirmada para {name}")
-    if initial_error is not None:
-        _remove_candidate(container_id)
-        raise ArtifactError("falhou a primeira inspeção, candidato removido") from initial_error
     return document
 
 
@@ -890,7 +885,7 @@ def _run_linux_candidate(
     name = "biolab-f01-smoke-" + uuid.uuid4().hex
     result_path: Path | None = None
     started = time.monotonic()
-    confirmed_id: str | None = None
+    created_id: str | None = None
     candidate_digest, candidate_bytes = tree_digest(candidate_root)
     if candidate_bytes != expanded_size:
         raise ArtifactError("árvore extraída diverge do tamanho validado")
@@ -913,8 +908,9 @@ def _run_linux_candidate(
         if created.returncode != 0:
             raise ArtifactError(f"docker create falhou, limpeza não confirmada para {name}")
         container_id = created.stdout.strip()
+        if re.fullmatch(r"[0-9a-f]{64}", container_id):
+            created_id = container_id
         document = _identify_candidate(container_id, name)
-        confirmed_id = container_id
         _validate_linux_candidate_inspect(document, candidate_root, image_id)
         started_result = _docker_run(["docker", "start", container_id])
         if started_result.returncode != 0:
@@ -957,8 +953,8 @@ def _run_linux_candidate(
         }
     finally:
         try:
-            if confirmed_id is not None:
-                _remove_candidate(confirmed_id)
+            if created_id is not None:
+                _remove_candidate(created_id)
         finally:
             if result_path is not None:
                 result_path.unlink(missing_ok=True)
