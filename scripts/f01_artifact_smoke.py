@@ -193,9 +193,13 @@ def inspect_wheel(archive_path: Path, spec: WheelSpec) -> tuple[int, int]:
         raise ArtifactError("SHA-256 do wheel diverge do artefacto aprovado")
     if archive_path.name != spec.filename:
         raise ArtifactError("nome do wheel diverge do artefacto aprovado")
+    return inspect_wheel_structure(archive_path, archive_size, spec)
 
+
+def inspect_wheel_structure(source: Path | io.BytesIO, archive_size: int, spec: WheelSpec) -> tuple[int, int]:
+    """Valida apenas o formato. A identidade para execução é verificada por inspect_wheel."""
     try:
-        with zipfile.ZipFile(archive_path) as archive:
+        with zipfile.ZipFile(source) as archive:
             infos = archive.infolist()
             if not infos or len(infos) > MAX_MEMBERS:
                 raise ArtifactError("wheel vazio ou com demasiados membros")

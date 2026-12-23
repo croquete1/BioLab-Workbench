@@ -19,7 +19,7 @@ import zipfile
 from scripts import f01_artifact_smoke
 
 
-def _wheel_bytes(*, extra: tuple[str, bytes, int] | None = None,
+def _wheel_bytes(*, extra: tuple[str, bytes, int] | None = None, platform: str = "linux",
                  corrupt_record: bool = False) -> bytes:
     files = {
         "rdkit/__init__.py": b"# synthetic package\n",
@@ -30,7 +30,7 @@ def _wheel_bytes(*, extra: tuple[str, bytes, int] | None = None,
         ),
         "rdkit-2026.9.3.dist-info/WHEEL": (
             b"Wheel-Version: 1.0\nRoot-Is-Purelib: false\n"
-            b"Tag: cp315-cp315-manylinux_2_28_x86_64\n"
+            + f"Tag: {f01_artifact_smoke.RDKIT_WHEELS[platform].python_tag}\n".encode()
         ),
     }
     modes: dict[str, int] = {}

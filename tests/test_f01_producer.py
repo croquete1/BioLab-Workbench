@@ -12,6 +12,7 @@ from scripts import f01_preflight as prep
 from tests.test_f01_openmm_delivery import frame, sample, statements_for
 from tests.test_f01_staging import example as staging_example
 from tests.test_f01_viewer_pair import package as viewer_package
+from tests.test_f01_artifact_smoke import _wheel_bytes
 
 REF = producer.Reference(producer.PROJECT, "1487464566", "16768315", "refs/heads/main",
                          "example.yml", "a" * 40)
@@ -78,6 +79,11 @@ class ProducerTests(unittest.TestCase):
         elif candidate == "molstar":
             payloads[0] = viewer_package()
         else:
+            platform = system.removesuffix("-x64")
+            binary, link_map = sample(system)[:2]
+            path = "rdkit/module." + ("pyd" if platform == "windows" else "so")
+            payloads[0] = _wheel_bytes(extra=(path, binary, 0o100644), platform=platform)
+            payloads[1] = frame(link_map)
             payloads[3] = json.dumps(staging_example(system)).encode()
         root = hashlib.sha256(payloads[0]).hexdigest()
         documents = {hashlib.sha256(data).hexdigest(): data for data in (b"license", b"notice", b"rights")}
@@ -87,10 +93,52 @@ class ProducerTests(unittest.TestCase):
                 "materials": [row["uri"] for row in contract["materials"]]}
         record = {"contract_sha256": producer.build.fingerprint(contract), "root": root,
                   "components": {root: node, child: {**node, "dependencies": []}}}
+        if candidate == "molstar":
+            index = prep.viewer.viewer.index()
+            react = index["node_modules/react"]
+            react["notices"] = {"package/LICENSE": node["notice"]}
+            mocked = patch.object(prep.viewer.viewer, "index", return_value=index)
+            mocked.start()
+            self.addCleanup(mocked.stop)
+            component = producer.build.fingerprint(react)
+            record["components"][component] = {**node, "dependencies": []}
+            node["dependencies"].append(component)
+        if candidate == "openmm":
+            _, reports = prep.native.delivery(io.BytesIO(frame(payloads[0])), system, "a" * 64)
+            for role, report in reports.items():
+                deps = [child] if role == "core" else [reports["core"]["sha256"]]
+                record["components"][report["sha256"]] = {**node, "dependencies": deps}
+                node["dependencies"].append(report["sha256"])
+        if candidate == "rdkit":
+            image = hashlib.sha256(binary).hexdigest()
+            record["components"][image] = {**node, "dependencies": [child]}
+            node["dependencies"] = [image]
+            imports = prep.wheel_inventory(payloads[0], system)[path]["imports"]
+            objects = prep.native.link_objects(system, link_map, binary)
+            row = {"sha256": image, "map_sha256": hashlib.sha256(link_map).hexdigest(),
+                   "imports": dict.fromkeys(imports, child), "objects": dict.fromkeys(objects, child)}
+            payloads[2] = json.dumps({path: row}).encode()
+            for key, wrong in (("imports", {}), ("objects", {}), ("map_sha256", child), ("sha256", child)):
+                invalid = json.dumps({path: {**row, key: wrong}}).encode()
+                with self.assertRaises(ValueError):
+                    prep.rdkit_frames(io.BytesIO(frame(payloads[0]) + frame(payloads[1]) + frame(invalid)),
+                                      contract, record)
         body = b"".join(frame(data) for data in payloads + [documents[k] for k in sorted(documents)])
         raw = frame(json.dumps(record).encode()) + body
         report = prep.inspect(io.BytesIO(raw), contract)
         self.assertEqual(report["manifest_sha256"], producer.build.fingerprint(report["manifest"]))
+        if candidate == "molstar":
+            record["components"][component]["notice"] = node["license"]
+            with self.assertRaisesRegex(ValueError, "aviso"):
+                prep.inspect(io.BytesIO(frame(json.dumps(record).encode()) + body), contract)
+            record["components"][component]["notice"] = node["notice"]
+            mocked.stop()
+        if candidate == "openmm":
+            plugin = record["components"][reports["cpu"]["sha256"]]
+            plugin["dependencies"] = [child]
+            with self.assertRaisesRegex(ValueError, "OpenMM"):
+                prep.inspect(io.BytesIO(frame(json.dumps(record).encode()) + body), contract)
+            plugin["dependencies"] = [reports["core"]["sha256"]]
         for field in ("rights_confirmed", "attestation_verified", "composition_verified",
                       "producer_qualified", "execution_authorized", "redistribution_authorized"):
             self.assertIs(report[field], False)

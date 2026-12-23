@@ -1,14 +1,18 @@
 """Preparar contratos e conferir evidência offline. Nunca executar nem autorizar builds."""
 import argparse
 import hashlib
+import io
 import json
 import re
 import sys
+import zipfile
 from typing import BinaryIO
 
 from scripts import f01_batch as batch, f01_build_plan as build
 from scripts import f01_openmm_delivery as native, f01_producer as producer
 from scripts import f01_staging as staging
+from scripts import f01_artifact_smoke as smoke
+from scripts.f01_openmm_composition import elf_metadata, pe_metadata
 from scripts import f01_viewer_pair as viewer
 
 MAX_COMPONENTS = 4096
@@ -33,7 +37,7 @@ def contract(candidate: str, system: str, revision: str, origin: producer.Origin
     if len({item["uri"] for item in materials}) != len(materials):
         raise ValueError("Materiais ambíguos")
     return {
-        "schema": "f01-preflight-v1", "candidate": candidate, "system": system,
+        "schema": "f01-preflight-v2", "candidate": candidate, "system": system,
         "base_plan_sha256": build.fingerprint(base), "profile": profile, "materials": materials,
         "requirements": base["requirements"], "pending": base["pending"],
         "frames": EVIDENCE[candidate] + ["sbom", "resource-inventory", "isolation-report"],
@@ -84,10 +88,88 @@ def inspect_graph(record: dict, expected: dict) -> set[str]:
     return documents
 
 
-def frame_digest(stream: BinaryIO, name: str, expected: dict) -> str:
+def wheel_inventory(data: bytes, system: str) -> dict:
+    spec = smoke.RDKIT_WHEELS[system.removesuffix("-x64")]
+    if not 0 < len(data) <= smoke.MAX_ARCHIVE_BYTES:
+        raise ValueError("Tamanho de wheel inválido")
+    source = io.BytesIO(data)
+    smoke.inspect_wheel_structure(source, len(data), spec)
+    images = {}
+    with zipfile.ZipFile(source) as archive:
+        for info in archive.infolist():
+            if info.is_dir():
+                continue
+            with archive.open(info) as member:
+                magic = member.read(4)
+                if not magic.startswith((b"MZ", b"\x7fELF")):
+                    if re.search(r"\.(dll|pyd|so)(\.\d+)*$", info.filename, re.I):
+                        raise ValueError("Imagem nativa inválida")
+                    continue
+                binary = magic + member.read()
+            imports, _ = (pe_metadata if spec.platform == "windows" else elf_metadata)(binary)
+            images[info.filename] = {"sha256": hashlib.sha256(binary).hexdigest(),
+                                     "imports": sorted(imports)}
+    if not images:
+        raise ValueError("Sem imagens nativas")
+    return images
+
+
+def rdkit_frames(stream: BinaryIO, expected: dict, record: dict) -> dict[str, str]:
+    length = build.frame_length(stream, smoke.MAX_ARCHIVE_BYTES)
+    data = stream.read(length)
+    digest = hashlib.sha256(data).hexdigest()
+    if len(data) != length or digest != record["root"]:
+        raise ValueError("Raiz RDKit divergente")
+    images = wheel_inventory(data, expected["system"])
+    nodes = record["components"]
+    maps = {}
+    remaining = build.frame_length(stream, build.MAX_ARTIFACT)
+    block = producer.ReviewStream(stream)
+    owners = {}
+    owner_budget = build.MAX_INPUT
+    with zipfile.ZipFile(io.BytesIO(data)) as archive:
+        for path in sorted(images):
+            size = build.frame_length(block, min(remaining - 8, native.MAX_MAP))
+            link_map = block.read(size)
+            if len(link_map) != size:
+                raise ValueError("Mapa truncado")
+            maps[path] = hashlib.sha256(link_map).hexdigest()
+            owners[path] = native.link_objects(expected["system"], link_map, archive.read(path))
+            owner_budget -= sum(len(owner.encode("utf-8")) + 68 for owner in owners[path])
+            if owner_budget < 0:
+                raise ValueError("Índice de objetos excede o limite de metadados")
+            remaining -= size + 8
+    if remaining:
+        raise ValueError("Mapas excedentes")
+    deps = build.metadata_frame(stream)
+    rows = producer.decode(deps)
+    if not isinstance(rows, dict) or rows.keys() != images.keys():
+        raise ValueError("Cobertura nativa incompleta")
+    for path, image in images.items():
+        key = image["sha256"]
+        row = rows[path]
+        if (key not in nodes[digest]["dependencies"] or not isinstance(row, dict)
+                or set(row) != {"sha256", "map_sha256", "imports", "objects"}
+                or row["sha256"] != key or row["map_sha256"] != maps[path]
+                or not isinstance(row["imports"], dict) or sorted(row["imports"]) != image["imports"]
+                or not isinstance(row["objects"], dict) or sorted(row["objects"]) != owners[path]
+                or not all(isinstance(item, str) for item in (*row["objects"].values(), *row["imports"].values()))
+                or set(row["objects"].values()) | set(row["imports"].values()) != set(nodes[key]["dependencies"])):
+            raise ValueError("Ligação da imagem ao grafo divergente")
+    return {"wheel": digest, "link-maps": block.digest.hexdigest(),
+            "object-dependencies": hashlib.sha256(deps).hexdigest()}
+
+
+def frame_digest(stream: BinaryIO, name: str, expected: dict, record: dict, documents: set[str]) -> str:
     key = expected["producer"]["plan_sha256"]
+    nodes = record["components"]
+    direct = nodes[record["root"]]["dependencies"]
     if name == "private-native-images-maps-dependencies":
-        measured, _ = native.delivery(stream, expected["system"], key)
+        measured, reports = native.delivery(stream, expected["system"], key)
+        for role, report in reports.items():
+            image = report["sha256"]
+            if image not in direct or (role != "core" and reports["core"]["sha256"] not in nodes[image]["dependencies"]):
+                raise ValueError("Imagem OpenMM sem ligação ao grafo")
         return measured["sha256"]
     if name == "staging-delta":
         data = build.metadata_frame(stream)
@@ -95,9 +177,16 @@ def frame_digest(stream: BinaryIO, name: str, expected: dict) -> str:
         return hashlib.sha256(data).hexdigest()
     length = build.frame_length(stream, build.MAX_ARTIFACT)
     if name == "viewer-metafile-js-css":
-        measured = viewer.measure(stream, key)
+        measured, report = viewer._inspect(stream, key)
         if measured["bytes"] != length:
             raise ValueError("Tamanho do viewer divergente")
+        for item in report["contributors"].values():
+            archive = item["archive"]
+            component = build.fingerprint(archive)
+            notices = set(archive["notices"].values())
+            if component not in nodes or nodes[component]["notice"] not in notices:
+                raise ValueError("Contribuição do viewer sem aviso correspondente")
+            documents.update(notices)
         return measured["sha256"]
     return build.digest_stream(stream, length, framed=True)[0]
 
@@ -107,9 +196,9 @@ def inspect(stream: BinaryIO, expected: dict) -> dict:
         producer.Origin(**expected["producer"]["origin"]).require_separate_owner(producer.LOCAL)
     record = producer.decode(build.metadata_frame(stream))
     documents = inspect_graph(record, expected)
-    hashes = {}
-    for name in expected["frames"]:
-        digest = frame_digest(stream, name, expected)
+    hashes = rdkit_frames(stream, expected, record) if expected["candidate"] == "rdkit" else {}
+    for name in expected["frames"][len(hashes):]:
+        digest = frame_digest(stream, name, expected, record, documents)
         if digest in hashes.values():
             raise ValueError("Bloco repetido")
         hashes[name] = digest

@@ -94,10 +94,15 @@ def address_check(system: str, binary: bytes) -> Callable[[list[bytes]], None]:
 
 def mapped_objects(system: str, role: str, data: bytes, binary: bytes) -> list[str]:
     """Require input contributions in ELF maps or symbol owners in COFF maps."""
+    return link_objects(system, data, binary, anchors=ANCHORS[role])
+
+
+def link_objects(system: str, data: bytes, binary: bytes, *, anchors: tuple[str, ...] | None = None) -> list[str]:
+    """Without a target-specific anchor list, check every recognised contribution."""
     windows = system == "windows-x64"
     header = (b"Address Publics by Value Rva+Base Lib:Object" if windows
               else b"VMA LMA Size Align Out In Symbol")
-    required = {name.encode() for name in ANCHORS[role]}
+    required = {name.encode() for name in anchors or ()}
     missing = required.copy()
     owners: set[bytes] = set()
     total = 0
@@ -138,10 +143,10 @@ def mapped_objects(system: str, role: str, data: bytes, binary: bytes) -> list[s
                     raise ValueError
                 owners.add(source)
             name = owner.removesuffix(ext).removesuffix(b".cpp")
-            if name in required and (windows or not source.endswith(b")")):
+            if anchors is None or (name in required and (windows or not source.endswith(b")"))):
                 check(fields)
                 missing.discard(name)
-    if missing:
+    if missing or not owners:
         raise ValueError
     return [entry.decode("utf-8") for entry in sorted(owners)]
 
