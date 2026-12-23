@@ -131,11 +131,11 @@ A1–A3 são entregas preparatórias, não novos critérios. As próximas frente
 
 ### Vertente B — aceitação e validação científica
 
-Manter o dossier [#7](https://github.com/croquete1/BioLab-Workbench/issues/7) como ponto único de decisão F01.1–F01.3. Sem revisor qualificado, manter explicitamente bloqueados a seleção e incorporação de componentes científicos, a execução de upstreams, os direitos de dados/pesos, a decisão final do ADR e toda a validação que dependa desses gates. F02.3, F08.2 e F11 não são atalhos de desenvolvimento: autorização, isolamento e computação distribuída conservam os requisitos de revisão independente e aprovação humana aplicáveis. Não instalar, executar ou distribuir recursos não autorizados. A prova de software sintético não é prova científica.
+Manter o dossier [#7](https://github.com/croquete1/BioLab-Workbench/issues/7) como ponto único de decisão F01.1–F01.3. As decisões documentais F01.1/F01.3 seguem o regime assistido registado em AGENTS.md: revisão técnica identificada como não independente e aprovação explícita do proprietário por item e SHA. Isto não equivale a licença nem a autorização de execução. Para F01.2, a revisão humana qualificada do harness sintético no SHA 7306c5be5cf4f3a7dc98f03c805fe6c80311b127 foi registada; a prova continua sintética. Antes de smoke tests upstream, falta aprovação humana separada do âmbito, comandos e recursos por sistema operativo, além de direitos e inputs elegíveis. Não instalar, executar ou distribuir recursos não autorizados. F02.3, F08.2 e F11 conservam os respetivos gates de revisão independente, autorização e isolamento.
 
 ### Medição de progresso
 
-Manter o denominador de 47 critérios e 14 fases. Reportar separadamente entregas preparatórias, evidência residual e critérios integralmente encerrados; não somar percentagens de subtarefas à checklist. A meta 6/47 continua condicionada à aceitação integral da F01. Enquanto bloqueada, maximizar entregas úteis da vertente A sem reclassificar critérios ou baixar gates. Quando surgir revisor elegível, retomar a vertente B com as evidências já produzidas e os requisitos originais.
+Manter o denominador de 47 critérios e 14 fases. Reportar separadamente entregas preparatórias, evidência residual e critérios integralmente encerrados; não somar percentagens de subtarefas à checklist. A meta 6/47 continua condicionada à aceitação integral da F01. Enquanto bloqueada, maximizar entregas úteis da vertente A sem reclassificar critérios ou baixar gates. Prosseguir a vertente B com a evidência já produzida, mantendo separados aprovação documental, autorização de execução e validação científica.
 
 ## Âmbito e dependências do BioLab Compute Hub
 

@@ -3,6 +3,8 @@ use biolab_core::exchange::{
     ExchangeError, Request, Response, Status, MAX_FRAME_BYTES, MAX_PAYLOAD_BYTES,
 };
 use biolab_core::exchange_io::{read_response, write_request, TransportError};
+use biolab_core::queue::{ProcessEnd, ProcessReport, Queue, QueueError, State};
+use biolab_core::workspace::TaskWorkspace;
 use std::io::{self, Cursor, Read, Write};
 use std::process::{Child, ChildStdin, Command, ExitStatus, Stdio};
 use std::thread;
@@ -322,4 +324,134 @@ fn overflowing_fixture_stdout_is_capped_and_stopped() {
     assert!(invocation.stdout_over_limit);
     assert_eq!(invocation.stdout.len(), MAX_FRAME_BYTES + 1);
     assert!(!invocation.status.success());
+}
+
+fn observed_end(mode: &str) -> ProcessEnd {
+    let (result, process) = run_fixture(mode, &request(b"queue".to_vec()));
+    ProcessEnd::Exited {
+        exit: process.status,
+        response: result.ok().map(|response| response.status),
+    }
+}
+
+// A fixture aguarda EOF em stdin. Manter o pipe aberto até o pai confirmar a paragem.
+fn stop_waiting_fixture(deadline: Option<Instant>) -> ExitStatus {
+    let mut guard = start_fixture("echo");
+    let child = guard.0.as_mut().unwrap();
+    if let Some(deadline) = deadline {
+        while Instant::now() < deadline {
+            assert!(child.try_wait().unwrap().is_none());
+            thread::sleep(Duration::from_millis(2));
+        }
+    }
+    assert!(child.try_wait().unwrap().is_none());
+    child.kill().unwrap();
+    let status = child.wait().unwrap();
+    guard.0.take();
+    assert!(!status.success());
+    status
+}
+
+fn report(id: u64, attempt: u32, end: ProcessEnd) -> ProcessReport<'static> {
+    ProcessReport {
+        id,
+        attempt,
+        adapter_id: "fixture-adapter",
+        end,
+    }
+}
+
+#[test]
+fn process_exits_require_success_and_a_valid_response_across_reopen() {
+    let workspace = TaskWorkspace::create(&std::env::temp_dir(), "queue-exits").unwrap();
+    let path = workspace.path().join("queue.tsv");
+    let mut queue = Queue::open(&path).unwrap();
+    for key in ["ok", "invalid", "nonzero", "missing", "rejected"] {
+        queue.submit(key, "fixture-adapter").unwrap();
+    }
+    let attempts = queue.start_batch(5).unwrap();
+    let success = observed_end("echo");
+    let ProcessEnd::Exited { exit, .. } = success else {
+        unreachable!()
+    };
+    let ends = [
+        success,
+        observed_end("truncated"),
+        observed_end("exit-nonzero"),
+        ProcessEnd::LaunchFailed,
+        ProcessEnd::Exited {
+            exit,
+            response: Some(Status::Rejected),
+        },
+    ];
+    let reports: Vec<_> = attempts
+        .into_iter()
+        .zip(ends)
+        .map(|((id, attempt), end)| report(id, attempt, end))
+        .collect();
+    queue.record_process_reports(&reports).unwrap();
+    drop(queue);
+    let reopened = Queue::open(&path).unwrap();
+    let states: Vec<_> = reopened.jobs().iter().map(|job| job.state).collect();
+    assert_eq!(
+        states,
+        [
+            State::Succeeded,
+            State::Failed,
+            State::Failed,
+            State::Failed,
+            State::Failed
+        ]
+    );
+    drop(reopened);
+    workspace.finish().unwrap();
+}
+
+#[test]
+fn confirmed_stop_is_bound_to_attempt_and_does_not_cancel_a_retry() {
+    let workspace = TaskWorkspace::create(&std::env::temp_dir(), "queue-stop").unwrap();
+    let path = workspace.path().join("queue.tsv");
+    let mut queue = Queue::open(&path).unwrap();
+    queue
+        .submit_batch(&[
+            ("cancel", "fixture-adapter"),
+            ("timeout", "fixture-adapter"),
+            ("waiting", "fixture-adapter"),
+        ])
+        .unwrap();
+    assert_eq!(queue.start_batch(2).unwrap(), [(1, 1), (2, 1)]);
+    queue
+        .check_process_cancellation(1, 1, "fixture-adapter")
+        .unwrap();
+    let stopped = ProcessEnd::Cancelled(stop_waiting_fixture(None));
+    let timeout = ProcessEnd::Interrupted(stop_waiting_fixture(Some(
+        Instant::now() + Duration::from_millis(50),
+    )));
+    let before = std::fs::read(&path).unwrap();
+    assert!(matches!(
+        queue.record_process_reports(&[report(1, 1, stopped), report(3, 0, stopped)]),
+        Err(QueueError::InvalidTransition { .. })
+    ));
+    assert_eq!(std::fs::read(&path).unwrap(), before);
+    queue
+        .record_process_reports(&[report(1, 1, stopped), report(2, 1, timeout)])
+        .unwrap();
+    drop(queue);
+    let mut reopened = Queue::open(&path).unwrap();
+    assert_eq!(reopened.get(1).unwrap().state, State::Cancelled);
+    assert_eq!(reopened.get(2).unwrap().state, State::Interrupted);
+    reopened.requeue(2).unwrap();
+    assert_eq!(reopened.start_batch(1).unwrap(), [(2, 2)]);
+    let before = std::fs::read(&path).unwrap();
+    assert!(matches!(
+        reopened.record_process_reports(&[report(2, 1, stopped)]),
+        Err(QueueError::StaleAttempt { .. })
+    ));
+    assert_eq!(std::fs::read(&path).unwrap(), before);
+    reopened
+        .record_process_reports(&[report(2, 2, observed_end("echo"))])
+        .unwrap();
+    assert_eq!(reopened.start_next().unwrap(), Some(3));
+    drop(reopened);
+    workspace.finish().unwrap();
 }

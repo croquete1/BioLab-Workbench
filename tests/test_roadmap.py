@@ -378,9 +378,14 @@ class GitEvidenceTests(unittest.TestCase):
         self.unmerged_sha = self.git('rev-parse', 'HEAD')
 
     def git(self, *args):
+        environment = {
+            key: value for key, value in os.environ.items()
+            if not key.upper().startswith('GIT_')
+        }
         return subprocess.run(
             ['git', '-C', str(self.root), *args],
             check=True, capture_output=True, text=True, timeout=15,
+            env=environment,
         ).stdout.strip()
 
     def roadmap(self, sha):

@@ -267,6 +267,32 @@ def validate_manifest_dependencies(manifest):
         raise ValueError('dependências por alvo diferentes das revistas no Cargo.toml')
 
 
+# Trusted input belongs to the verifier, never to the archive being checked.
+OPENMM_INDEX_SHA256 = "f234031fc93e7c2155646382882fbb1e21f20e7271f51e5f2021975317903a60"
+
+
+def excluded_openmm_hashes() -> set[str]:
+    path = ROOT / "docs" / "f01-embedded-rights.json"
+    with path.open("rb") as stream:
+        raw = stream.read(256 * 1024 + 1).replace(b"\r\n", b"\n")
+    if sha256(raw).hexdigest() != OPENMM_INDEX_SHA256:
+        raise ValueError("Índice de exclusão OpenMM divergente.")
+    return {entry["sha256"] for entry in json.loads(raw)["files"].values()}
+
+
+def check_source_payload(files: dict[str, bytes]) -> None:
+    excluded = excluded_openmm_hashes()
+    for path, data in files.items():
+        parts = path.lower().split("/")
+        leaf = parts[-1]
+        if (any(part in {"openmm", "openmm.libs", "jama"} for part in parts[:-1])
+                or leaf.startswith(("jama_", "tnt_", "openmm-", "libopenmm"))
+                or leaf in {"tnt.h", "openmm.h", "openmm.dll"}
+                or b"\0" in data or data.startswith((b"MZ", b"\x7fELF", b"PK\x03\x04"))
+                or sha256(data.replace(b"\r\n", b"\n")).hexdigest() in excluded):
+            raise ValueError("Conteúdo excluído do pacote de fonte.")
+
+
 def build_zip(prefix, entries, blobs, commit):
     """ZIP sem compressão, ordem fixa, data fixa e atributos só do modo Git."""
     total = sum(len(blob) for blob in blobs)
@@ -368,6 +394,7 @@ def build_release(revision='HEAD', root=ROOT):
     entries = tree_entries(commit, root)
     blobs = read_blobs([object_id for _, _, object_id in entries], root)
     files = {path: blob for (path, _, _), blob in zip(entries, blobs)}
+    check_source_payload(files)
     if 'Cargo.toml' not in files or 'Cargo.lock' not in files:
         raise ValueError('Cargo.toml ou Cargo.lock ausentes do commit')
     name, version, license_id = package_version(files)
