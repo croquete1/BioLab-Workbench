@@ -1,9 +1,34 @@
 import unittest
 
 from scripts import f01_qualification as q
+from tests.test_f01_sandbox import _valid_inspect
 
 
 class QualificationTests(unittest.TestCase):
+    def test_build_probe_does_not_replace_smoke_limits(self):
+        doc = _valid_inspect()
+        cfg = doc["HostConfig"]
+        cfg.update(Memory=6*1024**3, MemorySwap=6*1024**3, NanoCpus=2_000_000_000, PidsLimit=128)
+        cfg["Tmpfs"]["/tmp"] = cfg["Tmpfs"]["/tmp"].replace("33554432", "10737418240")
+        q.sandbox.validate_linux_inspect(doc, build_probe=True)
+        with self.assertRaises(q.sandbox.SandboxError):
+            q.sandbox.validate_linux_inspect(doc)
+        for field in ("Memory", "MemorySwap", "NanoCpus", "PidsLimit", "Tmpfs", "NetworkMode", "Privileged"):
+            changed = {**doc, "HostConfig": {**cfg, field: _valid_inspect()["HostConfig"][field]}}
+            if field in ("NetworkMode", "Privileged"):
+                changed["HostConfig"][field] = True
+            with self.assertRaises(q.sandbox.SandboxError):
+                q.sandbox.validate_linux_inspect(changed, build_probe=True)
+        with self.assertRaises(ValueError):
+            q.measure({"limits_required": {}})
+
+    def test_receipt_job_has_no_checkout_or_repository_permissions(self):
+        for token in ("permissions: {}", "needs: probe", "^[a-f0-9]{64}$", "openssl pkeyutl -verify",
+                      "rm key", "-in altered", "f01-synthetic-v1"):
+            self.assertIn(token, q.SIGN_JOB)
+        for token in ("uses:", "checkout", "id-token", "secrets.", "upload-artifact"):
+            self.assertNotIn(token, q.SIGN_JOB)
+
     def test_six_synthetic_workflows(self):
         names = set()
         for candidate in q.prep.EVIDENCE:

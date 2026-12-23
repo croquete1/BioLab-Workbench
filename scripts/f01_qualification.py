@@ -7,10 +7,43 @@ import re
 import sys
 from typing import Mapping
 
-from scripts import f01_preflight as prep
+from scripts import f01_preflight as prep, f01_sandbox as sandbox
 
 WORKFLOWS = Path(__file__).resolve().parents[1] / ".github" / "workflows"
 PULL = "docker pull ubuntu@sha256:261d8cb462e9e7dba34577fd5e443220b1d9cc650157958bbab4523a5c5124e2"
+
+
+SIGN_JOB = r"""  receipt:
+    needs: probe
+    permissions: {}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    steps:
+      - name: Sign synthetic digest only
+        shell: bash
+        env:
+          DIGEST: ${{ needs.probe.outputs.digest }}
+        run: |
+          set -euo pipefail
+          [[ "$DIGEST" =~ ^[a-f0-9]{64}$ ]]
+          umask 077
+          dir=$(mktemp -d)
+          cd "$dir"
+          trap 'rm -f key pub message sig altered && cd / && rmdir "$dir"' EXIT
+          printf 'f01-synthetic-v1 %s %s %s %s %s
+' "$GITHUB_REPOSITORY_ID" "$GITHUB_SHA" "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" "$DIGEST" > message
+          openssl genpkey -algorithm ED25519 -out key
+          openssl pkey -in key -pubout -out pub
+          openssl pkeyutl -sign -inkey key -rawin -in message -out sig
+          rm key
+          openssl pkeyutl -verify -pubin -inkey pub -rawin -in message -sigfile sig
+          cp message altered
+          echo invalid >> altered
+          if openssl pkeyutl -verify -pubin -inkey pub -rawin -in altered -sigfile sig; then exit 1; fi
+          cat message pub
+          base64 -w0 sig
+          echo
+"""
 
 
 def render(candidate: str, system: str) -> tuple[str, str]:
@@ -35,6 +68,8 @@ permissions:
   contents: read
 jobs:
   probe:
+    outputs:
+      digest: ${{{{ steps.limits.outputs.digest }}}}
     runs-on: {profile["jobs"]["build"]}
     timeout-minutes: 12
     steps:
@@ -52,7 +87,11 @@ jobs:
 {pull}      - run: python -m scripts.f01_sandbox {platform}
         env:
           F01_RUNNER_ENVIRONMENT: ${{{{ runner.environment }}}}
-"""
+      - id: limits
+        run: python -m scripts.f01_qualification {candidate} {system} --limits
+        env:
+          F01_RUNNER_ENVIRONMENT: ${{{{ runner.environment }}}}
+{SIGN_JOB}"""
 
 
 def inventory(candidate: str, system: str, env: Mapping[str, str]) -> dict:
@@ -78,18 +117,43 @@ def inventory(candidate: str, system: str, env: Mapping[str, str]) -> dict:
             "producer_qualified": False, "execution_authorized": False, "private_required": contract["private_required"]}
 
 
+def measure(report: dict) -> dict:
+    limits = report["limits_required"]
+    if limits != {"cpu_count": sandbox.BUILD_CPUS, "ram_bytes": sandbox.BUILD_MEMORY,
+                  "processes": sandbox.BUILD_PIDS, "scratch_bytes": sandbox.BUILD_SCRATCH,
+                  "gpu_count": 0, "wall_seconds": 3600}:
+        raise ValueError("Unexpected build profile")
+    if os.name != "nt":
+        return sandbox.run_linux(build_probe=True)
+    job, kernel, rate = sandbox._windows_job(build_probe=True)
+    try:
+        if sandbox._windows_job_active_processes(job, kernel) != 0:
+            raise ValueError("Nonempty probe job")
+        return {"job_limits_read_back": True, "cpu_rate": rate, "disk_capacity_verified": False}
+    finally:
+        if not kernel.CloseHandle(job):
+            raise OSError("Job cleanup failed")
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("candidate", choices=prep.EVIDENCE)
     parser.add_argument("system", choices=prep.build.SYSTEMS)
-    parser.add_argument("--render", action="store_true")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--render", action="store_true")
+    mode.add_argument("--limits", action="store_true")
     args = parser.parse_args()
     if args.render:
         print(render(args.candidate, args.system)[1], end="")
     else:
         if sys.implementation.name != "cpython" or sys.version_info[:4] != (3, 15, 3, "final"):
             parser.error("Unexpected Python runtime")
-        print(json.dumps(inventory(args.candidate, args.system, os.environ), sort_keys=True))
+        report = inventory(args.candidate, args.system, os.environ)
+        if args.limits:
+            report["observed"] = measure(report)
+            with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
+                print("digest=" + prep.build.fingerprint(report), file=output)
+        print(json.dumps(report, sort_keys=True))
 
 
 if __name__ == "__main__":

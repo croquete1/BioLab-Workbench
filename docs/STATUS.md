@@ -2,6 +2,8 @@
 
 ## F01.2 — recolha Linux e identidade de versão
 
+A #577 acrescenta leitura dos limites no cgroup Linux e num Job Object Windows vazio, com assinatura efémera de recibos sintéticos noutro job. Ainda faltam disco real de 10 GiB, prova sob carga e cancelamento com os limites combinados, identidade independente do signatário e revisão do isolamento. Não autoriza produção.
+
 A [#577](F01-EXTERNAL-REVIEW.md) propõe seis workflows de qualificação sintética. Cada um identifica o perfil e verifica o ambiente antes de testar o isolamento. Continuam em falta os seis fluxos de produção atestada. F01.2 aberta. A presença de um ficheiro no inventário não prova capacidade de produção.
 
 Na [revisão v3 da #577](F01-EXTERNAL-REVIEW.md) foram conferidos oito textos RDKit, 59 textos Mol* e dez ficheiros históricos OpenMM. Regenerar contratos v1/v2 com vínculos por componente. Na main 6fc9b2a existem 0/6 workflows de produção previstos. Próximo passo para RDKit e Mol* é a revisão do produtor e isolamento antes de ativar builds. OpenMM requer outro proprietário e ambiente privado. F01.2 aberta, sem aprovação de direitos ou execução.

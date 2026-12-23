@@ -732,7 +732,30 @@ def _require_success(result: subprocess.CompletedProcess[str], operation: str) -
     return result.stdout.strip()
 
 
-def linux_create_command(name: str, cidfile: Path, marker: str) -> list[str]:
+BUILD_MEMORY = 6 * 1024**3
+BUILD_PIDS = 128
+BUILD_CPUS = 2
+BUILD_SCRATCH = 10 * 1024**3
+BUILD_PROBE = """
+test "$(cat /sys/fs/cgroup/memory.max)" = 6442450944
+test "$(cat /sys/fs/cgroup/memory.swap.max)" = 0
+test "$(cat /sys/fs/cgroup/pids.max)" = 128
+read quota period < /sys/fs/cgroup/cpu.max
+test "$quota" -eq "$((period * 2))"
+test "$(stat -f -c %b /tmp)" -eq "$((10737418240 / $(stat -f -c %S /tmp)))"
+test "$(id -u)" = 65534
+test ! -e /dev/nvidia0
+test ! -e /dev/dri
+test ! -e /dev/kfd
+test ! -e /var/run/docker.sock
+test ! -w /
+echo probe > /tmp/fixture
+test "$(cat /tmp/fixture)" = probe
+echo F01_LIMITS_OK
+"""
+
+
+def linux_create_command(name: str, cidfile: Path, marker: str, *, build_probe: bool = False) -> list[str]:
     """Construir apenas o container fixo de prova, sem aceitar comandos externos."""
     if not re.fullmatch(r"biolab-f01-[0-9a-f]{32}", name):
         raise ValueError("nome de container inválido")
@@ -740,20 +763,24 @@ def linux_create_command(name: str, cidfile: Path, marker: str) -> list[str]:
         raise ValueError("etiqueta de container inválida")
     if cidfile.exists() or cidfile.is_symlink():
         raise ValueError("cidfile já existe")
+    memory = BUILD_MEMORY if build_probe else MEMORY_LIMIT_BYTES
+    scratch = BUILD_SCRATCH if build_probe else TMPFS_LIMIT_BYTES
     return [
         "docker", "create", "--cidfile", str(cidfile), "--name", name,
         "--label", f"{LINUX_PROBE_LABEL}={marker}",
-        "--network", "none", "--cpus", "1",
-        "--memory", str(MEMORY_LIMIT_BYTES), "--memory-swap", str(MEMORY_LIMIT_BYTES),
-        "--pids-limit", str(PROCESS_LIMIT), "--shm-size", str(SHM_LIMIT_BYTES), "--read-only",
-        "--tmpfs", "/tmp:rw,noexec,nosuid,nodev,size=33554432,uid=65534,gid=65534",
+        "--network", "none", "--cpus", str(BUILD_CPUS if build_probe else 1),
+        "--memory", str(memory), "--memory-swap", str(memory),
+        "--pids-limit", str(BUILD_PIDS if build_probe else PROCESS_LIMIT), "--shm-size", str(SHM_LIMIT_BYTES), "--read-only",
+        "--tmpfs", f"/tmp:rw,noexec,nosuid,nodev,size={scratch},uid=65534,gid=65534",
         "--cap-drop", "ALL", "--security-opt", "no-new-privileges:true",
         "--user", "65534:65534", "--workdir", "/tmp", LINUX_IMAGE,
-        "/bin/sh", "-eu", "-c", LINUX_PROBE,
+        "/bin/sh", "-eu", "-c", BUILD_PROBE if build_probe else LINUX_PROBE,
     ]
 
 
-def validate_linux_inspect(document: dict[str, object]) -> None:
+def validate_linux_inspect(document: dict[str, object], *, build_probe: bool = False) -> None:
+    memory = BUILD_MEMORY if build_probe else MEMORY_LIMIT_BYTES
+    scratch = BUILD_SCRATCH if build_probe else TMPFS_LIMIT_BYTES
     config = document.get("HostConfig")
     runtime = document.get("Config")
     if not isinstance(config, dict) or not isinstance(runtime, dict):
@@ -762,10 +789,10 @@ def validate_linux_inspect(document: dict[str, object]) -> None:
     capabilities = config.get("CapDrop")
     resources = (
         config.get("NetworkMode") == "none"
-        and config.get("NanoCpus") == 1_000_000_000
-        and config.get("Memory") == MEMORY_LIMIT_BYTES
-        and config.get("MemorySwap") == MEMORY_LIMIT_BYTES
-        and config.get("PidsLimit") == PROCESS_LIMIT
+        and config.get("NanoCpus") == (BUILD_CPUS if build_probe else 1) * 1_000_000_000
+        and config.get("Memory") == memory
+        and config.get("MemorySwap") == memory
+        and config.get("PidsLimit") == (BUILD_PIDS if build_probe else PROCESS_LIMIT)
         and config.get("ShmSize") == SHM_LIMIT_BYTES
         and config.get("ReadonlyRootfs") is True
         and capabilities == ["ALL"]
@@ -784,7 +811,7 @@ def validate_linux_inspect(document: dict[str, object]) -> None:
     tmpfs = config.get("Tmpfs")
     mount = tmpfs.get("/tmp") if isinstance(tmpfs, dict) else None
     required_mount_options = {
-        "rw", "noexec", "nosuid", "nodev", "size=33554432", "uid=65534", "gid=65534",
+        "rw", "noexec", "nosuid", "nodev", f"size={scratch}", "uid=65534", "gid=65534",
     }
     actual_mount_options = mount.split(",") if isinstance(mount, str) else []
     mount_ok = (
@@ -1150,7 +1177,7 @@ def _inspect_created_probe(container_id: str, name: str, marker: str) -> dict[st
     return document
 
 
-def run_linux() -> dict[str, object]:
+def run_linux(*, build_probe: bool = False) -> dict[str, object]:
     if shutil.which("docker") is None:
         raise SandboxError("Docker CLI indisponível")
     engine_os = _require_success(_run(["docker", "info", "--format", "{{.OSType}}"]), "docker info")
@@ -1166,7 +1193,9 @@ def run_linux() -> dict[str, object]:
     created_id: str | None = None
     recovery_by_label = False
     try:
-        created = _run(linux_create_command(name, cidfile, marker))
+        command = linux_create_command(name, cidfile, marker, build_probe=True) if build_probe else (
+            linux_create_command(name, cidfile, marker))
+        created = _run(command)
         try:
             cidfile_id = _read_linux_probe_id(cidfile)
             created_id = cidfile_id
@@ -1191,6 +1220,12 @@ def run_linux() -> dict[str, object]:
         # A inspeção decide se pode arrancar; a limpeza usa apenas o ID completo
         # confirmado no stdout e no cidfile, nunca o nome do contentor.
         document = _inspect_created_probe(container_id, name, marker)
+        if build_probe:
+            validate_linux_inspect(document, build_probe=True)
+            result = _run(["docker", "start", "--attach", container_id], timeout=30)
+            if _require_success(result, "synthetic limits") != "F01_LIMITS_OK":
+                raise SandboxError("Unexpected build probe output")
+            return {"cgroup_verified": True, "tmpfs_bytes": BUILD_SCRATCH, "disk_capacity_verified": False}
         validate_linux_inspect(document)
         _require_success(_run(["docker", "start", container_id]), "docker start")
         _wait_for_linux_process_test_ready(container_id)
@@ -1936,7 +1971,11 @@ def _exercise_windows_disk_limit(root: Path, limit: int) -> tuple[int, int, int]
     return total, written, available_after
 
 
-def _windows_job() -> tuple[int, object, int]:
+def _windows_job(*, build_probe: bool = False) -> tuple[int, object, int]:
+    memory = BUILD_MEMORY if build_probe else MEMORY_LIMIT_BYTES
+    processes = BUILD_PIDS if build_probe else PROCESS_LIMIT
+    if build_probe and (os.cpu_count() or 1) < BUILD_CPUS:
+        raise SandboxError("Insufficient CPUs")
     import ctypes
     from ctypes import wintypes
 
@@ -1989,14 +2028,16 @@ def _windows_job() -> tuple[int, object, int]:
     )
     limits.BasicLimitInformation.LimitFlags = required_limit_flags
     limits.BasicLimitInformation.PerProcessUserTimeLimit = 30 * 10_000_000
-    limits.BasicLimitInformation.ActiveProcessLimit = PROCESS_LIMIT
-    limits.JobMemoryLimit = MEMORY_LIMIT_BYTES
+    limits.BasicLimitInformation.ActiveProcessLimit = processes
+    limits.JobMemoryLimit = memory
     if not kernel.SetInformationJobObject(handle, 9, ctypes.byref(limits), ctypes.sizeof(limits)):
         error = ctypes.WinError(ctypes.get_last_error())
         kernel.CloseHandle(handle)
         raise error
     logical_cpus = os.cpu_count() or 1
     expected_cpu_rate = min(10_000, max(1, round(10_000 / logical_cpus)))
+    if build_probe:
+        expected_cpu_rate = BUILD_CPUS * 10_000 // logical_cpus
     cpu_limit = CpuRateControl(
         JOB_OBJECT_CPU_RATE_CONTROL_ENABLE | JOB_OBJECT_CPU_RATE_CONTROL_HARD_CAP,
         expected_cpu_rate,
@@ -2016,8 +2057,8 @@ def _windows_job() -> tuple[int, object, int]:
         raise error
     if (
         actual_limits.BasicLimitInformation.LimitFlags & required_limit_flags != required_limit_flags
-        or actual_limits.BasicLimitInformation.ActiveProcessLimit != PROCESS_LIMIT
-        or actual_limits.JobMemoryLimit != MEMORY_LIMIT_BYTES
+        or actual_limits.BasicLimitInformation.ActiveProcessLimit != processes
+        or actual_limits.JobMemoryLimit != memory
         or returned_length.value != ctypes.sizeof(actual_limits)
     ):
         kernel.CloseHandle(handle)
