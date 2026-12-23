@@ -341,16 +341,24 @@ Revisão técnica por agente — não independente. Base 8c6830d, reserva [#7](h
 
 | Via | Evidência encontrada | O que demonstra |
 |---|---|---|
-| PyPI Integrity API | As wheels Linux e Windows rdkit-2026.9.3-cp315 aparecem na [release](https://pypi.org/project/rdkit/2026.9.3/) sem proveniência. As consultas ao endpoint por ficheiro devolvem 404. | O PyPI não apresenta atestação PEP 740 para estes ficheiros. A ausência não prova adulteração. |
+| PyPI Integrity API | As wheels Linux e Windows rdkit-2026.9.3-cp315 aparecem na [release](https://pypi.org/project/rdkit/2026.9.3/) sem proveniência. As duas páginas de ficheiro assinalam Trusted Publishing como No e identificam Twine 6.2.0 e CPython 3.13.18 como ferramenta de upload. As consultas ao endpoint por ficheiro devolvem 404. | O PyPI não apresenta atestação PEP 740 para estes ficheiros nem ligação Trusted Publishing. A ausência não prova adulteração. |
 | Assinaturas do registo npm | Os dois pacotes molstar@5.14.0 e @rdkit/rdkit@2026.9.3 têm assinaturas npm verificadas na [análise anterior](F01-ALTERNATIVES.md). | Verifica assinatura de distribuição e nome/versão/integridade. Não substitui proveniência SLSA da construção. |
 | API de atestações GitHub por digest | Usei o POST /orgs/{org}/attestations/bulk-list documentado, com os quatro SHA-256 conda-forge e as duas wheels. As consultas às organizações conda-forge e rdkit devolveram 404. | Nenhum bundle foi obtido por esta via. Como a resposta não identifica a causa, manter o resultado inconclusivo. |
 | conda-sigstore | A ferramenta pode verificar um bundle CEP 27 com identidade do publicador e canal. A documentação separa expressamente publicação de SLSA. | Um bundle criado por quem republica o ficheiro só atestaria essa publicação. Não provaria o produtor da compilação original. Não há bundle confirmado para os quatro ficheiros atuais. |
-| Duas compilações próprias por sistema | Construção reproduzível da fonte fixada num workflow de CI que publique SLSA ligada aos bytes e ao plano. | Pode autenticar o produtor BioLab para um artefacto novo. Não autentica retroativamente a wheel publicada sem proveniência. Exige revisão independente e autorização específica da execução. |
+| Duas compilações próprias por sistema | Construção reproduzível da fonte fixada num workflow de CI que publique SLSA ligada aos bytes e ao plano. GitHub fornece a ação [actions/attest](https://github.com/actions/attest) para atestações assinadas de artefactos do workflow. | Pode autenticar o produtor BioLab para um artefacto novo. Não autentica retroativamente a wheel publicada sem proveniência. Exige revisão independente e autorização específica da execução. |
 
 O fornecedor de wheels [kuelumbus/rdkit-pypi](https://github.com/kuelumbus/rdkit-pypi/tree/376fe05de694b074d96c96fdebc3651e447841ae) conserva workflows de construção, mas a release PyPI não liga as wheels a bundles PEP 740. O log e o pacote de workflow, sem verificação criptográfica de identidade e digest do artefacto, não preenchem o gate.
+
+A evidência de build e os campos de licença também não fecham os direitos transitivos das wheels RDKit. A revisão estática anterior distingue a licença MIT do empacotador da licença BSD-3-Clause do núcleo. A tabela dinâmica identifica Expat e libpng, mas deixa por confirmar a composição estática e o inventário completo de avisos. Manter as wheels excluídas de distribuição até fechar essa atribuição por bytes.
 
 ## Inventário documental de avisos do viewer
 
 O índice fixado [f01-viewer-notices.json](f01-viewer-notices.json) cobre os 78 pacotes atribuídos ao perfil JS/CSS e inclui caminho e SHA-256 de pelo menos um aviso por pacote. A classificação é 75 MIT, um ISC (@ungap/structured-clone 1.4.0), um Apache-2.0 (rxjs 7.8.2) e um 0BSD (tslib 2.9.1). As receitas entregam JS, CSS e metafile. Não entregam o executável esbuild nem os binários nativos opcionais.
+
+| Pacote | Licença | Aviso do arquivo indexado |
+|---|---|---|
+| @ungap/structured-clone 1.4.0 | ISC | package/LICENSE, SHA-256 dc6d4961d8b6ee747231582ae9c53ce1d66bf76bc9f5a28f554c0e97210953bf |
+| rxjs 7.8.2 | Apache-2.0 | package/LICENSE.txt, SHA-256 81c407ac717813b0e3795402960e04003c7bba8ba59b621624707028531c9ade |
+| tslib 2.9.1 | 0BSD | package/LICENSE.txt, SHA-256 210b19e543130388c68654b7497e967119ce17145f66ab7d85688fbd70f08751 |
 
 Para a ferramenta esbuild, a revisão da [#567](https://github.com/croquete1/BioLab-Workbench/pull/567) encontrou referências Go em ambos os binários. Os avisos Go e x/sys Linux constam de [F01-VIEWER-NATIVE.md](F01-VIEWER-NATIVE.md). São dependências da ferramenta de construção. Se o produto continuar a distribuir só JS/CSS, estas ferramentas não fazem parte do artefacto final. Se distribuir ferramentas ou caches, deve incluir os avisos aplicáveis. Manter a distribuição BioLab suspensa até fixar composição completa, confirmar os avisos transitivos e obter aprovação documental no SHA desta revisão. Este inventário não é parecer jurídico.
