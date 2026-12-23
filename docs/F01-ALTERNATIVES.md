@@ -1,5 +1,31 @@
 # F01.1 — alternativas de distribuição e prova de origem
 
+## R2 — PDBe Molstar com proveniência npm
+
+Revisão técnica por agente — não independente. [Reserva](https://github.com/croquete1/BioLab-Workbench/issues/7#issuecomment-7974819619), base 5aa674e75da94ae55a0ff768dd03d690801aee8d. Sem instalação ou execução de candidatos, dados ou pesos.
+
+1. Aceitar para avaliação documental a proveniência de [pdbe-molstar 3.14.0](https://registry.npmjs.org/pdbe-molstar/3.14.0), SHA-256 e8119b01b308f64d34c19ee3cfafb45e92c9e04f0214556fe533ca5d55a2ae0a. A [receita](https://github.com/molstar/pdbe-molstar/blob/d5751f0873b9eba3992836e666c04821f36afb7f/.github/workflows/node.yml) usa npm ci e transfere build e lib entre jobs. O [lock](https://github.com/molstar/pdbe-molstar/blob/d5751f0873b9eba3992836e666c04821f36afb7f/package-lock.json) fixa Mol* 5.13.1 (MIT) com integridade coincidente com o registo. É uma variante diferente de Mol* 5.14.0. O workflow usa referências móveis de ações e Node 24 sem patch fixado. A assinatura de publicação não atesta individualmente os inputs.
+2. Excluir do lote atual os dois bundles publicados de cada versão PDBe indicada abaixo. O perfil viewer da [receita](../scripts/f01_build_plan.py) exclui h264-mp4-encoder. Reavaliar apenas uma entrega separada sem esse módulo, com manifesto do bundler, avisos e prova de funcionamento offline. Remover bytes do pacote invalidaria a identidade conferida.
+
+### Provas e limites
+
+No [run 48318931681, tentativa 1](https://github.com/molstar/pdbe-molstar/actions/runs/48318931681/attempts/1), commit d5751f0873b9eba3992836e666c04821f36afb7f, comparar [build](https://github.com/molstar/pdbe-molstar/actions/runs/48318931681/artifacts/16292747230) e [lib](https://github.com/molstar/pdbe-molstar/actions/runs/48318931681/artifacts/16294096274) com o [tarball](https://registry.npmjs.org/pdbe-molstar/-/pdbe-molstar-3.14.0.tgz). Coincidem os cinco ficheiros de build e os 125 de lib por caminho e conteúdo. package.json e [LICENSE](https://github.com/molstar/pdbe-molstar/blob/d5751f0873b9eba3992836e666c04821f36afb7f/LICENSE) coincidem com o commit. README.md fica fora destas comparações.
+
+Os dois [envelopes](https://registry.npmjs.org/-/npm/v1/attestations/pdbe-molstar@3.14.0) têm o sujeito único pkg:npm/pdbe-molstar@3.14.0 e SHA-512 recalculado. Node 24.22.3 e sigstore 4.1.1, createVerifier e verify. Publicação npm validada com keySelector limitado à [chave npm](https://registry.npmjs.org/-/npm/v1/keys) SHA256:DhQ8wR5APBvFHLF/+Tc+AYvPOdTpcIDqOhxsBHRwC7U em PEM, índice 4310375017. SLSA v1 validada com emissor https://token.actions.githubusercontent.com e identidade https://github.com/molstar/pdbe-molstar/.github/workflows/node.yml@refs/tags/v3.14.0, índice 4310364186. Alterar o payload para e30= invalidou ambos. Para repetir a comparação local usar `python -m scripts.f01_pdbe pacote.tgz envelopes.json package-lock.json node.yml build.zip lib.zip`. O verificador confere as identidades dos envelopes já revistos. Uma nova verificação de assinatura é separada. Os ZIP do CI podem expirar.
+
+O pacote PDBe declara Apache-2.0. Preservar os avisos do plugin e do componente, incluindo buffer, safe-buffer, Immutable e React (MIT), ieee754 e Lit (BSD-3-Clause). O lock e dois ficheiros de avisos não provam cobertura integral. Em lib/spec.js, customData exige URL e formato e pdbeUrl aponta para o EBI. lib/viewer.js usa download. Exigir entrada local controlada e prova de ausência de pedidos externos, sem presumir que os URLs sejam contactados. Não foram carregadas estruturas.
+
+Nos oito ficheiros build/pdbe-molstar-{component,plugin}.js, a descodificação da sequência data:application/octet-stream;base64 produziu os mesmos 707 751 bytes do módulo em embuild/dist/h264-mp4-encoder.web.js do [pacote 1.0.12](https://registry.npmjs.org/h264-mp4-encoder/-/h264-mp4-encoder-1.0.12.tgz) referido no lock (SRI conferido, licença declarada MIT). SHA-256 do módulo 32b6c253da5768b97ef3e4a6b22310c73698179e9033b97fe245a0d6e4210e37. Apenas 3.14.0 teve validação criptográfica dos envelopes.
+
+| Versão | SHA-256 do tarball npm |
+|---|---|
+| 3.11.0 | abb1e537e344660214ef39697397fc28903774a8ef8685733c7ede39e8022abb |
+| 3.12.0 | 603402910c61be8ca065fa731fa29b0a43e0a1617e4224338565f77b57216b31 |
+| 3.13.0 | 319a0b6757f96fef518fffcd5da0fdf4c214b7e77d7680c9568104ee8f83c0d5 |
+| 3.14.0 | e8119b01b308f64d34c19ee3cfafb45e92c9e04f0214556fe533ca5d55a2ae0a |
+
+Pesquisa complementar R1 em 2026-12-23. Entre os 62 projetos cujo nome contém rdkit no [índice PyPI](https://pypi.org/simple/), 2 233 ficheiros consultados, nenhum não retirado com cp315 e win_amd64 ou manylinux x86_64 no nome e campo provenance preenchido. O filtro não cobre outros nomes, ABI estável ou provas externas. Manter a decisão da #563.
+
 ## MinimalLib — identidade dos registos e revisão da inicialização
 
 Revisão técnica por agente — não independente. [Reserva](https://github.com/croquete1/BioLab-Workbench/issues/7#issuecomment-7972839020), base 10a28052bf15dedc3f42ba9fd08e30f50dd13f44. Manter as versões, hashes, avisos e restrições da revisão abaixo. Nenhum dado ou peso adicionado.
