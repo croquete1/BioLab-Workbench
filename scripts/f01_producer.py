@@ -262,16 +262,20 @@ def check_receipt(statement: dict, times: list[datetime], measured: dict, artifa
 
 
 def profile(system: str, revision: str, origin: Origin = LOCAL) -> dict:
+    return producer_profile("openmm", system, revision, origin, build.fingerprint(delivery.proposal(system)))
+
+
+def producer_profile(candidate: str, system: str, revision: str, origin: Origin, plan_digest: str) -> dict:
     if system not in build.SYSTEMS:
         raise ValueError
-    workflow = "f01-openmm-" + system + ".yml"
+    workflow = f"f01-{candidate}-{system}.yml"
     ref = origin.reference(workflow, revision)
     fields = ref.fields()
-    requirements = build.plan("openmm", system)["requirements"]
+    requirements = build.plan(candidate, system)["requirements"]
     return {"origin": vars(origin).copy(), "workflow": workflow, "revision": revision, "trigger": "workflow_dispatch",
             "jobs": {"build": requirements["runner"], "sign": "ubuntu-24.04"},
             "limits": requirements["limits"], "runs": 2,
-            "plan_sha256": build.fingerprint(delivery.proposal(system)),
+            "plan_sha256": plan_digest,
             "verify_args": ["attestation", "verify", "artifact", "--repo", origin.repository,
                             "--deny-self-hosted-runners", "--cert-oidc-issuer", ISSUER,
                             "--cert-identity", fields["subjectAlternativeName"],

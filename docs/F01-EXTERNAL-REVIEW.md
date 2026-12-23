@@ -12,6 +12,31 @@ Registar no parecer o SHA completo do HEAD e da base, os ficheiros efetivamente 
 
 ## Seis planos para exame sem instalação
 
+### Preparação da entrega atestada
+
+O [preflight](../scripts/f01_preflight.py) prepara dados de revisão offline. Na base `6fc9b2ace7e4bc77f627f80f83c955e0c932fe49` o repositório público BioLab tem ID 1487464566, proprietário 16768315 e apenas docs.yml na main. Os nomes de workflows de produção e os argumentos de verificação são requisitos propostos. Não existe produtor local qualificado. O SHA seguinte exemplifica a preparação e não identifica uma compilação.
+
+```powershell
+foreach ($candidate in 'rdkit','molstar','openmm') {
+    foreach ($system in 'linux-x64','windows-x64') {
+        python -m scripts.f01_preflight $candidate $system 6fc9b2ace7e4bc77f627f80f83c955e0c932fe49
+        if ($LASTEXITCODE -ne 0) { throw 'Contrato F01 inválido' }
+    }
+}
+```
+
+Para um produtor externo, usar a revisão própria e acrescentar `--origin organização/repositório ID_REPOSITÓRIO ID_PROPRIETÁRIO` a partir de uma fonte independente da entrega. A inspeção OpenMM rejeita a origem local. A separação de identificadores não prova independência nem privacidade. Confirmar antes da transferência os direitos de uso e custódia e o ambiente privado. Não colocar a entrega no Git ou em Actions público.
+
+O contrato inclui o perfil, materiais exigidos, emissor e identidade esperados na verificação, jobs, limites, duas construções e pendências. RDKit conserva 22 materiais e o perfil v2, Mol* substitui os digests pelos do viewer direto (16 materiais), OpenMM acrescenta o documento de ligação v2 aos 33 materiais de base. Não usar os hashes dos planos de base como identificadores dos perfis derivados.
+
+Para uma entrega autorizada acrescentar `--inspect` e fornecer stdin binário. Cada bloco começa pelo comprimento de oito bytes sem sinal em big-endian. Não recodificar a entrada na shell.
+
+1. Primeiro bloco JSON com contract_sha256 calculado por fingerprint do contrato, root igual ao SHA-256 do primeiro artefacto e components indexado por SHA-256 do componente. Cada valor contém dependencies (lista de hashes filhos), materials (URI do contrato), license, notice e rights (SHA-256 dos documentos originais). A união dos materiais tem de coincidir com o contrato. Incluir as ferramentas e dependências transitivas no grafo. Quando não houver aviso separado, fornecer evidência fundamentada da inaplicabilidade. Não usar texto vazio.
+2. Na ordem de frames do contrato, enviar cada bloco original. RDKit inclui wheel, mapas, dependências por objeto e o par de deltas de [staging](../scripts/f01_staging.py). Mol* inclui num único bloco os três blocos internos de metafile, JS e CSS. OpenMM segue a [entrega nativa](../scripts/f01_openmm_delivery.py). Seguem-se SBOM, inventário de recursos e relatório de isolamento. Terminar com cada documento distinto por ordem lexical dos digests, sem bytes adicionais.
+3. Preservar o manifesto devolvido e o seu SHA-256 para confronto com evidência assinada pelo produtor em cada execução. A serialização de fingerprint usa JSON ASCII, chaves ordenadas e separadores compactos. Conferir separadamente os sujeitos assinados, o signatário, as transferências e os dois resultados independentes. Relatórios de isolamento podem diferir entre runs. Exigir equivalência dos artefactos conforme o plano.
+
+O verificador distingue ligação documental de validação de conteúdo. Confere a estrutura do grafo declarado, bytes dos documentos, deltas RDKit, contribuições do viewer e mapas nativos OpenMM. Para a wheel própria, mapas RDKit, dependências por objeto RDKit e os três relatórios comuns apenas mede os bytes. Não deteta componentes omitidos por um produtor, não interpreta licenças, não verifica assinaturas e não permite execução. Uma referência a uma licença não comprova a aplicabilidade aos bytes produzidos.
+
 ### Identidade das fontes na revisão da #577
 
 Em Windows, na [reserva](https://github.com/croquete1/BioLab-Workbench/issues/7#issuecomment-8001895099), consultei as árvores GitHub recursivas sem truncamento e os ficheiros fixados, apenas em memória. As três referências de versão resolvem para os commits de SOURCES. A API GitHub de commits devolveu a raiz prevista em cada caso e os estados de assinatura abaixo. Essa indicação do GitHub refere-se ao commit. Atestações de construção e direitos continuam a exigir prova separada.

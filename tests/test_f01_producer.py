@@ -8,7 +8,10 @@ import unittest
 from unittest.mock import patch
 
 from scripts import f01_producer as producer
+from scripts import f01_preflight as prep
 from tests.test_f01_openmm_delivery import frame, sample, statements_for
+from tests.test_f01_staging import example as staging_example
+from tests.test_f01_viewer_pair import package as viewer_package
 
 REF = producer.Reference(producer.PROJECT, "1487464566", "16768315", "refs/heads/main",
                          "example.yml", "a" * 40)
@@ -63,8 +66,53 @@ def artifact_record(n, artifact):
 
 
 class ProducerTests(unittest.TestCase):
+    def _exercise_contract(self, candidate, system):
+        origin = producer.Origin("independent/external", "102", "103")
+        contract = prep.contract(candidate, system, REF.revision, origin)
+        self.assertFalse(contract["producer"]["producer_qualified"])
+        self.assertEqual(contract["producer"]["jobs"]["build"], contract["requirements"]["runner"])
+        self.assertEqual(contract["producer"]["plan_sha256"], producer.build.fingerprint(contract["profile"]))
+        payloads = [name.encode() for name in contract["frames"]]
+        if candidate == "openmm":
+            payloads[0] = b"".join(map(frame, sample(system)))
+        elif candidate == "molstar":
+            payloads[0] = viewer_package()
+        else:
+            payloads[3] = json.dumps(staging_example(system)).encode()
+        root = hashlib.sha256(payloads[0]).hexdigest()
+        documents = {hashlib.sha256(data).hexdigest(): data for data in (b"license", b"notice", b"rights")}
+        child = "b" * 64
+        node = {"license": list(documents)[0], "notice": list(documents)[1],
+                "rights": list(documents)[2], "dependencies": [child],
+                "materials": [row["uri"] for row in contract["materials"]]}
+        record = {"contract_sha256": producer.build.fingerprint(contract), "root": root,
+                  "components": {root: node, child: {**node, "dependencies": []}}}
+        body = b"".join(frame(data) for data in payloads + [documents[k] for k in sorted(documents)])
+        raw = frame(json.dumps(record).encode()) + body
+        report = prep.inspect(io.BytesIO(raw), contract)
+        self.assertEqual(report["manifest_sha256"], producer.build.fingerprint(report["manifest"]))
+        for field in ("rights_confirmed", "attestation_verified", "composition_verified",
+                      "producer_qualified", "execution_authorized", "redistribution_authorized"):
+            self.assertIs(report[field], False)
+        for bad in (raw[:-1], raw + b"x", raw[:-1] + b"!", raw.replace(payloads[0], b"x" * len(payloads[0]), 1)):
+            with self.assertRaises(ValueError):
+                prep.inspect(io.BytesIO(bad), contract)
+        other = next(s for s in producer.build.SYSTEMS if s != system)
+        with self.assertRaises(ValueError):
+            prep.inspect(io.BytesIO(raw), prep.contract(candidate, other, REF.revision, origin))
+        for key, value in (("dependencies", []), ("dependencies", ["c"*64]), ("license", None),
+                           ("materials", ["unknown"]), ("materials", [])):
+            original = node[key]
+            node[key] = value
+            with self.assertRaises(ValueError):
+                prep.inspect_graph(record, contract)
+            node[key] = original
+
     def test_synthetic_exports_cannot_qualify(self):
         for system in producer.build.SYSTEMS:
+            for candidate in prep.EVIDENCE:
+                with self.subTest(candidate=candidate, system=system):
+                    self._exercise_contract(candidate, system)
             artifact = b"".join(map(frame, sample(system)))
             a, b = [frame(encoded(export(row))) for row in statements_for(system, artifact)]
             pair = frame(artifact) * 2
