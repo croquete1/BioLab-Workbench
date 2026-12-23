@@ -1,0 +1,257 @@
+{
+  "binaries": {
+    "clang": {
+      "bytes": 7278,
+      "sha256": "eb0da4c9034b798e49fbdbac27b9c5b9dcc6ba80a89ee1a84de47af9a5c8b750",
+      "source": "mingw-w64-llvm-23.1.8-1.src.tar.zst"
+    },
+    "clang-libs": {
+      "bytes": 7283,
+      "sha256": "0ea52d25905f9e523791bc1f9da6d8866453d807aec8e56ca5f9e54901a2bacd",
+      "source": "mingw-w64-llvm-23.1.8-1.src.tar.zst"
+    },
+    "compiler-rt": {
+      "bytes": 7284,
+      "sha256": "c967e4d8ae220e5d3d98fc97768c36fd17723e90b1e96ddc8e3c0644e178c602",
+      "source": "mingw-w64-llvm-23.1.8-1.src.tar.zst"
+    },
+    "crt": {
+      "bytes": 6445,
+      "sha256": "b4606550d0b8cf3f96fc48ec713d7b9e015085035b2d9afc2f76ee680697cee8",
+      "source": "mingw-w64-crt-14.0.0.r777.g38da246f8-2.src.tar.zst"
+    },
+    "headers": {
+      "bytes": 5372,
+      "sha256": "81caaef247d51004f8a53a0aea4efa328597539e8bf30b6a449428b4067324db",
+      "source": "mingw-w64-headers-14.0.0.r777.g38da246f8-2.src.tar.zst"
+    },
+    "libc++": {
+      "bytes": 7142,
+      "sha256": "79bded3eef17c575c258fdf084e2dfd2a6ef986b4c5ec815a31e9d55b884b1e8",
+      "source": "mingw-w64-libc++-23.1.8-1.src.tar.zst"
+    },
+    "libc++-runtime": {
+      "bytes": 7150,
+      "sha256": "f9bfe10aab58bc6da3d92995ebb90b06dd7f76b583455b7e9271027e3b141315",
+      "source": "mingw-w64-libc++-23.1.8-1.src.tar.zst"
+    },
+    "libffi": {
+      "bytes": 5843,
+      "sha256": "c14a0e345ae6c41b6d1ab6fe52b0540ed074c490fa05b3b56b8e3ccd764c0a13",
+      "source": "mingw-w64-libffi-3.8.3-1.src.tar.zst"
+    },
+    "libiconv": {
+      "bytes": 6067,
+      "sha256": "99360df4424b4664d2f0606d606482cbbc967244597fe315e275c9c7c2fc9c11",
+      "source": "mingw-w64-libiconv-1.19.1-1.src.tar.zst"
+    },
+    "libunwind": {
+      "bytes": 7145,
+      "sha256": "e5d5684e5ece79218f7d05ff953c6d2156a586fbc5db86e3aa26cf6d059af348",
+      "source": "mingw-w64-libc++-23.1.8-1.src.tar.zst"
+    },
+    "libwinpthread": {
+      "bytes": 6463,
+      "sha256": "19ee4b0c310999cb7abe9ebd7c14fbc7cc1587bca94368dec86dc381f26dc2ba",
+      "source": "mingw-w64-winpthreads-14.0.0.r777.g38da246f8-2.src.tar.zst"
+    },
+    "libxml2": {
+      "bytes": 7327,
+      "sha256": "f931b1011b7354709e1e5a646bad4b543a76a4de62bb0eeaf942dd1074b25850",
+      "source": "mingw-w64-libxml2-2.15.4-3.src.tar.zst"
+    },
+    "lld": {
+      "bytes": 7276,
+      "sha256": "d04c3f3354ef74dd8cdfd06dc2192b47dad2f7eeff565fd53b72e38c6ae0513a",
+      "source": "mingw-w64-llvm-23.1.8-1.src.tar.zst"
+    },
+    "llvm": {
+      "bytes": 7277,
+      "sha256": "45c39443c3ffca4702604bea9c7128d39e383cafe330b1755c505ed4f7c6bb15",
+      "source": "mingw-w64-llvm-23.1.8-1.src.tar.zst"
+    },
+    "llvm-libs": {
+      "bytes": 7282,
+      "sha256": "3cecfe5c00e69938b6874097e22532ebf770d2b1fd058ec9c9a232994e224bd4",
+      "source": "mingw-w64-llvm-23.1.8-1.src.tar.zst"
+    },
+    "llvm-openmp": {
+      "bytes": 7486,
+      "sha256": "ae5b7c344a0a751d8cb9574738c0de39063de840b324232e55c162e4984e0098",
+      "source": "mingw-w64-llvm-openmp-23.1.8-1.src.tar.zst"
+    },
+    "llvm-tools": {
+      "bytes": 7283,
+      "sha256": "5835dc9e533e4801f00b9b9a019cf71e858fc0368c5d6539d4370b8b2abcaeb6",
+      "source": "mingw-w64-llvm-23.1.8-1.src.tar.zst"
+    },
+    "winpthreads": {
+      "bytes": 6461,
+      "sha256": "1790baba3120984b96caf177f05065f6a7c527b6153c1f610274dfb2dd79e71e",
+      "source": "mingw-w64-winpthreads-14.0.0.r777.g38da246f8-2.src.tar.zst"
+    },
+    "zlib": {
+      "bytes": 6717,
+      "sha256": "cefecf076ed0efeaea5857e22a94890ac0d65bd199efe7dd1698a739a3c155ea",
+      "source": "mingw-w64-zlib-1.4-3.src.tar.zst"
+    },
+    "zstd": {
+      "bytes": 6656,
+      "sha256": "4a4d8f339fc884b72b0a02f752f08e97b906263a65abb430b05e70805f5c30e7",
+      "source": "mingw-w64-zstd-1.6.0-1.src.tar.zst"
+    }
+  },
+  "manifest_tool": {
+    "bytes": 34304,
+    "package": "llvm-tools",
+    "path": "clang64/bin/llvm-mt.exe",
+    "sha256": "af83212ec2b826cf4f7df399a6d296727afb78c8b159b00f36211301a0b61bf0"
+  },
+  "openmm": {
+    "CMakeLists.txt": {
+      "bytes": 18734,
+      "sha256": "e1dd4a203460fff5c9cf4d9aaca0eb66acf7c59cb0b200cba3582ab14d9dc5c6"
+    },
+    "docs-source/CMakeLists.txt": {
+      "bytes": 3390,
+      "sha256": "55d2294a148c04da3dbee42b957cdcf239b6333b817651fca5d4e5dc1515573b"
+    },
+    "libraries/pocketfft/include/pocketfft_hdronly.h": {
+      "bytes": 110250,
+      "sha256": "95b1625640da48c8ccbdef1c4baf197c75681fbe61235d9b3f20ff96488cebc8"
+    },
+    "platforms/cpu/CMakeLists.txt": {
+      "bytes": 4005,
+      "sha256": "23451dce62b6bc44f739afec4da92eb2c9e10fb5480d985a4884ddc3e395bb4f"
+    },
+    "platforms/cpu/sharedTarget/CMakeLists.txt": {
+      "bytes": 2340,
+      "sha256": "42a4506458f6e33e18e54b2f8e80306146557cb7736d434434a755bca3964880"
+    },
+    "platforms/cpu/tests/CMakeLists.txt": {
+      "bytes": 1419,
+      "sha256": "d3bd77fca7528428d50a12b5a26e52ec8a776bf34441b5ad66e6cc16809e40f4"
+    },
+    "platforms/reference/tests/CMakeLists.txt": {
+      "bytes": 796,
+      "sha256": "f235f9207f2c6badc73dbc1dfed77efa2cc2b725f622d4b69c855bea39f6d99e"
+    },
+    "plugins/cpupme/CMakeLists.txt": {
+      "bytes": 3420,
+      "sha256": "893b60244b4bfacdbbba57709ba2681e3c48ca0a4166b4f5d915c55c1beded13"
+    },
+    "plugins/cpupme/tests/CMakeLists.txt": {
+      "bytes": 768,
+      "sha256": "f3a10da15a078a29ff6360c609fe49f02b37690ca25736892f8787e76fa745e1"
+    },
+    "serialization/CMakeLists.txt": {
+      "bytes": 811,
+      "sha256": "48f2e727dbcc2954a3e26779d02486f90d0677de5e1b7e8a18fdbb157f8e99aa"
+    },
+    "tests/CMakeLists.txt": {
+      "bytes": 1292,
+      "sha256": "5e7260cf79f74db61d9b0852b8ef2d16b7dd3fc1bb5f32bfead302f9d30cfa85"
+    }
+  },
+  "sources": {
+    "mingw-w64-crt-14.0.0.r777.g38da246f8-2.src.tar.zst": {
+      "bytes": 64539214,
+      "pkgbuild": "934c568b286035becfce91abd3c54269f9fb42f860371d997250daefb617891f",
+      "sha256": "21652f591b9a7230b89ff0635c86eb0c9fabb90fef31527325ccea2f357b5566",
+      "signature": {
+        "bytes": 566,
+        "sha256": "6fb1cf5ee27136198238887e3530cdcd3563509b12b9339f0f34fd3e0eec0673"
+      }
+    },
+    "mingw-w64-headers-14.0.0.r777.g38da246f8-2.src.tar.zst": {
+      "bytes": 64563374,
+      "pkgbuild": "705422aaba365dc970cf03ad80edcb93ca8ebf33e36a3783c18c4ba43e5a9e8d",
+      "sha256": "3808ed566c0e73b7958ceab07e540d28395c512bbf8d295ea1b25b7ce93e2331",
+      "signature": {
+        "bytes": 566,
+        "sha256": "bbab4399f5f43678dbb894d24d4f6fa45b0a5576294fe9e92046b60dc22cd400"
+      }
+    },
+    "mingw-w64-libc++-23.1.8-1.src.tar.zst": {
+      "bytes": 179160106,
+      "pkgbuild": "1fa4505f9121a2b3df8d6ceff185e044d79e3a3e9774f04142d325a547940bfb",
+      "sha256": "68ce74341cbb90a8b494ea9cf24cb4e714e962edbe00c1389c7488dd04a387dd",
+      "signature": {
+        "bytes": 566,
+        "sha256": "13d7fcb7683c5e3f00b927a998bd76762207e89b1121fbdb1af0de3b6e365988"
+      }
+    },
+    "mingw-w64-libffi-3.8.3-1.src.tar.zst": {
+      "bytes": 1776975,
+      "pkgbuild": "fe405c19ec22c3d6deb97955ce04f4f09691f570378b58e5eb28f55b32d40068",
+      "sha256": "3739a70984138b1c3e87672d43320de2d7363f89f6d857c1fdf51786f7f64e42",
+      "signature": {
+        "bytes": 566,
+        "sha256": "251269465aa2e323472e03d6e9798049ff12b20a83db05980e1e4065a594828c"
+      }
+    },
+    "mingw-w64-libiconv-1.19.1-1.src.tar.zst": {
+      "bytes": 5104269,
+      "pkgbuild": "f3956b46a5197680575f1da66209e9ccec78942a7bf6aea736d015706c5a33f1",
+      "sha256": "ed46bb1b524ad9bd9d843091bf7b18ab23e5cd21fef6de743c8c943bdc11dabe",
+      "signature": {
+        "bytes": 566,
+        "sha256": "094a812672283d4ae7dcf8a5256ec3510d7410233749510f17d4f336b70111c7"
+      }
+    },
+    "mingw-w64-libxml2-2.15.4-3.src.tar.zst": {
+      "bytes": 3805883,
+      "pkgbuild": "dfdaa30338e2f63e0029e8025d4138a38c58fc3538ecb14cdabf4212c4781a99",
+      "sha256": "a92f2956c25bf7250bb0271dad267fdc142d7c46b932664497c381f68136bba2",
+      "signature": {
+        "bytes": 566,
+        "sha256": "3e68e352d6de2edae06adb5bf2b4f75e94bae984104ac84a7420230fd69f3379"
+      }
+    },
+    "mingw-w64-llvm-23.1.8-1.src.tar.zst": {
+      "bytes": 179166847,
+      "pkgbuild": "59dea78b6d8c7335729217a28f7c47dd63fe8b99f6771c8d82c029ca2f07408d",
+      "sha256": "e5088ed7914b69d021d9906fa32f69e62d05753a28df1feb84cfc87de945316b",
+      "signature": {
+        "bytes": 566,
+        "sha256": "fd77a11af92d5b1e07552a4ae631ef6f46788e92c1180027ac3b3668a5f59e87"
+      }
+    },
+    "mingw-w64-llvm-openmp-23.1.8-1.src.tar.zst": {
+      "bytes": 179163295,
+      "pkgbuild": "0f89110d4647a73e0a6af7181b875f9d2017d231f864ae88b65e7adc9e9b3bac",
+      "sha256": "670376e387aa5befe755cb067b7d34f904527e76b1c645f2dc3072f6dfeb7f2c",
+      "signature": {
+        "bytes": 566,
+        "sha256": "64bf57a5567dce3aae0f00651bc775b960ac2d5cfbb7cea8e3749a2deaf84104"
+      }
+    },
+    "mingw-w64-winpthreads-14.0.0.r777.g38da246f8-2.src.tar.zst": {
+      "bytes": 64561635,
+      "pkgbuild": "3ddf7fd0c008c884a254441d95dc25a8d7b286807976379a4da7dd7d94db7564",
+      "sha256": "7d9ae822487749732b49471da08490e239f3d690ff23faf6e18fe4faa5913c7a",
+      "signature": {
+        "bytes": 566,
+        "sha256": "08b07cf1d0bb8d98f91f4d6e5d1cf85977c7001cc8a402715ce0163510f0ead6"
+      }
+    },
+    "mingw-w64-zlib-1.4-3.src.tar.zst": {
+      "bytes": 1325610,
+      "pkgbuild": "447cec8d6072b2eb71a5c23673a3084c79a9313388d17f4278d865d743adec7e",
+      "sha256": "eb1622b2b3d51f1f9e9ad763a681338730a2a2b8c1adafdd4f3a5bd5388dca65",
+      "signature": {
+        "bytes": 566,
+        "sha256": "6a42963916f4feb586697cab78235a73be2df836f1a8772fd4ee4d41e913d6c5"
+      }
+    },
+    "mingw-w64-zstd-1.6.0-1.src.tar.zst": {
+      "bytes": 2530643,
+      "pkgbuild": "9558d19c21bf65bf624ace7b16dae56dbbbef8c48cc08ce973753491d9f9a7ab",
+      "sha256": "cbb7c46ed61864321b58e272f7330d8c9926d19697d79398d24c91c05e8d459d",
+      "signature": {
+        "bytes": 566,
+        "sha256": "a65e0cebddad26d288716dd0521776f11fc844aeca72d5bed98a0b6036c23918"
+      }
+    }
+  }
+}

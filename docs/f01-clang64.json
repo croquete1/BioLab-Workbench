@@ -1,0 +1,333 @@
+{
+  "index": [
+    596183,
+    "de74f7f1819fc330e2786bbd85d78d6b0fbf6603ff7e7dd92684d730a541d8cb"
+  ],
+  "keyring": [
+    40719,
+    "812888b88f6424bab5718993eac7f7672dc20f2c31680da80ca5f604c8e998ef"
+  ],
+  "msys2-revoked": [
+    287,
+    "5764bf18cb8e03821466c5fc1a7a35ac42ee5fc094aab9b9b4f30defbe6f1e1a"
+  ],
+  "msys2-trusted": [
+    132,
+    "c9479a620b7d65094323398d4b302a09c13e74ea3296fe13f1cfbed613ccea43"
+  ],
+  "packages": {
+    "clang": {
+      "bytes": 50732892,
+      "depends": [
+        "clang-libs=23.1.8",
+        "compiler-rt=23.1.8",
+        "libc++",
+        "lld=23.1.8",
+        "llvm-tools=23.1.8",
+        "crt",
+        "headers",
+        "winpthreads"
+      ],
+      "file": "mingw-w64-clang-x86_64-clang-23.1.8-1-any.pkg.tar.zst",
+      "licenses": [
+        "spdx:Apache-2.0 WITH LLVM-exception"
+      ],
+      "sha256": "cfd56b1e7304f40d06fcaf6071435ed0f20f0bfeb2bfd12aac3ad0f441203f9f",
+      "signature_bytes": 566,
+      "signature_sha256": "152c908fbbfcdf4d4ca2c7f2650f4ee2b5f826abba5fbb128d9f2b0b016b5aee",
+      "signer": "5F944B027F7FE2091985AA2EFA11531AA0AA7F57",
+      "version": "23.1.8-1"
+    },
+    "clang-libs": {
+      "bytes": 33092022,
+      "depends": [
+        "cc-libs",
+        "llvm-libs=23.1.8"
+      ],
+      "file": "mingw-w64-clang-x86_64-clang-libs-23.1.8-1-any.pkg.tar.zst",
+      "licenses": [
+        "spdx:Apache-2.0 WITH LLVM-exception"
+      ],
+      "sha256": "228b22d534c7ad105746acfae03ec92a658e93279a91062f5d4307ea1c121fba",
+      "signature_bytes": 566,
+      "signature_sha256": "f2aa248831af3e57725755d53362b7e7dd22e8b867ab36242df77793345b75ee",
+      "signer": "5F944B027F7FE2091985AA2EFA11531AA0AA7F57",
+      "version": "23.1.8-1"
+    },
+    "compiler-rt": {
+      "bytes": 1334501,
+      "depends": [
+        "libc++"
+      ],
+      "file": "mingw-w64-clang-x86_64-compiler-rt-23.1.8-1-any.pkg.tar.zst",
+      "licenses": [
+        "spdx:Apache-2.0 WITH LLVM-exception"
+      ],
+      "sha256": "3b0b9627ae956ff11a58e331eac220806cdee77f8f7e0b73f0f6b913b8838d17",
+      "signature_bytes": 566,
+      "signature_sha256": "06c69cb6637e82d70588ddf16d67598ab9acc94da99ae6660cb8af75dbbfd2ec",
+      "signer": "5F944B027F7FE2091985AA2EFA11531AA0AA7F57",
+      "version": "23.1.8-1"
+    },
+    "crt": {
+      "bytes": 5822906,
+      "depends": [
+        "headers"
+      ],
+      "file": "mingw-w64-clang-x86_64-crt-14.0.0.r777.g38da246f8-2-any.pkg.tar.zst",
+      "licenses": [
+        "spdx:ZPL-2.1"
+      ],
+      "sha256": "01823a5b045e2da8468fd79b0a912d345c63ba7d2b0c3f325df19da3c1194e0f",
+      "signature_bytes": 566,
+      "signature_sha256": "38009073ce017547b671241ff4b7bf14db3536d993075f01a978943d0e1fee57",
+      "signer": "5F944B027F7FE2091985AA2EFA11531AA0AA7F57",
+      "version": "14.0.0.r777.g38da246f8-2"
+    },
+    "headers": {
+      "bytes": 10028227,
+      "depends": [],
+      "file": "mingw-w64-clang-x86_64-headers-14.0.0.r777.g38da246f8-2-any.pkg.tar.zst",
+      "licenses": [
+        "spdx:ZPL-2.1 AND LGPL-2.1-or-later"
+      ],
+      "sha256": "7eafdb083e78f8d6be90016e0012b6e69cd93705d8e8d99b8e397a2bf3c8cda4",
+      "signature_bytes": 566,
+      "signature_sha256": "57b0878a77ebc936acf30f2eefd5f0083550daa37f4b11ea09dbc0758f25f775",
+      "signer": "5F944B027F7FE2091985AA2EFA11531AA0AA7F57",
+      "version": "14.0.0.r777.g38da246f8-2"
+    },
+    "libc++": {
+      "bytes": 2972573,
+      "depends": [
+        "libc++-runtime=23.1.8-1"
+      ],
+      "file": "mingw-w64-clang-x86_64-libc++-23.1.8-1-any.pkg.tar.zst",
+      "licenses": [
+        "spdx:Apache-2.0 WITH LLVM-exception"
+      ],
+      "sha256": "00689f7a4c6819bff9c65c994c66edbc3642d0315d8e174281f5876b00639450",
+      "signature_bytes": 566,
+      "signature_sha256": "a44a47f008c7d76d6a5cb2d424981e85c4654ad4a11080e12a5ac378c42cdc3b",
+      "signer": "5F944B027F7FE2091985AA2EFA11531AA0AA7F57",
+      "version": "23.1.8-1"
+    },
+    "libc++-runtime": {
+      "bytes": 533827,
+      "depends": [
+        "libunwind"
+      ],
+      "file": "mingw-w64-clang-x86_64-libc++-runtime-23.1.8-1-any.pkg.tar.zst",
+      "licenses": [
+        "spdx:Apache-2.0 WITH LLVM-exception"
+      ],
+      "provides": [
+        "cc-libs"
+      ],
+      "sha256": "4a5930642e2763b04c2d217d2c65fd07cf803ea5e99c4c190a7f73ecc14bc7c1",
+      "signature_bytes": 566,
+      "signature_sha256": "18ba451830f51515f501424752e9cb2488dd5cd93c6dda8ea9d74867f379d955",
+      "signer": "5F944B027F7FE2091985AA2EFA11531AA0AA7F57",
+      "version": "23.1.8-1"
+    },
+    "libffi": {
+      "bytes": 55253,
+      "depends": [],
+      "file": "mingw-w64-clang-x86_64-libffi-3.8.3-1-any.pkg.tar.zst",
+      "licenses": [
+        "spdx:MIT"
+      ],
+      "sha256": "854c20a5567c631a2b8535e4cadef0a34ac2e7cd01e71dcc3101eec7f915f5ad",
+      "signature_bytes": 566,
+      "signature_sha256": "d5842434c4ae7bd523e809ca0419e52a9945a9c400907803b1db34d03a952aa6",
+      "signer": "5F944B027F7FE2091985AA2EFA11531AA0AA7F57",
+      "version": "3.8.3-1"
+    },
+    "libiconv": {
+      "bytes": 737955,
+      "depends": [],
+      "file": "mingw-w64-clang-x86_64-libiconv-1.19.1-1-any.pkg.tar.zst",
+      "licenses": [
+        "spdx:LGPL-2.1-or-later",
+        "documentation:spdx:GPL-3.0-or-later"
+      ],
+      "sha256": "8d16ca846553838f36ea4098dc543e0261bc248f77228d6765f3419a2dfd48da",
+      "signature_bytes": 566,
+      "signature_sha256": "2b82bd920f2184d482a3fcf913525a7229d5bf093c5126fe86313ba3b918bd2d",
+      "signer": "5F944B027F7FE2091985AA2EFA11531AA0AA7F57",
+      "version": "1.19.1-1"
+    },
+    "libunwind": {
+      "bytes": 77055,
+      "depends": [],
+      "file": "mingw-w64-clang-x86_64-libunwind-23.1.8-1-any.pkg.tar.zst",
+      "licenses": [
+        "spdx:Apache-2.0 WITH LLVM-exception"
+      ],
+      "sha256": "8d4c687167cb1d9662b8c8e86e927c832204fe634a5af588645a790065c7970b",
+      "signature_bytes": 566,
+      "signature_sha256": "201b3115ad443efbceae7443c1ad4531ae4edba0c9560b3fa8ee5c3666bd5943",
+      "signer": "5F944B027F7FE2091985AA2EFA11531AA0AA7F57",
+      "version": "23.1.8-1"
+    },
+    "libwinpthread": {
+      "bytes": 40844,
+      "depends": [],
+      "file": "mingw-w64-clang-x86_64-libwinpthread-14.0.0.r777.g38da246f8-2-any.pkg.tar.zst",
+      "licenses": [
+        "spdx:MIT AND BSD-3-Clause"
+      ],
+      "sha256": "efa4606076def1de5c1da2da34fe1e7a3bd9b0332d0db9e019ee48efc915c417",
+      "signature_bytes": 566,
+      "signature_sha256": "d1b1faaf66de00aa212f7d24ff47a18635236416d8e935e9517fd5b89d2f13ad",
+      "signer": "5F944B027F7FE2091985AA2EFA11531AA0AA7F57",
+      "version": "14.0.0.r777.g38da246f8-2"
+    },
+    "libxml2": {
+      "bytes": 1014573,
+      "depends": [
+        "libiconv",
+        "zlib"
+      ],
+      "file": "mingw-w64-clang-x86_64-libxml2-2.15.4-3-any.pkg.tar.zst",
+      "licenses": [
+        "spdx:MIT"
+      ],
+      "sha256": "10fecf310113c94e1c318b54a42647b58d6d9df4cfa5673de56a5a7ad1f7af18",
+      "signature_bytes": 566,
+      "signature_sha256": "b88ddd7aea1725c89d4266a415997c2308a67629ba3ca175c8e4d822f2cbeab2",
+      "signer": "5F944B027F7FE2091985AA2EFA11531AA0AA7F57",
+      "version": "2.15.4-3"
+    },
+    "lld": {
+      "bytes": 14769134,
+      "depends": [
+        "cc-libs",
+        "llvm-libs=23.1.8",
+        "zlib",
+        "zstd"
+      ],
+      "file": "mingw-w64-clang-x86_64-lld-23.1.8-1-any.pkg.tar.zst",
+      "licenses": [
+        "spdx:Apache-2.0 WITH LLVM-exception"
+      ],
+      "sha256": "0c5f5165796edc581847eb370c5515ee6f792d8d0620f06d8768e2663a8f3cd3",
+      "signature_bytes": 566,
+      "signature_sha256": "032e11fc00804141523b59a4c0a8ec3faedd6afc13ce6d3409ab414d089021f2",
+      "signer": "5F944B027F7FE2091985AA2EFA11531AA0AA7F57",
+      "version": "23.1.8-1"
+    },
+    "llvm": {
+      "bytes": 92548578,
+      "depends": [
+        "llvm-libs=23.1.8",
+        "llvm-tools=23.1.8"
+      ],
+      "file": "mingw-w64-clang-x86_64-llvm-23.1.8-1-any.pkg.tar.zst",
+      "licenses": [
+        "spdx:Apache-2.0 WITH LLVM-exception"
+      ],
+      "sha256": "f28a397b9ee17ec000278f6a14e1bfcac1ddf4c47bb864e56502ba59a4a05291",
+      "signature_bytes": 566,
+      "signature_sha256": "86ebffb73ac6da1c28a2b907d9d90e7a153f5bd2345c895ce016e9e82cfe578c",
+      "signer": "5F944B027F7FE2091985AA2EFA11531AA0AA7F57",
+      "version": "23.1.8-1"
+    },
+    "llvm-libs": {
+      "bytes": 46517559,
+      "depends": [
+        "cc-libs",
+        "libffi",
+        "libxml2",
+        "zlib",
+        "zstd"
+      ],
+      "file": "mingw-w64-clang-x86_64-llvm-libs-23.1.8-1-any.pkg.tar.zst",
+      "licenses": [
+        "spdx:Apache-2.0 WITH LLVM-exception"
+      ],
+      "sha256": "dc511063c4b2ded07a73a751a9bdb0749705694aff4dbe570edbc178159b65fa",
+      "signature_bytes": 566,
+      "signature_sha256": "1ef55c2f01b875a0fe66a15f6cd43b511c65d872bc7dde97c6231dcf95b2b70f",
+      "signer": "5F944B027F7FE2091985AA2EFA11531AA0AA7F57",
+      "version": "23.1.8-1"
+    },
+    "llvm-openmp": {
+      "bytes": 838231,
+      "depends": [],
+      "file": "mingw-w64-clang-x86_64-llvm-openmp-23.1.8-1-any.pkg.tar.zst",
+      "licenses": [
+        "spdx:Apache-2.0 WITH LLVM-exception"
+      ],
+      "sha256": "face9d2606e1f545a60408420169454fc6b071c185792128671b82e679103bc0",
+      "signature_bytes": 565,
+      "signature_sha256": "eac154484a46b7103b89a673a3fe52b4a18af1a64fef72844ab2bb33dc55456a",
+      "signer": "5F944B027F7FE2091985AA2EFA11531AA0AA7F57",
+      "version": "23.1.8-1"
+    },
+    "llvm-tools": {
+      "bytes": 34702410,
+      "depends": [
+        "llvm-libs=23.1.8",
+        "lld=23.1.8"
+      ],
+      "file": "mingw-w64-clang-x86_64-llvm-tools-23.1.8-1-any.pkg.tar.zst",
+      "licenses": [
+        "spdx:Apache-2.0 WITH LLVM-exception"
+      ],
+      "sha256": "f2b7611459a453ce8309d59539576cd89ec84c0d5a6424bfa4e74931d176c0a8",
+      "signature_bytes": 566,
+      "signature_sha256": "1574c48501251706db2d7ba89950e35ed7fba61aef288339f9ecd089a1082058",
+      "signer": "5F944B027F7FE2091985AA2EFA11531AA0AA7F57",
+      "version": "23.1.8-1"
+    },
+    "winpthreads": {
+      "bytes": 51875,
+      "depends": [
+        "crt",
+        "libwinpthread=14.0.0.r777.g38da246f8"
+      ],
+      "file": "mingw-w64-clang-x86_64-winpthreads-14.0.0.r777.g38da246f8-2-any.pkg.tar.zst",
+      "licenses": [
+        "spdx:MIT AND BSD-3-Clause"
+      ],
+      "sha256": "261378f3d8b0bd4bb8f9c876db06af3610b3180dd003b95709640a5c2f3d83e3",
+      "signature_bytes": 566,
+      "signature_sha256": "e5eeac80c9b74b8be7a0751d91f75b471931788bff3657c2260fda595497bc39",
+      "signer": "5F944B027F7FE2091985AA2EFA11531AA0AA7F57",
+      "version": "14.0.0.r777.g38da246f8-2"
+    },
+    "zlib": {
+      "bytes": 921669,
+      "depends": [],
+      "file": "mingw-w64-clang-x86_64-zlib-1.4-3-any.pkg.tar.zst",
+      "licenses": [
+        "spdx:Zlib"
+      ],
+      "sha256": "7aa94952f051c8fc18af1d0eb893f29935fba83fc9f1a5dc7714e77ad64dac0d",
+      "signature_bytes": 566,
+      "signature_sha256": "f2528a744ae08bd9c1ff2be11906523f5fbf9de7d6e24952f263a2ae4a06e152",
+      "signer": "5F944B027F7FE2091985AA2EFA11531AA0AA7F57",
+      "version": "1.4-3"
+    },
+    "zstd": {
+      "bytes": 523129,
+      "depends": [
+        "cc-libs"
+      ],
+      "file": "mingw-w64-clang-x86_64-zstd-1.6.0-1-any.pkg.tar.zst",
+      "licenses": [
+        "spdx:BSD-3-Clause OR GPL-2.0-or-later"
+      ],
+      "sha256": "2b277df2602e6e862800c261b0bc7fd479b00cc51e20bb2123191536ab10605e",
+      "signature_bytes": 566,
+      "signature_sha256": "7ccd246cd2c4aa465a2b7d21f110ed39059f42879aa8d95aa7b2fbc5f1729607",
+      "signer": "5F944B027F7FE2091985AA2EFA11531AA0AA7F57",
+      "version": "1.6.0-1"
+    }
+  },
+  "signature": [
+    566,
+    "1031636e696a3bf95547b90171f37b783d353b793057928134aace625906b673"
+  ]
+}

@@ -163,8 +163,22 @@ class CIProtectionTests(unittest.TestCase):
             encoding='utf-8')
         declarations = re.findall(r'^\s*-\s*uses:\s*actions/([^@\s]+)@([^\s#]+)',
                                   workflow, flags=re.MULTILINE)
-        self.assertEqual(len(declarations), 7)
+        self.assertEqual(len(declarations), 9)
         self.assertEqual(set(declarations), set(ci.ACTION_PINS.items()))
+        self.assertIn("approval_comment_id_linux", workflow)
+        self.assertIn("approval_comment_id_windows", workflow)
+        self.assertIn("inputs.approval_comment_id_windows", workflow)
+        self.assertIn("inputs.approval_comment_id_linux", workflow)
+        self.assertIn("os: [ubuntu-24.04, windows-2025]", workflow)
+        self.assertIn("github.event_name != 'workflow_dispatch'", workflow)
+        smoke_job = workflow.split("  upstream-smoke:", 1)[1].split(
+            "  python-recent:", 1,
+        )[0]
+        job_environment = smoke_job.split("    steps:", 1)[0]
+        self.assertNotIn("runner.", job_environment)
+        self.assertIn("matrix.os == 'windows-2025'", job_environment)
+        self.assertIn("F01_RUNNER_ENVIRONMENT: ${{ runner.environment }}", smoke_job)
+        self.assertIn("GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}", smoke_job)
         reference = jobs()
         ci.check_jobs(reference, HEAD, RUN, ATTEMPT)
         for index, job in enumerate(reference['jobs']):

@@ -1070,6 +1070,27 @@ class KeyboardTests(unittest.TestCase):
                 # O Tab seguinte continua a partir do conteúdo principal, sem voltar à navegação.
                 self.assertEqual(self.tabs(tools, 1), [after])
 
+        # No painel estreito, o contorno do foco tem de ficar dentro da janela.
+        tools = self.browser.open(self.pages['a1'], 320)
+        self.assertEqual(self.tabs(tools, 1), ['A #conteudo'])
+        tools.press('Enter')
+        self.assertEqual(tools.focus(), 'MAIN#conteudo')
+        outline = tools.evaluate("""(() => {
+            const main = document.activeElement;
+            const style = getComputedStyle(main);
+            const rect = main.getBoundingClientRect();
+            const extension = parseFloat(style.outlineOffset) + parseFloat(style.outlineWidth);
+            return {
+                width: parseFloat(style.outlineWidth), style: style.outlineStyle,
+                left: rect.left - extension, right: rect.right + extension,
+                viewport: document.documentElement.clientWidth
+            };
+        })()""")
+        self.assertGreaterEqual(outline['width'], 3)
+        self.assertNotEqual(outline['style'], 'none')
+        self.assertGreaterEqual(outline['left'], 0)
+        self.assertLessEqual(outline['right'], outline['viewport'])
+
     def test_enter_on_section_link_focuses_section_at_top(self):
         cases = [('a2', 3, 'comparacao'), ('a2-adaptador', 5, 'adaptador'),
                  ('comparacao', 3, 'limites'), ('diagnostico', 3, 'tipos'),

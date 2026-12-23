@@ -4,11 +4,12 @@ import os
 from pathlib import Path
 import re
 import subprocess
+from unicodedata import category
 
 RAW_HTML = re.compile(r'<(?:/?[A-Za-z][A-Za-z0-9-]*(?=[\s/>]|$)|[!?])')
 MARKER = re.compile(r'\bEvidência\s*:')
-PHASE = re.compile(r'^## (F\d{2}) — .+$')
-CRITERION = re.compile(r'^- \[([ x])\] (F\d{2}\.\d+) (.+)$')
+PHASE = re.compile(r'^## (F\d{2}) — (.*)$')
+CRITERION = re.compile(r'^- \[([ x])\] (F\d{2}\.\d+) (.*)$')
 # Detetar também variantes que o Markdown pode apresentar como tarefas,
 # mas que não pertencem à representação canónica da checklist.
 TASK_ROW = re.compile(r'^[ \t]*(?:>[ \t]*)*(?:[-+*]|[0-9]{1,9}[.)])[ \t]+\[[^]\r\n]*\](?=[ \t]|$)')
@@ -18,6 +19,53 @@ MALFORMED_CRITERION = re.compile(r'^- \[.*?\]\s+F\d')
 # A referência de fecho termina a linha canónica; texto e marcação posteriores
 # não fazem parte do contrato. Não é um renderizador Markdown completo.
 EVIDENCE = re.compile(r' Evidência: https://github\.com/croquete1/BioLab-Workbench/commit/([0-9a-f]{40})[ \t]*\Z')
+
+
+FIELD_MARKUP = frozenset('[]<>\x60\\*_~$|')
+ENTITY_START = re.compile(r'&(?:#|[A-Za-z][A-Za-z0-9]*;)')
+INVISIBLE_FIELD_CHARS = frozenset('\u115f\u1160\u2800\u3164\uffa0')
+
+
+# Contrato editorial: endereços web/e-mail ficam nas notas, mesmo sem []().
+# Não depende do algoritmo de autolinks de um renderizador em particular.
+ADDRESS = re.compile(
+    r'(?:\b(?:https?|ftp)://\S+|\bwww\.[\w.-]+|\bmailto:\S+'
+    r'|(?<![\w.+-])[\w.+-][\w.!#%&+/?=^-]*@[\w-]+(?:\.[\w-]+)+)',
+    re.IGNORECASE,
+)
+
+
+def require_plain_field(value, name):
+    """Prosa canónica num único campo; não tenta interpretar Markdown."""
+    if ADDRESS.search(value):
+        raise ValueError(f'{name} contém um endereço; coloca-o nas notas fora da checklist.')
+    has_word = False
+    for index, char in enumerate(value):
+        char_category = category(char)
+        kind = char_category[0]
+        if char in INVISIBLE_FIELD_CHARS:
+            raise ValueError(f'{name} contém um carácter de preenchimento invisível.')
+        if kind in ('L', 'N'):
+            has_word = True
+        elif kind == 'M' or char_category == 'Zs':
+            continue
+        elif kind in ('P', 'S') and char not in FIELD_MARKUP:
+            continue
+        elif (char == '_' and 0 < index < len(value) - 1
+              and (value[index - 1].isalnum() or category(value[index - 1])[0] == 'M')
+              and value[index + 1].isalnum()):
+            # Um sublinhado entre caracteres de uma palavra é um identificador literal.
+            continue
+        elif (char == '*' and index > 0 and value[index - 1].isalnum()
+              and (index + 1 == len(value) or value[index + 1] in ' .,;:!?)/')):
+            # Sufixo literal em nomes de produto, como Mol*.
+            continue
+        else:
+            raise ValueError(f'{name} deve ser texto simples; move a formatação para as notas.')
+    if ENTITY_START.search(value):
+        raise ValueError(f'{name} deve ser texto simples; escreve os caracteres diretamente.')
+    if not has_word:
+        raise ValueError(f'{name} deve conter pelo menos uma letra ou um número visível.')
 
 
 def markdown_lines(text):
@@ -44,7 +92,8 @@ def validate(text, verify_evidence=None, *, require_summary=False):
         if line.startswith('## '):
             match = PHASE.fullmatch(line)
             phase = match[1] if match else None
-            if phase:
+            if match:
+                require_plain_field(match[2], 'Título da fase')
                 phases.append(phase)
         match = CRITERION.fullmatch(line)
         if not match:
@@ -60,9 +109,12 @@ def validate(text, verify_evidence=None, *, require_summary=False):
             if (evidence is None or len(markers) != 1
                     or not description[:evidence.start()].strip()):
                 raise ValueError('Critério fechado requer uma referência de evidência final canónica.')
+            require_plain_field(description[:evidence.start()], 'Descrição do critério')
             evidence_shas.append(evidence[1])
         elif markers:
             raise ValueError('Critério aberto não admite marcador de evidência de fecho.')
+        else:
+            require_plain_field(description, 'Descrição do critério')
         criteria.append((state, identifier))
     expected_ids = [f'{phase}.{i}' for phase in expected_phases
                     for i in range(1, 9 if phase == 'F13' else 4)]
