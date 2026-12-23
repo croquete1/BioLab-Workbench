@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import math
 import ntpath
@@ -29,6 +30,7 @@ MEMORY_LIMIT_BYTES = 512 * 1024 * 1024
 TMPFS_LIMIT_BYTES = 32 * 1024 * 1024
 SHM_LIMIT_BYTES = 4096
 WINDOWS_VHD_LIMIT_BYTES = 128 * 1024 * 1024
+WINDOWS_NODE_SHA256 = "f691be7921d1e32d13307f3ed4ef16958d2ea36b69586c5a51043cbd220ca825"
 WINDOWS_SMOKE_VHD_LIMIT_BYTES = 1024 * 1024 * 1024
 PROCESS_LIMIT = 32
 WALL_TIMEOUT_SECONDS = 20
@@ -534,6 +536,71 @@ finally:
 write_probe_diagnostic()
 mark("processes")
 
+def verify_system_imports():
+    if not appcontainer_isolated:
+        raise RuntimeError("AppContainer")
+    import base64
+    import zlib
+
+    imports = json.loads(zlib.decompress(base64.b64decode(__SYSTEM_IMPORTS__, validate=True)))
+    kernel.GetSystemDirectoryW.argtypes = [wintypes.LPWSTR, wintypes.UINT]
+    kernel.GetSystemDirectoryW.restype = wintypes.UINT
+    kernel.LoadLibraryExW.argtypes = [wintypes.LPCWSTR, wintypes.HANDLE, wintypes.DWORD]
+    kernel.LoadLibraryExW.restype = wintypes.HMODULE
+    kernel.GetModuleFileNameW.argtypes = [wintypes.HMODULE, wintypes.LPWSTR, wintypes.DWORD]
+    kernel.GetModuleFileNameW.restype = wintypes.DWORD
+    kernel.GetProcAddress.argtypes = [wintypes.HMODULE, ctypes.c_char_p]
+    kernel.GetProcAddress.restype = ctypes.c_void_p
+    kernel.FreeLibrary.argtypes = [wintypes.HMODULE]
+    kernel.FreeLibrary.restype = wintypes.BOOL
+    buffer = ctypes.create_unicode_buffer(32768)
+    if not 0 < kernel.GetSystemDirectoryW(buffer, len(buffer)) < len(buffer):
+        raise ctypes.WinError()
+    directory = Path(buffer.value)
+    providers = set()
+    pairs = 0
+    for name, provider, symbols in imports:
+        handle = kernel.LoadLibraryExW(name, None, 0x800)  # LOAD_LIBRARY_SEARCH_SYSTEM32
+        if not handle:
+            raise ctypes.WinError()
+        try:
+            if not 0 < kernel.GetModuleFileNameW(handle, buffer, len(buffer)) < len(buffer):
+                raise ctypes.WinError()
+            if Path(buffer.value) != directory / provider:
+                raise RuntimeError("System32")
+            providers.add(provider)
+            for symbol in symbols:
+                if not kernel.GetProcAddress(handle, symbol.encode("ascii")):
+                    raise ctypes.WinError()
+                pairs += 1
+        finally:
+            if not kernel.FreeLibrary(handle):
+                raise ctypes.WinError()
+    return len(imports), len(providers), pairs
+
+references, providers, symbol_pairs = verify_system_imports()
+
+# O filho herda o AppContainer e o Job Object.
+runtime = root.parent / "runtime"
+node_command = [str(runtime / "node.exe"), *__NODE_COMMAND__]
+# CreatePipe é negado neste perfil. Usar apenas o VHDX já limitado.
+node_output = root / "node-result.json"
+try:
+    with node_output.open("xb") as output:
+        node_result = subprocess.run(node_command, timeout=8, close_fds=True, stdout=output, cwd=runtime)
+    with node_output.open("rb") as output:
+        response = output.read(2049)
+    if node_result.returncode or len(response) > 2048:
+        raise RuntimeError(f"Node sintético falhou ({node_result.returncode})")
+    node_report = json.loads(response)
+finally:
+    node_output.unlink(missing_ok=True)
+if (node_report["os"] != "win32" or node_report["arch"] != "x64"
+        or node_report["initial"] != 16777216 or len(node_report["shapes"]) != 49
+        or not re.fullmatch(r"v[0-9]+\.[0-9]+\.[0-9]+", node_report["version"])):
+    raise RuntimeError("Perfil Node inesperado")
+
+
 class PROCESS_MEMORY_COUNTERS_EX(ctypes.Structure):
     _fields_ = [
         ("cb", ctypes.c_ulong), ("PageFaultCount", ctypes.c_ulong),
@@ -558,6 +625,10 @@ mark("accounting")
 result = {
     "network_blocked": network_blocked,
     "appcontainer_isolated": appcontainer_isolated,
+    "system_references": references,
+    "system_providers": providers,
+    "system_symbol_pairs": symbol_pairs,
+    "synthetic_node_x64": node_report["version"],
     "low_integrity_token_configured": low_integrity_token_configured,
     "no_write_up_policy_configured": no_write_up_policy_configured,
     "guard_write_blocked": guard_write_blocked,
@@ -585,7 +656,25 @@ if any(result[name] is not True for name in (
 """
 
 
+def _windows_system_imports() -> bytes:
+    import base64
+    import zlib
+
+    from scripts.f01_windows_providers import expected_providers, pinned_inputs
+
+    names, symbols = pinned_inputs()
+    providers = expected_providers(names)
+    if symbols.keys() != providers.keys() or sum(map(len, symbols.values())) != 447:
+        raise SandboxError("inventário de símbolos Windows inválido")
+    rows = [(name, providers[name], symbols[name]) for name in names]
+    # Only pinned data crosses into the standalone -I -S child.
+    return base64.b64encode(zlib.compress(json.dumps(rows).encode("ascii")))
+
+
 def _windows_probe_code() -> str:
+    from .f01_wasm_host import PROBE
+
+    node_command = ["--permission", "--disable-wasm-trap-handler", "-e", PROBE]
     error_codes = repr(WINDOWS_NETWORK_BLOCKED_SOCKET_ERRORS)
     error_placeholder = "__BLOCKED_SOCKET_ERRORS__"
     access_denied_placeholder = "__ACCESS_DENIED_ERROR_CODE__"
@@ -595,7 +684,9 @@ def _windows_probe_code() -> str:
     if WINDOWS_RESOURCE_PROBE.count(error_placeholder) != 1:
         raise SandboxError("template do probe de recursos Windows inválido")
     if (
-        WINDOWS_CHILD.count(error_placeholder) != 1
+        WINDOWS_CHILD.count("__SYSTEM_IMPORTS__") != 1
+        or WINDOWS_CHILD.count("__NODE_COMMAND__") != 1
+        or WINDOWS_CHILD.count(error_placeholder) != 1
         or WINDOWS_CHILD.count(access_denied_placeholder) != 1
         or WINDOWS_CHILD.count(resource_placeholder) != 1
         or WINDOWS_CHILD.count(process_limit_placeholder) != 1
@@ -603,7 +694,7 @@ def _windows_probe_code() -> str:
     ):
         raise SandboxError("template do probe Windows inválido")
     resource_probe = WINDOWS_RESOURCE_PROBE.replace(error_placeholder, error_codes)
-    probe = WINDOWS_CHILD.replace(
+    probe = WINDOWS_CHILD.replace("__SYSTEM_IMPORTS__", repr(_windows_system_imports())).replace(
         resource_placeholder, f"memory_probe_code = {resource_probe!r}",
     ).replace(error_placeholder, error_codes).replace(
         access_denied_placeholder, str(WINDOWS_ACCESS_DENIED_ERROR_CODE),
@@ -612,6 +703,7 @@ def _windows_probe_code() -> str:
     ).replace(
         process_limit_error_placeholder, str(WINDOWS_PROCESS_LIMIT_ERROR_CODE),
     )
+    probe = probe.replace("__NODE_COMMAND__", repr(node_command))
     compile(resource_probe, "<f01-resource-probe>", "exec")
     compile(probe, "<f01-windows-probe>", "exec")
     return probe
@@ -841,6 +933,7 @@ def _wait_for_linux_process_test_ready(container_id: str) -> None:
 
 def _validate_windows_metrics(value: object) -> dict[str, object]:
     required = {
+        "system_references", "system_providers", "system_symbol_pairs",
         "network_blocked", "appcontainer_isolated", "guard_write_blocked",
         "low_integrity_token_configured", "no_write_up_policy_configured",
         "filesystem_escape_read_blocked", "filesystem_escape_write_blocked",
@@ -850,8 +943,12 @@ def _validate_windows_metrics(value: object) -> dict[str, object]:
         "peak_working_set_bytes",
         "peak_commit_bytes", "synthetic_disk_bytes", "elapsed_ms", "cpu_seconds",
     }
+    required.add("synthetic_node_x64")
     if not isinstance(value, dict) or set(value) != required:
         raise SandboxError("esquema de métricas Windows inválido")
+    version = value["synthetic_node_x64"]
+    if version != "v22.24.0":
+        raise SandboxError("versão da sonda Node inválida")
     boundary_fields = (
         "network_blocked", "appcontainer_isolated", "guard_write_blocked",
         "low_integrity_token_configured", "no_write_up_policy_configured",
@@ -865,6 +962,9 @@ def _validate_windows_metrics(value: object) -> dict[str, object]:
             "probe Windows não confirmou as fronteiras: " + ", ".join(unconfirmed)
         )
     integer_limits = {
+        "system_references": (22, 22),
+        "system_providers": (10, 10),
+        "system_symbol_pairs": (447, 447),
         "processes_started_before_limit": (PROCESS_LIMIT - 1, PROCESS_LIMIT - 1),
         "process_limit_error_code": (
             WINDOWS_PROCESS_LIMIT_ERROR_CODE, WINDOWS_PROCESS_LIMIT_ERROR_CODE,
@@ -1266,14 +1366,14 @@ def _prepare_windows_appcontainer_access(
         "if ($LASTEXITCODE -ne 0) { throw 'volume root traversal setup failed' }; "
         "& $icaclsPath $env:F01_SANDBOX_DIR /setintegritylevel low | Out-Null; "
         "if ($LASTEXITCODE -ne 0) { throw 'sandbox integrity setup failed' }; "
-        "& $icaclsPath $env:F01_SANDBOX_DIR /reset /T /C | Out-Null; "
+        "& $icaclsPath $env:F01_SANDBOX_DIR /reset /C | Out-Null; "
         "if ($LASTEXITCODE -ne 0) { throw 'sandbox ACL reset failed' }; "
-        "& $icaclsPath $env:F01_SANDBOX_DIR /inheritance:r /T /C | Out-Null; "
+        "& $icaclsPath $env:F01_SANDBOX_DIR /inheritance:r /C | Out-Null; "
         "if ($LASTEXITCODE -ne 0) { throw 'sandbox inheritance removal failed' }; "
         "& $icaclsPath $env:F01_SANDBOX_DIR /grant:r $rootGrant $userRootGrant "
-        "$systemGrant $administratorsGrant /T /C | Out-Null; "
+        "$systemGrant $administratorsGrant /C | Out-Null; "
         "if ($LASTEXITCODE -ne 0) { throw 'sandbox ACL setup failed' }; "
-        "& $icaclsPath $env:F01_PYTHON_DIR /grant $pythonGrant $userPythonGrant /T | Out-Null; "
+        "& $icaclsPath $env:F01_PYTHON_DIR /grant $pythonGrant $userPythonGrant | Out-Null; "
         "if ($LASTEXITCODE -ne 0) { throw 'Python ACL setup failed' }; "
         "$volumeAcl = Get-Acl -LiteralPath $env:F01_VOLUME_ROOT; "
         "$rootAcl = Get-Acl -LiteralPath $env:F01_SANDBOX_DIR; "
@@ -1347,8 +1447,27 @@ def _prepare_windows_appcontainer_access(
         raise SandboxError("integridade baixa do VHDX não foi confirmada")
 
 
+def _stage_synthetic_node(runtime: Path, sid: str) -> None:
+    source = shutil.which("node.exe") or ""
+    if not re.fullmatch(
+        r"[C-D]:\\(?:Program Files\\nodejs|hostedtoolcache\\windows\\node\\22\.24\.0\\x64)\\node\.exe",
+        source, re.IGNORECASE,
+    ):
+        raise SandboxError("Node fora dos caminhos do runner")
+    target = runtime / "node.exe"
+    runtime.mkdir()
+    with open(source, "rb") as stream, target.open("xb") as output:
+        if not 0 < os.fstat(stream.fileno()).st_size <= 100 * 1024 * 1024:
+            raise SandboxError("tamanho de Node inesperado")
+        shutil.copyfileobj(stream, output)
+    with target.open("rb") as stream:
+        if hashlib.file_digest(stream, "sha256").hexdigest() != WINDOWS_NODE_SHA256:
+            raise SandboxError("Node sintético divergente")
+    _prepare_windows_candidate_access(runtime, sid)
+
+
 def _prepare_windows_candidate_access(candidate: Path, sid: str) -> None:
-    """Give the isolated process read/execute access to verified wheel files only."""
+    """Aplicar leitura e execução a uma árvore verificada do VHDX."""
     script = (
         "$ErrorActionPreference='Stop'; "
         "$icaclsPath = Join-Path $env:SYSTEMROOT 'System32\\icacls.exe'; "
@@ -2287,6 +2406,8 @@ def run_windows(
                     / "METADATA"
                 )
             else:
+                phase = "stage-synthetic-node"
+                _stage_synthetic_node(volume_root / "runtime", appcontainer_sid_text)
                 guard = root / "medium-integrity-guard.txt"
                 guard.write_text("protected", encoding="ascii")
                 phase = "set-and-verify-guard-integrity"

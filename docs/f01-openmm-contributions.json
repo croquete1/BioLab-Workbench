@@ -1,0 +1,63 @@
+{
+  "319018edf131cfd56c6bdff124e9bcd52c94272a": {
+    "pr": 1582,
+    "head": "319018edf131cfd56c6bdff124e9bcd52c94272a",
+    "merge": "e38c69079b93d1c1ee2ce3dc1e6eb3d94d66c6e8",
+    "files": {
+      "docs-source/licenses/Licenses.txt": {
+        "bytes": 6731,
+        "sha256": "890fc799ad370c147dc79b23f6b39eee79b1c6be1ffd6e6533275bb324a847c4"
+      },
+      "libraries/jama/include/tnt_sparse_matrix_csr.h": {
+        "bytes": 2817,
+        "sha256": "54e54266519324888bce7d9049336d28e6db820ea1c1739b90c96f7d282405c8"
+      }
+    }
+  },
+  "cdc8d9dc0810d959eef144149939ec7a3618b208": {
+    "pr": 2626,
+    "head": "cdc8d9dc0810d959eef144149939ec7a3618b208",
+    "merge": "7c7dc7511446d05fe266c33389aea1db5d826a21",
+    "files": {
+      "docs-source/licenses/Licenses.txt": {
+        "bytes": 7977,
+        "sha256": "679c37a9cb1d6cf8d593e7307069533c368efa56e9dc6d829c71f8f8cbb0b95b"
+      },
+      "libraries/jama/include/jama_cholesky.h": {
+        "bytes": 5276,
+        "sha256": "ca73cf954e1111ab153e6cbc177312b5dd16fdd71397987b86e0b4579f71b606"
+      },
+      "libraries/jama/include/jama_eig.h": {
+        "bytes": 28407,
+        "sha256": "40deb5e985eec09fb0a68d8c01a640687196abd7b4bae7bc456adeedbf1fd1eb"
+      },
+      "libraries/jama/include/jama_svd.h": {
+        "bytes": 14577,
+        "sha256": "eafb43476e33bf97f5ff1ab891ec3e98fb1e9f3d5c90529a96015d9d776d7509"
+      },
+      "CONTRIBUTING.md": {
+        "bytes": 1891,
+        "sha256": "c099ccdea071564264bcc25e5d78a288344af106eb6b5a9c3b3614b0ff79fb97"
+      }
+    }
+  },
+  "f55abcaa5f70fbafe25f290a008c7482e3dfce1a": {
+    "pr": 4870,
+    "head": "5b114a26f35503ceee3613537e3ed9718093ca59",
+    "merge": "f55abcaa5f70fbafe25f290a008c7482e3dfce1a",
+    "files": {
+      "docs-source/licenses/Licenses.txt": {
+        "bytes": 9305,
+        "sha256": "437b7168cc997abea3b5f2a9e0fb6894f96de77b9c69be428ccfcfe9bed58293"
+      },
+      "libraries/jama/include/jama_cholesky.h": {
+        "bytes": 5276,
+        "sha256": "725148110a2d7eb82a482cb6756861051be68e361f50b9e630e6f6ed1c663f2d"
+      },
+      "CONTRIBUTING.md": {
+        "bytes": 1893,
+        "sha256": "6e4daa89034acff3c77c6bbf7e1ecd620a6e2bffa9fe38f6be15451ab8b73ab3"
+      }
+    }
+  }
+}

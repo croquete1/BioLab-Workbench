@@ -1,18 +1,324 @@
 # Estado e continuidade
 
-## Estado consolidado da F01 na main `37baeaf7f3d74b83034458172ff6816dff22513d`
+## F01 — Viewer mínimo e matriz RDKit
 
-Após as integrações #454, #457, #462 e #471, a F01 continua aberta: **3/47 critérios e 1/14 fases**.
+A [#564](https://github.com/croquete1/BioLab-Workbench/pull/564) entrou em 7429d41 com [aprovação do proprietário em regime F01 assistido](https://github.com/croquete1/BioLab-Workbench/pull/564#issuecomment-7975127621) e [CI pós-merge](https://github.com/croquete1/BioLab-Workbench/actions/runs/51219870045). Perfis [Mol*](F01-VIEWER.md) preparados com 164 caminhos sem dependência declarada do encoder. Os quatro arquivos [RDKit conda](F01-DISTRIBUTIONS.md) correspondem a logs da matriz. Próximo passo: rever materiais, produtor e ambiente para construções autorizadas e verificar atestações reais. Construções e candidatos NOT_RUN. F01 aberta, 3/47 e 1/14.
 
-- **F01.1 — aberta:** inventários e análises estáticas estão integrados. Faltam direitos verificáveis para os recursos científicos OpenMM, delimitação de licenças/avisos por componente e fecho de dependências/proveniência e findings RDKit/Mol*. Componentes sem prova ficam excluídos da seleção de integração.
-- **F01.2 — aberta:** o harness sintético foi revisto pelo proprietário como revisor humano qualificado no SHA `7306c5be5cf4f3a7dc98f03c805fe6c80311b127`, integrado em #454 e validado por CI pré/pós-merge 8/8. Falta a aprovação humana separada do âmbito, comandos e recursos permitidos em cada SO; nenhum upstream foi instalado, importado ou executado.
+## F01 — Alternativa PDBe
+
+A [#563](https://github.com/croquete1/BioLab-Workbench/pull/563) entrou em 5aa674e com [aprovação do proprietário em regime F01 assistido](https://github.com/croquete1/BioLab-Workbench/pull/563#issuecomment-7974800642) e [CI pós-merge](https://github.com/croquete1/BioLab-Workbench/actions/runs/51217730451). A [alternativa PDBe](F01-ALTERNATIVES.md) tem prova de publicação e correspondência de 130 ficheiros do CI para 3.14.0. Os oito bundles avaliados incluem o codec excluído. Próximo passo R2: obter uma construção viewer-only atestada sem o codec e confirmar avisos e funcionamento offline. Candidatos NOT_RUN. F01 aberta, 3/47 e 1/14.
+
+## F01 — Decisão conjunta sobre o lote real
+
+A [#562](https://github.com/croquete1/BioLab-Workbench/pull/562) entrou em 2997cf5 com [aprovação do proprietário em regime F01 assistido](https://github.com/croquete1/BioLab-Workbench/pull/562#issuecomment-7974137542) e [CI pós-merge](https://github.com/croquete1/BioLab-Workbench/actions/runs/51213345748). O [lote](F01-REVIEW.md) reúne seis planos de compilação e dois âmbitos CPython. Nenhum par elegível. Próximo passo material para R1: prova autenticada do produtor para os dois artefactos, composição e direitos revistos. R2 e R3 sem âmbito executável. Ensaios de candidatos NOT_RUN. F01.1, F01.2 e aceitação final da F01.3 abertas, 3/47 e 1/14.
+
+## F01 — Identidade funcional e inicialização
+
+A [#561](https://github.com/croquete1/BioLab-Workbench/pull/561) entrou em 10a2805 com [aprovação do proprietário em regime F01 assistido](https://github.com/croquete1/BioLab-Workbench/pull/561#issuecomment-7972831962) e [CI pós-merge](https://github.com/croquete1/BioLab-Workbench/actions/runs/51204726901). A [revisão dos registos](F01-ALTERNATIVES.md) identifica o papel de 266 funções sem pistas diretas. Faltam atribuição por objeto, revisão dos acessos indiretos, do ambiente e do carregador, e autorização. Candidatos NOT_RUN. F01 aberta, 3/47 e 1/14.
+
+## F01 — Vizinhos das funções e Node isolado
+
+A [#560](https://github.com/croquete1/BioLab-Workbench/pull/560) entrou em 211074e com [aprovação do proprietário em regime F01 assistido](https://github.com/croquete1/BioLab-Workbench/pull/560#issuecomment-7971074725) e [CI pós-merge](https://github.com/croquete1/BioLab-Workbench/actions/runs/51193004290). A [triagem](F01-ALTERNATIVES.md) separa 18 convergências de vizinhança para comparação. Sonda Node em Docker local e prova sintética Windows no AppContainer. Faltam atribuição integral, identidade do runtime por sistema, revisão e autorização. Candidatos NOT_RUN. F01 aberta, 3/47 e 1/14.
+
+## F01 — Chamadas e tipos do WebAssembly
+
+A [#559](https://github.com/croquete1/BioLab-Workbench/pull/559) entrou em 9d05a3d com [aprovação do proprietário em regime F01 assistido](https://github.com/croquete1/BioLab-Workbench/pull/559#issuecomment-7970640144) e [CI pós-merge](https://github.com/croquete1/BioLab-Workbench/actions/runs/51190077878). A [análise por função](F01-ALTERNATIVES.md) localiza pistas em 633 corpos e identifica chamadas aos 49 imports. Faltam atribuição integral, qualificação do Node dentro de cada ambiente isolado, revisão e autorização. Ensaios de candidatos NOT_RUN. F01 aberta, 3/47 e 1/14.
+
+## F01 — Composição do WebAssembly
+
+A [#558](https://github.com/croquete1/BioLab-Workbench/pull/558) entrou em 1f37e27 com [aprovação do proprietário em regime F01 assistido](https://github.com/croquete1/BioLab-Workbench/pull/558#issuecomment-7969487843) e [CI pós-merge](https://github.com/croquete1/BioLab-Workbench/actions/runs/51182771915). O [inventário](F01-ALTERNATIVES.md) cobre 7 295 corpos e cruza 111 caminhos com o log. Próximo passo: atribuir código sem referências e rever carregador, imports e limites reais em ambos os sistemas. Sonda sintética separada. Ensaios de candidatos NOT_RUN. F01 aberta, 3/47 e 1/14.
+
+## F01 — Fórmula, materiais e ambiente
+
+A [#557](https://github.com/croquete1/BioLab-Workbench/pull/557) entrou em 1c67cbb com [aprovação do proprietário em regime F01 assistido](https://github.com/croquete1/BioLab-Workbench/pull/557#issuecomment-7968082370) e [CI pós-merge](https://github.com/croquete1/BioLab-Workbench/actions/runs/51172610557). A [revisão de MinimalLib](F01-ALTERNATIVES.md) distingue a alteração pré-compilação de util.c, fixa sete avisos do SDK e testa um comparador sintético para CCO. Sem mapa original recuperado. Faltam composição efetiva, revisão dos ambientes, autorização e equivalência observada nos dois sistemas. Ensaios de candidatos NOT_RUN. F01 aberta, 3/47 e 1/14.
+
+## F01 — Ligação de MinimalLib e alternativa Windows
+
+A [#556](https://github.com/croquete1/BioLab-Workbench/pull/556) entrou em 641ab53 com [aprovação do proprietário em regime F01 assistido](https://github.com/croquete1/BioLab-Workbench/pull/556#issuecomment-7966022285) e [CI pós-merge](https://github.com/croquete1/BioLab-Workbench/actions/runs/51160089817). A [revisão de ligação](F01-ALTERNATIVES.md) cruza 20 alvos diretos e 18 transitivos e distingue o aviso específico de uma das 57 fontes C do InChI. O mapa original continua indisponível. A via Windows com Node requer prova de equivalência da fórmula, ambiente revisto e autorização própria. Ensaios de candidatos NOT_RUN. F01 aberta, 3/47 e 1/14.
+
+## F01 — Carregador e publicação Python
+
+A [#555](https://github.com/croquete1/BioLab-Workbench/pull/555) entrou em e033363 com [aprovação do proprietário em regime F01 assistido](https://github.com/croquete1/BioLab-Workbench/pull/555#issuecomment-7965295907) e [CI pós-merge](https://github.com/croquete1/BioLab-Workbench/actions/runs/51154927464). A [revisão do carregador](F01-ALTERNATIVES.md) cruza 49 funções, identifica materiais da compilação e verifica a publicação Debian Linux de outra versão Python do RDKit. A alternativa não substitui as wheels nem o par Windows/Linux. Permanecem pendentes o mapa de ligação, os direitos transitivos e a revisão e autorização do âmbito real por sistema. Sondas sintéticas separadas dos ensaios upstream NOT_RUN. F01 aberta, 3/47 e 1/14.
+
+## F01 — Proveniência de MinimalLib e origem de FreeSans
+
+A [#554](https://github.com/croquete1/BioLab-Workbench/pull/554) entrou em 7aef1af com [aprovação do proprietário em regime F01 assistido](https://github.com/croquete1/BioLab-Workbench/pull/554#issuecomment-7964577946) e [CI pós-merge](https://github.com/croquete1/BioLab-Workbench/actions/runs/51148723971). A [revisão de MinimalLib](F01-ALTERNATIVES.md) confirma os envelopes npm e SLSA, identifica Telex e Roboto nos dados do módulo e localiza uma cópia Ubuntu exata de FreeSans das wheels. Faltam a revisão dos componentes estáticos restantes e do carregador, proveniência das wheels Python e autorização dos ensaios isolados por sistema. Sem distribuição ou execução de candidatos. F01 aberta, 3/47 e 1/14.
+
+## F01.1 — Alternativas Pillow e RDKit
+
+A [#553](https://github.com/croquete1/BioLab-Workbench/pull/553) entrou em 086c72e com [aprovação do proprietário em regime F01 assistido](https://github.com/croquete1/BioLab-Workbench/pull/553#issuecomment-7963565816) e [CI pós-merge](https://github.com/croquete1/BioLab-Workbench/actions/runs/51142643137). A [comparação das alternativas](F01-DISTRIBUTIONS.md) identificou duas wheels Pillow de desenvolvimento posteriores à correção e duas RDKit ABI3 sem atestação recuperada. Roboto e Telex estão incorporados em MolDraw2D nos dois sistemas. O aviso Amadeus declara ausência de licença. Não redistribuir as wheels integrais. Faltam proveniência autenticada, direitos dos restantes componentes e ensaios isolados autorizados. ADR pendente de aceitação final. F01 aberta, 3/47 e 1/14.
+
+## F01 — Composição de RDKit e Mol*
+
+Após a [#552](https://github.com/croquete1/BioLab-Workbench/pull/552) em c929f2d com [aprovação do proprietário em regime F01 assistido](https://github.com/croquete1/BioLab-Workbench/pull/552#issuecomment-7962723435) e [CI pós-merge](https://github.com/croquete1/BioLab-Workbench/actions/runs/51136081220), o [inventário](F01-DISTRIBUTIONS.md) cobre seis wheels, 380 objetos nativos e 120 avisos npm. O âmbito RDKit omite NumPy e Pillow. Falta uma versão corrigida de Pillow, proveniência admissível de RDKit, composição estática e revisão dos direitos. Manter os ensaios reais NOT_RUN até revisão do ambiente e autorização por SO. O [ADR-001](CORE.md) mantém a opção B e aguarda as provas de integração. F01 aberta, 3/47 e 1/14.
+
+## F01.1 — Proveniência de RDKit e Mol*
+
+A [#551](https://github.com/croquete1/BioLab-Workbench/pull/551) integrou os créditos em 3480a82 com [aprovação do proprietário em regime F01 assistido](https://github.com/croquete1/BioLab-Workbench/pull/551#issuecomment-7962067815). A [comparação dos arquivos](F01-DISTRIBUTIONS.md) confirmou igualdade direta entre CI e PyPI para as duas wheels RDKit cp315 x64 e identificou 1 244 entradas próprias do mapa JS e 25 do CSS de Mol* na árvore fixada. Permanecem por provar os inputs completos e a produção dos binários. Próximo passo documental para RDKit e Mol* é resolver os avisos de terceiros e a composição das dependências incorporadas. Sem execução de upstreams. F01 aberta, 3/47 e 1/14.
+
+## F01 — Créditos e fim da pesquisa sobre JAMA
+
+Com a [#550](https://github.com/croquete1/BioLab-Workbench/pull/550) integrada em 2568485 e [CI pós-merge aprovado](https://github.com/croquete1/BioLab-Workbench/actions/runs/51128689432), encerra-se a pesquisa sobre redistribuição de JAMA para o pacote atual. Os [créditos](../README.md#créditos-de-projetos-avaliados) identificam os autores dos projetos avaliados. A [resposta do mantenedor](https://github.com/openmm/openmm/discussions/5685#discussioncomment-20632358) descreve uma intenção presumida. A avaliação privada fica adiada, com 0/4 compilações executadas.
+
+F01 aberta (3/47 critérios e 1/14 fases concluídos). Retomar pela proveniência e pelos avisos de RDKit e Mol* na F01.1. Faltam os ensaios isolados autorizados em Windows e Linux da F01.2 e a aceitação final do ADR da F01.3.
+
+## F01 — Distribuição sem OpenMM ou JAMA
+
+A [#549](https://github.com/croquete1/BioLab-Workbench/pull/549) entrou em d0e5952 com [aprovação do proprietário em regime F01 assistido](https://github.com/croquete1/BioLab-Workbench/pull/549#issuecomment-7960999709) e [CI pós-merge](https://github.com/croquete1/BioLab-Workbench/actions/runs/51124485941). A [#5687](https://github.com/openmm/openmm/issues/5687#issuecomment-7961098206) foi encerrada sem esclarecimento definitivo. O proprietário escolheu [excluir OpenMM/JAMA da distribuição e manter a avaliação privada](F01-REVIEW.md#separar-a-distribuição-biolab-da-avaliação-privada-de-openmm). O pacote de fonte passa a recusar conteúdo identificado. As quatro compilações privadas permanecem NOT_RUN. Faltam direitos aplicáveis ao uso e transferência, isolamento, produtor revisto, autorização por SO, atestações, mapas e composição integral. F01 aberta, 3/47 e 1/14.
+
+## F01 — Fontes por alvo e cobertura dos mapas
+
+A [#548](https://github.com/croquete1/BioLab-Workbench/pull/548) entrou em 9323ee4 com [aprovação do proprietário em regime F01 assistido](https://github.com/croquete1/BioLab-Workbench/pull/548#issuecomment-7960195369) e [CI pós-merge](https://github.com/croquete1/BioLab-Workbench/actions/runs/51119189547). A [revisão dos grupos de fontes](F01-BUILDS.md#fontes-por-alvo) separa 316 candidatas, mostra fontes sem registo e cabeçalhos externos, e rejeita atribuições entre alvos. Sem entregas compatíveis nos 13 forks adicionais. A [issue OpenMM](https://github.com/openmm/openmm/issues/5687) aguarda resposta sobre JAMA. Faltam quatro compilações atestadas, prova de composição integral e revisão independente. 3/47 e 1/14.
+
+## F01 — Fornecedores por sistema
+
+A [#547](https://github.com/croquete1/BioLab-Workbench/pull/547) entrou em be81869 com [aprovação do proprietário em regime F01 assistido](https://github.com/croquete1/BioLab-Workbench/pull/547#issuecomment-7959736084) e [CI pós-merge](https://github.com/croquete1/BioLab-Workbench/actions/runs/51116111103). A [alternativa de dois fornecedores](F01-BUILDS.md#dois-fornecedores-externos-por-lote) admite uma origem externa por sistema, mantendo duas execuções por revisão. A pesquisa de 72 forks e a análise da receita Rise não identificaram entregas compatíveis. Só foram comparados lotes sintéticos. Faltam quatro compilações atestadas com mapas originais, composição integral e revisão independente. Questão OpenMM pendente. 3/47 e 1/14.
+
+## F01 — Dependências dos objetos ligados
+
+A [#546](https://github.com/croquete1/BioLab-Workbench/pull/546) entrou em b9e99da com [aprovação do proprietário em regime F01 assistido](https://github.com/croquete1/BioLab-Workbench/pull/546#issuecomment-7958435487) e [CI pós-merge](https://github.com/croquete1/BioLab-Workbench/actions/runs/51107407261). A [proposta v2](F01-BUILDS.md#dependências-por-objeto) liga cada objeto reconhecido à fonte e aos cabeçalhos declarados. As medições v1 ficam históricas. Testes sintéticos, sem quatro entregas reais, composição integral ou revisão independente. Questão OpenMM pendente. 3/47 e 1/14.
+
+## F01 — Conferência conjunta das quatro entregas
+
+A [#545](https://github.com/croquete1/BioLab-Workbench/pull/545) entrou em 723d70c com [aprovação do proprietário em regime F01 assistido](https://github.com/croquete1/BioLab-Workbench/pull/545#issuecomment-7957819969) e [CI pós-merge](https://github.com/croquete1/BioLab-Workbench/actions/runs/51103213113). A [conferência conjunta](F01-BUILDS.md#revisão-conjunta-das-quatro-entregas) cruza IDs entre sistemas e conserva os objetos reconhecidos para revisão. Apenas ensaios sintéticos. Faltam quatro compilações reais com mapas e atestações, prova de composição integral e revisão independente. Questão OpenMM pendente. 3/47 e 1/14.
+
+## F01 — Composição do núcleo e dos plugins
+
+A [#544](https://github.com/croquete1/BioLab-Workbench/pull/544) entrou em 7270760 com [aprovação do proprietário em regime F01 assistido](https://github.com/croquete1/BioLab-Workbench/pull/544#issuecomment-7956572112) e [CI pós-merge](https://github.com/croquete1/BioLab-Workbench/actions/runs/51094849866). A [revisão dos nomes internos](F01-BUILDS.md#nomes-internos-e-dependências) cruza os papéis declarados com PE e ELF. Seis imagens reais coerentes e doze atribuições erradas rejeitadas. O canal donnelly_hpc só ofereceu ppc64le. Continuam em falta dois pares x64 atestados com mapas e prova da composição integral. Questão OpenMM pendente. 3/47 e 1/14.
+
+## F01 — Endereços dos mapas e limites das imagens
+
+A [#543](https://github.com/croquete1/BioLab-Workbench/pull/543) entrou em 9455517 com [aprovação do proprietário em regime F01 assistido](https://github.com/croquete1/BioLab-Workbench/pull/543#issuecomment-7955706490) e [CI pós-merge](https://github.com/croquete1/BioLab-Workbench/actions/runs/51089027609). O [leitor de mapas](F01-BUILDS.md#endereços-dos-objetos) passa a cruzar endereços dos objetos exigidos com as imagens. Spack e EasyBuild não listam a versão fixada nas revisões consultadas. Continuam em falta quatro entregas externas atestadas com mapas e revisão da composição. Questão OpenMM pendente. 3/47 e 1/14.
+
+## F01 — Mapas de ligação externos
+
+A [#542](https://github.com/croquete1/BioLab-Workbench/pull/542) entrou em e9b4c84 com [aprovação do proprietário em regime F01 assistido](https://github.com/croquete1/BioLab-Workbench/pull/542#issuecomment-7955141927) e [CI pós-merge](https://github.com/croquete1/BioLab-Workbench/actions/runs/51085384786). A [comparação de mapas](F01-BUILDS.md#alternativas-e-validação-dos-mapas-originais) rejeita listas de nomes sem registos de ligação. Dez inventários PyPI sem mapas identificados e receita Nixpkgs divergente. Faltam dois pares externos com mapas por alvo, assinaturas e revisão de composição. Sem ativação do produtor próprio. Questão OpenMM pendente. 3/47 e 1/14.
+
+## F01 — Entregas de produtor externo
+
+A [#541](https://github.com/croquete1/BioLab-Workbench/pull/541) entrou em 1dc2672 com [aprovação do proprietário em regime F01 assistido](https://github.com/croquete1/BioLab-Workbench/pull/541#issuecomment-7954407827) e [CI pós-merge](https://github.com/croquete1/BioLab-Workbench/actions/runs/51080588814). A [alternativa externa](F01-BUILDS.md#entregas-de-terceiros) permite conferir um par por SO sem ativar o produtor próprio. Os ensaios Debian mostram reprodutibilidade em Linux e os pacotes conferidos correspondem ao índice assinado. Faltam mapas e atestações de cada execução. Sem par Windows disponível no pipeline consultado. Zero pares aceites. Mantêm-se 3/47 e 1/14, ativação adiada e questão OpenMM pendente.
+
+## F01 — Revisão de ativação e amostras conda-forge
+
+A [#540](https://github.com/croquete1/BioLab-Workbench/pull/540) entrou em 32b8a06 com [aprovação do proprietário em regime F01 assistido](https://github.com/croquete1/BioLab-Workbench/pull/540#issuecomment-7953574961) e [CI pós-merge](https://github.com/croquete1/BioLab-Workbench/actions/runs/51075203480). A [revisão de ativação](F01-BUILDS.md#revisão-de-ativação) identificou lacunas de revisão e de produção. Duas amostras reais 8.6.1 coincidiram com os hashes publicados por conda-forge. Ambas declaram CUDA e PME e não listam mapas .map. Proposta de excluir as duas entregas do perfil atual. Sem prova de receção pelo assinante. Permanecem pendentes a revisão independente e duas entregas atestadas por sistema. Questão OpenMM pendente. 3/47 e 1/14.
+
+## F01 — Configuração proposta do produtor e respostas conjuntas
+
+A [#539](https://github.com/croquete1/BioLab-Workbench/pull/539) entrou em 4426495 com [aprovação do proprietário em regime F01 assistido](https://github.com/croquete1/BioLab-Workbench/pull/539#issuecomment-7953083965) e [CI pós-merge](https://github.com/croquete1/BioLab-Workbench/actions/runs/51071963581). Os [perfis de produtor](F01-BUILDS.md#perfis-de-produtor) fixam jobs, runners e identidade proposta por sistema. O leitor aceita a resposta conjunta para duas entregas idênticas e associa cada declaração à tentativa correta. Controlo externo positivo e negativo com gh, recibos sintéticos. Sem workflow de produção ou artefactos do projeto. Pendente revisão independente do produtor, execução autorizada e receção autenticada das duas entregas por SO. OpenMM continua pendente. 3/47 e 1/14.
+
+## F01 — Recibo de receção do assinante
+
+A [#538](https://github.com/croquete1/BioLab-Workbench/pull/538) entrou em b4cee4f com [aprovação do proprietário em regime F01 assistido](https://github.com/croquete1/BioLab-Workbench/pull/538#issuecomment-7951082350) e [CI pós-merge](https://github.com/croquete1/BioLab-Workbench/actions/runs/51058955338). O [comparador de recibos](F01-BUILDS.md#recibo-do-assinante) cruza a medição do fluxo com os IDs de cada entrega. Prova sintética nos dois perfis e controlo de medição com ficheiro público. Contagens mantidas em 3/47 e 1/14.
+
+Na consulta da #7 só existia o workflow de validação documental e não havia artefactos Actions disponíveis. Falta qualificar o produtor com revisão independente e recolher duas entregas verificadas por sistema. A questão para OpenMM fica pendente. Execução e distribuição bloqueadas.
+
+## F01 — Conferência da transferência entre jobs
+
+[Reserva #7](https://github.com/croquete1/BioLab-Workbench/issues/7#issuecomment-7950754801), base 8113f60. A [resposta pública sobre JAMA](https://github.com/openmm/openmm/discussions/5685#discussioncomment-20623833) é uma interpretação pessoal. A distribuição permanece adiada. O [comparador de transferências](F01-BUILDS.md) liga dois registos de artefactos a tentativas e aos bytes medidos. Um controlo público de upload-artifact confirmou o digest e rejeitou troca de janela, truncamento e alteração de um bit. Falta a prova de receção pelo assinante, revisão independente e duas entregas reais por SO. Sem autorização de execução ou distribuição. F01 aberta, 3/47 e 1/14.
+
+## F01 após a [#528](https://github.com/croquete1/BioLab-Workbench/pull/528)
+
+Integrada em 65023d4 com [aprovação do proprietário em regime F01 assistido](https://github.com/croquete1/BioLab-Workbench/pull/528#issuecomment-7947690199) dos termos históricos e da avaliação de um job de assinatura separado. [CI pós-merge Windows/Linux 8/8](https://github.com/croquete1/BioLab-Workbench/actions/runs/51037466538), upstream-smoke dispensado. [Pergunta publicada no OpenMM](https://github.com/openmm/openmm/discussions/5685) sobre os deltas C++. O [comparador de registos](F01-BUILDS.md) confronta a tentativa, os jobs e os tempos com os dados exportados. Falta esclarecer a licença, rever independentemente o produtor e provar a transferência imutável entre jobs com entregas reais. Sem execução upstream ou distribuição. F01 aberta, 3/47 e 1/14.
+
+## F02.2 — Descendentes após perda do líder
+
+[#533](https://github.com/croquete1/BioLab-Workbench/pull/533) integrada em b6a6c96, [CI pós-merge Windows/Linux 8/8](https://github.com/croquete1/BioLab-Workbench/actions/runs/51047817545). [Reserva #534](https://github.com/croquete1/BioLab-Workbench/issues/534). A [revisão técnica do isolamento](CORE.md) separa a recuperação da fila da prova de encerramento. Em Windows, Python 3.14.4, dois testes locais confirmaram a saída do descendente por término explícito e fecho do job e a rejeição de contagem positiva após o prazo. Falta revisão independente do isolamento, incluindo falhas de limpeza Linux e perda do supervisor em produção. Sem novo executor ou autorização. F02.2 aberta, 3/47 e 1/14.
+
+## F02.2 — Resultados de processos por tentativa
+
+[Retoma em lote #531](https://github.com/croquete1/BioLab-Workbench/pull/531) integrada em 4de9f23, [CI pós-merge Windows/Linux 8/8](https://github.com/croquete1/BioLab-Workbench/actions/runs/51043670186). [Reserva #532](https://github.com/croquete1/BioLab-Workbench/issues/532). A [fila](CORE.md) confere ID, tentativa e adaptador antes do cancelamento e ao gravar resultados de processos num único lote. Windows Rust 1.100.1, fmt, Clippy sem avisos, build offline e scripts.run_ci_rust com 225 testes aprovados e oito ignorados. Saída, falha, cancelamento e prazo exercitados com processos de teste próprios. Falta a integração supervisionada com isolamento revisto e prova de ausência de processos órfãos. Sem execução de upstreams ou mudanças de autorização. F02.2 aberta, 3/47 e 1/14.
+
+## F02.2 — Retoma explícita em lote
+
+[Reserva #530](https://github.com/croquete1/BioLab-Workbench/issues/530), base 8378550. A [fila persistente](CORE.md) permite recolocar tarefas interrompidas numa só gravação, com validação completa antes da escrita. Preserva ordem, limites e tentativas. No Windows, Rust 1.100.1, passaram fmt, Clippy sem avisos, build offline e `python -X utf8 -m scripts.run_ci_rust --toolchain 1.100.1` com 222 testes aprovados e oito ignorados. Três regressões cobrem reabertura, rejeição de resultados antigos e falhas antes e depois da substituição. Sem execução de tarefas reais. F02.2 continua aberta até prova do ciclo de vida do processo e dos restantes critérios. Contagens mantidas em 3/47 e 1/14.
+
+## F01 após a [#527](https://github.com/croquete1/BioLab-Workbench/pull/527)
+
+Integrada em fe8d380 com [aprovação do proprietário em regime F01 assistido](https://github.com/croquete1/BioLab-Workbench/pull/527#issuecomment-7946979771) da evidência Debian e do contrato de duas entregas com mapas. [CI pós-merge Windows/Linux 8/8](https://github.com/croquete1/BioLab-Workbench/actions/runs/51032810243), upstream-smoke dispensado. A [revisão dos termos históricos e do produtor](F01-BUILDS.md) identifica a ambiguidade dos avisos C++ e confirma a verificação de uma publicação externa do CLI com rejeição do SHA incorreto. Falta esclarecer a licença dos deltas, rever a fronteira de assinatura e obter provas de duas entregas reais por SO. Sem produtor qualificado, execução upstream ou distribuição. F01 aberta, 3/47 e 1/14.
+
+## F01 após a [#526](https://github.com/croquete1/BioLab-Workbench/pull/526)
+
+Integrada em af5abff com [aprovação do proprietário em regime F01 assistido](https://github.com/croquete1/BioLab-Workbench/pull/526#issuecomment-7946339220) da exclusão avulsa de SVD e CSR e do adiamento da distribuição dos consumidores de Cholesky e Eigenvalue. [CI pós-merge Windows/Linux 8/8](https://github.com/croquete1/BioLab-Workbench/actions/runs/51028655985), upstream-smoke dispensado. A sonda Windows confirmou 22 referências e 447 pares em dez fornecedores. Os [dois cabeçalhos Debian e a proposta de entrega com mapas](F01-BUILDS.md) acrescentam evidência para revisão. Falta esclarecer a cobertura dos deltas e obter dois produtos atestados por SO com mapas e dependências. Sem execução de upstreams ou redistribuição. F01 aberta, 3/47 e 1/14.
+
+## F01 após a [#525](https://github.com/croquete1/BioLab-Workbench/pull/525)
+
+Integrada em 32cc501 com [aprovação do proprietário em regime F01 assistido](https://github.com/croquete1/BioLab-Workbench/pull/525#issuecomment-7945945437) da proveniência documental de Jama/TNT e da separação do PME. [CI pós-merge Windows/Linux 8/8](https://github.com/croquete1/BioLab-Workbench/actions/runs/51026108513), upstream-smoke dispensado. O [levantamento de direitos e composição](F01-BUILDS.md) identifica consumidores de Cholesky e Eigenvalue. Para SVD e CSR não há consumidores externos identificados entre os 747 ficheiros. Nenhuma distribuição aprovada. Falta comprovar a cobertura dos deltas usados e confrontar binários, dependências de compilação e mapas de ligação com os planos fixados. Não há produtos OpenMM no checkout. Sem execução de upstreams. F01 aberta, 3/47 e 1/14.
+
+## F01 após a [#524](https://github.com/croquete1/BioLab-Workbench/pull/524)
+
+Integrada em 67f3237 com [autorização de merge](https://github.com/croquete1/BioLab-Workbench/pull/524#issuecomment-7945363514) e [CI pós-merge Windows/Linux 8/8](https://github.com/croquete1/BioLab-Workbench/actions/runs/51022282582), upstream-smoke dispensado. O [comparador documental](F01-BUILDS.md) rastreia os sete cabeçalhos Jama/TNT e os restantes 19 até à importação. Quatro dos 26 foram modificados. Os planos passam a 33 materiais. A proposta separa OpenMMPME dos outros dois binários por caminho e preserva os testes. Rever os direitos das quatro alterações e a composição efetiva antes de distribuir. Sem execução de upstreams ou autorização de redistribuição. F01 aberta, 3/47 e 1/14.
+
+## F01 após a [#523](https://github.com/croquete1/BioLab-Workbench/pull/523)
+
+Integrada em 851a62d com [aprovação do proprietário em regime F01 assistido](https://github.com/croquete1/BioLab-Workbench/pull/523#issuecomment-7944847026) da exclusão dos 106 pacotes de construção da distribuição. [CI pós-merge](https://github.com/croquete1/BioLab-Workbench/actions/runs/51018992440) Windows/Linux 8/8, upstream-smoke dispensado. O [inventário de componentes incorporados](F01-BUILDS.md) identifica LGPL-3.0-or-later em CpuPmeKernelFactory.cpp e avisos próprios em ReferencePME, Lucent e Hilbert. Os dois planos documentais exigem 32 materiais. Rever a separação do plugin PME e a proveniência de Jama/TNT antes de propor distribuição. A composição final ainda exige prova. Sem execução de upstreams ou redistribuição. F01 aberta, 3/47 e 1/14.
+
+## F01 após a [#522](https://github.com/croquete1/BioLab-Workbench/pull/522)
+
+Integrada em f369b8d com [aprovação do proprietário em regime F01 assistido](https://github.com/croquete1/BioLab-Workbench/pull/522#issuecomment-7944197908) para avaliação documental da revisão 2 de libpsl, curl e libcurl. [CI pós-merge](https://github.com/croquete1/BioLab-Workbench/actions/runs/51015590499) Windows/Linux 8/8, upstream-smoke dispensado. [Triagem dos 106 pacotes](F01-LLVM.md) com 99 fontes assinadas, 94 associações a avisos candidatos, oito referências incorporadas, dois metapacotes de tamanho zero e dois casos apenas declarados. Manter os ambientes de construção fora da distribuição proposta. Rever a fronteira de incorporação no produto e as ressalvas de pacman-mirrors, msys2-keyring e PublicSuffix.pm antes de qualquer proposta de inclusão. Sem execução de upstreams ou redistribuição. F01 aberta, 3/47 e 1/14.
+
+## F01 após a [#521](https://github.com/croquete1/BioLab-Workbench/pull/521)
+
+Integrada em 5a461bc com [registo da instrução](https://github.com/croquete1/BioLab-Workbench/pull/521#issuecomment-7932650417). [CI pós-merge](https://github.com/croquete1/BioLab-Workbench/actions/runs/50942160951) Windows/Linux 8/8, upstream-smoke dispensado. [Verificação CLANG64](F01-LLVM.md) com seis assinaturas internas, 32 pacotes diretos e 390 de 393 arquivos dos ambientes. As importações estáticas de llvm-mt estão cobertas. Na [#522](https://github.com/croquete1/BioLab-Workbench/pull/522), verificados dois canais SHA-256 de zlib e recuperadas as receitas e os patches originais de libpsl, curl e libcurl. Faltam os três binários históricos. No cenário separado da revisão 2, conferidos os 187 arquivos dos cinco ambientes completos, sem dependências declaradas em falta, conflitos ativos ou colisões observadas. Localizados 119 caminhos de avisos em 81 pacotes. Rever os restantes 106 antes de propor distribuição. Decidir se esta base avança para avaliação documental. Manter pendentes a confiança independente, os direitos e a adoção de CLANG64. Sem execução de upstreams ou redistribuição. F01 aberta, 3/47 e 1/14.
+
+## F01 após a [#520](https://github.com/croquete1/BioLab-Workbench/pull/520)
+
+Integrada em 3399ad8 com [aprovação do proprietário em regime F01 assistido](https://github.com/croquete1/BioLab-Workbench/pull/520#issuecomment-7930875756) para avaliação documental de PME CPU e PocketFFT. [CI pós-merge](https://github.com/croquete1/BioLab-Workbench/actions/runs/50929759159) Windows/Linux 8/8, upstream-smoke dispensado. [Planos OpenMM](F01-BUILDS.md) com PME e testes CPU ativos na receita e 22 materiais exigidos por sistema. [Fontes CLANG64](F01-LLVM.md) com 39 entradas declaradas, três árvores Git conferidas e suplemento libxml2 identificado. Verificar as seis assinaturas internas e as dependências de construção antes de alegar suficiência. A adoção de CLANG64 continua pendente. Sem execução de upstreams ou redistribuição. F01 aberta, 3/47 e 1/14.
+
+## F01 após a [#519](https://github.com/croquete1/BioLab-Workbench/pull/519)
+
+Integrada em bd7a1ec com [autorização de merge](https://github.com/croquete1/BioLab-Workbench/pull/519#issuecomment-7930427400). [CI pós-merge](https://github.com/croquete1/BioLab-Workbench/actions/runs/50926532999) Windows/Linux 8/8, upstream-smoke dispensado. [Revisão OpenMM Windows](F01-LLVM.md) com 20 associações PKGBUILD e 11 assinaturas de fontes conferidas. A receita exclui PME apesar da dependência dos testes CPU. Rever a inclusão de PME e dos respetivos testes, a necessidade de llvm-mt e as fontes internas antes de mudar o plano. Sem execução de upstreams ou redistribuição. F01 aberta, 3/47 e 1/14.
+
+## F01 após a [#518](https://github.com/croquete1/BioLab-Workbench/pull/518)
+
+Integrada em e6f832e com [autorização de merge](https://github.com/croquete1/BioLab-Workbench/pull/518#issuecomment-7929839920). [CI pós-merge](https://github.com/croquete1/BioLab-Workbench/actions/runs/50922310003) Windows/Linux 8/8, upstream-smoke dispensado. O AppContainer confirmou 22 referências, dez fornecedores e 447 pares. A [revisão dos 20 pacotes CLANG64](F01-LLVM.md) acrescenta 15 entradas de ligação e três avisos. Próximo passo documental — cruzar a receita OpenMM com os materiais inventariados e localizar as fontes correspondentes das dependências a distribuir. Redistribuição e execução de upstreams sem autorização. F01 aberta, 3/47 e 1/14.
+
+## F01.2 após a [#517](https://github.com/croquete1/BioLab-Workbench/pull/517)
+
+Integrada em 039c32c com [autorização de merge](https://github.com/croquete1/BioLab-Workbench/pull/517#issuecomment-7929380630). [CI pós-merge](https://github.com/croquete1/BioLab-Workbench/actions/runs/50919145142) Windows/Linux 8/8, upstream-smoke dispensado. A [sonda sintética](F01-LLVM.md) passa a exigir a resolução das 22 referências e dos 447 pares nos dez fornecedores dentro do AppContainer. Confirmar as métricas no job Windows e rever a suficiência dos materiais e direitos da cadeia CLANG64 antes de qualquer proposta de execução. F01 aberta, 3/47 e 1/14. Sem execução de upstreams.
+
+## F01.1 após a [#516](https://github.com/croquete1/BioLab-Workbench/pull/516)
+
+Integrada em a284b78 com [autorização de merge](https://github.com/croquete1/BioLab-Workbench/pull/516#issuecomment-7928978187). [CI pós-merge](https://github.com/croquete1/BioLab-Workbench/actions/runs/50916310284) Windows/Linux 8/8, upstream-smoke dispensado. O [diagnóstico no Windows local](F01-LLVM.md) confirmou 22 referências externas, dez fornecedores e 447 pares de módulo e símbolo. Conferir os resultados na imagem isolada após revisão e autorização aplicáveis. Manter a revisão de direitos e a verificação de suficiência dos materiais em aberto. F01 aberta, 3/47 e 1/14. Sem execução de upstreams.
+
+## F01.1 após a [#515](https://github.com/croquete1/BioLab-Workbench/pull/515)
+
+Integrada em 190e4af com [aprovação do proprietário em regime F01 assistido](https://github.com/croquete1/BioLab-Workbench/pull/515#issuecomment-7927785493) sobre 3ef06d7404975f767f69f9ad7dae02d321359896. [CI pós-merge](https://github.com/croquete1/BioLab-Workbench/actions/runs/50907669592) Windows/Linux 8/8, upstream-smoke dispensado. Prioridade documental CLANG64 para OpenMM Windows. Adiados LLVM-MinGW e troca direta para RDKit. [Amostra e dependências](F01-LLVM.md) com 55 membros e 22 nomes externos. Conferir os fornecedores desses nomes na imagem Windows proposta e rever os termos dos membros necessários. Sem autorização de execução. F01 aberta, 3/47 e 1/14.
+
+## F01.1 após a [#514](https://github.com/croquete1/BioLab-Workbench/pull/514)
+
+Integrada em 66d62f0 com [autorização de merge](https://github.com/croquete1/BioLab-Workbench/pull/514#issuecomment-7927240850). [CI pós-merge](https://github.com/croquete1/BioLab-Workbench/actions/runs/50903850048) Windows/Linux 8/8, upstream-smoke dispensado. [Alternativa CLANG64](F01-LLVM.md) com 20 pacotes assinados para avaliação documental sem depender do canal Visual Studio. Aguardar [decisão por candidato](F01-REVIEW.md), conferir confiança nas chaves, membros e direitos. Sem mudança nos planos ou autorização de execução. F01 aberta, 3/47 e 1/14.
+
+## F01.1 após a [#513](https://github.com/croquete1/BioLab-Workbench/pull/513)
+
+Integrada em c57961e com [autorização de merge](https://github.com/croquete1/BioLab-Workbench/pull/513#issuecomment-7926808008). [CI pós-merge](https://github.com/croquete1/BioLab-Workbench/actions/runs/50900792797) Windows/Linux 8/8, upstream-smoke dispensado. O [diagnóstico Microsoft](F01-LLVM.md) separa a divergência do catálogo (tamanho e SHA-256) dos quatro VSIX (tamanhos). Obter confirmação do fornecedor ou uma distribuição coerente e repetir channel-declared antes de rever assinaturas, direitos e conteúdo. Relatório preparado, sem envio ou execução de upstreams. F01 aberta, 3/47 e 1/14.
+
+## F01.1 após a [#512](https://github.com/croquete1/BioLab-Workbench/pull/512)
+
+Integrada em e6419eb com [autorização de merge](https://github.com/croquete1/BioLab-Workbench/pull/512#issuecomment-7926408192). [CI pós-merge](https://github.com/croquete1/BioLab-Workbench/actions/runs/50897996197) Windows/Linux 8/8, upstream-smoke dispensado. [Proveniência MSVC](F01-LLVM.md) rastreada até quatro VSIX. A seleção anterior omitia as bibliotecas de importação e as DLL. Reconciliar a distribuição Microsoft e rever os direitos dos componentes antes de qualquer proposta de execução. F01 aberta, 3/47 e 1/14.
+
+## F01.1 após a [#511](https://github.com/croquete1/BioLab-Workbench/pull/511)
+
+[CI pós-merge](https://github.com/croquete1/BioLab-Workbench/actions/runs/50887475488) 8/8 em 83132e6. Corrigida a aceitação de módulos, regras, ferramentas auxiliares e redirecionamentos incoerentes nas [caches sintéticas](F01-TOOLCHAIN.md). Os [14 registos Launchpad](F01-LLVM.md) correspondem aos 24 binários Ubuntu e as quatro chaves primárias coincidem com as contas dos signatários. A [seleção SDK NuGet x64](F01-LLVM.md) fixa 3055 membros dos dois pacotes, sem substituir o runtime MSVC. Mantêm-se a divergência do canal Windows e a revisão de confiança e direitos dos componentes. Obter um manifesto assinado coerente com o canal antes de propor a distribuição. Sem execução de upstreams. F01 aberta, 3/47 e 1/14.
+
+## F01.1 após a [#510](https://github.com/croquete1/BioLab-Workbench/pull/510)
+
+Base bb6fff4. [Diagnóstico do canal](F01-LLVM.md) reproduz a divergência em Linux. Obter canal e catálogo coerentes com assinaturas verificadas e rever os termos dos ficheiros usados. Sem autorização de execução. F01 aberta, 3/47 e 1/14.
+
+## F01 após a integração da #509
+
+[PR #509](https://github.com/croquete1/BioLab-Workbench/pull/509) integrada em fd28be2 com [autorização de merge](https://github.com/croquete1/BioLab-Workbench/pull/509#issuecomment-7923703833). [CI pós-merge](https://github.com/croquete1/BioLab-Workbench/actions/runs/50879076549) Windows/Linux 8/8, upstream-smoke dispensado. [Sete assinaturas de descritores](F01-LLVM.md) conferidas. Rever confiança nas chaves e termos dos ficheiros usados. No Windows, obter um par canal e manifesto coerente. [Limitações](F01-REVIEW.md). Sem autorização de execução. F01 aberta, 3/47 e 1/14.
+
+## F01 após a integração da #508
+
+[PR #508](https://github.com/croquete1/BioLab-Workbench/pull/508) integrada em 078e6b9 com [autorização de merge](https://github.com/croquete1/BioLab-Workbench/pull/508#issuecomment-7923324184). [CI pós-merge](https://github.com/croquete1/BioLab-Workbench/actions/runs/50876275001) Windows/Linux 8/8, upstream-smoke dispensado. Windows, 138 testes F01 passaram. [Avisos Ubuntu](F01-LLVM.md) conferidos, incluindo a coincidência do aviso glibc com o empacotamento fonte. Autenticar o descritor, rever os termos por ficheiro e resolver a ligação entre canal e catálogo Windows antes de qualquer proposta de execução. F01 aberta, 3/47 e 1/14.
+
+## Histórico da [#508](https://github.com/croquete1/BioLab-Workbench/pull/508)
+
+Corrigida a aceitação do aviso de libc6 para libasan8 numa cópia em memória. O hash do índice original já impedia a troca no CLI. Os 13 alias exigem agora a base GCC correspondente na primeira alternativa. Corrigida também a aceitação de libc6:arm64 no índice amd64. Para a suite integral, usar um clone completo do SHA revisto. O empacotador recusa corretamente o checkout parcial com filtro blob:none. [Evidência Ubuntu](F01-LLVM.md). F01 aberta, 3/47 e 1/14. Mantêm-se pendentes os direitos por componente e a divergência do canal Windows.
+
+## F01 após a integração da #507
+
+[PR #507](https://github.com/croquete1/BioLab-Workbench/pull/507) integrada em 235dd5c com [aprovação do proprietário para preparação](https://github.com/croquete1/BioLab-Workbench/pull/507#issuecomment-7921532016). [CI pós-merge](https://github.com/croquete1/BioLab-Workbench/actions/runs/50863330407) 8/8 obrigatórios, upstream-smoke dispensado. [Alternativas avaliadas](F01-REVIEW.md). Manter ambas as distribuições fora da execução. Obter uma ligação verificável entre canal e catálogo Windows, validar direitos e imagem por SO e submeter a revisão qualificada. F01 aberta, 3/47 e 1/14.
+
+## F01 após a integração da #506
+
+[PR #506](https://github.com/croquete1/BioLab-Workbench/pull/506) integrada em f0e0d15 com [aprovação do proprietário para preparação](https://github.com/croquete1/BioLab-Workbench/pull/506#issuecomment-7920730387). [CI pós-merge](https://github.com/croquete1/BioLab-Workbench/actions/runs/50858251394). A [conferência Windows](F01-LLVM.md) comparou os 14 ficheiros da amostra e os 232 conteúdos do catálogo, corrigindo três tamanhos VSIX divergentes. Para Linux foram conferidos três índices assinados e 24 pacotes candidatos. Falta autenticar a distribuição Windows, confirmar a confiança na chave Linux, verificar direitos e dependências e provar a montagem isolada. F01 aberta, 3/47 e 1/14. Sem instalação ou execução de upstreams.
+
+## F01 após a integração da #505
+
+[PR #505](https://github.com/croquete1/BioLab-Workbench/pull/505) integrada em 8b04d83 com [aprovação do proprietário para preparação](https://github.com/croquete1/BioLab-Workbench/pull/505#issuecomment-7920157397). [CI pós-merge](https://github.com/croquete1/BioLab-Workbench/actions/runs/50854189615). A [seleção LLVM](F01-LLVM.md) compara os arquivos Windows e Linux sem executar ferramentas. Próximo passo — verificar proveniência, direitos e dependências do SDK e sysroot antes de rever a montagem isolada. F01 aberta, 3/47 e 1/14.
+
+## F01 após a integração da #504
+
+[PR #504](https://github.com/croquete1/BioLab-Workbench/pull/504) integrada em 6bfa387 com [aprovação do proprietário para preparação](https://github.com/croquete1/BioLab-Workbench/pull/504#issuecomment-7919875099). [CI pós-merge](https://github.com/croquete1/BioLab-Workbench/actions/runs/50852137637). As [quatro receitas nativas revistas](F01-BUILDS.md) vinculam o índice de ferramentas e restringem pesquisas implícitas. Rever as novas referências, resolver os materiais LLVM e SDK e exigir prova de seleção efetiva em isolamento. F01 aberta, 3/47 e 1/14. Sem execução de upstream.
+
+## F01 após a integração da #503
+
+[PR #503](https://github.com/croquete1/BioLab-Workbench/pull/503) integrada em 46e4a94 com [aprovação do proprietário para preparação](https://github.com/croquete1/BioLab-Workbench/pull/503#issuecomment-7919364193). [CI pós-merge](https://github.com/croquete1/BioLab-Workbench/actions/runs/50848490616). A [comparação das ferramentas nativas](F01-TOOLCHAIN.md) cobre membros de oito arquivos para quatro planos. Falta comprovar a seleção efetiva em ambiente isolado, incluindo a ausência de resolução pelo anfitrião. F01 aberta, 3/47 e 1/14. Sem instalação ou execução dos artefactos.
+
+## F01 após a integração da #502
+
+[PR #502](https://github.com/croquete1/BioLab-Workbench/pull/502) integrada em ccf59b3 com [aprovação do proprietário para preparação](https://github.com/croquete1/BioLab-Workbench/pull/502#issuecomment-7918999137). [CI pós-merge](https://github.com/croquete1/BioLab-Workbench/actions/runs/50845904878). A [comparação ESM](F01-ESM.md) fixa 237 fontes e 240 módulos por variante. Antes de promover uma variante, rever ferramentas, direitos e isolamento e demonstrar a resolução efetiva e a reprodução das saídas. F01 aberta, 3/47 e 1/14. Sem instalação ou execução dos pacotes.
+
+## F01 após a integração da #501
+
+[PR #501](https://github.com/croquete1/BioLab-Workbench/pull/501) integrada em 6d8d051 com [aprovação do proprietário para preparação](https://github.com/croquete1/BioLab-Workbench/pull/501#issuecomment-7918579574). [CI pós-merge](https://github.com/croquete1/BioLab-Workbench/actions/runs/50843288118) com oito verificações obrigatórias aprovadas. A [comparação histórica](F01-NPM-HISTORY.md) encontrou os SHA-512 de 61 dos 75 pares da projeção. Avaliar a suficiência das raízes ESM sem promover a alternativa nem aceitar a chave expirada. F01 aberta, 3/47 e 1/14. Sem instalação ou execução dos pacotes.
+
+## F01 após a integração da #500
+
+[PR #500](https://github.com/croquete1/BioLab-Workbench/pull/500) integrada em afc06a4 com [aprovação do proprietário para preparação](https://github.com/croquete1/BioLab-Workbench/pull/500#issuecomment-7918194499). [CI pós-merge](https://github.com/croquete1/BioLab-Workbench/actions/runs/50840850962). A [projeção de ferramentas](F01-NPM-TOOLS.md) contém 75 pares distintos com SHA-1 no lock. SHA-512 suplementar conferido, mas as assinaturas usam uma chave expirada. Exigir prova independente de origem antes de promover entradas. F01 aberta, 3/47 e 1/14. Sem instalação ou execução dos pacotes.
+
+## F01 após a integração da #499
+
+[PR #499](https://github.com/croquete1/BioLab-Workbench/pull/499) integrada em ecda392 com [aprovação do proprietário para preparação](https://github.com/croquete1/BioLab-Workbench/pull/499#issuecomment-7917545232). [CI pós-merge](https://github.com/croquete1/BioLab-Workbench/actions/runs/50836350159). A [comparação de fontes](F01-NPM-SOURCES.md) cobre 112 arquivos sem SLSA. Onze coincidem em todos os ficheiros. Rever receitas de RxJS e fp-ts e módulos usados antes de propor novos planos. F01 aberta, 3/47 e 1/14. Sem instalação ou execução dos pacotes.
+
+## F01 após a integração da #498
+
+[PR #498](https://github.com/croquete1/BioLab-Workbench/pull/498) integrada em fdc1766 com [aprovação do proprietário para preparação](https://github.com/croquete1/BioLab-Workbench/pull/498#issuecomment-7917141709). [CI pós-merge](https://github.com/croquete1/BioLab-Workbench/actions/runs/50833571322). A [verificação npm](F01-NPM-PROVENANCE.md) validou assinaturas do registo para 122 arquivos e proveniência SLSA para dez. Obter evidência de origem dos restantes 112 ou propor alternativas auditáveis. F01 aberta, 3/47 e 1/14. Sem instalação ou execução dos pacotes.
+
+## F01 após a integração da #497
+
+[PR #497](https://github.com/croquete1/BioLab-Workbench/pull/497) integrada em a8f0450 com [aprovação do proprietário para preparação](https://github.com/croquete1/BioLab-Workbench/pull/497#issuecomment-7916678760). [CI pós-merge](https://github.com/croquete1/BioLab-Workbench/actions/runs/50830484168). A [seleção nativa proposta](F01-VIEWER-NATIVE.md) mantém 121 caminhos por sistema e exclui watcher. F01 aberta, 3/47 e 1/14. Rever assinaturas, componentes incorporados e viabilidade da instalação isolada antes de propor novos planos. Sem execução de upstream.
+
+## F01 após a integração da #496
+
+[PR #496](https://github.com/croquete1/BioLab-Workbench/pull/496) integrada em e5f649b com [aprovação do proprietário para preparação](https://github.com/croquete1/BioLab-Workbench/pull/496#issuecomment-7916274503). [CI pós-merge](https://github.com/croquete1/BioLab-Workbench/actions/runs/50827909601). A [alternativa Sass direto](F01-VIEWER.md) retira 34 dependências e identifica dois PNG incorporados a excluir no teste. Os planos vigentes permanecem inalterados. F01 aberta, 3/47 e 1/14. Rever a alternativa e os componentes binários antes de propor novos planos. Sem execução de upstream.
+
+## F01 após a integração da #495
+
+[PR #495](https://github.com/croquete1/BioLab-Workbench/pull/495) integrada em 3209155 com [aprovação do proprietário para preparação](https://github.com/croquete1/BioLab-Workbench/pull/495#issuecomment-7915970806). [CI pós-merge](https://github.com/croquete1/BioLab-Workbench/actions/runs/50825854022). A [reserva F01.1](https://github.com/croquete1/BioLab-Workbench/issues/7#issuecomment-7915985750) liga os bytes de dois artefactos às declarações dos [seis planos](F01-BUILDS.md). Revisão técnica por agente — não independente. Apenas testes sintéticos. F01 aberta, 3/47 e 1/14. Antes de executar, resolver direitos e proveniência, obter revisão qualificada do isolamento e aprovação de âmbito por sistema. A comparação local não substitui a validação de assinaturas.
+
+## F01 após a integração da #494
+
+[PR #494](https://github.com/croquete1/BioLab-Workbench/pull/494) integrada em e1759d6 com [aprovação do proprietário](https://github.com/croquete1/BioLab-Workbench/pull/494#issuecomment-7915715225) para preparação. [CI pós-merge](https://github.com/croquete1/BioLab-Workbench/actions/runs/50824110760). A [reserva F01.1](https://github.com/croquete1/BioLab-Workbench/issues/7#issuecomment-7915726435) corrige contribuições desligadas e acrescenta a [observação dos ficheiros](F01-VIEWER.md). Revisão técnica por agente — não independente. Testes sintéticos em Windows. F01 aberta, 3/47 e 1/14. Rever direitos, isolamento e âmbito por sistema antes de produzir e confrontar saídas atestadas.
+
+## F01 após a integração da #493
+
+[PR #493](https://github.com/croquete1/BioLab-Workbench/pull/493) integrada em efc95d0. [CI](https://github.com/croquete1/BioLab-Workbench/actions/runs/50818829733) com oito verificações aprovadas e uma omitida. A [correção proposta para Mol*](F01-VIEWER.md) exige nova revisão nos dois sistemas. F01 aberta, 3/47 e 1/14. Sem compilação nem autorização de execução.
+
+## F01 após a integração da #492
+
+O [proprietário aprovou a preparação](https://github.com/croquete1/BioLab-Workbench/pull/492#issuecomment-7914220462) no SHA `8fd2dd62e463dc57d37dd9e38e44606cd7bd0c85`. A main `b584058c6084ad2d758802f6d3496d3cc3cab576` tem a mesma árvore. A [CI pós-merge](https://github.com/croquete1/BioLab-Workbench/actions/runs/50815371705) passou 8/8 checks obrigatórios, com upstream-smoke ignorado. A [versão v2 proposta dos planos](F01-BUILDS.md) inclui a seleção npm e o índice OpenMM nos âmbitos próprios e fixa quatro arquivos adicionais de RDKit. A análise detetou escritas de CMake na árvore de origem que exigem preparação isolada. Ainda faltam a composição final, os direitos aplicáveis, o isolamento demonstrado, a identidade do produtor, revisão qualificada e autorização de execução por SO. Nenhum build ou smoke de upstream foi executado. F01 aberta, 3/47 critérios e 1/14 fases.
+
+## F01 após a integração da #491
+
+A preparação aprovada pelo proprietário no SHA `60b64174af0e2543b1e9c4d9b15a8e6996cb77e1` foi [integrada](https://github.com/croquete1/BioLab-Workbench/pull/491#issuecomment-7913721098) na main `8a5f08b179afd67fee533c54efd2ff5f62635c7d` sem diferença de árvore. [CI pós-merge](https://github.com/croquete1/BioLab-Workbench/actions/runs/50812079620) com 8/8 checks obrigatórios e upstream-smoke ignorado. A [verificação complementar dos materiais](F01-MATERIALS.md) cobre os 734 arquivos distintos do lock Mol*, uma seleção candidata de 198 caminhos e o índice dos 97 recursos OpenMM. O fecho da composição real, os direitos, o isolamento, as atestações finais e a aprovação por SO continuam pendentes. F01 aberta, 3/47 critérios e 1/14 fases.
+
+## Estado consolidado da F01 na main `d96863a7c2b5ecb51389dd6d5b0e9e39b1f164ef`
+
+O proprietário aprovou em sessão a [preparação de compilações próprias](F01-BUILDS.md). A #491 inclui seis planos offline e verificações de materiais, medições e campos das declarações de proveniência. Continuam pendentes o fecho transitivo, direitos, isolamento comprovado, produtor de atestações, revisão e autorização por sistema. Compilações e smoke tests externos não executados.
+
+A [comparação de alternativas](F01-ALTERNATIVES.md) confirma a proveniência Sigstore de RDKit MinimalLib para WebAssembly e de quatro dependências candidatas do viewer. As wheels CPython, o build do viewer e os binários OpenMM continuam sem prova equivalente. Manter as restrições de execução e distribuição.
+
+A [CI pós-merge da #490](https://github.com/croquete1/BioLab-Workbench/actions/runs/50790119730) passou 8/8 checks obrigatórios, com upstream-smoke ignorado. Na [PR #491](https://github.com/croquete1/BioLab-Workbench/pull/491), a [análise Mol*](F01-MOLSTAR.md) identifica 78 ficheiros de licença e oito recursos visuais. O [inventário nativo](F01-NATIVE.md) cobre 88 objetos OpenMM e 305 RDKit, incluindo a verificação de imports diferidos no Windows. Continuam por resolver as dependências externas e os direitos. Revisão por agente, não independente.
+
+Após as integrações #454, #457, #462, #471, #476, #481, #482, #483, #484, #485, #486, #487, #488, #489 e #490, a F01 continua aberta: **3/47 critérios e 1/14 fases**. Os CI pós-merge da reconciliação documental #486 ([50772198394](https://github.com/croquete1/BioLab-Workbench/actions/runs/50772198394)), da análise AMOEBA #487 ([50776732023](https://github.com/croquete1/BioLab-Workbench/actions/runs/50776732023)), da decisão de proveniência PDB #488 ([50781391213](https://github.com/croquete1/BioLab-Workbench/actions/runs/50781391213)) e da reconciliação #489 ([50786519315](https://github.com/croquete1/BioLab-Workbench/actions/runs/50786519315)) passaram os oito checks obrigatórios; o upstream-smoke foi ignorado pelo gate fechado em cada run.
+
+- **F01.1 — aberta:** a avaliação documental da compilação-fonte RDKit concluiu que não é um fallback auditável; o proprietário aprovou essa conclusão no comentário [#7907473723](https://github.com/croquete1/BioLab-Workbench/issues/7#issuecomment-7907473723), integrada na #485. R1 PyPI mantém-se como prioridade documental, sem seleção de distribuição nem autorização de execução. Na #488, o proprietário aprovou no HEAD `ba1f112417c44acd9f695dc7ea4ed8d7b7b25b8e` que a política wwPDB CC0 não se aplica automaticamente aos 13 PDB do OpenMM sem mapeamento; estes ficam excluídos de artefactos BioLab que os redistribuam até prova dos termos aplicáveis. A literatura dos autores AmberTools distingue os force fields Amber (domínio público) do código, mas não liga os parâmetros por bytes aos XML OpenMM: 14 XML declaram AmberTools e dez declaram também OpenMM. Esta evidência não libera conteúdos convertidos/mistos; `RESOURCE_RIGHTS_BLOCKED` mantém-se. A confirmação do registo NPM em 2026-12-21 ainda retorna Mol* `latest=5.14.0` e o mesmo `gitHead`; não surgiu uma release estável que altere a triagem documentada. Licenças/avisos por componente, fecho de dependências/proveniência e findings RDKit/Mol* também continuam abertos. Ver a [comparação estática do viewer Mol*](F01-MOLSTAR.md) com 301 fontes coincidentes em ficheiros e uma em mapas do pacote. A proveniência do build continua aberta.
+- **F01.2 — aberta:** o harness sintético foi revisto pelo proprietário como revisor humano qualificado no SHA `7306c5be5cf4f3a7dc98f03c805fe6c80311b127`, integrado em #454 e validado por CI pré/pós-merge 8/8. A candidata de runner RDKit da #476 recebeu revisão humana qualificada no HEAD `09564581b774342aa65899ffd560ecfa985ef44c` e foi integrada em `8de6f6e1b20f539362e1b9e4cfdade4864827fbc`. A #482 corrigiu o seguimento de redirects no gate HTTP, recebeu revisão humana qualificada e independente no HEAD `88f70b19efd99ec492b2c2b4125f027b2a77aa42`, e foi integrada em `c305bb0e36990232ca08cf99faf66fdb7f9c32ea`. Após o timeout Windows da #483, a correção da [#484](https://github.com/croquete1/BioLab-Workbench/pull/484) foi revista pelo proprietário no HEAD `e29a275334cc2494f6e69bcfe092631575491e0a` e integrada em `bd8577efa3dcfa44f479b800bf1a82836fd7f4c2`. CI pré-merge [50700305402](https://github.com/croquete1/BioLab-Workbench/actions/runs/50700305402) e pós-merge [50765801209](https://github.com/croquete1/BioLab-Workbench/actions/runs/50765801209) passaram os oito checks obrigatórios Windows/Linux e Rust; o passo sintético AppContainer passou e `upstream-smoke` foi ignorado em ambos pelo gate fechado. O runner bloqueia a execução antes de consultar a autorização enquanto vigorar `blocked-no-pypi-attestation`. Nenhuma das seis wheels cp315 x64 Linux/Windows observadas anuncia proveniência no PyPI. Após resolver este bloqueio e rever os recursos permitidos, é necessária aprovação separada por SO.
 - **F01.3 — aberta:** o proprietário aprovou a opção B (núcleo mínimo) em #111; #457 provou seis casos do contrato de mensagens v1 por processo sintético, com CI pré/pós-merge 8/8. Isto não prova compatibilidade de upstream. O ADR mantém a aceitação F01.3 sujeita às provas F01.1/F01.2 e aos gates de integração aplicáveis.
 
-**Próximo passo:** primeiro resolver as lacunas documentais de F01.1 ou excluir os artefactos sem direitos; depois apresentar a matriz concreta de smoke tests por SO para aprovação explícita e executar só o âmbito aprovado. Não contar provas sintéticas como smoke tests científicos.
+**Próximo passo:** obter prova de origem verificável e rever o âmbito dos recursos antes de regenerar os planos por SO. Manter a F01.3 dependente das provas reais de F01.1 e F01.2.
+
+## Falha pós-merge do CI Windows na #483 — correção integrada na #484
+
+O CI pós-merge [50697846734](https://github.com/croquete1/BioLab-Workbench/actions/runs/50697846734) passou nos outros sete jobs obrigatórios; o job `docs (windows-latest)` expirou aos 60 s no passo `Provar limites sintéticos F01.2`, fase `configure-appcontainer-acls`. O mesmo passo executa sem upstreams.
+
+A inspeção encontrou traversals recursivos redundantes: três sobre a pasta sandbox criada vazia e um sobre toda a instalação Python. A reserva [#7897267892](https://github.com/croquete1/BioLab-Workbench/issues/7#issuecomment-7897267892) retira o percurso recursivo onde os ACEs (OI)(CI) são herdados, mantendo a DACL sandbox protegida, os direitos somente de leitura e a verificação do processo. O teste Windows existente foi reforçado sem acrescentar uma identidade: comprova numa árvore temporária que o ficheiro Python herda apenas leitura/execução e que a raiz read-only não concede escrita ao AppContainer.
+
+Validação local candidata: `python -m unittest tests.test_f01_sandbox -v` — 17/17; `F01_TEST_WINDOWS_ACL=true; python -m unittest tests.test_f01_sandbox.F01SandboxTests.test_windows_appcontainer_access_uses_bounded_admin_scope -v` — 1/1, incluindo aplicação/verificação real de ACLs numa árvore sintética; `py_compile` e `git diff --check` — PASS. CI pré-merge no HEAD `e29a275334cc2494f6e69bcfe092631575491e0a`, run [50700305402](https://github.com/croquete1/BioLab-Workbench/actions/runs/50700305402), e CI pós-merge no commit `bd8577efa3dcfa44f479b800bf1a82836fd7f4c2`, run [50765801209](https://github.com/croquete1/BioLab-Workbench/actions/runs/50765801209), passaram 8/8 checks obrigatórios em Windows/Linux e Rust. O passo `Provar limites sintéticos F01.2` passou nos dois runs; `upstream-smoke` foi ignorado pelo gate fechado. O proprietário confirmou a revisão humana qualificada e independente do HEAD `e29a275334cc2494f6e69bcfe092631575491e0a` e autorizou o merge. A ferramenta Codex Security não iniciou o scan e não existe relatório formal. Não houve instalação, importação ou execução de upstream.
+
+## Correção F01.2 — redirects no gate de artefactos (#482)
+
+O uso de `urllib` seguia redirects HTTP antes das verificações de URL final, o que podia enviar o token de leitura do GitHub para um destino redirecionado e abrir um destino inesperado durante o download. A #482 introduziu um handler que rejeita redirects, reutilizado na consulta autenticada e no download; `Authorization` também passou para `add_unredirected_header`.
+
+A regressão usa um servidor HTTP loopback sintético: confirma o token no pedido inicial e que o caminho de redirect não recebe um segundo pedido. A suite F01 local passou 17/17 no Windows. CI pré-merge [50695556693](https://github.com/croquete1/BioLab-Workbench/actions/runs/50695556693), no HEAD `88f70b19efd99ec492b2c2b4125f027b2a77aa42`, passou os oito checks obrigatórios Windows/Linux e Rust; `upstream-smoke` foi ignorado pelo gate fechado. O proprietário confirmou em chat a revisão humana qualificada e independente desse HEAD e autorizou o merge. A #482 foi integrada por squash em `c305bb0e36990232ca08cf99faf66fdb7f9c32ea`; CI pós-merge [50696473262](https://github.com/croquete1/BioLab-Workbench/actions/runs/50696473262) também passou os oito checks obrigatórios; `upstream-smoke` foi ignorado pelo gate.
+
+A revisão técnica manual do diff não encontrou outros problemas. A ferramenta Codex Security validou o setup, mas não iniciou o scan e devolveu `Review changes requires a non-bare Git worktree with a resolvable HEAD`; não há relatório formal nem alegação de ausência de findings. Nenhum upstream foi descarregado, instalado, importado ou executado.
 
 ## Candidata F01.2 no PR #476 — runner RDKit bloqueado por defeito (2026-12-20)
 
-A branch `codex/f01-closeout-reconciliation-20261220`, ainda fora da main, prepara o runner para futura avaliação sem instalar pacotes. Fixa as wheels Linux/Windows por URL, nome e SHA-256; valida `RECORD`, metadados, paths ZIP, tipos de ficheiro e limites; extrai sem executar instaladores; e executa apenas a operação sintética `CCO` quando todos os gates estiverem satisfeitos.
+PR #476 foi integrada por squash em `8de6f6e1b20f539362e1b9e4cfdade4864827fbc`, a partir do HEAD revisto `09564581b774342aa65899ffd560ecfa985ef44c`. CI pré-merge [50691377408](https://github.com/croquete1/BioLab-Workbench/actions/runs/50691377408) e pós-merge [50692400710](https://github.com/croquete1/BioLab-Workbench/actions/runs/50692400710) passaram os 8 jobs obrigatórios; o job upstream foi ignorado pelo gate em ambos. O runner prepara uma futura avaliação sem instalar pacotes. Fixa as wheels Linux/Windows por URL, nome e SHA-256; valida `RECORD`, metadados, paths ZIP, tipos de ficheiro e limites; extrai sem executar instaladores; e executa apenas a operação sintética `CCO` quando todos os gates estiverem satisfeitos.
 
 A proveniência da distribuição PyPI continua **não verificada**: a [página oficial RDKit 2026.9.3](https://pypi.org/project/rdkit/2026.9.3/) não apresenta atestação para os ficheiros. `RDKIT_PROVENANCE_GATE` fica fechado e o runner falha antes de consultar o GitHub ou descarregar a wheel. O modo `--plan` mostra dois âmbitos e templates distintos, um por SO. A futura execução exige dispatch pelo proprietário na main, workflow/job e runner GitHub-hosted esperados, SHA integral e comentário de aprovação exato do SO. Windows usa o rótulo `windows-2025` e regista `ImageOS`/`ImageVersion`; Linux usa `ubuntu-24.04` e a imagem Docker Python fixada por digest. Os comentários por SO vinculam artefacto, operação e limites a um hash do âmbito.
 
@@ -27,7 +333,9 @@ No Windows local, `py_compile`, `check_roadmap.py`, `check_upstreams.py`, os tes
 ## Atualização F01.1 — proveniência documental dos recursos OpenMM (2026-12-20)
 
 - No commit OpenMM `b399af4725573963b46d6c1083fdcf7a37615857`, a leitura integral dos 84 XML confirmou que 44 declaram pelo menos um `sourcePackage` (14 AmberTools, 10 AmberTools e OpenMM, 18 CHARMM36, 2 Drude), com 54 atributos no total devido aos dez marcadores duplos; oito XML têm `<Source>` sem pacote e 32 não têm esse elemento. Nos primeiros cinco registos dos 13 PDB, os cabeçalhos indicam sete estruturas de lípidos criadas com OpenMM, um “Villin N68H” gerado por TRJCONV e cinco modelos de água sem atribuição visível. Detalhes, versões e limites em [F01-DISTRIBUTIONS.md](F01-DISTRIBUTIONS.md).
-- O repositório Mackerell inclui o arquivo CHARMM36 de julho de 2024 ao lado de uma licença MIT de raiz, sem delimitar se ela cobre os parâmetros. A fonte Drude 2023 também inclui uma licença MIT, mas o arquivo do repositório tem nome diferente e os seus bytes/membros não foram comparados com os hashes dos XML; para 2019 não há prova de licença. Uma publicação Amber declara os force fields no domínio público, mas não resolve cada conversão ou PDB. `RESOURCE_RIGHTS_BLOCKED` permanece; não houve download de upstream, instalação, importação ou execução, nem fecho de critério.
+- O repositório Mackerell inclui o arquivo CHARMM36 de julho de 2024 ao lado de uma licença MIT de raiz, sem delimitar se ela cobre os parâmetros. A fonte Drude 2023 também inclui uma licença MIT, mas o arquivo do repositório tem nome diferente e os seus bytes/membros não foram comparados com os hashes dos XML; para 2019 não há prova de licença. A publicação dos autores de AmberTools distingue os force fields Amber, declarados no domínio público, do código licenciado; os marcadores XML não estabelecem identidade de bytes nem direitos de conversão. `RESOURCE_RIGHTS_BLOCKED` permanece; não houve download de upstream, instalação, importação ou execução, nem fecho de critério.
+- Os XML AMOEBA OpenMM nomeiam `amoebabio09.prm`, `amoebapro13.prm` e `amoebabio18.prm`; `iamoeba.xml` não declara fonte. O acordo Tinker oficial restringe o software licenciado a uso académico interno não comercial e veda divulgação sem consentimento, mas não demonstra se esses termos cobrem os XML convertidos OpenMM. Registei o sinal como `TINKER_LICENSE_SCOPE_UNRESOLVED`, sem conclusão jurídica; os recursos ficam excluídos de artefactos BioLab até prova aplicável. A R3 sintética não lê esses dados e continua sem autorização de execução.
+- A política de utilização wwPDB aplica CC0 1.0 aos ficheiros contidos no arquivo PDB. O inventário dos 13 PDB incluídos no OpenMM não demonstra mapeamento a accessions/entradas do arquivo nem correspondência dos bytes com ficheiros arquivísticos; `PDB_ARCHIVE_MAPPING_UNVERIFIED` permanece. Excluir estes ficheiros de artefactos BioLab que redistribuam dados até identificar proveniência e termos aplicáveis. Não houve download do arquivo PDB nem alteração de gates ou contagens.
 - Revisão técnica por agente — não independente, na reserva [#7889681897](https://github.com/croquete1/BioLab-Workbench/issues/7#issuecomment-7889681897), base `9c9ba7855f602a3832412b43e6edffeee96fba2a`. F01.1 continua aberta; checklist 3/47 critérios, 1/14 fases.
 
 ## Atualização F01.1 — advisories Mol* no workflow de build (2026-12-20)

@@ -345,6 +345,30 @@ class F01SandboxTests(unittest.TestCase):
             with self.assertRaisesRegex(f01_sandbox.SandboxError, "runner GitHub Actions"):
                 f01_sandbox.run_windows()
 
+    def test_windows_import_payload_matches_both_pinned_inventories(self):
+        import base64
+        import zlib
+
+        from scripts import f01_windows_providers as host
+
+        names, symbols = host.pinned_inputs()
+        expected = host.expected_providers(names)
+        payload = f01_sandbox._windows_system_imports()
+        rows = json.loads(zlib.decompress(base64.b64decode(payload, validate=True)))
+        self.assertEqual(rows, [[name, expected[name], symbols[name]] for name in names])
+        self.assertEqual(len(rows), 22)
+        self.assertEqual(len(set(expected.values())), 10)
+        self.assertEqual(sum(map(len, symbols.values())), 447)
+        symbols[names[0]].pop()
+        with patch.object(host, "pinned_inputs", return_value=(names, symbols)):
+            with self.assertRaises(f01_sandbox.SandboxError):
+                f01_sandbox._windows_probe_code()
+
+    def test_synthetic_node_refuses_workspace_binary(self):
+        with patch.object(f01_sandbox.shutil, "which", return_value=r"C:\project\node.exe"):
+            with self.assertRaises(f01_sandbox.SandboxError):
+                f01_sandbox._stage_synthetic_node(Path("unused"), "unused")
+
     def test_windows_probe_code_and_metrics_require_confirmed_limits(self):
         source = f01_sandbox.WINDOWS_CHILD
         compile(source, "<f01-windows-probe>", "exec")
@@ -366,6 +390,9 @@ class F01SandboxTests(unittest.TestCase):
         self.assertIn("stdin=None", source)
         self.assertEqual(f01_sandbox.WINDOWS_NETWORK_BLOCKED_SOCKET_ERRORS, (10013,))
         self.assertIn("NETWORK_BLOCKED_SOCKET_ERRORS = (10013,)", probe_code)
+        self.assertNotIn("__SYSTEM_IMPORTS__", probe_code)
+        self.assertIn("kernel.LoadLibraryExW(name, None, 0x800)", probe_code)
+        self.assertLess(len(subprocess.list2cmdline(["python.exe", "-I", "-S", "-B", "-c", probe_code])), 32000)
         self.assertIn("PROCESS_LIMIT = 32", probe_code)
         self.assertIn("PROCESS_LIMIT_ERROR_CODE = 1816", probe_code)
         self.assertIn("WINDOWS_ACCESS_DENIED_ERROR_CODE = 5", probe_code)
@@ -414,7 +441,10 @@ class F01SandboxTests(unittest.TestCase):
         self.assertIn("socket.create_connection", resource_probe)
         self.assertIn("NETWORK_BLOCKED_SOCKET_ERRORS", resource_probe)
         self.assertIn("import re", probe_code)
-        self.assertEqual(probe_code.count("subprocess.run("), 1)
+        self.assertEqual(probe_code.count("subprocess.run("), 2)
+        self.assertIn("subprocess.run(node_command, timeout=8, close_fds=True", probe_code)
+        self.assertIn("--disable-wasm-trap-handler", probe_code)
+        self.assertNotIn("__NODE_COMMAND__", probe_code)
         self.assertNotIn("subprocess.PIPE", probe_code)
         self.assertIn("stdout=None, stderr=None", probe_code)
         self.assertNotIn("memory_probe_code = None", probe_code)
@@ -449,6 +479,10 @@ class F01SandboxTests(unittest.TestCase):
         valid = {
             "network_blocked": True,
             "appcontainer_isolated": True,
+            "system_references": 22,
+            "system_providers": 10,
+            "system_symbol_pairs": 447,
+            "synthetic_node_x64": "v22.24.0",
             "low_integrity_token_configured": True,
             "no_write_up_policy_configured": True,
             "guard_write_blocked": True,
@@ -477,6 +511,12 @@ class F01SandboxTests(unittest.TestCase):
             [],
             {**valid, "memory_limit_enforced": False},
             {**valid, "peak_commit_bytes": f01_sandbox.MEMORY_LIMIT_BYTES + 1},
+            {**valid, "system_references": 21},
+            {**valid, "system_providers": True},
+            {**valid, "system_symbol_pairs": 446},
+            {**valid, "synthetic_node_x64": True},
+            {**valid, "synthetic_node_x64": "v22.24.0x"},
+            {key: value for key, value in valid.items() if key != "system_symbol_pairs"},
             {**valid, "processes_started_before_limit": 30},
             {**valid, "process_limit_error_code": 5},
             {**valid, "processes_started_before_limit": f01_sandbox.PROCESS_LIMIT},
@@ -785,12 +825,16 @@ class F01SandboxTests(unittest.TestCase):
         self.assertIn("user VHDX ACL verification failed", volume_script)
         self.assertIn("AppContainer Python ACL verification failed", volume_script)
         self.assertIn("user Python ACL verification failed", volume_script)
-        self.assertIn("/reset /T /C", volume_script)
-        self.assertIn("/inheritance:r /T /C", volume_script)
+        self.assertIn("/reset /C", volume_script)
+        self.assertIn("/inheritance:r /C", volume_script)
         self.assertIn("/grant:r $rootGrant $userRootGrant", volume_script)
+        self.assertNotIn("/T", volume_script)
         self.assertIn("$rootAcl.AreAccessRulesProtected", volume_script)
         self.assertIn("F01_SANDBOX_READ_ONLY", volume_script)
-        self.assertIn("/grant $pythonGrant $userPythonGrant /T", volume_script)
+        self.assertIn(
+            "& $icaclsPath $env:F01_PYTHON_DIR /grant $pythonGrant $userPythonGrant | Out-Null",
+            volume_script,
+        )
         self.assertIn("$rootAcl = Get-Acl -LiteralPath $env:F01_SANDBOX_DIR", volume_script)
         self.assertIn("$pythonAcl = Get-Acl -LiteralPath $env:F01_PYTHON_DIR", volume_script)
         self.assertIn("/setintegritylevel medium", guard_script)
@@ -868,6 +912,63 @@ class F01SandboxTests(unittest.TestCase):
                 )
                 self.assertEqual(acl_result, "F01_GUARD_READ_ONLY_ACL_OK")
                 self.assertEqual(guard.read_bytes(), b"protected")
+            with tempfile.TemporaryDirectory(prefix="biolab-f01-inherited-acl-") as temporary:
+                volume_root = Path(temporary) / "volume"
+                volume_root.mkdir()
+                sandbox_root = volume_root / "sandbox"
+                sandbox_root.mkdir()
+                python_root = volume_root / "python"
+                python_file = python_root / "Lib" / "probe.py"
+                python_file.parent.mkdir(parents=True)
+                python_file.write_bytes(b"pass\n")
+
+                f01_sandbox._prepare_windows_appcontainer_access(
+                    volume_root,
+                    sandbox_root,
+                    python_root,
+                    appcontainer_sid,
+                    read_only_sandbox=True,
+                )
+                inherited_acl_result = f01_sandbox._powershell(
+                    "$ErrorActionPreference='Stop'; "
+                    "$sid='S-1-15-2-12345'; "
+                    "$pythonAcl=Get-Acl -LiteralPath $env:F01_TEST_PYTHON_FILE; "
+                    "$pythonRules=$pythonAcl.GetAccessRules($true,$true,"
+                    "[System.Security.Principal.SecurityIdentifier]); "
+                    "$pythonPackage=@($pythonRules | Where-Object { "
+                    "$_.IdentityReference.Value -eq $sid -and $_.IsInherited -and "
+                    "$_.AccessControlType -eq [System.Security.AccessControl.AccessControlType]::Allow }); "
+                    "$read=[System.Security.AccessControl.FileSystemRights]::ReadAndExecute; "
+                    "$write=[System.Security.AccessControl.FileSystemRights]::WriteData -bor "
+                    "[System.Security.AccessControl.FileSystemRights]::AppendData -bor "
+                    "[System.Security.AccessControl.FileSystemRights]::WriteAttributes -bor "
+                    "[System.Security.AccessControl.FileSystemRights]::WriteExtendedAttributes -bor "
+                    "[System.Security.AccessControl.FileSystemRights]::Delete; "
+                    "$pythonReadOnly=@($pythonPackage | Where-Object { "
+                    "($_.FileSystemRights -band $read) -eq $read -and "
+                    "($_.FileSystemRights -band $write) -eq 0 }); "
+                    "$sandboxAcl=Get-Acl -LiteralPath $env:F01_TEST_SANDBOX; "
+                    "$sandboxRules=$sandboxAcl.GetAccessRules($true,$true,"
+                    "[System.Security.Principal.SecurityIdentifier]); "
+                    "$sandboxPackage=@($sandboxRules | Where-Object { "
+                    "$_.IdentityReference.Value -eq $sid -and "
+                    "$_.AccessControlType -eq [System.Security.AccessControl.AccessControlType]::Allow }); "
+                    "$sandboxReadOnly=@($sandboxPackage | Where-Object { "
+                    "($_.FileSystemRights -band $read) -eq $read -and "
+                    "($_.FileSystemRights -band $write) -eq 0 }); "
+                    "if (!$pythonReadOnly -or !$sandboxAcl.AreAccessRulesProtected -or !$sandboxReadOnly) { "
+                    "throw 'inherited Python or read-only sandbox ACL mismatch' }; "
+                    "Write-Output 'F01_INHERITED_PYTHON_ACL_OK'",
+                    environment={
+                        "F01_TEST_PYTHON_FILE": str(python_file),
+                        "F01_TEST_SANDBOX": str(sandbox_root),
+                    },
+                    timeout=f01_sandbox.WINDOWS_ADMIN_OPERATION_TIMEOUT_SECONDS,
+                )
+                self.assertEqual(
+                    inherited_acl_result,
+                    "F01_INHERITED_PYTHON_ACL_OK",
+                )
         with patch.object(
             f01_sandbox, "_powershell", return_value="F01_GUARD_MEDIUM_SET",
         ), patch.object(
