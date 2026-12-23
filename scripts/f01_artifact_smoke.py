@@ -19,6 +19,7 @@ import stat
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 from typing import NoReturn
 import urllib.request
@@ -35,6 +36,8 @@ MAX_COMPRESSION_RATIO = 1_000
 MAX_METADATA_BYTES = 256 * 1024
 MAX_RECORD_BYTES = 4 * 1024 * 1024
 MAX_RESULT_BYTES = 4096
+RDKIT_PACKAGE_VERSION = "2026.9.3"
+RDKIT_RUNTIME_VERSION = "2026.09.3"
 
 
 @dataclass(frozen=True)
@@ -45,7 +48,7 @@ class WheelSpec:
     url: str
     python_tag: str
     package: str = "rdkit"
-    version: str = "2026.9.3"
+    version: str = RDKIT_PACKAGE_VERSION
 
 
 RDKIT_WHEELS = {
@@ -370,11 +373,6 @@ from pathlib import Path
 started = time.monotonic()
 sys.path.insert(0, {candidate_literal})
 candidate = Path({candidate_literal})
-result_path = os.environ.get("F01_RESULT_PATH")
-result_fd = None
-if result_path:
-    flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0)
-    result_fd = os.open(result_path, flags, 0o600)
 guard = candidate / "rdkit-2026.9.3.dist-info" / "METADATA"
 guard_before = hashlib.sha256(guard.read_bytes()).hexdigest()
 try:
@@ -403,9 +401,10 @@ if mol is None or mol.GetNumAtoms() != 3:
 formula = rdMolDescriptors.CalcMolFormula(mol)
 if formula != "C2H6O":
     raise SystemExit("synthetic formula mismatch")
-if rdBase.rdkitVersion != "2026.09.3":
+if rdBase.rdkitVersion != {RDKIT_RUNTIME_VERSION!r}:
     raise SystemExit("RDKit version mismatch")
-result = {{"candidate": "rdkit", "version": rdBase.rdkitVersion,
+result = {{"candidate": "rdkit", "version": {RDKIT_PACKAGE_VERSION!r},
+    "rdkit_runtime_version": rdBase.rdkitVersion,
     "python_version": sys.version.split()[0],
     "synthetic_atoms": mol.GetNumAtoms(), "synthetic_formula": formula,
     "network_blocked": network_blocked,
@@ -440,11 +439,7 @@ else:
 encoded = json.dumps(result, sort_keys=True).encode("ascii")
 if len(encoded) > {MAX_RESULT_BYTES}:
     raise SystemExit("result exceeded the fixed limit")
-if result_fd is None:
-    print({RESULT_MARKER!r} + encoded.decode("ascii"))
-else:
-    os.write(result_fd, encoded)
-    os.close(result_fd)
+print({RESULT_MARKER!r} + encoded.decode("ascii"))
 '''
 
 
@@ -655,7 +650,7 @@ def _parse_result(raw: bytes, spec: WheelSpec, expanded_size: int) -> dict[str, 
     except json.JSONDecodeError as error:
         raise ArtifactError("resultado do smoke test não é JSON") from error
     required = {
-        "candidate", "version", "python_version", "synthetic_atoms", "synthetic_formula",
+        "candidate", "version", "rdkit_runtime_version", "python_version", "synthetic_atoms", "synthetic_formula",
         "network_blocked", "candidate_tree_bytes", "elapsed_ms", "cpu_seconds",
         "peak_working_set_bytes",
     }
@@ -664,6 +659,7 @@ def _parse_result(raw: bytes, spec: WheelSpec, expanded_size: int) -> dict[str, 
     if not isinstance(value, dict) or set(value) != required:
         raise ArtifactError("esquema do resultado do smoke test inválido")
     if (value.get("candidate") != "rdkit" or value.get("version") != spec.version
+            or value.get("rdkit_runtime_version") != RDKIT_RUNTIME_VERSION
             or value.get("python_version") != "3.15.3"
             or value.get("synthetic_atoms") != 3
             or value.get("synthetic_formula") != "C2H6O"
@@ -702,8 +698,8 @@ def parse_marked_result(
     return _parse_result(results[0].encode("utf-8"), spec, expanded_size)
 
 
-def _docker_run(command: list[str], *, timeout: float = 15) -> subprocess.CompletedProcess[str]:
-    allowed_environment = {
+def _docker_environment() -> dict[str, str]:
+    return {
         name: os.environ[name]
         for name in (
             "PATH", "HOME", "DOCKER_HOST", "DOCKER_CONTEXT", "DOCKER_TLS_VERIFY",
@@ -711,10 +707,51 @@ def _docker_run(command: list[str], *, timeout: float = 15) -> subprocess.Comple
         )
         if name in os.environ
     }
+
+
+def _start_attached(container_id: str) -> bytes:
+    # Docker descarta o tmpfs ao parar. Ler o canal antes da saída, sem logs persistentes.
+    limit = len(RESULT_MARKER) + MAX_RESULT_BYTES + 1
+    with subprocess.Popen(
+        ["docker", "start", "--attach", container_id],
+        stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+        env=_docker_environment(),
+    ) as process:
+        assert process.stdout is not None
+        expired = threading.Event()
+
+        def expire() -> None:
+            expired.set()
+            process.kill()
+
+        timer = threading.Timer(WALL_TIMEOUT_SECONDS, expire)
+        timer.start()
+        try:
+            output = process.stdout.read(limit + 1)
+            if len(output) > limit:
+                raise ArtifactError("saída Linux excede o limite")
+            status = process.wait()
+            if expired.is_set():
+                raise ArtifactError("smoke Linux excedeu o limite de tempo")
+            if status:
+                raise ArtifactError("docker start do smoke test falhou")
+        finally:
+            timer.cancel()
+            timer.join()
+            if process.poll() is None:
+                process.kill()
+    if (not output.startswith(RESULT_MARKER.encode("ascii"))
+            or output.count(b"\n") != 1 or not output.endswith(b"\n")
+            or b"\r" in output):
+        raise ArtifactError("resultado Linux sem enquadramento válido")
+    return output
+
+
+def _docker_run(command: list[str], *, timeout: float = 15) -> subprocess.CompletedProcess[str]:
     try:
         result = subprocess.run(
             command, check=False, capture_output=True, encoding="utf-8", errors="replace",
-            timeout=timeout, env=allowed_environment,
+            timeout=timeout, env=_docker_environment(),
         )
     except subprocess.TimeoutExpired as error:
         raise ArtifactError("comando Docker excedeu o limite de tempo") from error
@@ -921,7 +958,6 @@ def _run_linux_candidate(
     cidfile = candidate_root.parent / f"{name}.cid"
     if cidfile.exists() or cidfile.is_symlink():
         raise ArtifactError("cidfile temporário já existe")
-    result_path: Path | None = None
     started = time.monotonic()
     created_id: str | None = None
     candidate_digest, candidate_bytes = tree_digest(candidate_root)
@@ -939,7 +975,6 @@ def _run_linux_candidate(
             "--user", "65534:65534", "--workdir", "/tmp",
             "--mount", f"type=bind,src={source},dst=/opt/candidate,readonly",
             "--env", "F01_CANDIDATE_DIR=/opt/candidate",
-            "--env", "F01_RESULT_PATH=/tmp/f01-result.json",
             "--entrypoint", "/usr/local/bin/python3.15", LINUX_IMAGE,
             "-I", "-S", "-B", "-c", rdkit_probe_code("/opt/candidate"),
         ]
@@ -952,26 +987,12 @@ def _run_linux_candidate(
             raise ArtifactError(f"docker create devolveu identidade inválida para {name}")
         document = _identify_candidate(created_id, name)
         _validate_linux_candidate_inspect(document, candidate_root, image_id)
-        started_result = _docker_run(["docker", "start", created_id])
-        if started_result.returncode != 0:
-            raise ArtifactError("docker start do smoke test falhou")
-        try:
-            waited = _docker_run(["docker", "wait", created_id], timeout=WALL_TIMEOUT_SECONDS + 10)
-        except ArtifactError:
-            _docker_run(["docker", "kill", created_id])
-            raise
-        if waited.returncode != 0 or waited.stdout.strip() != "0":
-            raise ArtifactError("processo do smoke test terminou com falha")
+        output = _start_attached(created_id)
         state = _docker_inspect(created_id).get("State")
-        if not isinstance(state, dict) or state.get("OOMKilled") is not False or state.get("ExitCode") != 0:
+        if (not isinstance(state, dict) or state.get("Status") != "exited"
+                or state.get("OOMKilled") is not False or state.get("ExitCode") != 0):
             raise ArtifactError("container terminou por OOM ou com código inesperado")
-        result_path = candidate_root.parent / "f01-result.json"
-        copied = _docker_run(["docker", "cp", f"{created_id}:/tmp/f01-result.json", str(result_path)])
-        if copied.returncode != 0 or result_path.is_symlink() or not result_path.is_file():
-            raise ArtifactError("não foi possível recolher o resultado limitado")
-        if result_path.stat().st_size > MAX_RESULT_BYTES:
-            raise ArtifactError("resultado recolhido excede o limite")
-        metrics = _parse_result(result_path.read_bytes(), spec, expanded_size)
+        metrics = parse_marked_result(output, spec, expanded_size)
         if tree_digest(candidate_root) != (candidate_digest, candidate_bytes):
             raise ArtifactError("árvore do candidato mudou durante o smoke test")
         return {
@@ -1006,8 +1027,6 @@ def _run_linux_candidate(
                 _remove_candidate(created_id)
         finally:
             cidfile.unlink(missing_ok=True)
-            if result_path is not None:
-                result_path.unlink(missing_ok=True)
 
 
 def _run_smoke(platform: str, approval_comment_id: str) -> dict[str, object]:

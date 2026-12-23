@@ -436,6 +436,7 @@ class F01ArtifactSmokeTests(unittest.TestCase):
         result = {
             "candidate": "rdkit",
             "version": spec.version,
+            "rdkit_runtime_version": "2026.09.3",
             "python_version": "3.15.3",
             "synthetic_atoms": 3,
             "synthetic_formula": "C2H6O",
@@ -448,6 +449,38 @@ class F01ArtifactSmokeTests(unittest.TestCase):
         }
         parsed = f01_artifact_smoke._parse_result(json.dumps(result).encode("ascii"), spec, 200)
         self.assertEqual(parsed["synthetic_formula"], "C2H6O")
+        for field, wrong in (("version", "2026.09.3"), ("rdkit_runtime_version", "2026.9.3")):
+            with self.assertRaises(f01_artifact_smoke.ArtifactError):
+                f01_artifact_smoke._parse_result(json.dumps({**result, field: wrong}).encode(), spec, 200)
+        api = f01_artifact_smoke
+        cid = "a" * 64
+        linux = dict(result)
+        del linux["peak_commit_bytes"]
+        frame = (api.RESULT_MARKER + json.dumps(linux) + "\n").encode("ascii")
+        for raw, status, timeout in (
+            (frame, 0, False), (frame, 1, False), (frame, 0, True),
+            (frame + frame, 0, False), (b"noise" + frame, 0, False),
+            (frame.rstrip(), 0, False), (b"x" * 8192, 0, False),
+        ):
+            with self.subTest(size=len(raw), status=status, timeout=timeout), \
+                    mock.patch.object(api.subprocess, "Popen") as popen, \
+                    mock.patch.object(api.threading, "Timer") as timer:
+                child = popen.return_value.__enter__.return_value
+                child.stdout = io.BytesIO(raw)
+                child.wait.return_value = status
+                if timeout:
+                    timer.return_value.start.side_effect = lambda: timer.call_args.args[1]()
+                if raw == frame and not status and not timeout:
+                    output = api._start_attached(cid)
+                    self.assertEqual(api.parse_marked_result(output, api.RDKIT_WHEELS["linux"], 200), linux)
+                else:
+                    with self.assertRaises(api.ArtifactError):
+                        api._start_attached(cid)
+                self.assertEqual(popen.call_args.args[0], ["docker", "start", "--attach", cid])
+                self.assertLessEqual(child.stdout.tell(), api.MAX_RESULT_BYTES + len(api.RESULT_MARKER) + 2)
+                timer.return_value.cancel.assert_called_once()
+                if timeout:
+                    child.kill.assert_called_once()
         result["python_version"] = "3.14.11"
         with self.assertRaisesRegex(f01_artifact_smoke.ArtifactError, "diverge"):
             f01_artifact_smoke._parse_result(json.dumps(result).encode("ascii"), spec, 200)

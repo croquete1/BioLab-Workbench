@@ -1,5 +1,13 @@
 # Estado e continuidade
 
+## F01.2 — recolha Linux e identidade de versão
+
+Base 6fc9b2a, [reserva](https://github.com/croquete1/BioLab-Workbench/issues/7#issuecomment-8000476507). Em Windows com Docker Engine Linux 29.10.2, a imagem Ubuntu fixada no CI escreveu uma mensagem em tmpfs e leu-a no processo. Após a saída, docker cp falhou com código 1 por ausência do ficheiro. A correção usa docker start --attach com stdout limitado a marcador, 4096 bytes e LF. O temporizador termina o cliente e a limpeza exterior remove o contentor. Sem montagem gravável no anfitrião. Com rede desligada, 64 MiB, um CPU e oito PIDs, a fixture entregou a mensagem válida e rejeitou saída contínua, saída inválida, código 1 e espera de dez segundos com timeout de três. Os cinco contentores foram removidos. O limite do candidato continua em 45 segundos.
+
+A sonda comum validava a versão do motor 2026.09.3 e enviava esse valor no campo do pacote 2026.9.3. O leitor recusaria o resultado em ambos os sistemas. A sonda e o leitor distinguem agora os dois campos. Recalcular com `python -m scripts.f01_artifact_smoke --plan`. Âmbitos bloqueados Linux `ec2ed006705e818a99e48f718849a072acef50bb1a6b0d9c02591a25687326ff` e Windows `dbbe77f5639497dfb6dd9241d2de50d72a8300a2522c8e88d2cdd1546a06a0fa`. A consulta `python -m scripts.f01_batch --check-registries` devolveu HTTP 404 para as duas wheels e Mol*. Execução upstream NOT_RUN.
+
+Faltam artefactos elegíveis, qualificação dos perfis reais incluindo o VHDX de 1 GiB, revisão independente e autorização por sistema antes das medições. Revisão técnica por agente — não independente. F01.2 aberta, 4/47 e 1/14.
+
 ## F01.1 — revisão de requisitos dos onze candidatos
 
 F01.1 encerrada. A checklist passa a 4/47 critérios e 1/14 fases. O [inventário](UPSTREAMS.md) fixa as revisões e licenças de código dos onze candidatos. A [revisão dos 17 manifestos](F01-REVIEW.md) regista requisitos, dependências e riscos, incluindo os intervalos incompatíveis de NumPy de ToolUniverse e TDC. A verificação dos onze documentos de licença e dos manifestos usou apenas leitura em memória, sem importar recursos.
