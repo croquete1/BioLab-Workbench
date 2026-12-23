@@ -5,6 +5,7 @@ import base64
 from dataclasses import dataclass
 import hashlib
 import json
+import re
 import sys
 
 from scripts.cli_exit import exit_cli, report_error, write_inventory_json
@@ -120,10 +121,28 @@ def check_bytes(data: bytes, profile: Profile, *, archive: bool) -> dict[str, st
     return {"archive_sha256" if archive else "binary_sha256": digest}
 
 
+GO_PATHS = {
+    "linux": "7330ecccdec38507e10a0d6b7fa3704362bfc50aeb3d7216db722de0f7eb0474",
+    "win32": "2fbcd87af69fe3be462625c66e7999ee59e1067c387dded37210ae156da553ca",
+}
+
+
+def go_paths(data: bytes, profile: Profile) -> dict[str, object]:
+    result = check_bytes(data, profile, archive=False)
+    paths = sorted(set(re.findall(
+        rb"(?<=\x00)(?:vendor/)?golang\.org/x/[a-zA-Z0-9_@./-]+\.go(?=\x00)", data,
+    )))
+    digest = hashlib.sha256(b"\n".join(paths) + b"\n").hexdigest()
+    if not paths or digest != GO_PATHS[profile.platform]:
+        raise ValueError
+    return {**result, "paths_sha256": digest, "paths": [p.decode("ascii") for p in paths],
+            "composition_verified": False}
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
     parser.add_argument("system", choices=PROFILES)
-    parser.add_argument("mode", choices=("inventory", "provenance", "archive", "binary"))
+    parser.add_argument("mode", choices=("inventory", "provenance", "archive", "binary", "go-paths"))
     args = parser.parse_args()
     profile = PROFILES[args.system]
     stream = getattr(sys.stdin, "buffer", None)
@@ -138,7 +157,10 @@ def main() -> int:
         data = stream.read(limit + 1)
         if not data or len(data) > limit:
             raise ValueError
-        result = check_bytes(data, profile, archive=args.mode == "archive")
+        if args.mode == "go-paths":
+            result = go_paths(data, profile)
+        else:
+            result = check_bytes(data, profile, archive=args.mode == "archive")
     return write_inventory_json({"observation": result, "package": profile.package,
                                  "execution_authorized": False, "attestation_verified": False,
                                  "rights_verified": False})
