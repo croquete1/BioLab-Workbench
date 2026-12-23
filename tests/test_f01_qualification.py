@@ -7,10 +7,40 @@ from tests.test_f01_sandbox import _valid_inspect
 
 
 class QualificationTests(unittest.TestCase):
+    def test_receipt_requires_separate_runner_and_completed_probe(self):
+        repo = {"full_name": q.prep.producer.PROJECT, "id": 1487464566, "owner": {"id": 16768315}}
+        base = {"head_sha": "a"*40, "status": "completed", "conclusion": "success", "run_attempt": 1}
+        run = {**base, "id": 8, "repository": repo, "head_repository": repo, "event": "pull_request",
+               "path": ".github/workflows/f01-rdkit-windows-x64.yml"}
+        common = {**base, "run_id": 8, "runner_group_name": "GitHub Actions"}
+        probe = {**common, "id": 9, "runner_id": 1, "name": "probe", "labels": ["windows-2025"],
+                 "completed_at": "2026-12-23T12:00:00Z"}
+        receipt = {**common, "id": 10, "runner_id": 2, "name": "receipt", "labels": ["ubuntu-24.04"],
+                   "started_at": "2026-12-23T12:00:05Z"}
+        args = ("rdkit", "windows-x64", base["head_sha"], run, {"total_count": 2, "jobs": [probe, receipt]})
+        self.assertEqual(q.check_probe_pair(*args), (1, 2))
+        for change in ({"runner_id": 1}, {"started_at": "2026-12-23T11:00:00Z"}, {"run_attempt": 2},
+                       {"runner_group_name": "other"}, {"run_id": 9}, {"labels": ["self-hosted"]}):
+            with patch.dict(receipt, change), self.assertRaises(ValueError):
+                q.check_probe_pair(*args)
+
+    def test_storage_and_load_thresholds(self):
+        for value in ("19", "0", "20x", "020", "2000000"):
+            with self.assertRaises(q.sandbox.SandboxError):
+                q.sandbox._load_rounds(value)
+        with patch.object(q.sandbox, "BUILD_SCRATCH", 1024):
+            self.assertEqual(q.runner_storage()["verified_runner_bytes"], 1024)
+            with patch.object(q.shutil, "disk_usage", return_value=Mock(free=2047)):
+                with self.assertRaises(ValueError):
+                    q.runner_storage()
+            with patch.object(q.hashlib, "file_digest", return_value=Mock()):
+                with self.assertRaises(ValueError):
+                    q.runner_storage()
+
     def test_linux_cancel_rejects_oom_and_residual_pid(self):
         state = dict(ExitCode=137, Running=False, OOMKilled=False, Pid=0, Error="")
         for change in ({}, {"OOMKilled": True}, {"Pid": 1}, {"ExitCode": 0}, {"Running": True}):
-            replies = [CompletedProcess([], 0, stdout=x) for x in ("", "F01_LIMITS_OK", "", "137")]
+            replies = [CompletedProcess([], 0, stdout=x) for x in ("", "F01_LIMITS_OK 21", "", "137")]
             with patch.object(q.sandbox, "_run", side_effect=replies), patch.object(
                 q.sandbox, "_docker_json", return_value={"State": {**state, **change}}
             ):
@@ -25,6 +55,7 @@ class QualificationTests(unittest.TestCase):
             q.sandbox.run_windows(build_probe=True, synthetic_smoke_capacity=True)
         root, kernel = MagicMock(), Mock()
         kernel.WaitForSingleObject.return_value = 0
+        (root / "passes").open.return_value.__enter__.return_value.read.return_value = b"21"
         for size, terminated in ((1, True), (16777216, False), (16777216, True)):
             (root / "load.bin").stat.return_value.st_size = size
             with patch.object(q.sandbox, "_wait_for_empty_windows_job", return_value=terminated):

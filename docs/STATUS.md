@@ -2,6 +2,8 @@
 
 ## F01.2 — recolha Linux e identidade de versão
 
+A #577 acrescenta escrita e releitura de 10 GiB no armazenamento temporário do runner, carga sintética de pelo menos 20 segundos na sandbox e verificação da separação dos jobs. O ficheiro de capacidade não entra na sandbox. Os 10 GiB úteis no isolamento e a identidade independente do signatário continuam por demonstrar.
+
 A #577 passa a testar cancelamento após escrita sintética de 16 MiB nos dois sistemas. O perfil Windows usa AppContainer, Job Object e VHDX expansível com teto de 10 GiB. A capacidade formatada e o espaço livre são registados separadamente. Linux mantém tmpfs. O ensaio não prova 10 GiB utilizáveis nem compilação sustentada.
 
 A #577 acrescenta leitura dos limites no cgroup Linux e num Job Object Windows antes de iniciar a carga, com assinatura efémera de recibos sintéticos noutro job. Ainda faltam disco real de 10 GiB, prova sob carga sustentada, identidade independente do signatário e revisão do isolamento. Não autoriza produção.

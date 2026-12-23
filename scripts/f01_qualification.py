@@ -1,5 +1,9 @@
 """Generate and validate the six synthetic-only producer probes."""
 import argparse
+import hashlib
+import shutil
+import tempfile
+import time
 import json
 import os
 from pathlib import Path
@@ -116,6 +120,64 @@ def inventory(candidate: str, system: str, env: Mapping[str, str]) -> dict:
             "producer_qualified": False, "execution_authorized": False, "private_required": contract["private_required"]}
 
 
+def check_probe_pair(candidate: str, system: str, head: str, run: dict, jobs: dict) -> tuple[int, int]:
+    """Check runner separation in API exports, without conferring signer trust."""
+    producer = prep.producer
+    profile = prep.contract(candidate, system, head, producer.LOCAL)["producer"]
+    try:
+        run_id = producer.identifier(run["id"])
+        if (run["path"] != ".github/workflows/" + profile["workflow"]
+                or run["head_sha"] != head or run["event"] != "pull_request"
+                or producer.identifier(run["run_attempt"]) != 1
+                or run["status"] != "completed" or run["conclusion"] != "success"
+                or producer.identifier(jobs["total_count"]) != 2 or len(jobs["jobs"]) != 2):
+            raise ValueError("Unexpected qualification run")
+        for repo in (run["repository"], run["head_repository"]):
+            origin = producer.Origin(repo["full_name"], str(producer.identifier(repo["id"])),
+                                     str(producer.identifier(repo["owner"]["id"])))
+            if origin != producer.LOCAL:
+                raise ValueError("Unexpected owner")
+        probe, receipt = (producer.selected_job(jobs["jobs"], name, run_id, 1, head)
+                          for name in ("probe", "receipt"))
+        runners = producer.identifier(probe["runner_id"]), producer.identifier(receipt["runner_id"])
+        if (runners[0] == runners[1] or producer.identifier(probe["id"]) == producer.identifier(receipt["id"])
+                or probe["labels"] != [profile["jobs"]["build"]] or receipt["labels"] != ["ubuntu-24.04"]
+                or producer.timestamp(probe["completed_at"]) > producer.timestamp(receipt["started_at"])):
+            raise ValueError("Invalid job separation")
+        return runners
+    except (KeyError, TypeError) as exc:
+        raise ValueError("Incomplete runner evidence") from exc
+
+
+def runner_storage() -> dict:
+    """Check disposable host storage only. Never expose this file to a sandbox."""
+    size = sandbox.BUILD_SCRATCH
+    chunk = 4 * 1024**2
+    started = time.monotonic()
+    with tempfile.TemporaryDirectory(prefix="f01-storage-") as directory:
+        if shutil.disk_usage(directory).free < size * 2:
+            raise ValueError("Insufficient runner headroom")
+        path = Path(directory) / "capacity.bin"
+        written = hashlib.sha256()
+        with path.open("xb") as target:
+            for offset in range(0, size, chunk):
+                if time.monotonic() - started > 240 or (
+                    offset % (256 * 1024**2) == 0 and shutil.disk_usage(directory).free < size
+                ):
+                    raise ValueError("Runner storage budget exceeded")
+                block = os.urandom(min(chunk, size - offset))
+                if target.write(block) != len(block):
+                    raise ValueError("Incomplete write")
+                written.update(block)
+            target.flush()
+            os.fsync(target.fileno())
+        with path.open("rb") as source:
+            if path.stat().st_size != size or hashlib.file_digest(source, "sha256").digest() != written.digest():
+                raise ValueError("Storage verification failed")
+    return {"verified_runner_bytes": size, "elapsed_ms": int((time.monotonic() - started) * 1000),
+            "sha256": written.hexdigest(), "sandbox_access": False}
+
+
 def measure(report: dict) -> dict:
     limits = report["limits_required"]
     if limits != {"cpu_count": sandbox.BUILD_CPUS, "ram_bytes": sandbox.BUILD_MEMORY,
@@ -143,6 +205,7 @@ def main() -> None:
         report = inventory(args.candidate, args.system, os.environ)
         if args.limits:
             report["observed"] = measure(report)
+            report["runner_storage"] = runner_storage()
             with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
                 print("digest=" + prep.build.fingerprint(report), file=output)
         print(json.dumps(report, sort_keys=True))

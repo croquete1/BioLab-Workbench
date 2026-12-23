@@ -753,7 +753,16 @@ echo probe > /tmp/fixture
 test "$(cat /tmp/fixture)" = probe
 dd if=/dev/zero of=/tmp/load bs=1048576 count=16 status=none
 test "$(stat -c %s /tmp/load)" = 16777216
-echo F01_LIMITS_OK
+read start rest < /proc/uptime
+rounds=0
+while true; do
+    set -- $(sha256sum /tmp/load)
+    test "$1" = 080acf35a507ac9849cfcba47dc2ad83e01b75663a516279c8b9d243b719643e
+    rounds=$((rounds + 1))
+    read now rest < /proc/uptime
+    if test $((${now%.*} - ${start%.*})) -ge 21; then break; fi
+done
+echo "F01_LIMITS_OK $rounds"
 exec sleep 60
 """
 
@@ -1180,12 +1189,19 @@ def _inspect_created_probe(container_id: str, name: str, marker: str) -> dict[st
     return document
 
 
+def _load_rounds(value: str) -> int:
+    if not re.fullmatch("[1-9][0-9]{0,5}", value) or int(value) < 20:
+        raise SandboxError("Insufficient synthetic workload")
+    return int(value)
+
+
 def _cancel_linux_build_probe(container_id: str) -> dict[str, object]:
     _require_success(_run(["docker", "start", container_id]), "docker start")
-    deadline = time.monotonic() + 20
+    deadline = time.monotonic() + 55
     while time.monotonic() < deadline:
         output = _require_success(_run(["docker", "logs", "--tail", "2", container_id], timeout=5), "logs")
-        if output == "F01_LIMITS_OK":
+        if re.fullmatch(r"F01_LIMITS_OK [1-9][0-9]{0,5}", output):
+            rounds = _load_rounds(output.split()[1])
             break
         if output or _docker_json(container_id)["State"]["Running"] is not True:
             raise SandboxError("Build fixture exited before cancellation")
@@ -1199,6 +1215,7 @@ def _cancel_linux_build_probe(container_id: str) -> dict[str, object]:
             or state["OOMKilled"] is not False or state["Pid"] != 0 or state["Error"]):
         raise SandboxError("Unconfirmed cancellation")
     return {"cgroup_verified": True, "tmpfs_bytes": BUILD_SCRATCH, "disk_capacity_verified": False,
+            "load_seconds_min": 20, "passes": rounds,
             "fixture_bytes": 16 * 1024**2, "cancellation_verified": True}
 
 
@@ -2262,7 +2279,7 @@ def _start_windows_probe(
             raise SandboxError("probe sintético não recebe artefactos")
     elif probe_kind == "build-cancel" and candidate_dir is None:
         probe_code = """
-import os, time
+import hashlib, os, time
 from pathlib import Path
 root = Path(os.environ["F01_SANDBOX_DIR"])
 with (root / "load.bin").open("xb") as f:
@@ -2270,6 +2287,14 @@ with (root / "load.bin").open("xb") as f:
         f.write(bytes(1024**2))
     f.flush()
     os.fsync(f.fileno())
+started = time.monotonic()
+rounds = 0
+while time.monotonic() - started < 20:
+    with (root / "load.bin").open("rb") as f:
+        if hashlib.file_digest(f, "sha256").hexdigest() != "080acf35a507ac9849cfcba47dc2ad83e01b75663a516279c8b9d243b719643e":
+            raise ValueError
+    rounds += 1
+(root / "passes").write_text(str(rounds), encoding="ascii")
 (root / "ready").touch(exist_ok=False)
 time.sleep(60)
 """
@@ -2475,8 +2500,8 @@ def _wait_for_empty_windows_job(job: int, kernel: object) -> bool:
     raise SandboxError("processos sintéticos persistiram no Job Object")
 
 
-def _cancel_windows_build_probe(root: Path, job: int, kernel: object, process: int) -> None:
-    deadline = time.monotonic() + 20
+def _cancel_windows_build_probe(root: Path, job: int, kernel: object, process: int) -> int:
+    deadline = time.monotonic() + 55
     while not (root / "ready").exists():
         if time.monotonic() >= deadline or kernel.WaitForSingleObject(process, 100) != 258:
             raise SandboxError("Windows build fixture not ready")
@@ -2484,6 +2509,8 @@ def _cancel_windows_build_probe(root: Path, job: int, kernel: object, process: i
         raise SandboxError("Windows fixture size mismatch")
     if not _wait_for_empty_windows_job(job, kernel) or kernel.WaitForSingleObject(process, 3000) != 0:
         raise SandboxError("Windows build cancellation not confirmed")
+    with (root / "passes").open("rb") as report:
+        return _load_rounds(report.read(7).decode("ascii"))
 
 
 def run_windows(
@@ -2652,13 +2679,14 @@ def run_windows(
             )
             if build_probe:
                 phase = "cancel-build-probe"
-                _cancel_windows_build_probe(root, job, kernel, process)
+                rounds = _cancel_windows_build_probe(root, job, kernel, process)
                 total, free = _windows_volume_space(root)
                 if total != volume_total or not 0 < free < total:
                     raise SandboxError("Invalid build volume")
                 result = {"job_limits_read_back": True, "cpu_rate": cpu_limit_rate,
                           "disk_capacity_verified": False, "volume_bytes": total,
                           "available_bytes": free, "vhdx_max_bytes": volume_limit,
+                          "load_seconds_min": 20, "passes": rounds,
                           "fixture_bytes": 16 * 1024**2, "cancellation_verified": True}
             else:
                 phase = "wait-for-probe"
