@@ -2,9 +2,17 @@
 
 ## F01 — Avisos nativos e atestações por digest
 
-Na base 17e6169, [53 e 45 referências Go](F01-VIEWER-NATIVE.md) nos dois esbuild. Em 2026-12-23, consulta alternativa ao [registo GitHub por organização](https://docs.github.com/en/rest/orgs/attestations) com gh api orgs/ORG/attestations/sha256:DIGEST. HTTP 404 para os quatro SHA-256 finais de ROWS em scripts/f01_rdkit_matrix.py sob conda-forge e para as duas wheels de scripts/f01_batch.py sob rdkit. Não foi recuperado qualquer envelope por esta via. Um 404 não estabelece inexistência global. Exigir o bundle verificável do produtor para os bytes exatos. Sem mudança de elegibilidade ou contagens.
+Na base 17e6169, [53 e 45 referências Go](F01-VIEWER-NATIVE.md) nos dois esbuild. A consulta GitHub documentada e a evidência direta do PyPI constam abaixo. Os resultados não alteram a elegibilidade de nenhum artefacto.
 
-A #537 trata a sonda sintética Linux. Na base indicada, o ensaio RDKit ainda usa o nome para gestão e remoção, sem a mesma confirmação de identidade. Exigir revisão própria antes de ativar. Em Windows, a sonda de 128 MiB não valida o VHDX de 1 GiB do candidato. Ambos os ensaios reais continuam NOT_RUN.
+Correção metodológica: o primeiro pedido usava rota inválida. A segunda consulta usou o POST bulk-list documentado por digest e também devolveu 404. PyPI identifica expressamente as duas wheels cp315 Linux e Windows como sem proveniência. [F01-ALTERNATIVES.md](F01-ALTERNATIVES.md) compara as vias. Assinar localmente ou publicar noutro canal provaria, no máximo, o publicador. Uma compilação própria atestada poderia qualificar artefactos novos após revisão independente e autorização de execução. Nenhuma distribuição aprovada.
+
+A #537 trata a sonda sintética Linux. A #569, HEAD 84f8ba6, usa o ID validado devolvido por docker create, acrescenta limpeza confirmada após falha de inspeção e exige 820 identidades na suite. O CI 51309290735 passou 8/8. As duas PRs têm comentários de revisão técnica por agente. A revisão independente do isolamento continua pendente. Em Windows, a sonda de 128 MiB não valida o VHDX de 1 GiB do candidato. Ambos os ensaios reais continuam NOT_RUN.
+
+A #570 entrou em `103a8986eca38a058c4edf79b4579a2b28ca6dd7`; os CI pré e pós-merge passaram 8/8. A #571 entrou em `e026f98b33e68eac7137fbb10349bee40364a9b0`; CI pré-merge `51325460906` e pós-merge `51327118846` passaram os oito gates requeridos, com upstream-smoke omitido. A [revisão dos avisos Mol*](F01-ALTERNATIVES.md) preserva 26 textos para os 78 pacotes atribuídos e mantém 30 pacotes sem aviso autónomo fora da atribuição. Isto não prova a composição de uma compilação real.
+
+Os textos de origem das dependências nativas observadas nas wheels RDKit cp315 estão fixados em [F01-RDKIT-NOTICES.md](F01-RDKIT-NOTICES.md): Boost, Cairo, FreeType, pixman, Fontconfig e bzip2. A evidência não demonstra inclusão nos binários nem a opção de licença aplicada. Os direitos Microsoft para `msvcp140`, a composição estática e os avisos efetivamente incluídos continuam pendentes. Não há distribuição autorizada.
+
+As #537 e #569 continuam baseadas em `8c6830da22bb68ba43d90d83149b9df9620c0a6e`, anterior à main `e026f98b33e68eac7137fbb10349bee40364a9b0`. Permanecem em rascunho e as snapshots atuais do GitHub indicam `mergeable=false`. Só existe revisão técnica por agente; falta revisão independente de isolamento e os gates têm de ser repetidos numa base/HEAD atualizados. Não fazer merge.
 
 ## F01 — Composição do viewer e isolamento
 

@@ -334,3 +334,41 @@ A [tag Mol*](https://api.github.com/repos/molstar/molstar/git/tags/58043e50b1b8c
 ## OpenMM 8.6.1
 
 O GitHub indica assinatura válida de web-flow no [commit b399af4](https://github.com/openmm/openmm/commit/b399af4725573963b46d6c1083fdcf7a37615857). A tag aponta diretamente ao commit. A [release](https://github.com/openmm/openmm/releases/tag/8.6.1) não lista assets binários anexos. No [workflow conda-forge](https://github.com/conda-forge/openmm-feedstock/blob/1ad7774bf5f7c11690c1d0c242dde07f2d90db9f/.github/workflows/conda-build.yml) não foi identificado um passo explícito de atestação. A consulta GitHub por digest do pacote Linux CUDA 13.4 devolveu 404, resultado inconclusivo. Manter as exclusões dos 97 recursos até demonstrar o âmbito dos direitos ou a sua ausência na variante proposta.
+
+## Alternativas de proveniência para Mol* e RDKit
+
+Revisão técnica por agente — não independente. Base 8c6830d, reserva [#7](https://github.com/croquete1/BioLab-Workbench/issues/7). Consulta em 2026-12-23.
+
+| Via | Evidência encontrada | O que demonstra |
+|---|---|---|
+| PyPI Integrity API | As wheels Linux e Windows rdkit-2026.9.3-cp315 aparecem na [release](https://pypi.org/project/rdkit/2026.9.3/) sem proveniência. As duas páginas de ficheiro assinalam Trusted Publishing como No e identificam Twine 6.2.0 e CPython 3.13.18 como ferramenta de upload. As consultas ao endpoint por ficheiro devolvem 404. | O PyPI não apresenta atestação PEP 740 para estes ficheiros nem ligação Trusted Publishing. A ausência não prova adulteração. |
+| Assinaturas do registo npm | Os dois pacotes molstar@5.14.0 e @rdkit/rdkit@2026.9.3 têm assinaturas npm verificadas na [análise anterior](F01-ALTERNATIVES.md). | Verifica assinatura de distribuição e nome/versão/integridade. Não substitui proveniência SLSA da construção. |
+| API de atestações GitHub por digest | Usei o POST /orgs/{org}/attestations/bulk-list documentado, com os quatro SHA-256 conda-forge e as duas wheels. As consultas às organizações conda-forge e rdkit devolveram 404. | Nenhum bundle foi obtido por esta via. Como a resposta não identifica a causa, manter o resultado inconclusivo. |
+| conda-sigstore | A ferramenta pode verificar um bundle CEP 27 com identidade do publicador e canal. A documentação separa expressamente publicação de SLSA. | Um bundle criado por quem republica o ficheiro só atestaria essa publicação. Não provaria o produtor da compilação original. Não há bundle confirmado para os quatro ficheiros atuais. |
+| Duas compilações próprias por sistema | Construção reproduzível da fonte fixada num workflow de CI que publique SLSA ligada aos bytes e ao plano. GitHub fornece a ação [actions/attest](https://github.com/actions/attest) para atestações assinadas de artefactos do workflow. | Pode autenticar o produtor BioLab para um artefacto novo. Não autentica retroativamente a wheel publicada sem proveniência. Exige revisão independente e autorização específica da execução. |
+
+O fornecedor de wheels [kuelumbus/rdkit-pypi](https://github.com/kuelumbus/rdkit-pypi/tree/376fe05de694b074d96c96fdebc3651e447841ae) conserva workflows de construção, mas a release PyPI não liga as wheels a bundles PEP 740. O log e o pacote de workflow, sem verificação criptográfica de identidade e digest do artefacto, não preenchem o gate.
+
+A evidência de build e os campos de licença também não fecham os direitos transitivos das wheels RDKit. A revisão estática anterior distingue a licença MIT do empacotador da licença BSD-3-Clause do núcleo. A tabela dinâmica identifica Expat e libpng, mas deixa por confirmar a composição estática e o inventário completo de avisos. Manter as wheels excluídas de distribuição até fechar essa atribuição por bytes.
+
+## Inventário documental de avisos do viewer
+
+O índice fixado [f01-viewer-notices.json](f01-viewer-notices.json) cobre os 78 pacotes atribuídos ao perfil JS/CSS e inclui caminho e SHA-256 de pelo menos um aviso por pacote. A classificação é 75 MIT, um ISC (@ungap/structured-clone 1.4.0), um Apache-2.0 (rxjs 7.8.2) e um 0BSD (tslib 2.9.1). As receitas entregam JS, CSS e metafile. Não entregam o executável esbuild nem os binários nativos opcionais.
+
+| Pacote | Licença | Aviso do arquivo indexado |
+|---|---|---|
+| @ungap/structured-clone 1.4.0 | ISC | package/LICENSE, SHA-256 dc6d4961d8b6ee747231582ae9c53ce1d66bf76bc9f5a28f554c0e97210953bf |
+| rxjs 7.8.2 | Apache-2.0 | package/LICENSE.txt, SHA-256 81c407ac717813b0e3795402960e04003c7bba8ba59b621624707028531c9ade |
+| tslib 2.9.1 | 0BSD | package/LICENSE.txt, SHA-256 210b19e543130388c68654b7497e967119ce17145f66ab7d85688fbd70f08751 |
+
+Para a ferramenta esbuild, a revisão da [#567](https://github.com/croquete1/BioLab-Workbench/pull/567) encontrou referências Go em ambos os binários. Os avisos Go e x/sys Linux constam de [F01-VIEWER-NATIVE.md](F01-VIEWER-NATIVE.md). São dependências da ferramenta de construção. Se o produto continuar a distribuir só JS/CSS, estas ferramentas não fazem parte do artefacto final. Se distribuir ferramentas ou caches, deve incluir os avisos aplicáveis. Manter a distribuição BioLab suspensa até fixar composição completa, confirmar os avisos transitivos e obter aprovação documental no SHA desta revisão. Este inventário não é parecer jurídico.
+
+## Textos de aviso do perfil Mol*
+
+Revisão técnica por agente — não independente. Base `103a8986eca38a058c4edf79b4579a2b28ca6dd7`, reserva [#7](https://github.com/croquete1/BioLab-Workbench/issues/7). Consulta documental em 2026-12-23.
+
+Os 78 pacotes atribuídos no índice têm 78 referências a avisos e 26 conteúdos SHA-256 distintos. [F01-VIEWER-NOTICES.md](F01-VIEWER-NOTICES.md) indexa os 26 ficheiros que preservam os bytes completos, agrupa os 78 pacotes por digest e regista os caminhos dos avisos nos tarballs. A regra `.gitattributes` do diretório impede a normalização de linhas e preserva os hashes. Para cada conteúdo, um tarball npm representativo foi conferido pelo tamanho e SRI do índice, identidade e versão em `package.json`, caminho regular e SHA-256 exato dos bytes do aviso. Nenhum pacote foi instalado, importado ou executado.
+
+Os 120 caminhos restantes do lock não estão atribuídos ao perfil. Trinta não têm um ficheiro separado de aviso no inventário: 26 variantes `@esbuild`, duas variantes `sass-embedded` para plataforma desconhecida, `@bufbuild/protobuf` e `varint`. O analisador [f01_viewer.py](../scripts/f01_viewer.py) recusa um metafile que atribua a saída a um pacote sem mapeamento. Isso é um controlo fail-closed sobre o metafile fornecido; não prova a composição de uma compilação que não foi executada. As proveniências e os avisos das ferramentas de build também não demonstram inclusão ou ausência de código gerado.
+
+O lote fecha a recuperação documental dos textos associados aos 78 pacotes atribuídos. Não fecha a revisão da composição efetiva, a cobertura de componentes gerados ou a elegibilidade de distribuição. A futura compilação tem de fornecer metafile e saídas autenticadas para essa decisão. Nenhuma distribuição ou execução foi autorizada.
