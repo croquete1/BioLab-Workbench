@@ -1,5 +1,6 @@
 import hashlib
 import io
+import os
 import tempfile
 import unittest
 from unittest.mock import MagicMock, Mock, patch
@@ -10,6 +11,24 @@ from tests.test_f01_sandbox import _valid_inspect
 
 
 class QualificationTests(unittest.TestCase):
+    def test_exact_stream_header_and_binary_round_trip(self):
+        payload = bytes(range(256))
+
+        def launch(writing, child, exchange):
+            with os.fdopen(os.dup(child.fileno()), "wb" if writing else "rb") as peer:
+                if writing:
+                    peer.write(payload)
+                    peer.close()
+                exchange()
+                if not writing:
+                    self.assertEqual(peer.readline(66), hashlib.sha256(payload).hexdigest().encode() + b"\n")
+                    self.assertEqual(peer.read(), payload)
+
+        with patch.object(q.sandbox, "BUILD_SCRATCH", len(payload)):
+            report = q.sandbox._dedicated_stream(launch)
+        self.assertEqual(report["isolated_stream_bytes"], len(payload))
+        self.assertFalse(report["filesystem_capacity_verified"])
+
     def test_isolated_storage_is_not_full_build_capacity(self):
         for size in (q.sandbox.WINDOWS_RESIDENT, q.sandbox.LINUX_RESIDENT):
             self.assertLess(size, q.sandbox.BUILD_SCRATCH)

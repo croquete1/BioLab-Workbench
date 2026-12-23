@@ -1270,7 +1270,7 @@ def _dedicated_stream(launch: Callable[[bool, BinaryIO, Callable[[], None]], Non
                 digest = _store_stream(source, store, directory)
 
             def deliver(target: BinaryIO) -> None:
-                target.write((digest + "\\n").encode("ascii"))
+                target.write((digest + "\n").encode("ascii"))
                 shutil.copyfileobj(store, target, 4 * 1024**2)
                 target.flush()
 
@@ -2517,6 +2517,7 @@ time.sleep(60)
         try:
             with ExitStack() as io_stack:
                 log = io_stack.enter_context(log_path.open("wb") if channel is None else open(os.devnull, "wb"))
+                diagnostics = log
                 standard_input = io_stack.enter_context(open(os.devnull, "rb"))
                 if channel is not None:
                     if probe_kind == "stream-write":
@@ -2529,8 +2530,13 @@ time.sleep(60)
                 os.set_handle_inheritable(output_handle, True)
                 startup.hStdInput = wintypes.HANDLE(input_handle)
                 startup.hStdOutput = wintypes.HANDLE(output_handle)
-                startup.hStdError = wintypes.HANDLE(output_handle)
-                handle_list = (wintypes.HANDLE * 2)(input_handle, output_handle)
+                error_handle = msvcrt.get_osfhandle(diagnostics.fileno())
+                startup.hStdError = wintypes.HANDLE(error_handle)
+                handles = list(dict.fromkeys((input_handle, output_handle, error_handle)))
+                if error_handle != output_handle:
+                    os.set_handle_inheritable(error_handle, True)
+                    io_stack.callback(os.set_handle_inheritable, error_handle, False)
+                handle_list = (wintypes.HANDLE * len(handles))(*handles)
                 if not kernel.UpdateProcThreadAttribute(
                     attribute_list, 0, PROC_THREAD_ATTRIBUTE_SECURITY_CAPABILITIES,
                     ctypes.byref(capabilities), ctypes.sizeof(capabilities), None, None,
