@@ -1,6 +1,6 @@
 # Mol* 5.14.0 — avisos dos componentes atribuídos ao perfil JS/CSS
 
-Índice de pacotes: [`f01-viewer-notices.json`](f01-viewer-notices.json), SHA-256 `5ca2c0f5fc4a8109ce928ae1de8a4a0ecd9216209e8b509c9a835b287d76e9a2`.
+Índice de pacotes: [`f01-viewer-notices.json`](f01-viewer-notices.json), SHA-256 `326553c729c4ed1b67c7b0e9bd6da1e1320e853d5af55e50ac6f499bfe4958ab` do blob Git com LF.
 Os ficheiros `.txt` reproduzem bytes completos dos avisos do tarball. Para cada um dos 26 conteúdos, confirmou-se o tamanho comprimido e o SRI do tarball npm, a identidade e versão em `package.json`, o caminho regular e o SHA-256 do aviso. Os 78 registos foram agrupados pelo digest fixado. Nenhum pacote foi instalado, importado ou executado.
 Os 78 pacotes atribuídos referem-se ao perfil de fontes conhecido. A composição de uma futura compilação continua sujeita a metafile e artefactos reais atestados.
 Este conjunto documenta avisos; não é parecer jurídico, prova de composição final ou autorização de redistribuição.
