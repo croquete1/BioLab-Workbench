@@ -2749,10 +2749,16 @@ if (!$image.Attached -or $disk.IsBoot -or $disk.IsSystem -or
     $volume.FileSystem -ne 'NTFS' -or !$volume.Path) { throw 'unverified quota volume' }
 $fsutil = Join-Path $env:SYSTEMROOT 'System32\fsutil.exe'
 $user = [System.Security.Principal.WindowsIdentity]::GetCurrent().Name
-& $fsutil quota enforce $volume.Path
-if ($LASTEXITCODE -ne 0) { throw 'quota enforcement failed' }
-& $fsutil quota modify $volume.Path $env:F01_BYTES $env:F01_BYTES $user
-if ($LASTEXITCODE -ne 0) { throw 'quota configuration failed' }
+$target = $env:F01_LETTER + ':'
+foreach ($action in @('enforce','modify')) {
+    if ((Get-Volume -DriveLetter $env:F01_LETTER).Path -ne $volume.Path) { throw 'volume changed' }
+    if ($action -eq 'enforce') {
+        $status = & $fsutil quota enforce $target
+    } else {
+        $status = & $fsutil quota modify $target $env:F01_BYTES $env:F01_BYTES $user
+    }
+    if ($LASTEXITCODE -ne 0) { throw "quota $action failed ($LASTEXITCODE) $status" }
+}
 """
     _powershell(script, environment={"F01_IMAGE": str(image), "F01_LETTER": drive,
                                      "F01_LABEL": label, "F01_BYTES": str(BUILD_SCRATCH)}, timeout=45)

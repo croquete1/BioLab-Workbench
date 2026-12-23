@@ -26,7 +26,8 @@ class QualificationTests(unittest.TestCase):
             self.assertEqual(run.call_args.kwargs["environment"]["F01_BYTES"], "10737418240")
             for check in ("$disk.IsBoot", "$disk.IsSystem", "$partition.DiskNumber", "$volume.FileSystemLabel"):
                 self.assertLess(script.index(check), script.index("quota enforce"))
-            self.assertIn("quota modify $volume.Path", script)
+            self.assertIn("quota modify $target", script)
+            self.assertIn(".Path -ne $volume.Path", script)
 
     def test_exact_stream_header_and_binary_round_trip(self):
         payload = bytes(range(256))
