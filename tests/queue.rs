@@ -666,6 +666,76 @@ fn save_candidate(dir: &Dir, attempt: u32) -> PathBuf {
 }
 
 #[test]
+fn requeue_batch_restores_fifo_after_recovery_and_rejects_stale_results() {
+    let dir = Dir::new();
+    let path = dir.file();
+    fs::write(
+        &path,
+        format!("{HEADER}\n2\ta\tx\trunning\t1\n5\tb\tx\tqueued\t0\n9\tc\tx\trunning\t999\n"),
+    )
+    .unwrap();
+    let mut queue = Queue::open(&path).unwrap();
+    queue.requeue_batch(&[9, 2, 9]).unwrap();
+    let expected =
+        format!("{HEADER}\n2\ta\tx\tqueued\t1\n5\tb\tx\tqueued\t0\n9\tc\tx\tqueued\t999\n");
+    assert_eq!(fs::read(&path).unwrap(), expected.as_bytes());
+    assert_eq!(queue.start_batch(3).unwrap(), [(2, 2), (5, 1), (9, 1000)]);
+    assert!(matches!(
+        queue.record_attempt_outcome(2, 1, AttemptOutcome::Succeeded),
+        Err(QueueError::StaleAttempt { .. })
+    ));
+    drop(queue);
+    let mut reopened = Queue::open(&path).unwrap();
+    assert!(matches!(
+        reopened.requeue_batch(&[2, 9]),
+        Err(QueueError::TooManyAttempts)
+    ));
+    assert_eq!(reopened.start_next().unwrap(), None);
+    reopened.requeue_batch(&[5, 2]).unwrap();
+    drop(reopened);
+    let mut again = Queue::open(&path).unwrap();
+    assert_eq!(again.start_batch(3).unwrap(), [(2, 3), (5, 2)]);
+}
+
+#[test]
+fn requeue_batch_never_commits_a_prefix_on_error() {
+    let dir = Dir::new();
+    let path = dir.file();
+    let before = format!(
+        "{HEADER}\n1\ta\tx\tinterrupted\t1\n2\tb\tx\tinterrupted\t2\n3\tc\tx\tcancelled\t0\n"
+    );
+    fs::write(&path, &before).unwrap();
+    let mut queue = Queue::open(&path).unwrap();
+    let jobs = queue.jobs().to_vec();
+    assert!(matches!(
+        queue.requeue_batch(&[1, 2, 4]),
+        Err(QueueError::UnknownJob)
+    ));
+    assert!(matches!(
+        queue.requeue_batch(&[1, 2, 3]),
+        Err(QueueError::InvalidTransition { .. })
+    ));
+    assert!(matches!(
+        queue.requeue_batch(&vec![1; biolab_core::queue::MAX_JOBS + 1]),
+        Err(QueueError::Full)
+    ));
+    for attempt in 0..128 {
+        fs::write(save_candidate(&dir, attempt), b"occupied").unwrap();
+    }
+    queue.requeue_batch(&[]).unwrap();
+    assert!(matches!(
+        queue.requeue_batch(&[2, 1]),
+        Err(QueueError::Io(_))
+    ));
+    assert_eq!(queue.jobs(), jobs);
+    assert_eq!(queue.start_next().unwrap(), None);
+    assert_eq!(fs::read(&path).unwrap(), before.as_bytes());
+    fs::remove_file(save_candidate(&dir, 127)).unwrap();
+    queue.requeue_batch(&[2]).unwrap();
+    assert_eq!(queue.start_next().unwrap(), Some(2));
+}
+
+#[test]
 fn failed_save_leaves_memory_and_disk_unchanged() {
     let dir = Dir::new();
     let mut queue = Queue::open(&dir.file()).unwrap();
@@ -1026,27 +1096,52 @@ fn forced_owner_death_releases_handle_and_recovers_running_metadata() {
         .current_dir(&dir.0)
         .env("BIOLAB_QUEUE_KILL_TEST_CHILD", "1")
         .args(["--ignored", "--exact", "queue_kill_child"])
-        // O handshake e kill/wait provam o filho; não herdar libtest nem bloquear pipes.
-        .stdout(std::process::Stdio::null())
+        // Só o dono mantém o extremo de escrita do canal de vida.
+        .stdout(std::process::Stdio::piped())
         .stderr(std::process::Stdio::null())
         .spawn()
         .unwrap();
+    // O teste conserva os dois handles para poder recolher ambos mesmo em falha.
+    let mut worker = std::process::Command::new(std::env::current_exe().unwrap())
+        .current_dir(&dir.0)
+        .env("BIOLAB_QUEUE_KILL_TEST_CHILD", "worker")
+        .args(["--ignored", "--exact", "queue_kill_child"])
+        .stdin(child.stdout.take().unwrap())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .spawn()
+        .unwrap_or_else(|error| {
+            let _ = child.kill();
+            let _ = child.wait();
+            panic!("falha ao criar trabalhador de teste: {error}");
+        });
     let deadline = Instant::now() + Duration::from_secs(10);
     let ready = dir.0.join("ready");
-    while !ready.exists() && Instant::now() < deadline {
+    let listening = dir.0.join("listening");
+    while !(ready.exists() && listening.exists()) && Instant::now() < deadline {
         std::thread::sleep(Duration::from_millis(10));
     }
     // Capturar observações antes de terminar o filho; as asserções são feitas
     // depois de kill/wait para não deixar processos de teste vivos em erro.
-    let was_ready = ready.exists();
+    let was_ready = ready.exists() && listening.exists() && matches!(worker.try_wait(), Ok(None));
     let denied = was_ready && matches!(Queue::open(&dir.file()), Err(QueueError::Locked));
     let before = fs::read(dir.file());
     let killed = child.kill();
-    let status = child.wait().unwrap();
+    let status = child.wait();
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while matches!(worker.try_wait(), Ok(None)) && Instant::now() < deadline {
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    if !matches!(worker.try_wait(), Ok(Some(_))) {
+        let _ = worker.kill();
+    }
+    let worker_status = worker.wait().unwrap();
     assert!(was_ready, "processo de teste não inicializou");
     assert!(denied);
     killed.unwrap();
-    assert!(!status.success());
+    assert!(!status.unwrap().success());
+    assert!(worker_status.success());
+    assert_eq!(fs::read(dir.0.join("eof")).unwrap(), b"1");
     let jobs = biolab_core::queue::parse_document(&before.unwrap()).unwrap();
     assert_eq!(jobs[0].state, State::Running);
     let reopened = Queue::open(&dir.file()).unwrap();
@@ -1059,6 +1154,15 @@ fn forced_owner_death_releases_handle_and_recovers_running_metadata() {
 #[test]
 #[ignore = "executado em subprocesso pelo teste de morte forçada"]
 fn queue_kill_child() {
+    if std::env::var("BIOLAB_QUEUE_KILL_TEST_CHILD").as_deref() == Ok("worker") {
+        use std::io::Read;
+        fs::write("listening", b"1").unwrap();
+        let mut bytes = Vec::new();
+        std::io::stdin().take(1025).read_to_end(&mut bytes).unwrap();
+        assert!(bytes.len() <= 1024);
+        fs::write("eof", b"1").unwrap();
+        return;
+    }
     if std::env::var("BIOLAB_QUEUE_KILL_TEST_CHILD").as_deref() != Ok("1") {
         return;
     }
@@ -1539,6 +1643,83 @@ fn batch_outcomes_match_individual_and_reopen() {
     let mut batch = Queue::open(&a.file()).unwrap();
     assert_eq!(batch.jobs(), individual.jobs());
     assert_eq!(batch.start_next().unwrap(), Some(4));
+}
+
+#[test]
+fn process_reports_are_bound_to_running_attempts_and_atomic_on_write_failure() {
+    use biolab_core::queue::{ProcessEnd, ProcessReport, MAX_JOBS};
+    let dir = Dir::new();
+    let path = dir.file();
+    let mut queue = Queue::open(&path).unwrap();
+    queue.submit_batch(&[("a", "x"), ("b", "y")]).unwrap();
+    queue.start_batch(2).unwrap();
+    queue.check_process_cancellation(1, 1, "x").unwrap();
+    queue.interrupt(1).unwrap();
+    assert!(matches!(
+        queue.check_process_cancellation(1, 1, "x"),
+        Err(QueueError::InvalidTransition { .. })
+    ));
+    queue.requeue(1).unwrap();
+    assert_eq!(queue.start_next().unwrap(), Some(1));
+    let before = fs::read(&path).unwrap();
+    let original = queue.jobs().to_vec();
+    let a = ProcessReport {
+        id: 1,
+        attempt: 2,
+        adapter_id: "x",
+        end: ProcessEnd::LaunchFailed,
+    };
+    let b = ProcessReport {
+        id: 2,
+        attempt: 1,
+        adapter_id: "y",
+        ..a
+    };
+    for attempt in [1, 3] {
+        assert!(matches!(
+            queue.check_process_cancellation(1, attempt, "x"),
+            Err(QueueError::StaleAttempt { .. })
+        ));
+        assert!(matches!(
+            queue.record_process_reports(&[b, ProcessReport { attempt, ..a }]),
+            Err(QueueError::StaleAttempt { .. })
+        ));
+    }
+    assert!(matches!(
+        queue.check_process_cancellation(1, 2, "y"),
+        Err(QueueError::InvalidAdapter)
+    ));
+    assert!(matches!(
+        queue.record_process_reports(&[
+            b,
+            ProcessReport {
+                adapter_id: "y",
+                ..a
+            }
+        ]),
+        Err(QueueError::InvalidAdapter)
+    ));
+    assert!(matches!(
+        queue.record_process_reports(&[a, b, a]),
+        Err(QueueError::DuplicateOutcome)
+    ));
+    assert!(matches!(
+        queue.record_process_reports(&vec![a; MAX_JOBS + 1]),
+        Err(QueueError::Full)
+    ));
+    for attempt in 0..128 {
+        fs::write(save_candidate(&dir, attempt), b"occupied").unwrap();
+    }
+    queue.record_process_reports(&[]).unwrap();
+    assert!(matches!(
+        queue.record_process_reports(&[b, a]),
+        Err(QueueError::Io(_))
+    ));
+    assert_eq!(queue.jobs(), original);
+    assert_eq!(fs::read(&path).unwrap(), before);
+    fs::remove_file(save_candidate(&dir, 127)).unwrap();
+    queue.record_process_reports(&[b, a]).unwrap();
+    assert!(queue.jobs().iter().all(|job| job.state == State::Failed));
 }
 
 #[test]

@@ -1,0 +1,106 @@
+{
+  "commit": "b399af4725573963b46d6c1083fdcf7a37615857",
+  "debian": {
+    "https://deb.debian.org/debian/pool/main/libj/libjama/": {
+      "files": {
+        "libjama_1.2.5-2.dsc": {
+          "bytes": 1717,
+          "sha256": "f06f38061efbcc63f723ae5c031288ff7abb24259fdb466669d214e1636abcd9"
+        },
+        "libjama_1.2.5.orig.tar.bz2": {
+          "bytes": 32855,
+          "sha256": "c07cf219d0980bba09a9801adfacd8abcbfffbe3f95604f9c9400796f657ab00"
+        },
+        "libjama_1.2.5-2.debian.tar.xz": {
+          "bytes": 9916,
+          "sha256": "a23b267367e166989652a01978f69f24b6cef8a52e8e72cd1d8a521a5e91ea9d"
+        }
+      },
+      "copyright_sha256": "cc94364bf988c0506094dd9cca4f6eeb5309a9e02b767991edba291d5c82fcc7"
+    },
+    "https://deb.debian.org/debian/pool/main/libt/libtnt/": {
+      "files": {
+        "libtnt_1.2.6-3.dsc": {
+          "bytes": 1927,
+          "sha256": "a38c8c75206a2d3c27a8e75f00a4b1568df7f8c37850013c1758f42b9ee675ef"
+        },
+        "libtnt_1.2.6.orig.tar.gz": {
+          "bytes": 52276,
+          "sha256": "016851ba0e263d160f42e81317ac5c9a1de4b93cc6b952c9c680857e01f4cddb"
+        },
+        "libtnt_1.2.6-3.debian.tar.xz": {
+          "bytes": 9924,
+          "sha256": "ac856f7d2d6c8b4eb422951c22e52ba632ef9816289ac34f3cc5348a48346030"
+        }
+      },
+      "copyright_sha256": "3039ade6c99227b8c4c419cc6672921781e45d39bd0ec1038d11becf16b40564"
+    }
+  },
+  "changes": {
+    "6fd7f3bbd14024553043323c0cce68769597d26a": {
+      "libraries/jama/include/jama_cholesky.h": "371d2f77f32fda43f22304d50658df673a9674cc",
+      "libraries/jama/include/jama_eig.h": "bb3faa85c63849eb79d4eb1d4422dc0087ba03b5",
+      "libraries/jama/include/jama_lu.h": "a4f96b11502584f29c311800bed1d1b120ff5057",
+      "libraries/jama/include/jama_qr.h": "98d37f53da225b7068cffc228ff2a36f3a20669f",
+      "libraries/jama/include/jama_svd.h": "eadab37c4c0bc65b7fd10f5392eac8200790578e",
+      "libraries/jama/include/tnt.h": "92463e08a068200bfdfd604b7cbfc392f9ad90f0",
+      "libraries/jama/include/tnt_array1d.h": "858df579863ad95765b4b15c0c5efee5a0c1c27e",
+      "libraries/jama/include/tnt_array1d_utils.h": "683e0e2d856e362e2ca7adcf496e95d0c6f57a9b",
+      "libraries/jama/include/tnt_array2d.h": "c791575ebfb8632fdcab0b2bbfa8f93deead07ec",
+      "libraries/jama/include/tnt_array2d_utils.h": "7041ed378573409e95cb08e8ba517e25a4006720",
+      "libraries/jama/include/tnt_array3d.h": "c210d2ed598add1658cc849484ee82b78912966c",
+      "libraries/jama/include/tnt_array3d_utils.h": "5acdc1d5dd28b31c782ab84b72810c369d79f6cb",
+      "libraries/jama/include/tnt_cmat.h": "5ff4c4898c3f675025ef5ab02c02b7ebff5d880c",
+      "libraries/jama/include/tnt_fortran_array1d.h": "ad3bba0c0a738e08c2561736f2e268406f2ccdca",
+      "libraries/jama/include/tnt_fortran_array1d_utils.h": "b037b173f77d02fca4abbaf4de538b466601a62d",
+      "libraries/jama/include/tnt_fortran_array2d.h": "f3075366d37eccee0e0994a3f7cabc6fd1b49eda",
+      "libraries/jama/include/tnt_fortran_array2d_utils.h": "bb6867368cfd8a280b2c467945145c005d7e6cd3",
+      "libraries/jama/include/tnt_fortran_array3d.h": "e51affba4ea1720a8625a2e74782a186286527f1",
+      "libraries/jama/include/tnt_fortran_array3d_utils.h": "a13a275dc0d564a5e5b29a9d1dff6cc46e6473b4",
+      "libraries/jama/include/tnt_i_refvec.h": "5a67eb57896a32bc943ee7fb2b3c9dc229457631",
+      "libraries/jama/include/tnt_math_utils.h": "f9c1c91ee98ef4b55fa607dc1dc09fe87bbd6c8c",
+      "libraries/jama/include/tnt_sparse_matrix_csr.h": "0d4fde1c207d4efc161c20865b9b730ff7201df5",
+      "libraries/jama/include/tnt_stopwatch.h": "8dc5d23ac1e9ba3e54bf62f26f6e326abe2bf9bd",
+      "libraries/jama/include/tnt_subscript.h": "d8fe1200eebafadbff6b564a0fae7a643f5b8e2c",
+      "libraries/jama/include/tnt_vec.h": "3455d79ccf86c0c71771e2fda4cfc47bad6c8a14",
+      "libraries/jama/include/tnt_version.h": "047e7d37042783f3282f18698a2eb2793365a979"
+    },
+    "319018edf131cfd56c6bdff124e9bcd52c94272a": {
+      "libraries/jama/include/tnt_sparse_matrix_csr.h": "f209f5f262cf9bdcce6a458d68d89bafb44900e5"
+    },
+    "cdc8d9dc0810d959eef144149939ec7a3618b208": {
+      "libraries/jama/include/jama_cholesky.h": "9538f104628f6a694014e4991cc6c44cff81f9df",
+      "libraries/jama/include/jama_eig.h": "9f5bd10ec39ca504017e6f61a738139e5287e4b7",
+      "libraries/jama/include/jama_svd.h": "6e2cbea1521254a86847550ce444b5067afe0c28"
+    },
+    "f55abcaa5f70fbafe25f290a008c7482e3dfce1a": {
+      "libraries/jama/include/jama_cholesky.h": "ff4cf317cc4ab8cbb20c602fc88d48570174fcda"
+    }
+  },
+  "cmake": {
+    "CMakeLists.txt": {
+      "bytes": 18734,
+      "sha256": "e1dd4a203460fff5c9cf4d9aaca0eb66acf7c59cb0b200cba3582ab14d9dc5c6"
+    },
+    "platforms/cpu/CMakeLists.txt": {
+      "bytes": 4005,
+      "sha256": "23451dce62b6bc44f739afec4da92eb2c9e10fb5480d985a4884ddc3e395bb4f"
+    },
+    "platforms/cpu/sharedTarget/CMakeLists.txt": {
+      "bytes": 2340,
+      "sha256": "42a4506458f6e33e18e54b2f8e80306146557cb7736d434434a755bca3964880"
+    },
+    "platforms/cpu/tests/CMakeLists.txt": {
+      "bytes": 1419,
+      "sha256": "d3bd77fca7528428d50a12b5a26e52ec8a776bf34441b5ad66e6cc16809e40f4"
+    },
+    "plugins/cpupme/CMakeLists.txt": {
+      "bytes": 3420,
+      "sha256": "893b60244b4bfacdbbba57709ba2681e3c48ca0a4166b4f5d915c55c1beded13"
+    },
+    "plugins/cpupme/tests/CMakeLists.txt": {
+      "bytes": 768,
+      "sha256": "f3a10da15a078a29ff6360c609fe49f02b37690ca25736892f8787e76fa745e1"
+    }
+  }
+}
