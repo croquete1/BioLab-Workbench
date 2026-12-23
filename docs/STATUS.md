@@ -1,5 +1,9 @@
 # Estado e continuidade
 
+## F01 — Vizinhos das funções e Node isolado
+
+A [#560](https://github.com/croquete1/BioLab-Workbench/pull/560) entrou em 211074e com [aprovação do proprietário em regime F01 assistido](https://github.com/croquete1/BioLab-Workbench/pull/560#issuecomment-7971074725) e [CI pós-merge](https://github.com/croquete1/BioLab-Workbench/actions/runs/51193004290). A [triagem](F01-ALTERNATIVES.md) separa 18 convergências de vizinhança para comparação. Sonda Node em Docker local e prova sintética Windows no AppContainer. Faltam atribuição integral, identidade do runtime por sistema, revisão e autorização. Candidatos NOT_RUN. F01 aberta, 3/47 e 1/14.
+
 ## F01 — Chamadas e tipos do WebAssembly
 
 A [#559](https://github.com/croquete1/BioLab-Workbench/pull/559) entrou em 9d05a3d com [aprovação do proprietário em regime F01 assistido](https://github.com/croquete1/BioLab-Workbench/pull/559#issuecomment-7970640144) e [CI pós-merge](https://github.com/croquete1/BioLab-Workbench/actions/runs/51190077878). A [análise por função](F01-ALTERNATIVES.md) localiza pistas em 633 corpos e identifica chamadas aos 49 imports. Faltam atribuição integral, qualificação do Node dentro de cada ambiente isolado, revisão e autorização. Ensaios de candidatos NOT_RUN. F01 aberta, 3/47 e 1/14.
