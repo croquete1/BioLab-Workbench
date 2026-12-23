@@ -1,5 +1,119 @@
 # F01.1 — Proveniência, composição e decisão sobre as distribuições prioritárias
 
+## RDKit 2026.09.3 — correspondência na matriz conda-forge
+
+Revisão técnica por agente — não independente. [Reserva](https://github.com/croquete1/BioLab-Workbench/issues/7#issuecomment-7975537020), base 7429d41310f2a4d6813b90138532804aa676ac53. Proposta de aceitar a igualdade de conteúdo declarado nos logs para comparação documental. A conclusão anterior sobre falta de correspondência dos dois núcleos aplicava-se apenas aos jobs cp315. O [feedstock](https://github.com/conda-forge/rdkit-feedstock/tree/0d4f686ae075bc05edf39602b3217340ebaf0a9e) produz o mesmo nome de núcleo em vários jobs. A pesquisa nos cinco jobs Python x64 de cada sistema encontrou o hash do núcleo publicado no job cp313 em ambos. Os bindings continuam cp315.
+
+| Sistema | Núcleo librdkit | Binding rdkit |
+|---|---|---|
+| Linux | [140307052525](https://github.com/conda-forge/rdkit-feedstock/actions/runs/45938475795/job/140307052525), h61648e3_0 | [140307052651](https://github.com/conda-forge/rdkit-feedstock/actions/runs/45938475795/job/140307052651), py315h3591770_0 |
+| Windows | [116](https://dev.azure.com/conda-forge/84710dde-1620-425b-80d0-4cf5baca359d/_apis/build/builds/1636108/logs/116?api-version=7.1), h1f2d52e_0 | [148](https://dev.azure.com/conda-forge/84710dde-1620-425b-80d0-4cf5baca359d/_apis/build/builds/1636108/logs/148?api-version=7.1), py315h5b87cfc_0 |
+
+Executar `python -m scripts.f01_rdkit_matrix pasta` com os logs originais sem conversão de fins de linha (ID da tabela seguido de .log) e os quatro arquivos do [canal](https://conda.anaconda.org/conda-forge/) sob linux-64 e win-64. O [verificador](../scripts/f01_rdkit_matrix.py) fixa os oito hashes e exige que a linha SHA256 pertença à inspeção do nome exato. Em Windows, conferência em memória dos quatro arquivos publicados e logs. Não demonstra qual job fez upload, identidade autenticada do produtor ou compatibilidade de execução. A API GitHub de atestações do feedstock devolveu HTTP 404 para cada digest consultado.
+
+Manter a seleção adiada. A divergência run_exports Linux, fecho transitivo, avisos e direitos continuam pendentes. Não trocar o intérprete, substituir a wheel por conda no executor ou transpor a autorização entre perfis. Nenhuma instalação, importação, execução ou redistribuição.
+
+## Alternativas e tipos de letra incorporados
+
+Revisão técnica por agente — não independente. [Reserva](https://github.com/croquete1/BioLab-Workbench/issues/7#issuecomment-7964032574), base 086c72e100bea0345b9b9409567d9dcb5c8ba57f. Análise estática em Windows, sem instalação, compilação ou importação de candidatos. Sem dados ou pesos adicionais. O [verificador](../scripts/f01_wheel_rights.py) compara as duas alternativas com identidades fixadas e inventaria as fontes da wheel RDKit estável. Não qualifica um produtor.
+
+### Pillow após a correção
+
+O [run oficial 50586443388](https://github.com/python-pillow/Pillow/actions/runs/50586443388) usa a revisão 5c3205589bea62291698c760e7d12bbf12392897, descendente da [correção](https://github.com/python-pillow/Pillow/pull/10641) do [aviso](https://github.com/advisories/GHSA-rr9w-vmjp-9cg9). O blob de src/_imagingmath.c continua e8dcdb80956d75b4ef184edb21389de4a119aa81. O job de publicação no canal de desenvolvimento passou. O de PyPI foi dispensado. O SHA-256 das wheels cp315 13.1.0.dev0 nos dois ZIP originais coincide com os bytes descarregados do [canal scientific-python-nightly-wheels](https://api.anaconda.org/package/scientific-python-nightly-wheels/pillow).
+
+| Sistema | ID do artefacto CI | SHA-256 da wheel |
+|---|---|---|
+| Linux x64 | 17350657099 | 74b1c722694a2893172ad2b13cb9d9d7d376a184d402ceb101d108f2f56e38dd |
+| Windows x64 | 17350269789 | 3f1442863ec96258e882e849ed30d320a616ac924825624beedcc52c825d0240 |
+
+**Aceitar** a correspondência para avaliação documental. Os nomes do canal podem ser reutilizados. Manter a versão de desenvolvimento fora do runner. O GitHub respondeu 404 à consulta de atestações pelos dois digests. A revisão de origem não prova o efeito da correção no binário. A [receita conda-forge](https://github.com/conda-forge/pillow-feedstock/blob/be259d12a064d0804b9a2255514441f712eff572/recipe/recipe.yaml) continua em 13.0.0, revisão 1, sem referência à correção nos quatro patches listados.
+
+### RDKit com ABI estável do CPython
+
+Comparação de duas execuções de abi3_nanobind. O [run 46632384408](https://github.com/kuelumbus/rdkit-pypi/actions/runs/46632384408) em 7df90482ecf88d93da5db170a909476234e365fc produziu as wheels cp312-abi3 de [2026.9.3a1](https://pypi.org/pypi/rdkit/2026.9.3a1/json) correspondentes ao PyPI. O [run 48271609166](https://github.com/kuelumbus/rdkit-pypi/actions/runs/48271609166) em d2388954e2b6032263d4abde5b339a7d68bededf produziu os mesmos nomes com outros bytes. Os commits diferem, pelo que a divergência não demonstra falha de reprodução da mesma revisão.
+
+| Sistema | ID correspondente / posterior | SHA-256 publicado / posterior |
+|---|---|---|
+| Linux x64 | 15485441136 / 16269828365 | aef995a639a82e8844c8cb1392bcc6b41a7e8202b1c5cafec34f2d8d638a7a79 / f15ded874150144f44a15e15d6e5f2ab731fcf7019de4ccc4ee009e5ba9e5d67 |
+| Windows x64 | 15484650406 / 16270755861 | d6c862abdd306dc7d0e4210f4e16c77b28ccf7eab275797f33cf2590aa85d500 / 3ada4816b5a4ebd3623cd07ff5659c088244cfc589848f43296f7269dbfd79e1 |
+
+**Excluir** a variante alfa como substituta do lote cp315. Mantém Requires-Dist para Pillow e NumPy. As consultas de proveniência PyPI por nome e GitHub por SHA-256 publicado no repositório do empacotador devolveram 404. Nenhuma prova autenticada recuperada. A [alternativa WebAssembly](F01-ALTERNATIVES.md) tem identidade de publicação verificada, mas não cobre o contrato Python.
+
+### Evidência de incorporação em RDKit 2026.9.3 cp315
+
+Em ambas as wheels estáveis, a pesquisa dos bytes completos dos cinco tipos de letra em todas as imagens PE e ELF encontrou apenas duas correspondências por sistema, ambas em MolDraw2D. Posições em bytes desde zero.
+
+| Biblioteca | Roboto 2.137, 168 260 bytes | Telex 1.100, 38 940 bytes |
+|---|---:|---:|
+| libRDKitMolDraw2D-53296aac.so.1 | 3 828 960 | 3 997 248 |
+| RDKitMolDraw2D-b5f4a7e34d2ff5178488b38e06e50449.dll | 668 016 | 629 072 |
+
+Roboto foi reconstruído dos literais hexadecimais do [cabeçalho](https://github.com/rdkit/rdkit/blob/2b54009e0b381fa12447402412dd0701d16f8138/Code/GraphMol/MolDraw2D/Fonts/roboto_regular.h). O campo 13 da tabela name indica Apache-2.0. O TTF de Telex coincide com o [segundo cabeçalho](https://github.com/rdkit/rdkit/blob/2b54009e0b381fa12447402412dd0701d16f8138/Code/GraphMol/MolDraw2D/Fonts/telex_regular.h) e indica OFL 1.1. Preservar os textos e créditos também ao avaliar uma biblioteca avulsa. Retirar os TTF externos não remove as cópias incorporadas.
+
+As quatro fontes avulsas coincidem nos dois sistemas. Comic Neue 2.003 e OFL.txt coincidem com os [originais fixados](https://github.com/google/fonts/tree/6b14a9ece26ffab0a37c9a697faf75b36f31f883/ofl/comicneue). A [receita](https://github.com/rdkit/rdkit/blob/2b54009e0b381fa12447402412dd0701d16f8138/Code/GraphMol/MolDraw2D/CMakeLists.txt) refere main. Telex e Amadeus coincidem com [Data/Fonts](https://github.com/rdkit/rdkit/tree/2b54009e0b381fa12447402412dd0701d16f8138/Data/Fonts). O [aviso Amadeus](https://github.com/rdkit/rdkit/blob/2b54009e0b381fa12447402412dd0701d16f8138/Data/Fonts/amadeus_font_license.txt) declara que a fonte chegou sem licença. [FreeSans](https://github.com/rdkit/rdkit/blob/2b54009e0b381fa12447402412dd0701d16f8138/rdkit/Chem/Draw/FreeSans.ttf), revisão 1.79, indica GPL sem versão no campo 13 em inglês. Não presumir exceção.
+
+**Excluir** Amadeus e a redistribuição das wheels intactas que o incluem. Adiar FreeSans até confirmar termos e fonte correspondente. Alterar a wheel invalidaria a identidade conferida. A pesquisa literal não exclui versões transformadas. A composição restante das bibliotecas nativas e os direitos do runtime continuam pendentes.
+
+Repetir com `python -m scripts.f01_wheel_rights linux RDKit.whl roboto_regular.h Pillow-dev.whl RDKit-abi3.whl` e substituir linux por windows no outro lote, passando os caminhos reais. A ferramenta confere os três RECORD por sistema e indica hashes dos avisos e posições das cópias. A comparação de runs, as consultas externas e a leitura das tabelas name são verificações separadas.
+
+## F01.1 — Dependências dos dois perfis x64
+
+Revisão técnica por agente — não independente. [Reserva](https://github.com/croquete1/BioLab-Workbench/issues/7#issuecomment-7963342407), base c929f2de3b16a500f74046d373ba6dcefd27236d. Em Windows, sem instalação, importação ou execução de terceiros. O objetivo é identificar a composição declarada e os obstáculos ao ensaio.
+
+### RDKit e dependências Python
+
+As wheels cp315 de [RDKit 2026.9.3](https://pypi.org/pypi/rdkit/2026.9.3/json) declaram NumPy e Pillow sem limites. A projeção com [NumPy 2.5.5](https://pypi.org/pypi/numpy/2.5.5/json) e [Pillow 13.0.0](https://pypi.org/pypi/pillow/13.0.0/json) não acrescenta outras dependências Python obrigatórias sem extras. São seis arquivos, com os SHA-256 fixados no [inventário](../scripts/f01_wheel_closure.py) e no [runner](../scripts/f01_artifact_smoke.py). O runner fixa só RDKit. Não pressupor que os outros pacotes existem no ambiente isolado.
+
+| Sistema | Objetos RDKit / NumPy / Pillow | Imports diretos | Nomes externos | SHA-256 do relatório JSON com LF |
+|---|---|---:|---:|---|
+| Linux | 149 / 20 / 26 | 4 095 | 10 | 0684c9a4ced5562173459cfbcba55128b991635a7723875162b0552c4d8e886f |
+| Windows | 156 / 21 / 8 | 2 231 | 23 | c88f33070546b380fddc171733c0cd06e770a075f4452f7b9f38fa2f9110cf7f |
+
+Reproduzir com `python -m scripts.f01_wheel_closure linux RDKit.whl NumPy.whl Pillow.whl`, passando os caminhos reais pela ordem indicada. Substituir linux por windows para o segundo lote. A comparação valida RECORD e inventaria, por sistema, 19 ficheiros de licença em dist-info (1, 17 e 1), com caminho e SHA-256. Os dois manifestos CycloneDX de Pillow no Linux declaram 2 e 24 componentes, o de Windows declara 24. Não somar listas como componentes distintos. Os nomes externos resultam da diferença entre imports e nomes de ficheiro. Não demonstram resolução pelo loader, imports diferidos, código estático, compatibilidade ou direitos. A lista de licenças não cobre avisos fora de dist-info.
+
+Nos quatro documentos de publicação PyPI de NumPy e Pillow, nome e SHA-256 dos sujeitos coincidem. Os publicadores declarados são numpy/numpy-release e python-pillow/Pillow, ambos em wheels.yml. Assinaturas não verificadas. No [índice RDKit](https://pypi.org/simple/rdkit/) nenhum dos 1 105 ficheiros consultados indicava provenance. O [aviso GHSA-rr9w-vmjp-9cg9](https://github.com/advisories/GHSA-rr9w-vmjp-9cg9) inclui Pillow 13.0.0 e não indicava versão corrigida à data da consulta. A presença de ImageMath não demonstra alcance pelo ensaio. A versão 12.3.0 também consta do intervalo afetado.
+
+**Aceitar** a fotografia documental e **adiar** a seleção para execução. Reavaliar Pillow quando existir versão corrigida, exigir proveniência de RDKit e rever ABI, licenças e avisos nativos. Qualquer alteração do âmbito do runner requer nova revisão e autorização por sistema. Nenhuma instalação implícita.
+
+### Mol* e avisos da ferramenta de construção
+
+Na [projeção Sass direto](F01-VIEWER-NATIVE.md), as listas de 121 caminhos por sistema partilham 120 caminhos. A partir da [lock fixada](https://github.com/molstar/molstar/blob/1c8f9006168ce7a4d0e4fa590a4d413ec13eead7/package-lock.json), foram confrontados tamanho e SRI dos 122 arquivos npm distintos e os hashes dos 120 avisos indexados (40 conteúdos distintos). Para repetir, obter a união dos caminhos de `scripts.f01_native.inventory` para os dois perfis e verificar cada membro indicado pelo [índice](f01-viewer-notices.json) após validar o arquivo. Os dois caminhos sem aviso separado são os binários esbuild específicos de cada plataforma. Conservar os avisos de origem de esbuild, Go e x/sys abaixo. **Aceitar** a correspondência dos avisos indexados e manter adiada a promoção do viewer até validar os componentes efetivos e o build. A projeção não substitui os planos ativos.
+
+## RDKit e Mol* — correspondência dos arquivos publicados
+
+Revisão técnica por agente — não independente. [Reserva F01.1](https://github.com/croquete1/BioLab-Workbench/issues/7#issuecomment-7962198866). Análise em memória sem instalação nem extração para disco. O [verificador local](../scripts/f01_package_evidence.py) recusa arquivos com SHA-256 diferente antes de os interpretar.
+
+### RDKit 2026.9.3 cp315 x64
+
+No [run 45970542734](https://github.com/kuelumbus/rdkit-pypi/actions/runs/45970542734), tentativa 1, os dois logs registam a mudança para o [commit RDKit](https://github.com/rdkit/rdkit/commit/2b54009e0b381fa12447402412dd0701d16f8138) da tag Release_2026_09_3 e o ID do artefacto correspondente. O commit do empacotador e o merge de teste estão discriminados abaixo. Cada ZIP original contém uma única wheel. Comparação direta com os bytes do [PyPI](https://pypi.org/pypi/rdkit/2026.9.3/json) após verificar os SHA-256 internos da tabela cp315 e externos da API GitHub.
+
+| Sistema e job | ID e SHA-256 do ZIP | Bytes idênticos da wheel |
+|---|---|---:|
+| [Windows](https://github.com/kuelumbus/rdkit-pypi/actions/runs/45970542734/job/140409611473) | 15187735848 `43234286290b681449e075b068c6452afdf17913f4cceaa47e44aad6552f5c89` | 26 037 419 |
+| [Linux](https://github.com/kuelumbus/rdkit-pypi/actions/runs/45970542734/job/140409611486) | 15187410091 `095b9ef1b4d8ed3d1adbc21eab8022023a757bd55c1e10bcda278a77cdef87e6` | 29 677 225 |
+
+Enquanto disponíveis, obter os ZIP pela API de artefactos de kuelumbus/rdkit-pypi e passar os bytes a `verify_rdkit(zip_ci, wheel_pypi, windows=True)` ou `windows=False` para Linux. Um ZIP refeito perde a identidade original. **Aceitar** a correspondência CI–PyPI destas duas wheels. Manter as reservas de [composição nativa](F01-NATIVE.md), avisos BSD e de terceiros, dependências e ausência de atestação assinada. Não extrapolar para conda-forge.
+
+### Efeito da receita de RDKit
+
+Correção do inventário anterior. As duas substituições literais comuns a Windows e Linux em [setup.py](https://github.com/kuelumbus/rdkit-pypi/blob/245e983778c3b9d8c0f647be1abaaade23b4acab/setup.py#L132-L154) têm zero correspondências. O [CMake original](https://github.com/rdkit/rdkit/blob/2b54009e0b381fa12447402412dd0701d16f8138/CMakeLists.txt#L447) já pede Development.Module e NumPy sem Development.Embed nessa linha. [SubstructDetails.h](https://github.com/rdkit/rdkit/blob/2b54009e0b381fa12447402412dd0701d16f8138/Code/GraphMol/Substruct/SubstructDetails.h#L26) já exporta RecursiveLocker. A função `verify_rdkit_recipe(setup, cmake, header)` confere os três ficheiros nessa ordem, normalizando CRLF nos dois últimos. O resultado refere-se ao texto destas duas substituições. Não cobre opções de compilação, dependências ou o ramo macOS.
+
+### Mol* 5.14.0
+
+**Aceitar** a correspondência das fontes próprias dos mapas principais do viewer com a [árvore Git](https://github.com/molstar/molstar/tree/1c8f9006168ce7a4d0e4fa590a4d413ec13eead7). A árvore recursiva consultada estava completa. Das 1 552 entradas JS, 1 237 correspondem a texto UTF-8 em src e sete referem imagens JPEG verificadas pelos bytes em build/viewer/images. As outras 308 são as [302 entradas de terceiros](F01-MOLSTAR.md) e as [seis do codificador](F01-VIEWER.md). As 25 fontes SCSS do mapa CSS coincidem também.
+
+Para reproduzir, passar os bytes do [tarball](https://registry.npmjs.org/molstar/-/molstar-5.14.0.tgz) a `verify_molstar(archive)`. Para reconstruir cada índice de referência, selecionar os caminhos ../../src/ do mapa, retirar ../../ e procurar cada caminho na árvore do gitHead. Ordenar por caminho e concatenar em UTF-8 o identificador do blob, dois espaços, caminho e LF. Os dois SHA-256 em INDEXES foram conferidos contra a árvore. O verificador recalcula os identificadores a partir dos conteúdos publicados.
+
+Os mapas podem ser produzidos separadamente do código executável. Fica **adiada** a aceitação do build pré-compilado até prova do produtor e dos inputs, resolução dos avisos de terceiros e avaliação dos findings da cadeia de build. A licença MIT de raiz não resolve a situação de todos os recursos. Nenhuma seleção de dados, pesos, instalação, execução ou redistribuição decorre destas comparações.
+
+### Duas origens de x/sys na cadeia proposta de Mol*
+
+Após verificação SRI pelo [índice](f01-viewer-notices.json), a leitura estática dos binários [esbuild 0.28.2](F01-VIEWER-NATIVE.md) encontrou 15 ocorrências de vendor/golang.org/x/sys/cpu em cada um. O [manifesto de Go 1.26.5](https://github.com/golang/go/blob/c19862e5f8415b4f24b189d065ed739517c548ba/src/vendor/modules.txt) associa esse caminho a v0.39.0. Os SHA-256 de [LICENSE](https://github.com/golang/go/blob/c19862e5f8415b4f24b189d065ed739517c548ba/src/vendor/golang.org/x/sys/LICENSE) e [PATENTS](https://github.com/golang/go/blob/c19862e5f8415b4f24b189d065ed739517c548ba/src/vendor/golang.org/x/sys/PATENTS) coincidem com os de Go no inventário nativo.
+
+Só o binário Linux apresenta também 14 ocorrências de golang.org/x/sys/unix e uma linha de dependência Go com v0.0.0-20220715151400-c0bba94af5f8. Preservar separadamente o aviso dessa revisão indicado no inventário. A ausência da linha no Windows não prova exclusão. Estas observações dizem respeito à ferramenta de construção proposta, sem inferir inclusão no viewer ou composição integral.
+
+## Histórico da revisão
+
 **Revisão técnica por agente — não independente.** Atualização documental RDKit, Mol* e OpenMM em 2026-12-19; base BioLab `d55a5177e1dc614535e9bce6ff1efd18cfbe661f`, sobre a base de integração `cc6abc0e11f8d80cd6ec78fe359d5b10a47b3ff0`. Dossier central [#7](https://github.com/croquete1/BioLab-Workbench/issues/7), decisão documental anterior [#111](https://github.com/croquete1/BioLab-Workbench/pull/111). Esta análise complementa [UPSTREAMS.md](UPSTREAMS.md) sem substituir [F01-REVIEW.md](F01-REVIEW.md). As wheels PyPI cp314 e os ficheiros-fonte `openmm/app/data/` da auditoria anterior foram mantidos apenas em memória. Nesta atualização, quatro arquivos `.conda` RDKit cp315, quatro OpenMM cp315 e o tarball oficial Mol* 5.14.0 foram obtidos e analisados exclusivamente em memória; não foram gravados em ficheiro, extraídos para disco, instalados, importados ou executados. Foram consultados os logs públicos dos builds conda-forge, metadados NPM/Anaconda, os locks Mol* fixados e a API OSV; não foi executado solver, build ou código de upstream. As constatações distinguem declarações, hashes recalculados, inspeção estática e logs upstream. Esta recolha documental não autoriza instalações, importações ou execuções futuras.
 
 ## Resultado de engenharia
@@ -20,7 +134,7 @@ A pesquisa de commits do empacotador `kuelumbus/rdkit-pypi` encontrou [555c515cc
 
 | Documento no commit do empacotador | Blob Git | Evidência nova |
 |---|---|---|
-| [setup.py](https://github.com/kuelumbus/rdkit-pypi/blob/555c515cc082c6e48460b0215047f990d90ab449/setup.py) | aeaeeb15cd6e7aa8d4108be51a30bdb402d9e5e4 | Clona a tag RDKit, aplica alterações ao código, incluindo exportação de RecursiveLocker; configura visibilidade de símbolos, usa Boost 1.85.0 e recolhe bibliotecas nativas. A tag oficial isolada não representa toda a fonte compilada. |
+| [setup.py](https://github.com/kuelumbus/rdkit-pypi/blob/555c515cc082c6e48460b0215047f990d90ab449/setup.py) | aeaeeb15cd6e7aa8d4108be51a30bdb402d9e5e4 | Clona a tag RDKit e tenta duas substituições sem efeito textual nesta versão. Configura visibilidade de símbolos, usa Boost 1.85.0 e recolhe bibliotecas nativas. A tag oficial isolada não representa toda a fonte compilada. |
 | [conanfile.py](https://github.com/kuelumbus/rdkit-pypi/blob/555c515cc082c6e48460b0215047f990d90ab449/conanfile.py) | 8db51cecf26f6ae1bee418a22ccd21c64540121e | Boost 1.85.0 em receita modificada chris/mod_boost; expat 2.7.5 declarado. Para Linux/macOS nas condições do manifesto, pixman 0.43.4, Cairo 1.18.0, libpng 1.6.43, Fontconfig 2.15.0 e FreeType 2.13.2. Não é a resolução transitiva nem prova das versões ligadas. |
 | [vcpkg.json](https://github.com/kuelumbus/rdkit-pypi/blob/555c515cc082c6e48460b0215047f990d90ab449/vcpkg.json) | 2f5f9dda649b716655f036bbfede680782780cf2 | Cairo e FreeType para Windows, sem versão/baseline neste manifesto. Não permite atribuir as versões das DLLs apenas a este ficheiro. |
 | [pyproject.toml](https://github.com/kuelumbus/rdkit-pypi/blob/555c515cc082c6e48460b0215047f990d90ab449/pyproject.toml) | 0da8d792ba272b222070f1503d120bafa0cdc85d | Imagem manylinux com tag latest, atualização de pacotes do SO, várias dependências de build sem versão fixa; repair Linux auditwheel e Windows delvewheel com diretórios adicionais de bibliotecas. Os dois binários têm cadeias distintas. |

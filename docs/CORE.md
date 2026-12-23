@@ -376,6 +376,8 @@ O proprietário aprovou a opção B e rejeitou o fork integral A no regime F01 a
 
 ### Condições de decisão final
 
+Usar o [lote consolidado](F01-REVIEW.md) para reconciliar receitas e âmbitos com os resultados por sistema. A escolha B permanece aprovada. A aceitação final da F01.3 continua pendente enquanto não existirem resultados reais elegíveis para comparar com o contrato. Uma decisão de adiar todas as distribuições não satisfaz esta condição.
+
 | Prova residual | Estado | Aceitação exigida |
 |---|---|---|
 | F00 | Evidência na main | Fundação integrada em `8d80928`, CI pós-merge 2/2 PASS; reconciliação no roadmap desta árvore. Não autoriza execução científica |
@@ -384,6 +386,8 @@ O proprietário aprovou a opção B e rejeitou o fork integral A no regime F01 a
 | Equivalência do contrato de integração | Seis testes de processo passaram em Windows/Linux nas três toolchains Rust no HEAD `403489e1b1a30e5b8d843611eb732eb3fc2786c9`; CI pré-merge [50633736610](https://github.com/croquete1/BioLab-Workbench/actions/runs/50633736610) e pós-merge [50634379279](https://github.com/croquete1/BioLab-Workbench/actions/runs/50634379279) passaram 8/8; integrado por squash em `d65568204a43de741487b680cc7396376f1d4c4a` | A prova cobre o descritor v1 e ida e volta do protocolo por stdin/stdout, rejeições antes de I/O, respostas truncadas/versão incorreta, saída não zero e stdout excedente com término do fixture. É sintética; não prova isolamento F02.3, autorização, compatibilidade científica ou funcionamento de upstream |
 | Revisão do ADR | Aprovação explícita do proprietário em regime F01 assistido (#111) | A escolha arquitetural está registada com justificação, riscos e condições de reabertura; não é revisão independente nem aprovação de execução |
 | Fecho do critério/publicação | Pendente | A matriz de aceitação F01 mantém F01.1 e F01.2 abertas; satisfazer os seus gates antes de declarar a fase concluída e atualizar o ROADMAP.md na main |
+
+O [inventário dos perfis x64](F01-DISTRIBUTIONS.md) confirma que o âmbito do ensaio RDKit não fixa NumPy e Pillow. Manter a opção B da #111. As dependências específicas do adaptador ficam fora do núcleo Rust. O contrato sintético não resolve dependências nem concede autorização. Para aceitar a integração, associar a cada sistema o âmbito revisto, o resultado real do ensaio e as medições exigidas na F01.2.
 
 Enquanto F01.1/F01.2 ou os gates de integração aplicáveis estiverem abertos, manter o núcleo no âmbito de metadados e não integrar adaptadores científicos. O replaneamento (#40, ROADMAP.md) permite preparar software próprio autónomo e testes sintéticos sem função de execução. A decisão B é final para a arquitetura-base, mas não representa integração, autorização de adaptadores, equivalência funcional ou fecho da F01.3/F02.1.
 

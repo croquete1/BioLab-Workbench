@@ -208,6 +208,12 @@ Ler [CONTRIBUTING.md](CONTRIBUTING.md) e [AGENTS.md](AGENTS.md) antes de propor 
 
 Para reporte responsável de vulnerabilidades, consultar [SECURITY.md](SECURITY.md); o documento não comprova a existência de um canal privado configurado.
 
+## Créditos de projetos avaliados
+
+Agradecemos à equipa e aos contribuidores do [OpenMM](https://github.com/openmm/openmm) pelo motor de simulação e pelas adaptações C++ de Cholesky e Eigenvalue avaliadas no BioLab. A implementação original do [JAMA](https://math.nist.gov/javanumerics/jama/) é um trabalho conjunto da The MathWorks e do National Institute of Standards and Technology (NIST).
+
+OpenMM e JAMA estão [excluídos da distribuição BioLab](docs/F01-REVIEW.md#separar-a-distribuição-biolab-da-avaliação-privada-de-openmm).
+
 ## Licença
 
 Código original sob [Apache-2.0](LICENSE). Os direitos de utilização e redistribuição de componentes externos não decorrem da licença deste repositório.

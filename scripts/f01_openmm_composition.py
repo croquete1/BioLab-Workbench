@@ -13,6 +13,7 @@ from scripts.f01_openmm_inputs import checked
 
 CONTRIBUTIONS = "bbfa5de35a5b7f15cbae75d70372daeaa3149e237698d72c3b4d9f1509614b81"
 INCLUDE = re.compile(rb'^[ \t]*#[ \t]*include[ \t]*[<"]([^">\r\n]+)[">]', re.M)
+TARGETS = {"core": "OpenMM", "cpu": "OpenMMCPU", "pme": "OpenMMPME"}
 MAX_IMAGE = 128 * 1024 * 1024
 
 
@@ -90,7 +91,7 @@ def name_at(data: bytes, pos: int, limit: int) -> str:
     return name
 
 
-def pe_imports(data: bytes) -> list[str]:
+def pe_layout(data: bytes) -> tuple[int, list[tuple[int, int, int]]]:
     pe, = struct.unpack_from("<I", data, 60)
     magic, machine, count, _, _, _, size, flags = struct.unpack_from("<4sHHIIIHH", data, pe)
     opt = pe + 24
@@ -106,6 +107,21 @@ def pe_imports(data: bytes) -> list[str]:
         if start + length > len(data):
             raise ValueError
         sections.append((base, start, length))
+    return opt, sections
+
+
+def pe_metadata(data: bytes) -> tuple[list[str], str | None]:
+    opt, sections = pe_layout(data)
+    exports, size = struct.unpack_from("<II", data, opt + 112)
+    library = None
+    if exports or size:
+        if not exports or size < 40:
+            raise ValueError
+        directory = offset(sections, exports, size)
+        rva, = struct.unpack_from("<I", data, directory + 12)
+        if not exports + 40 <= rva < exports + size:
+            raise ValueError
+        library = name_at(data, directory + rva - exports, directory + size)
     addr, length = struct.unpack_from("<II", data, opt + 120)
     if not 20 <= length <= 1048576:
         raise ValueError
@@ -113,7 +129,7 @@ def pe_imports(data: bytes) -> list[str]:
     result = []
     for pos in range(start, start + length - 19, 20):
         if not any(data[pos:pos+20]):
-            return result
+            return result, library
         rva, = struct.unpack_from("<I", data, pos + 12)
         index = offset(sections, rva, 1)
         name = name_at(data, index, len(data))
@@ -124,7 +140,8 @@ def pe_imports(data: bytes) -> list[str]:
     raise ValueError
 
 
-def elf_imports(data: bytes) -> list[str]:
+def elf_layout(data: bytes, *, check_memory: bool = False
+               ) -> tuple[list[tuple[int, int, int]], tuple[int, int]]:
     if data[:7] != b"\x7fELF\x02\x01\x01" or struct.unpack_from("<HH", data, 16) != (3, 62):
         raise ValueError
     table, = struct.unpack_from("<Q", data, 32)
@@ -138,10 +155,19 @@ def elf_imports(data: bytes) -> list[str]:
         if start + length > len(data) or kind == 3:  # PT_INTERP
             raise ValueError
         if kind == 1:
+            if check_memory:
+                memory, = struct.unpack_from("<Q", data, table + i*width + 40)
+                if memory < length or base + memory > 1 << 64:
+                    raise ValueError
             segments.append((base, start, length))
         if kind == 2:
             dynamic.append((start, length))
     (start, length), = dynamic
+    return segments, (start, length)
+
+
+def elf_metadata(data: bytes) -> tuple[list[str], str | None]:
+    segments, (start, length) = elf_layout(data)
     if not 16 <= length <= 65536 or length % 16:
         raise ValueError
     needed = []
@@ -152,29 +178,46 @@ def elf_imports(data: bytes) -> list[str]:
             break
         if tag == 1:
             needed.append(value)
-        if tag in (5, 10):
+        if tag in (5, 10, 14):
             if tag in strings:
                 raise ValueError
             strings[tag] = value
     else:
         raise ValueError
-    if strings.keys() != {5, 10} or len(needed) > 1024:
+    if not {5, 10} <= strings.keys() or len(needed) > 1024:
         raise ValueError
     base = offset(segments, strings[5], strings[10])
-    return [name_at(data, base + index, base + strings[10]) for index in needed]
+    def read_string(index: int) -> str:
+        if index >= strings[10]:
+            raise ValueError
+        return name_at(data, base + index, base + strings[10])
+
+    return [read_string(index) for index in needed], read_string(strings[14]) if 14 in strings else None
+
+
+def pe_imports(data: bytes) -> list[str]:
+    return pe_metadata(data)[0]
+
+
+def elf_imports(data: bytes) -> list[str]:
+    return elf_metadata(data)[0]
 
 
 def image(data: bytes, system: str, role: str) -> dict:
-    if system not in ("windows-x64", "linux-x64") or role not in ("core", "cpu", "pme"):
+    if system not in ("windows-x64", "linux-x64") or role not in TARGETS:
         raise ValueError
     windows = system == "windows-x64"
-    imports = pe_imports(data) if windows else elf_imports(data)
+    imports, library = pe_metadata(data) if windows else elf_metadata(data)
+    expected = TARGETS[role] + ".dll" if windows else "lib" + TARGETS[role] + ".so"
+    if not library or (library.lower() != expected.lower() if windows else library != expected):
+        raise ValueError
     local = {name.lower() if windows else name for name in imports if "openmm" in name.lower()}
     core = "openmm.dll" if windows else "libOpenMM.so"
     if not imports or local != (set() if role == "core" else {core}):
         raise ValueError
     return {"identity_verified": False, "sha256": hashlib.sha256(data).hexdigest(), "bytes": len(data),
-            "system": system, "declared_role": role, "direct_dependencies": sorted(imports)}
+            "system": system, "declared_role": role, "internal_name": library,
+            "direct_dependencies": sorted(imports)}
 
 
 def main() -> int:

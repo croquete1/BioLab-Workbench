@@ -1,9 +1,11 @@
 """Synthetic exports exercise consistency only. No signatures are generated."""
 
 import base64
+import hashlib
 import io
 import json
 import unittest
+from unittest.mock import patch
 
 from scripts import f01_producer as producer
 from tests.test_f01_openmm_delivery import frame, sample, statements_for
@@ -45,6 +47,21 @@ def attempt(number, system):
     return run, {"total_count": 2, "jobs": jobs}
 
 
+def artifact_record(n, artifact):
+    return {
+        "id": n, "name": "artifact", "size_in_bytes": len(artifact),
+        "digest": "sha256:" + hashlib.sha256(artifact).hexdigest(),
+        "url": f"https://api.github.com/repos/{REF.repository}/actions/artifacts/{n}",
+        "expired": False, "created_at": "2026-01-01T10:01:00Z",
+        "expires_at": "2026-01-02T10:01:00Z",
+        "workflow_run": {
+            "id": n, "head_sha": REF.revision, "head_branch": "main",
+            "repository_id": int(REF.repository_id),
+            "head_repository_id": int(REF.repository_id),
+        },
+    }
+
+
 class ProducerTests(unittest.TestCase):
     def test_synthetic_exports_cannot_qualify(self):
         for system in producer.build.SYSTEMS:
@@ -62,7 +79,7 @@ class ProducerTests(unittest.TestCase):
                           "final_linkage_verified", "redistribution_authorized"):
                 self.assertIs(result[field], False)
             for wrong in (a + a + pair, data[:-1], data + b"x", data[:-1] + b"!",
-                          a + b + frame(artifact.replace(b"out/", b"alt/")) * 2):
+                          a + b + frame(artifact.replace(b"out", b"alt")) * 2):
                 with self.assertRaises(ValueError):
                     check(wrong)
 
@@ -89,6 +106,281 @@ class ProducerTests(unittest.TestCase):
                 [*rows, *rows[1]["jobs"]][index][key] = value
                 with self.subTest(key=key, value=value), self.assertRaises(ValueError):
                     check(rows)
+
+    def test_raw_artifacts_must_match_each_attempt_and_signed_bytes(self):
+        for system in producer.build.SYSTEMS:
+            artifact = b"".join(map(frame, sample(system)))
+            prefix = b"".join(frame(encoded(export(s))) for s in statements_for(system, artifact))
+
+            def upload(n):
+                run, jobs = attempt(n, system)
+                record = artifact_record(n, artifact)
+                return run, jobs, record
+
+            def check(second):
+                rows = [*upload(1), *second]
+                metadata = b"".join(frame(json.dumps(row).encode()) for row in rows)
+                stream = io.BytesIO(prefix + metadata + frame(artifact) * 2)
+                return producer.compare(stream, system, REF.workflow, REF.revision,
+                                        ("build", "sign"), transfers=True)
+
+            result = check(upload(2))
+            self.assertEqual(result["artifact_ids"], [1, 2])
+            self.assertTrue(result["transfer_records_match"])
+            for field in ("immutable_transfer_verified", "attestation_verified",
+                          "execution_authorized", "producer_qualified"):
+                self.assertIs(result[field], False)
+            for field, value in (("name", "artifact.zip"), ("expired", True), ("expired", 0),
+                                 ("digest", "sha256:" + "0" * 64), ("size_in_bytes", True),
+                                 ("created_at", "2026-01-01T10:02:01Z"),
+                                 ("expires_at", "2026-01-01T10:04:59Z"), ("url", "other"),
+                                 ("workflow_run", upload(1)[2]["workflow_run"])):
+                second = upload(2)
+                second[2][field] = value
+                with self.subTest(field=field), self.assertRaises(ValueError):
+                    check(second)
+            repeated = upload(2)
+            repeated[2].update(id=1, url=upload(1)[2]["url"])
+            with self.assertRaises(ValueError):
+                check(repeated)
+
+    def test_receipt_requires_the_actual_signer_job_and_measured_bytes(self):
+        for system in producer.build.SYSTEMS:
+            raw = b"".join(map(frame, sample(system)))
+            statements = statements_for(system, raw)
+            metadata = []
+            for n, statement in enumerate(statements, 1):
+                run, jobs = attempt(n, system)
+                record = artifact_record(n, raw)
+                metadata.extend((run, jobs, record))
+                measured = producer.build.measure(io.BytesIO(raw),
+                    producer.build.fingerprint(producer.delivery.proposal(system)))
+                item = producer.receipt(measured, n, 1, n*10, n*10+1, n, "2026-01-01T10:02:30Z")
+                statement["predicate"]["runDetails"]["byproducts"] = [item]
+
+            def check():
+                prefix = b"".join(frame(encoded(export(s))) for s in statements)
+                info = b"".join(frame(json.dumps(row).encode()) for row in metadata)
+                stream = io.BytesIO(prefix + info + frame(raw) * 2)
+                return producer.compare(stream, system, REF.workflow, REF.revision,
+                                        ("build", "sign"), transfers=True, receipts=True)
+
+            result = check()
+            self.assertTrue(result["receipt_fields_match"])
+            self.assertFalse(result["immutable_transfer_verified"])
+            self.assertFalse(result["producer_qualified"])
+            second = statements[1]["predicate"]["runDetails"]
+            wrong = producer.build.measure(io.BytesIO(raw + b"!"), measured["plan_sha256"])
+            for invalid in ([], [item, item], [{"content": "!"}], [dict(item, digest={})],
+                            statements[0]["predicate"]["runDetails"]["byproducts"],
+                            [producer.receipt(wrong, 2, 1, 20, 21, 2, "2026-01-01T10:02:30Z")]):
+                second["byproducts"] = invalid
+                with self.assertRaises(ValueError):
+                    check()
+            for ids in ((3, 1, 20, 21, 2), (2, 2, 20, 21, 2), (2, 1, 11, 21, 2),
+                        (2, 1, 20, 11, 2), (2, 1, 20, 21, 1)):
+                second["byproducts"] = [producer.receipt(measured, *ids, "2026-01-01T10:02:30Z")]
+                with self.assertRaises(ValueError):
+                    check()
+            signer = next(job for job in metadata[4]["jobs"] if job["id"] == 21)
+            signer["id"] = 11
+            second["byproducts"] = [producer.receipt(measured, 2, 1, 20, 11, 2, "2026-01-01T10:02:30Z")]
+            with self.assertRaises(ValueError):
+                check()
+            signer["id"] = 21
+            for moment in ("10:01:59", "10:03:01"):
+                second["byproducts"] = [producer.receipt(measured, 2, 1, 20, 21, 2,
+                                                        f"2026-01-01T{moment}Z")]
+                with self.assertRaises(ValueError):
+                    check()
+
+    def test_joint_registry_response(self):
+        for system in producer.build.SYSTEMS:
+            config = producer.profile(system, REF.revision)
+            self.assertFalse(config["producer_qualified"])
+            self.assertIn("--deny-self-hosted-runners", config["verify_args"])
+            raw = b"".join(map(frame, sample(system)))
+            measured = producer.build.measure(io.BytesIO(raw), config["plan_sha256"])
+            records, metadata = [], []
+            for n, statement in enumerate(statements_for(system, raw), 1):
+                run, jobs = attempt(n, system)
+                run["path"] = ".github/workflows/" + config["workflow"]
+                jobs["jobs"][1]["labels"] = [config["jobs"]["sign"]]
+                metadata.extend((run, jobs, artifact_record(n, raw)))
+                item = producer.receipt(measured, n, 1, n*10, n*10+1, n, "2026-01-01T10:02:30Z")
+                statement["predicate"]["runDetails"]["byproducts"] = [item]
+                record = export(statement)
+                cert = record["verificationResult"]["signature"]["certificate"]
+                for key in ("subjectAlternativeName", "buildSignerURI", "buildConfigURI"):
+                    cert[key] = cert[key].replace(REF.workflow, config["workflow"])
+                records.append(record)
+
+            def check(rows):
+                info = b"".join(frame(json.dumps(row).encode()) for row in [rows, *metadata])
+                return producer.compare(io.BytesIO(info + frame(raw)*2), system, config["workflow"],
+                                        REF.revision, ("build", "sign"), transfers=True, receipts=True,
+                                        joint=True)
+
+            result = check(records[::-1])
+            self.assertEqual(result["artifact_ids"], [1, 2])
+            self.assertTrue(result["receipt_fields_match"])
+            self.assertFalse(result["attestation_verified"])
+            for bad in (records[:1], records * 2, records[:1] * 2):
+                with self.assertRaises(ValueError):
+                    check(bad)
+            metadata[0]["run_attempt"] = 2
+            with self.assertRaises(ValueError):
+                check(records)
+            metadata[0]["run_attempt"] = 1
+            jobs["jobs"][1]["labels"] = ["other"]
+            with self.assertRaises(ValueError):
+                check(records)
+
+    def external_records(self, origin, system, first=1, revision=REF.revision):
+        config = producer.profile(system, revision, origin)
+        self.assertIn(origin.repository, config["verify_args"])
+        reference = origin.reference(config["workflow"], revision)
+        raw = b"".join(map(frame, sample(system)))
+        measured = producer.build.measure(io.BytesIO(raw), config["plan_sha256"])
+        records, metadata = [], []
+        for n, statement in enumerate(statements_for(system, raw), first):
+            run, jobs = attempt(n, system)
+            run["repository"].update(id=int(origin.repository_id), full_name=origin.repository,
+                                     owner={"id": int(origin.owner_id)})
+            run["head_sha"] = revision
+            for job in jobs["jobs"]:
+                job["head_sha"] = revision
+            run["path"] = ".github/workflows/" + config["workflow"]
+            jobs["jobs"][1]["labels"] = [config["jobs"]["sign"]]
+            artifact = artifact_record(n, raw)
+            artifact["workflow_run"].update(repository_id=int(origin.repository_id),
+                                            head_repository_id=int(origin.repository_id), head_sha=revision)
+            artifact["url"] = artifact["url"].replace(REF.repository, origin.repository)
+            metadata.extend((run, jobs, artifact))
+            details = statement["predicate"]["runDetails"]
+            details["metadata"]["invocationId"] = (
+                f"https://github.com/{origin.repository}/actions/runs/{n}/attempts/1")
+            item = producer.receipt(measured, n, 1, n*10, n*10+1, n,
+                                    "2026-01-01T10:02:30Z", repository=origin.repository)
+            details["byproducts"] = [item]
+            record = export(statement)
+            record["verificationResult"]["signature"]["certificate"].update(reference.fields())
+            records.append(record)
+
+        return config, reference, raw, measured, records, metadata
+
+    def test_four_external_builds(self):
+        origin = producer.Origin("independent/binaries", "101", "102")
+
+        def pair(system, first, collision=None):
+            _, _, raw, _, records, metadata = self.external_records(origin, system, first)
+            if collision:
+                metadata[1]["jobs"][0]["runner_id"] = 100
+            return b"".join(frame(json.dumps(row).encode()) for row in [records, *metadata]) + frame(raw)*2
+
+        linux = pair("linux-x64", 1)
+        windows = pair("windows-x64", 3)
+        data = linux + windows
+        result = producer.four_builds(io.BytesIO(data), REF.revision, origin)
+        self.assertEqual(result["review_sha256"], hashlib.sha256(data).hexdigest())
+        self.assertEqual(result["distinct_run_records"], 4)
+        self.assertFalse(result["independent_review_verified"])
+        self.assertFalse(result["attestation_verified"])
+        for report in result["pairs"].values():
+            self.assertTrue(report["images"]["cpu"]["mapped_objects"])
+        for bad in (linux, windows + linux, data[:-1], data + b"x",
+                    linux + pair("windows-x64", 1), linux + pair("windows-x64", 3, True)):
+            with self.assertRaises(ValueError):
+                producer.four_builds(io.BytesIO(bad), REF.revision, origin)
+
+    def test_split_suppliers(self):
+        linux = producer.Origin("linux-team/builds", "101", "102")
+        windows = producer.Origin("windows-team/builds", "201", "202")
+        sha = "b" * 40
+
+        def pair(origin, system, first, commit):
+            _, _, raw, _, records, metadata = self.external_records(origin, system, first, commit)
+            return b"".join(frame(json.dumps(row).encode()) for row in [records, *metadata]) + frame(raw)*2
+
+        first = pair(linux, "linux-x64", 1, REF.revision)
+        second = pair(windows, "windows-x64", 3, sha)
+        data = first + second
+        result = producer.four_builds(io.BytesIO(data), REF.revision, linux, windows=(windows, sha))
+        args = ["cli", "--split-suppliers", linux.repository, "101", "102", REF.revision,
+                windows.repository, "201", "202", sha]
+        with patch.object(producer.sys, "argv", args), patch.object(producer.sys, "stdin") as stdin, \
+                patch.object(producer, "write_inventory_json", return_value=0) as write:
+            stdin.buffer = io.BytesIO(data)
+            self.assertEqual(producer.main(), 0)
+            write.assert_called_once_with(result)
+        self.assertIsNone(result["revision"])
+        self.assertEqual(result["pairs"]["windows-x64"]["revision"], sha)
+        self.assertEqual(result["pairs"]["linux-x64"]["origin"]["repository"], linux.repository)
+        self.assertEqual(result["review_sha256"], hashlib.sha256(data).hexdigest())
+        self.assertFalse(result["independent_producers_verified"])
+        self.assertFalse(result["producer_qualified"])
+        for invalid, expected in ((data, None), (data, (windows, REF.revision)),
+                                  (second + first, (windows, sha)),
+                                  (first + pair(windows, "windows-x64", 1, sha), (windows, sha))):
+            with self.assertRaises(ValueError):
+                producer.four_builds(io.BytesIO(invalid), REF.revision, linux, windows=expected)
+        for other in (producer.Origin("Linux-Team/other", "201", "202"),
+                      producer.Origin("other/build", "101", "202"),
+                      producer.Origin("other/build", "201", "102"), linux):
+            with self.assertRaises(ValueError):
+                other.require_separate_owner(linux)
+        with self.assertRaises(ValueError):
+            producer.four_builds(io.BytesIO(data), REF.revision, linux, windows=(producer.LOCAL, sha))
+
+    def test_external_pair(self):
+        origin = producer.Origin("independent/binaries", "101", "102")
+        for system in producer.build.SYSTEMS:
+            config, reference, raw, measured, records, metadata = self.external_records(origin, system)
+            statement = records[-1]["verificationResult"]["statement"]
+            details = statement["predicate"]["runDetails"]
+
+            def check(expected):
+                info = b"".join(frame(json.dumps(row).encode()) for row in [records, *metadata])
+                return producer.compare(io.BytesIO(info + frame(raw)*2), system, config["workflow"],
+                                        REF.revision, ("build", "sign"), transfers=True, receipts=True,
+                                        joint=True, origin=expected)
+
+            result = check(origin)
+            self.assertTrue(result["receipt_fields_match"])
+            self.assertFalse(result["producer_qualified"])
+            for other in (producer.LOCAL, producer.Origin(origin.repository, "101", "103"),
+                          producer.Origin(origin.repository, "104", "102")):
+                with self.assertRaises(ValueError):
+                    check(other)
+            details["byproducts"] = [producer.receipt(measured, 2, 1, 20, 21, 2, "2026-01-01T10:02:30Z")]
+            records[-1] = export(statement)
+            records[-1]["verificationResult"]["signature"]["certificate"].update(reference.fields())
+            with self.assertRaises(ValueError):
+                check(origin)
+
+    def test_external_cli_rejects_local_or_malformed_identity(self):
+        for repo, rid, oid in (("croquete1/other", "1", "2"), ("other/repo", REF.repository_id, "2"),
+                               ("other/repo", "1", REF.owner_id), ("other/..", "1", "2"),
+                               ("other/repo", "01", "2"), ("other/repo", "1", "0")):
+            args = ["cli", "--external", repo, rid, oid, "--profile", "linux-x64", REF.revision]
+            with patch.object(producer.sys, "argv", args), self.assertRaises(ValueError):
+                producer.main()
+
+    def test_measurement_is_over_the_raw_subject(self):
+        system = "linux-x64"
+        data = b"".join(map(frame, sample(system)))
+        result = producer.measure_receipt(io.BytesIO(data), system, [1, 1, 10, 11, 15])
+        item = result["byproduct"]
+        content = base64.b64decode(item["content"], validate=True)
+        self.assertEqual(hashlib.sha256(content).hexdigest(), item["digest"]["sha256"])
+        body = json.loads(content)
+        self.assertEqual(body["sha256"], hashlib.sha256(data).hexdigest())
+        self.assertEqual(body["bytes"], len(data))
+        self.assertEqual(result["subject"]["digest"]["sha256"], body["sha256"])
+        with self.assertRaises(ValueError):
+            producer.measure_receipt(io.BytesIO(), system, [1, 1, 10, 11, 15])
+        with self.assertRaises(ValueError):
+            producer.measure_receipt(io.BytesIO(data), system, [1, 1, 10, 10, 15])
 
     def test_malformed_evidence(self):
         record = export(statements_for("linux-x64", b"fixture")[0])

@@ -302,3 +302,241 @@ Cada bloco tem prefixo de oito bytes big-endian. Cada JSON tem limite de 2 MiB. 
 Windows, Python 3.14.4, gh 2.105.0. Repeti a verificação estrita do ZIP oficial da secção anterior. Comparei o resultado com a [tentativa 1](https://api.github.com/repos/cli/cli/actions/runs/44202191449/attempts/1) e os [cinco jobs](https://api.github.com/repos/cli/cli/actions/runs/44202191449/attempts/1/jobs) da publicação. O job windows terminou em 2026-11-17 às 23:57:07 UTC no runner 1024111031. O job release decorreu das 00:15:26 às 00:18:54 UTC do dia seguinte no runner 1024112686. O timestamp verificado de 00:16:49 está nesse intervalo. O comparador rejeitou separadamente a troca de tentativa, a contagem incompleta, a reutilização do runner e o início do job posterior à atestação.
 
 Este controlo exercita uma só tentativa externa em windows-2022. Não é uma entrega BioLab. O percurso de oito blocos foi testado com entradas sintéticas em ambos os perfis. Os registos exportados podem ser adulterados. A sequência observada não prova a transferência imutável do produto entre jobs nem que apenas o job independente podia assinar. Exigir revisão da configuração efetiva, isolamento e permissões, prova de transferência por digest e verificação externa das duas entregas antes de qualificar o produtor. Sem mudança de política, novos acessos ou execução de upstreams.
+
+## F01.1 — Conferência dos artefactos transferidos entre jobs
+
+Revisão técnica por agente — não independente. [Reserva #7](https://github.com/croquete1/BioLab-Workbench/issues/7#issuecomment-7950754801), base 8113f60e58f2bbe06d8f0384a75ee4ecd7d0e52d. O [comentário na discussão OpenMM](https://github.com/openmm/openmm/discussions/5685#discussioncomment-20623833) apresenta a aplicação de MIT como inferência pessoal e sugere uma entrada específica no inventário de licenças. Não altera o adiamento da distribuição definido na #526.
+
+### Transferir o ficheiro medido sem reempacotamento
+
+O [contrato de upload-artifact v7.0.2](https://github.com/actions/upload-artifact/blob/cf430e030ddbb5b0abf93d22962f4752f3646cd9/action.yml) permite transmitir um ficheiro individual com `archive: false`. O nome vem do ficheiro. Para o perfil experimental usar o nome literal artifact, com os nove blocos da #527. Os ficheiros das duas execuções têm de ter IDs distintos e conteúdo idêntico. O digest de um ZIP intermédio pode diferir do digest do sujeito. Não aceitar essa diferença como equivalência nem traduzir hashes. Avaliar o modo sem arquivo, mantendo pendentes a revisão da action e a qualificação da cadeia de confiança.
+
+Com `python -m scripts.f01_producer SISTEMA FICHEIRO_WORKFLOW SHA --transfers JOB_BUILD JOB_ASSINATURA` fornecer dez blocos com os mesmos limites e comprimentos de --runs. Começar pelas duas exportações verificadas externamente. Para A e depois B, fornecer a tentativa, os jobs e a [resposta REST de um artefacto](https://docs.github.com/en/rest/actions/artifacts#get-an-artifact) recolhida pelo respetivo ID. Terminar pelas duas entregas brutas. Os modos anteriores continuam disponíveis sem alegar correspondência das transferências.
+
+O leitor confere IDs dos repositórios e da execução, branch, revisão, URL, nome, tamanho, digest, indicação de expiração e cronologia. A criação deve cair dentro do job de construção e a validade deve estender-se além do fim da tentativa. A indicação expired refere-se à exportação. Não há consulta ao relógio atual. Verificar externamente a disponibilidade quando se recolhe a entrega. Os registos não identificam por si só o job autor do upload. Dois jobs sobrepostos podem produzir registos temporalmente compatíveis. Não inferir que o job de assinatura descarregou o ID correto sem rever o workflow, permissões e evidência independente de receção. A saída preserva immutable_transfer_verified, producer_qualified, attestation_verified, execution_authorized e redistribution_authorized falsos.
+
+### Controlo externo
+
+Em Windows com Python 3.14.4, comparei em memória os bytes recebidos do [artefacto 11475405383](https://api.github.com/repos/actions/upload-artifact/actions/artifacts/11475405383) do [workflow de teste](https://github.com/actions/upload-artifact/blob/cf430e030ddbb5b0abf93d22962f4752f3646cd9/.github/workflows/test.yml). Apesar do sufixo /zip do endpoint, recebi diretamente report.html, 1 359 bytes, SHA-256 e85418a28846f798a84420d207865c21502f2abe042637a00584c12f50f3a04b. Não renderizei nem executei o conteúdo.
+
+A criação em 2026-10-07 às 10:13:22 UTC coincide com o [job 112741190979](https://github.com/actions/upload-artifact/actions/runs/37604537230/job/112741190979) da tentativa 2, entre 10:13:03 e 10:13:24. A tentativa 1 terminou o job homónimo às 10:01:25. O comparador rejeitou essa janela, truncamento e alteração de um bit. Este controlo exercitou só a comparação de transferência com nome externo. O percurso de dez blocos usa dados sintéticos dos dois sistemas. O projeto ainda não dispõe de duas entregas OpenMM verificadas. Sem novos acessos, workflows, dados científicos ou execução de upstreams.
+
+### Recibo do assinante
+
+A igualdade dos produtos permite trocar entregas sem mudar o digest. Para distinguir as duas receções, avaliar um recibo por declaração no campo byproducts de [SLSA Provenance v1](https://slsa.dev/spec/v1.1/provenance).
+
+```text
+python -m scripts.f01_producer --measure-receipt SISTEMA RUN TENTATIVA JOB_BUILD_ID JOB_SIGN_ID ARTEFACTO_ID
+python -m scripts.f01_producer SISTEMA WORKFLOW_FILE SHA --receipts JOB_BUILD_NAME JOB_SIGN_NAME
+```
+
+O primeiro comando lê uma vez os bytes brutos de artifact pela entrada padrão, sem o comprimento exterior, de 1 byte a 512 MiB. Não abre executáveis nem assina. Devolve subject e byproduct. O conteúdo deste último é JSON ASCII compacto com chaves ordenadas, codificado em base64 e acompanhado pelo SHA-256 do JSON. O esquema f01-signer-receipt-v1 liga repositório, execução, tentativa, jobs, ID do artefacto, plano, tamanho e SHA-256 à hora UTC de fim de leitura.
+
+O job isolado teria de obter os IDs por canal autenticado, descarregar por ID, conferir o tamanho e digest publicados e construir o predicado em contexto de confiança. Usar a mesma medição em [subject-name e subject-digest](https://github.com/actions/attest/blob/1e69f48acb82d1966a394da916b4c1698aa569d6/src/subject.ts) com nome artifact e prefixo sha256:, sem reler um caminho mutável. Incluir o descritor como único elemento de predicate.runDetails.byproducts no [predicado personalizado](https://github.com/actions/attest/blob/1e69f48acb82d1966a394da916b4c1698aa569d6/src/predicate.ts). Não aceitar um predicado fornecido pelo construtor.
+
+O segundo comando usa os dez blocos de --transfers. Reconstrói cada recibo e exige quatro IDs de jobs distintos e receção entre o início do respetivo job de assinatura e o primeiro carimbo verificado declarado. receipt_fields_match indica coerência. Os IDs fornecidos, relógio local e exportações podem ser falsos. Exigir verificação externa das assinaturas e identidades, revisão independente das permissões, isolamento e registos autenticados da transferência e duas entregas reais por sistema com mapas de ligação. Nenhum comando qualifica o produtor ou autoriza execução ou distribuição.
+
+No controlo externo acima, a medição com IDs sintéticos coincidiu com o digest publicado. O truncamento para 1 358 bytes e a alteração de um bit deram digests divergentes. A medição isolada não rejeita esses fluxos. Os testes sintéticos exercitam a comparação completa, incluindo recibos trocados entre produtos idênticos.
+
+### Perfis de produtor
+
+A #539 exigia duas exportações individuais. Como os produtos reproduzíveis partilham o digest, o [gh attestation verify](https://cli.github.com/manual/gh_attestation_verify) pode devolver várias atestações numa consulta. Preservar a resposta integral. O perfil é uma proposta inativa para revisão, sem workflow instalado.
+
+```text
+python -m scripts.f01_producer --profile linux-x64 SHA
+python -m scripts.f01_producer --profile windows-x64 SHA
+python -m scripts.f01_producer --joint-receipts SISTEMA SHA
+```
+
+Usar o SHA completo da main revisto separadamente. Gerar um perfil por SO. Cada perfil prevê duas execuções distintas de workflow_dispatch do mesmo workflow, com apenas build e sign. Construção em ubuntu-24.04 ou windows-2025 conforme o plano. Assinatura separada em ubuntu-24.04 nos dois casos. O perfil declara os limites do plano. A aplicação dos limites requer prova própria.
+
+Para cada cópia de artifact num diretório protegido, o responsável pela verificação deve aplicar os argumentos verify_args ao gh oficial em contexto de confiança e exigir sucesso. Conservar ambos os resultados originais, confirmar que identificam o mesmo par de declarações e guardar a evidência da consulta REST por ID. Usar uma resposta completa como primeiro bloco, seguida dos dois trios tentativa, jobs e artefacto REST e dos dois produtos na ordem dos trios. Mesma codificação de comprimentos de --transfers, nove blocos. O leitor associa por URI de execução e tentativa do certificado, rejeita duplicados, respostas ambíguas e jobs adicionais. Se houver mais de duas atestações, interromper e rever a seleção. A ordem do registo não determina a associação.
+
+Em Windows, gh 2.105.0, verifiquei o ZIP oficial já identificado acima, guardado como artifact, com os argumentos do perfil adaptados à identidade, branch e revisão de cli/cli. A [tentativa 1](https://github.com/cli/cli/actions/runs/44202191449/attempts/1) passou. Substituir apenas o SHA do assinante por quarenta algarismos 4 falhou com BuildSignerDigest divergente. Sem extração ou execução do ZIP. Este controlo exercita a assinatura de um sujeito externo. As duas declarações com recibos são sintéticas.
+
+Na consulta do projeto em 4426495, Actions permitia todas as ações sem exigir pins por SHA e as permissões por defeito eram de leitura. Só existia Document validation e havia zero artefactos. Antes de qualificar, rever independentemente os pins de todas as ações, permissões efetivas por job, isolamento e origem dos IDs. Exigir registos autenticados da leitura por ID e da medição que alimentou a assinatura, além dos mapas e entregas reais. A análise de JSON não prova essas condições. Nenhuma opção inicia processos externos ou altera permissões.
+
+### Revisão de ativação
+
+Revisão técnica por agente — não independente. Base 32b8a0643adbe55bf6870f51ba3b9d5fdf7e0468. O autor dos perfis da #540 reviu a configuração proposta e o estado do repositório a pedido do proprietário. Recomendo adiar a ativação.
+
+| Observação em 2026-12-22 | Prova ainda necessária |
+| --- | --- |
+| A regra main guard 29015986 exige PR e resolução de conversas, aceita zero aprovações e não exige aprovação do último push. Só o proprietário consta como colaborador. | Revisão independente documentada no SHA exato do produtor e controlo de alterações subsequentes. Uma aprovação documental da F01.1 não cobre a ativação. |
+| Actions permite todas as ações sem impor pins. Permissões por defeito de leitura. Nenhum ambiente listado. | Rever código e pins imutáveis de cada ação, permissões efetivas, proteção da assinatura e isolamento do construtor. A configuração global não prova as permissões por job. |
+| Só Document validation ativo e zero artefactos Actions no projeto. Os perfis geram parâmetros, sem implementação dos jobs. | Avaliar separadamente uma implementação antes de a ativar. Conferir que o assinante obtém o ID por canal autenticado, mede os bytes e assina o recibo sem executar material do construtor. Exigir duas execuções distintas por sistema e verificação externa das assinaturas, mapas e dependências. |
+
+Reproduzir as observações com gh api nos caminhos relativos a repos/croquete1/BioLab-Workbench para rules/branches/main, collaborators, actions/permissions, actions/permissions/workflow, environments, actions/workflows e actions/artifacts. O estado remoto pode mudar sem alteração do commit. Nenhuma proteção foi modificada.
+
+### Alternativa conda-forge 8.6.1
+
+A [receita do feedstock](https://github.com/conda-forge/openmm-feedstock/blob/10a1121dcf0363f65f86deed205753dbc25f58c8/recipe/meta.yaml) indica a revisão curta b399af4 e LGPL-3.0-or-later. Na [API da versão](https://api.anaconda.org/release/conda-forge/openmm/8.6.1), as 18 variantes linux-64 e as 18 win-64 declaram cuda-version. Para confrontar as duas plataformas escolhi Python 3.12, build 0, CUDA 12.9. A identidade do construtor não foi autenticada.
+
+| Amostra obtida por HTTPS | Bytes | SHA-256 conferido com o catálogo | info/files |
+| --- | ---: | --- | --- |
+| [Linux](https://conda.anaconda.org/conda-forge/linux-64/openmm-8.6.1-py312h5a97af1_0.conda) | 14233152 | c07b936e74f972c47f143691b1a575bff683741882e9d4abf85bb306b4bbce8d | 690 entradas, lib/plugins/libOpenMMPME.so |
+| [Windows](https://conda.anaconda.org/conda-forge/win-64/openmm-8.6.1-py312h6844119_0.conda) | 12422377 | 9804556f6ac64cb82b32362397d5948d69213962204feed4c1c344fff9cca2b8 | 669 entradas, Library/lib/plugins/OpenMMPME.dll |
+
+Em Windows com Python 3.14.4, passar o pacote bruto por stdin a `python -m scripts.f01_conda_receipt SISTEMA` para linux-x64 ou windows-x64. O [leitor](../scripts/f01_conda_receipt.py) verifica tamanho e digest antes de abrir apenas info, limitado a 8 MiB após descompressão. Exige compression.zstd e confere o hash do inventário. Os dois originais passaram. Truncar um byte ou inverter um bit falhou em ambos. Sem instalação, importação, abertura de pkg, execução ou retenção dos pacotes no Git.
+
+Nenhum dos dois inventários lista ficheiros .map. Ambos declaram cuda-version >=12.9,<13 e incluem avisos GPL, LGPL e Licenses.txt. Não inferir os direitos dos componentes nem a composição efetiva a partir do inventário. As consultas GitHub de atestações por cada digest nos repositórios openmm/openmm e conda-forge/openmm-feedstock devolveram HTTP 404. Isto não exclui outros canais de assinatura. HTTPS e o catálogo do mesmo distribuidor permitem conferir os bytes recebidos localmente, sem provar a receção imutável pelo assinante.
+
+Proposta de excluir estas duas amostras como entregas do perfil CPU. Manter a alternativa de um produtor externo revisto que forneça o perfil correto, declarações verificáveis e mapas. Não generalizar a inspeção dos dois inventários às outras 34 variantes. Sem integração de dados ou pesos, execução científica ou autorização de redistribuição.
+
+### Entregas de terceiros
+
+O leitor anterior fixava o BioLab como repositório de execução, inclusive nas URIs das tentativas e no recibo. Proponho avaliar um produtor GitHub Actions de outro proprietário por par. Fixar previamente por canal independente o nome completo, IDs numéricos de repositório e proprietário e SHA da main externa. Nunca retirar esses valores da entrega a avaliar. Não confiar apenas no nome do repositório. A identidade diferente não prova independência operacional.
+
+```text
+python -m scripts.f01_producer --external DONO/REPO REPO_ID DONO_ID --profile SISTEMA SHA
+python -m scripts.f01_producer --external DONO/REPO REPO_ID DONO_ID --measure-receipt SISTEMA RUN TENTATIVA JOB_BUILD_ID JOB_SIGN_ID ARTEFACTO_ID
+python -m scripts.f01_producer --external DONO/REPO REPO_ID DONO_ID --joint-receipts SISTEMA SHA
+```
+
+O perfil devolve os argumentos de verificação para a origem externa. A medição destina-se ao assinante externo. A comparação exige os nove blocos descritos acima, duas execuções distintas do mesmo workflow externo por SO e o recibo correspondente a cada entrega. Mantêm-se o buildType do contrato BioLab, plano, materiais, imagens, mapas e dependências dos três alvos. Os modos anteriores continuam locais. Conferir externamente a identidade do produtor, revisão independente, assinaturas, permissões, isolamento, cronologia e composição efetiva. O software só compara evidência offline. Não concede acesso nem ativa qualquer produtor.
+
+#### Linux amd64
+
+O [ensaio Debian](https://tests.reproducible-builds.org/debian/rb-pkg/unstable/amd64/openmm.html) de 2026-12-04 para 8.6.1+dfsg-3 reporta duas compilações reproduzíveis. O [registo](https://tests.reproducible-builds.org/debian/rbuild/unstable/amd64/openmm_8.6.1+dfsg-3.rbuild.log.gz) indica a remoção dos dois ficheiros .buildinfo.asc. O [segundo log](https://tests.reproducible-builds.org/debian/logs/unstable/amd64/openmm_8.6.1+dfsg-3.build2.log.gz) inclui a ligação de CPU e PME. Os cinco SHA-256 publicados no [ensaio](https://tests.reproducible-builds.org/debian/buildinfo/unstable/amd64/openmm_8.6.1+dfsg-3_amd64.buildinfo) coincidem com os do [buildinfo de distribuição](https://buildinfos.debian.net/buildinfo-pool/o/openmm/openmm_8.6.1+dfsg-3_amd64.buildinfo). SHA-256 dos dois documentos, respetivamente 30a6153a0759b8c5d3547177e72817564aee1281254f520579c59dba1554260e e 9b3cf33a9bd8085a5a537b0164e23073bb9207273bd673c2c29d1fdd678af8fc. A verificação individual do segundo ficou pendente por falta da chave E59235957BF95A38472158EC37C520CAEF5D4224.
+
+Em Windows, Python 3.14.4 e gpgv do Git, conferi o [InRelease](https://deb.debian.org/debian/dists/unstable/InRelease) de 2026-12-22, SHA-256 ddc2481a0d5dc11b15d262308163368e8e05ded72e68a04b2caa71d16e559ee9, com as [chaves públicas Debian](https://ftp-master.debian.org/keys.html) 11 a 13 num chaveiro temporário. gpgv terminou com código 0 e VALIDSIG para as chaves primárias B8B80B5B623EAB6AD8775C45B7C5D7D6350947F8 e 04B54C3CDCA79751B16BC6B5225629DF75B188BD. Verifiquei o [Packages.xz por SHA-256](https://deb.debian.org/debian/dists/unstable/main/binary-amd64/by-hash/SHA256/63d064de51f278636ffe7df2ca386a9980234ff15da878e548c26363fb3b4253) e os bytes de dois pacotes. O índice é rotativo.
+
+| Pacote 8.6.1+dfsg-3 amd64 | SHA-256 | Entradas em data.tar |
+| --- | --- | ---: |
+| libopenmm-dev | 142438723ffa37f369cfa544f74f1cc079a0e5f3dc4fc9f94737ba34bff83940 | 255 |
+| libopenmm-plugins | 2360519534aa00af68e05aa55eeae64af5ce7240b360a5906fff22e232dceb7f | 18 |
+
+Nenhum inventário contém .map. O segundo inclui libOpenMMCPU.so e libOpenMMPME.so. As duas assinaturas cobrem o mesmo índice. Não identificam duas execuções. Manter como controlo de reprodutibilidade, sem presumir equivalência da receita Debian, dos direitos ou dos materiais. Sem instalação ou execução dos pacotes.
+
+#### Windows x64
+
+Os [checks da receita](https://github.com/conda-forge/openmm-feedstock/commit/10a1121dcf0363f65f86deed205753dbc25f58c8/checks) incluem oito variantes win_64. Entre 37 execuções consultadas da definição Azure 8065, uma correspondia a este SHA, [1587343](https://dev.azure.com/conda-forge/84710dde-1620-425b-80d0-4cf5baca359d/_build/results?buildId=1587343). A [API de artefactos](https://dev.azure.com/conda-forge/84710dde-1620-425b-80d0-4cf5baca359d/_apis/build/builds/1587343/artifacts?api-version=7.1) devolveu zero. Variantes diferentes não constituem repetições da mesma receita. Nenhuma qualificação ou distribuição proposta. Procurar um fornecedor externo capaz de entregar as quatro compilações com os mapas originais e atestações verificáveis.
+
+### Alternativas e validação dos mapas originais
+
+Em 2026-12-22 consultei a [versão 8.6.1 no PyPI](https://pypi.org/pypi/OpenMM/8.6.1/json). Selecionei os dez nomes terminados em win_amd64.whl ou manylinux_2_34_x86_64.whl, CPython 3.10 a 3.14. Li apenas os últimos 262144 bytes por HTTPS com Range e resposta 206. Os diretórios centrais continham 566 entradas por wheel Windows e 571 por wheel Linux. Nenhum nome terminou em .map, .lldmap, .sig, .intoto.jsonl, .sigstore, .jws ou .p7s, sem distinguir maiúsculas. SHA-256 8f1ab7f88b8aa0e9a2d1db4b1593cf2413b85fdfefcf8a07eb8c35fc4fc62558 do JSON compacto da lista ordenada de tuplos com nome, contagem, lista de correspondências e SHA-256 hexadecimal do intervalo. Sem validar os bytes completos ou excluir provas publicadas separadamente.
+
+A [receita Nixpkgs](https://github.com/NixOS/nixpkgs/blob/5230a0cd5aaa2490a28988fcc2abe9f55e2df634/pkgs/by-name/op/openmm/package.nix) fixa 8.6.1. Inclui AMOEBA, Drude, RPMD e wrappers adicionais. Não encontrei opções de mapas por alvo nessa receita. A pesquisa de código GitHub pelos nomes OpenMMCPU.map e OpenMMPME.map não devolveu resultados. A pesquisa não abrange todos os artefactos de CI. Proponho excluir estas entregas tal como publicadas do par exigido. Manter a via de um fornecedor externo com a receita fixada e mapas originais para os três alvos. Sem importar ou executar upstreams, alterar direitos ou contactar terceiros.
+
+#### Compatibilidade do leitor
+
+A comparação anterior aceitava nomes de objetos soltos. O leitor passa a exigir a tabela e os registos correspondentes ao linker do perfil, com base nos testes de LLVM 23.1.7 para [ELF](https://github.com/llvm/llvm-project/blob/llvmorg-23.1.7/lld/test/ELF/map-file.s) e [COFF](https://github.com/llvm/llvm-project/blob/llvmorg-23.1.7/lld/test/COFF/map.test).
+
+- Linux, ld.lld -Map, tabela VMA/LMA com contribuição de tamanho positivo e secção de entrada do objeto .o.
+- Windows, lld-link /MAP, tabela Publics by Value com endereço em secção diferente de zero, RVA mais base e proprietário .obj. O formato /lldmap é distinto.
+- A lista de dependências deve usar a extensão do sistema. O limite é 65536 bytes por linha de mapa. Preservar os originais. Uma entrega antiga com meras listas de nomes necessita dos mapas originais e de nova atestação se os bytes mudarem.
+
+As opções de ligação e os hashes de plano permanecem iguais. As provas sintéticas verificam o formato mínimo, sem estabelecer que os endereços correspondem ao binário ou que todas as entradas foram declaradas. A revisão independente da composição e a verificação de assinaturas permanecem obrigatórias.
+
+### Endereços dos objetos
+
+A #543 verificava a forma dos registos. Duas cópias idênticas com endereços fora da imagem podiam passar. O [leitor](../scripts/f01_openmm_delivery.py) reutiliza as tabelas de [secções e segmentos](../scripts/f01_openmm_composition.py) e verifica os registos reconhecidos dos objetos exigidos por alvo.
+
+- COFF, lld-link 23.1.7. Recalcular a coluna Rva+Base pela base preferencial da imagem, RVA da secção indicada e deslocamento do símbolo, conforme o [emissor de mapas](https://github.com/llvm/llvm-project/blob/llvmorg-23.1.7/lld/COFF/MapFile.cpp). O deslocamento tem de caber na dimensão virtual e nos bytes presentes no ficheiro.
+- ELF, ld.lld. Exigir o intervalo VMA e tamanho integralmente num único segmento PT_LOAD com bytes no ficheiro. Recusar tamanho em memória inferior ao tamanho em ficheiro e transbordo de 64 bits.
+
+Este perfil conservador pode recusar símbolos apenas em memória, incluindo BSS. Guardar o mapa original para revisão. Nunca editar um mapa para passar a verificação. Um endereço dentro dos limites ainda pode pertencer a outro símbolo. A origem integral, a composição e as assinaturas continuam por demonstrar. Planos e recibos inalterados.
+
+Em Windows, Python 3.14.4, li a extensão local _ssl como dados (SHA-256 06f51fbe150c831af619890eea2d9fca9ce8b49758bfe3f382883551c592e6b3). Para cada secção com bytes, o cálculo aceitou o endereço inicial e rejeitou uma divergência de um byte na coluna absoluta. Os registos deste controlo foram construídos para o teste. Os ensaios sintéticos dos dois sistemas incluem pares com hashes recalculados após adulteração.
+
+A [receita Spack](https://github.com/spack/spack-packages/blob/b0e72a8d917211504c61c38c549d4583bd84293f/repos/spack_repo/builtin/packages/openmm/package.py) e o [catálogo EasyBuild](https://github.com/easybuilders/easybuild-easyconfigs/tree/eb6c953149e4d255daef52a3c14d2085e3a98460/easybuild/easyconfigs/o/OpenMM) incluem 8.5.2 e não listam 8.6.1. Proponho adiar estas duas vias até existir receita compatível e evidência das execuções com mapas. Sem mudar a versão, integrar dados, alterar licenças ou ativar o produtor.
+
+### Nomes internos e dependências
+
+As dependências diretas do núcleo e dos plugins não distinguem CPU de PME. O [leitor](../scripts/f01_openmm_composition.py) exige o nome da DLL no diretório de exportação PE ou DT_SONAME na tabela dinâmica ELF. Compara o nome com OpenMM, OpenMMCPU ou OpenMMPME, com prefixo lib e sufixo .so em Linux ou sufixo .dll em Windows. A comparação Windows ignora maiúsculas. A ausência do nome ou uma divergência invalida a entrega. Preservar os binários originais para revisão. Não renomear nem alterar imagens para satisfazer o leitor. O nome interno pode ser falsificado e não substitui mapas, proveniência ou assinatura.
+
+Em Windows, Python 3.14.4, obtive as duas wheels CPython 3.12 x64 do [catálogo PyPI](https://pypi.org/pypi/OpenMM/8.6.1/json). Conferi os SHA-256 completos antes de ler apenas as seis bibliotecas em memória. Sem instalação, importação, execução ou retenção no repositório. Mantém-se a exclusão aprovada na #543. Estes ficheiros servem apenas de controlo do leitor.
+
+- manylinux_2_34_x86_64, 14413848 bytes, c198fa3a0cb236ab2e8c6405b59ee8acc4ffb6b1a54d001e29c4afb8419e959b.
+- win_amd64, 13167407 bytes, 81d2db56d6cfc9d7ade0adc0039020cb995d3606915087fab3563499981e739a.
+
+| Nome interno | Dependências diretas | SHA-256 da imagem |
+| --- | ---: | --- |
+| libOpenMM.so | 5 | ec5bd42778fdbb3c347cdd8acbc743cd00a53ba5ea1216da43bec878dfe60973 |
+| libOpenMMCPU.so | 5 | 8681807a6f29d1ac272c1baf4a354dcad778c02c71f12331c052495550dd5df0 |
+| libOpenMMPME.so | 6 | 3c0f5896d738e7c7d5c0e8ac86da7ff891437f09f8821d9877a244bd147efb54 |
+| OpenMM.dll | 12 | 1f31f524c69ef6a712f198074fc7c4326b81bad456dd766891ee5dcfa5af7e4d |
+| OpenMMCPU.dll | 10 | 63bffb059ba1a8208b22b18b3bd1181610af9be15512db835a11ee2565e6408c |
+| OpenMMPME.dll | 10 | 4e9f44d358414f49e04939756613554a0ec55f76423b9495f535babee857676d |
+
+As seis atribuições esperadas passaram e as doze alternativas falharam. Em cada SO ambos os plugins importam o núcleo. Nenhum núcleo declara esses plugins como dependências diretas. As três DLL importam MSVCP140.dll, VCRUNTIME140.dll e VCRUNTIME140_1.dll. Os três ELF dependem de libstdc++.so.6 e libgcc_s.so.1. A inspeção não estabelece ausência de código incorporado estaticamente, carregamento dinâmico, cobertura de licenças ou equivalência com o perfil aprovado. Para repetir, passar cada biblioteca bruta por stdin a `python -m scripts.f01_openmm_composition --image SISTEMA PAPEL` para core, cpu e pme.
+
+Na [pesquisa Anaconda](https://api.anaconda.org/search?name=openmm) de 2026-12-22, dos 15 resultados com nome exato openmm, apenas conda-forge e donnelly_hpc listavam 8.6.1. A [segunda origem](https://api.anaconda.org/release/donnelly_hpc/openmm/8.6.1) só publicou dois pacotes linux-ppc64le, CUDA 12.4, Python 3.12 e 3.13. Proponho excluir essas duas variantes dos perfis x64. Sem alteração de direitos ou ativação do produtor.
+
+### Revisão conjunta das quatro entregas
+
+Para um fornecedor externo com o mesmo repositório e revisão nos dois sistemas, avaliar o seguinte modo offline.
+
+```text
+python -m scripts.f01_producer --external DONO/REPO REPO_ID DONO_ID --four-builds SHA
+```
+
+Usar os valores previamente revistos por canal independente. Concatenar na entrada padrão os nove blocos originais de --joint-receipts para linux-x64 e os nove de windows-x64, sem separadores. O [comparador](../scripts/f01_producer.py) mantém as verificações de cada par e exige quatro IDs de execução, quatro IDs de artefacto, oito IDs de job e oito IDs de runner distintos dentro das respetivas categorias. Outros fornecedores ou revisões diferentes continuam sujeitos à conferência individual. Não misturar repositórios para comparar identificadores locais. Uma diferença entre sistemas é esperada. A igualdade de bytes é exigida dentro de cada par.
+
+review_sha256 identifica os 18 blocos originais, incluindo comprimentos e exportações. Guardar o lote e a medição de forma protegida. Alterar a ordem ou reserializar JSON muda a impressão digital. A medição local não autentica o remetente.
+
+O [inventário](../scripts/f01_openmm_delivery.py) conserva mapped_objects por imagem do primeiro produto de cada par idêntico. Regista objetos .o e .obj reconhecidos, incluindo arquivo.a(membro.o) e biblioteca:membro.obj. Mantém nomes distintos ordenados e sem duplicados. Limites por imagem de 16384 nomes e 1 MiB de nomes UTF-8. Os caminhos podem conter dados locais e devem ser revistos antes de qualquer partilha. A presença de membros adicionais é informação para revisão. Apenas os objetos obrigatórios têm conferência de endereço. Membros de arquivos ELF não substituem os objetos diretos exigidos.
+
+O revisor independente deve registar a sua identidade, revisão do produtor, review_sha256, resultados das verificações externas de assinatura e transferência e decisão por alvo. Confrontar cada objeto com a origem e licença, cruzar entradas do linker e dependências do compilador com os mapas, justificar entradas omitidas e identificar código incorporado por cabeçalhos, otimização ou bibliotecas estáticas. Um mapa parcial ou símbolos removidos deixam lacunas. A revisão técnica do autor não satisfaz este requisito.
+
+A consulta dos artefactos Actions de BioLab, openmm/openmm e conda-forge/openmm-feedstock e dos anexos da release OpenMM 8.6.1 devolveu zero em cada caso. Nenhuma prova real foi substituída por fixtures. As opções de qualificação, revisão independente, execução e distribuição permanecem falsas.
+
+### Dependências por objeto
+
+Na #546, adicionar helper:extra.obj em COFF ou out/libhelper.a(extra.o) em ELF sem dependências correspondentes ainda permitia passar a comparação. Os nomes de cabeçalhos eram conferidos globalmente. A proposta openmm-link-evidence-v2 mantém nove blocos por produto e substitui o texto livre de dependências em cada alvo por JSON Lines UTF-8. Cada linha contém exatamente os seguintes campos.
+
+| Campo | Conteúdo |
+| --- | --- |
+| owner | Identificador integral do mapa, incluindo arquivo e membro quando aplicável. Uma linha por identificador distinto. |
+| source | Caminho relativo da unidade de compilação no índice fixado, separado por barras. |
+| sha256 | Digest da fonte idêntico ao do índice. |
+| headers | Objeto de caminhos relativos dos cabeçalhos e respetivos SHA-256 minúsculos. Até 1 MiB por linha e 32 MiB por bloco. |
+
+O [leitor](../scripts/f01_openmm_delivery.py) exige o mesmo conjunto de identificadores no mapa e no JSONL. Rejeita repetições, objetos sem registo, fontes desconhecidas e divergências de nome ou hash. Os cabeçalhos indexados são conferidos pelo digest. Para cabeçalhos externos só existe validação de formato, sujeita a revisão. Preservar registos originais do compilador para verificar a transformação. Não fabricar entradas nem omitir objetos da toolchain que não tenham fonte indexada. Neste caso a comparação fica bloqueada até revisão e ampliação dos materiais.
+
+Em [8.6.1](https://github.com/openmm/openmm/tree/b399af4725573963b46d6c1083fdcf7a37615857), conferi as inclusões de [ReferenceConstantPotential](https://github.com/openmm/openmm/blob/b399af4725573963b46d6c1083fdcf7a37615857/platforms/reference/include/ReferenceConstantPotential.h) e [CpuConstantPotentialForce](https://github.com/openmm/openmm/blob/b399af4725573963b46d6c1083fdcf7a37615857/platforms/cpu/include/CpuConstantPotentialForce.h) para Cholesky e de [ReferenceRMSDForce](https://github.com/openmm/openmm/blob/b399af4725573963b46d6c1083fdcf7a37615857/platforms/reference/src/SimTKReference/ReferenceRMSDForce.cpp) e [ReferenceOrientationRestraintForce](https://github.com/openmm/openmm/blob/b399af4725573963b46d6c1083fdcf7a37615857/platforms/reference/src/SimTKReference/ReferenceOrientationRestraintForce.cpp) para Eigenvalue. Exigir o cabeçalho esperado no próprio registo do consumidor identificado.
+
+Regenerar --proposal e --profile e obter novas medições, recibos e atestações. Preservar as provas anteriores para consulta com a revisão b9e99da. Não transferir aprovações nem converter declarações antigas sem recompilar com evidência adequada.
+
+| Sistema | SHA-256 da proposta v2 |
+| --- | --- |
+| linux-x64 | 06be2e88eba6b610009811a1e6f8be7eef6bcf7a3b2933228af3d1315b53e3e0 |
+| windows-x64 | b271ffc98922ff29558f840d604ad4d485a00cd39bb9916152a346616207bc76 |
+
+A cobertura é limitada às linhas que o leitor reconhece nos mapas. A correspondência entre declarações não prova a sua autenticidade, a ausência de objetos omitidos, os direitos ou a ligação efetiva. Sem ativação ou execução de upstreams.
+
+### Dois fornecedores externos por lote
+
+Como alternativa a exigir um único fornecedor com ambos os sistemas, avaliar dois pares fornecidos por proprietários distintos. O modo anterior --four-builds permanece disponível. O novo modo só compara metadados e entregas locais. Não contacta produtores.
+
+```text
+python -m scripts.f01_producer --split-suppliers DONO_L/REPO_L REPO_ID_L DONO_ID_L SHA_L DONO_W/REPO_W REPO_ID_W DONO_ID_W SHA_W
+```
+
+Fixar separadamente a origem Linux e a origem Windows antes de receber as provas. Usar --external com --profile para cada origem e respetivo SHA. Manter a ordem dos 18 blocos, Linux primeiro. As duas compilações de cada par têm de pertencer à mesma revisão do respetivo fornecedor e cumprir o contrato v2. Os planos de cada SO e os materiais OpenMM permanecem fixos. Exigir revisão independente de ambos os produtores, assinaturas externas e conferência integral da composição.
+
+O [comparador](../scripts/f01_producer.py) rejeita a origem local, nomes de proprietário coincidentes sem distinguir maiúsculas, IDs de proprietário ou repositório partilhados e reutilização dos IDs de execução, artefacto, job ou runner entre pares. Este último teste é conservador e pode rejeitar colisões numéricas entre repositórios. Não inferir independência de IDs distintos. No modo dividido revision global fica nulo e cada par regista a sua origem e revisão. review_sha256 cobre os bytes originais do lote. As declarações externas continuam sujeitas a autenticação.
+
+#### Pesquisa de 2026-12-22
+
+Selecionei, entre os [100 forks mais recentes](https://api.github.com/repos/openmm/openmm/forks?sort=newest&per_page=100), os 72 com pushed_at desde 2026-09-11. SHA-256 da lista de full_name ordenada, UTF-8 com LF entre nomes e sem LF final, 5f4e064b2dcd864236cea697727db919bf2aa098d08f38c59a827a93ffef49c7. Consultei o total de artefactos Actions e os anexos das primeiras 30 releases de cada fork. Em 70 não encontrei entregas nesses canais. Para christasantiago6y7gq-max/openmm ambos os endpoints devolveram 404, resultado inconclusivo. A amostra é temporal e não cobre canais privados ou artefactos expirados.
+
+O [fork Genesis](https://github.com/genesistherapeutics/openmm/releases/tag/genesis-v8.5.1-2) publicou o pacote CPU openmm-linux-64-cpu-py312.conda, 12340206 bytes, SHA-256 indicado fdd823e7f24b1f33e5b9ae93b095331c91bc32f44e219a7a8f92ae76d26650cd. O [workflow](https://github.com/genesistherapeutics/openmm/blob/7e3fd4056d2b6bdcc52b53de1ef5313936df0161/.github/workflows/build-conda.yml) cobre Linux. A consulta de atestações pelo digest devolveu 404. Os seis anexos são pacotes conda e a versão é 8.5.1. Não descarreguei os pacotes. A [receita Rise](https://github.com/riseproject-dev/python-wheels/blob/ec508bf6fa14ab3d04c1a1b72ab8ecaba3f3259d/.github/workflows/build-openmm.yml) usa riscv64 e a [execução consultada](https://github.com/riseproject-dev/python-wheels/actions/runs/50842565831) não apresentava artefactos disponíveis. Proponho excluir estas entregas dos perfis 8.6.1 x64. Nenhuma conclusão sobre outros produtos destes fornecedores ou direitos de redistribuição.
+
+### Fontes por alvo
+
+Em 2026-12-22 confrontei o índice de 747 ficheiros com a [árvore de 8.6.1](https://github.com/openmm/openmm/tree/b399af4725573963b46d6c1083fdcf7a37615857) e os grupos de fontes CMake. A resposta recursiva da árvore indicava truncated=false. O leitor anterior aceitava CpuPmeKernels.cpp, TestCpuPme.cpp e CpuPlatform.cpp no núcleo com os hashes certos. O [leitor atualizado](../scripts/f01_openmm_delivery.py) restringe cada unidade de compilação à lista do alvo.
+
+| Alvo | Candidatas | Critério de seleção no índice |
+| --- | ---: | --- |
+| [OpenMM](https://github.com/openmm/openmm/blob/b399af4725573963b46d6c1083fdcf7a37615857/CMakeLists.txt) | 287 | Grupos .cpp do núcleo, incluindo vecmath e os três diretórios de asmjit selecionados pelo CMake para x64 partilhado. Wrappers desligados. |
+| [OpenMMCPU](https://github.com/openmm/openmm/blob/b399af4725573963b46d6c1083fdcf7a37615857/platforms/cpu/CMakeLists.txt) | 27 | .cpp e .c em platforms/cpu/src e descendentes. |
+| [OpenMMPME](https://github.com/openmm/openmm/blob/b399af4725573963b46d6c1083fdcf7a37615857/plugins/cpupme/CMakeLists.txt) | 2 | CpuPmeKernelFactory.cpp e CpuPmeKernels.cpp em plugins/cpupme/src. |
+
+Os grupos são disjuntos. libraries/sfmt/test.c e plugins/cpupme/tests/TestCpuPme.cpp ficam fora. Os 316 caminhos representam entradas possíveis. A seleção de ficheiros pelo CMake não demonstra quais os objetos ligados ou que código sobreviveu à otimização.
+
+Cada imagem inclui object_sources, unobserved_sources e unindexed_headers. Conferir os caminhos ausentes com os comandos originais, ficheiros de resposta e mapas. Exigir prova separada dos cabeçalhos externos. O mesmo caminho externo com hashes diferentes no mesmo alvo invalida o relatório. Mesmo sem ausências, composition_verified permanece falso. O formato v2 e as medições não mudam. Conservar entregas rejeitadas para revisão, sem reatribuir objetos.
+
+Ampliei a pesquisa dos forks de openmm/openmm às páginas 2 a 8 por ordem de criação decrescente, 100 por página, com pushed_at desde 2026-09-11. Excluí os nomes da primeira página. Nos 13 repositórios adicionais, zero artefactos Actions e zero anexos nas primeiras 30 releases consultadas por repositório. SHA-256 da lista ordenada de full_name em UTF-8 com LF entre nomes, 0b2ad0b439eb5da00083a3f91c7895136b844697cbb8f4e33ba8671f923812c3. A consulta não cobre canais privados ou artefactos expirados.
+
+A [issue 5687](https://github.com/openmm/openmm/issues/5687) foi publicada com resumo humano traduzido e declaração de uso de IA. Mantém-se o adiamento da distribuição definido na #526. Sem novos acessos ou execução de upstreams.

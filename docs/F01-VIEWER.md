@@ -1,5 +1,20 @@
 # Mol* 5.14.0 — perfil de teste JS/CSS
 
+## Proposta mínima para duas entregas por sistema
+
+Revisão técnica por agente — não independente. [Reserva](https://github.com/croquete1/BioLab-Workbench/issues/7#issuecomment-7975344120), base 7429d41310f2a4d6813b90138532804aa676ac53. Avaliar o perfil separado f01-viewer-direct-v1. O [lote](F01-REVIEW.md) anterior permanece inalterado. Não executar sem revisão e autorização específicas. Não foram instalados pacotes, compiladas fontes ou obtidas atestações de construções reais.
+
+Com os bytes da [árvore fixada](https://github.com/molstar/molstar/tree/1c8f9006168ce7a4d0e4fa590a4d413ec13eead7), passar a `python -m scripts.f01_viewer_pair prepare` quatro blocos com tamanho de oito bytes big-endian seguido do conteúdo, por ordem package-lock.json, scripts/build.mjs, src/apps/viewer/index.ts e src/apps/viewer/extensions.ts. O relatório fornece os três diffs, os dois manifestos, o inventário e os perfis. Serializar cada manifesto como JSON ASCII ordenado sem espaços. Recalculados 164 caminhos sem h264-mp4-encoder, total de arquivos indexados 122 454 701 bytes. O inventário fixa caminho, SRI e tamanho, SHA-256 664a7d2934bbe3840c7238ff0fd6412132c6ea1758e0d246c7ce94f755708da3. Não comprova aquisição nem a ausência de cópias incorporadas.
+
+| Sistema | SHA-256 da proposta |
+|---|---|
+| linux-x64 | ea4db2163215da580c9c51190cedab85e3a9d0a758d03a93439fc82554097b87 |
+| windows-x64 | 0c65d0e665af77c450fc9679a16ee52656351defd1686b8b973f422c230dda20 |
+
+O produtor deve medir o artefacto como concatenação dos três blocos descritos abaixo (metafile, JS, CSS), incluindo os prefixos de tamanho. O mapa acompanha a evidência, fora dos dois ficheiros distribuíveis propostos. Limite agregado de 512 MiB por entrega. Para conferir usar `python -m scripts.f01_viewer_pair linux-x64` ou `windows-x64`, com um bloco JSON de duas declarações SLSA v1 descodificadas seguido de duas entregas. O verificador confere os grafos e os bytes, requer dois runs diferentes e confronta os sujeitos, o perfil e os materiais. Recusa marcadores de MP4, H.264, WebAssembly e dados binários inline, inclusive entre blocos de leitura. Podem existir falsos positivos e representações não detetadas. A comparação de campos não verifica assinaturas nem independência dos produtores.
+
+Manter pendentes os avisos dos componentes nativos, a validação das entradas e do isolamento, a qualificação do produtor, a verificação independente dos envelopes e os testes reais sem rede. Sem dados ou pesos adicionais. O perfil é alternativo ao [PDBe com codec](F01-ALTERNATIVES.md).
+
 F01.1, [reserva](https://github.com/croquete1/BioLab-Workbench/issues/7#issuecomment-7914817364) e [extensão](https://github.com/croquete1/BioLab-Workbench/issues/7#issuecomment-7914900911). Revisão técnica por agente, não independente.
 
 ## Dependência omitida

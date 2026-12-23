@@ -58,7 +58,7 @@ A medição de browser inclui `page.set_content` e a obtenção do retângulo do
 
 O teste `test_generation_baseline_is_deterministic` mede geração e codificação UTF-8, exclui as asserções do intervalo cronometrado, e publica uma linha `PANEL_BASELINE` com SO, versão Python, tamanho, amostras e tempos em nanossegundos (mediana e máximo). Repetições determinísticas são obrigatórias; não se impõe um limite temporal arbitrário em runners partilhados. Executa nos jobs docs existentes de Windows e Ubuntu. Os valores do CI são registados nas PRs; cada baseline refere-se ao SHA e tamanho da saída medidos. Não são comparáveis diretamente com a medição de browser ou com a amostra local (que exclui codificação).
 
-Ainda falta prova visual Windows, tecnologias assistivas, desempenho de experiências integradas autorizadas e aceitação original da F06.3. Não se alteram os 39 critérios.
+Ainda falta prova visual Windows, tecnologias assistivas, desempenho de experiências integradas autorizadas e aceitação original da F06.3. Esta medição não altera o estado dos critérios. As contagens atuais estão no [roadmap oficial](ROADMAP.md).
 
 
 ## Nomes acessíveis das regiões
@@ -70,6 +70,20 @@ As cinco secções associam `aria-labelledby` ao respetivo `h2`, com IDs únicos
 O teste `e2e_keyboard.KeyboardTests.test_demo_panel_exposes_computed_accessible_semantics` executa o gerador real, abre o HTML sintético local no Chromium headless já instalado e consulta `Accessibility.getFullAXTree` pelo protocolo DevTools existente. Confere o título, quatro landmarks, cinco nomes de região, caption/cabeçalhos da tabela, estados pendente/falhou/cancelado, incerteza e proveniência declaradas, e os exemplos de zero disponível versus VRAM desconhecida. Localmente, Windows 11/Chrome 159.0.8154.112 e Python 3.14.4: 1/1 teste PASS; 312 nós não ignorados, cinco regiões nomeadas.
 
 Isto confirma a semântica computada pelo Chromium para a fixture; não regista anúncios falados, não valida Narrator/NVDA, teclado físico, revisão visual humana nem desempenho de experiências integradas. F06.3 permanece aberta. Sem hardware consultado, dependências ou workflows novos.
+
+
+### Prova manual com leitor de ecrã
+
+O [protocolo de validação da #44](VALIDATION.md#f063--prova-de-renderização-em-browser-433) pede fala observada. Usar apenas os ficheiros HTML sintéticos preparados para a revisão; não substituir um pelo outro. Abrir o ficheiro local no navegador, ativar o leitor de ecrã e confirmar que a página recebeu foco. No Windows, `Win+Ctrl+Enter` liga ou desliga o Narrador.
+
+| Ficheiro | Passos a observar separadamente |
+|---|---|
+| Painel A1 | Anotar o título anunciado ao abrir. Com a página focada, premir Tab até ao atalho para o conteúdo, ativá-lo com Enter e anotar o anúncio. Premir Tab novamente e anotar qual é o próximo elemento anunciado. |
+| Relatório de comparação | Anotar o título anunciado ao abrir. Navegar por teclado até à ligação «Por tipo», ativá-la e anotar o anúncio no destino. Usar a navegação de tabelas do leitor para ouvir uma célula em «Totais e estados» e transcrever o valor e os cabeçalhos efetivamente anunciados. |
+
+Registar por ensaio: data, SHA que gerou o ficheiro, nome e SHA-256 do HTML, sistema operativo, versão do navegador, leitor de ecrã e idioma. Para cada passo, separar a expectativa da fala literal. Se foi possível executar o passo e não houve anúncio, registar «sem anúncio». Se não foi possível executá-lo, registar «não executado» e a causa.
+
+Não usar como transcrição o texto visível, a árvore de acessibilidade ou a saída do CI. Identificar separadamente ensaios em Windows e Linux, e indicar se o SHA é de uma PR ou da `main`. Este registo, sozinho, não fecha F06.3.
 
 
 ## Coerência das representações v1

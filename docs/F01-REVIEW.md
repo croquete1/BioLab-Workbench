@@ -1,5 +1,43 @@
 # Dossier de revisão técnica F01
 
+## Lote de decisão e ensaios Windows e Linux
+
+Revisão técnica por agente — não independente. [Reserva](https://github.com/croquete1/BioLab-Workbench/issues/7#issuecomment-7974144115) na base 2997cf5e5bec0a57aaa24a9bc1a7a74dcb8cd8ac. Proposta para decidir em conjunto no SHA do PR. A decisão documental não autoriza construção, importação, execução ou redistribuição.
+
+| Via | Decisão proposta para o lote real | Evidência que permite reabrir |
+|---|---|---|
+| R1 RDKit 2026.9.3 CPython | Adiar as duas wheels. Manter a exclusão de redistribuição das que contêm Amadeus. | [Origem e direitos](F01-DISTRIBUTIONS.md) da variante exata, incluindo dependências, composição nativa e avisos. Reavaliar apenas com atestação autenticada ou novo par de artefactos controlados. |
+| RDKit MinimalLib 2026.9.3 | Excluir o pacote publicado deste lote Python. Encerrar a pesquisa individual das 6 396 funções como via de seleção. | Exigir [prova por objeto](F01-ALTERNATIVES.md) e direitos, carregador revisto, equivalência e âmbito próprio antes de propor o perfil Node. Os nomes públicos não comprovam a origem. |
+| R2 Mol* 5.14.0 | Adiar o viewer pré-compilado. | [Prova do produtor](F01-ALTERNATIVES.md) ou construção controlada com entradas e avisos revistos, inventário do bundle e ensaio próprio do viewer. A correspondência de fontes não autentica o bundle. |
+| R3 OpenMM 8.6.1 | Manter a exclusão da distribuição e separar as quatro avaliações privadas do lote público. | [Dois builds por sistema](F01-BUILDS.md), mapas, atestações, revisão dos materiais e direitos e autorização privada. Aguardar material novo, sem reabrir a consulta JAMA. |
+
+O [inventário](UPSTREAMS.md) e as decisões anteriores sobre DrugClaw, ToolUniverse, Biomni, DeepMol, Vina, GROMACS, MedGemma e TDC mantêm-se. Nenhum modelo, peso ou dataset entra no lote. As fases que dependem destes componentes mantêm os critérios originais.
+
+### Conferência reproduzível
+
+Executar `python -m scripts.f01_batch` na raiz. O JSON reúne as seis receitas Linux/Windows e os dois âmbitos CPython completos com hashes, limites, entradas e pendências. Compara os oito SHA-256 antes de qualquer pedido. Quando uma receita ou âmbito mudar, rever o diff e atualizar as referências apenas após nova avaliação. Não usar os limites de construção como limites do ensaio.
+
+Com `--check-registries`, consultar apenas os três endpoints de metadados. Na base indicada, os hashes das duas wheels coincidiram com os do [registo PyPI](https://pypi.org/pypi/rdkit/2026.9.3/json) e o gitHead de [Mol*](https://registry.npmjs.org/molstar/5.14.0) coincidiu com o plano. Os endpoints de proveniência das duas wheels e de atestações do viewer devolveram HTTP 404. Isto não exclui outros canais. UNKNOWN indica consulta inconclusiva. REVIEW_REQUIRED exige conferir assinatura, produtor, revisão, parâmetros e digest antes de decidir. Nenhuma resposta ativa execução.
+
+### Ordem de aceitação
+
+1. Selecionar pelo menos uma via elegível com prova material nos dois sistemas. Hoje nenhuma reúne os requisitos. Não considerar um lote vazio aprovado nem repetir a inspeção do mesmo binário sem evidência nova.
+2. Para a única via implementada, conferir o par de wheels, CPython 3.15.3 final e os hashes de âmbito regenerados na main. O caso fixo CCO exige três átomos e C2H6O, com 512 MiB, 32 processos e 45 segundos, sem rede. Os planos de compilação não produzem por si as wheels fixadas. Um artefacto novo exige atualizar e rever o âmbito.
+3. Após revisão qualificada, obter aprovação humana separada dos comandos, recursos e SHA por sistema no dossier #7. Só então usar o workflow existente upstream-smoke. Guardar versão do runner, integridade, limites, RAM, estado da VRAM, disco, tempos, erros e limpeza. Conservar qualquer incompatibilidade e resultado negativo. Não reutilizar CI sintético como prova de candidato.
+4. Conferir os resultados dos dois sistemas com o [ADR-001](CORE.md), registar a decisão e validar o merge e a main antes de assinalar critérios. A escolha B mantém-se aprovada.
+
+## Separar a distribuição BioLab da avaliação privada de OpenMM
+
+Revisão técnica por agente — não independente. Base d0e59520b5cd6715a1270ecbf6d6f398b3e9fe13. O proprietário escolheu excluir OpenMM e JAMA da distribuição BioLab e manter a avaliação privada. Esta via permite preparar o pacote próprio sem aguardar outra resposta à [issue encerrada](https://github.com/openmm/openmm/issues/5687#issuecomment-7961098206). O [comentário do mantenedor](https://github.com/openmm/openmm/discussions/5685#discussioncomment-20632358) descreve intenção presumida. Os avisos dos [originais JAMA](https://math.nist.gov/javanumerics/jama/) não foram extrapolados para os deltas C++ de #2626 e #4870. Não é parecer jurídico.
+
+**Distribuição.** Excluir as fontes, os cabeçalhos, os binários, os plugins, as dependências empacotadas e os recursos OpenMM/JAMA. Conservar código próprio de inspeção, hashes, documentação e testes sintéticos. O [produtor](../scripts/release_source.py) e o [verificador](../scripts/release_verify.py) do ZIP de fonte recusam o pacote inteiro perante uma correspondência. Não removem ficheiros silenciosamente nem modificam o commit. Usam o índice local fixado pelo SHA-256 f234031fc93e7c2155646382882fbb1e21f20e7271f51e5f2021975317903a60, independente do pacote recebido. Mantê-lo junto ao verificador. Uma divergência exige revisão. A verificação cobre 747 hashes de conteúdo com normalização CRLF, nomes e diretórios conhecidos, bytes NUL e prefixos MZ, ELF e ZIP. Pode recusar ficheiros legítimos com esses padrões. Não deteta todas as cópias modificadas, fragmentos ou conteúdo recodificado. Rever o inventário e o SBOM antes de publicar. Nenhuma release foi publicada.
+
+**Prova.** Em Windows, Python 3.14.4, num clone sem filtro de objetos da base, 30 testes de release_source passaram com a alteração. As quatro combinações de jama_eig.h e jama_cholesky.h da revisão b399af4725573963b46d6c1083fdcf7a37615857, renomeadas e com LF ou CRLF, foram recusadas em memória. Os 298 ficheiros versionados da base passaram. O ZIP de fonte da base teve SHA-256 e8a1a050d26ceeab3c28875880e92ee256c2cfdc9dc180280e22a8355abe2a52. Este digest diz respeito apenas à base.
+
+**Avaliação privada.** Manter as [quatro medições v2](F01-BUILDS.md#dependências-por-objeto) separadas do pacote distribuível, duas por sistema. Não publicar os artefactos em Actions público. A via privada exige confirmar direitos de uso e transferência, custódia e retenção, materiais, isolamento, identidade e revisão independente do produtor e autorização de âmbito e recursos por SO. Não presumir que transferir entre entidades equivale a uso interno. A atestação tem de vincular os bytes e os mapas originais a cada execução. O perfil existente de GitHub Actions não é prova de disponibilidade de um produtor privado elegível. Não ativar o produtor adiado na #541.
+
+**Alternativas.** Substituir os cabeçalhos por implementações de outra origem exigiria adaptar os consumidores de Cholesky e Eigenvalue, rever licenças e repetir validação numérica e científica. Retirar os cabeçalhos sem alterar os consumidores invalida a receita atual. Preservar a versão e os testes para a avaliação privada. Nenhum dado ou peso adicional admitido. A exclusão da distribuição não fecha F01.2.
+
 ## Verificação do sistema Windows após a #516
 
 Revisão técnica por agente — não independente. [Os 22 nomes e 447 pares externos](F01-LLVM.md) foram verificados no processo de diagnóstico Windows local. A correspondência abrange as funções procuradas nos dez fornecedores e não demonstra que o carregador encontrará os mesmos módulos no ambiente restrito. Conservar a distinção entre o host observado, a imagem da CI e a futura imagem isolada. Antes de admitir materiais, exigir identificação e revisão da imagem concreta, resolução sob o isolamento aplicável e revisão dos termos. Não alterar a autorização de execução.
