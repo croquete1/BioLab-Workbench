@@ -1,10 +1,39 @@
 import unittest
+from unittest.mock import MagicMock, Mock, patch
+from subprocess import CompletedProcess
 
 from scripts import f01_qualification as q
 from tests.test_f01_sandbox import _valid_inspect
 
 
 class QualificationTests(unittest.TestCase):
+    def test_linux_cancel_rejects_oom_and_residual_pid(self):
+        state = dict(ExitCode=137, Running=False, OOMKilled=False, Pid=0, Error="")
+        for change in ({}, {"OOMKilled": True}, {"Pid": 1}, {"ExitCode": 0}, {"Running": True}):
+            replies = [CompletedProcess([], 0, stdout=x) for x in ("", "F01_LIMITS_OK", "", "137")]
+            with patch.object(q.sandbox, "_run", side_effect=replies), patch.object(
+                q.sandbox, "_docker_json", return_value={"State": {**state, **change}}
+            ):
+                if change:
+                    with self.assertRaises(q.sandbox.SandboxError):
+                        q.sandbox._cancel_linux_build_probe("a"*64)
+                else:
+                    self.assertTrue(q.sandbox._cancel_linux_build_probe("a"*64)["cancellation_verified"])
+
+    def test_windows_cancel_requires_live_job_and_complete_write(self):
+        with self.assertRaises(q.sandbox.SandboxError):
+            q.sandbox.run_windows(build_probe=True, synthetic_smoke_capacity=True)
+        root, kernel = MagicMock(), Mock()
+        kernel.WaitForSingleObject.return_value = 0
+        for size, terminated in ((1, True), (16777216, False), (16777216, True)):
+            (root / "load.bin").stat.return_value.st_size = size
+            with patch.object(q.sandbox, "_wait_for_empty_windows_job", return_value=terminated):
+                if size == 1 or not terminated:
+                    with self.assertRaises(q.sandbox.SandboxError):
+                        q.sandbox._cancel_windows_build_probe(root, 1, kernel, 2)
+                else:
+                    q.sandbox._cancel_windows_build_probe(root, 1, kernel, 2)
+
     def test_build_probe_does_not_replace_smoke_limits(self):
         doc = _valid_inspect()
         cfg = doc["HostConfig"]

@@ -124,14 +124,7 @@ def measure(report: dict) -> dict:
         raise ValueError("Unexpected build profile")
     if os.name != "nt":
         return sandbox.run_linux(build_probe=True)
-    job, kernel, rate = sandbox._windows_job(build_probe=True)
-    try:
-        if sandbox._windows_job_active_processes(job, kernel) != 0:
-            raise ValueError("Nonempty probe job")
-        return {"job_limits_read_back": True, "cpu_rate": rate, "disk_capacity_verified": False}
-    finally:
-        if not kernel.CloseHandle(job):
-            raise OSError("Job cleanup failed")
+    return sandbox.run_windows(build_probe=True)
 
 
 def main() -> None:
