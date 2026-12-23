@@ -170,8 +170,8 @@ def check_run(reference: Reference, cert: dict, times: list[datetime], run: dict
         build_job, signer = (selected_job(rows, name, run_id, attempt, reference.revision)
                              for name in names)
         runners = identifier(build_job["runner_id"]), identifier(signer["runner_id"])
-        if (runners[0] == runners[1] or not isinstance(build_job["labels"], list)
-                or runner_label not in build_job["labels"]):
+        if (runners[0] == runners[1] or build_job["labels"] != [runner_label]
+                or signer["labels"] != ["ubuntu-24.04"]):
             raise ValueError
         chronology = [timestamp(run["run_started_at"]), timestamp(build_job["started_at"]),
                       timestamp(build_job["completed_at"]), timestamp(signer["started_at"]),
@@ -355,11 +355,8 @@ def _read_pair(stream: BinaryIO | ReviewStream, system: str, workflow: str, revi
                 job = selected_job(jobs["jobs"], names[0], run["id"], run["run_attempt"], revision)
                 if receipts:
                     signers.append(selected_job(jobs["jobs"], names[1], run["id"], run["run_attempt"], revision))
-                if joint:
-                    labels = signers[-1].get("labels")
-                    if (len(jobs["jobs"]) != 2 or not isinstance(labels, list)
-                            or config["jobs"]["sign"] not in labels):
-                        raise ValueError
+                if joint and len(jobs["jobs"]) != 2:
+                    raise ValueError
                 uploads.append((decode(build.metadata_frame(stream)), run, job))
         if len(runners) != 4:
             raise ValueError
@@ -381,7 +378,7 @@ def _read_pair(stream: BinaryIO | ReviewStream, system: str, workflow: str, revi
             check_receipt(statement, times, observations[i], ids[i], run, job, signers[i])
     statements = [row[0] for row in exports]
     result = build.check_pair(statements, observations, key, delivery.materials(system),
-                              run_repository=origin.repository)
+                              run_repository=origin.repository, with_receipt=receipts)
     return {**result, "origin": vars(origin).copy(), "transfer_records_match": transfers, "artifact_ids": ids,
             "images": images, "receipt_fields_match": receipts,
             "run_ids": [run["id"] for _, run, _ in uploads],

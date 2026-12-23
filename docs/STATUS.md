@@ -2,6 +2,8 @@
 
 ## F01.2 — recolha Linux e identidade de versão
 
+A [consulta por digest](F01-EXTERNAL-REVIEW.md) da #577 não recuperou atestações no GitHub ou no índice Rekor v1. Foram comparadas as imagens históricas dos produtores e do CI. A prova complementar usa os rótulos dos planos sem alterar os oito checks. O leitor de evidência rejeita rótulos adicionais e campos de composição não declarados. Nenhum produtor admitido.
+
 A [qualificação de origem](F01-EXTERNAL-REVIEW.md) da #577 liga os seis planos a três inventários e 37 ficheiros por SHA-256 e blob Git. A cópia OpenMM em examples também consta das exclusões por identidade. Os arquivos RDKit e Mol* passaram os controlos estáticos descritos no dossier. Os quatro hashes OpenMM publicados coincidem com o registo. Continuam em falta atestações das entregas pretendidas, composição e direitos completos, produtor qualificado e validação dos ambientes reais. Execução NOT_RUN.
 
 A #577 acrescenta uma segunda prova sintética Windows com VHDX de 1 GiB após a limpeza do volume de 128 MiB. Ambas exigem erro de disco cheio, reposição de espaço e limpeza. Uma escrita parcial isolada deixa de contar como prova. O [dossier externo](F01-EXTERNAL-REVIEW.md) separa a revisão da PR, a qualificação dos seis planos e a autorização dos ensaios. Não existe aprovação externa registada para esta revisão.

@@ -36,6 +36,22 @@ Conferi os identificadores com [as distribuições fixadas](F01-DISTRIBUTIONS.md
 
 ### Provas ainda necessárias
 
+#### Canais alternativos e ambiente do produtor
+
+Na [reserva #8004346664](https://github.com/croquete1/BioLab-Workbench/issues/7#issuecomment-8004346664), consultei os SHA-256 das duas wheels, do tarball e dos quatro arquivos conda acima. O GET GitHub por sujeito usou [users](https://docs.github.com/en/rest/users/attestations) para kuelumbus e [orgs](https://docs.github.com/en/rest/orgs/attestations) para molstar e conda-forge, com o segmento final `attestations/sha256:<digest>`. Sete respostas 404. Como controlo, a organização cli devolveu uma atestação para o [ficheiro de checksums v2.108.0](https://github.com/cli/cli/releases/tag/v2.108.0), SHA-256 4fd0bf8b248d6a2c9f8a2701af24241e577d0995c5bba6cdcc2e4cf81ed13cac. O controlo confirma o funcionamento dessa consulta, sem garantir acesso às outras contas.
+
+O POST para https://rekor.sigstore.dev/api/v1/index/retrieve com o campo hash igual a `sha256:<digest>` devolveu HTTP 200 e lista vazia nos sete casos. A pesquisa só cobre o índice consultado. Não excluir registos sob outra identidade, manifesto ou serviço. Se o produtor fornecer um bundle, verificar assinatura, identidade, sujeito, materiais e recibos antes de o aceitar.
+
+| Execução e job | Imagem declarada no log Linux | Imagem declarada no log Windows |
+|---|---|---|
+| RDKit cp315 | [ubuntu-26.04 20261116.88.1](https://github.com/kuelumbus/rdkit-pypi/actions/runs/45970542734/job/140409611486) | [windows-2022 20261116.370.1](https://github.com/kuelumbus/rdkit-pypi/actions/runs/45970542734/job/140409611473) |
+| OpenMM cp315 CUDA 13.4 | [ubuntu-26.04 20261101.186.1](https://github.com/conda-forge/openmm-feedstock/actions/runs/43277925604/job/131391200218) | [windows-2022 20261101.353.1](https://github.com/conda-forge/openmm-feedstock/actions/runs/43277925604/job/131391201053) |
+| BioLab sintético b210a41 | [ubuntu-26.04 20261214.36.1](https://github.com/croquete1/BioLab-Workbench/actions/runs/51393615623/job/158794370182) | [windows-2025-vs2026 20261213.340.1](https://github.com/croquete1/BioLab-Workbench/actions/runs/51393615623/job/158794370452) |
+
+Para Mol*, a listagem Actions no gitHead fixado devolveu zero runs. Não inferir o ambiente do pacote a partir do lock. Os logs acima descrevem o anfitrião e não comprovam a imagem interior ou os bytes ligados. A [prova complementar](../.github/workflows/f01-environments.yml) pede os rótulos dos planos e regista a versão observada em cada execução. A matriz protegida usa latest e continua separada. A fixture Linux usa Ubuntu e a Windows usa recursos sintéticos. Nenhuma qualifica sozinha o produtor real.
+
+No perfil F01 v1, exigir apenas os campos definidos no statement, predicado e metadados. O fluxo com recibo valida o produto auxiliar antes da comparação. Um campo de composição adicional exige revisão explícita, mesmo quando repetido nas duas construções. Os 22 materiais RDKit, 16 Mol* e 33 OpenMM por plataforma têm URI distintos dentro de cada plano. Esta contagem inclui fontes, ferramentas e entradas declaradas. A atribuição transitiva final continua dependente dos mapas e avisos ligados às saídas.
+
 Na raiz do checkout revisto, usar `python -m scripts.f01_batch`. Confrontar os seis campos sha256 dos planos com PLANS e os dois âmbitos com SCOPES em [f01_batch.py](../scripts/f01_batch.py). Ler source, input_sha256, tool_sha256, recipe, requirements e pending de cada plano. Exigir execution_authorized falso e execution igual a NOT_RUN. Para cada par Linux e Windows, aplicar os mesmos critérios de [reprodução e atribuição](F01-BUILDS.md).
 
 | Via | Evidência a obter do produtor | Exclusão que se mantém |

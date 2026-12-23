@@ -164,6 +164,15 @@ class CIProtectionTests(unittest.TestCase):
         declarations = re.findall(r'^\s*-\s*uses:\s*actions/([^@\s]+)@([^\s#]+)',
                                   workflow, flags=re.MULTILINE)
         self.assertEqual(len(declarations), 9)
+        synthetic = (Path(__file__).resolve().parents[1] / '.github/workflows/f01-environments.yml').read_text(
+            encoding='utf-8')
+        self.assertIn("os: [ubuntu-24.04, windows-2025]", synthetic)
+        self.assertIn("python-version: '3.15.3'", synthetic)
+        self.assertIn('persist-credentials: false', synthetic)
+        self.assertIn('python -m scripts.f01_sandbox ', synthetic)
+        for forbidden in ('workflow_dispatch', 'pull_request_target', 'secrets.', 'f01_artifact_smoke', 'write'):
+            self.assertNotIn(forbidden, synthetic)
+        self.assertEqual(dict(re.findall(r'uses: actions/([^@\s]+)@([^\s]+)', synthetic)), ci.ACTION_PINS)
         self.assertEqual(set(declarations), set(ci.ACTION_PINS.items()))
         self.assertIn("approval_comment_id_linux", workflow)
         self.assertIn("approval_comment_id_windows", workflow)

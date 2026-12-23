@@ -41,7 +41,7 @@ def attempt(number, system):
     for index, name in enumerate(("build", "sign")):
         jobs.append({**shared, "id": number * 10 + index, "name": name, "run_id": number,
                      "runner_id": number * 100 + index, "runner_group_name": "GitHub Actions",
-                     "labels": ["ubuntu-24.04" if system == "linux-x64" else "windows-2025"],
+                     "labels": ["ubuntu-24.04" if index == 1 or system == "linux-x64" else "windows-2025"],
                      "started_at": f"2026-01-01T10:0{index*2}:00Z",
                      "completed_at": f"2026-01-01T10:0{index*2+2}:00Z"})
     return run, {"total_count": 2, "jobs": jobs}
@@ -99,6 +99,8 @@ class ProducerTests(unittest.TestCase):
                 (0, "run_attempt", 2), (0, "head_sha", "b" * 40), (0, "event", "pull_request"),
                 (1, "total_count", 3), (2, "head_branch", "other"), (2, "id", True),
                 (4, "labels", ["self-hosted"]), (4, "completed_at", "2026-01-01T10:04:00Z"),
+                (4, "labels", [producer.build.plan("openmm", system)["requirements"]["runner"], "self-hosted"]),
+                (5, "labels", ["ubuntu-24.04", "self-hosted"]), (5, "labels", ["windows-2025"]),
                 (5, "runner_id", 100), (5, "runner_id", 201), (5, "conclusion", "failure"),
                 (5, "started_at", "2026-01-01T10:03:01Z"), (5, "name", "build"),
             ):
