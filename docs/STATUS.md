@@ -2,6 +2,8 @@
 
 ## F01.2 — recolha Linux e identidade de versão
 
+A #577 acrescenta no Linux uma árvore de ficheiros gerida pelo supervisor. O ficheiro de dados e a saída do compilador partilham a quota de 10 GiB. Os caminhos continuam inacessíveis ao contentor. O perfil nativo Linux permanece aberto. Os recibos identificam o proprietário comum dos dois jobs.
+
 A #577 testa a quota NTFS de 10 GiB no AppContainer com reserva física de 256 MiB para metadados. O ensaio exige recusa de excesso e escrita de bytecode após libertação de espaço. Não extrapolar o resultado para Linux ou para os compiladores dos upstreams.
 
 A #577 substitui a prova de armazenamento limitada ao anfitrião por uma prova de fluxo dedicado de 10 GiB. A escrita e a releitura isoladas são sequenciais, numa fase separada da compilação. O contrato de produção continua bloqueado até demonstrar espaço útil para ficheiros dos compiladores, revisão qualificada, proveniência e identidade independente do signatário.

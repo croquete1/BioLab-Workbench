@@ -1285,12 +1285,53 @@ def _store_stream(source: BinaryIO, target: BinaryIO, directory: str) -> str:
     return digest.hexdigest()
 
 
-def _dedicated_stream(launch: Callable[[bool, BinaryIO, Callable[[], None]], None]) -> dict[str, object]:
+def _install_compiler_output(root: Path, store: BinaryIO, compiled: bytes) -> dict[str, object]:
+    """Exercise a fixed file tree. Only this process can name or mutate files."""
+    if not 0 < len(compiled) <= 65536 or os.fstat(store.fileno()).st_size != BUILD_SCRATCH:
+        raise SandboxError("Invalid compiler fixture or backing file")
+    build = root / "build"
+    build.mkdir()
+    stage = build / "fixture.tmp"
+    output = build / "fixture.dump"
+
+    def append(target: BinaryIO, data: bytes) -> None:
+        used = os.fstat(store.fileno()).st_size + os.fstat(target.fileno()).st_size
+        if used + len(data) > BUILD_SCRATCH:
+            raise OverflowError("Aggregate quota exceeded")
+        if target.write(data) != len(data):
+            raise SandboxError("Incomplete compiler output")
+        target.flush()
+
+    with stage.open("xb", buffering=0) as target:
+        for index in range(2):
+            try:
+                append(target, b"x")
+            except OverflowError:
+                pass
+            else:
+                raise SandboxError("Overflow accepted")
+            if index == 0:
+                store.truncate(BUILD_SCRATCH - len(compiled))
+                os.fsync(store.fileno())
+                append(target, compiled)
+                os.fsync(target.fileno())
+    stage.rename(output)
+    if output.read_bytes() != compiled or output.stat().st_size + os.fstat(store.fileno()).st_size != BUILD_SCRATCH:
+        raise SandboxError("File tree verification failed")
+    return {"aggregate_bytes": BUILD_SCRATCH, "output_bytes": len(compiled),
+            "output_sha256": hashlib.sha256(compiled).hexdigest(), "extra_byte_rejected": True,
+            "native_mount": False}
+
+
+def _dedicated_stream(launch: Callable[[bool, BinaryIO, Callable[[], None]], None],
+                      *, compiler: Callable[[], bytes] | None = None) -> dict[str, object]:
     started = time.monotonic()
     with tempfile.TemporaryDirectory(prefix="f01-stream-") as directory:
         if shutil.disk_usage(directory).free < BUILD_SCRATCH * 2:
             raise SandboxError("Insufficient space for dedicated storage")
-        with tempfile.TemporaryFile(dir=directory) as store:
+        tree = {}
+        root = Path(directory)
+        with (root / "blocks.bin").open("x+b") as store:
             digest = ""
 
             def receive(source: BinaryIO) -> None:
@@ -1315,7 +1356,9 @@ def _dedicated_stream(launch: Callable[[bool, BinaryIO, Callable[[], None]], Non
                     launch(writing, child, exchange)
             if not digest or store.tell() != BUILD_SCRATCH:
                 raise SandboxError("Stream consumption incomplete")
-    return {"verified_runner_bytes": BUILD_SCRATCH, "isolated_stream_bytes": BUILD_SCRATCH,
+            if compiler is not None:
+                tree = _install_compiler_output(root, store, compiler())
+    return {"mediated_tree": tree, "verified_runner_bytes": BUILD_SCRATCH, "isolated_stream_bytes": BUILD_SCRATCH,
             "elapsed_ms": int((time.monotonic() - started) * 1000), "sha256": digest,
             "sandbox_access": False, "filesystem_capacity_verified": False}
 
@@ -1342,7 +1385,27 @@ def _linux_stream(container_id: str) -> dict[str, object]:
                 if proc.poll() is None:
                     proc.kill()
 
-    return _dedicated_stream(launch)
+    def compile_fixture() -> bytes:
+        result = subprocess.run(
+            ["docker", "exec", "-i", container_id, "mawk", "-W", "dump", "-f", "-"],
+            input=b"function sum(x, y) { return x + y } BEGIN { print sum(2, 3) }\n",
+            capture_output=True, timeout=10, check=True,
+        )
+        if b"sum" not in result.stdout or not 1 <= len(result.stdout) <= 65536:
+            raise SandboxError("Missing compiler dump")
+        return result.stdout
+
+    driver = _require_success(_run(["docker", "info", "--format", "{{.Driver}}"]), "driver")
+    if not re.fullmatch("[a-z0-9._-]{1,48}", driver):
+        raise SandboxError("Invalid driver")
+    report = _dedicated_stream(launch, compiler=compile_fixture)
+    report["docker_driver"] = driver
+    status = json.loads(_require_success(_run(["docker", "info", "--format", "{{json .DriverStatus}}"]),
+                                         "driver status"))
+    for key, value in status or []:
+        if key == "Backing Filesystem" and re.fullmatch("[a-zA-Z0-9._-]{1,48}", value):
+            report["backing_filesystem"] = value
+    return report
 
 
 def _cancel_linux_build_probe(container_id: str) -> dict[str, object]:

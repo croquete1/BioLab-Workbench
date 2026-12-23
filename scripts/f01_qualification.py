@@ -112,6 +112,8 @@ def inventory(candidate: str, system: str, env: Mapping[str, str]) -> dict:
         raise ValueError("Unexpected synthetic runner or workflow")
     contract = prep.contract(candidate, system, revision, origin)
     return {"workflow": name, "revision": revision, "contract_sha256": prep.build.fingerprint(contract),
+            "producer_owner_id": origin.owner_id, "receipt_owner_id": origin.owner_id,
+            "independent_signer_verified": False,
             "image": env["ImageOS"], "version": env["ImageVersion"], "limits_required": contract["producer"]["limits"],
             "producer_qualified": False, "execution_authorized": False, "private_required": contract["private_required"]}
 

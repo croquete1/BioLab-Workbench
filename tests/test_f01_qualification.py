@@ -12,6 +12,25 @@ from tests.test_f01_sandbox import _valid_inspect
 
 
 class QualificationTests(unittest.TestCase):
+    def test_compiler_tree_shares_one_quota(self):
+        with tempfile.TemporaryDirectory() as directory, patch.object(q.sandbox, "BUILD_SCRATCH", 1024):
+            root = Path(directory)
+            with (root / "blocks.bin").open("x+b") as store:
+                store.write(bytes(1024))
+                store.flush()
+                for bad in (b"", bytes(65537)):
+                    with self.assertRaises(q.sandbox.SandboxError):
+                        q.sandbox._install_compiler_output(root, store, bad)
+                result = q.sandbox._install_compiler_output(root, store, b"compiled")
+                self.assertEqual(result["aggregate_bytes"], 1024)
+                self.assertTrue(result["extra_byte_rejected"])
+                self.assertFalse(result["native_mount"])
+                self.assertEqual((root / "build" / "fixture.dump").read_bytes(), b"compiled")
+                self.assertFalse((root / "build" / "fixture.tmp").exists())
+                self.assertEqual((root / "blocks.bin").stat().st_size, 1016)
+                with self.assertRaises(q.sandbox.SandboxError):
+                    q.sandbox._install_compiler_output(root, store, b"x")
+
     def test_quota_only_on_verified_disposable_image(self):
         image = Path.cwd() / "workspace.vhdx"
         label = "F01" + "a" * 16
@@ -182,6 +201,8 @@ class QualificationTests(unittest.TestCase):
                            "GITHUB_WORKFLOW_SHA": "a"*40, "GITHUB_RUN_ATTEMPT": "1", "GITHUB_SHA": "a"*40,
                            "GITHUB_REF": ref, "GITHUB_EVENT_NAME": event, "ImageOS": "fixture", "ImageVersion": "1"}
                     report = q.inventory(candidate, system, env)
+                    self.assertEqual(report["producer_owner_id"], report["receipt_owner_id"])
+                    self.assertFalse(report["independent_signer_verified"])
                     self.assertFalse(report["producer_qualified"] or report["execution_authorized"])
                     self.assertEqual(report["private_required"], candidate == "openmm")
                     for key in ("GITHUB_REPOSITORY_ID", "GITHUB_REPOSITORY_OWNER_ID", "GITHUB_REF",
