@@ -1,5 +1,18 @@
 # F01.1 — Proveniência, composição e decisão sobre as distribuições prioritárias
 
+## RDKit 2026.09.3 — correspondência na matriz conda-forge
+
+Revisão técnica por agente — não independente. [Reserva](https://github.com/croquete1/BioLab-Workbench/issues/7#issuecomment-7975537020), base 7429d41310f2a4d6813b90138532804aa676ac53. Proposta de aceitar a igualdade de conteúdo declarado nos logs para comparação documental. A conclusão anterior sobre falta de correspondência dos dois núcleos aplicava-se apenas aos jobs cp315. O [feedstock](https://github.com/conda-forge/rdkit-feedstock/tree/0d4f686ae075bc05edf39602b3217340ebaf0a9e) produz o mesmo nome de núcleo em vários jobs. A pesquisa nos cinco jobs Python x64 de cada sistema encontrou o hash do núcleo publicado no job cp313 em ambos. Os bindings continuam cp315.
+
+| Sistema | Núcleo librdkit | Binding rdkit |
+|---|---|---|
+| Linux | [140307052525](https://github.com/conda-forge/rdkit-feedstock/actions/runs/45938475795/job/140307052525), h61648e3_0 | [140307052651](https://github.com/conda-forge/rdkit-feedstock/actions/runs/45938475795/job/140307052651), py315h3591770_0 |
+| Windows | [116](https://dev.azure.com/conda-forge/84710dde-1620-425b-80d0-4cf5baca359d/_apis/build/builds/1636108/logs/116?api-version=7.1), h1f2d52e_0 | [148](https://dev.azure.com/conda-forge/84710dde-1620-425b-80d0-4cf5baca359d/_apis/build/builds/1636108/logs/148?api-version=7.1), py315h5b87cfc_0 |
+
+Executar `python -m scripts.f01_rdkit_matrix pasta` com os logs originais sem conversão de fins de linha (ID da tabela seguido de .log) e os quatro arquivos do [canal](https://conda.anaconda.org/conda-forge/) sob linux-64 e win-64. O [verificador](../scripts/f01_rdkit_matrix.py) fixa os oito hashes e exige que a linha SHA256 pertença à inspeção do nome exato. Em Windows, conferência em memória dos quatro arquivos publicados e logs. Não demonstra qual job fez upload, identidade autenticada do produtor ou compatibilidade de execução. A API GitHub de atestações do feedstock devolveu HTTP 404 para cada digest consultado.
+
+Manter a seleção adiada. A divergência run_exports Linux, fecho transitivo, avisos e direitos continuam pendentes. Não trocar o intérprete, substituir a wheel por conda no executor ou transpor a autorização entre perfis. Nenhuma instalação, importação, execução ou redistribuição.
+
 ## Alternativas e tipos de letra incorporados
 
 Revisão técnica por agente — não independente. [Reserva](https://github.com/croquete1/BioLab-Workbench/issues/7#issuecomment-7964032574), base 086c72e100bea0345b9b9409567d9dcb5c8ba57f. Análise estática em Windows, sem instalação, compilação ou importação de candidatos. Sem dados ou pesos adicionais. O [verificador](../scripts/f01_wheel_rights.py) compara as duas alternativas com identidades fixadas e inventaria as fontes da wheel RDKit estável. Não qualifica um produtor.

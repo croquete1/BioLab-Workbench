@@ -1,5 +1,9 @@
 # Estado e continuidade
 
+## F01 — Viewer mínimo e matriz RDKit
+
+A [#564](https://github.com/croquete1/BioLab-Workbench/pull/564) entrou em 7429d41 com [aprovação do proprietário em regime F01 assistido](https://github.com/croquete1/BioLab-Workbench/pull/564#issuecomment-7975127621) e [CI pós-merge](https://github.com/croquete1/BioLab-Workbench/actions/runs/51219870045). Perfis [Mol*](F01-VIEWER.md) preparados com 164 caminhos sem dependência declarada do encoder. Os quatro arquivos [RDKit conda](F01-DISTRIBUTIONS.md) correspondem a logs da matriz. Próximo passo: rever materiais, produtor e ambiente para construções autorizadas e verificar atestações reais. Construções e candidatos NOT_RUN. F01 aberta, 3/47 e 1/14.
+
 ## F01 — Alternativa PDBe
 
 A [#563](https://github.com/croquete1/BioLab-Workbench/pull/563) entrou em 5aa674e com [aprovação do proprietário em regime F01 assistido](https://github.com/croquete1/BioLab-Workbench/pull/563#issuecomment-7974800642) e [CI pós-merge](https://github.com/croquete1/BioLab-Workbench/actions/runs/51217730451). A [alternativa PDBe](F01-ALTERNATIVES.md) tem prova de publicação e correspondência de 130 ficheiros do CI para 3.14.0. Os oito bundles avaliados incluem o codec excluído. Próximo passo R2: obter uma construção viewer-only atestada sem o codec e confirmar avisos e funcionamento offline. Candidatos NOT_RUN. F01 aberta, 3/47 e 1/14.
