@@ -36,6 +36,19 @@ def analyze(doc):
 
 
 class ViewerTests(unittest.TestCase):
+    def test_accounting_per_output(self):
+        doc = sample()
+        coverage = analyze(doc)["coverage"]
+        self.assertEqual(coverage[viewer.JS], {
+            "bytes": 100, "source_bytes": 3, "dependency_bytes": 80, "unattributed_bytes": 17,
+        })
+        self.assertEqual(coverage[viewer.CSS], {
+            "bytes": 19, "source_bytes": 14, "dependency_bytes": 0, "unattributed_bytes": 5,
+        })
+        doc["outputs"][viewer.CSS]["inputs"][STYLE]["bytesInOutput"] = 0
+        with self.assertRaisesRegex(ValueError, "por saída"):
+            analyze(doc)
+
     def test_style_exclusion_never_reproduces_asset(self):
         prefix = b"before\n"
         line = b"background-image: url(data:image/png;base64,private-marker);\n"

@@ -1,5 +1,11 @@
 # Mol* 5.14.0 — perfil de teste JS/CSS
 
+## Atribuição por saída
+
+Na base 2f1e0cb, a contribuição de React no JavaScript permitia aceitar CSS com todos os valores bytesInOutput a zero. Cada saída passa a exigir alguma contribuição positiva e um total atribuído até ao tamanho declarado. O relatório coverage separa bytes atribuídos a caminhos src/ (source_bytes), a pacotes (dependency_bytes) e o saldo sem atribuição (unattributed_bytes). A soma das três parcelas corresponde ao tamanho da saída. O saldo pode incluir código gerado e exige revisão. A classificação por caminho não comprova autoria ou direitos.
+
+O comparador de duas entregas preserva o relatório comum em composition após conferir a igualdade dos blocos medidos e os campos das declarações. O hash cobre também o mapa. A comparação mantém bundle_verified, attestation_verified, codec_absence_proven e execution_authorized falsos. Sem alteração dos perfis ou dos hashes de aprovação.
+
 ## Proposta mínima para duas entregas por sistema
 
 Revisão técnica por agente — não independente. [Reserva](https://github.com/croquete1/BioLab-Workbench/issues/7#issuecomment-7975344120), base 7429d41310f2a4d6813b90138532804aa676ac53. Avaliar o perfil separado f01-viewer-direct-v1. O [lote](F01-REVIEW.md) anterior permanece inalterado. Não executar sem revisão e autorização específicas. Não foram instalados pacotes, compiladas fontes ou obtidas atestações de construções reais.

@@ -1,5 +1,20 @@
 # F01.1 — componentes nativos do perfil Sass direto
 
+## Avisos de Go no esbuild 0.28.2
+
+Revisão técnica por agente — não independente. [Reserva #7](https://github.com/croquete1/BioLab-Workbench/issues/7#issuecomment-7987955614), base 17e6169. Em 2026-12-23 conferi os SRI e os dois SHA-256 abaixo em memória, sem executar pacotes. Para repetir, fornecer o membro binário ao modo go-paths de scripts.f01_native em cada sistema. O resumo cobre caminhos .go ASCII de golang.org/x delimitados por NUL, únicos, ordenados e terminados por LF.
+
+| Referência em src/vendor de Go 1.26.5 | Versão de referência | Caminhos Linux / Windows |
+|---|---|---|
+| x/crypto | v0.46.1-0.20251210140736-7dacc380ba00 | 14 / 14 |
+| x/net | v0.47.1-0.20260417193450-705de46f8788 | 16 / 16 |
+| x/sys | v0.39.0 | 3 / 3 |
+| x/text | v0.32.0 | 12 / 12 |
+
+O [manifesto Go](https://github.com/golang/go/blob/c19862e5f8415b4f24b189d065ed739517c548ba/src/vendor/modules.txt) tem SHA-256 c2bc3fe5036bd9492821644ca271517e45a3841b987bcf7295c4c7bbb2e936e1. Em cada [diretório de módulo](https://github.com/golang/go/tree/c19862e5f8415b4f24b189d065ed739517c548ba/src/vendor/golang.org/x), LICENSE e PATENTS coincidem byte a byte por SHA-256 com os de Go indicados abaixo. Os oito caminhos unix adicionais no Linux referem x/sys c0bba94af5f8, cujo LICENSE difere. Conservar ambos os textos e o aviso de patentes. Para redistribuição, preservar copyright, condições e exclusões de responsabilidade nas fontes e reproduzir esses elementos na documentação dos binários, sem sugerir endosso.
+
+Proposta de avaliação documental apenas dos avisos de raiz. Os caminhos não demonstram as versões ligadas nem excluem outros avisos, incluindo tabelas Unicode. Manter a distribuição adiada. Sem dados ou pesos. A opção de continuar sem distribuir o compilador evita incluir estes binários no viewer.
+
 A [verificação posterior das assinaturas](F01-NPM-PROVENANCE.md) cobre os dois arquivos esbuild. O modo provenance abaixo mantém-se limitado à comparação do payload.
 
 [Reserva](https://github.com/croquete1/BioLab-Workbench/issues/7#issuecomment-7916719308). Revisão técnica por agente — não independente. Base a8f045027395f4a42750d20368aba53610f4ebcd. Observações estáticas em Windows. Sem instalação ou execução dos componentes.
