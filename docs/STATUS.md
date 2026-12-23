@@ -1,5 +1,9 @@
 # Estado e continuidade
 
+## F01 — Decisão conjunta sobre o lote real
+
+A [#562](https://github.com/croquete1/BioLab-Workbench/pull/562) entrou em 2997cf5 com [aprovação do proprietário em regime F01 assistido](https://github.com/croquete1/BioLab-Workbench/pull/562#issuecomment-7974137542) e [CI pós-merge](https://github.com/croquete1/BioLab-Workbench/actions/runs/51213345748). O [lote](F01-REVIEW.md) reúne seis planos de compilação e dois âmbitos CPython. Nenhum par elegível. Próximo passo material para R1: prova autenticada do produtor para os dois artefactos, composição e direitos revistos. R2 e R3 sem âmbito executável. Ensaios de candidatos NOT_RUN. F01.1, F01.2 e aceitação final da F01.3 abertas, 3/47 e 1/14.
+
 ## F01 — Identidade funcional e inicialização
 
 A [#561](https://github.com/croquete1/BioLab-Workbench/pull/561) entrou em 10a2805 com [aprovação do proprietário em regime F01 assistido](https://github.com/croquete1/BioLab-Workbench/pull/561#issuecomment-7972831962) e [CI pós-merge](https://github.com/croquete1/BioLab-Workbench/actions/runs/51204726901). A [revisão dos registos](F01-ALTERNATIVES.md) identifica o papel de 266 funções sem pistas diretas. Faltam atribuição por objeto, revisão dos acessos indiretos, do ambiente e do carregador, e autorização. Candidatos NOT_RUN. F01 aberta, 3/47 e 1/14.
