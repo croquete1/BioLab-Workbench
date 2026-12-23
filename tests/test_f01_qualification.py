@@ -2,6 +2,7 @@ import hashlib
 import io
 import os
 import tempfile
+from pathlib import Path
 import unittest
 from unittest.mock import MagicMock, Mock, patch
 from subprocess import CompletedProcess
@@ -11,6 +12,22 @@ from tests.test_f01_sandbox import _valid_inspect
 
 
 class QualificationTests(unittest.TestCase):
+    def test_quota_only_on_verified_disposable_image(self):
+        image = Path.cwd() / "workspace.vhdx"
+        label = "F01" + "a" * 16
+        with patch.object(q.sandbox, "_powershell") as run:
+            for args in ((image, "C", label), (image, "Z", "wrong"), (Path("workspace.vhdx"), "Z", label),
+                         (image.with_name("other.vhdx"), "Z", label)):
+                with self.assertRaises(q.sandbox.SandboxError):
+                    q.sandbox._configure_build_quota(*args)
+            run.assert_not_called()
+            q.sandbox._configure_build_quota(image, "Z", label)
+            script = run.call_args.args[0]
+            self.assertEqual(run.call_args.kwargs["environment"]["F01_BYTES"], "10737418240")
+            for check in ("$disk.IsBoot", "$disk.IsSystem", "$partition.DiskNumber", "$volume.FileSystemLabel"):
+                self.assertLess(script.index(check), script.index("quota enforce"))
+            self.assertIn("quota modify $volume.Path", script)
+
     def test_exact_stream_header_and_binary_round_trip(self):
         payload = bytes(range(256))
 

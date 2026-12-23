@@ -739,25 +739,53 @@ BUILD_CPUS = 2
 BUILD_SCRATCH = 10 * 1024**3
 LINUX_RESIDENT = 5 * 1024**3
 WINDOWS_RESIDENT = 10112 * 1024**2
+WINDOWS_METADATA_RESERVE = 256 * 1024**2
 WINDOWS_STORAGE_PROBE = """
-import os
+import ctypes, errno, os
 from pathlib import Path
 root = Path(os.environ["F01_SANDBOX_DIR"])
+def space():
+    available, total, physical = (ctypes.c_ulonglong() for _ in range(3))
+    if not ctypes.windll.kernel32.GetDiskFreeSpaceExW(str(root), ctypes.byref(available),
+                                                     ctypes.byref(total), ctypes.byref(physical)):
+        raise OSError("capacity query failed")
+    return available.value, physical.value
+
+quota = 10737418240
+available, physical = space()
+if available != quota or physical <= quota:
+    raise ValueError(f"quota unavailable {available} physical {physical}")
 block = bytearray(os.urandom(4 * 1024**2))
 with (root / "capacity.bin").open("xb", buffering=0) as target:
-    for index in range(2528):
+    for index in range(2560):
         block[:8] = index.to_bytes(8, "little")
         if target.write(block) != len(block):
             raise OSError("short write")
     os.fsync(target.fileno())
 with (root / "capacity.bin").open("rb", buffering=0) as source:
     check = bytearray(len(block))
-    for index in range(2528):
+    for index in range(2560):
         block[:8] = index.to_bytes(8, "little")
         if source.readinto(check) != len(check) or check != block:
             raise OSError("storage mismatch")
     if source.read(1):
         raise OSError("unexpected trailing data")
+available, physical = space()
+if available != 0 or physical < 1048576:
+    raise ValueError("quota not binding")
+with (root / "capacity.bin").open("r+b", buffering=0) as target:
+    target.seek(quota)
+    try:
+        target.write(b"x")
+    except OSError as error:
+        if error.errno != errno.ENOSPC and getattr(error, "winerror", None) not in (112, 1295, 1816):
+            raise
+    else:
+        raise ValueError("overflow accepted")
+    if os.fstat(target.fileno()).st_size != quota:
+        raise ValueError("overflow changed file")
+    target.truncate(10112 * 1024**2)
+    os.fsync(target.fileno())
 """
 
 
@@ -2432,7 +2460,7 @@ if hashlib.file_digest(source, "sha256").hexdigest().encode("ascii") != expected
         probe_code = WINDOWS_STORAGE_PROBE
     elif probe_kind == "build-cancel" and candidate_dir is None:
         probe_code = """
-import hashlib, os, time
+import hashlib, os, time, py_compile
 from pathlib import Path
 root = Path(os.environ["F01_SANDBOX_DIR"])
 with (root / "load.bin").open("xb") as f:
@@ -2442,6 +2470,14 @@ with (root / "load.bin").open("xb") as f:
     os.fsync(f.fileno())
 source = "def sum_pair(x, y): return x + y"
 reference = compile(source, "<fixture>", "exec")
+tree = root / "build"
+tree.mkdir()
+unit = tree / "fixture.py"
+unit.write_text(source, encoding="ascii")
+output = tree / "fixture.pyc"
+py_compile.compile(str(unit), cfile=str(output), doraise=True)
+if not output.is_file() or output.stat().st_size <= 16:
+    raise ValueError("compiler output missing")
 started = time.monotonic()
 rounds = 0
 while time.monotonic() - started < 20:
@@ -2698,6 +2734,30 @@ def _windows_stream(root: Path, parent: Path, job: int, kernel: object, sid: int
     return _dedicated_stream(launch)
 
 
+def _configure_build_quota(image: Path, drive: str, label: str) -> None:
+    if (image.name != "workspace.vhdx" or not image.is_absolute()
+            or not re.fullmatch("[D-Z]", drive) or not re.fullmatch("F01[0-9a-f]{16}", label)):
+        raise SandboxError("Invalid quota target")
+    script = r"""
+$ErrorActionPreference = 'Stop'
+$image = Get-DiskImage -ImagePath $env:F01_IMAGE
+$disk = $image | Get-Disk
+$partition = Get-Partition -DriveLetter $env:F01_LETTER
+$volume = $partition | Get-Volume
+if (!$image.Attached -or $disk.IsBoot -or $disk.IsSystem -or
+    $disk.Number -ne $partition.DiskNumber -or $volume.FileSystemLabel -ne $env:F01_LABEL -or
+    $volume.FileSystem -ne 'NTFS' -or !$volume.Path) { throw 'unverified quota volume' }
+$fsutil = Join-Path $env:SYSTEMROOT 'System32\fsutil.exe'
+$user = [System.Security.Principal.WindowsIdentity]::GetCurrent().Name
+& $fsutil quota enforce $volume.Path
+if ($LASTEXITCODE -ne 0) { throw 'quota enforcement failed' }
+& $fsutil quota modify $volume.Path $env:F01_BYTES $env:F01_BYTES $user
+if ($LASTEXITCODE -ne 0) { throw 'quota configuration failed' }
+"""
+    _powershell(script, environment={"F01_IMAGE": str(image), "F01_LETTER": drive,
+                                     "F01_LABEL": label, "F01_BYTES": str(BUILD_SCRATCH)}, timeout=45)
+
+
 def _verify_windows_storage(root: Path, job: int, kernel: object, process: int) -> None:
     import ctypes
     from ctypes import wintypes
@@ -2707,7 +2767,8 @@ def _verify_windows_storage(root: Path, job: int, kernel: object, process: int) 
             or not kernel.GetExitCodeProcess(process, ctypes.byref(code)) or code.value != 0
             or _windows_job_active_processes(job, kernel) != 0
             or (root / "capacity.bin").stat().st_size != WINDOWS_RESIDENT):
-        raise SandboxError("Incomplete isolated storage check")
+        detail = _read_windows_probe_log(root / "probe-startup.log") if code.value else ""
+        raise SandboxError(f"Incomplete isolated storage check, exit={code.value} {detail}")
 
 
 def _cancel_windows_build_probe(root: Path, job: int, kernel: object, process: int) -> int:
@@ -2806,7 +2867,7 @@ def run_windows(
             if candidate_mode or synthetic_smoke_capacity else WINDOWS_VHD_LIMIT_BYTES
         )
         if build_probe and not stream_probe:
-            volume_limit = BUILD_SCRATCH
+            volume_limit = BUILD_SCRATCH + WINDOWS_METADATA_RESERVE
         if shutil.disk_usage(parent).free < 2 * volume_limit:
             raise SandboxError("espaço insuficiente para distinguir a quota do limite do anfitrião")
         phase = "create-appcontainer-profile"
@@ -2890,6 +2951,9 @@ def run_windows(
                 phase = "create-job-object"
                 job, kernel, cpu_limit_rate = _windows_job(build_probe=True) if build_probe else _windows_job()
                 if build_probe:
+                    phase = "configure-ntfs-quota"
+                    _configure_build_quota(vhd_path, drive_letter, label)
+                    volume_total, _ = _windows_volume_space(root)
                     phase = "verify-appcontainer-storage"
                     process, thread = _start_windows_probe(
                         root, guard, parent, job, kernel, appcontainer_sid, probe_kind="storage",
@@ -2914,7 +2978,8 @@ def run_windows(
                     if total != volume_total or not 0 < free < total:
                         raise SandboxError("Invalid build volume")
                     result = {"job_limits_read_back": True, "cpu_rate": cpu_limit_rate,
-                              "disk_capacity_verified": False, "volume_bytes": total,
+                              "disk_capacity_verified": True, "volume_bytes": total,
+                              "quota_verified_bytes": BUILD_SCRATCH, "overflow_rejected": True,
                               "available_bytes": free, "vhdx_max_bytes": volume_limit,
                               "resident_verified_bytes": WINDOWS_RESIDENT, "compiler": "cpython",
                               "load_seconds_min": 20, "passes": rounds,

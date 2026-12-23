@@ -2,6 +2,8 @@
 
 ## F01.2 — recolha Linux e identidade de versão
 
+A #577 testa a quota NTFS de 10 GiB no AppContainer com reserva física de 256 MiB para metadados. O ensaio exige recusa de excesso e escrita de bytecode após libertação de espaço. Não extrapolar o resultado para Linux ou para os compiladores dos upstreams.
+
 A #577 substitui a prova de armazenamento limitada ao anfitrião por uma prova de fluxo dedicado de 10 GiB. A escrita e a releitura isoladas são sequenciais, numa fase separada da compilação. O contrato de produção continua bloqueado até demonstrar espaço útil para ficheiros dos compiladores, revisão qualificada, proveniência e identidade independente do signatário.
 
 A #577 mede um ficheiro residente na sandbox durante a compilação repetida de uma fixture fixa. O alvo de teste é 5 GiB no tmpfs e 10 112 MiB no NTFS. Ambos ficam abaixo de 10 GiB. Os campos resident_verified_bytes e compiler não qualificam o produtor nem substituem a compilação dos candidatos.
