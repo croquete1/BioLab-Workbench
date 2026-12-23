@@ -376,6 +376,8 @@ O proprietário aprovou a opção B e rejeitou o fork integral A no regime F01 a
 
 ### Condições de decisão final
 
+Usar o [lote consolidado](F01-REVIEW.md) para reconciliar receitas e âmbitos com os resultados por sistema. A escolha B permanece aprovada. A aceitação final da F01.3 continua pendente enquanto não existirem resultados reais elegíveis para comparar com o contrato. Uma decisão de adiar todas as distribuições não satisfaz esta condição.
+
 | Prova residual | Estado | Aceitação exigida |
 |---|---|---|
 | F00 | Evidência na main | Fundação integrada em `8d80928`, CI pós-merge 2/2 PASS; reconciliação no roadmap desta árvore. Não autoriza execução científica |
