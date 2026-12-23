@@ -1,0 +1,295 @@
+{
+  "mingw-w64-crt-14.0.0.r777.g38da246f8-2.src.tar.zst": {
+    "metadata_sha256": "f2bffaa60daa5d8eb39ddf3e1582e54cf8873ba23a0e6fc07904ddce64ae83e5",
+    "other_files": {
+      "mingw-w64/HEAD": "f6f2b945f6c411b02ba3da9c7ace88dcf71b6af65ba2e0d89aa82900042b5a10",
+      "mingw-w64/config": "b273fa95dfca15588d6ec196d6324d153d98290c709d7b3a25cc44df2ed5e0eb",
+      "mingw-w64/description": "85ab6c163d43a17ea9cf7788308bca1466f1b0a8d1cc92e26e9bf63da4062aee",
+      "mingw-w64/hooks/applypatch-msg.sample": "0223497a0b8b033aa58a3a521b8629869386cf7ab0e2f101963d328aa62193f7",
+      "mingw-w64/hooks/commit-msg.sample": "efc1401b0e99d1ff51494d154d98b46c1e99059bcd8bf9f73cecde19fd3eb23b",
+      "mingw-w64/hooks/fsmonitor-watchman.sample": "9159720099ad5595b8e66645cbfd47763c1e920f46e0b50ae75e642bbec57ef0",
+      "mingw-w64/hooks/post-update.sample": "81765af2daef323061dcbc5e61fc16481cb74b3bac9ad8a174b186523586f6c5",
+      "mingw-w64/hooks/pre-applypatch.sample": "e15c5b469ea3e0a695bea6f2c82bcf8e62821074939ddd85b77e0007ff165475",
+      "mingw-w64/hooks/pre-commit.sample": "57185b7b9f05239d7ab52db045f5b89eb31348d7b2177eab214f5eb872e1971b",
+      "mingw-w64/hooks/pre-merge-commit.sample": "d3825a70337940ebbd0a5c072984e13245920cdf8898bd225c8d27a6dfc9cb53",
+      "mingw-w64/hooks/pre-push.sample": "ecce9c7e04d3f5dd9d8ada81753dd1d549a9634b26770042b58dda00217d086a",
+      "mingw-w64/hooks/pre-rebase.sample": "4febce867790052338076f4e66cc47efb14879d18097d1d61c8261859eaaa7b3",
+      "mingw-w64/hooks/pre-receive.sample": "a4c3d2b9c7bb3fd8d1441c31bd4ee71a595d66b44fcf49ddb310252320169989",
+      "mingw-w64/hooks/prepare-commit-msg.sample": "e9ddcaa4189fddd25ed97fc8c789eca7b6ca16390b2392ae3276f0c8e1aa4619",
+      "mingw-w64/hooks/push-to-checkout.sample": "a53d0741798b287c6dd7afa64aee473f305e65d3f49463bb9d7408ec3b12bf5f",
+      "mingw-w64/hooks/sendemail-validate.sample": "44ebfc923dc5466bc009602f0ecf067b9c65459abfe8868ddc49b78e6ced7a92",
+      "mingw-w64/hooks/update.sample": "8d5f2fa83e103cf08b57eaa67521df9194f45cbdbcb37da52ad586097a14d106",
+      "mingw-w64/info/exclude": "6671fe83b7a07c8932ee89164d1f2793b2318058eb8b98dc5c06ee0a5a3b0ec1",
+      "mingw-w64/objects/pack/pack-8ca48ff046721462307725512a65d9d723513ca9.idx": "a943b3b766f98e707ddbd7a48ba644bda40a1ab17cb8e67b270ec67198d1aa00",
+      "mingw-w64/objects/pack/pack-8ca48ff046721462307725512a65d9d723513ca9.pack": "fb7d96f44ea0a9cb870e4346031b8569ab2b93cbeff74b690582bcd7500e813f",
+      "mingw-w64/objects/pack/pack-8ca48ff046721462307725512a65d9d723513ca9.rev": "c33ca0b967c8d66115ec2277a9876f7911f24735b743bb15fdbff0e3b4acaa76",
+      "mingw-w64/packed-refs": "47bc1e4d633317338c1562246956fa9840ffd6e39abb73ba9caf9aff5867637e"
+    },
+    "sources": {
+      "mingw-w64": {
+        "checksum_declared": true,
+        "sha256": "d0ea6ec2d56a34e37f16274873926cea86c1159b1b910d33140f7b7bba2af661"
+      }
+    }
+  },
+  "mingw-w64-headers-14.0.0.r777.g38da246f8-2.src.tar.zst": {
+    "metadata_sha256": "53a72ddfbaf224bf1fab00516cd2792172ea4dd464c546661f5b255c7d051955",
+    "other_files": {
+      "mingw-w64/HEAD": "f6f2b945f6c411b02ba3da9c7ace88dcf71b6af65ba2e0d89aa82900042b5a10",
+      "mingw-w64/config": "b273fa95dfca15588d6ec196d6324d153d98290c709d7b3a25cc44df2ed5e0eb",
+      "mingw-w64/description": "85ab6c163d43a17ea9cf7788308bca1466f1b0a8d1cc92e26e9bf63da4062aee",
+      "mingw-w64/hooks/applypatch-msg.sample": "0223497a0b8b033aa58a3a521b8629869386cf7ab0e2f101963d328aa62193f7",
+      "mingw-w64/hooks/commit-msg.sample": "efc1401b0e99d1ff51494d154d98b46c1e99059bcd8bf9f73cecde19fd3eb23b",
+      "mingw-w64/hooks/fsmonitor-watchman.sample": "9159720099ad5595b8e66645cbfd47763c1e920f46e0b50ae75e642bbec57ef0",
+      "mingw-w64/hooks/post-update.sample": "81765af2daef323061dcbc5e61fc16481cb74b3bac9ad8a174b186523586f6c5",
+      "mingw-w64/hooks/pre-applypatch.sample": "e15c5b469ea3e0a695bea6f2c82bcf8e62821074939ddd85b77e0007ff165475",
+      "mingw-w64/hooks/pre-commit.sample": "57185b7b9f05239d7ab52db045f5b89eb31348d7b2177eab214f5eb872e1971b",
+      "mingw-w64/hooks/pre-merge-commit.sample": "d3825a70337940ebbd0a5c072984e13245920cdf8898bd225c8d27a6dfc9cb53",
+      "mingw-w64/hooks/pre-push.sample": "ecce9c7e04d3f5dd9d8ada81753dd1d549a9634b26770042b58dda00217d086a",
+      "mingw-w64/hooks/pre-rebase.sample": "4febce867790052338076f4e66cc47efb14879d18097d1d61c8261859eaaa7b3",
+      "mingw-w64/hooks/pre-receive.sample": "a4c3d2b9c7bb3fd8d1441c31bd4ee71a595d66b44fcf49ddb310252320169989",
+      "mingw-w64/hooks/prepare-commit-msg.sample": "e9ddcaa4189fddd25ed97fc8c789eca7b6ca16390b2392ae3276f0c8e1aa4619",
+      "mingw-w64/hooks/push-to-checkout.sample": "a53d0741798b287c6dd7afa64aee473f305e65d3f49463bb9d7408ec3b12bf5f",
+      "mingw-w64/hooks/sendemail-validate.sample": "44ebfc923dc5466bc009602f0ecf067b9c65459abfe8868ddc49b78e6ced7a92",
+      "mingw-w64/hooks/update.sample": "8d5f2fa83e103cf08b57eaa67521df9194f45cbdbcb37da52ad586097a14d106",
+      "mingw-w64/info/exclude": "6671fe83b7a07c8932ee89164d1f2793b2318058eb8b98dc5c06ee0a5a3b0ec1",
+      "mingw-w64/objects/pack/pack-8ca48ff046721462307725512a65d9d723513ca9.idx": "a943b3b766f98e707ddbd7a48ba644bda40a1ab17cb8e67b270ec67198d1aa00",
+      "mingw-w64/objects/pack/pack-8ca48ff046721462307725512a65d9d723513ca9.pack": "fb7d96f44ea0a9cb870e4346031b8569ab2b93cbeff74b690582bcd7500e813f",
+      "mingw-w64/objects/pack/pack-8ca48ff046721462307725512a65d9d723513ca9.rev": "c33ca0b967c8d66115ec2277a9876f7911f24735b743bb15fdbff0e3b4acaa76",
+      "mingw-w64/packed-refs": "47bc1e4d633317338c1562246956fa9840ffd6e39abb73ba9caf9aff5867637e"
+    },
+    "sources": {
+      "mingw-w64": {
+        "checksum_declared": true,
+        "sha256": "d0ea6ec2d56a34e37f16274873926cea86c1159b1b910d33140f7b7bba2af661"
+      }
+    }
+  },
+  "mingw-w64-libc++-23.1.8-1.src.tar.zst": {
+    "metadata_sha256": "e0633cafdf6539bf69337a45b8325f820c08479605295746c3309ded2b1b489a",
+    "other_files": {},
+    "sources": {
+      "llvm-project-23.1.8.src.tar.xz": {
+        "checksum_declared": true,
+        "sha256": "3c29e3e3f31b01df916fabbbf3590bb1901e6e88f96daa1891f9722a33916433"
+      },
+      "llvm-project-23.1.8.src.tar.xz.sig": {
+        "checksum_declared": false,
+        "sha256": "b28945d031922f7231c062f5a0b0bcfb2c21d6bf0f899cbce7dab26f48bcdbdd"
+      }
+    }
+  },
+  "mingw-w64-libffi-3.8.3-1.src.tar.zst": {
+    "metadata_sha256": "8f79eddeaab79cb3a31ad43238d3a9b82ff51560d3a56a95b3e93721d4a14199",
+    "other_files": {},
+    "sources": {
+      "libffi-3.8.3.tar.gz": {
+        "checksum_declared": true,
+        "sha256": "ec4eced49619165c5a18a66b00a0a501250e74eb1b0e7b6547c8beabf95a98e2"
+      }
+    }
+  },
+  "mingw-w64-libiconv-1.19.1-1.src.tar.zst": {
+    "metadata_sha256": "b63a0ad7a0605026fab61d954cfb24b0561d4bc32fb12b5866019511356ed085",
+    "other_files": {},
+    "sources": {
+      "0002-fix-cr-for-awk-in-configure.all.patch": {
+        "checksum_declared": true,
+        "sha256": "5125319c3b1751b86baf779b512a4cc88bd7a5cc2fd71c76eb2bf6df7089e675"
+      },
+      "0003-add-cp65001-as-utf8-alias.patch": {
+        "checksum_declared": true,
+        "sha256": "d5a19da369771cc001445588555e57c0cf9c4ae061dd47d2f1643ae64ed99680"
+      },
+      "iconv.pc": {
+        "checksum_declared": true,
+        "sha256": "56e7ec406bf42eb66b1d972f20d229f7a76ba00c38c7b4403bf348875704baae"
+      },
+      "libiconv-1.19.1.tar.gz": {
+        "checksum_declared": true,
+        "sha256": "9a06844846d664d7122161700c10a64480d7c7bcead3091925a785b38c91edab"
+      },
+      "libiconv-1.19.1.tar.gz.sig": {
+        "checksum_declared": false,
+        "sha256": "f6759c9bd059138beb8e8a0934ce70c9ce483234ce185b93b4d4d2f54a2c1db7"
+      }
+    }
+  },
+  "mingw-w64-libxml2-2.15.4-3.src.tar.zst": {
+    "metadata_sha256": "472ae7c8441c21d3d6fa547ede128a50216f8fbc996e8e6e3cfa91627bd4a12e",
+    "other_files": {
+      "libxml2-UCRT64.install": "5feaa0669856247c4082e8a29fb89d4dbbf597f956c133d39065b14e38176fba"
+    },
+    "sources": {
+      "0001-do-not-export-DllMain.patch": {
+        "checksum_declared": true,
+        "sha256": "baad28b724738464cebf1a4e3320111b848fd7b14619e5c0134784ef7ad2aa3a"
+      },
+      "0029-xml2-config-win-paths.patch": {
+        "checksum_declared": true,
+        "sha256": "278b4531da3d2aabda080c412c5122b471202dd6df67768b38bb0c31c7a0e508"
+      },
+      "0031-apply-msvc-relocation.patch": {
+        "checksum_declared": true,
+        "sha256": "bcb2565878e524df3e3bcd1631dbcefc205e9b435a2e537c1810996b97c4dd4a"
+      },
+      "0032-cmake-relocation.patch": {
+        "checksum_declared": true,
+        "sha256": "d2bd68da35aa68197f1b0ebed2c01685a7f4c780430840784a861a540d05b130"
+      },
+      "libxml2-2.15.4.tar.xz": {
+        "checksum_declared": true,
+        "sha256": "98087fd181d9070724f3fbc65c7377db03038eb92bd882374daff44940138821"
+      },
+      "xmlts20130923.tar.gz": {
+        "checksum_declared": true,
+        "sha256": "9b61db9f5dbffa545f4b8d78422167083a8568c59bd1129f94138f936cf6fc1f"
+      }
+    }
+  },
+  "mingw-w64-llvm-23.1.8-1.src.tar.zst": {
+    "metadata_sha256": "5b6f02f7aabf73fcfd1455b2f833f40138c18aa21e9fb9948e41521109dc1f8d",
+    "other_files": {},
+    "sources": {
+      "0001-Fix-GetHostTriple-for-mingw-w64-in-msys.patch": {
+        "checksum_declared": true,
+        "sha256": "eb03df53671df6627768141b3aaa76abe176a14e5e47911c97bec544387c4aff"
+      },
+      "0002-Fix-Findzstd-on-MINGW.patch": {
+        "checksum_declared": true,
+        "sha256": "d77d47e37e4948f5c01ae8bc05fb4e879b6516132c5a60c7bc820c9cbbb39668"
+      },
+      "0003-add-pthread-as-system-lib-for-mingw.patch": {
+        "checksum_declared": true,
+        "sha256": "fc07b8d63ae52a31aa6cb6bcb439ebd6097249ebfe1eac0aabed26d674abb397"
+      },
+      "0101-link-pthread-with-mingw.patch": {
+        "checksum_declared": true,
+        "sha256": "715cb8862753854b2d9256e0b70003e2d1f57083d83eaeaf5a095fc72b8a4e26"
+      },
+      "0303-ignore-new-bfd-options.patch": {
+        "checksum_declared": true,
+        "sha256": "fd0253879cc5e31857f57307e6105e56493358e35d7c4540e0b476be607ab94e"
+      },
+      "llvm-project-23.1.8.src.tar.xz": {
+        "checksum_declared": true,
+        "sha256": "3c29e3e3f31b01df916fabbbf3590bb1901e6e88f96daa1891f9722a33916433"
+      },
+      "llvm-project-23.1.8.src.tar.xz.sig": {
+        "checksum_declared": false,
+        "sha256": "b28945d031922f7231c062f5a0b0bcfb2c21d6bf0f899cbce7dab26f48bcdbdd"
+      }
+    }
+  },
+  "mingw-w64-llvm-openmp-23.1.8-1.src.tar.zst": {
+    "metadata_sha256": "a1e06d3e92a606cd5a941338cf2aeb6ba1c7e1d1e0f518e45b638eab0f5e15f1",
+    "other_files": {},
+    "sources": {
+      "001-cast-to-make-gcc-happy.patch": {
+        "checksum_declared": true,
+        "sha256": "11352ffbe7559a7170f2abd52b3552c877fbcf8fc82cff77b421e8b130a4dd66"
+      },
+      "002-hacks-for-static-linking.patch": {
+        "checksum_declared": true,
+        "sha256": "08e39ea52a99204528740196a13cc29daf1b65a6e230fbd7bdd745dde5d11ef3"
+      },
+      "003-export-symbols-with-name-mangling-for-flang.patch": {
+        "checksum_declared": true,
+        "sha256": "fa81c3b1c937f090129f74a7553b4c2cbcf0e1fb223cff020cf1a7357441d147"
+      },
+      "llvm-project-23.1.8.src.tar.xz": {
+        "checksum_declared": true,
+        "sha256": "3c29e3e3f31b01df916fabbbf3590bb1901e6e88f96daa1891f9722a33916433"
+      },
+      "llvm-project-23.1.8.src.tar.xz.sig": {
+        "checksum_declared": false,
+        "sha256": "b28945d031922f7231c062f5a0b0bcfb2c21d6bf0f899cbce7dab26f48bcdbdd"
+      }
+    }
+  },
+  "mingw-w64-winpthreads-14.0.0.r777.g38da246f8-2.src.tar.zst": {
+    "metadata_sha256": "cf2be5f9443e1ae743b76dc0482b5a30c5e973ac397d584fb308c3f75565f0bd",
+    "other_files": {
+      "mingw-w64/HEAD": "f6f2b945f6c411b02ba3da9c7ace88dcf71b6af65ba2e0d89aa82900042b5a10",
+      "mingw-w64/config": "b273fa95dfca15588d6ec196d6324d153d98290c709d7b3a25cc44df2ed5e0eb",
+      "mingw-w64/description": "85ab6c163d43a17ea9cf7788308bca1466f1b0a8d1cc92e26e9bf63da4062aee",
+      "mingw-w64/hooks/applypatch-msg.sample": "0223497a0b8b033aa58a3a521b8629869386cf7ab0e2f101963d328aa62193f7",
+      "mingw-w64/hooks/commit-msg.sample": "efc1401b0e99d1ff51494d154d98b46c1e99059bcd8bf9f73cecde19fd3eb23b",
+      "mingw-w64/hooks/fsmonitor-watchman.sample": "9159720099ad5595b8e66645cbfd47763c1e920f46e0b50ae75e642bbec57ef0",
+      "mingw-w64/hooks/post-update.sample": "81765af2daef323061dcbc5e61fc16481cb74b3bac9ad8a174b186523586f6c5",
+      "mingw-w64/hooks/pre-applypatch.sample": "e15c5b469ea3e0a695bea6f2c82bcf8e62821074939ddd85b77e0007ff165475",
+      "mingw-w64/hooks/pre-commit.sample": "57185b7b9f05239d7ab52db045f5b89eb31348d7b2177eab214f5eb872e1971b",
+      "mingw-w64/hooks/pre-merge-commit.sample": "d3825a70337940ebbd0a5c072984e13245920cdf8898bd225c8d27a6dfc9cb53",
+      "mingw-w64/hooks/pre-push.sample": "ecce9c7e04d3f5dd9d8ada81753dd1d549a9634b26770042b58dda00217d086a",
+      "mingw-w64/hooks/pre-rebase.sample": "4febce867790052338076f4e66cc47efb14879d18097d1d61c8261859eaaa7b3",
+      "mingw-w64/hooks/pre-receive.sample": "a4c3d2b9c7bb3fd8d1441c31bd4ee71a595d66b44fcf49ddb310252320169989",
+      "mingw-w64/hooks/prepare-commit-msg.sample": "e9ddcaa4189fddd25ed97fc8c789eca7b6ca16390b2392ae3276f0c8e1aa4619",
+      "mingw-w64/hooks/push-to-checkout.sample": "a53d0741798b287c6dd7afa64aee473f305e65d3f49463bb9d7408ec3b12bf5f",
+      "mingw-w64/hooks/sendemail-validate.sample": "44ebfc923dc5466bc009602f0ecf067b9c65459abfe8868ddc49b78e6ced7a92",
+      "mingw-w64/hooks/update.sample": "8d5f2fa83e103cf08b57eaa67521df9194f45cbdbcb37da52ad586097a14d106",
+      "mingw-w64/info/exclude": "6671fe83b7a07c8932ee89164d1f2793b2318058eb8b98dc5c06ee0a5a3b0ec1",
+      "mingw-w64/objects/pack/pack-d19d10bb97dd3b350896ea4a7c6502ef8f528897.idx": "35f8f79e0fc8c84e8f2c03da33a0e4c5400c4b140decb1200d2f7df1007d6df7",
+      "mingw-w64/objects/pack/pack-d19d10bb97dd3b350896ea4a7c6502ef8f528897.pack": "3b967ae048a348eafc778fceb7e07213e9f0dcbcdc0537e868a01d0df3b1fff6",
+      "mingw-w64/objects/pack/pack-d19d10bb97dd3b350896ea4a7c6502ef8f528897.rev": "f2e21905bc8f77513c973d50352f4cbd7ffb63afb3603eef7525c2303ad242ea",
+      "mingw-w64/packed-refs": "47bc1e4d633317338c1562246956fa9840ffd6e39abb73ba9caf9aff5867637e"
+    },
+    "sources": {
+      "mingw-w64": {
+        "checksum_declared": true,
+        "sha256": "d0ea6ec2d56a34e37f16274873926cea86c1159b1b910d33140f7b7bba2af661"
+      }
+    }
+  },
+  "mingw-w64-zlib-1.4-3.src.tar.zst": {
+    "metadata_sha256": "813d4e1eafc3b34ace7657f259d41a56e5ec74d6c2a7e346fef7af47cefe5c22",
+    "other_files": {},
+    "sources": {
+      "01-no-extra-suffix-for-static-library.patch": {
+        "checksum_declared": true,
+        "sha256": "c3d9dd52828a458b7558712dda57b4acf1ddfe9944d6c1a2675e1471e661975d"
+      },
+      "02-no-pdb-for-mingw.patch": {
+        "checksum_declared": true,
+        "sha256": "3b969ab5377633fc9e66c1ae862b2d5bc37f954a2bfe56d752b280ea13e3bec2"
+      },
+      "03-fix-output-name-for-zlib1.patch": {
+        "checksum_declared": true,
+        "sha256": "aa541a5f4c50c5355209f7f94087e5970ebb8c34100b5ad5adba690bc100c992"
+      },
+      "04-no-minizip-headers-in-zlib1.patch": {
+        "checksum_declared": true,
+        "sha256": "39e63187a6bd6108ec926e7148d5a43e67ed8b8beb4e1c82e8408248c0d1f0c3"
+      },
+      "08-Add-bzip2-library-to-pkg-config-file.patch": {
+        "checksum_declared": true,
+        "sha256": "f48b0b314c6943a2317402d5a808e78ef2e54838272e8e80a425b1e7ba3c50aa"
+      },
+      "zlib-1.4.tar.xz": {
+        "checksum_declared": true,
+        "sha256": "4f11c512053d7bab8d9e9b89bde3575add3e4c50a383b42ef6cb837035fc5a7c"
+      },
+      "zlib-1.4.tar.xz.asc": {
+        "checksum_declared": false,
+        "sha256": "d9e83b6fb915d0bbe81e6b54e3321367caa9df5f1d18e55fa1a0feeb9397ac59"
+      }
+    }
+  },
+  "mingw-w64-zstd-1.6.0-1.src.tar.zst": {
+    "metadata_sha256": "1878189d4dda898ec1ff1389e0ef9a8c562146cac5ad0c76b8e6471c80d4465e",
+    "other_files": {},
+    "sources": {
+      "zstd-1.4.0-fileio-mingw.patch": {
+        "checksum_declared": true,
+        "sha256": "283e584477a8f70c9bea86a500486dd11dfcb59b22690fd94deb44a3f95a6668"
+      },
+      "zstd-1.6.0.tar.gz": {
+        "checksum_declared": true,
+        "sha256": "2ba599ae2a257976278e7e71e998433a387bfd18aa7b78678229fd5d84f5e9b8"
+      },
+      "zstd-1.6.0.tar.gz.sig": {
+        "checksum_declared": false,
+        "sha256": "cb0c87a42a3d256ea20790e21233807e51b806d18f2b43d92e43220555b50585"
+      }
+    }
+  }
+}

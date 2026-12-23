@@ -1,0 +1,336 @@
+{
+  "indexes": {
+    "noble": [
+      "cdb2f31d809f589719a53c6ad15f255b27569c4059542ada282aaa21b8e164b0",
+      255850,
+      "2a6a199e1031a5c279cb346646d594993f35b1c03dd4a82aaa0323980dd92451",
+      1401160
+    ],
+    "noble-security": [
+      "8e098a88aeda96ac2fd45f4d0b50a6fac9bfcb754e75792bcf02c723975792d6",
+      126127,
+      "d4a7527882946690b53caf7190591528eaf97932941a7e6e79a5a2197bdc2594",
+      1315752
+    ],
+    "noble-updates": [
+      "f4b69fb19b7eccd6bc499442f4fa6972ebb69987bb17242248500445547b4db8",
+      126125,
+      "54eca6e8d1912d81c69a58fa922345472989b51c923d69b2c07b14e79d491909",
+      1556116
+    ]
+  },
+  "packages": {
+    "gcc-13-base": {
+      "arch": "amd64",
+      "copyright": {
+        "./usr/share/doc/gcc-13-base/copyright": "08c6f3dee4c19aa1e57eb7d4ad45829b2e99656313bd07fa0922e2553f500be5"
+      },
+      "depends": "",
+      "file": "pool/main/g/gcc-13/gcc-13-base_13.3.0-6ubuntu2~24.04.2_amd64.deb",
+      "pocket": "noble-updates",
+      "pre": "",
+      "sha256": "caa8801348b2db39a319bc4dcbe979aa1974b61de5a4cd7adc806501168917b6",
+      "size": 51796,
+      "version": "13.3.0-6ubuntu2~24.04.2"
+    },
+    "gcc-14-base": {
+      "arch": "amd64",
+      "copyright": {
+        "./usr/share/doc/gcc-14-base/copyright": "20390f8a6f3b1e4d7cb45dd8652dabb259bbef688cbad839bcdb0b9ba7252f79"
+      },
+      "depends": "",
+      "file": "pool/main/g/gcc-14/gcc-14-base_14.2.0-4ubuntu2~24.04.2_amd64.deb",
+      "pocket": "noble-updates",
+      "pre": "",
+      "sha256": "321fb3847214e0995bd59b833993bc6295cf9c9019eaeb09d31b540e12c7c69a",
+      "size": 51148,
+      "version": "14.2.0-4ubuntu2~24.04.2"
+    },
+    "libasan8": {
+      "arch": "amd64",
+      "copyright": {
+        "alias:./usr/share/doc/libasan8": "gcc-14-base"
+      },
+      "depends": "gcc-14-base (= 14.2.0-4ubuntu2~24.04.2), libc6 (>= 2.34), libgcc-s1 (>= 3.3)",
+      "file": "pool/main/g/gcc-14/libasan8_14.2.0-4ubuntu2~24.04.2_amd64.deb",
+      "pocket": "noble-updates",
+      "pre": "",
+      "sha256": "85a547d2792e3d3507a27432c8f804fdac021f08cf51a61126eb76a51d553695",
+      "size": 3026532,
+      "version": "14.2.0-4ubuntu2~24.04.2"
+    },
+    "libatomic1": {
+      "arch": "amd64",
+      "copyright": {
+        "alias:./usr/share/doc/libatomic1": "gcc-14-base"
+      },
+      "depends": "gcc-14-base (= 14.2.0-4ubuntu2~24.04.2), libc6 (>= 2.14)",
+      "file": "pool/main/g/gcc-14/libatomic1_14.2.0-4ubuntu2~24.04.2_amd64.deb",
+      "pocket": "noble-updates",
+      "pre": "",
+      "sha256": "a03c174318368723a3fe1d0425af58f823e87faf8a34570f098c18314317adf3",
+      "size": 10466,
+      "version": "14.2.0-4ubuntu2~24.04.2"
+    },
+    "libc-dev-bin": {
+      "arch": "amd64",
+      "copyright": {
+        "./usr/share/doc/libc-dev-bin/copyright": "d3c95b56fa33e28b57860580f0baf4e4f4de2a268a2b80f1d031a5191bade265"
+      },
+      "depends": "libc6 (>> 2.39), libc6 (<< 2.40)",
+      "file": "pool/main/g/glibc/libc-dev-bin_2.39-0ubuntu8.13_amd64.deb",
+      "pocket": "noble-updates",
+      "pre": "",
+      "sha256": "f7b3bfd606da7458d889cb98b87741bf24e436b379c666c221ea01ddb7abdc76",
+      "size": 20426,
+      "version": "2.39-0ubuntu8.13"
+    },
+    "libc6": {
+      "arch": "amd64",
+      "copyright": {
+        "./usr/share/doc/libc6/copyright": "d3c95b56fa33e28b57860580f0baf4e4f4de2a268a2b80f1d031a5191bade265"
+      },
+      "depends": "libgcc-s1",
+      "file": "pool/main/g/glibc/libc6_2.39-0ubuntu8.13_amd64.deb",
+      "pocket": "noble-updates",
+      "pre": "",
+      "sha256": "e6fe66bfd5bbb40043020611458689937464965f928832128bb952deb6c4e37f",
+      "size": 3265412,
+      "version": "2.39-0ubuntu8.13"
+    },
+    "libc6-dev": {
+      "arch": "amd64",
+      "copyright": {
+        "./usr/share/doc/libc6-dev/copyright": "d3c95b56fa33e28b57860580f0baf4e4f4de2a268a2b80f1d031a5191bade265"
+      },
+      "depends": "libc6 (= 2.39-0ubuntu8.13), libc-dev-bin (= 2.39-0ubuntu8.13), linux-libc-dev, libcrypt-dev, rpcsvc-proto",
+      "file": "pool/main/g/glibc/libc6-dev_2.39-0ubuntu8.13_amd64.deb",
+      "pocket": "noble-updates",
+      "pre": "",
+      "sha256": "130349d4f3ac508d349fcd822aa7b27516c27d21996e6fd1c448bc36741c2a49",
+      "size": 2123998,
+      "version": "2.39-0ubuntu8.13"
+    },
+    "libcrypt-dev": {
+      "arch": "amd64",
+      "copyright": {
+        "./usr/share/doc/libcrypt-dev/copyright": "5a5e7ca0e9f3f9679977e3a3e9ede45ad92885a3297ea78e766979f9866c5a16"
+      },
+      "depends": "libcrypt1 (= 1:4.4.36-4build1)",
+      "file": "pool/main/libx/libxcrypt/libcrypt-dev_4.4.36-4build1_amd64.deb",
+      "pocket": "noble",
+      "pre": "",
+      "sha256": "2edff420ef80b4a3f3751e65c33423ef30e563122a58b759e4854ea8d84ba1b1",
+      "size": 111780,
+      "version": "1:4.4.36-4build1"
+    },
+    "libcrypt1": {
+      "arch": "amd64",
+      "copyright": {
+        "./usr/share/doc/libcrypt1/copyright": "5a5e7ca0e9f3f9679977e3a3e9ede45ad92885a3297ea78e766979f9866c5a16"
+      },
+      "depends": "libc6 (>= 2.38)",
+      "file": "pool/main/libx/libxcrypt/libcrypt1_4.4.36-4build1_amd64.deb",
+      "pocket": "noble",
+      "pre": "",
+      "sha256": "9474785cd6f398512bf8c305c3901dbb111569dccb6f5832002373c0a8ac5832",
+      "size": 82302,
+      "version": "1:4.4.36-4build1"
+    },
+    "libgcc-13-dev": {
+      "arch": "amd64",
+      "copyright": {
+        "alias:./usr/share/doc/libgcc-13-dev": "gcc-13-base"
+      },
+      "depends": "gcc-13-base (= 13.3.0-6ubuntu2~24.04.2), libgcc-s1 (>= 13.3.0-6ubuntu2~24.04.2), libgomp1 (>= 13.3.0-6ubuntu2~24.04.2), libitm1 (>= 13.3.0-6ubuntu2~24.04.2), libatomic1 (>= 13.3.0-6ubuntu2~24.04.2), libasan8 (>= 13.3.0-6ubuntu2~24.04.2), liblsan0 (>= 13.3.0-6ubuntu2~24.04.2), libtsan2 (>= 13.3.0-6ubuntu2~24.04.2), libubsan1 (>= 13.3.0-6ubuntu2~24.04.2), libhwasan0 (>= 13.3.0-6ubuntu2~24.04.2), libquadmath0 (>= 13.3.0-6ubuntu2~24.04.2)",
+      "file": "pool/main/g/gcc-13/libgcc-13-dev_13.3.0-6ubuntu2~24.04.2_amd64.deb",
+      "pocket": "noble-updates",
+      "pre": "",
+      "sha256": "577669ab6c521d0b874575d0a680b716cbc8bbdcd03840551c61fe249a4b7b4c",
+      "size": 2680802,
+      "version": "13.3.0-6ubuntu2~24.04.2"
+    },
+    "libgcc-s1": {
+      "arch": "amd64",
+      "copyright": {
+        "alias:./usr/share/doc/libgcc-s1": "gcc-14-base"
+      },
+      "depends": "gcc-14-base (= 14.2.0-4ubuntu2~24.04.2), libc6 (>= 2.35)",
+      "file": "pool/main/g/gcc-14/libgcc-s1_14.2.0-4ubuntu2~24.04.2_amd64.deb",
+      "pocket": "noble-updates",
+      "pre": "",
+      "sha256": "7f73898296df2842701361260233d9938c7d3b4a8bbdf358db315ad7f156f193",
+      "size": 78378,
+      "version": "14.2.0-4ubuntu2~24.04.2"
+    },
+    "libgomp1": {
+      "arch": "amd64",
+      "copyright": {
+        "alias:./usr/share/doc/libgomp1": "gcc-14-base"
+      },
+      "depends": "gcc-14-base (= 14.2.0-4ubuntu2~24.04.2), libc6 (>= 2.38)",
+      "file": "pool/main/g/gcc-14/libgomp1_14.2.0-4ubuntu2~24.04.2_amd64.deb",
+      "pocket": "noble-updates",
+      "pre": "",
+      "sha256": "cfbb598141bdb90dfb7a76bd15de5c8997d555a77bee979fb3c3081d945c27d4",
+      "size": 147836,
+      "version": "14.2.0-4ubuntu2~24.04.2"
+    },
+    "libhwasan0": {
+      "arch": "amd64",
+      "copyright": {
+        "alias:./usr/share/doc/libhwasan0": "gcc-14-base"
+      },
+      "depends": "gcc-14-base (= 14.2.0-4ubuntu2~24.04.2), libc6 (>= 2.34), libgcc-s1 (>= 3.3)",
+      "file": "pool/main/g/gcc-14/libhwasan0_14.2.0-4ubuntu2~24.04.2_amd64.deb",
+      "pocket": "noble-updates",
+      "pre": "",
+      "sha256": "a6acaad5943a576e2b4046bbe9b112d65e23b7cd162608af1be03b4fd56e25ee",
+      "size": 1640758,
+      "version": "14.2.0-4ubuntu2~24.04.2"
+    },
+    "libitm1": {
+      "arch": "amd64",
+      "copyright": {
+        "alias:./usr/share/doc/libitm1": "gcc-14-base"
+      },
+      "depends": "gcc-14-base (= 14.2.0-4ubuntu2~24.04.2), libc6 (>= 2.34)",
+      "file": "pool/main/g/gcc-14/libitm1_14.2.0-4ubuntu2~24.04.2_amd64.deb",
+      "pocket": "noble-updates",
+      "pre": "",
+      "sha256": "694c1f1df28ca9bad91ae032095dba94a16ae7f11d86e2aea3f25a9c064e1e97",
+      "size": 29694,
+      "version": "14.2.0-4ubuntu2~24.04.2"
+    },
+    "liblsan0": {
+      "arch": "amd64",
+      "copyright": {
+        "alias:./usr/share/doc/liblsan0": "gcc-14-base"
+      },
+      "depends": "gcc-14-base (= 14.2.0-4ubuntu2~24.04.2), libc6 (>= 2.34), libgcc-s1 (>= 3.3)",
+      "file": "pool/main/g/gcc-14/liblsan0_14.2.0-4ubuntu2~24.04.2_amd64.deb",
+      "pocket": "noble-updates",
+      "pre": "",
+      "sha256": "f06e2b332ff09c8df0daa6a5daba0011ebec0b6184c05c643f049a273236683e",
+      "size": 1321702,
+      "version": "14.2.0-4ubuntu2~24.04.2"
+    },
+    "libquadmath0": {
+      "arch": "amd64",
+      "copyright": {
+        "alias:./usr/share/doc/libquadmath0": "gcc-14-base"
+      },
+      "depends": "gcc-14-base (= 14.2.0-4ubuntu2~24.04.2), libc6 (>= 2.38)",
+      "file": "pool/main/g/gcc-14/libquadmath0_14.2.0-4ubuntu2~24.04.2_amd64.deb",
+      "pocket": "noble-updates",
+      "pre": "",
+      "sha256": "ef8be0428c8a6c95fd09c9db486d492b4ac6aced95d39f4614aa1dc00aee8814",
+      "size": 153348,
+      "version": "14.2.0-4ubuntu2~24.04.2"
+    },
+    "libstdc++-13-dev": {
+      "arch": "amd64",
+      "copyright": {
+        "alias:./usr/share/doc/libstdc++-13-dev": "gcc-13-base"
+      },
+      "depends": "gcc-13-base (= 13.3.0-6ubuntu2~24.04.2), libgcc-13-dev (= 13.3.0-6ubuntu2~24.04.2), libstdc++6 (>= 13.3.0-6ubuntu2~24.04.2), libc6-dev (>= 2.13-0ubuntu6)",
+      "file": "pool/main/g/gcc-13/libstdc++-13-dev_13.3.0-6ubuntu2~24.04.2_amd64.deb",
+      "pocket": "noble-updates",
+      "pre": "",
+      "sha256": "5e1ad07b7381a525c63f02bf0132ca4d57d496f1500812dbf0ef2d16ba584f59",
+      "size": 2419818,
+      "version": "13.3.0-6ubuntu2~24.04.2"
+    },
+    "libstdc++6": {
+      "arch": "amd64",
+      "copyright": {
+        "alias:./usr/share/doc/libstdc++6": "gcc-14-base"
+      },
+      "depends": "gcc-14-base (= 14.2.0-4ubuntu2~24.04.2), libc6 (>= 2.38), libgcc-s1 (>= 4.3)",
+      "file": "pool/main/g/gcc-14/libstdc++6_14.2.0-4ubuntu2~24.04.2_amd64.deb",
+      "pocket": "noble-updates",
+      "pre": "",
+      "sha256": "6bbdae98df0b6ecaa52f552a6c09669f9b36421fa7f1062b364b08eef4caf82d",
+      "size": 792116,
+      "version": "14.2.0-4ubuntu2~24.04.2"
+    },
+    "libtsan2": {
+      "arch": "amd64",
+      "copyright": {
+        "alias:./usr/share/doc/libtsan2": "gcc-14-base"
+      },
+      "depends": "gcc-14-base (= 14.2.0-4ubuntu2~24.04.2), libc6 (>= 2.34), libgcc-s1 (>= 3.4)",
+      "file": "pool/main/g/gcc-14/libtsan2_14.2.0-4ubuntu2~24.04.2_amd64.deb",
+      "pocket": "noble-updates",
+      "pre": "",
+      "sha256": "ff93cd529ba72f2ec382dba0c8a5cb9afeba9f2406c74ff65773f740d274a168",
+      "size": 2771854,
+      "version": "14.2.0-4ubuntu2~24.04.2"
+    },
+    "libubsan1": {
+      "arch": "amd64",
+      "copyright": {
+        "alias:./usr/share/doc/libubsan1": "gcc-14-base"
+      },
+      "depends": "gcc-14-base (= 14.2.0-4ubuntu2~24.04.2), libc6 (>= 2.34), libgcc-s1 (>= 3.3), libstdc++6 (>= 4.1.1)",
+      "file": "pool/main/g/gcc-14/libubsan1_14.2.0-4ubuntu2~24.04.2_amd64.deb",
+      "pocket": "noble-updates",
+      "pre": "",
+      "sha256": "856177a609220daf3ceae87bd31df6945fcc2d930ec4328d2ae00d2bd6a1196e",
+      "size": 1183856,
+      "version": "14.2.0-4ubuntu2~24.04.2"
+    },
+    "linux-libc-dev": {
+      "arch": "amd64",
+      "copyright": {
+        "./usr/share/doc/linux-libc-dev/copyright": "4ab34baa23c94237ffef144c80348b982d2d8e814c46b3a6a3538a706ef26114"
+      },
+      "depends": "",
+      "file": "pool/main/l/linux/linux-libc-dev_6.8.0-155.155_amd64.deb",
+      "pocket": "noble-updates",
+      "pre": "",
+      "sha256": "e262d0bc15e79084d4d2b4f56bb208716f2cc4d4361309d9a6ea7d6a01f00a40",
+      "size": 1633618,
+      "version": "6.8.0-155.155"
+    },
+    "rpcsvc-proto": {
+      "arch": "amd64",
+      "copyright": {
+        "./usr/share/doc/rpcsvc-proto/copyright": "e4ad18547554bdcb4e5290c2bf562d4c891748524b38740509c14a2a3f7f5418"
+      },
+      "depends": "libc6 (>= 2.38)",
+      "file": "pool/main/r/rpcsvc-proto/rpcsvc-proto_1.4.2-0ubuntu7_amd64.deb",
+      "pocket": "noble",
+      "pre": "",
+      "sha256": "7eb710fe148d224c159ddec1ceb0ba53ead52a80a6793dcdae1474acf20d8f71",
+      "size": 67446,
+      "version": "1.4.2-0ubuntu7"
+    },
+    "zlib1g": {
+      "arch": "amd64",
+      "copyright": {
+        "./usr/share/doc/zlib1g/copyright": "9e5b96d63773a5d177ba264254390f792be07e41748ebd94730981c6cac31cc6"
+      },
+      "depends": "libc6 (>= 2.14)",
+      "file": "pool/main/z/zlib/zlib1g_1.3.dfsg-3.1ubuntu2.3_amd64.deb",
+      "pocket": "noble-updates",
+      "pre": "",
+      "sha256": "376249c8de139568221dbb242318cc8cb8f02299e3a62b7432948e1754fbddf9",
+      "size": 63158,
+      "version": "1:1.3.dfsg-3.1ubuntu2.3"
+    },
+    "zlib1g-dev": {
+      "arch": "amd64",
+      "copyright": {
+        "./usr/share/doc/zlib1g-dev/copyright": "9e5b96d63773a5d177ba264254390f792be07e41748ebd94730981c6cac31cc6"
+      },
+      "depends": "zlib1g (= 1:1.3.dfsg-3.1ubuntu2.3), libc6-dev | libc-dev",
+      "file": "pool/main/z/zlib/zlib1g-dev_1.3.dfsg-3.1ubuntu2.3_amd64.deb",
+      "pocket": "noble-updates",
+      "pre": "",
+      "sha256": "419902a649e1078f24596cdf31ced9c839519828790f59888056fcdcd58e8a28",
+      "size": 894134,
+      "version": "1:1.3.dfsg-3.1ubuntu2.3"
+    }
+  }
+}
