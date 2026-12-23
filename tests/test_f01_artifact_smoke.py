@@ -565,6 +565,16 @@ class F01ArtifactSmokeTests(unittest.TestCase):
             inspect.side_effect = [api.ArtifactError("timeout"), valid]
             self.assertEqual(api._identify_candidate(cid, "candidate"), valid)
             remove.assert_not_called()
+        unlabelled = {
+            "Id": cid,
+            "Name": "/candidate",
+            "Config": {"Labels": {api.CANDIDATE_LABEL: "different-marker"}},
+        }
+        completed = subprocess.CompletedProcess([], 0, cid + "\n", "")
+        with mock.patch.object(api, "_docker_run", return_value=completed), \
+                mock.patch.object(api, "_docker_inspect", return_value=unlabelled):
+            with self.assertRaisesRegex(api.ArtifactError, "etiqueta"):
+                api._find_candidate_by_label("candidate", "expected-marker")
 
     def test_candidate_with_unavailable_identity_is_removed_by_cidfile(self):
         api = f01_artifact_smoke
