@@ -2,7 +2,9 @@
 
 ## F01.2 — recolha Linux e identidade de versão
 
-A [revisão v2 da #577](F01-EXTERNAL-REVIEW.md) exige cobertura nativa RDKit por mapa, correspondência dos avisos Mol* e ligação dos plugins ao núcleo OpenMM no grafo documental. As wheels publicadas têm 305 imagens nativas observadas. A revisão da main 6fc9b2a encontrou apenas docs.yml e nenhum ambiente GitHub configurado. Não foi demonstrado produtor privado externo elegível. Builds próprios e smoke tests NOT_RUN. Não reutilizar contratos v1.
+Na [revisão v3 da #577](F01-EXTERNAL-REVIEW.md) foram conferidos oito textos RDKit, 59 textos Mol* e dez ficheiros históricos OpenMM. Regenerar contratos v1/v2 com vínculos por componente. Na main 6fc9b2a existem 0/6 workflows de produção previstos. Próximo passo para RDKit e Mol* é a revisão do produtor e isolamento antes de ativar builds. OpenMM requer outro proprietário e ambiente privado. F01.2 aberta, sem aprovação de direitos ou execução.
+
+A anterior [revisão v2 da #577](F01-EXTERNAL-REVIEW.md) exige cobertura nativa RDKit por mapa, correspondência dos avisos Mol* e ligação dos plugins ao núcleo OpenMM no grafo documental. As wheels publicadas têm 305 imagens nativas observadas. A revisão da main 6fc9b2a encontrou apenas docs.yml e nenhum ambiente GitHub configurado. Não foi demonstrado produtor privado externo elegível. Builds próprios e smoke tests NOT_RUN. Não reutilizar contratos v1.
 
 A #577 prepara [seis contratos de entrega](F01-EXTERNAL-REVIEW.md) com materiais do perfil efetivo, requisitos do produtor e inventário de provas. O preflight rejeita componentes desligados, referências em falta, alteração dos documentos e troca de contrato. As provas locais usam fixtures. Nenhuma construção, assinatura ou entrega real foi realizada. Falta obter do produtor qualificado o fecho transitivo demonstrado nos artefactos, os direitos aplicáveis e os relatórios assinados. F01.2 aberta.
 

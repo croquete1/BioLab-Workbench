@@ -37,7 +37,7 @@ def contract(candidate: str, system: str, revision: str, origin: producer.Origin
     if len({item["uri"] for item in materials}) != len(materials):
         raise ValueError("Materiais ambíguos")
     return {
-        "schema": "f01-preflight-v2", "candidate": candidate, "system": system,
+        "schema": "f01-preflight-v3", "candidate": candidate, "system": system,
         "base_plan_sha256": build.fingerprint(base), "profile": profile, "materials": materials,
         "requirements": base["requirements"], "pending": base["pending"],
         "frames": EVIDENCE[candidate] + ["sbom", "resource-inventory", "isolation-report"],
@@ -45,6 +45,42 @@ def contract(candidate: str, system: str, revision: str, origin: producer.Origin
         "producer": producer.producer_profile(candidate, system, revision, origin, build.fingerprint(profile)),
         "execution_authorized": False,
     }
+
+
+def own_inventory(expected: dict, snapshot: dict) -> dict:
+    """Compare GitHub exports without trusting them as attestations."""
+    try:
+        repo, branch, tree = (snapshot[k] for k in ("repository", "branch", "tree"))
+        profile = expected["producer"]
+        if (profile["origin"] != vars(producer.LOCAL)
+                or repo["full_name"] != producer.LOCAL.repository
+                or str(repo["id"]) != producer.LOCAL.repository_id
+                or str(repo["owner"]["id"]) != producer.LOCAL.owner_id
+                or repo["default_branch"] != "main" or branch["name"] != "main"
+                or branch["protected"] is not True or branch["commit"]["sha"] != profile["revision"]
+                or tree["sha"] != branch["commit"]["commit"]["tree"]["sha"]
+                or tree["truncated"] is not False or not isinstance(tree["tree"], list)):
+            raise ValueError
+        path = ".github/workflows/" + profile["workflow"]
+        entries = [item for item in tree["tree"] if item["path"] == path]
+        if entries and (len(entries) != 1 or entries[0]["type"] != "blob"
+                        or entries[0]["mode"] not in ("100644", "100755")
+                        or not re.fullmatch("[0-9a-f]{40}", entries[0]["sha"])):
+            raise ValueError
+        return {"contract_sha256": build.fingerprint(expected), "path": path,
+                "workflow_blob": entries[0]["sha"] if entries else None,
+                "separate_owner_required": expected["private_required"],
+                "producer_qualified": False, "execution_authorized": False}
+    except (KeyError, TypeError) as exc:
+        raise ValueError("Incomplete inventory") from exc
+
+
+def rights_record(record: dict, key: str) -> dict:
+    node = record["components"][key]
+    return {"schema": "f01-rights-v1", "contract_sha256": record["contract_sha256"],
+            "root": record["root"], "component": key, "scope": "private-review-only",
+            "dependencies": sorted(node["dependencies"]), "materials": sorted(node["materials"]),
+            "license": node["license"], "notice": node["notice"], "evidence": node["rights"]}
 
 
 def inspect_graph(record: dict, expected: dict) -> set[str]:
@@ -85,6 +121,8 @@ def inspect_graph(record: dict, expected: dict) -> set[str]:
             pending.extend(nodes[key]["dependencies"])
     if seen != nodes.keys() or covered != {item["uri"] for item in expected["materials"]}:
         raise ValueError("Componente desligado ou materiais divergentes")
+    for key in nodes:
+        documents.add(build.fingerprint(rights_record(record, key)))
     return documents
 
 
@@ -226,13 +264,22 @@ if __name__ == "__main__":
     parser.add_argument("system", choices=build.SYSTEMS)
     parser.add_argument("revision")
     parser.add_argument("--origin", nargs=3, metavar=("REPO", "REPO_ID", "OWNER_ID"))
-    parser.add_argument("--inspect", action="store_true")
+    modes = parser.add_mutually_exclusive_group()
+    modes.add_argument("--inspect", action="store_true")
+    modes.add_argument("--own-inventory", action="store_true")
     args = parser.parse_args()
     try:
         origin = producer.Origin(*args.origin) if args.origin else producer.LOCAL
         if args.origin:
             origin.require_separate_owner(producer.LOCAL)
         expected = contract(args.candidate, args.system, args.revision, origin)
-        print(json.dumps(inspect(sys.stdin.buffer, expected) if args.inspect else expected, sort_keys=True))
+        if args.own_inventory:
+            data = sys.stdin.buffer.read(build.MAX_INPUT + 1)
+            if len(data) > build.MAX_INPUT:
+                raise ValueError
+            result = own_inventory(expected, producer.decode(data))
+        else:
+            result = inspect(sys.stdin.buffer, expected) if args.inspect else expected
+        print(json.dumps(result, sort_keys=True))
     except (ValueError, RecursionError, OSError):
         parser.error("Evidência ou perfil F01 inválido")

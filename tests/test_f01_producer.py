@@ -123,9 +123,21 @@ class ProducerTests(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     prep.rdkit_frames(io.BytesIO(frame(payloads[0]) + frame(payloads[1]) + frame(invalid)),
                                       contract, record)
+        previous = frame(json.dumps(record).encode()) + b"".join(
+            frame(data) for data in payloads + [documents[k] for k in sorted(documents)])
+        with self.assertRaises(ValueError):
+            prep.inspect(io.BytesIO(previous), contract)
+        for key in record["components"]:
+            binding = prep.rights_record(record, key)
+            documents[producer.build.fingerprint(binding)] = json.dumps(
+                binding, sort_keys=True, separators=(",", ":")).encode("ascii")
         body = b"".join(frame(data) for data in payloads + [documents[k] for k in sorted(documents)])
         raw = frame(json.dumps(record).encode()) + body
         report = prep.inspect(io.BytesIO(raw), contract)
+        node["rights"], original_rights = node["notice"], node["rights"]
+        with self.assertRaises(ValueError):
+            prep.inspect(io.BytesIO(frame(json.dumps(record).encode()) + body), contract)
+        node["rights"] = original_rights
         self.assertEqual(report["manifest_sha256"], producer.build.fingerprint(report["manifest"]))
         if candidate == "molstar":
             record["components"][component]["notice"] = node["license"]
@@ -155,6 +167,30 @@ class ProducerTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 prep.inspect_graph(record, contract)
             node[key] = original
+
+    def test_own_inventory_requires_exact_tree_and_origin(self):
+        expected = prep.contract("rdkit", "linux-x64", REF.revision, producer.LOCAL)
+        repo = {"full_name": producer.PROJECT, "id": 1487464566, "owner": {"id": 16768315},
+                "default_branch": "main"}
+        commit = {"sha": REF.revision, "commit": {"tree": {"sha": "c" * 40}}}
+        branch = {"protected": True, "name": "main", "commit": commit}
+        tree = {"sha": "c" * 40, "truncated": False, "tree": []}
+        snapshot = {"repository": repo, "branch": branch, "tree": tree}
+        report = prep.own_inventory(expected, snapshot)
+        self.assertIsNone(report["workflow_blob"])
+        entry = {"path": report["path"], "type": "blob", "mode": "100644", "sha": "d" * 40}
+        tree["tree"].append(entry)
+        report = prep.own_inventory(expected, snapshot)
+        self.assertEqual(report["workflow_blob"], entry["sha"])
+        self.assertFalse(report["producer_qualified"] or report["execution_authorized"])
+        for obj, key, wrong in ((tree, "truncated", True), (tree, "sha", "b"*40), (repo, "id", 1),
+                                (branch, "protected", False), (commit, "sha", "e"*40),
+                                (entry, "mode", "120000"), (tree, "tree", [entry, entry])):
+            original = obj[key]
+            obj[key] = wrong
+            with self.assertRaises(ValueError):
+                prep.own_inventory(expected, snapshot)
+            obj[key] = original
 
     def test_synthetic_exports_cannot_qualify(self):
         for system in producer.build.SYSTEMS:
