@@ -107,8 +107,7 @@ def make_fixture_repo(directory):
 
 
 def head_blob(path):
-    return subprocess.run(['git', 'show', f'HEAD:{path}'], cwd=ROOT, capture_output=True,
-                          check=True).stdout
+    return release_source.git(ROOT, 'show', f'HEAD:{path}')
 
 
 class FixtureRepositoryTests(unittest.TestCase):
@@ -116,6 +115,26 @@ class FixtureRepositoryTests(unittest.TestCase):
         self.directory = tempfile.TemporaryDirectory(prefix='biolab-release-fixture-')
         self.addCleanup(self.directory.cleanup)
         self.repo = make_fixture_repo(self.directory.name)
+
+    def test_exclude_upstream_from_source_package(self):
+        from unittest.mock import patch
+        from scripts.f01_build_plan import EMBEDDED_SHA256
+        self.assertEqual(release_source.OPENMM_INDEX_SHA256, EMBEDDED_SHA256)
+        release_source.check_source_payload({"docs/f01-openmm.json": b"{}"})
+        for path, data in (("x/JAMA_eig.h", b"example"), ("OpenMM.libs/example", b"text"),
+                           ("plugin.txt", b"MZdemo"), ("other.txt", b"\x7fELFdemo"),
+                           ("nested.txt", b"PK\x03\x04demo"), ("other.txt", b"a\0b")):
+            with self.subTest(path=path), self.assertRaises(ValueError):
+                release_source.check_source_payload({path: data})
+        with patch.object(release_source, "excluded_openmm_hashes",
+                          return_value={sha256(b"fixture\n").hexdigest()}):
+            with self.assertRaises(ValueError):
+                release_source.check_source_payload({"renamed.txt": b"fixture\r\n"})
+        (self.repo / "jama_cholesky.h").write_bytes(b"fixture")
+        fixture_git(self.repo, "add", "jama_cholesky.h")
+        fixture_git(self.repo, "commit", "-q", "--no-verify", "-m", "excluded")
+        with self.assertRaisesRegex(ValueError, "excluído"):
+            release_source.build_release("HEAD", self.repo)
 
     def test_fixed_commit_has_the_same_hashes_on_every_system(self):
         artifacts = release_source.build_release('HEAD', self.repo)
@@ -433,7 +452,7 @@ class FixtureRepositoryTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 release_verify.verify_directory(directory)
         # ZIP sintaticamente legível com caminhos fora do contrato.
-        for path in ('../outside.txt', 'CON.txt', 'cargo.TOML',
+        for path in ('../outside.txt', 'CON.txt', 'cargo.TOML', 'vendor/JAMA/jama_eig.h',
                      'a/' * release_verify.MAX_PATH_COMPONENTS + 'x',
                      'a' * (release_verify.MAX_MEMBER_PATH + 1)):
             bad_entries = entries + [(path, '100644', '')]
@@ -632,8 +651,17 @@ class ReleaseSourceTests(unittest.TestCase):
     def test_archive_matches_commit_blobs_not_working_tree(self):
         name, archive = self.archive()
         prefix = name.removesuffix('-fonte.zip')
-        tracked = subprocess.run(['git', 'ls-tree', '-r', '--name-only', '-z', 'HEAD'],
-                                 cwd=ROOT, capture_output=True, check=True).stdout
+        from unittest.mock import patch
+
+        # A consulta ao repositório deve usar o mesmo ambiente Git isolado que
+        # o empacotador, mesmo quando o processo herda caminhos Git inválidos.
+        with patch.dict(os.environ, {
+            'GIT_DIR': str(ROOT / '.git' / 'inexistente'),
+            'GIT_WORK_TREE': str(ROOT.parent),
+        }, clear=False):
+            tracked = release_source.git(
+                ROOT, 'ls-tree', '-r', '--name-only', '-z', 'HEAD',
+            )
         paths = sorted(path.decode('utf-8') for path in tracked.split(b'\0') if path)
         names = [info.filename for info in archive.infolist()]
         self.assertEqual(names, sorted(names, key=lambda item: item.encode('utf-8')))

@@ -1,0 +1,929 @@
+{
+  "commits": {
+    "boostorg/json": "9b654f7b1a96aecf74729e41334752f9143d39cf",
+    "boostorg/property_tree": "8080ecd14f2d952a4bb7ae869fc0f54f54f5a31f",
+    "boostorg/rational": "564623136417068916495e2b24737054d607347c",
+    "emscripten-core/emscripten": "ac0578743420bcbe9a4f77d0b6599c25f8d43702",
+    "rdkit/rdkit": "2b54009e0b381fa12447402412dd0701d16f8138"
+  },
+  "references": {
+    "/emsdk/emscripten/system/lib/libcxxabi/src/fallback_malloc.cpp": [
+      "emscripten-core/emscripten",
+      "system/lib/libcxxabi/src/fallback_malloc.cpp",
+      "81195c9a4dc1743ddc609e0d9bce4be3a75dd730",
+      null
+    ],
+    "/emsdk/emscripten/system/lib/libcxxabi/src/private_typeinfo.cpp": [
+      "emscripten-core/emscripten",
+      "system/lib/libcxxabi/src/private_typeinfo.cpp",
+      "f9f1feee8a63d7480386c4dc37a46b16e7e4469b",
+      null
+    ],
+    "/opt/boost/include/boost/json/basic_parser_impl.hpp": [
+      "boostorg/json",
+      "include/boost/json/basic_parser_impl.hpp",
+      "7b8f9088b0d0d3453f243eadf6ba8b61bc88ec79",
+      null
+    ],
+    "/opt/boost/include/boost/json/detail/impl/string_impl.ipp": [
+      "boostorg/json",
+      "include/boost/json/detail/impl/string_impl.ipp",
+      "d6d5a984fec217b90b17fc31bb2128602b7555a8",
+      null
+    ],
+    "/opt/boost/include/boost/json/detail/sbo_buffer.hpp": [
+      "boostorg/json",
+      "include/boost/json/detail/sbo_buffer.hpp",
+      "5529fa5a15a2319c81b285420e23f286e610166d",
+      null
+    ],
+    "/opt/boost/include/boost/json/impl/array.ipp": [
+      "boostorg/json",
+      "include/boost/json/impl/array.ipp",
+      "e5d732e8b8cd4d20e420c3f0b09bd4af9d5f5b0e",
+      null
+    ],
+    "/opt/boost/include/boost/json/impl/object.ipp": [
+      "boostorg/json",
+      "include/boost/json/impl/object.ipp",
+      "be9e6ffba8049119f0832accb8ac1e9d94836a54",
+      null
+    ],
+    "/opt/boost/include/boost/json/impl/parse.ipp": [
+      "boostorg/json",
+      "include/boost/json/impl/parse.ipp",
+      "f7c218905b57ba9709a950b27d92748f9fd76dfd",
+      null
+    ],
+    "/opt/boost/include/boost/json/impl/parser.ipp": [
+      "boostorg/json",
+      "include/boost/json/impl/parser.ipp",
+      "b6c14498b3ff324aac843c7f9fc9d6cd7fd06ebb",
+      null
+    ],
+    "/opt/boost/include/boost/json/impl/value.ipp": [
+      "boostorg/json",
+      "include/boost/json/impl/value.ipp",
+      "bc3c9c99c97e3245ae21502f550bd326d0bf1aee",
+      null
+    ],
+    "/opt/boost/include/boost/json/value.hpp": [
+      "boostorg/json",
+      "include/boost/json/value.hpp",
+      "151b8e3e24d30057e9a01e6fa3c613c3b1e5fa6d",
+      null
+    ],
+    "/opt/boost/include/boost/property_tree/detail/ptree_implementation.hpp": [
+      "boostorg/property_tree",
+      "include/boost/property_tree/detail/ptree_implementation.hpp",
+      "1f2d8444a0fb85a18af2efc1b430fd8ceaec99c6",
+      null
+    ],
+    "/opt/boost/include/boost/property_tree/json_parser/detail/parser.hpp": [
+      "boostorg/property_tree",
+      "include/boost/property_tree/json_parser/detail/parser.hpp",
+      "164f1baedea9ea67596c1678643e8cdc9e2cb772",
+      null
+    ],
+    "/opt/boost/include/boost/property_tree/json_parser/detail/write.hpp": [
+      "boostorg/property_tree",
+      "include/boost/property_tree/json_parser/detail/write.hpp",
+      "71071f074b941577d28419c6ac9a55b9638e1e39",
+      null
+    ],
+    "/opt/boost/include/boost/rational.hpp": [
+      "boostorg/rational",
+      "include/boost/rational.hpp",
+      "4b66aae7f7edde7dbe1281cba94eeed906215468",
+      null
+    ],
+    "/src/rdkit/Code/Catalogs/Catalog.h": [
+      "rdkit/rdkit",
+      "Code/Catalogs/Catalog.h",
+      "b165e79a2fd5fff76d07cd48c53ffac4dc9b3b3d",
+      null
+    ],
+    "/src/rdkit/Code/DataStructs/BitOps.cpp": [
+      "rdkit/rdkit",
+      "Code/DataStructs/BitOps.cpp",
+      "60e8b371375b015429b458295e735f778efe2cb7",
+      "DataStructs"
+    ],
+    "/src/rdkit/Code/GraphMol/Abbreviations/Abbreviations.cpp": [
+      "rdkit/rdkit",
+      "Code/GraphMol/Abbreviations/Abbreviations.cpp",
+      "0162b72316e16471891a5ad5dd9741f4d83b5dec",
+      "Abbreviations"
+    ],
+    "/src/rdkit/Code/GraphMol/AddHs.cpp": [
+      "rdkit/rdkit",
+      "Code/GraphMol/AddHs.cpp",
+      "ac653bc04e5c317b9803d986fcdef668fb17759e",
+      "GraphMol"
+    ],
+    "/src/rdkit/Code/GraphMol/Aromaticity.cpp": [
+      "rdkit/rdkit",
+      "Code/GraphMol/Aromaticity.cpp",
+      "31da7671b94a429b9a3e222cd7793fae596d213d",
+      "GraphMol"
+    ],
+    "/src/rdkit/Code/GraphMol/Atom.cpp": [
+      "rdkit/rdkit",
+      "Code/GraphMol/Atom.cpp",
+      "7b3cb56e4a53d1ead31e001c5db4727fdd0b45c3",
+      "GraphMol"
+    ],
+    "/src/rdkit/Code/GraphMol/Atom.h": [
+      "rdkit/rdkit",
+      "Code/GraphMol/Atom.h",
+      "5ad069fc53263f742ae076683e959ede4a39d86a",
+      null
+    ],
+    "/src/rdkit/Code/GraphMol/AtomIterators.cpp": [
+      "rdkit/rdkit",
+      "Code/GraphMol/AtomIterators.cpp",
+      "d924fdb3bcd0304ef2a5412c653b575df772c651",
+      "GraphMol"
+    ],
+    "/src/rdkit/Code/GraphMol/Atropisomers.cpp": [
+      "rdkit/rdkit",
+      "Code/GraphMol/Atropisomers.cpp",
+      "31a89e53044311a590576f635cb7e814d5a940cc",
+      "GraphMol"
+    ],
+    "/src/rdkit/Code/GraphMol/Bond.cpp": [
+      "rdkit/rdkit",
+      "Code/GraphMol/Bond.cpp",
+      "6af548ff46b60d0d26e38425976253dfbf5ebc3c",
+      "GraphMol"
+    ],
+    "/src/rdkit/Code/GraphMol/Bond.h": [
+      "rdkit/rdkit",
+      "Code/GraphMol/Bond.h",
+      "5b626179f6596d73252697ef16002bf5255a3c35",
+      null
+    ],
+    "/src/rdkit/Code/GraphMol/BondIterators.cpp": [
+      "rdkit/rdkit",
+      "Code/GraphMol/BondIterators.cpp",
+      "0083856f68fd587a1e739065691e3eafc98c264e",
+      "GraphMol"
+    ],
+    "/src/rdkit/Code/GraphMol/CIPLabeler/CIPLabeler.cpp": [
+      "rdkit/rdkit",
+      "Code/GraphMol/CIPLabeler/CIPLabeler.cpp",
+      "d02539315f4950fc95bbdc2c4f33a1bd0817f4d2",
+      "CIPLabeler"
+    ],
+    "/src/rdkit/Code/GraphMol/CIPLabeler/CIPMol.cpp": [
+      "rdkit/rdkit",
+      "Code/GraphMol/CIPLabeler/CIPMol.cpp",
+      "0317d1e4f0d70231cd002b0485bb059687477d98",
+      "CIPLabeler"
+    ],
+    "/src/rdkit/Code/GraphMol/CIPLabeler/Digraph.cpp": [
+      "rdkit/rdkit",
+      "Code/GraphMol/CIPLabeler/Digraph.cpp",
+      "90ee837424b186ff586a89b35574d720838ab267",
+      "CIPLabeler"
+    ],
+    "/src/rdkit/Code/GraphMol/CIPLabeler/Edge.cpp": [
+      "rdkit/rdkit",
+      "Code/GraphMol/CIPLabeler/Edge.cpp",
+      "667303dc033b94100faebaaf29c40afc613960b1",
+      "CIPLabeler"
+    ],
+    "/src/rdkit/Code/GraphMol/CIPLabeler/configs/AtropisomerBond.cpp": [
+      "rdkit/rdkit",
+      "Code/GraphMol/CIPLabeler/configs/AtropisomerBond.cpp",
+      "48fe0e7c25fff788c42cf84276ac8b4271b784bd",
+      "CIPLabeler"
+    ],
+    "/src/rdkit/Code/GraphMol/CIPLabeler/configs/Sp2Bond.cpp": [
+      "rdkit/rdkit",
+      "Code/GraphMol/CIPLabeler/configs/Sp2Bond.cpp",
+      "522e23d371832d6b8363848c2ab365ef4a3335ee",
+      "CIPLabeler"
+    ],
+    "/src/rdkit/Code/GraphMol/CIPLabeler/configs/Tetrahedral.cpp": [
+      "rdkit/rdkit",
+      "Code/GraphMol/CIPLabeler/configs/Tetrahedral.cpp",
+      "8f4f348f8c98948658e6f8804bd33c740fe28466",
+      "CIPLabeler"
+    ],
+    "/src/rdkit/Code/GraphMol/CIPLabeler/rules/Rule4b.cpp": [
+      "rdkit/rdkit",
+      "Code/GraphMol/CIPLabeler/rules/Rule4b.cpp",
+      "54128faf4550e9d78e553e14c224450ef327a0e8",
+      "CIPLabeler"
+    ],
+    "/src/rdkit/Code/GraphMol/CIPLabeler/rules/Rule5New.cpp": [
+      "rdkit/rdkit",
+      "Code/GraphMol/CIPLabeler/rules/Rule5New.cpp",
+      "8e469a9f596ddca92f5441bf4fb9bad0c72b5866",
+      "CIPLabeler"
+    ],
+    "/src/rdkit/Code/GraphMol/CIPLabeler/rules/Rules.h": [
+      "rdkit/rdkit",
+      "Code/GraphMol/CIPLabeler/rules/Rules.h",
+      "1c7fbd62e4346b00fada82f24b0b05ae9a9aaada",
+      null
+    ],
+    "/src/rdkit/Code/GraphMol/Canon.cpp": [
+      "rdkit/rdkit",
+      "Code/GraphMol/Canon.cpp",
+      "184d7a59fdb11d01d68d08d6686462c8d497424d",
+      "GraphMol"
+    ],
+    "/src/rdkit/Code/GraphMol/ChemReactions/Reaction.cpp": [
+      "rdkit/rdkit",
+      "Code/GraphMol/ChemReactions/Reaction.cpp",
+      "6021dbb2db0a252008c64b9899b559c7629e6a59",
+      "ChemReactions"
+    ],
+    "/src/rdkit/Code/GraphMol/ChemReactions/ReactionRunner.cpp": [
+      "rdkit/rdkit",
+      "Code/GraphMol/ChemReactions/ReactionRunner.cpp",
+      "055b67c638bb46bb5c5246597110a335c1788efb",
+      "ChemReactions"
+    ],
+    "/src/rdkit/Code/GraphMol/ChemReactions/ReactionUtils.cpp": [
+      "rdkit/rdkit",
+      "Code/GraphMol/ChemReactions/ReactionUtils.cpp",
+      "57380d5c26a143bb2120eebefd38066b6d172685",
+      "ChemReactions"
+    ],
+    "/src/rdkit/Code/GraphMol/ChemReactions/SanitizeRxn.cpp": [
+      "rdkit/rdkit",
+      "Code/GraphMol/ChemReactions/SanitizeRxn.cpp",
+      "1edecd3de22d24ba9b43223e35bd1c442f578e15",
+      "ChemReactions"
+    ],
+    "/src/rdkit/Code/GraphMol/ChemTransforms/ChemTransforms.cpp": [
+      "rdkit/rdkit",
+      "Code/GraphMol/ChemTransforms/ChemTransforms.cpp",
+      "6171788687c941a6d9f36aa79e397aa0475681f0",
+      "ChemTransforms"
+    ],
+    "/src/rdkit/Code/GraphMol/ChemTransforms/MolFragmenter.cpp": [
+      "rdkit/rdkit",
+      "Code/GraphMol/ChemTransforms/MolFragmenter.cpp",
+      "bdff6355925100354afdbaf2bd58aae235de0fca",
+      "ChemTransforms"
+    ],
+    "/src/rdkit/Code/GraphMol/ChemTransforms/MolZip.cpp": [
+      "rdkit/rdkit",
+      "Code/GraphMol/ChemTransforms/MolZip.cpp",
+      "5351e21f553e3c1d4aee2be2d6472e03145a9f24",
+      "ChemTransforms"
+    ],
+    "/src/rdkit/Code/GraphMol/Chirality.cpp": [
+      "rdkit/rdkit",
+      "Code/GraphMol/Chirality.cpp",
+      "8482a0189012d653a180ec386d9ad3e2cfb1f754",
+      "GraphMol"
+    ],
+    "/src/rdkit/Code/GraphMol/Conformer.cpp": [
+      "rdkit/rdkit",
+      "Code/GraphMol/Conformer.cpp",
+      "3d7e23b4e24e6f8ac83952fc9bf846891f162591",
+      "GraphMol"
+    ],
+    "/src/rdkit/Code/GraphMol/Conformer.h": [
+      "rdkit/rdkit",
+      "Code/GraphMol/Conformer.h",
+      "f76d8aeb081653591f9d34aae1c60f01306d3160",
+      null
+    ],
+    "/src/rdkit/Code/GraphMol/ConjugHybrid.cpp": [
+      "rdkit/rdkit",
+      "Code/GraphMol/ConjugHybrid.cpp",
+      "19cfc6144fbd1ac1ed0294ddb014ff96faa40504",
+      "GraphMol"
+    ],
+    "/src/rdkit/Code/GraphMol/Depictor/DepictUtils.cpp": [
+      "rdkit/rdkit",
+      "Code/GraphMol/Depictor/DepictUtils.cpp",
+      "1be7d7919b780dfd5d5b97e050001b0d8d68cc69",
+      "Depictor"
+    ],
+    "/src/rdkit/Code/GraphMol/Depictor/EmbeddedFrag.cpp": [
+      "rdkit/rdkit",
+      "Code/GraphMol/Depictor/EmbeddedFrag.cpp",
+      "93a08c2d53e0144c58be43da9f003ca03aaaa808",
+      "Depictor"
+    ],
+    "/src/rdkit/Code/GraphMol/Depictor/EmbeddedFrag.h": [
+      "rdkit/rdkit",
+      "Code/GraphMol/Depictor/EmbeddedFrag.h",
+      "7bc6e37e06cdbf26bc789b625357ef5d2522a5ce",
+      null
+    ],
+    "/src/rdkit/Code/GraphMol/Depictor/RDDepictor.cpp": [
+      "rdkit/rdkit",
+      "Code/GraphMol/Depictor/RDDepictor.cpp",
+      "ff03a5009561eca9199565ebd915d6ae995b4974",
+      "Depictor"
+    ],
+    "/src/rdkit/Code/GraphMol/Descriptors/ConnectivityDescriptors.cpp": [
+      "rdkit/rdkit",
+      "Code/GraphMol/Descriptors/ConnectivityDescriptors.cpp",
+      "365d3a54611181c6c40619750cc313fe93d072ee",
+      "Descriptors"
+    ],
+    "/src/rdkit/Code/GraphMol/Descriptors/Crippen.cpp": [
+      "rdkit/rdkit",
+      "Code/GraphMol/Descriptors/Crippen.cpp",
+      "92346372ebcbd3bd54a54737a751e3f4eb66e82f",
+      "Descriptors"
+    ],
+    "/src/rdkit/Code/GraphMol/Descriptors/Lipinski.cpp": [
+      "rdkit/rdkit",
+      "Code/GraphMol/Descriptors/Lipinski.cpp",
+      "a64fd400dcf9beb0b38953db241a290d6501f806",
+      "Descriptors"
+    ],
+    "/src/rdkit/Code/GraphMol/Descriptors/MolSurf.cpp": [
+      "rdkit/rdkit",
+      "Code/GraphMol/Descriptors/MolSurf.cpp",
+      "03c712bce40ed037bf5b35cbe8f8d7cbc709dd74",
+      "Descriptors"
+    ],
+    "/src/rdkit/Code/GraphMol/FMCS/../Atom.h": [
+      "rdkit/rdkit",
+      "Code/GraphMol/Atom.h",
+      "5ad069fc53263f742ae076683e959ede4a39d86a",
+      null
+    ],
+    "/src/rdkit/Code/GraphMol/FMCS/FMCS.cpp": [
+      "rdkit/rdkit",
+      "Code/GraphMol/FMCS/FMCS.cpp",
+      "edc9d1943b38f23715611807c8f1dca4ed82dc59",
+      "FMCS"
+    ],
+    "/src/rdkit/Code/GraphMol/FMCS/MaximumCommonSubgraph.cpp": [
+      "rdkit/rdkit",
+      "Code/GraphMol/FMCS/MaximumCommonSubgraph.cpp",
+      "e1e06cc72ed3fdd288cb3d73bd4f7315da87d135",
+      "FMCS"
+    ],
+    "/src/rdkit/Code/GraphMol/FMCS/Seed.cpp": [
+      "rdkit/rdkit",
+      "Code/GraphMol/FMCS/Seed.cpp",
+      "eedb2bb5ca4270531d5de453a9e942a783b7de01",
+      "FMCS"
+    ],
+    "/src/rdkit/Code/GraphMol/FileParsers/MolFileParser.cpp": [
+      "rdkit/rdkit",
+      "Code/GraphMol/FileParsers/MolFileParser.cpp",
+      "57b330dcf973d1516ae2fbd1f0ef5f4d0d3b1840",
+      "FileParsers"
+    ],
+    "/src/rdkit/Code/GraphMol/FileParsers/MolFileStereochem.cpp": [
+      "rdkit/rdkit",
+      "Code/GraphMol/FileParsers/MolFileStereochem.cpp",
+      "b3d1160d4a0913a8b7cfe0f491e23ed68b35f87c",
+      "FileParsers"
+    ],
+    "/src/rdkit/Code/GraphMol/FileParsers/MolFileWriter.cpp": [
+      "rdkit/rdkit",
+      "Code/GraphMol/FileParsers/MolFileWriter.cpp",
+      "e4b2ec70cd3b572d2116d98e5245e3f705cadbad",
+      "FileParsers"
+    ],
+    "/src/rdkit/Code/GraphMol/FileParsers/MolSGroupParsing.cpp": [
+      "rdkit/rdkit",
+      "Code/GraphMol/FileParsers/MolSGroupParsing.cpp",
+      "87f8e9942f4d0dca37d9c06ab7da59a1aa2b2402",
+      "FileParsers"
+    ],
+    "/src/rdkit/Code/GraphMol/FindRings.cpp": [
+      "rdkit/rdkit",
+      "Code/GraphMol/FindRings.cpp",
+      "1e1406cfd6eb5306b12bd63322849dbc5d6c509f",
+      "GraphMol"
+    ],
+    "/src/rdkit/Code/GraphMol/FindStereo.cpp": [
+      "rdkit/rdkit",
+      "Code/GraphMol/FindStereo.cpp",
+      "fe4aa4c5b0e2e6a5c2cc32d0d706c2b1ba19fa77",
+      "GraphMol"
+    ],
+    "/src/rdkit/Code/GraphMol/Fingerprints/AtomPairGenerator.cpp": [
+      "rdkit/rdkit",
+      "Code/GraphMol/Fingerprints/AtomPairGenerator.cpp",
+      "f523c1d8acef0021135130a96724d5ded2ce9822",
+      "Fingerprints"
+    ],
+    "/src/rdkit/Code/GraphMol/Fingerprints/FingerprintGenerator.cpp": [
+      "rdkit/rdkit",
+      "Code/GraphMol/Fingerprints/FingerprintGenerator.cpp",
+      "8800903410b6b11001a6346fd73d0bb64513e86a",
+      "Fingerprints"
+    ],
+    "/src/rdkit/Code/GraphMol/Fingerprints/FingerprintUtil.cpp": [
+      "rdkit/rdkit",
+      "Code/GraphMol/Fingerprints/FingerprintUtil.cpp",
+      "a9734a535066aa91766ffbf9942da65291347074",
+      "Fingerprints"
+    ],
+    "/src/rdkit/Code/GraphMol/Fingerprints/MACCS.cpp": [
+      "rdkit/rdkit",
+      "Code/GraphMol/Fingerprints/MACCS.cpp",
+      "ec288e546c26da06c4bc0fa7bc2d36b544854886",
+      "Fingerprints"
+    ],
+    "/src/rdkit/Code/GraphMol/Fingerprints/MorganGenerator.cpp": [
+      "rdkit/rdkit",
+      "Code/GraphMol/Fingerprints/MorganGenerator.cpp",
+      "b8ad1f7533ef21883f074aace7d03d2afb8994b1",
+      "Fingerprints"
+    ],
+    "/src/rdkit/Code/GraphMol/Fingerprints/PatternFingerprints.cpp": [
+      "rdkit/rdkit",
+      "Code/GraphMol/Fingerprints/PatternFingerprints.cpp",
+      "b4545f65e7d87cf633b6d5fe030a77a88b4c299b",
+      "Fingerprints"
+    ],
+    "/src/rdkit/Code/GraphMol/Fingerprints/RDKitFPGenerator.cpp": [
+      "rdkit/rdkit",
+      "Code/GraphMol/Fingerprints/RDKitFPGenerator.cpp",
+      "5caebca11fbb204d242604eb0f04353062eb5e32",
+      "Fingerprints"
+    ],
+    "/src/rdkit/Code/GraphMol/Fingerprints/TopologicalTorsionGenerator.cpp": [
+      "rdkit/rdkit",
+      "Code/GraphMol/Fingerprints/TopologicalTorsionGenerator.cpp",
+      "d60ffe279f14b5286fd8892f770ac1f662b733cb",
+      "Fingerprints"
+    ],
+    "/src/rdkit/Code/GraphMol/GenericGroups/GenericGroups.cpp": [
+      "rdkit/rdkit",
+      "Code/GraphMol/GenericGroups/GenericGroups.cpp",
+      "7515b423ba203b9cdbff6dfe765d7f2699af3639",
+      "GenericGroups"
+    ],
+    "/src/rdkit/Code/GraphMol/Kekulize.cpp": [
+      "rdkit/rdkit",
+      "Code/GraphMol/Kekulize.cpp",
+      "e6aa9fc2727758da05c81a24724f86356b056091",
+      "GraphMol"
+    ],
+    "/src/rdkit/Code/GraphMol/MMPA/MMPA.cpp": [
+      "rdkit/rdkit",
+      "Code/GraphMol/MMPA/MMPA.cpp",
+      "3032ca5f90d967fe2f7fb8c83c39e44baef758d5",
+      "MMPA"
+    ],
+    "/src/rdkit/Code/GraphMol/Matrices.cpp": [
+      "rdkit/rdkit",
+      "Code/GraphMol/Matrices.cpp",
+      "a0a036ef7fe7cce7454fafcd07c9eb7a565f00b0",
+      "GraphMol"
+    ],
+    "/src/rdkit/Code/GraphMol/MolAlign/AlignMolecules.cpp": [
+      "rdkit/rdkit",
+      "Code/GraphMol/MolAlign/AlignMolecules.cpp",
+      "8875caf54ce329bf75e31fac43807e11408ed9dd",
+      "MolAlign"
+    ],
+    "/src/rdkit/Code/GraphMol/MolBundle.h": [
+      "rdkit/rdkit",
+      "Code/GraphMol/MolBundle.h",
+      "507ca388ce16ad22ab5d9e62599cd77ed8add5af",
+      null
+    ],
+    "/src/rdkit/Code/GraphMol/MolDraw2D/AtomSymbol.cpp": [
+      "rdkit/rdkit",
+      "Code/GraphMol/MolDraw2D/AtomSymbol.cpp",
+      "9bb0cf48d9a134c9bde43c38aeffeb73a7d58593",
+      "MolDraw2D"
+    ],
+    "/src/rdkit/Code/GraphMol/MolDraw2D/DrawMol.cpp": [
+      "rdkit/rdkit",
+      "Code/GraphMol/MolDraw2D/DrawMol.cpp",
+      "f14287164ccbf3f4067d658229e65335159273ec",
+      "MolDraw2D"
+    ],
+    "/src/rdkit/Code/GraphMol/MolDraw2D/DrawMolMCHCircleAndLine.cpp": [
+      "rdkit/rdkit",
+      "Code/GraphMol/MolDraw2D/DrawMolMCHCircleAndLine.cpp",
+      "c47f79d5bbfaf140ec3638d9fefe8e67a6d7d6cf",
+      "MolDraw2D"
+    ],
+    "/src/rdkit/Code/GraphMol/MolDraw2D/DrawShape.cpp": [
+      "rdkit/rdkit",
+      "Code/GraphMol/MolDraw2D/DrawShape.cpp",
+      "75207af7df6312107cd7b4517e1806206f93c040",
+      "MolDraw2D"
+    ],
+    "/src/rdkit/Code/GraphMol/MolDraw2D/DrawText.cpp": [
+      "rdkit/rdkit",
+      "Code/GraphMol/MolDraw2D/DrawText.cpp",
+      "33f51bfac701808d8bb122123a0c2dd4ba866033",
+      "MolDraw2D"
+    ],
+    "/src/rdkit/Code/GraphMol/MolDraw2D/MolDraw2D.cpp": [
+      "rdkit/rdkit",
+      "Code/GraphMol/MolDraw2D/MolDraw2D.cpp",
+      "3ff92976ac4a347440a36d6233cdd1055f3a2313",
+      "MolDraw2D"
+    ],
+    "/src/rdkit/Code/GraphMol/MolDraw2D/MolDraw2DDetails.cpp": [
+      "rdkit/rdkit",
+      "Code/GraphMol/MolDraw2D/MolDraw2DDetails.cpp",
+      "64ac37afcface38aafb19b55cf099e68764a9f80",
+      "MolDraw2D"
+    ],
+    "/src/rdkit/Code/GraphMol/MolDraw2D/MolDraw2DJS.cpp": [
+      "rdkit/rdkit",
+      "Code/GraphMol/MolDraw2D/MolDraw2DJS.cpp",
+      "a4f16a3fe8f09fb173329ba3ec76e772518d6318",
+      "MolDraw2D"
+    ],
+    "/src/rdkit/Code/GraphMol/MolDraw2D/MolDraw2DJS.h": [
+      "rdkit/rdkit",
+      "Code/GraphMol/MolDraw2D/MolDraw2DJS.h",
+      "5123bf1c010b3620a7ec601f41415c7aef5c4ea1",
+      null
+    ],
+    "/src/rdkit/Code/GraphMol/MolDraw2D/MolDraw2DSVG.cpp": [
+      "rdkit/rdkit",
+      "Code/GraphMol/MolDraw2D/MolDraw2DSVG.cpp",
+      "1ca04e58c96fbb58a46433764fa137ad362f4f8e",
+      "MolDraw2D"
+    ],
+    "/src/rdkit/Code/GraphMol/MolDraw2D/MolDrawOptionsJSONParsers.cpp": [
+      "rdkit/rdkit",
+      "Code/GraphMol/MolDraw2D/MolDrawOptionsJSONParsers.cpp",
+      "24443633929cfe8db07999db5464b969c4cb40bd",
+      "MolDraw2D"
+    ],
+    "/src/rdkit/Code/GraphMol/MolEnumerator/LinkNode.cpp": [
+      "rdkit/rdkit",
+      "Code/GraphMol/MolEnumerator/LinkNode.cpp",
+      "a1735c2311996c63763dea50cc590ec910fba637",
+      "MolEnumerator"
+    ],
+    "/src/rdkit/Code/GraphMol/MolEnumerator/LinkNode.h": [
+      "rdkit/rdkit",
+      "Code/GraphMol/MolEnumerator/LinkNode.h",
+      "c45ca4a202ee6f8c0b4d2efe88f4ff07dd349eec",
+      null
+    ],
+    "/src/rdkit/Code/GraphMol/MolEnumerator/MolEnumerator.cpp": [
+      "rdkit/rdkit",
+      "Code/GraphMol/MolEnumerator/MolEnumerator.cpp",
+      "d2246e97586d989de34e42dbba737c5ae1d0e6e3",
+      "MolEnumerator"
+    ],
+    "/src/rdkit/Code/GraphMol/MolEnumerator/PositionVariation.cpp": [
+      "rdkit/rdkit",
+      "Code/GraphMol/MolEnumerator/PositionVariation.cpp",
+      "4a6c7641a24c47cdd44c43b0acdbe144b4da701f",
+      "MolEnumerator"
+    ],
+    "/src/rdkit/Code/GraphMol/MolEnumerator/RepeatUnit.cpp": [
+      "rdkit/rdkit",
+      "Code/GraphMol/MolEnumerator/RepeatUnit.cpp",
+      "4f6c5f8c362f24454302bda26994bd483d8eae5e",
+      "MolEnumerator"
+    ],
+    "/src/rdkit/Code/GraphMol/MolInterchange/Parser.cpp": [
+      "rdkit/rdkit",
+      "Code/GraphMol/MolInterchange/Parser.cpp",
+      "a9f9add700106a35b261c6a1aa974fcab6a4783b",
+      "MolInterchange"
+    ],
+    "/src/rdkit/Code/GraphMol/MolInterchange/Writer.cpp": [
+      "rdkit/rdkit",
+      "Code/GraphMol/MolInterchange/Writer.cpp",
+      "c9c6519383554815237f149a879a03a00aaaa612",
+      "MolInterchange"
+    ],
+    "/src/rdkit/Code/GraphMol/MolOps.cpp": [
+      "rdkit/rdkit",
+      "Code/GraphMol/MolOps.cpp",
+      "e61b41dcf77e87010646a8723f1caeecc9613fe6",
+      "GraphMol"
+    ],
+    "/src/rdkit/Code/GraphMol/MolPickler.cpp": [
+      "rdkit/rdkit",
+      "Code/GraphMol/MolPickler.cpp",
+      "75cf0902a947e04979f1122b5bbfd55f274ac695",
+      "GraphMol"
+    ],
+    "/src/rdkit/Code/GraphMol/MolStandardize/Tautomer.cpp": [
+      "rdkit/rdkit",
+      "Code/GraphMol/MolStandardize/Tautomer.cpp",
+      "4a1cb8112f291f6a50c19d4603d88d7fb618de3a",
+      "MolStandardize"
+    ],
+    "/src/rdkit/Code/GraphMol/MolStandardize/TautomerCatalog/TautomerCatalogParams.cpp": [
+      "rdkit/rdkit",
+      "Code/GraphMol/MolStandardize/TautomerCatalog/TautomerCatalogParams.cpp",
+      "07a280facb946e7b1bafe5e84b7d6ca3ffc6cf2d",
+      "MolStandardize"
+    ],
+    "/src/rdkit/Code/GraphMol/MolTransforms/MolTransforms.cpp": [
+      "rdkit/rdkit",
+      "Code/GraphMol/MolTransforms/MolTransforms.cpp",
+      "c3a938860f04602e7a3d5c1bff22e7ea7bbe528f",
+      "MolTransforms"
+    ],
+    "/src/rdkit/Code/GraphMol/NontetrahedralStereo.cpp": [
+      "rdkit/rdkit",
+      "Code/GraphMol/NontetrahedralStereo.cpp",
+      "5168ccef3f31ceaf443bebd82eef5126d901017f",
+      "GraphMol"
+    ],
+    "/src/rdkit/Code/GraphMol/PeriodicTable.h": [
+      "rdkit/rdkit",
+      "Code/GraphMol/PeriodicTable.h",
+      "b5bbb899c988426033e5197113f256bcef32ae62",
+      null
+    ],
+    "/src/rdkit/Code/GraphMol/QueryAtom.cpp": [
+      "rdkit/rdkit",
+      "Code/GraphMol/QueryAtom.cpp",
+      "78d6cfc364f3778d10e3c2a7792bf6eccf023744",
+      "GraphMol"
+    ],
+    "/src/rdkit/Code/GraphMol/QueryBond.cpp": [
+      "rdkit/rdkit",
+      "Code/GraphMol/QueryBond.cpp",
+      "5d4b32d080db3e821e233b7cd6909c7522b8cdce",
+      "GraphMol"
+    ],
+    "/src/rdkit/Code/GraphMol/QueryBond.h": [
+      "rdkit/rdkit",
+      "Code/GraphMol/QueryBond.h",
+      "1265f25b5e4fb05e41ac0c80b908ab604cb98eaa",
+      null
+    ],
+    "/src/rdkit/Code/GraphMol/QueryOps.cpp": [
+      "rdkit/rdkit",
+      "Code/GraphMol/QueryOps.cpp",
+      "57401a124fef1fc83ef1de96da83202410ed2000",
+      "GraphMol"
+    ],
+    "/src/rdkit/Code/GraphMol/QueryOps.h": [
+      "rdkit/rdkit",
+      "Code/GraphMol/QueryOps.h",
+      "5b7f785fb579f78e1a7d33c6c8212dcf71a4ed67",
+      null
+    ],
+    "/src/rdkit/Code/GraphMol/RGroupDecomposition/RGroupCore.cpp": [
+      "rdkit/rdkit",
+      "Code/GraphMol/RGroupDecomposition/RGroupCore.cpp",
+      "b49eb9b65e31fe20d2d4f9ff31fd0d1670e8973c",
+      "RGroupDecomposition"
+    ],
+    "/src/rdkit/Code/GraphMol/RGroupDecomposition/RGroupData.cpp": [
+      "rdkit/rdkit",
+      "Code/GraphMol/RGroupDecomposition/RGroupData.cpp",
+      "1a6ce59b8d6f0922109133298a5b7a3fcfce3e67",
+      "RGroupDecomposition"
+    ],
+    "/src/rdkit/Code/GraphMol/RGroupDecomposition/RGroupDecomp.cpp": [
+      "rdkit/rdkit",
+      "Code/GraphMol/RGroupDecomposition/RGroupDecomp.cpp",
+      "be9cfc8ee9db0347af55cdfe24287fae502dda5e",
+      "RGroupDecomposition"
+    ],
+    "/src/rdkit/Code/GraphMol/RGroupDecomposition/RGroupDecompData.cpp": [
+      "rdkit/rdkit",
+      "Code/GraphMol/RGroupDecomposition/RGroupDecompData.cpp",
+      "f608ece895a6602f460187ed1f3f5c3000d2d6f0",
+      "RGroupDecomposition"
+    ],
+    "/src/rdkit/Code/GraphMol/RGroupDecomposition/RGroupDecompParams.cpp": [
+      "rdkit/rdkit",
+      "Code/GraphMol/RGroupDecomposition/RGroupDecompParams.cpp",
+      "dd34be285964498bfdeb7f887a7845abaddc5d93",
+      "RGroupDecomposition"
+    ],
+    "/src/rdkit/Code/GraphMol/RGroupDecomposition/RGroupFingerprintScore.cpp": [
+      "rdkit/rdkit",
+      "Code/GraphMol/RGroupDecomposition/RGroupFingerprintScore.cpp",
+      "8b4d226e750904524cbe8a188d3eb78e367f6100",
+      "RGroupDecomposition"
+    ],
+    "/src/rdkit/Code/GraphMol/RGroupDecomposition/RGroupMatch.h": [
+      "rdkit/rdkit",
+      "Code/GraphMol/RGroupDecomposition/RGroupMatch.h",
+      "3819f1eab7fa5c68cb4b407a9fdc45923424ee83",
+      null
+    ],
+    "/src/rdkit/Code/GraphMol/RGroupDecomposition/RGroupScore.cpp": [
+      "rdkit/rdkit",
+      "Code/GraphMol/RGroupDecomposition/RGroupScore.cpp",
+      "74c21a9778890625b956337481fb4fd89aa6ca9a",
+      "RGroupDecomposition"
+    ],
+    "/src/rdkit/Code/GraphMol/RGroupDecomposition/RGroupScore.h": [
+      "rdkit/rdkit",
+      "Code/GraphMol/RGroupDecomposition/RGroupScore.h",
+      "087c844ae25ad87c50f5d29d5e1e0eda517f5e74",
+      null
+    ],
+    "/src/rdkit/Code/GraphMol/RGroupDecomposition/RGroupUtils.cpp": [
+      "rdkit/rdkit",
+      "Code/GraphMol/RGroupDecomposition/RGroupUtils.cpp",
+      "99d4e081ca2b92c86e832d9fc1d046b8806aad16",
+      "RGroupDecomposition"
+    ],
+    "/src/rdkit/Code/GraphMol/ROMol.cpp": [
+      "rdkit/rdkit",
+      "Code/GraphMol/ROMol.cpp",
+      "358085ced5f048064615fac4ea124fb2ac75b968",
+      "GraphMol"
+    ],
+    "/src/rdkit/Code/GraphMol/RWMol.cpp": [
+      "rdkit/rdkit",
+      "Code/GraphMol/RWMol.cpp",
+      "a98d37c7d407d372f45a88febe0721383311c29b",
+      "GraphMol"
+    ],
+    "/src/rdkit/Code/GraphMol/RingInfo.cpp": [
+      "rdkit/rdkit",
+      "Code/GraphMol/RingInfo.cpp",
+      "7920e342e4f555934583947c92fcad3c6a61e4cb",
+      "GraphMol"
+    ],
+    "/src/rdkit/Code/GraphMol/SmilesParse/CXSmilesOps.cpp": [
+      "rdkit/rdkit",
+      "Code/GraphMol/SmilesParse/CXSmilesOps.cpp",
+      "000c3236922e74f224235f67e421a71186792530",
+      "SmilesParse"
+    ],
+    "/src/rdkit/Code/GraphMol/SmilesParse/SmartsWrite.cpp": [
+      "rdkit/rdkit",
+      "Code/GraphMol/SmilesParse/SmartsWrite.cpp",
+      "074f19a716d4a10666b6a9b3c393a96e7d2db6fe",
+      "SmilesParse"
+    ],
+    "/src/rdkit/Code/GraphMol/SmilesParse/SmilesParse.cpp": [
+      "rdkit/rdkit",
+      "Code/GraphMol/SmilesParse/SmilesParse.cpp",
+      "da2c774ada6847ae0c42348394013caeb3a3b5d8",
+      "SmilesParse"
+    ],
+    "/src/rdkit/Code/GraphMol/SmilesParse/SmilesParseOps.cpp": [
+      "rdkit/rdkit",
+      "Code/GraphMol/SmilesParse/SmilesParseOps.cpp",
+      "40f9bf3ddff97b5b3866cf6ee574aee2dfcc3800",
+      "SmilesParse"
+    ],
+    "/src/rdkit/Code/GraphMol/SmilesParse/SmilesWrite.cpp": [
+      "rdkit/rdkit",
+      "Code/GraphMol/SmilesParse/SmilesWrite.cpp",
+      "ac3c240d578a11d9eb015633d4aa66d0c859750f",
+      "SmilesParse"
+    ],
+    "/src/rdkit/Code/GraphMol/Subgraphs/Subgraphs.cpp": [
+      "rdkit/rdkit",
+      "Code/GraphMol/Subgraphs/Subgraphs.cpp",
+      "5a7c403b1a59772617e03a85ba1691207af787e8",
+      "Subgraphs"
+    ],
+    "/src/rdkit/Code/GraphMol/Subset.cpp": [
+      "rdkit/rdkit",
+      "Code/GraphMol/Subset.cpp",
+      "1319d0978594c3da07b1a43bc5905e89cdc54148",
+      "GraphMol"
+    ],
+    "/src/rdkit/Code/GraphMol/SubstanceGroup.cpp": [
+      "rdkit/rdkit",
+      "Code/GraphMol/SubstanceGroup.cpp",
+      "9100b668091378e117383421759bbd820c8530e5",
+      "GraphMol"
+    ],
+    "/src/rdkit/Code/GraphMol/Substruct/SubstructMatch.cpp": [
+      "rdkit/rdkit",
+      "Code/GraphMol/Substruct/SubstructMatch.cpp",
+      "3da4d71491736b8d670c823224a6473b7fd605cc",
+      "SubstructMatch"
+    ],
+    "/src/rdkit/Code/GraphMol/Substruct/SubstructUtils.cpp": [
+      "rdkit/rdkit",
+      "Code/GraphMol/Substruct/SubstructUtils.cpp",
+      "7766d6ea469775fa6dd84aed34e6d877f085e397",
+      "SubstructMatch"
+    ],
+    "/src/rdkit/Code/GraphMol/SubstructLibrary/SubstructLibrary.cpp": [
+      "rdkit/rdkit",
+      "Code/GraphMol/SubstructLibrary/SubstructLibrary.cpp",
+      "a61351cf1c2e764152f02b24efce7d2db12ae1e4",
+      "SubstructLibrary"
+    ],
+    "/src/rdkit/Code/GraphMol/SubstructLibrary/SubstructLibrary.h": [
+      "rdkit/rdkit",
+      "Code/GraphMol/SubstructLibrary/SubstructLibrary.h",
+      "cd3318b50af01fbcfa65476772d2b8352ace2d6b",
+      null
+    ],
+    "/src/rdkit/Code/GraphMol/WedgeBonds.cpp": [
+      "rdkit/rdkit",
+      "Code/GraphMol/WedgeBonds.cpp",
+      "0ce09f9081c3a1560f9879f6b4724e5ac8fb500c",
+      "GraphMol"
+    ],
+    "/src/rdkit/Code/GraphMol/new_canon.cpp": [
+      "rdkit/rdkit",
+      "Code/GraphMol/new_canon.cpp",
+      "f9af2211301ec2bb1d02eb1eac7cef3522a76e83",
+      "GraphMol"
+    ],
+    "/src/rdkit/Code/GraphMol/new_canon.h": [
+      "rdkit/rdkit",
+      "Code/GraphMol/new_canon.h",
+      "798fb444bdadccb28d76c872a2e02405bba81543",
+      null
+    ],
+    "/src/rdkit/Code/MinimalLib/common.h": [
+      "rdkit/rdkit",
+      "Code/MinimalLib/common.h",
+      "a6076766167c77665ef317e5a4bc2131a121e87e",
+      null
+    ],
+    "/src/rdkit/Code/MinimalLib/jswrapper.cpp": [
+      "rdkit/rdkit",
+      "Code/MinimalLib/jswrapper.cpp",
+      "5c834e6d6c9126cf5548042db2108a4d2170eea0",
+      "RDKit_minimal"
+    ],
+    "/src/rdkit/Code/MinimalLib/minilib.cpp": [
+      "rdkit/rdkit",
+      "Code/MinimalLib/minilib.cpp",
+      "f01c64623beb7d856b75a4903d8d77bacc246f4d",
+      "RDKit_minimal"
+    ],
+    "/src/rdkit/Code/MinimalLib/minilib.h": [
+      "rdkit/rdkit",
+      "Code/MinimalLib/minilib.h",
+      "a8cce73c067bf552112704ebb8c0d3c694c8a09f",
+      null
+    ],
+    "/src/rdkit/Code/Numerics/Alignment/AlignPoints.cpp": [
+      "rdkit/rdkit",
+      "Code/Numerics/Alignment/AlignPoints.cpp",
+      "adfeac24534d3e334908505615094a90fc2716ec",
+      "Alignment"
+    ],
+    "/src/rdkit/Code/Numerics/EigenSolvers/PowerEigenSolver.cpp": [
+      "rdkit/rdkit",
+      "Code/Numerics/EigenSolvers/PowerEigenSolver.cpp",
+      "b591589edef8c0ee746f28ab51951720f74860d5",
+      "EigenSolvers"
+    ],
+    "/src/rdkit/Code/Numerics/Matrix.h": [
+      "rdkit/rdkit",
+      "Code/Numerics/Matrix.h",
+      "eeeff1cd9f6bd1b3ff61120d0a76ff9ed76161db",
+      null
+    ],
+    "/src/rdkit/Code/Numerics/SquareMatrix.h": [
+      "rdkit/rdkit",
+      "Code/Numerics/SquareMatrix.h",
+      "ec66d18068c9487493cfa71e547c29d405dcc75f",
+      null
+    ],
+    "/src/rdkit/Code/Numerics/SymmMatrix.h": [
+      "rdkit/rdkit",
+      "Code/Numerics/SymmMatrix.h",
+      "372db7a9097e1d1394492919274106157409d900",
+      null
+    ],
+    "/src/rdkit/Code/Numerics/Vector.h": [
+      "rdkit/rdkit",
+      "Code/Numerics/Vector.h",
+      "1317497eede1877530f134f6fedd793533db34c2",
+      null
+    ],
+    "/src/rdkit/Code/Query/NullQueryAlgebra.h": [
+      "rdkit/rdkit",
+      "Code/Query/NullQueryAlgebra.h",
+      "337f18cd58ed3e6e4a65dff5f80b7e0d4de71cd2",
+      null
+    ],
+    "/src/rdkit/Code/Query/Query.h": [
+      "rdkit/rdkit",
+      "Code/Query/Query.h",
+      "5b1d961452b9baeeeb591eb917c7caf485d7578a",
+      null
+    ],
+    "/src/rdkit/Code/RDGeneral/StreamOps.h": [
+      "rdkit/rdkit",
+      "Code/RDGeneral/StreamOps.h",
+      "e4ea5443f1eef66d03fb2deb8f2d82f79aa017bf",
+      null
+    ],
+    "/src/rdkit/Code/RDGeneral/utils.h": [
+      "rdkit/rdkit",
+      "Code/RDGeneral/utils.h",
+      "51f5f54989b19f693d5d7bb2a142f6089c59fa4d",
+      null
+    ]
+  }
+}

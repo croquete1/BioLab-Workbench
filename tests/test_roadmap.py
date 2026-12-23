@@ -111,6 +111,91 @@ class RoadmapTests(unittest.TestCase):
         self.assertEqual(validate(text, seen.append), (1, 47))
         self.assertEqual(seen, ['a' * 40])
 
+    def test_checklist_fields_reject_markup_and_invisible_text_before_git(self):
+        token = 'Evidência: https://github.com/croquete1/BioLab-Workbench/commit/' + 'a' * 40
+        for invalid in (
+            '', ' ', '.', '###', '\u034f\ufe0f', '\u115f', '\u200b',
+            '&nbsp;', '&#x200B;', '**&nbsp;**', '[&nbsp;][ref]',
+            '[&nbsp;](#f01 "ver )")', '[[&nbsp;](#f01)](#f01)',
+            '[Guia](<docs/a b.md>)', '`Guia`', '_Guia_', 'Guia **útil**',
+        ):
+            for original, prefix, suffix in (
+                ('F01 — Fase', 'F01 — ', ''),
+                ('F01.1 Critério', 'F01.1 ', ''),
+                ('[ ] F01.1 Critério', '[x] F01.1 ', ' ' + token),
+            ):
+                with self.subTest(invalid=invalid, prefix=prefix):
+                    checked = []
+                    with self.assertRaises(ValueError):
+                        validate(self.text.replace(original, prefix + invalid + suffix)
+                                 + '\n\n[ref]:\n  #f01', checked.append)
+                    self.assertEqual(checked, [])
+
+    def test_plain_fields_keep_product_names_and_notes_keep_markdown(self):
+        description = 'Mol*, C# e R & D — revisão 2 (50%).'
+        notes = '\n\n**Notas:** [Guia](docs/guia.md) e `código`.\n\n[ref]:\n  #f01'
+        text = self.text.replace('F01 — Fase', 'F01 — ' + description)
+        text = text.replace('F01.1 Critério', 'F01.1 ' + description)
+        self.assertEqual(validate(text + notes), (0, 47))
+
+    def test_visible_plain_description_keeps_canonical_evidence(self):
+        proof = 'a' * 40
+        text = self.text.replace('[ ] F01.1 Critério',
+                                 '[x] F01.1 Mol* aprovado. Evidência: '
+                                 'https://github.com/croquete1/BioLab-Workbench/commit/' + proof)
+        seen = []
+        self.assertEqual(validate(text, seen.append), (1, 47))
+        self.assertEqual(seen, [proof])
+
+    def test_plain_fields_keep_unicode_punctuation_and_identifiers(self):
+        for visible in (
+            'Medição «em vazio»', 'Temperatura de 40 °C', 'Latência ≤ 50 ms',
+            'Desvio ± 1 ms', 'Atraso… se necessário', 'Campo task_id',
+            'Medição de 40\u00a0ms', 'cafe\u0301_id', '30\u202f°C',
+        ):
+            with self.subTest(visible=visible):
+                text = self.text.replace('F01 — Fase', 'F01 — ' + visible)
+                text = text.replace('F01.1 Critério', 'F01.1 ' + visible)
+                self.assertEqual(validate(text), (0, 47))
+
+    def test_literal_symbols_do_not_admit_markdown_or_invisible_fillers(self):
+        for invalid in (
+            'Campo __privado__', 'Campo task__id', 'Campo _id', 'Campo id_',
+            'Temperatura \u2800atual', 'Temperatura \u202e40 °C', 'Ação $x$',
+            'Campo [Guia](#f01)', 'Medida &deg;C', '± … «»',
+        ):
+            with self.subTest(invalid=invalid):
+                text = self.text.replace('F01.1 Critério', 'F01.1 ' + invalid)
+                with self.assertRaises(ValueError):
+                    validate(text)
+
+    def test_addresses_belong_in_notes_not_checklist_fields(self):
+        token = 'Evidência: https://github.com/croquete1/BioLab-Workbench/commit/' + 'a' * 40
+        for address in ('https://example.com/guia', 'http://example.com/docs',
+                        'www.example.com/guia', 'docs@example.com',
+                        '(docs+qa@exemplo.pt)', 'HTTPS://example.com',
+                        'mailto:docs@example.com', 'ftp://example.com/guia',
+                        '+qa@example.com', '-qa@example.com'):
+            for original, prefix, suffix in (
+                ('F01 — Fase', 'F01 — Ver ', ''),
+                ('F01.1 Critério', 'F01.1 Ver ', ''),
+                ('[ ] F01.1 Critério', '[x] F01.1 Ver ', ' ' + token),
+            ):
+                with self.subTest(address=address, field=original):
+                    seen = []
+                    with self.assertRaisesRegex(ValueError, 'endereço'):
+                        validate(self.text.replace(original, prefix + address + suffix),
+                                 seen.append)
+                    self.assertEqual(seen, [])
+
+    def test_ordinary_tokens_and_addresses_in_notes_are_preserved(self):
+        text = self.text.replace('F01.1 Critério',
+                                 'F01.1 Rever Folding@home, task_id e a versão 1.2.3.')
+        for notes in ('\n\nVer https://example.com/guia ou docs@example.com.',
+                      '\n\nVer [Guia](https://example.com/guia) ou www.example.com.'):
+            with self.subTest(notes=notes):
+                self.assertEqual(validate(text + notes), (0, 47))
+
     def test_duplicate_rejected(self):
         with self.assertRaises(ValueError):
             validate(self.text.replace('F00.2 Critério', 'F00.1 Critério'))
@@ -293,9 +378,14 @@ class GitEvidenceTests(unittest.TestCase):
         self.unmerged_sha = self.git('rev-parse', 'HEAD')
 
     def git(self, *args):
+        environment = {
+            key: value for key, value in os.environ.items()
+            if not key.upper().startswith('GIT_')
+        }
         return subprocess.run(
             ['git', '-C', str(self.root), *args],
             check=True, capture_output=True, text=True, timeout=15,
+            env=environment,
         ).stdout.strip()
 
     def roadmap(self, sha):

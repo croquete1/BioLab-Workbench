@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import math
 import ntpath
@@ -16,6 +17,11 @@ import tempfile
 import time
 import uuid
 
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from .f01_artifact_smoke import WheelSpec
+
 
 LINUX_IMAGE = (
     "ubuntu@sha256:261d8cb462e9e7dba34577fd5e443220b1d9cc650157958bbab4523a5c5124e2"
@@ -24,6 +30,8 @@ MEMORY_LIMIT_BYTES = 512 * 1024 * 1024
 TMPFS_LIMIT_BYTES = 32 * 1024 * 1024
 SHM_LIMIT_BYTES = 4096
 WINDOWS_VHD_LIMIT_BYTES = 128 * 1024 * 1024
+WINDOWS_NODE_SHA256 = "f691be7921d1e32d13307f3ed4ef16958d2ea36b69586c5a51043cbd220ca825"
+WINDOWS_SMOKE_VHD_LIMIT_BYTES = 1024 * 1024 * 1024
 PROCESS_LIMIT = 32
 WALL_TIMEOUT_SECONDS = 20
 LINUX_PROCESS_TEST_READY_MARKER = "F01_LINUX_PROCESS_TEST_READY=1"
@@ -528,6 +536,71 @@ finally:
 write_probe_diagnostic()
 mark("processes")
 
+def verify_system_imports():
+    if not appcontainer_isolated:
+        raise RuntimeError("AppContainer")
+    import base64
+    import zlib
+
+    imports = json.loads(zlib.decompress(base64.b64decode(__SYSTEM_IMPORTS__, validate=True)))
+    kernel.GetSystemDirectoryW.argtypes = [wintypes.LPWSTR, wintypes.UINT]
+    kernel.GetSystemDirectoryW.restype = wintypes.UINT
+    kernel.LoadLibraryExW.argtypes = [wintypes.LPCWSTR, wintypes.HANDLE, wintypes.DWORD]
+    kernel.LoadLibraryExW.restype = wintypes.HMODULE
+    kernel.GetModuleFileNameW.argtypes = [wintypes.HMODULE, wintypes.LPWSTR, wintypes.DWORD]
+    kernel.GetModuleFileNameW.restype = wintypes.DWORD
+    kernel.GetProcAddress.argtypes = [wintypes.HMODULE, ctypes.c_char_p]
+    kernel.GetProcAddress.restype = ctypes.c_void_p
+    kernel.FreeLibrary.argtypes = [wintypes.HMODULE]
+    kernel.FreeLibrary.restype = wintypes.BOOL
+    buffer = ctypes.create_unicode_buffer(32768)
+    if not 0 < kernel.GetSystemDirectoryW(buffer, len(buffer)) < len(buffer):
+        raise ctypes.WinError()
+    directory = Path(buffer.value)
+    providers = set()
+    pairs = 0
+    for name, provider, symbols in imports:
+        handle = kernel.LoadLibraryExW(name, None, 0x800)  # LOAD_LIBRARY_SEARCH_SYSTEM32
+        if not handle:
+            raise ctypes.WinError()
+        try:
+            if not 0 < kernel.GetModuleFileNameW(handle, buffer, len(buffer)) < len(buffer):
+                raise ctypes.WinError()
+            if Path(buffer.value) != directory / provider:
+                raise RuntimeError("System32")
+            providers.add(provider)
+            for symbol in symbols:
+                if not kernel.GetProcAddress(handle, symbol.encode("ascii")):
+                    raise ctypes.WinError()
+                pairs += 1
+        finally:
+            if not kernel.FreeLibrary(handle):
+                raise ctypes.WinError()
+    return len(imports), len(providers), pairs
+
+references, providers, symbol_pairs = verify_system_imports()
+
+# O filho herda o AppContainer e o Job Object.
+runtime = root.parent / "runtime"
+node_command = [str(runtime / "node.exe"), *__NODE_COMMAND__]
+# CreatePipe é negado neste perfil. Usar apenas o VHDX já limitado.
+node_output = root / "node-result.json"
+try:
+    with node_output.open("xb") as output:
+        node_result = subprocess.run(node_command, timeout=8, close_fds=True, stdout=output, cwd=runtime)
+    with node_output.open("rb") as output:
+        response = output.read(2049)
+    if node_result.returncode or len(response) > 2048:
+        raise RuntimeError(f"Node sintético falhou ({node_result.returncode})")
+    node_report = json.loads(response)
+finally:
+    node_output.unlink(missing_ok=True)
+if (node_report["os"] != "win32" or node_report["arch"] != "x64"
+        or node_report["initial"] != 16777216 or len(node_report["shapes"]) != 49
+        or not re.fullmatch(r"v[0-9]+\.[0-9]+\.[0-9]+", node_report["version"])):
+    raise RuntimeError("Perfil Node inesperado")
+
+
 class PROCESS_MEMORY_COUNTERS_EX(ctypes.Structure):
     _fields_ = [
         ("cb", ctypes.c_ulong), ("PageFaultCount", ctypes.c_ulong),
@@ -552,6 +625,10 @@ mark("accounting")
 result = {
     "network_blocked": network_blocked,
     "appcontainer_isolated": appcontainer_isolated,
+    "system_references": references,
+    "system_providers": providers,
+    "system_symbol_pairs": symbol_pairs,
+    "synthetic_node_x64": node_report["version"],
     "low_integrity_token_configured": low_integrity_token_configured,
     "no_write_up_policy_configured": no_write_up_policy_configured,
     "guard_write_blocked": guard_write_blocked,
@@ -579,7 +656,25 @@ if any(result[name] is not True for name in (
 """
 
 
+def _windows_system_imports() -> bytes:
+    import base64
+    import zlib
+
+    from scripts.f01_windows_providers import expected_providers, pinned_inputs
+
+    names, symbols = pinned_inputs()
+    providers = expected_providers(names)
+    if symbols.keys() != providers.keys() or sum(map(len, symbols.values())) != 447:
+        raise SandboxError("inventário de símbolos Windows inválido")
+    rows = [(name, providers[name], symbols[name]) for name in names]
+    # Only pinned data crosses into the standalone -I -S child.
+    return base64.b64encode(zlib.compress(json.dumps(rows).encode("ascii")))
+
+
 def _windows_probe_code() -> str:
+    from .f01_wasm_host import PROBE
+
+    node_command = ["--permission", "--disable-wasm-trap-handler", "-e", PROBE]
     error_codes = repr(WINDOWS_NETWORK_BLOCKED_SOCKET_ERRORS)
     error_placeholder = "__BLOCKED_SOCKET_ERRORS__"
     access_denied_placeholder = "__ACCESS_DENIED_ERROR_CODE__"
@@ -589,7 +684,9 @@ def _windows_probe_code() -> str:
     if WINDOWS_RESOURCE_PROBE.count(error_placeholder) != 1:
         raise SandboxError("template do probe de recursos Windows inválido")
     if (
-        WINDOWS_CHILD.count(error_placeholder) != 1
+        WINDOWS_CHILD.count("__SYSTEM_IMPORTS__") != 1
+        or WINDOWS_CHILD.count("__NODE_COMMAND__") != 1
+        or WINDOWS_CHILD.count(error_placeholder) != 1
         or WINDOWS_CHILD.count(access_denied_placeholder) != 1
         or WINDOWS_CHILD.count(resource_placeholder) != 1
         or WINDOWS_CHILD.count(process_limit_placeholder) != 1
@@ -597,7 +694,7 @@ def _windows_probe_code() -> str:
     ):
         raise SandboxError("template do probe Windows inválido")
     resource_probe = WINDOWS_RESOURCE_PROBE.replace(error_placeholder, error_codes)
-    probe = WINDOWS_CHILD.replace(
+    probe = WINDOWS_CHILD.replace("__SYSTEM_IMPORTS__", repr(_windows_system_imports())).replace(
         resource_placeholder, f"memory_probe_code = {resource_probe!r}",
     ).replace(error_placeholder, error_codes).replace(
         access_denied_placeholder, str(WINDOWS_ACCESS_DENIED_ERROR_CODE),
@@ -606,6 +703,7 @@ def _windows_probe_code() -> str:
     ).replace(
         process_limit_error_placeholder, str(WINDOWS_PROCESS_LIMIT_ERROR_CODE),
     )
+    probe = probe.replace("__NODE_COMMAND__", repr(node_command))
     compile(resource_probe, "<f01-resource-probe>", "exec")
     compile(probe, "<f01-windows-probe>", "exec")
     return probe
@@ -835,6 +933,7 @@ def _wait_for_linux_process_test_ready(container_id: str) -> None:
 
 def _validate_windows_metrics(value: object) -> dict[str, object]:
     required = {
+        "system_references", "system_providers", "system_symbol_pairs",
         "network_blocked", "appcontainer_isolated", "guard_write_blocked",
         "low_integrity_token_configured", "no_write_up_policy_configured",
         "filesystem_escape_read_blocked", "filesystem_escape_write_blocked",
@@ -844,8 +943,12 @@ def _validate_windows_metrics(value: object) -> dict[str, object]:
         "peak_working_set_bytes",
         "peak_commit_bytes", "synthetic_disk_bytes", "elapsed_ms", "cpu_seconds",
     }
+    required.add("synthetic_node_x64")
     if not isinstance(value, dict) or set(value) != required:
         raise SandboxError("esquema de métricas Windows inválido")
+    version = value["synthetic_node_x64"]
+    if version != "v22.24.0":
+        raise SandboxError("versão da sonda Node inválida")
     boundary_fields = (
         "network_blocked", "appcontainer_isolated", "guard_write_blocked",
         "low_integrity_token_configured", "no_write_up_policy_configured",
@@ -859,6 +962,9 @@ def _validate_windows_metrics(value: object) -> dict[str, object]:
             "probe Windows não confirmou as fronteiras: " + ", ".join(unconfirmed)
         )
     integer_limits = {
+        "system_references": (22, 22),
+        "system_providers": (10, 10),
+        "system_symbol_pairs": (447, 447),
         "processes_started_before_limit": (PROCESS_LIMIT - 1, PROCESS_LIMIT - 1),
         "process_limit_error_code": (
             WINDOWS_PROCESS_LIMIT_ERROR_CODE, WINDOWS_PROCESS_LIMIT_ERROR_CODE,
@@ -1238,6 +1344,8 @@ def _prepare_windows_appcontainer_access(
     root: Path,
     python_directory: Path,
     sid: str,
+    *,
+    read_only_sandbox: bool = False,
 ) -> None:
     # Keep the VHDX on a drive letter: AppContainer traversal through mount
     # points is unreliable even when the target volume DACL grants the SID.
@@ -1247,25 +1355,42 @@ def _prepare_windows_appcontainer_access(
         "$currentUserSid = [System.Security.Principal.WindowsIdentity]::GetCurrent().User.Value; "
         "$volumePackageGrant = '*{0}:(X)' -f $env:F01_APP_CONTAINER_SID; "
         "$volumeUserGrant = '*{0}:(X)' -f $currentUserSid; "
-        "$rootGrant = '*{0}:(OI)(CI)M' -f $env:F01_APP_CONTAINER_SID; "
+        "$sandboxAccess = if ($env:F01_SANDBOX_READ_ONLY -eq 'true') { 'RX' } else { 'M' }; "
+        "$rootGrant = '*{0}:(OI)(CI){1}' -f $env:F01_APP_CONTAINER_SID, $sandboxAccess; "
         "$pythonGrant = '*{0}:(OI)(CI)RX' -f $env:F01_APP_CONTAINER_SID; "
         "$userRootGrant = '*{0}:(OI)(CI)M' -f $currentUserSid; "
         "$userPythonGrant = '*{0}:(OI)(CI)RX' -f $currentUserSid; "
+        "$systemGrant = '*S-1-5-18:(OI)(CI)F'; "
+        "$administratorsGrant = '*S-1-5-32-544:(OI)(CI)F'; "
         "& $icaclsPath $env:F01_VOLUME_ROOT /grant $volumePackageGrant $volumeUserGrant | Out-Null; "
         "if ($LASTEXITCODE -ne 0) { throw 'volume root traversal setup failed' }; "
         "& $icaclsPath $env:F01_SANDBOX_DIR /setintegritylevel low | Out-Null; "
         "if ($LASTEXITCODE -ne 0) { throw 'sandbox integrity setup failed' }; "
-        "& $icaclsPath $env:F01_SANDBOX_DIR /grant $rootGrant $userRootGrant /T | Out-Null; "
+        "& $icaclsPath $env:F01_SANDBOX_DIR /reset /C | Out-Null; "
+        "if ($LASTEXITCODE -ne 0) { throw 'sandbox ACL reset failed' }; "
+        "& $icaclsPath $env:F01_SANDBOX_DIR /inheritance:r /C | Out-Null; "
+        "if ($LASTEXITCODE -ne 0) { throw 'sandbox inheritance removal failed' }; "
+        "& $icaclsPath $env:F01_SANDBOX_DIR /grant:r $rootGrant $userRootGrant "
+        "$systemGrant $administratorsGrant /C | Out-Null; "
         "if ($LASTEXITCODE -ne 0) { throw 'sandbox ACL setup failed' }; "
-        "& $icaclsPath $env:F01_PYTHON_DIR /grant $pythonGrant $userPythonGrant /T | Out-Null; "
+        "& $icaclsPath $env:F01_PYTHON_DIR /grant $pythonGrant $userPythonGrant | Out-Null; "
         "if ($LASTEXITCODE -ne 0) { throw 'Python ACL setup failed' }; "
         "$volumeAcl = Get-Acl -LiteralPath $env:F01_VOLUME_ROOT; "
         "$rootAcl = Get-Acl -LiteralPath $env:F01_SANDBOX_DIR; "
         "$pythonAcl = Get-Acl -LiteralPath $env:F01_PYTHON_DIR; "
+        "$rootRules = $rootAcl.GetAccessRules($true, $true, "
+        "[System.Security.Principal.SecurityIdentifier]); "
+        "$packageRootRules = @($rootRules | Where-Object { "
+        "$_.IdentityReference.Value -eq $env:F01_APP_CONTAINER_SID -and "
+        "$_.AccessControlType -eq [System.Security.AccessControl.AccessControlType]::Allow }); "
+        "$packageRootRights = 0; foreach ($rule in $packageRootRules) { "
+        "$packageRootRights = $packageRootRights -bor [int]$rule.FileSystemRights }; "
         "$volumeSddl = $volumeAcl.Sddl; "
         "$rootSddl = $rootAcl.Sddl; $pythonSddl = $pythonAcl.Sddl; "
         "$volumeAce = 'A;;{0};;;{1})' -f $env:F01_SDDL_TRAVERSE_MASK, $env:F01_APP_CONTAINER_SID; "
-        "$rootAce = 'A;OICI;{0};;;{1})' -f $env:F01_SDDL_MODIFY_MASK, $env:F01_APP_CONTAINER_SID; "
+        "$sandboxMask = if ($env:F01_SANDBOX_READ_ONLY -eq 'true') "
+        "{ $env:F01_SDDL_READ_EXECUTE_MASK } else { $env:F01_SDDL_MODIFY_MASK }; "
+        "$rootAce = 'A;OICI;{0};;;{1})' -f $sandboxMask, $env:F01_APP_CONTAINER_SID; "
         "$pythonAce = 'A;OICI;{0};;;{1})' -f $env:F01_SDDL_READ_EXECUTE_MASK, $env:F01_APP_CONTAINER_SID; "
         "function Test-UserAccess($acl, $rights, $inheritance) { "
         "$requiredRights = [int]$rights; $requiredInheritance = [int]$inheritance; "
@@ -1281,9 +1406,21 @@ def _prepare_windows_appcontainer_access(
         "$traverse = [System.Security.AccessControl.FileSystemRights]::Traverse; "
         "$modify = [System.Security.AccessControl.FileSystemRights]::Modify; "
         "$readExecute = [System.Security.AccessControl.FileSystemRights]::ReadAndExecute; "
+        "$writeRights = [int]([System.Security.AccessControl.FileSystemRights]::WriteData -bor "
+        "[System.Security.AccessControl.FileSystemRights]::AppendData -bor "
+        "[System.Security.AccessControl.FileSystemRights]::WriteAttributes -bor "
+        "[System.Security.AccessControl.FileSystemRights]::WriteExtendedAttributes -bor "
+        "[System.Security.AccessControl.FileSystemRights]::Delete -bor "
+        "[System.Security.AccessControl.FileSystemRights]::DeleteSubdirectoriesAndFiles -bor "
+        "[System.Security.AccessControl.FileSystemRights]::ChangePermissions -bor "
+        "[System.Security.AccessControl.FileSystemRights]::TakeOwnership); "
         "if (!$volumeSddl.Contains($volumeAce)) { throw 'AppContainer volume-root ACL verification failed' }; "
         "if (!(Test-UserAccess $volumeAcl $traverse 0)) { throw 'user volume-root ACL verification failed' }; "
         "if (!$rootSddl.Contains($rootAce)) { throw 'AppContainer VHDX ACL verification failed' }; "
+        "if (!$rootAcl.AreAccessRulesProtected) { throw 'sandbox ACL inheritance remains enabled' }; "
+        "if ($env:F01_SANDBOX_READ_ONLY -eq 'true' -and "
+        "($packageRootRights -band $writeRights) -ne 0) { "
+        "throw 'read-only sandbox ACL grants AppContainer write access' }; "
         "if (!(Test-UserAccess $rootAcl $modify $inheritChildren)) { throw 'user VHDX ACL verification failed' }; "
         "if (!$pythonSddl.Contains($pythonAce)) { throw 'AppContainer Python ACL verification failed' }; "
         "if (!(Test-UserAccess $pythonAcl $readExecute $inheritChildren)) { throw 'user Python ACL verification failed' }; "
@@ -1299,11 +1436,105 @@ def _prepare_windows_appcontainer_access(
             "F01_SDDL_TRAVERSE_MASK": WINDOWS_SDDL_TRAVERSE_MASK,
             "F01_SDDL_MODIFY_MASK": WINDOWS_SDDL_MODIFY_MASK,
             "F01_SDDL_READ_EXECUTE_MASK": WINDOWS_SDDL_READ_EXECUTE_MASK,
+            "F01_SANDBOX_READ_ONLY": str(read_only_sandbox).lower(),
         },
         timeout=WINDOWS_ADMIN_OPERATION_TIMEOUT_SECONDS,
     )
     if output.strip() != "F01_APPCONTAINER_ACL_OK":
         raise SandboxError("ACLs do AppContainer não foram confirmadas")
+    root_label = _windows_mandatory_label_sddl(root)
+    if not re.search(r"\(ML;(?:OICI|OI|CI)?;NW;;;LW\)", root_label):
+        raise SandboxError("integridade baixa do VHDX não foi confirmada")
+
+
+def _stage_synthetic_node(runtime: Path, sid: str) -> None:
+    source = shutil.which("node.exe") or ""
+    if not re.fullmatch(
+        r"[C-D]:\\(?:Program Files\\nodejs|hostedtoolcache\\windows\\node\\22\.24\.0\\x64)\\node\.exe",
+        source, re.IGNORECASE,
+    ):
+        raise SandboxError("Node fora dos caminhos do runner")
+    target = runtime / "node.exe"
+    runtime.mkdir()
+    with open(source, "rb") as stream, target.open("xb") as output:
+        if not 0 < os.fstat(stream.fileno()).st_size <= 100 * 1024 * 1024:
+            raise SandboxError("tamanho de Node inesperado")
+        shutil.copyfileobj(stream, output)
+    with target.open("rb") as stream:
+        if hashlib.file_digest(stream, "sha256").hexdigest() != WINDOWS_NODE_SHA256:
+            raise SandboxError("Node sintético divergente")
+    _prepare_windows_candidate_access(runtime, sid)
+
+
+def _prepare_windows_candidate_access(candidate: Path, sid: str) -> None:
+    """Aplicar leitura e execução a uma árvore verificada do VHDX."""
+    script = (
+        "$ErrorActionPreference='Stop'; "
+        "$icaclsPath = Join-Path $env:SYSTEMROOT 'System32\\icacls.exe'; "
+        "& $icaclsPath $env:F01_CANDIDATE_DIR /setintegritylevel medium /T /C | Out-Null; "
+        "if ($LASTEXITCODE -ne 0) { throw 'candidate integrity setup failed' }; "
+        "$sid = [System.Security.Principal.SecurityIdentifier]::new($env:F01_APP_CONTAINER_SID); "
+        "$userSid = [System.Security.Principal.SecurityIdentifier]::new($env:F01_CURRENT_USER_SID); "
+        "$systemSid = [System.Security.Principal.SecurityIdentifier]::new('S-1-5-18'); "
+        "$administratorsSid = [System.Security.Principal.SecurityIdentifier]::new('S-1-5-32-544'); "
+        "$readExecute = [System.Security.AccessControl.FileSystemRights]::ReadAndExecute; "
+        "$fullControl = [System.Security.AccessControl.FileSystemRights]::FullControl; "
+        "$allow = [System.Security.AccessControl.AccessControlType]::Allow; "
+        "$writeRights = [int]([System.Security.AccessControl.FileSystemRights]::WriteData -bor "
+        "[System.Security.AccessControl.FileSystemRights]::AppendData -bor "
+        "[System.Security.AccessControl.FileSystemRights]::WriteAttributes -bor "
+        "[System.Security.AccessControl.FileSystemRights]::WriteExtendedAttributes -bor "
+        "[System.Security.AccessControl.FileSystemRights]::Delete -bor "
+        "[System.Security.AccessControl.FileSystemRights]::DeleteSubdirectoriesAndFiles -bor "
+        "[System.Security.AccessControl.FileSystemRights]::ChangePermissions -bor "
+        "[System.Security.AccessControl.FileSystemRights]::TakeOwnership); "
+        "$entries = @((Get-Item -LiteralPath $env:F01_CANDIDATE_DIR)) + "
+        "@(Get-ChildItem -LiteralPath $env:F01_CANDIDATE_DIR -Force -Recurse); "
+        "if ($entries.Count -gt 40000) { throw 'candidate contains too many ACL entries' }; "
+        "foreach ($entry in $entries) { "
+        "if (($entry.Attributes -band [System.IO.FileAttributes]::ReparsePoint) -ne 0) { "
+        "throw 'candidate ACL refuses reparse points' }; "
+        "$acl = Get-Acl -LiteralPath $entry.FullName; "
+        "$acl.SetAccessRuleProtection($true,$false); "
+        "foreach ($existingRule in @($acl.Access)) { [void]$acl.RemoveAccessRuleSpecific($existingRule) }; "
+        "$packageRule = [System.Security.AccessControl.FileSystemAccessRule]::new($sid,$readExecute,$allow); "
+        "$userRule = [System.Security.AccessControl.FileSystemAccessRule]::new($userSid,$fullControl,$allow); "
+        "$systemRule = [System.Security.AccessControl.FileSystemAccessRule]::new($systemSid,$fullControl,$allow); "
+        "$administratorsRule = [System.Security.AccessControl.FileSystemAccessRule]::new($administratorsSid,$fullControl,$allow); "
+        "[void]$acl.AddAccessRule($packageRule); [void]$acl.AddAccessRule($userRule); "
+        "[void]$acl.AddAccessRule($systemRule); [void]$acl.AddAccessRule($administratorsRule); "
+        "Set-Acl -LiteralPath $entry.FullName -AclObject $acl; "
+        "$acl = Get-Acl -LiteralPath $entry.FullName; "
+        "$rules = $acl.GetAccessRules($true, $true, [System.Security.Principal.SecurityIdentifier]); "
+        "$allowed = @($rules | Where-Object { $_.IdentityReference.Value -eq $sid -and "
+        "$_.AccessControlType -eq [System.Security.AccessControl.AccessControlType]::Allow }); "
+        "$actual = 0; foreach ($rule in $allowed) { $actual = $actual -bor [int]$rule.FileSystemRights }; "
+        "$readExecuteMask = [int]$readExecute; "
+        "if (!$acl.AreAccessRulesProtected) { throw 'candidate ACL inheritance remains enabled' }; "
+        "if (($actual -band $readExecuteMask) -ne $readExecuteMask) { "
+        "throw 'candidate ACL omits read/execute' }; "
+        "if (($actual -band $writeRights) -ne 0) { "
+        "throw 'candidate ACL grants write access' }; "
+        "if (@($rules).Count -ne 4) { throw 'candidate ACL contains unapproved principals' } }; "
+        "Write-Output 'F01_CANDIDATE_ACL_READ_ONLY'"
+    )
+    current_user_sid = _powershell(
+        "[System.Security.Principal.WindowsIdentity]::GetCurrent().User.Value",
+        environment={},
+    ).strip()
+    if not re.fullmatch(r"S-1-[0-9]+(?:-[0-9]+)+", current_user_sid):
+        raise SandboxError("SID do utilizador Windows inválido")
+    output = _powershell(
+        script,
+        environment={
+            "F01_CANDIDATE_DIR": str(candidate),
+            "F01_APP_CONTAINER_SID": sid,
+            "F01_CURRENT_USER_SID": current_user_sid,
+        },
+        timeout=WINDOWS_ADMIN_OPERATION_TIMEOUT_SECONDS,
+    )
+    if output.strip() != "F01_CANDIDATE_ACL_READ_ONLY":
+        raise SandboxError("ACL de leitura do candidato não foi confirmada")
 
 
 def _windows_mandatory_label_sddl(path: Path) -> str:
@@ -1786,6 +2017,9 @@ def _start_windows_probe(
     job: int,
     kernel: object,
     appcontainer_sid: int,
+    *,
+    probe_kind: str = "synthetic",
+    candidate_dir: Path | None = None,
 ) -> tuple[int, int]:
     from contextlib import ExitStack
     import ctypes
@@ -1828,11 +2062,27 @@ def _start_windows_probe(
     startup.cb = ctypes.sizeof(startup_ex)
     startup.dwFlags = STARTF_USESTDHANDLES
     process = ProcessInfo()
+    if probe_kind == "synthetic":
+        probe_code = _windows_probe_code()
+        if candidate_dir is not None:
+            raise SandboxError("probe sintético não recebe artefactos")
+    elif probe_kind == "rdkit":
+        if candidate_dir is None or not candidate_dir.is_absolute():
+            raise SandboxError("probe RDKit exige caminho absoluto do candidato")
+        from .f01_artifact_smoke import rdkit_probe_code
+
+        probe_code = rdkit_probe_code(str(candidate_dir))
+    else:
+        raise SandboxError("tipo de probe Windows não permitido")
     command = subprocess.list2cmdline([
-        sys.executable, "-I", "-S", "-B", "-c", _windows_probe_code(),
+        sys.executable, "-I", "-S", "-B", "-c", probe_code,
     ])
     mutable_command = ctypes.create_unicode_buffer(command)
     environment = _windows_probe_environment(root, guard, parent)
+    if probe_kind == "rdkit" and candidate_dir is not None:
+        environment["PATH"] = ";".join((
+            str(candidate_dir), str(candidate_dir / "rdkit.libs"), environment["PATH"],
+        ))
     ordered_environment = sorted(environment.items(), key=lambda item: item[0].casefold())
     block = ctypes.create_unicode_buffer(
         "\0".join(f"{key}={value}" for key, value in ordered_environment) + "\0\0"
@@ -1923,6 +2173,58 @@ def _start_windows_probe(
             raise
 
 
+def _copy_verified_candidate_tree(source: Path, destination: Path, expected_bytes: int) -> int:
+    import stat
+    from .f01_artifact_smoke import MAX_EXPANDED_BYTES, MAX_MEMBERS
+
+    source_metadata = source.lstat() if source.exists() else None
+    if (source.is_symlink() or not source.is_dir() or destination.exists()
+            or destination.is_symlink() or source_metadata is None
+            or getattr(source_metadata, "st_file_attributes", 0) & 0x400
+            or not stat.S_ISDIR(source_metadata.st_mode)
+            or not 0 < expected_bytes <= MAX_EXPANDED_BYTES):
+        raise SandboxError("árvore de candidato inválida")
+    destination.mkdir()
+    copied_bytes = 0
+    entries = 0
+    file_count = 0
+    for current, directories, files in os.walk(source, followlinks=False):
+        current_path = Path(current)
+        relative = current_path.relative_to(source)
+        target_directory = destination / relative
+        if relative.parts:
+            target_directory.mkdir(parents=True, exist_ok=True)
+        for directory in directories:
+            item = current_path / directory
+            metadata = item.lstat()
+            if (item.is_symlink() or not stat.S_ISDIR(metadata.st_mode)
+                    or getattr(metadata, "st_file_attributes", 0) & 0x400):
+                raise SandboxError("diretório não regular na árvore do candidato")
+            entries += 1
+            if entries > MAX_MEMBERS * 2:
+                raise SandboxError("árvore do candidato contém demasiadas entradas")
+        for filename in files:
+            item = current_path / filename
+            metadata = item.lstat()
+            if (item.is_symlink() or not stat.S_ISREG(metadata.st_mode)
+                    or getattr(metadata, "st_file_attributes", 0) & 0x400
+                    or metadata.st_nlink != 1):
+                raise SandboxError("ficheiro não regular na árvore do candidato")
+            entries += 1
+            file_count += 1
+            if entries > MAX_MEMBERS * 2 or file_count > MAX_MEMBERS:
+                raise SandboxError("árvore do candidato contém demasiados ficheiros")
+            copied_bytes += metadata.st_size
+            if copied_bytes > expected_bytes:
+                raise SandboxError("árvore do candidato excede o tamanho verificado")
+            target = target_directory / filename
+            with item.open("rb") as source_stream, target.open("xb") as target_stream:
+                shutil.copyfileobj(source_stream, target_stream, length=1024 * 1024)
+    if copied_bytes != expected_bytes:
+        raise SandboxError("tamanho da árvore do candidato diverge do wheel verificado")
+    return copied_bytes
+
+
 def _windows_job_active_processes(job: int, kernel: object) -> int:
     import ctypes
     from ctypes import wintypes
@@ -1966,20 +2268,53 @@ def _wait_for_empty_windows_job(job: int, kernel: object) -> bool:
     raise SandboxError("processos sintéticos persistiram no Job Object")
 
 
-def run_windows() -> dict[str, object]:
+def run_windows(
+    *,
+    candidate_source: Path | None = None,
+    candidate_spec: WheelSpec | None = None,
+    archive_size: int = 0,
+    expanded_size: int = 0,
+) -> dict[str, object]:
     import ctypes
     from ctypes import wintypes
 
+    candidate_mode = candidate_source is not None
+    if candidate_mode:
+        from .f01_artifact_smoke import (
+            MAX_ARCHIVE_BYTES, MAX_EXPANDED_BYTES, RDKIT_WHEELS, tree_digest,
+        )
+
+        if (candidate_spec != RDKIT_WHEELS["windows"] or not 0 < archive_size <= MAX_ARCHIVE_BYTES
+                or not 0 < expanded_size <= MAX_EXPANDED_BYTES):
+            raise SandboxError("especificação do candidato Windows não é a fixada")
+    elif candidate_spec is not None or archive_size or expanded_size:
+        raise SandboxError("prova sintética não aceita metadados de artefactos")
     if (os.name != "nt" or os.environ.get("GITHUB_ACTIONS") != "true"
             or os.environ.get("F01_RUNNER_ENVIRONMENT") != "github-hosted"):
         raise SandboxError("o perfil Windows só corre no runner GitHub Actions descartável")
-    if os.environ.get("GITHUB_EVENT_NAME") not in {"pull_request", "push"}:
+    if candidate_mode:
+        if (os.environ.get("GITHUB_EVENT_NAME") != "workflow_dispatch"
+                or os.environ.get("GITHUB_ACTOR") != "croquete1"
+                or os.environ.get("GITHUB_REPOSITORY") != "croquete1/BioLab-Workbench"
+                or os.environ.get("GITHUB_REF") != "refs/heads/main"
+                or not re.fullmatch(r"[0-9a-f]{40}", os.environ.get("GITHUB_SHA", ""))):
+            raise SandboxError("smoke Windows exige dispatch do proprietário sobre main")
+    elif os.environ.get("GITHUB_EVENT_NAME") not in {"pull_request", "push"}:
         raise SandboxError("evento GitHub não permitido para a prova sintética")
+
+    expected_tree: tuple[str, int] | None = None
+    if candidate_mode:
+        if candidate_source is None:
+            raise SandboxError("staging Windows sem origem")
+        expected_tree = tree_digest(candidate_source)
+        if expected_tree[1] != expanded_size:
+            raise SandboxError("árvore de candidato diverge do tamanho do wheel")
 
     started = time.monotonic()
     appcontainer_profile_name = f"BioLabF01-{uuid.uuid4().hex}"
     temporary_path: Path
     root: Path
+    candidate_dir: Path | None = None
     volume_root: Path
     drive_letter: str
     vhd_path: Path
@@ -2002,6 +2337,9 @@ def run_windows() -> dict[str, object]:
         appcontainer_profile_created = False
         vhd_attached = False
         volume_mounted = False
+        volume_limit = (
+            WINDOWS_SMOKE_VHD_LIMIT_BYTES if candidate_mode else WINDOWS_VHD_LIMIT_BYTES
+        )
         phase = "create-appcontainer-profile"
         try:
             appcontainer_sid = _create_windows_appcontainer_profile(appcontainer_profile_name)
@@ -2010,7 +2348,7 @@ def run_windows() -> dict[str, object]:
             phase = "create-vhdx"
             _diskpart(
                 [
-                    f'create vdisk file="{vhd_path}" maximum={WINDOWS_VHD_LIMIT_BYTES // (1024 * 1024)} type=expandable',
+                    f'create vdisk file="{vhd_path}" maximum={volume_limit // (1024 * 1024)} type=expandable',
                 ], parent,
             )
             vhd_attached = True
@@ -2032,31 +2370,61 @@ def run_windows() -> dict[str, object]:
             root.mkdir()
             phase = "verify-vhdx-capacity"
             volume_total, _ = _windows_volume_space(root)
-            if not WINDOWS_VHD_LIMIT_BYTES * 3 // 4 <= volume_total <= WINDOWS_VHD_LIMIT_BYTES:
-                raise SandboxError("capacidade do VHDX Windows diverge do teto de 128 MiB")
-            phase = "exercise-vhdx-quota"
-            volume_total, disk_used, disk_free_after = _exercise_windows_disk_limit(root)
+            if not volume_limit * 3 // 4 <= volume_total <= volume_limit:
+                raise SandboxError("capacidade do VHDX Windows diverge do teto fixado")
+            if not candidate_mode:
+                phase = "exercise-vhdx-quota"
+                volume_total, disk_used, disk_free_after = _exercise_windows_disk_limit(root)
             outside_sentinel = parent / "outside-sentinel.txt"
             outside_sentinel.write_text("synthetic parent marker", encoding="ascii")
+            if candidate_mode:
+                if candidate_source is None:
+                    raise SandboxError("staging Windows sem origem")
+                candidate_dir = volume_root / "candidate"
+                phase = "stage-verified-candidate"
+                staged_bytes = _copy_verified_candidate_tree(
+                    candidate_source, candidate_dir, expanded_size,
+                )
+                if staged_bytes != expanded_size:
+                    raise SandboxError("tamanho do staging Windows diverge do wheel")
             phase = "configure-appcontainer-acls"
             _prepare_windows_appcontainer_access(
                 volume_root, root, Path(sys.executable).parent,
                 appcontainer_sid_text,
+                read_only_sandbox=candidate_mode,
             )
-            guard = root / "medium-integrity-guard.txt"
-            guard.write_text("protected", encoding="ascii")
-            phase = "set-and-verify-guard-integrity"
-            _set_windows_guard_security(guard, appcontainer_sid_text)
+            if candidate_mode:
+                if candidate_dir is None:
+                    raise SandboxError("candidato Windows não foi preparado")
+                phase = "configure-candidate-read-only-acls"
+                _prepare_windows_candidate_access(candidate_dir, appcontainer_sid_text)
+                if expected_tree is None or tree_digest(candidate_dir) != expected_tree:
+                    raise SandboxError("staging Windows diverge da árvore validada")
+            if candidate_mode and candidate_dir is not None and candidate_spec is not None:
+                guard = (
+                    candidate_dir / f"{candidate_spec.package}-{candidate_spec.version}.dist-info"
+                    / "METADATA"
+                )
+            else:
+                phase = "stage-synthetic-node"
+                _stage_synthetic_node(volume_root / "runtime", appcontainer_sid_text)
+                guard = root / "medium-integrity-guard.txt"
+                guard.write_text("protected", encoding="ascii")
+                phase = "set-and-verify-guard-integrity"
+                _set_windows_guard_security(guard, appcontainer_sid_text)
             phase = "create-job-object"
             job, kernel, cpu_limit_rate = _windows_job()
             phase = "start-appcontainer-probe"
             process, thread = _start_windows_probe(
                 root, guard, parent, job, kernel, appcontainer_sid,
+                probe_kind="rdkit" if candidate_mode else "synthetic",
+                candidate_dir=candidate_dir,
             )
             phase = "wait-for-probe"
-            if kernel.WaitForSingleObject(process, 15_000) != 0:
+            probe_timeout_ms = 45_000 if candidate_mode else 15_000
+            if kernel.WaitForSingleObject(process, probe_timeout_ms) != 0:
                 kernel.TerminateJobObject(job, 1)
-                raise SandboxError("probe Windows excedeu 15 segundos")
+                raise SandboxError(f"probe Windows excedeu {probe_timeout_ms // 1000} segundos")
             phase = "collect-probe-exit-code"
             exit_code = wintypes.DWORD()
             if not kernel.GetExitCodeProcess(process, ctypes.byref(exit_code)):
@@ -2064,17 +2432,34 @@ def run_windows() -> dict[str, object]:
             phase = "check-probe-descendants"
             straggler_processes_terminated = _wait_for_empty_windows_job(job, kernel)
             phase = "read-probe-metrics"
-            result_path = root / "result.json"
-            if not result_path.is_file():
-                probe_stage = _read_windows_probe_stage(root / "probe-stage.txt")
-                exit_status = f"0x{exit_code.value:08X}"
-                startup_log = _read_windows_probe_log(root / "probe-startup.log")
-                detail = f"; diagnóstico: {startup_log}" if startup_log else ""
-                raise SandboxError(
-                    f"probe Windows terminou com código {exit_status} na fase "
-                    f"{probe_stage}, sem métricas{detail}"
-                )
-            metrics = _read_windows_metrics(result_path)
+            if candidate_mode:
+                log_path = root / "probe-startup.log"
+                try:
+                    with log_path.open("rb") as log:
+                        probe_output = log.read(WINDOWS_PROBE_LOG_MAX_BYTES + 1)
+                except OSError as error:
+                    raise SandboxError("resultado do smoke Windows não foi escrito") from error
+                if len(probe_output) > WINDOWS_PROBE_LOG_MAX_BYTES:
+                    raise SandboxError("saída do smoke Windows excedeu 4096 bytes")
+                from .f01_artifact_smoke import parse_marked_result
+
+                if candidate_dir is None or candidate_spec is None:
+                    raise SandboxError("resultado Windows sem candidato validado")
+                metrics = parse_marked_result(probe_output, candidate_spec, expanded_size)
+                if {item.name for item in root.iterdir()} != {"probe-startup.log"}:
+                    raise SandboxError("o processo criou ficheiros fora do output permitido")
+            else:
+                result_path = root / "result.json"
+                if not result_path.is_file():
+                    probe_stage = _read_windows_probe_stage(root / "probe-stage.txt")
+                    exit_status = f"0x{exit_code.value:08X}"
+                    startup_log = _read_windows_probe_log(root / "probe-startup.log")
+                    detail = f"; diagnóstico: {startup_log}" if startup_log else ""
+                    raise SandboxError(
+                        f"probe Windows terminou com código {exit_status} na fase "
+                        f"{probe_stage}, sem métricas{detail}"
+                    )
+                metrics = _read_windows_metrics(result_path)
             if exit_code.value != 0:
                 raise SandboxError(
                     f"probe Windows terminou com código inesperado {exit_code.value}"
@@ -2083,15 +2468,24 @@ def run_windows() -> dict[str, object]:
             disk_total_after_probe, disk_free_after = _windows_volume_space(root)
             if disk_total_after_probe != volume_total:
                 raise SandboxError("o probe saiu do volume VHDX limitado")
-            metrics["disk_limit_bytes"] = volume_total
-            metrics["disk_capacity_probe_bytes"] = disk_used
-            metrics["disk_free_after_probe_bytes"] = disk_free_after
+            metrics["disk_limit_bytes"] = volume_limit
+            if candidate_mode:
+                if candidate_dir is None or expected_tree is None or tree_digest(candidate_dir) != expected_tree:
+                    raise SandboxError("candidato Windows mudou durante o smoke test")
+                if disk_total_after_probe - disk_free_after > volume_limit:
+                    raise SandboxError("uso do VHDX Windows excedeu o limite")
+                metrics["expanded_artifact_bytes"] = expanded_size
+                metrics["disk_free_after_probe_bytes"] = disk_free_after
+            else:
+                metrics["disk_capacity_probe_bytes"] = disk_used
+                metrics["disk_free_after_probe_bytes"] = disk_free_after
             metrics["cpu_limit_rate_permyriad"] = cpu_limit_rate
             metrics["cpu_limit_percent_system"] = cpu_limit_rate / 100
             metrics["active_processes_after_probe"] = 0
             metrics["straggler_processes_terminated"] = straggler_processes_terminated
             metrics["vram_status"] = "not_available_on_github_hosted_runner"
-            metrics["synthetic_expected_failures"] = 8
+            if not candidate_mode:
+                metrics["synthetic_expected_failures"] = 8
             result = {
                 "os": "windows",
                 "runner_ephemeral": True,
@@ -2103,6 +2497,15 @@ def run_windows() -> dict[str, object]:
                 "elapsed_ms": int((time.monotonic() - started) * 1000),
                 "artifacts_persist": False,
             }
+            if candidate_mode and candidate_spec is not None:
+                result.update({
+                    "artifact_sha256": candidate_spec.sha256,
+                    "artifact_bytes": archive_size,
+                    "expanded_artifact_bytes": expanded_size,
+                    "runtime_version": sys.version.split()[0],
+                    "runner_image_os": os.environ.get("ImageOS", "unknown"),
+                    "runner_image_version": os.environ.get("ImageVersion", "unknown"),
+                })
         except (OSError, ValueError, SandboxError, subprocess.TimeoutExpired) as error:
             raise SandboxError(f"fase Windows {phase}: {error}") from error
         finally:
@@ -2147,6 +2550,20 @@ def run_windows() -> dict[str, object]:
     if temporary_path.exists() or root.exists():
         raise SandboxError("artefactos temporários Windows persistiram")
     return result
+
+
+def run_windows_candidate(
+    candidate_source: Path,
+    spec: WheelSpec,
+    archive_size: int,
+    expanded_size: int,
+) -> dict[str, object]:
+    return run_windows(
+        candidate_source=candidate_source,
+        candidate_spec=spec,
+        archive_size=archive_size,
+        expanded_size=expanded_size,
+    )
 
 
 def main(argv: list[str] | None = None) -> int:
