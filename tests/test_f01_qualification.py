@@ -23,6 +23,7 @@ class QualificationTests(unittest.TestCase):
             q.measure({"limits_required": {}})
 
     def test_receipt_job_has_no_checkout_or_repository_permissions(self):
+        self.assertTrue(all(line.startswith("  ") for line in q.SIGN_JOB.splitlines()))
         for token in ("permissions: {}", "needs: probe", "^[a-f0-9]{64}$", "openssl pkeyutl -verify",
                       "rm key", "-in altered", "f01-synthetic-v1"):
             self.assertIn(token, q.SIGN_JOB)
