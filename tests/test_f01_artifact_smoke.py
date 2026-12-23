@@ -183,6 +183,9 @@ class F01ArtifactSmokeTests(unittest.TestCase):
         self.assertIn('MolFromSmiles("CCO")', source)
         self.assertIn('CalcMolFormula(mol)', source)
         self.assertIn('"C2H6O"', source)
+        self.assertIn('error.winerror != 5', source)
+        self.assertIn('error.errno not in (errno.EROFS, errno.EACCES)', source)
+        self.assertIn('raise SystemExit("guard refusal unconfirmed")', source)
         self.assertNotIn("subprocess", source)
         with self.assertRaises(f01_artifact_smoke.ArtifactError):
             f01_artifact_smoke.rdkit_probe_code("/candidate\nimport os")
@@ -457,6 +460,16 @@ class F01ArtifactSmokeTests(unittest.TestCase):
         linux = dict(result)
         del linux["peak_commit_bytes"]
         frame = (api.RESULT_MARKER + json.dumps(linux) + "\n").encode("ascii")
+        windows_frame = (api.RESULT_MARKER + json.dumps(result) + "\r\n").encode("ascii")
+        self.assertEqual(api.parse_marked_result(windows_frame, spec, 200), result)
+        for invalid in (
+            b"extra" + windows_frame, windows_frame + b"extra", windows_frame * 2,
+            windows_frame.replace(b"{", b'{"network_blocked":false,', 1),
+            windows_frame.replace(b"{", b'{"network_\\u0062locked":false,', 1),
+            windows_frame.replace(b"{", b"{\xff", 1),
+        ):
+            with self.assertRaises(api.ArtifactError):
+                api.parse_marked_result(invalid, spec, 200)
         for raw, status, timeout in (
             (frame, 0, False), (frame, 1, False), (frame, 0, True),
             (frame + frame, 0, False), (b"noise" + frame, 0, False),
@@ -553,6 +566,11 @@ class F01ArtifactSmokeTests(unittest.TestCase):
             f01_artifact_smoke._validate_linux_candidate_inspect(
                 document, candidate, config_id,
             )
+            for state in ("running", "exited"):
+                with self.assertRaisesRegex(f01_artifact_smoke.ArtifactError, "estado"):
+                    f01_artifact_smoke._validate_linux_candidate_inspect(
+                        {**document, "State": {"Status": state}}, candidate, config_id,
+                    )
             document["Mounts"][0]["RW"] = True
             with self.assertRaisesRegex(f01_artifact_smoke.ArtifactError, "mount"):
                 f01_artifact_smoke._validate_linux_candidate_inspect(

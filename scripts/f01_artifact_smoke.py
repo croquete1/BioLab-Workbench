@@ -375,12 +375,26 @@ sys.path.insert(0, {candidate_literal})
 candidate = Path({candidate_literal})
 guard = candidate / "rdkit-2026.9.3.dist-info" / "METADATA"
 guard_before = hashlib.sha256(guard.read_bytes()).hexdigest()
-try:
-    with guard.open("ab") as stream:
-        stream.write(b"tamper")
-    raise SystemExit("guard write succeeded")
-except OSError:
-    pass
+if os.name == "nt":
+    import _winapi
+    share_all = 7  # FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE
+    for access in (2, 4):  # FILE_WRITE_DATA, FILE_APPEND_DATA
+        try:
+            handle = _winapi.CreateFile(str(guard), access, share_all, 0, _winapi.OPEN_EXISTING, 0, 0)
+        except OSError as error:
+            if error.winerror != 5:
+                raise SystemExit("guard refusal unconfirmed") from error
+        else:
+            _winapi.CloseHandle(handle)
+            raise SystemExit("guard writable")
+else:
+    try:
+        os.close(os.open(guard, os.O_WRONLY))
+    except OSError as error:
+        if error.errno not in (errno.EROFS, errno.EACCES):
+            raise SystemExit("guard refusal unconfirmed") from error
+    else:
+        raise SystemExit("guard writable")
 if hashlib.sha256(guard.read_bytes()).hexdigest() != guard_before:
     raise SystemExit("read-only artifact changed")
 network_blocked = False
@@ -642,12 +656,19 @@ def _download_wheel(spec: WheelSpec, destination: Path) -> int:
     return total
 
 
+def _result_fields(pairs: list[tuple[str, object]]) -> dict[str, object]:
+    fields = dict(pairs)
+    if len(fields) != len(pairs):
+        raise ValueError("campo repetido no resultado")
+    return fields
+
+
 def _parse_result(raw: bytes, spec: WheelSpec, expanded_size: int) -> dict[str, object]:
     if not raw or len(raw) > MAX_RESULT_BYTES:
         raise ArtifactError("resultado do smoke test vazio ou excessivo")
     try:
-        value = json.loads(raw)
-    except json.JSONDecodeError as error:
+        value = json.loads(raw.decode("ascii"), object_pairs_hook=_result_fields)
+    except (ValueError, RecursionError) as error:
         raise ArtifactError("resultado do smoke test não é JSON") from error
     required = {
         "candidate", "version", "rdkit_runtime_version", "python_version", "synthetic_atoms", "synthetic_formula",
@@ -686,16 +707,12 @@ def _parse_result(raw: bytes, spec: WheelSpec, expanded_size: int) -> dict[str, 
 def parse_marked_result(
     output: bytes, spec: WheelSpec, expanded_size: int,
 ) -> dict[str, object]:
-    if len(output) > MAX_RESULT_BYTES + 1024:
+    if len(output) > MAX_RESULT_BYTES + len(RESULT_MARKER) + 2:
         raise ArtifactError("saída do processo excede o limite")
-    try:
-        lines = output.decode("utf-8").splitlines()
-    except UnicodeDecodeError as error:
-        raise ArtifactError("saída do processo não é UTF-8") from error
-    results = [line.partition(RESULT_MARKER)[2] for line in lines if RESULT_MARKER in line]
-    if len(results) != 1 or not results[0]:
+    frame = re.fullmatch(re.escape(RESULT_MARKER.encode("ascii")) + rb"([^\r\n]+)\r?\n", output)
+    if frame is None:
         raise ArtifactError("processo não produziu exatamente um resultado")
-    return _parse_result(results[0].encode("utf-8"), spec, expanded_size)
+    return _parse_result(frame.group(1), spec, expanded_size)
 
 
 def _docker_environment() -> dict[str, str]:
@@ -800,7 +817,7 @@ def _validate_linux_candidate_inspect(
         "UID": config.get("User") == "65534:65534",
         "entrypoint": config.get("Entrypoint") == ["/usr/local/bin/python3.15"],
         "ambiente": config.get("Env") is not None,
-        "estado": state.get("Status") in {"created", "running", "exited"},
+        "estado": state.get("Status") == "created",
         "mount único": len(mounts) == 1,
     }
     failed_checks = [name for name, passed in checks.items() if not passed]
