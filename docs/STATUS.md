@@ -2,6 +2,8 @@
 
 ## F01.2 — recolha Linux e identidade de versão
 
+A [qualificação de origem](F01-EXTERNAL-REVIEW.md) da #577 liga os seis planos a três inventários e 37 ficheiros por SHA-256 e blob Git. A cópia OpenMM em examples também consta das exclusões por identidade. Os arquivos RDKit e Mol* passaram os controlos estáticos descritos no dossier. Os quatro hashes OpenMM publicados coincidem com o registo. Continuam em falta atestações das entregas pretendidas, composição e direitos completos, produtor qualificado e validação dos ambientes reais. Execução NOT_RUN.
+
 A #577 acrescenta uma segunda prova sintética Windows com VHDX de 1 GiB após a limpeza do volume de 128 MiB. Ambas exigem erro de disco cheio, reposição de espaço e limpeza. Uma escrita parcial isolada deixa de contar como prova. O [dossier externo](F01-EXTERNAL-REVIEW.md) separa a revisão da PR, a qualificação dos seis planos e a autorização dos ensaios. Não existe aprovação externa registada para esta revisão.
 
 Base 6fc9b2a, [reserva](https://github.com/croquete1/BioLab-Workbench/issues/7#issuecomment-8000476507). Em Windows com Docker Engine Linux 29.10.2, a imagem Ubuntu fixada no CI escreveu uma mensagem em tmpfs e leu-a no processo. Após a saída, docker cp falhou com código 1 por ausência do ficheiro. A correção usa docker start --attach com stdout limitado a marcador, 4096 bytes e LF. O temporizador termina o cliente e a limpeza exterior remove o contentor. Sem montagem gravável no anfitrião. Com rede desligada, 64 MiB, um CPU e oito PIDs, a fixture entregou a mensagem válida e rejeitou saída contínua, saída inválida, código 1 e espera de dez segundos com timeout de três. Os cinco contentores foram removidos. O limite do candidato continua em 45 segundos.
