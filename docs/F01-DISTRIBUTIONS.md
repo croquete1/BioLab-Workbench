@@ -198,7 +198,7 @@ O mapa abaixo liga as famílias de bibliotecas identificadas no inventário ante
 
 ### Textos de licença fixados por versão e revisão
 
-Consulta dos documentos originais por tag, resolvida para SHA completo. As seis linhas representam quatro famílias e seis versões, não seis bibliotecas adicionais. O texto upstream não prova, por si só, a composição dos binários reparados ou os avisos efetivamente incluídos.
+Consulta dos documentos originais por tag, resolvida para SHA completo. Os textos das dependências nativas observadas nas wheels RDKit cp315 estão reunidos em [F01-RDKIT-NOTICES.md](F01-RDKIT-NOTICES.md), com os bytes completos, hashes e revisões fixadas. O texto upstream não prova, por si só, a composição dos binários reparados, qual opção de licença o build escolheu ou que avisos foram efetivamente incluídos.
 
 | Família/versão observada no build | Texto primário na revisão fixada | Blob Git | Termos principais declarados |
 |---|---|---|---|
@@ -209,7 +209,7 @@ Consulta dos documentos originais por tag, resolvida para SHA completo. As seis 
 | Brotli 1.2.1 | [LICENSE](https://github.com/google/brotli/blob/db24a98aed38a16de78cc05ca15cdd8dc2a0d92d/LICENSE) | 33b7cdd2dbaeddce1e35aa1a13f63d71154dc42f | MIT |
 | zlib 1.4 | [README, Copyright notice](https://github.com/madler/zlib/blob/99623ef7097352da7993ba614161fd6a311e046e/README) | 265c8b47d316c409ab970894c3c94f40796a2001 | Zlib; preservar as condições de origem, alterações e avisos |
 
-O log Windows cp313 (job 140409611606, 09:09:31 UTC de 2026-11-27) regista ainda a instalação de ficheiros copyright pelos ports e um conjunto agregado de expressões SPDX, incluindo FTL ou GPL-2.0-or-later, LGPL-2.1-only ou MPL-1.1, GPL-3.0-or-later, MIT, Zlib, bzip2-1.0.6 e libpng-2.0. O resumo inclui ferramentas de build; **não atribuir uma licença desse conjunto a uma DLL por associação**, nem interpretar GPL-3.0-or-later como prova de ligação à wheel. Os ficheiros copyright do ambiente de build não são os avisos da wheel redistribuída. O resultado não resolve os direitos Microsoft nem os avisos efetivos de Boost modificado, Cairo, FreeType, Fontconfig, pixman e bzip2. As tentativas de obter os textos FreeType das tags exatas pelo conector devolveram 404, não ausência de licença.
+O log Windows cp313 (job 140409611606, 09:09:31 UTC de 2026-11-27) regista ainda a instalação de ficheiros copyright pelos ports e um conjunto agregado de expressões SPDX, incluindo FTL ou GPL-2.0-or-later, LGPL-2.1-only ou MPL-1.1, GPL-3.0-or-later, MIT, Zlib, bzip2-1.0.6 e libpng-2.0. O resumo inclui ferramentas de build; **não atribuir uma licença desse conjunto a uma DLL por associação**, nem interpretar GPL-3.0-or-later como prova de ligação à wheel. Os textos de origem agora fixados em [F01-RDKIT-NOTICES.md](F01-RDKIT-NOTICES.md) não alteram esse limite: o ficheiro do ambiente de build não é o aviso da wheel redistribuída. Permanecem por provar composição, seleção da opção de licença em Cairo/FreeType, direitos de alterações Boost, aplicabilidade dos avisos agregados e os termos Microsoft para o produtor/distribuidor concretos.
 
 ### Triagem de segurança por versão observada (2026-12-15)
 

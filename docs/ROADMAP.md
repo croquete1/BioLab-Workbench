@@ -125,7 +125,7 @@ A partir de 2026-12-08, interromper a sequência de microcorreções de apresent
 |---|---|---|
 | A1 — [#55](https://github.com/croquete1/BioLab-Workbench/issues/55) | Demonstração offline portátil com HTML, instruções, licença e hashes | ZIP reproduzível, extração, testes reais Windows/Linux e CI pós-merge; não equivale a uma release ou prova científica |
 | A2 — #11/#9 | Consolidar o contrato descritivo de metadados e inventário num fluxo local coerente, sem execução | Contratos de dados e fixtures partilhadas, saídas verificáveis; contrato executável, recursos efetivos e gates científicos continuam bloqueados |
-| A3 — #7 | Concentrar a evidência residual da F01 para decisão qualificada | Uma matriz de lacunas e decisões, sem repetir inventário nem executar ou incorporar upstreams; aceitação depende de revisor elegível |
+| A3 — #7 | Concentrar a evidência residual da F01 para decisão qualificada | A recuperação de avisos e termos de origem não prova composição binária; faltam atribuição por bytes, direitos aplicáveis e revisão elegível |
 
 A1–A3 são entregas preparatórias, não novos critérios. As próximas frentes só abrem após reserva e matriz de aceitação; respeitar dependências e o máximo de três frentes independentes. F02.1/F06.3/F09.3/F12.2 continuam abertas. Se não existir funcionalidade autónoma útil elegível, reportar o bloqueio em vez de acumular PRs.
 
