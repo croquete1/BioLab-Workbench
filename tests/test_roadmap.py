@@ -23,9 +23,56 @@ class RoadmapTests(unittest.TestCase):
         text = (Path(__file__).resolve().parents[1] / 'docs/ROADMAP.md').read_text(encoding='utf-8')
         root = Path(__file__).resolve().parents[1]
         # O teste estrutural usa HEAD; a CLI no CI verifica origin/main.
-        closed, total = validate(text, git_evidence_verifier(root, 'HEAD'))
+        closed, total = validate(text, git_evidence_verifier(root, 'HEAD'),
+                                 require_summary=True)
         self.assertEqual(total, 47)
         self.assertIn(closed, range(total + 1))
+
+    def test_summary_requires_exact_counts_and_closed_phases(self):
+        evidence = 'Evidência: https://github.com/croquete1/BioLab-Workbench/commit/' + 'a' * 40
+        text = self.text
+        for index in range(1, 4):
+            text = text.replace(f'[ ] F00.{index} Critério', f'[x] F00.{index} Critério ' + evidence)
+        text = text.replace('[ ] F13.8 Critério', '[x] F13.8 Critério ' + evidence)
+        summary = 'Estado desta checklist: **4/47 critérios encerrados; 1/14 fases encerradas (F00)**.'
+        seen = []
+        self.assertEqual(validate(summary + '\n\n' + text, seen.append, require_summary=True),
+                         (4, 47))
+        self.assertEqual(seen, ['a' * 40] * 4)
+        for changed in (
+            summary.replace('4/47', '3/47'),
+            summary.replace('4/47', '4/39'),
+            summary.replace('1/14', '2/14'),
+            summary.replace('1/14', '1/13'),
+            summary.replace('(F00)', '(F13)'),
+            summary.replace('(F00)', '(F00, F13)'),
+            summary + ' texto posterior',
+            ' ' + summary,
+            summary + '\n' + summary,
+            '',
+        ):
+            with self.subTest(changed=changed):
+                seen = []
+                with self.assertRaisesRegex(ValueError, 'Resumo de progresso'):
+                    validate(changed + '\n\n' + text, seen.append, require_summary=True)
+                self.assertEqual(seen, [])
+        with self.assertRaisesRegex(ValueError, 'Resumo de progresso'):
+            validate(text + '\n' + summary, require_summary=True)
+        with self.assertRaisesRegex(ValueError, 'Resumo de progresso'):
+            validate(summary.replace('4/47', '3/47') + '\n' + text)
+
+    def test_summary_empty_and_multiple_closed_phases(self):
+        summary = 'Estado desta checklist: **0/47 critérios encerrados; 0/14 fases encerradas (nenhuma)**.'
+        self.assertEqual(validate(summary + '\n' + self.text, require_summary=True), (0, 47))
+        evidence = 'Evidência: https://github.com/croquete1/BioLab-Workbench/commit/' + 'a' * 40
+        text = self.text
+        for phase in ('F00', 'F13'):
+            for index in range(1, 9 if phase == 'F13' else 4):
+                text = text.replace(f'[ ] {phase}.{index} Critério',
+                                    f'[x] {phase}.{index} Critério ' + evidence)
+        summary = 'Estado desta checklist: **11/47 critérios encerrados; 2/14 fases encerradas (F00, F13)**.'
+        self.assertEqual(validate(summary + '\n' + text, lambda sha: None, require_summary=True),
+                         (11, 47))
 
     def test_non_markdown_line_separators_rejected(self):
         for separator in ('\x0b', '\x0c', '\x1c', '\x1d', '\x1e', '\x85', '\u2028', '\u2029'):
@@ -64,6 +111,91 @@ class RoadmapTests(unittest.TestCase):
         self.assertEqual(validate(text, seen.append), (1, 47))
         self.assertEqual(seen, ['a' * 40])
 
+    def test_checklist_fields_reject_markup_and_invisible_text_before_git(self):
+        token = 'Evidência: https://github.com/croquete1/BioLab-Workbench/commit/' + 'a' * 40
+        for invalid in (
+            '', ' ', '.', '###', '\u034f\ufe0f', '\u115f', '\u200b',
+            '&nbsp;', '&#x200B;', '**&nbsp;**', '[&nbsp;][ref]',
+            '[&nbsp;](#f01 "ver )")', '[[&nbsp;](#f01)](#f01)',
+            '[Guia](<docs/a b.md>)', '`Guia`', '_Guia_', 'Guia **útil**',
+        ):
+            for original, prefix, suffix in (
+                ('F01 — Fase', 'F01 — ', ''),
+                ('F01.1 Critério', 'F01.1 ', ''),
+                ('[ ] F01.1 Critério', '[x] F01.1 ', ' ' + token),
+            ):
+                with self.subTest(invalid=invalid, prefix=prefix):
+                    checked = []
+                    with self.assertRaises(ValueError):
+                        validate(self.text.replace(original, prefix + invalid + suffix)
+                                 + '\n\n[ref]:\n  #f01', checked.append)
+                    self.assertEqual(checked, [])
+
+    def test_plain_fields_keep_product_names_and_notes_keep_markdown(self):
+        description = 'Mol*, C# e R & D — revisão 2 (50%).'
+        notes = '\n\n**Notas:** [Guia](docs/guia.md) e `código`.\n\n[ref]:\n  #f01'
+        text = self.text.replace('F01 — Fase', 'F01 — ' + description)
+        text = text.replace('F01.1 Critério', 'F01.1 ' + description)
+        self.assertEqual(validate(text + notes), (0, 47))
+
+    def test_visible_plain_description_keeps_canonical_evidence(self):
+        proof = 'a' * 40
+        text = self.text.replace('[ ] F01.1 Critério',
+                                 '[x] F01.1 Mol* aprovado. Evidência: '
+                                 'https://github.com/croquete1/BioLab-Workbench/commit/' + proof)
+        seen = []
+        self.assertEqual(validate(text, seen.append), (1, 47))
+        self.assertEqual(seen, [proof])
+
+    def test_plain_fields_keep_unicode_punctuation_and_identifiers(self):
+        for visible in (
+            'Medição «em vazio»', 'Temperatura de 40 °C', 'Latência ≤ 50 ms',
+            'Desvio ± 1 ms', 'Atraso… se necessário', 'Campo task_id',
+            'Medição de 40\u00a0ms', 'cafe\u0301_id', '30\u202f°C',
+        ):
+            with self.subTest(visible=visible):
+                text = self.text.replace('F01 — Fase', 'F01 — ' + visible)
+                text = text.replace('F01.1 Critério', 'F01.1 ' + visible)
+                self.assertEqual(validate(text), (0, 47))
+
+    def test_literal_symbols_do_not_admit_markdown_or_invisible_fillers(self):
+        for invalid in (
+            'Campo __privado__', 'Campo task__id', 'Campo _id', 'Campo id_',
+            'Temperatura \u2800atual', 'Temperatura \u202e40 °C', 'Ação $x$',
+            'Campo [Guia](#f01)', 'Medida &deg;C', '± … «»',
+        ):
+            with self.subTest(invalid=invalid):
+                text = self.text.replace('F01.1 Critério', 'F01.1 ' + invalid)
+                with self.assertRaises(ValueError):
+                    validate(text)
+
+    def test_addresses_belong_in_notes_not_checklist_fields(self):
+        token = 'Evidência: https://github.com/croquete1/BioLab-Workbench/commit/' + 'a' * 40
+        for address in ('https://example.com/guia', 'http://example.com/docs',
+                        'www.example.com/guia', 'docs@example.com',
+                        '(docs+qa@exemplo.pt)', 'HTTPS://example.com',
+                        'mailto:docs@example.com', 'ftp://example.com/guia',
+                        '+qa@example.com', '-qa@example.com'):
+            for original, prefix, suffix in (
+                ('F01 — Fase', 'F01 — Ver ', ''),
+                ('F01.1 Critério', 'F01.1 Ver ', ''),
+                ('[ ] F01.1 Critério', '[x] F01.1 Ver ', ' ' + token),
+            ):
+                with self.subTest(address=address, field=original):
+                    seen = []
+                    with self.assertRaisesRegex(ValueError, 'endereço'):
+                        validate(self.text.replace(original, prefix + address + suffix),
+                                 seen.append)
+                    self.assertEqual(seen, [])
+
+    def test_ordinary_tokens_and_addresses_in_notes_are_preserved(self):
+        text = self.text.replace('F01.1 Critério',
+                                 'F01.1 Rever Folding@home, task_id e a versão 1.2.3.')
+        for notes in ('\n\nVer https://example.com/guia ou docs@example.com.',
+                      '\n\nVer [Guia](https://example.com/guia) ou www.example.com.'):
+            with self.subTest(notes=notes):
+                self.assertEqual(validate(text + notes), (0, 47))
+
     def test_duplicate_rejected(self):
         with self.assertRaises(ValueError):
             validate(self.text.replace('F00.2 Critério', 'F00.1 Critério'))
@@ -96,6 +228,44 @@ class RoadmapTests(unittest.TestCase):
         for suffix in (' Evidência: inválida', ' Evidência : ausente'):
             with self.subTest(suffix=suffix), self.assertRaises(ValueError):
                 validate(text.replace(evidence, evidence + suffix), lambda sha: None)
+
+    def test_evidence_must_be_canonical_final_suffix(self):
+        reference = ('Evidência: https://github.com/croquete1/BioLab-Workbench/commit/'
+                     + 'a' * 40)
+        for description in (
+                'Critério ' + reference + ' texto posterior',
+                'Critério ~~' + reference + ' ~~',
+                'Critério `' + reference + ' `',
+                'Critério [' + reference + ' ](outro.md)',
+                'Critério ' + reference + '?query=1',
+                'Critério ' + reference + '#fragmento',
+                'Critério ' + reference + ' \\t',  # barra invertida literal, não tabulação
+                'Critério ' + reference + '\u00a0',
+                'Critério ' + reference + '0',
+                'Critério\t' + reference,
+                reference):
+            seen = []
+            with self.subTest(description=description), self.assertRaises(ValueError):
+                validate(self.text.replace('[ ] F00.1 Critério',
+                                           '[x] F00.1 ' + description), seen.append)
+            self.assertEqual(seen, [])
+        seen = []
+        text = self.text.replace('[ ] F00.1 Critério',
+                                 '[x] F00.1 Critério ' + reference + ' \t')
+        self.assertEqual(validate(text, seen.append), (1, 47))
+        self.assertEqual(seen, ['a' * 40])
+
+    def test_open_criterion_cannot_have_closure_marker(self):
+        reference = ('Evidência: https://github.com/croquete1/BioLab-Workbench/commit/'
+                     + 'a' * 40)
+        closed = self.text.replace('[ ] F00.1 Critério',
+                                   '[x] F00.1 Critério ' + reference)
+        for suffix in (reference, 'Evidência : pendente'):
+            seen = []
+            with self.subTest(suffix=suffix), self.assertRaises(ValueError):
+                validate(closed.replace('F00.2 Critério', 'F00.2 Critério ' + suffix),
+                         seen.append)
+            self.assertEqual(seen, [])
 
     def test_hidden_closed_criterion_rejected(self):
         evidence = 'Evidência: https://github.com/croquete1/BioLab-Workbench/commit/' + 'a' * 40
@@ -208,9 +378,14 @@ class GitEvidenceTests(unittest.TestCase):
         self.unmerged_sha = self.git('rev-parse', 'HEAD')
 
     def git(self, *args):
+        environment = {
+            key: value for key, value in os.environ.items()
+            if not key.upper().startswith('GIT_')
+        }
         return subprocess.run(
             ['git', '-C', str(self.root), *args],
             check=True, capture_output=True, text=True, timeout=15,
+            env=environment,
         ).stdout.strip()
 
     def roadmap(self, sha):
@@ -224,9 +399,64 @@ class GitEvidenceTests(unittest.TestCase):
         self.assertEqual(validate(self.roadmap(self.main_sha),
                                   git_evidence_verifier(self.root)), (1, 47))
 
+    def test_repeated_evidence_checks_only_cache_success_for_fixed_tip(self):
+        verifier = git_evidence_verifier(self.root)
+        with patch('scripts.check_roadmap.subprocess.run', wraps=subprocess.run) as run:
+            verifier(self.main_sha)
+            verifier(self.main_sha)
+            self.assertEqual(run.call_count, 2)
+            for _ in range(2):
+                with self.assertRaises(ValueError):
+                    verifier(self.unmerged_sha)
+            self.assertEqual(run.call_count, 6)
+        self.git('update-ref', 'refs/remotes/origin/main', self.unmerged_sha)
+        with self.assertRaises(ValueError):
+            verifier(self.unmerged_sha)
+        git_evidence_verifier(self.root)(self.unmerged_sha)
+
     def test_nonexistent_commit_rejected(self):
         with self.assertRaises(ValueError):
             validate(self.roadmap('a' * 40), git_evidence_verifier(self.root))
+
+    def test_partial_shallow_clone_does_not_fetch_missing_evidence(self):
+        # O servidor e o clone são descartáveis e locais; a verificação nunca
+        # deve contactar sequer o transporte file, ainda que o clone o permita.
+        self.git('config', 'uploadpack.allowFilter', 'true')
+        self.git('config', 'uploadpack.allowAnySHA1InWant', 'true')
+        clone = self.root / 'partial-clone'
+        self.git('clone', '-q', '--no-checkout', '--depth=1', '--filter=tree:0',
+                 self.root.as_uri(), str(clone))
+        self.git('-C', str(clone), 'config', 'protocol.file.allow', 'always')
+        objects = clone / '.git' / 'objects'
+
+        def snapshot():
+            return {str(path.relative_to(objects)): path.read_bytes()
+                    for path in objects.rglob('*') if path.is_file()}
+
+        before = snapshot()
+        inherited = {'GIT_ALLOW_PROTOCOL': 'file', 'GIT_NO_LAZY_FETCH': '0',
+                     'GIT_TERMINAL_PROMPT': '1', 'GIT_ASKPASS': 'private-helper',
+                     'SSH_ASKPASS': 'private-helper', 'SSH_ASKPASS_REQUIRE': 'force'}
+        with patch.dict(os.environ, inherited), patch(
+                'scripts.check_roadmap.subprocess.run', wraps=subprocess.run) as run:
+            verifier = git_evidence_verifier(clone, 'HEAD')
+            verifier(self.unmerged_sha)
+            with self.assertRaises(ValueError):
+                verifier(self.main_sha)
+            self.assertGreaterEqual(run.call_count, 5)
+            for call in run.call_args_list:
+                command = call.args[0]
+                environment = call.kwargs['env']
+                self.assertIn('protocol.allow=never', command)
+                self.assertIn('credential.helper=', command)
+                self.assertIn('core.askPass=', command)
+                self.assertEqual(environment['GIT_ALLOW_PROTOCOL'], '')
+                self.assertEqual(environment['GIT_NO_LAZY_FETCH'], '1')
+                self.assertEqual(environment['GIT_TERMINAL_PROMPT'], '0')
+                self.assertEqual(environment['GIT_ASKPASS'], '')
+                self.assertFalse(any(key.upper().startswith('SSH_ASKPASS')
+                                     for key in environment))
+        self.assertEqual(snapshot(), before)
 
     def test_unmerged_commit_rejected(self):
         with self.assertRaises(ValueError):

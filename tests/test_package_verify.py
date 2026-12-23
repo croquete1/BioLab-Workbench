@@ -9,9 +9,10 @@ import sys
 import tempfile
 import unittest
 import warnings
-from zipfile import ZIP_DEFLATED, ZipFile
+from unittest.mock import patch
+from zipfile import ZIP_DEFLATED, ZIP_STORED, ZipFile, ZipInfo
 
-from scripts import demo_package, demo_panel, metadata_report, package_verify
+from scripts import demo_package, demo_panel, metadata_report, package_verify, workspace_package
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -27,6 +28,7 @@ def packages():
     return (
         ('demo', demo_package.build_package()),
         ('metadata', metadata_report.parse_report(json.dumps(data).encode('utf-8'), output_format='zip')),
+        ('workspace', workspace_package.build_package()),
     )
 
 
@@ -36,13 +38,14 @@ def members(payload):
 
 
 def repack(entries, *, compressed=False):
+    """Reempacotar com os mesmos atributos dos produtores (ficheiro regular 0644, Unix)."""
     output = BytesIO()
     with ZipFile(output, 'w') as archive:
         for name, data in entries:
-            if compressed:
-                archive.writestr(name, data, compress_type=ZIP_DEFLATED)
-            else:
-                archive.writestr(name, data)
+            info = ZipInfo(name, date_time=(1980, 1, 1, 0, 0, 0))
+            info.create_system = package_verify.CREATE_SYSTEM
+            info.external_attr = package_verify.EXTERNAL_ATTR
+            archive.writestr(info, data, compress_type=ZIP_DEFLATED if compressed else ZIP_STORED)
     return output.getvalue()
 
 
@@ -51,9 +54,10 @@ class PackageVerifyTests(unittest.TestCase):
         for kind, payload in packages():
             with self.subTest(kind=kind):
                 package_verify.verify_package(payload, kind)
-                other = 'metadata' if kind == 'demo' else 'demo'
-                with self.assertRaises(ValueError):
-                    package_verify.verify_package(payload, other)
+                for other in package_verify.MEMBERS:
+                    if other != kind:
+                        with self.assertRaises(ValueError):
+                            package_verify.verify_package(payload, other)
 
     def test_rejects_incoherent_content_and_manifest_with_valid_crc(self):
         for kind, payload in packages():
@@ -78,6 +82,65 @@ class PackageVerifyTests(unittest.TestCase):
             # Coerência interna não prova que o conteúdo veio do produtor original.
             package_verify.verify_package(repack(rewritten), kind)
 
+    def test_borrows_empty_and_large_members_and_rejects_tail_damage(self):
+        for kind, names in package_verify.MEMBERS.items():
+            data = {name: b'' for name in names if name != 'SHA256SUMS'}
+            data[names[-1]] = b'x' * (2 * 65536 + 17)
+            data['SHA256SUMS'] = ''.join(
+                f'{sha256(value).hexdigest()}  {name}\n'
+                for name, value in data.items()
+            ).encode('ascii')
+            payload = repack([(name, data[name]) for name in names])
+            def borrowed_hash(data):
+                self.assertIsInstance(data, memoryview)
+                self.assertIs(data.obj, payload)
+                return sha256(data)
+
+            with (self.subTest(kind=kind),
+                  patch.object(ZipFile, 'open', side_effect=AssertionError('abertura de membro')),
+                  patch.object(ZipFile, 'read', side_effect=AssertionError('cópia de membro')),
+                  patch.object(package_verify, 'sha256', side_effect=borrowed_hash)):
+                package_verify.verify_package(payload, kind)
+
+            # A corrupção está no último bloco, não no prefixo já processado.
+            with ZipFile(BytesIO(payload)) as archive:
+                info = archive.getinfo(names[-1])
+                offset = info.header_offset + 30 + len(info.filename.encode('ascii'))
+            damaged = bytearray(payload)
+            damaged[offset + info.file_size - 1] ^= 1
+            with self.subTest(kind=kind, case='tail'), self.assertRaises(ValueError):
+                package_verify.verify_package(bytes(damaged), kind)
+
+    def test_rejects_oversized_manifest_without_materialising_it(self):
+        for kind, payload in packages():
+            changed = [(name, data + b'x' * 65536 if name == 'SHA256SUMS' else data)
+                       for name, data in members(payload)]
+            with (self.subTest(kind=kind),
+                  patch.object(package_verify, 'crc32', side_effect=AssertionError('CRC antes do limite')),
+                  self.assertRaises(ValueError)):
+                package_verify.verify_package(repack(changed), kind)
+
+    def test_rejects_matching_but_wrong_crc_for_empty_data_and_manifest(self):
+        for kind, names in package_verify.MEMBERS.items():
+            data = {name: b'' for name in names if name != 'SHA256SUMS'}
+            data['SHA256SUMS'] = ''.join(
+                f'{sha256(value).hexdigest()}  {name}\n'
+                for name, value in data.items()
+            ).encode('ascii')
+            payload = repack([(name, data[name]) for name in names])
+            with ZipFile(BytesIO(payload)) as archive:
+                infos = archive.infolist()
+                central = archive.start_dir
+            for info in infos:
+                # Alterar ambos os cabeçalhos, não os bytes nem o manifesto.
+                # A concordância dos cabeçalhos não demonstra CRC correto.
+                changed = bytearray(payload)
+                struct.pack_into('<I', changed, info.header_offset + 14, info.CRC ^ 1)
+                struct.pack_into('<I', changed, central + 16, info.CRC ^ 1)
+                with self.subTest(kind=kind, member=info.filename), self.assertRaises(ValueError):
+                    package_verify.verify_package(bytes(changed), kind)
+                central += package_verify.CENTRAL_HEADER.size + len(info.filename)
+
     def test_rejects_unexpected_members_duplicates_and_compression(self):
         for kind, payload in packages():
             entries = members(payload)
@@ -91,6 +154,31 @@ class PackageVerifyTests(unittest.TestCase):
                             repack(entries, compressed=True)):
                 with self.subTest(kind=kind, length=len(variant)), self.assertRaises(ValueError):
                     package_verify.verify_package(variant, kind)
+
+            # Um índice grande pode declarar só quatro entradas no EOCD.
+            # Recusar antes de ZipFile alocar qualquer lista de membros.
+            large = repack(entries + [(f'extra-{i:04}.txt', b'') for i in range(2048)])
+            self.assertLessEqual(len(large), package_verify.MAX_PACKAGE_BYTES)
+            forged = bytearray(large)
+            struct.pack_into('<HH', forged, len(forged) - 14, len(entries), len(entries))
+            with ZipFile(BytesIO(payload)) as archive:
+                central = archive.start_dir
+            wrong_name = bytearray(payload)
+            wrong_name[central + package_verify.CENTRAL_HEADER.size] ^= 1
+            wrong_length = bytearray(payload)
+            struct.pack_into('<H', wrong_length, central + 28, 1)
+            wrong_extra = bytearray(payload)
+            struct.pack_into('<H', wrong_extra, central + 30, 1)
+            for variant in (large, bytes(forged), bytes(wrong_name),
+                            bytes(wrong_length), bytes(wrong_extra), payload[:-1]):
+                with (self.subTest(kind=kind, preflight=len(variant)),
+                      patch.object(package_verify, 'ZipFile') as opened,
+                      self.assertRaises(ValueError)):
+                    package_verify.verify_package(variant, kind)
+                opened.assert_not_called()
+            self.assertEqual(package_verify.preflight_index(payload, tuple(name for name, _ in entries)),
+                             central)
+            package_verify.verify_package(payload, kind)
 
     def test_rejects_crc_damage_truncation_and_size_limit(self):
         for kind, payload in packages():
@@ -129,6 +217,50 @@ class PackageVerifyTests(unittest.TestCase):
                     with (self.subTest(kind=kind, member=info.filename, field=field),
                           self.assertRaises(ValueError)):
                         package_verify.verify_package(bytes(damaged), kind)
+
+    def test_rejects_bytes_outside_checksummed_members(self):
+        # Antes destas verificações, o lixo final, os comentários e quase todos
+        # os campos abaixo eram aceites, fora da cobertura de CRC e SHA256SUMS.
+        for kind, payload in packages():
+            with ZipFile(BytesIO(payload)) as archive:
+                infos = archive.infolist()
+                directory_start = archive.start_dir
+            end_start = len(payload) - 22
+            commented = bytearray(payload)
+            struct.pack_into('<H', commented, end_start + 20, 4)
+            cases = {
+                'lixo depois do registo final': payload + b'GARBAGE',
+                'comentário no registo final': bytes(commented) + b'NOTE',
+                'lixo antes do pacote': b'X' * 64 + payload,
+                'lixo entre membros e índice': (payload[:directory_start] + b'JUNK'
+                                                + payload[directory_start:]),
+            }
+            # Campos do índice central da primeira entrada, mantendo tudo o resto.
+            for field, position, fmt, value in (
+                    ('sistema de origem', 5, '<B', 0),
+                    ('extra_length', 30, '<H', 4),
+                    ('comment_length', 32, '<H', 4),
+                    ('disco', 34, '<H', 1),
+                    ('atributos internos', 36, '<H', 1),
+                    ('ligação simbólica', 38, '<I', 0o120777 << 16),
+                    ('executável', 38, '<I', 0o100755 << 16),
+                    ('posição do cabeçalho', 42, '<I', infos[0].header_offset + 1),
+                    ('versão de criação', 4, '<B', 63),
+                    ('versão de extração', 6, '<B', 45),
+                    ('byte reservado', 7, '<B', 1),
+                    ('hora DOS', 12, '<H', 1),
+                    ('data DOS', 14, '<H', 34)):
+                damaged = bytearray(payload)
+                struct.pack_into(fmt, damaged, directory_start + position, value)
+                cases[f'índice central: {field}'] = bytes(damaged)
+            # Data/hora do cabeçalho local divergentes do índice e dos produtores.
+            for field, position, value in (('hora DOS', 10, 1), ('data DOS', 12, 34)):
+                damaged = bytearray(payload)
+                struct.pack_into('<H', damaged, infos[0].header_offset + position, value)
+                cases[f'cabeçalho local: {field}'] = bytes(damaged)
+            for name, data in cases.items():
+                with self.subTest(kind=kind, case=name), self.assertRaises(ValueError):
+                    package_verify.verify_package(data, kind)
 
     def test_accepts_maximum_metadata_union(self):
         old = [{'identifier': f'old-{i:060}', 'sha256': 'a' * 64}

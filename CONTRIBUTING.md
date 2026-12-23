@@ -1,7 +1,7 @@
 # Contribuir para o BioLab Workbench
 
 ## Antes de começar
-Ler [AGENTS.md](AGENTS.md), [roadmap](docs/ROADMAP.md), [estado](docs/STATUS.md) e [engenharia](docs/ENGINEERING.md). Confirmar a main remota, a PR correspondente e as reservas existentes. Não duplicar trabalho nem alterar branches de terceiros.
+Ler [AGENTS.md](AGENTS.md), [roadmap](docs/ROADMAP.md), [estado](docs/STATUS.md) e [engenharia](docs/ENGINEERING.md). Confirmar a main remota, a PR correspondente e as reservas existentes. Não duplicar trabalho nem alterar branches de terceiros. Para regressões, custos e critérios de suspensão do software, consultar o [plano de manutenção](docs/MANUTENCAO.md).
 
 Este projeto ainda não tem uma release funcional de investigação. Contribuições desta etapa devem respeitar o âmbito documental e de software autorizado. Não incluir motores, modelos, datasets, dados pessoais ou alterações de permissões sem os gates aplicáveis. A licença original Apache-2.0 está autorizada; não presumir direitos de terceiros.
 

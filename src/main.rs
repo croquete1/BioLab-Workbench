@@ -1,19 +1,22 @@
 //! CLI local: valida metadados e distingue erros de entrada de falhas de I/O.
 #![forbid(unsafe_code)]
 
-use biolab_core::adapter::{parse_descriptor, AdapterDescriptor, MAX_DESCRIPTOR_BYTES};
+use biolab_core::adapter::{
+    parse_catalog, parse_descriptor, validate_descriptor, AdapterDescriptor, MAX_CATALOG_BYTES,
+    MAX_DESCRIPTOR_BYTES,
+};
 use biolab_core::comparison::{
     compare_document, describe_document, describe_pair, ComparisonDetails, MAX_COMPARISON_BYTES,
 };
 use biolab_core::manifest::{count_manifest, parse_manifest, MAX_MANIFEST_BYTES};
-use biolab_core::{queue, EvidenceReference, SCHEMA_VERSION};
+use biolab_core::{exchange_log, queue, validate_reference, EvidenceReference, SCHEMA_VERSION};
 use std::env;
 use std::ffi::OsString;
 use std::fmt::Write as _;
 use std::io::{self, Read, Write};
 use std::process::ExitCode;
 
-const USAGE: &str = "Utilização: biolab-core check-reference <versão> <identificador> <sha256>\n       biolab-core check-manifest <versão> (TSV em stdin)\n       biolab-core describe-manifest <versão> (TSV em stdin)\n       biolab-core compare-manifests <versão> (dois TSV separados por --- em stdin)\n       biolab-core describe-comparison <versão> (mesmo transporte de comparação)\n       biolab-core describe-pair <versão> (mesmo transporte de comparação)\n       biolab-core check-adapter <versão> (descritor TSV em stdin)\n       biolab-core describe-adapter <versão> (descritor TSV em stdin)\n       biolab-core describe-queue <versão> (ficheiro da fila em stdin)";
+const USAGE: &str = "Utilização: biolab-core check-reference <versão> <identificador> <sha256>\n       biolab-core check-manifest <versão> (TSV em stdin)\n       biolab-core describe-manifest <versão> (TSV em stdin)\n       biolab-core compare-manifests <versão> (dois TSV separados por --- em stdin)\n       biolab-core describe-comparison <versão> (mesmo transporte de comparação)\n       biolab-core describe-pair <versão> (mesmo transporte de comparação)\n       biolab-core check-adapter <versão> (descritor TSV em stdin)\n       biolab-core describe-adapter <versão> (descritor TSV em stdin)\n       biolab-core describe-adapter-catalog <versão> (descritores TSV separados por --- em stdin)\n       biolab-core describe-queue <versão> (ficheiro da fila em stdin)\n       biolab-core check-exchange-log <versão> (lote binário sintético em stdin)";
 
 #[derive(Debug)]
 enum CliError {
@@ -131,8 +134,19 @@ fn append_queue_json(output: &mut String, jobs: &[queue::Job]) {
         queue::State::Cancelled,
         queue::State::Interrupted,
     ];
+    let mut counts = [0_usize; 6];
     output.push_str(r#"{"schema_version":1,"format_valid":true,"jobs":["#);
     for (index, job) in jobs.iter().enumerate() {
+        // Contar durante a emissão; a correspondência é exaustiva.
+        let slot = match job.state {
+            queue::State::Queued => 0,
+            queue::State::Running => 1,
+            queue::State::Succeeded => 2,
+            queue::State::Failed => 3,
+            queue::State::Cancelled => 4,
+            queue::State::Interrupted => 5,
+        };
+        counts[slot] += 1;
         if index > 0 {
             output.push(',');
         }
@@ -148,11 +162,10 @@ fn append_queue_json(output: &mut String, jobs: &[queue::Job]) {
         .expect("formatar numa String não falha");
     }
     output.push_str(r#"],"counts":{"#);
-    for (index, state) in states.iter().enumerate() {
+    for (index, (state, count)) in states.iter().zip(counts).enumerate() {
         if index > 0 {
             output.push(',');
         }
-        let count = jobs.iter().filter(|job| job.state == *state).count();
         write!(output, r#""{}":{}"#, state.as_str(), count)
             .expect("formatar numa String não falha");
     }
@@ -247,14 +260,73 @@ fn response(
             return Err(invalid("versão de contrato não suportada"));
         }
         let bytes = read_bounded(input, MAX_DESCRIPTOR_BYTES)?;
-        let descriptor =
-            parse_descriptor(version, &bytes).map_err(|error| invalid(error.to_string()))?;
         if command == "check-adapter" {
+            validate_descriptor(version, &bytes).map_err(|error| invalid(error.to_string()))?;
             return Ok(r#"{"schema_version":1,"format_valid":true,"artifact_verified":false,"resources_reserved":false,"execution_authorized":false,"review_verified":false}"#.to_owned());
         }
+        let descriptor =
+            parse_descriptor(version, &bytes).map_err(|error| invalid(error.to_string()))?;
         let mut output = String::new();
         append_adapter_json(&mut output, &descriptor);
         return Ok(output);
+    }
+
+    if command == "describe-adapter-catalog" {
+        let version = args.next().ok_or_else(|| invalid(USAGE))?;
+        if args.next().is_some() {
+            return Err(invalid(USAGE));
+        }
+        let version = version
+            .to_str()
+            .ok_or_else(|| invalid("argumentos com codificação inválida"))?;
+        if version != SCHEMA_VERSION {
+            return Err(invalid("versão de contrato não suportada"));
+        }
+        let bytes = read_bounded(input, MAX_CATALOG_BYTES)?;
+        let entries = parse_catalog(version, &bytes).map_err(|error| invalid(error.to_string()))?;
+        let mut output = String::new();
+        write!(
+            output,
+            r#"{{"schema_version":1,"format_valid":true,"descriptor_count":{},"descriptors":["#,
+            entries.len()
+        )
+        .expect("formatar numa String não falha");
+        for (index, descriptor) in entries.iter().enumerate() {
+            if index != 0 {
+                output.push(',');
+            }
+            append_adapter_json(&mut output, descriptor);
+        }
+        output.push_str(
+            r#"],"artifact_verified":false,"resources_reserved":false,"execution_authorized":false,"review_verified":false}"#,
+        );
+        return Ok(output);
+    }
+
+    if command == "check-exchange-log" {
+        let version = args.next().ok_or_else(|| invalid(USAGE))?;
+        if args.next().is_some() {
+            return Err(invalid(USAGE));
+        }
+        let version = version
+            .to_str()
+            .ok_or_else(|| invalid("argumentos com codificação inválida"))?;
+        if version != SCHEMA_VERSION {
+            return Err(invalid("versão de contrato não suportada"));
+        }
+        let summary =
+            exchange_log::check_log_reader(version, input).map_err(|error| match error {
+                exchange_log::LogReadError::Contract(error) => invalid(error.to_string()),
+                exchange_log::LogReadError::Read(_) => CliError::Read,
+            })?;
+        return Ok(format!(
+            r#"{{"schema_version":1,"format_valid":true,"pair_count":{},"ok":{},"rejected":{},"request_payload_bytes":{},"response_payload_bytes":{},"transport_verified":false,"artifact_verified":false,"execution_authorized":false,"review_verified":false}}"#,
+            summary.pairs,
+            summary.ok,
+            summary.rejected,
+            summary.request_payload_bytes,
+            summary.response_payload_bytes
+        ));
     }
 
     if command == "describe-queue" {
@@ -263,7 +335,10 @@ fn response(
             return Err(invalid(USAGE));
         }
         // Validar argumentos e versão antes de consumir uma entrada potencialmente bloqueante.
-        if version.to_str() != Some(SCHEMA_VERSION) {
+        let version = version
+            .to_str()
+            .ok_or_else(|| invalid("argumentos com codificação inválida"))?;
+        if version != SCHEMA_VERSION {
             return Err(invalid("versão de contrato não suportada"));
         }
         let limit = usize::try_from(queue::MAX_FILE_BYTES).expect("limite cabe em usize");
@@ -279,8 +354,9 @@ fn response(
     }
 
     // Aceitar apenas os três campos previstos, sem interpretar caminhos ou comandos.
-    let values: Vec<_> = args.take(4).collect();
-    let [version, identifier, sha256] = values.as_slice() else {
+    let (Some(version), Some(identifier), Some(sha256), None) =
+        (args.next(), args.next(), args.next(), args.next())
+    else {
         return Err(invalid(USAGE));
     };
     let (Some(version), Some(identifier), Some(sha256)) =
@@ -289,12 +365,17 @@ fn response(
         return Err(invalid("argumentos com codificação inválida"));
     };
 
-    EvidenceReference::parse(version, identifier, sha256)
-        .map_err(|error| invalid(error.to_string()))?;
+    validate_reference(version, identifier, sha256).map_err(|error| invalid(error.to_string()))?;
     Ok(
         r#"{"schema_version":1,"format_valid":true,"content_verified":false,"review_verified":false}"#
             .to_owned(),
     )
+}
+
+// Um diagnóstico só foi entregue se a escrita e o flush terminarem.
+fn write_diagnostic(errors: &mut impl Write, message: &str) -> io::Result<()> {
+    writeln!(errors, "{message}")?;
+    errors.flush()
 }
 
 fn run(
@@ -310,17 +391,20 @@ fn run(
                 .and_then(|_| output.flush())
                 .is_err()
             {
-                let _ = writeln!(errors, "não foi possível escrever a resposta");
+                let _ = write_diagnostic(errors, "não foi possível escrever a resposta");
                 return 1;
             }
             0
         }
         Err(CliError::Invalid(message)) => {
-            let _ = writeln!(errors, "{message}");
-            2
+            if write_diagnostic(errors, &message).is_err() {
+                1
+            } else {
+                2
+            }
         }
         Err(CliError::Read) => {
-            let _ = writeln!(errors, "não foi possível ler a entrada");
+            let _ = write_diagnostic(errors, "não foi possível ler a entrada");
             1
         }
     }
@@ -461,6 +545,37 @@ mod tests {
         }
     }
 
+    #[cfg(any(unix, windows))]
+    #[test]
+    fn queue_invalid_encoding_diagnostic_matches_other_commands() {
+        #[cfg(unix)]
+        let invalid_version = {
+            use std::os::unix::ffi::OsStringExt;
+            OsString::from_vec(vec![0xff])
+        };
+        #[cfg(windows)]
+        let invalid_version = {
+            use std::os::windows::ffi::OsStringExt;
+            OsString::from_wide(&[0xd800])
+        };
+        for command in ["describe-queue", "check-manifest", "check-adapter"] {
+            let values = [OsString::from(command), invalid_version.clone()];
+            let mut output = Vec::new();
+            let mut errors = Vec::new();
+            assert_eq!(
+                run(
+                    values.into_iter(),
+                    &mut FailingReader,
+                    &mut output,
+                    &mut errors
+                ),
+                2
+            );
+            assert!(output.is_empty());
+            assert_eq!(errors, "argumentos com codificação inválida\n".as_bytes());
+        }
+    }
+
     #[test]
     fn output_failure_never_reports_success() {
         for fail_on_flush in [false, true] {
@@ -511,16 +626,65 @@ mod tests {
     }
 
     #[test]
-    fn diagnostic_failure_preserves_exit_code() {
-        let code = run(
-            args(&["check-reference"]),
-            &mut io::empty(),
-            &mut Vec::new(),
-            &mut FailingWriter {
-                fail_on_flush: false,
-            },
+    fn diagnostic_failure_is_a_transport_failure() {
+        for fail_on_flush in [false, true] {
+            let mut output = Vec::new();
+            let code = run(
+                args(&["check-reference"]),
+                &mut io::empty(),
+                &mut output,
+                &mut FailingWriter { fail_on_flush },
+            );
+            assert_eq!(code, 1);
+            assert!(output.is_empty());
+
+            // Uma entrada inválida conserva o código 2 apenas se o diagnóstico for entregue.
+            let mut errors = Vec::new();
+            assert_eq!(
+                run(
+                    args(&["check-reference"]),
+                    &mut io::empty(),
+                    &mut output,
+                    &mut errors,
+                ),
+                2
+            );
+            assert!(!errors.is_empty());
+            assert!(output.is_empty());
+        }
+    }
+
+    #[test]
+    fn queue_transport_failures_never_report_success() {
+        let queue = format!("{}\n1\tfixture\tx\tqueued\t0\n", queue::HEADER);
+        let mut output = Vec::new();
+        let mut errors = Vec::new();
+        assert_eq!(
+            run(
+                args(&["describe-queue", "1"]),
+                &mut PrefixThenFailure {
+                    prefix: queue.as_bytes(),
+                },
+                &mut output,
+                &mut errors,
+            ),
+            1
         );
-        assert_eq!(code, 2);
+        assert!(output.is_empty());
+        assert!(!errors.is_empty());
+        for fail_on_flush in [false, true] {
+            let mut errors = Vec::new();
+            assert_eq!(
+                run(
+                    args(&["describe-queue", "1"]),
+                    &mut queue.as_bytes(),
+                    &mut FailingWriter { fail_on_flush },
+                    &mut errors,
+                ),
+                1
+            );
+            assert!(!errors.is_empty());
+        }
     }
 
     #[test]
@@ -628,6 +792,70 @@ mod tests {
                 assert_eq!(code, 1);
                 assert!(!errors.is_empty());
             }
+        }
+    }
+
+    #[test]
+    fn exchange_log_transport_failures_and_version_precedence() {
+        let descriptor = include_bytes!("../tests/fixtures/adapter-descriptor-v1.tsv");
+        let request = b"contract\t1\nrequest_id\t1\nadapter_id\tfixture-adapter\nadapter_version\t1.2.3\noperation\tfixture-echo\npayload_bytes\t0\n---\n";
+        let reply = b"contract\t1\nrequest_id\t1\nadapter_id\tfixture-adapter\nadapter_version\t1.2.3\noperation\tfixture-echo\nstatus\tok\npayload_bytes\t0\n---\n";
+        let mut input = format!(
+            "biolab-exchange-log\t1\ndescriptor_bytes\t{}\npair_count\t1\n",
+            descriptor.len()
+        )
+        .into_bytes();
+        input.extend_from_slice(descriptor);
+        write!(
+            input,
+            "request_bytes\t{}\nresponse_bytes\t{}\n",
+            request.len(),
+            reply.len()
+        )
+        .unwrap();
+        input.extend_from_slice(request);
+        input.extend_from_slice(reply);
+        assert!(exchange_log::check_log("1", &input).is_ok());
+
+        let mut output = Vec::new();
+        let mut errors = Vec::new();
+        assert_eq!(
+            run(
+                args(&["check-exchange-log", "2"]),
+                &mut FailingReader,
+                &mut output,
+                &mut errors
+            ),
+            2
+        );
+        assert!(output.is_empty());
+
+        for prefix in [input.as_slice(), &input[..input.len() - 1]] {
+            let mut output = Vec::new();
+            let mut errors = Vec::new();
+            assert_eq!(
+                run(
+                    args(&["check-exchange-log", "1"]),
+                    &mut PrefixThenFailure { prefix },
+                    &mut output,
+                    &mut errors
+                ),
+                1
+            );
+            assert!(output.is_empty());
+        }
+        for fail_on_flush in [false, true] {
+            let mut errors = Vec::new();
+            assert_eq!(
+                run(
+                    args(&["check-exchange-log", "1"]),
+                    &mut input.as_slice(),
+                    &mut FailingWriter { fail_on_flush },
+                    &mut errors
+                ),
+                1
+            );
+            assert!(!errors.is_empty());
         }
     }
 

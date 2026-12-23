@@ -5,16 +5,19 @@
 //! passam a `interrupted`; nunca são retomadas nem dadas como concluídas sem decisão
 //! explícita. Não executa nada: não há executor, processos nem adaptadores aqui.
 
-use crate::validate_reference;
-use std::fmt;
-use std::fs;
+use crate::{exchange::Status, valid_identifier};
+use std::collections::{BTreeSet, HashMap};
+use std::fmt::{self, Write as _};
+use std::fs::{self, TryLockError};
 use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
+use std::process::ExitStatus;
 
 pub const HEADER: &str = "biolab-queue\t1";
 pub const MAX_JOBS: usize = 10_000;
 pub const MAX_FILE_BYTES: u64 = 2 * 1024 * 1024;
 const MAX_ATTEMPTS: u32 = 1_000;
+const MAX_SAVE_CANDIDATES: u32 = 128;
 /// Maior id aceite: 2^53 − 1, representável sem perda como número JSON (painel em JavaScript).
 pub const MAX_JOB_ID: u64 = 9_007_199_254_740_991;
 
@@ -73,6 +76,61 @@ impl State {
     }
 }
 
+/// Resultado declarado de uma tentativa, não uma prova de execução.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AttemptOutcome {
+    Succeeded,
+    Failed,
+    Interrupted,
+}
+
+impl AttemptOutcome {
+    fn state(self) -> State {
+        match self {
+            Self::Succeeded => State::Succeeded,
+            Self::Failed => State::Failed,
+            Self::Interrupted => State::Interrupted,
+        }
+    }
+}
+
+/// Observação do supervisor, sem criar processos nem conceder autorização.
+/// Só comunicar paragens confirmadas após recolher o estado de saída.
+#[derive(Debug, Clone, Copy)]
+pub enum ProcessEnd {
+    LaunchFailed,
+    /// O estado da resposta vem do leitor do contrato. Ausência ou erro dão None.
+    Exited {
+        exit: ExitStatus,
+        response: Option<Status>,
+    },
+    Cancelled(ExitStatus),
+    Interrupted(ExitStatus),
+}
+
+impl ProcessEnd {
+    fn state(self) -> State {
+        match self {
+            Self::Exited {
+                exit,
+                response: Some(Status::Ok),
+            } if exit.success() => State::Succeeded,
+            Self::Exited { .. } | Self::LaunchFailed => State::Failed,
+            Self::Cancelled(_) => State::Cancelled,
+            Self::Interrupted(_) => State::Interrupted,
+        }
+    }
+}
+
+/// O chamador conserva a associação entre a tentativa e o processo observado.
+#[derive(Debug, Clone, Copy)]
+pub struct ProcessReport<'a> {
+    pub id: u64,
+    pub attempt: u32,
+    pub adapter_id: &'a str,
+    pub end: ProcessEnd,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Job {
     pub id: u64,
@@ -83,6 +141,22 @@ pub struct Job {
     pub attempts: u32,
 }
 
+impl Job {
+    fn validate_transition(&self, to: State) -> Result<(), QueueError> {
+        if !self.state.can_become(to) {
+            return Err(QueueError::InvalidTransition {
+                from: self.state,
+                to,
+            });
+        }
+        // Registos legados esgotados continuam legíveis e canceláveis.
+        if matches!(to, State::Queued | State::Running) && self.attempts >= MAX_ATTEMPTS {
+            return Err(QueueError::TooManyAttempts);
+        }
+        Ok(())
+    }
+}
+
 #[derive(Debug)]
 pub enum QueueError {
     InvalidKey,
@@ -90,6 +164,13 @@ pub enum QueueError {
     /// A mesma chave já existe com outro adaptador.
     KeyConflict,
     UnknownJob,
+    /// O mesmo ID ocorre mais de uma vez num lote de resultados.
+    DuplicateOutcome,
+    /// O resultado não pertence à tentativa atual da tarefa.
+    StaleAttempt {
+        reported: u32,
+        current: u32,
+    },
     InvalidTransition {
         from: State,
         to: State,
@@ -99,8 +180,10 @@ pub enum QueueError {
     Corrupt {
         line: usize,
     },
-    /// Outro processo tem a fila aberta, ou ficou um bloqueio de uma sessão que terminou mal.
+    /// Outro handle detém o bloqueio exclusivo da fila.
     Locked,
+    /// Sidecar legado, incompleto ou não reconhecido: não o modificar automaticamente.
+    LockNeedsReview,
     FileTooLarge,
     /// A substituição ocorreu, mas a sincronização posterior falhou.
     DurabilityUncertain(io::Error),
@@ -116,14 +199,19 @@ impl fmt::Display for QueueError {
             Self::InvalidAdapter => f.write_str("identificador de adaptador inválido"),
             Self::KeyConflict => f.write_str("chave já usada com outro adaptador"),
             Self::UnknownJob => f.write_str("tarefa desconhecida"),
+            Self::DuplicateOutcome => f.write_str("resultado repetido para a mesma tarefa"),
+            Self::StaleAttempt { reported, current } => {
+                write!(f, "tentativa divergente: recebida {reported}, atual {current}")
+            }
             Self::InvalidTransition { from, to } => {
                 write!(f, "transição inválida: {} → {}", from.as_str(), to.as_str())
             }
             Self::Full => f.write_str("fila cheia"),
             Self::TooManyAttempts => f.write_str("número de tentativas acima do limite"),
             Self::Corrupt { line } => write!(f, "ficheiro da fila inválido na linha {line}"),
-            Self::Locked => f.write_str(
-                "fila bloqueada por outro processo; se nenhum estiver ativo, remover o ficheiro .lock manualmente",
+            Self::Locked => f.write_str("fila bloqueada por outro processo"),
+            Self::LockNeedsReview => f.write_str(
+                "ficheiro .lock legado, em inicialização ou não reconhecido; confirmar o estado antes de qualquer migração",
             ),
             Self::FileTooLarge => f.write_str("ficheiro da fila acima do limite"),
             Self::DurabilityUncertain(error) => write!(
@@ -145,59 +233,114 @@ impl From<io::Error> for QueueError {
     }
 }
 
-fn valid_id(value: &str) -> bool {
-    validate_reference(crate::SCHEMA_VERSION, value, &"1".repeat(64)).is_ok()
-}
-
 /// Fila ligada a um ficheiro. O estado em memória acompanha a substituição do ficheiro.
 /// Se a sincronização posterior falhar, a instância fica bloqueada para novas mutações.
 #[derive(Debug)]
 pub struct Queue {
     path: PathBuf,
     jobs: Vec<Job>,
+    keys: HashMap<String, usize>,
+    queued: BTreeSet<u64>,
     next_id: u64,
     reopen_required: bool,
     sync_directory: fn(&Path) -> io::Result<()>,
     _lock: LockGuard,
 }
 
-/// Bloqueio exclusivo por ficheiro `<fila>.lock`, criado com `create_new` e removido no fim.
-/// Um bloqueio deixado por uma sessão terminada abruptamente não é removido automaticamente:
-/// sem verificar a identidade do processo dono, retomar a fila seria arriscar duas escritas.
+/// Protocolo do ficheiro lateral, independente da versão TSV das tarefas.
+/// Nunca remover o sidecar v2: escritores antigos usam create_new e têm de falhar.
+const LOCK_MARKER: &[u8] = b"biolab-queue-lock\t2\n";
+
+/// O SO liberta o lock ao fechar o último handle, inclusive após morte abrupta.
+/// O ficheiro permanece. Pressupõe diretório local estável e de confiança.
 #[derive(Debug)]
 struct LockGuard {
-    path: PathBuf,
-}
-
-impl LockGuard {
-    fn acquire(queue: &Path) -> Result<Self, QueueError> {
-        let mut path = queue.as_os_str().to_owned();
-        path.push(".lock");
-        let path = PathBuf::from(path);
-        match fs::OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .open(&path)
-        {
-            Ok(mut file) => {
-                // O PID é informativo para diagnóstico manual; não é usado para decidir nada.
-                let written =
-                    writeln!(file, "{}", std::process::id()).and_then(|_| file.sync_all());
-                if let Err(error) = written {
-                    let _ = fs::remove_file(&path);
-                    return Err(error.into());
-                }
-                Ok(Self { path })
-            }
-            Err(error) if error.kind() == io::ErrorKind::AlreadyExists => Err(QueueError::Locked),
-            Err(error) => Err(error.into()),
-        }
-    }
+    _file: fs::File,
 }
 
 impl Drop for LockGuard {
     fn drop(&mut self) {
-        let _ = fs::remove_file(&self.path);
+        // Em Unix, flock pertence à descrição aberta: um fork concorrente
+        // pode manter uma referência até exec, mesmo após close no pai.
+        // Libertar explicitamente antes de fechar; em falha, close continua
+        // a ser a salvaguarda do SO. Nunca remover ou recriar o sidecar.
+        let _ = self._file.unlock();
+    }
+}
+
+impl LockGuard {
+    fn try_exclusive(file: &fs::File) -> Result<(), QueueError> {
+        match file.try_lock() {
+            Ok(()) => Ok(()),
+            Err(TryLockError::WouldBlock) => Err(QueueError::Locked),
+            Err(TryLockError::Error(error)) => Err(error.into()),
+        }
+    }
+
+    fn acquire(queue: &Path) -> Result<Self, QueueError> {
+        Self::acquire_with_sync(queue, |file, path| {
+            file.sync_all()?;
+            sync_parent(path)
+        })
+    }
+
+    fn acquire_with_sync(
+        queue: &Path,
+        sync: fn(&fs::File, &Path) -> io::Result<()>,
+    ) -> Result<Self, QueueError> {
+        let mut path = queue.as_os_str().to_owned();
+        path.push(".lock");
+        let path = PathBuf::from(path);
+        let (file, created) = match fs::OpenOptions::new()
+            .read(true)
+            .write(true)
+            .create_new(true)
+            .open(&path)
+        {
+            Ok(file) => (file, true),
+            Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {
+                // Não disputar o lock de um ficheiro ainda vazio/parcial:
+                // o criador pode não ter adquirido o handle exclusivo.
+                // Recusar tipos não regulares observados antes de abrir.
+                // Não protege contra substituição concorrente do caminho.
+                let metadata = fs::symlink_metadata(&path)?;
+                if !metadata.is_file() || metadata.len() != LOCK_MARKER.len() as u64 {
+                    return Err(QueueError::LockNeedsReview);
+                }
+                (
+                    fs::OpenOptions::new().read(true).write(true).open(&path)?,
+                    false,
+                )
+            }
+            Err(error) => return Err(error.into()),
+        };
+        let metadata = file.metadata()?;
+        if !metadata.is_file() || (!created && metadata.len() != LOCK_MARKER.len() as u64) {
+            return Err(QueueError::LockNeedsReview);
+        }
+        Self::try_exclusive(&file)?;
+        // A partir da aquisição, todos os retornos (também erros) libertam
+        // explicitamente o lock, antes de fechar o handle.
+        let mut guard = Self { _file: file };
+        if created {
+            // Se falhar, preservar o marcador parcial para diagnóstico. Não
+            // apagar, pois a existência do sidecar bloqueia escritores antigos.
+            guard._file.write_all(LOCK_MARKER)?;
+        } else {
+            // Ler sob lock e limitar o tamanho mesmo se a observação anterior
+            // estiver desatualizada; um marcador desconhecido nunca é convertido.
+            let mut marker = Vec::new();
+            (&mut guard._file)
+                .take(LOCK_MARKER.len() as u64 + 1)
+                .read_to_end(&mut marker)?;
+            if marker != LOCK_MARKER {
+                return Err(QueueError::LockNeedsReview);
+            }
+        }
+        // Confirmar o marcador antes de permitir mutações na fila, também
+        // quando uma inicialização anterior terminou antes do sync.
+        sync(&guard._file, &path)?;
+        Ok(guard)
     }
 }
 
@@ -212,8 +355,28 @@ impl Queue {
         path: &Path,
         sync_directory: fn(&Path) -> io::Result<()>,
     ) -> Result<Self, QueueError> {
-        let lock = LockGuard::acquire(path)?;
-        let jobs = match fs::symlink_metadata(path) {
+        // Fixar a resolução relativa antes de adquirir o bloqueio. Uma mudança
+        // posterior de cwd não pode redirecionar a escrita nem a limpeza.
+        let path = std::path::absolute(path)?;
+        // Um sidecar nunca pode ser simultaneamente destino de outra fila.
+        let name = path
+            .file_name()
+            .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "caminho sem nome"))?;
+        let name = name.to_string_lossy();
+        if name
+            .trim_end_matches([' ', '.'])
+            .to_ascii_lowercase()
+            .ends_with(".lock")
+            || (cfg!(windows) && (name.ends_with([' ', '.']) || name.contains(':')))
+        {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "nome de fila reservado ou ambíguo",
+            )
+            .into());
+        }
+        let lock = LockGuard::acquire(&path)?;
+        let jobs = match fs::symlink_metadata(&path) {
             Ok(metadata) => {
                 if !metadata.is_file() {
                     return Err(QueueError::Corrupt { line: 0 });
@@ -224,7 +387,7 @@ impl Queue {
                 // O tamanho observado antes da abertura pode estar desatualizado.
                 // Ler apenas até ao limite mais um byte, sem aceitar um prefixo truncado.
                 let mut bytes = Vec::new();
-                fs::File::open(path)?
+                fs::File::open(&path)?
                     .take(MAX_FILE_BYTES + 1)
                     .read_to_end(&mut bytes)?;
                 parse_document(&bytes)?
@@ -232,10 +395,22 @@ impl Queue {
             Err(error) if error.kind() == io::ErrorKind::NotFound => Vec::new(),
             Err(error) => return Err(error.into()),
         };
-        let next_id = jobs.iter().map(|job| job.id).max().unwrap_or(0) + 1;
+        let next_id = jobs.last().map_or(1, |job| job.id + 1);
+        let keys = jobs
+            .iter()
+            .enumerate()
+            .map(|(index, job)| (job.key.clone(), index))
+            .collect();
+        let queued = jobs
+            .iter()
+            .filter(|job| job.state == State::Queued)
+            .map(|job| job.id)
+            .collect();
         let mut queue = Self {
-            path: path.to_owned(),
+            path,
             jobs,
+            keys,
+            queued,
             next_id,
             reopen_required: false,
             sync_directory,
@@ -243,13 +418,15 @@ impl Queue {
         };
         // Recuperação: o processo anterior terminou sem registar o resultado.
         if queue.jobs.iter().any(|job| job.state == State::Running) {
-            let mut recovered = queue.jobs.clone();
-            for job in &mut recovered {
-                if job.state == State::Running {
-                    job.state = State::Interrupted;
+            let text = serialize_projected(&queue.jobs, |job| {
+                (recovered_state(job.state), job.attempts)
+            });
+            // Running e Interrupted não pertencem ao índice FIFO; as chaves não mudam.
+            queue.commit(&text, |queue| {
+                for job in &mut queue.jobs {
+                    job.state = recovered_state(job.state);
                 }
-            }
-            queue.commit(recovered)?;
+            })?;
         }
         Ok(queue)
     }
@@ -261,19 +438,45 @@ impl Queue {
     }
 
     pub fn get(&self, id: u64) -> Option<&Job> {
-        self.jobs.iter().find(|job| job.id == id)
+        self.job_index(id).map(|index| &self.jobs[index])
+    }
+
+    fn job_index(&self, id: u64) -> Option<usize> {
+        // Filas contíguas admitem acesso direto, inclusive quando começam acima de 1.
+        // Confirmar o ID: documentos legados podem ter lacunas.
+        let offset = id.checked_sub(self.jobs.first()?.id)?;
+        if let Ok(index) = usize::try_from(offset) {
+            if self.jobs.get(index).is_some_and(|job| job.id == id) {
+                return Some(index);
+            }
+        }
+        self.jobs.binary_search_by_key(&id, |job| job.id).ok()
+    }
+
+    fn by_key(&self, key: &str) -> Option<&Job> {
+        self.keys.get(key).map(|&index| &self.jobs[index])
+    }
+
+    // Só após rename: o índice reflete o mesmo estado visível que jobs.
+    fn append_job(&mut self, job: Job) {
+        let previous = self.keys.insert(job.key.clone(), self.jobs.len());
+        debug_assert!(previous.is_none());
+        if job.state == State::Queued {
+            self.queued.insert(job.id);
+        }
+        self.jobs.push(job);
     }
 
     /// Submete uma tarefa; a mesma chave e adaptador devolvem a tarefa existente.
     pub fn submit(&mut self, key: &str, adapter_id: &str) -> Result<u64, QueueError> {
         self.ensure_writable()?;
-        if !valid_id(key) {
+        if !valid_identifier(key) {
             return Err(QueueError::InvalidKey);
         }
-        if !valid_id(adapter_id) {
+        if !valid_identifier(adapter_id) {
             return Err(QueueError::InvalidAdapter);
         }
-        if let Some(existing) = self.jobs.iter().find(|job| job.key == key) {
+        if let Some(existing) = self.by_key(key) {
             return if existing.adapter_id == adapter_id {
                 Ok(existing.id)
             } else {
@@ -288,16 +491,82 @@ impl Queue {
             return Err(QueueError::Full);
         }
         let id = self.next_id;
-        let mut jobs = self.jobs.clone();
-        jobs.push(Job {
+        let job = Job {
             id,
             key: key.to_owned(),
             adapter_id: adapter_id.to_owned(),
             state: State::Queued,
             attempts: 0,
-        });
-        self.commit(jobs)?;
+        };
+        let text = serialize(self.jobs.iter().chain(std::iter::once(&job)));
+        self.jobs.reserve(1);
+        self.keys.reserve(1);
+        self.commit(&text, |queue| queue.append_job(job))?;
         Ok(id)
+    }
+
+    /// Regista até MAX_JOBS pedidos numa única substituição durável.
+    /// Os ids devolvidos seguem a ordem dos pedidos, incluindo repetições.
+    /// Uma entrada inválida ou conflito não persiste nenhuma tarefa do lote.
+    pub fn submit_batch(&mut self, requests: &[(&str, &str)]) -> Result<Vec<u64>, QueueError> {
+        self.ensure_writable()?;
+        if requests.len() > MAX_JOBS {
+            return Err(QueueError::Full);
+        }
+        if requests.is_empty() {
+            return Ok(Vec::new());
+        }
+
+        // O índice residente cobre as tarefas existentes; o transitório só
+        // contém chaves novas emprestadas dos pedidos, sem reconstruir a fila.
+        let mut staged_keys: HashMap<&str, (u64, &str)> = HashMap::new();
+        let mut staged = Vec::new();
+        let mut ids = Vec::with_capacity(requests.len());
+        let mut next_id = self.next_id;
+        for &(key, adapter_id) in requests {
+            if !valid_identifier(key) {
+                return Err(QueueError::InvalidKey);
+            }
+            if !valid_identifier(adapter_id) {
+                return Err(QueueError::InvalidAdapter);
+            }
+            let existing = self
+                .by_key(key)
+                .map(|job| (job.id, job.adapter_id.as_str()))
+                .or_else(|| staged_keys.get(key).copied());
+            if let Some((id, existing_adapter)) = existing {
+                if existing_adapter != adapter_id {
+                    return Err(QueueError::KeyConflict);
+                }
+                ids.push(id);
+                continue;
+            }
+            if self.jobs.len() + staged.len() >= MAX_JOBS || next_id > MAX_JOB_ID {
+                return Err(QueueError::Full);
+            }
+            let id = next_id;
+            next_id += 1;
+            staged_keys.insert(key, (id, adapter_id));
+            staged.push(Job {
+                id,
+                key: key.to_owned(),
+                adapter_id: adapter_id.to_owned(),
+                state: State::Queued,
+                attempts: 0,
+            });
+            ids.push(id);
+        }
+        if !staged.is_empty() {
+            let text = serialize(self.jobs.iter().chain(&staged));
+            self.jobs.reserve(staged.len());
+            self.keys.reserve(staged.len());
+            self.commit(&text, |queue| {
+                for job in staged {
+                    queue.append_job(job);
+                }
+            })?;
+        }
+        Ok(ids)
     }
 
     /// Passa a primeira tarefa `queued` (ordem de submissão) a `running`.
@@ -305,28 +574,252 @@ impl Queue {
     /// não ultrapassa silenciosamente a primeira tarefa da fila.
     pub fn start_next(&mut self) -> Result<Option<u64>, QueueError> {
         self.ensure_writable()?;
-        let Some(id) = self
-            .jobs
-            .iter()
-            .find(|job| job.state == State::Queued)
-            .map(|job| job.id)
-        else {
+        let Some(&id) = self.queued.first() else {
             return Ok(None);
         };
         self.transition(id, State::Running)?;
         Ok(Some(id))
     }
 
+    /// Regista o início de até limit tarefas por ordem FIFO numa única substituição.
+    /// Devolve (id, tentativa) só após commit; não inicia processos nem reserva recursos.
+    /// Se uma tarefa selecionada esgotou as tentativas, não grava nenhum prefixo.
+    pub fn start_batch(&mut self, limit: usize) -> Result<Vec<(u64, u32)>, QueueError> {
+        self.ensure_writable()?;
+        if limit > MAX_JOBS {
+            return Err(QueueError::Full);
+        }
+        let mut started = Vec::with_capacity(limit.min(self.queued.len()));
+        for &id in self.queued.iter().take(limit) {
+            let job = self.get(id).ok_or(QueueError::UnknownJob)?;
+            job.validate_transition(State::Running)?;
+            started.push((id, job.attempts + 1));
+        }
+        let Some(&(last_id, _)) = started.last() else {
+            return Ok(started);
+        };
+        // O índice FIFO é ordenado por ID e contém exatamente as tarefas queued.
+        // O último ID selecionado identifica o prefixo sem um índice temporário.
+        let selected = |job: &Job| job.state == State::Queued && job.id <= last_id;
+        let text = serialize_projected(&self.jobs, |job| {
+            if selected(job) {
+                (State::Running, job.attempts + 1)
+            } else {
+                (job.state, job.attempts)
+            }
+        });
+        self.commit(&text, |queue| {
+            for job in &mut queue.jobs {
+                if selected(job) {
+                    queue.queued.remove(&job.id);
+                    job.state = State::Running;
+                    job.attempts += 1;
+                }
+            }
+        })?;
+        Ok(started)
+    }
+
+    /// Regista um resultado apenas se corresponder à tentativa atual em running.
+    /// Quem recebe resultados atrasados deve usar este contrato, não só o ID.
+    /// O número de tentativa não autentica a origem nem identifica filas distintas.
+    pub fn record_attempt_outcome(
+        &mut self,
+        id: u64,
+        attempt: u32,
+        outcome: AttemptOutcome,
+    ) -> Result<(), QueueError> {
+        self.ensure_writable()?;
+        self.check_report(id, attempt, None, outcome.state())?;
+        self.transition(id, outcome.state())
+    }
+
+    /// Regista resultados de tentativas distintas numa única substituição.
+    /// Valida todos os pedidos pela ordem recebida antes de alterar a fila.
+    /// Um ID repetido é recusado, mesmo com resultado idêntico. Não executa tarefas.
+    pub fn record_attempt_outcomes(
+        &mut self,
+        outcomes: &[(u64, u32, AttemptOutcome)],
+    ) -> Result<(), QueueError> {
+        if let [(id, attempt, outcome)] = outcomes {
+            return self.record_attempt_outcome(*id, *attempt, *outcome);
+        }
+        self.commit_reports(
+            outcomes
+                .iter()
+                .map(|&(id, attempt, outcome)| (id, attempt, None, outcome.state())),
+        )
+    }
+
+    /// Confere a tentativa antes de pedir cancelamento. Não altera a fila, não
+    /// identifica um processo por PID e não substitui a conferência na gravação.
+    pub fn check_process_cancellation(
+        &self,
+        id: u64,
+        attempt: u32,
+        adapter_id: &str,
+    ) -> Result<(), QueueError> {
+        self.ensure_writable()?;
+        self.check_report(id, attempt, Some(adapter_id), State::Cancelled)
+    }
+
+    fn check_report(
+        &self,
+        id: u64,
+        attempt: u32,
+        adapter: Option<&str>,
+        to: State,
+    ) -> Result<(), QueueError> {
+        let job = self.get(id).ok_or(QueueError::UnknownJob)?;
+        if adapter.is_some_and(|name| name != job.adapter_id) {
+            return Err(QueueError::InvalidAdapter);
+        }
+        if attempt != job.attempts {
+            return Err(QueueError::StaleAttempt {
+                reported: attempt,
+                current: job.attempts,
+            });
+        }
+        // Cancelled também é um destino administrativo sem processo ativo.
+        if job.state != State::Running || !job.state.can_become(to) {
+            return Err(QueueError::InvalidTransition {
+                from: job.state,
+                to,
+            });
+        }
+        Ok(())
+    }
+
+    /// Confere todas as observações antes de persistir o lote numa única substituição.
+    /// Um cancelamento atrasado nunca pode atingir uma tentativa mais recente.
+    pub fn record_process_reports(
+        &mut self,
+        reports: &[ProcessReport<'_>],
+    ) -> Result<(), QueueError> {
+        self.commit_reports(reports.iter().map(|report| {
+            (
+                report.id,
+                report.attempt,
+                Some(report.adapter_id),
+                report.end.state(),
+            )
+        }))
+    }
+
+    fn commit_reports<'a>(
+        &mut self,
+        reports: impl ExactSizeIterator<Item = (u64, u32, Option<&'a str>, State)>,
+    ) -> Result<(), QueueError> {
+        self.ensure_writable()?;
+        if reports.len() > MAX_JOBS {
+            return Err(QueueError::Full);
+        }
+        if reports.len() == 0 {
+            return Ok(());
+        }
+        let mut staged = HashMap::with_capacity(reports.len());
+        for (id, attempt, adapter, to) in reports {
+            self.check_report(id, attempt, adapter, to)?;
+            if staged.insert(id, to).is_some() {
+                return Err(QueueError::DuplicateOutcome);
+            }
+        }
+        let text = serialize_projected(&self.jobs, |job| {
+            let state = staged.get(&job.id).copied().unwrap_or(job.state);
+            (state, job.attempts)
+        });
+        self.commit(&text, |queue| {
+            // Todos os resultados partem de running: o índice FIFO não muda.
+            for job in &mut queue.jobs {
+                if let Some(&state) = staged.get(&job.id) {
+                    job.state = state;
+                }
+            }
+        })
+    }
+
+    /// Alteração explícita por ID; para resultados atrasados usar record_attempt_outcome.
     pub fn succeed(&mut self, id: u64) -> Result<(), QueueError> {
         self.transition(id, State::Succeeded)
     }
 
+    /// Alteração explícita por ID; para resultados atrasados usar record_attempt_outcome.
     pub fn fail(&mut self, id: u64) -> Result<(), QueueError> {
         self.transition(id, State::Failed)
     }
 
     pub fn cancel(&mut self, id: u64) -> Result<(), QueueError> {
         self.transition(id, State::Cancelled)
+    }
+
+    /// Regista uma interrupção conhecida de uma tarefa running.
+    /// Só altera metadados; não controla nem confirma a saída de processos.
+    /// Para resultados atrasados usar record_attempt_outcome.
+    pub fn interrupt(&mut self, id: u64) -> Result<(), QueueError> {
+        self.transition(id, State::Interrupted)
+    }
+
+    /// Cancela um lote numa única substituição; nenhum prefixo é gravado em erro.
+    /// Repetições no mesmo pedido contam uma vez; estados terminais são recusados.
+    pub fn cancel_batch(&mut self, ids: &[u64]) -> Result<(), QueueError> {
+        self.mark_batch(ids, State::Cancelled)
+    }
+
+    /// Regista interrupções de tarefas running numa única substituição.
+    /// Não altera outras tarefas nem incrementa tentativas.
+    pub fn interrupt_batch(&mut self, ids: &[u64]) -> Result<(), QueueError> {
+        self.mark_batch(ids, State::Interrupted)
+    }
+
+    /// Recoloca tarefas interrompidas em FIFO por ID numa única substituição.
+    /// IDs repetidos contam uma vez. Uma tentativa esgotada invalida o lote inteiro.
+    pub fn requeue_batch(&mut self, ids: &[u64]) -> Result<(), QueueError> {
+        self.mark_batch(ids, State::Queued)
+    }
+
+    // Apenas destinos que conservam o contador de tentativas.
+    fn mark_batch(&mut self, ids: &[u64], to: State) -> Result<(), QueueError> {
+        debug_assert!(matches!(
+            to,
+            State::Cancelled | State::Interrupted | State::Queued
+        ));
+        self.ensure_writable()?;
+        if ids.len() > MAX_JOBS {
+            return Err(QueueError::Full);
+        }
+        if let [id] = ids {
+            return self.transition(*id, to);
+        }
+        let mut staged = std::collections::HashSet::new();
+        for &id in ids {
+            self.get(id)
+                .ok_or(QueueError::UnknownJob)?
+                .validate_transition(to)?;
+            staged.insert(id);
+        }
+        if staged.is_empty() {
+            return Ok(());
+        }
+        let text = serialize_projected(&self.jobs, |job| {
+            let state = if staged.contains(&job.id) {
+                to
+            } else {
+                job.state
+            };
+            (state, job.attempts)
+        });
+        self.commit(&text, |queue| {
+            for job in &mut queue.jobs {
+                if staged.contains(&job.id) {
+                    if to == State::Queued {
+                        queue.queued.insert(job.id);
+                    } else {
+                        queue.queued.remove(&job.id);
+                    }
+                    job.state = to;
+                }
+            }
+        })
     }
 
     /// Recoloca explicitamente uma tarefa interrompida na fila, se restarem tentativas.
@@ -336,27 +829,27 @@ impl Queue {
 
     fn transition(&mut self, id: u64, to: State) -> Result<(), QueueError> {
         self.ensure_writable()?;
-        let index = self
-            .jobs
-            .iter()
-            .position(|job| job.id == id)
-            .ok_or(QueueError::UnknownJob)?;
+        let index = self.job_index(id).ok_or(QueueError::UnknownJob)?;
         let from = self.jobs[index].state;
-        if !from.can_become(to) {
-            return Err(QueueError::InvalidTransition { from, to });
-        }
-        // Não persistir uma nova tarefa queued que nunca poderá passar a running.
-        // Manter a leitura/cancelamento de registos legados com tentativas esgotadas.
-        if matches!(to, State::Queued | State::Running) && self.jobs[index].attempts >= MAX_ATTEMPTS
-        {
-            return Err(QueueError::TooManyAttempts);
-        }
-        let mut jobs = self.jobs.clone();
-        jobs[index].state = to;
-        if to == State::Running {
-            jobs[index].attempts += 1;
-        }
-        self.commit(jobs)
+        self.jobs[index].validate_transition(to)?;
+        let attempts = self.jobs[index].attempts + u32::from(to == State::Running);
+        let text = serialize_projected(&self.jobs, |job| {
+            if job.id == id {
+                (to, attempts)
+            } else {
+                (job.state, job.attempts)
+            }
+        });
+        self.commit(&text, |queue| {
+            if from == State::Queued {
+                queue.queued.remove(&id);
+            }
+            if to == State::Queued {
+                queue.queued.insert(id);
+            }
+            queue.jobs[index].state = to;
+            queue.jobs[index].attempts = attempts;
+        })
     }
 
     fn ensure_writable(&self) -> Result<(), QueueError> {
@@ -368,10 +861,12 @@ impl Queue {
 
     /// Uma falha antes do rename preserva o estado anterior. Depois do rename,
     /// os dados novos já são visíveis; uma falha de sync não permite desfazê-los.
-    fn commit(&mut self, jobs: Vec<Job>) -> Result<(), QueueError> {
+    fn commit(&mut self, text: &str, apply: impl FnOnce(&mut Self)) -> Result<(), QueueError> {
         self.ensure_writable()?;
-        save_atomic(&self.path, &serialize(&jobs))?;
-        self.jobs = jobs;
+        // A alteração preparada só passa para a memória após a substituição.
+        // Não clonar as tarefas que não mudam; manter o mesmo protocolo de I/O.
+        save_atomic(&self.path, text)?;
+        apply(self);
         self.next_id = self.jobs.last().map_or(1, |job| job.id + 1);
         if let Err(error) = (self.sync_directory)(&self.path) {
             self.reopen_required = true;
@@ -381,18 +876,37 @@ impl Queue {
     }
 }
 
-fn serialize(jobs: &[Job]) -> String {
+fn recovered_state(state: State) -> State {
+    if state == State::Running {
+        State::Interrupted
+    } else {
+        state
+    }
+}
+
+fn serialize<'a>(jobs: impl IntoIterator<Item = &'a Job>) -> String {
+    serialize_projected(jobs, |job| (job.state, job.attempts))
+}
+
+// A projeção não possui os registos nem altera o estado visível antes de rename.
+fn serialize_projected<'a>(
+    jobs: impl IntoIterator<Item = &'a Job>,
+    mut project: impl FnMut(&Job) -> (State, u32),
+) -> String {
     let mut text = String::from(HEADER);
     text.push('\n');
     for job in jobs {
-        text.push_str(&format!(
-            "{}\t{}\t{}\t{}\t{}\n",
+        let (state, attempts) = project(job);
+        writeln!(
+            text,
+            "{}\t{}\t{}\t{}\t{}",
             job.id,
             job.key,
             job.adapter_id,
-            job.state.as_str(),
-            job.attempts
-        ));
+            state.as_str(),
+            attempts
+        )
+        .expect("escrever numa String não falha");
     }
     text
 }
@@ -444,8 +958,8 @@ fn parse(bytes: &[u8]) -> Result<Vec<Job>, QueueError> {
         let state = State::parse(state).ok_or_else(corrupt)?;
         let attempts = parse_number(attempts, u64::from(MAX_ATTEMPTS)).ok_or_else(corrupt)? as u32;
         // Coerência mínima: ids estritamente crescentes, chaves únicas, tentativas plausíveis.
-        if !valid_id(key)
-            || !valid_id(adapter_id)
+        if !valid_identifier(key)
+            || !valid_identifier(adapter_id)
             || jobs.last().is_some_and(|last| last.id >= id)
             || !keys.insert(key)
             || (matches!(
@@ -488,28 +1002,43 @@ fn sync_parent(path: &Path) -> io::Result<()> {
 fn save_atomic(path: &Path, text: &str) -> io::Result<()> {
     path.file_name()
         .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "caminho sem nome"))?;
-    let mut temporary = path.as_os_str().to_owned();
-    temporary.push(format!(".tmp-{}", std::process::id()));
-    let temporary = PathBuf::from(temporary);
-    // Um temporário com o mesmo nome só pode ser resto de uma gravação anterior interrompida.
-    match fs::remove_file(&temporary) {
-        Err(error) if error.kind() != io::ErrorKind::NotFound => return Err(error),
-        _ => {}
-    }
-    let result = (|| {
-        let mut file = fs::OpenOptions::new()
+    // Nunca remover um candidato preexistente: o nome/PID não prova propriedade.
+    // A inspeção evita diferenças de erro entre SOs para diretórios e links;
+    // create_new continua a ser a aquisição atómica, mesmo após a inspeção.
+    for attempt in 0..MAX_SAVE_CANDIDATES {
+        let mut temporary = path.as_os_str().to_owned();
+        temporary.push(format!(".tmp-{}-{attempt}", std::process::id()));
+        let temporary = PathBuf::from(temporary);
+        match fs::symlink_metadata(&temporary) {
+            Ok(_) => continue,
+            Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+            Err(error) => return Err(error),
+        }
+        let mut file = match fs::OpenOptions::new()
             .write(true)
             .create_new(true)
-            .open(&temporary)?;
-        file.write_all(text.as_bytes())?;
-        file.sync_all()?;
+            .open(&temporary)
+        {
+            Ok(file) => file,
+            Err(error) if error.kind() == io::ErrorKind::AlreadyExists => continue,
+            Err(error) => return Err(error),
+        };
+        let result = file
+            .write_all(text.as_bytes())
+            .and_then(|_| file.sync_all());
         drop(file);
-        fs::rename(&temporary, path)
-    })();
-    if result.is_err() {
-        let _ = fs::remove_file(&temporary);
+        let result = result.and_then(|_| fs::rename(&temporary, path));
+        if result.is_err() {
+            // Apenas este candidato foi criado pela operação atual. Pressupõe
+            // um diretório local de confiança, sem substituição concorrente.
+            let _ = fs::remove_file(&temporary);
+        }
+        return result;
     }
-    result
+    Err(io::Error::new(
+        io::ErrorKind::AlreadyExists,
+        "sem nome temporário disponível para a fila",
+    ))
 }
 
 #[cfg(test)]
@@ -540,6 +1069,174 @@ mod tests {
         fn drop(&mut self) {
             let _ = fs::remove_dir_all(&self.0);
         }
+    }
+
+    fn assert_indexes(queue: &Queue) {
+        let keys: HashMap<_, _> = queue
+            .jobs
+            .iter()
+            .enumerate()
+            .map(|(index, job)| (job.key.clone(), index))
+            .collect();
+        let queued: BTreeSet<_> = queue
+            .jobs
+            .iter()
+            .filter(|job| job.state == State::Queued)
+            .map(|job| job.id)
+            .collect();
+        assert_eq!(queue.keys, keys);
+        assert_eq!(queue.queued, queued);
+    }
+
+    #[test]
+    fn resident_indexes_preserve_sparse_fifo_and_idempotency() {
+        let fixture = Fixture::new();
+        let path = fixture.file();
+        fs::write(
+            &path,
+            format!("{HEADER}\n2\ta\tx\trunning\t1\n9\tb\ty\tqueued\t0\n21\tc\tx\tqueued\t0\n"),
+        )
+        .unwrap();
+        let mut queue = Queue::open(&path).unwrap();
+        assert_indexes(&queue);
+        assert_eq!(queue.get(2).unwrap().state, State::Interrupted);
+        assert_eq!(queue.start_next().unwrap(), Some(9));
+        assert_indexes(&queue);
+        queue.requeue(2).unwrap();
+        assert_eq!(queue.start_next().unwrap(), Some(2));
+        queue.cancel(21).unwrap();
+        queue.succeed(2).unwrap();
+        queue.fail(9).unwrap();
+        assert_indexes(&queue);
+        assert_eq!(queue.start_next().unwrap(), None);
+        let requests = [("a", "x"), ("new", "y"), ("new", "y"), ("b", "y")];
+        assert_eq!(queue.submit_batch(&requests).unwrap(), [2, 22, 22, 9]);
+        assert_indexes(&queue);
+        assert!(matches!(
+            queue.submit_batch(&[("later", "x"), ("new", "x")]),
+            Err(QueueError::KeyConflict)
+        ));
+        assert_indexes(&queue);
+        assert_eq!(queue.submit("later", "x").unwrap(), 23);
+        assert_indexes(&queue);
+        drop(queue);
+        let mut queue = Queue::open(&path).unwrap();
+        assert_indexes(&queue);
+        assert_eq!(queue.start_next().unwrap(), Some(22));
+        assert_eq!(queue.start_next().unwrap(), Some(23));
+        assert_eq!(queue.start_next().unwrap(), None);
+        assert_indexes(&queue);
+    }
+
+    #[test]
+    fn transitions_preserve_identifier_allocations_and_exact_bytes() {
+        let fixture = Fixture::new();
+        let path = fixture.file();
+        let mut queue = Queue::open(&path).unwrap();
+        queue
+            .submit_batch(&[("a", "x"), ("b", "y"), ("c", "z")])
+            .unwrap();
+        let addresses: Vec<_> = queue
+            .jobs()
+            .iter()
+            .map(|job| (job.key.as_ptr(), job.adapter_id.as_ptr()))
+            .collect();
+        assert_eq!(queue.start_next().unwrap(), Some(1));
+        queue.cancel_batch(&[3, 1, 3]).unwrap();
+        assert_indexes(&queue);
+        for (job, (key, adapter)) in queue.jobs().iter().zip(addresses) {
+            assert_eq!(job.key.as_ptr(), key);
+            assert_eq!(job.adapter_id.as_ptr(), adapter);
+        }
+        assert_eq!(
+            fs::read_to_string(&path).unwrap(),
+            format!("{HEADER}\n1\ta\tx\tcancelled\t1\n2\tb\ty\tqueued\t0\n3\tc\tz\tcancelled\t0\n")
+        );
+        assert_eq!(queue.start_next().unwrap(), Some(2));
+    }
+
+    #[test]
+    fn recovery_at_capacity_preserves_bytes_and_releases_lock_on_failed_save() {
+        let fixture = Fixture::new();
+        let path = fixture.file();
+        let mut before = format!("{HEADER}\n");
+        let mut expected = before.clone();
+        for id in 1..=MAX_JOBS {
+            let (state, attempts) = match id % 4 {
+                0 => ("running", 1),
+                1 => ("queued", 0),
+                2 => ("succeeded", 2),
+                _ => ("interrupted", 3),
+            };
+            let recovered = if state == "running" {
+                "interrupted"
+            } else {
+                state
+            };
+            writeln!(before, "{id}\tjob-{id}\tx\t{state}\t{attempts}").unwrap();
+            writeln!(expected, "{id}\tjob-{id}\tx\t{recovered}\t{attempts}").unwrap();
+        }
+        fs::write(&path, &before).unwrap();
+        for candidate in 0..MAX_SAVE_CANDIDATES {
+            let mut temporary = path.as_os_str().to_owned();
+            temporary.push(format!(".tmp-{}-{candidate}", std::process::id()));
+            fs::write(PathBuf::from(temporary), b"ocupado").unwrap();
+        }
+        assert!(matches!(Queue::open(&path), Err(QueueError::Io(_))));
+        assert_eq!(fs::read_to_string(&path).unwrap(), before);
+        let mut first = path.as_os_str().to_owned();
+        first.push(format!(".tmp-{}-0", std::process::id()));
+        fs::remove_file(PathBuf::from(first)).unwrap();
+        let queue = Queue::open(&path).unwrap();
+        assert_eq!(fs::read_to_string(&path).unwrap(), expected);
+        assert_eq!(queue.jobs().len(), MAX_JOBS);
+        assert_indexes(&queue);
+    }
+
+    #[test]
+    fn resident_indexes_are_unchanged_on_failed_persistence() {
+        let fixture = Fixture::new();
+        let path = fixture.file();
+        let mut queue = Queue::open(&path).unwrap();
+        queue.submit("a", "x").unwrap();
+        let before = fs::read(&path).unwrap();
+        for candidate in 0..MAX_SAVE_CANDIDATES {
+            let mut temporary = path.as_os_str().to_owned();
+            temporary.push(format!(".tmp-{}-{candidate}", std::process::id()));
+            fs::write(PathBuf::from(temporary), b"ocupado").unwrap();
+        }
+        assert!(matches!(queue.start_next(), Err(QueueError::Io(_))));
+        assert!(matches!(queue.cancel_batch(&[1]), Err(QueueError::Io(_))));
+        queue.cancel_batch(&[]).unwrap();
+        assert!(matches!(queue.submit("b", "x"), Err(QueueError::Io(_))));
+        assert!(matches!(
+            queue.submit_batch(&[("c", "x"), ("d", "x")]),
+            Err(QueueError::Io(_))
+        ));
+        assert_indexes(&queue);
+        assert_eq!(queue.jobs().len(), 1);
+        assert_eq!(fs::read(&path).unwrap(), before);
+        assert_eq!(queue.submit("a", "x").unwrap(), 1);
+        assert!(queue.by_key("b").is_none());
+        assert!(queue.by_key("c").is_none());
+    }
+
+    #[test]
+    fn failed_rename_cleans_only_the_acquired_temporary() {
+        let fixture = Fixture::new();
+        let destination = fixture.file();
+        fs::create_dir(&destination).unwrap();
+        let sentinel = destination.join("sentinel");
+        fs::write(&sentinel, b"preservar").unwrap();
+        let mut occupied = destination.as_os_str().to_owned();
+        occupied.push(format!(".tmp-{}-0", std::process::id()));
+        let occupied = PathBuf::from(occupied);
+        fs::write(&occupied, b"alheio").unwrap();
+
+        assert!(save_atomic(&destination, "fixture").is_err());
+        assert_eq!(fs::read(&sentinel).unwrap(), b"preservar");
+        assert_eq!(fs::read(&occupied).unwrap(), b"alheio");
+        assert_eq!(fs::read_dir(&fixture.0).unwrap().count(), 2);
     }
 
     fn fail_sync(_: &Path) -> io::Result<()> {
@@ -588,6 +1285,378 @@ mod tests {
         let mut reopened = Queue::open(&path).unwrap();
         assert_eq!(reopened.submit("a", "x").unwrap(), 1);
         assert_eq!(reopened.submit("b", "x").unwrap(), 2);
+    }
+
+    #[test]
+    fn batch_post_rename_failure_preserves_entire_visible_batch() {
+        let fixture = Fixture::new();
+        let path = fixture.file();
+        let mut queue = Queue::open_with_sync(&path, fail_sync).unwrap();
+        let requests = [("a", "x"), ("b", "y"), ("a", "x")];
+        assert!(matches!(
+            queue.submit_batch(&requests),
+            Err(QueueError::DurabilityUncertain(_))
+        ));
+        assert_indexes(&queue);
+        assert_eq!(queue.next_id, 3);
+        assert_eq!(queue.jobs().len(), 2);
+        let visible = parse_document(&fs::read(&path).unwrap()).unwrap();
+        assert_eq!(queue.jobs(), visible);
+        for batch in [&requests[..], &[][..]] {
+            assert!(matches!(
+                queue.submit_batch(batch),
+                Err(QueueError::ReopenRequired)
+            ));
+        }
+        drop(queue);
+        let mut reopened = Queue::open(&path).unwrap();
+        assert_eq!(reopened.submit_batch(&requests).unwrap(), [1, 2, 1]);
+        assert_eq!(reopened.submit("c", "x").unwrap(), 3);
+    }
+
+    #[test]
+    fn requeue_batch_preserves_visible_fifo_on_sync_failure() {
+        let fixture = Fixture::new();
+        let path = fixture.file();
+        fs::write(
+            &path,
+            format!("{HEADER}\n2\ta\tx\tinterrupted\t1\n9\tb\tx\tinterrupted\t2\n"),
+        )
+        .unwrap();
+        let mut queue = Queue::open_with_sync(&path, fail_sync).unwrap();
+        assert!(matches!(
+            queue.requeue_batch(&[9, 2]),
+            Err(QueueError::DurabilityUncertain(_))
+        ));
+        assert_indexes(&queue);
+        assert_eq!(
+            queue.jobs(),
+            parse_document(&fs::read(&path).unwrap()).unwrap()
+        );
+        assert!(matches!(
+            queue.requeue_batch(&[]),
+            Err(QueueError::ReopenRequired)
+        ));
+        assert!(matches!(
+            queue.start_next(),
+            Err(QueueError::ReopenRequired)
+        ));
+        drop(queue);
+        let mut reopened = Queue::open(&path).unwrap();
+        assert_eq!(reopened.start_batch(2).unwrap(), [(2, 2), (9, 3)]);
+    }
+
+    #[test]
+    fn post_rename_failure_during_transition_keeps_other_jobs_and_new_state() {
+        let fixture = Fixture::new();
+        let path = fixture.file();
+        fs::write(
+            &path,
+            format!("{HEADER}\n2\ta\tx\tqueued\t0\n9\tb\tx\tqueued\t0\n"),
+        )
+        .unwrap();
+        let mut queue = Queue::open_with_sync(&path, fail_sync).unwrap();
+        assert!(matches!(
+            queue.cancel(9),
+            Err(QueueError::DurabilityUncertain(_))
+        ));
+        assert_indexes(&queue);
+        assert_eq!(queue.get(2).unwrap().state, State::Queued);
+        assert_eq!(queue.get(9).unwrap().state, State::Cancelled);
+        assert_eq!(queue.next_id, 10);
+        let visible = parse_document(&fs::read(&path).unwrap()).unwrap();
+        assert_eq!(queue.jobs(), visible);
+        assert!(matches!(queue.cancel(2), Err(QueueError::ReopenRequired)));
+    }
+
+    #[test]
+    fn cancel_batch_post_rename_failure_preserves_entire_visible_batch() {
+        let fixture = Fixture::new();
+        let path = fixture.file();
+        fs::write(
+            &path,
+            format!("{HEADER}\n2\ta\tx\tqueued\t0\n9\tb\tx\tinterrupted\t1\n"),
+        )
+        .unwrap();
+        let mut queue = Queue::open_with_sync(&path, fail_sync).unwrap();
+        assert!(matches!(
+            queue.cancel_batch(&[9, 2, 9]),
+            Err(QueueError::DurabilityUncertain(_))
+        ));
+        assert_indexes(&queue);
+        let visible = parse_document(&fs::read(&path).unwrap()).unwrap();
+        assert_eq!(queue.jobs(), visible);
+        assert!(visible.iter().all(|job| job.state == State::Cancelled));
+        assert_eq!(visible[1].attempts, 1);
+        assert!(matches!(
+            queue.cancel_batch(&[]),
+            Err(QueueError::ReopenRequired)
+        ));
+        assert!(matches!(
+            queue.cancel_batch(&[2]),
+            Err(QueueError::ReopenRequired)
+        ));
+        drop(queue);
+        let mut queue = Queue::open(&path).unwrap();
+        assert_eq!(queue.jobs(), visible);
+        assert_eq!(queue.start_next().unwrap(), None);
+        assert_eq!(queue.submit("c", "x").unwrap(), 10);
+    }
+
+    #[test]
+    fn start_batch_preserves_persistence_boundaries() {
+        let fixture = Fixture::new();
+        let path = fixture.file();
+        let mut queue = Queue::open(&path).unwrap();
+        queue
+            .submit_batch(&[("a", "x"), ("b", "x"), ("c", "x")])
+            .unwrap();
+        let before = fs::read(&path).unwrap();
+        let original = queue.jobs().to_vec();
+        let mut occupied = Vec::new();
+        for candidate in 0..MAX_SAVE_CANDIDATES {
+            let mut temporary = path.as_os_str().to_owned();
+            temporary.push(format!(".tmp-{}-{candidate}", std::process::id()));
+            let temporary = PathBuf::from(temporary);
+            fs::write(&temporary, b"ocupado").unwrap();
+            occupied.push(temporary);
+        }
+        assert!(matches!(queue.start_batch(2), Err(QueueError::Io(_))));
+        assert!(queue.start_batch(0).unwrap().is_empty());
+        assert_eq!(queue.jobs(), original);
+        assert_eq!(fs::read(&path).unwrap(), before);
+        assert_indexes(&queue);
+        for temporary in occupied {
+            fs::remove_file(temporary).unwrap();
+        }
+        queue.sync_directory = fail_sync;
+        assert!(matches!(
+            queue.start_batch(2),
+            Err(QueueError::DurabilityUncertain(_))
+        ));
+        let visible = parse_document(&fs::read(&path).unwrap()).unwrap();
+        assert_eq!(queue.jobs(), visible);
+        for job in &visible[..2] {
+            assert_eq!(job.state, State::Running);
+            assert_eq!(job.attempts, 1);
+        }
+        assert_eq!(visible[2].state, State::Queued);
+        assert_eq!(visible[2].attempts, 0);
+        assert_indexes(&queue);
+        assert!(matches!(
+            queue.start_batch(0),
+            Err(QueueError::ReopenRequired)
+        ));
+        drop(queue);
+        let mut queue = Queue::open(&path).unwrap();
+        for job in &queue.jobs()[..2] {
+            assert_eq!(job.state, State::Interrupted);
+            assert_eq!(job.attempts, 1);
+        }
+        assert_eq!(queue.start_batch(2).unwrap(), vec![(3, 1)]);
+    }
+
+    #[test]
+    fn attempt_outcome_preserves_persistence_boundaries() {
+        let fixture = Fixture::new();
+        let path = fixture.file();
+        let mut queue = Queue::open(&path).unwrap();
+        queue.submit("a", "x").unwrap();
+        assert_eq!(queue.start_next().unwrap(), Some(1));
+        let before = fs::read(&path).unwrap();
+        let original = queue.jobs().to_vec();
+        let mut occupied = Vec::new();
+        for candidate in 0..MAX_SAVE_CANDIDATES {
+            let mut temporary = path.as_os_str().to_owned();
+            temporary.push(format!(".tmp-{}-{candidate}", std::process::id()));
+            let temporary = PathBuf::from(temporary);
+            fs::write(&temporary, b"ocupado").unwrap();
+            occupied.push(temporary);
+        }
+        assert!(matches!(
+            queue.record_attempt_outcome(1, 1, AttemptOutcome::Succeeded),
+            Err(QueueError::Io(_))
+        ));
+        assert_eq!(queue.jobs(), original);
+        assert_eq!(fs::read(&path).unwrap(), before);
+        assert_indexes(&queue);
+        for temporary in occupied {
+            fs::remove_file(temporary).unwrap();
+        }
+
+        queue.sync_directory = fail_sync;
+        assert!(matches!(
+            queue.record_attempt_outcome(1, 1, AttemptOutcome::Succeeded),
+            Err(QueueError::DurabilityUncertain(_))
+        ));
+        let visible = parse_document(&fs::read(&path).unwrap()).unwrap();
+        assert_eq!(queue.jobs(), visible);
+        assert_eq!(visible[0].state, State::Succeeded);
+        assert_eq!(visible[0].attempts, 1);
+        assert_indexes(&queue);
+        assert!(matches!(
+            queue.record_attempt_outcome(1, 0, AttemptOutcome::Failed),
+            Err(QueueError::ReopenRequired)
+        ));
+        drop(queue);
+        let queue = Queue::open(&path).unwrap();
+        assert_eq!(queue.jobs(), visible);
+    }
+
+    #[test]
+    fn outcome_batch_preserves_persistence_boundaries() {
+        let fixture = Fixture::new();
+        let path = fixture.file();
+        let mut queue = Queue::open(&path).unwrap();
+        queue
+            .submit_batch(&[("a", "x"), ("b", "x"), ("c", "x")])
+            .unwrap();
+        queue.start_batch(2).unwrap();
+        let outcomes = [
+            (2, 1, AttemptOutcome::Interrupted),
+            (1, 1, AttemptOutcome::Succeeded),
+        ];
+        let before = fs::read(&path).unwrap();
+        let original = queue.jobs().to_vec();
+        let mut occupied = Vec::new();
+        for candidate in 0..MAX_SAVE_CANDIDATES {
+            let mut temporary = path.as_os_str().to_owned();
+            temporary.push(format!(".tmp-{}-{candidate}", std::process::id()));
+            let temporary = PathBuf::from(temporary);
+            fs::write(&temporary, b"ocupado").unwrap();
+            occupied.push(temporary);
+        }
+        assert!(matches!(
+            queue.record_attempt_outcomes(&outcomes),
+            Err(QueueError::Io(_))
+        ));
+        assert_eq!(queue.jobs(), original);
+        assert_eq!(fs::read(&path).unwrap(), before);
+        assert_indexes(&queue);
+        for temporary in occupied {
+            fs::remove_file(temporary).unwrap();
+        }
+
+        queue.sync_directory = fail_sync;
+        assert!(matches!(
+            queue.record_attempt_outcomes(&outcomes),
+            Err(QueueError::DurabilityUncertain(_))
+        ));
+        let visible = parse_document(&fs::read(&path).unwrap()).unwrap();
+        assert_eq!(queue.jobs(), visible);
+        assert_eq!(visible[0].state, State::Succeeded);
+        assert_eq!(visible[1].state, State::Interrupted);
+        assert_eq!(visible[2].state, State::Queued);
+        assert_indexes(&queue);
+        assert!(matches!(
+            queue.record_attempt_outcomes(&[]),
+            Err(QueueError::ReopenRequired)
+        ));
+        drop(queue);
+        let queue = Queue::open(&path).unwrap();
+        assert_eq!(queue.jobs(), visible);
+    }
+
+    #[test]
+    fn interruption_batch_preserves_state_at_both_persistence_boundaries() {
+        let fixture = Fixture::new();
+        let path = fixture.file();
+        let mut queue = Queue::open(&path).unwrap();
+        queue
+            .submit_batch(&[("a", "x"), ("b", "x"), ("c", "x")])
+            .unwrap();
+        assert_eq!(queue.start_next().unwrap(), Some(1));
+        assert_eq!(queue.start_next().unwrap(), Some(2));
+        let before = fs::read(&path).unwrap();
+        let original = queue.jobs().to_vec();
+        let mut occupied = Vec::new();
+        for candidate in 0..MAX_SAVE_CANDIDATES {
+            let mut temporary = path.as_os_str().to_owned();
+            temporary.push(format!(".tmp-{}-{candidate}", std::process::id()));
+            let temporary = PathBuf::from(temporary);
+            fs::write(&temporary, b"ocupado").unwrap();
+            occupied.push(temporary);
+        }
+        assert!(matches!(queue.interrupt(1), Err(QueueError::Io(_))));
+        assert!(matches!(
+            queue.interrupt_batch(&[2, 1]),
+            Err(QueueError::Io(_))
+        ));
+        assert_eq!(queue.jobs(), original);
+        assert_eq!(fs::read(&path).unwrap(), before);
+        assert_indexes(&queue);
+        queue.interrupt_batch(&[]).unwrap();
+        for temporary in occupied {
+            fs::remove_file(temporary).unwrap();
+        }
+
+        queue.sync_directory = fail_sync;
+        assert!(matches!(
+            queue.interrupt_batch(&[2, 1, 2]),
+            Err(QueueError::DurabilityUncertain(_))
+        ));
+        let visible = parse_document(&fs::read(&path).unwrap()).unwrap();
+        assert_eq!(queue.jobs(), visible);
+        assert_eq!(visible[0].state, State::Interrupted);
+        assert_eq!(visible[1].state, State::Interrupted);
+        assert_eq!(visible[0].attempts, 1);
+        assert_eq!(visible[1].attempts, 1);
+        assert_eq!(visible[2].state, State::Queued);
+        assert_indexes(&queue);
+        assert!(matches!(
+            queue.interrupt(1),
+            Err(QueueError::ReopenRequired)
+        ));
+        assert!(matches!(
+            queue.interrupt_batch(&[]),
+            Err(QueueError::ReopenRequired)
+        ));
+        drop(queue);
+        let mut queue = Queue::open(&path).unwrap();
+        assert_eq!(queue.jobs(), visible);
+        assert_eq!(queue.start_next().unwrap(), Some(3));
+    }
+
+    #[test]
+    fn failed_lock_sync_preserves_sidecar_and_releases_handle_before_recovery() {
+        let fixture = Fixture::new();
+        let path = fixture.file();
+        let original = format!("{HEADER}\n1\ta\tx\trunning\t1\n");
+        fs::write(&path, &original).unwrap();
+        let mut sidecar = path.as_os_str().to_owned();
+        sidecar.push(".lock");
+        let sidecar = PathBuf::from(sidecar);
+        // A falha ocorre antes de Queue::open poder alterar o documento.
+        // Exercitar tanto a primeira inicialização como a reabertura.
+        for _ in 0..2 {
+            assert!(matches!(
+                LockGuard::acquire_with_sync(&path, |_, _| Err(io::Error::other("fixture"))),
+                Err(QueueError::Io(_))
+            ));
+            assert_eq!(fs::read(&sidecar).unwrap(), LOCK_MARKER);
+            assert_eq!(fs::read(&path).unwrap(), original.as_bytes());
+        }
+        let reopened = Queue::open(&path).unwrap();
+        assert_eq!(reopened.get(1).unwrap().state, State::Interrupted);
+        assert_eq!(reopened.get(1).unwrap().attempts, 1);
+
+        #[cfg(unix)]
+        {
+            // Um duplicado da descrição aberta reproduz deterministicamente
+            // a retenção temporária do handle por um fork antes de exec.
+            let retained = reopened._lock._file.try_clone().unwrap();
+            assert!(matches!(Queue::open(&path), Err(QueueError::Locked)));
+            drop(reopened);
+            let next = Queue::open(&path).unwrap();
+            assert_eq!(next.get(1).unwrap().state, State::Interrupted);
+            assert_eq!(next.get(1).unwrap().attempts, 1);
+            // Fechar a descrição antiga não pode libertar o novo dono.
+            drop(retained);
+            assert!(matches!(Queue::open(&path), Err(QueueError::Locked)));
+            drop(next);
+            assert!(Queue::open(&path).is_ok());
+            assert_eq!(fs::read(&sidecar).unwrap(), LOCK_MARKER);
+        }
     }
 
     #[test]

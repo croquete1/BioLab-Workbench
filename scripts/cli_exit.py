@@ -7,7 +7,8 @@ def write_complete(stream, payload):
     """Confirmar a contagem e o flush de bytes ou caracteres, sem repetir."""
     # FileIO pode devolver uma contagem parcial ou None sem exceção.
     # TextIOWrapper também pode ocultar esse retorno em modo não bloqueante.
-    if stream.write(payload) != len(payload):
+    count = stream.write(payload)
+    if type(count) is not int or count != len(payload):
         raise OSError('Escrita incompleta.')
     stream.flush()
 

@@ -29,6 +29,10 @@ O projeto privilegia Windows e Linux, processamento local, componentes reutiliz�
 
 As funcionalidades disponíveis são entregas de software preparatórias, não provas de eficácia científica ou de capacidade de cálculo. A [checklist do roadmap](docs/ROADMAP.md) é a fonte oficial dos critérios concluídos.
 
+## Caderno local de trabalho
+
+A página [workbench/notebook.html](workbench/notebook.html), aberta diretamente num navegador a partir do checkout local, permite criar e editar planos de trabalho de software, pesquisar, alterar estados em lote, desfazer/refazer alterações e importar/exportar JSON. Sem rede, instalação ou execução científica. Consultar [instruções e limitações](docs/WORKSPACE.md). O comando local `python -m scripts.workspace_dossier` reúne o caderno exportado e relatórios A2/diagnósticos guardados num HTML autónomo e imprimível. O comando `python -m scripts.workspace_notebook` valida e funde cadernos locais em lote. O comando `python -m scripts.workspace_package build --output caderno-portatil.zip` gera um pacote portátil com exemplos fictícios, licença e hashes; não é um instalador.
+
 ## Começar a experimentar
 
 ### 1. Obter o código
@@ -47,17 +51,13 @@ Se já existir um checkout, entrar nessa pasta em vez de clonar novamente.
 
 ### 2. Experimentar a demonstração offline
 
-Windows PowerShell:
-
-```powershell
-cmd /c "python scripts\demo_package.py > biolab-demo.zip"
-```
-
-Linux:
+Windows (PowerShell/cmd.exe) ou Linux:
 
 ```sh
-python scripts/demo_package.py > biolab-demo.zip
+python -m scripts.demo_package --output biolab-demo.zip
 ```
+
+Usar um destino novo numa pasta local com suporte a hard links. Para gerar apenas o HTML, usar `python -m scripts.demo_panel --output painel.html`. Os produtores recusam destinos existentes; stdout continua disponível sem a opção, mas a redireção da shell pode truncar ficheiros.
 
 Confirmar código de saída 0 após a geração. Antes de extrair, verificar a coerência interna do pacote próprio:
 
@@ -179,6 +179,8 @@ O desenvolvimento é organizado em 14 fases e 47 critérios. A fundação F00 es
 | Protocolo de validação | [VALIDATION.md](docs/VALIDATION.md) |
 | Contrato do núcleo Rust | [CORE.md](docs/CORE.md) |
 | Regras de desenvolvimento | [AGENTS.md](AGENTS.md) e [ENGINEERING.md](docs/ENGINEERING.md) |
+| Uso permitido, limitações e licenças | [USO.md](docs/USO.md) |
+| Instalação e desinstalação | [INSTALL.md](docs/INSTALL.md) |
 
 Para validar o software num checkout Git com histórico completo:
 
@@ -198,13 +200,19 @@ O CI existente valida documentação e Rust em Windows e Ubuntu, incluindo a mat
 
 A plataforma destina-se exclusivamente a investigação computacional benigna e autorizada. Não é um dispositivo médico, sistema de diagnóstico, ferramenta de decisão terapêutica ou método de aprovação de medicamentos.
 
-Não são permitidos dados clínicos pessoais, execução arbitrária de código, resultados fabricados ou utilização científica sem aprovação aplicável. As demonstrações estão identificadas como fictícias. As licenças de código, dados e pesos de terceiros são avaliadas separadamente.
+Não são permitidos dados clínicos pessoais, execução arbitrária de código, resultados fabricados ou utilização científica sem aprovação aplicável. As demonstrações estão identificadas como fictícias. As licenças de código, dados e pesos de terceiros são avaliadas separadamente. Ver [uso permitido, limitações e licenças](docs/USO.md), incluindo como interpretar os indicadores das saídas.
 
 ## Contribuir
 
 Ler [CONTRIBUTING.md](CONTRIBUTING.md) e [AGENTS.md](AGENTS.md) antes de propor alterações. Cada contribuição deve respeitar as reservas de trabalho, os testes Windows/Linux, a revisão aplicável e os critérios de aceitação.
 
 Para reporte responsável de vulnerabilidades, consultar [SECURITY.md](SECURITY.md); o documento não comprova a existência de um canal privado configurado.
+
+## Créditos de projetos avaliados
+
+Agradecemos à equipa e aos contribuidores do [OpenMM](https://github.com/openmm/openmm) pelo motor de simulação e pelas adaptações C++ de Cholesky e Eigenvalue avaliadas no BioLab. A implementação original do [JAMA](https://math.nist.gov/javanumerics/jama/) é um trabalho conjunto da The MathWorks e do National Institute of Standards and Technology (NIST).
+
+OpenMM e JAMA estão [excluídos da distribuição BioLab](docs/F01-REVIEW.md#separar-a-distribuição-biolab-da-avaliação-privada-de-openmm).
 
 ## Licença
 

@@ -3,6 +3,16 @@ on:
   pull_request:
   push:
     branches: [main]
+  workflow_dispatch:
+    inputs:
+      approval_comment_id_linux:
+        description: ID da aprovação F01.2 Linux no issue #7 para o SHA e âmbito exatos
+        required: true
+        type: string
+      approval_comment_id_windows:
+        description: ID da aprovação F01.2 Windows no issue #7 para o SHA e âmbito exatos
+        required: true
+        type: string
 permissions:
   contents: read
 # Apenas revisões da mesma PR competem entre si. Cada push na main
@@ -12,45 +22,92 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
   docs:
+    if: github.event_name != 'workflow_dispatch'
     strategy:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, windows-latest]
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 5
+    # Incluir instalação e checkout lentos sem cancelar testes válidos.
+    timeout-minutes: 10
     env:
       PYTHONUTF8: '1'
-      PYTHONDONTWRITEBYTECODE: '1'
+      F01_TEST_WINDOWS_ACL: 'true'
+      # Bytecode local ao runner descartável; sem cache entre jobs ou execuções.
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
           fetch-depth: 0
-      # Usar a mesma série Python nos dois SO: as APIs CPU 3.13+ não devem
-      # ficar sem teste real por diferença na imagem do runner.
+      # Preservar a série de compatibilidade 3.13 nos dois SO. A versão
+      # 3.13.18 não tem binário Windows no manifesto oficial; usar 3.13.17.
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
-          python-version: '3.13'
-      - run: python --version
+          python-version: ${{ runner.os == 'Windows' && '3.13.17' || '3.13.18' }}
+      - name: Confirmar CPython exato
+        run: python -c "import sys; expected = tuple(map(int, sys.argv[1].split('.'))); print(sys.version); sys.exit(0 if sys.implementation.name == 'cpython' and sys.version_info[:3] == expected and sys.version_info.releaselevel == 'final' else 1)" "${{ runner.os == 'Windows' && '3.13.17' || '3.13.18' }}"
       - run: python scripts/check_roadmap.py
       - run: python scripts/check_upstreams.py
-      - run: python -m unittest discover -s tests -v
+      - run: python -m scripts.run_ci_tests unit
+      # Provas sintéticas apenas: imagem Ubuntu fixada por digest em Linux;
+      # runner Windows descartável, AppContainer sem capacidade de rede e Job Object.
+      - name: Obter imagem Linux fixada da prova F01.2
+        if: runner.os == 'Linux'
+        run: docker pull ubuntu@sha256:261d8cb462e9e7dba34577fd5e443220b1d9cc650157958bbab4523a5c5124e2
+      - name: Provar limites sintéticos F01.2
+        run: python -m scripts.f01_sandbox ${{ runner.os == 'Windows' && 'windows' || 'linux' }}
+        env:
+          F01_RUNNER_ENVIRONMENT: ${{ runner.environment }}
       # Provar a abertura do pacote extraído no browser já instalado no runner.
       # O hash impresso permite comparar os dois SO no mesmo SHA.
-      - run: python -m unittest discover -s tests -p e2e_demo_browser.py -v
+      - run: python -m scripts.run_ci_tests browser
+      # F06.3: teclado com eventos sintetizados (DevTools local, porta efémera em
+      # 127.0.0.1, perfil temporário); não é teclado físico nem tecnologia assistiva.
+      - run: python -m scripts.run_ci_tests keyboard
+  upstream-smoke:
+    if: github.event_name == 'workflow_dispatch' && github.actor == 'croquete1' && github.ref == 'refs/heads/main'
+    permissions:
+      contents: read
+      issues: read
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, windows-2025]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    env:
+      F01_APPROVAL_COMMENT_ID: ${{ matrix.os == 'windows-2025' && inputs.approval_comment_id_windows || inputs.approval_comment_id_linux }}
+      PYTHONUTF8: '1'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.15.3'
+      - name: Confirmar CPython exato
+        run: python -c "import sys; print(sys.version); sys.exit(0 if sys.implementation.name == 'cpython' and sys.version_info[:3] == (3, 15, 3) and sys.version_info.releaselevel == 'final' else 1)"
+      - name: Executar smoke aprovado e isolado
+        run: python -m scripts.f01_artifact_smoke --run
+        env:
+          F01_RUNNER_ENVIRONMENT: ${{ runner.environment }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
   # Informativo, fora dos checks obrigatórios: as máquinas de referência usam
   # séries Python mais recentes do que a do CI. Não substitui o job docs.
   python-recent:
+    if: github.event_name != 'workflow_dispatch'
     strategy:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, windows-latest]
-        python: ['3.14', '3.15']
+        python: ['3.14.11', '3.15.3']
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 5
+    # Incluir instalação e checkout lentos sem cancelar testes válidos.
+    timeout-minutes: 10
     env:
       PYTHONUTF8: '1'
-      PYTHONDONTWRITEBYTECODE: '1'
+      # Bytecode local ao runner descartável; sem cache entre jobs ou execuções.
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -59,11 +116,13 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: ${{ matrix.python }}
-      - run: python --version
+      - name: Confirmar CPython exato
+        run: python -c "import sys; expected = tuple(map(int, sys.argv[1].split('.'))); print(sys.version); sys.exit(0 if sys.implementation.name == 'cpython' and sys.version_info[:3] == expected and sys.version_info.releaselevel == 'final' else 1)" "${{ matrix.python }}"
       - run: python scripts/check_roadmap.py
       - run: python scripts/check_upstreams.py
-      - run: python -m unittest discover -s tests -v
+      - run: python -m scripts.run_ci_tests unit
   rust:
+    if: github.event_name != 'workflow_dispatch'
     strategy:
       fail-fast: false
       matrix:
@@ -74,17 +133,22 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      # Preservar a referência de compatibilidade anterior sem manter o
-      # compilador antigo como ferramenta de desenvolvimento principal.
+      # Preservar os três níveis de compatibilidade, incluindo o mínimo
+      # aprovado na #156 para os bloqueios nativos.
       - run: rustup toolchain install 1.100.1 --profile minimal --component rustfmt --component clippy
-      - run: rustup toolchain install 1.85.1 --profile minimal
-      # Cargo.toml declara 1.85, não apenas a revisão 1.85.1.
-      - run: rustup toolchain install 1.85.0 --profile minimal
-      - run: rustc --version
-      - run: cargo --version
+      - run: rustup toolchain install 1.90.0 --profile minimal
+      # Cargo.toml declara 1.89; testar a versão mínima e uma intermédia.
+      - run: rustup toolchain install 1.89.0 --profile minimal
+      # Reutilizar o CPython da integração para verificar toolchains e testes Cargo.
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: ${{ runner.os == 'Windows' && '3.13.17' || '3.13.18' }}
+      - name: Confirmar CPython exato
+        run: python -c "import sys; expected = tuple(map(int, sys.argv[1].split('.'))); print(sys.version); sys.exit(0 if sys.implementation.name == 'cpython' and sys.version_info[:3] == expected and sys.version_info.releaselevel == 'final' else 1)" "${{ runner.os == 'Windows' && '3.13.17' || '3.13.18' }}"
+      - run: python -X utf8 -m scripts.check_ci_rust_versions 1.100.1 1.90.0 1.89.0
       # Única dependência externa: winapi-util (só Windows), aprovada pelo proprietário na
       # #122. Descarregar com as checksums do Cargo.lock; os passos seguintes ficam offline.
-      - run: cargo fetch --locked
+      - run: cargo +1.100.1 fetch --locked
       # Falhar se o conjunto de pacotes e versões (todas as plataformas) mudar sem revisão.
       # Não verifica arestas da árvore nem vulnerabilidades.
       - name: Dependências exatas
@@ -92,26 +156,30 @@ jobs:
         shell: bash
         run: |
           expected=$'biolab-core v0.1.0\nwinapi-util v0.1.11\nwindows-link v0.2.1\nwindows-sys v0.61.2'
-          actual=$(cargo tree --locked --offline --target all -e normal,build --prefix none | sed 's/ (.*//' | sort -u)
+          actual=$(cargo +1.100.1 tree --locked --offline --target all -e normal,build --prefix none | sed 's/ (.*//' | sort -u)
           diff <(echo "$expected") <(echo "$actual")
-      - run: cargo fmt --all -- --check
-      - run: cargo clippy --locked --offline --all-targets -- -D warnings
-      - run: cargo build --locked --offline
-      - run: cargo test --locked --offline
-      # Provar a integração real dos produtores de metadados e do consumidor,
-      # sem tornar Python uma dependência de cargo test.
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
-        with:
-          python-version: '3.13'
-      - run: python -m unittest discover -s tests -p e2e_metadata.py -v
+      - run: cargo +1.100.1 fmt --all -- --check
+      - run: cargo +1.100.1 clippy --locked --offline --all-targets -- -D warnings
+      - run: cargo +1.100.1 build --locked --offline
+      - run: python -X utf8 -m scripts.run_ci_rust --toolchain 1.100.1
+      # Provar a integração real dos produtores de metadados e do consumidor.
+      - run: python -m scripts.run_ci_tests metadata
         env:
           PYTHONUTF8: '1'
-          PYTHONDONTWRITEBYTECODE: '1'
+      # Repetir a integração na série estável atual sem retirar a prova 3.13.
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.15.3'
+      - name: Confirmar CPython exato
+        run: python -c "import sys; expected = tuple(map(int, sys.argv[1].split('.'))); print(sys.version); sys.exit(0 if sys.implementation.name == 'cpython' and sys.version_info[:3] == expected and sys.version_info.releaselevel == 'final' else 1)" "3.15.3"
+      - run: python -m scripts.run_ci_tests metadata
+        env:
+          PYTHONUTF8: '1'
       # O contrato de compatibilidade não é substituído pelo sucesso no Rust atual.
-      - run: rustc +1.85.1 --version
-      - run: cargo +1.85.1 build --locked --offline
-      - run: cargo +1.85.1 test --locked --offline
+      - run: rustc +1.90.0 --version
+      - run: cargo +1.90.0 build --locked --offline
+      - run: python -X utf8 -m scripts.run_ci_rust --toolchain 1.90.0
       # Provar a versão mínima exata, sem substituir os testes anteriores.
-      - run: rustc +1.85.0 --version
-      - run: cargo +1.85.0 build --locked --offline
-      - run: cargo +1.85.0 test --locked --offline
+      - run: rustc +1.89.0 --version
+      - run: cargo +1.89.0 build --locked --offline
+      - run: python -X utf8 -m scripts.run_ci_rust --toolchain 1.89.0

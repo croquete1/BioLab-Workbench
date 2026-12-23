@@ -6,6 +6,8 @@ use std::fmt;
 pub mod adapter;
 pub mod comparison;
 pub mod exchange;
+pub mod exchange_io;
+pub mod exchange_log;
 pub mod manifest;
 pub mod queue;
 pub mod workspace;
@@ -57,20 +59,26 @@ impl EvidenceReference {
     }
 }
 
-/// Validação comum, independente da representação própria ou emprestada.
-fn validate_reference(version: &str, identifier: &str, sha256: &str) -> Result<(), ReferenceError> {
+/// Uma identidade canónica evita ambiguidades; não é usada como caminho.
+fn valid_identifier(identifier: &str) -> bool {
+    let id = identifier.as_bytes();
+    let alphanumeric = |byte: &u8| byte.is_ascii_lowercase() || byte.is_ascii_digit();
+    id.len() <= MAX_ID_LENGTH
+        && id.first().is_some_and(alphanumeric)
+        && id.last().is_some_and(alphanumeric)
+        && id.iter().all(|byte| alphanumeric(byte) || *byte == b'-')
+}
+
+/// Valida o formato da referência sem criar strings próprias nem verificar o conteúdo.
+pub fn validate_reference(
+    version: &str,
+    identifier: &str,
+    sha256: &str,
+) -> Result<(), ReferenceError> {
     if version != SCHEMA_VERSION {
         return Err(ReferenceError::UnsupportedVersion);
     }
-
-    // Uma identidade canónica evita ambiguidades de comparação; nunca é usada como caminho.
-    let id = identifier.as_bytes();
-    let alphanumeric = |byte: &u8| byte.is_ascii_lowercase() || byte.is_ascii_digit();
-    if id.len() > MAX_ID_LENGTH
-        || !id.first().is_some_and(alphanumeric)
-        || !id.last().is_some_and(alphanumeric)
-        || !id.iter().all(|byte| alphanumeric(byte) || *byte == b'-')
-    {
+    if !valid_identifier(identifier) {
         return Err(ReferenceError::InvalidIdentifier);
     }
 
@@ -92,6 +100,45 @@ mod tests {
     use super::*;
 
     const DIGEST: &str = "abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789";
+
+    #[test]
+    fn identifier_grammar_and_reference_error_precedence() {
+        let longest = "a".repeat(MAX_ID_LENGTH);
+        let too_long = "a".repeat(MAX_ID_LENGTH + 1);
+        for id in ["a", "0", "a--b", "0-9", longest.as_str()] {
+            assert!(valid_identifier(id));
+            assert!(EvidenceReference::parse("1", id, DIGEST).is_ok());
+            assert_eq!(
+                EvidenceReference::parse("1", id, ""),
+                Err(ReferenceError::InvalidDigest)
+            );
+        }
+        for id in ["", "-a", "a-", "A", "á", "a b", "a\0b", too_long.as_str()] {
+            assert!(!valid_identifier(id));
+            assert_eq!(
+                EvidenceReference::parse("1", id, ""),
+                Err(ReferenceError::InvalidIdentifier)
+            );
+            assert_eq!(
+                EvidenceReference::parse("2", id, ""),
+                Err(ReferenceError::UnsupportedVersion)
+            );
+        }
+    }
+
+    #[test]
+    fn validation_only_matches_owned_reference() {
+        for version in ["1", "2"] {
+            for id in ["fixture", "", "A", "a-b"] {
+                for digest in [DIGEST, "", &"0".repeat(64), &"A".repeat(64)] {
+                    assert_eq!(
+                        validate_reference(version, id, digest),
+                        EvidenceReference::parse(version, id, digest).map(|_| ())
+                    );
+                }
+            }
+        }
+    }
 
     #[test]
     fn canonical_reference() {

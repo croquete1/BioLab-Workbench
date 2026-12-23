@@ -9,9 +9,20 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from scripts import cli_exit, demo_panel
+from scripts import cli_exit, demo_panel, demo_package
 
 ROOT = Path(__file__).resolve().parents[1]
+FIXTURES = ROOT / 'tests' / 'fixtures'
+FORMATS = ('json', 'html', 'zip')
+
+
+def metadata_payload():
+    return json.dumps({
+        'schema_version': 1,
+        'references': json.loads((FIXTURES / 'a2-current-v1.json').read_text(encoding='utf-8')),
+        'comparison': json.loads((FIXTURES / 'panel-comparison-v1.json').read_text(encoding='utf-8')),
+        'inventory': demo_panel.fixture_inventory(),
+    }).encode('utf-8')
 
 
 def producer_commands():
@@ -34,6 +45,9 @@ def commands():
          json.dumps({'schema_version': 1, 'previous': demo_panel.fixture_inventory(),
                      'current': demo_panel.fixture_inventory()}).encode('utf-8')),
         ('demo_panel', [str(ROOT / 'scripts/demo_panel.py')], b''),
+        ('demo_package', [str(ROOT / 'scripts/demo_package.py')], b''),
+        *((f'metadata_{fmt}', ['-m', 'scripts.metadata_report', '--format', fmt],
+           metadata_payload()) for fmt in FORMATS),
         *((name, args, b'') for name, args in producer_commands()),
     )
 
@@ -110,8 +124,8 @@ class CliExitTests(unittest.TestCase):
                 self.assertEqual(result.stderr, expected)
 
     def test_input_transport_failure_is_distinct_from_invalid_data(self):
-        # Exercitar ambos os consumidores reais, sem consultar hardware.
-        for module in ('hardware_summary', 'hardware_compare'):
+        # Exercitar todos os consumidores de stdin reais, sem consultar hardware.
+        for module in ('hardware_summary', 'hardware_compare', 'metadata_report'):
             for setup in ('sys.stdin = None', 'sys.stdin.close()',
                           'sys.stdin = io.StringIO("{}")'):
                 with self.subTest(module=module, setup=setup):
@@ -151,6 +165,44 @@ class CliExitTests(unittest.TestCase):
                     self.assertEqual(result.returncode, 0, result.stderr)
                     self.assertEqual(result.stderr, b'')
                     self.assertIsInstance(json.loads(result.stdout), dict)
+
+    def test_metadata_file_mode_is_byte_identical_without_stdin(self):
+        payload = metadata_payload()
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / 'envelope.json'
+            path.write_bytes(payload)
+            for fmt in FORMATS:
+                with self.subTest(format=fmt):
+                    expected = subprocess.run(
+                        [sys.executable, '-m', 'scripts.metadata_report', '--format', fmt],
+                        cwd=ROOT, input=payload, capture_output=True, timeout=15,
+                    )
+                    source = ('import sys; from scripts import metadata_report as m; '
+                              'sys.stdin = None; m.exit_cli(m.main())')
+                    actual = subprocess.run(
+                        [sys.executable, '-c', source, '--input', str(path), '--format', fmt],
+                        cwd=ROOT, capture_output=True, timeout=15,
+                    )
+                    self.assertEqual(expected.returncode, 0, expected.stderr)
+                    self.assertTrue(expected.stdout)
+                    self.assertEqual(actual.returncode, 0, actual.stderr)
+                    self.assertEqual(actual.stderr, b'')
+                    self.assertEqual(actual.stdout, expected.stdout)
+
+    def test_package_verifier_reports_output_transport_failure(self):
+        with tempfile.TemporaryDirectory() as directory:
+            package = Path(directory) / 'demo.zip'
+            package.write_bytes(demo_package.build_package())
+            args = ['-m', 'scripts.package_verify', 'demo', str(package)]
+            expected = subprocess.run(
+                [sys.executable, *args], cwd=ROOT, capture_output=True, timeout=15,
+            )
+            self.assertEqual(expected.returncode, 0, expected.stderr)
+            self.assertTrue(expected.stdout)
+            read_fd, write_fd = os.pipe()
+            os.close(read_fd)
+            with os.fdopen(write_fd, 'wb', buffering=0) as output:
+                self.assert_write_failure(args, b'', output)
 
     def test_real_process_with_no_pipe_reader(self):
         for name, args, payload in commands():

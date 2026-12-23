@@ -117,6 +117,75 @@ python scripts/metadata_report.py --format html --adapter adaptador.json < entra
 
 Confirmar código 0 em ambos os passos antes de consumir os ficheiros; remover os descartáveis no fim.
 
+## Fila persistente: diagnóstico de snapshots e integração A2
+
+O operador pode guardar a resposta de `describe-queue 1` para analisar uma cópia local estável da fila (não uma sessão ativa). O consumidor não abre a fila de trabalho, não a bloqueia, não altera estados e não consulta processos. Exemplo em Linux ou cmd.exe, com dados próprios autorizados ou uma fixture sintética:
+
+```sh
+biolab-core describe-queue 1 < fila-copia.tsv > fila-descrita.json
+python -m scripts.queue_summary --input fila-descrita.json --output resumo-fila.json
+python -m scripts.metadata_report --input entrada-a2.json --queue fila-descrita.json --format html > relatorio-a2.html
+```
+
+Em PowerShell, usar a redireção do cmd.exe como nos exemplos anteriores. Confirmar o código 0 de cada produtor e consumidor. `queue_summary` aceita também stdin binário quando não há `--input`; `--queue` é sempre um caminho local explícito do operador. A descrição JSON da fila tem um limite independente de 3 MiB, que comporta a resposta canónica para 10 000 tarefas no limite do contrato. O envelope A2, o inventário e o descritor continuam sujeitos ao limite combinado de 1 MiB; o ZIP continua limitado a 1 MiB.
+
+A descrição v1 é revalidada integralmente: campos e indicadores exatos, IDs positivos estritamente crescentes até 2^53-1, chaves únicas e identificadores canónicos, seis estados fechados, 0–1000 tentativas, tentativas positivas nos estados que exigem passagem por running, e contagens declaradas coincidentes com os registos. Fila vazia válida. JSON duplicado, nulo, truncado, incoerente, versão desconhecida ou excesso é recusado (código 2); falha de transporte devolve 1. Nenhum relatório parcial é publicado.
+
+O resumo JSON v1 autónomo e o campo opcional `queue_summary` no relatório A2 são a mesma projeção: número de tarefas, contagens dos seis estados, soma de tentativas, número de tarefas queued/interrupted com tentativas esgotadas e `fifo_head_exhausted` (true/false para a primeira tarefa queued, null se não existir). Os indicadores `snapshot_verified`, `execution_authorized` e `review_verified` são sempre false. O HTML apresenta os mesmos agregados, com navegação e tabela; o ZIP inclui ambas as representações verificáveis com a CLI existente. Sem a opção, os formatos anteriores mantêm os mesmos bytes. Não são republicados IDs, chaves ou identificadores de adaptadores da fila; isto não garante anonimização de todo o relatório. Não há associação entre a fila, referências, inventário ou descritor. Um estado running não comprova processo vivo; succeeded não comprova resultado científico; a observação FIFO não é uma decisão de admissão nem uma instrução de recuperação. Não inferir causa de falha ou estado atual. Usar apenas cópias próprias autorizadas; não publicar snapshots brutos.
+
+Provas previstas: validador Python, CLI com ficheiro e stdin, descritor Rust real até ao limite, exportações JSON/HTML/ZIP, verificador de pacote e browser nos jobs existentes. F02.2/F06.3 permanecem abertas; sem executor ou prova de recuperação de um processo real.
+
+## Comparar duas descrições guardadas da fila
+
+A comparação é um diagnóstico offline, não uma consulta de processos ou um histórico de execução. Guardar as duas descrições Rust v1 em ficheiros estáveis e escolher explicitamente os lados anterior e atual:
+
+```sh
+python -m scripts.queue_compare --previous fila-anterior.json --current fila-atual.json --output comparacao-fila.json
+python -m scripts.metadata_report --input entrada-a2.json --queue fila-atual.json --previous-queue fila-anterior.json --format zip > relatorio-a2.zip
+```
+
+Cada descrição tem o seu limite de 3 MiB; o envelope A2 anterior mantém 1 MiB combinado e o ZIP mantém 1 MiB. `--previous-queue` sem `--queue` é erro 2. A CLI autónoma usa dois caminhos explícitos, não stdin. Ambos os contratos completos são validados antes de produzir resultados. Falhas de transporte devolvem 1 e entradas inválidas 2, sem publicar relatório parcial. As saídas mantêm exatamente o formato e os bytes anteriores se a opção não for usada.
+
+Uma correspondência exige o mesmo ID, chave e identificador de adaptador declarados nos dois lados. ID igual com chave ou adaptador diferente é conflito contado separadamente nos dois lados. ID presente apenas num lado é exclusivo desse lado, mesmo que a chave apareça com outro ID; não inferir renomeações. A comparação linear preserva as contagens: em cada estado, total anterior = soma da linha da matriz + exclusivos anteriores + conflitos anteriores; total atual = soma da coluna + exclusivos atuais + conflitos atuais. A soma de todos os pares da matriz é o número de correspondentes; a soma dos aumentos, diminuições e igualdades de tentativas também. Diminuição de tentativas é observação, não diagnóstico causal. Não interpretar diferenças entre estados como transições diretas ou legais.
+
+O resultado JSON v1 autónomo contém os dois resumos, matriz de seis por seis estados, exclusivos e conflitos por lado/estado, correspondências e alterações de estado/tentativas. Os indicadores same_queue_verified, chronology_verified, execution_authorized e review_verified são sempre false. Não republica identificadores, chaves ou adaptadores. O A2 acrescenta `queue_comparison` e usa o mesmo resumo atual em `queue_summary`; HTML apresenta as contagens e tabelas navegáveis, ZIP contém as representações geradas da mesma projeção. O verificador ZIP continua a verificar apenas integridade estrutural e hashes, não semântica de relatórios de terceiros. O teste integrado confronta os membros com as exportações individuais e os agregados do produtor; não substitui verificação de autenticidade.
+
+F02.2/F06.3 permanecem abertas; a comparação não abre a fila de trabalho, não muda estados, não autoriza nem inicia tarefas.
+
+### Desempenho da comparação de filas (opt-in)
+
+A CLI autónoma valida cada descrição uma única vez: primeiro a anterior, antes de abrir a atual, e depois a atual. Reutiliza os dois resumos validados na comparação linear de IDs. Os bytes JSON brutos deixam de ficar retidos após a descodificação; não se altera a estrutura de saída, os limites nem as verificações de identidade e consistência. Não se muda a persistência Rust, nem se infere um histórico real.
+
+```text
+python -m scripts.benchmark_queue_compare --samples 31
+```
+
+O benchmark usa ficheiros temporários sintéticos com 1, 100 e 10 000 tarefas por lado, sobreposição parcial de IDs, conflitos de identidade e estados variados. Compara o caminho anterior (retenção dos bytes e segunda validação da descrição anterior) com o atual, alternando a ordem após aquecimento e verificando a igualdade canónica fora da medição. Mede leitura, descodificação, validação e comparação; exclui a criação de fixtures, arranque de processo e serialização final. Regista mediana e p95 em nanossegundos, e pico de alocações rastreadas em execução separada (não RSS). Cache de disco não purgada; não representa I/O a frio. Registar SHA, SO, Python e hardware antes de interpretar os resultados; testes normais não impõem tempos mínimos. Não mede trabalho científico ou execução de tarefas.
+
+**Evidência local (2026-12-15):** Linux x86_64, CPython 3.13.5, Intel Xeon Platinum 8573C, ambiente partilhado. Reconstrução dirigida dos cinco ficheiros de execução, confirmados por hashes Git no HEAD `f88f5d217d70ff424e22a63021772420d162e6fb`: comparação, resumo, benchmark, leitor e fronteira CLI. Foram copiadas apenas as funções efetivamente utilizadas de `panel_contract.py` (require, fields, identity e expressão IDENTIFIER) e `hardware_summary.py` (unique_object, reject_constant), não os módulos completos. Não é uma execução de checkout integral. Duas execuções de 31 amostras por estratégia/caso, com equivalência canónica confirmada:
+
+| Tarefas por snapshot | Medianas retido → validação única (ms, duas execuções) | Pico rastreado retido → validação única (bytes, duas execuções) |
+| --- | --- | --- |
+| 1 | 0,065→0,062; 0,069→0,062 | 24 573→24 525; 24 521→24 520 |
+| 100 | 0,967→0,817; 0,938→0,773 | 155 863→136 777; 155 921→136 890 |
+| 10 000 | 121,903→97,392; 103,223→80,542 | 15 438 473→13 480 201; 15 438 319→13 480 099 |
+
+No caso máximo: 20,11–21,97% menos tempo mediano (1,25–1,28×) e 12,68% menos pico rastreado. P95 máximo: 176,739→159,826 ms e 114,309→92,616 ms; p95 dos casos menores misto. Verificações dirigidas de equivalência, duas validações, conflitos por conjunto independente (1071), CLI 0/1/2 e não leitura do segundo lado inválido: PASS após corrigir o valor esperado inicialmente incorreto no teste local, sem alteração ao código de produção. CI integral e medições Windows/máquinas de referência permanecem necessários. Sem extrapolar para 10×, RSS ou ciência.
+
+## Diagnóstico agregado de mensagens (opcional)
+
+Guardar a resposta do validador Rust, não os frames no relatório:
+
+```text
+python -m scripts.exchange_log_pack --demo --output lote.bin
+biolab-core check-exchange-log 1 < lote.bin > mensagens.json
+python -m scripts.metadata_report --input entrada-a2.json --exchange-summary mensagens.json --format zip > relatorio-a2.zip
+```
+
+Confirmar código 0 de cada comando; em PowerShell usar a redireção binária do cmd.exe. A opção aceita um caminho local explícito e um máximo independente de 4096 bytes, com JSON UTF-8 sem chaves duplicadas. Valida campos exatos, tipos, versão e indicadores falsos, 1–32 pares, soma ok/rejected e limites de 65536 bytes por payload. Para fixture-echo, bytes de resposta não excedem ok × 65536 e a diferença entre bytes de pedido e resposta está entre zero e rejected × 65536. Estes controlos só comprovam coerência matemática declarada.
+
+JSON, HTML navegável e ZIP apresentam o mesmo agregado; sem a opção, os formatos anteriores permanecem byte a byte. A opção compõe com descritor e snapshots de fila, mas não estabelece qualquer relação entre eles. Não recebe, republica ou revalida frames, IDs ou payloads; não autentica a origem do agregado, não confirma transporte, artefactos, processos, execução ou revisão. O ZIP mantém o limite anterior e o verificador de pacote continua estritamente estrutural. Falhas de leitura dão código 1; dados inválidos dão código 2, sem saída parcial. F02.1/F06.3 abertas.
+
 ## Exportação HTML local
 
 O mesmo envelope validado também pode ser convertido num relatório HTML autónomo, sem servidor, JavaScript, recursos externos ou execução de tarefas:
@@ -154,7 +223,7 @@ Confirmar o código de saída 0 antes de extrair. O ZIP contém exatamente quatr
 | LEIA-ME.txt | Instruções e limitações |
 | SHA256SUMS | Hashes SHA-256 dos três restantes membros |
 
-Os bytes dos dois relatórios são iguais aos das exportações individuais para os mesmos dados. O ZIP usa nomes, atributos e datas fixos e não comprime os membros. A igualdade multiplataforma deve ser confirmada comparando as linhas A2_PACKAGE dos jobs Rust Windows/Linux do mesmo SHA; o teste regista bytes e SHA-256. Os hashes permitem verificar a integridade face à lista fornecida, não a autenticidade ou a revisão do conteúdo.
+Os bytes dos dois relatórios são iguais aos das exportações individuais para os mesmos dados. O limite de saída de 1 MiB do ZIP é distinto do limite combinado da entrada; inclui cabeçalhos, nomes, manifesto e registo final. O produtor partilha esse limite com o verificador e rejeita excesso antes de calcular hashes ou construir o ZIP. As regressões verificam a fronteira exata e o excesso de um byte no produtor de baixo nível, além do relatório máximo de referências. Não implica que o envelope A2 atual possa atingir o limite de saída. O ZIP usa nomes, atributos e datas fixos e não comprime os membros. A igualdade multiplataforma deve ser confirmada comparando as linhas A2_PACKAGE dos jobs Rust Windows/Linux do mesmo SHA; o teste regista bytes e SHA-256. Os hashes permitem verificar a integridade face à lista fornecida, não a autenticidade ou a revisão do conteúdo.
 
 Após extração, em Linux, executar `sha256sum -c SHA256SUMS` no diretório extraído. Em Windows, comparar `Get-FileHash -Algorithm SHA256` dos três membros com a lista. A exportação não inclui os documentos de entrada brutos, nomes de dispositivo, executáveis ou recursos científicos. Os identificadores e metadados do relatório podem ser privados: guardar localmente e não publicar no Git. Não é uma release ou assinatura digital.
 
@@ -166,7 +235,7 @@ A prova integral Rust/Python usa também o modo ZIP e compara os membros com as 
 
 A saída inclui `schema_version`, as duas descrições validadas, `inventory_summary` com o texto do consumidor existente, e os indicadores `content_verified`, `review_verified` e `compute_capabilities_verified` sempre falsos. Preserva ordem das listas, digests, ausência explícita, unidades e estados desconhecidos. Campos não consumidos do inventário, como nomes de dispositivo, não são republicados. As referências canónicas são incluídas; não usar identificadores que revelem informação privada.
 
-JSON e HTML determinísticos para a mesma entrada, UTF-8, chaves ordenadas; código 2 e stdout vazio para entrada inválida, código 1 para falha operacional de leitura/escrita, código 0 após flush. A escrita interrompida pode deixar bytes parciais. Não é verificação criptográfica de conteúdo, avaliação de hardware, autorização, contrato de adaptador executável ou prova científica.
+JSON e HTML determinísticos para a mesma entrada, UTF-8, chaves ordenadas; código 2 e stdout vazio para entrada inválida, código 1 para falha operacional de leitura/escrita (incluindo stdin ausente, fechado ou sem buffer binário; sem fallback textual), código 0 após flush. O leitor comum aplica o mesmo limite em stdin; EOF confirmado com conteúdo inválido continua a devolver 2. O modo `--input` não requer stdin, e as regressões comparam os bytes JSON/HTML/ZIP nos dois transportes. A escrita interrompida pode deixar bytes parciais. Não é verificação criptográfica de conteúdo, avaliação de hardware, autorização, contrato de adaptador executável ou prova científica.
 
 ## Validação
 
@@ -190,4 +259,97 @@ Depois de gerar o pacote, antes de o extrair, executar na raiz do checkout:
 python scripts/package_verify.py metadata relatorio.zip
 ```
 
-Substituir o nome pelo ficheiro regular local escolhido pelo operador. O verificador aceita o formato gerado pelo BioLab, sem compressão e com os quatro membros fixos, até 1 MiB. Confronta os cabeçalhos locais com o índice central, incluindo nomes, flags, método, CRC, tamanhos e posição física dos membros contíguos; confere também o CRC dos dados e a lista SHA256SUMS byte a byte; não extrai nem interpreta ficheiros, não modifica o pacote e não certifica bytes exteriores aos membros. A leitura pressupõe um ficheiro estável, não isolamento contra substituição concorrente. Código 0 confirma a coerência interna, 2 indica pacote inválido/incoerente, 1 falha de transporte. Os hashes podem ser recalculados por quem modifica o pacote; não provam autenticidade, aprovação, conteúdo científico ou segurança de um HTML. Utilizar somente pacotes próprios ou de origem já autorizada. Os produtores e os bytes exportados permanecem inalterados.
+Substituir o nome pelo ficheiro regular local escolhido pelo operador. O verificador aceita o formato gerado pelo BioLab, sem compressão e com os quatro membros fixos, até 1 MiB. Antes de abrir o ZIP, confirma a dimensão e contagem exatas do índice, os quatro nomes e o registo final, impedindo que contagens falsas induzam a alocação de listas de membros excessivas. Confronta depois os cabeçalhos locais com o índice central, incluindo nomes, flags, método, CRC, tamanhos e posição física dos membros contíguos. Desde 2026-12-12 exige também que o índice central e o registo final cubram exatamente o resto do pacote: sem bytes antes, entre ou depois das estruturas, sem comentários nem campos extra, num único disco, com os valores fixos dos produtores (versão 2.0, data/hora DOS de 1980-01-01 00:00, byte reservado nulo, iguais no cabeçalho local e no índice) e com cada membro declarado como ficheiro regular Unix 0644 (uma ligação simbólica ou um executável é recusado). Confere ainda o CRC dos dados e a lista SHA256SUMS byte a byte. Após a validação integral das estruturas físicas, usa fatias emprestadas do buffer ZIP para calcular CRC32 de todos os membros (incluindo os vazios e o manifesto) e SHA-256 dos membros de dados, sem os abrir ou copiar. O tamanho do manifesto é confirmado antes desses cálculos e os seus bytes são confrontados com a lista esperada. O ZIP de entrada continua limitado e em memória; não é uma medição de desempenho. É coerência estrutural com o formato fixo: não é um hash do ZIP inteiro, não prova autenticidade e não garante que todos os extratores tratem o pacote com segurança. Não extrai nem interpreta ficheiros e não modifica o pacote. A leitura pressupõe um ficheiro estável, não isolamento contra substituição concorrente. Código 0 confirma a coerência interna, 2 indica pacote inválido/incoerente, 1 falha de transporte. Os hashes podem ser recalculados por quem modifica o pacote; não provam autenticidade, aprovação, conteúdo científico ou segurança de um HTML. Utilizar somente pacotes próprios ou de origem já autorizada. Os produtores e os bytes exportados permanecem inalterados.
+
+## Conferência declarativa de exportações A2 (opt-in)
+
+Além da conferência estrutural anterior, existe uma operação separada para relatórios próprios exportados pelo contrato atual:
+
+```text
+python -m scripts.a2_verify json relatorio.json
+python -m scripts.a2_verify zip relatorio-a2.zip
+```
+
+O verificador aceita ficheiros regulares locais até 1 MiB. Exige JSON canónico do produtor atual (UTF-8, LF, campos e versão exatos, sem duplicados); revalida descrições e correspondência do manifesto atual, descritor opcional, agregados de mensagens e resumos de fila. Confere limites e conservação das contagens por estado, matriz de correspondências, conflitos, alterações de estado/tentativas, indicadores falsos e igualdade entre o resumo atual e a comparação. Os limites de tentativas e o indicador FIFO são confrontados com os agregados disponíveis; não se reconstituem IDs ou snapshots. O inventário textual só é conferido como texto não vazio: não se pode verificar a observação original nem toda a sua plausibilidade a partir da exportação.
+
+Para ZIP, verifica primeiro a integridade estrutural existente, depois o JSON, o texto fixo LEIA-ME e os bytes do HTML gerado pelo renderizador atual a partir desse modelo. Assim, um pacote com hashes recalculados mas representações divergentes é recusado. Não extrai, abre navegador, modifica ficheiros ou publica dados recebidos. A comparação exata com o renderizador atual pode rejeitar exportações de versões antigas; não é um leitor universal de relatórios nem uma prova de segurança do HTML de terceiros. Códigos: 0 coerência declarativa das verificações disponíveis, 2 inválido/incoerente, 1 falha de transporte. Sem autenticação, confirmação de hardware, execução, revisão científica ou autorização; F06.3 permanece aberta.
+
+## Diagnóstico NVIDIA guardado no A2 (opcional)
+
+```text
+python -m scripts.metadata_report --input envelope.json --nvidia nvidia.json --format zip > relatorio-a2.zip
+python -m scripts.a2_verify zip relatorio-a2.zip
+```
+
+O ficheiro NVIDIA é a resposta guardada de `nvidia_inventory.py`, até 64 KiB, validada pelo contrato existente antes de eliminar endereços PCI, versões dos drivers e ordem dos registos. A opção acrescenta apenas uma projeção estruturada: estado da consulta, contagem de registos recebidos e com VRAM/driver conhecidos, distribuição ordenada de VRAM total reportada por registo (valor em bytes e multiplicidade), indicadores de identidade e capacidade falsos. Zero numa observação vazia não equivale a indisponível, inválido ou não suportado (contagens nulas). Sem a opção, os formatos JSON, HTML e ZIP anteriores permanecem inalterados.
+
+O verificador A2 revalida o contrato projetado, limites, unidades, multiplicidades, ordenação e coerência de estados/contagens, bem como a correspondência do HTML no ZIP. O relatório nunca recolhe novas observações, identifica dispositivos, relaciona esta consulta com CIM/PCI, soma VRAM, infere memória disponível ou escolhe backend. As contagens são dos registos recebidos, não uma certificação do hardware físico. Ficheiro ausente: código 1; conteúdo inválido/excessivo: 2; nenhum relatório parcial após falha declarativa. Sem prova de GPU, execução, isolamento ou autorização; F09.1/F06.3 abertas. Testes usam exclusivamente respostas sintéticas do produtor e ficheiros próprios.
+
+## Comparar exportações A2 guardadas
+
+```text
+python -m scripts.a2_compare --previous anterior.json --previous-kind json --current atual.zip --current-kind zip --format text
+```
+
+O formato de cada ficheiro é explícito (JSON canónico ou ZIP A2); omitir `--format text` para JSON. O anterior é conferido integralmente antes de abrir o atual, até 1 MiB por ficheiro, reutilizando o verificador A2 e, para ZIP, a integridade estrutural e correspondência das representações. Não extrai ficheiros nem abre navegador. Compara os dois manifestos atuais declarados por identificador/digest, publicando apenas contagens; distingue igualdade da projeção textual do inventário e da comparação de manifestos incorporada. Para adaptador e comparação de fila incorporada, publica apenas estado de presença/igualdade; para resumo da fila, mensagens e NVIDIA, compara agregados, com diferença numérica quando ambos são conhecidos. Na distribuição NVIDIA, zero significa que nenhum registo recebido apresenta aquele valor conhecido; uma consulta indisponível ou omitida dá valor desconhecido. Não soma VRAM nem associa dispositivos. O relatório não republica identificadores, digests, versões de driver ou inventário textual; ainda pode conter metadados privados.
+
+A ordem é indicada pelo operador, não cronologia verificada. Igualdade ou diferença não comprova identidade, alteração física, transição real de tarefa, capacidade de cálculo ou execução. Não reconstrói os snapshots nem interpreta duas comparações incorporadas como história contínua. Sem nova autorização ou avaliação científica. Código 0 após saída completa; 2 inválido/incoerente; 1 falha de transporte. Sem relatório parcial após erro declarativo. F06.3 aberta. Testes sintéticos do produtor, quatro combinações de formatos, ZIP estruturalmente válido mas representações divergentes, desconhecidos/zeros, privacidade e códigos de saída.
+
+## Inventário estruturado opcional em A2
+
+```text
+python -m scripts.metadata_report --input envelope.json --structured-inventory --format zip > relatorio-a2.zip
+```
+
+A opção inclui no JSON (direto ou membro do ZIP) o campo `inventory_details`, exatamente a projeção fechada v1 já usada por `hardware_summary --format json`. Aceita tanto inventários v6 como resumos v1 explicitamente escolhidos e não republica campos brutos, nomes ou identificadores de dispositivos. O resumo textual existente é gerado a partir da mesma projeção validada. O HTML permanece igual; o verificador A2 exige correspondência exata entre o texto e a projeção quando presente, além das verificações ZIP existentes. Sem a opção, os bytes anteriores e o contrato de comparação sem projeções mantêm-se.
+
+Quando ambas as exportações contêm a projeção, `a2_compare` inclui a comparação dos 19 campos declarativos já suportados por `hardware_compare`, com CPU, topologia, RAM, armazenamento e contagens gráficas. Quando só uma contém a projeção, indica presença/ausência sem interpretar o texto antigo; quando nenhuma contém, não acrescenta campos. Não compara identidades de dispositivos, soma VRAM ou infere alterações físicas, capacidade, quotas ou autorização. Os valores observados continuam sujeitos às limitações do inventário e podem ser privados. Testes cobrem equivalência das entradas, 256 registos, projeções incoerentes, ZIP com hashes recalculados, formatos e CLI. F06.3/F09.1 abertas.
+
+A validação dos agregados de fila é agora partilhada pelo comando `queue_verify`, por `a2_verify` e, através da conferência dos documentos de entrada, por `a2_compare`. Para além da estrutura e conservação por estado, confronta os limites de tentativas dos correspondentes/não correspondentes com os totais, exaustão e sentidos das diferenças. São condições necessárias, não suficientes para reconstruir snapshots plausíveis. Uma contradição é rejeitada mesmo com JSON canónico, HTML correspondente e checksums recalculados. Não altera os produtores, persistência, autorização ou formatos de saída; exportações anteriores matematicamente contraditórias podem agora ser rejeitadas. F02.2/F06.3 abertas.
+
+## Medir a conferência integral A2 sem segunda abertura ZIP
+
+```text
+python -m scripts.benchmark_a2_verify --samples 31
+```
+
+A conferência física mantém todos os predicados existentes, incluindo ordem, nomes, limites, cabeçalhos, CRC e SHA256SUMS. Só depois disponibiliza vistas de leitura dos membros do mesmo buffer imutável; a API `verify_package` continua sem devolver dados. O consumidor A2 deixa de abrir o ZIP uma segunda vez e de copiar o HTML recebido. Continua a conferir o README, JSON canónico, contrato declarativo e HTML correspondente. Entradas mutáveis são congeladas dentro do limite antes da conferência. Não extrai, executa ou autentica conteúdo. O benchmark compara o percurso anterior congelado de `f79c59d6a593e4e2ef806b59e1504567edf0c943` com o novo consumidor, usando pacotes reais do produtor sintético: 1/32/256 referências por manifesto e união disjunta de até 512 entradas. Mediana/p95 e pico de alocações rastreadas separado, ordem alternada, 31 amostras no CI e por defeito manual. Exclui leitura do ficheiro, criação do pacote, RSS e ciência. Resultados ainda por confirmar antes de integrar.
+
+Primeira medição, HEAD `654396cd9daef63c8099f323f966107635951ea5`, CI [49693077574](https://github.com/croquete1/BioLab-Workbench/actions/runs/49693077574) 8/8 PASS, seis ambientes, nove amostras: mediana 16,4–26,4% menor em 1 referência por manifesto, 1,7–4,8% menor em 32; em 256, variação de -2,4% a +6,4% (regressão em cinco ambientes). Pico rastreado reduzido nos três tamanhos; no pacote de 316 262 bytes, de aproximadamente 1,332 MB para 1,214 MB (~8,8%). A versão inicial não foi integrada. A segunda versão elimina a comparação de `memoryview` com os bytes do HTML, que percorre o conteúdo com custo adicional: mantém os limites validados ligados ao buffer imutável e compara via `bytes.startswith` com posição inicial/final e comprimento exato obrigatório, sem copiar o HTML recebido. Materializa apenas os bytes do JSON necessários ao descodificador. Testes de prefixos, comprimento excedente, diferenças no primeiro/meio/último byte, fronteira do membro e ausência de vistas desnecessárias. A integridade e comparação exata mantêm-se; resultados temporais da segunda versão ainda por confirmar.
+
+Opcionalmente, `a2_compare --include-vram-distribution` acrescenta a comparação de multiplicidades de VRAM conhecida do inventário geral quando ambas as exportações contêm a projeção estruturada. Não interpreta o texto legado nem confunde essa distribuição com a consulta NVIDIA. Ausência de projeção continua a impedir a comparação; ausência de enumeração não equivale a zero. Os formatos anteriores não mudam quando a opção é omitida.
+
+## Conferência autónoma de metadados nativos
+
+```text
+python -m scripts.metadata_verify references referencias.json
+python -m scripts.metadata_verify comparison comparacao.json
+python -m scripts.metadata_verify pair descricao-conjunta.json
+python -m scripts.metadata_verify adapter descritor.json
+python -m scripts.metadata_verify exchange-summary mensagens.json
+python -m scripts.metadata_verify a1-fixture demonstracao.zip
+```
+
+Os cinco primeiros tipos correspondem às saídas guardadas da CLI Rust. A opção pair verifica o contrato fechado e a coincidência exata de identidades e digests do manifesto atual (independente da ordem original), reutilizando a mesma função que o produtor e verificador A2. Limites de 128/256/384 KiB para referências/comparação/par, 4 KiB para descritor e agregado de mensagens; não infere tipos. Aceita JSON estruturalmente válido sem exigir a ordem de chaves da CLI. O tipo a1-fixture verifica primeiro todos os cabeçalhos, CRC e SHA256SUMS do ZIP, até 1 MiB, e confronta os três membros com a demonstração, instruções e licença do checkout corrente. Um ZIP com membros alterados e checksums recalculados pode passar a conferência física mas falha a correspondência exata. Pacotes de outras revisões podem diferir legitimamente; não é uma verificação de assinatura nem substitui o verificador físico. Não abre HTML no browser, extrai membros, executa produtores ou segue caminhos contidos nos documentos. Código 0 para contrato coerente, 2 para dados inválidos, 1 para leitura/escrita falhada; mensagens não republicam conteúdos. Testes com união máxima de 512, mutações e saídas reais Rust no CI existente. F02.1/F06.3 abertas.
+
+## Comparação quantitativa de recursos no relatório A2 (opt-in)
+
+```sh
+python -m scripts.metadata_report --input envelope.json --adapter descritor.json --structured-inventory --resource-comparison --format zip --output relatorio-a2.zip
+```
+
+A opção exige o descritor e a projeção estruturada. Acrescenta `resource_comparison` à projeção A2 v1: exatamente o resultado do consumidor `adapter_resources` sobre o descritor e o resumo incluídos. O HTML e o dossier apresentam a mesma comparação e as limitações; o verificador A2 recalcula o campo a partir dos dois documentos incorporados e confronta os tipos JSON exatos. Hashes recalculados ou HTML coerente com um cálculo alterado não substituem esta conferência. `a2_compare` inclui o estado de presença/alteração da nova projeção apenas quando presente num dos lados. Sem a opção, os formatos e bytes existentes são preservados. Não se compara VRAM livre nem se somam registos; não se prova identidade de dispositivo, compatibilidade, seleção, admissão, autorização ou execução. O resultado é declarativo e não autentica as observações. As exportações com o novo campo exigem um consumidor atualizado. A comparação é opt-in, sem nova versão do envelope de entrada.
+
+## Publicação exclusiva A2
+
+Os produtores `metadata_report` e `a2_compare` aceitam `--output NOVO_FICHEIRO`, tal como `hardware_summary` e `hardware_compare`. O resultado completo é produzido antes de publicar; não se substituem entradas ou destinos existentes, incluindo durante corridas entre produtores. Exige hard links no filesystem local e pasta estável de confiança. Uma falha de limpeza pode deixar o destino completo e/ou um temporário; confirmar o destino antes de repetir. Não garante persistência da entrada de diretório após corte de energia. Sem a opção, stdout mantém os bytes anteriores e continua sujeito ao comportamento de redireção do shell. Código 1 para falha de leitura/publicação; 2 para contrato inválido; 0 para resultado completo. A publicação não autentica conteúdo nem constitui isolamento.
+
+## Comparação de recursos com consulta NVIDIA guardada
+
+A combinação de `--resource-comparison --structured-inventory --adapter descritor.json --nvidia nvidia.json` gera uma comparação de recursos v2 dentro do relatório A2 v1. A consulta é independente: `resource_comparison.nvidia_vram` não substitui nem completa `resource_comparison.vram`. O verificador recalcula ambas as distribuições a partir das projeções declaradas e exige igualdade de tipos e valores; v2 exige a consulta NVIDIA. Os relatórios históricos com comparação v1, mesmo com `nvidia_summary`, continuam verificáveis com a regra original. A omissão de secções opcionais não comprova autenticidade, completude ou cronologia. HTML/ZIP/dossier reutilizam a apresentação comum; não expõem endereços PCI nem versões do driver. Sem seleção ou confirmação de compatibilidade/disponibilidade física.
+
+## VRAM livre guardada na comparação A2
+
+`--telemetry observacao.json` exige `--resource-comparison --structured-inventory --adapter descritor.json`. Introduz apenas a distribuição marginal `nvidia_free_vram`, não a observação integral nem temperatura/potência. O relatório A2 permanece v1; a comparação passa a v3 e inclui `telemetry_vram`, calculada em bytes a partir dessa distribuição. A verificação exige a projeção no v3, rejeita-a nos v1/v2 e recalcula a comparação integral, incluindo uma consulta total opcional. Relatórios anteriores permanecem compatíveis. Não autentica a observação, não estabelece cronologia, disponibilidade atual, causalidade, identidade ou equivalência entre fontes; não executa consultas ou escolhe hardware.
+
+Para os agregados autónomos de fila e os envelopes de mensagens, `--output` publica apenas num ficheiro novo após a validação aplicável, com o mesmo contrato de publicação exclusiva de A2. A saída stdout permanece disponível; não redirecionar para uma entrada ou resultado existente.

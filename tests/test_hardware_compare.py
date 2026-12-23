@@ -6,8 +6,9 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 
-from scripts import demo_panel, hardware_compare, hardware_summary
+from scripts import demo_panel, hardware_compare, hardware_compare_verify, hardware_summary
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -166,6 +167,78 @@ class HardwareCompareTests(unittest.TestCase):
                         cwd=ROOT, input=b'', capture_output=True, timeout=15)
                     self.assertEqual(result.returncode, code, result.stderr)
                     self.assertEqual(result.stdout, b'')
+
+    def test_saved_comparison_validates_first_before_opening_second(self):
+        data = envelope()
+        with tempfile.TemporaryDirectory() as directory:
+            first, second = (Path(directory) / name for name in ('previous', 'current'))
+            for invalid in (b'{}', b'{"a":1,"a":2}', b'\xff',
+                            b' ' * (hardware_compare.MAX_ENVELOPE + 1)):
+                first.write_bytes(invalid)
+                with patch.object(hardware_compare, 'read_regular_file',
+                                  wraps=hardware_compare.read_regular_file) as read:
+                    with self.assertRaises(ValueError):
+                        hardware_compare.read_comparison(first, second)
+                    read.assert_called_once_with(first, hardware_compare.MAX_ENVELOPE)
+            result = subprocess.run(
+                [sys.executable, '-m', 'scripts.hardware_compare',
+                 '--previous', str(first), '--current', str(second)],
+                cwd=ROOT, capture_output=True, timeout=15)
+            self.assertEqual(result.returncode, 2)
+            self.assertEqual(result.stdout, b'')
+            first.write_bytes(encode(data['previous']))
+            with self.assertRaises(OSError):
+                hardware_compare.read_comparison(first, second)
+            second.write_bytes(b'{}')
+            with self.assertRaises(ValueError):
+                hardware_compare.read_comparison(first, second)
+
+    def test_sequential_files_preserve_formats_limits_and_projection_order(self):
+        raw = envelope()
+        raw['current']['memory']['total_bytes'] = 32 * 1024 ** 3
+        with tempfile.TemporaryDirectory() as directory:
+            first, second = (Path(directory) / name for name in ('previous', 'current'))
+            for kind in ('inventory', 'summary'):
+                data = copy.deepcopy(raw)
+                if kind == 'summary':
+                    for side in ('previous', 'current'):
+                        data[side] = hardware_summary.validate_inventory(data[side])
+                left, right = encode(data['previous']), encode(data['current'])
+                first.write_bytes(left)
+                remaining = hardware_compare.MAX_ENVELOPE - len(left)
+                padded = right + b' ' * (remaining - len(right))
+                second.write_bytes(padded)
+                for distribution in (False, True):
+                    for fmt in ('json', 'text', 'html'):
+                        expected = hardware_compare.parse_comparison(
+                            encode(data), output_format=fmt, input_kind=kind,
+                            include_vram_distribution=distribution)
+                        events = []
+                        original_read = hardware_compare.read_regular_file
+                        original_project = hardware_compare.project_inventory
+
+                        def read(path, limit):
+                            events.append(('read', path, limit))
+                            return original_read(path, limit)
+
+                        def project(value, **kwargs):
+                            events.append(('project', value['memory']['total_bytes']))
+                            return original_project(value, **kwargs)
+
+                        with (patch.object(hardware_compare, 'read_regular_file', side_effect=read),
+                              patch.object(hardware_compare, 'project_inventory', side_effect=project)):
+                            actual = hardware_compare.read_comparison(
+                                first, second, output_format=fmt, input_kind=kind,
+                                include_vram_distribution=distribution)
+                        self.assertEqual(actual, expected)
+                        self.assertEqual(events, [
+                            ('read', first, hardware_compare.MAX_ENVELOPE),
+                            ('project', data['previous']['memory']['total_bytes']),
+                            ('read', second, remaining),
+                            ('project', data['current']['memory']['total_bytes'])])
+                second.write_bytes(padded + b' ')
+                with self.assertRaises(ValueError):
+                    hardware_compare.read_comparison(first, second, input_kind=kind)
 
     def test_text_presents_every_field_and_distinguishes_zero_and_unknown(self):
         data = envelope()
@@ -439,6 +512,69 @@ class HardwareCompareTests(unittest.TestCase):
                 self.assertEqual(result.returncode, code, result.stderr)
                 self.assertEqual(result.stdout, b'')
                 self.assertNotIn(b'private-host', result.stderr)
+
+
+    def test_saved_comparison_verifier_conservation_and_cli(self):
+        from scripts.hardware_compare import compare_value
+        verify = hardware_compare_verify
+        raw = envelope()
+        for side, start in (('previous', 1), ('current', 257)):
+            raw[side]['graphics'] = {'status': 'observed', 'devices': [
+                {'vram_status': 'observed', 'vram_total_bytes': size}
+                for size in range(start, start + 256)]}
+        payload = hardware_compare.parse_comparison(encode(raw), include_vram_distribution=True)
+        report = verify.decode_report(payload)
+        self.assertEqual(len(report['vram_distribution']), 512)
+        self.assertEqual(verify.validate_report(report), report)
+        self.assertEqual(verify.decode_report(hardware_compare.parse_comparison(encode(raw)))['schema_version'], 1)
+        # Alterar também o estado derivado não torna contagens contraditórias válidas.
+        for mutate in (
+                lambda x: x.update(schema_version=True),
+                lambda x: x.update(same_host_verified=True),
+                lambda x: x['sections']['cpu'].update(logical_count=compare_value(True, 8)),
+                lambda x: x['sections']['memory'].update(available_bytes=compare_value(2**64, 0)),
+                lambda x: x['sections']['graphics'].update(received_records=compare_value(255, 256)),
+                lambda x: x['sections']['graphics'].update(vram_invalid_records=compare_value(1, 0)),
+                lambda x: x['sections']['graphics']['status'].update(state='unknown'),
+                lambda x: x['vram_distribution'].reverse(),
+                lambda x: x['vram_distribution'].append(copy.deepcopy(x['vram_distribution'][0])),
+                lambda x: x['vram_distribution'].pop(),
+                lambda x: x['vram_distribution'][0].update(compare_value(0, 0)),
+                lambda x: x['vram_distribution'][0].update(compare_value(True, 0)),
+                lambda x: x['vram_distribution'][0].update(vram_total_bytes=True),
+                lambda x: x['sections']['cpu'].update(private='ignored')):
+            altered = copy.deepcopy(report)
+            mutate(altered)
+            with self.subTest(mutation=mutate), self.assertRaises(ValueError):
+                verify.decode_report(encode(altered))
+        raw['current']['graphics'] = {'status': 'unavailable', 'devices': []}
+        missing = verify.decode_report(hardware_compare.parse_comparison(
+            encode(raw), include_vram_distribution=True))
+        self.assertIsNone(missing['vram_distribution'][0]['current'])
+        missing['vram_distribution'][0].update(compare_value(1, 0))
+        with self.assertRaises(ValueError):
+            verify.decode_report(encode(missing))
+        for bad in (b'null', b'{"x":1,"x":2}', b'{"x":NaN}', b'\\xff',
+                    b' ' * (verify.MAX_INPUT + 1)):
+            with self.assertRaises(ValueError):
+                verify.decode_report(bad)
+        padded = payload + b' ' * (verify.MAX_INPUT - len(payload))
+        self.assertEqual(verify.decode_report(padded), report)
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / 'private-comparison.json'
+            for contents, code in ((payload, 0), (b'{}', 2), (None, 1)):
+                if contents is None:
+                    path.unlink()
+                else:
+                    path.write_bytes(contents)
+                result = subprocess.run([sys.executable, '-m', 'scripts.hardware_compare_verify',
+                                         str(path)], cwd=ROOT, input=b'invalid',
+                                        capture_output=True, timeout=15)
+                self.assertEqual(result.returncode, code, result.stderr)
+                self.assertEqual(bool(result.stdout), code == 0)
+                self.assertNotIn(b'private-comparison', result.stdout + result.stderr)
+                if code == 0:
+                    self.assertIn('inventários originais'.encode(), result.stdout)
 
 
 if __name__ == '__main__':

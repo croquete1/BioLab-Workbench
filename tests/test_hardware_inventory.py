@@ -144,6 +144,53 @@ class HardwareInventoryTests(unittest.TestCase):
         self.assertEqual(entries.read, 4)
         self.assertTrue(entries.closed)
 
+    def test_pci_unsorted_enumeration_preserves_read_order_and_results(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            for name in ('third', 'first', 'second'):
+                entry = root / name
+                entry.mkdir()
+                for key, value in {'class': '0x030000', 'vendor': '0x10de',
+                                   'device': {'first': '0x0001', 'second': '0x0002',
+                                              'third': '0x0003'}[name]}.items():
+                    (entry / key).write_text(value, encoding='ascii')
+            with os.scandir(root) as iterator:
+                entries = sorted(iterator, key=lambda entry: entry.path, reverse=True)
+
+            class Enumeration:
+                def __enter__(self):
+                    return iter(entries)
+
+                def __exit__(self, *args):
+                    pass
+
+            with patch.object(hw.os, 'scandir', return_value=Enumeration()), \
+                 patch.object(hw, 'read_bounded_ascii', wraps=hw.read_bounded_ascii) as read:
+                result = linux_display_devices(root)
+            self.assertEqual(result['status'], 'partial')
+            self.assertEqual([device['device_id'] for device in result['devices']],
+                             ['0x0001', '0x0002', '0x0003'])
+            self.assertEqual([call.args[0].parent.name for call in read.call_args_list
+                              if call.args[0].name == 'class'],
+                             ['first', 'second', 'third'])
+
+    def test_pci_enumeration_failure_never_reads_partial_prefix(self):
+        class Enumeration:
+            def __enter__(self):
+                def entries():
+                    yield type('Entry', (), {'path': 'first'})()
+                    raise OSError('fixture')
+                return entries()
+
+            def __exit__(self, *args):
+                pass
+
+        with patch.object(hw.os, 'scandir', return_value=Enumeration()), \
+             patch.object(hw, 'read_bounded_ascii') as read:
+            self.assertEqual(linux_display_devices(Path('fixture')),
+                             {'status': 'unavailable', 'devices': []})
+            read.assert_not_called()
+
     def test_pci_display_count_exact_limit_and_excess(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
@@ -229,12 +276,35 @@ class HardwareInventoryTests(unittest.TestCase):
                 parse_meminfo('MemTotal: 1024 kB\n' + invalid)
 
     def test_malformed_known_memory_keys_are_not_absence(self):
-        for row in ('MemAvailable : 512 kB', ' MemAvailable: 512 kB',
-                    'MemAvailable 512 kB', 'MemAvailable'):
-            with self.subTest(row=row), self.assertRaises(ValueError):
-                parse_meminfo('MemTotal: 1024 kB\n' + row)
-        self.assertIsNone(parse_meminfo('MemTotal: 1024 kB\nMemAvailableExtra: 1 kB')
-                          ['available_bytes'])
+        for field in ('MemAvailable', 'MemTotal'):
+            for suffix in (' : 512 kB', ' 512 kB', '', '=512 kB', ';512 kB',
+                           ',512 kB', '|512 kB', '/512 kB', ' = 512 kB'):
+                row = field + suffix
+                with self.subTest(row=row), self.assertRaises(ValueError):
+                    parse_meminfo('MemTotal: 1024 kB\n' + row)
+        with self.assertRaises(ValueError):
+            parse_meminfo('MemTotal: 1024 kB\n MemAvailable: 512 kB')
+        for unknown in ('MemAvailableExtra', 'MemAvailable_Extra', 'MemAvailable(extra)',
+                        'MemTotalExtra'):
+            with self.subTest(unknown=unknown):
+                self.assertIsNone(parse_meminfo(f'MemTotal: 1024 kB\n{unknown}: 1 kB')
+                                  ['available_bytes'])
+
+    def test_linux_memory_distinguishes_missing_and_malformed_delimiters(self):
+        for suffix, expected in (
+                ('', {'status': 'partial', 'total_bytes': 1048576, 'available_bytes': None}),
+                ('\nMemAvailable=512 kB', {'status': 'invalid', 'total_bytes': None,
+                                           'available_bytes': None}),
+                ('\nMemAvailable: 0 kB', {'status': 'observed', 'total_bytes': 1048576,
+                                         'available_bytes': 0})):
+            with self.subTest(suffix=suffix), \
+                 patch.object(hw.platform, 'system', return_value='Linux'), \
+                 patch.object(hw, 'read_bounded_ascii', return_value='MemTotal: 1024 kB' + suffix), \
+                 patch.object(hw, 'linux_display_devices', return_value={'status': 'observed', 'devices': []}), \
+                 patch.object(hw.cpu_topology, 'inventory', return_value={}), \
+                 patch.object(hw, 'cpu_inventory', return_value={}), \
+                 patch.object(hw, 'storage_inventory', return_value={}):
+                self.assertEqual(inventory()['memory'], expected)
 
     def test_memory_line_endings_are_not_control_separators(self):
         for separator in ('\v', '\f', '\x1c', '\r', '\x85', '\u2028'):
@@ -338,6 +408,39 @@ class HardwareInventoryTests(unittest.TestCase):
         self.assertIsNone(result['cpu']['logical_count'])
         self.assertEqual(result['cpu']['process_logical_count'], 2)
         self.assertEqual(result['cpu']['process_count_source'], 'os.sched_getaffinity')
+
+    def test_cpu_counts_respect_summary_boundary_and_fallback(self):
+        from scripts.hardware_summary import validate_inventory
+
+        maximum = hw.MAX_BYTES
+        for logical, process, affinity, expected in (
+                (maximum, maximum, {0, 1}, (maximum, maximum, 'os.process_cpu_count')),
+                (maximum + 1, 4, {0, 1}, (None, 4, 'os.process_cpu_count')),
+                (8, maximum + 1, {0, 1}, (8, 2, 'os.sched_getaffinity')),
+                (maximum + 1, maximum + 1, {0, 1}, (None, 2, 'os.sched_getaffinity')),
+                (8, maximum + 1, OSError(), (8, None, None))):
+            with self.subTest(logical=logical, process=process), \
+                 patch.object(hw, 'cpu_count_override_possible', return_value=False), \
+                 patch.object(hw.platform, 'system', return_value='Unknown'), \
+                 patch.object(hw.os, 'cpu_count', return_value=logical), \
+                 patch.object(hw.os, 'process_cpu_count', return_value=process, create=True), \
+                 patch.object(hw.os, 'sched_getaffinity', create=True) as probe, \
+                 patch.object(hw, 'storage_inventory', return_value={
+                     'scope': 'working_directory', 'status': 'unavailable',
+                     'total_bytes': None, 'used_bytes': None, 'available_bytes': None}):
+                if isinstance(affinity, OSError):
+                    probe.side_effect = affinity
+                else:
+                    probe.return_value = affinity
+                data = inventory()
+                cpu = data['cpu']
+                self.assertEqual((cpu['logical_count'], cpu['process_logical_count'],
+                                  cpu['process_count_source']), expected)
+                self.assertEqual(validate_inventory(data)['cpu'], cpu)
+                if expected[2] == 'os.process_cpu_count':
+                    probe.assert_not_called()
+                else:
+                    probe.assert_called_once_with(0)
 
     def test_cpu_invalid_counts(self):
         with patch('scripts.hardware_inventory.platform.system', return_value='Unknown'), \

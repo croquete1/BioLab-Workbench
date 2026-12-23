@@ -1,6 +1,7 @@
 //! Validação em lote de metadados; não comprova existência ou integridade do conteúdo.
 
 use crate::{validate_reference, EvidenceReference, ReferenceError, SCHEMA_VERSION};
+use std::cmp::Ordering;
 use std::collections::BTreeSet;
 use std::fmt;
 
@@ -99,7 +100,8 @@ fn parse_manifest_with<'a, T>(
         return Err(ManifestError::Empty);
     }
 
-    let mut identifiers = BTreeSet::new();
+    let mut previous: Option<&str> = None;
+    let mut identifiers: Option<BTreeSet<&str>> = None;
     let mut references = Vec::new();
     for (index, row) in text.lines().enumerate() {
         let line = index + 1;
@@ -118,10 +120,31 @@ fn parse_manifest_with<'a, T>(
         validate_reference(version, identifier, digest)
             .map_err(|source| ManifestError::InvalidReference { line, source })?;
 
-        // Uma identidade só pode ocorrer uma vez, mesmo quando o digest é igual.
-        if !identifiers.insert(identifier) {
+        // Enquanto a ordem for estritamente crescente, basta a identidade
+        // anterior. Na primeira inversão, indexar o prefixo já validado uma
+        // única vez. Não reordenar a saída nem antecipar erros de duplicação.
+        let duplicate = if let Some(seen) = identifiers.as_mut() {
+            !seen.insert(identifier)
+        } else {
+            match previous.map(|prior| identifier.cmp(prior)) {
+                Some(Ordering::Equal) => true,
+                Some(Ordering::Less) => {
+                    let mut seen: BTreeSet<_> = text
+                        .lines()
+                        .take(index)
+                        .map(|row| row.split_once('\t').expect("linha anterior validada").0)
+                        .collect();
+                    let duplicate = !seen.insert(identifier);
+                    identifiers = Some(seen);
+                    duplicate
+                }
+                _ => false,
+            }
+        };
+        if duplicate {
             return Err(ManifestError::DuplicateIdentifier { line });
         }
+        previous = Some(identifier);
         references.push(materialize(BorrowedReference {
             identifier,
             sha256: digest,
@@ -210,6 +233,67 @@ mod tests {
                 parse_manifest("1", input.as_bytes()),
                 Err(ManifestError::DuplicateIdentifier { line: 2 })
             );
+        }
+    }
+
+    #[test]
+    fn accepts_every_order_and_detects_the_first_duplicate() {
+        let orders = [
+            ["a", "b", "c"],
+            ["a", "c", "b"],
+            ["b", "a", "c"],
+            ["b", "c", "a"],
+            ["c", "a", "b"],
+            ["c", "b", "a"],
+        ];
+        for separator in ["\n", "\r\n"] {
+            for order in orders {
+                let input = order.map(|id| format!("{id}\t{DIGEST}")).join(separator);
+                let references = parse_manifest("1", input.as_bytes()).unwrap();
+                assert_eq!(
+                    references
+                        .iter()
+                        .map(EvidenceReference::identifier)
+                        .collect::<Vec<_>>(),
+                    order
+                );
+                assert_eq!(count_manifest("1", input.as_bytes()), Ok(3));
+                for duplicate in order {
+                    let input = format!("{input}{separator}{duplicate}\t{DIGEST}");
+                    let error = ManifestError::DuplicateIdentifier { line: 4 };
+                    assert_eq!(count_manifest("1", input.as_bytes()), Err(error.clone()));
+                    assert_eq!(parse_manifest("1", input.as_bytes()), Err(error.clone()));
+                    assert_eq!(parse_borrowed("1", input.as_bytes()), Err(error));
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn late_inversion_retains_the_prefix_and_error_precedence() {
+        let prefix: String = (0..MAX_REFERENCES - 2)
+            .map(|index| format!("id-{index:03}\t{DIGEST}\n"))
+            .collect();
+        // O primeiro elemento fora de ordem é único, mas o seguinte repete
+        // uma identidade do prefixo crescente, não a da inversão.
+        let input = format!("{prefix}a\t{DIGEST}\nid-000\t{DIGEST}");
+        let error = ManifestError::DuplicateIdentifier {
+            line: MAX_REFERENCES,
+        };
+        assert_eq!(count_manifest("1", input.as_bytes()), Err(error.clone()));
+        assert_eq!(parse_manifest("1", input.as_bytes()), Err(error));
+
+        for input in [
+            format!("a\t{DIGEST}\na\tbad"),
+            format!("a\t{DIGEST}\nb\t{DIGEST}\na\tbad"),
+            format!("b\t{DIGEST}\na\t{DIGEST}\nb\tbad"),
+        ] {
+            let error = ManifestError::InvalidReference {
+                line: input.lines().count(),
+                source: ReferenceError::InvalidDigest,
+            };
+            assert_eq!(count_manifest("1", input.as_bytes()), Err(error.clone()));
+            assert_eq!(parse_manifest("1", input.as_bytes()), Err(error));
         }
     }
 

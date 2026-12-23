@@ -6,6 +6,10 @@ use crate::{validate_reference, SCHEMA_VERSION};
 use std::fmt;
 
 pub const MAX_DESCRIPTOR_BYTES: usize = 4_096;
+pub const MAX_CATALOG_ENTRIES: usize = 32;
+// O separador CRLF ocupa cinco bytes; cada bloco mantém o seu limite próprio.
+pub const MAX_CATALOG_BYTES: usize =
+    MAX_CATALOG_ENTRIES * MAX_DESCRIPTOR_BYTES + (MAX_CATALOG_ENTRIES - 1) * 5;
 
 /// Limites de plausibilidade do formato; não são quotas nem capacidade observada.
 pub const MAX_CPU_THREADS: u64 = 1_024;
@@ -167,8 +171,36 @@ pub(crate) fn parse_version(value: &str) -> Option<Version> {
     Some(version)
 }
 
+/// Campos já validados, emprestados da entrada quando não são valores escalares.
+struct BorrowedDescriptor<'a> {
+    adapter_id: &'a str,
+    adapter_version: Version,
+    backend: Backend,
+    requirements: Requirements,
+    artifact_sha256: &'a str,
+}
+
 /// Valida o descritor integralmente; nenhum resultado parcial é devolvido em erro.
 pub fn parse_descriptor(version: &str, input: &[u8]) -> Result<AdapterDescriptor, DescriptorError> {
+    let descriptor = parse_borrowed_descriptor(version, input)?;
+    Ok(AdapterDescriptor {
+        adapter_id: descriptor.adapter_id.to_owned(),
+        adapter_version: descriptor.adapter_version,
+        backend: descriptor.backend,
+        requirements: descriptor.requirements,
+        artifact_sha256: descriptor.artifact_sha256.to_owned(),
+    })
+}
+
+/// Valida o mesmo formato sem materializar identificador ou digest próprios.
+pub fn validate_descriptor(version: &str, input: &[u8]) -> Result<(), DescriptorError> {
+    parse_borrowed_descriptor(version, input).map(|_| ())
+}
+
+fn parse_borrowed_descriptor<'a>(
+    version: &str,
+    input: &'a [u8],
+) -> Result<BorrowedDescriptor<'a>, DescriptorError> {
     if version != SCHEMA_VERSION {
         return Err(DescriptorError::UnsupportedVersion);
     }
@@ -238,13 +270,99 @@ pub fn parse_descriptor(version: &str, input: &[u8]) -> Result<AdapterDescriptor
         return Err(invalid(8));
     }
 
-    Ok(AdapterDescriptor {
-        adapter_id: adapter_id.to_owned(),
+    Ok(BorrowedDescriptor {
+        adapter_id,
         adapter_version,
         backend,
         requirements,
-        artifact_sha256: artifact_sha256.to_owned(),
+        artifact_sha256,
     })
+}
+
+/// Catálogo declarativo: identidade do descritor não é identidade de artefacto.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CatalogError {
+    UnsupportedVersion,
+    InputTooLarge,
+    TooManyEntries,
+    Descriptor {
+        position: usize,
+        error: DescriptorError,
+    },
+    DuplicateIdentity,
+}
+
+impl fmt::Display for CatalogError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::UnsupportedVersion => f.write_str("versão de contrato não suportada"),
+            Self::InputTooLarge => f.write_str("catálogo excede o limite de bytes"),
+            Self::TooManyEntries => f.write_str("catálogo excede o limite de descritores"),
+            Self::Descriptor { position, error } => write!(f, "descritor {position}: {error}"),
+            Self::DuplicateIdentity => f.write_str("identidade declarada repetida no catálogo"),
+        }
+    }
+}
+
+impl std::error::Error for CatalogError {}
+
+fn catalog_key(descriptor: &AdapterDescriptor) -> (&str, u64, u64, u64) {
+    let version = descriptor.adapter_version;
+    (
+        descriptor.adapter_id.as_str(),
+        version.major,
+        version.minor,
+        version.patch,
+    )
+}
+
+fn add_catalog_entry(
+    version: &str,
+    entries: &mut Vec<AdapterDescriptor>,
+    block: &[u8],
+) -> Result<(), CatalogError> {
+    if entries.len() == MAX_CATALOG_ENTRIES {
+        return Err(CatalogError::TooManyEntries);
+    }
+    let entry = parse_descriptor(version, block).map_err(|error| CatalogError::Descriptor {
+        position: entries.len() + 1,
+        error,
+    })?;
+    entries.push(entry);
+    Ok(())
+}
+
+/// Validar 1–32 descritores completos, sem localizar ou executar adaptadores.
+/// Uma linha "---" separa blocos; não há separador inicial, final ou repetido.
+/// A saída canónica ordena ID e os três componentes numéricos da versão.
+/// Dois descritores com o mesmo ID e versão são erro, mesmo se iguais.
+pub fn parse_catalog(version: &str, input: &[u8]) -> Result<Vec<AdapterDescriptor>, CatalogError> {
+    if version != SCHEMA_VERSION {
+        return Err(CatalogError::UnsupportedVersion);
+    }
+    if input.len() > MAX_CATALOG_BYTES {
+        return Err(CatalogError::InputTooLarge);
+    }
+
+    let mut entries = Vec::new();
+    let mut start = 0;
+    let mut offset = 0;
+    for line in input.split_inclusive(|&byte| byte == b'\n') {
+        if line == b"---\n" || line == b"---\r\n" || line == b"---" {
+            add_catalog_entry(version, &mut entries, &input[start..offset])?;
+            start = offset + line.len();
+        }
+        offset += line.len();
+    }
+    add_catalog_entry(version, &mut entries, &input[start..])?;
+    entries.sort_unstable_by(|a, b| catalog_key(a).cmp(&catalog_key(b)));
+    if entries
+        .windows(2)
+        .any(|pair| catalog_key(&pair[0]) == catalog_key(&pair[1]))
+    {
+        return Err(CatalogError::DuplicateIdentity);
+    }
+    Ok(entries)
 }
 
 #[cfg(test)]
@@ -288,6 +406,114 @@ mod tests {
 
     fn with(overrides: &[(usize, &str)]) -> Result<AdapterDescriptor, DescriptorError> {
         parse_descriptor("1", document(&rows(overrides), "\n").as_bytes())
+    }
+
+    #[test]
+    fn catalog_canonical_order_and_numeric_versions() {
+        let first = document(&rows(&[(1, "1.10.0")]), "\n");
+        let second = document(&rows(&[(1, "1.2.3")]), "\n");
+        let third = document(&rows(&[(0, "another-adapter")]), "\n");
+        let input = format!("{first}---\n{second}---\n{third}");
+        let expected = parse_catalog("1", input.as_bytes()).unwrap();
+        assert_eq!(expected.len(), 3);
+        assert_eq!(expected[0].adapter_id, "another-adapter");
+        assert_eq!(expected[1].adapter_version.to_string(), "1.2.3");
+        assert_eq!(expected[2].adapter_version.to_string(), "1.10.0");
+        let reverse = format!("{third}---\n{second}---\n{first}");
+        for newline in ["\n", "\r\n"] {
+            let input = reverse.trim_end().replace('\n', newline);
+            assert_eq!(parse_catalog("1", input.as_bytes()), Ok(expected.clone()));
+        }
+    }
+
+    #[test]
+    fn catalog_rejects_duplicate_and_invalid_late_entry() {
+        let first = document(&rows(&[]), "\n");
+        let changed = document(&rows(&[(3, "8")]), "\n");
+        for duplicate in [&first, &changed] {
+            let input = format!("{first}---\n{duplicate}");
+            assert_eq!(
+                parse_catalog("1", input.as_bytes()),
+                Err(CatalogError::DuplicateIdentity)
+            );
+        }
+        let invalid = document(&rows(&[(0, "../private")]), "\n");
+        for input in [
+            String::new(),
+            format!("---\n{first}"),
+            format!("{first}---\n"),
+            format!("{first}---\n---\n{first}"),
+            format!("{first}---\n{invalid}"),
+            format!("{first}---\r{first}"),
+        ] {
+            let error = parse_catalog("1", input.as_bytes()).unwrap_err();
+            assert!(!error.to_string().contains("../private"));
+        }
+    }
+
+    #[test]
+    fn catalog_enforces_block_count_and_total_limits() {
+        let entries: Vec<String> = (0..=MAX_CATALOG_ENTRIES)
+            .map(|index| {
+                let id = format!("fixture-{index:02}");
+                document(&rows(&[(0, &id)]), "\n")
+            })
+            .collect();
+        let full = entries[..MAX_CATALOG_ENTRIES].join("---\n");
+        assert_eq!(
+            parse_catalog("1", full.as_bytes()).unwrap().len(),
+            MAX_CATALOG_ENTRIES
+        );
+        assert_eq!(
+            parse_catalog("1", entries.join("---\n").as_bytes()),
+            Err(CatalogError::TooManyEntries)
+        );
+        assert_eq!(
+            parse_catalog("1", &vec![b'x'; MAX_CATALOG_BYTES + 1]),
+            Err(CatalogError::InputTooLarge)
+        );
+        assert_eq!(
+            parse_catalog("1", &vec![b'x'; MAX_DESCRIPTOR_BYTES + 1]),
+            Err(CatalogError::Descriptor {
+                position: 1,
+                error: DescriptorError::InputTooLarge,
+            })
+        );
+        assert_eq!(
+            parse_catalog("2", full.as_bytes()),
+            Err(CatalogError::UnsupportedVersion)
+        );
+    }
+
+    #[test]
+    fn validation_only_matches_owned_descriptor() {
+        for newline in ["\n", "\r\n"] {
+            for overrides in [
+                &[][..],
+                &[(0, "A")][..],
+                &[(1, "1.2")][..],
+                &[(2, "cpu")][..],
+                &[(3, "0")][..],
+                &[(8, "host")][..],
+                &[(9, "bad")][..],
+                &[(0, "A"), (9, "bad")][..],
+            ] {
+                let input = document(&rows(overrides), newline);
+                for version in ["1", "2"] {
+                    assert_eq!(
+                        validate_descriptor(version, input.as_bytes()),
+                        parse_descriptor(version, input.as_bytes()).map(|_| ())
+                    );
+                }
+            }
+        }
+        let oversized = vec![b'x'; MAX_DESCRIPTOR_BYTES + 1];
+        for input in [b"".as_slice(), b"\xff", &oversized] {
+            assert_eq!(
+                validate_descriptor("1", input),
+                parse_descriptor("1", input).map(|_| ())
+            );
+        }
     }
 
     #[test]

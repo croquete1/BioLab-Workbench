@@ -2,13 +2,16 @@
 import argparse
 from html import escape
 import json
+from pathlib import Path
 
 if __package__:
-    from .cli_exit import exit_cli, report_error, write_output
+    from .workspace_output import publish
+    from .cli_exit import exit_cli, report_error
     from .hardware_summary import parse_report
     from .panel_contract import validate_comparison, validate_references
 else:
-    from cli_exit import exit_cli, report_error, write_output
+    from workspace_output import publish
+    from cli_exit import exit_cli, report_error
     from hardware_summary import parse_report
     from panel_contract import validate_comparison, validate_references
 
@@ -118,6 +121,8 @@ nav ul {{ display: flex; flex-wrap: wrap; gap: .75rem 1.25rem;
           padding: 0; list-style: none; }}
 a {{ color: #154e78; text-underline-offset: .15em; }}
 :focus-visible, main:focus, section:focus {{ outline: 3px solid #154e78; outline-offset: 3px; }}
+/* O conteúdo principal pode tocar nas bordas do ecrã; manter o foco dentro. */
+main:focus {{ outline-offset: -3px; }}
 .skip-link {{ position: absolute; top: .5rem; left: .5rem; z-index: 1;
               padding: .5rem .75rem; background: white; transform: translateY(-200%); }}
 .skip-link:focus {{ transform: none; }}
@@ -218,13 +223,15 @@ consumidor de inventário v6.</p>
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.parse_args()
+    parser.add_argument('--output', type=Path, metavar='NOVO_FICHEIRO',
+                        help='publicar sem substituir ficheiros; exige hard links')
+    args = parser.parse_args()
     # Gerar integralmente antes de escrever; não publicar um sucesso parcial.
     try:
         page = render_panel().encode('utf-8')
     except ValueError:
         return report_error('Fixture de demonstração inválida.', 2)
-    return write_output(page)
+    return publish(page, args.output)
 
 
 if __name__ == '__main__':

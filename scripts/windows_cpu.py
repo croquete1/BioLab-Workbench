@@ -53,7 +53,11 @@ def read_core_records(query, last_error):
         if query(RELATION_CORE, buffer, ctypes.byref(length)):
             if not 0 < length.value <= capacity:
                 raise ValueError('comprimento devolvido inválido')
-            return buffer.raw[:length.value]
+            # Preservar a cópia rápida quando a capacidade está preenchida.
+            # Caso contrário, não materializar a cauda que a API não devolveu.
+            if length.value == capacity:
+                return buffer.raw
+            return ctypes.string_at(buffer, length.value)
         if last_error() != INSUFFICIENT_BUFFER or length.value <= capacity:
             raise OSError('leitura da topologia indisponível')
         # Verificar o excesso também na última tentativa, antes de desistir.

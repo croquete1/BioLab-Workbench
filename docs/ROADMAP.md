@@ -2,7 +2,11 @@
 
 **Revisão 0.4 · 2026-12-08 · 14 fases / 47 critérios**
 
-Estado desta checklist: **3/47 critérios encerrados; 1/14 fases encerradas (F00)**, com referência à fundação integrada e ao CI pós-merge. O estado oficial é o da checklist na main; F01–F13 permanecem abertas. `[x]` só com referência à evidência na main e validação pós-merge; `[ ]` significa aberto. O validador aceita quebras LF, CRLF e CR; separadores Unicode ou de controlo não podem criar critérios. Não medir avanço por número de commits. Não antecipar autonomia/distribuição para compensar critérios em falta.
+Estado desta checklist: **3/47 critérios encerrados; 1/14 fases encerradas (F00)**.
+
+O estado oficial é o da checklist na main, com referência à evidência integrada e ao CI pós-merge. O resumo inicial é verificado automaticamente: deve refletir as contagens e identificar todas as fases integralmente encerradas (ou `nenhuma`), na ordem da checklist. `[x]` só com referência à evidência na main e validação pós-merge; `[ ]` significa aberto. Cada critério fechado termina com um único marcador `Evidência:` seguido do URL canónico do commit na main (SHA de 40 caracteres hexadecimais minúsculos); não incluir texto posterior nem esse marcador de fecho em critérios abertos. A validação sintática não é um renderizador Markdown nem prova do mérito da evidência. O validador aceita quebras LF, CRLF e CR; separadores Unicode ou de controlo não podem criar critérios. Não medir avanço por número de commits. Não antecipar autonomia/distribuição para compensar critérios em falta.
+
+Os títulos das fases e as descrições dos critérios usam texto simples, com pelo menos uma letra ou número. Coloca endereços web, endereços de e-mail, ligações, ênfase e outros elementos Markdown nas notas fora da checklist. O sufixo canónico `Evidência:` dos critérios fechados mantém-se.
 
 ## F00 — Fundação e governação
 - [x] F00.1 Nome, proprietário, visibilidade e licença do código original aprovados; repo publicado. Evidência: https://github.com/croquete1/BioLab-Workbench/commit/8d80928d798323a38fa7861c3dd34d5a9598e5ea
@@ -127,11 +131,11 @@ A1–A3 são entregas preparatórias, não novos critérios. As próximas frente
 
 ### Vertente B — aceitação e validação científica
 
-Manter o dossier [#7](https://github.com/croquete1/BioLab-Workbench/issues/7) como ponto único de decisão F01.1–F01.3. Sem revisor qualificado, manter explicitamente bloqueados a seleção e incorporação de componentes científicos, a execução de upstreams, os direitos de dados/pesos, a decisão final do ADR e toda a validação que dependa desses gates. F02.3, F08.2 e F11 não são atalhos de desenvolvimento: autorização, isolamento e computação distribuída conservam os requisitos de revisão independente e aprovação humana aplicáveis. Não instalar, executar ou distribuir recursos não autorizados. A prova de software sintético não é prova científica.
+Manter o dossier [#7](https://github.com/croquete1/BioLab-Workbench/issues/7) como ponto único de decisão F01.1–F01.3. As decisões documentais F01.1/F01.3 seguem o regime assistido registado em AGENTS.md: revisão técnica identificada como não independente e aprovação explícita do proprietário por item e SHA. Isto não equivale a licença nem a autorização de execução. Para F01.2, a revisão humana qualificada do harness sintético no SHA 7306c5be5cf4f3a7dc98f03c805fe6c80311b127 foi registada; a prova continua sintética. Antes de smoke tests upstream, falta aprovação humana separada do âmbito, comandos e recursos por sistema operativo, além de direitos e inputs elegíveis. Não instalar, executar ou distribuir recursos não autorizados. F02.3, F08.2 e F11 conservam os respetivos gates de revisão independente, autorização e isolamento.
 
 ### Medição de progresso
 
-Manter o denominador de 47 critérios e 14 fases. Reportar separadamente entregas preparatórias, evidência residual e critérios integralmente encerrados; não somar percentagens de subtarefas à checklist. A meta 6/47 continua condicionada à aceitação integral da F01. Enquanto bloqueada, maximizar entregas úteis da vertente A sem reclassificar critérios ou baixar gates. Quando surgir revisor elegível, retomar a vertente B com as evidências já produzidas e os requisitos originais.
+Manter o denominador de 47 critérios e 14 fases. Reportar separadamente entregas preparatórias, evidência residual e critérios integralmente encerrados; não somar percentagens de subtarefas à checklist. A meta 6/47 continua condicionada à aceitação integral da F01. Enquanto bloqueada, maximizar entregas úteis da vertente A sem reclassificar critérios ou baixar gates. Prosseguir a vertente B com a evidência já produzida, mantendo separados aprovação documental, autorização de execução e validação científica.
 
 ## Âmbito e dependências do BioLab Compute Hub
 

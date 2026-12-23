@@ -9,6 +9,8 @@ STATES = ('added', 'removed', 'changed', 'unchanged')
 COMMON = {'schema_version', 'format_valid', 'content_verified', 'review_verified'}
 IDENTIFIER = re.compile(r'[a-z0-9](?:[a-z0-9-]{0,62}[a-z0-9])?')
 DIGEST = re.compile(r'[0-9a-f]{64}')
+_REFERENCE_FIELDS = frozenset({'identifier', 'sha256'})
+_COMPARISON_ENTRY_FIELDS = frozenset({'identifier', 'state', 'previous_sha256', 'current_sha256'})
 
 
 def require(condition):
@@ -17,7 +19,9 @@ def require(condition):
 
 
 def fields(value, expected):
-    require(type(value) is dict and value.keys() == expected)
+    # Evitar a chamada auxiliar no percurso válido; preservar o diagnóstico.
+    if not (type(value) is dict and value.keys() == expected):
+        require(False)
 
 
 def header(report, extra):
@@ -29,16 +33,19 @@ def header(report, extra):
 
 
 def identity(value):
-    require(type(value) is str and IDENTIFIER.fullmatch(value) is not None)
+    if not (type(value) is str and IDENTIFIER.fullmatch(value) is not None):
+        require(False)
 
 
 def digest(value):
-    require(type(value) is str and DIGEST.fullmatch(value) is not None
-            and value != '0' * 64)
+    if not (type(value) is str and DIGEST.fullmatch(value) is not None
+            and value != '0' * 64):
+        require(False)
 
 
 def count(value, maximum):
-    require(type(value) is int and 0 <= value <= maximum)
+    if not (type(value) is int and 0 <= value <= maximum):
+        require(False)
 
 
 def validate_references(report):
@@ -50,7 +57,7 @@ def validate_references(report):
     require(report['reference_count'] == len(entries))
     seen = set()
     for entry in entries:
-        fields(entry, {'identifier', 'sha256'})
+        fields(entry, _REFERENCE_FIELDS)
         identifier = entry['identifier']
         identity(identifier)
         digest(entry['sha256'])
@@ -66,7 +73,7 @@ def validate_comparison(report):
     actual = dict.fromkeys(STATES, 0)
     previous_id = ''
     for entry in entries:
-        fields(entry, {'identifier', 'state', 'previous_sha256', 'current_sha256'})
+        fields(entry, _COMPARISON_ENTRY_FIELDS)
         identifier = entry['identifier']
         identity(identifier)
         # O produtor Rust devolve uma união ordenada e sem duplicados.
@@ -89,6 +96,24 @@ def validate_comparison(report):
     common = actual['changed'] + actual['unchanged']
     require(1 <= common + actual['removed'] <= MAX_REFERENCES)
     require(1 <= common + actual['added'] <= MAX_REFERENCES)
+
+
+def validate_manifest_pair(references, comparison):
+    """Conferir o lado atual sem depender da ordem original das referências."""
+    validate_references(references)
+    validate_comparison(comparison)
+    declared = {entry['identifier']: entry['sha256']
+                for entry in references['references']}
+    current = {entry['identifier']: entry['current_sha256']
+               for entry in comparison['entries'] if entry['current_sha256'] is not None}
+    if declared != current:
+        raise ValueError('Descrição não coincide com o manifesto atual.')
+
+
+def validate_pair_document(data):
+    fields(data, {'schema_version', 'references', 'comparison'})
+    require(type(data['schema_version']) is int and data['schema_version'] == 1)
+    validate_manifest_pair(data['references'], data['comparison'])
 
 
 # Descritor de adaptador v1: espelha os limites do contrato Rust (src/adapter.rs).
