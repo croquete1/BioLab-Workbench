@@ -59,7 +59,7 @@ def check_pr_association(execution, pr):
                    'Repositório da associação de PR divergente.')
 
 
-def check_checkout(data, pre_jobs, post_jobs, base, head, merged):
+def check_checkout(data, pre_jobs, post_jobs, base, head, merged, *, f01=False):
     """Conferir observações de checkout e árvores declaradas (squash merge)."""
     ci.require(type(data) is dict and set(data) == {
         'pre_commit', 'post_commit', 'pre_jobs', 'post_jobs'},
@@ -84,22 +84,15 @@ def check_checkout(data, pre_jobs, post_jobs, base, head, merged):
     for observations, jobs, revision in (
             (data['pre_jobs'], pre_jobs, pre['sha']),
             (data['post_jobs'], post_jobs, merged)):
-        ci.require(type(observations) is list and len(observations) == len(ci.CHECKS),
-                   'Observações de checkout incompletas.')
-        expected = {job['id'] for job in jobs['jobs']}
-        seen = set()
-        for row in observations:
-            ci.require(type(row) is dict and set(row) == {'job_id', 'sha'}
-                       and type(row['job_id']) is int
-                       and row['job_id'] in expected and row['job_id'] not in seen
-                       and row['sha'] == revision, 'Checkout de job divergente ou repetido.')
-            seen.add(row['job_id'])
-        ci.require(seen == expected, 'Observações de checkout incompletas.')
+        # A verificação da fotografia integral precede a associação aos oito checkouts.
+        expected = {job['id'] for job in jobs['jobs'] if not f01 or job['name'] in ci.CHECKS}
+        ci.require(len(expected) == len(ci.CHECKS), 'Observações de checkout incompletas.')
+        ci.check_observations(observations, expected, revision)
     return pre['tree']['sha']
 
 
 def check_pair(pr, pre, pre_jobs, post, post_jobs, checkout, *, number, base, head, merged,
-               pre_run, pre_attempt, post_run, post_attempt, versions):
+               pre_run, pre_attempt, post_run, post_attempt, versions, f01=False):
     """Verificar a relação declarada e os dois percursos integrais de jobs."""
     branch = check_pr(pr, number, base, head, merged)
     ci.check_identity(head, pre_run, pre_attempt)
@@ -112,12 +105,12 @@ def check_pair(pr, pre, pre_jobs, post, post_jobs, checkout, *, number, base, he
         ci.check_run(execution, revision, run, attempt,
                      expected_event=event, expected_branch=ref)
         ci.check_jobs(jobs, revision, run, attempt, expected_versions=versions,
-                      expected_branch=ref, declared_branch=ref, require_runner_labels=True)
+                      expected_branch=ref, declared_branch=ref, require_runner_labels=True, f01=f01)
     ci.require({job['id'] for job in pre_jobs['jobs']}.isdisjoint(
         job['id'] for job in post_jobs['jobs']), 'Identidades de jobs reutilizadas.')
     check_pr_association(pre, pr)
     # A observação do checkout continua obrigatória, com ou sem associação.
-    check_checkout(checkout, pre_jobs, post_jobs, base, head, merged)
+    check_checkout(checkout, pre_jobs, post_jobs, base, head, merged, f01=f01)
     return versions
 
 
@@ -127,6 +120,8 @@ def main(argv=None):
                  'checkout'):
         parser.add_argument(name, type=Path)
     parser.add_argument('--number', type=int, required=True)
+    parser.add_argument('--f01', action='store_true',
+                        help='exigir provas sintéticas e upstream-smoke inativo antes e depois do merge')
     for name in ('base', 'head', 'merged'):
         parser.add_argument('--' + name, required=True)
     for name in ('pre-run', 'pre-attempt', 'post-run', 'post-attempt'):
@@ -150,15 +145,18 @@ def main(argv=None):
                       args.checkout)),
                    number=args.number, base=args.base, head=args.head, merged=args.merged,
                    pre_run=args.pre_run, pre_attempt=args.pre_attempt, post_run=args.post_run,
-                   post_attempt=args.post_attempt, versions=versions)
+                   post_attempt=args.post_attempt, versions=versions, f01=args.f01)
     except OSError:
         return report_error('CI merge: falha de leitura da fotografia.', 1)
     except ci.AuditContractError as error:
         return report_error(f'CI merge: {error}', 2)
     except (ValueError, KeyError, TypeError, RecursionError, OverflowError):
         return report_error('CI merge: fotografias incoerentes ou insuficientes.', 2)
+    profile = ('F01.2 pré e pós-merge com provas sintéticas e upstream-smoke SKIPPED.\n'
+               if args.f01 else '')
     return write_output(('CI merge: proteção e correspondência declarada da PR conferidas; '
                          '8/8 jobs pré-merge e 8/8 pós-merge, passos e matriz exata conferidos.\n'
+                         f'{profile}'
                          'Checkout declarado dos 16 jobs, pais e igualdade de árvores conferidos.\n'
                          'Associação REST pré-merge conferida quando fornecida; ausência não prova ligação.\n'
                          'Autenticidade, atualidade, ancestralidade na main, árvore efetivamente '

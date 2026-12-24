@@ -1,5 +1,86 @@
 # Estado e continuidade
 
+## F01.2 — recolha Linux e identidade de versão
+
+**F01.2 aberta, 4/47 critérios na main.** A [prova POSIX da #577](F01-EXTERNAL-REVIEW.md) usa ext4 num Linux emulado dentro do Docker. O utilizador sem capacidades cria a árvore diretamente em /work na máquina virtual. Não existe montagem no namespace exterior do Docker. A quota incide sobre blocos alocados, incluindo os diretórios. O convidado recebe 10 GiB úteis no início.
+
+Na #577, a [validação de 7c20fd7](https://github.com/croquete1/BioLab-Workbench/actions/runs/51635292084) e os sete workflows sintéticos passaram. A matriz 61d29c7d888e11f0411da3e149e2c07e6845f22387c9d86b5d26293c5f8e37d4 cobre seis recibos, 22 runners e 16 checkouts. A revisão seguinte exige identidade dos iniciadores, privacidade explícita nos pares externos OpenMM e avaliação de direitos separada das licenças e avisos. Revalidar no novo SHA. Na base 6fc9b2a continuam ausentes os seis workflows de produção e não foi identificado um produtor privado elegível.
+
+A conferência criptográfica de OpenMM na #577 restringe o ficheiro de confiança à instância privada GitHub. Em Windows, o gh 2.108.0 portátil com hash conferido aceitou os dois arquivos públicos do próprio CLI com a raiz pública e recusou ambos com a raiz privada isolada. O [controlo positivo publicado pelo GitHub](https://github.com/cli/cli/tree/v2.108.0/pkg/cmd/attestation/test/data) passou com a raiz privada isolada. A cópia alterada foi recusada. Falta a entrega privada de um produtor OpenMM qualificado. No [CI de 100d2e2](https://github.com/croquete1/BioLab-Workbench/actions/runs/51641226941), docs Windows atingiu o limite global de 10 minutos quatro segundos após iniciar o teste de teclado. Repetir a matriz integral mantendo o limite. Manter as compilações reais bloqueadas.
+
+Em 1267a45 passaram a validação e os seis perfis. A [sonda Linux de ambientes](https://github.com/croquete1/BioLab-Workbench/actions/runs/51642988373) falhou sem registo positivo da recusa de processos. O observador concorrente precisava de criar processos durante a saturação. O PID 1 passa a ler pids.events antes da prontidão e depois da espera de 15 segundos, sem polling. Exigir tanto a recusa de docker exec como o aumento do contador max nessa janela. Mantêm-se os limites. Revalidar em Linux.
+
+Na #577, a revisão offline de f1c8c96 encontrou dois defeitos. A verificação de produção agora exige o recibo v2 ligado ao manifesto integral de cada execução. A medição de CPU tem de caber na duração observada e esta na janela do job. As fixtures dos seis perfis exercitam a substituição simultânea de SBOM, o recibo antigo e a combinação de 1 ms com 3 600 000 000 µs de CPU. Revalidar o novo SHA e obter provas reais. [Protocolo e migração](F01-EXTERNAL-REVIEW.md).
+
+Na revisão offline de 0aa429e, os seis perfis aceitavam um checkout como único passo declarado do signatário sem autorizar execução. A #577 passa a exigir a [sequência de produção](F01-EXTERNAL-REVIEW.md) integral e tempos de receção e assinatura nos passos correspondentes. As fixtures cobrem ambos os runs por perfil. Continuam necessárias a definição revista do workflow, a prova independente de identidade e custódia e a validação do novo SHA.
+
+Em Windows com Docker Desktop, ext4 preparado no Ubuntu e disco reservado em NTFS, o ensaio de desenvolvimento da imagem e4d069e7 gravou 80 × 128 MiB, confirmou ENOSPC, releu após remontagem e recuperou o espaço. Com 79 partes ainda presentes, duas compilações C++ com G++, assembler e ligação relocável produziram os mesmos objetos, dependências e mapa. A prova de mawk passou na mesma árvore. Na repetição com o código de 0ba812b, a transferência durou 232 604 ms, com 275 078 ms no total e pico de 1 065 332 736 bytes no cgroup. Foram conferidos 10 737 795 072 bytes de blocos distintos incluindo metadados. Noutro ensaio de 1 GiB, forcei a expiração aos dois segundos e confirmei o erro e a limpeza da imagem. O ensaio usa código sintético fixo e um adaptador de armazenamento local. A imagem incorpora libc6 2.39-0ubuntu8.14 do índice de segurança assinado.
+
+No HEAD intermédio 4ddc52c e integração 0edca8b passaram os oito workflows. As transferências Linux de [RDKit](https://github.com/croquete1/BioLab-Workbench/actions/runs/51494015762), [Mol*](https://github.com/croquete1/BioLab-Workbench/actions/runs/51494015815) e [OpenMM](https://github.com/croquete1/BioLab-Workbench/actions/runs/51494015873) duraram 313 257, 160 569 e 245 087 ms. O auditor anterior rejeitava a fotografia completa pela presença do job manual inativo. A repetição local com --ci confirmou seis assinaturas efémeras, 22 runners distintos, 16 checkouts e upstream-smoke sem runner nem passos. Digest da matriz ff2243d65c8744e9fbd2c5954041a94f1e3b29a84fe46fcaf077008431f5704c. Repetir a verificação no novo HEAD.
+
+No HEAD intermédio 70ab5cb a [sonda Linux RDKit](https://github.com/croquete1/BioLab-Workbench/actions/runs/51488809975) anterior atingiu o limite do transporte durante a releitura. O protocolo v2 comprime apenas o tráfego pelos pipes e distingue duração de transferência, bytes transportados e bytes no disco. Mantém o limite de 420 segundos, a reserva física e a verificação de blocos. Revalidar os seis perfis no HEAD e integração correntes.
+
+No HEAD intermédio a70f264 e integração f92acd0 os perfis Linux [RDKit](https://github.com/croquete1/BioLab-Workbench/actions/runs/51486956865), [Mol*](https://github.com/croquete1/BioLab-Workbench/actions/runs/51486956907) e [OpenMM](https://github.com/croquete1/BioLab-Workbench/actions/runs/51486956770) passaram o ensaio sintético com reserva física por posix_fallocate. Os seis recibos Windows/Linux foram verificados, com doze runners, seis chaves efémeras e um proprietário. O digest da matriz foi f68eb509408561da9557a33d5b312b947775517cea850f9a6ce0383705c6fd14. Repetir a conferência por HEAD e base.
+
+Na main 6fc9b2a faltam os seis workflows de produção. A #577 permite conferir duas entregas por perfil com --handoff, reverificar os dois bundles SLSA com --sigstore-root e validar uma contra-assinatura com --witness. A integração completa usa fixtures. A conferência criptográfica em Windows e Linux usou os arquivos assinados do GitHub CLI como controlo externo. As três tentativas do mesmo run não satisfazem as duas execuções distintas.
+
+O próximo passo é a revisão humana qualificada e independente do isolamento e das identidades sobre o diff e o CI exatos. Continuam pendentes aprovação específica por SO, produtor qualificado, signatário independente, ambiente privado OpenMM e prova de materiais e direitos. Os builds reais, a comparação de composição binária e os smoke tests nos dois sistemas permanecem por executar.
+
+### Ensaios anteriores em perfis separados
+
+Cada parágrafo abaixo regista os limites da respetiva prova. Não somar as capacidades nem aplicar os resultados anteriores a outro perfil.
+
+A #577 acrescenta acesso POSIX direto pelo GCC nativo à árvore dinâmica do supervisor. O perfil é limitado a C fixo, uma saída reservada por operação e releitura pelo cliente Docker. Não concede acesso POSIX geral ao contentor nem autoriza candidatos.
+
+A #577 liga a árvore dinâmica gerida pelo supervisor ao contentor Linux. O processo isolado escolhe os nomes sob regras restritas, pede a escrita e relê a saída de mawk. A quota lógica de 10 GiB inclui o ficheiro inicial e as saídas. Continuam pendentes acesso POSIX direto à árvore, revisão independente e compilação dos candidatos.
+
+A #577 acrescenta uma prova Linux de ficheiros nativos pré-criados com Landlock e limites rígidos por ficheiro. É uma prova separada no runner para GCC com entrada fixa. Continuam pendentes uma árvore dinâmica com limite agregado, o isolamento integrado e a qualificação independente para compilações reais.
+
+A #577 prepara uma imagem XFS descartável de 11 GiB, mede a geometria e conta as montagens XFS com quota de projeto visíveis no runner. A preparação não ativa pquota nem demonstra 10 GiB graváveis pelo compilador. A F01.2 continua aberta.
+
+A #577 acrescenta no Linux uma árvore de ficheiros gerida pelo supervisor. O ficheiro de dados e a saída do compilador partilham a quota de 10 GiB. Os caminhos continuam inacessíveis ao contentor. O perfil nativo Linux permanece aberto. Os recibos identificam o proprietário comum dos dois jobs.
+
+A #577 testa a quota NTFS de 10 GiB no AppContainer com reserva física de 256 MiB para metadados. O ensaio exige recusa de excesso e escrita de bytecode após libertação de espaço. Não extrapolar o resultado para Linux ou para os compiladores dos upstreams.
+
+A #577 substitui a prova de armazenamento limitada ao anfitrião por uma prova de fluxo dedicado de 10 GiB. A escrita e a releitura isoladas são sequenciais, numa fase separada da compilação. O contrato de produção continua bloqueado até demonstrar espaço útil para ficheiros dos compiladores, revisão qualificada, proveniência e identidade independente do signatário.
+
+A #577 mede um ficheiro residente na sandbox durante a compilação repetida de uma fixture fixa. O alvo de teste é 5 GiB no tmpfs e 10 112 MiB no NTFS. Ambos ficam abaixo de 10 GiB. Os campos resident_verified_bytes e compiler não qualificam o produtor nem substituem a compilação dos candidatos.
+
+A #577 acrescenta escrita e releitura de 10 GiB no armazenamento temporário do runner, carga sintética de pelo menos 20 segundos na sandbox e verificação da separação dos jobs. O ficheiro de capacidade não entra na sandbox. Os 10 GiB úteis no isolamento e a identidade independente do signatário continuam por demonstrar.
+
+A #577 passa a testar cancelamento após escrita sintética de 16 MiB nos dois sistemas. O perfil Windows usa AppContainer, Job Object e VHDX expansível com teto de 10 GiB. A capacidade formatada e o espaço livre são registados separadamente. Linux mantém tmpfs. O ensaio não prova 10 GiB utilizáveis nem compilação sustentada.
+
+A #577 acrescenta leitura dos limites no cgroup Linux e num Job Object Windows antes de iniciar a carga, com assinatura efémera de recibos sintéticos noutro job. Ainda faltam disco real de 10 GiB, prova sob carga sustentada, identidade independente do signatário e revisão do isolamento. Não autoriza produção.
+
+A [#577](F01-EXTERNAL-REVIEW.md) propõe seis workflows de qualificação sintética. Cada um identifica o perfil e verifica o ambiente antes de testar o isolamento. Continuam em falta os seis fluxos de produção atestada. F01.2 aberta. A presença de um ficheiro no inventário não prova capacidade de produção.
+
+Na [revisão v3 da #577](F01-EXTERNAL-REVIEW.md) foram conferidos oito textos RDKit, 59 textos Mol* e dez ficheiros históricos OpenMM. Regenerar contratos v1/v2 com vínculos por componente. Na main 6fc9b2a existem 0/6 workflows de produção previstos. Próximo passo para RDKit e Mol* é a revisão do produtor e isolamento antes de ativar builds. OpenMM requer outro proprietário e ambiente privado. F01.2 aberta, sem aprovação de direitos ou execução.
+
+A anterior [revisão v2 da #577](F01-EXTERNAL-REVIEW.md) exige cobertura nativa RDKit por mapa, correspondência dos avisos Mol* e ligação dos plugins ao núcleo OpenMM no grafo documental. As wheels publicadas têm 305 imagens nativas observadas. A revisão da main 6fc9b2a encontrou apenas docs.yml e nenhum ambiente GitHub configurado. Não foi demonstrado produtor privado externo elegível. Builds próprios e smoke tests NOT_RUN. Não reutilizar contratos v1.
+
+A #577 prepara [seis contratos de entrega](F01-EXTERNAL-REVIEW.md) com materiais do perfil efetivo, requisitos do produtor e inventário de provas. O preflight rejeita componentes desligados, referências em falta, alteração dos documentos e troca de contrato. As provas locais usam fixtures. Nenhuma construção, assinatura ou entrega real foi realizada. Falta obter do produtor qualificado o fecho transitivo demonstrado nos artefactos, os direitos aplicáveis e os relatórios assinados. F01.2 aberta.
+
+A [consulta por digest](F01-EXTERNAL-REVIEW.md) da #577 não recuperou atestações no GitHub ou no índice Rekor v1. Foram comparadas as imagens históricas dos produtores e do CI. A prova complementar usa os rótulos dos planos sem alterar os oito checks. O leitor de evidência rejeita rótulos adicionais e campos de composição não declarados. Nenhum produtor admitido.
+
+A [qualificação de origem](F01-EXTERNAL-REVIEW.md) da #577 liga os seis planos a três inventários e 37 ficheiros por SHA-256 e blob Git. A cópia OpenMM em examples também consta das exclusões por identidade. Os arquivos RDKit e Mol* passaram os controlos estáticos descritos no dossier. Os quatro hashes OpenMM publicados coincidem com o registo. Continuam em falta atestações das entregas pretendidas, composição e direitos completos, produtor qualificado e validação dos ambientes reais. Execução NOT_RUN.
+
+A #577 acrescenta uma segunda prova sintética Windows com VHDX de 1 GiB após a limpeza do volume de 128 MiB. Ambas exigem erro de disco cheio, reposição de espaço e limpeza. Uma escrita parcial isolada deixa de contar como prova. O [dossier externo](F01-EXTERNAL-REVIEW.md) separa a revisão da PR, a qualificação dos seis planos e a autorização dos ensaios. Não existe aprovação externa registada para esta revisão.
+
+Base 6fc9b2a, [reserva](https://github.com/croquete1/BioLab-Workbench/issues/7#issuecomment-8000476507). Em Windows com Docker Engine Linux 29.10.2, a imagem Ubuntu fixada no CI escreveu uma mensagem em tmpfs e leu-a no processo. Após a saída, docker cp falhou com código 1 por ausência do ficheiro. A correção usa docker start --attach com stdout limitado a marcador, 4096 bytes e LF. O temporizador termina o cliente e a limpeza exterior remove o contentor. Sem montagem gravável no anfitrião. Com rede desligada, 64 MiB, um CPU e oito PIDs, a fixture entregou a mensagem válida e rejeitou saída contínua, saída inválida, código 1 e espera de dez segundos com timeout de três. Os cinco contentores foram removidos. O limite do candidato continua em 45 segundos.
+
+A sonda comum validava a versão do motor 2026.09.3 e enviava esse valor no campo do pacote 2026.9.3. O leitor recusaria o resultado em ambos os sistemas. A sonda e o leitor distinguem agora os dois campos. Recalcular com `python -m scripts.f01_artifact_smoke --plan`. Âmbitos bloqueados Linux `f6d7482f50e1b4e9252ee3f5f9a75ba0f47b971b00cb4eb89f62a71524a83aad` e Windows `9cb56be9893a5f660518d518360e4fb4cf1bd5ca69edbd057a957dbef40a69d3`. A consulta `python -m scripts.f01_batch --check-registries` devolveu HTTP 404 para as duas wheels e Mol*. Execução upstream NOT_RUN.
+
+Revisão da [#577](https://github.com/croquete1/BioLab-Workbench/pull/577) em a5155c9. Reproduzi a aceitação de network_blocked falso seguido de verdadeiro na mesma mensagem e de texto adicional no leitor comum. A correção exige um único registo e chaves únicas após descodificação. A inspeção Docker anterior ao arranque exige agora o estado created. A sonda só aceita recusa de escrita por EACCES ou EROFS em Linux e erro 5 nos pedidos separados de escrita e anexação em Windows. A verificação da montagem só de leitura continua obrigatória. Em Windows local, o fragmento da sonda recusou a fixture gravável e aceitou a protegida. Em Docker Linux sem rede, a shell devolveu Permission denied na raiz só de leitura. Estes ensaios não qualificam o ambiente final.
+
+Alternativas para [os planos fixados](F01-BUILDS.md), sujeitas aos mesmos requisitos de revisão e autorização.
+
+- RDKit. Solicitar ao produtor uma entrega atestada com materiais, inventário, mapas e avisos para cada SO ou avaliar uma nova compilação isolada com esses elementos. Esta segunda via exige uma nova identidade e revisão do perfil de execução. Os hashes atuais das wheels não autorizam a substituição.
+- Mol*. Avaliar uma entrega só do viewer, com JS, CSS e metafile ligados à mesma atestação, avisos completos e prova offline. Os [bundles PDBe](F01-ALTERNATIVES.md) incluem o encoder excluído.
+- OpenMM. O perfil CPU privado continua dependente de direitos de uso e transferência, custódia, materiais e mapas originais. Manter fora os 97 recursos e não publicar binários. Se o perfil exigir um recurso excluído, suspender esse ensaio.
+- Antes de admitir candidatos, reproduzir com fixtures o perfil Linux da imagem fixada e o VHDX Windows de 1 GiB com as ACL do candidato. Medir a falha por quota, cancelamento e limpeza. A ausência de GPU deve ser registada como indisponibilidade, sem inferir consumo zero.
+
+Faltam artefactos elegíveis, qualificação dos perfis reais incluindo o VHDX de 1 GiB, revisão independente e autorização por sistema antes das medições. Revisão técnica por agente — não independente. F01.2 aberta, 4/47 e 1/14.
+
 ## F01.1 — revisão de requisitos dos onze candidatos
 
 F01.1 encerrada. A checklist passa a 4/47 critérios e 1/14 fases. O [inventário](UPSTREAMS.md) fixa as revisões e licenças de código dos onze candidatos. A [revisão dos 17 manifestos](F01-REVIEW.md) regista requisitos, dependências e riscos, incluindo os intervalos incompatíveis de NumPy de ToolUniverse e TDC. A verificação dos onze documentos de licença e dos manifestos usou apenas leitura em memória, sem importar recursos.

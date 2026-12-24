@@ -1,3 +1,5 @@
+from dataclasses import replace
+import hashlib
 import io
 import unittest
 from unittest.mock import patch
@@ -17,6 +19,44 @@ class BatchTests(unittest.TestCase):
             self.assertEqual(item["sha256"], review.smoke.scope_sha256(system))
             self.assertFalse(item["scope"]["eligibility"]["smoke_enabled"])
         self.assertTrue(all(v["status"] == "NOT_CHECKED" for v in result["registries"].values()))
+        self._check_source_frames(result)
+
+    def _check_source_frames(self, plans):
+        def frame(data):
+            return len(data).to_bytes(8, "big") + data
+
+        payload = b"fixture"
+        oid = hashlib.sha1(b"blob 7\0fixture", usedforsecurity=False).hexdigest()
+        resource = "wrappers/python/openmm/app/data/excluded"
+        for mode, blob, accepted in (
+            ("100644", oid, True), ("120000", oid, False),
+            ("100644", "0" * 40, False), ("100644", "1" * 40, False),
+        ):
+            tree = (f"100644 blob {'0' * 40}\t{resource}\0"
+                    f"100644 blob {'0' * 40}\tcopy\0"
+                    f"{mode} blob {blob}\tmanifest\0").encode()
+            source = replace(review.builds.SOURCES["openmm"],
+                             inventory_sha256=hashlib.sha256(tree).hexdigest(),
+                             files={"manifest": hashlib.sha256(payload).hexdigest()})
+            data = frame(tree) + frame(payload)
+            with self.subTest(mode=mode, blob=blob), patch.object(review, "batch", return_value=plans), \
+                    patch.object(review, "PLANS", {"openmm": ()}), \
+                    patch.object(review.materials, "exclusion_rows",
+                                 return_value=[{"path": "excluded", "git_blob": "0" * 40}]), \
+                    patch.dict(review.builds.SOURCES, {"openmm": source}):
+                if accepted:
+                    with patch.object(review.materials, "exclusion_rows", return_value=[]):
+                        with self.assertRaises(ValueError):
+                            review.check_sources(io.BytesIO(data))
+                    report = review.check_sources(io.BytesIO(data))
+                    self.assertEqual(report["sources"]["openmm"]["excluded_aliases"], ["copy"])
+                    self.assertEqual(len(report["sources"]["openmm"]["plans"]), 2)
+                    self.assertFalse(report["execution_authorized"])
+                    self.assertFalse(report["attestation_verified"])
+                    data += b"x"
+                for invalid in (data, data[:-2]):
+                    with self.assertRaises(ValueError):
+                        review.check_sources(io.BytesIO(invalid))
 
     def test_drift_prevents_requests(self):
         with patch.object(review.smoke, "_open_without_redirects") as request:

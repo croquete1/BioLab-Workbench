@@ -3,12 +3,12 @@
 import base64
 import hashlib
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 import json
 import re
 import struct
 import sys
-from typing import BinaryIO
+from typing import BinaryIO, Callable
 
 from scripts import f01_build_plan as build
 from scripts import f01_openmm_delivery as delivery
@@ -70,6 +70,15 @@ class Reference:
             "subjectAlternativeName": identity, "buildSignerURI": identity,
             "buildSignerDigest": self.revision,
         }
+
+    def verify_args(self) -> list[str]:
+        fields = self.fields()
+        return ["attestation", "verify", "artifact", "--repo", self.repository,
+                "--deny-self-hosted-runners", "--cert-oidc-issuer", ISSUER,
+                "--cert-identity", fields["subjectAlternativeName"],
+                "--signer-digest", self.revision, "--source-ref", self.ref,
+                "--source-digest", self.revision, "--predicate-type", PREDICATE,
+                "--format", "json"]
 
 
 def decode(data: bytes) -> object:
@@ -145,6 +154,30 @@ def selected_job(rows: list[dict], name: str, run_id: int, attempt: int, revisio
     return job
 
 
+SIGNER_STEPS = ("Set up job", "Verify immutable delivery", "Sign SLSA provenance", "Complete job")
+
+
+def check_signer_steps(job: dict, times: list[datetime], received: datetime | None = None) -> None:
+    """Check declared steps only. Names cannot authenticate commands or permissions."""
+    steps = job.get("steps")
+    if not isinstance(steps, list) or len(steps) != len(SIGNER_STEPS) or not times:
+        raise ValueError("Incomplete signing sequence")
+    previous = timestamp(job["started_at"])
+    for number, (step, name) in enumerate(zip(steps, SIGNER_STEPS, strict=True), 1):
+        if (not isinstance(step, dict) or identifier(step.get("number")) != number
+                or step.get("name") != name or step.get("status") != "completed"
+                or step.get("conclusion") != "success"):
+            raise ValueError("Unexpected signing step")
+        start, end = timestamp(step.get("started_at")), timestamp(step.get("completed_at"))
+        if not previous <= start <= end <= timestamp(job["completed_at"]):
+            raise ValueError("Invalid signing step window")
+        if name == "Verify immutable delivery" and received is not None and not start <= received <= end:
+            raise ValueError("Receipt outside delivery verification")
+        if name == "Sign SLSA provenance" and not start <= min(times) <= max(times) <= end:
+            raise ValueError("Attestation outside signing step")
+        previous = end
+
+
 def check_run(reference: Reference, cert: dict, times: list[datetime], run: dict, jobs: dict,
               names: tuple[str, str], runner_label: str) -> tuple[int, int]:
     """Cross-check a single attempt against its full jobs response, including chronology."""
@@ -170,9 +203,10 @@ def check_run(reference: Reference, cert: dict, times: list[datetime], run: dict
         build_job, signer = (selected_job(rows, name, run_id, attempt, reference.revision)
                              for name in names)
         runners = identifier(build_job["runner_id"]), identifier(signer["runner_id"])
-        if (runners[0] == runners[1] or not isinstance(build_job["labels"], list)
-                or runner_label not in build_job["labels"]):
+        if (runners[0] == runners[1] or build_job["labels"] != [runner_label]
+                or signer["labels"] != ["ubuntu-24.04"]):
             raise ValueError
+        check_signer_steps(signer, times)
         chronology = [timestamp(run["run_started_at"]), timestamp(build_job["started_at"]),
                       timestamp(build_job["completed_at"]), timestamp(signer["started_at"]),
                       min(times), max(times), timestamp(signer["completed_at"]),
@@ -223,6 +257,11 @@ def receipt(measured: dict, run_id: int, attempt: int, build_job: int, signer_jo
         "plan_sha256": measured["plan_sha256"], "sha256": measured["sha256"],
         "bytes": measured["bytes"],
     }
+    if "manifest_sha256" in measured:
+        digest = measured["manifest_sha256"]
+        if not isinstance(digest, str) or not re.fullmatch("[0-9a-f]{64}", digest):
+            raise ValueError("Invalid manifest digest")
+        body.update(schema="f01-signer-receipt-v2", manifest_sha256=digest)
     encoded = json.dumps(body, sort_keys=True, separators=(",", ":")).encode("ascii")
     return {"name": "signer-receipt.json", "digest": {"sha256": build.fingerprint(body)},
             "content": base64.b64encode(encoded).decode("ascii")}
@@ -251,8 +290,7 @@ def check_receipt(statement: dict, times: list[datetime], measured: dict, artifa
         item = byproducts[0]
         body = decode(base64.b64decode(item["content"], validate=True))
         received = body["received_at"]
-        if not timestamp(signer["started_at"]) <= timestamp(received) <= min(times):
-            raise ValueError
+        check_signer_steps(signer, times, timestamp(received))
         expected = receipt(measured, run["id"], run["run_attempt"], job["id"],
                            signer["id"], artifact_id, received, repository=run["repository"]["full_name"])
         if item != expected:
@@ -262,22 +300,20 @@ def check_receipt(statement: dict, times: list[datetime], measured: dict, artifa
 
 
 def profile(system: str, revision: str, origin: Origin = LOCAL) -> dict:
+    return producer_profile("openmm", system, revision, origin, build.fingerprint(delivery.proposal(system)))
+
+
+def producer_profile(candidate: str, system: str, revision: str, origin: Origin, plan_digest: str) -> dict:
     if system not in build.SYSTEMS:
         raise ValueError
-    workflow = "f01-openmm-" + system + ".yml"
+    workflow = f"f01-{candidate}-{system}.yml"
     ref = origin.reference(workflow, revision)
-    fields = ref.fields()
-    requirements = build.plan("openmm", system)["requirements"]
+    requirements = build.plan(candidate, system)["requirements"]
     return {"origin": vars(origin).copy(), "workflow": workflow, "revision": revision, "trigger": "workflow_dispatch",
             "jobs": {"build": requirements["runner"], "sign": "ubuntu-24.04"},
             "limits": requirements["limits"], "runs": 2,
-            "plan_sha256": build.fingerprint(delivery.proposal(system)),
-            "verify_args": ["attestation", "verify", "artifact", "--repo", origin.repository,
-                            "--deny-self-hosted-runners", "--cert-oidc-issuer", ISSUER,
-                            "--cert-identity", fields["subjectAlternativeName"],
-                            "--signer-digest", revision, "--source-ref", ref.ref,
-                            "--source-digest", revision, "--predicate-type", PREDICATE,
-                            "--format", "json"],
+            "plan_sha256": plan_digest,
+            "verify_args": ref.verify_args(),
             "producer_qualified": False, "execution_authorized": False,
             "redistribution_authorized": False}
 
@@ -305,26 +341,76 @@ class ReviewStream:
         return data
 
 
+@dataclass(frozen=True)
+class Handoff:
+    """Prepared internally from the pinned candidate contract."""
+    candidate: str
+    plan_sha256: str
+    materials: list[dict]
+    exports: list[dict]
+    read: Callable[[BinaryIO, dict], dict]
+
+    def observe(self, stream: BinaryIO, jobs: list[dict]) -> tuple[list[dict], list[str]]:
+        if len(jobs) != 2:
+            raise ValueError("Two build jobs required")
+        measurements, manifests, comparable, isolation = [], [], [], set()
+        for job in jobs:
+            report = self.read(stream, job)
+            manifest = report["manifest"]
+            frames = manifest["frames"].copy()
+            isolation.add(frames.pop("isolation-report"))
+            comparable.append({**manifest, "frames": frames})
+            manifests.append(build.fingerprint(manifest))
+            measurements.append({"plan_sha256": self.plan_sha256, "sha256": next(iter(frames.values())),
+                                 "bytes": report["primary_bytes"]})
+        if comparable[0] != comparable[1] or len(isolation) != 2:
+            raise ValueError("Inconsistent manifests or reused isolation evidence")
+        return measurements, manifests
+
+
+def check_cpu_window(elapsed_ms: int, cpu_usec: int, cpus: int, job: dict) -> None:
+    """Conservative admission bound, not an estimate of instantaneous scheduler usage."""
+    elapsed = identifier(elapsed_ms)
+    if identifier(cpu_usec) > elapsed * 1000 * identifier(cpus):
+        raise ValueError("CPU time exceeds measured window")
+    duration = timestamp(job["completed_at"]) - timestamp(job["started_at"])
+    if duration < timedelta(milliseconds=elapsed):
+        raise ValueError("Measurement exceeds build job window")
+
+
+def dispatch_actors(run: dict, *, private: bool) -> set[int]:
+    try:
+        if private and any(run[field]["private"] is not True for field in ("repository", "head_repository")):
+            raise ValueError("Private OpenMM producer required")
+        return {identifier(run[field]["id"]) for field in ("actor", "triggering_actor")}
+    except (KeyError, TypeError) as exc:
+        raise ValueError("Missing producer identity or visibility") from exc
+
+
 def _read_pair(stream: BinaryIO | ReviewStream, system: str, workflow: str, revision: str,
             names: tuple[str, str] | None = None, *, transfers: bool = False,
             receipts: bool = False, joint: bool = False,
-            origin: Origin = LOCAL) -> dict:
-    if origin != LOCAL and not joint:
+            origin: Origin = LOCAL, handoff: Handoff | None = None) -> dict:
+    if (origin != LOCAL or handoff is not None) and not joint:
         raise ValueError
+    if origin != LOCAL:
+        origin.require_separate_owner(LOCAL)
+    candidate = handoff.candidate if handoff else "openmm"
+    key = handoff.plan_sha256 if handoff else build.fingerprint(delivery.proposal(system))
     if joint:
-        config = profile(system, revision, origin)
+        config = producer_profile(candidate, system, revision, origin, key)
         if workflow != config["workflow"] or names != ("build", "sign") or not receipts:
             raise ValueError
     if receipts and not transfers:
         raise ValueError
+    initiators: set[int] = set()
     signers = []
     if transfers and names is None:
         raise ValueError
     uploads = []
     reference = origin.reference(workflow, revision)
-    key = build.fingerprint(delivery.proposal(system))
     if joint:
-        records = decode(build.metadata_frame(stream))
+        records = handoff.exports if handoff else decode(build.metadata_frame(stream))
         if not isinstance(records, list) or len(records) != 2:
             raise ValueError
         exports = [read_export(json.dumps([row], allow_nan=False).encode(), reference) for row in records]
@@ -336,7 +422,7 @@ def _read_pair(stream: BinaryIO | ReviewStream, system: str, workflow: str, revi
     else:
         exports = [read_export(build.metadata_frame(stream), reference) for _ in range(2)]
     if names is not None:
-        label = build.plan("openmm", system)["requirements"]["runner"]
+        label = build.plan(candidate, system)["requirements"]["runner"]
         runners = set()
         for index in range(2):
             run = decode(build.metadata_frame(stream))
@@ -344,6 +430,8 @@ def _read_pair(stream: BinaryIO | ReviewStream, system: str, workflow: str, revi
             if joint:
                 if not isinstance(run, dict) or run.get("event") != config["trigger"]:
                     raise ValueError
+                if handoff or origin != LOCAL:
+                    initiators.update(dispatch_actors(run, private=candidate == "openmm"))
                 run_id, attempt = identifier(run.get("id")), identifier(run.get("run_attempt"))
                 uri = f"https://github.com/{origin.repository}/actions/runs/{run_id}/attempts/{attempt}"
                 if uri not in pending:
@@ -355,17 +443,21 @@ def _read_pair(stream: BinaryIO | ReviewStream, system: str, workflow: str, revi
                 job = selected_job(jobs["jobs"], names[0], run["id"], run["run_attempt"], revision)
                 if receipts:
                     signers.append(selected_job(jobs["jobs"], names[1], run["id"], run["run_attempt"], revision))
-                if joint:
-                    labels = signers[-1].get("labels")
-                    if (len(jobs["jobs"]) != 2 or not isinstance(labels, list)
-                            or config["jobs"]["sign"] not in labels):
-                        raise ValueError
+                if joint and len(jobs["jobs"]) != 2:
+                    raise ValueError
                 uploads.append((decode(build.metadata_frame(stream)), run, job))
         if len(runners) != 4:
             raise ValueError
-    first, images = delivery.delivery(stream, system, key)
-    second, _ = delivery.delivery(stream, system, key)
-    observations = [first, second]
+    if handoff:
+        observations, manifests = handoff.observe(stream, [job for _, _, job in uploads])
+        details = {"manifest_sha256": manifests}
+        materials = handoff.materials
+    else:
+        first, images = delivery.delivery(stream, system, key)
+        second, _ = delivery.delivery(stream, system, key)
+        observations = [first, second]
+        details = {"images": images}
+        materials = delivery.materials(system)
     ids = []
     if transfers:
         ids = [check_transfer(*upload, measured)
@@ -378,12 +470,15 @@ def _read_pair(stream: BinaryIO | ReviewStream, system: str, workflow: str, revi
             raise ValueError
         for i, (statement, times, _) in enumerate(exports):
             _, run, job = uploads[i]
-            check_receipt(statement, times, observations[i], ids[i], run, job, signers[i])
+            measurement = observations[i]
+            if handoff is not None:
+                measurement = {**measurement, "manifest_sha256": manifests[i]}
+            check_receipt(statement, times, measurement, ids[i], run, job, signers[i])
     statements = [row[0] for row in exports]
-    result = build.check_pair(statements, observations, key, delivery.materials(system),
-                              run_repository=origin.repository)
+    result = build.check_pair(statements, observations, key, materials,
+                              run_repository=origin.repository, with_receipt=receipts)
     return {**result, "origin": vars(origin).copy(), "transfer_records_match": transfers, "artifact_ids": ids,
-            "images": images, "receipt_fields_match": receipts,
+            **details, "receipt_fields_match": receipts, "initiator_ids": sorted(initiators),
             "run_ids": [run["id"] for _, run, _ in uploads],
             "job_ids": sorted(job_ids) if receipts else [],
             "runner_ids": sorted(runners) if names is not None else [],
