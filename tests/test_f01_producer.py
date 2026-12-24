@@ -37,7 +37,8 @@ def encoded(record):
 def attempt(number, system):
     repo = {"id": int(REF.repository_id), "full_name": REF.repository, "owner": {"id": int(REF.owner_id)}}
     shared = {"head_sha": REF.revision, "status": "completed", "conclusion": "success", "run_attempt": 1}
-    run = {**shared, "id": number, "repository": repo, "head_repository": repo,
+    run = {**shared, "actor": {"id": 701}, "triggering_actor": {"id": 702},
+           "id": number, "repository": repo, "head_repository": repo,
            "path": ".github/workflows/" + REF.workflow, "head_branch": "main",
            "event": "workflow_dispatch", "run_started_at": "2026-01-01T10:00:00Z",
            "updated_at": "2026-01-01T10:05:00Z"}
@@ -142,6 +143,9 @@ class ProducerTests(unittest.TestCase):
                 prep.handoff(io.BytesIO(prefix() + first + delivery(2, **change)), contract)
         with patch.dict(metadata[2], size_in_bytes=len(artifact) + 1), self.assertRaises(ValueError):
             prep.handoff(io.BytesIO(prefix() + first + other), contract)
+        for uid in ("701", "702"):
+            with self.assertRaisesRegex(ValueError, "Signatário"):
+                prep.handoff(io.BytesIO(proof), contract, witness=(uid, "a"*64))
         if contract["private_required"]:
             with patch.dict(repo, private=False), self.assertRaises(ValueError):
                 prep.handoff(io.BytesIO(prefix() + first + other), contract)
@@ -225,6 +229,8 @@ class ProducerTests(unittest.TestCase):
         report = prep.inspect(io.BytesIO(raw), contract)
         self.assertEqual(report["primary_bytes"], len(payloads[0]))
         self._exercise_handoff(contract, raw, payloads[0])
+        with patch.dict(record["components"][child], rights=node["notice"]), self.assertRaises(ValueError):
+            prep.inspect_graph(record, contract)
         node["rights"], original_rights = node["notice"], node["rights"]
         with self.assertRaises(ValueError):
             prep.inspect(io.BytesIO(frame(json.dumps(record).encode()) + body), contract)
@@ -471,7 +477,7 @@ class ProducerTests(unittest.TestCase):
         for n, statement in enumerate(statements_for(system, raw), first):
             run, jobs = attempt(n, system)
             run["repository"].update(id=int(origin.repository_id), full_name=origin.repository,
-                                     owner={"id": int(origin.owner_id)})
+                                     private=True, owner={"id": int(origin.owner_id)})
             run["head_sha"] = revision
             for job in jobs["jobs"]:
                 job["head_sha"] = revision
@@ -557,6 +563,14 @@ class ProducerTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             producer.four_builds(io.BytesIO(data), REF.revision, linux, windows=(producer.LOCAL, sha))
 
+    def test_incomplete_dispatch_evidence(self):
+        run, _ = attempt(1, "linux-x64")
+        with self.assertRaises(ValueError):
+            producer.dispatch_actors(run, private=True)
+        for field in ("actor", "triggering_actor"):
+            with patch.dict(run, {field: None}), self.assertRaises(ValueError):
+                producer.dispatch_actors(run, private=False)
+
     def test_external_pair(self):
         origin = producer.Origin("independent/binaries", "101", "102")
         for system in producer.build.SYSTEMS:
@@ -571,6 +585,14 @@ class ProducerTests(unittest.TestCase):
                                         joint=True, origin=expected)
 
             result = check(origin)
+            self.assertEqual(result["initiator_ids"], [701, 702])
+            for run in (metadata[0], metadata[3]):
+                for field in ("repository", "head_repository"):
+                    for invalid in (False, 1, None):
+                        with patch.dict(run, {field: dict(run[field], private=invalid)}), self.assertRaises(ValueError):
+                            check(origin)
+                with patch.dict(run, triggering_actor={"id": True}), self.assertRaises(ValueError):
+                    check(origin)
             self.assertTrue(result["receipt_fields_match"])
             self.assertFalse(result["producer_qualified"])
             for other in (producer.LOCAL, producer.Origin(origin.repository, "101", "103"),

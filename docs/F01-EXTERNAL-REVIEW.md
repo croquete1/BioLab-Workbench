@@ -27,6 +27,10 @@ foreach ($candidate in 'rdkit','molstar','openmm') {
 
 Para um produtor externo, usar a revisão própria e acrescentar `--origin organização/repositório ID_REPOSITÓRIO ID_PROPRIETÁRIO` a partir de uma fonte independente da entrega. A inspeção OpenMM rejeita a origem local. A separação de identificadores não prova independência nem privacidade. Confirmar antes da transferência os direitos de uso e custódia e o ambiente privado. Não colocar a entrega no Git ou em Actions público.
 
+Para --handoff e pares externos, conservar actor.id e triggering_actor.id em ambos os runs. Os IDs têm de ser inteiros positivos. Excluir ambos os iniciadores de cada run da contra-assinatura de entrega. Verificar separadamente relações de controlo, delegações e custódia da chave. Em OpenMM exigir private igual ao booleano true para repository e head_repository nas duas execuções externas, incluindo --four-builds e --split-suppliers. O modo histórico local de comparação só serve para fixtures. Confirmar também a privacidade de logs, artefactos, caches e temporários antes de qualquer entrega.
+
+Em cada componente transitivo, o digest de rights deve identificar uma avaliação documentada distinta de todos os textos license e notice do grafo. Pode remeter para uma avaliação comum que abranja vários componentes. Conferir a aplicabilidade do texto original a cada componente e validar as obrigações antes de qualquer utilização. A separação de digests só verifica a distinção dos bytes.
+
 O contrato inclui o perfil, materiais exigidos, emissor e identidade esperados na verificação, jobs, limites, duas construções e pendências. RDKit conserva 22 materiais e o perfil v2, Mol* substitui os digests pelos do viewer direto (16 materiais), OpenMM acrescenta o documento de ligação v2 aos 33 materiais de base. Não usar os hashes dos planos de base como identificadores dos perfis derivados.
 
 Para uma entrega autorizada acrescentar `--inspect` e fornecer stdin binário. Cada bloco começa pelo comprimento de oito bytes sem sinal em big-endian. Não recodificar a entrada na shell.

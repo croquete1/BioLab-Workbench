@@ -111,6 +111,9 @@ def inspect_graph(record: dict, expected: dict) -> set[str]:
             if not isinstance(digest, str) or not re.fullmatch("[0-9a-f]{64}", digest):
                 raise ValueError("Documento em falta")
             documents.add(digest)
+    sources = {node[field] for node in nodes.values() for field in ("license", "notice")}
+    if any(node["rights"] in sources for node in nodes.values()):
+        raise ValueError("A avaliação de direitos requer evidência separada")
     root = record["root"]
     if not isinstance(root, str) or root not in nodes:
         raise ValueError("Raiz inválida")
@@ -338,6 +341,8 @@ def handoff(stream: BinaryIO, expected: dict, *, witness: tuple[str, str] | None
     countersigner = None
     if witness is not None:
         from scripts.f01_receipts import verify_witness
+        if witness[0] in {str(uid) for uid in result["initiator_ids"]}:
+            raise ValueError("Signatário participou na execução")
         countersigner = verify_witness(producer.decode(build.metadata_frame(stream)), witness, digest,
                                        production_owner=origin.owner_id)
     if stream.read(1):

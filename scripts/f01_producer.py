@@ -339,12 +339,23 @@ class Handoff:
         return measurements, manifests
 
 
+def dispatch_actors(run: dict, *, private: bool) -> set[int]:
+    try:
+        if private and any(run[field]["private"] is not True for field in ("repository", "head_repository")):
+            raise ValueError("Private OpenMM producer required")
+        return {identifier(run[field]["id"]) for field in ("actor", "triggering_actor")}
+    except (KeyError, TypeError) as exc:
+        raise ValueError("Missing producer identity or visibility") from exc
+
+
 def _read_pair(stream: BinaryIO | ReviewStream, system: str, workflow: str, revision: str,
             names: tuple[str, str] | None = None, *, transfers: bool = False,
             receipts: bool = False, joint: bool = False,
             origin: Origin = LOCAL, handoff: Handoff | None = None) -> dict:
     if (origin != LOCAL or handoff is not None) and not joint:
         raise ValueError
+    if origin != LOCAL:
+        origin.require_separate_owner(LOCAL)
     candidate = handoff.candidate if handoff else "openmm"
     key = handoff.plan_sha256 if handoff else build.fingerprint(delivery.proposal(system))
     if joint:
@@ -353,6 +364,7 @@ def _read_pair(stream: BinaryIO | ReviewStream, system: str, workflow: str, revi
             raise ValueError
     if receipts and not transfers:
         raise ValueError
+    initiators: set[int] = set()
     signers = []
     if transfers and names is None:
         raise ValueError
@@ -379,9 +391,8 @@ def _read_pair(stream: BinaryIO | ReviewStream, system: str, workflow: str, revi
             if joint:
                 if not isinstance(run, dict) or run.get("event") != config["trigger"]:
                     raise ValueError
-                if handoff and candidate == "openmm" and any(
-                        run[field]["private"] is not True for field in ("repository", "head_repository")):
-                    raise ValueError("Private OpenMM producer required")
+                if handoff or origin != LOCAL:
+                    initiators.update(dispatch_actors(run, private=candidate == "openmm"))
                 run_id, attempt = identifier(run.get("id")), identifier(run.get("run_attempt"))
                 uri = f"https://github.com/{origin.repository}/actions/runs/{run_id}/attempts/{attempt}"
                 if uri not in pending:
@@ -425,7 +436,7 @@ def _read_pair(stream: BinaryIO | ReviewStream, system: str, workflow: str, revi
     result = build.check_pair(statements, observations, key, materials,
                               run_repository=origin.repository, with_receipt=receipts)
     return {**result, "origin": vars(origin).copy(), "transfer_records_match": transfers, "artifact_ids": ids,
-            **details, "receipt_fields_match": receipts,
+            **details, "receipt_fields_match": receipts, "initiator_ids": sorted(initiators),
             "run_ids": [run["id"] for _, run, _ in uploads],
             "job_ids": sorted(job_ids) if receipts else [],
             "runner_ids": sorted(runners) if names is not None else [],
