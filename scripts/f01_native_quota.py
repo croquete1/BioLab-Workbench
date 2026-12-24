@@ -129,8 +129,10 @@ def compile_in_tree(limit: int) -> dict:
                 raise
         else:
             raise RuntimeError("Compiler exceeded remaining quota")
+    # The supervisor already supplied an empty stdin. Reopening /dev/null
+    # through DEVNULL would request write access in the restricted worker.
     subprocess.run([GCC, "-nostdinc", "-S", "-pipe", str(source), "-o", str(output)],
-                   stdin=subprocess.DEVNULL, check=True, timeout=10)
+                   check=True, timeout=10)
     assembly = output.read_bytes()
     if not 0 < len(assembly) < limit or b"f01_add" not in assembly:
         raise ValueError("Unexpected native output")
