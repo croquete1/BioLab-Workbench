@@ -71,6 +71,15 @@ class Reference:
             "buildSignerDigest": self.revision,
         }
 
+    def verify_args(self) -> list[str]:
+        fields = self.fields()
+        return ["attestation", "verify", "artifact", "--repo", self.repository,
+                "--deny-self-hosted-runners", "--cert-oidc-issuer", ISSUER,
+                "--cert-identity", fields["subjectAlternativeName"],
+                "--signer-digest", self.revision, "--source-ref", self.ref,
+                "--source-digest", self.revision, "--predicate-type", PREDICATE,
+                "--format", "json"]
+
 
 def decode(data: bytes) -> object:
     return json.loads(data.decode("utf-8"), object_pairs_hook=build.unique_fields)
@@ -270,18 +279,12 @@ def producer_profile(candidate: str, system: str, revision: str, origin: Origin,
         raise ValueError
     workflow = f"f01-{candidate}-{system}.yml"
     ref = origin.reference(workflow, revision)
-    fields = ref.fields()
     requirements = build.plan(candidate, system)["requirements"]
     return {"origin": vars(origin).copy(), "workflow": workflow, "revision": revision, "trigger": "workflow_dispatch",
             "jobs": {"build": requirements["runner"], "sign": "ubuntu-24.04"},
             "limits": requirements["limits"], "runs": 2,
             "plan_sha256": plan_digest,
-            "verify_args": ["attestation", "verify", "artifact", "--repo", origin.repository,
-                            "--deny-self-hosted-runners", "--cert-oidc-issuer", ISSUER,
-                            "--cert-identity", fields["subjectAlternativeName"],
-                            "--signer-digest", revision, "--source-ref", ref.ref,
-                            "--source-digest", revision, "--predicate-type", PREDICATE,
-                            "--format", "json"],
+            "verify_args": ref.verify_args(),
             "producer_qualified": False, "execution_authorized": False,
             "redistribution_authorized": False}
 
@@ -315,6 +318,7 @@ class Handoff:
     candidate: str
     plan_sha256: str
     materials: list[dict]
+    exports: list[dict]
     read: Callable[[BinaryIO, dict], dict]
 
     def observe(self, stream: BinaryIO, jobs: list[dict]) -> tuple[list[dict], list[str]]:
@@ -355,7 +359,7 @@ def _read_pair(stream: BinaryIO | ReviewStream, system: str, workflow: str, revi
     uploads = []
     reference = origin.reference(workflow, revision)
     if joint:
-        records = decode(build.metadata_frame(stream))
+        records = handoff.exports if handoff else decode(build.metadata_frame(stream))
         if not isinstance(records, list) or len(records) != 2:
             raise ValueError
         exports = [read_export(json.dumps([row], allow_nan=False).encode(), reference) for row in records]

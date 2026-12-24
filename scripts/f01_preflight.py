@@ -1,5 +1,6 @@
 """Preparar contratos e conferir evidência offline. Nunca executar nem autorizar builds."""
 import argparse
+from contextlib import ExitStack
 import hashlib
 import io
 import json
@@ -10,6 +11,7 @@ from typing import BinaryIO
 
 from scripts import f01_batch as batch, f01_build_plan as build
 from scripts import f01_openmm_delivery as native, f01_producer as producer
+from scripts import f01_sigstore as sigstore
 from scripts import f01_staging as staging
 from scripts import f01_artifact_smoke as smoke
 from scripts.f01_openmm_composition import elf_metadata, pe_metadata
@@ -256,11 +258,14 @@ def isolation_digest(stream: BinaryIO, expected: dict, artifact: str, job: dict)
     return hashlib.sha256(data).hexdigest()
 
 
-def _read_delivery(stream: BinaryIO, expected: dict, *, job: dict | None = None) -> dict:
+def _read_delivery(stream: BinaryIO, expected: dict, *, job: dict | None = None,
+                   subject: BinaryIO | None = None) -> dict:
     if expected["private_required"]:
         producer.Origin(**expected["producer"]["origin"]).require_separate_owner(producer.LOCAL)
     record = producer.decode(build.metadata_frame(stream))
     documents = inspect_graph(record, expected)
+    if subject is not None:
+        stream = sigstore.FirstFrame(stream, subject)
     hashes, primary_bytes = rdkit_frames(stream, expected, record) if expected["candidate"] == "rdkit" else ({}, 0)
     for name in expected["frames"][len(hashes):]:
         if job is not None and name == "isolation-report":
@@ -295,20 +300,40 @@ def inspect(stream: BinaryIO, expected: dict) -> dict:
     return report
 
 
-def handoff(stream: BinaryIO, expected: dict, *, witness: tuple[str, str] | None = None) -> dict:
+def handoff(stream: BinaryIO, expected: dict, *, witness: tuple[str, str] | None = None,
+            sigstore_root: str | None = None) -> dict:
     """Bind the two original deliveries, job evidence and receipts in a single pass."""
     config = expected["producer"]
     origin = producer.Origin(**config["origin"])
     if expected["private_required"]:
         origin.require_separate_owner(producer.LOCAL)
     evidence = producer.ReviewStream(stream)
-    pair = producer.Handoff(expected["candidate"], config["plan_sha256"], expected["materials"],
-                            lambda reader, job: _read_delivery(reader, expected, job=job))
-    result = producer._read_pair(evidence, expected["system"], config["workflow"], config["revision"],
-                                 ("build", "sign"), transfers=True, receipts=True, joint=True,
-                                 origin=origin, handoff=pair)
+    with ExitStack() as stack:
+        directory = (stack.enter_context(sigstore.workspace(evidence, sigstore_root))
+                     if sigstore_root is not None else None)
+        records = producer.decode(build.metadata_frame(evidence))
+        captured = False
+
+        def read(reader: BinaryIO, job: dict) -> dict:
+            nonlocal captured
+            if directory is None or captured:
+                return _read_delivery(reader, expected, job=job)
+            with (directory / "artifact").open("xb") as file:
+                captured = True
+                return _read_delivery(reader, expected, job=job, subject=file)
+
+        pair = producer.Handoff(expected["candidate"], config["plan_sha256"], expected["materials"], records, read)
+        result = producer._read_pair(evidence, expected["system"], config["workflow"], config["revision"],
+                                     ("build", "sign"), transfers=True, receipts=True, joint=True,
+                                     origin=origin, handoff=pair)
+        if directory is not None:
+            reference = origin.reference(config["workflow"], config["revision"])
+            result["sigstore"] = sigstore.verify_pair(directory, reference, records,
+                                                      result["measurement"], sigstore_root)
     binding = {"schema": "f01-handoff-v1", "contract_sha256": build.fingerprint(expected),
                "evidence_sha256": evidence.digest.hexdigest()}
+    if sigstore_root is not None:
+        binding.update(schema="f01-handoff-sigstore-v1", sigstore_sha256=build.fingerprint(result["sigstore"]))
     digest = build.fingerprint(binding)
     countersigner = None
     if witness is not None:
@@ -334,16 +359,18 @@ if __name__ == "__main__":
     modes.add_argument("--handoff", action="store_true")
     modes.add_argument("--own-inventory", action="store_true")
     parser.add_argument("--witness", nargs=2, metavar=("OWNER_ID", "SPKI_SHA256"))
+    parser.add_argument("--sigstore-root", metavar="SHA256")
     args = parser.parse_args()
-    if args.witness and not args.handoff:
-        parser.error("--witness exige --handoff")
+    if (args.witness or args.sigstore_root is not None) and not args.handoff:
+        parser.error("--witness e --sigstore-root exigem --handoff")
     try:
         origin = producer.Origin(*args.origin) if args.origin else producer.LOCAL
         if args.origin:
             origin.require_separate_owner(producer.LOCAL)
         expected = contract(args.candidate, args.system, args.revision, origin)
         if args.handoff:
-            result = handoff(sys.stdin.buffer, expected, witness=tuple(args.witness) if args.witness else None)
+            result = handoff(sys.stdin.buffer, expected, witness=tuple(args.witness) if args.witness else None,
+                             sigstore_root=args.sigstore_root)
         elif args.own_inventory:
             data = sys.stdin.buffer.read(build.MAX_INPUT + 1)
             if len(data) > build.MAX_INPUT:

@@ -118,6 +118,20 @@ class ProducerTests(unittest.TestCase):
         for key in ("producer_qualified", "rights_confirmed", "attestation_verified",
                     "execution_authorized", "independent_signer_verified", "pinned_countersignature_verified"):
             self.assertIs(result[key], False)
+        root = b"fixture trust root"
+        pin = hashlib.sha256(root).hexdigest()
+        with patch.object(prep.sigstore, "verify_one", side_effect=["a"*64, "b"*64]) as verify_one:
+            checked = prep.handoff(io.BytesIO(frame(root) + proof), contract, sigstore_root=pin)
+        self.assertEqual(verify_one.call_count, 2)
+        self.assertEqual(checked["sigstore"]["subject_sha256"], measured["sha256"])
+        self.assertEqual(checked["binding"]["schema"], "f01-handoff-sigstore-v1")
+        self.assertNotEqual(result["binding_sha256"], checked["binding_sha256"])
+        self.assertFalse(checked["producer_qualified"] or checked["execution_authorized"])
+        self.assertFalse(verify_one.call_args.args[0].exists())
+        with patch.object(prep.sigstore, "verify_one", side_effect=["a"*64, ValueError]) as verify_one:
+            with self.assertRaises(ValueError):
+                prep.handoff(io.BytesIO(frame(root) + proof), contract, sigstore_root=pin)
+            self.assertFalse(verify_one.call_args.args[0].exists())
         for bad in (proof + b"x", proof[:-1], prefix() + first + first, prefix() + other + first,
                     prefix() + first + other.replace(frame(b"sbom"), frame(b"different-sbom"))):
             with self.assertRaises(ValueError):
