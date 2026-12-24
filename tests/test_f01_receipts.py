@@ -1,10 +1,12 @@
 """Synthetic records test evidence matching, never confer a trusted identity."""
 import base64
+import copy
 import hashlib
 import unittest
 from unittest.mock import patch
 
 from scripts import f01_receipts as receipts
+from tests import test_ci_protection as fixtures
 from tests.test_f01_producer import attempt
 
 BASE, HEAD, MERGE = (c * 40 for c in "abc")
@@ -59,7 +61,94 @@ def key(message, public, signature, **kwargs):
     return public
 
 
+def complete_matrix() -> dict:
+    data = sample()
+    entries = data["entries"]
+    for entry in entries:
+        pair = entry["candidate"] + " " + entry["system"]
+        entry["run"]["name"] = "F01 probe " + pair
+        entry["run"]["workflow_id"] = receipts.PROBE_IDS[entry["candidate"], entry["system"]]
+        for side in ("base", "head"):
+            entry["run"]["pull_requests"][0][side]["repo"] = {"id": int(receipts.producer.LOCAL.repository_id)}
+        for job in entry["jobs"]["jobs"]:
+            job["head_branch"] = "test"
+            job["workflow_name"] = entry["run"]["name"]
+            steps = ["Set up job", "Sign synthetic digest only", "Complete job"]
+            if job["name"] == "probe":
+                command = "Run python -m scripts.f01_qualification " + pair
+                steps = [*receipts.START, command,
+                         "Run python -m unittest tests.test_f01_qualification tests.test_f01_producer"]
+                if entry["system"] == "linux-x64":
+                    steps.append("Run " + receipts.q.PULL)
+                steps.extend(["Run python -m scripts.f01_sandbox " + entry["system"].split("-")[0],
+                              command + " --limits", *receipts.END])
+            job["steps"] = [dict(name=name, number=i, status="completed", conclusion="success")
+                            for i, name in enumerate(steps, 1)]
+    docs = copy.deepcopy(entries[0]["run"])
+    docs.update(id=7, workflow_id=receipts.ci.WORKFLOW_ID, name="Document validation",
+                path=".github/workflows/docs.yml")
+    jobs = fixtures.jobs()
+    for number, job in enumerate(jobs["jobs"], 1000):
+        job.update(id=number, head_sha=HEAD, head_branch="test", run_id=7, run_attempt=1,
+                   runner_id=number, runner_group_name="GitHub Actions",
+                   steps=fixtures.steps_for(job["name"], receipts.RUST_VERSIONS))
+    validation = {"run": docs, "jobs": fixtures.with_f01(jobs)}
+    env = copy.deepcopy(docs)
+    env.update(id=8, workflow_id=receipts.ENVIRONMENTS_ID, name="F01 synthetic environments",
+               path=".github/workflows/f01-environments.yml")
+    synthetic = []
+    for number, label in enumerate(("ubuntu-24.04", "windows-2025"), 2000):
+        steps = fixtures.steps_for("docs (ubuntu-latest)")
+        names = [s["name"] for s in steps[:3]] + [
+            "Confirmar runtime e registar imagem", "Obter imagem Ubuntu da fixture", "Provar isolamento sintético",
+        ] + [s["name"] for s in steps[-3:]]
+        steps = [{"number": i, "name": name, "status": "completed",
+                  "conclusion": "skipped" if i == 5 and label == "windows-2025" else "success"}
+                 for i, name in enumerate(names, 1)]
+        synthetic.append(dict(entries[0]["jobs"]["jobs"][0], id=number, run_id=8, labels=[label],
+                              runner_id=number,
+                              name=f"synthetic ({label})", workflow_name=env["name"], steps=steps))
+    environments = {"run": env, "jobs": {"total_count": 2, "jobs": synthetic}}
+    data["ci"] = {"ruleset": fixtures.ruleset(), "validation": validation, "environments": environments,
+                  "checkout": [{"job_id": job["id"], "sha": MERGE}
+                               for record in [*entries, validation, environments] for job in record["jobs"]["jobs"]
+                               if job["name"] not in ("receipt", "upstream-smoke")]}
+    return data
+
+
 class ReceiptTests(unittest.TestCase):
+    @patch.object(receipts, "verify", side_effect=key)
+    def test_ci_and_integration_are_bound_to_the_witness_digest(self, verifier):
+        data = complete_matrix()
+        ci = data["ci"]
+        result = receipts.audit(data, *ARGS, ci_runs=(7, 8))
+        proof = result["bundle"]["ci"]
+        self.assertEqual(len(proof["checked_out_jobs"]), 16)
+        self.assertEqual(proof["upstream_smoke"], "skipped")
+        self.assertFalse(result["execution_authorized"])
+        for ids in (None, (8, 7), (7, 7)):
+            with self.assertRaises(ValueError):
+                receipts.audit(data, *ARGS, ci_runs=ids)
+        data["witness"] = {"public_key": "witness", "signature": "fixture"}
+        receipts.audit(data, *ARGS, witness=("123", "e"*64), ci_runs=(7, 8))
+        self.assertIn(result["bundle_sha256"].encode("ascii"), verifier.call_args.args[0])
+        del data["witness"]
+        docs = ci["validation"]["jobs"]["jobs"]
+        env = ci["environments"]["jobs"]["jobs"]
+        probe, receipt = data["entries"][0]["jobs"]["jobs"]
+        for target, change in (
+                (probe["steps"][4], {"conclusion": "skipped"}), (receipt["steps"][1], {"name": "Run checkout"}),
+                (docs[-1], {"conclusion": "success"}), (docs[0]["steps"][8], {"conclusion": "skipped"}),
+                (env[0]["steps"][5], {"conclusion": "skipped"}), (env[1]["steps"][4], {"conclusion": "success"}),
+                (env[0], {"id": docs[0]["id"]}), (ci["checkout"][0], {"sha": HEAD}),
+                (ci["checkout"][0], {"job_id": docs[-1]["id"]}), (ci["ruleset"], {"enforcement": "disabled"}),
+                (ci["environments"]["run"], {"workflow_id": 1}),
+                (env[1], {"runner_id": probe["runner_id"]}),
+                (data["entries"][0]["run"], {"workflow_id": 1}),
+                (ci["validation"]["run"]["pull_requests"][0]["head"]["repo"], {"id": 8})):
+            with self.subTest(change=change), patch.dict(target, change), self.assertRaises(ValueError):
+                receipts.audit(data, *ARGS, ci_runs=(7, 8))
+
     @patch.object(receipts, "verify", side_effect=key)
     def test_six_receipts_and_witness_never_authorize_execution(self, verifier):
         data = sample()

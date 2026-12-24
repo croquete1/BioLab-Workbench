@@ -10,6 +10,7 @@ import subprocess
 import sys
 import tempfile
 
+from scripts import check_ci_protection as ci
 from scripts import f01_qualification as q, f01_posix as posix, f01_posix_disk as disk
 from scripts.f01_posix_image import APPLIANCE_SHA256
 
@@ -18,6 +19,17 @@ build = q.prep.build
 OWNER = producer.LOCAL.owner_id
 ED25519_SPKI = bytes.fromhex("302a300506032b6570032100")
 OPENSSL = Path("C:/Program Files/Git/usr/bin/openssl.exe" if os.name == "nt" else "/usr/bin/openssl")
+ENVIRONMENTS_ID = 465863737
+PROBE_IDS = {
+    ("rdkit", "linux-x64"): 465931607, ("rdkit", "windows-x64"): 465931591,
+    ("molstar", "linux-x64"): 465931593, ("molstar", "windows-x64"): 465931594,
+    ("openmm", "linux-x64"): 465931595, ("openmm", "windows-x64"): 465931592,
+}
+RUST_VERSIONS = ("1.100.1", "1.90.0", "1.89.0")
+CHECKOUT = "actions/checkout@" + ci.ACTION_PINS["checkout"]
+SETUP = "actions/setup-python@" + ci.ACTION_PINS["setup-python"]
+START = ["Set up job", "Run " + CHECKOUT, "Run " + SETUP]
+END = ["Post Run " + SETUP, "Post Run " + CHECKOUT, "Complete job"]
 
 
 def binary(value: str, length: int) -> bytes:
@@ -89,7 +101,8 @@ def metrics(report: dict, system: str) -> None:
             or data["compiler_sha256"] != posix.OUTPUT or producer.identifier(data["virtual_disk_bytes"]) != disk.SIZE
             or data["cxx_compiler"] != "g++-13" or data["cxx_manifest_sha256"] != posix.CXX
             or producer.identifier(data["cxx_passes"]) != 2
-            or producer.identifier(data["usable_bytes"]) != total or producer.identifier(data["recovered_bytes"]) != total
+            or producer.identifier(data["usable_bytes"]) != total
+            or producer.identifier(data["recovered_bytes"]) != total
             or not all(data[key] is True for key in ("ext4_in_guest", "remount_verified", "enospc_verified"))
             or not total <= producer.identifier(data["distinct_blocks_verified_bytes"]) <= disk.SIZE
             or not all(total <= producer.identifier(data[k]) <= 2 * disk.SIZE for k in ("read_bytes", "written_bytes"))
@@ -136,7 +149,105 @@ def check(item: dict, pr: int, base: str, head: str, merge: str) -> dict:
             "key_sha256": key}
 
 
-def audit(document: dict, pr: int, base: str, head: str, merge: str, *, witness: tuple[str, str] | None = None) -> dict:
+def check_sequence(job: dict, names: list[str], *, skip: str | None = None) -> None:
+    if not isinstance(job["steps"], list):
+        raise ValueError("Missing steps")
+    previous = 0
+    for step, name in zip(job["steps"], names, strict=True):
+        if (producer.identifier(step["number"]) <= previous or step["name"] != name
+                or step["status"] != "completed" or step["conclusion"] != ("skipped" if name == skip else "success")):
+            raise ValueError("Unexpected job step")
+        previous = step["number"]
+
+
+def check_profile_steps(entry: dict) -> None:
+    candidate, system = entry["candidate"], entry["system"]
+    platform = system.removesuffix("-x64")
+    name = f"F01 probe {candidate} {system}"
+    jobs = entry["jobs"]["jobs"]
+    if (producer.identifier(entry["run"]["workflow_id"]) != PROBE_IDS[candidate, system]
+            or entry["run"]["name"] != name or any(job["workflow_name"] != name for job in jobs)):
+        raise ValueError("Unexpected profile workflow")
+    command = f"Run python -m scripts.f01_qualification {candidate} {system}"
+    steps = [*START, command, "Run python -m unittest tests.test_f01_qualification tests.test_f01_producer"]
+    if platform == "linux":
+        steps.append("Run " + q.PULL)
+    steps.extend(["Run python -m scripts.f01_sandbox " + platform, command + " --limits", *END])
+    for job in jobs:
+        expected = steps if job["name"] == "probe" else ["Set up job", "Sign synthetic digest only", "Complete job"]
+        check_sequence(job, expected)
+
+
+def check_environments(record: dict, run_id: int, head: str, branch: str) -> None:
+    run, jobs = record["run"], record["jobs"]
+    if (producer.identifier(run["workflow_id"]) != ENVIRONMENTS_ID or run["name"] != "F01 synthetic environments"
+            or run["path"] != ".github/workflows/f01-environments.yml"
+            or producer.identifier(run["id"]) != run_id or producer.identifier(run["run_attempt"]) != 1
+            or run["status"] != "completed" or run["conclusion"] != "success"
+            or producer.identifier(jobs["total_count"]) != 2 or len(jobs["jobs"]) != 2):
+        raise ValueError("Unexpected environment run")
+    image = "Obter imagem Ubuntu da fixture"
+    names = [*START, "Confirmar runtime e registar imagem", image, "Provar isolamento sintético", *END]
+    for label in ("ubuntu-24.04", "windows-2025"):
+        job = producer.selected_job(jobs["jobs"], f"synthetic ({label})", run_id, 1, head)
+        if job["labels"] != [label] or job["workflow_name"] != run["name"] or job["head_branch"] != branch:
+            raise ValueError("Unexpected environment job")
+        check_sequence(job, names, skip=image if label == "windows-2025" else None)
+
+
+def check_ci(snapshot: dict, ids: tuple[int, int], entries: list[dict],
+             pr: int, base: str, head: str, merge: str) -> dict:
+    validation, environments = snapshot["validation"], snapshot["environments"]
+    branch = ci.check_branch(entries[0]["run"]["head_branch"])
+    docs_id, env_id = map(producer.identifier, ids)
+    ci.check_ruleset(snapshot["ruleset"])
+    ci.check_run(validation["run"], head, docs_id, 1, expected_event="pull_request", expected_branch=branch)
+    ci.check_jobs(validation["jobs"], head, docs_id, 1, expected_branch=branch, expected_versions=RUST_VERSIONS,
+                  f01=True)
+    check_environments(environments, env_id, head, branch)
+    for entry in entries:
+        check_profile_steps(entry)
+    jobs = set()
+    runs = set()
+    runners = set()
+    checkouts = set()
+    origin = producer.LOCAL
+    for record in [*entries, validation, environments]:
+        run = record["run"]
+        pull, = run["pull_requests"]
+        if (run["id"] in runs or run["event"] != "pull_request" or run["head_sha"] != head
+                or run["head_branch"] != branch or producer.identifier(pull["number"]) != pr):
+            raise ValueError("Inconsistent CI run or branch")
+        runs.add(run["id"])
+        for side, repo, revision, ref in (("head", run["head_repository"], head, branch),
+                                          ("base", run["repository"], base, "main")):
+            if (pull[side]["sha"] != revision or pull[side]["ref"] != ref
+                    or str(producer.identifier(pull[side]["repo"]["id"])) != origin.repository_id
+                    or repo["full_name"] != origin.repository
+                    or str(producer.identifier(repo["id"])) != origin.repository_id
+                    or str(producer.identifier(repo["owner"]["id"])) != origin.owner_id):
+                raise ValueError("Unexpected CI repository")
+        for job in record["jobs"]["jobs"]:
+            key = producer.identifier(job["id"])
+            if key in jobs or job["head_branch"] != branch:
+                raise ValueError("Repeated CI job or unexpected branch")
+            jobs.add(key)
+            if job["name"] == ci.SMOKE:
+                continue
+            runner = producer.identifier(job["runner_id"])
+            if runner in runners or job["runner_group_name"] != "GitHub Actions":
+                raise ValueError("Repeated or unexpected CI runner")
+            runners.add(runner)
+            if job["name"] != "receipt":
+                checkouts.add(key)
+    ci.check_observations(snapshot["checkout"], checkouts, merge)
+    evidence = {"ci": snapshot, "entries": sorted(entries, key=lambda row: (row["candidate"], row["system"]))}
+    return {"validation_id": docs_id, "environments_id": env_id, "checked_out_jobs": sorted(checkouts),
+            "upstream_smoke": "skipped", "snapshot_sha256": build.fingerprint(evidence)}
+
+
+def audit(document: dict, pr: int, base: str, head: str, merge: str, *, witness: tuple[str, str] | None = None,
+          ci_runs: tuple[int, int] | None = None) -> dict:
     producer.identifier(pr)
     revisions = (base, head, merge)
     if len(set(revisions)) != 3 or not all(re.fullmatch("[0-9a-f]{40}", sha) for sha in revisions):
@@ -157,6 +268,11 @@ def audit(document: dict, pr: int, base: str, head: str, merge: str, *, witness:
     bundle = {"schema": "f01-synthetic-matrix-v1", "repository": vars(producer.LOCAL).copy(),
               "pull_request": pr, "base": base, "head": head, "integration": merge,
               "records": sorted(results, key=lambda row: (row["candidate"], row["system"]))}
+    if ci_runs is not None:
+        bundle["ci"] = check_ci(document["ci"], ci_runs, entries, pr, base, head, merge)
+        bundle["schema"] = "f01-synthetic-matrix-ci-v1"
+    elif "ci" in document:
+        raise ValueError("CI run selection required outside bundle")
     digest = build.fingerprint(bundle)
     countersigner = None
     if witness is not None:
@@ -177,11 +293,13 @@ def main() -> None:
     for field in ("base", "head", "merge"):
         parser.add_argument(field)
     parser.add_argument("--witness", nargs=2, metavar=("OWNER_ID", "SPKI_SHA256"))
+    parser.add_argument("--ci", nargs=2, type=int, metavar=("VALIDATION_RUN", "ENVIRONMENTS_RUN"))
     args = parser.parse_args()
     try:
         record = producer.decode(build.read_small(sys.stdin.buffer))
         result = audit(record, args.pr, args.base, args.head, args.merge,
-                       witness=tuple(args.witness) if args.witness else None)
+                       witness=tuple(args.witness) if args.witness else None,
+                       ci_runs=tuple(args.ci) if args.ci else None)
         print(json.dumps(result, sort_keys=True))
     except (ValueError, KeyError, TypeError, RecursionError, OSError, subprocess.SubprocessError):
         parser.error("Recibos, perfil, assinatura ou verificador inválidos")

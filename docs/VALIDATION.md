@@ -96,6 +96,18 @@ Guardar fotografias JSON completas dos endpoints GitHub `GET /repos/croquete1/Bi
 
 Correção administrativa confirmada em 2026-12-20: as regras efetivas da `main` e o [ruleset 29015986](https://github.com/croquete1/BioLab-Workbench/rules/29015986) passaram a exigir os oito contextos de GitHub Actions. Foram acrescentados `python-recent (ubuntu-latest, 3.14.11)`, `python-recent (ubuntu-latest, 3.15.3)`, `python-recent (windows-latest, 3.14.11)` e `python-recent (windows-latest, 3.15.3)`. Mantêm-se os quatro checks anteriores, base estrita, PR e resolução de conversas, proibição de force-push/eliminação e ausência de bypass. Em alterações futuras do workflow, rever em conjunto os nomes dos checks, a referência e a configuração real.
 
+### Fotografias completas com F01.2
+
+Para a versão de docs.yml com as provas sintéticas de isolamento, acrescentar `--f01` tanto a `scripts.check_ci_protection` como a `scripts.check_ci_merge`. A seleção é explícita para não aceitar como atuais as fotografias de oito entradas do workflow anterior. Usar o JSON integral da tentativa, sem remover jobs ou passos. Por exemplo, para a PR #577, substituir SHA e RUN pelos valores confirmados no GitHub.
+
+```powershell
+python -m scripts.check_ci_protection ruleset.json run.json jobs.json --f01 --head SHA --run RUN --attempt 1 --event pull_request --branch codex/f012-linux-output --require-runner-labels --rust-versions 1.100.1 1.90.0 1.89.0
+```
+
+O perfil exige oito jobs com sucesso, rótulos, branch e sequência integral, incluindo a prova sintética em docs nos dois sistemas. O passo de obtenção da imagem Linux tem de estar ignorado no Windows e concluído com sucesso no Linux. A nona entrada tem de ser exatamente upstream-smoke da mesma revisão, branch, tentativa e workflow, concluída como skipped, sem passos, rótulos ou atribuição de runner. A sua ausência, execução ou falha invalida esta fotografia. Não conta como aprovação ou como teste upstream realizado.
+
+Na comparação pré/pós-merge, conferir ambas as fotografias completas e manter as 16 observações de checkout dos jobs executados. O ensaio histórico da [#576](https://github.com/croquete1/BioLab-Workbench/pull/576) usou [pré-merge](https://github.com/croquete1/BioLab-Workbench/actions/runs/51378467836) e [pós-merge](https://github.com/croquete1/BioLab-Workbench/actions/runs/51380175067), tentativa 1. As oito declarações por revisão indicaram a3447fdf e 6fc9b2ac, com árvore comum fdf3564c8eec0880539aa0351734eda39e508dac. Repetir para cada integração.
+
 ### Validação prévia de cobertura Python (#311)
 
 Após descoberta não vazia e conferência de identidades únicas, o runner verifica conjuntamente o piso global, os pisos por módulo e as identidades obrigatórias. Qualquer défice impede a execução, publica os diagnósticos de cobertura determinísticos e um resumo FAIL com zero testes registados. O código 5 de descoberta vazia, crescimento legítimo, regras de skip e verificação terminal mantêm-se. Preserva as 653 identidades protegidas e as quatro suites. Não é uma fronteira de segurança contra código de testes malicioso. A verificação não acelera uma execução válida; evita executar suites já incompletas e evita ciclos de diagnóstico parcial.

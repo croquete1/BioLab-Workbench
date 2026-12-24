@@ -15,6 +15,9 @@ WORKFLOW_ID = 444567703
 WORKFLOW_NAME = 'Document validation'
 WORKFLOW_PATH = '.github/workflows/docs.yml'
 EVENTS = ('pull_request', 'push')
+SMOKE = 'upstream-smoke'
+F01_IMAGE = 'Obter imagem Linux fixada da prova F01.2'
+F01_ISOLATION = 'Provar limites sintéticos F01.2'
 # Referência declarada no workflow; alterações deliberadas exigem revisão.
 ACTION_PINS = {
     'checkout': '3d3c42e5aac5ba805825da76410c181273ba90b1',
@@ -169,7 +172,7 @@ def rust_matrix(versions):
     return tuple(versions)
 
 
-def check_steps(job):
+def check_steps(job, *, f01=False):
     """Conferir a sequência de passos publicada, não o conteúdo dos comandos."""
     steps = job.get('steps')
     require(type(steps) is list and steps, 'Passos do job ausentes.')
@@ -181,7 +184,8 @@ def check_steps(job):
                 'Passo inválido, repetido ou fora de ordem.')
         previous = step['number']
         name = step['name']
-        skipped = (job['name'] == 'rust (windows-latest)' and name == 'Dependências exatas')
+        skipped = ((job['name'] == 'rust (windows-latest)' and name == 'Dependências exatas')
+                   or (f01 and job['name'] == 'docs (windows-latest)' and name == F01_IMAGE))
         require(step.get('status') == 'completed'
                 and step.get('conclusion') == ('skipped' if skipped else 'success'),
                 'Passo obrigatório sem sucesso confirmado.')
@@ -203,6 +207,8 @@ def check_steps(job):
         extra = (['Run python -m scripts.run_ci_tests browser',
                   'Run python -m scripts.run_ci_tests keyboard']
                  if job['name'].startswith('docs (') else [])
+        if f01 and extra:
+            extra = [F01_IMAGE, F01_ISOLATION, *extra]
         require(names == start + python + unit + extra + end,
                 'Sequência de validação Python incompleta ou inesperada.')
         return None
@@ -249,7 +255,30 @@ def check_job_context(job, *, expected_branch=None, require_runner_labels=False,
                 'Rótulos do runner divergentes da matriz esperada.')
 
 
-def check_jobs(data, head, run, attempt, *, expected_versions=None,
+def check_inactive_smoke(job, branch):
+    """O job manual não pode ter executado sequer um passo em pull_request ou push."""
+    require(job.get('status') == 'completed' and job.get('conclusion') == 'skipped'
+            and job.get('head_branch') == branch and job.get('steps') == [] and job.get('labels') == []
+            and all(key in job and job[key] is None
+                    for key in ('runner_id', 'runner_name', 'runner_group_id', 'runner_group_name')),
+            'Job manual upstream-smoke sem prova de inatividade.')
+
+
+def check_observations(observations, expected, revision):
+    """Conferir exatamente uma observação de checkout por job com código do repositório."""
+    require(type(observations) is list and len(observations) == len(expected),
+            'Observações de checkout incompletas.')
+    seen = set()
+    for row in observations:
+        require(type(row) is dict and set(row) == {'job_id', 'sha'}
+                and type(row['job_id']) is int
+                and row['job_id'] in expected and row['job_id'] not in seen
+                and row['sha'] == revision, 'Checkout de job divergente ou repetido.')
+        seen.add(row['job_id'])
+    require(seen == expected, 'Observações de checkout incompletas.')
+
+
+def check_jobs(data, head, run, attempt, *, expected_versions=None, f01=False,
                expected_branch=None, require_runner_labels=False, declared_branch=None):
     check_identity(head, run, attempt)
     expected = None if expected_versions is None else rust_matrix(expected_versions)
@@ -257,18 +286,23 @@ def check_jobs(data, head, run, attempt, *, expected_versions=None,
         if branch is not None:
             check_branch(branch)
     require(type(require_runner_labels) is bool, 'Seleção de rótulos inválida.')
+    require(type(f01) is bool, 'Seleção do perfil F01 inválida.')
     require(expected_branch is None or declared_branch is None or expected_branch == declared_branch,
             'Branch da execução divergente da seleção esperada.')
+    if f01:
+        expected_branch = check_branch(expected_branch or declared_branch)
+        require_runner_labels = True
+    expected_names = CHECKS | {SMOKE} if f01 else CHECKS
     require(type(data) is dict and type(data.get('total_count')) is int
             and type(data.get('jobs')) is list
-            and data['total_count'] == len(data['jobs']) == len(CHECKS),
+            and data['total_count'] == len(data['jobs']) == len(expected_names),
             'Fotografia de jobs incompleta ou matriz inesperada.')
     names = set()
     identifiers = set()
     rust_versions = set()
     for job in data['jobs']:
         require(type(job) is dict and type(job.get('name')) is str
-                and job['name'] in CHECKS and job['name'] not in names,
+                and job['name'] in expected_names and job['name'] not in names,
                 'Nome de job inesperado ou repetido.')
         names.add(job['name'])
         identifier = job.get('id')
@@ -279,15 +313,18 @@ def check_jobs(data, head, run, attempt, *, expected_versions=None,
                 and job['run_id'] == run and job.get('workflow_name') == WORKFLOW_NAME
                 and type(job.get('run_attempt')) is int and job['run_attempt'] == attempt,
                 'Job de outro SHA, execução, tentativa ou workflow.')
+        if f01 and job['name'] == SMOKE:
+            check_inactive_smoke(job, expected_branch)
+            continue
         require(job.get('status') == 'completed' and job.get('conclusion') == 'success',
                 'Job sem sucesso confirmado: ' + job['name'])
         check_job_context(job, expected_branch=expected_branch,
                           declared_branch=declared_branch,
                           require_runner_labels=require_runner_labels)
-        versions = check_steps(job)
+        versions = check_steps(job, f01=f01)
         if versions is not None:
             rust_versions.add(versions)
-    require(names == CHECKS, 'Matriz de jobs incompleta.')
+    require(names == expected_names, 'Matriz de jobs incompleta.')
     require(len(rust_versions) == 1, 'Matrizes Rust diferentes entre sistemas.')
     versions = next(iter(rust_versions))
     require(expected is None or versions == expected,
@@ -311,6 +348,8 @@ def main(argv=None):
     parser.add_argument('--branch', help='exigir a branch exata na execução e nos oito jobs')
     parser.add_argument('--require-runner-labels', action='store_true',
                         help='exigir rótulos de runner nos oito jobs')
+    parser.add_argument('--f01', action='store_true',
+                        help='exigir provas sintéticas nos dois SO e upstream-smoke inativo')
     args = parser.parse_args(argv)
     try:
         check_identity(args.head, args.run, args.attempt)
@@ -327,7 +366,7 @@ def main(argv=None):
         versions = check_jobs(jobs, args.head, args.run, args.attempt,
                               expected_versions=expected, expected_branch=args.branch,
                               declared_branch=execution['head_branch'],
-                              require_runner_labels=args.require_runner_labels)
+                              require_runner_labels=args.require_runner_labels, f01=args.f01)
     except SnapshotInputError as error:
         return report_error(f'CI: {error}', error.exit_code)
     except OSError:
@@ -341,8 +380,11 @@ def main(argv=None):
         return report_error('CI: fotografia incoerente ou checks insuficientes.', 2)
     selection = ('correspondência exata conferida' if expected is not None else
                  'sem seleção externa de versões')
-    branches = sum('head_branch' in job for job in jobs['jobs'])
-    labels = sum('labels' in job for job in jobs['jobs'])
+    required = [job for job in jobs['jobs'] if job['name'] in CHECKS]
+    branches = sum('head_branch' in job for job in required)
+    labels = sum('labels' in job for job in required)
+    isolation = ('F01.2 com provas sintéticas nos dois SO e upstream-smoke SKIPPED sem runner ou passos.\n'
+                 if args.f01 else '')
     branch_selection = ('seleção externa conferida' if args.branch is not None else
                         'sem seleção externa')
     return write_output(('CI: oito checks obrigatórios e oito jobs PASS e passos '
@@ -352,7 +394,8 @@ def main(argv=None):
                          f'Matriz Rust declarada: {", ".join(versions)}; {selection}.\n'
                          f'Branch declarada: {branches}/8 jobs conferidos; {branch_selection}.\n'
                          f'Rótulos declarados dos runners: {labels}/8 conferidos; '
-                         'SO efetivo não verificado.\n').encode('utf-8'))
+                         'SO efetivo não verificado.\n'
+                         f'{isolation}').encode('utf-8'))
 
 
 if __name__ == '__main__':

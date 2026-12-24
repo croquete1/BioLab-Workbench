@@ -94,7 +94,67 @@ def jobs():
         for index, name in enumerate(sorted(ci.CHECKS))]}
 
 
+def with_f01(data):
+    """Reproduzir os dois passos e o job inativo da fotografia completa de Document validation."""
+    for row in data['jobs']:
+        windows = ' (windows-latest' in row['name']
+        row.setdefault('head_branch', 'fix/fixture')
+        row.setdefault('labels', ['windows-latest' if windows else 'ubuntu-latest'])
+        if row['name'].startswith('docs ('):
+            steps = row['steps']
+            steps[7:7] = [
+                {'name': 'Obter imagem Linux fixada da prova F01.2', 'status': 'completed',
+                 'conclusion': 'skipped' if windows else 'success'},
+                {'name': 'Provar limites sintéticos F01.2', 'status': 'completed', 'conclusion': 'success'}]
+            for number, step in enumerate(steps, 1):
+                step['number'] = number
+    data['jobs'].append(dict(row, id=row['id'] + 1, name='upstream-smoke', conclusion='skipped',
+                             labels=[], steps=[], runner_id=None, runner_name=None,
+                             runner_group_id=None, runner_group_name=None))
+    data['total_count'] += 1
+    return data
+
+
 class CIProtectionTests(unittest.TestCase):
+    def test_explicit_f01_schema_preserves_all_eight_checks(self):
+        data = with_f01(jobs())
+        original = copy.deepcopy(data)
+        options = dict(f01=True, declared_branch='fix/fixture')
+        self.assertEqual(ci.check_jobs(data, HEAD, RUN, ATTEMPT, **options), ('1.100.1', '1.85.1', '1.85.0'))
+        self.assertEqual(data, original)
+        with self.assertRaises(ValueError):
+            ci.check_jobs(data, HEAD, RUN, ATTEMPT)
+        with self.assertRaises(ValueError):
+            ci.check_jobs(jobs(), HEAD, RUN, ATTEMPT, **options)
+        for i in range(8):
+            for change in ({'conclusion': 'skipped'}, {'labels': []}, {'head_branch': 'other'}):
+                with patch.dict(data['jobs'][i], change), self.assertRaises(ValueError):
+                    ci.check_jobs(data, HEAD, RUN, ATTEMPT, **options)
+        for row in data['jobs'][:2]:
+            self.assertTrue(row['name'].startswith('docs ('))
+            for i in (7, 8):
+                step = row['steps'][i]
+                opposite = 'success' if step['conclusion'] == 'skipped' else 'skipped'
+                for change in ({'name': 'other'}, {'conclusion': opposite}, {'status': 'in_progress'}):
+                    with patch.dict(step, change), self.assertRaises(ValueError):
+                        ci.check_jobs(data, HEAD, RUN, ATTEMPT, **options)
+
+    def test_f01_manual_smoke_must_be_inactive_in_this_run(self):
+        data = with_f01(jobs())
+        manual = data['jobs'][-1]
+        for change in ({'id': 1}, {'name': 'other'}, {'head_sha': 'f'*40}, {'head_branch': 'main'},
+                       {'run_attempt': 1}, {'run_id': 1}, {'workflow_name': 'other'},
+                       {'conclusion': 'success'}, {'conclusion': 'failure'}, {'status': 'queued'},
+                       {'steps': [{}]}, {'labels': ['ubuntu-latest']}, {'runner_name': 'host'},
+                       {'runner_id': 1}, {'runner_group_name': 'group'}, {'runner_group_id': 2}):
+            with self.subTest(change=change), patch.dict(manual, change), self.assertRaises(ValueError):
+                ci.check_jobs(data, HEAD, RUN, ATTEMPT, f01=True, expected_branch='fix/fixture')
+        for missing in ('steps', 'runner_id', 'runner_group_name', 'labels'):
+            other = copy.deepcopy(data)
+            other['jobs'][-1].pop(missing)
+            with self.assertRaises(ValueError):
+                ci.check_jobs(other, HEAD, RUN, ATTEMPT, f01=True, expected_branch='fix/fixture')
+
     def test_exact_matrix_and_current_four_check_gap(self):
         self.assertEqual(ci.CHECKS, {
             'docs (ubuntu-latest)', 'docs (windows-latest)',
