@@ -8,7 +8,7 @@ import json
 import re
 import struct
 import sys
-from typing import BinaryIO
+from typing import BinaryIO, Callable
 
 from scripts import f01_build_plan as build
 from scripts import f01_openmm_delivery as delivery
@@ -309,14 +309,42 @@ class ReviewStream:
         return data
 
 
+@dataclass(frozen=True)
+class Handoff:
+    """Prepared internally from the pinned candidate contract."""
+    candidate: str
+    plan_sha256: str
+    materials: list[dict]
+    read: Callable[[BinaryIO, dict], dict]
+
+    def observe(self, stream: BinaryIO, jobs: list[dict]) -> tuple[list[dict], list[str]]:
+        if len(jobs) != 2:
+            raise ValueError("Two build jobs required")
+        measurements, manifests, comparable, isolation = [], [], [], set()
+        for job in jobs:
+            report = self.read(stream, job)
+            manifest = report["manifest"]
+            frames = manifest["frames"].copy()
+            isolation.add(frames.pop("isolation-report"))
+            comparable.append({**manifest, "frames": frames})
+            manifests.append(build.fingerprint(manifest))
+            measurements.append({"plan_sha256": self.plan_sha256, "sha256": next(iter(frames.values())),
+                                 "bytes": report["primary_bytes"]})
+        if comparable[0] != comparable[1] or len(isolation) != 2:
+            raise ValueError("Inconsistent manifests or reused isolation evidence")
+        return measurements, manifests
+
+
 def _read_pair(stream: BinaryIO | ReviewStream, system: str, workflow: str, revision: str,
             names: tuple[str, str] | None = None, *, transfers: bool = False,
             receipts: bool = False, joint: bool = False,
-            origin: Origin = LOCAL) -> dict:
-    if origin != LOCAL and not joint:
+            origin: Origin = LOCAL, handoff: Handoff | None = None) -> dict:
+    if (origin != LOCAL or handoff is not None) and not joint:
         raise ValueError
+    candidate = handoff.candidate if handoff else "openmm"
+    key = handoff.plan_sha256 if handoff else build.fingerprint(delivery.proposal(system))
     if joint:
-        config = profile(system, revision, origin)
+        config = producer_profile(candidate, system, revision, origin, key)
         if workflow != config["workflow"] or names != ("build", "sign") or not receipts:
             raise ValueError
     if receipts and not transfers:
@@ -326,7 +354,6 @@ def _read_pair(stream: BinaryIO | ReviewStream, system: str, workflow: str, revi
         raise ValueError
     uploads = []
     reference = origin.reference(workflow, revision)
-    key = build.fingerprint(delivery.proposal(system))
     if joint:
         records = decode(build.metadata_frame(stream))
         if not isinstance(records, list) or len(records) != 2:
@@ -340,7 +367,7 @@ def _read_pair(stream: BinaryIO | ReviewStream, system: str, workflow: str, revi
     else:
         exports = [read_export(build.metadata_frame(stream), reference) for _ in range(2)]
     if names is not None:
-        label = build.plan("openmm", system)["requirements"]["runner"]
+        label = build.plan(candidate, system)["requirements"]["runner"]
         runners = set()
         for index in range(2):
             run = decode(build.metadata_frame(stream))
@@ -348,6 +375,9 @@ def _read_pair(stream: BinaryIO | ReviewStream, system: str, workflow: str, revi
             if joint:
                 if not isinstance(run, dict) or run.get("event") != config["trigger"]:
                     raise ValueError
+                if handoff and candidate == "openmm" and any(
+                        run[field]["private"] is not True for field in ("repository", "head_repository")):
+                    raise ValueError("Private OpenMM producer required")
                 run_id, attempt = identifier(run.get("id")), identifier(run.get("run_attempt"))
                 uri = f"https://github.com/{origin.repository}/actions/runs/{run_id}/attempts/{attempt}"
                 if uri not in pending:
@@ -364,9 +394,16 @@ def _read_pair(stream: BinaryIO | ReviewStream, system: str, workflow: str, revi
                 uploads.append((decode(build.metadata_frame(stream)), run, job))
         if len(runners) != 4:
             raise ValueError
-    first, images = delivery.delivery(stream, system, key)
-    second, _ = delivery.delivery(stream, system, key)
-    observations = [first, second]
+    if handoff:
+        observations, manifests = handoff.observe(stream, [job for _, _, job in uploads])
+        details = {"manifest_sha256": manifests}
+        materials = handoff.materials
+    else:
+        first, images = delivery.delivery(stream, system, key)
+        second, _ = delivery.delivery(stream, system, key)
+        observations = [first, second]
+        details = {"images": images}
+        materials = delivery.materials(system)
     ids = []
     if transfers:
         ids = [check_transfer(*upload, measured)
@@ -381,10 +418,10 @@ def _read_pair(stream: BinaryIO | ReviewStream, system: str, workflow: str, revi
             _, run, job = uploads[i]
             check_receipt(statement, times, observations[i], ids[i], run, job, signers[i])
     statements = [row[0] for row in exports]
-    result = build.check_pair(statements, observations, key, delivery.materials(system),
+    result = build.check_pair(statements, observations, key, materials,
                               run_repository=origin.repository, with_receipt=receipts)
     return {**result, "origin": vars(origin).copy(), "transfer_records_match": transfers, "artifact_ids": ids,
-            "images": images, "receipt_fields_match": receipts,
+            **details, "receipt_fields_match": receipts,
             "run_ids": [run["id"] for _, run, _ in uploads],
             "job_ids": sorted(job_ids) if receipts else [],
             "runner_ids": sorted(runners) if names is not None else [],

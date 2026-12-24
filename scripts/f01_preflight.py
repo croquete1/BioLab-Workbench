@@ -152,7 +152,7 @@ def wheel_inventory(data: bytes, system: str) -> dict:
     return images
 
 
-def rdkit_frames(stream: BinaryIO, expected: dict, record: dict) -> dict[str, str]:
+def rdkit_frames(stream: BinaryIO, expected: dict, record: dict) -> tuple[dict[str, str], int]:
     length = build.frame_length(stream, smoke.MAX_ARCHIVE_BYTES)
     data = stream.read(length)
     digest = hashlib.sha256(data).hexdigest()
@@ -195,10 +195,11 @@ def rdkit_frames(stream: BinaryIO, expected: dict, record: dict) -> dict[str, st
                 or set(row["objects"].values()) | set(row["imports"].values()) != set(nodes[key]["dependencies"])):
             raise ValueError("Ligação da imagem ao grafo divergente")
     return {"wheel": digest, "link-maps": block.digest.hexdigest(),
-            "object-dependencies": hashlib.sha256(deps).hexdigest()}
+            "object-dependencies": hashlib.sha256(deps).hexdigest()}, length
 
 
-def frame_digest(stream: BinaryIO, name: str, expected: dict, record: dict, documents: set[str]) -> str:
+def frame_digest(stream: BinaryIO, name: str, expected: dict, record: dict,
+                 documents: set[str]) -> tuple[str, int]:
     key = expected["producer"]["plan_sha256"]
     nodes = record["components"]
     direct = nodes[record["root"]]["dependencies"]
@@ -208,11 +209,11 @@ def frame_digest(stream: BinaryIO, name: str, expected: dict, record: dict, docu
             image = report["sha256"]
             if image not in direct or (role != "core" and reports["core"]["sha256"] not in nodes[image]["dependencies"]):
                 raise ValueError("Imagem OpenMM sem ligação ao grafo")
-        return measured["sha256"]
+        return measured["sha256"], measured["bytes"]
     if name == "staging-delta":
         data = build.metadata_frame(stream)
         staging.check_delta(data, expected["system"])
-        return hashlib.sha256(data).hexdigest()
+        return hashlib.sha256(data).hexdigest(), len(data)
     length = build.frame_length(stream, build.MAX_ARTIFACT)
     if name == "viewer-metafile-js-css":
         measured, report = viewer._inspect(stream, key)
@@ -225,18 +226,49 @@ def frame_digest(stream: BinaryIO, name: str, expected: dict, record: dict, docu
             if component not in nodes or nodes[component]["notice"] not in notices:
                 raise ValueError("Contribuição do viewer sem aviso correspondente")
             documents.update(notices)
-        return measured["sha256"]
-    return build.digest_stream(stream, length, framed=True)[0]
+        return measured["sha256"], measured["bytes"]
+    return build.digest_stream(stream, length, framed=True)
 
 
-def inspect(stream: BinaryIO, expected: dict) -> dict:
+def isolation_digest(stream: BinaryIO, expected: dict, artifact: str, job: dict) -> str:
+    """Check declared limits and measurements. Authenticity and adequacy still require review."""
+    data = build.metadata_frame(stream)
+    record = producer.decode(data)
+    if not isinstance(record, dict):
+        raise ValueError("Relatório de isolamento inválido")
+    metrics = record.pop("metrics", None)
+    requirements = expected["requirements"]
+    keys = ("network", "secrets", "source", "workspace", "privileged", "limits")
+    binding = {"schema": "f01-isolation-v1", "contract_sha256": build.fingerprint(expected),
+               "artifact_sha256": artifact, "run_id": job["run_id"], "run_attempt": job["run_attempt"],
+               "build_job": job["id"], "runner_id": job["runner_id"],
+               "restrictions": {k: requirements[k] for k in keys}}
+    if build.fingerprint(record) != build.fingerprint(binding):
+        raise ValueError("Isolamento de outra execução ou limites divergentes")
+    limits = requirements["limits"]
+    bounds = {"elapsed_ms": limits["wall_seconds"] * 1000, "memory_peak_bytes": limits["ram_bytes"],
+              "scratch_peak_bytes": limits["scratch_bytes"], "processes_peak": limits["processes"],
+              "cpu_usage_usec": limits["wall_seconds"] * limits["cpu_count"] * 1_000_000}
+    if (not isinstance(metrics, dict) or set(metrics) != set(bounds) | {"gpu_count"}
+            or type(metrics["gpu_count"]) is not int or metrics["gpu_count"] != limits["gpu_count"]
+            or any(producer.identifier(metrics[k]) > maximum for k, maximum in bounds.items())):
+        raise ValueError("Medições ausentes ou acima do limite")
+    return hashlib.sha256(data).hexdigest()
+
+
+def _read_delivery(stream: BinaryIO, expected: dict, *, job: dict | None = None) -> dict:
     if expected["private_required"]:
         producer.Origin(**expected["producer"]["origin"]).require_separate_owner(producer.LOCAL)
     record = producer.decode(build.metadata_frame(stream))
     documents = inspect_graph(record, expected)
-    hashes = rdkit_frames(stream, expected, record) if expected["candidate"] == "rdkit" else {}
+    hashes, primary_bytes = rdkit_frames(stream, expected, record) if expected["candidate"] == "rdkit" else ({}, 0)
     for name in expected["frames"][len(hashes):]:
-        digest = frame_digest(stream, name, expected, record, documents)
+        if job is not None and name == "isolation-report":
+            digest = isolation_digest(stream, expected, record["root"], job)
+        else:
+            digest, size = frame_digest(stream, name, expected, record, documents)
+            if not hashes:
+                primary_bytes = size
         if digest in hashes.values():
             raise ValueError("Bloco repetido")
         hashes[name] = digest
@@ -248,14 +280,47 @@ def inspect(stream: BinaryIO, expected: dict) -> dict:
         remaining -= len(data)
         if remaining < 0 or not data.strip() or hashlib.sha256(data).hexdigest() != digest:
             raise ValueError("Documento divergente")
-    if stream.read(1):
-        raise ValueError("Dados adicionais")
     manifest = {"contract_sha256": record["contract_sha256"], "graph_sha256": build.fingerprint(record),
                 "frames": hashes, "document_sha256": sorted(documents)}
-    return {"manifest": manifest, "manifest_sha256": build.fingerprint(manifest),
+    return {"manifest": manifest, "manifest_sha256": build.fingerprint(manifest), "primary_bytes": primary_bytes,
             "documents": len(documents), "components": len(record["components"]),
             "rights_confirmed": False, "composition_verified": False, "producer_qualified": False,
             "attestation_verified": False, "execution_authorized": False, "redistribution_authorized": False}
+
+
+def inspect(stream: BinaryIO, expected: dict) -> dict:
+    report = _read_delivery(stream, expected)
+    if stream.read(1):
+        raise ValueError("Dados adicionais")
+    return report
+
+
+def handoff(stream: BinaryIO, expected: dict, *, witness: tuple[str, str] | None = None) -> dict:
+    """Bind the two original deliveries, job evidence and receipts in a single pass."""
+    config = expected["producer"]
+    origin = producer.Origin(**config["origin"])
+    if expected["private_required"]:
+        origin.require_separate_owner(producer.LOCAL)
+    evidence = producer.ReviewStream(stream)
+    pair = producer.Handoff(expected["candidate"], config["plan_sha256"], expected["materials"],
+                            lambda reader, job: _read_delivery(reader, expected, job=job))
+    result = producer._read_pair(evidence, expected["system"], config["workflow"], config["revision"],
+                                 ("build", "sign"), transfers=True, receipts=True, joint=True,
+                                 origin=origin, handoff=pair)
+    binding = {"schema": "f01-handoff-v1", "contract_sha256": build.fingerprint(expected),
+               "evidence_sha256": evidence.digest.hexdigest()}
+    digest = build.fingerprint(binding)
+    countersigner = None
+    if witness is not None:
+        from scripts.f01_receipts import verify_witness
+        countersigner = verify_witness(producer.decode(build.metadata_frame(stream)), witness, digest,
+                                       production_owner=origin.owner_id)
+    if stream.read(1):
+        raise ValueError("Dados adicionais")
+    return {**result, "binding": binding, "binding_sha256": digest,
+            "countersigner": countersigner, "pinned_countersignature_verified": countersigner is not None,
+            "independent_signer_verified": False,
+            "rights_confirmed": False, "composition_verified": False, "independent_review_verified": False}
 
 
 if __name__ == "__main__":
@@ -266,14 +331,20 @@ if __name__ == "__main__":
     parser.add_argument("--origin", nargs=3, metavar=("REPO", "REPO_ID", "OWNER_ID"))
     modes = parser.add_mutually_exclusive_group()
     modes.add_argument("--inspect", action="store_true")
+    modes.add_argument("--handoff", action="store_true")
     modes.add_argument("--own-inventory", action="store_true")
+    parser.add_argument("--witness", nargs=2, metavar=("OWNER_ID", "SPKI_SHA256"))
     args = parser.parse_args()
+    if args.witness and not args.handoff:
+        parser.error("--witness exige --handoff")
     try:
         origin = producer.Origin(*args.origin) if args.origin else producer.LOCAL
         if args.origin:
             origin.require_separate_owner(producer.LOCAL)
         expected = contract(args.candidate, args.system, args.revision, origin)
-        if args.own_inventory:
+        if args.handoff:
+            result = handoff(sys.stdin.buffer, expected, witness=tuple(args.witness) if args.witness else None)
+        elif args.own_inventory:
             data = sys.stdin.buffer.read(build.MAX_INPUT + 1)
             if len(data) > build.MAX_INPUT:
                 raise ValueError
@@ -281,5 +352,5 @@ if __name__ == "__main__":
         else:
             result = inspect(sys.stdin.buffer, expected) if args.inspect else expected
         print(json.dumps(result, sort_keys=True))
-    except (ValueError, RecursionError, OSError):
+    except (ValueError, RecursionError, OSError, TypeError, KeyError):
         parser.error("Evidência ou perfil F01 inválido")

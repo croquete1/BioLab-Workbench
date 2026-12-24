@@ -67,6 +67,81 @@ def artifact_record(n, artifact):
 
 
 class ProducerTests(unittest.TestCase):
+    def _exercise_handoff(self, contract, raw, artifact):
+        config = contract["producer"]
+        origin = producer.Origin(**config["origin"])
+        ref = origin.reference(config["workflow"], config["revision"])
+        measured = producer.build.measure(io.BytesIO(artifact), config["plan_sha256"])
+        metadata, exports = [], []
+        for n, statement in enumerate(statements_for(contract["system"], artifact), 1):
+            run, jobs = attempt(n, contract["system"])
+            repo = {"id": int(origin.repository_id), "full_name": origin.repository, "private": True,
+                    "owner": {"id": int(origin.owner_id)}}
+            run.update(repository=repo, head_repository=repo, path=".github/workflows/" + ref.workflow)
+            upload = artifact_record(n, artifact)
+            upload["url"] = upload["url"].replace(producer.PROJECT, origin.repository)
+            upload["workflow_run"].update(repository_id=repo["id"], head_repository_id=repo["id"])
+            metadata.extend((run, jobs, upload))
+            definition = statement["predicate"]["buildDefinition"]
+            definition["externalParameters"] = {"plan_sha256": config["plan_sha256"]}
+            definition["resolvedDependencies"] = contract["materials"]
+            details = statement["predicate"]["runDetails"]
+            details["metadata"]["invocationId"] = details["metadata"]["invocationId"].replace(
+                producer.PROJECT, origin.repository)
+            details["byproducts"] = [producer.receipt(measured, n, 1, n*10, n*10+1, n,
+                                                     "2026-01-01T10:02:30Z", repository=origin.repository)]
+            row = export(statement)
+            row["verificationResult"]["signature"]["certificate"].update(ref.fields())
+            exports.append(row)
+
+        def prefix():
+            return b"".join(frame(json.dumps(doc).encode()) for doc in (exports[::-1], *metadata))
+
+        def delivery(n, **changes):
+            limits = contract["requirements"]
+            metrics = {"elapsed_ms": 1000, "cpu_usage_usec": 1234, "memory_peak_bytes": 1000000,
+                       "scratch_peak_bytes": 999999, "processes_peak": 2, "gpu_count": 0}
+            restrictions = {k: limits[k] for k in ("network", "secrets", "source", "workspace", "privileged", "limits")}
+            report = {"schema": "f01-isolation-v1", "contract_sha256": producer.build.fingerprint(contract),
+                      "artifact_sha256": measured["sha256"], "run_id": n, "run_attempt": 1,
+                      "build_job": n*10, "runner_id": n*100, "restrictions": restrictions,
+                      "metrics": {**metrics, **changes}}
+            return raw.replace(frame(b"isolation-report"), frame(json.dumps(report).encode()))
+
+        first, other = delivery(1), delivery(2)
+        proof = prefix() + first + other
+        result = prep.handoff(io.BytesIO(proof), contract)
+        self.assertTrue(result["measurements_match"] and result["receipt_fields_match"])
+        self.assertEqual(len(set(result["manifest_sha256"])), 2)
+        self.assertEqual(result["measurement"], measured)
+        self.assertEqual(result["binding"]["evidence_sha256"], hashlib.sha256(proof).hexdigest())
+        for key in ("producer_qualified", "rights_confirmed", "attestation_verified",
+                    "execution_authorized", "independent_signer_verified", "pinned_countersignature_verified"):
+            self.assertIs(result[key], False)
+        for bad in (proof + b"x", proof[:-1], prefix() + first + first, prefix() + other + first,
+                    prefix() + first + other.replace(frame(b"sbom"), frame(b"different-sbom"))):
+            with self.assertRaises(ValueError):
+                prep.handoff(io.BytesIO(bad), contract)
+        for change in ({"processes_peak": True}, {"scratch_peak_bytes": 10*1024**3+1},
+                       {"elapsed_ms": 3600001}, {"memory_peak_bytes": 0}, {"gpu_count": 1}):
+            with self.assertRaises(ValueError):
+                prep.handoff(io.BytesIO(prefix() + first + delivery(2, **change)), contract)
+        with patch.dict(metadata[2], size_in_bytes=len(artifact) + 1), self.assertRaises(ValueError):
+            prep.handoff(io.BytesIO(prefix() + first + other), contract)
+        if contract["private_required"]:
+            with patch.dict(repo, private=False), self.assertRaises(ValueError):
+                prep.handoff(io.BytesIO(prefix() + first + other), contract)
+        witness = frame(b'{"public_key":"fixture","signature":"fixture"}')
+        with self.assertRaises(ValueError):
+            prep.handoff(io.BytesIO(proof + witness), contract, witness=(origin.owner_id, "a"*64))
+        with patch("scripts.f01_receipts.verify") as verify:
+            signed = prep.handoff(io.BytesIO(proof + witness), contract, witness=("999", "a"*64))
+            verify.assert_called_once_with(
+                f"f01-handoff-witness-v1 999 {'a'*64} {result['binding_sha256']}\n".encode(),
+                "fixture", "fixture", pin="a"*64)
+            self.assertTrue(signed["pinned_countersignature_verified"])
+            self.assertFalse(signed["producer_qualified"] or signed["execution_authorized"])
+
     def _exercise_contract(self, candidate, system):
         origin = producer.Origin("independent/external", "102", "103")
         contract = prep.contract(candidate, system, REF.revision, origin)
@@ -134,6 +209,8 @@ class ProducerTests(unittest.TestCase):
         body = b"".join(frame(data) for data in payloads + [documents[k] for k in sorted(documents)])
         raw = frame(json.dumps(record).encode()) + body
         report = prep.inspect(io.BytesIO(raw), contract)
+        self.assertEqual(report["primary_bytes"], len(payloads[0]))
+        self._exercise_handoff(contract, raw, payloads[0])
         node["rights"], original_rights = node["notice"], node["rights"]
         with self.assertRaises(ValueError):
             prep.inspect(io.BytesIO(frame(json.dumps(record).encode()) + body), contract)

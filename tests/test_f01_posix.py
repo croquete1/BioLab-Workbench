@@ -155,7 +155,7 @@ class ApplianceTests(unittest.TestCase):
         metrics = "6442450944\n0\n128\n200000 100000\n512\noom 0\noom_kill 0\nusage_usec 314"
         for old, new in (("", ""), ("200000", "300000"), ("oom 0", "oom 1"), ("\n0\n", "\n1\n"),
                          ("oom_kill 0", "oom_kill 1"), ("512", "6442450945")):
-            with patch.object(sandbox, "_require_success", return_value=metrics.replace(old, new)):
+            with patch.object(sandbox, "_run", return_value=Mock(returncode=0, stdout=metrics.replace(old, new))):
                 if old:
                     with self.assertRaises(ValueError):
                         posix.cgroup("a"*64)

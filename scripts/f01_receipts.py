@@ -33,7 +33,7 @@ def verify(message: bytes, public: str, signature: str, *, pin: str | None = Non
     digest = hashlib.sha256(key).hexdigest()
     if not key.startswith(ED25519_SPKI) or (pin is not None and digest != pin):
         raise ValueError("Unexpected signing key")
-    env = {"OPENSSL_CONF": os.devnull, "LC_ALL": "C"}
+    env = {"LC_ALL": "C"}
     if os.name == "nt":
         env["SystemRoot"] = os.environ["SystemRoot"]
     with tempfile.TemporaryDirectory(prefix="f01-verify-") as directory:
@@ -47,6 +47,21 @@ def verify(message: bytes, public: str, signature: str, *, pin: str | None = Non
             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
         )
     return digest
+
+
+def verify_witness(proof: dict, witness: tuple[str, str], digest: str, *,
+                   production_owner: str | None = None) -> dict[str, str]:
+    owner, pin = witness
+    if (not re.fullmatch("[1-9][0-9]{0,19}", owner) or owner in (OWNER, production_owner)
+            or not re.fullmatch("[0-9a-f]{64}", pin) or set(proof) != {"public_key", "signature"}):
+        raise ValueError("Invalid witness")
+    domain = "f01-handoff-witness-v1" if production_owner else "f01-witness-v1"
+    message = f"{domain} {owner} {pin} {digest}\n".encode("ascii")
+    try:
+        verify(message, proof["public_key"], proof["signature"], pin=pin)
+    except subprocess.SubprocessError as exc:
+        raise ValueError("Witness signature unavailable or invalid") from exc
+    return {"domain": domain, "declared_owner_id": owner, "spki_sha256": pin}
 
 
 def metrics(report: dict, system: str) -> None:
@@ -136,17 +151,16 @@ def audit(document: dict, pr: int, base: str, head: str, merge: str, *, witness:
               "pull_request": pr, "base": base, "head": head, "integration": merge,
               "records": sorted(results, key=lambda row: (row["candidate"], row["system"]))}
     digest = build.fingerprint(bundle)
+    countersigner = None
     if witness is not None:
-        owner, pin = witness
-        if not re.fullmatch("[1-9][0-9]{0,19}", owner) or owner == OWNER or pin in keys or not re.fullmatch("[0-9a-f]{64}", pin):
-            raise ValueError("Invalid independent key pin")
-        message = f"f01-witness-v1 {owner} {pin} {digest}\n".encode("ascii")
-        proof = document["witness"]
-        verify(message, proof["public_key"], proof["signature"], pin=pin)
+        if witness[1] in keys:
+            raise ValueError("Reused receipt key")
+        countersigner = verify_witness(document["witness"], witness, digest)
     elif "witness" in document:
         raise ValueError("Witness anchor required outside bundle")
     return {"bundle": bundle, "bundle_sha256": digest, "receipt_signatures_verified": len(results),
-            "pinned_countersignature_verified": witness is not None, "independent_signer_verified": False,
+            "countersigner": countersigner, "pinned_countersignature_verified": countersigner is not None,
+            "independent_signer_verified": False,
             "producer_qualified": False, "attestation_verified": False, "execution_authorized": False}
 
 
