@@ -1324,7 +1324,8 @@ def _install_compiler_output(root: Path, store: BinaryIO, compiled: bytes) -> di
 
 
 def _dedicated_stream(launch: Callable[[bool, BinaryIO, Callable[[], None]], None],
-                      *, compiler: Callable[[], bytes] | None = None) -> dict[str, object]:
+                      *, compiler: Callable[[], bytes] | None = None,
+                      container: str | None = None) -> dict[str, object]:
     started = time.monotonic()
     with tempfile.TemporaryDirectory(prefix="f01-stream-") as directory:
         if shutil.disk_usage(directory).free < BUILD_SCRATCH * 2:
@@ -1358,6 +1359,9 @@ def _dedicated_stream(launch: Callable[[bool, BinaryIO, Callable[[], None]], Non
                 raise SandboxError("Stream consumption incomplete")
             if compiler is not None:
                 tree = _install_compiler_output(root, store, compiler())
+                if container is not None:
+                    from scripts.f01_tree import exercise
+                    tree["dynamic"] = exercise(container, root, store)
     return {"mediated_tree": tree, "verified_runner_bytes": BUILD_SCRATCH, "isolated_stream_bytes": BUILD_SCRATCH,
             "elapsed_ms": int((time.monotonic() - started) * 1000), "sha256": digest,
             "sandbox_access": False, "filesystem_capacity_verified": False}
@@ -1398,7 +1402,7 @@ def _linux_stream(container_id: str) -> dict[str, object]:
     driver = _require_success(_run(["docker", "info", "--format", "{{.Driver}}"]), "driver")
     if not re.fullmatch("[a-z0-9._-]{1,48}", driver):
         raise SandboxError("Invalid driver")
-    report = _dedicated_stream(launch, compiler=compile_fixture)
+    report = _dedicated_stream(launch, compiler=compile_fixture, container=container_id)
     report["docker_driver"] = driver
     status = json.loads(_require_success(_run(["docker", "info", "--format", "{{json .DriverStatus}}"]),
                                          "driver status"))

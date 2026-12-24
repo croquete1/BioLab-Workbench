@@ -2,6 +2,8 @@
 
 ## F01.2 — recolha Linux e identidade de versão
 
+A #577 liga a árvore dinâmica gerida pelo supervisor ao contentor Linux. O processo isolado escolhe os nomes sob regras restritas, pede a escrita e relê a saída de mawk. A quota lógica de 10 GiB inclui o ficheiro inicial e as saídas. Continuam pendentes acesso POSIX direto à árvore, revisão independente e compilação dos candidatos.
+
 A #577 acrescenta uma prova Linux de ficheiros nativos pré-criados com Landlock e limites rígidos por ficheiro. É uma prova separada no runner para GCC com entrada fixa. Continuam pendentes uma árvore dinâmica com limite agregado, o isolamento integrado e a qualificação independente para compilações reais.
 
 A #577 prepara uma imagem XFS descartável de 11 GiB, mede a geometria e conta as montagens XFS com quota de projeto visíveis no runner. A preparação não ativa pquota nem demonstra 10 GiB graváveis pelo compilador. A F01.2 continua aberta.

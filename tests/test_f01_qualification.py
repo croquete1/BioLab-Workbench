@@ -13,6 +13,38 @@ from tests.test_f01_sandbox import _valid_inspect
 
 
 class QualificationTests(unittest.TestCase):
+    def test_dynamic_tree_quota_and_paths(self):
+        from scripts import f01_tree
+
+        with tempfile.TemporaryDirectory() as directory:
+            tree = f01_tree.Tree(Path(directory) / "dynamic", 4)
+            empty = io.BytesIO()
+            tree.request("mkdir build", empty)
+            tree.request("mkdir build/a", empty)
+            for name in ("../escape", "/abs", "build//file", "build/../x", "build/.slot", "missing/a",
+                         "C:/file", "build/x\\y", "build/-x", "build/a/" + "a"*65):
+                with self.assertRaises(ValueError):
+                    tree.request("put " + name + " 1", io.BytesIO(b"x"))
+            with self.assertRaises(ValueError):
+                tree.request("put build/x 4", io.BytesIO(b"x"))
+            with patch.object(f01_tree, "_write_slot", side_effect=lambda root, data:
+                              (root / ".slot").write_bytes(data)):
+                tree.request("put build/a/x 3", io.BytesIO(b"abc"))
+                tree.request("put build/y 1", io.BytesIO(b"y"))
+                self.assertEqual(tree.request("put build/z 1", io.BytesIO(b"z")), b"full\n")
+                with self.assertRaises(ValueError):
+                    tree.request("rename build/y build/a/x", empty)
+                tree.request("rename build/a/x build/z", empty)
+                self.assertEqual(tree.request("get build/z", empty), b"abc")
+                self.assertEqual(tree.request("free", empty), b"0\n")
+                tree.request("delete build/z", empty)
+                self.assertEqual(tree.free, 3)
+            with patch.object(f01_tree, "_write_slot", side_effect=OSError):
+                with self.assertRaises(OSError):
+                    tree.request("put build/z 2", io.BytesIO(b"zz"))
+            self.assertFalse((tree.base / ".slot").exists())
+            self.assertEqual(tree.free, 3)
+
     def test_native_quota_is_aggregate_only_for_fixed_layouts(self):
         from scripts import f01_native_quota as native
 
