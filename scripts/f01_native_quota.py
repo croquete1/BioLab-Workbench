@@ -6,6 +6,7 @@ import json
 import os
 from pathlib import Path
 import shutil
+import socket
 import subprocess
 import sys
 import tempfile
@@ -18,6 +19,8 @@ CREATE_RULESET, ADD_RULE, RESTRICT_SELF = 444, 445, 446
 VERSION, PATH_BENEATH, NO_NEW_PRIVS = 1, 1, 38
 WRITE_FILE, TRUNCATE = 1 << 1, 1 << 14
 MUTATIONS = WRITE_FILE | sum(1 << bit for bit in range(5, 15))
+EXECUTE, READ_FILE, READ_DIR = 1, 4, 8
+FIXTURE = b"int f01_add(int x, int y) { return x + y; }\n"
 
 
 class PathRule(ctypes.Structure):
@@ -31,7 +34,7 @@ def layout(count: int) -> tuple[tuple[Path, ...], int]:
     return tuple(Path(f"output-{index}.s") for index in range(count)), TOTAL // count
 
 
-def restrict(paths: tuple[Path, ...], limit: int) -> int:
+def restrict(paths: tuple[Path, ...], limit: int, *, compiler: bool = False) -> int:
     import resource
 
     libc = ctypes.CDLL(None, use_errno=True)
@@ -45,13 +48,19 @@ def restrict(paths: tuple[Path, ...], limit: int) -> int:
     abi = checked(libc.syscall(CREATE_RULESET, None, 0, VERSION))
     if abi < 3:
         raise RuntimeError("Landlock ABI 3 required")
-    mask = ctypes.c_uint64(MUTATIONS)
+    access = [(path, WRITE_FILE | TRUNCATE) for path in paths]
+    mask = ctypes.c_uint64(MUTATIONS | (EXECUTE | READ_FILE | READ_DIR if compiler else 0))
+    if compiler:
+        access.extend((Path(name), EXECUTE | READ_FILE | READ_DIR)
+                      for name in ("/usr/bin", "/usr/lib", "/usr/lib64") if Path(name).is_dir())
+        access.extend([(Path("."), READ_FILE | READ_DIR), (Path("/etc/ld.so.cache"), READ_FILE),
+                       (Path("/dev/null"), READ_FILE)])
     rules = checked(libc.syscall(CREATE_RULESET, ctypes.byref(mask), ctypes.sizeof(mask), 0))
     try:
-        for path in paths:
+        for path, rights in access:
             fd = os.open(path, os.O_PATH | os.O_NOFOLLOW)
             try:
-                rule = PathRule(WRITE_FILE | TRUNCATE, fd)
+                rule = PathRule(rights, fd)
                 checked(libc.syscall(ADD_RULE, rules, PATH_BENEATH, ctypes.byref(rule), 0))
             finally:
                 os.close(fd)
@@ -65,6 +74,69 @@ def restrict(paths: tuple[Path, ...], limit: int) -> int:
     resource.setrlimit(resource.RLIMIT_CPU, (180, 180))
     os.sched_setaffinity(0, sorted(os.sched_getaffinity(0))[:2])
     return abi
+
+
+def _deny_sockets() -> None:
+    sec = ctypes.CDLL("libseccomp.so.2")
+    sec.seccomp_init.argtypes = [ctypes.c_uint32]
+    sec.seccomp_init.restype = ctypes.c_void_p
+    sec.seccomp_release.argtypes = [ctypes.c_void_p]
+    sec.seccomp_release.restype = None
+    sec.seccomp_load.argtypes = [ctypes.c_void_p]
+    sec.seccomp_syscall_resolve_name.argtypes = [ctypes.c_char_p]
+    sec.seccomp_rule_add.argtypes = [ctypes.c_void_p, ctypes.c_uint32, ctypes.c_int, ctypes.c_uint]
+    allow, deny = 0x7FFF0000, 0x00050000 | errno.EPERM
+    context = sec.seccomp_init(allow)
+    if not context:
+        raise RuntimeError("Missing seccomp context")
+    try:
+        for name in (b"socket", b"socketpair", b"connect", b"io_uring_setup"):
+            number = sec.seccomp_syscall_resolve_name(name)
+            if number < 0 or sec.seccomp_rule_add(context, deny, number, 0) != 0:
+                raise RuntimeError("Invalid seccomp rule")
+        if sec.seccomp_load(context) != 0:
+            raise RuntimeError("Cannot load seccomp")
+    finally:
+        sec.seccomp_release(context)
+
+
+def compile_in_tree(limit: int) -> dict:
+    """Run only the built-in source in a directory selected by the supervisor."""
+    if (sys.platform != "linux" or os.uname().machine != "x86_64" or os.geteuid() == 0
+            or os.environ.get("F01_RUNNER_ENVIRONMENT") != "github-hosted" or not 4096 <= limit <= 65536):
+        raise ValueError("Invalid compiler profile")
+    source, output = Path("unit.c"), Path("unit.s")
+    _deny_sockets()
+    abi = restrict((output,), limit, compiler=True)
+    if source.read_bytes() != FIXTURE:
+        raise ValueError("Unrecognised source")
+    for action in (lambda: Path("/etc/passwd").open("rb"), lambda: Path("extra").open("xb"),
+                   lambda: source.open("ab"), lambda: socket.socket(socket.AF_INET, socket.SOCK_STREAM)):
+        try:
+            handle = action()
+        except PermissionError:
+            continue
+        handle.close()
+        raise RuntimeError("Unexpected compiler capability")
+    with output.open("r+b", buffering=0) as target:
+        if target.write(bytes(limit)) != limit:
+            raise RuntimeError("Short write")
+        os.fsync(target.fileno())
+        try:
+            os.pwrite(target.fileno(), b"x", limit)
+        except OSError as exc:
+            if exc.errno != errno.EFBIG:
+                raise
+        else:
+            raise RuntimeError("Compiler exceeded remaining quota")
+    subprocess.run([GCC, "-nostdinc", "-S", "-pipe", str(source), "-o", str(output)],
+                   stdin=subprocess.DEVNULL, check=True, timeout=10)
+    assembly = output.read_bytes()
+    if not 0 < len(assembly) < limit or b"f01_add" not in assembly:
+        raise ValueError("Unexpected native output")
+    return {"abi": abi, "reserved_bytes": limit, "overflow_rejected": True, "socket_denied": True,
+            "read_outside_denied": True, "extra_file_denied": True, "source_write_denied": True,
+            "assembly_sha256": hashlib.sha256(assembly).hexdigest()}
 
 
 def fill(path: Path, limit: int) -> str:
@@ -111,7 +183,7 @@ def worker(count: int) -> dict:
     outputs = []
     for path in paths:
         subprocess.run([GCC, "-S", "-pipe", "-x", "c", "-", "-o", str(path)],
-                       input=b"int f01_add(int x, int y) { return x + y; }\n", timeout=15, check=True)
+                       input=FIXTURE, timeout=15, check=True)
         if not 0 < path.stat().st_size <= 65536:
             raise RuntimeError("Unexpected assembly size")
         assembly = path.read_bytes()
@@ -141,4 +213,5 @@ def probe() -> dict:
 
 
 if __name__ == "__main__":
-    print(json.dumps(worker(int(sys.argv[1])), sort_keys=True))
+    report = compile_in_tree(int(sys.argv[2])) if sys.argv[1] == "tree" else worker(int(sys.argv[1]))
+    print(json.dumps(report, sort_keys=True))

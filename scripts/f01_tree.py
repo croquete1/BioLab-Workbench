@@ -1,5 +1,6 @@
 """Bounded file operations for the disposable F01 Docker fixture only."""
 import hashlib
+import json
 import os
 from pathlib import Path
 import re
@@ -50,6 +51,12 @@ read -r answer
 test "$answer" = full
 ask "delete $dir/cache" ok
 ask free "$left"
+ask "native $dir" ok
+printf 'stat %s/unit.s\n' "$dir"
+read -r length expected
+printf 'get %s/unit.s\n' "$dir"
+set -- $(head -c "$length" | sha256sum)
+test "$1" = "$expected"
 ask "delete $dir/data" ok
 printf 'free\n'
 read -r available
@@ -100,6 +107,7 @@ class Tree:
         self.files: dict[Path, int] = {}
         self.peak = 0
         self.rejected = 0
+        self.compiler: dict | None = None
 
     @property
     def free(self) -> int:
@@ -136,6 +144,41 @@ class Tree:
         self.peak = max(self.peak, self.budget - self.free)
         return hashlib.sha256(data).hexdigest()
 
+    def native_fixture(self, directory: Path) -> None:
+        if (self.compiler is not None or not re.fullmatch("build/[a-f0-9]{64}", directory.as_posix())
+                or directory not in self.dirs or self.rejected != 1
+                or set(self.files) != {directory / "data", directory / "unit.dump"}
+                or not 4096 + len(native.FIXTURE) <= self.free <= WINDOW):
+            raise ValueError("Unexpected native stage")
+        for path, size in self.files.items():
+            if (self.base / path).stat().st_size != size:
+                raise ValueError("Tree accounting mismatch")
+        folder = self.base / directory
+        if hashlib.sha256((folder / "unit.dump").read_bytes()).hexdigest() != directory.name:
+            raise ValueError("Invalid compiler directory")
+        source, output = directory / "unit.c", directory / "unit.s"
+        self.put(source, native.FIXTURE)
+        target = self.base / output
+        with target.open("xb") as handle:
+            identity = os.fstat(handle.fileno())
+        limit = self.free
+        self.files[output] = limit
+        result = subprocess.run(
+            [sys.executable, "-I", "-B", "-S", str(Path(native.__file__).resolve()), "tree", str(limit)],
+            cwd=folder, env={"PATH": "/usr/bin:/bin", "LC_ALL": "C", "TMPDIR": ".",
+                             "F01_RUNNER_ENVIRONMENT": os.environ.get("F01_RUNNER_ENVIRONMENT", "")},
+            stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, timeout=15, check=True,
+        )
+        report = json.loads(result.stdout)
+        info = target.lstat()
+        if (not os.path.samestat(identity, info) or info.st_nlink != 1 or not 0 < info.st_size < limit
+                or report["reserved_bytes"] != limit or report["overflow_rejected"] is not True
+                or hashlib.sha256(target.read_bytes()).hexdigest() != report["assembly_sha256"]
+                or (self.base / source).read_bytes() != native.FIXTURE):
+            raise ValueError("Native compiler result mismatch")
+        self.files[output] = info.st_size
+        self.compiler = report
+
     def request(self, line: str, source: BinaryIO) -> bytes:
         parts = line.split(" ")
         if parts == ["free"]:
@@ -152,6 +195,8 @@ class Tree:
             if size > WINDOW or len(data := source.read(size)) != size:
                 raise ValueError("Invalid frame")
             return (self.put(path, data) + "\n").encode()
+        elif op == "native" and len(parts) == 2:
+            self.native_fixture(path)
         elif path not in self.files:
             raise ValueError("Unknown output")
         elif op == "release" and len(parts) == 3 and parts[2] == str(WINDOW) and self.files[path] >= WINDOW:
@@ -159,6 +204,9 @@ class Tree:
                 output.truncate(self.files[path] - WINDOW)
                 os.fsync(output.fileno())
             self.files[path] -= WINDOW
+        elif op == "stat" and len(parts) == 2 and self.files[path] <= WINDOW:
+            digest = hashlib.sha256(target.read_bytes()).hexdigest()
+            return f"{self.files[path]} {digest}\n".encode()
         elif op == "get" and len(parts) == 2 and self.files[path] <= WINDOW:
             return target.read_bytes()
         elif op == "delete" and len(parts) == 2:
@@ -214,11 +262,12 @@ def exercise(container: str, root: Path, store: BinaryIO) -> dict:
             if proc.poll() is None:
                 proc.kill()
     peak = static + tree.peak
-    if peak != native.TOTAL or len(tree.files) != 1 or tree.rejected != 1:
+    if peak != native.TOTAL or len(tree.files) != 3 or tree.rejected != 1 or tree.compiler is None:
         raise ValueError("Unexpected tree evidence")
-    output, = tree.files
+    output, = (path for path in tree.files if path.name == "unit.dump")
     digest = hashlib.sha256((tree.base / output).read_bytes()).hexdigest()
     if output != Path("build", digest, "unit.dump"):
         raise ValueError("Output identity mismatch")
     return {"aggregate_peak_bytes": peak, "free_after_delete": tree.free, "requests": index + 1,
+            "native_compiler": tree.compiler,
             "output_sha256": digest, "overflow_rejected": True, "native_mount": False}

@@ -13,6 +13,19 @@ from tests.test_f01_sandbox import _valid_inspect
 
 
 class QualificationTests(unittest.TestCase):
+    def test_native_stage_rejects_bad_order_or_unrecognised_directory(self):
+        from scripts import f01_tree
+
+        with tempfile.TemporaryDirectory() as directory:
+            tree = f01_tree.Tree(Path(directory) / "dynamic", 65536)
+            for request in ("mkdir build", "mkdir build/a"):
+                tree.request(request, io.BytesIO())
+            with patch.object(f01_tree.subprocess, "run") as run:
+                for request in ("native build/a", "native build/" + "a"*64, "native build/a extra"):
+                    with self.assertRaises(ValueError):
+                        tree.request(request, io.BytesIO())
+                run.assert_not_called()
+
     def test_dynamic_tree_quota_and_paths(self):
         from scripts import f01_tree
 
@@ -36,6 +49,8 @@ class QualificationTests(unittest.TestCase):
                     tree.request("rename build/y build/a/x", empty)
                 tree.request("rename build/a/x build/z", empty)
                 self.assertEqual(tree.request("get build/z", empty), b"abc")
+                self.assertEqual(tree.request("stat build/z", empty),
+                                 b"3 " + hashlib.sha256(b"abc").hexdigest().encode() + b"\n")
                 self.assertEqual(tree.request("free", empty), b"0\n")
                 tree.request("delete build/z", empty)
                 self.assertEqual(tree.free, 3)
