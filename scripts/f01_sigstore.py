@@ -117,13 +117,29 @@ def verify_pair(directory: Path, reference: producer.Reference, rows: list[dict]
             "verified_fields_sha256": sorted(digests)}
 
 
+def require_private_root(data: bytes) -> None:
+    """Restrict the independently pinned file to GitHub's private Sigstore instance."""
+    if len(data.splitlines()) != 1:
+        raise ValueError("Expected one private root")
+    root = producer.decode(data)
+    if (not isinstance(root, dict) or set(root) != {"mediaType", "certificateAuthorities", "timestampAuthorities"}
+            or root["mediaType"] != "application/vnd.dev.sigstore.trustedroot+json;version=0.1"
+            or not isinstance(root["timestampAuthorities"], list) or not root["timestampAuthorities"]
+            or not isinstance(root["certificateAuthorities"], list) or not root["certificateAuthorities"]
+            or any(not isinstance(ca, dict) or ca.get("uri") != "fulcio.githubapp.com"
+                   for ca in root["certificateAuthorities"])):
+        raise ValueError("Expected GitHub private Sigstore root")
+
+
 @contextmanager
-def workspace(evidence: producer.ReviewStream, pin: str) -> Iterator[Path]:
+def workspace(evidence: producer.ReviewStream, pin: str, *, private: bool = False) -> Iterator[Path]:
     if sys.platform not in VERIFIERS or not re.fullmatch("[0-9a-f]{64}", pin):
         raise ValueError("Unsupported verifier or root")
     data = build.metadata_frame(evidence)
     if hashlib.sha256(data).hexdigest() != pin or not data.strip():
         raise ValueError("Unknown trust root")
+    if private:
+        require_private_root(data)
     with tempfile.TemporaryDirectory(prefix="f01-verify-") as directory:
         path = Path(directory)
         with (path / "root.jsonl").open("xb") as file:

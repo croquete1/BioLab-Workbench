@@ -312,7 +312,7 @@ def handoff(stream: BinaryIO, expected: dict, *, witness: tuple[str, str] | None
         origin.require_separate_owner(producer.LOCAL)
     evidence = producer.ReviewStream(stream)
     with ExitStack() as stack:
-        directory = (stack.enter_context(sigstore.workspace(evidence, sigstore_root))
+        directory = (stack.enter_context(sigstore.workspace(evidence, sigstore_root, private=expected["private_required"]))
                      if sigstore_root is not None else None)
         records = producer.decode(build.metadata_frame(evidence))
         captured = False

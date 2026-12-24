@@ -120,6 +120,20 @@ class ProducerTests(unittest.TestCase):
                     "execution_authorized", "independent_signer_verified", "pinned_countersignature_verified"):
             self.assertIs(result[key], False)
         root = b"fixture trust root"
+        if contract["private_required"]:
+            fixture = {"mediaType": "application/vnd.dev.sigstore.trustedroot+json;version=0.1",
+                       "certificateAuthorities": [{"uri": "fulcio.githubapp.com"}],
+                       "timestampAuthorities": [{"fixture": True}]}
+            root = json.dumps(fixture).encode()
+            public = root.replace(b"fulcio.githubapp.com", b"https://fulcio.sigstore.dev")
+            mixed = dict(fixture, certificateAuthorities=[*fixture["certificateAuthorities"],
+                                                         {"uri": "https://fulcio.sigstore.dev"}])
+            for bad in (public, root + b"\n" + public, json.dumps(mixed).encode(),
+                        json.dumps(dict(fixture, certificateAuthorities=[])).encode(),
+                        json.dumps(dict(fixture, timestampAuthorities=[])).encode()):
+                with self.assertRaisesRegex(ValueError, "private"), patch.object(prep.sigstore, "verify_one") as verify:
+                    prep.handoff(io.BytesIO(frame(bad) + proof), contract, sigstore_root=hashlib.sha256(bad).hexdigest())
+                verify.assert_not_called()
         pin = hashlib.sha256(root).hexdigest()
         with patch.object(prep.sigstore, "verify_one", side_effect=["a"*64, "b"*64]) as verify_one:
             checked = prep.handoff(io.BytesIO(frame(root) + proof), contract, sigstore_root=pin)
