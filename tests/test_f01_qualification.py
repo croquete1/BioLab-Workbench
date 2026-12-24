@@ -13,6 +13,22 @@ from tests.test_f01_sandbox import _valid_inspect
 
 
 class QualificationTests(unittest.TestCase):
+    def test_native_quota_is_aggregate_only_for_fixed_layouts(self):
+        from scripts import f01_native_quota as native
+
+        for count in (1, 2):
+            paths, bound = native.layout(count)
+            self.assertEqual(len(set(paths)), count)
+            self.assertEqual(len(paths) * bound, q.sandbox.BUILD_SCRATCH)
+            self.assertTrue(all(path.parent == Path(".") for path in paths))
+        for invalid in (False, True, 0, 3, 1.0, "2"):
+            with self.assertRaises(ValueError):
+                native.layout(invalid)
+        with patch.dict(os.environ, {"F01_RUNNER_ENVIRONMENT": "github-hosted"}), patch.object(
+                os, "geteuid", create=True, return_value=0):
+            with self.assertRaises(RuntimeError):
+                native.probe()
+
     def test_xfs_image_geometry_is_not_a_quota(self):
         from scripts import f01_xfs as xfs
 

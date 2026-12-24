@@ -2,6 +2,8 @@
 
 ## F01.2 — recolha Linux e identidade de versão
 
+A #577 acrescenta uma prova Linux de ficheiros nativos pré-criados com Landlock e limites rígidos por ficheiro. É uma prova separada no runner para GCC com entrada fixa. Continuam pendentes uma árvore dinâmica com limite agregado, o isolamento integrado e a qualificação independente para compilações reais.
+
 A #577 prepara uma imagem XFS descartável de 11 GiB, mede a geometria e conta as montagens XFS com quota de projeto visíveis no runner. A preparação não ativa pquota nem demonstra 10 GiB graváveis pelo compilador. A F01.2 continua aberta.
 
 A #577 acrescenta no Linux uma árvore de ficheiros gerida pelo supervisor. O ficheiro de dados e a saída do compilador partilham a quota de 10 GiB. Os caminhos continuam inacessíveis ao contentor. O perfil nativo Linux permanece aberto. Os recibos identificam o proprietário comum dos dois jobs.
