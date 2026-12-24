@@ -154,6 +154,30 @@ def selected_job(rows: list[dict], name: str, run_id: int, attempt: int, revisio
     return job
 
 
+SIGNER_STEPS = ("Set up job", "Verify immutable delivery", "Sign SLSA provenance", "Complete job")
+
+
+def check_signer_steps(job: dict, times: list[datetime], received: datetime | None = None) -> None:
+    """Check declared steps only. Names cannot authenticate commands or permissions."""
+    steps = job.get("steps")
+    if not isinstance(steps, list) or len(steps) != len(SIGNER_STEPS) or not times:
+        raise ValueError("Incomplete signing sequence")
+    previous = timestamp(job["started_at"])
+    for number, (step, name) in enumerate(zip(steps, SIGNER_STEPS, strict=True), 1):
+        if (not isinstance(step, dict) or identifier(step.get("number")) != number
+                or step.get("name") != name or step.get("status") != "completed"
+                or step.get("conclusion") != "success"):
+            raise ValueError("Unexpected signing step")
+        start, end = timestamp(step.get("started_at")), timestamp(step.get("completed_at"))
+        if not previous <= start <= end <= timestamp(job["completed_at"]):
+            raise ValueError("Invalid signing step window")
+        if name == "Verify immutable delivery" and received is not None and not start <= received <= end:
+            raise ValueError("Receipt outside delivery verification")
+        if name == "Sign SLSA provenance" and not start <= min(times) <= max(times) <= end:
+            raise ValueError("Attestation outside signing step")
+        previous = end
+
+
 def check_run(reference: Reference, cert: dict, times: list[datetime], run: dict, jobs: dict,
               names: tuple[str, str], runner_label: str) -> tuple[int, int]:
     """Cross-check a single attempt against its full jobs response, including chronology."""
@@ -182,6 +206,7 @@ def check_run(reference: Reference, cert: dict, times: list[datetime], run: dict
         if (runners[0] == runners[1] or build_job["labels"] != [runner_label]
                 or signer["labels"] != ["ubuntu-24.04"]):
             raise ValueError
+        check_signer_steps(signer, times)
         chronology = [timestamp(run["run_started_at"]), timestamp(build_job["started_at"]),
                       timestamp(build_job["completed_at"]), timestamp(signer["started_at"]),
                       min(times), max(times), timestamp(signer["completed_at"]),
@@ -265,8 +290,7 @@ def check_receipt(statement: dict, times: list[datetime], measured: dict, artifa
         item = byproducts[0]
         body = decode(base64.b64decode(item["content"], validate=True))
         received = body["received_at"]
-        if not timestamp(signer["started_at"]) <= timestamp(received) <= min(times):
-            raise ValueError
+        check_signer_steps(signer, times, timestamp(received))
         expected = receipt(measured, run["id"], run["run_attempt"], job["id"],
                            signer["id"], artifact_id, received, repository=run["repository"]["full_name"])
         if item != expected:

@@ -49,6 +49,12 @@ def attempt(number, system):
                      "labels": ["ubuntu-24.04" if index == 1 or system == "linux-x64" else "windows-2025"],
                      "started_at": f"2026-01-01T10:0{index*2}:00Z",
                      "completed_at": f"2026-01-01T10:0{index*2+2}:00Z"})
+    windows = (("02:00", "02:05"), ("02:05", "02:40"), ("02:40", "03:50"), ("03:50", "04:00"))
+    names = ("Set up job", "Verify immutable delivery", "Sign SLSA provenance", "Complete job")
+    jobs[1]["steps"] = [
+        {"name": step, "number": i, "status": "completed", "conclusion": "success",
+         "started_at": f"2026-01-01T10:{start}Z", "completed_at": f"2026-01-01T10:{end}Z"}
+        for i, (step, (start, end)) in enumerate(zip(names, windows, strict=True), 1)]
     return run, {"total_count": 2, "jobs": jobs}
 
 
@@ -117,6 +123,27 @@ class ProducerTests(unittest.TestCase):
         result = prep.handoff(io.BytesIO(proof), contract)
         with self.assertRaises(ValueError):
             prep.measure_delivery(io.BytesIO(first), contract, {})
+        for jobs in (metadata[1], metadata[4]):
+            signer = jobs["jobs"][1]
+            steps = signer["steps"]
+            checkout = dict(steps[1], name="Run actions/checkout")
+            for invalid in (None, [], [checkout], steps[:2] + [checkout] + steps[2:],
+                            [steps[0], checkout, *steps[2:]], steps[:2] + steps[3:], steps[::-1]):
+                with patch.dict(signer, steps=invalid), self.assertRaises(ValueError):
+                    prep.handoff(io.BytesIO(prefix() + first + other), contract)
+            for index, change in (
+                    (0, {"number": True}), (1, {"number": 1}), (2, {"number": 4}),
+                    (1, {"status": "in_progress"}), (2, {"conclusion": "skipped"}),
+                    (3, {"conclusion": "failure"}), (0, {"started_at": "2026-01-01T10:01:59Z"}),
+                    (1, {"completed_at": "2026-01-01T10:02:29Z"}),
+                    (2, {"started_at": "2026-01-01T10:02:39Z"}),
+                    (2, {"started_at": "2026-01-01T10:03:01Z"}),
+                    (3, {"completed_at": "2026-01-01T10:04:01Z"})):
+                with patch.dict(steps[index], change), self.assertRaises(ValueError):
+                    prep.handoff(io.BytesIO(prefix() + first + other), contract)
+            with patch.dict(signer), self.assertRaises(ValueError):
+                del signer["steps"]
+                prep.handoff(io.BytesIO(prefix() + first + other), contract)
         original = exports[0]
         legacy = json.loads(json.dumps(original["verificationResult"]["statement"]))
         legacy["predicate"]["runDetails"]["byproducts"] = [
