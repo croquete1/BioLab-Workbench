@@ -68,7 +68,7 @@ def metrics(report: dict, system: str) -> None:
     observed = report["observed"]
     stream = report["runner_storage"]
     total = q.sandbox.BUILD_SCRATCH
-    if (observed["cancellation_verified"] is not True or observed["load_seconds_min"] != 20
+    if (observed["cancellation_verified"] is not True or producer.identifier(observed["load_seconds_min"]) != 20
             or producer.identifier(observed["passes"]) < 20
             or producer.identifier(stream["isolated_stream_bytes"]) != total
             or producer.identifier(stream["verified_runner_bytes"]) != total
@@ -84,14 +84,21 @@ def metrics(report: dict, system: str) -> None:
     data = report["posix_storage"]
     if (observed["cgroup_verified"] is not True or observed["disk_capacity_verified"] is not False
             or tree["output_sha256"] != posix.OUTPUT or tree["native_mount"] is not False
-            or data["schema"] != "f01-posix-v1" or data["docker_bind"] is not False
+            or data["schema"] != "f01-posix-v2" or data["docker_bind"] is not False
             or data["execution_authorized"] is not False or data["compiler"] != "mawk-dump"
-            or data["compiler_sha256"] != posix.OUTPUT or data["virtual_disk_bytes"] != disk.SIZE
+            or data["compiler_sha256"] != posix.OUTPUT or producer.identifier(data["virtual_disk_bytes"]) != disk.SIZE
+            or data["cxx_compiler"] != "g++-13" or data["cxx_manifest_sha256"] != posix.CXX
+            or producer.identifier(data["cxx_passes"]) != 2
             or producer.identifier(data["usable_bytes"]) != total or producer.identifier(data["recovered_bytes"]) != total
             or not all(data[key] is True for key in ("ext4_in_guest", "remount_verified", "enospc_verified"))
             or not total <= producer.identifier(data["distinct_blocks_verified_bytes"]) <= disk.SIZE
             or not all(total <= producer.identifier(data[k]) <= 2 * disk.SIZE for k in ("read_bytes", "written_bytes"))
             or not producer.identifier(data["flushes"]) <= producer.identifier(data["requests"]) <= disk.MAX_REQUESTS
+            or producer.identifier(data["pipe_payload_bytes"]) > (
+                data["read_bytes"] + data["written_bytes"] + disk.wire.LENGTH.size * data["requests"])
+            or producer.identifier(data["elapsed_ms"]) > 3_600_000
+            or producer.identifier(data["transfer_ms"]) > min(data["elapsed_ms"], posix.TIMEOUT * 1000)
+            or producer.identifier(data["cpu_usage_usec"]) > 3_600_000_000 * q.sandbox.BUILD_CPUS
             or producer.identifier(data["memory_peak_bytes"]) > q.sandbox.BUILD_MEMORY
             or data["appliance_sha256"] != APPLIANCE_SHA256):
         raise ValueError("Incomplete Linux report")

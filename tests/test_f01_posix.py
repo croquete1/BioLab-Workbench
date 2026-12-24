@@ -2,12 +2,15 @@
 from contextlib import contextmanager
 import hashlib
 import io
+import json
+import os
 import tarfile
 import unittest
 from unittest.mock import Mock, patch
+import zlib
 
 from scripts import f01_posix as posix, f01_posix_disk as disk, f01_posix_guest as guest
-from scripts import f01_posix_image as image, f01_sandbox as sandbox
+from scripts import f01_posix_image as image, f01_posix_transport as wire, f01_sandbox as sandbox
 
 
 def request(op: int, length: int = 0, offset: int = 0, flags: int = 0) -> bytes:
@@ -15,6 +18,45 @@ def request(op: int, length: int = 0, offset: int = 0, flags: int = 0) -> bytes:
 
 
 class DiskTests(unittest.TestCase):
+    def test_lossless_frames_and_exact_decompression_limit(self):
+        samples = (bytes(4096), os.urandom(4096))
+        for data in samples:
+            encoded = wire.frame(data)
+            self.assertEqual(wire.receive(io.BytesIO(encoded), len(data)), (data, len(encoded)))
+            for short in (encoded[:3], encoded[:-1]):
+                with self.assertRaises(ValueError):
+                    wire.receive(io.BytesIO(short), len(data))
+        raw = bytes(range(256)) * 2
+        self.assertEqual(wire.receive(io.BytesIO(bytes(4) + raw), len(raw))[0], raw)
+        for invalid in (b"bad", zlib.compress(bytes(4097)), zlib.compress(bytes(4095)),
+                        zlib.compress(bytes(4096)) + b"x", zlib.compress(bytes(4096))[:-1], bytes(4096)):
+            with self.assertRaises(ValueError):
+                wire.receive(io.BytesIO(wire.LENGTH.pack(len(invalid)) + invalid), 4096)
+        for size in (0, wire.MAX_IO + 1):
+            with self.assertRaises(ValueError):
+                wire.receive(io.BytesIO(), size)
+
+    def test_bridge_validates_replies_and_preserves_every_byte(self):
+        data = bytes(range(256)) * 16
+        write = request(wire.WRITE, len(data))
+        read = request(wire.READ, len(data))
+        disconnect = request(wire.DISCONNECT)
+        reply = wire.REPLY.pack(0x67446698, 0, 54321)
+        responses = disk.GREETING + 2 * reply + wire.frame(data)
+        peer = Mock()
+        peer.recv.side_effect = [write, data, read, disconnect]
+        outgoing = io.BytesIO()
+        wire.bridge(peer, io.BytesIO(responses), outgoing)
+        self.assertEqual(outgoing.getvalue(), write + wire.frame(data) + read + disconnect)
+        self.assertEqual([call.args[0] for call in peer.sendall.call_args_list], [disk.GREETING, reply, reply, data])
+        for bad in (b"", responses[:-1], responses + b"extra", responses.replace(reply, bytes(len(reply)))):
+            peer.recv.side_effect = [write, data, read, disconnect]
+            with self.assertRaises(ValueError):
+                wire.bridge(peer, io.BytesIO(bad), io.BytesIO())
+        peer.recv.side_effect = [write, data[:-1]]
+        with self.assertRaises(ValueError):
+            wire.bridge(peer, io.BytesIO(responses), io.BytesIO())
+
     def test_virtual_device_range_and_operations(self):
         for offset in (0, disk.SIZE - 512):
             self.assertEqual(disk.decode(request(disk.WRITE, 512, offset, disk.FUA)),
@@ -43,7 +85,7 @@ class DiskTests(unittest.TestCase):
 
     def test_unique_full_block_readback_and_flush_are_required(self):
         data = bytes(disk.BLOCK)
-        write = request(disk.WRITE, len(data)) + data
+        write = request(disk.WRITE, len(data)) + wire.frame(data)
         read = request(disk.READ, len(data))
         flush = request(disk.FLUSH)
         done = request(disk.DISCONNECT)
@@ -53,10 +95,11 @@ class DiskTests(unittest.TestCase):
             result = disk.serve(io.BytesIO(write + flush + read + done), output, io.BytesIO())
             self.assertEqual(result["distinct_blocks_verified_bytes"], len(data))
             reply = disk.REPLY.pack(0x67446698, 0, 54321)
-            self.assertEqual(output.getvalue(), disk.GREETING + 3 * reply + data)
+            self.assertEqual(output.getvalue(), disk.GREETING + 3 * reply + wire.frame(data))
+            self.assertEqual(result["pipe_payload_bytes"], 2 * len(wire.frame(data)))
             for bad in (write[:-1], write + flush + read, write + read + done,
                         read + write + flush + done, write + flush + done,
-                        request(disk.WRITE, 512) + bytes(512) + flush + read + done):
+                        request(disk.WRITE, 512) + wire.frame(bytes(512)) + flush + read + done):
                 with self.assertRaises(ValueError):
                     disk.serve(io.BytesIO(bad), io.BytesIO(), io.BytesIO(bytes(disk.BLOCK)))
             with patch.object(disk, "BUILD_SCRATCH", 2 * len(data)), self.assertRaises(ValueError):
@@ -80,20 +123,66 @@ class ApplianceTests(unittest.TestCase):
         targets = set()
         for name, (digest, notice, paths) in image.PINS.items():
             self.assertRegex(digest, r"^[0-9a-f]{64}$")
-            if name == "qemu-system-x86":
+            if name in image.NOTICE_LINKS:
                 self.assertIsNone(notice)
-                self.assertIn("qemu-system-common", image.PINS)
+                self.assertIn(image.NOTICE_LINKS[name], image.PINS)
             else:
                 self.assertRegex(notice, r"^[0-9a-f]{64}$")
             for src, dst in paths:
                 self.assertNotIn(dst, targets)
                 self.assertNotIn("..", src)
                 targets.add(dst)
-        self.assertTrue(set(image.GUEST) | {"kernel", "qemu", "socat"} <= targets)
+        self.assertTrue(set(image.GUEST) | {"kernel", "qemu", "usr/bin/python3.12"} <= targets)
         with self.assertRaises(ValueError):
             image.selected("busybox-static", b"untrusted")
         with self.assertRaises(ValueError):
             guest.initramfs({"../escape": b"data"})
+
+    def test_notice_references_must_end_in_a_pinned_document(self):
+        image.check_notices()
+        self.assertEqual(image.NOTICE_LINKS["binutils-x86-64-linux-gnu"], "libbinutils")
+        for bad in ({"libbinutils": "binutils-x86-64-linux-gnu"}, {"libbinutils": "missing"},
+                    {"binutils-common": "gcc-13-base"}):
+            with self.subTest(bad=bad), patch.dict(image.NOTICE_LINKS, bad), self.assertRaises(ValueError):
+                image.check_notices()
+
+    def test_security_index_is_mandatory_even_if_all_hashes_exist_elsewhere(self):
+        def partial(release, packages, *, snapshot):
+            return dict.fromkeys(image.PINS) if release != image.SECURITY else {}
+
+        with (patch.object(image, "index", side_effect=partial), patch.object(image, "fetch") as fetch,
+              self.assertRaisesRegex(ValueError, "Incomplete Ubuntu closure")):
+            image.filesystem()
+        fetch.assert_not_called()
+
+    def test_snapshot_retries_transport_failure_but_not_modified_bytes(self):
+        data = b"fixture"
+        pin = ("fixture", len(data), hashlib.sha256(data).hexdigest())
+        with patch.object(image.urllib.request, "build_opener") as build:
+            opener = build.return_value.open
+            opener.side_effect = [TimeoutError, io.BytesIO(data)]
+            self.assertEqual(image.fetch(pin, snapshot=True), data)
+            self.assertEqual(opener.call_count, 2)
+            opener.reset_mock()
+            opener.side_effect = [io.BytesIO(b"changed"), io.BytesIO(data)]
+            with self.assertRaises(ValueError):
+                image.fetch(pin, snapshot=True)
+            self.assertEqual(opener.call_count, 1)
+
+    def test_cleanup_refuses_replaced_appliance_even_with_an_identical_label(self):
+        marker = "a"*32
+        tag = "biolab-f01-posix:" + marker
+        replaced = {"Id": "sha256:" + "b"*64, "RepoTags": [tag],
+                    "Config": {"Labels": {"org.biolab.f01.appliance": marker}}}
+        with (patch.object(image.sys, "platform", "linux"), patch.object(image.os, "geteuid", create=True, return_value=7),
+              patch.object(image.os, "environ", {"F01_RUNNER_ENVIRONMENT": "github-hosted"}),
+              patch.object(image.uuid, "uuid4", return_value=Mock(hex=marker)),
+              patch.object(image, "filesystem", return_value=b"fixture"),
+              patch.object(image.subprocess, "run", side_effect=[
+                  Mock(stdout=b"sha256:" + b"a"*64), Mock(stdout=json.dumps([replaced]))]) as run):
+            with self.assertRaisesRegex(ValueError, "image ownership"), image.appliance():
+                pass
+            self.assertEqual(run.call_count, 2)
 
     @staticmethod
     def package(*, link=False, duplicate=False) -> bytes:
@@ -132,7 +221,8 @@ class ApplianceTests(unittest.TestCase):
         posix.confirm_console(output)
         for bad in (b"", output[:-50], output + b"extra", output.replace(b"10737418240", b"10737418239"),
                     output.replace(b"REREAD 80", b"REREAD 79"), output.replace(posix.OUTPUT.encode(), b"0"*64),
-                    output.replace(b"UNMOUNTED", b"FAILED"), output + bytes(4096)):
+                    output.replace(posix.CXX.encode(), b"0"*64), output.replace(b"UNMOUNTED", b"FAILED"),
+                    output + bytes(4096)):
             with self.assertRaises(ValueError):
                 posix.confirm_console(bad)
         self.assertEqual(guest.QEMU[guest.QEMU.index("-nic")+1], "none")

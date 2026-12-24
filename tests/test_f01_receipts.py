@@ -37,7 +37,10 @@ def sample() -> dict:
                 observed.update(cgroup_verified=True, disk_capacity_verified=False)
                 stream["mediated_tree"] = {"output_sha256": receipts.posix.OUTPUT, "native_mount": False}
                 report["posix_storage"] = {
-                    "schema": "f01-posix-v1", "docker_bind": False, "compiler": "mawk-dump",
+                    "schema": "f01-posix-v2", "docker_bind": False, "compiler": "mawk-dump",
+                    "cxx_compiler": "g++-13", "cxx_manifest_sha256": receipts.posix.CXX, "cxx_passes": 2,
+                    "elapsed_ms": 180000, "transfer_ms": 175000, "cpu_usage_usec": 90000000,
+                    "pipe_payload_bytes": 100000000,
                     "compiler_sha256": receipts.posix.OUTPUT, "execution_authorized": False,
                     "virtual_disk_bytes": receipts.disk.SIZE, "usable_bytes": total, "recovered_bytes": total,
                     "ext4_in_guest": True, "remount_verified": True, "enospc_verified": True,
@@ -94,6 +97,10 @@ class ReceiptTests(unittest.TestCase):
                 (first["report"], {"independent_signer_verified": 0}),
                 (first["run"]["pull_requests"][0], {"number": 578}),
                 (observed, {"enospc_verified": False}), (observed, {"appliance_sha256": "b"*64}),
+                (observed, {"schema": "f01-posix-v1"}), (observed, {"cxx_passes": 1}),
+                (observed, {"cxx_manifest_sha256": "a"*64}), (observed, {"elapsed_ms": 0}),
+                (observed, {"pipe_payload_bytes": receipts.disk.SIZE*3}), (observed, {"cpu_usage_usec": 0}),
+                (observed, {"transfer_ms": 180001}), (observed, {"elapsed_ms": 500000, "transfer_ms": 420001}),
                 (observed, {"distinct_blocks_verified_bytes": receipts.disk.BUILD_SCRATCH-1}),
                 (second["report"]["observed"], {"quota_verified_bytes": 1})):
             with self.subTest(change=change), patch.dict(target, change), self.assertRaises(ValueError):

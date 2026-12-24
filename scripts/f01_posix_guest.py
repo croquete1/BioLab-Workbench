@@ -84,6 +84,35 @@ printf '%s\n' 'function sum(x, y) { return x + y } BEGIN { print sum(2, 3) }' > 
 ln -s /probe outside
 if (printf x >outside) 2>/dev/null; then exit 1; fi
 rm outside
+export TMPDIR="$PWD/object files"
+printf '%s\n' 'int f01_add(int x, int y);' > src/lib/a/b/c/add.hpp
+printf '%s\n' '#include "lib/a/b/c/add.hpp"' 'int f01_add(int x, int y) { return x + y; }' > src/add.cpp
+printf '%s\n' '#include "lib/a/b/c/add.hpp"' 'int example() { return f01_add(2, 3); }' > src/use.cpp
+object() {
+    g++ -B/bin/ -std=c++17 -ffreestanding -nostdinc -nostdinc++ -fno-exceptions -fno-rtti \
+        -Werror -frandom-seed="$1" -MMD -MF "object files/$1.d" \
+        -c "src/$1.cpp" -o "object files/$1.o"
+    grep -Fq 'src/lib/a/b/c/add.hpp' "object files/$1.d"
+    test -s "object files/$1.o"
+}
+for pass in 1 2; do
+    object add &
+    first=$!
+    object use
+    wait "$first"
+    ld.bfd -r -Map "object files/link.map" -o "object files/linked.o" "object files/add.o" "object files/use.o"
+    grep -Fq 'object files/add.o' 'object files/link.map'
+    grep -Fq 'object files/use.o' 'object files/link.map'
+    test -s 'object files/linked.o'
+    sha256sum 'object files/add.o' 'object files/use.o' 'object files/add.d' 'object files/use.d' \
+        'object files/link.map' 'object files/linked.o' > "manifest.$pass"
+    rm 'object files/add.o' 'object files/use.o' 'object files/add.d' 'object files/use.d' \
+        'object files/link.map' 'object files/linked.o'
+done
+cmp manifest.1 manifest.2
+set -- $(sha256sum manifest.1)
+echo "F01_POSIX_CXX $1"
+rm manifest.1 manifest.2 src/add.cpp src/use.cpp src/lib/a/b/c/add.hpp
 compile() {
     tmp=$(mktemp './object files/temp.XXXXXXXX')
     mawk -W dump -f src/lib/a/b/c/unit.awk > "$tmp"

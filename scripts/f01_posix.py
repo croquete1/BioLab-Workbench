@@ -10,10 +10,11 @@ from scripts import f01_posix_disk as disk, f01_sandbox as sandbox
 from scripts.f01_posix_guest import QEMU
 
 OUTPUT = "28901e19ae53690fc968685e560a12498cad9d19edc4a3d07538b87d9cac150f"
+CXX = "5db2fcbf2fec5ea843a0afc586aa6dad2d6a23cddc3d8b527411db1c2373355e"
 MARKERS = [f"F01_POSIX_READY {sandbox.BUILD_SCRATCH}", f"F01_POSIX_FULL {sandbox.BUILD_SCRATCH} 0",
-           "F01_POSIX_REREAD 80", "F01_POSIX_OUTPUT " + OUTPUT,
+           "F01_POSIX_REREAD 80", "F01_POSIX_CXX " + CXX, "F01_POSIX_OUTPUT " + OUTPUT,
            f"F01_POSIX_RECOVERED {sandbox.BUILD_SCRATCH}", "F01_POSIX_UNMOUNTED"]
-BRIDGE = ("/socat", "-b", "131072", "STDIO", "UNIX-LISTEN:/dev/shm/io")
+BRIDGE = ("/usr/bin/python3.12", "-I", "-S", "-B", "/transport.py")
 TIMEOUT = 420
 
 
@@ -28,19 +29,32 @@ def confirm_console(data: bytes) -> None:
 @contextmanager
 def process(container: str, *, bridge: bool) -> Iterator[subprocess.Popen[bytes]]:
     command = ["docker", "exec", "-i", container, *BRIDGE] if bridge else ["docker", "exec", container, *QEMU]
-    with subprocess.Popen(command, stdin=subprocess.PIPE if bridge else subprocess.DEVNULL,
-                          stdout=subprocess.PIPE, stderr=subprocess.DEVNULL) as proc:
-        timer = threading.Timer(TIMEOUT, proc.kill)
-        timer.start()
-        try:
-            yield proc
-            if proc.wait(timeout=10) != 0:
-                raise ValueError("POSIX test process failed")
-        finally:
-            timer.cancel()
-            timer.join()
-            if proc.poll() is None:
-                proc.kill()
+    expired = threading.Event()
+
+    def abort() -> None:
+        expired.set()
+        proc.kill()
+
+    try:
+        with subprocess.Popen(command, stdin=subprocess.PIPE if bridge else subprocess.DEVNULL,
+                              stdout=subprocess.PIPE, stderr=subprocess.DEVNULL) as proc:
+            timer = threading.Timer(TIMEOUT, abort)
+            timer.start()
+            try:
+                yield proc
+                if proc.wait(timeout=10) != 0:
+                    raise ValueError("POSIX test process failed")
+            finally:
+                timer.cancel()
+                timer.join()
+                if proc.poll() is None:
+                    proc.kill()
+    except Exception as exc:
+        if expired.is_set():
+            raise TimeoutError("POSIX transport deadline exceeded") from exc
+        raise
+    if expired.is_set():
+        raise TimeoutError("POSIX transport deadline exceeded")
 
 
 def transfer(container: str, store: BinaryIO) -> dict[str, int]:
@@ -91,10 +105,16 @@ def exercise(container: str, archive_sha256: str) -> dict[str, object]:
     with disk.volume() as store:
         sandbox._require_success(sandbox._run(["docker", "start", container]), "start POSIX")
         cgroup(container)
+        connected = time.monotonic()
         counters = transfer(container, store)
+        duration = time.monotonic() - connected
+        if not 0 < duration <= TIMEOUT:
+            raise TimeoutError("Invalid POSIX transfer duration")
         metrics = cgroup(container)
-    return {"schema": "f01-posix-v1", "appliance_sha256": archive_sha256, "virtual_disk_bytes": disk.SIZE,
+    return {"schema": "f01-posix-v2", "appliance_sha256": archive_sha256, "virtual_disk_bytes": disk.SIZE,
+            "transfer_ms": int(duration * 1000),
             "elapsed_ms": int((time.monotonic() - started) * 1000), **counters, **metrics,
             "usable_bytes": sandbox.BUILD_SCRATCH, "ext4_in_guest": True, "docker_bind": False,
             "enospc_verified": True, "remount_verified": True, "recovered_bytes": sandbox.BUILD_SCRATCH,
+            "cxx_compiler": "g++-13", "cxx_manifest_sha256": CXX, "cxx_passes": 2,
             "compiler": "mawk-dump", "compiler_sha256": OUTPUT, "execution_authorized": False}

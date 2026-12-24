@@ -1,7 +1,29 @@
 """Ubuntu noble amd64. SHA-256 of archive and copyright, then only selected regular files."""
 
 # No maintainer scripts, symlinks, archive permissions or device nodes.
+# The reference is verified inside the named package. Never follow archive links.
+NOTICE_LINKS = {
+    "binutils-x86-64-linux-gnu": "libbinutils",
+    "g++-13-x86-64-linux-gnu": "gcc-13-base",
+    "libbinutils": "binutils-common",
+    "libctf0": "libbinutils",
+    "qemu-system-x86": "qemu-system-common",
+}
+
 PINS = {
+    "binutils-common": (
+        "5e22790745db665919faabcfd4afd8fbe72553f58c7d7e479019669220788cbc",
+        "a81bdd422c2c015deca84bf6ad249bf0d7d19885fc01d1894463291b0b7313e1",
+        (),
+    ),
+    "binutils-x86-64-linux-gnu": (
+        "bd898cf6c8a202568504ad00b8553c3ccc28fef3a3a3f6bad49c2c616566c79c",
+        None,
+        (
+            ("usr/bin/x86_64-linux-gnu-as", "bin/as"),
+            ("usr/bin/x86_64-linux-gnu-ld.bfd", "bin/ld.bfd"),
+        ),
+    ),
     "busybox-static": (
         "944b2728f53ceb3916cec2c962873c9951e612408099601751db2a0a5d81e0ed",
         "336d995e819d3a7a3fdbf3f5041c07094f75ee849acb3bb742b7503d45786329",
@@ -9,11 +31,31 @@ PINS = {
             ("usr/bin/busybox", "bin/busybox"),
         ),
     ),
+    "g++-13-x86-64-linux-gnu": (
+        "cd4b9acb2e97fa3a1e060ad9a0c22163b0872ee8caacc710d3b8fa68eda3df0b",
+        None,
+        (
+            ("usr/bin/x86_64-linux-gnu-g++-13", "bin/g++"),
+            ("usr/libexec/gcc/x86_64-linux-gnu/13/cc1plus", "bin/cc1plus"),
+        ),
+    ),
+    "gcc-13-base": (
+        "caa8801348b2db39a319bc4dcbe979aa1974b61de5a4cd7adc806501168917b6",
+        "08c6f3dee4c19aa1e57eb7d4ad45829b2e99656313bd07fa0922e2553f500be5",
+        (),
+    ),
     "libaio1t64": (
         "433212b33e26d424605c01cec1de33b63f2cc12870987b4cb7b3625baba66a19",
         "ce7a117c09040eeba9405980852248d95d8365102d1f79123a439d4c44e69717",
         (
             ("usr/lib/x86_64-linux-gnu/libaio.so.1t64.0.2", "lib/libaio.so.1t64"),
+        ),
+    ),
+    "libbinutils": (
+        "9681352d1e2e9ae04910f27179fcb0a9977dc6aca8100d819edbdfd0c8e51854",
+        None,
+        (
+            ("usr/lib/x86_64-linux-gnu/libbfd-2.42-system.so", "lib/libbfd-2.42-system.so"),
         ),
     ),
     "libblkid1": (
@@ -31,7 +73,7 @@ PINS = {
         ),
     ),
     "libc6": (
-        "e6fe66bfd5bbb40043020611458689937464965f928832128bb952deb6c4e37f",
+        "d8a19cfaa7f524f8027ba84763c984c2ca1667cc73f22c8bf9b9f8160e1019b6",
         "d3c95b56fa33e28b57860580f0baf4e4f4de2a268a2b80f1d031a5191bade265",
         (
             ("usr/lib/x86_64-linux-gnu/libc.so.6", "lib/libc.so.6"),
@@ -53,6 +95,13 @@ PINS = {
             ("usr/lib/x86_64-linux-gnu/libcap.so.2.66", "lib/libcap.so.2"),
         ),
     ),
+    "libctf0": (
+        "87efe5c972579f2b8a973a4c42abc4b45a190b044b5ecb941d12be89a08b48ba",
+        None,
+        (
+            ("usr/lib/x86_64-linux-gnu/libctf.so.0.0.0", "lib/libctf.so.0"),
+        ),
+    ),
     "libdaxctl1": (
         "c6629b49c79343fb11ae404aeaa3156f051168da6c6d3d9d8d516acd94705061",
         "08c91e2985450b08ec7bee049c0c1f897dfa60d94fc4dea65c0a9564f8b6d1f8",
@@ -65,6 +114,13 @@ PINS = {
         "657e078ed1e718b57ca839cdc38bb93196a0009488bea43cd0f429e7531530fa",
         (
             ("usr/lib/x86_64-linux-gnu/libelf-0.190.so", "lib/libelf.so.1"),
+        ),
+    ),
+    "libexpat1": (
+        "a0e034d5f62655f7176c888da29ce30578513d8fdfebccad7d0bc3decae224c2",
+        "60919fe1a156395ff14511bb6ff79756c50ade2fff59ac60c9bae1d8a7fe6292",
+        (
+            ("usr/lib/x86_64-linux-gnu/libexpat.so.1.9.1", "lib/libexpat.so.1"),
         ),
     ),
     "libfdt1": (
@@ -133,6 +189,20 @@ PINS = {
             ("usr/lib/x86_64-linux-gnu/libidn2.so.0.4.0", "lib/libidn2.so.0"),
         ),
     ),
+    "libisl23": (
+        "4e040926e50fb961fae9bf95660189d468336a4a17bc321872c434fc8f777e7f",
+        "fb1ea085945df53c756939eecf5d9bf4072316538bc3b314a5408350b679a637",
+        (
+            ("usr/lib/x86_64-linux-gnu/libisl.so.23.3.0", "lib/libisl.so.23"),
+        ),
+    ),
+    "libjansson4": (
+        "0cf79113f5d193ce9af2be2ff4b2c3b30dd4e55a0b6c47f7d28f6c849ff3aa60",
+        "29347e2528ab31d20e8582b09aa89cd878d306c59a273541141c9aede1903cb8",
+        (
+            ("usr/lib/x86_64-linux-gnu/libjansson.so.4.14.0", "lib/libjansson.so.4"),
+        ),
+    ),
     "libjpeg-turbo8": (
         "f68b5b23bc8a1688fb787d2aed7e2cdf895a73022f6a5025e183162dac4500b2",
         "3821184e23385bf2cdc01f56bd999b34036fc3aa03d5135d41680374eb81bf8a",
@@ -159,6 +229,20 @@ PINS = {
         "3492fb92cb56cf517d9a899828b4f989038421a38736e49e5525ffbd33196eab",
         (
             ("usr/lib/x86_64-linux-gnu/libmount.so.1.1.0", "lib/libmount.so.1"),
+        ),
+    ),
+    "libmpc3": (
+        "cebe6098bb3d66fdacac9dc6fe406a651216d9c00f27c3f9c159d15d96cdf864",
+        "80763e4cca3963670637b98abff467ee09b83d1737d683ad5ccfb1e919bea94b",
+        (
+            ("usr/lib/x86_64-linux-gnu/libmpc.so.3.3.1", "lib/libmpc.so.3"),
+        ),
+    ),
+    "libmpfr6": (
+        "aebc1c8b69a1f98bb43dfc268daecd181116dbf40b13ee4e822eb4bdd52b493a",
+        "c434a44e656a89e72b5cee13bba6719011e0899bfc626ab9c08205010ab2dbbe",
+        (
+            ("usr/lib/x86_64-linux-gnu/libmpfr.so.6.2.1", "lib/libmpfr.so.6"),
         ),
     ),
     "libndctl6": (
@@ -231,6 +315,18 @@ PINS = {
             ("usr/lib/x86_64-linux-gnu/libpng16.so.16.43.0", "lib/libpng16.so.16"),
         ),
     ),
+    "libpython3.12-minimal": (
+        "f2dbc60ff8cbc3a6b956c0b2f5c43cc5138294e3859ad435dd926bb2064b0a2f",
+        "f1cbf908e1daa8789b389fdcf17811ed36b675d736b39a103591399861350382",
+        (
+            ("usr/lib/python3.12/encodings/__init__.py", "usr/lib/python3.12/encodings/__init__.py"),
+            ("usr/lib/python3.12/encodings/aliases.py", "usr/lib/python3.12/encodings/aliases.py"),
+            ("usr/lib/python3.12/encodings/ascii.py", "usr/lib/python3.12/encodings/ascii.py"),
+            ("usr/lib/python3.12/encodings/utf_8.py", "usr/lib/python3.12/encodings/utf_8.py"),
+            ("usr/lib/python3.12/os.py", "usr/lib/python3.12/os.py"),
+            ("usr/lib/python3.12/struct.py", "usr/lib/python3.12/struct.py"),
+        ),
+    ),
     "librdmacm1t64": (
         "7b7cc2fa16564bf301751b43d05d16f0846288b080d9a25a92a691d0df33fc68",
         "37f80110080a724e03aa331779884c00860d8a0033cd7ca47030dd0f17794b4b",
@@ -259,6 +355,13 @@ PINS = {
             ("usr/lib/x86_64-linux-gnu/libselinux.so.1", "lib/libselinux.so.1"),
         ),
     ),
+    "libsframe1": (
+        "78361191154e26b78f83ebe2ca6c9eff1edd12ff1ce1a5ed048b6c6187d83c81",
+        "a81bdd422c2c015deca84bf6ad249bf0d7d19885fc01d1894463291b0b7313e1",
+        (
+            ("usr/lib/x86_64-linux-gnu/libsframe.so.1.0.0", "lib/libsframe.so.1"),
+        ),
+    ),
     "libslirp0": (
         "4efa2d1c509de4d10fe965e86a3d864bf542996caf476d9111fd882c73857164",
         "72bbbaf2539f2ad3a568da80758a6417b119bee5b19b988f8d99e2b3b80ae4a3",
@@ -271,7 +374,6 @@ PINS = {
         "6a7da622fe0637a334d2a8fc470852d2ffb77d9a2b2f930f854e32a41ad6ef35",
         (
             ("usr/lib/x86_64-linux-gnu/libcrypto.so.3", "lib/libcrypto.so.3"),
-            ("usr/lib/x86_64-linux-gnu/libssl.so.3", "lib/libssl.so.3"),
         ),
     ),
     "libtasn1-6": (
@@ -309,13 +411,6 @@ PINS = {
             ("usr/lib/x86_64-linux-gnu/libuuid.so.1.3.0", "lib/libuuid.so.1"),
         ),
     ),
-    "libwrap0": (
-        "36118b862539868408ee056411d6e470068d14c46e5296b29bfb744770f5d2ce",
-        "3433ea51eb4b9272c97d159c5ae5e0d3f592bbf9fc946dac813e1594aa6fa16f",
-        (
-            ("usr/lib/x86_64-linux-gnu/libwrap.so.0.7.6", "lib/libwrap.so.0"),
-        ),
-    ),
     "libzstd1": (
         "e1fde746dfc7e66f0606c2d4e2c55c8f1f430f37ac3a634680ba77e73c114bdb",
         "35e85e8e9bbb71492c5f5dddf39ed65b68775a02ad8d710c25d097b497f06c49",
@@ -337,6 +432,13 @@ PINS = {
             ("usr/bin/mawk", "bin/mawk"),
         ),
     ),
+    "python3.12-minimal": (
+        "88a2a37ce8d1d0bbf3a55728ece8c93b79542b9cbcac267a5431d766075498cd",
+        "f1cbf908e1daa8789b389fdcf17811ed36b675d736b39a103591399861350382",
+        (
+            ("usr/bin/python3.12", "usr/bin/python3.12"),
+        ),
+    ),
     "qemu-system-common": (
         "829158405b08173620ab323508815310d130eb3627b21eb1941dc4be6b24e9ec",
         "38ed9e4ca12a9c52ff69079d7098672b2c9eb5a1f728cae402b57b268ec49767",
@@ -354,7 +456,7 @@ PINS = {
     ),
     "qemu-system-x86": (
         "bb68e70dd706a929e517d6439a4b330728f4e48aec5a100a8d6fd8eebf102a9e",
-        None,  # The package refers to qemu-system-common.
+        None,
         (
             ("usr/bin/qemu-system-x86_64", "qemu"),
         ),
@@ -364,13 +466,6 @@ PINS = {
         "58b417317de591441140835ec61a35518441e465e2149aa8580a46e2ac6c18a7",
         (
             ("usr/share/seabios/bios-microvm.bin", "fw/bios-microvm.bin"),
-        ),
-    ),
-    "socat": (
-        "46e854289b6b1c97e28be5d9293bea61e8633d00d6a65d9513f019c7232696fe",
-        "be9903b2c5ba7adac568bfc4bedeef5282d2aaefc3579a4517e9ef14cf81db34",
-        (
-            ("usr/bin/socat1", "socat"),
         ),
     ),
     "util-linux": (

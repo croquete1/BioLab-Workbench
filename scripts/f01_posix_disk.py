@@ -5,26 +5,22 @@ import os
 from pathlib import Path
 import shutil
 import stat
-import struct
 import subprocess
 import tempfile
 from typing import BinaryIO, Iterator
 
 from scripts.f01_sandbox import BUILD_SCRATCH
+from scripts import f01_posix_transport as wire
+from scripts.f01_posix_transport import (
+    DISCONNECT, FLUSH, FUA, MAX_IO, MAX_REQUESTS, READ, REPLY, REQUEST, WRITE,
+)
 
 BLOCK = 4096
 # One flex group, no backup, journal or resize area. Kernel ext4 reserves 4096 more blocks.
 OVERHEAD = 4301 + 4096
 BLOCKS = BUILD_SCRATCH // BLOCK + OVERHEAD
 SIZE = BLOCKS * BLOCK
-MAX_IO = 32 * 1024**2
-MAX_REQUESTS = 500_000
-READ, WRITE, DISCONNECT, FLUSH = range(4)
-FUA = 1
-REQUEST = struct.Struct(">IHHQQI")
-REPLY = struct.Struct(">IIQ")
-# NBD oldstyle, fixed export. Advertise only HAS_FLAGS, SEND_FLUSH, SEND_FUA.
-GREETING = struct.pack(">8sQQI124x", b"NBDMAGIC", 0x420281861253, SIZE, 1 | 4 | 8)
+GREETING = wire.greeting(SIZE)
 
 
 def check_disk(store: BinaryIO) -> None:
@@ -90,17 +86,7 @@ class Coverage:
 
 
 def decode(header: bytes) -> tuple[int, int, int, int, int]:
-    if len(header) != REQUEST.size:
-        raise ValueError("Missing disconnect or short request")
-    magic, flags, op, ticket, offset, length = REQUEST.unpack(header)
-    if magic != 0x25609513 or flags not in ((0, FUA) if op == WRITE else (0,)):
-        raise ValueError("Unsupported NBD request")
-    if op in (READ, WRITE):
-        if not 0 < length <= MAX_IO or offset + length > SIZE or offset % 512 or length % 512:
-            raise ValueError("Invalid NBD range")
-    elif op not in (FLUSH, DISCONNECT) or length or offset:
-        raise ValueError("Unsupported NBD operation")
-    return flags, op, ticket, offset, length
+    return wire.decode(header, SIZE)
 
 
 def sync(store: BinaryIO) -> None:
@@ -119,7 +105,7 @@ def serve(reader: BinaryIO, writer: BinaryIO, store: BinaryIO) -> dict[str, int]
     send(writer, GREETING)
     writer.flush()
     totals = [0, 0]
-    flushes = 0
+    flushes = payload_bytes = 0
     for number in range(1, MAX_REQUESTS + 1):
         flags, op, ticket, offset, length = decode(reader.read(REQUEST.size))
         if op == DISCONNECT:
@@ -128,20 +114,26 @@ def serve(reader: BinaryIO, writer: BinaryIO, store: BinaryIO) -> dict[str, int]
             if not flushes or min(totals) < BUILD_SCRATCH or verified < BUILD_SCRATCH:
                 raise ValueError("Incomplete POSIX disk coverage")
             return {"read_bytes": totals[READ], "written_bytes": totals[WRITE],
-                    "distinct_blocks_verified_bytes": verified, "requests": number, "flushes": flushes}
+                    "distinct_blocks_verified_bytes": verified, "requests": number, "flushes": flushes,
+                    "pipe_payload_bytes": payload_bytes}
         reply = b""
         if op in (READ, WRITE):
             totals[op] += length
             if totals[op] > 2 * SIZE:
                 raise ValueError("Excessive disk traffic")
             store.seek(offset)
-            data = (store if op == READ else reader).read(length)
+            if op == WRITE:
+                data, received = wire.receive(reader, length)
+                payload_bytes += received
+            else:
+                data = store.read(length)
             if len(data) != length:
                 raise ValueError("Truncated transfer")
             if op == WRITE:
                 send(store, data)
             else:
-                reply = data
+                reply = wire.frame(data)
+                payload_bytes += len(reply)
             coverage.transfer(offset, data, writing=op == WRITE)
         if op == FLUSH or flags == FUA:
             sync(store)
