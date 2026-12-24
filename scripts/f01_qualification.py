@@ -173,6 +173,9 @@ def main() -> None:
             parser.error("Unexpected Python runtime")
         report = inventory(args.candidate, args.system, os.environ)
         if args.limits:
+            if args.system == "linux-x64":
+                from scripts import f01_xfs
+                report["xfs_preparation"] = f01_xfs.prepare()
             report["observed"] = measure(report)
             runner = sandbox.run_windows if os.name == "nt" else sandbox.run_linux
             report["runner_storage"] = runner(build_probe=True, stream_probe=True)

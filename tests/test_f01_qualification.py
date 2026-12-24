@@ -2,6 +2,7 @@ import hashlib
 import io
 import os
 import tempfile
+import struct
 from pathlib import Path
 import unittest
 from unittest.mock import MagicMock, Mock, patch
@@ -12,6 +13,31 @@ from tests.test_f01_sandbox import _valid_inspect
 
 
 class QualificationTests(unittest.TestCase):
+    def test_xfs_image_geometry_is_not_a_quota(self):
+        from scripts import f01_xfs as xfs
+
+        header = bytearray(512)
+        struct.pack_into(">4sIQ", header, 0, b"XFSB", 4096, xfs.IMAGE_BYTES // 4096)
+        struct.pack_into(">I", header, 96, 16384)
+        self.assertEqual(xfs.geometry(header)["log_bytes"], 64 * 1024**2)
+        for offset, value in ((0, 0), (4, 1024), (96, 0), (96, 262144)):
+            invalid = bytearray(header)
+            struct.pack_into(">I", invalid, offset, value)
+            with self.assertRaises(ValueError):
+                xfs.geometry(invalid)
+
+    def test_xfs_mounts_require_enforcement_and_write_access(self):
+        from scripts import f01_xfs as xfs
+
+        rows = [f"1 0 0:1 / /tmp {mode} - xfs /dev/test rw,{flags}" for mode, flags in (
+            ("rw", "prjquota"), ("rw", "pquota"), ("ro", "pquota"), ("rw", "pqnoenforce"),
+            ("rw", "pquota,noquota"), ("rw", "uquota"))]
+        rows.append("2 0 0:2 / /tmp rw - ext4 /dev/test rw,prjquota")
+        self.assertEqual(xfs.mount_counts(rows), {"xfs_mounts": 6, "rw_project_quota_mounts": 2})
+        with patch.object(xfs.os, "geteuid", create=True, return_value=0):
+            with self.assertRaises(ValueError):
+                xfs.prepare()
+
     def test_compiler_tree_shares_one_quota(self):
         with tempfile.TemporaryDirectory() as directory, patch.object(q.sandbox, "BUILD_SCRATCH", 1024):
             root = Path(directory)
