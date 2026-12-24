@@ -136,6 +136,9 @@ def check(item: dict, pr: int, base: str, head: str, merge: str) -> dict:
         raise ValueError("Unexpected probe contract or claim")
     metrics(report, system)
     ordered = [producer.selected_job(jobs["jobs"], name, run["id"], 1, head) for name in ("probe", "receipt")]
+    if system == "linux-x64":
+        data = report["posix_storage"]
+        producer.check_cpu_window(data["elapsed_ms"], data["cpu_usage_usec"], q.sandbox.BUILD_CPUS, ordered[0])
     times = [run["run_started_at"], *(job[k] for job in ordered for k in ("started_at", "completed_at")),
              run["updated_at"]]
     timestamps = [producer.timestamp(t) for t in times]

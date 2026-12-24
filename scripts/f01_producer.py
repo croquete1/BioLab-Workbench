@@ -3,7 +3,7 @@
 import base64
 import hashlib
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 import json
 import re
 import struct
@@ -232,6 +232,11 @@ def receipt(measured: dict, run_id: int, attempt: int, build_job: int, signer_jo
         "plan_sha256": measured["plan_sha256"], "sha256": measured["sha256"],
         "bytes": measured["bytes"],
     }
+    if "manifest_sha256" in measured:
+        digest = measured["manifest_sha256"]
+        if not isinstance(digest, str) or not re.fullmatch("[0-9a-f]{64}", digest):
+            raise ValueError("Invalid manifest digest")
+        body.update(schema="f01-signer-receipt-v2", manifest_sha256=digest)
     encoded = json.dumps(body, sort_keys=True, separators=(",", ":")).encode("ascii")
     return {"name": "signer-receipt.json", "digest": {"sha256": build.fingerprint(body)},
             "content": base64.b64encode(encoded).decode("ascii")}
@@ -339,6 +344,16 @@ class Handoff:
         return measurements, manifests
 
 
+def check_cpu_window(elapsed_ms: int, cpu_usec: int, cpus: int, job: dict) -> None:
+    """Conservative admission bound, not an estimate of instantaneous scheduler usage."""
+    elapsed = identifier(elapsed_ms)
+    if identifier(cpu_usec) > elapsed * 1000 * identifier(cpus):
+        raise ValueError("CPU time exceeds measured window")
+    duration = timestamp(job["completed_at"]) - timestamp(job["started_at"])
+    if duration < timedelta(milliseconds=elapsed):
+        raise ValueError("Measurement exceeds build job window")
+
+
 def dispatch_actors(run: dict, *, private: bool) -> set[int]:
     try:
         if private and any(run[field]["private"] is not True for field in ("repository", "head_repository")):
@@ -431,7 +446,10 @@ def _read_pair(stream: BinaryIO | ReviewStream, system: str, workflow: str, revi
             raise ValueError
         for i, (statement, times, _) in enumerate(exports):
             _, run, job = uploads[i]
-            check_receipt(statement, times, observations[i], ids[i], run, job, signers[i])
+            measurement = observations[i]
+            if handoff is not None:
+                measurement = {**measurement, "manifest_sha256": manifests[i]}
+            check_receipt(statement, times, measurement, ids[i], run, job, signers[i])
     statements = [row[0] for row in exports]
     result = build.check_pair(statements, observations, key, materials,
                               run_repository=origin.repository, with_receipt=receipts)

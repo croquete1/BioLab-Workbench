@@ -258,6 +258,7 @@ def isolation_digest(stream: BinaryIO, expected: dict, artifact: str, job: dict)
             or type(metrics["gpu_count"]) is not int or metrics["gpu_count"] != limits["gpu_count"]
             or any(producer.identifier(metrics[k]) > maximum for k, maximum in bounds.items())):
         raise ValueError("Medições ausentes ou acima do limite")
+    producer.check_cpu_window(metrics["elapsed_ms"], metrics["cpu_usage_usec"], limits["cpu_count"], job)
     return hashlib.sha256(data).hexdigest()
 
 
@@ -301,6 +302,20 @@ def inspect(stream: BinaryIO, expected: dict) -> dict:
     if stream.read(1):
         raise ValueError("Dados adicionais")
     return report
+
+
+def measure_delivery(stream: BinaryIO, expected: dict, job: dict) -> dict:
+    """Recompute the signer's v2 measurement from a single complete framed delivery."""
+    if not isinstance(job, dict):
+        raise ValueError("Missing build job")
+    for field in ("run_id", "run_attempt", "id", "runner_id"):
+        producer.identifier(job.get(field))
+    report = _read_delivery(stream, expected, job=job)
+    if stream.read(1):
+        raise ValueError("Unexpected trailing delivery data")
+    return {"plan_sha256": expected["producer"]["plan_sha256"],
+            "sha256": next(iter(report["manifest"]["frames"].values())),
+            "bytes": report["primary_bytes"], "manifest_sha256": report["manifest_sha256"]}
 
 
 def handoff(stream: BinaryIO, expected: dict, *, witness: tuple[str, str] | None = None,

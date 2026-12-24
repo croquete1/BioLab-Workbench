@@ -73,6 +73,20 @@ class ProducerTests(unittest.TestCase):
         origin = producer.Origin(**config["origin"])
         ref = origin.reference(config["workflow"], config["revision"])
         measured = producer.build.measure(io.BytesIO(artifact), config["plan_sha256"])
+
+        def delivery(n, **changes):
+            limits = contract["requirements"]
+            metrics = {"elapsed_ms": 1000, "cpu_usage_usec": 1234, "memory_peak_bytes": 1000000,
+                       "scratch_peak_bytes": 999999, "processes_peak": 2, "gpu_count": 0}
+            restrictions = {k: limits[k] for k in ("network", "secrets", "source", "workspace", "privileged", "limits")}
+            report = {"schema": "f01-isolation-v1", "contract_sha256": producer.build.fingerprint(contract),
+                      "artifact_sha256": measured["sha256"], "run_id": n, "run_attempt": 1,
+                      "build_job": n*10, "runner_id": n*100, "restrictions": restrictions,
+                      "metrics": {**metrics, **changes}}
+            return raw.replace(frame(b"isolation-report"), frame(json.dumps(report).encode()))
+
+        first, other = delivery(1), delivery(2)
+
         metadata, exports = [], []
         for n, statement in enumerate(statements_for(contract["system"], artifact), 1):
             run, jobs = attempt(n, contract["system"])
@@ -89,7 +103,8 @@ class ProducerTests(unittest.TestCase):
             details = statement["predicate"]["runDetails"]
             details["metadata"]["invocationId"] = details["metadata"]["invocationId"].replace(
                 producer.PROJECT, origin.repository)
-            details["byproducts"] = [producer.receipt(measured, n, 1, n*10, n*10+1, n,
+            signed = prep.measure_delivery(io.BytesIO((first, other)[n-1]), contract, jobs["jobs"][0])
+            details["byproducts"] = [producer.receipt(signed, n, 1, n*10, n*10+1, n,
                                                      "2026-01-01T10:02:30Z", repository=origin.repository)]
             row = export(statement)
             row["verificationResult"]["signature"]["certificate"].update(ref.fields())
@@ -98,20 +113,32 @@ class ProducerTests(unittest.TestCase):
         def prefix():
             return b"".join(frame(json.dumps(doc).encode()) for doc in (exports[::-1], *metadata))
 
-        def delivery(n, **changes):
-            limits = contract["requirements"]
-            metrics = {"elapsed_ms": 1000, "cpu_usage_usec": 1234, "memory_peak_bytes": 1000000,
-                       "scratch_peak_bytes": 999999, "processes_peak": 2, "gpu_count": 0}
-            restrictions = {k: limits[k] for k in ("network", "secrets", "source", "workspace", "privileged", "limits")}
-            report = {"schema": "f01-isolation-v1", "contract_sha256": producer.build.fingerprint(contract),
-                      "artifact_sha256": measured["sha256"], "run_id": n, "run_attempt": 1,
-                      "build_job": n*10, "runner_id": n*100, "restrictions": restrictions,
-                      "metrics": {**metrics, **changes}}
-            return raw.replace(frame(b"isolation-report"), frame(json.dumps(report).encode()))
-
-        first, other = delivery(1), delivery(2)
         proof = prefix() + first + other
         result = prep.handoff(io.BytesIO(proof), contract)
+        with self.assertRaises(ValueError):
+            prep.measure_delivery(io.BytesIO(first), contract, {})
+        original = exports[0]
+        legacy = json.loads(json.dumps(original["verificationResult"]["statement"]))
+        legacy["predicate"]["runDetails"]["byproducts"] = [
+            producer.receipt(measured, 1, 1, 10, 11, 1, "2026-01-01T10:02:30Z", repository=origin.repository)]
+        exports[0] = export(legacy)
+        exports[0]["verificationResult"]["signature"]["certificate"].update(ref.fields())
+        with self.assertRaises(ValueError):
+            prep.handoff(io.BytesIO(prefix() + first + other), contract)
+        exports[0] = original
+        for altered in (first + delivery(2, elapsed_ms=1100),
+                        (first + other).replace(frame(b"sbom"), frame(b"other-sbom"))):
+            with self.assertRaises(ValueError):
+                prep.handoff(io.BytesIO(prefix() + altered), contract)
+        with self.assertRaises(ValueError):
+            prep.measure_delivery(io.BytesIO(first + b"x"), contract, metadata[1]["jobs"][0])
+        for change in ({"elapsed_ms": 1, "cpu_usage_usec": 3600000000}, {"elapsed_ms": 120001}):
+            with self.assertRaisesRegex(ValueError, "window"):
+                prep.measure_delivery(io.BytesIO(delivery(1, **change)), contract, metadata[1]["jobs"][0])
+        with patch.object(producer, "receipt", wraps=producer.receipt) as make:
+            prep.handoff(io.BytesIO(proof), contract)
+            self.assertEqual([call.args[0]["manifest_sha256"] for call in make.call_args_list],
+                             result["manifest_sha256"])
         self.assertTrue(result["measurements_match"] and result["receipt_fields_match"])
         self.assertEqual(len(set(result["manifest_sha256"])), 2)
         self.assertEqual(result["measurement"], measured)
@@ -281,6 +308,23 @@ class ProducerTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 prep.inspect_graph(record, contract)
             node[key] = original
+
+    def test_receipt_manifest_and_clock(self):
+        measured = {"plan_sha256": "a"*64, "sha256": "b"*64, "bytes": 100}
+        ids = (1, 1, 10, 11, 1, "2026-01-01T10:02:30Z")
+        v1 = producer.receipt(measured, *ids)
+        v2 = producer.receipt(dict(measured, manifest_sha256="c"*64), *ids)
+        self.assertNotEqual(v1, v2)
+        self.assertNotEqual(v2, producer.receipt(dict(measured, manifest_sha256="d"*64), *ids))
+        self.assertEqual(json.loads(base64.b64decode(v2["content"]))["schema"], "f01-signer-receipt-v2")
+        for invalid in ("", None, "A"*64, "b"*63):
+            with self.assertRaises(ValueError):
+                producer.receipt(dict(measured, manifest_sha256=invalid), *ids)
+        job = attempt(1, "linux-x64")[1]["jobs"][0]
+        producer.check_cpu_window(120000, 240000000, 2, job)
+        for elapsed, cpu in ((1, 3600000000), (1, 2001), (120001, 1), (True, 1), (1, False)):
+            with self.assertRaises(ValueError):
+                producer.check_cpu_window(elapsed, cpu, 2, job)
 
     def test_own_inventory_requires_exact_tree_and_origin(self):
         expected = prep.contract("rdkit", "linux-x64", REF.revision, producer.LOCAL)
