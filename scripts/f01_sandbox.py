@@ -127,24 +127,18 @@ if timeout 8 awk 'BEGIN { payload = sprintf("%4096s", "x"); while (1) payload = 
 fi
 memory_oom_kills_after=$(awk '$1 == "oom_kill" {print $2}' /sys/fs/cgroup/memory.events)
 test "$memory_oom_kills_after" -gt "$memory_oom_kills_before"
-(
-  attempts=0
-  while [ "$attempts" -lt 200 ]; do
-    read event_name event_count < /sys/fs/cgroup/pids.events
-    if [ "$event_name" = "max" ] && [ "$event_count" -gt 0 ]; then
-      echo "F01_PIDS_LIMIT_EVENTS=$event_count"
-      exit 0
-    fi
-    sleep 0.1 2>/dev/null || true
-    attempts=$((attempts + 1))
-  done
-) &
+# PID 1 reads the cumulative counter without spawning a polling process in the tested cgroup.
+read event_name pids_before < /sys/fs/cgroup/pids.events
+test "$event_name" = max
 # Keep PID 1 alive before the host starts filling the cgroup's remaining slots.
 sleep 15 &
 keep_alive_pid=$!
 echo F01_LINUX_PROCESS_TEST_READY=1
 wait "$keep_alive_pid"
-wait
+read event_name pids_after < /sys/fs/cgroup/pids.events
+test "$event_name" = max
+test "$pids_after" -gt "$pids_before"
+echo "F01_PIDS_LIMIT_EVENTS=$((pids_after - pids_before))"
 memory_peak=$(cat /sys/fs/cgroup/memory.peak)
 cpu_usec=$(awk '$1 == "usage_usec" {print $2}' /sys/fs/cgroup/cpu.stat)
 memory_oom_kill_events=$((memory_oom_kills_after - memory_oom_kills_before))

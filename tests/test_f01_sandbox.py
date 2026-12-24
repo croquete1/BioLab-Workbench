@@ -134,6 +134,12 @@ class F01SandboxTests(unittest.TestCase):
         self.assertIn("/dev/shm", f01_sandbox.LINUX_PROBE)
         self.assertIn("size=4k", f01_sandbox.LINUX_PROBE)
         self.assertIn("memory_oom_kill_events", f01_sandbox.LINUX_PROBE)
+        probe = f01_sandbox.LINUX_PROBE
+        self.assertLess(probe.index("read event_name pids_before"), probe.index("sleep 15 &"))
+        self.assertLess(probe.index('wait "$keep_alive_pid"'), probe.index("read event_name pids_after"))
+        self.assertIn('test "$pids_after" -gt "$pids_before"', probe)
+        self.assertIn("F01_PIDS_LIMIT_EVENTS=$((pids_after - pids_before))", probe)
+        self.assertEqual(probe.count("/sys/fs/cgroup/pids.events"), 2)
         self.assertIn("memory.events", f01_sandbox.LINUX_PROBE)
         self.assertIn(
             'timeout 8 awk \'BEGIN { payload = sprintf("%4096s", "x"); '
