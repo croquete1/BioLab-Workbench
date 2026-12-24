@@ -6,13 +6,21 @@ import struct
 from pathlib import Path
 import unittest
 from unittest.mock import MagicMock, Mock, patch
-from subprocess import CompletedProcess
+from subprocess import CompletedProcess, TimeoutExpired
 
 from scripts import f01_qualification as q
 from tests.test_f01_sandbox import _valid_inspect
 
 
 class QualificationTests(unittest.TestCase):
+    def test_isolation_timeout_omits_command(self):
+        with patch.dict(os.environ, {"SYSTEMROOT": "C:\\Windows"}), patch.object(
+                q.sandbox.subprocess, "run", side_effect=TimeoutExpired(["private-script"], 60)):
+            with self.assertRaisesRegex(q.sandbox.SandboxError, "60 segundos") as failure:
+                q.sandbox._powershell("private-script", environment={}, timeout=60)
+            self.assertNotIn("private-script", str(failure.exception))
+            self.assertTrue(failure.exception.__suppress_context__)
+
     def test_native_stage_rejects_bad_order_or_unrecognised_directory(self):
         from scripts import f01_tree
 

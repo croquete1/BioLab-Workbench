@@ -1598,6 +1598,8 @@ def _powershell(
             env={**inherited, **environment},
             timeout=timeout,
         )
+    except subprocess.TimeoutExpired:
+        raise SandboxError(f"PowerShell de isolamento excedeu {timeout} segundos") from None
     except OSError as error:
         raise SandboxError(f"Windows PowerShell não arrancou: {error}") from error
     return _require_success(result, "PowerShell de isolamento")

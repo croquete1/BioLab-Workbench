@@ -24,6 +24,7 @@ FIXTURE = b"int f01_add(int x, int y) { return x + y; }\n"
 
 
 class PathRule(ctypes.Structure):
+    _layout_ = "ms"
     _pack_ = 1
     _fields_ = [("rights", ctypes.c_uint64), ("parent_fd", ctypes.c_int32)]
 
@@ -51,8 +52,11 @@ def restrict(paths: tuple[Path, ...], limit: int, *, compiler: bool = False) -> 
     access = [(path, WRITE_FILE | TRUNCATE) for path in paths]
     mask = ctypes.c_uint64(MUTATIONS | (EXECUTE | READ_FILE | READ_DIR if compiler else 0))
     if compiler:
-        access.extend((Path(name), EXECUTE | READ_FILE | READ_DIR)
+        access.extend((Path(name), READ_FILE | READ_DIR)
                       for name in ("/usr/bin", "/usr/lib", "/usr/lib64") if Path(name).is_dir())
+        access.extend((path, EXECUTE | READ_FILE) for path in (
+            Path(GCC).resolve(strict=True), Path("/usr/libexec/gcc/x86_64-linux-gnu/13/cc1"),
+            Path("/lib64/ld-linux-x86-64.so.2").resolve(strict=True)))
         access.extend([(Path("."), READ_FILE | READ_DIR), (Path("/etc/ld.so.cache"), READ_FILE),
                        (Path("/dev/null"), READ_FILE)])
     rules = checked(libc.syscall(CREATE_RULESET, ctypes.byref(mask), ctypes.sizeof(mask), 0))
