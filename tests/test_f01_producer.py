@@ -129,6 +129,9 @@ class ProducerTests(unittest.TestCase):
             mixed = dict(fixture, certificateAuthorities=[*fixture["certificateAuthorities"],
                                                          {"uri": "https://fulcio.sigstore.dev"}])
             for bad in (public, root + b"\n" + public, json.dumps(mixed).encode(),
+                        root.replace(b"fulcio.githubapp.com", b"fulcio.githubapp.com.example"),
+                        json.dumps(dict(fixture, tlogs=[{"fixture": True}])).encode(),
+                        json.dumps(dict(fixture, mediaType="unknown")).encode(),
                         json.dumps(dict(fixture, certificateAuthorities=[])).encode(),
                         json.dumps(dict(fixture, timestampAuthorities=[])).encode()):
                 with self.assertRaisesRegex(ValueError, "private"), patch.object(prep.sigstore, "verify_one") as verify:
