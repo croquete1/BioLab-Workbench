@@ -14,7 +14,7 @@ from tests.test_f01_sandbox import _valid_inspect
 
 class QualificationTests(unittest.TestCase):
     def test_isolation_timeout_omits_command(self):
-        with patch.dict(os.environ, {"SYSTEMROOT": "C:\\Windows"}), patch.object(
+        with patch.object(os, "environ", {"SYSTEMROOT": "C:\\Windows"}), patch.object(
                 q.sandbox.subprocess, "run", side_effect=TimeoutExpired(["private-script"], 60)):
             with self.assertRaisesRegex(q.sandbox.SandboxError, "60 segundos") as failure:
                 q.sandbox._powershell("private-script", environment={}, timeout=60)
@@ -79,7 +79,7 @@ class QualificationTests(unittest.TestCase):
         for invalid in (False, True, 0, 3, 1.0, "2"):
             with self.assertRaises(ValueError):
                 native.layout(invalid)
-        with patch.dict(os.environ, {"F01_RUNNER_ENVIRONMENT": "github-hosted"}), patch.object(
+        with patch.object(os, "environ", {"F01_RUNNER_ENVIRONMENT": "github-hosted"}), patch.object(
                 os, "geteuid", create=True, return_value=0):
             with self.assertRaises(RuntimeError):
                 native.probe()

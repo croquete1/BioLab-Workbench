@@ -180,6 +180,8 @@ def main() -> None:
             report["observed"] = measure(report)
             runner = sandbox.run_windows if os.name == "nt" else sandbox.run_linux
             report["runner_storage"] = runner(build_probe=True, stream_probe=True)
+            if args.system == "linux-x64":
+                report["posix_storage"] = sandbox.run_linux(build_probe=True, posix_probe=True)
             with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
                 print("digest=" + prep.build.fingerprint(report), file=output)
         print(json.dumps(report, sort_keys=True))

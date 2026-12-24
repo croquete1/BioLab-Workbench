@@ -2,6 +2,10 @@
 
 ## F01.2 — recolha Linux e identidade de versão
 
+**F01.2 aberta, 4/47 critérios na main.** A [#577](F01-EXTERNAL-REVIEW.md) acrescenta uma árvore ext4 em Linux emulado dentro do Docker. No ensaio de desenvolvimento em Windows com Docker Desktop, uma imagem ext4 preparada no Ubuntu e um ficheiro reservado em NTFS, o processo sem capacidades gravou 80 × 128 MiB, confirmou ENOSPC, releu após remontagem, compilou duas saídas mawk e recuperou 10 GiB. O pico no cgroup foi 942 141 440 bytes. A execução no runner Linux usa reserva própria com posix_fallocate. Verificar no HEAD exato as três execuções Linux e os seis recibos, incluindo a associação do commit de integração à base e ao HEAD.
+
+Esta alternativa dá acesso POSIX na máquina virtual. Não monta /work no namespace exterior do Docker. Antes dos builds faltam a revisão qualificada, a aprovação específica, a qualificação do produtor, a identidade independente do signatário, o produtor privado OpenMM e a prova de materiais e direitos. Continuam por realizar os builds, a comparação dos binários e os smoke tests nos dois sistemas. Os ensaios anteriores abaixo descrevem perfis separados. Não somar as capacidades.
+
 A #577 acrescenta acesso POSIX direto pelo GCC nativo à árvore dinâmica do supervisor. O perfil é limitado a C fixo, uma saída reservada por operação e releitura pelo cliente Docker. Não concede acesso POSIX geral ao contentor nem autoriza candidatos.
 
 A #577 liga a árvore dinâmica gerida pelo supervisor ao contentor Linux. O processo isolado escolhe os nomes sob regras restritas, pede a escrita e relê a saída de mawk. A quota lógica de 10 GiB inclui o ficheiro inicial e as saídas. Continuam pendentes acesso POSIX direto à árvore, revisão independente e compilação dos candidatos.

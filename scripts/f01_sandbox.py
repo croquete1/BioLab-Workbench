@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+from contextlib import ExitStack
 import hashlib
 import json
 import math
@@ -1437,7 +1438,10 @@ def _cancel_linux_build_probe(container_id: str) -> dict[str, object]:
             "fixture_bytes": 16 * 1024**2, "cancellation_verified": True}
 
 
-def run_linux(*, build_probe: bool = False, stream_probe: bool = False) -> dict[str, object]:
+def run_linux(*, build_probe: bool = False, stream_probe: bool = False,
+              posix_probe: bool = False) -> dict[str, object]:
+    if posix_probe and (not build_probe or stream_probe):
+        raise SandboxError("POSIX requires a dedicated build probe")
     if shutil.which("docker") is None:
         raise SandboxError("Docker CLI indisponível")
     engine_os = _require_success(_run(["docker", "info", "--format", "{{.OSType}}"]), "docker info")
@@ -1452,15 +1456,22 @@ def run_linux(*, build_probe: bool = False, stream_probe: bool = False) -> dict[
     started = time.monotonic()
     created_id: str | None = None
     recovery_by_label = False
+    resources = ExitStack()
+    resources.callback(probe_directory.cleanup)
     try:
         command = linux_create_command(name, cidfile, marker, build_probe=True) if build_probe else (
             linux_create_command(name, cidfile, marker))
-        if stream_probe:
+        if stream_probe or posix_probe:
             if not build_probe:
                 raise SandboxError("Stream requires build profile")
             mount_index = command.index("--tmpfs")
             del command[mount_index:mount_index + 2]
             command[-4:] = ["/bin/sleep", "510"]
+        if posix_probe:
+            from scripts import f01_posix, f01_posix_image
+            image_id, archive_sha256 = resources.enter_context(f01_posix_image.appliance())
+            command[command.index(LINUX_IMAGE)] = image_id
+            command.insert(2, "--pull=never")
         created = _run(command)
         try:
             cidfile_id = _read_linux_probe_id(cidfile)
@@ -1486,6 +1497,11 @@ def run_linux(*, build_probe: bool = False, stream_probe: bool = False) -> dict[
         # A inspeção decide se pode arrancar; a limpeza usa apenas o ID completo
         # confirmado no stdout e no cidfile, nunca o nome do contentor.
         document = _inspect_created_probe(container_id, name, marker)
+        if posix_probe:
+            validate_linux_inspect(document, build_probe=True, stream_probe=True)
+            if document.get("Image") != image_id or document["Config"].get("Entrypoint") not in (None, []):
+                raise SandboxError("Unexpected POSIX image or entrypoint")
+            return f01_posix.exercise(container_id, archive_sha256)
         if stream_probe:
             validate_linux_inspect(document, build_probe=True, stream_probe=True)
             return _linux_stream(container_id)
@@ -1563,7 +1579,7 @@ def run_linux(*, build_probe: bool = False, stream_probe: bool = False) -> dict[
             if created_id is not None:
                 _remove_linux_probe(created_id)
         finally:
-            probe_directory.cleanup()
+            resources.close()
 
 
 def _powershell(
