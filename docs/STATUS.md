@@ -1,15 +1,5 @@
 # Estado e continuidade
 
-## F02.1 e F09.1 — variações de recursos em A2, 25/12/2026
-
-Reserva local do agente para #9 em `codex/f02-9-a2-recursos-locais`, base em cache `6fc9b2ace7e4bc77f627f80f83c955e0c932fe49`. Âmbito em scripts/a2_compare.py, scripts/a2_resource_changes.py, testes unitários e de integração A2, README, METADATA, ROADMAP, ENGINEERING e STATUS. Revisão técnica por agente — não independente. Sem sincronização remota ou CI.
-
-Em `5cd3434ed5fe8a404ad3ee54a34b49290800f1f5`, o modo [--resource-changes](METADATA.md#variações-de-requisitos-e-de-recursos-observados) preservou os hashes JSON e texto do exemplo anterior sem a opção. No Windows x64, passaram 48 testes Python dirigidos e os 18 de `python -m scripts.run_ci_tests metadata`, incluindo a reconstrução a partir da fonte numa cópia integral local. Com Rust 1.100.1, passaram a formatação, a compilação, o Clippy com avisos tratados como erros e 225 testes. Oito entradas auxiliares ou de medição ficaram assinaladas como ignoradas pelo executor Rust.
-
-O Linux local, sem rede e com UID 65534, usou o Python 3.12.3 da imagem de diagnóstico e módulos portáveis da biblioteca padrão 3.12.16 com hashes verificados. Com as mesmas entradas sintéticas da CLI Rust do Windows, gerou os dois relatórios em JSON e ZIP. As quatro combinações de leitura em texto e JSON coincidiram byte a byte entre sistemas. Foram recusadas quatro substituições e uma entrada adulterada. Não se compilou o núcleo Rust para Linux. Não se consultou hardware real.
-
-**4/47.** O histórico é declarativo. Permanecem em aberto a qualificação do produtor da F01.2, o contrato operacional e a comprovação da capacidade física. Nenhum ensaio ou alteração da política decorre desta preparação.
-
 ## F01.1 — revisão de requisitos dos onze candidatos
 
 F01.1 encerrada. A checklist passa a 4/47 critérios e 1/14 fases. O [inventário](UPSTREAMS.md) fixa as revisões e licenças de código dos onze candidatos. A [revisão dos 17 manifestos](F01-REVIEW.md) regista requisitos, dependências e riscos, incluindo os intervalos incompatíveis de NumPy de ToolUniverse e TDC. A verificação dos onze documentos de licença e dos manifestos usou apenas leitura em memória, sem importar recursos.
@@ -17,6 +7,25 @@ F01.1 encerrada. A checklist passa a 4/47 critérios e 1/14 fases. O [inventári
 A [aprovação do proprietário em regime F01 assistido](https://github.com/croquete1/BioLab-Workbench/pull/575#issuecomment-7999213322) abrange cada item da #575 em `e04fdc10e401dae0e3e421494293982705aea0a1`. O [merge](https://github.com/croquete1/BioLab-Workbench/commit/5b27172adfe3e231842c2f233aaff37c2b81608e) preservou a árvore aprovada. O [CI pré-merge](https://github.com/croquete1/BioLab-Workbench/actions/runs/51374905502) e o [pós-merge](https://github.com/croquete1/BioLab-Workbench/actions/runs/51376460354) passaram 8/8 em Windows e Linux. Revisão técnica por agente — não independente.
 
 F01.2 e F01.3 continuam abertas. O job `upstream-smoke` foi ignorado nos dois runs. Mantêm-se todas as exclusões e adiamentos da #575. Antes de qualquer ensaio, demonstrar proveniência, composição e direitos do artefacto específico, qualificar o isolamento e obter revisão e autorização aplicáveis por sistema operativo. Nenhuma distribuição foi admitida.
+
+## F02.1 e F09.1 — variações de recursos em A2, 25/12/2026
+
+Reserva local do agente para #9 em `codex/f02-9-a2-recursos-locais`, base em cache `6fc9b2ace7e4bc77f627f80f83c955e0c932fe49`. Âmbito em scripts/a2_compare.py, scripts/a2_resource_changes.py, testes unitários e de integração A2, README, METADATA, ROADMAP, ENGINEERING e STATUS. Revisão técnica por agente — não independente. Sem sincronização remota ou CI.
+
+Em `5cd3434ed5fe8a404ad3ee54a34b49290800f1f5`, o modo [--resource-changes](METADATA.md#variações-de-requisitos-e-de-recursos-observados) preservou os hashes JSON e texto do exemplo anterior sem a opção. No Windows x64, passaram 48 testes Python dirigidos e os 18 de `python -m scripts.run_ci_tests metadata`, incluindo a reconstrução a partir da fonte numa cópia integral local. Com Rust 1.100.1, passaram a formatação, a compilação, o Clippy com avisos tratados como erros e 225 testes. Oito entradas auxiliares ou de medição ficaram assinaladas como ignoradas pelo executor Rust.
+
+O Linux local, sem rede e com UID 65534, usou o Python 3.12.3 da imagem de diagnóstico e módulos portáveis da biblioteca padrão 3.12.16 com hashes verificados. Com as mesmas entradas sintéticas da CLI Rust do Windows, gerou os dois relatórios em JSON e ZIP. As quatro combinações de leitura em texto e JSON coincidiram byte a byte entre sistemas. Foram recusadas quatro substituições e uma entrada adulterada. Não se compilou o núcleo Rust para Linux. Os dados desta comparação são fictícios.
+
+
+### Diagnóstico do inventário e dos limites do processo
+
+Complemento da mesma reserva em `scripts/cpu_topology.py`, `scripts/graphics_inventory.py`, `scripts/hardware_inventory.py`, `scripts/hardware_summary.py`, `scripts/process_limits.py`, `scripts/process_limits_summary.py` e respetivos testes. No Linux mínimo, ambas as formas de invocar o inventário falhavam pela ausência de `ctypes`. A partir de `495fbfdcf6f54b59f658e33fa5a4ccaa828ccb75` as consultas específicas de Windows só são carregadas nesse percurso. As duas formas produziram inventários v6 válidos nos testes Linux. A comparação A2 aceitou dois inventários reais do ambiente de diagnóstico com os descritores sintéticos, um em JSON e outro em ZIP.
+
+No código de `1b9a45b12070c4a796f508c81184c5a4e5352612`, passaram os 17 testes dos [limites do processo](METADATA.md#limites-visíveis-do-processo) em Windows e Linux. No Windows passou também o teste com o Job Object temporário aplicado ao leitor, com taxa de 455 em 10 000, 512 MiB de memória e 32 processos. No Linux, em duas configurações com 22 processadores lógicos visíveis, os limites medidos coincidiram com os configurados. A primeira tinha 100 000 µs por período de 100 000 µs, 128 MiB e 12 tarefas. A segunda tinha 50 000 µs no mesmo período, 96 MiB e 10 tarefas. As leituras confirmam apenas os valores do grupo visível.
+
+No diagnóstico Linux adicional foram executados com sucesso os dez métodos POSIX omitidos no Windows. Um carregador local excluiu dos seis módulos de teste apenas a importação não utilizada de `unittest.mock`, por faltar `_contextvars` na imagem mínima. Os corpos e as asserções desses métodos foram preservados. Os 17 testes novos não precisaram dessa adaptação. Não houve execução integral da bateria em Linux nem CI remoto.
+
+**4/47.** O histórico é declarativo. Permanecem em aberto a qualificação do produtor da F01.2, o contrato operacional e a comprovação da capacidade física. Nenhum ensaio ou alteração da política decorre desta preparação.
 
 ## F01 — Avisos nativos e atestações por digest
 

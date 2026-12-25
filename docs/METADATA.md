@@ -317,6 +317,31 @@ O valor `null` significa que não é possível calcular a variação. Uma proje�
 
 O relatório não consulta hardware, não relaciona dispositivos, não soma a memória de placas diferentes e não verifica identidade, cronologia ou disponibilidade atual. Não seleciona um backend, não reserva recursos nem autoriza tarefas.
 
+## Limites visíveis do processo
+
+Uma afinidade de 22 processadores lógicos pode coexistir com meio núcleo de quota média. Para distinguir o que o sistema mostra do teto imposto ao grupo, executar na raiz do projeto.
+
+```sh
+python -B -m scripts.hardware_inventory --process-limits | python -B -m scripts.hardware_summary --process-limits
+```
+
+O produtor aceita a opção tanto por módulo como pelo caminho do script. O consumidor aceita também `--input FICHEIRO`, `--format json` e `--output NOVO_FICHEIRO` com as garantias de entrada e publicação já existentes. Usar os nomes completos das opções. Os contratos v6 e o resumo v1 continuam a ser produzidos por defeito, sem observação de limites. Uma saída com limites requer a opção em ambos os lados.
+
+Com a opção, o documento `local_process_observation` v1 contém `inventory` v6 e `limits`. O resumo JSON `declared_process_summary` v1 contém `inventory_summary` validado e os limites declarados. Os quatro indicadores `parent_limits_verified`, `effective_capacity_verified`, `resources_reserved` e `execution_authorized` são obrigatoriamente falsos. Os documentos têm finalidade descritiva. Não os inserir como inventário v6 num relatório A2. Para manter uma série de relatórios A2, continuar a recolher o inventário v6 normal.
+
+| Origem | Medida | Interpretação |
+|---|---|---|
+| Linux, `cgroup_v2_current` | `cpu_quota_us` e `cpu_period_us` | Orçamento de tempo de CPU em microssegundos por período. A razão é uma média, sem identificar núcleos. |
+| Linux | `memory_max_bytes` e `pids_max` | Tetos do grupo em bytes e tarefas. O limite de tarefas inclui threads. `max` indica ausência desse teto no grupo visível. |
+| Windows x64, `windows_job_current` | `cpu_rate_per_10000` | Em `hard_cap`, 455 representa 4,55% da base de CPU do Job Object. Não converter esta percentagem em núcleos. Outros modos ficam sem taxa fixa. |
+| Windows x64 | `job_memory_bytes`, `process_memory_bytes` e `active_process_limit` | Tetos do grupo, de cada processo e do número de processos ativos. Publicar apenas os campos assinalados pela API. |
+
+O diagnóstico lê os limites antes e depois do inventário. Em Linux exige uma única hierarquia v2 identificável, montagem visível em `/sys/fs/cgroup`, dispositivo coerente e um percurso sem ligações simbólicas. Recusa percursos ambíguos, componentes fora da lista permitida e profundidade superior a 32. Em Windows consulta o Job Object atual sem criar ou alterar grupos. Não se exportam nomes de grupos, caminhos de pertença ou identidades de diretório.
+
+`observed` descreve uma leitura coerente. `partial` assinala campos em falta ou outro modo de controlo de CPU. `null` significa sem valor reportado e zero permanece zero. `no_job` significa que o processo Windows não está associado a um Job Object. Em `invalid`, `unavailable`, `unsupported` ou `unstable`, não se conservam limites. O consumidor recusa incoerências de tipo, unidade, estado, sistema e autorização. Nem a repetição da leitura nem o resumo de um ficheiro guardado autenticam o ambiente. Os grupos superiores, as outras utilizações, a pressão de memória e a capacidade efetiva continuam fora do âmbito.
+
+Para repetir os testes do contrato em Python, usar `python -B -m unittest tests.test_process_limits tests.test_process_limits_summary`. Só no Windows x64 sem elevação, `python -B -m unittest tests.offline_windows_process_limits` cria um Job Object temporário apenas para o leitor de teste e confere as medições com os limites configurados. Não usa VHDX, rede, adaptadores ou dados científicos.
+
 ## Inventário estruturado opcional em A2
 
 ```text

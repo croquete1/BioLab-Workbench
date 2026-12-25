@@ -77,6 +77,12 @@ Na raiz do repositório, em PowerShell ou Linux:
 python scripts/hardware_inventory.py | python scripts/hardware_summary.py
 ```
 
+Para observar também os limites do grupo do processo, usar [`--process-limits`](docs/METADATA.md#limites-visíveis-do-processo). Um processo pode ver vários processadores lógicos e ter uma quota equivalente a uma fração de CPU.
+
+```sh
+python -B -m scripts.hardware_inventory --process-limits | python -B -m scripts.hardware_summary --process-limits
+```
+
 Consulta adicional para dispositivos NVIDIA, quando disponível:
 
 ```sh
