@@ -354,6 +354,8 @@ python -B -m scripts.a2_verify zip grupo-a2.zip
 
 Uma observação completa guardada com `hardware_inventory --process-limits` também é aceite com `--inventory-kind process`. As duas entradas representam a mesma observação e produzem os mesmos bytes em JSON, HTML e ZIP. O tipo é escolhido pelo operador, nunca inferido pelo conteúdo. Os dois modos exigem `--structured-inventory`. O descritor e a comparação de recursos são opcionais. Não se pode combinar um inventário com os limites guardados noutro ficheiro.
 
+O mesmo ficheiro pode ser usado na [consulta direta de um descritor e na matriz do catálogo](CORE.md#matriz-com-limites-do-processo). Nesses comandos o tipo de entrada é suficiente. A opção `--structured-inventory` pertence ao produtor de relatórios A2.
+
 O relatório A2 v1 acrescenta apenas nestes modos a secção `process_limits` v1, com âmbito `declared_process_limits`. A secção conserva a origem, o estado, os valores e os quatro indicadores falsos acima. A projeção `inventory_details` é validada pelo mesmo contrato dos outros relatórios estruturados. A leitura do documento completo confronta a origem dos limites com o sistema operativo declarado. O resumo guardado omite a identificação da máquina e do SO. O consumidor verifica a coerência da origem e dos campos sem assumir que a observação é autêntica.
 
 | Campo | Como ler |

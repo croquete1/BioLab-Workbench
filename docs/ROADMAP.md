@@ -23,6 +23,7 @@ Os títulos das fases e as descrições dos critérios usam texto simples, com p
   - A [comparação A2 de pedidos e observações](METADATA.md#variações-de-requisitos-e-de-recursos-observados) usa apenas exportações verificadas. Mantém em aberto o contrato operacional e a comprovação de recursos efetivos.
   - O [diagnóstico de limites do processo](METADATA.md#limites-visíveis-do-processo) distingue as quotas observáveis de um cgroup v2 ou Job Object das contagens do inventário. A observação é local e não concede autorização.
   - O [relatório A2 com limites](METADATA.md#limites-do-processo-no-relatório-a2) mantém a projeção do inventário e os tetos do grupo na mesma observação. O verificador recalcula as diferenças numéricas. A capacidade efetiva e a admissão permanecem por avaliar.
+  - A [matriz declarativa](CORE.md#matriz-com-limites-do-processo) confronta até 32 descritores com a mesma observação do grupo. Cada linha coincide com a consulta individual. As distribuições de VRAM das fontes guardadas permanecem separadas.
 - [ ] F02.2 Fila persistente, idempotência e estados explícitos; recuperação após interrupção, cancelamento e falha de processo.
 - [ ] F02.3 Sandboxing, allowlist de ações/saídas, quotas, temporários exclusivos e limpeza segura; testes negativos de escape, concorrência e falha.
 

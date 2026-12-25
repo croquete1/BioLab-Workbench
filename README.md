@@ -85,6 +85,8 @@ python -B -m scripts.hardware_inventory --process-limits | python -B -m scripts.
 
 Para guardar e comparar [os limites do processo no relatório A2](docs/METADATA.md#limites-do-processo-no-relatório-a2), usar `--inventory-kind process` para a observação completa ou `--inventory-kind process-summary` para o resumo JSON. Ambos exigem `--structured-inventory`. O relatório distingue os tetos do grupo da memória disponível e da contagem de processadores visíveis.
 
+Para consultar [um descritor ou um catálogo com a mesma observação](docs/CORE.md#matriz-com-limites-do-processo), indicar o tipo de inventário em `adapter_resources` ou `adapter_catalog`. Cada linha compara um pedido com os tetos do grupo. As leituras opcionais de VRAM total e livre aparecem em separado.
+
 Consulta adicional para dispositivos NVIDIA, quando disponível:
 
 ```sh
