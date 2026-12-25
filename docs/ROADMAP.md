@@ -20,6 +20,7 @@ Os títulos das fases e as descrições dos critérios usam texto simples, com p
 
 ## F02 — Núcleo local e isolamento
 - [ ] F02.1 Núcleo Rust, CLI local e contrato de adaptador versionado incluindo requisitos de recursos/backend e inventário CPU/GPU/RAM/VRAM; teste de contrato com fixture sem valor biológico.
+  - A [comparação A2 de pedidos e observações](METADATA.md#variações-de-requisitos-e-de-recursos-observados) usa apenas exportações verificadas. Mantém em aberto o contrato operacional e a comprovação de recursos efetivos.
 - [ ] F02.2 Fila persistente, idempotência e estados explícitos; recuperação após interrupção, cancelamento e falha de processo.
 - [ ] F02.3 Sandboxing, allowlist de ações/saídas, quotas, temporários exclusivos e limpeza segura; testes negativos de escape, concorrência e falha.
 

@@ -295,6 +295,28 @@ O formato de cada ficheiro é explícito (JSON canónico ou ZIP A2); omitir `--f
 
 A ordem é indicada pelo operador, não cronologia verificada. Igualdade ou diferença não comprova identidade, alteração física, transição real de tarefa, capacidade de cálculo ou execução. Não reconstrói os snapshots nem interpreta duas comparações incorporadas como história contínua. Sem nova autorização ou avaliação científica. Código 0 após saída completa; 2 inválido/incoerente; 1 falha de transporte. Sem relatório parcial após erro declarativo. F06.3 aberta. Testes sintéticos do produtor, quatro combinações de formatos, ZIP estruturalmente válido mas representações divergentes, desconhecidos/zeros, privacidade e códigos de saída.
 
+### Variações de requisitos e de recursos observados
+
+Para perceber se mudou o pedido de um adaptador, a observação guardada ou ambos, comparar dois relatórios já produzidos com `--resource-comparison`. É possível cruzar JSON e ZIP. O exemplo apresenta texto no terminal.
+
+```sh
+python -m scripts.a2_compare --previous anterior.json --previous-kind json --current atual.zip --current-kind zip --resource-changes --format text
+```
+
+Omitir `--format text` para obter JSON. A opção `--output` exige um ficheiro novo. Cada entrada passa pela verificação A2 completa, incluindo o recálculo das diferenças a partir do descritor e do inventário. Um ZIP tem ainda de reproduzir a projeção HTML. Sem `--resource-changes`, mantêm-se os bytes do modo anterior.
+
+A opção acrescenta `sections.resource_comparison.changes` v1 com as versões presentes, o backend declarado, o tempo limite em segundos, a origem da contagem de CPU e os estados de memória e disco. Para CPU em threads e memória e disco em bytes, `required` é o pedido, `observed` é a observação e `difference` é a observação menos o pedido. O campo `delta` de cada grandeza é o valor atual menos o anterior.
+
+| Exemplo fictício | Anterior | Atual | Variação |
+|---|---:|---:|---:|
+| Threads pedidas | 4 | 6 | +2 |
+| Threads visíveis ao processo | 4 | 4 | 0 |
+| Diferença em threads | 0 | -2 | -2 |
+
+O valor `null` significa que não é possível calcular a variação. Uma projeção em falta conserva o estado de ausência. O pedido de VRAM tem indicação explícita de presença. A distribuição de VRAM do inventário gráfico, a da consulta NVIDIA e a de memória livre da telemetria permanecem separadas. A variação de contagem refere-se a registos conhecidos de um dado tamanho. Uma consulta disponível pode ter zero registos desse tamanho. Uma consulta indisponível deixa a contagem desconhecida. Só se calcula a diferença por tamanho quando existe um registo e um pedido de GPU.
+
+O relatório não consulta hardware, não relaciona dispositivos, não soma a memória de placas diferentes e não verifica identidade, cronologia ou disponibilidade atual. Não seleciona um backend, não reserva recursos nem autoriza tarefas.
+
 ## Inventário estruturado opcional em A2
 
 ```text

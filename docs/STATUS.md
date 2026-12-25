@@ -1,5 +1,15 @@
 # Estado e continuidade
 
+## F02.1 e F09.1 — variações de recursos em A2, 25/12/2026
+
+Reserva local do agente para #9 em `codex/f02-9-a2-recursos-locais`, base em cache `6fc9b2ace7e4bc77f627f80f83c955e0c932fe49`. Âmbito em scripts/a2_compare.py, scripts/a2_resource_changes.py, testes unitários e de integração A2, README, METADATA, ROADMAP, ENGINEERING e STATUS. Revisão técnica por agente — não independente. Sem sincronização remota ou CI.
+
+Em `5cd3434ed5fe8a404ad3ee54a34b49290800f1f5`, o modo [--resource-changes](METADATA.md#variações-de-requisitos-e-de-recursos-observados) preservou os hashes JSON e texto do exemplo anterior sem a opção. No Windows x64, passaram 48 testes Python dirigidos e os 18 de `python -m scripts.run_ci_tests metadata`, incluindo a reconstrução a partir da fonte numa cópia integral local. Com Rust 1.100.1, passaram a formatação, a compilação, o Clippy com avisos tratados como erros e 225 testes. Oito entradas auxiliares ou de medição ficaram assinaladas como ignoradas pelo executor Rust.
+
+O Linux local, sem rede e com UID 65534, usou o Python 3.12.3 da imagem de diagnóstico e módulos portáveis da biblioteca padrão 3.12.16 com hashes verificados. Com as mesmas entradas sintéticas da CLI Rust do Windows, gerou os dois relatórios em JSON e ZIP. As quatro combinações de leitura em texto e JSON coincidiram byte a byte entre sistemas. Foram recusadas quatro substituições e uma entrada adulterada. Não se compilou o núcleo Rust para Linux. Não se consultou hardware real.
+
+**4/47.** O histórico é declarativo. Permanecem em aberto a qualificação do produtor da F01.2, o contrato operacional e a comprovação da capacidade física. Nenhum ensaio ou alteração da política decorre desta preparação.
+
 ## F01.1 — revisão de requisitos dos onze candidatos
 
 F01.1 encerrada. A checklist passa a 4/47 critérios e 1/14 fases. O [inventário](UPSTREAMS.md) fixa as revisões e licenças de código dos onze candidatos. A [revisão dos 17 manifestos](F01-REVIEW.md) regista requisitos, dependências e riscos, incluindo os intervalos incompatíveis de NumPy de ToolUniverse e TDC. A verificação dos onze documentos de licença e dos manifestos usou apenas leitura em memória, sem importar recursos.

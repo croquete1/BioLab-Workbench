@@ -143,6 +143,8 @@ Para reutilizar um resumo JSON v1 guardado, acrescentar `--inventory-kind summar
 
 Consultar [relatório de metadados](docs/METADATA.md). Estão disponíveis exportações JSON, HTML e ZIP, com instruções próprias para a redireção de ficheiros em Windows e Linux. Para um ZIP de metadados próprio, usar `python scripts/package_verify.py metadata relatorio.zip`, substituindo o nome pelo ficheiro guardado.
 
+Para identificar o que mudou entre duas exportações, a [comparação de recursos A2](docs/METADATA.md#variações-de-requisitos-e-de-recursos-observados) separa a variação dos requisitos da variação observada, incluindo medições em falta.
+
 ## Arquitetura e recursos
 
 | Camada | Tecnologia / direção |

@@ -2,6 +2,10 @@
 
 Referência complementar de implementação e aceitação. AGENTS.md rege a autoridade e o ROADMAP.md é a única checklist de progresso. Estas regras adaptam padrões de projetos anteriores ao BioLab Workbench; não comprovam que qualquer funcionalidade esteja implementada. Sem copiar código, dados ou regras de negócio de outros projetos.
 
+## Comparação de recursos guardados
+
+Uma mudança na diferença entre recursos observados e pedidos pode ter origem em qualquer das duas parcelas. Mostrar as duas variações com as respetivas unidades. Conservar nas [comparações A2](METADATA.md#variações-de-requisitos-e-de-recursos-observados) a distinção entre dimensão desconhecida, distribuição conhecida sem registos e projeção ausente. As consultas de memória livre e total não identificam o mesmo dispositivo.
+
 ## Execução lean e fecho
 - Um preflight por lote: HEAD, base, issue/PR, reserva, consumidores e dependências. Reutilizar provas inalteradas; expandir auditoria só por risco concreto. Até três frentes independentes, sem preencher vagas artificialmente.
 - Definir matriz curta antes de editar: critério, caminho real, invariante, prova positiva/negativa, bloqueio. Agrupar variantes da causa-raiz e fechar o critério; não abrir sucessivas PRs de documentação em substituição de funcionalidade.
