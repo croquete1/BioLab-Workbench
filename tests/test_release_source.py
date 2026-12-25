@@ -12,6 +12,7 @@ from zipfile import ZIP_STORED, ZipFile
 import zlib
 
 from scripts import release_source, release_verify
+from tests.probe_environment import probe_environment
 
 ROOT = Path(__file__).resolve().parents[1]
 LOCK = (ROOT / 'Cargo.lock').read_text(encoding='utf-8')
@@ -651,14 +652,10 @@ class ReleaseSourceTests(unittest.TestCase):
     def test_archive_matches_commit_blobs_not_working_tree(self):
         name, archive = self.archive()
         prefix = name.removesuffix('-fonte.zip')
-        from unittest.mock import patch
-
         # A consulta ao repositório deve usar o mesmo ambiente Git isolado que
         # o empacotador, mesmo quando o processo herda caminhos Git inválidos.
-        with patch.dict(os.environ, {
-            'GIT_DIR': str(ROOT / '.git' / 'inexistente'),
-            'GIT_WORK_TREE': str(ROOT.parent),
-        }, clear=False):
+        with probe_environment(GIT_DIR=str(ROOT / '.git' / 'inexistente'),
+                               GIT_WORK_TREE=str(ROOT.parent)):
             tracked = release_source.git(
                 ROOT, 'ls-tree', '-r', '--name-only', '-z', 'HEAD',
             )

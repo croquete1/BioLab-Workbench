@@ -5,6 +5,22 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 from scripts.check_roadmap import git_evidence_verifier, validate
+from tests.probe_environment import probe_environment
+
+
+class FixtureEnvironmentTests(unittest.TestCase):
+    def test_simulation_never_rewrites_the_native_environment(self):
+        original = os.environ
+        with patch.object(os, 'putenv') as put, patch.object(os, 'unsetenv') as unset:
+            with self.assertRaisesRegex(ValueError, 'fixture'):
+                with probe_environment(GIT_CONFIG_VALUE_0='', GIT_DIR='fixture'):
+                    self.assertIsNot(os.environ, original)
+                    self.assertEqual(os.getenv('GIT_CONFIG_VALUE_0'), '')
+                    self.assertEqual(os.getenv('GIT_DIR'), 'fixture')
+                    raise ValueError('fixture')
+            self.assertIs(os.environ, original)
+            put.assert_not_called()
+            unset.assert_not_called()
 
 
 def fixture():
@@ -437,7 +453,7 @@ class GitEvidenceTests(unittest.TestCase):
         inherited = {'GIT_ALLOW_PROTOCOL': 'file', 'GIT_NO_LAZY_FETCH': '0',
                      'GIT_TERMINAL_PROMPT': '1', 'GIT_ASKPASS': 'private-helper',
                      'SSH_ASKPASS': 'private-helper', 'SSH_ASKPASS_REQUIRE': 'force'}
-        with patch.dict(os.environ, inherited), patch(
+        with probe_environment(**inherited), patch(
                 'scripts.check_roadmap.subprocess.run', wraps=subprocess.run) as run:
             verifier = git_evidence_verifier(clone, 'HEAD')
             verifier(self.unmerged_sha)
@@ -493,8 +509,7 @@ class GitEvidenceTests(unittest.TestCase):
         self.git('-C', str(other), 'commit', '--allow-empty', '-qm', 'other evidence')
         foreign_sha = self.git('-C', str(other), 'rev-parse', 'HEAD')
         self.git('-C', str(other), 'update-ref', 'refs/remotes/origin/main', foreign_sha)
-        with patch.dict(os.environ, {'GIT_DIR': str(other / '.git'),
-                                     'GIT_WORK_TREE': str(other)}):
+        with probe_environment(GIT_DIR=str(other / '.git'), GIT_WORK_TREE=str(other)):
             verifier = git_evidence_verifier(self.root)
             self.assertEqual(validate(self.roadmap(self.main_sha), verifier), (1, 47))
             with self.assertRaises(ValueError):
@@ -514,7 +529,7 @@ class GitEvidenceTests(unittest.TestCase):
         unrelated = self.git('commit-tree', 'HEAD^{tree}', '-m', 'independent fixture')
         graft = self.root / 'custom-graft'
         graft.write_text(f'{self.main_sha} {unrelated}\n', encoding='ascii')
-        with patch.dict(os.environ, {'GIT_GRAFT_FILE': str(graft)}):
+        with probe_environment(GIT_GRAFT_FILE=str(graft)):
             verifier = git_evidence_verifier(self.root)
             with self.assertRaises(ValueError):
                 validate(self.roadmap(unrelated), verifier)

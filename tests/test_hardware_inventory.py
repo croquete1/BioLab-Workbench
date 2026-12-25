@@ -11,6 +11,7 @@ from unittest.mock import patch
 
 from scripts import hardware_inventory as hw
 from scripts.hardware_inventory import inventory, linux_display_devices, parse_meminfo
+from tests.probe_environment import probe_environment
 
 
 class HardwareInventoryTests(unittest.TestCase):
@@ -396,7 +397,7 @@ class HardwareInventoryTests(unittest.TestCase):
                  patch.object(hw.sys, 'version_info', version), \
                  patch.object(hw.sys, '_xoptions', options), \
                  patch.object(hw.sys, 'flags', type('Flags', (), {'ignore_environment': ignore})()), \
-                 patch.dict(hw.os.environ, {'PYTHON_CPU_COUNT': environment}):
+                 probe_environment(PYTHON_CPU_COUNT=environment):
                 self.assertEqual(hw.cpu_count_override_possible(), expected)
 
     @unittest.skipUnless(sys.version_info >= (3, 13), 'substituição de CPU introduzida no Python 3.13')
