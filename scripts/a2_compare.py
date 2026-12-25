@@ -5,6 +5,8 @@ from pathlib import Path
 
 if __package__:
     from . import hardware_compare
+    from .a2_resource_changes import (compare_resources, difference, metric_fields,
+                                      render_changes, section_state)
     from .a2_verify import verify_json, verified_zip_model, MAX_PACKAGE_BYTES
     from .cli_exit import exit_cli, report_error
     from .workspace_output import publish
@@ -12,6 +14,8 @@ if __package__:
     from .queue_summary import STATES
 else:
     import hardware_compare
+    from a2_resource_changes import (compare_resources, difference, metric_fields,
+                                     render_changes, section_state)
     from a2_verify import verify_json, verified_zip_model, MAX_PACKAGE_BYTES
     from cli_exit import exit_cli, report_error
     from workspace_output import publish
@@ -33,24 +37,6 @@ def read_model(path, kind):
     return verify_json(payload) if kind == 'json' else verified_zip_model(payload)
 
 
-def difference(previous, current):
-    if previous is None or current is None:
-        state = 'unknown'
-    else:
-        state = 'unchanged' if previous == current else 'changed'
-    return {'previous': previous, 'current': current, 'state': state,
-            'delta': current - previous if type(previous) is int and type(current) is int else None}
-
-
-def section_state(previous, current):
-    # Ausência de projeção não é uma observação de zero recursos ou tarefas.
-    if previous is None:
-        return 'absent_both' if current is None else 'added'
-    if current is None:
-        return 'removed'
-    return 'unchanged' if previous == current else 'changed'
-
-
 def manifest_difference(previous, current):
     old = {entry['identifier']: entry['sha256'] for entry in previous['references']}
     new = {entry['identifier']: entry['sha256'] for entry in current['references']}
@@ -59,12 +45,6 @@ def manifest_difference(previous, current):
     return {'previous_count': len(old), 'current_count': len(new),
             'added': len(new.keys() - old.keys()), 'removed': len(old.keys() - new.keys()),
             'changed': len(common) - unchanged, 'unchanged': unchanged}
-
-
-def metric_fields(previous, current, keys):
-    return {key: difference(previous.get(key) if previous is not None else None,
-                            current.get(key) if current is not None else None)
-            for key in keys}
 
 
 def nvidia_distribution(previous, current):
@@ -83,8 +63,11 @@ def nvidia_distribution(previous, current):
             for size in sizes]
 
 
-def compare_verified(previous, current, *, include_vram_distribution=False):
+def compare_verified(previous, current, *, include_vram_distribution=False,
+                     include_resource_changes=False):
     """Usar exclusivamente modelos já conferidos; não inferir uma história real."""
+    if type(include_resource_changes) is not bool:
+        raise ValueError('Opção de comparação de recursos inválida.')
     result = {
         'schema_version': 1, 'comparison_scope': 'declared_export_projections',
         'chronology_verified': False, 'same_host_verified': False,
@@ -118,18 +101,21 @@ def compare_verified(previous, current, *, include_vram_distribution=False):
             section['vram_distribution'] = nvidia_distribution(old, new)
         result['sections'][key] = section
     left, right = previous.get('resource_comparison'), current.get('resource_comparison')
-    if left is not None or right is not None:
+    if include_resource_changes or left is not None or right is not None:
         result['sections']['resource_comparison'] = {'state': section_state(left, right)}
+        if include_resource_changes:
+            result['sections']['resource_comparison']['changes'] = compare_resources(left, right)
     return result
 
 
 def compare_files(previous, current, *, previous_kind, current_kind,
-                  include_vram_distribution=False):
+                  include_vram_distribution=False, include_resource_changes=False):
     # Validar integralmente o anterior antes de abrir o atual. Não manter
     # os buffers de transporte após descodificar cada modelo.
     old = read_model(previous, previous_kind)
     new = read_model(current, current_kind)
-    return compare_verified(old, new, include_vram_distribution=include_vram_distribution)
+    return compare_verified(old, new, include_vram_distribution=include_vram_distribution,
+                            include_resource_changes=include_resource_changes)
 
 
 LABELS = {'absent_both': 'ausente nos dois', 'added': 'projeção acrescentada',
@@ -194,6 +180,8 @@ def render_text(report):
     if 'resource_comparison' in report['sections']:
         lines.append('Comparação de recursos: ' +
                      LABELS[report['sections']['resource_comparison']['state']])
+        if 'changes' in report['sections']['resource_comparison']:
+            lines.extend(render_changes(report['sections']['resource_comparison']['changes']))
     lines.extend(('', 'A ordem é declarada pelo operador. Identidade, cronologia, hardware,',
                   'conteúdo, revisão e capacidade de cálculo não verificados.',
                   'Não reconstitui tarefas, dispositivos ou frames; não autoriza execução.'))
@@ -209,13 +197,16 @@ def main():
     parser.add_argument('--format', choices=('json', 'text'), default='json')
     parser.add_argument('--include-vram-distribution', action='store_true',
                         help='comparar VRAM do inventário geral quando ambas as projeções existem')
+    parser.add_argument('--resource-changes', dest='include_resource_changes', action='store_true',
+                        help='detalhar variações de pedidos e observações já guardados em A2')
     parser.add_argument('--output', type=Path, metavar='NOVO_FICHEIRO',
                         help='publicar sem substituir ficheiros; exige hard links')
     args = parser.parse_args()
     try:
         model = compare_files(args.previous, args.current, previous_kind=args.previous_kind,
                               current_kind=args.current_kind,
-                              include_vram_distribution=args.include_vram_distribution)
+                              include_vram_distribution=args.include_vram_distribution,
+                              include_resource_changes=args.include_resource_changes)
         output = (render_text(model) if args.format == 'text' else
                   json.dumps(model, ensure_ascii=False, sort_keys=True,
                              separators=(',', ':'), allow_nan=False) + '\n').encode('utf-8')

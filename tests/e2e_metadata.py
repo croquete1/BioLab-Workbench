@@ -253,6 +253,35 @@ class MetadataEndToEndTests(unittest.TestCase):
             self.assertEqual(report.returncode, 2)
             self.assertEqual(report.stdout, b'')
 
+    def test_resource_changes_from_two_real_descriptor_projections(self):
+        source = (FIXTURES / 'adapter-descriptor-v1.tsv').read_bytes()
+        envelope = self.envelope()
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            for threads, kind in ((4, 'json'), (6, 'zip')):
+                descriptor = source.replace(b'cpu_threads\t4', f'cpu_threads\t{threads}'.encode())
+                data = self.producer('describe-adapter', descriptor)
+                self.assertEqual(data['requirements']['cpu_threads'], threads)
+                path = root / f'adapter-{threads}.json'
+                path.write_bytes(json.dumps(data).encode())
+                if threads == 6:
+                    envelope['inventory']['memory']['available_bytes'] = 1024 ** 3
+                result = run([sys.executable, '-m', 'scripts.metadata_report',
+                              '--adapter', str(path), '--structured-inventory',
+                              '--resource-comparison', '--format', kind, '--output',
+                              str(root / f'a2.{kind}')], json.dumps(envelope).encode())
+                self.assertEqual((result.returncode, result.stdout, result.stderr), (0, b'', b''))
+            comparison = run([sys.executable, '-m', 'scripts.a2_compare',
+                              '--previous', str(root / 'a2.json'), '--previous-kind', 'json',
+                              '--current', str(root / 'a2.zip'), '--current-kind', 'zip',
+                              '--resource-changes'], b'')
+            self.assertEqual((comparison.returncode, comparison.stderr), (0, b''))
+            changes = json.loads(comparison.stdout)['sections']['resource_comparison']['changes']
+            self.assertEqual(changes['values']['cpu_process_logical']['required']['delta'], 2)
+            self.assertEqual(changes['values']['cpu_process_logical']['observed']['delta'], 0)
+            self.assertEqual(changes['values']['ram_available']['difference']['delta'], 1024 ** 3)
+            self.assertFalse(changes['execution_authorized'])
+
     def test_real_resource_pipeline_publishes_and_verifies_without_overwriting(self):
         from scripts import a2_verify, report_audit_contract
 
