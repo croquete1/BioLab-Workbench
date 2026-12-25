@@ -162,8 +162,10 @@ class CpuTopologyTests(unittest.TestCase):
                          'online_logical_count': None, 'reported_core_group_count': None})
 
     def test_windows_dispatch(self):
-        expected = topology.windows_cpu.result('observed', 8, 4)
-        with patch.object(topology.windows_cpu, 'inventory', return_value=expected) as probe:
+        from scripts import windows_cpu
+
+        expected = windows_cpu.result('observed', 8, 4)
+        with patch.object(windows_cpu, 'inventory', return_value=expected) as probe:
             self.assertEqual(topology.inventory('Windows'), expected)
             probe.assert_called_once_with()
 

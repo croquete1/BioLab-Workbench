@@ -14,6 +14,25 @@ from scripts.hardware_inventory import inventory, linux_display_devices, parse_m
 
 
 class HardwareInventoryTests(unittest.TestCase):
+    def test_inventory_import_without_windows_extensions(self):
+        root = Path(__file__).resolve().parents[1]
+        # A imagem Linux mínima não inclui _ctypes. Testar sem módulos em cache.
+        source = (
+            "import importlib, sys\n"
+            "sys.modules['ctypes'] = sys.modules['_ctypes'] = None\n"
+            "sys.path.append(sys.argv[1])\n"
+            "inventory = importlib.import_module(sys.argv[2])\n"
+            "if 'windows_cpu' in sys.modules or 'scripts.windows_cpu' in sys.modules: sys.exit(1)\n"
+            "if inventory.cpu_topology.inventory('Other')['status'] != 'unsupported': sys.exit(2)\n"
+        )
+        for folder, module in ((root, 'scripts.hardware_inventory'), (root / 'scripts', 'hardware_inventory')):
+            with self.subTest(module=module):
+                result = subprocess.run(
+                    [sys.executable, '-I', '-S', '-B', '-c', source, str(folder), module],
+                    cwd=root, stdin=subprocess.DEVNULL, capture_output=True, timeout=15,
+                )
+                self.assertEqual((result.returncode, result.stdout, result.stderr), (0, b'', b''))
+
     def test_memory_bytes(self):
         self.assertEqual(parse_meminfo('MemTotal: 1024 kB\nMemAvailable: 512 kB\n'),
                          {'total_bytes': 1048576, 'available_bytes': 524288})
@@ -258,7 +277,7 @@ class HardwareInventoryTests(unittest.TestCase):
                     pointer._obj.avail_phys = available
                     return success
 
-                with patch.object(hw.ctypes, 'WinDLL', create=True) as dll, \
+                with patch('ctypes.WinDLL', create=True) as dll, \
                      patch.object(hw.platform, 'system', return_value='Windows'), \
                      patch.object(hw.graphics_inventory, 'windows_displays', return_value={'status': 'observed', 'devices': []}), \
                      patch.object(hw.cpu_topology, 'inventory', return_value={}):
