@@ -6,15 +6,15 @@ import subprocess
 import sys
 import unittest
 
-from scripts import f01_sandbox as sandbox
+from scripts import a2_verify, f01_sandbox as sandbox, metadata_report
 
 READ_LIMITS = """
 import os, sys, json
 if sys.stdin.buffer.read(2) != b'1':
     sys.exit(2)
 sys.path.append(os.getcwd())
-from scripts import process_limits
-print(json.dumps(process_limits.collect(lambda: {})))
+from scripts import hardware_inventory, process_limits
+print(json.dumps(process_limits.collect(hardware_inventory.inventory)))
 """
 
 
@@ -47,6 +47,22 @@ class WindowsJobTest(unittest.TestCase):
             ))
             self.assertIs(result['effective_capacity_verified'], False)
             self.assertIs(result['execution_authorized'], False)
+            fixtures = Path(__file__).parent / 'fixtures'
+            package = metadata_report.parse_report(
+                json.dumps(dict(
+                    schema_version=1,
+                    references=json.loads((fixtures / 'a2-current-v1.json').read_bytes()),
+                    comparison=json.loads((fixtures / 'panel-comparison-v1.json').read_bytes()),
+                    inventory=result,
+                )).encode(), inventory_kind='process', structured_inventory=True, resource_comparison=True,
+                adapter_payload=(fixtures / 'adapter-describe-v1.json').read_bytes(), output_format='zip',
+            )
+            checked = a2_verify.verified_zip_model(package)['process_limits']
+            self.assertEqual(checked['limits'], result['limits'])
+            self.assertEqual(checked['memory_comparison']['ceiling_minus_required_bytes'],
+                             dict(process_memory_bytes=None, job_memory_bytes=sandbox.MEMORY_LIMIT_BYTES - 2**31))
+            self.assertIsNone(checked['cpu_quota_per_period'])
+            self.assertIs(checked['execution_authorized'], False)
         finally:
             if not kernel.CloseHandle(handle):
                 raise ctypes.WinError(ctypes.get_last_error())

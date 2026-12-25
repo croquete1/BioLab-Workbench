@@ -8,6 +8,7 @@ import json
 from pathlib import Path
 
 if __package__:
+    from . import a2_process_limits as process
     from .cli_exit import exit_cli, report_error, write_output
     from .exchange_summary import validate_summary as validate_exchange
     from .hardware_summary import reject_constant, unique_object, render_summary, validate_summary
@@ -21,6 +22,7 @@ if __package__:
     from .panel_contract import require, validate_adapter, validate_manifest_pair
     from .queue_aggregate_contract import validate_queue_summary, validate_queue_comparison
 else:
+    import a2_process_limits as process
     from cli_exit import exit_cli, report_error, write_output
     from exchange_summary import validate_summary as validate_exchange
     from hardware_summary import reject_constant, unique_object, render_summary, validate_summary
@@ -37,7 +39,7 @@ else:
 BASE_FIELDS = {'schema_version', 'references', 'comparison', 'inventory_summary',
                'content_verified', 'review_verified', 'compute_capabilities_verified'}
 OPTIONAL = {'adapter', 'queue_summary', 'queue_comparison', 'exchange_summary', 'nvidia_summary',
-            'inventory_details', 'resource_comparison', 'nvidia_free_vram'}
+            'inventory_details', 'resource_comparison', 'nvidia_free_vram', 'process_limits'}
 
 
 def version_and_flags(data, flags):
@@ -46,6 +48,10 @@ def version_and_flags(data, flags):
         require(data[flag] is False)
 
 
+def _require_exact(actual: dict, expected: dict) -> None:
+    # A igualdade Python aceita bool == int e float == int.
+    require(json.dumps(actual, sort_keys=True, allow_nan=False)
+            == json.dumps(expected, sort_keys=True, allow_nan=False))
 
 
 def validate_model(data):
@@ -77,10 +83,11 @@ def validate_model(data):
                                      inventory_kind='summary',
                                      nvidia=data.get('nvidia_summary') if version >= 2 else None,
                                      free_vram=data.get('nvidia_free_vram'))
-        # Igualdade Python aceita bool == int e float == int; confrontar
-        # a representação JSON canónica para conservar os tipos exatos.
-        require(json.dumps(data['resource_comparison'], sort_keys=True, allow_nan=False)
-                == json.dumps(expected, sort_keys=True, allow_nan=False))
+        _require_exact(comparison, expected)
+    if 'process_limits' in data:
+        section = data['process_limits']
+        require('inventory_details' in data and type(section) is dict)
+        _require_exact(section, process.build(section['limits'], data.get('resource_comparison')))
     if 'exchange_summary' in data:
         validate_exchange(data['exchange_summary'])
     if 'nvidia_summary' in data:

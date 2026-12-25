@@ -4,6 +4,7 @@ import json
 from pathlib import Path
 
 if __package__:
+    from . import a2_process_limits as process
     from . import hardware_compare
     from .a2_resource_changes import (compare_resources, difference, metric_fields,
                                       render_changes, section_state)
@@ -13,6 +14,7 @@ if __package__:
     from .local_input import read_regular_file
     from .queue_summary import STATES
 else:
+    import a2_process_limits as process
     import hardware_compare
     from a2_resource_changes import (compare_resources, difference, metric_fields,
                                      render_changes, section_state)
@@ -105,6 +107,11 @@ def compare_verified(previous, current, *, include_vram_distribution=False,
         result['sections']['resource_comparison'] = {'state': section_state(left, right)}
         if include_resource_changes:
             result['sections']['resource_comparison']['changes'] = compare_resources(left, right)
+    left, right = previous.get('process_limits'), current.get('process_limits')
+    if left is not None or right is not None:
+        result['sections']['process_limits'] = {'state': section_state(left, right)}
+        if include_resource_changes:
+            result['sections']['process_limits']['changes'] = process.compare(left, right)
     return result
 
 
@@ -182,6 +189,11 @@ def render_text(report):
                      LABELS[report['sections']['resource_comparison']['state']])
         if 'changes' in report['sections']['resource_comparison']:
             lines.extend(render_changes(report['sections']['resource_comparison']['changes']))
+    if 'process_limits' in report['sections']:
+        limits = report['sections']['process_limits']
+        lines.append('Limites declarados do processo — ' + LABELS[limits['state']])
+        if 'changes' in limits:
+            lines.extend(process.render_changes(limits['changes']))
     lines.extend(('', 'A ordem é declarada pelo operador. Identidade, cronologia, hardware,',
                   'conteúdo, revisão e capacidade de cálculo não verificados.',
                   'Não reconstitui tarefas, dispositivos ou frames; não autoriza execução.'))

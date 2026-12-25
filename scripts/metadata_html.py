@@ -2,8 +2,10 @@
 from html import escape
 
 if __package__:
+    from .a2_process_limits import render as render_limits
     from .adapter_resources import render_text as render_resources
 else:
+    from a2_process_limits import render as render_limits
     from adapter_resources import render_text as render_resources
 
 LABELS = {'added': 'Adicionada', 'removed': 'Removida',
@@ -184,6 +186,12 @@ def render_report(report):
         for entry in comparison['entries']
     )
     inventory = escape(report['inventory_summary'])
+    limits = report.get('process_limits')
+    limits_nav = '<li><a href="#processo">Limites do processo</a></li>' if limits is not None else ''
+    limits_html = ('<section id="processo" aria-labelledby="titulo-processo" tabindex="-1">\n'
+                   '<h2 id="titulo-processo">Limites declarados do processo</h2>\n'
+                   '<pre>' + escape(render_limits(limits)) + '</pre>\n</section>\n'
+                   if limits is not None else '')
     # Sem descritor, o HTML mantém exatamente os bytes anteriores.
     adapter = report.get('adapter')
     adapter_nav = '<li><a href="#adaptador">Adaptador</a></li>' if adapter is not None else ''
@@ -259,7 +267,7 @@ Nenhuma tarefa foi executada por este relatório. Não constitui prova científi
 validação clínica, revisão ou avaliação de capacidade de cálculo.</p>
 <nav aria-label="Secções do relatório"><ul>
 <li><a href="#referencias">Referências</a></li><li><a href="#comparacao">Comparação</a></li>
-<li><a href="#inventario">Inventário</a></li>{nvidia_nav}{adapter_nav}{resource_nav}{queue_nav}{queue_comparison_nav}{exchange_nav}<li><a href="#limites">Limitações</a></li>
+<li><a href="#inventario">Inventário</a></li>{limits_nav}{nvidia_nav}{adapter_nav}{resource_nav}{queue_nav}{queue_comparison_nav}{exchange_nav}<li><a href="#limites">Limitações</a></li>
 </ul></nav>
 </header>
 <main id="conteudo" tabindex="-1">
@@ -287,7 +295,7 @@ Alteradas: {comparison['changed']} · Inalteradas: {comparison['unchanged']}.</p
 <p>O relatório não recolhe novas observações nem confirma capacidade de cálculo.</p>
 <pre>{inventory}</pre>
 </section>
-{nvidia_html}{adapter_html}{resource_html}{queue_html}{queue_comparison_html}{exchange_html}<section id="limites" aria-labelledby="titulo-limites" tabindex="-1">
+{limits_html}{nvidia_html}{adapter_html}{resource_html}{queue_html}{queue_comparison_html}{exchange_html}<section id="limites" aria-labelledby="titulo-limites" tabindex="-1">
 <h2 id="titulo-limites">Limitações e proveniência</h2>
 <ul><li>Origem: envelope fornecido pelo operador; não certifica autenticidade.</li>
 <li>Formato de referências v1, comparação v1 e inventário v6.</li>

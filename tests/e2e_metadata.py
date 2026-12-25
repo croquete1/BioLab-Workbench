@@ -253,6 +253,47 @@ class MetadataEndToEndTests(unittest.TestCase):
             self.assertEqual(report.returncode, 2)
             self.assertEqual(report.stdout, b'')
 
+    def test_group_limits_from_observation_and_saved_summary(self):
+        from test_process_limits_summary import sample
+
+        pair = self.producer('describe-pair', self.pair)
+        obj = self.producer('describe-adapter', (FIXTURES / 'adapter-descriptor-v1.tsv').read_bytes())
+        payload = json.dumps(pair).encode()
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            adapter = root / 'adapter.json'
+            adapter.write_bytes(json.dumps(obj).encode())
+            for kind, fmt, us in (('process', 'json', 50000), ('process-summary', 'zip', 100000)):
+                raw = sample()
+                raw['limits']['values'].update(cpu_quota_us=us, memory_max_bytes=us * 1024)
+                data = json.dumps(raw).encode()
+                if kind == 'process-summary':
+                    summary = run([sys.executable, '-m', 'scripts.hardware_summary',
+                                   '--process-limits', '--format', 'json'], data)
+                    self.assertEqual((summary.returncode, summary.stderr), (0, b''))
+                    data = summary.stdout
+                inventory = root / (kind + '.json')
+                inventory.write_bytes(data)
+                target = root / ('report.' + fmt)
+                request = [sys.executable, '-m', 'scripts.metadata_report', '--inventory', str(inventory),
+                           '--inventory-kind', kind, '--adapter', str(adapter), '--structured-inventory',
+                           '--resource-comparison', '--format', fmt, '--output', str(target)]
+                result = run(request, payload)
+                self.assertEqual((result.returncode, result.stdout, result.stderr), (0, b'', b''))
+                expected = target.read_bytes()
+                self.assertNotIn(b'private-hostname', expected)
+                self.assertNotEqual(run(request, payload).returncode, 0)
+                self.assertEqual(target.read_bytes(), expected)
+                self.assertEqual(run([sys.executable, '-m', 'scripts.a2_verify', fmt, str(target)], b'').returncode, 0)
+            result = run([sys.executable, '-m', 'scripts.a2_compare',
+                          '--previous', str(root / 'report.json'), '--previous-kind', 'json',
+                          '--current', str(root / 'report.zip'), '--current-kind', 'zip', '--resource-changes'], b'')
+            self.assertEqual((result.returncode, result.stderr), (0, b''))
+            changes = json.loads(result.stdout)['sections']['process_limits']['changes']
+            self.assertEqual(changes['delta']['cpu_quota_per_period'], dict(numerator=1, denominator=2))
+            self.assertEqual(changes['delta']['ceilings']['memory_max_bytes'], 50000 * 1024)
+            self.assertIs(changes['execution_authorized'], False)
+
     def test_resource_changes_from_two_real_descriptor_projections(self):
         source = (FIXTURES / 'adapter-descriptor-v1.tsv').read_bytes()
         envelope = self.envelope()

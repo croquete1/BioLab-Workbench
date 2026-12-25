@@ -2,9 +2,9 @@
 from __future__ import annotations
 
 if __package__:
-    from .hardware_summary import STATUS_LABELS, number, validate_inventory
+    from .hardware_summary import STATUS_LABELS, number, validate_inventory, validate_summary
 else:
-    from hardware_summary import STATUS_LABELS, number, validate_inventory
+    from hardware_summary import STATUS_LABELS, number, validate_inventory, validate_summary
 
 GUARDS = ('parent_limits_verified', 'effective_capacity_verified', 'resources_reserved', 'execution_authorized')
 GROUPS = {'Linux': 'cgroup_v2_current', 'Windows': 'windows_job_current'}
@@ -42,28 +42,44 @@ def _windows(values: dict, status: str) -> None:
         raise ValueError('taxa de CPU incoerente')
 
 
-def project(data: dict) -> dict:
-    if (type(data) is not dict or data.keys() != {'schema_version', 'scope', 'inventory', 'limits', *GUARDS}
+def validate_limits(info: dict) -> None:
+    if (type(info) is not dict or info.keys() != {'source', 'status', 'values'}
+            or info['source'] not in (None, *GROUPS.values())
+            or type(info['status']) is not str or info['status'] not in STATUSES):
+        raise ValueError('origem de limites inválida')
+    source, status, values = info['source'], info['status'], info['values']
+    if status in ('observed', 'partial'):
+        if type(values) is not dict or source is None:
+            raise ValueError('limites em falta')
+        (_linux if source == GROUPS['Linux'] else _windows)(values, status)
+    elif (values is not None or status == 'no_job' and source != GROUPS['Windows']
+          or source is None and status != 'unsupported'):
+        raise ValueError('estado de limites incoerente')
+
+
+def _validate_envelope(data: dict, scope: str, field: str) -> None:
+    if (type(data) is not dict or data.keys() != {'schema_version', 'scope', field, 'limits', *GUARDS}
             or type(data['schema_version']) is not int or data['schema_version'] != 1
-            or data['scope'] != 'local_process_observation' or any(data[key] is not False for key in GUARDS)):
+            or data['scope'] != scope or any(data[key] is not False for key in GUARDS)):
         raise ValueError('observação de grupo inválida')
+    validate_limits(data['limits'])
+
+
+def project(data: dict) -> dict:
+    _validate_envelope(data, 'local_process_observation', 'inventory')
     inventory = validate_inventory(data['inventory'])
     system = data['inventory']['os']
-    info = data['limits']
-    if (type(system) is not str or type(info) is not dict or info.keys() != {'source', 'status', 'values'}
-            or info['source'] != GROUPS.get(system) or type(info['status']) is not str
-            or info['status'] not in STATUSES):
+    if type(system) is not str or data['limits']['source'] != GROUPS.get(system):
         raise ValueError('origem de limites inválida')
-    status, values = info['status'], info['values']
-    if status in ('observed', 'partial'):
-        if type(values) is not dict or system not in GROUPS:
-            raise ValueError('limites em falta')
-        (_linux if system == 'Linux' else _windows)(values, status)
-    elif (values is not None or status == 'no_job' and system != 'Windows'
-          or system not in GROUPS and status != 'unsupported'):
-        raise ValueError('estado de limites incoerente')
     return dict(schema_version=1, scope='declared_process_summary', inventory_summary=inventory,
-                limits=info, **{key: False for key in GUARDS})
+                limits=data['limits'], **{key: False for key in GUARDS})
+
+
+def validate_projection(data: dict) -> dict:
+    """Um resumo v1 não inclui o nome do SO. A origem do limite continua declarativa."""
+    _validate_envelope(data, 'declared_process_summary', 'inventory_summary')
+    validate_summary(data['inventory_summary'])
+    return data
 
 
 def _ceiling(value: int | str | None, unit: str = '') -> str:
@@ -74,9 +90,13 @@ def _ceiling(value: int | str | None, unit: str = '') -> str:
     return f'{value}{unit}'
 
 
-def render(info: dict) -> str:
+LIMITATIONS = ('Os limites superiores da hierarquia e a capacidade efetiva ficam por verificar.',
+               'Os valores não reservam recursos nem autorizam execução.')
+
+
+def value_rows(info: dict) -> list[str]:
     values = info['values']
-    rows = ['', 'Limites declarados do grupo do processo', f"Estado  {STATUSES[info['status']]}"]
+    rows = [f"Estado  {STATUSES[info['status']]}"]
     if info['source'] == 'cgroup_v2_current' and values is not None:
         cpu = _ceiling(values['cpu_quota_us'], ' µs')
         if type(values['cpu_quota_us']) is int:
@@ -93,6 +113,9 @@ def render(info: dict) -> str:
                  f"Memória do processo  {_ceiling(values['process_memory_bytes'], ' bytes')}",
                  f"Memória do grupo  {_ceiling(values['job_memory_bytes'], ' bytes')}",
                  f"Processos ativos  {_ceiling(values['active_process_limit'])}"]
-    rows += ['Os limites superiores da hierarquia e a capacidade efetiva ficam por verificar.',
-             'Os valores não reservam recursos nem autorizam execução.']
+    return rows
+
+
+def render(info: dict) -> str:
+    rows = ['', 'Limites declarados do grupo do processo', *value_rows(info), *LIMITATIONS]
     return '\n'.join(rows) + '\n'
