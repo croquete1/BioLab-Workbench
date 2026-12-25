@@ -5,11 +5,9 @@ from pathlib import Path
 
 if __package__:
     from . import a2_process_limits as process
-    from . import process_limits_summary as limits
     from .cli_exit import exit_cli, report_error
     from .workspace_output import publish
-    from .hardware_summary import (MAX_INPUT, reject_constant, render_summary, validate_inventory,
-                                   unique_object, validate_summary)
+    from .hardware_summary import MAX_INPUT, reject_constant, render_summary, unique_object
     from .local_input import read_regular_file, read_stdin
     from .exchange_summary import MAX_SUMMARY_INPUT, decode_summary, validate_summary as validate_exchange
     from .nvidia_summary import NVIDIA_MAX_INPUT, decode_projection, validate_summary as validate_nvidia_summary
@@ -22,11 +20,9 @@ if __package__:
     from .queue_compare import compare_snapshots
 else:
     import a2_process_limits as process
-    import process_limits_summary as limits
     from cli_exit import exit_cli, report_error
     from workspace_output import publish
-    from hardware_summary import (MAX_INPUT, reject_constant, render_summary, validate_inventory,
-                                   unique_object, validate_summary)
+    from hardware_summary import MAX_INPUT, reject_constant, render_summary, unique_object
     from local_input import read_regular_file, read_stdin
     from exchange_summary import MAX_SUMMARY_INPUT, decode_summary, validate_summary as validate_exchange
     from nvidia_summary import NVIDIA_MAX_INPUT, decode_projection, validate_summary as validate_nvidia_summary
@@ -66,20 +62,9 @@ def build_report(data, *, inventory_kind='inventory', adapter=NO_ADAPTER, queue=
         raise ValueError('Comparação de recursos exige descritor e inventário estruturado.')
     if free_vram is not NO_TELEMETRY and not resource_comparison:
         raise ValueError('Telemetria exige comparação de recursos.')
-    observed_limits = None
-    if inventory_kind == 'inventory':
-        projection = validate_inventory(data['inventory'])
-    elif inventory_kind == 'summary':
-        projection = validate_summary(data['inventory'])
-    elif inventory_kind in process.KINDS:
-        if not structured_inventory:
-            raise ValueError('Os limites exigem inventário estruturado.')
-        reader = limits.project if inventory_kind == 'process' else limits.validate_projection
-        observation = reader(data['inventory'])
-        projection = observation['inventory_summary']
-        observed_limits = observation['limits']
-    else:
-        raise ValueError('Tipo de inventário não suportado.')
+    if inventory_kind in process.KINDS and not structured_inventory:
+        raise ValueError('Os limites exigem inventário estruturado.')
+    projection, observed_limits = process.read_inventory(data['inventory'], inventory_kind)
     inventory = render_summary(projection)
     # Nunca republicar os campos não consumidos do inventário.
     report = {
@@ -266,7 +251,7 @@ def main():
                         help='envelope ou describe-pair guardado; não consultar stdin')
     parser.add_argument('--inventory', type=Path, metavar='FICHEIRO',
                         help='inventário ou resumo guardado; a entrada contém apenas describe-pair')
-    parser.add_argument('--inventory-kind', choices=('inventory', 'summary', *process.KINDS), default='inventory',
+    parser.add_argument('--inventory-kind', choices=process.INVENTORY_KINDS, default='inventory',
                         help='inventário v6, resumo ou observação de grupo com --structured-inventory')
     parser.add_argument('--adapter', type=Path, metavar='FICHEIRO',
                         help='resposta guardada de describe-adapter 1 (opcional, declarativa)')

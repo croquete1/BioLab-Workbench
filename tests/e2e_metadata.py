@@ -253,6 +253,54 @@ class MetadataEndToEndTests(unittest.TestCase):
             self.assertEqual(report.returncode, 2)
             self.assertEqual(report.stdout, b'')
 
+    def test_catalog_process_limits_and_saved_graphics(self):
+        from test_nvidia_summary import observation
+        from test_process_limits_summary import sample
+        from test_telemetry_resources import fixture
+
+        catalog = self.producer('describe-adapter-catalog', (FIXTURES / 'adapter-catalog-v1.tsv').read_bytes())
+        self.assertEqual(catalog, json.loads((FIXTURES / 'adapter-catalog-v1.json').read_bytes()))
+        with tempfile.TemporaryDirectory() as directory:
+            def save(name, value):
+                path = Path(directory) / (name + '.json')
+                path.write_bytes(json.dumps(value).encode())
+                return str(path)
+
+            source = save('input', sample('Windows'))
+            summary = run([sys.executable, '-m', 'scripts.hardware_summary', '--process-limits',
+                           '--format', 'json'], Path(source).read_bytes())
+            self.assertEqual((summary.returncode, summary.stderr), (0, b''))
+            reduced = save('summary', json.loads(summary.stdout))
+            graphics = ['--nvidia', save('nvidia', observation()), '--telemetry', save('telemetry', fixture())]
+            command = [sys.executable, '-m', 'scripts.adapter_catalog', '--catalog', save('catalog', catalog),
+                       '--format', 'json', *graphics]
+            raw = run([*command, '--inventory-kind', 'process', '--inventory', source], b'')
+            compact = run([*command, '--inventory-kind', 'process-summary', '--inventory', reduced], b'')
+            for result in (raw, compact):
+                self.assertEqual((result.returncode, result.stderr), (0, b''))
+            self.assertEqual(raw.stdout, compact.stdout)
+            self.assertNotIn(b'private-hostname', raw.stdout)
+            matrix = json.loads(raw.stdout)
+            self.assertEqual(matrix['descriptor_count'], len(catalog['descriptors']))
+            for entry, item in zip(matrix['entries'], catalog['descriptors'], strict=True):
+                row = run([sys.executable, '-m', 'scripts.adapter_resources', '--adapter', save('item', item),
+                           '--inventory-kind', 'process-summary', '--inventory', reduced,
+                           '--format', 'json', *graphics], b'')
+                self.assertEqual((row.returncode, row.stderr), (0, b''))
+                self.assertEqual(entry['comparison'], json.loads(row.stdout))
+                self.assertEqual(entry['comparison']['telemetry_vram']['distribution'][0]['free_bytes'], 0)
+                self.assertEqual(entry['comparison']['nvidia_vram']['unknown_vram_records'], 1)
+            output = Path(directory) / 'failed.json'
+            for bad in (source, graphics[1], graphics[3]):
+                path = Path(bad)
+                original = path.read_bytes()
+                path.write_bytes(b'{"schema_version":1,' + original[1:])
+                result = run([*command, '--inventory-kind', 'process', '--inventory', source,
+                              '--output', str(output)], b'')
+                self.assertEqual((result.returncode, result.stdout), (2, b''))
+                self.assertFalse(output.exists())
+                path.write_bytes(original)
+
     def test_group_limits_from_observation_and_saved_summary(self):
         from test_process_limits_summary import sample
 

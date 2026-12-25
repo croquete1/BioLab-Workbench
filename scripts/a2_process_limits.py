@@ -5,8 +5,10 @@ from math import gcd
 from typing import TypedDict
 
 if __package__:
+    from . import hardware_summary as hardware
     from . import process_limits_summary as limits
 else:
+    import hardware_summary as hardware
     import process_limits_summary as limits
 
 
@@ -16,6 +18,7 @@ class Ratio(TypedDict):
 
 
 KINDS = ('process', 'process-summary')
+INVENTORY_KINDS = ('inventory', 'summary', *KINDS)
 LINUX, WINDOWS = limits.GROUPS['Linux'], limits.GROUPS['Windows']
 LABELS = {LINUX: 'cgroup v2 em Linux', WINDOWS: 'Job Object em Windows', None: 'origem não suportada'}
 MEMORY_FIELDS = {LINUX: ('memory_max_bytes',), WINDOWS: ('process_memory_bytes', 'job_memory_bytes')}
@@ -27,6 +30,18 @@ METRICS = {
     'active_process_limit': 'Processos ativos do Job Object',
     'cpu_rate_per_10000': 'Taxa de CPU do Job Object (por 10 000)',
 }
+
+
+def read_inventory(data: dict, kind: str) -> tuple[dict, dict | None]:
+    """Conservar inventário e limites do mesmo documento, sem inferir a representação."""
+    if kind == 'inventory':
+        return hardware.validate_inventory(data), None
+    if kind == 'summary':
+        return hardware.validate_summary(data), None
+    if kind not in KINDS:
+        raise ValueError('Tipo de inventário inválido.')
+    result = limits.project(data) if kind == 'process' else limits.validate_projection(data)
+    return result['inventory_summary'], result['limits']
 
 
 def _ratio(numerator: int, denominator: int) -> Ratio:
@@ -46,6 +61,12 @@ def _difference(left: object, right: object) -> int | None:
 def build(info: dict, resources: dict | None) -> dict:
     """Usar a RAM do descritor já conferido. Um teto não representa memória livre."""
     limits.validate_limits(info)
+    return _build_validated(info, resources)
+
+
+def _build_validated(info: dict, resources: dict | None) -> dict:
+    # A matriz entrega comparações independentes. Não partilhar dicionários com a origem ou entre linhas.
+    snapshot = dict(info, values=None if info['values'] is None else dict(info['values']))
     values = info['values'] or {}
     memory = None
     if resources is not None:
@@ -53,7 +74,7 @@ def build(info: dict, resources: dict | None) -> dict:
         differences = {key: _difference(values.get(key), required)
                        for key in MEMORY_FIELDS.get(info['source'], ())}
         memory = {'required_bytes': required, 'ceiling_minus_required_bytes': differences}
-    return {'schema_version': 1, 'scope': 'declared_process_limits', 'limits': info,
+    return {'schema_version': 1, 'scope': 'declared_process_limits', 'limits': snapshot,
             'cpu_quota_per_period': _average(values), 'memory_comparison': memory,
             **{name: False for name in limits.GUARDS}}
 
