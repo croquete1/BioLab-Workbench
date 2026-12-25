@@ -18,9 +18,9 @@ class Difference(TypedDict):
 
 
 METRICS = {
-    'cpu_process_logical': ('CPU disponível ao processo', 'threads'),
+    'cpu_process_logical': ('Processadores lógicos visíveis ao processo', 'threads'),
     'ram_total': ('RAM total', 'bytes'),
-    'ram_available': ('RAM disponível', 'bytes'),
+    'ram_available': ('RAM disponível reportada pelo sistema', 'bytes'),
     'disk_available': ('Armazenamento disponível na pasta de trabalho', 'bytes'),
 }
 SOURCES = {
@@ -174,7 +174,8 @@ def render_changes(changes: dict) -> list[str]:
         for row in source['distribution']:
             lines.append(f"    {row[size]} bytes, registos  {_pair(row['record_count'])}")
             lines.append(f"      Diferença face ao pedido (bytes)  {_pair(row['difference'])}")
-    lines.extend(['As distribuições contam apenas os valores conhecidos de cada fonte.',
+    lines.extend(['A afinidade e a RAM do sistema podem exceder as quotas do grupo do processo.',
+                  'As distribuições contam apenas os valores conhecidos de cada fonte.',
                   'Não identificam dispositivos nem garantem disponibilidade atual.',
                   'Os valores não reservam recursos nem demonstram compatibilidade.'])
     return lines

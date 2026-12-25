@@ -253,8 +253,16 @@ def inventory():
 
 
 def main():
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.parse_args()
+    parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
+    parser.add_argument('--process-limits', action='store_true',
+                        help='Envolver o inventário v6 com os limites visíveis do grupo do processo.')
+    args = parser.parse_args()
+    if args.process_limits:
+        if __package__:
+            from . import process_limits
+        else:
+            import process_limits
+        return write_inventory_json(process_limits.collect(inventory))
     return write_inventory_json(inventory())
 
 

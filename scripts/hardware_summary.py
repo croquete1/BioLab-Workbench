@@ -308,13 +308,24 @@ def summarize(data):
     return render_summary(validate_inventory(data))
 
 
-def parse_report(payload, *, output_format='text', nvidia_payload=None):
+def parse_report(payload, *, output_format='text', nvidia_payload=None, process_limits=False):
     if len(payload) > MAX_INPUT:
         raise ValueError('inventário demasiado extenso')
     try:
         data = json.loads(payload.decode('utf-8'), object_pairs_hook=unique_object,
                           parse_constant=reject_constant)
-        report = validate_inventory(data)
+        limits_text = ''
+        if process_limits:
+            if __package__:
+                from . import process_limits_summary as limits
+            else:
+                import process_limits_summary as limits
+            projection = limits.project(data)
+            report = projection['inventory_summary']
+            if output_format == 'text':
+                limits_text = limits.render(projection['limits'])
+        else:
+            report = projection = validate_inventory(data)
         if nvidia_payload is not None:
             # O resumo JSON v1 é um contrato fechado consumido pela comparação
             # e pelo A2; a consulta NVIDIA só entra na apresentação textual.
@@ -325,12 +336,12 @@ def parse_report(payload, *, output_format='text', nvidia_payload=None):
             nvidia = validate_nvidia(json.loads(
                 nvidia_payload.decode('utf-8'), object_pairs_hook=unique_object,
                 parse_constant=reject_constant))
-            return render_summary(report) + render_nvidia(nvidia)
+            return render_summary(report) + limits_text + render_nvidia(nvidia)
         if output_format == 'text':
-            return render_summary(report)
+            return render_summary(report) + limits_text
         if output_format != 'json':
             raise ValueError('Formato de saída não suportado.')
-        return json.dumps(report, sort_keys=True, separators=(',', ':'), allow_nan=False) + '\n'
+        return json.dumps(projection, sort_keys=True, separators=(',', ':'), allow_nan=False) + '\n'
     except (ValueError, KeyError, TypeError, RecursionError, OverflowError) as error:
         # Não copiar campos de entrada para diagnósticos; dados malformados não
         # podem produzir um relatório parcialmente válido.
@@ -338,7 +349,9 @@ def parse_report(payload, *, output_format='text', nvidia_payload=None):
 
 
 def main():
-    parser = argparse.ArgumentParser(description=__doc__)
+    parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
+    parser.add_argument('--process-limits', action='store_true',
+                        help='Validar a observação de processo v1 com inventário v6 incorporado.')
     parser.add_argument('--input', type=Path, metavar='FICHEIRO',
                         help='inventário v6 guardado; não consultar stdin')
     parser.add_argument('--format', choices=('text', 'json'), default='text',
@@ -361,7 +374,7 @@ def main():
         nvidia_payload = (read_regular_file(args.nvidia, NVIDIA_MAX_INPUT)
                           if args.nvidia is not None else None)
         report = parse_report(payload, output_format=args.format,
-                              nvidia_payload=nvidia_payload)
+                              nvidia_payload=nvidia_payload, process_limits=args.process_limits)
     except ValueError:
         return report_error('Inventário inválido ou incoerente.', 2)
     except OSError:
