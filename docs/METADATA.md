@@ -327,7 +327,7 @@ python -B -m scripts.hardware_inventory --process-limits | python -B -m scripts.
 
 O produtor aceita a opção tanto por módulo como pelo caminho do script. O consumidor aceita também `--input FICHEIRO`, `--format json` e `--output NOVO_FICHEIRO` com as garantias de entrada e publicação já existentes. Usar os nomes completos das opções. Os contratos v6 e o resumo v1 continuam a ser produzidos por defeito, sem observação de limites. Uma saída com limites requer a opção em ambos os lados.
 
-Com a opção, o documento `local_process_observation` v1 contém `inventory` v6 e `limits`. O resumo JSON `declared_process_summary` v1 contém `inventory_summary` validado e os limites declarados. Os quatro indicadores `parent_limits_verified`, `effective_capacity_verified`, `resources_reserved` e `execution_authorized` são obrigatoriamente falsos. Os documentos têm finalidade descritiva. Não os inserir como inventário v6 num relatório A2. Para manter uma série de relatórios A2, continuar a recolher o inventário v6 normal.
+Com a opção, o documento `local_process_observation` v1 contém `inventory` v6 e `limits`. O resumo JSON `declared_process_summary` v1 contém `inventory_summary` validado e os limites declarados. Os quatro indicadores `parent_limits_verified`, `effective_capacity_verified`, `resources_reserved` e `execution_authorized` são obrigatoriamente falsos. Estes documentos descritivos têm [modos de entrada próprios em A2](#limites-do-processo-no-relatório-a2). Continuam a ser recusados como inventário v6 simples.
 
 | Origem | Medida | Interpretação |
 |---|---|---|
@@ -341,6 +341,38 @@ O diagnóstico lê os limites antes e depois do inventário. Em Linux exige uma 
 `observed` descreve uma leitura coerente. `partial` assinala campos em falta ou outro modo de controlo de CPU. `null` significa sem valor reportado e zero permanece zero. `no_job` significa que o processo Windows não está associado a um Job Object. Em `invalid`, `unavailable`, `unsupported` ou `unstable`, não se conservam limites. O consumidor recusa incoerências de tipo, unidade, estado, sistema e autorização. Nem a repetição da leitura nem o resumo de um ficheiro guardado autenticam o ambiente. Os grupos superiores, as outras utilizações, a pressão de memória e a capacidade efetiva continuam fora do âmbito.
 
 Para repetir os testes do contrato em Python, usar `python -B -m unittest tests.test_process_limits tests.test_process_limits_summary`. Só no Windows x64 sem elevação, `python -B -m unittest tests.offline_windows_process_limits` cria um Job Object temporário apenas para o leitor de teste e confere as medições com os limites configurados. Não usa VHDX, rede, adaptadores ou dados científicos.
+
+### Limites do processo no relatório A2
+
+Para guardar uma observação reduzida, usar a saída conjunta de `hardware_inventory` e `hardware_summary`. O exemplo pressupõe `par.json` e `descritor.json` já produzidos por `describe-pair 1` e `describe-adapter 1`. Escolher destinos novos. A saída com limites contém dados do equipamento. Mantê-la local.
+
+```sh
+python -B -m scripts.hardware_inventory --process-limits | python -B -m scripts.hardware_summary --process-limits --format json --output grupo.json
+python -B -m scripts.metadata_report --input par.json --inventory grupo.json --inventory-kind process-summary --structured-inventory --adapter descritor.json --resource-comparison --format zip --output grupo-a2.zip
+python -B -m scripts.a2_verify zip grupo-a2.zip
+```
+
+Uma observação completa guardada com `hardware_inventory --process-limits` também é aceite com `--inventory-kind process`. As duas entradas representam a mesma observação e produzem os mesmos bytes em JSON, HTML e ZIP. O tipo é escolhido pelo operador, nunca inferido pelo conteúdo. Os dois modos exigem `--structured-inventory`. O descritor e a comparação de recursos são opcionais. Não se pode combinar um inventário com os limites guardados noutro ficheiro.
+
+O relatório A2 v1 acrescenta apenas nestes modos a secção `process_limits` v1, com âmbito `declared_process_limits`. A secção conserva a origem, o estado, os valores e os quatro indicadores falsos acima. A projeção `inventory_details` é validada pelo mesmo contrato dos outros relatórios estruturados. A leitura do documento completo confronta a origem dos limites com o sistema operativo declarado. O resumo guardado omite a identificação da máquina e do SO. O consumidor verifica a coerência da origem e dos campos sem assumir que a observação é autêntica.
+
+| Campo | Como ler |
+|---|---|
+| `cpu_quota_per_period` | Em Linux, numerador e denominador inteiros reduzidos de quota em µs dividida por período em µs. A quota de 50 000 µs num período de 100 000 µs produz 1/2. Fica `null` sem quota numérica. |
+| `limits.values.cpu_rate_per_10000` | No Windows, taxa de CPU do Job Object quando existe teto fixo. O relatório não converte esta taxa numa contagem de núcleos. |
+| `memory_comparison` | Com `--resource-comparison`, mostra a memória pedida em bytes e a diferença entre cada teto e o pedido. O limite do Job Object e o limite por processo são tratados separadamente. Sem a opção, o campo é `null`. |
+
+Uma diferença negativa significa que o pedido declarado excede esse teto. Uma diferença positiva não prova disponibilidade. Um teto de zero mantém o valor zero. A ausência de observação e `max` não dão origem a diferenças numéricas. No inventário, a memória total e disponível do sistema e a contagem de processadores visíveis permanecem separadas destes limites.
+
+```sh
+python -B -m scripts.a2_compare --previous anterior.json --previous-kind json --current grupo-a2.zip --current-kind zip --resource-changes --format text
+```
+
+Quando pelo menos um relatório contém a secção, a comparação mostra se foi acrescentada, omitida, alterada ou mantida. `--resource-changes` conserva os dois lados e calcula a variação do valor anterior para o atual. A fração de CPU é comparada sem arredondar, mesmo com períodos diferentes. Não há subtração entre Linux e Windows, entre tarefas e processos ou quando falta um dos valores. Esta comparação não comprova identidade do grupo nem ordem cronológica.
+
+O verificador A2 recalcula as frações, os pedidos e as diferenças, confronta os tipos JSON e volta a gerar o HTML do ZIP. O dossier `workspace_dossier` utiliza a mesma apresentação após a conferência. Os modos anteriores mantêm os bytes existentes. Os leitores antigos que desconhecem o campo recusam os novos documentos. Para interoperar com esses leitores, usar as entradas normais `inventory` ou `summary` e manter a observação do processo em separado.
+
+Para validar o contrato novo sem dados da máquina, executar `python -B -m unittest discover -s tests -p test_a2_process_limits.py`. A bateria `python -B -m scripts.run_ci_tests metadata` inclui a passagem pela CLI Rust compilada localmente.
 
 ## Inventário estruturado opcional em A2
 

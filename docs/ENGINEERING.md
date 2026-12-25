@@ -8,6 +8,8 @@ Um processo com afinidade para 22 processadores lógicos teve uma quota de 50 00
 
 O Linux mínimo permitia consultar procfs e sysfs. O carregamento antecipado de extensões necessárias apenas no Windows impedia essa leitura. Manter as importações de plataforma no ramo que as utiliza e testar as formas direta e modular num intérprete novo.
 
+Em [A2 com limites](METADATA.md#limites-do-processo-no-relatório-a2), calcular as diferenças de quota por frações inteiras. Subtrair diretamente os microssegundos quando o período também mudou pode inverter a conclusão. No Windows, a ordem de inserção dos dois tetos de memória divergia da ordem das chaves do JSON canónico. Fixar a ordem visual pelas unidades e pelo âmbito dos limites. Testar a regeneração do HTML a partir dos bytes do ZIP, incluindo alterações com hashes recalculados.
+
 ## Comparação de recursos guardados
 
 Uma mudança na diferença entre recursos observados e pedidos pode ter origem em qualquer das duas parcelas. Mostrar as duas variações com as respetivas unidades. Conservar nas [comparações A2](METADATA.md#variações-de-requisitos-e-de-recursos-observados) a distinção entre dimensão desconhecida, distribuição conhecida sem registos e projeção ausente. As consultas de memória livre e total não identificam o mesmo dispositivo.

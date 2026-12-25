@@ -83,6 +83,8 @@ Para observar também os limites do grupo do processo, usar [`--process-limits`]
 python -B -m scripts.hardware_inventory --process-limits | python -B -m scripts.hardware_summary --process-limits
 ```
 
+Para guardar e comparar [os limites do processo no relatório A2](docs/METADATA.md#limites-do-processo-no-relatório-a2), usar `--inventory-kind process` para a observação completa ou `--inventory-kind process-summary` para o resumo JSON. Ambos exigem `--structured-inventory`. O relatório distingue os tetos do grupo da memória disponível e da contagem de processadores visíveis.
+
 Consulta adicional para dispositivos NVIDIA, quando disponível:
 
 ```sh
