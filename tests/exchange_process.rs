@@ -89,7 +89,11 @@ fn start_fixture(mode: &str) -> ChildGuard {
     ChildGuard(Some(child))
 }
 
-fn finish_fixture(mut guard: ChildGuard) -> Invocation {
+fn finish_fixture(guard: ChildGuard) -> Invocation {
+    finish_before(guard, FIXTURE_TIMEOUT)
+}
+
+fn finish_before(mut guard: ChildGuard, timeout: Duration) -> Invocation {
     let child = guard.0.as_mut().expect("fixture child exists");
     let stdout = child.stdout.take().expect("fixture stdout is piped");
     let mut reader = Some(thread::spawn(move || {
@@ -100,7 +104,7 @@ fn finish_fixture(mut guard: ChildGuard) -> Invocation {
             .map(|_| bytes)
     }));
     let mut captured_stdout = None;
-    let deadline = Instant::now() + FIXTURE_TIMEOUT;
+    let deadline = Instant::now() + timeout;
     let status = loop {
         if reader.as_ref().is_some_and(thread::JoinHandle::is_finished) {
             let bytes = reader
@@ -498,17 +502,22 @@ fn reopening_does_not_prove_cleanup_after_supervisor_loss() {
             thread::sleep(Duration::from_millis(10));
         }
         // A árvore continua viva numa pasta própria enquanto o proprietário
-        // dos metadados muda. Libertar o observador mesmo se a conferência falhar.
+        // dos metadados muda. Adiar as asserções até libertar o observador.
         drop(queue);
-        let mut queue = Queue::open(&path).unwrap();
-        let attempt = queue.interrupted_attempt(1, 1, "fixture-adapter").unwrap();
-        let before = fs::read(&path).unwrap();
-        let active = queue.requeue_observed(&[(&attempt, ProcessCleanup::ProcessesRemaining)]);
         let ready = root.join("observed").exists();
+        let pending = Queue::open(&path).and_then(|mut queue| {
+            let attempt = queue.interrupted_attempt(1, 1, "fixture-adapter")?;
+            let before = fs::read(&path)?;
+            let active = queue.requeue_observed(&[(&attempt, ProcessCleanup::ProcessesRemaining)]);
+            Ok((queue, attempt, before, active))
+        });
         let release = fs::File::create_new(root.join("release"));
-        let observed = finish_fixture(guard);
+        // O observador tem prazos próprios para o sinal e para a recolha de
+        // emergência. Não o terminar enquanto recolhe um filho não cooperante.
+        let observed = finish_before(guard, Duration::from_secs(35));
         drop(release.unwrap());
         assert!(ready);
+        let (mut queue, attempt, before, active) = pending.unwrap();
         assert!(matches!(active, Err(RecoveryError::ProcessesRemaining)));
         assert_eq!(fs::read(&path).unwrap(), before);
         // Este protocolo fechado pertence só à fixture, nunca ao executor.
@@ -525,13 +534,15 @@ fn reopening_does_not_prove_cleanup_after_supervisor_loss() {
             assert!(matches!(result, Err(RecoveryError::CleanupUnconfirmed)));
             assert_eq!(queue.start_next().unwrap(), None);
             assert_eq!(fs::read(&path).unwrap(), before);
-            drop(queue);
-            let reopened = Queue::open(&path).unwrap();
-            assert_eq!(reopened.get(1).unwrap().state, State::Interrupted);
-            assert_eq!(reopened.get(1).unwrap().attempts, 1);
-            queue = reopened;
         }
         drop(queue);
+        let reopened = Queue::open(&path).unwrap();
+        let job = reopened.get(1).unwrap();
+        assert_eq!(job.state, State::Interrupted);
+        assert_eq!(job.attempts, if mode == "observe" { 2 } else { 1 });
+        drop(reopened);
+        // Mesmo em falha de observação a fixture só devolve 3 após a limpeza
+        // de emergência. A fila não interpreta essa limpeza como confirmação.
         tree.finish().unwrap();
         assert!(!root.try_exists().unwrap());
         queue_dir.finish().unwrap();

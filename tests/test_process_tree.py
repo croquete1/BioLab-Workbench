@@ -12,6 +12,7 @@ import unittest
 from unittest.mock import Mock, patch
 
 from scripts import f01_sandbox as sandbox
+from tests.fixtures import process_tree
 
 FIXTURE = Path(__file__).resolve().parent / "fixtures" / "process_tree.py"
 SUPERVISOR = FIXTURE.with_name("supervisor_loss.py")
@@ -46,6 +47,17 @@ def observed_tree(mode="observe"):
 
 
 class ProcessTreeTests(unittest.TestCase):
+    def test_identity_markers_must_be_bounded_and_canonical(self):
+        with tempfile.TemporaryDirectory() as root:
+            path = Path(root) / "worker.pid"
+            for raw in (b"", b"0", b"1", b"-2", b"02", b"2\n", b"2147483648", b"9" * 1024):
+                with self.subTest(raw=raw[:12]):
+                    path.write_bytes(raw)
+                    with self.assertRaises(RuntimeError):
+                        process_tree.read_pid(path)
+            path.write_bytes(b"2147483647")
+            self.assertEqual(process_tree.read_pid(path), 2147483647)
+
     def test_loss_of_one_supervisor_preserves_the_other_live_tree(self):
         with ExitStack() as stack:
             first = stack.enter_context(observed_tree())
@@ -104,11 +116,7 @@ class ProcessTreeTests(unittest.TestCase):
             owner.stdin.write(b"1")
             owner.stdin.close()
             self.assertEqual(owner.wait(timeout=10), 37)
-            deadline = time.monotonic() + 10
-            while not (root / "ready").exists() and time.monotonic() < deadline:
-                time.sleep(0.01)
-            self.assertTrue((root / "ready").exists())
-            pid = int((root / "worker.pid").read_text(encoding="ascii"))
+            pid = process_tree.wait_ready(root)
             kernel.OpenProcess.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
             kernel.OpenProcess.restype = wintypes.HANDLE
             synchronize = 0x00100000

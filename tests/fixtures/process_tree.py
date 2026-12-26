@@ -42,14 +42,19 @@ def worker() -> None:
     time.sleep(30)
 
 
-def wait_ready() -> int:
+def read_pid(marker: Path) -> int:
+    with marker.open("rb") as stream:
+        raw = stream.read(11)
+    if not raw.isdigit() or len(raw) > 10 or raw.startswith(b"0") or not 1 < int(raw) < 2**31:
+        raise RuntimeError("invalid test identity")
+    return int(raw)
+
+
+def wait_ready(directory: Path = Path(".")) -> int:
     deadline = time.monotonic() + TIMEOUT
     while time.monotonic() < deadline:
-        if Path("ready").exists():
-            pid = int(Path("worker.pid").read_text(encoding="ascii"))
-            if pid <= 1:
-                raise RuntimeError("invalid worker identity")
-            return pid
+        if (directory / "ready").exists():
+            return read_pid(directory / "worker.pid")
         time.sleep(0.01)
     raise TimeoutError("worker not ready")
 
@@ -92,6 +97,28 @@ def kill_and_reap(pid: int, descriptor: int, *, ignores_term: bool) -> None:
     raise TimeoutError("child still active")
 
 
+def reap_after_failure() -> None:
+    # Only this single-threaded disposable guard's own children. No success
+    # receipt is possible here, even if emergency cleanup succeeds.
+    deadline = time.monotonic() + TIMEOUT
+    while time.monotonic() < deadline:
+        children = Path("/proc/thread-self/children").read_text(encoding="ascii").split()
+        if not children:
+            require_no_children()
+            return
+        for pid in map(int, children):
+            if os.waitpid(pid, os.WNOHANG) != (0, 0):
+                continue
+            descriptor = os.pidfd_open(pid)
+            try:
+                if os.waitid(os.P_PIDFD, descriptor, os.WEXITED | os.WNOHANG | os.WNOWAIT) is None:
+                    signal.pidfd_send_signal(descriptor, signal.SIGKILL)
+            finally:
+                os.close(descriptor)
+        time.sleep(0.01)
+    raise TimeoutError("emergency cleanup incomplete")
+
+
 def linux_observer() -> None:
     become_subreaper()
     owner = child("leader")
@@ -115,6 +142,8 @@ def linux_observer() -> None:
         if owner.poll() is None:
             owner.kill()
             owner.wait(timeout=TIMEOUT)
+        if sys.exc_info()[0] is not None:
+            reap_after_failure()
 
 
 if __name__ == "__main__":

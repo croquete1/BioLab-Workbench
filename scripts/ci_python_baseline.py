@@ -42,8 +42,8 @@ vinte e três regressões do smoke RDKit (#568/#569) e três regressões adicion
 Integração preservada nos dois SO, conforme #298 (49786865915).
 A prova de compilação própria #368 (49914932091) passou nos quatro
 percursos metadata, totalizando 16 identidades obrigatórias nessa suite.
-F02 local: seis provas de supervisão e onze da reabertura elevam o piso
-unitário a 840. Cinco integrações A2 elevam o piso metadata de 17 a 22.
+F02 local: sete provas de supervisão e onze da reabertura elevam o piso
+unitário a 841. Cinco integrações A2 elevam o piso metadata de 17 a 22.
 Estas adições ainda não têm validação remota.
 Alterações deliberadas da referência exigem revisão explícita.
 """
@@ -628,6 +628,7 @@ REQUIRED_TESTS = {
         'test_process_tree.ProcessTreeTests.test_deadline_reaps_the_tree_without_a_release_request',
         'test_process_tree.ProcessTreeTests.test_descendant_survives_leader_then_terminates',
         'test_process_tree.ProcessTreeTests.test_failed_capture_prevents_entry_and_reaps_the_leader',
+        'test_process_tree.ProcessTreeTests.test_identity_markers_must_be_bounded_and_canonical',
         'test_process_tree.ProcessTreeTests.test_loss_of_one_supervisor_preserves_the_other_live_tree',
         'test_process_tree.ProcessTreeTests.test_lost_confirmation_never_returns_an_empty_tree_receipt',
         'test_process_tree.ProcessTreeTests.test_nonempty_job_after_deadline_is_not_success',

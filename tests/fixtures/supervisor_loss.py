@@ -98,6 +98,7 @@ def linux_handles(pids: tuple[int, int], lost: bool):
             except ChildProcessError:
                 continue
             raise RuntimeError("premature adoption")
+
         def require_live() -> None:
             if exits.poll(0):
                 raise RuntimeError("tree lost a process before supervisor loss")
@@ -119,28 +120,6 @@ def linux_handles(pids: tuple[int, int], lost: bool):
                 raise tree.ObservationLost from error
             raise
         tree.require_no_children()
-
-
-def reap_after_failure() -> None:
-    # Only this single-threaded disposable guard's own children. No success
-    # receipt is possible on this path, even if emergency cleanup succeeds.
-    deadline = time.monotonic() + tree.TIMEOUT
-    while time.monotonic() < deadline:
-        children = Path("/proc/thread-self/children").read_text(encoding="ascii").split()
-        if not children:
-            tree.require_no_children()
-            return
-        for pid in map(int, children):
-            if os.waitpid(pid, os.WNOHANG) != (0, 0):
-                continue
-            descriptor = os.pidfd_open(pid)
-            try:
-                if os.waitid(os.P_PIDFD, descriptor, os.WEXITED | os.WNOHANG | os.WNOWAIT) is None:
-                    signal.pidfd_send_signal(descriptor, signal.SIGKILL)
-            finally:
-                os.close(descriptor)
-        time.sleep(0.01)
-    raise TimeoutError("emergency cleanup incomplete")
 
 
 def wait_for_stop(supervisor: subprocess.Popen, *, timeout: bool) -> None:
@@ -170,7 +149,7 @@ def guard(mode: str) -> None:
             print("stopped-before-entry-v1")
             return
         wait_marker("supervised", supervisor)
-        pids = (int(Path("leader.pid").read_text(encoding="ascii")), tree.wait_ready())
+        pids = (tree.read_pid(Path("leader.pid")), tree.wait_ready())
         if min(pids) <= 1 or len(set(pids)) != 2 or supervisor.pid in pids:
             raise RuntimeError("invalid test identities")
         lost = mode == "observation-failure"
@@ -185,7 +164,7 @@ def guard(mode: str) -> None:
         if supervisor.poll() is None:
             stop_supervisor(supervisor)
         if sys.platform == "linux" and sys.exc_info()[0] is not None:
-            reap_after_failure()
+            tree.reap_after_failure()
 
 
 if __name__ == "__main__":
