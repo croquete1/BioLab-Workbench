@@ -53,7 +53,8 @@ def diagnose(before: dict, after: dict | None = None, *, synthetic: bool = False
     return _diagnose(before, queue_summary.summarize_queue(before), after, synthetic)
 
 
-def _diagnose(before: dict, previous: dict, after: dict | None, synthetic: bool) -> dict:
+def _diagnose(before: dict, previous: dict, after: dict | None, synthetic: bool,
+              recorded: dict | None = None) -> dict:
     if type(synthetic) is not bool:
         raise ValueError('Indicador sintético inválido.')
     observed = differences = None
@@ -62,6 +63,10 @@ def _diagnose(before: dict, previous: dict, after: dict | None, synthetic: bool)
         observed = queue_summary.summarize_queue(after)
         comparison = queue_compare._compare_validated(before['jobs'], after['jobs'],
                                                       previous, observed)
+        if recorded is not None:
+            # Exigir igualdade tipada de todos os pares e contadores do relatório A2.
+            if _canonical(comparison) != _canonical(recorded):
+                raise ValueError('Comparação agregada incompatível.')
         differences = _differences(comparison)
         outcome = 'divergent' if any(differences.values()) else 'consistent'
     expected = _expected(previous, before['jobs'])
@@ -82,12 +87,26 @@ def _read(path: Path) -> dict:
     return value
 
 
+def read_diagnosis(before_path: Path, after_path: Path | None, *, synthetic: bool,
+                   recorded: dict | None = None) -> dict:
+    if recorded is not None and after_path is None:
+        raise ValueError('A comparação A2 exige as duas descrições.')
+    before = _read(before_path)
+    previous = queue_summary.summarize_queue(before)
+    after = _read(after_path) if after_path is not None else None
+    return _diagnose(before, previous, after, synthetic, recorded)
+
+
+def _canonical(data: dict) -> str:
+    return json.dumps(data, sort_keys=True, allow_nan=False, separators=(',', ':'))
+
+
 def render(result: dict, kind: str) -> bytes:
     if kind == 'html':
         from .queue_recovery_html import render_html
         output = render_html(result)
     elif kind == 'json':
-        output = json.dumps(result, sort_keys=True, allow_nan=False, separators=(',', ':')) + '\n'
+        output = _canonical(result) + '\n'
     else:
         raise ValueError('Formato desconhecido.')
     payload = output.encode('utf-8')
@@ -108,10 +127,7 @@ def main(argv: list[str] | None = None) -> int:
                              help='recalcular e comparar o mesmo formato, sem abrir o HTML')
     args = parser.parse_args(argv)
     try:
-        before = _read(args.before)
-        previous = queue_summary.summarize_queue(before)
-        after = _read(args.after) if args.after is not None else None
-        result = _diagnose(before, previous, after, args.synthetic)
+        result = read_diagnosis(args.before, args.after, synthetic=args.synthetic)
         payload = render(result, args.format)
         if args.verify is not None:
             if read_regular_file(args.verify, MAX_REPORT_BYTES) != payload:

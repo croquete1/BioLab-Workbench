@@ -119,12 +119,18 @@ thead th{font-size:.78rem}h2,caption{font-size:1.05rem}caption{padding:.2rem .1r
 @media print{body{border:0}main{padding:0}thead{color:black;background:white}tr,section{break-inside:avoid}}"""
 
 
+def conclusion(result: dict) -> str:
+    """A mesma interpretação na vista A2 e no diagnóstico autónomo."""
+    outcome = result['outcome']
+    differences = _mismatches(result['differences']) if outcome == 'divergent' else ''
+    return f"""<article class="{escape(outcome)}"><h2>{_HEADLINES[outcome]}</h2><p>{_explain(result)}</p></article>
+{differences}"""
+
+
 def render_html(result: dict) -> str:
     """Recebe apenas a projeção agregada construída pelo diagnóstico."""
     pin = b64encode(sha256(_STYLE.encode('utf-8')).digest()).decode('ascii')
     label = 'Exemplo sintético' if result['synthetic'] else 'Descrições locais'
-    outcome = result['outcome']
-    differences = _mismatches(result['differences']) if outcome == 'divergent' else ''
     return f"""<!doctype html>
 <html lang="pt-PT"><head><meta charset="utf-8">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'sha256-{pin}'; base-uri 'none'; form-action 'none'">
@@ -132,8 +138,7 @@ def render_html(result: dict) -> str:
 <title>BioLab · Reabertura da fila</title><style>{_STYLE}</style></head>
 <body><main><header><b>BioLab Workbench</b><span>{label}</span></header>
 <h1>Reabertura da fila</h1>
-<article class="{escape(outcome)}"><h2>{_HEADLINES[outcome]}</h2><p>{_explain(result)}</p></article>
-{differences}<div class="grid"><div class="table">{_counts(result)}</div>{_attempts(result)}</div>
+{conclusion(result)}<div class="grid"><div class="table">{_counts(result)}</div>{_attempts(result)}</div>
 <details><summary>Como interpretar a previsão</summary>
 <p>«Antes» descreve a fila guardada. «Previsto» aplica a regra de reabertura sem intervenções.
 «Depois», quando presente, corresponde à segunda descrição fornecida.</p>

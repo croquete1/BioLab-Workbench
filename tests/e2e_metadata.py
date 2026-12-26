@@ -533,6 +533,45 @@ class MetadataEndToEndTests(unittest.TestCase):
                              ['invalid', 'coherent', 'coherent'])
             self.assertEqual(report['counts'], {'coherent': 2, 'invalid': 1, 'unreadable': 0})
 
+    def test_queue_recovery_and_reader_from_real_producer(self):
+        before = (FIXTURES / 'queue-before-v1.tsv').read_bytes().replace(b'\r\n', b'\n')
+        snapshots = (before, before.replace(b'\trunning\t', b'\tinterrupted\t'))
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            left, right = root / 'before.json', root / 'after.json'
+            for path, data, name in zip((left, right), snapshots, ('before', 'reopened'), strict=True):
+                result = run([str(CORE), 'describe-queue', '1'], data)
+                self.assertEqual((result.returncode, result.stderr), (0, b''))
+                expected = (FIXTURES / f'queue-{name}-v1.json').read_bytes().replace(b'\r\n', b'\n')
+                self.assertEqual(result.stdout, expected)
+                path.write_bytes(result.stdout)
+
+            options = ['--before', str(left), '--after', str(right), '--synthetic']
+            check = run([sys.executable, '-m', 'scripts.queue_recovery', *options], b'')
+            self.assertEqual((check.returncode, check.stderr), (0, b''))
+            report = json.loads(check.stdout)
+            self.assertEqual(report['outcome'], 'consistent')
+            self.assertEqual(report['expected'], report['observed'])
+            self.assertIs(report['recovery_verified'], False)
+            package = root / 'report.zip'
+            produced = run([sys.executable, '-m', 'scripts.metadata_report', '--format', 'zip',
+                            '--queue', str(right), '--previous-queue', str(left),
+                            '--output', str(package)], json.dumps(self.envelope()).encode())
+            self.assertEqual((produced.returncode, produced.stdout, produced.stderr), (0, b'', b''))
+            view = root / 'reading.html'
+            command = [sys.executable, '-m', 'scripts.a2_view', 'zip', str(package), *options]
+            generated = run([*command, '--output', str(view)], b'')
+            self.assertEqual((generated.returncode, generated.stdout, generated.stderr), (0, b'', b''))
+            self.assertIn(b'id="reabertura"', view.read_bytes())
+            self.assertNotIn(b'sample-running', view.read_bytes())
+            verified = run([*command, '--verify', str(view)], b'')
+            self.assertEqual((verified.returncode, verified.stderr), (0, b''))
+            right.write_bytes(left.read_bytes())
+            unrelated = root / 'unrelated.html'
+            rejected = run([*command, '--output', str(unrelated)], b'')
+            self.assertEqual((rejected.returncode, rejected.stdout), (2, b''))
+            self.assertFalse(unrelated.exists())
+
     def test_real_queue_comparison_and_package_match_standalone_projection(self):
         from scripts import queue_summary
 

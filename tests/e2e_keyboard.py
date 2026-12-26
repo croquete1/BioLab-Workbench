@@ -1040,6 +1040,35 @@ class KeyboardTests(unittest.TestCase):
             sequence.append(tools.focus())
         return sequence
 
+    def test_a2_reader_reflows_verified_manifests_and_queue(self):
+        folder = Path(self.directory.name)
+        package, page = folder / 'with-queue.zip', folder / 'reader.html'
+        before, after = (str(FIXTURES / f'queue-{name}-v1.json') for name in ('before', 'reopened'))
+        package.write_bytes(generate('scripts.metadata_report', '--format', 'zip',
+                                     '--previous-queue', before, '--queue', after,
+                                     payload=report_envelope()))
+        page.write_bytes(generate('scripts.a2_view', 'zip', str(package),
+                                  '--before', before, '--after', after, '--synthetic'))
+        for width in (320, 375, 768, 1280):
+            with self.subTest(width=width):
+                tools = self.browser.open(page, width)
+                self.assertTrue(tools.evaluate(
+                    "document.documentElement.scrollWidth <= document.documentElement.clientWidth"
+                    " && Array.from(document.querySelectorAll('table,td,th,pre')).every("
+                    "e => e.scrollWidth <= e.clientWidth + 1)"))
+                self.assertEqual(tools.evaluate(
+                    "Array.from(document.querySelectorAll('.readable table'),"
+                    "t => [t.tHead.rows[0].cells.length, t.tBodies[0].rows.length])"),
+                    [[4, 4], [7, 6], [5, 6]])
+                self.assertEqual(self.tabs(tools, 7)[-1], 'A #reabertura')
+                tools.press('Enter')
+                self.assertEqual(tools.focus(), 'SECTION#reabertura [Reabertura da fila]')
+                self.assertEqual(tools.evaluate(
+                    "document.querySelector('#reabertura article').className"), 'consistent')
+                self.assertEqual(self.tabs(tools, 1), ['A #conteudo'])
+                tools.press('Enter')
+                self.assertEqual(tools.focus(), 'MAIN#conteudo')
+
     def test_queue_recovery_presents_saved_descriptions_and_no_actions(self):
         page = Path(self.directory.name) / 'recovery-local.html'
         page.write_bytes(generate(

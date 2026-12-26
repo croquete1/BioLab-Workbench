@@ -7,7 +7,6 @@ import subprocess
 import sys
 import tempfile
 import unittest
-from unittest.mock import patch
 
 from scripts import (a2_verify, demo_panel, metadata_package, metadata_report,
                      package_verify, queue_compare, queue_summary)
@@ -68,6 +67,8 @@ class A2VerifyTests(unittest.TestCase):
                 self.assertNotIn(b'private-adapter', raw)
 
     def test_recalculated_hashes_do_not_prove_consistency(self):
+        from unittest.mock import patch
+
         envelope, options = inputs()
         raw = metadata_report.parse_report(envelope, **options)
         html = metadata_report.parse_report(envelope, output_format='html', **options)
