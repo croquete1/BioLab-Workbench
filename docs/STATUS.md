@@ -8,6 +8,10 @@ A [aprovação do proprietário em regime F01 assistido](https://github.com/croq
 
 F01.2 e F01.3 continuam abertas. O job `upstream-smoke` foi ignorado nos dois runs. Mantêm-se todas as exclusões e adiamentos da #575. Antes de qualquer ensaio, demonstrar proveniência, composição e direitos do artefacto específico, qualificar o isolamento e obter revisão e autorização aplicáveis por sistema operativo. Nenhuma distribuição foi admitida.
 
+## F01.2 — proveniência RDKit aceite pelo proprietário (proposta, 2026-12-26)
+
+Depende da [#578](https://github.com/croquete1/BioLab-Workbench/pull/578). O proprietário aceitou as duas wheels RDKit 2026.9.3 fixadas sem atestação do publicador. `RDKIT_PROVENANCE_GATE` passa a `owner-accepted-unattested` e os âmbitos por SO são regenerados, com a limitação registada no plano e em cada resultado (ver [F01-DISTRIBUTIONS.md](F01-DISTRIBUTIONS.md)). Nada foi descarregado nem executado. Falta o comentário de aprovação exato por SO no issue #7 e o dispatch do `upstream-smoke` na main. F01.2 aberta.
+
 ## F01 — Avisos nativos e atestações por digest
 
 Na base 17e6169, [53 e 45 referências Go](F01-VIEWER-NATIVE.md) nos dois esbuild. A consulta GitHub documentada e a evidência direta do PyPI constam abaixo. Os resultados não alteram a elegibilidade de nenhum artefacto.

@@ -15,8 +15,13 @@ class BatchTests(unittest.TestCase):
         self.assertEqual(len(result["smoke_scopes"]), 2)
         for system, item in zip(review.SYSTEMS, result["smoke_scopes"], strict=True):
             self.assertEqual(item["sha256"], review.smoke.scope_sha256(system))
-            self.assertFalse(item["scope"]["eligibility"]["smoke_enabled"])
+            self.assertTrue(item["scope"]["eligibility"]["smoke_enabled"])
+            self.assertEqual(item["scope"]["eligibility"]["provenance_gate"],
+                             "owner-accepted-unattested")
+            self.assertIn("sem atestação",
+                          item["scope"]["eligibility"]["provenance_limitation"])
         self.assertTrue(all(v["status"] == "NOT_CHECKED" for v in result["registries"].values()))
+        self.assertEqual(result["execution"], "NOT_RUN")
 
     def test_drift_prevents_requests(self):
         with patch.object(review.smoke, "_open_without_redirects") as request:

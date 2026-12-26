@@ -76,7 +76,16 @@ CANDIDATE_LABEL = "org.biolab.f01.smoke"
 WALL_TIMEOUT_SECONDS = 45
 WINDOWS_VOLUME_LIMIT_BYTES = 1024 * 1024 * 1024
 RESULT_MARKER = "F01_RDKIT_RESULT="
-RDKIT_PROVENANCE_GATE = "blocked-no-pypi-attestation"
+# As wheels PyPI fixadas não têm atestação do publicador. O proprietário aceitou
+# esta limitação, ficheiro a ficheiro, em regime de smoke tests F01.2 assistidos
+# (AGENTS.md, 2026-12-26). Não é verificação de proveniência: o resultado de cada
+# smoke regista a limitação. "verified" fica reservado a uma atestação real.
+RDKIT_PROVENANCE_GATE = "owner-accepted-unattested"
+PROVENANCE_GATES_ALLOWING_SMOKE = frozenset({"verified", "owner-accepted-unattested"})
+UNATTESTED_LIMITATION = (
+    "wheel PyPI sem atestação do publicador; hash SHA-256 fixado e origem oficial; "
+    "aceite pelo proprietário em regime de smoke tests F01.2 assistidos (não independente)"
+)
 
 
 class ArtifactError(ValueError):
@@ -479,8 +488,12 @@ def scope_document(platform: str | None = None) -> dict[str, object]:
     return {
         "candidate": "rdkit==2026.9.3",
         "eligibility": {
-            "smoke_enabled": RDKIT_PROVENANCE_GATE == "verified",
+            "smoke_enabled": RDKIT_PROVENANCE_GATE in PROVENANCE_GATES_ALLOWING_SMOKE,
             "provenance_gate": RDKIT_PROVENANCE_GATE,
+            "provenance_limitation": (
+                UNATTESTED_LIMITATION
+                if RDKIT_PROVENANCE_GATE == "owner-accepted-unattested" else None
+            ),
         },
         "platforms": {
             key: {"filename": value.filename, "sha256": value.sha256, "url": value.url}
@@ -1015,7 +1028,7 @@ def _run_smoke(platform: str, approval_comment_id: str) -> dict[str, object]:
     expected_platform = "windows" if os.name == "nt" else "linux"
     if platform != expected_platform:
         raise ArtifactError("plataforma pedida diverge do runner atual")
-    if RDKIT_PROVENANCE_GATE != "verified":
+    if RDKIT_PROVENANCE_GATE not in PROVENANCE_GATES_ALLOWING_SMOKE:
         raise ArtifactError(
             "smoke RDKit bloqueado: a proveniência PyPI da distribuição fixada não está verificada"
         )
@@ -1064,8 +1077,12 @@ def main(argv: list[str] | None = None) -> int:
                 },
                 "eligibility": document["eligibility"],
                 "blockers": [
-                    "proveniência verificável do artefacto RDKit ainda não disponível",
-                    "direitos e findings dos restantes componentes F01.1 continuam abertos",
+                    blocker for blocker in (
+                        None if RDKIT_PROVENANCE_GATE in PROVENANCE_GATES_ALLOWING_SMOKE
+                        else "proveniência verificável do artefacto RDKit ainda não disponível",
+                        "aprovação exata do proprietário por SO e SHA no issue #7 em falta",
+                        "direitos e findings dos restantes componentes F01.1 continuam abertos",
+                    ) if blocker is not None
                 ],
                 "execution": "not_run",
             }, sort_keys=True))
@@ -1092,6 +1109,11 @@ def main(argv: list[str] | None = None) -> int:
         if platform in (None, "auto"):
             platform = "windows" if os.name == "nt" else "linux"
         result = _run_smoke(platform, approval_comment_id)
+        # A limitação de proveniência acompanha sempre o resultado.
+        result = {**result, "provenance_gate": RDKIT_PROVENANCE_GATE,
+                  "provenance_limitation": scope_document(platform)["eligibility"][
+                      "provenance_limitation"],
+                  "review": "smoke F01.2 em regime assistido — não independente"}
         print("F01_RDKIT_SMOKE=PASS " + json.dumps(result, sort_keys=True))
         return 0
     except (OSError, ArtifactError, zipfile.BadZipFile) as error:
