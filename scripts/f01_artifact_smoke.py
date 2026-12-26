@@ -123,8 +123,9 @@ UNATTESTED_LIMITATION = (
 
 # OpenMM 8.6.1 só publica wheels PyPI até cp314; o runtime OpenMM é CPython 3.14.11.
 # As wheels foram publicadas manualmente com Twine e não têm atestação do publicador.
-# Gate fechado até o proprietário aceitar essa limitação, ficheiro a ficheiro.
-OPENMM_PROVENANCE_GATE = "blocked-unattested"
+# O proprietário aceitou essa limitação para as duas wheels fixadas (cartão de
+# 2026-12-26 19:07 UTC, regime de smoke tests F01.2 assistidos). Não é verificação.
+OPENMM_PROVENANCE_GATE = "owner-accepted-unattested"
 OPENMM_WHEELS = {
     "linux": WheelSpec(
         platform="linux",

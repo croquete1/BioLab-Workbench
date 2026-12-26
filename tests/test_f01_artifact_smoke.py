@@ -920,6 +920,12 @@ class F01OpenmmProfileTests(unittest.TestCase):
         with self.assertRaisesRegex(self.api.ArtifactError, "esquema"):
             self.api._parse_result(json.dumps(rdkit_shaped).encode("ascii"), spec, 300)
 
+    def test_openmm_gate_records_the_owner_accepted_limitation(self):
+        self.assertEqual(self.api.OPENMM_PROVENANCE_GATE, "owner-accepted-unattested")
+        eligibility = self.api.scope_document("linux", "openmm")["eligibility"]
+        self.assertTrue(eligibility["smoke_enabled"])
+        self.assertEqual(eligibility["provenance_limitation"], self.api.UNATTESTED_LIMITATION)
+
     def test_blocked_openmm_gate_refuses_before_approval_and_download(self):
         with mock.patch.object(self.api, "OPENMM_PROVENANCE_GATE", "blocked-unattested"), \
                 mock.patch.object(self.api, "_require_github_smoke_gate"), \

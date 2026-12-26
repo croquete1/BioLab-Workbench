@@ -8,9 +8,9 @@ A [aprovação do proprietário em regime F01 assistido](https://github.com/croq
 
 F01.2 e F01.3 continuam abertas. O job `upstream-smoke` foi ignorado nos dois runs. Mantêm-se todas as exclusões e adiamentos da #575. Antes de qualquer ensaio, demonstrar proveniência, composição e direitos do artefacto específico, qualificar o isolamento e obter revisão e autorização aplicáveis por sistema operativo. Nenhuma distribuição foi admitida.
 
-## F01.2 — runner OpenMM preparado, gate fechado (2026-12-26)
+## F01.2 — runner OpenMM preparado (2026-12-26)
 
-O runner F01.2 passa a ter perfis por candidato. O RDKit mantém o âmbito, a sonda e as aprovações. O perfil OpenMM 8.6.1 usa as wheels PyPI cp314 com NumPy 2.5.5 e CPython 3.14.11, e o dispatch ganha a escolha fechada `candidate`. As wheels OpenMM não têm atestação, por isso o gate fica fechado até à decisão do proprietário. Detalhe em [F01-DISTRIBUTIONS.md](F01-DISTRIBUTIONS.md#preparação-do-smoke-test-openmm--2026-12-26). O Mol* precisa de um runtime Node e continua por preparar.
+O runner F01.2 passa a ter perfis por candidato. O RDKit mantém o âmbito, a sonda e as aprovações. O perfil OpenMM 8.6.1 usa as wheels PyPI cp314 com NumPy 2.5.5 e CPython 3.14.11, e o dispatch ganha a escolha fechada `candidate`. As wheels OpenMM não têm atestação. O proprietário aceitou essa limitação (cartão de 2026-12-26 19:07 UTC), e o gate fica `owner-accepted-unattested`. Detalhe em [F01-DISTRIBUTIONS.md](F01-DISTRIBUTIONS.md#preparação-do-smoke-test-openmm--2026-12-26). O Mol* precisa de um runtime Node e continua por preparar.
 
 ## F01.2 — smoke test RDKit aprovado nos dois sistemas (2026-12-26)
 
