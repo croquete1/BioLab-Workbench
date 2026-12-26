@@ -12,6 +12,8 @@ F01.2 e F01.3 continuam abertas. O job `upstream-smoke` foi ignorado nos dois ru
 
 O [run 51982398767](https://github.com/croquete1/BioLab-Workbench/actions/runs/51982398767) correu com as aprovações exatas do proprietário no #7 e falhou nos dois sistemas antes de qualquer resultado. No Linux faltava o NumPy, que o RDKit importa no arranque. No Windows, um defeito no ponto de entrada do runner carregava o módulo duas vezes. Esta PR fixa o NumPy 2.5.5 por SHA-256, com decisão do proprietário, e corrige o ponto de entrada. Detalhe em [F01-DISTRIBUTIONS.md](F01-DISTRIBUTIONS.md#numpy-no-smoke-test-rdkit--2026-12-26). A F01.2 continua aberta até haver resultados nos dois sistemas.
 
+No segundo dispatch ([run 51985713423](https://github.com/croquete1/BioLab-Workbench/actions/runs/51985713423)), o RDKit já correu nos dois sistemas, mas os resultados não foram aceites. No Windows, o validador esperava a versão PyPI `2026.9.3` em vez de `2026.09.3`. No Linux, o `docker cp` não lê o tmpfs. Ambos os defeitos estão corrigidos; ver [F01-DISTRIBUTIONS.md](F01-DISTRIBUTIONS.md#segundo-smoke-test-rdkit--2026-12-26).
+
 ## F01.2 — proveniência RDKit aceite pelo proprietário (2026-12-26)
 
 O regime da [#578](https://github.com/croquete1/BioLab-Workbench/pull/578) está em vigor desde `65743d9`. O proprietário aceitou as duas wheels RDKit 2026.9.3 fixadas sem atestação do publicador. `RDKIT_PROVENANCE_GATE` passa a `owner-accepted-unattested` e os âmbitos por SO são regenerados, com a limitação registada no plano e em cada resultado (ver [F01-DISTRIBUTIONS.md](F01-DISTRIBUTIONS.md)). Nada foi descarregado nem executado. Falta o comentário de aprovação exato por SO no issue #7 e o dispatch do `upstream-smoke` na main. F01.2 aberta.
