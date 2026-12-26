@@ -1040,6 +1040,32 @@ class KeyboardTests(unittest.TestCase):
             sequence.append(tools.focus())
         return sequence
 
+    def test_queue_recovery_presents_saved_descriptions_and_no_actions(self):
+        page = Path(self.directory.name) / 'recovery-local.html'
+        page.write_bytes(generate(
+            'scripts.queue_recovery', '--before', str(FIXTURES / 'queue-before-v1.json'),
+            '--after', str(FIXTURES / 'queue-reopened-v1.json'), '--format', 'html', '--synthetic'))
+        for width in (320, 375, 768, 1280):
+            with self.subTest(width=width):
+                tools = self.browser.open(page, width)
+                self.assertEqual(tools.evaluate(
+                    "document.querySelectorAll('script,form,button,a,input').length"), 0)
+                self.assertEqual(tools.evaluate(
+                    "Array.from(document.querySelector('table').rows,"
+                    "r => Array.from(r.querySelectorAll('td'), c => Number(c.textContent)))"),
+                    [[], [2, 2, 2], [2, 0, 0], [1, 1, 1], [1, 1, 1], [2, 2, 2],
+                     [1, 3, 3], [9, 9, 9]])
+                self.assertEqual(self.tabs(tools, 1), ['SUMMARY'])
+                tools.press(' ')
+                self.assertTrue(tools.evaluate("document.querySelector('details').open"))
+                self.assertTrue(tools.evaluate(
+                    "document.documentElement.scrollWidth <= document.documentElement.clientWidth"
+                    " && Array.from(document.querySelectorAll('table,td,th,details')).every("
+                    "e => e.scrollWidth <= e.clientWidth + 1)"))
+                tools.press('Enter')
+                self.assertFalse(tools.evaluate("document.querySelector('details').open"))
+                self.assertEqual(tools.focus(), 'SUMMARY')
+
     def test_catalog_reflows_and_navigates_without_losing_values(self):
         page = Path(self.directory.name) / 'catalog-local.html'
         page.write_bytes(generate(

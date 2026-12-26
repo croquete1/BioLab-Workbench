@@ -32,6 +32,38 @@ impl Drop for Dir {
     }
 }
 
+fn assert_description(dir: &Dir, fixture: &str) {
+    // Exercitar o transporte da CLI sobre os bytes persistidos, sem converter o TSV no teste.
+    let output = std::process::Command::new(env!("CARGO_BIN_EXE_biolab-core"))
+        .args(["describe-queue", "1"])
+        .stdin(fs::File::open(dir.file()).unwrap())
+        .output()
+        .unwrap();
+    assert!(output.status.success());
+    assert!(output.stderr.is_empty());
+    assert_eq!(output.stdout, fixture.replace("\r\n", "\n").as_bytes());
+}
+
+#[test]
+fn shared_recovery_descriptions_match_persisted_queue_and_second_open() {
+    let dir = Dir::new();
+    let before = include_str!("fixtures/queue-before-v1.tsv").replace("\r\n", "\n");
+    let expected = before.replace("\trunning\t", "\tinterrupted\t");
+    assert_ne!(before, expected);
+    fs::write(dir.file(), &before).unwrap();
+    assert_description(&dir, include_str!("fixtures/queue-before-v1.json"));
+    assert_eq!(fs::read(dir.file()).unwrap(), before.as_bytes());
+
+    let recovered_jobs = biolab_core::queue::parse_document(expected.as_bytes()).unwrap();
+    for _ in 0..2 {
+        let queue = Queue::open(&dir.file()).unwrap();
+        assert_eq!(queue.jobs(), recovered_jobs);
+        drop(queue);
+        assert_eq!(fs::read(dir.file()).unwrap(), expected.as_bytes());
+        assert_description(&dir, include_str!("fixtures/queue-reopened-v1.json"));
+    }
+}
+
 // O cwd pertence ao processo inteiro; só o processo filho o pode mudar.
 #[test]
 fn relative_queue_stays_bound_to_open_directory() {
