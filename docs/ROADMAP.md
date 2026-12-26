@@ -26,7 +26,8 @@ Os títulos das fases e as descrições dos critérios usam texto simples, com p
   - A [matriz declarativa](CORE.md#matriz-com-limites-do-processo) confronta até 32 descritores com a mesma observação do grupo. Cada linha coincide com a consulta individual. As distribuições de VRAM das fontes guardadas permanecem separadas.
   - A [comparação portátil do catálogo](METADATA.md#comparação-portátil-do-catálogo) conserva duas projeções e permite recalcular as margens em cada descritor. A conferência local não atesta a máquina ou o produtor.
 - [ ] F02.2 Fila persistente, idempotência e estados explícitos; recuperação após interrupção, cancelamento e falha de processo.
-  - A [conferência de reabertura](CORE.md#conferência-de-reabertura) confronta dois TSV no Rust ou duas descrições JSON no diagnóstico local. A [vista de leitura A2](METADATA.md#vista-de-leitura-a2) associa o diagnóstico a agregados coincidentes. Continuam por provar a supervisão e a limpeza efetivas nas plataformas abrangidas.
+  - A [conferência de reabertura](CORE.md#conferência-de-reabertura) confronta dois TSV no Rust ou duas descrições JSON no diagnóstico local. A [vista de leitura A2](METADATA.md#vista-de-leitura-a2) associa o diagnóstico a agregados coincidentes.
+  - A [prova nativa de supervisão e retoma](CORE.md#supervisão-e-retoma-observada) cobre árvores de teste em Linux e Windows, inclusive perda do supervisor, prazo e falha de observação. A retoma explícita por observação fica ligada à abertura e à tentativa. A aceitação requer ainda revisão independente do isolamento, integração autorizada e prova da contenção e libertação de recursos no ambiente de execução real.
 - [ ] F02.3 Sandboxing, allowlist de ações/saídas, quotas, temporários exclusivos e limpeza segura; testes negativos de escape, concorrência e falha.
 
 ## F03 — Evidência bibliográfica

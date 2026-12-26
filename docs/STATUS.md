@@ -8,6 +8,39 @@ A [aprovação do proprietário em regime F01 assistido](https://github.com/croq
 
 F01.2 e F01.3 continuam abertas. O job `upstream-smoke` foi ignorado nos dois runs. Mantêm-se todas as exclusões e adiamentos da #575. Antes de qualquer ensaio, demonstrar proveniência, composição e direitos do artefacto específico, qualificar o isolamento e obter revisão e autorização aplicáveis por sistema operativo. Nenhuma distribuição foi admitida.
 
+## F02.2 · Supervisão nativa e perda do supervisor
+
+Continuação local da #11 pelo agente em `codex/f02-11-supervisao-nativa`, base `ec4e4f51cf6e8b32b6d2567b86266e150055ea04`. Reserva de `tests/test_process_tree.py`, auxiliares sintéticos em `tests/fixtures/`, testes da fila e dos processos de intercâmbio, contrato de metadados da fila em `src/queue.rs`, instruções e prova local em CORE, VALIDATION, ENGINEERING, STATUS e ROADMAP. Última referência disponível de `origin/main` em `6fc9b2ace7e4bc77f627f80f83c955e0c932fe49`, sem consulta remota de main, PRs ou reservas por decisão do proprietário.
+
+Exigir a versão Rust fixada em ambos os sistemas, testes nativos completos e comparação com a reabertura real. Distinguir a morte do líder da perda do supervisor. Confirmar a identidade e o fim dos descendentes antes de considerar a limpeza concluída. Testar falha de captura e observação, cancelamento concorrente, prazo, incerteza e preservação de operações alheias. Só processos de teste próprios e temporários exclusivos. Sem executor, alteração de isolamento ou de autorização, execução científica, contacto externo ou GitHub Actions.
+
+Extensão da reserva #11 em `fab064f59d139950da32fc80757d42bbf2d2b0af` aos validadores locais `scripts/ci_{python,rust}_baseline.py`, `scripts/run_ci_{tests,rust}.py` e respetivas regressões. Os relatórios nativos continham 21 testes Rust além dos nomes exigidos. Exigir também as identidades F02 das duas plataformas, do diagnóstico de reabertura e da prova de árvores reais, conservando todas as anteriores e as mesmas regras de omissão. Sem alterar workflows.
+
+### Provas de 26 de dezembro de 2026
+
+Resolvido o bloqueio nativo de Rust em Linux. Na base reservada passaram a formatação, Clippy e a compilação, mas falharam os oito testes de intercâmbio com `NotFound`. A imagem Debian disponibiliza `python3` sem o alias `python`. O commit `b8b2586782b683e0b7f1c88051246a67d505bdc9` corrigiu a chamada isolada da fixture. Os oito testes passaram nos dois SO.
+
+O [protocolo local](VALIDATION.md#supervisão-nativa-da-fila) foi executado no SHA de código `02708c9a4653dd051712af9d84c1699216c8502e`. Cópias descartáveis completas, sem remotos, verificadas com `git fsck --full --strict`. Rust 1.100.1, commit `20ddd01716a87c0fcf06ae4752d85a4abc15bcdf`. Mesmo SHA-256 do manifesto rustup nos dois SO, `b204f61c687c86eaf5940ceb0d338c8438c40e84e028d01ff0cc83c1767acb58`.
+
+| Prova | Linux x86-64 | Windows x86-64 |
+|---|---|---|
+| Ambiente | Debian 13 sobre WSL2 6.18.58.1, CPython 3.13.5, GNU | Windows 11 26200, CPython 3.14.4, MSVC |
+| Formatação, Clippy sem avisos, build offline normal e otimizado | Aprovados, ELF | Aprovados, PE |
+| Rust em 14 alvos | 239 aprovados, 8 omissões previstas | 235 aprovados, 8 omissões previstas |
+| Repetição otimizada de processos, fila e diretórios | 9 + 47 + 28 aprovados | 9 + 45 + 26 aprovados |
+| Integrações de metadados com o binário nativo | 22 aprovadas | 22 aprovadas |
+| Supervisão, dependências e reabertura | 21 aprovados | 21 aprovados |
+| Validadores de testes e ligações documentais | 67 aprovados | 67 aprovados |
+| Sete testes de supervisão em dez rondas | 70/70, 4 tarefas no cgroup antes e após cada ronda | 70/70, zero processos das fixtures no CIM antes e após cada ronda |
+
+O contentor usou a imagem já disponível `sha256:fea599573ea800cd85d0f1a6b0c4f7fce52b7c929f7162dc4d94d8b7929f704a`, sem pull, rede, montagens do anfitrião ou privilégios. Raiz só de leitura, áreas temporárias limitadas, UID 65534, capacidades efetivas nulas, seccomp ativo, proibição de novos privilégios, 2 CPU, 2 GiB e 128 tarefas. Confirmada a remoção por nome exclusivo e etiqueta. Esta imagem local de desenvolvimento não foi qualificada para produção.
+
+A [prova de supervisão](CORE.md#supervisão-e-retoma-observada) confirmou a morte do supervisor e o fim dos dois descendentes sem terminar a segunda árvore. A observação inconclusiva manteve a tentativa interrompida. A confirmação válida permitiu recolocação explícita e início da tentativa 2 só nos metadados. As quatro combinações de SO e perfil de compilação coincidiram nos códigos 0, 3 e 2 e nos bytes de cada resposta. O caso coerente preservou 3 007 tentativas em nove tarefas, com duas interrupções. SHA-256 do JSON `3dab628d7e9f76cdc29e8e287b96f6617802eafb0f376288d12bd438bc7ba8ee`.
+
+O manifesto e o lockfile ficaram inalterados. A cache local confirmou as três checksums e indicou que as versões não tinham sido retiradas. `cargo audit --no-fetch --no-yanked` não reportou vulnerabilidades com os 1 691 avisos da base local `bc59f0e1a3b483937cc168f612e1fee83e0216ec` de 24 de dezembro. A prova de compatibilidade Rust 1.89.0 e 1.90.0 não foi executada por ausência das versões locais. Na bateria Python alargada anterior, em `fab064f`, o Windows teve 1 163 aprovações e dez omissões. Linux teve 1 166 aprovações, três omissões e quatro erros nos testes de navegador do caderno e do pacote. Chromium Linux indisponível. Sem dispensa de testes nem alteração da sandbox.
+
+Revisão técnica pelo agente, não independente, do diff entre a base reservada e o SHA de código. Corrigidos o alias do intérprete, a retoma atrasada, a perda de observação, a leitura dos marcadores e a recolha em erro. A perda do supervisor foi ensaiada com observador exterior ativo, processos próprios e topologia conhecida. O resultado não qualifica árvores arbitrárias, perda simultânea do observador, isolamento de produção ou execução científica. Não houve consulta externa, GitHub Actions, publicação, integração ou alteração de permissões. Mantêm-se 4/47 critérios e 1/14 fases. Para a aceitação F02.2/F02.3 falta revisão independente e prova do percurso real, incluindo contenção desde a criação e libertação coordenada de recursos, antes da integração e validação pós-merge.
+
 ## F02.2 · Conferência local da reabertura
 
 Reserva local #11 da frente A2 pelo agente em `codex/f02-11-recuperacao-local`, base `d8f5125fcd5f7d1d24b6824482fedc07ecc91ba1`. Âmbito em `scripts/queue_recovery*.py`, testes de fila e navegador, exemplos próprios em `tests/fixtures/queue-*`, README, núcleo, validação, engenharia, estado e roadmap. Sem alteração à execução, permissões, isolamento, filas do operador ou contratos v1. A comparação existente apresenta pares de estados, mas não responde se a segunda descrição corresponde à reabertura imediata.

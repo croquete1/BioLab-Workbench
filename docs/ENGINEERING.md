@@ -2,6 +2,12 @@
 
 Referência complementar de implementação e aceitação. AGENTS.md rege a autoridade e o ROADMAP.md é a única checklist de progresso. Estas regras adaptam padrões de projetos anteriores ao BioLab Workbench; não comprovam que qualquer funcionalidade esteja implementada. Sem copiar código, dados ou regras de negócio de outros projetos.
 
+## Supervisão da fila
+
+Um bloqueio libertado permite reabrir o TSV enquanto os descendentes ainda estão vivos. Conservar a identidade de cada processo por handle ou pidfd. Verificar a pertença antes de intervir e observar o fim de toda a árvore. Uma falha de consulta continua inconclusiva mesmo que uma segunda via de limpeza resulte. A retoma assíncrona deve voltar a conferir a abertura da fila, a tentativa e o estado quando grava, sem bloquear a fila enquanto espera por processos.
+
+No ensaio local, Debian disponibilizava `python3` sem o alias `python`. O compilador, o formato e o Clippy passaram e os oito testes de intercâmbio falharam ao criar o processo. Validar o nome efetivo do intérprete por SO com as mesmas restrições de ambiente da fixture. Conservar os nomes dos testes obrigatórios nos relatórios para que a substituição de um caso não passe só porque o total coincide.
+
 ## Transições e totais da fila
 
 Duas tarefas podem trocar estados ou números de tentativa sem alterar uma única contagem agregada. Para conferir uma reabertura, comparar os registos completos e publicar apenas os desvios agregados. Validar o segundo documento até ao fim antes de classificar uma diferença. Reutilizar a regra do núcleo e confrontá-la com a persistência observada, incluindo uma interrupção real do processo de teste. Distinguir cuidadosamente o estado registado da existência de processos ou descendentes.

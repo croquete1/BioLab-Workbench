@@ -23,6 +23,41 @@ Manutenção do validador da checklist (#19): apenas as linhas de tarefa canóni
 
 Manutenção (#29): preservar também a rejeição de critérios explicitamente identificados com checkbox malformado (por exemplo, colchetes excedentes ou separadores Unicode após o checkbox). A deteção complementa as variantes de tarefa já rejeitadas e ocorre antes das consultas de evidência. A prosa portuguesa e o formato canónico mantêm-se; não altera estados, política de aprovação ou verificação de ancestralidade.
 
+## Supervisão nativa da fila
+
+Validar o mesmo commit em duas cópias completas e descartáveis, cada uma com os objetos Git alcançáveis e sem remotos de rede. Usar ferramentas e dependências já presentes. A prova de empacotamento recusa clones parciais. Para a cópia offline, transportar os objetos alcançáveis com `git pack-objects --revs --stdout` e conferir com `git index-pack --stdin --strict` num repositório vazio, `git fsck --full --strict` e `git rev-parse HEAD`. A referência local de main só comprova a ancestralidade até à fotografia disponível.
+
+Exigir Rust 1.100.1, rustfmt, Clippy, linker nativo, CPython e a resolução integral de `Cargo.lock` na cache local. Em Linux usar `python3`. Em Windows substituir `python3` por `python` e usar o diretório do intérprete CPython instalado no início do PATH do processo de teste. Uma instalação com gestor de aliases pode tentar descobrir outros intérpretes. Não instalar nada durante o ensaio. Definir `CARGO_NET_OFFLINE=true`, `RUSTUP_AUTO_INSTALL=0`, `GIT_NO_LAZY_FETCH=1`, `PYTHONUTF8=1` e `PYTHONDONTWRITEBYTECODE=1` no processo pai.
+
+```sh
+git rev-parse HEAD
+rustc -Vv
+cargo tree --locked --offline --target all -e normal,build
+cargo fmt --all -- --check
+cargo clippy --locked --offline --all-targets -- -D warnings
+cargo build --locked --offline
+cargo build --release --locked --offline
+python3 -X utf8 -m scripts.run_ci_rust --toolchain 1.100.1
+cargo test --locked --offline --release --test exchange_process --test queue --test workspace
+python3 -W error -m unittest -v tests.test_process_tree tests.test_dependency_lock tests.test_queue_recovery
+python3 -W error -m unittest tests.test_ci_runner tests.test_ci_rust tests.test_docs_links
+python3 -X utf8 -m scripts.run_ci_tests metadata
+python3 -X utf8 -m scripts.check_roadmap
+```
+
+Os dois módulos `run_ci_*` são validadores locais de relatórios. Estes comandos não iniciam GitHub Actions. A bateria Python alargada é `python3 -X utf8 -m scripts.run_ci_tests unit`. Exige também um Chromium compatível com a sandbox ativa. Registar uma falha se o navegador faltar. Não retirar os testes da descoberta.
+
+| Controlo | Resultado exigido |
+|---|---|
+| Binário nativo | Host de rustc, SO de execução e arquitetura do executável coerentes. Executar os testes nesse SO. |
+| Resolução | Conferir as três crates fixadas, respetivas arestas e checksums. Em Linux, a dependência exclusiva de Windows só participa na resolução para todos os alvos. |
+| Cobertura | 14 alvos, pelo menos 239 aprovações Rust em Linux e 235 em Windows, oito omissões com nomes e motivos fixados. Recusar omissão, substituição de nomes ou filtragem. |
+| Supervisão | Repetir dez vezes `python3 -W error -m unittest -v tests.test_process_tree`. Em cada ronda, verificar perda de líder e de supervisor, duas árvores vivas, prazo sem pedido de paragem, falha de captura, perda de observação e identidades inválidas. |
+| Limpeza | Exigir a observação nativa descrita no [núcleo](CORE.md#supervisão-e-retoma-observada). Complementar com contagem de tarefas do cgroup dedicado antes e depois em Linux ou enumeração restrita aos processos Python da pasta da prova em Windows. Em caso de dúvida, registar falha e preservar o diagnóstico. |
+| Recuperação | A reabertura com árvore viva mantém a tentativa 1 interrompida. Só depois de confirmar a limpeza se pode testar a retoma explícita. Rejeitar uma observação antiga, de outra abertura, incompleta ou concorrente com cancelamento. Verificar os bytes antes e depois de falhas de persistência. |
+
+A versão mínima 1.89.0 e a intermédia 1.90.0 mantêm as provas próprias de compatibilidade. A validação local de 1.100.1 não as substitui. Nenhum ensaio autoriza a criação de tarefas externas nem comprova a segurança de um executor de produção.
+
 ## Reabertura da fila e leitura A2
 
 Executar na cópia local completa do projeto com Rust e dependências já disponíveis, Python e Chromium local. Usar a [conferência de reabertura](CORE.md#conferência-de-reabertura) para interpretar os códigos. O teste de empacotamento recusa clones parciais. Não desativar essa recusa.
