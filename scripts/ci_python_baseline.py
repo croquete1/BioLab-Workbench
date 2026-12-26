@@ -46,6 +46,7 @@ F02 local: sete provas de supervisão e onze da reabertura elevam o piso
 unitário a 841. Cinco integrações A2 elevam o piso metadata de 17 a 22.
 Duas recusas da prova portátil elevam o piso unitário a 843 e duas
 regressões da descoberta de Chromium elevam o piso de browser a 16.
+Três verificações do arranque efetivo elevam o piso unitário a 846.
 Estas adições ainda não têm validação remota.
 Alterações deliberadas da referência exigem revisão explícita.
 """
@@ -177,6 +178,9 @@ REQUIRED_TESTS = {
         'test_browser_support.BrowserStartupTests.test_target_readiness_recovers_only_transient_transport',
         'test_browser_support.BrowserStartupTests.test_target_timeout_has_absolute_budget_and_rejects_late_reply',
         'test_browser_support.BrowserStartupTests.test_target_timeout_recovers_once_before_handshake',
+        'test_browser_support.WorkspaceBrowserTests.test_browser_refuses_sandbox_network_and_profile_overrides',
+        'test_browser_support.WorkspaceBrowserTests.test_browser_requires_complete_effective_arguments',
+        'test_browser_support.WorkspaceBrowserTests.test_platform_mismatch_and_untrusted_versions_are_refused',
         'test_ci_merge.CIMergeTests.test_checkout_observations_and_tree_mismatch',
         'test_ci_merge.CIMergeTests.test_cli_complete_pair_and_incomplete_protection',
         'test_ci_merge.CIMergeTests.test_explicit_pr_association_and_legacy_absence',

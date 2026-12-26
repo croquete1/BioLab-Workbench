@@ -116,6 +116,45 @@ class BrowserDirectoryTests(unittest.TestCase):
             folder.cleanup()
 
 
+class WorkspaceBrowserTests(unittest.TestCase):
+    profile = 'temporary-profile-never-log'
+    flags = ['chrome', *support.DEVTOOLS_FLAGS, f'--user-data-dir={profile}', 'about:blank']
+
+    def test_platform_mismatch_and_untrusted_versions_are_refused(self):
+        for host, platform in [('win32', 'Win32'), ('linux', 'Linux x86_64')]:
+            evidence = support.workspace_browser_evidence(
+                host, platform, 'Chrome/100.0.0.1', self.flags, self.profile)
+            self.assertIn(f'system={host}', evidence)
+            self.assertNotIn(self.profile, evidence)
+            bad = 'Win32' if host == 'linux' else 'Linux x86_64'
+            for renderer, version in [(bad, 'Chrome/100.0.0.1'), (None, 'Chrome/100.0.0.1'),
+                                      (platform, None), (platform, 'Chrome/100.0.0.1\nsecret')]:
+                with self.assertRaises(RuntimeError) as error:
+                    support.workspace_browser_evidence(host, renderer, version, self.flags, self.profile)
+                self.assertNotIn('secret', str(error.exception))
+
+    def test_browser_refuses_sandbox_network_and_profile_overrides(self):
+        for extra in ('--no-sandbox', '--NO-SANDBOX=0', '/no-sandbox', '--disable-web-security',
+                      '--disable-seccomp-filter-sandbox', '--disable-setuid-sandbox',
+                      '--disable-namespace-sandbox', '--single-process', '--no-proxy-server',
+                      '--proxy-bypass-list=*', '--host-resolver-rules=MAP * 192.0.2.1',
+                      '--remote-debugging-address=0.0.0.0', '--remote-debugging-port=0',
+                      '--user-data-dir=somewhere-else'):
+            with self.subTest(extra=extra), self.assertRaises(RuntimeError):
+                support.workspace_browser_evidence('linux', 'Linux x86_64', 'Chromium/100.0.0.1',
+                                                   [*self.flags, extra], self.profile)
+
+    def test_browser_requires_complete_effective_arguments(self):
+        for value in (None, [], 'flags', [*self.flags, 0], ['x'] * 513,
+                      [*self.flags, 'x' * 32769], self.flags[:-2]):
+            with self.assertRaises(RuntimeError):
+                support.workspace_browser_evidence('win32', 'Win32', 'Edg/100.0.0.1', value, self.profile)
+        for missing in support.DEVTOOLS_FLAGS:
+            with self.subTest(missing=missing), self.assertRaises(RuntimeError):
+                support.workspace_browser_evidence('win32', 'Win32', 'Edg/100.0.0.1',
+                                                   [arg for arg in self.flags if arg != missing], self.profile)
+
+
 class BrowserStartupTests(unittest.TestCase):
     def test_marker_timeout_restarts_with_distinct_profile(self):
         processes = [mock.Mock(), mock.Mock()]

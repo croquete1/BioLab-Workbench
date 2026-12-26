@@ -246,6 +246,7 @@ class WorkspaceNotebookTests(unittest.TestCase):
         with BrowserDirectory(prefix='biolab-notebook-') as directory:
             browser = Browser(directory)
             try:
+                browser.confirm_workspace_browser()
                 tools = browser.open(page, width=360, height=800)
                 self.assertEqual(tools.evaluate(PROBE, await_promise=True), [
                     'create-and-text', 'edit', 'filter', 'search', 'export',
@@ -281,6 +282,7 @@ class WorkspaceNotebookTests(unittest.TestCase):
             }]}, ensure_ascii=False), encoding='utf-8')
             browser = Browser(directory)
             try:
+                browser.confirm_workspace_browser()
                 tools = browser.open(page, width=1280)
                 root = tools.call('DOM.getDocument')['root']['nodeId']
                 node = tools.call('DOM.querySelector', nodeId=root,
@@ -314,6 +316,7 @@ class WorkspaceNotebookTests(unittest.TestCase):
             download.mkdir()
             browser = Browser(directory)
             try:
+                browser.confirm_workspace_browser()
                 tools = browser.open(page, width=1280)
                 tools.call('Browser.setDownloadBehavior', behavior='allow',
                            downloadPath=str(download))

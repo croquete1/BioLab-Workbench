@@ -125,6 +125,7 @@ class WorkspacePackageTests(unittest.TestCase):
                 (root / name).write_bytes(members.read(name))
             browser = Browser(directory)
             try:
+                browser.confirm_workspace_browser()
                 tools = browser.open(root / 'notebook.html', width=360, height=800)
                 dom = tools.call('DOM.getDocument')['root']['nodeId']
                 node = tools.call('DOM.querySelector', nodeId=dom, selector='#importar')['nodeId']

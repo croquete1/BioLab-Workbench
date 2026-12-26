@@ -26,7 +26,7 @@ from urllib.parse import urlsplit
 
 from scripts import demo_panel, hardware_compare, hardware_summary, nvidia_telemetry, report_audit_view
 from tests.e2e_demo_browser import browser_path
-from tests.browser_support import BrowserDirectory, CLEANUP_S, LOCAL_BROWSER_FLAGS
+from tests.browser_support import BrowserDirectory, CLEANUP_S, DEVTOOLS_FLAGS, workspace_browser_evidence
 
 ROOT = Path(__file__).resolve().parents[1]
 FIXTURES = ROOT / 'tests' / 'fixtures'
@@ -367,8 +367,7 @@ class Browser:
             self.profile = Path(tempfile.mkdtemp(prefix='perfil-', dir=directory))
             self.page = None
             self.process = subprocess.Popen(
-                [executable, *LOCAL_BROWSER_FLAGS,
-                 '--remote-debugging-address=127.0.0.1', '--remote-debugging-port=0',
+                [executable, *DEVTOOLS_FLAGS,
                  f'--user-data-dir={self.profile}', 'about:blank'],
                 stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
             )
@@ -417,6 +416,17 @@ class Browser:
 
     def version(self):
         return http_json(self.port, '/json/version', time.monotonic() + CALL_S).get('Browser')
+
+    def confirm_workspace_browser(self) -> None:
+        # Consultar a sessão em branco, antes de executar JavaScript do caderno.
+        version = self.page.call('Browser.getVersion')
+        command = self.page.call('Browser.getBrowserCommandLine')
+        if type(version) is not dict or type(command) is not dict:
+            raise DevToolsError('Respostas de arranque inválidas.')
+        evidence = workspace_browser_evidence(
+            sys.platform, self.page.evaluate('navigator.platform'), version.get('product'),
+            command.get('arguments'), str(self.profile))
+        print(evidence, file=sys.stderr, flush=True)
 
     def _page_target(self, timeout=STARTUP_S):
         # Uma ligação ainda não pronta não consome todo o orçamento.

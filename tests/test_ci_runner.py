@@ -292,7 +292,7 @@ class CIRunnerTests(unittest.TestCase):
 
     def test_coverage_floor_and_growth(self):
         self.assertEqual(ci.MIN_TESTS,
-                         {'unit': 843, 'browser': 16, 'keyboard': 30, 'metadata': 22})
+                         {'unit': 846, 'browser': 16, 'keyboard': 30, 'metadata': 22})
         calls = []
 
         class Fixture(unittest.TestCase):
@@ -578,7 +578,7 @@ class CIRunnerTests(unittest.TestCase):
         from collections import Counter
         self.assertEqual(set(ci.REQUIRED_TESTS), set(ci.PATTERNS))
         self.assertEqual({name: len(ids) for name, ids in ci.REQUIRED_TESTS.items()},
-                         {'unit': 843, 'browser': 16, 'keyboard': 30, 'metadata': 22})
+                         {'unit': 846, 'browser': 16, 'keyboard': 30, 'metadata': 22})
         for name, identifiers in ci.REQUIRED_TESTS.items():
             self.assertIsInstance(identifiers, frozenset)
             counts = Counter(identifier.partition('.')[0] for identifier in identifiers)
