@@ -23,6 +23,25 @@ Manutenção do validador da checklist (#19): apenas as linhas de tarefa canóni
 
 Manutenção (#29): preservar também a rejeição de critérios explicitamente identificados com checkbox malformado (por exemplo, colchetes excedentes ou separadores Unicode após o checkbox). A deteção complementa as variantes de tarefa já rejeitadas e ocorre antes das consultas de evidência. A prosa portuguesa e o formato canónico mantêm-se; não altera estados, política de aprovação ou verificação de ancestralidade.
 
+## Reabertura da fila e leitura A2
+
+Executar na cópia local completa do projeto com Rust e dependências já disponíveis, Python e Chromium local. Usar a [conferência de reabertura](CORE.md#conferência-de-reabertura) para interpretar os códigos. O teste de empacotamento recusa clones parciais. Não desativar essa recusa.
+
+```sh
+cargo fmt --all -- --check
+cargo clippy --locked --offline --all-targets -- -D warnings
+cargo build --locked --offline
+cargo test --locked --offline --test queue --test queue_cli --bin biolab-core
+python -B -m unittest discover -s tests -p "test_queue_recovery.py"
+python -B -m unittest discover -s tests -p "test_a2_view.py"
+python -B -m unittest tests.e2e_metadata
+python -B -m unittest tests.e2e_keyboard
+```
+
+Confrontar a abertura real da fila sintética com `queue-before-v1.tsv`, `queue-before-v1.json` e `queue-reopened-v1.json`. Exigir igualdade após segunda abertura, preservação dos estados finais, fila de espera e tentativas, e deteção de mutação no último registo de uma fila cheia. Verificar os 36 pares de estados, inclusivamente tarefas canceladas e falhadas. Uma interrupção abrupta ou forçada do processo de teste deve produzir o estado previsto após reabrir. Começar uma tarefa depois dessa abertura já altera a comparação.
+
+Para a vista A2, verificar a reprodução a partir do JSON e do ZIP, integridade da geração anterior, recusa de conteúdo alterado com manifesto recalculado e de pares de fila incompatíveis. Cobrir divergência com contagens totais iguais, falha de transporte, destino ocupado e leitura de campos não fiáveis como texto. Verificar a navegação por teclado, acesso ao diagnóstico e retorno, rótulos e dimensões das tabelas no navegador. Nenhuma prova autoriza execução nem atesta a terminação de uma árvore de processos de produção.
+
 ## Catálogo portátil e navegação local
 
 Na raiz do projeto, executar `python -B -m unittest discover -s tests -p "test_catalog*.py"` e os [comandos da comparação portátil](METADATA.md#comparação-portátil-do-catálogo). Conferir a recusa de membros alterados com hashes recalculados, formatos misturados, alterações de autorização, pacotes acima de 1 MiB e destinos já existentes. Usar `python -B -m unittest tests.e2e_keyboard.KeyboardTests.test_catalog_reflows_and_navigates_without_losing_values` com um Chromium local. O teste cobre 320, 375, 768 e 1 280 px, preservação de valores e navegação por Tab, Shift+Tab, Enter e Espaço.

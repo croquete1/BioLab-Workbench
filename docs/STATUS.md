@@ -8,6 +8,35 @@ A [aprovação do proprietário em regime F01 assistido](https://github.com/croq
 
 F01.2 e F01.3 continuam abertas. O job `upstream-smoke` foi ignorado nos dois runs. Mantêm-se todas as exclusões e adiamentos da #575. Antes de qualquer ensaio, demonstrar proveniência, composição e direitos do artefacto específico, qualificar o isolamento e obter revisão e autorização aplicáveis por sistema operativo. Nenhuma distribuição foi admitida.
 
+## F02.2 · Conferência local da reabertura
+
+Reserva local #11 da frente A2 pelo agente em `codex/f02-11-recuperacao-local`, base `d8f5125fcd5f7d1d24b6824482fedc07ecc91ba1`. Âmbito em `scripts/queue_recovery*.py`, testes de fila e navegador, exemplos próprios em `tests/fixtures/queue-*`, README, núcleo, validação, engenharia, estado e roadmap. Sem alteração à execução, permissões, isolamento, filas do operador ou contratos v1. A comparação existente apresenta pares de estados, mas não responde se a segunda descrição corresponde à reabertura imediata.
+
+| Prova local | Aceitação |
+|---|---|
+| Projeção | Preservar todas as tentativas, a ordem, a primeira tarefa em espera e os estados finais. Só `running` passa a `interrupted`. |
+| Conferência | Distinguir falta, adição, conflito de identidade, tentativa alterada e transição inesperada mesmo quando os totais coincidem. Separar divergência de erro. |
+| Persistência sintética | Confrontar as descrições antes e depois com `Queue::open` e `describe-queue 1` reais do projeto. Conferir a segunda abertura. |
+| Relatório | JSON e HTML locais, sem identificadores, com recusas de entradas inválidas, saídas preexistentes e relatórios modificados. Testar Windows, Linux e teclado no navegador disponível. |
+
+Continuação da mesma reserva #11 no SHA `8ea95cdc921444ce7857ff92affa348f20eae016` para ligar a conferência às exportações A2. A medição das duas exportações anteriores encontrou tabelas de 704 px numa área de 270 px. Em `scripts/a2_view*.py`, `scripts/metadata_html.py`, auxiliares de fila, testes, documentação de metadados e ficheiros já reservados, exigir uma vista opcional sem rolagem horizontal, ligação apenas a agregados coincidentes e preservação byte por byte da geração e verificação v1.
+
+Extensão #11 na base `b94e1b890facaf5262bbe97533ddff91d4bfdd83` em `src/queue.rs`, `src/main.rs`, `tests/queue_cli.rs`, `tests/e2e_metadata.py` e documentação já reservada. A única descrição Rust da fila obriga a emitir identificadores para conferir uma reabertura. Exigir um diagnóstico nativo só por stdin sobre dois TSV completos, sem novas dependências ou escrita na fila. Confrontar com a abertura sintética e com o diagnóstico Python. Distinguir divergência, dados inválidos e falhas de transporte, sem revelar registos.
+
+### Resultados locais da conferência
+
+- `8ea95cdc921444ce7857ff92affa348f20eae016` introduziu a [projeção e conferência da fila](CORE.md#conferência-de-reabertura). Duas das nove tarefas passam de em curso a interrompidas. Permanecem 3 007 tentativas, duas tarefas canceladas e uma falhada. O controlo negativo troca estados e tentativas mantendo os totais. Há duas transições inesperadas, uma subida e uma descida de tentativas. O código 3 distingue a divergência dos erros 1 e 2.
+- `b94e1b890facaf5262bbe97533ddff91d4bfdd83` acrescentou a [vista de leitura A2](METADATA.md#vista-de-leitura-a2). A vista confere o ZIP ou JSON e só inclui o diagnóstico se os dois documentos reproduzirem todos os agregados da fila. A exportação canónica de referência manteve o SHA-256 `eb258694e7ef60f7511c8a2999a279744232b81ffc199b84cb01e0e3c3a0426b`. Foram recusados um HTML modificado com manifesto recalculado e um par com totais iguais mas estados trocados.
+- `a76617b87a095bf081c965ce7a27c6df4c460679` acrescentou `check-queue-recovery 1` ao núcleo. Os dois TSV são verificados em memória, sem exportar chaves. A prova de saída abrupta e morte forçada usa bytes persistidos pelos processos próprios de teste. Foi detetada uma intervenção após a reabertura. Os 36 pares de estados concordaram com o diagnóstico Python e uma alteração apenas na última das 10 000 tarefas foi detetada.
+
+No Windows x64, Clippy sem avisos, formatação e compilação offline com Rust 1.100.1. Na revisão nativa passaram 230 testes Rust em 14 alvos, com oito omissões previstas, e os 22 testes de integração de metadados. Na revisão da vista com Python 3.14.4, a bateria completa registou 1 170 testes, com 1 160 aprovados e dez omissões previstas. A primeira tentativa com 3.12.16 expôs incompatibilidade de versão, codificação e recusa correta do clone parcial. Para a prova completa foram reconstituídos os objetos alcançáveis do SHA exato numa pasta temporária sem remotos, sem objetos em falta, com `git fsck --full --strict`. Foi usado UTF-8 no pai e nos filhos.
+
+Com Chromium local, a seleção do binário em cache e os limites a ligações externas mantiveram a sandbox do navegador. Passaram os 14 testes de navegador e os 33 de teclado. As três páginas da fila apresentaram 448 células em 24 combinações de página e largura. Nas quatro vistas A2, verificados acesso por teclado, hashes declarados, matrizes, semântica e largura de 154 tabelas em 28 combinações de 320 a 1 280 px. As exportações anteriores são preservadas. Sem leitor de ecrã nem teclado físico.
+
+Em Linux x64, os 17 testes dos novos diagnósticos passaram no contentor Ubuntu descartável de leitura limitada, sem rede, montagens do anfitrião ou privilégios, Python 3.12.3 e módulos portáteis verificados de 3.12.16. Os seis documentos da fila e quatro vistas A2 foram reproduzidos byte por byte face ao Windows. Verificação de cada vista a partir do ZIP e do JSON. Rust e Chromium nativos em Linux não foram ensaiados neste lote.
+
+Revisão técnica pelo agente, sem independência, dos diffs entre a base reservada e os três SHAs acima. Corrigidos o reconhecimento de entradas nulas, a distinção de falhas de transporte, o acesso em ecrãs estreitos e a dependência desnecessária de `unittest.mock` na preparação de exemplos. Sem alterações à política, ao isolamento ou às operações da fila. Trabalho local solicitado pelo proprietário, sem contactos, GitHub Actions, publicação, integração ou fecho de critérios. Mantêm-se 4/47 critérios e 1/14 fases. Para avançar na aceitação da F02.2, repetir as provas nativas em Linux com a ferramenta aprovada disponível e cumprir a [revisão da supervisão e limpeza](CORE.md#f022--revisão-técnica-do-isolamento-de-processos).
+
 ## F02.1 · Catálogo portátil e verificação no navegador
 
 Continuação da reserva local #9 pelo agente em `codex/f02-9-a2-recursos-locais`, base `944228f3da0509c3bd88fedff6fead1aa7a9c00b`. Âmbito em `scripts/catalog_*`, formato e leitura comum de pacotes, testes correspondentes, README, roadmap, estado, validação, engenharia e metadados. O ensaio inicial no Chromium com 375 px deixou apenas 319 px visíveis para tabelas de 865 e 850 px. Exigir leitura sem deslocação horizontal, sem perda de cabeçalhos, operação por teclado e conferência integral da comparação guardada com os mesmos dados projetados. Preservar JSON e pacotes anteriores.

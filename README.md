@@ -167,6 +167,18 @@ Consultar [relatório de metadados](docs/METADATA.md). Estão disponíveis expor
 
 Para identificar o que mudou entre duas exportações, a [comparação de recursos A2](docs/METADATA.md#variações-de-requisitos-e-de-recursos-observados) separa a variação dos requisitos da variação observada, incluindo medições em falta.
 
+### 5. Conferir a reabertura de uma fila
+
+Na raiz do projeto, gerar uma [previsão de reabertura](docs/CORE.md#conferência-de-reabertura) e confrontá-la com uma segunda leitura. Os exemplos usam apenas descrições sintéticas.
+
+```sh
+python -B -m scripts.queue_recovery --before tests/fixtures/queue-before-v1.json --format html --synthetic --output previsao.html
+python -B -m scripts.queue_recovery --before tests/fixtures/queue-before-v1.json --after tests/fixtures/queue-reopened-v1.json --format html --synthetic --output leitura.html
+python -B -m scripts.queue_recovery --before tests/fixtures/queue-before-v1.json --after tests/fixtures/queue-reopened-v1.json --format html --synthetic --verify leitura.html
+```
+
+O [núcleo Rust](docs/CORE.md#conferência-de-reabertura) também aceita dois TSV em stdin sem expor chaves na resposta. Uma divergência devolve código 3. O diagnóstico não abre a fila para operação nem retoma tarefas. Para consultar uma exportação de metadados já guardada, `python -B -m scripts.a2_view zip relatorio.zip --output vista.html` cria uma [vista de leitura A2](docs/METADATA.md#vista-de-leitura-a2) no novo destino.
+
 ## Arquitetura e recursos
 
 | Camada | Tecnologia / direção |

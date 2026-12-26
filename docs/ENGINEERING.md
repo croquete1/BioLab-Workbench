@@ -2,6 +2,12 @@
 
 Referência complementar de implementação e aceitação. AGENTS.md rege a autoridade e o ROADMAP.md é a única checklist de progresso. Estas regras adaptam padrões de projetos anteriores ao BioLab Workbench; não comprovam que qualquer funcionalidade esteja implementada. Sem copiar código, dados ou regras de negócio de outros projetos.
 
+## Transições e totais da fila
+
+Duas tarefas podem trocar estados ou números de tentativa sem alterar uma única contagem agregada. Para conferir uma reabertura, comparar os registos completos e publicar apenas os desvios agregados. Validar o segundo documento até ao fim antes de classificar uma diferença. Reutilizar a regra do núcleo e confrontá-la com a persistência observada, incluindo uma interrupção real do processo de teste. Distinguir cuidadosamente o estado registado da existência de processos ou descendentes.
+
+Para preservar exportações verificadas, usar uma vista de leitura separada e voltar a derivá-la do modelo validado. Uma alteração de apresentação não deve invalidar os pacotes canónicos anteriores.
+
 ## Relatórios responsivos e reprodução local
 
 Uma tabela com rolagem própria pode esconder cinco das sete colunas sem alargar o documento. Medir a largura do documento, da tabela e das células. Verificar os cabeçalhos na árvore de acessibilidade, o foco após seguir cada ligação e o conteúdo com detalhes expandidos. Testar também o catálogo máximo com nomes longos. No pacote portátil, calcular tabela e JSON a partir das mesmas projeções validadas. Recalcular todos os membros ao conferir, mesmo com manifesto válido.

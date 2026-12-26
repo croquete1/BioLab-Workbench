@@ -376,6 +376,28 @@ O verificador A2 recalcula as frações, os pedidos e as diferenças, confronta 
 
 Para validar o contrato novo sem dados da máquina, executar `python -B -m unittest discover -s tests -p test_a2_process_limits.py`. A bateria `python -B -m scripts.run_ci_tests metadata` inclui a passagem pela CLI Rust compilada localmente.
 
+## Vista de leitura A2
+
+Para abrir uma exportação A2 num ecrã estreito, gerar uma vista a partir do JSON canónico ou do ZIP correspondente. Escolher o tipo de entrada explicitamente.
+
+```sh
+python -B -m scripts.a2_view zip relatorio.zip --output vista.html
+python -B -m scripts.a2_view json relatorio.json --verify vista.html
+```
+
+Os exemplos pressupõem duas representações do mesmo modelo. O leitor usa a conferência integral da exportação v1. Para ZIP, confirma estrutura, manifesto, instruções e as representações originais. A seguir produz HTML de leitura a partir do modelo validado. Não copia o HTML recebido. A vista conserva as tabelas e os títulos, mostra os rótulos nas células em ecrãs estreitos e permite percorrer o índice por teclado. As apresentações v1 e os verificadores anteriores mantêm o contrato original.
+
+Se o relatório contém uma comparação de fila guardada com `--previous-queue` e `--queue`, indicar ambas as descrições para acrescentar a [conferência de reabertura](CORE.md#conferência-de-reabertura).
+
+```sh
+python -B -m scripts.a2_view zip relatorio.zip --before antes.json --after depois.json --output vista-fila.html
+python -B -m scripts.a2_view zip relatorio.zip --before antes.json --after depois.json --verify vista-fila.html
+```
+
+Sem o par, a vista não infere a reabertura dos agregados. Com o par, exige igualdade integral da matriz, estados, tentativas e contadores da comparação A2 reconstruída. Uma coincidência não autentica a origem nem identifica de forma única a fila. A diferença entre o par fornecido e o agregado guardado impede publicação e devolve 2. Quando o par reproduz o agregado, mas diverge da reabertura prevista, a vista inclui o diagnóstico e o comando devolve 3. Falhas de transporte devolvem 1. Uma execução bem-sucedida sem divergência devolve 0.
+
+A marca `--synthetic` é declarada pelo operador. A vista pode conter referências e metadados privados da exportação, mas não republica chaves ou identificadores das tarefas da fila. Respeitar o limite de 1 MiB por exportação A2, 3 MiB por descrição de fila e 8 MiB por vista. Usar ficheiros locais de confiança quanto ao caminho. Guardar a exportação original para voltar a conferir a vista.
+
 ## Comparação portátil do catálogo
 
 Na raiz do projeto, gerar uma comparação sintética e conferi-la sem extrair ou executar o conteúdo.

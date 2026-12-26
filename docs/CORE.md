@@ -205,6 +205,40 @@ biolab-core describe-queue 1 < fila.tsv
 
 Cobertura candidata: 43 testes de integração da biblioteca em Linux e 41 em Windows (mais três auxiliares executados em subprocesso e três benchmarks manuais ignorados no CI) (`cargo test --test queue`), incluindo reabertura após "falha" do processo, gravação falhada sem alterar memória nem disco, 14 ficheiros corrompidos (incluindo ficheiros sem `\n` final, que podem ter a última linha truncada), segunda abertura recusada, bloqueio antigo que falha fechado, handle libertado em erro com sidecar preservado e 8 aberturas concorrentes com exatamente um dono; 3 testes do comando (`cargo test --test queue_cli`) com JSON exato e rejeições sem stdout; testes unitários em `queue.rs` injetam uma falha de sincronização após o `rename` para verificar a coerência do estado, a recusa de mutações, a reabertura, a idempotência e a recuperação com libertação do bloqueio. Outro teste unitário provoca falha de `rename` e confirma a limpeza apenas do candidato adquirido; as regressões de integração preservam temporários preexistentes, incluindo um diretório com sentinela e, em Unix, um link simbólico e um link pendente (nem o alvo nem o link são alterados), e provam esgotamento e retoma. No Windows a regressão de links não corre, porque criar links simbólicos exige privilégio ou modo de programador; aí a preservação de links assenta em `symlink_metadata` e `create_new`, sem prova no CI. A regressão de mudança de diretório usa um subprocesso e dois destinos descartáveis, preservando a fila e o bloqueio alheios e confirmando a reabertura da fila original. Os testes usam ficheiros descartáveis; não simulam uma falha de energia física. As duas regressões da fronteira de tentativas cobrem a última tentativa válida, a recuperação, a recusa de requeue sem mutação, a idempotência, o avanço das tarefas seguintes e o cancelamento explícito de registos legados esgotados. A prova de capacidade inclui 10 000 tarefas, duplicado tardio, excesso de capacidade, truncagem e campos excedentes. A validação efetiva corresponde ao CI do SHA integrado, não à mera definição dos testes. Limitações: o bloqueio nativo só coordena escritores cooperantes sobre o mesmo sidecar estável; `rename` sobre o destino é atómico no mesmo sistema de ficheiros local, não em partilhas de rede; não há executor, cancelamento de processos nem retoma automática. F02.2 continua aberta.
 
+### Conferência de reabertura
+
+O comando `biolab-core check-queue-recovery 1` lê dois TSV v1 canónicos por stdin. Cada documento tem cabeçalho, linhas terminadas em LF, no máximo 10 000 tarefas e 2 MiB. Entre o LF final do primeiro documento e o cabeçalho seguinte, inserir a linha ASCII `---` terminada em LF. Máximo total de 4 194 308 bytes. Trabalhar sobre cópias guardadas, sem capturar o ficheiro durante uma escrita. Nunca normalizar uma captura truncada.
+
+O núcleo verifica primeiro ambos os documentos. Sobre a primeira lista em memória aplica a mesma função de transformação de estados de `Queue::open`. Exige igualdade integral dos registos, incluindo ordem, ID, chave de idempotência, adaptador e tentativa. Uma tarefa em curso passa a interrompida. As restantes conservam o estado. Isto inclui tarefas canceladas e falhadas. O comando não recebe caminhos, não adquire o bloqueio e não grava dados.
+
+| Código | Interpretação no comando Rust |
+|---|---|
+| 0 | Projeção compatível. JSON v1 `declared_queue_reopening_check` com número de tarefas, mudanças de `running` para `interrupted`, tentativas, cancelamentos e falhas. |
+| 1 | Falha de transporte. Descartar qualquer saída parcial. |
+| 2 | Argumentos, versão, limites, separador ou pelo menos um documento inválido. |
+| 3 | Documentos válidos com divergência. Diagnóstico genérico em stderr. |
+
+Após `cargo build --locked --offline`, este exemplo Python envia ao binário uma cópia sintética e a projeção prevista. A conversão de CRLF aplica-se exclusivamente à fixture versionada, que pode ter sido convertida pelo Git no checkout Windows.
+
+```python
+from pathlib import Path
+import subprocess
+import sys
+
+binary = Path("target/debug") / ("biolab-core.exe" if sys.platform == "win32" else "biolab-core")
+before = Path("tests/fixtures/queue-before-v1.tsv").read_bytes().replace(b"\r\n", b"\n")
+after = before.replace(b"\trunning\t", b"\tinterrupted\t")
+result = subprocess.run([binary, "check-queue-recovery", "1"],
+                        input=before + b"---\n" + after, timeout=10)
+raise SystemExit(result.returncode)
+```
+
+O [diagnóstico de descrições guardadas](../README.md#5-conferir-a-reabertura-de-uma-fila) aceita o JSON v1 integral de `describe-queue 1` com até 3 MiB por documento. Proteger essas entradas, que incluem chaves e identificadores. Os resultados só contêm agregados. Com `--before` isolado o resultado é `projection`, sem alegar verificação. Com `--after` a saída distingue `consistent` de `divergent`. O diagnóstico separa tarefas em falta, novas, com conflito de identidade, com mais ou menos tentativas e com transição imprevista. Não somar estas categorias. Uma tarefa pode surgir em mais de uma.
+
+Em Python, `--format json` é o formato predefinido e `--format html` acrescenta a apresentação para leitura. `--synthetic` assinala exemplos. `--output` publica exclusivamente num novo destino. `--verify` exige os mesmos argumentos e compara todos os bytes sem abrir a página no navegador. O código 3 acompanha um relatório válido com divergências, mesmo quando reproduzido exatamente. Uma falha de transporte prevalece com 1. Um relatório alterado devolve 2.
+
+A comparação só descreve o intervalo imediato entre a interrupção e a abertura seguinte. Qualquer intervenção posterior, mesmo legítima, pode produzir divergência. Não comprova identidade da fila, cronologia, saída de processos, persistência após perda de energia ou autorização de retoma. A [vista A2](METADATA.md#vista-de-leitura-a2) pode reunir a conferência e os metadados que tenham os mesmos agregados.
+
 ### Ciclo de vida observado por tentativa
 
 Para resultados assíncronos usar `record_process_reports(&[ProcessReport { id, attempt, adapter_id, end }])`. Obter o par ID e tentativa em `start_batch` depois da gravação. Conservar a associação com a fila, o adaptador e o handle original. A API confere cada tentativa em running antes de publicar o lote inteiro. Recusa IDs repetidos, desconhecidos, adaptadores trocados e tentativas antigas ou futuras sem gravar um prefixo. Mantém o documento v1 e as operações administrativas anteriores.
