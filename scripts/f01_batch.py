@@ -1,12 +1,16 @@
 """Conferir o lote F01 sem executar candidatos nem gerar autorizações."""
 import argparse
+import hashlib
 from http.client import HTTPException
 import json
+import sys
+from typing import BinaryIO
 from urllib.error import HTTPError
 from urllib.request import Request
 
 from scripts import f01_artifact_smoke as smoke
 from scripts import f01_build_plan as builds
+from scripts import f01_materials as materials
 
 # Ordem fixa Linux, Windows. Uma mudança exige rever o lote antes de o reutilizar.
 SYSTEMS = ("linux", "windows")
@@ -25,9 +29,61 @@ PLANS = {
     ),
 }
 SCOPES = (
-    "4cdc9b1f46bf8cfeb4f51b2806c84f5a60c3cf7622f0cb14b9e3df44666efa40",
-    "4a01732c28f1af029126a5c16f922c6fdd345067ab9ea6b0a8716f7ac71628a5",
+    "f6d7482f50e1b4e9252ee3f5f9a75ba0f47b971b00cb4eb89f62a71524a83aad",
+    "9cb56be9893a5f660518d518360e4fb4cf1bd5ca69edbd057a957dbef40a69d3",
 )
+
+
+def check_sources(stream: BinaryIO) -> dict:
+    """Conferir inventários e ficheiros fixados, sem extrair a árvore."""
+    plans = batch()["builds"]
+    reports = {}
+    for candidate in sorted(PLANS):
+        source = builds.SOURCES[candidate]
+        tree = builds.metadata_frame(stream)
+        builds.check_material(source, "git-tree", tree)
+        entries = {}
+        for row in tree.removesuffix(b"\0").split(b"\0"):
+            header, path = row.decode("utf-8").split("\t", 1)
+            mode, kind, oid = header.split()
+            if kind != "blob" or path in entries or mode not in {"100644", "100755", "120000"}:
+                raise ValueError("entrada Git inesperada")
+            entries[path] = (mode, oid)
+        prefix = "wrappers/python/openmm/app/data/"
+        resources = {}
+        if candidate == "openmm":
+            resources = {path.removeprefix(prefix): oid for path, (_, oid) in entries.items()
+                         if path.startswith(prefix)}
+            rows = materials.exclusion_rows()
+            if (not resources or len(resources) != len(rows)
+                    or resources != {row["path"]: row["git_blob"] for row in rows}):
+                raise ValueError("exclusões OpenMM divergentes")
+        excluded = set(resources.values())
+        aliases = sorted(path for path, (_, oid) in entries.items()
+                         if oid in excluded and not path.startswith(prefix))
+        total = 0
+        for path in sorted(source.files):
+            mode, oid = entries.get(path, (None, None))
+            if mode not in ("100644", "100755") or oid in excluded:
+                raise ValueError("material não regular, ausente ou excluído")
+            data = builds.metadata_frame(stream)
+            builds.check_material(source, path, data)
+            # SHA-1 identifica o objeto Git. O SHA-256 independente acima fixa os bytes.
+            blob = hashlib.sha1(b"blob %d\0" % len(data) + data, usedforsecurity=False)
+            if blob.hexdigest() != oid:
+                raise ValueError("material divergente da árvore")
+            total += len(data)
+        reports[candidate] = {
+            "commit": source.commit, "entries": len(entries), "files": len(source.files),
+            "bytes": total, "excluded_aliases": aliases,
+            "excluded_paths": len(resources), "excluded_blobs": len(excluded),
+            "symlinks": sum(mode == "120000" for mode, _ in entries.values()),
+            "plans": [item["sha256"] for item in plans if item["plan"]["candidate"] == candidate],
+        }
+    if stream.read(1):
+        raise ValueError("bytes adicionais")
+    return {"sources": reports, "execution": "NOT_RUN", "execution_authorized": False,
+            "attestation_verified": False}
 
 
 def registry_status(url: str) -> str:
@@ -79,9 +135,13 @@ def batch(*, check_registries: bool = False) -> dict:
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--check-registries", action="store_true")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--check-registries", action="store_true")
+    mode.add_argument("--check-sources", action="store_true")
     options = parser.parse_args()
     try:
-        print(json.dumps(batch(check_registries=options.check_registries), sort_keys=True))
-    except ValueError as error:
-        parser.error(str(error))
+        result = (check_sources(sys.stdin.buffer) if options.check_sources
+                  else batch(check_registries=options.check_registries))
+        print(json.dumps(result, sort_keys=True))
+    except (ValueError, OSError):
+        parser.error("Lote F01 inválido ou divergente dos materiais fixados")

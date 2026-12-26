@@ -247,6 +247,16 @@ class BuildPlanTests(unittest.TestCase):
             build.check_statements(json.dumps(record).encode(), "rdkit", "linux-x64")
 
     def test_identical_undeclared_parameters_are_rejected(self):
+        for path, key in (((), "extra"), (("predicate",), "materials"),
+                          (("predicate", "runDetails"), "byproducts"),
+                          (("predicate", "runDetails", "metadata"), "parameters")):
+            record = self.statement_pair()
+            for item in record["statements"]:
+                for part in path:
+                    item = item[part]
+                item[key] = [{"undeclared": True}]
+            with self.subTest(key=key), self.assertRaises(ValueError):
+                build.check_statements(json.dumps(record).encode(), "rdkit", "linux-x64")
         record = self.statement_pair()
         for statement in record["statements"]:
             definition = statement["predicate"]["buildDefinition"]

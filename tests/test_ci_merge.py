@@ -11,7 +11,7 @@ from unittest.mock import patch
 
 from scripts import check_ci_merge as merge
 from scripts import check_ci_protection as ci
-from test_ci_protection import execution, jobs, ruleset, steps_for
+from test_ci_protection import execution, jobs, ruleset, steps_for, with_f01
 
 BASE, HEAD, MERGED = 'b' * 40, 'a' * 40, 'c' * 40
 VERSIONS = ('1.100.1', '1.90.0', '1.89.0')
@@ -61,6 +61,24 @@ def with_association(data):
 
 
 class CIMergeTests(unittest.TestCase):
+    def test_f01_requires_both_inactive_jobs_and_only_the_sixteen_actual_checkouts(self):
+        data = with_association(fixtures())
+        for index in (2, 4):
+            with_f01(data[index])
+        original = copy.deepcopy(data)
+        self.assertEqual(merge.check_pair(*data, **SELECTION, f01=True), VERSIONS)
+        self.assertEqual(data, original)
+        with self.assertRaises(ValueError):
+            merge.check_pair(*data, **SELECTION)
+        for i, stage in ((2, 'pre_jobs'), (4, 'post_jobs')):
+            manual = data[i]['jobs'][-1]
+            with patch.dict(manual, runner_id=9), self.assertRaises(ValueError):
+                merge.check_pair(*data, **SELECTION, f01=True)
+            with patch.dict(data[-1][stage][0], job_id=manual['id']), self.assertRaises(ValueError):
+                merge.check_pair(*data, **SELECTION, f01=True)
+        with patch.dict(data[4]['jobs'][-1], id=data[2]['jobs'][-1]['id']), self.assertRaises(ValueError):
+            merge.check_pair(*data, **SELECTION, f01=True)
+
     def test_explicit_pr_association_and_legacy_absence(self):
         for data in (fixtures(), with_association(fixtures())):
             original = copy.deepcopy(data)

@@ -19,7 +19,7 @@ import zipfile
 from scripts import f01_artifact_smoke
 
 
-def _wheel_bytes(*, extra: tuple[str, bytes, int] | None = None,
+def _wheel_bytes(*, extra: tuple[str, bytes, int] | None = None, platform: str = "linux",
                  corrupt_record: bool = False) -> bytes:
     files = {
         "rdkit/__init__.py": b"# synthetic package\n",
@@ -30,7 +30,7 @@ def _wheel_bytes(*, extra: tuple[str, bytes, int] | None = None,
         ),
         "rdkit-2026.9.3.dist-info/WHEEL": (
             b"Wheel-Version: 1.0\nRoot-Is-Purelib: false\n"
-            b"Tag: cp315-cp315-manylinux_2_28_x86_64\n"
+            + f"Tag: {f01_artifact_smoke.RDKIT_WHEELS[platform].python_tag}\n".encode()
         ),
     }
     modes: dict[str, int] = {}
@@ -183,6 +183,9 @@ class F01ArtifactSmokeTests(unittest.TestCase):
         self.assertIn('MolFromSmiles("CCO")', source)
         self.assertIn('CalcMolFormula(mol)', source)
         self.assertIn('"C2H6O"', source)
+        self.assertIn('error.winerror != 5', source)
+        self.assertIn('error.errno not in (errno.EROFS, errno.EACCES)', source)
+        self.assertIn('raise SystemExit("guard refusal unconfirmed")', source)
         self.assertNotIn("subprocess", source)
         with self.assertRaises(f01_artifact_smoke.ArtifactError):
             f01_artifact_smoke.rdkit_probe_code("/candidate\nimport os")
@@ -436,6 +439,7 @@ class F01ArtifactSmokeTests(unittest.TestCase):
         result = {
             "candidate": "rdkit",
             "version": spec.version,
+            "rdkit_runtime_version": "2026.09.3",
             "python_version": "3.15.3",
             "synthetic_atoms": 3,
             "synthetic_formula": "C2H6O",
@@ -448,6 +452,48 @@ class F01ArtifactSmokeTests(unittest.TestCase):
         }
         parsed = f01_artifact_smoke._parse_result(json.dumps(result).encode("ascii"), spec, 200)
         self.assertEqual(parsed["synthetic_formula"], "C2H6O")
+        for field, wrong in (("version", "2026.09.3"), ("rdkit_runtime_version", "2026.9.3")):
+            with self.assertRaises(f01_artifact_smoke.ArtifactError):
+                f01_artifact_smoke._parse_result(json.dumps({**result, field: wrong}).encode(), spec, 200)
+        api = f01_artifact_smoke
+        cid = "a" * 64
+        linux = dict(result)
+        del linux["peak_commit_bytes"]
+        frame = (api.RESULT_MARKER + json.dumps(linux) + "\n").encode("ascii")
+        windows_frame = (api.RESULT_MARKER + json.dumps(result) + "\r\n").encode("ascii")
+        self.assertEqual(api.parse_marked_result(windows_frame, spec, 200), result)
+        for invalid in (
+            b"extra" + windows_frame, windows_frame + b"extra", windows_frame * 2,
+            windows_frame.replace(b"{", b'{"network_blocked":false,', 1),
+            windows_frame.replace(b"{", b'{"network_\\u0062locked":false,', 1),
+            windows_frame.replace(b"{", b"{\xff", 1),
+        ):
+            with self.assertRaises(api.ArtifactError):
+                api.parse_marked_result(invalid, spec, 200)
+        for raw, status, timeout in (
+            (frame, 0, False), (frame, 1, False), (frame, 0, True),
+            (frame + frame, 0, False), (b"noise" + frame, 0, False),
+            (frame.rstrip(), 0, False), (b"x" * 8192, 0, False),
+        ):
+            with self.subTest(size=len(raw), status=status, timeout=timeout), \
+                    mock.patch.object(api.subprocess, "Popen") as popen, \
+                    mock.patch.object(api.threading, "Timer") as timer:
+                child = popen.return_value.__enter__.return_value
+                child.stdout = io.BytesIO(raw)
+                child.wait.return_value = status
+                if timeout:
+                    timer.return_value.start.side_effect = lambda: timer.call_args.args[1]()
+                if raw == frame and not status and not timeout:
+                    output = api._start_attached(cid)
+                    self.assertEqual(api.parse_marked_result(output, api.RDKIT_WHEELS["linux"], 200), linux)
+                else:
+                    with self.assertRaises(api.ArtifactError):
+                        api._start_attached(cid)
+                self.assertEqual(popen.call_args.args[0], ["docker", "start", "--attach", cid])
+                self.assertLessEqual(child.stdout.tell(), api.MAX_RESULT_BYTES + len(api.RESULT_MARKER) + 2)
+                timer.return_value.cancel.assert_called_once()
+                if timeout:
+                    child.kill.assert_called_once()
         result["python_version"] = "3.14.11"
         with self.assertRaisesRegex(f01_artifact_smoke.ArtifactError, "diverge"):
             f01_artifact_smoke._parse_result(json.dumps(result).encode("ascii"), spec, 200)
@@ -520,6 +566,11 @@ class F01ArtifactSmokeTests(unittest.TestCase):
             f01_artifact_smoke._validate_linux_candidate_inspect(
                 document, candidate, config_id,
             )
+            for state in ("running", "exited"):
+                with self.assertRaisesRegex(f01_artifact_smoke.ArtifactError, "estado"):
+                    f01_artifact_smoke._validate_linux_candidate_inspect(
+                        {**document, "State": {"Status": state}}, candidate, config_id,
+                    )
             document["Mounts"][0]["RW"] = True
             with self.assertRaisesRegex(f01_artifact_smoke.ArtifactError, "mount"):
                 f01_artifact_smoke._validate_linux_candidate_inspect(

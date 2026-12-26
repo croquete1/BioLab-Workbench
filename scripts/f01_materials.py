@@ -95,12 +95,16 @@ def viewer_lock(data: bytes, *, direct_sass: bool = False) -> dict[str, object]:
     return result
 
 
-def exclusions() -> dict[str, int]:
+def exclusion_rows() -> list[dict]:
     with INDEX.open("rb") as stream:
         raw = read_small(stream).replace(b"\r\n", b"\n")
     if hashlib.sha256(raw).hexdigest() != INDEX_SHA256:
         raise ValueError
-    return {entry["git_blob"]: entry["size"] for entry in json.loads(raw)}
+    return json.loads(raw)
+
+
+def exclusions() -> dict[str, int]:
+    return {entry["git_blob"]: entry["size"] for entry in exclusion_rows()}
 
 
 def read_prefix(stream: BinaryIO, limit: int) -> bytes:

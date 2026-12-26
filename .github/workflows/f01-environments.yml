@@ -1,0 +1,41 @@
+name: F01 synthetic environments
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/f01-environments.yml'
+      - 'scripts/f01_*.py'
+      - 'tests/test_f01_*.py'
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/f01-environments.yml'
+      - 'scripts/f01_*.py'
+      - 'tests/test_f01_*.py'
+permissions:
+  contents: read
+jobs:
+  synthetic:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, windows-2025]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          fetch-depth: 1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: '3.15.3'
+      - name: Confirmar runtime e registar imagem
+        run: |
+          python -c "import os,sys; print(os.environ['ImageOS'],os.environ['ImageVersion'],sys.version); sys.exit(0 if sys.implementation.name == 'cpython' and sys.version_info[:4] == (3,15,3,'final') else 1)"
+      - name: Obter imagem Ubuntu da fixture
+        if: runner.os == 'Linux'
+        run: docker pull ubuntu@sha256:261d8cb462e9e7dba34577fd5e443220b1d9cc650157958bbab4523a5c5124e2
+      - name: Provar isolamento sintético
+        run: python -m scripts.f01_sandbox ${{ runner.os == 'Windows' && 'windows' || 'linux' }}
+        env:
+          F01_RUNNER_ENVIRONMENT: ${{ runner.environment }}

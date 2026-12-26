@@ -461,7 +461,8 @@ def check_observed(stream: BinaryIO, candidate: str, system: str) -> dict[str, o
 
 def check_pair(statements: object, measurements: object, plan_sha256: str,
                required: list[dict[str, object]], *,
-               run_repository: str = "croquete1/BioLab-Workbench") -> dict[str, object]:
+               run_repository: str = "croquete1/BioLab-Workbench",
+               with_receipt: bool = False) -> dict[str, object]:
     result = compare(json.dumps(measurements).encode(), plan_sha256)
     if not isinstance(statements, list) or len(statements) != 2:
         raise ValueError
@@ -478,6 +479,14 @@ def check_pair(statements: object, measurements: object, plan_sha256: str,
                     or set(definition) != {"buildType", "externalParameters", "resolvedDependencies"}):
                 raise ValueError
             details = predicate["runDetails"]
+            # Só o perfil com recibo já conferido aceita o produto auxiliar.
+            fields = {"builder", "metadata"}
+            if with_receipt:
+                fields.add("byproducts")
+            if (set(statement) != {"_type", "predicateType", "subject", "predicate"}
+                    or set(predicate) != {"buildDefinition", "runDetails"}
+                    or set(details) != fields or set(details["metadata"]) != {"invocationId"}):
+                raise ValueError
             run = details["metadata"]["invocationId"]
             materials = definition["resolvedDependencies"]
             # Both runs can contain the same undeclared dependency. Compare each to the plan.

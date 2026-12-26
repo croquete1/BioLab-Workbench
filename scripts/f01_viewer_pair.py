@@ -75,6 +75,18 @@ def measure(stream: BinaryIO, key: str) -> dict:
     return _inspect(stream, key)[0]
 
 
+def materials(system: str) -> list[dict]:
+    inputs = profile(system)["input_sha256"]
+    required = builds.required_materials("molstar", system)
+    if not set(inputs).issubset({row["uri"].removeprefix("file:") for row in required}):
+        raise ValueError("Material do viewer ausente do inventário")
+    for item in required:
+        name = item["uri"].removeprefix("file:")
+        if name in inputs:
+            item["digest"] = {"sha256": inputs[name]}
+    return required
+
+
 def compare(stream: BinaryIO, system: str) -> dict:
     document = profile(system)
     key = builds.fingerprint(document)
@@ -83,12 +95,7 @@ def compare(stream: BinaryIO, system: str) -> dict:
     measured = [first, measure(stream, key)]
     if stream.read(1):
         raise ValueError("Dados excedentes")
-    required = builds.required_materials("molstar", system)
-    for item in required:
-        name = item["uri"].removeprefix("file:")
-        if name in document["input_sha256"]:
-            item["digest"] = {"sha256": document["input_sha256"][name]}
-    result = builds.check_pair(statements, measured, key, required)
+    result = builds.check_pair(statements, measured, key, materials(system))
     return {**result, "artifacts_observed": 2, "codec_absence_proven": False,
             "composition": report}
 

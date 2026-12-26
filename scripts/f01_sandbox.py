@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+from contextlib import ExitStack
 import hashlib
 import json
 import math
@@ -14,10 +15,11 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import uuid
 
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, BinaryIO, Callable
 
 if TYPE_CHECKING:
     from .f01_artifact_smoke import WheelSpec
@@ -125,24 +127,18 @@ if timeout 8 awk 'BEGIN { payload = sprintf("%4096s", "x"); while (1) payload = 
 fi
 memory_oom_kills_after=$(awk '$1 == "oom_kill" {print $2}' /sys/fs/cgroup/memory.events)
 test "$memory_oom_kills_after" -gt "$memory_oom_kills_before"
-(
-  attempts=0
-  while [ "$attempts" -lt 200 ]; do
-    read event_name event_count < /sys/fs/cgroup/pids.events
-    if [ "$event_name" = "max" ] && [ "$event_count" -gt 0 ]; then
-      echo "F01_PIDS_LIMIT_EVENTS=$event_count"
-      exit 0
-    fi
-    sleep 0.1 2>/dev/null || true
-    attempts=$((attempts + 1))
-  done
-) &
+# PID 1 reads the cumulative counter without spawning a polling process in the tested cgroup.
+read event_name pids_before < /sys/fs/cgroup/pids.events
+test "$event_name" = max
 # Keep PID 1 alive before the host starts filling the cgroup's remaining slots.
 sleep 15 &
 keep_alive_pid=$!
 echo F01_LINUX_PROCESS_TEST_READY=1
 wait "$keep_alive_pid"
-wait
+read event_name pids_after < /sys/fs/cgroup/pids.events
+test "$event_name" = max
+test "$pids_after" -gt "$pids_before"
+echo "F01_PIDS_LIMIT_EVENTS=$((pids_after - pids_before))"
 memory_peak=$(cat /sys/fs/cgroup/memory.peak)
 cpu_usec=$(awk '$1 == "usage_usec" {print $2}' /sys/fs/cgroup/cpu.stat)
 memory_oom_kill_events=$((memory_oom_kills_after - memory_oom_kills_before))
@@ -732,7 +728,106 @@ def _require_success(result: subprocess.CompletedProcess[str], operation: str) -
     return result.stdout.strip()
 
 
-def linux_create_command(name: str, cidfile: Path, marker: str) -> list[str]:
+BUILD_MEMORY = 6 * 1024**3
+BUILD_PIDS = 128
+BUILD_CPUS = 2
+BUILD_SCRATCH = 10 * 1024**3
+LINUX_RESIDENT = 5 * 1024**3
+WINDOWS_RESIDENT = 10112 * 1024**2
+WINDOWS_METADATA_RESERVE = 256 * 1024**2
+WINDOWS_STORAGE_PROBE = """
+import ctypes, errno, os
+from pathlib import Path
+root = Path(os.environ["F01_SANDBOX_DIR"])
+def space():
+    available, total, physical = (ctypes.c_ulonglong() for _ in range(3))
+    if not ctypes.windll.kernel32.GetDiskFreeSpaceExW(str(root), ctypes.byref(available),
+                                                     ctypes.byref(total), ctypes.byref(physical)):
+        raise OSError("capacity query failed")
+    return available.value, physical.value
+
+quota = 10737418240
+available, physical = space()
+if available != quota or physical <= quota:
+    raise ValueError(f"quota unavailable {available} physical {physical}")
+block = bytearray(os.urandom(4 * 1024**2))
+with (root / "capacity.bin").open("xb", buffering=0) as target:
+    for index in range(2560):
+        block[:8] = index.to_bytes(8, "little")
+        if target.write(block) != len(block):
+            raise OSError("short write")
+    os.fsync(target.fileno())
+with (root / "capacity.bin").open("rb", buffering=0) as source:
+    check = bytearray(len(block))
+    for index in range(2560):
+        block[:8] = index.to_bytes(8, "little")
+        if source.readinto(check) != len(check) or check != block:
+            raise OSError("storage mismatch")
+    if source.read(1):
+        raise OSError("unexpected trailing data")
+available, physical = space()
+if available != 0 or physical < 1048576:
+    raise ValueError("quota not binding")
+with (root / "capacity.bin").open("r+b", buffering=0) as target:
+    target.seek(quota)
+    try:
+        target.write(b"x")
+    except OSError as error:
+        if error.errno != errno.ENOSPC and getattr(error, "winerror", None) not in (112, 1295, 1816):
+            raise
+    else:
+        raise ValueError("overflow accepted")
+    if os.fstat(target.fileno()).st_size != quota:
+        raise ValueError("overflow changed file")
+    target.truncate(10112 * 1024**2)
+    os.fsync(target.fileno())
+"""
+
+
+BUILD_PROBE = """
+test "$(cat /sys/fs/cgroup/memory.max)" = 6442450944
+test "$(cat /sys/fs/cgroup/memory.swap.max)" = 0
+test "$(cat /sys/fs/cgroup/pids.max)" = 128
+read quota period < /sys/fs/cgroup/cpu.max
+test "$quota" -eq "$((period * 2))"
+test "$(stat -f -c %b /tmp)" -eq "$((10737418240 / $(stat -f -c %S /tmp)))"
+test "$(id -u)" = 65534
+test ! -e /dev/nvidia0
+test ! -e /dev/dri
+test ! -e /dev/kfd
+test ! -e /var/run/docker.sock
+test ! -w /
+echo probe > /tmp/fixture
+test "$(cat /tmp/fixture)" = probe
+dd if=/dev/zero of=/tmp/load bs=1048576 count=16 status=none
+test "$(stat -c %s /tmp/load)" = 16777216
+dd if=/dev/zero of=/tmp/capacity bs=1048576 count=5120 conv=fsync status=none
+test "$(stat -c %s /tmp/capacity)" = 5368709120
+set -- $(sha256sum /tmp/capacity)
+test "$1" = 7f06c62352aebd8125b2a1841e2b9e1ffcbed602f381c3dcb3200200e383d1d5
+printf '%s' 'function sum(x, y) { return x + y } BEGIN { print sum(2, 3) }' > /tmp/fixture.awk
+mawk -W dump -f /tmp/fixture.awk > /tmp/reference
+test -s /tmp/reference
+set -- $(sha256sum /tmp/reference)
+expected="$1"
+read start rest < /proc/uptime
+rounds=0
+while true; do
+    mawk -W dump -f /tmp/fixture.awk > /tmp/compiled
+    set -- $(sha256sum /tmp/compiled)
+    test "$1" = "$expected"
+    set -- $(sha256sum /tmp/load)
+    test "$1" = 080acf35a507ac9849cfcba47dc2ad83e01b75663a516279c8b9d243b719643e
+    rounds=$((rounds + 1))
+    read now rest < /proc/uptime
+    if test $((${now%.*} - ${start%.*})) -ge 21; then break; fi
+done
+echo "F01_LIMITS_OK $rounds"
+exec sleep 60
+"""
+
+
+def linux_create_command(name: str, cidfile: Path, marker: str, *, build_probe: bool = False) -> list[str]:
     """Construir apenas o container fixo de prova, sem aceitar comandos externos."""
     if not re.fullmatch(r"biolab-f01-[0-9a-f]{32}", name):
         raise ValueError("nome de container inválido")
@@ -740,20 +835,24 @@ def linux_create_command(name: str, cidfile: Path, marker: str) -> list[str]:
         raise ValueError("etiqueta de container inválida")
     if cidfile.exists() or cidfile.is_symlink():
         raise ValueError("cidfile já existe")
+    memory = BUILD_MEMORY if build_probe else MEMORY_LIMIT_BYTES
+    scratch = BUILD_SCRATCH if build_probe else TMPFS_LIMIT_BYTES
     return [
         "docker", "create", "--cidfile", str(cidfile), "--name", name,
         "--label", f"{LINUX_PROBE_LABEL}={marker}",
-        "--network", "none", "--cpus", "1",
-        "--memory", str(MEMORY_LIMIT_BYTES), "--memory-swap", str(MEMORY_LIMIT_BYTES),
-        "--pids-limit", str(PROCESS_LIMIT), "--shm-size", str(SHM_LIMIT_BYTES), "--read-only",
-        "--tmpfs", "/tmp:rw,noexec,nosuid,nodev,size=33554432,uid=65534,gid=65534",
+        "--network", "none", "--cpus", str(BUILD_CPUS if build_probe else 1),
+        "--memory", str(memory), "--memory-swap", str(memory),
+        "--pids-limit", str(BUILD_PIDS if build_probe else PROCESS_LIMIT), "--shm-size", str(SHM_LIMIT_BYTES), "--read-only",
+        "--tmpfs", f"/tmp:rw,noexec,nosuid,nodev,size={scratch},uid=65534,gid=65534",
         "--cap-drop", "ALL", "--security-opt", "no-new-privileges:true",
         "--user", "65534:65534", "--workdir", "/tmp", LINUX_IMAGE,
-        "/bin/sh", "-eu", "-c", LINUX_PROBE,
+        "/bin/sh", "-eu", "-c", BUILD_PROBE if build_probe else LINUX_PROBE,
     ]
 
 
-def validate_linux_inspect(document: dict[str, object]) -> None:
+def validate_linux_inspect(document: dict[str, object], *, build_probe: bool = False, stream_probe: bool = False) -> None:
+    memory = BUILD_MEMORY if build_probe else MEMORY_LIMIT_BYTES
+    scratch = BUILD_SCRATCH if build_probe else TMPFS_LIMIT_BYTES
     config = document.get("HostConfig")
     runtime = document.get("Config")
     if not isinstance(config, dict) or not isinstance(runtime, dict):
@@ -762,10 +861,10 @@ def validate_linux_inspect(document: dict[str, object]) -> None:
     capabilities = config.get("CapDrop")
     resources = (
         config.get("NetworkMode") == "none"
-        and config.get("NanoCpus") == 1_000_000_000
-        and config.get("Memory") == MEMORY_LIMIT_BYTES
-        and config.get("MemorySwap") == MEMORY_LIMIT_BYTES
-        and config.get("PidsLimit") == PROCESS_LIMIT
+        and config.get("NanoCpus") == (BUILD_CPUS if build_probe else 1) * 1_000_000_000
+        and config.get("Memory") == memory
+        and config.get("MemorySwap") == memory
+        and config.get("PidsLimit") == (BUILD_PIDS if build_probe else PROCESS_LIMIT)
         and config.get("ShmSize") == SHM_LIMIT_BYTES
         and config.get("ReadonlyRootfs") is True
         and capabilities == ["ALL"]
@@ -784,7 +883,7 @@ def validate_linux_inspect(document: dict[str, object]) -> None:
     tmpfs = config.get("Tmpfs")
     mount = tmpfs.get("/tmp") if isinstance(tmpfs, dict) else None
     required_mount_options = {
-        "rw", "noexec", "nosuid", "nodev", "size=33554432", "uid=65534", "gid=65534",
+        "rw", "noexec", "nosuid", "nodev", f"size={scratch}", "uid=65534", "gid=65534",
     }
     actual_mount_options = mount.split(",") if isinstance(mount, str) else []
     mount_ok = (
@@ -792,6 +891,9 @@ def validate_linux_inspect(document: dict[str, object]) -> None:
         and len(actual_mount_options) == len(required_mount_options)
         and tmpfs == {"/tmp": mount}
     )
+    if stream_probe:
+        mount_ok = (build_probe and tmpfs in (None, {}) and runtime.get("Cmd") == ["/bin/sleep", "510"]
+                    and document.get("Mounts") == [])
     if not resources or not mount_ok:
         raise SandboxError("perfil Docker diverge dos limites aprovados")
 
@@ -1150,7 +1252,190 @@ def _inspect_created_probe(container_id: str, name: str, marker: str) -> dict[st
     return document
 
 
-def run_linux() -> dict[str, object]:
+def _load_rounds(value: str) -> int:
+    if not re.fullmatch("[1-9][0-9]{0,5}", value) or int(value) < 20:
+        raise SandboxError("Insufficient synthetic workload")
+    return int(value)
+
+
+def _store_stream(source: BinaryIO, target: BinaryIO, directory: str) -> str:
+    remaining = BUILD_SCRATCH
+    digest = hashlib.sha256()
+    while remaining:
+        if remaining % (256 * 1024**2) == 0 and shutil.disk_usage(directory).free < BUILD_SCRATCH:
+            raise SandboxError("Storage margin exhausted")
+        data = source.read(min(4 * 1024**2, remaining))
+        if not data or target.write(data) != len(data):
+            raise SandboxError("Incomplete isolated stream")
+        digest.update(data)
+        remaining -= len(data)
+    if source.read(1):
+        raise SandboxError("Stream exceeded quota")
+    target.flush()
+    os.fsync(target.fileno())
+    target.seek(0)
+    if hashlib.file_digest(target, "sha256").hexdigest() != digest.hexdigest():
+        raise SandboxError("Dedicated storage verification failed")
+    target.seek(0)
+    return digest.hexdigest()
+
+
+def _install_compiler_output(root: Path, store: BinaryIO, compiled: bytes) -> dict[str, object]:
+    """Exercise a fixed file tree. Only this process can name or mutate files."""
+    if not 0 < len(compiled) <= 65536 or os.fstat(store.fileno()).st_size != BUILD_SCRATCH:
+        raise SandboxError("Invalid compiler fixture or backing file")
+    build = root / "build"
+    build.mkdir()
+    stage = build / "fixture.tmp"
+    output = build / "fixture.dump"
+
+    def append(target: BinaryIO, data: bytes) -> None:
+        used = os.fstat(store.fileno()).st_size + os.fstat(target.fileno()).st_size
+        if used + len(data) > BUILD_SCRATCH:
+            raise OverflowError("Aggregate quota exceeded")
+        if target.write(data) != len(data):
+            raise SandboxError("Incomplete compiler output")
+        target.flush()
+
+    with stage.open("xb", buffering=0) as target:
+        for index in range(2):
+            try:
+                append(target, b"x")
+            except OverflowError:
+                pass
+            else:
+                raise SandboxError("Overflow accepted")
+            if index == 0:
+                store.truncate(BUILD_SCRATCH - len(compiled))
+                os.fsync(store.fileno())
+                append(target, compiled)
+                os.fsync(target.fileno())
+    stage.rename(output)
+    if output.read_bytes() != compiled or output.stat().st_size + os.fstat(store.fileno()).st_size != BUILD_SCRATCH:
+        raise SandboxError("File tree verification failed")
+    return {"aggregate_bytes": BUILD_SCRATCH, "output_bytes": len(compiled),
+            "output_sha256": hashlib.sha256(compiled).hexdigest(), "extra_byte_rejected": True,
+            "native_mount": False}
+
+
+def _dedicated_stream(launch: Callable[[bool, BinaryIO, Callable[[], None]], None],
+                      *, compiler: Callable[[], bytes] | None = None,
+                      container: str | None = None) -> dict[str, object]:
+    started = time.monotonic()
+    with tempfile.TemporaryDirectory(prefix="f01-stream-") as directory:
+        if shutil.disk_usage(directory).free < BUILD_SCRATCH * 2:
+            raise SandboxError("Insufficient space for dedicated storage")
+        tree = {}
+        root = Path(directory)
+        with (root / "blocks.bin").open("x+b") as store:
+            digest = ""
+
+            def receive(source: BinaryIO) -> None:
+                nonlocal digest
+                digest = _store_stream(source, store, directory)
+
+            def deliver(target: BinaryIO) -> None:
+                target.write((digest + "\n").encode("ascii"))
+                shutil.copyfileobj(store, target, 4 * 1024**2)
+                target.flush()
+
+            for writing, transfer in ((True, receive), (False, deliver)):
+                r, w = os.pipe()
+                with os.fdopen(r, "rb") as reader, os.fdopen(w, "wb") as writer:
+                    child, parent = (writer, reader) if writing else (reader, writer)
+
+                    def exchange() -> None:
+                        child.close()
+                        with parent:
+                            transfer(parent)
+
+                    launch(writing, child, exchange)
+            if not digest or store.tell() != BUILD_SCRATCH:
+                raise SandboxError("Stream consumption incomplete")
+            if compiler is not None:
+                tree = _install_compiler_output(root, store, compiler())
+                if container is not None:
+                    from scripts.f01_tree import exercise
+                    tree["dynamic"] = exercise(container, root, store)
+    return {"mediated_tree": tree, "verified_runner_bytes": BUILD_SCRATCH, "isolated_stream_bytes": BUILD_SCRATCH,
+            "elapsed_ms": int((time.monotonic() - started) * 1000), "sha256": digest,
+            "sandbox_access": False, "filesystem_capacity_verified": False}
+
+
+def _linux_stream(container_id: str) -> dict[str, object]:
+    _require_success(_run(["docker", "start", container_id]), "docker start")
+
+    def launch(writing: bool, child: BinaryIO, exchange: Callable[[], None]) -> None:
+        command = (["docker", "exec", container_id, "head", "-c", str(BUILD_SCRATCH), "/dev/urandom"]
+                   if writing else ["docker", "exec", "-i", container_id, "/bin/sh", "-eu", "-c",
+                                    'read -r expected; set -- $(sha256sum); test "$1" = "$expected"'])
+        with subprocess.Popen(command, stdin=subprocess.DEVNULL if writing else child,
+                              stdout=child if writing else subprocess.DEVNULL,
+                              stderr=subprocess.DEVNULL) as proc:
+            timer = threading.Timer(240, proc.kill)
+            timer.start()
+            try:
+                exchange()
+                if proc.wait(timeout=15) != 0:
+                    raise SandboxError("Dedicated stream failed")
+            finally:
+                timer.cancel()
+                timer.join()
+                if proc.poll() is None:
+                    proc.kill()
+
+    def compile_fixture() -> bytes:
+        result = subprocess.run(
+            ["docker", "exec", "-i", container_id, "mawk", "-W", "dump", "-f", "-"],
+            input=b"function sum(x, y) { return x + y } BEGIN { print sum(2, 3) }\n",
+            capture_output=True, timeout=10, check=True,
+        )
+        if b"sum" not in result.stdout or not 1 <= len(result.stdout) <= 65536:
+            raise SandboxError("Missing compiler dump")
+        return result.stdout
+
+    driver = _require_success(_run(["docker", "info", "--format", "{{.Driver}}"]), "driver")
+    if not re.fullmatch("[a-z0-9._-]{1,48}", driver):
+        raise SandboxError("Invalid driver")
+    report = _dedicated_stream(launch, compiler=compile_fixture, container=container_id)
+    report["docker_driver"] = driver
+    status = json.loads(_require_success(_run(["docker", "info", "--format", "{{json .DriverStatus}}"]),
+                                         "driver status"))
+    for key, value in status or []:
+        if key == "Backing Filesystem" and re.fullmatch("[a-zA-Z0-9._-]{1,48}", value):
+            report["backing_filesystem"] = value
+    return report
+
+
+def _cancel_linux_build_probe(container_id: str) -> dict[str, object]:
+    _require_success(_run(["docker", "start", container_id]), "docker start")
+    deadline = time.monotonic() + 55
+    while time.monotonic() < deadline:
+        output = _require_success(_run(["docker", "logs", "--tail", "2", container_id], timeout=5), "logs")
+        if re.fullmatch(r"F01_LIMITS_OK [1-9][0-9]{0,5}", output):
+            rounds = _load_rounds(output.split()[1])
+            break
+        if output or _docker_json(container_id)["State"]["Running"] is not True:
+            raise SandboxError("Build fixture exited before cancellation")
+        time.sleep(0.2)
+    else:
+        raise SandboxError("Build fixture not ready")
+    _require_success(_run(["docker", "kill", "--signal=KILL", container_id], timeout=10), "kill")
+    status = _require_success(_run(["docker", "wait", container_id], timeout=10), "wait")
+    state = _docker_json(container_id)["State"]
+    if (status != "137" or state["ExitCode"] != 137 or state["Running"] is not False
+            or state["OOMKilled"] is not False or state["Pid"] != 0 or state["Error"]):
+        raise SandboxError("Unconfirmed cancellation")
+    return {"cgroup_verified": True, "tmpfs_bytes": BUILD_SCRATCH, "disk_capacity_verified": False,
+            "resident_verified_bytes": LINUX_RESIDENT, "compiler": "mawk-dump",
+            "load_seconds_min": 20, "passes": rounds,
+            "fixture_bytes": 16 * 1024**2, "cancellation_verified": True}
+
+
+def run_linux(*, build_probe: bool = False, stream_probe: bool = False,
+              posix_probe: bool = False) -> dict[str, object]:
+    if posix_probe and (not build_probe or stream_probe):
+        raise SandboxError("POSIX requires a dedicated build probe")
     if shutil.which("docker") is None:
         raise SandboxError("Docker CLI indisponível")
     engine_os = _require_success(_run(["docker", "info", "--format", "{{.OSType}}"]), "docker info")
@@ -1165,8 +1450,23 @@ def run_linux() -> dict[str, object]:
     started = time.monotonic()
     created_id: str | None = None
     recovery_by_label = False
+    resources = ExitStack()
+    resources.callback(probe_directory.cleanup)
     try:
-        created = _run(linux_create_command(name, cidfile, marker))
+        command = linux_create_command(name, cidfile, marker, build_probe=True) if build_probe else (
+            linux_create_command(name, cidfile, marker))
+        if stream_probe or posix_probe:
+            if not build_probe:
+                raise SandboxError("Stream requires build profile")
+            mount_index = command.index("--tmpfs")
+            del command[mount_index:mount_index + 2]
+            command[-4:] = ["/bin/sleep", "510"]
+        if posix_probe:
+            from scripts import f01_posix, f01_posix_image
+            image_id, archive_sha256 = resources.enter_context(f01_posix_image.appliance())
+            command[command.index(LINUX_IMAGE)] = image_id
+            command.insert(2, "--pull=never")
+        created = _run(command)
         try:
             cidfile_id = _read_linux_probe_id(cidfile)
             created_id = cidfile_id
@@ -1191,6 +1491,17 @@ def run_linux() -> dict[str, object]:
         # A inspeção decide se pode arrancar; a limpeza usa apenas o ID completo
         # confirmado no stdout e no cidfile, nunca o nome do contentor.
         document = _inspect_created_probe(container_id, name, marker)
+        if posix_probe:
+            validate_linux_inspect(document, build_probe=True, stream_probe=True)
+            if document.get("Image") != image_id or document["Config"].get("Entrypoint") not in (None, []):
+                raise SandboxError("Unexpected POSIX image or entrypoint")
+            return f01_posix.exercise(container_id, archive_sha256)
+        if stream_probe:
+            validate_linux_inspect(document, build_probe=True, stream_probe=True)
+            return _linux_stream(container_id)
+        if build_probe:
+            validate_linux_inspect(document, build_probe=True)
+            return _cancel_linux_build_probe(container_id)
         validate_linux_inspect(document)
         _require_success(_run(["docker", "start", container_id]), "docker start")
         _wait_for_linux_process_test_ready(container_id)
@@ -1262,7 +1573,7 @@ def run_linux() -> dict[str, object]:
             if created_id is not None:
                 _remove_linux_probe(created_id)
         finally:
-            probe_directory.cleanup()
+            resources.close()
 
 
 def _powershell(
@@ -1297,6 +1608,8 @@ def _powershell(
             env={**inherited, **environment},
             timeout=timeout,
         )
+    except subprocess.TimeoutExpired:
+        raise SandboxError(f"PowerShell de isolamento excedeu {timeout} segundos") from None
     except OSError as error:
         raise SandboxError(f"Windows PowerShell não arrancou: {error}") from error
     return _require_success(result, "PowerShell de isolamento")
@@ -1905,7 +2218,9 @@ def _windows_volume_space(path: Path) -> tuple[int, int]:
     return total.value, available.value
 
 
-def _exercise_windows_disk_limit(root: Path) -> tuple[int, int, int]:
+def _exercise_windows_disk_limit(root: Path, limit: int) -> tuple[int, int, int]:
+    if limit not in (WINDOWS_VHD_LIMIT_BYTES, WINDOWS_SMOKE_VHD_LIMIT_BYTES):
+        raise SandboxError("quota sintética desconhecida")
     path = root / "capacity-probe.bin"
     block = bytes(1024 * 1024)
     total, available_before = _windows_volume_space(root)
@@ -1913,7 +2228,7 @@ def _exercise_windows_disk_limit(root: Path) -> tuple[int, int, int]:
     disk_full = False
     try:
         with path.open("xb", buffering=0) as stream:
-            while written < WINDOWS_VHD_LIMIT_BYTES + len(block):
+            while written < limit + len(block):
                 try:
                     count = stream.write(block)
                 except OSError as error:
@@ -1922,13 +2237,11 @@ def _exercise_windows_disk_limit(root: Path) -> tuple[int, int, int]:
                     disk_full = True
                     break
                 if count != len(block):
-                    disk_full = True
-                    written += count
-                    break
+                    raise SandboxError("escrita parcial sem confirmação de disco cheio")
                 written += count
     finally:
         path.unlink(missing_ok=True)
-    if not disk_full or not WINDOWS_VHD_LIMIT_BYTES // 2 <= written < WINDOWS_VHD_LIMIT_BYTES + len(block):
+    if not disk_full or not limit // 2 <= written <= total <= limit:
         raise SandboxError("o volume Windows não impôs o teto sintético de disco")
     total_after, available_after = _windows_volume_space(root)
     if total_after != total or available_after < available_before - 1024 * 1024:
@@ -1936,7 +2249,11 @@ def _exercise_windows_disk_limit(root: Path) -> tuple[int, int, int]:
     return total, written, available_after
 
 
-def _windows_job() -> tuple[int, object, int]:
+def _windows_job(*, build_probe: bool = False) -> tuple[int, object, int]:
+    memory = BUILD_MEMORY if build_probe else MEMORY_LIMIT_BYTES
+    processes = BUILD_PIDS if build_probe else PROCESS_LIMIT
+    if build_probe and (os.cpu_count() or 1) < BUILD_CPUS:
+        raise SandboxError("Insufficient CPUs")
     import ctypes
     from ctypes import wintypes
 
@@ -1989,14 +2306,16 @@ def _windows_job() -> tuple[int, object, int]:
     )
     limits.BasicLimitInformation.LimitFlags = required_limit_flags
     limits.BasicLimitInformation.PerProcessUserTimeLimit = 30 * 10_000_000
-    limits.BasicLimitInformation.ActiveProcessLimit = PROCESS_LIMIT
-    limits.JobMemoryLimit = MEMORY_LIMIT_BYTES
+    limits.BasicLimitInformation.ActiveProcessLimit = processes
+    limits.JobMemoryLimit = memory
     if not kernel.SetInformationJobObject(handle, 9, ctypes.byref(limits), ctypes.sizeof(limits)):
         error = ctypes.WinError(ctypes.get_last_error())
         kernel.CloseHandle(handle)
         raise error
     logical_cpus = os.cpu_count() or 1
     expected_cpu_rate = min(10_000, max(1, round(10_000 / logical_cpus)))
+    if build_probe:
+        expected_cpu_rate = BUILD_CPUS * 10_000 // logical_cpus
     cpu_limit = CpuRateControl(
         JOB_OBJECT_CPU_RATE_CONTROL_ENABLE | JOB_OBJECT_CPU_RATE_CONTROL_HARD_CAP,
         expected_cpu_rate,
@@ -2016,8 +2335,8 @@ def _windows_job() -> tuple[int, object, int]:
         raise error
     if (
         actual_limits.BasicLimitInformation.LimitFlags & required_limit_flags != required_limit_flags
-        or actual_limits.BasicLimitInformation.ActiveProcessLimit != PROCESS_LIMIT
-        or actual_limits.JobMemoryLimit != MEMORY_LIMIT_BYTES
+        or actual_limits.BasicLimitInformation.ActiveProcessLimit != processes
+        or actual_limits.JobMemoryLimit != memory
         or returned_length.value != ctypes.sizeof(actual_limits)
     ):
         kernel.CloseHandle(handle)
@@ -2151,6 +2470,7 @@ def _start_windows_probe(
     *,
     probe_kind: str = "synthetic",
     candidate_dir: Path | None = None,
+    channel: BinaryIO | None = None,
 ) -> tuple[int, int]:
     from contextlib import ExitStack
     import ctypes
@@ -2193,10 +2513,63 @@ def _start_windows_probe(
     startup.cb = ctypes.sizeof(startup_ex)
     startup.dwFlags = STARTF_USESTDHANDLES
     process = ProcessInfo()
-    if probe_kind == "synthetic":
+    if channel is not None:
+        if candidate_dir is not None or probe_kind not in ("stream-write", "stream-read"):
+            raise SandboxError("Unexpected stream access")
+        if probe_kind == "stream-write":
+            probe_code = """
+import os, sys
+for _ in range(2560):
+    sys.stdout.buffer.write(os.urandom(4194304))
+sys.stdout.buffer.flush()
+"""
+        else:
+            probe_code = """
+import sys, hashlib
+source = sys.stdin.buffer
+expected = source.readline(66).strip()
+if hashlib.file_digest(source, "sha256").hexdigest().encode("ascii") != expected:
+    raise ValueError("Dedicated stream mismatch")
+"""
+    elif probe_kind == "synthetic":
         probe_code = _windows_probe_code()
         if candidate_dir is not None:
             raise SandboxError("probe sintético não recebe artefactos")
+    elif probe_kind == "storage" and candidate_dir is None:
+        probe_code = WINDOWS_STORAGE_PROBE
+    elif probe_kind == "build-cancel" and candidate_dir is None:
+        probe_code = """
+import hashlib, os, time, py_compile
+from pathlib import Path
+root = Path(os.environ["F01_SANDBOX_DIR"])
+with (root / "load.bin").open("xb") as f:
+    for _ in range(16):
+        f.write(bytes(1024**2))
+    f.flush()
+    os.fsync(f.fileno())
+source = "def sum_pair(x, y): return x + y"
+reference = compile(source, "<fixture>", "exec")
+tree = root / "build"
+tree.mkdir()
+unit = tree / "fixture.py"
+unit.write_text(source, encoding="ascii")
+output = tree / "fixture.pyc"
+py_compile.compile(str(unit), cfile=str(output), doraise=True)
+if not output.is_file() or output.stat().st_size <= 16:
+    raise ValueError("compiler output missing")
+started = time.monotonic()
+rounds = 0
+while time.monotonic() - started < 20:
+    if compile(source, "<fixture>", "exec") != reference:
+        raise ValueError("compiler mismatch")
+    with (root / "load.bin").open("rb") as f:
+        if hashlib.file_digest(f, "sha256").hexdigest() != "080acf35a507ac9849cfcba47dc2ad83e01b75663a516279c8b9d243b719643e":
+            raise ValueError
+    rounds += 1
+(root / "passes").write_text(str(rounds), encoding="ascii")
+(root / "ready").touch(exist_ok=False)
+time.sleep(60)
+"""
     elif probe_kind == "rdkit":
         if candidate_dir is None or not candidate_dir.is_absolute():
             raise SandboxError("probe RDKit exige caminho absoluto do candidato")
@@ -2257,15 +2630,28 @@ def _start_windows_probe(
         capabilities = SecurityCapabilities(appcontainer_sid, None, 0, 0)
         log_path = root / "probe-startup.log"
         try:
-            with log_path.open("wb") as log, open(os.devnull, "rb") as standard_input:
+            with ExitStack() as io_stack:
+                log = io_stack.enter_context(log_path.open("wb") if channel is None else open(os.devnull, "wb"))
+                diagnostics = log
+                standard_input = io_stack.enter_context(open(os.devnull, "rb"))
+                if channel is not None:
+                    if probe_kind == "stream-write":
+                        log = channel
+                    else:
+                        standard_input = channel
                 input_handle = msvcrt.get_osfhandle(standard_input.fileno())
                 output_handle = msvcrt.get_osfhandle(log.fileno())
                 os.set_handle_inheritable(input_handle, True)
                 os.set_handle_inheritable(output_handle, True)
                 startup.hStdInput = wintypes.HANDLE(input_handle)
                 startup.hStdOutput = wintypes.HANDLE(output_handle)
-                startup.hStdError = wintypes.HANDLE(output_handle)
-                handle_list = (wintypes.HANDLE * 2)(input_handle, output_handle)
+                error_handle = msvcrt.get_osfhandle(diagnostics.fileno())
+                startup.hStdError = wintypes.HANDLE(error_handle)
+                handles = list(dict.fromkeys((input_handle, output_handle, error_handle)))
+                if error_handle != output_handle:
+                    os.set_handle_inheritable(error_handle, True)
+                    io_stack.callback(os.set_handle_inheritable, error_handle, False)
+                handle_list = (wintypes.HANDLE * len(handles))(*handles)
                 if not kernel.UpdateProcThreadAttribute(
                     attribute_list, 0, PROC_THREAD_ATTRIBUTE_SECURITY_CAPABILITIES,
                     ctypes.byref(capabilities), ctypes.sizeof(capabilities), None, None,
@@ -2399,8 +2785,95 @@ def _wait_for_empty_windows_job(job: int, kernel: object) -> bool:
     raise SandboxError("processos sintéticos persistiram no Job Object")
 
 
+def _windows_stream(root: Path, parent: Path, job: int, kernel: object, sid: int) -> dict[str, object]:
+    import ctypes
+    from ctypes import wintypes
+
+    def launch(writing: bool, child: BinaryIO, exchange: Callable[[], None]) -> None:
+        process, thread = _start_windows_probe(
+            root, root / "unused", parent, job, kernel, sid,
+            probe_kind="stream-write" if writing else "stream-read", channel=child,
+        )
+        timer = threading.Timer(240, kernel.TerminateJobObject, args=(job, 1))
+        timer.start()
+        try:
+            exchange()
+            code = wintypes.DWORD()
+            if (kernel.WaitForSingleObject(process, 15000) != 0
+                    or not kernel.GetExitCodeProcess(process, ctypes.byref(code)) or code.value != 0
+                    or _windows_job_active_processes(job, kernel) != 0):
+                raise SandboxError("AppContainer stream failed")
+        finally:
+            timer.cancel()
+            timer.join()
+            closed = kernel.CloseHandle(thread)
+            if not kernel.CloseHandle(process) or not closed:
+                raise SandboxError("Stream handle cleanup failed")
+
+    return _dedicated_stream(launch)
+
+
+def _configure_build_quota(image: Path, drive: str, label: str) -> None:
+    if (image.name != "workspace.vhdx" or not image.is_absolute()
+            or not re.fullmatch("[D-Z]", drive) or not re.fullmatch("F01[0-9a-f]{16}", label)):
+        raise SandboxError("Invalid quota target")
+    script = r"""
+$ErrorActionPreference = 'Stop'
+$image = Get-DiskImage -ImagePath $env:F01_IMAGE
+$disk = $image | Get-Disk
+$partition = Get-Partition -DriveLetter $env:F01_LETTER
+$volume = $partition | Get-Volume
+if (!$image.Attached -or $disk.IsBoot -or $disk.IsSystem -or
+    $disk.Number -ne $partition.DiskNumber -or $volume.FileSystemLabel -ne $env:F01_LABEL -or
+    $volume.FileSystem -ne 'NTFS' -or !$volume.Path) { throw 'unverified quota volume' }
+$fsutil = Join-Path $env:SYSTEMROOT 'System32\fsutil.exe'
+$user = [System.Security.Principal.WindowsIdentity]::GetCurrent().Name
+$target = $env:F01_LETTER + ':'
+foreach ($action in @('enforce','modify')) {
+    if ((Get-Volume -DriveLetter $env:F01_LETTER).Path -ne $volume.Path) { throw 'volume changed' }
+    if ($action -eq 'enforce') {
+        $status = & $fsutil quota enforce $target
+    } else {
+        $status = & $fsutil quota modify $target $env:F01_BYTES $env:F01_BYTES $user
+    }
+    if ($LASTEXITCODE -ne 0) { throw "quota $action failed ($LASTEXITCODE) $status" }
+}
+"""
+    _powershell(script, environment={"F01_IMAGE": str(image), "F01_LETTER": drive,
+                                     "F01_LABEL": label, "F01_BYTES": str(BUILD_SCRATCH)}, timeout=45)
+
+
+def _verify_windows_storage(root: Path, job: int, kernel: object, process: int) -> None:
+    import ctypes
+    from ctypes import wintypes
+
+    code = wintypes.DWORD()
+    if (kernel.WaitForSingleObject(process, 240_000) != 0
+            or not kernel.GetExitCodeProcess(process, ctypes.byref(code)) or code.value != 0
+            or _windows_job_active_processes(job, kernel) != 0
+            or (root / "capacity.bin").stat().st_size != WINDOWS_RESIDENT):
+        detail = _read_windows_probe_log(root / "probe-startup.log") if code.value else ""
+        raise SandboxError(f"Incomplete isolated storage check, exit={code.value} {detail}")
+
+
+def _cancel_windows_build_probe(root: Path, job: int, kernel: object, process: int) -> int:
+    deadline = time.monotonic() + 55
+    while not (root / "ready").exists():
+        if time.monotonic() >= deadline or kernel.WaitForSingleObject(process, 100) != 258:
+            raise SandboxError("Windows build fixture not ready")
+    if (root / "load.bin").stat().st_size != 16 * 1024**2:
+        raise SandboxError("Windows fixture size mismatch")
+    if not _wait_for_empty_windows_job(job, kernel) or kernel.WaitForSingleObject(process, 3000) != 0:
+        raise SandboxError("Windows build cancellation not confirmed")
+    with (root / "passes").open("rb") as report:
+        return _load_rounds(report.read(7).decode("ascii"))
+
+
 def run_windows(
     *,
+    synthetic_smoke_capacity: bool = False,
+    build_probe: bool = False,
+    stream_probe: bool = False,
     candidate_source: Path | None = None,
     candidate_spec: WheelSpec | None = None,
     archive_size: int = 0,
@@ -2410,6 +2883,12 @@ def run_windows(
     from ctypes import wintypes
 
     candidate_mode = candidate_source is not None
+    if type(stream_probe) is not bool or (stream_probe and not build_probe):
+        raise SandboxError("Dedicated stream requires a synthetic build profile")
+    if type(build_probe) is not bool or (build_probe and (candidate_mode or synthetic_smoke_capacity)):
+        raise SandboxError("Build probe requires an isolated synthetic profile")
+    if type(synthetic_smoke_capacity) is not bool or (candidate_mode and synthetic_smoke_capacity):
+        raise SandboxError("perfil sintético incompatível com candidato")
     if candidate_mode:
         from .f01_artifact_smoke import (
             MAX_ARCHIVE_BYTES, MAX_EXPANDED_BYTES, RDKIT_WHEELS, tree_digest,
@@ -2469,8 +2948,13 @@ def run_windows(
         vhd_attached = False
         volume_mounted = False
         volume_limit = (
-            WINDOWS_SMOKE_VHD_LIMIT_BYTES if candidate_mode else WINDOWS_VHD_LIMIT_BYTES
+            WINDOWS_SMOKE_VHD_LIMIT_BYTES
+            if candidate_mode or synthetic_smoke_capacity else WINDOWS_VHD_LIMIT_BYTES
         )
+        if build_probe and not stream_probe:
+            volume_limit = BUILD_SCRATCH + WINDOWS_METADATA_RESERVE
+        if shutil.disk_usage(parent).free < 2 * volume_limit:
+            raise SandboxError("espaço insuficiente para distinguir a quota do limite do anfitrião")
         phase = "create-appcontainer-profile"
         try:
             appcontainer_sid = _create_windows_appcontainer_profile(appcontainer_profile_name)
@@ -2503,9 +2987,9 @@ def run_windows(
             volume_total, _ = _windows_volume_space(root)
             if not volume_limit * 3 // 4 <= volume_total <= volume_limit:
                 raise SandboxError("capacidade do VHDX Windows diverge do teto fixado")
-            if not candidate_mode:
+            if not candidate_mode and not build_probe:
                 phase = "exercise-vhdx-quota"
-                volume_total, disk_used, disk_free_after = _exercise_windows_disk_limit(root)
+                volume_total, disk_used, disk_free_after = _exercise_windows_disk_limit(root, volume_limit)
             outside_sentinel = parent / "outside-sentinel.txt"
             outside_sentinel.write_text("synthetic parent marker", encoding="ascii")
             if candidate_mode:
@@ -2522,7 +3006,7 @@ def run_windows(
             _prepare_windows_appcontainer_access(
                 volume_root, root, Path(sys.executable).parent,
                 appcontainer_sid_text,
-                read_only_sandbox=candidate_mode,
+                read_only_sandbox=candidate_mode or stream_probe,
             )
             if candidate_mode:
                 if candidate_dir is None:
@@ -2531,112 +3015,147 @@ def run_windows(
                 _prepare_windows_candidate_access(candidate_dir, appcontainer_sid_text)
                 if expected_tree is None or tree_digest(candidate_dir) != expected_tree:
                     raise SandboxError("staging Windows diverge da árvore validada")
-            if candidate_mode and candidate_dir is not None and candidate_spec is not None:
-                guard = (
-                    candidate_dir / f"{candidate_spec.package}-{candidate_spec.version}.dist-info"
-                    / "METADATA"
-                )
+            if stream_probe:
+                phase = "dedicated-stream"
+                job, kernel, _ = _windows_job(build_probe=True)
+                result = _windows_stream(root, parent, job, kernel, appcontainer_sid)
             else:
-                phase = "stage-synthetic-node"
-                _stage_synthetic_node(volume_root / "runtime", appcontainer_sid_text)
-                guard = root / "medium-integrity-guard.txt"
-                guard.write_text("protected", encoding="ascii")
-                phase = "set-and-verify-guard-integrity"
-                _set_windows_guard_security(guard, appcontainer_sid_text)
-            phase = "create-job-object"
-            job, kernel, cpu_limit_rate = _windows_job()
-            phase = "start-appcontainer-probe"
-            process, thread = _start_windows_probe(
-                root, guard, parent, job, kernel, appcontainer_sid,
-                probe_kind="rdkit" if candidate_mode else "synthetic",
-                candidate_dir=candidate_dir,
-            )
-            phase = "wait-for-probe"
-            probe_timeout_ms = 45_000 if candidate_mode else 15_000
-            if kernel.WaitForSingleObject(process, probe_timeout_ms) != 0:
-                kernel.TerminateJobObject(job, 1)
-                raise SandboxError(f"probe Windows excedeu {probe_timeout_ms // 1000} segundos")
-            phase = "collect-probe-exit-code"
-            exit_code = wintypes.DWORD()
-            if not kernel.GetExitCodeProcess(process, ctypes.byref(exit_code)):
-                raise ctypes.WinError(ctypes.get_last_error())
-            phase = "check-probe-descendants"
-            straggler_processes_terminated = _wait_for_empty_windows_job(job, kernel)
-            phase = "read-probe-metrics"
-            if candidate_mode:
-                log_path = root / "probe-startup.log"
-                try:
-                    with log_path.open("rb") as log:
-                        probe_output = log.read(WINDOWS_PROBE_LOG_MAX_BYTES + 1)
-                except OSError as error:
-                    raise SandboxError("resultado do smoke Windows não foi escrito") from error
-                if len(probe_output) > WINDOWS_PROBE_LOG_MAX_BYTES:
-                    raise SandboxError("saída do smoke Windows excedeu 4096 bytes")
-                from .f01_artifact_smoke import parse_marked_result
-
-                if candidate_dir is None or candidate_spec is None:
-                    raise SandboxError("resultado Windows sem candidato validado")
-                metrics = parse_marked_result(probe_output, candidate_spec, expanded_size)
-                if {item.name for item in root.iterdir()} != {"probe-startup.log"}:
-                    raise SandboxError("o processo criou ficheiros fora do output permitido")
-            else:
-                result_path = root / "result.json"
-                if not result_path.is_file():
-                    probe_stage = _read_windows_probe_stage(root / "probe-stage.txt")
-                    exit_status = f"0x{exit_code.value:08X}"
-                    startup_log = _read_windows_probe_log(root / "probe-startup.log")
-                    detail = f"; diagnóstico: {startup_log}" if startup_log else ""
-                    raise SandboxError(
-                        f"probe Windows terminou com código {exit_status} na fase "
-                        f"{probe_stage}, sem métricas{detail}"
+                if candidate_mode and candidate_dir is not None and candidate_spec is not None:
+                    guard = (
+                        candidate_dir / f"{candidate_spec.package}-{candidate_spec.version}.dist-info"
+                        / "METADATA"
                     )
-                metrics = _read_windows_metrics(result_path)
-            if exit_code.value != 0:
-                raise SandboxError(
-                    f"probe Windows terminou com código inesperado {exit_code.value}"
+                else:
+                    if not build_probe:
+                        phase = "stage-synthetic-node"
+                        _stage_synthetic_node(volume_root / "runtime", appcontainer_sid_text)
+                    guard = root / "medium-integrity-guard.txt"
+                    guard.write_text("protected", encoding="ascii")
+                    phase = "set-and-verify-guard-integrity"
+                    _set_windows_guard_security(guard, appcontainer_sid_text)
+                phase = "create-job-object"
+                job, kernel, cpu_limit_rate = _windows_job(build_probe=True) if build_probe else _windows_job()
+                if build_probe:
+                    phase = "configure-ntfs-quota"
+                    _configure_build_quota(vhd_path, drive_letter, label)
+                    volume_total, _ = _windows_volume_space(root)
+                    phase = "verify-appcontainer-storage"
+                    process, thread = _start_windows_probe(
+                        root, guard, parent, job, kernel, appcontainer_sid, probe_kind="storage",
+                    )
+                    _verify_windows_storage(root, job, kernel, process)
+                    if not kernel.CloseHandle(thread):
+                        raise SandboxError("Storage thread cleanup failed")
+                    thread = 0
+                    if not kernel.CloseHandle(process):
+                        raise SandboxError("Storage process cleanup failed")
+                    process = 0
+                phase = "start-appcontainer-probe"
+                process, thread = _start_windows_probe(
+                    root, guard, parent, job, kernel, appcontainer_sid,
+                    probe_kind="build-cancel" if build_probe else ("rdkit" if candidate_mode else "synthetic"),
+                    candidate_dir=candidate_dir,
                 )
-            phase = "verify-volume-after-probe"
-            disk_total_after_probe, disk_free_after = _windows_volume_space(root)
-            if disk_total_after_probe != volume_total:
-                raise SandboxError("o probe saiu do volume VHDX limitado")
-            metrics["disk_limit_bytes"] = volume_limit
-            if candidate_mode:
-                if candidate_dir is None or expected_tree is None or tree_digest(candidate_dir) != expected_tree:
-                    raise SandboxError("candidato Windows mudou durante o smoke test")
-                if disk_total_after_probe - disk_free_after > volume_limit:
-                    raise SandboxError("uso do VHDX Windows excedeu o limite")
-                metrics["expanded_artifact_bytes"] = expanded_size
-                metrics["disk_free_after_probe_bytes"] = disk_free_after
-            else:
-                metrics["disk_capacity_probe_bytes"] = disk_used
-                metrics["disk_free_after_probe_bytes"] = disk_free_after
-            metrics["cpu_limit_rate_permyriad"] = cpu_limit_rate
-            metrics["cpu_limit_percent_system"] = cpu_limit_rate / 100
-            metrics["active_processes_after_probe"] = 0
-            metrics["straggler_processes_terminated"] = straggler_processes_terminated
-            metrics["vram_status"] = "not_available_on_github_hosted_runner"
-            if not candidate_mode:
-                metrics["synthetic_expected_failures"] = 8
-            result = {
-                "os": "windows",
-                "runner_ephemeral": True,
-                "network_isolation": "appcontainer_without_network_capabilities",
-                "filesystem_isolation": "appcontainer_with_explicit_vhdx_access",
-                "process_limit": PROCESS_LIMIT,
-                "memory_limit_bytes": MEMORY_LIMIT_BYTES,
-                "metrics": metrics,
-                "elapsed_ms": int((time.monotonic() - started) * 1000),
-                "artifacts_persist": False,
-            }
-            if candidate_mode and candidate_spec is not None:
-                result.update({
-                    "artifact_sha256": candidate_spec.sha256,
-                    "artifact_bytes": archive_size,
-                    "expanded_artifact_bytes": expanded_size,
-                    "runtime_version": sys.version.split()[0],
-                    "runner_image_os": os.environ.get("ImageOS", "unknown"),
-                    "runner_image_version": os.environ.get("ImageVersion", "unknown"),
-                })
+                if build_probe:
+                    phase = "cancel-build-probe"
+                    rounds = _cancel_windows_build_probe(root, job, kernel, process)
+                    total, free = _windows_volume_space(root)
+                    if total != volume_total or not 0 < free < total:
+                        raise SandboxError("Invalid build volume")
+                    result = {"job_limits_read_back": True, "cpu_rate": cpu_limit_rate,
+                              "disk_capacity_verified": True, "volume_bytes": total,
+                              "quota_verified_bytes": BUILD_SCRATCH, "overflow_rejected": True,
+                              "available_bytes": free, "vhdx_max_bytes": volume_limit,
+                              "resident_verified_bytes": WINDOWS_RESIDENT, "compiler": "cpython",
+                              "load_seconds_min": 20, "passes": rounds,
+                              "fixture_bytes": 16 * 1024**2, "cancellation_verified": True}
+                else:
+                    phase = "wait-for-probe"
+                    probe_timeout_ms = 45_000 if candidate_mode else 15_000
+                    if kernel.WaitForSingleObject(process, probe_timeout_ms) != 0:
+                        kernel.TerminateJobObject(job, 1)
+                        raise SandboxError(f"probe Windows excedeu {probe_timeout_ms // 1000} segundos")
+                    phase = "collect-probe-exit-code"
+                    exit_code = wintypes.DWORD()
+                    if not kernel.GetExitCodeProcess(process, ctypes.byref(exit_code)):
+                        raise ctypes.WinError(ctypes.get_last_error())
+                    phase = "check-probe-descendants"
+                    straggler_processes_terminated = _wait_for_empty_windows_job(job, kernel)
+                    phase = "read-probe-metrics"
+                    if candidate_mode:
+                        log_path = root / "probe-startup.log"
+                        try:
+                            with log_path.open("rb") as log:
+                                probe_output = log.read(WINDOWS_PROBE_LOG_MAX_BYTES + 1)
+                        except OSError as error:
+                            raise SandboxError("resultado do smoke Windows não foi escrito") from error
+                        if len(probe_output) > WINDOWS_PROBE_LOG_MAX_BYTES:
+                            raise SandboxError("saída do smoke Windows excedeu 4096 bytes")
+                        from .f01_artifact_smoke import parse_marked_result
+
+                        if candidate_dir is None or candidate_spec is None:
+                            raise SandboxError("resultado Windows sem candidato validado")
+                        metrics = parse_marked_result(probe_output, candidate_spec, expanded_size)
+                        if {item.name for item in root.iterdir()} != {"probe-startup.log"}:
+                            raise SandboxError("o processo criou ficheiros fora do output permitido")
+                    else:
+                        result_path = root / "result.json"
+                        if not result_path.is_file():
+                            probe_stage = _read_windows_probe_stage(root / "probe-stage.txt")
+                            exit_status = f"0x{exit_code.value:08X}"
+                            startup_log = _read_windows_probe_log(root / "probe-startup.log")
+                            detail = f"; diagnóstico: {startup_log}" if startup_log else ""
+                            raise SandboxError(
+                                f"probe Windows terminou com código {exit_status} na fase "
+                                f"{probe_stage}, sem métricas{detail}"
+                            )
+                        metrics = _read_windows_metrics(result_path)
+                    if exit_code.value != 0:
+                        raise SandboxError(
+                            f"probe Windows terminou com código inesperado {exit_code.value}"
+                        )
+                    phase = "verify-volume-after-probe"
+                    disk_total_after_probe, disk_free_after = _windows_volume_space(root)
+                    if disk_total_after_probe != volume_total:
+                        raise SandboxError("o probe saiu do volume VHDX limitado")
+                    metrics["disk_limit_bytes"] = volume_limit
+                    if candidate_mode:
+                        if candidate_dir is None or expected_tree is None or tree_digest(candidate_dir) != expected_tree:
+                            raise SandboxError("candidato Windows mudou durante o smoke test")
+                        if disk_total_after_probe - disk_free_after > volume_limit:
+                            raise SandboxError("uso do VHDX Windows excedeu o limite")
+                        metrics["expanded_artifact_bytes"] = expanded_size
+                        metrics["disk_free_after_probe_bytes"] = disk_free_after
+                    else:
+                        metrics["disk_capacity_probe_bytes"] = disk_used
+                        metrics["disk_free_after_probe_bytes"] = disk_free_after
+                    metrics["cpu_limit_rate_permyriad"] = cpu_limit_rate
+                    metrics["cpu_limit_percent_system"] = cpu_limit_rate / 100
+                    metrics["active_processes_after_probe"] = 0
+                    metrics["straggler_processes_terminated"] = straggler_processes_terminated
+                    metrics["vram_status"] = "not_available_on_github_hosted_runner"
+                    if not candidate_mode:
+                        metrics["synthetic_expected_failures"] = 8
+                    result = {
+                        "os": "windows",
+                        "runner_ephemeral": True,
+                        "network_isolation": "appcontainer_without_network_capabilities",
+                        "filesystem_isolation": "appcontainer_with_explicit_vhdx_access",
+                        "process_limit": PROCESS_LIMIT,
+                        "memory_limit_bytes": MEMORY_LIMIT_BYTES,
+                        "metrics": metrics,
+                        "elapsed_ms": int((time.monotonic() - started) * 1000),
+                        "artifacts_persist": False,
+                    }
+                    if candidate_mode and candidate_spec is not None:
+                        result.update({
+                            "artifact_sha256": candidate_spec.sha256,
+                            "artifact_bytes": archive_size,
+                            "expanded_artifact_bytes": expanded_size,
+                            "runtime_version": sys.version.split()[0],
+                            "runner_image_os": os.environ.get("ImageOS", "unknown"),
+                            "runner_image_version": os.environ.get("ImageVersion", "unknown"),
+                        })
         except (OSError, ValueError, SandboxError, subprocess.TimeoutExpired) as error:
             raise SandboxError(f"fase Windows {phase}: {error}") from error
         finally:
@@ -2703,6 +3222,9 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     try:
         result = run_linux() if args.platform == "linux" else run_windows()
+        if args.platform == "windows":
+            # Só criar o segundo volume após confirmar a limpeza integral do primeiro.
+            result["synthetic_smoke_capacity"] = run_windows(synthetic_smoke_capacity=True)
     except (OSError, ValueError, SandboxError, subprocess.TimeoutExpired, json.JSONDecodeError) as error:
         print(f"F01_SANDBOX=FAIL: {error}", file=sys.stderr)
         return 1
