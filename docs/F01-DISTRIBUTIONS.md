@@ -727,3 +727,23 @@ Este runner segue o regime de smoke tests F01.2 assistidos e não é revisão in
 - **Isolamento e limites:** os mesmos do RDKit (Docker sem rede, rootfs só de leitura e tmpfs no Linux; AppContainer, Job Object e VHDX no Windows; 512 MiB, 32 processos e 45 s).
 - **Verificação estática:** `inspect_wheel` aceita as quatro wheels: OpenMM com 87 292 416 e 86 426 472 bytes expandidos, NumPy com 52 766 434 e 42 007 678 bytes. Nada foi importado nem executado.
 - **Âmbitos com o gate aberto:** `70df7506196030b44542112384eb070020254f840bded73f27e0432bab7f07c8` (Linux) e `a3869351581a1e57b7c881c8b3d9fe197099881ac417127562f82ac3a49c8889` (Windows). Com o gate fechado eram `a288915b…3f39` e `645ddaa3…fc10`.
+
+## Resultado do smoke test OpenMM — 2026-12-26
+
+Este smoke test F01.2 corre em regime assistido e não é independente. A evidência é medição de software, não validação científica.
+
+O [run 52005943710](https://github.com/croquete1/BioLab-Workbench/actions/runs/52005943710) passou nos dois sistemas. Foi despoletado pelo proprietário na main (`9f4d328`), com `candidate=openmm` e as aprovações exatas por SO no #7 ([Linux](https://github.com/croquete1/BioLab-Workbench/issues/7#issuecomment-8101387130), [Windows](https://github.com/croquete1/BioLab-Workbench/issues/7#issuecomment-8101389195)). Antes disso, o [run 51997198277](https://github.com/croquete1/BioLab-Workbench/actions/runs/51997198277) usou por engano `candidate=rdkit` com as mesmas aprovações e foi recusado nos dois SO antes de qualquer descarga. Isto confirma que uma aprovação não serve para outro candidato. Os registos estão em [f01-openmm-smoke.json](f01-openmm-smoke.json).
+
+| Medida | Linux (ubuntu-24.04, Docker) | Windows (windows-2025, AppContainer) |
+|---|---|---|
+| OpenMM / Python | 8.6.1 / 3.14.11 | 8.6.1 / 3.14.11 |
+| Operação sintética | Reference; 2 partículas; 0,2 kJ/mol; 10 passos | Reference; 2 partículas; 0,2 kJ/mol; 10 passos |
+| Rede durante a execução | bloqueada (`--network none`) | bloqueada (sem capacidades de rede) |
+| Tempo da sonda / CPU | 416 ms / 0,53 s | 420 ms / 0,48 s |
+| Pico de memória | 67,4 MiB de RSS (limite de 512 MiB) | 60,6 MiB de working set, 144 MiB de commit (limite de 512 MiB) |
+| Árvore OpenMM + NumPy | 140 058 850 bytes | 128 434 150 bytes |
+| Disco | rootfs só de leitura, tmpfs de 32 MiB | VHDX de 1 GiB, com 924 626 944 bytes livres no fim |
+| GPU/VRAM | indisponível, sem passthrough | indisponível no runner |
+| Limpeza | container removido | 0 processos ativos depois da sonda |
+
+Incompatibilidades registadas: não há wheel OpenMM cp315, por isso o runtime é CPython 3.14.11. A wheel traz o plugin OpenCL, que não é selecionado. Limitações: as wheels OpenMM não têm atestação (aceite pelo proprietário), as licenças por componente continuam por resolver (F01.1) e o teste cobre uma única operação sintética. A F01.2 continua aberta até ao smoke test do Mol*.

@@ -8,6 +8,10 @@ A [aprovação do proprietário em regime F01 assistido](https://github.com/croq
 
 F01.2 e F01.3 continuam abertas. O job `upstream-smoke` foi ignorado nos dois runs. Mantêm-se todas as exclusões e adiamentos da #575. Antes de qualquer ensaio, demonstrar proveniência, composição e direitos do artefacto específico, qualificar o isolamento e obter revisão e autorização aplicáveis por sistema operativo. Nenhuma distribuição foi admitida.
 
+## F01.2 — smoke test OpenMM aprovado nos dois sistemas (2026-12-26)
+
+O [run 52005943710](https://github.com/croquete1/BioLab-Workbench/actions/runs/52005943710), despoletado pelo proprietário na main `9f4d328` com `candidate=openmm`, passou em Linux e Windows. O OpenMM 8.6.1 com NumPy 2.5.5 correu em CPython 3.14.11, na plataforma Reference, apenas CPU e sem rede. Confirmou a energia de 0,2 kJ/mol com duas partículas abstratas em cerca de 0,4 s, com pico de 61–67 MiB. O regime é assistido e não independente. A tabela está em [F01-DISTRIBUTIONS.md](F01-DISTRIBUTIONS.md#resultado-do-smoke-test-openmm--2026-12-26). RDKit e OpenMM estão feitos; falta o Mol* para fechar a F01.2.
+
 ## F01.2 — runner OpenMM preparado (2026-12-26)
 
 O runner F01.2 passa a ter perfis por candidato. O RDKit mantém o âmbito, a sonda e as aprovações. O perfil OpenMM 8.6.1 usa as wheels PyPI cp314 com NumPy 2.5.5 e CPython 3.14.11, e o dispatch ganha a escolha fechada `candidate`. As wheels OpenMM não têm atestação. O proprietário aceitou essa limitação (cartão de 2026-12-26 19:07 UTC), e o gate fica `owner-accepted-unattested`. Detalhe em [F01-DISTRIBUTIONS.md](F01-DISTRIBUTIONS.md#preparação-do-smoke-test-openmm--2026-12-26). O Mol* precisa de um runtime Node e continua por preparar.
