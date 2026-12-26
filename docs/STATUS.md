@@ -17,6 +17,7 @@ Aceitação local antes de editar código
 - Exercitar os quatro testes do caderno com navegador real e sandbox ativa. Conservar qualquer erro e distinguir o SO do navegador do SO que produz o pacote.
 - Exigir Rust e Cargo 1.89.0 e 1.90.0 efetivos por SO. Só contar uma versão com compilação e testes nativos no SHA indicado. Não instalar pela rede nem substituir a versão em falta.
 - Ligar a retoma de uma tentativa interrompida à observação da árvore vazia e à remoção explícita da sua área temporária. Recusar diretórios desaparecidos ou substituídos, entradas não declaradas, quotas excedidas, cancelamento e confirmações desatualizadas. Não criar um executor ou alterar a política de isolamento.
+- Extensão da mesma reserva em `src/workspace/removal.rs` e respetivos testes. Preservar entradas novas e substituições observáveis entre o inventário e a remoção. Manter a área sob guarda antes do arranque da árvore de teste, incluindo em falha ao reabrir a fila. Não emitir confirmação em caso de remoção parcial.
 
 ## F02.2 · Supervisão nativa e perda do supervisor
 

@@ -95,6 +95,10 @@ COMMON = {
         'tests::rejects_noncanonical_digests',
         'tests::rejects_other_versions',
         'tests::validation_only_matches_owned_reference',
+        'workspace::removal::tests::changed_file_or_parent_is_rejected_before_removing_the_target',
+        'workspace::removal::tests::copied_owner_marker_cannot_replace_the_observed_file',
+        'workspace::removal::tests::late_entries_are_never_swept_even_when_their_name_was_allowed',
+        'workspace::removal::tests::late_growth_or_hard_link_prevents_disposal',
         'workspace::tests::byte_sum_fails_closed_at_the_boundary_and_on_overflow',
     )),
     'src/main.rs': frozenset((

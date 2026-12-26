@@ -6,6 +6,8 @@
 //! não cria nem isola processos, rede, CPU ou memória, não impõe quotas de escrita e não
 //! garante limpeza se o processo terminar abruptamente (isso exige recuperação à parte).
 
+mod removal;
+
 use std::collections::BTreeSet;
 use std::fmt;
 use std::fs;
@@ -92,8 +94,8 @@ pub enum WorkspaceError {
     TooManyFiles,
     TooManyEntries,
     QuotaExceeded,
-    /// O diretório deixou de ser o que foi criado, ou não foi possível confirmá-lo;
-    /// nada é criado, recolhido nem apagado.
+    /// O diretório deixou de ser o que foi criado ou não foi possível confirmá-lo.
+    /// Durante uma remoção por etapas algumas entradas podem já ter sido apagadas.
     IdentityChanged,
     /// O diretório de trabalho já não existe. `finish` trata isto como limpeza concluída.
     Missing,
@@ -113,7 +115,7 @@ impl fmt::Display for WorkspaceError {
             Self::TooManyFiles => f.write_str("número de saídas acima da quota"),
             Self::TooManyEntries => f.write_str("entradas visitadas acima do limite"),
             Self::IdentityChanged => {
-                f.write_str("identidade do diretório de trabalho alterada; nada foi removido")
+                f.write_str("identidade do diretório de trabalho não confirmada")
             }
             Self::QuotaExceeded => f.write_str("tamanho total das saídas acima da quota"),
             Self::Missing => f.write_str("o diretório de trabalho já não existe"),
@@ -301,24 +303,26 @@ impl TaskWorkspace {
 
     /// Lista as saídas, sem seguir ligações; falha por inteiro em qualquer violação.
     pub fn collect_outputs(&self, quota: Quota) -> Result<Vec<Output>, WorkspaceError> {
-        self.collect(quota, None)
+        self.collect(quota, None, None)
     }
 
     /// Recusa também diretórios vazios fora dos prefixos declarados e trocas
     /// de tipo entre ficheiro e diretório. Não lê o conteúdo das saídas.
     pub fn collect_allowed(&self, plan: &OutputPlan) -> Result<Vec<Output>, WorkspaceError> {
-        self.collect(plan.quota, Some(plan))
+        self.collect(plan.quota, Some(plan), None)
     }
 
     fn collect(
         &self,
         quota: Quota,
         plan: Option<&OutputPlan>,
+        inventory: Option<&mut removal::Inventory>,
     ) -> Result<Vec<Output>, WorkspaceError> {
         self.verify_identity()?;
         let mut walk = Walk {
             quota,
             plan,
+            inventory,
             outputs: Vec::new(),
             total: 0,
             visited: 0,
@@ -366,7 +370,9 @@ impl TaskWorkspace {
         let marker = self.path.join(OWNER_MARKER);
         match fs::symlink_metadata(&marker) {
             Ok(metadata)
-                if is_real_file(&marker, &metadata) && metadata.len() <= MAX_MARKER_BYTES => {}
+                if self.same_device(&metadata)
+                    && is_real_file(&marker, &metadata)
+                    && metadata.len() <= MAX_MARKER_BYTES => {}
             _ => return Err(WorkspaceError::IdentityChanged),
         }
         // Ler no máximo um byte além do limite, mesmo que o ficheiro cresça depois da
@@ -397,19 +403,20 @@ impl TaskWorkspace {
         }
         // Não iniciar a remoção se houver uma entrada não declarada, quota
         // excedida ou dúvida sobre a identidade. Revalidar antes de remover.
-        self.collect_allowed(plan)?;
-        self.remove()?;
+        self.verify_location()?;
+        let inventory = removal::Inventory::capture(self, plan)?;
+        inventory.remove(self)?;
         // try_exists seguiria uma ligação pendente criada no mesmo caminho.
         match fs::symlink_metadata(&self.path) {
-            Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(()),
+            Err(error) if error.kind() == io::ErrorKind::NotFound => {
+                self.cleanup = Cleanup::Removed;
+                Ok(())
+            }
             Ok(_) | Err(_) => Err(WorkspaceError::IdentityChanged),
         }
     }
 
-    fn remove(&mut self) -> Result<(), WorkspaceError> {
-        if self.cleanup == Cleanup::Removed {
-            return Ok(());
-        }
+    fn verify_location(&self) -> Result<(), WorkspaceError> {
         // Só remover se ainda for um diretório real, filho direto da raiz canónica.
         if self.path.parent() != Some(self.root.as_path())
             || self
@@ -419,6 +426,14 @@ impl TaskWorkspace {
         {
             return Err(WorkspaceError::InvalidRoot);
         }
+        Ok(())
+    }
+
+    fn remove(&mut self) -> Result<(), WorkspaceError> {
+        if self.cleanup == Cleanup::Removed {
+            return Ok(());
+        }
+        self.verify_location()?;
         match self.verify_identity() {
             Ok(()) => {
                 // remove_dir_all da std não segue ligações simbólicas (desde Rust 1.58.1), mas
@@ -453,6 +468,7 @@ impl Drop for TaskWorkspace {
 struct Walk<'a> {
     quota: Quota,
     plan: Option<&'a OutputPlan>,
+    inventory: Option<&'a mut removal::Inventory>,
     outputs: Vec<Output>,
     total: u64,
     visited: usize,
@@ -506,6 +522,9 @@ impl Walk<'_> {
                 if depth + 1 >= MAX_DEPTH {
                     return Err(WorkspaceError::TooDeep);
                 }
+                if let Some(inventory) = &mut self.inventory {
+                    inventory.record(&relative, &entry.path(), &metadata)?;
+                }
                 self.visit(&entry.path(), &relative, depth + 1)?;
             } else if kind.is_file() {
                 if self.plan.is_some_and(|p| !p.files.contains(&relative))
@@ -517,6 +536,9 @@ impl Walk<'_> {
                     return Err(WorkspaceError::TooManyFiles);
                 }
                 self.total = add_bytes(self.total, metadata.len(), self.quota.max_total_bytes)?;
+                if let Some(inventory) = &mut self.inventory {
+                    inventory.record(&relative, &entry.path(), &metadata)?;
+                }
                 self.outputs.push(Output {
                     relative,
                     bytes: metadata.len(),
@@ -735,6 +757,7 @@ mod tests {
             let mut walk = Walk {
                 quota,
                 plan: None,
+                inventory: None,
                 outputs: Vec::new(),
                 total: 0,
                 visited: 0,
