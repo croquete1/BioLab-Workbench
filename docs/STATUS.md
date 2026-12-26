@@ -8,6 +8,10 @@ A [aprovação do proprietário em regime F01 assistido](https://github.com/croq
 
 F01.2 e F01.3 continuam abertas. O job `upstream-smoke` foi ignorado nos dois runs. Mantêm-se todas as exclusões e adiamentos da #575. Antes de qualquer ensaio, demonstrar proveniência, composição e direitos do artefacto específico, qualificar o isolamento e obter revisão e autorização aplicáveis por sistema operativo. Nenhuma distribuição foi admitida.
 
+## F01.2 — regime de smoke tests assistidos (proposta, 2026-12-26)
+
+Proposta do proprietário para desbloquear a F01.2 sem revisor independente: [AGENTS.md](../AGENTS.md) passa a prever smoke tests mínimos com revisão técnica por agente (não independente) e aprovação do proprietário por candidato, versão, SO e SHA integral, só para RDKit, OpenMM e Mol*, em runner descartável, apenas CPU, sem rede durante a execução e com entradas sintéticas. A aceitação da proveniência sem atestação passa a ser uma decisão explícita do proprietário por ficheiro, registada como limitação. O regime só produz efeitos depois de o proprietário integrar a PR e de o CI pós-merge passar. Não abre ainda `RDKIT_PROVENANCE_GATE`, não executa nada e não fecha critérios: F01.2 e F01.3 continuam abertas.
+
 ## F01 — Avisos nativos e atestações por digest
 
 Na base 17e6169, [53 e 45 referências Go](F01-VIEWER-NATIVE.md) nos dois esbuild. A consulta GitHub documentada e a evidência direta do PyPI constam abaixo. Os resultados não alteram a elegibilidade de nenhum artefacto.
