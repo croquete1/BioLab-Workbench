@@ -1172,6 +1172,26 @@ class F01MolstarProfileTests(unittest.TestCase):
                 self.assertRaisesRegex(self.api.ArtifactError, "diverge"):
             self.api._fixed_linux_image_config_id("molstar")
 
+    def test_read_only_staging_tree_is_removed_after_clearing_the_flag(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            staging = Path(temporary) / "molstar-full"
+            (staging / "build").mkdir(parents=True)
+            target = staging / "build" / "favicon.ico"
+            target.write_bytes(b"ico")
+            target.chmod(0o444)
+            removed = []
+            # Simula o Windows: o primeiro unlink de um ficheiro só de leitura é negado.
+            self.api._clear_read_only_and_retry(
+                removed.append, str(target), PermissionError(13, "Access is denied"))
+            self.assertEqual(removed, [str(target)])
+            self.assertTrue(target.stat().st_mode & stat.S_IWRITE)
+            with self.assertRaises(FileNotFoundError):
+                self.api._clear_read_only_and_retry(
+                    removed.append, str(target), FileNotFoundError(2, "missing"))
+            target.chmod(0o444)
+            self.api._remove_read_only_tree(staging)
+            self.assertFalse(staging.exists())
+
     def test_npm_download_only_accepts_the_registry_host(self):
         spec = self.api.MOLSTAR_TARBALLS["linux"]
 
