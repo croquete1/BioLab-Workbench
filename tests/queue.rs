@@ -1,7 +1,9 @@
 //! Testes da fila persistente (F02.2): estados, idempotência, gravação atómica e recuperação.
 //! Identificadores sintéticos; nenhuma tarefa é executada.
 
-use biolab_core::queue::{AttemptOutcome, Queue, QueueError, State, HEADER};
+use biolab_core::queue::{
+    AttemptOutcome, ProcessCleanup, Queue, QueueError, RecoveryError, State, HEADER,
+};
 use std::fs;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -712,6 +714,141 @@ fn save_candidate(dir: &Dir, attempt: u32) -> PathBuf {
     let mut path = dir.file().into_os_string();
     path.push(format!(".tmp-{}-{attempt}", std::process::id()));
     PathBuf::from(path)
+}
+
+#[test]
+fn cleanup_is_bound_to_the_opening_even_when_the_files_are_identical() {
+    let first = Dir::new();
+    let other = Dir::new();
+    let data = format!("{HEADER}\n1\ta\tx\tinterrupted\t1\n2\tb\ty\tinterrupted\t1000\n");
+    fs::write(first.file(), &data).unwrap();
+    fs::write(other.file(), &data).unwrap();
+    let queue = Queue::open(&first.file()).unwrap();
+    assert!(matches!(
+        queue.interrupted_attempt(1, 1, "wrong"),
+        Err(QueueError::InvalidAdapter)
+    ));
+    assert!(matches!(
+        queue.interrupted_attempt(1, 2, "x"),
+        Err(QueueError::StaleAttempt { .. })
+    ));
+    assert!(matches!(
+        queue.interrupted_attempt(2, 1000, "y"),
+        Err(QueueError::TooManyAttempts)
+    ));
+    let old = queue.interrupted_attempt(1, 1, "x").unwrap();
+    drop(queue);
+    for path in [first.file(), other.file()] {
+        let mut current = Queue::open(&path).unwrap();
+        assert!(matches!(
+            current.requeue_observed(&[(&old, ProcessCleanup::ConfirmedEmpty)]),
+            Err(RecoveryError::DifferentOpening)
+        ));
+        assert_eq!(current.start_next().unwrap(), None);
+        assert_eq!(fs::read(path).unwrap(), data.as_bytes());
+    }
+}
+
+#[test]
+fn unconfirmed_or_stale_cleanup_never_requeues_a_prefix_or_a_new_attempt() {
+    use ProcessCleanup::{ConfirmedEmpty, ProcessesRemaining, Unconfirmed};
+    let dir = Dir::new();
+    let path = dir.file();
+    let mut queue = Queue::open(&path).unwrap();
+    queue.submit_batch(&[("a", "x"), ("b", "y")]).unwrap();
+    queue.start_batch(2).unwrap();
+    assert!(matches!(
+        queue.interrupted_attempt(1, 1, "x"),
+        Err(QueueError::InvalidTransition { .. })
+    ));
+    queue.interrupt_batch(&[1, 2]).unwrap();
+    let a = queue.interrupted_attempt(1, 1, "x").unwrap();
+    let b = queue.interrupted_attempt(2, 1, "y").unwrap();
+    let before = fs::read(&path).unwrap();
+    let jobs = queue.jobs().to_vec();
+    let first = (&a, ConfirmedEmpty);
+    assert!(matches!(
+        queue.requeue_observed(&[first, (&b, Unconfirmed)]),
+        Err(RecoveryError::CleanupUnconfirmed)
+    ));
+    assert!(matches!(
+        queue.requeue_observed(&[first, (&b, ProcessesRemaining)]),
+        Err(RecoveryError::ProcessesRemaining)
+    ));
+    assert!(matches!(
+        queue.requeue_observed(&[first, first]),
+        Err(RecoveryError::Queue(QueueError::DuplicateOutcome))
+    ));
+    assert!(matches!(
+        queue.requeue_observed(&vec![first; biolab_core::queue::MAX_JOBS + 1]),
+        Err(RecoveryError::Queue(QueueError::Full))
+    ));
+    for candidate in 0..128 {
+        fs::write(save_candidate(&dir, candidate), b"occupied").unwrap();
+    }
+    queue.requeue_observed(&[]).unwrap();
+    assert!(matches!(
+        queue.requeue_observed(&[(&b, ConfirmedEmpty), first]),
+        Err(RecoveryError::Queue(QueueError::Io(_)))
+    ));
+    assert_eq!(queue.jobs(), jobs);
+    assert_eq!(queue.start_next().unwrap(), None);
+    assert_eq!(fs::read(&path).unwrap(), before);
+    fs::remove_file(save_candidate(&dir, 127)).unwrap();
+    queue
+        .requeue_observed(&[(&b, ConfirmedEmpty), first])
+        .unwrap();
+    assert_eq!(queue.start_batch(2).unwrap(), [(1, 2), (2, 2)]);
+    queue.interrupt_batch(&[1, 2]).unwrap();
+    let current = queue.interrupted_attempt(2, 2, "y").unwrap();
+    let before = fs::read(&path).unwrap();
+    assert!(matches!(
+        queue.requeue_observed(&[(&current, ConfirmedEmpty), first]),
+        Err(RecoveryError::Queue(QueueError::StaleAttempt {
+            reported: 1,
+            current: 2,
+        }))
+    ));
+    assert_eq!(queue.start_next().unwrap(), None);
+    assert_eq!(fs::read(&path).unwrap(), before);
+}
+
+#[test]
+fn concurrent_cancellation_cannot_be_undone_by_an_in_flight_cleanup() {
+    use std::sync::{Barrier, Mutex};
+    let dir = Dir::new();
+    let mut queue = Queue::open(&dir.file()).unwrap();
+    queue.submit("a", "x").unwrap();
+    queue.start_next().unwrap();
+    queue.interrupt(1).unwrap();
+    let observation = queue.interrupted_attempt(1, 1, "x").unwrap();
+    let queue = Mutex::new(queue);
+    let ready = Barrier::new(2);
+    std::thread::scope(|scope| {
+        let cancellation = scope.spawn(|| {
+            ready.wait();
+            queue.lock().unwrap().cancel(1).unwrap();
+        });
+        ready.wait();
+        let result = queue
+            .lock()
+            .unwrap()
+            .requeue_observed(&[(&observation, ProcessCleanup::ConfirmedEmpty)]);
+        cancellation.join().unwrap();
+        assert!(matches!(
+            result,
+            Ok(())
+                | Err(RecoveryError::Queue(QueueError::InvalidTransition {
+                    from: State::Cancelled,
+                    to: State::Queued
+                }))
+        ));
+    });
+    drop(queue);
+    let mut reopened = Queue::open(&dir.file()).unwrap();
+    assert_eq!(reopened.get(1).unwrap().state, State::Cancelled);
+    assert_eq!(reopened.get(1).unwrap().attempts, 1);
+    assert_eq!(reopened.start_next().unwrap(), None);
 }
 
 #[test]

@@ -6,12 +6,13 @@
 //! explícita. Não executa nada: não há executor, processos nem adaptadores aqui.
 
 use crate::{exchange::Status, valid_identifier};
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::fmt::{self, Write as _};
 use std::fs::{self, TryLockError};
 use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::ExitStatus;
+use std::sync::Arc;
 
 pub const HEADER: &str = "biolab-queue\t1";
 pub const MAX_JOBS: usize = 10_000;
@@ -131,6 +132,57 @@ pub struct ProcessReport<'a> {
     pub end: ProcessEnd,
 }
 
+/// Correlação em memória para uma observação assíncrona de limpeza.
+/// Não conserva o bloqueio da fila, um PID ou direitos sobre um processo.
+#[derive(Debug)]
+pub struct InterruptedAttempt {
+    opening: Arc<()>,
+    id: u64,
+    attempt: u32,
+}
+
+/// Observação do supervisor sobre toda a árvore, nunca inferida do estado da fila.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ProcessCleanup {
+    Unconfirmed,
+    ProcessesRemaining,
+    ConfirmedEmpty,
+}
+
+#[derive(Debug)]
+pub enum RecoveryError {
+    DifferentOpening,
+    ProcessesRemaining,
+    CleanupUnconfirmed,
+    Queue(QueueError),
+}
+
+impl fmt::Display for RecoveryError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::DifferentOpening => f.write_str("observação de outra abertura da fila"),
+            Self::ProcessesRemaining => f.write_str("processos ainda ativos"),
+            Self::CleanupUnconfirmed => f.write_str("limpeza de processos por confirmar"),
+            Self::Queue(error) => error.fmt(f),
+        }
+    }
+}
+
+impl std::error::Error for RecoveryError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            Self::Queue(error) => Some(error),
+            _ => None,
+        }
+    }
+}
+
+impl From<QueueError> for RecoveryError {
+    fn from(error: QueueError) -> Self {
+        Self::Queue(error)
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Job {
     pub id: u64,
@@ -238,6 +290,9 @@ impl From<io::Error> for QueueError {
 #[derive(Debug)]
 pub struct Queue {
     path: PathBuf,
+    // A alocação sobrevive só enquanto houver observações desta abertura.
+    // Nem reabrir o mesmo TSV permite reaproveitar uma confirmação anterior.
+    opening: Arc<()>,
     jobs: Vec<Job>,
     keys: HashMap<String, usize>,
     queued: BTreeSet<u64>,
@@ -408,6 +463,7 @@ impl Queue {
             .collect();
         let mut queue = Self {
             path,
+            opening: Arc::new(()),
             jobs,
             keys,
             queued,
@@ -663,13 +719,12 @@ impl Queue {
         self.check_report(id, attempt, Some(adapter_id), State::Cancelled)
     }
 
-    fn check_report(
+    fn current_attempt(
         &self,
         id: u64,
         attempt: u32,
         adapter: Option<&str>,
-        to: State,
-    ) -> Result<(), QueueError> {
+    ) -> Result<&Job, QueueError> {
         let job = self.get(id).ok_or(QueueError::UnknownJob)?;
         if adapter.is_some_and(|name| name != job.adapter_id) {
             return Err(QueueError::InvalidAdapter);
@@ -680,6 +735,17 @@ impl Queue {
                 current: job.attempts,
             });
         }
+        Ok(job)
+    }
+
+    fn check_report(
+        &self,
+        id: u64,
+        attempt: u32,
+        adapter: Option<&str>,
+        to: State,
+    ) -> Result<(), QueueError> {
+        let job = self.current_attempt(id, attempt, adapter)?;
         // Cancelled também é um destino administrativo sem processo ativo.
         if job.state != State::Running || !job.state.can_become(to) {
             return Err(QueueError::InvalidTransition {
@@ -777,6 +843,58 @@ impl Queue {
         self.mark_batch(ids, State::Queued)
     }
 
+    /// Capturar antes de observar a limpeza. Não reserva a tarefa, não atesta a
+    /// origem da observação e não altera o ficheiro. Repetir após cada abertura.
+    pub fn interrupted_attempt(
+        &self,
+        id: u64,
+        attempt: u32,
+        adapter_id: &str,
+    ) -> Result<InterruptedAttempt, QueueError> {
+        self.ensure_writable()?;
+        self.current_attempt(id, attempt, Some(adapter_id))?
+            .validate_transition(State::Queued)?;
+        Ok(InterruptedAttempt {
+            opening: Arc::clone(&self.opening),
+            id,
+            attempt,
+        })
+    }
+
+    /// Retoma explícita por observação, sem iniciar processos. O chamador tem
+    /// de verificar a árvore real. Uma saída do líder, só por si, é inconclusiva.
+    /// Revalidar todo o lote antes de persistir, incluindo a abertura e a tentativa.
+    pub fn requeue_observed(
+        &mut self,
+        observations: &[(&InterruptedAttempt, ProcessCleanup)],
+    ) -> Result<(), RecoveryError> {
+        self.ensure_writable()?;
+        if observations.len() > MAX_JOBS {
+            return Err(QueueError::Full.into());
+        }
+        let mut staged = HashSet::with_capacity(observations.len());
+        for &(interrupted, cleanup) in observations {
+            if !Arc::ptr_eq(&self.opening, &interrupted.opening) {
+                return Err(RecoveryError::DifferentOpening);
+            }
+            // A chave e o adaptador são imutáveis para o ID nesta abertura.
+            self.current_attempt(interrupted.id, interrupted.attempt, None)?
+                .validate_transition(State::Queued)?;
+            if !staged.insert(interrupted.id) {
+                return Err(QueueError::DuplicateOutcome.into());
+            }
+            match cleanup {
+                ProcessCleanup::ConfirmedEmpty => {}
+                ProcessCleanup::Unconfirmed => return Err(RecoveryError::CleanupUnconfirmed),
+                ProcessCleanup::ProcessesRemaining => {
+                    return Err(RecoveryError::ProcessesRemaining)
+                }
+            }
+        }
+        self.commit_marks(&staged, State::Queued)?;
+        Ok(())
+    }
+
     // Apenas destinos que conservam o contador de tentativas.
     fn mark_batch(&mut self, ids: &[u64], to: State) -> Result<(), QueueError> {
         debug_assert!(matches!(
@@ -790,13 +908,17 @@ impl Queue {
         if let [id] = ids {
             return self.transition(*id, to);
         }
-        let mut staged = std::collections::HashSet::new();
+        let mut staged = HashSet::new();
         for &id in ids {
             self.get(id)
                 .ok_or(QueueError::UnknownJob)?
                 .validate_transition(to)?;
             staged.insert(id);
         }
+        self.commit_marks(&staged, to)
+    }
+
+    fn commit_marks(&mut self, staged: &HashSet<u64>, to: State) -> Result<(), QueueError> {
         if staged.is_empty() {
             return Ok(());
         }
@@ -822,7 +944,7 @@ impl Queue {
         })
     }
 
-    /// Recoloca explicitamente uma tarefa interrompida na fila, se restarem tentativas.
+    /// Alteração administrativa por ID. Para respostas assíncronas usar `requeue_observed`.
     pub fn requeue(&mut self, id: u64) -> Result<(), QueueError> {
         self.transition(id, State::Queued)
     }
@@ -986,7 +1108,7 @@ fn parse(bytes: &[u8]) -> Result<Vec<Job>, QueueError> {
         return Err(QueueError::Corrupt { line: 1 });
     }
     let mut jobs: Vec<Job> = Vec::new();
-    let mut keys = std::collections::HashSet::new();
+    let mut keys = HashSet::new();
     for (index, row) in lines.enumerate() {
         let line = index + 2;
         let corrupt = || QueueError::Corrupt { line };
@@ -1361,6 +1483,33 @@ mod tests {
         let mut reopened = Queue::open(&path).unwrap();
         assert_eq!(reopened.submit_batch(&requests).unwrap(), [1, 2, 1]);
         assert_eq!(reopened.submit("c", "x").unwrap(), 3);
+    }
+
+    #[test]
+    fn observed_requeue_requires_reopen_after_uncertain_durability() {
+        let fixture = Fixture::new();
+        let path = fixture.file();
+        fs::write(&path, format!("{HEADER}\n2\ta\tx\tinterrupted\t1\n")).unwrap();
+        let mut queue = Queue::open_with_sync(&path, fail_sync).unwrap();
+        let attempt = queue.interrupted_attempt(2, 1, "x").unwrap();
+        let observations = [(&attempt, ProcessCleanup::ConfirmedEmpty)];
+        assert!(matches!(
+            queue.requeue_observed(&observations),
+            Err(RecoveryError::Queue(QueueError::DurabilityUncertain(_)))
+        ));
+        assert_indexes(&queue);
+        assert_eq!(queue.get(2).unwrap().state, State::Queued);
+        assert!(matches!(
+            queue.interrupted_attempt(2, 1, "x"),
+            Err(QueueError::ReopenRequired)
+        ));
+        assert!(matches!(
+            queue.requeue_observed(&observations),
+            Err(RecoveryError::Queue(QueueError::ReopenRequired))
+        ));
+        drop(queue);
+        let mut reopened = Queue::open(&path).unwrap();
+        assert_eq!(reopened.start_batch(1).unwrap(), [(2, 2)]);
     }
 
     #[test]
