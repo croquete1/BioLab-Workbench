@@ -205,13 +205,21 @@ struct Identity {
     token: String,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Cleanup {
+    Automatic,
+    PendingObservation,
+    Removed,
+}
+
 /// Diretório exclusivo de uma tarefa. É removido em `finish` ou, por melhor esforço, em `Drop`.
+/// Transferir a posse para `PendingRecovery` exige confirmação explícita antes da remoção.
 #[derive(Debug)]
 pub struct TaskWorkspace {
     root: PathBuf,
     path: PathBuf,
     identity: Identity,
-    removed: bool,
+    cleanup: Cleanup,
 }
 
 impl TaskWorkspace {
@@ -248,7 +256,7 @@ impl TaskWorkspace {
                         root,
                         path,
                         identity: Identity { file_id, token },
-                        removed: false,
+                        cleanup: Cleanup::Automatic,
                     });
                 }
                 Err(error) if error.kind() == io::ErrorKind::AlreadyExists => continue,
@@ -379,8 +387,27 @@ impl TaskWorkspace {
         self.remove()
     }
 
+    pub(crate) fn defer_cleanup(&mut self) {
+        self.cleanup = Cleanup::PendingObservation;
+    }
+
+    pub(crate) fn finish_observed(&mut self, plan: &OutputPlan) -> Result<(), WorkspaceError> {
+        if self.cleanup != Cleanup::PendingObservation {
+            return Err(WorkspaceError::IdentityChanged);
+        }
+        // Não iniciar a remoção se houver uma entrada não declarada, quota
+        // excedida ou dúvida sobre a identidade. Revalidar antes de remover.
+        self.collect_allowed(plan)?;
+        self.remove()?;
+        // try_exists seguiria uma ligação pendente criada no mesmo caminho.
+        match fs::symlink_metadata(&self.path) {
+            Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(()),
+            Ok(_) | Err(_) => Err(WorkspaceError::IdentityChanged),
+        }
+    }
+
     fn remove(&mut self) -> Result<(), WorkspaceError> {
-        if self.removed {
+        if self.cleanup == Cleanup::Removed {
             return Ok(());
         }
         // Só remover se ainda for um diretório real, filho direto da raiz canónica.
@@ -401,11 +428,13 @@ impl TaskWorkspace {
                 }
                 fs::remove_dir_all(&self.path)?
             }
-            Err(WorkspaceError::Missing) => {}
+            // A ausência prévia pode ser uma deslocação. Só a limpeza
+            // administrativa, que não produz confirmação, é idempotente.
+            Err(WorkspaceError::Missing) if self.cleanup == Cleanup::Automatic => {}
             // Identidade não confirmada: situação ambígua, não apagar nada.
             Err(error) => return Err(error),
         }
-        self.removed = true;
+        self.cleanup = Cleanup::Removed;
         Ok(())
     }
 }
@@ -414,7 +443,9 @@ impl Drop for TaskWorkspace {
     fn drop(&mut self) {
         // Melhor esforço em erro ou pânico; falhas não podem ser comunicadas a partir de Drop
         // e nada corre se o processo terminar abruptamente.
-        let _ = self.remove();
+        if self.cleanup == Cleanup::Automatic {
+            let _ = self.remove();
+        }
     }
 }
 

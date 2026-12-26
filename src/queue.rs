@@ -149,6 +149,16 @@ pub enum ProcessCleanup {
     ConfirmedEmpty,
 }
 
+impl ProcessCleanup {
+    pub(crate) fn require_empty(self) -> Result<(), RecoveryError> {
+        match self {
+            Self::ConfirmedEmpty => Ok(()),
+            Self::Unconfirmed => Err(RecoveryError::CleanupUnconfirmed),
+            Self::ProcessesRemaining => Err(RecoveryError::ProcessesRemaining),
+        }
+    }
+}
+
 #[derive(Debug)]
 pub enum RecoveryError {
     DifferentOpening,
@@ -868,12 +878,19 @@ impl Queue {
         &mut self,
         observations: &[(&InterruptedAttempt, ProcessCleanup)],
     ) -> Result<(), RecoveryError> {
+        self.requeue_checked(observations.iter().copied())
+    }
+
+    pub(crate) fn requeue_checked<'a>(
+        &mut self,
+        observations: impl ExactSizeIterator<Item = (&'a InterruptedAttempt, ProcessCleanup)>,
+    ) -> Result<(), RecoveryError> {
         self.ensure_writable()?;
         if observations.len() > MAX_JOBS {
             return Err(QueueError::Full.into());
         }
         let mut staged = HashSet::with_capacity(observations.len());
-        for &(interrupted, cleanup) in observations {
+        for (interrupted, cleanup) in observations {
             if !Arc::ptr_eq(&self.opening, &interrupted.opening) {
                 return Err(RecoveryError::DifferentOpening);
             }
@@ -883,13 +900,7 @@ impl Queue {
             if !staged.insert(interrupted.id) {
                 return Err(QueueError::DuplicateOutcome.into());
             }
-            match cleanup {
-                ProcessCleanup::ConfirmedEmpty => {}
-                ProcessCleanup::Unconfirmed => return Err(RecoveryError::CleanupUnconfirmed),
-                ProcessCleanup::ProcessesRemaining => {
-                    return Err(RecoveryError::ProcessesRemaining)
-                }
-            }
+            cleanup.require_empty()?;
         }
         self.commit_marks(&staged, State::Queued)?;
         Ok(())
