@@ -42,7 +42,7 @@ class RustCITests(unittest.TestCase):
                 totals = ci.verify_output(fixture(platform, grow=grow), platform)
                 self.assertEqual(len(totals), 15)
                 self.assertEqual(sum(value[1] for value in totals.values()), 8)
-                self.assertEqual(totals['src/lib.rs'][0], 93 + int(grow))
+                self.assertEqual(totals['src/lib.rs'][0], 97 + int(grow))
                 self.assertEqual(totals['tests/queue.rs'][0], 48 if platform == 'linux' else 46)
                 self.assertEqual(totals['tests/exchange_process.rs'][0], 14)
                 self.assertEqual(totals['tests/recovery.rs'], (30, 0))
@@ -86,7 +86,7 @@ class RustCITests(unittest.TestCase):
 
     def test_malformed_duplicate_and_missing_results(self):
         data = fixture()
-        for altered in (data.replace('93 passed;', '92 passed;'),
+        for altered in (data.replace('97 passed;', '96 passed;'),
                         data.replace('test result: ok.', 'test result: unfamiliar.', 1),
                         data.replace('Running unittests src/main.rs', 'Running unittests src/lib.rs'),
                         data.rsplit('test result:', 1)[0], ''):
@@ -117,7 +117,7 @@ class RustCITests(unittest.TestCase):
             run.assert_not_called()
 
     def test_success_identity_baselines_and_platform_differences(self):
-        for platform, expected in (('linux', 289), ('win32', 285)):
+        for platform, expected in (('linux', 293), ('win32', 289)):
             required = ci.required_successes(platform)
             self.assertEqual(set(required), set(ci.MIN_PASSED))
             self.assertEqual(sum(map(len, required.values())), expected)
@@ -172,6 +172,10 @@ class RustCITests(unittest.TestCase):
                          'workspace::writing::tests::failed_sync_after_last_chunk_cannot_complete_or_recover',
                          'partial_output_survives_while_the_process_tree_is_alive_and_never_grants_a_retry',
                          'workspace::writing::tests::short_write_or_sync_failure_only_allows_checked_discard',
+                         'workspace::creation::tests::exclusive_open_failure_never_unlinks_a_foreign_marker',
+                         'workspace::creation::tests::failed_marker_write_only_discards_a_verified_prefix',
+                         'workspace::creation::tests::unexpected_bytes_or_siblings_block_marker_rollback',
+                         'workspace::tests::original_marker_identity_is_required_even_before_handover',
                          'workspace::removal::tests::unpublished_cleanup_keeps_unexpected_entries_and_copied_markers',
                          'external_custody_survives_supervisor_death_without_exposing_the_output_directory',
                          'interrupted_publication_requires_a_new_observation_of_the_retained_child',

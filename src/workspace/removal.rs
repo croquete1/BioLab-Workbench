@@ -78,7 +78,7 @@ impl Inventory {
     }
 
     pub(super) fn verify_root(&self, work: &TaskWorkspace) -> Result<(), WorkspaceError> {
-        work.verify_identity()?;
+        work.verify_bound_marker()?;
         self.marker.verify(&work.path.join(OWNER_MARKER))
     }
 
@@ -120,6 +120,11 @@ impl Inventory {
 
     pub(super) fn verify_empty(&self, work: &TaskWorkspace) -> Result<(), WorkspaceError> {
         self.verify_root(work)?;
+        Self::only_marker(work)?;
+        self.verify_root(work)
+    }
+
+    pub(super) fn only_marker(work: &TaskWorkspace) -> Result<(), WorkspaceError> {
         let mut remaining = fs::read_dir(&work.path)?;
         let first = remaining
             .next()
@@ -128,8 +133,7 @@ impl Inventory {
         if first.file_name() != OWNER_MARKER || remaining.next().is_some() {
             return Err(WorkspaceError::ForbiddenEntry);
         }
-        drop(remaining);
-        self.verify_root(work)
+        Ok(())
     }
 }
 

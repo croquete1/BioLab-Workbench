@@ -6,6 +6,7 @@
 //! não cria nem isola processos, rede, CPU ou memória, não impõe quotas do SO e não
 //! garante limpeza se o processo terminar abruptamente (isso exige recuperação à parte).
 
+mod creation;
 mod removal;
 mod writing;
 
@@ -219,6 +220,7 @@ fn unique_suffix() -> String {
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct Identity {
     file_id: (u64, u64),
+    marker_id: (u64, u64),
     token: String,
 }
 
@@ -244,6 +246,12 @@ pub struct TaskWorkspace {
 impl TaskWorkspace {
     /// Cria `<raiz>/<tarefa>-<sufixo>`; falha se a raiz não for um diretório real.
     pub fn create(root: &Path, task_id: &str) -> Result<Self, WorkspaceError> {
+        let mut work = Self::prepare(root, task_id)?;
+        work.cleanup = Cleanup::Automatic;
+        Ok(work)
+    }
+
+    fn prepare(root: &Path, task_id: &str) -> Result<Self, WorkspaceError> {
         if !valid_task_id(task_id) {
             return Err(WorkspaceError::InvalidTaskId);
         }
@@ -256,28 +264,7 @@ impl TaskWorkspace {
         for _ in 0..CREATE_ATTEMPTS {
             let path = root.join(format!("{task_id}-{}", unique_suffix()));
             match create_private_dir(&path) {
-                Ok(()) => {
-                    let token = unique_suffix();
-                    let written = write_marker(&path, &token).and_then(|_| {
-                        let metadata = fs::symlink_metadata(&path)?;
-                        file_id(&path, &metadata)
-                    });
-                    let file_id = match written {
-                        Ok(file_id) => file_id,
-                        Err(error) => {
-                            // Diretório acabado de criar por nós e ainda sem saídas.
-                            let _ = fs::remove_file(path.join(OWNER_MARKER));
-                            let _ = fs::remove_dir(&path);
-                            return Err(error.into());
-                        }
-                    };
-                    return Ok(Self {
-                        root,
-                        path,
-                        identity: Identity { file_id, token },
-                        cleanup: Cleanup::Automatic,
-                    });
-                }
+                Ok(()) => return creation::initialize(root, path, unique_suffix()),
                 Err(error) if error.kind() == io::ErrorKind::AlreadyExists => continue,
                 Err(error) => return Err(error.into()),
             }
@@ -292,11 +279,7 @@ impl TaskWorkspace {
     /// Até à gravação da fila, esta instância só pode retirar o seu marcador
     /// original e a pasta vazia. Não adotar saídas durante uma falha de arranque.
     pub(crate) fn unpublished(root: &Path) -> Result<Self, WorkspaceError> {
-        let mut work = Self::create(root, "attempt")?;
-        work.defer_cleanup();
-        let marker = removal::Inventory::marker(&work)?;
-        work.cleanup = Cleanup::Unpublished(marker);
-        Ok(work)
+        Self::prepare(root, "attempt")
     }
 
     pub(crate) fn check_unpublished(&self) -> Result<(), WorkspaceError> {
@@ -392,6 +375,22 @@ impl TaskWorkspace {
     /// A ausência do diretório é distinguida (`Missing`) para a limpeza ser idempotente;
     /// qualquer outro erro de observação conta como identidade não confirmada.
     fn verify_identity(&self) -> Result<(), WorkspaceError> {
+        match self.verify_bound_marker() {
+            Err(WorkspaceError::ForbiddenEntry) => Err(WorkspaceError::IdentityChanged),
+            result => result,
+        }
+    }
+
+    // O inventário distingue um objeto comprovadamente diferente de uma
+    // identidade que não foi possível observar. Ambas as situações bloqueiam.
+    fn verify_bound_marker(&self) -> Result<(), WorkspaceError> {
+        if self.read_marker()? != self.identity.token.as_bytes() {
+            return Err(WorkspaceError::IdentityChanged);
+        }
+        Ok(())
+    }
+
+    fn read_marker(&self) -> Result<Vec<u8>, WorkspaceError> {
         let metadata = match fs::symlink_metadata(&self.path) {
             Ok(metadata) => metadata,
             Err(error) if error.kind() == io::ErrorKind::NotFound => {
@@ -412,7 +411,14 @@ impl TaskWorkspace {
             Ok(metadata)
                 if self.same_device(&metadata)
                     && is_real_file(&marker, &metadata)
-                    && metadata.len() <= MAX_MARKER_BYTES => {}
+                    && metadata.len() <= MAX_MARKER_BYTES =>
+            {
+                let id =
+                    file_id(&marker, &metadata).map_err(|_| WorkspaceError::IdentityChanged)?;
+                if id != self.identity.marker_id {
+                    return Err(WorkspaceError::ForbiddenEntry);
+                }
+            }
             _ => return Err(WorkspaceError::IdentityChanged),
         }
         // Ler no máximo um byte além do limite, mesmo que o ficheiro cresça depois da
@@ -420,12 +426,13 @@ impl TaskWorkspace {
         let mut content = Vec::new();
         let read = fs::File::open(&marker).and_then(|file| {
             use std::io::Read;
+            if writing::handle_id(&file).ok() != Some(self.identity.marker_id) {
+                return Err(io::Error::other("marcador diferente"));
+            }
             file.take(MAX_MARKER_BYTES + 1).read_to_end(&mut content)
         });
-        match read {
-            Ok(_) if content == self.identity.token.as_bytes() => Ok(()),
-            _ => Err(WorkspaceError::IdentityChanged),
-        }
+        read.map_err(|_| WorkspaceError::IdentityChanged)?;
+        Ok(content)
     }
 
     /// Remove o diretório e devolve o erro, em vez de o ignorar como em `Drop`.
@@ -663,14 +670,12 @@ fn add_bytes(total: u64, bytes: u64, max: u64) -> Result<u64, WorkspaceError> {
         .ok_or(WorkspaceError::QuotaExceeded)
 }
 
-fn write_marker(directory: &Path, token: &str) -> io::Result<()> {
-    use std::io::Write;
-    let mut file = fs::OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .open(directory.join(OWNER_MARKER))?;
-    file.write_all(token.as_bytes())?;
-    file.sync_all()
+fn directory_id(path: &Path) -> Result<(u64, u64), WorkspaceError> {
+    let metadata = fs::symlink_metadata(path).map_err(|_| WorkspaceError::IdentityChanged)?;
+    if !is_real_dir(&metadata) {
+        return Err(WorkspaceError::IdentityChanged);
+    }
+    file_id(path, &metadata).map_err(|_| WorkspaceError::IdentityChanged)
 }
 
 fn is_real_dir(metadata: &fs::Metadata) -> bool {
@@ -774,6 +779,19 @@ fn is_reparse_point(_: &fs::Metadata) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn original_marker_identity_is_required_even_before_handover() {
+        let root = TaskWorkspace::create(&std::env::temp_dir(), "marker-test").unwrap();
+        let work = TaskWorkspace::create(root.path(), "child").unwrap();
+        let marker = work.path().join(OWNER_MARKER);
+        let original = root.path().join("saved");
+        fs::rename(&marker, &original).unwrap();
+        fs::copy(&original, &marker).unwrap();
+        let result = work.finish();
+        assert!(matches!(result, Err(WorkspaceError::IdentityChanged)));
+        assert_eq!(fs::read(&marker).unwrap(), fs::read(&original).unwrap());
+    }
 
     /// Observação por handle que falha conta como recusa: o caminho não abre, mas os
     /// metadados são de um ficheiro e de um diretório reais (injeção determinística).

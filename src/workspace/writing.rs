@@ -3,7 +3,7 @@
 
 use super::removal::{Entry, Inventory};
 use super::{
-    add_bytes, create_private_dir, file_id, is_real_dir, Output, OutputPlan, TaskWorkspace,
+    add_bytes, create_private_dir, directory_id, is_real_dir, Output, OutputPlan, TaskWorkspace,
     WorkspaceError,
 };
 use std::fs::{self, File, OpenOptions};
@@ -18,14 +18,6 @@ pub(crate) struct RemovalSite {
     path: PathBuf,
     parent_id: (u64, u64),
     revoked: AtomicBool,
-}
-
-fn directory_id(path: &Path) -> Result<(u64, u64), WorkspaceError> {
-    let metadata = fs::symlink_metadata(path).map_err(|_| WorkspaceError::IdentityChanged)?;
-    if !is_real_dir(&metadata) {
-        return Err(WorkspaceError::IdentityChanged);
-    }
-    file_id(path, &metadata).map_err(|_| WorkspaceError::IdentityChanged)
 }
 
 impl RemovalSite {
@@ -329,7 +321,7 @@ fn parents(relative: &str) -> impl Iterator<Item = &str> {
     relative.match_indices('/').map(|(i, _)| &relative[..i])
 }
 
-fn create_exclusive(path: &Path) -> io::Result<File> {
+pub(super) fn create_exclusive(path: &Path) -> io::Result<File> {
     let mut options = OpenOptions::new();
     #[cfg(unix)]
     {
@@ -346,7 +338,7 @@ fn create_exclusive(path: &Path) -> io::Result<File> {
 }
 
 #[cfg(unix)]
-fn handle_id(file: &File) -> Result<(u64, u64), WorkspaceError> {
+pub(super) fn handle_id(file: &File) -> Result<(u64, u64), WorkspaceError> {
     use std::os::unix::fs::MetadataExt;
     let metadata = file.metadata()?;
     if !metadata.is_file() || metadata.nlink() != 1 {
@@ -356,7 +348,7 @@ fn handle_id(file: &File) -> Result<(u64, u64), WorkspaceError> {
 }
 
 #[cfg(windows)]
-fn handle_id(file: &File) -> Result<(u64, u64), WorkspaceError> {
+pub(super) fn handle_id(file: &File) -> Result<(u64, u64), WorkspaceError> {
     let info = winapi_util::file::information(file)?;
     if super::windows_handle::is_reparse(&info) || info.number_of_links() != 1 {
         return Err(WorkspaceError::ForbiddenEntry);
