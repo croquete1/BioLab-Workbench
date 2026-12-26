@@ -1,10 +1,12 @@
-"""Identidades Rust aprovadas no CI pós-merge #294 (49784568870).
+"""Identidades Rust exigidas a partir da referência pós-merge #294 (49784568870).
 
 Logs 153376163285 e 153376163330: três toolchains por SO.
 Delta #218: logs 153327033727 e 153327034334, sem sucessos de filhos.
 Delta #396: seis testes exchange_io, logs 153942846954 e 153942846814, três toolchains por SO.
 Delta #406: três provas streaming, logs 154207558122/154207558740, três toolchains por SO.
 F01.3: provas sintéticas de transporte entre processos; saída do fixture limitada.
+F02: mais 21 identidades de catálogo, recuperação e processos observadas
+localmente em fab064f, Rust 1.100.1, Linux e Windows.
 A prova conjunta exige CI no SHA reconciliado.
 Alterações deliberadas da referência exigem revisão explícita.
 """
@@ -13,6 +15,9 @@ COMMON = {
     'doc:biolab_core': frozenset((
     )),
     'src/lib.rs': frozenset((
+        'adapter::tests::catalog_canonical_order_and_numeric_versions',
+        'adapter::tests::catalog_enforces_block_count_and_total_limits',
+        'adapter::tests::catalog_rejects_duplicate_and_invalid_late_entry',
         'adapter::tests::accepts_canonical_descriptor_with_lf_and_crlf',
         'adapter::tests::accepts_cpu_backend_only_without_vram',
         'adapter::tests::accepts_inclusive_limits',
@@ -72,11 +77,13 @@ COMMON = {
         'queue::tests::failed_lock_sync_preserves_sidecar_and_releases_handle_before_recovery',
         'queue::tests::failed_rename_cleans_only_the_acquired_temporary',
         'queue::tests::interruption_batch_preserves_state_at_both_persistence_boundaries',
+        'queue::tests::observed_requeue_requires_reopen_after_uncertain_durability',
         'queue::tests::outcome_batch_preserves_persistence_boundaries',
         'queue::tests::post_rename_failure_during_recovery_releases_lock_and_preserves_result',
         'queue::tests::post_rename_failure_during_transition_keeps_other_jobs_and_new_state',
         'queue::tests::post_rename_failure_keeps_visible_state_and_blocks_all_mutations',
         'queue::tests::recovery_at_capacity_preserves_bytes_and_releases_lock_on_failed_save',
+        'queue::tests::requeue_batch_preserves_visible_fifo_on_sync_failure',
         'queue::tests::resident_indexes_are_unchanged_on_failed_persistence',
         'queue::tests::resident_indexes_preserve_sparse_fifo_and_idempotency',
         'queue::tests::start_batch_preserves_persistence_boundaries',
@@ -91,6 +98,7 @@ COMMON = {
         'workspace::tests::byte_sum_fails_closed_at_the_boundary_and_on_overflow',
     )),
     'src/main.rs': frozenset((
+        'tests::reopening_reports_transport_failure_even_when_inputs_are_incompatible',
         'tests::adapter_transport_failures_never_report_success',
         'tests::bounded_read_leaves_excess_unconsumed',
         'tests::comparison_description_output_failure_never_reports_success',
@@ -107,6 +115,8 @@ COMMON = {
         'tests::read_failure_never_reports_success',
     )),
     'tests/adapter_cli.rs': frozenset((
+        'catalog_invalid_late_block_and_duplicate_never_publish',
+        'catalog_shared_fixture_and_canonical_order',
         'check_reports_validity_without_details',
         'describes_fixture_with_explicit_negative_flags',
         'rejects_invalid_descriptors_with_empty_stdout',
@@ -176,6 +186,8 @@ COMMON = {
         'batch_matches_individual_submissions_and_reopen',
         'batch_outcomes_match_individual_and_reopen',
         'cancel_batch_matches_individual_cancellation_and_reopen',
+        'cleanup_is_bound_to_the_opening_even_when_the_files_are_identical',
+        'concurrent_cancellation_cannot_be_undone_by_an_in_flight_cleanup',
         'concurrent_opens_admit_exactly_one_owner',
         'corrupt_files_are_rejected_fail_closed',
         'dense_prefix_and_sparse_high_ids_resolve_without_aliasing',
@@ -194,6 +206,11 @@ COMMON = {
         'lifecycle_follows_the_closed_transition_table',
         'lock_is_released_when_open_fails',
         'maximum_queue_and_late_duplicate_preserve_order_and_validation',
+        'process_reports_are_bound_to_running_attempts_and_atomic_on_write_failure',
+        'requeue_batch_never_commits_a_prefix_on_error',
+        'requeue_batch_restores_fifo_after_recovery_and_rejects_stale_results',
+        'shared_recovery_descriptions_match_persisted_queue_and_second_open',
+        'unconfirmed_or_stale_cleanup_never_requeues_a_prefix_or_a_new_attempt',
         'preexisting_temporary_files_are_preserved',
         'queued_after_requeue_and_cancelled_records_are_valid',
         'relative_queue_stays_bound_to_open_directory',
@@ -210,6 +227,9 @@ COMMON = {
         'unrecognized_sidecars_are_preserved_without_recovery',
     )),
     'tests/queue_cli.rs': frozenset((
+        'checks_reopening_with_only_aggregates_and_no_queue_identifiers',
+        'reopening_checks_the_last_record_at_capacity',
+        'reopening_distinguishes_changed_records_from_invalid_transport',
         'describes_empty_queue',
         'describes_jobs_and_counts_exactly',
         'describes_maximum_queue_with_all_states_and_sparse_ids',
@@ -242,6 +262,9 @@ COMMON = {
         'substitute_with_a_copied_marker_is_not_the_same_directory',
     )),
     'tests/exchange_process.rs': frozenset((
+        'confirmed_stop_is_bound_to_attempt_and_does_not_cancel_a_retry',
+        'process_exits_require_success_and_a_valid_response_across_reopen',
+        'reopening_does_not_prove_cleanup_after_supervisor_loss',
         'external_fixture_round_trips_empty_and_binary_payloads',
         'maximum_payload_round_trips_across_process_boundary',
         'unsupported_version_and_oversized_payload_are_rejected_before_process_io',

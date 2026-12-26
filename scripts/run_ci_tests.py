@@ -19,8 +19,7 @@ PATTERNS = {
     'metadata': 'e2e_metadata.py',
 }
 # Pisos unitários: #321 (49827266549) e regressões #323 (49827001647),
-# 823 IDs em 74 módulos: inclui a prova F01.2 de artefacto fixado e as
-# regressões de staging/ACL Windows, sem repetir os casos sintéticos existentes.
+# 840 IDs em 76 módulos, incluindo supervisão e reabertura F02.
 # Crescimento livre; reduções ou movimentos deliberados exigem revisão.
 MIN_MODULE_TESTS = {
     'unit': {
@@ -78,8 +77,10 @@ MIN_MODULE_TESTS = {
         'test_panel_contract': 6,
         'test_panel_primitives': 4,
         'test_probe_capture': 12,
+        'test_process_tree': 6,
         'test_queue_compare': 10,
         'test_queue_matching': 10,
+        'test_queue_recovery': 11,
         'test_queue_summary': 11,
         'test_queue_verify': 10,
         'test_release_source': 29,
@@ -101,7 +102,7 @@ MIN_MODULE_TESTS = {
     },
     'browser': {'e2e_demo_browser': 14},
     'keyboard': {'e2e_keyboard': 30},
-    'metadata': {'e2e_metadata': 17},
+    'metadata': {'e2e_metadata': 22},
 }
 MIN_TESTS = {name: sum(modules.values()) for name, modules in MIN_MODULE_TESTS.items()}
 # Skips observados e justificados nos runners de 64 bits do CI. Uma

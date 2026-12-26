@@ -37,11 +37,14 @@ As quatro provas de comparação de diagnósticos (#430) passaram nas seis confi
 As duas provas de integração v8 (#432) passaram nas seis configurações de 50130628099.
 As três provas de reconciliação e HTML (#434) passaram nas seis configurações de 50133660889.
 Na otimização da PR #447, a integração real exercita v1; a matriz v2, leitura e comparação permanecem na prova de evidências, sem repetir cargas.
-Total: 823 IDs (duas regressões de links, catorze regressões sintéticas F01.2,
+Referência anterior de 823 IDs (duas regressões de links, catorze regressões sintéticas F01.2,
 vinte e três regressões do smoke RDKit (#568/#569) e três regressões adicionais da sandbox Windows).
 Integração preservada nos dois SO, conforme #298 (49786865915).
 A prova de compilação própria #368 (49914932091) passou nos quatro
 percursos metadata, totalizando 16 identidades obrigatórias nessa suite.
+F02 local: seis provas de supervisão e onze da reabertura elevam o piso
+unitário a 840. Cinco integrações A2 elevam o piso metadata de 17 a 22.
+Estas adições ainda não têm validação remota.
 Alterações deliberadas da referência exigem revisão explícita.
 """
 
@@ -622,6 +625,12 @@ REQUIRED_TESTS = {
         'test_probe_capture.ProbeCaptureTests.test_reader_preparation_failure_never_starts_process',
         'test_probe_capture.ProbeCaptureTests.test_reader_start_failure_reaps_child_and_closes_pipe',
         'test_probe_capture.ProbeCaptureTests.test_timeout_reaps_direct_child',
+        'test_process_tree.ProcessTreeTests.test_deadline_reaps_the_tree_without_a_release_request',
+        'test_process_tree.ProcessTreeTests.test_descendant_survives_leader_then_terminates',
+        'test_process_tree.ProcessTreeTests.test_failed_capture_prevents_entry_and_reaps_the_leader',
+        'test_process_tree.ProcessTreeTests.test_loss_of_one_supervisor_preserves_the_other_live_tree',
+        'test_process_tree.ProcessTreeTests.test_lost_confirmation_never_returns_an_empty_tree_receipt',
+        'test_process_tree.ProcessTreeTests.test_nonempty_job_after_deadline_is_not_success',
         'test_queue_compare.QueueCompareTests.test_empty_tails_and_same_key_with_different_id',
         'test_queue_compare.QueueCompareTests.test_equal_counts_hide_changes_and_conflicts',
         'test_queue_compare.QueueCompareTests.test_every_state_pair_with_independent_oracle',
@@ -642,6 +651,17 @@ REQUIRED_TESTS = {
         'test_queue_matching.QueueMatchingTests.test_prefix_alignment_both_directions_and_missing_exact_id',
         'test_queue_matching.QueueMatchingTests.test_random_pairs_and_input_preservation',
         'test_queue_matching.QueueMatchingTests.test_scenarios_at_boundaries',
+        'test_queue_recovery.RecoveryTests.test_capacity_and_bounds',
+        'test_queue_recovery.RecoveryTests.test_cli_invalid_earlier_input_stops_before_missing_second_file',
+        'test_queue_recovery.RecoveryTests.test_cli_never_treats_invalid_after_as_projection',
+        'test_queue_recovery.RecoveryTests.test_cli_writes_and_reproduces_without_masking_divergence',
+        'test_queue_recovery.RecoveryTests.test_each_of_the_36_state_pairs',
+        'test_queue_recovery.RecoveryTests.test_missing_added_and_conflicting_jobs_are_disjoint',
+        'test_queue_recovery.RecoveryTests.test_privacy_authority_and_static_html_for_every_outcome',
+        'test_queue_recovery.RecoveryTests.test_projection_matches_shared_rust_descriptions_and_is_repeatable',
+        'test_queue_recovery.RecoveryTests.test_rejects_invalid_descriptions_and_authority_on_either_side',
+        'test_queue_recovery.RecoveryTests.test_single_differences_are_sufficient',
+        'test_queue_recovery.RecoveryTests.test_swaps_do_not_cancel_out',
         'test_queue_summary.QueueSummaryTests.test_adapter_cache_bound_and_independent_key_validation',
         'test_queue_summary.QueueSummaryTests.test_adapter_cache_reuses_only_validated_exact_strings',
         'test_queue_summary.QueueSummaryTests.test_all_states_attempts_and_fifo_head',
@@ -920,6 +940,11 @@ REQUIRED_TESTS = {
         'e2e_keyboard.NavigationIdentityTests.test_same_url_reopen_waits_for_new_loader',
     )),
     'metadata': frozenset((
+        'e2e_metadata.MetadataEndToEndTests.test_catalog_process_limits_and_saved_graphics',
+        'e2e_metadata.MetadataEndToEndTests.test_group_limits_from_observation_and_saved_summary',
+        'e2e_metadata.MetadataEndToEndTests.test_native_reopening_and_saved_descriptions_agree_for_every_state_pair',
+        'e2e_metadata.MetadataEndToEndTests.test_queue_recovery_and_reader_from_real_producer',
+        'e2e_metadata.MetadataEndToEndTests.test_resource_changes_from_two_real_descriptor_projections',
         'e2e_metadata.MetadataEndToEndTests.test_combined_producer_matches_existing_json_and_html',
         'e2e_metadata.MetadataEndToEndTests.test_native_documents_feed_standalone_verifier',
         'e2e_metadata.MetadataEndToEndTests.test_own_source_package_builds_offline_and_matches_checkout',

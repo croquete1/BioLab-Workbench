@@ -12,15 +12,15 @@ from .cli_exit import exit_cli, write_complete
 # CI #288 (49779560672) e delta de #218 (49770292981), três toolchains.
 # Identidades exteriores esperadas após a separação de relatórios de filhos.
 MIN_PASSED = {
-    'src/lib.rs': 77, 'src/main.rs': 14, 'tests/adapter_cli.rs': 5,
+    'src/lib.rs': 82, 'src/main.rs': 15, 'tests/adapter_cli.rs': 7,
     'tests/canonical_properties.rs': 7, 'tests/comparison_cli.rs': 11,
     'tests/evidence_cli.rs': 5, 'tests/exchange_log_cli.rs': 9,
     'tests/manifest_cli.rs': 11, 'tests/metadata_baseline.rs': 1,
-    'tests/queue.rs': 40, 'tests/queue_cli.rs': 4, 'tests/workspace.rs': 28,
-    'tests/exchange_process.rs': 6,
+    'tests/queue.rs': 47, 'tests/queue_cli.rs': 7, 'tests/workspace.rs': 28,
+    'tests/exchange_process.rs': 9,
     'doc:biolab_core': 0,
 }
-WINDOWS_FLOORS = {'tests/queue.rs': 38, 'tests/workspace.rs': 26}
+WINDOWS_FLOORS = {'tests/queue.rs': 45, 'tests/workspace.rs': 26}
 IGNORED = {
     'tests/exchange_log_cli.rs': {
         'exchange_log_baseline_manual': 'medição manual opt-in, sem limite temporal em CI partilhado',
