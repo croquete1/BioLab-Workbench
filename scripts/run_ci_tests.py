@@ -19,7 +19,7 @@ PATTERNS = {
     'metadata': 'e2e_metadata.py',
 }
 # Pisos unitários: #321 (49827266549) e regressões #323 (49827001647),
-# 846 IDs em 76 módulos, incluindo supervisão, reabertura e prova portátil.
+# 849 IDs em 76 módulos, incluindo supervisão, reabertura e prova portátil.
 # Crescimento livre; reduções ou movimentos deliberados exigem revisão.
 MIN_MODULE_TESTS = {
     'unit': {
@@ -42,7 +42,7 @@ MIN_MODULE_TESTS = {
         'test_benchmark_telemetry_context': 5,
         'test_benchmark_validation_paths': 5,
         'test_bounded_reader_views': 6,
-        'test_browser_support': 17,
+        'test_browser_support': 19,
         'test_ci_merge': 7,
         'test_ci_protection': 9,
         'test_ci_runner': 31,
@@ -94,14 +94,14 @@ MIN_MODULE_TESTS = {
         'test_upstreams': 45,
         'test_vram_distribution': 4,
         'test_windows_cpu': 22,
-        'test_workspace_dossier': 5,
+        'test_workspace_dossier': 6,
         'test_workspace_notebook': 4,
         'test_workspace_notebook_batch': 4,
         'test_workspace_output': 5,
         'test_workspace_package': 6,
     },
     'browser': {'e2e_demo_browser': 16},
-    'keyboard': {'e2e_keyboard': 30},
+    'keyboard': {'e2e_keyboard': 33},
     'metadata': {'e2e_metadata': 22},
 }
 MIN_TESTS = {name: sum(modules.values()) for name, modules in MIN_MODULE_TESTS.items()}

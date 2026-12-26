@@ -47,6 +47,8 @@ unitário a 841. Cinco integrações A2 elevam o piso metadata de 17 a 22.
 Duas recusas da prova portátil elevam o piso unitário a 843 e duas
 regressões da descoberta de Chromium elevam o piso de browser a 16.
 Três verificações do arranque efetivo elevam o piso unitário a 846.
+Incluir também duas falhas de limpeza do perfil, os limites de processos
+no dossier e três percursos de teclado já existentes (849 e 33).
 Estas adições ainda não têm validação remota.
 Alterações deliberadas da referência exigem revisão explícita.
 """
@@ -166,6 +168,8 @@ REQUIRED_TESTS = {
         'test_bounded_reader_views.BoundedReaderViewsTests.test_transport_exception_is_preserved',
         'test_browser_support.BrowserDirectoryTests.test_cleanup_is_idempotent',
         'test_browser_support.BrowserDirectoryTests.test_context_manager_preserves_body_exception',
+        'test_browser_support.BrowserDirectoryTests.test_context_manager_preserves_body_exception_even_if_cleanup_fails',
+        'test_browser_support.BrowserDirectoryTests.test_context_manager_propagates_cleanup_failure_without_body_error',
         'test_browser_support.BrowserDirectoryTests.test_context_manager_removes_nested_profile',
         'test_browser_support.BrowserDirectoryTests.test_context_manager_retries_all_supported_transient_errors',
         'test_browser_support.BrowserDirectoryTests.test_deadline_bounds_last_sleep_and_propagates_error',
@@ -879,6 +883,7 @@ REQUIRED_TESTS = {
         'test_workspace_dossier.WorkspaceDossierTests.test_cli_complete_dossier_and_failures',
         'test_workspace_dossier.WorkspaceDossierTests.test_metadata_formats_equal_and_literal_text',
         'test_workspace_dossier.WorkspaceDossierTests.test_notebook_closed_contract_and_utf16_limit',
+        'test_workspace_dossier.WorkspaceDossierTests.test_process_limits_present_only_for_verified_projection',
         'test_workspace_dossier.WorkspaceDossierTests.test_real_audit_failures_preserved_and_no_original_paths',
         'test_workspace_notebook.WorkspaceNotebookTests.test_browser_exports_actual_local_file',
         'test_workspace_notebook.WorkspaceNotebookTests.test_browser_imports_actual_local_file',
@@ -935,6 +940,8 @@ REQUIRED_TESTS = {
         'e2e_keyboard.DevToolsClientTests.test_slow_http_discovery_is_bounded',
         'e2e_keyboard.DevToolsClientTests.test_slow_send_is_bounded_even_with_reply_buffered',
         'e2e_keyboard.DevToolsClientTests.test_unrelated_events_do_not_extend_the_deadline',
+        'e2e_keyboard.KeyboardTests.test_a2_reader_reflows_verified_manifests_and_queue',
+        'e2e_keyboard.KeyboardTests.test_catalog_reflows_and_navigates_without_losing_values',
         'e2e_keyboard.KeyboardTests.test_continuous_motion_until_deadline_is_not_settled',
         'e2e_keyboard.KeyboardTests.test_demo_panel_exposes_computed_accessible_semantics',
         'e2e_keyboard.KeyboardTests.test_details_toggles_with_space_and_enter_keeping_focus',
@@ -943,6 +950,7 @@ REQUIRED_TESTS = {
         'e2e_keyboard.KeyboardTests.test_narrow_table_region_scrolls_with_arrows_after_readiness',
         'e2e_keyboard.KeyboardTests.test_new_reports_both_table_regions_scroll_after_keyboard_focus',
         'e2e_keyboard.KeyboardTests.test_new_reports_preserve_all_cells_and_no_declared_external_resources',
+        'e2e_keyboard.KeyboardTests.test_queue_recovery_presents_saved_descriptions_and_no_actions',
         'e2e_keyboard.KeyboardTests.test_tab_and_shift_tab_follow_document_order_without_trap',
         'e2e_keyboard.KeyboardTests.test_tenth_still_frame_after_deadline_is_not_settled',
         'e2e_keyboard.NavigationIdentityTests.test_correct_frame_after_navigation_deadline_is_refused',
