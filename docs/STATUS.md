@@ -17,6 +17,7 @@ Aceitação antes da implementação
 - Antes de remover a primeira área, conferir a abertura, a tentativa, o estado, a observação da árvore e o inventário de todas as tarefas do lote. Recusar qualquer membro inválido sem consumir um prefixo de saídas.
 - Revalidar a ausência das áreas antes da gravação única da fila. Uma falha de limpeza ou persistência nunca permite publicar uma parte do lote. Distinguir a gravação da fila da remoção física, que não é reversível.
 - Provar recusa em cancelamento, perda de abertura e árvore viva ou incerta, incluindo processos reais. Manter as APIs anteriores, a confirmação obrigatória pelo supervisor e o formato TSV v1.
+- Extensão sobre `e2d973d1fa5a8571ee8f817105fb994344c5a88a` em `tests/fixtures/custody_blocked.rs`. Exigir uma recusa real do SO durante a remoção, tanto na primeira como na segunda área. Executar em Linux sem privilégios e em Windows com um ficheiro em uso. Não contar esta prova específica nos 15 alvos.
 
 ## F02.2 e F02.3 · Continuidade da guarda e escrita limitada
 
