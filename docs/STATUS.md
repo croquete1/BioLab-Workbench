@@ -16,6 +16,10 @@ Aceitação definida antes da alteração. Terminar o supervisor sem destrutores
 
 O comando `cargo update --offline` encontrou zero alterações compatíveis na cache local. A árvore para todos os alvos mantém winapi-util 0.1.11, windows-sys 0.61.2 e windows-link 0.2.1. A versão 0.101.0 de windows-sys excede o limite 0.61.* de winapi-util. O contrato de dependências verifica também o canal Rust 1.100.1, a versão mínima 1.89, a edição e a proibição de publicar. Versões externas e atualidade da base RustSec por confirmar. Sem alterações aos artefactos F01 ou aos workflows.
 
+Extensão da reserva em `ef6854780eb97a65018c9fd0649ded71de3debdd` para `scripts/release_source.py`, `tests/test_release_source.py` e documentação. Reproduzida a aceitação de um script de compilação declarado, de `build.rs` implícito e de uma secção de funcionalidades sem mudança do lock. Exigir recusa pelo contrato partilhado de produção e verificação de fonte.
+
+Em `ef6854780eb97a65018c9fd0649ded71de3debdd`, Rust 1.100.1, Linux x86_64 em WSL2 sem privilégios e Windows x64, passaram formatação, Clippy estrito, build, 302 e 298 testes Rust respetivamente, com oito omissões previstas por sistema. Os 37 casos de recuperação também passaram em release. A nova prova terminou o supervisor nos três pontos previstos. As dez rondas de supervisão voltaram à contagem inicial em ambos os sistemas. A base RustSec local de 1 691 avisos não indicou correspondências. A rejeição do checkout parcial na distribuição exige validar num checkout completo local sem remotos. Sem fecho de critérios, integração, ensaio científico ou revisão independente. A recuperação de áreas sem guardas continua por resolver.
+
 ## F02.2 e F02.3 · Retoma de várias tentativas sob custódia
 
 Reserva local #11 pelo agente em `codex/f02-11-supervisao-nativa` sobre `359fa9a54f8d579a50f44f3bc7961ad898bb23e7`. Âmbito em `src/queue.rs`, `src/recovery.rs`, `src/workspace/writing.rs`, testes de recuperação e processos, validadores de cobertura Rust e documentação da F02. A referência local de main mantém-se em `6fc9b2ace7e4bc77f627f80f83c955e0c932fe49`. Sem consulta externa de reservas, PRs ou base remota.

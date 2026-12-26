@@ -122,3 +122,9 @@ Quando surgir uma lição realmente reutilizável, registar data, problema, caus
 - 2026-12-09, #107 — Ambientes locais reais divergem do CI: as duas máquinas de referência não tinham Python 3.13 (3.14 e 3.15), uma não tinha Chrome (só Edge) nem MSVC, e o perfil com carácter não ASCII partia a ligação Rust GNU em debug. Provar no hardware real antes de declarar portabilidade; detetar alternativas já presentes no sistema em vez de exigir instalações; documentar contornos locais sem os impor ao repositório. Job Python recente informativo no CI e guia INSTALL.md; nenhum critério afetado.
 
 - 2026-12-23, #7 — Direitos transitivos: fixar um texto de licença por versão documenta termos possíveis, mas não demonstra que o componente está no binário nem que o build selecionou aquela opção. Ligar primeiro a revisão e o texto à versão observada; exigir mapa do artefacto e avisos efetivos antes de concluir redistribuição.
+
+## Revisão local da resolução Cargo e da distribuição
+
+Usar `cargo update --offline --dry-run` e `cargo tree --locked --offline --target all` para distinguir os pacotes da cache que o grafo admite das versões apenas disponíveis. Conferir os hashes dos arquivos contra o índice local e o lock. Sem consulta externa, a atualidade global continua desconhecida.
+
+O produtor e o verificador de fonte partilham a validação do manifesto. A distribuição recusa scripts de compilação explícitos ou implícitos na raiz, secções adicionais e opções de compilação ou publicação divergentes. A fixture histórica mínima mantém os valores opcionais ausentes. O teste do checkout exige os valores explícitos atuais e o canal Rust fixado. Uma alteração intencional requer revisão conjunta do manifesto, validador, lock, licenças e testes de distribuição. Executar estes testes num checkout completo, sem remotos de objetos em falta.
