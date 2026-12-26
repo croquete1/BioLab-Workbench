@@ -357,6 +357,23 @@ As [provas de custódia](../tests/recovery/custody.rs) distinguem a perda de uma
 
 Para produção, a revisão independente deve cobrir a associação antes da primeira instrução não confiável, a continuidade da supervisão se o proprietário morrer, a terminação de toda a árvore e a prova de ausência de processos antes de libertar recursos ou retomar. Testar falha de captura, perda do supervisor, falha de observação, cancelamento concorrente, timeout e falha de limpeza. Uma observação inconclusiva não autoriza retoma. A API atual só regista metadados. O executor e alterações de isolamento estão fora da vertente A do [roadmap](ROADMAP.md).
 
+#### Retoma em lote sob custódia
+
+Se várias tentativas só puderem regressar juntas à fila, usar [`Queue::recover_custodied`](../src/recovery.rs) em vez de chamar `release` para cada tarefa antes de conhecer os restantes resultados. Manter as guardas originais no observador. O formato TSV v1 não muda.
+
+1. Obter uma observação pendente por guarda com `owner.recovery(&queue)`. Depois de a obter, observar a árvore associada àquela tarefa pelos handles originais. A associação continua a ser responsabilidade do supervisor de confiança.
+2. Entregar os pares em `queue.recover_custodied(vec![(first, tree_a), (second, tree_b)])`. A fila exige a mesma abertura, tentativas interrompidas atuais e distintas, dentro do limite de 10 000 tarefas. Qualquer árvore viva ou inconclusiva recusa o lote antes de inspecionar as áreas.
+3. Conferir todos os inventários e, para áreas já removidas, confirmar a ausência sob a mesma raiz. Só depois de todos passarem, revalidar cada área durante a remoção e voltar a conferir a ausência de todas antes da gravação única. A ordem dos pares não altera a ordem FIFO. A contagem de tentativas só aumenta no arranque seguinte.
+
+| Momento da falha | Consequência e recuperação |
+|---|---|
+| Validação inicial | Nenhum ficheiro removido pela chamada. Conservar as guardas e repetir a captura e a observação quando a situação estiver esclarecida. |
+| Remoção iniciada | Pode haver áreas já libertadas ou parcialmente removidas. Nenhuma transição na fila. Conservar os restos para reconciliação. A operação não oferece uma transação do sistema de ficheiros. |
+| Gravação recusada antes da substituição | A fila conserva as tentativas interrompidas. A guarda original pode confirmar de novo a ausência de uma área integralmente removida depois de nova observação da árvore. |
+| Sincronização recusada após substituição | A fila visível pode já incluir o lote inteiro. Bloquear mutações até reabrir e observar o estado persistido. Não repetir a operação por suposição. |
+
+Os [testes do lote](../tests/recovery/batch.rs) simulam também a mudança de abertura entre capturas e a substituição da última saída. A [prova com dois processos](../tests/exchange_process.rs) utiliza dois programas de eco sem descendentes e conserva os dois ficheiros até à confirmação do último processo. Os testes separados de supervisão cobrem árvores com descendentes. A proteção contra escritores concorrentes e a continuidade após perda de todas as guardas permanecem por demonstrar.
+
 ## Serialização das descrições — redução de alocações temporárias
 
 Os três comandos de descrição constroem a resposta JSON diretamente num buffer `String` após validação integral. A descrição conjunta acrescenta ambos os objetos ao mesmo buffer, sem materializar uma resposta JSON separada para cada lado, vetor de strings por entrada, concatenação intermédia ou strings de digests. O transporte continua a receber a resposta integral antes da escrita; limites, ordem, códigos de saída, campos e bytes do contrato v1 mantêm-se. Esta alteração elimina estruturas temporárias identificadas por inspeção do código; não constitui medição de tempo ou memória, nem otimização de um motor científico.

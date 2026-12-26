@@ -51,7 +51,8 @@ Os dois módulos `run_ci_*` são validadores locais de relatórios. Estes comand
 |---|---|
 | Binário nativo | Host de rustc, SO de execução e arquitetura do executável coerentes. Executar os testes nesse SO. |
 | Resolução | Conferir as três crates fixadas, respetivas arestas e checksums. Em Linux, a dependência exclusiva de Windows só participa na resolução para todos os alvos. |
-| Cobertura | 15 alvos, pelo menos 293 aprovações Rust em Linux e 289 em Windows, oito omissões com nomes e motivos fixados. Recusar omissão, substituição de nomes ou filtragem. |
+| Cobertura | 15 alvos, pelo menos 301 aprovações Rust em Linux e 297 em Windows, oito omissões com nomes e motivos fixados. Recusar omissão, substituição de nomes ou filtragem. |
+| Retoma em lote | Manter os dois ficheiros quando o último processo continua ativo, uma observação é inconclusiva ou um inventário é recusado. Inverter a ordem das confirmações e exigir FIFO. Distinguir a falha de publicação antes da substituição e a falha de durabilidade posterior. |
 | Supervisão | Repetir dez vezes `python3 -W error -m unittest -v tests.test_process_tree`. Em cada ronda, verificar perda de líder e de supervisor, duas árvores vivas, prazo sem pedido de paragem, falha de captura, perda de observação e identidades inválidas. |
 | Limpeza | Exigir a observação nativa descrita no [núcleo](CORE.md#supervisão-e-retoma-observada). Complementar com contagem de tarefas do cgroup dedicado antes e depois em Linux ou enumeração restrita aos processos Python da pasta da prova em Windows. Em caso de dúvida, registar falha e preservar o diagnóstico. |
 | Recuperação | A reabertura com árvore viva mantém a tentativa 1 interrompida. Só depois de confirmar a limpeza se pode testar a retoma explícita. Rejeitar uma observação antiga, de outra abertura, incompleta ou concorrente com cancelamento. Verificar os bytes antes e depois de falhas de persistência. |
@@ -70,6 +71,23 @@ A versão mínima 1.89.0 e a intermédia 1.90.0 mantêm as provas próprias de c
 Trabalhar sem rede. Usar `RUSTUP_AUTO_INSTALL=0` e apontar `RUSTUP_DIST_SERVER` e `RUSTUP_UPDATE_ROOT` para o URI de um diretório local vazio. Para cada versão e SO, conferir `rustup which --toolchain VERSÃO rustc` e repetir para `cargo`. Registar `NOT_RUN` se faltar algum executável. Se estiverem presentes, conferir `rustc +VERSÃO -Vv` e `cargo +VERSÃO -Vv`, incluindo o host nativo e a versão exata. Com um `CARGO_TARGET_DIR` novo e exclusivo por versão, executar `cargo +VERSÃO build --locked --offline` e `python3 -X utf8 -m scripts.run_ci_rust --toolchain VERSÃO`. Antes de aceitar a matriz integral, executar também `python3 -X utf8 -m scripts.check_ci_rust_versions 1.100.1 1.90.0 1.89.0`. Clippy verifica usos de API incompatíveis com a versão mínima declarada e não prova compilação nas versões anteriores.
 
 Na procura local, verificar também os seletores abreviados `1.89` e `1.90` sem instalar e conferir os manifestos e os componentes nativos. Uma instalação com nome abreviado pode conter a versão exata. Confirmar sempre os executáveis efetivos por `-Vv` num destino limpo. Um manifesto, binário de outro SO ou uma compilação com outra versão não prova a célula pedida. O validador integral de versões mantém os seletores canónicos.
+
+Para isolar os casos de [retoma em lote](CORE.md#retoma-em-lote-sob-custódia) durante o desenvolvimento, executar os três comandos seguintes. A prova de integração usa duas fixtures de eco locais.
+
+```sh
+cargo test --locked --offline --test recovery batch::
+cargo test --locked --offline --test exchange_process live_second_child_blocks_disposal_of_both_custodied_areas -- --exact
+cargo test --locked --offline --lib queue::tests::custodied_batch_sync_failure_requires_reopening_without_replaying -- --exact
+```
+
+Para verificar uma recusa real do SO, usar a [prova adicional](../tests/fixtures/custody_blocked.rs) numa cópia descartável sem privilégios. Requer um filesystem que aplique permissões em Linux e partilha de ficheiros em Windows. A prova não integra os 15 alvos portáteis. Executar `rustfmt --edition 2021 --check tests/fixtures/custody_blocked.rs` e `cargo build --lib --locked --offline --message-format=json`. Com o mesmo compilador, executar o comando seguinte, acrescentando em Windows um argumento `-L dependency=<diretório>` por diretório das dependências `.rlib` indicadas por Cargo em `compiler-artifact` sob `target/debug`. Usar a extensão `.exe` em Windows.
+
+```sh
+rustc --edition 2021 --test -D warnings --extern biolab_core=target/debug/libbiolab_core.rlib -o target/debug/custody_blocked tests/fixtures/custody_blocked.rs
+target/debug/custody_blocked --nocapture
+```
+
+Exigir `queue_unchanged=true` nos índices 0 e 1 com recusa de acesso em Linux ou violação de partilha em Windows. Confirmar a recusa da retoma parcial mesmo depois de levantar o impedimento e a limpeza final pelo dono da fixture.
 
 ### Quatro percursos do caderno
 

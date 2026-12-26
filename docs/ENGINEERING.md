@@ -22,6 +22,10 @@ Uma quota na recolha permite descobrir o excesso tarde demais. Fixar o tamanho a
 
 Separar a remoção da área e a recolocação na fila. Se a fila fechar entre estes passos, recusar a confirmação antiga. Apenas a guarda original pode associar a remoção já efetuada a uma nova observação do supervisor. Uma raiz substituída, uma entrada que reapareça ou uma falha de inspeção revogam a prova. A pasta de uma tarefa interrompida cujo dono desapareceu continua reservada para reconciliação explícita.
 
+### Limpeza de um lote
+
+Verificar os metadados só na gravação final é tarde para proteger os ficheiros. O último membro do lote pode estar cancelado, ter um processo vivo ou conter uma entrada desconhecida. Conferir primeiro todas as observações e todos os inventários. Revalidar cada objeto no momento da remoção. Não confundir a publicação conjunta da fila com a possibilidade de desfazer uma remoção.
+
 ### Identidade da plataforma de teste
 
 Os nomes das instalações podem omitir a versão de correção. Verificar os seletores exatos e abreviados localmente e conferir a versão efetiva e o host de cada binário. Um seletor abreviado que coincide com outra versão não satisfaz o requisito. A prova deve conservar também as células sem ferramentas e o motivo da recusa.

@@ -19,6 +19,16 @@ Aceitação antes da implementação
 - Provar recusa em cancelamento, perda de abertura e árvore viva ou incerta, incluindo processos reais. Manter as APIs anteriores, a confirmação obrigatória pelo supervisor e o formato TSV v1.
 - Extensão sobre `e2d973d1fa5a8571ee8f817105fb994344c5a88a` em `tests/fixtures/custody_blocked.rs`. Exigir uma recusa real do SO durante a remoção, tanto na primeira como na segunda área. Executar em Linux sem privilégios e em Windows com um ficheiro em uso. Não contar esta prova específica nos 15 alvos.
 
+### Evidência local da retoma
+
+Em `e2d973d1fa5a8571ee8f817105fb994344c5a88a`, Rust 1.100.1, Linux Debian 13 x86_64 em WSL2 sem privilégios e Windows x64 10.0.26200. Formatação, Clippy estrito, compilação e `python -m scripts.run_ci_rust` offline passaram nos dois sistemas. Os 15 alvos deram 301 aprovações em Linux e 297 em Windows, com oito omissões previstas por sistema. A seleção em release passou com 130 e 126, respetivamente. As dez repetições da supervisão regressaram à contagem inicial de tarefas em Linux e não deixaram processos observados em Windows.
+
+Em `942af373efeaacbec64761035d5eff1b09461539`, a [prova de recusa de remoção](VALIDATION.md) passou nas duas posições do lote em cada sistema. O Linux devolveu o erro 13 e o Windows o erro 32. A fila persistida manteve ambas as tentativas interrompidas. A primeira área podia já ter desaparecido quando falhou a segunda. A [recuperação](CORE.md#retoma-em-lote-sob-custódia) recusa a reutilização de uma área parcialmente removida.
+
+Revisão técnica pelo agente, sem independência, do diff sobre a base reservada. A retoma com recibos separados permitia começar a limpeza sem verificar o último membro. A nova chamada valida o lote completo antes da primeira remoção. Mantêm-se a necessidade de guardas originais, o modelo de escritor único e as quotas lógicas. Faltam isolamento, limites impostos pelo SO, recuperação sem guardas e revisão independente aplicável.
+
+Quatro imagens locais adicionais, inspecionadas sem arrancar processos, só revelaram Rust 1.100.1 e nenhum Chromium nos caminhos e pacotes verificados. Continuam por demonstrar os quatro casos de navegador em Linux e a matriz Rust 1.89 e 1.90 nos dois sistemas. Sem GitHub Actions, publicação ou execução científica. F02.2 e F02.3 abertas, 4/47 critérios e 1/14 fases. Próximo passo local possível na fila, testar interrupção do supervisor durante a limpeza e preservar a recusa de retoma sem prova de custódia.
+
 ## F02.2 e F02.3 · Continuidade da guarda e escrita limitada
 
 Reserva local #11 pelo agente em `codex/f02-11-supervisao-nativa`, base `d267fab60f98f813f106174c89a602435cd4a24f`. Caminhos reservados em `src/{lib,queue,recovery,workspace}.rs`, submódulos de recuperação e temporários, testes associados, validadores locais de cobertura e compatibilidade e documentação da F02. A referência local de `origin/main` é `6fc9b2ace7e4bc77f627f80f83c955e0c932fe49`. Sem contactos externos, a atualidade da referência, dos PRs e das reservas remotas não foi verificada.
