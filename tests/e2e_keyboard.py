@@ -26,7 +26,7 @@ from urllib.parse import urlsplit
 
 from scripts import demo_panel, hardware_compare, hardware_summary, nvidia_telemetry, report_audit_view
 from tests.e2e_demo_browser import browser_path
-from tests.browser_support import BrowserDirectory, CLEANUP_S
+from tests.browser_support import BrowserDirectory, CLEANUP_S, LOCAL_BROWSER_FLAGS
 
 ROOT = Path(__file__).resolve().parents[1]
 FIXTURES = ROOT / 'tests' / 'fixtures'
@@ -367,11 +367,7 @@ class Browser:
             self.profile = Path(tempfile.mkdtemp(prefix='perfil-', dir=directory))
             self.page = None
             self.process = subprocess.Popen(
-                [executable, '--headless', '--disable-gpu', '--no-first-run',
-                 '--no-default-browser-check', '--disable-extensions',
-                 '--disable-background-networking', '--disable-sync', '--disable-component-update',
-                 '--disable-domain-reliability', '--disable-breakpad', '--disable-quic', '--no-pings',
-                 '--host-resolver-rules=MAP * ~NOTFOUND', '--proxy-server=http://127.0.0.1:0',
+                [executable, *LOCAL_BROWSER_FLAGS,
                  '--remote-debugging-address=127.0.0.1', '--remote-debugging-port=0',
                  f'--user-data-dir={self.profile}', 'about:blank'],
                 stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,

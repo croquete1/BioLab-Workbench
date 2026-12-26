@@ -134,6 +134,16 @@ class BrowserStartupTests(unittest.TestCase):
                 self.assertIs(browser.page, page)
                 self.assertEqual(port.call_args_list, [mock.call(20), mock.call(40)])
                 close.assert_called_once_with(browser)
+                for call in launch.call_args_list:
+                    flags = call.args[0][1:]
+                    self.assertIn('--host-resolver-rules=MAP * ~NOTFOUND', flags)
+                    self.assertIn('--proxy-server=http://127.0.0.1:0', flags)
+                    self.assertIn('--remote-debugging-address=127.0.0.1', flags)
+                    self.assertIn('--remote-debugging-port=0', flags)
+                    self.assertIn('--disable-background-networking', flags)
+                    self.assertIn('--disable-component-update', flags)
+                    self.assertNotIn('--no-sandbox', flags)
+                    self.assertNotIn('--disable-web-security', flags)
                 profiles = [next(arg for arg in call.args[0]
                                  if arg.startswith('--user-data-dir='))
                             for call in launch.call_args_list]

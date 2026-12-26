@@ -14,7 +14,7 @@ from zipfile import ZipFile
 
 from scripts import (demo_panel, hardware_compare, report_audit_compare,
                      report_audit_contract)
-from tests.browser_support import BrowserDirectory
+from tests.browser_support import BrowserDirectory, LOCAL_BROWSER_FLAGS
 
 ROOT = Path(__file__).resolve().parents[1]
 MEMBERS = ['LEIA-ME.txt', 'LICENSE.txt', 'SHA256SUMS', 'painel.html']
@@ -233,9 +233,7 @@ class DemoBrowserTests(unittest.TestCase):
             # Perfil descartável, URI local explícito e sandbox normal do browser.
             # As opções reduzem atividade de fundo; não são isolamento de rede.
             command = [
-                browser_path(), '--headless', '--disable-gpu', '--no-first-run',
-                '--no-default-browser-check', '--disable-background-networking',
-                '--disable-component-update', '--disable-sync', '--disable-extensions',
+                browser_path(), *LOCAL_BROWSER_FLAGS,
                 f'--user-data-dir={root / "profile"}', '--dump-dom', page.as_uri(),
             ]
             result = subprocess.run(command, capture_output=True, timeout=45)
@@ -335,9 +333,7 @@ class ReportDom(PanelDom):
 class MetadataBrowserTests(unittest.TestCase):
     def open_page(self, page, profile, width):
         command = [
-            browser_path(), '--headless', '--disable-gpu', '--no-first-run',
-            '--no-default-browser-check', '--disable-background-networking',
-            '--disable-component-update', '--disable-sync', '--disable-extensions',
+            browser_path(), *LOCAL_BROWSER_FLAGS,
             '--force-device-scale-factor=1', f'--window-size={width},900',
             f'--user-data-dir={profile}', '--dump-dom', page.as_uri(),
         ]

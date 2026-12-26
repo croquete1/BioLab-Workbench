@@ -5,6 +5,16 @@ import time
 
 CLEANUP_S = 5
 
+# Mesmas restrições de arranque nos percursos de DOM e DevTools. Não dispensam
+# a sandbox do navegador nem constituem isolamento de rede do sistema operativo.
+LOCAL_BROWSER_FLAGS = (
+    '--headless', '--disable-gpu', '--no-first-run', '--no-default-browser-check',
+    '--disable-extensions', '--disable-background-networking', '--disable-sync',
+    '--disable-component-update', '--disable-domain-reliability', '--disable-breakpad',
+    '--disable-quic', '--no-pings', '--host-resolver-rules=MAP * ~NOTFOUND',
+    '--proxy-server=http://127.0.0.1:0',
+)
+
 
 class BrowserDirectory(tempfile.TemporaryDirectory):
     """Perfil próprio: esperar de forma limitada por escritas residuais do browser."""
