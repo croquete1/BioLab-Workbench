@@ -1,0 +1,95 @@
+{
+  "approvals": {
+    "linux": "https://github.com/croquete1/BioLab-Workbench/issues/7#issuecomment-8101387130",
+    "windows": "https://github.com/croquete1/BioLab-Workbench/issues/7#issuecomment-8101389195"
+  },
+  "candidate": "openmm==8.6.1",
+  "commit": "9f4d32879c4791592f1f8712aff7c29cecac1a9c",
+  "refused_run": {
+    "reason": "dispatch com candidate=rdkit e aprovações OpenMM: recusado nos dois SO antes de qualquer descarga",
+    "run": "https://github.com/croquete1/BioLab-Workbench/actions/runs/51997198277"
+  },
+  "regime": "smoke F01.2 em regime assistido — não independente",
+  "results": {
+    "linux": {
+      "artifact_bytes": 14413401,
+      "artifact_sha256": "85fa5b75a16f57b3a6d98341653071f0fce1ae7b0864d99e4b0b6daf36aa1ae2",
+      "container_removed": true,
+      "elapsed_ms": 1080,
+      "expanded_artifact_bytes": 140058850,
+      "filesystem_isolation": "read-only-root-and-read-only-artifact",
+      "memory_limit_bytes": 536870912,
+      "metrics": {
+        "candidate": "openmm",
+        "candidate_tree_bytes": 140058850,
+        "cpu_seconds": 0.529310855,
+        "elapsed_ms": 416,
+        "network_blocked": true,
+        "peak_working_set_bytes": 70705152,
+        "platform": "Reference",
+        "python_version": "3.14.11",
+        "synthetic_particles": 2,
+        "synthetic_potential_kj_mol": 0.2,
+        "synthetic_steps": 10,
+        "version": "8.6.1"
+      },
+      "network_isolation": "docker-network-none",
+      "os": "linux",
+      "process_limit": 32,
+      "provenance_gate": "owner-accepted-unattested",
+      "provenance_limitation": "wheel PyPI sem atestação do publicador; hash SHA-256 fixado e origem oficial; aceite pelo proprietário em regime de smoke tests F01.2 assistidos (não independente)",
+      "python_image_digest": "sha256:1a2244eb9c1f40330594e20bc12c862ec8c3aba4ad6f8d027305f24e5330f561",
+      "review": "smoke F01.2 em regime assistido — não independente",
+      "runner_ephemeral": true,
+      "tmpfs_limit_bytes": 33554432,
+      "vram_status": "not_available_no_gpu_passthrough"
+    },
+    "windows": {
+      "artifact_bytes": 13166129,
+      "artifact_sha256": "291e40e9977e4c02c116d91d6dae586a8668135f3dece50a682c47b129b2cc8c",
+      "artifacts_persist": false,
+      "elapsed_ms": 59765,
+      "expanded_artifact_bytes": 128434150,
+      "filesystem_isolation": "appcontainer_with_explicit_vhdx_access",
+      "memory_limit_bytes": 536870912,
+      "metrics": {
+        "active_processes_after_probe": 0,
+        "candidate": "openmm",
+        "candidate_tree_bytes": 128434150,
+        "cpu_limit_percent_system": 25.0,
+        "cpu_limit_rate_permyriad": 2500,
+        "cpu_seconds": 0.484375,
+        "disk_free_after_probe_bytes": 924626944,
+        "disk_limit_bytes": 1073741824,
+        "elapsed_ms": 420,
+        "expanded_artifact_bytes": 128434150,
+        "network_blocked": true,
+        "peak_commit_bytes": 151154688,
+        "peak_working_set_bytes": 63524864,
+        "platform": "Reference",
+        "python_version": "3.14.11",
+        "straggler_processes_terminated": false,
+        "synthetic_particles": 2,
+        "synthetic_potential_kj_mol": 0.2,
+        "synthetic_steps": 10,
+        "version": "8.6.1",
+        "vram_status": "not_available_on_github_hosted_runner"
+      },
+      "network_isolation": "appcontainer_without_network_capabilities",
+      "os": "windows",
+      "process_limit": 32,
+      "provenance_gate": "owner-accepted-unattested",
+      "provenance_limitation": "wheel PyPI sem atestação do publicador; hash SHA-256 fixado e origem oficial; aceite pelo proprietário em regime de smoke tests F01.2 assistidos (não independente)",
+      "review": "smoke F01.2 em regime assistido — não independente",
+      "runner_ephemeral": true,
+      "runner_image_os": "win25-vs2026",
+      "runner_image_version": "20261213.340.1",
+      "runtime_version": "3.14.11"
+    }
+  },
+  "run": "https://github.com/croquete1/BioLab-Workbench/actions/runs/52005943710",
+  "scope_sha256": {
+    "linux": "70df7506196030b44542112384eb070020254f840bded73f27e0432bab7f07c8",
+    "windows": "a3869351581a1e57b7c881c8b3d9fe197099881ac417127562f82ac3a49c8889"
+  }
+}
