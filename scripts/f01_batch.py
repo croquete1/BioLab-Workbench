@@ -25,8 +25,11 @@ PLANS = {
     ),
 }
 SCOPES = (
-    "4cdc9b1f46bf8cfeb4f51b2806c84f5a60c3cf7622f0cb14b9e3df44666efa40",
-    "4a01732c28f1af029126a5c16f922c6fdd345067ab9ea6b0a8716f7ac71628a5",
+    # Âmbitos com a limitação de proveniência aceite pelo proprietário (regime
+    # de smoke tests F01.2 assistidos). O lote continua sem executar nem autorizar:
+    # a execução exige ainda o comentário exato por SO e o dispatch na main.
+    "62f132f315f6d1919d9bf8a179924ba87d858712f4bb783eadad9c0b101425c3",
+    "18eaa9ce6db33a622c8ff068349fec867664e4b6640dc1ce1aab5aceb94dba06",
 )
 
 
@@ -61,7 +64,8 @@ def batch(*, check_registries: bool = False) -> dict:
             plans.append({"sha256": digest, "plan": document})
         scope = smoke.scope_document(system)
         digest = builds.fingerprint(scope)
-        if digest != SCOPES[index] or scope["eligibility"]["smoke_enabled"] is not False:
+        expected_enabled = smoke.RDKIT_PROVENANCE_GATE in smoke.PROVENANCE_GATES_ALLOWING_SMOKE
+        if digest != SCOPES[index] or scope["eligibility"]["smoke_enabled"] is not expected_enabled:
             raise ValueError(f"Rever âmbito RDKit/{system}")
         scopes.append({"sha256": digest, "scope": scope})
         filename = scope["platforms"][system]["filename"]

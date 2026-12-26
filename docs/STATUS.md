@@ -8,9 +8,13 @@ A [aprovação do proprietário em regime F01 assistido](https://github.com/croq
 
 F01.2 e F01.3 continuam abertas. O job `upstream-smoke` foi ignorado nos dois runs. Mantêm-se todas as exclusões e adiamentos da #575. Antes de qualquer ensaio, demonstrar proveniência, composição e direitos do artefacto específico, qualificar o isolamento e obter revisão e autorização aplicáveis por sistema operativo. Nenhuma distribuição foi admitida.
 
-## F01.2 — regime de smoke tests assistidos (proposta, 2026-12-26)
+## F01.2 — proveniência RDKit aceite pelo proprietário (2026-12-26)
 
-Proposta do proprietário para desbloquear a F01.2 sem revisor independente: [AGENTS.md](../AGENTS.md) passa a prever smoke tests mínimos com revisão técnica por agente (não independente) e aprovação do proprietário por candidato, versão, SO e SHA integral, só para RDKit, OpenMM e Mol*, em runner descartável, apenas CPU, sem rede durante a execução e com entradas sintéticas. A aceitação da proveniência sem atestação passa a ser uma decisão explícita do proprietário por ficheiro, registada como limitação. O regime só produz efeitos depois de o proprietário integrar a PR e de o CI pós-merge passar. Não abre ainda `RDKIT_PROVENANCE_GATE`, não executa nada e não fecha critérios: F01.2 e F01.3 continuam abertas.
+O regime da [#578](https://github.com/croquete1/BioLab-Workbench/pull/578) está em vigor desde `65743d9`. O proprietário aceitou as duas wheels RDKit 2026.9.3 fixadas sem atestação do publicador. `RDKIT_PROVENANCE_GATE` passa a `owner-accepted-unattested` e os âmbitos por SO são regenerados, com a limitação registada no plano e em cada resultado (ver [F01-DISTRIBUTIONS.md](F01-DISTRIBUTIONS.md)). Nada foi descarregado nem executado. Falta o comentário de aprovação exato por SO no issue #7 e o dispatch do `upstream-smoke` na main. F01.2 aberta.
+
+## F01.2 — regime de smoke tests assistidos (integrado, 2026-12-26)
+
+Proposta do proprietário para desbloquear a F01.2 sem revisor independente: [AGENTS.md](../AGENTS.md) passa a prever smoke tests mínimos com revisão técnica por agente (não independente) e aprovação do proprietário por candidato, versão, SO e SHA integral, só para RDKit, OpenMM e Mol*, em runner descartável, apenas CPU, sem rede durante a execução e com entradas sintéticas. A aceitação da proveniência sem atestação passa a ser uma decisão explícita do proprietário por ficheiro, registada como limitação. Integrado em `65743d9` pela #578, por instrução explícita do proprietário. Não abre ainda `RDKIT_PROVENANCE_GATE`, não executa nada e não fecha critérios: F01.2 e F01.3 continuam abertas.
 
 ## F01 — Avisos nativos e atestações por digest
 

@@ -356,7 +356,14 @@ class F01ArtifactSmokeTests(unittest.TestCase):
             self.assertEqual(f01_artifact_smoke.main(["--plan"]), 0)
         plan = json.loads(output.getvalue())
         self.assertEqual(plan["execution"], "not_run")
-        self.assertFalse(plan["eligibility"]["smoke_enabled"])
+        # Elegível pela limitação aceite, mas ainda sem execução nem aprovação.
+        self.assertTrue(plan["eligibility"]["smoke_enabled"])
+        self.assertEqual(plan["eligibility"]["provenance_gate"], "owner-accepted-unattested")
+        self.assertIn("sem atestação", plan["eligibility"]["provenance_limitation"])
+        self.assertIn("aprovação exata do proprietário por SO e SHA no issue #7 em falta",
+                      plan["blockers"])
+        self.assertNotIn("proveniência verificável do artefacto RDKit ainda não disponível",
+                         plan["blockers"])
         self.assertEqual(
             set(plan["platform_scopes"]), set(f01_artifact_smoke.RDKIT_WHEELS),
         )
@@ -368,7 +375,10 @@ class F01ArtifactSmokeTests(unittest.TestCase):
 
     def test_run_requires_exact_approval_before_any_download(self):
         platform = "windows" if os.name == "nt" else "linux"
+        # Com o gate fechado, recusa antes de consultar a aprovação ou descarregar.
         with mock.patch.object(
+            f01_artifact_smoke, "RDKIT_PROVENANCE_GATE", "blocked-no-pypi-attestation",
+        ), mock.patch.object(
             f01_artifact_smoke, "_require_github_smoke_gate",
         ) as runner_gate, mock.patch.object(
             f01_artifact_smoke, "_verify_owner_approval",
@@ -381,20 +391,23 @@ class F01ArtifactSmokeTests(unittest.TestCase):
             verify_approval.assert_not_called()
             download.assert_not_called()
 
-        with mock.patch.object(
-            f01_artifact_smoke, "RDKIT_PROVENANCE_GATE", "verified",
-        ), mock.patch.object(
-            f01_artifact_smoke, "_require_github_smoke_gate",
-        ), mock.patch.object(
-            f01_artifact_smoke, "_verify_owner_approval",
-            side_effect=f01_artifact_smoke.ArtifactError("not approved"),
-        ) as verify_approval, mock.patch.object(
-            f01_artifact_smoke, "_download_wheel",
-        ) as download:
-            with self.assertRaisesRegex(f01_artifact_smoke.ArtifactError, "not approved"):
-                f01_artifact_smoke._run_smoke(platform, "123")
-        verify_approval.assert_called_once_with("123", platform)
-        download.assert_not_called()
+        # Com a limitação aceite (valor atual) ou atestação real, a aprovação exata
+        # continua a ser exigida antes de qualquer descarga.
+        for gate in ("owner-accepted-unattested", "verified"):
+            with self.subTest(gate=gate), mock.patch.object(
+                f01_artifact_smoke, "RDKIT_PROVENANCE_GATE", gate,
+            ), mock.patch.object(
+                f01_artifact_smoke, "_require_github_smoke_gate",
+            ), mock.patch.object(
+                f01_artifact_smoke, "_verify_owner_approval",
+                side_effect=f01_artifact_smoke.ArtifactError("not approved"),
+            ) as verify_approval, mock.patch.object(
+                f01_artifact_smoke, "_download_wheel",
+            ) as download:
+                with self.assertRaisesRegex(f01_artifact_smoke.ArtifactError, "not approved"):
+                    f01_artifact_smoke._run_smoke(platform, "123")
+                verify_approval.assert_called_once_with("123", platform)
+                download.assert_not_called()
 
     def test_verify_only_rejects_platform_outside_allowlist(self):
         errors = io.StringIO()
