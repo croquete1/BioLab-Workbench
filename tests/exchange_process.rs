@@ -11,6 +11,12 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 const FIXTURE_TIMEOUT: Duration = Duration::from_secs(10);
+// Debian fornece python3 sem exigir que exista o alias opcional python.
+const FIXTURE_PYTHON: &str = if cfg!(target_os = "linux") {
+    "python3"
+} else {
+    "python"
+};
 
 fn descriptor() -> AdapterDescriptor {
     parse_descriptor("1", include_bytes!("fixtures/adapter-descriptor-v1.tsv"))
@@ -55,11 +61,11 @@ fn start_fixture(mode: &str) -> ChildGuard {
         .join("tests")
         .join("fixtures")
         .join("adapter-process.py");
-    let mut command = Command::new("python");
+    let mut command = Command::new(FIXTURE_PYTHON);
     command
         .env_clear()
         .env("PATH", std::env::var_os("PATH").unwrap_or_default())
-        .arg("-I")
+        .args(["-I", "-S"])
         .arg(fixture)
         .arg(mode)
         .stdin(Stdio::piped())
