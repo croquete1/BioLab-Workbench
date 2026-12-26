@@ -30,7 +30,7 @@ O [protocolo local](VALIDATION.md#supervisão-nativa-da-fila) foi executado no S
 | Repetição otimizada de processos, fila e diretórios | 9 + 47 + 28 aprovados | 9 + 45 + 26 aprovados |
 | Integrações de metadados com o binário nativo | 22 aprovadas | 22 aprovadas |
 | Supervisão, dependências e reabertura | 21 aprovados | 21 aprovados |
-| Validadores de testes e ligações documentais | 67 aprovados | 67 aprovados |
+| Validadores de testes e ligações documentais | 66 aprovados, uma omissão exclusiva de Windows | 67 aprovados |
 | Sete testes de supervisão em dez rondas | 70/70, 4 tarefas no cgroup antes e após cada ronda | 70/70, zero processos das fixtures no CIM antes e após cada ronda |
 
 O contentor usou a imagem já disponível `sha256:fea599573ea800cd85d0f1a6b0c4f7fce52b7c929f7162dc4d94d8b7929f704a`, sem pull, rede, montagens do anfitrião ou privilégios. Raiz só de leitura, áreas temporárias limitadas, UID 65534, capacidades efetivas nulas, seccomp ativo, proibição de novos privilégios, 2 CPU, 2 GiB e 128 tarefas. Confirmada a remoção por nome exclusivo e etiqueta. Esta imagem local de desenvolvimento não foi qualificada para produção.
@@ -41,7 +41,9 @@ O manifesto e o lockfile ficaram inalterados. A cache local confirmou as três c
 
 O SHA documental `59a5bd1f049f0c6333765ab3dc6c187e1ee0065e` repetiu as provas nativas da tabela. A bateria Python alargada descobriu 1 175 testes. Windows teve 1 165 aprovações e dez omissões. Linux teve 1 168 aprovações, três omissões e quatro erros de navegador nos módulos `test_workspace_notebook` e `test_workspace_package`. Chromium Linux indisponível. Sem dispensa de testes nem alteração da sandbox.
 
-A verificação dos descartáveis encontrou três ficheiros de bytecode no checkout. O modo isolado de CPython ignora a variável que os desativa no pai. A fixture passou a impedir a escrita antes de importar os auxiliares e a conferir também o fecho dos handles do líder suspenso. Na repetição dirigida em Windows não ficaram caches nos diretórios dos testes ou scripts.
+A verificação dos descartáveis encontrou três ficheiros de bytecode no checkout. O modo isolado de CPython ignora a variável que os desativa no pai. A fixture passou a impedir a escrita antes de importar os auxiliares e a conferir também o fecho dos handles do líder suspenso.
+
+No SHA de código `58d768657534d161772f68b538ff670643d93e0f`, as provas nativas da tabela e a bateria alargada repetiram os resultados, incluindo os quatro erros de navegador em Linux. A omissão no grupo de 67 testes é `test_windows_junction_to_outside_is_refused`, executado em Windows. Passaram ainda 91 testes locais do roadmap e do inventário de upstreams em cada SO. Nenhum ficheiro de bytecode em `scripts` ou `tests/fixtures` após as provas nativas nos dois SO. A auditoria numa cópia limpa da mesma revisão da base de avisos reproduziu o relatório byte a byte, sem incorporar ficheiros locais não seguidos.
 
 Revisão técnica pelo agente, não independente, do diff entre a base reservada e o SHA de código. Corrigidos o alias do intérprete, a retoma atrasada, a perda de observação, a leitura dos marcadores e a recolha em erro. A perda do supervisor foi ensaiada com observador exterior ativo, processos próprios e topologia conhecida. O resultado não qualifica árvores arbitrárias, perda simultânea do observador, isolamento de produção ou execução científica. Não houve consulta externa, GitHub Actions, publicação, integração ou alteração de permissões. Mantêm-se 4/47 critérios e 1/14 fases. Para a aceitação F02.2/F02.3 falta revisão independente e prova do percurso real, incluindo contenção desde a criação e libertação coordenada de recursos, antes da integração e validação pós-merge.
 
