@@ -406,7 +406,7 @@ class F01ArtifactSmokeTests(unittest.TestCase):
             ) as download:
                 with self.assertRaisesRegex(f01_artifact_smoke.ArtifactError, "not approved"):
                     f01_artifact_smoke._run_smoke(platform, "123")
-                verify_approval.assert_called_once_with("123", platform)
+                verify_approval.assert_called_once_with("123", platform, candidate="rdkit")
                 download.assert_not_called()
 
     def test_verify_only_rejects_platform_outside_allowlist(self):
@@ -853,6 +853,127 @@ class F01NumpyDependencyTests(unittest.TestCase):
         )
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn("DELEGATED", result.stdout)
+
+
+class F01OpenmmProfileTests(unittest.TestCase):
+    api = f01_artifact_smoke
+
+    def test_openmm_profile_is_pinned_to_reviewed_cp314_wheels(self):
+        profile = self.api.PROFILES["openmm"]
+        docs = (Path(__file__).resolve().parents[1] / "docs" / "F01-DISTRIBUTIONS.md").read_text(
+            encoding="utf-8")
+        for platform, spec in profile.wheels.items():
+            self.assertEqual((spec.platform, spec.package, spec.version), (platform, "OpenMM", "8.6.1"))
+            self.assertIn(spec.sha256, docs)
+            self.assertIn(spec.filename, docs)
+            self.assertTrue(spec.url.endswith("/" + spec.filename))
+            self.assertIn("cp314-cp314", spec.python_tag)
+            dependency = profile.dependencies[platform]
+            self.assertEqual((dependency.package, dependency.version), ("numpy", "2.5.5"))
+            self.assertIn("cp314-cp314", dependency.python_tag)
+        self.assertEqual(profile.runtime_version, "3.14.11")
+        self.assertEqual(profile.entrypoint, "/usr/local/bin/python3.14")
+        self.assertNotEqual(profile.linux_image_digest, self.api.LINUX_IMAGE_DIGEST)
+
+    def test_openmm_scope_and_approval_are_distinct_from_rdkit(self):
+        for platform in ("linux", "windows"):
+            rdkit = self.api.owner_approval_body("a" * 40, platform)
+            openmm = self.api.owner_approval_body("a" * 40, platform, "openmm")
+            self.assertIn("CANDIDATE=openmm-8.6.1 ", openmm)
+            self.assertNotEqual(rdkit.split("SCOPE_SHA256=")[1], openmm.split("SCOPE_SHA256=")[1])
+            scope = self.api.scope_document(platform, "openmm")
+            self.assertEqual(scope["candidate"], "openmm==8.6.1")
+            self.assertEqual(scope["python_runtime"], "CPython 3.14.11 final")
+            self.assertEqual(set(scope["platforms"]), {platform})
+        with self.assertRaises(self.api.ArtifactError):
+            self.api.owner_approval_body("a" * 40, "linux", "molstar")
+
+    def test_openmm_probe_is_synthetic_reference_only_and_compiles(self):
+        source = self.api.smoke_probe_code("/opt/candidate", "openmm")
+        compile(source, "<f01-openmm-probe>", "exec")
+        self.assertIn('getPlatformByName("Reference")', source)
+        self.assertIn("openmm-8.6.1.dist-info", source)
+        self.assertLess(source.index("network was reachable"), source.index("import openmm"))
+        for forbidden in ("rdkit", "subprocess", "CUDA", "OpenCL", "app.", "PDBFile", "ForceField"):
+            self.assertNotIn(forbidden, source)
+        self.assertEqual(
+            self.api.rdkit_probe_code("/opt/candidate"),
+            self.api.smoke_probe_code("/opt/candidate", "rdkit"),
+        )
+
+    def test_openmm_result_schema_is_exact(self):
+        spec = self.api.OPENMM_WHEELS["linux"]
+        result = {
+            "candidate": "openmm", "version": "8.6.1", "python_version": "3.14.11",
+            "platform": "Reference", "synthetic_particles": 2,
+            "synthetic_potential_kj_mol": 0.2, "synthetic_steps": 10,
+            "network_blocked": True, "candidate_tree_bytes": 300, "elapsed_ms": 50,
+            "cpu_seconds": 0.2, "peak_working_set_bytes": 80 * 1024 * 1024,
+        }
+        parsed = self.api._parse_result(json.dumps(result).encode("ascii"), spec, 300)
+        self.assertEqual(parsed["platform"], "Reference")
+        for key, value in (("platform", "OpenCL"), ("python_version", "3.15.3"),
+                           ("synthetic_potential_kj_mol", 0.21), ("synthetic_steps", 10.0)):
+            with self.subTest(key=key), self.assertRaisesRegex(self.api.ArtifactError, "diverge"):
+                self.api._parse_result(json.dumps({**result, key: value}).encode("ascii"), spec, 300)
+        rdkit_shaped = {**result, "synthetic_atoms": 3}
+        with self.assertRaisesRegex(self.api.ArtifactError, "esquema"):
+            self.api._parse_result(json.dumps(rdkit_shaped).encode("ascii"), spec, 300)
+
+    def test_blocked_openmm_gate_refuses_before_approval_and_download(self):
+        with mock.patch.object(self.api, "OPENMM_PROVENANCE_GATE", "blocked-unattested"), \
+                mock.patch.object(self.api, "_require_github_smoke_gate"), \
+                mock.patch.object(self.api, "_verify_owner_approval") as approval, \
+                mock.patch.object(self.api, "_download_wheel") as download:
+            platform = "windows" if os.name == "nt" else "linux"
+            with self.assertRaisesRegex(self.api.ArtifactError, "proveniência"):
+                self.api._run_smoke(platform, "123", "openmm")
+            approval.assert_not_called()
+            download.assert_not_called()
+
+    def test_runtime_mismatch_is_refused_after_approval_and_before_download(self):
+        with mock.patch.object(self.api, "OPENMM_PROVENANCE_GATE", "owner-accepted-unattested"), \
+                mock.patch.object(self.api, "_require_github_smoke_gate"), \
+                mock.patch.object(self.api, "_verify_owner_approval") as approval, \
+                mock.patch.object(self.api, "_download_wheel") as download, \
+                mock.patch.object(self.api.sys, "version_info", (3, 15, 3, "final", 0)):
+            platform = "windows" if os.name == "nt" else "linux"
+            with self.assertRaisesRegex(self.api.ArtifactError, "runtime"):
+                self.api._run_smoke(platform, "123", "openmm")
+            approval.assert_called_once_with("123", platform, candidate="openmm")
+            download.assert_not_called()
+
+    def test_linux_inspect_requires_the_candidate_entrypoint(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            candidate = Path(temporary) / "candidate"
+            candidate.mkdir()
+            config_id = "sha256:" + "c" * 64
+            document = {
+                "Image": config_id,
+                "HostConfig": {
+                    "NetworkMode": "none", "NanoCpus": 1_000_000_000,
+                    "Memory": self.api.MEMORY_LIMIT_BYTES, "MemorySwap": self.api.MEMORY_LIMIT_BYTES,
+                    "PidsLimit": self.api.PROCESS_LIMIT, "ShmSize": 4096, "ReadonlyRootfs": True,
+                    "CapDrop": ["ALL"], "CapAdd": [], "SecurityOpt": ["no-new-privileges:true"],
+                    "Privileged": False, "Binds": [], "Devices": [], "DeviceRequests": [],
+                    "LogConfig": {"Type": "json-file", "Config": {"max-size": "65536", "max-file": "1"}},
+                    "Tmpfs": {"/tmp": "rw,noexec,nosuid,nodev,size=33554432,uid=65534,gid=65534"},
+                },
+                "Config": {"User": "65534:65534", "Entrypoint": ["/usr/local/bin/python3.14"],
+                           "Env": ["PATH=/usr/local/bin"]},
+                "State": {"Status": "created"},
+                "Mounts": [{"Type": "bind", "Source": str(candidate.resolve()),
+                            "Destination": "/opt/candidate", "RW": False}],
+            }
+            self.api._validate_linux_candidate_inspect(document, candidate, config_id, "openmm")
+            with self.assertRaisesRegex(self.api.ArtifactError, "entrypoint"):
+                self.api._validate_linux_candidate_inspect(document, candidate, config_id)
+
+    def test_spec_resolves_to_exactly_one_profile(self):
+        self.assertEqual(self.api._profile_for_spec(self.api.OPENMM_WHEELS["windows"]).key, "openmm")
+        self.assertEqual(self.api._profile_for_spec(self.api.RDKIT_WHEELS["linux"]).key, "rdkit")
+        with self.assertRaises(self.api.ArtifactError):
+            self.api._profile_for_spec(self.api.NUMPY_CP314_WHEELS["linux"])
 
 
 if __name__ == "__main__":

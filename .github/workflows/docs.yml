@@ -13,6 +13,12 @@ on:
         description: ID da aprovação F01.2 Windows no issue #7 para o SHA e âmbito exatos
         required: true
         type: string
+      candidate:
+        description: Candidato F01.2 aprovado no issue #7 (a aprovação nomeia o mesmo candidato)
+        required: true
+        default: rdkit
+        type: choice
+        options: [rdkit, openmm]
 permissions:
   contents: read
 # Apenas revisões da mesma PR competem entre si. Cada push na main
@@ -77,6 +83,9 @@ jobs:
     timeout-minutes: 20
     env:
       F01_APPROVAL_COMMENT_ID: ${{ matrix.os == 'windows-2025' && inputs.approval_comment_id_windows || inputs.approval_comment_id_linux }}
+      # Cada candidato fixa o seu runtime: OpenMM 8.6.1 só tem wheels PyPI até cp314.
+      F01_CANDIDATE: ${{ inputs.candidate }}
+      F01_PYTHON: ${{ inputs.candidate == 'openmm' && '3.14.11' || '3.15.3' }}
       PYTHONUTF8: '1'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -85,9 +94,9 @@ jobs:
           fetch-depth: 1
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
-          python-version: '3.15.3'
+          python-version: ${{ env.F01_PYTHON }}
       - name: Confirmar CPython exato
-        run: python -c "import sys; print(sys.version); sys.exit(0 if sys.implementation.name == 'cpython' and sys.version_info[:3] == (3, 15, 3) and sys.version_info.releaselevel == 'final' else 1)"
+        run: python -c "import os, sys; print(sys.version); sys.exit(0 if sys.implementation.name == 'cpython' and '{}.{}.{}'.format(*sys.version_info[:3]) == os.environ['F01_PYTHON'] and sys.version_info.releaselevel == 'final' else 1)"
       - name: Executar smoke aprovado e isolado
         run: python -m scripts.f01_artifact_smoke --run
         env:

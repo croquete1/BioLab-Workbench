@@ -8,6 +8,10 @@ A [aprovação do proprietário em regime F01 assistido](https://github.com/croq
 
 F01.2 e F01.3 continuam abertas. O job `upstream-smoke` foi ignorado nos dois runs. Mantêm-se todas as exclusões e adiamentos da #575. Antes de qualquer ensaio, demonstrar proveniência, composição e direitos do artefacto específico, qualificar o isolamento e obter revisão e autorização aplicáveis por sistema operativo. Nenhuma distribuição foi admitida.
 
+## F01.2 — runner OpenMM preparado, gate fechado (2026-12-26)
+
+O runner F01.2 passa a ter perfis por candidato. O RDKit mantém o âmbito, a sonda e as aprovações. O perfil OpenMM 8.6.1 usa as wheels PyPI cp314 com NumPy 2.5.5 e CPython 3.14.11, e o dispatch ganha a escolha fechada `candidate`. As wheels OpenMM não têm atestação, por isso o gate fica fechado até à decisão do proprietário. Detalhe em [F01-DISTRIBUTIONS.md](F01-DISTRIBUTIONS.md#preparação-do-smoke-test-openmm--2026-12-26). O Mol* precisa de um runtime Node e continua por preparar.
+
 ## F01.2 — smoke test RDKit aprovado nos dois sistemas (2026-12-26)
 
 O [run 51989550959](https://github.com/croquete1/BioLab-Workbench/actions/runs/51989550959), despoletado pelo proprietário na main `0b25824` com as aprovações exatas do #7, passou em Linux e Windows. O RDKit 2026.09.3 com NumPy 2.5.5 correu em Python 3.15.3, apenas CPU e sem rede, e processou `CCO` (3 átomos, C2H6O) em 0,4–0,5 s, com pico de 43–64 MiB. O regime é assistido e não independente. A tabela está em [F01-DISTRIBUTIONS.md](F01-DISTRIBUTIONS.md#resultado-do-smoke-test-rdkit--2026-12-26) e os registos em [f01-rdkit-smoke.json](f01-rdkit-smoke.json). A F01.2 continua aberta: faltam os smoke tests de OpenMM e Mol*.

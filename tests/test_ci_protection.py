@@ -177,6 +177,11 @@ class CIProtectionTests(unittest.TestCase):
         job_environment = smoke_job.split("    steps:", 1)[0]
         self.assertNotIn("runner.", job_environment)
         self.assertIn("matrix.os == 'windows-2025'", job_environment)
+        # O candidato é uma escolha fechada e só entra no job por variável de ambiente.
+        self.assertIn("type: choice\n        options: [rdkit, openmm]", workflow)
+        self.assertIn("F01_CANDIDATE: ${{ inputs.candidate }}", job_environment)
+        self.assertIn("inputs.candidate == 'openmm' && '3.14.11' || '3.15.3'", job_environment)
+        self.assertEqual(smoke_job.count("inputs.candidate"), 2)
         self.assertIn("F01_RUNNER_ENVIRONMENT: ${{ runner.environment }}", smoke_job)
         self.assertIn("GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}", smoke_job)
         reference = jobs()

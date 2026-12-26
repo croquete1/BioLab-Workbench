@@ -121,6 +121,120 @@ UNATTESTED_LIMITATION = (
 )
 
 
+# OpenMM 8.6.1 só publica wheels PyPI até cp314; o runtime OpenMM é CPython 3.14.11.
+# As wheels foram publicadas manualmente com Twine e não têm atestação do publicador.
+# Gate fechado até o proprietário aceitar essa limitação, ficheiro a ficheiro.
+OPENMM_PROVENANCE_GATE = "blocked-unattested"
+OPENMM_WHEELS = {
+    "linux": WheelSpec(
+        platform="linux",
+        filename="openmm-8.6.1-cp314-cp314-manylinux_2_34_x86_64.whl",
+        sha256="85fa5b75a16f57b3a6d98341653071f0fce1ae7b0864d99e4b0b6daf36aa1ae2",
+        python_tag="cp314-cp314-manylinux_2_34_x86_64",
+        url=("https://files.pythonhosted.org/packages/b8/4f/19380624c65ccc5a9f0b8baf2ef006833b8852a71fbb46a5bde5408ff3f5/"
+             "openmm-8.6.1-cp314-cp314-manylinux_2_34_x86_64.whl"),
+        package="OpenMM",
+        version="8.6.1",
+    ),
+    "windows": WheelSpec(
+        platform="windows",
+        filename="openmm-8.6.1-cp314-cp314-win_amd64.whl",
+        sha256="291e40e9977e4c02c116d91d6dae586a8668135f3dece50a682c47b129b2cc8c",
+        python_tag="cp314-cp314-win_amd64",
+        url=("https://files.pythonhosted.org/packages/c6/87/96dc1d1af72e8de758ca7fc26d8f0d0482b580c99399a02160da5626b344/"
+             "openmm-8.6.1-cp314-cp314-win_amd64.whl"),
+        package="OpenMM",
+        version="8.6.1",
+    ),
+}
+NUMPY_CP314_WHEELS = {
+    "linux": WheelSpec(
+        platform="linux",
+        filename="numpy-2.5.5-cp314-cp314-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl",
+        sha256="c48960d420e90cf305cb1fde0d4e6082cc90512cda87a9acf0b6e04e91cf4abe",
+        python_tag="cp314-cp314-manylinux_2_28_x86_64",
+        url=("https://files.pythonhosted.org/packages/a4/1f/fcdce1061fba2bfb2e9bfda01fbd8132d5f7522a4f7c8e2b2f629d54ee38/"
+             "numpy-2.5.5-cp314-cp314-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl"),
+        package="numpy",
+        version="2.5.5",
+    ),
+    "windows": WheelSpec(
+        platform="windows",
+        filename="numpy-2.5.5-cp314-cp314-win_amd64.whl",
+        sha256="20145b11776d2f7570cd61351b156a51d3a341822282095baa819d87272bc710",
+        python_tag="cp314-cp314-win_amd64",
+        url=("https://files.pythonhosted.org/packages/74/e2/494516771374b43060c1b778b371cba53d576abd3aee1275eecd73896e3b/"
+             "numpy-2.5.5-cp314-cp314-win_amd64.whl"),
+        package="numpy",
+        version="2.5.5",
+    ),
+}
+OPENMM_LINUX_IMAGE_DIGEST = "sha256:1a2244eb9c1f40330594e20bc12c862ec8c3aba4ad6f8d027305f24e5330f561"
+
+
+@dataclass(frozen=True)
+class CandidateProfile:
+    key: str
+    label: str
+    requirement: str
+    wheels: dict
+    dependencies: dict
+    dist_info: str
+    runtime_version: str
+    linux_image_digest: str
+    entrypoint: str
+    windows_dll_dirs: tuple
+    operation: str
+
+    @property
+    def provenance_gate(self) -> str:
+        return RDKIT_PROVENANCE_GATE if self.key == "rdkit" else OPENMM_PROVENANCE_GATE
+
+    @property
+    def linux_image(self) -> str:
+        return "python@" + self.linux_image_digest
+
+
+PROFILES = {
+    "rdkit": CandidateProfile(
+        key="rdkit", label="rdkit-2026.9.3", requirement="rdkit==2026.9.3",
+        wheels=RDKIT_WHEELS, dependencies=NUMPY_WHEELS,
+        dist_info="rdkit-2026.9.3.dist-info", runtime_version="3.15.3",
+        linux_image_digest=LINUX_IMAGE_DIGEST, entrypoint="/usr/local/bin/python3.15",
+        windows_dll_dirs=("rdkit.libs",),
+        operation="parse synthetic ethanol SMILES CCO; formula C2H6O; 3 atoms",
+    ),
+    "openmm": CandidateProfile(
+        key="openmm", label="openmm-8.6.1", requirement="openmm==8.6.1",
+        wheels=OPENMM_WHEELS, dependencies=NUMPY_CP314_WHEELS,
+        dist_info="openmm-8.6.1.dist-info", runtime_version="3.14.11",
+        linux_image_digest=OPENMM_LINUX_IMAGE_DIGEST, entrypoint="/usr/local/bin/python3.14",
+        windows_dll_dirs=(),
+        operation=(
+            "Reference platform; two abstract unit-mass particles with one harmonic bond "
+            "(r0=0.1 nm, k=1000 kJ/mol/nm^2) started at 0.12 nm; potential 0.2 kJ/mol; "
+            "10 Verlet steps of 1 fs"
+        ),
+    ),
+}
+
+
+def _profile(candidate: str) -> CandidateProfile:
+    if candidate not in PROFILES:
+        raise ArtifactError("candidato fora da allowlist F01.2")
+    return PROFILES[candidate]
+
+
+def _profile_for_spec(spec: WheelSpec) -> CandidateProfile:
+    for profile in PROFILES.values():
+        if profile.wheels.get(spec.platform) == spec:
+            return profile
+    # Especificações sintéticas dos testes seguem o perfil RDKit.
+    if spec.package == "rdkit":
+        return PROFILES["rdkit"]
+    raise ArtifactError("especificação fora dos candidatos fixados")
+
+
 class ArtifactError(ValueError):
     """The input wheel is not the fixed, structurally valid artifact."""
 
@@ -403,11 +517,51 @@ def tree_digest(root: Path) -> tuple[str, int]:
     return digest.hexdigest(), total
 
 
+OPENMM_PROBE_BODY = '''import openmm
+from openmm import unit
+if (openmm.version.short_version != "8.6.1"
+        or openmm.version.git_revision != "b399af4725573963b46d6c1083fdcf7a37615857"):
+    raise SystemExit("OpenMM version mismatch")
+system = openmm.System()
+system.addParticle(1.0)
+system.addParticle(1.0)
+bond = openmm.HarmonicBondForce()
+bond.addBond(0, 1, 0.1, 1000.0)
+system.addForce(bond)
+integrator = openmm.VerletIntegrator(0.001)
+platform = openmm.Platform.getPlatformByName("Reference")
+context = openmm.Context(system, integrator, platform)
+context.setPositions([openmm.Vec3(0.0, 0.0, 0.0), openmm.Vec3(0.12, 0.0, 0.0)])
+kj = unit.kilojoule_per_mole
+initial = context.getState(getEnergy=True)
+potential = initial.getPotentialEnergy().value_in_unit(kj)
+if abs(potential - 0.2) > 1e-9:
+    raise SystemExit("synthetic potential mismatch")
+integrator.step(10)
+final = context.getState(getEnergy=True)
+total_before = potential + initial.getKineticEnergy().value_in_unit(kj)
+total_after = (final.getPotentialEnergy().value_in_unit(kj)
+    + final.getKineticEnergy().value_in_unit(kj))
+if not abs(total_after - total_before) < 1e-3:
+    raise SystemExit("synthetic energy drift")
+result = {"candidate": "openmm", "version": openmm.version.short_version,
+    "python_version": sys.version.split()[0],
+    "platform": context.getPlatform().getName(), "synthetic_particles": system.getNumParticles(),
+    "synthetic_potential_kj_mol": round(potential, 9), "synthetic_steps": 10,
+    "network_blocked": network_blocked,'''
+OPENMM_REVISION = "b399af4725573963b46d6c1083fdcf7a37615857"
+
+
 def rdkit_probe_code(candidate_path: str) -> str:
+    return smoke_probe_code(candidate_path, "rdkit")
+
+
+def smoke_probe_code(candidate_path: str, candidate: str = "rdkit") -> str:
+    profile = _profile(candidate)
     if not candidate_path or "\n" in candidate_path or "\r" in candidate_path:
         raise ArtifactError("caminho do candidato inválido")
     candidate_literal = repr(candidate_path)
-    return f'''import ctypes, errno, hashlib, json, os, socket, sys, time
+    code = f'''import ctypes, errno, hashlib, json, os, socket, sys, time
 from pathlib import Path
 started = time.monotonic()
 sys.path.insert(0, {candidate_literal})
@@ -417,7 +571,7 @@ result_fd = None
 if result_path:
     flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0)
     result_fd = os.open(result_path, flags, 0o600)
-guard = candidate / "rdkit-2026.9.3.dist-info" / "METADATA"
+guard = candidate / "{profile.dist_info}" / "METADATA"
 guard_before = hashlib.sha256(guard.read_bytes()).hexdigest()
 try:
     with guard.open("ab") as stream:
@@ -491,6 +645,12 @@ else:
     os.write(result_fd, encoded)
     os.close(result_fd)
 '''
+    if profile.key == "openmm":
+        start = code.index("from rdkit import Chem, rdBase\n")
+        marker = '    "network_blocked": network_blocked,\n'
+        end = code.index(marker, start) + len(marker)
+        code = code[:start] + OPENMM_PROBE_BODY + "\n" + code[end:]
+    return code
 
 
 def _require_github_smoke_gate(environment: dict[str, str] | None = None) -> None:
@@ -515,20 +675,22 @@ def _require_github_smoke_gate(environment: dict[str, str] | None = None) -> Non
         raise ArtifactError("smoke upstream exige aprovação e runner descartável autorizados")
 
 
-def scope_document(platform: str | None = None) -> dict[str, object]:
-    if platform is not None and platform not in RDKIT_WHEELS:
+def scope_document(platform: str | None = None, candidate: str = "rdkit") -> dict[str, object]:
+    profile = _profile(candidate)
+    if platform is not None and platform not in profile.wheels:
         raise ArtifactError("plataforma fora da allowlist F01.2")
-    canonical_probe = rdkit_probe_code("<CANDIDATE_ROOT>")
-    platforms = RDKIT_WHEELS if platform is None else {platform: RDKIT_WHEELS[platform]}
+    canonical_probe = smoke_probe_code("<CANDIDATE_ROOT>", candidate)
+    platforms = profile.wheels if platform is None else {platform: profile.wheels[platform]}
     runners = {"linux", "windows"} if platform is None else {platform}
+    dependencies = profile.dependencies
+    gate = profile.provenance_gate
     return {
-        "candidate": "rdkit==2026.9.3",
+        "candidate": profile.requirement,
         "eligibility": {
-            "smoke_enabled": RDKIT_PROVENANCE_GATE in PROVENANCE_GATES_ALLOWING_SMOKE,
-            "provenance_gate": RDKIT_PROVENANCE_GATE,
+            "smoke_enabled": gate in PROVENANCE_GATES_ALLOWING_SMOKE,
+            "provenance_gate": gate,
             "provenance_limitation": (
-                UNATTESTED_LIMITATION
-                if RDKIT_PROVENANCE_GATE == "owner-accepted-unattested" else None
+                UNATTESTED_LIMITATION if gate == "owner-accepted-unattested" else None
             ),
         },
         "platforms": {
@@ -536,8 +698,8 @@ def scope_document(platform: str | None = None) -> dict[str, object]:
             for key, value in sorted(platforms.items())
         },
         "dependencies": {
-            key: {"filename": NUMPY_WHEELS[key].filename, "sha256": NUMPY_WHEELS[key].sha256,
-                  "url": NUMPY_WHEELS[key].url, "package": "numpy==2.5.5",
+            key: {"filename": dependencies[key].filename, "sha256": dependencies[key].sha256,
+                  "url": dependencies[key].url, "package": "numpy==2.5.5",
                   "provenance": NUMPY_PROVENANCE}
             for key in sorted(platforms)
         },
@@ -549,7 +711,7 @@ def scope_document(platform: str | None = None) -> dict[str, object]:
             "linux": {
                 "environment": "github-hosted",
                 "label": "ubuntu-24.04",
-                "image_digest": LINUX_IMAGE_DIGEST,
+                "image_digest": profile.linux_image_digest,
             } if "linux" in runners else None,
             "windows": {
                 "environment": "github-hosted",
@@ -557,9 +719,9 @@ def scope_document(platform: str | None = None) -> dict[str, object]:
                 "image": "ImageOS/ImageVersion captured per run",
             } if "windows" in runners else None,
         },
-        "operation": "parse synthetic ethanol SMILES CCO; formula C2H6O; 3 atoms",
+        "operation": profile.operation,
         "probe_sha256": hashlib.sha256(canonical_probe.encode("utf-8")).hexdigest(),
-        "python_runtime": "CPython 3.15.3 final",
+        "python_runtime": f"CPython {profile.runtime_version} final",
         "limits": {
             "memory_bytes": MEMORY_LIMIT_BYTES,
             "processes": PROCESS_LIMIT,
@@ -585,19 +747,20 @@ def scope_document(platform: str | None = None) -> dict[str, object]:
     }
 
 
-def scope_sha256(platform: str | None = None) -> str:
+def scope_sha256(platform: str | None = None, candidate: str = "rdkit") -> str:
     canonical = json.dumps(
-        scope_document(platform), sort_keys=True, separators=(",", ":"),
+        scope_document(platform, candidate), sort_keys=True, separators=(",", ":"),
     )
     return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
 
 
-def owner_approval_body(commit_sha: str, platform: str) -> str:
-    if not re.fullmatch(r"[0-9a-f]{40}", commit_sha) or platform not in RDKIT_WHEELS:
+def owner_approval_body(commit_sha: str, platform: str, candidate: str = "rdkit") -> str:
+    profile = _profile(candidate)
+    if not re.fullmatch(r"[0-9a-f]{40}", commit_sha) or platform not in profile.wheels:
         raise ArtifactError("SHA ou plataforma de aprovação inválidos")
     return (
-        f"F01.2 APPROVE SHA={commit_sha} CANDIDATE=rdkit-2026.9.3 "
-        f"PLATFORM={platform} SCOPE_SHA256={scope_sha256(platform)}"
+        f"F01.2 APPROVE SHA={commit_sha} CANDIDATE={profile.label} "
+        f"PLATFORM={platform} SCOPE_SHA256={scope_sha256(platform, candidate)}"
     )
 
 
@@ -605,10 +768,11 @@ def _verify_owner_approval(
     comment_id: str,
     platform: str,
     environment: dict[str, str] | None = None,
+    candidate: str = "rdkit",
 ) -> str:
     env = os.environ if environment is None else environment
     _require_github_smoke_gate(env)
-    if platform not in RDKIT_WHEELS:
+    if platform not in _profile(candidate).wheels:
         raise ArtifactError("plataforma fora da allowlist F01.2")
     if not isinstance(comment_id, str) or not re.fullmatch(r"[1-9][0-9]{0,19}", comment_id):
         raise ArtifactError("ID do comentário de aprovação inválido")
@@ -657,7 +821,7 @@ def _verify_owner_approval(
         or document.get("author_association") != "OWNER"
         or document.get("issue_url")
         != "https://api.github.com/repos/croquete1/BioLab-Workbench/issues/7"
-        or document.get("body") != owner_approval_body(env["GITHUB_SHA"], platform)
+        or document.get("body") != owner_approval_body(env["GITHUB_SHA"], platform, candidate)
     ):
         raise ArtifactError("comentário não contém a aprovação exata do proprietário")
     return env["GITHUB_SHA"]
@@ -710,23 +874,30 @@ def _parse_result(raw: bytes, spec: WheelSpec, expanded_size: int) -> dict[str, 
         value = json.loads(raw)
     except json.JSONDecodeError as error:
         raise ArtifactError("resultado do smoke test não é JSON") from error
-    required = {
-        "candidate", "version", "python_version", "synthetic_atoms", "synthetic_formula",
-        "network_blocked", "candidate_tree_bytes", "elapsed_ms", "cpu_seconds",
-        "peak_working_set_bytes",
+    profile = _profile_for_spec(spec)
+    common = {
+        "candidate", "version", "python_version", "network_blocked", "candidate_tree_bytes",
+        "elapsed_ms", "cpu_seconds", "peak_working_set_bytes",
     }
+    if profile.key == "rdkit":
+        expected = {"candidate": "rdkit", "version": RDKIT_RUNTIME_VERSION,
+                    "synthetic_atoms": 3, "synthetic_formula": "C2H6O"}
+    else:
+        expected = {"candidate": "openmm", "version": "8.6.1", "platform": "Reference",
+                    "synthetic_particles": 2, "synthetic_potential_kj_mol": 0.2,
+                    "synthetic_steps": 10}
+    required = common | set(expected)
     if spec.platform == "windows":
         required |= {"peak_commit_bytes"}
     if not isinstance(value, dict) or set(value) != required:
         raise ArtifactError("esquema do resultado do smoke test inválido")
-    if (value.get("candidate") != "rdkit" or value.get("version") != RDKIT_RUNTIME_VERSION
-            or value.get("python_version") != "3.15.3"
-            or value.get("synthetic_atoms") != 3
-            or value.get("synthetic_formula") != "C2H6O"
+    if (any(value.get(key) != wanted or type(value.get(key)) is not type(wanted)
+            for key, wanted in expected.items())
+            or value.get("python_version") != profile.runtime_version
             or value.get("network_blocked") is not True
             or value.get("candidate_tree_bytes") != expanded_size):
         raise ArtifactError("resultado do smoke test diverge do caso fixo")
-    for key in ("synthetic_atoms", "candidate_tree_bytes", "elapsed_ms", "peak_working_set_bytes"):
+    for key in ("candidate_tree_bytes", "elapsed_ms", "peak_working_set_bytes"):
         if type(value.get(key)) is not int or value[key] < 0:
             raise ArtifactError(f"métrica inválida: {key}")
     elapsed = value["elapsed_ms"]
@@ -790,7 +961,9 @@ def _failure_tail(stderr: str) -> str:
 
 def _validate_linux_candidate_inspect(
     document: dict[str, object], candidate_root: Path, image_config_id: str,
+    candidate: str = "rdkit",
 ) -> None:
+    profile = _profile(candidate)
     host = document.get("HostConfig")
     config = document.get("Config")
     state = document.get("State")
@@ -829,7 +1002,7 @@ def _validate_linux_candidate_inspect(
         "sem dispositivos GPU": host.get("DeviceRequests") in (None, []),
         "tmpfs limitado": tmpfs_is_limited,
         "UID": config.get("User") == "65534:65534",
-        "entrypoint": config.get("Entrypoint") == ["/usr/local/bin/python3.15"],
+        "entrypoint": config.get("Entrypoint") == [profile.entrypoint],
         "ambiente": config.get("Env") is not None,
         "estado": state.get("Status") in {"created", "running", "exited"},
         "mount único": len(mounts) == 1,
@@ -929,8 +1102,9 @@ def _find_candidate_by_label(name: str, marker: str) -> str | None:
     return container_id
 
 
-def _fixed_linux_image_config_id() -> str | None:
-    result = _docker_run(["docker", "image", "inspect", LINUX_IMAGE])
+def _fixed_linux_image_config_id(candidate: str = "rdkit") -> str | None:
+    profile = _profile(candidate)
+    result = _docker_run(["docker", "image", "inspect", profile.linux_image])
     if result.returncode != 0:
         return None
     try:
@@ -940,7 +1114,7 @@ def _fixed_linux_image_config_id() -> str | None:
     if not isinstance(documents, list) or len(documents) != 1 or not isinstance(documents[0], dict):
         raise ArtifactError("docker image inspect devolveu documento inesperado")
     image = documents[0]
-    expected_digest = "python@" + LINUX_IMAGE_DIGEST
+    expected_digest = profile.linux_image
     digests = image.get("RepoDigests")
     image_id = image.get("Id")
     if (
@@ -973,12 +1147,13 @@ def _run_linux_candidate(
     info = _docker_run(["docker", "info", "--format", "{{.OSType}}"])
     if info.returncode != 0 or info.stdout.strip() != "linux":
         raise ArtifactError("o smoke test exige Docker Engine Linux")
-    image_id = _fixed_linux_image_config_id()
+    profile = _profile_for_spec(spec)
+    image_id = _fixed_linux_image_config_id(profile.key)
     if image_id is None:
-        pulled = _docker_run(["docker", "pull", LINUX_IMAGE], timeout=600)
+        pulled = _docker_run(["docker", "pull", profile.linux_image], timeout=600)
         if pulled.returncode != 0:
             raise ArtifactError("não foi possível obter a imagem Python fixada")
-        image_id = _fixed_linux_image_config_id()
+        image_id = _fixed_linux_image_config_id(profile.key)
     if image_id is None:
         raise ArtifactError("imagem Python fixada não está disponível por digest")
     source = str(candidate_root.resolve())
@@ -1009,8 +1184,8 @@ def _run_linux_candidate(
             "--user", "65534:65534", "--workdir", "/tmp",
             "--mount", f"type=bind,src={source},dst=/opt/candidate,readonly",
             "--env", "F01_CANDIDATE_DIR=/opt/candidate",
-            "--entrypoint", "/usr/local/bin/python3.15", LINUX_IMAGE,
-            "-I", "-S", "-B", "-c", rdkit_probe_code("/opt/candidate"),
+            "--entrypoint", profile.entrypoint, profile.linux_image,
+            "-I", "-S", "-B", "-c", smoke_probe_code("/opt/candidate", profile.key),
         ]
         created = _docker_run(command)
         if cidfile.exists() or cidfile.is_symlink():
@@ -1020,7 +1195,7 @@ def _run_linux_candidate(
         if created_id is None or created.stdout.strip() != created_id:
             raise ArtifactError(f"docker create devolveu identidade inválida para {name}")
         document = _identify_candidate(created_id, name)
-        _validate_linux_candidate_inspect(document, candidate_root, image_id)
+        _validate_linux_candidate_inspect(document, candidate_root, image_id, profile.key)
         started_result = _docker_run(["docker", "start", created_id])
         if started_result.returncode != 0:
             raise ArtifactError("docker start do smoke test falhou")
@@ -1048,7 +1223,7 @@ def _run_linux_candidate(
             "artifact_sha256": spec.sha256,
             "artifact_bytes": archive_size,
             "expanded_artifact_bytes": expanded_size,
-            "python_image_digest": LINUX_IMAGE_DIGEST,
+            "python_image_digest": profile.linux_image_digest,
             "memory_limit_bytes": MEMORY_LIMIT_BYTES,
             "process_limit": PROCESS_LIMIT,
             "tmpfs_limit_bytes": TMPFS_LIMIT_BYTES,
@@ -1094,24 +1269,31 @@ def _add_dependency(root: Path, candidate: Path, spec: WheelSpec) -> int:
     return expanded
 
 
-def _run_smoke(platform: str, approval_comment_id: str) -> dict[str, object]:
+def _run_smoke(
+    platform: str, approval_comment_id: str, candidate: str = "rdkit",
+) -> dict[str, object]:
     _require_github_smoke_gate()
+    profile = _profile(candidate)
     expected_platform = "windows" if os.name == "nt" else "linux"
     if platform != expected_platform:
         raise ArtifactError("plataforma pedida diverge do runner atual")
-    if RDKIT_PROVENANCE_GATE not in PROVENANCE_GATES_ALLOWING_SMOKE:
+    if profile.provenance_gate not in PROVENANCE_GATES_ALLOWING_SMOKE:
         raise ArtifactError(
-            "smoke RDKit bloqueado: a proveniência PyPI da distribuição fixada não está verificada"
+            f"smoke {profile.key} bloqueado: a proveniência PyPI da distribuição fixada "
+            "não está verificada nem aceite"
         )
-    _verify_owner_approval(approval_comment_id, platform)
-    spec = RDKIT_WHEELS[platform]
-    with tempfile.TemporaryDirectory(prefix="biolab-f01-rdkit-") as temporary:
+    _verify_owner_approval(approval_comment_id, platform, candidate=candidate)
+    runtime = "{}.{}.{}".format(*sys.version_info[:3])
+    if runtime != profile.runtime_version or sys.version_info.releaselevel != "final":
+        raise ArtifactError("runtime Python do runner diverge do âmbito do candidato")
+    spec = profile.wheels[platform]
+    with tempfile.TemporaryDirectory(prefix=f"biolab-f01-{profile.key}-") as temporary:
         root = Path(temporary)
         archive = root / spec.filename
         _download_wheel(spec, archive)
         candidate = root / "candidate"
         archive_size, expanded_size = extract_wheel(archive, candidate, spec)
-        expanded_size += _add_dependency(root, candidate, NUMPY_WHEELS[platform])
+        expanded_size += _add_dependency(root, candidate, profile.dependencies[platform])
         if platform == "linux":
             result = _run_linux_candidate(candidate, spec, archive_size, expanded_size)
         else:
@@ -1132,26 +1314,32 @@ def main(argv: list[str] | None = None) -> int:
         "--run", nargs="?", choices=tuple(RDKIT_WHEELS), const="auto", metavar="PLATFORM",
     )
     parser.add_argument("--approval-comment-id")
+    parser.add_argument(
+        "--candidate", choices=tuple(PROFILES),
+        help="candidato F01.2; por omissão F01_CANDIDATE ou rdkit",
+    )
     args = parser.parse_args(argv)
     try:
+        candidate = args.candidate or os.environ.get("F01_CANDIDATE") or "rdkit"
+        profile = _profile(candidate)
         if args.plan:
-            document = scope_document()
+            document = scope_document(candidate=candidate)
             print(json.dumps({
                 "scope": document,
-                "scope_sha256": scope_sha256(),
+                "scope_sha256": scope_sha256(candidate=candidate),
                 "platform_scopes": {
                     platform: {
-                        "scope": scope_document(platform),
-                        "scope_sha256": scope_sha256(platform),
-                        "approval_template": owner_approval_body("0" * 40, platform),
+                        "scope": scope_document(platform, candidate),
+                        "scope_sha256": scope_sha256(platform, candidate),
+                        "approval_template": owner_approval_body("0" * 40, platform, candidate),
                     }
-                    for platform in sorted(RDKIT_WHEELS)
+                    for platform in sorted(profile.wheels)
                 },
                 "eligibility": document["eligibility"],
                 "blockers": [
                     blocker for blocker in (
-                        None if RDKIT_PROVENANCE_GATE in PROVENANCE_GATES_ALLOWING_SMOKE
-                        else "proveniência verificável do artefacto RDKit ainda não disponível",
+                        None if profile.provenance_gate in PROVENANCE_GATES_ALLOWING_SMOKE
+                        else f"proveniência do artefacto {profile.key} não verificada nem aceite",
                         "aprovação exata do proprietário por SO e SHA no issue #7 em falta",
                         "direitos e findings dos restantes componentes F01.1 continuam abertos",
                     ) if blocker is not None
@@ -1161,12 +1349,12 @@ def main(argv: list[str] | None = None) -> int:
             return 0
         if args.verify_only is not None:
             platform, artifact = args.verify_only
-            if platform not in RDKIT_WHEELS:
+            if platform not in profile.wheels:
                 raise ArtifactError("plataforma fora da allowlist F01.2")
-            spec = RDKIT_WHEELS[platform]
+            spec = profile.wheels[platform]
             compressed, expanded = inspect_wheel(Path(artifact), spec)
             print(json.dumps({
-                "candidate": "rdkit", "platform": spec.platform,
+                "candidate": profile.key, "platform": spec.platform,
                 "filename": spec.filename, "sha256": spec.sha256,
                 "compressed_bytes": compressed, "expanded_bytes": expanded,
                 "execution": "not_run",
@@ -1180,16 +1368,16 @@ def main(argv: list[str] | None = None) -> int:
         platform = args.run
         if platform in (None, "auto"):
             platform = "windows" if os.name == "nt" else "linux"
-        result = _run_smoke(platform, approval_comment_id)
+        result = _run_smoke(platform, approval_comment_id, candidate)
         # A limitação de proveniência acompanha sempre o resultado.
-        result = {**result, "provenance_gate": RDKIT_PROVENANCE_GATE,
-                  "provenance_limitation": scope_document(platform)["eligibility"][
+        result = {**result, "provenance_gate": profile.provenance_gate,
+                  "provenance_limitation": scope_document(platform, candidate)["eligibility"][
                       "provenance_limitation"],
                   "review": "smoke F01.2 em regime assistido — não independente"}
-        print("F01_RDKIT_SMOKE=PASS " + json.dumps(result, sort_keys=True))
+        print(f"F01_{profile.key.upper()}_SMOKE=PASS " + json.dumps(result, sort_keys=True))
         return 0
     except (OSError, ArtifactError, zipfile.BadZipFile) as error:
-        print(f"F01_RDKIT_SMOKE=FAIL: {error}", file=sys.stderr)
+        print(f"F01_SMOKE=FAIL: {error}", file=sys.stderr)
         return 1
 
 

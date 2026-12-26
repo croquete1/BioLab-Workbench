@@ -716,3 +716,14 @@ O [run 51989550959](https://github.com/croquete1/BioLab-Workbench/actions/runs/5
 Incompatibilidades e falhas registadas pelo caminho, todas corrigidas no runner e nenhuma no RDKit: o NumPy é uma dependência obrigatória (#580); a versão de runtime é `2026.09.3` e não a versão PyPI (#581); o `docker cp` não lê tmpfs (#581); havia uma cópia dupla do módulo com `python -m` no Windows (#580).
 
 Limitações: as wheels RDKit não têm atestação do publicador (aceite pelo proprietário); a assinatura da atestação NumPy não é verificada pelo runner; o teste cobre uma única operação sintética. A F01.2 continua aberta, porque o OpenMM e o Mol* ainda não têm smoke tests.
+
+## Preparação do smoke test OpenMM — 2026-12-26
+
+Este runner segue o regime de smoke tests F01.2 assistidos e não é revisão independente. O gate começa fechado (`OPENMM_PROVENANCE_GATE = "blocked-unattested"`).
+
+- **Artefactos:** as wheels PyPI OpenMM 8.6.1 cp314 já inventariadas acima (`openmm-8.6.1-cp314-cp314-manylinux_2_34_x86_64.whl`, `85fa5b75…a1ae2`; `openmm-8.6.1-cp314-cp314-win_amd64.whl`, `291e40e9…2cc8c`). Não há wheel estável cp315. A consulta `https://pypi.org/integrity/openmm/8.6.1/<ficheiro>/provenance` não devolve atestação para nenhuma das duas; o empacotador publica com Twine à mão. A dependência é NumPy 2.5.5 cp314 (`c48960d4…f4abe` e `20145b11…bc710`), com atestação PyPI do publicador `numpy/numpy-release`, cuja assinatura o runner não verifica.
+- **Runtime:** CPython 3.14.11, a mesma série do job `python-recent`. No Linux é a imagem `python@sha256:1a2244eb9c1f40330594e20bc12c862ec8c3aba4ad6f8d027305f24e5330f561` (índice `3.14.11-trixie`), com o entrypoint `/usr/local/bin/python3.14`. No Windows é o `setup-python` com 3.14.11. O workflow só aceita `candidate` como escolha fechada (`rdkit` ou `openmm`) e confirma a versão exata antes do smoke.
+- **Operação:** a sonda usa só a plataforma `Reference`. Cria duas partículas abstratas de massa 1 com uma ligação harmónica (r0 = 0,1 nm, k = 1000 kJ/mol/nm²), a 0,12 nm. Confirma a energia potencial de 0,2 kJ/mol, faz 10 passos Verlet de 1 fs e verifica que a energia total não deriva. Não usa `openmm.app`, campos de força, PDB nem CUDA/OpenCL. O plugin OpenCL vem na wheel mas não é selecionado.
+- **Isolamento e limites:** os mesmos do RDKit (Docker sem rede, rootfs só de leitura e tmpfs no Linux; AppContainer, Job Object e VHDX no Windows; 512 MiB, 32 processos e 45 s).
+- **Verificação estática:** `inspect_wheel` aceita as quatro wheels: OpenMM com 87 292 416 e 86 426 472 bytes expandidos, NumPy com 52 766 434 e 42 007 678 bytes. Nada foi importado nem executado.
+- **Âmbitos com o gate fechado:** `a288915b990b4eb47cd851dfad44c6da70c04dfaebea061817338cba16553f39` (Linux) e `645ddaa31fed9c73b000be5de571a690cb38af5c94c72ce618eb191888eefc10` (Windows). Mudam quando o gate abrir.
