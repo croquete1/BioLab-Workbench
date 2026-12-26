@@ -42,10 +42,10 @@ class RustCITests(unittest.TestCase):
                 totals = ci.verify_output(fixture(platform, grow=grow), platform)
                 self.assertEqual(len(totals), 15)
                 self.assertEqual(sum(value[1] for value in totals.values()), 8)
-                self.assertEqual(totals['src/lib.rs'][0], 87 + int(grow))
+                self.assertEqual(totals['src/lib.rs'][0], 91 + int(grow))
                 self.assertEqual(totals['tests/queue.rs'][0], 48 if platform == 'linux' else 46)
-                self.assertEqual(totals['tests/exchange_process.rs'][0], 11)
-                self.assertEqual(totals['tests/recovery.rs'], (13, 0))
+                self.assertEqual(totals['tests/exchange_process.rs'][0], 13)
+                self.assertEqual(totals['tests/recovery.rs'], (23, 0))
                 self.assertEqual(totals['tests/workspace.rs'][0], 31 if platform == 'linux' else 29)
 
     def test_missing_or_reduced_target_cannot_be_compensated(self):
@@ -86,7 +86,7 @@ class RustCITests(unittest.TestCase):
 
     def test_malformed_duplicate_and_missing_results(self):
         data = fixture()
-        for altered in (data.replace('87 passed;', '86 passed;'),
+        for altered in (data.replace('91 passed;', '90 passed;'),
                         data.replace('test result: ok.', 'test result: unfamiliar.', 1),
                         data.replace('Running unittests src/main.rs', 'Running unittests src/lib.rs'),
                         data.rsplit('test result:', 1)[0], ''):
@@ -117,7 +117,7 @@ class RustCITests(unittest.TestCase):
             run.assert_not_called()
 
     def test_success_identity_baselines_and_platform_differences(self):
-        for platform, expected in (('linux', 263), ('win32', 259)):
+        for platform, expected in (('linux', 279), ('win32', 275)):
             required = ci.required_successes(platform)
             self.assertEqual(set(required), set(ci.MIN_PASSED))
             self.assertEqual(sum(map(len, required.values())), expected)
@@ -163,6 +163,13 @@ class RustCITests(unittest.TestCase):
                 ci.verify_output(altered, 'linux')
         for platform in ('linux', 'win32'):
             for name in ('retry_waits_for_both_real_process_exit_and_declared_workspace_removal',
+                         'custody::cancellation_and_foreign_paths_block_a_batch_after_renewal',
+                         'custody::writes_count_each_shared_directory_once_and_never_overwrite',
+                         'guarded_release_rejects_a_copied_marker_and_a_repopulated_destination',
+                         'workspace::writing::tests::short_write_or_sync_failure_only_allows_checked_discard',
+                         'workspace::removal::tests::unpublished_cleanup_keeps_unexpected_entries_and_copied_markers',
+                         'external_custody_survives_supervisor_death_without_exposing_the_output_directory',
+                         'interrupted_publication_requires_a_new_observation_of_the_retained_child',
                          'forced_owner_death_preserves_orphan_during_sibling_cleanup',
                          'failed_reopening_does_not_remove_a_live_tree_workspace',
                          'planned_collection_enforces_each_quota_and_refuses_hard_links',

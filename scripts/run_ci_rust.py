@@ -12,12 +12,12 @@ from .cli_exit import exit_cli, write_complete
 # CI #288 (49779560672) e delta de #218 (49770292981), três toolchains.
 # Identidades exteriores esperadas após a separação de relatórios de filhos.
 MIN_PASSED = {
-    'src/lib.rs': 87, 'src/main.rs': 15, 'tests/adapter_cli.rs': 7,
+    'src/lib.rs': 91, 'src/main.rs': 15, 'tests/adapter_cli.rs': 7,
     'tests/canonical_properties.rs': 7, 'tests/comparison_cli.rs': 11,
     'tests/evidence_cli.rs': 5, 'tests/exchange_log_cli.rs': 9,
     'tests/manifest_cli.rs': 11, 'tests/metadata_baseline.rs': 1,
     'tests/queue.rs': 48, 'tests/queue_cli.rs': 7, 'tests/workspace.rs': 31,
-    'tests/exchange_process.rs': 11, 'tests/recovery.rs': 13,
+    'tests/exchange_process.rs': 13, 'tests/recovery.rs': 23,
     'doc:biolab_core': 0,
 }
 WINDOWS_FLOORS = {'tests/queue.rs': 46, 'tests/workspace.rs': 29}

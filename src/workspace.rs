@@ -3,10 +3,13 @@
 //! Cria um diretório novo e exclusivo dentro de uma raiz indicada, valida caminhos de
 //! saída por allowlist, recolhe as saídas com limites de trabalho e remove o diretório
 //! em `finish` (devolve o erro) ou, por melhor esforço, em `Drop` (não devolve nada). Não é um sandbox:
-//! não cria nem isola processos, rede, CPU ou memória, não impõe quotas de escrita e não
+//! não cria nem isola processos, rede, CPU ou memória, não impõe quotas do SO e não
 //! garante limpeza se o processo terminar abruptamente (isso exige recuperação à parte).
 
 mod removal;
+mod writing;
+
+pub(crate) use writing::{Custody, RemovalSite};
 
 use std::collections::BTreeSet;
 use std::fmt;
@@ -98,6 +101,10 @@ pub enum WorkspaceError {
     TooManyFiles,
     TooManyEntries,
     QuotaExceeded,
+    /// O destino declarado já existe. Uma escrita nunca o substitui.
+    OutputExists,
+    /// Não é seguro continuar a escrever ou emitir uma confirmação de retoma.
+    WriteUnconfirmed,
     /// O diretório deixou de ser o que foi criado ou não foi possível confirmá-lo.
     /// Durante uma remoção por etapas algumas entradas podem já ter sido apagadas.
     IdentityChanged,
@@ -118,6 +125,8 @@ impl fmt::Display for WorkspaceError {
             Self::TooDeep => f.write_str("profundidade de saídas acima do limite"),
             Self::TooManyFiles => f.write_str("número de saídas acima da quota"),
             Self::TooManyEntries => f.write_str("entradas visitadas acima do limite"),
+            Self::OutputExists => f.write_str("destino de saída já ocupado"),
+            Self::WriteUnconfirmed => f.write_str("escrita por confirmar"),
             Self::IdentityChanged => {
                 f.write_str("identidade do diretório de trabalho não confirmada")
             }
@@ -214,6 +223,7 @@ struct Identity {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Cleanup {
     Automatic,
+    Unpublished(removal::Entry),
     PendingObservation,
     RemovalUnconfirmed,
     Removed,
@@ -275,6 +285,26 @@ impl TaskWorkspace {
 
     pub fn path(&self) -> &Path {
         &self.path
+    }
+
+    /// Até à gravação da fila, esta instância só pode retirar o seu marcador
+    /// original e a pasta vazia. Não adotar saídas durante uma falha de arranque.
+    pub(crate) fn unpublished(root: &Path) -> Result<Self, WorkspaceError> {
+        let mut work = Self::create(root, "attempt")?;
+        work.defer_cleanup();
+        let marker = removal::Inventory::marker(&work)?;
+        work.cleanup = Cleanup::Unpublished(marker);
+        Ok(work)
+    }
+
+    pub(crate) fn check_unpublished(&self) -> Result<(), WorkspaceError> {
+        let Cleanup::Unpublished(original) = self.cleanup else {
+            return Err(WorkspaceError::IdentityChanged);
+        };
+        if removal::Inventory::marker(self)? != original {
+            return Err(WorkspaceError::IdentityChanged);
+        }
+        removal::Inventory::empty(original).verify_empty(self)
     }
 
     /// Caminho absoluto para uma saída permitida; cria os diretórios intermédios.
@@ -481,8 +511,14 @@ impl Drop for TaskWorkspace {
     fn drop(&mut self) {
         // Melhor esforço em erro ou pânico; falhas não podem ser comunicadas a partir de Drop
         // e nada corre se o processo terminar abruptamente.
-        if self.cleanup == Cleanup::Automatic {
-            let _ = self.remove();
+        match self.cleanup {
+            Cleanup::Automatic => {
+                let _ = self.remove();
+            }
+            Cleanup::Unpublished(marker) => {
+                let _ = self.remove_inventory(removal::Inventory::empty(marker));
+            }
+            _ => {}
         }
     }
 }

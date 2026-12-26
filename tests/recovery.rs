@@ -1,5 +1,8 @@
 //! Integração F02.2/F02.3 em diretórios sintéticos próprios. Sem executor.
 
+#[path = "recovery/custody.rs"]
+mod custody;
+
 use biolab_core::queue::{ProcessCleanup, Queue, QueueError, RecoveryError, State, MAX_JOBS};
 use biolab_core::recovery::{GuardedAttempt, ReleaseError};
 use biolab_core::workspace::{OutputPlan, Quota, TaskWorkspace, WorkspaceError, OWNER_MARKER};
@@ -401,6 +404,34 @@ fn linked_file_blocks_disposal_and_preserves_both_names() {
     drop(area);
     assert_eq!(fs::read(inside).unwrap(), b"abc");
     assert_eq!(fs::read(outside).unwrap(), b"abc");
+}
+
+#[test]
+fn guarded_release_rejects_a_copied_marker_and_a_repopulated_destination() {
+    let (root, mut queue, mut area) = interrupted();
+    let path = area.path().to_owned();
+    let marker = path.join(OWNER_MARKER);
+    let original = root.path().join("original");
+    fs::rename(&marker, &original).unwrap();
+    fs::copy(&original, &marker).unwrap();
+    assert!(matches!(
+        area.recovery(&queue).unwrap().release(EMPTY),
+        Err(ReleaseError::Workspace(WorkspaceError::ForbiddenEntry))
+    ));
+    assert_eq!(fs::read(path.join("out/item")).unwrap(), b"abc");
+    fs::remove_file(&marker).unwrap();
+    fs::rename(&original, &marker).unwrap();
+    let receipt = area.recovery(&queue).unwrap().release(EMPTY).unwrap();
+    fs::create_dir(&path).unwrap();
+    fs::write(path.join("foreign"), b"keep").unwrap();
+    let before = fs::read(root.path().join("queue.tsv")).unwrap();
+    assert!(matches!(
+        queue.requeue_released(&[&receipt]),
+        Err(RecoveryError::CleanupUnconfirmed)
+    ));
+    assert_eq!(fs::read(path.join("foreign")).unwrap(), b"keep");
+    assert_eq!(fs::read(root.path().join("queue.tsv")).unwrap(), before);
+    assert_eq!(queue.start_next().unwrap(), None);
 }
 
 #[test]

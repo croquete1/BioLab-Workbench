@@ -9,10 +9,10 @@ use std::collections::BTreeMap;
 use std::fs;
 use std::path::Path;
 
-#[derive(PartialEq, Eq)]
-struct Entry {
-    id: (u64, u64),
-    bytes: Option<u64>,
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) struct Entry {
+    pub(super) id: (u64, u64),
+    pub(super) bytes: Option<u64>,
 }
 
 impl Entry {
@@ -23,7 +23,7 @@ impl Entry {
         })
     }
 
-    fn verify(&self, path: &Path) -> Result<(), WorkspaceError> {
+    pub(super) fn verify(&self, path: &Path) -> Result<(), WorkspaceError> {
         let metadata = fs::symlink_metadata(path)?;
         let valid = match self.bytes {
             None => is_real_dir(&metadata),
@@ -38,19 +38,28 @@ impl Entry {
 
 /// No máximo 256 saídas, os seus prefixos e o marcador. A identidade de
 /// diretórios não inclui tamanho, que muda ao remover os seus filhos.
+#[derive(PartialEq, Eq)]
 pub(super) struct Inventory {
     marker: Entry,
-    entries: BTreeMap<String, Entry>,
+    pub(super) entries: BTreeMap<String, Entry>,
 }
 
 impl Inventory {
-    pub(super) fn capture(work: &TaskWorkspace, plan: &OutputPlan) -> Result<Self, WorkspaceError> {
+    pub(super) fn marker(work: &TaskWorkspace) -> Result<Entry, WorkspaceError> {
         work.verify_identity()?;
         let marker = work.path.join(OWNER_MARKER);
-        let mut inventory = Self {
-            marker: Entry::observed(&marker, &fs::symlink_metadata(&marker)?)?,
+        Entry::observed(&marker, &fs::symlink_metadata(&marker)?)
+    }
+
+    pub(super) fn empty(marker: Entry) -> Self {
+        Self {
+            marker,
             entries: BTreeMap::new(),
-        };
+        }
+    }
+
+    pub(super) fn capture(work: &TaskWorkspace, plan: &OutputPlan) -> Result<Self, WorkspaceError> {
+        let mut inventory = Self::empty(Self::marker(work)?);
         work.collect(plan.quota, Some(plan), Some(&mut inventory))?;
         Ok(inventory)
     }
@@ -68,23 +77,33 @@ impl Inventory {
         Ok(())
     }
 
-    fn verify_root(&self, work: &TaskWorkspace) -> Result<(), WorkspaceError> {
+    pub(super) fn verify_root(&self, work: &TaskWorkspace) -> Result<(), WorkspaceError> {
         work.verify_identity()?;
         self.marker.verify(&work.path.join(OWNER_MARKER))
+    }
+
+    pub(super) fn verify_parents(
+        &self,
+        work: &TaskWorkspace,
+        relative: &str,
+    ) -> Result<(), WorkspaceError> {
+        self.verify_root(work)?;
+        for (separator, _) in relative.match_indices('/') {
+            let parent = &relative[..separator];
+            self.entries
+                .get(parent)
+                .filter(|entry| entry.bytes.is_none())
+                .ok_or(WorkspaceError::ForbiddenEntry)?
+                .verify(&work.path.join(parent))?;
+        }
+        Ok(())
     }
 
     pub(super) fn remove(self, work: &TaskWorkspace) -> Result<(), WorkspaceError> {
         // Na ordem lexical inversa cada filho precede todos os seus prefixos.
         // Um erro posterior ao primeiro unlink não permite desfazer o prefixo.
         for (relative, entry) in self.entries.iter().rev() {
-            self.verify_root(work)?;
-            for (separator, _) in relative.match_indices('/') {
-                let parent = &relative[..separator];
-                self.entries
-                    .get(parent)
-                    .ok_or(WorkspaceError::ForbiddenEntry)?
-                    .verify(&work.path.join(parent))?;
-            }
+            self.verify_parents(work, relative)?;
             let path = work.path.join(relative);
             entry.verify(&path)?;
             if entry.bytes.is_some() {
@@ -93,6 +112,13 @@ impl Inventory {
                 fs::remove_dir(path)?;
             }
         }
+        self.verify_empty(work)?;
+        fs::remove_file(work.path.join(OWNER_MARKER))?;
+        fs::remove_dir(&work.path)?;
+        Ok(())
+    }
+
+    pub(super) fn verify_empty(&self, work: &TaskWorkspace) -> Result<(), WorkspaceError> {
         self.verify_root(work)?;
         let mut remaining = fs::read_dir(&work.path)?;
         let first = remaining
@@ -103,10 +129,7 @@ impl Inventory {
             return Err(WorkspaceError::ForbiddenEntry);
         }
         drop(remaining);
-        self.verify_root(work)?;
-        fs::remove_file(work.path.join(OWNER_MARKER))?;
-        fs::remove_dir(&work.path)?;
-        Ok(())
+        self.verify_root(work)
     }
 }
 
@@ -114,6 +137,43 @@ impl Inventory {
 mod tests {
     use super::*;
     use crate::workspace::Quota;
+
+    #[test]
+    fn unpublished_cleanup_keeps_unexpected_entries_and_copied_markers() {
+        let root = TaskWorkspace::create(&std::env::temp_dir(), "precommit").unwrap();
+        for case in ["empty", "marker", "file", "directory"] {
+            let work = TaskWorkspace::unpublished(root.path()).unwrap();
+            let path = work.path().to_owned();
+            let marker = path.join(OWNER_MARKER);
+            let saved = root.path().join("saved");
+            let original = fs::read(&marker).unwrap();
+            work.check_unpublished().unwrap();
+            match case {
+                "marker" => {
+                    fs::rename(&marker, &saved).unwrap();
+                    fs::copy(&saved, &marker).unwrap();
+                }
+                "file" => fs::write(path.join("item"), b"keep").unwrap(),
+                "directory" => fs::create_dir(path.join("new")).unwrap(),
+                _ => {}
+            }
+            if case != "empty" {
+                assert!(work.check_unpublished().is_err());
+            }
+            drop(work);
+            if case == "empty" {
+                assert!(!path.try_exists().unwrap());
+            } else {
+                assert_eq!(fs::read(&marker).unwrap(), original);
+                match case {
+                    "marker" => assert_eq!(fs::read(&saved).unwrap(), original),
+                    "file" => assert_eq!(fs::read(path.join("item")).unwrap(), b"keep"),
+                    "directory" => assert!(path.join("new").is_dir()),
+                    _ => unreachable!(),
+                }
+            }
+        }
+    }
 
     fn snapshot() -> (TaskWorkspace, TaskWorkspace, Inventory) {
         let root = TaskWorkspace::create(&std::env::temp_dir(), "inventory").unwrap();

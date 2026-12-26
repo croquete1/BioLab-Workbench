@@ -2,9 +2,10 @@
 //! A associação aos processos e a observação da árvore cabem ao supervisor de confiança.
 
 use crate::queue::{InterruptedAttempt, Job, ProcessCleanup, Queue, QueueError, RecoveryError};
-use crate::workspace::{OutputPlan, TaskWorkspace, WorkspaceError};
+use crate::workspace::{Custody, Output, OutputPlan, RemovalSite, TaskWorkspace, WorkspaceError};
 use std::fmt;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 #[derive(Debug)]
 pub enum ReleaseError {
@@ -60,6 +61,7 @@ pub struct GuardedAttempt {
     running: Job,
     workspace: TaskWorkspace,
     plan: OutputPlan,
+    custody: Custody,
 }
 
 /// Só a guarda original pode passar a uma observação pendente. Não se pode
@@ -71,8 +73,84 @@ pub struct PendingRecovery<'a> {
 }
 
 /// Confirmação local, não serializável. Não confere autorização de execução.
-#[derive(Debug)]
-pub struct ReleasedAttempt(InterruptedAttempt);
+pub struct ReleasedAttempt {
+    attempt: InterruptedAttempt,
+    site: Arc<RemovalSite>,
+}
+
+impl fmt::Debug for ReleasedAttempt {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("ReleasedAttempt").finish_non_exhaustive()
+    }
+}
+
+/// O observador conserva esta guarda fora do produtor. Este percurso aceita
+/// apenas bytes e um nome declarado. Não entrega o caminho da área.
+#[must_use = "reter no observador até à libertação dos temporários"]
+pub struct CustodiedAttempt {
+    guard: GuardedAttempt,
+    opening: Arc<()>,
+}
+
+#[must_use = "confirmar novamente a árvore nesta abertura da fila"]
+pub struct CustodyRecovery<'a> {
+    owner: &'a mut CustodiedAttempt,
+    attempt: InterruptedAttempt,
+}
+
+impl CustodiedAttempt {
+    /// O empréstimo da fila mantém a tarefa imutável durante esta escrita.
+    pub fn write_output(
+        &mut self,
+        queue: &Queue,
+        relative: &str,
+        data: &[u8],
+    ) -> Result<Output, ReleaseError> {
+        if !Arc::ptr_eq(queue.opening(), &self.opening) {
+            return Err(ReleaseError::Observation(RecoveryError::DifferentOpening));
+        }
+        queue.check_running(&self.guard.running)?;
+        let guard = &mut self.guard;
+        Ok(guard
+            .custody
+            .write(&guard.workspace, &guard.plan, relative, data)?)
+    }
+
+    /// Antes de observar a árvore, inclusive após perder a abertura original.
+    /// Nunca recria uma guarda a partir de dados gravados no disco.
+    pub fn recovery(&mut self, queue: &Queue) -> Result<CustodyRecovery<'_>, ReleaseError> {
+        self.guard.custody.can_recover()?;
+        let attempt = self.guard.bind(queue)?;
+        Ok(CustodyRecovery {
+            owner: self,
+            attempt,
+        })
+    }
+
+    /// Descartar sem emitir prova para retoma, inclusive após escrita parcial
+    /// quando a identidade e o tamanho efetivo ainda puderam ser registados.
+    pub fn finish(&mut self, tree: ProcessCleanup) -> Result<(), ReleaseError> {
+        self.guard.ensure_pending()?;
+        tree.require_empty().map_err(ReleaseError::Observation)?;
+        let guard = &mut self.guard;
+        guard.custody.finish(&mut guard.workspace, &guard.plan)?;
+        Ok(())
+    }
+}
+
+impl CustodyRecovery<'_> {
+    /// A observação é consumida. A renovação exige outra captura e nova
+    /// confirmação da árvore. Nunca apaga um nome que tenha reaparecido.
+    pub fn release(self, tree: ProcessCleanup) -> Result<ReleasedAttempt, ReleaseError> {
+        tree.require_empty().map_err(ReleaseError::Observation)?;
+        let guard = &mut self.owner.guard;
+        let site = guard.custody.release(&mut guard.workspace, &guard.plan)?;
+        Ok(ReleasedAttempt {
+            attempt: self.attempt,
+            site,
+        })
+    }
+}
 
 impl GuardedAttempt {
     pub fn path(&self) -> &Path {
@@ -91,6 +169,14 @@ impl GuardedAttempt {
     /// O diretório da fila tem de continuar estável e de confiança.
     pub fn recovery(&mut self, queue: &Queue) -> Result<PendingRecovery<'_>, ReleaseError> {
         self.ensure_pending()?;
+        let attempt = self.bind(queue)?;
+        Ok(PendingRecovery {
+            attempt: Some(attempt),
+            guard: self,
+        })
+    }
+
+    fn bind(&self, queue: &Queue) -> Result<InterruptedAttempt, ReleaseError> {
         if queue.storage_path() != self.source {
             return Err(ReleaseError::DifferentJob);
         }
@@ -102,10 +188,7 @@ impl GuardedAttempt {
         {
             return Err(ReleaseError::DifferentJob);
         }
-        Ok(PendingRecovery {
-            attempt: Some(attempt),
-            guard: self,
-        })
+        Ok(attempt)
     }
 
     fn ensure_pending(&self) -> Result<(), ReleaseError> {
@@ -118,10 +201,15 @@ impl GuardedAttempt {
     /// Limpeza sem retoma (por exemplo em cancelamento ou esgotamento).
     /// Não altera metadados e nunca produz uma confirmação para recolocar.
     pub fn finish(&mut self, tree: ProcessCleanup) -> Result<(), ReleaseError> {
+        self.remove_observed(tree).map(drop)
+    }
+
+    fn remove_observed(&mut self, tree: ProcessCleanup) -> Result<Arc<RemovalSite>, ReleaseError> {
         self.ensure_pending()?;
         tree.require_empty().map_err(ReleaseError::Observation)?;
-        self.workspace.finish_observed(&self.plan)?;
-        Ok(())
+        Ok(self
+            .custody
+            .release_external(&mut self.workspace, &self.plan)?)
     }
 }
 
@@ -133,10 +221,10 @@ impl PendingRecovery<'_> {
     /// Remover apenas a área vinculada, mesmo que a fila já tenha recebido
     /// um cancelamento. Esta operação nunca altera a fila ou inicia uma tarefa.
     pub fn release(&mut self, tree: ProcessCleanup) -> Result<ReleasedAttempt, ReleaseError> {
-        self.guard.finish(tree)?;
+        let site = self.guard.remove_observed(tree)?;
         self.attempt
             .take()
-            .map(ReleasedAttempt)
+            .map(|attempt| ReleasedAttempt { attempt, site })
             .ok_or(ReleaseError::AlreadyReleased)
     }
 }
@@ -155,9 +243,10 @@ impl Queue {
             return Err(ReleaseError::NotCurrentHead);
         }
         let source = self.storage_path().to_owned();
-        let mut workspace = TaskWorkspace::create(root, "attempt")?;
+        let mut workspace = TaskWorkspace::unpublished(root)?;
         // Mesmo uma tentativa sem saídas precisa de admitir o marcador.
-        workspace.collect_allowed(&plan)?;
+        let custody = Custody::new(&workspace, &plan)?;
+        workspace.check_unpublished()?;
         if self.start_next()? != Some(expected.id) {
             return Err(ReleaseError::NotCurrentHead);
         }
@@ -168,16 +257,34 @@ impl Queue {
             running,
             workspace,
             plan,
+            custody,
+        })
+    }
+
+    /// O observador conserva a área e o inventário. Só este percurso
+    /// admite escrita por bytes e reconfirmação depois de outra abertura.
+    pub fn start_custodied(
+        &mut self,
+        expected: &Job,
+        root: &Path,
+        plan: OutputPlan,
+    ) -> Result<CustodiedAttempt, ReleaseError> {
+        Ok(CustodiedAttempt {
+            guard: self.start_guarded(expected, root, plan)?,
+            opening: Arc::clone(self.opening()),
         })
     }
 
     /// Uma confirmação não é uma reserva. Revalidar o lote inteiro antes de
     /// gravar, incluindo cancelamentos e mudanças de tentativa ou de abertura.
     pub fn requeue_released(&mut self, released: &[&ReleasedAttempt]) -> Result<(), RecoveryError> {
-        self.requeue_checked(
-            released
-                .iter()
-                .map(|release| (&release.0, ProcessCleanup::ConfirmedEmpty)),
-        )
+        self.requeue_checked(released.iter().map(|release| {
+            let cleanup = if release.site.still_absent() {
+                ProcessCleanup::ConfirmedEmpty
+            } else {
+                ProcessCleanup::Unconfirmed
+            };
+            (&release.attempt, cleanup)
+        }))
     }
 }

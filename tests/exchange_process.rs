@@ -686,3 +686,129 @@ fn retry_waits_for_both_real_process_exit_and_declared_workspace_removal() {
         assert!(!root.try_exists().unwrap());
     }
 }
+
+#[test]
+fn external_custody_survives_supervisor_death_without_exposing_the_output_directory() {
+    for mode in ["observe", "observation-failure"] {
+        let root = TaskWorkspace::create(&std::env::temp_dir(), "custody").unwrap();
+        let tree = TaskWorkspace::create(&std::env::temp_dir(), "tree").unwrap();
+        let areas = root.path().join("areas");
+        fs::create_dir(&areas).unwrap();
+        let path = root.path().join("queue.tsv");
+        let mut queue = Queue::open(&path).unwrap();
+        queue.submit("first", "fixture-adapter").unwrap();
+        let job = queue.get(1).unwrap().clone();
+        let plan = OutputPlan::new(
+            &["out/item"],
+            Quota {
+                max_files: 1,
+                max_total_bytes: 3,
+                max_entries: 3,
+            },
+        )
+        .unwrap();
+        let mut owner = queue.start_custodied(&job, &areas, plan).unwrap();
+        owner.write_output(&queue, "out/item", b"abc").unwrap();
+        let output = fs::read_dir(&areas)
+            .unwrap()
+            .next()
+            .unwrap()
+            .unwrap()
+            .path()
+            .join("out/item");
+        // O observador de teste conserva a guarda. O processo recebe apenas
+        // a sua própria pasta de controlo, sem o caminho das saídas.
+        let (state, cleanup) = with_supervisor_loss(mode, tree.path(), || {
+            drop(queue);
+            let queue = Queue::open(&path)?;
+            let before = fs::read(&path).map_err(QueueError::from)?;
+            let held = owner
+                .recovery(&queue)?
+                .release(ProcessCleanup::ProcessesRemaining);
+            let intact = fs::read(&output).map_err(QueueError::from)?;
+            let pending = owner.recovery(&queue)?;
+            Ok::<_, ReleaseError>((queue, before, held, intact, pending))
+        });
+        let (mut queue, before, held, intact, pending) = state.unwrap();
+        assert!(matches!(
+            held,
+            Err(ReleaseError::Observation(RecoveryError::ProcessesRemaining))
+        ));
+        assert_eq!(intact, b"abc");
+        assert_eq!(fs::read(&path).unwrap(), before);
+        let receipt = pending.release(cleanup);
+        if mode == "observe" {
+            let proof = receipt.unwrap();
+            assert!(fs::read_dir(&areas).unwrap().next().is_none());
+            queue.requeue_released(&[&proof]).unwrap();
+            assert_eq!(queue.start_batch(1).unwrap(), [(1, 2)]);
+        } else {
+            assert!(matches!(
+                receipt,
+                Err(ReleaseError::Observation(RecoveryError::CleanupUnconfirmed))
+            ));
+            assert_eq!(fs::read(&output).unwrap(), b"abc");
+            assert_eq!(queue.start_next().unwrap(), None);
+            assert_eq!(fs::read(&path).unwrap(), before);
+        }
+        drop(owner);
+        drop(queue);
+        let reopened = Queue::open(&path).unwrap();
+        let job = reopened.get(1).unwrap();
+        assert_eq!(job.state, State::Interrupted);
+        assert_eq!(job.attempts, if mode == "observe" { 2 } else { 1 });
+        drop(reopened);
+        tree.finish().unwrap();
+        root.finish().unwrap();
+    }
+}
+
+#[test]
+fn interrupted_publication_requires_a_new_observation_of_the_retained_child() {
+    let root = TaskWorkspace::create(&std::env::temp_dir(), "renew").unwrap();
+    let path = root.path().join("queue.tsv");
+    let mut queue = Queue::open(&path).unwrap();
+    queue.submit("first", "fixture-adapter").unwrap();
+    let job = queue.get(1).unwrap().clone();
+    let plan = OutputPlan::new(
+        &["partial"],
+        Quota {
+            max_files: 1,
+            max_total_bytes: 1,
+            max_entries: 2,
+        },
+    )
+    .unwrap();
+    let mut owner = queue.start_custodied(&job, root.path(), plan).unwrap();
+    let mut guard = start_fixture("echo");
+    let child = guard.0.as_mut().unwrap();
+    owner.write_output(&queue, "partial", b"x").unwrap();
+    drop(queue);
+    let queue = Queue::open(&path).unwrap();
+    let pending = owner.recovery(&queue).unwrap();
+    assert!(child.try_wait().unwrap().is_none());
+    child.kill().unwrap();
+    let status = child.wait().unwrap();
+    assert!(!status.success());
+    // Esta fixture fixa não cria filhos. O handle continua sob custódia.
+    let receipt = pending.release(ProcessCleanup::ConfirmedEmpty).unwrap();
+    drop(queue);
+
+    let mut reopened = Queue::open(&path).unwrap();
+    assert!(matches!(
+        reopened.requeue_released(&[&receipt]),
+        Err(RecoveryError::DifferentOpening)
+    ));
+    let pending = owner.recovery(&reopened).unwrap();
+    let observed = match child.try_wait() {
+        Ok(Some(again)) if again == status => ProcessCleanup::ConfirmedEmpty,
+        Ok(None) => ProcessCleanup::ProcessesRemaining,
+        _ => ProcessCleanup::Unconfirmed,
+    };
+    let renewed = pending.release(observed).unwrap();
+    reopened.requeue_released(&[&renewed]).unwrap();
+    assert_eq!(reopened.start_batch(1).unwrap(), [(1, 2)]);
+    drop(reopened);
+    guard.0.take();
+    root.finish().unwrap();
+}

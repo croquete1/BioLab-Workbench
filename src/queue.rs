@@ -511,6 +511,23 @@ impl Queue {
         &self.path
     }
 
+    pub(crate) fn opening(&self) -> &Arc<()> {
+        &self.opening
+    }
+
+    pub(crate) fn check_running(&self, running: &Job) -> Result<(), QueueError> {
+        self.ensure_writable()?;
+        let current =
+            self.current_attempt(running.id, running.attempts, Some(&running.adapter_id))?;
+        if current != running || current.state != State::Running {
+            return Err(QueueError::InvalidTransition {
+                from: current.state,
+                to: State::Running,
+            });
+        }
+        Ok(())
+    }
+
     fn job_index(&self, id: u64) -> Option<usize> {
         // Filas contíguas admitem acesso direto, inclusive quando começam acima de 1.
         // Confirmar o ID: documentos legados podem ter lacunas.

@@ -8,6 +8,16 @@ A [aprovação do proprietário em regime F01 assistido](https://github.com/croq
 
 F01.2 e F01.3 continuam abertas. O job `upstream-smoke` foi ignorado nos dois runs. Mantêm-se todas as exclusões e adiamentos da #575. Antes de qualquer ensaio, demonstrar proveniência, composição e direitos do artefacto específico, qualificar o isolamento e obter revisão e autorização aplicáveis por sistema operativo. Nenhuma distribuição foi admitida.
 
+## F02.2 e F02.3 · Continuidade da guarda e escrita limitada
+
+Reserva local #11 pelo agente em `codex/f02-11-supervisao-nativa`, base `d267fab60f98f813f106174c89a602435cd4a24f`. Caminhos reservados em `src/{lib,queue,recovery,workspace}.rs`, submódulos de recuperação e temporários, testes associados, validadores locais de cobertura e compatibilidade e documentação da F02. A referência local de `origin/main` é `6fc9b2ace7e4bc77f627f80f83c955e0c932fe49`. Sem contactos externos, a atualidade da referência, dos PRs e das reservas remotas não foi verificada.
+
+Aceitação local antes de editar código
+
+- Procurar ferramentas em instalações, caches e camadas locais sem instalar pela rede. Exigir os quatro testes com Chromium em Linux e as compilações e testes efetivos em Rust e Cargo 1.89.0 e 1.90.0 por SO. Distinguir as ausências das falhas e das provas complementares.
+- Conservar a identidade da tentativa e da área sob custódia durante falha do processo responsável. Testar com processos reais, reabertura e cancelamento. Recusar prova desatualizada, posse incerta ou árvore sem confirmação de saída. Nunca reconstruir autoridade a partir de caminhos ou marcadores.
+- Limitar escrita cooperativa a saídas novas, declaradas e dentro das quotas antes de alterar o disco. Recusar sobreposição, ligações, substituições observáveis, falha parcial e tentativas inativas. Distinguir o limite desta API de isolamento imposto pelo SO.
+
 ## F02.2 e F02.3 · Verificação local e libertação dos temporários
 
 Reserva local #11 pelo agente em `codex/f02-11-supervisao-nativa`, base `57ed47d2efdb4b81ac1b2bdc4c0f43128f06aaa5`. Âmbito em `src/{lib,queue,recovery,workspace}.rs`, testes de fila, intercâmbio, temporários e navegador, validadores locais de cobertura e compatibilidade e documentação associada. A referência local de `origin/main` mantém-se em `6fc9b2ace7e4bc77f627f80f83c955e0c932fe49`. Sem consulta externa de PRs ou reservas, GitHub Actions, publicação, execução científica ou alteração das permissões.

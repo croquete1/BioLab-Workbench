@@ -7,6 +7,7 @@ Delta #406: três provas streaming, logs 154207558122/154207558740, três toolch
 F01.3: provas sintéticas de transporte entre processos; saída do fixture limitada.
 F02: mais 21 identidades de catálogo, recuperação e processos observadas
 localmente em fab064f, Rust 1.100.1, Linux e Windows.
+F02 #11: exigir também a custódia, limites preventivos e reconfirmação local.
 A prova conjunta exige CI no SHA reconciliado.
 Alterações deliberadas da referência exigem revisão explícita.
 """
@@ -100,7 +101,11 @@ COMMON = {
         'workspace::removal::tests::copied_owner_marker_cannot_replace_the_observed_file',
         'workspace::removal::tests::late_entries_are_never_swept_even_when_their_name_was_allowed',
         'workspace::removal::tests::late_growth_or_hard_link_prevents_disposal',
+        'workspace::removal::tests::unpublished_cleanup_keeps_unexpected_entries_and_copied_markers',
         'workspace::tests::byte_sum_fails_closed_at_the_boundary_and_on_overflow',
+        'workspace::writing::tests::interrupted_write_cannot_discard_a_same_length_replacement',
+        'workspace::writing::tests::short_write_or_sync_failure_only_allows_checked_discard',
+        'workspace::writing::tests::unwind_during_output_never_adopts_an_unrecorded_file',
     )),
     'src/main.rs': frozenset((
         'tests::reopening_reports_transport_failure_even_when_inputs_are_incompatible',
@@ -242,6 +247,16 @@ COMMON = {
         'rejects_invalid_input_versions_and_arguments_without_output',
     )),
     'tests/recovery.rs': frozenset((
+        'guarded_release_rejects_a_copied_marker_and_a_repopulated_destination',
+        'custody::cancellation_and_foreign_paths_block_a_batch_after_renewal',
+        'custody::cancelled_or_terminal_attempt_never_receives_another_output_or_receipt',
+        'custody::custodied_prepare_fails_before_queue_commit_or_delivery',
+        'custody::declared_but_unowned_entries_never_become_part_of_the_inventory',
+        'custody::quotas_and_invalid_names_leave_no_prefix_on_disk',
+        'custody::replaced_or_missing_parent_revokes_the_release_across_openings',
+        'custody::second_opening_requires_a_fresh_observation_after_physical_removal',
+        'custody::writes_are_bound_to_the_running_job_and_its_original_opening',
+        'custody::writes_count_each_shared_directory_once_and_never_overwrite',
         'cancellation_and_terminal_outcomes_allow_cleanup_without_a_retry',
         'exhausted_attempt_can_be_cleaned_without_reopening_the_retry_gate',
         'failed_queue_write_reclaims_only_the_unpublished_workspace',
@@ -286,6 +301,8 @@ COMMON = {
         'substitute_with_a_copied_marker_is_not_the_same_directory',
     )),
     'tests/exchange_process.rs': frozenset((
+        'external_custody_survives_supervisor_death_without_exposing_the_output_directory',
+        'interrupted_publication_requires_a_new_observation_of_the_retained_child',
         'failed_reopening_does_not_remove_a_live_tree_workspace',
         'confirmed_stop_is_bound_to_attempt_and_does_not_cancel_a_retry',
         'process_exits_require_success_and_a_valid_response_across_reopen',
