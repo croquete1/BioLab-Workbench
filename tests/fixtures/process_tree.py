@@ -12,6 +12,10 @@ SCRIPT = str(Path(__file__).resolve())
 TIMEOUT = 10
 
 
+class ObservationLost(RuntimeError):
+    """The observer no longer has a usable process handle."""
+
+
 def child(role: str) -> subprocess.Popen:
     return subprocess.Popen(
         [sys.executable, "-I", "-S", SCRIPT, role],

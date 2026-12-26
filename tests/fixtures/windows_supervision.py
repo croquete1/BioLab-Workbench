@@ -15,6 +15,7 @@ from scripts import f01_sandbox as sandbox
 
 WAIT_TIMEOUT = 258
 WAIT_OBJECT_0 = 0
+WAIT_FAILED = 0xFFFFFFFF
 ERROR_INVALID_HANDLE = 6
 SYNCHRONIZE = 0x00100000
 
@@ -26,7 +27,10 @@ def check(ok: int) -> None:
 
 def wait(kernel, handle: int, *, stopped: bool) -> None:
     expected = WAIT_OBJECT_0 if stopped else WAIT_TIMEOUT
-    if kernel.WaitForSingleObject(handle, tree.TIMEOUT * 1000 if stopped else 0) != expected:
+    result = kernel.WaitForSingleObject(handle, tree.TIMEOUT * 1000 if stopped else 0)
+    if result == WAIT_FAILED and ctypes.get_last_error() == ERROR_INVALID_HANDLE:
+        raise tree.ObservationLost
+    if result != expected:
         raise RuntimeError("unexpected process state")
 
 
@@ -97,7 +101,8 @@ def supervise(abort: bool, supervised) -> None:
         check(kernel.CloseHandle(job))
 
 
-def observe(supervisor: subprocess.Popen, pids: tuple[int, int], wait_marker, stop_supervisor) -> None:
+def observe(supervisor: subprocess.Popen, pids: tuple[int, int],
+            wait_marker, stop_supervisor, lost: bool) -> None:
     # Only SYNCHRONIZE handles here. A second job handle would invalidate
     # the KILL_ON_JOB_CLOSE test when the supervisor is killed.
     kernel = ctypes.WinDLL("kernel32", use_last_error=True)
@@ -111,4 +116,9 @@ def observe(supervisor: subprocess.Popen, pids: tuple[int, int], wait_marker, st
         wait(kernel, worker, stopped=False)
         stop_supervisor(supervisor)
         wait(kernel, leader, stopped=True)
-        wait(kernel, worker, stopped=True)
+        try:
+            wait(kernel, 0 if lost else worker, stopped=True)
+        finally:
+            if lost:
+                # The test keeps a separate observation for emergency cleanup.
+                wait(kernel, worker, stopped=True)

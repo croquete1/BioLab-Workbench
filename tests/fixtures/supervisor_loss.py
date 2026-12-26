@@ -1,6 +1,7 @@
 """Fixed F02.2 test tree. No command, executable or PID supplied by the caller."""
 
 from contextlib import ExitStack
+import errno
 import os
 from pathlib import Path
 import signal
@@ -79,7 +80,7 @@ def stop_supervisor(supervisor: subprocess.Popen) -> None:
         raise RuntimeError("unexpected supervisor exit")
 
 
-def linux_observe(supervisor: subprocess.Popen, pids: tuple[int, int]) -> None:
+def linux_observe(supervisor: subprocess.Popen, pids: tuple[int, int], lost: bool) -> None:
     with ExitStack() as stack:
         descriptors = []
         for pid in pids:
@@ -97,7 +98,18 @@ def linux_observe(supervisor: subprocess.Popen, pids: tuple[int, int]) -> None:
         stop_supervisor(supervisor)
         # Reaping the adopted leader makes the worker a direct child in turn.
         tree.kill_and_reap(pids[0], descriptors[0], ignores_term=False)
-        tree.kill_and_reap(pids[1], descriptors[1], ignores_term=True)
+        worker = descriptors[1]
+        if lost:
+            # Invalidate the observation descriptor before waitid. The emergency
+            # path still owns the child, but cannot issue a success receipt.
+            worker = os.dup(worker)
+            os.close(worker)
+        try:
+            tree.kill_and_reap(pids[1], worker, ignores_term=True)
+        except OSError as error:
+            if error.errno == errno.EBADF:
+                raise tree.ObservationLost from error
+            raise
         tree.require_no_children()
 
 
@@ -141,14 +153,12 @@ def guard(mode: str) -> None:
         pids = (int(Path("leader.pid").read_text(encoding="ascii")), tree.wait_ready())
         if min(pids) <= 1 or len(set(pids)) != 2 or supervisor.pid in pids:
             raise RuntimeError("invalid test identities")
+        lost = mode == "observation-failure"
         if sys.platform == "linux":
-            linux_observe(supervisor, pids)
+            linux_observe(supervisor, pids, lost)
         else:
-            windows.observe(supervisor, pids, wait_marker, stop_supervisor)
-        if mode == "observation-failure":
-            # Simulate the observer losing the final confirmation. No receipt.
-            raise SystemExit(3)
-        print("empty-v1")
+            windows.observe(supervisor, pids, wait_marker, stop_supervisor, lost)
+        sys.stdout.buffer.write(b"empty-v1\n")
     finally:
         if supervisor.poll() is None:
             stop_supervisor(supervisor)
@@ -169,6 +179,9 @@ if __name__ == "__main__":
         else:
             linux_supervisor(sys.argv[1] == "abort")
     elif sys.argv[1:] in (["observe"], ["capture-failure"], ["observation-failure"]):
-        guard(sys.argv[1])
+        try:
+            guard(sys.argv[1])
+        except tree.ObservationLost:
+            raise SystemExit(3) from None
     else:
         raise SystemExit(2)
