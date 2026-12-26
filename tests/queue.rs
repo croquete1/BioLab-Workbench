@@ -4,6 +4,7 @@
 use biolab_core::queue::{
     AttemptOutcome, ProcessCleanup, Queue, QueueError, RecoveryError, State, HEADER,
 };
+use biolab_core::workspace::{OutputPlan, Quota, OWNER_MARKER};
 use std::fs;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -1275,12 +1276,86 @@ fn preexisting_sidecar_link_is_not_followed_or_modified() {
 
 #[test]
 fn forced_owner_death_releases_handle_and_recovers_running_metadata() {
+    force_owner_loss(false);
+}
+
+fn partial_output_plan() -> OutputPlan {
+    OutputPlan::new(
+        &["result.bin"],
+        Quota {
+            max_files: 1,
+            max_total_bytes: 7,
+            max_entries: 2,
+        },
+    )
+    .unwrap()
+}
+
+#[test]
+fn forced_owner_death_preserves_orphan_during_sibling_cleanup() {
+    let dir = force_owner_loss(true);
+    let areas = dir.0.join("areas");
+    let mut entries = fs::read_dir(&areas).unwrap();
+    let orphan = entries.next().unwrap().unwrap();
+    assert!(entries.next().is_none());
+    assert!(orphan.file_type().unwrap().is_dir());
+    let old = orphan.path();
+    drop(orphan);
+    drop(entries);
+    let token = fs::read(old.join(OWNER_MARKER)).unwrap();
+    assert!(!token.is_empty());
+    assert_eq!(fs::read(old.join("result.bin")).unwrap(), b"partial");
+
+    let mut queue = Queue::open(&dir.file()).unwrap();
+    let before = fs::read(dir.file()).unwrap();
+    queue.requeue_released(&[]).unwrap();
+    assert_eq!(queue.start_next().unwrap(), None);
+    assert_eq!(fs::read(dir.file()).unwrap(), before);
+    queue.cancel(1).unwrap();
+
+    // O novo supervisor não adota a pasta antiga, mesmo com o mesmo plano.
+    let id = queue.submit("other", "x").unwrap();
+    assert_eq!(id, 2);
+    let job = queue.get(id).unwrap().clone();
+    let mut next = queue
+        .start_guarded(&job, &areas, partial_output_plan())
+        .unwrap();
+    assert_ne!(
+        next.path().canonicalize().unwrap(),
+        old.canonicalize().unwrap()
+    );
+    fs::write(next.output_path("result.bin").unwrap(), b"new").unwrap();
+    queue.cancel(id).unwrap();
+    // Nesta segunda tarefa de metadados não se lançou qualquer processo.
+    next.finish(ProcessCleanup::ConfirmedEmpty).unwrap();
+    assert!(!next.path().try_exists().unwrap());
+    assert_eq!(fs::read(old.join(OWNER_MARKER)).unwrap(), token);
+    assert_eq!(fs::read(old.join("result.bin")).unwrap(), b"partial");
+    drop(queue);
+    let mut queue = Queue::open(&dir.file()).unwrap();
+    assert_eq!(queue.start_next().unwrap(), None);
+    assert_eq!(queue.jobs().len(), 2);
+    assert!(queue
+        .jobs()
+        .iter()
+        .all(|job| job.attempts == 1 && job.state == State::Cancelled));
+    // Só a fixture exterior limpa a área preservada, depois de ambos os waits.
+    drop(queue);
+    let path = dir.0.clone();
+    drop(dir);
+    assert!(!path.try_exists().unwrap());
+}
+
+fn force_owner_loss(guarded: bool) -> Dir {
     use std::time::{Duration, Instant};
 
     let dir = Dir::new();
     let mut child = std::process::Command::new(std::env::current_exe().unwrap())
         .current_dir(&dir.0)
-        .env("BIOLAB_QUEUE_KILL_TEST_CHILD", "1")
+        .env(
+            "BIOLAB_QUEUE_KILL_TEST_CHILD",
+            if guarded { "guarded" } else { "1" },
+        )
         .args(["--ignored", "--exact", "queue_kill_child"])
         // Só o dono mantém o extremo de escrita do canal de vida.
         .stdout(std::process::Stdio::piped())
@@ -1339,6 +1414,7 @@ fn forced_owner_death_releases_handle_and_recovers_running_metadata() {
     assert_eq!(summary.running_to_interrupted, 1);
     assert_eq!(summary.total_attempts, 1);
     assert_eq!(fs::read(lock_path(&dir)).unwrap(), LOCK_MARKER);
+    dir
 }
 
 #[test]
@@ -1353,12 +1429,26 @@ fn queue_kill_child() {
         fs::write("eof", b"1").unwrap();
         return;
     }
-    if std::env::var("BIOLAB_QUEUE_KILL_TEST_CHILD").as_deref() != Ok("1") {
-        return;
-    }
+    let guarded = match std::env::var("BIOLAB_QUEUE_KILL_TEST_CHILD").as_deref() {
+        Ok("1") => false,
+        Ok("guarded") => true,
+        _ => return,
+    };
     let mut queue = Queue::open(std::path::Path::new("queue.tsv")).unwrap();
     queue.submit("running", "x").unwrap();
-    assert_eq!(queue.start_next().unwrap(), Some(1));
+    let _guard = if guarded {
+        let areas = std::path::Path::new("areas");
+        fs::create_dir(areas).unwrap();
+        let job = queue.get(1).unwrap().clone();
+        let area = queue
+            .start_guarded(&job, areas, partial_output_plan())
+            .unwrap();
+        fs::write(area.output_path("result.bin").unwrap(), b"partial").unwrap();
+        Some(area)
+    } else {
+        assert_eq!(queue.start_next().unwrap(), Some(1));
+        None
+    };
     fs::write("ready", b"1").unwrap();
     // Limite de segurança do teste se o pai terminar inesperadamente.
     std::thread::sleep(std::time::Duration::from_secs(30));

@@ -9,6 +9,9 @@ from unittest.mock import MagicMock, patch
 
 from scripts import run_ci_rust as ci
 
+QUEUE_PASSED = ci.MIN_PASSED['tests/queue.rs']
+QUEUE_HEADER = f"running {QUEUE_PASSED + len(ci.IGNORED['tests/queue.rs'])} tests"
+
 
 def fixture(platform='linux', *, grow=False):
     floors = ci.MIN_PASSED | (ci.WINDOWS_FLOORS if platform == 'win32' else {})
@@ -40,7 +43,7 @@ class RustCITests(unittest.TestCase):
                 self.assertEqual(len(totals), 15)
                 self.assertEqual(sum(value[1] for value in totals.values()), 8)
                 self.assertEqual(totals['src/lib.rs'][0], 87 + int(grow))
-                self.assertEqual(totals['tests/queue.rs'][0], 47 if platform == 'linux' else 45)
+                self.assertEqual(totals['tests/queue.rs'][0], 48 if platform == 'linux' else 46)
                 self.assertEqual(totals['tests/exchange_process.rs'][0], 11)
                 self.assertEqual(totals['tests/recovery.rs'], (13, 0))
                 self.assertEqual(totals['tests/workspace.rs'][0], 31 if platform == 'linux' else 29)
@@ -73,10 +76,11 @@ class RustCITests(unittest.TestCase):
     def test_reject_filtered_or_interleaved_subprocess_reports(self):
         data = fixture()
         for altered in (data.replace('0 filtered out;', '1 filtered out;', 1),
-                        data.replace('running 53 tests', 'running 53 tests\nrunning 1 test'),
-                        data.replace('47 passed;', '47 passed; 1 filtered out;'),
-                        data.replace('test result: ok. 47 passed;',
+                        data.replace(QUEUE_HEADER, QUEUE_HEADER + '\nrunning 1 test'),
+                        data.replace(f'{QUEUE_PASSED} passed;', f'{QUEUE_PASSED} passed; 1 filtered out;'),
+                        data.replace(f'test result: ok. {QUEUE_PASSED} passed;',
                                      'test result: oktest second_open_is_refused ... . 1 passed;')):
+            self.assertNotEqual(altered, data)
             with self.assertRaises(ValueError):
                 ci.verify_output(altered, 'linux')
 
@@ -113,7 +117,7 @@ class RustCITests(unittest.TestCase):
             run.assert_not_called()
 
     def test_success_identity_baselines_and_platform_differences(self):
-        for platform, expected in (('linux', 262), ('win32', 258)):
+        for platform, expected in (('linux', 263), ('win32', 259)):
             required = ci.required_successes(platform)
             self.assertEqual(set(required), set(ci.MIN_PASSED))
             self.assertEqual(sum(map(len, required.values())), expected)
@@ -159,6 +163,8 @@ class RustCITests(unittest.TestCase):
                 ci.verify_output(altered, 'linux')
         for platform in ('linux', 'win32'):
             for name in ('retry_waits_for_both_real_process_exit_and_declared_workspace_removal',
+                         'forced_owner_death_preserves_orphan_during_sibling_cleanup',
+                         'failed_reopening_does_not_remove_a_live_tree_workspace',
                          'planned_collection_enforces_each_quota_and_refuses_hard_links',
                          'relocated_or_substituted_workspace_never_produces_a_receipt'):
                 replaced = fixture(platform).replace(f'test {name} ... ok', 'test replacement ... ok')
@@ -171,8 +177,8 @@ class RustCITests(unittest.TestCase):
             'relative_queue_child', 'wrong_child', 'abrupt_queue_child', 'queue_kill_child',
             'queue_transition_batch_baseline_manual',
         ):
-            altered = data.replace('running 53 tests',
-                                   f'running 53 tests\ntest {name} ... ok')
+            altered = data.replace(QUEUE_HEADER, f'{QUEUE_HEADER}\ntest {name} ... ok')
+            self.assertNotEqual(altered, data)
             with self.assertRaises(ValueError):
                 ci.verify_output(altered, 'linux')
 
