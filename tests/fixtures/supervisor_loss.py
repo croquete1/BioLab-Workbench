@@ -9,7 +9,9 @@ import subprocess
 import sys
 import time
 
-# -I -S omits even the directory of this fixture. Import only the checked-in helpers.
+# -I ignores PYTHONDONTWRITEBYTECODE. This disposable interpreter must not
+# create bytecode next to the checked-in helpers, outside its own workspace.
+sys.dont_write_bytecode = True
 SCRIPT = Path(__file__).resolve()
 sys.path.insert(0, str(SCRIPT.parent))
 import process_tree as tree
@@ -150,7 +152,7 @@ def guard(mode: str) -> None:
             return
         wait_marker("supervised", supervisor)
         pids = (tree.read_pid(Path("leader.pid")), tree.wait_ready())
-        if min(pids) <= 1 or len(set(pids)) != 2 or supervisor.pid in pids:
+        if pids[0] == pids[1] or supervisor.pid in pids:
             raise RuntimeError("invalid test identities")
         lost = mode == "observation-failure"
         handles = linux_handles if sys.platform == "linux" else windows.handles

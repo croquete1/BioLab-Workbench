@@ -70,8 +70,8 @@ def supervise(abort: bool, supervised) -> None:
             sandbox.CREATE_SUSPENDED, None, None, subprocess.STARTUPINFO(),
         )
         with ExitStack() as stack:
-            stack.callback(kernel.CloseHandle, process)
-            stack.callback(kernel.CloseHandle, thread)
+            stack.callback(lambda: check(kernel.CloseHandle(process)))
+            stack.callback(lambda: check(kernel.CloseHandle(thread)))
             try:
                 if abort:
                     if kernel.AssignProcessToJobObject(None, process):
