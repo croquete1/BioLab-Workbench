@@ -2,6 +2,7 @@
 
 import ctypes
 from contextlib import ExitStack, contextmanager
+import os
 from pathlib import Path
 import subprocess
 import sys
@@ -14,6 +15,7 @@ from scripts import f01_sandbox as sandbox
 
 FIXTURE = Path(__file__).resolve().parent / "fixtures" / "process_tree.py"
 SUPERVISOR = FIXTURE.with_name("supervisor_loss.py")
+FIXTURE_ENV = {key: os.environ[key] for key in ("SystemRoot", "WINDIR") if key in os.environ}
 
 
 @contextmanager
@@ -22,7 +24,7 @@ def observed_tree(mode="observe"):
         directory = Path(root)
         with subprocess.Popen(
             [sys.executable, "-I", "-S", str(SUPERVISOR), mode], cwd=directory,
-            stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+            stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, env=FIXTURE_ENV,
         ) as guard:
             try:
                 deadline = time.monotonic() + 15
@@ -59,7 +61,7 @@ class ProcessTreeTests(unittest.TestCase):
             result = subprocess.run(
                 [sys.executable, "-I", "-S", str(SUPERVISOR), "capture-failure"],
                 cwd=root, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
-                timeout=25, check=True,
+                timeout=25, check=True, env=FIXTURE_ENV,
             )
             self.assertEqual(result.stdout.splitlines(), [b"stopped-before-entry-v1"])
             self.assertEqual(list(Path(root).iterdir()), [])
@@ -70,6 +72,12 @@ class ProcessTreeTests(unittest.TestCase):
             self.assertEqual(guard.wait(timeout=30), 3)
             self.assertEqual(guard.stdout.read(64), b"")
 
+    def test_deadline_reaps_the_tree_without_a_release_request(self):
+        with observed_tree("timeout") as (directory, guard):
+            self.assertEqual(guard.wait(timeout=30), 0)
+            self.assertFalse((directory / "release").exists())
+            self.assertEqual(guard.stdout.read(64).splitlines(), [b"timeout-empty-v1"])
+
     def test_descendant_survives_leader_then_terminates(self):
         if sys.platform == "win32":
             for close_only in (False, True):
@@ -78,7 +86,7 @@ class ProcessTreeTests(unittest.TestCase):
         elif sys.platform == "linux":
             with tempfile.TemporaryDirectory() as root:
                 subprocess.run([sys.executable, "-I", "-S", str(FIXTURE), "linux-observer"],
-                               cwd=root, stdin=subprocess.DEVNULL, timeout=35, check=True)
+                               cwd=root, stdin=subprocess.DEVNULL, timeout=35, check=True, env=FIXTURE_ENV)
         else:
             self.skipTest("Windows/Linux only")
 
@@ -90,7 +98,7 @@ class ProcessTreeTests(unittest.TestCase):
         worker = None
         try:
             owner = subprocess.Popen([sys.executable, "-I", "-S", str(FIXTURE), "leader"],
-                                     cwd=root, stdin=subprocess.PIPE, stdout=subprocess.DEVNULL)
+                                     cwd=root, stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, env=FIXTURE_ENV)
             if not kernel.AssignProcessToJobObject(job, int(owner._handle)):
                 raise ctypes.WinError(ctypes.get_last_error())
             owner.stdin.write(b"1")

@@ -101,8 +101,8 @@ def supervise(abort: bool, supervised) -> None:
         check(kernel.CloseHandle(job))
 
 
-def observe(supervisor: subprocess.Popen, pids: tuple[int, int],
-            wait_marker, stop_supervisor, lost: bool) -> None:
+@contextmanager
+def handles(pids: tuple[int, int], lost: bool):
     # Only SYNCHRONIZE handles here. A second job handle would invalidate
     # the KILL_ON_JOB_CLOSE test when the supervisor is killed.
     kernel = ctypes.WinDLL("kernel32", use_last_error=True)
@@ -110,11 +110,11 @@ def observe(supervisor: subprocess.Popen, pids: tuple[int, int],
     kernel.WaitForSingleObject.restype = wintypes.DWORD
     kernel.CloseHandle.argtypes = [wintypes.HANDLE]
     with observe_handle(kernel, pids[0]) as leader, observe_handle(kernel, pids[1]) as worker:
-        Path("observed").touch(exist_ok=False)
-        wait_marker("release", supervisor)
-        wait(kernel, leader, stopped=False)
-        wait(kernel, worker, stopped=False)
-        stop_supervisor(supervisor)
+        def require_live() -> None:
+            wait(kernel, leader, stopped=False)
+            wait(kernel, worker, stopped=False)
+
+        yield require_live
         wait(kernel, leader, stopped=True)
         try:
             wait(kernel, 0 if lost else worker, stopped=True)

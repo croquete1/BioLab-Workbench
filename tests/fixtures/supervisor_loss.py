@@ -1,6 +1,6 @@
 """Fixed F02.2 test tree. No command, executable or PID supplied by the caller."""
 
-from contextlib import ExitStack
+from contextlib import contextmanager, ExitStack
 import errno
 import os
 from pathlib import Path
@@ -19,8 +19,8 @@ def command(role: str) -> list[str]:
     return [sys.executable, "-I", "-S", str(SCRIPT), role]
 
 
-def wait_marker(name: str, supervisor: subprocess.Popen) -> None:
-    deadline = time.monotonic() + tree.TIMEOUT
+def wait_marker(name: str, supervisor: subprocess.Popen, timeout: float = tree.TIMEOUT) -> None:
+    deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
         if supervisor.poll() is not None:
             raise RuntimeError("supervisor exited before the test")
@@ -80,12 +80,17 @@ def stop_supervisor(supervisor: subprocess.Popen) -> None:
         raise RuntimeError("unexpected supervisor exit")
 
 
-def linux_observe(supervisor: subprocess.Popen, pids: tuple[int, int], lost: bool) -> None:
+@contextmanager
+def linux_handles(pids: tuple[int, int], lost: bool):
+    import select
+
     with ExitStack() as stack:
         descriptors = []
+        exits = select.poll()
         for pid in pids:
             descriptor = os.pidfd_open(pid)
             stack.callback(os.close, descriptor)
+            exits.register(descriptor, select.POLLIN)
             descriptors.append(descriptor)
             # Before adoption neither process belongs to the outer guard.
             try:
@@ -93,9 +98,12 @@ def linux_observe(supervisor: subprocess.Popen, pids: tuple[int, int], lost: boo
             except ChildProcessError:
                 continue
             raise RuntimeError("premature adoption")
-        Path("observed").touch(exist_ok=False)
-        wait_marker("release", supervisor)
-        stop_supervisor(supervisor)
+        def require_live() -> None:
+            if exits.poll(0):
+                raise RuntimeError("tree lost a process before supervisor loss")
+
+        require_live()
+        yield require_live
         # Reaping the adopted leader makes the worker a direct child in turn.
         tree.kill_and_reap(pids[0], descriptors[0], ignores_term=False)
         worker = descriptors[1]
@@ -135,6 +143,18 @@ def reap_after_failure() -> None:
     raise TimeoutError("emergency cleanup incomplete")
 
 
+def wait_for_stop(supervisor: subprocess.Popen, *, timeout: bool) -> None:
+    Path("observed").touch(exist_ok=False)
+    if not timeout:
+        wait_marker("release", supervisor)
+        return
+    try:
+        wait_marker("release", supervisor, timeout=0.25)
+    except TimeoutError:
+        return
+    raise RuntimeError("unexpected external stop in timeout test")
+
+
 def guard(mode: str) -> None:
     if sys.platform == "linux":
         tree.become_subreaper()
@@ -154,11 +174,13 @@ def guard(mode: str) -> None:
         if min(pids) <= 1 or len(set(pids)) != 2 or supervisor.pid in pids:
             raise RuntimeError("invalid test identities")
         lost = mode == "observation-failure"
-        if sys.platform == "linux":
-            linux_observe(supervisor, pids, lost)
-        else:
-            windows.observe(supervisor, pids, wait_marker, stop_supervisor, lost)
-        sys.stdout.buffer.write(b"empty-v1\n")
+        handles = linux_handles if sys.platform == "linux" else windows.handles
+        expired = mode == "timeout"
+        with handles(pids, lost) as require_live:
+            wait_for_stop(supervisor, timeout=expired)
+            require_live()
+            stop_supervisor(supervisor)
+        sys.stdout.buffer.write(b"timeout-empty-v1\n" if expired else b"empty-v1\n")
     finally:
         if supervisor.poll() is None:
             stop_supervisor(supervisor)
@@ -178,7 +200,7 @@ if __name__ == "__main__":
             windows.supervise(sys.argv[1] == "abort", supervised)
         else:
             linux_supervisor(sys.argv[1] == "abort")
-    elif sys.argv[1:] in (["observe"], ["capture-failure"], ["observation-failure"]):
+    elif sys.argv[1:] in (["observe"], ["timeout"], ["capture-failure"], ["observation-failure"]):
         try:
             guard(sys.argv[1])
         except tree.ObservationLost:
