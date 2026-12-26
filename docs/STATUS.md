@@ -18,6 +18,34 @@ Aceitação local antes de editar código
 - Exigir Rust e Cargo 1.89.0 e 1.90.0 efetivos por SO. Só contar uma versão com compilação e testes nativos no SHA indicado. Não instalar pela rede nem substituir a versão em falta.
 - Ligar a retoma de uma tentativa interrompida à observação da árvore vazia e à remoção explícita da sua área temporária. Recusar diretórios desaparecidos ou substituídos, entradas não declaradas, quotas excedidas, cancelamento e confirmações desatualizadas. Não criar um executor ou alterar a política de isolamento.
 - Extensão da mesma reserva em `src/workspace/removal.rs` e respetivos testes. Preservar entradas novas e substituições observáveis entre o inventário e a remoção. Manter a área sob guarda antes do arranque da árvore de teste, incluindo em falha ao reabrir a fila. Não emitir confirmação em caso de remoção parcial.
+- Em `tests/queue.rs`, provocar a morte do processo que detém a guarda. Exigir a recolha dos dois processos, preservação da área sem dono e ausência de retoma implícita mesmo após o cancelamento e a limpeza de uma segunda tarefa na mesma raiz.
+
+### Resultados locais de 26 de dezembro de 2026
+
+F02.2 e F02.3 continuam abertas. A contagem mantém-se em **4/47 critérios e 1/14 fases**. Revisão técnica por agente, sem independência. Não se alteraram as decisões de F01, a política de autorização, o isolamento de produção, os workflows ou as dependências. Sem integração, CI remoto ou prova científica.
+
+A [guarda de temporários](CORE.md#retoma-com-guarda-de-temporários) associa a primeira tarefa e o plano de saídas antes de entregar a pasta. A reabertura recusada com os descendentes vivos preservou os ficheiros. A [remoção seletiva](CORE.md#saídas-declaradas-e-remoção-seletiva) recusou substituições observáveis, preservou entradas tardias e bloqueou uma segunda recolha após remoção parcial. Um cancelamento concorrente impediu a retoma de todo o lote. O caminho administrativo anterior permanece disponível para compatibilidade.
+
+O [protocolo local](VALIDATION.md#supervisão-nativa-da-fila) correu em cópias completas e descartáveis de `bbde5c9f09073442161a71c31e122edc0a1488c9`. Ambos os SO usaram Rust 1.100.1 em x86-64, compilador `20ddd01716a87c0fcf06ae4752d85a4abc15bcdf`. Linux usou a imagem Debian 13 local `sha256:fea599573ea800cd85d0f1a6b0c4f7fce52b7c929f7162dc4d94d8b7929f704a` em WSL2, com rede externa desativada, UID 65534, sem capabilities ou volumes do anfitrião, raiz só de leitura e limites conferidos de CPU, memória e processos. Windows usou o anfitrião 11, compilação 26200. Nenhuma prova equivale a uma avaliação independente da sandbox.
+
+| Prova | Linux GNU | Windows MSVC |
+|---|---|---|
+| Rust 1.100.1, formatação, Clippy com avisos e incompatibilidades de versão mínima tratados como erros, compilação normal e otimizada | Aprovados, ELF | Aprovados, PE |
+| Testes Rust em 15 alvos | 263 aprovados, 8 omissões previstas | 259 aprovados, 8 omissões previstas |
+| Repetição otimizada de processos, fila, retoma e temporários | 11 + 48 + 13 + 31 aprovados | 11 + 46 + 13 + 29 aprovados |
+| Dez rondas de sete provas de supervisão | 70 aprovadas, 3 tarefas no cgroup antes e depois de cada ronda | 70 aprovadas, 0 processos de teste residuais por consulta CIM |
+| Rust 1.89.0 e 1.90.0 | `NOT_RUN` para ambas | `NOT_RUN` para ambas |
+| Compatibilidade adicional com Rust 1.95.0 | Não disponível | 259 aprovados, 8 omissões previstas |
+
+As consultas locais por versão não localizaram os executáveis de rustc e Cargo 1.89.0 ou 1.90.0 em nenhum dos dois ambientes. A análise estática e a prova adicional em Windows não completam a matriz. Em `b44b8a9224139368ef802f0a0d6cf1145da844af` a auditoria local de `Cargo.lock` com cargo-audit 0.23.0, sem atualização, não encontrou avisos na base RustSec `bc59f0e1a3b483937cc168f612e1fee83e0216ec` de 1 691 entradas. A consulta de retiradas remotas ficou desativada. As versões, hashes e o estado de retirada no índice local das três dependências externas foram conferidos separadamente.
+
+Nos dois SO, a morte forçada do processo que mantinha a guarda deixou a tarefa interrompida e o seu ficheiro parcial intacto. A tarefa seguinte usou uma pasta diferente, mesmo com o mesmo plano de saídas. Só o dono exterior do teste eliminou a área antiga, depois de recolher os processos. Esta prova cobre preservação e ausência de retoma implícita. Não transfere a posse dos temporários para outro supervisor.
+
+Os [quatro percursos do caderno](VALIDATION.md#quatro-percursos-do-caderno) em `e3fd18fd751758341e367f01a7ac3b2b3d2576a8` passaram em Chrome 159.0.8154.113 no Windows. DevTools confirmou plataforma comunicada, perfil, argumentos previstos e ausência das opções proibidas verificadas. Passaram também os 16 testes de navegador, os 33 de teclado e os 27 testes de descoberta e suporte. Na bateria Python Windows passaram 1 170 testes e houve dez omissões previstas. Os 27 testes de descoberta e suporte passaram igualmente em Linux. A imagem não contém navegador compatível. Os quatro erros nativos mantêm-se explícitos e a bateria Python Linux falhou com 1 173 aprovações, três omissões previstas e esses quatro erros.
+
+Na prova de portabilidade, o ZIP de 35 140 bytes produzido em Linux coincidiu com o ZIP Windows (`d5dbb89684b144b46b09c972991335283d3f6956adf9879d96e66241aa391df5`, SHA-256). Após os quatro percursos no Windows, um segundo contentor Linux voltou a validar os 127 bytes da exportação real (`2b73bc32f0e60c246baf0d884ef3630c961bfbaa9dd2e8cd013661f24bbe2dcd`). O navegador deste percurso correu exclusivamente em Windows.
+
+**Próximos passos.** Disponibilizar por via local de confiança um Chromium Linux compatível com a sandbox ativa e as duas toolchains completas por SO. Repetir a matriz e os quatro percursos nativos no mesmo SHA. Na F02, provar a reconciliação após perda do dono da guarda e a contenção efetiva de escrita, rede e recursos, com revisão independente e autorização aplicáveis antes de usar um executor real. Sem esses requisitos não declarar fecho nem autorizar execução.
 
 ## F02.2 · Supervisão nativa e perda do supervisor
 

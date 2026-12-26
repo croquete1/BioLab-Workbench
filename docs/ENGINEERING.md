@@ -8,6 +8,16 @@ Um bloqueio libertado permite reabrir o TSV enquanto os descendentes ainda estã
 
 No ensaio local, Debian disponibilizava `python3` sem o alias `python`. O compilador, o formato e o Clippy passaram e os oito testes de intercâmbio falharam ao criar o processo. Validar o nome efetivo do intérprete por SO com as mesmas restrições de ambiente da fixture. Conservar os nomes dos testes obrigatórios nos relatórios para que a substituição de um caso não passe só porque o total coincide.
 
+### Temporários de uma tentativa
+
+Se a pasta continuar sujeita a limpeza automática até à reabertura da fila, um erro de bloqueio pode apagar dados enquanto o trabalhador ainda corre. Criar a guarda antes de entregar o caminho e conservar a mesma guarda durante a interrupção. O desaparecimento prévio do caminho pode significar uma deslocação. Só confirmar a libertação depois de conferir a identidade, remover as entradas observadas e verificar a ausência final.
+
+Uma validação seguida de remoção recursiva pode abranger ficheiros surgidos depois da validação. Testar alterações entre os dois passos, incluindo a cópia do marcador e a troca de diretório com o mesmo ficheiro. Se a remoção já começou, preservar qualquer resto e exigir reconciliação. Em particular, impedir que uma segunda tentativa de limpeza aceite um novo inventário. A ausência de escritores concorrentes continua a ser uma pré-condição.
+
+### Identidade da plataforma de teste
+
+Registar separadamente o produtor do ZIP, o processo do navegador e o validador da exportação. Antes da navegação, conferir a plataforma e os argumentos que o processo comunica. Para Rust, observar compilador e Cargo em cada versão, com destinos de compilação separados. Um resultado portátil ou uma análise estática de compatibilidade não conta como execução nativa em falta.
+
 ## Transições e totais da fila
 
 Duas tarefas podem trocar estados ou números de tentativa sem alterar uma única contagem agregada. Para conferir uma reabertura, comparar os registos completos e publicar apenas os desvios agregados. Validar o segundo documento até ao fim antes de classificar uma diferença. Reutilizar a regra do núcleo e confrontá-la com a persistência observada, incluindo uma interrupção real do processo de teste. Distinguir cuidadosamente o estado registado da existência de processos ou descendentes.

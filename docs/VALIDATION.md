@@ -34,11 +34,11 @@ git rev-parse HEAD
 rustc -Vv
 cargo tree --locked --offline --target all -e normal,build
 cargo fmt --all -- --check
-cargo clippy --locked --offline --all-targets -- -D warnings
+cargo clippy --locked --offline --all-targets -- -D warnings -D clippy::incompatible_msrv
 cargo build --locked --offline
 cargo build --release --locked --offline
 python3 -X utf8 -m scripts.run_ci_rust --toolchain 1.100.1
-cargo test --locked --offline --release --test exchange_process --test queue --test workspace
+cargo test --locked --offline --release --test exchange_process --test queue --test recovery --test workspace
 python3 -W error -m unittest -v tests.test_process_tree tests.test_dependency_lock tests.test_queue_recovery
 python3 -W error -m unittest tests.test_ci_runner tests.test_ci_rust tests.test_docs_links
 python3 -X utf8 -m scripts.run_ci_tests metadata
@@ -51,12 +51,31 @@ Os dois módulos `run_ci_*` são validadores locais de relatórios. Estes comand
 |---|---|
 | Binário nativo | Host de rustc, SO de execução e arquitetura do executável coerentes. Executar os testes nesse SO. |
 | Resolução | Conferir as três crates fixadas, respetivas arestas e checksums. Em Linux, a dependência exclusiva de Windows só participa na resolução para todos os alvos. |
-| Cobertura | 14 alvos, pelo menos 239 aprovações Rust em Linux e 235 em Windows, oito omissões com nomes e motivos fixados. Recusar omissão, substituição de nomes ou filtragem. |
+| Cobertura | 15 alvos, pelo menos 263 aprovações Rust em Linux e 259 em Windows, oito omissões com nomes e motivos fixados. Recusar omissão, substituição de nomes ou filtragem. |
 | Supervisão | Repetir dez vezes `python3 -W error -m unittest -v tests.test_process_tree`. Em cada ronda, verificar perda de líder e de supervisor, duas árvores vivas, prazo sem pedido de paragem, falha de captura, perda de observação e identidades inválidas. |
 | Limpeza | Exigir a observação nativa descrita no [núcleo](CORE.md#supervisão-e-retoma-observada). Complementar com contagem de tarefas do cgroup dedicado antes e depois em Linux ou enumeração restrita aos processos Python da pasta da prova em Windows. Em caso de dúvida, registar falha e preservar o diagnóstico. |
 | Recuperação | A reabertura com árvore viva mantém a tentativa 1 interrompida. Só depois de confirmar a limpeza se pode testar a retoma explícita. Rejeitar uma observação antiga, de outra abertura, incompleta ou concorrente com cancelamento. Verificar os bytes antes e depois de falhas de persistência. |
+| Temporários sob guarda | Bloquear a reabertura com a árvore viva e verificar a preservação da área. No percurso positivo confirmar primeiro a saída e a remoção. Só o arranque seguinte deve incrementar a tentativa. Recusar troca da tarefa ou da pasta, substituição do marcador, ligações, saídas tardias e novo inventário após remoção parcial. |
+| Perda da guarda | Terminar o dono depois de escrever a saída parcial. Recolher os dois processos da fixture, confirmar a passagem a interrompida e cancelar explicitamente. A tarefa seguinte na mesma raiz usa outra pasta. A sua limpeza deixa o marcador e a saída antiga intactos. Verificar a remoção final pelo dono exterior do teste. |
 
 A versão mínima 1.89.0 e a intermédia 1.90.0 mantêm as provas próprias de compatibilidade. A validação local de 1.100.1 não as substitui. Nenhum ensaio autoriza a criação de tarefas externas nem comprova a segurança de um executor de produção.
+
+### Versões locais de Rust
+
+Trabalhar sem rede. Usar `RUSTUP_AUTO_INSTALL=0` e apontar `RUSTUP_DIST_SERVER` e `RUSTUP_UPDATE_ROOT` para o URI de um diretório local vazio. Para cada versão e SO, conferir `rustup which --toolchain VERSÃO rustc` e repetir para `cargo`. Registar `NOT_RUN` se faltar algum executável. Se estiverem presentes, conferir `rustc +VERSÃO -Vv` e `cargo +VERSÃO -Vv`, incluindo o host nativo e a versão exata. Com um `CARGO_TARGET_DIR` novo e exclusivo por versão, executar `cargo +VERSÃO build --locked --offline` e `python3 -X utf8 -m scripts.run_ci_rust --toolchain VERSÃO`. Antes de aceitar a matriz integral, executar também `python3 -X utf8 -m scripts.check_ci_rust_versions 1.100.1 1.90.0 1.89.0`. Clippy verifica usos de API incompatíveis com a versão mínima declarada e não prova compilação nas versões anteriores.
+
+### Quatro percursos do caderno
+
+Usar Python e um Chrome, Chromium ou Edge local compatível com DevTools, com sandbox ativa e perfil descartável. Conservar a recusa se o navegador faltar. Em Linux a descoberta procura também `chromium-browser` e os caminhos de instalação conhecidos. A prova lê a plataforma, a versão e os argumentos comunicados pelo navegador na página inicial em branco. Exige perfil próprio, depuração em loopback e as opções locais previstas. Rejeita opções conhecidas que desativem a sandbox ou alterem o proxy. A verificação de argumentos não atesta a contenção pelo kernel nem substitui o isolamento de rede.
+
+```sh
+python3 -W error -m unittest -v tests.e2e_demo_browser.BrowserPathTests tests.test_browser_support
+python3 -W error -m unittest -v tests.test_workspace_notebook.WorkspaceNotebookTests.test_browser_workflow tests.test_workspace_notebook.WorkspaceNotebookTests.test_browser_imports_actual_local_file tests.test_workspace_notebook.WorkspaceNotebookTests.test_browser_exports_actual_local_file tests.test_workspace_package.WorkspacePackageTests.test_extracted_notebook_import_edit_and_dossier
+python3 -X utf8 -m scripts.run_ci_tests browser
+python3 -X utf8 -m scripts.run_ci_tests keyboard
+```
+
+Uma prova portátil adicional usa duas cópias completas do mesmo commit. No produtor executar `python3 -m scripts.workspace_package build` e guardar o ZIP como bytes. No SO do navegador entregar esses bytes por stdin a `python3 -W error -m tests.portable_workspace`. Usar transporte binário sem descodificação de texto, por exemplo `subprocess.run` com `input=payload, stdout=subprocess.PIPE, check=True`. A entrada está limitada a 1 MiB e tem de coincidir byte a byte com o ZIP produzido localmente antes de extrair ou abrir HTML. Só após os quatro percursos e a limpeza é publicada a exportação real em stdout. No produtor comparar os bytes com a saída de `python3 -m scripts.workspace_notebook validate --input export.json`. Indicar os três ambientes no relatório. Esta prova não dispensa nenhum dos quatro testes nativos no outro SO.
 
 ## Reabertura da fila e leitura A2
 
