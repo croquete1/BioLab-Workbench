@@ -8,6 +8,10 @@ A [aprovação do proprietário em regime F01 assistido](https://github.com/croq
 
 F01.2 e F01.3 continuam abertas. O job `upstream-smoke` foi ignorado nos dois runs. Mantêm-se todas as exclusões e adiamentos da #575. Antes de qualquer ensaio, demonstrar proveniência, composição e direitos do artefacto específico, qualificar o isolamento e obter revisão e autorização aplicáveis por sistema operativo. Nenhuma distribuição foi admitida.
 
+## F01.2 — smoke test RDKit aprovado nos dois sistemas (2026-12-26)
+
+O [run 51989550959](https://github.com/croquete1/BioLab-Workbench/actions/runs/51989550959), despoletado pelo proprietário na main `0b25824` com as aprovações exatas do #7, passou em Linux e Windows. O RDKit 2026.09.3 com NumPy 2.5.5 correu em Python 3.15.3, apenas CPU e sem rede, e processou `CCO` (3 átomos, C2H6O) em 0,4–0,5 s, com pico de 43–64 MiB. O regime é assistido e não independente. A tabela está em [F01-DISTRIBUTIONS.md](F01-DISTRIBUTIONS.md#resultado-do-smoke-test-rdkit--2026-12-26) e os registos em [f01-rdkit-smoke.json](f01-rdkit-smoke.json). A F01.2 continua aberta: faltam os smoke tests de OpenMM e Mol*.
+
 ## F01.2 — primeiro smoke test RDKit e correções (2026-12-26)
 
 O [run 51982398767](https://github.com/croquete1/BioLab-Workbench/actions/runs/51982398767) correu com as aprovações exatas do proprietário no #7 e falhou nos dois sistemas antes de qualquer resultado. No Linux faltava o NumPy, que o RDKit importa no arranque. No Windows, um defeito no ponto de entrada do runner carregava o módulo duas vezes. Esta PR fixa o NumPy 2.5.5 por SHA-256, com decisão do proprietário, e corrige o ponto de entrada. Detalhe em [F01-DISTRIBUTIONS.md](F01-DISTRIBUTIONS.md#numpy-no-smoke-test-rdkit--2026-12-26). A F01.2 continua aberta até haver resultados nos dois sistemas.

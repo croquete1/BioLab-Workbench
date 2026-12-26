@@ -1,0 +1,86 @@
+{
+  "approvals": {
+    "linux": "https://github.com/croquete1/BioLab-Workbench/issues/7#issuecomment-8100129204",
+    "windows": "https://github.com/croquete1/BioLab-Workbench/issues/7#issuecomment-8100132208"
+  },
+  "commit": "0b2582421c923b5190a30eb956e1283955b3a3fb",
+  "regime": "smoke F01.2 em regime assistido — não independente",
+  "results": {
+    "linux": {
+      "artifact_bytes": 29677225,
+      "artifact_sha256": "fe1be414fb8fe5854e073f9a79898fcae69cca53f5e832f645e193cdee3b75e5",
+      "container_removed": true,
+      "elapsed_ms": 1432,
+      "expanded_artifact_bytes": 130145939,
+      "filesystem_isolation": "read-only-root-and-read-only-artifact",
+      "memory_limit_bytes": 536870912,
+      "metrics": {
+        "candidate": "rdkit",
+        "candidate_tree_bytes": 130145939,
+        "cpu_seconds": 0.686193902,
+        "elapsed_ms": 544,
+        "network_blocked": true,
+        "peak_working_set_bytes": 66838528,
+        "python_version": "3.15.3",
+        "synthetic_atoms": 3,
+        "synthetic_formula": "C2H6O",
+        "version": "2026.09.3"
+      },
+      "network_isolation": "docker-network-none",
+      "os": "linux",
+      "process_limit": 32,
+      "provenance_gate": "owner-accepted-unattested",
+      "provenance_limitation": "wheel PyPI sem atestação do publicador; hash SHA-256 fixado e origem oficial; aceite pelo proprietário em regime de smoke tests F01.2 assistidos (não independente)",
+      "python_image_digest": "sha256:a317f896c1c13b75b473c9a430c97714fb068f85722f25ba54726719eeb380e9",
+      "review": "smoke F01.2 em regime assistido — não independente",
+      "runner_ephemeral": true,
+      "tmpfs_limit_bytes": 33554432,
+      "vram_status": "not_available_no_gpu_passthrough"
+    },
+    "windows": {
+      "artifact_bytes": 26037419,
+      "artifact_sha256": "7cfd04e1a7460bd74e83f9cce2f2e3f50512f2975a4c76c9c706abc2c6830871",
+      "artifacts_persist": false,
+      "elapsed_ms": 52453,
+      "expanded_artifact_bytes": 102265874,
+      "filesystem_isolation": "appcontainer_with_explicit_vhdx_access",
+      "memory_limit_bytes": 536870912,
+      "metrics": {
+        "active_processes_after_probe": 0,
+        "candidate": "rdkit",
+        "candidate_tree_bytes": 102265874,
+        "cpu_limit_percent_system": 25.0,
+        "cpu_limit_rate_permyriad": 2500,
+        "cpu_seconds": 0.34375,
+        "disk_free_after_probe_bytes": 949538816,
+        "disk_limit_bytes": 1073741824,
+        "elapsed_ms": 435,
+        "expanded_artifact_bytes": 102265874,
+        "network_blocked": true,
+        "peak_commit_bytes": 129028096,
+        "peak_working_set_bytes": 44994560,
+        "python_version": "3.15.3",
+        "straggler_processes_terminated": false,
+        "synthetic_atoms": 3,
+        "synthetic_formula": "C2H6O",
+        "version": "2026.09.3",
+        "vram_status": "not_available_on_github_hosted_runner"
+      },
+      "network_isolation": "appcontainer_without_network_capabilities",
+      "os": "windows",
+      "process_limit": 32,
+      "provenance_gate": "owner-accepted-unattested",
+      "provenance_limitation": "wheel PyPI sem atestação do publicador; hash SHA-256 fixado e origem oficial; aceite pelo proprietário em regime de smoke tests F01.2 assistidos (não independente)",
+      "review": "smoke F01.2 em regime assistido — não independente",
+      "runner_ephemeral": true,
+      "runner_image_os": "win25-vs2026",
+      "runner_image_version": "20261213.340.1",
+      "runtime_version": "3.15.3"
+    }
+  },
+  "run": "https://github.com/croquete1/BioLab-Workbench/actions/runs/51989550959",
+  "scope_sha256": {
+    "linux": "4e4b23de24fa5fc5c09353b2d186e27d697e50656d9766e57af889d4e5eec498",
+    "windows": "60119f404ca417dac69b63a27dcacf9be5079084696124ad1776ebb122b1d5bb"
+  }
+}

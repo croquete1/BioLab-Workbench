@@ -694,3 +694,25 @@ O segundo dispatch aprovado ([run 51985713423](https://github.com/croquete1/BioL
 - **Linux:** o container terminou com código 0, mas o `docker cp` não lê ficheiros em tmpfs, por isso o resultado escrito em `/tmp` nunca podia ser recolhido. O resultado passa a sair pelo stdout, com o mesmo marcador do Windows, num log `json-file` limitado a 64 KiB e a um ficheiro. O `docker inspect` exige essa configuração. Em caso de falha, o erro mostra a última linha do stderr do candidato, com no máximo 300 caracteres ASCII imprimíveis.
 
 Isolamento, limites e entradas mantêm-se. Os novos âmbitos são `4e4b23de24fa5fc5c09353b2d186e27d697e50656d9766e57af889d4e5eec498` (Linux) e `60119f404ca417dac69b63a27dcacf9be5079084696124ad1776ebb122b1d5bb` (Windows), e as aprovações têm de ser refeitas.
+
+## Resultado do smoke test RDKit — 2026-12-26
+
+Este smoke test F01.2 corre em regime assistido e não é independente. A evidência é medição de software, não validação científica.
+
+O [run 51989550959](https://github.com/croquete1/BioLab-Workbench/actions/runs/51989550959) passou nos dois sistemas. Foi despoletado pelo proprietário na main (`0b25824`), com as aprovações exatas por SO no #7 ([Linux](https://github.com/croquete1/BioLab-Workbench/issues/7#issuecomment-8100129204), [Windows](https://github.com/croquete1/BioLab-Workbench/issues/7#issuecomment-8100132208)). Os registos completos dos dois sistemas estão em [f01-rdkit-smoke.json](f01-rdkit-smoke.json).
+
+| Medida | Linux (ubuntu-24.04, Docker) | Windows (windows-2025, AppContainer) |
+|---|---|---|
+| RDKit / Python | 2026.09.3 / 3.15.3 | 2026.09.3 / 3.15.3 |
+| Entrada sintética | `CCO`: 3 átomos, C2H6O | `CCO`: 3 átomos, C2H6O |
+| Rede durante a execução | bloqueada (`--network none`) | bloqueada (sem capacidades de rede) |
+| Tempo da sonda / CPU | 544 ms / 0,69 s | 435 ms / 0,34 s |
+| Pico de memória | 63,7 MiB de RSS (limite de 512 MiB) | 42,9 MiB de working set, 123 MiB de commit (limite de 512 MiB) |
+| Árvore RDKit + NumPy | 130 145 939 bytes | 102 265 874 bytes |
+| Disco | rootfs só de leitura, tmpfs de 32 MiB | VHDX de 1 GiB, com 949 538 816 bytes livres no fim |
+| GPU/VRAM | indisponível, sem passthrough | indisponível no runner |
+| Limpeza | container removido | 0 processos ativos depois da sonda |
+
+Incompatibilidades e falhas registadas pelo caminho, todas corrigidas no runner e nenhuma no RDKit: o NumPy é uma dependência obrigatória (#580); a versão de runtime é `2026.09.3` e não a versão PyPI (#581); o `docker cp` não lê tmpfs (#581); havia uma cópia dupla do módulo com `python -m` no Windows (#580).
+
+Limitações: as wheels RDKit não têm atestação do publicador (aceite pelo proprietário); a assinatura da atestação NumPy não é verificada pelo runner; o teste cobre uma única operação sintética. A F01.2 continua aberta, porque o OpenMM e o Mol* ainda não têm smoke tests.
