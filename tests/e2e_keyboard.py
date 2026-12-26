@@ -369,6 +369,9 @@ class Browser:
             self.process = subprocess.Popen(
                 [executable, '--headless', '--disable-gpu', '--no-first-run',
                  '--no-default-browser-check', '--disable-extensions',
+                 '--disable-background-networking', '--disable-sync', '--disable-component-update',
+                 '--disable-domain-reliability', '--disable-breakpad', '--disable-quic', '--no-pings',
+                 '--host-resolver-rules=MAP * ~NOTFOUND', '--proxy-server=http://127.0.0.1:0',
                  '--remote-debugging-address=127.0.0.1', '--remote-debugging-port=0',
                  f'--user-data-dir={self.profile}', 'about:blank'],
                 stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
@@ -1036,6 +1039,41 @@ class KeyboardTests(unittest.TestCase):
             tools.press('Tab', shift=shift)
             sequence.append(tools.focus())
         return sequence
+
+    def test_catalog_reflows_and_navigates_without_losing_values(self):
+        page = Path(self.directory.name) / 'catalog-local.html'
+        page.write_bytes(generate(
+            'scripts.catalog_changes', '--catalog', str(FIXTURES / 'adapter-catalog-v1.json'),
+            '--previous', str(FIXTURES / 'catalog-observation-1.json'), '--previous-kind', 'process',
+            '--current', str(FIXTURES / 'catalog-observation-2.json'), '--current-kind', 'process',
+            '--format', 'html', '--synthetic'))
+        fits = """document.documentElement.scrollWidth <= document.documentElement.clientWidth &&
+            Array.from(document.querySelectorAll('table,td,pre,section')).every(
+                e => e.scrollWidth <= e.clientWidth + 1)"""
+        for width in (320, 375, 768, 1280):
+            with self.subTest(width=width):
+                tools = self.browser.open(page, width)
+                self.assertTrue(tools.evaluate(fits))
+                self.assertEqual(tools.evaluate(
+                    "Array.from(document.querySelectorAll('table'), t => "
+                    "[t.tHead.rows[0].cells.length, t.tBodies[0].rows.length])"), [[7, 5]] * 3)
+                self.assertEqual(tools.evaluate(
+                    "Array.from(document.querySelector('table').rows[3].querySelectorAll('bdi'), "
+                    "e => e.textContent)"), ['2', '3', '1', '+1', '-1', '-2'])
+                self.assertEqual(self.tabs(tools, 2), ['SUMMARY', 'A #item-1'])
+                tools.press('Enter')
+                self.assertEqual(tools.focus(), 'SECTION#item-1')
+                self.assertEqual(self.tabs(tools, 1), ['SUMMARY'])
+                tools.press(' ')
+                self.assertTrue(tools.evaluate("document.querySelector('#item-1 details').open"))
+                self.assertTrue(tools.evaluate(fits))
+                tools.press('Enter')
+                self.assertFalse(tools.evaluate("document.querySelector('#item-1 details').open"))
+                self.assertEqual(self.tabs(tools, 1), ['A #inicio'])
+                self.assertEqual(self.tabs(tools, 1, shift=True), ['SUMMARY'])
+                self.assertEqual(self.tabs(tools, 1), ['A #inicio'])
+                tools.press('Enter')
+                self.assertEqual(tools.focus(), 'MAIN#inicio')
 
     def test_tab_and_shift_tab_follow_document_order_without_trap(self):
         for name, expected in TAB_ORDER.items():

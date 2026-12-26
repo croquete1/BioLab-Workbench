@@ -8,6 +8,7 @@ FIXED_DATE = (1980, 1, 1, 0, 0, 0)
 CREATE_SYSTEM = 3
 EXTERNAL_ATTR = 0o100644 << 16
 MEMBERS = {
+    'catalog': ('LEIA-ME.txt', 'SHA256SUMS', 'entradas.json', 'comparacao.json', 'relatorio.html'),
     'demo': ('LEIA-ME.txt', 'LICENSE.txt', 'SHA256SUMS', 'painel.html'),
     'metadata': ('LEIA-ME.txt', 'SHA256SUMS', 'relatorio.html', 'relatorio.json'),
     'workspace': ('LEIA-ME.txt', 'LICENSE.txt', 'SHA256SUMS',

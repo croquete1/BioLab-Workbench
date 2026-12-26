@@ -9,7 +9,7 @@ from pathlib import Path
 import tempfile
 import unittest
 
-from scripts import a2_resource_changes, adapter_catalog, catalog_changes as app, demo_panel
+from scripts import a2_resource_changes, adapter_catalog, catalog_changes as app, catalog_html, demo_panel
 from test_catalog_process_limits import descriptors, saved_graphics
 from test_process_limits_summary import sample
 
@@ -57,8 +57,8 @@ class ComparisonTests(unittest.TestCase):
         right['inventory']['limits']['values']['memory_max_bytes'] = 'max'
         report = app.compare(descriptors(), left, right)
         self.assertIn('sem teto', app.render_html(report))
-        self.assertEqual(app._amount(0), '0')
-        self.assertNotEqual(app._amount(None), app._amount(0))
+        self.assertEqual(catalog_html.amount(0), '0')
+        self.assertNotEqual(catalog_html.amount(None), catalog_html.amount(0))
         self.assertIsNone(report['entries'][0]['process_limits']['delta'])
 
     def test_html_is_passive_and_escaped(self):
