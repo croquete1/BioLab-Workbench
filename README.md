@@ -93,6 +93,8 @@ Para comparar todos os descritores com duas leituras guardadas, executar este ex
 python -B -m scripts.catalog_changes --catalog tests/fixtures/adapter-catalog-v1.json --previous tests/fixtures/catalog-observation-1.json --previous-kind process --current tests/fixtures/catalog-observation-2.json --current-kind process --format html --synthetic --output comparacao-local.html
 ```
 
+Para [guardar e conferir a comparação](docs/METADATA.md#comparação-portátil-do-catálogo), mudar para `--format zip --synthetic --output comparacao-local.zip` e executar `python -B -m scripts.catalog_verify comparacao-local.zip`. O verificador recalcula o HTML e o JSON sem extrair o ZIP. A consistência interna não comprova a origem das leituras.
+
 Para dados próprios, retirar `--synthetic` e indicar os dois ficheiros. Cada tipo pode ser `inventory`, `summary`, `process` ou `process-summary`. As opções `--previous-nvidia`, `--current-nvidia`, `--previous-telemetry` e `--current-telemetry` recebem leituras opcionais separadas. Para integração, usar `--format json` sem `--synthetic`. Sem `--output` a resposta vai para a saída padrão. O programa recusa substituir ficheiros.
 
 A margem é a diferença entre o valor observado e o pedido. A primeira linha do catálogo de exemplo pede 2 GiB de RAM e a leitura passa de 3 para 1 GiB disponíveis. A margem desce 2 GiB. Os tetos do processo são apresentados separadamente. A ordem das leituras é declarada e não há seleção, reserva ou execução.

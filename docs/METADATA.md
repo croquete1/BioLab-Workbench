@@ -376,6 +376,23 @@ O verificador A2 recalcula as frações, os pedidos e as diferenças, confronta 
 
 Para validar o contrato novo sem dados da máquina, executar `python -B -m unittest discover -s tests -p test_a2_process_limits.py`. A bateria `python -B -m scripts.run_ci_tests metadata` inclui a passagem pela CLI Rust compilada localmente.
 
+## Comparação portátil do catálogo
+
+Na raiz do projeto, gerar uma comparação sintética e conferi-la sem extrair ou executar o conteúdo.
+
+```sh
+python -B -m scripts.catalog_changes --catalog tests/fixtures/adapter-catalog-v1.json --previous tests/fixtures/catalog-observation-1.json --previous-kind process --current tests/fixtures/catalog-observation-2.json --current-kind process --format zip --synthetic --output comparacao-local.zip
+python -B -m scripts.catalog_verify comparacao-local.zip
+```
+
+O catálogo contém de 1 a 32 descritores únicos por identificador e versão. `entradas.json` guarda os descritores, as projeções validadas e a marca de exemplo. Mantém identificadores dos adaptadores, hashes declarados e observações de hardware. Rever a sensibilidade desses dados antes de os partilhar. As projeções opcionais de NVIDIA e de VRAM livre permanecem separadas. Não se incluem ficheiros brutos de inventário.
+
+`comparacao.json` contém os mesmos bytes de `--format json`. Em `relatorio.html`, cada linha usa GiB ou MiB apenas quando todos os inteiros são divisíveis pela mesma unidade. Caso contrário mostra bytes. Uma margem de −1 GiB significa que o pedido excede em 1 GiB o valor dessa leitura. «Sem dados» mantém a ausência de comparação e «Sem teto» preserva o limite explícito `max`. Os limites de cgroup e de Job Object ocupam linhas distintas. O índice recolhe-se a partir de cinco descritores. O teclado permite consultar cada tabela, abrir os valores originais e voltar ao início.
+
+O ZIP sem compressão tem limite de 1 MiB, ordem fixa, instruções e `SHA256SUMS`. `scripts.package_verify catalog` confere a estrutura e os hashes. `scripts.catalog_verify` também valida as entradas e exige que a regeneração de todos os membros coincida byte por byte com a versão local. Um conjunto integralmente refeito pode ser coerente. A origem, a cronologia, o equipamento, a disponibilidade efetiva e a autorização permanecem por comprovar.
+
+A CLI devolve 0 em sucesso, 1 em erro de leitura ou publicação e 2 para entrada inválida ou pacote excessivo. Usar um novo destino. Se a matriz ultrapassar 1 MiB, dividir o catálogo em subconjuntos válidos e conferir cada um separadamente. As opções de [comparação direta](../README.md) continuam disponíveis.
+
 ## Inventário estruturado opcional em A2
 
 ```text

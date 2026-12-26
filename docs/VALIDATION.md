@@ -23,6 +23,12 @@ Manutenção do validador da checklist (#19): apenas as linhas de tarefa canóni
 
 Manutenção (#29): preservar também a rejeição de critérios explicitamente identificados com checkbox malformado (por exemplo, colchetes excedentes ou separadores Unicode após o checkbox). A deteção complementa as variantes de tarefa já rejeitadas e ocorre antes das consultas de evidência. A prosa portuguesa e o formato canónico mantêm-se; não altera estados, política de aprovação ou verificação de ancestralidade.
 
+## Catálogo portátil e navegação local
+
+Na raiz do projeto, executar `python -B -m unittest discover -s tests -p "test_catalog*.py"` e os [comandos da comparação portátil](METADATA.md#comparação-portátil-do-catálogo). Conferir a recusa de membros alterados com hashes recalculados, formatos misturados, alterações de autorização, pacotes acima de 1 MiB e destinos já existentes. Usar `python -B -m unittest tests.e2e_keyboard.KeyboardTests.test_catalog_reflows_and_navigates_without_losing_values` com um Chromium local. O teste cobre 320, 375, 768 e 1 280 px, preservação de valores e navegação por Tab, Shift+Tab, Enter e Espaço.
+
+Para o caso entre sistemas, comparar uma observação Linux e uma Windows. Verificar que os tetos de grupos distintos nunca produzem uma diferença conjunta. Repetir com as mesmas entradas em ambos os sistemas e comparar os bytes do JSON, HTML e ZIP. O navegador no Windows e o gerador no Linux fornecem provas distintas. Teclas sintetizadas e árvore de acessibilidade não certificam uso com leitor de ecrã nem validação física.
+
 ## Cobertura de browser dos diagnósticos e da distribuição de VRAM
 
 O teste existente `python -m unittest discover -s tests -p e2e_keyboard.py -v` passa a gerar também o painel de diagnóstico de uma conferência real de 32 documentos sintéticos (11 coerentes, 11 inválidos, 10 indisponíveis) e a comparação de inventários com distribuição opcional de 512 valores distintos de VRAM. O primeiro painel é gerado depois de apagar os documentos de entrada; o segundo usa duas observações fictícias com 256 registos cada. Não executa cargas de cálculo nem recolhe hardware.

@@ -2,6 +2,10 @@
 
 Referência complementar de implementação e aceitação. AGENTS.md rege a autoridade e o ROADMAP.md é a única checklist de progresso. Estas regras adaptam padrões de projetos anteriores ao BioLab Workbench; não comprovam que qualquer funcionalidade esteja implementada. Sem copiar código, dados ou regras de negócio de outros projetos.
 
+## Relatórios responsivos e reprodução local
+
+Uma tabela com rolagem própria pode esconder cinco das sete colunas sem alargar o documento. Medir a largura do documento, da tabela e das células. Verificar os cabeçalhos na árvore de acessibilidade, o foco após seguir cada ligação e o conteúdo com detalhes expandidos. Testar também o catálogo máximo com nomes longos. No pacote portátil, calcular tabela e JSON a partir das mesmas projeções validadas. Recalcular todos os membros ao conferir, mesmo com manifesto válido.
+
 ## Limites do grupo e dependências de plataforma
 
 Um processo com afinidade para 22 processadores lógicos teve uma quota de 50 000 µs por período de 100 000 µs. A memória reportada pelo sistema também excedeu o limite de 96 MiB. Separar os [limites do grupo](METADATA.md#limites-visíveis-do-processo) da capacidade declarada e nunca os tratar como recursos reservados. Recolher duas observações e descartar valores instáveis. Não inferir capacidade livre quando faltam dados sobre os outros membros e grupos superiores.
