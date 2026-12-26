@@ -812,3 +812,66 @@ fn interrupted_publication_requires_a_new_observation_of_the_retained_child() {
     guard.0.take();
     root.finish().unwrap();
 }
+
+#[test]
+fn partial_output_survives_while_the_process_tree_is_alive_and_never_grants_a_retry() {
+    let root = TaskWorkspace::create(&std::env::temp_dir(), "partial").unwrap();
+    let tree = TaskWorkspace::create(&std::env::temp_dir(), "observer").unwrap();
+    let path = root.path().join("queue.tsv");
+    let areas = root.path().join("areas");
+    fs::create_dir(&areas).unwrap();
+    let mut queue = Queue::open(&path).unwrap();
+    queue.submit("first", "fixture-adapter").unwrap();
+    let job = queue.get(1).unwrap().clone();
+    let plan = OutputPlan::new(
+        &["partial"],
+        Quota {
+            max_files: 1,
+            max_total_bytes: 2,
+            max_entries: 2,
+        },
+    )
+    .unwrap();
+    let mut owner = queue.start_custodied(&job, &areas, plan).unwrap();
+    let area = fs::read_dir(&areas)
+        .unwrap()
+        .next()
+        .unwrap()
+        .unwrap()
+        .path();
+    let (observations, cleanup) = with_supervisor_loss("observe", tree.path(), || {
+        let mut writer = owner.begin_output(&queue, "partial", 2)?;
+        writer.append(&queue, b"a")?;
+        drop(queue);
+        let queue = Queue::open(&path)?;
+        let interrupted = writer.append(&queue, b"b");
+        drop(writer);
+        let blocked = owner.finish(ProcessCleanup::ProcessesRemaining);
+        let preserved = fs::read(area.join("partial")).map_err(QueueError::from)?;
+        Ok::<_, ReleaseError>((queue, interrupted, blocked, preserved))
+    });
+    let (mut queue, interrupted, blocked, preserved) = observations.unwrap();
+    assert!(matches!(
+        interrupted,
+        Err(ReleaseError::Observation(RecoveryError::DifferentOpening))
+    ));
+    assert!(matches!(
+        blocked,
+        Err(ReleaseError::Observation(RecoveryError::ProcessesRemaining))
+    ));
+    assert_eq!(preserved, b"a");
+    let before = fs::read(&path).unwrap();
+    assert!(matches!(
+        owner.recovery(&queue),
+        Err(ReleaseError::Workspace(WorkspaceError::WriteUnconfirmed))
+    ));
+    owner.finish(cleanup).unwrap();
+    assert!(!area.try_exists().unwrap());
+    assert_eq!(queue.start_next().unwrap(), None);
+    assert_eq!(fs::read(&path).unwrap(), before);
+    let job = queue.get(1).unwrap();
+    assert_eq!((job.state, job.attempts), (State::Interrupted, 1));
+    drop(queue);
+    tree.finish().unwrap();
+    root.finish().unwrap();
+}

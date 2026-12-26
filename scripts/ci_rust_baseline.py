@@ -16,6 +16,7 @@ COMMON = {
     'doc:biolab_core': frozenset((
     )),
     'src/lib.rs': frozenset((
+        'queue::tests::uncertain_queue_sync_blocks_a_writer_even_when_its_job_did_not_change',
         'adapter::tests::catalog_canonical_order_and_numeric_versions',
         'adapter::tests::catalog_enforces_block_count_and_total_limits',
         'adapter::tests::catalog_rejects_duplicate_and_invalid_late_entry',
@@ -103,6 +104,7 @@ COMMON = {
         'workspace::removal::tests::late_growth_or_hard_link_prevents_disposal',
         'workspace::removal::tests::unpublished_cleanup_keeps_unexpected_entries_and_copied_markers',
         'workspace::tests::byte_sum_fails_closed_at_the_boundary_and_on_overflow',
+        'workspace::writing::tests::failed_sync_after_last_chunk_cannot_complete_or_recover',
         'workspace::writing::tests::interrupted_write_cannot_discard_a_same_length_replacement',
         'workspace::writing::tests::short_write_or_sync_failure_only_allows_checked_discard',
         'workspace::writing::tests::unwind_during_output_never_adopts_an_unrecorded_file',
@@ -247,6 +249,13 @@ COMMON = {
         'rejects_invalid_input_versions_and_arguments_without_output',
     )),
     'tests/recovery.rs': frozenset((
+        'stream::a_late_file_blocks_further_chunks_and_is_preserved_during_discard',
+        'stream::a_new_opening_or_a_foreign_queue_cannot_finish_a_partial_output',
+        'stream::cancelling_between_chunks_or_before_sync_cannot_publish_output',
+        'stream::invalid_frame_does_not_write_a_prefix_and_permanently_stops_the_stream',
+        'stream::reserve_before_io_and_match_single_write_at_the_chunk_boundary',
+        'stream::simultaneous_streams_on_one_queue_isolate_cancellation_and_quota',
+        'stream::truncation_or_abandonment_even_after_the_last_byte_never_confirms_delivery',
         'guarded_release_rejects_a_copied_marker_and_a_repopulated_destination',
         'custody::cancellation_and_foreign_paths_block_a_batch_after_renewal',
         'custody::cancelled_or_terminal_attempt_never_receives_another_output_or_receipt',
@@ -301,6 +310,7 @@ COMMON = {
         'substitute_with_a_copied_marker_is_not_the_same_directory',
     )),
     'tests/exchange_process.rs': frozenset((
+        'partial_output_survives_while_the_process_tree_is_alive_and_never_grants_a_retry',
         'external_custody_survives_supervisor_death_without_exposing_the_output_directory',
         'interrupted_publication_requires_a_new_observation_of_the_retained_child',
         'failed_reopening_does_not_remove_a_live_tree_workspace',

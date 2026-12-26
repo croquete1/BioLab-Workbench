@@ -1571,6 +1571,56 @@ mod tests {
     }
 
     #[test]
+    fn uncertain_queue_sync_blocks_a_writer_even_when_its_job_did_not_change() {
+        use crate::recovery::ReleaseError;
+        use crate::workspace::{OutputPlan, Quota};
+        let fixture = Fixture::new();
+        let path = fixture.file();
+        let mut queue = Queue::open(&path).unwrap();
+        let id = queue.submit("first", "x").unwrap();
+        let job = queue.get(id).unwrap().clone();
+        let plan = OutputPlan::new(
+            &["output"],
+            Quota {
+                max_files: 1,
+                max_entries: 2,
+                max_total_bytes: 2,
+            },
+        )
+        .unwrap();
+        let areas = path.parent().unwrap().join("areas");
+        fs::create_dir(&areas).unwrap();
+        let mut owner = queue.start_custodied(&job, &areas, plan).unwrap();
+        let mut writer = owner.begin_output(&queue, "output", 2).unwrap();
+        writer.append(&queue, b"a").unwrap();
+        queue.sync_directory = fail_sync;
+        assert!(matches!(
+            queue.submit("other", "x"),
+            Err(QueueError::DurabilityUncertain(_))
+        ));
+        assert_eq!(queue.get(id).unwrap().state, State::Running);
+        assert!(matches!(
+            writer.append(&queue, b"b"),
+            Err(ReleaseError::Queue(QueueError::ReopenRequired))
+        ));
+        assert!(writer.complete(&queue).is_err());
+        let area = fs::read_dir(&areas)
+            .unwrap()
+            .next()
+            .unwrap()
+            .unwrap()
+            .path();
+        assert_eq!(fs::read(area.join("output")).unwrap(), b"a");
+        drop(queue);
+        let mut queue = Queue::open(&path).unwrap();
+        assert_eq!(queue.get(id).unwrap().state, State::Interrupted);
+        assert!(owner.recovery(&queue).is_err());
+        owner.finish(ProcessCleanup::ConfirmedEmpty).unwrap();
+        assert!(fs::read_dir(&areas).unwrap().next().is_none());
+        assert_eq!(queue.start_batch(2).unwrap(), [(2, 1)]);
+    }
+
+    #[test]
     fn observed_requeue_requires_reopen_after_uncertain_durability() {
         let fixture = Fixture::new();
         let path = fixture.file();

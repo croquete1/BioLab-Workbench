@@ -94,61 +94,39 @@ impl Custody {
         Ok(current)
     }
 
-    pub(crate) fn write(
-        &mut self,
-        work: &TaskWorkspace,
-        plan: &OutputPlan,
+    pub(crate) fn begin<'a>(
+        &'a mut self,
+        work: &'a TaskWorkspace,
+        plan: &'a OutputPlan,
         relative: &str,
-        data: &[u8],
-    ) -> Result<Output, WorkspaceError> {
-        self.write_with(work, plan, relative, data, |file, bytes| {
-            file.write_all(bytes)?;
-            file.sync_all()
-        })
-    }
-
-    fn write_with(
-        &mut self,
-        work: &TaskWorkspace,
-        plan: &OutputPlan,
-        relative: &str,
-        data: &[u8],
-        write: fn(&mut File, &[u8]) -> io::Result<()>,
-    ) -> Result<Output, WorkspaceError> {
+        declared: u64,
+    ) -> Result<PendingWrite<'a>, WorkspaceError> {
         if self.phase != Phase::Active {
             return Err(WorkspaceError::WriteUnconfirmed);
         }
-        let bytes = u64::try_from(data.len()).map_err(|_| WorkspaceError::QuotaExceeded)?;
-        self.inventory.check_budget(plan, relative, bytes)?;
+        self.inventory.check_budget(plan, relative, declared)?;
         self.verify(work, plan)?;
 
-        // Armar antes de qualquer mutação. Um erro ou pânico nunca autoriza
-        // uma nova escrita ou retoma. A limpeza exige o inventário exato.
+        // Armar antes de qualquer mutação. Abandonar o escritor, mesmo por
+        // pânico, não permite recomeçar ou emitir uma prova de retoma.
         self.phase = Phase::WriteUnconfirmed;
         self.inventory.create_parents(work, relative)?;
         let path = work.path.join(relative);
-        let mut file = create_exclusive(&path)?;
-        let id = handle_id(&file)?;
-        let mut entry = Entry { id, bytes: Some(0) };
-        entry.verify(&path)?;
-        let result = write(&mut file, data);
-        let actual = file.metadata()?.len();
-        if actual > bytes || handle_id(&file)? != id {
-            return Err(WorkspaceError::IdentityChanged);
-        }
-        entry.bytes = Some(actual);
+        let file = create_exclusive(&path)?;
+        let entry = Entry {
+            id: handle_id(&file)?,
+            bytes: Some(0),
+        };
         entry.verify(&path)?;
         self.inventory.entries.insert(relative.to_owned(), entry);
-        drop(file);
         self.verify(work, plan)?;
-        result?;
-        if actual != bytes {
-            return Err(WorkspaceError::WriteUnconfirmed);
-        }
-        self.phase = Phase::Active;
-        Ok(Output {
+        Ok(PendingWrite {
+            custody: self,
+            work,
+            plan,
             relative: relative.to_owned(),
-            bytes,
+            file,
+            declared,
         })
     }
 
@@ -211,6 +189,85 @@ impl Custody {
             return Err(WorkspaceError::IdentityChanged);
         }
         Ok(Arc::clone(&self.site))
+    }
+}
+
+/// Uma reserva de cada vez por tentativa. Cada operação consome o escritor
+/// anterior. Só a conclusão integral volta a permitir uma nova reserva.
+pub(crate) struct PendingWrite<'a> {
+    custody: &'a mut Custody,
+    work: &'a TaskWorkspace,
+    plan: &'a OutputPlan,
+    relative: String,
+    file: File,
+    declared: u64,
+}
+
+impl PendingWrite<'_> {
+    fn observed(&self) -> Result<Entry, WorkspaceError> {
+        self.custody.verify(self.work, self.plan)?;
+        let entry = self
+            .custody
+            .inventory
+            .entries
+            .get(&self.relative)
+            .copied()
+            .ok_or(WorkspaceError::IdentityChanged)?;
+        if entry.id != handle_id(&self.file)? || entry.bytes != Some(self.file.metadata()?.len()) {
+            return Err(WorkspaceError::IdentityChanged);
+        }
+        Ok(entry)
+    }
+
+    pub(crate) fn append(self, bytes: &[u8]) -> Result<Self, WorkspaceError> {
+        self.append_with(bytes, |file, data| file.write_all(data))
+    }
+
+    fn append_with(
+        mut self,
+        bytes: &[u8],
+        write: fn(&mut File, &[u8]) -> io::Result<()>,
+    ) -> Result<Self, WorkspaceError> {
+        let additional = u64::try_from(bytes.len()).map_err(|_| WorkspaceError::QuotaExceeded)?;
+        let mut entry = self.observed()?;
+        let before = entry.bytes.ok_or(WorkspaceError::IdentityChanged)?;
+        let expected = add_bytes(before, additional, self.declared)?;
+        let result = write(&mut self.file, bytes);
+        let actual = self.file.metadata()?.len();
+        if !(before..=expected).contains(&actual) || handle_id(&self.file)? != entry.id {
+            return Err(WorkspaceError::IdentityChanged);
+        }
+        // Mesmo em falha curta, guardar o prefixo efetivo para descarte.
+        entry.bytes = Some(actual);
+        entry.verify(&self.work.path.join(&self.relative))?;
+        self.custody
+            .inventory
+            .entries
+            .insert(self.relative.clone(), entry);
+        self.observed()?;
+        result?;
+        if actual != expected {
+            return Err(WorkspaceError::WriteUnconfirmed);
+        }
+        Ok(self)
+    }
+
+    pub(crate) fn complete(self) -> Result<Output, WorkspaceError> {
+        self.complete_with(File::sync_all)
+    }
+
+    fn complete_with(self, sync: fn(&File) -> io::Result<()>) -> Result<Output, WorkspaceError> {
+        if self.observed()?.bytes != Some(self.declared) {
+            return Err(WorkspaceError::WriteUnconfirmed);
+        }
+        sync(&self.file)?;
+        drop(self.file);
+        self.custody.verify(self.work, self.plan)?;
+        self.custody.phase = Phase::Active;
+        Ok(Output {
+            relative: self.relative,
+            bytes: self.declared,
+        })
     }
 }
 
@@ -353,11 +410,13 @@ mod tests {
             let (_root, mut work, plan, mut custody) = new_area();
             let path = work.path().to_owned();
             assert!(custody
-                .write_with(&work, &plan, "d/out", b"abc", writer)
+                .begin(&work, &plan, "d/out", 3)
+                .unwrap()
+                .append_with(b"abc", writer)
                 .is_err());
             assert_eq!(fs::read(path.join("d/out")).unwrap(), expected);
             assert!(matches!(
-                custody.write(&work, &plan, "next", b"x"),
+                custody.begin(&work, &plan, "next", 1),
                 Err(WorkspaceError::WriteUnconfirmed)
             ));
             assert!(custody.release(&mut work, &plan).is_err());
@@ -369,17 +428,34 @@ mod tests {
     }
 
     #[test]
+    fn failed_sync_after_last_chunk_cannot_complete_or_recover() {
+        let (_root, mut work, plan, mut custody) = new_area();
+        let writer = custody.begin(&work, &plan, "d/out", 3).unwrap();
+        let writer = writer.append(b"a").unwrap().append(b"bc").unwrap();
+        assert!(writer
+            .complete_with(|_| Err(io::Error::other("sync")))
+            .is_err());
+        assert_eq!(fs::read(work.path.join("d/out")).unwrap(), b"abc");
+        assert!(custody.release(&mut work, &plan).is_err());
+        custody.finish(&mut work, &plan).unwrap();
+        assert!(!work.path.try_exists().unwrap());
+    }
+
+    #[test]
     fn unwind_during_output_never_adopts_an_unrecorded_file() {
         let (_root, mut work, plan, mut custody) = new_area();
         let path = work.path().to_owned();
         let unwind = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-            let _ = custody.write_with(&work, &plan, "d/out", b"abc", |f, _| {
-                f.write_all(b"a")?;
-                panic!("falha sintética")
-            });
+            let _ = custody
+                .begin(&work, &plan, "d/out", 3)
+                .unwrap()
+                .append_with(b"abc", |f, _| {
+                    f.write_all(b"a")?;
+                    panic!("falha sintética")
+                });
         }));
         assert!(unwind.is_err());
-        assert!(custody.write(&work, &plan, "next", b"x").is_err());
+        assert!(custody.begin(&work, &plan, "next", 1).is_err());
         assert!(custody.release(&mut work, &plan).is_err());
         assert!(custody.finish(&mut work, &plan).is_err());
         drop(work);
@@ -392,7 +468,9 @@ mod tests {
         let (root, mut work, plan, mut custody) = new_area();
         let path = work.path.join("d/out");
         assert!(custody
-            .write_with(&work, &plan, "d/out", b"abc", |f, _| {
+            .begin(&work, &plan, "d/out", 3)
+            .unwrap()
+            .append_with(b"abc", |f, _| {
                 f.write_all(b"a")?;
                 Err(io::Error::other("partial"))
             })

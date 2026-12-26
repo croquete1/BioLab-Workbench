@@ -18,6 +18,7 @@ Aceitação local antes de editar código
 - Conservar a identidade da tentativa e da área sob custódia durante falha do processo responsável. Testar com processos reais, reabertura e cancelamento. Recusar prova desatualizada, posse incerta ou árvore sem confirmação de saída. Nunca reconstruir autoridade a partir de caminhos ou marcadores.
 - Limitar escrita cooperativa a saídas novas, declaradas e dentro das quotas antes de alterar o disco. Recusar sobreposição, ligações, substituições observáveis, falha parcial e tentativas inativas. Distinguir o limite desta API de isolamento imposto pelo SO.
 - Extensão da reserva no SHA `69343b8531999dd2632b0182ab8d5cd32378916c` para `tests/{browser_support,e2e_demo_browser,test_browser_support,test_ci_runner}.py` e validadores de cobertura Python. Admitir como alternativa em Linux instalações de sistema fora do PATH, verificando a identidade e os acessos do executável antes do arranque. Manter a falha na ausência de navegador real.
+- Extensão da escrita limitada em `55ebc9c6392b872beec6286d1cf7ed42af7a1611`, nos mesmos módulos Rust e respetivos testes. Reservar a dimensão antes do primeiro bloco. Confirmar a tentativa antes de cada escrita e conclusão, com cancelamento entre blocos. Erro, abandono ou falha da sincronização impedem retoma e só permitem descarte após confirmação da árvore e do inventário.
 
 ## F02.2 e F02.3 · Verificação local e libertação dos temporários
 

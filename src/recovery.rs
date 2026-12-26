@@ -1,8 +1,12 @@
 //! Coordenação explícita de metadados e temporários próprios, sem executor.
 //! A associação aos processos e a observação da árvore cabem ao supervisor de confiança.
 
+mod output;
+
+pub use output::{OutputStream, MAX_OUTPUT_CHUNK_BYTES};
+
 use crate::queue::{InterruptedAttempt, Job, ProcessCleanup, Queue, QueueError, RecoveryError};
-use crate::workspace::{Custody, Output, OutputPlan, RemovalSite, TaskWorkspace, WorkspaceError};
+use crate::workspace::{Custody, OutputPlan, RemovalSite, TaskWorkspace, WorkspaceError};
 use std::fmt;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -99,23 +103,6 @@ pub struct CustodyRecovery<'a> {
 }
 
 impl CustodiedAttempt {
-    /// O empréstimo da fila mantém a tarefa imutável durante esta escrita.
-    pub fn write_output(
-        &mut self,
-        queue: &Queue,
-        relative: &str,
-        data: &[u8],
-    ) -> Result<Output, ReleaseError> {
-        if !Arc::ptr_eq(queue.opening(), &self.opening) {
-            return Err(ReleaseError::Observation(RecoveryError::DifferentOpening));
-        }
-        queue.check_running(&self.guard.running)?;
-        let guard = &mut self.guard;
-        Ok(guard
-            .custody
-            .write(&guard.workspace, &guard.plan, relative, data)?)
-    }
-
     /// Antes de observar a árvore, inclusive após perder a abertura original.
     /// Nunca recria uma guarda a partir de dados gravados no disco.
     pub fn recovery(&mut self, queue: &Queue) -> Result<CustodyRecovery<'_>, ReleaseError> {

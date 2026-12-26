@@ -2,6 +2,8 @@
 
 #[path = "recovery/custody.rs"]
 mod custody;
+#[path = "recovery/stream.rs"]
+mod stream;
 
 use biolab_core::queue::{ProcessCleanup, Queue, QueueError, RecoveryError, State, MAX_JOBS};
 use biolab_core::recovery::{GuardedAttempt, ReleaseError};

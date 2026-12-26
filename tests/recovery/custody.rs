@@ -7,7 +7,7 @@ use biolab_core::workspace::{OutputPlan, Quota, TaskWorkspace, WorkspaceError, O
 use std::fs;
 use std::path::PathBuf;
 
-fn setup(plan: OutputPlan) -> (TaskWorkspace, Queue, CustodiedAttempt, PathBuf) {
+pub(super) fn setup(plan: OutputPlan) -> (TaskWorkspace, Queue, CustodiedAttempt, PathBuf) {
     let (root, mut queue) = queued();
     let job = queue.get(1).unwrap().clone();
     let areas = root.path().join("areas");

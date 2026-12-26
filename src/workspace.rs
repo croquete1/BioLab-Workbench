@@ -9,7 +9,7 @@
 mod removal;
 mod writing;
 
-pub(crate) use writing::{Custody, RemovalSite};
+pub(crate) use writing::{Custody, PendingWrite, RemovalSite};
 
 use std::collections::BTreeSet;
 use std::fmt;
@@ -103,6 +103,7 @@ pub enum WorkspaceError {
     QuotaExceeded,
     /// O destino declarado já existe. Uma escrita nunca o substitui.
     OutputExists,
+    InvalidChunk,
     /// Não é seguro continuar a escrever ou emitir uma confirmação de retoma.
     WriteUnconfirmed,
     /// O diretório deixou de ser o que foi criado ou não foi possível confirmá-lo.
@@ -126,6 +127,7 @@ impl fmt::Display for WorkspaceError {
             Self::TooManyFiles => f.write_str("número de saídas acima da quota"),
             Self::TooManyEntries => f.write_str("entradas visitadas acima do limite"),
             Self::OutputExists => f.write_str("destino de saída já ocupado"),
+            Self::InvalidChunk => f.write_str("bloco de saída fora dos limites"),
             Self::WriteUnconfirmed => f.write_str("escrita por confirmar"),
             Self::IdentityChanged => {
                 f.write_str("identidade do diretório de trabalho não confirmada")
