@@ -50,11 +50,46 @@ def wait_ready() -> int:
     raise TimeoutError("worker not ready")
 
 
-def linux_observer() -> None:
-    # Confine subreaper status to this disposable interpreter, never the CI runner.
+def become_subreaper() -> None:
+    # Confine subreaper status to this disposable interpreter, never the test runner.
     pr_set_child_subreaper = 36
     if ctypes.CDLL(None).prctl(pr_set_child_subreaper, 1, 0, 0, 0) != 0:
         raise RuntimeError("subreaper unavailable")
+
+
+def require_no_children() -> None:
+    try:
+        os.waitpid(-1, os.WNOHANG)
+    except ChildProcessError:
+        return
+    raise RuntimeError("unexpected remaining child")
+
+
+def kill_and_reap(pid: int, descriptor: int, *, ignores_term: bool) -> None:
+    # Both the descriptor and the child relationship must still identify this
+    # process. Never send a signal using a numeric PID read from a marker.
+    flags = os.WEXITED | os.WNOHANG | os.WNOWAIT
+    if os.waitid(os.P_PIDFD, descriptor, flags) is not None:
+        raise RuntimeError("child did not survive its parent")
+    if ignores_term:
+        signal.pidfd_send_signal(descriptor, signal.SIGTERM)
+        time.sleep(0.05)
+        if os.waitid(os.P_PIDFD, descriptor, flags) is not None:
+            raise RuntimeError("expected worker to ignore TERM")
+    signal.pidfd_send_signal(descriptor, signal.SIGKILL)
+    deadline = time.monotonic() + TIMEOUT
+    while time.monotonic() < deadline:
+        ended, status = os.waitpid(pid, os.WNOHANG)
+        if ended:
+            if ended != pid or os.waitstatus_to_exitcode(status) != -signal.SIGKILL:
+                raise RuntimeError("wrong exit status")
+            return
+        time.sleep(0.01)
+    raise TimeoutError("child still active")
+
+
+def linux_observer() -> None:
+    become_subreaper()
     owner = child("leader")
     try:
         owner.stdin.write(b"1")
@@ -68,24 +103,8 @@ def linux_observer() -> None:
             raise RuntimeError("worker did not survive owner")
         descriptor = os.pidfd_open(pid)
         try:
-            signal.pidfd_send_signal(descriptor, signal.SIGTERM)
-            time.sleep(0.05)
-            if os.waitpid(pid, os.WNOHANG) != (0, 0):
-                raise RuntimeError("expected worker to ignore TERM")
-            signal.pidfd_send_signal(descriptor, signal.SIGKILL)
-            deadline = time.monotonic() + TIMEOUT
-            while time.monotonic() < deadline:
-                ended, status = os.waitpid(pid, os.WNOHANG)
-                if ended:
-                    if ended != pid or os.waitstatus_to_exitcode(status) != -signal.SIGKILL:
-                        raise RuntimeError("wrong exit status")
-                    try:
-                        os.waitpid(-1, os.WNOHANG)
-                    except ChildProcessError:
-                        return
-                    raise RuntimeError("unexpected remaining child")
-                time.sleep(0.01)
-            raise TimeoutError("worker still active")
+            kill_and_reap(pid, descriptor, ignores_term=True)
+            require_no_children()
         finally:
             os.close(descriptor)
     finally:

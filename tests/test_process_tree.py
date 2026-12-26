@@ -1,6 +1,7 @@
 """F02.2: observe a real, non-cooperating descendant after leader exit."""
 
 import ctypes
+from contextlib import ExitStack, contextmanager
 from pathlib import Path
 import subprocess
 import sys
@@ -12,9 +13,63 @@ from unittest.mock import Mock, patch
 from scripts import f01_sandbox as sandbox
 
 FIXTURE = Path(__file__).resolve().parent / "fixtures" / "process_tree.py"
+SUPERVISOR = FIXTURE.with_name("supervisor_loss.py")
+
+
+@contextmanager
+def observed_tree(mode="observe"):
+    with tempfile.TemporaryDirectory() as root:
+        directory = Path(root)
+        with subprocess.Popen(
+            [sys.executable, "-I", "-S", str(SUPERVISOR), mode], cwd=directory,
+            stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+        ) as guard:
+            try:
+                deadline = time.monotonic() + 15
+                while not (directory / "observed").exists():
+                    if guard.poll() is not None or time.monotonic() >= deadline:
+                        raise RuntimeError("tree not observed")
+                    time.sleep(0.01)
+                yield directory, guard
+            finally:
+                if guard.poll() is None:
+                    # Preserve the guard until the supervised processes are reaped.
+                    (directory / "release").touch()
+                    try:
+                        guard.wait(timeout=35)
+                    except subprocess.TimeoutExpired:
+                        guard.kill()
+                        guard.wait(timeout=10)
+                        raise
 
 
 class ProcessTreeTests(unittest.TestCase):
+    def test_loss_of_one_supervisor_preserves_the_other_live_tree(self):
+        with ExitStack() as stack:
+            first = stack.enter_context(observed_tree())
+            second = stack.enter_context(observed_tree())
+            for directory, guard in (first, second):
+                self.assertIsNone(guard.poll())
+                (directory / "release").touch(exist_ok=False)
+                self.assertEqual(guard.wait(timeout=30), 0)
+                self.assertEqual(guard.stdout.read(64).splitlines(), [b"empty-v1"])
+
+    def test_failed_capture_prevents_entry_and_reaps_the_leader(self):
+        with tempfile.TemporaryDirectory() as root:
+            result = subprocess.run(
+                [sys.executable, "-I", "-S", str(SUPERVISOR), "capture-failure"],
+                cwd=root, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                timeout=25, check=True,
+            )
+            self.assertEqual(result.stdout.splitlines(), [b"stopped-before-entry-v1"])
+            self.assertEqual(list(Path(root).iterdir()), [])
+
+    def test_lost_confirmation_never_returns_an_empty_tree_receipt(self):
+        with observed_tree("observation-failure") as (directory, guard):
+            (directory / "release").touch(exist_ok=False)
+            self.assertEqual(guard.wait(timeout=30), 3)
+            self.assertEqual(guard.stdout.read(64), b"")
+
     def test_descendant_survives_leader_then_terminates(self):
         if sys.platform == "win32":
             for close_only in (False, True):
