@@ -1649,6 +1649,19 @@ def molstar_subset(package_root: Path) -> list[str]:
     return selected
 
 
+def _clear_read_only_and_retry(function, path, error) -> None:
+    """No Windows, o modo 0o444 liga o atributo só de leitura e o unlink é negado."""
+    if not isinstance(error, PermissionError) or os.path.islink(path):
+        raise error
+    os.chmod(path, stat.S_IWRITE | stat.S_IREAD)
+    function(path)
+
+
+def _remove_read_only_tree(root: Path) -> None:
+    """Apaga uma árvore de staging própria cujos ficheiros ficaram só de leitura."""
+    shutil.rmtree(root, onexc=_clear_read_only_and_retry)
+
+
 def _stage_npm_candidate(
     root: Path, candidate: Path, specs: tuple[TarballSpec, ...],
 ) -> tuple[int, int]:
@@ -1675,7 +1688,7 @@ def _stage_npm_candidate(
                 shutil.copyfileobj(stream, output, length=1024 * 1024)
             target.chmod(0o444)
             expanded_size += target.stat().st_size
-        shutil.rmtree(staging)
+        _remove_read_only_tree(staging)
     return archive_size, expanded_size
 
 
