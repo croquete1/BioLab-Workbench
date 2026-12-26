@@ -8,6 +8,14 @@ A [aprovação do proprietário em regime F01 assistido](https://github.com/croq
 
 F01.2 e F01.3 continuam abertas. O job `upstream-smoke` foi ignorado nos dois runs. Mantêm-se todas as exclusões e adiamentos da #575. Antes de qualquer ensaio, demonstrar proveniência, composição e direitos do artefacto específico, qualificar o isolamento e obter revisão e autorização aplicáveis por sistema operativo. Nenhuma distribuição foi admitida.
 
+## F02.2 e F02.3 · Perda de todas as guardas
+
+Reserva local #11 pelo agente em `codex/f02-11-supervisao-nativa` sobre `c8825f1c4f2aae68b2d457b607c002c74a98e145`. Âmbito nos testes de recuperação e de dependências, validadores de cobertura e documentação. Referência local de main em `6fc9b2ace7e4bc77f627f80f83c955e0c932fe49`. Sem atualização remota de reservas ou PRs.
+
+Aceitação definida antes da alteração. Terminar o supervisor sem destrutores em execução, após o registo da interrupção e após uma libertação individual. Exigir duas tentativas interrompidas, nenhum arranque implícito, preservação das saídas restantes e estabilidade numa segunda abertura. Recusar alterações não revistas ao manifesto, à versão mínima e ao compilador fixado.
+
+O comando `cargo update --offline` encontrou zero alterações compatíveis na cache local. A árvore para todos os alvos mantém winapi-util 0.1.11, windows-sys 0.61.2 e windows-link 0.2.1. A versão 0.101.0 de windows-sys excede o limite 0.61.* de winapi-util. O contrato de dependências verifica também o canal Rust 1.100.1, a versão mínima 1.89, a edição e a proibição de publicar. Versões externas e atualidade da base RustSec por confirmar. Sem alterações aos artefactos F01 ou aos workflows.
+
 ## F02.2 e F02.3 · Retoma de várias tentativas sob custódia
 
 Reserva local #11 pelo agente em `codex/f02-11-supervisao-nativa` sobre `359fa9a54f8d579a50f44f3bc7961ad898bb23e7`. Âmbito em `src/queue.rs`, `src/recovery.rs`, `src/workspace/writing.rs`, testes de recuperação e processos, validadores de cobertura Rust e documentação da F02. A referência local de main mantém-se em `6fc9b2ace7e4bc77f627f80f83c955e0c932fe49`. Sem consulta externa de reservas, PRs ou base remota.

@@ -4,6 +4,8 @@
 mod batch;
 #[path = "recovery/custody.rs"]
 mod custody;
+#[path = "recovery/loss.rs"]
+mod loss;
 #[path = "recovery/stream.rs"]
 mod stream;
 

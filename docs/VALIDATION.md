@@ -51,7 +51,7 @@ Os dois módulos `run_ci_*` são validadores locais de relatórios. Estes comand
 |---|---|
 | Binário nativo | Host de rustc, SO de execução e arquitetura do executável coerentes. Executar os testes nesse SO. |
 | Resolução | Conferir as três crates fixadas, respetivas arestas e checksums. Em Linux, a dependência exclusiva de Windows só participa na resolução para todos os alvos. |
-| Cobertura | 15 alvos, pelo menos 301 aprovações Rust em Linux e 297 em Windows, oito omissões com nomes e motivos fixados. Recusar omissão, substituição de nomes ou filtragem. |
+| Cobertura | 15 alvos, pelo menos 302 aprovações Rust em Linux e 298 em Windows, oito omissões com nomes e motivos fixados. Recusar omissão, substituição de nomes ou filtragem. |
 | Retoma em lote | Manter os dois ficheiros quando o último processo continua ativo, uma observação é inconclusiva ou um inventário é recusado. Inverter a ordem das confirmações e exigir FIFO. Distinguir a falha de publicação antes da substituição e a falha de durabilidade posterior. |
 | Supervisão | Repetir dez vezes `python3 -W error -m unittest -v tests.test_process_tree`. Em cada ronda, verificar perda de líder e de supervisor, duas árvores vivas, prazo sem pedido de paragem, falha de captura, perda de observação e identidades inválidas. |
 | Limpeza | Exigir a observação nativa descrita no [núcleo](CORE.md#supervisão-e-retoma-observada). Complementar com contagem de tarefas do cgroup dedicado antes e depois em Linux ou enumeração restrita aos processos Python da pasta da prova em Windows. Em caso de dúvida, registar falha e preservar o diagnóstico. |
@@ -76,6 +76,7 @@ Para isolar os casos de [retoma em lote](CORE.md#retoma-em-lote-sob-custódia) d
 
 ```sh
 cargo test --locked --offline --test recovery batch::
+cargo test --locked --offline --test recovery loss::
 cargo test --locked --offline --test exchange_process live_second_child_blocks_disposal_of_both_custodied_areas -- --exact
 cargo test --locked --offline --lib queue::tests::custodied_batch_sync_failure_requires_reopening_without_replaying -- --exact
 ```

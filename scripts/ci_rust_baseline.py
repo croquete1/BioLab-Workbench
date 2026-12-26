@@ -256,6 +256,7 @@ COMMON = {
     'tests/recovery.rs': frozenset((
         'batch::a_late_sibling_or_a_replaced_output_preserves_the_other_area',
         'batch::all_trees_must_be_confirmed_before_any_removal',
+        'loss::supervisor_loss_never_restarts_or_adopts_unclaimed_areas',
         'batch::cancellation_or_a_new_attempt_blocks_removal_of_the_entire_batch',
         'batch::failed_publication_after_disposal_requires_fresh_observations',
         'batch::mixed_openings_never_consume_the_live_prefix',

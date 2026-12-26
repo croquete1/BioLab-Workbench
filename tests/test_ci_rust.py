@@ -45,7 +45,7 @@ class RustCITests(unittest.TestCase):
                 self.assertEqual(totals['src/lib.rs'][0], 98 + int(grow))
                 self.assertEqual(totals['tests/queue.rs'][0], 48 if platform == 'linux' else 46)
                 self.assertEqual(totals['tests/exchange_process.rs'][0], 15)
-                self.assertEqual(totals['tests/recovery.rs'], (36, 0))
+                self.assertEqual(totals['tests/recovery.rs'], (37, 0))
                 self.assertEqual(totals['tests/workspace.rs'][0], 31 if platform == 'linux' else 29)
 
     def test_missing_or_reduced_target_cannot_be_compensated(self):
@@ -117,7 +117,7 @@ class RustCITests(unittest.TestCase):
             run.assert_not_called()
 
     def test_success_identity_baselines_and_platform_differences(self):
-        for platform, expected in (('linux', 301), ('win32', 297)):
+        for platform, expected in (('linux', 302), ('win32', 298)):
             required = ci.required_successes(platform)
             self.assertEqual(set(required), set(ci.MIN_PASSED))
             self.assertEqual(sum(map(len, required.values())), expected)
@@ -173,6 +173,7 @@ class RustCITests(unittest.TestCase):
                          'live_second_child_blocks_disposal_of_both_custodied_areas',
                          'batch::a_late_sibling_or_a_replaced_output_preserves_the_other_area',
                          'batch::all_trees_must_be_confirmed_before_any_removal',
+                         'loss::supervisor_loss_never_restarts_or_adopts_unclaimed_areas',
                          'batch::cancellation_or_a_new_attempt_blocks_removal_of_the_entire_batch',
                          'batch::failed_publication_after_disposal_requires_fresh_observations',
                          'batch::mixed_openings_never_consume_the_live_prefix',
