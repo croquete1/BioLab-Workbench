@@ -771,5 +771,67 @@ class F01ArtifactSmokeTests(unittest.TestCase):
             self.assertIn("id=" + cid, run.call_args.args[0])
 
 
+
+class F01NumpyDependencyTests(unittest.TestCase):
+    def test_numpy_dependency_is_pinned_per_platform_and_bound_to_scope(self):
+        from scripts import f01_wheel_closure
+
+        self.assertEqual(set(f01_artifact_smoke.NUMPY_WHEELS), {"linux", "windows"})
+        for platform, spec in f01_artifact_smoke.NUMPY_WHEELS.items():
+            self.assertEqual((spec.package, spec.version, spec.platform), ("numpy", "2.5.5", platform))
+            self.assertEqual(spec.sha256, f01_wheel_closure.DEPENDENCIES[platform]["numpy"])
+            self.assertTrue(spec.url.startswith("https://files.pythonhosted.org/packages/"))
+            self.assertTrue(spec.url.endswith("/" + spec.filename))
+            scope = f01_artifact_smoke.scope_document(platform)
+            self.assertEqual(set(scope["dependencies"]), {platform})
+            self.assertEqual(scope["dependencies"][platform]["sha256"], spec.sha256)
+        self.assertNotIn("pillow", json.dumps(f01_artifact_smoke.scope_document()).lower())
+        source = f01_artifact_smoke.rdkit_probe_code("/opt/candidate")
+        self.assertLess(source.index("import numpy"), source.index("from rdkit import"))
+        self.assertIn('numpy.__version__ != "2.5.5"', source)
+
+    def test_dependency_merges_into_candidate_without_overwriting(self):
+        content = _wheel_bytes()
+        spec = _spec("rdkit-2026.9.3-cp315-cp315-manylinux_2_28_x86_64.whl", content)
+
+        def fake_download(wheel, destination):
+            destination.write_bytes(content)
+            return len(content)
+
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            candidate = root / "candidate"
+            (candidate / "other").mkdir(parents=True)
+            with mock.patch.object(f01_artifact_smoke, "_download_wheel", side_effect=fake_download):
+                added = f01_artifact_smoke._add_dependency(root, candidate, spec)
+            self.assertEqual(f01_artifact_smoke.tree_digest(candidate)[1], added)
+            self.assertTrue((candidate / "rdkit" / "__init__.py").is_file())
+            self.assertFalse((root / "dependency").exists())
+
+            clash = root / "clash"
+            (clash / "RDKIT").mkdir(parents=True)
+            (root / spec.filename).unlink()
+            with (mock.patch.object(f01_artifact_smoke, "_download_wheel", side_effect=fake_download),
+                  self.assertRaisesRegex(f01_artifact_smoke.ArtifactError, "colide")):
+                f01_artifact_smoke._add_dependency(root, clash, spec)
+            self.assertEqual(list((clash / "RDKIT").iterdir()), [])
+
+    def test_module_entrypoint_delegates_to_the_imported_module(self):
+        # Com duas cópias do módulo, WheelSpec deixava de ser comparável no f01_sandbox.
+        code = (
+            "import runpy, sys\n"
+            "import scripts.f01_artifact_smoke as module\n"
+            "module.main = lambda: print('DELEGATED') or 0\n"
+            "sys.argv = ['f01', '--plan']\n"
+            "runpy.run_module('scripts.f01_artifact_smoke', run_name='__main__')\n"
+        )
+        result = subprocess.run(
+            [os.sys.executable, "-c", code], cwd=Path(__file__).resolve().parents[1],
+            capture_output=True, text=True, timeout=60, check=False,
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("DELEGATED", result.stdout)
+
+
 if __name__ == "__main__":
     unittest.main()

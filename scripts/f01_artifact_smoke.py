@@ -67,6 +67,35 @@ RDKIT_WHEELS = {
     ),
 }
 
+# Dependência obrigatória do RDKit: o rdBase liga-se ao Boost.NumPy e importa o
+# NumPy no arranque. Só NumPy; o Pillow serve apenas o desenho e fica de fora.
+NUMPY_WHEELS = {
+    "linux": WheelSpec(
+        platform="linux",
+        filename="numpy-2.5.5-cp315-cp315-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl",
+        sha256="9c3e1ac3cd5d3329f4d38709ff4c21f0621bbe8779c094d6de8ec8347246fcdc",
+        python_tag="cp315-cp315-manylinux_2_28_x86_64",
+        url=("https://files.pythonhosted.org/packages/d0/ce/ef0ca1a7dbf657a68ec52ce150cc477a7cdd8d09c7ef77662cdecbca39e4/"
+             "numpy-2.5.5-cp315-cp315-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl"),
+        package="numpy",
+        version="2.5.5",
+    ),
+    "windows": WheelSpec(
+        platform="windows",
+        filename="numpy-2.5.5-cp315-cp315-win_amd64.whl",
+        sha256="ae9cfe4e985139c5f2db69d4310de7348bd0abc02cfdc06991c4419065f6fdca",
+        python_tag="cp315-cp315-win_amd64",
+        url=("https://files.pythonhosted.org/packages/5a/7e/a4c5b4b30dbab285b380130dbf780bccece06de020221491058ea2c66310/"
+             "numpy-2.5.5-cp315-cp315-win_amd64.whl"),
+        package="numpy",
+        version="2.5.5",
+    ),
+}
+NUMPY_PROVENANCE = (
+    "atestação PyPI publicada com publicador numpy/numpy-release (wheels.yml); "
+    "assinatura não verificada pelo runner; hash SHA-256 fixado"
+)
+
 LINUX_IMAGE_DIGEST = "sha256:a317f896c1c13b75b473c9a430c97714fb068f85722f25ba54726719eeb380e9"
 LINUX_IMAGE = "python@" + LINUX_IMAGE_DIGEST
 MEMORY_LIMIT_BYTES = 512 * 1024 * 1024
@@ -404,6 +433,9 @@ except OSError as error:
         network_blocked = error.errno in {{errno.ENETUNREACH, errno.EHOSTUNREACH}}
 if not network_blocked:
     raise SystemExit("network was reachable")
+import numpy
+if numpy.__version__ != "2.5.5":
+    raise SystemExit("NumPy version mismatch")
 from rdkit import Chem, rdBase
 from rdkit.Chem import rdMolDescriptors
 mol = Chem.MolFromSmiles("CCO")
@@ -498,6 +530,12 @@ def scope_document(platform: str | None = None) -> dict[str, object]:
         "platforms": {
             key: {"filename": value.filename, "sha256": value.sha256, "url": value.url}
             for key, value in sorted(platforms.items())
+        },
+        "dependencies": {
+            key: {"filename": NUMPY_WHEELS[key].filename, "sha256": NUMPY_WHEELS[key].sha256,
+                  "url": NUMPY_WHEELS[key].url, "package": "numpy==2.5.5",
+                  "provenance": NUMPY_PROVENANCE}
+            for key in sorted(platforms)
         },
         "workflow": (
             "croquete1/BioLab-Workbench/.github/workflows/docs.yml"
@@ -1023,6 +1061,22 @@ def _run_linux_candidate(
                 result_path.unlink(missing_ok=True)
 
 
+def _add_dependency(root: Path, candidate: Path, spec: WheelSpec) -> int:
+    """Junta à árvore do candidato uma dependência fixada, sem sobrepor caminhos."""
+    archive = root / spec.filename
+    _download_wheel(spec, archive)
+    staging = root / "dependency"
+    _, expanded = extract_wheel(archive, staging, spec)
+    existing = {entry.name.casefold() for entry in candidate.iterdir()}
+    entries = sorted(staging.iterdir())
+    if any(entry.name.casefold() in existing for entry in entries):
+        raise ArtifactError("dependência colide com caminhos do candidato")
+    for entry in entries:
+        entry.rename(candidate / entry.name)
+    staging.rmdir()
+    return expanded
+
+
 def _run_smoke(platform: str, approval_comment_id: str) -> dict[str, object]:
     _require_github_smoke_gate()
     expected_platform = "windows" if os.name == "nt" else "linux"
@@ -1040,6 +1094,7 @@ def _run_smoke(platform: str, approval_comment_id: str) -> dict[str, object]:
         _download_wheel(spec, archive)
         candidate = root / "candidate"
         archive_size, expanded_size = extract_wheel(archive, candidate, spec)
+        expanded_size += _add_dependency(root, candidate, NUMPY_WHEELS[platform])
         if platform == "linux":
             result = _run_linux_candidate(candidate, spec, archive_size, expanded_size)
         else:
@@ -1122,4 +1177,9 @@ def main(argv: list[str] | None = None) -> int:
 
 
 if __name__ == "__main__":
-    raise SystemExit(main())
+    # Com `python -m`, este ficheiro corre como __main__ e o f01_sandbox importa-o de
+    # novo como scripts.f01_artifact_smoke. Delegar no módulo importado evita duas
+    # cópias de WheelSpec, que tornavam sempre diferente a especificação comparada.
+    from scripts import f01_artifact_smoke as _module
+
+    raise SystemExit(_module.main())
