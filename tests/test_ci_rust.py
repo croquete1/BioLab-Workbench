@@ -37,11 +37,13 @@ class RustCITests(unittest.TestCase):
         for platform in ('linux', 'win32'):
             for grow in (False, True):
                 totals = ci.verify_output(fixture(platform, grow=grow), platform)
-                self.assertEqual(len(totals), 14)
+                self.assertEqual(len(totals), 15)
                 self.assertEqual(sum(value[1] for value in totals.values()), 8)
                 self.assertEqual(totals['src/lib.rs'][0], 82 + int(grow))
                 self.assertEqual(totals['tests/queue.rs'][0], 47 if platform == 'linux' else 45)
-                self.assertEqual(totals['tests/exchange_process.rs'][0], 9)
+                self.assertEqual(totals['tests/exchange_process.rs'][0], 10)
+                self.assertEqual(totals['tests/recovery.rs'], (8, 0))
+                self.assertEqual(totals['tests/workspace.rs'][0], 31 if platform == 'linux' else 29)
 
     def test_missing_or_reduced_target_cannot_be_compensated(self):
         data = fixture(grow=True)
@@ -111,7 +113,7 @@ class RustCITests(unittest.TestCase):
             run.assert_not_called()
 
     def test_success_identity_baselines_and_platform_differences(self):
-        for platform, expected in (('linux', 239), ('win32', 235)):
+        for platform, expected in (('linux', 251), ('win32', 247)):
             required = ci.required_successes(platform)
             self.assertEqual(set(required), set(ci.MIN_PASSED))
             self.assertEqual(sum(map(len, required.values())), expected)
@@ -155,6 +157,13 @@ class RustCITests(unittest.TestCase):
                         data.replace(f'test {first} ... ok', 'test replacement ... ok', 1)):
             with self.assertRaises(ValueError):
                 ci.verify_output(altered, 'linux')
+        for platform in ('linux', 'win32'):
+            for name in ('retry_waits_for_both_real_process_exit_and_declared_workspace_removal',
+                         'planned_collection_enforces_each_quota_and_refuses_hard_links',
+                         'relocated_or_substituted_workspace_never_produces_a_receipt'):
+                replaced = fixture(platform).replace(f'test {name} ... ok', 'test replacement ... ok')
+                with self.assertRaises(ValueError):
+                    ci.verify_output(replaced, platform)
 
     def test_child_success_must_not_appear_in_outer_report(self):
         data = fixture()
@@ -308,7 +317,7 @@ class RustCITests(unittest.TestCase):
         line_limit = max(map(len, report.splitlines(keepends=True)))
         with (patch.object(ci, 'MAX_LOG_CHARS', len(report)),
               patch.object(ci, 'MAX_LINE_CHARS', line_limit)):
-            self.assertEqual(len(ci.verify_output(report, 'linux')), 14)
+            self.assertEqual(len(ci.verify_output(report, 'linux')), 15)
             with self.assertRaises(ci.LogLimitError):
                 ci.verify_output(report + 'x', 'linux')
             with patch.object(ci, 'MAX_LINE_CHARS', line_limit - 1):
