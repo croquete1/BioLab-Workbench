@@ -533,6 +533,36 @@ class MetadataEndToEndTests(unittest.TestCase):
                              ['invalid', 'coherent', 'coherent'])
             self.assertEqual(report['counts'], {'coherent': 2, 'invalid': 1, 'unreadable': 0})
 
+    def test_native_reopening_and_saved_descriptions_agree_for_every_state_pair(self):
+        from scripts import queue_recovery, queue_summary
+
+        command = [str(CORE), 'check-queue-recovery', '1']
+        docs = {state: f'biolab-queue\t1\n1\tprivate-key\tprivate-adapter\t{state}\t1\n'.encode()
+                for state in queue_summary.STATES}
+        saved = {state: self.producer('describe-queue', data) for state, data in docs.items()}
+        for old, left in docs.items():
+            for new, right in docs.items():
+                with self.subTest(old=old, new=new):
+                    native = run(command, left + b'---\n' + right)
+                    result = queue_recovery.diagnose(saved[old], saved[new])
+                    self.assertNotIn(b'private-', native.stdout + native.stderr)
+                    if result['outcome'] == 'consistent':
+                        self.assertEqual((native.returncode, native.stderr), (0, b''))
+                        summary = json.loads(native.stdout)
+                        self.assertEqual(summary['outcome'], result['outcome'])
+                        for field in ('job_count', 'total_attempts'):
+                            self.assertEqual(summary[field], result['expected'][field])
+                        for state in ('cancelled', 'failed'):
+                            self.assertEqual(summary[state], result['expected']['counts'][state])
+                        self.assertEqual(summary['running_to_interrupted'],
+                                         result['before']['counts']['running'])
+                        for guard in queue_recovery.GUARDS:
+                            self.assertIs(summary[guard], False)
+                    else:
+                        self.assertEqual(result['outcome'], 'divergent')
+                        self.assertEqual((native.returncode, native.stdout), (3, b''))
+                        self.assertTrue(native.stderr)
+
     def test_queue_recovery_and_reader_from_real_producer(self):
         before = (FIXTURES / 'queue-before-v1.tsv').read_bytes().replace(b'\r\n', b'\n')
         snapshots = (before, before.replace(b'\trunning\t', b'\tinterrupted\t'))

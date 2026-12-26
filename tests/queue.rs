@@ -32,6 +32,13 @@ impl Drop for Dir {
     }
 }
 
+fn reopening_projection(before: &[u8], dir: &Dir) -> Option<biolab_core::queue::ReopeningSummary> {
+    let mut pair = before.to_vec();
+    pair.extend_from_slice(b"---\n");
+    pair.extend_from_slice(&fs::read(dir.file()).unwrap());
+    biolab_core::queue::check_reopening(&pair).unwrap()
+}
+
 fn assert_description(dir: &Dir, fixture: &str) {
     // Exercitar o transporte da CLI sobre os bytes persistidos, sem converter o TSV no teste.
     let output = std::process::Command::new(env!("CARGO_BIN_EXE_biolab-core"))
@@ -60,6 +67,11 @@ fn shared_recovery_descriptions_match_persisted_queue_and_second_open() {
         assert_eq!(queue.jobs(), recovered_jobs);
         drop(queue);
         assert_eq!(fs::read(dir.file()).unwrap(), expected.as_bytes());
+        let report = reopening_projection(before.as_bytes(), &dir).unwrap();
+        assert_eq!(report.running_to_interrupted, 2);
+        assert_eq!(report.cancelled, 2);
+        assert_eq!(report.failed, 1);
+        assert_eq!(report.total_attempts, 3007);
         assert_description(&dir, include_str!("fixtures/queue-reopened-v1.json"));
     }
 }
@@ -340,8 +352,13 @@ fn abrupt_owner_exit_recovers_without_removing_sidecar() {
     let mut queue = Queue::open(&dir.file()).unwrap();
     assert_eq!(queue.get(1).unwrap().state, State::Interrupted);
     assert_eq!(queue.get(1).unwrap().attempts, 1);
+    let summary = reopening_projection(&before, &dir).unwrap();
+    assert_eq!(summary.running_to_interrupted, 1);
+    assert_eq!(summary.job_count, 2);
     assert_eq!(queue.start_next().unwrap(), Some(2));
     assert_eq!(queue.get(1).unwrap().state, State::Interrupted);
+    // Já houve uma intervenção após a reabertura.
+    assert!(reopening_projection(&before, &dir).is_none());
     drop(queue);
     assert_eq!(fs::read(&lock).unwrap(), LOCK_MARKER);
     let reopened = Queue::open(&dir.file()).unwrap();
@@ -1174,12 +1191,16 @@ fn forced_owner_death_releases_handle_and_recovers_running_metadata() {
     assert!(!status.unwrap().success());
     assert!(worker_status.success());
     assert_eq!(fs::read(dir.0.join("eof")).unwrap(), b"1");
-    let jobs = biolab_core::queue::parse_document(&before.unwrap()).unwrap();
+    let before = before.unwrap();
+    let jobs = biolab_core::queue::parse_document(&before).unwrap();
     assert_eq!(jobs[0].state, State::Running);
     let reopened = Queue::open(&dir.file()).unwrap();
     assert_eq!(reopened.get(1).unwrap().state, State::Interrupted);
     assert_eq!(reopened.get(1).unwrap().attempts, 1);
     drop(reopened);
+    let summary = reopening_projection(&before, &dir).unwrap();
+    assert_eq!(summary.running_to_interrupted, 1);
+    assert_eq!(summary.total_attempts, 1);
     assert_eq!(fs::read(lock_path(&dir)).unwrap(), LOCK_MARKER);
 }
 

@@ -915,6 +915,55 @@ fn parse_number(value: &str, max: u64) -> Option<u64> {
     crate::adapter::parse_canonical_integer(value, max)
 }
 
+/// Resumo anónimo de duas descrições compatíveis com a reabertura imediata.
+/// Não atesta a origem, a ordem das capturas nem o estado de processos.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ReopeningSummary {
+    pub job_count: usize,
+    pub running_to_interrupted: usize,
+    pub total_attempts: u64,
+    pub cancelled: usize,
+    pub failed: usize,
+}
+
+// O primeiro LF é o terminador obrigatório da primeira fila.
+const REOPENING_BOUNDARY: &[u8] = b"\n---\n";
+pub const MAX_REOPENING_BYTES: u64 = 2 * MAX_FILE_BYTES + REOPENING_BOUNDARY.len() as u64 - 1;
+
+/// Valida dois TSV v1 separados pela linha `---`, sem abrir nem bloquear a fila.
+/// Devolve `None` apenas se ambos forem válidos e o segundo divergir da projeção.
+pub fn check_reopening(input: &[u8]) -> Result<Option<ReopeningSummary>, QueueError> {
+    if input.len() as u64 > MAX_REOPENING_BYTES {
+        return Err(QueueError::FileTooLarge);
+    }
+    let boundary = input
+        .windows(REOPENING_BOUNDARY.len())
+        .position(|window| window == REOPENING_BOUNDARY)
+        .ok_or(QueueError::Corrupt { line: 0 })?;
+    let mut expected = parse_document(&input[..=boundary])?;
+    // Um segundo separador não é uma linha de tarefa válida.
+    let observed = parse_document(&input[boundary + REOPENING_BOUNDARY.len()..])?;
+    let mut summary = ReopeningSummary {
+        job_count: expected.len(),
+        running_to_interrupted: 0,
+        total_attempts: 0,
+        cancelled: 0,
+        failed: 0,
+    };
+    for job in &mut expected {
+        match job.state {
+            State::Running => summary.running_to_interrupted += 1,
+            State::Cancelled => summary.cancelled += 1,
+            State::Failed => summary.failed += 1,
+            State::Queued | State::Interrupted | State::Succeeded => {}
+        }
+        summary.total_attempts += u64::from(job.attempts);
+        job.state = recovered_state(job.state);
+    }
+    // A igualdade estrutural inclui identificador, chave, adaptador, estado e tentativas.
+    Ok((expected == observed).then_some(summary))
+}
+
 /// Valida um ficheiro de fila completo, sem o abrir nem bloquear (para descrição só de leitura).
 pub fn parse_document(bytes: &[u8]) -> Result<Vec<Job>, QueueError> {
     if bytes.len() as u64 > MAX_FILE_BYTES {

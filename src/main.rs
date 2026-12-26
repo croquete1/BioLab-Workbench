@@ -16,11 +16,12 @@ use std::fmt::Write as _;
 use std::io::{self, Read, Write};
 use std::process::ExitCode;
 
-const USAGE: &str = "Utilização: biolab-core check-reference <versão> <identificador> <sha256>\n       biolab-core check-manifest <versão> (TSV em stdin)\n       biolab-core describe-manifest <versão> (TSV em stdin)\n       biolab-core compare-manifests <versão> (dois TSV separados por --- em stdin)\n       biolab-core describe-comparison <versão> (mesmo transporte de comparação)\n       biolab-core describe-pair <versão> (mesmo transporte de comparação)\n       biolab-core check-adapter <versão> (descritor TSV em stdin)\n       biolab-core describe-adapter <versão> (descritor TSV em stdin)\n       biolab-core describe-adapter-catalog <versão> (descritores TSV separados por --- em stdin)\n       biolab-core describe-queue <versão> (ficheiro da fila em stdin)\n       biolab-core check-exchange-log <versão> (lote binário sintético em stdin)";
+const USAGE: &str = "Utilização: biolab-core check-reference <versão> <identificador> <sha256>\n       biolab-core check-manifest <versão> (TSV em stdin)\n       biolab-core describe-manifest <versão> (TSV em stdin)\n       biolab-core compare-manifests <versão> (dois TSV separados por --- em stdin)\n       biolab-core describe-comparison <versão> (mesmo transporte de comparação)\n       biolab-core describe-pair <versão> (mesmo transporte de comparação)\n       biolab-core check-adapter <versão> (descritor TSV em stdin)\n       biolab-core describe-adapter <versão> (descritor TSV em stdin)\n       biolab-core describe-adapter-catalog <versão> (descritores TSV separados por --- em stdin)\n       biolab-core describe-queue <versão> (ficheiro da fila em stdin)\n       biolab-core check-queue-recovery <versão> (dois TSV separados por --- em stdin)\n       biolab-core check-exchange-log <versão> (lote binário sintético em stdin)";
 
 #[derive(Debug)]
 enum CliError {
     Invalid(String),
+    ReopeningMismatch,
     Read,
 }
 
@@ -329,7 +330,7 @@ fn response(
         ));
     }
 
-    if command == "describe-queue" {
+    if command == "describe-queue" || command == "check-queue-recovery" {
         let version = args.next().ok_or_else(|| invalid(USAGE))?;
         if args.next().is_some() {
             return Err(invalid(USAGE));
@@ -340,6 +341,27 @@ fn response(
             .ok_or_else(|| invalid("argumentos com codificação inválida"))?;
         if version != SCHEMA_VERSION {
             return Err(invalid("versão de contrato não suportada"));
+        }
+        if command == "check-queue-recovery" {
+            let limit = usize::try_from(queue::MAX_REOPENING_BYTES).expect("limite cabe em usize");
+            let bytes = read_bounded(input, limit)?;
+            let summary = queue::check_reopening(&bytes)
+                .map_err(|_| invalid("par de filas inválido ou demasiado extenso"))?
+                .ok_or(CliError::ReopeningMismatch)?;
+            return Ok(format!(
+                concat!(
+                    r#"{{"schema_version":1,"scope":"declared_queue_reopening_check","outcome":"consistent","#,
+                    r#""job_count":{},"running_to_interrupted":{},"total_attempts":{},"#,
+                    r#""cancelled":{},"failed":{},"snapshot_verified":false,"same_queue_verified":false,"#,
+                    r#""chronology_verified":false,"recovery_verified":false,"#,
+                    r#""review_verified":false,"execution_authorized":false}}"#,
+                ),
+                summary.job_count,
+                summary.running_to_interrupted,
+                summary.total_attempts,
+                summary.cancelled,
+                summary.failed,
+            ));
         }
         let limit = usize::try_from(queue::MAX_FILE_BYTES).expect("limite cabe em usize");
         let bytes = read_bounded(input, limit)?;
@@ -401,6 +423,13 @@ fn run(
                 1
             } else {
                 2
+            }
+        }
+        Err(CliError::ReopeningMismatch) => {
+            if write_diagnostic(errors, "as filas divergem da reabertura prevista").is_err() {
+                1
+            } else {
+                3
             }
         }
         Err(CliError::Read) => {
@@ -532,6 +561,9 @@ mod tests {
             vec!["describe-queue"],
             vec!["describe-queue", "2"],
             vec!["describe-queue", "1", "extra"],
+            vec!["check-queue-recovery"],
+            vec!["check-queue-recovery", "2"],
+            vec!["check-queue-recovery", "1", "extra"],
         ] {
             let mut output = Vec::new();
             let code = run(
@@ -558,7 +590,12 @@ mod tests {
             use std::os::windows::ffi::OsStringExt;
             OsString::from_wide(&[0xd800])
         };
-        for command in ["describe-queue", "check-manifest", "check-adapter"] {
+        for command in [
+            "describe-queue",
+            "check-queue-recovery",
+            "check-manifest",
+            "check-adapter",
+        ] {
             let values = [OsString::from(command), invalid_version.clone()];
             let mut output = Vec::new();
             let mut errors = Vec::new();
@@ -650,6 +687,45 @@ mod tests {
                 2
             );
             assert!(!errors.is_empty());
+            assert!(output.is_empty());
+        }
+    }
+
+    #[test]
+    fn reopening_reports_transport_failure_even_when_inputs_are_incompatible() {
+        let command = ["check-queue-recovery", "1"];
+        let valid = b"biolab-queue\t1\n---\nbiolab-queue\t1\n";
+        let mismatch = b"biolab-queue\t1\n---\nbiolab-queue\t1\n1\ta\tx\tqueued\t0\n";
+        let mut output = Vec::new();
+        assert_eq!(
+            run(
+                args(&command),
+                &mut PrefixThenFailure { prefix: valid },
+                &mut output,
+                &mut Vec::new(),
+            ),
+            1
+        );
+        assert!(output.is_empty());
+        for fail_on_flush in [false, true] {
+            assert_eq!(
+                run(
+                    args(&command),
+                    &mut &valid[..],
+                    &mut FailingWriter { fail_on_flush },
+                    &mut Vec::new(),
+                ),
+                1
+            );
+            assert_eq!(
+                run(
+                    args(&command),
+                    &mut &mismatch[..],
+                    &mut output,
+                    &mut FailingWriter { fail_on_flush },
+                ),
+                1
+            );
             assert!(output.is_empty());
         }
     }

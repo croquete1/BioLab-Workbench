@@ -90,6 +90,115 @@ fn describes_maximum_queue_with_all_states_and_sparse_ids() {
 }
 
 #[test]
+fn checks_reopening_with_only_aggregates_and_no_queue_identifiers() {
+    let before = include_str!("fixtures/queue-before-v1.tsv").replace("\r\n", "\n");
+    let after = before.replace("\trunning\t", "\tinterrupted\t");
+    let command = ["check-queue-recovery", "1"];
+    let result = run(&command, format!("{before}---\n{after}").as_bytes());
+    assert_eq!(result.status.code(), Some(0));
+    assert!(result.stderr.is_empty());
+    assert_eq!(
+        result.stdout,
+        concat!(
+            r#"{"schema_version":1,"scope":"declared_queue_reopening_check","outcome":"consistent","#,
+            r#""job_count":9,"running_to_interrupted":2,"total_attempts":3007,"#,
+            r#""cancelled":2,"failed":1,"snapshot_verified":false,"same_queue_verified":false,"#,
+            r#""chronology_verified":false,"recovery_verified":false,"#,
+            r#""review_verified":false,"execution_authorized":false}"#,
+            "\n"
+        )
+        .as_bytes()
+    );
+    for unchanged in [after.as_str(), "biolab-queue\t1\n"] {
+        let result = run(&command, format!("{unchanged}---\n{unchanged}").as_bytes());
+        assert_eq!(result.status.code(), Some(0));
+        assert!(result.stderr.is_empty());
+        assert!(String::from_utf8(result.stdout)
+            .unwrap()
+            .contains(r#""running_to_interrupted":0"#));
+    }
+}
+
+#[test]
+fn reopening_distinguishes_changed_records_from_invalid_transport() {
+    let left = "biolab-queue\t1\n3\tprivate-a\tx\trunning\t2\n5\tprivate-b\ty\tfailed\t1\n";
+    let right = left.replace("\trunning\t", "\tinterrupted\t");
+    let header = "biolab-queue\t1\n";
+    let command = ["check-queue-recovery", "1"];
+    for different in [
+        left.to_owned(),
+        header.to_owned(),
+        right.replace("private-b", "private-c"),
+        right.replace("\ty\t", "\tx\t"),
+        right.replace("3\t", "4\t"),
+        right.replace("failed", "cancelled"),
+        right.replace("interrupted", "queued"),
+        right
+            .replace("interrupted\t2", "interrupted\t1")
+            .replace("failed\t1", "failed\t2"),
+        format!("{right}6\tprivate-c\tz\tqueued\t0\n"),
+    ] {
+        let result = run(&command, format!("{left}---\n{different}").as_bytes());
+        assert_eq!(result.status.code(), Some(3));
+        assert!(result.stdout.is_empty());
+        assert_eq!(
+            result.stderr,
+            "as filas divergem da reabertura prevista\n".as_bytes()
+        );
+    }
+    for bad in [
+        String::new(),
+        left.to_owned(),
+        format!("---\n{right}"),
+        format!("{left}---\n"),
+        format!("{left}---\r\n{right}"),
+        format!("{left}---\n{right}---\n{header}"),
+        format!("{left}---\n{}", right.trim_end()),
+        format!("{left}---\n{header}4\tprivate-c\tz\tfailed\t0\n"),
+        format!("{left}---\n{header}4\tprivate-c\tz\tqueued\t0\n3\tprivate-d\tz\tqueued\t0\n"),
+        format!("{header}{}---\n{header}", "x".repeat(2 * 1024 * 1024)),
+    ] {
+        let result = run(&command, bad.as_bytes());
+        assert_eq!(result.status.code(), Some(2));
+        assert!(result.stdout.is_empty());
+        assert_eq!(
+            result.stderr,
+            "par de filas inválido ou demasiado extenso\n".as_bytes()
+        );
+    }
+    let too_large = vec![b'x'; biolab_core::queue::MAX_REOPENING_BYTES as usize + 1];
+    let result = run(&command, &too_large);
+    assert_eq!(result.status.code(), Some(2));
+    assert!(result.stdout.is_empty());
+}
+
+#[test]
+fn reopening_checks_the_last_record_at_capacity() {
+    use biolab_core::queue::{MAX_JOBS, MAX_JOB_ID};
+    use std::fmt::Write as _;
+
+    let mut before = String::from("biolab-queue\t1\n");
+    let prefix = "k".repeat(59);
+    let adapter = "x".repeat(64);
+    for index in 1..=MAX_JOBS {
+        let id = MAX_JOB_ID - (MAX_JOBS - index) as u64;
+        writeln!(before, "{id}\t{prefix}{index:05}\t{adapter}\trunning\t1000").unwrap();
+    }
+    let after = before.replace("\trunning\t", "\tinterrupted\t");
+    let mut pair = format!("{before}---\n{after}");
+    let command = ["check-queue-recovery", "1"];
+    let result = run(&command, pair.as_bytes());
+    assert_eq!(result.status.code(), Some(0));
+    let report = String::from_utf8(result.stdout).unwrap();
+    assert!(report.contains(r#""running_to_interrupted":10000,"total_attempts":10000000"#));
+    pair.truncate(pair.len() - 5);
+    pair.push_str("999\n");
+    let result = run(&command, pair.as_bytes());
+    assert_eq!(result.status.code(), Some(3));
+    assert!(result.stdout.is_empty());
+}
+
+#[test]
 fn rejects_invalid_input_versions_and_arguments_without_output() {
     for (args, input) in [
         (vec!["describe-queue", "2"], &b"biolab-queue\t1\n"[..]),
