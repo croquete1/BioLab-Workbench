@@ -1,0 +1,58 @@
+{
+  "effective_capacity_verified": false,
+  "execution_authorized": false,
+  "inventory": {
+    "compute_capabilities_verified": false,
+    "cpu": {
+      "logical_count": 8,
+      "process_count_source": "os.process_cpu_count",
+      "process_logical_count": 4
+    },
+    "cpu_topology": {
+      "online_logical_count": 8,
+      "reported_core_group_count": 4,
+      "status": "observed"
+    },
+    "graphics": {
+      "devices": [
+        {
+          "vram_status": "unsupported",
+          "vram_total_bytes": null
+        },
+        {
+          "vram_status": "unavailable",
+          "vram_total_bytes": null
+        }
+      ],
+      "status": "partial"
+    },
+    "memory": {
+      "available_bytes": 3221225472,
+      "status": "observed",
+      "total_bytes": 8589934592
+    },
+    "os": "Linux",
+    "schema_version": 6,
+    "storage": {
+      "available_bytes": 12884901888,
+      "scope": "working_directory",
+      "status": "observed",
+      "total_bytes": 68719476736,
+      "used_bytes": 54760833024
+    }
+  },
+  "limits": {
+    "source": "cgroup_v2_current",
+    "status": "observed",
+    "values": {
+      "cpu_period_us": 100000,
+      "cpu_quota_us": 100000,
+      "memory_max_bytes": 134217728,
+      "pids_max": 12
+    }
+  },
+  "parent_limits_verified": false,
+  "resources_reserved": false,
+  "schema_version": 1,
+  "scope": "local_process_observation"
+}

@@ -87,6 +87,16 @@ Para guardar e comparar [os limites do processo no relatório A2](docs/METADATA.
 
 Para consultar [um descritor ou um catálogo com a mesma observação](docs/CORE.md#matriz-com-limites-do-processo), indicar o tipo de inventário em `adapter_resources` ou `adapter_catalog`. Cada linha compara um pedido com os tetos do grupo. As leituras opcionais de VRAM total e livre aparecem em separado.
 
+Para comparar todos os descritores com duas leituras guardadas, executar este exemplo sintético na raiz do projeto. Abrir o novo ficheiro HTML localmente e expandir os detalhes de cada descritor para consultar os tetos do grupo e as distribuições de VRAM.
+
+```sh
+python -B -m scripts.catalog_changes --catalog tests/fixtures/adapter-catalog-v1.json --previous tests/fixtures/catalog-observation-1.json --previous-kind process --current tests/fixtures/catalog-observation-2.json --current-kind process --format html --synthetic --output comparacao-local.html
+```
+
+Para dados próprios, retirar `--synthetic` e indicar os dois ficheiros. Cada tipo pode ser `inventory`, `summary`, `process` ou `process-summary`. As opções `--previous-nvidia`, `--current-nvidia`, `--previous-telemetry` e `--current-telemetry` recebem leituras opcionais separadas. Para integração, usar `--format json` sem `--synthetic`. Sem `--output` a resposta vai para a saída padrão. O programa recusa substituir ficheiros.
+
+A margem é a diferença entre o valor observado e o pedido. A primeira linha do catálogo de exemplo pede 2 GiB de RAM e a leitura passa de 3 para 1 GiB disponíveis. A margem desce 2 GiB. Os tetos do processo são apresentados separadamente. A ordem das leituras é declarada e não há seleção, reserva ou execução.
+
 Consulta adicional para dispositivos NVIDIA, quando disponível:
 
 ```sh

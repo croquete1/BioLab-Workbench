@@ -8,6 +8,16 @@ A [aprovação do proprietário em regime F01 assistido](https://github.com/croq
 
 F01.2 e F01.3 continuam abertas. O job `upstream-smoke` foi ignorado nos dois runs. Mantêm-se todas as exclusões e adiamentos da #575. Antes de qualquer ensaio, demonstrar proveniência, composição e direitos do artefacto específico, qualificar o isolamento e obter revisão e autorização aplicáveis por sistema operativo. Nenhuma distribuição foi admitida.
 
+## F02.1 e F09.1 — comparação do catálogo local
+
+Reserva local #9 pelo agente em `codex/f02-9-a2-recursos-locais`, base `fba7c75cb929aafa058b6ad89efcc768dc8c9a55`. Âmbito em `scripts/catalog_changes.py`, testes correspondentes, README e estado. Aceitação por comparação de todas as linhas com a projeção individual, preservação de dados desconhecidos e recusa de entradas inválidas. Sem execução de adaptadores ou seleção de recursos.
+
+A revisão local `fc545d8181192b8278679d229d6105495cf5615e` acrescenta [a comparação de duas observações](../README.md) em HTML e JSON para até 32 descritores. O [primeiro inventário sintético](../tests/fixtures/catalog-observation-1.json) e o [segundo](../tests/fixtures/catalog-observation-2.json) exercitam a passagem de uma margem positiva a negativa. O programa recusa substituir resultados e mantém os dados de telemetria de cada lado separados.
+
+No Windows x64, Python 3.12.16, passaram 49 testes dos módulos de catálogo, recursos, limites e telemetria. No Linux x64, os sete testes de `test_catalog_changes` passaram em Ubuntu da cache com Python 3.12.3 e módulos portáteis verificados de 3.12.16. O contentor descartável correu sem rede, sem privilégios e sem montagem do anfitrião. As duas comparações sintéticas Linux com Linux e Linux com Windows, com fontes de VRAM diferentes, geraram quatro saídas idênticas nos dois sistemas. O HTML foi verificado estruturalmente, sem ensaio em navegador.
+
+Revisão técnica pelo agente, sem independência. Trabalho preparatório local, sem consulta remota nem integração. F02.1 e F09.1 continuam abertas. Contagem de 4/47 critérios e 1/14 fases.
+
 ## F02.1 e F09.1 — variações de recursos em A2, 25/12/2026
 
 Extensão da reserva local #9 na base `739ca4269595b9d950a69282e97873701389e73a` pelo mesmo agente, para os consumidores `adapter_resources` e `adapter_catalog`, leitura de inventário partilhada com A2, testes e documentação. Verificar os modos de processo, a concordância entre as três apresentações e a manutenção dos formatos históricos. Sem criar regras de admissão, seleção ou novos acessos.
