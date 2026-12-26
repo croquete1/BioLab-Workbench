@@ -78,6 +78,7 @@ COMMON = {
         'queue::tests::failed_rename_cleans_only_the_acquired_temporary',
         'queue::tests::interruption_batch_preserves_state_at_both_persistence_boundaries',
         'queue::tests::observed_requeue_requires_reopen_after_uncertain_durability',
+        'queue::tests::uncertain_guarded_start_never_delivers_a_workspace_or_reuses_the_attempt',
         'queue::tests::outcome_batch_preserves_persistence_boundaries',
         'queue::tests::post_rename_failure_during_recovery_releases_lock_and_preserves_result',
         'queue::tests::post_rename_failure_during_transition_keeps_other_jobs_and_new_state',
@@ -240,6 +241,11 @@ COMMON = {
         'rejects_invalid_input_versions_and_arguments_without_output',
     )),
     'tests/recovery.rs': frozenset((
+        'cancellation_and_terminal_outcomes_allow_cleanup_without_a_retry',
+        'exhausted_attempt_can_be_cleaned_without_reopening_the_retry_gate',
+        'failed_queue_write_reclaims_only_the_unpublished_workspace',
+        'guarded_release_rejects_another_queue_or_a_replaced_job_at_the_same_path',
+        'guarded_start_checks_the_entire_fifo_head_before_creating_a_directory',
         'active_or_uncertain_tree_preserves_files_even_when_the_observer_is_dropped',
         'cancellation_during_release_disposes_only_its_directory_and_blocks_the_batch',
         'empty_plan_rejects_even_an_empty_directory_but_accepts_the_owner_marker',
@@ -279,6 +285,7 @@ COMMON = {
         'substitute_with_a_copied_marker_is_not_the_same_directory',
     )),
     'tests/exchange_process.rs': frozenset((
+        'failed_reopening_does_not_remove_a_live_tree_workspace',
         'confirmed_stop_is_bound_to_attempt_and_does_not_cancel_a_retry',
         'process_exits_require_success_and_a_valid_response_across_reopen',
         'reopening_does_not_prove_cleanup_after_supervisor_loss',

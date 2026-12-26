@@ -507,6 +507,10 @@ impl Queue {
         self.job_index(id).map(|index| &self.jobs[index])
     }
 
+    pub(crate) fn storage_path(&self) -> &Path {
+        &self.path
+    }
+
     fn job_index(&self, id: u64) -> Option<usize> {
         // Filas contíguas admitem acesso direto, inclusive quando começam acima de 1.
         // Confirmar o ID: documentos legados podem ter lacunas.
@@ -635,12 +639,21 @@ impl Queue {
         Ok(ids)
     }
 
+    pub(crate) fn next_for_start(&self) -> Result<Option<&Job>, QueueError> {
+        self.ensure_writable()?;
+        let Some(&id) = self.queued.first() else {
+            return Ok(None);
+        };
+        let job = self.get(id).ok_or(QueueError::UnknownJob)?;
+        job.validate_transition(State::Running)?;
+        Ok(Some(job))
+    }
+
     /// Passa a primeira tarefa `queued` (ordem de submissão) a `running`.
     /// Um registo legado com tentativas esgotadas devolve erro até cancelamento explícito;
     /// não ultrapassa silenciosamente a primeira tarefa da fila.
     pub fn start_next(&mut self) -> Result<Option<u64>, QueueError> {
-        self.ensure_writable()?;
-        let Some(&id) = self.queued.first() else {
+        let Some(id) = self.next_for_start()?.map(|job| job.id) else {
             return Ok(None);
         };
         self.transition(id, State::Running)?;
@@ -1494,6 +1507,50 @@ mod tests {
         let mut reopened = Queue::open(&path).unwrap();
         assert_eq!(reopened.submit_batch(&requests).unwrap(), [1, 2, 1]);
         assert_eq!(reopened.submit("c", "x").unwrap(), 3);
+    }
+
+    #[test]
+    fn uncertain_guarded_start_never_delivers_a_workspace_or_reuses_the_attempt() {
+        use crate::recovery::ReleaseError;
+        use crate::workspace::{OutputPlan, Quota};
+        let fixture = Fixture::new();
+        let path = fixture.file();
+        fs::write(&path, format!("{HEADER}\n2\ta\tx\tqueued\t0\n")).unwrap();
+        let root = path.parent().unwrap().join("areas");
+        fs::create_dir(&root).unwrap();
+        let plan = || {
+            OutputPlan::new(
+                &[],
+                Quota {
+                    max_files: 0,
+                    max_total_bytes: 0,
+                    max_entries: 1,
+                },
+            )
+            .unwrap()
+        };
+        let mut queue = Queue::open_with_sync(&path, fail_sync).unwrap();
+        let job = queue.get(2).unwrap().clone();
+        assert!(matches!(
+            queue.start_guarded(&job, &root, plan()),
+            Err(ReleaseError::Queue(QueueError::DurabilityUncertain(_)))
+        ));
+        assert_indexes(&queue);
+        assert_eq!(queue.get(2).unwrap().state, State::Running);
+        assert_eq!(
+            queue.jobs(),
+            parse_document(&fs::read(&path).unwrap()).unwrap()
+        );
+        assert!(matches!(
+            queue.start_guarded(&job, &root, plan()),
+            Err(ReleaseError::Queue(QueueError::ReopenRequired))
+        ));
+        assert!(fs::read_dir(root).unwrap().next().is_none());
+        drop(queue);
+        let mut queue = Queue::open(&path).unwrap();
+        let job = queue.get(2).unwrap();
+        assert_eq!((job.state, job.attempts), (State::Interrupted, 1));
+        assert_eq!(queue.start_next().unwrap(), None);
     }
 
     #[test]

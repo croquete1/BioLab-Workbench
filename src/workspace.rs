@@ -47,6 +47,10 @@ pub struct OutputPlan {
 }
 
 impl OutputPlan {
+    pub(crate) fn allows(&self, relative: &str) -> bool {
+        self.files.contains(relative)
+    }
+
     pub fn new(paths: &[&str], quota: Quota) -> Result<Self, WorkspaceError> {
         if paths.len() > MAX_PLANNED_OUTPUTS {
             return Err(WorkspaceError::TooManyFiles);
@@ -211,11 +215,12 @@ struct Identity {
 enum Cleanup {
     Automatic,
     PendingObservation,
+    RemovalUnconfirmed,
     Removed,
 }
 
 /// Diretório exclusivo de uma tarefa. É removido em `finish` ou, por melhor esforço, em `Drop`.
-/// Transferir a posse para `PendingRecovery` exige confirmação explícita antes da remoção.
+/// A posse por `GuardedAttempt` exige confirmação explícita antes da remoção.
 #[derive(Debug)]
 pub struct TaskWorkspace {
     root: PathBuf,
@@ -278,6 +283,9 @@ impl TaskWorkspace {
     /// sejam diretórios reais e um destino existente que não seja ficheiro regular. As
     /// verificações são por caminho: não protegem contra substituição concorrente.
     pub fn output_path(&self, relative: &str) -> Result<PathBuf, WorkspaceError> {
+        if matches!(self.cleanup, Cleanup::RemovalUnconfirmed | Cleanup::Removed) {
+            return Err(WorkspaceError::IdentityChanged);
+        }
         let parts = parse_output_path(relative)?;
         self.verify_identity()?;
         let mut path = self.path.clone();
@@ -397,6 +405,14 @@ impl TaskWorkspace {
         self.cleanup = Cleanup::PendingObservation;
     }
 
+    pub(crate) fn removed(&self) -> Result<bool, WorkspaceError> {
+        match self.cleanup {
+            Cleanup::PendingObservation => Ok(false),
+            Cleanup::Removed => Ok(true),
+            _ => Err(WorkspaceError::IdentityChanged),
+        }
+    }
+
     pub(crate) fn finish_observed(&mut self, plan: &OutputPlan) -> Result<(), WorkspaceError> {
         if self.cleanup != Cleanup::PendingObservation {
             return Err(WorkspaceError::IdentityChanged);
@@ -405,6 +421,13 @@ impl TaskWorkspace {
         // excedida ou dúvida sobre a identidade. Revalidar antes de remover.
         self.verify_location()?;
         let inventory = removal::Inventory::capture(self, plan)?;
+        self.remove_inventory(inventory)
+    }
+
+    fn remove_inventory(&mut self, inventory: removal::Inventory) -> Result<(), WorkspaceError> {
+        // Após iniciar a remoção, um erro ou pânico exige reconciliação.
+        // Nunca adotar um novo inventário por cima de uma remoção parcial.
+        self.cleanup = Cleanup::RemovalUnconfirmed;
         inventory.remove(self)?;
         // try_exists seguiria uma ligação pendente criada no mesmo caminho.
         match fs::symlink_metadata(&self.path) {
@@ -527,7 +550,7 @@ impl Walk<'_> {
                 }
                 self.visit(&entry.path(), &relative, depth + 1)?;
             } else if kind.is_file() {
-                if self.plan.is_some_and(|p| !p.files.contains(&relative))
+                if self.plan.is_some_and(|p| !p.allows(&relative))
                     || !is_real_file(&entry.path(), &metadata)
                 {
                     return Err(WorkspaceError::ForbiddenEntry);

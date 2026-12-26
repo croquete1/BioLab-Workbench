@@ -6,7 +6,7 @@ use biolab_core::exchange_io::{read_response, write_request, TransportError};
 use biolab_core::queue::{
     ProcessCleanup, ProcessEnd, ProcessReport, Queue, QueueError, RecoveryError, State,
 };
-use biolab_core::recovery::{PendingRecovery, ReleaseError};
+use biolab_core::recovery::ReleaseError;
 use biolab_core::workspace::{OutputPlan, Quota, TaskWorkspace, WorkspaceError};
 use std::fs;
 use std::io::{self, Cursor, Read, Write};
@@ -559,6 +559,62 @@ fn reopening_does_not_prove_cleanup_after_supervisor_loss() {
     }
 }
 
+fn supervisor_plan() -> OutputPlan {
+    OutputPlan::new(
+        &[
+            "leader.pid",
+            "worker.pid",
+            "entered",
+            "ready",
+            "supervised",
+            "observed",
+            "release",
+        ],
+        Quota {
+            max_files: 7,
+            max_entries: 9,
+            max_total_bytes: 20,
+        },
+    )
+    .unwrap()
+}
+
+#[test]
+fn failed_reopening_does_not_remove_a_live_tree_workspace() {
+    let owner = TaskWorkspace::create(&std::env::temp_dir(), "guard").unwrap();
+    let path = owner.path().join("queue.tsv");
+    let mut queue = Queue::open(&path).unwrap();
+    queue.submit("first", "fixture-adapter").unwrap();
+    let expected = queue.get(1).unwrap().clone();
+    let area = queue
+        .start_guarded(&expected, owner.path(), supervisor_plan())
+        .unwrap();
+    let before = fs::read(&path).unwrap();
+    let root = area.path().to_owned();
+    // O primeiro escritor conserva o lock. Simular o abandono da guarda ao
+    // falhar uma reabertura enquanto o observador ainda espera autorização.
+    let ((locked, preserved), stopped) = with_supervisor_loss("observe", &root, || {
+        let locked = matches!(Queue::open(&path), Err(QueueError::Locked));
+        drop(area);
+        (
+            locked,
+            root.join("worker.pid").is_file() && root.join("observed").is_file(),
+        )
+    });
+    assert!(locked && preserved);
+    assert_eq!(stopped, ProcessCleanup::ConfirmedEmpty);
+    assert_eq!(fs::read(&path).unwrap(), before);
+    drop(queue);
+    let mut queue = Queue::open(&path).unwrap();
+    let job = queue.get(1).unwrap();
+    assert_eq!((job.state, job.attempts), (State::Interrupted, 1));
+    assert_eq!(queue.start_next().unwrap(), None);
+    drop(queue);
+    assert!(root.join("worker.pid").is_file());
+    owner.finish().unwrap();
+    assert!(!root.try_exists().unwrap());
+}
+
 #[test]
 fn retry_waits_for_both_real_process_exit_and_declared_workspace_removal() {
     for (mode, extra) in [
@@ -570,38 +626,21 @@ fn retry_waits_for_both_real_process_exit_and_declared_workspace_removal() {
         let path = owner.path().join("queue.tsv");
         let mut queue = Queue::open(&path).unwrap();
         queue.submit("first", "fixture-adapter").unwrap();
-        assert_eq!(queue.start_batch(1).unwrap(), [(1, 1)]);
-        let tree = TaskWorkspace::create(owner.path(), "tree").unwrap();
-        let root = tree.path().to_owned();
-        let plan = OutputPlan::new(
-            &[
-                "leader.pid",
-                "worker.pid",
-                "entered",
-                "ready",
-                "supervised",
-                "observed",
-                "release",
-            ],
-            Quota {
-                max_files: 7,
-                max_entries: 9,
-                max_total_bytes: 20,
-            },
-        )
-        .unwrap();
+        let expected = queue.get(1).unwrap().clone();
+        let mut area = queue
+            .start_guarded(&expected, owner.path(), supervisor_plan())
+            .unwrap();
+        let root = area.path().to_owned();
         if extra {
             fs::write(root.join("unknown"), b"x").unwrap();
         }
-        let mut area = Some(tree);
         let (pending, stopped) = with_supervisor_loss(mode, &root, || {
             drop(queue);
             let queue = Queue::open(&path)?;
-            let attempt = queue.interrupted_attempt(1, 1, "fixture-adapter")?;
-            let before = fs::read(&path)?;
-            let mut pending = PendingRecovery::new(attempt, area.take().unwrap(), plan);
+            let before = fs::read(&path).map_err(QueueError::from)?;
+            let mut pending = area.recovery(&queue)?;
             let active = pending.release(ProcessCleanup::ProcessesRemaining);
-            Ok::<_, QueueError>((queue, pending, before, active))
+            Ok::<_, ReleaseError>((queue, pending, before, active))
         });
         let (mut queue, mut recovery, before, active) = pending.unwrap();
         assert!(matches!(
@@ -634,7 +673,7 @@ fn retry_waits_for_both_real_process_exit_and_declared_workspace_removal() {
             assert_eq!(queue.start_next().unwrap(), None);
             assert_eq!(fs::read(&path).unwrap(), before);
         }
-        drop(recovery);
+        drop(area);
         drop(queue);
         let reopened = Queue::open(&path).unwrap();
         let job = reopened.get(1).unwrap();

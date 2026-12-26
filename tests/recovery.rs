@@ -1,7 +1,7 @@
 //! Integração F02.2/F02.3 em diretórios sintéticos próprios. Sem executor.
 
 use biolab_core::queue::{ProcessCleanup, Queue, QueueError, RecoveryError, State, MAX_JOBS};
-use biolab_core::recovery::{PendingRecovery, ReleaseError};
+use biolab_core::recovery::{GuardedAttempt, ReleaseError};
 use biolab_core::workspace::{OutputPlan, Quota, TaskWorkspace, WorkspaceError, OWNER_MARKER};
 use std::fs;
 
@@ -12,34 +12,261 @@ const QUOTA: Quota = Quota {
     max_entries: 4,
 };
 
-fn interrupted() -> (TaskWorkspace, Queue) {
+fn queued() -> (TaskWorkspace, Queue) {
     // O pai é o dono exterior dos descartáveis, inclusive dos que a prova deve preservar.
     let root = TaskWorkspace::create(&std::env::temp_dir(), "recovery-case").unwrap();
     let mut queue = Queue::open(&root.path().join("queue.tsv")).unwrap();
     queue
         .submit_batch(&[("a", "fixture"), ("b", "fixture")])
         .unwrap();
-    queue.start_batch(2).unwrap();
-    queue.interrupt_batch(&[1, 2]).unwrap();
     (root, queue)
 }
 
-fn pending(root: &TaskWorkspace, queue: &Queue, id: u64) -> PendingRecovery {
-    let area = TaskWorkspace::create(root.path(), "child").unwrap();
+fn plan() -> OutputPlan {
+    OutputPlan::new(&["out/item"], QUOTA).unwrap()
+}
+
+fn start(root: &TaskWorkspace, queue: &mut Queue, id: u64) -> GuardedAttempt {
+    let job = queue.get(id).unwrap().clone();
+    let area = queue.start_guarded(&job, root.path(), plan()).unwrap();
     fs::write(area.output_path("out/item").unwrap(), b"abc").unwrap();
-    PendingRecovery::new(
-        queue.interrupted_attempt(id, 1, "fixture").unwrap(),
-        area,
-        OutputPlan::new(&["out/item"], QUOTA).unwrap(),
+    area
+}
+
+fn interrupted() -> (TaskWorkspace, Queue, GuardedAttempt) {
+    let (root, mut queue) = queued();
+    let area = start(&root, &mut queue, 1);
+    queue.interrupt(1).unwrap();
+    queue.cancel(2).unwrap();
+    (root, queue, area)
+}
+
+fn interrupted_pair() -> (TaskWorkspace, Queue, GuardedAttempt, GuardedAttempt) {
+    let (root, mut queue) = queued();
+    let first = start(&root, &mut queue, 1);
+    let second = start(&root, &mut queue, 2);
+    queue.interrupt_batch(&[1, 2]).unwrap();
+    (root, queue, first, second)
+}
+
+#[test]
+fn guarded_start_checks_the_entire_fifo_head_before_creating_a_directory() {
+    let (root, mut queue) = queued();
+    let path = root.path().join("queue.tsv");
+    let before = fs::read(&path).unwrap();
+    let first = queue.get(1).unwrap().clone();
+    let mut wrong = vec![queue.get(2).unwrap().clone()];
+    for index in 0..5 {
+        let mut job = first.clone();
+        match index {
+            0 => job.id = 2,
+            1 => job.key = "other".to_string(),
+            2 => job.adapter_id = "other".to_string(),
+            3 => job.attempts += 1,
+            _ => job.state = State::Running,
+        }
+        wrong.push(job);
+    }
+    let missing = root.path().join("missing");
+    for job in &wrong {
+        assert!(matches!(
+            queue.start_guarded(job, &missing, plan()),
+            Err(ReleaseError::NotCurrentHead)
+        ));
+    }
+    assert!(matches!(
+        queue.start_guarded(&first, &missing, plan()),
+        Err(ReleaseError::Workspace(WorkspaceError::InvalidRoot))
+    ));
+    let impossible = OutputPlan::new(
+        &[],
+        Quota {
+            max_entries: 0,
+            ..QUOTA
+        },
     )
+    .unwrap();
+    assert!(matches!(
+        queue.start_guarded(&first, root.path(), impossible),
+        Err(ReleaseError::Workspace(WorkspaceError::TooManyEntries))
+    ));
+    assert_eq!(fs::read(path).unwrap(), before);
+    assert_eq!(queue.get(1), Some(&first));
+    assert!(fs::read_dir(root.path())
+        .unwrap()
+        .all(|e| e.unwrap().file_type().unwrap().is_file()));
+    let mut area = start(&root, &mut queue, 1);
+    assert!(matches!(
+        queue.start_guarded(&first, root.path(), plan()),
+        Err(ReleaseError::NotCurrentHead)
+    ));
+    queue.cancel(1).unwrap();
+    area.finish(EMPTY).unwrap();
+}
+
+#[test]
+fn failed_queue_write_reclaims_only_the_unpublished_workspace() {
+    let (root, mut queue) = queued();
+    let job = queue.get(1).unwrap().clone();
+    let path = root.path().join("queue.tsv");
+    let saved = root.path().join("saved");
+    let before = fs::read(&path).unwrap();
+    fs::rename(&path, &saved).unwrap();
+    fs::create_dir(&path).unwrap();
+    let sibling = root.path().join("sibling");
+    fs::create_dir(&sibling).unwrap();
+    fs::write(sibling.join("keep"), b"keep").unwrap();
+    let names = || {
+        let mut all: Vec<_> = fs::read_dir(root.path())
+            .unwrap()
+            .map(|entry| entry.unwrap().file_name())
+            .collect();
+        all.sort();
+        all
+    };
+    let expected = names();
+    assert!(matches!(
+        queue.start_guarded(&job, root.path(), plan()),
+        Err(ReleaseError::Queue(QueueError::Io(_)))
+    ));
+    assert_eq!(names(), expected);
+    assert_eq!(fs::read(&saved).unwrap(), before);
+    assert_eq!(fs::read(sibling.join("keep")).unwrap(), b"keep");
+    assert_eq!(queue.get(1), Some(&job));
+    fs::remove_dir(&path).unwrap();
+    fs::rename(saved, path).unwrap();
+    let mut area = start(&root, &mut queue, 1);
+    assert_eq!(queue.get(1).unwrap().attempts, 1);
+    area.finish(EMPTY).unwrap();
+}
+
+#[test]
+fn guarded_release_rejects_another_queue_or_a_replaced_job_at_the_same_path() {
+    let (root, queue, mut area) = interrupted();
+    let path = root.path().join("queue.tsv");
+    let copy = root.path().join("copy.tsv");
+    fs::copy(&path, &copy).unwrap();
+    let other = Queue::open(&copy).unwrap();
+    assert!(matches!(
+        area.recovery(&other),
+        Err(ReleaseError::DifferentJob)
+    ));
+    drop(queue);
+    let original = fs::read_to_string(&path).unwrap();
+    for (from, to) in [
+        ("\ta\t", "\tz\t"),
+        ("\tfixture\t", "\tother\t"),
+        ("interrupted\t1", "interrupted\t2"),
+    ] {
+        let changed = original.replacen(from, to, 1);
+        assert_ne!(original, changed);
+        fs::write(&path, &changed).unwrap();
+        let changed_queue = Queue::open(&path).unwrap();
+        let refused = area.recovery(&changed_queue);
+        match from {
+            "\ta\t" => assert!(matches!(refused, Err(ReleaseError::DifferentJob))),
+            "\tfixture\t" => assert!(matches!(
+                refused,
+                Err(ReleaseError::Queue(QueueError::InvalidAdapter))
+            )),
+            _ => assert!(matches!(
+                refused,
+                Err(ReleaseError::Queue(QueueError::StaleAttempt { .. }))
+            )),
+        }
+        assert_eq!(fs::read_to_string(&path).unwrap(), changed);
+        assert_eq!(fs::read(area.path().join("out/item")).unwrap(), b"abc");
+    }
+    fs::write(&path, original).unwrap();
+    let mut queue = Queue::open(&path).unwrap();
+    let receipt = area.recovery(&queue).unwrap().release(EMPTY).unwrap();
+    assert!(matches!(
+        area.recovery(&queue),
+        Err(ReleaseError::AlreadyReleased)
+    ));
+    queue.requeue_released(&[&receipt]).unwrap();
+    assert_eq!(queue.start_batch(1).unwrap(), [(1, 2)]);
+}
+
+#[test]
+fn cancellation_and_terminal_outcomes_allow_cleanup_without_a_retry() {
+    for state in [State::Cancelled, State::Failed, State::Succeeded] {
+        let (root, mut queue) = queued();
+        let mut area = start(&root, &mut queue, 1);
+        assert!(matches!(
+            area.output_path("other/item"),
+            Err(WorkspaceError::InvalidOutputPath)
+        ));
+        assert!(!area.path().join("other").try_exists().unwrap());
+        assert!(matches!(
+            area.recovery(&queue),
+            Err(ReleaseError::Queue(QueueError::InvalidTransition {
+                from: State::Running,
+                ..
+            }))
+        ));
+        match state {
+            State::Cancelled => queue.cancel(1).unwrap(),
+            State::Failed => queue.fail(1).unwrap(),
+            _ => queue.succeed(1).unwrap(),
+        }
+        let path = root.path().join("queue.tsv");
+        let before = fs::read(&path).unwrap();
+        assert!(area.recovery(&queue).is_err());
+        for tree in [
+            ProcessCleanup::ProcessesRemaining,
+            ProcessCleanup::Unconfirmed,
+        ] {
+            assert!(matches!(
+                area.finish(tree),
+                Err(ReleaseError::Observation(_))
+            ));
+            assert_eq!(fs::read(area.path().join("out/item")).unwrap(), b"abc");
+        }
+        area.finish(EMPTY).unwrap();
+        assert!(!area.path().try_exists().unwrap());
+        assert!(matches!(
+            area.finish(EMPTY),
+            Err(ReleaseError::AlreadyReleased)
+        ));
+        assert_eq!(fs::read(&path).unwrap(), before);
+        assert_eq!(queue.get(1).unwrap().state, state);
+    }
+}
+
+#[test]
+fn exhausted_attempt_can_be_cleaned_without_reopening_the_retry_gate() {
+    let root = TaskWorkspace::create(&std::env::temp_dir(), "exhausted").unwrap();
+    let path = root.path().join("queue.tsv");
+    fs::write(
+        &path,
+        format!(
+            "{}\n1\ta\tfixture\tqueued\t999\n",
+            biolab_core::queue::HEADER
+        ),
+    )
+    .unwrap();
+    let mut queue = Queue::open(&path).unwrap();
+    let mut area = start(&root, &mut queue, 1);
+    queue.interrupt(1).unwrap();
+    let before = fs::read(&path).unwrap();
+    assert!(matches!(
+        area.recovery(&queue),
+        Err(ReleaseError::Queue(QueueError::TooManyAttempts))
+    ));
+    area.finish(EMPTY).unwrap();
+    assert!(!area.path().try_exists().unwrap());
+    assert_eq!(fs::read(path).unwrap(), before);
+    assert_eq!(queue.start_next().unwrap(), None);
+    assert_eq!(queue.get(1).unwrap().attempts, 1000);
 }
 
 #[test]
 fn active_or_uncertain_tree_preserves_files_even_when_the_observer_is_dropped() {
-    let (root, mut queue) = interrupted();
+    let (root, mut queue, mut area) = interrupted();
     let path = root.path().join("queue.tsv");
     let before = fs::read(&path).unwrap();
-    let mut recovery = pending(&root, &queue, 1);
+    let mut recovery = area.recovery(&queue).unwrap();
     let item = recovery.path().join("out/item");
     assert!(matches!(
         recovery.release(ProcessCleanup::ProcessesRemaining),
@@ -49,7 +276,7 @@ fn active_or_uncertain_tree_preserves_files_even_when_the_observer_is_dropped() 
         recovery.release(ProcessCleanup::Unconfirmed),
         Err(ReleaseError::Observation(RecoveryError::CleanupUnconfirmed))
     ));
-    drop(recovery);
+    drop(area);
     assert_eq!(fs::read(item).unwrap(), b"abc");
     assert_eq!(queue.start_next().unwrap(), None);
     assert_eq!(fs::read(path).unwrap(), before);
@@ -57,12 +284,12 @@ fn active_or_uncertain_tree_preserves_files_even_when_the_observer_is_dropped() 
 
 #[test]
 fn unwinding_preserves_the_pending_directory_and_its_owner_marker() {
-    let (root, queue) = interrupted();
-    let recovery = pending(&root, &queue, 1);
-    let path = recovery.path().to_owned();
+    let (_root, queue, mut area) = interrupted();
+    let path = area.path().to_owned();
     let marker = fs::read(path.join(OWNER_MARKER)).unwrap();
+    let queue_ref = &queue;
     let unwound = std::panic::catch_unwind(move || {
-        let _owned = recovery;
+        let _owned = area.recovery(queue_ref).unwrap();
         panic!("synthetic observer interruption");
     });
     assert!(unwound.is_err());
@@ -73,23 +300,23 @@ fn unwinding_preserves_the_pending_directory_and_its_owner_marker() {
 
 #[test]
 fn empty_plan_rejects_even_an_empty_directory_but_accepts_the_owner_marker() {
-    let (root, mut queue) = interrupted();
-    let area = TaskWorkspace::create(root.path(), "none").unwrap();
+    let (root, mut queue) = queued();
+    let job = queue.get(1).unwrap().clone();
+    let plan = OutputPlan::new(
+        &[],
+        Quota {
+            max_files: 0,
+            max_total_bytes: 0,
+            max_entries: 2,
+        },
+    )
+    .unwrap();
+    let mut area = queue.start_guarded(&job, root.path(), plan).unwrap();
     let folder = area.path().join("unlisted");
     fs::create_dir(&folder).unwrap();
-    let mut recovery = PendingRecovery::new(
-        queue.interrupted_attempt(1, 1, "fixture").unwrap(),
-        area,
-        OutputPlan::new(
-            &[],
-            Quota {
-                max_files: 0,
-                max_total_bytes: 0,
-                max_entries: 2,
-            },
-        )
-        .unwrap(),
-    );
+    queue.interrupt(1).unwrap();
+    queue.cancel(2).unwrap();
+    let mut recovery = area.recovery(&queue).unwrap();
     let error = recovery.release(EMPTY).unwrap_err();
     assert!(matches!(
         error,
@@ -105,8 +332,8 @@ fn empty_plan_rejects_even_an_empty_directory_but_accepts_the_owner_marker() {
 
 #[test]
 fn failed_preflight_never_removes_an_accepted_prefix_or_widens_the_plan() {
-    let (root, mut queue) = interrupted();
-    let mut recovery = pending(&root, &queue, 1);
+    let (_root, mut queue, mut area) = interrupted();
+    let mut recovery = area.recovery(&queue).unwrap();
     let path = recovery.path().to_owned();
     let item = path.join("out/item");
     let extra = path.join("extra");
@@ -139,8 +366,8 @@ fn failed_preflight_never_removes_an_accepted_prefix_or_widens_the_plan() {
 
 #[test]
 fn relocated_or_substituted_workspace_never_produces_a_receipt() {
-    let (root, mut queue) = interrupted();
-    let mut recovery = pending(&root, &queue, 1);
+    let (root, mut queue, mut area) = interrupted();
+    let mut recovery = area.recovery(&queue).unwrap();
     let path = recovery.path().to_owned();
     let moved = root.path().join("moved");
     fs::rename(&path, &moved).unwrap();
@@ -154,7 +381,7 @@ fn relocated_or_substituted_workspace_never_produces_a_receipt() {
         recovery.release(EMPTY),
         Err(ReleaseError::Workspace(WorkspaceError::IdentityChanged))
     ));
-    drop(recovery);
+    drop(area);
     assert!(path.join(OWNER_MARKER).is_file());
     assert_eq!(fs::read(moved.join("out/item")).unwrap(), b"abc");
     assert_eq!(queue.start_next().unwrap(), None);
@@ -162,8 +389,8 @@ fn relocated_or_substituted_workspace_never_produces_a_receipt() {
 
 #[test]
 fn linked_file_blocks_disposal_and_preserves_both_names() {
-    let (root, queue) = interrupted();
-    let mut recovery = pending(&root, &queue, 1);
+    let (root, queue, mut area) = interrupted();
+    let mut recovery = area.recovery(&queue).unwrap();
     let inside = recovery.path().join("out/item");
     let outside = root.path().join("unrelated");
     fs::hard_link(&inside, &outside).unwrap();
@@ -171,16 +398,16 @@ fn linked_file_blocks_disposal_and_preserves_both_names() {
         recovery.release(EMPTY),
         Err(ReleaseError::Workspace(WorkspaceError::ForbiddenEntry))
     ));
-    drop(recovery);
+    drop(area);
     assert_eq!(fs::read(inside).unwrap(), b"abc");
     assert_eq!(fs::read(outside).unwrap(), b"abc");
 }
 
 #[test]
 fn released_batch_is_atomic_fifo_and_rejects_replayed_receipts() {
-    let (root, mut queue) = interrupted();
-    let first = pending(&root, &queue, 1).release(EMPTY).unwrap();
-    let second = pending(&root, &queue, 2).release(EMPTY).unwrap();
+    let (root, mut queue, mut area, mut other_area) = interrupted_pair();
+    let first = area.recovery(&queue).unwrap().release(EMPTY).unwrap();
+    let second = other_area.recovery(&queue).unwrap().release(EMPTY).unwrap();
     let path = root.path().join("queue.tsv");
     let before = fs::read(&path).unwrap();
     queue.requeue_released(&[]).unwrap();
@@ -226,9 +453,9 @@ fn released_batch_is_atomic_fifo_and_rejects_replayed_receipts() {
 
 #[test]
 fn cancellation_during_release_disposes_only_its_directory_and_blocks_the_batch() {
-    let (root, mut queue) = interrupted();
-    let first = pending(&root, &queue, 1).release(EMPTY).unwrap();
-    let mut second = pending(&root, &queue, 2);
+    let (root, mut queue, mut area, mut other_area) = interrupted_pair();
+    let first = area.recovery(&queue).unwrap().release(EMPTY).unwrap();
+    let mut second = other_area.recovery(&queue).unwrap();
     let other = TaskWorkspace::create(root.path(), "child").unwrap();
     let sentinel = other.output_path("out/item").unwrap();
     fs::write(&sentinel, b"other").unwrap();

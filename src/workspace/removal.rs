@@ -136,13 +136,28 @@ mod tests {
     #[test]
     fn late_entries_are_never_swept_even_when_their_name_was_allowed() {
         for relative in ["optional", "extra", "out/extra"] {
-            let (_root, area, snapshot) = snapshot();
+            let (_root, mut area, snapshot) = snapshot();
             let late = area.path().join(relative);
             fs::write(&late, b"new").unwrap();
-            assert!(snapshot.remove(&area).is_err());
+            assert!(area.remove_inventory(snapshot).is_err());
             // A remoção parcial do prefixo conhecido nunca é uma confirmação.
             assert!(!area.path().join("out/item").try_exists().unwrap());
             assert!(area.path().join(OWNER_MARKER).is_file());
+            assert!(area.removed().is_err());
+            assert!(area.output_path("out/item").is_err());
+            let wider = OutputPlan::new(
+                &["optional", "extra", "out/extra"],
+                Quota {
+                    max_files: 3,
+                    max_entries: 5,
+                    max_total_bytes: 9,
+                },
+            )
+            .unwrap();
+            assert!(matches!(
+                area.finish_observed(&wider),
+                Err(WorkspaceError::IdentityChanged)
+            ));
             drop(area);
             assert_eq!(fs::read(late).unwrap(), b"new");
         }
