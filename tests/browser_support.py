@@ -1,6 +1,10 @@
 """Infraestrutura partilhada das provas Chromium, sem instalar browsers."""
 import errno
+import os
+from pathlib import PurePosixPath
 import re
+import stat
+import sys
 import tempfile
 import time
 
@@ -27,6 +31,73 @@ FORBIDDEN_SWITCHES = frozenset({
     'no-proxy-server', 'proxy-auto-detect', 'proxy-pac-url', 'proxy-bypass-list',
     'ignore-certificate-errors', 'remote-allow-origins',
 })
+
+
+# Alternativa para instalações locais sem wrapper no PATH. Nunca escolher
+# automaticamente entre caches pessoais, perfis, versões ou caminhos do cliente.
+LINUX_BUNDLES = (
+    '/opt/chrome-linux64/chrome',
+    '/opt/chrome-for-testing/chrome-linux64/chrome',
+    '/opt/google/chrome-for-testing/chrome',
+    '/opt/chrome-linux/chrome',
+    '/opt/chromium/chromium',
+    '/usr/lib64/chromium/chromium',
+    '/usr/lib/chromium-browser/chromium',
+    '/usr/local/lib/chromium/chromium',
+)
+_ELF_MACHINES = {'x86_64': 62, 'aarch64': 183}
+_ELF_HEADER_BYTES = 64
+
+
+def _system_owned(info: os.stat_result) -> bool:
+    return info.st_uid == 0 and not info.st_mode & (stat.S_IWGRP | stat.S_IWOTH)
+
+
+def _regular_program(info: os.stat_result) -> bool:
+    return (_system_owned(info) and stat.S_ISREG(info.st_mode) and info.st_nlink == 1
+            and not info.st_mode & (stat.S_ISUID | stat.S_ISGID)
+            and info.st_mode & 0o111 != 0 and info.st_size >= _ELF_HEADER_BYTES)
+
+
+def _native_elf(header: bytes, machine: int) -> bool:
+    # ELF64 little-endian, executável ou PIE. Não atesta o fornecedor do pacote.
+    return (len(header) == _ELF_HEADER_BYTES and header[:7] == b'\x7fELF\x02\x01\x01'
+            and int.from_bytes(header[16:18], 'little') in (2, 3)
+            and int.from_bytes(header[18:20], 'little') == machine
+            and int.from_bytes(header[20:24], 'little') == 1
+            and int.from_bytes(header[52:54], 'little') == _ELF_HEADER_BYTES
+            and int.from_bytes(header[56:58], 'little') > 0)
+
+
+def verified_linux_bundle(candidate: str) -> bool:
+    """Pré-condições adicionais só para o último recurso em caminhos fixos."""
+    if sys.platform != 'linux' or candidate not in LINUX_BUNDLES:
+        return False
+    try:
+        machine = _ELF_MACHINES.get(os.uname().machine)
+        if machine is None:
+            return False
+        for parent in reversed(PurePosixPath(candidate).parents):
+            info = os.lstat(parent)
+            if not stat.S_ISDIR(info.st_mode) or not _system_owned(info):
+                return False
+        before = os.lstat(candidate)
+        if not _regular_program(before):
+            return False
+        fd = os.open(candidate, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC)
+        try:
+            current = os.fstat(fd)
+            if not _regular_program(current) or not os.path.samestat(before, current):
+                return False
+            header = os.read(fd, _ELF_HEADER_BYTES)
+            after = os.lstat(candidate)
+            return (_native_elf(header, machine) and _regular_program(after)
+                    and os.path.samestat(current, after)
+                    and before.st_size == current.st_size == after.st_size)
+        finally:
+            os.close(fd)
+    except OSError:
+        return False
 
 
 def workspace_browser_evidence(host: str, renderer: object, product: object,

@@ -49,6 +49,7 @@ regressões da descoberta de Chromium elevam o piso de browser a 16.
 Três verificações do arranque efetivo elevam o piso unitário a 846.
 Incluir também duas falhas de limpeza do perfil, os limites de processos
 no dossier e três percursos de teclado já existentes (849 e 33).
+F02 #11: quatro provas adicionais da seleção de instalações Linux (853).
 Estas adições ainda não têm validação remota.
 Alterações deliberadas da referência exigem revisão explícita.
 """
@@ -182,6 +183,10 @@ REQUIRED_TESTS = {
         'test_browser_support.BrowserStartupTests.test_target_readiness_recovers_only_transient_transport',
         'test_browser_support.BrowserStartupTests.test_target_timeout_has_absolute_budget_and_rejects_late_reply',
         'test_browser_support.BrowserStartupTests.test_target_timeout_recovers_once_before_handshake',
+        'test_browser_support.LinuxBundleTests.test_links_writable_or_unowned_paths_never_reach_open',
+        'test_browser_support.LinuxBundleTests.test_native_elf_is_read_through_the_verified_descriptor',
+        'test_browser_support.LinuxBundleTests.test_only_fixed_linux_destinations_after_existing_installations',
+        'test_browser_support.LinuxBundleTests.test_swaps_non_native_formats_and_io_failures_close_the_descriptor',
         'test_browser_support.WorkspaceBrowserTests.test_browser_refuses_sandbox_network_and_profile_overrides',
         'test_browser_support.WorkspaceBrowserTests.test_browser_requires_complete_effective_arguments',
         'test_browser_support.WorkspaceBrowserTests.test_platform_mismatch_and_untrusted_versions_are_refused',

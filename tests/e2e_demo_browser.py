@@ -14,7 +14,9 @@ from zipfile import ZipFile
 
 from scripts import (demo_panel, hardware_compare, report_audit_compare,
                      report_audit_contract)
-from tests.browser_support import BrowserDirectory, LOCAL_BROWSER_FLAGS
+from tests.browser_support import (
+    BrowserDirectory, LINUX_BUNDLES, LOCAL_BROWSER_FLAGS, verified_linux_bundle,
+)
 
 ROOT = Path(__file__).resolve().parents[1]
 MEMBERS = ['LEIA-ME.txt', 'LICENSE.txt', 'SHA256SUMS', 'painel.html']
@@ -86,6 +88,10 @@ def browser_path(which=shutil.which, environ=os.environ, windows=None,
         root = environ.get(variable)
         if root and is_file(Path(root) / relative):
             return str(Path(root) / relative)
+    if linux:
+        for candidate in LINUX_BUNDLES:
+            if which(candidate) == candidate and verified_linux_bundle(candidate):
+                return candidate
     raise RuntimeError('Chrome/Chromium ou Edge preexistente indisponível.')
 
 
