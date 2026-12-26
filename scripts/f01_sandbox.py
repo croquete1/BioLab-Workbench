@@ -2197,12 +2197,13 @@ def _start_windows_probe(
         probe_code = _windows_probe_code()
         if candidate_dir is not None:
             raise SandboxError("probe sintético não recebe artefactos")
-    elif probe_kind == "rdkit":
+    elif probe_kind in ("rdkit", "openmm"):
         if candidate_dir is None or not candidate_dir.is_absolute():
-            raise SandboxError("probe RDKit exige caminho absoluto do candidato")
-        from .f01_artifact_smoke import rdkit_probe_code
+            raise SandboxError("probe do candidato exige caminho absoluto")
+        from .f01_artifact_smoke import PROFILES, smoke_probe_code
 
-        probe_code = rdkit_probe_code(str(candidate_dir))
+        probe_code = smoke_probe_code(str(candidate_dir), probe_kind)
+        dll_dirs = PROFILES[probe_kind].windows_dll_dirs
     else:
         raise SandboxError("tipo de probe Windows não permitido")
     command = subprocess.list2cmdline([
@@ -2210,9 +2211,10 @@ def _start_windows_probe(
     ])
     mutable_command = ctypes.create_unicode_buffer(command)
     environment = _windows_probe_environment(root, guard, parent)
-    if probe_kind == "rdkit" and candidate_dir is not None:
+    if probe_kind in ("rdkit", "openmm") and candidate_dir is not None:
         environment["PATH"] = ";".join((
-            str(candidate_dir), str(candidate_dir / "rdkit.libs"), environment["PATH"],
+            str(candidate_dir), *(str(candidate_dir / name) for name in dll_dirs),
+            environment["PATH"],
         ))
     ordered_environment = sorted(environment.items(), key=lambda item: item[0].casefold())
     block = ctypes.create_unicode_buffer(
@@ -2410,12 +2412,14 @@ def run_windows(
     from ctypes import wintypes
 
     candidate_mode = candidate_source is not None
+    profiles: list = []
     if candidate_mode:
         from .f01_artifact_smoke import (
-            MAX_ARCHIVE_BYTES, MAX_EXPANDED_BYTES, RDKIT_WHEELS, tree_digest,
+            MAX_ARCHIVE_BYTES, MAX_EXPANDED_BYTES, PROFILES, tree_digest,
         )
 
-        if (candidate_spec != RDKIT_WHEELS["windows"] or not 0 < archive_size <= MAX_ARCHIVE_BYTES
+        profiles = [p for p in PROFILES.values() if p.wheels["windows"] == candidate_spec]
+        if (len(profiles) != 1 or not 0 < archive_size <= MAX_ARCHIVE_BYTES
                 or not 0 < expanded_size <= MAX_EXPANDED_BYTES):
             raise SandboxError("especificação do candidato Windows não é a fixada")
     elif candidate_spec is not None or archive_size or expanded_size:
@@ -2532,10 +2536,7 @@ def run_windows(
                 if expected_tree is None or tree_digest(candidate_dir) != expected_tree:
                     raise SandboxError("staging Windows diverge da árvore validada")
             if candidate_mode and candidate_dir is not None and candidate_spec is not None:
-                guard = (
-                    candidate_dir / f"{candidate_spec.package}-{candidate_spec.version}.dist-info"
-                    / "METADATA"
-                )
+                guard = candidate_dir / profiles[0].dist_info / "METADATA"
             else:
                 phase = "stage-synthetic-node"
                 _stage_synthetic_node(volume_root / "runtime", appcontainer_sid_text)
@@ -2548,7 +2549,7 @@ def run_windows(
             phase = "start-appcontainer-probe"
             process, thread = _start_windows_probe(
                 root, guard, parent, job, kernel, appcontainer_sid,
-                probe_kind="rdkit" if candidate_mode else "synthetic",
+                probe_kind=profiles[0].key if candidate_mode else "synthetic",
                 candidate_dir=candidate_dir,
             )
             phase = "wait-for-probe"
