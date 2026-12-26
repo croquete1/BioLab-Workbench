@@ -8,8 +8,10 @@ import io
 import json
 import os
 from pathlib import Path
+import shutil
 import stat
 import subprocess
+import tarfile
 import tempfile
 import threading
 import unittest
@@ -886,7 +888,7 @@ class F01OpenmmProfileTests(unittest.TestCase):
             self.assertEqual(scope["python_runtime"], "CPython 3.14.11 final")
             self.assertEqual(set(scope["platforms"]), {platform})
         with self.assertRaises(self.api.ArtifactError):
-            self.api.owner_approval_body("a" * 40, "linux", "molstar")
+            self.api.owner_approval_body("a" * 40, "linux", "pymol")
 
     def test_openmm_probe_is_synthetic_reference_only_and_compiles(self):
         source = self.api.smoke_probe_code("/opt/candidate", "openmm")
@@ -980,6 +982,213 @@ class F01OpenmmProfileTests(unittest.TestCase):
         self.assertEqual(self.api._profile_for_spec(self.api.RDKIT_WHEELS["linux"]).key, "rdkit")
         with self.assertRaises(self.api.ArtifactError):
             self.api._profile_for_spec(self.api.NUMPY_CP314_WHEELS["linux"])
+
+
+
+def _npm_tarball(files: dict[str, bytes], *, symlink: str | None = None) -> bytes:
+    buffer = io.BytesIO()
+    with tarfile.open(fileobj=buffer, mode="w:gz") as archive:
+        for name, content in files.items():
+            info = tarfile.TarInfo(name)
+            info.size = len(content)
+            info.mode = 0o644
+            archive.addfile(info, io.BytesIO(content))
+        if symlink is not None:
+            info = tarfile.TarInfo(symlink)
+            info.type = tarfile.SYMTYPE
+            info.linkname = "/etc/passwd"
+            archive.addfile(info)
+    return buffer.getvalue()
+
+
+def _npm_spec_for(content: bytes, package: str = "molstar", version: str = "5.13.1"):
+    integrity = "sha512-" + base64.b64encode(hashlib.sha512(content).digest()).decode("ascii")
+    return f01_artifact_smoke._npm_spec(
+        "linux", package, version, hashlib.sha256(content).hexdigest(), integrity,
+    )
+
+
+class F01MolstarProfileTests(unittest.TestCase):
+    api = f01_artifact_smoke
+    manifest = json.dumps({"name": "molstar", "version": "5.13.1"}).encode("ascii")
+
+    def _write(self, directory: Path, content: bytes, spec) -> Path:
+        path = directory / spec.filename
+        path.write_bytes(content)
+        return path
+
+    def test_molstar_profile_is_pinned_to_reviewed_tarballs(self):
+        profile = self.api.PROFILES["molstar"]
+        docs = (Path(__file__).resolve().parents[1] / "docs" / "F01-DISTRIBUTIONS.md").read_text(
+            encoding="utf-8")
+        for platform in ("linux", "windows"):
+            spec = profile.wheels[platform]
+            dependency = profile.dependencies[platform]
+            self.assertEqual((spec.package, spec.version), ("molstar", "5.13.1"))
+            self.assertEqual((dependency.package, dependency.version), ("tslib", "2.8.1"))
+            for item in (spec, dependency):
+                self.assertTrue(item.url.startswith("https://registry.npmjs.org/"))
+                self.assertTrue(item.integrity.startswith("sha512-"))
+                self.assertIn(item.sha256, docs)
+        self.assertEqual(profile.linux_image, "node@" + self.api.MOLSTAR_LINUX_IMAGE_DIGEST)
+        self.assertEqual(profile.guard_relative, "node_modules/molstar/package.json")
+        self.assertEqual(self.api.PROFILES["rdkit"].guard_relative,
+                         "rdkit-2026.9.3.dist-info/METADATA")
+        self.assertIn(self.api.MOLSTAR_SUBSET_SHA256, docs)
+
+    def test_scope_records_node_subset_and_integrity(self):
+        for platform in ("linux", "windows"):
+            scope = self.api.scope_document(platform, "molstar")
+            self.assertEqual(scope["candidate"], "molstar@5.13.1")
+            self.assertEqual(scope["node_runtime"]["version"], "v22.24.0")
+            self.assertEqual(scope["installed_subset"]["molstar"]["files"], 299)
+            self.assertIn("integrity", scope["platforms"][platform])
+            self.assertEqual(scope["dependencies"][platform]["package"], "tslib@2.8.1")
+            self.assertTrue(scope["eligibility"]["smoke_enabled"])
+            body = self.api.owner_approval_body("a" * 40, platform, "molstar")
+            self.assertIn("CANDIDATE=molstar-5.13.1 ", body)
+        self.assertNotIn("node_runtime", self.api.scope_document("linux", "rdkit"))
+
+    def test_tarball_inspection_checks_hashes_prefix_and_manifest(self):
+        good = _npm_tarball({"package/package.json": self.manifest, "package/LICENSE": b"MIT"})
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            spec = _npm_spec_for(good)
+            archive = self._write(root, good, spec)
+            self.assertEqual(self.api.inspect_tarball(archive, spec), (len(good), len(self.manifest) + 3))
+            self.api.extract_tarball(archive, root / "out", spec)
+            self.assertEqual((root / "out" / "LICENSE").read_bytes(), b"MIT")
+            self.assertFalse(os.access(root / "out" / "LICENSE", os.W_OK) and os.name != "nt"
+                             and os.geteuid() != 0)
+            with self.assertRaisesRegex(self.api.ArtifactError, "SHA-256"):
+                self.api.inspect_tarball(archive, spec.__class__(**{**spec.__dict__, "sha256": "0" * 64}))
+            with self.assertRaisesRegex(self.api.ArtifactError, "sha512"):
+                self.api.inspect_tarball(archive, spec.__class__(
+                    **{**spec.__dict__, "integrity": "sha512-" + base64.b64encode(b"0" * 64).decode()}))
+        cases = {
+            "symlink": (_npm_tarball({"package/package.json": self.manifest},
+                                     symlink="package/link"), "nem diretório"),
+            "prefixo": (_npm_tarball({"package/package.json": self.manifest, "other/x.js": b""}),
+                        "package/"),
+            "manifesto": (_npm_tarball({"package/package.json": b'{"name":"molstar","version":"5.13.0"}'}),
+                          "diverge"),
+            "duplicado": (_npm_tarball({"package/package.json": self.manifest,
+                                        "package/A.js": b"", "package/a.js": b""}), "duplicados"),
+            "travessia": (_npm_tarball({"package/package.json": self.manifest,
+                                        "package/../x.js": b""}), "inválidos"),
+        }
+        for name, (content, message) in cases.items():
+            with self.subTest(name=name), tempfile.TemporaryDirectory() as temporary:
+                spec = _npm_spec_for(content)
+                archive = self._write(Path(temporary), content, spec)
+                with self.assertRaisesRegex(self.api.ArtifactError, message):
+                    self.api.inspect_tarball(archive, spec)
+
+    def test_subset_follows_literal_relative_requires_only(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            files = {
+                "package.json": b"{}", "LICENSE": b"MIT",
+                "lib/commonjs/mol-io/reader/cif.js": b'require("tslib"); require("./cif/text")',
+                "lib/commonjs/mol-io/reader/cif/text.js": b"",
+                "lib/commonjs/mol-model-formats/structure/mmcif.js": b'require("../../mol-task")',
+                "lib/commonjs/mol-task/index.js": b"",
+                "lib/commonjs/mol-model/structure.js": b"",
+                "lib/commonjs/mol-gl/unused.js": b"",
+            }
+            for name, content in files.items():
+                (root / name).parent.mkdir(parents=True, exist_ok=True)
+                (root / name).write_bytes(content)
+            expected = sorted(set(files) - {"lib/commonjs/mol-gl/unused.js"})
+            digest = hashlib.sha256("\n".join(expected).encode()).hexdigest()
+            with mock.patch.object(self.api, "MOLSTAR_SUBSET_FILES", len(expected)), \
+                    mock.patch.object(self.api, "MOLSTAR_SUBSET_SHA256", digest):
+                self.assertEqual(self.api.molstar_subset(root), expected)
+                (root / "lib/commonjs/mol-task/index.js").write_bytes(b'require("react")')
+                with self.assertRaisesRegex(self.api.ArtifactError, "externa"):
+                    self.api.molstar_subset(root)
+                (root / "lib/commonjs/mol-task/index.js").write_bytes(b'require("./missing")')
+                with self.assertRaisesRegex(self.api.ArtifactError, "sem ficheiro"):
+                    self.api.molstar_subset(root)
+            (root / "lib/commonjs/mol-task/index.js").write_bytes(b"")
+            with self.assertRaisesRegex(self.api.ArtifactError, "diverge"):
+                self.api.molstar_subset(root)
+
+    def test_node_probe_is_synthetic_and_offline(self):
+        source = self.api.molstar_node_probe("/opt/candidate")
+        self.assertLess(source.index("network was reachable"), source.index("require(path.join(lib"))
+        self.assertIn("HETATM 3 O O1 UNL", source)
+        for forbidden in ("child_process", "http", "fetch(", "WebGL", "document.", "eval(", "/build/"):
+            self.assertNotIn(forbidden, source)
+        node = shutil.which("node")
+        if node:
+            with tempfile.TemporaryDirectory() as temporary:
+                script = Path(temporary) / "probe.js"
+                script.write_text(source, encoding="utf-8")
+                subprocess.run([node, "--check", str(script)], check=True, timeout=30)
+        wrapper = self.api.smoke_probe_code("C:\\volume\\candidate", "molstar")
+        compile(wrapper, "<f01-molstar-wrapper>", "exec")
+        self.assertIn('"runtime" / "node.exe"', wrapper)
+        self.assertIn("--disable-wasm-trap-handler", wrapper)
+        arguments = self.api._linux_probe_arguments(self.api.PROFILES["molstar"])
+        self.assertEqual(arguments[:2], ["--disable-wasm-trap-handler", "-e"])
+        self.assertEqual(self.api._linux_probe_arguments(self.api.PROFILES["rdkit"])[:3],
+                         ["-I", "-S", "-B"])
+        with self.assertRaises(self.api.ArtifactError):
+            self.api.molstar_node_probe("/opt/x\nrequire('child_process')")
+
+    def test_molstar_result_schema_is_exact(self):
+        result = {
+            "candidate": "molstar", "version": "5.13.1", "node_version": "v22.24.0",
+            "synthetic_atoms": 3, "synthetic_elements": "C,C,O", "structure_elements": 3,
+            "network_blocked": True, "candidate_tree_bytes": 300, "elapsed_ms": 40,
+            "cpu_seconds": 0.3, "peak_working_set_bytes": 70 * 1024 * 1024,
+        }
+        for platform in ("linux", "windows"):
+            spec = self.api.MOLSTAR_TARBALLS[platform]
+            self.assertEqual(
+                self.api._parse_result(json.dumps(result).encode(), spec, 300)["structure_elements"], 3)
+            for key, value in (("node_version", "v24.0.0"), ("synthetic_elements", "C,O,C"),
+                               ("candidate_tree_bytes", 301)):
+                with self.subTest(platform=platform, key=key), \
+                        self.assertRaisesRegex(self.api.ArtifactError, "diverge"):
+                    self.api._parse_result(json.dumps({**result, key: value}).encode(), spec, 300)
+            with self.assertRaisesRegex(self.api.ArtifactError, "esquema"):
+                self.api._parse_result(
+                    json.dumps({**result, "python_version": "3.15.3"}).encode(), spec, 300)
+
+    def test_node_image_digest_must_come_from_the_node_repository(self):
+        config_id = "sha256:" + "a" * 64
+        image = {"Id": config_id, "Os": "linux", "Architecture": "amd64",
+                 "RepoDigests": ["node@" + self.api.MOLSTAR_LINUX_IMAGE_DIGEST]}
+        completed = subprocess.CompletedProcess([], 0, json.dumps([image]), "")
+        with mock.patch.object(self.api, "_docker_run", return_value=completed):
+            self.assertEqual(self.api._fixed_linux_image_config_id("molstar"), config_id)
+        image["RepoDigests"] = ["python@" + self.api.MOLSTAR_LINUX_IMAGE_DIGEST]
+        completed = subprocess.CompletedProcess([], 0, json.dumps([image]), "")
+        with mock.patch.object(self.api, "_docker_run", return_value=completed), \
+                self.assertRaisesRegex(self.api.ArtifactError, "diverge"):
+            self.api._fixed_linux_image_config_id("molstar")
+
+    def test_npm_download_only_accepts_the_registry_host(self):
+        spec = self.api.MOLSTAR_TARBALLS["linux"]
+
+        class Response(io.BytesIO):
+            headers: dict = {}
+
+            def geturl(self):
+                return "https://files.pythonhosted.org/x.tgz"
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *args):
+                return False
+
+        with tempfile.TemporaryDirectory() as temporary, \
+                mock.patch.object(self.api, "_open_without_redirects", return_value=Response(b"x")), \
+                self.assertRaisesRegex(self.api.ArtifactError, "host"):
+            self.api._download_wheel(spec, Path(temporary) / spec.filename)
 
 
 if __name__ == "__main__":

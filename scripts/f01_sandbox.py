@@ -2197,7 +2197,7 @@ def _start_windows_probe(
         probe_code = _windows_probe_code()
         if candidate_dir is not None:
             raise SandboxError("probe sintético não recebe artefactos")
-    elif probe_kind in ("rdkit", "openmm"):
+    elif probe_kind in ("rdkit", "openmm", "molstar"):
         if candidate_dir is None or not candidate_dir.is_absolute():
             raise SandboxError("probe do candidato exige caminho absoluto")
         from .f01_artifact_smoke import PROFILES, smoke_probe_code
@@ -2211,7 +2211,7 @@ def _start_windows_probe(
     ])
     mutable_command = ctypes.create_unicode_buffer(command)
     environment = _windows_probe_environment(root, guard, parent)
-    if probe_kind in ("rdkit", "openmm") and candidate_dir is not None:
+    if probe_kind in ("rdkit", "openmm", "molstar") and candidate_dir is not None:
         environment["PATH"] = ";".join((
             str(candidate_dir), *(str(candidate_dir / name) for name in dll_dirs),
             environment["PATH"],
@@ -2536,7 +2536,11 @@ def run_windows(
                 if expected_tree is None or tree_digest(candidate_dir) != expected_tree:
                     raise SandboxError("staging Windows diverge da árvore validada")
             if candidate_mode and candidate_dir is not None and candidate_spec is not None:
-                guard = candidate_dir / profiles[0].dist_info / "METADATA"
+                guard = candidate_dir / profiles[0].guard_relative
+                if profiles[0].kind == "npm":
+                    # O Node do runner, com hash fixado, fica ao lado do candidato no VHDX.
+                    phase = "stage-candidate-node"
+                    _stage_synthetic_node(volume_root / "runtime", appcontainer_sid_text)
             else:
                 phase = "stage-synthetic-node"
                 _stage_synthetic_node(volume_root / "runtime", appcontainer_sid_text)

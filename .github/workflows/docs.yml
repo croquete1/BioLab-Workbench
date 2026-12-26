@@ -18,7 +18,7 @@ on:
         required: true
         default: rdkit
         type: choice
-        options: [rdkit, openmm]
+        options: [rdkit, openmm, molstar]
 permissions:
   contents: read
 # Apenas revisões da mesma PR competem entre si. Cada push na main

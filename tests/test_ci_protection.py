@@ -178,7 +178,7 @@ class CIProtectionTests(unittest.TestCase):
         self.assertNotIn("runner.", job_environment)
         self.assertIn("matrix.os == 'windows-2025'", job_environment)
         # O candidato é uma escolha fechada e só entra no job por variável de ambiente.
-        self.assertIn("type: choice\n        options: [rdkit, openmm]", workflow)
+        self.assertIn("type: choice\n        options: [rdkit, openmm, molstar]", workflow)
         self.assertIn("F01_CANDIDATE: ${{ inputs.candidate }}", job_environment)
         self.assertIn("inputs.candidate == 'openmm' && '3.14.11' || '3.15.3'", job_environment)
         self.assertEqual(smoke_job.count("inputs.candidate"), 2)
