@@ -19,8 +19,31 @@ Aceitação local antes de editar código
 - Limitar escrita cooperativa a saídas novas, declaradas e dentro das quotas antes de alterar o disco. Recusar sobreposição, ligações, substituições observáveis, falha parcial e tentativas inativas. Distinguir o limite desta API de isolamento imposto pelo SO.
 - Extensão da reserva no SHA `69343b8531999dd2632b0182ab8d5cd32378916c` para `tests/{browser_support,e2e_demo_browser,test_browser_support,test_ci_runner}.py` e validadores de cobertura Python. Admitir como alternativa em Linux instalações de sistema fora do PATH, verificando a identidade e os acessos do executável antes do arranque. Manter a falha na ausência de navegador real.
 - Extensão da escrita limitada em `55ebc9c6392b872beec6286d1cf7ed42af7a1611`, nos mesmos módulos Rust e respetivos testes. Reservar a dimensão antes do primeiro bloco. Confirmar a tentativa antes de cada escrita e conclusão, com cancelamento entre blocos. Erro, abandono ou falha da sincronização impedem retoma e só permitem descarte após confirmação da árvore e do inventário.
-
 - Extensão da preparação no SHA `ea01761ec5e67807a6c2cc1e032dc03db8b5e5fa`, em `src/workspace.rs`, no submódulo de criação e nos testes de cobertura Rust. Em caso de conflito, falha curta ou pânico antes da entrega, não remover um marcador sem prova da criação exclusiva e do objeto aberto. Recusar uma cópia com os mesmos bytes desde a criação. Limpar apenas o prefixo próprio confirmado e a pasta vazia.
+
+### Provas locais de 26 de dezembro de 2026
+
+A [guarda conservada pelo observador](CORE.md#custódia-pelo-observador) relaciona a tentativa, a abertura da fila e a área atribuída antes de entregar trabalho. Se a abertura se perder depois da remoção, a confirmação antiga é recusada. A guarda original pode obter outra após observar de novo a árvore vazia e confirmar a ausência sob a mesma raiz. Uma entrada reaparecida revoga a confirmação. O [escritor por blocos](CORE.md#escrita-por-blocos) reserva os limites antes da criação e volta a conferir a tarefa entre blocos. Erro, abandono ou cancelamento impedem usar uma saída parcial para retomar.
+
+Revisão técnica pelo agente, sem independência, da base indicada até `ba31cbbb30623753de19ff289c8dcd37345ae060`. Encontrei na preparação uma remoção incondicional do marcador em caso de falha da abertura exclusiva. A limpeza normal também aceitava uma cópia com os mesmos bytes no mesmo diretório. Reproduzi esta segunda falha com o novo teste em Windows sobre `ea01761`. A [preparação corrigida](../src/workspace/creation.rs) só remove um marcador criado pela própria instância e confirmado pelo ficheiro aberto. Preserva marcadores anteriores, conteúdo divergente e entradas inesperadas. Os quatro casos de regressão são obrigatórios nos dois SO.
+
+| Prova local | Linux x86-64 GNU | Windows x86-64 MSVC |
+|---|---|---|
+| Ambiente | Debian 13, kernel WSL2 6.18.58.1, Python 3.13.5 | Windows 10.0.26200, Python 3.14.4 |
+| Rust 1.100.1, 15 alvos | 293 aprovados, 8 omissões previstas | 289 aprovados, 8 omissões previstas |
+| Quatro alvos em `release` | 123 aprovados, 6 omissões previstas | 119 aprovados, 6 omissões previstas |
+| Processos, dez rondas de sete casos | 3 tarefas no grupo antes e após cada ronda | 0 processos Python da fixture antes e após cada ronda |
+| Rust e Cargo 1.89.0 e 1.90.0 | Ambos `NOT_RUN` | Ambos `NOT_RUN`. Controlo adicional 1.95.0 com 289 aprovações |
+| Suporte e caderno no navegador | 31 de suporte aprovados, 4 erros por ausência de navegador | 31 de suporte e 4 percursos aprovados com Chrome 159.0.8154.113 |
+| Descoberta Python integral | 1 184 testes, 1 177 aprovados, 3 omissões previstas e os mesmos 4 erros | 1 184 testes, 1 174 aprovados e 10 omissões previstas |
+
+A prova Rust e a de processos usam a revisão de código acima. O [protocolo nativo](VALIDATION.md#supervisão-nativa-da-fila) inclui formatação, Clippy com avisos e incompatibilidades com o mínimo tratados como erros, compilações normal e otimizada, `python -m scripts.run_ci_rust --toolchain 1.100.1`, 22 casos de metadados e verificação dos estados de saída. Em Linux usei a imagem local `sha256:fea599573ea800cd85d0f1a6b0c4f7fce52b7c929f7162dc4d94d8b7929f704a`, sem rede externa ou volumes do anfitrião, com UID 65534 e sem capacidades adicionais. Em Windows, a amostragem CIM confirmou processos ativos e ausência final dos processos observados. A auditoria local do `Cargo.lock` com cargo-audit 0.23.0 não encontrou correspondências nem avisos entre os 1 691 registos da revisão RustSec `bc59f0e1a3b483937cc168f612e1fee83e0216ec`. Não houve atualização remota nem consulta de retiradas no registo.
+
+As linhas de navegador e descoberta Python são de `ea01761ec5e67807a6c2cc1e032dc03db8b5e5fa`, antes da correção adicional do marcador. Com `python -m scripts.run_ci_tests`, as baterias `browser` e `keyboard` no Windows passaram 16 e 33 casos. Nos quatro percursos do caderno, o ZIP de Linux coincidiu byte a byte com o de Windows. Chrome correu no Windows e Linux validou as exportações. Esta prova de portabilidade não satisfaz o requisito do navegador em Linux.
+
+A pesquisa local incluiu nomes canónicos e abreviados, manifestos Rust, diretórios do sistema, caches de desenvolvimento, instaladores, WSL e 162 camadas distintas de 36 imagens Linux. Numa 37.ª imagem, sem iniciar processos, conferi os 59 caminhos de navegador, 12 seletores de Rust e os 378 pacotes presentes. O único manifesto encontrado nessa sondagem indicava Rust 1.100.1. As buscas em arquivos e caches tiveram exclusões e entradas indisponíveis. O seletor abreviado `1.95` conduziu a Rust e Cargo 1.95.0 no Windows, confirmado por versão efetiva, compilação e testes. Não encontrei instalações utilizáveis de 1.89.0 ou 1.90.0 nem navegador Linux. A [descoberta do navegador](VALIDATION.md#quatro-percursos-do-caderno) inclui mais oito destinos fixos de sistema sob controlo de root. A ausência continua a gerar erro.
+
+**Continuam abertas F02.2 e F02.3.** Mantêm-se 4/47 critérios e 1/14 fases. Para repetir as células em falta são necessários um navegador Linux compatível com a sandbox e distribuições nativas verificadas das duas versões de Rust por SO. Falta a reconciliação após perda da própria guarda, a imposição das quotas e da contenção pelo SO e a revisão independente aplicável. Nenhuma operação administrativa do TSV substitui a comprovação da limpeza. Sem contactos externos, GitHub Actions, publicação, integração, execução científica ou fecho de critérios.
 
 ## F02.2 e F02.3 · Verificação local e libertação dos temporários
 

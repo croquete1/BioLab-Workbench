@@ -14,7 +14,17 @@ Se a pasta continuar sujeita a limpeza automática até à reabertura da fila, u
 
 Uma validação seguida de remoção recursiva pode abranger ficheiros surgidos depois da validação. Testar alterações entre os dois passos, incluindo a cópia do marcador e a troca de diretório com o mesmo ficheiro. Se a remoção já começou, preservar qualquer resto e exigir reconciliação. Em particular, impedir que uma segunda tentativa de limpeza aceite um novo inventário. A ausência de escritores concorrentes continua a ser uma pré-condição.
 
+### Escrita e retoma com custódia
+
+Uma falha na abertura exclusiva de um marcador nunca dá posse do nome que causou o conflito. Conservar a identidade do ficheiro aberto desde a criação. Exercitar também uma cópia com os mesmos bytes, uma escrita curta e um pânico antes da entrega. Em caso de dúvida, preservar a entrada e impedir a retoma.
+
+Uma quota na recolha permite descobrir o excesso tarde demais. Fixar o tamanho antes de criar a saída, contando o marcador e apenas os diretórios em falta. Voltar a conferir o dono e a tentativa entre blocos. O cancelamento pode chegar depois do último byte, antes da sincronização. Um prefixo conhecido pode ser descartado em segurança após a saída da árvore. Nunca o apresentar como entrega completa.
+
+Separar a remoção da área e a recolocação na fila. Se a fila fechar entre estes passos, recusar a confirmação antiga. Apenas a guarda original pode associar a remoção já efetuada a uma nova observação do supervisor. Uma raiz substituída, uma entrada que reapareça ou uma falha de inspeção revogam a prova. A pasta de uma tarefa interrompida cujo dono desapareceu continua reservada para reconciliação explícita.
+
 ### Identidade da plataforma de teste
+
+Os nomes das instalações podem omitir a versão de correção. Verificar os seletores exatos e abreviados localmente e conferir a versão efetiva e o host de cada binário. Um seletor abreviado que coincide com outra versão não satisfaz o requisito. A prova deve conservar também as células sem ferramentas e o motivo da recusa.
 
 Registar separadamente o produtor do ZIP, o processo do navegador e o validador da exportação. Antes da navegação, conferir a plataforma e os argumentos que o processo comunica. Para Rust, observar compilador e Cargo em cada versão, com destinos de compilação separados. Um resultado portátil ou uma análise estática de compatibilidade não conta como execução nativa em falta.
 
