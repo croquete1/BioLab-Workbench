@@ -42,6 +42,41 @@ class WorkspacePackageTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             workspace_package.verify_checkout(b'null')
 
+    def test_portable_probe_refuses_foreign_html_before_starting_any_browser(self):
+        from tests import portable_workspace
+
+        contents = workspace_package.contents()
+        contents['notebook.html'] += b'<!-- other checkout -->'
+        changed = package_format.build_stored_package('workspace', contents)
+        package_verify.verify_package(changed, 'workspace')
+        with patch.object(portable_workspace.WorkspaceNotebookTests, 'verify_workflow') as workflow:
+            for payload in (changed, b'', b'x' * (package_format.MAX_PACKAGE_BYTES + 1)):
+                with self.assertRaises(ValueError):
+                    portable_workspace.verify_browser(payload)
+            workflow.assert_not_called()
+        result = subprocess.run(
+            [sys.executable, '-m', 'tests.portable_workspace'], cwd=ROOT, input=changed,
+            capture_output=True, timeout=15,
+        )
+        self.assertEqual((result.returncode, result.stdout), (2, b''))
+        self.assertNotIn(b'other checkout', result.stderr)
+
+    def test_portable_probe_does_not_publish_a_prefix_after_late_failure(self):
+        from tests import portable_workspace as probe
+
+        with (patch.object(probe, 'read_stdin', return_value=workspace_package.build_package()),
+              patch.object(probe.WorkspaceNotebookTests, 'verify_workflow'),
+              patch.object(probe.WorkspaceNotebookTests, 'verify_local_import'),
+              patch.object(probe.WorkspaceNotebookTests, 'verify_local_export', return_value=b'partial'),
+              patch.object(probe.WorkspacePackageTests, 'verify_extracted_notebook',
+                           side_effect=AssertionError('last check')),
+              patch.object(probe, 'write_output') as publish,
+              patch.object(probe, 'report_error', return_value=1) as report,
+              patch.object(sys, 'argv', ['tests.portable_workspace'])):
+            self.assertEqual(probe.main(), 1)
+            publish.assert_not_called()
+            report.assert_called_once()
+
     def test_cli_build_verify_and_failure(self):
         prefix = [sys.executable, '-m', 'scripts.workspace_package']
         result = subprocess.run(prefix + ['build'], cwd=ROOT, capture_output=True, timeout=30)
@@ -77,7 +112,9 @@ class WorkspacePackageTests(unittest.TestCase):
                 workspace_package.build_package()
 
     def test_extracted_notebook_import_edit_and_dossier(self):
-        payload = workspace_package.build_package()
+        self.verify_extracted_notebook(workspace_package.build_package())
+
+    def verify_extracted_notebook(self, payload: bytes) -> None:
         workspace_package.verify_checkout(payload)
         with BrowserDirectory(prefix='biolab-portable-') as directory:
             root = Path(directory) / 'extraido'

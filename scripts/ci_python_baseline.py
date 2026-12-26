@@ -44,6 +44,8 @@ A prova de compilação própria #368 (49914932091) passou nos quatro
 percursos metadata, totalizando 16 identidades obrigatórias nessa suite.
 F02 local: sete provas de supervisão e onze da reabertura elevam o piso
 unitário a 841. Cinco integrações A2 elevam o piso metadata de 17 a 22.
+Duas recusas da prova portátil elevam o piso unitário a 843 e duas
+regressões da descoberta de Chromium elevam o piso de browser a 16.
 Estas adições ainda não têm validação remota.
 Alterações deliberadas da referência exigem revisão explícita.
 """
@@ -889,12 +891,16 @@ REQUIRED_TESTS = {
         'test_workspace_output.WorkspaceOutputTests.test_write_sync_and_link_failure_leave_no_partial_destination',
         'test_workspace_package.WorkspacePackageTests.test_cli_build_verify_and_failure',
         'test_workspace_package.WorkspacePackageTests.test_extracted_notebook_import_edit_and_dossier',
+        'test_workspace_package.WorkspacePackageTests.test_portable_probe_does_not_publish_a_prefix_after_late_failure',
+        'test_workspace_package.WorkspacePackageTests.test_portable_probe_refuses_foreign_html_before_starting_any_browser',
         'test_workspace_package.WorkspacePackageTests.test_recomputed_hashes_do_not_prove_checkout_match',
         'test_workspace_package.WorkspacePackageTests.test_reproducible_package_and_fixture',
     )),
     'browser': frozenset((
         'e2e_demo_browser.BrowserPathTests.test_chrome_in_path_wins_over_edge',
         'e2e_demo_browser.BrowserPathTests.test_edge_in_path_used_without_chrome',
+        'e2e_demo_browser.BrowserPathTests.test_linux_alias_and_executable_installations_are_platform_specific',
+        'e2e_demo_browser.BrowserPathTests.test_linux_missing_executable_is_a_failure_even_with_browser_hints',
         'e2e_demo_browser.BrowserPathTests.test_missing_browser_fails_explicitly',
         'e2e_demo_browser.BrowserPathTests.test_windows_chrome_install_wins_over_edge_install',
         'e2e_demo_browser.BrowserPathTests.test_windows_edge_install_used_without_chrome',

@@ -41,6 +41,16 @@ def assert_verified(test, root, kind, payload):
 # Windows, pelo que evita instalar outro browser só para correr a prova local.
 CHROMIUM_NAMES = ('google-chrome', 'google-chrome-stable', 'chrome', 'chromium')
 EDGE_NAMES = ('msedge', 'microsoft-edge', 'microsoft-edge-stable')
+# Em imagens Linux mínimas pode faltar o wrapper de /usr/bin. Procurar só
+# executáveis instalados, sem escolher perfis pessoais ou caches por versão.
+LINUX_CHROMIUM = (
+    'chromium-browser',
+    '/opt/google/chrome/chrome',
+    '/usr/lib/chromium/chromium',
+    '/usr/lib/chromium-browser/chromium-browser',
+    '/usr/lib64/chromium-browser/chromium-browser',
+)
+LINUX_EDGE = ('/opt/microsoft/msedge/msedge',)
 WINDOWS_CANDIDATES = (
     ('ProgramFiles', 'Google/Chrome/Application/chrome.exe'),
     ('ProgramFiles(x86)', 'Google/Chrome/Application/chrome.exe'),
@@ -51,10 +61,13 @@ WINDOWS_CANDIDATES = (
 
 
 def browser_path(which=shutil.which, environ=os.environ, windows=None,
-                 is_file=lambda path: path.is_file()):
+                 is_file=lambda path: path.is_file(), *, linux=None):
     if windows is None:
         windows = sys.platform == 'win32'
-    for name in CHROMIUM_NAMES:
+    if linux is None:
+        linux = sys.platform == 'linux'
+    linux = linux and not windows
+    for name in CHROMIUM_NAMES + (LINUX_CHROMIUM if linux else ()):
         found = which(name)
         if found:
             return found
@@ -65,7 +78,7 @@ def browser_path(which=shutil.which, environ=os.environ, windows=None,
         root = environ.get(variable)
         if root and is_file(Path(root) / relative):
             return str(Path(root) / relative)
-    for name in EDGE_NAMES:
+    for name in EDGE_NAMES + (LINUX_EDGE if linux else ()):
         found = which(name)
         if found:
             return found
@@ -86,6 +99,25 @@ class BrowserPathTests(unittest.TestCase):
     def test_edge_in_path_used_without_chrome(self):
         found = {'microsoft-edge': '/x/edge'}
         self.assertEqual(browser_path(found.get, {}, windows=False), '/x/edge')
+
+    def test_linux_alias_and_executable_installations_are_platform_specific(self):
+        for name in (*LINUX_CHROMIUM, *LINUX_EDGE):
+            with self.subTest(name=name):
+                executable = name if name.startswith('/') else '/usr/bin/' + name
+                available = {name: executable}
+                self.assertEqual(browser_path(available.get, {}, False, linux=True), executable)
+                for windows, linux in ((False, False), (True, True)):
+                    with self.assertRaisesRegex(RuntimeError, 'indisponível'):
+                        browser_path(available.get, {}, windows, linux=linux)
+                available['chrome'] = '/opt/selected/chrome'
+                self.assertEqual(browser_path(available.get, {}, False, linux=True),
+                                 '/opt/selected/chrome')
+
+    def test_linux_missing_executable_is_a_failure_even_with_browser_hints(self):
+        env = {'CHROME_BIN': '/tmp/chrome', 'BROWSER': 'something',
+               'PLAYWRIGHT_BROWSERS_PATH': '/tmp/cache'}
+        with self.assertRaisesRegex(RuntimeError, 'indisponível'):
+            browser_path(lambda name: None, env, False, lambda path: True, linux=True)
 
     def test_windows_chrome_install_wins_over_edge_install(self):
         env = {'ProgramFiles': 'C:/PF', 'ProgramFiles(x86)': 'C:/PF86'}
