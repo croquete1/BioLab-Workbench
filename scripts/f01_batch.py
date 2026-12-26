@@ -28,8 +28,8 @@ SCOPES = (
     # Âmbitos com a limitação de proveniência aceite pelo proprietário (regime
     # de smoke tests F01.2 assistidos). O lote continua sem executar nem autorizar:
     # a execução exige ainda o comentário exato por SO e o dispatch na main.
-    "62f132f315f6d1919d9bf8a179924ba87d858712f4bb783eadad9c0b101425c3",
-    "18eaa9ce6db33a622c8ff068349fec867664e4b6640dc1ce1aab5aceb94dba06",
+    "040ad0ac277ae5a66cb2282a97e91df070255bc9d72dd4666896d08407e47ac1",
+    "5a50c249a071720327db2800afb63a08c5cef708ff2bdb7c7544463849fb5065",
 )
 
 
