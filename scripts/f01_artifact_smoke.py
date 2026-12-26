@@ -10,6 +10,7 @@ from email.message import Message
 import hashlib
 from http.client import HTTPResponse
 import io
+import tarfile
 import json
 import os
 from pathlib import Path, PurePosixPath
@@ -174,6 +175,60 @@ OPENMM_LINUX_IMAGE_DIGEST = "sha256:1a2244eb9c1f40330594e20bc12c862ec8c3aba4ad6f
 
 
 @dataclass(frozen=True)
+class TarballSpec:
+    """Tarball npm fixado por SHA-256 e pela integridade sha512 do registo."""
+
+    platform: str
+    filename: str
+    sha256: str
+    integrity: str
+    url: str
+    package: str
+    version: str
+
+
+def _npm_spec(platform: str, package: str, version: str, sha256: str, integrity: str) -> TarballSpec:
+    filename = f"{package}-{version}.tgz"
+    return TarballSpec(
+        platform=platform, filename=filename, sha256=sha256, integrity=integrity,
+        url=f"https://registry.npmjs.org/{package}/-/{filename}", package=package, version=version,
+    )
+
+
+# Mol* 5.13.1 e tslib 2.8.1 do registo npm, sem atestação de proveniência. O
+# proprietário aceitou essa limitação para os dois tarballs (cartão de 2026-12-26
+# 21:06 UTC, regime de smoke tests F01.2 assistidos). Não é verificação.
+MOLSTAR_PROVENANCE_GATE = "owner-accepted-unattested"
+_MOLSTAR = ("molstar", "5.13.1",
+            "08e9292fb427bbebe9e1ecaef9e1b1066e2323dc4327e83692c4a5c3f14fff4e",
+            "sha512-iExD98bJN2P4JK6+pVMwdJlPePldBH8oNT0pZhs8ucxOp086NU2b/gThKwYMC3SWkdmv++a1g4fGwKfu4Glx1w==")
+_TSLIB = ("tslib", "2.8.1",
+          "66f635d5eeabae44807534976913a102cf615b9a045368359c9f79ae6ee2119e",
+          "sha512-oJFu94HQb+KVduSUQL7wnpmqnfmLsOA/nAh6b6EH0wCEoK0/mPeXU6c3wKDV83MkOuHPRHtSXKKU99IBazS/2w==")
+MOLSTAR_TARBALLS = {platform: _npm_spec(platform, *_MOLSTAR) for platform in ("linux", "windows")}
+TSLIB_TARBALLS = {platform: _npm_spec(platform, *_TSLIB) for platform in ("linux", "windows")}
+# Node 22.24.0: imagem Docker oficial no Linux; no Windows, o node.exe do runner com o
+# SHA-256 publicado em nodejs.org (WINDOWS_NODE_SHA256 em f01_sandbox).
+MOLSTAR_LINUX_IMAGE_DIGEST = "sha256:c88745c2d38bc82ba20d2bdfdb18423b1d2b8968dbcfc6dbae140044ed14b31e"
+NODE_RUNTIME_VERSION = "v22.24.0"
+# Só se instala o fecho estático de require() dos quatro módulos usados, mais o
+# package.json e a LICENSE. O fecho é lido como texto, sem executar código.
+MOLSTAR_ENTRY_MODULES = (
+    "lib/commonjs/mol-io/reader/cif.js",
+    "lib/commonjs/mol-model-formats/structure/mmcif.js",
+    "lib/commonjs/mol-model/structure.js",
+    "lib/commonjs/mol-task/index.js",
+)
+MOLSTAR_SUBSET_FILES = 299
+MOLSTAR_SUBSET_SHA256 = "c8fc3d8b834bda0f3a1c30efb2eb280479693e55216ee3669452de385c8a82ab"
+MOLSTAR_SUBSET_RULE = (
+    "package.json, LICENSE e o fecho de require() literais relativos dos módulos de entrada; "
+    "único require externo permitido: tslib"
+)
+_REQUIRE_PATTERN = re.compile(r"""require\(\s*["']([^"']+)["']\s*\)""")
+
+
+@dataclass(frozen=True)
 class CandidateProfile:
     key: str
     label: str
@@ -186,14 +241,26 @@ class CandidateProfile:
     entrypoint: str
     windows_dll_dirs: tuple
     operation: str
+    kind: str = "wheel"
+    image_repository: str = "python"
 
     @property
     def provenance_gate(self) -> str:
-        return RDKIT_PROVENANCE_GATE if self.key == "rdkit" else OPENMM_PROVENANCE_GATE
+        return {
+            "rdkit": RDKIT_PROVENANCE_GATE,
+            "openmm": OPENMM_PROVENANCE_GATE,
+            "molstar": MOLSTAR_PROVENANCE_GATE,
+        }[self.key]
 
     @property
     def linux_image(self) -> str:
-        return "python@" + self.linux_image_digest
+        return self.image_repository + "@" + self.linux_image_digest
+
+    @property
+    def guard_relative(self) -> str:
+        if self.kind == "npm":
+            return "node_modules/molstar/package.json"
+        return self.dist_info + "/METADATA"
 
 
 PROFILES = {
@@ -217,6 +284,18 @@ PROFILES = {
             "10 Verlet steps of 1 fs"
         ),
     ),
+    "molstar": CandidateProfile(
+        key="molstar", label="molstar-5.13.1", requirement="molstar@5.13.1",
+        wheels=MOLSTAR_TARBALLS, dependencies=TSLIB_TARBALLS,
+        dist_info="node_modules/molstar", runtime_version="3.15.3",
+        linux_image_digest=MOLSTAR_LINUX_IMAGE_DIGEST, entrypoint="/usr/local/bin/node",
+        windows_dll_dirs=(),
+        operation=(
+            "Node v22.24.0; Mol* lib/commonjs mmCIF reader, trajectory and Structure.ofModel "
+            "on a synthetic 3-atom block (C, C, O; component UNL); no viewer, WebGL or DOM"
+        ),
+        kind="npm", image_repository="node",
+    ),
 }
 
 
@@ -226,7 +305,7 @@ def _profile(candidate: str) -> CandidateProfile:
     return PROFILES[candidate]
 
 
-def _profile_for_spec(spec: WheelSpec) -> CandidateProfile:
+def _profile_for_spec(spec: WheelSpec | TarballSpec) -> CandidateProfile:
     for profile in PROFILES.values():
         if profile.wheels.get(spec.platform) == spec:
             return profile
@@ -478,6 +557,97 @@ def extract_wheel(archive_path: Path, destination: Path, spec: WheelSpec) -> tup
         raise ArtifactError("extração segura do wheel falhou") from error
 
 
+def _tarball_members(archive_path: Path, spec: TarballSpec) -> list[tuple[tarfile.TarInfo, PurePosixPath]]:
+    archive_size = archive_path.stat().st_size
+    if not 0 < archive_size <= MAX_ARCHIVE_BYTES or archive_path.name != spec.filename:
+        raise ArtifactError("tarball fora do tamanho ou nome fixados")
+    content = archive_path.read_bytes()
+    if hashlib.sha256(content).hexdigest() != spec.sha256:
+        raise ArtifactError("tarball não corresponde ao SHA-256 fixado")
+    algorithm, _, encoded = spec.integrity.partition("-")
+    if algorithm != "sha512" or base64.b64decode(encoded, validate=True) != hashlib.sha512(content).digest():
+        raise ArtifactError("tarball não corresponde à integridade sha512 do registo")
+    members: list[tuple[tarfile.TarInfo, PurePosixPath]] = []
+    seen: set[str] = set()
+    expanded = 0
+    try:
+        with tarfile.open(archive_path, mode="r:gz") as archive:
+            for info in archive:
+                if len(members) >= MAX_MEMBERS:
+                    raise ArtifactError("tarball contém demasiadas entradas")
+                if not (info.isfile() or info.isdir()):
+                    raise ArtifactError("tarball contém entrada que não é ficheiro nem diretório")
+                relative, _ = _safe_member_path(info.name + ("/" if info.isdir() and not info.name.endswith("/") else ""))
+                if relative.parts[0] != "package" or len(relative.parts) < 2 and info.isfile():
+                    raise ArtifactError("tarball npm fora do prefixo package/")
+                key = relative.as_posix().casefold()
+                if key in seen:
+                    raise ArtifactError("tarball contém caminhos duplicados")
+                seen.add(key)
+                if info.isfile():
+                    if info.size > MAX_MEMBER_BYTES:
+                        raise ArtifactError("membro do tarball excede o limite")
+                    expanded += info.size
+                    if expanded > MAX_EXPANDED_BYTES:
+                        raise ArtifactError("tarball excede o limite expandido")
+                members.append((info, relative))
+    except tarfile.TarError as error:
+        raise ArtifactError("tarball npm inválido") from error
+    if expanded > archive_size * MAX_COMPRESSION_RATIO:
+        raise ArtifactError("taxa de compressão do tarball excede o limite")
+    return members
+
+
+def inspect_tarball(archive_path: Path, spec: TarballSpec) -> tuple[int, int]:
+    members = _tarball_members(archive_path, spec)
+    manifests = [info for info, relative in members if relative.as_posix() == "package/package.json"]
+    if len(manifests) != 1 or manifests[0].size > MAX_METADATA_BYTES:
+        raise ArtifactError("tarball npm sem package.json único")
+    with tarfile.open(archive_path, mode="r:gz") as archive:
+        stream = archive.extractfile(manifests[0].name)
+        if stream is None:
+            raise ArtifactError("package.json ilegível")
+        try:
+            manifest = json.loads(stream.read().decode("utf-8"))
+        except (UnicodeDecodeError, json.JSONDecodeError) as error:
+            raise ArtifactError("package.json não é JSON UTF-8") from error
+    if (not isinstance(manifest, dict) or manifest.get("name") != spec.package
+            or manifest.get("version") != spec.version):
+        raise ArtifactError("package.json diverge do pacote e versão fixados")
+    return archive_path.stat().st_size, sum(info.size for info, _ in members if info.isfile())
+
+
+def extract_tarball(archive_path: Path, destination: Path, spec: TarballSpec) -> tuple[int, int]:
+    """Extrai package/ para destination, só com ficheiros e diretórios regulares."""
+    archive_size, expanded_size = inspect_tarball(archive_path, spec)
+    members = _tarball_members(archive_path, spec)
+    parent = destination.parent
+    if (destination.exists() or destination.is_symlink() or not parent.is_dir()
+            or parent.is_symlink()):
+        raise ArtifactError("destino de extração já existe")
+    destination.mkdir()
+    try:
+        with tarfile.open(archive_path, mode="r:gz") as archive:
+            for info, relative in members:
+                target = destination.joinpath(*relative.parts[1:])
+                if info.isdir():
+                    target.mkdir(parents=True, exist_ok=True)
+                    continue
+                target.parent.mkdir(parents=True, exist_ok=True)
+                source = archive.extractfile(info)
+                if source is None:
+                    raise ArtifactError("membro do tarball ilegível")
+                with source, target.open("xb") as output:
+                    shutil.copyfileobj(source, output, length=1024 * 1024)
+                target.chmod(0o444)
+        return archive_size, expanded_size
+    except Exception as error:
+        shutil.rmtree(destination, ignore_errors=True)
+        if isinstance(error, ArtifactError):
+            raise
+        raise ArtifactError("extração segura do tarball falhou") from error
+
+
 def tree_digest(root: Path) -> tuple[str, int]:
     if root.is_symlink() or not root.is_dir():
         raise ArtifactError("árvore para hashing não é um diretório regular")
@@ -557,8 +727,123 @@ def rdkit_probe_code(candidate_path: str) -> str:
     return smoke_probe_code(candidate_path, "rdkit")
 
 
+SYNTHETIC_MMCIF = """data_F01_SYNTHETIC
+loop_
+_atom_site.group_PDB
+_atom_site.id
+_atom_site.type_symbol
+_atom_site.label_atom_id
+_atom_site.label_comp_id
+_atom_site.label_asym_id
+_atom_site.label_entity_id
+_atom_site.label_seq_id
+_atom_site.Cartn_x
+_atom_site.Cartn_y
+_atom_site.Cartn_z
+_atom_site.auth_asym_id
+_atom_site.pdbx_PDB_model_num
+HETATM 1 C C1 UNL A 1 . 0.000 0.000 0.000 A 1
+HETATM 2 C C2 UNL A 1 . 1.500 0.000 0.000 A 1
+HETATM 3 O O1 UNL A 1 . 2.000 1.400 0.000 A 1
+"""
+
+
+def molstar_node_probe(candidate_path: str) -> str:
+    """Sonda Node do Mol*: leitor mmCIF e modelo, sem visualizador, WebGL nem DOM."""
+    if not candidate_path or "\n" in candidate_path or "\r" in candidate_path:
+        raise ArtifactError("caminho do candidato inválido")
+    return f"""'use strict';
+const started = process.hrtime.bigint();
+const fs = require('fs');
+const path = require('path');
+const net = require('net');
+const crypto = require('crypto');
+const candidate = {json.dumps(candidate_path)};
+const fail = (message) => {{ process.stderr.write(String(message).slice(0, 300) + '\\n'); process.exit(3); }};
+const guard = path.join(candidate, 'node_modules', 'molstar', 'package.json');
+const digest = () => crypto.createHash('sha256').update(fs.readFileSync(guard)).digest('hex');
+const before = digest();
+let wrote = false;
+try {{ fs.appendFileSync(guard, 'tamper'); wrote = true; }} catch (error) {{}}
+if (wrote) fail('guard write succeeded');
+if (digest() !== before) fail('read-only artifact changed');
+const blocked = (error) => process.platform === 'win32'
+  ? error.code === 'EACCES'
+  : error.code === 'ENETUNREACH' || error.code === 'EHOSTUNREACH';
+const probeNetwork = () => new Promise((resolve) => {{
+  const socket = net.connect({{ host: '1.1.1.1', port: 443 }});
+  const timer = setTimeout(() => {{ socket.destroy(); resolve(false); }}, 1000);
+  socket.once('connect', () => {{ clearTimeout(timer); socket.destroy(); resolve(false); }});
+  socket.once('error', (error) => {{ clearTimeout(timer); resolve(blocked(error)); }});
+}});
+const treeBytes = (root) => {{
+  let total = 0;
+  for (const entry of fs.readdirSync(root, {{ withFileTypes: true }})) {{
+    const target = path.join(root, entry.name);
+    if (entry.isDirectory()) total += treeBytes(target);
+    else if (entry.isFile()) total += fs.statSync(target).size;
+    else fail('unexpected tree entry');
+  }}
+  return total;
+}};
+(async () => {{
+  if (!(await probeNetwork())) fail('network was reachable');
+  const manifest = JSON.parse(fs.readFileSync(guard, 'utf8'));
+  if (manifest.name !== 'molstar' || manifest.version !== '5.13.1') fail('Mol* version mismatch');
+  const lib = path.join(candidate, 'node_modules', 'molstar', 'lib', 'commonjs');
+  const {{ CIF }} = require(path.join(lib, 'mol-io', 'reader', 'cif.js'));
+  const {{ trajectoryFromMmCIF }} = require(path.join(lib, 'mol-model-formats', 'structure', 'mmcif.js'));
+  const {{ Structure }} = require(path.join(lib, 'mol-model', 'structure.js'));
+  const {{ Task }} = require(path.join(lib, 'mol-task', 'index.js'));
+  const parsed = await CIF.parseText({json.dumps(SYNTHETIC_MMCIF)}).run();
+  if (parsed.isError) fail('synthetic mmCIF parse failed');
+  const trajectory = await trajectoryFromMmCIF(parsed.result.blocks[0], parsed.result).run();
+  const frame = trajectory.getFrameAtIndex(0);
+  const model = Task.is(frame) ? await frame.run() : frame;
+  const structure = Structure.ofModel(model);
+  const atoms = model.atomicHierarchy.atoms;
+  const symbols = [];
+  for (let index = 0; index < atoms._rowCount; index++) symbols.push(String(atoms.type_symbol.value(index)));
+  if (trajectory.frameCount !== 1 || atoms._rowCount !== 3 || structure.elementCount !== 3
+      || symbols.join(',') !== 'C,C,O') fail('synthetic structure mismatch');
+  const cpu = process.cpuUsage();
+  const result = {{
+    candidate: 'molstar', version: manifest.version, node_version: process.version,
+    synthetic_atoms: atoms._rowCount, synthetic_elements: symbols.join(','),
+    structure_elements: structure.elementCount, network_blocked: true,
+    candidate_tree_bytes: treeBytes(candidate),
+    elapsed_ms: Math.max(1, Math.round(Number(process.hrtime.bigint() - started) / 1e6)),
+    cpu_seconds: (cpu.user + cpu.system) / 1e6,
+    peak_working_set_bytes: process.resourceUsage().maxRSS * 1024,
+  }};
+  const encoded = JSON.stringify(result);
+  if (encoded.length > {MAX_RESULT_BYTES}) fail('result exceeded the fixed limit');
+  process.stdout.write({json.dumps(RESULT_MARKER)} + encoded + '\\n');
+}})().catch((error) => fail(String((error && error.stack) || error).split('\\n')[0]));
+"""
+
+
+def _molstar_windows_wrapper(candidate_path: str) -> str:
+    # No AppContainer, CreatePipe é negado: o Node herda os handles do log do probe.
+    script = molstar_node_probe(candidate_path)
+    return f'''import subprocess, sys
+from pathlib import Path
+candidate = Path({candidate_path!r})
+node = candidate.parent / "runtime" / "node.exe"
+sys.stdout.flush()
+sys.stderr.flush()
+completed = subprocess.run(
+    [str(node), "--disable-wasm-trap-handler", "-e", {script!r}],
+    stdout=sys.stdout, stderr=sys.stderr, timeout=40, close_fds=True, cwd=str(candidate),
+)
+raise SystemExit(completed.returncode)
+'''
+
+
 def smoke_probe_code(candidate_path: str, candidate: str = "rdkit") -> str:
     profile = _profile(candidate)
+    if profile.kind == "npm":
+        return _molstar_windows_wrapper(candidate_path)
     if not candidate_path or "\n" in candidate_path or "\r" in candidate_path:
         raise ArtifactError("caminho do candidato inválido")
     candidate_literal = repr(candidate_path)
@@ -685,7 +970,7 @@ def scope_document(platform: str | None = None, candidate: str = "rdkit") -> dic
     runners = {"linux", "windows"} if platform is None else {platform}
     dependencies = profile.dependencies
     gate = profile.provenance_gate
-    return {
+    document = {
         "candidate": profile.requirement,
         "eligibility": {
             "smoke_enabled": gate in PROVENANCE_GATES_ALLOWING_SMOKE,
@@ -746,6 +1031,33 @@ def scope_document(platform: str | None = None, candidate: str = "rdkit") -> dic
             } if "windows" in runners else None,
         },
     }
+    if profile.kind == "npm":
+        document["platforms"] = {
+            key: {"filename": value.filename, "sha256": value.sha256, "url": value.url,
+                  "integrity": value.integrity}
+            for key, value in sorted(platforms.items())
+        }
+        document["dependencies"] = {
+            key: {"filename": dependencies[key].filename, "sha256": dependencies[key].sha256,
+                  "url": dependencies[key].url, "integrity": dependencies[key].integrity,
+                  "package": "tslib@2.8.1", "provenance": MOLSTAR_PROVENANCE_GATE}
+            for key in sorted(platforms)
+        }
+        document["installed_subset"] = {
+            "molstar": {"files": MOLSTAR_SUBSET_FILES, "paths_sha256": MOLSTAR_SUBSET_SHA256,
+                        "rule": MOLSTAR_SUBSET_RULE},
+            "tslib": "tarball completo",
+        }
+        document["python_runtime"] = (
+            f"CPython {profile.runtime_version} final, só para orquestração e wrapper Windows"
+        )
+        document["node_runtime"] = {
+            "version": NODE_RUNTIME_VERSION,
+            "linux": "imagem node@" + profile.linux_image_digest,
+            "windows": "node.exe do runner, SHA-256 fixado em f01_sandbox.WINDOWS_NODE_SHA256",
+            "flags": "--disable-wasm-trap-handler -e <sonda>; sem npm, sem scripts de instalação",
+        }
+    return document
 
 
 def scope_sha256(platform: str | None = None, candidate: str = "rdkit") -> str:
@@ -828,7 +1140,7 @@ def _verify_owner_approval(
     return env["GITHUB_SHA"]
 
 
-def _download_wheel(spec: WheelSpec, destination: Path) -> int:
+def _download_wheel(spec: WheelSpec | TarballSpec, destination: Path) -> int:
     if destination.exists() or destination.is_symlink() or not destination.parent.is_dir():
         raise ArtifactError("destino do artefacto não está vazio")
     request = urllib.request.Request(
@@ -842,7 +1154,11 @@ def _download_wheel(spec: WheelSpec, destination: Path) -> int:
             from urllib.parse import urlparse
 
             final_url = urlparse(response.geturl())
-            if final_url.scheme != "https" or final_url.hostname != "files.pythonhosted.org":
+            allowed_host = (
+                "registry.npmjs.org" if isinstance(spec, TarballSpec) else "files.pythonhosted.org"
+            )
+            if (final_url.scheme != "https" or final_url.hostname != allowed_host
+                    or urlparse(spec.url).hostname != allowed_host):
                 raise ArtifactError("redirecionamento do artefacto saiu do host fixado")
             content_length = response.headers.get("Content-Length")
             if content_length is not None and (
@@ -868,7 +1184,7 @@ def _download_wheel(spec: WheelSpec, destination: Path) -> int:
     return total
 
 
-def _parse_result(raw: bytes, spec: WheelSpec, expanded_size: int) -> dict[str, object]:
+def _parse_result(raw: bytes, spec: WheelSpec | TarballSpec, expanded_size: int) -> dict[str, object]:
     if not raw or len(raw) > MAX_RESULT_BYTES:
         raise ArtifactError("resultado do smoke test vazio ou excessivo")
     try:
@@ -880,7 +1196,13 @@ def _parse_result(raw: bytes, spec: WheelSpec, expanded_size: int) -> dict[str, 
         "candidate", "version", "python_version", "network_blocked", "candidate_tree_bytes",
         "elapsed_ms", "cpu_seconds", "peak_working_set_bytes",
     }
-    if profile.key == "rdkit":
+    if profile.kind == "npm":
+        common = (common - {"python_version"}) | {"node_version"}
+    if profile.key == "molstar":
+        expected = {"candidate": "molstar", "version": "5.13.1",
+                    "node_version": NODE_RUNTIME_VERSION, "synthetic_atoms": 3,
+                    "synthetic_elements": "C,C,O", "structure_elements": 3}
+    elif profile.key == "rdkit":
         expected = {"candidate": "rdkit", "version": RDKIT_RUNTIME_VERSION,
                     "synthetic_atoms": 3, "synthetic_formula": "C2H6O"}
     else:
@@ -888,13 +1210,13 @@ def _parse_result(raw: bytes, spec: WheelSpec, expanded_size: int) -> dict[str, 
                     "synthetic_particles": 2, "synthetic_potential_kj_mol": 0.2,
                     "synthetic_steps": 10}
     required = common | set(expected)
-    if spec.platform == "windows":
+    if spec.platform == "windows" and profile.kind == "wheel":
         required |= {"peak_commit_bytes"}
     if not isinstance(value, dict) or set(value) != required:
         raise ArtifactError("esquema do resultado do smoke test inválido")
     if (any(value.get(key) != wanted or type(value.get(key)) is not type(wanted)
             for key, wanted in expected.items())
-            or value.get("python_version") != profile.runtime_version
+            or (profile.kind == "wheel" and value.get("python_version") != profile.runtime_version)
             or value.get("network_blocked") is not True
             or value.get("candidate_tree_bytes") != expanded_size):
         raise ArtifactError("resultado do smoke test diverge do caso fixo")
@@ -908,7 +1230,7 @@ def _parse_result(raw: bytes, spec: WheelSpec, expanded_size: int) -> dict[str, 
             or memory == 0 or memory > MEMORY_LIMIT_BYTES
             or type(cpu) not in (int, float) or not 0 <= cpu <= WALL_TIMEOUT_SECONDS):
         raise ArtifactError("métricas fora dos limites aprovados")
-    if spec.platform == "windows":
+    if spec.platform == "windows" and profile.kind == "wheel":
         commit = value["peak_commit_bytes"]
         if type(commit) is not int or commit <= 0 or commit > MEMORY_LIMIT_BYTES:
             raise ArtifactError("métrica de commit Windows fora do limite")
@@ -916,7 +1238,7 @@ def _parse_result(raw: bytes, spec: WheelSpec, expanded_size: int) -> dict[str, 
 
 
 def parse_marked_result(
-    output: bytes, spec: WheelSpec, expanded_size: int,
+    output: bytes, spec: WheelSpec | TarballSpec, expanded_size: int,
 ) -> dict[str, object]:
     if len(output) > MAX_RESULT_BYTES + 1024:
         raise ArtifactError("saída do processo excede o limite")
@@ -1124,7 +1446,8 @@ def _fixed_linux_image_config_id(candidate: str = "rdkit") -> str | None:
             isinstance(value, str)
             and value.rsplit("/", 1)[-1] == expected_digest
             and value.split("@", 1)[0] in {
-                "python", "docker.io/library/python", "index.docker.io/library/python",
+                prefix + profile.image_repository
+                for prefix in ("", "docker.io/library/", "index.docker.io/library/")
             }
             for value in digests
         )
@@ -1137,9 +1460,15 @@ def _fixed_linux_image_config_id(candidate: str = "rdkit") -> str | None:
     return image_id
 
 
+def _linux_probe_arguments(profile: CandidateProfile) -> list[str]:
+    if profile.kind == "npm":
+        return ["--disable-wasm-trap-handler", "-e", molstar_node_probe("/opt/candidate")]
+    return ["-I", "-S", "-B", "-c", smoke_probe_code("/opt/candidate", profile.key)]
+
+
 def _run_linux_candidate(
     candidate_root: Path,
-    spec: WheelSpec,
+    spec: WheelSpec | TarballSpec,
     archive_size: int,
     expanded_size: int,
 ) -> dict[str, object]:
@@ -1153,10 +1482,10 @@ def _run_linux_candidate(
     if image_id is None:
         pulled = _docker_run(["docker", "pull", profile.linux_image], timeout=600)
         if pulled.returncode != 0:
-            raise ArtifactError("não foi possível obter a imagem Python fixada")
+            raise ArtifactError("não foi possível obter a imagem Linux fixada")
         image_id = _fixed_linux_image_config_id(profile.key)
     if image_id is None:
-        raise ArtifactError("imagem Python fixada não está disponível por digest")
+        raise ArtifactError("imagem Linux fixada não está disponível por digest")
     source = str(candidate_root.resolve())
     if "," in source or not candidate_root.is_dir() or candidate_root.is_symlink():
         raise ArtifactError("caminho de staging Linux inválido")
@@ -1186,7 +1515,7 @@ def _run_linux_candidate(
             "--mount", f"type=bind,src={source},dst=/opt/candidate,readonly",
             "--env", "F01_CANDIDATE_DIR=/opt/candidate",
             "--entrypoint", profile.entrypoint, profile.linux_image,
-            "-I", "-S", "-B", "-c", smoke_probe_code("/opt/candidate", profile.key),
+            *_linux_probe_arguments(profile),
         ]
         created = _docker_run(command)
         if cidfile.exists() or cidfile.is_symlink():
@@ -1270,6 +1599,80 @@ def _add_dependency(root: Path, candidate: Path, spec: WheelSpec) -> int:
     return expanded
 
 
+def molstar_subset(package_root: Path) -> list[str]:
+    """Fecho estático de require() a partir dos módulos de entrada, lido como texto."""
+    pending = list(MOLSTAR_ENTRY_MODULES)
+    seen: set[str] = set()
+    while pending:
+        relative = pending.pop()
+        if relative in seen:
+            continue
+        path = package_root.joinpath(*PurePosixPath(relative).parts)
+        if path.is_symlink() or not path.is_file():
+            raise ArtifactError("fecho Mol* aponta para ficheiro inexistente")
+        seen.add(relative)
+        if len(seen) > MOLSTAR_SUBSET_FILES:
+            raise ArtifactError("fecho Mol* excede o subconjunto fixado")
+        source = path.read_text(encoding="utf-8")
+        for request in _REQUIRE_PATTERN.findall(source):
+            if not request.startswith("."):
+                if request != "tslib":
+                    raise ArtifactError("fecho Mol* exige dependência externa não fixada")
+                continue
+            base = PurePosixPath(relative).parent / request
+            parts: list[str] = []
+            for piece in base.parts:
+                if piece == "..":
+                    if not parts:
+                        raise ArtifactError("require Mol* sai do pacote")
+                    parts.pop()
+                elif piece != ".":
+                    parts.append(piece)
+            stem = "/".join(parts)
+            for option in (stem, stem + ".js", stem + ".json", stem + "/index.js"):
+                target = package_root.joinpath(*PurePosixPath(option).parts)
+                if target.is_file() and not target.is_symlink():
+                    pending.append(option)
+                    break
+            else:
+                raise ArtifactError("require Mol* sem ficheiro correspondente")
+    selected = sorted(seen | {"package.json", "LICENSE"})
+    digest = hashlib.sha256("\n".join(selected).encode("utf-8")).hexdigest()
+    if len(selected) != MOLSTAR_SUBSET_FILES or digest != MOLSTAR_SUBSET_SHA256:
+        raise ArtifactError("subconjunto Mol* diverge do fixado")
+    return selected
+
+
+def _stage_npm_candidate(
+    root: Path, candidate: Path, specs: tuple[TarballSpec, ...],
+) -> tuple[int, int]:
+    """Instala os tarballs fixados em candidate/node_modules/<pacote>, sem npm nem scripts."""
+    modules = candidate / "node_modules"
+    modules.mkdir(parents=True)
+    archive_size = 0
+    expanded_size = 0
+    for spec in specs:
+        archive = root / spec.filename
+        _download_wheel(spec, archive)
+        if spec.package != "molstar":
+            _, expanded = extract_tarball(archive, modules / spec.package, spec)
+            expanded_size += expanded
+            continue
+        staging = root / "molstar-full"
+        archive_size, _ = extract_tarball(archive, staging, spec)
+        target_root = modules / spec.package
+        for relative in molstar_subset(staging):
+            source = staging.joinpath(*PurePosixPath(relative).parts)
+            target = target_root.joinpath(*PurePosixPath(relative).parts)
+            target.parent.mkdir(parents=True, exist_ok=True)
+            with source.open("rb") as stream, target.open("xb") as output:
+                shutil.copyfileobj(stream, output, length=1024 * 1024)
+            target.chmod(0o444)
+            expanded_size += target.stat().st_size
+        shutil.rmtree(staging)
+    return archive_size, expanded_size
+
+
 def _run_smoke(
     platform: str, approval_comment_id: str, candidate: str = "rdkit",
 ) -> dict[str, object]:
@@ -1290,11 +1693,16 @@ def _run_smoke(
     spec = profile.wheels[platform]
     with tempfile.TemporaryDirectory(prefix=f"biolab-f01-{profile.key}-") as temporary:
         root = Path(temporary)
-        archive = root / spec.filename
-        _download_wheel(spec, archive)
         candidate = root / "candidate"
-        archive_size, expanded_size = extract_wheel(archive, candidate, spec)
-        expanded_size += _add_dependency(root, candidate, profile.dependencies[platform])
+        if profile.kind == "npm":
+            archive_size, expanded_size = _stage_npm_candidate(
+                root, candidate, (spec, profile.dependencies[platform]),
+            )
+        else:
+            archive = root / spec.filename
+            _download_wheel(spec, archive)
+            archive_size, expanded_size = extract_wheel(archive, candidate, spec)
+            expanded_size += _add_dependency(root, candidate, profile.dependencies[platform])
         if platform == "linux":
             result = _run_linux_candidate(candidate, spec, archive_size, expanded_size)
         else:
