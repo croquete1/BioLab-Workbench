@@ -8,6 +8,16 @@ A [aprovação do proprietário em regime F01 assistido](https://github.com/croq
 
 F01.2 e F01.3 continuam abertas. O job `upstream-smoke` foi ignorado nos dois runs. Mantêm-se todas as exclusões e adiamentos da #575. Antes de qualquer ensaio, demonstrar proveniência, composição e direitos do artefacto específico, qualificar o isolamento e obter revisão e autorização aplicáveis por sistema operativo. Nenhuma distribuição foi admitida.
 
+## F02.2 e F02.3 · Verificação local e libertação dos temporários
+
+Reserva local #11 pelo agente em `codex/f02-11-supervisao-nativa`, base `57ed47d2efdb4b81ac1b2bdc4c0f43128f06aaa5`. Âmbito em `src/{lib,queue,recovery,workspace}.rs`, testes de fila, intercâmbio, temporários e navegador, validadores locais de cobertura e compatibilidade e documentação associada. A referência local de `origin/main` mantém-se em `6fc9b2ace7e4bc77f627f80f83c955e0c932fe49`. Sem consulta externa de PRs ou reservas, GitHub Actions, publicação, execução científica ou alteração das permissões.
+
+Aceitação local antes de editar código
+
+- Exercitar os quatro testes do caderno com navegador real e sandbox ativa. Conservar qualquer erro e distinguir o SO do navegador do SO que produz o pacote.
+- Exigir Rust e Cargo 1.89.0 e 1.90.0 efetivos por SO. Só contar uma versão com compilação e testes nativos no SHA indicado. Não instalar pela rede nem substituir a versão em falta.
+- Ligar a retoma de uma tentativa interrompida à observação da árvore vazia e à remoção explícita da sua área temporária. Recusar diretórios desaparecidos ou substituídos, entradas não declaradas, quotas excedidas, cancelamento e confirmações desatualizadas. Não criar um executor ou alterar a política de isolamento.
+
 ## F02.2 · Supervisão nativa e perda do supervisor
 
 Continuação local da #11 pelo agente em `codex/f02-11-supervisao-nativa`, base `ec4e4f51cf6e8b32b6d2567b86266e150055ea04`. Reserva de `tests/test_process_tree.py`, auxiliares sintéticos em `tests/fixtures/`, testes da fila e dos processos de intercâmbio, contrato de metadados da fila em `src/queue.rs`, instruções e prova local em CORE, VALIDATION, ENGINEERING, STATUS e ROADMAP. Última referência disponível de `origin/main` em `6fc9b2ace7e4bc77f627f80f83c955e0c932fe49`, sem consulta remota de main, PRs ou reservas por decisão do proprietário.

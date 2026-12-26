@@ -6,6 +6,7 @@
 //! não cria nem isola processos, rede, CPU ou memória, não impõe quotas de escrita e não
 //! garante limpeza se o processo terminar abruptamente (isso exige recuperação à parte).
 
+use std::collections::BTreeSet;
 use std::fmt;
 use std::fs;
 use std::io;
@@ -18,6 +19,8 @@ const MAX_NAME_LENGTH: usize = 64;
 pub const MAX_DEPTH: usize = 4;
 /// Comprimento máximo de um caminho de saída: quatro nomes e três separadores.
 pub const MAX_OUTPUT_PATH_BYTES: usize = MAX_DEPTH * MAX_NAME_LENGTH + MAX_DEPTH - 1;
+/// Limite da declaração em memória, independente das quotas da recolha efetiva.
+pub const MAX_PLANNED_OUTPUTS: usize = 256;
 const CREATE_ATTEMPTS: u32 = 16;
 /// Marcador de dono na raiz do diretório de trabalho. Reservado: não é saída válida.
 pub const OWNER_MARKER: &str = "_biolab-owner";
@@ -30,6 +33,43 @@ pub struct Quota {
     pub max_total_bytes: u64,
     /// Entradas visitadas (ficheiros e diretórios); limita o trabalho da recolha.
     pub max_entries: usize,
+}
+
+/// Conjunto fechado de destinos admitidos. Uma tentativa interrompida pode
+/// deixar apenas um subconjunto. A presença de todos os ficheiros não é exigida.
+#[derive(Debug)]
+pub struct OutputPlan {
+    files: BTreeSet<String>,
+    directories: BTreeSet<String>,
+    quota: Quota,
+}
+
+impl OutputPlan {
+    pub fn new(paths: &[&str], quota: Quota) -> Result<Self, WorkspaceError> {
+        if paths.len() > MAX_PLANNED_OUTPUTS {
+            return Err(WorkspaceError::TooManyFiles);
+        }
+        let mut files = BTreeSet::new();
+        let mut directories = BTreeSet::new();
+        for &path in paths {
+            parse_output_path(path)?;
+            if !files.insert(path.to_owned()) {
+                return Err(WorkspaceError::InvalidOutputPath);
+            }
+            for (separator, _) in path.match_indices('/') {
+                directories.insert(path[..separator].to_owned());
+            }
+        }
+        // Um destino não pode também ser pai de outro, em nenhuma ordem.
+        if !files.is_disjoint(&directories) {
+            return Err(WorkspaceError::InvalidOutputPath);
+        }
+        Ok(Self {
+            files,
+            directories,
+            quota,
+        })
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -253,9 +293,24 @@ impl TaskWorkspace {
 
     /// Lista as saídas, sem seguir ligações; falha por inteiro em qualquer violação.
     pub fn collect_outputs(&self, quota: Quota) -> Result<Vec<Output>, WorkspaceError> {
+        self.collect(quota, None)
+    }
+
+    /// Recusa também diretórios vazios fora dos prefixos declarados e trocas
+    /// de tipo entre ficheiro e diretório. Não lê o conteúdo das saídas.
+    pub fn collect_allowed(&self, plan: &OutputPlan) -> Result<Vec<Output>, WorkspaceError> {
+        self.collect(plan.quota, Some(plan))
+    }
+
+    fn collect(
+        &self,
+        quota: Quota,
+        plan: Option<&OutputPlan>,
+    ) -> Result<Vec<Output>, WorkspaceError> {
         self.verify_identity()?;
         let mut walk = Walk {
             quota,
+            plan,
             outputs: Vec::new(),
             total: 0,
             visited: 0,
@@ -364,15 +419,16 @@ impl Drop for TaskWorkspace {
 }
 
 /// Estado de uma recolha: limites e contadores acumulados.
-struct Walk {
+struct Walk<'a> {
     quota: Quota,
+    plan: Option<&'a OutputPlan>,
     outputs: Vec<Output>,
     total: u64,
     visited: usize,
     device: Option<u64>,
 }
 
-impl Walk {
+impl Walk<'_> {
     fn visit(
         &mut self,
         directory: &Path,
@@ -410,12 +466,20 @@ impl Walk {
                 return Err(WorkspaceError::ForbiddenEntry);
             }
             if kind.is_dir() {
+                if self
+                    .plan
+                    .is_some_and(|p| !p.directories.contains(&relative))
+                {
+                    return Err(WorkspaceError::ForbiddenEntry);
+                }
                 if depth + 1 >= MAX_DEPTH {
                     return Err(WorkspaceError::TooDeep);
                 }
                 self.visit(&entry.path(), &relative, depth + 1)?;
             } else if kind.is_file() {
-                if !is_real_file(&entry.path(), &metadata) {
+                if self.plan.is_some_and(|p| !p.files.contains(&relative))
+                    || !is_real_file(&entry.path(), &metadata)
+                {
                     return Err(WorkspaceError::ForbiddenEntry);
                 }
                 if self.outputs.len() >= self.quota.max_files {
@@ -639,6 +703,7 @@ mod tests {
         let walk = |device| {
             let mut walk = Walk {
                 quota,
+                plan: None,
                 outputs: Vec::new(),
                 total: 0,
                 visited: 0,
