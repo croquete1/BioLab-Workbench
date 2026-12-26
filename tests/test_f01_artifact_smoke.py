@@ -448,7 +448,7 @@ class F01ArtifactSmokeTests(unittest.TestCase):
         spec = f01_artifact_smoke.RDKIT_WHEELS["windows"]
         result = {
             "candidate": "rdkit",
-            "version": spec.version,
+            "version": f01_artifact_smoke.RDKIT_RUNTIME_VERSION,
             "python_version": "3.15.3",
             "synthetic_atoms": 3,
             "synthetic_formula": "C2H6O",
@@ -461,6 +461,11 @@ class F01ArtifactSmokeTests(unittest.TestCase):
         }
         parsed = f01_artifact_smoke._parse_result(json.dumps(result).encode("ascii"), spec, 200)
         self.assertEqual(parsed["synthetic_formula"], "C2H6O")
+        # rdBase devolve 2026.09.3; a versão PyPI 2026.9.3 nunca aparece no resultado.
+        with self.assertRaisesRegex(f01_artifact_smoke.ArtifactError, "diverge"):
+            f01_artifact_smoke._parse_result(
+                json.dumps({**result, "version": spec.version}).encode("ascii"), spec, 200,
+            )
         result["python_version"] = "3.14.11"
         with self.assertRaisesRegex(f01_artifact_smoke.ArtifactError, "diverge"):
             f01_artifact_smoke._parse_result(json.dumps(result).encode("ascii"), spec, 200)
@@ -515,6 +520,9 @@ class F01ArtifactSmokeTests(unittest.TestCase):
                     "Binds": [],
                     "Devices": [],
                     "DeviceRequests": [],
+                    "LogConfig": {
+                        "Type": "json-file", "Config": {"max-size": "65536", "max-file": "1"},
+                    },
                     "Tmpfs": {
                         "/tmp": "rw,noexec,nosuid,nodev,size=33554432,uid=65534,gid=65534",
                     },
@@ -533,6 +541,13 @@ class F01ArtifactSmokeTests(unittest.TestCase):
             f01_artifact_smoke._validate_linux_candidate_inspect(
                 document, candidate, config_id,
             )
+            for log_config in ({"Type": "none", "Config": {}},
+                               {"Type": "json-file", "Config": {"max-size": "100m"}}):
+                changed = {**document, "HostConfig": {**document["HostConfig"], "LogConfig": log_config}}
+                with self.assertRaisesRegex(f01_artifact_smoke.ArtifactError, "log limitado"):
+                    f01_artifact_smoke._validate_linux_candidate_inspect(
+                        changed, candidate, config_id,
+                    )
             document["Mounts"][0]["RW"] = True
             with self.assertRaisesRegex(f01_artifact_smoke.ArtifactError, "mount"):
                 f01_artifact_smoke._validate_linux_candidate_inspect(
@@ -773,6 +788,13 @@ class F01ArtifactSmokeTests(unittest.TestCase):
 
 
 class F01NumpyDependencyTests(unittest.TestCase):
+    def test_failure_tail_is_short_printable_and_last_line_only(self):
+        tail = f01_artifact_smoke._failure_tail("primeira\nImportError: x\x1b[31m" + "y" * 500 + "\n\n")
+        self.assertTrue(tail.startswith(" (último erro: ImportError: x?[31m"))
+        self.assertLessEqual(len(tail), 320)
+        self.assertNotIn("primeira", tail)
+        self.assertEqual(f01_artifact_smoke._failure_tail(""), "")
+
     def test_numpy_dependency_is_pinned_per_platform_and_bound_to_scope(self):
         from scripts import f01_wheel_closure
 

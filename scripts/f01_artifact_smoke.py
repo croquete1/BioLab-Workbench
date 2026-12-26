@@ -105,6 +105,10 @@ CANDIDATE_LABEL = "org.biolab.f01.smoke"
 WALL_TIMEOUT_SECONDS = 45
 WINDOWS_VOLUME_LIMIT_BYTES = 1024 * 1024 * 1024
 RESULT_MARKER = "F01_RDKIT_RESULT="
+# rdBase.rdkitVersion usa o mês com dois dígitos; a versão PyPI não.
+RDKIT_RUNTIME_VERSION = "2026.09.3"
+# O docker cp não lê tmpfs, por isso o resultado Linux sai pelo stdout, num log limitado.
+LINUX_LOG_OPTIONS = {"max-size": "65536", "max-file": "1"}
 # As wheels PyPI fixadas não têm atestação do publicador. O proprietário aceitou
 # esta limitação, ficheiro a ficheiro, em regime de smoke tests F01.2 assistidos
 # (AGENTS.md, 2026-12-26). Não é verificação de proveniência: o resultado de cada
@@ -444,7 +448,7 @@ if mol is None or mol.GetNumAtoms() != 3:
 formula = rdMolDescriptors.CalcMolFormula(mol)
 if formula != "C2H6O":
     raise SystemExit("synthetic formula mismatch")
-if rdBase.rdkitVersion != "2026.09.3":
+if rdBase.rdkitVersion != {RDKIT_RUNTIME_VERSION!r}:
     raise SystemExit("RDKit version mismatch")
 result = {{"candidate": "rdkit", "version": rdBase.rdkitVersion,
     "python_version": sys.version.split()[0],
@@ -566,6 +570,7 @@ def scope_document(platform: str | None = None) -> dict[str, object]:
                 "rootfs": "read-only",
                 "tmpfs_bytes": TMPFS_LIMIT_BYTES,
                 "shm_bytes": 4096,
+                "logs": "json-file max-size=65536 max-file=1; resultado pelo stdout",
             } if "linux" in runners else None,
             "windows": {
                 "cpu_hard_cap_permyriad": (
@@ -714,7 +719,7 @@ def _parse_result(raw: bytes, spec: WheelSpec, expanded_size: int) -> dict[str, 
         required |= {"peak_commit_bytes"}
     if not isinstance(value, dict) or set(value) != required:
         raise ArtifactError("esquema do resultado do smoke test inválido")
-    if (value.get("candidate") != "rdkit" or value.get("version") != spec.version
+    if (value.get("candidate") != "rdkit" or value.get("version") != RDKIT_RUNTIME_VERSION
             or value.get("python_version") != "3.15.3"
             or value.get("synthetic_atoms") != 3
             or value.get("synthetic_formula") != "C2H6O"
@@ -774,6 +779,15 @@ def _docker_run(command: list[str], *, timeout: float = 15) -> subprocess.Comple
     return result
 
 
+def _failure_tail(stderr: str) -> str:
+    """Última linha legível do erro do candidato, curta e só com ASCII imprimível."""
+    lines = [line for line in stderr.splitlines() if line.strip()]
+    if not lines:
+        return ""
+    text = "".join(c if " " <= c <= "~" else "?" for c in lines[-1])[:300]
+    return f" (último erro: {text})"
+
+
 def _validate_linux_candidate_inspect(
     document: dict[str, object], candidate_root: Path, image_config_id: str,
 ) -> None:
@@ -808,6 +822,9 @@ def _validate_linux_candidate_inspect(
         "no-new-privileges": host.get("SecurityOpt") == ["no-new-privileges:true"],
         "sem privilégio": host.get("Privileged") is False,
         "sem binds alternativos": host.get("Binds") in (None, []),
+        "log limitado": host.get("LogConfig") == {
+            "Type": "json-file", "Config": LINUX_LOG_OPTIONS,
+        },
         "sem dispositivos": host.get("Devices") in (None, []),
         "sem dispositivos GPU": host.get("DeviceRequests") in (None, []),
         "tmpfs limitado": tmpfs_is_limited,
@@ -981,7 +998,9 @@ def _run_linux_candidate(
     try:
         command = [
             "docker", "create", "--cidfile", str(cidfile), "--name", name,
-            "--label", f"{CANDIDATE_LABEL}={marker}", "--log-driver", "none",
+            "--label", f"{CANDIDATE_LABEL}={marker}", "--log-driver", "json-file",
+            "--log-opt", f"max-size={LINUX_LOG_OPTIONS['max-size']}",
+            "--log-opt", f"max-file={LINUX_LOG_OPTIONS['max-file']}",
             "--network", "none", "--cpus", "1", "--memory", str(MEMORY_LIMIT_BYTES),
             "--memory-swap", str(MEMORY_LIMIT_BYTES), "--pids-limit", str(PROCESS_LIMIT),
             "--shm-size", "4096", "--read-only",
@@ -990,7 +1009,6 @@ def _run_linux_candidate(
             "--user", "65534:65534", "--workdir", "/tmp",
             "--mount", f"type=bind,src={source},dst=/opt/candidate,readonly",
             "--env", "F01_CANDIDATE_DIR=/opt/candidate",
-            "--env", "F01_RESULT_PATH=/tmp/f01-result.json",
             "--entrypoint", "/usr/local/bin/python3.15", LINUX_IMAGE,
             "-I", "-S", "-B", "-c", rdkit_probe_code("/opt/candidate"),
         ]
@@ -1011,18 +1029,17 @@ def _run_linux_candidate(
         except ArtifactError:
             _docker_run(["docker", "kill", created_id])
             raise
+        logs = _docker_run(["docker", "logs", created_id])
         if waited.returncode != 0 or waited.stdout.strip() != "0":
-            raise ArtifactError("processo do smoke test terminou com falha")
+            raise ArtifactError(
+                "processo do smoke test terminou com falha" + _failure_tail(logs.stderr)
+            )
         state = _docker_inspect(created_id).get("State")
         if not isinstance(state, dict) or state.get("OOMKilled") is not False or state.get("ExitCode") != 0:
             raise ArtifactError("container terminou por OOM ou com código inesperado")
-        result_path = candidate_root.parent / "f01-result.json"
-        copied = _docker_run(["docker", "cp", f"{created_id}:/tmp/f01-result.json", str(result_path)])
-        if copied.returncode != 0 or result_path.is_symlink() or not result_path.is_file():
+        if logs.returncode != 0:
             raise ArtifactError("não foi possível recolher o resultado limitado")
-        if result_path.stat().st_size > MAX_RESULT_BYTES:
-            raise ArtifactError("resultado recolhido excede o limite")
-        metrics = _parse_result(result_path.read_bytes(), spec, expanded_size)
+        metrics = parse_marked_result(logs.stdout.encode("utf-8"), spec, expanded_size)
         if tree_digest(candidate_root) != (candidate_digest, candidate_bytes):
             raise ArtifactError("árvore do candidato mudou durante o smoke test")
         return {
