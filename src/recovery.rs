@@ -262,10 +262,44 @@ impl Queue {
         })
     }
 
+    /// Validar todas as observações e áreas antes da primeira remoção.
+    /// A fila é publicada numa só gravação. Não há transação no sistema de
+    /// ficheiros. Se uma remoção falhar, conservar as guardas para reconciliação.
+    pub fn recover_custodied(
+        &mut self,
+        observations: Vec<(CustodyRecovery<'_>, ProcessCleanup)>,
+    ) -> Result<(), ReleaseError> {
+        self.validate_requeue(
+            observations
+                .iter()
+                .map(|(pending, tree)| (&pending.attempt, *tree)),
+        )
+        .map_err(ReleaseError::Observation)?;
+        for (pending, _) in &observations {
+            let guard = &pending.owner.guard;
+            guard.custody.check_release(&guard.workspace, &guard.plan)?;
+        }
+        // Cada remoção volta a conferir o inventário e a identidade. A
+        // publicação exige ainda a ausência de todos os destinos no fim.
+        let mut receipts = Vec::with_capacity(observations.len());
+        for (pending, tree) in observations {
+            receipts.push(pending.release(tree)?);
+        }
+        self.requeue_receipts(receipts.iter())
+            .map_err(ReleaseError::Observation)
+    }
+
     /// Uma confirmação não é uma reserva. Revalidar o lote inteiro antes de
     /// gravar, incluindo cancelamentos e mudanças de tentativa ou de abertura.
     pub fn requeue_released(&mut self, released: &[&ReleasedAttempt]) -> Result<(), RecoveryError> {
-        self.requeue_checked(released.iter().map(|release| {
+        self.requeue_receipts(released.iter().copied())
+    }
+
+    fn requeue_receipts<'a>(
+        &mut self,
+        released: impl ExactSizeIterator<Item = &'a ReleasedAttempt>,
+    ) -> Result<(), RecoveryError> {
+        self.requeue_checked(released.map(|release| {
             let cleanup = if release.site.still_absent() {
                 ProcessCleanup::ConfirmedEmpty
             } else {

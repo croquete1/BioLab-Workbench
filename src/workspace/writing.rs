@@ -168,6 +168,26 @@ impl Custody {
         self.remove(work, plan)
     }
 
+    fn verify_released(&self, work: &TaskWorkspace) -> Result<(), WorkspaceError> {
+        if !work.removed()? || !self.site.still_absent() {
+            return Err(WorkspaceError::IdentityChanged);
+        }
+        Ok(())
+    }
+
+    pub(crate) fn check_release(
+        &self,
+        work: &TaskWorkspace,
+        plan: &OutputPlan,
+    ) -> Result<(), WorkspaceError> {
+        self.can_recover()?;
+        if self.phase == Phase::Active {
+            self.verify(work, plan).map(drop)
+        } else {
+            self.verify_released(work)
+        }
+    }
+
     pub(crate) fn release(
         &mut self,
         work: &mut TaskWorkspace,
@@ -177,8 +197,8 @@ impl Custody {
         if self.phase == Phase::Active {
             self.remove(work, plan)?;
             self.phase = Phase::Released;
-        } else if !work.removed()? || !self.site.still_absent() {
-            return Err(WorkspaceError::IdentityChanged);
+        } else {
+            self.verify_released(work)?;
         }
         Ok(Arc::clone(&self.site))
     }

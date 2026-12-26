@@ -915,6 +915,15 @@ impl Queue {
         &mut self,
         observations: impl ExactSizeIterator<Item = (&'a InterruptedAttempt, ProcessCleanup)>,
     ) -> Result<(), RecoveryError> {
+        let staged = self.validate_requeue(observations)?;
+        self.commit_marks(&staged, State::Queued)?;
+        Ok(())
+    }
+
+    pub(crate) fn validate_requeue<'a>(
+        &self,
+        observations: impl ExactSizeIterator<Item = (&'a InterruptedAttempt, ProcessCleanup)>,
+    ) -> Result<HashSet<u64>, RecoveryError> {
         self.ensure_writable()?;
         if observations.len() > MAX_JOBS {
             return Err(QueueError::Full.into());
@@ -932,8 +941,7 @@ impl Queue {
             }
             cleanup.require_empty()?;
         }
-        self.commit_marks(&staged, State::Queued)?;
-        Ok(())
+        Ok(staged)
     }
 
     // Apenas destinos que conservam o contador de tentativas.
@@ -1568,6 +1576,61 @@ mod tests {
         let job = queue.get(2).unwrap();
         assert_eq!((job.state, job.attempts), (State::Interrupted, 1));
         assert_eq!(queue.start_next().unwrap(), None);
+    }
+
+    #[test]
+    fn custodied_batch_sync_failure_requires_reopening_without_replaying() {
+        use crate::recovery::ReleaseError;
+        use crate::workspace::{OutputPlan, Quota};
+        let fixture = Fixture::new();
+        let path = fixture.file();
+        let areas = fixture.0.join("areas");
+        fs::create_dir(&areas).unwrap();
+        let mut queue = Queue::open(&path).unwrap();
+        queue
+            .submit_batch(&[("first", "x"), ("second", "x")])
+            .unwrap();
+        let mut prepare = |id| {
+            let job = queue.get(id).unwrap().clone();
+            let quota = Quota {
+                max_files: 0,
+                max_total_bytes: 0,
+                max_entries: 1,
+            };
+            let plan = OutputPlan::new(&[], quota).unwrap();
+            queue.start_custodied(&job, &areas, plan).unwrap()
+        };
+        let mut a = prepare(1);
+        let mut b = prepare(2);
+        queue.interrupt_batch(&[1, 2]).unwrap();
+        let empty = ProcessCleanup::ConfirmedEmpty;
+        let batch = vec![
+            (a.recovery(&queue).unwrap(), empty),
+            (b.recovery(&queue).unwrap(), empty),
+        ];
+        queue.sync_directory = fail_sync;
+        assert!(matches!(
+            queue.recover_custodied(batch),
+            Err(ReleaseError::Observation(RecoveryError::Queue(
+                QueueError::DurabilityUncertain(_)
+            )))
+        ));
+        assert!(fs::read_dir(&areas).unwrap().next().is_none());
+        assert_indexes(&queue);
+        let visible = parse_document(&fs::read(&path).unwrap()).unwrap();
+        assert_eq!(queue.jobs(), visible);
+        assert!(visible
+            .iter()
+            .all(|job| job.state == State::Queued && job.attempts == 1));
+        assert!(matches!(
+            queue.start_next(),
+            Err(QueueError::ReopenRequired)
+        ));
+        drop(queue);
+        let mut queue = Queue::open(&path).unwrap();
+        assert!(a.recovery(&queue).is_err());
+        assert!(b.recovery(&queue).is_err());
+        assert_eq!(queue.start_batch(2).unwrap(), [(1, 2), (2, 2)]);
     }
 
     #[test]

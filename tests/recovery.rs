@@ -1,5 +1,7 @@
 //! Integração F02.2/F02.3 em diretórios sintéticos próprios. Sem executor.
 
+#[path = "recovery/batch.rs"]
+mod batch;
 #[path = "recovery/custody.rs"]
 mod custody;
 #[path = "recovery/stream.rs"]

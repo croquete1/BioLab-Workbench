@@ -16,6 +16,7 @@ COMMON = {
     'doc:biolab_core': frozenset((
     )),
     'src/lib.rs': frozenset((
+        'queue::tests::custodied_batch_sync_failure_requires_reopening_without_replaying',
         'queue::tests::uncertain_queue_sync_blocks_a_writer_even_when_its_job_did_not_change',
         'adapter::tests::catalog_canonical_order_and_numeric_versions',
         'adapter::tests::catalog_enforces_block_count_and_total_limits',
@@ -253,6 +254,12 @@ COMMON = {
         'rejects_invalid_input_versions_and_arguments_without_output',
     )),
     'tests/recovery.rs': frozenset((
+        'batch::a_late_sibling_or_a_replaced_output_preserves_the_other_area',
+        'batch::all_trees_must_be_confirmed_before_any_removal',
+        'batch::cancellation_or_a_new_attempt_blocks_removal_of_the_entire_batch',
+        'batch::failed_publication_after_disposal_requires_fresh_observations',
+        'batch::mixed_openings_never_consume_the_live_prefix',
+        'batch::renewed_absence_is_required_before_deleting_a_pending_sibling',
         'stream::a_late_file_blocks_further_chunks_and_is_preserved_during_discard',
         'stream::a_new_opening_or_a_foreign_queue_cannot_finish_a_partial_output',
         'stream::cancelling_between_chunks_or_before_sync_cannot_publish_output',
@@ -314,6 +321,7 @@ COMMON = {
         'substitute_with_a_copied_marker_is_not_the_same_directory',
     )),
     'tests/exchange_process.rs': frozenset((
+        'live_second_child_blocks_disposal_of_both_custodied_areas',
         'partial_output_survives_while_the_process_tree_is_alive_and_never_grants_a_retry',
         'external_custody_survives_supervisor_death_without_exposing_the_output_directory',
         'interrupted_publication_requires_a_new_observation_of_the_retained_child',

@@ -42,17 +42,17 @@ class RustCITests(unittest.TestCase):
                 totals = ci.verify_output(fixture(platform, grow=grow), platform)
                 self.assertEqual(len(totals), 15)
                 self.assertEqual(sum(value[1] for value in totals.values()), 8)
-                self.assertEqual(totals['src/lib.rs'][0], 97 + int(grow))
+                self.assertEqual(totals['src/lib.rs'][0], 98 + int(grow))
                 self.assertEqual(totals['tests/queue.rs'][0], 48 if platform == 'linux' else 46)
-                self.assertEqual(totals['tests/exchange_process.rs'][0], 14)
-                self.assertEqual(totals['tests/recovery.rs'], (30, 0))
+                self.assertEqual(totals['tests/exchange_process.rs'][0], 15)
+                self.assertEqual(totals['tests/recovery.rs'], (36, 0))
                 self.assertEqual(totals['tests/workspace.rs'][0], 31 if platform == 'linux' else 29)
 
     def test_missing_or_reduced_target_cannot_be_compensated(self):
         data = fixture(grow=True)
         name = sorted(ci.required_successes('linux')['src/main.rs'])[0]
         reduced = data.replace(f'test {name} ... ok\n', '').replace(
-            'running 15 tests', 'running 14 tests').replace('15 passed;', '14 passed;')
+            'running 15 tests', 'running 14 tests', 1).replace('15 passed;', '14 passed;', 1)
         with self.assertRaisesRegex(ValueError, 'piso'):
             ci.verify_output(reduced, 'linux')
         start = data.index('Running tests/adapter_cli.rs')
@@ -86,7 +86,7 @@ class RustCITests(unittest.TestCase):
 
     def test_malformed_duplicate_and_missing_results(self):
         data = fixture()
-        for altered in (data.replace('97 passed;', '96 passed;'),
+        for altered in (data.replace('98 passed;', '97 passed;'),
                         data.replace('test result: ok.', 'test result: unfamiliar.', 1),
                         data.replace('Running unittests src/main.rs', 'Running unittests src/lib.rs'),
                         data.rsplit('test result:', 1)[0], ''):
@@ -117,7 +117,7 @@ class RustCITests(unittest.TestCase):
             run.assert_not_called()
 
     def test_success_identity_baselines_and_platform_differences(self):
-        for platform, expected in (('linux', 293), ('win32', 289)):
+        for platform, expected in (('linux', 301), ('win32', 297)):
             required = ci.required_successes(platform)
             self.assertEqual(set(required), set(ci.MIN_PASSED))
             self.assertEqual(sum(map(len, required.values())), expected)
@@ -169,6 +169,14 @@ class RustCITests(unittest.TestCase):
                          'stream::invalid_frame_does_not_write_a_prefix_and_permanently_stops_the_stream',
                          'stream::simultaneous_streams_on_one_queue_isolate_cancellation_and_quota',
                          'queue::tests::uncertain_queue_sync_blocks_a_writer_even_when_its_job_did_not_change',
+                         'queue::tests::custodied_batch_sync_failure_requires_reopening_without_replaying',
+                         'live_second_child_blocks_disposal_of_both_custodied_areas',
+                         'batch::a_late_sibling_or_a_replaced_output_preserves_the_other_area',
+                         'batch::all_trees_must_be_confirmed_before_any_removal',
+                         'batch::cancellation_or_a_new_attempt_blocks_removal_of_the_entire_batch',
+                         'batch::failed_publication_after_disposal_requires_fresh_observations',
+                         'batch::mixed_openings_never_consume_the_live_prefix',
+                         'batch::renewed_absence_is_required_before_deleting_a_pending_sibling',
                          'workspace::writing::tests::failed_sync_after_last_chunk_cannot_complete_or_recover',
                          'partial_output_survives_while_the_process_tree_is_alive_and_never_grants_a_retry',
                          'workspace::writing::tests::short_write_or_sync_failure_only_allows_checked_discard',

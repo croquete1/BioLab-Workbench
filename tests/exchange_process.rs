@@ -764,6 +764,79 @@ fn external_custody_survives_supervisor_death_without_exposing_the_output_direct
 }
 
 #[test]
+fn live_second_child_blocks_disposal_of_both_custodied_areas() {
+    // Estas duas fixtures de eco não criam descendentes. Observar cada
+    // processo pelo handle original, também na segunda tentativa de retoma.
+    fn observe(child: &mut Child) -> ProcessCleanup {
+        match child.try_wait() {
+            Ok(Some(_)) => ProcessCleanup::ConfirmedEmpty,
+            Ok(None) => ProcessCleanup::ProcessesRemaining,
+            Err(_) => ProcessCleanup::Unconfirmed,
+        }
+    }
+
+    let root = TaskWorkspace::create(&std::env::temp_dir(), "batch-tree").unwrap();
+    let path = root.path().join("queue.tsv");
+    let areas = root.path().join("areas");
+    fs::create_dir(&areas).unwrap();
+    let mut queue = Queue::open(&path).unwrap();
+    queue
+        .submit_batch(&[("a", "fixture-adapter"), ("b", "fixture-adapter")])
+        .unwrap();
+    let mut launch = |id| {
+        let job = queue.get(id).unwrap().clone();
+        let quota = Quota {
+            max_files: 1,
+            max_total_bytes: 8,
+            max_entries: 2,
+        };
+        let plan = OutputPlan::new(&["output"], quota).unwrap();
+        let mut owner = queue.start_custodied(&job, &areas, plan).unwrap();
+        owner
+            .write_output(&queue, "output", &job.id.to_le_bytes())
+            .unwrap();
+        (owner, start_fixture("echo"))
+    };
+    let (mut first, mut a) = launch(1);
+    let (mut second, mut b) = launch(2);
+    drop(queue);
+    let mut queue = Queue::open(&path).unwrap();
+    let before = fs::read(&path).unwrap();
+    let left = a.0.as_mut().unwrap();
+    let right = b.0.as_mut().unwrap();
+    let pending = [
+        first.recovery(&queue).unwrap(),
+        second.recovery(&queue).unwrap(),
+    ];
+    assert_eq!(observe(left), ProcessCleanup::ProcessesRemaining);
+    left.kill().unwrap();
+    assert!(!left.wait().unwrap().success());
+    let [one, two] = pending;
+    let batch = vec![(one, observe(left)), (two, observe(right))];
+    assert!(matches!(
+        queue.recover_custodied(batch),
+        Err(ReleaseError::Observation(RecoveryError::ProcessesRemaining))
+    ));
+    assert_eq!(fs::read(&path).unwrap(), before);
+    let mut outputs: Vec<_> = fs::read_dir(&areas)
+        .unwrap()
+        .map(|e| fs::read(e.unwrap().path().join("output")).unwrap())
+        .collect();
+    outputs.sort();
+    assert_eq!(outputs, [1u64.to_le_bytes(), 2u64.to_le_bytes()]);
+    let one = first.recovery(&queue).unwrap();
+    let two = second.recovery(&queue).unwrap();
+    assert_eq!(observe(right), ProcessCleanup::ProcessesRemaining);
+    right.kill().unwrap();
+    assert!(!right.wait().unwrap().success());
+    queue
+        .recover_custodied(vec![(two, observe(right)), (one, observe(left))])
+        .unwrap();
+    assert!(fs::read_dir(areas).unwrap().next().is_none());
+    assert_eq!(queue.start_batch(2).unwrap(), [(1, 2), (2, 2)]);
+}
+
+#[test]
 fn interrupted_publication_requires_a_new_observation_of_the_retained_child() {
     let root = TaskWorkspace::create(&std::env::temp_dir(), "renew").unwrap();
     let path = root.path().join("queue.tsv");

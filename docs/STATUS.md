@@ -8,6 +8,16 @@ A [aprovação do proprietário em regime F01 assistido](https://github.com/croq
 
 F01.2 e F01.3 continuam abertas. O job `upstream-smoke` foi ignorado nos dois runs. Mantêm-se todas as exclusões e adiamentos da #575. Antes de qualquer ensaio, demonstrar proveniência, composição e direitos do artefacto específico, qualificar o isolamento e obter revisão e autorização aplicáveis por sistema operativo. Nenhuma distribuição foi admitida.
 
+## F02.2 e F02.3 · Retoma de várias tentativas sob custódia
+
+Reserva local #11 pelo agente em `codex/f02-11-supervisao-nativa` sobre `359fa9a54f8d579a50f44f3bc7961ad898bb23e7`. Âmbito em `src/queue.rs`, `src/recovery.rs`, `src/workspace/writing.rs`, testes de recuperação e processos, validadores de cobertura Rust e documentação da F02. A referência local de main mantém-se em `6fc9b2ace7e4bc77f627f80f83c955e0c932fe49`. Sem consulta externa de reservas, PRs ou base remota.
+
+Aceitação antes da implementação
+
+- Antes de remover a primeira área, conferir a abertura, a tentativa, o estado, a observação da árvore e o inventário de todas as tarefas do lote. Recusar qualquer membro inválido sem consumir um prefixo de saídas.
+- Revalidar a ausência das áreas antes da gravação única da fila. Uma falha de limpeza ou persistência nunca permite publicar uma parte do lote. Distinguir a gravação da fila da remoção física, que não é reversível.
+- Provar recusa em cancelamento, perda de abertura e árvore viva ou incerta, incluindo processos reais. Manter as APIs anteriores, a confirmação obrigatória pelo supervisor e o formato TSV v1.
+
 ## F02.2 e F02.3 · Continuidade da guarda e escrita limitada
 
 Reserva local #11 pelo agente em `codex/f02-11-supervisao-nativa`, base `d267fab60f98f813f106174c89a602435cd4a24f`. Caminhos reservados em `src/{lib,queue,recovery,workspace}.rs`, submódulos de recuperação e temporários, testes associados, validadores locais de cobertura e compatibilidade e documentação da F02. A referência local de `origin/main` é `6fc9b2ace7e4bc77f627f80f83c955e0c932fe49`. Sem contactos externos, a atualidade da referência, dos PRs e das reservas remotas não foi verificada.
