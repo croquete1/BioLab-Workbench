@@ -1045,6 +1045,8 @@ class F01MolstarProfileTests(unittest.TestCase):
             self.assertIn("integrity", scope["platforms"][platform])
             self.assertEqual(scope["dependencies"][platform]["package"], "tslib@2.8.1")
             self.assertTrue(scope["eligibility"]["smoke_enabled"])
+            self.assertEqual(scope["eligibility"]["provenance_limitation"],
+                             self.api.NPM_UNATTESTED_LIMITATION)
             body = self.api.owner_approval_body("a" * 40, platform, "molstar")
             self.assertIn("CANDIDATE=molstar-5.13.1 ", body)
         self.assertNotIn("node_runtime", self.api.scope_document("linux", "rdkit"))

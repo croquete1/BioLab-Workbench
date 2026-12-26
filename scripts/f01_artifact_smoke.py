@@ -120,6 +120,11 @@ UNATTESTED_LIMITATION = (
     "wheel PyPI sem atestação do publicador; hash SHA-256 fixado e origem oficial; "
     "aceite pelo proprietário em regime de smoke tests F01.2 assistidos (não independente)"
 )
+NPM_UNATTESTED_LIMITATION = (
+    "tarballs npm sem atestação de proveniência; SHA-256 e integridade sha512 do registo "
+    "fixados; aceite pelo proprietário em regime de smoke tests F01.2 assistidos "
+    "(não independente)"
+)
 
 
 # OpenMM 8.6.1 só publica wheels PyPI até cp314; o runtime OpenMM é CPython 3.14.11.
@@ -976,7 +981,8 @@ def scope_document(platform: str | None = None, candidate: str = "rdkit") -> dic
             "smoke_enabled": gate in PROVENANCE_GATES_ALLOWING_SMOKE,
             "provenance_gate": gate,
             "provenance_limitation": (
-                UNATTESTED_LIMITATION if gate == "owner-accepted-unattested" else None
+                (NPM_UNATTESTED_LIMITATION if profile.kind == "npm" else UNATTESTED_LIMITATION)
+                if gate == "owner-accepted-unattested" else None
             ),
         },
         "platforms": {
