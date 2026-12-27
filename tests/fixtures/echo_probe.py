@@ -16,7 +16,7 @@ from tests.fixtures.echo_limits import read_control
 
 MAX_FRAME = echo_frame.MAX_FRAME_BYTES
 MODES = {"confined", "echo", "reject", "overflow", "exit-nonzero", "timeout", "lost", "cancel"}
-DEADLINE = 10
+DEADLINE = limits.DEADLINE
 TIMED_OUT = 20
 INCOMPLETE = 21
 EXCEEDED = 22
@@ -53,17 +53,22 @@ def require_descriptor() -> None:
 
 
 def transfer(child: subprocess.Popen, frame: bytes, ready: threading.Event,
-             cancelling: bool) -> bytes:
+             cancelling: bool, deadline: float) -> bytes:
     # Este diálogo fixo serve uma só mensagem. O filho não escreve o eco
     # antes de ler o pedido completo e EOF.
     control = limits.RELEASE
     if sys.platform == "linux":
         control += os.getpid().to_bytes(4, "big")
-    child.stdin.write(control)
+    limits.remaining(deadline)
+    limits.require(child.stdin.write(control) == len(control))
     child.stdin.flush()
     limits.require(child.stdout.read(1) == limits.PROOF)
+    if sys.platform == "linux":
+        from tests.fixtures.echo_linux import verify_worker
+        verify_worker(child)
+    limits.remaining(deadline)
     ready.set()
-    child.stdin.write(frame)
+    limits.require(child.stdin.write(frame) == len(frame))
     child.stdin.close()
     if cancelling:
         return child.stdout.read(4 + len(PREFIX))
@@ -97,12 +102,12 @@ def cancel_pending(child: subprocess.Popen, partial: bytes, deadline: float) -> 
     limits.require(child.wait(timeout=3) == expected_exit)
 
 
-def observe(child: subprocess.Popen, mode: str, frame: bytes) -> tuple[int, bytes]:
-    deadline = time.monotonic() + DEADLINE
+def observe(child: subprocess.Popen, mode: str, frame: bytes,
+            deadline: float) -> tuple[int, bytes]:
     ready = threading.Event()
     with ThreadPoolExecutor(max_workers=1) as pipe:
         with limits.observe_process(child):
-            result = pipe.submit(transfer, child, frame, ready, mode == "cancel")
+            result = pipe.submit(transfer, child, frame, ready, mode == "cancel", deadline)
             while not ready.wait(0.01):
                 limits.require(time.monotonic() < deadline)
                 if result.done():
@@ -132,7 +137,7 @@ def observe(child: subprocess.Popen, mode: str, frame: bytes) -> tuple[int, byte
     return 0, reply
 
 
-def _confined(frame: bytes) -> tuple[int, bytes]:
+def _confined(frame: bytes, deadline: float) -> tuple[int, bytes]:
     from tests.fixtures.echo_storage import reserve
     # Nunca aplicar limites permanentes ao intérprete do runner.
     limits.require(__name__ == "__main__")
@@ -140,18 +145,17 @@ def _confined(frame: bytes) -> tuple[int, bytes]:
         fields = echo_frame.parse_request(frame, attempt=True)
     except ValueError:
         return FAILED, b""
-    deadline = time.monotonic() + DEADLINE
     payload = frame.partition(b"---\n")[2]
     expected = echo_frame.response(*fields, payload, "echo")
     with reserve(1) as (transfer_bytes,):
         limits.require(time.monotonic() < deadline)
         if sys.platform == "win32":
             from tests.fixtures.echo_windows import roundtrip
-            observed = roundtrip(frame)
+            observed = roundtrip(frame, deadline)
             limits.require(observed == frame)
         else:
             limits.require(sys.platform == "linux")
-            code, observed = _python_worker("echo", frame)
+            code, observed = _python_worker("echo", frame, deadline)
             if code != 0:
                 return code, b""
             limits.require(observed == expected)
@@ -162,25 +166,28 @@ def _confined(frame: bytes) -> tuple[int, bytes]:
     return 0, echo_frame.response(*fields, contents, "echo")
 
 
-def supervise(mode: str, frame: bytes) -> tuple[int, bytes]:
+def supervise(mode: str, frame: bytes, deadline: float) -> tuple[int, bytes]:
     limits.require(mode in MODES and 0 < len(frame) <= MAX_FRAME)
+    limits.remaining(deadline)
     require_descriptor()
+    limits.remaining(deadline)
     if mode == "confined":
-        return _confined(frame)
-    return _python_worker(mode, frame)
+        return _confined(frame, deadline)
+    return _python_worker(mode, frame, deadline)
 
 
-def _python_worker(mode: str, frame: bytes) -> tuple[int, bytes]:
+def _python_worker(mode: str, frame: bytes, deadline: float) -> tuple[int, bytes]:
     if sys.platform == "linux":
         process_tree.become_subreaper()
     fixture = Path(__file__).resolve().with_name("adapter-process.py")
     action = "echo" if mode == "lost" else mode
     env = {key: os.environ[key] for key in ("SystemRoot", "WINDIR") if key in os.environ}
+    limits.remaining(deadline)
     with subprocess.Popen([sys.executable, "-I", "-S", "-B", str(fixture), "limited-" + action],
                           env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                           stderr=subprocess.DEVNULL, close_fds=True) as child:
         try:
-            return observe(child, mode, frame)
+            return observe(child, mode, frame, deadline)
         finally:
             # Inclui falhas na associação anterior ao primeiro byte de controlo.
             if child.poll() is None:
@@ -188,25 +195,23 @@ def _python_worker(mode: str, frame: bytes) -> tuple[int, bytes]:
                 child.wait(timeout=3)
 
 
-def control_frame() -> bytes:
+def receive(mode: str, deadline: float) -> bytes:
     # Não adiantar a leitura do comando de paragem no buffer de stdin.
-    deadline = time.monotonic() + DEADLINE
-
-    def take(size: int) -> bytes:
-        data = bytearray()
-        while len(data) < size:
-            limits.require(time.monotonic() < deadline)
-            chunk = read_control(size - len(data))
-            if chunk is None:
-                time.sleep(0.01)
-                continue
-            limits.require(bool(chunk))
-            data.extend(chunk)
-        return bytes(data)
-
-    size = int.from_bytes(take(4), "big")
-    limits.require(0 < size <= MAX_FRAME)
-    return take(size)
+    if mode == "cancel":
+        size = int.from_bytes(limits.take_control(4, deadline), "big")
+        limits.require(0 < size <= MAX_FRAME)
+        return limits.take_control(size, deadline)
+    data = bytearray()
+    while len(data) <= MAX_FRAME:
+        limits.remaining(deadline)
+        chunk = read_control(MAX_FRAME + 1 - len(data))
+        if chunk is None:
+            time.sleep(0.01)
+            continue
+        if not chunk:
+            break
+        data.extend(chunk)
+    return bytes(data)
 
 
 def main() -> int:
@@ -214,10 +219,14 @@ def main() -> int:
         return 64
     try:
         mode = sys.argv[1]
-        frame = control_frame() if mode == "cancel" else sys.stdin.buffer.read(MAX_FRAME + 1)
+        # Um só orçamento para ler, conferir, reservar, arrancar e receber.
+        deadline = time.monotonic() + DEADLINE
+        frame = receive(mode, deadline)
         if not 0 < len(frame) <= MAX_FRAME:
             return 2
-        code, reply = supervise(mode, frame)
+        code, reply = supervise(mode, frame, deadline)
+        if code == 0:
+            limits.remaining(deadline)
     except (OSError, RuntimeError, subprocess.SubprocessError, ValueError):
         return REFUSED
     if code == 0:

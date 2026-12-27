@@ -1,6 +1,7 @@
 """Redução de privilégios do filho de eco, apenas em Linux x86-64."""
 import ctypes
 import errno
+import fcntl
 import os
 import signal
 import socket
@@ -26,6 +27,45 @@ DENY = 0x00050000 | errno.EPERM
 NUMBER_OFFSET = 0
 ARCH_OFFSET = 4
 ARG0_OFFSET = 16
+PR_GET_DUMPABLE = 3
+PR_SET_DUMPABLE = 4
+STATUS_LIMIT = 16 * 1024
+CAPABILITIES = (b"CapInh", b"CapPrm", b"CapEff", b"CapAmb")
+
+
+def _parse_status(raw: bytes) -> dict[bytes, tuple[bytes, ...]]:
+    require(0 < len(raw) <= STATUS_LIMIT and raw.endswith(b"\n"))
+    fields: dict[bytes, tuple[bytes, ...]] = {}
+    for row in raw.splitlines():
+        key, separator, data = row.partition(b":")
+        require(separator and key and key not in fields)
+        fields[key] = tuple(data.split())
+    return fields
+
+
+def _check_status(raw: bytes, pid: int, inherited: int) -> None:
+    fields = _parse_status(raw)
+    expected = {
+        b"Pid": pid, b"Tgid": pid, b"PPid": os.getpid(), b"Threads": 1,
+        b"NoNewPrivs": 1, b"Seccomp": FILTER, b"Seccomp_filters": inherited + 1,
+    }
+    for key, value in expected.items():
+        require(fields.get(key) == (str(value).encode("ascii"),))
+    for key in CAPABILITIES:
+        require(fields.get(key) == (b"0" * 16,))
+    for key, number in ((b"Uid", os.geteuid()), (b"Gid", os.getegid())):
+        require(number > 0 and fields.get(key) == (str(number).encode("ascii"),) * 4)
+
+
+def verify_worker(child) -> None:
+    """Verificação pelo próprio pai enquanto o trabalhador espera no pipe."""
+    require(sys.platform == "linux" and child.pid > 1 and child.poll() is None)
+    with open("/proc/self/status", "rb") as source:
+        count = _parse_status(source.read(STATUS_LIMIT + 1)).get(b"Seccomp_filters", ())
+    require(len(count) == 1 and count[0].isdigit() and len(count[0]) <= 6)
+    with open(f"/proc/{child.pid}/status", "rb") as source:
+        _check_status(source.read(STATUS_LIMIT + 1), child.pid, int(count[0]))
+    require(child.poll() is None)
 
 
 class _Instruction(ctypes.Structure):
@@ -50,6 +90,7 @@ def bind_parent(parent: int) -> None:
     require(sys.platform == "linux" and os.uname().machine == "x86_64"
             and sys.byteorder == "little" and ctypes.sizeof(ctypes.c_void_p) == 8)
     require(parent > 1 and os.getppid() == parent and os.geteuid() != 0)
+    require(_prctl(PR_SET_DUMPABLE, 0) == 0 and _prctl(PR_GET_DUMPABLE) == 0)
     require(_prctl(PR_SET_PDEATHSIG, signal.SIGKILL) == 0)
     observed = ctypes.c_int()
     require(_prctl(PR_GET_PDEATHSIG, ctypes.addressof(observed)) == 0)
@@ -58,6 +99,8 @@ def bind_parent(parent: int) -> None:
     require(_prctl(PR_SET_NO_NEW_PRIVS, 1) == 0 and _prctl(PR_GET_NO_NEW_PRIVS) == 1)
     require(len(os.listdir("/proc/self/task")) == 1)
     require(all(stat.S_ISFIFO(os.fstat(fd).st_mode) for fd in (0, 1)))
+    for fd, access in ((0, os.O_RDONLY), (1, os.O_WRONLY)):
+        require(fcntl.fcntl(fd, fcntl.F_GETFL) & os.O_ACCMODE == access)
     # O iterador de /proc abre um descritor durante a própria leitura.
     for name in os.listdir("/proc/self/fd"):
         fd = int(name)

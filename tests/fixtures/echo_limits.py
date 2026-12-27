@@ -11,6 +11,7 @@ import time
 
 MEMORY_BYTES = 128 * 1024 * 1024
 CPU_SECONDS = 5
+DEADLINE = 10
 PROOF = b"R"
 RELEASE = b"G"
 
@@ -64,6 +65,25 @@ def read_control(count: int, *, source=None) -> bytes | None:
     else:
         raise ObservationError("unsupported platform")
     return os.read(control, count)
+
+
+def remaining(deadline: float) -> float:
+    available = deadline - time.monotonic()
+    require(available > 0)
+    return available
+
+
+def take_control(size: int, deadline: float, *, source=None) -> bytes:
+    data = bytearray()
+    while len(data) < size:
+        remaining(deadline)
+        chunk = read_control(size - len(data), source=source)
+        if chunk is None:
+            time.sleep(0.01)
+            continue
+        require(chunk)
+        data.extend(chunk)
+    return bytes(data)
 
 
 def _linux_limits() -> None:

@@ -4,6 +4,7 @@ from pathlib import Path
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from unittest.mock import patch
 
@@ -48,7 +49,7 @@ class EchoProbeTests(unittest.TestCase):
         with patch.object(probe, "read_regular_file", side_effect=read), \
                 patch.object(probe.subprocess, "Popen") as start:
             with self.assertRaises(limits.ObservationError):
-                probe.supervise("echo", FRAME)
+                probe.supervise("echo", FRAME, time.monotonic() + probe.DEADLINE)
             start.assert_not_called()
 
     def test_boundaries_and_unknown_modes_return_no_frame(self):
@@ -135,7 +136,7 @@ class EchoProbeTests(unittest.TestCase):
                     patch.object(echo_windows, "_verify_token",
                                  side_effect=limits.ObservationError("no token")):
                 with self.assertRaisesRegex(limits.ObservationError, "no token"):
-                    echo_windows.roundtrip(FRAME)
+                    echo_windows.roundtrip(FRAME, time.monotonic() + probe.DEADLINE)
                 release.assert_called_once()
                 self.assertFalse(release.call_args.args[0].exists())
         else:
@@ -165,7 +166,7 @@ class EchoProbeTests(unittest.TestCase):
         with patch.object(probe, "require_descriptor", side_effect=limits.ObservationError), \
                 patch.object(probe.subprocess, "Popen") as start:
             with self.assertRaises(limits.ObservationError):
-                probe.supervise("confined", FRAME)
+                probe.supervise("confined", FRAME, time.monotonic() + probe.DEADLINE)
             start.assert_not_called()
 
     def test_loss_witness_rejects_noncanonical_data_before_spawning(self):
@@ -188,8 +189,6 @@ class EchoProbeTests(unittest.TestCase):
                 start.assert_not_called()
 
     def test_loss_witness_never_confirms_missing_or_late_control(self):
-        import time
-
         frame = FRAME.split(b"payload_bytes")[0] + b"payload_bytes\t65536\n---\n" + bytes(range(256)) * 256
         message = len(frame).to_bytes(4, "big") + frame
         env = {key: os.environ[key] for key in ("WINDIR", "SystemRoot") if key in os.environ}
@@ -224,3 +223,109 @@ class EchoProbeTests(unittest.TestCase):
                             child.stdin.close()
                             child.wait(timeout=30)
                 self.assertEqual(list(Path(root).iterdir()), [])
+
+    def test_deadline_is_shared_by_ingress_preparation_and_delivery(self):
+        from contextlib import ExitStack
+        import io
+        import threading
+        from types import SimpleNamespace
+
+        with patch.object(probe, "read_control") as reader, self.assertRaises(limits.ObservationError):
+            probe.receive("confined", 0.0)
+        reader.assert_not_called()
+        with patch.object(probe, "require_descriptor") as check, \
+                patch.object(probe.subprocess, "Popen") as launch, \
+                patch.object(limits.time, "monotonic", side_effect=(1.0, 11.0)):
+            with self.assertRaises(limits.ObservationError):
+                probe.supervise("echo", FRAME, 11.0)
+            check.assert_called_once()
+            launch.assert_not_called()
+        child = SimpleNamespace(stdin=io.BytesIO(), stdout=io.BytesIO(limits.PROOF))
+        ready = threading.Event()
+        expected = limits.RELEASE
+        with ExitStack() as context:
+            if sys.platform == "linux":
+                expected += os.getpid().to_bytes(4, "big")
+                context.enter_context(patch("tests.fixtures.echo_linux.verify_worker"))
+            with patch.object(limits.time, "monotonic", side_effect=(1.0, 11.0)), \
+                    self.assertRaises(limits.ObservationError):
+                probe.transfer(child, FRAME, ready, False, 11.0)
+        self.assertFalse(ready.is_set())
+        self.assertEqual(child.stdin.getvalue(), expected)
+
+    def test_external_policy_observation_must_be_complete_for_every_required_field(self):
+        if sys.platform == "win32":
+            import ctypes
+            from tests.fixtures import echo_windows as windows
+
+            expected = dict(windows.REQUIRED_POLICIES)
+            self.assertEqual(expected, {2: 1, 6: 1, 8: 5, 10: 7, 13: 1})
+            values = expected.copy()
+
+            class Kernel:
+                @staticmethod
+                def GetProcessMitigationPolicy(_handle, kind, output, size):
+                    if size != ctypes.sizeof(windows.w.DWORD):
+                        return False
+                    ctypes.cast(output, ctypes.POINTER(windows.w.DWORD))[0] = values[kind]
+                    return True
+
+            windows._verify_policies(1, Kernel)
+            for changed in expected:
+                for value in (0, expected[changed] | 0x80000000):
+                    values[changed] = value
+                    with self.subTest(field=changed, value=value), self.assertRaises(limits.ObservationError):
+                        windows._verify_policies(1, Kernel)
+                values[changed] = expected[changed]
+        else:
+            self.assertEqual(sys.platform, "linux")
+            from tests.fixtures import echo_linux as linux
+
+            fields = {
+                "Pid": "17", "Tgid": "17", "PPid": str(os.getpid()), "Threads": "1",
+                "Uid": " ".join([str(os.geteuid())] * 4),
+                "Gid": " ".join([str(os.getegid())] * 4),
+                "NoNewPrivs": "1", "Seccomp": "2", "Seccomp_filters": "3",
+                "CapEff": "0"*16, "CapPrm": "0"*16, "CapInh": "0"*16, "CapAmb": "0"*16,
+            }
+            rows = {key: f"{key}:\t{value}\n".encode() for key, value in fields.items()}
+            correct = b"".join(rows.values())
+            linux._check_status(correct, 17, 2)
+            for field, row in rows.items():
+                for change in (b"", row * 2, field.encode() + b":\t0\n"):
+                    with self.subTest(field=field), self.assertRaises(limits.ObservationError):
+                        linux._check_status(correct.replace(row, change), 17, 2)
+            for bad in (correct[:-1], correct + b"x"*linux.STATUS_LIMIT):
+                with self.assertRaises(limits.ObservationError):
+                    linux._check_status(bad, 17, 2)
+            with self.assertRaises(limits.ObservationError):
+                linux._check_status(correct, 17, 3)
+
+    def test_failed_external_check_prevents_the_first_payload_byte(self):
+        if sys.platform == "win32":
+            from tests.fixtures import echo_profile, echo_windows as windows
+
+            for proof in ("_private_file", "_verify_policies"):
+                with self.subTest(proof=proof), \
+                        patch.object(echo_profile, "_require_removed", wraps=echo_profile._require_removed) as release, \
+                        patch.object(windows, proof, side_effect=limits.ObservationError("no evidence")), \
+                        patch.object(windows, "_send") as writer:
+                    with self.assertRaisesRegex(limits.ObservationError, "no evidence"):
+                        windows.roundtrip(FRAME, time.monotonic() + probe.DEADLINE)
+                    writer.assert_not_called()
+                    self.assertTrue(release.called)
+                    for args, _ in release.call_args_list:
+                        self.assertFalse(args[0].exists())
+        else:
+            import io
+            import threading
+            from types import SimpleNamespace
+
+            self.assertEqual(sys.platform, "linux")
+            child = SimpleNamespace(stdin=io.BytesIO(), stdout=io.BytesIO(limits.PROOF))
+            ready = threading.Event()
+            with patch("tests.fixtures.echo_linux.verify_worker", side_effect=limits.ObservationError), \
+                    self.assertRaises(limits.ObservationError):
+                probe.transfer(child, FRAME, ready, False, time.monotonic() + probe.DEADLINE)
+            self.assertEqual(child.stdin.getvalue(), limits.RELEASE + os.getpid().to_bytes(4, "big"))
+            self.assertFalse(ready.is_set())

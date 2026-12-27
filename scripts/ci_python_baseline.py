@@ -56,6 +56,9 @@ Alterações deliberadas da referência exigem revisão explícita.
 
 REQUIRED_TESTS = {
     'unit': frozenset((
+        'test_echo_probe.EchoProbeTests.test_deadline_is_shared_by_ingress_preparation_and_delivery',
+        'test_echo_probe.EchoProbeTests.test_external_policy_observation_must_be_complete_for_every_required_field',
+        'test_echo_probe.EchoProbeTests.test_failed_external_check_prevents_the_first_payload_byte',
         'test_echo_probe.EchoProbeTests.test_loss_witness_never_confirms_missing_or_late_control',
         'test_echo_probe.EchoProbeTests.test_loss_witness_rejects_noncanonical_data_before_spawning',
         'test_echo_storage.EchoStorageTests.test_exit_with_an_incomplete_reservation_releases_only_owned_objects',

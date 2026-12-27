@@ -56,6 +56,26 @@ impl Store {
     }
 }
 
+fn confirmed(queue: &EchoQueue, request: &Request) -> Invocation {
+    let start = std::time::Instant::now();
+    let result = probe(queue.descriptor(), request, "confined");
+    assert!(
+        result.status.success(),
+        "eco sem confirmação após {:?} ({})",
+        start.elapsed(),
+        result.status
+    );
+    result
+}
+
+fn witnessed(receipt: &Invocation) {
+    assert!(
+        receipt.status.success() && !receipt.stdout_over_limit && receipt.stdout.is_empty(),
+        "saída da testemunha inconclusiva ({})",
+        receipt.status
+    );
+}
+
 fn exited(result: &Invocation) -> Completion<'_> {
     Completion::Exited {
         exit: result.status,
@@ -92,8 +112,7 @@ fn one_publication_binds_the_original_native_request_response_and_reserved_bytes
     assert_eq!((first.request_id, second.request_id), (1, 1001));
     assert_eq!(first.payload, second.payload);
     assert_eq!(first.payload.len(), SLOT_BYTES);
-    let response = probe(queue.descriptor(), &first, "confined");
-    assert!(response.status.success());
+    let response = confirmed(&queue, &first);
     // Mesmos bytes, outro pedido. A resposta válida da primeira tentativa
     // não pode aprovar a segunda.
     let rejected = queue
@@ -195,8 +214,7 @@ fn uncertainty_closes_the_positive_path_and_late_bytes_do_not_survive_retry() {
         .unwrap();
     let mut attempts = queue.start(&[1, 2, 3]).unwrap();
     let request = queue.issue(&mut attempts[0]).unwrap();
-    let result = probe(queue.descriptor(), &request, "confined");
-    assert!(result.status.success());
+    let result = confirmed(&queue, &request);
     let before = store.pair();
     assert!(queue
         .complete(&mut attempts[1], EMPTY, exited(&result))
@@ -317,8 +335,7 @@ fn an_external_copy_never_controls_validation_or_a_different_opening() {
     assert!(foreign.issue(&mut attempts[0]).is_err());
     let mut changed = queue.issue(&mut attempts[0]).unwrap();
     changed.payload[5] ^= 1;
-    let reply = probe(queue.descriptor(), &changed, "confined");
-    assert!(reply.status.success());
+    let reply = confirmed(&queue, &changed);
     assert!(foreign
         .complete(&mut attempts[0], EMPTY, exited(&reply))
         .is_err());
@@ -365,7 +382,7 @@ fn lose_owner() -> ! {
     // perfil. O dono da fila perde-se antes de publicar a interrupção.
     let child = fixture_command("echo_loss.py", "witness").spawn().unwrap();
     let receipt = finish_before(ChildGuard(Some(child)), Duration::from_secs(40));
-    assert!(receipt.status.success() && !receipt.stdout_over_limit && receipt.stdout.is_empty());
+    witnessed(&receipt);
     assert_eq!(queue.reserved_bytes(), SLOT_BYTES);
     process::exit(76)
 }
@@ -403,8 +420,7 @@ fn witnessed_worker_loss_then_store_exit_requires_a_new_delivery() {
     let mut active = queue.start(&[1]).unwrap().pop().unwrap();
     let request = queue.issue(&mut active).unwrap();
     assert_eq!(request.request_id, 2);
-    let result = probe(queue.descriptor(), &request, "confined");
-    assert!(result.status.success());
+    let result = confirmed(&queue, &request);
     let receipt = queue.complete(&mut active, EMPTY, exited(&result)).unwrap();
     assert_eq!(receipt.captured_bytes, Some(SLOT_BYTES as u64));
     drop(queue);
@@ -440,14 +456,17 @@ fn dispatch_and_wait() -> ! {
     process::exit(77)
 }
 
-fn receive<T: Send + 'static>(reader: impl FnOnce() -> std::io::Result<T> + Send + 'static) -> T {
+fn receive<T: Send + 'static>(
+    stage: &str,
+    reader: impl FnOnce() -> std::io::Result<T> + Send + 'static,
+) -> T {
     let (send, recv) = std::sync::mpsc::sync_channel(1);
     let worker = std::thread::spawn(move || {
         let _ = send.send(reader());
     });
-    let result = recv.recv_timeout(Duration::from_secs(20)).unwrap();
+    let result = recv.recv_timeout(Duration::from_secs(20)).expect(stage);
     worker.join().unwrap();
-    result.unwrap()
+    result.expect(stage)
 }
 
 #[test]
@@ -471,7 +490,7 @@ fn a_live_worker_blocks_retry_after_the_last_storage_guard_is_killed() {
     ));
     let owner = owner.0.as_mut().unwrap();
     let mut sent = owner.stderr.take().unwrap();
-    let message = receive(move || {
+    let message = receive("pedido do dono", move || {
         let mut size = [0; 4];
         sent.read_exact(&mut size)?;
         let count = u32::from_be_bytes(size) as usize;
@@ -493,7 +512,7 @@ fn a_live_worker_blocks_retry_after_the_last_storage_guard_is_killed() {
     let mut signal = child.stderr.take().unwrap();
     channel.write_all(&message).unwrap();
     channel.flush().unwrap();
-    let (proof, mut signal) = receive(move || {
+    let (proof, mut signal) = receive("prontidão da testemunha", move || {
         let mut bytes = [0; 5];
         signal.read_exact(&mut bytes)?;
         Ok((bytes, signal))
@@ -525,7 +544,7 @@ fn a_live_worker_blocks_retry_after_the_last_storage_guard_is_killed() {
     channel.write_all(b"C\0\0\0\x01").unwrap();
     drop(channel);
     let receipt = finish_before(witness, Duration::from_secs(35));
-    assert!(receipt.status.success() && !receipt.stdout_over_limit && receipt.stdout.is_empty());
+    witnessed(&receipt);
     assert_eq!(signal.read(&mut [0]).unwrap(), 0);
     let mut queue = store.open();
     assert!(queue.retry(&[(&review, EMPTY)]).is_err());
@@ -534,8 +553,7 @@ fn a_live_worker_blocks_retry_after_the_last_storage_guard_is_killed() {
     let mut next = queue.start(&[1]).unwrap().pop().unwrap();
     let request = queue.issue(&mut next).unwrap();
     assert_eq!(request.request_id, 2);
-    let response = probe(queue.descriptor(), &request, "confined");
-    assert!(response.status.success());
+    let response = confirmed(&queue, &request);
     let result = queue.complete(&mut next, EMPTY, exited(&response)).unwrap();
     assert_eq!(result.state, State::Succeeded);
     assert_eq!(queue.jobs()[1].state, State::Queued);

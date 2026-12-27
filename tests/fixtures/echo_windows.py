@@ -8,12 +8,42 @@ import os
 from pathlib import Path
 import subprocess
 import sys
+import tempfile
 import time
 
 from scripts import f01_sandbox as sandbox
 from tests.fixtures import echo_profile
 from tests.fixtures.echo_frame import MAX_FRAME_BYTES
-from tests.fixtures.echo_limits import ObservationError, require, _restrict_job, _windows_affinity
+from tests.fixtures.echo_limits import ObservationError, remaining, require, _restrict_job, _windows_affinity
+
+# Windows SDK 10.0.26100.0, WinBase.h e winnt.h. O atributo contém
+# sempre um DWORD64, ao passo que cada política observada é um DWORD.
+MITIGATION_POLICY = 0x00020007
+DISABLE_EXTENSION_POINTS = 1 << 32
+PROHIBIT_DYNAMIC_CODE = 1 << 36
+MICROSOFT_SIGNED_ONLY = 1 << 44
+NO_REMOTE_IMAGES = 1 << 52
+NO_LOW_LABEL_IMAGES = 1 << 56
+PREFER_SYSTEM32 = 1 << 60
+CREATION_POLICY = (
+    DISABLE_EXTENSION_POINTS | PROHIBIT_DYNAMIC_CODE | MICROSOFT_SIGNED_ONLY
+    | NO_REMOTE_IMAGES | NO_LOW_LABEL_IMAGES | PREFER_SYSTEM32
+)
+DYNAMIC_CODE = 2
+EXTENSION_POINTS = 6
+SIGNATURE = 8
+IMAGE_LOAD = 10
+CHILD_PROCESSES = 13
+# Classe e valor exigido. Rejeitar opt-out, auditoria em substituição
+# da política, autorização de filhos e bits desconhecidos.
+REQUIRED_POLICIES = (
+    (DYNAMIC_CODE, 0b001),
+    (EXTENSION_POINTS, 0b1),
+    # MicrosoftSignedOnly e MitigationOptIn ativos, StoreSignedOnly desligado.
+    (SIGNATURE, 0b101),
+    (IMAGE_LOAD, 0b111),
+    (CHILD_PROCESSES, 0b001),
+)
 
 HANDLE_LIST = 0x00020002
 SECURITY_CAPABILITIES = 0x00020009
@@ -66,6 +96,7 @@ def _bind(kernel, security) -> None:
     security.OpenProcessToken.argtypes = [w.HANDLE, w.DWORD, P(w.HANDLE)]
     security.GetTokenInformation.argtypes = [w.HANDLE, w.DWORD, w.LPVOID, w.DWORD, P(w.DWORD)]
     security.EqualSid.argtypes = [w.LPVOID, w.LPVOID]
+    kernel.GetProcessMitigationPolicy.argtypes = [w.HANDLE, w.INT, w.LPVOID, SIZE]
     kernel.GetSystemDirectoryW.argtypes = [w.LPWSTR, w.UINT]
     kernel.GetSystemDirectoryW.restype = w.UINT
     kernel.InitializeProcThreadAttributeList.argtypes = [w.LPVOID, w.DWORD, w.DWORD, P(SIZE)]
@@ -81,8 +112,58 @@ def _bind(kernel, security) -> None:
     kernel.IsProcessInJob.argtypes = [w.HANDLE, w.HANDLE, P(w.BOOL)]
 
 
+def _verify_policies(process: int, kernel) -> None:
+    for kind, required in REQUIRED_POLICIES:
+        observed = w.DWORD()
+        _check(kernel.GetProcessMitigationPolicy(
+            process, kind, ctypes.byref(observed), ctypes.sizeof(observed),
+        ))
+        require(observed.value == required)
+
+
+def _decision(token, security, descriptor, access: int, expected: bool) -> None:
+    privileges = ctypes.create_string_buffer(1024)
+    count = w.DWORD(ctypes.sizeof(privileges))
+    granted, allowed = w.DWORD(), w.BOOL()
+    # FILE_GENERIC_READ, FILE_GENERIC_WRITE, FILE_GENERIC_EXECUTE, FILE_ALL_ACCESS.
+    mapping = (w.DWORD * 4)(0x120089, 0x120116, 0x1200A0, 0x1F01FF)
+    _check(security.AccessCheck(
+        descriptor, token, access, mapping, privileges, ctypes.byref(count),
+        ctypes.byref(granted), ctypes.byref(allowed),
+    ))
+    require(bool(allowed.value) == expected and granted.value == (access if expected else 0))
+
+
+def _private_file(token, kernel, security) -> None:
+    """Avaliar só a DACL de um ficheiro novo, sem instalar permissões."""
+    security.GetSecurityInfo.argtypes = [
+        w.HANDLE, w.INT, w.DWORD, w.LPVOID, w.LPVOID, w.LPVOID, w.LPVOID, P(w.LPVOID),
+    ]
+    security.GetSecurityInfo.restype = w.DWORD
+    with tempfile.NamedTemporaryFile(mode="w+b") as sentinel:
+        name = Path(sentinel.name)
+        descriptor = w.LPVOID()
+        # SE_FILE_OBJECT, proprietário, grupo e DACL. O filho não herda o
+        # descritor nem recebe o caminho. A decisão usa o token real suspenso.
+        error = security.GetSecurityInfo(
+            msvcrt.get_osfhandle(sentinel.fileno()), 1, 0x7, None, None, None, None,
+            ctypes.byref(descriptor),
+        )
+        if error:
+            raise ctypes.WinError(error)
+        require(descriptor.value)
+        try:
+            # Decisões separadas para leitura, escrita, adição, execução,
+            # alteração de atributos, eliminação, DACL e proprietário.
+            for right in (1, 2, 4, 0x20, 0x100, 0x10000, 0x40000, 0x80000):
+                _decision(token, security, descriptor, right, False)
+        finally:
+            require(not kernel.LocalFree(descriptor))
+    echo_profile._require_removed(name)
+
+
 def _check_access(token, sid, kernel, security) -> None:
-    """Três DACL apenas em memória. Não instalar permissões no anfitrião."""
+    """Três descritores em memória mais um ficheiro próprio do teste."""
     security.DuplicateToken.argtypes = [w.HANDLE, w.DWORD, P(w.HANDLE)]
     security.ConvertStringSecurityDescriptorToSecurityDescriptorW.argtypes = [
         w.LPCWSTR, w.DWORD, P(w.LPVOID), P(w.DWORD),
@@ -101,15 +182,7 @@ def _check_access(token, sid, kernel, security) -> None:
             dacl, 1, ctypes.byref(descriptor), None,
         ))
         try:
-            privileges = ctypes.create_string_buffer(1024)
-            count = w.DWORD(ctypes.sizeof(privileges))
-            granted, allowed = w.DWORD(), w.BOOL()
-            mapping = (w.DWORD * 4)(1, 2, 4, 7)
-            _check(security.AccessCheck(
-                descriptor, check, 1, mapping, privileges, ctypes.byref(count),
-                ctypes.byref(granted), ctypes.byref(allowed),
-            ))
-            require(bool(allowed.value) == expected and granted.value == int(expected))
+            _decision(check, security, descriptor, 1, expected)
         finally:
             require(not kernel.LocalFree(descriptor))
 
@@ -119,6 +192,7 @@ def _check_access(token, sid, kernel, security) -> None:
         verify("", False)
         verify("(A;;0x1;;;AC)", False)
         verify(f"(A;;0x1;;;{sandbox._windows_sid_text(sid.value)})", True)
+        _private_file(check, kernel, security)
     finally:
         _check(kernel.CloseHandle(check))
 
@@ -174,6 +248,7 @@ def _spawn(kernel, security, token, job: int, sid, folder: Path,
     handles = (w.HANDLE * 3)(*(msvcrt.get_osfhandle(fd) for fd in ends))
     attrs = ((HANDLE_LIST, handles), (SECURITY_CAPABILITIES, _Capabilities(sid, None, 0, 0)),
              (JOB_LIST, (w.HANDLE * 1)(job)),
+             (MITIGATION_POLICY, ctypes.c_uint64(CREATION_POLICY)),
              (CHILD_PROCESS_POLICY, w.DWORD(CHILD_PROCESS_RESTRICTED)),
              (ALL_APPLICATION_PACKAGES_POLICY, w.DWORD(ALL_APPLICATION_PACKAGES_OPT_OUT)))
     size = SIZE()
@@ -238,7 +313,8 @@ def _pipes(outer: ExitStack, ends: ExitStack):
 
 
 @contextmanager
-def _worker():
+def _worker(deadline: float):
+    remaining(deadline)
     require(sys.platform == "win32" and ctypes.sizeof(w.HANDLE) == 8)
     require(ctypes.sizeof(_Startup) == 112 and ctypes.sizeof(_Capabilities) == 24)
     security = ctypes.WinDLL("advapi32", use_last_error=True)
@@ -247,6 +323,7 @@ def _worker():
         stack.callback(lambda: _check(kernel.CloseHandle(job)))
         _bind(kernel, security)
         _restrict_job(job, kernel, rate)
+        remaining(deadline)
         sid, folder, owner, nonce = stack.enter_context(echo_profile.disposable())
         token, token_kernel, (admin_sid, low_sid) = sandbox._create_restricted_low_token()
         stack.callback(token_kernel.LocalFree, admin_sid)
@@ -255,6 +332,7 @@ def _worker():
         # Associação atómica no nascimento. O Job não é herdado pelo filho.
         with ExitStack() as ends:
             inherited, streams = _pipes(stack, ends)
+            remaining(deadline)
             process = _spawn(kernel, security, token, job, sid, folder, inherited)
             stack.callback(_reap, process, job, kernel)
         attached = w.BOOL()
@@ -262,17 +340,20 @@ def _worker():
         require(attached.value and sandbox._windows_job_active_processes(job, kernel) == 1)
         require(kernel.WaitForSingleObject(process.handle, 0) == WAIT_TIMEOUT)
         _verify_token(process.handle, sid, low_sid, kernel, security)
+        _verify_policies(process.handle, kernel)
         _windows_affinity(kernel, process.handle)
+        remaining(deadline)
         require(kernel.ResumeThread(process.thread) == 1)
         yield kernel, process, streams, owner, nonce
 
 
-def _send(stream, data: bytes) -> None:
+def _send(stream, data: bytes, deadline: float) -> None:
     with stream:
+        remaining(deadline)
         require(stream.write(data) == len(data))
 
 
-def roundtrip(frame: bytes) -> bytes:
+def roundtrip(frame: bytes, deadline: float) -> bytes:
     require(0 < len(frame) <= MAX_FRAME_BYTES)
     # O utilitário do sistema só devolve linhas com o prefixo literal F.
     # A codificação não contém separadores, caminhos ou caracteres de controlo.
@@ -280,19 +361,21 @@ def roundtrip(frame: bytes) -> bytes:
                         for i in range(0, len(frame), 256))
     control = b"discard\r\n"
     with ThreadPoolExecutor(max_workers=3) as pool:
-        with _worker() as (kernel, process, streams, _, _):
+        with _worker(deadline) as (kernel, process, streams, _, _):
             send, out, err = streams
-            writer = pool.submit(_send, send, control + expected)
+            writer = pool.submit(_send, send, control + expected, deadline)
             output = pool.submit(out.read, len(expected) + 1)
             errors = pool.submit(err.read, 1)
-            if kernel.WaitForSingleObject(process.handle, 8000) != 0:
+            wait_ms = min(8000, int(remaining(deadline) * 1000))
+            if kernel.WaitForSingleObject(process.handle, wait_ms) != 0:
                 raise ObservationError("incomplete AppContainer observation")
             status = w.DWORD()
             _check(kernel.GetExitCodeProcess(process.handle, ctypes.byref(status)))
             require(status.value == 0)
-            writer.result(timeout=1)
-            require(errors.result(timeout=1) == b"")
-            reply = output.result(timeout=1)
+            writer.result(timeout=min(1, remaining(deadline)))
+            require(errors.result(timeout=min(1, remaining(deadline))) == b"")
+            reply = output.result(timeout=min(1, remaining(deadline)))
             require(reply == expected)
     # Só se aceita o eco depois de fechar a guarda e confirmar o Job vazio.
+    remaining(deadline)
     return bytes.fromhex(b"".join(line[1:] for line in reply.splitlines()).decode("ascii"))

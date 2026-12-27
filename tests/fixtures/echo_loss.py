@@ -34,19 +34,6 @@ def _env() -> dict[str, str]:
     return {key: os.environ[key] for key in ("WINDIR", "SystemRoot") if key in os.environ}
 
 
-def _take(size: int, deadline: float, *, source=None) -> bytes:
-    data = bytearray()
-    while len(data) < size:
-        require(time.monotonic() < deadline)
-        chunk = limits.read_control(size - len(data), source=source)
-        if chunk is None:
-            time.sleep(0.01)
-            continue
-        require(chunk)
-        data.extend(chunk)
-    return bytes(data)
-
-
 def _identifier(frame: bytes) -> bytes:
     from tests.fixtures.echo_frame import parse_request
 
@@ -65,7 +52,7 @@ def _handshake(identifier: bytes | None) -> bool:
         require(sys.stderr.buffer.write(b"R" + identifier) == 5)
         sys.stderr.buffer.flush()
         deadline = time.monotonic() + TIMEOUT
-        require(_take(5, deadline) == b"C" + identifier)
+        require(limits.take_control(5, deadline) == b"C" + identifier)
         while time.monotonic() < deadline:
             end = limits.read_control(1)
             if end is not None:
@@ -80,7 +67,7 @@ def _supervisor(frame: bytes | None) -> None:
     if sys.platform == "win32":
         from tests.fixtures import echo_windows
 
-        with echo_windows._worker() as (_, process, streams, owner, nonce):
+        with echo_windows._worker(time.monotonic() + TIMEOUT) as (_, process, streams, owner, nonce):
             if frame is not None:
                 prefix = b"F" + frame[:128].hex().encode("ascii")
                 require(streams[0].write(prefix) == len(prefix))
@@ -97,7 +84,10 @@ def _supervisor(frame: bytes | None) -> None:
         ) as child, limits.observe_process(child):
             child.stdin.write(limits.RELEASE + _pid(os.getpid()))
             child.stdin.flush()
+            from tests.fixtures.echo_linux import verify_worker
+
             require(child.stdout.read(1) == limits.PROOF)
+            verify_worker(child)
             if frame is not None:
                 require(child.stdin.write(frame[:128]) == 128)
                 child.stdin.flush()
@@ -171,9 +161,9 @@ def witness(*, attached: bool = False) -> None:
     frame = identifier = None
     if attached:
         deadline = time.monotonic() + TIMEOUT
-        count = int.from_bytes(_take(4, deadline), "big")
+        count = int.from_bytes(limits.take_control(4, deadline), "big")
         require(0 < count <= MAX_FRAME_BYTES)
-        frame = _take(count, deadline)
+        frame = limits.take_control(count, deadline)
         identifier = _identifier(frame)
     if sys.platform == "linux":
         process_tree.become_subreaper()
@@ -188,7 +178,7 @@ def witness(*, attached: bool = False) -> None:
             if frame is not None:
                 require(supervisor.stdin.write(frame) == len(frame))
             supervisor.stdin.close()
-            info = _take(RECORD, time.monotonic() + TIMEOUT, source=supervisor.stdout)
+            info = limits.take_control(RECORD, time.monotonic() + TIMEOUT, source=supervisor.stdout)
             require(len(info) == RECORD and supervisor.poll() is None)
             observe = _windows if sys.platform == "win32" else _linux
             observe(supervisor, info, identifier)
