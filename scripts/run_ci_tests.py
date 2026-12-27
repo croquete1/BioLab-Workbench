@@ -1,9 +1,13 @@
 """Executar as suites CI existentes, sem aceitar cobertura ignorada em silêncio."""
 import argparse
 from collections import Counter
+from concurrent.futures import ThreadPoolExecutor
+import json
 import os
 from pathlib import Path
+import subprocess
 import sys
+import tempfile
 import time
 import traceback
 import unittest
@@ -108,6 +112,14 @@ MIN_MODULE_TESTS = {
     'keyboard': {'e2e_keyboard': 33},
     'metadata': {'e2e_metadata': 33},
 }
+# Estes módulos medem prazos de processos reais. Correm no fim, um de cada vez,
+# para que a carga dos restantes não altere o resultado.
+EXCLUSIVE_MODULES = ('test_echo_probe', 'test_echo_storage', 'test_process_tree')
+# Os módulos mais longos arrancam primeiro, para não ficarem sozinhos no fim.
+LONG_MODULES = ('test_release_source', 'test_report_audit', 'test_a2_publication',
+                'test_roadmap', 'test_metadata_report', 'test_benchmark_evidence',
+                'test_queue_matching', 'test_cli_exit')
+MAX_JOBS = 16
 MIN_TESTS = {name: sum(modules.values()) for name, modules in MIN_MODULE_TESTS.items()}
 # Skips observados e justificados nos runners de 64 bits do CI. Uma
 # nova exceção exige revisão explícita, inclusive quando muda a razão.
@@ -261,6 +273,113 @@ class CheckedLog:
                 self.failed = True
 
 
+class IsolatedTest:
+    """Identidade de um teste executado noutro processo."""
+
+    def __init__(self, identifier):
+        self.identifier = identifier
+
+    def id(self):
+        return self.identifier
+
+
+class IsolatedResult:
+    """Soma dos resultados por módulo, com os campos conferidos por run_suite."""
+
+    def __init__(self):
+        self.started = Counter()
+        self.finished = Counter()
+        self.successes = Counter()
+        self.skipped = []
+        self.expectedFailures = []
+        self.testsRun = 0
+        self.active = None
+        self.sequence_ok = True
+        self.ok = True
+
+    def wasSuccessful(self):
+        return self.ok
+
+    def add(self, report):
+        self.started.update(report['started'])
+        self.finished.update(report['finished'])
+        self.successes.update(report['successes'])
+        self.skipped += [(IsolatedTest(name), reason) for name, reason in report['skipped']]
+        self.expectedFailures += report['expected_failures']
+        self.testsRun += report['run']
+        self.sequence_ok = self.sequence_ok and report['sequence_ok'] is True
+        self.ok = self.ok and report['ok'] is True
+
+
+def run_module(module, report):
+    """Executar um só módulo neste processo e gravar as identidades observadas."""
+    loader = unittest.TestLoader()
+    suite = loader.discover(str(ROOT / 'tests'), pattern=f'{module}.py')
+    result = unittest.TextTestRunner(
+        verbosity=2, durations=3, resultclass=CoverageResult,
+        warnings=None if sys.warnoptions else 'default').run(suite)
+    ok = result.wasSuccessful() and not loader.errors
+    payload = {
+        'started': list(result.started.elements()),
+        'finished': list(result.finished.elements()),
+        'successes': list(result.successes.elements()),
+        'skipped': [(test.id(), reason) for test, reason in result.skipped],
+        'expected_failures': [test.id() for test, _ in result.expectedFailures],
+        'run': result.testsRun,
+        'sequence_ok': result.sequence_ok and result.active is None,
+        'ok': ok,
+    }
+    Path(report).write_text(json.dumps(payload), encoding='utf-8')
+    return 0 if ok else 1
+
+
+def run_isolated(suite, jobs, stream):
+    """Um processo por módulo. Um relatório ausente ou ilegível é uma falha."""
+    modules = sorted({identifier.partition('.')[0] for identifier in test_ids(suite)},
+                     key=lambda name: (name not in LONG_MODULES, name))
+    options = ['-X', 'utf8'] if sys.flags.utf8_mode else []
+    options += ['-B'] if sys.dont_write_bytecode else []
+    options += [f'-W{option}' for option in sys.warnoptions]
+    total = IsolatedResult()
+    times = {}
+
+    with tempfile.TemporaryDirectory(prefix='bl-ci-') as folder:
+        def run(module):
+            report, log = Path(folder, module + '.json'), Path(folder, module + '.log')
+            started_at = time.monotonic()
+            # Um ficheiro, e não um pipe: um descendente que sobreviva ao
+            # módulo não pode manter a leitura do registo à espera.
+            with log.open('wb') as output:
+                code = subprocess.run(
+                    [sys.executable, *options, '-m', 'scripts.run_ci_tests', 'unit',
+                     '--module', module, '--report', str(report)],
+                    cwd=ROOT, stdin=subprocess.DEVNULL, stdout=output,
+                    stderr=subprocess.STDOUT).returncode
+            times[module] = time.monotonic() - started_at
+            try:
+                data = json.loads(report.read_text(encoding='utf-8'))
+            except (OSError, ValueError):
+                data = None
+            return module, code, data, log.read_text(encoding='utf-8', errors='replace')
+
+        def collect(results):
+            for module, code, data, log in results:
+                stream.write(f'CI: módulo {module}\n{log}')
+                if data is None:
+                    total.ok = False
+                    print(f'CI: módulo sem relatório: {module}', file=stream)
+                else:
+                    total.add(data)
+                total.ok = total.ok and code == 0
+
+        with ThreadPoolExecutor(jobs) as pool:
+            collect(pool.map(run, [name for name in modules if name not in EXCLUSIVE_MODULES]))
+        collect(map(run, [name for name in modules if name in EXCLUSIVE_MODULES]))
+    for module in sorted(times, key=times.get, reverse=True)[:10]:
+        print(f'CI: {times[module]:.1f} s em {module}', file=stream)
+    return total
+
+
 def finish(code, *, stream, summary, suite_name, discovered, registered,
            skipped, unexpected, expected_failures, started_at):
     """Só publicar contagens e tempo; nunca caminhos ou conteúdo de fixtures."""
@@ -289,7 +408,7 @@ def finish(code, *, stream, summary, suite_name, discovered, registered,
 
 def run_suite(suite, *, allowed_skips, stream, minimum=1, summary=None,
               suite_name='unit', module_minimums=None, required_ids=None,
-              discovery_errors=()):
+              discovery_errors=(), jobs=1):
     """Preservar falhas de unittest e conferir identidade e cobertura."""
     started_at = time.monotonic()
     stream = CheckedLog(stream)
@@ -352,9 +471,12 @@ def run_suite(suite, *, allowed_skips, stream, minimum=1, summary=None,
     stream.flush()
     if stream.failed:
         return done(1)
-    result = unittest.TextTestRunner(
-        stream=stream, verbosity=2, durations=20, resultclass=CoverageResult,
-        warnings=None if sys.warnoptions else 'default').run(suite)
+    if jobs > 1:
+        result = run_isolated(suite, jobs, stream)
+    else:
+        result = unittest.TextTestRunner(
+            stream=stream, verbosity=2, durations=20, resultclass=CoverageResult,
+            warnings=None if sys.warnoptions else 'default').run(suite)
     unexpected = [test.id() for test, reason in result.skipped
                   if test.id() not in allowed_skips or allowed_skips[test.id()] != reason]
     for identifier in unexpected:
@@ -382,7 +504,19 @@ def run_suite(suite, *, allowed_skips, stream, minimum=1, summary=None,
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('suite', choices=PATTERNS)
+    parser.add_argument('--jobs', type=int, default=1, metavar='N',
+                        help='processos em simultâneo, um por módulo (só na suite unit)')
+    parser.add_argument('--module', help=argparse.SUPPRESS)
+    parser.add_argument('--report', help=argparse.SUPPRESS)
     args = parser.parse_args(argv)
+    if not 1 <= args.jobs <= MAX_JOBS or (args.jobs > 1 and args.suite != 'unit'):
+        parser.error(f'--jobs aceita 1 a {MAX_JOBS} e só se aplica à suite unit.')
+    if (args.module is None) != (args.report is None):
+        parser.error('--module e --report são de uso interno e conjunto.')
+    if args.module is not None:
+        if args.suite != 'unit' or not args.module.isidentifier():
+            parser.error('Módulo inválido.')
+        return run_module(args.module, args.report)
     if sys.platform not in PLATFORM_SKIPS:
         parser.error('O runner CI suporta apenas Windows/Linux.')
     summary = os.environ.get('GITHUB_STEP_SUMMARY')
@@ -408,13 +542,14 @@ def main(argv=None):
         discovery_errors = (*loader.errors, traceback.format_exc())
     else:
         discovery_errors = tuple(loader.errors)
+    parallel = {'jobs': args.jobs} if args.jobs > 1 else {}
     allowed = PLATFORM_SKIPS[sys.platform] if args.suite == 'unit' else {}
     return run_suite(suite, allowed_skips=allowed, stream=sys.stderr,
                      minimum=MIN_TESTS[args.suite], suite_name=args.suite,
                      summary=summary,
                      module_minimums=MIN_MODULE_TESTS[args.suite],
                      required_ids=REQUIRED_TESTS[args.suite],
-                     discovery_errors=discovery_errors)
+                     discovery_errors=discovery_errors, **parallel)
 
 
 if __name__ == '__main__':

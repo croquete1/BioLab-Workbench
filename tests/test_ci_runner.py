@@ -1,10 +1,13 @@
 """Provas da descoberta e dos códigos de saída do runner CI."""
 from io import BytesIO, RawIOBase, StringIO, TextIOWrapper
 import importlib
+import json
 import os
 from pathlib import Path
+import subprocess
 import tempfile
 import sys
+from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
@@ -67,6 +70,45 @@ class CIRunnerTests(unittest.TestCase):
         code, output = execute(unittest.TestSuite([MissingReason('test_one'), cls('test_ok')]))
         self.assertEqual(code, 1)
         self.assertIn('skip não autorizado:', output)
+
+    def test_isolated_modules_keep_every_identity_check(self):
+        def report(cls, **changes):
+            names = [cls(name).id() for name in ('test_ok', 'test_optional')]
+            return {'started': names, 'finished': names, 'successes': names, 'skipped': [],
+                    'expected_failures': [], 'run': 2, 'sequence_ok': True, 'ok': True, **changes}
+
+        cls = fixture()
+        names = report(cls)['started']
+        skip = {'successes': names[:1], 'skipped': [[names[1], 'razão']]}
+        cases = (({}, {}, 0, 0), ({}, {}, 1, 1), ({'ok': False}, {}, 0, 1),
+                 ({'finished': names[:1]}, {}, 0, 1), ({'started': names[:1]}, {}, 0, 1),
+                 ({'successes': names[:1]}, {}, 0, 1), ({'run': 1}, {}, 0, 1),
+                 ({'sequence_ok': False}, {}, 0, 1), (None, {}, 0, 1),
+                 (skip, {}, 0, 1), (skip, {names[1]: 'razão'}, 0, 0))
+        for changes, allowed, code, expected in cases:
+            def process(command, **_):
+                if changes is not None:
+                    target = Path(command[command.index('--report') + 1])
+                    target.write_text(json.dumps(report(cls, **changes)), encoding='utf-8')
+                return SimpleNamespace(returncode=code)
+
+            with self.subTest(changes=changes, code=code), \
+                    patch.object(ci.subprocess, 'run', process):
+                suite = unittest.TestLoader().loadTestsFromTestCase(cls)
+                self.assertEqual(execute(suite, allowed, jobs=2)[0], expected)
+
+    def test_isolated_module_reports_real_process_results(self):
+        with tempfile.TemporaryDirectory() as folder:
+            target = Path(folder, 'report.json')
+            done = subprocess.run(
+                [sys.executable, '-m', 'scripts.run_ci_tests', 'unit',
+                 '--module', 'test_json_object_contract', '--report', str(target)],
+                cwd=ci.ROOT, stdin=subprocess.DEVNULL, capture_output=True)
+            self.assertEqual(done.returncode, 0, done.stderr)
+            data = json.loads(target.read_text(encoding='utf-8'))
+        self.assertTrue(data['ok'])
+        self.assertGreaterEqual(data['run'], 6)
+        self.assertEqual(data['started'], data['finished'])
 
     def test_empty_all_skipped_and_failed_suites(self):
         self.assertEqual(execute(unittest.TestSuite())[0], 5)
