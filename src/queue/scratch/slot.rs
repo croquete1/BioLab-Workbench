@@ -43,6 +43,10 @@ impl Slot {
         })
     }
 
+    pub(super) fn reference(&self) -> &[u8] {
+        &self.reference
+    }
+
     pub(super) fn visible_name(&self) -> Option<&str> {
         #[cfg(windows)]
         return Some(&self.name);

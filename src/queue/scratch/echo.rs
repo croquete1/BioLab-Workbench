@@ -1,0 +1,311 @@
+//! Eco sintético fixo sobre uma única fila transitória. Não cria processos,
+//! não concede acesso e nunca obtém um payload do documento de recuperação.
+use super::{
+    AttemptId, Finish, Job, Kind, LossReview, ProcessCleanup, ScratchAttempt, ScratchError,
+    ScratchQueue, State, ECHO_ADAPTER, MAX_JOBS, MAX_SLOTS, SLOT_BYTES,
+};
+use crate::adapter::{parse_catalog, AdapterDescriptor, Backend, Requirements, Version};
+use crate::exchange::Request;
+use crate::queue::fixture::{
+    echo_request, match_descriptor, Completion, FixtureError, FixtureReceipt, LAST_FIXTURE_JOB,
+};
+use std::path::Path;
+
+const _: () = assert!(MAX_JOBS as u64 <= LAST_FIXTURE_JOB);
+// A fila e a testemunha usam o mesmo descritor versionado. Alterar o
+// catálogo por si só nunca muda o artefacto da prova que foi compilada.
+const PINNED: &[u8] = include_bytes!("../../../tests/fixtures/adapter-bounded-v1.tsv");
+const VERSION: Version = Version {
+    major: 1,
+    minor: 2,
+    patch: 3,
+};
+const REQUIREMENTS: Requirements = Requirements {
+    cpu_threads: 1,
+    memory_mib: 128,
+    vram_mib: 0,
+    disk_mib: 1,
+    timeout_s: 10,
+};
+
+/// Exige o descritor completo do catálogo e o perfil exato da sonda.
+/// A integridade dos ficheiros continua a ser verificada pelo supervisor.
+pub struct EchoContract(AdapterDescriptor);
+
+impl EchoContract {
+    pub fn parse(version: &str, catalog: &[u8], descriptor: &[u8]) -> Result<Self, FixtureError> {
+        let entries = parse_catalog(version, catalog).map_err(FixtureError::Catalog)?;
+        let item = match_descriptor(&entries, descriptor)?;
+        let pinned =
+            crate::adapter::parse_descriptor(version, PINNED).map_err(FixtureError::Descriptor)?;
+        if *item != pinned
+            || item.adapter_id != ECHO_ADAPTER
+            || item.adapter_version != VERSION
+            || item.backend != Backend::Cpu
+            || item.requirements != REQUIREMENTS
+        {
+            return Err(FixtureError::ContractConflict);
+        }
+        Ok(Self(item.clone()))
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Phase {
+    Reserved,
+    Issued,
+    Uncertain,
+    Sealed,
+}
+
+#[must_use = "a tentativa é necessária para conferir a saída e o resultado do processo"]
+pub struct EchoAttempt {
+    owner: ScratchAttempt,
+    phase: Phase,
+}
+
+impl EchoAttempt {
+    pub fn id(&self) -> AttemptId {
+        self.owner.id()
+    }
+}
+
+/// A API de escrita livre não é exposta. O sucesso exige o fim do processo,
+/// a árvore vazia, uma resposta completa e a releitura da entrega original.
+pub struct EchoQueue {
+    store: ScratchQueue,
+    descriptor: AdapterDescriptor,
+}
+
+impl EchoQueue {
+    pub fn create(path: &Path, root: &Path, contract: &EchoContract) -> Result<Self, ScratchError> {
+        Self::acquire(path, root, contract, true)
+    }
+
+    pub fn open(path: &Path, root: &Path, contract: &EchoContract) -> Result<Self, ScratchError> {
+        Self::acquire(path, root, contract, false)
+    }
+
+    fn acquire(
+        path: &Path,
+        root: &Path,
+        contract: &EchoContract,
+        fresh: bool,
+    ) -> Result<Self, ScratchError> {
+        let kind = Kind::Echo(contract.0.artifact_sha256.clone());
+        let store = ScratchQueue::acquire(path, root, fresh, kind)?;
+        Ok(Self {
+            store,
+            descriptor: contract.0.clone(),
+        })
+    }
+
+    pub fn descriptor(&self) -> &AdapterDescriptor {
+        &self.descriptor
+    }
+    pub fn jobs(&self) -> &[Job] {
+        self.store.jobs()
+    }
+    pub fn reserved_bytes(&self) -> usize {
+        self.store.reserved_bytes()
+    }
+
+    pub fn submit(&mut self, keys: &[&str]) -> Result<Vec<u64>, ScratchError> {
+        self.store.submit(keys)
+    }
+
+    /// O único conteúdo admitido é a sequência 0..255 repetida até 64 KiB.
+    /// A chave é local e não participa no conteúdo nem no comando.
+    pub fn start(&mut self, ids: &[u64]) -> Result<Vec<EchoAttempt>, ScratchError> {
+        if ids.is_empty() || ids.len() > MAX_SLOTS {
+            return Err(ScratchError::Selection);
+        }
+        let data: Vec<_> = (0..=u8::MAX).cycle().take(SLOT_BYTES).collect();
+        let batch = ids
+            .iter()
+            .map(|&id| (id, data.as_slice()))
+            .collect::<Vec<_>>();
+        let attempts = self.store.start(&batch)?;
+        Ok(attempts
+            .into_iter()
+            .map(|owner| EchoAttempt {
+                owner,
+                phase: Phase::Reserved,
+            })
+            .collect())
+    }
+
+    fn original(&mut self, attempt: &EchoAttempt) -> Result<Request, ScratchError> {
+        let reference = self.store.current(&attempt.owner)?.reference();
+        let id = attempt.id();
+        Ok(echo_request(
+            id.job_id,
+            id.attempt,
+            &self.descriptor,
+            reference.to_vec(),
+        ))
+    }
+
+    /// Só uma emissão por reserva. A cópia entregue ao exterior não passa a
+    /// ser a referência usada para validar uma eventual resposta.
+    pub fn issue(&mut self, attempt: &mut EchoAttempt) -> Result<Request, ScratchError> {
+        if attempt.phase != Phase::Reserved {
+            return Err(ScratchError::Selection);
+        }
+        let request = self.original(attempt)?;
+        attempt.phase = Phase::Issued;
+        Ok(request)
+    }
+
+    /// Conferir a tentativa antes de pedir a paragem ao supervisor de confiança.
+    /// Não sinaliza processos.
+    pub fn check_cancellation(&mut self, attempt: &EchoAttempt) -> Result<(), ScratchError> {
+        if !matches!(attempt.phase, Phase::Issued | Phase::Uncertain) {
+            return Err(ScratchError::Selection);
+        }
+        self.store.current(&attempt.owner)?;
+        Ok(())
+    }
+
+    /// A primeira falta de prova impede uma confirmação positiva posterior.
+    /// O supervisor ainda pode registar a interrupção ou o cancelamento
+    /// depois de confirmar a saída. Sem essa prova, reabrir para revisão.
+    pub fn complete(
+        &mut self,
+        attempt: &mut EchoAttempt,
+        tree: ProcessCleanup,
+        completion: Completion<'_>,
+    ) -> Result<FixtureReceipt, ScratchError> {
+        let allowed = match attempt.phase {
+            Phase::Reserved => matches!(completion, Completion::LaunchFailed),
+            Phase::Issued => true,
+            Phase::Uncertain => matches!(
+                completion,
+                Completion::Interrupted(_) | Completion::Cancelled(_)
+            ),
+            Phase::Sealed => false,
+        };
+        if !allowed {
+            return Err(ScratchError::Selection);
+        }
+        let request = self.original(attempt)?;
+        if let Err(error) = tree.require_empty() {
+            attempt.phase = if attempt.phase == Phase::Reserved {
+                Phase::Sealed
+            } else {
+                Phase::Uncertain
+            };
+            return Err(error.into());
+        }
+        let (end, reply) = completion.classify(&request);
+        attempt.phase = Phase::Sealed;
+        let state = end.state();
+        let captured_bytes = self
+            .publish(&attempt.owner, &request.payload, state, tree)
+            .inspect_err(|_| {
+                // Só se chega aqui depois de conferir a tentativa, selar a
+                // entrega e confirmar a saída. Não reter um objeto irrecuperável.
+                self.store.slots.remove(&attempt.id().job_id);
+                self.store.queue.reopen_required = true;
+            })?
+            .map(|n| n as u64);
+        Ok(FixtureReceipt {
+            id: attempt.id(),
+            request_id: request.request_id,
+            reply,
+            state,
+            captured_bytes,
+        })
+    }
+
+    fn publish(
+        &mut self,
+        owner: &ScratchAttempt,
+        payload: &[u8],
+        state: State,
+        tree: ProcessCleanup,
+    ) -> Result<Option<usize>, ScratchError> {
+        let finish = match state {
+            State::Succeeded => {
+                self.store.append(owner, payload)?;
+                Finish::Verify
+            }
+            State::Failed => Finish::Failed,
+            State::Cancelled => Finish::Cancelled,
+            State::Interrupted => Finish::Interrupted,
+            State::Queued | State::Running => return Err(ScratchError::Selection),
+        };
+        self.store.finish(owner, finish, tree)
+    }
+
+    pub fn review(&mut self, id: AttemptId) -> Result<LossReview, ScratchError> {
+        self.store.review(id)
+    }
+    pub fn retry(&mut self, items: &[(&LossReview, ProcessCleanup)]) -> Result<(), ScratchError> {
+        self.store.retry(items)
+    }
+    pub fn abandon(&mut self, items: &[&LossReview]) -> Result<(), ScratchError> {
+        self.store.abandon(items)
+    }
+    pub fn cancel_waiting(&mut self, ids: &[AttemptId]) -> Result<(), ScratchError> {
+        self.store.cancel_waiting(ids)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{
+        exchange::{encode_response, Response, Status},
+        workspace::TaskWorkspace,
+    };
+    use std::{fs, io, process::ExitStatus};
+
+    fn missing_sync(_: &Path) -> io::Result<()> {
+        Err(io::Error::other("sem confirmação"))
+    }
+
+    #[test]
+    fn lost_publication_after_verified_echo_releases_the_reservation_and_never_issues_again() {
+        let site = TaskWorkspace::create(&std::env::temp_dir(), "echo-write").unwrap();
+        let path = site.path().join("queue");
+        let root = site.path().join("slots");
+        fs::create_dir(&root).unwrap();
+        let contract = EchoContract::parse("1", PINNED, PINNED).unwrap();
+        let mut queue = EchoQueue::create(&path, &root, &contract).unwrap();
+        queue.submit(&["started", "untouched"]).unwrap();
+        let mut attempt = queue.start(&[1]).unwrap().pop().unwrap();
+        let request = queue.issue(&mut attempt).unwrap();
+        let frame = encode_response(
+            &request,
+            &Response {
+                request_id: request.request_id,
+                status: Status::Ok,
+                payload: request.payload.clone(),
+            },
+        );
+        // Injeção sintética de uma falha depois do rename. Os testes de
+        // integração obtêm o estado de saída do processo de teste real.
+        queue.store.queue.sync_directory = missing_sync;
+        let reply = Completion::Exited {
+            exit: ExitStatus::default(),
+            frame: Some(&frame),
+        };
+        assert!(matches!(
+            queue.complete(&mut attempt, ProcessCleanup::ConfirmedEmpty, reply),
+            Err(ScratchError::Queue(
+                crate::queue::QueueError::DurabilityUncertain(_)
+            ))
+        ));
+        assert_eq!(queue.reserved_bytes(), 0);
+        assert!(queue.issue(&mut attempt).is_err());
+        assert!(queue.start(&[2]).is_err());
+        drop(queue);
+        assert_eq!(fs::read_dir(&root).unwrap().count(), 0);
+        let mut queue = EchoQueue::open(&path, &root, &contract).unwrap();
+        assert_eq!(queue.jobs()[0].state, State::Succeeded);
+        assert_eq!(queue.jobs()[1].state, State::Queued);
+        assert!(queue.review(attempt.id()).is_err());
+        assert!(queue.start(&[1]).is_err());
+    }
+}

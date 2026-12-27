@@ -8,6 +8,7 @@ pub use super::storage::snapshot::{
     MAX_PUBLICATION_BYTES,
 };
 
+pub mod echo;
 mod lease;
 mod slot;
 #[cfg(test)]
@@ -31,6 +32,21 @@ pub const SLOT_BYTES: usize = crate::exchange::MAX_PAYLOAD_BYTES;
 pub const MAX_SLOTS: usize = crate::exchange_log::MAX_PAIRS;
 pub const MAX_RESERVED_BYTES: usize = SLOT_BYTES * MAX_SLOTS;
 pub(super) const ADAPTER: &str = "scratch-roundtrip";
+pub(super) const ECHO_ADAPTER: &str = "fixture-adapter";
+
+pub(super) enum Kind {
+    RoundTrip,
+    Echo(String),
+}
+
+impl Kind {
+    pub(super) fn adapter(&self) -> &'static str {
+        match self {
+            Self::RoundTrip => ADAPTER,
+            Self::Echo(_) => ECHO_ADAPTER,
+        }
+    }
+}
 
 #[derive(Debug)]
 pub enum ScratchError {
@@ -137,6 +153,7 @@ pub struct ScratchQueue {
     _lease: Lease,
     revision: Arc<()>,
     root: PathBuf,
+    adapter: &'static str,
     queue: Queue,
 }
 
@@ -168,16 +185,16 @@ impl ScratchQueue {
     /// A raiz já tem de existir, ser privada, estável e estar vazia. A fila
     /// e o seu bloqueio são novos e ficam fora da raiz.
     pub fn create(path: &Path, root: &Path) -> Result<Self, ScratchError> {
-        Self::acquire(path, root, true)
+        Self::acquire(path, root, true, Kind::RoundTrip)
     }
 
     /// Interrompe uma escrita que ficou em curso. Nunca tenta reconstruir
     /// uma referência, retomar um prefixo ou eliminar entradas encontradas.
     pub fn open(path: &Path, root: &Path) -> Result<Self, ScratchError> {
-        Self::acquire(path, root, false)
+        Self::acquire(path, root, false, Kind::RoundTrip)
     }
 
-    fn acquire(path: &Path, root: &Path, fresh: bool) -> Result<Self, ScratchError> {
+    fn acquire(path: &Path, root: &Path, fresh: bool, kind: Kind) -> Result<Self, ScratchError> {
         let root = std::path::absolute(root).map_err(WorkspaceError::Io)?;
         let identity = directory_id(&root)?;
         check_directory(&root, false, std::iter::empty())?;
@@ -186,14 +203,16 @@ impl ScratchQueue {
             return Err(WorkspaceError::IdentityChanged.into());
         }
         check_directory(&root, true, std::iter::empty())?;
+        let adapter = kind.adapter();
         let mode = if fresh {
-            OpenMode::CreateScratch(identity)
+            OpenMode::CreateScratch(identity, kind)
         } else {
-            OpenMode::Scratch(identity)
+            OpenMode::Scratch(identity, kind)
         };
         let queue = Queue::open_storage(path, sync_parent, mode)?;
         let mut store = Self {
             _lease: lease,
+            adapter,
             revision: Arc::new(()),
             slots: BTreeMap::new(),
             root,
@@ -241,7 +260,10 @@ impl ScratchQueue {
             return Err(QueueError::Full.into());
         }
         self.check()?;
-        let entries = keys.iter().map(|&key| (key, ADAPTER)).collect::<Vec<_>>();
+        let entries = keys
+            .iter()
+            .map(|&key| (key, self.adapter))
+            .collect::<Vec<_>>();
         let before = self.jobs().len();
         let ids = self.queue.submit_batch(&entries)?;
         if self.jobs().len() != before {
@@ -298,8 +320,12 @@ impl ScratchQueue {
             return Err(RecoveryError::DifferentOpening.into());
         }
         let id = attempt.id;
-        self.queue
-            .check_report(id.job_id, id.attempt, Some(ADAPTER), State::Interrupted)?;
+        self.queue.check_report(
+            id.job_id,
+            id.attempt,
+            Some(self.adapter),
+            State::Interrupted,
+        )?;
         self.slots
             .get_mut(&id.job_id)
             .ok_or(ScratchError::Selection)
@@ -345,7 +371,7 @@ impl ScratchQueue {
         self.check()?;
         let job = self
             .queue
-            .current_attempt(id.job_id, id.attempt, Some(ADAPTER))?;
+            .current_attempt(id.job_id, id.attempt, Some(self.adapter))?;
         if job.state != State::Interrupted {
             return Err(ScratchError::Selection);
         }
@@ -403,7 +429,7 @@ impl ScratchQueue {
         for item in items {
             let job = self
                 .queue
-                .current_attempt(item.job_id, item.attempt, Some(ADAPTER))?;
+                .current_attempt(item.job_id, item.attempt, Some(self.adapter))?;
             if job.state != from || !ids.insert(job.id) {
                 return Err(ScratchError::Selection);
             }

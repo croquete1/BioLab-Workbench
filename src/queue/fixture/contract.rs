@@ -11,7 +11,7 @@ use std::path::{Path, PathBuf};
 
 pub const ECHO_FILE: &str = "echo.bin";
 pub(super) const ATTEMPTS_PER_JOB: u64 = MAX_ATTEMPTS as u64;
-pub(super) const LAST_FIXTURE_JOB: u64 = MAX_REQUEST_ID / ATTEMPTS_PER_JOB;
+pub(in crate::queue) const LAST_FIXTURE_JOB: u64 = MAX_REQUEST_ID / ATTEMPTS_PER_JOB;
 
 /// A gravação é opcional. O limite é o do conteúdo de um único eco,
 /// não inclui o marcador de posse nem representa uma reserva de disco.
@@ -71,17 +71,43 @@ impl Plan {
     }
 
     fn request(&self) -> Request {
-        // Reservar na submissão o intervalo inteiro de tentativas desta tarefa.
-        // Uma resposta tardia nunca satisfaz o próximo pedido da mesma fila.
-        let request_id = (self.id - 1) * ATTEMPTS_PER_JOB + u64::from(self.attempts) + 1;
-        Request {
-            request_id,
-            adapter_id: self.descriptor.adapter_id.clone(),
-            adapter_version: self.descriptor.adapter_version,
-            operation: FIXTURE_ECHO,
-            payload: self.payload.clone(),
-        }
+        echo_request(
+            self.id,
+            self.attempts + 1,
+            &self.descriptor,
+            self.payload.clone(),
+        )
     }
+}
+
+// A submissão reserva o intervalo de tentativas da tarefa. Uma resposta
+// tardia não pode satisfazer o próximo pedido da mesma fila.
+pub(in crate::queue) fn echo_request(
+    id: u64,
+    attempt: u32,
+    descriptor: &AdapterDescriptor,
+    payload: Vec<u8>,
+) -> Request {
+    debug_assert!((1..=LAST_FIXTURE_JOB).contains(&id));
+    debug_assert!((1..=MAX_ATTEMPTS).contains(&attempt));
+    Request {
+        request_id: (id - 1) * ATTEMPTS_PER_JOB + u64::from(attempt),
+        adapter_id: descriptor.adapter_id.clone(),
+        adapter_version: descriptor.adapter_version,
+        operation: FIXTURE_ECHO,
+        payload,
+    }
+}
+
+pub(in crate::queue) fn match_descriptor<'a>(
+    catalog: &'a [AdapterDescriptor],
+    bytes: &[u8],
+) -> Result<&'a AdapterDescriptor, FixtureError> {
+    let descriptor = parse_descriptor(SCHEMA_VERSION, bytes).map_err(FixtureError::Descriptor)?;
+    catalog
+        .iter()
+        .find(|entry| **entry == descriptor)
+        .ok_or(FixtureError::NotInCatalog)
 }
 
 /// Contratos retidos pelo observador, no máximo 32 por instância. Não se
@@ -135,13 +161,7 @@ impl FixtureContracts {
         if spec.payload.len() > MAX_PAYLOAD_BYTES {
             return Err(FixtureError::PayloadLimit);
         }
-        let descriptor =
-            parse_descriptor(SCHEMA_VERSION, spec.descriptor).map_err(FixtureError::Descriptor)?;
-        let matching = self
-            .catalog
-            .iter()
-            .find(|entry| **entry == descriptor)
-            .ok_or(FixtureError::NotInCatalog)?;
+        let matching = match_descriptor(&self.catalog, spec.descriptor)?;
         if let CaptureEcho::File { max_bytes } = spec.capture {
             if matching.requirements.disk_mib == 0
                 || max_bytes > MAX_PAYLOAD_BYTES as u64

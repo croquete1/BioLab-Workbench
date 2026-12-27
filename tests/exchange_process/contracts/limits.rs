@@ -17,7 +17,7 @@ use std::process::Stdio;
 use std::sync::mpsc;
 use std::time::Duration;
 
-const BOUNDED: &[u8] = include_bytes!("../../fixtures/adapter-bounded-v1.tsv");
+pub(super) const BOUNDED: &[u8] = include_bytes!("../../fixtures/adapter-bounded-v1.tsv");
 const TIMED_OUT: i32 = 20;
 const UNCONFIRMED: i32 = 21;
 const EXCEEDED: i32 = 22;
@@ -42,7 +42,7 @@ fn start<'a>(
     (site, queue, contracts, attempts)
 }
 
-fn probe(descriptor: &AdapterDescriptor, request: &Request, mode: &str) -> Invocation {
+pub(super) fn probe(descriptor: &AdapterDescriptor, request: &Request, mode: &str) -> Invocation {
     let scratch = TaskWorkspace::create(&std::env::temp_dir(), "probe").unwrap();
     let marker = fs::read_dir(scratch.path())
         .unwrap()

@@ -19,6 +19,7 @@ COMMON = {
     'doc:biolab_core': frozenset((
     )),
     'src/lib.rs': frozenset((
+        'queue::scratch::echo::tests::lost_publication_after_verified_echo_releases_the_reservation_and_never_issues_again',
         'queue::storage::checkpoint::tests::failure_after_durable_intent_requires_reopen_even_when_the_rename_was_refused',
         'queue::storage::checkpoint::tests::last_attempt_can_be_abandoned_but_never_retried_after_publication',
         'queue::storage::checkpoint::tests::only_one_reachable_publication_can_be_pending',
@@ -465,6 +466,13 @@ COMMON = {
         'substitute_with_a_copied_marker_is_not_the_same_directory',
     )),
     'tests/exchange_process.rs': frozenset((
+        'contracts::disposable::a_live_worker_blocks_retry_after_the_last_storage_guard_is_killed',
+        'contracts::disposable::an_external_copy_never_controls_validation_or_a_different_opening',
+        'contracts::disposable::max_batch_is_released_and_owner_loss_without_exit_evidence_allows_only_abandonment',
+        'contracts::disposable::one_publication_binds_the_original_native_request_response_and_reserved_bytes',
+        'contracts::disposable::reopening_checks_the_resource_profile_and_original_artifact_before_recovery',
+        'contracts::disposable::uncertainty_closes_the_positive_path_and_late_bytes_do_not_survive_retry',
+        'contracts::disposable::witnessed_worker_loss_then_store_exit_requires_a_new_delivery',
         'contracts::limits::confined_echo_proves_the_contract_and_releases_the_private_reservation',
         'contracts::continuity::a_previous_working_copy_cannot_turn_a_recorded_terminal_result_into_a_retry',
         'contracts::continuity::a_published_receipt_survives_reopening_but_never_authorises_a_third_attempt',

@@ -161,6 +161,11 @@ pub(super) fn response(
 
 fn scratch_report(summary: queue::scratch::ScratchSummary) -> Result<String, CliError> {
     use queue::scratch::Publication;
+    let scope = if summary.echo {
+        "scratch_echo"
+    } else {
+        "scratch_queue"
+    };
     let publication = match summary.publication {
         Publication::Unchecked => "unchecked",
         Publication::Before => "before",
@@ -169,12 +174,13 @@ fn scratch_report(summary: queue::scratch::ScratchSummary) -> Result<String, Cli
     };
     bounded_report(format!(
         concat!(
-            r#"{{"schema_version":1,"scope":"scratch_queue","file_version":{},"publication":"{}","#,
+            r#"{{"schema_version":1,"scope":"{}","file_version":{},"publication":"{}","#,
             r#""job_count":{},"total_attempts":{},"counts":{{"queued":{},"running":{},"interrupted":{},"#,
             r#""succeeded":{},"failed":{},"cancelled":{}}},"identity_verified":false,"#,
             r#""chronology_verified":false,"recovery_verified":false,"cleanup_authorized":false,"#,
             r#""review_verified":false,"execution_authorized":false}}"#,
         ),
+        scope,
         summary.version,
         publication,
         summary.job_count,

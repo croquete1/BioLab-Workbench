@@ -6,6 +6,7 @@ mod contract;
 mod observation;
 mod review;
 
+pub(super) use contract::{echo_request, match_descriptor, LAST_FIXTURE_JOB};
 pub use contract::{CaptureEcho, FixtureContracts, FixtureSpec, ECHO_FILE};
 pub use observation::{
     record_fixture_batch, Completion, FixtureAttempt, FixtureObservation, FixtureReceipt,

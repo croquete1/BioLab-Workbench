@@ -3,6 +3,7 @@
 //! A pasta e os antecessores continuam a exigir proteção contra corridas.
 
 mod checkpoint;
+use super::scratch::Kind;
 pub(super) mod snapshot;
 use checkpoint::{Checkpoint, Image};
 
@@ -20,8 +21,8 @@ use std::path::Path;
 pub(super) enum OpenMode {
     Legacy,
     Create(FileId),
-    CreateScratch(FileId),
-    Scratch(FileId),
+    CreateScratch(FileId, Kind),
+    Scratch(FileId, Kind),
     Existing,
     /// Abertura interna sem interrupção implícita e sem criar um sidecar.
     Preview,
@@ -107,9 +108,9 @@ impl OpenMode {
     pub(super) fn lock(&self, path: &Path) -> Result<LockGuard, QueueError> {
         match self {
             Self::Legacy => LockGuard::acquire(path),
-            Self::Create(root) | Self::CreateScratch(root) => {
+            Self::Create(root) | Self::CreateScratch(root, _) => {
                 storage_parent(path, *root)?;
-                if matches!(self, Self::CreateScratch(_)) {
+                if matches!(self, Self::CreateScratch(..)) {
                     checkpoint::require_absent(path)?;
                 }
                 match fs::symlink_metadata(path) {
@@ -119,9 +120,9 @@ impl OpenMode {
                 }
                 LockGuard::fresh(path)
             }
-            Self::Existing | Self::Preview | Self::Record | Self::Scratch(_) => {
+            Self::Existing | Self::Preview | Self::Record | Self::Scratch(..) => {
                 let guard = LockGuard::existing(path, !matches!(self, Self::Preview))?;
-                if matches!(self, Self::Existing | Self::Scratch(_)) {
+                if matches!(self, Self::Existing | Self::Scratch(..)) {
                     guard.sync_existing(path)?;
                 }
                 Ok(guard)
@@ -136,15 +137,19 @@ impl OpenMode {
     ) -> Result<(Vec<Job>, Option<TrackedFile>), QueueError> {
         match self {
             Self::Legacy => Ok((legacy_jobs(path)?, None)),
-            Self::Create(root) | Self::CreateScratch(root) => {
-                let scratch = matches!(self, Self::CreateScratch(_));
+            Self::Create(root) | Self::CreateScratch(root, _) => {
+                let scratch = if let Self::CreateScratch(_, kind) = self {
+                    Some(kind)
+                } else {
+                    None
+                };
                 let data = Tracking {
                     root,
                     areas: BTreeMap::new(),
                 };
                 let site = StorageSite::capture(path, root, lock)?;
-                let initial = if scratch {
-                    format!("{}{HEADER}\n", scratch_header(root, site))
+                let initial = if let Some(kind) = &scratch {
+                    format!("{}{HEADER}\n", scratch_header(root, site, kind))
                 } else {
                     data.encode(&format!("{HEADER}\n"))?
                 };
@@ -156,14 +161,17 @@ impl OpenMode {
                     file: identity(&file)?,
                 };
                 drop(file);
-                let layout = if scratch {
-                    Layout::Scratch(Checkpoint::create(
-                        path,
-                        Image {
-                            file: origin.file,
-                            data: initial.as_bytes(),
-                        },
-                    )?)
+                let layout = if let Some(kind) = scratch {
+                    Layout::Scratch(
+                        Checkpoint::create(
+                            path,
+                            Image {
+                                file: origin.file,
+                                data: initial.as_bytes(),
+                            },
+                        )?,
+                        kind,
+                    )
                 } else {
                     Layout::Areas
                 };
@@ -177,11 +185,11 @@ impl OpenMode {
                 tracked.verify(path, lock).map_err(uncertain)?;
                 Ok((Vec::new(), Some(tracked)))
             }
-            Self::Scratch(root) => {
+            Self::Scratch(root, kind) => {
                 let site = StorageSite::capture(path, root, lock)?;
                 let (source, bytes) = read_tracked(path)?;
                 let document = snapshot::Document::parse(&bytes)?;
-                if document.header != scratch_header(root, site).as_bytes() {
+                if document.header != scratch_header(root, site, &kind).as_bytes() {
                     return Err(QueueError::BindingMismatch);
                 }
                 let jobs = document.jobs;
@@ -198,7 +206,7 @@ impl OpenMode {
                         root,
                         areas: BTreeMap::new(),
                     },
-                    layout: Layout::Scratch(record),
+                    layout: Layout::Scratch(record, kind),
                     expected: bytes.into_boxed_slice(),
                 };
                 tracked.check_projection(&jobs)?;
@@ -359,14 +367,18 @@ fn uncertain(error: QueueError) -> QueueError {
 
 enum Layout {
     Areas,
-    Scratch(Checkpoint),
+    Scratch(Checkpoint, Kind),
 }
 
 // As identidades são observadas pela abertura, nunca reconstruídas para
 // aceder a um objeto cujo caminho viesse do documento.
-fn scratch_header(root: FileId, site: StorageSite) -> String {
+fn scratch_header(root: FileId, site: StorageSite, kind: &Kind) -> String {
+    let (name, suffix) = match kind {
+        Kind::RoundTrip => ("biolab-scratch-queue", String::new()),
+        Kind::Echo(pin) => ("biolab-scratch-echo", format!("\t{pin}")),
+    };
     format!(
-        "biolab-scratch-queue\t2\t{}\t{}\t{}\t{}\t{}\t{}\t{}\n",
+        "{name}\t2\t{}\t{}\t{}\t{}\t{}\t{}\t{}{suffix}\n",
         std::env::consts::OS,
         root.0,
         root.1,
@@ -381,15 +393,15 @@ impl Layout {
     fn encode(&self, data: &Tracking, site: StorageSite, jobs: &str) -> Result<String, QueueError> {
         match self {
             Self::Areas => data.encode(jobs),
-            Self::Scratch(_) if data.areas.is_empty() => {
+            Self::Scratch(_, kind) if data.areas.is_empty() => {
                 if jobs.len() as u64 > MAX_FILE_BYTES {
                     return Err(QueueError::FileTooLarge);
                 }
-                let mut text = scratch_header(data.root, site);
+                let mut text = scratch_header(data.root, site, kind);
                 text.push_str(jobs);
                 Ok(text)
             }
-            Self::Scratch(_) => Err(QueueError::BindingMismatch),
+            Self::Scratch(..) => Err(QueueError::BindingMismatch),
         }
     }
 }
@@ -415,12 +427,12 @@ fn verify_bytes(path: &Path, id: FileId, contents: &[u8], limit: usize) -> Resul
 
 impl TrackedFile {
     pub(super) fn pending(&self) -> bool {
-        matches!(&self.layout, Layout::Scratch(record) if record.pending)
+        matches!(&self.layout, Layout::Scratch(record,_) if record.pending)
     }
 
     fn settle(&mut self, path: &Path, lock: &LockGuard) -> Result<(), QueueError> {
         if self.pending() {
-            if let Layout::Scratch(record) = &mut self.layout {
+            if let Layout::Scratch(record, _) = &mut self.layout {
                 record.settle(
                     path,
                     Image {
@@ -448,7 +460,7 @@ impl TrackedFile {
 
     fn verify(&self, path: &Path, lock: &LockGuard) -> Result<(), QueueError> {
         verify_bytes(path, self.origin.file, &self.expected, MAX_TRACKED_BYTES)?;
-        if let Layout::Scratch(record) = &self.layout {
+        if let Layout::Scratch(record, _) = &self.layout {
             record.verify(path)?;
         }
         self.origin.site.verify(path, self.data.root, lock)
@@ -470,7 +482,7 @@ impl TrackedFile {
         self.origin.file = replace_file(path, &document, create_exclusive, |file| {
             let candidate = identity(file)?;
             self.verify(path, lock)?;
-            if let Layout::Scratch(record) = &mut self.layout {
+            if let Layout::Scratch(record, _) = &mut self.layout {
                 record.prepare(
                     path,
                     Image {

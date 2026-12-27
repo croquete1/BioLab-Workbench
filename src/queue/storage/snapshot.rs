@@ -12,6 +12,7 @@ pub const MAX_PUBLICATION_BYTES: usize =
 pub(super) struct Document<'a> {
     pub(super) header: &'a [u8],
     pub(super) version: u8,
+    echo: bool,
     pub(super) jobs: Vec<Job>,
 }
 
@@ -27,11 +28,13 @@ impl<'a> Document<'a> {
             .ok_or(QueueError::BindingMismatch)?;
         let line = std::str::from_utf8(&bytes[..end]).map_err(|_| QueueError::BindingMismatch)?;
         let mut fields = line.split('\t');
-        if fields.next() != Some("biolab-scratch-queue") {
-            return Err(QueueError::BindingMismatch);
-        }
+        let echo = match fields.next() {
+            Some("biolab-scratch-queue") => false,
+            Some("biolab-scratch-echo") => true,
+            _ => return Err(QueueError::BindingMismatch),
+        };
         let version = match fields.next() {
-            Some("1") => 1,
+            Some("1") if !echo => 1,
             Some("2") => 2,
             _ => return Err(QueueError::BindingMismatch),
         };
@@ -45,6 +48,14 @@ impl<'a> Document<'a> {
                 .and_then(|v| parse_number(v, u64::MAX))
                 .ok_or(QueueError::BindingMismatch)?;
         }
+        let adapter = if echo {
+            let pin = fields.next().ok_or(QueueError::BindingMismatch)?;
+            crate::validate_reference(crate::SCHEMA_VERSION, scratch::ECHO_ADAPTER, pin)
+                .map_err(|_| QueueError::BindingMismatch)?;
+            scratch::ECHO_ADAPTER
+        } else {
+            scratch::ADAPTER
+        };
         if fields.next().is_some() {
             return Err(QueueError::BindingMismatch);
         }
@@ -53,7 +64,7 @@ impl<'a> Document<'a> {
         if jobs
             .iter()
             .enumerate()
-            .any(|(i, j)| j.id != i as u64 + 1 || j.adapter_id != scratch::ADAPTER)
+            .any(|(i, j)| j.id != i as u64 + 1 || j.adapter_id != adapter)
             || serialize(&jobs).as_bytes() != body
             || jobs.iter().filter(|j| j.state == State::Running).count() > scratch::MAX_SLOTS
         {
@@ -61,6 +72,7 @@ impl<'a> Document<'a> {
         }
         Ok(Self {
             header,
+            echo,
             version,
             jobs,
         })
@@ -69,6 +81,7 @@ impl<'a> Document<'a> {
     fn summary(&self, publication: Publication) -> ScratchSummary {
         let mut summary = ScratchSummary {
             version: self.version,
+            echo: self.echo,
             publication,
             job_count: self.jobs.len(),
             queued: 0,
@@ -105,6 +118,7 @@ pub enum Publication {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ScratchSummary {
     pub version: u8,
+    pub echo: bool,
     pub publication: Publication,
     pub job_count: usize,
     pub total_attempts: u64,

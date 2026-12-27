@@ -26,7 +26,7 @@ CANCELLED = 25
 PREFIX = b"contract\t1\n"
 BUNDLE = (
     "adapter-process.py", "echo_frame.py", "echo_limits.py", "echo_linux.py",
-    "echo_probe.py", "echo_profile.py", "echo_storage.py", "echo_windows.py",
+    "echo_loss.py", "echo_probe.py", "echo_profile.py", "echo_storage.py", "echo_windows.py",
     "extent_linux.py", "extent_windows.py", "process_tree.py",
 )
 

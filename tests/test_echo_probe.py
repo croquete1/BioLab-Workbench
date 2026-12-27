@@ -167,3 +167,60 @@ class EchoProbeTests(unittest.TestCase):
             with self.assertRaises(limits.ObservationError):
                 probe.supervise("confined", FRAME)
             start.assert_not_called()
+
+    def test_loss_witness_rejects_noncanonical_data_before_spawning(self):
+        from tests.fixtures import echo_loss
+
+        full = FRAME.split(b"payload_bytes")[0] + b"payload_bytes\t65536\n---\n" + bytes(range(256)) * 256
+        altered = full[:-1] + b"!"
+        for frame in (b"", FRAME, altered, full + b"\n", full.replace(b"\t17\n", b"\t017\n")):
+            data = len(frame).to_bytes(4, "big") + frame
+
+            def read(count, **_kwargs):
+                nonlocal data
+                chunk, data = data[:count], data[count:]
+                return chunk
+
+            with self.subTest(length=len(frame)), patch.object(limits, "read_control", side_effect=read), \
+                    patch.object(echo_loss.subprocess, "Popen") as start:
+                with self.assertRaises((limits.ObservationError, ValueError)):
+                    echo_loss.witness(attached=True)
+                start.assert_not_called()
+
+    def test_loss_witness_never_confirms_missing_or_late_control(self):
+        import time
+
+        frame = FRAME.split(b"payload_bytes")[0] + b"payload_bytes\t65536\n---\n" + bytes(range(256)) * 256
+        message = len(frame).to_bytes(4, "big") + frame
+        env = {key: os.environ[key] for key in ("WINDIR", "SystemRoot") if key in os.environ}
+        for control in (b"", b"C" + (16).to_bytes(4, "big"), b"C" + (17).to_bytes(4, "big") + b"X"):
+            with self.subTest(control=control), tempfile.TemporaryDirectory() as root:
+                with subprocess.Popen(
+                    [sys.executable, "-I", "-S", "-B", str(DIRECTORY / "echo_loss.py"), "watch"],
+                    env=env, cwd=root, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                    stderr=subprocess.PIPE, close_fds=True,
+                ) as child:
+                    try:
+                        child.stdin.write(message)
+                        child.stdin.flush()
+                        deadline = time.monotonic() + 20
+                        signal = bytearray()
+                        while len(signal) < 5:
+                            self.assertLess(time.monotonic(), deadline)
+                            chunk = limits.read_control(5 - len(signal), source=child.stderr)
+                            if chunk is None:
+                                time.sleep(0.01)
+                                continue
+                            self.assertTrue(chunk)
+                            signal.extend(chunk)
+                        self.assertEqual(signal, b"R" + (17).to_bytes(4, "big"))
+                        child.stdin.write(control)
+                        child.stdin.close()
+                        self.assertEqual(child.wait(timeout=30), 24)
+                        self.assertEqual(child.stdout.read(1), b"")
+                        self.assertEqual(child.stderr.read(1), b"")
+                    finally:
+                        if child.poll() is None:
+                            child.stdin.close()
+                            child.wait(timeout=30)
+                self.assertEqual(list(Path(root).iterdir()), [])

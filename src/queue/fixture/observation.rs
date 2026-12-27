@@ -124,23 +124,16 @@ pub struct FixtureObservation<'a> {
     reply: Reply,
 }
 
-impl<'a> PendingFixture<'a> {
-    /// A classificação deriva do estado nativo e da resposta validada contra
-    /// o pedido original. Mesmo um eco correto com saída não-zero é falha.
-    pub fn complete(
-        self,
-        tree: ProcessCleanup,
-        completion: Completion<'_>,
-    ) -> Result<FixtureObservation<'a>, FixtureError> {
-        tree.require_empty().map_err(ReleaseError::Observation)?;
-        let (end, reply) = match completion {
+impl Completion<'_> {
+    pub(in crate::queue) fn classify(self, request: &Request) -> (ProcessEnd, Reply) {
+        match self {
             Completion::LaunchFailed => (ProcessEnd::LaunchFailed, Reply::NotExpected),
             Completion::Cancelled(exit) => (ProcessEnd::Cancelled(exit), Reply::NotExpected),
             Completion::Interrupted(exit) => (ProcessEnd::Interrupted(exit), Reply::NotExpected),
             Completion::Exited { exit, frame } => {
                 let reply = match frame {
                     None => Reply::Missing,
-                    Some(bytes) => match parse_response(SCHEMA_VERSION, &self.0.request, bytes) {
+                    Some(bytes) => match parse_response(SCHEMA_VERSION, request, bytes) {
                         Ok(response) => Reply::Valid(response.status),
                         Err(error) => Reply::Malformed(error),
                     },
@@ -151,7 +144,20 @@ impl<'a> PendingFixture<'a> {
                 };
                 (ProcessEnd::Exited { exit, response }, reply)
             }
-        };
+        }
+    }
+}
+
+impl<'a> PendingFixture<'a> {
+    /// A classificação deriva do estado nativo e da resposta validada contra
+    /// o pedido original. Mesmo um eco correto com saída não-zero é falha.
+    pub fn complete(
+        self,
+        tree: ProcessCleanup,
+        completion: Completion<'_>,
+    ) -> Result<FixtureObservation<'a>, FixtureError> {
+        tree.require_empty().map_err(ReleaseError::Observation)?;
+        let (end, reply) = completion.classify(&self.0.request);
         Ok(FixtureObservation {
             attempt: self.0,
             end,
