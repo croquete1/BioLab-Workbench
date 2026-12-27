@@ -1,0 +1,108 @@
+{
+  "approvals": {
+    "linux": "https://github.com/croquete1/BioLab-Workbench/issues/7#issuecomment-8108398963",
+    "windows": "https://github.com/croquete1/BioLab-Workbench/issues/7#issuecomment-8108400172"
+  },
+  "candidate": "molstar@5.13.1",
+  "commit": "ca64ce0865dd3f05ae792cce8b416bba940c958a",
+  "failed_runs": [
+    {
+      "commit": "8f4a4ea14c51ba9f476b4d40434e8897951686d9",
+      "linux": "PASS",
+      "run": "https://github.com/croquete1/BioLab-Workbench/actions/runs/52026701699",
+      "windows": "runner: shutil.rmtree do staging só de leitura negado (WinError 5); corrigido na #587"
+    },
+    {
+      "commit": "1abc4565029a24cce821299e2942c517e37ebbb0",
+      "linux": "PASS",
+      "run": "https://github.com/croquete1/BioLab-Workbench/actions/runs/52032931097",
+      "windows": "sonda sem linha de resultado e sem diagnóstico; diagnóstico acrescentado na #588"
+    },
+    {
+      "commit": "772a8b9d1a7e84edb225678b56e137d83306fb39",
+      "linux": "PASS",
+      "run": "https://github.com/croquete1/BioLab-Workbench/actions/runs/52035156514",
+      "windows": "Node: EPERM no lstat da raiz do VHDX ao resolver o caminho real do require(); corrigido com --preserve-symlinks na #589"
+    }
+  ],
+  "regime": "smoke F01.2 em regime assistido — não independente",
+  "results": {
+    "linux": {
+      "artifact_bytes": 17782753,
+      "artifact_sha256": "08e9292fb427bbebe9e1ecaef9e1b1066e2323dc4327e83692c4a5c3f14fff4e",
+      "container_removed": true,
+      "elapsed_ms": 714,
+      "expanded_artifact_bytes": 2130777,
+      "filesystem_isolation": "read-only-root-and-read-only-artifact",
+      "memory_limit_bytes": 536870912,
+      "metrics": {
+        "candidate": "molstar",
+        "candidate_tree_bytes": 2130777,
+        "cpu_seconds": 0.421957,
+        "elapsed_ms": 367,
+        "network_blocked": true,
+        "node_version": "v22.24.0",
+        "peak_working_set_bytes": 95682560,
+        "structure_elements": 3,
+        "synthetic_atoms": 3,
+        "synthetic_elements": "C,C,O",
+        "version": "5.13.1"
+      },
+      "network_isolation": "docker-network-none",
+      "os": "linux",
+      "process_limit": 32,
+      "provenance_gate": "owner-accepted-unattested",
+      "provenance_limitation": "tarballs npm sem atestação de proveniência; SHA-256 e integridade sha512 do registo fixados; aceite pelo proprietário em regime de smoke tests F01.2 assistidos (não independente)",
+      "python_image_digest": "sha256:c88745c2d38bc82ba20d2bdfdb18423b1d2b8968dbcfc6dbae140044ed14b31e",
+      "review": "smoke F01.2 em regime assistido — não independente",
+      "runner_ephemeral": true,
+      "tmpfs_limit_bytes": 33554432,
+      "vram_status": "not_available_no_gpu_passthrough"
+    },
+    "windows": {
+      "artifact_bytes": 17782753,
+      "artifact_sha256": "08e9292fb427bbebe9e1ecaef9e1b1066e2323dc4327e83692c4a5c3f14fff4e",
+      "artifacts_persist": false,
+      "elapsed_ms": 85100,
+      "expanded_artifact_bytes": 2130777,
+      "filesystem_isolation": "appcontainer_with_explicit_vhdx_access",
+      "memory_limit_bytes": 536870912,
+      "metrics": {
+        "active_processes_after_probe": 0,
+        "candidate": "molstar",
+        "candidate_tree_bytes": 2130777,
+        "cpu_limit_percent_system": 25.0,
+        "cpu_limit_rate_permyriad": 2500,
+        "cpu_seconds": 0.561,
+        "disk_free_after_probe_bytes": 964411392,
+        "disk_limit_bytes": 1073741824,
+        "elapsed_ms": 423,
+        "expanded_artifact_bytes": 2130777,
+        "network_blocked": true,
+        "node_version": "v22.24.0",
+        "peak_working_set_bytes": 95997952,
+        "straggler_processes_terminated": false,
+        "structure_elements": 3,
+        "synthetic_atoms": 3,
+        "synthetic_elements": "C,C,O",
+        "version": "5.13.1",
+        "vram_status": "not_available_on_github_hosted_runner"
+      },
+      "network_isolation": "appcontainer_without_network_capabilities",
+      "os": "windows",
+      "process_limit": 32,
+      "provenance_gate": "owner-accepted-unattested",
+      "provenance_limitation": "tarballs npm sem atestação de proveniência; SHA-256 e integridade sha512 do registo fixados; aceite pelo proprietário em regime de smoke tests F01.2 assistidos (não independente)",
+      "review": "smoke F01.2 em regime assistido — não independente",
+      "runner_ephemeral": true,
+      "runner_image_os": "win25-vs2026",
+      "runner_image_version": "20261213.340.1",
+      "runtime_version": "3.15.3"
+    }
+  },
+  "run": "https://github.com/croquete1/BioLab-Workbench/actions/runs/52038213840",
+  "scope_sha256": {
+    "linux": "8147ac2d20fc2e6a6a7bc3b2b3b5b754b7d09301a2dae66cc0da27cb279d8938",
+    "windows": "fd1ab3d16437b4178b0c01287dfce5065e88b03469b7ba702b7f280dc3c5068a"
+  }
+}
