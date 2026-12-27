@@ -84,6 +84,28 @@ class ProcessTreeTests(unittest.TestCase):
             self.assertEqual(guard.wait(timeout=30), 3)
             self.assertEqual(guard.stdout.read(64), b"")
 
+    def test_loss_of_supervisor_and_observer_requires_the_preexisting_witness(self):
+        with ExitStack() as stack:
+            failed = stack.enter_context(observed_tree("witness-failure"))
+            complete = stack.enter_context(observed_tree("witness"))
+            for directory, guard in (failed, complete):
+                for stage in ("observer-ready", "witness-ready", "supervisor-stopped"):
+                    self.assertTrue((directory / stage).is_file())
+                self.assertIsNone(guard.poll())
+                self.assertFalse((directory / "release").exists())
+                (directory / "release").touch(exist_ok=False)
+                self.assertEqual(guard.wait(timeout=30), 3 if guard is failed[1] else 0)
+                expected = b"" if guard is failed[1] else b"observed-pair-v1\n"
+                self.assertEqual(guard.stdout.read(64), expected)
+
+    def test_exiting_the_caller_early_still_reaps_the_known_pair_after_observer_loss(self):
+        with self.assertRaisesRegex(RuntimeError, "^interromper$"):
+            with observed_tree("witness") as (directory, guard):
+                self.assertTrue((directory / "supervisor-stopped").is_file())
+                raise RuntimeError("interromper")
+        self.assertEqual(guard.returncode, 0)
+        self.assertFalse(directory.exists())
+
     def test_deadline_reaps_the_tree_without_a_release_request(self):
         with observed_tree("timeout") as (directory, guard):
             self.assertEqual(guard.wait(timeout=30), 0)

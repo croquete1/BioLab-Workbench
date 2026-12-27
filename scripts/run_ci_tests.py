@@ -77,7 +77,7 @@ MIN_MODULE_TESTS = {
         'test_panel_contract': 6,
         'test_panel_primitives': 4,
         'test_probe_capture': 12,
-        'test_process_tree': 7,
+        'test_process_tree': 9,
         'test_queue_compare': 10,
         'test_queue_matching': 10,
         'test_queue_recovery': 11,

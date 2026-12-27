@@ -21,10 +21,10 @@ def command(role: str) -> list[str]:
     return [sys.executable, "-I", "-S", str(SCRIPT), role]
 
 
-def wait_marker(name: str, supervisor: subprocess.Popen, timeout: float = tree.TIMEOUT) -> None:
+def wait_marker(name: str, supervisor: subprocess.Popen | None, timeout: float = tree.TIMEOUT) -> None:
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
-        if supervisor.poll() is not None:
+        if supervisor is not None and supervisor.poll() is not None:
             raise RuntimeError("supervisor exited before the test")
         if Path(name).exists():
             return
@@ -158,13 +158,59 @@ def guard(mode: str) -> None:
         handles = linux_handles if sys.platform == "linux" else windows.handles
         expired = mode == "timeout"
         with handles(pids, lost) as require_live:
-            wait_for_stop(supervisor, timeout=expired)
+            if mode == "staged-loss":
+                Path("observer-ready").touch(exist_ok=False)
+                wait_marker("witness-ready", supervisor)
+            else:
+                wait_for_stop(supervisor, timeout=expired)
             require_live()
             stop_supervisor(supervisor)
+            if mode == "staged-loss":
+                # The outer witness will stop this observer without unwinding
+                # the handle context or issuing a receipt.
+                Path("supervisor-stopped").touch(exist_ok=False)
+                time.sleep(tree.TIMEOUT)
+                raise TimeoutError("observer survived the loss test")
         sys.stdout.buffer.write(b"timeout-empty-v1\n" if expired else b"empty-v1\n")
     finally:
         if supervisor.poll() is None:
             stop_supervisor(supervisor)
+        if sys.platform == "linux" and sys.exc_info()[0] is not None:
+            tree.reap_after_failure()
+
+
+def witness(lost: bool) -> None:
+    """Observe only the two known fixture processes across two abrupt exits."""
+    if sys.platform == "linux":
+        tree.become_subreaper()
+    observer = subprocess.Popen(command("staged-loss"), stdin=subprocess.DEVNULL,
+                                stdout=subprocess.DEVNULL)
+    try:
+        wait_marker("observer-ready", observer)
+        pids = (tree.read_pid(Path("leader.pid")), tree.wait_ready())
+        if pids[0] == pids[1] or observer.pid in pids:
+            raise RuntimeError("invalid test identities")
+        # Acquire both observations while the original observer and the
+        # supervisor are live. Never try to reopen a PID after either loss.
+        handles = linux_handles if sys.platform == "linux" else windows.handles
+        with handles(pids, lost) as require_live:
+            require_live()
+            Path("witness-ready").touch(exist_ok=False)
+            wait_marker("supervisor-stopped", observer)
+            stop_supervisor(observer)
+            if sys.platform == "linux":
+                require_live()
+            Path("observed").touch(exist_ok=False)
+            wait_marker("release", None)
+        sys.stdout.buffer.write(b"observed-pair-v1\n")
+    finally:
+        if observer.poll() is None:
+            # If setup failed, let the observer's own bounded wait expire so
+            # that it can stop the supervisor and clean up before we return.
+            try:
+                observer.wait(timeout=2 * tree.TIMEOUT + 1)
+            except subprocess.TimeoutExpired:
+                stop_supervisor(observer)
         if sys.platform == "linux" and sys.exc_info()[0] is not None:
             tree.reap_after_failure()
 
@@ -181,9 +227,13 @@ if __name__ == "__main__":
             windows.supervise(sys.argv[1] == "abort", supervised)
         else:
             linux_supervisor(sys.argv[1] == "abort")
-    elif sys.argv[1:] in (["observe"], ["timeout"], ["capture-failure"], ["observation-failure"]):
+    elif sys.argv[1:] in (["observe"], ["timeout"], ["capture-failure"], ["observation-failure"],
+                          ["staged-loss"], ["witness"], ["witness-failure"]):
         try:
-            guard(sys.argv[1])
+            if sys.argv[1] in ("witness", "witness-failure"):
+                witness(sys.argv[1] == "witness-failure")
+            else:
+                guard(sys.argv[1])
         except tree.ObservationLost:
             raise SystemExit(3) from None
     else:

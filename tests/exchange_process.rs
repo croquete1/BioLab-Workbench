@@ -503,18 +503,20 @@ fn with_supervisor_loss<T>(
     // Adiar as asserções até libertar o observador. Não o terminar enquanto
     // recolhe um filho não cooperante, inclusive em limpeza de emergência.
     let ready = root.join("observed").exists();
-    let state = on_live();
+    let state = std::panic::catch_unwind(std::panic::AssertUnwindSafe(on_live));
     let release = fs::File::create_new(root.join("release"));
     let observed = finish_before(guard, Duration::from_secs(35));
     drop(release.unwrap());
     assert!(ready);
     assert!(!observed.stdout_over_limit);
     // Este protocolo fechado pertence só à fixture, nunca ao executor.
-    let cleanup = match (observed.status.code(), observed.stdout.as_slice()) {
-        (Some(0), b"empty-v1\n") => ProcessCleanup::ConfirmedEmpty,
-        (Some(3), b"") => ProcessCleanup::Unconfirmed,
+    let cleanup = match (mode, observed.status.code(), observed.stdout.as_slice()) {
+        ("observe", Some(0), b"empty-v1\n") => ProcessCleanup::ConfirmedEmpty,
+        ("witness", Some(0), b"observed-pair-v1\n") => ProcessCleanup::ConfirmedEmpty,
+        ("observation-failure" | "witness-failure", Some(3), b"") => ProcessCleanup::Unconfirmed,
         _ => panic!("unexpected supervision fixture result"),
     };
+    let state = state.unwrap_or_else(|panic| std::panic::resume_unwind(panic));
     (state, cleanup)
 }
 

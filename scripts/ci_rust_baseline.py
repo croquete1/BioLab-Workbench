@@ -380,6 +380,8 @@ COMMON = {
     'tests/exchange_process.rs': frozenset((
         'tracked::supervisor_loss_keeps_the_orphan_and_only_a_fresh_observation_requeues_the_survivor',
         'tracked::terminal_records_survive_a_live_sibling_until_both_processes_are_reaped',
+        'tracked::observer::loss_of_every_custodian_preserves_the_interrupted_queue_and_partial_output',
+        'tracked::observer::two_observer_losses_require_both_witnesses_before_mixed_reconciliation',
         'live_second_child_blocks_disposal_of_both_custodied_areas',
         'partial_output_survives_while_the_process_tree_is_alive_and_never_grants_a_retry',
         'external_custody_survives_supervisor_death_without_exposing_the_output_directory',

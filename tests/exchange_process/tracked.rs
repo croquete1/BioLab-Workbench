@@ -1,5 +1,8 @@
 //! Integração entre o inventário passivo e as observações da fixture local.
 //! Os filhos não recebem o caminho da fila nem das áreas sob custódia.
+#[path = "tracked/observer.rs"]
+mod observer;
+
 use super::{observe_echo, start_fixture, with_supervisor_loss};
 use biolab_core::queue::{
     AreaStatus, ProcessCleanup, Queue, QueueError, RecoveryError, State, TrackedSnapshot,
