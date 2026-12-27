@@ -14,6 +14,9 @@ class LinuxLimitsTests(unittest.TestCase):
         self.assertEqual(limits._membership(b'0::/\n'), [])
         self.assertEqual(limits._membership(b'0::/user.slice/a@b.service\n'),
                          [b'user.slice', b'a@b.service'])
+        # O systemd escreve um hífen dentro do nome de uma unidade como \x2d.
+        self.assertEqual(limits._membership(b'0::/app-dbus\\x2d:1.2\\x2dorg.slice/a.scope\n'),
+                         [b'app-dbus\\x2d:1.2\\x2dorg.slice', b'a.scope'])
         values = limits._linux_values(b'50000 100000\n', b'0\n', b'max\n')
         self.assertEqual(values, dict(cpu_quota_us=50000, cpu_period_us=100000,
                                       memory_max_bytes=0, pids_max='max'))
@@ -25,6 +28,7 @@ class LinuxLimitsTests(unittest.TestCase):
     def test_ambiguous_or_escaping_group_is_rejected(self):
         for raw in (b'', b'1:name:/\n', b'0::/\n0::/a\n', b'0::/.\n', b'0::/a/../b\n',
                     b'0::/bad\0\n', b'0::/bad\\path\n', b'0::/ok//bad\n', b'0::/truncated',
+                    b'0::/a\\x2\n', b'0::/a\\x2D\n', b'0::/a\\\n', b'0::/' + b'\\x2d' * 64 + b'\n',
                     b'0::' + b'/a' * 33 + b'\n', b'0::/' + b'a' * 256 + b'\n'):
             with self.subTest(raw=raw), self.assertRaises(ValueError):
                 limits._membership(raw)

@@ -26,6 +26,9 @@ class NvidiaInventoryTests(unittest.TestCase):
         self.assertEqual(result['status'], 'partial')
         self.assertIsNone(result['devices'][0]['vram_total_bytes'])
         self.assertIsNone(result['devices'][0]['driver_version'])
+        # Os drivers mais antigos escrevem outro marcador para o mesmo caso.
+        older = nv.parse_inventory(b'0000:01:00.0, [Not Supported], [Not Supported]\n')
+        self.assertEqual(older, result)
 
     def test_invalid_records(self):
         for row in (b'bad', b'0000:01:20.0, 1, 620.70', b'0000:01:00.8, 1, 620.70',
