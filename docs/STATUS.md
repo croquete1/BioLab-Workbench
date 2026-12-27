@@ -32,6 +32,41 @@ Extensão da mesma reserva em `2215cb93d9031eb4709363ef88b4088aca574bb4` para ju
 
 Extensão de testes da reserva em `f52ef1179055b5e85cb2182d81d1391ccf53cf4c`. Conservar em `tests/queue_cli/comparison.rs` uma prova suplementar das sete classificações já ensaiada localmente nos dois sistemas. Cruzar todos os pares de tarefas válidos para uma tentativa positiva fixa, com associações presentes ou retiradas e identidade do documento igual ou diferente. Comparar a classificação e os IDs com uma tabela definida à parte, sem usar a projeção de produção para calcular a resposta esperada. Atualizar os mínimos de cobertura.
 
+### Evidência de recuperação em lote e conferência local
+
+Revisão técnica por agente — não independente. Diff da base `92e87f866d093a22d2844a939ec77405fe215f19` a `f52ef1179055b5e85cb2182d81d1391ccf53cf4c`. O lote está na branch local da #11. A referência de main é a fotografia local indicada na reserva. Sem consulta remota, publicação, GitHub Actions, integração, execução científica ou alteração das regras de autorização.
+
+- A [reconciliação](../src/recovery/reconcile.rs) exige guardas originais e verifica o lote inteiro antes da primeira remoção. A [seleção](../src/recovery/batch.rs) deixa a fila disponível enquanto o chamador recolhe observações. Em desenvolvimento, uma confirmação só numérica de outra fila era aceite. A prova de regressão exige agora a mesma seleção em memória e rejeita uma tentativa anterior, outra fila, outro pedido e a edição de uma tarefa alheia.
+- A [prova nativa](../tests/exchange_process/tracked/observer.rs) perde o supervisor e o observador. Uma testemunha que já conservava os descritores pode confirmar a saída dos dois processos conhecidos. A falha dessa observação preserva o lote. No ensaio em que também morre o dono das áreas, a resposta da testemunha deixa intactas as saídas completas e parciais e não restitui a guarda.
+- O [histórico](QUEUE-RECOVERY.md#histórico-de-recuperação) conserva a sequência de decisões. Perder o recibo depois de a fila mudar exige nova leitura, sem repetir a operação. O [diagnóstico conjunto](QUEUE-RECOVERY.md#conferir-a-fila-e-as-áreas-em-conjunto) distingue o estado dos registos da observação das pastas. Na prova de recusa na segunda remoção, a fila manteve os mesmos bytes e o relatório identificou a primeira pasta em falta. A inspeção estrita continua a recusar uma fotografia desatualizada.
+- O TSV da fila mantém a versão anterior. A gravação do histórico é opcional e exige destinos novos. Não foram adicionadas dependências. A CLI de leitura não aceita um histórico como ordem nem usa os nomes nele declarados para abrir caminhos.
+
+[Protocolo de validação](VALIDATION.md#supervisão-nativa-da-fila) em cópias Git completas e sem remotos de rede do SHA `f52ef11`. Windows 11 x64 10.0.26200, CPython 3.14.4. Linux x86-64 Debian 13 sobre WSL2, CPython 3.13.5, imagem local `sha256:70dbf50b5d553898100308e1a24e282a75ccacee677a60364693d33cc8e5bc44`, UID 65534, sem rede externa ou capabilities. Em ambos passaram `git fsck --full --strict`, formatação, Clippy com avisos e incompatibilidades da versão mínima tratados como erro, Rustdoc privado sem avisos e builds normal e otimizado.
+
+| Prova local | Windows | Linux |
+|---|---|---|
+| Rust 1.100.1, 15 alvos | 392 aprovados e oito omissões previstas | 397 aprovados e oito omissões previstas |
+| Processos, fila, CLI, recuperação e áreas em release | 215 aprovados | 220 aprovados |
+| Recusas de remoção pelo SO | Oito recusas, erro 32 | Oito recusas, erro 13 |
+| Dez rondas de supervisão | 90/90, zero processos das fixtures observados por CIM antes e depois | 90/90, duas tarefas no cgroup antes e depois |
+| Integração de metadados | 28/28 | 28/28 |
+| Seleção de validação, comparação e pacote | 212/212 | 211 aprovados e uma omissão Windows |
+| Bateria Python completa | 1 176 aprovados e dez omissões previstas | Falha com quatro erros de navegador, 1 179 aprovados e três omissões |
+| Navegador e teclado | 16/16 e 33/33 | `NOT_RUN`, sem Chromium ou Edge elegível |
+| Rust 1.89.0 e 1.90.0 | `NOT_RUN`, ausentes | `NOT_RUN`, ausentes |
+
+A seleção incluiu ainda `tests.test_release_source`, `tests.test_roadmap`, `tests.test_queue_compare`, `tests.test_queue_matching`, `tests.test_queue_summary`, `tests.test_queue_verify` e `tests.test_ci_rust_versions`. Em Linux, os três casos de navegador do caderno e o percurso de importação após extração falharam por falta de navegador elegível. Os testes continuam na descoberta. A verificação das versões falhou ao procurar Rust 1.90.0 nos dois sistemas. O ensaio adicional de Rust 1.95.0 em Windows passou com 392 aprovações e oito omissões previstas. `cargo audit --no-fetch --no-yanked` em Windows não indicou correspondências nos 1 695 avisos locais da revisão `a2b2d223778c83426a56eee2f20ae3eb3127c50e`. Os bytes das três crates fixadas coincidiram com os hashes do lockfile e o índice em cache. Sem confirmação de atualidade externa.
+
+Nos dois terminais, a desistência e a resposta incorreta preservaram a fila. A criação de um destino alheio e a substituição da entrada por uma cópia idêntica impediram a publicação. Após a confirmação dos dois passos, a CLI produziu a mesma captura a partir dos documentos guardados. A inspeção mostrou o cancelamento e a ausência de uma pasta temporariamente deslocada, sem modificar a fila. Os ensaios de SO incluíram também a recusa de leitura do histórico e, em Linux, de escrita no diretório de saída.
+
+No limite combinado de 32 MiB, 32 passos e 10 000 tentativas, a CLI otimizada produziu o mesmo HTML de 1 672 601 bytes nos dois sistemas. Foram conferidas as posições 0, 256, 9 984 e 10 000. Uma alteração na última tarefa do último passo foi recusada antes da primeira página. Um byte adicional foi recusado por ficheiro e por stdin. As [provas de inspeção](../tests/queue_cli/inspection.rs) cobrem também 20 000 tarefas de duas filas sem IDs comuns, com os mesmos nomes atribuídos a tentativas diferentes.
+
+O ZIP de fonte e o CycloneDX de `f52ef11` coincidiram nos dois sistemas. SHA-256 respetivos `a84c6b9a0a8284655cb7f7c302cf92a326a1b261f7e890e1ab6ff5976c657f2e` e `9b65a1180f4e7a6de3be9afe2b887e74489f87ec49a82866c19d4b9859931a04`. A recompilação a partir dos 455 membros extraídos passou 19 casos da CLI de histórico em cada sistema. Cada uma das três vistas da demonstração foi idêntica entre sistemas. Chrome 159 em Windows passou a navegação por teclado, filtros do histórico, impressão e verificação de largura a 320, 390, 768 e 1 440 px. As capturas suplementares em Firefox Linux emitiram um aviso `CanCreateUserNamespace … EPERM` e não satisfazem o requisito Chromium.
+
+A tabela suplementar foi incorporada em `0f49808cb0a1a38ce6eb693a143e34a067715250` depois da matriz acima. As 13 122 comparações, incluindo o conjunto exato de IDs alterados, coincidiram em Windows e Linux. Com duas tarefas, observaram-se 17 casos compatíveis com interrupção, 17 com cancelamento e 88 com reconciliação. Os restantes distinguem fotografias coincidentes, mudança de identidade, edição com a mesma identidade e outras diferenças. O mínimo Rust sobe para 393 aprovações em Windows e 398 em Linux. Esta alteração só acrescenta prova de regressão, controlos de cobertura e documentação.
+
+Mantêm-se **4/47 critérios e 1/14 fases**. F02.2 e F02.3 continuam abertas. A prioridade seguinte é a revisão independente da continuidade de custódia e da contenção após perda do observador. A testemunha cobre apenas os processos conhecidos. Não comprova a libertação de todos os recursos de um ambiente real. Conservar qualquer área sem guarda. Faltam ainda as ferramentas indicadas, a sincronização autorizada, revisão, integração e provas pré e pós-merge sobre os SHAs aplicáveis.
+
 ## F02.2 · Armazenamento durante a custódia
 
 Continuação local da reserva #11 pelo agente em `codex/f02-11-supervisao-nativa`, base `59d6e826b598e05fefa8d91c84acb31074b3ce14`, referência local de main `6fc9b2ace7e4bc77f627f80f83c955e0c932fe49`. Fila Rust, persistência, escrita por blocos, testes da recuperação, cobertura e documentação. Mantém-se o percurso local sem consultas remotas, GitHub Actions ou publicação.
