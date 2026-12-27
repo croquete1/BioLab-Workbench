@@ -3,7 +3,7 @@
 //! A pasta e os antecessores continuam a exigir proteção contra corridas.
 
 mod checkpoint;
-use super::scratch::Kind;
+use super::scratch::{Kind, Lease, ScratchError};
 pub(super) mod snapshot;
 use checkpoint::{Checkpoint, Image};
 
@@ -22,7 +22,6 @@ pub(super) enum OpenMode {
     Legacy,
     Create(FileId),
     CreateScratch(FileId, Kind),
-    Scratch(FileId, Kind),
     Existing,
     /// Abertura interna sem interrupção implícita e sem criar um sidecar.
     Preview,
@@ -155,9 +154,9 @@ impl OpenMode {
                 }
                 LockGuard::fresh(path)
             }
-            Self::Existing | Self::Preview | Self::Record | Self::Scratch(..) => {
+            Self::Existing | Self::Preview | Self::Record => {
                 let guard = LockGuard::existing(path, !matches!(self, Self::Preview))?;
-                if matches!(self, Self::Existing | Self::Scratch(..)) {
+                if matches!(self, Self::Existing) {
                     guard.sync_existing(path)?;
                 }
                 Ok(guard)
@@ -219,35 +218,6 @@ impl OpenMode {
                 sync_parent(path).map_err(QueueError::DurabilityUncertain)?;
                 tracked.verify(path, lock).map_err(uncertain)?;
                 Ok((Vec::new(), Some(tracked)))
-            }
-            Self::Scratch(root, kind) => {
-                let site = StorageSite::capture(path, root, lock)?;
-                let (source, bytes) = read_tracked(path)?;
-                let document = snapshot::Document::parse(&bytes)?;
-                if document.header != scratch_header(root, site, &kind).as_bytes() {
-                    return Err(QueueError::BindingMismatch);
-                }
-                let jobs = document.jobs;
-                let record = Checkpoint::open(
-                    path,
-                    Image {
-                        file: source,
-                        data: &bytes,
-                    },
-                )?;
-                let mut tracked = TrackedFile {
-                    origin: Origin { site, file: source },
-                    data: Tracking {
-                        root,
-                        areas: BTreeMap::new(),
-                    },
-                    layout: Layout::Scratch(record, kind),
-                    expected: bytes.into_boxed_slice(),
-                };
-                tracked.check_projection(&jobs)?;
-                tracked.verify(path, lock)?;
-                tracked.settle(path, lock)?;
-                Ok((jobs, Some(tracked)))
             }
             Self::Existing | Self::Preview | Self::Record => {
                 let (source, bytes) = read_tracked(path)?;
@@ -543,6 +513,42 @@ impl TrackedFile {
 }
 
 impl Queue {
+    /// Validar a publicação sob o bloqueio da fila antes de criar a guarda
+    /// transitória de Windows. Só as duas guardas permitem gravar a retoma.
+    pub(super) fn reopen_scratch(
+        path: &Path,
+        root: FileId,
+        kind: Kind,
+        claim: impl FnOnce() -> Result<Lease, ScratchError>,
+    ) -> Result<(Self, Lease), ScratchError> {
+        let path = Self::resolve_storage_path(path)?;
+        let lock = LockGuard::existing(&path, true)?;
+        let site = StorageSite::capture(&path, root, &lock)?;
+        let (file, bytes) = read_bounded_file(&path, snapshot::MAX_DOCUMENT_BYTES)?;
+        let document = snapshot::Document::parse(&bytes)?;
+        if document.header != scratch_header(root, site, &kind).as_bytes() {
+            return Err(QueueError::BindingMismatch.into());
+        }
+        let jobs = document.jobs;
+        let record = Checkpoint::open(&path, Image { file, data: &bytes })?;
+        let mut tracked = TrackedFile {
+            origin: Origin { site, file },
+            data: Tracking {
+                root,
+                areas: BTreeMap::new(),
+            },
+            layout: Layout::Scratch(record, kind),
+            expected: bytes.into_boxed_slice(),
+        };
+        tracked.check_projection(&jobs)?;
+        let lease = claim()?;
+        lock.sync_existing(&path)?;
+        tracked.verify(&path, &lock)?;
+        tracked.settle(&path, &lock)?;
+        let queue = Self::from_locked(path, lock, jobs, Some(tracked), sync_parent, false)?;
+        Ok((queue, lease))
+    }
+
     pub(crate) fn storage_site(&self) -> Option<StorageSite> {
         self.tracked.as_ref().map(|file| file.origin.site)
     }

@@ -42,7 +42,7 @@ class RustCITests(unittest.TestCase):
                 totals = ci.verify_output(fixture(platform, grow=grow), platform)
                 self.assertEqual(len(totals), 15)
                 self.assertEqual(sum(value[1] for value in totals.values()), 8)
-                self.assertEqual(totals['src/lib.rs'][0], (122 if platform == 'linux' else 124) + int(grow))
+                self.assertEqual(totals['src/lib.rs'][0], (123 if platform == 'linux' else 125) + int(grow))
                 self.assertEqual(totals['src/main.rs'], (20, 0))
                 self.assertEqual(totals['tests/queue.rs'][0], 48 if platform == 'linux' else 46)
                 self.assertEqual(totals['tests/exchange_process.rs'][0], 68)
@@ -88,7 +88,7 @@ class RustCITests(unittest.TestCase):
 
     def test_malformed_duplicate_and_missing_results(self):
         data = fixture()
-        for altered in (data.replace('122 passed;', '121 passed;'),
+        for altered in (data.replace('123 passed;', '122 passed;'),
                         data.replace('test result: ok.', 'test result: unfamiliar.', 1),
                         data.replace('Running unittests src/main.rs', 'Running unittests src/lib.rs'),
                         data.rsplit('test result:', 1)[0], ''):
@@ -119,7 +119,7 @@ class RustCITests(unittest.TestCase):
             run.assert_not_called()
 
     def test_success_identity_baselines_and_platform_differences(self):
-        for platform, expected in (('linux', 511), ('win32', 508)):
+        for platform, expected in (('linux', 512), ('win32', 509)):
             required = ci.required_successes(platform)
             self.assertEqual(set(required), set(ci.MIN_PASSED))
             self.assertEqual(sum(map(len, required.values())), expected)

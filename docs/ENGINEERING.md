@@ -4,6 +4,8 @@ Referência complementar de implementação e aceitação. AGENTS.md rege a auto
 
 ## Supervisão da fila
 
+Na reabertura, uma recusa antes da escrita da fila ainda podia alterar a data da pasta em Windows. A criação e remoção de `scratch.active` já tinham ocorrido. Medir também o diretório, além do conteúdo e identidade de cada ficheiro. Separar a leitura da publicação, a aquisição da guarda da pasta e a confirmação final sob as duas guardas.
+
 Uma atualização do trabalhador pode deixar um par de publicação coerente com uma referência que a nova compilação já não aceita. Na F02.2, verificar a [compatibilidade](QUEUE.md#diagnóstico-local-da-fila-transitória) antes de usar a reabertura que grava interrupções. Nos testes, conservar os dois lados de uma substituição interrompida e trocar também um ficheiro por uma cópia com os mesmos bytes. Comparar a última tarefa e as restantes, mesmo se as contagens coincidirem.
 
 Em 27/12/2026, na F02.2, o filho da testemunha terminou a tempo mas a confirmação só foi apresentada depois do prazo. A [regressão](../tests/exchange_process/contracts/disposable.rs) reproduziu a retoma em Windows e Linux. Verificar o relógio monotónico também no último passo da confirmação. Separar essa decisão da limpeza obrigatória. Em Linux a testemunha mantém o canal de entrada aberto até à saída do trabalhador, como no [PR #598](https://github.com/croquete1/BioLab-Workbench/pull/598). Registar o fecho dos dois descritores antes de iniciar o supervisor. A [falha injetada](../tests/fixtures/echo_observation_failure.py) verifica a libertação em caso de falha de arranque e a recolha dos filhos adotados mesmo quando não se pode confirmar a saída normal.

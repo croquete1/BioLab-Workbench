@@ -1,8 +1,10 @@
 use super::*;
-use crate::queue::scratch::{check_local_reopening, inspect_local, ScratchQueue};
-use crate::queue::{ProcessCleanup, MAX_ATTEMPTS};
+use crate::queue::scratch::{
+    check_local_reopening, inspect_local, Kind, ScratchError, ScratchQueue,
+};
+use crate::queue::{ProcessCleanup, Queue, MAX_ATTEMPTS};
 use crate::recovery::AttemptId;
-use crate::workspace::TaskWorkspace;
+use crate::workspace::{directory_id, TaskWorkspace};
 use std::cell::Cell;
 use std::process::{self, Command, Stdio};
 
@@ -177,6 +179,15 @@ fn failure_after_durable_intent_requires_reopen_even_when_the_rename_was_refused
     assert!(check_local_reopening(&queue, &root, &pair)
         .unwrap()
         .is_none());
+    // A falta da segunda guarda não permite liquidar uma intenção durável.
+    let refusal = Queue::reopen_scratch(
+        &queue,
+        directory_id(&root).unwrap(),
+        Kind::RoundTrip,
+        || Err(ScratchError::UnexpectedEntry),
+    );
+    assert!(matches!(refusal, Err(ScratchError::UnexpectedEntry)));
+    assert_eq!(fs::read(&queue).unwrap(), original);
     assert_eq!(fs::read(path(&queue)).unwrap(), pending);
     drop(ScratchQueue::open(&queue, &root).unwrap());
     assert_eq!(fs::read(path(&queue)).unwrap(), previous);

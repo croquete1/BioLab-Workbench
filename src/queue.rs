@@ -513,6 +513,17 @@ impl Queue {
         let reviewing = matches!(mode, OpenMode::Preview | OpenMode::Record);
         let lock = mode.lock(&path)?;
         let (jobs, tracked) = mode.load(&path, &lock)?;
+        Self::from_locked(path, lock, jobs, tracked, sync_directory, reviewing)
+    }
+
+    fn from_locked(
+        path: PathBuf,
+        lock: LockGuard,
+        jobs: Vec<Job>,
+        tracked: Option<TrackedFile>,
+        sync_directory: fn(&Path) -> io::Result<()>,
+        reviewing: bool,
+    ) -> Result<Self, QueueError> {
         let next_id = jobs.last().map_or(1, |job| job.id + 1);
         let keys = jobs
             .iter()

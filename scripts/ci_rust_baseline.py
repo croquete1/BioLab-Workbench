@@ -29,6 +29,7 @@ COMMON = {
         'queue::storage::checkpoint::tests::owner_exit_either_side_of_rename_uses_only_the_visible_image',
         'queue::storage::snapshot::local::replacement_during_local_inspection_discards_the_entire_report',
         'queue::scratch::tests::closing_the_root_lease_releases_it_even_during_a_concurrent_process_start',
+        'queue::scratch::tests::reopening_holds_the_queue_and_rechecks_publication_after_claiming_the_directory',
         'queue::scratch::tests::uncertain_final_publication_cannot_duplicate_the_verified_write_or_cancellation',
         'queue::scratch::tests::uncertain_reservation_never_leaves_a_live_handle_or_replays_a_start',
         'queue::tests::fixture_retry_after_uncertain_publication_requires_a_matching_reopening',

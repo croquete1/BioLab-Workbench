@@ -402,6 +402,8 @@ O [exercício local](F02.md#experimentar-a-perda-do-dono) demonstra as decisões
 
 ### Publicação da fila transitória
 
+Na reabertura, adquirir primeiro o bloqueio existente da fila. Antes de reservar a pasta, conferir o cabeçalho, o artefacto quando aplicável e a correspondência entre fila e registo. Uma recusa por incompatibilidade evita criar `scratch.active` no Windows. Conservar o primeiro bloqueio durante a aquisição da segunda guarda. Voltar a verificar os dois ficheiros e o bloqueio antes de concluir uma publicação ou interromper uma tentativa. As duas aquisições são não bloqueantes. A criação de uma fila nova continua a exigir a guarda da pasta antes de criar metadados.
+
 A versão 2 acrescenta `<fila>.checkpoint.lock` na pasta privada do documento, ao lado do bloqueio `<fila>.lock`. Reserve os três nomes. A aplicação requer que a pasta e os antecessores sejam estáveis e de confiança. Estes ficheiros contêm metadados privados, incluindo as chaves locais, e nunca os bytes da entrega. A sua ocupação é distinta da reserva dos objetos.
 
 1. Criar os ficheiros sem substituir entradas. Conservar, no registo, a identidade do documento aberto e todos os seus bytes canónicos.

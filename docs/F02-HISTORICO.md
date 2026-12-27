@@ -4,6 +4,8 @@ O [estado em vigor](STATUS.md) e o [roadmap](ROADMAP.md) prevalecem sobre estas 
 
 ## F02.2 e F02.3 · Isolamento, perda e capacidade física
 
+Na comparação local de `0916302b` com `d097f3d3`, em Windows, abrir uma fila com referência incompatível alterou a data de escrita da pasta de reservas. O [teste de regressão](../tests/queue_cli/scratch.rs) reproduziu o efeito. Depois de antecipar a conferência da referência, antes do commit, passaram em Windows e Linux as provas entre versões com quatro tarefas por fila. A recusa preservou as duas modalidades de eco, incluindo a data da pasta. Na fila sem produtor, duas tarefas passaram a interrompidas e as restantes continuaram em espera.
+
 Em `9bc5a32` houve uma falha intermitente da testemunha em Linux. A causa exata dessa ocorrência ficou por demonstrar. Na reprodução dirigida, fechar a entrada podia terminar o trabalhador antes da perda do supervisor e uma falha de observação deixava um filho por recolher. Em Windows e Linux, uma confirmação tardia ainda permitia retomar a tarefa.
 
 O [PR #598](https://github.com/croquete1/BioLab-Workbench/pull/598) manteve a entrada do trabalhador aberta até à observação da saída. Em `0916302b` uma recusa simulada ao lançar o supervisor deixava dois descritores abertos em Linux. Com a [correção](https://github.com/croquete1/BioLab-Workbench/commit/f5fad23b1e6dbbc1ed57896d31fe8eeef587d71a) não ficou nenhum. Antes do commit passaram 39 testes Python de processos e armazenamento e 20 casos Rust de perda e entrega em Windows e Linux. A versão preserva também as correções dos leitores de recursos do [PR #599](https://github.com/croquete1/BioLab-Workbench/pull/599).

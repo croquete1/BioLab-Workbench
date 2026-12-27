@@ -338,6 +338,12 @@ fn old_echo_references_remain_visible_without_rebinding_or_reopening_either_layo
             fs::write(file, text.replace(pin, &previous)).unwrap();
         }
         let old = publication(&queue);
+        let slots = if shared {
+            root.join("slots")
+        } else {
+            root.clone()
+        };
+        let modified = fs::metadata(&slots).unwrap().modified().unwrap();
         let body = json(inspect(&queue, &root, "0"));
         assert!(body.contains(r#""compiled_artifact_match":false"#));
         assert!(!body.contains(pin) && !body.contains(&previous));
@@ -349,6 +355,8 @@ fn old_echo_references_remain_visible_without_rebinding_or_reopening_either_layo
         }
         .is_err());
         assert_eq!(publication(&queue), old);
+        assert_eq!(fs::metadata(&slots).unwrap().modified().unwrap(), modified);
+        assert!(fs::read_dir(&slots).unwrap().next().is_none());
     }
 }
 

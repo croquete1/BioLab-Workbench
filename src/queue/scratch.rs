@@ -15,7 +15,7 @@ mod lease;
 mod slot;
 #[cfg(test)]
 mod tests;
-use self::lease::Lease;
+pub(super) use self::lease::Lease;
 use self::slot::Slot;
 use super::{
     sync_parent, InterruptedAttempt, Job, OpenMode, ProcessCleanup, Queue, QueueError,
@@ -218,19 +218,26 @@ impl ScratchQueue {
     fn acquire(path: &Path, root: &Path, fresh: bool, kind: Kind) -> Result<Self, ScratchError> {
         let root = std::path::absolute(root).map_err(WorkspaceError::Io)?;
         let identity = directory_id(&root)?;
-        check_directory(&root, false, std::iter::empty())?;
-        let lease = Lease::acquire(&root)?;
-        if directory_id(&root)? != identity {
-            return Err(WorkspaceError::IdentityChanged.into());
-        }
-        check_directory(&root, true, std::iter::empty())?;
-        let adapter = kind.adapter();
-        let mode = if fresh {
-            OpenMode::CreateScratch(identity, kind)
-        } else {
-            OpenMode::Scratch(identity, kind)
+        let claim = || -> Result<Lease, ScratchError> {
+            if directory_id(&root)? != identity {
+                return Err(WorkspaceError::IdentityChanged.into());
+            }
+            check_directory(&root, false, std::iter::empty())?;
+            let lease = Lease::acquire(&root)?;
+            if directory_id(&root)? != identity {
+                return Err(WorkspaceError::IdentityChanged.into());
+            }
+            check_directory(&root, true, std::iter::empty())?;
+            Ok(lease)
         };
-        let queue = Queue::open_storage(path, sync_parent, mode)?;
+        let adapter = kind.adapter();
+        let (queue, lease) = if fresh {
+            let lease = claim()?;
+            let mode = OpenMode::CreateScratch(identity, kind);
+            (Queue::open_storage(path, sync_parent, mode)?, lease)
+        } else {
+            Queue::reopen_scratch(path, identity, kind, claim)?
+        };
         let mut store = Self {
             #[cfg(windows)]
             meter: None,
