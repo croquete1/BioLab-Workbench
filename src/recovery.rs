@@ -5,8 +5,11 @@ mod output;
 
 pub use output::{OutputStream, MAX_OUTPUT_CHUNK_BYTES};
 
-use crate::queue::{InterruptedAttempt, Job, ProcessCleanup, Queue, QueueError, RecoveryError};
+use crate::queue::{
+    Binding, InterruptedAttempt, Job, ProcessCleanup, Queue, QueueError, RecoveryError, MAX_JOBS,
+};
 use crate::workspace::{Custody, OutputPlan, RemovalSite, TaskWorkspace, WorkspaceError};
+use std::collections::HashSet;
 use std::fmt;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -66,6 +69,7 @@ pub struct GuardedAttempt {
     workspace: TaskWorkspace,
     plan: OutputPlan,
     custody: Custody,
+    binding: Option<Binding>,
 }
 
 /// Só a guarda original pode passar a uma observação pendente. Não se pode
@@ -102,6 +106,14 @@ pub struct CustodyRecovery<'a> {
     attempt: InterruptedAttempt,
 }
 
+/// Captura anterior à observação física. Mesmo a abertura do mesmo documento
+/// exige uma nova captura antes da limpeza de uma tarefa terminal.
+#[must_use = "confirmar a árvore e entregar a observação nesta abertura da fila"]
+pub struct PendingFinish<'a> {
+    owner: &'a mut CustodiedAttempt,
+    opening: Arc<()>,
+}
+
 impl CustodiedAttempt {
     /// Antes de observar a árvore, inclusive após perder a abertura original.
     /// Nunca recria uma guarda a partir de dados gravados no disco.
@@ -114,9 +126,21 @@ impl CustodiedAttempt {
         })
     }
 
+    pub fn terminal(&mut self, queue: &Queue) -> Result<PendingFinish<'_>, ReleaseError> {
+        self.guard.check_terminal(queue)?;
+        Ok(PendingFinish {
+            owner: self,
+            opening: Arc::clone(queue.opening()),
+        })
+    }
+
     /// Descartar sem emitir prova para retoma, inclusive após escrita parcial
     /// quando a identidade e o tamanho efetivo ainda puderam ser registados.
     pub fn finish(&mut self, tree: ProcessCleanup) -> Result<(), ReleaseError> {
+        // Na fila com áreas, a remoção tem de confrontar o registo terminal.
+        if self.guard.binding.is_some() {
+            return Err(QueueError::CustodyRequired.into());
+        }
         self.guard.ensure_pending()?;
         tree.require_empty().map_err(ReleaseError::Observation)?;
         let guard = &mut self.guard;
@@ -129,6 +153,13 @@ impl CustodyRecovery<'_> {
     /// A observação é consumida. A renovação exige outra captura e nova
     /// confirmação da árvore. Nunca apaga um nome que tenha reaparecido.
     pub fn release(self, tree: ProcessCleanup) -> Result<ReleasedAttempt, ReleaseError> {
+        if self.owner.guard.binding.is_some() {
+            return Err(QueueError::CustodyRequired.into());
+        }
+        self.release_checked(tree)
+    }
+
+    fn release_checked(self, tree: ProcessCleanup) -> Result<ReleasedAttempt, ReleaseError> {
         tree.require_empty().map_err(ReleaseError::Observation)?;
         let guard = &mut self.owner.guard;
         let site = guard.custody.release(&mut guard.workspace, &guard.plan)?;
@@ -140,6 +171,71 @@ impl CustodyRecovery<'_> {
 }
 
 impl GuardedAttempt {
+    fn prepare(
+        queue: &Queue,
+        mut running: Job,
+        root: &Path,
+        plan: OutputPlan,
+    ) -> Result<Self, ReleaseError> {
+        let workspace = TaskWorkspace::unpublished(root)?;
+        let custody = Custody::new(&workspace, &plan)?;
+        // A cópia da tarefa já foi confrontada com o prefixo FIFO e o limite de tentativas.
+        running.state = crate::queue::State::Running;
+        running.attempts += 1;
+        let binding = if queue.is_tracked() {
+            let name = workspace
+                .path()
+                .file_name()
+                .and_then(|part| part.to_str())
+                .filter(|name| crate::workspace::inventory::valid_attempt_name(name))
+                .ok_or(WorkspaceError::InvalidRoot)?;
+            Some(Binding {
+                attempt: running.attempts,
+                name: name.to_owned(),
+                stamp: workspace.area_stamp(),
+            })
+        } else {
+            None
+        };
+        Ok(Self {
+            source: queue.storage_path().to_owned(),
+            running,
+            workspace,
+            plan,
+            custody,
+            binding,
+        })
+    }
+
+    fn check_binding(&self, queue: &Queue) -> Result<(), ReleaseError> {
+        if queue.storage_path() != self.source {
+            return Err(ReleaseError::DifferentJob);
+        }
+        queue.check_binding(
+            self.running.id,
+            self.custody.root_id(),
+            self.binding.as_ref(),
+        )?;
+        Ok(())
+    }
+
+    fn check_terminal(&self, queue: &Queue) -> Result<(), ReleaseError> {
+        if self.binding.is_none() {
+            return Err(QueueError::BindingMismatch.into());
+        }
+        self.check_binding(queue)?;
+        let expected = &self.running;
+        let current = queue.get(expected.id).ok_or(QueueError::UnknownJob)?;
+        if !current.state.is_terminal()
+            || current.key != expected.key
+            || current.adapter_id != expected.adapter_id
+            || current.attempts != expected.attempts
+        {
+            return Err(ReleaseError::DifferentJob);
+        }
+        Ok(())
+    }
+
     pub fn path(&self) -> &Path {
         self.workspace.path()
     }
@@ -164,9 +260,7 @@ impl GuardedAttempt {
     }
 
     fn bind(&self, queue: &Queue) -> Result<InterruptedAttempt, ReleaseError> {
-        if queue.storage_path() != self.source {
-            return Err(ReleaseError::DifferentJob);
-        }
+        self.check_binding(queue)?;
         let job = &self.running;
         let attempt = queue.interrupted_attempt(job.id, job.attempts, &job.adapter_id)?;
         if !queue
@@ -226,26 +320,17 @@ impl Queue {
         root: &Path,
         plan: OutputPlan,
     ) -> Result<GuardedAttempt, ReleaseError> {
+        self.require_legacy()?;
         if self.next_for_start()? != Some(expected) {
             return Err(ReleaseError::NotCurrentHead);
         }
-        let source = self.storage_path().to_owned();
-        let mut workspace = TaskWorkspace::unpublished(root)?;
-        // Mesmo uma tentativa sem saídas precisa de admitir o marcador.
-        let custody = Custody::new(&workspace, &plan)?;
-        workspace.check_unpublished()?;
+        let mut guard = GuardedAttempt::prepare(self, expected.clone(), root, plan)?;
+        guard.workspace.check_unpublished()?;
         if self.start_next()? != Some(expected.id) {
             return Err(ReleaseError::NotCurrentHead);
         }
-        let running = self.get(expected.id).ok_or(QueueError::UnknownJob)?.clone();
-        workspace.defer_cleanup();
-        Ok(GuardedAttempt {
-            source,
-            running,
-            workspace,
-            plan,
-            custody,
-        })
+        guard.workspace.defer_cleanup();
+        Ok(guard)
     }
 
     /// O observador conserva a área e o inventário. Só este percurso
@@ -256,10 +341,112 @@ impl Queue {
         root: &Path,
         plan: OutputPlan,
     ) -> Result<CustodiedAttempt, ReleaseError> {
-        Ok(CustodiedAttempt {
-            guard: self.start_guarded(expected, root, plan)?,
-            opening: Arc::clone(self.opening()),
-        })
+        self.start_custodied_batch(root, vec![(expected.clone(), plan)])?
+            .pop()
+            .ok_or(ReleaseError::NotCurrentHead)
+    }
+
+    /// Prepara o prefixo completo antes de uma única substituição. As áreas
+    /// ainda não publicadas só podem descartar o marcador original e a pasta vazia.
+    pub fn start_custodied_batch(
+        &mut self,
+        root: &Path,
+        requests: Vec<(Job, OutputPlan)>,
+    ) -> Result<Vec<CustodiedAttempt>, ReleaseError> {
+        if !self.check_prefix(requests.iter().map(|(job, _)| job))? {
+            return Err(ReleaseError::NotCurrentHead);
+        }
+        if requests.is_empty() {
+            return Ok(Vec::new());
+        }
+        self.check_root(root)?;
+        self.check_document()?;
+        if self.is_tracked() {
+            crate::workspace::inventory::require_scan_capacity(root, requests.len())?;
+        }
+        let mut owners = Vec::with_capacity(requests.len());
+        for (job, plan) in requests {
+            owners.push(CustodiedAttempt {
+                guard: GuardedAttempt::prepare(self, job, root, plan)?,
+                opening: Arc::clone(self.opening()),
+            });
+        }
+        for owner in &owners {
+            owner.guard.workspace.check_unpublished()?;
+        }
+        let result = self.start_bound(owners.iter().map(|owner| {
+            let guard = &owner.guard;
+            (
+                guard.running.id,
+                guard.custody.root_id(),
+                guard.binding.as_ref(),
+            )
+        }));
+        // Após rename, a fila associada pode já referir as áreas mesmo em erro.
+        if result.is_ok()
+            || (self.is_tracked() && matches!(result, Err(QueueError::DurabilityUncertain(_))))
+        {
+            for owner in &mut owners {
+                owner.guard.workspace.defer_cleanup();
+            }
+        }
+        result?;
+        Ok(owners)
+    }
+
+    /// Conclui a limpeza de tarefas terminais na fila com registo persistente.
+    /// Só a guarda original pode confirmar a remoção, incluindo a de uma
+    /// escrita parcial conhecida. Nenhum estado terminal é revertido.
+    pub fn finish_custodied(
+        &mut self,
+        observations: Vec<(PendingFinish<'_>, ProcessCleanup)>,
+    ) -> Result<(), ReleaseError> {
+        if !self.is_tracked() {
+            return Err(QueueError::BindingMismatch.into());
+        }
+        if observations.len() > MAX_JOBS {
+            return Err(QueueError::Full.into());
+        }
+        let mut ids = HashSet::with_capacity(observations.len());
+        for (pending, tree) in &observations {
+            if !Arc::ptr_eq(self.opening(), &pending.opening) {
+                return Err(ReleaseError::Observation(RecoveryError::DifferentOpening));
+            }
+            tree.require_empty().map_err(ReleaseError::Observation)?;
+            let guard = &pending.owner.guard;
+            guard.check_terminal(self)?;
+            if !ids.insert(guard.running.id) {
+                return Err(QueueError::DuplicateOutcome.into());
+            }
+        }
+        for (pending, _) in &observations {
+            let guard = &pending.owner.guard;
+            guard.custody.check_discard(&guard.workspace, &guard.plan)?;
+        }
+        self.check_document()?;
+        let mut sites = Vec::with_capacity(observations.len());
+        for (pending, _) in observations {
+            let guard = &mut pending.owner.guard;
+            sites.push(guard.custody.discard(&mut guard.workspace, &guard.plan)?);
+        }
+        if !sites.iter().all(|site| site.still_absent()) {
+            return Err(WorkspaceError::IdentityChanged.into());
+        }
+        self.forget_terminal_areas(&ids)?;
+        Ok(())
+    }
+
+    /// Para uma libertação individual, conferir a mesma abertura e o registo
+    /// ainda interrompido. A fila não muda até à publicação do recibo.
+    pub fn release_custodied(
+        &self,
+        pending: CustodyRecovery<'_>,
+        tree: ProcessCleanup,
+    ) -> Result<ReleasedAttempt, ReleaseError> {
+        self.validate_requeue(std::iter::once((&pending.attempt, tree)))
+            .map_err(ReleaseError::Observation)?;
+        self.check_document()?;
+        pending.release_checked(tree)
     }
 
     /// Validar todas as observações e áreas antes da primeira remoção.
@@ -279,11 +466,12 @@ impl Queue {
             let guard = &pending.owner.guard;
             guard.custody.check_release(&guard.workspace, &guard.plan)?;
         }
+        self.check_document()?;
         // Cada remoção volta a conferir o inventário e a identidade. A
         // publicação exige ainda a ausência de todos os destinos no fim.
         let mut receipts = Vec::with_capacity(observations.len());
         for (pending, tree) in observations {
-            receipts.push(pending.release(tree)?);
+            receipts.push(pending.release_checked(tree)?);
         }
         self.requeue_receipts(receipts.iter())
             .map_err(ReleaseError::Observation)

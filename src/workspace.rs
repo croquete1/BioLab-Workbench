@@ -7,7 +7,7 @@
 //! garante limpeza se o processo terminar abruptamente (isso exige recuperação à parte).
 
 mod creation;
-mod inventory;
+pub(crate) mod inventory;
 mod removal;
 mod writing;
 
@@ -15,7 +15,7 @@ pub use inventory::{
     inspect_workspace_root, WorkspaceCandidate, WorkspaceInventory, WorkspaceMarkerStatus,
     MAX_REPORTED_WORKSPACE_CANDIDATES, MAX_WORKSPACE_SCAN_ENTRIES,
 };
-pub(crate) use writing::{Custody, PendingWrite, RemovalSite};
+pub(crate) use writing::{create_exclusive, handle_id, Custody, PendingWrite, RemovalSite};
 
 use std::collections::BTreeSet;
 use std::fmt;
@@ -675,7 +675,13 @@ fn add_bytes(total: u64, bytes: u64, max: u64) -> Result<u64, WorkspaceError> {
         .ok_or(WorkspaceError::QuotaExceeded)
 }
 
-fn directory_id(path: &Path) -> Result<(u64, u64), WorkspaceError> {
+pub(crate) fn directory_id(path: &Path) -> Result<(u64, u64), WorkspaceError> {
+    // Em Unix um separador final ou "/." força a resolução do último link,
+    // mesmo com symlink_metadata. Observar o componente sem esse sufixo.
+    #[cfg(unix)]
+    let normalized = path.components().collect::<PathBuf>();
+    #[cfg(unix)]
+    let path = normalized.as_path();
     let metadata = fs::symlink_metadata(path).map_err(|_| WorkspaceError::IdentityChanged)?;
     if !is_real_dir(&metadata) {
         return Err(WorkspaceError::IdentityChanged);
@@ -691,7 +697,7 @@ fn is_real_dir(metadata: &fs::Metadata) -> bool {
 /// Uma ligação física adicional pode ser o mesmo ficheiro que outro fora do diretório de
 /// trabalho: recolhê-lo ou escrever nele afetaria esse ficheiro. Qualquer falha ao observar
 /// conta como recusa.
-fn is_real_file(path: &Path, metadata: &fs::Metadata) -> bool {
+pub(crate) fn is_real_file(path: &Path, metadata: &fs::Metadata) -> bool {
     metadata.is_file()
         && !metadata.file_type().is_symlink()
         && !is_reparse_point(metadata)
@@ -713,13 +719,13 @@ fn single_link(path: &Path, _: &fs::Metadata) -> bool {
 }
 
 #[cfg(unix)]
-fn file_id(_: &Path, metadata: &fs::Metadata) -> io::Result<(u64, u64)> {
+pub(crate) fn file_id(_: &Path, metadata: &fs::Metadata) -> io::Result<(u64, u64)> {
     use std::os::unix::fs::MetadataExt;
     Ok((metadata.dev(), metadata.ino()))
 }
 
 #[cfg(windows)]
-fn file_id(path: &Path, _: &fs::Metadata) -> io::Result<(u64, u64)> {
+pub(crate) fn file_id(path: &Path, _: &fs::Metadata) -> io::Result<(u64, u64)> {
     let info = windows_handle::inspect(path)?;
     if windows_handle::is_reparse(&info) {
         return Err(io::Error::other("reparse point"));

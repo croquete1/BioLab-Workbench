@@ -1,6 +1,8 @@
 //! Perda das duas guardas sem executar os destrutores do supervisor.
 #![forbid(unsafe_code)]
-use biolab_core::queue::{ProcessCleanup, Queue, State};
+use biolab_core::queue::{
+    check_tracked_reopening, AreaStatus, ProcessCleanup, Queue, State, TrackedSnapshot,
+};
 use biolab_core::workspace::{OutputPlan, Quota, TaskWorkspace, OWNER_MARKER};
 use std::fs;
 use std::path::Path;
@@ -54,13 +56,12 @@ fn supervisor(point: &str) -> ! {
     process::exit(EXIT_WITHOUT_DROP);
 }
 
-fn check(point: &str) {
+fn run_child(case: &str, point: &str) -> TaskWorkspace {
     let root = TaskWorkspace::create(&std::env::temp_dir(), "supervisor-exit").unwrap();
-    let base = root.path().to_owned();
     let mut child = Command::new(std::env::current_exe().unwrap())
-        .args(["--exact", CASE])
+        .args(["--exact", case])
         .env(MODE, point)
-        .current_dir(&base)
+        .current_dir(root.path())
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .spawn()
@@ -78,6 +79,12 @@ fn check(point: &str) {
         }
         std::thread::sleep(Duration::from_millis(10));
     }
+    root
+}
+
+fn check(point: &str) {
+    let root = run_child(CASE, point);
+    let base = root.path().to_owned();
     let dir = base.join("session");
     let path = dir.join("queue.tsv");
     let before = fs::read(dir.join("before.tsv")).unwrap();
@@ -125,5 +132,90 @@ fn supervisor_loss_never_restarts_or_adopts_unclaimed_areas() {
             }
         }
         _ => panic!("modo desconhecido"),
+    }
+}
+
+const TRACKED: &str =
+    "loss::tracked_crash_preserves_the_identity_of_each_attempt_without_restoring_custody";
+
+fn tracked_child(point: &str) -> ! {
+    assert!(std::env::args().skip(1).eq(["--exact", TRACKED]));
+    let areas = Path::new("areas");
+    fs::create_dir(areas).unwrap();
+    let mut queue = Queue::create_tracked(Path::new("queue"), areas).unwrap();
+    queue
+        .submit_batch(&[("a", "fixture"), ("b", "fixture")])
+        .unwrap();
+    let requests = queue
+        .jobs()
+        .iter()
+        .map(|job| (job.clone(), super::plan()))
+        .collect();
+    let mut owners = queue.start_custodied_batch(areas, requests).unwrap();
+    owners[0].write_output(&queue, "out/item", b"one").unwrap();
+    let (a, b) = owners.split_at_mut(1);
+    let mut writer = b[0].begin_output(&queue, "out/item", 3).unwrap();
+    writer.append(&queue, b"p").unwrap();
+    match point {
+        "partial" => (),
+        "cancelled" => queue.cancel(1).unwrap(),
+        "released" => {
+            queue.interrupt_batch(&[1, 2]).unwrap();
+            let _receipt = queue
+                .release_custodied(a[0].recovery(&queue).unwrap(), super::EMPTY)
+                .unwrap();
+            process::exit(EXIT_WITHOUT_DROP);
+        }
+        _ => panic!("ponto de saída inválido"),
+    }
+    process::exit(EXIT_WITHOUT_DROP)
+}
+
+#[test]
+fn tracked_crash_preserves_the_identity_of_each_attempt_without_restoring_custody() {
+    match std::env::var(MODE) {
+        Ok(point) => tracked_child(&point),
+        Err(std::env::VarError::NotPresent) => (),
+        _ => panic!("modo inválido"),
+    }
+    for point in ["partial", "released", "cancelled"] {
+        let root = run_child(TRACKED, point);
+        let path = root.path().join("queue");
+        let areas = root.path().join("areas");
+        let before = fs::read(&path).unwrap();
+        let snapshot = TrackedSnapshot::parse(&before).unwrap();
+        let previous = snapshot.inspect_areas(&areas).unwrap();
+        let mut queue = Queue::open_tracked(&path).unwrap();
+        let after = fs::read(&path).unwrap();
+        let pair = [before.as_slice(), b"===\n", &after].concat();
+        let summary = check_tracked_reopening(&pair).unwrap().unwrap();
+        assert_eq!(summary.running_to_interrupted, previous.running);
+        assert_eq!(summary.total_attempts, 2);
+        assert!(queue.requeue_batch(&[1, 2]).is_err());
+        assert!(queue.requeue(2).is_err());
+        drop(queue);
+        let queue = Queue::open_tracked(&path).unwrap();
+        assert_eq!(fs::read(&path).unwrap(), after);
+        let report = queue.inspect_areas(&areas).unwrap();
+        assert_eq!(report.interrupted, if point == "cancelled" { 1 } else { 2 });
+        assert_eq!(report.running, 0);
+        assert_eq!(report.areas.len(), 2);
+        for (index, area) in report.areas.iter().enumerate() {
+            assert_eq!(area.name, previous.areas[index].name);
+            let info = area.attempt.as_ref().unwrap();
+            assert_eq!((info.job_id, info.attempt), (index as u64 + 1, 1));
+            if point == "released" && index == 0 {
+                assert_eq!(area.status, AreaStatus::AreaNotSeen);
+            } else {
+                assert_eq!(area.status, AreaStatus::MetadataMatchUnverified);
+                let expected: &[u8] = if index == 0 { b"one" } else { b"p" };
+                assert_eq!(
+                    fs::read(areas.join(&area.name).join("out/item")).unwrap(),
+                    expected
+                );
+            }
+        }
+        drop(queue);
+        root.finish().unwrap();
     }
 }

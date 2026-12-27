@@ -1,9 +1,10 @@
 //! Inventário só de leitura para diagnóstico de áreas sem guarda em memória.
 
 use super::{
-    device_of, is_real_dir, is_real_file, same_device, valid_task_id, WorkspaceError,
-    MAX_MARKER_BYTES, OWNER_MARKER,
+    device_of, directory_id, file_id, is_real_dir, is_real_file, same_device, valid_task_id,
+    TaskWorkspace, WorkspaceError, MAX_MARKER_BYTES, OWNER_MARKER,
 };
+use std::collections::BTreeMap;
 use std::fs;
 use std::path::Path;
 
@@ -47,25 +48,87 @@ pub struct WorkspaceInventory {
     pub candidates: Vec<WorkspaceCandidate>,
 }
 
+pub(crate) type FileId = (u64, u64);
+
+/// Metadados observáveis. Nunca inclui o token nem permite recriar TaskWorkspace.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct AreaStamp {
+    pub(crate) directory: FileId,
+    pub(crate) marker: FileId,
+    pub(crate) marker_bytes: u64,
+}
+
+impl TaskWorkspace {
+    pub(crate) fn area_stamp(&self) -> AreaStamp {
+        AreaStamp {
+            directory: self.identity.file_id,
+            marker: self.identity.marker_id,
+            marker_bytes: self.identity.token.len() as u64,
+        }
+    }
+}
+
+pub(crate) struct RootScan {
+    pub(crate) candidates: BTreeMap<String, Result<AreaStamp, WorkspaceMarkerStatus>>,
+    pub(crate) unclassified_entries: usize,
+}
+
 /// Enumera candidatos com nomes gerados pelo projeto. Não lê saídas, não percorre
 /// subpastas e não transforma um marcador em autoridade para reabrir ou apagar.
 pub fn inspect_workspace_root(root: &Path) -> Result<WorkspaceInventory, WorkspaceError> {
-    let before = fs::symlink_metadata(root).map_err(|_| WorkspaceError::InvalidRoot)?;
-    if !is_real_dir(&before) {
-        return Err(WorkspaceError::InvalidRoot);
+    let scan = scan_root(root, None)?;
+    let candidate_count = scan.candidates.len();
+    let omitted_candidates = candidate_count.saturating_sub(MAX_REPORTED_WORKSPACE_CANDIDATES);
+    let candidates = scan
+        .candidates
+        .into_iter()
+        .take(MAX_REPORTED_WORKSPACE_CANDIDATES)
+        .map(|(name, observation)| WorkspaceCandidate {
+            name,
+            marker: observation
+                .err()
+                .unwrap_or(WorkspaceMarkerStatus::PresentUnverified),
+        })
+        .collect();
+    Ok(WorkspaceInventory {
+        candidate_count,
+        omitted_candidates,
+        unclassified_entries: scan.unclassified_entries,
+        candidates,
+    })
+}
+
+/// A fila com registo persistente tem de poder voltar a enumerar a raiz.
+/// Contar todas as entradas, incluindo trabalho alheio, sem o inspecionar.
+pub(crate) fn require_scan_capacity(root: &Path, additional: usize) -> Result<(), WorkspaceError> {
+    let remaining = MAX_WORKSPACE_SCAN_ENTRIES
+        .checked_sub(additional)
+        .ok_or(WorkspaceError::TooManyEntries)?;
+    for (index, entry) in fs::read_dir(root)?.enumerate() {
+        entry?;
+        if index >= remaining {
+            return Err(WorkspaceError::TooManyEntries);
+        }
     }
-    let original_id = super::file_id(root, &before).map_err(|_| WorkspaceError::InvalidRoot)?;
+    Ok(())
+}
+
+pub(crate) fn scan_root(root: &Path, expected: Option<FileId>) -> Result<RootScan, WorkspaceError> {
+    let original_id = directory_id(root).map_err(|_| WorkspaceError::InvalidRoot)?;
+    if expected.is_some_and(|id| id != original_id) {
+        return Err(WorkspaceError::IdentityChanged);
+    }
     let canonical = fs::canonicalize(root).map_err(|_| WorkspaceError::InvalidRoot)?;
     let canonical_metadata =
         fs::symlink_metadata(&canonical).map_err(|_| WorkspaceError::InvalidRoot)?;
     if !is_real_dir(&canonical_metadata)
-        || super::file_id(&canonical, &canonical_metadata).ok() != Some(original_id)
+        || file_id(&canonical, &canonical_metadata).ok() != Some(original_id)
     {
         return Err(WorkspaceError::InvalidRoot);
     }
     let expected_device = device_of(&canonical_metadata);
 
-    let mut candidates = Vec::new();
+    let mut candidates = BTreeMap::new();
     let mut unclassified_entries = 0_usize;
     let mut scanned = 0_usize;
     for entry in fs::read_dir(&canonical)? {
@@ -86,47 +149,67 @@ pub fn inspect_workspace_root(root: &Path) -> Result<WorkspaceInventory, Workspa
         }
 
         let path = canonical.join(&name);
-        let marker = match fs::symlink_metadata(&path) {
-            Ok(metadata) if is_real_dir(&metadata) && same_device(expected_device, &metadata) => {
-                inspect_marker(&path, expected_device)
-            }
-            Ok(_) => WorkspaceMarkerStatus::UnsafeOrChanged,
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
-                WorkspaceMarkerStatus::Unobservable
-            }
-            Err(_) => WorkspaceMarkerStatus::Unobservable,
-        };
-        candidates.push(WorkspaceCandidate { name, marker });
+        if candidates
+            .insert(name, observe(&path, expected_device))
+            .is_some()
+        {
+            return Err(WorkspaceError::IdentityChanged);
+        }
     }
-
-    candidates.sort_by(|left, right| left.name.cmp(&right.name));
-    let candidate_count = candidates.len();
-    let omitted_candidates = candidate_count.saturating_sub(MAX_REPORTED_WORKSPACE_CANDIDATES);
-    candidates.truncate(MAX_REPORTED_WORKSPACE_CANDIDATES);
-    Ok(WorkspaceInventory {
-        candidate_count,
-        omitted_candidates,
-        unclassified_entries,
+    if directory_id(root)? != original_id || directory_id(&canonical)? != original_id {
+        return Err(WorkspaceError::IdentityChanged);
+    }
+    Ok(RootScan {
         candidates,
+        unclassified_entries,
     })
 }
 
-fn inspect_marker(directory: &Path, expected_device: Option<u64>) -> WorkspaceMarkerStatus {
+fn observe(
+    directory: &Path,
+    expected_device: Option<u64>,
+) -> Result<AreaStamp, WorkspaceMarkerStatus> {
+    use WorkspaceMarkerStatus::{Unobservable, UnsafeOrChanged};
+    let metadata = fs::symlink_metadata(directory).map_err(|_| Unobservable)?;
+    if !is_real_dir(&metadata) || !same_device(expected_device, &metadata) {
+        return Err(UnsafeOrChanged);
+    }
+    let id = file_id(directory, &metadata).map_err(|_| Unobservable)?;
     let marker = directory.join(OWNER_MARKER);
-    match fs::symlink_metadata(&marker) {
+    let result = match fs::symlink_metadata(&marker) {
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
-            WorkspaceMarkerStatus::Missing
+            Err(WorkspaceMarkerStatus::Missing)
         }
-        Err(_) => WorkspaceMarkerStatus::Unobservable,
+        Err(_) => Err(Unobservable),
         Ok(metadata)
             if same_device(expected_device, &metadata)
                 && is_real_file(&marker, &metadata)
                 && metadata.len() <= MAX_MARKER_BYTES =>
         {
-            WorkspaceMarkerStatus::PresentUnverified
+            Ok(AreaStamp {
+                directory: id,
+                marker: file_id(&marker, &metadata).map_err(|_| Unobservable)?,
+                marker_bytes: metadata.len(),
+            })
         }
-        Ok(_) => WorkspaceMarkerStatus::UnsafeOrChanged,
+        Ok(_) => Err(UnsafeOrChanged),
+    };
+    if directory_id(directory).ok() != Some(id) {
+        return Err(UnsafeOrChanged);
     }
+    result
+}
+
+pub(crate) fn valid_attempt_name(name: &str) -> bool {
+    let Some(suffix) = name.strip_prefix("attempt-") else {
+        return false;
+    };
+    let mut parts = suffix.split('-');
+    [8, 32, 16].into_iter().all(|length| {
+        parts.next().is_some_and(|part| {
+            lower_hex(part, length) && (part.len() == 1 || !part.starts_with('0'))
+        })
+    }) && parts.next().is_none()
 }
 
 fn is_generated_workspace_name(name: &str) -> bool {

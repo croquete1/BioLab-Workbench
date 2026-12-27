@@ -37,6 +37,7 @@ impl CustodiedAttempt {
     ) -> Result<OutputStream<'_>, ReleaseError> {
         let guard = &mut self.guard;
         check_attempt(queue, &guard.running, &self.opening)?;
+        queue.check_document()?;
         let writer = guard
             .custody
             .begin(&guard.workspace, &guard.plan, relative, declared)?;

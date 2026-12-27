@@ -2,7 +2,7 @@
 //! de escrita sobre diretórios protegidos ou Windows com partilha de ficheiros.
 #![forbid(unsafe_code)]
 
-use biolab_core::queue::{ProcessCleanup, Queue, State};
+use biolab_core::queue::{AreaStatus, ProcessCleanup, Queue, State};
 use biolab_core::recovery::ReleaseError;
 use biolab_core::workspace::{OutputPlan, Quota, TaskWorkspace, WorkspaceError, OWNER_MARKER};
 use std::fs;
@@ -87,13 +87,7 @@ fn operating_system_refusal_never_publishes_a_prefix() {
             (second.recovery(&queue).unwrap(), empty),
         ];
         let result = with_blocked_unlink(&file, || queue.recover_custodied(batch));
-        let Err(ReleaseError::Workspace(WorkspaceError::Io(error))) = result else {
-            panic!("era obrigatória a recusa da remoção pelo SO");
-        };
-        #[cfg(windows)]
-        assert!(matches!(error.raw_os_error(), Some(5 | 32)));
-        #[cfg(target_os = "linux")]
-        assert_eq!(error.kind(), std::io::ErrorKind::PermissionDenied);
+        let error = refusal(result);
         assert_eq!(fs::read(&path).unwrap(), before);
         for (index, area) in areas.iter().enumerate() {
             if index < blocked {
@@ -124,5 +118,106 @@ fn operating_system_refusal_never_publishes_a_prefix() {
         // O dono exterior descarta apenas a sua própria fixture sintética.
         root.finish().unwrap();
         assert!(!base.try_exists().unwrap());
+    }
+}
+
+fn refusal(result: Result<(), ReleaseError>) -> std::io::Error {
+    let Err(ReleaseError::Workspace(WorkspaceError::Io(error))) = result else {
+        panic!("era obrigatória a recusa da remoção pelo SO");
+    };
+    #[cfg(windows)]
+    assert!(matches!(error.raw_os_error(), Some(5 | 32)));
+    #[cfg(target_os = "linux")]
+    assert_eq!(error.kind(), std::io::ErrorKind::PermissionDenied);
+    error
+}
+
+#[test]
+fn tracked_terminal_and_interrupted_areas_remain_attributable_after_os_refusal() {
+    for terminal in [false, true] {
+        for blocked in [0, 1] {
+            let outer = TaskWorkspace::create(&std::env::temp_dir(), "blocked-tracked").unwrap();
+            let path = outer.path().join("queue");
+            let areas = outer.path().join("areas");
+            fs::create_dir(&areas).unwrap();
+            let mut queue = Queue::create_tracked(&path, &areas).unwrap();
+            queue
+                .submit_batch(&[("a", "fixture"), ("b", "fixture")])
+                .unwrap();
+            let quota = Quota {
+                max_files: 1,
+                max_total_bytes: 3,
+                max_entries: 3,
+            };
+            let requests = queue
+                .jobs()
+                .iter()
+                .map(|job| (job.clone(), OutputPlan::new(&["out/item"], quota).unwrap()))
+                .collect();
+            let mut owners = queue.start_custodied_batch(&areas, requests).unwrap();
+            for owner in &mut owners {
+                owner.write_output(&queue, "out/item", b"own").unwrap();
+            }
+            if terminal {
+                queue.cancel_batch(&[1, 2]).unwrap();
+            } else {
+                queue.interrupt_batch(&[1, 2]).unwrap();
+            }
+            let before = fs::read(&path).unwrap();
+            let original = queue.inspect_areas(&areas).unwrap();
+            let file = areas.join(&original.areas[blocked].name).join("out/item");
+            let empty = ProcessCleanup::ConfirmedEmpty;
+            let [left, right] = owners.as_mut_slice() else {
+                panic!("exigem-se duas guardas")
+            };
+            let result = with_blocked_unlink(&file, || {
+                if terminal {
+                    queue.finish_custodied(vec![
+                        (left.terminal(&queue)?, empty),
+                        (right.terminal(&queue)?, empty),
+                    ])
+                } else {
+                    let batch = vec![
+                        (left.recovery(&queue)?, empty),
+                        (right.recovery(&queue)?, empty),
+                    ];
+                    queue.recover_custodied(batch)
+                }
+            });
+            let error = refusal(result);
+            drop(queue);
+            let mut reopened = Queue::open_tracked(&path).unwrap();
+            assert_eq!(fs::read(&path).unwrap(), before);
+            let report = reopened.inspect_areas(&areas).unwrap();
+            assert_eq!(report.areas.len(), 2);
+            assert_eq!(report.pending_terminal, if terminal { 2 } else { 0 });
+            for (index, area) in report.areas.iter().enumerate() {
+                assert_eq!(area.name, original.areas[index].name);
+                assert_eq!(area.attempt, original.areas[index].attempt);
+                if index < blocked {
+                    assert_eq!(area.status, AreaStatus::AreaNotSeen);
+                } else {
+                    assert_eq!(area.status, AreaStatus::MetadataMatchUnverified);
+                    assert_eq!(
+                        fs::read(areas.join(&area.name).join("out/item")).unwrap(),
+                        b"own"
+                    );
+                }
+            }
+            let failed = &mut owners[blocked];
+            if terminal {
+                assert!(reopened
+                    .finish_custodied(vec![(failed.terminal(&reopened).unwrap(), empty)])
+                    .is_err());
+            } else {
+                assert!(failed.recovery(&reopened).is_err());
+            }
+            assert_eq!(fs::read(&file).unwrap(), b"own");
+            assert_eq!(fs::read(&path).unwrap(), before);
+            println!("tracked terminal={terminal} blocked_index={blocked} os_error={:?} queue_unchanged=true",error.raw_os_error());
+            drop(owners);
+            drop(reopened);
+            outer.finish().unwrap();
+        }
     }
 }

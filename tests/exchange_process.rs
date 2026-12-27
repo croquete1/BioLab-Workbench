@@ -15,6 +15,9 @@ use std::process::{Child, ChildStdin, Command, ExitStatus, Stdio};
 use std::thread;
 use std::time::{Duration, Instant};
 
+#[path = "exchange_process/tracked.rs"]
+mod tracked;
+
 const FIXTURE_TIMEOUT: Duration = Duration::from_secs(10);
 // Debian fornece python3 sem exigir que exista o alias opcional python.
 const FIXTURE_PYTHON: &str = if cfg!(target_os = "linux") {
@@ -763,18 +766,18 @@ fn external_custody_survives_supervisor_death_without_exposing_the_output_direct
     }
 }
 
+// A fixture de eco não cria descendentes. Conservar o handle original
+// para cada nova observação, inclusive depois de uma reabertura.
+fn observe_echo(child: &mut Child) -> ProcessCleanup {
+    match child.try_wait() {
+        Ok(Some(_)) => ProcessCleanup::ConfirmedEmpty,
+        Ok(None) => ProcessCleanup::ProcessesRemaining,
+        Err(_) => ProcessCleanup::Unconfirmed,
+    }
+}
+
 #[test]
 fn live_second_child_blocks_disposal_of_both_custodied_areas() {
-    // Estas duas fixtures de eco não criam descendentes. Observar cada
-    // processo pelo handle original, também na segunda tentativa de retoma.
-    fn observe(child: &mut Child) -> ProcessCleanup {
-        match child.try_wait() {
-            Ok(Some(_)) => ProcessCleanup::ConfirmedEmpty,
-            Ok(None) => ProcessCleanup::ProcessesRemaining,
-            Err(_) => ProcessCleanup::Unconfirmed,
-        }
-    }
-
     let root = TaskWorkspace::create(&std::env::temp_dir(), "batch-tree").unwrap();
     let path = root.path().join("queue.tsv");
     let areas = root.path().join("areas");
@@ -808,11 +811,11 @@ fn live_second_child_blocks_disposal_of_both_custodied_areas() {
         first.recovery(&queue).unwrap(),
         second.recovery(&queue).unwrap(),
     ];
-    assert_eq!(observe(left), ProcessCleanup::ProcessesRemaining);
+    assert_eq!(observe_echo(left), ProcessCleanup::ProcessesRemaining);
     left.kill().unwrap();
     assert!(!left.wait().unwrap().success());
     let [one, two] = pending;
-    let batch = vec![(one, observe(left)), (two, observe(right))];
+    let batch = vec![(one, observe_echo(left)), (two, observe_echo(right))];
     assert!(matches!(
         queue.recover_custodied(batch),
         Err(ReleaseError::Observation(RecoveryError::ProcessesRemaining))
@@ -826,11 +829,11 @@ fn live_second_child_blocks_disposal_of_both_custodied_areas() {
     assert_eq!(outputs, [1u64.to_le_bytes(), 2u64.to_le_bytes()]);
     let one = first.recovery(&queue).unwrap();
     let two = second.recovery(&queue).unwrap();
-    assert_eq!(observe(right), ProcessCleanup::ProcessesRemaining);
+    assert_eq!(observe_echo(right), ProcessCleanup::ProcessesRemaining);
     right.kill().unwrap();
     assert!(!right.wait().unwrap().success());
     queue
-        .recover_custodied(vec![(two, observe(right)), (one, observe(left))])
+        .recover_custodied(vec![(two, observe_echo(right)), (one, observe_echo(left))])
         .unwrap();
     assert!(fs::read_dir(areas).unwrap().next().is_none());
     assert_eq!(queue.start_batch(2).unwrap(), [(1, 2), (2, 2)]);

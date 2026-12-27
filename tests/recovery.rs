@@ -8,6 +8,8 @@ mod custody;
 mod loss;
 #[path = "recovery/stream.rs"]
 mod stream;
+#[path = "recovery/tracked.rs"]
+mod tracked;
 
 use biolab_core::queue::{ProcessCleanup, Queue, QueueError, RecoveryError, State, MAX_JOBS};
 use biolab_core::recovery::{GuardedAttempt, ReleaseError};

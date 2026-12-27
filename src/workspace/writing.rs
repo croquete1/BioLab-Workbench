@@ -46,6 +46,7 @@ enum Phase {
     Active,
     WriteUnconfirmed,
     Finished,
+    Discarded,
     Released,
 }
 
@@ -56,6 +57,10 @@ pub(crate) struct Custody {
 }
 
 impl Custody {
+    pub(crate) fn root_id(&self) -> super::inventory::FileId {
+        self.site.parent_id
+    }
+
     pub(crate) fn new(work: &TaskWorkspace, plan: &OutputPlan) -> Result<Self, WorkspaceError> {
         work.verify_location()?;
         let site = Arc::new(RemovalSite {
@@ -126,7 +131,7 @@ impl Custody {
         match self.phase {
             Phase::Active | Phase::Released => Ok(()),
             Phase::WriteUnconfirmed => Err(WorkspaceError::WriteUnconfirmed),
-            Phase::Finished => Err(WorkspaceError::IdentityChanged),
+            Phase::Finished | Phase::Discarded => Err(WorkspaceError::IdentityChanged),
         }
     }
 
@@ -165,7 +170,36 @@ impl Custody {
         work: &mut TaskWorkspace,
         plan: &OutputPlan,
     ) -> Result<(), WorkspaceError> {
-        self.remove(work, plan)
+        self.remove(work, plan)?;
+        self.phase = Phase::Discarded;
+        Ok(())
+    }
+
+    pub(crate) fn check_discard(
+        &self,
+        work: &TaskWorkspace,
+        plan: &OutputPlan,
+    ) -> Result<(), WorkspaceError> {
+        match self.phase {
+            Phase::Active | Phase::WriteUnconfirmed => self.verify(work, plan).map(drop),
+            Phase::Discarded | Phase::Released => self.verify_released(work),
+            Phase::Finished => Err(WorkspaceError::IdentityChanged),
+        }
+    }
+
+    /// Conservar a prova local em caso de falha de publicação da fila. Uma
+    /// remoção parcial fica em Finished e nunca aceita um novo inventário.
+    pub(crate) fn discard(
+        &mut self,
+        work: &mut TaskWorkspace,
+        plan: &OutputPlan,
+    ) -> Result<Arc<RemovalSite>, WorkspaceError> {
+        match self.phase {
+            Phase::Active | Phase::WriteUnconfirmed => self.finish(work, plan)?,
+            Phase::Discarded | Phase::Released => self.verify_released(work)?,
+            Phase::Finished => return Err(WorkspaceError::IdentityChanged),
+        }
+        Ok(Arc::clone(&self.site))
     }
 
     fn verify_released(&self, work: &TaskWorkspace) -> Result<(), WorkspaceError> {
@@ -341,7 +375,7 @@ fn parents(relative: &str) -> impl Iterator<Item = &str> {
     relative.match_indices('/').map(|(i, _)| &relative[..i])
 }
 
-pub(super) fn create_exclusive(path: &Path) -> io::Result<File> {
+pub(crate) fn create_exclusive(path: &Path) -> io::Result<File> {
     let mut options = OpenOptions::new();
     #[cfg(unix)]
     {
@@ -358,7 +392,7 @@ pub(super) fn create_exclusive(path: &Path) -> io::Result<File> {
 }
 
 #[cfg(unix)]
-pub(super) fn handle_id(file: &File) -> Result<(u64, u64), WorkspaceError> {
+pub(crate) fn handle_id(file: &File) -> Result<(u64, u64), WorkspaceError> {
     use std::os::unix::fs::MetadataExt;
     let metadata = file.metadata()?;
     if !metadata.is_file() || metadata.nlink() != 1 {
@@ -368,7 +402,7 @@ pub(super) fn handle_id(file: &File) -> Result<(u64, u64), WorkspaceError> {
 }
 
 #[cfg(windows)]
-pub(super) fn handle_id(file: &File) -> Result<(u64, u64), WorkspaceError> {
+pub(crate) fn handle_id(file: &File) -> Result<(u64, u64), WorkspaceError> {
     let info = winapi_util::file::information(file)?;
     if super::windows_handle::is_reparse(&info) || info.number_of_links() != 1 {
         return Err(WorkspaceError::ForbiddenEntry);

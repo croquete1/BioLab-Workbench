@@ -5,6 +5,19 @@
 //! passam a `interrupted`; nunca são retomadas nem dadas como concluídas sem decisão
 //! explícita. Não executa nada: não há executor, processos nem adaptadores aqui.
 
+mod diff;
+mod review;
+mod storage;
+mod tracked;
+pub use diff::{describe_tracked_reopening, ChangedField, JobDifference, ReopeningDifferences};
+pub use review::{AreaReview, AreaStatus, AttemptInfo, RecoveryReport};
+use storage::{OpenMode, TrackedFile};
+pub(crate) use tracked::Binding;
+use tracked::Tracking;
+pub use tracked::{
+    check_tracked_reopening, TrackedSnapshot, MAX_TRACKED_BYTES, MAX_TRACKED_PAIR_BYTES,
+};
+
 use crate::{exchange::Status, valid_identifier};
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::fmt::{self, Write as _};
@@ -251,6 +264,14 @@ pub enum QueueError {
     DurabilityUncertain(io::Error),
     /// A instância sofreu uma falha pós-substituição e tem de ser reaberta.
     ReopenRequired,
+    /// Para esta fila, o arranque e a retoma exigem a guarda da área.
+    CustodyRequired,
+    /// O registo da área não corresponde à guarda ou à raiz indicadas.
+    BindingMismatch,
+    /// O ficheiro da fila mudou fora desta abertura.
+    DocumentChanged,
+    /// Para cancelar uma interrupção com área é necessária a fotografia revista.
+    SnapshotRequired,
     Io(io::Error),
 }
 
@@ -282,6 +303,10 @@ impl fmt::Display for QueueError {
                 error.kind()
             ),
             Self::ReopenRequired => f.write_str("reabrir a fila antes de alterar"),
+            Self::CustodyRequired => f.write_str("operação exige custódia da área"),
+            Self::BindingMismatch => f.write_str("registo da área incompatível com a tentativa"),
+            Self::DocumentChanged => f.write_str("ficheiro da fila alterado fora desta abertura"),
+            Self::SnapshotRequired => f.write_str("cancelamento exige fotografia da fila interrompida"),
             Self::Io(error) => write!(f, "erro de E/S: {}", error.kind()),
         }
     }
@@ -300,6 +325,7 @@ impl From<io::Error> for QueueError {
 #[derive(Debug)]
 pub struct Queue {
     path: PathBuf,
+    tracked: Option<TrackedFile>,
     // A alocação sobrevive só enquanto houver observações desta abertura.
     // Nem reabrir o mesmo TSV permite reaproveitar uma confirmação anterior.
     opening: Arc<()>,
@@ -420,6 +446,14 @@ impl Queue {
         path: &Path,
         sync_directory: fn(&Path) -> io::Result<()>,
     ) -> Result<Self, QueueError> {
+        Self::open_storage(path, sync_directory, OpenMode::Legacy)
+    }
+
+    fn open_storage(
+        path: &Path,
+        sync_directory: fn(&Path) -> io::Result<()>,
+        mode: OpenMode,
+    ) -> Result<Self, QueueError> {
         // Fixar a resolução relativa antes de adquirir o bloqueio. Uma mudança
         // posterior de cwd não pode redirecionar a escrita nem a limpeza.
         let path = std::path::absolute(path)?;
@@ -441,25 +475,7 @@ impl Queue {
             .into());
         }
         let lock = LockGuard::acquire(&path)?;
-        let jobs = match fs::symlink_metadata(&path) {
-            Ok(metadata) => {
-                if !metadata.is_file() {
-                    return Err(QueueError::Corrupt { line: 0 });
-                }
-                if metadata.len() > MAX_FILE_BYTES {
-                    return Err(QueueError::FileTooLarge);
-                }
-                // O tamanho observado antes da abertura pode estar desatualizado.
-                // Ler apenas até ao limite mais um byte, sem aceitar um prefixo truncado.
-                let mut bytes = Vec::new();
-                fs::File::open(&path)?
-                    .take(MAX_FILE_BYTES + 1)
-                    .read_to_end(&mut bytes)?;
-                parse_document(&bytes)?
-            }
-            Err(error) if error.kind() == io::ErrorKind::NotFound => Vec::new(),
-            Err(error) => return Err(error.into()),
-        };
+        let (jobs, tracked) = mode.load(&path)?;
         let next_id = jobs.last().map_or(1, |job| job.id + 1);
         let keys = jobs
             .iter()
@@ -473,6 +489,7 @@ impl Queue {
             .collect();
         let mut queue = Self {
             path,
+            tracked,
             opening: Arc::new(()),
             jobs,
             keys,
@@ -670,6 +687,7 @@ impl Queue {
     /// Um registo legado com tentativas esgotadas devolve erro até cancelamento explícito;
     /// não ultrapassa silenciosamente a primeira tarefa da fila.
     pub fn start_next(&mut self) -> Result<Option<u64>, QueueError> {
+        self.require_legacy()?;
         let Some(id) = self.next_for_start()?.map(|job| job.id) else {
             return Ok(None);
         };
@@ -681,7 +699,7 @@ impl Queue {
     /// Devolve (id, tentativa) só após commit; não inicia processos nem reserva recursos.
     /// Se uma tarefa selecionada esgotou as tentativas, não grava nenhum prefixo.
     pub fn start_batch(&mut self, limit: usize) -> Result<Vec<(u64, u32)>, QueueError> {
-        self.ensure_writable()?;
+        self.require_legacy()?;
         if limit > MAX_JOBS {
             return Err(QueueError::Full);
         }
@@ -691,9 +709,17 @@ impl Queue {
             job.validate_transition(State::Running)?;
             started.push((id, job.attempts + 1));
         }
-        let Some(&(last_id, _)) = started.last() else {
-            return Ok(started);
-        };
+        if let Some(&(last_id, _)) = started.last() {
+            self.commit_prefix(last_id, None)?;
+        }
+        Ok(started)
+    }
+
+    fn commit_prefix(
+        &mut self,
+        last_id: u64,
+        tracking: Option<Tracking>,
+    ) -> Result<(), QueueError> {
         // O índice FIFO é ordenado por ID e contém exatamente as tarefas queued.
         // O último ID selecionado identifica o prefixo sem um índice temporário.
         let selected = |job: &Job| job.state == State::Queued && job.id <= last_id;
@@ -704,7 +730,7 @@ impl Queue {
                 (job.state, job.attempts)
             }
         });
-        self.commit(&text, |queue| {
+        self.commit_with_tracking(&text, tracking, |queue| {
             for job in &mut queue.jobs {
                 if selected(job) {
                     queue.queued.remove(&job.id);
@@ -712,8 +738,7 @@ impl Queue {
                     job.attempts += 1;
                 }
             }
-        })?;
-        Ok(started)
+        })
     }
 
     /// Regista um resultado apenas se corresponder à tentativa atual em running.
@@ -855,7 +880,7 @@ impl Queue {
     }
 
     pub fn cancel(&mut self, id: u64) -> Result<(), QueueError> {
-        self.transition(id, State::Cancelled)
+        self.cancel_batch(&[id])
     }
 
     /// Regista uma interrupção conhecida de uma tarefa running.
@@ -880,6 +905,7 @@ impl Queue {
     /// Recoloca tarefas interrompidas em FIFO por ID numa única substituição.
     /// IDs repetidos contam uma vez. Uma tentativa esgotada invalida o lote inteiro.
     pub fn requeue_batch(&mut self, ids: &[u64]) -> Result<(), QueueError> {
+        self.require_legacy()?;
         self.mark_batch(ids, State::Queued)
     }
 
@@ -908,6 +934,7 @@ impl Queue {
         &mut self,
         observations: &[(&InterruptedAttempt, ProcessCleanup)],
     ) -> Result<(), RecoveryError> {
+        self.require_legacy()?;
         self.requeue_checked(observations.iter().copied())
     }
 
@@ -954,14 +981,16 @@ impl Queue {
         if ids.len() > MAX_JOBS {
             return Err(QueueError::Full);
         }
-        if let [id] = ids {
+        if let (false, [id]) = (self.is_tracked(), ids) {
             return self.transition(*id, to);
         }
         let mut staged = HashSet::new();
         for &id in ids {
-            self.get(id)
-                .ok_or(QueueError::UnknownJob)?
-                .validate_transition(to)?;
+            let job = self.get(id).ok_or(QueueError::UnknownJob)?;
+            if self.is_tracked() && to == State::Cancelled && job.state == State::Interrupted {
+                return Err(QueueError::SnapshotRequired);
+            }
+            job.validate_transition(to)?;
             staged.insert(id);
         }
         self.commit_marks(&staged, to)
@@ -979,7 +1008,12 @@ impl Queue {
             };
             (state, job.attempts)
         });
-        self.commit(&text, |queue| {
+        let tracking = if to == State::Queued {
+            self.without_bindings(staged)?
+        } else {
+            None
+        };
+        self.commit_with_tracking(&text, tracking, |queue| {
             for job in &mut queue.jobs {
                 if staged.contains(&job.id) {
                     if to == State::Queued {
@@ -995,6 +1029,7 @@ impl Queue {
 
     /// Alteração administrativa por ID. Para respostas assíncronas usar `requeue_observed`.
     pub fn requeue(&mut self, id: u64) -> Result<(), QueueError> {
+        self.require_legacy()?;
         self.transition(id, State::Queued)
     }
 
@@ -1033,10 +1068,25 @@ impl Queue {
     /// Uma falha antes do rename preserva o estado anterior. Depois do rename,
     /// os dados novos já são visíveis; uma falha de sync não permite desfazê-los.
     fn commit(&mut self, text: &str, apply: impl FnOnce(&mut Self)) -> Result<(), QueueError> {
+        self.commit_with_tracking(text, None, apply)
+    }
+
+    fn commit_with_tracking(
+        &mut self,
+        text: &str,
+        replacement: Option<Tracking>,
+        apply: impl FnOnce(&mut Self),
+    ) -> Result<(), QueueError> {
         self.ensure_writable()?;
         // A alteração preparada só passa para a memória após a substituição.
         // Não clonar as tarefas que não mudam; manter o mesmo protocolo de I/O.
-        save_atomic(&self.path, text)?;
+        if let Some(file) = &mut self.tracked {
+            file.publish(&self.path, &self.jobs, text, replacement)?;
+        } else if replacement.is_some() {
+            return Err(QueueError::BindingMismatch);
+        } else {
+            save_atomic(&self.path, text)?;
+        }
         apply(self);
         self.next_id = self.jobs.last().map_or(1, |job| job.id + 1);
         if let Err(error) = (self.sync_directory)(&self.path) {
@@ -1111,9 +1161,13 @@ pub fn check_reopening(input: &[u8]) -> Result<Option<ReopeningSummary>, QueueEr
         .windows(REOPENING_BOUNDARY.len())
         .position(|window| window == REOPENING_BOUNDARY)
         .ok_or(QueueError::Corrupt { line: 0 })?;
-    let mut expected = parse_document(&input[..=boundary])?;
+    let expected = parse_document(&input[..=boundary])?;
     // Um segundo separador não é uma linha de tarefa válida.
     let observed = parse_document(&input[boundary + REOPENING_BOUNDARY.len()..])?;
+    Ok(compare_reopening(expected, &observed))
+}
+
+fn compare_reopening(mut expected: Vec<Job>, observed: &[Job]) -> Option<ReopeningSummary> {
     let mut summary = ReopeningSummary {
         job_count: expected.len(),
         running_to_interrupted: 0,
@@ -1132,7 +1186,7 @@ pub fn check_reopening(input: &[u8]) -> Result<Option<ReopeningSummary>, QueueEr
         job.state = recovered_state(job.state);
     }
     // A igualdade estrutural inclui identificador, chave, adaptador, estado e tentativas.
-    Ok((expected == observed).then_some(summary))
+    (expected == observed).then_some(summary)
 }
 
 /// Valida um ficheiro de fila completo, sem o abrir nem bloquear (para descrição só de leitura).
@@ -1219,7 +1273,26 @@ fn sync_parent(path: &Path) -> io::Result<()> {
 
 /// Sincroniza o temporário e substitui por `rename`. A sincronização posterior
 /// do diretório é responsabilidade do chamador, que distingue as duas fases.
-fn save_atomic(path: &Path, text: &str) -> io::Result<()> {
+fn save_atomic(path: &Path, text: &str) -> Result<(), QueueError> {
+    replace_file(
+        path,
+        text,
+        |path| {
+            fs::OpenOptions::new()
+                .write(true)
+                .create_new(true)
+                .open(path)
+        },
+        |_| Ok(()),
+    )
+}
+
+fn replace_file<T>(
+    path: &Path,
+    text: &str,
+    create: fn(&Path) -> io::Result<fs::File>,
+    before_rename: impl FnOnce(&fs::File) -> Result<T, QueueError>,
+) -> Result<T, QueueError> {
     path.file_name()
         .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "caminho sem nome"))?;
     // Nunca remover um candidato preexistente: o nome/PID não prova propriedade.
@@ -1232,22 +1305,23 @@ fn save_atomic(path: &Path, text: &str) -> io::Result<()> {
         match fs::symlink_metadata(&temporary) {
             Ok(_) => continue,
             Err(error) if error.kind() == io::ErrorKind::NotFound => {}
-            Err(error) => return Err(error),
+            Err(error) => return Err(error.into()),
         }
-        let mut file = match fs::OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .open(&temporary)
-        {
+        let mut file = match create(&temporary) {
             Ok(file) => file,
             Err(error) if error.kind() == io::ErrorKind::AlreadyExists => continue,
-            Err(error) => return Err(error),
+            Err(error) => return Err(error.into()),
         };
         let result = file
             .write_all(text.as_bytes())
-            .and_then(|_| file.sync_all());
+            .and_then(|_| file.sync_all())
+            .map_err(QueueError::from)
+            .and_then(|()| before_rename(&file));
         drop(file);
-        let result = result.and_then(|_| fs::rename(&temporary, path));
+        let result = result.and_then(|value| {
+            fs::rename(&temporary, path)?;
+            Ok(value)
+        });
         if result.is_err() {
             // Apenas este candidato foi criado pela operação atual. Pressupõe
             // um diretório local de confiança, sem substituição concorrente.
@@ -1258,7 +1332,8 @@ fn save_atomic(path: &Path, text: &str) -> io::Result<()> {
     Err(io::Error::new(
         io::ErrorKind::AlreadyExists,
         "sem nome temporário disponível para a fila",
-    ))
+    )
+    .into())
 }
 
 #[cfg(test)]
@@ -1461,6 +1536,110 @@ mod tests {
 
     fn fail_sync(_: &Path) -> io::Result<()> {
         Err(io::Error::other("falha sintética depois de rename"))
+    }
+
+    #[test]
+    fn tracked_sync_failure_keeps_the_visible_prefix_and_requires_reopening() {
+        use crate::recovery::ReleaseError;
+        use crate::workspace::{OutputPlan, Quota};
+        let fixture = Fixture::new();
+        let path = fixture.file();
+        let root = fixture.0.join("areas");
+        fs::create_dir(&root).unwrap();
+        let mut queue = Queue::create_tracked(&path, &root).unwrap();
+        queue.submit_batch(&[("a", "x"), ("b", "x")]).unwrap();
+        let quota = Quota {
+            max_files: 0,
+            max_total_bytes: 0,
+            max_entries: 1,
+        };
+        let requests = queue
+            .jobs()
+            .iter()
+            .map(|job| (job.clone(), OutputPlan::new(&[], quota).unwrap()))
+            .collect();
+        queue.sync_directory = fail_sync;
+        assert!(matches!(
+            queue.start_custodied_batch(&root, requests),
+            Err(ReleaseError::Queue(QueueError::DurabilityUncertain(_)))
+        ));
+        let visible = TrackedSnapshot::parse(&fs::read(&path).unwrap()).unwrap();
+        assert_eq!(queue.jobs(), visible.jobs());
+        assert_eq!(visible.inspect_areas(&root).unwrap().matching_metadata, 2);
+        assert!(matches!(queue.cancel(1), Err(QueueError::ReopenRequired)));
+        drop(queue);
+        assert!(matches!(
+            Queue::open_storage(&path, fail_sync, OpenMode::Existing),
+            Err(QueueError::DurabilityUncertain(_))
+        ));
+        let mut queue = Queue::open_tracked(&path).unwrap();
+        let snapshot = TrackedSnapshot::parse(&fs::read(&path).unwrap()).unwrap();
+        assert_eq!(snapshot.inspect_areas(&root).unwrap().interrupted, 2);
+        queue.sync_directory = fail_sync;
+        assert!(matches!(
+            queue.cancel_reviewed(&snapshot, &[2, 1]),
+            Err(QueueError::DurabilityUncertain(_))
+        ));
+        drop(queue);
+        let queue = Queue::open_tracked(&path).unwrap();
+        let review = queue.inspect_areas(&root).unwrap();
+        assert_eq!((review.pending_terminal, review.matching_metadata), (2, 2));
+    }
+
+    #[test]
+    fn tracked_removals_never_replay_after_uncertain_publication() {
+        use crate::recovery::ReleaseError;
+        use crate::workspace::{OutputPlan, Quota};
+        let fixture = Fixture::new();
+        let path = fixture.file();
+        let root = fixture.0.join("areas");
+        fs::create_dir(&root).unwrap();
+        let mut queue = Queue::create_tracked(&path, &root).unwrap();
+        queue.submit_batch(&[("a", "x"), ("b", "x")]).unwrap();
+        let quota = Quota {
+            max_files: 0,
+            max_total_bytes: 0,
+            max_entries: 1,
+        };
+        let requests = queue
+            .jobs()
+            .iter()
+            .map(|job| (job.clone(), OutputPlan::new(&[], quota).unwrap()))
+            .collect();
+        let mut owners = queue.start_custodied_batch(&root, requests).unwrap();
+        queue.interrupt(1).unwrap();
+        queue.succeed(2).unwrap();
+        let empty = ProcessCleanup::ConfirmedEmpty;
+        let pending = owners[0].recovery(&queue).unwrap();
+        queue.sync_directory = fail_sync;
+        assert!(matches!(
+            queue.recover_custodied(vec![(pending, empty)]),
+            Err(ReleaseError::Observation(RecoveryError::Queue(
+                QueueError::DurabilityUncertain(_)
+            )))
+        ));
+        assert_eq!(queue.get(1).unwrap().state, State::Queued);
+        assert!(matches!(
+            owners[1].terminal(&queue),
+            Err(ReleaseError::Queue(QueueError::ReopenRequired))
+        ));
+        let snapshot = TrackedSnapshot::parse(&fs::read(&path).unwrap()).unwrap();
+        assert_eq!(snapshot.binding_count(), 1);
+        assert_eq!(snapshot.inspect_areas(&root).unwrap().matching_metadata, 1);
+        drop(queue);
+        let mut queue = Queue::open_tracked(&path).unwrap();
+        assert!(owners[0].recovery(&queue).is_err());
+        queue.sync_directory = fail_sync;
+        assert!(matches!(
+            queue.finish_custodied(vec![(owners[1].terminal(&queue).unwrap(), empty)]),
+            Err(ReleaseError::Queue(QueueError::DurabilityUncertain(_)))
+        ));
+        drop(queue);
+        let queue = Queue::open_tracked(&path).unwrap();
+        assert!(owners[1].terminal(&queue).is_err());
+        assert_eq!(queue.get(2).unwrap().state, State::Succeeded);
+        assert!(queue.inspect_areas(&root).unwrap().areas.is_empty());
+        assert!(fs::read_dir(root).unwrap().next().is_none());
     }
 
     #[test]
