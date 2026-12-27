@@ -2581,7 +2581,15 @@ def run_windows(
 
                 if candidate_dir is None or candidate_spec is None:
                     raise SandboxError("resultado Windows sem candidato validado")
-                metrics = parse_marked_result(probe_output, candidate_spec, expanded_size)
+                try:
+                    metrics = parse_marked_result(probe_output, candidate_spec, expanded_size)
+                except ValueError as error:
+                    from .f01_artifact_smoke import _failure_tail
+
+                    tail = _failure_tail(probe_output.decode("utf-8", "replace"))
+                    raise SandboxError(
+                        f"{error}; código 0x{exit_code.value:08X}{tail}"
+                    ) from error
                 if {item.name for item in root.iterdir()} != {"probe-startup.log"}:
                     raise SandboxError("o processo criou ficheiros fora do output permitido")
             else:
