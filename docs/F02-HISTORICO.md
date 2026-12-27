@@ -22,6 +22,12 @@ No [commit `19be381`](https://github.com/croquete1/BioLab-Workbench/commit/19be3
 
 Um teste adicional sobre esse código reproduziu nos dois sistemas a aceitação de um eco válido produzido noutra pasta. A correção na [entrega partilhada](QUEUE.md#entrega-vinculada-ao-supervisor) liga também a conclusão normal aos canais originais. A proteção anterior na prova de perda não abrangia essa chamada. Sem mudança nos critérios de aceitação.
 
+### Falha intermitente da testemunha em Linux
+
+Sobre `9bc5a3270d3a0492a33b02dedff4fe3b7a5babbd`, em Linux x86-64 com quatro CPU e carga concorrente, uma de 15 rondas dos 67 casos de `exchange_process` falhou em dois casos de perda. A testemunha isolada, com 12 processos em paralelo, falhou 9 vezes em 4 224 ensaios. Nas duas falhas em que se registou o código de saída, o trabalhador tinha terminado com 2 e não com `SIGKILL`. Ao terminar o supervisor, o kernel fecha primeiro os descritores e só depois envia o sinal de morte do pai. O trabalhador podia ler EOF nesse intervalo, recusar o pedido truncado e sair.
+
+A testemunha passa a conservar a ponta de escrita e o supervisor fecha a sua cópia antes de se declarar pronto. Só o sinal do kernel pode agora terminar o trabalhador. Depois da correção passaram 1 392 ensaios da testemunha e 33 rondas dos 67 casos sob a mesma carga. O teste novo recusou as cinco execuções de uma versão em que a testemunha não conservava a cópia. A falha anterior em modo otimizado no Windows usa outro mecanismo de terminação. Não foi reproduzida nem explicada por esta correção.
+
 ## F02.2 · Perda do observador e reconciliação de tentativas
 
 Continuação local da reserva #11 pelo agente em `codex/f02-11-supervisao-nativa`. Base `92e87f866d093a22d2844a939ec77405fe215f19`, referência local de main `6fc9b2ace7e4bc77f627f80f83c955e0c932fe49`. Âmbito em `src/queue*`, `src/recovery*`, CLI, exemplo local, fixtures de processos, testes, mínimos de cobertura e documentação correspondente. Mantém-se a decisão de trabalhar offline, sem consultas remotas, publicação ou GitHub Actions.

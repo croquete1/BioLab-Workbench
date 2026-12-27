@@ -60,7 +60,7 @@ def _handshake(identifier: bytes | None) -> bool:
     return False
 
 
-def _supervisor(frame: bytes | None) -> None:
+def _supervisor(frame: bytes | None, delivery: tuple[int, int] | None = None) -> None:
     if sys.platform == "win32":
         from tests.fixtures import echo_windows
 
@@ -74,20 +74,27 @@ def _supervisor(frame: bytes | None) -> None:
         process_tree.become_subreaper()
         path = Path(__file__).resolve().with_name("adapter-process.py")
         mode = "limited-timeout" if frame is None else "limited-echo"
-        with subprocess.Popen(
+        require((frame is None) == (delivery is None))
+        source, target = os.pipe() if delivery is None else delivery
+        with os.fdopen(target, "wb") as writer, subprocess.Popen(
             [sys.executable, "-I", "-S", "-B", str(path), mode], env=_env(),
-            stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+            stdin=source, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
             close_fds=True,
         ) as child, limits.observe_process(child):
-            child.stdin.write(limits.RELEASE + _pid(os.getpid()))
-            child.stdin.flush()
+            os.close(source)
+            writer.write(limits.RELEASE + _pid(os.getpid()))
+            writer.flush()
             from tests.fixtures.echo_linux import verify_worker
 
             require(child.stdout.read(1) == limits.PROOF)
             verify_worker(child)
             if frame is not None:
-                require(child.stdin.write(frame[:128]) == 128)
-                child.stdin.flush()
+                require(writer.write(frame[:128]) == 128)
+                # Ao terminar um processo, o kernel fecha os descritores antes de
+                # enviar o sinal de morte do pai. O trabalhador podia ler EOF e
+                # sair sozinho nesse intervalo. Fechar já esta cópia obriga a
+                # testemunha a conservar a outra durante toda a prova.
+                writer.close()
             _ready(_pid(child.pid) + bytes(20))
     else:
         raise RuntimeError("unsupported")
@@ -167,11 +174,18 @@ def witness(*, attached: bool = False, shared: bool = False) -> None:
     require(sys.platform in ("win32", "linux"))
     require(not shared or attached)
     mode = "hold-shared" if shared else ("hold-frame" if attached else "hold")
-    with subprocess.Popen(
-        [sys.executable, "-I", "-S", "-B", str(Path(__file__).resolve()), mode],
+    # Em Linux a entrada do trabalhador pertence à testemunha. Sem EOF, só o
+    # sinal do kernel pode terminar o trabalhador após a perda do supervisor.
+    delivery = os.pipe() if attached and sys.platform == "linux" else ()
+    with ExitStack() as stack, subprocess.Popen(
+        [sys.executable, "-I", "-S", "-B", str(Path(__file__).resolve()), mode,
+         *map(str, delivery)],
         env=_env(), stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-        stderr=subprocess.DEVNULL, close_fds=True,
+        stderr=subprocess.DEVNULL, close_fds=True, pass_fds=delivery,
     ) as supervisor:
+        if delivery:
+            os.close(delivery[0])
+            stack.callback(os.close, delivery[1])
         try:
             if frame is not None:
                 require(supervisor.stdin.write(frame) == len(frame))
@@ -193,19 +207,23 @@ if __name__ == "__main__":
             witness()
         elif sys.argv[1:] in (["watch"], ["watch-shared"]):
             witness(attached=True, shared=sys.argv[1] == "watch-shared")
-        elif sys.argv[1:] in (["hold"], ["hold-frame"], ["hold-shared"]):
+        elif sys.argv[1:] == ["hold"] or sys.argv[1:2] in (["hold-frame"], ["hold-shared"]):
             from tests.fixtures.echo_frame import MAX_FRAME_BYTES
             from tests.fixtures.echo_storage import reserve, shared_delivery
 
-            frame = None
+            frame = delivery = None
             payload = b"proof"
-            if sys.argv[1:] in (["hold-frame"], ["hold-shared"]):
+            if sys.argv[1] != "hold":
+                expected = 2 if sys.platform == "linux" else 0
+                require(len(sys.argv) == 2 + expected)
+                if expected:
+                    delivery = (int(sys.argv[2]), int(sys.argv[3]))
                 frame = sys.stdin.buffer.read(MAX_FRAME_BYTES + 1)
                 fixed_identifier(frame)
                 payload = frame.partition(b"---\n")[2]
             with (shared_delivery() if sys.argv[1] == 'hold-shared' else reserve(1)) as (ready,):
                 require(ready(payload) == payload)
-                _supervisor(frame)
+                _supervisor(frame, delivery)
         else:
             raise SystemExit(64)
     except (OSError, ValueError, RuntimeError, subprocess.SubprocessError):
