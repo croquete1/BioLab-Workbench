@@ -1024,6 +1024,20 @@ impl Queue {
         if staged.is_empty() {
             return Ok(());
         }
+        let tracking = if to == State::Queued {
+            self.without_bindings(staged)?
+        } else {
+            None
+        };
+        self.commit_projection(staged, to, tracking)
+    }
+
+    fn commit_projection(
+        &mut self,
+        staged: &HashSet<u64>,
+        to: State,
+        tracking: Option<Tracking>,
+    ) -> Result<(), QueueError> {
         let text = serialize_projected(&self.jobs, |job| {
             let state = if staged.contains(&job.id) {
                 to
@@ -1032,11 +1046,6 @@ impl Queue {
             };
             (state, job.attempts)
         });
-        let tracking = if to == State::Queued {
-            self.without_bindings(staged)?
-        } else {
-            None
-        };
         self.commit_with_tracking(&text, tracking, |queue| {
             for job in &mut queue.jobs {
                 if staged.contains(&job.id) {
@@ -1642,6 +1651,63 @@ mod tests {
         let mut fresh = Queue::open_tracked(&path).unwrap();
         assert_eq!(fresh.submit("a", "fixture").unwrap(), 1);
         assert_eq!(fresh.submit("b", "fixture").unwrap(), 2);
+    }
+
+    #[test]
+    fn uncertain_mixed_publication_exposes_both_changes_and_requires_a_new_opening() {
+        use crate::recovery::ReleaseError;
+        use crate::workspace::{OutputPlan, Quota};
+        let fixture = Fixture::new();
+        let path = fixture.file();
+        let root = fixture.0.join("areas");
+        fs::create_dir(&root).unwrap();
+        let mut queue = Queue::create_tracked(&path, &root).unwrap();
+        queue
+            .submit_batch(&[("a", "x"), ("b", "x"), ("c", "x")])
+            .unwrap();
+        let quota = Quota {
+            max_files: 0,
+            max_total_bytes: 0,
+            max_entries: 1,
+        };
+        let requests = queue
+            .jobs()
+            .iter()
+            .map(|job| (job.clone(), OutputPlan::new(&[], quota).unwrap()))
+            .collect();
+        let mut owners = queue.start_custodied_batch(&root, requests).unwrap();
+        let [retry, finish, retained] = owners.as_mut_slice() else {
+            unreachable!()
+        };
+        queue.interrupt_batch(&[1, 3]).unwrap();
+        queue.fail(2).unwrap();
+        let empty = ProcessCleanup::ConfirmedEmpty;
+        queue.sync_directory = fail_sync;
+        assert!(matches!(
+            queue.reconcile_custodied(
+                vec![(retry.recovery(&queue).unwrap(), empty)],
+                vec![(finish.terminal(&queue).unwrap(), empty)],
+            ),
+            Err(ReleaseError::Queue(QueueError::DurabilityUncertain(_)))
+        ));
+        let current = TrackedSnapshot::parse(&fs::read(&path).unwrap()).unwrap();
+        assert_eq!(queue.jobs(), current.jobs());
+        assert_indexes(&queue);
+        assert_eq!(current.binding_count(), 1);
+        assert_eq!(current.inspect_areas(&root).unwrap().matching_metadata, 1);
+        assert_eq!(queue.get(1).unwrap().state, State::Queued);
+        assert_eq!(queue.get(2).unwrap().state, State::Failed);
+        assert!(matches!(
+            retained.recovery(&queue),
+            Err(ReleaseError::Queue(QueueError::ReopenRequired))
+        ));
+        drop(queue);
+        let queue = Queue::open_tracked(&path).unwrap();
+        assert_eq!(queue.jobs(), current.jobs());
+        assert_indexes(&queue);
+        assert!(retry.recovery(&queue).is_err());
+        assert!(finish.terminal(&queue).is_err());
+        assert!(retained.recovery(&queue).is_ok());
     }
 
     #[test]

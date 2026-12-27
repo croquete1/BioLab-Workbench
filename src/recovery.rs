@@ -2,15 +2,14 @@
 //! A associação aos processos e a observação da árvore cabem ao supervisor de confiança.
 
 mod output;
+mod reconcile;
 
 pub use output::{OutputStream, MAX_OUTPUT_CHUNK_BYTES};
 
 use crate::queue::{
-    Binding, InterruptedAttempt, Job, ProcessCleanup, Queue, QueueError, RecoveryError,
-    StorageSite, MAX_JOBS,
+    Binding, InterruptedAttempt, Job, ProcessCleanup, Queue, QueueError, RecoveryError, StorageSite,
 };
 use crate::workspace::{Custody, OutputPlan, RemovalSite, TaskWorkspace, WorkspaceError};
-use std::collections::HashSet;
 use std::fmt;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -404,39 +403,7 @@ impl Queue {
         &mut self,
         observations: Vec<(PendingFinish<'_>, ProcessCleanup)>,
     ) -> Result<(), ReleaseError> {
-        if !self.is_tracked() {
-            return Err(QueueError::BindingMismatch.into());
-        }
-        if observations.len() > MAX_JOBS {
-            return Err(QueueError::Full.into());
-        }
-        let mut ids = HashSet::with_capacity(observations.len());
-        for (pending, tree) in &observations {
-            if !Arc::ptr_eq(self.opening(), &pending.opening) {
-                return Err(ReleaseError::Observation(RecoveryError::DifferentOpening));
-            }
-            tree.require_empty().map_err(ReleaseError::Observation)?;
-            let guard = &pending.owner.guard;
-            guard.check_terminal(self)?;
-            if !ids.insert(guard.running.id) {
-                return Err(QueueError::DuplicateOutcome.into());
-            }
-        }
-        for (pending, _) in &observations {
-            let guard = &pending.owner.guard;
-            guard.custody.check_discard(&guard.workspace, &guard.plan)?;
-        }
-        self.check_document()?;
-        let mut sites = Vec::with_capacity(observations.len());
-        for (pending, _) in observations {
-            let guard = &mut pending.owner.guard;
-            sites.push(guard.custody.discard(&mut guard.workspace, &guard.plan)?);
-        }
-        if !sites.iter().all(|site| site.still_absent()) {
-            return Err(WorkspaceError::IdentityChanged.into());
-        }
-        self.forget_terminal_areas(&ids)?;
-        Ok(())
+        self.reconcile_custodied(Vec::new(), observations)
     }
 
     /// Para uma libertação individual, conferir a mesma abertura e o registo
@@ -459,44 +426,12 @@ impl Queue {
         &mut self,
         observations: Vec<(CustodyRecovery<'_>, ProcessCleanup)>,
     ) -> Result<(), ReleaseError> {
-        self.validate_requeue(
-            observations
-                .iter()
-                .map(|(pending, tree)| (&pending.attempt, *tree)),
-        )
-        .map_err(ReleaseError::Observation)?;
-        for (pending, _) in &observations {
-            let guard = &pending.owner.guard;
-            guard.custody.check_release(&guard.workspace, &guard.plan)?;
-        }
-        self.check_document()?;
-        // Cada remoção volta a conferir o inventário e a identidade. A
-        // publicação exige ainda a ausência de todos os destinos no fim.
-        let mut receipts = Vec::with_capacity(observations.len());
-        for (pending, tree) in observations {
-            receipts.push(pending.release_checked(tree)?);
-        }
-        self.requeue_receipts(receipts.iter())
-            .map_err(ReleaseError::Observation)
+        self.apply_custody_batch(observations, Vec::new())
     }
 
     /// Uma confirmação não é uma reserva. Revalidar o lote inteiro antes de
     /// gravar, incluindo cancelamentos e mudanças de tentativa ou de abertura.
     pub fn requeue_released(&mut self, released: &[&ReleasedAttempt]) -> Result<(), RecoveryError> {
-        self.requeue_receipts(released.iter().copied())
-    }
-
-    fn requeue_receipts<'a>(
-        &mut self,
-        released: impl ExactSizeIterator<Item = &'a ReleasedAttempt>,
-    ) -> Result<(), RecoveryError> {
-        self.requeue_checked(released.map(|release| {
-            let cleanup = if release.site.still_absent() {
-                ProcessCleanup::ConfirmedEmpty
-            } else {
-                ProcessCleanup::Unconfirmed
-            };
-            (&release.attempt, cleanup)
-        }))
+        self.requeue_checked(released.iter().copied().map(ReleasedAttempt::observation))
     }
 }

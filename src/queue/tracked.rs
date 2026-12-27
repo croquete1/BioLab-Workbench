@@ -2,8 +2,8 @@
 //! Nenhum campo lido do disco é uma guarda, uma observação de processo ou um caminho.
 
 use super::{
-    compare_reopening, parse_document, parse_number, serialize, sync_parent, Job, OpenMode, Queue,
-    QueueError, ReopeningSummary, State, MAX_ATTEMPTS, MAX_JOBS, MAX_JOB_ID,
+    compare_reopening, parse_document, parse_number, sync_parent, Job, OpenMode, Queue, QueueError,
+    ReopeningSummary, State, MAX_ATTEMPTS, MAX_JOBS, MAX_JOB_ID,
 };
 use crate::workspace::directory_id;
 use crate::workspace::inventory::{valid_attempt_name, AreaStamp, FileId};
@@ -385,9 +385,9 @@ impl Queue {
         Ok(())
     }
 
-    pub(super) fn without_bindings(
+    pub(super) fn without_bindings<'a>(
         &self,
-        ids: &HashSet<u64>,
+        ids: impl IntoIterator<Item = &'a u64>,
     ) -> Result<Option<Tracking>, QueueError> {
         let mut tracking = self.tracking().cloned();
         if let Some(tracking) = &mut tracking {
@@ -401,18 +401,25 @@ impl Queue {
         Ok(tracking)
     }
 
-    pub(crate) fn forget_terminal_areas(&mut self, ids: &HashSet<u64>) -> Result<(), QueueError> {
-        if ids.is_empty() {
-            return Ok(());
+    /// O estado das tarefas terminais é imutável. A mesma substituição retira
+    /// as duas classes de associação e só recoloca as tarefas interrompidas.
+    pub(crate) fn commit_reconciliation(
+        &mut self,
+        retries: &HashSet<u64>,
+        terminal: &HashSet<u64>,
+    ) -> Result<(), QueueError> {
+        if terminal.is_empty() {
+            return self.commit_marks(retries, State::Queued);
         }
-        let tracking = self.without_bindings(ids)?;
-        if tracking.is_none()
-            || !ids
+        if !self.is_tracked()
+            || !retries.is_disjoint(terminal)
+            || !terminal
                 .iter()
                 .all(|&id| self.get(id).is_some_and(|job| job.state.is_terminal()))
         {
             return Err(QueueError::BindingMismatch);
         }
-        self.commit_with_tracking(&serialize(&self.jobs), tracking, |_| {})
+        let tracking = self.without_bindings(retries.iter().chain(terminal))?;
+        self.commit_projection(retries, State::Queued, tracking)
     }
 }

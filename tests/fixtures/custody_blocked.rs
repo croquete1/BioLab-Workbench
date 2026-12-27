@@ -134,7 +134,7 @@ fn refusal(result: Result<(), ReleaseError>) -> std::io::Error {
 
 #[test]
 fn tracked_terminal_and_interrupted_areas_remain_attributable_after_os_refusal() {
-    for terminal in [false, true] {
+    for (retry, terminal) in [(true, false), (false, true), (true, true)] {
         for blocked in [0, 1] {
             let outer = TaskWorkspace::create(&std::env::temp_dir(), "blocked-tracked").unwrap();
             let path = outer.path().join("queue");
@@ -158,10 +158,16 @@ fn tracked_terminal_and_interrupted_areas_remain_attributable_after_os_refusal()
             for owner in &mut owners {
                 owner.write_output(&queue, "out/item", b"own").unwrap();
             }
-            if terminal {
-                queue.cancel_batch(&[1, 2]).unwrap();
-            } else {
-                queue.interrupt_batch(&[1, 2]).unwrap();
+            let cancelled: &[u64] = match (retry, terminal) {
+                (true, true) => &[2],
+                (false, true) => &[1, 2],
+                _ => &[],
+            };
+            queue.cancel_batch(cancelled).unwrap();
+            if retry {
+                queue
+                    .interrupt_batch(if terminal { &[1] } else { &[1, 2] })
+                    .unwrap();
             }
             let before = fs::read(&path).unwrap();
             let original = queue.inspect_areas(&areas).unwrap();
@@ -171,7 +177,12 @@ fn tracked_terminal_and_interrupted_areas_remain_attributable_after_os_refusal()
                 panic!("exigem-se duas guardas")
             };
             let result = with_blocked_unlink(&file, || {
-                if terminal {
+                if retry && terminal {
+                    queue.reconcile_custodied(
+                        vec![(left.recovery(&queue)?, empty)],
+                        vec![(right.terminal(&queue)?, empty)],
+                    )
+                } else if terminal {
                     queue.finish_custodied(vec![
                         (left.terminal(&queue)?, empty),
                         (right.terminal(&queue)?, empty),
@@ -190,7 +201,7 @@ fn tracked_terminal_and_interrupted_areas_remain_attributable_after_os_refusal()
             assert_eq!(fs::read(&path).unwrap(), before);
             let report = reopened.inspect_areas(&areas).unwrap();
             assert_eq!(report.areas.len(), 2);
-            assert_eq!(report.pending_terminal, if terminal { 2 } else { 0 });
+            assert_eq!(report.pending_terminal, cancelled.len());
             for (index, area) in report.areas.iter().enumerate() {
                 assert_eq!(area.name, original.areas[index].name);
                 assert_eq!(area.attempt, original.areas[index].attempt);
@@ -205,7 +216,7 @@ fn tracked_terminal_and_interrupted_areas_remain_attributable_after_os_refusal()
                 }
             }
             let failed = &mut owners[blocked];
-            if terminal {
+            if cancelled.contains(&((blocked + 1) as u64)) {
                 assert!(reopened
                     .finish_custodied(vec![(failed.terminal(&reopened).unwrap(), empty)])
                     .is_err());
@@ -214,7 +225,34 @@ fn tracked_terminal_and_interrupted_areas_remain_attributable_after_os_refusal()
             }
             assert_eq!(fs::read(&file).unwrap(), b"own");
             assert_eq!(fs::read(&path).unwrap(), before);
-            println!("tracked terminal={terminal} blocked_index={blocked} os_error={:?} queue_unchanged=true",error.raw_os_error());
+            println!("tracked retry={retry} terminal={terminal} blocked_index={blocked} os_error={:?} queue_unchanged=true",error.raw_os_error());
+            if retry && terminal {
+                // A guarda cuja remoção falhou fica retida. Só o outro membro
+                // pode ser apresentado novamente, após nova observação.
+                if blocked == 0 {
+                    reopened
+                        .finish_custodied(vec![(owners[1].terminal(&reopened).unwrap(), empty)])
+                        .unwrap();
+                } else {
+                    reopened
+                        .recover_custodied(vec![(owners[0].recovery(&reopened).unwrap(), empty)])
+                        .unwrap();
+                }
+                drop(reopened);
+                reopened = Queue::open_tracked(&path).unwrap();
+                let after = reopened.inspect_areas(&areas).unwrap();
+                assert_eq!(after.areas, [original.areas[blocked].clone()]);
+                assert_eq!(fs::read(&file).unwrap(), b"own");
+                assert_eq!(
+                    reopened.get(1).unwrap().state,
+                    if blocked == 0 {
+                        State::Interrupted
+                    } else {
+                        State::Queued
+                    }
+                );
+                assert_eq!(reopened.get(2).unwrap().state, State::Cancelled);
+            }
             drop(owners);
             drop(reopened);
             outer.finish().unwrap();

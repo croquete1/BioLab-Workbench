@@ -10,6 +10,7 @@ localmente em fab064f, Rust 1.100.1, Linux e Windows.
 F02 #11: exigir também a custódia, limites preventivos e reconfirmação local.
 F02 #11: registo persistente, perda das guardas, diagnóstico e processos reais.
 F02 #11: exigir continuidade da abertura e do bloqueio durante a custódia.
+F02 #11: reconciliação conjunta de retomas e limpezas terminais.
 A prova conjunta exige CI no SHA reconciliado.
 Alterações deliberadas da referência exigem revisão explícita.
 """
@@ -22,6 +23,7 @@ COMMON = {
         'queue::tests::tracked_lock_changed_during_sync_keeps_visible_state_and_requires_reopening',
         'queue::tests::tracked_removals_never_replay_after_uncertain_publication',
         'queue::tests::tracked_sync_failure_keeps_the_visible_prefix_and_requires_reopening',
+        'queue::tests::uncertain_mixed_publication_exposes_both_changes_and_requires_a_new_opening',
         'queue::tests::custodied_batch_sync_failure_requires_reopening_without_replaying',
         'queue::tests::uncertain_queue_sync_blocks_a_writer_even_when_its_job_did_not_change',
         'adapter::tests::catalog_canonical_order_and_numeric_versions',
@@ -291,6 +293,11 @@ COMMON = {
         'tracked::changes::no_cancel_prefix_is_recorded_for_invalid_repeated_or_stale_attempts',
         'tracked::changes::operator_never_targets_a_queue_copied_under_the_area_root',
         'tracked::changes::operator_reviews_interruptions_then_cancels_only_the_selected_attempts',
+        'tracked::reconcile::either_observation_or_inventory_can_stop_all_mixed_removals',
+        'tracked::reconcile::mixed_publication_failure_requires_fresh_observations_and_absence_of_both_names',
+        'tracked::reconcile::mixed_reconciliation_never_accepts_a_legacy_queue_or_another_binding',
+        'tracked::reconcile::mixed_settlement_retries_in_fifo_discards_partial_output_and_keeps_lost_areas',
+        'tracked::reconcile::stale_openings_and_reviewed_cancellation_invalidate_the_entire_mixed_batch',
         'loss::tracked_crash_preserves_the_identity_of_each_attempt_without_restoring_custody',
         'tracked::copied_marker_missing_area_and_wrong_root_are_never_confirmations',
         'tracked::explicit_format_never_converts_or_overwrites_an_existing_queue',
