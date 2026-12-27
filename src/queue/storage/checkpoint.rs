@@ -2,7 +2,7 @@
 //! correspondência com o documento visível. Nunca fornece uma fila a repor.
 use super::{
     create_exclusive, identity, read_bounded_file, replace_file,
-    snapshot::{Document, MAX_DOCUMENT_BYTES},
+    snapshot::{Document, Publication, MAX_DOCUMENT_BYTES},
     sync_parent, verify_bytes, FileId, QueueError,
 };
 use crate::queue::{parse_number, Job, State};
@@ -100,6 +100,24 @@ pub(super) fn images(contents: &[u8]) -> Result<(Image<'_>, Option<Image<'_>>), 
     Ok((first, second))
 }
 
+pub(super) fn locate(
+    visible: &[u8],
+    record: &[u8],
+) -> Result<Option<(Publication, FileId)>, QueueError> {
+    let (old, new) = images(record)?;
+    if old.data == visible {
+        let position = if new.is_some() {
+            Publication::Before
+        } else {
+            Publication::Settled
+        };
+        return Ok(Some((position, old.file)));
+    }
+    Ok(new
+        .filter(|next| next.data == visible)
+        .map(|next| (Publication::After, next.file)))
+}
+
 pub(super) fn path(queue: &Path) -> PathBuf {
     let mut name = queue.as_os_str().to_os_string();
     name.push(".checkpoint.lock");
@@ -134,17 +152,27 @@ impl Checkpoint {
     }
 
     pub(super) fn open(queue: &Path, current: Image<'_>) -> Result<Self, QueueError> {
+        Self::inspect(queue, current).map(|(record, _)| record)
+    }
+
+    pub(super) fn inspect(
+        queue: &Path,
+        current: Image<'_>,
+    ) -> Result<(Self, Publication), QueueError> {
         let (file, contents) = read_bounded_file(&path(queue), MAX_BYTES)?;
-        let (first, second) = images(&contents)?;
-        if first != current && second != Some(current) {
+        let (position, observed) =
+            locate(current.data, &contents)?.ok_or(QueueError::DocumentChanged)?;
+        if observed != current.file {
             return Err(QueueError::DocumentChanged);
         }
-        let pending = second.is_some();
-        Ok(Self {
-            file,
-            contents: contents.into_boxed_slice(),
-            pending,
-        })
+        Ok((
+            Self {
+                file,
+                contents: contents.into_boxed_slice(),
+                pending: position != Publication::Settled,
+            },
+            position,
+        ))
     }
 
     pub(super) fn verify(&self, queue: &Path) -> Result<(), QueueError> {

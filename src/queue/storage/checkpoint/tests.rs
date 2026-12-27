@@ -1,5 +1,5 @@
 use super::*;
-use crate::queue::scratch::ScratchQueue;
+use crate::queue::scratch::{check_local_reopening, inspect_local, ScratchQueue};
 use crate::queue::{ProcessCleanup, MAX_ATTEMPTS};
 use crate::recovery::AttemptId;
 use crate::workspace::TaskWorkspace;
@@ -103,6 +103,22 @@ fn owner_exit_either_side_of_rename_uses_only_the_visible_image() {
             })
             .collect::<Vec<_>>();
         assert_eq!(residue.len(), usize::from(point == "before"));
+        let visible = fs::read_to_string(&queue).unwrap();
+        let pair = format!("{visible}===\n{record}");
+        let report = inspect_local(&queue, &root).unwrap();
+        let (position, running) = if point == "before" {
+            (Publication::Before, 1)
+        } else {
+            (Publication::After, 2)
+        };
+        assert_eq!(report.summary.publication, position);
+        assert_eq!(report.pending.len(), running);
+        assert_eq!(report.summary.running, running);
+        assert!(check_local_reopening(&queue, &root, pair.as_bytes())
+            .unwrap()
+            .is_none());
+        assert_eq!(fs::read_to_string(path(&queue)).unwrap(), record);
+        assert_eq!(fs::read_to_string(&queue).unwrap(), visible);
         for _ in 0..2 {
             let store = ScratchQueue::open(&queue, &root).unwrap();
             assert_eq!(store.reserved_bytes(), 0);
@@ -119,6 +135,14 @@ fn owner_exit_either_side_of_rename_uses_only_the_visible_image() {
                 ]
             );
             single(&queue);
+            drop(store);
+            let checked = check_local_reopening(&queue, &root, pair.as_bytes())
+                .unwrap()
+                .unwrap();
+            assert_eq!(checked.running_to_interrupted, running);
+            let recovered = inspect_local(&queue, &root).unwrap();
+            assert_eq!(recovered.summary.publication, Publication::Settled);
+            assert_eq!(recovered.summary.interrupted, running);
             for (p, data) in &residue {
                 assert_eq!(fs::read(p).unwrap(), *data);
             }
@@ -145,8 +169,25 @@ fn failure_after_durable_intent_requires_reopen_even_when_the_rename_was_refused
     drop(store);
     assert_eq!(fs::read(&queue).unwrap(), original);
     assert_ne!(fs::read(path(&queue)).unwrap(), previous);
-    let mut store = ScratchQueue::open(&queue, &root).unwrap();
+    let pending = fs::read(path(&queue)).unwrap();
+    let pair = [original.as_slice(), b"===\n", &pending].concat();
+    let report = inspect_local(&queue, &root).unwrap();
+    assert_eq!(report.summary.publication, Publication::Before);
+    assert!(report.pending.is_empty());
+    assert!(check_local_reopening(&queue, &root, &pair)
+        .unwrap()
+        .is_none());
+    assert_eq!(fs::read(path(&queue)).unwrap(), pending);
+    drop(ScratchQueue::open(&queue, &root).unwrap());
     assert_eq!(fs::read(path(&queue)).unwrap(), previous);
+    assert_eq!(
+        check_local_reopening(&queue, &root, &pair)
+            .unwrap()
+            .unwrap()
+            .running_to_interrupted,
+        0
+    );
+    let mut store = ScratchQueue::open(&queue, &root).unwrap();
     assert_eq!(store.jobs().len(), 1);
     assert_eq!(store.start(&[(1, b"new")]).unwrap()[0].id().attempt, 1);
     single(&queue);
@@ -232,6 +273,9 @@ fn last_attempt_can_be_abandoned_but_never_retried_after_publication() {
     )
     .unwrap();
     fs::write(path(&queue), record).unwrap();
+    let inspected = inspect_local(&queue, &root).unwrap();
+    assert_eq!(inspected.pending.len(), 1);
+    assert!(inspected.pending[0].attempt_limit_reached);
     let mut store = ScratchQueue::open(&queue, &root).unwrap();
     let review = store
         .review(AttemptId {

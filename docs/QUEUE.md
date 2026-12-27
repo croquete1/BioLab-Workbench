@@ -32,7 +32,7 @@ Biblioteca de estado persistente das tarefas e pasta exclusiva de cada tentativa
 biolab-core describe-queue 1 < fila.tsv
 ```
 
-O alvo `queue` tem 48 testes ativos em Linux e 46 em Windows, três auxiliares executados em subprocessos e três medições manuais. O alvo `queue_cli` tem 19 testes. O alvo `recovery` tem 64 em Linux e 63 em Windows. Cobrem reabertura e mudança de diretório, 14 documentos corrompidos, 10 000 tarefas, limites de tentativas, idempotência, conflito entre oito aberturas e preservação do bloqueio e de temporários alheios. As duas provas de ligações simbólicas da fila só correm em Unix. A prova de persistência injeta falhas antes e depois do `rename` e verifica também a memória e os índices FIFO.
+O alvo `queue` tem 48 testes ativos em Linux e 46 em Windows, três auxiliares executados em subprocessos e três medições manuais. O alvo `queue_cli` tem 52 testes. O alvo `recovery` tem 116 em Linux e 115 em Windows. Cobrem reabertura e mudança de diretório, 14 documentos corrompidos, 10 000 tarefas, limites de tentativas, idempotência, conflito entre oito aberturas e preservação do bloqueio e de temporários alheios. As duas provas de ligações simbólicas da fila só correm em Unix. A prova de persistência injeta falhas antes e depois do `rename` e verifica também a memória e os índices FIFO.
 
 O bloqueio só coordena escritores cooperantes sobre o mesmo sidecar estável. A substituição exige o mesmo sistema de ficheiros local. As provas não simulam um corte de energia nem abrangem partilhas de rede.
 
@@ -412,6 +412,14 @@ A versão 2 acrescenta `<fila>.checkpoint.lock` na pasta privada do documento, a
 O [teste de interrupção](../src/queue/storage/checkpoint/tests.rs) termina o dono antes e depois de substituir a fila. A perda anterior ao `rename` pode deixar um candidato de metadados fora da raiz. A reabertura não o adota nem o apaga pelo nome. A verificação deteta uma fila antiga perante o registo conservado. Não autentica o escritor nem deteta a reposição conjunta de todos os objetos e identidades. Para esse cenário é necessária uma referência de confiança exterior.
 
 **Versão experimental 1.** A versão inicial deste PR não tinha registo de publicação. A v2 recusa a abertura operacional dessa fila. Conserve o original e use o diagnóstico só de leitura. Para continuar, apure o último estado com a fonte de confiança, resolva as interrupções com o responsável e submeta apenas trabalho novo e confirmado numa fila e raiz novas. Não crie um registo retroativo, não edite o cabeçalho e não repita uma entrega incerta. Os formatos da fila simples e da fila com áreas registadas não mudaram.
+
+### Diagnóstico local da fila transitória
+
+Os [comandos de inspeção](F02.md#inspecionar-a-fila-antes-de-reabrir) exigem a versão 2 e diretórios locais privados e estáveis. A [leitura](../src/queue/storage/snapshot/local.rs) adquire o bloqueio existente, verifica as identidades do cabeçalho e confronta os bytes e a identidade do ficheiro visível com a publicação. Antes de devolver o relatório volta a conferir os ficheiros, o bloqueio, as pastas e a presença de entradas. Uma alteração observada invalida o relatório completo. A leitura não adquire a reserva da pasta, não reproduz o registo nem lê o conteúdo de uma entrada desconhecida.
+
+`local_bindings_match` refere-se à observação local. `identity_verified` mantém-se falso porque os documentos não autenticam o autor nem a história dos objetos. A comparação do artefacto usa o descritor compilado e não valida os bytes de um executável instalado. Os relatórios omitem caminhos, chaves, identificadores do sistema de ficheiros e resumos do artefacto.
+
+`check-scratch-recovery` exige o par anterior completo, uma publicação local estabilizada, o mesmo cabeçalho, referência compatível quando aplicável e ausência de entradas visíveis nas reservas da fila. A pasta de entrega pode continuar ocupada por um supervisor. Compara todas as tarefas, incluindo chaves, ordem e tentativas. Só admite a passagem de todas as tarefas `running` a `interrupted`. Nesse caso o ficheiro tem de ter sido substituído no mesmo volume. Sem essas tarefas a identidade deve manter-se. O resultado não comprova a sequência temporal, a saída de processos, a custódia ou a disponibilidade das reservas.
 
 ### Eco com uma única fila
 

@@ -4,8 +4,8 @@
 //! de escritores concorrentes. A capacidade cobre apenas os objetos desta
 //! fila. Nenhuma operação adota ficheiros preexistentes ou apaga por nome.
 pub use super::storage::snapshot::{
-    check_publication, describe_document, Publication, ScratchSummary, MAX_DOCUMENT_BYTES,
-    MAX_PUBLICATION_BYTES,
+    check_local_reopening, check_publication, describe_document, inspect_local, PendingAttempt,
+    Publication, ScratchInspection, ScratchSummary, MAX_DOCUMENT_BYTES, MAX_PUBLICATION_BYTES,
 };
 
 #[cfg(any(test, windows))]
