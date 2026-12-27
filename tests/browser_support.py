@@ -24,6 +24,9 @@ DEVTOOLS_FLAGS = (
     *LOCAL_BROWSER_FLAGS,
     '--enable-automation', '--remote-debugging-address=127.0.0.1', '--remote-debugging-port=0',
 )
+# O lançador Chromium de Debian acrescenta esta opção às recebidas. Repetida sem
+# valor não muda o efeito. Todas as outras continuam a exigir uma só ocorrência.
+LAUNCHER_REPEATS = frozenset({'no-default-browser-check'})
 FORBIDDEN_SWITCHES = frozenset({
     'no-sandbox', 'disable-setuid-sandbox', 'disable-seccomp-filter-sandbox',
     'disable-namespace-sandbox', 'disable-gpu-sandbox', 'disable-web-security',
@@ -124,7 +127,7 @@ def workspace_browser_evidence(host: str, renderer: object, product: object,
         if name in FORBIDDEN_SWITCHES:
             raise RuntimeError('Opção incompatível com a prova local.')
         if name in required:
-            if name in seen or arg != required[name]:
+            if arg != required[name] or (name in seen and name not in LAUNCHER_REPEATS):
                 raise RuntimeError('Opção obrigatória repetida ou divergente.')
             seen.add(name)
     if seen != required.keys():

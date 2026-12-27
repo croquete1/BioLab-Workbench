@@ -261,6 +261,17 @@ class WorkspaceBrowserTests(unittest.TestCase):
                 support.workspace_browser_evidence('linux', 'Linux x86_64', 'Chromium/100.0.0.1',
                                                    [*self.flags, extra], self.profile)
 
+    def test_debian_launcher_may_repeat_only_the_default_browser_check(self):
+        def evidence(*extra):
+            return support.workspace_browser_evidence(
+                'linux', 'Linux x86_64', 'Chrome/156.0.8078.159', [*extra, *self.flags], self.profile)
+
+        self.assertIn('flags=verified', evidence('--no-default-browser-check'))
+        for flag in (*support.DEVTOOLS_FLAGS, '--no-default-browser-check=0'):
+            if flag != '--no-default-browser-check':
+                with self.subTest(flag=flag), self.assertRaises(RuntimeError):
+                    evidence(flag)
+
     def test_browser_requires_complete_effective_arguments(self):
         for value in (None, [], 'flags', [*self.flags, 0], ['x'] * 513,
                       [*self.flags, 'x' * 32769], self.flags[:-2]):

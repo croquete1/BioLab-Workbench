@@ -155,6 +155,7 @@ class CIRunnerTests(unittest.TestCase):
                 with (self.subTest(platform=platform, suite=name),
                       patch.object(ci.sys, 'platform', platform),
                       patch.object(ci.os, 'environ', {'GITHUB_STEP_SUMMARY': ''}),
+                      patch.object(ci.os, 'cpu_count', return_value=4),
                       patch.object(ci.unittest, 'TestLoader') as loader,
                       patch.object(ci, 'run_suite', return_value=7) as run):
                     self.assertEqual(ci.main([name]), 7)
@@ -165,7 +166,8 @@ class CIRunnerTests(unittest.TestCase):
                         stream=sys.stderr, minimum=ci.MIN_TESTS[name],
                         suite_name=name, summary=None,
                         module_minimums=ci.MIN_MODULE_TESTS[name],
-                        required_ids=ci.REQUIRED_TESTS[name], discovery_errors=())
+                        required_ids=ci.REQUIRED_TESTS[name], discovery_errors=(),
+                        **({'jobs': 4} if name == 'unit' else {}))
 
     def test_real_discovery_error_prevents_any_test_execution(self):
         # Exercitar TestLoader real, não um _FailedTest fabricado ou uma

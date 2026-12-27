@@ -120,6 +120,7 @@ LONG_MODULES = ('test_release_source', 'test_report_audit', 'test_a2_publication
                 'test_roadmap', 'test_metadata_report', 'test_benchmark_evidence',
                 'test_queue_matching', 'test_cli_exit')
 MAX_JOBS = 16
+DEFAULT_JOBS = 8
 MIN_TESTS = {name: sum(modules.values()) for name, modules in MIN_MODULE_TESTS.items()}
 # Skips observados e justificados nos runners de 64 bits do CI. Uma
 # nova exceção exige revisão explícita, inclusive quando muda a razão.
@@ -504,11 +505,14 @@ def run_suite(suite, *, allowed_skips, stream, minimum=1, summary=None,
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('suite', choices=PATTERNS)
-    parser.add_argument('--jobs', type=int, default=1, metavar='N',
-                        help='processos em simultâneo, um por módulo (só na suite unit)')
+    parser.add_argument('--jobs', type=int, metavar='N',
+                        help='processos em simultâneo, um por módulo (só na suite unit; '
+                             f'por defeito, um por CPU até {DEFAULT_JOBS})')
     parser.add_argument('--module', help=argparse.SUPPRESS)
     parser.add_argument('--report', help=argparse.SUPPRESS)
     args = parser.parse_args(argv)
+    if args.jobs is None:
+        args.jobs = min(DEFAULT_JOBS, os.cpu_count() or 1) if args.suite == 'unit' else 1
     if not 1 <= args.jobs <= MAX_JOBS or (args.jobs > 1 and args.suite != 'unit'):
         parser.error(f'--jobs aceita 1 a {MAX_JOBS} e só se aplica à suite unit.')
     if (args.module is None) != (args.report is None):
