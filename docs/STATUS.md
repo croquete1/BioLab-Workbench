@@ -8,6 +8,12 @@ A [aprovação do proprietário em regime F01 assistido](https://github.com/croq
 
 F01.2 e F01.3 continuam abertas. O job `upstream-smoke` foi ignorado nos dois runs. Mantêm-se todas as exclusões e adiamentos da #575. Antes de qualquer ensaio, demonstrar proveniência, composição e direitos do artefacto específico, qualificar o isolamento e obter revisão e autorização aplicáveis por sistema operativo. Nenhuma distribuição foi admitida.
 
+## F02.2 · Armazenamento durante a custódia
+
+Continuação local da reserva #11 pelo agente em `codex/f02-11-supervisao-nativa`, base `59d6e826b598e05fefa8d91c84acb31074b3ce14`, referência local de main `6fc9b2ace7e4bc77f627f80f83c955e0c932fe49`. Fila Rust, persistência, escrita por blocos, testes da recuperação, cobertura e documentação. Mantém-se o percurso local sem consultas remotas, GitHub Actions ou publicação.
+
+Aceitação antes da alteração. Aplicar a separação da fila e das áreas também na API direta, antes de criar ficheiros ou registar interrupções. A falta do bloqueio numa fila com áreas não deve criar um substituto. Conferir o diretório, o bloqueio original e o documento durante a abertura, incluindo entre blocos de uma saída, antes da confirmação e antes de remover áreas. Demonstrar a conservação dos bytes e dos estados em caso de divergência, a reabertura com o par original e o funcionamento do TSV v1. Nenhum restauro de posse a partir de metadados.
+
 ## F02.2 · Revisão e registo local de interrupções e cancelamentos
 
 Continuação da reserva local #11 pelo agente em `codex/f02-11-supervisao-nativa` sobre `dfdf58648364f898021c483281f880a4ae690361`. Âmbito em `src/queue.rs`, `src/queue/`, CLI e relatório, testes de fila e metadados, controlos de cobertura, exemplos e documentação. Referência local de main `6fc9b2ace7e4bc77f627f80f83c955e0c932fe49`, sem contacto externo, atualização de PRs ou GitHub Actions.

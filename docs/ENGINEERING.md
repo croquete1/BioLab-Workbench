@@ -14,6 +14,12 @@ Se a pasta continuar sujeita a limpeza automática até à reabertura da fila, u
 
 Uma validação seguida de remoção recursiva pode abranger ficheiros surgidos depois da validação. Testar alterações entre os dois passos, incluindo a cópia do marcador e a troca de diretório com o mesmo ficheiro. Se a remoção já começou, preservar qualquer resto e exigir reconciliação. Em particular, impedir que uma segunda tentativa de limpeza aceite um novo inventário. A ausência de escritores concorrentes continua a ser uma pré-condição.
 
+### Continuidade da escrita
+
+O nome de uma fila pode voltar a apontar para os mesmos bytes com outro bloqueio, ou até para os mesmos dois ficheiros numa pasta diferente. Na fila com áreas, capturar os identificadores da pasta e do bloqueio na guarda original. O documento muda com cada substituição legítima. Manter a sua identidade por abertura e voltar a comparar o conteúdo em cada entrega, mesmo quando a tarefa em memória continua em curso.
+
+Testar também a divergência posterior ao `rename`. Uma nova ligação física ao bloqueio durante a sincronização deixa uma alteração visível cuja confirmação falhou. Exigir reconciliação antes de gravar outra vez. A [prova com 10 000 tarefas](../tests/recovery/tracked/storage.rs) altera o último registo entre entregas da primeira tarefa e exige que a escrita conserve só os bytes anteriores.
+
 ### Identificação após a perda das guardas
 
 A abertura normal grava interrupções. Uma pré-visualização que a reutilizasse já teria alterado a fila quando o operador desistisse. Abrir o documento para revisão sem criar o bloqueio, libertá-lo antes de aguardar pela decisão e conferir o estado completo na abertura seguinte. Uma falha ao exibir o recibo pode surgir depois da substituição. Nesse caso indicar que a gravação já ocorreu e exigir nova leitura antes de repetir.

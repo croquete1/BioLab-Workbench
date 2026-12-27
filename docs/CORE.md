@@ -235,7 +235,7 @@ Os [testes por blocos](../tests/recovery/stream.rs) cobrem concorrência entre t
 biolab-core describe-queue 1 < fila.tsv
 ```
 
-O alvo `queue` tem 48 testes ativos em Linux e 46 em Windows, três auxiliares executados em subprocessos e três medições manuais. O alvo `queue_cli` tem sete testes. Cobrem reabertura e mudança de diretório, 14 documentos corrompidos, 10 000 tarefas, limites de tentativas, idempotência, conflito entre oito aberturas e preservação do bloqueio e de temporários alheios. As duas provas de ligações simbólicas só correm em Unix. A prova de persistência injeta falhas antes e depois do `rename` e verifica também a memória e os índices FIFO.
+O alvo `queue` tem 48 testes ativos em Linux e 46 em Windows, três auxiliares executados em subprocessos e três medições manuais. O alvo `queue_cli` tem 19 testes. O alvo `recovery` tem 64 em Linux e 63 em Windows. Cobrem reabertura e mudança de diretório, 14 documentos corrompidos, 10 000 tarefas, limites de tentativas, idempotência, conflito entre oito aberturas e preservação do bloqueio e de temporários alheios. As duas provas de ligações simbólicas da fila só correm em Unix. A prova de persistência injeta falhas antes e depois do `rename` e verifica também a memória e os índices FIFO.
 
 O bloqueio só coordena escritores cooperantes sobre o mesmo sidecar estável. A substituição exige o mesmo sistema de ficheiros local. As provas não simulam um corte de energia nem abrangem partilhas de rede.
 
@@ -362,6 +362,8 @@ O resultado marca a amostra, a posse, a ausência de processos, a retoma, a limp
 Para produção, a revisão independente deve cobrir a associação antes da primeira instrução não confiável, a continuidade da supervisão se o proprietário morrer, a terminação de toda a árvore e a prova de ausência de processos antes de libertar recursos ou retomar. Testar falha de captura, perda do supervisor, falha de observação, cancelamento concorrente, timeout e falha de limpeza. Uma observação inconclusiva não autoriza retoma. A API atual só regista metadados. O executor e alterações de isolamento estão fora da vertente A do [roadmap](ROADMAP.md).
 
 #### Fila com áreas registadas
+
+O documento e o bloqueio ficam sempre fora da raiz das áreas. A criação exige dois destinos novos e a reabertura exige o par existente. As [regras para pares incompletos](QUEUE-RECOVERY.md#continuidade-do-armazenamento) aplicam-se à API direta e ao terminal. Cada guarda conserva a identidade do bloqueio e da pasta em que foi criada a fila. A comparação por blocos volta a conferir os bytes antes de aceitar dados e a publicação exige uma nova conferência depois da sincronização. A guarda continua a exigir confirmação da árvore de processos antes de libertar as áreas.
 
 Para novas tarefas, [o formato opcional com áreas registadas](QUEUE-RECOVERY.md) conserva no mesmo documento o estado, a tentativa e os identificadores da pasta e do marcador. A [persistência](../src/queue/storage.rs) recusa documentos alterados por fora da abertura atual. A [conferência](../src/queue/review.rs) usa nomes observados na enumeração da raiz local. A [comparação](../src/queue/diff.rs) identifica os campos divergentes de cada ID mesmo quando as contagens coincidem.
 
