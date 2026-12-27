@@ -381,15 +381,45 @@ Usar o [lote consolidado](F01-REVIEW.md) para reconciliar receitas e âmbitos co
 | Prova residual | Estado | Aceitação exigida |
 |---|---|---|
 | F00 | Evidência na main | Fundação integrada em `8d80928`, CI pós-merge 2/2 PASS; reconciliação no roadmap desta árvore. Não autoriza execução científica |
-| F01.1 | Incompleta | Componentes selecionados e direitos, dependências e riscos auditados |
-| F01.2 | NOT_RUN para upstreams | Evidência autorizada de compatibilidade e custos de recursos em Windows/Linux, com ambiente isolado e sem serviços pagos |
+| F01.1 | Encerrada (#576, `6fc9b2a`) | Componentes selecionados e direitos, dependências e riscos auditados |
+| F01.2 | Encerrada em regime assistido, não independente (#591, `93398ef`) | Evidência autorizada de compatibilidade e custos de recursos em Windows/Linux, com ambiente isolado e sem serviços pagos |
 | Equivalência do contrato de integração | Seis testes de processo passaram em Windows/Linux nas três toolchains Rust no HEAD `403489e1b1a30e5b8d843611eb732eb3fc2786c9`; CI pré-merge [50633736610](https://github.com/croquete1/BioLab-Workbench/actions/runs/50633736610) e pós-merge [50634379279](https://github.com/croquete1/BioLab-Workbench/actions/runs/50634379279) passaram 8/8; integrado por squash em `d65568204a43de741487b680cc7396376f1d4c4a` | A prova cobre o descritor v1 e ida e volta do protocolo por stdin/stdout, rejeições antes de I/O, respostas truncadas/versão incorreta, saída não zero e stdout excedente com término do fixture. É sintética; não prova isolamento F02.3, autorização, compatibilidade científica ou funcionamento de upstream |
 | Revisão do ADR | Aprovação explícita do proprietário em regime F01 assistido (#111) | A escolha arquitetural está registada com justificação, riscos e condições de reabertura; não é revisão independente nem aprovação de execução |
-| Fecho do critério/publicação | Pendente | A matriz de aceitação F01 mantém F01.1 e F01.2 abertas; satisfazer os seus gates antes de declarar a fase concluída e atualizar o ROADMAP.md na main |
+| Fecho do critério/publicação | Proposto abaixo, à espera da aprovação do proprietário | F01.1 e F01.2 encerradas; a reconciliação abaixo compara os resultados reais com o contrato. Só depois da aprovação explícita do proprietário neste SHA se atualiza o ROADMAP.md |
 
 O [inventário dos perfis x64](F01-DISTRIBUTIONS.md) confirma que o âmbito do ensaio RDKit não fixa NumPy e Pillow. Manter a opção B da #111. As dependências específicas do adaptador ficam fora do núcleo Rust. O contrato sintético não resolve dependências nem concede autorização. Para aceitar a integração, associar a cada sistema o âmbito revisto, o resultado real do ensaio e as medições exigidas na F01.2.
 
 Enquanto F01.1/F01.2 ou os gates de integração aplicáveis estiverem abertos, manter o núcleo no âmbito de metadados e não integrar adaptadores científicos. O replaneamento (#40, ROADMAP.md) permite preparar software próprio autónomo e testes sintéticos sem função de execução. A decisão B é final para a arquitetura-base, mas não representa integração, autorização de adaptadores, equivalência funcional ou fecho da F01.3/F02.1.
+
+### Reconciliação dos smoke tests F01.2 com a opção B — proposta de aceitação da F01.3 (2026-12-27)
+
+Revisão técnica por agente, não independente, no regime F01 assistido. Esta secção propõe uma decisão documental. Só tem efeito com a aprovação explícita do proprietário, por item e no SHA revisto.
+
+Os três candidatos prioritários passaram nos smoke tests F01.2 em Linux e Windows ([F01-DISTRIBUTIONS.md](F01-DISTRIBUTIONS.md)). Cada resultado foi comparado com o que a opção B exige do núcleo e do contrato v1:
+
+| Medida | RDKit 2026.09.3 | OpenMM 8.6.1 | Mol* 5.13.1 |
+|---|---|---|---|
+| Runtime exigido | CPython 3.15.3 + NumPy 2.5.5 | CPython 3.14.11 + NumPy 2.5.5 (não há wheel cp315) | Node v22.24.0 + tslib 2.8.1 |
+| Pico de memória (Linux / Windows) | 63,7 / 42,9 MiB | 67,4 / 60,6 MiB | 91,3 / 91,6 MiB |
+| Tempo da sonda (Linux / Windows) | 544 / 435 ms | 416 / 420 ms | 367 / 423 ms |
+| Resultado da sonda | ≤ 4 096 bytes | ≤ 4 096 bytes | ≤ 4 096 bytes |
+| Run | [51989550959](https://github.com/croquete1/BioLab-Workbench/actions/runs/51989550959) | [52005943710](https://github.com/croquete1/BioLab-Workbench/actions/runs/52005943710) | [52038213840](https://github.com/croquete1/BioLab-Workbench/actions/runs/52038213840) |
+
+Leitura técnica:
+
+1. **Os candidatos não partilham um runtime.** O Mol* precisa de Node, e os candidatos Python seguem calendários diferentes: o RDKit 2026.9.3 tem wheels cp313 a cp315, mas o OpenMM 8.6.1 só chega a cp314. Um único processo, como um fork que ligasse os motores ao runtime principal, teria de alinhar o runtime ao candidato mais atrasado e ainda assim não carregaria o Mol*. A opção B põe cada adaptador no seu próprio processo e runtime, e o núcleo Rust não liga nenhum. É o modelo que os smoke tests exercitaram.
+2. **O isolamento foi por processo.** Cada candidato correu num processo próprio, com Docker sem rede no Linux e AppContainer com Job Object no Windows, e o núcleo não o carregou. Isto coincide com a fronteira do contrato v1 (um processo adaptador e um frame por stream), provada na #457 com um processo sintético.
+3. **As dimensões cabem no contrato.** Cada resultado tem no máximo 4 096 bytes (`MAX_RESULT_BYTES`), abaixo de `MAX_PAYLOAD_BYTES` (65 536), e o arranque e a operação levaram menos de 1 s. Os picos de memória (43 a 92 MiB) ficaram muito abaixo do limite de 512 MiB por processo usado nos smoke tests.
+4. **Dependências fora do núcleo.** NumPy, tslib e os runtimes Python e Node ficam no lado do adaptador. O `Cargo.lock` do núcleo não ganha crates por causa dos candidatos.
+
+**Proposta:** aceitar a F01.3 com a opção B. A comparação está feita (A rejeitada na #111), o contrato de integração v1 está provado por processo (#457) e os resultados reais da F01.2 confirmam o modelo de adaptadores externos com runtimes próprios.
+
+**Limites que não se resolvem aqui e passam para as fases seguintes:**
+
+- O contrato v1 só tem a operação `fixture-echo`. Nenhum candidato foi ainda chamado através do contrato. Operações reais e adaptadores por candidato pertencem à F02, com os seus gates.
+- Os smoke tests são medições de software com entradas sintéticas, em regime assistido e não independente. Não são validação científica, revisão independente nem autorização de integração ou redistribuição.
+- As limitações de proveniência aceites pelo proprietário (wheels e tarballs sem atestação) e os direitos dos recursos do viewer Mol* continuam registados.
+- O isolamento do produto (F02.3) e a gestão de recursos (F02/F09) não são provados pelo sandbox de CI.
 
 ## Codec de streams de adaptador (F02.1/F01.3)
 
