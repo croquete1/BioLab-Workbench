@@ -162,7 +162,9 @@ pub(super) fn response(
 
 fn scratch_report(summary: queue::scratch::ScratchSummary) -> Result<String, CliError> {
     use queue::scratch::Publication;
-    let scope = if summary.echo {
+    let scope = if summary.shared {
+        "shared_echo"
+    } else if summary.echo {
         "scratch_echo"
     } else {
         "scratch_queue"

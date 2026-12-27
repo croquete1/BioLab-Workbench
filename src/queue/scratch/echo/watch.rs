@@ -49,7 +49,7 @@ enum ChannelPhase {
 pub struct WatchChannel {
     notification: ChildStderr,
     output: ChildStdout,
-    expected: [u8; 5],
+    expected: Vec<u8>,
     binding: Arc<()>,
     phase: ChannelPhase,
 }
@@ -59,10 +59,19 @@ impl WatchChannel {
         if self.phase != ChannelPhase::Pending {
             return Err(io::Error::other("canal já lido"));
         }
-        let mut bytes = [0; 5];
-        self.notification.read_exact(&mut bytes)?;
-        if bytes != self.expected {
+        // Primeiro o tipo e o pedido. Um diálogo sem área partilhada
+        // nunca deve ficar à espera dos 16 bytes de uma identidade.
+        let mut header = [0; 5];
+        self.notification.read_exact(&mut header)?;
+        if header != self.expected[..5] {
             return Err(io::Error::other("prontidão divergente"));
+        }
+        if self.expected.len() != 5 {
+            let mut identity = [0; 16];
+            self.notification.read_exact(&mut identity)?;
+            if identity != self.expected[5..] {
+                return Err(io::Error::other("pasta de entrega divergente"));
+            }
         }
         self.phase = ChannelPhase::Received;
         Ok(self)
@@ -105,6 +114,12 @@ impl EchoWatch<'_> {
         active.state = State::Running;
         if crate::workspace::directory_id(&self.slots)? != self.root {
             return Err(ScratchError::Selection);
+        }
+        if let super::Kind::SharedEcho(_, index) = &self.kind {
+            let path = self.slots.with_file_name("delivery");
+            if crate::workspace::directory_id(&path)? != (self.root.0, *index) {
+                return Err(ScratchError::Selection);
+            }
         }
         self.site
             .observe_running(&self.path, self.root, &self.kind, &active)?;
@@ -170,6 +185,7 @@ impl EchoQueue {
     ) -> Result<(EchoWatch<'a>, WatchChannel), ScratchError> {
         let deadline = Instant::now() + Duration::from_secs(self.descriptor.requirements.timeout_s);
         self.store.check()?;
+        let _idle = self.idle()?;
         let (site, root) = self.scope()?;
         let mut target = self
             .store
@@ -185,8 +201,12 @@ impl EchoQueue {
         target.state = State::Interrupted;
         let request = echo_request(id, target.attempts, &self.descriptor, Vec::new());
         let number = u32::try_from(request.request_id).map_err(|_| ScratchError::Selection)?;
-        let mut expected = [b'R'; 5];
-        expected[1..].copy_from_slice(&number.to_be_bytes());
+        let mut expected = vec![if self.shared.is_some() { b'S' } else { b'R' }];
+        expected.extend_from_slice(&number.to_be_bytes());
+        if let Some(shared) = &self.shared {
+            expected.extend_from_slice(&root.0.to_be_bytes());
+            expected.extend_from_slice(&shared.delivery.1.to_be_bytes());
+        }
         let binding = Arc::new(());
         let path = std::path::absolute(&self.store.queue.path).map_err(QueueError::from)?;
         if witness.stderr.is_none() || witness.stdout.is_none() {
@@ -210,7 +230,7 @@ impl EchoQueue {
                 path,
                 deadline,
                 slots: self.store.root.clone(),
-                kind: super::Kind::Echo(self.descriptor.artifact_sha256.clone()),
+                kind: super::shared::kind(&self.descriptor.artifact_sha256, self.shared.as_ref()),
             },
             channel,
         ))
@@ -224,6 +244,7 @@ impl EchoQueue {
     ) -> Result<(), ScratchError> {
         self.store.check_reviews(items.iter().map(|(r, _, _)| *r))?;
         let scope = self.scope()?;
+        let kind = super::shared::kind(&self.descriptor.artifact_sha256, self.shared.as_ref());
         let mut observed = Vec::with_capacity(items.len());
         for (review, watch, tree) in &mut *items {
             let id = review.id();
@@ -232,13 +253,14 @@ impl EchoQueue {
                 id.attempt,
                 Some(&self.descriptor.adapter_id),
             )?;
-            if (watch.site, watch.root) != scope || job != &watch.target {
+            if (watch.site, watch.root) != scope || watch.kind != kind || job != &watch.target {
                 return Err(ScratchError::Selection);
             }
             tree.require_empty()?;
             watch.require_success()?;
             observed.push((*review, *tree));
         }
+        let _idle = self.idle()?;
         self.store.retry(&observed)?;
         for (review, watch, _) in items {
             watch.phase = Phase::Closed;

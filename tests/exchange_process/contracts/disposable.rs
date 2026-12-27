@@ -1,4 +1,6 @@
 //! Provas com um só registo de estado. Apenas o observador conhece o processo.
+#[path = "shared.rs"]
+mod shared;
 use super::limits::{probe, BOUNDED};
 use super::{State, EMPTY};
 use crate::{finish_before, fixture_command, ChildGuard, Invocation};
@@ -450,7 +452,6 @@ const ACTIVE_TEST: &str =
     "contracts::disposable::a_live_worker_blocks_retry_after_the_last_storage_guard_is_killed";
 
 fn dispatch_and_wait(test: &str) -> ! {
-    use std::io::Write;
     assert!(matches!(test, TEST | ACTIVE_TEST));
     assert!(std::env::args().skip(1).eq(["--exact", test]));
     let mut store = EchoQueue::open(Path::new("state"), Path::new("slots"), &contract()).unwrap();
@@ -458,11 +459,16 @@ fn dispatch_and_wait(test: &str) -> ! {
     let request = store.issue(&mut task).unwrap();
     let mut frame = Vec::new();
     biolab_core::exchange_io::write_request("1", store.descriptor(), &request, &mut frame).unwrap();
+    send_frame(&frame)
+}
+
+fn send_frame(frame: &[u8]) -> ! {
+    use std::io::Write;
     let mut channel = std::io::stderr().lock();
     channel
         .write_all(&u32::try_from(frame.len()).unwrap().to_be_bytes())
         .unwrap();
-    channel.write_all(&frame).unwrap();
+    channel.write_all(frame).unwrap();
     channel.flush().unwrap();
     std::thread::sleep(Duration::from_secs(40));
     process::exit(77)
@@ -640,8 +646,35 @@ fn kill_storage(owner: &mut std::process::Child, store: &Store) {
     store.empty();
 }
 
+fn start_owner(test: &str, folder: &Path) -> (ChildGuard, Vec<u8>) {
+    use std::io::Read;
+    let mut owner = ChildGuard(Some(
+        Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", test])
+            .env(CHILD, "active")
+            .current_dir(folder)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap(),
+    ));
+    let mut sent = owner.0.as_mut().unwrap().stderr.take().unwrap();
+    let message = receive("pedido do dono", move || {
+        let mut size = [0; 4];
+        sent.read_exact(&mut size)?;
+        let count = u32::from_be_bytes(size) as usize;
+        assert!((SLOT_BYTES..=crate::MAX_FRAME_BYTES).contains(&count));
+        let mut bytes = vec![0; 4 + count];
+        bytes[..4].copy_from_slice(&size);
+        sent.read_exact(&mut bytes[4..])?;
+        Ok(bytes)
+    });
+    (owner, message)
+}
+
 fn witnessed_loss(test: &str, owner_first: bool) {
-    use std::io::{Read, Write};
+    use std::io::Write;
     if std::env::var(CHILD).as_deref() == Ok("active") {
         dispatch_and_wait(test);
     }
@@ -654,29 +687,8 @@ fn witnessed_loss(test: &str, owner_first: bool) {
     let mut channel = child.stdin.take().unwrap();
     let (mut watch, signal) = initial.watch_next(1, child).unwrap();
     drop(initial);
-    let mut owner = ChildGuard(Some(
-        Command::new(std::env::current_exe().unwrap())
-            .args(["--exact", test])
-            .env(CHILD, "active")
-            .current_dir(folder)
-            .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(Stdio::piped())
-            .spawn()
-            .unwrap(),
-    ));
+    let (mut owner, message) = start_owner(test, folder);
     let owner = owner.0.as_mut().unwrap();
-    let mut sent = owner.stderr.take().unwrap();
-    let message = receive("pedido do dono", move || {
-        let mut size = [0; 4];
-        sent.read_exact(&mut size)?;
-        let count = u32::from_be_bytes(size) as usize;
-        assert!((SLOT_BYTES..=crate::MAX_FRAME_BYTES).contains(&count));
-        let mut bytes = vec![0; 4 + count];
-        bytes[..4].copy_from_slice(&size);
-        sent.read_exact(&mut bytes[4..])?;
-        Ok(bytes)
-    });
     channel.write_all(&message).unwrap();
     channel.flush().unwrap();
     let mut signal = receive("prontidão da testemunha", move || signal.read_ready());

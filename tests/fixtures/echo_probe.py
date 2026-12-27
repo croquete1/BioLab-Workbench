@@ -15,7 +15,7 @@ from tests.fixtures import echo_frame, echo_limits as limits, process_tree
 from tests.fixtures.echo_limits import read_control
 
 MAX_FRAME = echo_frame.MAX_FRAME_BYTES
-MODES = {"confined", "echo", "reject", "overflow", "exit-nonzero", "timeout", "lost", "cancel"}
+MODES = {"confined", "shared", "echo", "reject", "overflow", "exit-nonzero", "timeout", "lost", "cancel"}
 DEADLINE = limits.DEADLINE
 TIMED_OUT = 20
 INCOMPLETE = 21
@@ -27,7 +27,7 @@ PREFIX = b"contract\t1\n"
 BUNDLE = (
     "adapter-process.py", "echo_frame.py", "echo_limits.py", "echo_linux.py",
     "echo_loss.py", "echo_probe.py", "echo_profile.py", "echo_storage.py", "echo_windows.py",
-    "extent_linux.py", "extent_windows.py", "process_tree.py",
+    "extent_linux.py", "extent_windows.py", "observe_slots.py", "process_tree.py",
 )
 
 
@@ -137,8 +137,8 @@ def observe(child: subprocess.Popen, mode: str, frame: bytes,
     return 0, reply
 
 
-def _confined(frame: bytes, deadline: float) -> tuple[int, bytes]:
-    from tests.fixtures.echo_storage import reserve
+def _confined(frame: bytes, deadline: float, *, shared: bool) -> tuple[int, bytes]:
+    from tests.fixtures.echo_storage import reserve, shared_delivery
     # Nunca aplicar limites permanentes ao intérprete do runner.
     limits.require(__name__ == "__main__")
     try:
@@ -147,7 +147,7 @@ def _confined(frame: bytes, deadline: float) -> tuple[int, bytes]:
         return FAILED, b""
     payload = frame.partition(b"---\n")[2]
     expected = echo_frame.response(*fields, payload, "echo")
-    with reserve(1) as (transfer_bytes,):
+    with (shared_delivery() if shared else reserve(1)) as (transfer_bytes,):
         limits.require(time.monotonic() < deadline)
         if sys.platform == "win32":
             from tests.fixtures.echo_windows import roundtrip
@@ -171,8 +171,8 @@ def supervise(mode: str, frame: bytes, deadline: float) -> tuple[int, bytes]:
     limits.remaining(deadline)
     require_descriptor()
     limits.remaining(deadline)
-    if mode == "confined":
-        return _confined(frame, deadline)
+    if mode in ("confined", "shared"):
+        return _confined(frame, deadline, shared=mode == "shared")
     return _python_worker(mode, frame, deadline)
 
 

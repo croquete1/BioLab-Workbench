@@ -411,6 +411,7 @@ fn scratch_header(root: FileId, site: StorageSite, kind: &Kind) -> String {
     let (name, suffix) = match kind {
         Kind::RoundTrip => ("biolab-scratch-queue", String::new()),
         Kind::Echo(pin) => ("biolab-scratch-echo", format!("\t{pin}")),
+        Kind::SharedEcho(pin, delivery) => ("biolab-shared-echo", format!("\t{pin}\t{delivery}")),
     };
     format!(
         "{name}\t2\t{}\t{}\t{}\t{}\t{}\t{}\t{}{suffix}\n",

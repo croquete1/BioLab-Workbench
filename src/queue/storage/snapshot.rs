@@ -13,6 +13,7 @@ pub(super) struct Document<'a> {
     pub(super) header: &'a [u8],
     pub(super) version: u8,
     echo: bool,
+    shared: bool,
     pub(super) jobs: Vec<Job>,
 }
 
@@ -28,9 +29,10 @@ impl<'a> Document<'a> {
             .ok_or(QueueError::BindingMismatch)?;
         let line = std::str::from_utf8(&bytes[..end]).map_err(|_| QueueError::BindingMismatch)?;
         let mut fields = line.split('\t');
-        let echo = match fields.next() {
-            Some("biolab-scratch-queue") => false,
-            Some("biolab-scratch-echo") => true,
+        let (echo, shared) = match fields.next() {
+            Some("biolab-scratch-queue") => (false, false),
+            Some("biolab-scratch-echo") => (true, false),
+            Some("biolab-shared-echo") => (true, true),
             _ => return Err(QueueError::BindingMismatch),
         };
         let version = match fields.next() {
@@ -42,8 +44,9 @@ impl<'a> Document<'a> {
             return Err(QueueError::BindingMismatch);
         }
         // Analisar os seis números sem criar identidades para uso operacional.
-        for _ in 0..6 {
-            fields
+        let mut ids = [0; 6];
+        for value in &mut ids {
+            *value = fields
                 .next()
                 .and_then(|v| parse_number(v, u64::MAX))
                 .ok_or(QueueError::BindingMismatch)?;
@@ -56,6 +59,18 @@ impl<'a> Document<'a> {
         } else {
             scratch::ADAPTER
         };
+        let limit = if shared {
+            let delivery = fields
+                .next()
+                .and_then(|v| parse_number(v, u64::MAX))
+                .ok_or(QueueError::BindingMismatch)?;
+            if ids[1] == delivery {
+                return Err(QueueError::BindingMismatch);
+            }
+            scratch::echo::SHARED_QUEUE_SLOTS
+        } else {
+            scratch::MAX_SLOTS
+        };
         if fields.next().is_some() {
             return Err(QueueError::BindingMismatch);
         }
@@ -66,13 +81,14 @@ impl<'a> Document<'a> {
             .enumerate()
             .any(|(i, j)| j.id != i as u64 + 1 || j.adapter_id != adapter)
             || serialize(&jobs).as_bytes() != body
-            || jobs.iter().filter(|j| j.state == State::Running).count() > scratch::MAX_SLOTS
+            || jobs.iter().filter(|j| j.state == State::Running).count() > limit
         {
             return Err(QueueError::BindingMismatch);
         }
         Ok(Self {
             header,
             echo,
+            shared,
             version,
             jobs,
         })
@@ -82,6 +98,7 @@ impl<'a> Document<'a> {
         let mut summary = ScratchSummary {
             version: self.version,
             echo: self.echo,
+            shared: self.shared,
             publication,
             job_count: self.jobs.len(),
             queued: 0,
@@ -119,6 +136,7 @@ pub enum Publication {
 pub struct ScratchSummary {
     pub version: u8,
     pub echo: bool,
+    pub shared: bool,
     pub publication: Publication,
     pub job_count: usize,
     pub total_attempts: u64,

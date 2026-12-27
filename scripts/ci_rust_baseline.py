@@ -475,6 +475,10 @@ COMMON = {
         'substitute_with_a_copied_marker_is_not_the_same_directory',
     )),
     'tests/exchange_process.rs': frozenset((
+        'contracts::disposable::shared::an_active_supervisor_blocks_a_premature_completion_and_a_second_delivery',
+        'contracts::disposable::shared::both_loss_orders_release_only_their_own_part_of_the_volume',
+        'contracts::disposable::shared::even_a_live_shared_witness_for_another_delivery_directory_is_rejected',
+        'contracts::disposable::shared::the_extra_slot_cannot_be_spent_by_the_queue_or_downgraded_by_reopening',
         'contracts::disposable::losing_even_the_exit_witness_allows_abandonment_but_no_retry',
         'contracts::disposable::one_failed_witness_blocks_the_whole_batch_even_after_the_exit_of_both_processes',
         'contracts::disposable::witness_rejects_late_binding_incomplete_channels_and_another_childs_notification',

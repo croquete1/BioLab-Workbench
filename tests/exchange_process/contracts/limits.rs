@@ -50,9 +50,25 @@ pub(super) fn probe(descriptor: &AdapterDescriptor, request: &Request, mode: &st
         .unwrap()
         .unwrap()
         .file_name();
+    let result = probe_in(descriptor, request, mode, scratch.path());
+    let remaining: Vec<_> = fs::read_dir(scratch.path())
+        .unwrap()
+        .map(|e| e.unwrap().file_name())
+        .collect();
+    assert_eq!(remaining, [marker]);
+    scratch.finish().unwrap();
+    result
+}
+
+pub(super) fn probe_in(
+    descriptor: &AdapterDescriptor,
+    request: &Request,
+    mode: &str,
+    folder: &std::path::Path,
+) -> Invocation {
     let mut child = ChildGuard(Some(
         fixture_command("echo_probe.py", mode)
-            .current_dir(scratch.path())
+            .current_dir(folder)
             .spawn()
             .unwrap(),
     ));
@@ -61,12 +77,6 @@ pub(super) fn probe(descriptor: &AdapterDescriptor, request: &Request, mode: &st
     drop(input);
     let result = finish_before(child, Duration::from_secs(30));
     assert!(!result.stdout_over_limit);
-    let remaining: Vec<_> = fs::read_dir(scratch.path())
-        .unwrap()
-        .map(|e| e.unwrap().file_name())
-        .collect();
-    assert_eq!(remaining, [marker]);
-    scratch.finish().unwrap();
     result
 }
 

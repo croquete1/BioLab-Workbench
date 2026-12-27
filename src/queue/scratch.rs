@@ -36,16 +36,18 @@ pub const MAX_RESERVED_BYTES: usize = SLOT_BYTES * MAX_SLOTS;
 pub(super) const ADAPTER: &str = "scratch-roundtrip";
 pub(super) const ECHO_ADAPTER: &str = "fixture-adapter";
 
+#[derive(PartialEq, Eq)]
 pub(super) enum Kind {
     RoundTrip,
     Echo(String),
+    SharedEcho(String, u64),
 }
 
 impl Kind {
     pub(super) fn adapter(&self) -> &'static str {
         match self {
             Self::RoundTrip => ADAPTER,
-            Self::Echo(_) => ECHO_ADAPTER,
+            Self::Echo(_) | Self::SharedEcho(_, _) => ECHO_ADAPTER,
         }
     }
 }

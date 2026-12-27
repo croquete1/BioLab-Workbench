@@ -98,6 +98,22 @@ def _deny_growth(kernel, mapping: int, readonly: int, total: int) -> None:
 
 
 @contextmanager
+def exclusive_delivery():
+    kernel = _api()
+    path = Path.cwd() / "scratch.active"
+    flags = DELETE_ON_CLOSE | OPEN_REPARSE_POINT | FILE_ATTRIBUTE_NORMAL
+    handle = kernel.CreateFileW(str(path), GENERIC_READ_WRITE, 0, None, CREATE_NEW, flags, None)
+    if not handle or handle == w.HANDLE(-1).value:
+        raise ctypes.WinError(ctypes.get_last_error())
+    try:
+        require(not os.get_handle_inheritable(handle) and os.listdir(".") == [path.name])
+        yield
+    finally:
+        _check(kernel.CloseHandle(handle))
+        _closed(path)
+
+
+@contextmanager
 def mapped(slots: int):
     total = extent_size(slots)
     require(SIZE % mmap.ALLOCATIONGRANULARITY == 0)

@@ -49,7 +49,11 @@ def _handshake(identifier: bytes | None) -> bool:
     # Mesmo se o diálogo falhar há que terminar e recolher os processos.
     try:
         require(limits.read_control(1) is None)
-        require(sys.stderr.buffer.write(b"R" + identifier) == 5)
+        notice = b"R" + identifier
+        if sys.argv[1:] == ["watch-shared"]:
+            from tests.fixtures.observe_slots import delivery_identity
+            notice = b"S" + identifier + delivery_identity()
+        require(sys.stderr.buffer.write(notice) == len(notice))
         sys.stderr.buffer.flush()
         deadline = time.monotonic() + TIMEOUT
         require(limits.take_control(5, deadline) == b"C" + identifier)
@@ -153,7 +157,7 @@ def _linux(supervisor: subprocess.Popen, info: bytes, identifier: bytes | None) 
         require(ready and active)
 
 
-def witness(*, attached: bool = False) -> None:
+def witness(*, attached: bool = False, shared: bool = False) -> None:
     from tests.fixtures.echo_frame import MAX_FRAME_BYTES
     from tests.fixtures.echo_probe import require_descriptor
 
@@ -168,7 +172,8 @@ def witness(*, attached: bool = False) -> None:
     if sys.platform == "linux":
         process_tree.become_subreaper()
     require(sys.platform in ("win32", "linux"))
-    mode = "hold-frame" if attached else "hold"
+    require(not shared or attached)
+    mode = "hold-shared" if shared else ("hold-frame" if attached else "hold")
     with subprocess.Popen(
         [sys.executable, "-I", "-S", "-B", str(Path(__file__).resolve()), mode],
         env=_env(), stdin=subprocess.PIPE, stdout=subprocess.PIPE,
@@ -193,19 +198,19 @@ if __name__ == "__main__":
     try:
         if sys.argv[1:] == ["witness"]:
             witness()
-        elif sys.argv[1:] == ["watch"]:
-            witness(attached=True)
-        elif sys.argv[1:] in (["hold"], ["hold-frame"]):
+        elif sys.argv[1:] in (["watch"], ["watch-shared"]):
+            witness(attached=True, shared=sys.argv[1] == "watch-shared")
+        elif sys.argv[1:] in (["hold"], ["hold-frame"], ["hold-shared"]):
             from tests.fixtures.echo_frame import MAX_FRAME_BYTES
-            from tests.fixtures.echo_storage import reserve
+            from tests.fixtures.echo_storage import reserve, shared_delivery
 
             frame = None
             payload = b"proof"
-            if sys.argv[1:] == ["hold-frame"]:
+            if sys.argv[1:] in (["hold-frame"], ["hold-shared"]):
                 frame = sys.stdin.buffer.read(MAX_FRAME_BYTES + 1)
                 _identifier(frame)
                 payload = frame.partition(b"---\n")[2]
-            with reserve(1) as (ready,):
+            with (shared_delivery() if sys.argv[1] == 'hold-shared' else reserve(1)) as (ready,):
                 require(ready(payload) == payload)
                 _supervisor(frame)
         else:

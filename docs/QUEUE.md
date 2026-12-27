@@ -283,7 +283,7 @@ O supervisor retém a resposta inteira até confirmar o estado final, o limite d
 
 Na [prova de cancelamento](../tests/exchange_process/contracts/limits.rs), o trabalhador confirma o identificador após ler o pedido integral e deixa uma resposta parcial. Num canal separado, o supervisor indica a tentativa em curso. O teste Rust confere a fila antes de pedir a paragem. O supervisor exige o identificador atual seguido de EOF, recolhe a saída do trabalhador e verifica a ausência de processos antes de confirmar. Uma ordem antecipada, truncada, excessiva ou de outra tentativa, ou a perda do canal, deixam o último estado por confirmar. A recusa não entrega dados nem autoriza a limpeza. O prazo abrange o diálogo com o trabalhador. O protocolo de controlo é exclusivo da prova e não aceita comandos livres.
 
-O digest do descritor cobre `adapter-process.py`, `echo_limits.py` e `echo_probe.py`, por esta ordem. Para cada fonte, o SHA-256 recebe o nome, um TAB, a contagem decimal de bytes, LF e os bytes da fonte após normalizar CRLF para LF. Exige-se igualdade do descritor completo. Este controlo deteta desvios acidentais da fixture num checkout estável. Não autentica o publicador, o Python, os módulos importados ou o ambiente.
+O digest do descritor cobre os ficheiros pela ordem de `BUNDLE` na [sonda](../tests/fixtures/echo_probe.py), incluindo as medições de armazenamento. Para cada fonte, o SHA-256 recebe o nome, um TAB, a contagem decimal de bytes, LF e os bytes da fonte após normalizar CRLF para LF. Exige-se igualdade do descritor completo. Este controlo deteta desvios acidentais da fixture num checkout estável. Não autentica o publicador, o Python, os módulos importados ou o ambiente.
 
 ## Publicação exclusiva de diagnósticos de fila e envelopes
 
@@ -425,12 +425,34 @@ A [fila de eco](../src/queue/scratch/echo.rs) aplica o contrato à própria rese
 
 A [prova nativa](../tests/exchange_process/contracts/disposable.rs) cobre as duas ordens de perda. Na primeira, uma testemunha observa a terminação do trabalhador e perde-se o dono da fila antes da publicação. Na segunda, o trabalhador já recebeu um prefixo e o supervisor conserva a extensão materializada. O teste termina o dono da fila e reabre sem nenhuma das guardas Rust. A pasta vazia não permite retomar. A [testemunha](../tests/fixtures/echo_loss.py) volta a verificar a presença do trabalhador, termina o supervisor e exige a saída observada. Só depois de nova revisão se reserva outra tentativa e se confere o novo eco.
 
+### Fila e supervisor no mesmo volume
+
+O [perfil partilhado](../src/queue/scratch/echo/shared.rs) reserva uma das 32 extensões ao supervisor. O teto comum é **2 097 152 bytes de conteúdo**. A fila pode manter até 31 reservas de 65 536 bytes. Há uma única entrega ao supervisor de cada vez. A extensão do supervisor é materializada antes de arrancar o trabalhador e não é somada uma segunda vez à capacidade disponível da fila.
+
+- Prepare uma raiz privada estável num único volume, com duas pastas reais vazias chamadas `slots` e `delivery`. O documento, bloqueio e registo da fila ficam fora da raiz. Use `EchoQueue::create_shared` e depois `open_shared` com a mesma raiz. Para tarefas novas use o descritor atual. Preserve versões anteriores com os respetivos descritores para consulta.
+- A publicação `biolab-shared-echo` v2 associa a identidade de `delivery` à de `slots` e ao mesmo volume. A leitura `shared_echo` omite identificadores. As aberturas para só uma pasta não aceitam o novo cabeçalho. As filas com um único escritor conservam os limites e a API anteriores. Não converta formatos nem altere o digest de uma fila existente.
+- O supervisor usa exclusivamente `delivery` e conserva o bloqueio enquanto retém a vista. Em Linux, [`flock` exclusivo sem espera](https://man7.org/linux/man-pages/man2/flock.2.html) sobre a pasta. Em Windows, [criação exclusiva sem partilha](https://learn.microsoft.com/en-us/windows/win32/api/fileapi/nf-fileapi-createfilew) de `scratch.active` com eliminação ao fechar. A testemunha da perda verifica a exclusão e lê a identidade da pasta. A fila confere o par recebido com a identidade guardada.
+- Sem obter o bloqueio e confirmar a pasta livre, a fila não reserva, emite, conclui ou volta a enfileirar uma tarefa. A reabertura para rever uma interrupção continua possível enquanto o dono da vista estiver ativo. Uma segunda emissão é igualmente recusada entre a emissão do pedido e o arranque do supervisor.
+- `reserved_bytes()` conta apenas os objetos retidos pela fila. A capacidade reservada ao supervisor nunca é cedida a outra tarefa da fila, mesmo quando está livre. `SHARED_QUEUE_SLOTS` é o limite de reservas da fila neste perfil. Ao desestruturar `ScratchSummary` considere o novo campo `shared`.
+
+A [prova nativa](../tests/exchange_process/contracts/shared.rs) mede os dois conjuntos enquanto o trabalhador está vivo. Em Windows soma os valores de `AllocationSize` no mesmo volume e verifica identidades distintas, sem abrir os dados para leitura. Em Linux os donos conferem os blocos físicos. A [medição suplementar](F02.md#esgotar-um-volume-descartável) usa um volume exclusivo de 2 MiB e exige `ENOSPC` ao escrever um byte adicional.
+
+| Instante observado | Fila em bytes | Supervisor em bytes | Soma em bytes |
+| --- | ---: | ---: | ---: |
+| Antes do supervisor | 2 031 616 | 0 | 2 031 616 |
+| Ambos ativos | 2 031 616 | 65 536 | 2 097 152 |
+| Perda da fila primeiro | 0 | 65 536 | 65 536 |
+| Perda do supervisor primeiro | 2 031 616 | 0 | 2 031 616 |
+| Ambos terminados | 0 | 0 | 0 |
+
+**Âmbito.** O limite cobre as extensões da fila e a vista do supervisor fixo. O supervisor é de confiança e opera na pasta da própria fila. O trabalhador não recebe descritores do volume. Estão fora da contagem os metadados, o perfil de Windows, os registos da fila e o restante armazenamento do anfitrião. A prova não instala uma quota de volume em Windows nem qualifica um executor geral.
+
 ### Retoma do eco depois de perder a fila aberta
 
 A [testemunha](../src/queue/scratch/echo/watch.rs) é um processo de teste iniciado pelo supervisor de confiança. Pode sobreviver ao dono da fila sem reter uma guarda de armazenamento. O núcleo só observa o filho que o supervisor lhe entrega. O supervisor é responsável por identificar o executável, verificar a sonda e ligar o pedido e os pipes à tentativa.
 
 1. Antes de `start`, chamar `watch_next(id, &mut child)` quando a tarefa ainda está em espera e a testemunha está viva. Conservar `EchoWatch` e `WatchChannel` fora do dono das reservas. Não copiar identificadores do sistema para reconstruir estes objetos.
-2. Após `issue`, entregar o pedido à testemunha. Efetuar `read_ready` fora da thread de decisão, com prazo, e entregar o canal a `ready`. Exigem-se cinco bytes exatos, o mesmo filho vivo, a identidade da raiz, da pasta e do bloqueio, a tentativa em curso e uma publicação estável, sem intenção pendente. Uma notificação de outra testemunha, mesmo com o mesmo número, invalida a observação. O prazo de prontidão de dez segundos começa em `watch_next`.
+2. Após `issue`, entregar o pedido à testemunha. Efetuar `read_ready` fora da thread de decisão, com prazo, e entregar o canal a `ready`. Exigem-se cinco bytes de tipo e pedido e, no perfil partilhado, 16 bytes adicionais de identidade do volume e da pasta. Exigem-se o mesmo filho vivo, a identidade da raiz, da pasta e do bloqueio, a tentativa em curso e uma publicação estável, sem intenção pendente. Uma notificação de outra testemunha, mesmo com o mesmo número, invalida a observação. O prazo de prontidão de dez segundos começa em `watch_next`.
 3. Na perda das guardas, reabrir e observar a interrupção. Para `finish` são indispensáveis o fim dos dois canais sem mais bytes (`read_end`) e o sucesso confirmado pelo objeto `Child` original. As leituras são bloqueantes e limitadas em bytes. O supervisor tem de interromper o ensaio e recolher os seus processos se o prazo expirar.
 4. Obter uma nova revisão por tentativa. Passar a `retry_watched` cada revisão com a sua testemunha e a confirmação de árvore vazia. Se uma falhar, nenhuma tentativa volta à fila. O sucesso consome as observações e exige uma entrega nova. A reabertura nunca despacha trabalho.
 

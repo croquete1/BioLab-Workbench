@@ -1,6 +1,8 @@
 //! Eco sintético fixo sobre uma única fila transitória. Não cria processos,
 //! não concede acesso e nunca obtém um payload do documento de recuperação.
+mod shared;
 mod watch;
+pub use shared::SHARED_QUEUE_SLOTS;
 pub use watch::{EchoWatch, WatchChannel};
 
 use super::{
@@ -95,16 +97,17 @@ impl EchoAttempt {
 pub struct EchoQueue {
     store: ScratchQueue,
     confirmed_here: BTreeSet<AttemptId>,
+    shared: Option<shared::Shared>,
     descriptor: AdapterDescriptor,
 }
 
 impl EchoQueue {
     pub fn create(path: &Path, root: &Path, contract: &EchoContract) -> Result<Self, ScratchError> {
-        Self::acquire(path, root, contract, true)
+        Self::acquire(path, root, contract, true, None)
     }
 
     pub fn open(path: &Path, root: &Path, contract: &EchoContract) -> Result<Self, ScratchError> {
-        Self::acquire(path, root, contract, false)
+        Self::acquire(path, root, contract, false, None)
     }
 
     fn acquire(
@@ -112,8 +115,9 @@ impl EchoQueue {
         root: &Path,
         contract: &EchoContract,
         fresh: bool,
+        shared: Option<shared::Shared>,
     ) -> Result<Self, ScratchError> {
-        let kind = Kind::Echo(contract.descriptor.artifact_sha256.clone());
+        let kind = shared::kind(&contract.descriptor.artifact_sha256, shared.as_ref());
         let store = ScratchQueue::acquire(path, root, fresh, kind)?;
         #[cfg(windows)]
         let store = {
@@ -125,6 +129,7 @@ impl EchoQueue {
             store,
             descriptor: contract.descriptor.clone(),
             confirmed_here: BTreeSet::new(),
+            shared,
         })
     }
 
@@ -148,6 +153,10 @@ impl EchoQueue {
         if ids.is_empty() || ids.len() > MAX_SLOTS {
             return Err(ScratchError::Selection);
         }
+        if self.shared.is_some() && self.store.slots.len() + ids.len() > SHARED_QUEUE_SLOTS {
+            return Err(crate::workspace::WorkspaceError::QuotaExceeded.into());
+        }
+        let _idle = self.idle()?;
         let data: Vec<_> = (0..=u8::MAX).cycle().take(SLOT_BYTES).collect();
         let batch = ids
             .iter()
@@ -181,7 +190,11 @@ impl EchoQueue {
             return Err(ScratchError::Selection);
         }
         let request = self.original(attempt)?;
+        let _idle = self.idle()?;
         self.store.check_capacity(&Default::default())?;
+        if let Some(shared) = &mut self.shared {
+            shared.issue(attempt.id())?;
+        }
         attempt.phase = Phase::Issued;
         Ok(request)
     }
@@ -218,14 +231,17 @@ impl EchoQueue {
             return Err(ScratchError::Selection);
         }
         let request = self.original(attempt)?;
-        if let Err(error) = tree.require_empty() {
-            attempt.phase = if attempt.phase == Phase::Reserved {
-                Phase::Sealed
-            } else {
-                Phase::Uncertain
-            };
-            return Err(error.into());
-        }
+        let _idle = tree
+            .require_empty()
+            .map_err(ScratchError::from)
+            .and_then(|()| self.idle())
+            .inspect_err(|_| {
+                attempt.phase = if attempt.phase == Phase::Reserved {
+                    Phase::Sealed
+                } else {
+                    Phase::Uncertain
+                };
+            })?;
         let (end, reply) = completion.classify(&request);
         attempt.phase = Phase::Sealed;
         let state = end.state();
@@ -238,6 +254,9 @@ impl EchoQueue {
                 self.store.queue.reopen_required = true;
             })?
             .map(|n| n as u64);
+        if let Some(shared) = &mut self.shared {
+            shared.retire(attempt.id());
+        }
         if state == State::Interrupted {
             self.confirmed_here.insert(attempt.id());
         }
@@ -284,6 +303,7 @@ impl EchoQueue {
                 return Err(crate::queue::RecoveryError::CleanupUnconfirmed.into());
             }
         }
+        let _idle = self.idle()?;
         self.store.retry(items)?;
         for (review, _) in items {
             self.confirmed_here.remove(&review.id());

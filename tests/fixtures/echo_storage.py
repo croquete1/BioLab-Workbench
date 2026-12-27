@@ -1,6 +1,7 @@
 """A reserva pertence sempre ao supervisor de teste e nunca ao produtor."""
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager, ExitStack
+import os
 from pathlib import Path
 import sys
 import threading
@@ -92,6 +93,35 @@ def _reserve(objects: int, slots: int) -> Iterator[tuple[Transfer, ...]]:
 
 def reserve(count: int):
     return _reserve(count, 1)
+
+
+@contextmanager
+def _exclusive_delivery() -> Iterator[None]:
+    # O mesmo bloqueio que a fila Rust. A pasta fica fixa durante toda
+    # a reserva e as vistas são libertadas antes de devolver o bloqueio.
+    require(Path.cwd().name == "delivery")
+    if sys.platform == "linux":
+        import fcntl
+        handle = os.open(".", os.O_DIRECTORY | os.O_CLOEXEC | os.O_NOFOLLOW)
+        try:
+            fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            require(not os.get_inheritable(handle) and not os.listdir("."))
+            yield
+        finally:
+            os.close(handle)
+    elif sys.platform == "win32":
+        from tests.fixtures.extent_windows import exclusive_delivery
+        with exclusive_delivery():
+            yield
+    else:
+        raise ObservationError("missing storage support")
+
+
+@contextmanager
+def shared_delivery() -> Iterator[tuple[Transfer, ...]]:
+    with _exclusive_delivery():
+        with reserve(1) as group:
+            yield group
 
 
 def _batch(grouped: bool):
