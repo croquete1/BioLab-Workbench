@@ -14,6 +14,36 @@ Continuação local da reserva #11 pelo agente em `codex/f02-11-supervisao-nativ
 
 Aceitação antes da alteração. Aplicar a separação da fila e das áreas também na API direta, antes de criar ficheiros ou registar interrupções. A falta do bloqueio numa fila com áreas não deve criar um substituto. Conferir o diretório, o bloqueio original e o documento durante a abertura, incluindo entre blocos de uma saída, antes da confirmação e antes de remover áreas. Demonstrar a conservação dos bytes e dos estados em caso de divergência, a reabertura com o par original e o funcionamento do TSV v1. Nenhum restauro de posse a partir de metadados.
 
+### Evidência de continuidade do armazenamento
+
+Revisão técnica por agente — não independente. Diff de `59d6e826b598e05fefa8d91c84acb31074b3ce14` a `6d8a2cc1d5991b416cc76b92ed20c96f20ab9a7d`, com a implementação de `dba17546381b3de5c57ded98d30904d236dc3859` e o [guia de operação](QUEUE-RECOVERY.md#continuidade-do-armazenamento). O TSV v1 conserva a abertura anterior. Não há migração automática, alteração de direitos ou execução de adaptadores.
+
+Antes da correção, seis [regressões do armazenamento](../tests/recovery/tracked/storage.rs) em Windows e sete em Linux falharam na base. O núcleo admitia criação dentro da raiz e reconstituição de um bloqueio ausente, continuava a escrever com o par deslocado ou o bloqueio alterado e aceitava mais um bloco após a edição de outra tarefa. Em Unix, a edição do marcador com o mesmo tamanho também passou despercebida. Durante o desenvolvimento reproduziram-se ainda dois casos nos dois sistemas. Uma ligação física criada durante a sincronização deixava a gravação sem aviso de confirmação incerta. Depois de reabrir com uma cópia idêntica do bloqueio, a guarda sobrevivente aceitava iniciar a reconciliação.
+
+A [persistência](../src/queue/storage.rs) confere a pasta, o descritor bloqueado, os bytes canónicos e a identidade do documento. A [guarda](../src/recovery.rs) conserva as identidades que têm de sobreviver à substituição normal do documento. Os casos anteriores passaram. Uma prova adicional com 10 000 tarefas guardou os primeiros 64 bytes, alterou o último registo e observou a recusa do byte seguinte sem alterar o prefixo. A cobertura mínima inclui cada novo teste pelo nome.
+
+[Protocolo local](VALIDATION.md#supervisão-nativa-da-fila) em cópias Git completas, sem remotos, no SHA `6d8a2cc`. Windows 11 x64 10.0.26200, CPython 3.14.4. Linux x86-64 Debian 13 sobre WSL2, CPython 3.13.5, imagem local `sha256:70dbf50b5d553898100308e1a24e282a75ccacee677a60364693d33cc8e5bc44`, UID 65534, sem rede externa ou capabilities. Nos dois sistemas passaram `git fsck --full --strict`, formatação, Clippy com avisos e incompatibilidades de versão mínima tratados como erro, Rustdoc privado sem avisos e builds normal e otimizado.
+
+| Prova | Windows | Linux |
+|---|---|---|
+| Rust 1.100.1, 15 alvos | 347 aprovados, oito omissões previstas | 352 aprovados, oito omissões previstas |
+| Processos, fila, CLI, recuperação e áreas em release | 174 aprovados | 179 aprovados |
+| Recusas de remoção pelo SO | Seis recusas, erro 32, fila preservada | Seis recusas, erro 13, fila preservada |
+| Dez rondas de supervisão | 70/70, zero processos das fixtures observados por CIM antes e depois | 70/70, duas tarefas no cgroup antes e depois |
+| Integração de metadados | 24/24 | 24/24 |
+| Seleção de validação, comparação e pacote | 210/210 | 209 aprovados e uma omissão Windows |
+| Bateria Python completa | 1 174 aprovados, dez omissões previstas | Falhou com quatro erros de navegador, 1 177 aprovados e três omissões |
+| Navegador e teclado | 16/16 e 33/33 | `NOT_RUN`, sem navegador elegível |
+| Rust 1.89.0 e 1.90.0 | `NOT_RUN`, ausentes | `NOT_RUN`, ausentes |
+
+A seleção incluiu ainda `tests.test_release_source`, `tests.test_roadmap`, `tests.test_queue_compare`, `tests.test_queue_matching`, `tests.test_queue_summary`, `tests.test_queue_verify` e `tests.test_ci_rust_versions`. A primeira execução integral em Linux também registou um erro em `test_f01_sysroot.SysrootTests.test_pinned_ranges`. A causa não ficou determinada. Três repetições isoladas e a nova execução integral passaram esse caso sem alterar limites. As quatro falhas persistentes exigem um Chromium compatível em Linux.
+
+Em ambos os terminais a desistência conservou a fila. A criação de outra pasta candidata enquanto o operador revia as interrupções impediu a gravação. Após nova leitura, só a tarefa `2/1` foi cancelada entre as duas interrompidas. Os dois ficheiros de saída mantiveram os bytes originais e o exercício `--practice` limpou a sua pasta. Em Linux repetiram-se as duas desistências do exercício.
+
+Rust 1.95.0 em Windows passou com 347 aprovações e oito omissões previstas. As três dependências externas coincidiram com os checksums e o estado local sem retirada. `cargo audit --no-fetch --no-yanked` em Windows não indicou correspondências nos 1 691 avisos locais da revisão `3efcfee55d810116c8a14adfd04077b56cf006b0`, sem prova de atualidade externa. O ZIP de fonte do SHA revisto e o CycloneDX coincidiram nos dois sistemas. SHA-256 respetivos `71445525b1159d4b4e877ccdcfe17207da9043f4c685307abf9d2e85ca9d7ed2` e `8da8a20a2365288f54f2d887904b2609b35c415e9e2b68fe0352f732f854d674`.
+
+Mantêm-se 4/47 critérios e 1/14 fases. F02.2 e F02.3 abertas. A revisão independente da posse, da contenção e do fim dos processos após a perda do observador continua pendente. Até lá, conservar áreas sem guarda e impedir a retoma dessas tentativas. Faltam ainda as ferramentas indicadas na matriz e a validação de integração autorizada. Sem publicação, CI remoto ou execução científica.
+
 ## F02.2 · Revisão e registo local de interrupções e cancelamentos
 
 Continuação da reserva local #11 pelo agente em `codex/f02-11-supervisao-nativa` sobre `dfdf58648364f898021c483281f880a4ae690361`. Âmbito em `src/queue.rs`, `src/queue/`, CLI e relatório, testes de fila e metadados, controlos de cobertura, exemplos e documentação. Referência local de main `6fc9b2ace7e4bc77f627f80f83c955e0c932fe49`, sem contacto externo, atualização de PRs ou GitHub Actions.
