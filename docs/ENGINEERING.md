@@ -58,6 +58,8 @@ Separar a remoção da área e a recolocação na fila. Se a fila fechar entre e
 
 Uma escrita no mesmo ficheiro pode mudar os bytes sem alterar o nome, o tamanho ou a identidade. A regressão em Windows mostrou a eliminação do eco alterado. Para saídas pequenas, conservar uma referência limitada dos bytes entregues pelo escritor e verificar também o fim do ficheiro. Nunca usar o próprio destino para reconstruir essa referência após erro. Uma escrita curta que deixa o tamanho previsto mas bytes diferentes deve preservar o ficheiro.
 
+Um ficheiro Windows de 64 KiB chegou a ocupar 128 KiB em NTFS ao crescer em blocos. A sonda de armazenamento escrevia de outra forma e não reproduzia o problema. Medir também os ficheiros reais do escritor Rust, enquanto estão abertos. Fixar o fim antes de escrever não dispensa a materialização, a verificação de posições nem a releitura da zona não usada.
+
 Ao dividir uma extensão em várias vistas, reler apenas a última escrita pode esconder uma sobreposição. Conferir os padrões distintos das vistas em conjunto, incluindo as caudas ainda intactas. Fechar os identificadores capazes de criar mais vistas antes da primeira entrega e verificar a libertação após morte sem destrutores.
 
 ### Limpeza de um lote

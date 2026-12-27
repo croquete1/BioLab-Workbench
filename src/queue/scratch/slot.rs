@@ -6,6 +6,10 @@ use std::fs::{File, OpenOptions};
 use std::io::{Read, Seek, Write};
 use std::path::Path;
 
+const FILL: u8 = 0xA5;
+const PAGE: [u8; 4096] = [FILL; 4096];
+const _: () = assert!(SLOT_BYTES.is_multiple_of(PAGE.len()));
+
 pub(super) struct Slot {
     file: File,
     #[cfg(windows)]
@@ -24,12 +28,13 @@ impl Slot {
         let (mut file, name) = open(root)?;
         #[cfg(not(windows))]
         let mut file = open(root)?;
-        // set_len sozinho pode criar um ficheiro esparso. Materializar
-        // a extensão inteira antes de tornar a tentativa visível.
-        const PAGE: [u8; 4096] = [0xA5; 4096];
-        for _ in 0..SLOT_BYTES / PAGE.len() {
-            file.write_all(&PAGE)?;
-        }
+        // Em NTFS o crescimento em blocos de 4 KiB chegou a reservar
+        // 128 KiB para 64 KiB. Fixar primeiro o fim e materializar todos
+        // os bytes, pois set_len sozinho pode criar um ficheiro esparso.
+        static INITIAL: [u8; SLOT_BYTES] = [FILL; SLOT_BYTES];
+        file.set_len(SLOT_BYTES as u64)?;
+        file.rewind()?;
+        file.write_all(&INITIAL)?;
         file.sync_all()?;
         check_extent(&file)?;
         file.rewind()?;
@@ -41,6 +46,17 @@ impl Slot {
             written: 0,
             failed: false,
         })
+    }
+
+    pub(super) fn check(&self) -> Result<(), WorkspaceError> {
+        check_extent(&self.file)
+    }
+
+    fn check_position(&mut self, expected: usize) -> Result<(), WorkspaceError> {
+        if self.file.stream_position()? != expected as u64 {
+            return Err(WorkspaceError::WriteUnconfirmed);
+        }
+        Ok(())
     }
 
     pub(super) fn reference(&self) -> &[u8] {
@@ -72,8 +88,10 @@ impl Slot {
         if data != &self.reference[self.written..end] {
             return Err(WorkspaceError::ContentChanged);
         }
-        check_extent(&self.file)?;
+        self.check_position(self.written)?;
         self.file.write_all(data)?;
+        self.check_position(end)?;
+        self.check()?;
         self.written = end;
         self.failed = false;
         Ok(())
@@ -84,16 +102,23 @@ impl Slot {
             return Err(WorkspaceError::WriteUnconfirmed);
         }
         self.failed = true;
+        self.check_position(self.written)?;
         self.file.sync_all()?;
-        check_extent(&self.file)?;
+        self.check()?;
         self.file.rewind()?;
-        let mut block = [0; 4096];
-        for part in self.reference.chunks(block.len()) {
-            self.file.read_exact(&mut block[..part.len()])?;
-            if *part != block[..part.len()] {
+        // A reserva é física mesmo para uma entrega vazia. Os bytes não
+        // usados devem manter o padrão de criação até à confirmação.
+        let mut expected = self.reference.as_ref();
+        let mut block = [0; PAGE.len()];
+        for _ in 0..SLOT_BYTES / PAGE.len() {
+            self.file.read_exact(&mut block)?;
+            let (part, rest) = expected.split_at(expected.len().min(PAGE.len()));
+            if *part != block[..part.len()] || block[part.len()..] != PAGE[part.len()..] {
                 return Err(WorkspaceError::ContentChanged);
             }
+            expected = rest;
         }
+        self.check()?;
         Ok(self.written)
     }
 }
@@ -172,4 +197,87 @@ fn open(_: &Path) -> Result<File, WorkspaceError> {
 #[cfg(not(any(windows, all(target_os = "linux", target_arch = "x86_64"))))]
 fn check_extent(_: &File) -> Result<(), WorkspaceError> {
     Err(WorkspaceError::ForbiddenEntry)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::queue::scratch::{Finish, ScratchError, ScratchQueue};
+    use crate::queue::{ProcessCleanup, QueueError, State};
+    use crate::workspace::TaskWorkspace;
+    use std::fs;
+    use std::io::SeekFrom;
+
+    #[test]
+    fn a_shorter_neighbour_blocks_every_delivery_until_reopening() {
+        let home = TaskWorkspace::create(&std::env::temp_dir(), "scratch-neighbour").unwrap();
+        let path = home.path().join("queue");
+        let root = home.path().join("slots");
+        fs::create_dir(&root).unwrap();
+        let mut store = ScratchQueue::create(&path, &root).unwrap();
+        store.submit(&["running", "lost", "queued"]).unwrap();
+        let items = store.start(&[(1, b"a"), (2, b"b")]).unwrap();
+        let before = fs::read(&path).unwrap();
+        let shortened = &store.slots[&2].file;
+        shortened.set_len(SLOT_BYTES as u64 - 1).unwrap();
+        shortened.sync_all().unwrap();
+        assert!(matches!(
+            store.append(&items[0], b"a"),
+            Err(ScratchError::Storage(WorkspaceError::IdentityChanged))
+        ));
+        assert_eq!(store.slots[&1].written, 0);
+        assert!(matches!(
+            store.start(&[(3, b"c")]),
+            Err(ScratchError::Queue(QueueError::ReopenRequired))
+        ));
+        assert_eq!(fs::read(&path).unwrap(), before);
+        drop(store);
+        assert_eq!(fs::read_dir(&root).unwrap().count(), 0);
+        let reopened = ScratchQueue::open(&path, &root).unwrap();
+        assert_eq!(
+            reopened.jobs().iter().map(|j| j.state).collect::<Vec<_>>(),
+            [State::Interrupted, State::Interrupted, State::Queued]
+        );
+    }
+
+    #[test]
+    fn exact_delivery_also_requires_an_intact_unused_tail_and_position() {
+        let home = TaskWorkspace::create(&std::env::temp_dir(), "scratch-tail").unwrap();
+        let path = home.path().join("queue");
+        let root = home.path().join("slots");
+        fs::create_dir(&root).unwrap();
+        let mut store = ScratchQueue::create(&path, &root).unwrap();
+        store.submit(&["one", "two", "three", "four"]).unwrap();
+        let block = [0x73; 4097];
+        let items = store
+            .start(&[(1, b"x"), (2, &block), (3, b""), (4, b"z")])
+            .unwrap();
+        let empty = ProcessCleanup::ConfirmedEmpty;
+        for (index, reference) in [b"x".as_slice(), &block, b""].iter().enumerate() {
+            if !reference.is_empty() {
+                store.append(&items[index], reference).unwrap();
+            }
+            let file = &mut store.slots.get_mut(&(index as u64 + 1)).unwrap().file;
+            file.seek(SeekFrom::End(-1)).unwrap();
+            file.write_all(&[0x5C]).unwrap();
+            file.seek(SeekFrom::Start(reference.len() as u64)).unwrap();
+            let before = fs::read(&path).unwrap();
+            assert!(matches!(
+                store.finish(&items[index], Finish::Verify, empty),
+                Err(ScratchError::Storage(WorkspaceError::ContentChanged))
+            ));
+            assert_eq!(fs::read(&path).unwrap(), before);
+            assert!(store.finish(&items[index], Finish::Verify, empty).is_err());
+            store.finish(&items[index], Finish::Failed, empty).unwrap();
+        }
+        let file = &mut store.slots.get_mut(&4).unwrap().file;
+        file.seek(SeekFrom::End(0)).unwrap();
+        assert!(store.append(&items[3], b"z").is_err());
+        assert_eq!(
+            store.slots[&4].file.metadata().unwrap().len(),
+            SLOT_BYTES as u64
+        );
+        store.finish(&items[3], Finish::Cancelled, empty).unwrap();
+        assert_eq!(store.reserved_bytes(), 0);
+    }
 }

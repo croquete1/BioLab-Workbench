@@ -162,7 +162,20 @@ fn check_directory<'a>(
     leased: bool,
     slots: impl Iterator<Item = &'a Slot>,
 ) -> Result<(), ScratchError> {
-    let mut names: HashSet<_> = slots.filter_map(Slot::visible_name).collect();
+    let mut names = HashSet::new();
+    for (index, slot) in slots.enumerate() {
+        if index >= MAX_SLOTS {
+            return Err(WorkspaceError::QuotaExceeded.into());
+        }
+        // Uma reserva perdida compromete a capacidade comum, mesmo se
+        // a próxima entrega pertence a outra tentativa.
+        slot.check()?;
+        if let Some(name) = slot.visible_name() {
+            if !names.insert(name) {
+                return Err(ScratchError::UnexpectedEntry);
+            }
+        }
+    }
     #[cfg(windows)]
     if leased {
         names.insert(Lease::NAME);

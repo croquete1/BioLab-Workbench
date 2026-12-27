@@ -560,3 +560,72 @@ fn a_live_worker_blocks_retry_after_the_last_storage_guard_is_killed() {
     drop(queue);
     store.empty();
 }
+
+fn assert_allocated(store: &Store, queue: &EchoQueue, expected: usize) {
+    assert_eq!(queue.reserved_bytes(), expected);
+    #[cfg(windows)]
+    {
+        let child = fixture_command("observe_slots.py", "measure")
+            .current_dir(&store.root)
+            .stdin(Stdio::null())
+            .spawn()
+            .unwrap();
+        let report = finish_before(ChildGuard(Some(child)), Duration::from_secs(12));
+        assert!(
+            report.status.success(),
+            "sem prova das reservas de {expected} bytes: {}",
+            report.status
+        );
+        assert!(!report.stdout_over_limit);
+        assert_eq!(
+            report.stdout,
+            u32::try_from(expected).unwrap().to_be_bytes()
+        );
+    }
+    // A fila verifica st_blocks em todos os descritores sem nome. Confirmar
+    // também no exterior que a raiz nunca publicou uma entrada.
+    #[cfg(target_os = "linux")]
+    store.empty();
+}
+
+#[test]
+fn live_capacity_tracks_the_last_reservation_across_release_refill_and_owner_loss() {
+    let store = Store::new();
+    let mut queue = store.create();
+    let keys = (0..=MAX_SLOTS)
+        .map(|id| format!("probe-{id}"))
+        .collect::<Vec<_>>();
+    let ids = queue
+        .submit(&keys.iter().map(String::as_str).collect::<Vec<_>>())
+        .unwrap();
+    let mut running = queue.start(&ids[..MAX_SLOTS]).unwrap();
+    assert_allocated(&store, &queue, MAX_RESERVED_BYTES);
+    let unchanged = store.pair();
+    assert!(queue.start(&ids[MAX_SLOTS..]).is_err());
+    assert_eq!(store.pair(), unchanged);
+    const MIDDLE: usize = MAX_SLOTS / 2;
+    let failed = queue
+        .complete(&mut running[MIDDLE], EMPTY, Completion::LaunchFailed)
+        .unwrap();
+    assert_eq!(failed.state, State::Failed);
+    assert_allocated(&store, &queue, MAX_RESERVED_BYTES - SLOT_BYTES);
+    let mut replacement = queue.start(&ids[MAX_SLOTS..]).unwrap().pop().unwrap();
+    let request = queue.issue(&mut replacement).unwrap();
+    assert_eq!(request.payload.len(), SLOT_BYTES);
+    assert_allocated(&store, &queue, MAX_RESERVED_BYTES);
+    drop(queue);
+    store.empty();
+    let current = store.open();
+    assert_eq!(current.reserved_bytes(), 0);
+    assert_eq!(current.jobs()[MIDDLE].state, State::Failed);
+    assert_eq!(
+        current
+            .jobs()
+            .iter()
+            .filter(|j| j.state == State::Interrupted)
+            .count(),
+        MAX_SLOTS
+    );
+    drop(current);
+    store.empty();
+}

@@ -19,6 +19,8 @@ COMMON = {
     'doc:biolab_core': frozenset((
     )),
     'src/lib.rs': frozenset((
+        'queue::scratch::slot::tests::a_shorter_neighbour_blocks_every_delivery_until_reopening',
+        'queue::scratch::slot::tests::exact_delivery_also_requires_an_intact_unused_tail_and_position',
         'queue::scratch::echo::tests::lost_publication_after_verified_echo_releases_the_reservation_and_never_issues_again',
         'queue::storage::checkpoint::tests::failure_after_durable_intent_requires_reopen_even_when_the_rename_was_refused',
         'queue::storage::checkpoint::tests::last_attempt_can_be_abandoned_but_never_retried_after_publication',
@@ -466,6 +468,7 @@ COMMON = {
         'substitute_with_a_copied_marker_is_not_the_same_directory',
     )),
     'tests/exchange_process.rs': frozenset((
+        'contracts::disposable::live_capacity_tracks_the_last_reservation_across_release_refill_and_owner_loss',
         'contracts::disposable::a_live_worker_blocks_retry_after_the_last_storage_guard_is_killed',
         'contracts::disposable::an_external_copy_never_controls_validation_or_a_different_opening',
         'contracts::disposable::max_batch_is_released_and_owner_loss_without_exit_evidence_allows_only_abandonment',

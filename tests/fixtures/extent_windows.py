@@ -58,7 +58,7 @@ def _check(value) -> None:
         raise ctypes.WinError(ctypes.get_last_error())
 
 
-def _verify(kernel, handle: int, total: int) -> None:
+def _verify(kernel, handle: int, total: int) -> int:
     info = _Standard()
     tag = (w.DWORD * 2)()
     _check(kernel.GetFileInformationByHandleEx(
@@ -69,6 +69,7 @@ def _verify(kernel, handle: int, total: int) -> None:
     ))
     require(not info.directory and info.links == 1 and not tag[0] & SPARSE_REPARSE_COMPRESSED)
     require(info.length == info.allocation == total)
+    return info.allocation
 
 
 def _closed(path: Path) -> None:
