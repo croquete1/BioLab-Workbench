@@ -1,14 +1,13 @@
 """Catálogo de descritores declarados e matriz numérica offline, sem seleção."""
 import argparse
 import json
-import sys
 from pathlib import Path
 
 from . import a2_process_limits as process, adapter_resources as resources, hardware_summary as hw
 from . import nvidia_summary as nv, nvidia_telemetry as nt
 from .cli_exit import exit_cli, report_error
 from .exchange_summary import ATTEMPT_FLAGS, MAX_DESCRIPTION_INPUT, validate_attempts, validate_description
-from .local_input import read_regular_file
+from .local_input import read_regular_file, read_stdin
 from .panel_contract import count, fields, require, validate_adapter
 from .workspace_output import publish
 
@@ -44,6 +43,10 @@ def decode_catalog(payload):
 def build(catalog, inventory, *, inventory_kind='inventory', nvidia=None, free_vram=None):
     """Comparar cada descritor isoladamente com a mesma projeção declarada."""
     validate_catalog(catalog)
+    return _matrix(catalog, inventory, inventory_kind, nvidia, free_vram)
+
+
+def _matrix(catalog, inventory, inventory_kind, nvidia, free_vram):
     observations = resources._prepare(inventory, inventory_kind, nvidia, free_vram)
     entries = [
         {'adapter_id': item['adapter_id'], 'adapter_version': item['adapter_version'],
@@ -57,46 +60,55 @@ def build(catalog, inventory, *, inventory_kind='inventory', nvidia=None, free_v
             'device_identity_verified': False, **dict.fromkeys(FLAGS, False)}
 
 
+def _select_exchange(catalog: dict, data: dict, *, attempts: bool) -> dict:
+    if attempts:
+        validate_attempts(data)
+        exchange = data['exchange']
+    else:
+        validate_description(data)
+        exchange = data
+    # Conferir todos os requisitos antes de solicitar uma observação local.
+    descriptor = exchange['descriptor']
+    require(descriptor in catalog['descriptors'])
+    selected = {
+        'schema_version': 1, 'scope': 'declared_adapter_exchange_resources',
+        'descriptor_count': catalog['descriptor_count'],
+        'catalog_position': catalog['descriptors'].index(descriptor) + 1,
+        'exchange': exchange,
+        'transport_verified': False, 'same_host_verified': False,
+        'device_identity_verified': False, 'backend_verified': False,
+        **dict.fromkeys(FLAGS, False),
+    }
+    if attempts:
+        selected.update(scope='declared_fixture_attempt_resources', source=data['source'],
+                        attempts=data['attempts'], **dict.fromkeys(ATTEMPT_FLAGS, False))
+    return selected
+
+
+def _compare_selected(selected, inventory, inventory_kind, nvidia, free_vram):
+    observations = resources._prepare(inventory, inventory_kind, nvidia, free_vram)
+    descriptor = selected['exchange']['descriptor']
+    return {**selected, 'comparison': resources._build_validated(descriptor, observations)}
+
+
 def compare_exchange(catalog: dict, exchange: dict, inventory: dict, *,
                      inventory_kind: str = 'inventory', nvidia: dict | None = None,
                      free_vram: dict | None = None) -> dict:
     """Comparar uma declaração por lote. Os pares não implicam simultaneidade."""
     validate_catalog(catalog)
-    validate_description(exchange)
-    return _compare_validated(catalog, exchange, inventory, inventory_kind, nvidia, free_vram)
+    selected = _select_exchange(catalog, exchange, attempts=False)
+    return _compare_selected(selected, inventory, inventory_kind, nvidia, free_vram)
 
 
 def compare_attempts(catalog: dict, attempts: dict, inventory: dict, *,
                      inventory_kind: str = 'inventory', nvidia: dict | None = None,
                      free_vram: dict | None = None) -> dict:
     validate_catalog(catalog)
-    validate_attempts(attempts)
-    report = _compare_validated(catalog, attempts['exchange'], inventory, inventory_kind,
-                                nvidia, free_vram)
-    return {**report, 'scope': 'declared_fixture_attempt_resources',
-            'source': attempts['source'], 'attempts': attempts['attempts'],
-            **dict.fromkeys(ATTEMPT_FLAGS, False)}
+    selected = _select_exchange(catalog, attempts, attempts=True)
+    return _compare_selected(selected, inventory, inventory_kind, nvidia, free_vram)
 
 
-def _compare_validated(catalog, exchange, inventory, inventory_kind, nvidia, free_vram):
-    descriptor = exchange['descriptor']
-    # Ambos os lados passaram pelos mesmos tipos estritos. Identidade e versão
-    # sozinhas deixariam passar um artefacto ou requisito diferente.
-    require(descriptor in catalog['descriptors'])
-    observations = resources._prepare(inventory, inventory_kind, nvidia, free_vram)
-    return {
-        'schema_version': 1, 'scope': 'declared_adapter_exchange_resources',
-        'descriptor_count': catalog['descriptor_count'],
-        'catalog_position': catalog['descriptors'].index(descriptor) + 1,
-        'exchange': exchange,
-        'comparison': resources._build_validated(descriptor, observations),
-        'transport_verified': False, 'same_host_verified': False,
-        'device_identity_verified': False, 'backend_verified': False,
-        **dict.fromkeys(FLAGS, False),
-    }
-
-
-def render_exchange(report: dict) -> str:
+def render_exchange(report: dict, *, local: bool = False) -> str:
     exchange = report['exchange']
     descriptor, summary = exchange['descriptor'], exchange['summary']
     rows = [
@@ -123,18 +135,22 @@ def render_exchange(report: dict) -> str:
                         f"{state} | {area}")
         rows.append('A fila não confirma os bytes originais, o estado de saída do processo '
                     'ou a remoção física das áreas.')
+    if local:
+        rows.append('Inventário atual e limites do processo de diagnóstico. '
+                    'A leitura pode ser posterior às tentativas.')
     rows.extend(('', 'Requisitos de uma instância. A simultaneidade é desconhecida.',
                  resources.render_text(report['comparison']).rstrip(),
-                 'O lote guardado não comprova a origem nem a execução.'))
+                 'A descrição do lote não comprova a origem nem a execução.'))
     return '\n'.join(rows) + '\n'
 
 
-def render_text(report):
+def render_text(report, *, local: bool = False):
     if report['scope'] in ('declared_adapter_exchange_resources', 'declared_fixture_attempt_resources'):
-        return render_exchange(report)
+        return render_exchange(report, local=local)
     rows = ['BioLab Workbench — matriz declarativa de recursos',
             f"Descritores: {report['descriptor_count']}. Ordem de identidade, não preferência.",
-            'Cada linha usa a mesma observação guardada, sem acumular pedidos.']
+            ('Cada linha usa o mesmo inventário atual e os limites do processo de diagnóstico.'
+             if local else 'Cada linha usa a mesma observação guardada, sem acumular pedidos.')]
     for entry in report['entries']:
         rows.extend(('', f"{entry['adapter_id']} v{entry['adapter_version']}",
                      resources.render_text(entry['comparison']).rstrip()))
@@ -142,16 +158,40 @@ def render_text(report):
     return '\n'.join(rows) + '\n'
 
 
+def _read_selection(args: argparse.Namespace, catalog: dict) -> dict | None:
+    origin = args.attempts or args.exchange
+    if origin is None:
+        return None
+    payload = (read_stdin(MAX_DESCRIPTION_INPUT) if origin == Path('-')
+               else read_regular_file(origin, MAX_DESCRIPTION_INPUT))
+    data = resources.decode(payload, MAX_DESCRIPTION_INPUT)
+    return _select_exchange(catalog, data, attempts=args.attempts is not None)
+
+
+def _observe(args: argparse.Namespace) -> tuple[dict, str]:
+    if args.observe_local:
+        from . import hardware_inventory, process_limits
+
+        return process_limits.collect(hardware_inventory.inventory), 'process'
+    data = read_regular_file(args.inventory, hw.MAX_INPUT)
+    return resources.decode(data, hw.MAX_INPUT), args.inventory_kind or 'inventory'
+
+
 def main(argv=None):
-    parser = argparse.ArgumentParser(description=__doc__)
+    parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
     parser.add_argument('--catalog', required=True, type=Path)
     source = parser.add_mutually_exclusive_group()
     source.add_argument('--exchange', type=Path, metavar='FICHEIRO',
-                        help='descrição JSON de describe-exchange-log 1 a conferir com o catálogo')
+                        help='JSON de describe-exchange-log 1. Usar - para stdin')
     source.add_argument('--attempts', type=Path, metavar='FICHEIRO',
                         help='JSON de check-fixture-log 1 ou da simulação. Usar - para stdin')
-    parser.add_argument('--inventory', required=True, type=Path)
-    parser.add_argument('--inventory-kind', choices=process.INVENTORY_KINDS, default='inventory')
+    readings = parser.add_mutually_exclusive_group(required=True)
+    readings.add_argument('--inventory', type=Path, metavar='FICHEIRO',
+                          help='inventário ou resumo guardado')
+    readings.add_argument('--observe-local', action='store_true',
+                          help='medir agora o inventário e os limites deste processo de diagnóstico')
+    parser.add_argument('--inventory-kind', choices=process.INVENTORY_KINDS,
+                        help='formato de --inventory, por defeito inventory')
     parser.add_argument('--nvidia', type=Path, metavar='FICHEIRO',
                         help='consulta guardada NVIDIA, separada do inventário')
     parser.add_argument('--telemetry', type=Path, metavar='FICHEIRO',
@@ -159,30 +199,26 @@ def main(argv=None):
     parser.add_argument('--format', choices=('json', 'text'), default='text')
     parser.add_argument('--output', type=Path, metavar='NOVO_FICHEIRO')
     args = parser.parse_args(argv)
+    if args.observe_local and args.inventory_kind is not None:
+        parser.error('--inventory-kind só se aplica a --inventory')
     try:
         catalog = decode_catalog(read_regular_file(args.catalog, MAX_CATALOG))
-        inventory = resources.decode(read_regular_file(args.inventory, hw.MAX_INPUT), hw.MAX_INPUT)
+        selected = _read_selection(args, catalog)
         nvidia = (nv.decode_projection(read_regular_file(args.nvidia, nv.NVIDIA_MAX_INPUT))
                   if args.nvidia is not None else None)
         free = (nt.decode_free_vram(read_regular_file(args.telemetry, nt.MAX_OUTPUT))
                 if args.telemetry is not None else None)
-        origin = args.attempts or args.exchange
-        if origin is None:
-            report = build(catalog, inventory, inventory_kind=args.inventory_kind,
-                           nvidia=nvidia, free_vram=free)
+        inventory, kind = _observe(args)
+        if selected is None:
+            report = _matrix(catalog, inventory, kind, nvidia, free)
         else:
-            payload = (sys.stdin.buffer.read(MAX_DESCRIPTION_INPUT + 1)
-                       if args.attempts == Path('-')
-                       else read_regular_file(origin, MAX_DESCRIPTION_INPUT))
-            data = resources.decode(payload, MAX_DESCRIPTION_INPUT)
-            compare = compare_exchange if args.attempts is None else compare_attempts
-            report = compare(catalog, data, inventory, inventory_kind=args.inventory_kind,
-                             nvidia=nvidia, free_vram=free)
-        output = (render_text(report) if args.format == 'text' else
+            report = _compare_selected(selected, inventory, kind, nvidia, free)
+        output = (render_text(report, local=args.observe_local) if args.format == 'text' else
                   json.dumps(report, ensure_ascii=False, sort_keys=True,
                              separators=(',', ':'), allow_nan=False) + '\n').encode('utf-8')
     except OSError:
-        return report_error('Falha de leitura de documentos.', 1)
+        return report_error('Falha de leitura ou de observação local.' if args.observe_local
+                            else 'Falha de leitura de documentos.', 1)
     except (ValueError, KeyError, TypeError, RecursionError, OverflowError):
         if args.exchange is not None or args.attempts is not None:
             return report_error('Lote, catálogo ou inventário inválido ou incompatível.', 2)

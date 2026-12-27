@@ -24,6 +24,8 @@ Ao comparar duas capturas, conservar os estados que o operador observou. A proje
 
 Uma cópia da fila pode ser válida e corresponder ao mesmo caminho, bloqueio e raiz, mas anteceder uma entrega. Confrontar as chaves já reservadas, a tentativa, o estado publicado e a presença da associação à área. Testar a reposição antes e depois da limpeza do mesmo estado terminal. Uma retoma tem dois momentos distintos. Primeiro desaparece a área e só a substituição da fila publica a decisão. A [regressão da continuidade](../tests/exchange_process/contracts/continuity.rs) cobre ambos.
 
+A leitura de um pipe com `read(limite + 1)` pode devolver um documento completo enquanto o escritor ainda tem bytes por enviar. No [catálogo](../scripts/adapter_catalog.py), usar `read_stdin` com EOF confirmado e conferir o descritor antes da observação. O teste de integração mantém o escritor aberto em Linux e confirma que nenhum relatório é publicado.
+
 ### Temporários de uma tentativa
 
 Se a pasta continuar sujeita a limpeza automática até à reabertura da fila, um erro de bloqueio pode apagar dados enquanto o trabalhador ainda corre. Criar a guarda antes de entregar o caminho e conservar a mesma guarda durante a interrupção. O desaparecimento prévio do caminho pode significar uma deslocação. Só confirmar a libertação depois de conferir a identidade, remover as entradas observadas e verificar a ausência final.

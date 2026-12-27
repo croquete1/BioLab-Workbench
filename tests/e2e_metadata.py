@@ -279,6 +279,51 @@ class MetadataEndToEndTests(unittest.TestCase):
             self.assertEqual((stale.returncode, stale.stdout), (3, b''))
             self.assertNotIn(b'private', stale.stderr)
 
+    def test_pipe_needs_complete_exchange_before_resource_publication(self):
+        from scripts import exchange_log_pack
+
+        batch = self.producer('describe-exchange-log', exchange_log_pack.demo_log())
+        payload = json.dumps(batch).encode()
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            path = root / 'catalog.json'
+            path.write_text(json.dumps(self.producer('describe-adapter-catalog',
+                                                      (FIXTURES / 'exchange-demo-v1.tsv').read_bytes())),
+                            encoding='utf-8')
+            output = root / 'comparison.json'
+            args = [sys.executable, '-m', 'scripts.adapter_catalog', '--catalog', str(path),
+                    '--exchange', '-', '--format', 'json', '--output', str(output),
+                    '--inventory', str(FIXTURES / 'catalog-observation-1.json'),
+                    '--inventory-kind', 'process']
+            if sys.platform == 'linux':
+                reader, writer = os.pipe()
+                try:
+                    os.set_blocking(reader, False)
+                    os.set_blocking(writer, False)
+                    self.assertEqual(os.write(writer, payload), len(payload))
+                    # O escritor está aberto. Um prefixo JSON válido ainda pode crescer.
+                    early = subprocess.run(args, stdin=reader, capture_output=True,
+                                           cwd=ROOT, timeout=15)
+                    self.assertEqual((early.returncode, early.stdout), (1, b''))
+                    self.assertFalse(output.exists())
+                finally:
+                    os.close(reader)
+                    os.close(writer)
+            for data in (payload[:-1], payload + b'{}'):
+                rejected = run(args, data)
+                self.assertEqual((rejected.returncode, rejected.stdout), (2, b''))
+                self.assertFalse(output.exists())
+            success = run(args, payload)
+            self.assertEqual((success.returncode, success.stdout, success.stderr), (0, b'', b''))
+            saved = output.read_bytes()
+            report = json.loads(saved)
+            self.assertEqual(report['exchange'], batch)
+            self.assertFalse(report['transport_verified'] or report['execution_authorized'])
+            self.assertIn('process_limits', report['comparison'])
+            self.assertEqual(run(args, payload).returncode, 1)
+            self.assertEqual(output.read_bytes(), saved)
+            self.assertEqual(set(root.iterdir()), {path, output})
+
     def test_real_exchange_contract_matches_catalog_and_process_inventory(self):
         from scripts import adapter_resources, exchange_log_pack
         from test_process_limits_summary import sample

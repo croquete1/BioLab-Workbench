@@ -107,6 +107,14 @@ O núcleo compara cada eco com o pedido antes de descartar os bytes. Valida o lo
 
 A saída `declared_adapter_exchange_resources` v1 indica a posição no catálogo a partir de 1, preserva a descrição e compara os requisitos de uma instância com os recursos observados. Não soma pedidos sem conhecer a sua simultaneidade. Os tetos do processo, VRAM por dispositivo e medições opcionais mantêm os limites do diagnóstico individual. As indicações de autorização, execução verificada, origem e reserva continuam negativas. Sem `--exchange` ou `--attempts`, a matriz mantém o formato anterior.
 
+### Uma leitura local para todo o catálogo
+
+`--observe-local` pede explicitamente o [inventário local e os limites do processo](F02.md#comparar-com-esta-máquina). É uma alternativa a `--inventory`. Só o ficheiro guardado recebe `--inventory-kind`. O diagnóstico usa o mesmo produtor que `scripts.hardware_inventory --process-limits` e a mesma validação que uma observação guardada. Em Windows, este produtor inclui a consulta de ecrãs ao sistema. Não há deteção automática de backends nem chamadas a ferramentas de fornecedores para medir cargas. As opções `--nvidia` e `--telemetry` continuam a ler apenas consultas guardadas, independentes da observação local.
+
+O programa valida o catálogo, as mensagens e as consultas opcionais antes de recolher o inventário. Há uma só leitura por invocação. A saída JSON conserva os campos e a versão da comparação com uma fotografia equivalente. Não comprova onde ou quando uma tentativa decorreu. Para voltar a usar a mesma leitura, arquive o inventário original.
+
+Escreva os nomes das opções por extenso. `--exchange -` e `--attempts -` leem um único documento até 16 KiB e exigem fim de entrada confirmado. Para um ficheiro literalmente chamado `-`, indique o caminho absoluto. Um pipe temporariamente sem dados é uma falha de transporte se a leitura não puder terminar. Não há relatório parcial nem substituição de um destino existente.
+
 ### Exemplo sintético completo
 
 Na raiz do projeto, com nomes de saída livres, usar Bash ou a Linha de Comandos do Windows para preservar os bytes no redirecionamento. No PowerShell pode executar diretamente os testes indicados abaixo.

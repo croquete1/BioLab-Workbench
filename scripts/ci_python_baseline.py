@@ -56,6 +56,12 @@ Alterações deliberadas da referência exigem revisão explícita.
 
 REQUIRED_TESTS = {
     'unit': frozenset((
+        'test_catalog_local.LocalCatalogTests.test_conflicting_or_abbreviated_options_never_trigger_a_local_probe',
+        'test_catalog_local.LocalCatalogTests.test_each_local_mode_uses_one_observation_and_the_saved_contract',
+        'test_catalog_local.LocalCatalogTests.test_invalid_or_incompatible_documents_never_trigger_a_local_probe',
+        'test_catalog_local.LocalCatalogTests.test_local_view_marks_limits_of_the_diagnostic_process',
+        'test_catalog_local.LocalCatalogTests.test_partial_read_needs_confirmed_eof_before_publishing',
+        'test_catalog_local.LocalCatalogTests.test_unavailable_or_inconsistent_local_data_never_implies_unlimited_capacity',
         'test_exchange_resources.ExchangeResourceTests.test_attempts_keep_exit_failure_distinct_from_a_valid_response',
         'test_exchange_resources.ExchangeResourceTests.test_attempts_never_accept_unbound_keys_statuses_or_new_permissions',
         'test_exchange_resources.ExchangeResourceTests.test_attempts_reject_repeated_jobs_missing_rows_and_reordered_pairs',
@@ -985,6 +991,7 @@ REQUIRED_TESTS = {
         'e2e_keyboard.NavigationIdentityTests.test_same_url_reopen_waits_for_new_loader',
     )),
     'metadata': frozenset((
+        'e2e_metadata.MetadataEndToEndTests.test_pipe_needs_complete_exchange_before_resource_publication',
         'e2e_metadata.MetadataEndToEndTests.test_recorded_simulation_shows_only_complete_pairs_and_survives_resource_comparison',
         'e2e_metadata.MetadataEndToEndTests.test_tracked_attempts_bind_a_batch_to_the_catalog_without_exporting_keys',
         'e2e_metadata.MetadataEndToEndTests.test_real_exchange_contract_matches_catalog_and_process_inventory',

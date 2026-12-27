@@ -13,7 +13,7 @@ Atualizado a 2026-12-27. A fonte oficial dos critérios é o [roadmap](ROADMAP.m
 
 | Critério | O que existe | O que falta |
 | --- | --- | --- |
-| F02.1 | CLI Rust, inventário e [conferência do descritor, pedidos e respostas](ADAPTERS.md#conferir-o-descritor-de-um-lote-com-o-catálogo) com o catálogo e os limites do processo. Transporte sintético `fixture-echo` | Operações reais e aceitação integral do contrato; nenhum candidato foi chamado através dele |
+| F02.1 | CLI Rust, [inventário local](F02.md#comparar-com-esta-máquina) e [conferência do descritor, pedidos e respostas](ADAPTERS.md#conferir-o-descritor-de-um-lote-com-o-catálogo) com o catálogo e os limites do processo. Transporte sintético `fixture-echo` | Operações reais e aceitação integral do contrato; nenhum candidato foi chamado através dele |
 | F02.2 | [Fila persistente](QUEUE.md#contrato-sintético-por-tentativa) com idempotência de pedidos, saídas por tentativa, recuperação, cancelamento e retoma em lote | Integração supervisionada com isolamento revisto, prova de ausência de órfãos e resolução das áreas após perda de todas as guardas |
 | F02.3 | [Diretório de trabalho exclusivo](QUEUE.md#diretório-de-trabalho-exclusivo-por-tarefa-f023-proposta) por tarefa, com saídas permitidas e [provas nativas de limites](QUEUE.md#limites-nativos-do-processo-de-eco) | Confinamento do produto, quotas físicas e testes de escape; exige revisão independente |
 
@@ -29,7 +29,7 @@ Aceitação técnica do lote em Windows e Linux
 - F02.2 — demonstrar conservação da custódia durante falhas de processo, de escrita e de confirmação. Provar cancelamento e reconciliação sem repetição de efeitos nem alteração de tarefas alheias.
 - F02.3 — conferir saídas e quotas antes de produzir efeitos. Verificar concorrência, recusas reais e preservação de conteúdo sem prova de posse. Manter a revisão independente e a autorização aplicáveis antes de ativar isolamento ou execução de candidatos.
 
-O [CI de `b0839bc7f7faeed60d0ab51f8ec3f06ad3ae621d`](https://github.com/croquete1/BioLab-Workbench/actions/runs/52134212489) passou as oito verificações de software em Windows e Linux. Inclui a [prova nativa do eco e de cancelamento](F02.md#exercitar-os-limites-do-processo), a [conferência dos bytes na limpeza](F02.md#verificar-a-limpeza-das-saídas) e o [relatório por tentativa](F02.md#ver-as-tentativas-e-os-recursos-no-mesmo-relatório). Os [testes de reposição da fila](F02.md#testar-a-reposição-de-uma-versão-anterior) são posteriores. O [PR #597](https://github.com/croquete1/BioLab-Workbench/pull/597) identifica as provas por revisão. Não houve smoke científico.
+O [CI de `88c4ee64b9964e9b501e35d2f0f898d7b08735fe`](https://github.com/croquete1/BioLab-Workbench/actions/runs/52136002552) passou as oito verificações de software em Windows e Linux. Inclui o [relatório por tentativa](F02.md#ver-as-tentativas-e-os-recursos-no-mesmo-relatório), a [supervisão do eco](F02.md#exercitar-os-limites-do-processo), a [limpeza por conteúdo](F02.md#verificar-a-limpeza-das-saídas) e a [reposição da fila](F02.md#testar-a-reposição-de-uma-versão-anterior). Em cópias completas desse SHA, os 17 casos de supervisão e eco passaram dez vezes seguidas em cada sistema. A [leitura local direta](F02.md#comparar-com-esta-máquina) e a recusa de pipes incompletos são posteriores. O [PR #597](https://github.com/croquete1/BioLab-Workbench/pull/597) identifica as provas por revisão. Não houve smoke científico.
 
 ## Preparação noutras fases
 
