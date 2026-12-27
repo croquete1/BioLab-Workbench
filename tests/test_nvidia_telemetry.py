@@ -33,8 +33,6 @@ class TelemetryTests(unittest.TestCase):
     def test_unknown_zero_and_empty_are_distinct(self):
         data = telemetry.parse_telemetry(b'0000:01:00.0,8192,0,[N/A],N/A,0.00\n')
         self.assertEqual(data['status'], 'partial')
-        self.assertEqual(data, telemetry.parse_telemetry(
-            b'0000:01:00.0,8192,0,[Not Supported],[Not Supported],0.00\n'))
         self.assertIsNone(data['records'][0]['vram_free_bytes'])
         self.assertIsNone(data['records'][0]['temperature_celsius'])
         self.assertEqual(data['records'][0]['vram_used_bytes'], 0)

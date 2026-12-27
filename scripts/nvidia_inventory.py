@@ -15,8 +15,6 @@ else:
 
 MAX_OUTPUT = 65536
 MAX_DEVICES = 256
-# Valor ausente. Os drivers mais antigos escrevem [Not Supported] em vez de [N/A].
-UNKNOWN = ('N/A', '[N/A]', '[Not Supported]')
 MAX_MIB = ((1 << 64) - 1) // (1024 ** 2)
 QUERY = ('--query-gpu=pci.bus_id,memory.total,driver_version',
          '--format=csv,noheader,nounits')
@@ -56,14 +54,14 @@ def parse_inventory(payload):
             if address in seen:
                 raise ValueError('endereço PCI duplicado')
             seen.add(address)
-            if memory in UNKNOWN:
+            if memory in ('N/A', '[N/A]'):
                 total = None
                 partial = True
             elif re.fullmatch(r'[0-9]{1,20}', memory) and 0 < int(memory) <= MAX_MIB:
                 total = int(memory) * 1024 ** 2
             else:
                 raise ValueError('memória NVIDIA inválida')
-            if driver in UNKNOWN:
+            if driver in ('N/A', '[N/A]'):
                 driver = None
                 partial = True
             elif not re.fullmatch(r'[0-9]+(?:\.[0-9]+){1,5}', driver) or len(driver) > 64:
