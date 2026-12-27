@@ -50,7 +50,8 @@ const USAGE: &str = concat!(
     "       biolab-core preview-recovery <versão> <fila> <raiz-local> interrupt | cancel <id/tentativa>... (HTML)\n",
     "       biolab-core record-recovery <versão> [ficheiros] <fila> <raiz-local> interrupt | cancel <id/tentativa>... (terminal interativo)\n",
     "       [ficheiros] aceita --input ANTERIOR.tsv e --output NOVO.tsv, NOVO.json ou NOVO.html conforme o comando.\n",
-    "       biolab-core check-exchange-log <versão> (lote binário sintético em stdin)",
+    "       biolab-core check-exchange-log <versão> (lote binário sintético em stdin)\n",
+    "       biolab-core describe-exchange-log <versão> (descritor e pares do lote em stdin)",
 );
 
 #[derive(Debug)]
@@ -173,6 +174,45 @@ fn append_adapter_json(output: &mut String, descriptor: &AdapterDescriptor) {
         descriptor.artifact_sha256
     )
     .expect("formatar numa String não falha");
+}
+
+fn exchange_error(error: exchange_log::LogReadError) -> CliError {
+    match error {
+        exchange_log::LogReadError::Contract(error) => invalid(error.to_string()),
+        exchange_log::LogReadError::Read(_) => CliError::Read,
+    }
+}
+
+fn exchange_summary_json(summary: exchange_log::LogSummary) -> String {
+    format!(
+        r#"{{"schema_version":1,"format_valid":true,"pair_count":{},"ok":{},"rejected":{},"request_payload_bytes":{},"response_payload_bytes":{},"transport_verified":false,"artifact_verified":false,"execution_authorized":false,"review_verified":false}}"#,
+        summary.pairs,
+        summary.ok,
+        summary.rejected,
+        summary.request_payload_bytes,
+        summary.response_payload_bytes
+    )
+}
+
+fn exchange_description_json(log: exchange_log::LogDescription) -> String {
+    let mut output = String::from(r#"{"schema_version":1,"descriptor":"#);
+    append_adapter_json(&mut output, &log.descriptor);
+    output.push_str(r#","summary":"#);
+    output.push_str(&exchange_summary_json(log.summary));
+    output.push_str(r#","pairs":["#);
+    for (index, pair) in log.pairs.iter().enumerate() {
+        if index != 0 {
+            output.push(',');
+        }
+        write!(
+            output,
+            r#"{{"request_id":{},"operation":"{}","status":"{}","request_payload_bytes":{},"response_payload_bytes":{}}}"#,
+            pair.request_id, pair.operation, pair.status.as_str(),
+            pair.request_payload_bytes, pair.response_payload_bytes
+        ).expect("formatar numa String não falha");
+    }
+    output.push_str("]}");
+    output
 }
 
 fn append_queue_json(output: &mut String, jobs: &[queue::Job]) {
@@ -390,7 +430,7 @@ fn response(
         return content(output);
     }
 
-    if command == "check-exchange-log" {
+    if command == "check-exchange-log" || command == "describe-exchange-log" {
         let version = args.next().ok_or_else(|| invalid(USAGE))?;
         if args.next().is_some() {
             return Err(invalid(USAGE));
@@ -401,19 +441,13 @@ fn response(
         if version != SCHEMA_VERSION {
             return Err(invalid("versão de contrato não suportada"));
         }
-        let summary =
-            exchange_log::check_log_reader(version, input).map_err(|error| match error {
-                exchange_log::LogReadError::Contract(error) => invalid(error.to_string()),
-                exchange_log::LogReadError::Read(_) => CliError::Read,
-            })?;
-        return content(format!(
-            r#"{{"schema_version":1,"format_valid":true,"pair_count":{},"ok":{},"rejected":{},"request_payload_bytes":{},"response_payload_bytes":{},"transport_verified":false,"artifact_verified":false,"execution_authorized":false,"review_verified":false}}"#,
-            summary.pairs,
-            summary.ok,
-            summary.rejected,
-            summary.request_payload_bytes,
-            summary.response_payload_bytes
-        ));
+        return if command == "describe-exchange-log" {
+            let log = exchange_log::describe_log_reader(version, input).map_err(exchange_error)?;
+            content(exchange_description_json(log))
+        } else {
+            let summary = exchange_log::check_log_reader(version, input).map_err(exchange_error)?;
+            content(exchange_summary_json(summary))
+        };
     }
 
     if command != "check-reference" {

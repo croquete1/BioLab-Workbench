@@ -4,6 +4,8 @@ Referência complementar de implementação e aceitação. AGENTS.md rege a auto
 
 ## Supervisão da fila
 
+Na [execução do PR #597 em Linux com Rust 1.90](https://github.com/croquete1/BioLab-Workbench/actions/runs/52125016738/job/161178442479), duas substituições sucessivas antecederam uma falha na asserção de divergência da quarta tarefa. Nesse cenário o SO pode reutilizar o inode do primeiro documento e o histórico pode recusar a identidade antes de comparar os registos. Manter o documento inicial aberto até ao fim do teste de divergência. Em separado, impor a mesma identidade com os novos bytes e exigir a recusa de armazenamento. A prioridade dos erros de produção mantém-se.
+
 Um bloqueio libertado permite reabrir o TSV enquanto os descendentes ainda estão vivos. Conservar a identidade de cada processo por handle ou pidfd. Verificar a pertença antes de intervir e observar o fim de toda a árvore. Uma falha de consulta continua inconclusiva mesmo que uma segunda via de limpeza resulte. A retoma assíncrona deve voltar a conferir a abertura da fila, a tentativa e o estado quando grava, sem bloquear a fila enquanto espera por processos.
 
 No ensaio local, Debian disponibilizava `python3` sem o alias `python`. O compilador, o formato e o Clippy passaram e os oito testes de intercâmbio falharam ao criar o processo. Validar o nome efetivo do intérprete por SO com as mesmas restrições de ambiente da fixture. Conservar os nomes dos testes obrigatórios nos relatórios para que a substituição de um caso não passe só porque o total coincide.

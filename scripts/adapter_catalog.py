@@ -6,6 +6,7 @@ from pathlib import Path
 from . import a2_process_limits as process, adapter_resources as resources, hardware_summary as hw
 from . import nvidia_summary as nv, nvidia_telemetry as nt
 from .cli_exit import exit_cli, report_error
+from .exchange_summary import MAX_DESCRIPTION_INPUT, validate_description
 from .local_input import read_regular_file
 from .panel_contract import count, fields, require, validate_adapter
 from .workspace_output import publish
@@ -55,7 +56,52 @@ def build(catalog, inventory, *, inventory_kind='inventory', nvidia=None, free_v
             'device_identity_verified': False, **dict.fromkeys(FLAGS, False)}
 
 
+def compare_exchange(catalog: dict, exchange: dict, inventory: dict, *,
+                     inventory_kind: str = 'inventory', nvidia: dict | None = None,
+                     free_vram: dict | None = None) -> dict:
+    """Comparar uma declaração por lote. Os pares não implicam simultaneidade."""
+    validate_catalog(catalog)
+    validate_description(exchange)
+    descriptor = exchange['descriptor']
+    # Ambos os lados passaram pelos mesmos tipos estritos. Identidade e versão
+    # sozinhas deixariam passar um artefacto ou requisito diferente.
+    require(descriptor in catalog['descriptors'])
+    observations = resources._prepare(inventory, inventory_kind, nvidia, free_vram)
+    return {
+        'schema_version': 1, 'scope': 'declared_adapter_exchange_resources',
+        'descriptor_count': catalog['descriptor_count'],
+        'catalog_position': catalog['descriptors'].index(descriptor) + 1,
+        'exchange': exchange,
+        'comparison': resources._build_validated(descriptor, observations),
+        'transport_verified': False, 'same_host_verified': False,
+        'device_identity_verified': False, 'backend_verified': False,
+        **dict.fromkeys(FLAGS, False),
+    }
+
+
+def render_exchange(report: dict) -> str:
+    exchange = report['exchange']
+    descriptor, summary = exchange['descriptor'], exchange['summary']
+    rows = [
+        'BioLab Workbench — contrato de mensagens e recursos',
+        f"{descriptor['adapter_id']} v{descriptor['adapter_version']} · "
+        f"posição {report['catalog_position']} de {report['descriptor_count']} no catálogo",
+        f"SHA-256 declarado do artefacto · {descriptor['artifact_sha256']}",
+        f"Pares · {summary['pair_count']}   Ecos · {summary['ok']}   Recusas · {summary['rejected']}",
+        'Pedido | Operação | Estado | Entrada (bytes) | Resposta (bytes)',
+    ]
+    for pair in exchange['pairs']:
+        rows.append(f"{pair['request_id']} | {pair['operation']} | {pair['status']} | "
+                    f"{pair['request_payload_bytes']} | {pair['response_payload_bytes']}")
+    rows.extend(('', 'Requisitos de uma instância. A simultaneidade é desconhecida.',
+                 resources.render_text(report['comparison']).rstrip(),
+                 'O lote guardado não comprova a origem nem a execução.'))
+    return '\n'.join(rows) + '\n'
+
+
 def render_text(report):
+    if report['scope'] == 'declared_adapter_exchange_resources':
+        return render_exchange(report)
     rows = ['BioLab Workbench — matriz declarativa de recursos',
             f"Descritores: {report['descriptor_count']}. Ordem de identidade, não preferência.",
             'Cada linha usa a mesma observação guardada, sem acumular pedidos.']
@@ -69,6 +115,8 @@ def render_text(report):
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--catalog', required=True, type=Path)
+    parser.add_argument('--exchange', type=Path, metavar='FICHEIRO',
+                        help='descrição JSON de describe-exchange-log 1 a conferir com o catálogo')
     parser.add_argument('--inventory', required=True, type=Path)
     parser.add_argument('--inventory-kind', choices=process.INVENTORY_KINDS, default='inventory')
     parser.add_argument('--nvidia', type=Path, metavar='FICHEIRO',
@@ -85,13 +133,22 @@ def main(argv=None):
                   if args.nvidia is not None else None)
         free = (nt.decode_free_vram(read_regular_file(args.telemetry, nt.MAX_OUTPUT))
                 if args.telemetry is not None else None)
-        report = build(catalog, inventory, inventory_kind=args.inventory_kind, nvidia=nvidia, free_vram=free)
+        if args.exchange is None:
+            report = build(catalog, inventory, inventory_kind=args.inventory_kind,
+                           nvidia=nvidia, free_vram=free)
+        else:
+            exchange = resources.decode(read_regular_file(args.exchange, MAX_DESCRIPTION_INPUT),
+                                        MAX_DESCRIPTION_INPUT)
+            report = compare_exchange(catalog, exchange, inventory, inventory_kind=args.inventory_kind,
+                                      nvidia=nvidia, free_vram=free)
         output = (render_text(report) if args.format == 'text' else
                   json.dumps(report, ensure_ascii=False, sort_keys=True,
                              separators=(',', ':'), allow_nan=False) + '\n').encode('utf-8')
     except OSError:
         return report_error('Falha de leitura de documentos.', 1)
     except (ValueError, KeyError, TypeError, RecursionError, OverflowError):
+        if args.exchange is not None:
+            return report_error('Lote, catálogo ou inventário inválido ou incompatível.', 2)
         return report_error('Catálogo ou inventário inválido; diagnóstico não produzido.', 2)
     return publish(output, args.output)
 

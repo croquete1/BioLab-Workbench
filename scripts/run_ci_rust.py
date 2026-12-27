@@ -14,7 +14,7 @@ from .cli_exit import exit_cli, write_complete
 MIN_PASSED = {
     'src/lib.rs': 107, 'src/main.rs': 20, 'tests/adapter_cli.rs': 7,
     'tests/canonical_properties.rs': 7, 'tests/comparison_cli.rs': 11,
-    'tests/evidence_cli.rs': 5, 'tests/exchange_log_cli.rs': 9,
+    'tests/evidence_cli.rs': 5, 'tests/exchange_log_cli.rs': 12,
     'tests/manifest_cli.rs': 11, 'tests/metadata_baseline.rs': 1,
     'tests/queue.rs': 48, 'tests/queue_cli.rs': 39, 'tests/workspace.rs': 31,
     'tests/exchange_process.rs': 19, 'tests/recovery.rs': 92,

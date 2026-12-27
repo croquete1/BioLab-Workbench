@@ -172,6 +172,78 @@ class MetadataEndToEndTests(unittest.TestCase):
                 self.assertEqual(package.read('relatorio.json'), outputs['json'])
                 self.assertEqual(package.read('relatorio.html'), outputs['html'])
 
+    def test_real_exchange_contract_matches_catalog_and_process_inventory(self):
+        from scripts import adapter_resources, exchange_log_pack
+        from test_process_limits_summary import sample
+
+        payload = exchange_log_pack.demo_log()
+        details = self.producer('describe-exchange-log', payload)
+        expected = (FIXTURES / 'exchange-demo-v1.tsv').read_bytes()
+        self.assertEqual(details['descriptor'], self.producer('describe-adapter', expected))
+        self.assertEqual(details['summary'], self.producer('check-exchange-log', payload))
+        self.assertEqual([item['request_id'] for item in details['pairs']], [1, 2, 3])
+        self.assertEqual([item['status'] for item in details['pairs']], ['ok', 'ok', 'rejected'])
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            catalog, inventory, exchange = (root / name for name in ('catalog', 'inventory', 'exchange'))
+            catalog.write_bytes(json.dumps(self.producer('describe-adapter-catalog', expected)).encode())
+            exchange.write_bytes(json.dumps(details).encode())
+            command = [sys.executable, '-m', 'scripts.adapter_catalog', '--catalog', str(catalog),
+                       '--inventory', str(inventory), '--inventory-kind', 'process',
+                       '--exchange', str(exchange)]
+            for system in ('Windows', 'Linux'):
+                data = sample(system)
+                inventory.write_bytes(json.dumps(data).encode())
+                result = run([*command, '--format', 'json'], b'')
+                self.assertEqual((result.returncode, result.stderr), (0, b''))
+                report = json.loads(result.stdout)
+                self.assertEqual(report['exchange'], details)
+                self.assertEqual(report['comparison'], adapter_resources.build(
+                    details['descriptor'], data, inventory_kind='process'))
+                self.assertIs(report['execution_authorized'], False)
+                text = run(command, b'')
+                self.assertEqual((text.returncode, text.stderr), (0, b''))
+                self.assertIn(b'3 | fixture-echo | rejected | 7 | 0', text.stdout)
+                self.assertNotIn(b'private-hostname', text.stdout)
+
+            out = root / 'published'
+            publish = [*command, '--output', str(out)]
+            self.assertEqual(run(publish, b'').returncode, 0)
+            self.assertEqual(out.read_bytes(), text.stdout)
+            self.assertEqual(run(publish, b'').returncode, 1)
+            self.assertEqual(out.read_bytes(), text.stdout)
+
+    def test_real_exchange_contract_rejects_mixed_inputs_before_publication(self):
+        from scripts import exchange_log_pack, exchange_summary
+
+        description = self.producer('describe-exchange-log', exchange_log_pack.demo_log())
+        expected = (FIXTURES / 'exchange-demo-v1.tsv').read_bytes()
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            inventory, catalog, exchange, out = (root / name for name in ('host', 'catalog', 'pairs', 'out'))
+            inventory.write_bytes(json.dumps(demo_panel.fixture_inventory()).encode())
+            command = [sys.executable, '-m', 'scripts.adapter_catalog', '--catalog', str(catalog),
+                       '--exchange', str(exchange), '--inventory', str(inventory), '--output', str(out)]
+            raw = json.dumps(description).encode()
+            # A entrada CUDA partilha o nome, versão e digest da demonstração CPU.
+            wrong = (FIXTURES / 'adapter-catalog-v1.tsv').read_bytes()
+            for descriptor, data in [
+                (wrong, raw), (expected, b'null'), (expected, json.dumps(description['summary']).encode()),
+                (expected, raw.replace(b'"request_id": 3', b'"request_id": 1')),
+                (expected, raw.replace(b'"schema_version": 1', b'"schema_version": 1, "schema_version": 1')),
+                (expected, raw.replace(b'"rejected"', b'"private-status"')),
+                (expected, raw.ljust(exchange_summary.MAX_DESCRIPTION_INPUT + 1)),
+            ]:
+                catalog.write_bytes(json.dumps(self.producer('describe-adapter-catalog', descriptor)).encode())
+                exchange.write_bytes(data)
+                result = run(command, b'')
+                self.assertEqual((result.returncode, result.stdout), (2, b''))
+                self.assertNotIn(b'private-status', result.stderr)
+                self.assertFalse(out.exists())
+            exchange.unlink()
+            self.assertEqual(run(command, b'').returncode, 1)
+            self.assertFalse(out.exists())
+
     def test_real_exchange_log_producer_and_validator(self):
         from scripts import exchange_log_pack as ep
 

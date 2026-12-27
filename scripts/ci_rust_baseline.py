@@ -187,6 +187,9 @@ COMMON = {
         'rejects_extra_arguments_and_missing_fields',
     )),
     'tests/exchange_log_cli.rs': frozenset((
+        'description_is_bounded_even_at_maximum_pair_and_frame_sizes',
+        'description_keeps_the_embedded_descriptor_and_redacts_payloads',
+        'description_never_publishes_a_valid_prefix_or_masks_io_failure',
         'accepts_mixed_binary_pairs_and_empty_payload_without_disclosure',
         'benchmark_fixtures_match_expected_summary',
         'rejects_bad_header_lengths_and_descriptor',

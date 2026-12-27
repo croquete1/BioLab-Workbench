@@ -13,7 +13,7 @@ Atualizado a 2026-12-27. A fonte oficial dos critérios é o [roadmap](ROADMAP.m
 
 | Critério | O que existe | O que falta |
 | --- | --- | --- |
-| F02.1 | CLI de metadados, inventário de hardware, descritor de adaptador e contrato de mensagens v1, provado com um processo sintético (`fixture-echo`) | Operações reais e aceitação integral do contrato; nenhum candidato foi chamado através dele |
+| F02.1 | CLI Rust, inventário e [conferência do descritor, pedidos e respostas](ADAPTERS.md#conferir-o-descritor-de-um-lote-com-o-catálogo) com o catálogo e os limites do processo. Transporte sintético `fixture-echo` | Operações reais e aceitação integral do contrato; nenhum candidato foi chamado através dele |
 | F02.2 | [Fila persistente](QUEUE.md#fila-persistente-de-tarefas-f022-primeira-fatia) com estados explícitos, recuperação, cancelamento e retoma em lote | Integração supervisionada com isolamento revisto e prova de ausência de processos órfãos |
 | F02.3 | [Diretório de trabalho exclusivo](QUEUE.md#diretório-de-trabalho-exclusivo-por-tarefa-f023-proposta) por tarefa, com lista de saídas permitidas e limites | Isolamento do produto, quotas e testes de escape; exige revisão independente |
 

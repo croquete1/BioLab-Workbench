@@ -78,7 +78,7 @@ pub(crate) struct RequestView<'a> {
     pub(crate) request_id: u64,
     adapter_id: &'a str,
     adapter_version: Version,
-    operation: &'static str,
+    pub(crate) operation: &'static str,
     pub(crate) payload: &'a [u8],
 }
 

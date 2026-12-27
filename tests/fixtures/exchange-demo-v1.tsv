@@ -1,0 +1,10 @@
+adapter_id	fixture-adapter
+adapter_version	1.2.3
+backend	cpu
+cpu_threads	1
+memory_mib	64
+vram_mib	0
+disk_mib	0
+timeout_s	10
+network	none
+artifact_sha256	abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789

@@ -1,4 +1,15 @@
-# Arquitetura proposta — ADR-000 (por aprovar)
+# Arquitetura do núcleo local
+
+O proprietário aprovou a opção B do [ADR-001](ADR-001.md) no regime F01 assistido. O núcleo Rust mínimo comunica com adaptadores externos por contratos versionados. O fork integral do DrugClaw foi rejeitado. A decisão não autoriza instalações, execução de candidatos ou redistribuição.
+
+## Componentes disponíveis na F02
+
+- A [CLI](CORE.md) e a biblioteca Rust validam os metadados. O [contrato v1](ADAPTERS.md) delimita um pedido e uma resposta por stream. A única operação é `fixture-echo`. O diagnóstico de um lote conserva o descritor e os tamanhos, sem conservar os conteúdos dos pares.
+- O [inventário](HARDWARE.md) e a comparação em Python distinguem requisitos declarados, valores desconhecidos, medições e limites do processo. O catálogo é uma coleção de declarações. A presença de uma entrada não concede acesso.
+- A [fila persistente](QUEUE.md) usa documentos TSV locais, bloqueio exclusivo e substituição do documento. A variante com áreas associa cada tentativa à respetiva área. O estado da tarefa, a observação da árvore de processos e a custódia da área são independentes.
+- A [recuperação](QUEUE-RECOVERY.md) exige uma nova observação e a guarda original para remover saídas. O histórico permite rever alterações. Não restitui a guarda. Uma falha de durabilidade posterior à substituição exige reabertura e conferência.
+
+## Arquitetura pretendida para as fases seguintes
 
 ```mermaid
 flowchart TD
@@ -15,11 +26,11 @@ flowchart TD
   E --> UI
 ```
 
-- **Núcleo:** Rust, inicialmente CLI e contratos de dados; SQLite candidata para metadados e fila. Nenhuma base externa obrigatória.
+A aplicação visual, a política de execução, as reservas e os adaptadores científicos do diagrama continuam a ser objetivos. Os nomes de candidatos mostram fronteiras possíveis de integração. Cada componente, dataset e conjunto de pesos exige a sua própria avaliação.
+
 - **Interface:** aplicação local com viewer Mol* em WebView ou interface web local, decisão após protótipo. Não portar o motor 3D para Slint sem necessidade.
 - **Adaptadores:** processos separados, protocolos versionados (MCP/JSON conforme suporte), versões fixadas e rede desligada por defeito. Não confiar nas permissões do agente para isolamento.
-- **Recursos:** inventário de dispositivos, perfis escolhidos pelo utilizador, reservas e limites por tarefa, métricas e diagnóstico. Separar backend de cálculo da interface 3D; CPU e GPU de acordo com capacidade real do motor e SO. NVIDIA/CUDA como primeira referência, AMD/ROCm-HIP e Intel/SYCL como candidatos. Multi-GPU local opcional com reserva por dispositivo; não confundir com computação distribuída. Validar desempenho e equivalência com cargas sintéticas sem conteúdo biológico.
+- **Recursos:** inventário de dispositivos, perfis escolhidos pelo utilizador, reservas e limites por tarefa, métricas e diagnóstico. Separar backend de cálculo da interface 3D; CPU e GPU de acordo com capacidade real do motor e SO. Avaliar CUDA, ROCm/HIP e SYCL segundo o motor e o sistema disponíveis, sem escolher por fabricante. Multi-GPU local opcional com reserva por dispositivo; não confundir com computação distribuída. Validar desempenho e equivalência com cargas sintéticas sem conteúdo biológico.
 - **Registo de execução:** ID de tarefa, âmbito, aprovação, versão/commit, parâmetros, inputs/outputs, hash, duração, uso de recursos, estado, erro e referência científica.
-- **Estados de execução:** pendente, a executar, concluído, falhou, cancelado. **Estados de interpretação:** não avaliado, inconclusivo, consistente/inconsistente com referência; nunca “medicamento aprovado”.
+- **Estados de execução:** em fila, em curso, concluído, falhou, cancelado e interrompido. **Estados de interpretação:** não avaliado, inconclusivo, consistente/inconsistente com referência; nunca “medicamento aprovado”.
 - **Modelo de ameaça inicial:** código de terceiros, conteúdo externo malicioso, fuga de dados, consumo de recursos, resultados adulterados e utilização indevida. Operações privilegiadas e funções de risco fora do âmbito inicial.
-- **Decisão em aberto:** fork DrugClaw ou integração seletiva. Não incorporar o runtime completo por conveniência sem medir superfície de ataque, dependências e manutenção.
