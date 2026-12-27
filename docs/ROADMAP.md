@@ -2,7 +2,7 @@
 
 **Revisão 0.4 · 2026-12-08 · 14 fases / 47 critérios**
 
-Estado desta checklist: **5/47 critérios encerrados; 1/14 fases encerradas (F00)**.
+Estado desta checklist: **6/47 critérios encerrados; 2/14 fases encerradas (F00, F01)**.
 
 O estado oficial é o da checklist na main, com referência à evidência integrada e ao CI pós-merge. O resumo inicial é verificado automaticamente: deve refletir as contagens e identificar todas as fases integralmente encerradas (ou `nenhuma`), na ordem da checklist. `[x]` só com referência à evidência na main e validação pós-merge; `[ ]` significa aberto. Cada critério fechado termina com um único marcador `Evidência:` seguido do URL canónico do commit na main (SHA de 40 caracteres hexadecimais minúsculos); não incluir texto posterior nem esse marcador de fecho em critérios abertos. A validação sintática não é um renderizador Markdown nem prova do mérito da evidência. O validador aceita quebras LF, CRLF e CR; separadores Unicode ou de controlo não podem criar critérios. Não medir avanço por número de commits. Não antecipar autonomia/distribuição para compensar critérios em falta.
 
@@ -16,7 +16,7 @@ Os títulos das fases e as descrições dos critérios usam texto simples, com p
 ## F01 — Auditoria e seleção de upstreams
 - [x] F01.1 Fixar SHA/tag, licença, requisitos, dependências e riscos de DrugClaw, ToolUniverse, Biomni, DeepMol, Mol*, RDKit e candidatos de execução; inventário verificável, sem importar recursos não autorizados. Evidência: https://github.com/croquete1/BioLab-Workbench/commit/5b27172adfe3e231842c2f233aaff37c2b81608e
 - [x] F01.2 Compilar/executar smoke tests mínimos dos candidatos em Windows/Linux, com ambiente isolado, sem APIs pagas; medir RAM/VRAM/disco/tempo e falhas; registar incompatibilidades. Evidência: https://github.com/croquete1/BioLab-Workbench/commit/c32eb378a76947fa47aff3fbbb2c2df4075e9f03
-- [ ] F01.3 Comparar fork DrugClaw vs núcleo Rust mínimo com adaptadores externos, provar contrato de integração e decidir em ADR; não confundir compatibilidade documental com testes.
+- [x] F01.3 Comparar fork DrugClaw vs núcleo Rust mínimo com adaptadores externos, provar contrato de integração e decidir em ADR; não confundir compatibilidade documental com testes. Evidência: https://github.com/croquete1/BioLab-Workbench/commit/d280a5a7bda70be6f7116f69ee1801e4862b9232
 
 ## F02 — Núcleo local e isolamento
 - [ ] F02.1 Núcleo Rust, CLI local e contrato de adaptador versionado incluindo requisitos de recursos/backend e inventário CPU/GPU/RAM/VRAM; teste de contrato com fixture sem valor biológico.

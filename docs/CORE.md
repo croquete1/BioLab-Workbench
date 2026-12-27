@@ -385,7 +385,7 @@ Usar o [lote consolidado](F01-REVIEW.md) para reconciliar receitas e âmbitos co
 | F01.2 | Encerrada em regime assistido, não independente (#591, `93398ef`) | Evidência autorizada de compatibilidade e custos de recursos em Windows/Linux, com ambiente isolado e sem serviços pagos |
 | Equivalência do contrato de integração | Seis testes de processo passaram em Windows/Linux nas três toolchains Rust no HEAD `403489e1b1a30e5b8d843611eb732eb3fc2786c9`; CI pré-merge [50633736610](https://github.com/croquete1/BioLab-Workbench/actions/runs/50633736610) e pós-merge [50634379279](https://github.com/croquete1/BioLab-Workbench/actions/runs/50634379279) passaram 8/8; integrado por squash em `d65568204a43de741487b680cc7396376f1d4c4a` | A prova cobre o descritor v1 e ida e volta do protocolo por stdin/stdout, rejeições antes de I/O, respostas truncadas/versão incorreta, saída não zero e stdout excedente com término do fixture. É sintética; não prova isolamento F02.3, autorização, compatibilidade científica ou funcionamento de upstream |
 | Revisão do ADR | Aprovação explícita do proprietário em regime F01 assistido (#111) | A escolha arquitetural está registada com justificação, riscos e condições de reabertura; não é revisão independente nem aprovação de execução |
-| Fecho do critério/publicação | Proposto abaixo, à espera da aprovação do proprietário | F01.1 e F01.2 encerradas; a reconciliação abaixo compara os resultados reais com o contrato. Só depois da aprovação explícita do proprietário neste SHA se atualiza o ROADMAP.md |
+| Fecho do critério/publicação | Aceite pelo proprietário em regime F01 assistido (2026-12-27, [#592](https://github.com/croquete1/BioLab-Workbench/pull/592#issuecomment-8109917406), `d280a5a`) | F01.1 e F01.2 encerradas; a reconciliação abaixo compara os resultados reais com o contrato. Os limites listados passam para a F02 |
 
 O [inventário dos perfis x64](F01-DISTRIBUTIONS.md) confirma que o âmbito do ensaio RDKit não fixa NumPy e Pillow. Manter a opção B da #111. As dependências específicas do adaptador ficam fora do núcleo Rust. O contrato sintético não resolve dependências nem concede autorização. Para aceitar a integração, associar a cada sistema o âmbito revisto, o resultado real do ensaio e as medições exigidas na F01.2.
 
@@ -393,7 +393,7 @@ Enquanto F01.1/F01.2 ou os gates de integração aplicáveis estiverem abertos, 
 
 ### Reconciliação dos smoke tests F01.2 com a opção B — proposta de aceitação da F01.3 (2026-12-27)
 
-Revisão técnica por agente, não independente, no regime F01 assistido. Esta secção propõe uma decisão documental. Só tem efeito com a aprovação explícita do proprietário, por item e no SHA revisto.
+Revisão técnica por agente, não independente, no regime F01 assistido. **Aceite pelo proprietário a 2026-12-27** ([registo](https://github.com/croquete1/BioLab-Workbench/pull/592#issuecomment-8109917406), SHA revisto `37ef63b`, merge `d280a5a`). Não é revisão independente e fica sujeita a revisão posterior.
 
 Os três candidatos prioritários passaram nos smoke tests F01.2 em Linux e Windows ([F01-DISTRIBUTIONS.md](F01-DISTRIBUTIONS.md)). Cada resultado foi comparado com o que a opção B exige do núcleo e do contrato v1:
 
