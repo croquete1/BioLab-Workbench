@@ -56,6 +56,9 @@ Alterações deliberadas da referência exigem revisão explícita.
 
 REQUIRED_TESTS = {
     'unit': frozenset((
+        'test_echo_probe.EchoProbeTests.test_loss_witness_never_renews_a_spent_deadline',
+        'test_echo_probe.EchoProbeTests.test_failed_worker_observation_leaves_no_children_or_profile',
+        'test_echo_probe.EchoProbeTests.test_loss_witness_confirms_only_after_the_partial_input_and_the_worker_exit',
         'test_echo_probe.EchoProbeTests.test_native_delivery_refuses_bad_control_before_releasing_the_remaining_input',
         'test_echo_probe.EchoProbeTests.test_native_delivery_stops_on_a_missing_decision_without_extending_the_deadline',
         'test_echo_storage.EchoStorageTests.test_aggregate_capacity_is_fixed_before_the_first_delivery',

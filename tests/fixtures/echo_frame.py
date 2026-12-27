@@ -2,6 +2,7 @@
 MAX_HEADER_BYTES = 1_024
 MAX_PAYLOAD_BYTES = 65_536
 MAX_FRAME_BYTES = MAX_HEADER_BYTES + MAX_PAYLOAD_BYTES
+LOSS_PREFIX_BYTES = 128
 
 
 def parse_request(frame: bytes, *, attempt: bool = False) -> tuple[bytes, bytes, bytes, bytes]:

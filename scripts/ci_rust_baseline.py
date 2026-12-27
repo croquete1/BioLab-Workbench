@@ -485,6 +485,7 @@ COMMON = {
         'contracts::disposable::shared::the_extra_slot_cannot_be_spent_by_the_queue_or_downgraded_by_reopening',
         'contracts::disposable::losing_even_the_exit_witness_allows_abandonment_but_no_retry',
         'contracts::disposable::one_failed_witness_blocks_the_whole_batch_even_after_the_exit_of_both_processes',
+        'contracts::disposable::late_exit_confirmation_cannot_requeue_an_interrupted_attempt',
         'contracts::disposable::witness_rejects_late_binding_incomplete_channels_and_another_childs_notification',
         'contracts::disposable::live_capacity_tracks_the_last_reservation_across_release_refill_and_owner_loss',
         'contracts::disposable::a_live_worker_blocks_retry_after_the_last_storage_guard_is_killed',
