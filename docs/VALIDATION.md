@@ -47,8 +47,6 @@ python3 -X utf8 -m scripts.check_roadmap
 
 Os dois módulos `run_ci_*` são validadores locais de relatórios. Estes comandos não iniciam GitHub Actions. A bateria Python alargada é `python3 -X utf8 -m scripts.run_ci_tests unit`. Exige também um Chromium compatível com a sandbox ativa. Registar uma falha se o navegador faltar. Não retirar os testes da descoberta.
 
-Em Linux, correr as duas baterias com um utilizador sem privilégios. Como root, a sonda de eco recusa a prova (código 24), o SO não recusa as remoções dos testes `refusal::` e o Chromium só arranca sem sandbox. As falhas resultantes são do ambiente e não do código.
-
 | Controlo | Resultado exigido |
 |---|---|
 | Binário nativo | Host de rustc, SO de execução e arquitetura do executável coerentes. Executar os testes nesse SO. |
