@@ -1,6 +1,8 @@
 //! CLI local: valida metadados e distingue erros de entrada de falhas de I/O.
 #![forbid(unsafe_code)]
 
+mod recovery_cli;
+
 use biolab_core::adapter::{
     parse_catalog, parse_descriptor, validate_descriptor, AdapterDescriptor, MAX_CATALOG_BYTES,
     MAX_DESCRIPTOR_BYTES,
@@ -16,10 +18,28 @@ use std::env;
 use std::ffi::OsString;
 use std::fmt::Write as _;
 use std::io::{self, Read, Write};
-use std::path::Path;
 use std::process::ExitCode;
 
-const USAGE: &str = "Utilização: biolab-core check-reference <versão> <identificador> <sha256>\n       biolab-core check-manifest <versão> (TSV em stdin)\n       biolab-core describe-manifest <versão> (TSV em stdin)\n       biolab-core compare-manifests <versão> (dois TSV separados por --- em stdin)\n       biolab-core describe-comparison <versão> (mesmo transporte de comparação)\n       biolab-core describe-pair <versão> (mesmo transporte de comparação)\n       biolab-core check-adapter <versão> (descritor TSV em stdin)\n       biolab-core describe-adapter <versão> (descritor TSV em stdin)\n       biolab-core describe-adapter-catalog <versão> (descritores TSV separados por --- em stdin)\n       biolab-core describe-queue <versão> (ficheiro da fila em stdin)\n       biolab-core check-queue-recovery <versão> (dois TSV separados por --- em stdin)\n       biolab-core describe-workspaces <versão> <raiz-local> (inventário só de leitura)\n       biolab-core check-exchange-log <versão> (lote binário sintético em stdin)";
+const USAGE: &str = concat!(
+    "Utilização: biolab-core check-reference <versão> <identificador> <sha256>\n",
+    "       biolab-core check-manifest <versão> (TSV em stdin)\n",
+    "       biolab-core describe-manifest <versão> (TSV em stdin)\n",
+    "       biolab-core compare-manifests <versão> (dois TSV separados por --- em stdin)\n",
+    "       biolab-core describe-comparison <versão> (mesmo transporte de comparação)\n",
+    "       biolab-core describe-pair <versão> (mesmo transporte de comparação)\n",
+    "       biolab-core check-adapter <versão> (descritor TSV em stdin)\n",
+    "       biolab-core describe-adapter <versão> (descritor TSV em stdin)\n",
+    "       biolab-core describe-adapter-catalog <versão> (descritores TSV separados por --- em stdin)\n",
+    "       biolab-core describe-queue <versão> (ficheiro da fila em stdin)\n",
+    "       biolab-core check-queue-recovery <versão> (dois TSV separados por --- em stdin)\n",
+    "       biolab-core describe-workspaces <versão> <raiz-local> (inventário só de leitura)\n",
+    "       biolab-core describe-tracked-queue <versão> (fila com áreas em stdin)\n",
+    "       biolab-core check-tracked-recovery <versão> (duas filas separadas por === em stdin)\n",
+    "       biolab-core describe-recovery-diff <versão> [posição] (as mesmas duas filas em stdin)\n",
+    "       biolab-core describe-recovery <versão> <raiz-local> [posição] (fila com áreas em stdin)\n",
+    "       biolab-core review-recovery <versão> <raiz-local> [--pair] (relatório HTML em stdout)\n",
+    "       biolab-core check-exchange-log <versão> (lote binário sintético em stdin)",
+);
 
 #[derive(Debug)]
 enum CliError {
@@ -360,71 +380,12 @@ fn response(
         ));
     }
 
-    if command == "describe-queue" || command == "check-queue-recovery" {
-        let version = args.next().ok_or_else(|| invalid(USAGE))?;
-        if args.next().is_some() {
-            return Err(invalid(USAGE));
-        }
-        // Validar argumentos e versão antes de consumir uma entrada potencialmente bloqueante.
-        let version = version
-            .to_str()
-            .ok_or_else(|| invalid("argumentos com codificação inválida"))?;
-        if version != SCHEMA_VERSION {
-            return Err(invalid("versão de contrato não suportada"));
-        }
-        if command == "check-queue-recovery" {
-            let limit = usize::try_from(queue::MAX_REOPENING_BYTES).expect("limite cabe em usize");
-            let bytes = read_bounded(input, limit)?;
-            let summary = queue::check_reopening(&bytes)
-                .map_err(|_| invalid("par de filas inválido ou demasiado extenso"))?
-                .ok_or(CliError::ReopeningMismatch)?;
-            return Ok(format!(
-                concat!(
-                    r#"{{"schema_version":1,"scope":"declared_queue_reopening_check","outcome":"consistent","#,
-                    r#""job_count":{},"running_to_interrupted":{},"total_attempts":{},"#,
-                    r#""cancelled":{},"failed":{},"snapshot_verified":false,"same_queue_verified":false,"#,
-                    r#""chronology_verified":false,"recovery_verified":false,"#,
-                    r#""review_verified":false,"execution_authorized":false}}"#,
-                ),
-                summary.job_count,
-                summary.running_to_interrupted,
-                summary.total_attempts,
-                summary.cancelled,
-                summary.failed,
-            ));
-        }
-        let limit = usize::try_from(queue::MAX_FILE_BYTES).expect("limite cabe em usize");
-        let bytes = read_bounded(input, limit)?;
-        let jobs = queue::parse_document(&bytes).map_err(|error| invalid(error.to_string()))?;
-        let mut output = String::new();
-        append_queue_json(&mut output, &jobs);
-        return Ok(output);
-    }
-
-    if command == "describe-workspaces" {
-        let version = args.next().ok_or_else(|| invalid(USAGE))?;
-        let root = args.next().ok_or_else(|| invalid(USAGE))?;
-        if args.next().is_some() {
-            return Err(invalid(USAGE));
-        }
-        let version = version
-            .to_str()
-            .ok_or_else(|| invalid("argumentos com codificação inválida"))?;
-        if version != SCHEMA_VERSION {
-            return Err(invalid("versão de contrato não suportada"));
-        }
-        let inventory = workspace::inspect_workspace_root(Path::new(&root))
-            .map_err(|_| invalid("raiz de áreas inválida ou inventário inconclusivo"))?;
-        let mut output = String::new();
-        append_workspace_inventory_json(&mut output, &inventory);
-        if output.len() > 65_536 {
-            return Err(invalid("inventário de áreas demasiado extenso"));
-        }
-        return Ok(output);
-    }
-
     if command != "check-reference" {
-        return Err(invalid(USAGE));
+        return recovery_cli::response(
+            command.to_str().ok_or_else(|| invalid(USAGE))?,
+            args,
+            input,
+        );
     }
 
     // Aceitar apenas os três campos previstos, sem interpretar caminhos ou comandos.
@@ -616,6 +577,20 @@ mod tests {
             vec!["check-queue-recovery"],
             vec!["check-queue-recovery", "2"],
             vec!["check-queue-recovery", "1", "extra"],
+            vec!["describe-recovery", "1"],
+            vec!["describe-recovery", "1", ".", "01"],
+            vec!["describe-recovery", "1", ".", "-1"],
+            vec!["describe-recovery", "1", ".", "0", "extra"],
+            vec!["review-recovery", "1"],
+            vec!["review-recovery", "1", "", "--pair"],
+            vec!["review-recovery", "2", "."],
+            vec!["review-recovery", "1", ".", "0"],
+            vec!["review-recovery", "1", ".", "--pair", "extra"],
+            vec!["describe-tracked-queue", "1", "extra"],
+            vec!["check-tracked-recovery", "2"],
+            vec!["describe-recovery-diff", "1", "01"],
+            vec!["describe-recovery-diff", "1", "256", "extra"],
+            vec!["describe-recovery-diff", "1", "20001"],
         ] {
             let mut output = Vec::new();
             let code = run(
@@ -645,6 +620,9 @@ mod tests {
         for command in [
             "describe-queue",
             "check-queue-recovery",
+            "describe-tracked-queue",
+            "check-tracked-recovery",
+            "describe-recovery-diff",
             "check-manifest",
             "check-adapter",
         ] {
