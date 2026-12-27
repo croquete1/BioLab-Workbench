@@ -12,6 +12,8 @@ No ensaio local, Debian disponibilizava `python3` sem o alias `python`. O compil
 
 Na fila com áreas, um estado ainda válido em memória pode já não corresponder ao ficheiro ou ao bloqueio. Conferir os dois antes de comunicar uma paragem e outra vez ao gravar. Na prova em Windows, os dois extremos em Python permitiam alterar o modo do pipe. Com um extremo em Rust, essa operação falhou com acesso negado. A consulta de bytes disponíveis com `PeekNamedPipe` preserva o acesso só de leitura. Manter a prova entre linguagens e distinguir falta de dados, fim do canal e erro.
 
+Um eco válido e a falha da tarefa podem coexistir. Conservar separadamente o estado do contrato e o da fila. A [verificação com originais](../tests/exchange_process/contracts/review.rs) altera em conjunto pedido e resposta, troca os bytes de um pedido recusado e muda o descritor sem alterar o identificador. O envelope continua coerente nesses casos. Só a comparação com a entrega original permite detetar todas as divergências.
+
 ### Observações que chegam fora de ordem
 
 A combinação de ID e tentativa só identifica trabalho dentro da sua fila. Duas filas podem ter `1/1` em simultâneo. Também é possível abandonar um pedido e preparar outro para a mesma tentativa. Os [testes de correlação](../tests/recovery/tracked/assessment.rs) exigem que o segundo pedido recuse uma resposta do primeiro, inclusive quando chega de outra thread. Manter a correlação no processo, sem transformar um identificador gravado num comprovativo. Reter as guardas durante a espera e deixar a fila disponível. Voltar a conferir a abertura e a fotografia completa antes da primeira remoção.

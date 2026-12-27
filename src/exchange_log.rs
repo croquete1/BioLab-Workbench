@@ -302,7 +302,7 @@ impl<R: Read> LogReader<R> {
 fn check_stream<R: Read>(
     version: &str,
     input: &mut LogReader<R>,
-    mut record: impl FnMut(PairSummary),
+    mut record: impl FnMut(PairSummary, &[u8]),
 ) -> Result<(AdapterDescriptor, LogSummary), LogReadError> {
     let mut magic = [0; MAGIC.len()];
     if !input.fill(&mut magic)? || magic.as_slice() != MAGIC {
@@ -335,7 +335,7 @@ fn check_stream<R: Read>(
         input.block(response_frame, "response")?;
         let response = parse_response_view(version, &request, response_frame)
             .map_err(|error| LogError::Response { pair, error })?;
-        record(summary.record(request, response));
+        record(summary.record(request, response), request.payload);
     }
     Ok((descriptor, summary))
 }
@@ -347,7 +347,7 @@ fn check_stream<R: Read>(
 /// Por isso, mesmo após um erro de contrato, consumir até à primeira EOF ou
 /// MAX_LOG_BYTES + 1. O chamador continua responsável pelo prazo do stream.
 pub fn check_log_reader(version: &str, reader: &mut impl Read) -> Result<LogSummary, LogReadError> {
-    read_log(version, reader, |_| {}).map(|(_, summary)| summary)
+    read_log(version, reader, |_, _| {}).map(|(_, summary)| summary)
 }
 
 /// Descrever o lote numa passagem. Nenhuma linha é entregue antes de validar
@@ -357,7 +357,7 @@ pub fn describe_log_reader(
     reader: &mut impl Read,
 ) -> Result<LogDescription, LogReadError> {
     let mut pairs = Vec::new();
-    let (descriptor, summary) = read_log(version, reader, |pair| pairs.push(pair))?;
+    let (descriptor, summary) = read_log(version, reader, |pair, _| pairs.push(pair))?;
     Ok(LogDescription {
         descriptor,
         summary,
@@ -365,10 +365,12 @@ pub fn describe_log_reader(
     })
 }
 
-fn read_log(
+// O observador interno pode comparar o pedido original sem conservar um
+// segundo lote. O callback não deve publicar efeitos antes do EOF confirmado.
+pub(crate) fn read_log(
     version: &str,
     reader: &mut impl Read,
-    record: impl FnMut(PairSummary),
+    record: impl FnMut(PairSummary, &[u8]),
 ) -> Result<(AdapterDescriptor, LogSummary), LogReadError> {
     if version != SCHEMA_VERSION {
         return Err(LogError::UnsupportedVersion.into());

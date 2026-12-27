@@ -105,7 +105,7 @@ O núcleo compara cada eco com o pedido antes de descartar os bytes. Valida o lo
 
 `python -B -m scripts.adapter_catalog --exchange` recebe esta descrição guardada, um catálogo e um inventário ou resumo. Volta a calcular as contagens, exige identificadores distintos, recusa campos extras e exige igualdade de **todos** os campos do descritor com uma entrada do catálogo. Um agregado isolado não contém esta informação. A origem do JSON e o conteúdo dos ecos não podem ser comprovados a partir da projeção.
 
-A saída `declared_adapter_exchange_resources` v1 indica a posição no catálogo a partir de 1, preserva a descrição e compara os requisitos de uma instância com os recursos observados. Não soma pedidos sem conhecer a sua simultaneidade. Os tetos do processo, VRAM por dispositivo e medições opcionais mantêm os limites do diagnóstico individual. As indicações de autorização, execução verificada, origem e reserva continuam negativas. Sem `--exchange`, a matriz mantém o formato anterior.
+A saída `declared_adapter_exchange_resources` v1 indica a posição no catálogo a partir de 1, preserva a descrição e compara os requisitos de uma instância com os recursos observados. Não soma pedidos sem conhecer a sua simultaneidade. Os tetos do processo, VRAM por dispositivo e medições opcionais mantêm os limites do diagnóstico individual. As indicações de autorização, execução verificada, origem e reserva continuam negativas. Sem `--exchange` ou `--attempts`, a matriz mantém o formato anterior.
 
 ### Exemplo sintético completo
 
@@ -124,6 +124,20 @@ O exemplo devolve dois ecos, uma recusa e uma comparação. Substituir na tercei
 cargo build --locked --offline
 python -B -m unittest discover -s tests -p e2e_metadata.py -k real_exchange_contract
 ```
+
+## Conferir as tentativas de uma fila
+
+`biolab-core check-fixture-log 1 fila.tsv` lê de stdin um [lote binário](#diagnóstico-offline-de-lotes-de-mensagens) de `fixture-echo`. A fotografia tem de usar o formato da fila com áreas do mesmo sistema operativo. O ficheiro tem de ser regular, único, com até 4 MiB e fora da raiz de trabalho. O [leitor](../src/queue/history/files.rs) volta a verificar a identidade, o diretório e os bytes do ficheiro depois de ler a última resposta. Não abre a fila para edição, não cria um bloqueio nem converte tarefas em curso.
+
+1. Preparar o envelope com `scripts.exchange_log_pack --descriptor ... --pair ...` usando as mensagens de uma mesma versão e descritor. Incluir apenas pares completos de tentativas atuais, até 32. O `--demo` desse utilitário demonstra o transporte genérico. Os seus IDs não identificam três tarefas da fila.
+2. Em Bash ou na Linha de Comandos do Windows, usar `biolab-core check-fixture-log 1 fila.tsv < lote.bin | python -B -m scripts.adapter_catalog --attempts - --catalog catalogo.json --inventory inventario.json`. Para uma observação do grupo, acrescentar `--inventory-kind process`. O [exemplo sem dados externos](F02.md#ver-as-tentativas-e-os-recursos-no-mesmo-relatório) funciona também em PowerShell.
+3. Conferir os dois estados de cada linha. O núcleo deriva a tarefa e a tentativa de `(id - 1) × 1000 + tentativa` e exige a mesma identificação do adaptador. Uma recusa exige `failed`. Com um eco válido, tanto `succeeded` como `failed` são possíveis. Uma saída do processo diferente de zero impede o sucesso. Uma tarefa que aguarda, foi interrompida ou cancelada ou ainda está em curso não tem associação final aceite.
+
+A fotografia não contém os bytes originais, o digest do artefacto, a versão do adaptador ou o estado de saída nativo. O relatório `declared_fixture_attempts` v1 identifica a fonte declarada como `saved_log` ou `local_simulation`. Omite chaves, caminhos, nomes das áreas e conteúdo. `area_registered` indica só a associação persistida. A saída da comparação `declared_fixture_attempt_resources` repete a validação de IDs, ordem, estados, campos negativos e descritor integral. As opções `--attempts` e `--exchange` são mutuamente exclusivas. `--attempts` aceita um JSON até 16 KiB, por ficheiro ou por stdin com `-`.
+
+O núcleo devolve 0 para compatibilidade dos documentos, 1 para falha de leitura ou escrita, 2 para formato inválido e 3 para divergência. Não produz um prefixo de relatório se o último par divergir. Um resultado compatível não autentica os ficheiros nem estabelece a origem de um pedido. Guarde todos os documentos numa pasta privada e estável.
+
+Com acesso ao observador original, [`check_recorded_log`](../src/queue/fixture/review.rs) compara ainda o descritor, o estado recebido e todos os bytes do pedido, incluindo pedidos recusados. Exige uma seleção exata das tentativas já publicadas e as guardas ainda em memória. Revalida o armazenamento, a fila e os ficheiros de saída. As mensagens podem chegar fora de ordem. Uma publicação com confirmação incerta não gera um recibo recuperável pelo TSV. A conferência ocorre antes de entregar as guardas à reconciliação e não autoriza qualquer operação.
 
 ## Codec de streams de adaptador (F02.1/F01.3)
 

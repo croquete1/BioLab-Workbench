@@ -1,9 +1,9 @@
 //! Publicação exclusiva em pasta local estável. Não substituir nem apagar
 //! o destino, mesmo se falhar uma verificação após a criação da ligação.
-use super::{FileId, HistoryError, RecoveryHistory, MAX_HISTORY_BYTES};
+use super::{FileId, HistoryError, RecoveryHistory, TrackedSnapshot, MAX_HISTORY_BYTES};
 use crate::queue::{
     storage::{checked_bounded_path, read_bounded_file, storage_parent},
-    sync_parent,
+    sync_parent, MAX_TRACKED_BYTES,
 };
 use crate::workspace::{
     create_exclusive, directory_id, file_id, handle_id, is_windows_reserved, unique_suffix,
@@ -38,15 +38,19 @@ pub(super) struct Input {
     parent: FileId,
     file: FileId,
     pub(super) bytes: Vec<u8>,
+    limit: usize,
 }
 
 impl Input {
     pub(super) fn load(path: &Path) -> Result<Self, HistoryError> {
+        Self::bounded(path, MAX_HISTORY_BYTES)
+    }
+
+    fn bounded(path: &Path, limit: usize) -> Result<Self, HistoryError> {
         let path = absolute(path)?;
         let folder = path.parent().ok_or(FileUnavailable)?;
         let parent = directory_id(folder).map_err(|_| FileUnavailable)?;
-        let (file, bytes) =
-            read_bounded_file(&path, MAX_HISTORY_BYTES).map_err(|_| FileUnavailable)?;
+        let (file, bytes) = read_bounded_file(&path, limit).map_err(|_| FileUnavailable)?;
         if directory_id(folder).ok() != Some(parent) {
             return Err(InputChanged);
         }
@@ -55,6 +59,7 @@ impl Input {
             parent,
             file,
             bytes,
+            limit,
         })
     }
 
@@ -62,12 +67,27 @@ impl Input {
         if storage_parent(&self.path, root).ok() != Some(self.parent) {
             return Err(InputChanged);
         }
-        let (id, bytes) =
-            read_bounded_file(&self.path, MAX_HISTORY_BYTES).map_err(|_| InputChanged)?;
+        let (id, bytes) = read_bounded_file(&self.path, self.limit).map_err(|_| InputChanged)?;
         if id != self.file || bytes != self.bytes {
             return Err(InputChanged);
         }
         Ok(())
+    }
+}
+
+impl TrackedSnapshot {
+    /// Ler uma fotografia local sem abrir a fila, criar um bloqueio, conferir
+    /// áreas ou converter tarefas em curso em interrupções. Requer pasta estável.
+    pub(in crate::queue) fn with_file<T>(
+        path: &Path,
+        inspect: impl FnOnce(&Self) -> T,
+    ) -> Result<T, HistoryError> {
+        let input = Input::bounded(path, MAX_TRACKED_BYTES)?;
+        let snapshot = Self::parse(&input.bytes).map_err(|_| HistoryError::InvalidSnapshot(1))?;
+        input.verify(snapshot.tracking.root)?;
+        let result = inspect(&snapshot);
+        input.verify(snapshot.tracking.root)?;
+        Ok(result)
     }
 }
 

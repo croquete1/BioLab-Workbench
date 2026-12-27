@@ -56,6 +56,10 @@ Alterações deliberadas da referência exigem revisão explícita.
 
 REQUIRED_TESTS = {
     'unit': frozenset((
+        'test_exchange_resources.ExchangeResourceTests.test_attempts_keep_exit_failure_distinct_from_a_valid_response',
+        'test_exchange_resources.ExchangeResourceTests.test_attempts_never_accept_unbound_keys_statuses_or_new_permissions',
+        'test_exchange_resources.ExchangeResourceTests.test_attempts_reject_repeated_jobs_missing_rows_and_reordered_pairs',
+        'test_exchange_resources.ExchangeResourceTests.test_full_attempt_report_fits_the_same_bounded_reader',
         'test_echo_probe.EchoProbeTests.test_control_frame_must_be_complete_and_have_no_early_stop',
         'test_echo_probe.EchoProbeTests.test_partial_echo_requires_the_current_stop_and_final_eof',
         'test_echo_probe.EchoProbeTests.test_boundaries_and_unknown_modes_return_no_frame',
@@ -981,6 +985,8 @@ REQUIRED_TESTS = {
         'e2e_keyboard.NavigationIdentityTests.test_same_url_reopen_waits_for_new_loader',
     )),
     'metadata': frozenset((
+        'e2e_metadata.MetadataEndToEndTests.test_recorded_simulation_shows_only_complete_pairs_and_survives_resource_comparison',
+        'e2e_metadata.MetadataEndToEndTests.test_tracked_attempts_bind_a_batch_to_the_catalog_without_exporting_keys',
         'e2e_metadata.MetadataEndToEndTests.test_real_exchange_contract_matches_catalog_and_process_inventory',
         'e2e_metadata.MetadataEndToEndTests.test_real_exchange_contract_rejects_mixed_inputs_before_publication',
         'e2e_metadata.MetadataEndToEndTests.test_catalog_process_limits_and_saved_graphics',

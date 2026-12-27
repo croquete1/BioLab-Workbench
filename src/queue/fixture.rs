@@ -4,12 +4,15 @@
 
 mod contract;
 mod observation;
+mod review;
 
 pub use contract::{CaptureEcho, FixtureContracts, FixtureSpec, ECHO_FILE};
 pub use observation::{
     record_fixture_batch, Completion, FixtureAttempt, FixtureObservation, FixtureReceipt,
     PendingFixture, Reply,
 };
+
+pub use review::{check_recorded_log, AttemptMatch, FixtureLog, LogReviewError};
 
 use super::QueueError;
 use crate::adapter::{CatalogError, DescriptorError};

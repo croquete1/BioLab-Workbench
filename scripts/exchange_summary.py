@@ -14,6 +14,9 @@ else:
 
 MAX_SUMMARY_INPUT = 4096
 MAX_DESCRIPTION_INPUT = 16 * 1024
+MAX_ATTEMPTS = 1000
+ATTEMPT_FLAGS = ('original_verified', 'native_exit_verified', 'ownership_verified',
+                 'cleanup_authorized', 'execution_authorized')
 MAX_PAIRS = 32
 MAX_PAYLOAD_BYTES = 65536
 MAX_REQUEST_ID = 4_294_967_295
@@ -80,3 +83,28 @@ def validate_description(data: dict) -> None:
         ok += int(echoed)
     require(ok == summary['ok'] and request_bytes == summary['request_payload_bytes']
             and response_bytes == summary['response_payload_bytes'])
+
+
+def validate_attempts(data: dict) -> None:
+    """Rever uma projeção sem confiar nos totais, na ordem ou em permissões."""
+    fields(data, {'schema_version', 'scope', 'source', 'exchange', 'attempts', *ATTEMPT_FLAGS})
+    require(data['source'] in ('local_simulation', 'saved_log'))
+    require(type(data['schema_version']) is int and data['schema_version'] == 1)
+    require(data['scope'] == 'declared_fixture_attempts')
+    require(all(data[flag] is False for flag in ATTEMPT_FLAGS))
+    validate_description(data['exchange'])
+    pairs, attempts = data['exchange']['pairs'], data['attempts']
+    require(type(attempts) is list and len(attempts) == len(pairs))
+    jobs: set[int] = set()
+    for pair, row in zip(pairs, attempts, strict=True):
+        fields(row, {'job_id', 'attempt', 'request_id', 'state', 'area_registered'})
+        job, number, request = row['job_id'], row['attempt'], row['request_id']
+        count(job, MAX_REQUEST_ID // MAX_ATTEMPTS)
+        count(number, MAX_ATTEMPTS)
+        count(request, MAX_REQUEST_ID)
+        require(job > 0 and number > 0 and job not in jobs)
+        jobs.add(job)
+        require(request == (job - 1) * MAX_ATTEMPTS + number == pair['request_id'])
+        require(type(row['area_registered']) is bool)
+        require(row['state'] == 'failed' or
+                (row['state'] == 'succeeded' and pair['status'] == 'ok'))

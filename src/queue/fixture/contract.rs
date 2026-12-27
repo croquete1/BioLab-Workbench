@@ -10,6 +10,8 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 pub const ECHO_FILE: &str = "echo.bin";
+pub(super) const ATTEMPTS_PER_JOB: u64 = MAX_ATTEMPTS as u64;
+pub(super) const LAST_FIXTURE_JOB: u64 = MAX_REQUEST_ID / ATTEMPTS_PER_JOB;
 
 /// A gravação é opcional. O limite é o do conteúdo de um único eco,
 /// não inclui o marcador de posse nem representa uma reserva de disco.
@@ -66,7 +68,7 @@ impl Plan {
     fn request(&self) -> Request {
         // Reservar na submissão o intervalo inteiro de tentativas desta tarefa.
         // Uma resposta tardia nunca satisfaz o próximo pedido da mesma fila.
-        let request_id = (self.id - 1) * u64::from(MAX_ATTEMPTS) + u64::from(self.attempts) + 1;
+        let request_id = (self.id - 1) * ATTEMPTS_PER_JOB + u64::from(self.attempts) + 1;
         Request {
             request_id,
             adapter_id: self.descriptor.adapter_id.clone(),
@@ -173,7 +175,7 @@ impl FixtureContracts {
                     return Err(FixtureError::BatchSize);
                 }
                 let id = queue.next_id + additions.len() as u64;
-                if id > MAX_REQUEST_ID / u64::from(MAX_ATTEMPTS) {
+                if id > LAST_FIXTURE_JOB {
                     return Err(FixtureError::RequestIdExhausted);
                 }
                 additions.insert(

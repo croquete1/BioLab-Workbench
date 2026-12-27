@@ -2,12 +2,15 @@
 #![forbid(unsafe_code)]
 
 mod change_cli;
+mod exchange_json;
+use exchange_json::{
+    append_adapter_json, exchange_description_json, exchange_summary_json, fixture_log_json,
+};
 mod history_options;
 mod recovery_cli;
 
 use biolab_core::adapter::{
-    parse_catalog, parse_descriptor, validate_descriptor, AdapterDescriptor, MAX_CATALOG_BYTES,
-    MAX_DESCRIPTOR_BYTES,
+    parse_catalog, parse_descriptor, validate_descriptor, MAX_CATALOG_BYTES, MAX_DESCRIPTOR_BYTES,
 };
 use biolab_core::comparison::{
     compare_document, describe_document, describe_pair, ComparisonDetails, MAX_COMPARISON_BYTES,
@@ -51,7 +54,8 @@ const USAGE: &str = concat!(
     "       biolab-core record-recovery <versão> [ficheiros] <fila> <raiz-local> interrupt | cancel <id/tentativa>... (terminal interativo)\n",
     "       [ficheiros] aceita --input ANTERIOR.tsv e --output NOVO.tsv, NOVO.json ou NOVO.html conforme o comando.\n",
     "       biolab-core check-exchange-log <versão> (lote binário sintético em stdin)\n",
-    "       biolab-core describe-exchange-log <versão> (descritor e pares do lote em stdin)",
+    "       biolab-core describe-exchange-log <versão> (descritor e pares do lote em stdin)\n",
+    "       biolab-core check-fixture-log <versão> <fila> (lote binário sintético em stdin)",
 );
 
 #[derive(Debug)]
@@ -155,27 +159,6 @@ fn append_manifest_json(output: &mut String, references: &[EvidenceReference]) {
     output.push_str("],\"content_verified\":false,\"review_verified\":false}");
 }
 
-fn append_adapter_json(output: &mut String, descriptor: &AdapterDescriptor) {
-    // Todos os campos derivam dos tipos validados (ASCII canónico, sem escapes).
-    // Os indicadores negativos são fixos: a descrição não verifica o artefacto,
-    // não reserva recursos nem autoriza execução.
-    let requirements = descriptor.requirements;
-    write!(
-        output,
-        r#"{{"schema_version":1,"format_valid":true,"adapter_id":"{}","adapter_version":"{}","backend":"{}","requirements":{{"cpu_threads":{},"memory_mib":{},"vram_mib":{},"disk_mib":{},"timeout_s":{}}},"network":"none","artifact_sha256":"{}","artifact_verified":false,"resources_reserved":false,"execution_authorized":false,"review_verified":false}}"#,
-        descriptor.adapter_id,
-        descriptor.adapter_version,
-        descriptor.backend.as_str(),
-        requirements.cpu_threads,
-        requirements.memory_mib,
-        requirements.vram_mib,
-        requirements.disk_mib,
-        requirements.timeout_s,
-        descriptor.artifact_sha256
-    )
-    .expect("formatar numa String não falha");
-}
-
 fn exchange_error(error: exchange_log::LogReadError) -> CliError {
     match error {
         exchange_log::LogReadError::Contract(error) => invalid(error.to_string()),
@@ -183,36 +166,16 @@ fn exchange_error(error: exchange_log::LogReadError) -> CliError {
     }
 }
 
-fn exchange_summary_json(summary: exchange_log::LogSummary) -> String {
-    format!(
-        r#"{{"schema_version":1,"format_valid":true,"pair_count":{},"ok":{},"rejected":{},"request_payload_bytes":{},"response_payload_bytes":{},"transport_verified":false,"artifact_verified":false,"execution_authorized":false,"review_verified":false}}"#,
-        summary.pairs,
-        summary.ok,
-        summary.rejected,
-        summary.request_payload_bytes,
-        summary.response_payload_bytes
-    )
-}
-
-fn exchange_description_json(log: exchange_log::LogDescription) -> String {
-    let mut output = String::from(r#"{"schema_version":1,"descriptor":"#);
-    append_adapter_json(&mut output, &log.descriptor);
-    output.push_str(r#","summary":"#);
-    output.push_str(&exchange_summary_json(log.summary));
-    output.push_str(r#","pairs":["#);
-    for (index, pair) in log.pairs.iter().enumerate() {
-        if index != 0 {
-            output.push(',');
+fn fixture_error(error: queue::fixture::LogReviewError) -> CliError {
+    use queue::{fixture::LogReviewError, history::HistoryError};
+    match error {
+        LogReviewError::Input(input) => exchange_error(input),
+        LogReviewError::Snapshot(HistoryError::FileUnavailable) => CliError::Read,
+        LogReviewError::Snapshot(HistoryError::InvalidSnapshot(_)) => {
+            invalid("fotografia da fila inválida")
         }
-        write!(
-            output,
-            r#"{{"request_id":{},"operation":"{}","status":"{}","request_payload_bytes":{},"response_payload_bytes":{}}}"#,
-            pair.request_id, pair.operation, pair.status.as_str(),
-            pair.request_payload_bytes, pair.response_payload_bytes
-        ).expect("formatar numa String não falha");
+        _ => CliError::Divergent(error.to_string()),
     }
-    output.push_str("]}");
-    output
 }
 
 fn append_queue_json(output: &mut String, jobs: &[queue::Job]) {
@@ -428,6 +391,22 @@ fn response(
             r#"],"artifact_verified":false,"resources_reserved":false,"execution_authorized":false,"review_verified":false}"#,
         );
         return content(output);
+    }
+
+    if command == "check-fixture-log" {
+        let (Some(version), Some(path), None) = (args.next(), args.next(), args.next()) else {
+            return Err(invalid(USAGE));
+        };
+        if version != SCHEMA_VERSION || path.is_empty() {
+            return Err(invalid(USAGE));
+        }
+        let log = queue::fixture::FixtureLog::from_file(
+            std::path::Path::new(&path),
+            SCHEMA_VERSION,
+            input,
+        )
+        .map_err(fixture_error)?;
+        return content(fixture_log_json(log, false));
     }
 
     if command == "check-exchange-log" || command == "describe-exchange-log" {

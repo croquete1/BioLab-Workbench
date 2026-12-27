@@ -16,8 +16,8 @@ MIN_PASSED = {
     'tests/canonical_properties.rs': 7, 'tests/comparison_cli.rs': 11,
     'tests/evidence_cli.rs': 5, 'tests/exchange_log_cli.rs': 12,
     'tests/manifest_cli.rs': 11, 'tests/metadata_baseline.rs': 1,
-    'tests/queue.rs': 48, 'tests/queue_cli.rs': 39, 'tests/workspace.rs': 31,
-    'tests/exchange_process.rs': 35, 'tests/recovery.rs': 97,
+    'tests/queue.rs': 48, 'tests/queue_cli.rs': 42, 'tests/workspace.rs': 31,
+    'tests/exchange_process.rs': 39, 'tests/recovery.rs': 97,
     'doc:biolab_core': 0,
 }
 WINDOWS_FLOORS = {'tests/queue.rs': 46, 'tests/workspace.rs': 29, 'tests/recovery.rs': 96}

@@ -1670,6 +1670,11 @@ mod tests {
         assert_eq!(contracts.submit(&mut queue, &[spec]).unwrap(), [1]);
         assert!(contracts.start(&mut queue, &root, &ids).is_err());
         assert_eq!(fs::read(&path).unwrap(), visible);
+        // Uma confirmação incerta não pode ser reconstruída pela fotografia.
+        assert!(matches!(
+            fixture::check_recorded_log(&queue, &[&second], "1", &mut &[][..]),
+            Err(fixture::LogReviewError::Selection)
+        ));
         let mut guard = second.into_custody();
         queue
             .finish_custodied(vec![(guard.terminal(&queue).unwrap(), empty)])

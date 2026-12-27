@@ -14,7 +14,7 @@ Atualizado a 2026-12-27. A fonte oficial dos critérios é o [roadmap](ROADMAP.m
 | Critério | O que existe | O que falta |
 | --- | --- | --- |
 | F02.1 | CLI Rust, inventário e [conferência do descritor, pedidos e respostas](ADAPTERS.md#conferir-o-descritor-de-um-lote-com-o-catálogo) com o catálogo e os limites do processo. Transporte sintético `fixture-echo` | Operações reais e aceitação integral do contrato; nenhum candidato foi chamado através dele |
-| F02.2 | [Fila persistente](QUEUE.md#contrato-sintético-por-tentativa) com idempotência de pedidos, saídas por tentativa, recuperação, cancelamento e retoma em lote | Integração supervisionada com isolamento revisto e prova de ausência de processos órfãos |
+| F02.2 | [Fila persistente](QUEUE.md#contrato-sintético-por-tentativa) com idempotência de pedidos, saídas por tentativa, recuperação, cancelamento e retoma em lote | Integração supervisionada com isolamento revisto, prova de ausência de órfãos e resolução das áreas após perda de todas as guardas |
 | F02.3 | [Diretório de trabalho exclusivo](QUEUE.md#diretório-de-trabalho-exclusivo-por-tarefa-f023-proposta) por tarefa, com saídas permitidas e [provas nativas de limites](QUEUE.md#limites-nativos-do-processo-de-eco) | Confinamento do produto, quotas físicas e testes de escape; exige revisão independente |
 
 ### Desenvolvimento em curso
@@ -29,7 +29,7 @@ Aceitação técnica do lote em Windows e Linux
 - F02.2 — demonstrar conservação da custódia durante falhas de processo, de escrita e de confirmação. Provar cancelamento e reconciliação sem repetição de efeitos nem alteração de tarefas alheias.
 - F02.3 — conferir saídas e quotas antes de produzir efeitos. Verificar concorrência, recusas reais e preservação de conteúdo sem prova de posse. Manter a revisão independente e a autorização aplicáveis antes de ativar isolamento ou execução de candidatos.
 
-A integração, o contrato da fila, a [prova nativa do eco](F02.md#exercitar-os-limites-do-processo) e a [conferência dos bytes na limpeza](F02.md#verificar-a-limpeza-das-saídas) passaram os oito jobs de software em Windows e Linux no [CI de `890ea3538f60f286bc71aba4794566c6bf3e1f72`](https://github.com/croquete1/BioLab-Workbench/actions/runs/52130917710). O cancelamento durante a entrega é posterior. O [PR #597](https://github.com/croquete1/BioLab-Workbench/pull/597) identifica as provas por revisão. Não houve smoke científico.
+O [CI de `246223174997bf480ae8011db8bc5c03296c15cc`](https://github.com/croquete1/BioLab-Workbench/actions/runs/52132753852) passou os oito jobs de software em Windows e Linux. Inclui a [prova nativa do eco e de cancelamento](F02.md#exercitar-os-limites-do-processo) e a [conferência dos bytes na limpeza](F02.md#verificar-a-limpeza-das-saídas). O [relatório por tentativa](F02.md#ver-as-tentativas-e-os-recursos-no-mesmo-relatório) é posterior. O [PR #597](https://github.com/croquete1/BioLab-Workbench/pull/597) identifica as provas por revisão. Não houve smoke científico.
 
 ## Preparação noutras fases
 
@@ -50,4 +50,4 @@ Entregas que não encerram critérios:
 
 ## Próximo passo
 
-Avançar na F02 com o contrato de adaptador e a supervisão de processos, com reserva própria e os gates do [AGENTS.md](../AGENTS.md).
+Submeter as provas de supervisão e limpeza do [PR #597](https://github.com/croquete1/BioLab-Workbench/pull/597) a revisão independente. Antes de ativar um adaptador, definir e aprovar o ambiente, os limites físicos, a custódia após falha do observador e a operação permitida por sistema operativo. Preservar os requisitos do [AGENTS.md](../AGENTS.md).

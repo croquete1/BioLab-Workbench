@@ -36,6 +36,13 @@ pub struct FixtureReceipt {
     pub captured_bytes: Option<u64>,
 }
 
+#[derive(Clone, Copy)]
+enum Delivery {
+    Ready,
+    Sealed,
+    Recorded(FixtureReceipt),
+}
+
 /// A guarda é privada até terminar o percurso do contrato, inclusive quando a
 /// publicação falha. Não há segundo registo depois de iniciar uma escrita.
 #[must_use = "conservar a tentativa e entregar a guarda original à reconciliação"]
@@ -44,7 +51,7 @@ pub struct FixtureAttempt {
     request: Request,
     descriptor: AdapterDescriptor,
     capture: CaptureEcho,
-    sealed: bool,
+    delivery: Delivery,
 }
 
 impl FixtureAttempt {
@@ -59,7 +66,7 @@ impl FixtureAttempt {
             request,
             descriptor,
             capture,
-            sealed: false,
+            delivery: Delivery::Ready,
         }
     }
 
@@ -72,10 +79,21 @@ impl FixtureAttempt {
     }
 
     fn check(&self, queue: &Queue) -> Result<(), FixtureError> {
-        if self.sealed {
+        if !matches!(self.delivery, Delivery::Ready) {
             return Err(FixtureError::Sealed);
         }
         Ok(self.owner.check_active(queue)?)
+    }
+
+    pub(super) fn recorded(&self) -> Option<(FixtureReceipt, &[u8])> {
+        match self.delivery {
+            Delivery::Recorded(receipt) => Some((receipt, &self.request.payload)),
+            _ => None,
+        }
+    }
+
+    pub(super) fn check_recorded(&self, queue: &Queue) -> Result<(), ReleaseError> {
+        self.owner.check_recorded(queue)
     }
 
     /// Não é autorização de execução. Os campos são fixados pelo contrato.
@@ -192,7 +210,7 @@ pub fn record_fixture_batch(
     }
     // A referência mutável exclusiva impede a repetição da mesma tentativa.
     for observation in &mut observations {
-        observation.attempt.sealed = true;
+        observation.attempt.delivery = Delivery::Sealed;
     }
     let receipts = observations
         .iter_mut()
@@ -206,5 +224,9 @@ pub fn record_fixture_batch(
         .map(FixtureObservation::report)
         .collect::<Vec<_>>();
     queue.record_process_reports(&reports)?;
+    // Sem recibo numa falha após o rename, mesmo que a fila já seja visível.
+    for (observation, receipt) in observations.into_iter().zip(&receipts) {
+        observation.attempt.delivery = Delivery::Recorded(*receipt);
+    }
     Ok(receipts)
 }

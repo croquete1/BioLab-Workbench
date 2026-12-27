@@ -20,6 +20,7 @@ Os títulos das fases e as descrições dos critérios usam texto simples, com p
 
 ## F02 — Núcleo local e isolamento
 - [ ] F02.1 Núcleo Rust, CLI local e contrato de adaptador versionado incluindo requisitos de recursos/backend e inventário CPU/GPU/RAM/VRAM; teste de contrato com fixture sem valor biológico.
+  - A [conferência por tentativa](ADAPTERS.md#conferir-as-tentativas-de-uma-fila) relaciona mensagens, estado persistido, catálogo e inventário. Com a guarda e o recibo original pode conferir os bytes de entrada e saída. A fotografia sozinha só permite confrontar metadados.
   - A [conferência de um lote](ADAPTERS.md#conferir-o-descritor-de-um-lote-com-o-catálogo) verifica os pares, a correspondência integral do descritor e os requisitos perante o inventário. A descrição guardada não atesta a execução.
   - A [comparação A2 de pedidos e observações](METADATA.md#variações-de-requisitos-e-de-recursos-observados) usa apenas exportações verificadas. Mantém em aberto o contrato operacional e a comprovação de recursos efetivos.
   - O [diagnóstico de limites do processo](METADATA.md#limites-visíveis-do-processo) distingue as quotas observáveis de um cgroup v2 ou Job Object das contagens do inventário. A observação é local e não concede autorização.

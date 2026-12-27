@@ -23,6 +23,18 @@ def description(index=0):
     }
 
 
+def attempts_doc():
+    report = description()
+    rows = []
+    for pair, (job, number, state) in zip(report['pairs'], [
+            (4294967, 1000, 'failed'), (2, 1, 'failed'), (1, 2, 'succeeded')], strict=True):
+        pair['request_id'] = (job - 1) * 1000 + number
+        rows.append(dict(job_id=job, attempt=number, request_id=pair['request_id'],
+                         area_registered=job == 2, state=state))
+    return dict(schema_version=1, scope='declared_fixture_attempts', source='saved_log',
+                exchange=report, attempts=rows, **dict.fromkeys(exchange.ATTEMPT_FLAGS, False))
+
+
 class ExchangeResourceTests(unittest.TestCase):
     def setUp(self):
         self.catalog = descriptors()
@@ -129,6 +141,65 @@ class ExchangeResourceTests(unittest.TestCase):
         self.catalog['descriptors'][-1]['execution_authorized'] = True
         with self.assertRaises(ValueError):
             self.compare(description())
+
+    def test_attempts_keep_exit_failure_distinct_from_a_valid_response(self):
+        data = attempts_doc()
+        original = deepcopy(data)
+        result = catalog.compare_attempts(self.catalog, data, self.inventory)
+        self.assertEqual(data, original)
+        self.assertEqual(result['attempts'], data['attempts'])
+        self.assertEqual(result['comparison'], self.compare(data['exchange'])['comparison'])
+        for key in exchange.ATTEMPT_FLAGS:
+            self.assertIs(result[key], False)
+        text = catalog.render_text(result)
+        self.assertIn('4294967 | 1000 | 4294967000 | falhou apesar do eco | não', text)
+        self.assertIn('2 | 1 | 1001 | falhou | sim', text)
+        self.assertIn('1 | 2 | 2 | concluída | não', text)
+
+    def test_attempts_never_accept_unbound_keys_statuses_or_new_permissions(self):
+        for key, value in (('attempt', True), ('attempt', 0), ('attempt', 1001),
+                           ('job_id', 0), ('job_id', 4294968), ('job_id', True),
+                           ('request_id', 1), ('request_id', True), ('request_id', 1001.0),
+                           ('state', 'succeeded'), ('state', 'cancelled'), ('state', None),
+                           ('area_registered', 1), ('key', 'hidden')):
+            data = attempts_doc()
+            data['attempts'][1][key] = value
+            with self.subTest(key=key, value=value), self.assertRaises(ValueError):
+                catalog.compare_attempts(self.catalog, data, self.inventory)
+        for key in (*exchange.ATTEMPT_FLAGS, 'scope', 'schema_version', 'source', 'more'):
+            for value in (True, 0, None):
+                data = attempts_doc()
+                data[key] = value
+                with self.subTest(key=key, value=value), self.assertRaises(ValueError):
+                    exchange.validate_attempts(data)
+
+    def test_attempts_reject_repeated_jobs_missing_rows_and_reordered_pairs(self):
+        data = attempts_doc()
+        data['attempts'][0].update(job_id=1, attempt=1, request_id=1)
+        data['exchange']['pairs'][0]['request_id'] = 1
+        exchange.validate_description(data['exchange'])
+        with self.assertRaises(ValueError):
+            exchange.validate_attempts(data)
+        for modify in (list.pop, list.reverse, list.clear):
+            data = attempts_doc()
+            modify(data['attempts'])
+            with self.assertRaises(ValueError):
+                exchange.validate_attempts(data)
+
+    def test_full_attempt_report_fits_the_same_bounded_reader(self):
+        sample = attempts_doc()
+        size = exchange.MAX_PAYLOAD_BYTES
+        sample['attempts'] = [
+            dict(job_id=i, attempt=1000, request_id=i * 1000,
+                 area_registered=False, state='succeeded')
+            for i in range(4294967, 4294967 - exchange.MAX_PAIRS, -1)]
+        sample['exchange']['pairs'] = [
+            dict(request_id=row['request_id'], operation='fixture-echo', status='ok',
+                 request_payload_bytes=size, response_payload_bytes=size) for row in sample['attempts']]
+        total = size * exchange.MAX_PAIRS
+        sample['exchange']['summary'].update(pair_count=32, ok=32, rejected=0,
+                                             request_payload_bytes=total, response_payload_bytes=total)
+        exchange.validate_attempts(resources.decode(encoded(sample), exchange.MAX_DESCRIPTION_INPUT))
 
     def test_maximum_batch_and_strict_json_input(self):
         data = description()

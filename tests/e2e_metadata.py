@@ -172,6 +172,113 @@ class MetadataEndToEndTests(unittest.TestCase):
                 self.assertEqual(package.read('relatorio.json'), outputs['json'])
                 self.assertEqual(package.read('relatorio.html'), outputs['html'])
 
+    def test_recorded_simulation_shows_only_complete_pairs_and_survives_resource_comparison(self):
+        from scripts import exchange_summary
+
+        built = subprocess.run(
+            ['cargo', '+1.100.1', 'build', '--locked', '--offline', '--example', 'fixture_contract'],
+            capture_output=True, cwd=ROOT, timeout=120)
+        self.assertEqual(built.returncode, 0, built.stderr)
+        binary = CORE.parent / 'examples' / ('fixture_contract' + CORE.suffix)
+        normal = run([str(binary)], b'')
+        self.assertEqual((normal.returncode, normal.stderr), (0, b''))
+        self.assertIn(b'3 | 1 | 2001 | interrupted', normal.stdout)
+        self.assertIn(b'3 | 2 | 2002 | succeeded | 9', normal.stdout)
+        self.assertNotEqual(run([str(binary), '--attempts', 'extra'], b'').returncode, 0)
+        data = run([str(binary), '--attempts'], b'')
+        self.assertEqual((data.returncode, data.stderr), (0, b''))
+        report = json.loads(data.stdout)
+        exchange_summary.validate_attempts(report)
+        self.assertEqual(report['source'], 'local_simulation')
+        self.assertEqual([a['request_id'] for a in report['attempts']], [1, 1001, 2002])
+        self.assertFalse(any(a['area_registered'] for a in report['attempts']))
+        self.assertNotIn(b'2001', data.stdout)
+        self.assertNotIn(b'echo.bin', data.stdout)
+        self.assertEqual(data.stdout, run([str(binary), '--attempts'], b'').stdout)
+        with tempfile.TemporaryDirectory() as directory:
+            projection = Path(directory) / 'attempts.json'
+            projection.write_bytes(data.stdout)
+            command = [sys.executable, '-m', 'scripts.adapter_catalog', '--attempts', str(projection),
+                       '--catalog', str(FIXTURES / 'adapter-catalog-v1.json'),
+                       '--inventory-kind', 'process']
+            for name in ('catalog-observation-1.json', 'catalog-observation-2.json'):
+                result = run([*command, '--inventory', str(FIXTURES / name)], b'')
+                self.assertEqual((result.returncode, result.stderr), (0, b''))
+                text = result.stdout.decode()
+                self.assertIn('Simulação local com estados de saída fictícios.', text)
+                self.assertIn('3 | 2 | 2002 | concluída | não', text)
+                piped = [*command, '--inventory', str(FIXTURES / name)]
+                piped[piped.index(str(projection))] = '-'
+                stream = run(piped, data.stdout)
+                self.assertEqual((stream.returncode, stream.stdout, stream.stderr),
+                                 (0, result.stdout, b''))
+            for invalid in (b'', data.stdout[:-2], data.stdout + b' ' * exchange_summary.MAX_DESCRIPTION_INPUT):
+                rejected = run(piped, invalid)
+                self.assertEqual((rejected.returncode, rejected.stdout), (2, b''))
+
+    def test_tracked_attempts_bind_a_batch_to_the_catalog_without_exporting_keys(self):
+        from scripts import exchange_log_pack
+        from test_process_limits_summary import sample
+
+        descriptor = (FIXTURES / 'exchange-demo-v1.tsv').read_bytes()
+        frames = []
+        for request_id, status in [(2001, b'ok'), (1001, b'rejected'), (2, b'ok')]:
+            prefix = (f'contract\t1\nrequest_id\t{request_id}\nadapter_id\tfixture-adapter\n'
+                      'adapter_version\t1.2.3\noperation\tfixture-echo\n').encode('ascii')
+            request = prefix + b'payload_bytes\t7\n---\nprivate'
+            response = prefix + b'status\t' + status + b'\n'
+            response += (b'payload_bytes\t7\n---\nprivate' if status == b'ok'
+                         else b'payload_bytes\t0\n---\n')
+            frames.append((request, response))
+        payload = exchange_log_pack.pack(descriptor, frames)
+        platform = 'windows' if os.name == 'nt' else 'unix'
+        snapshot = (f'biolab-tracked-queue\t1\t{platform}\t7\t8\t1\nbiolab-queue\t1\n'
+                    '1\tprivate-a\tfixture-adapter\tsucceeded\t2\n'
+                    '2\tprivate-b\tfixture-adapter\tfailed\t1\n'
+                    '3\tprivate-c\tfixture-adapter\tfailed\t1\n---\n'
+                    '2\t1\tattempt-1-2-3\t7\t9\t7\t10\t12\n').encode()
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            path = root / 'private.tsv'
+            path.write_bytes(snapshot)
+            audit = run([str(CORE), 'check-fixture-log', '1', str(path)], payload)
+            self.assertEqual((audit.returncode, audit.stderr), (0, b''))
+            self.assertNotIn(b'private', audit.stdout)
+            self.assertNotIn(b'attempt-1-2-3', audit.stdout)
+            self.assertEqual(json.loads(audit.stdout)['source'], 'saved_log')
+            self.assertEqual(list(root.iterdir()), [path])
+            self.assertEqual(path.read_bytes(), snapshot)
+            self.assertEqual(json.loads(audit.stdout)['exchange'],
+                             self.producer('describe-exchange-log', payload))
+            catalog, inventory, attempts, out = (root / n for n in ('catalog', 'inv', 'attempts', 'out'))
+            catalog.write_bytes(json.dumps(self.producer('describe-adapter-catalog', descriptor)).encode())
+            inventory.write_bytes(json.dumps(sample('Linux')).encode())
+            attempts.write_bytes(audit.stdout)
+            command = [sys.executable, '-m', 'scripts.adapter_catalog', '--catalog', str(catalog),
+                       '--inventory', str(inventory), '--inventory-kind', 'process',
+                       '--attempts', str(attempts)]
+            text = run(command, b'')
+            self.assertEqual((text.returncode, text.stderr), (0, b''))
+            self.assertIn('3 | 1 | 2001 | falhou apesar do eco | não', text.stdout.decode())
+            self.assertIn('2 | 1 | 1001 | falhou | sim', text.stdout.decode())
+            self.assertNotIn(b'private', text.stdout)
+            saved = run([*command, '--format', 'json'], b'')
+            self.assertEqual((saved.returncode, saved.stderr), (0, b''))
+            self.assertEqual(json.loads(saved.stdout)['attempts'], json.loads(audit.stdout)['attempts'])
+            self.assertIs(json.loads(saved.stdout)['native_exit_verified'], False)
+            for conflict in (['--exchange', str(attempts)], []):
+                if not conflict:
+                    tampered = json.loads(audit.stdout)
+                    tampered['attempts'][-1]['attempt'] = 1
+                    attempts.write_bytes(json.dumps(tampered).encode())
+                rejected = run([*command, *conflict, '--output', str(out)], b'')
+                self.assertEqual((rejected.returncode, rejected.stdout), (2, b''))
+                self.assertFalse(out.exists())
+            path.write_bytes(snapshot.replace(b'succeeded\t2', b'succeeded\t3'))
+            stale = run([str(CORE), 'check-fixture-log', '1', str(path)], payload)
+            self.assertEqual((stale.returncode, stale.stdout), (3, b''))
+            self.assertNotIn(b'private', stale.stderr)
+
     def test_real_exchange_contract_matches_catalog_and_process_inventory(self):
         from scripts import adapter_resources, exchange_log_pack
         from test_process_limits_summary import sample

@@ -140,6 +140,13 @@ impl CustodiedAttempt {
         })
     }
 
+    pub(crate) fn check_recorded(&self, queue: &Queue) -> Result<(), ReleaseError> {
+        let guard = &self.guard;
+        guard.check_terminal(queue)?;
+        guard.custody.check_release(&guard.workspace, &guard.plan)?;
+        Ok(())
+    }
+
     pub fn terminal(&mut self, queue: &Queue) -> Result<PendingFinish<'_>, ReleaseError> {
         self.guard.check_terminal(queue)?;
         Ok(PendingFinish {

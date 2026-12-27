@@ -2,6 +2,8 @@
 
 #[path = "queue_cli/changes.rs"]
 mod changes;
+#[path = "queue_cli/fixture_log.rs"]
+mod fixture_log;
 #[path = "queue_cli/history.rs"]
 mod history;
 

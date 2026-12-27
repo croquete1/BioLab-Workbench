@@ -267,6 +267,9 @@ COMMON = {
         'unrecognized_sidecars_are_preserved_without_recovery',
     )),
     'tests/queue_cli.rs': frozenset((
+        'fixture_log::fixture_log_checks_both_ends_of_the_last_complete_job_range_without_keys',
+        'fixture_log::fixture_log_distinguishes_invalid_input_from_divergent_jobs_without_partial_output',
+        'fixture_log::replacing_a_snapshot_during_the_last_read_cancels_the_entire_review',
         'history::altered_intermediate_fields_are_rejected_even_when_the_final_snapshot_is_correct',
         'history::archive_only_reports_show_each_step_without_consulting_or_disclosing_storage',
         'history::bounded_history_accepts_thirty_two_real_changes_and_refuses_a_thirty_third',
@@ -435,6 +438,10 @@ COMMON = {
         'substitute_with_a_copied_marker_is_not_the_same_directory',
     )),
     'tests/exchange_process.rs': frozenset((
+        'contracts::review::confirms_real_pairs_in_any_order_and_preserves_a_failed_exit_after_an_echo',
+        'contracts::review::matching_transcript_never_overrides_an_altered_output',
+        'contracts::review::metadata_cannot_attest_to_opaque_bytes_the_descriptor_or_the_original_reply',
+        'contracts::review::missing_repeated_or_foreign_guards_and_invalid_tails_have_no_partial_report',
         'contracts::limits::live_stop_discards_partial_reply_and_does_not_change_the_other_attempt',
         'contracts::limits::old_stop_cannot_acknowledge_the_partial_reply_of_a_new_attempt',
         'contracts::same_length_overwrite_revokes_the_echo_guard_even_if_the_bytes_return',
