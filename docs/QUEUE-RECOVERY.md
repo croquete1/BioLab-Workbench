@@ -4,7 +4,7 @@ A fila opcional da [F02.2](ROADMAP.md) conserva a relação entre a tentativa e 
 
 ## Ver uma recuperação
 
-Na raiz do projeto, com a toolchain e as dependências já em cache, escolha um nome de saída novo. Use uma consola que preserve os bytes da saída de um programa nativo. Em Python pode usar o exemplo da secção seguinte para guardar bytes sem depender do redirecionamento da consola.
+Na raiz do projeto, com a toolchain e as dependências já em cache, escolha um nome de saída novo. Use uma consola que preserve os bytes da saída de um programa nativo. O [exemplo em Python](#fotografias-locais) mostra como guardar bytes sem depender do redirecionamento da consola.
 
 ```sh
 cargo run --quiet --locked --offline --example recovery_review > recuperacao.html
@@ -55,7 +55,7 @@ O [núcleo de revisão](../src/queue/change.rs) liberta o bloqueio durante a dec
 
 ## Fotografias locais
 
-Use cópias binárias de duas fotografias, antes e imediatamente depois da abertura administrativa. A segunda tem de ser capturada antes de qualquer outra alteração. Os comandos da tabela só leem stdin e, quando indicado, a raiz local. Nunca inferem caminhos do TSV.
+Use cópias binárias de duas fotografias, antes e imediatamente depois da abertura administrativa ou do cancelamento a conferir. A segunda tem de ser capturada antes de qualquer outra alteração. Os comandos da tabela só leem stdin e, quando indicado, a raiz local. Nunca inferem caminhos do TSV.
 
 | Comando depois de `biolab-core` | Entrada e resultado |
 |---|---|
@@ -69,7 +69,9 @@ Use cópias binárias de duas fotografias, antes e imediatamente depois da abert
 
 Um par contém o primeiro documento completo, a linha `===` terminada por LF e o segundo documento completo. Não converter LF em CRLF. Código 0 significa que a operação pedida terminou. Código 1 indica falha de transporte e 2 entrada inválida ou inspeção impossível. Na conferência estrita ou no HTML com `--pair`, duas fotografias válidas mas incompatíveis dão 3 e stdout vazio. A descrição de diferenças devolve 0 também para `outcome="divergent"`. Uma troca de raiz sem diferenças por ID produz `root_changed=true` e `total=0`.
 
-Para usar o binário de `cargo build --locked --offline` com cópias locais já guardadas numa pasta privada e estável, o exemplo Python seguinte exige um destino novo. Em caso de divergência, imprime as páginas do diagnóstico e preserva a recusa da conferência estrita.
+Uma seleção de cancelamento inválida na primeira fotografia dá 2. Uma seleção válida seguida de qualquer alteração diferente das previstas dá 3. Por exemplo, depois de cancelar `1/1` e `4/1` pode passar `[core, "check-tracked-cancellation", "1", "1/1", "4/1"]` a `subprocess.run` com `input=pair` e `check=True`. Use o par imediatamente em torno desse cancelamento. O diagnóstico de diferenças de reabertura não serve para verificar um cancelamento.
+
+Para usar o binário de `cargo build --locked --offline` com cópias locais já guardadas numa pasta privada e estável, o exemplo Python seguinte exige um destino novo. Em caso de divergência de reabertura, imprime as páginas do diagnóstico e preserva a recusa da conferência estrita.
 
 ```python
 from pathlib import Path

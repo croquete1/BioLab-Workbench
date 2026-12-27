@@ -16,6 +16,35 @@ Aceitação antes da alteração. A abertura normal de uma fila com áreas inter
 
 A conferência posterior de um cancelamento deve aceitar apenas o par completo com as alterações pedidas. Uma tentativa diferente, um ID omitido, a troca de uma área ou a edição de outra tarefa invalidam a conferência. Devolver só contagens no comprovativo de comparação. Incluir um exercício interativo confinado à fila sintética do exemplo.
 
+### Evidência do percurso do operador
+
+Revisão técnica por agente — não independente. Diff de `dfdf58648364f898021c483281f880a4ae690361` a `df905509975b4d58a962e2cdec9df70b76ec4499`, antes deste registo. O núcleo foi alterado em `17c143b`, o [terminal](../src/change_cli.rs), a pré-visualização e o exercício em `64fcafe` e o [guia](QUEUE-RECOVERY.md#decisões-no-terminal) em `df90550`.
+
+O teste de uma cópia válida da fila com o respetivo bloqueio dentro de uma área produzia uma proposta. Corrigido antes do commit. O percurso administrativo confere as identidades dos diretórios antecessores e recusa um destino na raiz das áreas ou abaixo dela. A repetição com a mesma cópia devolveu código 2, sem HTML e com os bytes preservados. A gravação exige outra abertura sob bloqueio e nova leitura da fila e das áreas. A prova continua sujeita aos limites do armazenamento local, sem proteção integral contra corridas.
+
+Protocolo de [supervisão nativa](VALIDATION.md#supervisão-nativa-da-fila), em cópias completas Git sem remotos no SHA indicado. Windows 11 x64 10.0.26200, CPython 3.14.4. Linux x86-64 Debian 13 em WSL2, CPython 3.13.5, imagem local `sha256:70dbf50b5d553898100308e1a24e282a75ccacee677a60364693d33cc8e5bc44` sem rede externa, UID 65534 e sem capabilities. Os dois ambientes passaram `git fsck --full --strict`, formatação, Clippy estrito, compilação normal e otimizada e `cargo doc --locked --offline --no-deps --document-private-items` com avisos tratados como erros.
+
+| Prova do SHA `df90550` | Windows | Linux |
+|---|---|---|
+| Rust 1.100.1, 15 alvos, 14 casos obrigatórios adicionais nesta extensão | 338 aprovados e oito omissões previstas | 342 aprovados e oito omissões previstas |
+| Processos, fila, CLI, recuperação e áreas em release | 166 aprovados | 170 aprovados |
+| Recusas de remoção pelo SO nos seis cenários | Erro 32, fila preservada | Erro 13, fila preservada |
+| Supervisão, dez rondas de sete testes | 70/70, zero processos das fixtures observados antes e depois em CIM | 70/70, duas tarefas no cgroup antes e depois |
+| Integração de metadados | 24/24 | 24/24 |
+| Seleção de validação, dependências, documentação, processos e pacote | 164/164 | 163 aprovados, uma omissão Windows |
+| Bateria Python completa | 1 174 aprovados, dez omissões previstas | Falhou com quatro erros de navegador nos percursos do caderno, 1 177 aprovados e três omissões |
+| Compiladores 1.89.0 e 1.90.0 | `NOT_RUN`, ausentes | `NOT_RUN`, ausentes |
+
+Nas duas consolas, Windows e pseudoterminal Linux, `record-recovery` desistiu sem gravar, recusou a decisão depois de surgir outra pasta enquanto aguardava e confirmou as duas interrupções após nova leitura. O cancelamento posterior de `2/1` alterou apenas a segunda tarefa. Foram comparados os documentos completos e os dois ficheiros de saída. O exercício `--practice` confirmou as duas etapas e não deixou a pasta da demonstração. Em Linux foram ainda testadas desistências em ambas as etapas.
+
+No ensaio suplementar de `check-tracked-cancellation`, com semente 74193, cada sistema aceitou 64 seleções, recusou 128 pedidos inválidos e identificou 128 documentos divergentes. A troca da tarefa cancelada mantendo os totais e a mudança isolada do marcador de uma tarefa fora da seleção foram detetadas. O SHA-256 da sequência de códigos e bytes de stdout foi `408512da2dd582a1fafea6738fa74b67c683183e748247ed85942a41541bf7ea` nos dois SO. Repetidos os percursos completos de 79 e 40 páginas de diferenças e as 48 combinações da semente 74192, com resultados idênticos nos dois ambientes.
+
+Os dois relatórios HTML passaram no Windows com Playwright 1.62.1 e Chrome 159.0.8154.113 locais, sandbox ativa, sem rede, nas larguras 320, 390, 768 e 1366 px. Os 28 percursos de ida e volta por teclado conservaram o foco no destino. Cinco entradas visíveis na impressão de cada relatório, sem transbordo horizontal ou avisos de consola observados. As baterias Windows `browser` e `keyboard` passaram 16/16 e 33/33. A prova complementar de portabilidade repetiu os quatro percursos no Windows sobre o ZIP produzido em Linux e confirmou os 127 bytes exportados numa nova cópia Linux. O navegador Linux continua em falta.
+
+A compilação adicional com Rust 1.95.0 em Windows passou com 338 aprovações e oito omissões previstas. As três crates mantêm os checksums e o estado local sem retirada. `cargo audit --no-fetch --no-yanked` não encontrou correspondências na base local de 1 691 avisos, revisão `3efcfee55d810116c8a14adfd04077b56cf006b0`, sem prova de atualidade externa. O ZIP de fonte do SHA revisto coincidiu nos dois sistemas, SHA-256 `ac0c29c46da525ee11dbeb036b17bd338c7a42212cfb0957ac9ee3014b92f22b`. A lista de componentes CycloneDX também coincidiu, SHA-256 `038c5a78dd3be36fc599439f68c903cbf54ee4adb753829f902543d752e50650`.
+
+Sem publicação, integração, CI remoto ou execução científica. Mantêm-se 4/47 critérios e 1/14 fases. F02.2 e F02.3 continuam abertas. O cancelamento conserva os ficheiros. Continua por demonstrar, com revisão independente, a posse e o fim de toda a árvore quando o próprio observador se perde. Até essa prova, a ausência de uma guarda bloqueia a limpeza e a retoma da tentativa. Repetir as quatro provas de navegador em Linux e a matriz Rust em falta quando houver instalações locais elegíveis.
+
 ## F02.2 · Fila com registo persistente das áreas
 
 Reserva local #11 pelo agente na branch `codex/f02-11-supervisao-nativa` sobre `cf20a797198c4af897f115ece9494e3591a8dbee`. Abrange fila, recuperação, inventário, CLI, respetivos testes, cobertura Rust e documentação. Referência local de main `6fc9b2ace7e4bc77f627f80f83c955e0c932fe49`. Sem atualização remota de PRs ou reservas no percurso offline.
