@@ -1,8 +1,13 @@
 //! Verificação local de escritas curtas, sem executor nem saída permanente.
 //!
-//! O ficheiro da fila, o bloqueio e a pasta privada têm de estar protegidos
+//! A fila, o bloqueio, o registo de publicação e a pasta privada têm de estar protegidos
 //! de escritores concorrentes. A capacidade cobre apenas os objetos desta
 //! fila. Nenhuma operação adota ficheiros preexistentes ou apaga por nome.
+pub use super::storage::snapshot::{
+    check_publication, describe_document, Publication, ScratchSummary, MAX_DOCUMENT_BYTES,
+    MAX_PUBLICATION_BYTES,
+};
+
 mod lease;
 mod slot;
 #[cfg(test)]

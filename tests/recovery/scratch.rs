@@ -557,9 +557,10 @@ fn damaged_or_noncanonical_documents_are_never_rewritten_during_recovery() {
     let original = String::from_utf8(site.bytes()).unwrap();
     for broken in [
         original.replace("scratch-roundtrip", "fixture-echo"),
-        original.replacen("\t1\t", "\t2\t", 1),
+        original.replacen("\t2\t", "\t1\t", 1),
         original.replace("\trunning\t1\n", "\trunning\t01\n"),
         original.replace("\trunning\t1\n", "\trunning\t0\n"),
+        original.replace("\trunning\t1\n", "\trunning\t1000\n"),
         original.replace("\trunning\t1\n", "\trunning\t1001\n"),
         original.replace('\n', "\r\n"),
         original.trim_end().to_owned(),
@@ -574,21 +575,9 @@ fn damaged_or_noncanonical_documents_are_never_rewritten_during_recovery() {
         assert_eq!(site.bytes(), broken.as_bytes());
         site.empty();
     }
-    fs::write(
-        &site.path,
-        original.replace("\trunning\t1\n", "\trunning\t1000\n"),
-    )
-    .unwrap();
-    let mut store = site.open();
-    let last = store
-        .review(AttemptId {
-            job_id: 1,
-            attempt: 1000,
-        })
-        .unwrap();
-    assert!(store.retry(&[(&last, EMPTY)]).is_err());
-    store.abandon(&[&last]).unwrap();
-    assert_eq!(store.jobs()[0].state, State::Cancelled);
+    fs::write(&site.path, &original).unwrap();
+    let store = site.open();
+    assert_eq!(store.jobs()[0].state, State::Interrupted);
 }
 
 #[test]
@@ -630,4 +619,112 @@ fn waiting_cancellation_checks_the_attempt_and_never_takes_a_running_reservation
             .collect::<Vec<_>>(),
         [State::Failed, State::Cancelled, State::Cancelled]
     );
+}
+
+#[test]
+fn an_old_well_formed_queue_cannot_resurrect_a_completed_delivery_after_owner_loss() {
+    for replace in [false, true] {
+        let site = Site::new();
+        let mut store = site.create();
+        store.submit(&["finished", "other"]).unwrap();
+        let queued = site.bytes();
+        let item = store.start(&[(1, b"first")]).unwrap().pop().unwrap();
+        let running = site.bytes();
+        store.append(&item, b"first").unwrap();
+        store.finish(&item, Finish::Verify, EMPTY).unwrap();
+        drop(store);
+        let completed = site.bytes();
+        for old in [queued, running] {
+            if replace {
+                let restored = site.path.with_extension("restore");
+                fs::write(&restored, &old).unwrap();
+                fs::rename(&restored, &site.path).unwrap();
+            } else {
+                fs::write(&site.path, &old).unwrap();
+            }
+            assert!(ScratchQueue::open(&site.path, &site.root).is_err());
+            assert_eq!(site.bytes(), old);
+            site.empty();
+        }
+        if !replace {
+            fs::write(&site.path, &completed).unwrap();
+            let store = site.open();
+            assert_eq!(store.jobs()[0].state, State::Succeeded);
+            assert_eq!(store.jobs()[1].state, State::Queued);
+        }
+    }
+}
+
+#[test]
+fn checkpoint_must_be_present_private_bounded_and_current_before_any_recovery() {
+    let site = Site::new();
+    let record = site.path.with_extension("checkpoint.lock");
+    fs::write(&record, b"owned-by-another-queue").unwrap();
+    assert!(ScratchQueue::create(&site.path, &site.root).is_err());
+    assert_eq!(fs::read(&record).unwrap(), b"owned-by-another-queue");
+    assert!(!site.path.exists() && !site.path.with_extension("lock").exists());
+    fs::remove_file(&record).unwrap();
+    let mut store = site.create();
+    store.submit(&["initial"]).unwrap();
+    let previous = fs::read(&record).unwrap();
+    let active = store.start(&[(1, b"unpublished")]).unwrap();
+    let expected = fs::read(&record).unwrap();
+    let before = site.bytes();
+    fs::write(&record, &previous).unwrap();
+    assert!(store.append(&active[0], b"unpublished").is_err());
+    fs::write(&record, &expected).unwrap();
+    assert!(store.append(&active[0], b"unpublished").is_err());
+    drop(store);
+    fs::remove_file(&record).unwrap();
+    assert!(ScratchQueue::open(&site.path, &site.root).is_err());
+    assert!(!record.exists());
+    for bytes in [
+        previous,
+        expected[1..].to_vec(),
+        expected[..expected.len() - 1].to_vec(),
+        [expected.as_slice(), expected.as_slice()].concat(),
+        vec![0; 4 * 1024 * 1024 + 1024],
+    ] {
+        fs::write(&record, &bytes).unwrap();
+        assert!(ScratchQueue::open(&site.path, &site.root).is_err());
+        assert_eq!(site.bytes(), before);
+        assert_eq!(fs::read(&record).unwrap(), bytes);
+        site.empty();
+    }
+    fs::write(&record, &expected).unwrap();
+    let alias = site.path.with_extension("alias");
+    fs::hard_link(&record, &alias).unwrap();
+    assert!(ScratchQueue::open(&site.path, &site.root).is_err());
+    assert_eq!(site.bytes(), before);
+    assert_eq!(fs::read(&alias).unwrap(), expected);
+    fs::remove_file(alias).unwrap();
+    assert!(Queue::open(&record).is_err());
+    assert_eq!(site.open().jobs()[0].state, State::Interrupted);
+}
+
+#[test]
+fn another_queue_or_a_replaced_record_cannot_complete_the_current_attempt() {
+    let site = Site::new();
+    let record = site.path.with_extension("checkpoint.lock");
+    let mut store = site.create();
+    store.submit(&["first"]).unwrap();
+    let delivery = store.start(&[(1, b"original")]).unwrap();
+    store.append(&delivery[0], b"original").unwrap();
+    let before = site.bytes();
+    let original = fs::read(&record).unwrap();
+    let restore = site.path.with_extension("replacement");
+    fs::write(&restore, &original).unwrap();
+    fs::rename(&restore, &record).unwrap();
+    assert!(store.finish(&delivery[0], Finish::Verify, EMPTY).is_err());
+    assert_eq!(site.bytes(), before);
+    drop(store);
+    let other = Site::new();
+    let mut separate = other.create();
+    separate.submit(&["first"]).unwrap();
+    separate.start(&[(1, b"original")]).unwrap();
+    drop(separate);
+    fs::copy(other.path.with_extension("checkpoint.lock"), &record).unwrap();
+    assert!(ScratchQueue::open(&site.path, &site.root).is_err());
+    assert_eq!(site.bytes(), before);
+    assert_eq!(other.open().jobs()[0].state, State::Interrupted);
 }

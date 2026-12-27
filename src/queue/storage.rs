@@ -2,6 +2,10 @@
 //! A verificação do ficheiro deteta alterações observáveis entre operações.
 //! A pasta e os antecessores continuam a exigir proteção contra corridas.
 
+mod checkpoint;
+pub(super) mod snapshot;
+use checkpoint::{Checkpoint, Image};
+
 use super::{
     parse_document, replace_file, serialize, sync_parent, Job, LockGuard, Queue, QueueError,
     TrackedSnapshot, Tracking, HEADER, LOCK_MARKER, MAX_FILE_BYTES, MAX_TRACKED_BYTES,
@@ -105,6 +109,9 @@ impl OpenMode {
             Self::Legacy => LockGuard::acquire(path),
             Self::Create(root) | Self::CreateScratch(root) => {
                 storage_parent(path, *root)?;
+                if matches!(self, Self::CreateScratch(_)) {
+                    checkpoint::require_absent(path)?;
+                }
                 match fs::symlink_metadata(path) {
                     Ok(_) => return Err(QueueError::DocumentChanged),
                     Err(error) if error.kind() == io::ErrorKind::NotFound => {}
@@ -130,17 +137,17 @@ impl OpenMode {
         match self {
             Self::Legacy => Ok((legacy_jobs(path)?, None)),
             Self::Create(root) | Self::CreateScratch(root) => {
-                let layout = if matches!(self, Self::CreateScratch(_)) {
-                    Layout::Scratch
-                } else {
-                    Layout::Areas
-                };
+                let scratch = matches!(self, Self::CreateScratch(_));
                 let data = Tracking {
                     root,
                     areas: BTreeMap::new(),
                 };
                 let site = StorageSite::capture(path, root, lock)?;
-                let initial = layout.encode(&data, site, &format!("{HEADER}\n"))?;
+                let initial = if scratch {
+                    format!("{}{HEADER}\n", scratch_header(root, site))
+                } else {
+                    data.encode(&format!("{HEADER}\n"))?
+                };
                 let mut file = create_exclusive(path)?;
                 file.write_all(initial.as_bytes())?;
                 file.sync_all()?;
@@ -149,6 +156,17 @@ impl OpenMode {
                     file: identity(&file)?,
                 };
                 drop(file);
+                let layout = if scratch {
+                    Layout::Scratch(Checkpoint::create(
+                        path,
+                        Image {
+                            file: origin.file,
+                            data: initial.as_bytes(),
+                        },
+                    )?)
+                } else {
+                    Layout::Areas
+                };
                 let tracked = TrackedFile {
                     origin,
                     data,
@@ -162,33 +180,30 @@ impl OpenMode {
             Self::Scratch(root) => {
                 let site = StorageSite::capture(path, root, lock)?;
                 let (source, bytes) = read_tracked(path)?;
-                let prefix = scratch_header(root, site);
-                let body = bytes
-                    .strip_prefix(prefix.as_bytes())
-                    .ok_or(QueueError::BindingMismatch)?;
-                let jobs = parse_document(body)?;
-                if jobs
-                    .iter()
-                    .any(|job| job.adapter_id != super::scratch::ADAPTER)
-                    || jobs
-                        .iter()
-                        .filter(|job| job.state == super::State::Running)
-                        .count()
-                        > super::scratch::MAX_SLOTS
-                {
+                let document = snapshot::Document::parse(&bytes)?;
+                if document.header != scratch_header(root, site).as_bytes() {
                     return Err(QueueError::BindingMismatch);
                 }
-                let tracked = TrackedFile {
+                let jobs = document.jobs;
+                let record = Checkpoint::open(
+                    path,
+                    Image {
+                        file: source,
+                        data: &bytes,
+                    },
+                )?;
+                let mut tracked = TrackedFile {
                     origin: Origin { site, file: source },
                     data: Tracking {
                         root,
                         areas: BTreeMap::new(),
                     },
-                    layout: Layout::Scratch,
+                    layout: Layout::Scratch(record),
                     expected: bytes.into_boxed_slice(),
                 };
                 tracked.check_projection(&jobs)?;
                 tracked.verify(path, lock)?;
+                tracked.settle(path, lock)?;
                 Ok((jobs, Some(tracked)))
             }
             Self::Existing | Self::Preview | Self::Record => {
@@ -342,17 +357,16 @@ fn uncertain(error: QueueError) -> QueueError {
     QueueError::DurabilityUncertain(io::Error::other(error))
 }
 
-#[derive(Clone, Copy, Debug)]
 enum Layout {
     Areas,
-    Scratch,
+    Scratch(Checkpoint),
 }
 
 // As identidades são observadas pela abertura, nunca reconstruídas para
 // aceder a um objeto cujo caminho viesse do documento.
 fn scratch_header(root: FileId, site: StorageSite) -> String {
     format!(
-        "biolab-scratch-queue\t1\t{}\t{}\t{}\t{}\t{}\t{}\t{}\n",
+        "biolab-scratch-queue\t2\t{}\t{}\t{}\t{}\t{}\t{}\t{}\n",
         std::env::consts::OS,
         root.0,
         root.1,
@@ -364,10 +378,10 @@ fn scratch_header(root: FileId, site: StorageSite) -> String {
 }
 
 impl Layout {
-    fn encode(self, data: &Tracking, site: StorageSite, jobs: &str) -> Result<String, QueueError> {
+    fn encode(&self, data: &Tracking, site: StorageSite, jobs: &str) -> Result<String, QueueError> {
         match self {
             Self::Areas => data.encode(jobs),
-            Self::Scratch if data.areas.is_empty() => {
+            Self::Scratch(_) if data.areas.is_empty() => {
                 if jobs.len() as u64 > MAX_FILE_BYTES {
                     return Err(QueueError::FileTooLarge);
                 }
@@ -375,12 +389,51 @@ impl Layout {
                 text.push_str(jobs);
                 Ok(text)
             }
-            Self::Scratch => Err(QueueError::BindingMismatch),
+            Self::Scratch(_) => Err(QueueError::BindingMismatch),
         }
     }
 }
 
+fn verify_bytes(path: &Path, id: FileId, contents: &[u8], limit: usize) -> Result<(), QueueError> {
+    let (source, mut file) = open_tracked_file(path, limit)?;
+    if source != id || file.metadata()?.len() != contents.len() as u64 {
+        return Err(QueueError::DocumentChanged);
+    }
+    let mut buffer = [0; 16 * 1024];
+    for expected in contents.chunks(buffer.len()) {
+        let actual = &mut buffer[..expected.len()];
+        file.read_exact(actual)?;
+        if actual != expected {
+            return Err(QueueError::DocumentChanged);
+        }
+    }
+    if file.read(&mut buffer[..1])? != 0 || checked_bounded_path(path, limit)? != source {
+        return Err(QueueError::DocumentChanged);
+    }
+    Ok(())
+}
+
 impl TrackedFile {
+    pub(super) fn pending(&self) -> bool {
+        matches!(&self.layout, Layout::Scratch(record) if record.pending)
+    }
+
+    fn settle(&mut self, path: &Path, lock: &LockGuard) -> Result<(), QueueError> {
+        if self.pending() {
+            if let Layout::Scratch(record) = &mut self.layout {
+                record.settle(
+                    path,
+                    Image {
+                        file: self.origin.file,
+                        data: &self.expected,
+                    },
+                )?;
+            }
+            self.verify(path, lock)?;
+        }
+        Ok(())
+    }
+
     fn check_projection(&self, jobs: &[Job]) -> Result<(), QueueError> {
         if self.expected.as_ref()
             != self
@@ -394,20 +447,9 @@ impl TrackedFile {
     }
 
     fn verify(&self, path: &Path, lock: &LockGuard) -> Result<(), QueueError> {
-        let (source, mut file) = open_tracked_file(path, MAX_TRACKED_BYTES)?;
-        if source != self.origin.file || file.metadata()?.len() != self.expected.len() as u64 {
-            return Err(QueueError::DocumentChanged);
-        }
-        let mut buffer = [0; 16 * 1024];
-        for expected in self.expected.chunks(buffer.len()) {
-            let actual = &mut buffer[..expected.len()];
-            file.read_exact(actual)?;
-            if actual != expected {
-                return Err(QueueError::DocumentChanged);
-            }
-        }
-        if file.read(&mut buffer[..1])? != 0 || checked_path(path)? != source {
-            return Err(QueueError::DocumentChanged);
+        verify_bytes(path, self.origin.file, &self.expected, MAX_TRACKED_BYTES)?;
+        if let Layout::Scratch(record) = &self.layout {
+            record.verify(path)?;
         }
         self.origin.site.verify(path, self.data.root, lock)
     }
@@ -426,8 +468,23 @@ impl TrackedFile {
         )?;
         self.origin.site.verify(path, self.data.root, lock)?;
         self.origin.file = replace_file(path, &document, create_exclusive, |file| {
+            let candidate = identity(file)?;
             self.verify(path, lock)?;
-            identity(file)
+            if let Layout::Scratch(record) = &mut self.layout {
+                record.prepare(
+                    path,
+                    Image {
+                        file: self.origin.file,
+                        data: &self.expected,
+                    },
+                    Image {
+                        file: candidate,
+                        data: document.as_bytes(),
+                    },
+                )?;
+                self.verify(path, lock)?;
+            }
+            Ok(candidate)
         })?;
         self.expected = document.into_bytes().into_boxed_slice();
         if let Some(data) = replacement {
@@ -464,11 +521,12 @@ impl Queue {
 
     /// O rename já teve sucesso. Uma divergência posterior tem o mesmo
     /// tratamento que uma falha de sincronização, sem desfazer nem repetir.
-    pub(super) fn confirm_publication(&self) -> Result<(), QueueError> {
+    pub(super) fn confirm_publication(&mut self) -> Result<(), QueueError> {
         (self.sync_directory)(&self.path).map_err(QueueError::DurabilityUncertain)?;
-        if let Some(file) = &self.tracked {
+        if let Some(file) = &mut self.tracked {
             file.check_projection(&self.jobs).map_err(uncertain)?;
             file.verify(&self.path, &self._lock).map_err(uncertain)?;
+            file.settle(&self.path, &self._lock).map_err(uncertain)?;
         }
         Ok(())
     }

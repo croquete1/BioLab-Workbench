@@ -19,6 +19,10 @@ COMMON = {
     'doc:biolab_core': frozenset((
     )),
     'src/lib.rs': frozenset((
+        'queue::storage::checkpoint::tests::failure_after_durable_intent_requires_reopen_even_when_the_rename_was_refused',
+        'queue::storage::checkpoint::tests::last_attempt_can_be_abandoned_but_never_retried_after_publication',
+        'queue::storage::checkpoint::tests::only_one_reachable_publication_can_be_pending',
+        'queue::storage::checkpoint::tests::owner_exit_either_side_of_rename_uses_only_the_visible_image',
         'queue::scratch::tests::closing_the_root_lease_releases_it_even_during_a_concurrent_process_start',
         'queue::scratch::tests::uncertain_final_publication_cannot_duplicate_the_verified_write_or_cancellation',
         'queue::scratch::tests::uncertain_reservation_never_leaves_a_live_handle_or_replays_a_start',
@@ -271,6 +275,9 @@ COMMON = {
         'unrecognized_sidecars_are_preserved_without_recovery',
     )),
     'tests/queue_cli.rs': frozenset((
+        'scratch::describing_the_live_scratch_pair_has_no_effect_even_while_locked',
+        'scratch::legacy_scratch_is_read_only_without_keys_identities_or_process_claims',
+        'scratch::publication_check_distinguishes_both_possible_images_from_a_valid_but_unrelated_queue',
         'fixture_log::fixture_log_checks_both_ends_of_the_last_complete_job_range_without_keys',
         'fixture_log::fixture_log_distinguishes_invalid_input_from_divergent_jobs_without_partial_output',
         'fixture_log::replacing_a_snapshot_during_the_last_read_cancels_the_entire_review',
@@ -315,6 +322,9 @@ COMMON = {
         'rejects_invalid_input_versions_and_arguments_without_output',
     )),
     'tests/recovery.rs': frozenset((
+        'scratch::an_old_well_formed_queue_cannot_resurrect_a_completed_delivery_after_owner_loss',
+        'scratch::another_queue_or_a_replaced_record_cannot_complete_the_current_attempt',
+        'scratch::checkpoint_must_be_present_private_bounded_and_current_before_any_recovery',
         'scratch::a_transient_change_invalidates_the_opening_even_if_the_bytes_return',
         'scratch::abandonment_is_explicit_atomic_bound_to_the_review_and_terminal',
         'scratch::allocation_fifo_and_verified_release_are_bounded_by_the_current_opening',

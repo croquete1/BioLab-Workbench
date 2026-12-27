@@ -6,6 +6,8 @@ mod changes;
 mod fixture_log;
 #[path = "queue_cli/history.rs"]
 mod history;
+#[path = "queue_cli/scratch.rs"]
+mod scratch;
 
 use std::fs;
 use std::io::Write;

@@ -26,6 +26,8 @@ enum Format {
 enum Request {
     History(history::Request, HistoryOptions),
     Jobs(Format),
+    ScratchDocument,
+    ScratchPublication,
     Check(Format),
     Diff(usize),
     Inventory(PathBuf),
@@ -58,6 +60,8 @@ fn parse(command: &str, mut args: impl Iterator<Item = OsString>) -> Result<Requ
             Request::History(history::Request::parse(command, &mut args)?, files)
         }
         "describe-queue" => Request::Jobs(Format::Legacy),
+        "describe-scratch-queue" => Request::ScratchDocument,
+        "check-scratch-publication" => Request::ScratchPublication,
         "describe-tracked-queue" => Request::Jobs(Format::Tracked),
         "check-queue-recovery" => Request::Check(Format::Legacy),
         "check-tracked-recovery" => Request::Check(Format::Tracked),
@@ -96,6 +100,21 @@ pub(super) fn response(
     let unavailable = |_| invalid("raiz de áreas inválida ou inventário inconclusivo");
     match parse(command, args)? {
         Request::History(request, files) => return request.response(input, files),
+        Request::ScratchDocument => {
+            let bytes = read_bounded(input, queue::scratch::MAX_DOCUMENT_BYTES)?;
+            let report = queue::scratch::describe_document(&bytes)
+                .map_err(|_| invalid("fila transitória inválida ou demasiado extensa"))?;
+            scratch_report(report)
+        }
+        Request::ScratchPublication => {
+            let bytes = read_bounded(input, queue::scratch::MAX_PUBLICATION_BYTES)?;
+            let report = queue::scratch::check_publication(&bytes)
+                .map_err(|_| invalid("registo ou fila transitória inválidos"))?
+                .ok_or_else(|| {
+                    CliError::Divergent("a fila diverge do registo de publicação".to_owned())
+                })?;
+            scratch_report(report)
+        }
         Request::Jobs(Format::Legacy) => {
             let bytes = read_bounded(input, queue::MAX_FILE_BYTES as usize)?;
             let jobs = queue::parse_document(&bytes).map_err(|error| invalid(error.to_string()))?;
@@ -138,6 +157,35 @@ pub(super) fn response(
         }
     }
     .map(CliReply::Content)
+}
+
+fn scratch_report(summary: queue::scratch::ScratchSummary) -> Result<String, CliError> {
+    use queue::scratch::Publication;
+    let publication = match summary.publication {
+        Publication::Unchecked => "unchecked",
+        Publication::Before => "before",
+        Publication::After => "after",
+        Publication::Settled => "settled",
+    };
+    bounded_report(format!(
+        concat!(
+            r#"{{"schema_version":1,"scope":"scratch_queue","file_version":{},"publication":"{}","#,
+            r#""job_count":{},"total_attempts":{},"counts":{{"queued":{},"running":{},"interrupted":{},"#,
+            r#""succeeded":{},"failed":{},"cancelled":{}}},"identity_verified":false,"#,
+            r#""chronology_verified":false,"recovery_verified":false,"cleanup_authorized":false,"#,
+            r#""review_verified":false,"execution_authorized":false}}"#,
+        ),
+        summary.version,
+        publication,
+        summary.job_count,
+        summary.total_attempts,
+        summary.queued,
+        summary.running,
+        summary.interrupted,
+        summary.succeeded,
+        summary.failed,
+        summary.cancelled
+    ))
 }
 
 fn read_tracked(input: &mut impl Read) -> Result<queue::TrackedSnapshot, CliError> {

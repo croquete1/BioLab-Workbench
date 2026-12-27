@@ -1118,7 +1118,11 @@ impl Queue {
         // A alteração preparada só passa para a memória após a substituição.
         // Não clonar as tarefas que não mudam; manter o mesmo protocolo de I/O.
         if let Some(file) = &mut self.tracked {
-            file.publish(&self.path, &self._lock, text, replacement)?;
+            if let Err(error) = file.publish(&self.path, &self._lock, text, replacement) {
+                // Uma intenção já gravada pode sobreviver a uma falha de rename.
+                self.reopen_required |= file.pending();
+                return Err(error);
+            }
         } else if replacement.is_some() {
             return Err(QueueError::BindingMismatch);
         } else {

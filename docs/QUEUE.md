@@ -358,7 +358,7 @@ Use [`ScratchQueue`](../src/queue/scratch.rs) para conferir blocos que podem ser
 
 ### Abertura e reserva
 
-1. Destine uma pasta privada, estável e vazia aos objetos. Mantenha o documento e o bloqueio num local privado fora dessa pasta. A nova fila tem o cabeçalho `biolab-scratch-queue` v1. As outras variantes recusam o documento. Não converta o cabeçalho de uma fila antiga.
+1. Destine uma pasta privada, estável e vazia aos objetos. Mantenha o documento, o bloqueio e o registo de publicação num local privado fora dessa pasta. A nova fila tem o cabeçalho `biolab-scratch-queue` v2. As outras variantes recusam o documento. Não converta o cabeçalho de uma fila antiga.
 2. `create` exige um par novo. `open` confere a plataforma e as identidades da raiz, da pasta do documento e do bloqueio, além da representação canónica da fila. Exige exclusão no documento e na pasta de reservas, mesmo que outra fila tenha um nome diferente. A operação pressupõe controlo dos escritores e dos antecessores. Os números de ficheiro não autenticam um documento restaurado fora da aplicação.
 3. `submit` devolve o mesmo ID para uma chave repetida. `start` só aceita o prefixo em espera por ordem de ID. Materializa e sincroniza **65 536 bytes por tentativa**, inclusive para uma referência vazia, antes de publicar `running`. Admite no máximo 32 reservas simultâneas, **2 097 152 bytes de conteúdo**. Se uma reserva falhar, as novas são libertadas em conjunto. As anteriores conservam os seus objetos.
 4. Apenas o dono escreve. `append` compara posição, comprimento e bytes de cada bloco com a referência. Uma entrega vazia, divergente ou superior ao esperado, ou um erro de escrita, impede nova entrega nessa tentativa. `finish` exige a observação da árvore de processos pelo supervisor. Para `Verify` exige ainda sincronização e releitura integral do conteúdo declarado. `Succeeded` diz apenas que a comparação passou.
@@ -385,3 +385,16 @@ O dono fecha o objeto antes de publicar o resultado. Se a publicação se tornar
 Uma revisão pertence à abertura e à versão conferida. Outra publicação na mesma fila invalida-a. A seleção é validada por inteiro antes de alterar os metadados. O chamador de confiança responde por `ProcessCleanup`. Um ID, uma pasta vazia ou o fim do processo principal não provam a libertação da árvore.
 
 O [exercício local](F02.md#experimentar-a-perda-do-dono) demonstra as decisões. Os [testes de publicação incerta](../src/queue/scratch/tests.rs) cobrem o início, a conclusão, a desistência e a retoma.
+
+### Publicação da fila transitória
+
+A versão 2 acrescenta `<fila>.checkpoint.lock` na pasta privada do documento, ao lado do bloqueio `<fila>.lock`. Reserve os três nomes. A aplicação requer que a pasta e os antecessores sejam estáveis e de confiança. Estes ficheiros contêm metadados privados, incluindo as chaves locais, e nunca os bytes da entrega. A sua ocupação é distinta da reserva dos objetos.
+
+1. Criar os ficheiros sem substituir entradas. Conservar, no registo, a identidade do documento aberto e todos os seus bytes canónicos.
+2. Sob bloqueio exclusivo, gravar e sincronizar o candidato. Confirmar a fila e o registo ainda visíveis. Publicar no registo uma única intenção com as imagens anterior e seguinte, cada uma com identidade, comprimento e bytes.
+3. Voltar a conferir, substituir a fila e confirmar a projeção visível. Só depois reduzir o registo à imagem publicada. Uma falha a partir da preparação exige reabertura. Em Unix cada substituição inclui a sincronização do diretório. No Windows não se atribui a esta operação uma garantia de durabilidade do diretório após corte de energia.
+4. Ao reabrir, uma intenção exige dois objetos distintos, o mesmo cabeçalho e uma única transição permitida. A fila em disco deve coincidir em identidade e conteúdo com uma das imagens. A abertura conserva essa versão e elimina a alternativa **do registo** antes de tratar tarefas em curso. Nunca instala uma versão a partir da cópia. Se faltar uma peça, houver ambiguidade ou a raiz não estiver livre, preservar os ficheiros para [diagnóstico](F02.md#conferir-uma-publicação-sem-alterar-a-fila).
+
+O [teste de interrupção](../src/queue/storage/checkpoint/tests.rs) termina o dono antes e depois de substituir a fila. A perda anterior ao `rename` pode deixar um candidato de metadados fora da raiz. A reabertura não o adota nem o apaga pelo nome. A verificação deteta uma fila antiga perante o registo conservado. Não autentica o escritor nem deteta a reposição conjunta de todos os objetos e identidades. Para esse cenário é necessária uma referência de confiança exterior.
+
+**Versão experimental 1.** A versão inicial deste PR não tinha registo de publicação. A v2 recusa a abertura operacional dessa fila. Conserve o original e use o diagnóstico só de leitura. Para continuar, apure o último estado com a fonte de confiança, resolva as interrupções com o responsável e submeta apenas trabalho novo e confirmado numa fila e raiz novas. Não crie um registo retroativo, não edite o cabeçalho e não repita uma entrega incerta. Os formatos da fila simples e da fila com áreas registadas não mudaram.

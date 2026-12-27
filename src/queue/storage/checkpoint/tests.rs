@@ -1,0 +1,248 @@
+use super::*;
+use crate::queue::scratch::ScratchQueue;
+use crate::queue::{ProcessCleanup, MAX_ATTEMPTS};
+use crate::recovery::AttemptId;
+use crate::workspace::TaskWorkspace;
+use std::cell::Cell;
+use std::process::{self, Command, Stdio};
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Stop {
+    Never,
+    RefuseRename,
+    Before,
+    After,
+}
+
+thread_local! {
+    static STOP: Cell<Stop> = const { Cell::new(Stop::Never) };
+}
+
+// Pontos de paragem apenas no binário de testes. O processo termina sem Drop.
+pub(super) fn prepared() -> Result<(), QueueError> {
+    match STOP.get() {
+        Stop::Before => process::exit(72),
+        Stop::RefuseRename => Err(io::Error::other("substituição recusada").into()),
+        _ => Ok(()),
+    }
+}
+pub(super) fn settling() {
+    if STOP.get() == Stop::After {
+        process::exit(73);
+    }
+}
+
+const TEST: &str = "queue::storage::checkpoint::tests::owner_exit_either_side_of_rename_uses_only_the_visible_image";
+const CHILD: &str = "BIOLAB_TEST_SCRATCH_PUBLICATION";
+
+fn crash(point: &str) -> ! {
+    assert!(std::env::args().skip(1).eq(["--exact", TEST]));
+    let mut store = ScratchQueue::create(Path::new("queue"), Path::new("root")).unwrap();
+    store.submit(&["started", "uncertain", "waiting"]).unwrap();
+    store.start(&[(1, b"first")]).unwrap();
+    STOP.set(match point {
+        "before" => Stop::Before,
+        "after" => Stop::After,
+        _ => panic!(),
+    });
+    store.start(&[(2, b"second")]).unwrap();
+    panic!("faltou interromper a publicação")
+}
+
+fn single(queue: &Path) {
+    let document = fs::read(queue).unwrap();
+    let (id, observed) = read_bounded_file(queue, super::super::MAX_TRACKED_BYTES).unwrap();
+    assert_eq!(observed, document);
+    let sealed = encode(
+        Image {
+            file: id,
+            data: &document,
+        },
+        None,
+    )
+    .unwrap();
+    assert_eq!(fs::read(path(queue)).unwrap(), sealed.as_bytes());
+}
+
+#[test]
+fn owner_exit_either_side_of_rename_uses_only_the_visible_image() {
+    if let Ok(point) = std::env::var(CHILD) {
+        crash(&point)
+    }
+    for (point, code, state) in [
+        ("before", 72, State::Queued),
+        ("after", 73, State::Interrupted),
+    ] {
+        let owner = TaskWorkspace::create(&std::env::temp_dir(), "witness").unwrap();
+        let root = owner.path().join("root");
+        let queue = owner.path().join("queue");
+        fs::create_dir(&root).unwrap();
+        let status = Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", TEST])
+            .env(CHILD, point)
+            .current_dir(owner.path())
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .status()
+            .unwrap();
+        assert_eq!(status.code(), Some(code));
+        let record = fs::read_to_string(path(&queue)).unwrap();
+        assert_eq!(record.matches("biolab-scratch-queue").count(), 2);
+        let residue = fs::read_dir(owner.path())
+            .unwrap()
+            .map(|e| e.unwrap().path())
+            .filter(|p| {
+                p.file_name()
+                    .unwrap()
+                    .to_string_lossy()
+                    .starts_with("queue.tmp-")
+            })
+            .map(|p| {
+                let data = fs::read(&p).unwrap();
+                (p, data)
+            })
+            .collect::<Vec<_>>();
+        assert_eq!(residue.len(), usize::from(point == "before"));
+        for _ in 0..2 {
+            let store = ScratchQueue::open(&queue, &root).unwrap();
+            assert_eq!(store.reserved_bytes(), 0);
+            assert_eq!(
+                store
+                    .jobs()
+                    .iter()
+                    .map(|j| (j.state, j.attempts))
+                    .collect::<Vec<_>>(),
+                [
+                    (State::Interrupted, 1),
+                    (state, u32::from(state == State::Interrupted)),
+                    (State::Queued, 0)
+                ]
+            );
+            single(&queue);
+            for (p, data) in &residue {
+                assert_eq!(fs::read(p).unwrap(), *data);
+            }
+        }
+    }
+}
+
+#[test]
+fn failure_after_durable_intent_requires_reopen_even_when_the_rename_was_refused() {
+    let owner = TaskWorkspace::create(&std::env::temp_dir(), "intent").unwrap();
+    let root = owner.path().join("root");
+    let queue = owner.path().join("queue");
+    fs::create_dir(&root).unwrap();
+    let mut store = ScratchQueue::create(&queue, &root).unwrap();
+    store.submit(&["original"]).unwrap();
+    let original = fs::read(&queue).unwrap();
+    let previous = fs::read(path(&queue)).unwrap();
+    STOP.set(Stop::RefuseRename);
+    let outcome = store.start(&[(1, b"discard")]);
+    STOP.set(Stop::Never);
+    assert!(outcome.is_err());
+    assert_eq!(store.reserved_bytes(), 0);
+    assert!(store.submit(&["other"]).is_err());
+    drop(store);
+    assert_eq!(fs::read(&queue).unwrap(), original);
+    assert_ne!(fs::read(path(&queue)).unwrap(), previous);
+    let mut store = ScratchQueue::open(&queue, &root).unwrap();
+    assert_eq!(fs::read(path(&queue)).unwrap(), previous);
+    assert_eq!(store.jobs().len(), 1);
+    assert_eq!(store.start(&[(1, b"new")]).unwrap()[0].id().attempt, 1);
+    single(&queue);
+}
+
+#[test]
+fn only_one_reachable_publication_can_be_pending() {
+    fn job(id: u64, state: State, attempts: u32) -> Job {
+        Job {
+            id,
+            key: format!("key{id}"),
+            adapter_id: "scratch-roundtrip".into(),
+            state,
+            attempts,
+        }
+    }
+    use State::*;
+    let old = (1..=4).map(|id| job(id, Queued, 0)).collect::<Vec<_>>();
+    assert!(valid_change(&[], &old));
+    assert!(!valid_change(&old, &old));
+    let mut next = old.clone();
+    next[1] = job(2, Running, 1);
+    assert!(!valid_change(&old, &next));
+    next[0] = job(1, Running, 1);
+    assert!(valid_change(&old, &next));
+    next[2] = job(3, Running, 1);
+    let mut end = next.clone();
+    end[0].state = Interrupted;
+    assert!(valid_change(&next, &end));
+    end[2].state = Interrupted;
+    assert!(!valid_change(&next, &end));
+    end[1].state = Interrupted;
+    assert!(valid_change(&next, &end));
+    assert!(!valid_change(&end, &next));
+    let changed = [
+        job(1, Queued, 1),
+        job(2, Queued, 1),
+        job(3, Queued, 1),
+        job(4, Queued, 0),
+    ];
+    assert!(valid_change(&end, &changed));
+    for bad in [
+        job(1, Failed, 1),
+        job(1, Running, 2),
+        job(2, Running, 1),
+        job(1, Cancelled, 1),
+    ] {
+        let mut copy = next.clone();
+        copy[0] = bad;
+        assert!(!valid_change(&old, &copy));
+    }
+    for j in &mut end[..3] {
+        j.state = Succeeded;
+    }
+    assert!(!valid_change(&next, &end));
+    assert!(!valid_change(&end, &old));
+    assert!(!valid_change(&old, &next[..3]));
+}
+
+#[test]
+fn last_attempt_can_be_abandoned_but_never_retried_after_publication() {
+    let owner = TaskWorkspace::create(&std::env::temp_dir(), "exhausted").unwrap();
+    let root = owner.path().join("root");
+    let queue = owner.path().join("queue");
+    fs::create_dir(&root).unwrap();
+    let mut store = ScratchQueue::create(&queue, &root).unwrap();
+    store.submit(&["one"]).unwrap();
+    store.start(&[(1, b"last")]).unwrap();
+    drop(store);
+    // Imagem sintética deste teste. Evita mil ciclos de escrita síncrona.
+    let mut text = fs::read_to_string(&queue).unwrap();
+    assert!(text.ends_with("\trunning\t1\n"));
+    text.truncate(text.len() - 2);
+    writeln!(text, "{MAX_ATTEMPTS}").unwrap();
+    fs::write(&queue, &text).unwrap();
+    let id = super::super::checked_path(&queue).unwrap();
+    let record = encode(
+        Image {
+            file: id,
+            data: text.as_bytes(),
+        },
+        None,
+    )
+    .unwrap();
+    fs::write(path(&queue), record).unwrap();
+    let mut store = ScratchQueue::open(&queue, &root).unwrap();
+    let review = store
+        .review(AttemptId {
+            job_id: 1,
+            attempt: MAX_ATTEMPTS,
+        })
+        .unwrap();
+    assert!(store
+        .retry(&[(&review, ProcessCleanup::ConfirmedEmpty)])
+        .is_err());
+    store.abandon(&[&review]).unwrap();
+    assert_eq!(store.jobs()[0].state, State::Cancelled);
+    single(&queue);
+}
