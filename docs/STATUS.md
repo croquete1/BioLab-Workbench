@@ -115,7 +115,7 @@ Os [quatro percursos do caderno](VALIDATION.md#quatro-percursos-do-caderno) em `
 
 Na prova de portabilidade, o ZIP de 35 140 bytes produzido em Linux coincidiu com o ZIP Windows (`d5dbb89684b144b46b09c972991335283d3f6956adf9879d96e66241aa391df5`, SHA-256). Após os quatro percursos no Windows, um segundo contentor Linux voltou a validar os 127 bytes da exportação real (`2b73bc32f0e60c246baf0d884ef3630c961bfbaa9dd2e8cd013661f24bbe2dcd`). O navegador deste percurso correu exclusivamente em Windows.
 
-**Próximos passos.** Disponibilizar por via local de confiança um Chromium Linux compatível com a sandbox ativa e as duas toolchains completas por SO. Repetir a matriz e os quatro percursos nativos no mesmo SHA. Na F02, provar a reconciliação após perda do dono da guarda e a contenção efetiva de escrita, rede e recursos, com revisão independente e autorização aplicáveis antes de usar um executor real. Sem esses requisitos não declarar fecho nem autorizar execução.
+**Próximos passos.** Disponibilizar por via local de confiança um Chromium Linux compatível com a sandbox ativa e as toolchains Rust 1.89.0 e 1.90.0 completas por SO. Repetir as células ainda em falta no mesmo SHA. Na F02, provar a reconciliação após perda do dono da guarda e a contenção efetiva de escrita, rede e recursos, com revisão independente e autorização aplicáveis antes de usar um executor real. Sem esses requisitos não declarar fecho nem autorizar execução.
 
 ## F02.2 · Supervisão nativa e perda do supervisor
 
@@ -156,20 +156,25 @@ No SHA de código `58d768657534d161772f68b538ff670643d93e0f`, as provas nativas 
 
 Revisão técnica pelo agente, não independente, do diff entre a base reservada e o SHA de código. Corrigidos o alias do intérprete, a retoma atrasada, a perda de observação, a leitura dos marcadores e a recolha em erro. A perda do supervisor foi ensaiada com observador exterior ativo, processos próprios e topologia conhecida. O resultado não qualifica árvores arbitrárias, perda simultânea do observador, isolamento de produção ou execução científica. Não houve consulta externa, GitHub Actions, publicação, integração ou alteração de permissões. Mantêm-se 4/47 critérios e 1/14 fases. Para a aceitação F02.2/F02.3 falta revisão independente e prova do percurso real, incluindo contenção desde a criação e libertação coordenada de recursos, antes da integração e validação pós-merge.
 
-### Revalidação offline do SHA `19c0b7c1b0541d66c0bd6e102b3ab0fa354d5377` — 27 de dezembro de 2026
+### Revalidação Linux exata do SHA `ca005e44144548392f3e063a40aee24aa678e9f5` — 27 de dezembro de 2026
 
-Uma cópia descartável só deste ramo foi construída com objetos locais, sem remotos; `git fsck --full --strict` passou e não há objetos alcançáveis em falta. A referência local `6fc9b2ace7e4bc77f627f80f83c955e0c932fe49` foi usada apenas como fotografia congelada para a estrutura do roadmap, não como main atual.
+O código F02 não mudou desde `19c0b7c1b0541d66c0bd6e102b3ab0fa354d5377`; `ca005e4` acrescenta apenas evidência documental. A cópia Linux foi reconstruída dos objetos Git locais, sem remotos; `git fsck --full --strict` passou. A referência `6fc9b2ace7e4bc77f627f80f83c955e0c932fe49` foi usada apenas como fotografia congelada para validar a estrutura, não como main atual.
 
 | Prova no SHA atual | Linux x86-64 | Windows x86-64 |
 |---|---|---|
-| Ferramentas | Imagem local, Python 3.12.3, Rust/Cargo 1.100.0 | CPython 3.14.4, Rust/Cargo 1.100.1 |
-| Formatação, Clippy estrito e builds debug/release | Aprovados | Aprovados |
-| Rust | `cargo test --locked --offline`: 302 aprovados, 8 ignorados; também passou a seleção release de processos, fila, recuperação e áreas | Runner de 15 alvos: 298 aprovados, 8 ignorados |
-| Python F02, dependências, CI, documentação e distribuição | 111 descobertos: 110 aprovados e uma omissão prevista (`test_windows_junction_to_outside_is_refused`) | 51 testes F02, dependências e distribuição; 67 testes de CI e documentação aprovados |
-| Supervisão repetida | 70/70; em cada uma das dez rondas, `pids.current` ficou em 1 antes e depois | 70/70; zero processos das fixtures na enumeração CIM após cada ronda |
-| Pacote fonte do SHA atual | ZIP `ef452949e621a498b23a1a5f2788d3080e75fe364c3dd3fb7290292dbfcf919c`; CycloneDX `bc7a3a5878966924a53b7b69edb66e6d56b1837a5d98fdaf8e96fc80c5b361ca` | Mesmos hashes do Linux |
+| Ferramentas | Imagem local Debian 13, Python 3.13.5, Rust/Cargo 1.100.1 | CPython 3.14.4, Rust/Cargo 1.100.1, evidência anterior no mesmo código |
+| Árvore locked/offline, formatação, Clippy com `-D warnings -D clippy::incompatible_msrv`, builds debug/release | Aprovados | Aprovados na evidência anterior |
+| Rust | Runner de 15 alvos: 302 aprovados, 8 omissões previstas | Runner de 15 alvos: 298 aprovados, 8 omissões previstas |
+| Rust release: intercâmbio, fila, recuperação e áreas | 131 aprovados, 6 omissões previstas | Seleção release aprovada na evidência anterior |
+| Python F02, dependências e distribuição | 51/51 aprovados (`test_process_tree`, `test_dependency_lock`, `test_queue_recovery`, `test_release_source`) | 51 testes aprovados na evidência anterior |
+| Python CI e documentação | 66 aprovados, 1 omissão prevista (`test_windows_junction_to_outside_is_refused`) | 67 aprovados na evidência anterior |
+| Integração metadata e pacote fonte | 22/22 aprovados, incluindo build offline do ZIP de fonte | Evidência anterior preservada |
+| Supervisão repetida | 70/70; `pids.current` ficou em 1 antes e depois de cada ronda | 70/70; zero processos das fixtures no CIM após cada ronda |
+| Pacote fonte gerado em Linux neste SHA | ZIP `e4120d0922324de50be9da27a694db4143aace21bd3249d1207adf37378b585e0`; CycloneDX `d23b5e18f20a19a9c4d03e1966e6fc08d1a2c4945cac11813f3b227baffa1b3c` | Não regenerado neste lote |
 
-As três crates da árvore resolvida — `winapi-util 0.1.11`, `windows-sys 0.61.2` e `windows-link 0.2.1` — coincidem com o lockfile; os hashes SHA-256 dos arquivos de cache também coincidem. Linux Rust 1.100.1 permanece `NOT_RUN`: nenhuma imagem ou instalação local a disponibiliza. Rust 1.100.0 é prova complementar, não substitui a versão exigida. O verificador estrutural confirmou 4/47 critérios com a referência congelada. F02.2 e F02.3 continuam abertas; faltam revisão independente, qualificação do isolamento e prova do percurso de execução real. Sem GitHub Actions, publicação, integração, contactos externos ou execução científica.
+A imagem local `apollo-acceptance-gh-689:20261226` tem digest `sha256:70dbf50b5d553898100308e1a24e282a75ccacee677a60364693d33cc8e5bc44`. Todos os comandos usaram `--pull=never`, rede desativada, sistema de ficheiros raiz só de leitura, montagens de fonte, Git e Cargo só de leitura, capacidades retiradas e `no-new-privileges`; os artefactos de build ficaram em `tmpfs`. O contentor correu como UID 0, pelo que esta validação não qualifica uma sandbox rootless nem isolamento de produção. As três crates — `winapi-util 0.1.11`, `windows-sys 0.61.2` e `windows-link 0.2.1` — coincidem com o lockfile e checksums da cache local.
+
+`python3 -X utf8 -m scripts.check_roadmap --main-ref 6fc9b2ace7e4bc77f627f80f83c955e0c932fe49` confirmou 4/47 critérios. F02.2 e F02.3 continuam abertas. Ainda faltam Rust 1.89.0 e 1.90.0 nos dois SO, navegador Linux compatível, reconciliação após perda da guarda, revisão independente e qualificação da contenção e libertação de recursos. A fila não adota nem apaga automaticamente áreas órfãs; uma confirmação de processo fornecida pelo chamador não autentica uma observação do SO. Sem GitHub Actions, publicação, integração, contactos externos, execução científica ou fecho de critérios.
 
 ## F02.2 · Conferência local da reabertura
 
