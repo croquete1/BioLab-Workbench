@@ -6,6 +6,7 @@
 //! não cria nem isola processos, rede, CPU ou memória, não impõe quotas do SO e não
 //! garante limpeza se o processo terminar abruptamente (isso exige recuperação à parte).
 
+mod contents;
 mod creation;
 pub(crate) mod inventory;
 mod removal;
@@ -54,9 +55,21 @@ pub struct OutputPlan {
     files: BTreeSet<String>,
     directories: BTreeSet<String>,
     quota: Quota,
+    retain_bytes: bool,
 }
 
 impl OutputPlan {
+    pub(crate) fn retain_bytes_within(
+        &mut self,
+        remaining: &mut u64,
+    ) -> Result<(), WorkspaceError> {
+        *remaining = remaining
+            .checked_sub(self.quota.max_total_bytes)
+            .ok_or(WorkspaceError::QuotaExceeded)?;
+        self.retain_bytes = true;
+        Ok(())
+    }
+
     pub(crate) fn allows(&self, relative: &str) -> bool {
         self.files.contains(relative)
     }
@@ -84,6 +97,7 @@ impl OutputPlan {
             files,
             directories,
             quota,
+            retain_bytes: false,
         })
     }
 }
@@ -113,6 +127,8 @@ pub enum WorkspaceError {
     InvalidChunk,
     /// Não é seguro continuar a escrever ou emitir uma confirmação de retoma.
     WriteUnconfirmed,
+    /// O ficheiro observado deixou de conter os bytes entregues pela guarda.
+    ContentChanged,
     /// O diretório deixou de ser o que foi criado ou não foi possível confirmá-lo.
     /// Durante uma remoção por etapas algumas entradas podem já ter sido apagadas.
     IdentityChanged,
@@ -136,6 +152,7 @@ impl fmt::Display for WorkspaceError {
             Self::OutputExists => f.write_str("destino de saída já ocupado"),
             Self::InvalidChunk => f.write_str("bloco de saída fora dos limites"),
             Self::WriteUnconfirmed => f.write_str("escrita por confirmar"),
+            Self::ContentChanged => f.write_str("conteúdo da saída divergente"),
             Self::IdentityChanged => {
                 f.write_str("identidade do diretório de trabalho não confirmada")
             }

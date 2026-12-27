@@ -2,6 +2,7 @@
 //! primeira remoção. Nenhum nome descoberto depois é apagado recursivamente.
 //! Exige uma raiz estável, sem escritores concorrentes nem montagens internas.
 
+use super::contents::Contents;
 use super::{
     file_id, is_real_dir, is_real_file, OutputPlan, TaskWorkspace, WorkspaceError, OWNER_MARKER,
 };
@@ -133,11 +134,15 @@ impl Inventory {
     }
 
     pub(super) fn remove(mut self, work: &TaskWorkspace) -> Result<(), WorkspaceError> {
-        self.remove_remaining(work)
+        self.remove_remaining(work, &mut Contents::default())
             .map_err(RemovalFailure::into_error)
     }
 
-    pub(super) fn remove_remaining(&mut self, work: &TaskWorkspace) -> Result<(), RemovalFailure> {
+    pub(super) fn remove_remaining(
+        &mut self,
+        work: &TaskWorkspace,
+        contents: &mut Contents,
+    ) -> Result<(), RemovalFailure> {
         // Retirar do inventário original apenas depois de o SO confirmar cada
         // remoção. Na ordem lexical inversa os filhos precedem os seus pais.
         while let Some((relative, entry)) = self.entries.last_key_value() {
@@ -145,7 +150,9 @@ impl Inventory {
             let path = work.path.join(relative);
             entry.verify(&path)?;
             if entry.bytes.is_some() {
+                contents.verify_file(relative, &path, entry)?;
                 fs::remove_file(path).map_err(RemovalFailure::unlink)?;
+                contents.forget(relative);
             } else {
                 fs::remove_dir(path).map_err(RemovalFailure::unlink)?;
             }

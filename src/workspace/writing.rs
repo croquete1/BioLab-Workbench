@@ -1,6 +1,7 @@
 //! Escrita exclusiva do produtor cooperante. A raiz e os seus antecessores
 //! exigem proteção externa contra mutações concorrentes e montagens internas.
 
+use super::contents::Contents;
 use super::removal::{Entry, Inventory, RemovalFailure};
 use super::{
     add_bytes, create_private_dir, directory_id, is_real_dir, Output, OutputPlan, TaskWorkspace,
@@ -74,6 +75,7 @@ enum Phase {
 pub(crate) struct Custody {
     site: Arc<RemovalSite>,
     inventory: Inventory,
+    contents: Contents,
     phase: Phase,
 }
 
@@ -100,6 +102,7 @@ impl Custody {
         Ok(Self {
             site,
             inventory,
+            contents: Contents::new(plan.retain_bytes),
             phase: Phase::Active,
         })
     }
@@ -112,6 +115,19 @@ impl Custody {
     }
 
     fn verify_contents(
+        &self,
+        work: &TaskWorkspace,
+        plan: &OutputPlan,
+    ) -> Result<(), WorkspaceError> {
+        self.verify_metadata(work, plan)?;
+        let result = self.contents.verify(work, &self.inventory);
+        if matches!(result, Err(WorkspaceError::ContentChanged)) {
+            self.site.revoked.store(true, Ordering::Release);
+        }
+        result
+    }
+
+    fn verify_metadata(
         &self,
         work: &TaskWorkspace,
         plan: &OutputPlan,
@@ -139,6 +155,7 @@ impl Custody {
         }
         self.inventory.check_budget(plan, relative, declared)?;
         self.verify(work, plan)?;
+        let retained = self.contents.reserve(declared)?;
 
         // Armar antes de qualquer mutação. Abandonar o escritor, mesmo por
         // pânico, não permite recomeçar ou emitir uma prova de retoma.
@@ -152,6 +169,7 @@ impl Custody {
         };
         entry.verify(&path)?;
         self.inventory.entries.insert(relative.to_owned(), entry);
+        self.contents.begin(relative, retained);
         self.verify(work, plan)?;
         Ok(PendingWrite {
             custody: self,
@@ -233,7 +251,7 @@ impl Custody {
         // Armar primeiro o estado inconclusivo, inclusive perante pânico.
         self.phase = Phase::Finished;
         work.cleanup = super::Cleanup::RemovalUnconfirmed;
-        if let Err(failure) = self.inventory.remove_remaining(work) {
+        if let Err(failure) = self.inventory.remove_remaining(work, &mut self.contents) {
             if matches!(failure, RemovalFailure::Blocked(_))
                 && self.verify_contents(work, plan).is_ok()
             {
@@ -355,7 +373,9 @@ pub(crate) struct PendingWrite<'a> {
 
 impl PendingWrite<'_> {
     fn observed(&self) -> Result<Entry, WorkspaceError> {
-        self.custody.verify(self.work, self.plan)?;
+        // Não reler todo o prefixo a cada bloco. A comparação integral é
+        // obrigatória ao fechar, ao admitir outra saída e antes da remoção.
+        self.custody.verify_metadata(self.work, self.plan)?;
         let entry = self
             .custody
             .inventory
@@ -390,6 +410,11 @@ impl PendingWrite<'_> {
         // Mesmo em falha curta, guardar o prefixo efetivo para descarte.
         entry.bytes = Some(actual);
         entry.verify(&self.work.path.join(&self.relative))?;
+        self.custody.contents.append(
+            &self.relative,
+            before,
+            &bytes[..(actual - before) as usize],
+        )?;
         self.custody
             .inventory
             .entries
@@ -534,6 +559,43 @@ mod tests {
         let custody = Custody::new(&work, &plan).unwrap();
         work.defer_cleanup();
         (root, work, plan, custody)
+    }
+
+    #[test]
+    fn failed_write_never_adopts_an_unexpected_prefix_from_disk() {
+        for different in [true, false] {
+            let (_root, mut work, mut plan, _) = new_area();
+            plan.retain_bytes_within(&mut 8).unwrap();
+            let mut custody = Custody::new(&work, &plan).unwrap();
+            let first = custody.begin(&work, &plan, "d/out", 4).unwrap();
+            let second = first.append(b"a").unwrap();
+            let failure = second.append_with(
+                b"bcd",
+                if different {
+                    |file, _| {
+                        file.write_all(b"xy")?;
+                        Err(io::Error::other("partial"))
+                    }
+                } else {
+                    |file, bytes| {
+                        file.write_all(&bytes[..2])?;
+                        Err(io::Error::other("partial"))
+                    }
+                },
+            );
+            assert!(matches!(failure, Err(WorkspaceError::Io(_))));
+            let file = work.path().join("d/out");
+            let removal = custody.finish(&mut work, &plan);
+            if different {
+                assert!(matches!(removal, Err(WorkspaceError::ContentChanged)));
+                assert_eq!(fs::read(&file).unwrap(), b"axy");
+                fs::write(&file, b"abc").unwrap();
+                assert!(custody.finish(&mut work, &plan).is_err());
+            } else {
+                removal.unwrap();
+                assert!(!file.try_exists().unwrap());
+            }
+        }
     }
 
     #[test]

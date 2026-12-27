@@ -19,6 +19,7 @@ COMMON = {
     'doc:biolab_core': frozenset((
     )),
     'src/lib.rs': frozenset((
+        'workspace::writing::tests::failed_write_never_adopts_an_unexpected_prefix_from_disk',
         'queue::tests::fixture_preserves_contract_and_custody_at_all_three_uncertain_publications',
         'queue::tests::uncertain_start_keeps_original_guards_without_replaying_or_writing_again',
         'queue::change::tests::late_archive_collision_preserves_the_visible_decision_and_recovers_without_replay',
@@ -307,6 +308,10 @@ COMMON = {
         'rejects_invalid_input_versions_and_arguments_without_output',
     )),
     'tests/recovery.rs': frozenset((
+        'contents::abandoned_partial_output_must_match_the_actual_prefix_even_on_cancellation',
+        'contents::aggregate_limit_is_checked_before_the_first_area_and_never_downgraded',
+        'contents::equal_size_changes_in_any_chunk_preserve_the_whole_batch_after_reopening',
+        'refusal::continuation::only_unchanged_bytes_survive_a_refused_unlink_and_reopening',
         'tracked::history::unchanged_storage_identity_blocks_a_valid_step_even_if_contents_match',
         'refusal::archive_io_refusal_during_review_leaves_queue_and_attempts_intact',
         'refusal::continuation::each_confirmed_unlink_advances_the_original_inventory_once',
@@ -429,6 +434,7 @@ COMMON = {
         'substitute_with_a_copied_marker_is_not_the_same_directory',
     )),
     'tests/exchange_process.rs': frozenset((
+        'contracts::same_length_overwrite_revokes_the_echo_guard_even_if_the_bytes_return',
         'contracts::limits::concurrent_limited_workers_only_publish_the_confirmed_echo',
         'contracts::limits::deadline_reaps_the_worker_before_recovery_and_next_attempt',
         'contracts::limits::lost_final_confirmation_preserves_the_pending_area_after_reopening',

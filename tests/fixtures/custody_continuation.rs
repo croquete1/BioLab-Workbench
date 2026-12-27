@@ -19,6 +19,10 @@ struct Refused {
 
 impl Refused {
     fn new(partial: bool) -> (Self, Queue) {
+        Self::with_retention(partial, false)
+    }
+
+    fn with_retention(partial: bool, retain: bool) -> (Self, Queue) {
         let root = TaskWorkspace::create(&std::env::temp_dir(), "continuation").unwrap();
         let path = root.path().join("queue");
         let areas = root.path().join("areas");
@@ -42,7 +46,12 @@ impl Refused {
                 )
             })
             .collect();
-        let mut owners = queue.start_retaining_custody(&areas, prefix).unwrap();
+        let mut owners = if retain {
+            queue.start_retaining_outputs(&areas, prefix)
+        } else {
+            queue.start_retaining_custody(&areas, prefix)
+        }
+        .unwrap();
         for owner in &mut owners {
             owner.write_output(&queue, "b/second", b"old").unwrap();
         }
@@ -123,6 +132,51 @@ impl Refused {
             },
             queue,
         )
+    }
+}
+
+#[test]
+fn only_unchanged_bytes_survive_a_refused_unlink_and_reopening() {
+    for (partial, changed) in [(true, true), (true, false), (false, true), (false, false)] {
+        let (mut f, mut queue) = Refused::with_retention(partial, true);
+        let remaining = f.area.join("a/first");
+        if changed {
+            let before = fs::read(&f.path).unwrap();
+            for content in [b"two", b"one"] {
+                fs::write(&remaining, content).unwrap();
+                assert!(queue
+                    .prepare_after_refusal(&f.areas, &mut f.owners, &f.requests)
+                    .is_err());
+                assert_eq!(fs::read(&f.path).unwrap(), before);
+                assert_eq!(fs::read(&remaining).unwrap(), content);
+                assert!(!f.area.join("b").try_exists().unwrap());
+            }
+        } else {
+            let batch = queue
+                .prepare_after_refusal(&f.areas, &mut f.owners, &f.requests)
+                .unwrap();
+            let trees = f
+                .requests
+                .iter()
+                .map(|r| {
+                    batch
+                        .begin_observation(r.id)
+                        .unwrap()
+                        .complete(ConfirmedEmpty)
+                })
+                .collect();
+            batch.record(&mut queue, trees).unwrap();
+            assert_eq!(fs::read_dir(&f.areas).unwrap().count(), 0);
+            assert_eq!(queue.get(1).unwrap().state, State::Queued);
+            assert_eq!(
+                queue.get(2).unwrap().state,
+                if partial {
+                    State::Cancelled
+                } else {
+                    State::Queued
+                }
+            );
+        }
     }
 }
 

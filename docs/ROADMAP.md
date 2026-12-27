@@ -44,6 +44,7 @@ Os títulos das fases e as descrições dos critérios usam texto simples, com p
   - A [continuidade da guarda](QUEUE.md#continuidade-após-uma-recusa-do-sistema) permite reabrir após uma publicação incerta e conferir o inventário restante depois de uma recusa do SO. A continuação exige a guarda original e novas observações. A perda de todas as guardas continua a impedir a limpeza.
 - [ ] F02.3 Sandboxing, allowlist de ações/saídas, quotas, temporários exclusivos e limpeza segura; testes negativos de escape, concorrência e falha.
   - A [prova nativa do eco](QUEUE.md#limites-nativos-do-processo-de-eco) exerce os limites de memória, CPU, processos e resposta com a fila em Windows e Linux. Não demonstra o confinamento geral de rede e sistema de ficheiros nem a quota física de disco do produto.
+  - O [controlo do conteúdo original](QUEUE.md#conferência-dos-bytes-originais) protege também ecos e prefixos alterados sem mudar o tamanho. A referência fica com a guarda original e é limitada a 2 MiB por lote.
   - As [saídas declaradas e a remoção seletiva](QUEUE.md#saídas-declaradas-e-remoção-seletiva) limitam a recolha e a limpeza a entradas verificadas. A [escrita por blocos](QUEUE.md#escrita-por-blocos) limita os bytes e os nomes antes de criar a saída e entre entregas. Faltam quotas físicas e contenção efetiva de processos, rede e sistema de ficheiros, incluindo proteção contra substituições concorrentes.
 
 ## F03 — Evidência bibliográfica

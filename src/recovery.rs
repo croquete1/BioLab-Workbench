@@ -12,7 +12,7 @@ pub use batch::{
     BatchError, PendingObservation, ReconcileRequest, Reconciliation, TreeObservation,
 };
 pub use output::{OutputStream, MAX_OUTPUT_CHUNK_BYTES};
-pub use start::StartError;
+pub use start::{StartError, MAX_RETAINED_OUTPUT_BYTES};
 
 use crate::queue::{
     Binding, InterruptedAttempt, Job, ProcessCleanup, Queue, QueueError, RecoveryError, StorageSite,

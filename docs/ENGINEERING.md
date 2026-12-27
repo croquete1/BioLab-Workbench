@@ -48,6 +48,8 @@ Uma quota na recolha permite descobrir o excesso tarde demais. Fixar o tamanho a
 
 Separar a remoção da área e a recolocação na fila. Se a fila fechar entre estes passos, recusar a confirmação antiga. Apenas a guarda original pode associar a remoção já efetuada a uma nova observação do supervisor. Uma raiz substituída, uma entrada que reapareça ou uma falha de inspeção revogam a prova. A pasta de uma tarefa interrompida cujo dono desapareceu continua reservada para reconciliação explícita.
 
+Uma escrita no mesmo ficheiro pode mudar os bytes sem alterar o nome, o tamanho ou a identidade. A regressão em Windows mostrou a eliminação do eco alterado. Para saídas pequenas, conservar uma referência limitada dos bytes entregues pelo escritor e verificar também o fim do ficheiro. Nunca usar o próprio destino para reconstruir essa referência após erro. Uma escrita curta que deixa o tamanho previsto mas bytes diferentes deve preservar o ficheiro.
+
 ### Limpeza de um lote
 
 Verificar os metadados só na gravação final é tarde para proteger os ficheiros. O último membro do lote pode estar cancelado, ter um processo vivo ou conter uma entrada desconhecida. Conferir primeiro todas as observações e todos os inventários. Revalidar cada objeto no momento da remoção. Não confundir a publicação conjunta da fila com a possibilidade de desfazer uma remoção.

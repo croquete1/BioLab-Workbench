@@ -5,6 +5,11 @@ use crate::workspace::OutputPlan;
 use std::fmt;
 use std::path::Path;
 
+/// Orçamento total de conteúdo por lote. Não se aplica aos planos de
+/// inventário simples que não conservam bytes.
+pub const MAX_RETAINED_OUTPUT_BYTES: u64 =
+    (crate::exchange_log::MAX_PAIRS * crate::exchange::MAX_PAYLOAD_BYTES) as u64;
+
 /// Uma falha posterior à substituição não implica que a fila anterior esteja
 /// intacta. Só neste caso, numa fila com áreas, pode haver guardas a preservar.
 #[must_use = "conservar as guardas até reabrir e reconciliar a fila"]
@@ -58,6 +63,31 @@ impl std::error::Error for StartError {
 }
 
 impl Queue {
+    /// Além das identidades e tamanhos, conservar os bytes escritos para
+    /// conferência exata na conclusão e remoção. Recusar o lote inteiro antes
+    /// de criar áreas se as quotas somadas excederem o orçamento.
+    pub fn start_retaining_outputs(
+        &mut self,
+        root: &Path,
+        mut requests: Vec<(Job, OutputPlan)>,
+    ) -> Result<Vec<CustodiedAttempt>, StartError> {
+        if requests.len() > crate::queue::MAX_JOBS {
+            return Err(StartError {
+                error: QueueError::Full.into(),
+                retained: Vec::new(),
+            });
+        }
+        let mut budget = MAX_RETAINED_OUTPUT_BYTES;
+        for (_, plan) in &mut requests {
+            plan.retain_bytes_within(&mut budget)
+                .map_err(|error| StartError {
+                    error: error.into(),
+                    retained: Vec::new(),
+                })?;
+        }
+        self.start_retaining_custody(root, requests)
+    }
+
     /// Preferir esta variante para filas com áreas quando o observador pode
     /// sobreviver à abertura. Mesmo em caso de erro, examinar `into_parts`.
     pub fn start_retaining_custody(

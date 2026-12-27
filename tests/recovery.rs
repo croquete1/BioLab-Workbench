@@ -2,6 +2,8 @@
 
 #[path = "recovery/batch.rs"]
 mod batch;
+#[path = "recovery/contents.rs"]
+mod contents;
 #[path = "recovery/custody.rs"]
 mod custody;
 #[path = "recovery/loss.rs"]

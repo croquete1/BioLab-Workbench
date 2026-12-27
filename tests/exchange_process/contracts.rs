@@ -538,3 +538,40 @@ fn request_ranges_are_checked_before_persisting_an_oversized_job_id() {
     queue.cancel(boundary).unwrap();
     site.clean(&mut queue, attempts);
 }
+
+#[test]
+fn same_length_overwrite_revokes_the_echo_guard_even_if_the_bytes_return() {
+    let (site, mut queue, mut contracts) = Site::new();
+    let ids = contracts
+        .submit(&mut queue, &[spec("one", b"alpha"), spec("two", b"bravo")])
+        .unwrap();
+    let mut tasks = contracts.start(&mut queue, &site.areas, &ids).unwrap();
+    let batch = tasks
+        .iter_mut()
+        .map(|task| {
+            let reply = run(task, &queue, "attempt-echo");
+            observe(&queue, task, &reply)
+        })
+        .collect();
+    record_fixture_batch(&mut queue, batch).unwrap();
+    let mut guards: Vec<_> = tasks
+        .into_iter()
+        .map(FixtureAttempt::into_custody)
+        .collect();
+    let before = site.bytes();
+    let paths = site.echoes();
+    for new_data in [b"other", b"bravo"] {
+        fs::write(&paths[1], new_data).unwrap();
+        let pending = guards
+            .iter_mut()
+            .map(|guard| (guard.terminal(&queue).unwrap(), EMPTY))
+            .collect();
+        assert!(
+            queue.finish_custodied(pending).is_err(),
+            "a alteração exige preservação"
+        );
+        assert_eq!(site.bytes(), before);
+        assert_eq!(&fs::read(&paths[0]).unwrap(), b"alpha");
+        assert_eq!(&fs::read(&paths[1]).unwrap(), new_data);
+    }
+}

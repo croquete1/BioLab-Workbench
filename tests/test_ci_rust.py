@@ -42,12 +42,12 @@ class RustCITests(unittest.TestCase):
                 totals = ci.verify_output(fixture(platform, grow=grow), platform)
                 self.assertEqual(len(totals), 15)
                 self.assertEqual(sum(value[1] for value in totals.values()), 8)
-                self.assertEqual(totals['src/lib.rs'][0], 108 + int(grow))
+                self.assertEqual(totals['src/lib.rs'][0], 109 + int(grow))
                 self.assertEqual(totals['src/main.rs'], (20, 0))
                 self.assertEqual(totals['tests/queue.rs'][0], 48 if platform == 'linux' else 46)
-                self.assertEqual(totals['tests/exchange_process.rs'][0], 32)
+                self.assertEqual(totals['tests/exchange_process.rs'][0], 33)
                 self.assertEqual(totals['tests/queue_cli.rs'], (39, 0))
-                self.assertEqual(totals['tests/recovery.rs'], (92 if platform == 'linux' else 91, 0))
+                self.assertEqual(totals['tests/recovery.rs'], (96 if platform == 'linux' else 95, 0))
                 self.assertEqual(totals['tests/workspace.rs'][0], 31 if platform == 'linux' else 29)
 
     def test_missing_or_reduced_target_cannot_be_compensated(self):
@@ -88,7 +88,7 @@ class RustCITests(unittest.TestCase):
 
     def test_malformed_duplicate_and_missing_results(self):
         data = fixture()
-        for altered in (data.replace('108 passed;', '107 passed;'),
+        for altered in (data.replace('109 passed;', '108 passed;'),
                         data.replace('test result: ok.', 'test result: unfamiliar.', 1),
                         data.replace('Running unittests src/main.rs', 'Running unittests src/lib.rs'),
                         data.rsplit('test result:', 1)[0], ''):
@@ -119,7 +119,7 @@ class RustCITests(unittest.TestCase):
             run.assert_not_called()
 
     def test_success_identity_baselines_and_platform_differences(self):
-        for platform, expected in (('linux', 424), ('win32', 419)):
+        for platform, expected in (('linux', 430), ('win32', 425)):
             required = ci.required_successes(platform)
             self.assertEqual(set(required), set(ci.MIN_PASSED))
             self.assertEqual(sum(map(len, required.values())), expected)

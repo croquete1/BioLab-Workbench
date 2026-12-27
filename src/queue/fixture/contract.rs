@@ -223,7 +223,7 @@ impl FixtureContracts {
                 plan.capture,
             ));
         }
-        let owners = queue.start_retaining_custody(root, starts);
+        let owners = queue.start_retaining_outputs(root, starts);
         if owners
             .as_ref()
             .map_or_else(|error| error.retained_count() != 0, |_| true)
