@@ -140,3 +140,25 @@ python -m scripts.benchmark_a2_export --samples 9
 ```
 
 Comparar o percurso anterior (retenção dos buffers e documentos até terminar a serialização) com a leitura/projeção atual, em ficheiros temporários sintéticos com 1/100/10 000 tarefas por snapshot. Ambos usam as mesmas funções de contrato e serialização; o baseline é uma reprodução estrutural do caminho anterior para esta fixture válida, não um checkout separado. O ZIP resultante é confrontado byte a byte e verificado estruturalmente fora da medição. Mediana e p95 de leitura, descodificação, validação, comparação e serialização; pico tracemalloc em execução separada. Sem arranque de processo, escrita stdout, cache de disco a frio ou RSS. O teste normal exerce os casos de 1 e 10 000 tarefas com três amostras e regista uma linha A2_EXPORT_BENCHMARK por caso nos logs existentes, sem limiares temporais. Três amostras são evidência exploratória, não um benchmark de referência nem prova de 10×. Registar SHA, SO, Python e hardware antes de interpretar; resultados por confirmar.
+
+## Baseline local de desempenho dos metadados
+
+A prova `tests/metadata_baseline.rs` inclui uma validação determinística da fixture, executada nos testes Rust existentes, e uma medição explicitamente opt-in, omitida por defeito. São três dimensões (1, 64 e 256 referências por manifesto), identificadores sintéticos de 64 caracteres e estados de comparação previstos. O teste confronta as contagens dos caminhos próprios/emprestados e da descrição antes de cronometrar. Sem dados externos, GPU, rede, dependências ou execução de adaptadores.
+
+Para medir numa máquina de desenvolvimento, na raiz do checkout:
+
+```sh
+git rev-parse HEAD
+rustc --version
+cargo test --release --locked --offline --test metadata_baseline -- --ignored --nocapture --test-threads=1
+```
+
+Registar o SHA, toolchain, hardware e condições da máquina, sem divulgar informação pessoal. A saída METADATA_BASELINE indica SO, arquitetura, debug_assertions, dimensão, operação, oito aquecimentos, 31 amostras de oito chamadas, mediana e p95 do lote em nanossegundos (dividir por oito para obter o tempo médio por chamada de cada lote). O relógio monotónico mede as chamadas e libertação do resultado, excluindo criação da fixture, validação prévia, ordenação dos tempos e I/O; black_box reduz elisão pelo compilador. Repetir em condições comparáveis e reportar variação, sem impor thresholds temporais no CI.
+
+`count_manifest` e `parse_manifest_len` são duas maneiras de obter a mesma contagem na versão atual; a comparação mede o custo de materialização adicional, não demonstra por si só o ganho histórico da #76. `compare_manifests` e `describe_comparison` têm saídas diferentes e são medidas separadas, não speedup equivalente. Uma comparação antes/depois de SHAs distintos exige o mesmo protocolo, fixture, compilador, perfil e máquina, com APIs equivalentes. Não mede alocações efetivas, memória de pico, energia, throughput científico ou desempenho frente ao Folding@home. Primeira medição release registada abaixo; F02.1 continua aberta.
+
+## Comparação de sessões: validações reutilizadas
+
+`python -m scripts.benchmark_evidence_compare --samples 31` mede a comparação de duas sessões sintéticas guardadas (63 cargas declaradas, 1/256 registos gráficos e NVIDIA por observação, com/sem distribuição geral de VRAM). Inclui leitura limitada, descodificação, validação e comparação; exclui a produção das fixtures, serialização de saída e arranque do processo. O percurso de referência reproduz as validações repetidas anteriores através das APIs públicas atuais; não é uma execução de outro SHA. Alterna a ordem, exige igualdade dos resultados antes e durante a medição, e mede o pico de alocações rastreadas separadamente. CI: 31 amostras por cenário, sem limiares temporais. O novo percurso valida duas matrizes, quatro inventários e quatro resumos NVIDIA, quando presentes, e reutiliza quatro projeções de inventário nas quatro comparações; nenhum predicado de validação é removido. Mantém precedência da validação anterior sobre leitura do segundo documento, formatos, estados e flags. Os resultados não medem RSS, capacidade física, ciência nem ganho global. F09.1 aberta; resultados do CI a confirmar antes do merge.
+
+Primeira versão (#268, HEAD `76a3a62a3a6e0f6b0446c202ce96bb7bbf9f0a48`, CI 49761887290, job Linux/Python 3.13.18): nove amostras, medianas 35–48% inferiores nos quatro cenários, mas pico rastreado superior (aproximadamente +21 a +59 kB). Não integrar esta versão com base apenas na latência. Segunda versão prepara cada documento imediatamente após a validação, antes de ler o seguinte, conservando a matriz, as projeções agregadas e resumos NVIDIA, não as listas gráficas gerais recebidas. Reutiliza os mesmos quatro pares e não omite validações. Teste confirma a ordem de leitura/projeção, ausência de listas gerais na preparação e equivalência. Novo ensaio de 31 amostras; redução de pico e latência por confirmar.

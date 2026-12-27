@@ -21,10 +21,14 @@
 | Documento | Conteúdo |
 | --- | --- |
 | [ARCHITECTURE.md](ARCHITECTURE.md) | Arquitetura proposta |
-| [CORE.md](CORE.md) | Núcleo Rust, contratos e comandos |
+| [ADR-001.md](ADR-001.md) | Decisão de arquitetura: núcleo mínimo próprio |
+| [CORE.md](CORE.md) | Núcleo Rust, referências e manifestos |
+| [ADAPTERS.md](ADAPTERS.md) | Descritores, mensagens e requisitos dos adaptadores |
+| [QUEUE.md](QUEUE.md) | Fila de tarefas e diretório de trabalho |
 | [ENGINEERING.md](ENGINEERING.md) | Práticas de engenharia e aprendizagem |
 | [BENCHMARKS.md](BENCHMARKS.md) | Medir o desempenho do software com dados sintéticos |
 | [VALIDATION.md](VALIDATION.md) | Protocolo de validação |
+| [CI.md](CI.md) | Controlos e auditoria da integração contínua |
 | [MANUTENCAO.md](MANUTENCAO.md) | Manutenção e critérios de suspensão |
 | [CONTRIBUTING.md](../CONTRIBUTING.md) | Como contribuir |
 | [AGENTS.md](../AGENTS.md) | Regras de trabalho do projeto |

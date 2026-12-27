@@ -12,7 +12,7 @@ F01.2 e F01.3 continuam abertas. O job `upstream-smoke` foi ignorado nos dois ru
 
 ## F01 encerrada: F01.3 aceite com a opção B (2026-12-27)
 
-O proprietário aceitou a F01.3 em regime F01 assistido ([registo](https://github.com/croquete1/BioLab-Workbench/pull/592#issuecomment-8109917406), merge `d280a5a`). A decisão assenta na comparação A/B (#111), no contrato v1 provado por processo (#457) e na reconciliação dos smoke tests F01.2 com a opção B, em [CORE.md](CORE.md#reconciliação-dos-smoke-tests-f012-com-a-opção-b--proposta-de-aceitação-da-f013-2026-12-27). A checklist passa a 6/47 critérios e 2/14 fases (F00, F01). A revisão técnica é por agente, não independente. Passam para a F02: o contrato só tem `fixture-echo`, nenhum candidato foi chamado através dele, o isolamento do produto (F02.3) e a gestão de recursos estão por provar, e mantêm-se as proveniências aceites sem atestação. Nada disto autoriza integração de adaptadores, execução científica ou redistribuição.
+O proprietário aceitou a F01.3 em regime F01 assistido ([registo](https://github.com/croquete1/BioLab-Workbench/pull/592#issuecomment-8109917406), merge `d280a5a`). A decisão assenta na comparação A/B (#111), no contrato v1 provado por processo (#457) e na reconciliação dos smoke tests F01.2 com a opção B, em [CORE.md](ADR-001.md#reconciliação-dos-smoke-tests-f012-com-a-opção-b--proposta-de-aceitação-da-f013-2026-12-27). A checklist passa a 6/47 critérios e 2/14 fases (F00, F01). A revisão técnica é por agente, não independente. Passam para a F02: o contrato só tem `fixture-echo`, nenhum candidato foi chamado através dele, o isolamento do produto (F02.3) e a gestão de recursos estão por provar, e mantêm-se as proveniências aceites sem atestação. Nada disto autoriza integração de adaptadores, execução científica ou redistribuição.
 
 ## F01.2 assinalada em regime de smoke tests assistidos (2026-12-27)
 
@@ -614,7 +614,7 @@ Estes resultados referem-se aos commits identificados, não ao novo lote. Consul
 | F00.3 | Validador e regressões na main, proteção confirmada, CI pós-merge 2/2 PASS | Encerrado na main |
 | F01.1 | 11 referências fixadas; documentos principais consultados e blobs registados; levantamento recursivo de avisos em 11 árvores, três documentos adicionais consultados; documento de direitos Biomni consultado; inventário de nomes de lockfiles nas onze árvores; leitura dos dois lockfiles de raiz e comparação com o lockfile próprio; onze candidatos com inspeção inicial de manifestos (cinco anteriores e seis complementares) | Revisão de dependências, direitos, componentes, riscos e âmbito; não tratar a fotografia como autorização |
 | F01.2 | Protótipo próprio mínimo de metadados, sem dependências Rust externas | Gates anteriores; sem validação funcional de upstreams |
-| F01.3 | [ADR-001](CORE.md#adr-001--núcleo-mínimo-ou-fork-integral): opção B aprovada em #111; contrato v1 exercitado por processo sintético na #457 | F01.1/F01.2 e gates de integração aplicáveis; o fixture não prova compatibilidade upstream, isolamento F02.3 ou execução científica |
+| F01.3 | [ADR-001](ADR-001.md#adr-001--núcleo-mínimo-ou-fork-integral): opção B aprovada em #111; contrato v1 exercitado por processo sintético na #457 | F01.1/F01.2 e gates de integração aplicáveis; o fixture não prova compatibilidade upstream, isolamento F02.3 ou execução científica |
 | F02.1/F09.1 | CLI de metadados e inventário de hardware exclusivamente de leitura | Contratos e aceitação residual; inventário não comprova capacidade física nem quotas |
 | Restantes critérios | Sem evidência de conclusão na main | Manter abertos |
 
@@ -1052,3 +1052,120 @@ Manutenção de identidade PnP (#9): validar separadamente os identificadores de
 Manutenção do consumidor v6 (#9): `partial` na topologia exige uma contagem online confirmada e ausência de grupos; `invalid` pode conservar a contagem online ou não, mas nunca os grupos. O consumidor rejeita contagens online acima do limite comum de 65 536 CPUs (limite Windows de 1024 grupos × 64; Linux tem limite inferior de 4096). Não infere o sistema operativo pela contagem nem certifica a capacidade física. Testes sintéticos cobrem estados, fronteiras e rejeição no processo real sem stdout parcial. Sem novas consultas, alteração do produtor ou do esquema.
 
 Manutenção da enumeração PCI (#9): concluir a enumeração limitada antes de consultar atributos, ordenar caminhos POSIX antes de materializar um `Path` de cada vez e preservar a ordem anterior nas fixtures Windows. O excesso ou uma falha durante a enumeração não publica prefixos nem inicia leituras de atributos. A enumeração continua a não ser uma fotografia atómica do sysfs. A redução de alocações temporárias não constitui uma medição do inventário integral.
+
+## Evidências do CI e do núcleo retiradas dos guias
+
+Medições e consolidações com data que estavam em `CORE.md` e `VALIDATION.md`, sem alterações ao texto. O protocolo das medições de metadados está em [BENCHMARKS.md](BENCHMARKS.md#baseline-local-de-desempenho-dos-metadados).
+
+### Medições registadas — SHA `4d5fde1997b90829bf4fe7598d478a0eee65c457` (2026-12-09)
+
+Protocolo e comando acima, `--locked --offline`, Rust 1.100.1 (`20ddd0171 2026-11-25`), código de saída 0 em todas as execuções. Valores: mediana do lote de oito chamadas em nanossegundos (p95 entre parênteses). Duas execuções seguidas no Windows; uma em Linux.
+
+| Referências | Operação | Windows 11 x86_64, exec. 1 | Windows 11 x86_64, exec. 2 | Linux x86_64 (contentor) |
+|---|---|---|---|---|
+| 1 | count_manifest | 1 400 (1 500) | 1 400 (1 500) | 1 060 (1 117) |
+| 1 | parse_manifest_len | 2 500 (2 500) | 2 500 (2 700) | 1 368 (1 434) |
+| 1 | compare_manifests | 4 400 (4 600) | 4 300 (4 500) | 2 716 (2 881) |
+| 1 | describe_comparison | 6 400 (6 500) | 5 900 (6 200) | 3 162 (3 321) |
+| 64 | count_manifest | 89 400 (112 000) | 89 700 (103 800) | 78 531 (95 759) |
+| 64 | parse_manifest_len | 125 900 (127 800) | 125 100 (134 300) | 105 969 (123 719) |
+| 64 | compare_manifests | 222 900 (241 900) | 225 100 (235 400) | 181 732 (202 013) |
+| 64 | describe_comparison | 292 600 (342 000) | 295 400 (353 700) | 261 179 (317 344) |
+| 256 | count_manifest | 398 700 (405 800) | 397 900 (406 700) | 369 760 (402 373) |
+| 256 | parse_manifest_len | 549 000 (581 900) | 589 500 (974 600) | 494 046 (511 030) |
+| 256 | compare_manifests | 1 024 200 (1 035 000) | 1 038 100 (1 058 500) | 882 265 (900 748) |
+| 256 | describe_comparison | 1 745 600 (1 875 900) | 1 722 700 (2 589 200) | 1 219 019 (1 303 132) |
+
+- Windows: máquina de referência do proprietário, Windows 11 Pro 10.0.26200, MSVC, 22 CPUs lógicas e cerca de 32 GiB de RAM observados; configuração compatível com a referência adicional do roadmap, identidade do equipamento não verificada. A resolução do relógio aparenta ser de 100 ns (valores múltiplos de 100). Ausência de outras cargas não confirmada.
+- Linux: contentor de desenvolvimento partilhado, 4 CPUs e cerca de 15 GiB visíveis; não é uma máquina de referência e o hardware subjacente é desconhecido.
+- Entre as duas execuções Windows, as medianas diferem no máximo cerca de 8 % (describe_comparison, 1 referência; 7 % em parse_manifest_len, 256). Os p95 de 256 referências na segunda execução têm picos (+67 % e +38 %) que não alteram a mediana; atribuição a ruído do sistema não demonstrada.
+- `parse_manifest_len` custa cerca de 1,3× a 1,8× `count_manifest` nas três execuções; é o custo da materialização adicional na versão atual, não o ganho histórico da #76. Não comparar Windows e Linux como speedup: máquinas, SO e condições diferem.
+- Repetição em condições controladas continua em falta. Não mede alocações, memória de pico ou energia.
+
+### Configuração inicial — SHA `5897121a5df5289ee779dc87efc9e42dbcc0aea4` (2026-12-09)
+
+Desktop de referência inicial (Ryzen 7 5800X, RTX 3070, 16 GiB), Windows 11 Pro 10.0.26300 x86_64, Rust 1.100.1 com host `x86_64-pc-windows-gnu` (sem MSVC instalado; rustup oficial com SHA-256 confrontado com o publicado, instalado com autorização do proprietário). Mesmo comando, perfil release por omissão, duas execuções com código 0. Cerca de 2,2 GB de RAM livre antes de cada execução: havia outras cargas.
+
+| Referências | Operação | Exec. 1 | Exec. 2 |
+|---|---|---|---|
+| 1 | count_manifest | 2 000 (2 100) | 1 800 (1 800) |
+| 1 | parse_manifest_len | 3 400 (3 500) | 3 300 (3 400) |
+| 1 | compare_manifests | 6 300 (6 400) | 5 800 (5 900) |
+| 1 | describe_comparison | 8 100 (8 200) | 7 700 (7 800) |
+| 64 | count_manifest | 110 500 (120 900) | 110 100 (115 700) |
+| 64 | parse_manifest_len | 163 200 (183 900) | 164 900 (192 300) |
+| 64 | compare_manifests | 279 600 (289 600) | 280 200 (299 300) |
+| 64 | describe_comparison | 391 800 (532 400) | 395 400 (425 300) |
+| 256 | count_manifest | 509 200 (550 100) | 511 100 (540 000) |
+| 256 | parse_manifest_len | 829 800 (940 400) | 847 600 (1 095 700) |
+| 256 | compare_manifests | 1 266 200 (1 372 300) | 1 261 800 (1 308 500) |
+| 256 | describe_comparison | 2 118 900 (2 283 000) | 2 144 700 (2 337 300) |
+
+As medianas diferem até cerca de 11 % com 1 referência (resolução de 100 ns) e menos de 3 % com 64/256. `parse_manifest_len` custa cerca de 1,5× a 1,8× `count_manifest`. Toolchain GNU, SO, carga e SHA diferem da medição do portátil (MSVC, `4d5fde1`); não comparar as duas máquinas como speedup. `cargo test --locked --offline`: 66 PASS/1 ignorado, apenas com o contorno abaixo.
+
+### Toolchain GNU no Windows com caminho de perfil não ASCII
+
+No desktop acima, o perfil de utilizador tem um carácter não ASCII e a code page ANSI é 1252. Com `x86_64-pc-windows-gnu`, `cargo test`/`cargo build` em perfil debug falharam (código 101, `linking with x86_64-w64-mingw32-gcc failed`; o `ld` não encontrou `crt2.o` num caminho mal codificado, embora o ficheiro exista). O perfil release ligou sem erro. Hipótese não confirmada: o caminho é corrompido quando os argumentos passam por ficheiro de resposta, usado com mais unidades de codegen; caminhos 8.3 não resolveram. Contorno local, sem alterar o repositório: `set CARGO_INCREMENTAL=0`, `set CARGO_PROFILE_DEV_CODEGEN_UNITS=1` e `set CARGO_PROFILE_TEST_CODEGEN_UNITS=1`. Com ele, `cargo test` e `e2e_metadata` passaram. A toolchain MSVC (usada pelo CI) não foi afetada no portátil; instalar Build Tools ou usar um perfil com caminho ASCII são alternativas não testadas aqui.
+
+### Observabilidade e eficiência do CI Python
+
+Na altura deste lote, o workflow existente mantinha oito jobs e quatro checks obrigatórios, com Windows/Linux, as versões fixadas e a história Git necessária. Cada configuração Python confirma CPython e a revisão exata antes de executar provas; o diagnóstico inclui a versão real. Os comandos unittest conservam as seleções anteriores e apresentam os 20 testes mais demorados (`--durations 20`), sem alterar critérios nem impor limiares de desempenho. Os ficheiros `__pycache__`/`.pyc` são locais ao runner descartável e ignorados pelo Git. Não existe cache Actions, restauro entre execuções, publicação de bytecode ou cache de toolchains/target. O mecanismo normal do CPython valida a cache local; cada job começa no checkout do seu SHA e não partilha bytecode com outro job.
+
+Baseline de 2026-12-16: [#272](https://github.com/croquete1/BioLab-Workbench/actions/runs/49765995154), [main #270](https://github.com/croquete1/BioLab-Workbench/actions/runs/49765633337), [#218, HEAD anterior](https://github.com/croquete1/BioLab-Workbench/actions/runs/49766384724): suite Python completa 44–172 s; preparação de Python Windows até 58 s. Em [49759541107](https://github.com/croquete1/BioLab-Workbench/actions/runs/49759541107), os primeiros jobs iniciaram às 09:03:09 UTC e o último às 09:11:51 UTC; esta diferença não é duração de teste. Medir separadamente preparação, suite, browser, fila e duração total do run, comparando o mesmo SHA/cobertura e várias observações quando disponíveis. Sem alegar ganho até confirmar resultados. Não sincronizar indiscriminadamente todas as branches durante CI: selecionar candidata, atualizar quando necessário, conservar cada push pós-merge e não repetir CI verde só por edição de descrição.
+
+A primeira versão de #276, [CI 49767865672](https://github.com/croquete1/BioLab-Workbench/actions/runs/49767865672), obteve 8/8 PASS; 552 testes unitários por job Python (3 skips Linux e 10 Windows, todos justificados pela plataforma). Suite Ubuntu 38–39 s, Windows 72–89 s nos passos; browser Windows 73 s nesta observação. O contraste com a baseline não isola o efeito do bytecode nem a variação dos runners. Os quatro maiores tempos individuais no job Ubuntu/Python 3.14.11 foram 4,313 s (sessão v2 real), 3,876 s (pipeline de filas), 3,835 s (suite v2 para evidência) e 1,885 s (CLI v1). Preservar as provas reais e as amostras.
+
+### Custo da descodificação JSON partilhada
+
+O hook `hardware_summary.unique_object` é utilizado por leitores de filas, inventário, evidência, telemetria, auditoria e A2. A construção direta do dicionário evita o ciclo Python por campo; a cardinalidade tem de coincidir com a lista de pares entregue pelo decoder. Um duplicado, inclusive igual ou escrito por escape Unicode, invalida todo o objeto. Ordem, tipos, `parse_constant`, limites por consumidor e códigos de erro permanecem inalterados. Não constitui nova política de autorização.
+
+Ensaio isolado de `json.loads` (Linux CPython 3.13.5, 31 pares alternados, uma descodificação por amostra para documentos grandes, 10 000 para pequenos): fixture com 10 000 registos de cinco campos, medianas 8,105→7,532 ms e 8,298→7,687 ms na repetição; objeto de 10 000 chaves, 2,445→2,108 ms e 2,350→2,050 ms. Objeto de dois campos: 2,061→2,122 µs e 2,125→2,165 µs. Pico rastreado na fixture de registos 3 624 532→3 629 460 bytes. Comparação isolada, não representa todo o CI ou ganho científico; pequena regressão em objetos minúsculos e ligeiro aumento do pico. Testes diferenciais determinísticos preservam ordem, valores, Unicode, rejeição de duplicados e constantes, sem limiares temporais. CI integral obrigatório.
+
+### Reutilização de vistas na leitura limitada
+
+O leitor comum reutiliza a vista do buffer de capacidade fixa, cria uma nova vista apenas no crescimento de 16 para 64 KiB (ou capacidade remanescente) e evita fatiar a janela completa na escrita. Conserva a sequência de tamanhos de janela, bytes, margem de excesso, EOF confirmado, limites e falhas do percurso anterior. Não altera `read_regular_file_into` nem contratos dos consumidores.
+
+Ensaio local isolado Linux CPython 3.13.5, 11 pares alternados por cenário, mesmas dimensões e repetições por amostra da matriz de leitura existente, entrada sintética em RAM, sem I/O físico: protótipo 6,8–29,3% de redução; repetição com os blobs exatos do candidato e baseline confirmada por hash Git `7a2dec112044cc0c3a8f14b3611c68ec564b3471`: 1,4–27,8% nas dez combinações. Fragmentação de 997 bytes em 1 MiB: 574,52→424,52 µs (26,1%); 2 MiB: 1637,79→1305,13 µs (20,3%). Picos rastreados diminuíram 104–312 bytes nos cenários; não é RSS. Sem limiar de tempos nem extrapolação para CI integral. Seis testes diferenciais locais PASS em 0,016 s, incluindo 100 sequências pseudoaleatórias, fronteiras de crescimento, erro de transporte, contagens inválidas e confirmação de EOF. Blobs do candidato testado: `187ca33804fe9d6b44d7f6e0ccc678057befa82f` e `cafe28e75e0e64a0d180cdecb2f23c47ef89340f`. Reconstrução dirigida dos ficheiros, não checkout integral; CI Windows/Linux obrigatório. F09.1 continua aberta.
+
+### Correção da concorrência na saída Rust
+
+Pós-merge #296, [49785945969](https://github.com/croquete1/BioLab-Workbench/actions/runs/49785945969), job 153380905290: saída do filho relativo intercalada byte a byte com um teste exterior, causando rejeição do relatório. Causa: stdout/stderr herdados pelos subprocessos da fila. Capturar os dois filhos via `Command::output`, conferir a identidade e resultado do filho relativo no teste-pai, conservar código 37 e todas as asserções de recuperação, estado e isolamento de cwd. O runner passa a aceitar exclusivamente relatórios exteriores, sem filtros ou descobertas repetidas, e exige identidades aprovadas individuais. Não reduzir paralelismo, não reconstruir mensagens corrompidas, não remover testes nem repetir CI como correção. A referência de identidades mantém-se intacta. A prova de subprocesso está no sucesso dos testes-pai com asserções efetivas; substitui a contagem exterior de mensagens de filhos descrita acima. Validação real Rust e pós-merge obrigatório. #218 deverá preservar esta captura e não herdar a saída da terceira fixture.
+
+### Regressão obrigatória do auditor e integração Rust (#349)
+
+O CI pré-merge #348 ([49866232417](https://github.com/croquete1/BioLab-Workbench/actions/runs/49866232417)) passou 8/8. Os logs dos seis jobs Python confirmaram a identidade `test_report_audit.ReportAuditTests.test_source_documents_versions_limits_and_cli` aprovada: 655 descobertos/registados, 3 skips autorizados Linux e 10 Windows, zero skips não autorizados ou falhas esperadas. A referência candidata sobe para 655 IDs e dez testes no módulo do auditor, preservando as quatro suites e todos os pisos anteriores. O teste existente de integração usa o produtor Rust `describe-queue` para 10 000 tarefas sintéticas, confirma a conferência v4 da saída superior a 1 MiB em conjunto com resumo e pacote A2, sem publicação de identificadores, e rejeita a saída vazia do produtor falhado sem perder os diagnósticos restantes. Não abre a fila viva nem inicia tarefas. Prova integral da candidata pendente; não substituir resultados da main por evidências de PR.
+
+### Matriz Rust esperada e regressão obrigatória (#351)
+
+CI pré-merge do primeiro HEAD de #352 ([49867814313](https://github.com/croquete1/BioLab-Workbench/actions/runs/49867814313)): 8/8 PASS; nos seis jobs Python, 656 descobertos/registados, 3 skips Linux e 10 Windows, zero skips não autorizados ou falhas esperadas, nova identidade `test_ci_protection.CIProtectionTests.test_expected_rust_matrix_matches_both_systems` aprovada. A referência candidata sobe para 656 IDs e oito testes neste módulo, mantendo o piso do auditor e a integração máxima do #350. A base foi reconciliada após integração de #350; o novo SHA exige novo CI e confirmação pós-merge do #350 antes de integração. Não transfere o PASS antigo nem certifica a proteção efetiva da main (#318).
+
+### Diagnóstico v5 no browser real e referência de 658 IDs (#355)
+
+O CI pré-merge #354 ([49882174286](https://github.com/croquete1/BioLab-Workbench/actions/runs/49882174286)) passou 8/8; os seis jobs Python confirmaram 658 descobertos/registados, as duas novas regressões aprovadas, 3 skips Linux e 10 Windows, zero não autorizados ou falhas esperadas. A referência candidata sobe para 658 IDs, módulos hardware_compare 20/report_audit 11, mantendo todos os outros pisos e suites. A prova real do teclado/painel passa a usar 32 documentos sintéticos, cinco tipos introduzidos em v1–v5, comparação JSON produzida pelo próprio hardware_compare, estados coerentes/inválidos/ilegíveis, versão e ordem explícitas. Remove os originais antes de apresentar o diagnóstico e conserva as verificações de células, grupos, foco, overflow e recursos externos a 375/1280 px. Telemetria indisponível sintética, sem consulta NVIDIA. Prova do novo SHA pendente, não equivale a teste com tecnologia assistiva ou ciência. Pós-merge #354 e CI integral obrigatórios.
+
+### Git offline e limites de saída Cargo (#357/#359)
+
+CI pré-merge #358 ([49889489008](https://github.com/croquete1/BioLab-Workbench/actions/runs/49889489008)) 8/8 PASS; a nova identidade `test_roadmap.GitEvidenceTests.test_partial_shallow_clone_does_not_fetch_missing_evidence` passou nas seis configurações Python, 659 descobertos/registados, zero skips não autorizados. A referência candidata protege 659 IDs, módulo roadmap 38. O verificador do roadmap bloqueia protocolos Git e prompts mesmo em clones parciais; não prova mérito de evidência nem isola um checkout malicioso. O runner Rust passa a limitar a saída a 65 536 caracteres por linha (terminador incluído) e 4 Mi caracteres no total; a leitura usa uma margem máxima de um carácter, publica apenas linhas dentro dos limites, recusa prefixos em excesso, e termina o filho direto se ainda vivo. Não garante RSS exato nem controla toda a árvore de processos; mantém o timeout do workflow e as provas de identidades. Nova regressão e CI deste SHA ainda pendentes; pós-merge #358 obrigatório.
+
+#### Consolidação após integração #147
+
+As seis configurações Python do CI #360 anterior ([49890595872](https://github.com/croquete1/BioLab-Workbench/actions/runs/49890595872)) aprovaram 660 testes, incluindo `test_ci_rust.RustCITests.test_log_limits_reject_excess_without_accepting_prefix`. Os seis jobs Python do pós-merge #147 ([49892081729](https://github.com/croquete1/BioLab-Workbench/actions/runs/49892081729)) registaram 685 testes, incluindo as mesmas 26 identidades de `test_release_source` aprovadas em todos. O job Rust Linux do #147 necessitou de repetição devido a Locked intermitente (#361); não considerar a intermitência resolvida. A referência combinada passa a 686 IDs, 60 módulos, piso ci_rust 15 e release_source 26, sem reduções. Novo CI do SHA combinado obrigatório; não equivale a teste da instalação de uma release nem a fecho de critérios científicos.
+
+#### Consolidação de 690 identidades
+
+O CI #364 ([49900038509](https://github.com/croquete1/BioLab-Workbench/actions/runs/49900038509)) aprovou 689 testes registados e as três regressões do verificador de pacote em todas as seis configurações Python; o CI anterior #366 ([49900664040](https://github.com/croquete1/BioLab-Workbench/actions/runs/49900664040)) aprovou 687 registados e a regressão de contexto em todas as seis configurações. Ambos 8/8, zero skips não autorizados ou falhas esperadas. A referência combinada protege 690 IDs em 60 módulos, release_source=29 e ci_protection=9; os restantes pisos permanecem. CI do SHA combinado e pós-merge #364 obrigatórios; não transferir PASS entre SHAs. Não equivale a uma release, certificação de segurança ou fecho de critério.
+
+### Prova integral de recursos e publicação exclusiva (#403)
+
+O percurso metadata existente passa a testar, com o binário Rust próprio compilado, as saídas reais describe-pair/describe-adapter e o resumo Python de inventário fictício, a comparação autónoma de requisitos, publicação exclusiva de JSON e ZIP A2, conferência semântica, comparação de exportações e auditoria. Compara os resultados declarativos, incluindo zero e desconhecido, protege entradas e resultados existentes e rejeita a versão 2 do descritor antes de publicar novo documento. Não abre um adaptador externo nem demonstra capacidade física, isolamento, execução científica ou autorização. A regressão de descodificação única da fila continua a verificar exatamente duas descodificações, uma projeção e uma publicação, tanto em stdout como com destino explícito, após a mudança do ponto de interceção de write_output para publish. CI 49949163757: os quatro novos testes de publicação passaram no job docs Ubuntu, mas o teste anterior falhou por ainda intercetar write_output. Correção candidata e nova identidade de integração aguardam CI integral; a referência obrigatória não é aumentada antes da prova.
+
+### Integrações de eficiência e proteção CI confirmadas em 2026-12-18
+
+| Issue / PR | Commit integrado | CI da PR | Verificação local dirigida |
+|---|---|---|---|
+| #275 / #276 — evitar recompilação Python repetida e expor testes lentos | `44d7944a82cd963d2560674c2482fd01bfdea6a9` | [49769208200](https://github.com/croquete1/BioLab-Workbench/actions/runs/49769208200), 8/8 | Suite de benchmarks: 49 testes aprovados |
+| #287 / #288 — saltar prefixos de IDs sem correspondência | `27c422cef887aa5d4c3e20ac8d379ff1947ba02a` | [49779560672](https://github.com/croquete1/BioLab-Workbench/actions/runs/49779560672), 8/8 | `test_queue_matching.py`: 10/10 |
+| #289 / #290 — impedir perda de cobertura por módulo | `94cd845c19b6f743691d868b44adc4019af3ce97` | [49780844574](https://github.com/croquete1/BioLab-Workbench/actions/runs/49780844574), 8/8 | `test_ci_runner.py`: 31/31 |
+| #291 / #292 — reduzir custo dos validadores partilhados | `6bedbb2c21489164bb75997099dff967ff0409b8` | [49781866811](https://github.com/croquete1/BioLab-Workbench/actions/runs/49781866811), 8/8 | `test_panel_primitives.py`: 4/4 |
+
+Os resultados acima confirmam apenas os testes dirigidos e não demonstram ganho global, execução científica ou fecho de F09.1. A configuração administrativa de #318 é distinta das provas descritas; ver a verificação datada acima.
