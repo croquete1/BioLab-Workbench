@@ -156,6 +156,21 @@ No SHA de código `58d768657534d161772f68b538ff670643d93e0f`, as provas nativas 
 
 Revisão técnica pelo agente, não independente, do diff entre a base reservada e o SHA de código. Corrigidos o alias do intérprete, a retoma atrasada, a perda de observação, a leitura dos marcadores e a recolha em erro. A perda do supervisor foi ensaiada com observador exterior ativo, processos próprios e topologia conhecida. O resultado não qualifica árvores arbitrárias, perda simultânea do observador, isolamento de produção ou execução científica. Não houve consulta externa, GitHub Actions, publicação, integração ou alteração de permissões. Mantêm-se 4/47 critérios e 1/14 fases. Para a aceitação F02.2/F02.3 falta revisão independente e prova do percurso real, incluindo contenção desde a criação e libertação coordenada de recursos, antes da integração e validação pós-merge.
 
+### Revalidação offline do SHA `19c0b7c1b0541d66c0bd6e102b3ab0fa354d5377` — 27 de dezembro de 2026
+
+Uma cópia descartável só deste ramo foi construída com objetos locais, sem remotos; `git fsck --full --strict` passou e não há objetos alcançáveis em falta. A referência local `6fc9b2ace7e4bc77f627f80f83c955e0c932fe49` foi usada apenas como fotografia congelada para a estrutura do roadmap, não como main atual.
+
+| Prova no SHA atual | Linux x86-64 | Windows x86-64 |
+|---|---|---|
+| Ferramentas | Imagem local, Python 3.12.3, Rust/Cargo 1.100.0 | CPython 3.14.4, Rust/Cargo 1.100.1 |
+| Formatação, Clippy estrito e builds debug/release | Aprovados | Aprovados |
+| Rust | `cargo test --locked --offline`: 302 aprovados, 8 ignorados; também passou a seleção release de processos, fila, recuperação e áreas | Runner de 15 alvos: 298 aprovados, 8 ignorados |
+| Python F02, dependências, CI, documentação e distribuição | 111 descobertos: 110 aprovados e uma omissão prevista (`test_windows_junction_to_outside_is_refused`) | 51 testes F02, dependências e distribuição; 67 testes de CI e documentação aprovados |
+| Supervisão repetida | 70/70; em cada uma das dez rondas, `pids.current` ficou em 1 antes e depois | 70/70; zero processos das fixtures na enumeração CIM após cada ronda |
+| Pacote fonte do SHA atual | ZIP `ef452949e621a498b23a1a5f2788d3080e75fe364c3dd3fb7290292dbfcf919c`; CycloneDX `bc7a3a5878966924a53b7b69edb66e6d56b1837a5d98fdaf8e96fc80c5b361ca` | Mesmos hashes do Linux |
+
+As três crates da árvore resolvida — `winapi-util 0.1.11`, `windows-sys 0.61.2` e `windows-link 0.2.1` — coincidem com o lockfile; os hashes SHA-256 dos arquivos de cache também coincidem. Linux Rust 1.100.1 permanece `NOT_RUN`: nenhuma imagem ou instalação local a disponibiliza. Rust 1.100.0 é prova complementar, não substitui a versão exigida. O verificador estrutural confirmou 4/47 critérios com a referência congelada. F02.2 e F02.3 continuam abertas; faltam revisão independente, qualificação do isolamento e prova do percurso de execução real. Sem GitHub Actions, publicação, integração, contactos externos ou execução científica.
+
 ## F02.2 · Conferência local da reabertura
 
 Reserva local #11 da frente A2 pelo agente em `codex/f02-11-recuperacao-local`, base `d8f5125fcd5f7d1d24b6824482fedc07ecc91ba1`. Âmbito em `scripts/queue_recovery*.py`, testes de fila e navegador, exemplos próprios em `tests/fixtures/queue-*`, README, núcleo, validação, engenharia, estado e roadmap. Sem alteração à execução, permissões, isolamento, filas do operador ou contratos v1. A comparação existente apresenta pares de estados, mas não responde se a segunda descrição corresponde à reabertura imediata.
