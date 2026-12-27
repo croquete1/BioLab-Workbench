@@ -12,9 +12,9 @@ if not __package__:
     sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 from tests.fixtures import echo_limits as limits, process_tree
 from tests.fixtures.echo_limits import require
-from tests.fixtures.echo_frame import fixed_identifier
+from tests.fixtures.echo_frame import LOSS_PREFIX_BYTES, fixed_identifier
 
-TIMEOUT = 10
+TIMEOUT = limits.DEADLINE
 RECORD = 24
 
 
@@ -35,25 +35,26 @@ def _env() -> dict[str, str]:
     return {key: os.environ[key] for key in ("WINDIR", "SystemRoot") if key in os.environ}
 
 
-def _handshake(identifier: bytes | None) -> bool:
+def _handshake(identifier: bytes | None, deadline: float) -> bool:
     if identifier is None:
-        return True
+        return time.monotonic() < deadline
     # O observador exterior só confirma depois de perder o dono da fila.
     # Mesmo se o diálogo falhar há que terminar e recolher os processos.
     try:
+        limits.remaining(deadline)
         require(limits.read_control(1) is None)
         notice = b"R" + identifier
         if sys.argv[1:] == ["watch-shared"]:
             from tests.fixtures.observe_slots import delivery_identity
             notice = b"S" + identifier + delivery_identity()
+        limits.remaining(deadline)
         require(sys.stderr.buffer.write(notice) == len(notice))
         sys.stderr.buffer.flush()
-        deadline = time.monotonic() + TIMEOUT
         require(limits.take_control(5, deadline) == b"C" + identifier)
         while time.monotonic() < deadline:
             end = limits.read_control(1)
             if end is not None:
-                return end == b""
+                return end == b"" and time.monotonic() < deadline
             time.sleep(0.01)
     except (OSError, limits.ObservationError):
         return False
@@ -61,12 +62,13 @@ def _handshake(identifier: bytes | None) -> bool:
 
 
 def _supervisor(frame: bytes | None, delivery: tuple[int, int] | None = None) -> None:
+    deadline = time.monotonic() + TIMEOUT
     if sys.platform == "win32":
         from tests.fixtures import echo_windows
 
-        with echo_windows._worker(time.monotonic() + TIMEOUT) as (_, process, streams, owner, nonce, _):
+        with echo_windows._worker(deadline) as (_, process, streams, owner, nonce, _):
             if frame is not None:
-                prefix = b"F" + frame[:128].hex().encode("ascii")
+                prefix = b"F" + frame[:LOSS_PREFIX_BYTES].hex().encode("ascii")
                 require(streams[0].write(prefix) == len(prefix))
                 streams[0].flush()
             _ready(_pid(process.pid) + _pid(owner) + nonce)
@@ -76,31 +78,34 @@ def _supervisor(frame: bytes | None, delivery: tuple[int, int] | None = None) ->
         mode = "limited-timeout" if frame is None else "limited-echo"
         require((frame is None) == (delivery is None))
         source, target = os.pipe() if delivery is None else delivery
-        with os.fdopen(target, "wb") as writer, subprocess.Popen(
+        with os.fdopen(source, "rb", buffering=0) as reader, os.fdopen(target, "wb") as writer, subprocess.Popen(
             [sys.executable, "-I", "-S", "-B", str(path), mode], env=_env(),
-            stdin=source, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+            stdin=reader, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
             close_fds=True,
         ) as child, limits.observe_process(child):
-            os.close(source)
-            writer.write(limits.RELEASE + _pid(os.getpid()))
+            reader.close()
+            release = limits.RELEASE + _pid(os.getpid())
+            require(writer.write(release) == len(release))
             writer.flush()
             from tests.fixtures.echo_linux import verify_worker
 
-            require(child.stdout.read(1) == limits.PROOF)
+            require(limits.take_control(1, deadline, source=child.stdout) == limits.PROOF)
             verify_worker(child)
+            limits.remaining(deadline)
             if frame is not None:
-                require(writer.write(frame[:128]) == 128)
+                require(writer.write(frame[:LOSS_PREFIX_BYTES]) == LOSS_PREFIX_BYTES)
                 # Ao terminar um processo, o kernel fecha os descritores antes de
                 # enviar o sinal de morte do pai. O trabalhador podia ler EOF e
                 # sair sozinho nesse intervalo. Fechar já esta cópia obriga a
                 # testemunha a conservar a outra durante toda a prova.
                 writer.close()
+                require(child.poll() is None)
             _ready(_pid(child.pid) + bytes(20))
     else:
         raise RuntimeError("unsupported")
 
 
-def _windows(supervisor: subprocess.Popen, info: bytes, identifier: bytes | None) -> None:
+def _windows(supervisor: subprocess.Popen, info: bytes, identifier: bytes | None, deadline: float) -> None:
     import ctypes
     from ctypes import wintypes as w
     from tests.fixtures import echo_profile
@@ -125,7 +130,7 @@ def _windows(supervisor: subprocess.Popen, info: bytes, identifier: bytes | None
         owner = witness(info[4:8])
         with echo_profile.observe(info[8:]) as (_, folder):
             root = folder.parent
-        ready = _handshake(identifier)
+        ready = _handshake(identifier, deadline)
         active = all(kernel.WaitForSingleObject(handle, 0) == 258 for handle in (worker, owner))
         supervisor.kill()
         require(supervisor.wait(timeout=3) == 1)
@@ -137,7 +142,7 @@ def _windows(supervisor: subprocess.Popen, info: bytes, identifier: bytes | None
         require(ready and active)
 
 
-def _linux(supervisor: subprocess.Popen, info: bytes, identifier: bytes | None) -> None:
+def _linux(supervisor: subprocess.Popen, info: bytes, identifier: bytes | None, deadline: float) -> None:
     pid = int.from_bytes(info[:4], "big")
     require(pid > 1 and not any(info[4:]))
     with ExitStack() as stack:
@@ -146,59 +151,81 @@ def _linux(supervisor: subprocess.Popen, info: bytes, identifier: bytes | None) 
         watched = select.poll()
         watched.register(descriptor, select.POLLIN)
         require(not watched.poll(0))
-        ready = _handshake(identifier)
+        ready = _handshake(identifier, deadline)
         active = not watched.poll(0)
         supervisor.kill()
         require(supervisor.wait(timeout=3) == -signal.SIGKILL)
         require(any(event & select.POLLIN for _, event in watched.poll(3000)))
-        observed, status = os.waitpid(pid, os.WNOHANG)
-        require(observed == pid and os.waitstatus_to_exitcode(status) == -signal.SIGKILL)
+        status = os.waitid(os.P_PIDFD, descriptor, os.WEXITED | os.WNOHANG)
+        require(status is not None and status.si_pid == pid
+                and status.si_code == os.CLD_KILLED and status.si_status == signal.SIGKILL)
         process_tree.require_no_children()
         require(ready and active)
+
+
+def _start_supervisor(mode: str, owner: ExitStack) -> subprocess.Popen[bytes]:
+    # Em Linux a testemunha mantém a escrita aberta até observar a saída.
+    # Registar ambos os fechos antes de iniciar o supervisor, que pode falhar.
+    with ExitStack() as inherited:
+        delivery = ()
+        if mode != "hold" and sys.platform == "linux":
+            delivery = os.pipe()
+            inherited.callback(os.close, delivery[0])
+            owner.callback(os.close, delivery[1])
+        return owner.enter_context(subprocess.Popen(
+            [sys.executable, "-I", "-S", "-B", str(Path(__file__).resolve()), mode,
+             *map(str, delivery)],
+            env=_env(), stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL, close_fds=True, pass_fds=delivery,
+        ))
 
 
 def witness(*, attached: bool = False, shared: bool = False) -> None:
     from tests.fixtures.echo_frame import MAX_FRAME_BYTES
     from tests.fixtures.echo_probe import require_descriptor
 
+    deadline = time.monotonic() + TIMEOUT
     require_descriptor()
+    limits.remaining(deadline)
     frame = identifier = None
     if attached:
-        deadline = time.monotonic() + TIMEOUT
         count = int.from_bytes(limits.take_control(4, deadline), "big")
         require(0 < count <= MAX_FRAME_BYTES)
         frame = limits.take_control(count, deadline)
         identifier = fixed_identifier(frame)
-    if sys.platform == "linux":
-        process_tree.become_subreaper()
     require(sys.platform in ("win32", "linux"))
     require(not shared or attached)
+    if sys.platform == "linux":
+        # A recolha de emergência só pode abranger filhos deste intérprete
+        # descartável, que não tinha outros filhos antes de lançar a prova.
+        require(sys.flags.isolated and sys.flags.no_site)
+        require(len(os.listdir("/proc/self/task")) == 1)
+        require(not Path("/proc/thread-self/children").read_bytes())
+        process_tree.become_subreaper()
+    limits.remaining(deadline)
     mode = "hold-shared" if shared else ("hold-frame" if attached else "hold")
-    # Em Linux a entrada do trabalhador pertence à testemunha. Sem EOF, só o
-    # sinal do kernel pode terminar o trabalhador após a perda do supervisor.
-    delivery = os.pipe() if attached and sys.platform == "linux" else ()
-    with ExitStack() as stack, subprocess.Popen(
-        [sys.executable, "-I", "-S", "-B", str(Path(__file__).resolve()), mode,
-         *map(str, delivery)],
-        env=_env(), stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-        stderr=subprocess.DEVNULL, close_fds=True, pass_fds=delivery,
-    ) as supervisor:
-        if delivery:
-            os.close(delivery[0])
-            stack.callback(os.close, delivery[1])
+    with ExitStack() as stack:
+        supervisor = _start_supervisor(mode, stack)
+        confirmed = False
         try:
             if frame is not None:
                 require(supervisor.stdin.write(frame) == len(frame))
             supervisor.stdin.close()
-            info = limits.take_control(RECORD, time.monotonic() + TIMEOUT, source=supervisor.stdout)
+            info = limits.take_control(RECORD, deadline, source=supervisor.stdout)
             require(len(info) == RECORD and supervisor.poll() is None)
             observe = _windows if sys.platform == "win32" else _linux
-            observe(supervisor, info, identifier)
+            observe(supervisor, info, identifier, deadline)
             require(supervisor.stdout.read(1) == b"")
+            limits.remaining(deadline)
+            confirmed = True
         finally:
-            if supervisor.poll() is None:
-                supervisor.kill()
-                supervisor.wait(timeout=3)
+            try:
+                if supervisor.poll() is None:
+                    supervisor.kill()
+                    supervisor.wait(timeout=3)
+            finally:
+                if sys.platform == "linux" and not confirmed:
+                    process_tree.reap_after_failure()
 
 
 if __name__ == "__main__":

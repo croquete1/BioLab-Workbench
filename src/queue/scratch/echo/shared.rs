@@ -97,6 +97,15 @@ impl Shared {
     }
 }
 
+/// Só os identificadores observados. Não abrir a fila nem criar uma reserva.
+pub(in crate::queue) fn shared_directories(
+    path: &Path,
+    root: &Path,
+) -> Result<(FileId, FileId), QueueError> {
+    let shared = Shared::inspect(path, root).map_err(|_| QueueError::BindingMismatch)?;
+    Ok((shared.slots, shared.delivery))
+}
+
 pub(super) fn kind(pin: &str, profile: Option<&Shared>) -> Kind {
     match profile {
         None => Kind::Echo(pin.to_owned()),

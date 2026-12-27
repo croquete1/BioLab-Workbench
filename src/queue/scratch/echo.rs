@@ -2,6 +2,7 @@
 //! não concede acesso e nunca obtém um payload do documento de recuperação.
 mod shared;
 mod watch;
+pub(in crate::queue) use shared::shared_directories;
 pub use shared::SHARED_QUEUE_SLOTS;
 pub use watch::{DeliveryChoice, DeliveryResult, EchoDelivery, EchoWatch, WatchChannel};
 
@@ -43,6 +44,14 @@ pub struct EchoContract {
 }
 
 impl EchoContract {
+    pub(in crate::queue) fn compiled_pin_matches(
+        pin: &str,
+    ) -> Result<bool, crate::queue::QueueError> {
+        let contract = Self::parse(crate::SCHEMA_VERSION, PINNED, PINNED)
+            .map_err(|_| crate::queue::QueueError::BindingMismatch)?;
+        Ok(contract.descriptor.artifact_sha256 == pin)
+    }
+
     pub fn parse(version: &str, catalog: &[u8], descriptor: &[u8]) -> Result<Self, FixtureError> {
         let entries = parse_catalog(version, catalog).map_err(FixtureError::Catalog)?;
         let item = match_descriptor(&entries, descriptor)?;

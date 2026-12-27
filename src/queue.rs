@@ -480,11 +480,7 @@ impl Queue {
         Self::open_storage(path, sync_directory, OpenMode::Legacy)
     }
 
-    fn open_storage(
-        path: &Path,
-        sync_directory: fn(&Path) -> io::Result<()>,
-        mode: OpenMode,
-    ) -> Result<Self, QueueError> {
+    fn resolve_storage_path(path: &Path) -> Result<PathBuf, QueueError> {
         // Fixar a resolução relativa antes de adquirir o bloqueio. Uma mudança
         // posterior de cwd não pode redirecionar a escrita nem a limpeza.
         let path = std::path::absolute(path)?;
@@ -505,9 +501,29 @@ impl Queue {
             )
             .into());
         }
+        Ok(path)
+    }
+
+    fn open_storage(
+        path: &Path,
+        sync_directory: fn(&Path) -> io::Result<()>,
+        mode: OpenMode,
+    ) -> Result<Self, QueueError> {
+        let path = Self::resolve_storage_path(path)?;
         let reviewing = matches!(mode, OpenMode::Preview | OpenMode::Record);
         let lock = mode.lock(&path)?;
         let (jobs, tracked) = mode.load(&path, &lock)?;
+        Self::from_locked(path, lock, jobs, tracked, sync_directory, reviewing)
+    }
+
+    fn from_locked(
+        path: PathBuf,
+        lock: LockGuard,
+        jobs: Vec<Job>,
+        tracked: Option<TrackedFile>,
+        sync_directory: fn(&Path) -> io::Result<()>,
+        reviewing: bool,
+    ) -> Result<Self, QueueError> {
         let next_id = jobs.last().map_or(1, |job| job.id + 1);
         let keys = jobs
             .iter()

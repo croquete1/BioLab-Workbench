@@ -143,8 +143,8 @@ impl EchoWatch<'_> {
         status(self.witness).inspect_err(|_| self.phase = Phase::Closed)
     }
 
-    /// Nem o código zero com dados residuais, nem o fim dos pipes com o
-    /// processo vivo confirmam a saída.
+    /// O prazo inclui a confirmação de saída. Uma prova obtida a tempo
+    /// continua disponível durante a revisão posterior da interrupção.
     pub fn finish(&mut self, signal: WatchChannel) -> Result<(), ScratchError> {
         let active = self.phase == Phase::Active;
         self.phase = Phase::Closed;
@@ -152,6 +152,7 @@ impl EchoWatch<'_> {
             || !Arc::ptr_eq(&self.binding, &signal.binding)
             || signal.phase != ChannelPhase::Finished
             || !status(self.witness)?.is_some_and(|exit| exit.success())
+            || Instant::now() >= self.deadline
         {
             return Err(unconfirmed());
         }

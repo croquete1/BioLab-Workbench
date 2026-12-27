@@ -1,5 +1,6 @@
 """Executar Cargo test no CI e conferir cobertura dos alvos Rust observados."""
 import argparse
+import os
 from io import StringIO
 import re
 import subprocess
@@ -12,16 +13,16 @@ from .cli_exit import exit_cli, write_complete
 # CI #288 (49779560672) e delta de #218 (49770292981), três toolchains.
 # Identidades exteriores esperadas após a separação de relatórios de filhos.
 MIN_PASSED = {
-    'src/lib.rs': 121, 'src/main.rs': 20, 'tests/adapter_cli.rs': 7,
+    'src/lib.rs': 123, 'src/main.rs': 20, 'tests/adapter_cli.rs': 7,
     'tests/canonical_properties.rs': 7, 'tests/comparison_cli.rs': 11,
     'tests/evidence_cli.rs': 5, 'tests/exchange_log_cli.rs': 12,
     'tests/manifest_cli.rs': 11, 'tests/metadata_baseline.rs': 1,
-    'tests/queue.rs': 48, 'tests/queue_cli.rs': 48, 'tests/workspace.rs': 31,
-    'tests/exchange_process.rs': 67, 'tests/recovery.rs': 116,
+    'tests/queue.rs': 48, 'tests/queue_cli.rs': 52, 'tests/workspace.rs': 31,
+    'tests/exchange_process.rs': 68, 'tests/recovery.rs': 116,
     'doc:biolab_core': 0,
 }
 WINDOWS_FLOORS = {
-    'src/lib.rs': 123, 'tests/queue.rs': 46, 'tests/workspace.rs': 29, 'tests/recovery.rs': 115,
+    'src/lib.rs': 125, 'tests/queue.rs': 46, 'tests/workspace.rs': 29, 'tests/recovery.rs': 115,
 }
 IGNORED = {
     'tests/exchange_log_cli.rs': {
@@ -291,12 +292,28 @@ def run_cargo(toolchain=None, *, platform=None, stream=None):
             pass
         return 1
 
+def _linux_ci_identity_supported():
+    """A prova nativa exige identidades reais, efetivas e guardadas iguais e não nulas."""
+    try:
+        uid, gid = os.getresuid(), os.getresgid()
+    except (AttributeError, OSError):
+        return False
+    return all(values[0] > 0 and values == (values[0],) * 3 for values in (uid, gid))
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--toolchain')
     args = parser.parse_args(argv)
     if args.toolchain is not None and not re.fullmatch(r'\d+\.\d+\.\d+', args.toolchain):
         parser.error('Versão de toolchain inválida.')
+    if sys.platform == 'linux' and not _linux_ci_identity_supported():
+        try:
+            _publish(sys.stdout, 'CI Rust: ambiente incompatível; é necessário um utilizador Linux sem privilégios '
+                     '(UID e GID estáveis e não nulos). Cargo não iniciado.\n')
+        except LogWriteError:
+            pass
+        return 1
     return run_cargo(args.toolchain)
 
 

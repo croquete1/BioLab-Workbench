@@ -9,6 +9,69 @@ fn fail_sync(_: &Path) -> io::Result<()> {
 }
 
 #[test]
+fn reopening_holds_the_queue_and_rechecks_publication_after_claiming_the_directory() {
+    let owner = TaskWorkspace::create(&std::env::temp_dir(), "scratch-claim").unwrap();
+    let root = owner.path().join("slots");
+    let path = owner.path().join("queue");
+    let record = owner.path().join("queue.checkpoint.lock");
+    let saved = owner.path().join("saved");
+    fs::create_dir(&root).unwrap();
+    let identity = directory_id(&root).unwrap();
+    let mut store = ScratchQueue::create(&path, &root).unwrap();
+    store.submit(&["started", "waiting"]).unwrap();
+    store.start(&[(1, b"private")]).unwrap();
+    drop(store);
+    let original = fs::read(&path).unwrap();
+    let checkpoint = fs::read(&record).unwrap();
+    let wrong = Kind::Echo("a".repeat(64));
+    let refused = Queue::reopen_scratch(&path, identity, wrong, || {
+        panic!("referência incompatível não pode reservar a pasta")
+    });
+    assert!(matches!(
+        refused,
+        Err(ScratchError::Queue(QueueError::BindingMismatch))
+    ));
+    for file in [&path, &record] {
+        let changed = Queue::reopen_scratch(&path, identity, Kind::RoundTrip, || {
+            assert!(matches!(
+                inspect_local(&path, &root),
+                Err(QueueError::Locked)
+            ));
+            let lease = Lease::acquire(&root)?;
+            fs::rename(file, &saved).unwrap();
+            fs::copy(&saved, file).unwrap();
+            Ok(lease)
+        });
+        assert!(matches!(
+            changed,
+            Err(ScratchError::Queue(QueueError::DocumentChanged))
+        ));
+        assert_eq!(fs::read(&path).unwrap(), original);
+        assert_eq!(fs::read(&record).unwrap(), checkpoint);
+        check_directory(&root, false, std::iter::empty()).unwrap();
+        fs::remove_file(file).unwrap();
+        fs::rename(&saved, file).unwrap();
+    }
+    let changed = Queue::reopen_scratch(&path, identity, Kind::RoundTrip, || {
+        let lease = Lease::acquire(&root)?;
+        fs::hard_link(crate::queue::LockGuard::path(&path), &saved).unwrap();
+        Ok(lease)
+    });
+    assert!(matches!(
+        changed,
+        Err(ScratchError::Queue(QueueError::LockNeedsReview))
+    ));
+    assert_eq!(fs::read(&path).unwrap(), original);
+    assert_eq!(fs::read(&record).unwrap(), checkpoint);
+    fs::remove_file(&saved).unwrap();
+    let report = inspect_local(&path, &root).unwrap();
+    assert_eq!(report.summary.running, 1);
+    let store = ScratchQueue::open(&path, &root).unwrap();
+    assert_eq!(store.jobs()[0].state, State::Interrupted);
+    assert_eq!(store.jobs()[1].state, State::Queued);
+}
+
+#[test]
 fn uncertain_reservation_never_leaves_a_live_handle_or_replays_a_start() {
     let owner = TaskWorkspace::create(&std::env::temp_dir(), "scratch-sync").unwrap();
     let root = owner.path().join("slots");

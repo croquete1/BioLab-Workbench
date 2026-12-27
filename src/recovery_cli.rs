@@ -28,6 +28,8 @@ enum Request {
     Jobs(Format),
     ScratchDocument,
     ScratchPublication,
+    InspectScratch(PathBuf, PathBuf, usize),
+    CheckScratchRecovery(PathBuf, PathBuf),
     Check(Format),
     Diff(usize),
     Inventory(PathBuf),
@@ -63,6 +65,12 @@ fn parse(command: &str, mut args: impl Iterator<Item = OsString>) -> Result<Requ
         "describe-queue" => Request::Jobs(Format::Legacy),
         "describe-scratch-queue" => Request::ScratchDocument,
         "check-scratch-publication" => Request::ScratchPublication,
+        "inspect-scratch" => {
+            Request::InspectScratch(root(args.next())?, root(args.next())?, offset(args.next())?)
+        }
+        "check-scratch-recovery" => {
+            Request::CheckScratchRecovery(root(args.next())?, root(args.next())?)
+        }
         "describe-tracked-queue" => Request::Jobs(Format::Tracked),
         "check-queue-recovery" => Request::Check(Format::Legacy),
         "check-tracked-recovery" => Request::Check(Format::Tracked),
@@ -99,13 +107,14 @@ pub(super) fn response(
 ) -> Result<CliReply, CliError> {
     let mut output = String::new();
     let unavailable = |_| invalid("raiz de áreas inválida ou inventário inconclusivo");
+    let inconclusive = |_| invalid("fila transitória indisponível ou verificação inconclusiva");
     match parse(command, args)? {
         Request::History(request, files) => return request.response(input, files),
         Request::ScratchDocument => {
             let bytes = read_bounded(input, queue::scratch::MAX_DOCUMENT_BYTES)?;
             let report = queue::scratch::describe_document(&bytes)
                 .map_err(|_| invalid("fila transitória inválida ou demasiado extensa"))?;
-            scratch_report(report)
+            scratch_report(report, "")
         }
         Request::ScratchPublication => {
             let bytes = read_bounded(input, queue::scratch::MAX_PUBLICATION_BYTES)?;
@@ -114,7 +123,19 @@ pub(super) fn response(
                 .ok_or_else(|| {
                     CliError::Divergent("a fila diverge do registo de publicação".to_owned())
                 })?;
-            scratch_report(report)
+            scratch_report(report, "")
+        }
+        Request::InspectScratch(path, root, offset) => {
+            let report = queue::scratch::inspect_local(&path, &root).map_err(inconclusive)?;
+            let fields = inspection_fields(&report, offset)?;
+            scratch_report(report.summary, &fields)
+        }
+        Request::CheckScratchRecovery(path, root) => {
+            let previous = read_bounded(input, queue::scratch::MAX_PUBLICATION_BYTES)?;
+            let summary = queue::scratch::check_local_reopening(&path, &root, &previous)
+                .map_err(inconclusive)?
+                .ok_or_else(reopening_mismatch)?;
+            Ok(reopening_report("scratch_queue_reopening_check", summary))
         }
         Request::Jobs(Format::Legacy) => {
             let bytes = read_bounded(input, queue::MAX_FILE_BYTES as usize)?;
@@ -160,7 +181,53 @@ pub(super) fn response(
     .map(CliReply::Content)
 }
 
-fn scratch_report(summary: queue::scratch::ScratchSummary) -> Result<String, CliError> {
+fn optional_boolean(value: Option<bool>) -> &'static str {
+    match value {
+        Some(true) => "true",
+        Some(false) => "false",
+        None => "null",
+    }
+}
+
+fn inspection_fields(
+    report: &queue::scratch::ScratchInspection,
+    offset: usize,
+) -> Result<String, CliError> {
+    let (end, next) = page(report.pending.len(), offset)?;
+    let mut fields = format!(
+        concat!(
+            r#""local_bindings_match":true,"compiled_artifact_match":{},"#,
+            r#""slots_have_entries":{},"delivery_has_entries":{},"#,
+            r#""offset":{},"next_offset":{},"pending":["#,
+        ),
+        optional_boolean(report.compiled_artifact_match),
+        report.slots_have_entries,
+        optional_boolean(report.delivery_has_entries),
+        offset,
+        next
+    );
+    for (i, item) in report.pending[offset..end].iter().enumerate() {
+        if i != 0 {
+            fields.push(',');
+        }
+        write!(
+            fields,
+            r#"{{"job_id":{},"attempt":{},"state":"{}","attempt_limit_reached":{}}}"#,
+            item.job_id,
+            item.attempt,
+            item.state.as_str(),
+            item.attempt_limit_reached,
+        )
+        .expect("escrita em memória");
+    }
+    fields.push_str("],");
+    Ok(fields)
+}
+
+fn scratch_report(
+    summary: queue::scratch::ScratchSummary,
+    local_fields: &str,
+) -> Result<String, CliError> {
     use queue::scratch::Publication;
     let scope = if summary.shared {
         "shared_echo"
@@ -179,7 +246,7 @@ fn scratch_report(summary: queue::scratch::ScratchSummary) -> Result<String, Cli
         concat!(
             r#"{{"schema_version":1,"scope":"{}","file_version":{},"publication":"{}","#,
             r#""job_count":{},"total_attempts":{},"counts":{{"queued":{},"running":{},"interrupted":{},"#,
-            r#""succeeded":{},"failed":{},"cancelled":{}}},"identity_verified":false,"#,
+            r#""succeeded":{},"failed":{},"cancelled":{}}},{}"identity_verified":false,"#,
             r#""chronology_verified":false,"recovery_verified":false,"cleanup_authorized":false,"#,
             r#""review_verified":false,"execution_authorized":false}}"#,
         ),
@@ -193,7 +260,8 @@ fn scratch_report(summary: queue::scratch::ScratchSummary) -> Result<String, Cli
         summary.interrupted,
         summary.succeeded,
         summary.failed,
-        summary.cancelled
+        summary.cancelled,
+        local_fields,
     ))
 }
 
@@ -227,7 +295,11 @@ fn check_reopening(input: &mut impl Read, tracked: bool) -> Result<String, CliEr
     } else {
         "declared_queue_reopening_check"
     };
-    Ok(format!(
+    Ok(reopening_report(scope, summary))
+}
+
+fn reopening_report(scope: &str, summary: queue::ReopeningSummary) -> String {
+    format!(
         concat!(
             r#"{{"schema_version":1,"scope":"{}","outcome":"consistent","#,
             r#""job_count":{},"running_to_interrupted":{},"total_attempts":{},"#,
@@ -241,7 +313,7 @@ fn check_reopening(input: &mut impl Read, tracked: bool) -> Result<String, CliEr
         summary.total_attempts,
         summary.cancelled,
         summary.failed,
-    ))
+    )
 }
 
 fn bounded_report(output: String) -> Result<String, CliError> {

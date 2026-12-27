@@ -188,44 +188,9 @@ class EchoProbeTests(unittest.TestCase):
                     echo_loss.witness(attached=True)
                 start.assert_not_called()
 
-    def test_loss_witness_never_confirms_missing_or_late_control(self):
+    def _check_witness(self, control: bytes, expected: int, *, pause: bool = False) -> None:
         frame = FRAME.split(b"payload_bytes")[0] + b"payload_bytes\t65536\n---\n" + bytes(range(256)) * 256
         message = len(frame).to_bytes(4, "big") + frame
-        env = {key: os.environ[key] for key in ("WINDIR", "SystemRoot") if key in os.environ}
-        for control in (b"", b"C" + (16).to_bytes(4, "big"), b"C" + (17).to_bytes(4, "big") + b"X"):
-            with self.subTest(control=control), tempfile.TemporaryDirectory() as root:
-                with subprocess.Popen(
-                    [sys.executable, "-I", "-S", "-B", str(DIRECTORY / "echo_loss.py"), "watch"],
-                    env=env, cwd=root, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                    stderr=subprocess.PIPE, close_fds=True,
-                ) as child:
-                    try:
-                        child.stdin.write(message)
-                        child.stdin.flush()
-                        deadline = time.monotonic() + 20
-                        signal = bytearray()
-                        while len(signal) < 5:
-                            self.assertLess(time.monotonic(), deadline)
-                            chunk = limits.read_control(5 - len(signal), source=child.stderr)
-                            if chunk is None:
-                                time.sleep(0.01)
-                                continue
-                            self.assertTrue(chunk)
-                            signal.extend(chunk)
-                        self.assertEqual(signal, b"R" + (17).to_bytes(4, "big"))
-                        child.stdin.write(control)
-                        child.stdin.close()
-                        self.assertEqual(child.wait(timeout=30), 24)
-                        self.assertEqual(child.stdout.read(1), b"")
-                        self.assertEqual(child.stderr.read(1), b"")
-                    finally:
-                        if child.poll() is None:
-                            child.stdin.close()
-                            child.wait(timeout=30)
-                self.assertEqual(list(Path(root).iterdir()), [])
-
-    def test_worker_input_stays_open_until_the_kernel_stops_it(self):
-        frame = FRAME.split(b"payload_bytes")[0] + b"payload_bytes\t65536\n---\n" + bytes(range(256)) * 256
         env = {key: os.environ[key] for key in ("WINDIR", "SystemRoot") if key in os.environ}
         with tempfile.TemporaryDirectory() as root:
             with subprocess.Popen(
@@ -234,22 +199,59 @@ class EchoProbeTests(unittest.TestCase):
                 stderr=subprocess.PIPE, close_fds=True,
             ) as child:
                 try:
-                    child.stdin.write(len(frame).to_bytes(4, "big") + frame)
+                    child.stdin.write(message)
                     child.stdin.flush()
-                    ready = limits.take_control(5, time.monotonic() + 20, source=child.stderr)
-                    self.assertEqual(ready, b"R" + (17).to_bytes(4, "big"))
-                    # Se a entrada do trabalhador já estivesse no fim, ele sairia
-                    # sozinho nesta pausa e a testemunha recusaria a prova.
-                    time.sleep(1)
-                    child.stdin.write(b"C" + (17).to_bytes(4, "big"))
+                    notice = limits.take_control(5, time.monotonic() + limits.DEADLINE, source=child.stderr)
+                    self.assertEqual(notice, b"R" + (17).to_bytes(4, "big"))
+                    if pause:
+                        # Sem a cópia da testemunha o trabalhador leria EOF nesta pausa.
+                        time.sleep(1)
+                    self.assertIsNone(child.poll())
+                    child.stdin.write(control)
                     child.stdin.close()
-                    self.assertEqual(child.wait(timeout=30), 0)
+                    self.assertEqual(child.wait(timeout=30), expected)
                     self.assertEqual((child.stdout.read(1), child.stderr.read(1)), (b"", b""))
                 finally:
                     if child.poll() is None:
                         child.stdin.close()
                         child.wait(timeout=30)
             self.assertEqual(list(Path(root).iterdir()), [])
+
+    def test_loss_witness_never_confirms_missing_or_late_control(self):
+        for control in (b"", b"C" + (16).to_bytes(4, "big"), b"C" + (17).to_bytes(4, "big") + b"X"):
+            with self.subTest(control=control):
+                self._check_witness(control, probe.REFUSED)
+
+    def test_loss_witness_never_renews_a_spent_deadline(self):
+        from tests.fixtures import echo_loss
+
+        with patch.object(probe, "require_descriptor") as check, \
+                patch.object(echo_loss.subprocess, "Popen") as start, \
+                patch.object(limits.time, "monotonic", side_effect=(1.0, 11.0)), \
+                self.assertRaises(limits.ObservationError):
+            echo_loss.witness(attached=True)
+        check.assert_called_once()
+        start.assert_not_called()
+        with patch.object(limits, "read_control") as reader:
+            self.assertFalse(echo_loss._handshake(bytes(4), 0.0))
+            reader.assert_not_called()
+
+    def test_failed_worker_observation_leaves_no_children_or_profile(self):
+        # A recolha de descendentes em Linux exige um intérprete dedicado.
+        with tempfile.TemporaryDirectory() as root:
+            result = subprocess.run(
+                [sys.executable, "-I", "-S", "-B", str(DIRECTORY / "echo_observation_failure.py")],
+                env={key: os.environ[key] for key in ("WINDIR", "SystemRoot") if key in os.environ},
+                cwd=root, stdin=subprocess.DEVNULL, capture_output=True, timeout=35,
+            )
+            self.assertEqual((result.returncode, result.stdout, result.stderr), (0, b"", b""))
+            self.assertEqual(list(Path(root).iterdir()), [])
+
+    def test_loss_witness_confirms_only_after_the_partial_input_and_the_worker_exit(self):
+        self._check_witness(b"C" + (17).to_bytes(4, "big"), 0)
+
+    def test_worker_input_stays_open_until_the_kernel_stops_it(self):
+        self._check_witness(b"C" + (17).to_bytes(4, "big"), 0, pause=True)
 
     def _refuse_delivery(self, command: bytes | None) -> None:
         frame = FRAME.split(b"payload_bytes")[0] + b"payload_bytes\t65536\n---\n" + bytes(range(256)) * 256

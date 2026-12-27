@@ -550,6 +550,38 @@ fn transmit(queue: &EchoQueue, request: &Request, channel: &mut std::process::Ch
 }
 
 #[test]
+fn late_exit_confirmation_cannot_requeue_an_interrupted_attempt() {
+    let store = Store::new();
+    let mut queue = store.create();
+    queue.submit(&["started", "waiting"]).unwrap();
+    let mut owner = start_witness(store.queue.parent().unwrap());
+    let child = owner.0.as_mut().unwrap();
+    let mut input = child.stdin.take().unwrap();
+    let (mut watch, signal) = queue.watch_next(1, child).unwrap();
+    let expiry =
+        std::time::Instant::now() + Duration::from_secs(queue.descriptor().requirements.timeout_s);
+    let mut attempt = queue.start(&[1]).unwrap().pop().unwrap();
+    let mut notice = send_request(&mut queue, &mut attempt, &mut input, signal);
+    watch.ready(&mut notice).unwrap();
+    drop(queue);
+    let (status, channels) = receive_end(&mut watch, notice, input, b"C\0\0\0\x01");
+    assert!(status.success());
+    // O filho terminou a tempo. O observador perdeu o prazo para confirmar.
+    let mut reopened = store.open();
+    let review = reopened.review(attempt.id()).unwrap();
+    let before = store.pair();
+    std::thread::sleep(expiry.saturating_duration_since(std::time::Instant::now()));
+    let confirmed = watch.finish(channels);
+    let retried = reopened.retry_watched(&mut [(&review, &mut watch, EMPTY)]);
+    assert!(retried.is_err(), "retoma com confirmação tardia");
+    assert!(confirmed.is_err());
+    assert_eq!(store.pair(), before);
+    assert_eq!(reopened.jobs()[0].state, State::Interrupted);
+    assert_eq!(reopened.jobs()[1].state, State::Queued);
+    reopened.abandon(&[&review]).unwrap();
+}
+
+#[test]
 fn one_failed_witness_blocks_the_whole_batch_even_after_the_exit_of_both_processes() {
     let store = Store::new();
     let mut queue = store.create();

@@ -1,6 +1,7 @@
 """Provas da validação de relatórios Cargo, sem exigir Rust nos jobs Python."""
 from io import BytesIO, RawIOBase, StringIO, TextIOWrapper
 from pathlib import Path
+import os
 import subprocess
 import sys
 import tempfile
@@ -36,17 +37,55 @@ def fixture(platform='linux', *, grow=False):
 
 
 class RustCITests(unittest.TestCase):
+    def test_cli_checks_linux_identity_before_cargo(self):
+        # A bateria de confinamento exige IDs Linux não privilegiados e estáveis.
+        cases = (
+            ((0, 0, 0), (1000, 1000, 1000), False),
+            ((1000, 1000, 1000), (0, 0, 0), False),
+            ((1000, 1000, 0), (1000, 1000, 1000), False),
+            ((1000, 1000, 1000), (1000, 1000, 1001), False),
+            ((1000, 1000, 1000), (1000, 1000, 1000), True),
+        )
+        for uid, gid, allowed in cases:
+            with (self.subTest(uid=uid, gid=gid),
+                  patch.object(ci.sys, 'platform', 'linux'),
+                  patch.object(os, 'getresuid', return_value=uid, create=True),
+                  patch.object(os, 'getresgid', return_value=gid, create=True),
+                  patch.object(ci.sys, 'stdout', StringIO()) as output,
+                  patch.object(ci, 'run_cargo', return_value=0) as cargo):
+                self.assertEqual(ci.main(['--toolchain', '1.100.1']), int(not allowed))
+                if allowed:
+                    cargo.assert_called_once_with('1.100.1')
+                    self.assertEqual(output.getvalue(), '')
+                else:
+                    cargo.assert_not_called()
+                    self.assertIn('utilizador Linux sem privilégios', output.getvalue())
+                    self.assertNotIn('alvos=', output.getvalue())
+
+        with (patch.object(ci.sys, 'platform', 'linux'),
+              patch.object(os, 'getresuid', side_effect=OSError('identity unavailable'), create=True),
+              patch.object(ci.sys, 'stdout', StringIO()) as output,
+              patch.object(ci, 'run_cargo') as cargo):
+            self.assertEqual(ci.main([]), 1)
+            cargo.assert_not_called()
+            self.assertIn('Cargo não iniciado', output.getvalue())
+
+        with (patch.object(ci.sys, 'platform', 'win32'),
+              patch.object(ci, 'run_cargo', return_value=0) as cargo):
+            self.assertEqual(ci.main([]), 0)
+            cargo.assert_called_once_with(None)
+
     def test_baselines_and_growth(self):
         for platform in ('linux', 'win32'):
             for grow in (False, True):
                 totals = ci.verify_output(fixture(platform, grow=grow), platform)
                 self.assertEqual(len(totals), 15)
                 self.assertEqual(sum(value[1] for value in totals.values()), 8)
-                self.assertEqual(totals['src/lib.rs'][0], (121 if platform == 'linux' else 123) + int(grow))
+                self.assertEqual(totals['src/lib.rs'][0], (123 if platform == 'linux' else 125) + int(grow))
                 self.assertEqual(totals['src/main.rs'], (20, 0))
                 self.assertEqual(totals['tests/queue.rs'][0], 48 if platform == 'linux' else 46)
-                self.assertEqual(totals['tests/exchange_process.rs'][0], 67)
-                self.assertEqual(totals['tests/queue_cli.rs'], (48, 0))
+                self.assertEqual(totals['tests/exchange_process.rs'][0], 68)
+                self.assertEqual(totals['tests/queue_cli.rs'], (52, 0))
                 self.assertEqual(totals['tests/recovery.rs'], (116 if platform == 'linux' else 115, 0))
                 self.assertEqual(totals['tests/workspace.rs'][0], 31 if platform == 'linux' else 29)
 
@@ -88,7 +127,7 @@ class RustCITests(unittest.TestCase):
 
     def test_malformed_duplicate_and_missing_results(self):
         data = fixture()
-        for altered in (data.replace('121 passed;', '120 passed;'),
+        for altered in (data.replace('123 passed;', '122 passed;'),
                         data.replace('test result: ok.', 'test result: unfamiliar.', 1),
                         data.replace('Running unittests src/main.rs', 'Running unittests src/lib.rs'),
                         data.rsplit('test result:', 1)[0], ''):
@@ -119,7 +158,7 @@ class RustCITests(unittest.TestCase):
             run.assert_not_called()
 
     def test_success_identity_baselines_and_platform_differences(self):
-        for platform, expected in (('linux', 505), ('win32', 502)):
+        for platform, expected in (('linux', 512), ('win32', 509)):
             required = ci.required_successes(platform)
             self.assertEqual(set(required), set(ci.MIN_PASSED))
             self.assertEqual(sum(map(len, required.values())), expected)

@@ -1,7 +1,8 @@
-//! Leitura sem autoridade sobre a fila. Não abre os caminhos indicados pelos
-//! dados nem transforma uma cópia em prova de posse, identidade ou atualidade.
+//! Uma cópia não constitui prova de posse, identidade ou atualidade.
+mod local;
 use super::{checkpoint, parse_document, serialize, Job, QueueError, MAX_FILE_BYTES};
 use crate::queue::{parse_number, scratch, State};
+pub use local::{check_local_reopening, inspect_local, PendingAttempt, ScratchInspection};
 
 const MAX_HEADER: usize = 256;
 const BOUNDARY: &[u8] = b"\n===\n";
@@ -12,7 +13,7 @@ pub const MAX_PUBLICATION_BYTES: usize =
 pub(super) struct Document<'a> {
     pub(super) header: &'a [u8],
     pub(super) version: u8,
-    echo: bool,
+    pin: Option<&'a str>,
     shared: bool,
     pub(super) jobs: Vec<Job>,
 }
@@ -51,10 +52,15 @@ impl<'a> Document<'a> {
                 .and_then(|v| parse_number(v, u64::MAX))
                 .ok_or(QueueError::BindingMismatch)?;
         }
-        let adapter = if echo {
+        let pin = if echo {
             let pin = fields.next().ok_or(QueueError::BindingMismatch)?;
             crate::validate_reference(crate::SCHEMA_VERSION, scratch::ECHO_ADAPTER, pin)
                 .map_err(|_| QueueError::BindingMismatch)?;
+            Some(pin)
+        } else {
+            None
+        };
+        let adapter = if echo {
             scratch::ECHO_ADAPTER
         } else {
             scratch::ADAPTER
@@ -87,7 +93,7 @@ impl<'a> Document<'a> {
         }
         Ok(Self {
             header,
-            echo,
+            pin,
             shared,
             version,
             jobs,
@@ -97,7 +103,7 @@ impl<'a> Document<'a> {
     fn summary(&self, publication: Publication) -> ScratchSummary {
         let mut summary = ScratchSummary {
             version: self.version,
-            echo: self.echo,
+            echo: self.pin.is_some(),
             shared: self.shared,
             publication,
             job_count: self.jobs.len(),
@@ -156,6 +162,10 @@ pub fn describe_document(bytes: &[u8]) -> Result<ScratchSummary, QueueError> {
 /// Documento v2, linha `===`, registo de publicação. `None` indica dois
 /// documentos bem formados mas divergentes. Não comprova identidades no SO.
 pub fn check_publication(bytes: &[u8]) -> Result<Option<ScratchSummary>, QueueError> {
+    Ok(pair(bytes)?.map(|(doc, position, _)| doc.summary(position)))
+}
+
+fn pair(bytes: &[u8]) -> Result<Option<(Document<'_>, Publication, super::FileId)>, QueueError> {
     if bytes.len() > MAX_PUBLICATION_BYTES {
         return Err(QueueError::FileTooLarge);
     }
@@ -168,17 +178,6 @@ pub fn check_publication(bytes: &[u8]) -> Result<Option<ScratchSummary>, QueueEr
     if document.version != 2 {
         return Err(QueueError::BindingMismatch);
     }
-    let (old, new) = checkpoint::images(&bytes[split + BOUNDARY.len()..])?;
-    let publication = if old.data == first {
-        if new.is_some() {
-            Publication::Before
-        } else {
-            Publication::Settled
-        }
-    } else if new.is_some_and(|next| next.data == first) {
-        Publication::After
-    } else {
-        return Ok(None);
-    };
-    Ok(Some(document.summary(publication)))
+    let position = checkpoint::locate(first, &bytes[split + BOUNDARY.len()..])?;
+    Ok(position.map(|(position, file)| (document, position, file)))
 }

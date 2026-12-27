@@ -336,7 +336,7 @@ class CIRunnerTests(unittest.TestCase):
 
     def test_coverage_floor_and_growth(self):
         self.assertEqual(ci.MIN_TESTS,
-                         {'unit': 899, 'browser': 16, 'keyboard': 33, 'metadata': 33})
+                         {'unit': 963, 'browser': 16, 'keyboard': 33, 'metadata': 33})
         calls = []
 
         class Fixture(unittest.TestCase):
@@ -527,8 +527,14 @@ class CIRunnerTests(unittest.TestCase):
 
     def test_module_floors_match_observed_suites(self):
         self.assertEqual(set(ci.MIN_MODULE_TESTS), set(ci.PATTERNS))
-        self.assertEqual(len(ci.MIN_MODULE_TESTS['unit']), 80)
+        self.assertEqual(len(ci.MIN_MODULE_TESTS['unit']), 88)
+        self.assertEqual(ci.MIN_MODULE_TESTS['unit']['test_catalog_changes'], 7)
+        self.assertEqual(ci.MIN_MODULE_TESTS['unit']['test_catalog_process_limits'], 6)
+        self.assertEqual(ci.MIN_MODULE_TESTS['unit']['test_catalog_verify'], 7)
         self.assertEqual(ci.MIN_MODULE_TESTS['unit']['test_catalog_local'], 6)
+        self.assertEqual(ci.MIN_MODULE_TESTS['unit']['test_process_limits'], 10)
+        self.assertEqual(ci.MIN_MODULE_TESTS['unit']['test_process_limits_summary'], 7)
+        self.assertEqual(ci.MIN_MODULE_TESTS['unit']['test_hardware_inventory'], 38)
         self.assertEqual(ci.MIN_MODULE_TESTS['unit']['test_process_tree'], 9)
         self.assertEqual(ci.MIN_MODULE_TESTS['unit']['test_queue_recovery'], 11)
         self.assertEqual(ci.MIN_MODULE_TESTS['unit']['test_demo_package'], 9)
@@ -537,7 +543,10 @@ class CIRunnerTests(unittest.TestCase):
         self.assertEqual(ci.MIN_MODULE_TESTS['unit']['test_a2_publication'], 4)
         self.assertEqual(ci.MIN_MODULE_TESTS['metadata']['e2e_metadata'], 33)
         self.assertEqual(ci.MIN_MODULE_TESTS['unit']['test_a2_resources'], 4)
-        self.assertEqual(ci.MIN_MODULE_TESTS['unit']['test_adapter_resources'], 15)
+        self.assertEqual(ci.MIN_MODULE_TESTS['unit']['test_a2_process_limits'], 9)
+        self.assertEqual(ci.MIN_MODULE_TESTS['unit']['test_a2_resource_changes'], 6)
+        self.assertEqual(ci.MIN_MODULE_TESTS['unit']['test_a2_view'], 6)
+        self.assertEqual(ci.MIN_MODULE_TESTS['unit']['test_adapter_resources'], 16)
         self.assertEqual(ci.MIN_MODULE_TESTS['unit']['test_ci_merge'], 7)
         self.assertEqual(ci.MIN_MODULE_TESTS['unit']['test_workspace_output'], 5)
         self.assertEqual(ci.MIN_MODULE_TESTS['unit']['test_workspace_package'], 6)
@@ -550,7 +559,7 @@ class CIRunnerTests(unittest.TestCase):
         self.assertEqual(ci.MIN_MODULE_TESTS['unit']['test_release_source'], 29)
         self.assertEqual(ci.MIN_MODULE_TESTS['unit']['test_ci_protection'], 9)
         self.assertEqual(ci.MIN_MODULE_TESTS['unit']['test_ci_rust'], 15)
-        self.assertEqual(ci.MIN_MODULE_TESTS['unit']['test_roadmap'], 38)
+        self.assertEqual(ci.MIN_MODULE_TESTS['unit']['test_roadmap'], 39)
         for name, modules in ci.MIN_MODULE_TESTS.items():
             self.assertEqual(sum(modules.values()), ci.MIN_TESTS[name])
             self.assertTrue(all(type(n) is int and n > 0 for n in modules.values()))
@@ -624,7 +633,7 @@ class CIRunnerTests(unittest.TestCase):
         from collections import Counter
         self.assertEqual(set(ci.REQUIRED_TESTS), set(ci.PATTERNS))
         self.assertEqual({name: len(ids) for name, ids in ci.REQUIRED_TESTS.items()},
-                         {'unit': 899, 'browser': 16, 'keyboard': 33, 'metadata': 33})
+                         {'unit': 963, 'browser': 16, 'keyboard': 33, 'metadata': 33})
         for name, identifiers in ci.REQUIRED_TESTS.items():
             self.assertIsInstance(identifiers, frozenset)
             counts = Counter(identifier.partition('.')[0] for identifier in identifiers)

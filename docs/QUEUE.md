@@ -32,7 +32,7 @@ Biblioteca de estado persistente das tarefas e pasta exclusiva de cada tentativa
 biolab-core describe-queue 1 < fila.tsv
 ```
 
-O alvo `queue` tem 48 testes ativos em Linux e 46 em Windows, três auxiliares executados em subprocessos e três medições manuais. O alvo `queue_cli` tem 19 testes. O alvo `recovery` tem 64 em Linux e 63 em Windows. Cobrem reabertura e mudança de diretório, 14 documentos corrompidos, 10 000 tarefas, limites de tentativas, idempotência, conflito entre oito aberturas e preservação do bloqueio e de temporários alheios. As duas provas de ligações simbólicas da fila só correm em Unix. A prova de persistência injeta falhas antes e depois do `rename` e verifica também a memória e os índices FIFO.
+O alvo `queue` tem 48 testes ativos em Linux e 46 em Windows, três auxiliares executados em subprocessos e três medições manuais. O alvo `queue_cli` tem 52 testes. O alvo `recovery` tem 116 em Linux e 115 em Windows. Cobrem reabertura e mudança de diretório, 14 documentos corrompidos, 10 000 tarefas, limites de tentativas, idempotência, conflito entre oito aberturas e preservação do bloqueio e de temporários alheios. As duas provas de ligações simbólicas da fila só correm em Unix. A prova de persistência injeta falhas antes e depois do `rename` e verifica também a memória e os índices FIFO.
 
 O bloqueio só coordena escritores cooperantes sobre o mesmo sidecar estável. A substituição exige o mesmo sistema de ficheiros local. As provas não simulam um corte de energia nem abrangem partilhas de rede.
 
@@ -402,6 +402,8 @@ O [exercício local](F02.md#experimentar-a-perda-do-dono) demonstra as decisões
 
 ### Publicação da fila transitória
 
+Na reabertura, adquirir primeiro o bloqueio existente da fila. Antes de reservar a pasta, conferir o cabeçalho, o artefacto quando aplicável e a correspondência entre fila e registo. Uma recusa por incompatibilidade evita criar `scratch.active` no Windows. Conservar o primeiro bloqueio durante a aquisição da segunda guarda. Voltar a verificar os dois ficheiros e o bloqueio antes de concluir uma publicação ou interromper uma tentativa. As duas aquisições são não bloqueantes. A criação de uma fila nova continua a exigir a guarda da pasta antes de criar metadados.
+
 A versão 2 acrescenta `<fila>.checkpoint.lock` na pasta privada do documento, ao lado do bloqueio `<fila>.lock`. Reserve os três nomes. A aplicação requer que a pasta e os antecessores sejam estáveis e de confiança. Estes ficheiros contêm metadados privados, incluindo as chaves locais, e nunca os bytes da entrega. A sua ocupação é distinta da reserva dos objetos.
 
 1. Criar os ficheiros sem substituir entradas. Conservar, no registo, a identidade do documento aberto e todos os seus bytes canónicos.
@@ -412,6 +414,14 @@ A versão 2 acrescenta `<fila>.checkpoint.lock` na pasta privada do documento, a
 O [teste de interrupção](../src/queue/storage/checkpoint/tests.rs) termina o dono antes e depois de substituir a fila. A perda anterior ao `rename` pode deixar um candidato de metadados fora da raiz. A reabertura não o adota nem o apaga pelo nome. A verificação deteta uma fila antiga perante o registo conservado. Não autentica o escritor nem deteta a reposição conjunta de todos os objetos e identidades. Para esse cenário é necessária uma referência de confiança exterior.
 
 **Versão experimental 1.** A versão inicial deste PR não tinha registo de publicação. A v2 recusa a abertura operacional dessa fila. Conserve o original e use o diagnóstico só de leitura. Para continuar, apure o último estado com a fonte de confiança, resolva as interrupções com o responsável e submeta apenas trabalho novo e confirmado numa fila e raiz novas. Não crie um registo retroativo, não edite o cabeçalho e não repita uma entrega incerta. Os formatos da fila simples e da fila com áreas registadas não mudaram.
+
+### Diagnóstico local da fila transitória
+
+Os [comandos de inspeção](F02.md#inspecionar-a-fila-antes-de-reabrir) exigem a versão 2 e diretórios locais privados e estáveis. A [leitura](../src/queue/storage/snapshot/local.rs) adquire o bloqueio existente, verifica as identidades do cabeçalho e confronta os bytes e a identidade do ficheiro visível com a publicação. Antes de devolver o relatório volta a conferir os ficheiros, o bloqueio, as pastas e a presença de entradas. Uma alteração observada invalida o relatório completo. A leitura não adquire a reserva da pasta, não reproduz o registo nem lê o conteúdo de uma entrada desconhecida.
+
+`local_bindings_match` refere-se à observação local. `identity_verified` mantém-se falso porque os documentos não autenticam o autor nem a história dos objetos. A comparação do artefacto usa o descritor compilado e não valida os bytes de um executável instalado. Os relatórios omitem caminhos, chaves, identificadores do sistema de ficheiros e resumos do artefacto.
+
+`check-scratch-recovery` exige o par anterior completo, uma publicação local estabilizada, o mesmo cabeçalho, referência compatível quando aplicável e ausência de entradas visíveis nas reservas da fila. A pasta de entrega pode continuar ocupada por um supervisor. Compara todas as tarefas, incluindo chaves, ordem e tentativas. Só admite a passagem de todas as tarefas `running` a `interrupted`. Nesse caso o ficheiro tem de ter sido substituído no mesmo volume. Sem essas tarefas a identidade deve manter-se. O resultado não comprova a sequência temporal, a saída de processos, a custódia ou a disponibilidade das reservas.
 
 ### Eco com uma única fila
 
@@ -467,8 +477,10 @@ A [testemunha](../src/queue/scratch/echo/watch.rs) é um processo de teste inici
 
 1. Antes de `start`, chamar `watch_next(id, &mut child)` quando a tarefa ainda está em espera e a testemunha está viva. Conservar `EchoWatch` e `WatchChannel` fora do dono das reservas. Não copiar identificadores do sistema para reconstruir estes objetos.
 2. Após `issue`, entregar o pedido à testemunha. Efetuar `read_ready` fora da thread de decisão, com prazo, e entregar o canal a `ready`. Exigem-se cinco bytes de tipo e pedido e, no perfil partilhado, 16 bytes adicionais de identidade do volume e da pasta. Exigem-se o mesmo filho vivo, a identidade da raiz, da pasta e do bloqueio, a tentativa em curso e uma publicação estável, sem intenção pendente. Uma notificação de outra testemunha, mesmo com o mesmo número, invalida a observação. O prazo de prontidão de dez segundos começa em `watch_next`.
-3. Na perda das guardas, reabrir e observar a interrupção. Para `finish` são indispensáveis o fim dos dois canais sem mais bytes (`read_end`) e o sucesso confirmado pelo objeto `Child` original. As leituras são bloqueantes e limitadas em bytes. O supervisor tem de interromper o ensaio e recolher os seus processos se o prazo expirar.
+3. Na perda das guardas, reabrir e observar a interrupção. Para `finish` são indispensáveis o fim dos dois canais sem mais bytes (`read_end`) e o sucesso confirmado pelo objeto `Child` original dentro dos mesmos dez segundos de `watch_next`. Uma confirmação tardia invalida a testemunha, mesmo que o filho tenha saído a tempo. As leituras são bloqueantes e limitadas em bytes. O supervisor tem de interromper o ensaio e recolher os seus processos se o prazo expirar. A revisão de uma prova já confirmada a tempo pode ocorrer mais tarde.
 4. Obter uma nova revisão por tentativa. Passar a `retry_watched` cada revisão com a sua testemunha e a confirmação de árvore vazia. Se uma falhar, nenhuma tentativa volta à fila. O sucesso consome as observações e exige uma entrega nova. A reabertura nunca despacha trabalho.
+
+O relógio da [testemunha Python](../tests/fixtures/echo_loss.py) começa antes de conferir o descritor. A leitura, a preparação, a paragem e a confirmação final partilham esse prazo. Em Linux o supervisor entrega os primeiros 128 bytes ao trabalhador e fecha a sua cópia do canal. A testemunha mantém a outra aberta até à saída do trabalhador, exige a morte por `SIGKILL` e recolhe o filho pelo mesmo `pidfd`. Se o arranque falhar, fecha ambos os descritores. Uma falha de observação obriga o intérprete dedicado a recolher os descendentes ainda a seu cargo, sem emitir confirmação. Em Windows mantém-se a verificação de saída e de remoção do perfil temporário.
 
 **Migração da API experimental.** `EchoQueue::retry` aceita apenas interrupções que `complete` confirmou na própria abertura. Para uma reabertura, preparar a testemunha antes de iniciar o trabalho. Sem testemunha original, inclusive em filas anteriores, preservar a interrupção ou usar `abandon` por decisão expressa. O cancelamento administrativo não prova a saída do trabalhador. A fila de escrita sem produtor e as áreas antigas com nome têm contratos separados. Esta prova não autoriza recuperar a posse de um ficheiro antigo.
 

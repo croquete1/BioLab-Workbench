@@ -9,7 +9,7 @@ use crate::workspace::WorkspaceError;
 use std::fs::File;
 use std::path::Path;
 
-pub(super) struct Lease {
+pub(in crate::queue) struct Lease {
     #[cfg(target_os = "linux")]
     _guard: LockGuard,
     #[cfg(not(target_os = "linux"))]
