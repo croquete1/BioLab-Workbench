@@ -53,6 +53,66 @@ O [núcleo de revisão](../src/queue/change.rs) liberta o bloqueio durante a dec
 | 4 | Desistência, fim de entrada ou frase incompleta. A decisão não foi gravada. |
 | 5 | Já ocorreu uma substituição. Pode faltar confirmação de durabilidade, releitura ou entrega do recibo. Volte a inspecionar sem repetir automaticamente. |
 
+## Histórico de recuperação
+
+A [demonstração de sete tentativas](../examples/recovery_history.rs) mostra o percurso completo. Na raiz do projeto, com as dependências em cache, gere o relatório numa pasta privada. Use um nome novo. O redirecionamento da consola pode substituir um ficheiro existente.
+
+```sh
+cargo run --quiet --locked --offline --example recovery_history > historico.html
+```
+
+Abra `historico.html` localmente. Cinco tarefas em curso passaram a interrompidas. Duas foram canceladas. Depois, uma voltou à fila e três tarefas terminadas ficaram sem associação. Restam três áreas pendentes, uma delas sem pasta observável. Reapareceu um nome antigo e há outro candidato sem associação. O exemplo usa apenas as suas próprias pastas descartáveis e não inicia produtores. Os filtros «Mostrar só os casos a conferir» e os atalhos do resumo funcionam por teclado. A impressão inclui os registos ocultos pelos filtros.
+
+### Registar e conferir decisões
+
+Os exemplos seguintes partem de uma fila com áreas já existente, duas tentativas em curso `1/1` e `2/1` e uma pasta privada `provas` fora da raiz `areas`. Substitua os nomes e pares pelos seus. O ficheiro da fila e o bloqueio também têm de ficar fora da raiz. A CLI usa o binário de `cargo build --locked --offline`.
+
+1. Feche os outros acessos à fila e confirme a estabilidade da pasta e dos seus antecessores. Crie uma fotografia inicial. A leitura não regista interrupções.
+2. Confira a proposta no terminal. Em caso de dúvida, desista com `q`. Para continuar, confirme a frase que aparece depois da última página. A confirmação de `interrupt` muda o estado de todas as tarefas em curso. A de `cancel` é terminal para a seleção indicada.
+3. Guarde cada versão com outro nome. O resultado de cada passo já inclui o histórico anterior. Os ficheiros anteriores continuam intactos.
+
+```sh
+biolab-core capture-recovery-history 1 --output provas/inicio.tsv fila.tsv areas begin
+biolab-core record-recovery 1 --input provas/inicio.tsv --output provas/interrupcao.tsv fila.tsv areas interrupt
+biolab-core record-recovery 1 --input provas/interrupcao.tsv --output provas/cancelamento.tsv fila.tsv areas cancel 2/1
+```
+
+Cada linha depende do sucesso da anterior. Pare perante uma recusa, desistência ou falta de confirmação. Com `record-recovery`, indicar apenas `--output` começa um histórico com a fotografia revista em memória. Nesse modo, uma falha depois da gravação da fila pode perder a fotografia inicial. Conservar a fotografia anterior em disco permite a recuperação descrita abaixo. A opção `--input` exige `--output` neste comando.
+
+| Pergunta | Leitura sem alterar a fila |
+|---|---|
+| Todas as alterações descritas produzem exatamente as fotografias fornecidas? | `biolab-core check-tracked-history 1 --input provas/cancelamento.tsv` |
+| Qual era o percurso de cada tentativa, sem consultar o armazenamento atual? | `biolab-core describe-recovery-history 1 --input provas/cancelamento.tsv --archive 0` |
+| A fila ainda corresponde à última fotografia e que nomes são observáveis agora? | `biolab-core describe-recovery-history 1 --input provas/cancelamento.tsv fila.tsv areas 0` |
+| Como guardar uma vista HTML só das fotografias? | `biolab-core review-recovery-history 1 --input provas/cancelamento.tsv --output provas/passos.html` |
+| Como incluir a inspeção local no HTML? | `biolab-core review-recovery-history 1 --input provas/cancelamento.tsv --output provas/inspecao.html fila.tsv areas` |
+
+`check-tracked-history` apresenta apenas agregados. `describe-recovery-history` inclui até 256 tentativas por página, em ordem de ID, e até 64 KiB de JSON com o LF final. Comece em zero e use `next_offset` até `null`. A verificação cobre sempre o documento todo. Cada pedido com fila e raiz faz uma nova observação. Não trate páginas recolhidas em momentos diferentes como um inventário único. Os relatórios JSON admitem `--output` com um nome novo terminado em `.json`. O HTML está limitado a 8 MiB.
+
+A captura TSV contém chaves, adaptadores, nomes de pastas e identidades do sistema de ficheiros. Mantenha-a fora do Git e de diretórios partilhados. Os relatórios omitem esses campos, mas IDs e estados ainda podem revelar atividade interna. Nos quatro comandos de histórico, `--input` substitui a leitura de bytes de stdin e `--output` publica um ficheiro em vez de emitir o seu conteúdo. As opções vêm depois da versão, antes dos caminhos posicionais. `begin` não aceita histórico de entrada. A CLI recusa emitir uma captura privada diretamente para um terminal. Em pipes use UTF-8 sem BOM, sem tradução de linhas.
+
+### Recuperar uma confirmação em falta
+
+Se `record-recovery` devolver 5, **não repita a decisão**. Confira a fila visível, o bloqueio, a captura anterior e a existência do destino. Se o destino existir, valide-o e compare-o com a fila. Se a alteração já estiver visível e não existir captura utilizável, o exemplo seguinte tenta documentar o cancelamento anterior num nome novo.
+
+```sh
+biolab-core capture-recovery-history 1 --input provas/interrupcao.tsv --output provas/reconstituicao.tsv fila.tsv areas cancel 2/1
+```
+
+`capture-recovery-history` só regista uma transição já ocorrida. Também aceita `interrupt` e, para uma reconciliação já publicada pelo núcleo, por exemplo `reconcile retry/1/1 finish/2/1`. O verbo `retry` descreve uma recolocação em espera e `finish` descreve a retirada de uma associação terminal. A CLI não executa nenhuma destas duas operações. Uma mudança alheia ou uma tentativa incompatível impede a extensão. Sem fotografia anterior, conserve as evidências disponíveis e comece uma nova série identificada como tal.
+
+A gravação de uma captura ou relatório exige uma pasta privada estável, suporte de ligações físicas e um destino novo. O [publicador](../src/queue/history/files.rs) cria um temporário exclusivo, sincroniza os bytes, cria a ligação final sem substituir o destino, retira o nome temporário e relê o resultado. Em Unix o temporário é criado com permissões até 0600. Em Windows proteja o diretório com as permissões adequadas. A aplicação recusa entradas com ligações adicionais e nomes de dispositivos reservados. Não altere a pasta durante a operação. Uma interrupção abrupta pode deixar um temporário ou duas ligações ao mesmo ficheiro. Preserve os vestígios para revisão.
+
+Os quatro comandos de histórico usam 0 para sucesso, 1 para falha de transporte, 2 para argumentos, conteúdo ou localização inválidos ou indisponíveis e 3 para conflito ou divergência. O código 5 indica publicação com confirmação incompleta ou falha ao entregar o recibo. O destino pode já existir. As substituições da fila e a publicação da captura não constituem uma transação única.
+
+### Formato e alcance da prova
+
+O [formato v1](../src/queue/history/protocol.rs) aceita no máximo 32 MiB e 32 passos, além da fotografia inicial. O cabeçalho contém `biolab-recovery-history`, `1` e o número de passos. Cada fotografia começa com `storage` e três pares de dispositivo e ID, pela ordem diretório da fila, bloqueio e documento. Segue-se o documento completo da fila com áreas. A linha de separação começa com `===`, o verbo e os eventuais pares ou ações. Os campos são separados por TAB e todas as linhas terminam em LF. A plataforma segue o formato da fila com áreas.
+
+O verificador calcula a alteração sobre a fotografia anterior e compara todos os campos, incluindo tarefas alheias. O diretório, o bloqueio e a raiz têm de continuar iguais e o documento tem de ser outro após cada substituição. A divergência de uma tarefa indica passo, ID e primeiro campo afetado, sem mostrar o valor. Ao atingir um limite, guarde a série e crie uma nova fotografia inicial. A ferramenta não atesta a continuidade entre séries.
+
+`baseline` indica só a fotografia inicial e `consistent` uma sequência internamente coerente. Os campos `interrupted_at`, `cancelled_at` e `released_at` indicam números de passo a partir de 1. A observação local é opcional. `former_name_seen` indica que um nome retirado foi visto outra vez. A ausência de um nome também não comprova remoção. Identificadores do SO podem ser reutilizados e uma série pode ser fabricada ou incompleta. A verificação não prova autenticidade, cronologia, custódia, fim dos processos ou revisão humana. Nenhum ficheiro permite reconstruir uma guarda.
+
 ## Fotografias locais
 
 Use cópias binárias de duas fotografias, antes e imediatamente depois da abertura administrativa ou do cancelamento a conferir. A segunda tem de ser capturada antes de qualquer outra alteração. Os comandos da tabela só leem stdin e, quando indicado, a raiz local. Nunca inferem caminhos do TSV.

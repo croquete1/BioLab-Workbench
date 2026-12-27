@@ -8,6 +8,12 @@ Um bloqueio libertado permite reabrir o TSV enquanto os descendentes ainda estã
 
 No ensaio local, Debian disponibilizava `python3` sem o alias `python`. O compilador, o formato e o Clippy passaram e os oito testes de intercâmbio falharam ao criar o processo. Validar o nome efetivo do intérprete por SO com as mesmas restrições de ambiente da fixture. Conservar os nomes dos testes obrigatórios nos relatórios para que a substituição de um caso não passe só porque o total coincide.
 
+### Observações que chegam fora de ordem
+
+A combinação de ID e tentativa só identifica trabalho dentro da sua fila. Duas filas podem ter `1/1` em simultâneo. Também é possível abandonar um pedido e preparar outro para a mesma tentativa. Os [testes de correlação](../tests/recovery/tracked/assessment.rs) exigem que o segundo pedido recuse uma resposta do primeiro, inclusive quando chega de outra thread. Manter a correlação no processo, sem transformar um identificador gravado num comprovativo. Reter as guardas durante a espera e deixar a fila disponível. Voltar a conferir a abertura e a fotografia completa antes da primeira remoção.
+
+A fila pode mudar mesmo que o operador nunca receba a confirmação. Testar separadamente a gravação da fila, a publicação exclusiva do histórico e a entrega do recibo. Simular o aparecimento de um destino alheio depois da substituição e recuperar a prova a partir da fotografia anterior e do documento visível. Repetir a decisão pode produzir uma segunda alteração indevida. A [conferência do histórico](QUEUE-RECOVERY.md#histórico-de-recuperação) não outorga direitos sobre os ficheiros.
+
 ### Temporários de uma tentativa
 
 Se a pasta continuar sujeita a limpeza automática até à reabertura da fila, um erro de bloqueio pode apagar dados enquanto o trabalhador ainda corre. Criar a guarda antes de entregar o caminho e conservar a mesma guarda durante a interrupção. O desaparecimento prévio do caminho pode significar uma deslocação. Só confirmar a libertação depois de conferir a identidade, remover as entradas observadas e verificar a ausência final.

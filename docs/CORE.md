@@ -388,6 +388,29 @@ Se várias tentativas só puderem regressar juntas à fila, usar [`Queue::recove
 
 Os [testes do lote](../tests/recovery/batch.rs) simulam também a mudança de abertura entre capturas e a substituição da última saída. A [prova com dois processos](../tests/exchange_process.rs) utiliza dois programas de eco sem descendentes e conserva os dois ficheiros até à confirmação do último processo. Os testes separados de supervisão cobrem árvores com descendentes. A proteção contra escritores concorrentes e a continuidade após perda de todas as guardas permanecem por demonstrar.
 
+#### Seleção de guardas e reconciliação mista
+
+A [seleção em memória](../src/recovery/batch.rs) aplica-se apenas à fila com áreas. Um detentor pode conservar guardas de algumas tentativas e ter perdido outras. Use `queue.inspect_custody(root, &owners)` para confrontar as associações com as guardas disponíveis. O [diagnóstico](../src/recovery/assessment.rs) mostra cada `AttemptId`, o estado atual, a observação da área e a condição da guarda, sem divulgar caminhos. O diagnóstico não altera a fila.
+
+| Condição | Interpretação |
+|---|---|
+| `NoGuard` | Não foi apresentada guarda desta tentativa. Preservar a associação e os ficheiros. Uma guarda da tentativa anterior não serve. |
+| `Running` | Ainda em curso. A operação de recuperação não escolhe o desfecho. |
+| `WriteUnconfirmed` | Escrita incompleta ou sem confirmação. Não há retoma. Um descarte posterior exige estado terminal, inventário conferido e nova observação. |
+| `AttemptsExhausted` | O limite de tentativas impede a recolocação. Uma eventual decisão de cancelamento é separada. |
+| `InconsistentGuard` ou `InventoryUnverified` | A tarefa, a associação, o marcador ou os ficheiros não foram integralmente conferidos. Preservar os restos. |
+| `AwaitingObservation` | A guarda admite a preparação da ação indicada. `already_removed` só é verdadeiro se a própria guarda registou a remoção e confirmou a ausência. A observação dos processos continua em falta. |
+
+1. Selecione explicitamente os pares `AttemptId` e `ReconcileAction` com `ReconcileRequest`. `Retry` destina-se a uma interrupção retomável. `Finish` destina-se a uma tarefa terminal. Prepare `queue.prepare_reconciliation(root, &mut owners, &choices)?`. A operação recusa guardas de outra origem, alvos repetidos, ausentes ou incompatíveis. Os índices dos vetores não identificam as tentativas.
+2. Opcionalmente, associe `with_history(Some(previous), destination)` ao pedido antes de observar. A seleção determina a linha de reconciliação. O histórico anterior tem de corresponder à abertura atual. Abandonar o pedido não grava nem remove nada.
+3. Para cada membro de `batch.requests()` obtenha `batch.begin_observation(request.id)?`. Entregue esse objeto ao observador responsável pela árvore identificada de forma independente. Ele devolve `pending.complete(tree)`. Cada objeto pertence a um único pedido, mesmo entre duas filas com números iguais. Não é serializável pela API. A correlação em memória não comprova que o chamador observou a árvore correta.
+4. Entregue todas as respostas a `batch.record(&mut queue, observations)?`. A ordem de chegada é livre. A fila não fica emprestada durante a espera. Outra abertura, uma alteração a qualquer tarefa, uma resposta de outro lote, um duplicado ou uma confirmação em falta impedem a remoção. A nova tentativa de reconciliação exige outro pedido e novas observações.
+5. O [núcleo de reconciliação](../src/recovery/reconcile.rs) confere de novo as associações e os inventários. Remove primeiro as áreas das retomas e depois as das tarefas terminais. Confere a ausência de todas e publica uma única projeção da fila. Mantém o FIFO por ID, os contadores, os estados terminais e as ligações alheias. O método direto `Queue::reconcile_custodied` aceita as duas coleções de guardas pendentes quando o chamador já assegura a correlação individual. Os métodos anteriores de um único tipo de operação continuam disponíveis.
+
+Uma falha de remoção do SO deixa a guarda afetada sem prova de remoção, mesmo que o marcador ainda pareça intacto. A [prova nativa](../tests/fixtures/custody_blocked.rs) volta a verificar a outra guarda e permite um novo pedido só para essa tentativa. Se a fila já tiver sido substituída, a confirmação do histórico ainda pode falhar. `BatchError::PublishedWithoutHistory` exige inspeção posterior sem repetir a reconciliação. Também se mantém `DurabilityUncertain` quando a substituição da própria fila carece de confirmação. Consulte o [percurso de recuperação](QUEUE-RECOVERY.md#recuperar-uma-confirmação-em-falta).
+
+O [exemplo compilável](../examples/recovery_history.rs) mostra a operação completa com dados sintéticos e sem produtores. O [ensaio de perda de observadores](../tests/exchange_process/tracked/observer.rs) usa processos de teste fixos. A testemunha adquire descritores de duas identidades conhecidas antes da perda do supervisor e do observador interior. A falha de observação permanece inconclusiva mesmo que o teste acabe por recolher os processos. Perder também as guardas Rust conserva as duas áreas, incluindo a escrita parcial. Nenhum destes ensaios demonstra a contenção de uma árvore arbitrária ou permite adotar uma área órfã.
+
 ## Serialização das descrições — redução de alocações temporárias
 
 Os três comandos de descrição constroem a resposta JSON diretamente num buffer `String` após validação integral. A descrição conjunta acrescenta ambos os objetos ao mesmo buffer, sem materializar uma resposta JSON separada para cada lado, vetor de strings por entrada, concatenação intermédia ou strings de digests. O transporte continua a receber a resposta integral antes da escrita; limites, ordem, códigos de saída, campos e bytes do contrato v1 mantêm-se. Esta alteração elimina estruturas temporárias identificadas por inspeção do código; não constitui medição de tempo ou memória, nem otimização de um motor científico.
