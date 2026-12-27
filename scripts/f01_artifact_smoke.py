@@ -216,6 +216,10 @@ TSLIB_TARBALLS = {platform: _npm_spec(platform, *_TSLIB) for platform in ("linux
 # SHA-256 publicado em nodejs.org (WINDOWS_NODE_SHA256 em f01_sandbox).
 MOLSTAR_LINUX_IMAGE_DIGEST = "sha256:c88745c2d38bc82ba20d2bdfdb18423b1d2b8968dbcfc6dbae140044ed14b31e"
 NODE_RUNTIME_VERSION = "v22.24.0"
+# --preserve-symlinks: o require() não resolve o caminho real componente a componente.
+# No Windows, esse lstat chega à raiz do VHDX, que o AppContainer não pode ler (EPERM
+# no run 52035156514). A árvore do candidato não tem ligações (tree_digest recusa-as).
+NODE_FLAGS = ("--disable-wasm-trap-handler", "--preserve-symlinks")
 # Só se instala o fecho estático de require() dos quatro módulos usados, mais o
 # package.json e a LICENSE. O fecho é lido como texto, sem executar código.
 MOLSTAR_ENTRY_MODULES = (
@@ -839,7 +843,7 @@ node = candidate.parent / "runtime" / "node.exe"
 sys.stdout.flush()
 sys.stderr.flush()
 completed = subprocess.run(
-    [str(node), "--disable-wasm-trap-handler", "-e", {script!r}],
+    [str(node), *{NODE_FLAGS!r}, "-e", {script!r}],
     stdout=sys.stdout, stderr=sys.stderr, timeout=40, close_fds=True, cwd=str(candidate),
 )
 raise SystemExit(completed.returncode)
@@ -1062,7 +1066,7 @@ def scope_document(platform: str | None = None, candidate: str = "rdkit") -> dic
             "version": NODE_RUNTIME_VERSION,
             "linux": "imagem node@" + profile.linux_image_digest,
             "windows": "node.exe do runner, SHA-256 fixado em f01_sandbox.WINDOWS_NODE_SHA256",
-            "flags": "--disable-wasm-trap-handler -e <sonda>; sem npm, sem scripts de instalação",
+            "flags": " ".join(NODE_FLAGS) + " -e <sonda>; sem npm, sem scripts de instalação",
         }
     return document
 
@@ -1469,7 +1473,7 @@ def _fixed_linux_image_config_id(candidate: str = "rdkit") -> str | None:
 
 def _linux_probe_arguments(profile: CandidateProfile) -> list[str]:
     if profile.kind == "npm":
-        return ["--disable-wasm-trap-handler", "-e", molstar_node_probe("/opt/candidate")]
+        return [*NODE_FLAGS, "-e", molstar_node_probe("/opt/candidate")]
     return ["-I", "-S", "-B", "-c", smoke_probe_code("/opt/candidate", profile.key)]
 
 

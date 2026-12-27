@@ -1131,9 +1131,9 @@ class F01MolstarProfileTests(unittest.TestCase):
         wrapper = self.api.smoke_probe_code("C:\\volume\\candidate", "molstar")
         compile(wrapper, "<f01-molstar-wrapper>", "exec")
         self.assertIn('"runtime" / "node.exe"', wrapper)
-        self.assertIn("--disable-wasm-trap-handler", wrapper)
+        self.assertIn("'--disable-wasm-trap-handler', '--preserve-symlinks'", wrapper)
         arguments = self.api._linux_probe_arguments(self.api.PROFILES["molstar"])
-        self.assertEqual(arguments[:2], ["--disable-wasm-trap-handler", "-e"])
+        self.assertEqual(arguments[:3], ["--disable-wasm-trap-handler", "--preserve-symlinks", "-e"])
         self.assertEqual(self.api._linux_probe_arguments(self.api.PROFILES["rdkit"])[:3],
                          ["-I", "-S", "-B"])
         with self.assertRaises(self.api.ArtifactError):
