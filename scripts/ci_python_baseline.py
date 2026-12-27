@@ -56,6 +56,12 @@ Alterações deliberadas da referência exigem revisão explícita.
 
 REQUIRED_TESTS = {
     'unit': frozenset((
+        'test_echo_probe.EchoProbeTests.test_boundaries_and_unknown_modes_return_no_frame',
+        'test_echo_probe.EchoProbeTests.test_bundle_is_pinned_and_content_changes_require_another_descriptor',
+        'test_echo_probe.EchoProbeTests.test_only_the_expected_binary_echo_can_complete',
+        'test_echo_probe.EchoProbeTests.test_resource_change_prevents_the_worker_from_starting',
+        'test_echo_probe.EchoProbeTests.test_unconfirmed_workers_and_overflows_never_publish_the_prefix',
+        'test_echo_probe.EchoProbeTests.test_watchdog_also_interrupts_a_writer_with_a_full_pipe',
         'test_exchange_resources.ExchangeResourceTests.test_all_counts_are_strict_and_recomputed_from_the_pairs',
         'test_exchange_resources.ExchangeResourceTests.test_late_pair_fields_and_duplicates_are_rejected',
         'test_exchange_resources.ExchangeResourceTests.test_maximum_batch_and_strict_json_input',

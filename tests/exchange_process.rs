@@ -75,7 +75,7 @@ fn fixture_command(filename: &str, mode: &str) -> Command {
     command
         .env_clear()
         .env("PATH", std::env::var_os("PATH").unwrap_or_default())
-        .args(["-I", "-S"])
+        .args(["-I", "-S", "-B"])
         .arg(fixture)
         .arg(mode)
         .stdin(Stdio::piped())

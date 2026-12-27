@@ -232,6 +232,23 @@ O módulo [`queue::fixture`](../src/queue/fixture.rs) usa o formato existente da
 
 Os ficheiros não participam na transação do TSV. Se a segunda escrita falhar, um primeiro eco pode estar presente sem um estado final. Preservar todas as guardas para a reconciliação. Os IDs distinguem tentativas da mesma fila e não autenticam o remetente. As restrições mais fortes de idempotência valem para o registo em memória enquanto este sobreviver. Não intercambiar as operações de baixo nível da fila com uma entrega em curso. A perda do registo mantém a via de revisão e cancelamento. Não autoriza reconstituir o conteúdo de uma tarefa pela chave.
 
+### Limites nativos do processo de eco
+
+A [sonda fixa](../tests/fixtures/echo_probe.py) existe apenas nos testes. Aceita uma mensagem sintética num pipe. Antes de entregar o pedido, confere o [descritor de teste](../tests/fixtures/adapter-bounded-v1.tsv), estabelece a observação nativa e exige a confirmação dos [limites do filho](../tests/fixtures/echo_limits.py). O processo de teste só conhece os seus dois canais de dados. O supervisor não lhe transmite o caminho da fila ou das áreas.
+
+| Prova | Linux | Windows x64 |
+| --- | --- | --- |
+| CPU | Afinidade com um processador lógico visível e 5 segundos de CPU por processo | Teto de taxa do Job Object existente e 5 segundos de CPU em modo utilizador |
+| Memória | 128 MiB de espaço de endereços. Exigir recusa de uma reserva anónima superior ao teto | 128 MiB de memória comprometida no Job Object. Exigir recusa da reserva superior ao teto |
+| Processos | Utilizador sem privilégios. `RLIMIT_NPROC` a zero no filho e recusa de um novo processo | Um só processo ativo no Job Object. Conferir os limites antes do primeiro byte e exigir recusa de um segundo filho |
+| Saída | Confirmar o processo pelo descritor original, recolher o filho e exigir ausência de filhos do observador | Conferir o handle sinalizado e o número de processos ativos a zero. O Job Object conserva `KILL_ON_JOB_CLOSE` |
+
+Em Linux, o processo também recusa novas aberturas de ficheiros e sockets por limite de descritores. Não impede todas as alterações de nomes no sistema de ficheiros. Nos dois sistemas, um mecanismo de auditoria de Python recusa novas aberturas e sockets durante o eco. Esse mecanismo é uma verificação de software próprio e **não confina código nativo**. Não há ligação de rede nos testes. Esta prova não monta volumes, não altera permissões de ficheiros, não cria um perfil AppContainer e não qualifica o isolamento para uso geral.
+
+O supervisor retém a resposta inteira até confirmar o estado final, o limite de bytes e a saída do trabalhador. Atraso, excesso, falha tardia e confirmação perdida produzem zero bytes. O ensaio de prazo força uma interrupção mesmo quando o escritor está bloqueado num pipe cheio. A falha de confirmação deixa a área pendente. Um dado inválido ou a saída do supervisor, por si sós, não autorizam a remoção.
+
+O digest do descritor cobre `adapter-process.py`, `echo_limits.py` e `echo_probe.py`, por esta ordem. Para cada fonte, o SHA-256 recebe o nome, um TAB, a contagem decimal de bytes, LF e os bytes da fonte após normalizar CRLF para LF. Exige-se igualdade do descritor completo. Este controlo deteta desvios acidentais da fixture num checkout estável. Não autentica o publicador, o Python, os módulos importados ou o ambiente.
+
 ## Publicação exclusiva de diagnósticos de fila e envelopes
 
 `queue_summary`, `queue_compare` e `exchange_log_pack` aceitam `--output NOVO_FICHEIRO` em Windows e Linux. Validam os documentos ou limites de enquadramento antes de publicar, não substituem destinos existentes e conservam stdout sem a opção. O produtor de envelopes não valida a semântica dos frames: a conferência continua no núcleo Rust. O publicador comum requer uma pasta estável com suporte a hard links; sem suporte, falha sem fallback destrutivo. Não usar redireção do shell para entradas. Sem alteração de estado da fila ou execução de adaptadores.

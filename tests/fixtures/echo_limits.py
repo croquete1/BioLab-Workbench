@@ -1,0 +1,226 @@
+"""Restrições de uma única fixture própria. Não é uma API de execução."""
+from contextlib import contextmanager, ExitStack
+import ctypes
+import errno
+import os
+import socket
+import subprocess
+import sys
+import time
+
+MEMORY_BYTES = 128 * 1024 * 1024
+CPU_SECONDS = 5
+PROOF = b"R"
+RELEASE = b"G"
+
+
+class ObservationError(RuntimeError):
+    """Não é seguro entregar o eco."""
+
+
+def require(condition: bool) -> None:
+    if not condition:
+        raise ObservationError("incomplete synthetic observation")
+
+
+def _linux_limits() -> None:
+    import mmap
+    import resource
+    import signal
+
+    require(os.geteuid() != 0)
+    signal.alarm(12)
+    visible = os.sched_getaffinity(0)
+    os.sched_setaffinity(0, {min(visible)})
+    require(os.sched_getaffinity(0) == {min(visible)})
+    for kind, limit in (
+        (resource.RLIMIT_AS, MEMORY_BYTES),
+        (resource.RLIMIT_CPU, CPU_SECONDS),
+        (resource.RLIMIT_CORE, 0),
+        (resource.RLIMIT_FSIZE, 0),
+        (resource.RLIMIT_NPROC, 0),
+    ):
+        # Uma política exterior mais restrita impede esta prova. Não a alargar.
+        original = resource.getrlimit(kind)
+        require(all(value == resource.RLIM_INFINITY or value >= limit for value in original))
+        resource.setrlimit(kind, (limit, limit))
+        require(resource.getrlimit(kind) == (limit, limit))
+
+    # Os limites são privados deste trabalhador. A reserva não toca nas páginas.
+    try:
+        extra = mmap.mmap(-1, MEMORY_BYTES + 4096)
+    except OSError as error:
+        require(error.errno == errno.ENOMEM)
+    else:
+        extra.close()
+        raise ObservationError("memory limit not observed")
+    try:
+        child = os.fork()
+    except OSError as error:
+        require(error.errno == errno.EAGAIN)
+    else:
+        if child == 0:
+            os._exit(1)
+        os.waitpid(child, 0)
+        raise ObservationError("process limit not observed")
+
+    # O processo usa só stdin/stdout/stderr já abertos. Este limite não
+    # impede, por si só, operações sobre nomes ou descritores herdados.
+    resource.setrlimit(resource.RLIMIT_NOFILE, (0, 0))
+    require(resource.getrlimit(resource.RLIMIT_NOFILE) == (0, 0))
+    for create in (lambda: open(__file__, "rb"), socket.socket):
+        try:
+            resource_handle = create()
+        except OSError as error:
+            require(error.errno == errno.EMFILE)
+        else:
+            resource_handle.close()
+            raise ObservationError("descriptor unexpectedly available")
+
+
+def _windows_denials() -> None:
+    from ctypes import wintypes
+    from scripts import f01_sandbox as sandbox, process_limits as limits
+
+    sample = limits._windows()
+    require(sample.status == "observed" and sample.values is not None)
+    require(sample.values["active_process_limit"] == 1
+            and sample.values["job_memory_bytes"] == MEMORY_BYTES)
+    kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel.VirtualAlloc.argtypes = [ctypes.c_void_p, ctypes.c_size_t, wintypes.DWORD, wintypes.DWORD]
+    kernel.VirtualAlloc.restype = ctypes.c_void_p
+    kernel.VirtualFree.argtypes = [ctypes.c_void_p, ctypes.c_size_t, wintypes.DWORD]
+    # MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE. Não tocar na região caso
+    # a alocação seja inesperadamente aceite.
+    allocation = kernel.VirtualAlloc(None, MEMORY_BYTES + 4096, 0x3000, 0x04)
+    if allocation:
+        kernel.VirtualFree(allocation, 0, 0x8000)
+        raise ObservationError("memory limit not observed")
+    require(ctypes.get_last_error() in (8, 1455, 1816))
+    # Único processo adicional de teste possível. O modo termina sem trabalho.
+    try:
+        with subprocess.Popen([sys.executable, "-I", "-S", "-B", __file__, "exit"],
+                              stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                              stderr=subprocess.DEVNULL) as child:
+            child.kill()
+            child.wait(timeout=3)
+    except OSError as error:
+        require(error.winerror == sandbox.WINDOWS_PROCESS_LIMIT_ERROR_CODE)
+    else:
+        raise ObservationError("process limit not observed")
+
+
+def _deny_io(event: str, _args: tuple) -> None:
+    # Controlo adicional ao nível de Python, nunca prova de isolamento do SO.
+    if event == "open" or event.startswith(("socket.", "subprocess.", "ctypes.", "os.")):
+        raise PermissionError("operation outside fixture protocol")
+
+
+def worker_ready() -> None:
+    if sys.stdin.buffer.read(1) != RELEASE:
+        raise ObservationError("missing release")
+    if sys.platform == "linux":
+        _linux_limits()
+    elif sys.platform == "win32":
+        _windows_denials()
+    else:
+        raise ObservationError("unsupported platform")
+    sys.addaudithook(_deny_io)
+    for create in (lambda: open(__file__, "rb"), socket.socket):
+        try:
+            resource_handle = create()
+        except PermissionError:
+            continue
+        else:
+            resource_handle.close()
+            raise ObservationError("Python guard unavailable")
+    sys.stdout.buffer.write(PROOF)
+    sys.stdout.buffer.flush()
+
+
+def _restrict_job(job: int, kernel, rate: int) -> None:
+    from ctypes import wintypes
+    from scripts import f01_sandbox as sandbox, process_limits as limits
+
+    require(ctypes.sizeof(ctypes.c_void_p) == 8)
+
+    def query(kind: int, size: int) -> bytes:
+        destination = ctypes.create_string_buffer(size)
+        used = wintypes.DWORD()
+        require(kernel.QueryInformationJobObject(job, kind, destination, size, ctypes.byref(used)))
+        require(used.value == size)
+        return destination.raw
+
+    # Mesma disposição Win64 do inventário. Só reduzir limites neste Job
+    # novo, antes de associar o único processo.
+    current = query(limits.JOB_EXTENDED, limits.EXTENDED_SIZE)
+    basic = list(limits.BASIC.unpack_from(current))
+    required = (sandbox.JOB_OBJECT_LIMIT_PROCESS_TIME | limits.ACTIVE_PROCESS
+                | limits.JOB_MEMORY | sandbox.JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE)
+    require(basic[2] & required == required)
+    require(0 < MEMORY_BYTES <= sandbox.MEMORY_LIMIT_BYTES)
+    basic[0] = CPU_SECONDS * 10_000_000
+    basic[5] = 1
+    data = (limits.BASIC.pack(*basic) + bytes(limits.IO_COUNTERS.size)
+            + limits.MEMORY.pack(0, MEMORY_BYTES, 0, 0))
+    require(kernel.SetInformationJobObject(job, limits.JOB_EXTENDED, data, len(data)))
+    after = query(limits.JOB_EXTENDED, limits.EXTENDED_SIZE)
+    cpu = query(limits.JOB_CPU_RATE, limits.CPU_RATE.size)
+    actual = limits._windows_values(after, cpu)
+    observed = limits.BASIC.unpack_from(after)
+    require(observed[0] == basic[0] and observed[2] & required == required)
+    require(actual["active_process_limit"] == 1 and actual["job_memory_bytes"] == MEMORY_BYTES)
+    require(actual["cpu_mode"] == "hard_cap" and actual["cpu_rate_per_10000"] == rate)
+
+
+@contextmanager
+def observe_process(child: subprocess.Popen):
+    """Só autorizar o sinal inicial depois de estabelecer a observação nativa."""
+    if sys.platform == "linux":
+        from tests.fixtures import process_tree
+
+        with ExitStack() as stack:
+            from select import POLLIN, poll
+
+            descriptor = os.pidfd_open(child.pid)
+            stack.callback(os.close, descriptor)
+            watched = poll()
+            watched.register(descriptor, POLLIN)
+            require(not watched.poll(0))
+            try:
+                yield
+            finally:
+                if child.poll() is None:
+                    child.kill()
+                child.wait(timeout=3)
+                require(any(event & POLLIN for _, event in watched.poll(1000)))
+                process_tree.require_no_children()
+    elif sys.platform == "win32":
+        from scripts import f01_sandbox as sandbox
+
+        job, kernel, rate = sandbox._windows_job()
+        try:
+            _restrict_job(job, kernel, rate)
+            handle = int(child._handle)
+            require(kernel.AssignProcessToJobObject(job, handle))
+            require(sandbox._windows_job_active_processes(job, kernel) == 1)
+            require(kernel.WaitForSingleObject(handle, 0) == 258)
+            try:
+                yield
+            finally:
+                if child.poll() is None:
+                    child.kill()
+                child.wait(timeout=3)
+                require(kernel.WaitForSingleObject(handle, 0) == 0)
+                deadline = time.monotonic() + 2
+                while sandbox._windows_job_active_processes(job, kernel):
+                    require(time.monotonic() < deadline)
+                    time.sleep(0.01)
+        finally:
+            require(kernel.CloseHandle(job))
+    else:
+        raise ObservationError("unsupported platform")
+
+
+if __name__ == "__main__":
+    raise SystemExit(0 if sys.argv[1:] == ["exit"] else 64)

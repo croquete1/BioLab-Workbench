@@ -1,4 +1,7 @@
 //! Percurso completo de uma operação sintética. Os filhos só recebem um frame.
+#[path = "contracts/limits.rs"]
+mod limits;
+
 use super::{run_fixture, stop_waiting_fixture, Invocation};
 use biolab_core::exchange::{ExchangeError, Status, MAX_PAYLOAD_BYTES};
 use biolab_core::queue::{

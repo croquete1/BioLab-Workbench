@@ -7,6 +7,7 @@ MAX_PAYLOAD_BYTES = 65_536
 MAX_FRAME_BYTES = MAX_HEADER_BYTES + MAX_PAYLOAD_BYTES
 MODES = {"echo", "truncated", "wrong-version", "exit-nonzero", "overflow"}
 ATTEMPT_MODES = {"attempt-echo", "attempt-reject", "attempt-truncated", "attempt-exit-nonzero"}
+LIMITED_MODES = {"limited-echo", "limited-reject", "limited-overflow", "limited-exit-nonzero", "limited-timeout"}
 
 
 def fail() -> None:
@@ -50,6 +51,7 @@ def parse_request(frame: bytes, *, attempt: bool = False) -> tuple[bytes, bytes,
         or adapter_id != b"fixture-adapter"
         or adapter_version != b"1.2.3"
         or operation != b"fixture-echo"
+        or not 1 <= len(payload_bytes) <= 5
         or not payload_bytes.isdigit()
         or (len(payload_bytes) > 1 and payload_bytes.startswith(b"0"))
     ):
@@ -85,15 +87,29 @@ def response(
 
 
 def main() -> None:
-    if len(sys.argv) != 2 or sys.argv[1] not in MODES | ATTEMPT_MODES:
+    if len(sys.argv) != 2 or sys.argv[1] not in MODES | ATTEMPT_MODES | LIMITED_MODES:
         raise SystemExit(64)
-    attempt = sys.argv[1] in ATTEMPT_MODES
-    mode = sys.argv[1].removeprefix("attempt-")
+    limited = sys.argv[1] in LIMITED_MODES
+    attempt = limited or sys.argv[1] in ATTEMPT_MODES
+    mode = sys.argv[1].removeprefix("attempt-").removeprefix("limited-")
+    if limited:
+        from pathlib import Path
+        import time
+
+        sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+        from tests.fixtures.echo_limits import worker_ready
+
+        worker_ready()
+        if mode == "timeout":
+            time.sleep(12)
     frame = sys.stdin.buffer.read(MAX_FRAME_BYTES + 1)
     if len(frame) > MAX_FRAME_BYTES:
         fail()
     request_id, adapter_id, adapter_version, operation = parse_request(frame, attempt=attempt)
     payload = frame.partition(b"---\n")[2]
+    if limited and mode == "overflow":
+        sys.stdout.buffer.write(b"!" * (MAX_FRAME_BYTES + 1))
+        return
     sys.stdout.buffer.write(
         response(request_id, adapter_id, adapter_version, operation, payload, mode)
     )

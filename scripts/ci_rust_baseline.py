@@ -429,6 +429,10 @@ COMMON = {
         'substitute_with_a_copied_marker_is_not_the_same_directory',
     )),
     'tests/exchange_process.rs': frozenset((
+        'contracts::limits::concurrent_limited_workers_only_publish_the_confirmed_echo',
+        'contracts::limits::deadline_reaps_the_worker_before_recovery_and_next_attempt',
+        'contracts::limits::lost_final_confirmation_preserves_the_pending_area_after_reopening',
+        'contracts::limits::supervised_overflow_and_late_error_release_no_bytes',
         'contracts::bounded_registration_and_fifo_never_create_a_partial_batch',
         'contracts::cancellation_and_unrecognised_output_block_an_entire_ready_batch',
         'contracts::checks_catalog_output_and_all_payloads_before_registering_the_first_key',

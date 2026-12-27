@@ -19,7 +19,7 @@ PATTERNS = {
     'metadata': 'e2e_metadata.py',
 }
 # Pisos unitários: #321 (49827266549) e regressões #323 (49827001647),
-# 862 IDs em 77 módulos, incluindo supervisão, reabertura e prova portátil.
+# 868 IDs em 78 módulos, incluindo supervisão, reabertura e prova portátil.
 # Crescimento livre; reduções ou movimentos deliberados exigem revisão.
 MIN_MODULE_TESTS = {
     'unit': {
@@ -56,6 +56,7 @@ MIN_MODULE_TESTS = {
         'test_demo_panel': 12,
         'test_dependency_lock': 3,
         'test_docs_links': 16,
+        'test_echo_probe': 6,
         'test_evidence_compare_once': 5,
         'test_exchange_resources': 7,
         'test_f01_artifact_smoke': 23,
