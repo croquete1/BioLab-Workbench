@@ -87,7 +87,7 @@ A arquitetura separa interface, autorização, execução, recursos e evidência
 
 O desenvolvimento está organizado em 14 fases, cada uma com critérios de aceitação verificáveis. As fases F00 (fundação) e F01 (auditoria e seleção de componentes externos) estão encerradas. Segue-se a F02, dedicada ao núcleo local e ao isolamento.
 
-O [roadmap](docs/ROADMAP.md) é a fonte oficial dos critérios concluídos e o [registo de estado](docs/STATUS.md) reúne as evidências.
+O [roadmap](docs/ROADMAP.md) é a fonte oficial dos critérios concluídos e o [estado do projeto](docs/STATUS.md) resume o que falta. As evidências anteriores estão no [histórico](docs/HISTORICO.md).
 
 ## Utilização responsável
 

@@ -32,7 +32,8 @@
 | Documento | Conteúdo |
 | --- | --- |
 | [ROADMAP.md](ROADMAP.md) | Fases e critérios de aceitação; fonte oficial do progresso |
-| [STATUS.md](STATUS.md) | Registo detalhado de estado, decisões e evidências |
+| [STATUS.md](STATUS.md) | Estado atual e próximos passos |
+| [HISTORICO.md](HISTORICO.md) | Registo de entregas, decisões e evidências anteriores |
 
 ## Auditoria de componentes externos (F01)
 

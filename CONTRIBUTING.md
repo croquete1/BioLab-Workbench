@@ -33,5 +33,8 @@ Usar o [modelo de PR](.github/pull_request_template.md) com título específico,
 
 Antes do merge: confirmar autorização, revisão independente quando exigida ou revisão técnica documentada no regime individual limitado de AGENTS.md, resolução de findings, base reconciliada e CI aprovado no HEAD exato. Depois do merge: confirmar CI do SHA integrado e reconciliar os critérios com a evidência na main. Uma PR verde não encerra automaticamente um critério.
 
+## Atualizar o estado
+Manter [STATUS.md](docs/STATUS.md) curto e atual: corrigir a linha que mudou em vez de acrescentar uma nova secção. Registar no topo de [HISTORICO.md](docs/HISTORICO.md) as provas e decisões que seja preciso conservar, uma única vez.
+
 ## Segurança
 Para vulnerabilidades, consultar [SECURITY.md](SECURITY.md), sem divulgar detalhes sensíveis numa PR pública. Não incluir segredos, dados clínicos ou recursos sem direitos verificados. Limpar apenas os artefactos temporários da própria operação.
