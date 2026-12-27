@@ -1,5 +1,8 @@
 //! Eco sintético fixo sobre uma única fila transitória. Não cria processos,
 //! não concede acesso e nunca obtém um payload do documento de recuperação.
+mod watch;
+pub use watch::{EchoWatch, WatchChannel};
+
 use super::{
     AttemptId, Finish, Job, Kind, LossReview, ProcessCleanup, ScratchAttempt, ScratchError,
     ScratchQueue, State, ECHO_ADAPTER, MAX_JOBS, MAX_SLOTS, SLOT_BYTES,
@@ -9,6 +12,7 @@ use crate::exchange::Request;
 use crate::queue::fixture::{
     echo_request, match_descriptor, Completion, FixtureError, FixtureReceipt, LAST_FIXTURE_JOB,
 };
+use std::collections::BTreeSet;
 use std::path::Path;
 
 const _: () = assert!(MAX_JOBS as u64 <= LAST_FIXTURE_JOB);
@@ -90,6 +94,7 @@ impl EchoAttempt {
 /// a árvore vazia, uma resposta completa e a releitura da entrega original.
 pub struct EchoQueue {
     store: ScratchQueue,
+    confirmed_here: BTreeSet<AttemptId>,
     descriptor: AdapterDescriptor,
 }
 
@@ -119,6 +124,7 @@ impl EchoQueue {
         Ok(Self {
             store,
             descriptor: contract.descriptor.clone(),
+            confirmed_here: BTreeSet::new(),
         })
     }
 
@@ -232,6 +238,9 @@ impl EchoQueue {
                 self.store.queue.reopen_required = true;
             })?
             .map(|n| n as u64);
+        if state == State::Interrupted {
+            self.confirmed_here.insert(attempt.id());
+        }
         Ok(FixtureReceipt {
             id: attempt.id(),
             request_id: request.request_id,
@@ -264,11 +273,29 @@ impl EchoQueue {
     pub fn review(&mut self, id: AttemptId) -> Result<LossReview, ScratchError> {
         self.store.review(id)
     }
+    /// Só uma interrupção publicada por complete nesta mesma abertura
+    /// conserva a confirmação original. Para outra abertura use retry_watched.
     pub fn retry(&mut self, items: &[(&LossReview, ProcessCleanup)]) -> Result<(), ScratchError> {
-        self.store.retry(items)
+        self.store
+            .check_reviews(items.iter().map(|(review, _)| *review))?;
+        for (review, tree) in items {
+            tree.require_empty()?;
+            if !self.confirmed_here.contains(&review.id()) {
+                return Err(crate::queue::RecoveryError::CleanupUnconfirmed.into());
+            }
+        }
+        self.store.retry(items)?;
+        for (review, _) in items {
+            self.confirmed_here.remove(&review.id());
+        }
+        Ok(())
     }
     pub fn abandon(&mut self, items: &[&LossReview]) -> Result<(), ScratchError> {
-        self.store.abandon(items)
+        self.store.abandon(items)?;
+        for review in items {
+            self.confirmed_here.remove(&review.id());
+        }
+        Ok(())
     }
     pub fn cancel_waiting(&mut self, ids: &[AttemptId]) -> Result<(), ScratchError> {
         self.store.cancel_waiting(ids)

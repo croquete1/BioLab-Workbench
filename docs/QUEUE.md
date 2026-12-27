@@ -425,6 +425,17 @@ A [fila de eco](../src/queue/scratch/echo.rs) aplica o contrato à própria rese
 
 A [prova nativa](../tests/exchange_process/contracts/disposable.rs) cobre as duas ordens de perda. Na primeira, uma testemunha observa a terminação do trabalhador e perde-se o dono da fila antes da publicação. Na segunda, o trabalhador já recebeu um prefixo e o supervisor conserva a extensão materializada. O teste termina o dono da fila e reabre sem nenhuma das guardas Rust. A pasta vazia não permite retomar. A [testemunha](../tests/fixtures/echo_loss.py) volta a verificar a presença do trabalhador, termina o supervisor e exige a saída observada. Só depois de nova revisão se reserva outra tentativa e se confere o novo eco.
 
+### Retoma do eco depois de perder a fila aberta
+
+A [testemunha](../src/queue/scratch/echo/watch.rs) é um processo de teste iniciado pelo supervisor de confiança. Pode sobreviver ao dono da fila sem reter uma guarda de armazenamento. O núcleo só observa o filho que o supervisor lhe entrega. O supervisor é responsável por identificar o executável, verificar a sonda e ligar o pedido e os pipes à tentativa.
+
+1. Antes de `start`, chamar `watch_next(id, &mut child)` quando a tarefa ainda está em espera e a testemunha está viva. Conservar `EchoWatch` e `WatchChannel` fora do dono das reservas. Não copiar identificadores do sistema para reconstruir estes objetos.
+2. Após `issue`, entregar o pedido à testemunha. Efetuar `read_ready` fora da thread de decisão, com prazo, e entregar o canal a `ready`. Exigem-se cinco bytes exatos, o mesmo filho vivo, a identidade da raiz, da pasta e do bloqueio, a tentativa em curso e uma publicação estável, sem intenção pendente. Uma notificação de outra testemunha, mesmo com o mesmo número, invalida a observação. O prazo de prontidão de dez segundos começa em `watch_next`.
+3. Na perda das guardas, reabrir e observar a interrupção. Para `finish` são indispensáveis o fim dos dois canais sem mais bytes (`read_end`) e o sucesso confirmado pelo objeto `Child` original. As leituras são bloqueantes e limitadas em bytes. O supervisor tem de interromper o ensaio e recolher os seus processos se o prazo expirar.
+4. Obter uma nova revisão por tentativa. Passar a `retry_watched` cada revisão com a sua testemunha e a confirmação de árvore vazia. Se uma falhar, nenhuma tentativa volta à fila. O sucesso consome as observações e exige uma entrega nova. A reabertura nunca despacha trabalho.
+
+**Migração da API experimental.** `EchoQueue::retry` aceita apenas interrupções que `complete` confirmou na própria abertura. Para uma reabertura, preparar a testemunha antes de iniciar o trabalho. Sem testemunha original, inclusive em filas anteriores, preservar a interrupção ou usar `abandon` por decisão expressa. O cancelamento administrativo não prova a saída do trabalhador. A fila de escrita sem produtor e as áreas antigas com nome têm contratos separados. Esta prova não autoriza recuperar a posse de um ficheiro antigo.
+
 ### Medição obrigatória na fila de eco
 
 Em Windows, configure `EchoContract::with_windows_meter` com o leitor de atributos do supervisor local antes de criar ou reabrir a `EchoQueue`. É uma alteração do contrato experimental. Ainda se pode inspecionar, rever e abandonar uma tentativa sem o medidor. A emissão de trabalho novo fica bloqueada. Para uma fila de uma versão anterior do eco cujo digest mudou, conserve o par de publicação para diagnóstico. Não edite o digest nem transporte tentativas para outra fila.

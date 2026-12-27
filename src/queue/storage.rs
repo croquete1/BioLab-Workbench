@@ -86,6 +86,41 @@ pub(super) fn storage_parent(path: &Path, root: FileId) -> Result<FileId, QueueE
 }
 
 impl StorageSite {
+    /// Leitura limitada enquanto o dono conserva o bloqueio. Uma transição
+    /// pendente não é suficiente. Nunca liquidar a publicação neste percurso.
+    pub(super) fn observe_running(
+        &self,
+        path: &Path,
+        root: FileId,
+        kind: &Kind,
+        expected: &Job,
+    ) -> Result<(), QueueError> {
+        let stable = || -> Result<(), QueueError> {
+            if storage_parent(path, root)? != self.parent
+                || checked_path(&LockGuard::path(path))? != self.lock
+            {
+                return Err(QueueError::BindingMismatch);
+            }
+            Ok(())
+        };
+        stable()?;
+        let (file, bytes) = read_tracked(path)?;
+        let document = snapshot::Document::parse(&bytes)?;
+        if document.header != scratch_header(root, *self, kind).as_bytes()
+            || expected.state != super::State::Running
+            || !document.jobs.contains(expected)
+        {
+            return Err(QueueError::BindingMismatch);
+        }
+        let record = Checkpoint::open(path, Image { file, data: &bytes })?;
+        if record.pending {
+            return Err(QueueError::DocumentChanged);
+        }
+        verify_bytes(path, file, &bytes, MAX_TRACKED_BYTES)?;
+        record.verify(path)?;
+        stable()
+    }
+
     fn capture(path: &Path, root: FileId, lock: &LockGuard) -> Result<Self, QueueError> {
         Ok(Self {
             parent: storage_parent(path, root)?,

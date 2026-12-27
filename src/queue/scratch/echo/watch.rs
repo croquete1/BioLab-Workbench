@@ -1,0 +1,249 @@
+//! Uma testemunha de processos pode sobreviver ao dono da fila sem reter
+//! qualquer descritor das reservas. Não se cria uma testemunha a partir do
+//! relatório, do PID ou de uma tentativa que já esteja interrompida.
+use super::{echo_request, EchoQueue, Job, LossReview, ProcessCleanup, ScratchError, State};
+use crate::queue::{storage::StorageSite, QueueError, RecoveryError};
+use crate::workspace::inventory::FileId;
+use std::io::{self, Read};
+use std::process::{Child, ChildStderr, ChildStdout, ExitStatus};
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+
+#[derive(PartialEq, Eq)]
+enum Phase {
+    Waiting,
+    Active,
+    Verified,
+    Closed,
+}
+
+/// Referência exclusiva ao processo da testemunha local do supervisor.
+/// O supervisor lança e recolhe a sua própria testemunha. Esta API não
+/// inicia, sinaliza, termina nem adota processos encontrados no sistema.
+#[must_use]
+pub struct EchoWatch<'a> {
+    witness: &'a mut Child,
+    phase: Phase,
+    target: Job,
+    site: StorageSite,
+    root: FileId,
+    path: std::path::PathBuf,
+    slots: std::path::PathBuf,
+    kind: super::Kind,
+    binding: Arc<()>,
+    deadline: Instant,
+}
+
+#[derive(PartialEq, Eq)]
+enum ChannelPhase {
+    Pending,
+    Received,
+    Accepted,
+    Finished,
+}
+
+/// Canais retirados diretamente do mesmo Child. As leituras são limitadas
+/// em bytes e bloqueantes. O supervisor mantém o seu prazo e faz as
+/// leituras fora da thread de decisão. Uma leitura falhada consome o canal.
+#[must_use]
+pub struct WatchChannel {
+    notification: ChildStderr,
+    output: ChildStdout,
+    expected: [u8; 5],
+    binding: Arc<()>,
+    phase: ChannelPhase,
+}
+
+impl WatchChannel {
+    pub fn read_ready(mut self) -> io::Result<Self> {
+        if self.phase != ChannelPhase::Pending {
+            return Err(io::Error::other("canal já lido"));
+        }
+        let mut bytes = [0; 5];
+        self.notification.read_exact(&mut bytes)?;
+        if bytes != self.expected {
+            return Err(io::Error::other("prontidão divergente"));
+        }
+        self.phase = ChannelPhase::Received;
+        Ok(self)
+    }
+
+    pub fn read_end(mut self) -> io::Result<Self> {
+        if self.phase != ChannelPhase::Accepted
+            || self.notification.read(&mut [0])? != 0
+            || self.output.read(&mut [0])? != 0
+        {
+            return Err(io::Error::other("fim da observação por confirmar"));
+        }
+        self.phase = ChannelPhase::Finished;
+        Ok(self)
+    }
+}
+
+fn unconfirmed() -> ScratchError {
+    RecoveryError::CleanupUnconfirmed.into()
+}
+
+fn status(child: &mut Child) -> Result<Option<ExitStatus>, ScratchError> {
+    child.try_wait().map_err(|_| unconfirmed())
+}
+
+impl EchoWatch<'_> {
+    /// Ligar uma única mensagem de prontidão à publicação em curso.
+    pub fn ready(&mut self, signal: &mut WatchChannel) -> Result<(), ScratchError> {
+        let waiting = self.phase == Phase::Waiting;
+        self.phase = Phase::Closed;
+        if !waiting
+            || !Arc::ptr_eq(&self.binding, &signal.binding)
+            || signal.phase != ChannelPhase::Received
+            || Instant::now() >= self.deadline
+            || status(self.witness)?.is_some()
+        {
+            return Err(unconfirmed());
+        }
+        let mut active = self.target.clone();
+        active.state = State::Running;
+        if crate::workspace::directory_id(&self.slots)? != self.root {
+            return Err(ScratchError::Selection);
+        }
+        self.site
+            .observe_running(&self.path, self.root, &self.kind, &active)?;
+        if status(self.witness)?.is_some() || Instant::now() >= self.deadline {
+            return Err(unconfirmed());
+        }
+        signal.phase = ChannelPhase::Accepted;
+        self.phase = Phase::Active;
+        Ok(())
+    }
+
+    /// Sondagem sem espera e sem abrir outro processo pelo número de PID.
+    pub fn exit_status(&mut self) -> Result<Option<ExitStatus>, ScratchError> {
+        if !matches!(self.phase, Phase::Active | Phase::Verified) {
+            return Err(unconfirmed());
+        }
+        status(self.witness).inspect_err(|_| self.phase = Phase::Closed)
+    }
+
+    /// Nem o código zero com dados residuais, nem o fim dos pipes com o
+    /// processo vivo confirmam a saída.
+    pub fn finish(&mut self, signal: WatchChannel) -> Result<(), ScratchError> {
+        let active = self.phase == Phase::Active;
+        self.phase = Phase::Closed;
+        if !active
+            || !Arc::ptr_eq(&self.binding, &signal.binding)
+            || signal.phase != ChannelPhase::Finished
+            || !status(self.witness)?.is_some_and(|exit| exit.success())
+        {
+            return Err(unconfirmed());
+        }
+        self.phase = Phase::Verified;
+        Ok(())
+    }
+
+    fn require_success(&mut self) -> Result<(), ScratchError> {
+        match self.exit_status()? {
+            Some(exit) if exit.success() && self.phase == Phase::Verified => Ok(()),
+            Some(exit) if exit.success() => Err(unconfirmed()),
+            Some(_) => {
+                self.phase = Phase::Closed;
+                Err(unconfirmed())
+            }
+            None => Err(RecoveryError::ProcessesRemaining.into()),
+        }
+    }
+}
+
+impl EchoQueue {
+    fn scope(&self) -> Result<(StorageSite, FileId), ScratchError> {
+        let queue = &self.store.queue;
+        let site = queue.storage_site().ok_or(QueueError::BindingMismatch)?;
+        let root = queue.tracking().ok_or(QueueError::BindingMismatch)?.root;
+        Ok((site, root))
+    }
+
+    /// Ligar antes do arranque o processo observado à pertença da fila,
+    /// à chave, ao adaptador e ao próximo número de tentativa.
+    pub fn watch_next<'a>(
+        &mut self,
+        id: u64,
+        witness: &'a mut Child,
+    ) -> Result<(EchoWatch<'a>, WatchChannel), ScratchError> {
+        let deadline = Instant::now() + Duration::from_secs(self.descriptor.requirements.timeout_s);
+        self.store.check()?;
+        let (site, root) = self.scope()?;
+        let mut target = self
+            .store
+            .queue
+            .get(id)
+            .ok_or(QueueError::UnknownJob)?
+            .clone();
+        if target.state != State::Queued || status(witness)?.is_some() {
+            return Err(ScratchError::Selection);
+        }
+        target.validate_transition(State::Running)?;
+        target.attempts += 1;
+        target.state = State::Interrupted;
+        let request = echo_request(id, target.attempts, &self.descriptor, Vec::new());
+        let number = u32::try_from(request.request_id).map_err(|_| ScratchError::Selection)?;
+        let mut expected = [b'R'; 5];
+        expected[1..].copy_from_slice(&number.to_be_bytes());
+        let binding = Arc::new(());
+        let path = std::path::absolute(&self.store.queue.path).map_err(QueueError::from)?;
+        if witness.stderr.is_none() || witness.stdout.is_none() {
+            return Err(unconfirmed());
+        }
+        let channel = WatchChannel {
+            binding: Arc::clone(&binding),
+            expected,
+            notification: witness.stderr.take().ok_or_else(unconfirmed)?,
+            output: witness.stdout.take().ok_or_else(unconfirmed)?,
+            phase: ChannelPhase::Pending,
+        };
+        Ok((
+            EchoWatch {
+                witness,
+                phase: Phase::Waiting,
+                target,
+                site,
+                root,
+                binding,
+                path,
+                deadline,
+                slots: self.store.root.clone(),
+                kind: super::Kind::Echo(self.descriptor.artifact_sha256.clone()),
+            },
+            channel,
+        ))
+    }
+
+    /// Após perda da abertura, uma declaração de árvore vazia não basta.
+    /// Conferir cada testemunha antes da única publicação do lote.
+    pub fn retry_watched(
+        &mut self,
+        items: &mut [(&LossReview, &mut EchoWatch<'_>, ProcessCleanup)],
+    ) -> Result<(), ScratchError> {
+        self.store.check_reviews(items.iter().map(|(r, _, _)| *r))?;
+        let scope = self.scope()?;
+        let mut observed = Vec::with_capacity(items.len());
+        for (review, watch, tree) in &mut *items {
+            let id = review.id();
+            let job = self.store.queue.current_attempt(
+                id.job_id,
+                id.attempt,
+                Some(&self.descriptor.adapter_id),
+            )?;
+            if (watch.site, watch.root) != scope || job != &watch.target {
+                return Err(ScratchError::Selection);
+            }
+            tree.require_empty()?;
+            watch.require_success()?;
+            observed.push((*review, *tree));
+        }
+        self.store.retry(&observed)?;
+        for (review, watch, _) in items {
+            watch.phase = Phase::Closed;
+            self.confirmed_here.remove(&review.id());
+        }
+        Ok(())
+    }
+}

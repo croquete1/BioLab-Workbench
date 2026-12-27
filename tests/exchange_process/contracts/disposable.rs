@@ -6,7 +6,7 @@ use biolab_core::exchange::{encode_response, Request, Response, Status};
 use biolab_core::queue::fixture::{Completion, Reply};
 use biolab_core::queue::scratch::{
     check_publication, describe_document,
-    echo::{EchoContract, EchoQueue},
+    echo::{EchoAttempt, EchoContract, EchoQueue, EchoWatch, WatchChannel},
     Publication, ScratchQueue, MAX_RESERVED_BYTES, MAX_SLOTS, SLOT_BYTES,
 };
 use biolab_core::queue::{ProcessCleanup, Queue};
@@ -321,8 +321,11 @@ fn max_batch_is_released_and_owner_loss_without_exit_evidence_allows_only_abando
         .map(|item| queue.review(item.id()).unwrap())
         .collect::<Vec<_>>();
     let mut evidence = reviews.iter().map(|r| (r, EMPTY)).collect::<Vec<_>>();
-    evidence[MAX_SLOTS - 1].1 = ProcessCleanup::Unconfirmed;
     let before = store.pair();
+    // O enum isolado não pode substituir a testemunha da abertura perdida.
+    assert!(queue.retry(&evidence).is_err());
+    assert_eq!(store.pair(), before);
+    evidence[MAX_SLOTS - 1].1 = ProcessCleanup::Unconfirmed;
     assert!(queue.retry(&evidence).is_err());
     assert_eq!(store.pair(), before);
     queue.abandon(&reviews.iter().collect::<Vec<_>>()).unwrap();
@@ -382,10 +385,12 @@ fn an_external_copy_never_controls_validation_or_a_different_opening() {
 
 const TEST: &str =
     "contracts::disposable::witnessed_worker_loss_then_store_exit_requires_a_new_delivery";
+const LOST_TEST: &str =
+    "contracts::disposable::losing_even_the_exit_witness_allows_abandonment_but_no_retry";
 const CHILD: &str = "BIOLAB_TEST_ECHO_OWNER";
 
 fn lose_owner() -> ! {
-    assert!(std::env::args().skip(1).eq(["--exact", TEST]));
+    assert!(std::env::args().skip(1).eq(["--exact", LOST_TEST]));
     let mut queue = EchoQueue::create(Path::new("state"), Path::new("slots"), &contract()).unwrap();
     queue.submit(&["lost", "waiting"]).unwrap();
     let mut task = queue.start(&[1]).unwrap().pop().unwrap();
@@ -400,13 +405,13 @@ fn lose_owner() -> ! {
 }
 
 #[test]
-fn witnessed_worker_loss_then_store_exit_requires_a_new_delivery() {
+fn losing_even_the_exit_witness_allows_abandonment_but_no_retry() {
     if std::env::var(CHILD).as_deref() == Ok("1") {
         lose_owner();
     }
     let store = Store::new();
     let child = Command::new(std::env::current_exe().unwrap())
-        .args(["--exact", TEST])
+        .args(["--exact", LOST_TEST])
         .env(CHILD, "1")
         .current_dir(store.queue.parent().unwrap())
         .stdin(Stdio::null())
@@ -428,20 +433,15 @@ fn witnessed_worker_loss_then_store_exit_requires_a_new_delivery() {
     assert_eq!(queue.jobs()[0].state, State::Interrupted);
     assert_eq!(queue.reserved_bytes(), 0);
     assert!(queue.start(&[1]).is_err());
-    queue.retry(&[(&review, EMPTY)]).unwrap();
-    let mut active = queue.start(&[1]).unwrap().pop().unwrap();
-    let request = queue.issue(&mut active).unwrap();
-    assert_eq!(request.request_id, 2);
-    let result = confirmed(&queue, &request);
-    let receipt = queue.complete(&mut active, EMPTY, exited(&result)).unwrap();
-    assert_eq!(receipt.captured_bytes, Some(SLOT_BYTES as u64));
+    let interrupted = store.pair();
+    assert!(queue.retry(&[(&review, EMPTY)]).is_err());
+    assert_eq!(store.pair(), interrupted);
+    queue.abandon(&[&review]).unwrap();
+    assert!(queue.start(&[1]).is_err());
+    assert_eq!(queue.jobs()[0].state, State::Cancelled);
+    assert_eq!(queue.jobs()[1].state, State::Queued);
     drop(queue);
     store.empty();
-    let summary = check_publication(&store.pair()).unwrap().unwrap();
-    assert_eq!(
-        (summary.queued, summary.succeeded, summary.total_attempts),
-        (1, 1, 2)
-    );
 }
 
 // O pai de teste só encaminha uma mensagem e conserva a testemunha. Não
@@ -449,11 +449,11 @@ fn witnessed_worker_loss_then_store_exit_requires_a_new_delivery() {
 const ACTIVE_TEST: &str =
     "contracts::disposable::a_live_worker_blocks_retry_after_the_last_storage_guard_is_killed";
 
-fn dispatch_and_wait() -> ! {
+fn dispatch_and_wait(test: &str) -> ! {
     use std::io::Write;
-    assert!(std::env::args().skip(1).eq(["--exact", ACTIVE_TEST]));
-    let mut store = EchoQueue::create(Path::new("state"), Path::new("slots"), &contract()).unwrap();
-    store.submit(&["started", "queued"]).unwrap();
+    assert!(matches!(test, TEST | ACTIVE_TEST));
+    assert!(std::env::args().skip(1).eq(["--exact", test]));
+    let mut store = EchoQueue::open(Path::new("state"), Path::new("slots"), &contract()).unwrap();
     let mut task = store.start(&[1]).unwrap().pop().unwrap();
     let request = store.issue(&mut task).unwrap();
     let mut frame = Vec::new();
@@ -483,15 +483,180 @@ fn receive<T: Send + 'static>(
 
 #[test]
 fn a_live_worker_blocks_retry_after_the_last_storage_guard_is_killed() {
+    witnessed_loss(ACTIVE_TEST, true);
+}
+
+#[test]
+fn witnessed_worker_loss_then_store_exit_requires_a_new_delivery() {
+    witnessed_loss(TEST, false);
+}
+
+fn start_witness(folder: &Path) -> ChildGuard {
+    ChildGuard(Some(
+        fixture_command("echo_loss.py", "watch")
+            .current_dir(folder)
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap(),
+    ))
+}
+
+fn receive_end(
+    watch: &mut EchoWatch<'_>,
+    signal: WatchChannel,
+    mut channel: std::process::ChildStdin,
+    stop: &[u8],
+) -> (std::process::ExitStatus, WatchChannel) {
+    use std::io::Write;
+    assert!(watch.exit_status().unwrap().is_none());
+    channel.write_all(stop).unwrap();
+    drop(channel);
+    let deadline = std::time::Instant::now() + Duration::from_secs(35);
+    while watch.exit_status().unwrap().is_none() {
+        assert!(std::time::Instant::now() < deadline);
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    let status = watch.exit_status().unwrap().unwrap();
+    let channels = receive("fim dos dois canais", move || signal.read_end());
+    (status, channels)
+}
+
+fn send_request(
+    queue: &mut EchoQueue,
+    attempt: &mut EchoAttempt,
+    channel: &mut std::process::ChildStdin,
+    signal: WatchChannel,
+) -> WatchChannel {
+    use std::io::Write;
+    let request = queue.issue(attempt).unwrap();
+    let mut bytes = Vec::new();
+    biolab_core::exchange_io::write_request("1", queue.descriptor(), &request, &mut bytes).unwrap();
+    channel
+        .write_all(&u32::try_from(bytes.len()).unwrap().to_be_bytes())
+        .unwrap();
+    channel.write_all(&bytes).unwrap();
+    channel.flush().unwrap();
+    receive("prontidão do lote", move || signal.read_ready())
+}
+
+#[test]
+fn one_failed_witness_blocks_the_whole_batch_even_after_the_exit_of_both_processes() {
+    let store = Store::new();
+    let mut queue = store.create();
+    queue.submit(&["first", "second", "untouched"]).unwrap();
+    let folder = store.queue.parent().unwrap();
+    let mut first = start_witness(folder);
+    let mut second = start_witness(folder);
+    let one = first.0.as_mut().unwrap();
+    let two = second.0.as_mut().unwrap();
+    let mut a = one.stdin.take().unwrap();
+    let mut b = two.stdin.take().unwrap();
+    let (mut w1, ch1) = queue.watch_next(1, one).unwrap();
+    let (mut w2, ch2) = queue.watch_next(2, two).unwrap();
+    let mut attempts = queue.start(&[1, 2]).unwrap();
+    let mut ch1 = send_request(&mut queue, &mut attempts[0], &mut a, ch1);
+    w1.ready(&mut ch1).unwrap();
+    let mut ch2 = send_request(&mut queue, &mut attempts[1], &mut b, ch2);
+    w2.ready(&mut ch2).unwrap();
+    drop(queue);
+    store.empty();
+    let (exit, ch1) = receive_end(&mut w1, ch1, a, b"C\0\0\0\x01");
+    assert!(exit.success());
+    w1.finish(ch1).unwrap();
+    // Um pedido de paragem repetido para o primeiro ID invalida a segunda
+    // prova. A testemunha tem ainda de recolher o processo e remover o perfil.
+    let (exit, ch2) = receive_end(&mut w2, ch2, b, b"C\0\0\0\x01");
+    assert_eq!(exit.code(), Some(24));
+    assert!(w2.finish(ch2).is_err());
+    let mut queue = store.open();
+    let r1 = queue.review(attempts[0].id()).unwrap();
+    let r2 = queue.review(attempts[1].id()).unwrap();
+    let before = store.pair();
+    assert!(queue
+        .retry_watched(&mut [(&r1, &mut w1, EMPTY), (&r2, &mut w2, EMPTY)])
+        .is_err());
+    assert_eq!(store.pair(), before);
+    queue.retry_watched(&mut [(&r1, &mut w1, EMPTY)]).unwrap();
+    assert!(queue.abandon(&[&r2]).is_err());
+    let r2 = queue.review(attempts[1].id()).unwrap();
+    queue.abandon(&[&r2]).unwrap();
+    assert_eq!(
+        queue.jobs().iter().map(|j| j.state).collect::<Vec<_>>(),
+        [State::Queued, State::Cancelled, State::Queued]
+    );
+}
+
+#[test]
+fn witness_rejects_late_binding_incomplete_channels_and_another_childs_notification() {
+    let store = Store::new();
+    let mut queue = store.create();
+    queue.submit(&["first", "other"]).unwrap();
+    let folder = store.queue.parent().unwrap();
+    let mut initial = start_witness(folder);
+    let mut other = start_witness(folder);
+    let mut late = start_witness(folder);
+    let (mut first_watch, src, mut writer) = {
+        let leader = initial.0.as_mut().unwrap();
+        let writer = leader.stdin.take().unwrap();
+        let (watch, src) = queue.watch_next(1, leader).unwrap();
+        (watch, src, writer)
+    };
+    let other = other.0.as_mut().unwrap();
+    let unused = other.stdin.take().unwrap();
+    let (mut other_watch, foreign) = queue.watch_next(1, other).unwrap();
+    assert!(foreign.read_end().is_err());
+    let mut active = queue.start(&[1]).unwrap().pop().unwrap();
+    let late = late.0.as_mut().unwrap();
+    assert!(queue.watch_next(1, late).is_err());
+    drop(late.stderr.take());
+    assert!(queue.watch_next(2, late).is_err());
+    drop(late.stdin.take());
+    let mut notification = send_request(&mut queue, &mut active, &mut writer, src);
+    assert!(other_watch.ready(&mut notification).is_err());
+    assert!(other_watch.exit_status().is_err());
+    drop(unused);
+    first_watch.ready(&mut notification).unwrap();
+    drop(queue);
+    let (status, notification) =
+        receive_end(&mut first_watch, notification, writer, b"C\0\0\0\x01");
+    assert!(status.success());
+    let mut queue = store.open();
+    let review = queue.review(active.id()).unwrap();
+    assert!(queue
+        .retry_watched(&mut [(&review, &mut first_watch, EMPTY)])
+        .is_err());
+    first_watch.finish(notification).unwrap();
+    queue
+        .retry_watched(&mut [(&review, &mut first_watch, EMPTY)])
+        .unwrap();
+    assert_eq!(queue.jobs()[0].state, State::Queued);
+    assert_eq!(queue.jobs()[1].attempts, 0);
+}
+
+fn kill_storage(owner: &mut std::process::Child, store: &Store) {
+    owner.kill().unwrap();
+    let status = owner.wait().unwrap();
+    assert!(!status.success() && status.code() != Some(77));
+    store.empty();
+}
+
+fn witnessed_loss(test: &str, owner_first: bool) {
     use std::io::{Read, Write};
     if std::env::var(CHILD).as_deref() == Ok("active") {
-        dispatch_and_wait();
+        dispatch_and_wait(test);
     }
     let store = Store::new();
     let folder = store.queue.parent().unwrap();
+    let mut initial = store.create();
+    initial.submit(&["started", "queued"]).unwrap();
+    let mut witness = start_witness(folder);
+    let child = witness.0.as_mut().unwrap();
+    let mut channel = child.stdin.take().unwrap();
+    let (mut watch, signal) = initial.watch_next(1, child).unwrap();
+    drop(initial);
     let mut owner = ChildGuard(Some(
         Command::new(std::env::current_exe().unwrap())
-            .args(["--exact", ACTIVE_TEST])
+            .args(["--exact", test])
             .env(CHILD, "active")
             .current_dir(folder)
             .stdin(Stdio::null())
@@ -512,65 +677,96 @@ fn a_live_worker_blocks_retry_after_the_last_storage_guard_is_killed() {
         sent.read_exact(&mut bytes[4..])?;
         Ok(bytes)
     });
-    let mut witness = ChildGuard(Some(
-        fixture_command("echo_loss.py", "watch")
-            .current_dir(folder)
-            .stderr(Stdio::piped())
-            .spawn()
-            .unwrap(),
-    ));
-    let child = witness.0.as_mut().unwrap();
-    let mut channel = child.stdin.take().unwrap();
-    let mut signal = child.stderr.take().unwrap();
     channel.write_all(&message).unwrap();
     channel.flush().unwrap();
-    let (proof, mut signal) = receive("prontidão da testemunha", move || {
-        let mut bytes = [0; 5];
-        signal.read_exact(&mut bytes)?;
-        Ok((bytes, signal))
-    });
-    assert_eq!(proof, b"R\0\0\0\x01".as_slice());
+    let mut signal = receive("prontidão da testemunha", move || signal.read_ready());
     assert!(owner.try_wait().unwrap().is_none());
-    assert!(child.try_wait().unwrap().is_none());
-    owner.kill().unwrap();
-    let status = owner.wait().unwrap();
-    assert!(!status.success() && status.code() != Some(77));
-    store.empty();
+    watch.ready(&mut signal).unwrap();
+    assert!(watch.exit_status().unwrap().is_none());
     let id = AttemptId {
         job_id: 1,
         attempt: 1,
     };
-    let mut reopened = store.open();
-    let review = reopened.review(id).unwrap();
-    let interrupted = store.pair();
-    assert!(reopened
-        .retry(&[(&review, ProcessCleanup::ProcessesRemaining)])
-        .is_err());
-    assert!(reopened
-        .retry(&[(&review, ProcessCleanup::Unconfirmed)])
-        .is_err());
-    assert_eq!(interrupted, store.pair());
-    assert_eq!(reopened.reserved_bytes(), 0);
-    drop(reopened);
-    assert!(child.try_wait().unwrap().is_none());
-    channel.write_all(b"C\0\0\0\x01").unwrap();
-    drop(channel);
-    let receipt = finish_before(witness, Duration::from_secs(35));
-    witnessed(&receipt);
-    assert_eq!(signal.read(&mut [0]).unwrap(), 0);
+    let stale = if owner_first {
+        kill_storage(owner, &store);
+        let mut reopened = store.open();
+        let review = reopened.review(id).unwrap();
+        let interrupted = store.pair();
+        for tree in [
+            ProcessCleanup::ProcessesRemaining,
+            ProcessCleanup::Unconfirmed,
+            EMPTY,
+        ] {
+            assert!(reopened.retry(&[(&review, tree)]).is_err());
+            assert!(reopened
+                .retry_watched(&mut [(&review, &mut watch, tree)])
+                .is_err());
+        }
+        assert_eq!(interrupted, store.pair());
+        assert_eq!(reopened.reserved_bytes(), 0);
+        Some(review)
+    } else {
+        None
+    };
+    let (exit, channels) = receive_end(&mut watch, signal, channel, b"C\0\0\0\x01");
+    assert!(exit.success());
+    watch.finish(channels).unwrap();
+    if !owner_first {
+        assert!(owner.try_wait().unwrap().is_none());
+        kill_storage(owner, &store);
+    }
     let mut queue = store.open();
-    assert!(queue.retry(&[(&review, EMPTY)]).is_err());
+    let before = store.pair();
+    if let Some(review) = stale {
+        assert!(queue
+            .retry_watched(&mut [(&review, &mut watch, EMPTY)])
+            .is_err());
+    }
     let latest = queue.review(id).unwrap();
-    queue.retry(&[(&latest, EMPTY)]).unwrap();
+    assert!(queue.retry(&[(&latest, EMPTY)]).is_err());
+    for tree in [
+        ProcessCleanup::Unconfirmed,
+        ProcessCleanup::ProcessesRemaining,
+    ] {
+        assert!(queue
+            .retry_watched(&mut [(&latest, &mut watch, tree)])
+            .is_err());
+    }
+    // Mesmo pedido e tentativa, em armazenamento diferente.
+    let other = Store::new();
+    let mut unrelated = other.create();
+    unrelated.submit(&["started", "queued"]).unwrap();
+    unrelated.start(&[1]).unwrap();
+    drop(unrelated);
+    let mut unrelated = other.open();
+    let wrong = unrelated.review(id).unwrap();
+    assert!(unrelated
+        .retry_watched(&mut [(&wrong, &mut watch, EMPTY)])
+        .is_err());
+    assert_eq!(unrelated.jobs()[0].state, State::Interrupted);
+    assert_eq!(store.pair(), before);
+    queue
+        .retry_watched(&mut [(&latest, &mut watch, EMPTY)])
+        .unwrap();
+    assert!(watch.exit_status().is_err());
+    assert!(queue
+        .retry_watched(&mut [(&latest, &mut watch, EMPTY)])
+        .is_err());
     let mut next = queue.start(&[1]).unwrap().pop().unwrap();
     let request = queue.issue(&mut next).unwrap();
     assert_eq!(request.request_id, 2);
     let response = confirmed(&queue, &request);
     let result = queue.complete(&mut next, EMPTY, exited(&response)).unwrap();
     assert_eq!(result.state, State::Succeeded);
+    assert_eq!(result.captured_bytes, Some(SLOT_BYTES as u64));
     assert_eq!(queue.jobs()[1].state, State::Queued);
     drop(queue);
     store.empty();
+    let summary = check_publication(&store.pair()).unwrap().unwrap();
+    assert_eq!(
+        (summary.queued, summary.succeeded, summary.total_attempts),
+        (1, 1, 2)
+    );
 }
 
 fn assert_allocated(store: &Store, queue: &EchoQueue, expected: usize) {
