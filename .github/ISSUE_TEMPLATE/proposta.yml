@@ -1,0 +1,30 @@
+name: Propor uma melhoria
+description: Sugerir uma funcionalidade ou uma alteração.
+labels: [enhancement]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Consultar primeiro o [roadmap](https://github.com/croquete1/BioLab-Workbench/blob/main/docs/ROADMAP.md) e o [uso permitido](https://github.com/croquete1/BioLab-Workbench/blob/main/docs/USO.md).
+  - type: textarea
+    id: necessidade
+    attributes:
+      label: Que problema resolve
+    validations:
+      required: true
+  - type: textarea
+    id: proposta
+    attributes:
+      label: Proposta
+      description: Comportamento pretendido e forma de verificar que está concluído.
+    validations:
+      required: true
+  - type: input
+    id: criterio
+    attributes:
+      label: Critério do roadmap
+      description: Se for aplicável, por exemplo F02.1.
+  - type: textarea
+    id: alternativas
+    attributes:
+      label: Alternativas e limitações

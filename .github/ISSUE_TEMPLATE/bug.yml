@@ -1,0 +1,48 @@
+name: Comunicar um erro
+description: Algo não funciona como está documentado.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Não incluir credenciais, dados pessoais ou clínicos, nem identificadores da máquina.
+        Para vulnerabilidades, seguir a [política de segurança](https://github.com/croquete1/BioLab-Workbench/security/policy) em vez desta issue.
+  - type: textarea
+    id: problema
+    attributes:
+      label: O que aconteceu
+      description: Comportamento observado e comportamento esperado.
+    validations:
+      required: true
+  - type: textarea
+    id: reproducao
+    attributes:
+      label: Como reproduzir
+      description: Comandos exatos, com dados sintéticos sempre que possível.
+    validations:
+      required: true
+  - type: input
+    id: versao
+    attributes:
+      label: Commit
+      description: Resultado de `git rev-parse HEAD`.
+    validations:
+      required: true
+  - type: dropdown
+    id: sistema
+    attributes:
+      label: Sistema operativo
+      options: [Windows, Linux, Outro]
+    validations:
+      required: true
+  - type: input
+    id: ferramentas
+    attributes:
+      label: Versões de Python e Rust
+      placeholder: Python 3.13.18, Rust 1.100.1
+  - type: textarea
+    id: saida
+    attributes:
+      label: Mensagens de erro
+      description: Rever o texto antes de colar e remover caminhos ou nomes pessoais.
+      render: text
