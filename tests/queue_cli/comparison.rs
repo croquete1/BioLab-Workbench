@@ -37,6 +37,99 @@ fn checked(args: &[&str], input: &[u8]) -> String {
 }
 
 #[test]
+fn two_job_comparisons_follow_the_full_state_and_binding_table() {
+    // Com uma tentativa positiva fixa, os três estados terminais admitem
+    // presença e ausência da associação. Enumerar sem usar a projeção do núcleo.
+    type Row = (&'static str, bool);
+    type Pair = [Row; 2];
+    const RUNNING: Row = ("running", true);
+    const INTERRUPTED: Row = ("interrupted", true);
+    const CANCELLED: Row = ("cancelled", true);
+    const QUEUED: Row = ("queued", false);
+    const OPTIONS: [Row; 9] = [
+        QUEUED,
+        RUNNING,
+        INTERRUPTED,
+        CANCELLED,
+        ("succeeded", true),
+        ("failed", true),
+        ("succeeded", false),
+        ("failed", false),
+        ("cancelled", false),
+    ];
+
+    fn capture(rows: Pair, index: usize) -> RecoveryHistory {
+        let mut body = tracked_header(rows.iter().filter(|(_, area)| *area).count());
+        let mut bindings = String::from("---\n");
+        for (i, (state, area)) in rows.into_iter().enumerate() {
+            let id = i * 2 + 1;
+            let attempt = i + 1;
+            writeln!(body, "{id}\tprivate-{id}\tx\t{state}\t{attempt}").unwrap();
+            if area {
+                writeln!(
+                    bindings,
+                    "{id}\t{attempt}\tattempt-1-2-{id}\t7\t{}\t7\t{}\t12",
+                    10 + 2 * i,
+                    11 + 2 * i
+                )
+                .unwrap();
+            }
+        }
+        RecoveryHistory::parse(single(index, &(body + &bindings)).as_bytes()).unwrap()
+    }
+
+    fn expected(before: Pair, after: Pair, replaced: bool) -> ComparisonKind {
+        use ComparisonKind::*;
+        match (before == after, replaced) {
+            (true, false) => return Unchanged,
+            (true, true) => return SameContentsNewIdentity,
+            (false, false) => return SameIdentityNewContents,
+            _ => (),
+        }
+        if before.map(|row| if row == RUNNING { INTERRUPTED } else { row }) == after {
+            return CompatibleInterruption;
+        }
+        let changed = || before.into_iter().zip(after).filter(|(a, b)| a != b);
+        if !before.contains(&RUNNING) && changed().all(|pair| pair == (INTERRUPTED, CANCELLED)) {
+            return CompatibleCancellation;
+        }
+        if changed().all(|(a, b)| {
+            (a, b) == (INTERRUPTED, QUEUED)
+                || (matches!(a.0, "succeeded" | "failed" | "cancelled") && a.1 && b == (a.0, false))
+        }) {
+            return CompatibleReconciliation;
+        }
+        OtherChanges
+    }
+
+    let mut cases = Vec::new();
+    for a in OPTIONS {
+        for b in OPTIONS {
+            let rows = [a, b];
+            cases.push((rows, capture(rows, 0), capture(rows, 1)));
+        }
+    }
+    for (before, left, _) in &cases {
+        for (after, same, other) in &cases {
+            for (replaced, right) in [(false, same), (true, other)] {
+                let report = left.compare_last(right).unwrap();
+                assert_eq!(
+                    report.kind,
+                    expected(*before, *after, replaced),
+                    "{before:?} -> {after:?}, replaced={replaced}"
+                );
+                let ids = report.changes.iter().map(|row| row.job_id);
+                let changed = [1, 3]
+                    .into_iter()
+                    .zip(before.iter().zip(after))
+                    .filter_map(|(id, (a, b))| (a != b).then_some(id));
+                assert!(ids.eq(changed), "{before:?} -> {after:?}");
+            }
+        }
+    }
+}
+
+#[test]
 fn classifies_only_complete_single_steps_and_never_promotes_a_partial_match() {
     let root = TemporaryRoot::new();
     let file = root.0.join("depois.tsv");

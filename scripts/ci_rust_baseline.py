@@ -275,6 +275,7 @@ COMMON = {
         'history::comparison::inspection::rejects_changed_context_incomplete_history_and_ambiguous_inspection_options',
         'history::comparison::inspection::reports_the_missing_area_across_a_later_cancellation_without_replaying_it',
         'history::comparison::live_comparison_takes_the_existing_lock_without_interrupting_a_running_job',
+        'history::comparison::two_job_comparisons_follow_the_full_state_and_binding_table',
         'history::every_selected_action_requires_an_eligible_bound_attempt_and_an_exact_projection',
         'history::history_rejects_all_truncations_malformed_headers_and_incomplete_steps',
         'history::invalid_options_and_overlong_archives_produce_no_partial_output_or_files',
