@@ -122,22 +122,34 @@ impl Queue {
             } else {
                 guard.custody.discard(&mut guard.workspace, &guard.plan)?
             };
-            sites.push(site);
+            sites.push((site, pending.owner));
         }
 
-        if !sites.iter().all(|site| site.still_absent()) {
+        if !sites.iter().all(|(site, _)| site.still_absent()) {
             return Err(WorkspaceError::IdentityChanged.into());
         }
         let retries = self
             .validate_requeue(receipts.iter().map(ReleasedAttempt::observation))
             .map_err(ReleaseError::Observation)?;
-        self.commit_reconciliation(&retries, &terminal)
-            .map_err(|error| {
-                if terminal.is_empty() {
-                    ReleaseError::Observation(error.into())
-                } else {
-                    ReleaseError::Queue(error)
-                }
-            })
+        let result = self.commit_reconciliation(&retries, &terminal);
+        if matches!(result, Ok(()) | Err(QueueError::DurabilityUncertain(_))) {
+            for receipt in receipts {
+                receipt.note_retry();
+            }
+            for (site, owner) in sites {
+                let id = owner.attempt_id().job_id;
+                owner.note_finish(
+                    self.get(id).expect("tentativa terminal conferida").state,
+                    site,
+                );
+            }
+        }
+        result.map_err(|error| {
+            if terminal.is_empty() {
+                ReleaseError::Observation(error.into())
+            } else {
+                ReleaseError::Queue(error)
+            }
+        })
     }
 }

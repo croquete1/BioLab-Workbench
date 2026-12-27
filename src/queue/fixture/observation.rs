@@ -223,7 +223,16 @@ pub fn record_fixture_batch(
         .iter()
         .map(FixtureObservation::report)
         .collect::<Vec<_>>();
-    queue.record_process_reports(&reports)?;
+    let result = queue.record_process_reports(&reports);
+    if matches!(
+        result,
+        Ok(()) | Err(crate::queue::QueueError::DurabilityUncertain(_))
+    ) {
+        for (observation, receipt) in observations.iter().zip(&receipts) {
+            observation.attempt.owner.note_terminal(receipt.state);
+        }
+    }
+    result?;
     // Sem recibo numa falha após o rename, mesmo que a fila já seja visível.
     for (observation, receipt) in observations.into_iter().zip(&receipts) {
         observation.attempt.delivery = Delivery::Recorded(*receipt);

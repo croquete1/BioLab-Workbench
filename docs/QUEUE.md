@@ -232,6 +232,14 @@ O módulo [`queue::fixture`](../src/queue/fixture.rs) usa o formato existente da
 
 Os ficheiros não participam na transação do TSV. Se a segunda escrita falhar, um primeiro eco pode estar presente sem um estado final. Preservar todas as guardas para a reconciliação. Os IDs distinguem tentativas da mesma fila e não autenticam o remetente. As restrições mais fortes de idempotência valem para o registo em memória enquanto este sobreviver. Não intercambiar as operações de baixo nível da fila com uma entrega em curso. A perda do registo mantém a via de revisão e cancelamento. Não autoriza reconstituir o conteúdo de uma tarefa pela chave.
 
+### Continuidade do pedido após reabertura
+
+Antes de submeter ou iniciar um lote, `FixtureContracts` volta a ler a fila e confere os planos retidos, incluindo as chaves fora do lote. Uma cópia anterior que omita uma tarefa poderia voltar a atribuir os mesmos IDs de pedido. Conferir apenas o próximo ID não deteta todas as reposições.
+
+O plano e a guarda original partilham a [decisão observada](../src/recovery/continuity.rs). A libertação de uma área ainda precisa de uma retoma publicada para justificar a próxima tentativa. Um cancelamento posterior dessa tarefa em espera continua válido sem a associação anterior. Um resultado terminal publicado conserva o estado, primeiro com a área pendente e depois com a limpeza registada. Se a área removida reaparecer, a observação da divergência invalida a prova mesmo que a pasta volte a desaparecer.
+
+Uma perda de confirmação **depois** da substituição obriga a reabrir e a conferir a versão visível. Não repetir a operação por falta de recibo. Este controlo acompanha as publicações observadas através deste contrato e das suas guardas em memória. Não constitui um histórico persistente de todas as edições administrativas e não recupera uma guarda perdida.
+
 ### Limites nativos do processo de eco
 
 A [sonda fixa](../tests/fixtures/echo_probe.py) existe apenas nos testes. Aceita uma mensagem sintética num pipe. Antes de entregar o pedido, confere o [descritor de teste](../tests/fixtures/adapter-bounded-v1.tsv), estabelece a observação nativa e exige a confirmação dos [limites do filho](../tests/fixtures/echo_limits.py). O processo de teste só conhece os seus dois canais de dados. O supervisor não lhe transmite o caminho da fila ou das áreas.

@@ -1,4 +1,6 @@
 //! Percurso completo de uma operação sintética. Os filhos só recebem um frame.
+#[path = "contracts/continuity.rs"]
+mod continuity;
 #[path = "contracts/limits.rs"]
 mod limits;
 #[path = "contracts/review.rs"]

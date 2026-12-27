@@ -19,6 +19,7 @@ COMMON = {
     'doc:biolab_core': frozenset((
     )),
     'src/lib.rs': frozenset((
+        'queue::tests::fixture_retry_after_uncertain_publication_requires_a_matching_reopening',
         'workspace::writing::tests::failed_write_never_adopts_an_unexpected_prefix_from_disk',
         'queue::tests::fixture_preserves_contract_and_custody_at_all_three_uncertain_publications',
         'queue::tests::uncertain_start_keeps_original_guards_without_replaying_or_writing_again',
@@ -438,6 +439,14 @@ COMMON = {
         'substitute_with_a_copied_marker_is_not_the_same_directory',
     )),
     'tests/exchange_process.rs': frozenset((
+        'contracts::continuity::a_previous_working_copy_cannot_turn_a_recorded_terminal_result_into_a_retry',
+        'contracts::continuity::a_published_receipt_survives_reopening_but_never_authorises_a_third_attempt',
+        'contracts::continuity::a_queued_row_alone_cannot_replace_the_guard_or_the_publication_of_a_retry',
+        'contracts::continuity::a_reappearing_area_revokes_the_published_retry_even_after_disappearing_again',
+        'contracts::continuity::finishing_a_recorded_result_rejects_the_pre_cleanup_copy_of_that_result',
+        'contracts::continuity::finishing_a_released_area_never_turns_its_old_receipt_into_a_retry',
+        'contracts::continuity::older_snapshot_cannot_reassign_an_already_reserved_request_range',
+        'contracts::continuity::retry_and_cancel_does_not_restore_the_cancelled_binding_of_the_previous_attempt',
         'contracts::review::confirms_real_pairs_in_any_order_and_preserves_a_failed_exit_after_an_echo',
         'contracts::review::matching_transcript_never_overrides_an_altered_output',
         'contracts::review::metadata_cannot_attest_to_opaque_bytes_the_descriptor_or_the_original_reply',

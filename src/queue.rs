@@ -1575,6 +1575,75 @@ mod tests {
     }
 
     #[test]
+    fn fixture_retry_after_uncertain_publication_requires_a_matching_reopening() {
+        use super::fixture::{CaptureEcho, FixtureContracts, FixtureSpec};
+        use crate::recovery::ReleaseError;
+        for separate in [true, false] {
+            let files = Fixture::new();
+            let path = files.file();
+            let root = files.0.join("areas");
+            fs::create_dir(&root).unwrap();
+            let mut queue = Queue::create_tracked(&path, &root).unwrap();
+            let descriptor = include_bytes!("../tests/fixtures/adapter-descriptor-v1.tsv");
+            let mut contracts = FixtureContracts::new(&queue, "1", descriptor).unwrap();
+            let spec = FixtureSpec {
+                key: "key",
+                descriptor,
+                payload: b"requeue",
+                capture: CaptureEcho::MetadataOnly,
+            };
+            let ids = contracts.submit(&mut queue, &[spec]).unwrap();
+            let mut first = contracts
+                .start(&mut queue, &root, &ids)
+                .unwrap()
+                .pop()
+                .unwrap()
+                .into_custody();
+            queue.interrupt(1).unwrap();
+            let interrupted = fs::read(&path).unwrap();
+            let pending = first.recovery(&queue).unwrap();
+            queue.sync_directory = fail_sync;
+            let empty = ProcessCleanup::ConfirmedEmpty;
+            let result = if separate {
+                let receipt = queue.release_custodied(pending, empty).unwrap();
+                queue
+                    .requeue_released(&[&receipt])
+                    .map_err(ReleaseError::Observation)
+            } else {
+                queue.recover_custodied(vec![(pending, empty)])
+            };
+            assert!(matches!(
+                result,
+                Err(ReleaseError::Observation(RecoveryError::Queue(
+                    QueueError::DurabilityUncertain(_)
+                )))
+            ));
+            let committed = fs::read(&path).unwrap();
+            assert!(contracts.start(&mut queue, &root, &ids).is_err());
+            assert_eq!(fs::read_dir(&root).unwrap().count(), 0);
+            drop(queue);
+            fs::write(&path, &interrupted).unwrap();
+            let mut previous = Queue::open_tracked(&path).unwrap();
+            assert!(contracts.submit(&mut previous, &[spec]).is_err());
+            assert!(first.recovery(&previous).is_err());
+            drop(previous);
+            fs::write(&path, &committed).unwrap();
+            let mut queue = Queue::open_tracked(&path).unwrap();
+            let next = contracts
+                .start(&mut queue, &root, &ids)
+                .unwrap()
+                .pop()
+                .unwrap();
+            assert_eq!(next.request(&queue).unwrap().request_id, 2);
+            queue.cancel(1).unwrap();
+            let mut second = next.into_custody();
+            let observation = second.terminal(&queue).unwrap();
+            queue.finish_custodied(vec![(observation, empty)]).unwrap();
+            assert_eq!(fs::read_dir(&root).unwrap().count(), 0);
+        }
+    }
+
+    #[test]
     fn fixture_preserves_contract_and_custody_at_all_three_uncertain_publications() {
         use super::fixture::{
             record_fixture_batch, CaptureEcho, Completion, FixtureContracts, FixtureError,

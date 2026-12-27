@@ -22,6 +22,8 @@ A fila pode mudar mesmo que o operador nunca receba a confirmação. Testar sepa
 
 Ao comparar duas capturas, conservar os estados que o operador observou. A projeção automática de uma reabertura ocultaria precisamente a transição de em curso para interrompida. Na [comparação de históricos](../src/queue/history/comparison.rs), usar as diferenças para formular uma hipótese e validar a projeção sobre o documento inteiro antes de paginar. A última tarefa pode invalidar uma explicação que parece compatível com as primeiras 128.
 
+Uma cópia da fila pode ser válida e corresponder ao mesmo caminho, bloqueio e raiz, mas anteceder uma entrega. Confrontar as chaves já reservadas, a tentativa, o estado publicado e a presença da associação à área. Testar a reposição antes e depois da limpeza do mesmo estado terminal. Uma retoma tem dois momentos distintos. Primeiro desaparece a área e só a substituição da fila publica a decisão. A [regressão da continuidade](../tests/exchange_process/contracts/continuity.rs) cobre ambos.
+
 ### Temporários de uma tentativa
 
 Se a pasta continuar sujeita a limpeza automática até à reabertura da fila, um erro de bloqueio pode apagar dados enquanto o trabalhador ainda corre. Criar a guarda antes de entregar o caminho e conservar a mesma guarda durante a interrupção. O desaparecimento prévio do caminho pode significar uma deslocação. Só confirmar a libertação depois de conferir a identidade, remover as entradas observadas e verificar a ausência final.

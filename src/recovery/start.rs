@@ -23,6 +23,10 @@ impl StartError {
         &self.error
     }
 
+    pub(crate) fn retained_mut(&mut self) -> &mut [CustodiedAttempt] {
+        &mut self.retained
+    }
+
     pub fn retained_count(&self) -> usize {
         self.retained.len()
     }

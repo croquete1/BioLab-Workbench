@@ -3,6 +3,7 @@
 
 mod assessment;
 mod batch;
+mod continuity;
 mod output;
 mod reconcile;
 mod start;
@@ -11,6 +12,7 @@ pub use assessment::{AttemptId, CustodyCondition, CustodyReport, CustodyRow, Rec
 pub use batch::{
     BatchError, PendingObservation, ReconcileRequest, Reconciliation, TreeObservation,
 };
+pub(crate) use continuity::AttemptContinuity;
 pub use output::{OutputStream, MAX_OUTPUT_CHUNK_BYTES};
 pub use start::{StartError, MAX_RETAINED_OUTPUT_BYTES};
 
@@ -81,6 +83,7 @@ pub struct GuardedAttempt {
     plan: OutputPlan,
     custody: Custody,
     binding: Option<Binding>,
+    continuity: Option<AttemptContinuity>,
 }
 
 /// Só a guarda original pode passar a uma observação pendente. Não se pode
@@ -95,6 +98,7 @@ pub struct PendingRecovery<'a> {
 pub struct ReleasedAttempt {
     attempt: InterruptedAttempt,
     site: Arc<RemovalSite>,
+    continuity: Option<AttemptContinuity>,
 }
 
 impl fmt::Debug for ReleasedAttempt {
@@ -196,6 +200,7 @@ impl CustodyRecovery<'_> {
         Ok(ReleasedAttempt {
             attempt: self.attempt,
             site,
+            continuity: guard.continuity.clone(),
         })
     }
 }
@@ -235,6 +240,7 @@ impl GuardedAttempt {
             plan,
             custody,
             binding,
+            continuity: None,
         })
     }
 
@@ -247,6 +253,12 @@ impl GuardedAttempt {
 
     fn check_binding(&self, queue: &Queue) -> Result<(), ReleaseError> {
         self.check_source(queue)?;
+        if let Some(record) = &self.continuity {
+            let job = queue.get(self.running.id).ok_or(QueueError::UnknownJob)?;
+            if !record.matches(job.state, self.binding.is_some()) {
+                return Err(ReleaseError::DifferentJob);
+            }
+        }
         queue.check_binding(
             self.running.id,
             self.custody.root_id(),
@@ -341,7 +353,11 @@ impl PendingRecovery<'_> {
         let site = self.guard.remove_observed(tree)?;
         self.attempt
             .take()
-            .map(|attempt| ReleasedAttempt { attempt, site })
+            .map(|attempt| ReleasedAttempt {
+                attempt,
+                site,
+                continuity: None,
+            })
             .ok_or(ReleaseError::AlreadyReleased)
     }
 }
@@ -458,6 +474,16 @@ impl Queue {
     /// Uma confirmação não é uma reserva. Revalidar o lote inteiro antes de
     /// gravar, incluindo cancelamentos e mudanças de tentativa ou de abertura.
     pub fn requeue_released(&mut self, released: &[&ReleasedAttempt]) -> Result<(), RecoveryError> {
-        self.requeue_checked(released.iter().copied().map(ReleasedAttempt::observation))
+        let result =
+            self.requeue_checked(released.iter().copied().map(ReleasedAttempt::observation));
+        if matches!(
+            result,
+            Ok(()) | Err(RecoveryError::Queue(QueueError::DurabilityUncertain(_)))
+        ) {
+            for receipt in released {
+                receipt.note_retry();
+            }
+        }
+        result
     }
 }

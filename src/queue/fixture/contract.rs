@@ -3,7 +3,7 @@ use crate::adapter::{parse_catalog, parse_descriptor, AdapterDescriptor};
 use crate::exchange::{Request, FIXTURE_ECHO, MAX_PAYLOAD_BYTES, MAX_REQUEST_ID};
 use crate::exchange_log::MAX_PAIRS;
 use crate::queue::{Job, Queue, QueueError, State, StorageSite, MAX_ATTEMPTS};
-use crate::recovery::ReleaseError;
+use crate::recovery::{AttemptContinuity, ReleaseError};
 use crate::workspace::{inventory::FileId, OutputPlan, Quota};
 use crate::{valid_identifier, SCHEMA_VERSION};
 use std::collections::BTreeMap;
@@ -32,16 +32,21 @@ pub struct FixtureSpec<'a> {
 struct Plan {
     id: u64,
     attempts: u32,
+    previous: Option<AttemptContinuity>,
     descriptor: AdapterDescriptor,
     payload: Vec<u8>,
     capture: CaptureEcho,
 }
 
 impl Plan {
-    fn check(&self, job: &Job) -> Result<(), FixtureError> {
+    fn check(&self, job: &Job, has_binding: bool) -> Result<(), FixtureError> {
         if self.id != job.id
             || self.descriptor.adapter_id != job.adapter_id
             || self.attempts != job.attempts
+            || self
+                .previous
+                .as_ref()
+                .is_some_and(|record| !record.matches(job.state, has_binding))
         {
             return Err(FixtureError::ContractConflict);
         }
@@ -106,13 +111,20 @@ impl FixtureContracts {
         if !(1..=MAX_PAIRS).contains(&count) {
             return Err(FixtureError::BatchSize);
         }
+        let tracking = queue.tracking().ok_or(QueueError::BindingMismatch)?;
         if self.path != queue.storage_path()
             || Some(self.site) != queue.storage_site()
-            || Some(self.root) != queue.tracking().map(|value| value.root)
+            || self.root != tracking.root
         {
             return Err(QueueError::BindingMismatch.into());
         }
         queue.check_document()?;
+        // Uma versão antiga pode omitir precisamente a última tarefa e voltar
+        // a oferecer o seu intervalo de IDs. Conferir os 32 planos no máximo.
+        for (key, plan) in &self.plans {
+            let job = queue.by_key(key).ok_or(FixtureError::MissingContract)?;
+            plan.check(job, tracking.areas.contains_key(&job.id))?;
+        }
         Ok(())
     }
 
@@ -160,13 +172,6 @@ impl FixtureContracts {
                 {
                     return Err(FixtureError::ContractConflict);
                 }
-                if self.plans.contains_key(spec.key) {
-                    previous.check(
-                        queue
-                            .by_key(spec.key)
-                            .ok_or(FixtureError::MissingContract)?,
-                    )?;
-                }
             } else {
                 if queue.by_key(spec.key).is_some() {
                     return Err(FixtureError::MissingContract);
@@ -183,6 +188,7 @@ impl FixtureContracts {
                     Plan {
                         id,
                         attempts: 0,
+                        previous: None,
                         descriptor: descriptor.clone(),
                         payload: spec.payload.to_vec(),
                         capture: spec.capture,
@@ -215,7 +221,6 @@ impl FixtureContracts {
                 .plans
                 .get(&job.key)
                 .ok_or(FixtureError::MissingContract)?;
-            plan.check(job)?;
             job.validate_transition(State::Running)?;
             starts.push((job.clone(), plan.output()?));
             prepared.push((
@@ -225,17 +230,17 @@ impl FixtureContracts {
                 plan.capture,
             ));
         }
-        let owners = queue.start_retaining_outputs(root, starts);
-        if owners
-            .as_ref()
-            .map_or_else(|error| error.retained_count() != 0, |_| true)
-        {
-            for (key, ..) in &prepared {
-                self.plans
-                    .get_mut(key)
-                    .expect("contrato conferido")
-                    .attempts += 1;
-            }
+        let mut owners = queue.start_retaining_outputs(root, starts);
+        let visible = match &mut owners {
+            Ok(guards) => guards.as_mut_slice(),
+            Err(error) => error.retained_mut(),
+        };
+        // Uma falha anterior à publicação não devolve guardas. Se o rename
+        // aconteceu, o observador conserva o vínculo mesmo no caminho de erro.
+        for ((key, ..), guard) in prepared.iter().zip(visible) {
+            let plan = self.plans.get_mut(key).expect("contrato conferido");
+            plan.attempts += 1;
+            plan.previous = Some(guard.retain_continuity());
         }
         let owners = owners.map_err(FixtureError::Start)?;
         Ok(owners
