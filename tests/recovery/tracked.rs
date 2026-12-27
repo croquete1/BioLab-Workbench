@@ -1,6 +1,8 @@
 //! Fila com áreas. Os produtores são apenas escritas sintéticas locais.
 #[path = "tracked/changes.rs"]
 mod changes;
+#[path = "tracked/history.rs"]
+mod history;
 #[path = "tracked/reconcile.rs"]
 mod reconcile;
 #[path = "tracked/storage.rs"]

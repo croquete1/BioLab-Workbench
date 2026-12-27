@@ -49,6 +49,24 @@ li strong{font-size:.96rem;font-weight:600}
 code{font: .85rem/1.55 Consolas,monospace;color:#2a4855;overflow-wrap:anywhere;user-select:all}
 .free{display:block}
 .free code{display:block}
+.history .warning{background:#fff0d9;color:#793606;border-color:#a45017}
+.history .flag{background:#fff9ef}
+.history .flag:last-child{border-radius:0 0 .7rem .7rem}
+.history .flag strong{color:var(--amber)}
+.history ol{margin:0;padding:0}
+.history li{grid-template-columns:minmax(0,1.05fr) minmax(0,2fr) minmax(0,1.12fr)}
+.history ol li>div:first-child{display:flex;align-items:center;gap:.75rem}
+.history ol b{display:inline}
+.history ol li>span{text-align:right}
+.history .index{background:var(--sea);color:white;display:grid;place-items:center;flex:none;width:2rem;height:2rem;border-radius:50%;font-weight:600}
+.history .events,.history ol li>div:nth-child(2){font-size:.94rem;color:var(--sub)}
+.history .events small{font-size:.88rem;white-space:nowrap}
+.only{width:1.1rem;height:1.1rem;vertical-align:middle;accent-color:var(--sea);margin:0 .55rem 0 1.35rem}
+.only,.only+label{cursor:pointer}
+.only:focus-visible{outline:3px solid #155eca;outline-offset:3px}
+.only+label{display:inline-block;vertical-align:middle;max-width:calc(100% - 4.5rem);font-size:.95rem;color:var(--sea);font-weight:600;padding:.5rem 0}
+.only~ul{margin-top:.7rem}
+@media screen{.only:checked~ul li:not(.flag){display:none}}
 footer{padding:0 0 2.5rem}
 footer p{margin-bottom:.55rem}
 @media (max-width:54rem){
@@ -56,6 +74,8 @@ nav,.plan{grid-template-columns:1fr;gap:.5rem}
 nav a,.empty{padding:.75rem 1rem;gap:1rem}
 nav b{font-size:1.32rem;min-width:1.6rem}
 li{grid-template-columns:1fr 1fr;gap:.5rem}
+.history li{grid-template-columns:1fr 1fr}
+.history .events,.history ol li>div:nth-child(2){grid-row:2;grid-column:1/-1}
 code{grid-column:1/-1}
 }
 @media (max-width:33rem){
@@ -66,11 +86,17 @@ main{padding:1.6rem 0}
 .heading{align-items:flex-start;gap:.6rem;padding:1rem 1rem .5rem}
 h2{font-size:1.18rem}
 section p,li{padding-left:1rem;padding-right:1rem}
-li{grid-template-columns:1fr}
+li,.history li{grid-template-columns:1fr}
+.history ol li>span{text-align:left}
+.only{margin-left:1rem}
 .lead{font-size:1rem}
 nav{margin-top:1.15rem}
 }
 @media print{
+.only,.only+label{display:none}
+.history .index{background:white;border:1px solid currentColor;color:black}
+.history li{grid-template-columns:1fr 1.7fr 1fr}
+.history .events,.history ol li>div:nth-child(2){grid-row:auto;grid-column:auto}
 body{background:white;color:black}
 .bar,main,footer{width:100%}
 .bar,main{padding:.5rem 0}

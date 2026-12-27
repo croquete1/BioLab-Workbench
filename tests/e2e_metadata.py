@@ -644,6 +644,84 @@ class MetadataEndToEndTests(unittest.TestCase):
                                   'http:', 'https:', '_biolab-owner'):
                     self.assertNotIn(forbidden, html)
 
+    def history_example(self, arguments):
+        built = run(['cargo', '+1.100.1', 'build', '--locked', '--offline',
+                     '--example', 'recovery_history'], b'')
+        self.assertEqual(built.returncode, 0, built.stderr)
+        binary = CORE.parent / 'examples' / ('recovery_history' + CORE.suffix)
+        with tempfile.TemporaryDirectory() as directory:
+            env = dict(os.environ, TMPDIR=directory, TMP=directory, TEMP=directory)
+            result = subprocess.run([str(binary), *arguments], cwd=directory, env=env,
+                                    input=b'', capture_output=True, timeout=15)
+            self.assertEqual(list(Path(directory).iterdir()), [])
+            self.assertNotIn(directory.encode(), result.stdout)
+            return result
+
+    def test_history_demo_preserves_private_observations_and_shows_both_kinds_of_attention(self):
+        from base64 import b64encode
+        import re
+
+        result = self.history_example([])
+        self.assertEqual((result.returncode, result.stderr), (0, b''))
+        html = result.stdout.decode('utf-8')
+        self.assertEqual(html.count('<b>Tarefa '), 7)
+        self.assertEqual(html.count('class="flag"'), 2)
+        self.assertEqual(html.count('type="checkbox"'), 2)
+        self.assertEqual(html.count('Nome antigo presente'), 1)
+        self.assertEqual(html.count('Pasta não localizada'), 1)
+        self.assertIn('Demonstração sintética', html)
+        self.assertIn('<b>2</b> tarefas canceladas', html)
+        self.assertIn('<b>5</b> tarefas interrompidas', html)
+        self.assertIn('default-src \'none\'', html)
+        self.assertEqual(html.count('<style>'), 1)
+        style = html.split('<style>', 1)[1].split('</style>', 1)[0].encode()
+        pin = b64encode(sha256(style).digest()).decode('ascii')
+        self.assertIn(f"style-src 'sha256-{pin}'", html)
+        ids = re.findall(r' id="([^"]+)"', html)
+        self.assertEqual(len(ids), len(set(ids)))
+        for target in re.findall(r' (?:aria-controls|aria-labelledby|for|href)="([^"]+)"', html):
+            self.assertIn(target.removeprefix('#'), ids)
+        for private in ('alpha', 'fixture', 'attempt-', 'storage\t', 'unsafe-inline',
+                        'unsafe-eval', 'src=', '<script', '<form', 'https:', 'http:'):
+            self.assertNotIn(private, html)
+        invalid = self.history_example(['--archive', 'extra'])
+        self.assertEqual((invalid.returncode, invalid.stdout), (1, b''))
+
+    def test_history_reader_checks_the_real_archive_and_never_promotes_it_to_authority(self):
+        fixture = self.history_example(['--archive'])
+        self.assertEqual((fixture.returncode, fixture.stderr), (0, b''))
+        self.assertIn(b'alpha\tfixture', fixture.stdout)
+        summary = self.producer('check-tracked-history', fixture.stdout)
+        self.assertEqual(summary['outcome'], 'consistent')
+        self.assertEqual((summary['job_count'], summary['remaining_areas']), (8, 3))
+        self.assertEqual((summary['running'], summary['interrupted'], summary['pending_terminal']), (0, 2, 1))
+        self.assertEqual([step['remaining_areas'] for step in summary['steps']], [7, 7, 3])
+        self.assertEqual(summary['steps'][-1], dict(step=3, interrupted=0, cancelled=0, requeued=1,
+                                                  terminal_released=3, remaining_areas=3))
+        self.assertIsNone(summary['local'])
+        for key in ('snapshot_verified', 'same_queue_verified', 'chronology_verified', 'ownership_verified',
+                    'processes_confirmed_empty', 'review_verified', 'recovery_authorized',
+                    'cleanup_authorized', 'execution_authorized'):
+            self.assertIs(summary[key], False)
+        result = run([str(CORE), 'describe-recovery-history', '1', '--archive'], fixture.stdout)
+        self.assertEqual((result.returncode, result.stderr), (0, b''))
+        data = json.loads(result.stdout)
+        self.assertEqual(data.pop('offset'), 0)
+        self.assertIsNone(data.pop('next_offset'))
+        rows = data.pop('attempts')
+        self.assertEqual(data, summary)
+        self.assertEqual([row['job_id'] for row in rows], list(range(1, 8)))
+        self.assertEqual([row['released_at'] for row in rows], [3, 3, None, None, 3, 3, None])
+        self.assertTrue(all(row['observation'] is None for row in rows))
+        self.assertNotIn(b'alpha', result.stdout)
+        self.assertNotIn(b'fixture', result.stdout)
+        invalid = fixture.stdout.replace(b'alpha\tfixture', b'other\tfixture', 1)
+        for command in ('review-recovery-history', 'check-tracked-history'):
+            result = run([str(CORE), command, '1'], invalid)
+            self.assertEqual((result.returncode, result.stdout), (3, b''))
+            self.assertIn(b'passo 1', result.stderr)
+            self.assertNotIn(b'other', result.stderr)
+
     def test_queue_recovery_and_reader_from_real_producer(self):
         before = (FIXTURES / 'queue-before-v1.tsv').read_bytes().replace(b'\r\n', b'\n')
         snapshots = (before, before.replace(b'\trunning\t', b'\tinterrupted\t'))

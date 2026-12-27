@@ -46,8 +46,8 @@ class RustCITests(unittest.TestCase):
                 self.assertEqual(totals['src/main.rs'], (18, 0))
                 self.assertEqual(totals['tests/queue.rs'][0], 48 if platform == 'linux' else 46)
                 self.assertEqual(totals['tests/exchange_process.rs'][0], 19)
-                self.assertEqual(totals['tests/queue_cli.rs'], (19, 0))
-                self.assertEqual(totals['tests/recovery.rs'], (69 if platform == 'linux' else 68, 0))
+                self.assertEqual(totals['tests/queue_cli.rs'], (28, 0))
+                self.assertEqual(totals['tests/recovery.rs'], (73 if platform == 'linux' else 72, 0))
                 self.assertEqual(totals['tests/workspace.rs'][0], 31 if platform == 'linux' else 29)
 
     def test_missing_or_reduced_target_cannot_be_compensated(self):
@@ -119,7 +119,7 @@ class RustCITests(unittest.TestCase):
             run.assert_not_called()
 
     def test_success_identity_baselines_and_platform_differences(self):
-        for platform, expected in (('linux', 360), ('win32', 355)):
+        for platform, expected in (('linux', 373), ('win32', 368)):
             required = ci.required_successes(platform)
             self.assertEqual(set(required), set(ci.MIN_PASSED))
             self.assertEqual(sum(map(len, required.values())), expected)

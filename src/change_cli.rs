@@ -5,8 +5,8 @@ mod tests;
 
 use super::{invalid, read_bounded, write_diagnostic, CliError, SCHEMA_VERSION, USAGE};
 use biolab_core::queue::{
-    check_tracked_cancellation, ChangeError, ChangeReview, QueueChange, QueueError, MAX_JOBS,
-    MAX_JOB_ID, MAX_TRACKED_PAIR_BYTES,
+    check_tracked_cancellation, history::parse_attempt, ChangeError, ChangeReview, QueueChange,
+    QueueError, MAX_JOBS, MAX_TRACKED_PAIR_BYTES,
 };
 use biolab_core::recovery_view::{self, terminal::confirm, Source};
 use std::ffi::OsString;
@@ -26,27 +26,13 @@ struct Request {
     selection: Selection,
 }
 
-fn attempt(raw: OsString) -> Option<(u64, u32)> {
-    let (id, number) = raw.to_str()?.split_once('/')?;
-    let parsed = (id.parse::<u64>().ok()?, number.parse::<u32>().ok()?);
-    if parsed.0 == 0
-        || parsed.0 > MAX_JOB_ID
-        || parsed.1 == 0
-        || parsed.0.to_string() != id
-        || parsed.1.to_string() != number
-    {
-        return None;
-    }
-    Some(parsed)
-}
-
 fn attempts(args: impl Iterator<Item = OsString>) -> Option<Vec<(u64, u32)>> {
     let mut ids = Vec::new();
     for arg in args {
         if ids.len() == MAX_JOBS {
             return None;
         }
-        ids.push(attempt(arg)?);
+        ids.push(parse_attempt(arg.to_str()?)?);
     }
     (!ids.is_empty()).then_some(ids)
 }
@@ -90,9 +76,9 @@ pub(super) fn check(
     let pair = read_bounded(input, MAX_TRACKED_PAIR_BYTES)?;
     let summary = check_tracked_cancellation(&pair, &selection)
         .map_err(|_| invalid("par de filas ou seleção de tentativas inválidos"))?
-        .ok_or(CliError::Divergent(
-            "as filas divergem do cancelamento previsto",
-        ))?;
+        .ok_or_else(|| {
+            CliError::Divergent("as filas divergem do cancelamento previsto".to_owned())
+        })?;
     Ok(format!(
         concat!(
             r#"{{"schema_version":1,"scope":"tracked_cancellation_check","outcome":"consistent","#,

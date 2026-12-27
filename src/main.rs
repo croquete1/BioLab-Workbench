@@ -37,6 +37,11 @@ const USAGE: &str = concat!(
     "       biolab-core describe-tracked-queue <versão> (fila com áreas em stdin)\n",
     "       biolab-core check-tracked-recovery <versão> (duas filas separadas por === em stdin)\n",
     "       biolab-core check-tracked-cancellation <versão> <id/tentativa>... (duas filas separadas por === em stdin)\n",
+    "       biolab-core capture-recovery-history <versão> <fila> <raiz> begin | interrupt | cancel <id/tentativa>... | reconcile <retry/id/tentativa|finish/id/tentativa>...\n",
+    "                    (após begin, histórico anterior em stdin. Saída privada com chaves e identidades locais)\n",
+    "       biolab-core check-tracked-history <versão> (histórico em stdin)\n",
+    "       biolab-core describe-recovery-history <versão> (--archive | <fila> <raiz>) [posição] (histórico em stdin)\n",
+    "       biolab-core review-recovery-history <versão> [<fila> <raiz>] (histórico em stdin, HTML em stdout)\n",
     "       biolab-core describe-recovery-diff <versão> [posição] (as mesmas duas filas em stdin)\n",
     "       biolab-core describe-recovery <versão> <raiz-local> [posição] (fila com áreas em stdin)\n",
     "       biolab-core review-recovery <versão> <raiz-local> [--pair] (relatório HTML em stdout)\n",
@@ -48,7 +53,7 @@ const USAGE: &str = concat!(
 #[derive(Debug)]
 enum CliError {
     Invalid(String),
-    Divergent(&'static str),
+    Divergent(String),
     Read,
 }
 
@@ -450,7 +455,7 @@ fn run(
             }
         }
         Err(CliError::Divergent(message)) => {
-            if write_diagnostic(errors, message).is_err() {
+            if write_diagnostic(errors, &message).is_err() {
                 1
             } else {
                 3
@@ -465,6 +470,17 @@ fn run(
 
 fn main() -> ExitCode {
     let mut args = env::args_os().skip(1).peekable();
+    if args
+        .peek()
+        .is_some_and(|arg| arg == "capture-recovery-history")
+        && io::stdout().is_terminal()
+    {
+        let _ = write_diagnostic(
+            &mut io::stderr().lock(),
+            "a captura inclui dados locais. Guarde a saída num destino privado novo",
+        );
+        return ExitCode::from(2);
+    }
     if args.next_if(|arg| arg == "record-recovery").is_some() {
         let terminal = io::stdin().is_terminal() && io::stdout().is_terminal();
         return ExitCode::from(change_cli::record(

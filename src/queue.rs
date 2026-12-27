@@ -7,6 +7,7 @@
 
 mod change;
 mod diff;
+pub mod history;
 mod review;
 mod storage;
 mod tracked;

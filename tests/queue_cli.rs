@@ -2,6 +2,8 @@
 
 #[path = "queue_cli/changes.rs"]
 mod changes;
+#[path = "queue_cli/history.rs"]
+mod history;
 
 use std::fs;
 use std::io::Write;

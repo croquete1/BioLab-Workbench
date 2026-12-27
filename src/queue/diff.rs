@@ -71,7 +71,7 @@ fn fields(
     if previous.adapter_id != current.adapter_id {
         result.push(Adapter);
     }
-    if recovered_state(previous.state) != current.state {
+    if previous.state != current.state {
         result.push(State);
     }
     // O parser já exige que a tentativa do registo coincida com a da tarefa.
@@ -103,7 +103,17 @@ fn fields(
 /// Valida os dois documentos completos antes de produzir uma lista ordenada.
 /// Um ID ausente ou novo não é comparado com a tarefa que ocupa a mesma linha.
 pub fn describe_tracked_reopening(bytes: &[u8]) -> Result<ReopeningDifferences, QueueError> {
-    let (before, after) = TrackedSnapshot::parse_pair(bytes)?;
+    let (mut expected, after) = TrackedSnapshot::parse_pair(bytes)?;
+    for job in &mut expected.jobs {
+        job.state = recovered_state(job.state);
+    }
+    Ok(compare_snapshots(&expected, &after))
+}
+
+pub(super) fn compare_snapshots(
+    before: &TrackedSnapshot,
+    after: &TrackedSnapshot,
+) -> ReopeningDifferences {
     let mut changes = Vec::new();
     let mut remaining = after.jobs.iter().peekable();
     for previous in &before.jobs {
@@ -131,10 +141,10 @@ pub fn describe_tracked_reopening(bytes: &[u8]) -> Result<ReopeningDifferences, 
         job_id: job.id,
         fields: vec![ChangedField::Added],
     }));
-    Ok(ReopeningDifferences {
+    ReopeningDifferences {
         before_jobs: before.jobs.len(),
         after_jobs: after.jobs.len(),
         root_changed: before.tracking.root != after.tracking.root,
         changes,
-    })
+    }
 }

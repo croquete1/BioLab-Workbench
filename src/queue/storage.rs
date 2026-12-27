@@ -44,6 +44,13 @@ pub(super) struct Origin {
     file: FileId,
 }
 
+impl Origin {
+    /// Sentido único. Um registo histórico nunca constrói uma origem de escrita.
+    pub(super) fn observed_ids(self) -> [FileId; 3] {
+        [self.site.parent, self.site.lock, self.file]
+    }
+}
+
 // O documento é substituído a cada gravação. A pasta e o bloqueio têm
 // de continuar os mesmos enquanto houver guardas em custódia.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

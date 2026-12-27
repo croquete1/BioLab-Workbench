@@ -1,0 +1,126 @@
+//! Exercício descartável com sete áreas sintéticas. Nenhum produtor externo,
+//! caminho de entrada, tarefa científica ou direito de limpeza sobre dados reais.
+#![forbid(unsafe_code)]
+
+use biolab_core::{
+    queue::{
+        history::{Capture, RecoveryHistory},
+        ProcessCleanup, Queue, TrackedSnapshot,
+    },
+    recovery_view::{history_html, Source},
+    workspace::{OutputPlan, Quota, TaskWorkspace},
+};
+use std::error::Error;
+use std::fs;
+use std::io::{self, IsTerminal, Write};
+use std::path::Path;
+use std::process::ExitCode;
+
+fn exercise(root: &Path, archive: bool) -> Result<String, Box<dyn Error>> {
+    let path = root.join("queue");
+    let areas = root.join("areas");
+    fs::create_dir(&areas)?;
+    let mut queue = Queue::create_tracked(&path, &areas)?;
+    let keys = [
+        "alpha", "beta", "gamma", "delta", "epsilon", "zeta", "eta", "theta",
+    ];
+    queue.submit_batch(&keys.map(|key| (key, "fixture")))?;
+    let quota = Quota {
+        max_total_bytes: 8,
+        max_files: 1,
+        max_entries: 2,
+    };
+    let mut requests = Vec::new();
+    for job in &queue.jobs()[..7] {
+        requests.push((job.clone(), OutputPlan::new(&["item"], quota)?));
+    }
+    let mut owners = queue.start_custodied_batch(&areas, requests)?;
+    let [a, b, c, _, e, f, _] = owners.as_mut_slice() else {
+        return Err("número de áreas inesperado".into());
+    };
+    a.write_output(&queue, "item", b"fixture")?;
+    let mut partial = b.begin_output(&queue, "item", 7)?;
+    partial.append(&queue, b"p")?;
+    drop(partial);
+    queue.succeed(5)?;
+    queue.fail(6)?;
+    let selected = queue.inspect_areas(&areas)?.areas[0].name.clone();
+    let former = fs::read_dir(&areas)?
+        .collect::<Result<Vec<_>, _>>()?
+        .into_iter()
+        .find(|entry| entry.file_name() == selected.as_str())
+        .ok_or("área da demonstração não encontrada")?
+        .path();
+    let initial = Capture::Begin.from_queue(&queue, &areas)?;
+    drop(queue);
+    let mut queue = Queue::open_tracked(&path)?;
+    let interrupted = Capture::After {
+        previous: initial.as_bytes(),
+        decision: "interrupt",
+    }
+    .from_queue(&queue, &areas)?;
+    let current = TrackedSnapshot::parse(&fs::read(&path)?)?;
+    queue.cancel_reviewed(&current, &[2, 4])?;
+    let cancelled = Capture::After {
+        previous: interrupted.as_bytes(),
+        decision: "cancel\t2/1\t4/1",
+    }
+    .from_queue(&queue, &areas)?;
+
+    // Não há processos na demonstração. Perder a confirmação da terceira
+    // área deixa um registo ainda pendente e uma pasta não localizada.
+    let empty = ProcessCleanup::ConfirmedEmpty;
+    drop(queue.release_custodied(c.recovery(&queue)?, empty)?);
+    queue.reconcile_custodied(
+        vec![(a.recovery(&queue)?, empty)],
+        vec![
+            (b.terminal(&queue)?, empty),
+            (e.terminal(&queue)?, empty),
+            (f.terminal(&queue)?, empty),
+        ],
+    )?;
+    drop(owners);
+    drop(queue);
+    let history = Capture::After {
+        previous: cancelled.as_bytes(),
+        decision: "reconcile\tretry/1/1\tfinish/2/1\tfinish/5/1\tfinish/6/1",
+    }
+    .from_path(&path, &areas)?;
+    if archive {
+        return Ok(history);
+    }
+    // Nova pasta do próprio exemplo. O nome reaparece após a publicação.
+    fs::create_dir(former)?;
+    let extra = TaskWorkspace::create(&areas, "attempt")?;
+    let inspected = RecoveryHistory::parse(history.as_bytes())?.inspect_current(&path, &areas)?;
+    let html = history_html(&inspected, Source::Synthetic)?;
+    extra.finish()?;
+    Ok(html)
+}
+
+fn demo() -> Result<(), Box<dyn Error>> {
+    let mut args = std::env::args_os().skip(1);
+    let archive = match (args.next(), args.next()) {
+        (None, None) => false,
+        (Some(arg), None) if arg == "--archive" && !io::stdout().is_terminal() => true,
+        _ => return Err("opção inválida".into()),
+    };
+    let work = TaskWorkspace::create(&std::env::temp_dir(), "history-demo")?;
+    let report = exercise(work.path(), archive);
+    work.finish()?;
+    let mut out = io::stdout().lock();
+    out.write_all(report?.as_bytes())?;
+    out.flush()?;
+    Ok(())
+}
+
+fn main() -> ExitCode {
+    if demo().is_err() {
+        let _ = writeln!(
+            io::stderr(),
+            "Não foi possível concluir a demonstração local."
+        );
+        return ExitCode::FAILURE;
+    }
+    ExitCode::SUCCESS
+}

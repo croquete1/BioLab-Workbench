@@ -1,6 +1,8 @@
 //! Relatório autónomo. Só recebe fotografias validadas e nunca interpola
 //! caminhos livres, chaves, identificadores de adaptadores ou conteúdo das áreas.
+mod history;
 pub mod terminal;
+pub use history::history_html;
 
 use crate::queue::{
     AreaReview, AreaStatus, ChangeReview, RecoveryReport, ReopeningSummary, State, TrackedSnapshot,
@@ -13,9 +15,9 @@ pub const MAX_HTML_BYTES: usize = 8 * 1024 * 1024;
 const STYLE: &str = include_str!("recovery_view/style.css");
 const HEAD: &str = r#"<!doctype html>
 <html lang="pt-PT"><head><meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; base-uri 'none'; form-action 'none'; style-src 'sha256-UYQeZxYIyS0JfcKLKogrj7Cn7usCfFXSlyrnrFYgbLA='">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; base-uri 'none'; form-action 'none'; style-src 'sha256-Iy0WdONJJ2HODE1jixFehJwNjFxnwpyDpPRQz7AHzWM='">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Recuperação da fila · BioLab Workbench</title><style>"#;
+<title>"#;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Source {
@@ -120,13 +122,10 @@ pub fn change_html(review: &ChangeReview, source: Source) -> Result<String, Work
     render(review.report(), None, source, Some(review))
 }
 
-fn render(
-    report: &RecoveryReport,
-    reopening: Option<ReopeningSummary>,
-    source: Source,
-    review: Option<&ChangeReview>,
-) -> Result<String, WorkspaceError> {
+fn start(source: Source, title: &'static str) -> String {
     let mut out = String::from(HEAD);
+    out.push_str(title);
+    out.push_str(" · BioLab Workbench</title><style>");
     out.push_str(STYLE.trim().replace("\r\n", "\n").as_str());
     out.push_str(r#"</style></head><body>
 <header><div class="bar"><span class="brand">BioLab Workbench</span><small>Só de leitura</small></div></header>
@@ -135,6 +134,16 @@ fn render(
     if source == Source::Synthetic {
         out.push_str(r#"<span class="source">Demonstração sintética</span>"#);
     }
+    out
+}
+
+fn render(
+    report: &RecoveryReport,
+    reopening: Option<ReopeningSummary>,
+    source: Source,
+    review: Option<&ChangeReview>,
+) -> Result<String, WorkspaceError> {
+    let mut out = start(source, "Recuperação da fila");
     let title = match review.map(ChangeReview::destination) {
         Some(State::Cancelled) => "Rever cancelamentos",
         Some(State::Interrupted) => "Rever interrupções",
@@ -198,6 +207,10 @@ fn render(
         )
         .expect("formatação de texto");
     }
+    finish(out)
+}
+
+fn finish(mut out: String) -> Result<String, WorkspaceError> {
     out.push_str("<p>Fotografia local sem atualização automática. A origem e a ordem das capturas não foram autenticadas. Conserve este relatório em privado.</p></footer></body></html>");
     if out.len() + 1 > MAX_HTML_BYTES {
         return Err(WorkspaceError::QuotaExceeded);

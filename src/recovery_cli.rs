@@ -1,5 +1,6 @@
 //! Diagnóstico só de leitura. As fotografias chegam por stdin e a raiz é
 //! sempre indicada localmente pelo operador, nunca pelo documento.
+mod history;
 
 use super::{
     append_queue_json, append_workspace_inventory_json, invalid, read_bounded, CliError, USAGE,
@@ -11,8 +12,9 @@ use std::io::Read;
 use std::path::PathBuf;
 
 const MAX_REPORT_BYTES: usize = 65_536;
-const REOPENING_MISMATCH: CliError =
-    CliError::Divergent("as filas divergem da reabertura prevista");
+fn reopening_mismatch() -> CliError {
+    CliError::Divergent("as filas divergem da reabertura prevista".to_owned())
+}
 
 #[derive(Clone, Copy)]
 enum Format {
@@ -21,6 +23,7 @@ enum Format {
 }
 
 enum Request {
+    History(history::Request),
     Jobs(Format),
     Check(Format),
     Diff(usize),
@@ -44,6 +47,12 @@ fn parse(command: &str, mut args: impl Iterator<Item = OsString>) -> Result<Requ
             .map(Option::unwrap_or_default)
     };
     let request = match command {
+        "capture-recovery-history"
+        | "check-tracked-history"
+        | "describe-recovery-history"
+        | "review-recovery-history" => {
+            Request::History(history::Request::parse(command, &mut args)?)
+        }
         "describe-queue" => Request::Jobs(Format::Legacy),
         "describe-tracked-queue" => Request::Jobs(Format::Tracked),
         "check-queue-recovery" => Request::Check(Format::Legacy),
@@ -82,6 +91,7 @@ pub(super) fn response(
     let mut output = String::new();
     let unavailable = |_| invalid("raiz de áreas inválida ou inventário inconclusivo");
     match parse(command, args)? {
+        Request::History(request) => request.response(input),
         Request::Jobs(Format::Legacy) => {
             let bytes = read_bounded(input, queue::MAX_FILE_BYTES as usize)?;
             let jobs = queue::parse_document(&bytes).map_err(|error| invalid(error.to_string()))?;
@@ -116,7 +126,7 @@ pub(super) fn response(
                 let bytes = read_bounded(input, queue::MAX_TRACKED_PAIR_BYTES)?;
                 queue::TrackedSnapshot::parse_reopening(&bytes)
                     .map_err(|_| invalid("par de filas inválido ou demasiado extenso"))?
-                    .ok_or(REOPENING_MISMATCH)?
+                    .ok_or_else(reopening_mismatch)?
             } else {
                 read_tracked(input)?
             };
@@ -149,7 +159,7 @@ fn check_reopening(input: &mut impl Read, tracked: bool) -> Result<String, CliEr
         queue::check_reopening(&read_bounded(input, queue::MAX_REOPENING_BYTES as usize)?)
     }
     .map_err(|_| invalid("par de filas inválido ou demasiado extenso"))?
-    .ok_or(REOPENING_MISMATCH)?;
+    .ok_or_else(reopening_mismatch)?;
     let scope = if tracked {
         "tracked_queue_reopening_check"
     } else {

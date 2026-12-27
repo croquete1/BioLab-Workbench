@@ -181,7 +181,7 @@ impl ChangeReview {
     }
 }
 
-fn select(
+pub(super) fn select(
     jobs: &[super::Job],
     change: QueueChange<'_>,
 ) -> Result<(BTreeSet<u64>, State), ChangeError> {

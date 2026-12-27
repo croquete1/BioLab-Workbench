@@ -16,11 +16,11 @@ MIN_PASSED = {
     'tests/canonical_properties.rs': 7, 'tests/comparison_cli.rs': 11,
     'tests/evidence_cli.rs': 5, 'tests/exchange_log_cli.rs': 9,
     'tests/manifest_cli.rs': 11, 'tests/metadata_baseline.rs': 1,
-    'tests/queue.rs': 48, 'tests/queue_cli.rs': 19, 'tests/workspace.rs': 31,
-    'tests/exchange_process.rs': 19, 'tests/recovery.rs': 69,
+    'tests/queue.rs': 48, 'tests/queue_cli.rs': 28, 'tests/workspace.rs': 31,
+    'tests/exchange_process.rs': 19, 'tests/recovery.rs': 73,
     'doc:biolab_core': 0,
 }
-WINDOWS_FLOORS = {'tests/queue.rs': 46, 'tests/workspace.rs': 29, 'tests/recovery.rs': 68}
+WINDOWS_FLOORS = {'tests/queue.rs': 46, 'tests/workspace.rs': 29, 'tests/recovery.rs': 72}
 IGNORED = {
     'tests/exchange_log_cli.rs': {
         'exchange_log_baseline_manual': 'medição manual opt-in, sem limite temporal em CI partilhado',
