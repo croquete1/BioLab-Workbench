@@ -176,6 +176,23 @@ A imagem local `apollo-acceptance-gh-689:20261226` tem digest `sha256:70dbf50b5d
 
 `python3 -X utf8 -m scripts.check_roadmap --main-ref 6fc9b2ace7e4bc77f627f80f83c955e0c932fe49` confirmou 4/47 critérios. F02.2 e F02.3 continuam abertas. Ainda faltam Rust 1.89.0 e 1.90.0 nos dois SO, navegador Linux compatível, reconciliação após perda da guarda, revisão independente e qualificação da contenção e libertação de recursos. A fila não adota nem apaga automaticamente áreas órfãs; uma confirmação de processo fornecida pelo chamador não autentica uma observação do SO. Sem GitHub Actions, publicação, integração, contactos externos, execução científica ou fecho de critérios.
 
+### F02.2 — Inventário de áreas candidatas após perda das guardas
+
+Continuação local da reserva #11 em `codex/f02-11-supervisao-nativa`, a partir de `9c7f8d484cb58c24ca1e250977084a769d003e37`. Âmbito acrescentado: `src/main.rs`, `src/workspace.rs`, `src/workspace/inventory.rs`, `tests/queue_cli.rs`, validadores da matriz Rust e documentação de F02. A fotografia local de `origin/main` permanece `6fc9b2ace7e4bc77f627f80f83c955e0c932fe49`; não houve contacto externo nem atualização de PRs ou reservas.
+
+`describe-workspaces 1 caminho` identifica nomes que seguem a convenção de criação e apresenta apenas metadados. O varrimento rejeita mais de 10 000 entradas e limita a saída a 256 candidatos, reportando os omitidos. Marcador presente significa apenas ficheiro pequeno, regular e de ligação única; não confirma posse, tarefa, fila ou estado dos processos. O comando não lê marcadores nem saídas, não percorre subpastas, não altera ficheiros e fixa como falsas a verificação de snapshot, posse, ausência de processos, retoma, limpeza e execução.
+
+| Validação local | Linux x86-64 | Windows x86-64 |
+|---|---|---|
+| Ambiente | Debian 13 local, Python 3.13.5, Rust/Cargo 1.100.1; UID 65534, sem rede e fonte/cache só de leitura | Windows 11 x64, CPython 3.14.4, Rust/Cargo 1.100.1 |
+| Formatação, Clippy estrito, build locked/offline debug e release | Aprovados | Aprovados |
+| Runner Rust, 15 alvos | 305 aprovados, 8 omissões previstas | 301 aprovados, 8 omissões previstas |
+| Validação de CI e documentação Python | Não executada neste lote | 82 testes aprovados |
+| Dependências, recuperação da fila e árvore de processos Python | Não executados neste lote | 21 testes aprovados |
+| Roadmap | Não executado neste lote | `check_roadmap` confirmou 4/47 contra a fotografia local de `origin/main` |
+
+Os testes Rust incluem estados ausente, presente não verificado e hard link, preservação de conteúdo, 257 candidatos adicionais para a fronteira de saída, recusa acima de 10 000 entradas e argumentos CLI inválidos. `git diff --check` passou. A enumeração é uma pista de revisão humana, não reconcilia áreas. F02.2/F02.3 continuam abertas: falta associação autenticada, observação da árvore de processos e reconciliação após perda das guardas. Nenhum critério foi encerrado; não houve execução científica, GitHub Actions, publicação ou integração.
+
 ## F02.2 · Conferência local da reabertura
 
 Reserva local #11 da frente A2 pelo agente em `codex/f02-11-recuperacao-local`, base `d8f5125fcd5f7d1d24b6824482fedc07ecc91ba1`. Âmbito em `scripts/queue_recovery*.py`, testes de fila e navegador, exemplos próprios em `tests/fixtures/queue-*`, README, núcleo, validação, engenharia, estado e roadmap. Sem alteração à execução, permissões, isolamento, filas do operador ou contratos v1. A comparação existente apresenta pares de estados, mas não responde se a segunda descrição corresponde à reabertura imediata.

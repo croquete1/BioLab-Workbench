@@ -7,9 +7,14 @@
 //! garante limpeza se o processo terminar abruptamente (isso exige recuperação à parte).
 
 mod creation;
+mod inventory;
 mod removal;
 mod writing;
 
+pub use inventory::{
+    inspect_workspace_root, WorkspaceCandidate, WorkspaceInventory, WorkspaceMarkerStatus,
+    MAX_REPORTED_WORKSPACE_CANDIDATES, MAX_WORKSPACE_SCAN_ENTRIES,
+};
 pub(crate) use writing::{Custody, PendingWrite, RemovalSite};
 
 use std::collections::BTreeSet;

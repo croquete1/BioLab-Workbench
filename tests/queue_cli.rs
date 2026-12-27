@@ -1,7 +1,37 @@
 //! `describe-queue 1`: descrição só de leitura de um ficheiro de fila recebido por stdin.
 
+use std::fs;
 use std::io::Write;
+use std::path::PathBuf;
 use std::process::{Command, Output, Stdio};
+use std::sync::atomic::{AtomicU64, Ordering};
+
+struct TemporaryRoot(PathBuf);
+
+impl TemporaryRoot {
+    fn new() -> Self {
+        static NEXT: AtomicU64 = AtomicU64::new(0);
+        for _ in 0..32 {
+            let path = std::env::temp_dir().join(format!(
+                "biolab-workspace-cli-{}-{}",
+                std::process::id(),
+                NEXT.fetch_add(1, Ordering::Relaxed)
+            ));
+            match fs::create_dir(&path) {
+                Ok(()) => return Self(path),
+                Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => continue,
+                Err(error) => panic!("temporary root: {error}"),
+            }
+        }
+        panic!("could not create temporary root")
+    }
+}
+
+impl Drop for TemporaryRoot {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.0);
+    }
+}
 
 fn run(args: &[&str], input: &[u8]) -> Output {
     let mut child = Command::new(env!("CARGO_BIN_EXE_biolab-core"))
@@ -14,6 +44,39 @@ fn run(args: &[&str], input: &[u8]) -> Output {
     // Uma escrita pode falhar se o processo rejeitar os argumentos sem ler; não importa aqui.
     let _ = child.stdin.take().unwrap().write_all(input);
     child.wait_with_output().unwrap()
+}
+
+#[test]
+fn describes_workspace_candidates_without_authorizing_recovery_or_cleanup() {
+    let root = TemporaryRoot::new();
+    let candidate = root.0.join("attempt-1-a-2");
+    fs::create_dir(&candidate).unwrap();
+    fs::write(candidate.join("_biolab-owner"), b"unverified token").unwrap();
+    fs::write(candidate.join("partial-output"), b"preserve-me").unwrap();
+    fs::write(root.0.join("unclassified"), b"leave-me").unwrap();
+    let root_arg = root.0.to_str().unwrap();
+
+    let result = run(&["describe-workspaces", "1", root_arg], b"");
+    assert_eq!(result.status.code(), Some(0));
+    assert!(result.stderr.is_empty());
+    let json = String::from_utf8(result.stdout).unwrap();
+    assert_eq!(
+        json,
+        concat!(
+            r#"{"schema_version":1,"scope":"possible_workspace_inventory","candidate_count":1,"omitted_candidates":0,"unclassified_entries":1,"candidates":[{"name":"attempt-1-a-2","owner_marker":"present_unverified"}],"snapshot_verified":false,"ownership_verified":false,"processes_confirmed_empty":false,"recovery_authorized":false,"cleanup_authorized":false,"execution_authorized":false}"#,
+            "\n"
+        )
+    );
+    assert!(!json.contains(root_arg));
+    assert_eq!(
+        fs::read(candidate.join("partial-output")).unwrap(),
+        b"preserve-me"
+    );
+    assert_eq!(
+        fs::read(candidate.join("_biolab-owner")).unwrap(),
+        b"unverified token"
+    );
+    assert_eq!(fs::read(root.0.join("unclassified")).unwrap(), b"leave-me");
 }
 
 #[test]
@@ -201,6 +264,13 @@ fn reopening_checks_the_last_record_at_capacity() {
 #[test]
 fn rejects_invalid_input_versions_and_arguments_without_output() {
     for (args, input) in [
+        (vec!["describe-workspaces", "2", "."], &b""[..]),
+        (vec!["describe-workspaces", "1"], b""),
+        (vec!["describe-workspaces", "1", ".", "extra"], b""),
+        (
+            vec!["describe-workspaces", "1", "biolab-missing-workspace-root"],
+            b"",
+        ),
         (vec!["describe-queue", "2"], &b"biolab-queue\t1\n"[..]),
         (vec!["describe-queue"], b"biolab-queue\t1\n"),
         (vec!["describe-queue", "1", "extra"], b"biolab-queue\t1\n"),

@@ -355,6 +355,10 @@ Conservar `CustodiedAttempt` no observador que sobrevive à perda do supervisor.
 
 As [provas de custódia](../tests/recovery/custody.rs) distinguem a perda de uma abertura da perda do próprio observador. A ausência de uma pasta, um marcador ou o conteúdo do TSV não recriam a prova em memória. Se desaparecer também a guarda, preservar a área e não iniciar a tentativa seguinte por este percurso. As operações administrativas do TSV não são um mecanismo de reconciliação de processos.
 
+Após a perda da guarda, `biolab-core describe-workspaces 1 <raiz-local>` produz um inventário de leitura das entradas diretas cujo nome corresponde à convenção de criação do projeto. Examina até 10 000 entradas e lista no máximo 256 candidatos, contando os omitidos. Para cada candidato, só consulta se o diretório e `_biolab-owner` continuam observáveis como objetos regulares; não lê o marcador nem os ficheiros de saída. Entradas sem nome reconhecido são contadas sem publicar o nome ou o caminho.
+
+O resultado marca a amostra, a posse, a ausência de processos, a retoma, a limpeza e a execução como não comprovadas ou não autorizadas. Um marcador presente pode ter sido copiado e não liga a pasta a uma tarefa ou tentativa da fila. A chamada não reabre a fila, não observa processos, não adota nem remove áreas e não cria uma confirmação. É uma pista para revisão humana local, não uma reconciliação. Em caso de omissão, mudança ou observação inconclusiva, conservar os dados.
+
 Para produção, a revisão independente deve cobrir a associação antes da primeira instrução não confiável, a continuidade da supervisão se o proprietário morrer, a terminação de toda a árvore e a prova de ausência de processos antes de libertar recursos ou retomar. Testar falha de captura, perda do supervisor, falha de observação, cancelamento concorrente, timeout e falha de limpeza. Uma observação inconclusiva não autoriza retoma. A API atual só regista metadados. O executor e alterações de isolamento estão fora da vertente A do [roadmap](ROADMAP.md).
 
 #### Retoma em lote sob custódia

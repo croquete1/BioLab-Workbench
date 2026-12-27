@@ -9,14 +9,17 @@ use biolab_core::comparison::{
     compare_document, describe_document, describe_pair, ComparisonDetails, MAX_COMPARISON_BYTES,
 };
 use biolab_core::manifest::{count_manifest, parse_manifest, MAX_MANIFEST_BYTES};
-use biolab_core::{exchange_log, queue, validate_reference, EvidenceReference, SCHEMA_VERSION};
+use biolab_core::{
+    exchange_log, queue, validate_reference, workspace, EvidenceReference, SCHEMA_VERSION,
+};
 use std::env;
 use std::ffi::OsString;
 use std::fmt::Write as _;
 use std::io::{self, Read, Write};
+use std::path::Path;
 use std::process::ExitCode;
 
-const USAGE: &str = "Utilização: biolab-core check-reference <versão> <identificador> <sha256>\n       biolab-core check-manifest <versão> (TSV em stdin)\n       biolab-core describe-manifest <versão> (TSV em stdin)\n       biolab-core compare-manifests <versão> (dois TSV separados por --- em stdin)\n       biolab-core describe-comparison <versão> (mesmo transporte de comparação)\n       biolab-core describe-pair <versão> (mesmo transporte de comparação)\n       biolab-core check-adapter <versão> (descritor TSV em stdin)\n       biolab-core describe-adapter <versão> (descritor TSV em stdin)\n       biolab-core describe-adapter-catalog <versão> (descritores TSV separados por --- em stdin)\n       biolab-core describe-queue <versão> (ficheiro da fila em stdin)\n       biolab-core check-queue-recovery <versão> (dois TSV separados por --- em stdin)\n       biolab-core check-exchange-log <versão> (lote binário sintético em stdin)";
+const USAGE: &str = "Utilização: biolab-core check-reference <versão> <identificador> <sha256>\n       biolab-core check-manifest <versão> (TSV em stdin)\n       biolab-core describe-manifest <versão> (TSV em stdin)\n       biolab-core compare-manifests <versão> (dois TSV separados por --- em stdin)\n       biolab-core describe-comparison <versão> (mesmo transporte de comparação)\n       biolab-core describe-pair <versão> (mesmo transporte de comparação)\n       biolab-core check-adapter <versão> (descritor TSV em stdin)\n       biolab-core describe-adapter <versão> (descritor TSV em stdin)\n       biolab-core describe-adapter-catalog <versão> (descritores TSV separados por --- em stdin)\n       biolab-core describe-queue <versão> (ficheiro da fila em stdin)\n       biolab-core check-queue-recovery <versão> (dois TSV separados por --- em stdin)\n       biolab-core describe-workspaces <versão> <raiz-local> (inventário só de leitura)\n       biolab-core check-exchange-log <versão> (lote binário sintético em stdin)";
 
 #[derive(Debug)]
 enum CliError {
@@ -171,6 +174,33 @@ fn append_queue_json(output: &mut String, jobs: &[queue::Job]) {
             .expect("formatar numa String não falha");
     }
     output.push_str(r#"},"execution_authorized":false,"review_verified":false}"#);
+}
+
+fn append_workspace_inventory_json(output: &mut String, inventory: &workspace::WorkspaceInventory) {
+    write!(
+        output,
+        r#"{{"schema_version":1,"scope":"possible_workspace_inventory","candidate_count":{},"omitted_candidates":{},"unclassified_entries":{},"candidates":["#,
+        inventory.candidate_count,
+        inventory.omitted_candidates,
+        inventory.unclassified_entries,
+    )
+    .expect("formatar numa String não falha");
+    for (index, candidate) in inventory.candidates.iter().enumerate() {
+        if index != 0 {
+            output.push(',');
+        }
+        // O inventário só contém nomes ASCII validados pela convenção do projeto.
+        write!(
+            output,
+            r#"{{"name":"{}","owner_marker":"{}"}}"#,
+            candidate.name,
+            candidate.marker.as_str(),
+        )
+        .expect("formatar numa String não falha");
+    }
+    output.push_str(
+        r#"],"snapshot_verified":false,"ownership_verified":false,"processes_confirmed_empty":false,"recovery_authorized":false,"cleanup_authorized":false,"execution_authorized":false}"#,
+    );
 }
 
 fn response(
@@ -368,6 +398,28 @@ fn response(
         let jobs = queue::parse_document(&bytes).map_err(|error| invalid(error.to_string()))?;
         let mut output = String::new();
         append_queue_json(&mut output, &jobs);
+        return Ok(output);
+    }
+
+    if command == "describe-workspaces" {
+        let version = args.next().ok_or_else(|| invalid(USAGE))?;
+        let root = args.next().ok_or_else(|| invalid(USAGE))?;
+        if args.next().is_some() {
+            return Err(invalid(USAGE));
+        }
+        let version = version
+            .to_str()
+            .ok_or_else(|| invalid("argumentos com codificação inválida"))?;
+        if version != SCHEMA_VERSION {
+            return Err(invalid("versão de contrato não suportada"));
+        }
+        let inventory = workspace::inspect_workspace_root(Path::new(&root))
+            .map_err(|_| invalid("raiz de áreas inválida ou inventário inconclusivo"))?;
+        let mut output = String::new();
+        append_workspace_inventory_json(&mut output, &inventory);
+        if output.len() > 65_536 {
+            return Err(invalid("inventário de áreas demasiado extenso"));
+        }
         return Ok(output);
     }
 

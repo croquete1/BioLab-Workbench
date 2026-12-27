@@ -107,6 +107,8 @@ COMMON = {
         'workspace::removal::tests::late_entries_are_never_swept_even_when_their_name_was_allowed',
         'workspace::removal::tests::late_growth_or_hard_link_prevents_disposal',
         'workspace::removal::tests::unpublished_cleanup_keeps_unexpected_entries_and_copied_markers',
+        'workspace::inventory::tests::reports_marker_states_without_reading_or_removing_workspace_content',
+        'workspace::inventory::tests::rejects_non_directory_roots_and_unrecognized_names_never_become_candidates',
         'workspace::tests::byte_sum_fails_closed_at_the_boundary_and_on_overflow',
         'workspace::tests::original_marker_identity_is_required_even_before_handover',
         'workspace::writing::tests::failed_sync_after_last_chunk_cannot_complete_or_recover',
@@ -251,6 +253,7 @@ COMMON = {
         'describes_empty_queue',
         'describes_jobs_and_counts_exactly',
         'describes_maximum_queue_with_all_states_and_sparse_ids',
+        'describes_workspace_candidates_without_authorizing_recovery_or_cleanup',
         'rejects_invalid_input_versions_and_arguments_without_output',
     )),
     'tests/recovery.rs': frozenset((
