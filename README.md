@@ -14,7 +14,7 @@ O BioLab Workbench pretende reunir ferramentas de investigação computacional n
 > [!IMPORTANT]
 > **Protótipo técnico em desenvolvimento.** O diagnóstico de hardware, os contratos de metadados e a demonstração offline já funcionam. Ainda não há motores científicos integrados, visualização 3D nem uma release instalável.
 
-![Painel de demonstração do BioLab Workbench, com dados fictícios](docs/assets/painel-demo.png)
+![Painel de demonstração do BioLab Workbench, com dados fictícios](docs/assets/painel-demo.svg)
 
 *Painel de demonstração offline. Todos os dados apresentados são fictícios.*
 
