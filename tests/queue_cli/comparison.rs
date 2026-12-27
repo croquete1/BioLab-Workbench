@@ -1,4 +1,7 @@
 //! Uma projeção compatível é um diagnóstico sobre as pontas, nunca um recibo.
+#[path = "inspection.rs"]
+mod inspection;
+
 use super::{document, failed, full, history, run, series, tracked_header, TemporaryRoot};
 use biolab_core::queue::history::{Capture, ComparisonKind, HistoryError, RecoveryHistory};
 use biolab_core::queue::{Queue, MAX_JOBS};

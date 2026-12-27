@@ -2,9 +2,11 @@
 //! caminhos livres, chaves, identificadores de adaptadores ou conteúdo das áreas.
 mod comparison;
 mod history;
+mod inspection;
 pub mod terminal;
 pub use comparison::comparison_html;
 pub use history::history_html;
+pub use inspection::inspection_html;
 
 use crate::queue::{
     AreaReview, AreaStatus, ChangeReview, RecoveryReport, ReopeningSummary, State, TrackedSnapshot,

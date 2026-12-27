@@ -60,6 +60,7 @@ A [demonstração de sete tentativas](../examples/recovery_history.rs) mostra o 
 ```sh
 cargo run --quiet --locked --offline --example recovery_history > historico.html
 cargo run --quiet --locked --offline --example recovery_history -- --compare > comparacao.html
+cargo run --quiet --locked --offline --example recovery_history -- --inspect > inspecao.html
 ```
 
 Abra `historico.html` localmente. Cinco tarefas em curso passaram a interrompidas. Duas foram canceladas. Depois, uma voltou à fila e três tarefas terminadas ficaram sem associação. Restam três áreas pendentes, uma delas sem pasta observável. Reapareceu um nome antigo e há outro candidato sem associação. O exemplo usa apenas as suas próprias pastas descartáveis e não inicia produtores. Os filtros «Mostrar só os casos a conferir» e os atalhos do resumo funcionam por teclado. A impressão inclui os registos ocultos pelos filtros.
@@ -115,6 +116,23 @@ O [comparador](../src/queue/history/comparison.rs) valida cada histórico comple
 O JSON apresenta até 128 diferenças por página, dentro de 64 KiB, com estado e tentativa antes e depois. Um valor `null` indica que a tarefa só existe de um lado. Siga `next_offset` até `null`. Para uma comparação repetível entre páginas, use duas capturas inalteradas com `--against`. Escolha `--html` em vez da posição para ver todos os grupos num só documento. Os valores de chaves, adaptadores, nomes e identificadores do armazenamento ficam omitidos.
 
 O código de saída 0 significa que a comparação terminou. Consulte `outcome` mesmo em caso de sucesso. Nenhum resultado comprova a ordem, a causa, a autoria ou a saída de processos. A comparação não produz um passo de histórico nem permite repetir uma decisão.
+
+### Conferir a fila e as áreas em conjunto
+
+Uma recusa do sistema operativo durante a limpeza pode ocorrer depois de desaparecer uma pasta e antes de mudar a fila. Se existir essa dúvida, use `--inspect`. A [inspeção conjunta](../src/queue/history/inspection.rs) compara as fotografias e enumera os metadados das áreas com o mesmo bloqueio da fila. Não lê saídas nem constrói caminhos a partir dos nomes presentes nas capturas.
+
+```sh
+biolab-core compare-recovery-history 1 --input provas/interrupcao.tsv --inspect fila.tsv areas 0
+biolab-core compare-recovery-history 1 --input provas/interrupcao.tsv --output provas/inspecao-conjunta.html --inspect fila.tsv areas --html
+```
+
+Na demonstração `inspecao.html`, a tarefa 1 voltou à fila e o nome anterior reapareceu. A tarefa 3 conserva a associação, mas a pasta não foi localizada. O relatório destaca as duas antes das outras alterações. Cada tarefa aparece uma vez. O número de tarefas a conferir pode ser inferior à soma dos alertas.
+
+O JSON tem o âmbito `tracked_recovery_inspection`. `outcome` e `queue_changes` descrevem apenas a fila. Mesmo com `unchanged`, verifique `pending_attention`, `former_names_seen`, `reassigned_names`, `other_unassigned` e `unclassified_entries`. A lista `jobs` reúne as diferenças, as associações atuais e os nomes anteriores a conferir, por ID, até 128 linhas por página. Use `next_offset` na leitura seguinte. Cada página implica uma nova observação. O HTML reúne todos os registos de uma única observação.
+
+- `fields` vazio indica que os registos da tarefa não mudaram. `area` descreve os metadados da associação atual ou vale `null` se não há associação.
+- `previous_name` com estado `unassigned` indica que o nome apareceu sem uma associação atual. `reassigned` identifica a tarefa e a tentativa que agora o referem, mesmo se a pasta não estiver presente. `null` significa que não há um alerta deste tipo.
+- As pastas podem mudar durante a leitura. Guarde os documentos e as áreas em caso de dúvida. O diagnóstico não prova integridade, posse ou remoção e não prolonga a série. Para exigir igualdade com a última fotografia, mantenha `review-recovery-history` ou `describe-recovery-history` com a fila e a raiz.
 
 ### Recuperar uma confirmação em falta
 

@@ -3,7 +3,7 @@
 use super::{
     capture, Action, ChangedField, Decision, FileId, HistoryError, RecoveryHistory, State,
 };
-use crate::queue::{diff::compare_snapshots, TrackedSnapshot};
+use crate::queue::{diff::compare_snapshots, Queue, TrackedSnapshot};
 use std::collections::BTreeMap;
 use std::path::Path;
 
@@ -38,7 +38,7 @@ pub struct JobPosition {
     pub attempt: u32,
 }
 
-fn position(snapshot: &TrackedSnapshot, id: u64) -> Option<JobPosition> {
+pub(super) fn position(snapshot: &TrackedSnapshot, id: u64) -> Option<JobPosition> {
     let jobs = snapshot.jobs();
     let index = jobs.binary_search_by_key(&id, |job| job.id).ok()?;
     Some(JobPosition {
@@ -109,6 +109,15 @@ impl RecoveryHistory {
         path: &Path,
         root: &Path,
     ) -> Result<HistoryComparison, HistoryError> {
+        self.read_current(path, root, |_, _, comparison| Ok(comparison))
+    }
+
+    pub(super) fn read_current<T>(
+        &self,
+        path: &Path,
+        root: &Path,
+        read: impl FnOnce(&Queue, &TrackedSnapshot, HistoryComparison) -> Result<T, HistoryError>,
+    ) -> Result<T, HistoryError> {
         let queue = capture::preview(path)?;
         queue
             .check_root(root)
@@ -116,14 +125,15 @@ impl RecoveryHistory {
         let ids = capture::identity(&queue)?;
         let current =
             TrackedSnapshot::from_open_queue(&queue).map_err(|_| HistoryError::Unavailable)?;
+        let comparison = self.compare_snapshot(&current, ids, true)?;
+        let result = read(&queue, &current, comparison)?;
         queue
             .check_document()
             .map_err(|_| HistoryError::CurrentChanged)?;
         queue
             .check_root(root)
             .map_err(|_| HistoryError::DifferentContext)?;
-        drop(queue);
-        self.compare_snapshot(&current, ids, true)
+        Ok(result)
     }
 
     fn compare_snapshot(

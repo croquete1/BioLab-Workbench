@@ -43,7 +43,7 @@ const USAGE: &str = concat!(
     "       biolab-core check-tracked-history <versão> [ficheiros] (histórico em stdin)\n",
     "       biolab-core describe-recovery-history <versão> [ficheiros] (--archive | <fila> <raiz>) [posição] (histórico em stdin)\n",
     "       biolab-core review-recovery-history <versão> [ficheiros] [<fila> <raiz>] (histórico em stdin, HTML em stdout)\n",
-    "       biolab-core compare-recovery-history <versão> [ficheiros] (--against <histórico> | <fila> <raiz>) [posição | --html]\n",
+    "       biolab-core compare-recovery-history <versão> [ficheiros] (--against <histórico> | [--inspect] <fila> <raiz>) [posição | --html]\n",
     "       biolab-core describe-recovery-diff <versão> [posição] (as mesmas duas filas em stdin)\n",
     "       biolab-core describe-recovery <versão> <raiz-local> [posição] (fila com áreas em stdin)\n",
     "       biolab-core review-recovery <versão> <raiz-local> [--pair] (relatório HTML em stdout)\n",

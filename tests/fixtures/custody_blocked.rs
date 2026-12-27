@@ -2,6 +2,7 @@
 //! de escrita sobre diretórios protegidos ou Windows com partilha de ficheiros.
 #![forbid(unsafe_code)]
 
+use biolab_core::queue::history::{Capture, ComparisonKind, RecoveryHistory};
 use biolab_core::queue::{AreaStatus, ProcessCleanup, Queue, State};
 use biolab_core::recovery::{CustodyCondition, ReconcileAction, ReconcileRequest, ReleaseError};
 use biolab_core::workspace::{OutputPlan, Quota, TaskWorkspace, WorkspaceError, OWNER_MARKER};
@@ -51,9 +52,7 @@ fn with_reduced_permissions<T>(path: &Path, denied: u32, operation: impl FnOnce(
 
 #[test]
 fn archive_io_refusal_during_review_leaves_queue_and_attempts_intact() {
-    use biolab_core::queue::history::{
-        read_history_file, save_capture, Capture, HistoryError, RecoveryHistory,
-    };
+    use biolab_core::queue::history::{read_history_file, save_capture, HistoryError};
     use biolab_core::queue::{ChangeError, ChangeReview, QueueChange};
     let outer = TaskWorkspace::create(&std::env::temp_dir(), "blocked-history").unwrap();
     let path = outer.path().join("queue");
@@ -261,6 +260,7 @@ fn tracked_terminal_and_interrupted_areas_remain_attributable_after_os_refusal()
             }
             let before = fs::read(&path).unwrap();
             let original = queue.inspect_areas(&areas).unwrap();
+            let baseline = Capture::Begin.from_queue(&queue, &areas).unwrap();
             let file = areas.join(&original.areas[blocked].name).join("out/item");
             let empty = ProcessCleanup::ConfirmedEmpty;
             let [left, right] = owners.as_mut_slice() else {
@@ -287,12 +287,23 @@ fn tracked_terminal_and_interrupted_areas_remain_attributable_after_os_refusal()
             });
             let error = refusal(result);
             drop(queue);
+            let history = RecoveryHistory::parse(baseline.as_bytes()).unwrap();
+            let inspection = history.inspect_comparison(&path, &areas).unwrap();
+            assert_eq!(inspection.comparison.kind, ComparisonKind::Unchanged);
+            assert!(inspection.comparison.changes.is_empty());
+            assert_eq!(inspection.jobs.len(), 2);
+            assert_eq!(inspection.local.attention, blocked);
+            assert_eq!(inspection.local.matching, 2 - blocked);
             let mut reopened = Queue::open_tracked(&path).unwrap();
             assert_eq!(fs::read(&path).unwrap(), before);
             let report = reopened.inspect_areas(&areas).unwrap();
             assert_eq!(report.areas.len(), 2);
             assert_eq!(report.pending_terminal, cancelled.len());
             for (index, area) in report.areas.iter().enumerate() {
+                let job = &inspection.jobs[index];
+                assert_eq!(job.record.job_id, index as u64 + 1);
+                assert_eq!(job.area, Some(area.status));
+                assert_eq!(job.needs_attention(), index < blocked);
                 assert_eq!(area.name, original.areas[index].name);
                 assert_eq!(area.attempt, original.areas[index].attempt);
                 if index < blocked {
@@ -333,7 +344,7 @@ fn tracked_terminal_and_interrupted_areas_remain_attributable_after_os_refusal()
             }
             assert_eq!(fs::read(&file).unwrap(), b"own");
             assert_eq!(fs::read(&path).unwrap(), before);
-            println!("tracked retry={retry} terminal={terminal} blocked_index={blocked} os_error={:?} queue_unchanged=true",error.raw_os_error());
+            println!("tracked retry={retry} terminal={terminal} blocked_index={blocked} os_error={:?} queue_unchanged=true missing={}",error.raw_os_error(),inspection.local.attention);
             if retry && terminal {
                 // A guarda cuja remoção falhou fica retida. Só o outro membro
                 // pode ser apresentado novamente, após nova observação.

@@ -744,6 +744,38 @@ class MetadataEndToEndTests(unittest.TestCase):
         invalid = self.history_example(['--archive', 'extra'])
         self.assertEqual((invalid.returncode, invalid.stdout), (1, b''))
 
+    def test_history_inspection_prioritizes_area_observations_and_counts_each_job_once(self):
+        from base64 import b64encode
+        import re
+
+        result = self.history_example(['--inspect'])
+        self.assertEqual((result.returncode, result.stderr), (0, b''))
+        html = result.stdout.decode('utf-8')
+        self.assertIn('Demonstração sintética', html)
+        self.assertIn('Alterações na fila <b>4</b>', html)
+        self.assertIn('Áreas pendentes <b>3</b>', html)
+        self.assertIn('Tarefas na fila <b>8</b>', html)
+        self.assertIn('Outros candidatos sem associação <b>1</b>', html)
+        self.assertEqual(re.findall(r'<b>Tarefa (\d+)</b>', html), ['1', '3', '2', '5', '6', '4', '7'])
+        self.assertEqual(html.count('class="flag"'), 2)
+        sections = re.findall(r'<section id="([^"]+)"[^>]*>(.*?)</section>', html, re.DOTALL)
+        self.assertEqual([name for name, _ in sections], ['conferir', 'alteradas', 'coincidentes'])
+        self.assertEqual([body.count('<b>Tarefa ') for _, body in sections], [2, 3, 2])
+        self.assertIn('Nome anterior sem associação', sections[0][1])
+        self.assertIn('Pasta não localizada', sections[0][1])
+        self.assertEqual(sections[2][1].count('Posse por verificar'), 2)
+        for group, _ in sections:
+            self.assertEqual(html.count(f'href="#{group}"'), 1)
+        self.assertEqual(html.count('href="#inicio"'), 3)
+        style = html.split('<style>', 1)[1].split('</style>', 1)[0].encode()
+        pin = b64encode(sha256(style).digest()).decode('ascii')
+        self.assertIn(f"style-src 'sha256-{pin}'", html)
+        for private in ('alpha', 'fixture', 'attempt-', 'storage\t', 'unsafe-inline',
+                        'src=', '<script', '<form', 'https:', 'http:'):
+            self.assertNotIn(private, html)
+        invalid = self.history_example(['--inspect', '--compare'])
+        self.assertEqual((invalid.returncode, invalid.stdout), (1, b''))
+
     def test_history_reader_checks_the_real_archive_and_never_promotes_it_to_authority(self):
         fixture = self.history_example(['--archive'])
         self.assertEqual((fixture.returncode, fixture.stderr), (0, b''))

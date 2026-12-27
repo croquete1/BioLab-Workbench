@@ -8,7 +8,7 @@ use biolab_core::{
         ProcessCleanup, Queue, TrackedSnapshot,
     },
     recovery::{AttemptId, CustodyCondition, ReconcileAction, ReconcileRequest},
-    recovery_view::{comparison_html, history_html, Source},
+    recovery_view::{comparison_html, history_html, inspection_html, Source},
     workspace::{OutputPlan, Quota, TaskWorkspace},
 };
 use std::error::Error;
@@ -21,6 +21,7 @@ enum Mode {
     History,
     Archive,
     Compare,
+    Inspect,
 }
 
 fn exercise(root: &Path, mode: Mode) -> Result<String, Box<dyn Error>> {
@@ -122,8 +123,14 @@ fn exercise(root: &Path, mode: Mode) -> Result<String, Box<dyn Error>> {
     // Nova pasta do próprio exemplo. O nome reaparece após a publicação.
     fs::create_dir(former)?;
     let extra = TaskWorkspace::create(&areas, "attempt")?;
-    let inspected = RecoveryHistory::parse(history.as_bytes())?.inspect_current(&path, &areas)?;
-    let html = history_html(&inspected, Source::Synthetic)?;
+    let html = if matches!(mode, Mode::Inspect) {
+        let report = RecoveryHistory::from_file(&previous)?.inspect_comparison(&path, &areas)?;
+        inspection_html(&report, Source::Synthetic)?
+    } else {
+        let inspected =
+            RecoveryHistory::parse(history.as_bytes())?.inspect_current(&path, &areas)?;
+        history_html(&inspected, Source::Synthetic)?
+    };
     extra.finish()?;
     Ok(html)
 }
@@ -134,6 +141,7 @@ fn demo() -> Result<(), Box<dyn Error>> {
         (None, None) => Mode::History,
         (Some(arg), None) if arg == "--archive" && !io::stdout().is_terminal() => Mode::Archive,
         (Some(arg), None) if arg == "--compare" => Mode::Compare,
+        (Some(arg), None) if arg == "--inspect" => Mode::Inspect,
         _ => return Err("opção inválida".into()),
     };
     let work = TaskWorkspace::create(&std::env::temp_dir(), "history-demo")?;

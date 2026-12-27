@@ -36,7 +36,7 @@ fn group(change: &HistoryChange) -> Group {
     }
 }
 
-fn explanation(kind: ComparisonKind) -> &'static str {
+pub(super) fn explanation(kind: ComparisonKind) -> &'static str {
     use ComparisonKind::*;
     match kind {
         Unchanged => "A identidade do documento e todos os registos coincidem.",
@@ -85,21 +85,29 @@ fn row(out: &mut String, change: &HistoryChange) {
         change.job_id
     )
     .expect("texto em memória");
+    positions(out, change);
+    out.push_str("</div><strong>");
+    fields(out, change);
+    out.push_str("</strong></li>");
+}
+
+pub(super) fn positions(out: &mut String, change: &HistoryChange) {
     position(out, change.before);
     if change.before != change.after {
         out.push_str(" → ");
         position(out, change.after);
-    } else {
+    } else if !change.fields.is_empty() {
         out.push_str(" · sem mudança de estado");
     }
-    out.push_str("</div><strong>");
+}
+
+pub(super) fn fields(out: &mut String, change: &HistoryChange) {
     for (i, field) in change.fields.iter().enumerate() {
         if i != 0 {
             out.push_str(" · ");
         }
         out.push_str(label(*field));
     }
-    out.push_str("</strong></li>");
 }
 
 /// Diferenciar uma comparação com a fila aberta de duas fotografias guardadas.

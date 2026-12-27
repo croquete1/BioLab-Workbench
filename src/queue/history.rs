@@ -3,12 +3,14 @@
 mod capture;
 mod comparison;
 mod files;
+mod inspection;
 mod protocol;
 mod record;
 
 pub use capture::Capture;
 pub use comparison::{ComparisonKind, HistoryChange, HistoryComparison, JobPosition};
 pub use files::{read_history_file, save_capture, save_report};
+pub use inspection::{InspectedJob, PreviousName, RecoveryInspection};
 pub use protocol::{parse_attempt, MAX_HISTORY_BYTES, MAX_HISTORY_STEPS};
 pub(crate) use record::{HistoryPlan, ReviewedQueue};
 
