@@ -275,6 +275,126 @@ O formato de cada ficheiro é explícito (JSON canónico ou ZIP A2); omitir `--f
 
 A ordem é indicada pelo operador, não cronologia verificada. Igualdade ou diferença não comprova identidade, alteração física, transição real de tarefa, capacidade de cálculo ou execução. Não reconstrói os snapshots nem interpreta duas comparações incorporadas como história contínua. Sem nova autorização ou avaliação científica. Código 0 após saída completa; 2 inválido/incoerente; 1 falha de transporte. Sem relatório parcial após erro declarativo. F06.3 aberta. Testes sintéticos do produtor, quatro combinações de formatos, ZIP estruturalmente válido mas representações divergentes, desconhecidos/zeros, privacidade e códigos de saída.
 
+### Variações de requisitos e de recursos observados
+
+Para perceber se mudou o pedido de um adaptador, a observação guardada ou ambos, comparar dois relatórios já produzidos com `--resource-comparison`. É possível cruzar JSON e ZIP. O exemplo apresenta texto no terminal.
+
+```sh
+python -m scripts.a2_compare --previous anterior.json --previous-kind json --current atual.zip --current-kind zip --resource-changes --format text
+```
+
+Omitir `--format text` para obter JSON. A opção `--output` exige um ficheiro novo. Cada entrada passa pela verificação A2 completa, incluindo o recálculo das diferenças a partir do descritor e do inventário. Um ZIP tem ainda de reproduzir a projeção HTML. Sem `--resource-changes`, mantêm-se os bytes do modo anterior.
+
+A opção acrescenta `sections.resource_comparison.changes` v1 com as versões presentes, o backend declarado, o tempo limite em segundos, a origem da contagem de CPU e os estados de memória e disco. Para CPU em threads e memória e disco em bytes, `required` é o pedido, `observed` é a observação e `difference` é a observação menos o pedido. O campo `delta` de cada grandeza é o valor atual menos o anterior.
+
+| Exemplo fictício | Anterior | Atual | Variação |
+|---|---:|---:|---:|
+| Threads pedidas | 4 | 6 | +2 |
+| Threads visíveis ao processo | 4 | 4 | 0 |
+| Diferença em threads | 0 | -2 | -2 |
+
+O valor `null` significa que não é possível calcular a variação. Uma projeção em falta conserva o estado de ausência. O pedido de VRAM tem indicação explícita de presença. A distribuição de VRAM do inventário gráfico, a da consulta NVIDIA e a de memória livre da telemetria permanecem separadas. A variação de contagem refere-se a registos conhecidos de um dado tamanho. Uma consulta disponível pode ter zero registos desse tamanho. Uma consulta indisponível deixa a contagem desconhecida. Só se calcula a diferença por tamanho quando existe um registo e um pedido de GPU.
+
+O relatório não consulta hardware, não relaciona dispositivos, não soma a memória de placas diferentes e não verifica identidade, cronologia ou disponibilidade atual. Não seleciona um backend, não reserva recursos nem autoriza tarefas.
+
+## Limites visíveis do processo
+
+Uma afinidade de 22 processadores lógicos pode coexistir com meio núcleo de quota média. Para distinguir o que o sistema mostra do teto imposto ao grupo, executar na raiz do projeto.
+
+```sh
+python -B -m scripts.hardware_inventory --process-limits | python -B -m scripts.hardware_summary --process-limits
+```
+
+O produtor aceita a opção tanto por módulo como pelo caminho do script. O consumidor aceita também `--input FICHEIRO`, `--format json` e `--output NOVO_FICHEIRO` com as garantias de entrada e publicação já existentes. Usar os nomes completos das opções. Os contratos v6 e o resumo v1 continuam a ser produzidos por defeito, sem observação de limites. Uma saída com limites requer a opção em ambos os lados.
+
+Com a opção, o documento `local_process_observation` v1 contém `inventory` v6 e `limits`. O resumo JSON `declared_process_summary` v1 contém `inventory_summary` validado e os limites declarados. Os quatro indicadores `parent_limits_verified`, `effective_capacity_verified`, `resources_reserved` e `execution_authorized` são obrigatoriamente falsos. Estes documentos descritivos têm [modos de entrada próprios em A2](#limites-do-processo-no-relatório-a2). Continuam a ser recusados como inventário v6 simples.
+
+| Origem | Medida | Interpretação |
+|---|---|---|
+| Linux, `cgroup_v2_current` | `cpu_quota_us` e `cpu_period_us` | Orçamento de tempo de CPU em microssegundos por período. A razão é uma média, sem identificar núcleos. |
+| Linux | `memory_max_bytes` e `pids_max` | Tetos do grupo em bytes e tarefas. O limite de tarefas inclui threads. `max` indica ausência desse teto no grupo visível. |
+| Windows x64, `windows_job_current` | `cpu_rate_per_10000` | Em `hard_cap`, 455 representa 4,55% da base de CPU do Job Object. Não converter esta percentagem em núcleos. Outros modos ficam sem taxa fixa. |
+| Windows x64 | `job_memory_bytes`, `process_memory_bytes` e `active_process_limit` | Tetos do grupo, de cada processo e do número de processos ativos. Publicar apenas os campos assinalados pela API. |
+
+O diagnóstico lê os limites antes e depois do inventário. Em Linux exige uma única hierarquia v2 identificável, montagem visível em `/sys/fs/cgroup`, dispositivo coerente e um percurso sem ligações simbólicas. Recusa percursos ambíguos, componentes fora da lista permitida e profundidade superior a 32. Em Windows consulta o Job Object atual sem criar ou alterar grupos. Não se exportam nomes de grupos, caminhos de pertença ou identidades de diretório.
+
+`observed` descreve uma leitura coerente. `partial` assinala campos em falta ou outro modo de controlo de CPU. `null` significa sem valor reportado e zero permanece zero. `no_job` significa que o processo Windows não está associado a um Job Object. Em `invalid`, `unavailable`, `unsupported` ou `unstable`, não se conservam limites. O consumidor recusa incoerências de tipo, unidade, estado, sistema e autorização. Nem a repetição da leitura nem o resumo de um ficheiro guardado autenticam o ambiente. Os grupos superiores, as outras utilizações, a pressão de memória e a capacidade efetiva continuam fora do âmbito.
+
+Para repetir os testes do contrato em Python, usar `python -B -m unittest tests.test_process_limits tests.test_process_limits_summary`. Só no Windows x64 sem elevação, `python -B -m unittest tests.offline_windows_process_limits` cria um Job Object temporário apenas para o leitor de teste e confere as medições com os limites configurados. Não usa VHDX, rede, adaptadores ou dados científicos.
+
+### Limites do processo no relatório A2
+
+Para guardar uma observação reduzida, usar a saída conjunta de `hardware_inventory` e `hardware_summary`. O exemplo pressupõe `par.json` e `descritor.json` já produzidos por `describe-pair 1` e `describe-adapter 1`. Escolher destinos novos. A saída com limites contém dados do equipamento. Mantê-la local.
+
+```sh
+python -B -m scripts.hardware_inventory --process-limits | python -B -m scripts.hardware_summary --process-limits --format json --output grupo.json
+python -B -m scripts.metadata_report --input par.json --inventory grupo.json --inventory-kind process-summary --structured-inventory --adapter descritor.json --resource-comparison --format zip --output grupo-a2.zip
+python -B -m scripts.a2_verify zip grupo-a2.zip
+```
+
+Uma observação completa guardada com `hardware_inventory --process-limits` também é aceite com `--inventory-kind process`. As duas entradas representam a mesma observação e produzem os mesmos bytes em JSON, HTML e ZIP. O tipo é escolhido pelo operador, nunca inferido pelo conteúdo. Os dois modos exigem `--structured-inventory`. O descritor e a comparação de recursos são opcionais. Não se pode combinar um inventário com os limites guardados noutro ficheiro.
+
+O mesmo ficheiro pode ser usado na [consulta direta de um descritor e na matriz do catálogo](ADAPTERS.md#matriz-com-limites-do-processo). Nesses comandos o tipo de entrada é suficiente. A opção `--structured-inventory` pertence ao produtor de relatórios A2.
+
+O relatório A2 v1 acrescenta apenas nestes modos a secção `process_limits` v1, com âmbito `declared_process_limits`. A secção conserva a origem, o estado, os valores e os quatro indicadores falsos acima. A projeção `inventory_details` é validada pelo mesmo contrato dos outros relatórios estruturados. A leitura do documento completo confronta a origem dos limites com o sistema operativo declarado. O resumo guardado omite a identificação da máquina e do SO. O consumidor verifica a coerência da origem e dos campos sem assumir que a observação é autêntica.
+
+| Campo | Como ler |
+|---|---|
+| `cpu_quota_per_period` | Em Linux, numerador e denominador inteiros reduzidos de quota em µs dividida por período em µs. A quota de 50 000 µs num período de 100 000 µs produz 1/2. Fica `null` sem quota numérica. |
+| `limits.values.cpu_rate_per_10000` | No Windows, taxa de CPU do Job Object quando existe teto fixo. O relatório não converte esta taxa numa contagem de núcleos. |
+| `memory_comparison` | Com `--resource-comparison`, mostra a memória pedida em bytes e a diferença entre cada teto e o pedido. O limite do Job Object e o limite por processo são tratados separadamente. Sem a opção, o campo é `null`. |
+
+Uma diferença negativa significa que o pedido declarado excede esse teto. Uma diferença positiva não prova disponibilidade. Um teto de zero mantém o valor zero. A ausência de observação e `max` não dão origem a diferenças numéricas. No inventário, a memória total e disponível do sistema e a contagem de processadores visíveis permanecem separadas destes limites.
+
+```sh
+python -B -m scripts.a2_compare --previous anterior.json --previous-kind json --current grupo-a2.zip --current-kind zip --resource-changes --format text
+```
+
+Quando pelo menos um relatório contém a secção, a comparação mostra se foi acrescentada, omitida, alterada ou mantida. `--resource-changes` conserva os dois lados e calcula a variação do valor anterior para o atual. A fração de CPU é comparada sem arredondar, mesmo com períodos diferentes. Não há subtração entre Linux e Windows, entre tarefas e processos ou quando falta um dos valores. Esta comparação não comprova identidade do grupo nem ordem cronológica.
+
+O verificador A2 recalcula as frações, os pedidos e as diferenças, confronta os tipos JSON e volta a gerar o HTML do ZIP. O dossier `workspace_dossier` utiliza a mesma apresentação após a conferência. Os modos anteriores mantêm os bytes existentes. Os leitores antigos que desconhecem o campo recusam os novos documentos. Para interoperar com esses leitores, usar as entradas normais `inventory` ou `summary` e manter a observação do processo em separado.
+
+Para validar o contrato novo sem dados da máquina, executar `python -B -m unittest discover -s tests -p test_a2_process_limits.py`. A bateria `python -B -m scripts.run_ci_tests metadata` inclui a passagem pela CLI Rust compilada localmente.
+
+## Vista de leitura A2
+
+Para abrir uma exportação A2 num ecrã estreito, gerar uma vista a partir do JSON canónico ou do ZIP correspondente. Escolher o tipo de entrada explicitamente.
+
+```sh
+python -B -m scripts.a2_view zip relatorio.zip --output vista.html
+python -B -m scripts.a2_view json relatorio.json --verify vista.html
+```
+
+Os exemplos pressupõem duas representações do mesmo modelo. O leitor usa a conferência integral da exportação v1. Para ZIP, confirma estrutura, manifesto, instruções e as representações originais. A seguir produz HTML de leitura a partir do modelo validado. Não copia o HTML recebido. A vista conserva as tabelas e os títulos, mostra os rótulos nas células em ecrãs estreitos e permite percorrer o índice por teclado. As apresentações v1 e os verificadores anteriores mantêm o contrato original.
+
+Se o relatório contém uma comparação de fila guardada com `--previous-queue` e `--queue`, indicar ambas as descrições para acrescentar a [conferência de reabertura](QUEUE.md#conferência-de-reabertura).
+
+```sh
+python -B -m scripts.a2_view zip relatorio.zip --before antes.json --after depois.json --output vista-fila.html
+python -B -m scripts.a2_view zip relatorio.zip --before antes.json --after depois.json --verify vista-fila.html
+```
+
+Sem o par, a vista não infere a reabertura dos agregados. Com o par, exige igualdade integral da matriz, estados, tentativas e contadores da comparação A2 reconstruída. Uma coincidência não autentica a origem nem identifica de forma única a fila. A diferença entre o par fornecido e o agregado guardado impede publicação e devolve 2. Quando o par reproduz o agregado, mas diverge da reabertura prevista, a vista inclui o diagnóstico e o comando devolve 3. Falhas de transporte devolvem 1. Uma execução bem-sucedida sem divergência devolve 0.
+
+A marca `--synthetic` é declarada pelo operador. A vista pode conter referências e metadados privados da exportação, mas não republica chaves ou identificadores das tarefas da fila. Respeitar o limite de 1 MiB por exportação A2, 3 MiB por descrição de fila e 8 MiB por vista. Usar ficheiros locais de confiança quanto ao caminho. Guardar a exportação original para voltar a conferir a vista.
+
+## Comparação portátil do catálogo
+
+Na raiz do projeto, gerar uma comparação sintética e conferi-la sem extrair ou executar o conteúdo.
+
+```sh
+python -B -m scripts.catalog_changes --catalog tests/fixtures/adapter-catalog-v1.json --previous tests/fixtures/catalog-observation-1.json --previous-kind process --current tests/fixtures/catalog-observation-2.json --current-kind process --format zip --synthetic --output comparacao-local.zip
+python -B -m scripts.catalog_verify comparacao-local.zip
+```
+
+O catálogo contém de 1 a 32 descritores únicos por identificador e versão. `entradas.json` guarda os descritores, as projeções validadas e a marca de exemplo. Mantém identificadores dos adaptadores, hashes declarados e observações de hardware. Rever a sensibilidade desses dados antes de os partilhar. As projeções opcionais de NVIDIA e de VRAM livre permanecem separadas. Não se incluem ficheiros brutos de inventário.
+
+`comparacao.json` contém os mesmos bytes de `--format json`. Em `relatorio.html`, cada linha usa GiB ou MiB apenas quando todos os inteiros são divisíveis pela mesma unidade. Caso contrário mostra bytes. Uma margem de −1 GiB significa que o pedido excede em 1 GiB o valor dessa leitura. «Sem dados» mantém a ausência de comparação e «Sem teto» preserva o limite explícito `max`. Os limites de cgroup e de Job Object ocupam linhas distintas. O índice recolhe-se a partir de cinco descritores. O teclado permite consultar cada tabela, abrir os valores originais e voltar ao início.
+
+O ZIP sem compressão tem limite de 1 MiB, ordem fixa, instruções e `SHA256SUMS`. `scripts.package_verify catalog` confere a estrutura e os hashes. `scripts.catalog_verify` também valida as entradas e exige que a regeneração de todos os membros coincida byte por byte com a versão local. Um conjunto integralmente refeito pode ser coerente. A origem, a cronologia, o equipamento, a disponibilidade efetiva e a autorização permanecem por comprovar.
+
+A CLI devolve 0 em sucesso, 1 em erro de leitura ou publicação e 2 para entrada inválida ou pacote excessivo. Usar um novo destino. Se a matriz ultrapassar 1 MiB, dividir o catálogo em subconjuntos válidos e conferir cada um separadamente. As opções de [comparação direta](../README.md) continuam disponíveis.
+
 ## Inventário estruturado opcional em A2
 
 ```text

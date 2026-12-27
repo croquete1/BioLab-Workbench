@@ -2,8 +2,8 @@
 //! Só sistema de ficheiros, com conteúdo sintético; nenhum processo é criado.
 
 use biolab_core::workspace::{
-    parse_output_path, Output, Quota, TaskWorkspace, WorkspaceError, MAX_OUTPUT_PATH_BYTES,
-    OWNER_MARKER,
+    parse_output_path, Output, OutputPlan, Quota, TaskWorkspace, WorkspaceError,
+    MAX_OUTPUT_PATH_BYTES, MAX_PLANNED_OUTPUTS, OWNER_MARKER,
 };
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -42,6 +42,111 @@ impl Drop for Root {
 
 fn write(workspace: &TaskWorkspace, relative: &str, bytes: usize) {
     fs::write(workspace.output_path(relative).unwrap(), vec![b'x'; bytes]).unwrap();
+}
+
+#[test]
+fn plan_rejects_ambiguous_names_conflicts_and_unbounded_declarations() {
+    for paths in [
+        vec!["a", "a"],
+        vec!["a", "a/b"],
+        vec!["a/b/c", "a"],
+        vec!["a/b", "a/b/c"],
+        vec!["../other"],
+        vec!["a//b"],
+        vec!["a/_biolab-owner"],
+        vec!["nul.txt"],
+        vec!["foo:stream"],
+    ] {
+        assert!(matches!(
+            OutputPlan::new(&paths, QUOTA),
+            Err(WorkspaceError::InvalidOutputPath)
+        ));
+    }
+    let names = (0..=MAX_PLANNED_OUTPUTS)
+        .map(|i| format!("sub/item-{i}"))
+        .collect::<Vec<_>>();
+    let paths = names.iter().map(String::as_str).collect::<Vec<_>>();
+    OutputPlan::new(&paths[..MAX_PLANNED_OUTPUTS], QUOTA).unwrap();
+    assert!(matches!(
+        OutputPlan::new(&paths, QUOTA),
+        Err(WorkspaceError::TooManyFiles)
+    ));
+}
+
+#[test]
+fn planned_collection_accepts_only_declared_files_and_ancestor_directories() {
+    let root = Root::new();
+    let area = TaskWorkspace::create(&root.0, "fixed").unwrap();
+    let plan = OutputPlan::new(&["a", "sub/file", "sub/optional"], QUOTA).unwrap();
+    assert!(area.collect_allowed(&plan).unwrap().is_empty());
+    write(&area, "sub/file", 2);
+    write(&area, "a", 3);
+    let partial = area.collect_allowed(&plan).unwrap();
+    assert_eq!(partial, area.collect_outputs(QUOTA).unwrap());
+    assert_eq!(partial.len(), 2);
+    assert_eq!(partial[0].relative, "a");
+    for relative in ["sub/other", "other"] {
+        write(&area, relative, 0);
+        assert!(matches!(
+            area.collect_allowed(&plan),
+            Err(WorkspaceError::ForbiddenEntry)
+        ));
+        fs::remove_file(area.path().join(relative)).unwrap();
+    }
+    for relative in ["sub/other", "other", "sub/optional"] {
+        fs::create_dir(area.path().join(relative)).unwrap();
+        assert!(matches!(
+            area.collect_allowed(&plan),
+            Err(WorkspaceError::ForbiddenEntry)
+        ));
+        fs::remove_dir(area.path().join(relative)).unwrap();
+    }
+    let file_instead = OutputPlan::new(&["a/nested", "sub/file"], QUOTA).unwrap();
+    assert!(matches!(
+        area.collect_allowed(&file_instead),
+        Err(WorkspaceError::ForbiddenEntry)
+    ));
+    assert_eq!(area.collect_allowed(&plan).unwrap(), partial);
+}
+
+#[test]
+fn planned_collection_enforces_each_quota_and_refuses_hard_links() {
+    let root = Root::new();
+    let area = TaskWorkspace::create(&root.0, "limited").unwrap();
+    write(&area, "sub/item", 3);
+    let collect = |files, bytes, entries| {
+        let plan = OutputPlan::new(
+            &["sub/item"],
+            Quota {
+                max_files: files,
+                max_total_bytes: bytes,
+                max_entries: entries,
+            },
+        )
+        .unwrap();
+        area.collect_allowed(&plan)
+    };
+    assert_eq!(collect(1, 3, 3).unwrap()[0].bytes, 3);
+    assert!(matches!(
+        collect(0, 3, 3),
+        Err(WorkspaceError::TooManyFiles)
+    ));
+    assert!(matches!(
+        collect(1, 2, 3),
+        Err(WorkspaceError::QuotaExceeded)
+    ));
+    assert!(matches!(
+        collect(1, 3, 2),
+        Err(WorkspaceError::TooManyEntries)
+    ));
+    let external = root.0.join("external");
+    fs::hard_link(area.path().join("sub/item"), &external).unwrap();
+    assert!(matches!(
+        collect(1, 3, 3),
+        Err(WorkspaceError::ForbiddenEntry)
+    ));
+    area.finish().unwrap();
+    assert_eq!(fs::read(external).unwrap(), b"xxx");
 }
 
 #[test]

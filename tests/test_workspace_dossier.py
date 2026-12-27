@@ -10,6 +10,7 @@ import unittest
 
 from scripts import metadata_report, report_audit, report_audit_contract, workspace_dossier
 from test_metadata_report import fixture, encode
+from test_process_limits_summary import sample
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -40,6 +41,21 @@ class Page(HTMLParser):
 
 
 class WorkspaceDossierTests(unittest.TestCase):
+    def test_process_limits_present_only_for_verified_projection(self):
+        data = encode(dict(fixture(), inventory=sample('Windows')))
+        args = dict(inventory_kind='process', structured_inventory=True)
+        raw = metadata_report.parse_report(data, **args)
+        package = metadata_report.parse_report(data, output_format='zip', **args)
+        book = encode(notebook())
+        page = workspace_dossier.build(book, metadata_json=raw)
+        self.assertEqual(page, workspace_dossier.build(book, metadata_zip=package))
+        self.assertIn(b'Limites declarados do processo', page)
+        self.assertIn(b'4,55%', page)
+        self.assertNotIn(b'private-hostname', page)
+        with self.assertRaises(ValueError):
+            workspace_dossier.build(book, metadata_json=raw.replace(
+                b'"resources_reserved":false', b'"resources_reserved":true'))
+
     def test_metadata_formats_equal_and_literal_text(self):
         raw = encode(fixture())
         metadata_json = metadata_report.parse_report(raw)

@@ -1,0 +1,386 @@
+//! Persistência da fila local. O bloqueio coordena os escritores cooperantes.
+//! A verificação do ficheiro deteta alterações observáveis entre operações.
+//! A pasta e os antecessores continuam a exigir proteção contra corridas.
+
+use super::{
+    parse_document, replace_file, serialize, sync_parent, Job, LockGuard, Queue, QueueError,
+    TrackedSnapshot, Tracking, HEADER, LOCK_MARKER, MAX_FILE_BYTES, MAX_TRACKED_BYTES,
+};
+use crate::workspace::inventory::FileId;
+use crate::workspace::{create_exclusive, directory_id, file_id, handle_id, is_real_file};
+use std::collections::BTreeMap;
+use std::fs::{self, File};
+use std::io::{self, Read, Write};
+use std::path::Path;
+
+pub(super) enum OpenMode {
+    Legacy,
+    Create(FileId),
+    Existing,
+    /// Abertura interna sem interrupção implícita e sem criar um sidecar.
+    Preview,
+    Record,
+}
+
+pub(super) struct TrackedFile {
+    origin: Origin,
+    data: Tracking,
+    // Imagem canónica desta abertura, no máximo 4 MiB. As entregas por
+    // blocos não precisam de voltar a formatar até 10 000 tarefas.
+    expected: Box<[u8]>,
+}
+
+impl std::fmt::Debug for TrackedFile {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("TrackedFile")
+            .field("bytes", &self.expected.len())
+            .finish_non_exhaustive()
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) struct Origin {
+    pub(super) site: StorageSite,
+    file: FileId,
+}
+
+impl Origin {
+    /// Sentido único. Um registo histórico nunca constrói uma origem de escrita.
+    pub(super) fn observed_ids(self) -> [FileId; 3] {
+        [self.site.parent, self.site.lock, self.file]
+    }
+}
+
+// O documento é substituído a cada gravação. A pasta e o bloqueio têm
+// de continuar os mesmos enquanto houver guardas em custódia.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct StorageSite {
+    parent: FileId,
+    lock: FileId,
+}
+
+// Uma fila copiada para uma saída não pode ser interrompida ao abrir.
+// Conferir também antecessores resolvidos, inclusive através de um alias.
+pub(super) fn storage_parent(path: &Path, root: FileId) -> Result<FileId, QueueError> {
+    let parent = path.parent().ok_or(QueueError::DocumentChanged)?;
+    let expected = directory_id(parent).map_err(|_| QueueError::DocumentChanged)?;
+    let canonical = fs::canonicalize(parent)?;
+    for ancestor in canonical.ancestors() {
+        let id = directory_id(ancestor).map_err(|_| QueueError::DocumentChanged)?;
+        if id == root {
+            return Err(QueueError::StorageInsideAreas);
+        }
+        if ancestor == canonical && id != expected {
+            return Err(QueueError::DocumentChanged);
+        }
+    }
+    Ok(expected)
+}
+
+impl StorageSite {
+    fn capture(path: &Path, root: FileId, lock: &LockGuard) -> Result<Self, QueueError> {
+        Ok(Self {
+            parent: storage_parent(path, root)?,
+            lock: lock.checked_id(path)?,
+        })
+    }
+
+    fn verify(&self, path: &Path, root: FileId, lock: &LockGuard) -> Result<(), QueueError> {
+        if storage_parent(path, root)? != self.parent {
+            return Err(QueueError::DocumentChanged);
+        }
+        if lock.checked_id(path)? != self.lock {
+            return Err(QueueError::LockNeedsReview);
+        }
+        Ok(())
+    }
+}
+
+impl OpenMode {
+    pub(super) fn lock(&self, path: &Path) -> Result<LockGuard, QueueError> {
+        match self {
+            Self::Legacy => LockGuard::acquire(path),
+            Self::Create(root) => {
+                storage_parent(path, *root)?;
+                match fs::symlink_metadata(path) {
+                    Ok(_) => return Err(QueueError::DocumentChanged),
+                    Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+                    Err(error) => return Err(error.into()),
+                }
+                LockGuard::fresh(path)
+            }
+            Self::Existing | Self::Preview | Self::Record => {
+                let guard = LockGuard::existing(path, !matches!(self, Self::Preview))?;
+                if matches!(self, Self::Existing) {
+                    guard.sync_existing(path)?;
+                }
+                Ok(guard)
+            }
+        }
+    }
+
+    pub(super) fn load(
+        self,
+        path: &Path,
+        lock: &LockGuard,
+    ) -> Result<(Vec<Job>, Option<TrackedFile>), QueueError> {
+        match self {
+            Self::Legacy => Ok((legacy_jobs(path)?, None)),
+            Self::Create(root) => {
+                let data = Tracking {
+                    root,
+                    areas: BTreeMap::new(),
+                };
+                let initial = data.encode(&format!("{HEADER}\n"))?;
+                let site = StorageSite::capture(path, root, lock)?;
+                let mut file = create_exclusive(path)?;
+                file.write_all(initial.as_bytes())?;
+                file.sync_all()?;
+                let origin = Origin {
+                    site,
+                    file: identity(&file)?,
+                };
+                drop(file);
+                let tracked = TrackedFile {
+                    origin,
+                    data,
+                    expected: initial.into_bytes().into_boxed_slice(),
+                };
+                sync_parent(path).map_err(QueueError::DurabilityUncertain)?;
+                tracked.verify(path, lock).map_err(uncertain)?;
+                Ok((Vec::new(), Some(tracked)))
+            }
+            Self::Existing | Self::Preview | Self::Record => {
+                let (source, bytes) = read_tracked(path)?;
+                let snapshot = TrackedSnapshot::parse(&bytes)?;
+                let site = StorageSite::capture(path, snapshot.tracking.root, lock)?;
+                let origin = Origin { site, file: source };
+                let tracked = TrackedFile {
+                    origin,
+                    data: snapshot.tracking,
+                    expected: bytes.into_boxed_slice(),
+                };
+                tracked.check_projection(&snapshot.jobs)?;
+                Ok((snapshot.jobs, Some(tracked)))
+            }
+        }
+    }
+}
+
+fn legacy_jobs(path: &Path) -> Result<Vec<Job>, QueueError> {
+    let metadata = match fs::symlink_metadata(path) {
+        Ok(metadata) => metadata,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(Vec::new()),
+        Err(error) => return Err(error.into()),
+    };
+    if !metadata.is_file() {
+        return Err(QueueError::Corrupt { line: 0 });
+    }
+    if metadata.len() > MAX_FILE_BYTES {
+        return Err(QueueError::FileTooLarge);
+    }
+    let mut bytes = Vec::new();
+    File::open(path)?
+        .take(MAX_FILE_BYTES + 1)
+        .read_to_end(&mut bytes)?;
+    parse_document(&bytes)
+}
+
+fn identity(file: &File) -> Result<FileId, QueueError> {
+    handle_id(file).map_err(|_| QueueError::DocumentChanged)
+}
+
+fn checked_path(path: &Path) -> Result<FileId, QueueError> {
+    checked_bounded_path(path, MAX_TRACKED_BYTES)
+}
+
+pub(super) fn checked_bounded_path(path: &Path, limit: usize) -> Result<FileId, QueueError> {
+    let metadata = fs::symlink_metadata(path)?;
+    if !is_real_file(path, &metadata) {
+        return Err(QueueError::DocumentChanged);
+    }
+    if metadata.len() > limit as u64 {
+        return Err(QueueError::FileTooLarge);
+    }
+    Ok(file_id(path, &metadata)?)
+}
+
+impl LockGuard {
+    fn fresh(queue: &Path) -> Result<Self, QueueError> {
+        let options = &mut Self::marker_options();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt;
+            options.mode(0o600);
+        }
+        let file = options.open(Self::path(queue)).map_err(|error| {
+            if error.kind() == io::ErrorKind::AlreadyExists {
+                QueueError::LockNeedsReview
+            } else {
+                error.into()
+            }
+        })?;
+        let guard = Self::validate(file, true)?;
+        guard.sync_existing(queue)?;
+        Ok(guard)
+    }
+
+    // Um diagnóstico ou uma desistência não podem criar o sidecar em falta.
+    pub(super) fn existing(queue: &Path, write: bool) -> Result<Self, QueueError> {
+        let path = Self::path(queue);
+        let expected = checked_path(&path).map_err(|_| QueueError::LockNeedsReview)?;
+        let file = fs::OpenOptions::new().read(true).write(write).open(&path)?;
+        let guard = Self::validate(file, false)?;
+        if guard.checked_id(queue)? != expected {
+            return Err(QueueError::LockNeedsReview);
+        }
+        Ok(guard)
+    }
+
+    pub(super) fn sync_existing(&self, queue: &Path) -> Result<(), QueueError> {
+        self._file.sync_all()?;
+        sync_parent(&Self::path(queue))?;
+        Ok(())
+    }
+
+    pub(super) fn checked_id(&self, queue: &Path) -> Result<FileId, QueueError> {
+        let current = checked_path(&Self::path(queue)).map_err(|_| QueueError::LockNeedsReview)?;
+        if identity(&self._file).map_err(|_| QueueError::LockNeedsReview)? != current
+            || self._file.metadata()?.len() != LOCK_MARKER.len() as u64
+            || !self.has_marker()
+        {
+            return Err(QueueError::LockNeedsReview);
+        }
+        Ok(current)
+    }
+
+    // O descritor já está bloqueado. Reler nele evita abrir outro ficheiro
+    // pelo mesmo nome e não depende da posição deixada pela inicialização.
+    fn has_marker(&self) -> bool {
+        let mut bytes = [0; LOCK_MARKER.len()];
+        #[cfg(unix)]
+        let read = std::os::unix::fs::FileExt::read_at(&self._file, &mut bytes, 0);
+        #[cfg(windows)]
+        let read = std::os::windows::fs::FileExt::seek_read(&self._file, &mut bytes, 0);
+        read.is_ok_and(|n| n == bytes.len() && bytes == LOCK_MARKER)
+    }
+}
+
+fn open_tracked_file(path: &Path, limit: usize) -> Result<(FileId, File), QueueError> {
+    let source = checked_bounded_path(path, limit)?;
+    let file = File::open(path)?;
+    if identity(&file)? != source {
+        return Err(QueueError::DocumentChanged);
+    }
+    Ok((source, file))
+}
+
+fn read_tracked(path: &Path) -> Result<(FileId, Vec<u8>), QueueError> {
+    read_bounded_file(path, MAX_TRACKED_BYTES)
+}
+
+pub(super) fn read_bounded_file(
+    path: &Path,
+    limit: usize,
+) -> Result<(FileId, Vec<u8>), QueueError> {
+    let (source, file) = open_tracked_file(path, limit)?;
+    let length = file.metadata()?.len();
+    let mut bytes = Vec::new();
+    file.take(limit as u64 + 1).read_to_end(&mut bytes)?;
+    if bytes.len() > limit {
+        return Err(QueueError::FileTooLarge);
+    }
+    if bytes.len() as u64 != length || checked_bounded_path(path, limit)? != source {
+        return Err(QueueError::DocumentChanged);
+    }
+    Ok((source, bytes))
+}
+
+fn uncertain(error: QueueError) -> QueueError {
+    QueueError::DurabilityUncertain(io::Error::other(error))
+}
+
+impl TrackedFile {
+    fn check_projection(&self, jobs: &[Job]) -> Result<(), QueueError> {
+        if self.expected.as_ref() != self.data.encode(&serialize(jobs))?.as_bytes() {
+            return Err(QueueError::DocumentChanged);
+        }
+        Ok(())
+    }
+
+    fn verify(&self, path: &Path, lock: &LockGuard) -> Result<(), QueueError> {
+        let (source, mut file) = open_tracked_file(path, MAX_TRACKED_BYTES)?;
+        if source != self.origin.file || file.metadata()?.len() != self.expected.len() as u64 {
+            return Err(QueueError::DocumentChanged);
+        }
+        let mut buffer = [0; 16 * 1024];
+        for expected in self.expected.chunks(buffer.len()) {
+            let actual = &mut buffer[..expected.len()];
+            file.read_exact(actual)?;
+            if actual != expected {
+                return Err(QueueError::DocumentChanged);
+            }
+        }
+        if file.read(&mut buffer[..1])? != 0 || checked_path(path)? != source {
+            return Err(QueueError::DocumentChanged);
+        }
+        self.origin.site.verify(path, self.data.root, lock)
+    }
+
+    pub(super) fn publish(
+        &mut self,
+        path: &Path,
+        lock: &LockGuard,
+        text: &str,
+        replacement: Option<Tracking>,
+    ) -> Result<(), QueueError> {
+        let document = replacement.as_ref().unwrap_or(&self.data).encode(text)?;
+        self.origin.site.verify(path, self.data.root, lock)?;
+        self.origin.file = replace_file(path, &document, create_exclusive, |file| {
+            self.verify(path, lock)?;
+            identity(file)
+        })?;
+        self.expected = document.into_bytes().into_boxed_slice();
+        if let Some(data) = replacement {
+            self.data = data;
+        }
+        Ok(())
+    }
+}
+
+impl Queue {
+    pub(crate) fn storage_site(&self) -> Option<StorageSite> {
+        self.tracked.as_ref().map(|file| file.origin.site)
+    }
+
+    pub(super) fn storage_origin(&self) -> Result<Origin, QueueError> {
+        self.tracked
+            .as_ref()
+            .map(|file| file.origin)
+            .ok_or(QueueError::BindingMismatch)
+    }
+
+    pub(super) fn tracking(&self) -> Option<&Tracking> {
+        self.tracked.as_ref().map(|file| &file.data)
+    }
+
+    /// Uma confirmação em memória não cobre uma substituição externa da fila.
+    pub(crate) fn check_document(&self) -> Result<(), QueueError> {
+        self.ensure_writable()?;
+        if let Some(file) = &self.tracked {
+            file.verify(&self.path, &self._lock)?;
+        }
+        Ok(())
+    }
+
+    /// O rename já teve sucesso. Uma divergência posterior tem o mesmo
+    /// tratamento que uma falha de sincronização, sem desfazer nem repetir.
+    pub(super) fn confirm_publication(&self) -> Result<(), QueueError> {
+        (self.sync_directory)(&self.path).map_err(QueueError::DurabilityUncertain)?;
+        if let Some(file) = &self.tracked {
+            file.check_projection(&self.jobs).map_err(uncertain)?;
+            file.verify(&self.path, &self._lock).map_err(uncertain)?;
+        }
+        Ok(())
+    }
+}

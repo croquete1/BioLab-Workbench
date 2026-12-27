@@ -4,10 +4,8 @@ from pathlib import Path
 import re
 
 if __package__:
-    from . import windows_cpu
     from .sysfs_text import scalar_token
 else:
-    import windows_cpu
     from sysfs_text import scalar_token
 
 MAX_CPUS = 4096
@@ -122,6 +120,10 @@ def inventory(system):
     if system == 'Linux':
         return linux_topology()
     if system == 'Windows':
+        if __package__:
+            from . import windows_cpu
+        else:
+            import windows_cpu
         return windows_cpu.inventory()
     return {'status': 'unsupported', 'source': None,
             'online_logical_count': None, 'reported_core_group_count': None}

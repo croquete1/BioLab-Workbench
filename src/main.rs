@@ -1,6 +1,10 @@
 //! CLI local: valida metadados e distingue erros de entrada de falhas de I/O.
 #![forbid(unsafe_code)]
 
+mod change_cli;
+mod history_options;
+mod recovery_cli;
+
 use biolab_core::adapter::{
     parse_catalog, parse_descriptor, validate_descriptor, AdapterDescriptor, MAX_CATALOG_BYTES,
     MAX_DESCRIPTOR_BYTES,
@@ -9,19 +13,67 @@ use biolab_core::comparison::{
     compare_document, describe_document, describe_pair, ComparisonDetails, MAX_COMPARISON_BYTES,
 };
 use biolab_core::manifest::{count_manifest, parse_manifest, MAX_MANIFEST_BYTES};
-use biolab_core::{exchange_log, queue, validate_reference, EvidenceReference, SCHEMA_VERSION};
+use biolab_core::{
+    exchange_log, queue, validate_reference, workspace, EvidenceReference, SCHEMA_VERSION,
+};
 use std::env;
 use std::ffi::OsString;
 use std::fmt::Write as _;
-use std::io::{self, Read, Write};
+use std::io::{self, IsTerminal, Read, Write};
 use std::process::ExitCode;
 
-const USAGE: &str = "Utilização: biolab-core check-reference <versão> <identificador> <sha256>\n       biolab-core check-manifest <versão> (TSV em stdin)\n       biolab-core describe-manifest <versão> (TSV em stdin)\n       biolab-core compare-manifests <versão> (dois TSV separados por --- em stdin)\n       biolab-core describe-comparison <versão> (mesmo transporte de comparação)\n       biolab-core describe-pair <versão> (mesmo transporte de comparação)\n       biolab-core check-adapter <versão> (descritor TSV em stdin)\n       biolab-core describe-adapter <versão> (descritor TSV em stdin)\n       biolab-core describe-adapter-catalog <versão> (descritores TSV separados por --- em stdin)\n       biolab-core describe-queue <versão> (ficheiro da fila em stdin)\n       biolab-core check-exchange-log <versão> (lote binário sintético em stdin)";
+const USAGE: &str = concat!(
+    "Utilização: biolab-core check-reference <versão> <identificador> <sha256>\n",
+    "       biolab-core check-manifest <versão> (TSV em stdin)\n",
+    "       biolab-core describe-manifest <versão> (TSV em stdin)\n",
+    "       biolab-core compare-manifests <versão> (dois TSV separados por --- em stdin)\n",
+    "       biolab-core describe-comparison <versão> (mesmo transporte de comparação)\n",
+    "       biolab-core describe-pair <versão> (mesmo transporte de comparação)\n",
+    "       biolab-core check-adapter <versão> (descritor TSV em stdin)\n",
+    "       biolab-core describe-adapter <versão> (descritor TSV em stdin)\n",
+    "       biolab-core describe-adapter-catalog <versão> (descritores TSV separados por --- em stdin)\n",
+    "       biolab-core describe-queue <versão> (ficheiro da fila em stdin)\n",
+    "       biolab-core check-queue-recovery <versão> (dois TSV separados por --- em stdin)\n",
+    "       biolab-core describe-workspaces <versão> <raiz-local> (inventário só de leitura)\n",
+    "       biolab-core describe-tracked-queue <versão> (fila com áreas em stdin)\n",
+    "       biolab-core check-tracked-recovery <versão> (duas filas separadas por === em stdin)\n",
+    "       biolab-core check-tracked-cancellation <versão> <id/tentativa>... (duas filas separadas por === em stdin)\n",
+    "       biolab-core capture-recovery-history <versão> [ficheiros] <fila> <raiz> begin | interrupt | cancel <id/tentativa>... | reconcile <retry/id/tentativa|finish/id/tentativa>...\n",
+    "                    (após begin, histórico anterior em stdin. Saída privada com chaves e identidades locais)\n",
+    "       biolab-core check-tracked-history <versão> [ficheiros] (histórico em stdin)\n",
+    "       biolab-core describe-recovery-history <versão> [ficheiros] (--archive | <fila> <raiz>) [posição] (histórico em stdin)\n",
+    "       biolab-core review-recovery-history <versão> [ficheiros] [<fila> <raiz>] (histórico em stdin, HTML em stdout)\n",
+    "       biolab-core compare-recovery-history <versão> [ficheiros] (--against <histórico> | [--inspect] <fila> <raiz>) [posição | --html]\n",
+    "       biolab-core describe-recovery-diff <versão> [posição] (as mesmas duas filas em stdin)\n",
+    "       biolab-core describe-recovery <versão> <raiz-local> [posição] (fila com áreas em stdin)\n",
+    "       biolab-core review-recovery <versão> <raiz-local> [--pair] (relatório HTML em stdout)\n",
+    "       biolab-core preview-recovery <versão> <fila> <raiz-local> interrupt | cancel <id/tentativa>... (HTML)\n",
+    "       biolab-core record-recovery <versão> [ficheiros] <fila> <raiz-local> interrupt | cancel <id/tentativa>... (terminal interativo)\n",
+    "       [ficheiros] aceita --input ANTERIOR.tsv e --output NOVO.tsv, NOVO.json ou NOVO.html conforme o comando.\n",
+    "       biolab-core check-exchange-log <versão> (lote binário sintético em stdin)",
+);
 
 #[derive(Debug)]
 enum CliError {
     Invalid(String),
+    Divergent(String),
+    Published(String),
     Read,
+}
+
+#[derive(Debug)]
+enum CliReply {
+    Content(String),
+    Saved(&'static str),
+}
+
+impl CliReply {
+    fn message(&self) -> &str {
+        match self {
+            Self::Content(value) => value,
+            Self::Saved(receipt) => receipt,
+        }
+    }
 }
 
 fn invalid(message: impl Into<String>) -> CliError {
@@ -172,13 +224,48 @@ fn append_queue_json(output: &mut String, jobs: &[queue::Job]) {
     output.push_str(r#"},"execution_authorized":false,"review_verified":false}"#);
 }
 
+fn append_workspace_inventory_json(output: &mut String, inventory: &workspace::WorkspaceInventory) {
+    write!(
+        output,
+        r#"{{"schema_version":1,"scope":"possible_workspace_inventory","candidate_count":{},"omitted_candidates":{},"unclassified_entries":{},"candidates":["#,
+        inventory.candidate_count,
+        inventory.omitted_candidates,
+        inventory.unclassified_entries,
+    )
+    .expect("formatar numa String não falha");
+    for (index, candidate) in inventory.candidates.iter().enumerate() {
+        if index != 0 {
+            output.push(',');
+        }
+        // O inventário só contém nomes ASCII validados pela convenção do projeto.
+        write!(
+            output,
+            r#"{{"name":"{}","owner_marker":"{}"}}"#,
+            candidate.name,
+            candidate.marker.as_str(),
+        )
+        .expect("formatar numa String não falha");
+    }
+    output.push_str(
+        r#"],"snapshot_verified":false,"ownership_verified":false,"processes_confirmed_empty":false,"recovery_authorized":false,"cleanup_authorized":false,"execution_authorized":false}"#,
+    );
+}
+
 fn response(
     mut args: impl Iterator<Item = OsString>,
     input: &mut impl Read,
-) -> Result<String, CliError> {
+) -> Result<CliReply, CliError> {
     let command = args.next().ok_or_else(|| invalid(USAGE))?;
+    let content = |message| Ok(CliReply::Content(message));
     if command == "--help" && args.next().is_none() {
-        return Ok(USAGE.to_owned());
+        return content(USAGE.to_owned());
+    }
+
+    if command == "preview-recovery" {
+        return change_cli::preview(args).map(CliReply::Content);
+    }
+    if command == "check-tracked-cancellation" {
+        return change_cli::check(args, input).map(CliReply::Content);
     }
 
     if command == "check-manifest"
@@ -210,7 +297,7 @@ fn response(
             output.push_str(",\"comparison\":");
             append_comparison_json(&mut output, &pair.comparison);
             output.push('}');
-            return Ok(output);
+            return content(output);
         }
 
         if command == "describe-comparison" {
@@ -219,14 +306,14 @@ fn response(
                 describe_document(version, &bytes).map_err(|error| invalid(error.to_string()))?;
             let mut output = String::new();
             append_comparison_json(&mut output, &report);
-            return Ok(output);
+            return content(output);
         }
 
         if command == "compare-manifests" {
             let bytes = read_bounded(input, MAX_COMPARISON_BYTES)?;
             let result =
                 compare_document(version, &bytes).map_err(|error| invalid(error.to_string()))?;
-            return Ok(format!(
+            return content(format!(
                 "{{\"schema_version\":1,\"format_valid\":true,\"added\":{},\"removed\":{},\"changed\":{},\"unchanged\":{},\"content_verified\":false,\"review_verified\":false}}",
                 result.added, result.removed, result.changed, result.unchanged
             ));
@@ -238,10 +325,10 @@ fn response(
                 parse_manifest(version, &bytes).map_err(|error| invalid(error.to_string()))?;
             let mut output = String::new();
             append_manifest_json(&mut output, &references);
-            return Ok(output);
+            return content(output);
         }
         let count = count_manifest(version, &bytes).map_err(|error| invalid(error.to_string()))?;
-        return Ok(format!(
+        return content(format!(
             "{{\"schema_version\":1,\"format_valid\":true,\"reference_count\":{},\"content_verified\":false,\"review_verified\":false}}",
             count
         ));
@@ -262,13 +349,13 @@ fn response(
         let bytes = read_bounded(input, MAX_DESCRIPTOR_BYTES)?;
         if command == "check-adapter" {
             validate_descriptor(version, &bytes).map_err(|error| invalid(error.to_string()))?;
-            return Ok(r#"{"schema_version":1,"format_valid":true,"artifact_verified":false,"resources_reserved":false,"execution_authorized":false,"review_verified":false}"#.to_owned());
+            return content(r#"{"schema_version":1,"format_valid":true,"artifact_verified":false,"resources_reserved":false,"execution_authorized":false,"review_verified":false}"#.to_owned());
         }
         let descriptor =
             parse_descriptor(version, &bytes).map_err(|error| invalid(error.to_string()))?;
         let mut output = String::new();
         append_adapter_json(&mut output, &descriptor);
-        return Ok(output);
+        return content(output);
     }
 
     if command == "describe-adapter-catalog" {
@@ -300,7 +387,7 @@ fn response(
         output.push_str(
             r#"],"artifact_verified":false,"resources_reserved":false,"execution_authorized":false,"review_verified":false}"#,
         );
-        return Ok(output);
+        return content(output);
     }
 
     if command == "check-exchange-log" {
@@ -319,7 +406,7 @@ fn response(
                 exchange_log::LogReadError::Contract(error) => invalid(error.to_string()),
                 exchange_log::LogReadError::Read(_) => CliError::Read,
             })?;
-        return Ok(format!(
+        return content(format!(
             r#"{{"schema_version":1,"format_valid":true,"pair_count":{},"ok":{},"rejected":{},"request_payload_bytes":{},"response_payload_bytes":{},"transport_verified":false,"artifact_verified":false,"execution_authorized":false,"review_verified":false}}"#,
             summary.pairs,
             summary.ok,
@@ -329,28 +416,12 @@ fn response(
         ));
     }
 
-    if command == "describe-queue" {
-        let version = args.next().ok_or_else(|| invalid(USAGE))?;
-        if args.next().is_some() {
-            return Err(invalid(USAGE));
-        }
-        // Validar argumentos e versão antes de consumir uma entrada potencialmente bloqueante.
-        let version = version
-            .to_str()
-            .ok_or_else(|| invalid("argumentos com codificação inválida"))?;
-        if version != SCHEMA_VERSION {
-            return Err(invalid("versão de contrato não suportada"));
-        }
-        let limit = usize::try_from(queue::MAX_FILE_BYTES).expect("limite cabe em usize");
-        let bytes = read_bounded(input, limit)?;
-        let jobs = queue::parse_document(&bytes).map_err(|error| invalid(error.to_string()))?;
-        let mut output = String::new();
-        append_queue_json(&mut output, &jobs);
-        return Ok(output);
-    }
-
     if command != "check-reference" {
-        return Err(invalid(USAGE));
+        return recovery_cli::response(
+            command.to_str().ok_or_else(|| invalid(USAGE))?,
+            args,
+            input,
+        );
     }
 
     // Aceitar apenas os três campos previstos, sem interpretar caminhos ou comandos.
@@ -366,7 +437,7 @@ fn response(
     };
 
     validate_reference(version, identifier, sha256).map_err(|error| invalid(error.to_string()))?;
-    Ok(
+    content(
         r#"{"schema_version":1,"format_valid":true,"content_verified":false,"review_verified":false}"#
             .to_owned(),
     )
@@ -386,11 +457,18 @@ fn run(
 ) -> u8 {
     // Preparar a resposta integral antes de escrever; uma falha de transporte nunca devolve sucesso.
     match response(args, input) {
-        Ok(message) => {
-            if writeln!(output, "{message}")
+        Ok(reply) => {
+            if writeln!(output, "{}", reply.message())
                 .and_then(|_| output.flush())
                 .is_err()
             {
+                if matches!(reply, CliReply::Saved(_)) {
+                    let _ = write_diagnostic(
+                        errors,
+                        "ficheiro guardado. Falha na entrega da confirmação",
+                    );
+                    return 5;
+                }
                 let _ = write_diagnostic(errors, "não foi possível escrever a resposta");
                 return 1;
             }
@@ -403,6 +481,17 @@ fn run(
                 2
             }
         }
+        Err(CliError::Divergent(message)) => {
+            if write_diagnostic(errors, &message).is_err() {
+                1
+            } else {
+                3
+            }
+        }
+        Err(CliError::Published(message)) => {
+            let _ = write_diagnostic(errors, &message);
+            5
+        }
         Err(CliError::Read) => {
             let _ = write_diagnostic(errors, "não foi possível ler a entrada");
             1
@@ -411,8 +500,19 @@ fn run(
 }
 
 fn main() -> ExitCode {
+    let mut args = env::args_os().skip(1).peekable();
+    if args.next_if(|arg| arg == "record-recovery").is_some() {
+        let terminal = io::stdin().is_terminal() && io::stdout().is_terminal();
+        return ExitCode::from(change_cli::record(
+            args,
+            terminal,
+            &mut io::stdin().lock(),
+            &mut io::stdout().lock(),
+            &mut io::stderr().lock(),
+        ));
+    }
     ExitCode::from(run(
-        env::args_os().skip(1),
+        args,
         &mut io::stdin().lock(),
         &mut io::stdout().lock(),
         &mut io::stderr().lock(),
@@ -433,7 +533,7 @@ mod tests {
             .into_iter()
     }
 
-    struct FailingReader;
+    pub(super) struct FailingReader;
 
     impl Read for FailingReader {
         fn read(&mut self, _: &mut [u8]) -> io::Result<usize> {
@@ -532,6 +632,23 @@ mod tests {
             vec!["describe-queue"],
             vec!["describe-queue", "2"],
             vec!["describe-queue", "1", "extra"],
+            vec!["check-queue-recovery"],
+            vec!["check-queue-recovery", "2"],
+            vec!["check-queue-recovery", "1", "extra"],
+            vec!["describe-recovery", "1"],
+            vec!["describe-recovery", "1", ".", "01"],
+            vec!["describe-recovery", "1", ".", "-1"],
+            vec!["describe-recovery", "1", ".", "0", "extra"],
+            vec!["review-recovery", "1"],
+            vec!["review-recovery", "1", "", "--pair"],
+            vec!["review-recovery", "2", "."],
+            vec!["review-recovery", "1", ".", "0"],
+            vec!["review-recovery", "1", ".", "--pair", "extra"],
+            vec!["describe-tracked-queue", "1", "extra"],
+            vec!["check-tracked-recovery", "2"],
+            vec!["describe-recovery-diff", "1", "01"],
+            vec!["describe-recovery-diff", "1", "256", "extra"],
+            vec!["describe-recovery-diff", "1", "20001"],
         ] {
             let mut output = Vec::new();
             let code = run(
@@ -558,7 +675,15 @@ mod tests {
             use std::os::windows::ffi::OsStringExt;
             OsString::from_wide(&[0xd800])
         };
-        for command in ["describe-queue", "check-manifest", "check-adapter"] {
+        for command in [
+            "describe-queue",
+            "check-queue-recovery",
+            "describe-tracked-queue",
+            "check-tracked-recovery",
+            "describe-recovery-diff",
+            "check-manifest",
+            "check-adapter",
+        ] {
             let values = [OsString::from(command), invalid_version.clone()];
             let mut output = Vec::new();
             let mut errors = Vec::new();
@@ -574,6 +699,62 @@ mod tests {
             assert!(output.is_empty());
             assert_eq!(errors, "argumentos com codificação inválida\n".as_bytes());
         }
+    }
+
+    #[test]
+    fn lost_receipt_reports_publication_after_history_and_report_saves() {
+        use biolab_core::queue::history::{read_history_file, Capture};
+        use biolab_core::queue::Queue;
+        use biolab_core::workspace::TaskWorkspace;
+        use std::fs;
+        let home = TaskWorkspace::create(&std::env::temp_dir(), "history-output").unwrap();
+        let path = home.path().join("queue");
+        let areas = home.path().join("areas");
+        fs::create_dir(&areas).unwrap();
+        let queue = Queue::create_tracked(&path, &areas).unwrap();
+        let expected = Capture::Begin.from_queue(&queue, &areas).unwrap();
+        let before = fs::read(&path).unwrap();
+        drop(queue);
+        for fail_on_flush in [false, true] {
+            let capture = home.path().join(format!("history-{fail_on_flush}.tsv"));
+            let report = capture.with_extension("json");
+            let lost = |options: &[&str]| {
+                let mut errors = Vec::new();
+                let code = run(
+                    args(options),
+                    &mut FailingReader,
+                    &mut FailingWriter { fail_on_flush },
+                    &mut errors,
+                );
+                assert_eq!(code, 5);
+                assert!(String::from_utf8(errors)
+                    .unwrap()
+                    .contains("ficheiro guardado"));
+            };
+            lost(&[
+                "capture-recovery-history",
+                "1",
+                "--output",
+                capture.to_str().unwrap(),
+                path.to_str().unwrap(),
+                areas.to_str().unwrap(),
+                "begin",
+            ]);
+            assert_eq!(read_history_file(&capture).unwrap(), expected.as_bytes());
+            lost(&[
+                "check-tracked-history",
+                "1",
+                "--input",
+                capture.to_str().unwrap(),
+                "--output",
+                report.to_str().unwrap(),
+            ]);
+            assert!(fs::read_to_string(&report)
+                .unwrap()
+                .contains(r#""outcome":"baseline""#));
+            assert_eq!(fs::read(&path).unwrap(), before);
+        }
+        home.finish().unwrap();
     }
 
     #[test]
@@ -655,6 +836,45 @@ mod tests {
     }
 
     #[test]
+    fn reopening_reports_transport_failure_even_when_inputs_are_incompatible() {
+        let command = ["check-queue-recovery", "1"];
+        let valid = b"biolab-queue\t1\n---\nbiolab-queue\t1\n";
+        let mismatch = b"biolab-queue\t1\n---\nbiolab-queue\t1\n1\ta\tx\tqueued\t0\n";
+        let mut output = Vec::new();
+        assert_eq!(
+            run(
+                args(&command),
+                &mut PrefixThenFailure { prefix: valid },
+                &mut output,
+                &mut Vec::new(),
+            ),
+            1
+        );
+        assert!(output.is_empty());
+        for fail_on_flush in [false, true] {
+            assert_eq!(
+                run(
+                    args(&command),
+                    &mut &valid[..],
+                    &mut FailingWriter { fail_on_flush },
+                    &mut Vec::new(),
+                ),
+                1
+            );
+            assert_eq!(
+                run(
+                    args(&command),
+                    &mut &mismatch[..],
+                    &mut output,
+                    &mut FailingWriter { fail_on_flush },
+                ),
+                1
+            );
+            assert!(output.is_empty());
+        }
+    }
+
+    #[test]
     fn queue_transport_failures_never_report_success() {
         let queue = format!("{}\n1\tfixture\tx\tqueued\t0\n", queue::HEADER);
         let mut output = Vec::new();
@@ -707,7 +927,7 @@ mod tests {
             ("describe-pair", input.as_str(), pair),
         ] {
             let actual = response(args(&[command, "1"]), &mut source.as_bytes()).unwrap();
-            assert_eq!(actual, expected);
+            assert_eq!(actual.message(), expected);
         }
     }
 
@@ -759,7 +979,7 @@ mod tests {
             ("describe-pair", input.as_str(), pair),
         ] {
             let actual = response(args(&[command, "1"]), &mut source.as_bytes()).unwrap();
-            assert_eq!(actual, expected);
+            assert_eq!(actual.message(), expected);
         }
     }
 

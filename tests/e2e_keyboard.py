@@ -26,7 +26,7 @@ from urllib.parse import urlsplit
 
 from scripts import demo_panel, hardware_compare, hardware_summary, nvidia_telemetry, report_audit_view
 from tests.e2e_demo_browser import browser_path
-from tests.browser_support import BrowserDirectory, CLEANUP_S
+from tests.browser_support import BrowserDirectory, CLEANUP_S, DEVTOOLS_FLAGS, workspace_browser_evidence
 
 ROOT = Path(__file__).resolve().parents[1]
 FIXTURES = ROOT / 'tests' / 'fixtures'
@@ -367,9 +367,7 @@ class Browser:
             self.profile = Path(tempfile.mkdtemp(prefix='perfil-', dir=directory))
             self.page = None
             self.process = subprocess.Popen(
-                [executable, '--headless', '--disable-gpu', '--no-first-run',
-                 '--no-default-browser-check', '--disable-extensions',
-                 '--remote-debugging-address=127.0.0.1', '--remote-debugging-port=0',
+                [executable, *DEVTOOLS_FLAGS,
                  f'--user-data-dir={self.profile}', 'about:blank'],
                 stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
             )
@@ -418,6 +416,17 @@ class Browser:
 
     def version(self):
         return http_json(self.port, '/json/version', time.monotonic() + CALL_S).get('Browser')
+
+    def confirm_workspace_browser(self) -> None:
+        # Consultar a sessão em branco, antes de executar JavaScript do caderno.
+        version = self.page.call('Browser.getVersion')
+        command = self.page.call('Browser.getBrowserCommandLine')
+        if type(version) is not dict or type(command) is not dict:
+            raise DevToolsError('Respostas de arranque inválidas.')
+        evidence = workspace_browser_evidence(
+            sys.platform, self.page.evaluate('navigator.platform'), version.get('product'),
+            command.get('arguments'), str(self.profile))
+        print(evidence, file=sys.stderr, flush=True)
 
     def _page_target(self, timeout=STARTUP_S):
         # Uma ligação ainda não pronta não consome todo o orçamento.
@@ -1036,6 +1045,96 @@ class KeyboardTests(unittest.TestCase):
             tools.press('Tab', shift=shift)
             sequence.append(tools.focus())
         return sequence
+
+    def test_a2_reader_reflows_verified_manifests_and_queue(self):
+        folder = Path(self.directory.name)
+        package, page = folder / 'with-queue.zip', folder / 'reader.html'
+        before, after = (str(FIXTURES / f'queue-{name}-v1.json') for name in ('before', 'reopened'))
+        package.write_bytes(generate('scripts.metadata_report', '--format', 'zip',
+                                     '--previous-queue', before, '--queue', after,
+                                     payload=report_envelope()))
+        page.write_bytes(generate('scripts.a2_view', 'zip', str(package),
+                                  '--before', before, '--after', after, '--synthetic'))
+        for width in (320, 375, 768, 1280):
+            with self.subTest(width=width):
+                tools = self.browser.open(page, width)
+                self.assertTrue(tools.evaluate(
+                    "document.documentElement.scrollWidth <= document.documentElement.clientWidth"
+                    " && Array.from(document.querySelectorAll('table,td,th,pre')).every("
+                    "e => e.scrollWidth <= e.clientWidth + 1)"))
+                self.assertEqual(tools.evaluate(
+                    "Array.from(document.querySelectorAll('.readable table'),"
+                    "t => [t.tHead.rows[0].cells.length, t.tBodies[0].rows.length])"),
+                    [[4, 4], [7, 6], [5, 6]])
+                self.assertEqual(self.tabs(tools, 7)[-1], 'A #reabertura')
+                tools.press('Enter')
+                self.assertEqual(tools.focus(), 'SECTION#reabertura [Reabertura da fila]')
+                self.assertEqual(tools.evaluate(
+                    "document.querySelector('#reabertura article').className"), 'consistent')
+                self.assertEqual(self.tabs(tools, 1), ['A #conteudo'])
+                tools.press('Enter')
+                self.assertEqual(tools.focus(), 'MAIN#conteudo')
+
+    def test_queue_recovery_presents_saved_descriptions_and_no_actions(self):
+        page = Path(self.directory.name) / 'recovery-local.html'
+        page.write_bytes(generate(
+            'scripts.queue_recovery', '--before', str(FIXTURES / 'queue-before-v1.json'),
+            '--after', str(FIXTURES / 'queue-reopened-v1.json'), '--format', 'html', '--synthetic'))
+        for width in (320, 375, 768, 1280):
+            with self.subTest(width=width):
+                tools = self.browser.open(page, width)
+                self.assertEqual(tools.evaluate(
+                    "document.querySelectorAll('script,form,button,a,input').length"), 0)
+                self.assertEqual(tools.evaluate(
+                    "Array.from(document.querySelector('table').rows,"
+                    "r => Array.from(r.querySelectorAll('td'), c => Number(c.textContent)))"),
+                    [[], [2, 2, 2], [2, 0, 0], [1, 1, 1], [1, 1, 1], [2, 2, 2],
+                     [1, 3, 3], [9, 9, 9]])
+                self.assertEqual(self.tabs(tools, 1), ['SUMMARY'])
+                tools.press(' ')
+                self.assertTrue(tools.evaluate("document.querySelector('details').open"))
+                self.assertTrue(tools.evaluate(
+                    "document.documentElement.scrollWidth <= document.documentElement.clientWidth"
+                    " && Array.from(document.querySelectorAll('table,td,th,details')).every("
+                    "e => e.scrollWidth <= e.clientWidth + 1)"))
+                tools.press('Enter')
+                self.assertFalse(tools.evaluate("document.querySelector('details').open"))
+                self.assertEqual(tools.focus(), 'SUMMARY')
+
+    def test_catalog_reflows_and_navigates_without_losing_values(self):
+        page = Path(self.directory.name) / 'catalog-local.html'
+        page.write_bytes(generate(
+            'scripts.catalog_changes', '--catalog', str(FIXTURES / 'adapter-catalog-v1.json'),
+            '--previous', str(FIXTURES / 'catalog-observation-1.json'), '--previous-kind', 'process',
+            '--current', str(FIXTURES / 'catalog-observation-2.json'), '--current-kind', 'process',
+            '--format', 'html', '--synthetic'))
+        fits = """document.documentElement.scrollWidth <= document.documentElement.clientWidth &&
+            Array.from(document.querySelectorAll('table,td,pre,section')).every(
+                e => e.scrollWidth <= e.clientWidth + 1)"""
+        for width in (320, 375, 768, 1280):
+            with self.subTest(width=width):
+                tools = self.browser.open(page, width)
+                self.assertTrue(tools.evaluate(fits))
+                self.assertEqual(tools.evaluate(
+                    "Array.from(document.querySelectorAll('table'), t => "
+                    "[t.tHead.rows[0].cells.length, t.tBodies[0].rows.length])"), [[7, 5]] * 3)
+                self.assertEqual(tools.evaluate(
+                    "Array.from(document.querySelector('table').rows[3].querySelectorAll('bdi'), "
+                    "e => e.textContent)"), ['2', '3', '1', '+1', '-1', '-2'])
+                self.assertEqual(self.tabs(tools, 2), ['SUMMARY', 'A #item-1'])
+                tools.press('Enter')
+                self.assertEqual(tools.focus(), 'SECTION#item-1')
+                self.assertEqual(self.tabs(tools, 1), ['SUMMARY'])
+                tools.press(' ')
+                self.assertTrue(tools.evaluate("document.querySelector('#item-1 details').open"))
+                self.assertTrue(tools.evaluate(fits))
+                tools.press('Enter')
+                self.assertFalse(tools.evaluate("document.querySelector('#item-1 details').open"))
+                self.assertEqual(self.tabs(tools, 1), ['A #inicio'])
+                self.assertEqual(self.tabs(tools, 1, shift=True), ['SUMMARY'])
+                self.assertEqual(self.tabs(tools, 1), ['A #inicio'])
+                tools.press('Enter')
+                self.assertEqual(tools.focus(), 'MAIN#inicio')
 
     def test_tab_and_shift_tab_follow_document_order_without_trap(self):
         for name, expected in TAB_ORDER.items():

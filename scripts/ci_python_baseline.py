@@ -37,11 +37,20 @@ As quatro provas de comparação de diagnósticos (#430) passaram nas seis confi
 As duas provas de integração v8 (#432) passaram nas seis configurações de 50130628099.
 As três provas de reconciliação e HTML (#434) passaram nas seis configurações de 50133660889.
 Na otimização da PR #447, a integração real exercita v1; a matriz v2, leitura e comparação permanecem na prova de evidências, sem repetir cargas.
-Total: 823 IDs (duas regressões de links, catorze regressões sintéticas F01.2,
+Referência anterior de 823 IDs (duas regressões de links, catorze regressões sintéticas F01.2,
 vinte e três regressões do smoke RDKit (#568/#569) e três regressões adicionais da sandbox Windows).
 Integração preservada nos dois SO, conforme #298 (49786865915).
 A prova de compilação própria #368 (49914932091) passou nos quatro
 percursos metadata, totalizando 16 identidades obrigatórias nessa suite.
+F02 local: sete provas de supervisão e onze da reabertura elevam o piso
+unitário a 841. Cinco integrações A2 elevam o piso metadata de 17 a 22.
+Duas recusas da prova portátil elevam o piso unitário a 843 e duas
+regressões da descoberta de Chromium elevam o piso de browser a 16.
+Três verificações do arranque efetivo elevam o piso unitário a 846.
+Incluir também duas falhas de limpeza do perfil, os limites de processos
+no dossier e três percursos de teclado já existentes (849 e 33).
+F02 #11: quatro provas adicionais da seleção de instalações Linux (853).
+Estas adições ainda não têm validação remota.
 Alterações deliberadas da referência exigem revisão explícita.
 """
 
@@ -160,6 +169,8 @@ REQUIRED_TESTS = {
         'test_bounded_reader_views.BoundedReaderViewsTests.test_transport_exception_is_preserved',
         'test_browser_support.BrowserDirectoryTests.test_cleanup_is_idempotent',
         'test_browser_support.BrowserDirectoryTests.test_context_manager_preserves_body_exception',
+        'test_browser_support.BrowserDirectoryTests.test_context_manager_preserves_body_exception_even_if_cleanup_fails',
+        'test_browser_support.BrowserDirectoryTests.test_context_manager_propagates_cleanup_failure_without_body_error',
         'test_browser_support.BrowserDirectoryTests.test_context_manager_removes_nested_profile',
         'test_browser_support.BrowserDirectoryTests.test_context_manager_retries_all_supported_transient_errors',
         'test_browser_support.BrowserDirectoryTests.test_deadline_bounds_last_sleep_and_propagates_error',
@@ -172,6 +183,13 @@ REQUIRED_TESTS = {
         'test_browser_support.BrowserStartupTests.test_target_readiness_recovers_only_transient_transport',
         'test_browser_support.BrowserStartupTests.test_target_timeout_has_absolute_budget_and_rejects_late_reply',
         'test_browser_support.BrowserStartupTests.test_target_timeout_recovers_once_before_handshake',
+        'test_browser_support.LinuxBundleTests.test_links_writable_or_unowned_paths_never_reach_open',
+        'test_browser_support.LinuxBundleTests.test_native_elf_is_read_through_the_verified_descriptor',
+        'test_browser_support.LinuxBundleTests.test_only_fixed_linux_destinations_after_existing_installations',
+        'test_browser_support.LinuxBundleTests.test_swaps_non_native_formats_and_io_failures_close_the_descriptor',
+        'test_browser_support.WorkspaceBrowserTests.test_browser_refuses_sandbox_network_and_profile_overrides',
+        'test_browser_support.WorkspaceBrowserTests.test_browser_requires_complete_effective_arguments',
+        'test_browser_support.WorkspaceBrowserTests.test_platform_mismatch_and_untrusted_versions_are_refused',
         'test_ci_merge.CIMergeTests.test_checkout_observations_and_tree_mismatch',
         'test_ci_merge.CIMergeTests.test_cli_complete_pair_and_incomplete_protection',
         'test_ci_merge.CIMergeTests.test_explicit_pr_association_and_legacy_absence',
@@ -622,6 +640,15 @@ REQUIRED_TESTS = {
         'test_probe_capture.ProbeCaptureTests.test_reader_preparation_failure_never_starts_process',
         'test_probe_capture.ProbeCaptureTests.test_reader_start_failure_reaps_child_and_closes_pipe',
         'test_probe_capture.ProbeCaptureTests.test_timeout_reaps_direct_child',
+        'test_process_tree.ProcessTreeTests.test_deadline_reaps_the_tree_without_a_release_request',
+        'test_process_tree.ProcessTreeTests.test_descendant_survives_leader_then_terminates',
+        'test_process_tree.ProcessTreeTests.test_exiting_the_caller_early_still_reaps_the_known_pair_after_observer_loss',
+        'test_process_tree.ProcessTreeTests.test_failed_capture_prevents_entry_and_reaps_the_leader',
+        'test_process_tree.ProcessTreeTests.test_identity_markers_must_be_bounded_and_canonical',
+        'test_process_tree.ProcessTreeTests.test_loss_of_one_supervisor_preserves_the_other_live_tree',
+        'test_process_tree.ProcessTreeTests.test_loss_of_supervisor_and_observer_requires_the_preexisting_witness',
+        'test_process_tree.ProcessTreeTests.test_lost_confirmation_never_returns_an_empty_tree_receipt',
+        'test_process_tree.ProcessTreeTests.test_nonempty_job_after_deadline_is_not_success',
         'test_queue_compare.QueueCompareTests.test_empty_tails_and_same_key_with_different_id',
         'test_queue_compare.QueueCompareTests.test_equal_counts_hide_changes_and_conflicts',
         'test_queue_compare.QueueCompareTests.test_every_state_pair_with_independent_oracle',
@@ -642,6 +669,17 @@ REQUIRED_TESTS = {
         'test_queue_matching.QueueMatchingTests.test_prefix_alignment_both_directions_and_missing_exact_id',
         'test_queue_matching.QueueMatchingTests.test_random_pairs_and_input_preservation',
         'test_queue_matching.QueueMatchingTests.test_scenarios_at_boundaries',
+        'test_queue_recovery.RecoveryTests.test_capacity_and_bounds',
+        'test_queue_recovery.RecoveryTests.test_cli_invalid_earlier_input_stops_before_missing_second_file',
+        'test_queue_recovery.RecoveryTests.test_cli_never_treats_invalid_after_as_projection',
+        'test_queue_recovery.RecoveryTests.test_cli_writes_and_reproduces_without_masking_divergence',
+        'test_queue_recovery.RecoveryTests.test_each_of_the_36_state_pairs',
+        'test_queue_recovery.RecoveryTests.test_missing_added_and_conflicting_jobs_are_disjoint',
+        'test_queue_recovery.RecoveryTests.test_privacy_authority_and_static_html_for_every_outcome',
+        'test_queue_recovery.RecoveryTests.test_projection_matches_shared_rust_descriptions_and_is_repeatable',
+        'test_queue_recovery.RecoveryTests.test_rejects_invalid_descriptions_and_authority_on_either_side',
+        'test_queue_recovery.RecoveryTests.test_single_differences_are_sufficient',
+        'test_queue_recovery.RecoveryTests.test_swaps_do_not_cancel_out',
         'test_queue_summary.QueueSummaryTests.test_adapter_cache_bound_and_independent_key_validation',
         'test_queue_summary.QueueSummaryTests.test_adapter_cache_reuses_only_validated_exact_strings',
         'test_queue_summary.QueueSummaryTests.test_all_states_attempts_and_fifo_head',
@@ -852,6 +890,7 @@ REQUIRED_TESTS = {
         'test_workspace_dossier.WorkspaceDossierTests.test_cli_complete_dossier_and_failures',
         'test_workspace_dossier.WorkspaceDossierTests.test_metadata_formats_equal_and_literal_text',
         'test_workspace_dossier.WorkspaceDossierTests.test_notebook_closed_contract_and_utf16_limit',
+        'test_workspace_dossier.WorkspaceDossierTests.test_process_limits_present_only_for_verified_projection',
         'test_workspace_dossier.WorkspaceDossierTests.test_real_audit_failures_preserved_and_no_original_paths',
         'test_workspace_notebook.WorkspaceNotebookTests.test_browser_exports_actual_local_file',
         'test_workspace_notebook.WorkspaceNotebookTests.test_browser_imports_actual_local_file',
@@ -868,12 +907,16 @@ REQUIRED_TESTS = {
         'test_workspace_output.WorkspaceOutputTests.test_write_sync_and_link_failure_leave_no_partial_destination',
         'test_workspace_package.WorkspacePackageTests.test_cli_build_verify_and_failure',
         'test_workspace_package.WorkspacePackageTests.test_extracted_notebook_import_edit_and_dossier',
+        'test_workspace_package.WorkspacePackageTests.test_portable_probe_does_not_publish_a_prefix_after_late_failure',
+        'test_workspace_package.WorkspacePackageTests.test_portable_probe_refuses_foreign_html_before_starting_any_browser',
         'test_workspace_package.WorkspacePackageTests.test_recomputed_hashes_do_not_prove_checkout_match',
         'test_workspace_package.WorkspacePackageTests.test_reproducible_package_and_fixture',
     )),
     'browser': frozenset((
         'e2e_demo_browser.BrowserPathTests.test_chrome_in_path_wins_over_edge',
         'e2e_demo_browser.BrowserPathTests.test_edge_in_path_used_without_chrome',
+        'e2e_demo_browser.BrowserPathTests.test_linux_alias_and_executable_installations_are_platform_specific',
+        'e2e_demo_browser.BrowserPathTests.test_linux_missing_executable_is_a_failure_even_with_browser_hints',
         'e2e_demo_browser.BrowserPathTests.test_missing_browser_fails_explicitly',
         'e2e_demo_browser.BrowserPathTests.test_windows_chrome_install_wins_over_edge_install',
         'e2e_demo_browser.BrowserPathTests.test_windows_edge_install_used_without_chrome',
@@ -904,6 +947,8 @@ REQUIRED_TESTS = {
         'e2e_keyboard.DevToolsClientTests.test_slow_http_discovery_is_bounded',
         'e2e_keyboard.DevToolsClientTests.test_slow_send_is_bounded_even_with_reply_buffered',
         'e2e_keyboard.DevToolsClientTests.test_unrelated_events_do_not_extend_the_deadline',
+        'e2e_keyboard.KeyboardTests.test_a2_reader_reflows_verified_manifests_and_queue',
+        'e2e_keyboard.KeyboardTests.test_catalog_reflows_and_navigates_without_losing_values',
         'e2e_keyboard.KeyboardTests.test_continuous_motion_until_deadline_is_not_settled',
         'e2e_keyboard.KeyboardTests.test_demo_panel_exposes_computed_accessible_semantics',
         'e2e_keyboard.KeyboardTests.test_details_toggles_with_space_and_enter_keeping_focus',
@@ -912,6 +957,7 @@ REQUIRED_TESTS = {
         'e2e_keyboard.KeyboardTests.test_narrow_table_region_scrolls_with_arrows_after_readiness',
         'e2e_keyboard.KeyboardTests.test_new_reports_both_table_regions_scroll_after_keyboard_focus',
         'e2e_keyboard.KeyboardTests.test_new_reports_preserve_all_cells_and_no_declared_external_resources',
+        'e2e_keyboard.KeyboardTests.test_queue_recovery_presents_saved_descriptions_and_no_actions',
         'e2e_keyboard.KeyboardTests.test_tab_and_shift_tab_follow_document_order_without_trap',
         'e2e_keyboard.KeyboardTests.test_tenth_still_frame_after_deadline_is_not_settled',
         'e2e_keyboard.NavigationIdentityTests.test_correct_frame_after_navigation_deadline_is_refused',
@@ -920,6 +966,17 @@ REQUIRED_TESTS = {
         'e2e_keyboard.NavigationIdentityTests.test_same_url_reopen_waits_for_new_loader',
     )),
     'metadata': frozenset((
+        'e2e_metadata.MetadataEndToEndTests.test_catalog_process_limits_and_saved_graphics',
+        'e2e_metadata.MetadataEndToEndTests.test_group_limits_from_observation_and_saved_summary',
+        'e2e_metadata.MetadataEndToEndTests.test_native_reopening_and_saved_descriptions_agree_for_every_state_pair',
+        'e2e_metadata.MetadataEndToEndTests.test_queue_recovery_and_reader_from_real_producer',
+        'e2e_metadata.MetadataEndToEndTests.test_recovery_demo_is_private_self_contained_and_removes_its_own_tree',
+        'e2e_metadata.MetadataEndToEndTests.test_history_comparison_matches_the_last_step_and_preserves_input_files',
+        'e2e_metadata.MetadataEndToEndTests.test_history_demo_preserves_private_observations_and_shows_both_kinds_of_attention',
+        'e2e_metadata.MetadataEndToEndTests.test_history_inspection_prioritizes_area_observations_and_counts_each_job_once',
+        'e2e_metadata.MetadataEndToEndTests.test_history_reader_checks_the_real_archive_and_never_promotes_it_to_authority',
+        'e2e_metadata.MetadataEndToEndTests.test_tracked_reopening_requires_every_binding_beyond_the_job_projection',
+        'e2e_metadata.MetadataEndToEndTests.test_resource_changes_from_two_real_descriptor_projections',
         'e2e_metadata.MetadataEndToEndTests.test_combined_producer_matches_existing_json_and_html',
         'e2e_metadata.MetadataEndToEndTests.test_native_documents_feed_standalone_verifier',
         'e2e_metadata.MetadataEndToEndTests.test_own_source_package_builds_offline_and_matches_checkout',

@@ -1,0 +1,242 @@
+//! Publicação exclusiva em pasta local estável. Não substituir nem apagar
+//! o destino, mesmo se falhar uma verificação após a criação da ligação.
+use super::{FileId, HistoryError, RecoveryHistory, MAX_HISTORY_BYTES};
+use crate::queue::{
+    storage::{checked_bounded_path, read_bounded_file, storage_parent},
+    sync_parent,
+};
+use crate::workspace::{
+    create_exclusive, directory_id, file_id, handle_id, is_windows_reserved, unique_suffix,
+};
+use std::fs::{self, File};
+use std::io::{self, Write};
+use std::path::{Path, PathBuf};
+
+use HistoryError::{DestinationChanged, FileUnavailable, InputChanged, PublishedUnconfirmed};
+
+fn absolute(path: &Path) -> Result<PathBuf, HistoryError> {
+    let name = path
+        .file_name()
+        .and_then(|v| v.to_str())
+        .ok_or(FileUnavailable)?;
+    if name.ends_with([' ', '.'])
+        || name.contains(':')
+        || name.chars().any(char::is_control)
+        || is_windows_reserved(name)
+    {
+        return Err(FileUnavailable);
+    }
+    let absolute = std::path::absolute(path).map_err(|_| FileUnavailable)?;
+    if absolute.file_name() != path.file_name() {
+        return Err(FileUnavailable);
+    }
+    Ok(absolute)
+}
+
+pub(super) struct Input {
+    path: PathBuf,
+    parent: FileId,
+    file: FileId,
+    pub(super) bytes: Vec<u8>,
+}
+
+impl Input {
+    pub(super) fn load(path: &Path) -> Result<Self, HistoryError> {
+        let path = absolute(path)?;
+        let folder = path.parent().ok_or(FileUnavailable)?;
+        let parent = directory_id(folder).map_err(|_| FileUnavailable)?;
+        let (file, bytes) =
+            read_bounded_file(&path, MAX_HISTORY_BYTES).map_err(|_| FileUnavailable)?;
+        if directory_id(folder).ok() != Some(parent) {
+            return Err(InputChanged);
+        }
+        Ok(Self {
+            path,
+            parent,
+            file,
+            bytes,
+        })
+    }
+
+    pub(super) fn verify(&self, root: FileId) -> Result<(), HistoryError> {
+        if storage_parent(&self.path, root).ok() != Some(self.parent) {
+            return Err(InputChanged);
+        }
+        let (id, bytes) =
+            read_bounded_file(&self.path, MAX_HISTORY_BYTES).map_err(|_| InputChanged)?;
+        if id != self.file || bytes != self.bytes {
+            return Err(InputChanged);
+        }
+        Ok(())
+    }
+}
+
+/// A leitura não autoriza qualquer operação com base nos campos do ficheiro.
+pub fn read_history_file(path: &Path) -> Result<Vec<u8>, HistoryError> {
+    load_checked(path).map(|(input, _)| input.bytes)
+}
+
+fn load_checked(path: &Path) -> Result<(Input, RecoveryHistory), HistoryError> {
+    let input = Input::load(path)?;
+    let history = RecoveryHistory::parse(&input.bytes)?;
+    input.verify(history.snapshot.tracking.root)?;
+    Ok((input, history))
+}
+
+impl RecoveryHistory {
+    /// Validar o ficheiro inteiro e a sua identidade antes de o comparar.
+    pub fn from_file(path: &Path) -> Result<Self, HistoryError> {
+        load_checked(path).map(|(_, history)| history)
+    }
+}
+
+pub(super) struct Destination {
+    path: PathBuf,
+    parent: FileId,
+    root: FileId,
+}
+
+impl Destination {
+    pub(super) fn new(path: &Path, root: FileId, suffix: &str) -> Result<Self, HistoryError> {
+        let path = absolute(path)?;
+        let name = path
+            .file_name()
+            .and_then(|v| v.to_str())
+            .ok_or(FileUnavailable)?;
+        if !name.ends_with(suffix) || name.len() == suffix.len() {
+            return Err(FileUnavailable);
+        }
+        let parent = storage_parent(&path, root).map_err(|_| FileUnavailable)?;
+        let target = Self { path, parent, root };
+        target.check()?;
+        Ok(target)
+    }
+
+    pub(super) fn check(&self) -> Result<(), HistoryError> {
+        if storage_parent(&self.path, self.root).ok() != Some(self.parent) {
+            return Err(DestinationChanged);
+        }
+        match fs::symlink_metadata(&self.path) {
+            Ok(_) => Err(DestinationChanged),
+            Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(()),
+            Err(_) => Err(FileUnavailable),
+        }
+    }
+
+    pub(super) fn stage(&self) -> Result<StagedFile<'_>, HistoryError> {
+        self.check()?;
+        let temp = self
+            .path
+            .with_file_name(format!(".biolab-history-{}.tmp", unique_suffix()));
+        let file = create_exclusive(&temp).map_err(|_| FileUnavailable)?;
+        let id = handle_id(&file).map_err(|_| FileUnavailable)?;
+        let staged = StagedFile {
+            target: self,
+            temp,
+            file: Some(file),
+            id,
+            removed: false,
+        };
+        staged.check()?;
+        Ok(staged)
+    }
+}
+
+/// Apenas um nome privado adquirido por create_new pode ser limpo. O diretório
+/// tem de estar protegido contra escritores e mudanças de montagem concorrentes.
+pub(super) struct StagedFile<'a> {
+    target: &'a Destination,
+    temp: PathBuf,
+    file: Option<File>,
+    id: FileId,
+    removed: bool,
+}
+
+impl StagedFile<'_> {
+    pub(super) fn check(&self) -> Result<(), HistoryError> {
+        self.target.check()?;
+        if checked_bounded_path(&self.temp, MAX_HISTORY_BYTES).ok() != Some(self.id) {
+            return Err(DestinationChanged);
+        }
+        Ok(())
+    }
+
+    fn cleanup(&mut self) -> Result<(), HistoryError> {
+        drop(self.file.take());
+        if self.removed {
+            return Ok(());
+        }
+        if storage_parent(&self.temp, self.target.root).ok() != Some(self.target.parent) {
+            return Err(DestinationChanged);
+        }
+        let meta = fs::symlink_metadata(&self.temp).map_err(|_| FileUnavailable)?;
+        if !meta.is_file() || file_id(&self.temp, &meta).ok() != Some(self.id) {
+            return Err(DestinationChanged);
+        }
+        fs::remove_file(&self.temp).map_err(|_| FileUnavailable)?;
+        self.removed = true;
+        Ok(())
+    }
+
+    pub(super) fn publish(mut self, bytes: &[u8]) -> Result<(), HistoryError> {
+        if bytes.len() > MAX_HISTORY_BYTES {
+            return Err(HistoryError::TooLarge);
+        }
+        self.check()?;
+        let mut file = self.file.take().ok_or(FileUnavailable)?;
+        file.write_all(bytes)
+            .and_then(|_| file.sync_all())
+            .map_err(|_| FileUnavailable)?;
+        drop(file);
+        self.check()?;
+        fs::hard_link(&self.temp, &self.target.path).map_err(|error| {
+            if error.kind() == io::ErrorKind::AlreadyExists {
+                DestinationChanged
+            } else {
+                FileUnavailable
+            }
+        })?;
+        self.cleanup().map_err(|_| PublishedUnconfirmed)?;
+        let path = &self.target.path;
+        sync_parent(path).map_err(|_| PublishedUnconfirmed)?;
+        let (id, actual) =
+            read_bounded_file(path, MAX_HISTORY_BYTES).map_err(|_| PublishedUnconfirmed)?;
+        if id != self.id
+            || actual != bytes
+            || storage_parent(path, self.target.root).ok() != Some(self.target.parent)
+        {
+            return Err(PublishedUnconfirmed);
+        }
+        Ok(())
+    }
+}
+
+impl Drop for StagedFile<'_> {
+    fn drop(&mut self) {
+        let _ = self.cleanup();
+    }
+}
+
+/// Guardar o histórico completo apenas após validar todas as fotografias.
+pub fn save_capture(path: &Path, bytes: &[u8]) -> Result<(), HistoryError> {
+    let history = RecoveryHistory::parse(bytes)?;
+    Destination::new(path, history.snapshot.tracking.root, ".tsv")?
+        .stage()?
+        .publish(bytes)
+}
+
+/// A CLI produz o relatório integral antes de pedir a publicação.
+pub fn save_report(
+    history: &RecoveryHistory,
+    path: &Path,
+    report: &str,
+) -> Result<(), HistoryError> {
+    let suffix = if report.starts_with("<!doctype html>") {
+        ".html"
+    } else {
+        ".json"
+    };
+    Destination::new(path, history.snapshot.tracking.root, suffix)?
+        .stage()?
+        .publish(report.as_bytes())
+}

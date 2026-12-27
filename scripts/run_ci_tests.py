@@ -19,8 +19,7 @@ PATTERNS = {
     'metadata': 'e2e_metadata.py',
 }
 # Pisos unitários: #321 (49827266549) e regressões #323 (49827001647),
-# 823 IDs em 74 módulos: inclui a prova F01.2 de artefacto fixado e as
-# regressões de staging/ACL Windows, sem repetir os casos sintéticos existentes.
+# 853 IDs em 76 módulos, incluindo supervisão, reabertura e prova portátil.
 # Crescimento livre; reduções ou movimentos deliberados exigem revisão.
 MIN_MODULE_TESTS = {
     'unit': {
@@ -43,7 +42,7 @@ MIN_MODULE_TESTS = {
         'test_benchmark_telemetry_context': 5,
         'test_benchmark_validation_paths': 5,
         'test_bounded_reader_views': 6,
-        'test_browser_support': 14,
+        'test_browser_support': 23,
         'test_ci_merge': 7,
         'test_ci_protection': 9,
         'test_ci_runner': 31,
@@ -78,8 +77,10 @@ MIN_MODULE_TESTS = {
         'test_panel_contract': 6,
         'test_panel_primitives': 4,
         'test_probe_capture': 12,
+        'test_process_tree': 9,
         'test_queue_compare': 10,
         'test_queue_matching': 10,
+        'test_queue_recovery': 11,
         'test_queue_summary': 11,
         'test_queue_verify': 10,
         'test_release_source': 29,
@@ -93,15 +94,15 @@ MIN_MODULE_TESTS = {
         'test_upstreams': 45,
         'test_vram_distribution': 4,
         'test_windows_cpu': 22,
-        'test_workspace_dossier': 5,
+        'test_workspace_dossier': 6,
         'test_workspace_notebook': 4,
         'test_workspace_notebook_batch': 4,
         'test_workspace_output': 5,
-        'test_workspace_package': 4,
+        'test_workspace_package': 6,
     },
-    'browser': {'e2e_demo_browser': 14},
-    'keyboard': {'e2e_keyboard': 30},
-    'metadata': {'e2e_metadata': 17},
+    'browser': {'e2e_demo_browser': 16},
+    'keyboard': {'e2e_keyboard': 33},
+    'metadata': {'e2e_metadata': 28},
 }
 MIN_TESTS = {name: sum(modules.values()) for name, modules in MIN_MODULE_TESTS.items()}
 # Skips observados e justificados nos runners de 64 bits do CI. Uma

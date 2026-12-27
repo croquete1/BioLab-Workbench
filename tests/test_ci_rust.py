@@ -9,6 +9,9 @@ from unittest.mock import MagicMock, patch
 
 from scripts import run_ci_rust as ci
 
+QUEUE_PASSED = ci.MIN_PASSED['tests/queue.rs']
+QUEUE_HEADER = f"running {QUEUE_PASSED + len(ci.IGNORED['tests/queue.rs'])} tests"
+
 
 def fixture(platform='linux', *, grow=False):
     floors = ci.MIN_PASSED | (ci.WINDOWS_FLOORS if platform == 'win32' else {})
@@ -37,16 +40,21 @@ class RustCITests(unittest.TestCase):
         for platform in ('linux', 'win32'):
             for grow in (False, True):
                 totals = ci.verify_output(fixture(platform, grow=grow), platform)
-                self.assertEqual(len(totals), 14)
+                self.assertEqual(len(totals), 15)
                 self.assertEqual(sum(value[1] for value in totals.values()), 8)
-                self.assertEqual(totals['src/lib.rs'][0], 77 + int(grow))
-                self.assertEqual(totals['tests/queue.rs'][0], 40 if platform == 'linux' else 38)
+                self.assertEqual(totals['src/lib.rs'][0], 106 + int(grow))
+                self.assertEqual(totals['src/main.rs'], (20, 0))
+                self.assertEqual(totals['tests/queue.rs'][0], 48 if platform == 'linux' else 46)
+                self.assertEqual(totals['tests/exchange_process.rs'][0], 19)
+                self.assertEqual(totals['tests/queue_cli.rs'], (39, 0))
+                self.assertEqual(totals['tests/recovery.rs'], (84 if platform == 'linux' else 83, 0))
+                self.assertEqual(totals['tests/workspace.rs'][0], 31 if platform == 'linux' else 29)
 
     def test_missing_or_reduced_target_cannot_be_compensated(self):
         data = fixture(grow=True)
         name = sorted(ci.required_successes('linux')['src/main.rs'])[0]
         reduced = data.replace(f'test {name} ... ok\n', '').replace(
-            'running 14 tests', 'running 13 tests').replace('14 passed;', '13 passed;')
+            'running 20 tests', 'running 19 tests', 1).replace('20 passed;', '19 passed;', 1)
         with self.assertRaisesRegex(ValueError, 'piso'):
             ci.verify_output(reduced, 'linux')
         start = data.index('Running tests/adapter_cli.rs')
@@ -70,16 +78,17 @@ class RustCITests(unittest.TestCase):
     def test_reject_filtered_or_interleaved_subprocess_reports(self):
         data = fixture()
         for altered in (data.replace('0 filtered out;', '1 filtered out;', 1),
-                        data.replace('running 46 tests', 'running 46 tests\nrunning 1 test'),
-                        data.replace('40 passed;', '40 passed; 1 filtered out;'),
-                        data.replace('test result: ok. 40 passed;',
+                        data.replace(QUEUE_HEADER, QUEUE_HEADER + '\nrunning 1 test'),
+                        data.replace(f'{QUEUE_PASSED} passed;', f'{QUEUE_PASSED} passed; 1 filtered out;'),
+                        data.replace(f'test result: ok. {QUEUE_PASSED} passed;',
                                      'test result: oktest second_open_is_refused ... . 1 passed;')):
+            self.assertNotEqual(altered, data)
             with self.assertRaises(ValueError):
                 ci.verify_output(altered, 'linux')
 
     def test_malformed_duplicate_and_missing_results(self):
         data = fixture()
-        for altered in (data.replace('77 passed;', '76 passed;'),
+        for altered in (data.replace('106 passed;', '105 passed;'),
                         data.replace('test result: ok.', 'test result: unfamiliar.', 1),
                         data.replace('Running unittests src/main.rs', 'Running unittests src/lib.rs'),
                         data.rsplit('test result:', 1)[0], ''):
@@ -110,7 +119,7 @@ class RustCITests(unittest.TestCase):
             run.assert_not_called()
 
     def test_success_identity_baselines_and_platform_differences(self):
-        for platform, expected in (('linux', 218), ('win32', 214)):
+        for platform, expected in (('linux', 398), ('win32', 393)):
             required = ci.required_successes(platform)
             self.assertEqual(set(required), set(ci.MIN_PASSED))
             self.assertEqual(sum(map(len, required.values())), expected)
@@ -154,6 +163,40 @@ class RustCITests(unittest.TestCase):
                         data.replace(f'test {first} ... ok', 'test replacement ... ok', 1)):
             with self.assertRaises(ValueError):
                 ci.verify_output(altered, 'linux')
+        for platform in ('linux', 'win32'):
+            for name in ('retry_waits_for_both_real_process_exit_and_declared_workspace_removal',
+                         'custody::cancellation_and_foreign_paths_block_a_batch_after_renewal',
+                         'custody::writes_count_each_shared_directory_once_and_never_overwrite',
+                         'guarded_release_rejects_a_copied_marker_and_a_repopulated_destination',
+                         'stream::invalid_frame_does_not_write_a_prefix_and_permanently_stops_the_stream',
+                         'stream::simultaneous_streams_on_one_queue_isolate_cancellation_and_quota',
+                         'queue::tests::uncertain_queue_sync_blocks_a_writer_even_when_its_job_did_not_change',
+                         'queue::tests::custodied_batch_sync_failure_requires_reopening_without_replaying',
+                         'live_second_child_blocks_disposal_of_both_custodied_areas',
+                         'batch::a_late_sibling_or_a_replaced_output_preserves_the_other_area',
+                         'batch::all_trees_must_be_confirmed_before_any_removal',
+                         'loss::supervisor_loss_never_restarts_or_adopts_unclaimed_areas',
+                         'batch::cancellation_or_a_new_attempt_blocks_removal_of_the_entire_batch',
+                         'batch::failed_publication_after_disposal_requires_fresh_observations',
+                         'batch::mixed_openings_never_consume_the_live_prefix',
+                         'batch::renewed_absence_is_required_before_deleting_a_pending_sibling',
+                         'workspace::writing::tests::failed_sync_after_last_chunk_cannot_complete_or_recover',
+                         'partial_output_survives_while_the_process_tree_is_alive_and_never_grants_a_retry',
+                         'workspace::writing::tests::short_write_or_sync_failure_only_allows_checked_discard',
+                         'workspace::creation::tests::exclusive_open_failure_never_unlinks_a_foreign_marker',
+                         'workspace::creation::tests::failed_marker_write_only_discards_a_verified_prefix',
+                         'workspace::creation::tests::unexpected_bytes_or_siblings_block_marker_rollback',
+                         'workspace::tests::original_marker_identity_is_required_even_before_handover',
+                         'workspace::removal::tests::unpublished_cleanup_keeps_unexpected_entries_and_copied_markers',
+                         'external_custody_survives_supervisor_death_without_exposing_the_output_directory',
+                         'interrupted_publication_requires_a_new_observation_of_the_retained_child',
+                         'forced_owner_death_preserves_orphan_during_sibling_cleanup',
+                         'failed_reopening_does_not_remove_a_live_tree_workspace',
+                         'planned_collection_enforces_each_quota_and_refuses_hard_links',
+                         'relocated_or_substituted_workspace_never_produces_a_receipt'):
+                replaced = fixture(platform).replace(f'test {name} ... ok', 'test replacement ... ok')
+                with self.assertRaises(ValueError):
+                    ci.verify_output(replaced, platform)
 
     def test_child_success_must_not_appear_in_outer_report(self):
         data = fixture()
@@ -161,8 +204,8 @@ class RustCITests(unittest.TestCase):
             'relative_queue_child', 'wrong_child', 'abrupt_queue_child', 'queue_kill_child',
             'queue_transition_batch_baseline_manual',
         ):
-            altered = data.replace('running 46 tests',
-                                   f'running 46 tests\ntest {name} ... ok')
+            altered = data.replace(QUEUE_HEADER, f'{QUEUE_HEADER}\ntest {name} ... ok')
+            self.assertNotEqual(altered, data)
             with self.assertRaises(ValueError):
                 ci.verify_output(altered, 'linux')
 
@@ -307,7 +350,7 @@ class RustCITests(unittest.TestCase):
         line_limit = max(map(len, report.splitlines(keepends=True)))
         with (patch.object(ci, 'MAX_LOG_CHARS', len(report)),
               patch.object(ci, 'MAX_LINE_CHARS', line_limit)):
-            self.assertEqual(len(ci.verify_output(report, 'linux')), 14)
+            self.assertEqual(len(ci.verify_output(report, 'linux')), 15)
             with self.assertRaises(ci.LogLimitError):
                 ci.verify_output(report + 'x', 'linux')
             with patch.object(ci, 'MAX_LINE_CHARS', line_limit - 1):

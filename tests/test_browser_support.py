@@ -2,13 +2,130 @@
 import errno
 from contextlib import redirect_stderr
 from io import StringIO
+import os
 from pathlib import Path
+import stat
 import tempfile
 import unittest
 from unittest import mock
 
 from tests import browser_support as support
+from tests import e2e_demo_browser as browser
 from tests import e2e_keyboard as keyboard
+
+
+class LinuxBundleTests(unittest.TestCase):
+    """Seleção simulada de pacotes, sem lançar executáveis de teste."""
+
+    def test_only_fixed_linux_destinations_after_existing_installations(self):
+        for candidate in support.LINUX_BUNDLES:
+            with self.subTest(candidate=candidate), mock.patch.object(
+                    browser, 'verified_linux_bundle', return_value=True) as inspect:
+                available = {candidate: candidate}
+                for windows, linux in ((False, False), (True, True)):
+                    with self.assertRaises(RuntimeError):
+                        browser.browser_path(available.get, {}, windows, linux=linux)
+                self.assertEqual(browser.browser_path(
+                    {candidate: candidate, 'msedge': '/usr/bin/msedge'}.get, {}, False, linux=True),
+                    '/usr/bin/msedge')
+                with self.assertRaises(RuntimeError):
+                    browser.browser_path({candidate: '/tmp/chrome'}.get, {}, False, linux=True)
+                inspect.assert_not_called()
+                self.assertEqual(browser.browser_path(available.get, {}, False, linux=True), candidate)
+                inspect.assert_called_once_with(candidate)
+                inspect.return_value = False
+                with self.assertRaises(RuntimeError):
+                    browser.browser_path(available.get, {}, False, linux=True)
+        for untrusted in ('/tmp/chrome', '/home/a/.cache/chrome', '/opt/chrome-linux64/../chrome'):
+            self.assertFalse(support.verified_linux_bundle(untrusted))
+
+    @staticmethod
+    def _stat(mode=stat.S_IFREG | 0o755, uid=0, inode=1, links=1, size=8192):
+        return os.stat_result((mode, inode, 1, links, uid, 0, size, 0, 0, 0))
+
+    @staticmethod
+    def _header(machine=62, kind=3):
+        data = bytearray(64)
+        data[:7] = b'\x7fELF\x02\x01\x01'
+        data[16:18] = kind.to_bytes(2, 'little')
+        data[18:20] = machine.to_bytes(2, 'little')
+        data[20] = 1
+        data[52] = 64
+        data[56] = 8
+        return bytes(data)
+
+    def setUp(self):
+        self.target = support.LINUX_BUNDLES[0]
+        self.host = mock.Mock(O_RDONLY=0, O_NOFOLLOW=1, O_NONBLOCK=2, O_CLOEXEC=4)
+        self.host.path.samestat = os.path.samestat
+        self.host.uname.return_value.machine = 'x86_64'
+        self.host.open.return_value = 7
+        self.host.read.return_value = self._header()
+        self.host.fstat.return_value = self._stat()
+        self.parent = self._stat(stat.S_IFDIR | 0o755)
+        self.before = self.after = self._stat()
+        self.host.lstat.side_effect = self._inspect
+        self.last = False
+        for module, replacement in (('os', self.host), ('sys', mock.Mock(platform='linux'))):
+            patcher = mock.patch.object(support, module, replacement)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+
+    def _inspect(self, path):
+        if str(path) != self.target:
+            return self.parent
+        reply = self.after if self.last else self.before
+        self.last = True
+        return reply
+
+    def _accepts(self):
+        self.last = False
+        return support.verified_linux_bundle(self.target)
+
+    def test_native_elf_is_read_through_the_verified_descriptor(self):
+        for arch, machine, kind in [('x86_64', 62, 3), ('aarch64', 183, 2)]:
+            self.host.uname.return_value.machine = arch
+            self.host.read.return_value = self._header(machine, kind)
+            self.assertTrue(self._accepts())
+            self.host.open.assert_called_once_with(self.target, 7)
+            self.host.read.assert_called_once_with(7, 64)
+            self.host.close.assert_called_once_with(7)
+            self.host.reset_mock()
+        self.host.uname.return_value.machine = 'unknown'
+        self.assertFalse(self._accepts())
+        self.host.open.assert_not_called()
+
+    def test_links_writable_or_unowned_paths_never_reach_open(self):
+        parent = self.parent
+        for unsafe in (self._stat(stat.S_IFDIR | 0o777), self._stat(stat.S_IFDIR | 0o775),
+                       self._stat(stat.S_IFDIR | 0o755, uid=1), self._stat(stat.S_IFLNK | 0o755)):
+            self.parent = unsafe
+            self.assertFalse(self._accepts())
+        self.parent = parent
+        for unsafe in (self._stat(uid=1), self._stat(links=2), self._stat(size=0),
+                       self._stat(stat.S_IFREG | 0o4755), self._stat(stat.S_IFREG | 0o2755),
+                       self._stat(stat.S_IFREG | 0o775), self._stat(stat.S_IFREG | 0o644),
+                       self._stat(stat.S_IFLNK | 0o777), self._stat(stat.S_IFIFO | 0o755)):
+            self.before = unsafe
+            self.assertFalse(self._accepts())
+        self.host.open.assert_not_called()
+
+    def test_swaps_non_native_formats_and_io_failures_close_the_descriptor(self):
+        for header in (b'MZ' + bytes(62), self._header(183), self._header(kind=1),
+                       self._header()[:-1], self._header()[:56] + bytes(8), b'#!/bin/sh\n'):
+            self.host.read.return_value = header
+            self.assertFalse(self._accepts())
+        self.host.read.return_value = self._header()
+        self.host.fstat.return_value = self._stat(inode=2)
+        self.assertFalse(self._accepts())
+        self.host.fstat.return_value = self._stat()
+        for changed in (self._stat(inode=2), self._stat(uid=1), self._stat(size=1024)):
+            self.after = changed
+            self.assertFalse(self._accepts())
+        self.after = self._stat()
+        self.host.read.side_effect = OSError()
+        self.assertFalse(self._accepts())
+        self.assertEqual(self.host.close.call_count, self.host.open.call_count)
 
 
 class BrowserDirectoryTests(unittest.TestCase):
@@ -116,6 +233,45 @@ class BrowserDirectoryTests(unittest.TestCase):
             folder.cleanup()
 
 
+class WorkspaceBrowserTests(unittest.TestCase):
+    profile = 'temporary-profile-never-log'
+    flags = ['chrome', *support.DEVTOOLS_FLAGS, f'--user-data-dir={profile}', 'about:blank']
+
+    def test_platform_mismatch_and_untrusted_versions_are_refused(self):
+        for host, platform in [('win32', 'Win32'), ('linux', 'Linux x86_64')]:
+            evidence = support.workspace_browser_evidence(
+                host, platform, 'Chrome/100.0.0.1', self.flags, self.profile)
+            self.assertIn(f'system={host}', evidence)
+            self.assertNotIn(self.profile, evidence)
+            bad = 'Win32' if host == 'linux' else 'Linux x86_64'
+            for renderer, version in [(bad, 'Chrome/100.0.0.1'), (None, 'Chrome/100.0.0.1'),
+                                      (platform, None), (platform, 'Chrome/100.0.0.1\nsecret')]:
+                with self.assertRaises(RuntimeError) as error:
+                    support.workspace_browser_evidence(host, renderer, version, self.flags, self.profile)
+                self.assertNotIn('secret', str(error.exception))
+
+    def test_browser_refuses_sandbox_network_and_profile_overrides(self):
+        for extra in ('--no-sandbox', '--NO-SANDBOX=0', '/no-sandbox', '--disable-web-security',
+                      '--disable-seccomp-filter-sandbox', '--disable-setuid-sandbox',
+                      '--disable-namespace-sandbox', '--single-process', '--no-proxy-server',
+                      '--proxy-bypass-list=*', '--host-resolver-rules=MAP * 192.0.2.1',
+                      '--remote-debugging-address=0.0.0.0', '--remote-debugging-port=0',
+                      '--user-data-dir=somewhere-else'):
+            with self.subTest(extra=extra), self.assertRaises(RuntimeError):
+                support.workspace_browser_evidence('linux', 'Linux x86_64', 'Chromium/100.0.0.1',
+                                                   [*self.flags, extra], self.profile)
+
+    def test_browser_requires_complete_effective_arguments(self):
+        for value in (None, [], 'flags', [*self.flags, 0], ['x'] * 513,
+                      [*self.flags, 'x' * 32769], self.flags[:-2]):
+            with self.assertRaises(RuntimeError):
+                support.workspace_browser_evidence('win32', 'Win32', 'Edg/100.0.0.1', value, self.profile)
+        for missing in support.DEVTOOLS_FLAGS:
+            with self.subTest(missing=missing), self.assertRaises(RuntimeError):
+                support.workspace_browser_evidence('win32', 'Win32', 'Edg/100.0.0.1',
+                                                   [arg for arg in self.flags if arg != missing], self.profile)
+
+
 class BrowserStartupTests(unittest.TestCase):
     def test_marker_timeout_restarts_with_distinct_profile(self):
         processes = [mock.Mock(), mock.Mock()]
@@ -134,6 +290,16 @@ class BrowserStartupTests(unittest.TestCase):
                 self.assertIs(browser.page, page)
                 self.assertEqual(port.call_args_list, [mock.call(20), mock.call(40)])
                 close.assert_called_once_with(browser)
+                for call in launch.call_args_list:
+                    flags = call.args[0][1:]
+                    self.assertIn('--host-resolver-rules=MAP * ~NOTFOUND', flags)
+                    self.assertIn('--proxy-server=http://127.0.0.1:0', flags)
+                    self.assertIn('--remote-debugging-address=127.0.0.1', flags)
+                    self.assertIn('--remote-debugging-port=0', flags)
+                    self.assertIn('--disable-background-networking', flags)
+                    self.assertIn('--disable-component-update', flags)
+                    self.assertNotIn('--no-sandbox', flags)
+                    self.assertNotIn('--disable-web-security', flags)
                 profiles = [next(arg for arg in call.args[0]
                                  if arg.startswith('--user-data-dir='))
                             for call in launch.call_args_list]

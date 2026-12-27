@@ -238,12 +238,16 @@ class WorkspaceNotebookTests(unittest.TestCase):
         self.assertEqual(source.count('</body>'), 1)
 
     def test_browser_workflow(self):
+        self.verify_workflow(PAGE)
+
+    def verify_workflow(self, page: Path) -> None:
         # O tempo virtual de --dump-dom pode terminar antes de Blob/File
         # completar I/O real. Esperar a Promise pelo cliente DevTools existente.
         with BrowserDirectory(prefix='biolab-notebook-') as directory:
             browser = Browser(directory)
             try:
-                tools = browser.open(PAGE, width=360, height=800)
+                browser.confirm_workspace_browser()
+                tools = browser.open(page, width=360, height=800)
                 self.assertEqual(tools.evaluate(PROBE, await_promise=True), [
                     'create-and-text', 'edit', 'filter', 'search', 'export',
                     'invalid-preserves', 'cancel-import', 'remove', 'roundtrip',
@@ -265,6 +269,9 @@ class WorkspaceNotebookTests(unittest.TestCase):
                 browser.close()
 
     def test_browser_imports_actual_local_file(self):
+        self.verify_local_import(PAGE)
+
+    def verify_local_import(self, page: Path) -> None:
         # Além da seleção simulada com File/DataTransfer, exercitar o input
         # nativo com um ficheiro regular descartável, sem modificar a página.
         with BrowserDirectory(prefix='biolab-notebook-file-') as directory:
@@ -275,7 +282,8 @@ class WorkspaceNotebookTests(unittest.TestCase):
             }]}, ensure_ascii=False), encoding='utf-8')
             browser = Browser(directory)
             try:
-                tools = browser.open(PAGE, width=1280)
+                browser.confirm_workspace_browser()
+                tools = browser.open(page, width=1280)
                 root = tools.call('DOM.getDocument')['root']['nodeId']
                 node = tools.call('DOM.querySelector', nodeId=root,
                                   selector='#importar')['nodeId']
@@ -300,12 +308,16 @@ class WorkspaceNotebookTests(unittest.TestCase):
                 browser.close()
 
     def test_browser_exports_actual_local_file(self):
+        self.verify_local_export(PAGE)
+
+    def verify_local_export(self, page: Path) -> bytes:
         with BrowserDirectory(prefix='biolab-notebook-download-') as directory:
             download = Path(directory) / 'downloads'
             download.mkdir()
             browser = Browser(directory)
             try:
-                tools = browser.open(PAGE, width=1280)
+                browser.confirm_workspace_browser()
+                tools = browser.open(page, width=1280)
                 tools.call('Browser.setDownloadBehavior', behavior='allow',
                            downloadPath=str(download))
                 tools.evaluate("""(() => {
@@ -328,13 +340,14 @@ class WorkspaceNotebookTests(unittest.TestCase):
                     time.sleep(0.05)
                 else:
                     self.fail('Exportação não concluída dentro do prazo.')
-                self.assertEqual(target.read_bytes(), workspace_notebook.encode_records(
-                    workspace_notebook.decode_notebook(target.read_bytes())))
+                exported = target.read_bytes()
+                self.assertEqual(exported, workspace_notebook.encode_records(
+                    workspace_notebook.decode_notebook(exported)))
                 self.assertEqual(data, {'schema_version': 1, 'records': [{
                     'id': 1, 'title': 'Exportação real', 'state': 'rascunho',
                     'objective': 'Fixture local', 'notes': '',
                 }]})
-                tools = browser.open(PAGE, width=1280)
+                tools = browser.open(page, width=1280)
                 root = tools.call('DOM.getDocument')['root']['nodeId']
                 node = tools.call('DOM.querySelector', nodeId=root,
                                   selector='#importar')['nodeId']
@@ -353,6 +366,8 @@ class WorkspaceNotebookTests(unittest.TestCase):
                 self.assertIn('Caderno importado', result[0])
                 self.assertEqual(result[1], '(1/1)')
                 self.assertIn('Exportação real', result[2])
+                self.assertEqual(target.read_bytes(), exported)
+                return exported
             finally:
                 browser.close()
 

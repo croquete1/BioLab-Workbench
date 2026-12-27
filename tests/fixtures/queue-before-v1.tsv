@@ -1,0 +1,10 @@
+biolab-queue	1
+2	sample-queued	fixture-adapter	queued	1000
+5	sample-running	fixture-adapter	running	2
+7	sample-succeeded	other-adapter	succeeded	1
+9	sample-failed	fixture-adapter	failed	3
+11	sample-cancelled	fixture-adapter	cancelled	0
+20	sample-interrupted	other-adapter	interrupted	1000
+25	sample-waiting	other-adapter	queued	0
+35	sample-limit	fixture-adapter	running	1000
+9007199254740991	sample-stopped	other-adapter	cancelled	1

@@ -71,6 +71,8 @@ cargo run --locked --offline -- check-reference 1 fixture-1 abcdef0123456789abcd
 
 O exemplo valida o formato de um identificador e de um digest fictícios, não o conteúdo associado. Os restantes comandos estão em [CORE.md](docs/CORE.md) e a produção de relatórios em [METADATA.md](docs/METADATA.md).
 
+Para comparar os requisitos com os recursos e experimentar a recuperação de uma fila sintética, consulte o [guia da F02](docs/F02.md).
+
 ## Arquitetura
 
 | Camada | Tecnologia | Estado |

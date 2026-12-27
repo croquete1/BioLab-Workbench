@@ -7,8 +7,10 @@ import argparse
 from collections import Counter
 import json
 from pathlib import Path
+from typing import NamedTuple
 
 if __package__:
+    from . import a2_process_limits as process
     from . import hardware_summary as hw
     from .cli_exit import exit_cli, report_error
     from .local_input import read_regular_file
@@ -17,6 +19,7 @@ if __package__:
     from . import nvidia_telemetry as nt
     from .workspace_output import publish
 else:
+    import a2_process_limits as process
     import hardware_summary as hw
     from cli_exit import exit_cli, report_error
     from local_input import read_regular_file
@@ -27,6 +30,14 @@ else:
 
 MAX_ADAPTER = 16 * 1024
 MIB = 1024 ** 2
+
+
+class _Observations(NamedTuple):
+    inventory: dict
+    distribution: tuple[tuple[tuple[int, int], ...], int | None]
+    limits: dict | None
+    nvidia: dict | None
+    free_vram: dict | None
 
 
 def decode(payload, limit):
@@ -44,14 +55,16 @@ def comparison(required, observed, unit):
 def build(adapter, inventory, *, inventory_kind='inventory', nvidia=None, free_vram=None):
     """Calcular diferenças exatas sem modificar as entradas ou inferir capacidade."""
     validate_adapter(adapter)
-    if inventory_kind == 'inventory':
-        report = hw.validate_inventory(inventory)
-    elif inventory_kind == 'summary':
-        report = hw.validate_summary(inventory)
-    else:
-        raise ValueError('Tipo de inventário inválido.')
-    return _build_validated(adapter, report, _graphics_distribution(report['graphics']),
-                            nvidia=nvidia, free_vram=free_vram)
+    return _build_validated(adapter, _prepare(inventory, inventory_kind, nvidia, free_vram))
+
+
+def _prepare(inventory: dict, kind: str, nvidia: dict | None, free_vram: dict | None) -> _Observations:
+    report, limits = process.read_inventory(inventory, kind)
+    if nvidia is not None:
+        nv.validate_summary(nvidia)
+    if free_vram is not None:
+        nt.validate_free_vram_projection(free_vram)
+    return _Observations(report, _graphics_distribution(report['graphics']), limits, nvidia, free_vram)
 
 
 def _graphics_distribution(graphics):
@@ -63,8 +76,9 @@ def _graphics_distribution(graphics):
     return tuple(sorted(counts.items())), unknown
 
 
-def _build_validated(adapter, report, distribution, *, nvidia=None, free_vram=None):
+def _build_validated(adapter: dict, observations: _Observations) -> dict:
     """Caminho interno: descritor e projeção integralmente validados pelo chamador."""
+    report, distribution, limits, nvidia, free_vram = observations
     req = adapter['requirements']
     cpu, memory, disk, graphics = (report[key] for key in
                                     ('cpu', 'memory', 'storage', 'graphics'))
@@ -115,7 +129,6 @@ def _build_validated(adapter, report, distribution, *, nvidia=None, free_vram=No
         'review_verified': False,
     }
     if nvidia is not None:
-        nv.validate_summary(nvidia)
         received = nvidia['received_records']
         known = nvidia['vram_known_records']
         required = vram['required_bytes']
@@ -137,7 +150,6 @@ def _build_validated(adapter, report, distribution, *, nvidia=None, free_vram=No
             'backend_verified': False,
         }
     if free_vram is not None:
-        nt.validate_free_vram_projection(free_vram)
         received = free_vram['received_records']
         known = free_vram['known_records']
         required = vram['required_bytes']
@@ -155,6 +167,9 @@ def _build_validated(adapter, report, distribution, *, nvidia=None, free_vram=No
             'current_availability_verified': False, 'backend_verified': False,
             'chronology_verified': False,
         }
+    if limits is not None:
+        result['schema_version'] = 4
+        result['process_limits'] = process._build_validated(limits, result)
     return result
 
 
@@ -181,6 +196,8 @@ def render_text(report):
     for row in vram['distribution']:
         rows.append(f'  Total {row["total_bytes"]} bytes: {row["record_count"]} registos; '
                     f'diferença {hw.show(row["difference"])} bytes.')
+    if 'process_limits' in report:
+        rows.extend(['Limites declarados do processo', process.render(report['process_limits'])])
     nvidia = report.get('nvidia_vram')
     if nvidia is not None:
         rows.extend(['NVIDIA (consulta guardada, independente do inventário geral):',
@@ -231,7 +248,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--adapter', required=True, type=Path)
     parser.add_argument('--inventory', required=True, type=Path)
-    parser.add_argument('--inventory-kind', choices=('inventory', 'summary'), default='inventory')
+    parser.add_argument('--inventory-kind', choices=process.INVENTORY_KINDS, default='inventory')
     parser.add_argument('--nvidia', type=Path, metavar='FICHEIRO',
                         help='consulta guardada NVIDIA; distribuição separada')
     parser.add_argument('--telemetry', type=Path, metavar='FICHEIRO',

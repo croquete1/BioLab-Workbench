@@ -206,6 +206,26 @@ class AdapterCatalogTests(unittest.TestCase):
                         actual['entries'][0]['comparison']['vram']['distribution'][0]['difference'] = 999
                         self.assertEqual(actual['entries'][1]['comparison'], expected[1])
 
+    def test_catalog_validates_each_extended_source_once_before_rows(self):
+        from test_catalog_process_limits import saved_graphics
+        from test_process_limits_summary import sample
+
+        data, raw, graphics = self.fixture_catalog(), sample(), saved_graphics()
+        limits = resources.process.limits
+        with (patch.object(limits, 'validate_limits', wraps=limits.validate_limits) as check_limits,
+              patch.object(resources.nv, 'validate_summary', wraps=resources.nv.validate_summary) as total,
+              patch.object(resources.nt, 'validate_free_vram_projection',
+                           wraps=resources.nt.validate_free_vram_projection) as free):
+            catalog.build(data, raw, inventory_kind='process', **graphics)
+        check_limits.assert_called_once_with(raw['limits'])
+        total.assert_called_once_with(graphics['nvidia'])
+        free.assert_called_once_with(graphics['free_vram'])
+        with patch.object(resources, '_build_validated') as compare:
+            graphics['free_vram']['current_availability_verified'] = True
+            with self.assertRaises(ValueError):
+                catalog.build(data, raw, inventory_kind='process', **graphics)
+            compare.assert_not_called()
+
     def test_catalog_full_graphics_inventory_mixed_backends(self):
         data = self.fixture_catalog()
         _, hardware = inputs()

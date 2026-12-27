@@ -253,6 +253,124 @@ class MetadataEndToEndTests(unittest.TestCase):
             self.assertEqual(report.returncode, 2)
             self.assertEqual(report.stdout, b'')
 
+    def test_catalog_process_limits_and_saved_graphics(self):
+        from test_nvidia_summary import observation
+        from test_process_limits_summary import sample
+        from test_telemetry_resources import fixture
+
+        catalog = self.producer('describe-adapter-catalog', (FIXTURES / 'adapter-catalog-v1.tsv').read_bytes())
+        self.assertEqual(catalog, json.loads((FIXTURES / 'adapter-catalog-v1.json').read_bytes()))
+        with tempfile.TemporaryDirectory() as directory:
+            def save(name, value):
+                path = Path(directory) / (name + '.json')
+                path.write_bytes(json.dumps(value).encode())
+                return str(path)
+
+            source = save('input', sample('Windows'))
+            summary = run([sys.executable, '-m', 'scripts.hardware_summary', '--process-limits',
+                           '--format', 'json'], Path(source).read_bytes())
+            self.assertEqual((summary.returncode, summary.stderr), (0, b''))
+            reduced = save('summary', json.loads(summary.stdout))
+            graphics = ['--nvidia', save('nvidia', observation()), '--telemetry', save('telemetry', fixture())]
+            command = [sys.executable, '-m', 'scripts.adapter_catalog', '--catalog', save('catalog', catalog),
+                       '--format', 'json', *graphics]
+            raw = run([*command, '--inventory-kind', 'process', '--inventory', source], b'')
+            compact = run([*command, '--inventory-kind', 'process-summary', '--inventory', reduced], b'')
+            for result in (raw, compact):
+                self.assertEqual((result.returncode, result.stderr), (0, b''))
+            self.assertEqual(raw.stdout, compact.stdout)
+            self.assertNotIn(b'private-hostname', raw.stdout)
+            matrix = json.loads(raw.stdout)
+            self.assertEqual(matrix['descriptor_count'], len(catalog['descriptors']))
+            for entry, item in zip(matrix['entries'], catalog['descriptors'], strict=True):
+                row = run([sys.executable, '-m', 'scripts.adapter_resources', '--adapter', save('item', item),
+                           '--inventory-kind', 'process-summary', '--inventory', reduced,
+                           '--format', 'json', *graphics], b'')
+                self.assertEqual((row.returncode, row.stderr), (0, b''))
+                self.assertEqual(entry['comparison'], json.loads(row.stdout))
+                self.assertEqual(entry['comparison']['telemetry_vram']['distribution'][0]['free_bytes'], 0)
+                self.assertEqual(entry['comparison']['nvidia_vram']['unknown_vram_records'], 1)
+            output = Path(directory) / 'failed.json'
+            for bad in (source, graphics[1], graphics[3]):
+                path = Path(bad)
+                original = path.read_bytes()
+                path.write_bytes(b'{"schema_version":1,' + original[1:])
+                result = run([*command, '--inventory-kind', 'process', '--inventory', source,
+                              '--output', str(output)], b'')
+                self.assertEqual((result.returncode, result.stdout), (2, b''))
+                self.assertFalse(output.exists())
+                path.write_bytes(original)
+
+    def test_group_limits_from_observation_and_saved_summary(self):
+        from test_process_limits_summary import sample
+
+        pair = self.producer('describe-pair', self.pair)
+        obj = self.producer('describe-adapter', (FIXTURES / 'adapter-descriptor-v1.tsv').read_bytes())
+        payload = json.dumps(pair).encode()
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            adapter = root / 'adapter.json'
+            adapter.write_bytes(json.dumps(obj).encode())
+            for kind, fmt, us in (('process', 'json', 50000), ('process-summary', 'zip', 100000)):
+                raw = sample()
+                raw['limits']['values'].update(cpu_quota_us=us, memory_max_bytes=us * 1024)
+                data = json.dumps(raw).encode()
+                if kind == 'process-summary':
+                    summary = run([sys.executable, '-m', 'scripts.hardware_summary',
+                                   '--process-limits', '--format', 'json'], data)
+                    self.assertEqual((summary.returncode, summary.stderr), (0, b''))
+                    data = summary.stdout
+                inventory = root / (kind + '.json')
+                inventory.write_bytes(data)
+                target = root / ('report.' + fmt)
+                request = [sys.executable, '-m', 'scripts.metadata_report', '--inventory', str(inventory),
+                           '--inventory-kind', kind, '--adapter', str(adapter), '--structured-inventory',
+                           '--resource-comparison', '--format', fmt, '--output', str(target)]
+                result = run(request, payload)
+                self.assertEqual((result.returncode, result.stdout, result.stderr), (0, b'', b''))
+                expected = target.read_bytes()
+                self.assertNotIn(b'private-hostname', expected)
+                self.assertNotEqual(run(request, payload).returncode, 0)
+                self.assertEqual(target.read_bytes(), expected)
+                self.assertEqual(run([sys.executable, '-m', 'scripts.a2_verify', fmt, str(target)], b'').returncode, 0)
+            result = run([sys.executable, '-m', 'scripts.a2_compare',
+                          '--previous', str(root / 'report.json'), '--previous-kind', 'json',
+                          '--current', str(root / 'report.zip'), '--current-kind', 'zip', '--resource-changes'], b'')
+            self.assertEqual((result.returncode, result.stderr), (0, b''))
+            changes = json.loads(result.stdout)['sections']['process_limits']['changes']
+            self.assertEqual(changes['delta']['cpu_quota_per_period'], dict(numerator=1, denominator=2))
+            self.assertEqual(changes['delta']['ceilings']['memory_max_bytes'], 50000 * 1024)
+            self.assertIs(changes['execution_authorized'], False)
+
+    def test_resource_changes_from_two_real_descriptor_projections(self):
+        source = (FIXTURES / 'adapter-descriptor-v1.tsv').read_bytes()
+        envelope = self.envelope()
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            for threads, kind in ((4, 'json'), (6, 'zip')):
+                descriptor = source.replace(b'cpu_threads\t4', f'cpu_threads\t{threads}'.encode())
+                data = self.producer('describe-adapter', descriptor)
+                self.assertEqual(data['requirements']['cpu_threads'], threads)
+                path = root / f'adapter-{threads}.json'
+                path.write_bytes(json.dumps(data).encode())
+                if threads == 6:
+                    envelope['inventory']['memory']['available_bytes'] = 1024 ** 3
+                result = run([sys.executable, '-m', 'scripts.metadata_report',
+                              '--adapter', str(path), '--structured-inventory',
+                              '--resource-comparison', '--format', kind, '--output',
+                              str(root / f'a2.{kind}')], json.dumps(envelope).encode())
+                self.assertEqual((result.returncode, result.stdout, result.stderr), (0, b'', b''))
+            comparison = run([sys.executable, '-m', 'scripts.a2_compare',
+                              '--previous', str(root / 'a2.json'), '--previous-kind', 'json',
+                              '--current', str(root / 'a2.zip'), '--current-kind', 'zip',
+                              '--resource-changes'], b'')
+            self.assertEqual((comparison.returncode, comparison.stderr), (0, b''))
+            changes = json.loads(comparison.stdout)['sections']['resource_comparison']['changes']
+            self.assertEqual(changes['values']['cpu_process_logical']['required']['delta'], 2)
+            self.assertEqual(changes['values']['cpu_process_logical']['observed']['delta'], 0)
+            self.assertEqual(changes['values']['ram_available']['difference']['delta'], 1024 ** 3)
+            self.assertFalse(changes['execution_authorized'])
+
     def test_real_resource_pipeline_publishes_and_verifies_without_overwriting(self):
         from scripts import a2_verify, report_audit_contract
 
@@ -414,6 +532,323 @@ class MetadataEndToEndTests(unittest.TestCase):
             self.assertEqual([row['state'] for row in report['items']],
                              ['invalid', 'coherent', 'coherent'])
             self.assertEqual(report['counts'], {'coherent': 2, 'invalid': 1, 'unreadable': 0})
+
+    def test_native_reopening_and_saved_descriptions_agree_for_every_state_pair(self):
+        from scripts import queue_recovery, queue_summary
+
+        command = [str(CORE), 'check-queue-recovery', '1']
+        docs = {state: f'biolab-queue\t1\n1\tprivate-key\tprivate-adapter\t{state}\t1\n'.encode()
+                for state in queue_summary.STATES}
+        saved = {state: self.producer('describe-queue', data) for state, data in docs.items()}
+        for old, left in docs.items():
+            for new, right in docs.items():
+                with self.subTest(old=old, new=new):
+                    native = run(command, left + b'---\n' + right)
+                    result = queue_recovery.diagnose(saved[old], saved[new])
+                    self.assertNotIn(b'private-', native.stdout + native.stderr)
+                    if result['outcome'] == 'consistent':
+                        self.assertEqual((native.returncode, native.stderr), (0, b''))
+                        summary = json.loads(native.stdout)
+                        self.assertEqual(summary['outcome'], result['outcome'])
+                        for field in ('job_count', 'total_attempts'):
+                            self.assertEqual(summary[field], result['expected'][field])
+                        for state in ('cancelled', 'failed'):
+                            self.assertEqual(summary[state], result['expected']['counts'][state])
+                        self.assertEqual(summary['running_to_interrupted'],
+                                         result['before']['counts']['running'])
+                        for guard in queue_recovery.GUARDS:
+                            self.assertIs(summary[guard], False)
+                    else:
+                        self.assertEqual(result['outcome'], 'divergent')
+                        self.assertEqual((native.returncode, native.stdout), (3, b''))
+                        self.assertTrue(native.stderr)
+
+    def test_tracked_reopening_requires_every_binding_beyond_the_job_projection(self):
+        from scripts import queue_recovery, queue_summary
+
+        platform = 'windows' if sys.platform == 'win32' else 'unix'
+        tag = f'biolab-tracked-queue\t1\t{platform}\t1\t2\t'.encode()
+        binding = b'1\t1\tattempt-1-2-3\t1\t3\t1\t4\t10\n'
+        docs, saved = {}, {}
+        for state in queue_summary.STATES:
+            row = f'biolab-queue\t1\n1\tprivate-key\tprivate-adapter\t{state}\t1\n'.encode()
+            has_area = state != 'queued'
+            docs[state] = (tag + (b'1\n' if has_area else b'0\n') + row +
+                           b'---\n' + (binding if has_area else b''))
+            saved[state] = self.producer('describe-tracked-queue', docs[state])
+            self.assertEqual(saved[state], self.producer('describe-queue', row))
+        for previous, left in docs.items():
+            for current, right in docs.items():
+                with self.subTest(previous=previous, current=current):
+                    pair = left + b'===\n' + right
+                    result = queue_recovery.diagnose(saved[previous], saved[current])
+                    check = run([str(CORE), 'check-tracked-recovery', '1'], pair)
+                    diff = self.producer('describe-recovery-diff', pair)
+                    ok = result['outcome'] == 'consistent'
+                    self.assertEqual(check.returncode, 0 if ok else 3)
+                    self.assertEqual(diff['outcome'], result['outcome'])
+                    self.assertEqual(diff['total'], int(not ok))
+                    self.assertFalse(diff['root_changed'])
+                    self.assertNotIn(b'private-', check.stdout + check.stderr)
+                    self.assertNotIn('private-', json.dumps(diff))
+                    if not ok:
+                        self.assertIn('state', diff['changes'][0]['fields'])
+
+        # A projeção A2 por si só é igual. O marcador da fotografia posterior mudou.
+        original = docs['interrupted']
+        changed = original.replace(b'\t4\t10\n', b'\t5\t10\n')
+        self.assertEqual(self.producer('describe-tracked-queue', changed), saved['interrupted'])
+        pair = docs['running'] + b'===\n' + changed
+        self.assertEqual(run([str(CORE), 'check-tracked-recovery', '1'], pair).returncode, 3)
+        diff = self.producer('describe-recovery-diff', pair)
+        self.assertEqual(diff['changes'], [{'job_id': 1, 'fields': ['marker']}])
+
+    def test_recovery_demo_is_private_self_contained_and_removes_its_own_tree(self):
+        from base64 import b64encode
+
+        build = run(['cargo', '+1.100.1', 'build', '--locked', '--offline',
+                     '--example', 'recovery_review'], b'')
+        self.assertEqual(build.returncode, 0, build.stderr)
+        binary = CORE.parent / 'examples' / ('recovery_review' + CORE.suffix)
+        with tempfile.TemporaryDirectory() as directory:
+            env = dict(os.environ, TMPDIR=directory, TMP=directory, TEMP=directory)
+            for arguments in ([], ['--preview'], ['--practice'], ['extra'], ['--preview', 'extra']):
+                result = subprocess.run([str(binary), *arguments], cwd=directory, env=env,
+                                        input=b'', capture_output=True, timeout=15)
+                self.assertEqual(list(Path(directory).iterdir()), [])
+                if 'extra' in arguments or '--practice' in arguments:
+                    self.assertEqual((result.returncode, result.stdout), (1, b''))
+                    continue
+                self.assertEqual((result.returncode, result.stderr), (0, b''))
+                html = result.stdout.decode('utf-8')
+                self.assertIn('Demonstração sintética', html)
+                self.assertEqual(html.count('<code>attempt-'), 5)
+                self.assertEqual(html.count('Posse por verificar'), 3)
+                self.assertIn('Pasta não localizada', html)
+                self.assertIn('Cancelada · Tentativa 1', html)
+                if arguments:
+                    self.assertIn('Rever cancelamentos', html)
+                    self.assertIn('Pré-visualização sem gravação', html)
+                    self.assertEqual(html.count('Interrompida → Cancelada'), 2)
+                    self.assertEqual(html.count('id="alteracoes"'), 1)
+                else:
+                    self.assertIn('Recuperação da fila', html)
+                    self.assertNotIn('→', html)
+                self.assertNotIn(directory, html)
+                self.assertIn("default-src 'none'", html)
+                self.assertEqual(html.count('<style>'), 1)
+                style = html.split('<style>', 1)[1].split('</style>', 1)[0].encode()
+                digest = b64encode(sha256(style).digest()).decode('ascii')
+                self.assertIn(f"style-src 'sha256-{digest}'", html)
+                for forbidden in ('unsafe-inline', 'unsafe-eval', 'src=', '<script', '<form',
+                                  'http:', 'https:', '_biolab-owner'):
+                    self.assertNotIn(forbidden, html)
+
+    def history_example(self, arguments):
+        built = run(['cargo', '+1.100.1', 'build', '--locked', '--offline',
+                     '--example', 'recovery_history'], b'')
+        self.assertEqual(built.returncode, 0, built.stderr)
+        binary = CORE.parent / 'examples' / ('recovery_history' + CORE.suffix)
+        with tempfile.TemporaryDirectory() as directory:
+            env = dict(os.environ, TMPDIR=directory, TMP=directory, TEMP=directory)
+            result = subprocess.run([str(binary), *arguments], cwd=directory, env=env,
+                                    input=b'', capture_output=True, timeout=15)
+            self.assertEqual(list(Path(directory).iterdir()), [])
+            self.assertNotIn(directory.encode(), result.stdout)
+            return result
+
+    def test_history_comparison_matches_the_last_step_and_preserves_input_files(self):
+        fixture = self.history_example(['--archive'])
+        self.assertEqual((fixture.returncode, fixture.stderr), (0, b''))
+        last = fixture.stdout
+        prior = last.rsplit(b'===\t', 1)[0].replace(
+            b'biolab-recovery-history\t1\t3\n', b'biolab-recovery-history\t1\t2\n', 1)
+        demo = self.history_example(['--compare'])
+        self.assertEqual((demo.returncode, demo.stderr), (0, b''))
+        self.assertIn('Demonstração sintética', demo.stdout.decode())
+        self.assertIn('fila lida nesta comparação', demo.stdout.decode())
+        with tempfile.TemporaryDirectory() as folder:
+            left, right, view = (Path(folder) / name for name in ('a.tsv', 'b.tsv', 'c.html'))
+            left.write_bytes(prior)
+            right.write_bytes(last)
+            prefix = [str(CORE), 'compare-recovery-history', '1']
+            target = ['--against', str(right)]
+            report = run([*prefix, *target], prior)
+            self.assertEqual((report.returncode, report.stderr), (0, b''))
+            data = json.loads(report.stdout)
+            self.assertEqual(data['scope'], 'tracked_history_comparison')
+            self.assertEqual(data['outcome'], 'compatible_reconciliation')
+            self.assertIs(data['endpoints_only'], True)
+            self.assertIs(data['document_identity_changed'], True)
+            for flag in ('compared_with_current', 'snapshot_verified', 'same_queue_verified',
+                         'chronology_verified', 'review_verified', 'ownership_verified',
+                         'processes_confirmed_empty', 'recovery_authorized',
+                         'cleanup_authorized', 'execution_authorized'):
+                self.assertIs(data[flag], False)
+            self.assertEqual((data['before_areas'], data['after_areas'], data['total']), (7, 3, 4))
+            self.assertIsNone(data['next_offset'])
+            expected = [(1, 'interrupted', 'queued'), (2, 'cancelled', 'cancelled'),
+                        (5, 'succeeded', 'succeeded'), (6, 'failed', 'failed')]
+            for row, (job, before, after) in zip(data['changes'], expected, strict=True):
+                self.assertEqual(row['job_id'], job)
+                self.assertEqual(row['before'], {'attempt': 1, 'state': before})
+                self.assertEqual(row['after'], {'attempt': 1, 'state': after})
+                fields = ['state', 'area_missing'] if job == 1 else ['area_missing']
+                self.assertEqual(row['fields'], fields)
+            html = run([*prefix, *target, '--html'], prior)
+            self.assertEqual((html.returncode, html.stderr), (0, b''))
+            written = run([*prefix, '--input', str(left), '--output', str(view),
+                           *target, '--html'], b'')
+            self.assertEqual((written.returncode, written.stderr), (0, b''))
+            self.assertEqual(view.read_bytes(), html.stdout)
+            self.assertEqual((left.read_bytes(), right.read_bytes()), (prior, last))
+            self.assertEqual(set(Path(folder).iterdir()), {left, right, view})
+            self.assertIn('última fotografia do segundo', html.stdout.decode())
+            for document in (html.stdout, demo.stdout):
+                self.assertIn(b"default-src 'none'", document)
+                self.assertEqual(document.count(b'<b>Tarefa '), 4)
+                self.assertEqual(document.count('sem mudança de estado'.encode()), 3)
+                for job, _, _ in expected:
+                    self.assertIn(f'<b>Tarefa {job}</b>'.encode(), document)
+            for private in (b'alpha', b'fixture', b'attempt-', b'storage\t', b'<script',
+                            b'src=', b'<form', b'http:', b'https:', folder.encode()):
+                self.assertNotIn(private, html.stdout + demo.stdout + report.stdout + written.stdout)
+
+    def test_history_demo_preserves_private_observations_and_shows_both_kinds_of_attention(self):
+        from base64 import b64encode
+        import re
+
+        result = self.history_example([])
+        self.assertEqual((result.returncode, result.stderr), (0, b''))
+        html = result.stdout.decode('utf-8')
+        self.assertEqual(html.count('<b>Tarefa '), 7)
+        self.assertEqual(html.count('class="flag"'), 2)
+        self.assertEqual(html.count('type="checkbox"'), 2)
+        self.assertEqual(html.count('Nome antigo presente'), 1)
+        self.assertEqual(html.count('Pasta não localizada'), 1)
+        self.assertIn('Demonstração sintética', html)
+        self.assertIn('<b>2</b> tarefas canceladas', html)
+        self.assertIn('<b>5</b> tarefas interrompidas', html)
+        self.assertIn('default-src \'none\'', html)
+        self.assertEqual(html.count('<style>'), 1)
+        style = html.split('<style>', 1)[1].split('</style>', 1)[0].encode()
+        pin = b64encode(sha256(style).digest()).decode('ascii')
+        self.assertIn(f"style-src 'sha256-{pin}'", html)
+        ids = re.findall(r' id="([^"]+)"', html)
+        self.assertEqual(len(ids), len(set(ids)))
+        for target in re.findall(r' (?:aria-controls|aria-labelledby|for|href)="([^"]+)"', html):
+            self.assertIn(target.removeprefix('#'), ids)
+        for private in ('alpha', 'fixture', 'attempt-', 'storage\t', 'unsafe-inline',
+                        'unsafe-eval', 'src=', '<script', '<form', 'https:', 'http:'):
+            self.assertNotIn(private, html)
+        invalid = self.history_example(['--archive', 'extra'])
+        self.assertEqual((invalid.returncode, invalid.stdout), (1, b''))
+
+    def test_history_inspection_prioritizes_area_observations_and_counts_each_job_once(self):
+        from base64 import b64encode
+        import re
+
+        result = self.history_example(['--inspect'])
+        self.assertEqual((result.returncode, result.stderr), (0, b''))
+        html = result.stdout.decode('utf-8')
+        self.assertIn('Demonstração sintética', html)
+        self.assertIn('Alterações na fila <b>4</b>', html)
+        self.assertIn('Áreas pendentes <b>3</b>', html)
+        self.assertIn('Tarefas na fila <b>8</b>', html)
+        self.assertIn('Outros candidatos sem associação <b>1</b>', html)
+        self.assertEqual(re.findall(r'<b>Tarefa (\d+)</b>', html), ['1', '3', '2', '5', '6', '4', '7'])
+        self.assertEqual(html.count('class="flag"'), 2)
+        sections = re.findall(r'<section id="([^"]+)"[^>]*>(.*?)</section>', html, re.DOTALL)
+        self.assertEqual([name for name, _ in sections], ['conferir', 'alteradas', 'coincidentes'])
+        self.assertEqual([body.count('<b>Tarefa ') for _, body in sections], [2, 3, 2])
+        self.assertIn('Nome anterior sem associação', sections[0][1])
+        self.assertIn('Pasta não localizada', sections[0][1])
+        self.assertEqual(sections[2][1].count('Posse por verificar'), 2)
+        for group, _ in sections:
+            self.assertEqual(html.count(f'href="#{group}"'), 1)
+        self.assertEqual(html.count('href="#inicio"'), 3)
+        style = html.split('<style>', 1)[1].split('</style>', 1)[0].encode()
+        pin = b64encode(sha256(style).digest()).decode('ascii')
+        self.assertIn(f"style-src 'sha256-{pin}'", html)
+        for private in ('alpha', 'fixture', 'attempt-', 'storage\t', 'unsafe-inline',
+                        'src=', '<script', '<form', 'https:', 'http:'):
+            self.assertNotIn(private, html)
+        invalid = self.history_example(['--inspect', '--compare'])
+        self.assertEqual((invalid.returncode, invalid.stdout), (1, b''))
+
+    def test_history_reader_checks_the_real_archive_and_never_promotes_it_to_authority(self):
+        fixture = self.history_example(['--archive'])
+        self.assertEqual((fixture.returncode, fixture.stderr), (0, b''))
+        self.assertIn(b'alpha\tfixture', fixture.stdout)
+        summary = self.producer('check-tracked-history', fixture.stdout)
+        self.assertEqual(summary['outcome'], 'consistent')
+        self.assertEqual((summary['job_count'], summary['remaining_areas']), (8, 3))
+        self.assertEqual((summary['running'], summary['interrupted'], summary['pending_terminal']), (0, 2, 1))
+        self.assertEqual([step['remaining_areas'] for step in summary['steps']], [7, 7, 3])
+        self.assertEqual(summary['steps'][-1], dict(step=3, interrupted=0, cancelled=0, requeued=1,
+                                                  terminal_released=3, remaining_areas=3))
+        self.assertIsNone(summary['local'])
+        for key in ('snapshot_verified', 'same_queue_verified', 'chronology_verified', 'ownership_verified',
+                    'processes_confirmed_empty', 'review_verified', 'recovery_authorized',
+                    'cleanup_authorized', 'execution_authorized'):
+            self.assertIs(summary[key], False)
+        result = run([str(CORE), 'describe-recovery-history', '1', '--archive'], fixture.stdout)
+        self.assertEqual((result.returncode, result.stderr), (0, b''))
+        data = json.loads(result.stdout)
+        self.assertEqual(data.pop('offset'), 0)
+        self.assertIsNone(data.pop('next_offset'))
+        rows = data.pop('attempts')
+        self.assertEqual(data, summary)
+        self.assertEqual([row['job_id'] for row in rows], list(range(1, 8)))
+        self.assertEqual([row['released_at'] for row in rows], [3, 3, None, None, 3, 3, None])
+        self.assertTrue(all(row['observation'] is None for row in rows))
+        self.assertNotIn(b'alpha', result.stdout)
+        self.assertNotIn(b'fixture', result.stdout)
+        invalid = fixture.stdout.replace(b'alpha\tfixture', b'other\tfixture', 1)
+        for command in ('review-recovery-history', 'check-tracked-history'):
+            result = run([str(CORE), command, '1'], invalid)
+            self.assertEqual((result.returncode, result.stdout), (3, b''))
+            self.assertIn(b'passo 1', result.stderr)
+            self.assertNotIn(b'other', result.stderr)
+
+    def test_queue_recovery_and_reader_from_real_producer(self):
+        before = (FIXTURES / 'queue-before-v1.tsv').read_bytes().replace(b'\r\n', b'\n')
+        snapshots = (before, before.replace(b'\trunning\t', b'\tinterrupted\t'))
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            left, right = root / 'before.json', root / 'after.json'
+            for path, data, name in zip((left, right), snapshots, ('before', 'reopened'), strict=True):
+                result = run([str(CORE), 'describe-queue', '1'], data)
+                self.assertEqual((result.returncode, result.stderr), (0, b''))
+                expected = (FIXTURES / f'queue-{name}-v1.json').read_bytes().replace(b'\r\n', b'\n')
+                self.assertEqual(result.stdout, expected)
+                path.write_bytes(result.stdout)
+
+            options = ['--before', str(left), '--after', str(right), '--synthetic']
+            check = run([sys.executable, '-m', 'scripts.queue_recovery', *options], b'')
+            self.assertEqual((check.returncode, check.stderr), (0, b''))
+            report = json.loads(check.stdout)
+            self.assertEqual(report['outcome'], 'consistent')
+            self.assertEqual(report['expected'], report['observed'])
+            self.assertIs(report['recovery_verified'], False)
+            package = root / 'report.zip'
+            produced = run([sys.executable, '-m', 'scripts.metadata_report', '--format', 'zip',
+                            '--queue', str(right), '--previous-queue', str(left),
+                            '--output', str(package)], json.dumps(self.envelope()).encode())
+            self.assertEqual((produced.returncode, produced.stdout, produced.stderr), (0, b'', b''))
+            view = root / 'reading.html'
+            command = [sys.executable, '-m', 'scripts.a2_view', 'zip', str(package), *options]
+            generated = run([*command, '--output', str(view)], b'')
+            self.assertEqual((generated.returncode, generated.stdout, generated.stderr), (0, b'', b''))
+            self.assertIn(b'id="reabertura"', view.read_bytes())
+            self.assertNotIn(b'sample-running', view.read_bytes())
+            verified = run([*command, '--verify', str(view)], b'')
+            self.assertEqual((verified.returncode, verified.stderr), (0, b''))
+            right.write_bytes(left.read_bytes())
+            unrelated = root / 'unrelated.html'
+            rejected = run([*command, '--output', str(unrelated)], b'')
+            self.assertEqual((rejected.returncode, rejected.stdout), (2, b''))
+            self.assertFalse(unrelated.exists())
 
     def test_real_queue_comparison_and_package_match_standalone_projection(self):
         from scripts import queue_summary

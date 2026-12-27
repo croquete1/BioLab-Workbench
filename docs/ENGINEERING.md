@@ -2,6 +2,84 @@
 
 Referência complementar de implementação e aceitação. AGENTS.md rege a autoridade e o ROADMAP.md é a única checklist de progresso. Estas regras adaptam padrões de projetos anteriores ao BioLab Workbench; não comprovam que qualquer funcionalidade esteja implementada. Sem copiar código, dados ou regras de negócio de outros projetos.
 
+## Supervisão da fila
+
+Um bloqueio libertado permite reabrir o TSV enquanto os descendentes ainda estão vivos. Conservar a identidade de cada processo por handle ou pidfd. Verificar a pertença antes de intervir e observar o fim de toda a árvore. Uma falha de consulta continua inconclusiva mesmo que uma segunda via de limpeza resulte. A retoma assíncrona deve voltar a conferir a abertura da fila, a tentativa e o estado quando grava, sem bloquear a fila enquanto espera por processos.
+
+No ensaio local, Debian disponibilizava `python3` sem o alias `python`. O compilador, o formato e o Clippy passaram e os oito testes de intercâmbio falharam ao criar o processo. Validar o nome efetivo do intérprete por SO com as mesmas restrições de ambiente da fixture. Conservar os nomes dos testes obrigatórios nos relatórios para que a substituição de um caso não passe só porque o total coincide.
+
+### Observações que chegam fora de ordem
+
+A combinação de ID e tentativa só identifica trabalho dentro da sua fila. Duas filas podem ter `1/1` em simultâneo. Também é possível abandonar um pedido e preparar outro para a mesma tentativa. Os [testes de correlação](../tests/recovery/tracked/assessment.rs) exigem que o segundo pedido recuse uma resposta do primeiro, inclusive quando chega de outra thread. Manter a correlação no processo, sem transformar um identificador gravado num comprovativo. Reter as guardas durante a espera e deixar a fila disponível. Voltar a conferir a abertura e a fotografia completa antes da primeira remoção.
+
+A fila pode mudar mesmo que o operador nunca receba a confirmação. Testar separadamente a gravação da fila, a publicação exclusiva do histórico e a entrega do recibo. Simular o aparecimento de um destino alheio depois da substituição e recuperar a prova a partir da fotografia anterior e do documento visível. Repetir a decisão pode produzir uma segunda alteração indevida. A [conferência do histórico](QUEUE-RECOVERY.md#histórico-de-recuperação) não outorga direitos sobre os ficheiros.
+
+Ao comparar duas capturas, conservar os estados que o operador observou. A projeção automática de uma reabertura ocultaria precisamente a transição de em curso para interrompida. Na [comparação de históricos](../src/queue/history/comparison.rs), usar as diferenças para formular uma hipótese e validar a projeção sobre o documento inteiro antes de paginar. A última tarefa pode invalidar uma explicação que parece compatível com as primeiras 128.
+
+### Temporários de uma tentativa
+
+Se a pasta continuar sujeita a limpeza automática até à reabertura da fila, um erro de bloqueio pode apagar dados enquanto o trabalhador ainda corre. Criar a guarda antes de entregar o caminho e conservar a mesma guarda durante a interrupção. O desaparecimento prévio do caminho pode significar uma deslocação. Só confirmar a libertação depois de conferir a identidade, remover as entradas observadas e verificar a ausência final.
+
+Uma validação seguida de remoção recursiva pode abranger ficheiros surgidos depois da validação. Testar alterações entre os dois passos, incluindo a cópia do marcador e a troca de diretório com o mesmo ficheiro. Se a remoção já começou, preservar qualquer resto e exigir reconciliação. Em particular, impedir que uma segunda tentativa de limpeza aceite um novo inventário. A ausência de escritores concorrentes continua a ser uma pré-condição.
+
+### Continuidade da escrita
+
+O nome de uma fila pode voltar a apontar para os mesmos bytes com outro bloqueio, ou até para os mesmos dois ficheiros numa pasta diferente. Na fila com áreas, capturar os identificadores da pasta e do bloqueio na guarda original. O documento muda com cada substituição legítima. Manter a sua identidade por abertura e voltar a comparar o conteúdo em cada entrega, mesmo quando a tarefa em memória continua em curso.
+
+Testar também a divergência posterior ao `rename`. Uma nova ligação física ao bloqueio durante a sincronização deixa uma alteração visível cuja confirmação falhou. Exigir reconciliação antes de gravar outra vez. A [prova com 10 000 tarefas](../tests/recovery/tracked/storage.rs) altera o último registo entre entregas da primeira tarefa e exige que a escrita conserve só os bytes anteriores.
+
+### Identificação após a perda das guardas
+
+A abertura normal grava interrupções. Uma pré-visualização que a reutilizasse já teria alterado a fila quando o operador desistisse. Abrir o documento para revisão sem criar o bloqueio, libertá-lo antes de aguardar pela decisão e conferir o estado completo na abertura seguinte. Uma falha ao exibir o recibo pode surgir depois da substituição. Nesse caso indicar que a gravação já ocorreu e exigir nova leitura antes de repetir.
+
+Uma pasta reconhecível e uma contagem correta de tarefas não detetam a troca de duas associações. Publicar o vínculo por tentativa e o estado na mesma substituição. Conferir os pares completos antes de os projetar para consumidores antigos. Se o processo morrer após remover uma pasta mas antes de publicar a libertação, a ausência observada não prova a causa. Mostrar a discrepância e conservar o registo.
+
+Mesmo com o bloqueio cooperativo, uma cópia no mesmo nome pode substituir o ficheiro aberto. Comparar a identidade do objeto e os bytes antes de publicar e antes de iniciar uma limpeza. A identidade isolada não deteta edição no mesmo ficheiro. Os bytes isolados não detetam a substituição por uma cópia. Estas verificações não dispensam diretórios estáveis e protegidos.
+
+### Escrita e retoma com custódia
+
+Uma falha na abertura exclusiva de um marcador nunca dá posse do nome que causou o conflito. Conservar a identidade do ficheiro aberto desde a criação. Exercitar também uma cópia com os mesmos bytes, uma escrita curta e um pânico antes da entrega. Em caso de dúvida, preservar a entrada e impedir a retoma.
+
+Uma quota na recolha permite descobrir o excesso tarde demais. Fixar o tamanho antes de criar a saída, contando o marcador e apenas os diretórios em falta. Voltar a conferir o dono e a tentativa entre blocos. O cancelamento pode chegar depois do último byte, antes da sincronização. Um prefixo conhecido pode ser descartado em segurança após a saída da árvore. Nunca o apresentar como entrega completa.
+
+Separar a remoção da área e a recolocação na fila. Se a fila fechar entre estes passos, recusar a confirmação antiga. Apenas a guarda original pode associar a remoção já efetuada a uma nova observação do supervisor. Uma raiz substituída, uma entrada que reapareça ou uma falha de inspeção revogam a prova. A pasta de uma tarefa interrompida cujo dono desapareceu continua reservada para reconciliação explícita.
+
+### Limpeza de um lote
+
+Verificar os metadados só na gravação final é tarde para proteger os ficheiros. O último membro do lote pode estar cancelado, ter um processo vivo ou conter uma entrada desconhecida. Conferir primeiro todas as observações e todos os inventários. Revalidar cada objeto no momento da remoção. Não confundir a publicação conjunta da fila com a possibilidade de desfazer uma remoção.
+
+### Identidade da plataforma de teste
+
+Os nomes das instalações podem omitir a versão de correção. Verificar os seletores exatos e abreviados localmente e conferir a versão efetiva e o host de cada binário. Um seletor abreviado que coincide com outra versão não satisfaz o requisito. A prova deve conservar também as células sem ferramentas e o motivo da recusa.
+
+Registar separadamente o produtor do ZIP, o processo do navegador e o validador da exportação. Antes da navegação, conferir a plataforma e os argumentos que o processo comunica. Para Rust, observar compilador e Cargo em cada versão, com destinos de compilação separados. Um resultado portátil ou uma análise estática de compatibilidade não conta como execução nativa em falta.
+
+## Transições e totais da fila
+
+Duas tarefas podem trocar estados ou números de tentativa sem alterar uma única contagem agregada. Para conferir uma reabertura, comparar os registos completos e publicar apenas os desvios agregados. Validar o segundo documento até ao fim antes de classificar uma diferença. Reutilizar a regra do núcleo e confrontá-la com a persistência observada, incluindo uma interrupção real do processo de teste. Distinguir cuidadosamente o estado registado da existência de processos ou descendentes.
+
+Para preservar exportações verificadas, usar uma vista de leitura separada e voltar a derivá-la do modelo validado. Uma alteração de apresentação não deve invalidar os pacotes canónicos anteriores.
+
+## Relatórios responsivos e reprodução local
+
+Uma tabela com rolagem própria pode esconder cinco das sete colunas sem alargar o documento. Medir a largura do documento, da tabela e das células. Verificar os cabeçalhos na árvore de acessibilidade, o foco após seguir cada ligação e o conteúdo com detalhes expandidos. Testar também o catálogo máximo com nomes longos. No pacote portátil, calcular tabela e JSON a partir das mesmas projeções validadas. Recalcular todos os membros ao conferir, mesmo com manifesto válido.
+
+## Limites do grupo e dependências de plataforma
+
+Um processo com afinidade para 22 processadores lógicos teve uma quota de 50 000 µs por período de 100 000 µs. A memória reportada pelo sistema também excedeu o limite de 96 MiB. Separar os [limites do grupo](METADATA.md#limites-visíveis-do-processo) da capacidade declarada e nunca os tratar como recursos reservados. Recolher duas observações e descartar valores instáveis. Não inferir capacidade livre quando faltam dados sobre os outros membros e grupos superiores.
+
+O Linux mínimo permitia consultar procfs e sysfs. O carregamento antecipado de extensões necessárias apenas no Windows impedia essa leitura. Manter as importações de plataforma no ramo que as utiliza e testar as formas direta e modular num intérprete novo.
+
+Em [A2 com limites](METADATA.md#limites-do-processo-no-relatório-a2), calcular as diferenças de quota por frações inteiras. Subtrair diretamente os microssegundos quando o período também mudou pode inverter a conclusão. No Windows, a ordem de inserção dos dois tetos de memória divergia da ordem das chaves do JSON canónico. Fixar a ordem visual pelas unidades e pelo âmbito dos limites. Testar a regeneração do HTML a partir dos bytes do ZIP, incluindo alterações com hashes recalculados.
+
+A [matriz do catálogo](ADAPTERS.md#matriz-com-limites-do-processo) pode apresentar até 32 linhas para as mesmas observações. Validar todas as entradas antes da primeira comparação, calcular a distribuição comum uma vez e copiar os campos mutáveis na saída de cada linha. Testar a independência alterando uma linha já entregue. Confrontar as restantes com a consulta individual e as secções correspondentes do relatório A2.
+
+Nos testes Windows, repor `os.environ` por inteiro pode eliminar valores vazios do ambiente nativo enquanto o Python ainda os mostra. Isso invalidou a configuração numerada do Git no teste que correu a seguir. Para simular o ambiente lido em Python, usar `probe_environment` com uma cópia privada. Confirmar também o comportamento de um processo novo e repetir os testes noutra ordem.
+
+## Comparação de recursos guardados
+
+Uma mudança na diferença entre recursos observados e pedidos pode ter origem em qualquer das duas parcelas. Mostrar as duas variações com as respetivas unidades. Conservar nas [comparações A2](METADATA.md#variações-de-requisitos-e-de-recursos-observados) a distinção entre dimensão desconhecida, distribuição conhecida sem registos e projeção ausente. As consultas de memória livre e total não identificam o mesmo dispositivo.
+
 ## Execução lean e fecho
 - Um preflight por lote: HEAD, base, issue/PR, reserva, consumidores e dependências. Reutilizar provas inalteradas; expandir auditoria só por risco concreto. Até três frentes independentes, sem preencher vagas artificialmente.
 - Definir matriz curta antes de editar: critério, caminho real, invariante, prova positiva/negativa, bloqueio. Agrupar variantes da causa-raiz e fechar o critério; não abrir sucessivas PRs de documentação em substituição de funcionalidade.
@@ -66,3 +144,9 @@ Quando surgir uma lição realmente reutilizável, registar data, problema, caus
 - 2026-12-09, #107 — Ambientes locais reais divergem do CI: as duas máquinas de referência não tinham Python 3.13 (3.14 e 3.15), uma não tinha Chrome (só Edge) nem MSVC, e o perfil com carácter não ASCII partia a ligação Rust GNU em debug. Provar no hardware real antes de declarar portabilidade; detetar alternativas já presentes no sistema em vez de exigir instalações; documentar contornos locais sem os impor ao repositório. Job Python recente informativo no CI e guia INSTALL.md; nenhum critério afetado.
 
 - 2026-12-23, #7 — Direitos transitivos: fixar um texto de licença por versão documenta termos possíveis, mas não demonstra que o componente está no binário nem que o build selecionou aquela opção. Ligar primeiro a revisão e o texto à versão observada; exigir mapa do artefacto e avisos efetivos antes de concluir redistribuição.
+
+## Revisão local da resolução Cargo e da distribuição
+
+Usar `cargo update --offline --dry-run` e `cargo tree --locked --offline --target all` para distinguir os pacotes da cache que o grafo admite das versões apenas disponíveis. Conferir os hashes dos arquivos contra o índice local e o lock. Sem consulta externa, a atualidade global continua desconhecida.
+
+O produtor e o verificador de fonte partilham a validação do manifesto. A distribuição recusa scripts de compilação explícitos ou implícitos na raiz, secções adicionais e opções de compilação ou publicação divergentes. A fixture histórica mínima mantém os valores opcionais ausentes. O teste do checkout exige os valores explícitos atuais e o canal Rust fixado. Uma alteração intencional requer revisão conjunta do manifesto, validador, lock, licenças e testes de distribuição. Executar estes testes num checkout completo, sem remotos de objetos em falta.

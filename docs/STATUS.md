@@ -17,6 +17,18 @@ Atualizado a 2026-12-27. A fonte oficial dos critérios é o [roadmap](ROADMAP.m
 | F02.2 | [Fila persistente](QUEUE.md#fila-persistente-de-tarefas-f022-primeira-fatia) com estados explícitos, recuperação, cancelamento e retoma em lote | Integração supervisionada com isolamento revisto e prova de ausência de processos órfãos |
 | F02.3 | [Diretório de trabalho exclusivo](QUEUE.md#diretório-de-trabalho-exclusivo-por-tarefa-f023-proposta) por tarefa, com lista de saídas permitidas e limites | Isolamento do produto, quotas e testes de escape; exige revisão independente |
 
+### Desenvolvimento em curso
+
+[Reserva #596](https://github.com/croquete1/BioLab-Workbench/issues/596) pelo agente em `codex/f02-nucleo-supervisao`. Base `3fe165864e1b462945108f52d96b500f66a8a243`. Integra a preparação anterior das #9 e #11 até `48495a7d77ada209e6339b45eff0d7bfa7c565d1`. Âmbito em `src/`, `examples/`, módulos de inventário e validação em `scripts/`, testes, documentação e cobertura. O proprietário solicitou a publicação no GitHub. Revisão técnica por agente, sem independência.
+
+O [guia da F02](F02.md) cobre a comparação de requisitos, a revisão de interrupções, o cancelamento e a deteção de áreas divergentes. A [evidência local anterior](F02-HISTORICO.md) distingue a perda do supervisor, do observador e da guarda original. Só uma guarda conservada em memória pode conferir a limpeza. O histórico e a simples ausência de uma pasta não a substituem.
+
+Aceitação técnica do lote em Windows e Linux
+
+- F02.1 — ligar a identidade do contrato aos requisitos, inventário e respostas sem aceitar descritores trocados ou promover recursos desconhecidos.
+- F02.2 — demonstrar conservação da custódia durante falhas de processo, de escrita e de confirmação. Provar cancelamento e reconciliação sem repetição de efeitos nem alteração de tarefas alheias.
+- F02.3 — conferir saídas e quotas antes de produzir efeitos. Verificar concorrência, recusas reais e preservação de conteúdo sem prova de posse. Manter a revisão independente e a autorização aplicáveis antes de ativar isolamento ou execução de candidatos.
+
 ## Preparação noutras fases
 
 Entregas que não encerram critérios:

@@ -1,5 +1,4 @@
 """Inventário gráfico de leitura; a identificação não comprova capacidade de cálculo."""
-import ctypes
 import json
 from pathlib import Path
 import re
@@ -98,6 +97,8 @@ def parse_windows_displays(payload):
 
 
 def windows_system_directory():
+    import ctypes
+
     # Usa o diretório do sistema para não executar um binário encontrado no PATH ou no diretório de trabalho.
     buffer = ctypes.create_unicode_buffer(32768)
     query = ctypes.WinDLL('kernel32', use_last_error=True).GetSystemDirectoryW

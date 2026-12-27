@@ -23,6 +23,138 @@ Manutenção do validador da checklist (#19): apenas as linhas de tarefa canóni
 
 Manutenção (#29): preservar também a rejeição de critérios explicitamente identificados com checkbox malformado (por exemplo, colchetes excedentes ou separadores Unicode após o checkbox). A deteção complementa as variantes de tarefa já rejeitadas e ocorre antes das consultas de evidência. A prosa portuguesa e o formato canónico mantêm-se; não altera estados, política de aprovação ou verificação de ancestralidade.
 
+## Supervisão nativa da fila
+
+Validar o mesmo commit em duas cópias completas e descartáveis, cada uma com os objetos Git alcançáveis e sem remotos de rede. Usar ferramentas e dependências já presentes. A prova de empacotamento recusa clones parciais. Para a cópia offline, transportar os objetos alcançáveis com `git pack-objects --revs --stdout` e conferir com `git index-pack --stdin --strict` num repositório vazio, `git fsck --full --strict` e `git rev-parse HEAD`. A referência local de main só comprova a ancestralidade até à fotografia disponível.
+
+Exigir Rust 1.100.1, rustfmt, Clippy, linker nativo, CPython e a resolução integral de `Cargo.lock` na cache local. Em Linux usar `python3`. Em Windows substituir `python3` por `python` e usar o diretório do intérprete CPython instalado no início do PATH do processo de teste. Uma instalação com gestor de aliases pode tentar descobrir outros intérpretes. Não instalar nada durante o ensaio. Definir `CARGO_NET_OFFLINE=true`, `RUSTUP_AUTO_INSTALL=0`, `GIT_NO_LAZY_FETCH=1`, `PYTHONUTF8=1` e `PYTHONDONTWRITEBYTECODE=1` no processo pai.
+
+```sh
+git rev-parse HEAD
+rustc -Vv
+cargo tree --locked --offline --target all -e normal,build
+cargo fmt --all -- --check
+cargo clippy --locked --offline --all-targets -- -D warnings -D clippy::incompatible_msrv
+cargo build --locked --offline
+cargo build --release --locked --offline
+python3 -X utf8 -m scripts.run_ci_rust --toolchain 1.100.1
+cargo test --locked --offline --release --test exchange_process --test queue --test queue_cli --test recovery --test workspace
+python3 -W error -m unittest -v tests.test_process_tree tests.test_dependency_lock tests.test_queue_recovery
+python3 -W error -m unittest tests.test_ci_runner tests.test_ci_rust tests.test_docs_links
+python3 -X utf8 -m scripts.run_ci_tests metadata
+python3 -X utf8 -m scripts.check_roadmap
+```
+
+Os dois módulos `run_ci_*` são validadores locais de relatórios. Estes comandos não iniciam GitHub Actions. A bateria Python alargada é `python3 -X utf8 -m scripts.run_ci_tests unit`. Exige também um Chromium compatível com a sandbox ativa. Registar uma falha se o navegador faltar. Não retirar os testes da descoberta.
+
+| Controlo | Resultado exigido |
+|---|---|
+| Binário nativo | Host de rustc, SO de execução e arquitetura do executável coerentes. Executar os testes nesse SO. |
+| Resolução | Conferir as três crates fixadas, respetivas arestas e checksums. Em Linux, a dependência exclusiva de Windows só participa na resolução para todos os alvos. |
+| Cobertura | 15 alvos, pelo menos 398 aprovações Rust em Linux e 393 em Windows, oito omissões com nomes e motivos fixados. Recusar omissão, substituição de nomes ou filtragem. |
+| Continuidade do armazenamento | Criar e abrir diretamente dentro da raiz e numa subpasta. Exigir recusa sem criar o bloqueio ou alterar a cópia. Retirar separadamente cada metade do par, trocar pasta ou bloqueio e criar uma ligação física durante a sincronização. Na escrita de uma saída, alterar a última de 10 000 tarefas antes do bloco seguinte. Exigir a preservação do prefixo. Em Unix, alterar também o marcador mantendo o tamanho. |
+| Decisão do operador | Pré-visualizar e desistir sem alterar o documento. Recusar leitura redirecionada, seleção repetida, ID ou tentativa antiga, fila ocupada, troca de bloqueio e mudança da raiz ou de um marcador alheio. Simular falhas de comunicação antes e depois da gravação. Exigir a comparação integral do cancelamento de 10 000 tentativas e recusar a omissão da última. |
+| Terminal interativo | Exercitar os dois passos de `cargo run --locked --offline --example recovery_review -- --practice`. Com uma fila sintética do próprio teste, abandonar o primeiro pedido, voltar a rever, registar a interrupção e cancelar apenas a segunda de duas tentativas. Conferir ambas as saídas e os documentos completos entre passos. A prova de terminal é complementar aos testes de API e de redirecionamento. |
+| Fila com áreas | Conferir em conjunto o estado e cada associação após saída sem destrutores, cancelamento e libertação antes da publicação. Trocar associações, substituir o ficheiro por cópia idêntica, editar os bytes, criar ligações e alterar o último registo de 10 000. Exigir a preservação das saídas perante perda de custódia. |
+| Diagnóstico da fila | Validar as 20 000 diferenças de duas listas disjuntas através da contagem integral e de páginas de fronteira. Confirmar os 36 pares de estados, a recusa de alterações ao marcador e o HTML da demonstração com a política de conteúdo e limpeza dos temporários. A suite de metadados exige pelo menos 28 integrações. |
+| Retoma em lote | Manter os dois ficheiros quando o último processo continua ativo, uma observação é inconclusiva ou um inventário é recusado. Inverter a ordem das confirmações e exigir FIFO. Distinguir a falha de publicação antes da substituição e a falha de durabilidade posterior. |
+| Seleção de guardas | Distinguir guarda em falta, escrita incompleta, tentativa esgotada, remoção anterior e inventário recusado. Com os mesmos números em duas filas, recusar a observação da outra fila e a de um pedido abandonado. Reabrir a fila, cancelar uma tentativa ou alterar uma tarefa alheia durante a espera. A primeira remoção fica bloqueada. |
+| Reconciliação mista | Observar duas árvores sintéticas depois da perda do supervisor e do observador. Inverter as respostas. Exigir uma só publicação com uma retoma e uma retirada terminal. Perder uma confirmação e preservar ambas. Terminar também o dono Rust durante a escrita e conferir os bytes das áreas, mesmo quando a testemunha confirma a saída dos processos conhecidos. |
+| Histórico | Conferir 10 000 tentativas e todas as páginas, cada truncatura da série de teste, um campo intermédio alterado, as identidades de diretório, bloqueio e documento, 32 passos e a recusa do 33.º. Rejeitar entradas superiores a 32 MiB antes de produzir uma resposta. Comparar a saída sintética dos dois sistemas e confirmar a ausência de campos privados nos relatórios. |
+| Comparação de históricos | Exigir a validação de cada série antes de comparar os extremos. Distinguir as sete classificações, trocar só o bloqueio, preservar uma tarefa a correr, recusar alterações alheias no último de 10 000 registos e conferir 20 000 diferenças em HTML e páginas de 128 em JSON. Confrontar a saída do exemplo com a CLI e conferir o regresso ao resumo por teclado. |
+| Matriz de dois registos | Com tentativa positiva fixa, enumerar as nove combinações válidas de estado e associação de cada tarefa. Cruzar as 81 filas de origem com as 81 de destino para o mesmo documento e para uma substituição. Exigir concordância nas 13 122 classificações e nos IDs das alterações com uma tabela separada. |
+| Inspeção da fila e das áreas | Bloquear a primeira e depois a segunda remoção no SO. Com a fila intacta, exigir respetivamente zero e uma pasta não localizada. Noutra prova, perder uma confirmação e cancelar uma tarefa diferente. Exigir a apresentação das duas ocorrências e a recusa da verificação estrita. Distinguir um nome antigo sem associação de um nome atribuído a outra tentativa. Conferir os 20 000 registos de duas filas disjuntas com os mesmos nomes. |
+| Publicação do histórico | Desistir, substituir o ficheiro de entrada por uma cópia, trocar o destino durante a revisão, recusar leitura pelo SO e provocar colisão depois da gravação da fila. A publicação tardia não substitui o ficheiro concorrente. Recriar a captura sem voltar a aplicar a decisão. Testar falhas de escrita e de sincronização da resposta ao operador. |
+| Supervisão | Repetir dez vezes `python3 -W error -m unittest -v tests.test_process_tree`. Em cada ronda, verificar perda de líder e de supervisor, duas árvores vivas, prazo sem pedido de paragem, falha de captura, perda de observação, testemunha sobrevivente, confirmação inconclusiva e identidades inválidas. |
+| Limpeza | Exigir a observação nativa descrita no [núcleo](QUEUE.md#supervisão-e-retoma-observada). Complementar com contagem de tarefas do cgroup dedicado antes e depois em Linux ou enumeração restrita aos processos Python da pasta da prova em Windows. Em caso de dúvida, registar falha e preservar o diagnóstico. |
+| Recuperação | A reabertura com árvore viva mantém a tentativa 1 interrompida. Só depois de confirmar a limpeza se pode testar a retoma explícita. Rejeitar uma observação antiga, de outra abertura, incompleta ou concorrente com cancelamento. Verificar os bytes antes e depois de falhas de persistência. |
+| Temporários sob guarda | Bloquear a reabertura com a árvore viva e verificar a preservação da área. No percurso positivo confirmar primeiro a saída e a remoção. Só o arranque seguinte deve incrementar a tentativa. Recusar troca da tarefa ou da pasta, substituição do marcador, ligações, saídas tardias e novo inventário após remoção parcial. |
+| Perda da guarda | Terminar o dono depois de escrever a saída parcial. Recolher os dois processos da fixture, confirmar a passagem a interrompida e cancelar explicitamente. A tarefa seguinte na mesma raiz usa outra pasta. A sua limpeza deixa o marcador e a saída antiga intactos. Verificar a remoção final pelo dono exterior do teste. |
+| Guarda conservada | O observador exterior mantém a guarda sem entregar o caminho das saídas ao produtor. Exigir ausência da área original e uma nova observação da árvore se a abertura se perder depois da remoção. Recusar raiz trocada, nome reaparecido e confirmação antiga. |
+| Escrita por blocos | Verificar excesso antes de criar a pasta, prefixos comuns, limite de 65 536 bytes por bloco e dimensão exata. Interromper antes da sincronização e entre dois blocos, cancelar uma de duas tarefas simultâneas e simular falha de durabilidade da fila. Uma saída parcial nunca confere retoma. |
+| Limpeza antes da entrega | Introduzir marcador preexistente, ligação física, diretório, conteúdo estranho, cópia, ficheiro adicional e falha de escrita ou pânico. Deixar intacta qualquer entrada inesperada. Limpar apenas a área própria quando se confirma o prefixo do marcador original como única entrada. Exercitar com `cargo test --locked --offline --lib workspace::`. |
+
+Para repetir apenas os casos de escrita executar `cargo test --locked --offline --test recovery stream::` e `cargo test --locked --offline --lib workspace::writing::`. Para a recuperação com processos reais executar `cargo test --locked --offline --test exchange_process`. Os filtros de desenvolvimento não contam como aprovação dos 15 alvos.
+
+A versão mínima 1.89.0 e a intermédia 1.90.0 mantêm as provas próprias de compatibilidade. A validação local de 1.100.1 não as substitui. Nenhum ensaio autoriza a criação de tarefas externas nem comprova a segurança de um executor de produção.
+
+### Diagnóstico de recuperação
+
+O [percurso com áreas registadas](QUEUE-RECOVERY.md) é opcional. Para isolar os testes locais, usar `cargo test --locked --offline --lib --test recovery --test exchange_process --test queue_cli tracked`. O ensaio adicional de recusa de remoção pelo SO deve cobrir as duas posições em tarefas interrompidas e terminais. Confirmar todos os nomes e estados após reabrir, incluindo uma pasta já ausente quando falha a segunda remoção. Nunca contar essa ausência como prova de libertação.
+
+Na [demonstração](../examples/recovery_review.rs), confirmar cinco linhas, incluindo uma pasta não localizada e uma sem associação. Em ecrã largo e estreito, usar Tab e Enter do resumo para cada grupo e voltar ao resumo. Conferir que a impressão inclui as cinco linhas, sem scripts, pedidos externos, erros de consola ou conteúdo truncado. As provas com processos usam apenas fixtures locais do projeto.
+
+Na [demonstração do histórico](../examples/recovery_history.rs), verificar três passos, sete tentativas, três áreas pendentes e quatro associações retiradas. Exigir uma divergência pendente e um nome antigo presente. Em cada grupo, selecionar o filtro pelo teclado, voltar a mostrar todas as tentativas e imprimir com os filtros ativos. Verificar os limites do ecrã, pedidos de rede, erros de consola, navegação e texto impresso. Conferir separadamente os modos de arquivo e de observação local. A geração não pode deixar a fila ou a captura bruta na pasta de saída.
+
+### Versões locais de Rust
+
+Trabalhar sem rede. Usar `RUSTUP_AUTO_INSTALL=0` e apontar `RUSTUP_DIST_SERVER` e `RUSTUP_UPDATE_ROOT` para o URI de um diretório local vazio. Para cada versão e SO, conferir `rustup which --toolchain VERSÃO rustc` e repetir para `cargo`. Registar `NOT_RUN` se faltar algum executável. Se estiverem presentes, conferir `rustc +VERSÃO -Vv` e `cargo +VERSÃO -Vv`, incluindo o host nativo e a versão exata. Com um `CARGO_TARGET_DIR` novo e exclusivo por versão, executar `cargo +VERSÃO build --locked --offline` e `python3 -X utf8 -m scripts.run_ci_rust --toolchain VERSÃO`. Antes de aceitar a matriz integral, executar também `python3 -X utf8 -m scripts.check_ci_rust_versions 1.100.1 1.90.0 1.89.0`. Clippy verifica usos de API incompatíveis com a versão mínima declarada e não prova compilação nas versões anteriores.
+
+Na procura local, verificar também os seletores abreviados `1.89` e `1.90` sem instalar e conferir os manifestos e os componentes nativos. Uma instalação com nome abreviado pode conter a versão exata. Confirmar sempre os executáveis efetivos por `-Vv` num destino limpo. Um manifesto, binário de outro SO ou uma compilação com outra versão não prova a célula pedida. O validador integral de versões mantém os seletores canónicos.
+
+Para isolar os casos de [retoma em lote](QUEUE.md#retoma-em-lote-sob-custódia) durante o desenvolvimento, executar os comandos seguintes. A prova de integração usa duas fixtures de eco locais.
+
+```sh
+cargo test --locked --offline --test recovery batch::
+cargo test --locked --offline --test recovery loss::
+cargo test --locked --offline --test recovery -- tracked::assessment:: tracked::history:: tracked::reconcile::
+cargo test --locked --offline --test queue_cli -- history::
+cargo test --locked --offline --test exchange_process -- tracked::observer::
+cargo test --locked --offline --bin biolab-core -- lost_receipt interactive_history
+cargo test --locked --offline --lib -- archive_collision
+cargo test --locked --offline --test exchange_process live_second_child_blocks_disposal_of_both_custodied_areas -- --exact
+cargo test --locked --offline --lib queue::tests::custodied_batch_sync_failure_requires_reopening_without_replaying -- --exact
+```
+
+Para verificar uma recusa real do SO, usar a [prova adicional](../tests/fixtures/custody_blocked.rs) numa cópia descartável sem privilégios. Requer um filesystem que aplique permissões em Linux e partilha de ficheiros em Windows. A prova não integra os 15 alvos portáteis. Executar `rustfmt --edition 2021 --check tests/fixtures/custody_blocked.rs` e `cargo build --lib --locked --offline --message-format=json`. Com o mesmo compilador, executar o comando seguinte, acrescentando em Windows um argumento `-L dependency=<diretório>` por diretório das dependências `.rlib` indicadas por Cargo em `compiler-artifact` sob `target/debug`. Usar a extensão `.exe` em Windows.
+
+```sh
+rustc --edition 2021 --test -D warnings --extern biolab_core=target/debug/libbiolab_core.rlib -o target/debug/custody_blocked tests/fixtures/custody_blocked.rs
+target/debug/custody_blocked --nocapture
+```
+
+Exigir `queue_unchanged=true` nos índices 0 e 1 com recusa de acesso em Linux ou violação de partilha em Windows. Confirmar a recusa da retoma parcial mesmo depois de levantar o impedimento e a limpeza final pelo dono da fixture. Repetir para um lote misto. Uma guarda com remoção interrompida deve permanecer inconclusiva. Conferir a guarda que sobreviveu, registar apenas a ação elegível depois de nova observação e verificar o histórico resultante. Exigir recusa de leitura do histórico enquanto o acesso estiver impedido e, em Linux, recusa de criação na pasta sem escrita. Depois de repor as permissões, preparar nova decisão e verificar o documento publicado.
+
+### Quatro percursos do caderno
+
+Usar Python e um Chrome, Chromium ou Edge local compatível com DevTools, com sandbox ativa e perfil descartável. Conservar a recusa se o navegador faltar. Em Linux a descoberta procura também `chromium-browser` e os caminhos de instalação conhecidos. A prova lê a plataforma, a versão e os argumentos comunicados pelo navegador na página inicial em branco. Exige perfil próprio, depuração em loopback e as opções locais previstas. Rejeita opções conhecidas que desativem a sandbox ou alterem o proxy. A verificação de argumentos não atesta a contenção pelo kernel nem substitui o isolamento de rede.
+
+Na ausência dos candidatos habituais, o [último passo da descoberta Linux](../tests/browser_support.py) verifica oito destinos de sistema fixos, incluindo `/opt/chrome-linux64/chrome`. Exigir executável ELF64 da arquitetura nativa suportada, ficheiro regular sem ligações adicionais e sem bits de elevação, caminho sem ligações simbólicas, com dono root e sem escrita pelo grupo ou outros utilizadores. A leitura limitada do cabeçalho confere o objeto aberto pelo descritor. O navegador continua a correr sem privilégios. A verificação de formato e permissões não garante a proveniência do instalador, a integridade de bibliotecas nem o funcionamento da sandbox. Não se escolhem versões em caches pessoais ou caminhos indicados por variáveis de ambiente neste passo.
+
+```sh
+python3 -W error -m unittest -v tests.e2e_demo_browser.BrowserPathTests tests.test_browser_support
+python3 -W error -m unittest -v tests.test_workspace_notebook.WorkspaceNotebookTests.test_browser_workflow tests.test_workspace_notebook.WorkspaceNotebookTests.test_browser_imports_actual_local_file tests.test_workspace_notebook.WorkspaceNotebookTests.test_browser_exports_actual_local_file tests.test_workspace_package.WorkspacePackageTests.test_extracted_notebook_import_edit_and_dossier
+python3 -X utf8 -m scripts.run_ci_tests browser
+python3 -X utf8 -m scripts.run_ci_tests keyboard
+```
+
+Uma prova portátil adicional usa duas cópias completas do mesmo commit. No produtor executar `python3 -m scripts.workspace_package build` e guardar o ZIP como bytes. No SO do navegador entregar esses bytes por stdin a `python3 -W error -m tests.portable_workspace`. Usar transporte binário sem descodificação de texto, por exemplo `subprocess.run` com `input=payload, stdout=subprocess.PIPE, check=True`. A entrada está limitada a 1 MiB e tem de coincidir byte a byte com o ZIP produzido localmente antes de extrair ou abrir HTML. Só após os quatro percursos e a limpeza é publicada a exportação real em stdout. No produtor comparar os bytes com a saída de `python3 -m scripts.workspace_notebook validate --input export.json`. Indicar os três ambientes no relatório. Esta prova não dispensa nenhum dos quatro testes nativos no outro SO.
+
+## Reabertura da fila e leitura A2
+
+Executar na cópia local completa do projeto com Rust e dependências já disponíveis, Python e Chromium local. Usar a [conferência de reabertura](QUEUE.md#conferência-de-reabertura) para interpretar os códigos. O teste de empacotamento recusa clones parciais. Não desativar essa recusa.
+
+```sh
+cargo fmt --all -- --check
+cargo clippy --locked --offline --all-targets -- -D warnings
+cargo build --locked --offline
+cargo test --locked --offline --test queue --test queue_cli --bin biolab-core
+python -B -m unittest discover -s tests -p "test_queue_recovery.py"
+python -B -m unittest discover -s tests -p "test_a2_view.py"
+python -B -m unittest tests.e2e_metadata
+python -B -m unittest tests.e2e_keyboard
+```
+
+Confrontar a abertura real da fila sintética com `queue-before-v1.tsv`, `queue-before-v1.json` e `queue-reopened-v1.json`. Exigir igualdade após segunda abertura, preservação dos estados finais, fila de espera e tentativas, e deteção de mutação no último registo de uma fila cheia. Verificar os 36 pares de estados, inclusivamente tarefas canceladas e falhadas. Uma interrupção abrupta ou forçada do processo de teste deve produzir o estado previsto após reabrir. Começar uma tarefa depois dessa abertura já altera a comparação.
+
+Para a vista A2, verificar a reprodução a partir do JSON e do ZIP, integridade da geração anterior, recusa de conteúdo alterado com manifesto recalculado e de pares de fila incompatíveis. Cobrir divergência com contagens totais iguais, falha de transporte, destino ocupado e leitura de campos não fiáveis como texto. Verificar a navegação por teclado, acesso ao diagnóstico e retorno, rótulos e dimensões das tabelas no navegador. Nenhuma prova autoriza execução nem atesta a terminação de uma árvore de processos de produção.
+
+## Catálogo portátil e navegação local
+
+Na raiz do projeto, executar `python -B -m unittest discover -s tests -p "test_catalog*.py"` e os [comandos da comparação portátil](METADATA.md#comparação-portátil-do-catálogo). Conferir a recusa de membros alterados com hashes recalculados, formatos misturados, alterações de autorização, pacotes acima de 1 MiB e destinos já existentes. Usar `python -B -m unittest tests.e2e_keyboard.KeyboardTests.test_catalog_reflows_and_navigates_without_losing_values` com um Chromium local. O teste cobre 320, 375, 768 e 1 280 px, preservação de valores e navegação por Tab, Shift+Tab, Enter e Espaço.
+
+Para o caso entre sistemas, comparar uma observação Linux e uma Windows. Verificar que os tetos de grupos distintos nunca produzem uma diferença conjunta. Repetir com as mesmas entradas em ambos os sistemas e comparar os bytes do JSON, HTML e ZIP. O navegador no Windows e o gerador no Linux fornecem provas distintas. Teclas sintetizadas e árvore de acessibilidade não certificam uso com leitor de ecrã nem validação física.
+
 ## Cobertura de browser dos diagnósticos e da distribuição de VRAM
 
 O teste existente `python -m unittest discover -s tests -p e2e_keyboard.py -v` passa a gerar também o painel de diagnóstico de uma conferência real de 32 documentos sintéticos (11 coerentes, 11 inválidos, 10 indisponíveis) e a comparação de inventários com distribuição opcional de 512 valores distintos de VRAM. O primeiro painel é gerado depois de apagar os documentos de entrada; o segundo usa duas observações fictícias com 256 registos cada. Não executa cargas de cálculo nem recolhe hardware.

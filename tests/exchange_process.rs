@@ -3,14 +3,28 @@ use biolab_core::exchange::{
     ExchangeError, Request, Response, Status, MAX_FRAME_BYTES, MAX_PAYLOAD_BYTES,
 };
 use biolab_core::exchange_io::{read_response, write_request, TransportError};
-use biolab_core::queue::{ProcessEnd, ProcessReport, Queue, QueueError, State};
-use biolab_core::workspace::TaskWorkspace;
+use biolab_core::queue::{
+    ProcessCleanup, ProcessEnd, ProcessReport, Queue, QueueError, RecoveryError, State,
+};
+use biolab_core::recovery::ReleaseError;
+use biolab_core::workspace::{OutputPlan, Quota, TaskWorkspace, WorkspaceError};
+use std::fs;
 use std::io::{self, Cursor, Read, Write};
+use std::path::Path;
 use std::process::{Child, ChildStdin, Command, ExitStatus, Stdio};
 use std::thread;
 use std::time::{Duration, Instant};
 
+#[path = "exchange_process/tracked.rs"]
+mod tracked;
+
 const FIXTURE_TIMEOUT: Duration = Duration::from_secs(10);
+// Debian fornece python3 sem exigir que exista o alias opcional python.
+const FIXTURE_PYTHON: &str = if cfg!(target_os = "linux") {
+    "python3"
+} else {
+    "python"
+};
 
 fn descriptor() -> AdapterDescriptor {
     parse_descriptor("1", include_bytes!("fixtures/adapter-descriptor-v1.tsv"))
@@ -50,16 +64,16 @@ struct Invocation {
     stdout_over_limit: bool,
 }
 
-fn start_fixture(mode: &str) -> ChildGuard {
+fn fixture_command(filename: &str, mode: &str) -> Command {
     let fixture = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("tests")
         .join("fixtures")
-        .join("adapter-process.py");
-    let mut command = Command::new("python");
+        .join(filename);
+    let mut command = Command::new(FIXTURE_PYTHON);
     command
         .env_clear()
         .env("PATH", std::env::var_os("PATH").unwrap_or_default())
-        .arg("-I")
+        .args(["-I", "-S"])
         .arg(fixture)
         .arg(mode)
         .stdin(Stdio::piped())
@@ -71,11 +85,21 @@ fn start_fixture(mode: &str) -> ChildGuard {
             command.env(name, value);
         }
     }
-    let child = command.spawn().expect("Python fixture process starts");
+    command
+}
+
+fn start_fixture(mode: &str) -> ChildGuard {
+    let child = fixture_command("adapter-process.py", mode)
+        .spawn()
+        .expect("Python fixture process starts");
     ChildGuard(Some(child))
 }
 
-fn finish_fixture(mut guard: ChildGuard) -> Invocation {
+fn finish_fixture(guard: ChildGuard) -> Invocation {
+    finish_before(guard, FIXTURE_TIMEOUT)
+}
+
+fn finish_before(mut guard: ChildGuard, timeout: Duration) -> Invocation {
     let child = guard.0.as_mut().expect("fixture child exists");
     let stdout = child.stdout.take().expect("fixture stdout is piped");
     let mut reader = Some(thread::spawn(move || {
@@ -86,7 +110,7 @@ fn finish_fixture(mut guard: ChildGuard) -> Invocation {
             .map(|_| bytes)
     }));
     let mut captured_stdout = None;
-    let deadline = Instant::now() + FIXTURE_TIMEOUT;
+    let deadline = Instant::now() + timeout;
     let status = loop {
         if reader.as_ref().is_some_and(thread::JoinHandle::is_finished) {
             let bytes = reader
@@ -454,4 +478,478 @@ fn confirmed_stop_is_bound_to_attempt_and_does_not_cancel_a_retry() {
     assert_eq!(reopened.start_next().unwrap(), Some(3));
     drop(reopened);
     workspace.finish().unwrap();
+}
+
+fn with_supervisor_loss<T>(
+    mode: &str,
+    root: &Path,
+    on_live: impl FnOnce() -> T,
+) -> (T, ProcessCleanup) {
+    let mut guard = ChildGuard(Some(
+        fixture_command("supervisor_loss.py", mode)
+            .current_dir(root)
+            .stdin(Stdio::null())
+            .stderr(Stdio::inherit())
+            .spawn()
+            .unwrap(),
+    ));
+    let deadline = Instant::now() + FIXTURE_TIMEOUT;
+    while !root.join("observed").exists() && Instant::now() < deadline {
+        if !matches!(guard.0.as_mut().unwrap().try_wait(), Ok(None)) {
+            break;
+        }
+        thread::sleep(Duration::from_millis(10));
+    }
+    // Adiar as asserções até libertar o observador. Não o terminar enquanto
+    // recolhe um filho não cooperante, inclusive em limpeza de emergência.
+    let ready = root.join("observed").exists();
+    let state = std::panic::catch_unwind(std::panic::AssertUnwindSafe(on_live));
+    let release = fs::File::create_new(root.join("release"));
+    let observed = finish_before(guard, Duration::from_secs(35));
+    drop(release.unwrap());
+    assert!(ready);
+    assert!(!observed.stdout_over_limit);
+    // Este protocolo fechado pertence só à fixture, nunca ao executor.
+    let cleanup = match (mode, observed.status.code(), observed.stdout.as_slice()) {
+        ("observe", Some(0), b"empty-v1\n") => ProcessCleanup::ConfirmedEmpty,
+        ("witness", Some(0), b"observed-pair-v1\n") => ProcessCleanup::ConfirmedEmpty,
+        ("observation-failure" | "witness-failure", Some(3), b"") => ProcessCleanup::Unconfirmed,
+        _ => panic!("unexpected supervision fixture result"),
+    };
+    let state = state.unwrap_or_else(|panic| std::panic::resume_unwind(panic));
+    (state, cleanup)
+}
+
+#[test]
+fn reopening_does_not_prove_cleanup_after_supervisor_loss() {
+    for mode in ["observe", "observation-failure"] {
+        let queue_dir = TaskWorkspace::create(&std::env::temp_dir(), "recovery").unwrap();
+        let path = queue_dir.path().join("queue.tsv");
+        let mut queue = Queue::open(&path).unwrap();
+        queue.submit("first", "fixture-adapter").unwrap();
+        assert_eq!(queue.start_batch(1).unwrap(), [(1, 1)]);
+        let tree = TaskWorkspace::create(&std::env::temp_dir(), "tree").unwrap();
+        let root = tree.path().to_path_buf();
+        let (pending, cleanup) = with_supervisor_loss(mode, &root, || {
+            drop(queue);
+            let mut queue = Queue::open(&path)?;
+            let attempt = queue.interrupted_attempt(1, 1, "fixture-adapter")?;
+            let before = fs::read(&path)?;
+            let active = queue.requeue_observed(&[(&attempt, ProcessCleanup::ProcessesRemaining)]);
+            Ok::<_, QueueError>((queue, attempt, before, active))
+        });
+        let (mut queue, attempt, before, active) = pending.unwrap();
+        assert!(matches!(active, Err(RecoveryError::ProcessesRemaining)));
+        assert_eq!(fs::read(&path).unwrap(), before);
+        let result = queue.requeue_observed(&[(&attempt, cleanup)]);
+        if mode == "observe" {
+            result.unwrap();
+            assert_eq!(queue.start_batch(1).unwrap(), [(1, 2)]);
+        } else {
+            assert!(matches!(result, Err(RecoveryError::CleanupUnconfirmed)));
+            assert_eq!(queue.start_next().unwrap(), None);
+            assert_eq!(fs::read(&path).unwrap(), before);
+        }
+        drop(queue);
+        let reopened = Queue::open(&path).unwrap();
+        let job = reopened.get(1).unwrap();
+        assert_eq!(job.state, State::Interrupted);
+        assert_eq!(job.attempts, if mode == "observe" { 2 } else { 1 });
+        drop(reopened);
+        // Mesmo em falha de observação a fixture só devolve 3 após a limpeza
+        // de emergência. A fila não interpreta essa limpeza como confirmação.
+        tree.finish().unwrap();
+        assert!(!root.try_exists().unwrap());
+        queue_dir.finish().unwrap();
+    }
+}
+
+fn supervisor_plan() -> OutputPlan {
+    OutputPlan::new(
+        &[
+            "leader.pid",
+            "worker.pid",
+            "entered",
+            "ready",
+            "supervised",
+            "observed",
+            "release",
+        ],
+        Quota {
+            max_files: 7,
+            max_entries: 9,
+            max_total_bytes: 20,
+        },
+    )
+    .unwrap()
+}
+
+#[test]
+fn failed_reopening_does_not_remove_a_live_tree_workspace() {
+    let owner = TaskWorkspace::create(&std::env::temp_dir(), "guard").unwrap();
+    let path = owner.path().join("queue.tsv");
+    let mut queue = Queue::open(&path).unwrap();
+    queue.submit("first", "fixture-adapter").unwrap();
+    let expected = queue.get(1).unwrap().clone();
+    let area = queue
+        .start_guarded(&expected, owner.path(), supervisor_plan())
+        .unwrap();
+    let before = fs::read(&path).unwrap();
+    let root = area.path().to_owned();
+    // O primeiro escritor conserva o lock. Simular o abandono da guarda ao
+    // falhar uma reabertura enquanto o observador ainda espera autorização.
+    let ((locked, preserved), stopped) = with_supervisor_loss("observe", &root, || {
+        let locked = matches!(Queue::open(&path), Err(QueueError::Locked));
+        drop(area);
+        (
+            locked,
+            root.join("worker.pid").is_file() && root.join("observed").is_file(),
+        )
+    });
+    assert!(locked && preserved);
+    assert_eq!(stopped, ProcessCleanup::ConfirmedEmpty);
+    assert_eq!(fs::read(&path).unwrap(), before);
+    drop(queue);
+    let mut queue = Queue::open(&path).unwrap();
+    let job = queue.get(1).unwrap();
+    assert_eq!((job.state, job.attempts), (State::Interrupted, 1));
+    assert_eq!(queue.start_next().unwrap(), None);
+    drop(queue);
+    assert!(root.join("worker.pid").is_file());
+    owner.finish().unwrap();
+    assert!(!root.try_exists().unwrap());
+}
+
+#[test]
+fn retry_waits_for_both_real_process_exit_and_declared_workspace_removal() {
+    for (mode, extra) in [
+        ("observe", false),
+        ("observation-failure", false),
+        ("observe", true),
+    ] {
+        let owner = TaskWorkspace::create(&std::env::temp_dir(), "guard").unwrap();
+        let path = owner.path().join("queue.tsv");
+        let mut queue = Queue::open(&path).unwrap();
+        queue.submit("first", "fixture-adapter").unwrap();
+        let expected = queue.get(1).unwrap().clone();
+        let mut area = queue
+            .start_guarded(&expected, owner.path(), supervisor_plan())
+            .unwrap();
+        let root = area.path().to_owned();
+        if extra {
+            fs::write(root.join("unknown"), b"x").unwrap();
+        }
+        let (pending, stopped) = with_supervisor_loss(mode, &root, || {
+            drop(queue);
+            let queue = Queue::open(&path)?;
+            let before = fs::read(&path).map_err(QueueError::from)?;
+            let mut pending = area.recovery(&queue)?;
+            let active = pending.release(ProcessCleanup::ProcessesRemaining);
+            Ok::<_, ReleaseError>((queue, pending, before, active))
+        });
+        let (mut queue, mut recovery, before, active) = pending.unwrap();
+        assert!(matches!(
+            active,
+            Err(ReleaseError::Observation(RecoveryError::ProcessesRemaining))
+        ));
+        assert_eq!(fs::read(&path).unwrap(), before);
+        let result = recovery.release(stopped);
+        let retry = mode == "observe" && !extra;
+        if retry {
+            let receipt = result.unwrap();
+            assert!(!root.try_exists().unwrap());
+            assert_eq!(fs::read(&path).unwrap(), before);
+            queue.requeue_released(&[&receipt]).unwrap();
+            assert_eq!(queue.start_batch(1).unwrap(), [(1, 2)]);
+        } else {
+            if extra {
+                assert!(matches!(
+                    result,
+                    Err(ReleaseError::Workspace(WorkspaceError::ForbiddenEntry))
+                ));
+                assert_eq!(fs::read(root.join("unknown")).unwrap(), b"x");
+            } else {
+                assert!(matches!(
+                    result,
+                    Err(ReleaseError::Observation(RecoveryError::CleanupUnconfirmed))
+                ));
+            }
+            assert!(root.join("worker.pid").is_file());
+            assert_eq!(queue.start_next().unwrap(), None);
+            assert_eq!(fs::read(&path).unwrap(), before);
+        }
+        drop(area);
+        drop(queue);
+        let reopened = Queue::open(&path).unwrap();
+        let job = reopened.get(1).unwrap();
+        assert_eq!(job.state, State::Interrupted);
+        assert_eq!(job.attempts, if retry { 2 } else { 1 });
+        drop(reopened);
+        // A fixture só devolve 3 após a recolha de emergência. O dono exterior
+        // dos descartáveis de teste não emite confirmação para a fila.
+        owner.finish().unwrap();
+        assert!(!root.try_exists().unwrap());
+    }
+}
+
+#[test]
+fn external_custody_survives_supervisor_death_without_exposing_the_output_directory() {
+    for mode in ["observe", "observation-failure"] {
+        let root = TaskWorkspace::create(&std::env::temp_dir(), "custody").unwrap();
+        let tree = TaskWorkspace::create(&std::env::temp_dir(), "tree").unwrap();
+        let areas = root.path().join("areas");
+        fs::create_dir(&areas).unwrap();
+        let path = root.path().join("queue.tsv");
+        let mut queue = Queue::open(&path).unwrap();
+        queue.submit("first", "fixture-adapter").unwrap();
+        let job = queue.get(1).unwrap().clone();
+        let plan = OutputPlan::new(
+            &["out/item"],
+            Quota {
+                max_files: 1,
+                max_total_bytes: 3,
+                max_entries: 3,
+            },
+        )
+        .unwrap();
+        let mut owner = queue.start_custodied(&job, &areas, plan).unwrap();
+        owner.write_output(&queue, "out/item", b"abc").unwrap();
+        let output = fs::read_dir(&areas)
+            .unwrap()
+            .next()
+            .unwrap()
+            .unwrap()
+            .path()
+            .join("out/item");
+        // O observador de teste conserva a guarda. O processo recebe apenas
+        // a sua própria pasta de controlo, sem o caminho das saídas.
+        let (state, cleanup) = with_supervisor_loss(mode, tree.path(), || {
+            drop(queue);
+            let queue = Queue::open(&path)?;
+            let before = fs::read(&path).map_err(QueueError::from)?;
+            let held = owner
+                .recovery(&queue)?
+                .release(ProcessCleanup::ProcessesRemaining);
+            let intact = fs::read(&output).map_err(QueueError::from)?;
+            let pending = owner.recovery(&queue)?;
+            Ok::<_, ReleaseError>((queue, before, held, intact, pending))
+        });
+        let (mut queue, before, held, intact, pending) = state.unwrap();
+        assert!(matches!(
+            held,
+            Err(ReleaseError::Observation(RecoveryError::ProcessesRemaining))
+        ));
+        assert_eq!(intact, b"abc");
+        assert_eq!(fs::read(&path).unwrap(), before);
+        let receipt = pending.release(cleanup);
+        if mode == "observe" {
+            let proof = receipt.unwrap();
+            assert!(fs::read_dir(&areas).unwrap().next().is_none());
+            queue.requeue_released(&[&proof]).unwrap();
+            assert_eq!(queue.start_batch(1).unwrap(), [(1, 2)]);
+        } else {
+            assert!(matches!(
+                receipt,
+                Err(ReleaseError::Observation(RecoveryError::CleanupUnconfirmed))
+            ));
+            assert_eq!(fs::read(&output).unwrap(), b"abc");
+            assert_eq!(queue.start_next().unwrap(), None);
+            assert_eq!(fs::read(&path).unwrap(), before);
+        }
+        drop(owner);
+        drop(queue);
+        let reopened = Queue::open(&path).unwrap();
+        let job = reopened.get(1).unwrap();
+        assert_eq!(job.state, State::Interrupted);
+        assert_eq!(job.attempts, if mode == "observe" { 2 } else { 1 });
+        drop(reopened);
+        tree.finish().unwrap();
+        root.finish().unwrap();
+    }
+}
+
+// A fixture de eco não cria descendentes. Conservar o handle original
+// para cada nova observação, inclusive depois de uma reabertura.
+fn observe_echo(child: &mut Child) -> ProcessCleanup {
+    match child.try_wait() {
+        Ok(Some(_)) => ProcessCleanup::ConfirmedEmpty,
+        Ok(None) => ProcessCleanup::ProcessesRemaining,
+        Err(_) => ProcessCleanup::Unconfirmed,
+    }
+}
+
+#[test]
+fn live_second_child_blocks_disposal_of_both_custodied_areas() {
+    let root = TaskWorkspace::create(&std::env::temp_dir(), "batch-tree").unwrap();
+    let path = root.path().join("queue.tsv");
+    let areas = root.path().join("areas");
+    fs::create_dir(&areas).unwrap();
+    let mut queue = Queue::open(&path).unwrap();
+    queue
+        .submit_batch(&[("a", "fixture-adapter"), ("b", "fixture-adapter")])
+        .unwrap();
+    let mut launch = |id| {
+        let job = queue.get(id).unwrap().clone();
+        let quota = Quota {
+            max_files: 1,
+            max_total_bytes: 8,
+            max_entries: 2,
+        };
+        let plan = OutputPlan::new(&["output"], quota).unwrap();
+        let mut owner = queue.start_custodied(&job, &areas, plan).unwrap();
+        owner
+            .write_output(&queue, "output", &job.id.to_le_bytes())
+            .unwrap();
+        (owner, start_fixture("echo"))
+    };
+    let (mut first, mut a) = launch(1);
+    let (mut second, mut b) = launch(2);
+    drop(queue);
+    let mut queue = Queue::open(&path).unwrap();
+    let before = fs::read(&path).unwrap();
+    let left = a.0.as_mut().unwrap();
+    let right = b.0.as_mut().unwrap();
+    let pending = [
+        first.recovery(&queue).unwrap(),
+        second.recovery(&queue).unwrap(),
+    ];
+    assert_eq!(observe_echo(left), ProcessCleanup::ProcessesRemaining);
+    left.kill().unwrap();
+    assert!(!left.wait().unwrap().success());
+    let [one, two] = pending;
+    let batch = vec![(one, observe_echo(left)), (two, observe_echo(right))];
+    assert!(matches!(
+        queue.recover_custodied(batch),
+        Err(ReleaseError::Observation(RecoveryError::ProcessesRemaining))
+    ));
+    assert_eq!(fs::read(&path).unwrap(), before);
+    let mut outputs: Vec<_> = fs::read_dir(&areas)
+        .unwrap()
+        .map(|e| fs::read(e.unwrap().path().join("output")).unwrap())
+        .collect();
+    outputs.sort();
+    assert_eq!(outputs, [1u64.to_le_bytes(), 2u64.to_le_bytes()]);
+    let one = first.recovery(&queue).unwrap();
+    let two = second.recovery(&queue).unwrap();
+    assert_eq!(observe_echo(right), ProcessCleanup::ProcessesRemaining);
+    right.kill().unwrap();
+    assert!(!right.wait().unwrap().success());
+    queue
+        .recover_custodied(vec![(two, observe_echo(right)), (one, observe_echo(left))])
+        .unwrap();
+    assert!(fs::read_dir(areas).unwrap().next().is_none());
+    assert_eq!(queue.start_batch(2).unwrap(), [(1, 2), (2, 2)]);
+}
+
+#[test]
+fn interrupted_publication_requires_a_new_observation_of_the_retained_child() {
+    let root = TaskWorkspace::create(&std::env::temp_dir(), "renew").unwrap();
+    let path = root.path().join("queue.tsv");
+    let mut queue = Queue::open(&path).unwrap();
+    queue.submit("first", "fixture-adapter").unwrap();
+    let job = queue.get(1).unwrap().clone();
+    let plan = OutputPlan::new(
+        &["partial"],
+        Quota {
+            max_files: 1,
+            max_total_bytes: 1,
+            max_entries: 2,
+        },
+    )
+    .unwrap();
+    let mut owner = queue.start_custodied(&job, root.path(), plan).unwrap();
+    let mut guard = start_fixture("echo");
+    let child = guard.0.as_mut().unwrap();
+    owner.write_output(&queue, "partial", b"x").unwrap();
+    drop(queue);
+    let queue = Queue::open(&path).unwrap();
+    let pending = owner.recovery(&queue).unwrap();
+    assert!(child.try_wait().unwrap().is_none());
+    child.kill().unwrap();
+    let status = child.wait().unwrap();
+    assert!(!status.success());
+    // Esta fixture fixa não cria filhos. O handle continua sob custódia.
+    let receipt = pending.release(ProcessCleanup::ConfirmedEmpty).unwrap();
+    drop(queue);
+
+    let mut reopened = Queue::open(&path).unwrap();
+    assert!(matches!(
+        reopened.requeue_released(&[&receipt]),
+        Err(RecoveryError::DifferentOpening)
+    ));
+    let pending = owner.recovery(&reopened).unwrap();
+    let observed = match child.try_wait() {
+        Ok(Some(again)) if again == status => ProcessCleanup::ConfirmedEmpty,
+        Ok(None) => ProcessCleanup::ProcessesRemaining,
+        _ => ProcessCleanup::Unconfirmed,
+    };
+    let renewed = pending.release(observed).unwrap();
+    reopened.requeue_released(&[&renewed]).unwrap();
+    assert_eq!(reopened.start_batch(1).unwrap(), [(1, 2)]);
+    drop(reopened);
+    guard.0.take();
+    root.finish().unwrap();
+}
+
+#[test]
+fn partial_output_survives_while_the_process_tree_is_alive_and_never_grants_a_retry() {
+    let root = TaskWorkspace::create(&std::env::temp_dir(), "partial").unwrap();
+    let tree = TaskWorkspace::create(&std::env::temp_dir(), "observer").unwrap();
+    let path = root.path().join("queue.tsv");
+    let areas = root.path().join("areas");
+    fs::create_dir(&areas).unwrap();
+    let mut queue = Queue::open(&path).unwrap();
+    queue.submit("first", "fixture-adapter").unwrap();
+    let job = queue.get(1).unwrap().clone();
+    let plan = OutputPlan::new(
+        &["partial"],
+        Quota {
+            max_files: 1,
+            max_total_bytes: 2,
+            max_entries: 2,
+        },
+    )
+    .unwrap();
+    let mut owner = queue.start_custodied(&job, &areas, plan).unwrap();
+    let area = fs::read_dir(&areas)
+        .unwrap()
+        .next()
+        .unwrap()
+        .unwrap()
+        .path();
+    let (observations, cleanup) = with_supervisor_loss("observe", tree.path(), || {
+        let mut writer = owner.begin_output(&queue, "partial", 2)?;
+        writer.append(&queue, b"a")?;
+        drop(queue);
+        let queue = Queue::open(&path)?;
+        let interrupted = writer.append(&queue, b"b");
+        drop(writer);
+        let blocked = owner.finish(ProcessCleanup::ProcessesRemaining);
+        let preserved = fs::read(area.join("partial")).map_err(QueueError::from)?;
+        Ok::<_, ReleaseError>((queue, interrupted, blocked, preserved))
+    });
+    let (mut queue, interrupted, blocked, preserved) = observations.unwrap();
+    assert!(matches!(
+        interrupted,
+        Err(ReleaseError::Observation(RecoveryError::DifferentOpening))
+    ));
+    assert!(matches!(
+        blocked,
+        Err(ReleaseError::Observation(RecoveryError::ProcessesRemaining))
+    ));
+    assert_eq!(preserved, b"a");
+    let before = fs::read(&path).unwrap();
+    assert!(matches!(
+        owner.recovery(&queue),
+        Err(ReleaseError::Workspace(WorkspaceError::WriteUnconfirmed))
+    ));
+    owner.finish(cleanup).unwrap();
+    assert!(!area.try_exists().unwrap());
+    assert_eq!(queue.start_next().unwrap(), None);
+    assert_eq!(fs::read(&path).unwrap(), before);
+    let job = queue.get(1).unwrap();
+    assert_eq!((job.state, job.attempts), (State::Interrupted, 1));
+    drop(queue);
+    tree.finish().unwrap();
+    root.finish().unwrap();
 }

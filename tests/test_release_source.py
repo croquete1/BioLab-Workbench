@@ -12,6 +12,7 @@ from zipfile import ZIP_STORED, ZipFile
 import zlib
 
 from scripts import release_source, release_verify
+from tests.probe_environment import probe_environment
 
 ROOT = Path(__file__).resolve().parents[1]
 LOCK = (ROOT / 'Cargo.lock').read_text(encoding='utf-8')
@@ -651,14 +652,10 @@ class ReleaseSourceTests(unittest.TestCase):
     def test_archive_matches_commit_blobs_not_working_tree(self):
         name, archive = self.archive()
         prefix = name.removesuffix('-fonte.zip')
-        from unittest.mock import patch
-
         # A consulta ao repositório deve usar o mesmo ambiente Git isolado que
         # o empacotador, mesmo quando o processo herda caminhos Git inválidos.
-        with patch.dict(os.environ, {
-            'GIT_DIR': str(ROOT / '.git' / 'inexistente'),
-            'GIT_WORK_TREE': str(ROOT.parent),
-        }, clear=False):
+        with probe_environment(GIT_DIR=str(ROOT / '.git' / 'inexistente'),
+                               GIT_WORK_TREE=str(ROOT.parent)):
             tracked = release_source.git(
                 ROOT, 'ls-tree', '-r', '--name-only', '-z', 'HEAD',
             )
@@ -762,6 +759,13 @@ class ReleaseSourceTests(unittest.TestCase):
             'build-dependencies': manifest + '\n[build-dependencies]\nx = "1"\n',
             'patch': manifest + '\n[patch.crates-io]\nwinapi-util = { path = "x" }\n',
             'workspace': manifest + '\n[workspace]\n',
+            'features': manifest + '\n[features]\ndefault = []\n',
+            'publicação': manifest.replace('publish = false', 'publish = true'),
+            'edição': manifest.replace('edition = "2021"', 'edition = "2024"'),
+            'mínimo': manifest.replace('rust-version = "1.89"', 'rust-version = "1.90"'),
+            'build explícito': manifest.replace('[package]', '[package]\nbuild = "custom.rs"'),
+            'workspace por caminho': manifest.replace('[package]', '[package]\nworkspace = ".."'),
+            'secção adicional': manifest + '\n[lib]\nproc-macro = true\n',
         }
         for name, text in cases.items():
             with self.subTest(case=name), self.assertRaises(ValueError):
@@ -769,6 +773,9 @@ class ReleaseSourceTests(unittest.TestCase):
         # Metadados do pacote próprio: identidade/licença e versão canónica
         # com limites idênticos aos nomes aceites pelo verificador.
         original = FIXTURE_FILES['Cargo.toml']
+        for path in ('build.rs', 'BUILD.RS', 'Build.rs'):
+            with self.subTest(path=path), self.assertRaises(ValueError):
+                release_source.package_version({'Cargo.toml': original, path: b''})
         for field in (b'name = "other-core"', b'license = "Other"',
                       b'version = "01.1.0"', b'version = "0.1.12345678901"',
                       b'version = 1'):

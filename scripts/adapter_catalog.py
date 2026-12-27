@@ -3,7 +3,8 @@ import argparse
 import json
 from pathlib import Path
 
-from . import adapter_resources as resources, hardware_summary as hw
+from . import a2_process_limits as process, adapter_resources as resources, hardware_summary as hw
+from . import nvidia_summary as nv, nvidia_telemetry as nt
 from .cli_exit import exit_cli, report_error
 from .local_input import read_regular_file
 from .panel_contract import count, fields, require, validate_adapter
@@ -38,22 +39,17 @@ def decode_catalog(payload):
     return validate_catalog(resources.decode(payload, MAX_CATALOG))
 
 
-def build(catalog, inventory, *, inventory_kind='inventory'):
+def build(catalog, inventory, *, inventory_kind='inventory', nvidia=None, free_vram=None):
     """Comparar cada descritor isoladamente com a mesma projeção declarada."""
     validate_catalog(catalog)
-    if inventory_kind == 'inventory':
-        projection = hw.validate_inventory(inventory)
-    elif inventory_kind == 'summary':
-        projection = hw.validate_summary(inventory)
-    else:
-        raise ValueError('Tipo de inventário inválido.')
-    distribution = resources._graphics_distribution(projection['graphics'])
+    observations = resources._prepare(inventory, inventory_kind, nvidia, free_vram)
     entries = [
         {'adapter_id': item['adapter_id'], 'adapter_version': item['adapter_version'],
-         'comparison': resources._build_validated(item, projection, distribution)}
+         'comparison': resources._build_validated(item, observations)}
         for item in catalog['descriptors']
     ]
-    return {'schema_version': 1, 'scope': 'declared_adapter_catalog_resources',
+    extended = observations.limits is not None or nvidia is not None or free_vram is not None
+    return {'schema_version': 2 if extended else 1, 'scope': 'declared_adapter_catalog_resources',
             'descriptor_count': len(entries), 'entries': entries,
             'same_host_verified': False, 'backend_verified': False,
             'device_identity_verified': False, **dict.fromkeys(FLAGS, False)}
@@ -74,14 +70,22 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--catalog', required=True, type=Path)
     parser.add_argument('--inventory', required=True, type=Path)
-    parser.add_argument('--inventory-kind', choices=('inventory', 'summary'), default='inventory')
+    parser.add_argument('--inventory-kind', choices=process.INVENTORY_KINDS, default='inventory')
+    parser.add_argument('--nvidia', type=Path, metavar='FICHEIRO',
+                        help='consulta guardada NVIDIA, separada do inventário')
+    parser.add_argument('--telemetry', type=Path, metavar='FICHEIRO',
+                        help='observação guardada de VRAM livre NVIDIA')
     parser.add_argument('--format', choices=('json', 'text'), default='text')
     parser.add_argument('--output', type=Path, metavar='NOVO_FICHEIRO')
     args = parser.parse_args(argv)
     try:
         catalog = decode_catalog(read_regular_file(args.catalog, MAX_CATALOG))
         inventory = resources.decode(read_regular_file(args.inventory, hw.MAX_INPUT), hw.MAX_INPUT)
-        report = build(catalog, inventory, inventory_kind=args.inventory_kind)
+        nvidia = (nv.decode_projection(read_regular_file(args.nvidia, nv.NVIDIA_MAX_INPUT))
+                  if args.nvidia is not None else None)
+        free = (nt.decode_free_vram(read_regular_file(args.telemetry, nt.MAX_OUTPUT))
+                if args.telemetry is not None else None)
+        report = build(catalog, inventory, inventory_kind=args.inventory_kind, nvidia=nvidia, free_vram=free)
         output = (render_text(report) if args.format == 'text' else
                   json.dumps(report, ensure_ascii=False, sort_keys=True,
                              separators=(',', ':'), allow_nan=False) + '\n').encode('utf-8')

@@ -10,6 +10,8 @@ pub mod exchange_io;
 pub mod exchange_log;
 pub mod manifest;
 pub mod queue;
+pub mod recovery;
+pub mod recovery_view;
 pub mod workspace;
 
 pub const SCHEMA_VERSION: &str = "1";
