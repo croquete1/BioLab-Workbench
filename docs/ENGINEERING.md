@@ -14,6 +14,12 @@ Se a pasta continuar sujeita a limpeza automática até à reabertura da fila, u
 
 Uma validação seguida de remoção recursiva pode abranger ficheiros surgidos depois da validação. Testar alterações entre os dois passos, incluindo a cópia do marcador e a troca de diretório com o mesmo ficheiro. Se a remoção já começou, preservar qualquer resto e exigir reconciliação. Em particular, impedir que uma segunda tentativa de limpeza aceite um novo inventário. A ausência de escritores concorrentes continua a ser uma pré-condição.
 
+### Identificação após a perda das guardas
+
+Uma pasta reconhecível e uma contagem correta de tarefas não detetam a troca de duas associações. Publicar o vínculo por tentativa e o estado na mesma substituição. Conferir os pares completos antes de os projetar para consumidores antigos. Se o processo morrer após remover uma pasta mas antes de publicar a libertação, a ausência observada não prova a causa. Mostrar a discrepância e conservar o registo.
+
+Mesmo com o bloqueio cooperativo, uma cópia no mesmo nome pode substituir o ficheiro aberto. Comparar a identidade do objeto e os bytes antes de publicar e antes de iniciar uma limpeza. A identidade isolada não deteta edição no mesmo ficheiro. Os bytes isolados não detetam a substituição por uma cópia. Estas verificações não dispensam diretórios estáveis e protegidos.
+
 ### Escrita e retoma com custódia
 
 Uma falha na abertura exclusiva de um marcador nunca dá posse do nome que causou o conflito. Conservar a identidade do ficheiro aberto desde a criação. Exercitar também uma cópia com os mesmos bytes, uma escrita curta e um pânico antes da entrega. Em caso de dúvida, preservar a entrada e impedir a retoma.

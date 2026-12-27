@@ -361,6 +361,12 @@ O resultado marca a amostra, a posse, a ausência de processos, a retoma, a limp
 
 Para produção, a revisão independente deve cobrir a associação antes da primeira instrução não confiável, a continuidade da supervisão se o proprietário morrer, a terminação de toda a árvore e a prova de ausência de processos antes de libertar recursos ou retomar. Testar falha de captura, perda do supervisor, falha de observação, cancelamento concorrente, timeout e falha de limpeza. Uma observação inconclusiva não autoriza retoma. A API atual só regista metadados. O executor e alterações de isolamento estão fora da vertente A do [roadmap](ROADMAP.md).
 
+#### Fila com áreas registadas
+
+Para novas tarefas, [o formato opcional com áreas registadas](QUEUE-RECOVERY.md) conserva no mesmo documento o estado, a tentativa e os identificadores da pasta e do marcador. A [persistência](../src/queue/storage.rs) recusa documentos alterados por fora da abertura atual. A [conferência](../src/queue/review.rs) usa nomes observados na enumeração da raiz local. A [comparação](../src/queue/diff.rs) identifica os campos divergentes de cada ID mesmo quando as contagens coincidem.
+
+Neste formato, `Queue::start_custodied_batch` prepara o prefixo de uma vez. Para uma libertação individual usar `Queue::release_custodied` e para uma conclusão terminal usar `Queue::finish_custodied`. As chamadas diretas `pending.release` e `owner.finish` continuam disponíveis para o TSV legado. Se a guarda desaparecer, `Queue::cancel_reviewed` permite registar o cancelamento de tarefas interrompidas sem remover áreas. A conferência de uma fotografia atualizada não restaura a guarda.
+
 #### Retoma em lote sob custódia
 
 Se várias tentativas só puderem regressar juntas à fila, usar [`Queue::recover_custodied`](../src/recovery.rs) em vez de chamar `release` para cada tarefa antes de conhecer os restantes resultados. Manter as guardas originais no observador. O formato TSV v1 não muda.

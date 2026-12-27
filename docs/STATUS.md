@@ -8,6 +8,20 @@ A [aprovação do proprietário em regime F01 assistido](https://github.com/croq
 
 F01.2 e F01.3 continuam abertas. O job `upstream-smoke` foi ignorado nos dois runs. Mantêm-se todas as exclusões e adiamentos da #575. Antes de qualquer ensaio, demonstrar proveniência, composição e direitos do artefacto específico, qualificar o isolamento e obter revisão e autorização aplicáveis por sistema operativo. Nenhuma distribuição foi admitida.
 
+## F02.2 · Fila com registo persistente das áreas
+
+Reserva local #11 pelo agente na branch `codex/f02-11-supervisao-nativa` sobre `cf20a797198c4af897f115ece9494e3591a8dbee`. Abrange fila, recuperação, inventário, CLI, respetivos testes, cobertura Rust e documentação. Referência local de main `6fc9b2ace7e4bc77f627f80f83c955e0c932fe49`. Sem atualização remota de PRs ou reservas no percurso offline.
+
+Aceitação definida antes da implementação
+
+- Conservar o TSV v1 e exigir adesão explícita ao novo formato. Gravar estado, tentativa e identificação local da área em conjunto. Recusar lotes incompletos, inválidos ou fora da ordem FIFO antes de entregar uma guarda.
+- Sobreviver à saída abrupta do dono em vários pontos. Identificar a tentativa e comparar a raiz, a pasta e o marcador após reabertura. Distinguir uma pasta ausente de uma remoção confirmada e preservar as saídas. Nenhum dado persistido reconstitui uma guarda.
+- Exercitar retoma e conclusão com as guardas originais, cancelamento e falhas antes e depois da substituição. Recusar uma recolocação administrativa que perca o registo de uma área. Conferir os documentos completos pela CLI sem iniciar tarefas.
+- Verificar a identidade e os bytes do ficheiro antes da limpeza e da publicação. Produzir um relatório local completo, legível sem rede, e uma demonstração sintética repetível. Incluir a apresentação e a demonstração nos testes do percurso de recuperação.
+- Nos testes de processos e em `tests/fixtures/custody_blocked.rs`, cruzar a fila com a perda do supervisor, falha de observação e recusa de remoção pelo SO. Verificar os ficheiros das restantes tentativas e o diagnóstico após a reabertura.
+- Perante duas fotografias válidas mas incompatíveis, identificar todos os IDs e campos divergentes sem divulgar os valores. Recusar qualquer arranque que torne impossível enumerar a raiz dentro do limite do inventário.
+- Na integração A2 de metadados e respetivo controlo de cobertura Python, cruzar os 36 pares de estados com a projeção antiga e testar a demonstração, a política de conteúdo do HTML e a limpeza efetiva dos temporários.
+
 ## F02.2 e F02.3 · Perda de todas as guardas
 
 Reserva local #11 pelo agente em `codex/f02-11-supervisao-nativa` sobre `c8825f1c4f2aae68b2d457b607c002c74a98e145`. Âmbito nos testes de recuperação e de dependências, validadores de cobertura e documentação. Referência local de main em `6fc9b2ace7e4bc77f627f80f83c955e0c932fe49`. Sem atualização remota de reservas ou PRs.

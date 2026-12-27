@@ -1,0 +1,108 @@
+# Recuperação da fila com áreas registadas
+
+A fila opcional da [F02.2](ROADMAP.md) conserva a relação entre a tentativa e a área temporária mesmo que o processo termine sem executar os destrutores. O diagnóstico funciona sem rede e sem abrir a fila para escrita. Uma correspondência de metadados não demonstra posse, fim de processos, identidade do produtor ou integridade do conteúdo.
+
+## Ver uma recuperação
+
+Na raiz do projeto, com a toolchain e as dependências já em cache, escolha um nome de saída novo. Use uma consola que preserve os bytes da saída de um programa nativo. Em Python pode usar o exemplo da secção seguinte para guardar bytes sem depender do redirecionamento da consola.
+
+```sh
+cargo run --quiet --locked --offline --example recovery_review > recuperacao.html
+```
+
+Abra o ficheiro localmente. A [demonstração](../examples/recovery_review.rs) cria uma fila temporária de cinco tarefas sintéticas, prepara quatro áreas e reabre a fila. A terceira tarefa perdeu a confirmação de libertação. A segunda ficou cancelada com área pendente. Uma pasta adicional não consta da fila. A demonstração remove a sua própria árvore de teste antes de emitir o HTML. Os nomes mudam entre ensaios. Não há produtor externo ou resultado científico.
+
+Os três grupos do resumo dão acesso direto às áreas. Use Tab e Enter para ir a um grupo e «Voltar ao resumo» para regressar. A impressão inclui todas as linhas. Nomes de pastas, IDs locais e tentativas podem identificar trabalho interno. Guarde o relatório em privado.
+
+## Fotografias locais
+
+Use cópias binárias de duas fotografias, antes e imediatamente depois da abertura administrativa. A segunda tem de ser capturada antes de qualquer outra alteração. Os comandos da tabela só leem stdin e, quando indicado, a raiz local. Nunca inferem caminhos do TSV.
+
+| Comando depois de `biolab-core` | Entrada e resultado |
+|---|---|
+| `describe-tracked-queue 1` | Uma fotografia. Emite o JSON com tarefas de `describe-queue 1` após validar também as áreas. Inclui chaves e adaptadores. A projeção serve os consumidores A2 e perde os registos de áreas. |
+| `check-tracked-recovery 1` | Um par. Só aceita a passagem de cada `running` a `interrupted` mantendo as restantes tarefas, tentativas, raiz e associações. Emite apenas contagens. |
+| `describe-recovery-diff 1 [posição]` | Um par. Mostra o resultado, a divergência da raiz e os IDs com diferenças por campo. Não emite valores, chaves ou nomes das pastas. |
+| `describe-recovery 1 RAIZ [posição]` | Uma fotografia. Cruza todas as associações com as entradas diretas da raiz e emite uma página JSON. |
+| `review-recovery 1 RAIZ` | Uma fotografia. Produz HTML autónomo, sem scripts ou ligações externas, numa só leitura da raiz. |
+| `review-recovery 1 RAIZ --pair` | Um par. Só inspeciona a raiz após confirmar a coerência do par. Usa a segunda fotografia e inclui o número de transições observadas. |
+
+Um par contém o primeiro documento completo, a linha `===` terminada por LF e o segundo documento completo. Não converter LF em CRLF. Código 0 significa que a operação pedida terminou. Código 1 indica falha de transporte e 2 entrada inválida ou inspeção impossível. Na conferência estrita ou no HTML com `--pair`, duas fotografias válidas mas incompatíveis dão 3 e stdout vazio. A descrição de diferenças devolve 0 também para `outcome="divergent"`. Uma troca de raiz sem diferenças por ID produz `root_changed=true` e `total=0`.
+
+Para usar o binário de `cargo build --locked --offline` com cópias locais já guardadas numa pasta privada e estável, o exemplo Python seguinte exige um destino novo. Em caso de divergência, imprime as páginas do diagnóstico e preserva a recusa da conferência estrita.
+
+```python
+from pathlib import Path
+import json
+import os
+import subprocess
+
+core = Path("target/debug") / ("biolab-core.exe" if os.name == "nt" else "biolab-core")
+
+def read_copy(name):
+    with Path(name).open("rb") as stream:
+        data = stream.read(4 * 1024 * 1024 + 1)
+    if len(data) > 4 * 1024 * 1024:
+        raise ValueError("Fotografia acima do limite")
+    return data
+
+pair = read_copy("antes.tsv") + b"===\n" + read_copy("depois.tsv")
+result = subprocess.run([core, "review-recovery", "1", "areas", "--pair"],
+                        input=pair, stdout=subprocess.PIPE)
+if result.returncode == 3:
+    position = 0
+    while position is not None:
+        page = subprocess.run([core, "describe-recovery-diff", "1", str(position)],
+                              input=pair, stdout=subprocess.PIPE, check=True)
+        detail = json.loads(page.stdout)
+        print(detail)
+        position = detail["next_offset"]
+result.check_returncode()
+with Path("revisao.html").open("xb") as destination:
+    destination.write(result.stdout)
+```
+
+### Interpretar a leitura
+
+As páginas têm até 256 linhas e 65 536 bytes. Comece em zero e use `next_offset` até `null`. A descrição das áreas apresenta primeiro os IDs em ordem crescente e depois os outros nomes por ordem ASCII. Cada chamada repete a leitura completa. Para comparar páginas é preciso conservar o documento e estabilizar a raiz. O HTML tem um limite de 8 MiB e inclui até 20 000 linhas numa única leitura. O inventário não é uma fotografia atómica do sistema de ficheiros.
+
+| Estado de uma área | Significado |
+|---|---|
+| `metadata_match_unverified` | Os identificadores locais de pasta e marcador e o tamanho do marcador coincidem. O conteúdo não foi lido. |
+| `metadata_changed` | Pelo menos um dos metadados observados mudou. |
+| `area_not_seen` | A enumeração não encontrou o nome registado. Pode ter sido movido. |
+| `marker_missing` | A pasta existe e não foi encontrado o marcador. |
+| `unsafe_or_changed` | Objeto inadequado, ligação, mudança de identidade ou outra inconsistência observável. |
+| `unobservable` | Não foi possível completar a observação. |
+| `unassigned` | O nome segue a convenção do projeto mas falta a associação nesta fila. Pode pertencer a outro trabalho. |
+
+`pending_terminal` conta as tarefas finais que ainda conservam uma associação, incluindo cancelamentos. `unclassified_entries` conta entradas fora da convenção sem divulgar os nomes. Não somar contagens de estado às de observação. A mesma área pode estar pendente e ter metadados coincidentes.
+
+Na comparação, `added` e `missing` referem-se ao ID da tarefa. Para IDs presentes em ambas as fotografias, `key`, `adapter`, `state` e `attempt` identificam diferenças na tarefa face à reabertura prevista. `area_added` e `area_missing` indicam mudança de associação. `area_name`, `directory`, `marker` e `marker_bytes` identificam campos alterados numa associação presente em ambas. Uma linha pode incluir vários campos. Não é feita qualquer consulta ao sistema de ficheiros nesta comparação.
+
+## Integração no núcleo
+
+1. Crie uma raiz privada, estável e de preferência exclusiva para as áreas, separada do ficheiro. Use `Queue::create_tracked(path, root)` com um destino novo. `Queue::open_tracked(path)` exige um documento existente, adquire o bloqueio e regista as interrupções. Nunca converte uma fila antiga. Para ler sem alterar nada, use `TrackedSnapshot::parse` ou `TrackedSnapshot::parse_reopening`.
+2. Submeta as tarefas por chave. Passe a `start_custodied_batch` o prefixo FIFO de cópias completas dos registos e planos de saída. A preparação confere as tentativas e a capacidade da raiz, cria as áreas e verifica os marcadores antes de gravar tarefas e associações numa substituição. `start_custodied` faz o mesmo para uma tarefa. Nenhum destes métodos cria processos.
+3. Guarde cada `CustodiedAttempt` no observador de confiança, fora do produtor. A escrita por blocos continua sujeita ao plano original e à mesma abertura. `start_guarded`, `start_next`, `start_batch` e a recolocação por ID ou só por observação estão indisponíveis nesta fila.
+4. Para uma interrupção com a guarda original, capture `owner.recovery(&queue)` antes de observar toda a árvore. Entregue a prova nova e a captura a `recover_custodied`. Para uma libertação separada use `queue.release_custodied` seguido de `requeue_released` na mesma abertura. O recibo é opaco e não se grava. A retoma volta a colocar a tarefa na fila sem a executar.
+5. Para concluir, registe o resultado terminal e capture `owner.terminal(&queue)` antes de confirmar a árvore. `finish_custodied` aceita as capturas das guardas originais com as novas observações. Rejeita outra abertura, mesmo com bytes idênticos. Verifica todo o lote antes de remover a primeira área, incluindo escritas parciais conhecidas. Só retira as associações depois de confirmar todas as ausências. O estado terminal permanece.
+6. Se a guarda se perdeu, a única decisão sobre uma tarefa interrompida neste percurso é mantê-la ou cancelá-la explicitamente com `cancel_reviewed(&snapshot, ids)`. A fotografia tem de coincidir com a fila reaberta inteira. A seleção tem de conter apenas IDs interrompidos, únicos e existentes. O cancelamento conserva os registos e os ficheiros. Não prova saída dos processos. Nenhum comando de diagnóstico toma essa decisão.
+
+### Falhas e limites de confiança
+
+- O bloqueio coordena escritores cooperantes. Antes de publicar e antes da remoção coordenada, a fila verifica os bytes canónicos e a identidade do ficheiro da abertura. Uma substituição por uma cópia com os mesmos bytes também é recusada quando a identidade muda. Exigem-se armazenamento local, antecessores protegidos e ausência de escritores concorrentes. Não há proteção contra todas as corridas entre verificações, reutilização de IDs do SO ou falsificação integral do documento.
+- Antes de publicar um arranque, só se limpam áreas próprias ainda vazias e com marcador verificável. Uma falha após a substituição pode tornar o lote visível mesmo sem entregar as guardas. Conservar as áreas, tratar `DurabilityUncertain` como bloqueio de escrita e reabrir. A sincronização de diretório disponível em Unix não equivale a uma garantia de durabilidade em Windows.
+- A remoção de ficheiros não é transacional. Se falhar uma remoção, podem faltar entradas e continuar a existir associações para todo o lote. Uma remoção parcial não permite reconstruir o inventário. Se só falhar a publicação depois de remoções completas, as guardas sobreviventes permitem reconfirmar as ausências e voltar a observar os processos. Não repetir automaticamente.
+- A verificação local não aprova a recuperação de áreas órfãs, a execução de adaptadores ou alterações de isolamento. Preservar entradas desconhecidas. Faltam o procedimento de reconciliação sem a guarda, a prova de contenção no ambiente real e a revisão independente aplicável.
+
+## Formato persistido
+
+O [formato com áreas](../src/queue/tracked.rs) tem versão própria. Aceita UTF-8 canónico com TAB entre campos e LF no fim de cada linha. O máximo é 4 MiB por documento e 8 MiB mais quatro bytes por par. Não gravar este ficheiro no Git.
+
+- Cabeçalho com `biolab-tracked-queue`, versão `1`, plataforma `windows` ou `unix` da leitura, dispositivo da raiz, ID da raiz e número de associações.
+- TSV v1 completo, incluindo o seu cabeçalho, até 2 MiB e 10 000 tarefas. A linha `---` separa as associações.
+- Uma linha por associação em ordem estritamente crescente de ID. Os oito campos são ID da tarefa, tentativa, nome local `attempt-PID-TEMPO-CONTADOR`, dispositivo e ID da pasta, dispositivo e ID do marcador e tamanho do marcador em bytes. Os três componentes do nome são hexadecimais minúsculos sem zeros redundantes. Os inteiros das colunas são decimais canónicos.
+- Nomes únicos, tentativa positiva igual à da tarefa, objetos distintos da raiz e no mesmo dispositivo. Cada tarefa em curso ou interrompida exige associação. Uma tarefa em espera nunca a admite. Uma tarefa terminal pode conservá-la até à libertação confirmada. O registo não contém o segredo do marcador, a árvore de processos ou o plano de saídas.
+
+O TSV v1 mantém a API `Queue::open` e o inventário legado `describe-workspaces`. Não se pode inferir retroativamente a associação de pastas antigas a partir de nomes, marcas temporais ou proximidade no disco. Para adotar o novo formato, mantenha a fila antiga no seu percurso original e crie uma fila distinta para novas tarefas.

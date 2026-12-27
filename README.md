@@ -179,6 +179,16 @@ python -B -m scripts.queue_recovery --before tests/fixtures/queue-before-v1.json
 
 O [núcleo Rust](docs/CORE.md#conferência-de-reabertura) também aceita dois TSV em stdin sem expor chaves na resposta. Uma divergência devolve código 3. O diagnóstico não abre a fila para operação nem retoma tarefas. Para consultar uma exportação de metadados já guardada, `python -B -m scripts.a2_view zip relatorio.zip --output vista.html` cria uma [vista de leitura A2](docs/METADATA.md#vista-de-leitura-a2) no novo destino.
 
+### Recuperar a fila e localizar as áreas de cada tentativa
+
+Experimente a [recuperação com áreas registadas](docs/QUEUE-RECOVERY.md). Na raiz do projeto, escolha um nome de saída novo e use uma consola que preserve os bytes de stdout.
+
+```sh
+cargo run --quiet --locked --offline --example recovery_review > recuperacao.html
+```
+
+Abra `recuperacao.html` localmente. A demonstração mostra um cancelamento, uma libertação sem recibo e uma pasta sem associação. Usa apenas uma árvore temporária sintética. Para uma fila existente com o novo formato, `review-recovery 1 RAIZ --pair` verifica duas fotografias antes de gerar o relatório. O diagnóstico nunca retoma tarefas nem apaga áreas.
+
 ## Arquitetura e recursos
 
 | Camada | Tecnologia / direção |

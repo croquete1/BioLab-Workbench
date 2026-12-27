@@ -38,7 +38,7 @@ cargo clippy --locked --offline --all-targets -- -D warnings -D clippy::incompat
 cargo build --locked --offline
 cargo build --release --locked --offline
 python3 -X utf8 -m scripts.run_ci_rust --toolchain 1.100.1
-cargo test --locked --offline --release --test exchange_process --test queue --test recovery --test workspace
+cargo test --locked --offline --release --test exchange_process --test queue --test queue_cli --test recovery --test workspace
 python3 -W error -m unittest -v tests.test_process_tree tests.test_dependency_lock tests.test_queue_recovery
 python3 -W error -m unittest tests.test_ci_runner tests.test_ci_rust tests.test_docs_links
 python3 -X utf8 -m scripts.run_ci_tests metadata
@@ -51,7 +51,9 @@ Os dois módulos `run_ci_*` são validadores locais de relatórios. Estes comand
 |---|---|
 | Binário nativo | Host de rustc, SO de execução e arquitetura do executável coerentes. Executar os testes nesse SO. |
 | Resolução | Conferir as três crates fixadas, respetivas arestas e checksums. Em Linux, a dependência exclusiva de Windows só participa na resolução para todos os alvos. |
-| Cobertura | 15 alvos, pelo menos 305 aprovações Rust em Linux e 301 em Windows, oito omissões com nomes e motivos fixados. Recusar omissão, substituição de nomes ou filtragem. |
+| Cobertura | 15 alvos, pelo menos 328 aprovações Rust em Linux e 324 em Windows, oito omissões com nomes e motivos fixados. Recusar omissão, substituição de nomes ou filtragem. |
+| Fila com áreas | Conferir em conjunto o estado e cada associação após saída sem destrutores, cancelamento e libertação antes da publicação. Trocar associações, substituir o ficheiro por cópia idêntica, editar os bytes, criar ligações e alterar o último registo de 10 000. Exigir a preservação das saídas perante perda de custódia. |
+| Diagnóstico da fila | Validar as 20 000 diferenças de duas listas disjuntas através da contagem integral e de páginas de fronteira. Confirmar os 36 pares de estados, a recusa de alterações ao marcador e o HTML da demonstração com a política de conteúdo e limpeza dos temporários. O mínimo da suite de metadados passa a 24 integrações. |
 | Retoma em lote | Manter os dois ficheiros quando o último processo continua ativo, uma observação é inconclusiva ou um inventário é recusado. Inverter a ordem das confirmações e exigir FIFO. Distinguir a falha de publicação antes da substituição e a falha de durabilidade posterior. |
 | Supervisão | Repetir dez vezes `python3 -W error -m unittest -v tests.test_process_tree`. Em cada ronda, verificar perda de líder e de supervisor, duas árvores vivas, prazo sem pedido de paragem, falha de captura, perda de observação e identidades inválidas. |
 | Limpeza | Exigir a observação nativa descrita no [núcleo](CORE.md#supervisão-e-retoma-observada). Complementar com contagem de tarefas do cgroup dedicado antes e depois em Linux ou enumeração restrita aos processos Python da pasta da prova em Windows. Em caso de dúvida, registar falha e preservar o diagnóstico. |
@@ -65,6 +67,12 @@ Os dois módulos `run_ci_*` são validadores locais de relatórios. Estes comand
 Para repetir apenas os casos de escrita executar `cargo test --locked --offline --test recovery stream::` e `cargo test --locked --offline --lib workspace::writing::`. Para a recuperação com processos reais executar `cargo test --locked --offline --test exchange_process`. Os filtros de desenvolvimento não contam como aprovação dos 15 alvos.
 
 A versão mínima 1.89.0 e a intermédia 1.90.0 mantêm as provas próprias de compatibilidade. A validação local de 1.100.1 não as substitui. Nenhum ensaio autoriza a criação de tarefas externas nem comprova a segurança de um executor de produção.
+
+### Diagnóstico de recuperação
+
+O [percurso com áreas registadas](QUEUE-RECOVERY.md) é opcional. Para isolar os testes locais, usar `cargo test --locked --offline --lib --test recovery --test exchange_process --test queue_cli tracked`. O ensaio adicional de recusa de remoção pelo SO deve cobrir as duas posições em tarefas interrompidas e terminais. Confirmar todos os nomes e estados após reabrir, incluindo uma pasta já ausente quando falha a segunda remoção. Nunca contar essa ausência como prova de libertação.
+
+Na [demonstração](../examples/recovery_review.rs), confirmar cinco linhas, incluindo uma pasta não localizada e uma sem associação. Em ecrã largo e estreito, usar Tab e Enter do resumo para cada grupo e voltar ao resumo. Conferir que a impressão inclui as cinco linhas, sem scripts, pedidos externos, erros de consola ou conteúdo truncado. As provas com processos usam apenas fixtures locais do projeto.
 
 ### Versões locais de Rust
 
