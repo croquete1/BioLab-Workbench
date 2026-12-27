@@ -42,8 +42,10 @@ def _membership(raw: bytes) -> list[bytes]:
     if raw == b'0::/\n':
         return []
     parts = raw[4:-1].split(b'/')
+    # A barra invertida só é aceite nas sequências \xHH que o systemd escreve nos nomes das unidades.
     if len(parts) > MAX_LEVELS or any(
-        name in (b'.', b'..') or not re.fullmatch(rb'[A-Za-z0-9._@:+-]{1,255}', name) for name in parts
+        name in (b'.', b'..') or len(name) > 255
+        or not re.fullmatch(rb'(?:[A-Za-z0-9._@:+-]|\\x[0-9a-f]{2})+', name) for name in parts
     ):
         raise ValueError('grupo não identificável')
     return parts

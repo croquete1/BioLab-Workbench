@@ -31,7 +31,7 @@ QUERY = ('--query-gpu=pci.bus_id,memory.total,memory.used,memory.free,temperatur
 METRICS = ('vram_total_bytes', 'vram_used_bytes', 'vram_free_bytes',
            'temperature_celsius', 'power_milliwatts')
 STATES = ('observed', 'partial', 'unavailable', 'unsupported', 'invalid')
-UNKNOWN = ('N/A', '[N/A]')
+UNKNOWN = nvidia_inventory.UNKNOWN
 FLAGS = ('compute_capabilities_verified', 'device_identity_verified',
          'energy_consumption_verified', 'measurement_causality_verified')
 FIELDS = {'schema_version', 'source', 'status', 'received_records', 'records', *FLAGS}
