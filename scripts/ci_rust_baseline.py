@@ -291,6 +291,12 @@ COMMON = {
         'rejects_invalid_input_versions_and_arguments_without_output',
     )),
     'tests/recovery.rs': frozenset((
+        'tracked::assessment::every_selected_tree_must_be_accounted_for_once_before_the_first_removal',
+        'tracked::assessment::exhausted_attempt_and_changed_job_are_not_presented_as_waiting_for_observation',
+        'tracked::assessment::inventory_distinguishes_a_missing_guard_partial_write_and_stale_area',
+        'tracked::assessment::matching_keys_do_not_substitute_foreign_expired_or_missing_guards',
+        'tracked::assessment::reappearing_entries_and_changes_during_observation_revoke_the_whole_selection',
+        'tracked::assessment::the_batch_derives_a_complete_history_from_guards_and_preserves_a_replaced_destination',
         'tracked::history::archive_files_reject_existing_paths_links_unsafe_areas_and_non_documents',
         'tracked::history::capture_and_live_comparison_do_not_interrupt_running_jobs_or_create_a_missing_lock',
         'tracked::history::captures_detect_identical_copies_of_the_queue_lock_and_parent_directory',

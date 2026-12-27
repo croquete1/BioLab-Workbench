@@ -3,7 +3,7 @@
 #![forbid(unsafe_code)]
 
 use biolab_core::queue::{AreaStatus, ProcessCleanup, Queue, State};
-use biolab_core::recovery::ReleaseError;
+use biolab_core::recovery::{CustodyCondition, ReconcileAction, ReconcileRequest, ReleaseError};
 use biolab_core::workspace::{OutputPlan, Quota, TaskWorkspace, WorkspaceError, OWNER_MARKER};
 use std::fs;
 use std::path::Path;
@@ -305,6 +305,24 @@ fn tracked_terminal_and_interrupted_areas_remain_attributable_after_os_refusal()
                     );
                 }
             }
+            let diagnosis = reopened.inspect_custody(&areas, &owners).unwrap();
+            assert_eq!(
+                diagnosis.attempts[blocked].condition,
+                CustodyCondition::InventoryUnverified
+            );
+            let other = 1 - blocked;
+            let action = if cancelled.contains(&((other + 1) as u64)) {
+                ReconcileAction::Finish
+            } else {
+                ReconcileAction::Retry
+            };
+            assert_eq!(
+                diagnosis.attempts[other].condition,
+                CustodyCondition::AwaitingObservation {
+                    action,
+                    already_removed: other < blocked
+                }
+            );
             let failed = &mut owners[blocked];
             if cancelled.contains(&((blocked + 1) as u64)) {
                 assert!(reopened
@@ -319,16 +337,26 @@ fn tracked_terminal_and_interrupted_areas_remain_attributable_after_os_refusal()
             if retry && terminal {
                 // A guarda cuja remoção falhou fica retida. Só o outro membro
                 // pode ser apresentado novamente, após nova observação.
-                if blocked == 0 {
-                    reopened
-                        .finish_custodied(vec![(owners[1].terminal(&reopened).unwrap(), empty)])
-                        .unwrap();
-                } else {
-                    reopened
-                        .recover_custodied(vec![(owners[0].recovery(&reopened).unwrap(), empty)])
-                        .unwrap();
-                }
+                let id = owners[other].attempt_id();
+                let selected = [ReconcileRequest { id, action }];
+                let archive = outer.path().join("after.tsv");
+                reopened
+                    .prepare_reconciliation(&areas, &mut owners, &selected)
+                    .unwrap()
+                    .with_history(None, &archive)
+                    .unwrap()
+                    .record(&[(id, empty)])
+                    .unwrap();
                 drop(reopened);
+                let bytes = biolab_core::queue::history::read_history_file(&archive).unwrap();
+                let history = biolab_core::queue::history::RecoveryHistory::parse(&bytes)
+                    .unwrap()
+                    .inspect_current(&path, &areas)
+                    .unwrap();
+                assert_eq!(history.steps().len(), 1);
+                assert_eq!(history.pending(), 1);
+                assert_eq!(history.attempts()[blocked].released_at, None);
+                assert_eq!(history.attempts()[other].released_at, Some(1));
                 reopened = Queue::open_tracked(&path).unwrap();
                 let after = reopened.inspect_areas(&areas).unwrap();
                 assert_eq!(after.areas, [original.areas[blocked].clone()]);

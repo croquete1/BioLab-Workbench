@@ -8,14 +8,15 @@ mod record;
 pub use capture::Capture;
 pub use files::{read_history_file, save_capture, save_report};
 pub use protocol::{parse_attempt, MAX_HISTORY_BYTES, MAX_HISTORY_STEPS};
-pub(super) use record::HistoryPlan;
+pub(crate) use record::HistoryPlan;
 
 use super::{
     change::select, diff::compare_snapshots, AreaStatus, ChangedField, Job, QueueChange, State,
     TrackedSnapshot,
 };
+use crate::recovery::ReconcileAction as Action;
 use crate::workspace::inventory::FileId;
-use protocol::{Action, Decision};
+use protocol::Decision;
 use std::fmt;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

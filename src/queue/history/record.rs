@@ -13,20 +13,43 @@ enum Baseline {
     Existing(Input),
 }
 
-pub(in crate::queue) struct HistoryPlan {
+pub(crate) struct HistoryPlan {
     baseline: Baseline,
     decision: String,
     destination: Destination,
     root: FileId,
 }
 
-pub(in crate::queue) struct PendingArchive<'a> {
+pub(crate) struct PendingArchive<'a> {
     plan: &'a HistoryPlan,
     prepared: Prepared<'a>,
     target: StagedFile<'a>,
 }
 
 impl HistoryPlan {
+    pub(crate) fn for_open_queue(
+        queue: &Queue,
+        decision: String,
+        previous: Option<&Path>,
+        destination: &Path,
+    ) -> Result<Self, HistoryError> {
+        queue
+            .check_document()
+            .map_err(|_| HistoryError::Unavailable)?;
+        let current =
+            TrackedSnapshot::from_open_queue(queue).map_err(|_| HistoryError::Unavailable)?;
+        let origin = queue
+            .storage_origin()
+            .map_err(|_| HistoryError::Unavailable)?;
+        Self::new(
+            &current,
+            origin.observed_ids(),
+            decision,
+            previous,
+            destination,
+        )
+    }
+
     pub(in crate::queue) fn new(
         snapshot: &TrackedSnapshot,
         ids: [FileId; 3],
@@ -79,7 +102,7 @@ impl HistoryPlan {
         Ok(())
     }
 
-    pub(in crate::queue) fn stage(&self) -> Result<PendingArchive<'_>, HistoryError> {
+    pub(crate) fn stage(&self) -> Result<PendingArchive<'_>, HistoryError> {
         self.check_input()?;
         let prepared = self.prepare()?;
         let target = self.destination.stage()?;
@@ -92,7 +115,7 @@ impl HistoryPlan {
 }
 
 impl PendingArchive<'_> {
-    pub(in crate::queue) fn publish(self, queue: &Queue, root: &Path) -> Result<(), HistoryError> {
+    pub(crate) fn publish(self, queue: &Queue, root: &Path) -> Result<(), HistoryError> {
         self.plan.check_input()?;
         let bytes = self.prepared.capture(queue, root)?;
         self.target.publish(bytes.as_bytes())?;

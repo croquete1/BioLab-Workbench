@@ -2,6 +2,7 @@
 //! A contagem inicial torna detetável a perda de um sufixo de passos inteiros.
 use super::{FileId, HistoryError, RecoveryHistory};
 use crate::queue::{parse_number, TrackedSnapshot, MAX_JOBS, MAX_JOB_ID};
+use crate::recovery::ReconcileAction as Action;
 use std::collections::BTreeMap;
 
 pub const MAX_HISTORY_BYTES: usize = 32 * 1024 * 1024;
@@ -47,11 +48,6 @@ pub fn parse_attempt(text: &str) -> Option<(u64, u32)> {
     let id = parse_number(id, MAX_JOB_ID)?;
     let number = parse_number(number, u64::from(u32::MAX))?;
     (id != 0 && number != 0).then_some((id, number as u32))
-}
-
-pub(super) enum Action {
-    Retry,
-    Finish,
 }
 
 pub(super) enum Decision {

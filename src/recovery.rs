@@ -1,9 +1,13 @@
 //! Coordenação explícita de metadados e temporários próprios, sem executor.
 //! A associação aos processos e a observação da árvore cabem ao supervisor de confiança.
 
+mod assessment;
+mod batch;
 mod output;
 mod reconcile;
 
+pub use assessment::{AttemptId, CustodyCondition, CustodyReport, CustodyRow, ReconcileAction};
+pub use batch::{BatchError, ReconcileRequest, Reconciliation};
 pub use output::{OutputStream, MAX_OUTPUT_CHUNK_BYTES};
 
 use crate::queue::{
@@ -209,10 +213,15 @@ impl GuardedAttempt {
         })
     }
 
-    fn check_binding(&self, queue: &Queue) -> Result<(), ReleaseError> {
+    fn check_source(&self, queue: &Queue) -> Result<(), ReleaseError> {
         if queue.storage_path() != self.source || queue.storage_site() != self.site {
             return Err(ReleaseError::DifferentJob);
         }
+        Ok(())
+    }
+
+    fn check_binding(&self, queue: &Queue) -> Result<(), ReleaseError> {
+        self.check_source(queue)?;
         queue.check_binding(
             self.running.id,
             self.custody.root_id(),

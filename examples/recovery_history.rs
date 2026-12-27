@@ -4,9 +4,10 @@
 
 use biolab_core::{
     queue::{
-        history::{Capture, RecoveryHistory},
+        history::{read_history_file, save_capture, Capture, RecoveryHistory},
         ProcessCleanup, Queue, TrackedSnapshot,
     },
+    recovery::{AttemptId, CustodyCondition, ReconcileAction, ReconcileRequest},
     recovery_view::{history_html, Source},
     workspace::{OutputPlan, Quota, TaskWorkspace},
 };
@@ -35,7 +36,7 @@ fn exercise(root: &Path, archive: bool) -> Result<String, Box<dyn Error>> {
         requests.push((job.clone(), OutputPlan::new(&["item"], quota)?));
     }
     let mut owners = queue.start_custodied_batch(&areas, requests)?;
-    let [a, b, c, _, e, f, _] = owners.as_mut_slice() else {
+    let [a, b, c, ..] = owners.as_mut_slice() else {
         return Err("número de áreas inesperado".into());
     };
     a.write_output(&queue, "item", b"fixture")?;
@@ -71,21 +72,32 @@ fn exercise(root: &Path, archive: bool) -> Result<String, Box<dyn Error>> {
     // área deixa um registo ainda pendente e uma pasta não localizada.
     let empty = ProcessCleanup::ConfirmedEmpty;
     drop(queue.release_custodied(c.recovery(&queue)?, empty)?);
-    queue.reconcile_custodied(
-        vec![(a.recovery(&queue)?, empty)],
-        vec![
-            (b.terminal(&queue)?, empty),
-            (e.terminal(&queue)?, empty),
-            (f.terminal(&queue)?, empty),
-        ],
-    )?;
+    drop(owners.remove(2));
+    owners.reverse();
+    let report = queue.inspect_custody(&areas, &owners)?;
+    if report.attempts[2].condition != CustodyCondition::NoGuard {
+        return Err("a tentativa sem guarda deve continuar visível".into());
+    }
+    let previous = root.join("before.tsv");
+    let result = root.join("after.tsv");
+    save_capture(&previous, cancelled.as_bytes())?;
+    let select = |job_id, action| ReconcileRequest {
+        id: AttemptId { job_id, attempt: 1 },
+        action,
+    };
+    let choices = [
+        select(1, ReconcileAction::Retry),
+        select(2, ReconcileAction::Finish),
+        select(5, ReconcileAction::Finish),
+        select(6, ReconcileAction::Finish),
+    ];
+    let batch = queue
+        .prepare_reconciliation(&areas, &mut owners, &choices)?
+        .with_history(Some(&previous), &result)?;
+    batch.record(&choices.map(|choice| (choice.id, empty)))?;
     drop(owners);
     drop(queue);
-    let history = Capture::After {
-        previous: cancelled.as_bytes(),
-        decision: "reconcile\tretry/1/1\tfinish/2/1\tfinish/5/1\tfinish/6/1",
-    }
-    .from_path(&path, &areas)?;
+    let history = String::from_utf8(read_history_file(&result)?)?;
     if archive {
         return Ok(history);
     }

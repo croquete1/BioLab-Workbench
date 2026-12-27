@@ -1,7 +1,7 @@
 //! Uma única publicação para retomas e limpezas terminais. Só as guardas
 //! originais permitem chegar aqui. A fila não guarda recibos de processos.
 
-use super::{CustodyRecovery, PendingFinish, ReleaseError, ReleasedAttempt};
+use super::{CustodyRecovery, PendingFinish, ReconcileAction, ReleaseError, ReleasedAttempt};
 use crate::queue::{
     InterruptedAttempt, ProcessCleanup, Queue, QueueError, RecoveryError, MAX_JOBS,
 };
@@ -77,11 +77,11 @@ impl Queue {
         for (pending, _) in &retries {
             let guard = &pending.owner.guard;
             guard.check_binding(self)?;
-            guard.custody.check_release(&guard.workspace, &guard.plan)?;
+            guard.check_inventory(ReconcileAction::Retry)?;
         }
         for (pending, _) in &finishes {
             let guard = &pending.owner.guard;
-            guard.custody.check_discard(&guard.workspace, &guard.plan)?;
+            guard.check_inventory(ReconcileAction::Finish)?;
         }
         self.check_document()?;
 

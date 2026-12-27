@@ -20,6 +20,8 @@ Aceitação definida antes da alteração
 
 Extensão da mesma reserva em `0e33c0338455ae937907be6af9498ee682211cf7`. Incluir a leitura e publicação exclusiva de capturas na CLI e em `src/queue/history/`, com integração opcional na decisão do operador. Antes de gravar, recusar entradas ou destinos trocados, existentes ou dentro da raiz. A desistência não cria documentos. Separar a publicação da fila da entrega da captura. Em caso de falha tardia, recuperar a prova a partir da fila visível sem reaplicar a decisão.
 
+Extensão da mesma reserva em `e2908cfd191ef07d662e49757935839811381f97` para o diagnóstico e a seleção de guardas em memória, em `src/recovery/`, com o mesmo formato de histórico, exemplo, testes e documentação. Distinguir a ausência de uma guarda da escrita incompleta, do inventário divergente e da remoção já observada. Dar a cada tarefa uma correspondência explícita com a tentativa e com a observação da árvore, sem depender da posição em vetores. Exigir cobertura exata do lote, preservar tarefas alheias e reaproveitar os controlos existentes. Sem nova autorização, adoção de áreas órfãs ou serialização de guardas.
+
 ## F02.2 · Armazenamento durante a custódia
 
 Continuação local da reserva #11 pelo agente em `codex/f02-11-supervisao-nativa`, base `59d6e826b598e05fefa8d91c84acb31074b3ce14`, referência local de main `6fc9b2ace7e4bc77f627f80f83c955e0c932fe49`. Fila Rust, persistência, escrita por blocos, testes da recuperação, cobertura e documentação. Mantém-se o percurso local sem consultas remotas, GitHub Actions ou publicação.
