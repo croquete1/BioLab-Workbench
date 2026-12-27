@@ -15,7 +15,7 @@ from scripts.f01_pins import INDEX_SHA256, VIEWER_DIGESTS, VIEWER_SET_SHA256
 from scripts.cli_exit import exit_cli, report_error, write_inventory_json
 from scripts.f01_build_plan import SOURCES, check_material, read_small, unique_fields
 
-INDEX = Path(__file__).resolve().parents[1] / "docs" / "f01-openmm-exclusions.json"
+INDEX = Path(__file__).resolve().parents[1] / "docs" / "f01" / "data" / "f01-openmm-exclusions.json"
 NPM_COUNT = 734
 NPM_BYTES = 239_689_030
 MAX_NPM_BYTES = 5_092_084

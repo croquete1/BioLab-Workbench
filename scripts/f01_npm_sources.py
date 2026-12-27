@@ -15,7 +15,7 @@ from scripts.f01_build_plan import metadata_frame, read_small, unique_fields
 from scripts.f01_materials import MAX_NPM_BYTES
 from scripts.f01_npm_provenance import compare_archive, snapshot
 
-REPORT = Path(__file__).resolve().parents[1] / "docs" / "f01-npm-sources.json"
+REPORT = Path(__file__).resolve().parents[1] / "docs" / "f01" / "data" / "f01-npm-sources.json"
 SHA256 = "015fc7a297be599e97a26db386ad3c0f78d0a758dd98dd104504a79480acfedc"
 
 

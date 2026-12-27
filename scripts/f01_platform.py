@@ -369,7 +369,7 @@ def main() -> int:
         "provenance_verified": False, "rights_verified": False, "isolation_verified": False,
     }
     if args.mode in ("clang64", "clang64-members"):
-        path = Path(__file__).resolve().parents[1] / "docs" / "f01-clang64.json"
+        path = Path(__file__).resolve().parents[1] / "docs" / "f01" / "data" / "f01-clang64.json"
         with path.open("rb") as source:
             if args.mode == "clang64-members":
                 with path.with_name("f01-clang64-members.json").open("rb") as selection:

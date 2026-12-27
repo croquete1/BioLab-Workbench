@@ -11,7 +11,7 @@ from scripts.cli_exit import exit_cli, report_error, write_inventory_json
 from scripts.f01_build_plan import digest_stream, fingerprint
 from scripts.f01_platform import CLANG64_MEMBERS_SHA256, CLANG64_SHA256, pinned_document
 
-DOCS = Path(__file__).resolve().parents[1] / "docs"
+DOCS = Path(__file__).resolve().parents[1] / "docs" / "f01" / "data"
 COVERAGE_SHA256 = "f9a3490c8d93d73d6ee3ae86170bfd7bbf83712b187adc9c01566519a1d10db3"
 LINK_INPUTS = frozenset("clang64/lib/" + name for name in (
     "crtbegin.o", "crtend.o", "dllcrt2.o", "libmingw32.a", "libmingwex.a",

@@ -152,26 +152,6 @@ O resultado JSON v1 autónomo contém os dois resumos, matriz de seis por seis e
 
 F02.2/F06.3 permanecem abertas; a comparação não abre a fila de trabalho, não muda estados, não autoriza nem inicia tarefas.
 
-### Desempenho da comparação de filas (opt-in)
-
-A CLI autónoma valida cada descrição uma única vez: primeiro a anterior, antes de abrir a atual, e depois a atual. Reutiliza os dois resumos validados na comparação linear de IDs. Os bytes JSON brutos deixam de ficar retidos após a descodificação; não se altera a estrutura de saída, os limites nem as verificações de identidade e consistência. Não se muda a persistência Rust, nem se infere um histórico real.
-
-```text
-python -m scripts.benchmark_queue_compare --samples 31
-```
-
-O benchmark usa ficheiros temporários sintéticos com 1, 100 e 10 000 tarefas por lado, sobreposição parcial de IDs, conflitos de identidade e estados variados. Compara o caminho anterior (retenção dos bytes e segunda validação da descrição anterior) com o atual, alternando a ordem após aquecimento e verificando a igualdade canónica fora da medição. Mede leitura, descodificação, validação e comparação; exclui a criação de fixtures, arranque de processo e serialização final. Regista mediana e p95 em nanossegundos, e pico de alocações rastreadas em execução separada (não RSS). Cache de disco não purgada; não representa I/O a frio. Registar SHA, SO, Python e hardware antes de interpretar os resultados; testes normais não impõem tempos mínimos. Não mede trabalho científico ou execução de tarefas.
-
-**Evidência local (2026-12-15):** Linux x86_64, CPython 3.13.5, Intel Xeon Platinum 8573C, ambiente partilhado. Reconstrução dirigida dos cinco ficheiros de execução, confirmados por hashes Git no HEAD `f88f5d217d70ff424e22a63021772420d162e6fb`: comparação, resumo, benchmark, leitor e fronteira CLI. Foram copiadas apenas as funções efetivamente utilizadas de `panel_contract.py` (require, fields, identity e expressão IDENTIFIER) e `hardware_summary.py` (unique_object, reject_constant), não os módulos completos. Não é uma execução de checkout integral. Duas execuções de 31 amostras por estratégia/caso, com equivalência canónica confirmada:
-
-| Tarefas por snapshot | Medianas retido → validação única (ms, duas execuções) | Pico rastreado retido → validação única (bytes, duas execuções) |
-| --- | --- | --- |
-| 1 | 0,065→0,062; 0,069→0,062 | 24 573→24 525; 24 521→24 520 |
-| 100 | 0,967→0,817; 0,938→0,773 | 155 863→136 777; 155 921→136 890 |
-| 10 000 | 121,903→97,392; 103,223→80,542 | 15 438 473→13 480 201; 15 438 319→13 480 099 |
-
-No caso máximo: 20,11–21,97% menos tempo mediano (1,25–1,28×) e 12,68% menos pico rastreado. P95 máximo: 176,739→159,826 ms e 114,309→92,616 ms; p95 dos casos menores misto. Verificações dirigidas de equivalência, duas validações, conflitos por conjunto independente (1071), CLI 0/1/2 e não leitura do segundo lado inválido: PASS após corrigir o valor esperado inicialmente incorreto no teste local, sem alteração ao código de produção. CI integral e medições Windows/máquinas de referência permanecem necessários. Sem extrapolar para 10×, RSS ou ciência.
-
 ## Diagnóstico agregado de mensagens (opcional)
 
 Guardar a resposta do validador Rust, não os frames no relatório:
@@ -229,7 +209,7 @@ Após extração, em Linux, executar `sha256sum -c SHA256SUMS` no diretório ext
 
 `python -m unittest discover -s tests -p test_metadata_package.py -v`
 
-A prova integral Rust/Python usa também o modo ZIP e compara os membros com as exportações individuais. A prova de browser descrita em PANEL.md abre o pacote extraído no limite de 256 referências/512 diferenças e confronta todas as células com a fixture original, incluindo digests e ausências. F06.3/F12.2 continuam abertas; o pacote não constitui prova científica nem validação assistiva.
+A prova integral Rust/Python usa também o modo ZIP e compara os membros com as exportações individuais. A prova de browser descrita em [PANEL.md](PANEL.md#completude-do-pacote-a2-no-browser) abre o pacote extraído no limite de 256 referências/512 diferenças e confronta todas as células com a fixture original, incluindo digests e ausências. F06.3/F12.2 continuam abertas; o pacote não constitui prova científica nem validação assistiva.
 
 ## Saída e limites
 
@@ -306,16 +286,6 @@ A opção inclui no JSON (direto ou membro do ZIP) o campo `inventory_details`, 
 Quando ambas as exportações contêm a projeção, `a2_compare` inclui a comparação dos 19 campos declarativos já suportados por `hardware_compare`, com CPU, topologia, RAM, armazenamento e contagens gráficas. Quando só uma contém a projeção, indica presença/ausência sem interpretar o texto antigo; quando nenhuma contém, não acrescenta campos. Não compara identidades de dispositivos, soma VRAM ou infere alterações físicas, capacidade, quotas ou autorização. Os valores observados continuam sujeitos às limitações do inventário e podem ser privados. Testes cobrem equivalência das entradas, 256 registos, projeções incoerentes, ZIP com hashes recalculados, formatos e CLI. F06.3/F09.1 abertas.
 
 A validação dos agregados de fila é agora partilhada pelo comando `queue_verify`, por `a2_verify` e, através da conferência dos documentos de entrada, por `a2_compare`. Para além da estrutura e conservação por estado, confronta os limites de tentativas dos correspondentes/não correspondentes com os totais, exaustão e sentidos das diferenças. São condições necessárias, não suficientes para reconstruir snapshots plausíveis. Uma contradição é rejeitada mesmo com JSON canónico, HTML correspondente e checksums recalculados. Não altera os produtores, persistência, autorização ou formatos de saída; exportações anteriores matematicamente contraditórias podem agora ser rejeitadas. F02.2/F06.3 abertas.
-
-## Medir a conferência integral A2 sem segunda abertura ZIP
-
-```text
-python -m scripts.benchmark_a2_verify --samples 31
-```
-
-A conferência física mantém todos os predicados existentes, incluindo ordem, nomes, limites, cabeçalhos, CRC e SHA256SUMS. Só depois disponibiliza vistas de leitura dos membros do mesmo buffer imutável; a API `verify_package` continua sem devolver dados. O consumidor A2 deixa de abrir o ZIP uma segunda vez e de copiar o HTML recebido. Continua a conferir o README, JSON canónico, contrato declarativo e HTML correspondente. Entradas mutáveis são congeladas dentro do limite antes da conferência. Não extrai, executa ou autentica conteúdo. O benchmark compara o percurso anterior congelado de `f79c59d6a593e4e2ef806b59e1504567edf0c943` com o novo consumidor, usando pacotes reais do produtor sintético: 1/32/256 referências por manifesto e união disjunta de até 512 entradas. Mediana/p95 e pico de alocações rastreadas separado, ordem alternada, 31 amostras no CI e por defeito manual. Exclui leitura do ficheiro, criação do pacote, RSS e ciência. Resultados ainda por confirmar antes de integrar.
-
-Primeira medição, HEAD `654396cd9daef63c8099f323f966107635951ea5`, CI [49693077574](https://github.com/croquete1/BioLab-Workbench/actions/runs/49693077574) 8/8 PASS, seis ambientes, nove amostras: mediana 16,4–26,4% menor em 1 referência por manifesto, 1,7–4,8% menor em 32; em 256, variação de -2,4% a +6,4% (regressão em cinco ambientes). Pico rastreado reduzido nos três tamanhos; no pacote de 316 262 bytes, de aproximadamente 1,332 MB para 1,214 MB (~8,8%). A versão inicial não foi integrada. A segunda versão elimina a comparação de `memoryview` com os bytes do HTML, que percorre o conteúdo com custo adicional: mantém os limites validados ligados ao buffer imutável e compara via `bytes.startswith` com posição inicial/final e comprimento exato obrigatório, sem copiar o HTML recebido. Materializa apenas os bytes do JSON necessários ao descodificador. Testes de prefixos, comprimento excedente, diferenças no primeiro/meio/último byte, fronteira do membro e ausência de vistas desnecessárias. A integridade e comparação exata mantêm-se; resultados temporais da segunda versão ainda por confirmar.
 
 Opcionalmente, `a2_compare --include-vram-distribution` acrescenta a comparação de multiplicidades de VRAM conhecida do inventário geral quando ambas as exportações contêm a projeção estruturada. Não interpreta o texto legado nem confunde essa distribuição com a consulta NVIDIA. Ausência de projeção continua a impedir a comparação; ausência de enumeração não equivale a zero. Os formatos anteriores não mudam quando a opção é omitida.
 

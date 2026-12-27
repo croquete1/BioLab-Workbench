@@ -103,7 +103,7 @@ Ler o [guia de contribuição](CONTRIBUTING.md) antes de propor alterações. Pa
 
 Agradecemos à equipa e aos contribuidores do [OpenMM](https://github.com/openmm/openmm) pelo motor de simulação e pelas adaptações C++ de Cholesky e Eigenvalue avaliadas no BioLab. A implementação original do [JAMA](https://math.nist.gov/javanumerics/jama/) é um trabalho conjunto da The MathWorks e do National Institute of Standards and Technology (NIST).
 
-OpenMM e JAMA estão [excluídos da distribuição BioLab](docs/F01-REVIEW.md#separar-a-distribuição-biolab-da-avaliação-privada-de-openmm).
+OpenMM e JAMA estão [excluídos da distribuição BioLab](docs/f01/REVIEW.md#separar-a-distribuição-biolab-da-avaliação-privada-de-openmm).
 
 ## Licença
 

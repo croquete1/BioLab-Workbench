@@ -11,7 +11,7 @@ from scripts.cli_exit import exit_cli, report_error, write_inventory_json
 from scripts.f01_build_plan import fingerprint, native_reference, plan, recipe
 from scripts.f01_platform import CLANG64_MEMBERS_SHA256, CLANG64_SHA256, pinned_document
 
-DOCS = Path(__file__).resolve().parents[1] / "docs"
+DOCS = Path(__file__).resolve().parents[1] / "docs" / "f01" / "data"
 INPUTS_SHA256 = "68580c6aab47c573b01d49ea5e39043de2cc296072cf25c3969236fc02ef1ca2"
 BASE_PLAN = "6c2860c7d96717014df14144f07a9360f82e1dbdca271d615b864c081fa46914"
 TEST_REQUIREMENTS = (

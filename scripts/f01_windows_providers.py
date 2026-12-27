@@ -85,7 +85,7 @@ def observe(names: list[str], directory: Path, symbols: dict[str, list[str]]) ->
 
 
 def pinned_inputs() -> tuple[list[str], dict[str, list[str]]]:
-    index = Path(__file__).resolve().parents[1] / "docs" / "f01-clang64-members.json"
+    index = Path(__file__).resolve().parents[1] / "docs" / "f01" / "data" / "f01-clang64-members.json"
     with index.open("rb") as stream:
         names = pinned_document(stream, CLANG64_MEMBERS_SHA256)["external"]
     with index.with_name("f01-windows-symbols.json").open("rb") as stream:

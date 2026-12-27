@@ -12,7 +12,7 @@ from scripts.cli_exit import exit_cli, report_error, write_inventory_json
 from scripts.f01_build_plan import read_small, unique_fields
 from scripts.f01_npm_tools import LOCKS, archive_key, index, inspect_lock
 
-REPORT = Path(__file__).resolve().parents[1] / "docs" / "f01-npm-history.json"
+REPORT = Path(__file__).resolve().parents[1] / "docs" / "f01" / "data" / "f01-npm-history.json"
 SHA256 = "c157367deeff0bcb7ec9ebc5b43b2c5d8b0c43f75b1c121a9dc19275fc57f265"
 MAX_LOCK = 6_000_000
 

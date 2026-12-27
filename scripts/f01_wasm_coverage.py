@@ -9,7 +9,7 @@ import tarfile
 
 from scripts import f01_wasm_rights as rights
 
-INDEX = Path(__file__).resolve().parents[1] / "docs/f01-wasm-paths.json"
+INDEX = Path(__file__).resolve().parents[1] / "docs/f01/data/f01-wasm-paths.json"
 INDEX_SHA = "a7baf783a45de3a6d363f0437f3b344c109014e3760fc3ce6241b17ac17f6d7a"
 OBJECT = re.compile(rb"Building C(?:XX)? object ([\w/-]+)/CMakeFiles/(\w+)\.dir/(\S+)\.o")
 

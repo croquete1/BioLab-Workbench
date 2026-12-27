@@ -11,7 +11,7 @@ from scripts import f01_sysroot as linux
 
 class SysrootTests(unittest.TestCase):
     def setUp(self):
-        path = Path(__file__).resolve().parents[1] / "docs" / "f01-sysroot.json"
+        path = Path(__file__).resolve().parents[1] / "docs" / "f01" / "data" / "f01-sysroot.json"
         self.data = path.read_bytes().replace(b"\r\n", b"\n")
         self.rows = json.loads(self.data)["packages"]
 

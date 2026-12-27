@@ -198,7 +198,7 @@ def main() -> int:
     parser.add_argument("mode", choices=("reference", "compare", "build-records"))
     parser.add_argument("--check-versions", action="store_true", help="Require Linux dpkg comparisons")
     args = parser.parse_args()
-    with (Path(__file__).resolve().parents[1] / "docs" / "f01-sysroot.json").open("rb") as stream:
+    with (Path(__file__).resolve().parents[1] / "docs" / "f01" / "data" / "f01-sysroot.json").open("rb") as stream:
         members = reference(stream, versions=args.check_versions)
     result: dict[str, object] = {
         "version_constraints_checked": args.check_versions,
