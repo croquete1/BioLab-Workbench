@@ -92,6 +92,7 @@ REQUIRED_TESTS = {
         'test_echo_probe.EchoProbeTests.test_resource_change_prevents_the_worker_from_starting',
         'test_echo_probe.EchoProbeTests.test_unconfirmed_workers_and_overflows_never_publish_the_prefix',
         'test_echo_probe.EchoProbeTests.test_watchdog_also_interrupts_a_writer_with_a_full_pipe',
+        'test_echo_probe.EchoProbeTests.test_worker_input_stays_open_until_the_kernel_stops_it',
         'test_exchange_resources.ExchangeResourceTests.test_all_counts_are_strict_and_recomputed_from_the_pairs',
         'test_exchange_resources.ExchangeResourceTests.test_late_pair_fields_and_duplicates_are_rejected',
         'test_exchange_resources.ExchangeResourceTests.test_maximum_batch_and_strict_json_input',

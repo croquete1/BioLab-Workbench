@@ -224,6 +224,33 @@ class EchoProbeTests(unittest.TestCase):
                             child.wait(timeout=30)
                 self.assertEqual(list(Path(root).iterdir()), [])
 
+    def test_worker_input_stays_open_until_the_kernel_stops_it(self):
+        frame = FRAME.split(b"payload_bytes")[0] + b"payload_bytes\t65536\n---\n" + bytes(range(256)) * 256
+        env = {key: os.environ[key] for key in ("WINDIR", "SystemRoot") if key in os.environ}
+        with tempfile.TemporaryDirectory() as root:
+            with subprocess.Popen(
+                [sys.executable, "-I", "-S", "-B", str(DIRECTORY / "echo_loss.py"), "watch"],
+                env=env, cwd=root, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE, close_fds=True,
+            ) as child:
+                try:
+                    child.stdin.write(len(frame).to_bytes(4, "big") + frame)
+                    child.stdin.flush()
+                    ready = limits.take_control(5, time.monotonic() + 20, source=child.stderr)
+                    self.assertEqual(ready, b"R" + (17).to_bytes(4, "big"))
+                    # Se a entrada do trabalhador já estivesse no fim, ele sairia
+                    # sozinho nesta pausa e a testemunha recusaria a prova.
+                    time.sleep(1)
+                    child.stdin.write(b"C" + (17).to_bytes(4, "big"))
+                    child.stdin.close()
+                    self.assertEqual(child.wait(timeout=30), 0)
+                    self.assertEqual((child.stdout.read(1), child.stderr.read(1)), (b"", b""))
+                finally:
+                    if child.poll() is None:
+                        child.stdin.close()
+                        child.wait(timeout=30)
+            self.assertEqual(list(Path(root).iterdir()), [])
+
     def _refuse_delivery(self, command: bytes | None) -> None:
         frame = FRAME.split(b"payload_bytes")[0] + b"payload_bytes\t65536\n---\n" + bytes(range(256)) * 256
         frame = len(frame).to_bytes(4, "big") + frame
