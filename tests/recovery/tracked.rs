@@ -1,4 +1,7 @@
 //! Fila com áreas. Os produtores são apenas escritas sintéticas locais.
+#[path = "tracked/changes.rs"]
+mod changes;
+
 use super::{plan, EMPTY, QUOTA};
 use biolab_core::queue::{
     check_tracked_reopening, parse_document, AreaStatus, ProcessCleanup, Queue, QueueError,

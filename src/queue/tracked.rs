@@ -89,6 +89,14 @@ pub struct TrackedSnapshot {
 }
 
 impl TrackedSnapshot {
+    pub(super) fn from_open_queue(queue: &Queue) -> Result<Self, QueueError> {
+        Ok(Self {
+            jobs: queue.jobs.clone(),
+            tracking: queue.tracking().ok_or(QueueError::BindingMismatch)?.clone(),
+            reopening: None,
+        })
+    }
+
     pub fn jobs(&self) -> &[Job] {
         &self.jobs
     }

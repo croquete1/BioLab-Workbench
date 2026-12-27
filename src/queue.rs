@@ -5,10 +5,14 @@
 //! passam a `interrupted`; nunca são retomadas nem dadas como concluídas sem decisão
 //! explícita. Não executa nada: não há executor, processos nem adaptadores aqui.
 
+mod change;
 mod diff;
 mod review;
 mod storage;
 mod tracked;
+pub use change::{
+    check_tracked_cancellation, CancellationSummary, ChangeError, ChangeReview, QueueChange,
+};
 pub use diff::{describe_tracked_reopening, ChangedField, JobDifference, ReopeningDifferences};
 pub use review::{AreaReview, AreaStatus, AttemptInfo, RecoveryReport};
 use storage::{OpenMode, TrackedFile};
@@ -217,6 +221,16 @@ pub struct Job {
 }
 
 impl Job {
+    fn check_attempt(&self, reported: u32) -> Result<(), QueueError> {
+        if self.attempts != reported {
+            return Err(QueueError::StaleAttempt {
+                reported,
+                current: self.attempts,
+            });
+        }
+        Ok(())
+    }
+
     fn validate_transition(&self, to: State) -> Result<(), QueueError> {
         if !self.state.can_become(to) {
             return Err(QueueError::InvalidTransition {
@@ -270,6 +284,8 @@ pub enum QueueError {
     BindingMismatch,
     /// O ficheiro da fila mudou fora desta abertura.
     DocumentChanged,
+    /// O percurso administrativo só opera fora da raiz que preserva.
+    StorageInsideAreas,
     /// Para cancelar uma interrupção com área é necessária a fotografia revista.
     SnapshotRequired,
     Io(io::Error),
@@ -306,6 +322,7 @@ impl fmt::Display for QueueError {
             Self::CustodyRequired => f.write_str("operação exige custódia da área"),
             Self::BindingMismatch => f.write_str("registo da área incompatível com a tentativa"),
             Self::DocumentChanged => f.write_str("ficheiro da fila alterado fora desta abertura"),
+            Self::StorageInsideAreas => f.write_str("a fila e o bloqueio têm de ficar fora da raiz das áreas"),
             Self::SnapshotRequired => f.write_str("cancelamento exige fotografia da fila interrompida"),
             Self::Io(error) => write!(f, "erro de E/S: {}", error.kind()),
         }
@@ -360,6 +377,12 @@ impl Drop for LockGuard {
 }
 
 impl LockGuard {
+    fn path(queue: &Path) -> PathBuf {
+        let mut path = queue.as_os_str().to_owned();
+        path.push(".lock");
+        PathBuf::from(path)
+    }
+
     fn try_exclusive(file: &fs::File) -> Result<(), QueueError> {
         match file.try_lock() {
             Ok(()) => Ok(()),
@@ -379,9 +402,7 @@ impl LockGuard {
         queue: &Path,
         sync: fn(&fs::File, &Path) -> io::Result<()>,
     ) -> Result<Self, QueueError> {
-        let mut path = queue.as_os_str().to_owned();
-        path.push(".lock");
-        let path = PathBuf::from(path);
+        let path = Self::path(queue);
         let (file, created) = match fs::OpenOptions::new()
             .read(true)
             .write(true)
@@ -405,6 +426,14 @@ impl LockGuard {
             }
             Err(error) => return Err(error.into()),
         };
+        let guard = Self::validate(file, created)?;
+        // Confirmar o marcador antes de permitir mutações na fila, também
+        // quando uma inicialização anterior terminou antes do sync.
+        sync(&guard._file, &path)?;
+        Ok(guard)
+    }
+
+    fn validate(file: fs::File, created: bool) -> Result<Self, QueueError> {
         let metadata = file.metadata()?;
         if !metadata.is_file() || (!created && metadata.len() != LOCK_MARKER.len() as u64) {
             return Err(QueueError::LockNeedsReview);
@@ -428,9 +457,6 @@ impl LockGuard {
                 return Err(QueueError::LockNeedsReview);
             }
         }
-        // Confirmar o marcador antes de permitir mutações na fila, também
-        // quando uma inicialização anterior terminou antes do sync.
-        sync(&guard._file, &path)?;
         Ok(guard)
     }
 }
@@ -474,7 +500,12 @@ impl Queue {
             )
             .into());
         }
-        let lock = LockGuard::acquire(&path)?;
+        let reviewing = matches!(mode, OpenMode::Preview | OpenMode::Record);
+        let lock = if reviewing {
+            LockGuard::existing(&path, matches!(mode, OpenMode::Record))?
+        } else {
+            LockGuard::acquire(&path)?
+        };
         let (jobs, tracked) = mode.load(&path)?;
         let next_id = jobs.last().map_or(1, |job| job.id + 1);
         let keys = jobs
@@ -500,7 +531,7 @@ impl Queue {
             _lock: lock,
         };
         // Recuperação: o processo anterior terminou sem registar o resultado.
-        if queue.jobs.iter().any(|job| job.state == State::Running) {
+        if !reviewing && queue.jobs.iter().any(|job| job.state == State::Running) {
             let text = serialize_projected(&queue.jobs, |job| {
                 (recovered_state(job.state), job.attempts)
             });
@@ -794,12 +825,7 @@ impl Queue {
         if adapter.is_some_and(|name| name != job.adapter_id) {
             return Err(QueueError::InvalidAdapter);
         }
-        if attempt != job.attempts {
-            return Err(QueueError::StaleAttempt {
-                reported: attempt,
-                current: job.attempts,
-            });
-        }
+        job.check_attempt(attempt)?;
         Ok(job)
     }
 

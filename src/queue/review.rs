@@ -3,7 +3,7 @@
 
 use super::tracked::Tracking;
 use super::{Job, Queue, State, TrackedSnapshot};
-use crate::workspace::inventory::scan_root;
+use crate::workspace::inventory::{scan_root, RootScan};
 use crate::workspace::{WorkspaceError, WorkspaceMarkerStatus};
 use std::path::Path;
 
@@ -59,12 +59,11 @@ pub struct RecoveryReport {
     pub areas: Vec<AreaReview>,
 }
 
-fn inspect(
+pub(super) fn describe_scan(
     jobs: &[Job],
     tracking: &Tracking,
-    root: &Path,
-) -> Result<RecoveryReport, WorkspaceError> {
-    let mut scan = scan_root(root, Some(tracking.root))?;
+    mut scan: RootScan,
+) -> RecoveryReport {
     let mut result = RecoveryReport {
         job_count: jobs.len(),
         running: 0,
@@ -113,13 +112,14 @@ fn inspect(
             attempt: None,
             status: AreaStatus::Unassigned,
         }));
-    Ok(result)
+    result
 }
 
 impl TrackedSnapshot {
     /// Conferir a fotografia completa, sem abrir a fila, ler saídas ou confirmar a sua origem.
     pub fn inspect_areas(&self, root: &Path) -> Result<RecoveryReport, WorkspaceError> {
-        inspect(&self.jobs, &self.tracking, root)
+        let scan = scan_root(root, Some(self.tracking.root))?;
+        Ok(describe_scan(&self.jobs, &self.tracking, scan))
     }
 }
 
@@ -129,6 +129,7 @@ impl Queue {
         let tracking = self.tracking().ok_or(WorkspaceError::InvalidRoot)?;
         self.check_document()
             .map_err(|_| WorkspaceError::IdentityChanged)?;
-        inspect(&self.jobs, tracking, root)
+        let scan = scan_root(root, Some(tracking.root))?;
+        Ok(describe_scan(&self.jobs, tracking, scan))
     }
 }

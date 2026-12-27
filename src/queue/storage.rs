@@ -3,8 +3,8 @@
 //! A pasta e os antecessores continuam a exigir proteção contra corridas.
 
 use super::{
-    parse_document, replace_file, serialize, sync_parent, Job, Queue, QueueError, TrackedSnapshot,
-    Tracking, HEADER, MAX_FILE_BYTES, MAX_TRACKED_BYTES,
+    parse_document, replace_file, serialize, sync_parent, Job, LockGuard, Queue, QueueError,
+    TrackedSnapshot, Tracking, HEADER, LOCK_MARKER, MAX_FILE_BYTES, MAX_TRACKED_BYTES,
 };
 use crate::workspace::inventory::FileId;
 use crate::workspace::{create_exclusive, file_id, handle_id, is_real_file};
@@ -17,11 +17,14 @@ pub(super) enum OpenMode {
     Legacy,
     Create(FileId),
     Existing,
+    /// Abertura interna sem interrupção implícita e sem criar um sidecar.
+    Preview,
+    Record,
 }
 
 #[derive(Debug)]
 pub(super) struct TrackedFile {
-    source: FileId,
+    pub(super) source: FileId,
     data: Tracking,
 }
 
@@ -42,7 +45,7 @@ impl OpenMode {
                 sync_parent(path).map_err(QueueError::DurabilityUncertain)?;
                 Ok((Vec::new(), Some(TrackedFile { source, data })))
             }
-            Self::Existing => {
+            Self::Existing | Self::Preview | Self::Record => {
                 let (source, bytes) = read_tracked(path)?;
                 let snapshot = TrackedSnapshot::parse(&bytes)?;
                 Ok((
@@ -89,6 +92,36 @@ fn checked_path(path: &Path) -> Result<FileId, QueueError> {
         return Err(QueueError::FileTooLarge);
     }
     Ok(file_id(path, &metadata)?)
+}
+
+impl LockGuard {
+    // Um diagnóstico ou uma desistência não podem criar o sidecar em falta.
+    pub(super) fn existing(queue: &Path, write: bool) -> Result<Self, QueueError> {
+        let path = Self::path(queue);
+        let expected = checked_path(&path).map_err(|_| QueueError::LockNeedsReview)?;
+        let file = fs::OpenOptions::new().read(true).write(write).open(&path)?;
+        let guard = Self::validate(file, false)?;
+        if guard.checked_id(queue)? != expected {
+            return Err(QueueError::LockNeedsReview);
+        }
+        Ok(guard)
+    }
+
+    pub(super) fn sync_existing(&self, queue: &Path) -> Result<(), QueueError> {
+        self._file.sync_all()?;
+        sync_parent(&Self::path(queue))?;
+        Ok(())
+    }
+
+    pub(super) fn checked_id(&self, queue: &Path) -> Result<FileId, QueueError> {
+        let current = checked_path(&Self::path(queue)).map_err(|_| QueueError::LockNeedsReview)?;
+        if identity(&self._file)? != current
+            || self._file.metadata()?.len() != LOCK_MARKER.len() as u64
+        {
+            return Err(QueueError::LockNeedsReview);
+        }
+        Ok(current)
+    }
 }
 
 fn read_tracked(path: &Path) -> Result<(FileId, Vec<u8>), QueueError> {

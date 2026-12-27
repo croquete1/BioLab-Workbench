@@ -68,6 +68,7 @@ impl TaskWorkspace {
     }
 }
 
+#[derive(Clone, PartialEq, Eq)]
 pub(crate) struct RootScan {
     pub(crate) candidates: BTreeMap<String, Result<AreaStamp, WorkspaceMarkerStatus>>,
     pub(crate) unclassified_entries: usize,
