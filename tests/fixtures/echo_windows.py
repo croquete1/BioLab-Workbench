@@ -118,7 +118,10 @@ def _verify_policies(process: int, kernel) -> None:
         _check(kernel.GetProcessMitigationPolicy(
             process, kind, ctypes.byref(observed), ctypes.sizeof(observed),
         ))
-        require(observed.value == required)
+        if observed.value != required:
+            raise ObservationError(
+                f"mitigation {kind} required {required:#x}, observed {observed.value:#x}"
+            )
 
 
 def _decision(token, security, descriptor, access: int, expected: bool) -> None:
@@ -131,7 +134,10 @@ def _decision(token, security, descriptor, access: int, expected: bool) -> None:
         descriptor, token, access, mapping, privileges, ctypes.byref(count),
         ctypes.byref(granted), ctypes.byref(allowed),
     ))
-    require(bool(allowed.value) == expected and granted.value == (access if expected else 0))
+    if bool(allowed.value) != expected or granted.value != (access if expected else 0):
+        raise ObservationError(
+            f"access {access:#x} expected {int(expected)}, observed {allowed.value}/{granted.value:#x}"
+        )
 
 
 def _private_file(token, kernel, security) -> None:
@@ -140,7 +146,10 @@ def _private_file(token, kernel, security) -> None:
         w.HANDLE, w.INT, w.DWORD, w.LPVOID, w.LPVOID, w.LPVOID, w.LPVOID, P(w.LPVOID),
     ]
     security.GetSecurityInfo.restype = w.DWORD
-    with tempfile.NamedTemporaryFile(mode="w+b") as sentinel:
+    # O ambiente esvaziado do supervisor não identifica a pasta de teste.
+    # Medir a DACL herdada onde estão de facto as reservas, sem procurar
+    # uma pasta temporária global por omissão.
+    with tempfile.NamedTemporaryFile(mode="w+b", dir=Path.cwd()) as sentinel:
         name = Path(sentinel.name)
         descriptor = w.LPVOID()
         # SE_FILE_OBJECT, proprietário, grupo e DACL. O filho não herda o
@@ -371,7 +380,8 @@ def roundtrip(frame: bytes, deadline: float) -> bytes:
                 raise ObservationError("incomplete AppContainer observation")
             status = w.DWORD()
             _check(kernel.GetExitCodeProcess(process.handle, ctypes.byref(status)))
-            require(status.value == 0)
+            if status.value:
+                raise ObservationError(f"fixed worker exit {status.value:#x}")
             writer.result(timeout=min(1, remaining(deadline)))
             require(errors.result(timeout=min(1, remaining(deadline))) == b"")
             reply = output.result(timeout=min(1, remaining(deadline)))

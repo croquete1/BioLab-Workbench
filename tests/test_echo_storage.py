@@ -8,7 +8,7 @@ import time
 import unittest
 
 from tests.fixtures import echo_storage as storage
-from tests.fixtures.echo_limits import read_control
+from tests.fixtures.echo_limits import ObservationError, read_control
 
 FIXTURE = Path(storage.__file__).resolve()
 CAPACITY = 2 * 1024 * 1024
@@ -55,14 +55,42 @@ class EchoStorageTests(unittest.TestCase):
         self.invoke("fail", 24)
         self.invoke("unknown", 64)
 
+    def test_aggregate_capacity_is_fixed_before_the_first_delivery(self):
+        self.assertEqual(storage.CAPACITY, CAPACITY)
+        self.invoke("batch-check", 0)
+        self.invoke("batch-fail", 24)
+
+    def test_delayed_change_of_an_earlier_view_prevents_confirmation(self):
+        buffers = [bytearray(storage.INITIAL) for _ in range(storage.MAX_SLOTS)]
+
+        def write(index: int, data: bytes) -> None:
+            buffers[index][:len(data)] = data
+
+        def read(index: int) -> bytes:
+            return bytes(buffers[index])
+
+        with self.assertRaises(ObservationError):
+            with storage.deliveries(storage.MAX_SLOTS, read, write) as batch:
+                self.assertEqual(batch[0](b"first"), b"first")
+                self.assertEqual(batch[-1](b"last"), b"last")
+                buffers[0][-1] ^= 1
+        with self.assertRaises(ObservationError):
+            batch[1](b"closed")
+
     def test_killing_owner_releases_every_live_mapping(self):
+        self.hold("hold", storage.MAX_SLOTS)
+
+    def test_killing_owner_returns_all_aggregate_capacity(self):
+        self.hold("batch-hold", 1)
+
+    def hold(self, mode: str, expected: int) -> None:
         with tempfile.TemporaryDirectory() as name:
             root = Path(name)
             before = _free_in_test_volume(root)
             if before is not None:
                 self.assertEqual(before, CAPACITY)
             with subprocess.Popen(
-                _command("hold"), cwd=root, env=_environment(), stdin=subprocess.PIPE,
+                _command(mode), cwd=root, env=_environment(), stdin=subprocess.PIPE,
                 stdout=subprocess.PIPE, stderr=subprocess.PIPE, close_fds=True,
             ) as child:
                 try:
@@ -74,7 +102,7 @@ class EchoStorageTests(unittest.TestCase):
                     self.assertIsNone(child.poll())
                     entries = list(root.iterdir())
                     if sys.platform == "win32":
-                        self.assertEqual(len(entries), storage.MAX_SLOTS)
+                        self.assertEqual(len(entries), expected)
                         for entry in entries:
                             self.assertRegex(entry.name, r"^extent-[0-9a-f]{32}$")
                             with self.assertRaises(PermissionError):
@@ -93,4 +121,4 @@ class EchoStorageTests(unittest.TestCase):
             self.assertEqual(list(root.iterdir()), [])
             if before is not None:
                 self.assertEqual(_free_in_test_volume(root), CAPACITY)
-                print("F02 tmpfs bytes 2097152 -> 0 -> 2097152")
+                print(f"F02 {mode} tmpfs bytes 2097152 -> 0 -> 2097152")

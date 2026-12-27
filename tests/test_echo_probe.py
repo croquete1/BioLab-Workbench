@@ -305,6 +305,10 @@ class EchoProbeTests(unittest.TestCase):
         if sys.platform == "win32":
             from tests.fixtures import echo_profile, echo_windows as windows
 
+            # Controlo positivo no próprio teste. As recusas na fronteira
+            # externa ficam genéricas, os campos numéricos ficam neste lado.
+            probe.require_descriptor()
+            self.assertEqual(windows.roundtrip(FRAME, time.monotonic() + probe.DEADLINE), FRAME)
             for proof in ("_private_file", "_verify_policies"):
                 with self.subTest(proof=proof), \
                         patch.object(echo_profile, "_require_removed", wraps=echo_profile._require_removed) as release, \

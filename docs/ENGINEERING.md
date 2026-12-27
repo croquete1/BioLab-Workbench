@@ -58,6 +58,8 @@ Separar a remoção da área e a recolocação na fila. Se a fila fechar entre e
 
 Uma escrita no mesmo ficheiro pode mudar os bytes sem alterar o nome, o tamanho ou a identidade. A regressão em Windows mostrou a eliminação do eco alterado. Para saídas pequenas, conservar uma referência limitada dos bytes entregues pelo escritor e verificar também o fim do ficheiro. Nunca usar o próprio destino para reconstruir essa referência após erro. Uma escrita curta que deixa o tamanho previsto mas bytes diferentes deve preservar o ficheiro.
 
+Ao dividir uma extensão em várias vistas, reler apenas a última escrita pode esconder uma sobreposição. Conferir os padrões distintos das vistas em conjunto, incluindo as caudas ainda intactas. Fechar os identificadores capazes de criar mais vistas antes da primeira entrega e verificar a libertação após morte sem destrutores.
+
 ### Limpeza de um lote
 
 Verificar os metadados só na gravação final é tarde para proteger os ficheiros. O último membro do lote pode estar cancelado, ter um processo vivo ou conter uma entrada desconhecida. Conferir primeiro todas as observações e todos os inventários. Revalidar cada objeto no momento da remoção. Não confundir a publicação conjunta da fila com a possibilidade de desfazer uma remoção.

@@ -1,12 +1,13 @@
 """Extensão Windows da sonda. O único identificador de ficheiro restante só consulta atributos."""
 from contextlib import contextmanager, ExitStack
 import ctypes
+import mmap
 from ctypes import wintypes as w
 import os
 from pathlib import Path
 import time
 
-from tests.fixtures.echo_storage import SIZE, single_delivery
+from tests.fixtures.echo_storage import INITIAL, SIZE, deliveries, extent_size
 from tests.fixtures.echo_limits import ObservationError, require
 
 GENERIC_READ_WRITE = 0xC0000000
@@ -57,7 +58,7 @@ def _check(value) -> None:
         raise ctypes.WinError(ctypes.get_last_error())
 
 
-def _verify(kernel, handle: int) -> None:
+def _verify(kernel, handle: int, total: int) -> None:
     info = _Standard()
     tag = (w.DWORD * 2)()
     _check(kernel.GetFileInformationByHandleEx(
@@ -67,7 +68,7 @@ def _verify(kernel, handle: int) -> None:
         handle, FILE_ATTRIBUTE_TAG_INFO, tag, ctypes.sizeof(tag),
     ))
     require(not info.directory and info.links == 1 and not tag[0] & SPARSE_REPARSE_COMPRESSED)
-    require(info.length == info.allocation == SIZE)
+    require(info.length == info.allocation == total)
 
 
 def _closed(path: Path) -> None:
@@ -81,20 +82,24 @@ def _closed(path: Path) -> None:
     raise ObservationError("storage release unconfirmed")
 
 
-def _deny_growth(kernel, mapping: int, readonly: int) -> None:
-    # Uma vista válida está aberta enquanto se pede um byte em excesso.
-    larger = kernel.MapViewOfFile(mapping, FILE_MAP_WRITE, 0, 0, SIZE + 1)
-    if larger:
-        _check(kernel.UnmapViewOfFile(larger))
-        raise ObservationError("kernel allowed a larger view")
-    require(ctypes.get_last_error() == ERROR_ACCESS_DENIED)
+def _deny_growth(kernel, mapping: int, readonly: int, total: int) -> None:
+    # Exigir a recusa de mais um byte tanto na vista inteira como no único
+    # byte de uma nova vista que começaria logo após a última.
+    for offset, length in ((0, total + 1), (total, 1)):
+        larger = kernel.MapViewOfFile(mapping, FILE_MAP_WRITE, 0, offset, length)
+        if larger:
+            _check(kernel.UnmapViewOfFile(larger))
+            raise ObservationError("kernel allowed a larger view")
+        require(ctypes.get_last_error() == ERROR_ACCESS_DENIED)
     written = w.DWORD()
     require(not kernel.WriteFile(readonly, b"*", 1, ctypes.byref(written), None))
     require(ctypes.get_last_error() == ERROR_ACCESS_DENIED and written.value == 0)
 
 
 @contextmanager
-def mapped():
+def mapped(slots: int):
+    total = extent_size(slots)
+    require(SIZE % mmap.ALLOCATIONGRANULARITY == 0)
     require(ctypes.sizeof(w.HANDLE) == 8 and ctypes.sizeof(_Standard) == 24)
     kernel = _api()
     path = Path.cwd() / ("extent-" + os.urandom(16).hex())
@@ -106,39 +111,45 @@ def mapped():
         cleanup.callback(_closed, path)
         try:
             require(not os.get_handle_inheritable(raw))
-            initial = b"\xA5" * SIZE
             written = w.DWORD()
-            _check(kernel.WriteFile(raw, initial, SIZE, ctypes.byref(written), None))
-            require(written.value == SIZE)
+            _check(kernel.WriteFile(raw, INITIAL * slots, total, ctypes.byref(written), None))
+            require(written.value == total)
             _check(kernel.FlushFileBuffers(raw))
-            _verify(kernel, raw)
+            _verify(kernel, raw, total)
             process = kernel.GetCurrentProcess()
             observer = w.HANDLE()
             _check(kernel.DuplicateHandle(
                 process, raw, process, ctypes.byref(observer), FILE_READ_ATTRIBUTES, False, 0,
             ))
             cleanup.callback(lambda: _check(kernel.CloseHandle(observer)))
-            mapping = kernel.CreateFileMappingW(raw, None, PAGE_READWRITE, 0, SIZE, None)
-            _check(mapping)
-            cleanup.callback(lambda: _check(kernel.CloseHandle(mapping)))
-            require(not os.get_handle_inheritable(mapping))
             require(not os.get_handle_inheritable(observer.value))
-            address = kernel.MapViewOfFile(mapping, FILE_MAP_WRITE, 0, 0, SIZE)
-            _check(address)
-            cleanup.callback(lambda: _check(kernel.UnmapViewOfFile(address)))
+            mapping = kernel.CreateFileMappingW(raw, None, PAGE_READWRITE, 0, total, None)
+            _check(mapping)
+            addresses: list[int] = []
+            try:
+                require(not os.get_handle_inheritable(mapping))
+                for index in range(slots):
+                    address = kernel.MapViewOfFile(mapping, FILE_MAP_WRITE, 0, index * SIZE, SIZE)
+                    _check(address)
+                    cleanup.callback(lambda ptr=address: _check(kernel.UnmapViewOfFile(ptr)))
+                    addresses.append(address)
+                _deny_growth(kernel, mapping, observer.value, total)
+            finally:
+                _check(kernel.CloseHandle(mapping))
         finally:
             _check(kernel.CloseHandle(raw))
-        require(ctypes.string_at(address, SIZE) == initial)
-        _deny_growth(kernel, mapping, observer.value)
-        _verify(kernel, observer.value)
+        _verify(kernel, observer.value, total)
 
-        def transfer(data: bytes) -> bytes:
+        def write(index: int, data: bytes) -> None:
+            address = addresses[index]
             if data:
                 ctypes.memmove(address, data, len(data))
             _check(kernel.FlushViewOfFile(address, SIZE))
-            _verify(kernel, observer.value)
-            return ctypes.string_at(address, len(data))
+            _verify(kernel, observer.value, total)
 
-        with single_delivery(transfer) as send:
-            yield send
-            _verify(kernel, observer.value)
+        def read(index: int) -> bytes:
+            return ctypes.string_at(addresses[index], SIZE)
+
+        with deliveries(slots, read, write) as group:
+            yield group
+            _verify(kernel, observer.value, total)

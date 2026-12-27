@@ -12,6 +12,8 @@ from tests.fixtures.echo_frame import MAX_PAYLOAD_BYTES as SIZE
 from tests.fixtures.echo_limits import ObservationError, read_control, require
 
 MAX_SLOTS = 32
+CAPACITY = MAX_SLOTS * SIZE
+INITIAL = b"\xA5" * SIZE
 Transfer = Callable[[bytes], bytes]
 
 
@@ -36,22 +38,64 @@ def single_delivery(transfer: Transfer) -> Iterator[Transfer]:
         active = False
 
 
+def extent_size(slots: int) -> int:
+    require(type(slots) is int and slots in (1, MAX_SLOTS))
+    return slots * SIZE
+
+
 @contextmanager
-def reserve(count: int) -> Iterator[tuple[Transfer, ...]]:
-    require(type(count) is int and 1 <= count <= MAX_SLOTS)
+def deliveries(slots: int, read: Callable[[int], bytes],
+               write: Callable[[int, bytes], None]) -> Iterator[tuple[Transfer, ...]]:
+    """Selar cada entrega e rever todas as vistas antes de libertar o lote."""
+    extent_size(slots)
+    original = [INITIAL] * slots
+
+    def current(index: int) -> Transfer:
+        def transfer(data: bytes) -> bytes:
+            require(read(index) == INITIAL)
+            write(index, data)
+            original[index] = data + INITIAL[len(data):]
+            result = read(index)
+            require(result == original[index])
+            return result[:len(data)]
+        return transfer
+
+    with ExitStack() as stack:
+        require(all(read(i) == INITIAL for i in range(slots)))
+        yield tuple(stack.enter_context(single_delivery(current(i))) for i in range(slots))
+        # Verificar também uma vista já entregue após todas as escritas nas
+        # restantes. Um alias entre vistas pode escapar à releitura imediata.
+        require(all(read(i) == data for i, data in enumerate(original)))
+
+
+@contextmanager
+def _reserve(objects: int, slots: int) -> Iterator[tuple[Transfer, ...]]:
+    total = extent_size(slots)
+    require(type(objects) is int and 1 <= objects <= MAX_SLOTS and objects * total <= CAPACITY)
     require(sys.flags.isolated and sys.flags.no_site and sys.dont_write_bytecode)
     module = Path(__file__).resolve()
     entry = Path(sys.argv[0]).resolve()
     require(entry in (module, module.with_name("echo_probe.py"), module.with_name("echo_loss.py")))
+    if slots != 1:
+        require(entry == module)
     if sys.platform == "linux":
         from tests.fixtures.extent_linux import limit_writes, mapped
-        limit_writes()
+        limit_writes(slots)
     elif sys.platform == "win32":
         from tests.fixtures.extent_windows import mapped
     else:
         raise ObservationError("missing storage support")
     with ExitStack() as stack:
-        yield tuple(stack.enter_context(mapped()) for _ in range(count))
+        blocks = [stack.enter_context(mapped(slots)) for _ in range(objects)]
+        yield tuple(send for group in blocks for send in group)
+
+
+def reserve(count: int):
+    return _reserve(count, 1)
+
+
+def _batch(grouped: bool):
+    return _reserve(1, MAX_SLOTS) if grouped else reserve(MAX_SLOTS)
 
 
 def _refused(call: Callable[[], object]) -> None:
@@ -62,30 +106,35 @@ def _refused(call: Callable[[], object]) -> None:
     raise ObservationError("expected refusal missing")
 
 
-def _exercise() -> None:
+def _exercise(grouped: bool) -> None:
     from concurrent.futures import ThreadPoolExecutor
 
-    for count in (0, MAX_SLOTS + 1):
+    for count, slots in ((0, 1), (MAX_SLOTS + 1, 1), (2, MAX_SLOTS), (1, 31), (True, 1)):
         try:
-            with reserve(count):
+            with _reserve(count, slots):
                 raise RuntimeError("invalid batch")
         except ObservationError:
             pass
-    with reserve(MAX_SLOTS) as batch:
+    with _batch(grouped) as batch:
+        require(len(batch) == MAX_SLOTS)
         with ThreadPoolExecutor(max_workers=1) as pool:
             pool.submit(_refused, lambda: batch[0](b"foreign")).result(timeout=3)
-        for index, checked in enumerate(batch):
+        for index in reversed(range(MAX_SLOTS)):
+            checked = batch[index]
             data = bytes([index]) * SIZE
             require(checked(data) == data)
             _refused(lambda: checked(data))
+    _refused(lambda: batch[-1](b"after-close"))
+    if grouped:
+        return
     with reserve(2) as (unused, excess):
         _refused(lambda: excess(bytes(SIZE + 1)))
         _refused(lambda: excess(b"short"))
     _refused(lambda: unused(b"after-close"))
 
 
-def _hold() -> None:
-    with reserve(MAX_SLOTS) as batch:
+def _hold(grouped: bool) -> None:
+    with _batch(grouped) as batch:
         data = bytes(range(256)) * 256
         require(batch[0](data) == data)
         sys.stdout.buffer.write(b"R")
@@ -99,14 +148,15 @@ def _hold() -> None:
 
 if __name__ == "__main__":
     try:
-        if sys.argv[1:] == ["check"]:
-            _exercise()
-        elif sys.argv[1:] == ["fail"]:
-            with reserve(3) as (first, second, _):
-                require(first(b"valid") == b"valid")
-                second(bytes(SIZE + 1))
-        elif sys.argv[1:] == ["hold"]:
-            _hold()
+        request = sys.argv[1:]
+        if request in (["check"], ["batch-check"]):
+            _exercise(request == ["batch-check"])
+        elif request in (["fail"], ["batch-fail"]):
+            with (_batch(True) if request == ["batch-fail"] else reserve(3)) as group:
+                require(group[0](b"valid") == b"valid")
+                group[-1](bytes(SIZE + 1))
+        elif request in (["hold"], ["batch-hold"]):
+            _hold(request == ["batch-hold"])
         else:
             raise SystemExit(64)
     except (OSError, ValueError, RuntimeError):
