@@ -5,8 +5,9 @@ use super::{
     files::{Destination, Input, StagedFile},
     Capture, FileId, HistoryError, RecoveryHistory,
 };
-use crate::queue::{Queue, TrackedSnapshot};
+use crate::queue::{storage::Origin, Queue, QueueError, RecoveryError, TrackedSnapshot};
 use std::path::Path;
+use std::sync::Arc;
 
 enum Baseline {
     Initial(String),
@@ -26,30 +27,54 @@ pub(crate) struct PendingArchive<'a> {
     target: StagedFile<'a>,
 }
 
-impl HistoryPlan {
-    pub(crate) fn for_open_queue(
-        queue: &Queue,
+/// O observador conserva uma fotografia, sem reter o bloqueio da fila.
+pub(crate) struct ReviewedQueue {
+    opening: Arc<()>,
+    origin: Origin,
+    snapshot: TrackedSnapshot,
+}
+
+impl ReviewedQueue {
+    pub(crate) fn capture(queue: &Queue) -> Result<Self, QueueError> {
+        queue.check_document()?;
+        Ok(Self {
+            opening: Arc::clone(queue.opening()),
+            origin: queue.storage_origin()?,
+            snapshot: TrackedSnapshot::from_open_queue(queue)?,
+        })
+    }
+
+    pub(crate) fn verify(&self, queue: &Queue) -> Result<(), RecoveryError> {
+        if !Arc::ptr_eq(&self.opening, queue.opening()) {
+            return Err(RecoveryError::DifferentOpening);
+        }
+        queue.check_document()?;
+        if queue.storage_origin()? != self.origin
+            || queue.tracking() != Some(&self.snapshot.tracking)
+            || queue.jobs() != self.snapshot.jobs()
+        {
+            return Err(QueueError::DocumentChanged.into());
+        }
+        Ok(())
+    }
+
+    pub(crate) fn history(
+        &self,
         decision: String,
         previous: Option<&Path>,
         destination: &Path,
-    ) -> Result<Self, HistoryError> {
-        queue
-            .check_document()
-            .map_err(|_| HistoryError::Unavailable)?;
-        let current =
-            TrackedSnapshot::from_open_queue(queue).map_err(|_| HistoryError::Unavailable)?;
-        let origin = queue
-            .storage_origin()
-            .map_err(|_| HistoryError::Unavailable)?;
-        Self::new(
-            &current,
-            origin.observed_ids(),
+    ) -> Result<HistoryPlan, HistoryError> {
+        HistoryPlan::new(
+            &self.snapshot,
+            self.origin.observed_ids(),
             decision,
             previous,
             destination,
         )
     }
+}
 
+impl HistoryPlan {
     pub(in crate::queue) fn new(
         snapshot: &TrackedSnapshot,
         ids: [FileId; 3],

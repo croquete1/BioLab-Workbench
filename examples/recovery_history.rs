@@ -94,7 +94,15 @@ fn exercise(root: &Path, archive: bool) -> Result<String, Box<dyn Error>> {
     let batch = queue
         .prepare_reconciliation(&areas, &mut owners, &choices)?
         .with_history(Some(&previous), &result)?;
-    batch.record(&choices.map(|choice| (choice.id, empty)))?;
+    let observations = choices
+        .iter()
+        .map(|choice| {
+            batch
+                .begin_observation(choice.id)
+                .map(|pending| pending.complete(empty))
+        })
+        .collect::<Result<Vec<_>, _>>()?;
+    batch.record(&mut queue, observations)?;
     drop(owners);
     drop(queue);
     let history = String::from_utf8(read_history_file(&result)?)?;

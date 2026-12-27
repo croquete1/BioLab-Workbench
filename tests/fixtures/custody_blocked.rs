@@ -340,13 +340,13 @@ fn tracked_terminal_and_interrupted_areas_remain_attributable_after_os_refusal()
                 let id = owners[other].attempt_id();
                 let selected = [ReconcileRequest { id, action }];
                 let archive = outer.path().join("after.tsv");
-                reopened
+                let batch = reopened
                     .prepare_reconciliation(&areas, &mut owners, &selected)
                     .unwrap()
                     .with_history(None, &archive)
-                    .unwrap()
-                    .record(&[(id, empty)])
                     .unwrap();
+                let observation = batch.begin_observation(id).unwrap().complete(empty);
+                batch.record(&mut reopened, vec![observation]).unwrap();
                 drop(reopened);
                 let bytes = biolab_core::queue::history::read_history_file(&archive).unwrap();
                 let history = biolab_core::queue::history::RecoveryHistory::parse(&bytes)

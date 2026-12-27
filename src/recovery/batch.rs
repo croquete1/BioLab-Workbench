@@ -1,22 +1,52 @@
-//! Seleção tipada para o detentor das guardas. Emprestar a fila e os
-//! detentores impede trocar a abertura ou as tentativas entre as duas fases.
+//! A fila fica disponível enquanto se observam as árvores. Conferir a mesma
+//! abertura e a fotografia inteira quando chegar a última observação.
 
 use super::{
     assessment::index, AttemptId, CustodiedAttempt, CustodyRecovery, PendingFinish,
     ReconcileAction, ReleaseError,
 };
 use crate::queue::{
-    history::{HistoryError, HistoryPlan},
+    history::{HistoryError, HistoryPlan, ReviewedQueue},
     ProcessCleanup, Queue, QueueError, MAX_JOBS,
 };
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::{self, Write as _};
-use std::path::Path;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ReconcileRequest {
     pub id: AttemptId,
     pub action: ReconcileAction,
+}
+
+/// Correlação local com uma seleção específica, mesmo se outra fila tiver
+/// os mesmos pares de ID e tentativa. Não é uma credencial de execução.
+#[must_use = "observar a árvore desta tentativa ou abandonar a observação"]
+pub struct PendingObservation {
+    batch: Arc<()>,
+    id: AttemptId,
+}
+
+#[must_use = "entregar a observação ao lote que lhe deu origem"]
+pub struct TreeObservation {
+    pending: PendingObservation,
+    tree: ProcessCleanup,
+}
+
+impl PendingObservation {
+    pub fn attempt_id(&self) -> AttemptId {
+        self.id
+    }
+
+    /// O supervisor de confiança continua responsável pela identidade
+    /// dos processos e pelo resultado efetivo da observação.
+    pub fn complete(self, tree: ProcessCleanup) -> TreeObservation {
+        TreeObservation {
+            pending: self,
+            tree,
+        }
+    }
 }
 
 #[derive(Debug)]
@@ -80,8 +110,9 @@ enum Pending<'a> {
 
 #[must_use = "obter observações novas para este lote ou abandonar a seleção"]
 pub struct Reconciliation<'a> {
-    queue: &'a mut Queue,
-    root: &'a Path,
+    batch: Arc<()>,
+    reviewed: ReviewedQueue,
+    root: PathBuf,
     operations: BTreeMap<AttemptId, Pending<'a>>,
     history: Option<HistoryPlan>,
 }
@@ -90,8 +121,8 @@ impl Queue {
     /// Preparar sem alterar estados, remover ficheiros ou observar processos.
     /// O pedido seleciona guardas originais e nunca substitui uma guarda ausente.
     pub fn prepare_reconciliation<'a>(
-        &'a mut self,
-        root: &'a Path,
+        &self,
+        root: &Path,
         owners: &'a mut [CustodiedAttempt],
         requests: &[ReconcileRequest],
     ) -> Result<Reconciliation<'a>, BatchError> {
@@ -101,7 +132,8 @@ impl Queue {
         if requests.len() > MAX_JOBS {
             return Err(QueueError::Full.into());
         }
-        self.check_root(root)?;
+        let root = std::path::absolute(root).map_err(QueueError::Io)?;
+        self.check_root(&root)?;
         self.check_document()?;
         let mut available = index(self, owners.iter_mut())?;
         let mut jobs = BTreeSet::new();
@@ -124,10 +156,10 @@ impl Queue {
                 .map_err(ReleaseError::Workspace)?;
             operations.insert(id, pending);
         }
-        self.check_root(root)?;
-        self.check_document()?;
+        self.check_root(&root)?;
         Ok(Reconciliation {
-            queue: self,
+            batch: Arc::new(()),
+            reviewed: ReviewedQueue::capture(self)?,
             root,
             operations,
             history: None,
@@ -136,6 +168,18 @@ impl Queue {
 }
 
 impl Reconciliation<'_> {
+    /// Obter antes de observar. A resposta pode regressar noutra ordem
+    /// ou thread, mas só é aceite na seleção que a solicitou.
+    pub fn begin_observation(&self, id: AttemptId) -> Result<PendingObservation, BatchError> {
+        if !self.operations.contains_key(&id) {
+            return Err(BatchError::ObservationsMismatch);
+        }
+        Ok(PendingObservation {
+            batch: Arc::clone(&self.batch),
+            id,
+        })
+    }
+
     /// Ordem estável para apresentar o lote. As observações podem chegar noutra ordem.
     pub fn requests(&self) -> impl ExactSizeIterator<Item = ReconcileRequest> + '_ {
         self.operations
@@ -168,7 +212,8 @@ impl Reconciliation<'_> {
             write!(line, "\t{verb}/{}/{}", id.job_id, id.attempt).expect("texto em memória");
         }
         self.history = Some(
-            HistoryPlan::for_open_queue(self.queue, line, previous, destination)
+            self.reviewed
+                .history(line, previous, destination)
                 .map_err(BatchError::History)?,
         );
         Ok(self)
@@ -177,13 +222,20 @@ impl Reconciliation<'_> {
     /// O chamador de confiança tem de observar cada árvore depois de preparar
     /// o lote. O tipo da observação não comprova a sua origem ou atualidade.
     /// Uma falha consome o plano, preservando as guardas no chamador.
-    pub fn record(self, observations: &[(AttemptId, ProcessCleanup)]) -> Result<(), BatchError> {
+    pub fn record(
+        self,
+        queue: &mut Queue,
+        observations: Vec<TreeObservation>,
+    ) -> Result<(), BatchError> {
         if observations.len() != self.operations.len() {
             return Err(BatchError::ObservationsMismatch);
         }
         let mut trees = BTreeMap::new();
-        for &(id, tree) in observations {
-            if !self.operations.contains_key(&id) || trees.insert(id, tree).is_some() {
+        for TreeObservation { pending, tree } in observations {
+            if !Arc::ptr_eq(&self.batch, &pending.batch)
+                || !self.operations.contains_key(&pending.id)
+                || trees.insert(pending.id, tree).is_some()
+            {
                 return Err(BatchError::ObservationsMismatch);
             }
             tree.require_empty().map_err(ReleaseError::Observation)?;
@@ -197,17 +249,20 @@ impl Reconciliation<'_> {
                 Pending::Finish(pending) => finishes.push((pending, tree)),
             }
         }
+        self.reviewed
+            .verify(queue)
+            .map_err(ReleaseError::Observation)?;
         let history = self
             .history
             .as_ref()
             .map(HistoryPlan::stage)
             .transpose()
             .map_err(BatchError::History)?;
-        self.queue.check_root(self.root)?;
-        self.queue.reconcile_custodied(retries, finishes)?;
+        queue.check_root(&self.root)?;
+        queue.reconcile_custodied(retries, finishes)?;
         if let Some(history) = history {
             history
-                .publish(self.queue, self.root)
+                .publish(queue, &self.root)
                 .map_err(BatchError::PublishedWithoutHistory)?;
         }
         Ok(())

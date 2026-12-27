@@ -1,6 +1,7 @@
 //! Capturas privadas e relatórios sem chaves, nomes de pastas ou caminhos.
 use super::{
-    bounded_report, invalid, page, parse_offset, read_bounded, CliError, HistoryOptions, USAGE,
+    bounded_report, invalid, page, parse_offset, read_bounded, CliError, CliReply, HistoryOptions,
+    USAGE,
 };
 use biolab_core::queue::history::{
     read_history_file, save_capture, save_report, Capture, HistoryError, RecoveryHistory,
@@ -102,7 +103,7 @@ impl Request {
         self,
         input: &mut impl Read,
         files: HistoryOptions,
-    ) -> Result<String, CliError> {
+    ) -> Result<CliReply, CliError> {
         let mut read = || match &files.input {
             Some(path) => read_history_file(path).map_err(diagnostic),
             None => read_bounded(input, MAX_HISTORY_BYTES),
@@ -129,13 +130,13 @@ impl Request {
                 let mut raw = capture.from_path(&path, &root).map_err(diagnostic)?;
                 if let Some(destination) = &files.output {
                     save_capture(destination, raw.as_bytes()).map_err(diagnostic)?;
-                    return Ok("Histórico guardado e conferido.".to_owned());
+                    return Ok(CliReply::Saved("Histórico guardado e conferido."));
                 }
                 // O transporte acrescenta exatamente um LF no fim da resposta.
                 if raw.pop() != Some('\n') {
                     return Err(invalid("captura incompleta"));
                 }
-                return Ok(raw);
+                return Ok(CliReply::Content(raw));
             }
         };
         let bytes = read()?;
@@ -153,9 +154,9 @@ impl Request {
         if let Some(destination) = &files.output {
             response.push('\n');
             save_report(&history, destination, &response).map_err(diagnostic)?;
-            return Ok("Relatório guardado e conferido.".to_owned());
+            return Ok(CliReply::Saved("Relatório guardado e conferido."));
         }
-        Ok(response)
+        Ok(CliReply::Content(response))
     }
 }
 

@@ -9,7 +9,7 @@ use biolab_core::queue::{
     check_tracked_reopening, ProcessCleanup, Queue, QueueError, RecoveryError, State,
     TrackedSnapshot,
 };
-use biolab_core::recovery::ReleaseError;
+use biolab_core::recovery::{BatchError, ReconcileAction, ReconcileRequest, ReleaseError};
 use biolab_core::workspace::TaskWorkspace;
 use std::fs;
 use std::path::Path;
@@ -71,6 +71,21 @@ fn two_observer_losses_require_both_witnesses_before_mixed_reconciliation() {
         drop(partial);
         let before = fs::read(&path).unwrap();
         let start = Capture::Begin.from_queue(&queue, &areas).unwrap();
+        let previous = session.path().join("cancelled.tsv");
+        let archive = session.path().join("final.tsv");
+        let first = a.attempt_id();
+        let second = b.attempt_id();
+        let requests = [
+            ReconcileRequest {
+                id: first,
+                action: ReconcileAction::Retry,
+            },
+            ReconcileRequest {
+                id: second,
+                action: ReconcileAction::Finish,
+            },
+        ];
+        let mut guards = [b, a];
         let ((outcome, right), left) = with_supervisor_loss("witness", trees[0].path(), || {
             with_supervisor_loss(mode, trees[1].path(), || {
                 drop(queue);
@@ -81,8 +96,10 @@ fn two_observer_losses_require_both_witnesses_before_mixed_reconciliation() {
                 let interruption = extend(start.as_bytes(), "interrupt", &queue, &areas);
                 queue.cancel_reviewed(&snapshot, &[2]).unwrap();
                 let history = extend(interruption.as_bytes(), "cancel\t2/1", &queue, &areas);
+                save_capture(&previous, history.as_bytes()).unwrap();
                 let cancelled = fs::read(&path).unwrap();
                 let unknown = ProcessCleanup::Unconfirmed;
+                let [b, a] = &mut guards;
                 assert!(matches!(
                     queue.reconcile_custodied(
                         vec![(a.recovery(&queue).unwrap(), unknown)],
@@ -92,14 +109,23 @@ fn two_observer_losses_require_both_witnesses_before_mixed_reconciliation() {
                 ));
                 assert_eq!(fs::read(&path).unwrap(), cancelled);
                 check_payloads(&areas, &TrackedSnapshot::parse(&cancelled).unwrap());
-                let retry = a.recovery(&queue).unwrap();
-                let terminal = b.terminal(&queue).unwrap();
-                (queue, retry, terminal, cancelled, history)
+                let batch = queue
+                    .prepare_reconciliation(&areas, &mut guards, &requests)
+                    .unwrap()
+                    .with_history(Some(&previous), &archive)
+                    .unwrap();
+                let retry = batch.begin_observation(first).unwrap();
+                let terminal = batch.begin_observation(second).unwrap();
+                (queue, batch, retry, terminal, cancelled, history)
             })
         });
-        let (mut queue, retry, terminal, cancelled, mut history) = outcome;
+        let (mut queue, batch, retry, terminal, cancelled, mut history) = outcome;
         assert_eq!(left, ProcessCleanup::ConfirmedEmpty);
-        let result = queue.reconcile_custodied(vec![(retry, left)], vec![(terminal, right)]);
+        assert_eq!(read_history_file(&previous).unwrap(), history.as_bytes());
+        let result = batch.record(
+            &mut queue,
+            vec![terminal.complete(right), retry.complete(left)],
+        );
         let change = Capture::After {
             previous: history.as_bytes(),
             decision: "reconcile\tretry/1/1\tfinish/2/1",
@@ -108,13 +134,17 @@ fn two_observer_losses_require_both_witnesses_before_mixed_reconciliation() {
         if mode == "witness" {
             result.unwrap();
             history = change.unwrap();
+            assert_eq!(read_history_file(&archive).unwrap(), history.as_bytes());
             assert_eq!(queue.get(1).unwrap().state, State::Queued);
             assert_eq!(fs::read_dir(&areas).unwrap().count(), 0);
         } else {
             assert!(matches!(
                 result,
-                Err(ReleaseError::Observation(RecoveryError::CleanupUnconfirmed))
+                Err(BatchError::Release(ReleaseError::Observation(
+                    RecoveryError::CleanupUnconfirmed
+                )))
             ));
+            assert!(!archive.try_exists().unwrap());
             assert_eq!(queue.get(1).unwrap().state, State::Interrupted);
             assert_eq!(change, Err(HistoryError::DifferentStorage(3)));
             assert_eq!(fs::read(&path).unwrap(), cancelled);
@@ -128,7 +158,7 @@ fn two_observer_losses_require_both_witnesses_before_mixed_reconciliation() {
         assert!(reopened.jobs().iter().all(|job| job.attempts == 1));
         assert_eq!(reopened.get(2).unwrap().state, State::Cancelled);
         drop(reopened);
-        drop((a, b));
+        drop(guards);
         for tree in trees {
             tree.finish().unwrap();
         }

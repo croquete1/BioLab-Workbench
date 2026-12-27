@@ -8,7 +8,7 @@ mod record;
 pub use capture::Capture;
 pub use files::{read_history_file, save_capture, save_report};
 pub use protocol::{parse_attempt, MAX_HISTORY_BYTES, MAX_HISTORY_STEPS};
-pub(crate) use record::HistoryPlan;
+pub(crate) use record::{HistoryPlan, ReviewedQueue};
 
 use super::{
     change::select, diff::compare_snapshots, AreaStatus, ChangedField, Job, QueueChange, State,

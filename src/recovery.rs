@@ -7,7 +7,9 @@ mod output;
 mod reconcile;
 
 pub use assessment::{AttemptId, CustodyCondition, CustodyReport, CustodyRow, ReconcileAction};
-pub use batch::{BatchError, ReconcileRequest, Reconciliation};
+pub use batch::{
+    BatchError, PendingObservation, ReconcileRequest, Reconciliation, TreeObservation,
+};
 pub use output::{OutputStream, MAX_OUTPUT_CHUNK_BYTES};
 
 use crate::queue::{

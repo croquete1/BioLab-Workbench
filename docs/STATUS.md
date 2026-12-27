@@ -22,6 +22,10 @@ Extensão da mesma reserva em `0e33c0338455ae937907be6af9498ee682211cf7`. Inclui
 
 Extensão da mesma reserva em `e2908cfd191ef07d662e49757935839811381f97` para o diagnóstico e a seleção de guardas em memória, em `src/recovery/`, com o mesmo formato de histórico, exemplo, testes e documentação. Distinguir a ausência de uma guarda da escrita incompleta, do inventário divergente e da remoção já observada. Dar a cada tarefa uma correspondência explícita com a tentativa e com a observação da árvore, sem depender da posição em vetores. Exigir cobertura exata do lote, preservar tarefas alheias e reaproveitar os controlos existentes. Sem nova autorização, adoção de áreas órfãs ou serialização de guardas.
 
+Revisão do lote em `97e19ded929214eca0848cb809422d5477f365b8`. A preparação do pedido ainda mantinha um empréstimo exclusivo da fila durante a espera. Na mesma reserva, exigir que o chamador possa continuar a usar a fila ou fechá-la enquanto aguarda observações. A gravação deve recusar qualquer mudança de abertura ou de fotografia antes da primeira remoção, incluindo alterações a tarefas fora do pedido.
+
+No ensaio local com duas filas sintéticas e IDs iguais, a seleção da segunda ainda aceitava o par numérico e o estado de observação da primeira. Exigir também a correlação em memória com o lote original, incluindo perante outro pedido idêntico na mesma abertura. Manter a responsabilidade do supervisor de confiança pela observação real. Separar ainda uma falha de transporte do recibo após publicação de uma falha anterior à publicação.
+
 ## F02.2 · Armazenamento durante a custódia
 
 Continuação local da reserva #11 pelo agente em `codex/f02-11-supervisao-nativa`, base `59d6e826b598e05fefa8d91c84acb31074b3ce14`, referência local de main `6fc9b2ace7e4bc77f627f80f83c955e0c932fe49`. Fila Rust, persistência, escrita por blocos, testes da recuperação, cobertura e documentação. Mantém-se o percurso local sem consultas remotas, GitHub Actions ou publicação.

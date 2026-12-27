@@ -4,7 +4,7 @@ mod history;
 
 use super::{
     append_queue_json, append_workspace_inventory_json, history_options::HistoryOptions, invalid,
-    read_bounded, CliError, USAGE,
+    read_bounded, CliError, CliReply, USAGE,
 };
 use biolab_core::{queue, recovery_view, workspace, SCHEMA_VERSION};
 use std::ffi::OsString;
@@ -90,11 +90,11 @@ pub(super) fn response(
     command: &str,
     args: impl Iterator<Item = OsString>,
     input: &mut impl Read,
-) -> Result<String, CliError> {
+) -> Result<CliReply, CliError> {
     let mut output = String::new();
     let unavailable = |_| invalid("raiz de áreas inválida ou inventário inconclusivo");
     match parse(command, args)? {
-        Request::History(request, files) => request.response(input, files),
+        Request::History(request, files) => return request.response(input, files),
         Request::Jobs(Format::Legacy) => {
             let bytes = read_bounded(input, queue::MAX_FILE_BYTES as usize)?;
             let jobs = queue::parse_document(&bytes).map_err(|error| invalid(error.to_string()))?;
@@ -136,6 +136,7 @@ pub(super) fn response(
             recovery_view::html(&snapshot, &root, recovery_view::Source::Local).map_err(unavailable)
         }
     }
+    .map(CliReply::Content)
 }
 
 fn read_tracked(input: &mut impl Read) -> Result<queue::TrackedSnapshot, CliError> {
