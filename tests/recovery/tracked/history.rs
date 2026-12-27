@@ -370,16 +370,50 @@ fn omitted_steps_different_targets_and_changed_unselected_jobs_never_extend_a_ca
         .is_conflict());
     let third = extend(&second, "cancel\t1/1", &f).unwrap();
     assert_eq!(f.bytes(), before);
+    // Duas substituições podem devolver o mesmo inode da terceira captura.
+    // Mantê-lo vivo para isolar a divergência da tarefa do conflito de armazenamento.
+    let original = fs::File::open(&f.path).unwrap();
     let mut queue = Queue::open_tracked(&f.path).unwrap();
     queue.cancel_reviewed(&f.snapshot(), &[2]).unwrap();
     queue.submit("extra", "fixture").unwrap();
     drop(queue);
-    assert!(matches!(
-        extend(&third, "cancel\t2/1", &f),
-        Err(HistoryError::DifferentJob {
-            step: 3,
-            job_id: 4,
-            ..
-        })
-    ));
+    let result = extend(&third, "cancel\t2/1", &f);
+    drop(original);
+    assert!(
+        matches!(
+            result,
+            Err(HistoryError::DifferentJob {
+                step: 3,
+                job_id: 4,
+                ..
+            })
+        ),
+        "{result:?}"
+    );
+}
+
+#[test]
+fn unchanged_storage_identity_blocks_a_valid_step_even_if_contents_match() {
+    let (f, mut queue) = Fixture::new();
+    let _guards = f.pair(&mut queue);
+    let first = Capture::Begin.from_queue(&queue, &f.areas).unwrap();
+    drop(queue);
+    let original = f.path.with_extension("before");
+    fs::rename(&f.path, &original).unwrap();
+    fs::copy(&original, &f.path).unwrap();
+    drop(Queue::open_tracked(&f.path).unwrap());
+    let interrupted = f.bytes();
+    assert!(extend(&first, "interrupt", &f).is_ok());
+
+    // Mesmos bytes válidos com a identidade anterior. Simula a reutilização
+    // sem depender da ordem de alocação do sistema de ficheiros.
+    fs::write(&original, &interrupted).unwrap();
+    fs::remove_file(&f.path).unwrap();
+    fs::rename(&original, &f.path).unwrap();
+    assert_eq!(
+        extend(&first, "interrupt", &f),
+        Err(HistoryError::DifferentStorage(1))
+    );
+    assert_eq!(f.bytes(), interrupted);
+    assert_eq!(f.snapshot().binding_count(), 2);
 }

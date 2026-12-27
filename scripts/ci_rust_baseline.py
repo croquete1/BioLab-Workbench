@@ -303,6 +303,7 @@ COMMON = {
         'rejects_invalid_input_versions_and_arguments_without_output',
     )),
     'tests/recovery.rs': frozenset((
+        'tracked::history::unchanged_storage_identity_blocks_a_valid_step_even_if_contents_match',
         'refusal::archive_io_refusal_during_review_leaves_queue_and_attempts_intact',
         'refusal::continuation::each_confirmed_unlink_advances_the_original_inventory_once',
         'refusal::continuation::late_changes_to_remaining_or_removed_entries_revoke_the_continuation',
