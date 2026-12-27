@@ -6,6 +6,8 @@ mod changes;
 mod fixture_log;
 #[path = "queue_cli/history.rs"]
 mod history;
+#[path = "queue_cli/hold.rs"]
+mod hold;
 #[path = "queue_cli/scratch.rs"]
 mod scratch;
 

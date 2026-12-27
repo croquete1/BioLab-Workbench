@@ -5,6 +5,7 @@ use super::{
     TaskWorkspace, WorkspaceError, MAX_MARKER_BYTES, OWNER_MARKER,
 };
 use std::collections::BTreeMap;
+use std::ffi::OsString;
 use std::fs;
 use std::path::Path;
 
@@ -115,6 +116,29 @@ pub(crate) fn require_scan_capacity(root: &Path, additional: usize) -> Result<()
 }
 
 pub(crate) fn scan_root(root: &Path, expected: Option<FileId>) -> Result<RootScan, WorkspaceError> {
+    scan(root, expected, None)
+}
+
+/// Só durante a revisão. Nomes nativos sem conversões com perda e, se
+/// observado, o ID da pasta candidata mesmo quando falta o marcador.
+/// Não abrir entradas alheias nem incluir os seus nomes num relatório.
+#[derive(PartialEq, Eq)]
+pub(crate) struct ReviewScan {
+    pub(crate) inventory: RootScan,
+    entries: BTreeMap<OsString, Option<FileId>>,
+}
+
+pub(crate) fn review_root(root: &Path, expected: FileId) -> Result<ReviewScan, WorkspaceError> {
+    let mut entries = BTreeMap::new();
+    let inventory = scan(root, Some(expected), Some(&mut entries))?;
+    Ok(ReviewScan { inventory, entries })
+}
+
+fn scan(
+    root: &Path,
+    expected: Option<FileId>,
+    mut entries: Option<&mut BTreeMap<OsString, Option<FileId>>>,
+) -> Result<RootScan, WorkspaceError> {
     let original_id = directory_id(root).map_err(|_| WorkspaceError::InvalidRoot)?;
     if expected.is_some_and(|id| id != original_id) {
         return Err(WorkspaceError::IdentityChanged);
@@ -132,6 +156,8 @@ pub(crate) fn scan_root(root: &Path, expected: Option<FileId>) -> Result<RootSca
     let mut candidates = BTreeMap::new();
     let mut unclassified_entries = 0_usize;
     let mut scanned = 0_usize;
+    // Além do máximo de 10 000 entradas, limitar os bytes retidos em memória.
+    let mut remaining_name_bytes = 8 * 1024 * 1024_usize;
     for entry in fs::read_dir(&canonical)? {
         scanned = scanned
             .checked_add(1)
@@ -139,22 +165,23 @@ pub(crate) fn scan_root(root: &Path, expected: Option<FileId>) -> Result<RootSca
         if scanned > MAX_WORKSPACE_SCAN_ENTRIES {
             return Err(WorkspaceError::TooManyEntries);
         }
-        let entry = entry?;
-        let Some(name) = entry.file_name().to_str().map(str::to_owned) else {
+        let native = entry?.file_name();
+        let mut observed = None;
+        if let Some(name) = native.to_str().filter(|n| is_generated_workspace_name(n)) {
+            let stamp = observe(&canonical.join(name), expected_device, &mut observed);
+            if candidates.insert(name.to_owned(), stamp).is_some() {
+                return Err(WorkspaceError::IdentityChanged);
+            }
+        } else {
             unclassified_entries += 1;
-            continue;
-        };
-        if !is_generated_workspace_name(&name) {
-            unclassified_entries += 1;
-            continue;
         }
-
-        let path = canonical.join(&name);
-        if candidates
-            .insert(name, observe(&path, expected_device))
-            .is_some()
-        {
-            return Err(WorkspaceError::IdentityChanged);
+        if let Some(names) = entries.as_deref_mut() {
+            remaining_name_bytes = remaining_name_bytes
+                .checked_sub(native.len())
+                .ok_or(WorkspaceError::TooManyEntries)?;
+            if names.insert(native, observed).is_some() {
+                return Err(WorkspaceError::IdentityChanged);
+            }
         }
     }
     if directory_id(root)? != original_id || directory_id(&canonical)? != original_id {
@@ -169,6 +196,7 @@ pub(crate) fn scan_root(root: &Path, expected: Option<FileId>) -> Result<RootSca
 fn observe(
     directory: &Path,
     expected_device: Option<u64>,
+    observed: &mut Option<FileId>,
 ) -> Result<AreaStamp, WorkspaceMarkerStatus> {
     use WorkspaceMarkerStatus::{Unobservable, UnsafeOrChanged};
     let metadata = fs::symlink_metadata(directory).map_err(|_| Unobservable)?;
@@ -176,6 +204,7 @@ fn observe(
         return Err(UnsafeOrChanged);
     }
     let id = file_id(directory, &metadata).map_err(|_| Unobservable)?;
+    *observed = Some(id);
     let marker = directory.join(OWNER_MARKER);
     let result = match fs::symlink_metadata(&marker) {
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => {

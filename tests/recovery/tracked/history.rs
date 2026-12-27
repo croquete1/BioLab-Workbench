@@ -417,3 +417,49 @@ fn unchanged_storage_identity_blocks_a_valid_step_even_if_contents_match() {
     assert_eq!(f.bytes(), interrupted);
     assert_eq!(f.snapshot().binding_count(), 2);
 }
+
+#[test]
+fn an_exact_history_with_a_real_release_cannot_prove_retention_since_an_earlier_step() {
+    use biolab_core::queue::history::{check_recovery_hold, save_capture};
+    let (f, mut queue) = Fixture::new();
+    let [mut first, second] = f.pair(&mut queue);
+    let initial = Capture::Begin.from_queue(&queue, &f.areas).unwrap();
+    let reference = f.path.with_extension("before.tsv");
+    save_capture(&reference, initial.as_bytes()).unwrap();
+    drop(queue);
+    let mut queue = Queue::open_tracked(&f.path).unwrap();
+    let interrupted = Capture::After {
+        previous: initial.as_bytes(),
+        decision: "interrupt",
+    }
+    .from_queue(&queue, &f.areas)
+    .unwrap();
+    let capture = first.recovery(&queue).unwrap();
+    queue.recover_custodied(vec![(capture, EMPTY)]).unwrap();
+    drop(queue);
+    let released = extend(&interrupted, "reconcile\tretry/1/1", &f).unwrap();
+    let released_path = f.path.with_extension("released.tsv");
+    save_capture(&released_path, released.as_bytes()).unwrap();
+    drop(second);
+    let output = f.path.with_extension("output.tsv");
+    let review = biolab_core::queue::ChangeReview::prepare(
+        &f.path,
+        &f.areas,
+        biolab_core::queue::QueueChange::CancelInterrupted(&[(2, 1)]),
+    )
+    .unwrap();
+    review
+        .with_history(Some(&released_path), &output)
+        .unwrap()
+        .record()
+        .unwrap();
+    let saved = f.bytes();
+    let check =
+        |base: &std::path::Path| check_recovery_hold(base, &output, &f.path, &f.areas, &[(2, 1)]);
+    assert_eq!(check(&reference), Err(HistoryError::HoldConflict));
+    let report = check(&released_path).unwrap();
+    assert_eq!((report.previous_steps, report.new_steps), (2, 1));
+    assert_eq!((report.newly_interrupted, report.newly_cancelled), (0, 1));
+    assert_eq!((report.pending_terminal, report.retained_bindings), (1, 1));
+    assert_eq!(f.bytes(), saved);
+}

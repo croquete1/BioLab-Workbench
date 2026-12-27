@@ -48,6 +48,8 @@ Uma pasta reconhecível e uma contagem correta de tarefas não detetam a troca d
 
 Mesmo com o bloqueio cooperativo, uma cópia no mesmo nome pode substituir o ficheiro aberto. Comparar a identidade do objeto e os bytes antes de publicar e antes de iniciar uma limpeza. A identidade isolada não deteta edição no mesmo ficheiro. Os bytes isolados não detetam a substituição por uma cópia. Estas verificações não dispensam diretórios estáveis e protegidos.
 
+Uma decisão antiga permaneceu aplicável depois de mudar o nome de uma entrada desconhecida ou de substituir uma pasta sem marcador. A contagem e o estado de erro não mudaram. Na revisão interativa guardar os nomes nativos apenas em memória e reter a identidade observável da pasta mesmo sem marcador. Depois de perder a guarda, [conferir as associações](QUEUE-RECOVERY.md#perda-de-todas-as-guardas-de-áreas-com-nome) a partir da referência anterior, incluindo as decisões e a fila completa. No código que distingue todas as variantes de `HistoryError` tratar `InvalidHold` como entrada inválida e `HoldConflict` e `UnresolvedAreas` como divergências. Nenhuma destas situações permite limpar.
+
 ### Escrita e retoma com custódia
 
 Uma falha na abertura exclusiva de um marcador nunca dá posse do nome que causou o conflito. Conservar a identidade do ficheiro aberto desde a criação. Exercitar também uma cópia com os mesmos bytes, uma escrita curta e um pânico antes da entrega. Em caso de dúvida, preservar a entrada e impedir a retoma.

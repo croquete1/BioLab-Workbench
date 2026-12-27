@@ -146,9 +146,16 @@ impl Prepared<'_> {
 impl RecoveryHistory {
     /// Uma única observação da raiz, sob o bloqueio da fila. Um nome antigo
     /// observado outra vez não estabelece a identidade do objeto atual.
-    pub fn inspect_current(mut self, path: &Path, root: &Path) -> Result<Self, HistoryError> {
-        let queue = preview(path)?;
-        if identity(&queue)? != self.observed_ids
+    pub fn inspect_current(self, path: &Path, root: &Path) -> Result<Self, HistoryError> {
+        self.inspect_locked(&preview(path)?, root)
+    }
+
+    pub(super) fn inspect_locked(
+        mut self,
+        queue: &Queue,
+        root: &Path,
+    ) -> Result<Self, HistoryError> {
+        if identity(queue)? != self.observed_ids
             || queue.jobs() != self.snapshot.jobs()
             || queue.tracking() != Some(&self.snapshot.tracking)
         {
@@ -160,7 +167,6 @@ impl RecoveryHistory {
         queue
             .check_document()
             .map_err(|_| HistoryError::CurrentChanged)?;
-        drop(queue);
         let mut remaining = report
             .areas
             .iter()

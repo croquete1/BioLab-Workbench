@@ -836,11 +836,12 @@ class MetadataEndToEndTests(unittest.TestCase):
         binary = CORE.parent / 'examples' / ('recovery_review' + CORE.suffix)
         with tempfile.TemporaryDirectory() as directory:
             env = dict(os.environ, TMPDIR=directory, TMP=directory, TEMP=directory)
-            for arguments in ([], ['--preview'], ['--practice'], ['extra'], ['--preview', 'extra']):
+            for arguments in ([], ['--preview'], ['--practice'], ['--practice-hold'],
+                              ['extra'], ['--preview', 'extra'], ['--practice-hold', 'extra']):
                 result = subprocess.run([str(binary), *arguments], cwd=directory, env=env,
                                         input=b'', capture_output=True, timeout=15)
                 self.assertEqual(list(Path(directory).iterdir()), [])
-                if 'extra' in arguments or '--practice' in arguments:
+                if 'extra' in arguments or '--practice' in arguments or '--practice-hold' in arguments:
                     self.assertEqual((result.returncode, result.stdout), (1, b''))
                     continue
                 self.assertEqual((result.returncode, result.stderr), (0, b''))
@@ -867,6 +868,62 @@ class MetadataEndToEndTests(unittest.TestCase):
                 for forbidden in ('unsafe-inline', 'unsafe-eval', 'src=', '<script', '<form',
                                   'http:', 'https:', '_biolab-owner'):
                     self.assertNotIn(forbidden, html)
+
+            if sys.platform == 'linux':
+                self.exercise_recovery_terminal(binary, Path(directory), env)
+
+    def exercise_recovery_terminal(self, binary: Path, folder: Path, env: dict[str, str]) -> None:
+        # Só a demonstração fechada, sem parâmetros de caminho. Não simular
+        # decisões no comando que pode modificar filas do operador.
+        for mode, count, outcomes in (
+            ('--practice-hold', 1, ('Sem gravação.', 'Nenhum cancelamento.',
+                                     '1/1 interrompida. Só 2/1 cancelada.')),
+            ('--practice', 2, ('sem registar interrupções.', 'sem novos cancelamentos.',
+                                'Tarefas 1 e 4 canceladas.')),
+        ):
+            for last, result in enumerate(outcomes):
+                with self.subTest(mode=mode, steps=last):
+                    master, slave = os.openpty()
+                    try:
+                        with subprocess.Popen([binary, mode], stdin=slave, stdout=slave,
+                                              stderr=subprocess.PIPE, cwd=folder, env=env) as child:
+                            self.recovery_dialogue(child, master, count, last, result)
+                    finally:
+                        os.close(slave)
+                        os.close(master)
+                    self.assertEqual(list(folder.iterdir()), [])
+
+    def recovery_dialogue(self, child: subprocess.Popen, master: int, count: int,
+                          last: int, result: str) -> None:
+        import select
+        import time
+
+        deadline = time.monotonic() + 15
+        seen = bytearray()
+
+        def receive(expected: str) -> None:
+            while expected.encode() not in seen:
+                self.assertLess(len(seen), 8192)
+                self.assertLess(time.monotonic(), deadline)
+                if select.select([master], [], [], 0.1)[0]:
+                    seen.extend(os.read(master, 1024))
+                elif child.poll() is not None:
+                    self.fail(f'A demonstração terminou antes de {expected!r}')
+
+        try:
+            for index, phrase in enumerate(('INTERROMPER 2', f'CANCELAR {count}')):
+                receive(f'«{phrase}»')
+                reply = (phrase if last > index else 'q').encode() + b'\n'
+                self.assertEqual(os.write(master, reply), len(reply))
+                if last == index:
+                    break
+            receive(result)
+            self.assertEqual(child.wait(timeout=3), 0)
+            self.assertEqual(child.stderr.read(1024), b'')
+        finally:
+            if child.poll() is None:
+                child.kill()
+                child.wait(timeout=3)
 
     def history_example(self, arguments):
         built = run(['cargo', '+1.100.1', 'build', '--locked', '--offline',

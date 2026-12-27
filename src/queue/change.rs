@@ -10,7 +10,7 @@ use super::{
     sync_parent, AreaReview, OpenMode, Queue, QueueError, RecoveryReport, State, TrackedSnapshot,
     MAX_JOBS,
 };
-use crate::workspace::inventory::{scan_root, RootScan};
+use crate::workspace::inventory::{review_root, ReviewScan};
 use crate::workspace::WorkspaceError;
 use std::collections::BTreeSet;
 use std::fmt;
@@ -91,7 +91,7 @@ pub struct ChangeReview {
     root: PathBuf,
     origin: Origin,
     snapshot: TrackedSnapshot,
-    scan: RootScan,
+    scan: ReviewScan,
     report: RecoveryReport,
     ids: BTreeSet<u64>,
     destination: State,
@@ -105,8 +105,8 @@ impl ChangeReview {
         let (ids, destination) = select(queue.jobs(), change)?;
         let snapshot = TrackedSnapshot::from_open_queue(&queue)?;
         let root = std::path::absolute(root).map_err(QueueError::Io)?;
-        let scan = scan_root(&root, Some(snapshot.tracking.root))?;
-        let report = describe_scan(snapshot.jobs(), &snapshot.tracking, scan.clone());
+        let scan = review_root(&root, snapshot.tracking.root)?;
+        let report = describe_scan(snapshot.jobs(), &snapshot.tracking, scan.inventory.clone());
         queue.check_document()?;
         Ok(Self {
             path: queue.path.clone(),
@@ -203,7 +203,7 @@ impl ChangeReview {
             .map_err(ChangeError::History)?;
         // A preparação de um histórico longo pode demorar. Conferir as áreas
         // depois dessa leitura e imediatamente antes da decisão.
-        if scan_root(&self.root, Some(self.snapshot.tracking.root))? != self.scan {
+        if review_root(&self.root, self.snapshot.tracking.root)? != self.scan {
             return Err(ChangeError::Changed);
         }
         queue.check_document()?;

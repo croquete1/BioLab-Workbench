@@ -3,6 +3,7 @@
 mod capture;
 mod comparison;
 mod files;
+mod hold;
 mod inspection;
 mod protocol;
 mod record;
@@ -10,6 +11,7 @@ mod record;
 pub use capture::Capture;
 pub use comparison::{ComparisonKind, HistoryChange, HistoryComparison, JobPosition};
 pub use files::{read_history_file, save_capture, save_report};
+pub use hold::{check_recovery_hold, RecoveryHold};
 pub use inspection::{InspectedJob, PreviousName, RecoveryInspection};
 pub use protocol::{parse_attempt, MAX_HISTORY_BYTES, MAX_HISTORY_STEPS};
 pub(crate) use record::{HistoryPlan, ReviewedQueue};
@@ -38,6 +40,9 @@ pub enum HistoryError {
     },
     Unavailable,
     CurrentChanged,
+    InvalidHold,
+    HoldConflict,
+    UnresolvedAreas,
     DifferentContext,
     InputChanged,
     DestinationChanged,
@@ -53,6 +58,8 @@ impl HistoryError {
                 | Self::DifferentStorage(_)
                 | Self::DifferentJob { .. }
                 | Self::CurrentChanged
+                | Self::HoldConflict
+                | Self::UnresolvedAreas
                 | Self::DifferentContext
                 | Self::InputChanged
                 | Self::DestinationChanged
@@ -84,6 +91,13 @@ impl fmt::Display for HistoryError {
             }
             Self::Unavailable => out.write_str("fila ou inventário local indisponível"),
             Self::CurrentChanged => out.write_str("a fila atual diverge da última fotografia"),
+            Self::InvalidHold => out.write_str("seleção de cancelamentos inválida"),
+            Self::HoldConflict => {
+                out.write_str("o histórico não conserva as associações e decisões esperadas")
+            }
+            Self::UnresolvedAreas => out.write_str(
+                "áreas divergentes ou entradas adicionais. Preserve a raiz e reveja o inventário",
+            ),
             Self::DifferentContext => {
                 out.write_str("as fotografias não partilham a pasta, o bloqueio e a raiz")
             }

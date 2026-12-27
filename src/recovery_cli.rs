@@ -53,6 +53,7 @@ fn parse(command: &str, mut args: impl Iterator<Item = OsString>) -> Result<Requ
     let request = match command {
         "capture-recovery-history"
         | "compare-recovery-history"
+        | "check-recovery-hold"
         | "check-tracked-history"
         | "describe-recovery-history"
         | "review-recovery-history" => {

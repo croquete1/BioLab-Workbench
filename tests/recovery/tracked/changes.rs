@@ -235,3 +235,43 @@ fn a_new_candidate_or_replaced_marker_invalidates_the_decision_even_on_another_j
     assert_eq!(before, f.bytes());
     assert!(relocated.join("attempt-1-2-3").is_dir());
 }
+
+#[test]
+fn same_counts_do_not_hide_a_different_unclassified_name_during_review() {
+    let f = running();
+    let dir = f.areas.join("entrada privada A");
+    let other = f.areas.join("entrada privada B");
+    let archive = f.path.with_extension("after.tsv");
+    fs::create_dir(&dir).unwrap();
+    fs::write(dir.join("data"), b"unclassified").unwrap();
+    let before = f.bytes();
+    let review = interrupt(&f).with_history(None, &archive).unwrap();
+    assert_eq!(review.report().unclassified_entries, 1);
+    fs::rename(&dir, &other).unwrap();
+    assert!(matches!(review.record(), Err(ChangeError::Changed)));
+    assert_eq!(f.bytes(), before);
+    assert!(!archive.exists());
+    assert_eq!(fs::read(other.join("data")).unwrap(), b"unclassified");
+    // O operador ainda pode registar a interrupção após uma nova observação.
+    interrupt(&f).record().unwrap();
+    assert_eq!(fs::read(other.join("data")).unwrap(), b"unclassified");
+}
+
+#[test]
+fn a_new_directory_with_the_same_missing_marker_cannot_receive_an_old_decision() {
+    let f = running();
+    let second = f.folders()[1].clone();
+    let marker = f.path.with_extension("marker");
+    let previous = f.path.with_extension("area");
+    fs::rename(second.join(OWNER_MARKER), marker).unwrap();
+    interrupt(&f).record().unwrap();
+    let before = f.bytes();
+    let review = cancellation(&f, &[(1, 1)]).unwrap();
+    fs::rename(&second, &previous).unwrap();
+    fs::create_dir(&second).unwrap();
+    fs::write(second.join("foreign"), b"other").unwrap();
+    assert!(matches!(review.record(), Err(ChangeError::Changed)));
+    assert_eq!(f.bytes(), before);
+    assert_eq!(fs::read(second.join("foreign")).unwrap(), b"other");
+    assert_eq!(fs::read(previous.join("out/item")).unwrap(), b"two");
+}

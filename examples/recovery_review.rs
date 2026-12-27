@@ -2,6 +2,9 @@
 //! inteira pertence à demonstração. Nenhum modo recebe um caminho do operador.
 #![forbid(unsafe_code)]
 
+#[path = "support/recovery_hold.rs"]
+mod hold;
+
 use biolab_core::{
     queue::{ChangeReview, ProcessCleanup, Queue, QueueChange, State, TrackedSnapshot},
     recovery_view::{self, terminal::confirm, Source},
@@ -18,6 +21,7 @@ enum Mode {
     Report,
     Preview,
     Practice,
+    PracticeHold,
 }
 
 fn decide(review: &ChangeReview) -> io::Result<bool> {
@@ -47,11 +51,15 @@ fn review(root: &Path, mode: Mode) -> Result<String, Box<dyn Error>> {
         max_entries: 2,
     };
     let mut requests = Vec::new();
-    for job in queue.jobs().iter().take(4) {
+    let count = if mode == Mode::PracticeHold { 2 } else { 4 };
+    for job in queue.jobs().iter().take(count) {
         requests.push((job.clone(), OutputPlan::new(&["item"], quota)?));
     }
     let mut owners = queue.start_custodied_batch(&areas, requests)?;
     owners[0].write_output(&queue, "item", b"fixture")?;
+    if mode == Mode::PracticeHold {
+        return hold::practice(&path, &areas, queue, owners);
+    }
     queue.cancel(2)?;
     queue.interrupt(3)?;
     // Nenhum processo foi iniciado. A prova de libertação não chega à fila.
@@ -119,10 +127,12 @@ fn demo() -> Result<(), Box<dyn Error>> {
     let mode = match (args.next(), args.next()) {
         (None, None) => Mode::Report,
         (Some(arg), None) if arg == "--preview" => Mode::Preview,
-        (Some(arg), None)
-            if arg == "--practice" && io::stdin().is_terminal() && io::stdout().is_terminal() =>
-        {
-            Mode::Practice
+        (Some(arg), None) if io::stdin().is_terminal() && io::stdout().is_terminal() => {
+            match arg.to_str() {
+                Some("--practice") => Mode::Practice,
+                Some("--practice-hold") => Mode::PracticeHold,
+                _ => return Err("opção inválida".into()),
+            }
         }
         _ => return Err("opção inválida".into()),
     };

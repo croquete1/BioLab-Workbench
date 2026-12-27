@@ -1,5 +1,6 @@
 //! Capturas privadas e relatórios sem chaves, nomes de pastas ou caminhos.
 mod comparison;
+mod hold;
 use super::{
     bounded_report, invalid, page, parse_offset, read_bounded, CliError, CliReply, HistoryOptions,
     USAGE,
@@ -16,6 +17,7 @@ use std::io::{IsTerminal, Read};
 use std::path::PathBuf;
 
 pub(super) enum Request {
+    Hold(hold::Request),
     Capture(PathBuf, PathBuf, String),
     Read(Report, Option<(PathBuf, PathBuf)>),
 }
@@ -74,6 +76,7 @@ impl Request {
                 location(args.next())?,
                 selection(args)?,
             )),
+            "check-recovery-hold" => Ok(Self::Hold(hold::Request::parse(args)?)),
             "check-tracked-history" => Ok(Self::Read(Report::Check, None)),
             "compare-recovery-history" => Ok(Self::Read(
                 Report::Compare(comparison::Request::parse(args)?),
@@ -114,6 +117,7 @@ impl Request {
             None => read_bounded(input, MAX_HISTORY_BYTES),
         };
         let (report, paths) = match self {
+            Self::Hold(request) => return request.response(files),
             Self::Read(report, paths) => (report, paths),
             Self::Capture(path, root, line) => {
                 if files.output.is_none() && std::io::stdout().is_terminal() {

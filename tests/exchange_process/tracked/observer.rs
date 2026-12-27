@@ -3,7 +3,7 @@
 use super::{launch, with_supervisor_loss};
 use crate::{ChildGuard, FIXTURE_TIMEOUT};
 use biolab_core::queue::history::{
-    read_history_file, save_capture, Capture, HistoryError, RecoveryHistory,
+    check_recovery_hold, read_history_file, save_capture, Capture, HistoryError, RecoveryHistory,
 };
 use biolab_core::queue::{
     check_tracked_reopening, ProcessCleanup, Queue, QueueError, RecoveryError, State,
@@ -248,6 +248,17 @@ fn loss_of_every_custodian_preserves_the_interrupted_queue_and_partial_output() 
     });
     assert_eq!(observed, ProcessCleanup::ConfirmedEmpty);
     verify_history(&history, &path, &areas, false);
+    let after = root.join("after.tsv");
+    let before = root.join("before.tsv");
+    save_capture(&after, history.as_bytes()).unwrap();
+    let hold = check_recovery_hold(&before, &after, &path, &areas, &[(2, 1)]).unwrap();
+    assert_eq!((hold.newly_interrupted, hold.newly_cancelled), (2, 1));
+    assert_eq!((hold.interrupted, hold.pending_terminal), (1, 1));
+    assert_eq!(hold.retained_bindings, 2);
+    assert_eq!(
+        check_recovery_hold(&before, &after, &path, &areas, &[(1, 1)]),
+        Err(HistoryError::HoldConflict)
+    );
     assert_eq!(
         initial,
         read_history_file(&root.join("before.tsv")).unwrap()

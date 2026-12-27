@@ -42,6 +42,18 @@ pub(super) struct Input {
 }
 
 impl Input {
+    /// Quando a identidade da raiz já é conhecida, rejeitar uma entrada
+    /// dentro das áreas antes da primeira leitura do ficheiro.
+    pub(super) fn outside(path: &Path, root: FileId) -> Result<Self, HistoryError> {
+        let path = absolute(path)?;
+        let parent = storage_parent(&path, root).map_err(|_| FileUnavailable)?;
+        let input = Self::load(&path)?;
+        if input.parent != parent {
+            return Err(InputChanged);
+        }
+        Ok(input)
+    }
+
     pub(super) fn load(path: &Path) -> Result<Self, HistoryError> {
         Self::bounded(path, MAX_HISTORY_BYTES)
     }

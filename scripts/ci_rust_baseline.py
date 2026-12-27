@@ -279,6 +279,9 @@ COMMON = {
         'unrecognized_sidecars_are_preserved_without_recovery',
     )),
     'tests/queue_cli.rs': frozenset((
+        'hold::the_check_requires_two_external_files_and_never_opens_a_destination',
+        'hold::the_reference_the_live_queue_and_the_expected_attempts_must_all_agree',
+        'hold::unknown_entries_missing_markers_and_a_replaced_queue_prevent_a_positive_check',
         'scratch::describing_the_live_scratch_pair_has_no_effect_even_while_locked',
         'scratch::legacy_scratch_is_read_only_without_keys_identities_or_process_claims',
         'scratch::publication_check_distinguishes_both_possible_images_from_a_valid_but_unrelated_queue',
@@ -326,6 +329,9 @@ COMMON = {
         'rejects_invalid_input_versions_and_arguments_without_output',
     )),
     'tests/recovery.rs': frozenset((
+        'tracked::changes::a_new_directory_with_the_same_missing_marker_cannot_receive_an_old_decision',
+        'tracked::changes::same_counts_do_not_hide_a_different_unclassified_name_during_review',
+        'tracked::history::an_exact_history_with_a_real_release_cannot_prove_retention_since_an_earlier_step',
         'scratch::an_old_well_formed_queue_cannot_resurrect_a_completed_delivery_after_owner_loss',
         'scratch::another_queue_or_a_replaced_record_cannot_complete_the_current_attempt',
         'scratch::checkpoint_must_be_present_private_bounded_and_current_before_any_recovery',
