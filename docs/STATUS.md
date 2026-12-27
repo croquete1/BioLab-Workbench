@@ -22,6 +22,39 @@ Aceitação definida antes da implementação
 - Perante duas fotografias válidas mas incompatíveis, identificar todos os IDs e campos divergentes sem divulgar os valores. Recusar qualquer arranque que torne impossível enumerar a raiz dentro do limite do inventário.
 - Na integração A2 de metadados e respetivo controlo de cobertura Python, cruzar os 36 pares de estados com a projeção antiga e testar a demonstração, a política de conteúdo do HTML e a limpeza efetiva dos temporários.
 
+### Evidência da fila com áreas
+
+Revisão técnica por agente — não independente. Diff de `cf20a797198c4af897f115ece9494e3591a8dbee` até `803bbcbcc73d8cc7428f11531a871071e26fe217`. A implementação usa os commits `811e950` e `242d330`, a cobertura `c092402` e o [guia de utilização](QUEUE-RECOVERY.md) `803bbcb`. A validação seguinte é do SHA completo indicado, antes deste registo de evidência.
+
+A nova fila é opcional. O documento único conserva a tentativa e a identificação local da pasta. Depois de perder o supervisor, um observador com guarda original pode reconfirmar a árvore e a remoção. Sem a guarda, o cancelamento revisto preserva os ficheiros. O [relatório local](../src/recovery_view.rs) distingue metadados coincidentes, ausência observada e candidatos sem associação.
+
+Durante a revisão corrigi três riscos. Uma alteração externa da fila podia ser sobrescrita. A comparação por handle e bytes antes da publicação e da limpeza recusa também a troca por uma cópia idêntica com outra identidade. Uma confirmação terminal podia atravessar aberturas. Agora cada abertura exige nova captura e observação. Um prefixo de arranques podia exceder o teto do inventário. A preparação conta também entradas estranhas antes de criar a primeira área.
+
+Duas cópias completas e descartáveis do Git, sem remotos, com `git index-pack --stdin --strict`, `git fsck --full --strict` e HEAD conferido. Protocolo e comandos em [Validação](VALIDATION.md#supervisão-nativa-da-fila). Windows 11 x64 10.0.26200, CPython 3.14.4. Linux x86-64 Debian 13 em WSL2, CPython 3.13.5, imagem local `sha256:70dbf50b5d553898100308e1a24e282a75ccacee677a60364693d33cc8e5bc44` sem rede externa, UID 65534, sem capabilities, quatro CPUs, 6 GiB, limite de 512 processos. Raiz e montagem do pack e do registo Cargo só de leitura, cópia de teste em tmpfs.
+
+| Prova | Windows | Linux |
+|---|---|---|
+| Rust 1.100.1, rustfmt, Clippy estrito com compatibilidade MSRV, build normal e otimizado | Aprovado, PE | Aprovado, ELF |
+| 15 alvos Rust com os 23 novos casos obrigatórios | 324 aprovados, 8 omissões previstas | 328 aprovados, 8 omissões previstas |
+| Release de processos, fila, CLI, recuperação e áreas | 17 + 46 + 15 + 49 + 29 | 17 + 48 + 15 + 49 + 31 |
+| Recusa do SO na primeira e na segunda área, interrupção e conclusão terminal | Erro 32, fila preservada | Erro 13, fila preservada |
+| Dez rondas de supervisão | 70/70, zero processos das fixtures nas consultas CIM antes e depois | 70/70, duas tarefas no cgroup antes e depois de cada ronda |
+| Seleção de validação, dependências, documentação, processos e pacote de fonte | 164/164 | 163 aprovados e uma omissão específica de Windows |
+| Integrações de metadados | 24/24 | 24/24 |
+| Rust 1.89.0 e 1.90.0 | `NOT_RUN`, versões ausentes | `NOT_RUN`, versões ausentes |
+
+A prova adicional Windows com Rust 1.95.0 em destino separado passou os 15 alvos com 324 aprovações e oito omissões previstas. As três dependências externas conservam versão e checksum e aparecem sem retirada na cache. `cargo audit --no-fetch --no-yanked` passou com a base local de 1 691 avisos, revisão `3efcfee55d810116c8a14adfd04077b56cf006b0`. A atualidade externa não foi verificada. O ZIP de fonte gerado nas duas cópias teve o mesmo SHA-256 `ed3fd8ffad22141af12e2b79c853aba0e9b2913630de8dfdb318c37d5352fd1e`.
+
+Na medição funcional adicional, os binários otimizados produziram os mesmos bytes nas 79 páginas das duas listas disjuntas de 10 000 IDs e nas 40 páginas de 10 000 tarefas com oito campos alterados. Foram conferidos ID, campos, contagens e posição seguinte de cada página. Os 48 pares de listas de 64 IDs esparsos com semente 74192 deram as diferenças previstas nos dois SO. A projeção A2 concordou nos 36 pares de estados. A troca isolada do marcador apenas foi detetada no formato com áreas.
+
+O HTML sintético passou em Chrome 159.0.8154.113 e Playwright 1.62.1 locais no Windows. Larguras 320, 390, 768 e 1366 px, navegação por Tab e Enter entre resumo e grupos, impressão com cinco linhas, sem transbordo horizontal, erros de consola ou pedidos externos observados. A prova de CSS confere o hash da política de conteúdo.
+
+Em Windows, `scripts.run_ci_tests unit` passou com 1 174 aprovações e dez omissões previstas. As baterias `browser` e `keyboard` passaram 16/16 e 33/33. Em Linux, `scripts.run_ci_tests unit` falhou com quatro erros de navegador nos percursos do caderno, 1 177 aprovações e três omissões. Não encontrei Chrome, Chromium ou Edge Linux utilizável nas imagens locais verificadas. Manter a sandbox ativa e repetir a bateria com um navegador Linux preexistente elegível.
+
+Na prova portátil complementar, o ZIP de 35 140 bytes produzido em Linux coincidiu com o de Windows (`d5dbb89684b144b46b09c972991335283d3f6956adf9879d96e66241aa391df5`). Os quatro percursos de `tests.portable_workspace` correram no Chrome de Windows com os argumentos verificados. Uma segunda cópia Linux confirmou a exportação real de 127 bytes com `scripts.workspace_notebook validate` (`2b73bc32f0e60c246baf0d884ef3630c961bfbaa9dd2e8cd013661f24bbe2dcd`). A prova portátil não substitui os quatro percursos nativos em falta.
+
+F02.2 e F02.3 abertas. Continuam 4/47 critérios e 1/14 fases. Falta a reconciliação de áreas quando também desaparece a guarda original. O próximo passo é estabelecer, com revisão independente, que provas de posse e de fim de todos os processos podem sobreviver à perda do observador. Até lá, preservar as áreas e bloquear a retoma sem guarda. A implementação exige uma raiz protegida contra alterações concorrentes e não fornece isolamento de produção. Sem integração, CI remoto, nova autorização, execução científica ou fecho de critérios.
+
 ## F02.2 e F02.3 · Perda de todas as guardas
 
 Reserva local #11 pelo agente em `codex/f02-11-supervisao-nativa` sobre `c8825f1c4f2aae68b2d457b607c002c74a98e145`. Âmbito nos testes de recuperação e de dependências, validadores de cobertura e documentação. Referência local de main em `6fc9b2ace7e4bc77f627f80f83c955e0c932fe49`. Sem atualização remota de reservas ou PRs.
