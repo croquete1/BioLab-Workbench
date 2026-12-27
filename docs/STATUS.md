@@ -29,7 +29,7 @@ Aceitação técnica do lote em Windows e Linux
 - F02.2 — demonstrar conservação da custódia durante falhas de processo, de escrita e de confirmação. Provar cancelamento e reconciliação sem repetição de efeitos nem alteração de tarefas alheias.
 - F02.3 — conferir saídas e quotas antes de produzir efeitos. Verificar concorrência, recusas reais e preservação de conteúdo sem prova de posse. Manter a revisão independente e a autorização aplicáveis antes de ativar isolamento ou execução de candidatos.
 
-O [CI de `d8eaa00e1286575710dc5df1da63494cf5237137`](https://github.com/croquete1/BioLab-Workbench/actions/runs/52142339696) passou as oito verificações de software em Windows e Linux. Inclui a fila transitória. Nesse SHA, as cópias completas reproduziram o mesmo ZIP de fontes, passaram 33 integrações de metadados e repetiram cinco vezes por sistema os três pontos de perda forçada do dono. O eco confinado é posterior. O [PR #597](https://github.com/croquete1/BioLab-Workbench/pull/597) identifica as provas por revisão. Não houve smoke científico.
+O [CI de `f4cdfe603936ec0362beea83f7378f988c9c7f25`](https://github.com/croquete1/BioLab-Workbench/actions/runs/52145464414) passou as oito verificações em Windows e Linux. Inclui a perda do supervisor do eco com filtro seccomp ou AppContainer. As cópias completas reproduziram o mesmo ZIP de fontes, passaram 33 integrações de metadados e repetiram 110 exercícios de supervisão por sistema. A [verificação física de cada extensão](QUEUE.md#reservas-físicas-do-eco-confinado) é posterior. O [PR #597](https://github.com/croquete1/BioLab-Workbench/pull/597) identifica as provas por revisão. Não houve smoke científico.
 
 ## Preparação noutras fases
 

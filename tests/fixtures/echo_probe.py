@@ -26,7 +26,8 @@ CANCELLED = 25
 PREFIX = b"contract\t1\n"
 BUNDLE = (
     "adapter-process.py", "echo_frame.py", "echo_limits.py", "echo_linux.py",
-    "echo_probe.py", "echo_profile.py", "echo_windows.py", "process_tree.py",
+    "echo_probe.py", "echo_profile.py", "echo_storage.py", "echo_windows.py",
+    "extent_linux.py", "extent_windows.py", "process_tree.py",
 )
 
 
@@ -131,24 +132,45 @@ def observe(child: subprocess.Popen, mode: str, frame: bytes) -> tuple[int, byte
     return 0, reply
 
 
+def _confined(frame: bytes) -> tuple[int, bytes]:
+    from tests.fixtures.echo_storage import reserve
+    # Nunca aplicar limites permanentes ao intérprete do runner.
+    limits.require(__name__ == "__main__")
+    try:
+        fields = echo_frame.parse_request(frame, attempt=True)
+    except ValueError:
+        return FAILED, b""
+    deadline = time.monotonic() + DEADLINE
+    payload = frame.partition(b"---\n")[2]
+    expected = echo_frame.response(*fields, payload, "echo")
+    with reserve(1) as (transfer_bytes,):
+        limits.require(time.monotonic() < deadline)
+        if sys.platform == "win32":
+            from tests.fixtures.echo_windows import roundtrip
+            observed = roundtrip(frame)
+            limits.require(observed == frame)
+        else:
+            limits.require(sys.platform == "linux")
+            code, observed = _python_worker("echo", frame)
+            if code != 0:
+                return code, b""
+            limits.require(observed == expected)
+        limits.require(time.monotonic() < deadline)
+        contents = transfer_bytes(observed.partition(b"---\n")[2])
+        limits.require(contents == payload)
+    limits.require(time.monotonic() < deadline)
+    return 0, echo_frame.response(*fields, contents, "echo")
+
+
 def supervise(mode: str, frame: bytes) -> tuple[int, bytes]:
-    limits.require(mode in MODES and 0 < len(frame) <= MAX_FRAME)
     limits.require(mode in MODES and 0 < len(frame) <= MAX_FRAME)
     require_descriptor()
     if mode == "confined":
-        if sys.platform == "win32":
-            from tests.fixtures.echo_windows import roundtrip
+        return _confined(frame)
+    return _python_worker(mode, frame)
 
-            try:
-                fields = echo_frame.parse_request(frame, attempt=True)
-            except ValueError:
-                return FAILED, b""
-            deadline = time.monotonic() + DEADLINE
-            observed = roundtrip(frame)
-            limits.require(observed == frame and time.monotonic() < deadline)
-            return 0, echo_frame.response(*fields, observed.partition(b"---\n")[2], "echo")
-        limits.require(sys.platform == "linux")
-        mode = "echo"
+
+def _python_worker(mode: str, frame: bytes) -> tuple[int, bytes]:
     if sys.platform == "linux":
         process_tree.become_subreaper()
     fixture = Path(__file__).resolve().with_name("adapter-process.py")

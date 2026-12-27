@@ -337,6 +337,21 @@ A [referência em memória](../src/workspace/contents.rs) reserva espaço antes 
 
 Os [testes](../tests/recovery/contents.rs) incluem ficheiros vazios, quotas somadas, alterações entre blocos, escrita interrompida e reabertura. A referência desaparece com a última guarda. O limite contabiliza os dados retidos e exclui metadados e buffers. A comparação exige uma raiz privada estável e não torna atómica a sequência de leitura e remoção.
 
+## Reservas físicas do eco confinado
+
+A [sonda](../tests/fixtures/echo_storage.py) reserva o espaço da **carga útil** antes de iniciar o trabalhador. Reserva 65 536 bytes mesmo para um eco vazio. O cabeçalho, os pipes e o ficheiro de estado têm limites separados. A reserva do supervisor não é partilhada com o filho. No teste de integração, a reserva Rust no destinatário é uma segunda verificação em espaço próprio.
+
+| Etapa | Linux x86-64 | Windows x64 |
+| --- | --- | --- |
+| Atribuir | [`posix_fallocate`](https://man7.org/linux/man-pages/man3/posix_fallocate.3.html) num inode sem nome. Verificar os blocos físicos e o tamanho depois de escrever. | Ficheiro exclusivo de eliminação ao fechar. Exigir [`AllocationSize` e `EndOfFile`](https://learn.microsoft.com/en-us/windows/win32/api/winbase/ns-winbase-file_standard_info) de 65 536 bytes, ligação única e ausência de compressão, pontos de reanálise e atributo esparso. |
+| Recusar excesso | Aplicar [`RLIMIT_FSIZE`](https://man7.org/linux/man-pages/man2/getrlimit.2.html) aos limites flexível e rígido do dono descartável. Exigir `EFBIG` ao escrever mais um byte. O trabalhador conserva o teto de zero. | Criar um [mapeamento sem nome](https://learn.microsoft.com/en-us/windows/win32/api/memoryapi/nf-memoryapi-createfilemappingw) com o comprimento exato. Manter a vista válida e exigir a recusa de [uma vista um byte maior](https://learn.microsoft.com/en-us/windows/win32/api/memoryapi/nf-memoryapi-mapviewoffile). Exigir também a recusa de escrita pelo handle de consulta. |
+| Entregar | Fechar o descritor de escrita. Conservar uma vista partilhada de tamanho fixo sem duplicar o descritor e uma referência `O_PATH` para verificar os atributos. | Fechar o handle de escrita. Só ficam a vista limitada, o mapeamento e o handle com `FILE_READ_ATTRIBUTES`. |
+| Confirmar | Recontar os blocos e conferir a identidade após sincronizar a vista. | Voltar a medir a atribuição após a escrita. Confirmar o desaparecimento do ficheiro após fecho. |
+
+A entrega é única, só no thread do dono e durante a vida da vista. É obrigatório reler e comparar os bytes. Um pedido excessivo invalida essa entrega. Os testes repetem a utilização, tentam entregar de outro thread e terminam o dono com as 32 reservas abertas. Em Windows, o teste exterior exige 32 nomes exclusivos sem acesso de leitura e zero entradas restantes. Em Linux, mede adicionalmente o [volume completo de teste](F02.md#esgotar-um-volume-descartável) quando disponível.
+
+Os limites são diferentes. A extensão limita cada objeto, a fila limita o número de reservas e o `tmpfs` de teste limita o volume inteiro. Não foi instalado um limite de volume na máquina do utilizador. Os metadados do sistema de ficheiros, a pasta privada do AppContainer e os ficheiros de outras aplicações não entram na soma das extensões. Estas provas não qualificam uma quota global para o produto.
+
 ## Escritas transitórias após perda do dono
 
 Use [`ScratchQueue`](../src/queue/scratch.rs) para conferir blocos que podem ser descartados por inteiro. O ensaio `scratch-roundtrip` compara os bytes com uma referência fornecida na própria tentativa. Só o estado e a chave local persistem. Não há instruções de processo, nomes de saída ou conteúdo recuperável no documento. A referência nunca é inferida a partir da saída recebida.

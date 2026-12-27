@@ -56,6 +56,9 @@ Alterações deliberadas da referência exigem revisão explícita.
 
 REQUIRED_TESTS = {
     'unit': frozenset((
+        'test_echo_storage.EchoStorageTests.test_exit_with_an_incomplete_reservation_releases_only_owned_objects',
+        'test_echo_storage.EchoStorageTests.test_fixed_capacity_denies_growth_and_single_use_survives_rejection',
+        'test_echo_storage.EchoStorageTests.test_killing_owner_releases_every_live_mapping',
         'test_echo_probe.EchoProbeTests.test_confined_descriptor_change_is_refused_before_any_process_or_profile',
         'test_echo_probe.EchoProbeTests.test_confined_invalid_request_never_produces_a_response',
         'test_echo_probe.EchoProbeTests.test_confined_roundtrip_preserves_every_byte_including_empty_and_full_payloads',

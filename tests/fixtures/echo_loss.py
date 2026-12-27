@@ -142,7 +142,11 @@ if __name__ == "__main__":
         if sys.argv[1:] == ["witness"]:
             witness()
         elif sys.argv[1:] == ["hold"]:
-            _supervisor()
+            from tests.fixtures.echo_storage import reserve
+
+            with reserve(1) as (ready,):
+                require(ready(b"proof") == b"proof")
+                _supervisor()
         else:
             raise SystemExit(64)
     except (OSError, ValueError, RuntimeError, subprocess.SubprocessError):
