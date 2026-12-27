@@ -8,6 +8,8 @@ pub use super::storage::snapshot::{
     MAX_PUBLICATION_BYTES,
 };
 
+#[cfg(any(test, windows))]
+pub mod allocation;
 pub mod echo;
 mod lease;
 mod slot;
@@ -55,6 +57,7 @@ pub enum ScratchError {
     Observation(RecoveryError),
     Selection,
     UnexpectedEntry,
+    AllocationUnconfirmed,
 }
 
 impl fmt::Display for ScratchError {
@@ -63,6 +66,7 @@ impl fmt::Display for ScratchError {
             Self::Queue(_) => "não foi possível confirmar a fila",
             Self::Storage(_) => "a reserva ou a escrita não foi confirmada",
             Self::Observation(_) => "a observação não confirma a libertação",
+            Self::AllocationUnconfirmed => "atribuição física por confirmar",
             Self::Selection => "seleção de tentativas inválida",
             Self::UnexpectedEntry => "o conteúdo da pasta privada divergiu",
         })
@@ -150,6 +154,8 @@ impl LossReview {
 /// no retorno por erro. A saída forçada não depende da execução de Drop.
 pub struct ScratchQueue {
     slots: BTreeMap<u64, Slot>,
+    #[cfg(windows)]
+    meter: Option<allocation::WindowsMeter>,
     _lease: Lease,
     revision: Arc<()>,
     root: PathBuf,
@@ -224,6 +230,8 @@ impl ScratchQueue {
         };
         let queue = Queue::open_storage(path, sync_parent, mode)?;
         let mut store = Self {
+            #[cfg(windows)]
+            meter: None,
             _lease: lease,
             adapter,
             revision: Arc::new(()),
@@ -256,6 +264,33 @@ impl ScratchQueue {
             self.queue.reopen_required = true;
         }
         outcome
+    }
+
+    fn check_capacity(&mut self, pending: &BTreeMap<u64, Slot>) -> Result<(), ScratchError> {
+        self.check_with(pending)?;
+        // Em Linux check_with mede os blocos diretamente em cada descritor.
+        #[cfg(windows)]
+        if self.adapter == ECHO_ADAPTER {
+            // Um pânico no medidor também invalida a abertura.
+            self.queue.reopen_required = true;
+            self.measure_windows(pending)?;
+            self.queue.reopen_required = false;
+            self.check_with(pending)?;
+        }
+        Ok(())
+    }
+
+    #[cfg(windows)]
+    fn measure_windows(&self, pending: &BTreeMap<u64, Slot>) -> Result<(), ScratchError> {
+        let observe = self.meter.ok_or(ScratchError::AllocationUnconfirmed)?;
+        let expected = self
+            .slots
+            .values()
+            .chain(pending.values())
+            .map(Slot::identity)
+            .collect::<Result<Vec<_>, _>>()?;
+        let report = observe(&self.root).map_err(|_| ScratchError::AllocationUnconfirmed)?;
+        allocation::compare(&report, expected.into_iter())
     }
 
     pub fn jobs(&self) -> &[Job] {
@@ -295,6 +330,10 @@ impl ScratchQueue {
             return Err(WorkspaceError::QuotaExceeded.into());
         }
         self.check()?;
+        #[cfg(windows)]
+        if self.adapter == ECHO_ADAPTER && self.meter.is_none() {
+            return Err(ScratchError::AllocationUnconfirmed);
+        }
         let mut queued = self.queue.queued.iter();
         let mut attempts = Vec::with_capacity(entries.len());
         for &(id, _) in entries {
@@ -319,7 +358,7 @@ impl ScratchQueue {
             }
             reserved.insert(id, Slot::reserve(&self.root, data)?);
         }
-        self.check_with(&reserved)?;
+        self.check_capacity(&reserved)?;
         let last = entries.last().ok_or(ScratchError::Selection)?.0;
         self.queue.commit_prefix(last, None)?;
         self.revision = Arc::new(());
@@ -365,6 +404,9 @@ impl ScratchQueue {
             None
         };
         let id = attempt.id.job_id;
+        if end == Finish::Verify {
+            self.check_capacity(&BTreeMap::new())?;
+        }
         self.slots.remove(&id);
         self.revision = Arc::new(());
         let result = self.check().and_then(|()| {

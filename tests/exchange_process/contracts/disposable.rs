@@ -23,8 +23,20 @@ struct Store {
     root: PathBuf,
 }
 
+#[cfg(windows)]
+mod measure {
+    use biolab_core::queue::scratch::{allocation::Allocation, MAX_SLOTS};
+    include!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/tests/fixtures/observe_slots.rs"
+    ));
+}
+
 fn contract() -> EchoContract {
-    EchoContract::parse("1", BOUNDED, BOUNDED).unwrap()
+    let contract = EchoContract::parse("1", BOUNDED, BOUNDED).unwrap();
+    #[cfg(windows)]
+    let contract = contract.with_windows_meter(measure::sample);
+    contract
 }
 
 impl Store {
@@ -565,21 +577,12 @@ fn assert_allocated(store: &Store, queue: &EchoQueue, expected: usize) {
     assert_eq!(queue.reserved_bytes(), expected);
     #[cfg(windows)]
     {
-        let child = fixture_command("observe_slots.py", "measure")
-            .current_dir(&store.root)
-            .stdin(Stdio::null())
-            .spawn()
-            .unwrap();
-        let report = finish_before(ChildGuard(Some(child)), Duration::from_secs(12));
-        assert!(
-            report.status.success(),
-            "sem prova das reservas de {expected} bytes: {}",
-            report.status
-        );
-        assert!(!report.stdout_over_limit);
+        let report = measure::sample(&store.root).unwrap();
+        assert_eq!(report.len(), expected / SLOT_BYTES);
+        assert!(report.iter().all(|row| row.bytes == SLOT_BYTES as u64));
         assert_eq!(
-            report.stdout,
-            u32::try_from(expected).unwrap().to_be_bytes()
+            report.iter().map(|row| row.bytes).sum::<u64>(),
+            expected as u64
         );
     }
     // A fila verifica st_blocks em todos os descritores sem nome. Confirmar

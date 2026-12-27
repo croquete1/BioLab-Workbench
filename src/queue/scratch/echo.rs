@@ -30,7 +30,11 @@ const REQUIREMENTS: Requirements = Requirements {
 
 /// Exige o descritor completo do catálogo e o perfil exato da sonda.
 /// A integridade dos ficheiros continua a ser verificada pelo supervisor.
-pub struct EchoContract(AdapterDescriptor);
+pub struct EchoContract {
+    descriptor: AdapterDescriptor,
+    #[cfg(windows)]
+    meter: Option<super::allocation::WindowsMeter>,
+}
 
 impl EchoContract {
     pub fn parse(version: &str, catalog: &[u8], descriptor: &[u8]) -> Result<Self, FixtureError> {
@@ -46,7 +50,19 @@ impl EchoContract {
         {
             return Err(FixtureError::ContractConflict);
         }
-        Ok(Self(item.clone()))
+        Ok(Self {
+            descriptor: item.clone(),
+            #[cfg(windows)]
+            meter: None,
+        })
+    }
+
+    /// O supervisor de confiança instala o seu leitor local de atributos.
+    /// Sem ele é possível inspecionar interrupções, mas não reservar nem emitir.
+    #[cfg(windows)]
+    pub fn with_windows_meter(mut self, meter: super::allocation::WindowsMeter) -> Self {
+        self.meter = Some(meter);
+        self
     }
 }
 
@@ -92,11 +108,17 @@ impl EchoQueue {
         contract: &EchoContract,
         fresh: bool,
     ) -> Result<Self, ScratchError> {
-        let kind = Kind::Echo(contract.0.artifact_sha256.clone());
+        let kind = Kind::Echo(contract.descriptor.artifact_sha256.clone());
         let store = ScratchQueue::acquire(path, root, fresh, kind)?;
+        #[cfg(windows)]
+        let store = {
+            let mut store = store;
+            store.meter = contract.meter;
+            store
+        };
         Ok(Self {
             store,
-            descriptor: contract.0.clone(),
+            descriptor: contract.descriptor.clone(),
         })
     }
 
@@ -153,6 +175,7 @@ impl EchoQueue {
             return Err(ScratchError::Selection);
         }
         let request = self.original(attempt)?;
+        self.store.check_capacity(&Default::default())?;
         attempt.phase = Phase::Issued;
         Ok(request)
     }
@@ -261,6 +284,26 @@ mod tests {
     };
     use std::{fs, io, process::ExitStatus};
 
+    #[cfg(windows)]
+    mod measure {
+        use crate::queue::scratch::{allocation::Allocation, MAX_SLOTS};
+        include!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/tests/fixtures/observe_slots.rs"
+        ));
+    }
+
+    fn valid_frame(request: &Request) -> Vec<u8> {
+        encode_response(
+            request,
+            &Response {
+                request_id: request.request_id,
+                status: Status::Ok,
+                payload: request.payload.clone(),
+            },
+        )
+    }
+
     fn missing_sync(_: &Path) -> io::Result<()> {
         Err(io::Error::other("sem confirmação"))
     }
@@ -272,18 +315,13 @@ mod tests {
         let root = site.path().join("slots");
         fs::create_dir(&root).unwrap();
         let contract = EchoContract::parse("1", PINNED, PINNED).unwrap();
+        #[cfg(windows)]
+        let contract = contract.with_windows_meter(measure::sample);
         let mut queue = EchoQueue::create(&path, &root, &contract).unwrap();
         queue.submit(&["started", "untouched"]).unwrap();
         let mut attempt = queue.start(&[1]).unwrap().pop().unwrap();
         let request = queue.issue(&mut attempt).unwrap();
-        let frame = encode_response(
-            &request,
-            &Response {
-                request_id: request.request_id,
-                status: Status::Ok,
-                payload: request.payload.clone(),
-            },
-        );
+        let frame = valid_frame(&request);
         // Injeção sintética de uma falha depois do rename. Os testes de
         // integração obtêm o estado de saída do processo de teste real.
         queue.store.queue.sync_directory = missing_sync;
@@ -307,5 +345,110 @@ mod tests {
         assert_eq!(queue.jobs()[1].state, State::Queued);
         assert!(queue.review(attempt.id()).is_err());
         assert!(queue.start(&[1]).is_err());
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn windows_meter_requires_one_complete_canonical_message() {
+        let mut frame = b"BLQ1\x01".to_vec();
+        frame.extend_from_slice(&7_u32.to_be_bytes());
+        frame.extend_from_slice(&18_u64.to_be_bytes());
+        frame.extend_from_slice(&(SLOT_BYTES as u64).to_be_bytes());
+        let records = measure::decode(&frame).unwrap();
+        assert_eq!(records.len(), 1);
+        assert_eq!(records[0].volume, 7);
+        assert_eq!(records[0].index, 18);
+        assert_eq!(records[0].bytes, SLOT_BYTES as u64);
+        for prefix in 0..frame.len() {
+            assert!(measure::decode(&frame[..prefix]).is_err());
+        }
+        let mut extra = frame.clone();
+        extra.push(0);
+        assert!(measure::decode(&extra).is_err());
+        for (i, value) in [(0, 0), (3, b'2'), (4, 0), (4, 2), (4, 33)] {
+            let mut other = frame.clone();
+            other[i] = value;
+            assert!(measure::decode(&other).is_err());
+        }
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn windows_meter_failure_blocks_start_issue_and_success_without_erasing_other_state() {
+        use super::super::allocation::Allocation;
+        fn other(root: &Path) -> io::Result<Vec<Allocation>> {
+            let mut rows = measure::sample(root)?;
+            rows[0].index ^= 1;
+            Ok(rows)
+        }
+        fn doubled(root: &Path) -> io::Result<Vec<Allocation>> {
+            let mut rows = measure::sample(root)?;
+            rows[0].bytes *= 2;
+            Ok(rows)
+        }
+
+        let site = TaskWorkspace::create(&std::env::temp_dir(), "probe-size").unwrap();
+        let root = site.path().join("slots");
+        let path = site.path().join("queue");
+        fs::create_dir(&root).unwrap();
+        let plain = EchoContract::parse("1", PINNED, PINNED).unwrap();
+        let mut queue = EchoQueue::create(&path, &root, &plain).unwrap();
+        queue.submit(&["stopped", "checked", "waiting"]).unwrap();
+        let before = fs::read(&path).unwrap();
+        assert!(matches!(
+            queue.start(&[1]),
+            Err(ScratchError::AllocationUnconfirmed)
+        ));
+        drop(queue);
+        let wrong = EchoContract::parse("1", PINNED, PINNED)
+            .unwrap()
+            .with_windows_meter(doubled);
+        let mut queue = EchoQueue::open(&path, &root, &wrong).unwrap();
+        assert!(matches!(
+            queue.start(&[1, 2]),
+            Err(ScratchError::AllocationUnconfirmed)
+        ));
+        assert_eq!(queue.reserved_bytes(), 0);
+        assert_eq!(fs::read(&path).unwrap(), before);
+        drop(queue);
+        assert_eq!(fs::read_dir(&root).unwrap().count(), 0);
+        let contract = plain.with_windows_meter(measure::sample);
+        let mut queue = EchoQueue::open(&path, &root, &contract).unwrap();
+        let mut first = queue.start(&[1]).unwrap().pop().unwrap();
+        // O observador muda só por injeção local do teste. O dono original
+        // não recebe a projeção de IDs esperada nem transfere os handles.
+        queue.store.meter = Some(other);
+        assert!(matches!(
+            queue.issue(&mut first),
+            Err(ScratchError::AllocationUnconfirmed)
+        ));
+        queue.store.meter = Some(measure::sample);
+        assert!(queue.issue(&mut first).is_err());
+        drop(queue);
+
+        let mut queue = EchoQueue::open(&path, &root, &contract).unwrap();
+        assert_eq!(queue.jobs()[0].state, State::Interrupted);
+        let mut second = queue.start(&[2]).unwrap().pop().unwrap();
+        let request = queue.issue(&mut second).unwrap();
+        let before = fs::read(&path).unwrap();
+        let frame = valid_frame(&request);
+        let observed = Completion::Exited {
+            exit: ExitStatus::default(),
+            frame: Some(&frame),
+        };
+        queue.store.meter = Some(|_| Err(io::Error::other("indisponível")));
+        assert!(matches!(
+            queue.complete(&mut second, ProcessCleanup::ConfirmedEmpty, observed),
+            Err(ScratchError::AllocationUnconfirmed)
+        ));
+        assert_eq!(queue.reserved_bytes(), 0);
+        assert_eq!(fs::read(&path).unwrap(), before);
+        drop(queue);
+        assert_eq!(fs::read_dir(&root).unwrap().count(), 0);
+        let queue = EchoQueue::open(&path, &root, &contract).unwrap();
+        assert_eq!(
+            queue.jobs().iter().map(|j| j.state).collect::<Vec<_>>(),
+            [State::Interrupted, State::Interrupted, State::Queued]
+        );
     }
 }

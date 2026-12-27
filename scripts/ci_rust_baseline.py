@@ -19,6 +19,7 @@ COMMON = {
     'doc:biolab_core': frozenset((
     )),
     'src/lib.rs': frozenset((
+        'queue::scratch::allocation::tests::allocation_coverage_is_exact_per_object_even_when_totals_agree',
         'queue::scratch::slot::tests::a_shorter_neighbour_blocks_every_delivery_until_reopening',
         'queue::scratch::slot::tests::exact_delivery_also_requires_an_intact_unused_tail_and_position',
         'queue::scratch::echo::tests::lost_publication_after_verified_echo_releases_the_reservation_and_never_issues_again',
@@ -548,6 +549,8 @@ LINUX_ONLY = {
 
 WINDOWS_ONLY = {
     'src/lib.rs': frozenset((
+        'queue::scratch::echo::tests::windows_meter_failure_blocks_start_issue_and_success_without_erasing_other_state',
+        'queue::scratch::echo::tests::windows_meter_requires_one_complete_canonical_message',
         'workspace::tests::failed_handle_observation_is_never_accepted',
     )),
     'tests/workspace.rs': frozenset((

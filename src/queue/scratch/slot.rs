@@ -48,6 +48,11 @@ impl Slot {
         })
     }
 
+    #[cfg(windows)]
+    pub(super) fn identity(&self) -> Result<(u64, u64), WorkspaceError> {
+        crate::workspace::handle_id(&self.file)
+    }
+
     pub(super) fn check(&self) -> Result<(), WorkspaceError> {
         check_extent(&self.file)
     }

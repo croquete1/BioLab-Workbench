@@ -4,6 +4,7 @@ from ctypes import wintypes as w
 import os
 from pathlib import Path
 import re
+import struct
 import sys
 
 if not __package__:
@@ -17,14 +18,15 @@ SHARE_READ_WRITE_DELETE = 7
 SLOT = re.compile(r"scratch-[0-9a-f]{1,8}-[0-9a-f]{1,32}-[0-9a-f]{1,16}")
 
 
-def measure() -> int:
+def measure() -> bytes:
     from tests.fixtures import extent_windows as api
 
     require(sys.platform == "win32" and ctypes.sizeof(w.HANDLE) == 8)
     require(sys.flags.isolated and sys.flags.no_site and sys.dont_write_bytecode)
     require(Path.cwd().name == "slots")
     kernel = api._api()
-    allocated = 0
+    kernel.GetFileInformationByHandle.argtypes = [w.HANDLE, w.LPVOID]
+    rows: list[bytes] = []
     active = False
     identities: set[bytes] = set()
     with os.scandir(".") as entries:
@@ -42,7 +44,7 @@ def measure() -> int:
                 raise ctypes.WinError(ctypes.get_last_error())
             try:
                 require(not os.get_handle_inheritable(handle))
-                allocated += api._verify(kernel, handle, SIZE)
+                allocated = api._verify(kernel, handle, SIZE)
                 # FILE_ID_INFO inclui o volume e os 128 bits da identidade.
                 identity = (ctypes.c_ubyte * 24)()
                 api._check(kernel.GetFileInformationByHandleEx(
@@ -51,19 +53,26 @@ def measure() -> int:
                 key = bytes(identity)
                 require(any(key[8:]) and key not in identities)
                 identities.add(key)
+                # BY_HANDLE_FILE_INFORMATION. Os mesmos campos que o
+                # winapi-util lê no handle original do dono da reserva.
+                info = (w.DWORD * 13)()
+                api._check(kernel.GetFileInformationByHandle(handle, info))
+                index = (info[11] << 32) | info[12]
+                require(info[10] == 1 and index and int.from_bytes(key[8:], "little") == index)
+                rows.append(struct.pack(">IQQ", info[7], index, allocated))
             finally:
                 api._check(kernel.CloseHandle(handle))
-    require(active and len(identities) in (MAX_SLOTS - 1, MAX_SLOTS))
-    require(allocated == len(identities) * SIZE)
-    return allocated
+    require(active and len(rows) == len(identities) and 1 <= len(rows) <= MAX_SLOTS)
+    return b"BLQ1" + bytes([len(rows)]) + b"".join(rows)
 
 
 if __name__ == "__main__":
     if sys.argv[1:] != ["measure"] or sys.platform != "win32":
         raise SystemExit(64)
     try:
-        # Não publicar nomes, caminhos, identidades ou conteúdo.
-        sys.stdout.buffer.write(measure().to_bytes(4, "big"))
+        # Canal privado com o supervisor local. Não expor nomes ou conteúdo.
+        report = measure()
+        require(sys.stdout.buffer.write(report) == len(report))
         sys.stdout.buffer.flush()
     except (OSError, ObservationError, ValueError):
         raise SystemExit(24) from None

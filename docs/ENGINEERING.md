@@ -60,6 +60,8 @@ Uma escrita no mesmo ficheiro pode mudar os bytes sem alterar o nome, o tamanho 
 
 Um ficheiro Windows de 64 KiB chegou a ocupar 128 KiB em NTFS ao crescer em blocos. A sonda de armazenamento escrevia de outra forma e não reproduzia o problema. Medir também os ficheiros reais do escritor Rust, enquanto estão abertos. Fixar o fim antes de escrever não dispensa a materialização, a verificação de posições nem a releitura da zona não usada.
 
+O total correto não prova a quota de cada tentativa. Rejeitar uma extensão de 65 535 bytes e outra de 65 537, mesmo com a soma esperada. Exigir também a cobertura única das identidades observadas nos handles originais. Medir a reserva antes da publicação, antes da emissão e antes de publicar sucesso.
+
 Ao dividir uma extensão em várias vistas, reler apenas a última escrita pode esconder uma sobreposição. Conferir os padrões distintos das vistas em conjunto, incluindo as caudas ainda intactas. Fechar os identificadores capazes de criar mais vistas antes da primeira entrega e verificar a libertação após morte sem destrutores.
 
 ### Limpeza de um lote
