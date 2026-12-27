@@ -8,6 +8,7 @@ F01.3: provas sintéticas de transporte entre processos; saída do fixture limit
 F02: mais 21 identidades de catálogo, recuperação e processos observadas
 localmente em fab064f, Rust 1.100.1, Linux e Windows.
 F02 #11: exigir também a custódia, limites preventivos e reconfirmação local.
+F02 #11: registo persistente, perda das guardas, diagnóstico e processos reais.
 A prova conjunta exige CI no SHA reconciliado.
 Alterações deliberadas da referência exigem revisão explícita.
 """
@@ -16,6 +17,8 @@ COMMON = {
     'doc:biolab_core': frozenset((
     )),
     'src/lib.rs': frozenset((
+        'queue::tests::tracked_removals_never_replay_after_uncertain_publication',
+        'queue::tests::tracked_sync_failure_keeps_the_visible_prefix_and_requires_reopening',
         'queue::tests::custodied_batch_sync_failure_requires_reopening_without_replaying',
         'queue::tests::uncertain_queue_sync_blocks_a_writer_even_when_its_job_did_not_change',
         'adapter::tests::catalog_canonical_order_and_numeric_versions',
@@ -247,6 +250,13 @@ COMMON = {
         'unrecognized_sidecars_are_preserved_without_recovery',
     )),
     'tests/queue_cli.rs': frozenset((
+        'tracked_diff_identifies_each_changed_field_without_disclosing_the_values',
+        'tracked_diff_pages_two_disjoint_full_queues_and_rejects_a_malformed_tail',
+        'tracked_reopening_checks_the_last_binding_at_capacity',
+        'tracked_reopening_distinguishes_swapped_bindings_from_corrupt_records',
+        'tracked_review_html_checks_the_pair_before_inspection_and_preserves_every_entry',
+        'tracked_review_html_handles_empty_and_full_documents_without_silent_truncation',
+        'tracked_review_pages_the_full_scan_and_omits_private_fields',
         'checks_reopening_with_only_aggregates_and_no_queue_identifiers',
         'reopening_checks_the_last_record_at_capacity',
         'reopening_distinguishes_changed_records_from_invalid_transport',
@@ -257,6 +267,18 @@ COMMON = {
         'rejects_invalid_input_versions_and_arguments_without_output',
     )),
     'tests/recovery.rs': frozenset((
+        'loss::tracked_crash_preserves_the_identity_of_each_attempt_without_restoring_custody',
+        'tracked::copied_marker_missing_area_and_wrong_root_are_never_confirmations',
+        'tracked::explicit_format_never_converts_or_overwrites_an_existing_queue',
+        'tracked::full_prefix_cannot_make_a_shared_root_uninspectable',
+        'tracked::partial_output_is_only_discarded_after_terminal_state_and_observation',
+        'tracked::replacing_or_editing_the_open_document_preserves_the_file_and_every_output',
+        'tracked::reviewed_cancellation_rejects_stale_or_mixed_selections_and_preserves_every_area',
+        'tracked::start_checks_the_entire_prefix_and_rolls_back_unpublished_areas',
+        'tracked::surviving_guards_recover_fifo_and_remove_only_the_released_bindings',
+        'tracked::surviving_owners_reject_valid_documents_with_swapped_areas_and_other_openings',
+        'tracked::terminal_cleanup_preflights_every_member_and_retries_after_failed_publication',
+        'tracked::tracked_cancellation_after_capture_cannot_release_an_interrupted_area',
         'batch::a_late_sibling_or_a_replaced_output_preserves_the_other_area',
         'batch::all_trees_must_be_confirmed_before_any_removal',
         'loss::supervisor_loss_never_restarts_or_adopts_unclaimed_areas',
@@ -325,6 +347,8 @@ COMMON = {
         'substitute_with_a_copied_marker_is_not_the_same_directory',
     )),
     'tests/exchange_process.rs': frozenset((
+        'tracked::supervisor_loss_keeps_the_orphan_and_only_a_fresh_observation_requeues_the_survivor',
+        'tracked::terminal_records_survive_a_live_sibling_until_both_processes_are_reaped',
         'live_second_child_blocks_disposal_of_both_custodied_areas',
         'partial_output_survives_while_the_process_tree_is_alive_and_never_grants_a_retry',
         'external_custody_survives_supervisor_death_without_exposing_the_output_directory',

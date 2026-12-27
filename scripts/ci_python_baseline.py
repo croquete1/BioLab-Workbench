@@ -968,6 +968,8 @@ REQUIRED_TESTS = {
         'e2e_metadata.MetadataEndToEndTests.test_group_limits_from_observation_and_saved_summary',
         'e2e_metadata.MetadataEndToEndTests.test_native_reopening_and_saved_descriptions_agree_for_every_state_pair',
         'e2e_metadata.MetadataEndToEndTests.test_queue_recovery_and_reader_from_real_producer',
+        'e2e_metadata.MetadataEndToEndTests.test_recovery_demo_is_private_self_contained_and_removes_its_own_tree',
+        'e2e_metadata.MetadataEndToEndTests.test_tracked_reopening_requires_every_binding_beyond_the_job_projection',
         'e2e_metadata.MetadataEndToEndTests.test_resource_changes_from_two_real_descriptor_projections',
         'e2e_metadata.MetadataEndToEndTests.test_combined_producer_matches_existing_json_and_html',
         'e2e_metadata.MetadataEndToEndTests.test_native_documents_feed_standalone_verifier',

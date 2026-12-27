@@ -563,6 +563,79 @@ class MetadataEndToEndTests(unittest.TestCase):
                         self.assertEqual((native.returncode, native.stdout), (3, b''))
                         self.assertTrue(native.stderr)
 
+    def test_tracked_reopening_requires_every_binding_beyond_the_job_projection(self):
+        from scripts import queue_recovery, queue_summary
+
+        platform = 'windows' if sys.platform == 'win32' else 'unix'
+        tag = f'biolab-tracked-queue\t1\t{platform}\t1\t2\t'.encode()
+        binding = b'1\t1\tattempt-1-2-3\t1\t3\t1\t4\t10\n'
+        docs, saved = {}, {}
+        for state in queue_summary.STATES:
+            row = f'biolab-queue\t1\n1\tprivate-key\tprivate-adapter\t{state}\t1\n'.encode()
+            has_area = state != 'queued'
+            docs[state] = (tag + (b'1\n' if has_area else b'0\n') + row +
+                           b'---\n' + (binding if has_area else b''))
+            saved[state] = self.producer('describe-tracked-queue', docs[state])
+            self.assertEqual(saved[state], self.producer('describe-queue', row))
+        for previous, left in docs.items():
+            for current, right in docs.items():
+                with self.subTest(previous=previous, current=current):
+                    pair = left + b'===\n' + right
+                    result = queue_recovery.diagnose(saved[previous], saved[current])
+                    check = run([str(CORE), 'check-tracked-recovery', '1'], pair)
+                    diff = self.producer('describe-recovery-diff', pair)
+                    ok = result['outcome'] == 'consistent'
+                    self.assertEqual(check.returncode, 0 if ok else 3)
+                    self.assertEqual(diff['outcome'], result['outcome'])
+                    self.assertEqual(diff['total'], int(not ok))
+                    self.assertFalse(diff['root_changed'])
+                    self.assertNotIn(b'private-', check.stdout + check.stderr)
+                    self.assertNotIn('private-', json.dumps(diff))
+                    if not ok:
+                        self.assertIn('state', diff['changes'][0]['fields'])
+
+        # A projeção A2 por si só é igual. O marcador da fotografia posterior mudou.
+        original = docs['interrupted']
+        changed = original.replace(b'\t4\t10\n', b'\t5\t10\n')
+        self.assertEqual(self.producer('describe-tracked-queue', changed), saved['interrupted'])
+        pair = docs['running'] + b'===\n' + changed
+        self.assertEqual(run([str(CORE), 'check-tracked-recovery', '1'], pair).returncode, 3)
+        diff = self.producer('describe-recovery-diff', pair)
+        self.assertEqual(diff['changes'], [{'job_id': 1, 'fields': ['marker']}])
+
+    def test_recovery_demo_is_private_self_contained_and_removes_its_own_tree(self):
+        from base64 import b64encode
+
+        build = run(['cargo', '+1.100.1', 'build', '--locked', '--offline',
+                     '--example', 'recovery_review'], b'')
+        self.assertEqual(build.returncode, 0, build.stderr)
+        binary = CORE.parent / 'examples' / ('recovery_review' + CORE.suffix)
+        with tempfile.TemporaryDirectory() as directory:
+            env = dict(os.environ, TMPDIR=directory, TMP=directory, TEMP=directory)
+            for arguments in ([], ['extra']):
+                result = subprocess.run([str(binary), *arguments], cwd=directory, env=env,
+                                        input=b'', capture_output=True, timeout=15)
+                self.assertEqual(list(Path(directory).iterdir()), [])
+                if arguments:
+                    self.assertEqual((result.returncode, result.stdout), (1, b''))
+                    continue
+                self.assertEqual((result.returncode, result.stderr), (0, b''))
+                html = result.stdout.decode('utf-8')
+                self.assertIn('Demonstração sintética', html)
+                self.assertEqual(html.count('<code>attempt-'), 5)
+                self.assertEqual(html.count('Posse por verificar'), 3)
+                self.assertIn('Pasta não localizada', html)
+                self.assertIn('Cancelada · Tentativa 1', html)
+                self.assertNotIn(directory, html)
+                self.assertIn("default-src 'none'", html)
+                self.assertEqual(html.count('<style>'), 1)
+                style = html.split('<style>', 1)[1].split('</style>', 1)[0].encode()
+                digest = b64encode(sha256(style).digest()).decode('ascii')
+                self.assertIn(f"style-src 'sha256-{digest}'", html)
+                for forbidden in ('unsafe-inline', 'unsafe-eval', 'src=', '<script', '<form',
+                                  'http:', 'https:', '_biolab-owner'):
+                    self.assertNotIn(forbidden, html)
+
     def test_queue_recovery_and_reader_from_real_producer(self):
         before = (FIXTURES / 'queue-before-v1.tsv').read_bytes().replace(b'\r\n', b'\n')
         snapshots = (before, before.replace(b'\trunning\t', b'\tinterrupted\t'))
