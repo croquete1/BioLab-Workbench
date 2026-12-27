@@ -163,7 +163,7 @@ def inputs_for(candidate: str) -> dict[str, str]:
 def llvm_reference(system: str) -> dict:
     if system not in SYSTEMS:
         raise ValueError
-    path = Path(__file__).resolve().parents[1] / "docs" / "f01-llvm.json"
+    path = Path(__file__).resolve().parents[1] / "docs" / "f01" / "data" / "f01-llvm.json"
     with path.open("rb") as stream:
         raw = read_small(stream).replace(b"\r\n", b"\n")
     if hashlib.sha256(raw).hexdigest() != LLVM_SHA256:
@@ -177,7 +177,7 @@ def llvm_reference(system: str) -> dict:
 def native_reference(candidate: str, system: str) -> dict:
     if candidate not in ("rdkit", "openmm") or system not in SYSTEMS:
         raise ValueError
-    path = Path(__file__).resolve().parents[1] / "docs" / "f01-toolchain.json"
+    path = Path(__file__).resolve().parents[1] / "docs" / "f01" / "data" / "f01-toolchain.json"
     with path.open("rb") as stream:
         raw = read_small(stream).replace(b"\r\n", b"\n")
     if hashlib.sha256(raw).hexdigest() != TOOLCHAIN_SHA256:

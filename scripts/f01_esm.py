@@ -11,7 +11,7 @@ from scripts.cli_exit import exit_cli, report_error, write_inventory_json
 from scripts.f01_build_plan import digest_stream, frame_length, read_small, unique_fields
 from scripts.f01_viewer import contributions, package_path
 
-REPORT = Path(__file__).resolve().parents[1] / "docs" / "f01-esm.json"
+REPORT = Path(__file__).resolve().parents[1] / "docs" / "f01" / "data" / "f01-esm.json"
 SHA256 = "1005032c21271c0700f307b7ac926d2d21a848f6c2a473b06afca5b9bdd52c6c"
 PROFILES = ("es2015", "default")
 PREFIX = "node_modules/"

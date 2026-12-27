@@ -346,7 +346,7 @@ CI do primeiro SHA do lote `ba7a3ac` ([48054694787](https://github.com/croquete1
 
 ## ADR-001 — Núcleo mínimo ou fork integral
 
-**Critério:** F01.3. **Estado:** opção B aprovada pelo proprietário em regime F01 assistido, 2026-12-10, com base na [revisão técnica por agente — não independente](F01-REVIEW.md) ([#111](https://github.com/croquete1/BioLab-Workbench/pull/111), merge `12c4bf35a789c68e9515c8802929785991b009a2`). A opção A (fork integral DrugClaw) fica rejeitada. Não é revisão científica independente nem parecer jurídico, e fica sujeita a revisão posterior quando houver revisor elegível. **Data da proposta:** 2026-12-08.
+**Critério:** F01.3. **Estado:** opção B aprovada pelo proprietário em regime F01 assistido, 2026-12-10, com base na [revisão técnica por agente — não independente](f01/REVIEW.md) ([#111](https://github.com/croquete1/BioLab-Workbench/pull/111), merge `12c4bf35a789c68e9515c8802929785991b009a2`). A opção A (fork integral DrugClaw) fica rejeitada. Não é revisão científica independente nem parecer jurídico, e fica sujeita a revisão posterior quando houver revisor elegível. **Data da proposta:** 2026-12-08.
 
 ### Contexto e evidência disponível
 
@@ -376,7 +376,7 @@ O proprietário aprovou a opção B e rejeitou o fork integral A no regime F01 a
 
 ### Condições de decisão final
 
-Usar o [lote consolidado](F01-REVIEW.md) para reconciliar receitas e âmbitos com os resultados por sistema. A escolha B permanece aprovada. A aceitação final da F01.3 continua pendente enquanto não existirem resultados reais elegíveis para comparar com o contrato. Uma decisão de adiar todas as distribuições não satisfaz esta condição.
+Usar o [lote consolidado](f01/REVIEW.md) para reconciliar receitas e âmbitos com os resultados por sistema. A escolha B permanece aprovada. A aceitação final da F01.3 continua pendente enquanto não existirem resultados reais elegíveis para comparar com o contrato. Uma decisão de adiar todas as distribuições não satisfaz esta condição.
 
 | Prova residual | Estado | Aceitação exigida |
 |---|---|---|
@@ -387,7 +387,7 @@ Usar o [lote consolidado](F01-REVIEW.md) para reconciliar receitas e âmbitos co
 | Revisão do ADR | Aprovação explícita do proprietário em regime F01 assistido (#111) | A escolha arquitetural está registada com justificação, riscos e condições de reabertura; não é revisão independente nem aprovação de execução |
 | Fecho do critério/publicação | Aceite pelo proprietário em regime F01 assistido (2026-12-27, [#592](https://github.com/croquete1/BioLab-Workbench/pull/592#issuecomment-8109917406), `d280a5a`) | F01.1 e F01.2 encerradas; a reconciliação abaixo compara os resultados reais com o contrato. Os limites listados passam para a F02 |
 
-O [inventário dos perfis x64](F01-DISTRIBUTIONS.md) confirma que o âmbito do ensaio RDKit não fixa NumPy e Pillow. Manter a opção B da #111. As dependências específicas do adaptador ficam fora do núcleo Rust. O contrato sintético não resolve dependências nem concede autorização. Para aceitar a integração, associar a cada sistema o âmbito revisto, o resultado real do ensaio e as medições exigidas na F01.2.
+O [inventário dos perfis x64](f01/DISTRIBUTIONS.md) confirma que o âmbito do ensaio RDKit não fixa NumPy e Pillow. Manter a opção B da #111. As dependências específicas do adaptador ficam fora do núcleo Rust. O contrato sintético não resolve dependências nem concede autorização. Para aceitar a integração, associar a cada sistema o âmbito revisto, o resultado real do ensaio e as medições exigidas na F01.2.
 
 Enquanto F01.1/F01.2 ou os gates de integração aplicáveis estiverem abertos, manter o núcleo no âmbito de metadados e não integrar adaptadores científicos. O replaneamento (#40, ROADMAP.md) permite preparar software próprio autónomo e testes sintéticos sem função de execução. A decisão B é final para a arquitetura-base, mas não representa integração, autorização de adaptadores, equivalência funcional ou fecho da F01.3/F02.1.
 
@@ -395,7 +395,7 @@ Enquanto F01.1/F01.2 ou os gates de integração aplicáveis estiverem abertos, 
 
 Revisão técnica por agente, não independente, no regime F01 assistido. **Aceite pelo proprietário a 2026-12-27** ([registo](https://github.com/croquete1/BioLab-Workbench/pull/592#issuecomment-8109917406), SHA revisto `37ef63b`, merge `d280a5a`). Não é revisão independente e fica sujeita a revisão posterior.
 
-Os três candidatos prioritários passaram nos smoke tests F01.2 em Linux e Windows ([F01-DISTRIBUTIONS.md](F01-DISTRIBUTIONS.md)). Cada resultado foi comparado com o que a opção B exige do núcleo e do contrato v1:
+Os três candidatos prioritários passaram nos smoke tests F01.2 em Linux e Windows ([DISTRIBUTIONS.md](f01/DISTRIBUTIONS.md)). Cada resultado foi comparado com o que a opção B exige do núcleo e do contrato v1:
 
 | Medida | RDKit 2026.09.3 | OpenMM 8.6.1 | Mol* 5.13.1 |
 |---|---|---|---|

@@ -7,7 +7,7 @@ Guia para preparar um checkout de desenvolvimento e removê-lo depois. Não exis
 | Componente | Obrigatório para | Notas |
 |---|---|---|
 | Git | Obter o código | Qualquer versão atual. |
-| Python 3.13 | Scripts, testes e pacotes | Série do CI. 3.14 e 3.15 também são testados por um job informativo do CI (não obrigatório para merge) e foram verificados localmente em Windows (STATUS.md). Sem pacotes adicionais. |
+| Python 3.13 | Scripts, testes e pacotes | Série do CI. 3.14 e 3.15 também são testados por um job informativo do CI (não obrigatório para merge) e foram verificados localmente em Windows ([HISTORICO.md](HISTORICO.md)). Sem pacotes adicionais. |
 | Rust 1.100.1 | Núcleo Rust (`cargo`) e `e2e_metadata.py` | Fixado em `rust-toolchain.toml`; o `rustup` instala-o ao entrar no checkout. Requer preparação prévia da cache Cargo num ambiente novo. Opcional para os scripts Python. |
 | Chrome/Chromium ou Microsoft Edge | `e2e_demo_browser.py` | Usa o browser já existente; Chrome tem prioridade, Edge é alternativa. Opcional. |
 | nvidia-smi | `nvidia_inventory.py` | Vem com o driver NVIDIA; não instalar drivers só para o projeto. |

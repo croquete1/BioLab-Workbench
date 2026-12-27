@@ -19,7 +19,7 @@ from scripts.f01_build_plan import (
 from scripts.f01_materials import npm_set, viewer_lock
 from scripts.f01_pins import NOTICES_SHA256, VIEWER_DERIVED, VIEWER_ORIGINALS
 
-INDEX = Path(__file__).resolve().parents[1] / "docs" / "f01-viewer-notices.json"
+INDEX = Path(__file__).resolve().parents[1] / "docs" / "f01" / "data" / "f01-viewer-notices.json"
 ENTRY = "src/apps/viewer/index.ts"
 JS = "build/viewer/molstar.js"
 CSS = "build/viewer/molstar.css"

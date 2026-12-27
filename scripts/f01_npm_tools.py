@@ -11,7 +11,7 @@ from scripts.cli_exit import exit_cli, report_error, write_inventory_json
 from scripts.f01_build_plan import read_small, unique_fields
 from scripts.f01_materials import resolve
 
-INDEX = Path(__file__).resolve().parents[1] / "docs" / "f01-npm-tools.json"
+INDEX = Path(__file__).resolve().parents[1] / "docs" / "f01" / "data" / "f01-npm-tools.json"
 INDEX_SHA256 = "0f19f16de80621ec6fb0340566c833536f315969e3d19ebc7df781cd94c99cd9"
 LOCKS = {
     "rxjs": "8374266c90a1cd40f77440767c36f445e627c0d5b7c622ab4211ed77ac9ad0e8",

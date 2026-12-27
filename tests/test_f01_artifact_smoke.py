@@ -862,7 +862,7 @@ class F01OpenmmProfileTests(unittest.TestCase):
 
     def test_openmm_profile_is_pinned_to_reviewed_cp314_wheels(self):
         profile = self.api.PROFILES["openmm"]
-        docs = (Path(__file__).resolve().parents[1] / "docs" / "F01-DISTRIBUTIONS.md").read_text(
+        docs = (Path(__file__).resolve().parents[1] / "docs" / "f01" / "DISTRIBUTIONS.md").read_text(
             encoding="utf-8")
         for platform, spec in profile.wheels.items():
             self.assertEqual((spec.platform, spec.package, spec.version), (platform, "OpenMM", "8.6.1"))
@@ -1019,7 +1019,7 @@ class F01MolstarProfileTests(unittest.TestCase):
 
     def test_molstar_profile_is_pinned_to_reviewed_tarballs(self):
         profile = self.api.PROFILES["molstar"]
-        docs = (Path(__file__).resolve().parents[1] / "docs" / "F01-DISTRIBUTIONS.md").read_text(
+        docs = (Path(__file__).resolve().parents[1] / "docs" / "f01" / "DISTRIBUTIONS.md").read_text(
             encoding="utf-8")
         for platform in ("linux", "windows"):
             spec = profile.wheels[platform]

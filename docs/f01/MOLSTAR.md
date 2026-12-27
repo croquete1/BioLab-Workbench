@@ -1,6 +1,6 @@
 # Mol* 5.14.0 — fontes do visualizador
 
-Correção posterior — os 78 pacotes não abrangem as seis fontes webpack://HME/ do [codificador MP4](F01-VIEWER.md).
+Correção posterior — os 78 pacotes não abrangem as seis fontes webpack://HME/ do [codificador MP4](VIEWER.md#mol-5140--perfil-de-teste-jscss).
 
 F01.1, [reserva](https://github.com/croquete1/BioLab-Workbench/issues/7#issuecomment-7911772297). Revisão documental por agente, não independente.
 
@@ -8,7 +8,7 @@ Das 1 552 entradas do mapa JS do viewer, a comparação cobre 302 pares distinto
 
 ## Reprodução sem instalação
 
-1. Validar o [tarball](https://registry.npmjs.org/molstar/-/molstar-5.14.0.tgz) pelo SRI do [dossier](F01-DISTRIBUTIONS.md). Em `package/build/viewer/`, os SHA-256 são `53792e6a36f2fa219bf16d860737ccbaac89a14a7faf5c343797024e74f34ac4` para molstar.js e `8cfbd3b9dd3b3887e68c6cabc6470957aa44ab846921bf55f94521216f2b9498` para molstar.js.map.
+1. Validar o [tarball](https://registry.npmjs.org/molstar/-/molstar-5.14.0.tgz) pelo SRI do [dossier](DISTRIBUTIONS.md). Em `package/build/viewer/`, os SHA-256 são `53792e6a36f2fa219bf16d860737ccbaac89a14a7faf5c343797024e74f34ac4` para molstar.js e `8cfbd3b9dd3b3887e68c6cabc6470957aa44ab846921bf55f94521216f2b9498` para molstar.js.map.
 2. Emparelhar sources e sourcesContent por índice. Após o último node_modules/, separar nome (incluindo âmbito) e caminho. Para cada nome comparar todos os candidatos da [lock fixada](https://github.com/molstar/molstar/blob/1c8f9006168ce7a4d0e4fa590a4d413ec13eead7/package-lock.json). Validar os 80 arquivos NPM por integrity SHA-512 antes de ler em memória.
 3. Comparar UTF-8 sem normalizar com o ficheiro sob package/. Contar uma vez por caminho e candidato. Registar licença declarada na lock e nomes de ficheiros LICENSE, LICENCE, NOTICE ou COPYING na raiz, sem distinção de caixa e com extensão opcional.
 4. Apenas escape-string-regexp 5.0.0 coincide entre os três candidatos desse nome. Para inline-style-parser 0.2.9 falta index.js na raiz. O conteúdo de ../index.js coincide em sourcesContent dos quatro mapas cjs/index.js.map, esm/index.mjs.map, dist/inline-style-parser.js.map e dist/inline-style-parser.min.js.map.

@@ -1,0 +1,8 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Comunicar uma vulnerabilidade
+    url: https://github.com/croquete1/BioLab-Workbench/security/policy
+    about: Não publicar detalhes numa issue. Seguir a política de segurança.
+  - name: Documentação
+    url: https://github.com/croquete1/BioLab-Workbench/blob/main/docs/README.md
+    about: Guias de instalação, utilização e desenvolvimento.

@@ -272,7 +272,7 @@ OPENMM_INDEX_SHA256 = "f234031fc93e7c2155646382882fbb1e21f20e7271f51e5f202197531
 
 
 def excluded_openmm_hashes() -> set[str]:
-    path = ROOT / "docs" / "f01-embedded-rights.json"
+    path = ROOT / "docs" / "f01" / "data" / "f01-embedded-rights.json"
     with path.open("rb") as stream:
         raw = stream.read(256 * 1024 + 1).replace(b"\r\n", b"\n")
     if sha256(raw).hexdigest() != OPENMM_INDEX_SHA256:

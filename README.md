@@ -1,219 +1,110 @@
 # BioLab Workbench
 
-**Bancada local de investigação biomédica computacional**
+**Bancada local de investigação biomédica computacional, com resultados rastreáveis.**
 
-[Estado do projeto](docs/STATUS.md) · [Roadmap](docs/ROADMAP.md) · [Demonstração](docs/DEMO.md) · [Arquitetura](docs/ARCHITECTURE.md) · [Apache-2.0](LICENSE)
+[![CI](https://github.com/croquete1/BioLab-Workbench/actions/workflows/docs.yml/badge.svg?branch=main)](https://github.com/croquete1/BioLab-Workbench/actions/workflows/docs.yml)
+[![Licença: Apache-2.0](https://img.shields.io/badge/licen%C3%A7a-Apache--2.0-blue.svg)](LICENSE)
+[![Rust 1.89+](https://img.shields.io/badge/rust-1.89%2B-orange.svg)](Cargo.toml)
+[![Python 3.13](https://img.shields.io/badge/python-3.13-3776ab.svg)](docs/INSTALL.md)
 
-> **Em desenvolvimento — protótipo técnico.** Já é possível experimentar o diagnóstico de hardware, os contratos de metadados e a demonstração offline. Ainda não existe uma aplicação científica instalável.
+[Começar](#começar) · [Documentação](docs/README.md) · [Roadmap](docs/ROADMAP.md) · [Contribuir](CONTRIBUTING.md) · [Segurança](SECURITY.md)
 
-## Visão
+O BioLab Workbench pretende reunir ferramentas de investigação computacional numa aplicação local, para reproduzir evidência pública, comparar resultados e visualizar estruturas moleculares em 3D. Corre no computador do utilizador, em Windows e Linux, sem serviços pagos obrigatórios.
 
-O BioLab Workbench pretende reunir ferramentas de investigação computacional numa aplicação local para reproduzir evidência pública permitida, comparar resultados e visualizar estruturas moleculares reais em 3D. A prioridade é a qualidade dos resultados, a rastreabilidade e a utilização eficiente dos recursos de cada computador.
+> [!IMPORTANT]
+> **Protótipo técnico em desenvolvimento.** O diagnóstico de hardware, os contratos de metadados e a demonstração offline já funcionam. Ainda não há motores científicos integrados, visualização 3D nem uma release instalável.
 
-O projeto privilegia Windows e Linux, processamento local, componentes reutilizáveis e ausência de serviços pagos obrigatórios.
+![Painel de demonstração do BioLab Workbench, com dados fictícios](docs/assets/painel-demo.svg)
 
-## O que já funciona
+*Painel de demonstração offline. Todos os dados apresentados são fictícios.*
 
-| Funcionalidade | Disponibilidade |
+## Funcionalidades
+
+| Funcionalidade | Estado |
 | --- | --- |
-| Inventário de CPU, RAM, armazenamento e gráficos | Implementado; diagnóstico de leitura |
-| Consulta NVIDIA e VRAM | Implementada; consulta opcional a nvidia-smi |
-| Comparação de inventários guardados | Implementada; diferenças declarativas |
-| Validação e comparação de manifestos | CLI Rust; contratos versionados |
-| Relatório local consolidado | JSON, HTML estático e pacote ZIP com hashes |
-| Demonstração offline | Painel HTML com dados fictícios e instruções |
-| Conferência de integridade ZIP | CLI local; checksums, não autenticidade |
-| Seleção automática de CPU/GPU e gestão de cargas | Planeada; não implementada |
-| Motores científicos, modelos e visualização molecular 3D | Planeados; não integrados |
+| Inventário de CPU, RAM, armazenamento e gráficos, com consulta NVIDIA opcional | Disponível |
+| Comparação de inventários de hardware guardados | Disponível |
+| Validação e comparação de manifestos de evidência (CLI em Rust) | Disponível |
+| Relatórios locais em JSON, HTML e ZIP com hashes SHA-256 | Disponível |
+| Caderno local de planeamento, no navegador e sem rede | Disponível |
+| Seleção automática de CPU/GPU e gestão de cargas | Planeado |
+| Motores científicos, modelos locais e visualização molecular 3D | Planeado |
 | Computação distribuída | Condicional a validação, revisão e consentimento |
 
-As funcionalidades disponíveis são entregas de software preparatórias, não provas de eficácia científica ou de capacidade de cálculo. A [checklist do roadmap](docs/ROADMAP.md) é a fonte oficial dos critérios concluídos.
+O que está disponível é software de preparação. Não constitui prova de eficácia científica nem de capacidade de cálculo.
 
-## Caderno local de trabalho
+## Começar
 
-A página [workbench/notebook.html](workbench/notebook.html), aberta diretamente num navegador a partir do checkout local, permite criar e editar planos de trabalho de software, pesquisar, alterar estados em lote, desfazer/refazer alterações e importar/exportar JSON. Sem rede, instalação ou execução científica. Consultar [instruções e limitações](docs/WORKSPACE.md). O comando local `python -m scripts.workspace_dossier` reúne o caderno exportado e relatórios A2/diagnósticos guardados num HTML autónomo e imprimível. O comando `python -m scripts.workspace_notebook` valida e funde cadernos locais em lote. O comando `python -m scripts.workspace_package build --output caderno-portatil.zip` gera um pacote portátil com exemplos fictícios, licença e hashes; não é um instalador.
-
-## Começar a experimentar
-
-### 1. Obter o código
-
-Requisitos para os exemplos: Git e Python 3.13 (série obrigatória do CI); 3.14 e 3.15 são testados por um job informativo e foram verificados localmente em Windows (ver STATUS.md). Preparação completa, problemas conhecidos e desinstalação em [INSTALL.md](docs/INSTALL.md). Para compilar o núcleo Rust, consultar as toolchains em [CORE.md](docs/CORE.md). Não são necessários motores científicos, modelos, datasets, contas externas ou pacotes Python adicionais.
-
-Abrir um terminal numa pasta de trabalho escolhida pelo utilizador:
+São necessários Git e Python 3.13, sem pacotes adicionais. O núcleo em Rust é opcional. O [guia de instalação](docs/INSTALL.md) cobre a preparação completa, os problemas conhecidos e a desinstalação.
 
 ```sh
 git clone https://github.com/croquete1/BioLab-Workbench.git
 cd BioLab-Workbench
-python --version
 ```
 
-Se já existir um checkout, entrar nessa pasta em vez de clonar novamente.
-
-### 2. Experimentar a demonstração offline
-
-Windows (PowerShell/cmd.exe) ou Linux:
+### Ver a demonstração
 
 ```sh
-python -m scripts.demo_package --output biolab-demo.zip
+python -m scripts.demo_panel --output painel.html
 ```
 
-Usar um destino novo numa pasta local com suporte a hard links. Para gerar apenas o HTML, usar `python -m scripts.demo_panel --output painel.html`. Os produtores recusam destinos existentes; stdout continua disponível sem a opção, mas a redireção da shell pode truncar ficheiros.
+Abrir `painel.html` no navegador. O ficheiro de destino não pode existir previamente. Para gerar um pacote ZIP portátil e conferir a sua integridade, ver [DEMO.md](docs/DEMO.md).
 
-Confirmar código de saída 0 após a geração. Antes de extrair, verificar a coerência interna do pacote próprio:
-
-```sh
-python scripts/package_verify.py demo biolab-demo.zip
-```
-
-Confirmar também o código 0 do verificador. Os checksums não comprovam autenticidade ou segurança de conteúdo. Extrair apenas pacotes de origem conhecida e autorizada para uma pasta local e abrir `painel.html` no navegador. O computador de destino não precisa de Python nem de um servidor.
-
-O pacote inclui o painel fictício, instruções, licença e hashes SHA-256. Não é uma release, uma simulação científica ou uma interface 3D. Ver [demonstração e verificação do pacote](docs/DEMO.md).
-
-### 3. Identificar os recursos do computador
-
-Na raiz do repositório, em PowerShell ou Linux:
+### Diagnosticar o computador
 
 ```sh
 python scripts/hardware_inventory.py | python scripts/hardware_summary.py
 ```
 
-Consulta adicional para dispositivos NVIDIA, quando disponível:
+O diagnóstico só lê informação e não a envia para lado nenhum. Os relatórios podem identificar a máquina, por isso convém não os publicar. Para guardar, comparar e exportar inventários, ver [HARDWARE.md](docs/HARDWARE.md).
+
+### Usar o caderno local
+
+Abrir [workbench/notebook.html](workbench/notebook.html) a partir do checkout, diretamente no navegador. Permite criar, pesquisar, importar e exportar planos de trabalho. Ver [WORKSPACE.md](docs/WORKSPACE.md).
+
+### Experimentar o núcleo Rust
 
 ```sh
-python scripts/nvidia_inventory.py
-```
-
-O inventário consulta novamente o sistema em cada execução. A capacidade instalada ou disponível pode mudar sem alterações ao software. Os dados reportados não comprovam compatibilidade de um motor, débito de cálculo, reservas ou quotas. Guardar os relatórios localmente e não publicar identificadores da máquina.
-
-Para ler um inventário v6 previamente guardado, sem pipe:
-
-```sh
-python scripts/hardware_summary.py --input "atual.json"
-```
-
-No Windows, o inventário v6 não obtém a VRAM; a consulta NVIDIA guardada pode ser acrescentada ao resumo textual, numa secção separada, sem endereços PCI nem versão do driver:
-
-```sh
-python scripts/nvidia_inventory.py > nvidia.json
-python scripts/hardware_summary.py --input "atual.json" --nvidia nvidia.json
-```
-
-Para obter um resumo JSON estruturado, sem nomes de dispositivos ou endereços PCI:
-
-```sh
-python scripts/hardware_summary.py --input "atual.json" --format json
-```
-
-Os valores de recursos continuam a ser observações declaradas; não constituem prova de identidade, capacidade de cálculo ou anonimização completa.
-
-Para comparar dois inventários v6 previamente guardados e ler as diferenças no terminal:
-
-```sh
-python scripts/hardware_compare.py --previous anterior.json --current atual.json --format text
-```
-
-A opção `--format html` também permite produzir uma comparação visual offline dos dois inventários, com os mesmos estados e unidades, para abrir no navegador. Se tiver guardado os dois resumos JSON v1 em vez dos inventários v6, usar `--input-kind summary`:
-
-```sh
-python scripts/hardware_compare.py --input-kind summary --previous resumo-anterior.json --current resumo-atual.json --format text
-```
-
-A comparação não exige conservar os inventários brutos neste modo. Não elimina ficheiros nem garante anonimização.
-
-Consultar [diagnóstico, limites e instruções para guardar e comparar inventários](docs/HARDWARE.md).
-
-### 4. Validar o núcleo de metadados
-
-Com a toolchain Rust indicada no projeto já instalada:
-
-```sh
-cargo build --locked --offline
+cargo fetch --locked
 cargo run --locked --offline -- check-reference 1 fixture-1 abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789
 ```
 
-Este exemplo valida apenas o formato de um identificador e digest fictícios; não verifica o conteúdo associado. O núcleo também aceita manifestos TSV, compara referências e produz descrições JSON.
+O exemplo valida o formato de um identificador e de um digest fictícios, não o conteúdo associado. Os restantes comandos estão em [CORE.md](docs/CORE.md) e a produção de relatórios em [METADATA.md](docs/METADATA.md).
 
-Para combinar uma descrição `describe-pair` guardada com um inventário guardado, sem pipe:
+## Arquitetura
 
-```sh
-python scripts/metadata_report.py --input "descricoes-a2.json" --inventory "atual.json"
-```
+| Camada | Tecnologia | Estado |
+| --- | --- | --- |
+| Núcleo local e contratos de dados | Rust | Em desenvolvimento |
+| Diagnóstico e validação | Python, só biblioteca padrão | Disponível |
+| Apresentação | HTML autónomo | Disponível |
+| Integrações científicas | Adaptadores em processos isolados | Planeado |
+| Visualização 3D | Mol* | Candidato |
 
-Para reutilizar um resumo JSON v1 guardado, acrescentar `--inventory-kind summary` e fornecer esse resumo em `--inventory`, mantendo o mesmo relatório sem depender do inventário bruto.
+A arquitetura separa interface, autorização, execução, recursos e evidência. A [proposta completa](docs/ARCHITECTURE.md) descreve também as tecnologias candidatas, que ainda não são dependências do projeto.
 
-Consultar [relatório de metadados](docs/METADATA.md). Estão disponíveis exportações JSON, HTML e ZIP, com instruções próprias para a redireção de ficheiros em Windows e Linux. Para um ZIP de metadados próprio, usar `python scripts/package_verify.py metadata relatorio.zip`, substituindo o nome pelo ficheiro guardado.
+## Roadmap
 
-## Arquitetura e recursos
+O desenvolvimento está organizado em 14 fases, cada uma com critérios de aceitação verificáveis. As fases F00 (fundação) e F01 (auditoria e seleção de componentes externos) estão encerradas. Segue-se a F02, dedicada ao núcleo local e ao isolamento.
 
-| Camada | Tecnologia / direção |
-| --- | --- |
-| Núcleo local | Rust; CLI e contratos de dados existentes |
-| Diagnóstico e validação | Python, biblioteca padrão |
-| Apresentação | HTML autónomo existente; interface científica futura |
-| Persistência e fila | SQLite candidata; por aprovar |
-| Integrações científicas | Adaptadores isolados; candidatos em avaliação |
-| Visualização 3D | Mol* candidato; por integrar |
-
-A arquitetura proposta separa interface, política de autorização, execução, recursos e evidência. Consultar [ARCHITECTURE.md](docs/ARCHITECTURE.md) para a proposta completa; as tecnologias candidatas não são dependências já integradas.
-
-### Adaptação a cada máquina
-
-O objetivo da futura gestão de recursos é escolher a melhor configuração **validada para cada tarefa**, em qualquer computador suportado:
-
-- CPU, NVIDIA/CUDA, AMD/ROCm-HIP e Intel/SYCL conforme suporte comprovado do motor e sistema operativo.
-- Reavaliação de RAM, VRAM, disponibilidade de dispositivos e alterações de hardware.
-- Perfis económico, equilibrado, desempenho máximo (opt-in), personalizado e pausa.
-- Desempenho útil, eficiência energética e responsividade, sem reduzir precisão ou exceder limites.
-
-O inventário dinâmico já existe. Seleção de backend, gestão de cargas, proteção térmica e utilização de múltiplas GPUs ainda dependem das provas e aprovações aplicáveis. Nenhum modelo de computador é um requisito fixo.
-
-## Roadmap e validação
-
-O desenvolvimento é organizado em 14 fases e 47 critérios. A fundação F00 está concluída; F01–F13 permanecem abertas. A F13 (BioLab Compute Hub) prevê uma instalação única e interface própria para redes externas aprovadas, com componentes oficiais geridos pelo BioLab, quando licenciados e autorizados. Folding@home e BOINC são candidatos; Rosetta@home e World Community Grid dependem de validação individual. Nenhuma integração ou execução externa está disponível. A revisão qualificada dos candidatos, direitos de utilização e decisão arquitetural é o bloqueio principal da integração científica.
-
-| Área | Documentação |
-| --- | --- |
-| Progresso e evidências | [STATUS.md](docs/STATUS.md) |
-| Critérios e dependências | [ROADMAP.md](docs/ROADMAP.md) |
-| Ferramentas candidatas | [UPSTREAMS.md](docs/UPSTREAMS.md) |
-| Protocolo de validação | [VALIDATION.md](docs/VALIDATION.md) |
-| Contrato do núcleo Rust | [CORE.md](docs/CORE.md) |
-| Regras de desenvolvimento | [AGENTS.md](AGENTS.md) e [ENGINEERING.md](docs/ENGINEERING.md) |
-| Uso permitido, limitações e licenças | [USO.md](docs/USO.md) |
-| Instalação e desinstalação | [INSTALL.md](docs/INSTALL.md) |
-
-Para validar o software num checkout Git com histórico completo:
-
-```sh
-git fetch origin main
-python scripts/check_roadmap.py
-python scripts/check_upstreams.py
-python -m unittest discover -s tests -v
-cargo fmt --all -- --check
-cargo clippy --locked --offline --all-targets -- -D warnings
-cargo test --locked --offline
-```
-
-O CI existente valida documentação e Rust em Windows e Ubuntu, incluindo a matriz de compatibilidade Rust e as provas de integração descritas nos documentos técnicos. A aprovação do CI não substitui revisão científica. Consultar [execuções do CI](https://github.com/croquete1/BioLab-Workbench/actions).
+O [roadmap](docs/ROADMAP.md) é a fonte oficial dos critérios concluídos e o [estado do projeto](docs/STATUS.md) resume o que falta. As evidências anteriores estão no [histórico](docs/HISTORICO.md).
 
 ## Utilização responsável
 
-A plataforma destina-se exclusivamente a investigação computacional benigna e autorizada. Não é um dispositivo médico, sistema de diagnóstico, ferramenta de decisão terapêutica ou método de aprovação de medicamentos.
+O projeto destina-se exclusivamente a investigação computacional benigna e autorizada. Não é um dispositivo médico, não faz diagnóstico e não apoia decisões terapêuticas. Não são permitidos dados clínicos pessoais, execução arbitrária de código nem resultados fabricados.
 
-Não são permitidos dados clínicos pessoais, execução arbitrária de código, resultados fabricados ou utilização científica sem aprovação aplicável. As demonstrações estão identificadas como fictícias. As licenças de código, dados e pesos de terceiros são avaliadas separadamente. Ver [uso permitido, limitações e licenças](docs/USO.md), incluindo como interpretar os indicadores das saídas.
+Ver [uso permitido, limitações e licenças](docs/USO.md).
 
 ## Contribuir
 
-Ler [CONTRIBUTING.md](CONTRIBUTING.md) e [AGENTS.md](AGENTS.md) antes de propor alterações. Cada contribuição deve respeitar as reservas de trabalho, os testes Windows/Linux, a revisão aplicável e os critérios de aceitação.
-
-Para reporte responsável de vulnerabilidades, consultar [SECURITY.md](SECURITY.md); o documento não comprova a existência de um canal privado configurado.
+Ler o [guia de contribuição](CONTRIBUTING.md) antes de propor alterações. Para comunicar uma vulnerabilidade, seguir a [política de segurança](SECURITY.md) e não publicar detalhes numa issue.
 
 ## Créditos de projetos avaliados
 
 Agradecemos à equipa e aos contribuidores do [OpenMM](https://github.com/openmm/openmm) pelo motor de simulação e pelas adaptações C++ de Cholesky e Eigenvalue avaliadas no BioLab. A implementação original do [JAMA](https://math.nist.gov/javanumerics/jama/) é um trabalho conjunto da The MathWorks e do National Institute of Standards and Technology (NIST).
 
-OpenMM e JAMA estão [excluídos da distribuição BioLab](docs/F01-REVIEW.md#separar-a-distribuição-biolab-da-avaliação-privada-de-openmm).
+OpenMM e JAMA estão [excluídos da distribuição BioLab](docs/f01/REVIEW.md#separar-a-distribuição-biolab-da-avaliação-privada-de-openmm).
 
 ## Licença
 
-Código original sob [Apache-2.0](LICENSE). Os direitos de utilização e redistribuição de componentes externos não decorrem da licença deste repositório.
+O código original está disponível sob a licença [Apache-2.0](LICENSE). Os componentes externos mantêm as suas próprias licenças, avaliadas separadamente.

@@ -13,7 +13,7 @@ from scripts.f01_materials import MAX_NPM_BYTES
 from scripts.f01_native import PROFILES, inventory
 from scripts.f01_viewer import index
 
-SNAPSHOT = Path(__file__).resolve().parents[1] / "docs" / "f01-npm-provenance.json"
+SNAPSHOT = Path(__file__).resolve().parents[1] / "docs" / "f01" / "data" / "f01-npm-provenance.json"
 SHA256 = "3c725123da94546c5b37af94980319a492f806f927496d68b75b22141aeb1e7f"
 
 

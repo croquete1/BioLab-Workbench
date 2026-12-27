@@ -44,7 +44,7 @@ class WindowsProviderTests(unittest.TestCase):
         print("F01_WINDOWS_PROVIDERS", report["windows_build"], report["files_sha256"], flush=True)
 
     def test_symbol_inventory(self):
-        path = Path(__file__).resolve().parents[1] / "docs" / "f01-windows-symbols.json"
+        path = Path(__file__).resolve().parents[1] / "docs" / "f01" / "data" / "f01-windows-symbols.json"
         with path.open("rb") as source:
             symbols = platform.pinned_document(source, providers.SYMBOLS_SHA256)
         self.assertEqual(sorted(symbols), self.names)
@@ -86,7 +86,7 @@ class WindowsProviderTests(unittest.TestCase):
 
 class Clang64Tests(unittest.TestCase):
     def setUp(self):
-        path = Path(__file__).resolve().parents[1] / "docs" / "f01-clang64.json"
+        path = Path(__file__).resolve().parents[1] / "docs" / "f01" / "data" / "f01-clang64.json"
         self.raw = path.read_bytes().replace(b"\r\n", b"\n")
         self.rows = json.loads(self.raw)["packages"]
         self.selection = path.with_name("f01-clang64-members.json").read_bytes()
