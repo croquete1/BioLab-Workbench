@@ -189,6 +189,14 @@ cargo run --quiet --locked --offline --example recovery_review > recuperacao.htm
 
 Abra `recuperacao.html` localmente. A demonstração mostra um cancelamento, uma libertação sem recibo e uma pasta sem associação. Usa apenas uma árvore temporária sintética. Para uma fila existente com o novo formato, `review-recovery 1 RAIZ --pair` verifica duas fotografias antes de gerar o relatório. O diagnóstico nunca retoma tarefas nem apaga áreas.
 
+Para experimentar no terminal o [registo de interrupções e o cancelamento por tentativa](docs/QUEUE-RECOVERY.md#decisões-no-terminal), use o exercício abaixo. Pode desistir com `q` em cada etapa. O exemplo confere os estados finais e a preservação da saída sintética antes de limpar a sua própria pasta.
+
+```sh
+cargo run --quiet --locked --offline --example recovery_review -- --practice
+```
+
+Numa fila existente, `preview-recovery` produz a pré-visualização HTML. O comando separado `record-recovery` exige a revisão atual no terminal e pode gravar estados. `check-tracked-cancellation` confere duas fotografias sem abrir a fila.
+
 ## Arquitetura e recursos
 
 | Camada | Tecnologia / direção |

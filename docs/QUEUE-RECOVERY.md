@@ -14,6 +14,45 @@ Abra o ficheiro localmente. A [demonstração](../examples/recovery_review.rs) c
 
 Os três grupos do resumo dão acesso direto às áreas. Use Tab e Enter para ir a um grupo e «Voltar ao resumo» para regressar. A impressão inclui todas as linhas. Nomes de pastas, IDs locais e tentativas podem identificar trabalho interno. Guarde o relatório em privado.
 
+## Decisões no terminal
+
+Para experimentar sem usar uma fila sua, corra o primeiro comando num terminal interativo. O segundo produz a pré-visualização da segunda etapa sem pedir confirmação. Escolha um nome novo para o HTML.
+
+```sh
+cargo run --quiet --locked --offline --example recovery_review -- --practice
+cargo run --quiet --locked --offline --example recovery_review -- --preview > proposta.html
+```
+
+Na primeira etapa, as tentativas `1/1` e `4/1` passam de em curso a interrompidas. Na segunda, o exercício propõe cancelar essas duas tentativas. A tarefa 3 continua interrompida e a tarefa 5 continua em espera. Se confirmar ambas as propostas, o exemplo relê a fila e a saída sintética da tarefa 1. Em qualquer retorno normal, incluindo desistência, o exemplo limpa a sua árvore temporária. Um encerramento forçado do próprio exemplo pode deixar restos.
+
+### Fila existente
+
+Use `cargo build --locked --offline --release --bin biolab-core`. Nos exemplos seguintes, `biolab-core` designa o binário em `target/release`. Substitua `fila.tsv` e `areas` pelo ficheiro e pela raiz privada da fila com áreas. Os IDs abaixo são ilustrativos. A versão antiga da fila não é convertida.
+
+| Objetivo | Comando |
+|---|---|
+| Conferir as interrupções propostas em HTML | `biolab-core preview-recovery 1 fila.tsv areas interrupt > interrupcoes.html` |
+| Rever no terminal e registar as interrupções | `biolab-core record-recovery 1 fila.tsv areas interrupt` |
+| Ver a proposta de cancelamento em HTML | `biolab-core preview-recovery 1 fila.tsv areas cancel 1/1 4/1 > selecao.html` |
+| Rever no terminal e registar os cancelamentos | `biolab-core record-recovery 1 fila.tsv areas cancel 1/1 4/1` |
+
+1. Estabilize o armazenamento local. O ficheiro da fila, o seu `.lock` e a raiz têm de existir. No percurso administrativo, a fila e o bloqueio ficam fora da raiz das áreas, para impedir a substituição de saídas que também pareçam filas válidas. Guarde em privado uma cópia binária da fila antes e depois de cada decisão se precisar de a confrontar mais tarde. Nunca redirecione a saída para a própria fila, para o bloqueio ou para uma área.
+2. Se ficaram tarefas em curso, escolha `interrupt`. A operação abrange todas as tarefas em curso, tal como a abertura normal do núcleo. A pré-visualização lê o ficheiro sem registar essas interrupções. Não é preciso repetir a operação se já não houver tarefas em curso.
+3. Use `cancel` apenas com tentativas interrompidas. Escreva `ID/tentativa`, em decimal, sem zeros iniciais. A lista tem de ser não vazia e sem repetições. Um ID inválido, uma tentativa diferente ou uma tarefa ainda em curso bloqueia todo o pedido. O limite do núcleo é de 10 000 pares. A consola e o SO podem impor uma linha de comando mais curta.
+4. O HTML é uma leitura auxiliar. `record-recovery` reconstrói a proposta a partir da fila atual e mostra até 20 transições por página. Confirme a seleção que aparece no terminal. Use Enter para avançar, `q` para desistir ou a frase completa no último passo. Entrada e saída redirecionadas não servem para confirmar. O terminal não autentica o operador.
+5. A gravação altera apenas os estados. Conserva as tentativas, as associações às pastas e os ficheiros. Não envia sinais, não confirma a saída de processos e não recoloca uma tarefa na fila. O cancelamento é terminal. Se não puder confirmar a decisão, deixe a tarefa interrompida.
+
+O [núcleo de revisão](../src/queue/change.rs) liberta o bloqueio durante a decisão. Ao readquiri-lo, confere o diretório da fila, a identidade do ficheiro e do `.lock`, todos os registos, a raiz e uma nova leitura do inventário. Compara os nomes reconhecidos, os metadados observáveis ou o estado de erro dos candidatos e a contagem das restantes entradas. Os nomes fora da convenção são omitidos. Mudanças de conteúdo, alterações revertidas ou duas falhas de observação indistinguíveis podem não ser detetadas. A aplicação da decisão continua a exigir armazenamento protegido contra escritores concorrentes. Depois da substituição, o núcleo confere os bytes gravados e a projeção de todos os estados.
+
+| Código de `record-recovery` | Resultado |
+|---|---|
+| 0 | A fila foi gravada e relida. |
+| 1 | Falha de comunicação ou de E/S anterior à gravação confirmada. Confira o estado antes de agir novamente. |
+| 2 | Seleção, argumentos, modo de entrada ou condições de leitura inválidos. |
+| 3 | Conflito de utilização ou divergência na revisão. Refaça a leitura. |
+| 4 | Desistência, fim de entrada ou frase incompleta. A decisão não foi gravada. |
+| 5 | Já ocorreu uma substituição. Pode faltar confirmação de durabilidade, releitura ou entrega do recibo. Volte a inspecionar sem repetir automaticamente. |
+
 ## Fotografias locais
 
 Use cópias binárias de duas fotografias, antes e imediatamente depois da abertura administrativa. A segunda tem de ser capturada antes de qualquer outra alteração. Os comandos da tabela só leem stdin e, quando indicado, a raiz local. Nunca inferem caminhos do TSV.
@@ -22,6 +61,7 @@ Use cópias binárias de duas fotografias, antes e imediatamente depois da abert
 |---|---|
 | `describe-tracked-queue 1` | Uma fotografia. Emite o JSON com tarefas de `describe-queue 1` após validar também as áreas. Inclui chaves e adaptadores. A projeção serve os consumidores A2 e perde os registos de áreas. |
 | `check-tracked-recovery 1` | Um par. Só aceita a passagem de cada `running` a `interrupted` mantendo as restantes tarefas, tentativas, raiz e associações. Emite apenas contagens. |
+| `check-tracked-cancellation 1 1/1 4/1` | Um par capturado imediatamente antes e depois do cancelamento. Confere a passagem de `interrupted` a `cancelled` em todas e apenas as tentativas indicadas. As restantes tarefas, todos os identificadores e todas as associações têm de coincidir. Emite apenas contagens e limites da prova. |
 | `describe-recovery-diff 1 [posição]` | Um par. Mostra o resultado, a divergência da raiz e os IDs com diferenças por campo. Não emite valores, chaves ou nomes das pastas. |
 | `describe-recovery 1 RAIZ [posição]` | Uma fotografia. Cruza todas as associações com as entradas diretas da raiz e emite uma página JSON. |
 | `review-recovery 1 RAIZ` | Uma fotografia. Produz HTML autónomo, sem scripts ou ligações externas, numa só leitura da raiz. |

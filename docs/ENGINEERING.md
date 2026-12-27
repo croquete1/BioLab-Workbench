@@ -16,6 +16,8 @@ Uma validação seguida de remoção recursiva pode abranger ficheiros surgidos 
 
 ### Identificação após a perda das guardas
 
+A abertura normal grava interrupções. Uma pré-visualização que a reutilizasse já teria alterado a fila quando o operador desistisse. Abrir o documento para revisão sem criar o bloqueio, libertá-lo antes de aguardar pela decisão e conferir o estado completo na abertura seguinte. Uma falha ao exibir o recibo pode surgir depois da substituição. Nesse caso indicar que a gravação já ocorreu e exigir nova leitura antes de repetir.
+
 Uma pasta reconhecível e uma contagem correta de tarefas não detetam a troca de duas associações. Publicar o vínculo por tentativa e o estado na mesma substituição. Conferir os pares completos antes de os projetar para consumidores antigos. Se o processo morrer após remover uma pasta mas antes de publicar a libertação, a ausência observada não prova a causa. Mostrar a discrepância e conservar o registo.
 
 Mesmo com o bloqueio cooperativo, uma cópia no mesmo nome pode substituir o ficheiro aberto. Comparar a identidade do objeto e os bytes antes de publicar e antes de iniciar uma limpeza. A identidade isolada não deteta edição no mesmo ficheiro. Os bytes isolados não detetam a substituição por uma cópia. Estas verificações não dispensam diretórios estáveis e protegidos.

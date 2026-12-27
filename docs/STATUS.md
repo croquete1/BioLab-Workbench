@@ -8,6 +8,14 @@ A [aprovação do proprietário em regime F01 assistido](https://github.com/croq
 
 F01.2 e F01.3 continuam abertas. O job `upstream-smoke` foi ignorado nos dois runs. Mantêm-se todas as exclusões e adiamentos da #575. Antes de qualquer ensaio, demonstrar proveniência, composição e direitos do artefacto específico, qualificar o isolamento e obter revisão e autorização aplicáveis por sistema operativo. Nenhuma distribuição foi admitida.
 
+## F02.2 · Revisão e registo local de interrupções e cancelamentos
+
+Continuação da reserva local #11 pelo agente em `codex/f02-11-supervisao-nativa` sobre `dfdf58648364f898021c483281f880a4ae690361`. Âmbito em `src/queue.rs`, `src/queue/`, CLI e relatório, testes de fila e metadados, controlos de cobertura, exemplos e documentação. Referência local de main `6fc9b2ace7e4bc77f627f80f83c955e0c932fe49`, sem contacto externo, atualização de PRs ou GitHub Actions.
+
+Aceitação antes da alteração. A abertura normal de uma fila com áreas interrompe todos os registos em curso. A pré-visualização e a desistência de uma decisão do operador têm de conservar os bytes, sem criar um bloqueio em falta. A gravação admite apenas o registo explícito de interrupções ou o cancelamento de tentativas interrompidas identificadas individualmente. Recusar dados redirecionados como confirmação, libertar o bloqueio durante a decisão e reconferir a abertura, as identidades, a fila inteira e o diagnóstico das áreas antes da substituição. Distinguir uma falha de confirmação posterior à gravação de uma recusa anterior. Exercitar a CLI e a API com cópias sintéticas, incluindo concorrência, desistência, erro de transporte e conservação das saídas. Nenhum arranque, sinal de processo, remoção de áreas ou alteração de política.
+
+A conferência posterior de um cancelamento deve aceitar apenas o par completo com as alterações pedidas. Uma tentativa diferente, um ID omitido, a troca de uma área ou a edição de outra tarefa invalidam a conferência. Devolver só contagens no comprovativo de comparação. Incluir um exercício interativo confinado à fila sintética do exemplo.
+
 ## F02.2 · Fila com registo persistente das áreas
 
 Reserva local #11 pelo agente na branch `codex/f02-11-supervisao-nativa` sobre `cf20a797198c4af897f115ece9494e3591a8dbee`. Abrange fila, recuperação, inventário, CLI, respetivos testes, cobertura Rust e documentação. Referência local de main `6fc9b2ace7e4bc77f627f80f83c955e0c932fe49`. Sem atualização remota de PRs ou reservas no percurso offline.

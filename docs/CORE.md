@@ -367,6 +367,8 @@ Para novas tarefas, [o formato opcional com áreas registadas](QUEUE-RECOVERY.md
 
 Neste formato, `Queue::start_custodied_batch` prepara o prefixo de uma vez. Para uma libertação individual usar `Queue::release_custodied` e para uma conclusão terminal usar `Queue::finish_custodied`. As chamadas diretas `pending.release` e `owner.finish` continuam disponíveis para o TSV legado. Se a guarda desaparecer, `Queue::cancel_reviewed` permite registar o cancelamento de tarefas interrompidas sem remover áreas. A conferência de uma fotografia atualizada não restaura a guarda.
 
+O [percurso administrativo](QUEUE-RECOVERY.md#decisões-no-terminal) usa `ChangeReview::prepare` para fazer uma leitura protegida pelo bloqueio já existente, sem aplicar a recuperação implícita de `Queue::open_tracked`. A revisão não devolve uma fila com tarefas em curso que possa ser usada para outras operações. `ChangeReview::record` consome a decisão, volta a abrir o ficheiro, reconfere a observação e limita a publicação a uma das duas transições. `check_tracked_cancellation` verifica separadamente duas fotografias. A prova de decisão não é uma confirmação de posse, saída ou limpeza.
+
 #### Retoma em lote sob custódia
 
 Se várias tentativas só puderem regressar juntas à fila, usar [`Queue::recover_custodied`](../src/recovery.rs) em vez de chamar `release` para cada tarefa antes de conhecer os restantes resultados. Manter as guardas originais no observador. O formato TSV v1 não muda.
