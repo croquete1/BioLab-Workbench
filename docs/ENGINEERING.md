@@ -4,6 +4,8 @@ Referência complementar de implementação e aceitação. AGENTS.md rege a auto
 
 ## Supervisão da fila
 
+Ao ampliar as provas de inventário, catálogo e limites, verificar também a [referência do validador Python](../scripts/run_ci_tests.py). Substituir 61 casos da F02 por outros nomes nos mesmos módulos preservou os totais e passou no controlo anterior. Fixar os nomes após revisão e testar cada troca isoladamente. Manter a descoberta aberta a novos casos sem os tornar obrigatórios de forma automática.
+
 Na reabertura, uma recusa antes da escrita da fila ainda podia alterar a data da pasta em Windows. A criação e remoção de `scratch.active` já tinham ocorrido. Medir também o diretório, além do conteúdo e identidade de cada ficheiro. Separar a leitura da publicação, a aquisição da guarda da pasta e a confirmação final sob as duas guardas.
 
 Uma atualização do trabalhador pode deixar um par de publicação coerente com uma referência que a nova compilação já não aceita. Na F02.2, verificar a [compatibilidade](QUEUE.md#diagnóstico-local-da-fila-transitória) antes de usar a reabertura que grava interrupções. Nos testes, conservar os dois lados de uma substituição interrompida e trocar também um ficheiro por uma cópia com os mesmos bytes. Comparar a última tarefa e as restantes, mesmo se as contagens coincidirem.
