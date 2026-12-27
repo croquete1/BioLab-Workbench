@@ -43,6 +43,24 @@ class ComparisonTests(unittest.TestCase):
         self.assertNotIn('private-hostname', json.dumps(result))
         self.assertIn('+1 024', app.render_html(result))
 
+    def test_projected_sides_are_independent_snapshots(self):
+        from scripts import catalog_model, process_limits_summary
+
+        reading = process_limits_summary.project(sample())
+        graphics = saved_graphics()
+        inputs = dict(inventory=reading, inventory_kind='process-summary', **graphics)
+        original = copy.deepcopy(inputs)
+        report, sides = catalog_model.calculate(descriptors(), inputs, inputs)
+        reference = copy.deepcopy((report, sides['current']))
+        sides['previous']['inventory']['limits']['values']['cpu_quota_us'] = 1
+        sides['previous']['nvidia']['vram_distribution'][0]['records'] = 42
+        sides['previous']['free_vram']['distribution'][0]['records'] = 42
+        self.assertEqual(inputs, original)
+        self.assertEqual((report, sides['current']), reference)
+        reading['limits']['values']['cpu_quota_us'] = 2
+        graphics['nvidia']['vram_distribution'][0]['records'] = 3
+        self.assertEqual((report, sides['current']), reference)
+
     def test_different_systems_are_not_subtracted(self):
         report = app.compare(descriptors(), side(), side('Windows'))
         self.assertTrue(all(entry['process_limits']['delta'] is None for entry in report['entries']))

@@ -1,5 +1,6 @@
 """Catálogo de descritores declarados e matriz numérica offline, sem seleção."""
 import argparse
+from copy import deepcopy
 import json
 from pathlib import Path
 
@@ -74,14 +75,15 @@ def _select_exchange(catalog: dict, data: dict, *, attempts: bool) -> dict:
         'schema_version': 1, 'scope': 'declared_adapter_exchange_resources',
         'descriptor_count': catalog['descriptor_count'],
         'catalog_position': catalog['descriptors'].index(descriptor) + 1,
-        'exchange': exchange,
+        # A projeção não deve partilhar objetos mutáveis com a declaração.
+        'exchange': deepcopy(exchange),
         'transport_verified': False, 'same_host_verified': False,
         'device_identity_verified': False, 'backend_verified': False,
         **dict.fromkeys(FLAGS, False),
     }
     if attempts:
         selected.update(scope='declared_fixture_attempt_resources', source=data['source'],
-                        attempts=data['attempts'], **dict.fromkeys(ATTEMPT_FLAGS, False))
+                        attempts=deepcopy(data['attempts']), **dict.fromkeys(ATTEMPT_FLAGS, False))
     return selected
 
 

@@ -63,6 +63,18 @@ Os títulos das fases e as descrições dos critérios usam texto simples, com p
   - O [controlo do conteúdo original](QUEUE.md#conferência-dos-bytes-originais) protege também ecos e prefixos alterados sem mudar o tamanho. A referência fica com a guarda original e é limitada a 2 MiB por lote.
   - As [saídas declaradas e a remoção seletiva](QUEUE.md#saídas-declaradas-e-remoção-seletiva) limitam a recolha e a limpeza a entradas verificadas. A [escrita por blocos](QUEUE.md#escrita-por-blocos) limita os bytes e os nomes antes de criar a saída e entre entregas. Faltam quotas físicas e contenção efetiva de processos, rede e sistema de ficheiros, incluindo proteção contra substituições concorrentes.
 
+### Acompanhamento da F02
+
+A fase permanece aberta. A [reserva #596](https://github.com/croquete1/BioLab-Workbench/issues/596) e a [PR #597](https://github.com/croquete1/BioLab-Workbench/pull/597) concentram a integração técnica. As issues #9 e #11 estão encerradas apenas como preparação; não provam F02.1. A [#536](https://github.com/croquete1/BioLab-Workbench/issues/536) continua aberta para a limpeza do contentor sintético; a [PR #537](https://github.com/croquete1/BioLab-Workbench/pull/537) já integrou a correção de identidade e confirmação de ausência, com CI pós-merge aprovado. Separar essa entrega da aceitação residual da F02.2 e não duplicar a implementação.
+
+| Critério | Prova técnica existente e lacuna residual |
+|---|---|
+| F02.1 | [Contrato e inventário](F02.md#conferir-requisitos-e-recursos) com descritores e observações sintéticas. Falta a aceitação do contrato e a operação autorizada no ambiente de destino. |
+| F02.2 | [Recuperação da fila](F02.md#experimentar-a-perda-do-dono) e [associações antigas](QUEUE-RECOVERY.md#perda-de-todas-as-guardas-de-áreas-com-nome). Falta a prova de custódia e ausência de órfãos na integração real. |
+| F02.3 | [Limites do processo sintético](F02.md#exercitar-os-limites-do-processo). Falta provar o isolamento e as quotas físicas de todo o produto e obter a revisão independente aplicável. |
+
+Os resultados locais das PRs não substituem a evidência integrada na main. Os workflows remotos foram desativados por decisão do proprietário; as condições de aceitação não foram alteradas. Consultar a [matriz de cobertura](F02.md#cobertura-e-limites-da-f02), o [estado](STATUS.md#fase-atual-f02--núcleo-local-e-isolamento) e a [validação](VALIDATION.md#supervisão-nativa-da-fila) para distinguir as provas já obtidas dos resultados em falta.
+
 ## F03 — Evidência bibliográfica
 - [ ] F03.1 Integração seletiva de ToolUniverse e fontes públicas (PubMed/Europe PMC), com registo de licença, versão/data, cache e limites de acesso.
 - [ ] F03.2 Pesquisa, deduplicação, referências resolúveis e distinção entre texto integral, resumo, pré-print e artigo revisto; tratamento de retratações quando disponível.
@@ -165,13 +177,13 @@ A partir de 2026-12-08, interromper a sequência de microcorreções de apresent
 |---|---|---|
 | A1 — [#55](https://github.com/croquete1/BioLab-Workbench/issues/55) | Demonstração offline portátil com HTML, instruções, licença e hashes | ZIP reproduzível, extração, testes reais Windows/Linux e CI pós-merge; não equivale a uma release ou prova científica |
 | A2 — #11/#9 | Consolidar o contrato descritivo de metadados e inventário num fluxo local coerente, sem execução | Contratos de dados e fixtures partilhadas, saídas verificáveis; contrato executável, recursos efetivos e gates científicos continuam bloqueados |
-| A3 — #7 | Concentrar a evidência residual da F01 para decisão qualificada | A recuperação de avisos e termos de origem não prova composição binária; faltam atribuição por bytes, direitos aplicáveis e revisão elegível |
+| A3 — #7 | Dossier de evidência e decisões F01 assistidas, encerradas em 27/12/2026 | A aceitação da F01 não autoriza integração, execução científica, redistribuição ou novos direitos; manter as limitações e os gates das fases seguintes |
 
 A1–A3 são entregas preparatórias, não novos critérios. As próximas frentes só abrem após reserva e matriz de aceitação; respeitar dependências e o máximo de três frentes independentes. F02.1/F06.3/F09.3/F12.2 continuam abertas. Se não existir funcionalidade autónoma útil elegível, reportar o bloqueio em vez de acumular PRs.
 
 ### Vertente B — aceitação e validação científica
 
-Manter o dossier [#7](https://github.com/croquete1/BioLab-Workbench/issues/7) como ponto único de decisão F01.1–F01.3. As decisões documentais F01.1/F01.3 seguem o regime assistido registado em AGENTS.md: revisão técnica identificada como não independente e aprovação explícita do proprietário por item e SHA. Isto não equivale a licença nem a autorização de execução. Para F01.2, a revisão humana qualificada do harness sintético no SHA 7306c5be5cf4f3a7dc98f03c805fe6c80311b127 foi registada; a prova continua sintética. Antes de smoke tests upstream, falta aprovação humana separada do âmbito, comandos e recursos por sistema operativo, além de direitos e inputs elegíveis. Desde 2026-12-26, essa aprovação pode seguir o regime de smoke tests F01.2 assistidos de AGENTS.md (revisão técnica por agente e aprovação do proprietário por candidato, versão, SO e SHA), limitado a CPU, sem rede na execução e entradas sintéticas; não é revisão independente. Não instalar, executar ou distribuir recursos não autorizados. F02.3, F08.2 e F11 conservam os respetivos gates de revisão independente, autorização e isolamento.
+Manter o dossier [#7](https://github.com/croquete1/BioLab-Workbench/issues/7) como ponto único de decisão F01.1–F01.3. As decisões documentais F01.1/F01.3 seguem o regime assistido registado em AGENTS.md: revisão técnica identificada como não independente e aprovação explícita do proprietário por item e SHA. Isto não equivale a licença nem a autorização de execução. Para F01.2, a revisão humana qualificada do harness sintético no SHA 7306c5be5cf4f3a7dc98f03c805fe6c80311b127 foi registada; a prova continua sintética. Os smoke tests mínimos aprovados para RDKit, OpenMM e Mol* passaram nos dois sistemas e a F01 encerrou em 27/12/2026. Para novos smoke tests upstream continua a exigir-se aprovação humana separada do âmbito, comandos e recursos por sistema operativo, além de direitos e inputs elegíveis. Desde 2026-12-26, essa aprovação pode seguir o regime de smoke tests F01.2 assistidos de AGENTS.md (revisão técnica por agente e aprovação do proprietário por candidato, versão, SO e SHA), limitado a CPU, sem rede na execução e entradas sintéticas; não é revisão independente. Não instalar, executar ou distribuir recursos não autorizados. F02.3, F08.2 e F11 conservam os respetivos gates de revisão independente, autorização e isolamento.
 
 ### Medição de progresso
 

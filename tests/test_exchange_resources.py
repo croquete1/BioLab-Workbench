@@ -63,6 +63,27 @@ class ExchangeResourceTests(unittest.TestCase):
             self.assertIn(descriptor['artifact_sha256'], text)
         self.assertEqual((self.catalog, self.inventory), original)
 
+    def test_bound_report_is_an_independent_snapshot(self):
+        for attempts in (False, True):
+            with self.subTest(attempts=attempts):
+                source = attempts_doc() if attempts else description()
+                original = deepcopy(source)
+                compare = catalog.compare_attempts if attempts else catalog.compare_exchange
+                first = compare(self.catalog, source, self.inventory)
+                second = compare(self.catalog, source, self.inventory)
+                frozen = deepcopy(second)
+                first['exchange']['descriptor']['requirements']['memory_mib'] += 1
+                first['exchange']['pairs'][0]['request_payload_bytes'] += 1
+                first['exchange']['summary']['ok'] = 0
+                if attempts:
+                    first['attempts'][0]['state'] = 'succeeded'
+                self.assertEqual(source, original)
+                self.assertEqual(second, frozen)
+                (source['exchange'] if attempts else source)['descriptor']['backend'] = 'rocm'
+                if attempts:
+                    source['attempts'][0]['area_registered'] = True
+                self.assertEqual(second, frozen)
+
     def test_same_name_and_version_do_not_allow_different_artifact_backend_or_requirements(self):
         for key, value in (('artifact_sha256', 'f' * 64), ('backend', 'rocm'),
                            ('adapter_version', '1.2.4'), ('adapter_id', 'absent')):
