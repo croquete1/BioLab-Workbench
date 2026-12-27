@@ -1,0 +1,214 @@
+//! Uma entrega normal ou cancelada é observada no filho original. Os
+//! descritores do trabalhador ficam no supervisor, fora da fila Rust.
+use super::super::{transmit, EchoAttempt, State};
+use super::{
+    create, data, fixture_command, measure, open, prepare, receive, ChildGuard, EchoQueue, Store,
+    EMPTY, SLOT_BYTES,
+};
+use biolab_core::queue::fixture::{Completion, FixtureReceipt, Reply};
+use biolab_core::queue::scratch::echo::{
+    DeliveryChoice, DeliveryResult, EchoDelivery, WatchChannel,
+};
+use biolab_core::queue::ProcessCleanup;
+use std::io::Write;
+use std::process::{ChildStdin, Stdio};
+use std::time::{Duration, Instant};
+
+fn launch(store: &Store) -> ChildGuard {
+    ChildGuard(Some(
+        fixture_command("echo_probe.py", "deliver")
+            .current_dir(data(store).join("delivery"))
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap(),
+    ))
+}
+
+struct Active<'a> {
+    delivery: EchoDelivery<'a>,
+    signal: WatchChannel,
+    input: ChildStdin,
+}
+
+fn begin<'a>(
+    queue: &mut EchoQueue,
+    attempt: &mut EchoAttempt,
+    owner: &'a mut ChildGuard,
+) -> Active<'a> {
+    let child = owner.0.as_mut().unwrap();
+    let mut input = child.stdin.take().unwrap();
+    let (request, delivery, signal) = queue.issue_delivery(attempt, child).unwrap();
+    assert!(queue.issue(attempt).is_err());
+    transmit(queue, &request, &mut input);
+    let signal = receive("entrega confinada", move || signal.read_ready());
+    Active {
+        delivery,
+        signal,
+        input,
+    }
+}
+
+impl<'a> Active<'a> {
+    fn choose(
+        &mut self,
+        queue: &mut EchoQueue,
+        attempt: &EchoAttempt,
+        choice: DeliveryChoice,
+    ) -> [u8; 5] {
+        let control = queue
+            .decide_delivery(attempt, &mut self.delivery, &mut self.signal, choice)
+            .unwrap();
+        assert!(self.delivery.exit_status().unwrap().is_none());
+        assert!(queue
+            .decide_delivery(attempt, &mut self.delivery, &mut self.signal, choice)
+            .is_err());
+        control
+    }
+
+    fn send(self, command: &[u8]) -> (EchoDelivery<'a>, DeliveryResult) {
+        let Self {
+            mut delivery,
+            signal,
+            mut input,
+        } = self;
+        input.write_all(command).unwrap();
+        drop(input);
+        let result = receive("resposta e fim da entrega", move || signal.read_delivery());
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while delivery.exit_status().unwrap().is_none() {
+            assert!(Instant::now() < deadline);
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        (delivery, result)
+    }
+}
+
+pub(super) fn succeed(
+    store: &Store,
+    queue: &mut EchoQueue,
+    attempt: &mut EchoAttempt,
+) -> FixtureReceipt {
+    let mut owner = launch(store);
+    let mut active = begin(queue, attempt, &mut owner);
+    let control = active.choose(queue, attempt, DeliveryChoice::Continue);
+    let (delivery, result) = active.send(&control);
+    queue
+        .complete_delivery(attempt, EMPTY, delivery, result)
+        .unwrap()
+}
+
+#[test]
+fn cancel_during_native_input_then_use_the_same_reservation_for_the_next_worker() {
+    let store = prepare(false);
+    let mut queue = create(&store);
+    let mut attempts = queue.start(&[1, 2]).unwrap();
+    let mut owner = launch(&store);
+    let mut active = begin(&mut queue, &mut attempts[0], &mut owner);
+    assert!(queue
+        .decide_delivery(
+            &attempts[1],
+            &mut active.delivery,
+            &mut active.signal,
+            DeliveryChoice::Cancel
+        )
+        .is_err());
+    let control = active.choose(&mut queue, &attempts[0], DeliveryChoice::Cancel);
+    assert_eq!(&control, b"C\0\0\0\x01");
+    measure(&store, 2, 1);
+    let before = store.pair();
+    assert!(queue.issue(&mut attempts[1]).is_err());
+    let (mut delivery, result) = active.send(&control);
+    let exit = delivery.exit_status().unwrap().unwrap();
+    assert_eq!(exit.code(), Some(25));
+    assert!(queue
+        .complete(&mut attempts[0], EMPTY, Completion::Cancelled(exit))
+        .is_err());
+    assert_eq!(store.pair(), before);
+    measure(&store, 2, 0);
+    let receipt = queue
+        .complete_delivery(&mut attempts[0], EMPTY, delivery, result)
+        .unwrap();
+    assert_eq!(receipt.state, State::Cancelled);
+    assert_eq!(receipt.reply, Reply::NotExpected);
+    assert_eq!(receipt.captured_bytes, None);
+    assert_eq!(queue.reserved_bytes(), SLOT_BYTES);
+    let next = succeed(&store, &mut queue, &mut attempts[1]);
+    assert_eq!(next.state, State::Succeeded);
+    assert_eq!(next.request_id, 1001);
+    assert_eq!(next.captured_bytes, Some(SLOT_BYTES as u64));
+    drop(queue);
+    measure(&store, 0, 0);
+    let queue = open(&store);
+    assert_eq!(queue.jobs()[0].state, State::Cancelled);
+    assert_eq!(queue.jobs()[1].state, State::Succeeded);
+}
+
+#[test]
+fn a_reversed_decision_or_a_lost_cleanup_never_publishes_success_or_cancellation() {
+    for choice in [
+        Some(DeliveryChoice::Continue),
+        Some(DeliveryChoice::Cancel),
+        None,
+    ] {
+        let store = prepare(false);
+        let mut queue = create(&store);
+        let mut attempt = queue.start(&[1]).unwrap().pop().unwrap();
+        let before = store.pair();
+        let mut owner = launch(&store);
+        let mut active = begin(&mut queue, &mut attempt, &mut owner);
+        let mut command = active.choose(
+            &mut queue,
+            &attempt,
+            choice.unwrap_or(DeliveryChoice::Continue),
+        );
+        let tree = match choice {
+            Some(_) => {
+                command[0] = if command[0] == b'C' { b'G' } else { b'C' };
+                EMPTY
+            }
+            None => ProcessCleanup::Unconfirmed,
+        };
+        let (delivery, result) = active.send(&command);
+        assert!(queue
+            .complete_delivery(&mut attempt, tree, delivery, result)
+            .is_err());
+        assert_eq!(store.pair(), before);
+        assert!(queue.issue(&mut attempt).is_err());
+        drop(queue);
+        measure(&store, 0, 0);
+        let mut queue = open(&store);
+        let review = queue.review(attempt.id()).unwrap();
+        assert!(queue.retry(&[(&review, EMPTY)]).is_err());
+        queue.abandon(&[&review]).unwrap();
+    }
+}
+
+#[test]
+fn identical_replies_and_identical_request_numbers_do_not_make_channels_interchangeable() {
+    let first = prepare(false);
+    let second = prepare(false);
+    let mut a = create(&first);
+    let mut b = create(&second);
+    let mut x = a.start(&[1]).unwrap().pop().unwrap();
+    let mut y = b.start(&[1]).unwrap().pop().unwrap();
+    let mut owner_x = launch(&first);
+    let mut owner_y = launch(&second);
+    let mut active = begin(&mut a, &mut x, &mut owner_x);
+    let one = active.choose(&mut a, &x, DeliveryChoice::Continue);
+    let (left, first_result) = active.send(&one);
+    let mut active = begin(&mut b, &mut y, &mut owner_y);
+    let two = active.choose(&mut b, &y, DeliveryChoice::Continue);
+    let (right, second_result) = active.send(&two);
+    assert_eq!(one, two);
+    assert!(a
+        .complete_delivery(&mut x, EMPTY, left, second_result)
+        .is_err());
+    assert!(b
+        .complete_delivery(&mut y, EMPTY, right, first_result)
+        .is_err());
+    assert_eq!(a.jobs()[0].state, State::Running);
+    assert_eq!(b.jobs()[0].state, State::Running);
+    drop((a, b));
+    measure(&first, 0, 0);
+    measure(&second, 0, 0);
+}

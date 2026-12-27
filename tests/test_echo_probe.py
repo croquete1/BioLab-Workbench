@@ -224,6 +224,50 @@ class EchoProbeTests(unittest.TestCase):
                             child.wait(timeout=30)
                 self.assertEqual(list(Path(root).iterdir()), [])
 
+    def _refuse_delivery(self, command: bytes | None) -> None:
+        frame = FRAME.split(b"payload_bytes")[0] + b"payload_bytes\t65536\n---\n" + bytes(range(256)) * 256
+        frame = len(frame).to_bytes(4, "big") + frame
+        env = {key: os.environ[key] for key in ("WINDIR", "SystemRoot") if key in os.environ}
+        with tempfile.TemporaryDirectory() as root:
+            directory = Path(root) / "delivery"
+            directory.mkdir()
+            started = time.monotonic()
+            with subprocess.Popen(
+                [sys.executable, "-I", "-S", "-B", str(DIRECTORY / "echo_probe.py"), "deliver"],
+                env=env, cwd=directory, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE, close_fds=True,
+            ) as child:
+                try:
+                    child.stdin.write(frame)
+                    child.stdin.flush()
+                    ready = limits.take_control(21, started + 20, source=child.stderr)
+                    self.assertEqual(ready[:5], b"D" + (17).to_bytes(4, "big"))
+                    self.assertTrue(any(ready[5:]))
+                    self.assertIsNone(child.poll())
+                    if command is not None:
+                        child.stdin.write(command)
+                        child.stdin.close()
+                    self.assertEqual(child.wait(timeout=25), probe.REFUSED)
+                    if command is None:
+                        self.assertGreaterEqual(time.monotonic() - started, probe.DEADLINE)
+                    self.assertEqual(child.stdout.read(1), b"")
+                    self.assertEqual(child.stderr.read(1), b"")
+                finally:
+                    if child.poll() is None:
+                        child.stdin.close()
+                        child.wait(timeout=30)
+            self.assertEqual(list(directory.iterdir()), [])
+
+    def test_native_delivery_stops_on_a_missing_decision_without_extending_the_deadline(self):
+        self._refuse_delivery(None)
+
+    def test_native_delivery_refuses_bad_control_before_releasing_the_remaining_input(self):
+        identifier = (17).to_bytes(4, "big")
+        for command in (b"", b"G" + identifier[:3], b"C" + bytes(4), b"G" + identifier + b"!", b"X" + identifier):
+            with self.subTest(control=command):
+                self._refuse_delivery(command)
+        self.assertEqual(self.invoke("deliver", len(FRAME).to_bytes(4, "big") + FRAME), (probe.REFUSED, b""))
+
     def test_deadline_is_shared_by_ingress_preparation_and_delivery(self):
         from contextlib import ExitStack
         import io

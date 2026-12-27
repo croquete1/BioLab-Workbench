@@ -271,7 +271,7 @@ O supervisor cria ainda um ficheiro de teste descartável e obtém a lista de co
 
 Na [criação suspensa](https://learn.microsoft.com/en-us/windows/win32/api/processthreadsapi/nf-processthreadsapi-updateprocthreadattribute), o supervisor proíbe código dinâmico e pontos de extensão, exige a política de assinatura e impede imagens remotas ou de integridade baixa. Antes de continuar, [lê as cinco políticas](https://learn.microsoft.com/en-us/windows/win32/api/processthreadsapi/nf-processthreadsapi-getprocessmitigationpolicy) incluindo a proibição de filhos e a preferência por System32. Na [política de assinatura](https://learn.microsoft.com/en-us/windows/win32/api/winnt/ns-winnt-process_mitigation_binary_signature_policy) exige em conjunto `MicrosoftSignedOnly` e `MitigationOptIn`. Valores desconhecidos ou indisponíveis impedem a entrega.
 
-O único filho desse Job é [`findstr.exe`](https://learn.microsoft.com/en-us/windows-server/administration/windows-commands/findstr) do diretório de sistema devolvido por Windows. O processo recebe linhas hexadecimais em blocos de 256 bytes. O prefixo é literal e a linha de controlo tem de desaparecer. Não recebe nomes de ficheiro, opções do utilizador ou texto interpretado como comando. O supervisor exige reprodução exata, stderr vazio, saída normal e Job vazio antes de devolver os bytes. É a operação de transporte confinada. Os ensaios Python de erro e cancelamento continuam separados.
+O único filho desse Job é [`findstr.exe`](https://learn.microsoft.com/en-us/windows-server/administration/windows-commands/findstr) do diretório de sistema devolvido por Windows. O processo recebe linhas hexadecimais em blocos de 256 bytes. O prefixo é literal e a linha de controlo tem de desaparecer. Não recebe nomes de ficheiro, opções do utilizador ou texto interpretado como comando. O supervisor exige reprodução exata, stderr vazio, saída normal e Job vazio antes de devolver os bytes. É a operação de transporte confinada. O [cancelamento durante a entrada](#entrega-vinculada-ao-supervisor) usa também este trabalhador. Os ensaios Python de erro e resposta parcial mantêm-se separados.
 
 **Perda do supervisor.** A [testemunha exterior](../tests/fixtures/echo_loss.py) observa o processo vivo antes de terminar o supervisor. Em Linux exige recolha com `SIGKILL` e ausência de filhos. Em Windows exige a sinalização dos handles do trabalhador e da guarda. Ao perder o supervisor, a guarda recebe EOF e [remove o perfil](https://learn.microsoft.com/en-us/windows/win32/api/userenv/nf-userenv-deleteappcontainerprofile) que criou. O retorno da API e o desaparecimento da pasta são ambos necessários. O ensaio não simula destruição simultânea da guarda do perfil e da máquina. Uma falha de limpeza não autoriza remover perfis encontrados por nome.
 
@@ -446,6 +446,20 @@ A [prova nativa](../tests/exchange_process/contracts/shared.rs) mede os dois con
 | Ambos terminados | 0 | 0 | 0 |
 
 **Âmbito.** O limite cobre as extensões da fila e a vista do supervisor fixo. O supervisor é de confiança e opera na pasta da própria fila. O trabalhador não recebe descritores do volume. Estão fora da contagem os metadados, o perfil de Windows, os registos da fila e o restante armazenamento do anfitrião. A prova não instala uma quota de volume em Windows nem qualifica um executor geral.
+
+### Entrega vinculada ao supervisor
+
+Em `19be381` uma resposta válida obtida noutra pasta ainda podia concluir uma tentativa partilhada. O ID numérico é local a cada fila. Até duas respostas byte a byte iguais podem corresponder a entregas distintas.
+
+Para o perfil partilhado, o chamador de confiança conserva a entrada e fornece o filho original à [API de entrega](../src/queue/scratch/echo/watch/delivery.rs). O processo da sonda `deliver` só é iniciado pelos [testes](../tests/exchange_process/contracts/shared/live.rs). A biblioteca não inicia ou sinaliza processos. O chamador continua responsável por verificar o executável, o ambiente, o prazo de leitura e a árvore vazia.
+
+1. Usar `issue_delivery` após a reserva. A API emite uma vez e retira os dois canais de saída diretamente do supervisor. Transmitir o comprimento em quatro bytes sem sinal, mais significativo primeiro, e o pedido canónico da tentativa.
+2. A sonda reserva a sua extensão, confirma o isolamento e entrega só os primeiros 128 bytes ao trabalhador. Em Windows a linha hexadecimal fica incompleta. O supervisor verifica o bloqueio e comunica `D`, o identificador do pedido e o par volume e índice da pasta. Ler com `read_ready` fora da thread de decisão.
+3. `decide_delivery` confere o processo vivo, a tentativa, os canais, a publicação, a pasta e o prazo. Só admite `Continue` ou `Cancel`. Enviar os cinco bytes devolvidos e fechar a entrada. O trabalhador nunca recebe o canal de decisão.
+4. Drenar `read_delivery` antes de aguardar a saída. A leitura tem limite e exige o fim dos dois canais. Aguardar `exit_status` dentro do prazo. Entregar a observação original e o resultado a `complete_delivery`. O sucesso exige o eco integral e saída zero. O cancelamento exige a decisão correspondente, código 25, zero bytes e libertação confirmada. Ambos exigem árvore vazia, pasta disponível e publicação pela abertura original.
+5. Se o diálogo se perder, não repetir o pedido. A reabertura interrompe a tentativa. Sem testemunha de saída válida só se pode preservar ou desistir. Uma decisão truncada, repetida, trocada ou em falta nunca permite concluir.
+
+**Compatibilidade.** Em filas partilhadas, `complete` só admite `LaunchFailed` antes da emissão. Migrar os testes de entrega normal de `issue` e `complete` para o percurso acima. Na prova de perda forçada com `watch_next` e `issue` usar `interrupt_watched` com a testemunha verificada. As filas com um só escritor mantêm a API. Conservar qualquer publicação anterior, sem editar o resumo do artefacto.
 
 ### Retoma do eco depois de perder a fila aberta
 

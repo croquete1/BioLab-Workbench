@@ -475,6 +475,10 @@ COMMON = {
         'substitute_with_a_copied_marker_is_not_the_same_directory',
     )),
     'tests/exchange_process.rs': frozenset((
+        'contracts::disposable::shared::a_reply_obtained_in_another_directory_cannot_complete_a_shared_attempt',
+        'contracts::disposable::shared::live::a_reversed_decision_or_a_lost_cleanup_never_publishes_success_or_cancellation',
+        'contracts::disposable::shared::live::cancel_during_native_input_then_use_the_same_reservation_for_the_next_worker',
+        'contracts::disposable::shared::live::identical_replies_and_identical_request_numbers_do_not_make_channels_interchangeable',
         'contracts::disposable::shared::an_active_supervisor_blocks_a_premature_completion_and_a_second_delivery',
         'contracts::disposable::shared::both_loss_orders_release_only_their_own_part_of_the_volume',
         'contracts::disposable::shared::even_a_live_shared_witness_for_another_delivery_directory_is_rejected',

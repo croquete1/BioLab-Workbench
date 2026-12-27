@@ -3,7 +3,7 @@
 mod shared;
 mod watch;
 pub use shared::SHARED_QUEUE_SLOTS;
-pub use watch::{EchoWatch, WatchChannel};
+pub use watch::{DeliveryChoice, DeliveryResult, EchoDelivery, EchoWatch, WatchChannel};
 
 use super::{
     AttemptId, Finish, Job, Kind, LossReview, ProcessCleanup, ScratchAttempt, ScratchError,
@@ -76,6 +76,7 @@ impl EchoContract {
 enum Phase {
     Reserved,
     Issued,
+    Delivering,
     Uncertain,
     Sealed,
 }
@@ -209,6 +210,9 @@ impl EchoQueue {
         Ok(())
     }
 
+    /// No perfil partilhado, após a emissão só se aceita a observação
+    /// de complete_delivery ou interrupt_watched. Um ExitStatus e um eco
+    /// avulsos não identificam o dono da pasta de entrega.
     /// A primeira falta de prova impede uma confirmação positiva posterior.
     /// O supervisor ainda pode registar a interrupção ou o cancelamento
     /// depois de confirmar a saída. Sem essa prova, reabrir para revisão.
@@ -218,9 +222,21 @@ impl EchoQueue {
         tree: ProcessCleanup,
         completion: Completion<'_>,
     ) -> Result<FixtureReceipt, ScratchError> {
+        if self.shared.is_some() && attempt.phase != Phase::Reserved {
+            return Err(ScratchError::Selection);
+        }
+        self.complete_observed(attempt, tree, completion)
+    }
+
+    fn complete_observed(
+        &mut self,
+        attempt: &mut EchoAttempt,
+        tree: ProcessCleanup,
+        completion: Completion<'_>,
+    ) -> Result<FixtureReceipt, ScratchError> {
         let allowed = match attempt.phase {
             Phase::Reserved => matches!(completion, Completion::LaunchFailed),
-            Phase::Issued => true,
+            Phase::Issued | Phase::Delivering => true,
             Phase::Uncertain => matches!(
                 completion,
                 Completion::Interrupted(_) | Completion::Cancelled(_)

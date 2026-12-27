@@ -12,6 +12,7 @@ if not __package__:
     sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 from tests.fixtures import echo_limits as limits, process_tree
 from tests.fixtures.echo_limits import require
+from tests.fixtures.echo_frame import fixed_identifier
 
 TIMEOUT = 10
 RECORD = 24
@@ -32,14 +33,6 @@ def _ready(record: bytes) -> None:
 
 def _env() -> dict[str, str]:
     return {key: os.environ[key] for key in ("WINDIR", "SystemRoot") if key in os.environ}
-
-
-def _identifier(frame: bytes) -> bytes:
-    from tests.fixtures.echo_frame import parse_request
-
-    number, *_ = parse_request(frame, attempt=True)
-    require(frame.partition(b"---\n")[2] == bytes(range(256)) * 256)
-    return int(number).to_bytes(4, "big")
 
 
 def _handshake(identifier: bytes | None) -> bool:
@@ -71,7 +64,7 @@ def _supervisor(frame: bytes | None) -> None:
     if sys.platform == "win32":
         from tests.fixtures import echo_windows
 
-        with echo_windows._worker(time.monotonic() + TIMEOUT) as (_, process, streams, owner, nonce):
+        with echo_windows._worker(time.monotonic() + TIMEOUT) as (_, process, streams, owner, nonce, _):
             if frame is not None:
                 prefix = b"F" + frame[:128].hex().encode("ascii")
                 require(streams[0].write(prefix) == len(prefix))
@@ -168,7 +161,7 @@ def witness(*, attached: bool = False, shared: bool = False) -> None:
         count = int.from_bytes(limits.take_control(4, deadline), "big")
         require(0 < count <= MAX_FRAME_BYTES)
         frame = limits.take_control(count, deadline)
-        identifier = _identifier(frame)
+        identifier = fixed_identifier(frame)
     if sys.platform == "linux":
         process_tree.become_subreaper()
     require(sys.platform in ("win32", "linux"))
@@ -208,7 +201,7 @@ if __name__ == "__main__":
             payload = b"proof"
             if sys.argv[1:] in (["hold-frame"], ["hold-shared"]):
                 frame = sys.stdin.buffer.read(MAX_FRAME_BYTES + 1)
-                _identifier(frame)
+                fixed_identifier(frame)
                 payload = frame.partition(b"---\n")[2]
             with (shared_delivery() if sys.argv[1] == 'hold-shared' else reserve(1)) as (ready,):
                 require(ready(payload) == payload)

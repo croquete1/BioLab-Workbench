@@ -1,0 +1,194 @@
+//! Vincular a resposta, a decisão de cancelar e o estado de saída ao mesmo
+//! filho de confiança. A fila não abre processos nem escreve nos seus pipes.
+use super::super::{shared, Completion, EchoAttempt, FixtureReceipt, Phase, Request};
+use super::{
+    unconfirmed, ChannelPhase, EchoQueue, EchoWatch, ProcessCleanup, ScratchError, State,
+    WatchChannel,
+};
+use std::io::{self, Read};
+use std::process::{Child, ExitStatus};
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+
+pub(super) const TAG: u8 = b'D';
+const CANCELLED: i32 = 25;
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum DeliveryChoice {
+    Continue,
+    Cancel,
+}
+
+#[must_use]
+pub struct EchoDelivery<'a> {
+    watch: EchoWatch<'a>,
+    choice: Option<DeliveryChoice>,
+}
+
+impl EchoDelivery<'_> {
+    pub fn exit_status(&mut self) -> Result<Option<ExitStatus>, ScratchError> {
+        self.watch.exit_status()
+    }
+}
+
+/// Apenas o leitor dos dois canais do supervisor pode produzir este valor.
+#[must_use]
+pub struct DeliveryResult {
+    binding: Arc<()>,
+    frame: Vec<u8>,
+}
+
+impl WatchChannel {
+    /// Drenar stdout antes de esperar pelo fim do processo. O eco pode ser
+    /// maior do que o buffer do pipe. O chamador impõe o prazo de leitura.
+    pub fn read_delivery(mut self) -> io::Result<DeliveryResult> {
+        if self.phase != ChannelPhase::Accepted || self.expected[0] != TAG {
+            return Err(io::Error::other("entrega sem decisão"));
+        }
+        let frame = crate::exchange_io::read_frame(&mut self.output).map_err(io::Error::other)?;
+        if self.notification.read(&mut [0])? != 0 {
+            return Err(io::Error::other("notificação excedentária"));
+        }
+        Ok(DeliveryResult {
+            binding: self.binding,
+            frame,
+        })
+    }
+}
+
+impl EchoQueue {
+    /// O processo do supervisor já existe, mas ainda não recebeu o pedido.
+    /// Os dois canais de saída são retirados diretamente desse processo.
+    pub fn issue_delivery<'a>(
+        &mut self,
+        attempt: &mut EchoAttempt,
+        child: &'a mut Child,
+    ) -> Result<(Request, EchoDelivery<'a>, WatchChannel), ScratchError> {
+        if self.shared.is_none() || attempt.phase != Phase::Reserved {
+            return Err(ScratchError::Selection);
+        }
+        let deadline = Instant::now() + Duration::from_secs(self.descriptor.requirements.timeout_s);
+        self.store.current(&attempt.owner)?;
+        let id = attempt.id();
+        let target = self
+            .store
+            .queue
+            .current_attempt(id.job_id, id.attempt, Some(&self.descriptor.adapter_id))?
+            .clone();
+        let (watch, channel) = self.bind(target, child, TAG, deadline)?;
+        let request = self.issue(attempt)?;
+        attempt.phase = Phase::Delivering;
+        if Instant::now() >= deadline {
+            return Err(unconfirmed());
+        }
+        Ok((
+            request,
+            EchoDelivery {
+                watch,
+                choice: None,
+            },
+            channel,
+        ))
+    }
+
+    fn check_live(
+        &mut self,
+        attempt: &EchoAttempt,
+        phase: Phase,
+        watch: &EchoWatch<'_>,
+    ) -> Result<(), ScratchError> {
+        if self.shared.is_none()
+            || attempt.phase != phase
+            || self.scope()? != (watch.site, watch.root)
+            || shared::kind(&self.descriptor.artifact_sha256, self.shared.as_ref()) != watch.kind
+        {
+            return Err(ScratchError::Selection);
+        }
+        self.store.current(&attempt.owner)?;
+        let id = attempt.id();
+        let job = self.store.queue.current_attempt(
+            id.job_id,
+            id.attempt,
+            Some(&self.descriptor.adapter_id),
+        )?;
+        let mut active = watch.target.clone();
+        active.state = State::Running;
+        if *job != active {
+            return Err(ScratchError::Selection);
+        }
+        Ok(())
+    }
+
+    /// O supervisor envia os cinco bytes devolvidos e fecha a entrada.
+    /// Registamos qual das duas decisões pode ser confirmada na saída.
+    pub fn decide_delivery(
+        &mut self,
+        attempt: &EchoAttempt,
+        delivery: &mut EchoDelivery<'_>,
+        signal: &mut WatchChannel,
+        choice: DeliveryChoice,
+    ) -> Result<[u8; 5], ScratchError> {
+        self.check_live(attempt, Phase::Delivering, &delivery.watch)?;
+        if delivery.choice.is_some() {
+            return Err(ScratchError::Selection);
+        }
+        delivery.watch.ready(signal)?;
+        let mut command = [0; 5];
+        command[0] = match choice {
+            DeliveryChoice::Continue => b'G',
+            DeliveryChoice::Cancel => b'C',
+        };
+        command[1..].copy_from_slice(&signal.expected[1..5]);
+        delivery.choice = Some(choice);
+        Ok(command)
+    }
+
+    /// A tentativa não volta a aceitar outra resposta se a prova se perder.
+    /// A ausência de prova obriga à reabertura e à revisão da interrupção.
+    pub fn complete_delivery(
+        &mut self,
+        attempt: &mut EchoAttempt,
+        tree: ProcessCleanup,
+        mut delivery: EchoDelivery<'_>,
+        result: DeliveryResult,
+    ) -> Result<FixtureReceipt, ScratchError> {
+        self.check_live(attempt, Phase::Delivering, &delivery.watch)?;
+        if !Arc::ptr_eq(&delivery.watch.binding, &result.binding) {
+            return Err(unconfirmed());
+        }
+        let exit = delivery.exit_status()?.ok_or_else(unconfirmed)?;
+        if Instant::now() >= delivery.watch.deadline {
+            return Err(unconfirmed());
+        }
+        let completion = match delivery.choice {
+            Some(DeliveryChoice::Continue) if exit.success() && !result.frame.is_empty() => {
+                Completion::Exited {
+                    exit,
+                    frame: Some(&result.frame),
+                }
+            }
+            Some(DeliveryChoice::Cancel)
+                if exit.code() == Some(CANCELLED) && result.frame.is_empty() =>
+            {
+                Completion::Cancelled(exit)
+            }
+            _ => return Err(unconfirmed()),
+        };
+        self.complete_observed(attempt, tree, completion)
+    }
+
+    /// Percurso de perda forçada do supervisor, distinto da entrega normal.
+    /// A testemunha tem de confirmar a interrupção e o fim dos dois canais.
+    pub fn interrupt_watched(
+        &mut self,
+        attempt: &mut EchoAttempt,
+        tree: ProcessCleanup,
+        watch: &mut EchoWatch<'_>,
+    ) -> Result<FixtureReceipt, ScratchError> {
+        self.check_live(attempt, Phase::Issued, watch)?;
+        watch.require_success()?;
+        let status = watch.exit_status()?.ok_or_else(unconfirmed)?;
+        watch.phase = super::Phase::Closed;
+        self.complete_observed(attempt, tree, Completion::Interrupted(status))
+    }
+}

@@ -353,7 +353,7 @@ def _worker(deadline: float):
         _windows_affinity(kernel, process.handle)
         remaining(deadline)
         require(kernel.ResumeThread(process.thread) == 1)
-        yield kernel, process, streams, owner, nonce
+        yield kernel, process, streams, owner, nonce, job
 
 
 def _send(stream, data: bytes, deadline: float) -> None:
@@ -362,7 +362,7 @@ def _send(stream, data: bytes, deadline: float) -> None:
         require(stream.write(data) == len(data))
 
 
-def roundtrip(frame: bytes, deadline: float) -> bytes:
+def roundtrip(frame: bytes, deadline: float, *, delivery: bool = False) -> bytes | None:
     require(0 < len(frame) <= MAX_FRAME_BYTES)
     # O utilitário do sistema só devolve linhas com o prefixo literal F.
     # A codificação não contém separadores, caminhos ou caracteres de controlo.
@@ -370,9 +370,28 @@ def roundtrip(frame: bytes, deadline: float) -> bytes:
                         for i in range(0, len(frame), 256))
     control = b"discard\r\n"
     with ThreadPoolExecutor(max_workers=3) as pool:
-        with _worker(deadline) as (kernel, process, streams, _, _):
+        with _worker(deadline) as (kernel, process, streams, _, _, job):
             send, out, err = streams
-            writer = pool.submit(_send, send, control + expected, deadline)
+            message = control + expected
+            if delivery:
+                from tests.fixtures.echo_limits import confirm_delivery
+                # A primeira linha do eco continua incompleta. Não conceder
+                # ao trabalhador o segundo canal de controlo do supervisor.
+                prefix = len(control) + 1 + 128 * 2
+                require(len(frame) > 128 and send.write(message[:prefix]) == prefix)
+                send.flush()
+                require(kernel.WaitForSingleObject(process.handle, 0) == WAIT_TIMEOUT)
+                proceed = confirm_delivery(frame, deadline)
+                require(kernel.WaitForSingleObject(process.handle, 0) == WAIT_TIMEOUT)
+                if not proceed:
+                    _check(kernel.TerminateJobObject(job, 1))
+                    require(kernel.WaitForSingleObject(process.handle, 3000) == 0)
+                    status = w.DWORD()
+                    _check(kernel.GetExitCodeProcess(process.handle, ctypes.byref(status)))
+                    require(status.value == 1 and out.read(1) == err.read(1) == b"")
+                    return None
+                message = message[prefix:]
+            writer = pool.submit(_send, send, message, deadline)
             output = pool.submit(out.read, len(expected) + 1)
             errors = pool.submit(err.read, 1)
             wait_ms = min(8000, int(remaining(deadline) * 1000))

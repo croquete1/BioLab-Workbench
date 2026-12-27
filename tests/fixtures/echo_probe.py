@@ -15,7 +15,7 @@ from tests.fixtures import echo_frame, echo_limits as limits, process_tree
 from tests.fixtures.echo_limits import read_control
 
 MAX_FRAME = echo_frame.MAX_FRAME_BYTES
-MODES = {"confined", "shared", "echo", "reject", "overflow", "exit-nonzero", "timeout", "lost", "cancel"}
+MODES = {"confined", "shared", "deliver", "echo", "reject", "overflow", "exit-nonzero", "timeout", "lost", "cancel"}
 DEADLINE = limits.DEADLINE
 TIMED_OUT = 20
 INCOMPLETE = 21
@@ -53,7 +53,7 @@ def require_descriptor() -> None:
 
 
 def transfer(child: subprocess.Popen, frame: bytes, ready: threading.Event,
-             cancelling: bool, deadline: float) -> bytes:
+             cancelling: bool, deadline: float, delivery: bool = False) -> bytes | None:
     # Este diálogo fixo serve uma só mensagem. O filho não escreve o eco
     # antes de ler o pedido completo e EOF.
     control = limits.RELEASE
@@ -68,6 +68,16 @@ def transfer(child: subprocess.Popen, frame: bytes, ready: threading.Event,
         verify_worker(child)
     limits.remaining(deadline)
     ready.set()
+    if delivery:
+        limits.require(sys.platform == "linux" and len(frame) > 128)
+        limits.require(child.stdin.write(frame[:128]) == 128)
+        child.stdin.flush()
+        limits.require(child.poll() is None)
+        proceed = limits.confirm_delivery(frame, deadline)
+        limits.require(child.poll() is None)
+        if not proceed:
+            return None
+        frame = frame[128:]
     limits.require(child.stdin.write(frame) == len(frame))
     child.stdin.close()
     if cancelling:
@@ -107,7 +117,7 @@ def observe(child: subprocess.Popen, mode: str, frame: bytes,
     ready = threading.Event()
     with ThreadPoolExecutor(max_workers=1) as pipe:
         with limits.observe_process(child):
-            result = pipe.submit(transfer, child, frame, ready, mode == "cancel", deadline)
+            result = pipe.submit(transfer, child, frame, ready, mode == "cancel", deadline, mode == "deliver")
             while not ready.wait(0.01):
                 limits.require(time.monotonic() < deadline)
                 if result.done():
@@ -119,6 +129,11 @@ def observe(child: subprocess.Popen, mode: str, frame: bytes,
                 deadline = min(deadline, time.monotonic() + 0.1)
             try:
                 reply = result.result(timeout=max(0.0, deadline - time.monotonic()))
+                if reply is None:
+                    limits.require(mode == "deliver" and child.poll() is None)
+                    child.kill()
+                    limits.require(child.wait(timeout=3) == -9 and child.stdout.read(1) == b"")
+                    return CANCELLED, b""
                 if mode == "cancel":
                     cancel_pending(child, reply, deadline)
                     return CANCELLED, b""
@@ -137,7 +152,7 @@ def observe(child: subprocess.Popen, mode: str, frame: bytes,
     return 0, reply
 
 
-def _confined(frame: bytes, deadline: float, *, shared: bool) -> tuple[int, bytes]:
+def _confined(frame: bytes, deadline: float, *, mode: str) -> tuple[int, bytes]:
     from tests.fixtures.echo_storage import reserve, shared_delivery
     # Nunca aplicar limites permanentes ao intérprete do runner.
     limits.require(__name__ == "__main__")
@@ -147,15 +162,21 @@ def _confined(frame: bytes, deadline: float, *, shared: bool) -> tuple[int, byte
         return FAILED, b""
     payload = frame.partition(b"---\n")[2]
     expected = echo_frame.response(*fields, payload, "echo")
-    with (shared_delivery() if shared else reserve(1)) as (transfer_bytes,):
+    delivery = mode == "deliver"
+    if delivery:
+        echo_frame.fixed_identifier(frame)
+    with (reserve(1) if mode == "confined" else shared_delivery()) as (transfer_bytes,):
         limits.require(time.monotonic() < deadline)
         if sys.platform == "win32":
             from tests.fixtures.echo_windows import roundtrip
-            observed = roundtrip(frame, deadline)
+            observed = roundtrip(frame, deadline, delivery=delivery)
+            if observed is None:
+                limits.require(delivery)
+                return CANCELLED, b""
             limits.require(observed == frame)
         else:
             limits.require(sys.platform == "linux")
-            code, observed = _python_worker("echo", frame, deadline)
+            code, observed = _python_worker("deliver" if delivery else "echo", frame, deadline)
             if code != 0:
                 return code, b""
             limits.require(observed == expected)
@@ -171,8 +192,10 @@ def supervise(mode: str, frame: bytes, deadline: float) -> tuple[int, bytes]:
     limits.remaining(deadline)
     require_descriptor()
     limits.remaining(deadline)
-    if mode in ("confined", "shared"):
-        return _confined(frame, deadline, shared=mode == "shared")
+    if mode in ("confined", "shared", "deliver"):
+        code, reply = _confined(frame, deadline, mode=mode)
+        limits.remaining(deadline)
+        return code, reply
     return _python_worker(mode, frame, deadline)
 
 
@@ -180,7 +203,7 @@ def _python_worker(mode: str, frame: bytes, deadline: float) -> tuple[int, bytes
     if sys.platform == "linux":
         process_tree.become_subreaper()
     fixture = Path(__file__).resolve().with_name("adapter-process.py")
-    action = "echo" if mode == "lost" else mode
+    action = "echo" if mode in ("lost", "deliver") else mode
     env = {key: os.environ[key] for key in ("SystemRoot", "WINDIR") if key in os.environ}
     limits.remaining(deadline)
     with subprocess.Popen([sys.executable, "-I", "-S", "-B", str(fixture), "limited-" + action],
@@ -197,7 +220,7 @@ def _python_worker(mode: str, frame: bytes, deadline: float) -> tuple[int, bytes
 
 def receive(mode: str, deadline: float) -> bytes:
     # Não adiantar a leitura do comando de paragem no buffer de stdin.
-    if mode == "cancel":
+    if mode in ("cancel", "deliver"):
         size = int.from_bytes(limits.take_control(4, deadline), "big")
         limits.require(0 < size <= MAX_FRAME)
         return limits.take_control(size, deadline)

@@ -86,6 +86,28 @@ def take_control(size: int, deadline: float, *, source=None) -> bytes:
     return bytes(data)
 
 
+def confirm_delivery(frame: bytes, deadline: float) -> bool:
+    """Um prefixo já chegou ao processo confinado. O resto aguarda a decisão."""
+    from tests.fixtures.echo_frame import fixed_identifier
+    from tests.fixtures.observe_slots import delivery_identity
+
+    identifier = fixed_identifier(frame)
+    ready = b"D" + identifier + delivery_identity()
+    remaining(deadline)
+    require(read_control(1) is None)
+    require(sys.stderr.buffer.write(ready) == len(ready))
+    sys.stderr.buffer.flush()
+    decision = take_control(5, deadline)
+    require(decision[0:1] in (b"G", b"C") and decision[1:] == identifier)
+    while True:
+        remaining(deadline)
+        end = read_control(1)
+        if end is not None:
+            require(end == b"")
+            return decision[0:1] == b"G"
+        time.sleep(0.01)
+
+
 def _linux_limits() -> None:
     import mmap
     import resource

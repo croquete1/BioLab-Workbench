@@ -1,5 +1,7 @@
 //! Duas reservas no mesmo volume e um único teto de conteúdo. O processo
 //! do supervisor e o dono da fila podem desaparecer em qualquer ordem.
+#[path = "shared/live.rs"]
+mod live;
 use super::super::limits::probe_in;
 use super::{
     check_publication, contract, exited, fixture_command, kill_storage, receive, receive_end,
@@ -224,11 +226,8 @@ fn loss(owner_first: bool) {
         .retry_watched(&mut [(&review, &mut watch, EMPTY)])
         .unwrap();
     let mut retry = queue.start(&[1]).unwrap().pop().unwrap();
-    let request = queue.issue(&mut retry).unwrap();
-    assert_eq!(request.request_id, 2);
-    let result = probe_in(queue.descriptor(), &request, "shared", &delivery);
-    assert!(result.status.success());
-    let receipt = queue.complete(&mut retry, EMPTY, exited(&result)).unwrap();
+    let receipt = live::succeed(&store, &mut queue, &mut retry);
+    assert_eq!(receipt.request_id, 2);
     assert_eq!(receipt.captured_bytes, Some(SLOT_BYTES as u64));
     drop(queue);
     measure(&store, 0, 0);
@@ -316,18 +315,15 @@ fn an_active_supervisor_blocks_a_premature_completion_and_a_second_delivery() {
     assert!(queue
         .complete(&mut batch[0], EMPTY, Completion::LaunchFailed)
         .is_err());
-    let receipt = queue
+    assert!(queue
         .complete(&mut batch[0], EMPTY, Completion::Interrupted(status))
+        .is_err());
+    let receipt = queue
+        .interrupt_watched(&mut batch[0], EMPTY, &mut watch)
         .unwrap();
     assert_eq!(receipt.state, super::State::Interrupted);
-    let request = queue.issue(&mut batch[1]).unwrap();
-    let result = probe_in(queue.descriptor(), &request, "shared", &directory);
-    assert!(result.status.success());
     assert_eq!(
-        queue
-            .complete(&mut batch[1], EMPTY, exited(&result))
-            .unwrap()
-            .state,
+        live::succeed(&store, &mut queue, &mut batch[1]).state,
         super::State::Succeeded
     );
     drop(queue);
@@ -377,4 +373,28 @@ fn even_a_live_shared_witness_for_another_delivery_directory_is_rejected() {
     drop(queue);
     measure(&store, 0, 0);
     measure(&other, 0, 0);
+}
+
+#[test]
+fn a_reply_obtained_in_another_directory_cannot_complete_a_shared_attempt() {
+    let store = prepare(false);
+    let other = prepare(false);
+    let mut queue = create(&store);
+    let mut active = queue.start(&[1]).unwrap().pop().unwrap();
+    let request = queue.issue(&mut active).unwrap();
+    let before = store.pair();
+    let result = probe_in(
+        queue.descriptor(),
+        &request,
+        "shared",
+        &data(&other).join("delivery"),
+    );
+    assert!(result.status.success());
+    assert!(queue.complete(&mut active, EMPTY, exited(&result)).is_err());
+    assert_eq!(store.pair(), before);
+    assert_eq!(queue.reserved_bytes(), SLOT_BYTES);
+    drop(queue);
+    measure(&store, 0, 0);
+    measure(&other, 0, 0);
+    assert_eq!(open(&store).jobs()[0].state, super::State::Interrupted);
 }

@@ -74,3 +74,10 @@ def response(
         + b"payload_bytes\t" + str(declared).encode("ascii") + b"\n---\n"
     )
     return header + body
+
+
+def fixed_identifier(frame: bytes) -> bytes:
+    number, *_ = parse_request(frame, attempt=True)
+    if frame.partition(b"---\n")[2] != bytes(range(256)) * 256:
+        raise ValueError("unexpected delivery")
+    return int(number).to_bytes(4, "big")

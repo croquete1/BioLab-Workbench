@@ -1,6 +1,9 @@
 //! Uma testemunha de processos pode sobreviver ao dono da fila sem reter
 //! qualquer descritor das reservas. Não se cria uma testemunha a partir do
 //! relatório, do PID ou de uma tentativa que já esteja interrompida.
+mod delivery;
+pub use delivery::{DeliveryChoice, DeliveryResult, EchoDelivery};
+
 use super::{echo_request, EchoQueue, Job, LossReview, ProcessCleanup, ScratchError, State};
 use crate::queue::{storage::StorageSite, QueueError, RecoveryError};
 use crate::workspace::inventory::FileId;
@@ -79,6 +82,7 @@ impl WatchChannel {
 
     pub fn read_end(mut self) -> io::Result<Self> {
         if self.phase != ChannelPhase::Accepted
+            || self.expected[0] == delivery::TAG
             || self.notification.read(&mut [0])? != 0
             || self.output.read(&mut [0])? != 0
         {
@@ -186,22 +190,36 @@ impl EchoQueue {
         let deadline = Instant::now() + Duration::from_secs(self.descriptor.requirements.timeout_s);
         self.store.check()?;
         let _idle = self.idle()?;
-        let (site, root) = self.scope()?;
         let mut target = self
             .store
             .queue
             .get(id)
             .ok_or(QueueError::UnknownJob)?
             .clone();
-        if target.state != State::Queued || status(witness)?.is_some() {
+        if target.state != State::Queued {
             return Err(ScratchError::Selection);
         }
         target.validate_transition(State::Running)?;
         target.attempts += 1;
+        let tag = if self.shared.is_some() { b'S' } else { b'R' };
+        self.bind(target, witness, tag, deadline)
+    }
+
+    fn bind<'a>(
+        &self,
+        mut target: Job,
+        witness: &'a mut Child,
+        tag: u8,
+        deadline: Instant,
+    ) -> Result<(EchoWatch<'a>, WatchChannel), ScratchError> {
+        let (site, root) = self.scope()?;
+        if status(witness)?.is_some() || Instant::now() >= deadline {
+            return Err(ScratchError::Selection);
+        }
         target.state = State::Interrupted;
-        let request = echo_request(id, target.attempts, &self.descriptor, Vec::new());
+        let request = echo_request(target.id, target.attempts, &self.descriptor, Vec::new());
         let number = u32::try_from(request.request_id).map_err(|_| ScratchError::Selection)?;
-        let mut expected = vec![if self.shared.is_some() { b'S' } else { b'R' }];
+        let mut expected = vec![tag];
         expected.extend_from_slice(&number.to_be_bytes());
         if let Some(shared) = &self.shared {
             expected.extend_from_slice(&root.0.to_be_bytes());

@@ -533,16 +533,20 @@ fn send_request(
     channel: &mut std::process::ChildStdin,
     signal: WatchChannel,
 ) -> WatchChannel {
-    use std::io::Write;
     let request = queue.issue(attempt).unwrap();
+    transmit(queue, &request, channel);
+    receive("prontidão do lote", move || signal.read_ready())
+}
+
+fn transmit(queue: &EchoQueue, request: &Request, channel: &mut std::process::ChildStdin) {
+    use std::io::Write;
     let mut bytes = Vec::new();
-    biolab_core::exchange_io::write_request("1", queue.descriptor(), &request, &mut bytes).unwrap();
+    biolab_core::exchange_io::write_request("1", queue.descriptor(), request, &mut bytes).unwrap();
     channel
         .write_all(&u32::try_from(bytes.len()).unwrap().to_be_bytes())
         .unwrap();
     channel.write_all(&bytes).unwrap();
     channel.flush().unwrap();
-    receive("prontidão do lote", move || signal.read_ready())
 }
 
 #[test]

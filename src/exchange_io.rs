@@ -55,7 +55,7 @@ fn check_version(version: &str) -> Result<(), TransportError> {
     Ok(())
 }
 
-fn read_frame(reader: &mut impl Read) -> Result<Vec<u8>, TransportError> {
+pub(crate) fn read_frame(reader: &mut impl Read) -> Result<Vec<u8>, TransportError> {
     let mut frame = Vec::new();
     // Um byte de margem distingue o limite atingido de EOF. Uma leitura
     // parcial seguida de erro nunca é interpretada como uma mensagem válida.
