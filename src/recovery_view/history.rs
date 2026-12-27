@@ -15,7 +15,22 @@ fn flagged(row: &AttemptHistory) -> bool {
     }
 }
 
-fn section(out: &mut String, id: &str, title: &str, count: usize) {
+pub(super) fn count_link(out: &mut String, id: &str, label: &str, count: usize) {
+    if count == 0 {
+        write!(
+            out,
+            r#"<div class="empty"><b>0</b><span>{label}</span></div>"#
+        )
+    } else {
+        write!(
+            out,
+            r##"<a href="#{id}"><b>{count}</b><span>{label}</span></a>"##
+        )
+    }
+    .expect("texto em memória");
+}
+
+pub(super) fn section(out: &mut String, id: &str, title: &str, count: usize) {
     write!(
         out,
         r##"<section id="{id}" aria-labelledby="titulo-{id}" tabindex="-1">
@@ -163,18 +178,7 @@ pub fn history_html(history: &RecoveryHistory, source: Source) -> Result<String,
             history.attempts().len() - history.pending(),
         ),
     ] {
-        if count == 0 {
-            write!(
-                out,
-                r#"<div class="empty"><b>0</b><span>{label}</span></div>"#
-            )
-        } else {
-            write!(
-                out,
-                r##"<a href="#{id}"><b>{count}</b><span>{label}</span></a>"##
-            )
-        }
-        .expect("texto em memória");
+        count_link(&mut out, id, label, count);
     }
     out.push_str("</nav>");
     if let Some(local) = history.local() {

@@ -1,4 +1,5 @@
 //! Capturas privadas e relatórios sem chaves, nomes de pastas ou caminhos.
+mod comparison;
 use super::{
     bounded_report, invalid, page, parse_offset, read_bounded, CliError, CliReply, HistoryOptions,
     USAGE,
@@ -21,6 +22,7 @@ pub(super) enum Request {
 
 pub(super) enum Report {
     Check,
+    Compare(comparison::Request),
     Describe(usize),
     Review,
 }
@@ -28,8 +30,7 @@ pub(super) enum Report {
 const MAX_FIELD_BYTES: usize = "finish/9007199254740991/4294967295".len();
 
 fn location(raw: Option<OsString>) -> Result<PathBuf, CliError> {
-    raw.filter(|path| !path.is_empty())
-        .map(PathBuf::from)
+    raw.and_then(HistoryOptions::path)
         .ok_or_else(|| invalid(USAGE))
 }
 
@@ -74,6 +75,10 @@ impl Request {
                 selection(args)?,
             )),
             "check-tracked-history" => Ok(Self::Read(Report::Check, None)),
+            "compare-recovery-history" => Ok(Self::Read(
+                Report::Compare(comparison::Request::parse(args)?),
+                None,
+            )),
             "describe-recovery-history" => {
                 let first = args.next().ok_or_else(|| invalid(USAGE))?;
                 let paths = if first == "--archive" {
@@ -139,14 +144,17 @@ impl Request {
                 return Ok(CliReply::Content(raw));
             }
         };
-        let bytes = read()?;
-        let history = RecoveryHistory::parse(&bytes).map_err(diagnostic)?;
+        let history = match &files.input {
+            Some(path) => RecoveryHistory::from_file(path).map_err(diagnostic)?,
+            None => RecoveryHistory::parse(&read()?).map_err(diagnostic)?,
+        };
         let history = match paths {
             Some((path, root)) => history.inspect_current(&path, &root).map_err(diagnostic)?,
             None => history,
         };
         let mut response = match report {
             Report::Check => json(&history, None),
+            Report::Compare(request) => request.render(&history),
             Report::Describe(offset) => json(&history, Some(offset)),
             Report::Review => recovery_view::history_html(&history, Source::Local)
                 .map_err(|_| invalid("relatório demasiado extenso")),

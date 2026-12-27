@@ -81,7 +81,7 @@ impl Tracking {
 }
 
 /// Descrição passiva. Não tem métodos para abrir ou alterar uma fila.
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub struct TrackedSnapshot {
     pub(super) jobs: Vec<Job>,
     pub(super) tracking: Tracking,

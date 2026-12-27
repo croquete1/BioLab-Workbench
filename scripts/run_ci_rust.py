@@ -16,7 +16,7 @@ MIN_PASSED = {
     'tests/canonical_properties.rs': 7, 'tests/comparison_cli.rs': 11,
     'tests/evidence_cli.rs': 5, 'tests/exchange_log_cli.rs': 9,
     'tests/manifest_cli.rs': 11, 'tests/metadata_baseline.rs': 1,
-    'tests/queue.rs': 48, 'tests/queue_cli.rs': 29, 'tests/workspace.rs': 31,
+    'tests/queue.rs': 48, 'tests/queue_cli.rs': 34, 'tests/workspace.rs': 31,
     'tests/exchange_process.rs': 19, 'tests/recovery.rs': 84,
     'doc:biolab_core': 0,
 }

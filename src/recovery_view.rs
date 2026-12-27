@@ -1,7 +1,9 @@
 //! Relatório autónomo. Só recebe fotografias validadas e nunca interpola
 //! caminhos livres, chaves, identificadores de adaptadores ou conteúdo das áreas.
+mod comparison;
 mod history;
 pub mod terminal;
+pub use comparison::comparison_html;
 pub use history::history_html;
 
 use crate::queue::{

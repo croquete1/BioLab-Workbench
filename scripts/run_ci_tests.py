@@ -102,7 +102,7 @@ MIN_MODULE_TESTS = {
     },
     'browser': {'e2e_demo_browser': 16},
     'keyboard': {'e2e_keyboard': 33},
-    'metadata': {'e2e_metadata': 26},
+    'metadata': {'e2e_metadata': 27},
 }
 MIN_TESTS = {name: sum(modules.values()) for name, modules in MIN_MODULE_TESTS.items()}
 # Skips observados e justificados nos runners de 64 bits do CI. Uma

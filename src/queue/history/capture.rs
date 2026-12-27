@@ -26,11 +26,11 @@ pub(super) struct Prepared<'a> {
     expected: Option<RecoveryHistory>,
 }
 
-fn preview(path: &Path) -> Result<Queue, HistoryError> {
+pub(super) fn preview(path: &Path) -> Result<Queue, HistoryError> {
     Queue::open_storage(path, sync_parent, OpenMode::Preview).map_err(|_| HistoryError::Unavailable)
 }
 
-fn identity(queue: &Queue) -> Result<[FileId; 3], HistoryError> {
+pub(super) fn identity(queue: &Queue) -> Result<[FileId; 3], HistoryError> {
     queue
         .storage_origin()
         .map(|origin| origin.observed_ids())

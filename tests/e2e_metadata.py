@@ -657,6 +657,63 @@ class MetadataEndToEndTests(unittest.TestCase):
             self.assertNotIn(directory.encode(), result.stdout)
             return result
 
+    def test_history_comparison_matches_the_last_step_and_preserves_input_files(self):
+        fixture = self.history_example(['--archive'])
+        self.assertEqual((fixture.returncode, fixture.stderr), (0, b''))
+        last = fixture.stdout
+        prior = last.rsplit(b'===\t', 1)[0].replace(
+            b'biolab-recovery-history\t1\t3\n', b'biolab-recovery-history\t1\t2\n', 1)
+        demo = self.history_example(['--compare'])
+        self.assertEqual((demo.returncode, demo.stderr), (0, b''))
+        self.assertIn('Demonstração sintética', demo.stdout.decode())
+        self.assertIn('fila lida nesta comparação', demo.stdout.decode())
+        with tempfile.TemporaryDirectory() as folder:
+            left, right, view = (Path(folder) / name for name in ('a.tsv', 'b.tsv', 'c.html'))
+            left.write_bytes(prior)
+            right.write_bytes(last)
+            prefix = [str(CORE), 'compare-recovery-history', '1']
+            target = ['--against', str(right)]
+            report = run([*prefix, *target], prior)
+            self.assertEqual((report.returncode, report.stderr), (0, b''))
+            data = json.loads(report.stdout)
+            self.assertEqual(data['scope'], 'tracked_history_comparison')
+            self.assertEqual(data['outcome'], 'compatible_reconciliation')
+            self.assertIs(data['endpoints_only'], True)
+            self.assertIs(data['document_identity_changed'], True)
+            for flag in ('compared_with_current', 'snapshot_verified', 'same_queue_verified',
+                         'chronology_verified', 'review_verified', 'ownership_verified',
+                         'processes_confirmed_empty', 'recovery_authorized',
+                         'cleanup_authorized', 'execution_authorized'):
+                self.assertIs(data[flag], False)
+            self.assertEqual((data['before_areas'], data['after_areas'], data['total']), (7, 3, 4))
+            self.assertIsNone(data['next_offset'])
+            expected = [(1, 'interrupted', 'queued'), (2, 'cancelled', 'cancelled'),
+                        (5, 'succeeded', 'succeeded'), (6, 'failed', 'failed')]
+            for row, (job, before, after) in zip(data['changes'], expected, strict=True):
+                self.assertEqual(row['job_id'], job)
+                self.assertEqual(row['before'], {'attempt': 1, 'state': before})
+                self.assertEqual(row['after'], {'attempt': 1, 'state': after})
+                fields = ['state', 'area_missing'] if job == 1 else ['area_missing']
+                self.assertEqual(row['fields'], fields)
+            html = run([*prefix, *target, '--html'], prior)
+            self.assertEqual((html.returncode, html.stderr), (0, b''))
+            written = run([*prefix, '--input', str(left), '--output', str(view),
+                           *target, '--html'], b'')
+            self.assertEqual((written.returncode, written.stderr), (0, b''))
+            self.assertEqual(view.read_bytes(), html.stdout)
+            self.assertEqual((left.read_bytes(), right.read_bytes()), (prior, last))
+            self.assertEqual(set(Path(folder).iterdir()), {left, right, view})
+            self.assertIn('última fotografia do segundo', html.stdout.decode())
+            for document in (html.stdout, demo.stdout):
+                self.assertIn(b"default-src 'none'", document)
+                self.assertEqual(document.count(b'<b>Tarefa '), 4)
+                self.assertEqual(document.count('sem mudança de estado'.encode()), 3)
+                for job, _, _ in expected:
+                    self.assertIn(f'<b>Tarefa {job}</b>'.encode(), document)
+            for private in (b'alpha', b'fixture', b'attempt-', b'storage\t', b'<script',
+                            b'src=', b'<form', b'http:', b'https:', folder.encode()):
+                self.assertNotIn(private, html.stdout + demo.stdout + report.stdout + written.stdout)
+
     def test_history_demo_preserves_private_observations_and_shows_both_kinds_of_attention(self):
         from base64 import b64encode
         import re

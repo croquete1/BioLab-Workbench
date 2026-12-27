@@ -1,11 +1,13 @@
 //! Histórico de recuperação local. Cada passo descreve uma alteração já
 //! observada. A projeção não abre uma fila para escrita nem produz guardas.
 mod capture;
+mod comparison;
 mod files;
 mod protocol;
 mod record;
 
 pub use capture::Capture;
+pub use comparison::{ComparisonKind, HistoryChange, HistoryComparison, JobPosition};
 pub use files::{read_history_file, save_capture, save_report};
 pub use protocol::{parse_attempt, MAX_HISTORY_BYTES, MAX_HISTORY_STEPS};
 pub(crate) use record::{HistoryPlan, ReviewedQueue};
@@ -34,6 +36,7 @@ pub enum HistoryError {
     },
     Unavailable,
     CurrentChanged,
+    DifferentContext,
     InputChanged,
     DestinationChanged,
     FileUnavailable,
@@ -48,6 +51,7 @@ impl HistoryError {
                 | Self::DifferentStorage(_)
                 | Self::DifferentJob { .. }
                 | Self::CurrentChanged
+                | Self::DifferentContext
                 | Self::InputChanged
                 | Self::DestinationChanged
         )
@@ -78,6 +82,9 @@ impl fmt::Display for HistoryError {
             }
             Self::Unavailable => out.write_str("fila ou inventário local indisponível"),
             Self::CurrentChanged => out.write_str("a fila atual diverge da última fotografia"),
+            Self::DifferentContext => {
+                out.write_str("as fotografias não partilham a pasta, o bloqueio e a raiz")
+            }
             Self::InputChanged => out.write_str("a captura de entrada mudou durante a revisão"),
             Self::DestinationChanged => out.write_str("o destino já existe ou a pasta mudou"),
             Self::FileUnavailable => {

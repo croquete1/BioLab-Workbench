@@ -8,7 +8,7 @@ use biolab_core::{
         ProcessCleanup, Queue, TrackedSnapshot,
     },
     recovery::{AttemptId, CustodyCondition, ReconcileAction, ReconcileRequest},
-    recovery_view::{history_html, Source},
+    recovery_view::{comparison_html, history_html, Source},
     workspace::{OutputPlan, Quota, TaskWorkspace},
 };
 use std::error::Error;
@@ -17,7 +17,13 @@ use std::io::{self, IsTerminal, Write};
 use std::path::Path;
 use std::process::ExitCode;
 
-fn exercise(root: &Path, archive: bool) -> Result<String, Box<dyn Error>> {
+enum Mode {
+    History,
+    Archive,
+    Compare,
+}
+
+fn exercise(root: &Path, mode: Mode) -> Result<String, Box<dyn Error>> {
     let path = root.join("queue");
     let areas = root.join("areas");
     fs::create_dir(&areas)?;
@@ -105,8 +111,12 @@ fn exercise(root: &Path, archive: bool) -> Result<String, Box<dyn Error>> {
     batch.record(&mut queue, observations)?;
     drop(owners);
     drop(queue);
+    if matches!(mode, Mode::Compare) {
+        let diff = RecoveryHistory::from_file(&previous)?.compare_current(&path, &areas)?;
+        return Ok(comparison_html(&diff, Source::Synthetic)?);
+    }
     let history = String::from_utf8(read_history_file(&result)?)?;
-    if archive {
+    if matches!(mode, Mode::Archive) {
         return Ok(history);
     }
     // Nova pasta do próprio exemplo. O nome reaparece após a publicação.
@@ -120,13 +130,14 @@ fn exercise(root: &Path, archive: bool) -> Result<String, Box<dyn Error>> {
 
 fn demo() -> Result<(), Box<dyn Error>> {
     let mut args = std::env::args_os().skip(1);
-    let archive = match (args.next(), args.next()) {
-        (None, None) => false,
-        (Some(arg), None) if arg == "--archive" && !io::stdout().is_terminal() => true,
+    let mode = match (args.next(), args.next()) {
+        (None, None) => Mode::History,
+        (Some(arg), None) if arg == "--archive" && !io::stdout().is_terminal() => Mode::Archive,
+        (Some(arg), None) if arg == "--compare" => Mode::Compare,
         _ => return Err("opção inválida".into()),
     };
     let work = TaskWorkspace::create(&std::env::temp_dir(), "history-demo")?;
-    let report = exercise(work.path(), archive);
+    let report = exercise(work.path(), mode);
     work.finish()?;
     let mut out = io::stdout().lock();
     out.write_all(report?.as_bytes())?;

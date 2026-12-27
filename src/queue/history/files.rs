@@ -73,10 +73,21 @@ impl Input {
 
 /// A leitura não autoriza qualquer operação com base nos campos do ficheiro.
 pub fn read_history_file(path: &Path) -> Result<Vec<u8>, HistoryError> {
+    load_checked(path).map(|(input, _)| input.bytes)
+}
+
+fn load_checked(path: &Path) -> Result<(Input, RecoveryHistory), HistoryError> {
     let input = Input::load(path)?;
     let history = RecoveryHistory::parse(&input.bytes)?;
     input.verify(history.snapshot.tracking.root)?;
-    Ok(input.bytes)
+    Ok((input, history))
+}
+
+impl RecoveryHistory {
+    /// Validar o ficheiro inteiro e a sua identidade antes de o comparar.
+    pub fn from_file(path: &Path) -> Result<Self, HistoryError> {
+        load_checked(path).map(|(_, history)| history)
+    }
 }
 
 pub(super) struct Destination {

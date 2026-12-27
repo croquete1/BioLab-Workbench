@@ -50,6 +50,7 @@ fn parse(command: &str, mut args: impl Iterator<Item = OsString>) -> Result<Requ
     };
     let request = match command {
         "capture-recovery-history"
+        | "compare-recovery-history"
         | "check-tracked-history"
         | "describe-recovery-history"
         | "review-recovery-history" => {
@@ -194,10 +195,14 @@ fn bounded_report(output: String) -> Result<String, CliError> {
 }
 
 fn page(total: usize, offset: usize) -> Result<(usize, String), CliError> {
+    page_with_limit(total, offset, workspace::MAX_REPORTED_WORKSPACE_CANDIDATES)
+}
+
+fn page_with_limit(total: usize, offset: usize, limit: usize) -> Result<(usize, String), CliError> {
     if offset > total {
         return Err(invalid("posição de leitura fora do relatório"));
     }
-    let end = total.min(offset + workspace::MAX_REPORTED_WORKSPACE_CANDIDATES);
+    let end = total.min(offset + limit);
     let next = if end < total {
         end.to_string()
     } else {
@@ -226,12 +231,7 @@ fn describe_diff(diff: &queue::ReopeningDifferences, offset: usize) -> Result<St
             output.push(',');
         }
         write!(output, r#"{{"job_id":{},"fields":["#, change.job_id).expect("formatação de texto");
-        for (i, field) in change.fields.iter().enumerate() {
-            if i != 0 {
-                output.push(',');
-            }
-            write!(output, r#""{}""#, field.as_str()).expect("formatação de texto");
-        }
+        append_fields(&mut output, &change.fields);
         output.push_str("]}");
     }
     output.push_str(concat!(
@@ -239,6 +239,15 @@ fn describe_diff(diff: &queue::ReopeningDifferences, offset: usize) -> Result<St
         r#""recovery_authorized":false,"cleanup_authorized":false,"execution_authorized":false}"#
     ));
     bounded_report(output)
+}
+
+fn append_fields(output: &mut String, fields: &[queue::ChangedField]) {
+    for (i, field) in fields.iter().enumerate() {
+        if i != 0 {
+            output.push(',');
+        }
+        write!(output, r#""{}""#, field.as_str()).expect("formatação de texto");
+    }
 }
 
 fn append_report(

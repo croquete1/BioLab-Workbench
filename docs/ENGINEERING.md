@@ -14,6 +14,8 @@ A combinação de ID e tentativa só identifica trabalho dentro da sua fila. Dua
 
 A fila pode mudar mesmo que o operador nunca receba a confirmação. Testar separadamente a gravação da fila, a publicação exclusiva do histórico e a entrega do recibo. Simular o aparecimento de um destino alheio depois da substituição e recuperar a prova a partir da fotografia anterior e do documento visível. Repetir a decisão pode produzir uma segunda alteração indevida. A [conferência do histórico](QUEUE-RECOVERY.md#histórico-de-recuperação) não outorga direitos sobre os ficheiros.
 
+Ao comparar duas capturas, conservar os estados que o operador observou. A projeção automática de uma reabertura ocultaria precisamente a transição de em curso para interrompida. Na [comparação de históricos](../src/queue/history/comparison.rs), usar as diferenças para formular uma hipótese e validar a projeção sobre o documento inteiro antes de paginar. A última tarefa pode invalidar uma explicação que parece compatível com as primeiras 128.
+
 ### Temporários de uma tentativa
 
 Se a pasta continuar sujeita a limpeza automática até à reabertura da fila, um erro de bloqueio pode apagar dados enquanto o trabalhador ainda corre. Criar a guarda antes de entregar o caminho e conservar a mesma guarda durante a interrupção. O desaparecimento prévio do caminho pode significar uma deslocação. Só confirmar a libertação depois de conferir a identidade, remover as entradas observadas e verificar a ausência final.

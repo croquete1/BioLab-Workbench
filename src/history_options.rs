@@ -11,6 +11,10 @@ pub(super) struct HistoryOptions {
 }
 
 impl HistoryOptions {
+    pub(super) fn path(path: OsString) -> Option<PathBuf> {
+        (!path.is_empty() && !path.as_encoded_bytes().starts_with(b"--")).then(|| path.into())
+    }
+
     pub(super) fn parse(args: &mut Peekable<impl Iterator<Item = OsString>>) -> Option<Self> {
         let mut files = Self::default();
         loop {
@@ -20,11 +24,10 @@ impl HistoryOptions {
                 _ => return Some(files),
             };
             args.next()?;
-            let path = args.next()?;
-            if field.is_some() || path.is_empty() || path.as_encoded_bytes().starts_with(b"--") {
+            if field.is_some() {
                 return None;
             }
-            *field = Some(PathBuf::from(path));
+            *field = Some(Self::path(args.next()?)?);
         }
     }
 }

@@ -59,6 +59,7 @@ A [demonstração de sete tentativas](../examples/recovery_history.rs) mostra o 
 
 ```sh
 cargo run --quiet --locked --offline --example recovery_history > historico.html
+cargo run --quiet --locked --offline --example recovery_history -- --compare > comparacao.html
 ```
 
 Abra `historico.html` localmente. Cinco tarefas em curso passaram a interrompidas. Duas foram canceladas. Depois, uma voltou à fila e três tarefas terminadas ficaram sem associação. Restam três áreas pendentes, uma delas sem pasta observável. Reapareceu um nome antigo e há outro candidato sem associação. O exemplo usa apenas as suas próprias pastas descartáveis e não inicia produtores. Os filtros «Mostrar só os casos a conferir» e os atalhos do resumo funcionam por teclado. A impressão inclui os registos ocultos pelos filtros.
@@ -89,7 +90,31 @@ Cada linha depende do sucesso da anterior. Pare perante uma recusa, desistência
 
 `check-tracked-history` apresenta apenas agregados. `describe-recovery-history` inclui até 256 tentativas por página, em ordem de ID, e até 64 KiB de JSON com o LF final. Comece em zero e use `next_offset` até `null`. A verificação cobre sempre o documento todo. Cada pedido com fila e raiz faz uma nova observação. Não trate páginas recolhidas em momentos diferentes como um inventário único. Os relatórios JSON admitem `--output` com um nome novo terminado em `.json`. O HTML está limitado a 8 MiB.
 
-A captura TSV contém chaves, adaptadores, nomes de pastas e identidades do sistema de ficheiros. Mantenha-a fora do Git e de diretórios partilhados. Os relatórios omitem esses campos, mas IDs e estados ainda podem revelar atividade interna. Nos quatro comandos de histórico, `--input` substitui a leitura de bytes de stdin e `--output` publica um ficheiro em vez de emitir o seu conteúdo. As opções vêm depois da versão, antes dos caminhos posicionais. `begin` não aceita histórico de entrada. A CLI recusa emitir uma captura privada diretamente para um terminal. Em pipes use UTF-8 sem BOM, sem tradução de linhas.
+A captura TSV contém chaves, adaptadores, nomes de pastas e identidades do sistema de ficheiros. Mantenha-a fora do Git e de diretórios partilhados. Os relatórios omitem esses campos, mas IDs e estados ainda podem revelar atividade interna. Nos cinco comandos de histórico, `--input` substitui a leitura de bytes de stdin e `--output` publica um ficheiro em vez de emitir o seu conteúdo. As opções vêm depois da versão, antes dos caminhos posicionais. `begin` não aceita histórico de entrada. A CLI recusa emitir uma captura privada diretamente para um terminal. Em pipes use UTF-8 sem BOM, sem tradução de linhas.
+
+### Comparar sem repetir uma decisão
+
+Se uma operação perdeu a confirmação, comece pela última captura de confiança. Pode consultar a fila atual, comparar duas capturas guardadas ou gerar uma vista HTML. A demonstração `comparacao.html` mostra o passo em que sete áreas pendentes passaram a três.
+
+```sh
+biolab-core compare-recovery-history 1 --input provas/interrupcao.tsv fila.tsv areas
+biolab-core compare-recovery-history 1 --input provas/interrupcao.tsv --against provas/cancelamento.tsv 0
+biolab-core compare-recovery-history 1 --input provas/interrupcao.tsv --output provas/diferencas.html fila.tsv areas --html
+```
+
+O [comparador](../src/queue/history/comparison.rs) valida cada histórico completo, depois compara as últimas fotografias sem supor uma reabertura. A consulta da fila adquire o bloqueio existente, preserva os estados e não inspeciona o conteúdo das áreas. A comparação exige as mesmas identidades declaradas da pasta da fila, do bloqueio e da raiz. A falta de um desses vínculos impede o relatório. O identificador de um ficheiro pode ser reutilizado pelo sistema operativo.
+
+| Resultado | Como interpretar |
+|---|---|
+| `unchanged` | Os registos e a identidade do documento coincidem. Pode ter havido alterações entre as leituras. |
+| `same_contents_new_identity` | O documento tem outra identidade e os mesmos registos. Confira a origem da cópia. |
+| `same_identity_new_contents` | Os registos mudaram sob a mesma identidade. Preserve as duas versões para revisão. |
+| `compatible_interruption`, `compatible_cancellation` ou `compatible_reconciliation` | A projeção integral de um único passo coincide com a outra fotografia. Reúna a prova do que efetivamente aconteceu antes de descrever o passo. |
+| `other_changes` | Um só passo não explica as diferenças. Verifique também as tarefas que estavam fora da seleção. |
+
+O JSON apresenta até 128 diferenças por página, dentro de 64 KiB, com estado e tentativa antes e depois. Um valor `null` indica que a tarefa só existe de um lado. Siga `next_offset` até `null`. Para uma comparação repetível entre páginas, use duas capturas inalteradas com `--against`. Escolha `--html` em vez da posição para ver todos os grupos num só documento. Os valores de chaves, adaptadores, nomes e identificadores do armazenamento ficam omitidos.
+
+O código de saída 0 significa que a comparação terminou. Consulte `outcome` mesmo em caso de sucesso. Nenhum resultado comprova a ordem, a causa, a autoria ou a saída de processos. A comparação não produz um passo de histórico nem permite repetir uma decisão.
 
 ### Recuperar uma confirmação em falta
 
@@ -103,7 +128,7 @@ biolab-core capture-recovery-history 1 --input provas/interrupcao.tsv --output p
 
 A gravação de uma captura ou relatório exige uma pasta privada estável, suporte de ligações físicas e um destino novo. O [publicador](../src/queue/history/files.rs) cria um temporário exclusivo, sincroniza os bytes, cria a ligação final sem substituir o destino, retira o nome temporário e relê o resultado. Em Unix o temporário é criado com permissões até 0600. Em Windows proteja o diretório com as permissões adequadas. A aplicação recusa entradas com ligações adicionais e nomes de dispositivos reservados. Não altere a pasta durante a operação. Uma interrupção abrupta pode deixar um temporário ou duas ligações ao mesmo ficheiro. Preserve os vestígios para revisão.
 
-Os quatro comandos de histórico usam 0 para sucesso, 1 para falha de transporte, 2 para argumentos, conteúdo ou localização inválidos ou indisponíveis e 3 para conflito ou divergência. O código 5 indica publicação com confirmação incompleta ou falha ao entregar o recibo. O destino pode já existir. As substituições da fila e a publicação da captura não constituem uma transação única.
+Os cinco comandos de histórico usam 0 para sucesso, 1 para falha de transporte, 2 para argumentos, conteúdo ou localização inválidos ou indisponíveis e 3 para conflito ou divergência. O código 5 indica publicação com confirmação incompleta ou falha ao entregar o recibo. O destino pode já existir. As substituições da fila e a publicação da captura não constituem uma transação única.
 
 ### Formato e alcance da prova
 

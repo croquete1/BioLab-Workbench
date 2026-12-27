@@ -26,6 +26,8 @@ Revisão do lote em `97e19ded929214eca0848cb809422d5477f365b8`. A preparação d
 
 No ensaio local com duas filas sintéticas e IDs iguais, a seleção da segunda ainda aceitava o par numérico e o estado de observação da primeira. Exigir também a correlação em memória com o lote original, incluindo perante outro pedido idêntico na mesma abertura. Manter a responsabilidade do supervisor de confiança pela observação real. Separar ainda uma falha de transporte do recibo após publicação de uma falha anterior à publicação.
 
+Extensão da mesma reserva em `b2d42c132da0db2c9437439908b7bee2f12a974d`. Depois de perder o recibo, o operador pode conhecer a última fotografia sem saber que mudanças ficaram visíveis. Comparar a última fotografia com a fila atual ou com outro histórico validado, em `src/queue/history/`, CLI e vista local, incluindo exemplo e testes. Exigir uma origem de armazenamento compatível, distinguir substituição de edição no mesmo ficheiro e comparar a totalidade de até 20 000 diferenças. Só classificar como compatível com um passo após recalcular e comparar a projeção inteira. Sem inferir autoria ou executar a mudança, sem aceitar um relatório como pedido e sem divulgar chaves ou caminhos.
+
 ## F02.2 · Armazenamento durante a custódia
 
 Continuação local da reserva #11 pelo agente em `codex/f02-11-supervisao-nativa`, base `59d6e826b598e05fefa8d91c84acb31074b3ce14`, referência local de main `6fc9b2ace7e4bc77f627f80f83c955e0c932fe49`. Fila Rust, persistência, escrita por blocos, testes da recuperação, cobertura e documentação. Mantém-se o percurso local sem consultas remotas, GitHub Actions ou publicação.

@@ -971,6 +971,7 @@ REQUIRED_TESTS = {
         'e2e_metadata.MetadataEndToEndTests.test_native_reopening_and_saved_descriptions_agree_for_every_state_pair',
         'e2e_metadata.MetadataEndToEndTests.test_queue_recovery_and_reader_from_real_producer',
         'e2e_metadata.MetadataEndToEndTests.test_recovery_demo_is_private_self_contained_and_removes_its_own_tree',
+        'e2e_metadata.MetadataEndToEndTests.test_history_comparison_matches_the_last_step_and_preserves_input_files',
         'e2e_metadata.MetadataEndToEndTests.test_history_demo_preserves_private_observations_and_shows_both_kinds_of_attention',
         'e2e_metadata.MetadataEndToEndTests.test_history_reader_checks_the_real_archive_and_never_promotes_it_to_authority',
         'e2e_metadata.MetadataEndToEndTests.test_tracked_reopening_requires_every_binding_beyond_the_job_projection',

@@ -1,4 +1,7 @@
 //! Fotografias declaradas, sem criar 10 000 pastas nem iniciar tarefas.
+#[path = "comparison.rs"]
+mod comparison;
+
 use super::{run, tracked_header, TemporaryRoot};
 use biolab_core::queue::history::{
     HistoryError, RecoveryHistory, MAX_HISTORY_BYTES, MAX_HISTORY_STEPS,
