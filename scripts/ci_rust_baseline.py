@@ -19,6 +19,7 @@ COMMON = {
     'doc:biolab_core': frozenset((
     )),
     'src/lib.rs': frozenset((
+        'queue::tests::fixture_preserves_contract_and_custody_at_all_three_uncertain_publications',
         'queue::tests::uncertain_start_keeps_original_guards_without_replaying_or_writing_again',
         'queue::change::tests::late_archive_collision_preserves_the_visible_decision_and_recovers_without_replay',
         'queue::change::tests::operator_publication_reports_sync_failure_and_never_undoes_the_visible_change',
@@ -428,6 +429,15 @@ COMMON = {
         'substitute_with_a_copied_marker_is_not_the_same_directory',
     )),
     'tests/exchange_process.rs': frozenset((
+        'contracts::bounded_registration_and_fifo_never_create_a_partial_batch',
+        'contracts::cancellation_and_unrecognised_output_block_an_entire_ready_batch',
+        'contracts::checks_catalog_output_and_all_payloads_before_registering_the_first_key',
+        'contracts::conflicting_keys_do_not_change_any_row_and_new_observers_cannot_adopt',
+        'contracts::inconclusive_tree_blocks_capture_and_native_stop_outcomes_are_distinct',
+        'contracts::mixed_openings_with_identical_keys_cannot_publish_even_the_first_output',
+        'contracts::native_echo_rejection_failure_and_nonzero_exit_commit_together',
+        'contracts::request_ranges_are_checked_before_persisting_an_oversized_job_id',
+        'contracts::retry_cannot_accept_the_previous_native_echo_after_interruption',
         'tracked::supervisor_loss_keeps_the_orphan_and_only_a_fresh_observation_requeues_the_survivor',
         'tracked::terminal_records_survive_a_live_sibling_until_both_processes_are_reaped',
         'tracked::observer::loss_of_every_custodian_preserves_the_interrupted_queue_and_partial_output',

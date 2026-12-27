@@ -7,6 +7,7 @@
 
 mod change;
 mod diff;
+pub mod fixture;
 pub mod history;
 mod review;
 mod storage;
@@ -1570,6 +1571,110 @@ mod tests {
 
     fn fail_sync(_: &Path) -> io::Result<()> {
         Err(io::Error::other("falha sintética depois de rename"))
+    }
+
+    #[test]
+    fn fixture_preserves_contract_and_custody_at_all_three_uncertain_publications() {
+        use super::fixture::{
+            record_fixture_batch, CaptureEcho, Completion, FixtureContracts, FixtureError,
+            FixtureSpec, ECHO_FILE,
+        };
+        use crate::exchange::{encode_response, Response};
+        use crate::recovery::ReleaseError;
+
+        let files = Fixture::new();
+        let path = files.file();
+        let root = files.0.join("areas");
+        fs::create_dir(&root).unwrap();
+        let mut queue = Queue::create_tracked(&path, &root).unwrap();
+        let spec = FixtureSpec {
+            key: "key",
+            descriptor: include_bytes!("../tests/fixtures/adapter-descriptor-v1.tsv"),
+            payload: b"binary\0",
+            capture: CaptureEcho::File { max_bytes: 7 },
+        };
+        let empty = ProcessCleanup::ConfirmedEmpty;
+        let mut contracts = FixtureContracts::new(&queue, "1", spec.descriptor).unwrap();
+        queue.sync_directory = fail_sync;
+        assert!(matches!(
+            contracts.submit(&mut queue, &[spec]),
+            Err(FixtureError::Custody(ReleaseError::Queue(
+                QueueError::DurabilityUncertain(_)
+            )))
+        ));
+        let submitted = fs::read(&path).unwrap();
+        assert!(contracts.start(&mut queue, &root, &[1]).is_err());
+        drop(queue);
+        let mut queue = Queue::open_tracked(&path).unwrap();
+        let ids = contracts.submit(&mut queue, &[spec]).unwrap();
+        assert_eq!(ids, [1]);
+        assert_eq!(fs::read(&path).unwrap(), submitted);
+        queue.sync_directory = fail_sync;
+        let Err(FixtureError::Start(error)) = contracts.start(&mut queue, &root, &ids) else {
+            panic!("a substituição sem confirmação retém a guarda")
+        };
+        let mut owner = error.into_parts().1.pop().unwrap();
+        assert_eq!(owner.attempt_id().attempt, 1);
+        drop(queue);
+        let mut queue = Queue::open_tracked(&path).unwrap();
+        queue
+            .recover_custodied(vec![(owner.recovery(&queue).unwrap(), empty)])
+            .unwrap();
+        let mut second = contracts
+            .start(&mut queue, &root, &ids)
+            .unwrap()
+            .pop()
+            .unwrap();
+        let request = second.request(&queue).unwrap();
+        assert_eq!(request.request_id, 2);
+        let simulated = encode_response(
+            request,
+            &Response {
+                request_id: request.request_id,
+                status: Status::Ok,
+                payload: spec.payload.to_vec(),
+            },
+        );
+        let observation = second
+            .observe(&queue)
+            .unwrap()
+            .complete(
+                empty,
+                Completion::Exited {
+                    exit: ExitStatus::default(),
+                    frame: Some(&simulated),
+                },
+            )
+            .unwrap();
+        queue.sync_directory = fail_sync;
+        assert!(matches!(
+            record_fixture_batch(&mut queue, vec![observation]),
+            Err(FixtureError::Custody(ReleaseError::Queue(
+                QueueError::DurabilityUncertain(_)
+            )))
+        ));
+        assert!(matches!(second.observe(&queue), Err(FixtureError::Sealed)));
+        let visible = fs::read(&path).unwrap();
+        let report = TrackedSnapshot::parse(&visible)
+            .unwrap()
+            .inspect_areas(&root)
+            .unwrap();
+        assert_eq!(report.pending_terminal, 1);
+        let echo = root.join(&report.areas[0].name).join(ECHO_FILE);
+        assert_eq!(fs::read(&echo).unwrap(), spec.payload);
+        drop(queue);
+        let mut queue = Queue::open_tracked(&path).unwrap();
+        assert_eq!(queue.get(1).unwrap().state, State::Succeeded);
+        assert_eq!(queue.get(1).unwrap().attempts, 2);
+        assert_eq!(contracts.submit(&mut queue, &[spec]).unwrap(), [1]);
+        assert!(contracts.start(&mut queue, &root, &ids).is_err());
+        assert_eq!(fs::read(&path).unwrap(), visible);
+        let mut guard = second.into_custody();
+        queue
+            .finish_custodied(vec![(guard.terminal(&queue).unwrap(), empty)])
+            .unwrap();
+        assert!(!echo.exists());
+        assert_eq!(fs::read_dir(root).unwrap().count(), 0);
     }
 
     #[test]

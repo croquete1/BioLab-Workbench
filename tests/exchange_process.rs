@@ -15,6 +15,8 @@ use std::process::{Child, ChildStdin, Command, ExitStatus, Stdio};
 use std::thread;
 use std::time::{Duration, Instant};
 
+#[path = "exchange_process/contracts.rs"]
+mod contracts;
 #[path = "exchange_process/tracked.rs"]
 mod tracked;
 

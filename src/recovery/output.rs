@@ -30,6 +30,19 @@ fn check_attempt(queue: &Queue, running: &Job, opening: &Arc<()>) -> Result<(), 
 }
 
 impl CustodiedAttempt {
+    /// O contrato de mensagens confere todas as áreas antes de escrever a primeira.
+    pub(crate) fn check_active(&self, queue: &Queue) -> Result<(), ReleaseError> {
+        let guard = &self.guard;
+        check_attempt(queue, &guard.running, &self.opening)?;
+        queue.check_binding(
+            guard.running.id,
+            guard.custody.root_id(),
+            guard.binding.as_ref(),
+        )?;
+        guard.custody.check_release(&guard.workspace, &guard.plan)?;
+        Ok(())
+    }
+
     /// Conferir a quota total, o número de ficheiros e os pais em falta
     /// antes de criar a pasta ou o ficheiro. O tamanho declarado é exato.
     pub fn begin_output(
