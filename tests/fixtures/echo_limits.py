@@ -1,5 +1,6 @@
 """Restrições de uma única fixture própria. Não é uma API de execução."""
 from contextlib import contextmanager, ExitStack
+from functools import cache
 import ctypes
 import errno
 import os
@@ -21,6 +22,48 @@ class ObservationError(RuntimeError):
 def require(condition: bool) -> None:
     if not condition:
         raise ObservationError("incomplete synthetic observation")
+
+
+@cache
+def _windows_peek():
+    import ctypes
+    from ctypes import wintypes
+
+    peek = ctypes.WinDLL("kernel32", use_last_error=True).PeekNamedPipe
+    peek.argtypes = [wintypes.HANDLE, ctypes.c_void_p, wintypes.DWORD, ctypes.c_void_p,
+                     ctypes.POINTER(wintypes.DWORD), ctypes.c_void_p]
+    peek.restype = wintypes.BOOL
+    return peek
+
+
+def read_control(count: int, *, source=None) -> bytes | None:
+    """Leitor único de um pipe. Distinguir ausência de dados de fim confirmado."""
+    control = (sys.stdin if source is None else source).fileno()
+    if sys.platform == "win32":
+        import ctypes
+        from ctypes import wintypes
+        import msvcrt
+
+        # O handle entregue por Rust permite leitura, mas não permite alterar
+        # os atributos do pipe para o pôr em modo não bloqueante.
+        available = wintypes.DWORD()
+        if not _windows_peek()(msvcrt.get_osfhandle(control), None, 0, None,
+                               ctypes.byref(available), None):
+            error = ctypes.get_last_error()
+            if error == 109:  # ERROR_BROKEN_PIPE
+                return b""
+            raise ctypes.WinError(error)
+        if not available.value:
+            return None
+        count = min(count, available.value)
+    elif sys.platform == "linux":
+        import select
+
+        if not select.select([control], [], [], 0)[0]:
+            return None
+    else:
+        raise ObservationError("unsupported platform")
+    return os.read(control, count)
 
 
 def _linux_limits() -> None:
@@ -78,11 +121,12 @@ def _linux_limits() -> None:
             raise ObservationError("descriptor unexpectedly available")
 
 
-def _windows_affinity(kernel) -> None:
+def _windows_affinity(kernel, process: int | None = None) -> None:
     from ctypes import wintypes
 
-    kernel.GetCurrentProcess.restype = wintypes.HANDLE
-    process = kernel.GetCurrentProcess()
+    if process is None:
+        kernel.GetCurrentProcess.restype = wintypes.HANDLE
+        process = kernel.GetCurrentProcess()
     mask = ctypes.c_size_t()
     system = ctypes.c_size_t()
     pointer = ctypes.POINTER(ctypes.c_size_t)
@@ -143,7 +187,12 @@ def worker_ready() -> None:
     if sys.stdin.buffer.read(1) != RELEASE:
         raise ObservationError("missing release")
     if sys.platform == "linux":
+        from tests.fixtures import echo_linux
+        binding = sys.stdin.buffer.read(4)
+        require(len(binding) == 4)
+        echo_linux.bind_parent(int.from_bytes(binding, "big"))
         _linux_limits()
+        echo_linux.confine()
     elif sys.platform == "win32":
         _windows_denials()
     else:

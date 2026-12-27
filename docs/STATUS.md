@@ -15,7 +15,7 @@ Atualizado a 2026-12-27. A fonte oficial dos critérios é o [roadmap](ROADMAP.m
 | --- | --- | --- |
 | F02.1 | CLI Rust, [inventário local](F02.md#comparar-com-esta-máquina) e [conferência do descritor, pedidos e respostas](ADAPTERS.md#conferir-o-descritor-de-um-lote-com-o-catálogo) com o catálogo e os limites do processo. Transporte sintético `fixture-echo` | Operações reais e aceitação integral do contrato; nenhum candidato foi chamado através dele |
 | F02.2 | [Fila persistente](QUEUE.md#contrato-sintético-por-tentativa) com idempotência de pedidos, saídas por tentativa, recuperação, cancelamento e [recuperação de escritas transitórias após perda do dono](F02.md#experimentar-a-perda-do-dono) | Integração supervisionada com isolamento revisto, ausência de órfãos e resolução das áreas antigas com nome após perda de todas as guardas |
-| F02.3 | [Diretório de trabalho exclusivo](QUEUE.md#diretório-de-trabalho-exclusivo-por-tarefa-f023-proposta) por tarefa, com saídas permitidas, [limites de processo](QUEUE.md#limites-nativos-do-processo-de-eco) e [prova de volume cheio](F02.md#esgotar-um-volume-descartável) | Confinamento, quotas físicas e testes de escape no produto. Exige revisão independente |
+| F02.3 | [Diretório de trabalho exclusivo](QUEUE.md#diretório-de-trabalho-exclusivo-por-tarefa-f023-proposta) por tarefa, com saídas permitidas, [limites de processo](QUEUE.md#limites-nativos-do-processo-de-eco) e provas de [volume cheio](F02.md#esgotar-um-volume-descartável) e [eco confinado](QUEUE.md#isolamento-do-eco-fixo) | Confinamento, quotas físicas e testes de escape no produto. Exige revisão independente |
 
 ### Desenvolvimento em curso
 
@@ -29,7 +29,7 @@ Aceitação técnica do lote em Windows e Linux
 - F02.2 — demonstrar conservação da custódia durante falhas de processo, de escrita e de confirmação. Provar cancelamento e reconciliação sem repetição de efeitos nem alteração de tarefas alheias.
 - F02.3 — conferir saídas e quotas antes de produzir efeitos. Verificar concorrência, recusas reais e preservação de conteúdo sem prova de posse. Manter a revisão independente e a autorização aplicáveis antes de ativar isolamento ou execução de candidatos.
 
-O [CI de `444b9b972733c1d5b60626cd650d26207ec3c15b`](https://github.com/croquete1/BioLab-Workbench/actions/runs/52137064015) passou as oito verificações de software em Windows e Linux. Inclui a [leitura local](F02.md#comparar-com-esta-máquina) e a [supervisão do eco](F02.md#exercitar-os-limites-do-processo). A variante transitória é posterior. O [PR #597](https://github.com/croquete1/BioLab-Workbench/pull/597) identifica as provas por revisão. Não houve smoke científico.
+O [CI de `d8eaa00e1286575710dc5df1da63494cf5237137`](https://github.com/croquete1/BioLab-Workbench/actions/runs/52142339696) passou as oito verificações de software em Windows e Linux. Inclui a fila transitória. Nesse SHA, as cópias completas reproduziram o mesmo ZIP de fontes, passaram 33 integrações de metadados e repetiram cinco vezes por sistema os três pontos de perda forçada do dono. O eco confinado é posterior. O [PR #597](https://github.com/croquete1/BioLab-Workbench/pull/597) identifica as provas por revisão. Não houve smoke científico.
 
 ## Preparação noutras fases
 

@@ -1,16 +1,27 @@
 //! Exclusão entre filas com documentos diferentes e a mesma pasta.
 //! O bloqueio nunca é aberto a partir de dados de uma fila.
 use super::ScratchError;
+#[cfg(target_os = "linux")]
+use crate::queue::LockGuard;
 #[cfg(not(windows))]
 use crate::workspace::WorkspaceError;
+#[cfg(any(not(target_os = "linux"), test))]
 use std::fs::File;
 use std::path::Path;
 
 pub(super) struct Lease {
+    #[cfg(target_os = "linux")]
+    _guard: LockGuard,
+    #[cfg(not(target_os = "linux"))]
     _handle: File,
 }
 
 impl Lease {
+    #[cfg(all(test, target_os = "linux"))]
+    pub(super) fn fork_reference(&self) -> File {
+        self._guard._file.try_clone().unwrap()
+    }
+
     #[cfg(windows)]
     pub(super) const NAME: &'static str = "scratch.active";
 
@@ -23,7 +34,7 @@ impl Lease {
 
     #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
     pub(super) fn acquire(root: &Path) -> Result<Self, ScratchError> {
-        use std::fs::{OpenOptions, TryLockError};
+        use std::fs::OpenOptions;
         use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
         // Em Linux o bloqueio incide no inode do diretório, mesmo por alias.
         const O_DIRECTORY: i32 = 0o200000;
@@ -33,16 +44,15 @@ impl Lease {
             .custom_flags(O_DIRECTORY | O_NOFOLLOW)
             .open(root)
             .map_err(WorkspaceError::Io)?;
-        match handle.try_lock() {
-            Ok(()) => (),
-            Err(TryLockError::WouldBlock) => return Err(crate::queue::QueueError::Locked.into()),
-            Err(TryLockError::Error(e)) => return Err(WorkspaceError::Io(e).into()),
-        }
-        let info = handle.metadata().map_err(WorkspaceError::Io)?;
+        // Partilhar o protocolo de libertação explícita do bloqueio da fila.
+        // Um fork pode manter uma referência ao diretório até exec.
+        LockGuard::try_exclusive(&handle)?;
+        let guard = LockGuard { _file: handle };
+        let info = guard._file.metadata().map_err(WorkspaceError::Io)?;
         if crate::workspace::directory_id(root)? != (info.dev(), info.ino()) {
             return Err(WorkspaceError::IdentityChanged.into());
         }
-        Ok(Self { _handle: handle })
+        Ok(Self { _guard: guard })
     }
 
     #[cfg(not(any(windows, all(target_os = "linux", target_arch = "x86_64"))))]

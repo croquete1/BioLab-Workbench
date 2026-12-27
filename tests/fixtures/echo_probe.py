@@ -1,6 +1,5 @@
 """Prova descartável da F02. Contrato fixo em dois pipes, sem argumentos de execução."""
 from concurrent.futures import ThreadPoolExecutor
-from functools import cache
 import hashlib
 import os
 from pathlib import Path
@@ -12,10 +11,11 @@ import time
 if not __package__:
     sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 from scripts.local_input import read_regular_file
-from tests.fixtures import echo_limits as limits, process_tree
+from tests.fixtures import echo_frame, echo_limits as limits, process_tree
+from tests.fixtures.echo_limits import read_control
 
-MAX_FRAME = 1024 + 65536
-MODES = {"echo", "reject", "overflow", "exit-nonzero", "timeout", "lost", "cancel"}
+MAX_FRAME = echo_frame.MAX_FRAME_BYTES
+MODES = {"confined", "echo", "reject", "overflow", "exit-nonzero", "timeout", "lost", "cancel"}
 DEADLINE = 10
 TIMED_OUT = 20
 INCOMPLETE = 21
@@ -24,11 +24,14 @@ FAILED = 23
 REFUSED = 24
 CANCELLED = 25
 PREFIX = b"contract\t1\n"
-BUNDLE = ("adapter-process.py", "echo_limits.py", "echo_probe.py")
+BUNDLE = (
+    "adapter-process.py", "echo_frame.py", "echo_limits.py", "echo_linux.py",
+    "echo_probe.py", "echo_profile.py", "echo_windows.py", "process_tree.py",
+)
 
 
 def fixture_descriptor() -> bytes:
-    """Conferir as três fontes próprias em LF. Não atesta o Python nem o SO."""
+    """Conferir as fontes próprias em LF. Não atesta o Python nem o SO."""
     digest = hashlib.sha256()
     for name in BUNDLE:
         contents = read_regular_file(Path(__file__).with_name(name), 64 * 1024).replace(b"\r\n", b"\n")
@@ -52,7 +55,10 @@ def transfer(child: subprocess.Popen, frame: bytes, ready: threading.Event,
              cancelling: bool) -> bytes:
     # Este diálogo fixo serve uma só mensagem. O filho não escreve o eco
     # antes de ler o pedido completo e EOF.
-    child.stdin.write(limits.RELEASE)
+    control = limits.RELEASE
+    if sys.platform == "linux":
+        control += os.getpid().to_bytes(4, "big")
+    child.stdin.write(control)
     child.stdin.flush()
     limits.require(child.stdout.read(1) == limits.PROOF)
     ready.set()
@@ -61,48 +67,6 @@ def transfer(child: subprocess.Popen, frame: bytes, ready: threading.Event,
     if cancelling:
         return child.stdout.read(4 + len(PREFIX))
     return child.stdout.read(MAX_FRAME + 1)
-
-
-@cache
-def _windows_peek():
-    import ctypes
-    from ctypes import wintypes
-
-    peek = ctypes.WinDLL("kernel32", use_last_error=True).PeekNamedPipe
-    peek.argtypes = [wintypes.HANDLE, ctypes.c_void_p, wintypes.DWORD, ctypes.c_void_p,
-                     ctypes.POINTER(wintypes.DWORD), ctypes.c_void_p]
-    peek.restype = wintypes.BOOL
-    return peek
-
-
-def read_control(count: int) -> bytes | None:
-    """Leitor único de um pipe. Distinguir ausência de dados de fim confirmado."""
-    control = sys.stdin.fileno()
-    if sys.platform == "win32":
-        import ctypes
-        from ctypes import wintypes
-        import msvcrt
-
-        # O handle entregue por Rust permite leitura, mas não permite alterar
-        # os atributos do pipe para o pôr em modo não bloqueante.
-        available = wintypes.DWORD()
-        if not _windows_peek()(msvcrt.get_osfhandle(control), None, 0, None,
-                               ctypes.byref(available), None):
-            error = ctypes.get_last_error()
-            if error == 109:  # ERROR_BROKEN_PIPE
-                return b""
-            raise ctypes.WinError(error)
-        if not available.value:
-            return None
-        count = min(count, available.value)
-    elif sys.platform == "linux":
-        import select
-
-        if not select.select([control], [], [], 0)[0]:
-            return None
-    else:
-        raise limits.ObservationError("unsupported platform")
-    return os.read(control, count)
 
 
 def cancel_pending(child: subprocess.Popen, partial: bytes, deadline: float) -> None:
@@ -163,12 +127,28 @@ def observe(child: subprocess.Popen, mode: str, frame: bytes) -> tuple[int, byte
     # Mesmo com um eco completo, nunca devolver a resposta se faltar a prova.
     if mode == "lost":
         return INCOMPLETE, b""
+    limits.require(time.monotonic() < deadline)
     return 0, reply
 
 
 def supervise(mode: str, frame: bytes) -> tuple[int, bytes]:
     limits.require(mode in MODES and 0 < len(frame) <= MAX_FRAME)
+    limits.require(mode in MODES and 0 < len(frame) <= MAX_FRAME)
     require_descriptor()
+    if mode == "confined":
+        if sys.platform == "win32":
+            from tests.fixtures.echo_windows import roundtrip
+
+            try:
+                fields = echo_frame.parse_request(frame, attempt=True)
+            except ValueError:
+                return FAILED, b""
+            deadline = time.monotonic() + DEADLINE
+            observed = roundtrip(frame)
+            limits.require(observed == frame and time.monotonic() < deadline)
+            return 0, echo_frame.response(*fields, observed.partition(b"---\n")[2], "echo")
+        limits.require(sys.platform == "linux")
+        mode = "echo"
     if sys.platform == "linux":
         process_tree.become_subreaper()
     fixture = Path(__file__).resolve().with_name("adapter-process.py")

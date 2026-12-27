@@ -10,6 +10,8 @@ O proprietário aprovou a opção B do [ADR-001](ADR-001.md) no regime F01 assis
 - A [recuperação das áreas com nome](QUEUE-RECOVERY.md) exige uma nova observação e a guarda original para remover saídas. O histórico permite rever alterações. Não restitui a guarda. Uma falha de durabilidade posterior à substituição exige reabertura e conferência.
 - A [fila transitória](QUEUE.md#escritas-transitórias-após-perda-do-dono) reserva os objetos antes do início. Só o dono tem descritores. O SO liberta os objetos quando se fecha o último. Uma interrupção exige uma decisão explícita e nunca restitui uma saída perdida.
 
+A [prova nativa do eco](QUEUE.md#isolamento-do-eco-fixo) está em `tests/fixtures`. Limita o trabalhador antes de lhe entregar o pedido e confirma a saída antes de devolver a resposta. O supervisor controla os canais e o escritor local conserva a reserva. A biblioteca não recebe comandos nem lança processos.
+
 ## Arquitetura pretendida para as fases seguintes
 
 ```mermaid

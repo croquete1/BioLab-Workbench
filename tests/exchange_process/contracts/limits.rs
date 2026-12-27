@@ -326,3 +326,65 @@ fn old_stop_cannot_acknowledge_the_partial_reply_of_a_new_attempt() {
         1
     );
 }
+
+#[test]
+fn confined_echo_proves_the_contract_and_releases_the_private_reservation() {
+    use biolab_core::exchange::parse_response;
+    use biolab_core::queue::fixture::CaptureEcho;
+    use biolab_core::queue::scratch::{Finish, ScratchQueue, SLOT_BYTES};
+
+    let (site, mut queue, _) = Site::new();
+    let mut plans = FixtureContracts::new(&queue, "1", BOUNDED).unwrap();
+    let data: Vec<_> = (0..=u8::MAX).cycle().take(SLOT_BYTES).collect();
+    let contract = FixtureSpec {
+        key: "isolated",
+        payload: &data,
+        descriptor: BOUNDED,
+        capture: CaptureEcho::MetadataOnly,
+    };
+    let jobs = plans.submit(&mut queue, &[contract]).unwrap();
+
+    // O escritor é exterior ao trabalhador. O modo com áreas conserva
+    // apenas os metadados. O eco completo só passa pela reserva transitória.
+    let workspace = TaskWorkspace::create(&std::env::temp_dir(), "isolated-host").unwrap();
+    let root = workspace.path().join("slots");
+    fs::create_dir(&root).unwrap();
+    let path = workspace.path().join("scratch");
+    let mut writer = ScratchQueue::create(&path, &root).unwrap();
+    let refs = writer.submit(&[contract.key]).unwrap();
+    let slots = writer.start(&[(refs[0], &data)]).unwrap();
+    let mut attempts = plans.start(&mut queue, &site.areas, &jobs).unwrap();
+    let result = invoke(&queue, &attempts[0], "confined");
+    assert!(
+        result.status.success(),
+        "prova nativa incompleta: {}",
+        result.status
+    );
+    let request = attempts[0].request(&queue).unwrap();
+    let reply = parse_response("1", request, &result.stdout).unwrap();
+    assert_eq!(reply.status, Status::Ok);
+    for chunk in reply.payload.chunks(2047) {
+        writer.append(&slots[0], chunk).unwrap();
+    }
+    assert!(writer
+        .finish(&slots[0], Finish::Verify, ProcessCleanup::Unconfirmed)
+        .is_err());
+    assert_eq!(writer.reserved_bytes(), SLOT_BYTES);
+    assert_eq!(
+        writer.finish(&slots[0], Finish::Verify, EMPTY).unwrap(),
+        Some(MAX_PAYLOAD_BYTES)
+    );
+    assert_eq!(writer.reserved_bytes(), 0);
+    drop(writer);
+    assert_eq!(fs::read_dir(&root).unwrap().count(), 0);
+    let evidence = observe(&queue, &mut attempts[0], &result);
+    let receipt = record_fixture_batch(&mut queue, vec![evidence]).unwrap();
+    assert_eq!(receipt[0].state, State::Succeeded);
+    assert!(site.echoes().iter().all(|path| !path.exists()));
+    site.clean(&mut queue, attempts);
+    assert_eq!(
+        ScratchQueue::open(&path, &root).unwrap().jobs()[0].state,
+        State::Succeeded
+    );
+    workspace.finish().unwrap();
+}

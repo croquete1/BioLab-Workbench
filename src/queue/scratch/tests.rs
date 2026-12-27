@@ -99,3 +99,26 @@ fn uncertain_final_publication_cannot_duplicate_the_verified_write_or_cancellati
         }
     }
 }
+
+#[test]
+fn closing_the_root_lease_releases_it_even_during_a_concurrent_process_start() {
+    let owner = TaskWorkspace::create(&std::env::temp_dir(), "scratch-lease").unwrap();
+    let root = owner.path().join("slots");
+    fs::create_dir(&root).unwrap();
+    let path = owner.path().join("queue");
+    let store = ScratchQueue::create(&path, &root).unwrap();
+    // Um fork conserva a mesma descrição até exec. Reproduzir o intervalo
+    // sem depender de um interleaving específico do runner de testes.
+    #[cfg(target_os = "linux")]
+    let inherited = store._lease.fork_reference();
+    #[cfg(windows)]
+    assert!(fs::File::open(root.join(Lease::NAME)).is_err());
+    assert!(Lease::acquire(&root).is_err());
+    drop(store);
+    let next = ScratchQueue::open(&path, &root).unwrap();
+    #[cfg(target_os = "linux")]
+    drop(inherited);
+    assert!(Lease::acquire(&root).is_err());
+    drop(next);
+    check_directory(&root, false, std::iter::empty()).unwrap();
+}

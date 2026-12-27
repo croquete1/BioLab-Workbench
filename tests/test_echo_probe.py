@@ -107,3 +107,63 @@ class EchoProbeTests(unittest.TestCase):
                     self.assertEqual(child.stdout.read(), b"")
                     self.assertEqual(child.stderr.read(), b"")
                 self.assertEqual(list(Path(root).iterdir()), [])
+
+    def test_confined_roundtrip_preserves_every_byte_including_empty_and_full_payloads(self):
+        for body in (b"", b"\x00\xff\n\r--\n", bytes(range(256)) * 256):
+            length = str(len(body)).encode("ascii")
+            frame = FRAME.split(b"payload_bytes\t")[0] + b"payload_bytes\t" + length + b"\n---\n" + body
+            expected = frame.replace(b"payload_bytes\t", b"status\tok\npayload_bytes\t", 1)
+            with self.subTest(length=len(body)):
+                self.assertEqual(self.invoke("confined", frame), (0, expected))
+
+    def test_confined_invalid_request_never_produces_a_response(self):
+        for invalid in (
+            FRAME.replace(b"fixture-echo", b"unknown"),
+            FRAME.replace(b"request_id\t17", b"request_id\t0"),
+            FRAME[:-1], FRAME + b"x",
+        ):
+            self.assertEqual(self.invoke("confined", invalid), (probe.FAILED, b""))
+        self.assertEqual(self.invoke("confined", FRAME * 1024), (2, b""))
+        self.assertEqual(self.invoke("confined/other"), (64, b""))
+
+    def test_missing_native_observation_refuses_delivery_and_releases_resources(self):
+        if sys.platform == "win32":
+            from tests.fixtures import echo_profile, echo_windows
+
+            with patch.object(echo_profile, "_require_removed",
+                              wraps=echo_profile._require_removed) as release, \
+                    patch.object(echo_windows, "_verify_token",
+                                 side_effect=limits.ObservationError("no token")):
+                with self.assertRaisesRegex(limits.ObservationError, "no token"):
+                    echo_windows.roundtrip(FRAME)
+                release.assert_called_once()
+                self.assertFalse(release.call_args.args[0].exists())
+        else:
+            self.assertEqual(sys.platform, "linux")
+            for proof in (b"", (1).to_bytes(4, "big")):
+                # A identidade deve coincidir com o pai real antes de se
+                # instalar o filtro e comunicar a prontidão.
+                result = subprocess.run(
+                    [sys.executable, "-I", "-S", "-B", str(DIRECTORY / "adapter-process.py"),
+                     "limited-echo"], env={}, capture_output=True,
+                    input=limits.RELEASE + proof, timeout=10,
+                )
+                self.assertNotEqual(result.returncode, 0)
+                self.assertEqual(result.stdout, b"")
+
+    def test_kernel_stops_the_worker_when_the_controlling_process_is_lost(self):
+        with tempfile.TemporaryDirectory() as root:
+            env = {key: os.environ[key] for key in ("WINDIR", "SystemRoot") if key in os.environ}
+            result = subprocess.run(
+                [sys.executable, "-I", "-S", "-B", str(DIRECTORY / "echo_loss.py"), "witness"],
+                env=env, input=b"", capture_output=True, cwd=root, timeout=35,
+            )
+            self.assertEqual((result.returncode, result.stdout, result.stderr), (0, b"", b""))
+            self.assertEqual(list(Path(root).iterdir()), [])
+
+    def test_confined_descriptor_change_is_refused_before_any_process_or_profile(self):
+        with patch.object(probe, "require_descriptor", side_effect=limits.ObservationError), \
+                patch.object(probe.subprocess, "Popen") as start:
+            with self.assertRaises(limits.ObservationError):
+                probe.supervise("confined", FRAME)
+            start.assert_not_called()

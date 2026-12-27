@@ -56,6 +56,11 @@ Alterações deliberadas da referência exigem revisão explícita.
 
 REQUIRED_TESTS = {
     'unit': frozenset((
+        'test_echo_probe.EchoProbeTests.test_confined_descriptor_change_is_refused_before_any_process_or_profile',
+        'test_echo_probe.EchoProbeTests.test_confined_invalid_request_never_produces_a_response',
+        'test_echo_probe.EchoProbeTests.test_confined_roundtrip_preserves_every_byte_including_empty_and_full_payloads',
+        'test_echo_probe.EchoProbeTests.test_kernel_stops_the_worker_when_the_controlling_process_is_lost',
+        'test_echo_probe.EchoProbeTests.test_missing_native_observation_refuses_delivery_and_releases_resources',
         'test_catalog_local.LocalCatalogTests.test_conflicting_or_abbreviated_options_never_trigger_a_local_probe',
         'test_catalog_local.LocalCatalogTests.test_each_local_mode_uses_one_observation_and_the_saved_contract',
         'test_catalog_local.LocalCatalogTests.test_invalid_or_incompatible_documents_never_trigger_a_local_probe',

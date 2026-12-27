@@ -1,0 +1,149 @@
+"""Terminar o supervisor durante a prova nativa, sob uma testemunha exterior."""
+from contextlib import ExitStack
+import os
+from pathlib import Path
+import select
+import signal
+import subprocess
+import sys
+import time
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+from tests.fixtures import echo_limits as limits, process_tree
+from tests.fixtures.echo_limits import require
+
+TIMEOUT = 10
+RECORD = 24
+
+
+def _pid(value: int) -> bytes:
+    require(1 < value < 2**32)
+    return value.to_bytes(4, "big")
+
+
+def _ready(record: bytes) -> None:
+    require(len(record) == RECORD)
+    require(sys.stdout.buffer.write(record) == RECORD)
+    sys.stdout.buffer.flush()
+    time.sleep(TIMEOUT)
+    raise RuntimeError("no forced stop")
+
+
+def _env() -> dict[str, str]:
+    return {key: os.environ[key] for key in ("WINDIR", "SystemRoot") if key in os.environ}
+
+
+def _supervisor() -> None:
+    if sys.platform == "win32":
+        from tests.fixtures import echo_windows
+
+        with echo_windows._worker() as (_, process, _, owner, nonce):
+            _ready(_pid(process.pid) + _pid(owner) + nonce)
+    elif sys.platform == "linux":
+        process_tree.become_subreaper()
+        path = Path(__file__).resolve().with_name("adapter-process.py")
+        with subprocess.Popen(
+            [sys.executable, "-I", "-S", "-B", str(path), "limited-timeout"], env=_env(),
+            stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+            close_fds=True,
+        ) as child, limits.observe_process(child):
+            child.stdin.write(limits.RELEASE + _pid(os.getpid()))
+            child.stdin.flush()
+            require(child.stdout.read(1) == limits.PROOF)
+            _ready(_pid(child.pid) + bytes(20))
+    else:
+        raise RuntimeError("unsupported")
+
+
+def _windows(supervisor: subprocess.Popen, info: bytes) -> None:
+    import ctypes
+    from ctypes import wintypes as w
+    from tests.fixtures import echo_profile
+
+    kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel.OpenProcess.argtypes = [w.DWORD, w.BOOL, w.DWORD]
+    kernel.OpenProcess.restype = w.HANDLE
+    kernel.CloseHandle.argtypes = [w.HANDLE]
+    kernel.WaitForSingleObject.argtypes = [w.HANDLE, w.DWORD]
+    kernel.GetExitCodeProcess.argtypes = [w.HANDLE, ctypes.POINTER(w.DWORD)]
+    with ExitStack() as stack:
+        def witness(key: bytes):
+            pid = int.from_bytes(key, "big")
+            require(pid > 1)
+            handle = kernel.OpenProcess(0x00100000 | 0x1000, False, pid)
+            require(handle)
+            stack.callback(lambda: require(kernel.CloseHandle(handle)))
+            require(kernel.WaitForSingleObject(handle, 0) == 258)
+            return handle
+
+        worker = witness(info[:4])
+        owner = witness(info[4:8])
+        with echo_profile.observe(info[8:]) as (_, folder):
+            root = folder.parent
+        supervisor.kill()
+        require(supervisor.wait(timeout=3) == 1)
+        require(kernel.WaitForSingleObject(worker, TIMEOUT * 1000) == 0)
+        require(kernel.WaitForSingleObject(owner, TIMEOUT * 1000) == 0)
+        status = w.DWORD()
+        require(kernel.GetExitCodeProcess(owner, ctypes.byref(status)) and status.value == 0)
+        echo_profile._require_removed(root)
+
+
+def _linux(supervisor: subprocess.Popen, info: bytes) -> None:
+    pid = int.from_bytes(info[:4], "big")
+    require(pid > 1 and not any(info[4:]))
+    with ExitStack() as stack:
+        descriptor = os.pidfd_open(pid)
+        stack.callback(os.close, descriptor)
+        watched = select.poll()
+        watched.register(descriptor, select.POLLIN)
+        require(not watched.poll(0))
+        supervisor.kill()
+        require(supervisor.wait(timeout=3) == -signal.SIGKILL)
+        require(any(event & select.POLLIN for _, event in watched.poll(3000)))
+        observed, status = os.waitpid(pid, os.WNOHANG)
+        require(observed == pid and os.waitstatus_to_exitcode(status) == -signal.SIGKILL)
+        process_tree.require_no_children()
+
+
+def witness() -> None:
+    if sys.platform == "linux":
+        process_tree.become_subreaper()
+    require(sys.platform in ("win32", "linux"))
+    with subprocess.Popen(
+        [sys.executable, "-I", "-S", "-B", str(Path(__file__).resolve()), "hold"],
+        env=_env(), stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+        stderr=subprocess.DEVNULL, close_fds=True,
+    ) as supervisor:
+        try:
+            deadline = time.monotonic() + TIMEOUT
+            record = bytearray()
+            while len(record) < RECORD:
+                require(time.monotonic() < deadline)
+                chunk = limits.read_control(RECORD - len(record), source=supervisor.stdout)
+                if chunk is None:
+                    time.sleep(0.01)
+                    continue
+                require(chunk)
+                record.extend(chunk)
+            info = bytes(record)
+            require(len(info) == RECORD and supervisor.poll() is None)
+            observe = _windows if sys.platform == "win32" else _linux
+            observe(supervisor, info)
+            require(supervisor.stdout.read(1) == b"")
+        finally:
+            if supervisor.poll() is None:
+                supervisor.kill()
+                supervisor.wait(timeout=3)
+
+
+if __name__ == "__main__":
+    try:
+        if sys.argv[1:] == ["witness"]:
+            witness()
+        elif sys.argv[1:] == ["hold"]:
+            _supervisor()
+        else:
+            raise SystemExit(64)
+    except (OSError, ValueError, RuntimeError, subprocess.SubprocessError):
+        raise SystemExit(24) from None

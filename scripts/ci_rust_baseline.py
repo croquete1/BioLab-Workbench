@@ -19,6 +19,7 @@ COMMON = {
     'doc:biolab_core': frozenset((
     )),
     'src/lib.rs': frozenset((
+        'queue::scratch::tests::closing_the_root_lease_releases_it_even_during_a_concurrent_process_start',
         'queue::scratch::tests::uncertain_final_publication_cannot_duplicate_the_verified_write_or_cancellation',
         'queue::scratch::tests::uncertain_reservation_never_leaves_a_live_handle_or_replays_a_start',
         'queue::tests::fixture_retry_after_uncertain_publication_requires_a_matching_reopening',
@@ -454,6 +455,7 @@ COMMON = {
         'substitute_with_a_copied_marker_is_not_the_same_directory',
     )),
     'tests/exchange_process.rs': frozenset((
+        'contracts::limits::confined_echo_proves_the_contract_and_releases_the_private_reservation',
         'contracts::continuity::a_previous_working_copy_cannot_turn_a_recorded_terminal_result_into_a_retry',
         'contracts::continuity::a_published_receipt_survives_reopening_but_never_authorises_a_third_attempt',
         'contracts::continuity::a_queued_row_alone_cannot_replace_the_guard_or_the_publication_of_a_retry',
