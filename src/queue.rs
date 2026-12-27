@@ -10,6 +10,7 @@ mod diff;
 pub mod fixture;
 pub mod history;
 mod review;
+pub mod scratch;
 mod storage;
 mod tracked;
 pub use change::{

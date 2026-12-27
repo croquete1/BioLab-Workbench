@@ -19,6 +19,8 @@ COMMON = {
     'doc:biolab_core': frozenset((
     )),
     'src/lib.rs': frozenset((
+        'queue::scratch::tests::uncertain_final_publication_cannot_duplicate_the_verified_write_or_cancellation',
+        'queue::scratch::tests::uncertain_reservation_never_leaves_a_live_handle_or_replays_a_start',
         'queue::tests::fixture_retry_after_uncertain_publication_requires_a_matching_reopening',
         'workspace::writing::tests::failed_write_never_adopts_an_unexpected_prefix_from_disk',
         'queue::tests::fixture_preserves_contract_and_custody_at_all_three_uncertain_publications',
@@ -312,6 +314,19 @@ COMMON = {
         'rejects_invalid_input_versions_and_arguments_without_output',
     )),
     'tests/recovery.rs': frozenset((
+        'scratch::a_transient_change_invalidates_the_opening_even_if_the_bytes_return',
+        'scratch::abandonment_is_explicit_atomic_bound_to_the_review_and_terminal',
+        'scratch::allocation_fifo_and_verified_release_are_bounded_by_the_current_opening',
+        'scratch::attempt_from_a_different_host_queue_cannot_contribute_bytes',
+        'scratch::damaged_or_noncanonical_documents_are_never_rewritten_during_recovery',
+        'scratch::excessive_or_divergent_chunk_permanently_invalidates_this_delivery_only',
+        'scratch::forced_loss_releases_exactly_the_private_capacity_and_never_restarts',
+        'scratch::ordinary_queues_never_adopt_the_transient_layout_or_the_reverse',
+        'scratch::same_directory_rejects_another_queue_even_while_visibly_empty',
+        'scratch::stale_or_mixed_observations_cannot_recover_the_batch',
+        'scratch::the_aggregate_ceiling_precedes_start_and_capacity_returns_after_cancellation',
+        'scratch::unknown_entry_or_replaced_root_never_becomes_a_cleanup_target',
+        'scratch::waiting_cancellation_checks_the_attempt_and_never_takes_a_running_reservation',
         'tracked::storage::checking_a_stop_before_signalling_confirms_the_queue_and_the_sidecar',
         'contents::abandoned_partial_output_must_match_the_actual_prefix_even_on_cancellation',
         'contents::aggregate_limit_is_checked_before_the_first_area_and_never_downgraded',

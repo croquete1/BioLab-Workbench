@@ -14,14 +14,14 @@ Atualizado a 2026-12-27. A fonte oficial dos critérios é o [roadmap](ROADMAP.m
 | Critério | O que existe | O que falta |
 | --- | --- | --- |
 | F02.1 | CLI Rust, [inventário local](F02.md#comparar-com-esta-máquina) e [conferência do descritor, pedidos e respostas](ADAPTERS.md#conferir-o-descritor-de-um-lote-com-o-catálogo) com o catálogo e os limites do processo. Transporte sintético `fixture-echo` | Operações reais e aceitação integral do contrato; nenhum candidato foi chamado através dele |
-| F02.2 | [Fila persistente](QUEUE.md#contrato-sintético-por-tentativa) com idempotência de pedidos, saídas por tentativa, recuperação, cancelamento e retoma em lote | Integração supervisionada com isolamento revisto, prova de ausência de órfãos e resolução das áreas após perda de todas as guardas |
-| F02.3 | [Diretório de trabalho exclusivo](QUEUE.md#diretório-de-trabalho-exclusivo-por-tarefa-f023-proposta) por tarefa, com saídas permitidas e [provas nativas de limites](QUEUE.md#limites-nativos-do-processo-de-eco) | Confinamento do produto, quotas físicas e testes de escape; exige revisão independente |
+| F02.2 | [Fila persistente](QUEUE.md#contrato-sintético-por-tentativa) com idempotência de pedidos, saídas por tentativa, recuperação, cancelamento e [recuperação de escritas transitórias após perda do dono](F02.md#experimentar-a-perda-do-dono) | Integração supervisionada com isolamento revisto, ausência de órfãos e resolução das áreas antigas com nome após perda de todas as guardas |
+| F02.3 | [Diretório de trabalho exclusivo](QUEUE.md#diretório-de-trabalho-exclusivo-por-tarefa-f023-proposta) por tarefa, com saídas permitidas, [limites de processo](QUEUE.md#limites-nativos-do-processo-de-eco) e [prova de volume cheio](F02.md#esgotar-um-volume-descartável) | Confinamento, quotas físicas e testes de escape no produto. Exige revisão independente |
 
 ### Desenvolvimento em curso
 
 [Reserva #596](https://github.com/croquete1/BioLab-Workbench/issues/596) pelo agente em `codex/f02-nucleo-supervisao`. Base `3fe165864e1b462945108f52d96b500f66a8a243`. Integra a preparação anterior das #9 e #11 até `48495a7d77ada209e6339b45eff0d7bfa7c565d1`. Âmbito em `src/`, `examples/`, módulos de inventário e validação em `scripts/`, testes, documentação e cobertura. O proprietário solicitou a publicação no GitHub. Revisão técnica por agente, sem independência.
 
-O [guia da F02](F02.md) cobre a comparação de requisitos, a revisão de interrupções, o cancelamento e a deteção de áreas divergentes. A [evidência local anterior](F02-HISTORICO.md) distingue a perda do supervisor, do observador e da guarda original. Só uma guarda conservada em memória pode conferir a limpeza. O histórico e a simples ausência de uma pasta não a substituem.
+O [guia da F02](F02.md) cobre a comparação de requisitos, a revisão de interrupções, o cancelamento e a deteção de áreas divergentes. A [evidência local anterior](F02-HISTORICO.md) distingue a perda do supervisor, do observador e da guarda original. Nas áreas antigas com nome, só a guarda original pode conferir a limpeza. O histórico e a simples ausência de uma pasta não a substituem.
 
 Aceitação técnica do lote em Windows e Linux
 
@@ -29,7 +29,7 @@ Aceitação técnica do lote em Windows e Linux
 - F02.2 — demonstrar conservação da custódia durante falhas de processo, de escrita e de confirmação. Provar cancelamento e reconciliação sem repetição de efeitos nem alteração de tarefas alheias.
 - F02.3 — conferir saídas e quotas antes de produzir efeitos. Verificar concorrência, recusas reais e preservação de conteúdo sem prova de posse. Manter a revisão independente e a autorização aplicáveis antes de ativar isolamento ou execução de candidatos.
 
-O [CI de `88c4ee64b9964e9b501e35d2f0f898d7b08735fe`](https://github.com/croquete1/BioLab-Workbench/actions/runs/52136002552) passou as oito verificações de software em Windows e Linux. Inclui o [relatório por tentativa](F02.md#ver-as-tentativas-e-os-recursos-no-mesmo-relatório), a [supervisão do eco](F02.md#exercitar-os-limites-do-processo), a [limpeza por conteúdo](F02.md#verificar-a-limpeza-das-saídas) e a [reposição da fila](F02.md#testar-a-reposição-de-uma-versão-anterior). Em cópias completas desse SHA, os 17 casos de supervisão e eco passaram dez vezes seguidas em cada sistema. A [leitura local direta](F02.md#comparar-com-esta-máquina) e a recusa de pipes incompletos são posteriores. O [PR #597](https://github.com/croquete1/BioLab-Workbench/pull/597) identifica as provas por revisão. Não houve smoke científico.
+O [CI de `444b9b972733c1d5b60626cd650d26207ec3c15b`](https://github.com/croquete1/BioLab-Workbench/actions/runs/52137064015) passou as oito verificações de software em Windows e Linux. Inclui a [leitura local](F02.md#comparar-com-esta-máquina) e a [supervisão do eco](F02.md#exercitar-os-limites-do-processo). A variante transitória é posterior. O [PR #597](https://github.com/croquete1/BioLab-Workbench/pull/597) identifica as provas por revisão. Não houve smoke científico.
 
 ## Preparação noutras fases
 

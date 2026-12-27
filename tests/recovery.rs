@@ -11,6 +11,9 @@ mod loss;
 #[cfg(any(windows, target_os = "linux"))]
 #[path = "fixtures/custody_blocked.rs"]
 mod refusal;
+#[cfg(any(windows, all(target_os = "linux", target_arch = "x86_64")))]
+#[path = "recovery/scratch.rs"]
+mod scratch;
 #[path = "recovery/stream.rs"]
 mod stream;
 #[path = "recovery/tracked.rs"]

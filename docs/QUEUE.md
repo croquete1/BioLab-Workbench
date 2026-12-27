@@ -318,3 +318,37 @@ Na fila com áreas, [`start_retaining_outputs`](../src/recovery/start.rs) soma a
 A [referência em memória](../src/workspace/contents.rs) reserva espaço antes de abrir o destino e cresce só com os bytes fornecidos pelo escritor. Numa escrita curta, guarda apenas o prefixo correspondente ao tamanho observado. Confere a identidade, cada bloco e o fim do ficheiro depois da sincronização, antes de iniciar outra saída, ao verificar o lote e imediatamente antes da remoção. Uma divergência de conteúdo revoga a guarda, mesmo que alguém reponha os bytes depois. Após uma recusa do sistema, a referência conserva apenas os ficheiros por remover.
 
 Os [testes](../tests/recovery/contents.rs) incluem ficheiros vazios, quotas somadas, alterações entre blocos, escrita interrompida e reabertura. A referência desaparece com a última guarda. O limite contabiliza os dados retidos e exclui metadados e buffers. A comparação exige uma raiz privada estável e não torna atómica a sequência de leitura e remoção.
+
+## Escritas transitórias após perda do dono
+
+Use [`ScratchQueue`](../src/queue/scratch.rs) para conferir blocos que podem ser descartados por inteiro. O ensaio `scratch-roundtrip` compara os bytes com uma referência fornecida na própria tentativa. Só o estado e a chave local persistem. Não há instruções de processo, nomes de saída ou conteúdo recuperável no documento. A referência nunca é inferida a partir da saída recebida.
+
+### Abertura e reserva
+
+1. Destine uma pasta privada, estável e vazia aos objetos. Mantenha o documento e o bloqueio num local privado fora dessa pasta. A nova fila tem o cabeçalho `biolab-scratch-queue` v1. As outras variantes recusam o documento. Não converta o cabeçalho de uma fila antiga.
+2. `create` exige um par novo. `open` confere a plataforma e as identidades da raiz, da pasta do documento e do bloqueio, além da representação canónica da fila. Exige exclusão no documento e na pasta de reservas, mesmo que outra fila tenha um nome diferente. A operação pressupõe controlo dos escritores e dos antecessores. Os números de ficheiro não autenticam um documento restaurado fora da aplicação.
+3. `submit` devolve o mesmo ID para uma chave repetida. `start` só aceita o prefixo em espera por ordem de ID. Materializa e sincroniza **65 536 bytes por tentativa**, inclusive para uma referência vazia, antes de publicar `running`. Admite no máximo 32 reservas simultâneas, **2 097 152 bytes de conteúdo**. Se uma reserva falhar, as novas são libertadas em conjunto. As anteriores conservam os seus objetos.
+4. Apenas o dono escreve. `append` compara posição, comprimento e bytes de cada bloco com a referência. Uma entrega vazia, divergente ou superior ao esperado, ou um erro de escrita, impede nova entrega nessa tentativa. `finish` exige a observação da árvore de processos pelo supervisor. Para `Verify` exige ainda sincronização e releitura integral do conteúdo declarado. `Succeeded` diz apenas que a comparação passou.
+
+| Plataforma | Objeto e exclusão | O que se mede |
+| --- | --- | --- |
+| Linux x86-64 | Diretório bloqueado e ficheiro sem nome com [`O_TMPFILE` e `O_EXCL`](https://man7.org/linux/man-pages/man2/open.2.html). Sem alternativa por nome se o sistema de ficheiros recusar. | Tamanho, zero ligações e número de blocos atribuídos. |
+| Windows | Bloqueio `scratch.active` e objetos novos, sem partilha, com [`FILE_FLAG_DELETE_ON_CLOSE`](https://learn.microsoft.com/en-us/windows/win32/api/fileapi/nf-fileapi-createfilew). O bloqueio é libertado depois dos objetos. | Tamanho e identificação pelo handle, uma ligação, sem compressão, ficheiro esparso ou ponto de reanálise. |
+
+O limite diz respeito ao conteúdo destas reservas. Metadados, cache, diário do volume, memória da referência e outros escritores não estão incluídos. Não se entrega um descritor ao produtor. O fecho pelo SO requer que não fique nenhuma cópia aberta noutro processo. Não há garantia de eliminação forense nem de resistência a falha de energia.
+
+### Interrupção e decisão
+
+O dono fecha o objeto antes de publicar o resultado. Se a publicação se tornar incerta, é obrigatório reabrir e observar a fila efetiva. Uma entrada alheia ou uma divergência observada no documento também invalida a abertura. Não há remoção por varrimento. A [prova de perda forçada](../tests/recovery/scratch.rs) termina o dono depois da reserva, a meio de uma escrita e depois de confirmar só a primeira tarefa.
+
+| O que resta | Ação |
+| --- | --- |
+| `queued` | `cancel_waiting` exige que a versão continue em espera. |
+| `running` depois de perder o dono | Na reabertura passa a `interrupted`. Não se recuperam prefixos. |
+| `interrupted` e observação completa de saída | `review` e `retry` só voltam a colocar em espera. O início seguinte exige uma referência nova e incrementa a tentativa. |
+| `interrupted` sem testemunha, ou tentativas esgotadas | Conservar a interrupção ou usar `abandon` para cancelar em definitivo. Esta decisão não certifica o fim de um processo. |
+| Qualquer entrada desconhecida | Bloquear, preservar e investigar fora desta fila. |
+
+Uma revisão pertence à abertura e à versão conferida. Outra publicação na mesma fila invalida-a. A seleção é validada por inteiro antes de alterar os metadados. O chamador de confiança responde por `ProcessCleanup`. Um ID, uma pasta vazia ou o fim do processo principal não provam a libertação da árvore.
+
+O [exercício local](F02.md#experimentar-a-perda-do-dono) demonstra as decisões. Os [testes de publicação incerta](../src/queue/scratch/tests.rs) cobrem o início, a conclusão, a desistência e a retoma.

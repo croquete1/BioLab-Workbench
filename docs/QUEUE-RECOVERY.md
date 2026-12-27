@@ -2,6 +2,8 @@
 
 A fila opcional da [F02.2](ROADMAP.md) conserva a relação entre a tentativa e a área temporária mesmo que o processo termine sem executar os destrutores. O diagnóstico funciona sem rede e sem abrir a fila para escrita. Uma correspondência de metadados não demonstra posse, fim de processos, identidade do produtor ou integridade do conteúdo.
 
+Se a saída se destina apenas a verificação transitória, escolha uma [fila com libertação pelo SO](QUEUE.md#escritas-transitórias-após-perda-do-dono) **antes** da primeira tentativa. Esta opção não adota as áreas antigas. Para uma área com nome que já perdeu todas as guardas, preserve a área. A decisão sobre o estado da tarefa continua separada da autorização para remover ficheiros.
+
 ## Ver uma recuperação
 
 Na raiz do projeto, com a toolchain e as dependências já em cache, escolha um nome de saída novo. Use uma consola que preserve os bytes da saída de um programa nativo. O [exemplo em Python](#fotografias-locais) mostra como guardar bytes sem depender do redirecionamento da consola.

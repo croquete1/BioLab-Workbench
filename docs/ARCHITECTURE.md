@@ -7,7 +7,8 @@ O proprietário aprovou a opção B do [ADR-001](ADR-001.md) no regime F01 assis
 - A [CLI](CORE.md) e a biblioteca Rust validam os metadados. O [contrato v1](ADAPTERS.md) delimita um pedido e uma resposta por stream. A única operação é `fixture-echo`. O diagnóstico de um lote conserva o descritor e os tamanhos, sem conservar os conteúdos dos pares.
 - O [inventário](HARDWARE.md) e a comparação em Python distinguem requisitos declarados, valores desconhecidos, medições e limites do processo. O catálogo é uma coleção de declarações. A presença de uma entrada não concede acesso.
 - A [fila persistente](QUEUE.md) usa documentos TSV locais, bloqueio exclusivo e substituição do documento. A variante com áreas associa cada tentativa à respetiva área. O estado da tarefa, a observação da árvore de processos e a custódia da área são independentes.
-- A [recuperação](QUEUE-RECOVERY.md) exige uma nova observação e a guarda original para remover saídas. O histórico permite rever alterações. Não restitui a guarda. Uma falha de durabilidade posterior à substituição exige reabertura e conferência.
+- A [recuperação das áreas com nome](QUEUE-RECOVERY.md) exige uma nova observação e a guarda original para remover saídas. O histórico permite rever alterações. Não restitui a guarda. Uma falha de durabilidade posterior à substituição exige reabertura e conferência.
+- A [fila transitória](QUEUE.md#escritas-transitórias-após-perda-do-dono) reserva os objetos antes do início. Só o dono tem descritores. O SO liberta os objetos quando se fecha o último. Uma interrupção exige uma decisão explícita e nunca restitui uma saída perdida.
 
 ## Arquitetura pretendida para as fases seguintes
 
