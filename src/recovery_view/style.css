@@ -30,6 +30,8 @@ nav a:after{content:"↓";font-size:1.25rem}
 nav b{font-size:1.85rem;letter-spacing:-.03em}
 nav a:hover,section:target{border-color:var(--sea)}
 nav a:hover span{text-decoration:underline}
+.plan{grid-template-columns:repeat(2,1fr)}
+.plan a:first-child{background:#e2f5ee;border-color:#50958b}
 .empty{color:var(--sub)}
 .alert,.alert strong{color:var(--amber)}
 .notice{max-width:none;padding:.75rem 1rem;background:#e4efef;border-left:.23rem solid var(--sea);color:#244752;font-size:.95rem}
@@ -39,8 +41,9 @@ section{margin-top:1.5rem;scroll-margin:1rem;overflow-wrap:anywhere}
 .heading a,li span,footer{font-size:.9rem}
 section p{padding:0 1.35rem 1.1rem;font-size:.96rem}
 ul{list-style:none;padding:0}
-li{padding:1rem 1.35rem;border-top:1px solid #dae4e6;display:grid;grid-template-columns:minmax(10rem,1fr) minmax(11rem,1.3fr) minmax(0,2fr)}
+li{padding:1rem 1.35rem;border-top:1px solid #dae4e6;display:grid;grid-template-columns:minmax(10rem,1.3fr) minmax(11rem,1.2fr) minmax(0,1.75fr)}
 li span,li b{display:block}
+li span{text-wrap:balance}
 li b{font-weight:650}
 li strong{font-size:.96rem;font-weight:600}
 code{font: .85rem/1.55 Consolas,monospace;color:#2a4855;overflow-wrap:anywhere;user-select:all}
@@ -49,7 +52,7 @@ code{font: .85rem/1.55 Consolas,monospace;color:#2a4855;overflow-wrap:anywhere;u
 footer{padding:0 0 2.5rem}
 footer p{margin-bottom:.55rem}
 @media (max-width:54rem){
-nav{grid-template-columns:1fr;gap:.5rem}
+nav,.plan{grid-template-columns:1fr;gap:.5rem}
 nav a,.empty{padding:.75rem 1rem;gap:1rem}
 nav b{font-size:1.32rem;min-width:1.6rem}
 li{grid-template-columns:1fr 1fr;gap:.5rem}

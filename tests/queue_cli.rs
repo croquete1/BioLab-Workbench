@@ -1,4 +1,7 @@
-//! Descrições e comparação de filas em stdin. Nenhuma abertura para escrita.
+//! Diagnósticos locais e recusa de confirmação administrativa por stdin redirecionado.
+
+#[path = "queue_cli/changes.rs"]
+mod changes;
 
 use std::fs;
 use std::io::Write;
@@ -245,6 +248,23 @@ fn tracked_reopening_checks_the_last_binding_at_capacity() {
     before.push_str(&records);
     let after = before.replace("running", "interrupted");
     let mut pair = format!("{before}===\n{after}");
+    let cancelled = after.replace("interrupted", "cancelled");
+    let selection: Vec<_> = (0..MAX_JOBS)
+        .map(|offset| (MAX_JOB_ID - offset as u64, 1000))
+        .collect();
+    let change_pair = format!("{after}===\n{cancelled}");
+    let summary =
+        biolab_core::queue::check_tracked_cancellation(change_pair.as_bytes(), &selection)
+            .unwrap()
+            .unwrap();
+    assert_eq!(summary.interrupted_to_cancelled, MAX_JOBS);
+    assert_eq!(summary.remaining_interrupted, 0);
+    assert!(biolab_core::queue::check_tracked_cancellation(
+        change_pair.as_bytes(),
+        &selection[1..]
+    )
+    .unwrap()
+    .is_none());
     let args = ["check-tracked-recovery", "1"];
     let result = run(&args, pair.as_bytes());
     assert_eq!(result.status.code(), Some(0));

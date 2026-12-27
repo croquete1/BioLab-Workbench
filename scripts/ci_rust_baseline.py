@@ -17,6 +17,7 @@ COMMON = {
     'doc:biolab_core': frozenset((
     )),
     'src/lib.rs': frozenset((
+        'queue::change::tests::operator_publication_reports_sync_failure_and_never_undoes_the_visible_change',
         'queue::tests::tracked_removals_never_replay_after_uncertain_publication',
         'queue::tests::tracked_sync_failure_keeps_the_visible_prefix_and_requires_reopening',
         'queue::tests::custodied_batch_sync_failure_requires_reopening_without_replaying',
@@ -120,6 +121,9 @@ COMMON = {
         'workspace::writing::tests::unwind_during_output_never_adopts_an_unrecorded_file',
     )),
     'src/main.rs': frozenset((
+        'change_cli::tests::failure_to_display_the_proposal_blocks_writes_but_the_receipt_can_fail_after_commit',
+        'change_cli::tests::operator_confirms_interruption_and_cancellation_one_page_at_a_time',
+        'change_cli::tests::partial_ambiguous_or_abandoned_terminal_input_never_writes',
         'tests::reopening_reports_transport_failure_even_when_inputs_are_incompatible',
         'tests::adapter_transport_failures_never_report_success',
         'tests::bounded_read_leaves_excess_unconsumed',
@@ -250,6 +254,10 @@ COMMON = {
         'unrecognized_sidecars_are_preserved_without_recovery',
     )),
     'tests/queue_cli.rs': frozenset((
+        'changes::check_cancellation_compares_every_job_and_binding_and_returns_counts_only',
+        'changes::malformed_or_ineligible_selections_never_preview_a_prefix',
+        'changes::preview_shows_every_affected_attempt_without_interruption_or_private_fields',
+        'changes::redirected_decision_never_uses_a_pipe_or_external_data_as_confirmation',
         'tracked_diff_identifies_each_changed_field_without_disclosing_the_values',
         'tracked_diff_pages_two_disjoint_full_queues_and_rejects_a_malformed_tail',
         'tracked_reopening_checks_the_last_binding_at_capacity',
@@ -267,6 +275,12 @@ COMMON = {
         'rejects_invalid_input_versions_and_arguments_without_output',
     )),
     'tests/recovery.rs': frozenset((
+        'tracked::changes::a_new_candidate_or_replaced_marker_invalidates_the_decision_even_on_another_job',
+        'tracked::changes::existing_lock_is_required_and_no_review_holds_it_during_a_decision',
+        'tracked::changes::identical_replacements_and_in_place_changes_outside_the_selection_are_refused',
+        'tracked::changes::no_cancel_prefix_is_recorded_for_invalid_repeated_or_stale_attempts',
+        'tracked::changes::operator_never_targets_a_queue_copied_under_the_area_root',
+        'tracked::changes::operator_reviews_interruptions_then_cancels_only_the_selected_attempts',
         'loss::tracked_crash_preserves_the_identity_of_each_attempt_without_restoring_custody',
         'tracked::copied_marker_missing_area_and_wrong_root_are_never_confirmations',
         'tracked::explicit_format_never_converts_or_overwrites_an_existing_queue',

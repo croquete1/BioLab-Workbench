@@ -11,6 +11,8 @@ use std::io::Read;
 use std::path::PathBuf;
 
 const MAX_REPORT_BYTES: usize = 65_536;
+const REOPENING_MISMATCH: CliError =
+    CliError::Divergent("as filas divergem da reabertura prevista");
 
 #[derive(Clone, Copy)]
 enum Format {
@@ -114,7 +116,7 @@ pub(super) fn response(
                 let bytes = read_bounded(input, queue::MAX_TRACKED_PAIR_BYTES)?;
                 queue::TrackedSnapshot::parse_reopening(&bytes)
                     .map_err(|_| invalid("par de filas inválido ou demasiado extenso"))?
-                    .ok_or(CliError::ReopeningMismatch)?
+                    .ok_or(REOPENING_MISMATCH)?
             } else {
                 read_tracked(input)?
             };
@@ -147,7 +149,7 @@ fn check_reopening(input: &mut impl Read, tracked: bool) -> Result<String, CliEr
         queue::check_reopening(&read_bounded(input, queue::MAX_REOPENING_BYTES as usize)?)
     }
     .map_err(|_| invalid("par de filas inválido ou demasiado extenso"))?
-    .ok_or(CliError::ReopeningMismatch)?;
+    .ok_or(REOPENING_MISMATCH)?;
     let scope = if tracked {
         "tracked_queue_reopening_check"
     } else {

@@ -1,6 +1,7 @@
 //! CLI local: valida metadados e distingue erros de entrada de falhas de I/O.
 #![forbid(unsafe_code)]
 
+mod change_cli;
 mod recovery_cli;
 
 use biolab_core::adapter::{
@@ -17,7 +18,7 @@ use biolab_core::{
 use std::env;
 use std::ffi::OsString;
 use std::fmt::Write as _;
-use std::io::{self, Read, Write};
+use std::io::{self, IsTerminal, Read, Write};
 use std::process::ExitCode;
 
 const USAGE: &str = concat!(
@@ -35,16 +36,19 @@ const USAGE: &str = concat!(
     "       biolab-core describe-workspaces <versão> <raiz-local> (inventário só de leitura)\n",
     "       biolab-core describe-tracked-queue <versão> (fila com áreas em stdin)\n",
     "       biolab-core check-tracked-recovery <versão> (duas filas separadas por === em stdin)\n",
+    "       biolab-core check-tracked-cancellation <versão> <id/tentativa>... (duas filas separadas por === em stdin)\n",
     "       biolab-core describe-recovery-diff <versão> [posição] (as mesmas duas filas em stdin)\n",
     "       biolab-core describe-recovery <versão> <raiz-local> [posição] (fila com áreas em stdin)\n",
     "       biolab-core review-recovery <versão> <raiz-local> [--pair] (relatório HTML em stdout)\n",
+    "       biolab-core preview-recovery <versão> <fila> <raiz-local> interrupt | cancel <id/tentativa>... (HTML)\n",
+    "       biolab-core record-recovery <versão> <fila> <raiz-local> interrupt | cancel <id/tentativa>... (terminal interativo)\n",
     "       biolab-core check-exchange-log <versão> (lote binário sintético em stdin)",
 );
 
 #[derive(Debug)]
 enum CliError {
     Invalid(String),
-    ReopeningMismatch,
+    Divergent(&'static str),
     Read,
 }
 
@@ -230,6 +234,13 @@ fn response(
     let command = args.next().ok_or_else(|| invalid(USAGE))?;
     if command == "--help" && args.next().is_none() {
         return Ok(USAGE.to_owned());
+    }
+
+    if command == "preview-recovery" {
+        return change_cli::preview(args);
+    }
+    if command == "check-tracked-cancellation" {
+        return change_cli::check(args, input);
     }
 
     if command == "check-manifest"
@@ -438,8 +449,8 @@ fn run(
                 2
             }
         }
-        Err(CliError::ReopeningMismatch) => {
-            if write_diagnostic(errors, "as filas divergem da reabertura prevista").is_err() {
+        Err(CliError::Divergent(message)) => {
+            if write_diagnostic(errors, message).is_err() {
                 1
             } else {
                 3
@@ -453,8 +464,19 @@ fn run(
 }
 
 fn main() -> ExitCode {
+    let mut args = env::args_os().skip(1).peekable();
+    if args.next_if(|arg| arg == "record-recovery").is_some() {
+        let terminal = io::stdin().is_terminal() && io::stdout().is_terminal();
+        return ExitCode::from(change_cli::record(
+            args,
+            terminal,
+            &mut io::stdin().lock(),
+            &mut io::stdout().lock(),
+            &mut io::stderr().lock(),
+        ));
+    }
     ExitCode::from(run(
-        env::args_os().skip(1),
+        args,
         &mut io::stdin().lock(),
         &mut io::stdout().lock(),
         &mut io::stderr().lock(),
@@ -475,7 +497,7 @@ mod tests {
             .into_iter()
     }
 
-    struct FailingReader;
+    pub(super) struct FailingReader;
 
     impl Read for FailingReader {
         fn read(&mut self, _: &mut [u8]) -> io::Result<usize> {

@@ -612,11 +612,11 @@ class MetadataEndToEndTests(unittest.TestCase):
         binary = CORE.parent / 'examples' / ('recovery_review' + CORE.suffix)
         with tempfile.TemporaryDirectory() as directory:
             env = dict(os.environ, TMPDIR=directory, TMP=directory, TEMP=directory)
-            for arguments in ([], ['extra']):
+            for arguments in ([], ['--preview'], ['--practice'], ['extra'], ['--preview', 'extra']):
                 result = subprocess.run([str(binary), *arguments], cwd=directory, env=env,
                                         input=b'', capture_output=True, timeout=15)
                 self.assertEqual(list(Path(directory).iterdir()), [])
-                if arguments:
+                if 'extra' in arguments or '--practice' in arguments:
                     self.assertEqual((result.returncode, result.stdout), (1, b''))
                     continue
                 self.assertEqual((result.returncode, result.stderr), (0, b''))
@@ -626,6 +626,14 @@ class MetadataEndToEndTests(unittest.TestCase):
                 self.assertEqual(html.count('Posse por verificar'), 3)
                 self.assertIn('Pasta não localizada', html)
                 self.assertIn('Cancelada · Tentativa 1', html)
+                if arguments:
+                    self.assertIn('Rever cancelamentos', html)
+                    self.assertIn('Pré-visualização sem gravação', html)
+                    self.assertEqual(html.count('Interrompida → Cancelada'), 2)
+                    self.assertEqual(html.count('id="alteracoes"'), 1)
+                else:
+                    self.assertIn('Recuperação da fila', html)
+                    self.assertNotIn('→', html)
                 self.assertNotIn(directory, html)
                 self.assertIn("default-src 'none'", html)
                 self.assertEqual(html.count('<style>'), 1)
