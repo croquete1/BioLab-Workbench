@@ -1,5 +1,6 @@
 """Consolida metadados declarados num relatório local; não executa tarefas."""
 import argparse
+from copy import deepcopy
 import json
 from pathlib import Path
 
@@ -66,11 +67,12 @@ def build_report(data, *, inventory_kind='inventory', adapter=NO_ADAPTER, queue=
         raise ValueError('Os limites exigem inventário estruturado.')
     projection, observed_limits = process.read_inventory(data['inventory'], inventory_kind)
     inventory = render_summary(projection)
-    # Nunca republicar os campos não consumidos do inventário.
+    # Nunca republicar os campos não consumidos do inventário. As descrições
+    # validadas ficam independentes do chamador e de futuras projeções.
     report = {
         'schema_version': 1,
-        'references': references,
-        'comparison': comparison,
+        'references': deepcopy(references),
+        'comparison': deepcopy(comparison),
         'inventory_summary': inventory,
         'content_verified': False,
         'review_verified': False,
@@ -83,12 +85,13 @@ def build_report(data, *, inventory_kind='inventory', adapter=NO_ADAPTER, queue=
     # seleção de backend nem autorização.
     if adapter is not NO_ADAPTER:
         validate_adapter(adapter)
-        report['adapter'] = adapter
+        report['adapter'] = deepcopy(adapter)
     if previous_queue is not NO_QUEUE:
         if queue is NO_QUEUE:
             raise ValueError('A fila anterior exige uma fila atual.')
         queue_comparison = compare_snapshots(previous_queue, queue)
-        report['queue_summary'] = queue_comparison['current']
+        # As duas secções representam a mesma fotografia mas são independentes.
+        report['queue_summary'] = deepcopy(queue_comparison['current'])
         report['queue_comparison'] = queue_comparison
     elif queue is not NO_QUEUE:
         report['queue_summary'] = summarize_queue(queue)
@@ -96,9 +99,9 @@ def build_report(data, *, inventory_kind='inventory', adapter=NO_ADAPTER, queue=
         report['exchange_summary'] = validate_exchange(exchange)
     if nvidia is not NO_NVIDIA:
         validate_nvidia_summary(nvidia)
-        report['nvidia_summary'] = nvidia
+        report['nvidia_summary'] = deepcopy(nvidia)
     if free_vram is not NO_TELEMETRY:
-        report['nvidia_free_vram'] = nt.validate_free_vram_projection(free_vram)
+        report['nvidia_free_vram'] = deepcopy(nt.validate_free_vram_projection(free_vram))
     if resource_comparison:
         report['resource_comparison'] = compare_resources(
             adapter, projection, inventory_kind='summary',

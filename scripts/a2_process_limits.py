@@ -1,6 +1,7 @@
 """Leitura declarativa A2 de limites do grupo, sem atribuir capacidade ao processo."""
 from __future__ import annotations
 
+from copy import deepcopy
 from math import gcd
 from typing import TypedDict
 
@@ -111,8 +112,11 @@ def _deltas_for_group(previous: dict | None, current: dict | None) -> dict | Non
 
 def compare(previous: dict | None, current: dict | None) -> dict:
     """Recebe duas secções já recalculadas pelo verificador A2."""
+    # Cada lado é uma fotografia própria, inclusive ao comparar a mesma
+    # observação consigo mesma; as diferenças devem conservar essa leitura.
+    old, new = deepcopy(previous), deepcopy(current)
     return {'schema_version': 1, 'scope': 'declared_process_limit_changes',
-            'previous': previous, 'current': current, 'delta': _deltas_for_group(previous, current),
+            'previous': old, 'current': new, 'delta': _deltas_for_group(old, new),
             'same_group_verified': False, **{name: False for name in limits.GUARDS}}
 
 

@@ -4,6 +4,8 @@ Referência complementar de implementação e aceitação. AGENTS.md rege a auto
 
 ## Supervisão da fila
 
+A projeção A2 da F02.1/F02.2 conserva separadamente as referências, o descritor, as distribuições de VRAM e a comparação agregada. A mutação do resumo da fila não pode alterar em simultâneo a secção atual da comparação; a conferência deve continuar a detetar discrepâncias. A comparação de limites conserva duas fotografias, mesmo quando recebe o mesmo modelo duas vezes. Validar as opções booleanas antes de decidir se existe inventário estruturado, para que uma opção inválida não desapareça quando faltam observações. As três regressões são de metadados, sem alterar a fila ou a execução.
+
 Na comparação de recursos da F02.1, os relatórios declarativos partilhavam o descritor, os pares e as tentativas recebidos do chamador. A alteração de um relatório podia alterar a declaração de origem e outro relatório já calculado, deixando os totais incoerentes. As projeções anterior e atual também partilhavam limites e distribuições quando recebiam a mesma observação. Conservar fotografias independentes depois da validação e testar alterações nos dois sentidos. Não altera permissões, capacidades ou formato de saída.
 
 Ao ampliar as provas de inventário, catálogo e limites, verificar também a [referência do validador Python](../scripts/run_ci_tests.py). Substituir 61 casos da F02 por outros nomes nos mesmos módulos preservou os totais e passou no controlo anterior. Fixar os nomes após revisão e testar cada troca isoladamente. Manter a descoberta aberta a novos casos sem os tornar obrigatórios de forma automática.
