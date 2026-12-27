@@ -8,6 +8,10 @@ A [aprovação do proprietário em regime F01 assistido](https://github.com/croq
 
 F01.2 e F01.3 continuam abertas. O job `upstream-smoke` foi ignorado nos dois runs. Mantêm-se todas as exclusões e adiamentos da #575. Antes de qualquer ensaio, demonstrar proveniência, composição e direitos do artefacto específico, qualificar o isolamento e obter revisão e autorização aplicáveis por sistema operativo. Nenhuma distribuição foi admitida.
 
+## F01.2 — smoke test Mol* aprovado nos dois sistemas (2026-12-27)
+
+O [run 52038213840](https://github.com/croquete1/BioLab-Workbench/actions/runs/52038213840) passou em Linux e Windows. Foi despoletado pelo proprietário na main `ca64ce0` com `candidate=molstar`. O Mol* 5.13.1 correu em Node v22.24.0, apenas CPU e sem rede. Leu um mmCIF sintético de três átomos (`C,C,O`) e construiu a estrutura em cerca de 0,4 s, com pico de cerca de 91 MiB. O regime é assistido e não independente. Três tentativas anteriores falharam só no Windows, todas por causas do runner, corrigidas nas #587 a #589. A tabela está em [F01-DISTRIBUTIONS.md](F01-DISTRIBUTIONS.md#resultado-do-smoke-test-mol--2026-12-27). RDKit, OpenMM e Mol* estão feitos. A F01.2 pode ser assinalada depois do CI pós-merge deste registo.
+
 ## F01.2 — runner Mol* preparado (2026-12-26)
 
 O runner F01.2 ganha o perfil Mol* 5.13.1 com tslib 2.8.1, a partir dos tarballs npm conferidos por SHA-256 e sha512, sem npm nem scripts de instalação. Só entra o fecho estático de 299 ficheiros do leitor mmCIF e do modelo, e a sonda corre em Node v22.24.0 (imagem fixada no Linux, `node.exe` do runner com hash fixado no AppContainer do Windows). Os tarballs não têm atestação; o proprietário aceitou essa limitação (cartão de 2026-12-26 21:06 UTC). O dispatch passa a aceitar `candidate=molstar`. Detalhe em [F01-DISTRIBUTIONS.md](F01-DISTRIBUTIONS.md#preparação-do-smoke-test-mol--2026-12-26). Nada foi executado; falta a aprovação por SO e o dispatch do proprietário.

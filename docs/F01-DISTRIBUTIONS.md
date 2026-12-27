@@ -759,3 +759,31 @@ Este runner segue o regime de smoke tests F01.2 assistidos e não é revisão in
 - **Isolamento e limites:** os mesmos do RDKit e do OpenMM (Docker sem rede, rootfs só de leitura e tmpfs no Linux; AppContainer, Job Object e VHDX no Windows; 512 MiB, 32 processos e 45 s).
 - **Verificação estática:** o fecho foi lido como texto a partir do tarball descarregado, sem executar código. Nada foi instalado, importado ou executado.
 - **Âmbitos:** `598d195e7e1d162193ce3b9bdbec331178dfee977e996a90dfbf39dfda5f2deb` (Linux) e `c333d18595102accb6e6a527f053cbda57da7a39f3bbebff397d9fd79afd5bbb` (Windows). A limitação registada no âmbito descreve os tarballs npm, e não wheels PyPI (correção da #585 antes de qualquer aprovação).
+
+## Resultado do smoke test Mol* — 2026-12-27
+
+Este smoke test F01.2 corre em regime assistido e não é independente. A evidência é medição de software, não validação científica.
+
+O [run 52038213840](https://github.com/croquete1/BioLab-Workbench/actions/runs/52038213840) passou nos dois sistemas. Foi despoletado pelo proprietário na main (`ca64ce0`), com `candidate=molstar` e as aprovações exatas por SO no #7 ([Linux](https://github.com/croquete1/BioLab-Workbench/issues/7#issuecomment-8108398963), [Windows](https://github.com/croquete1/BioLab-Workbench/issues/7#issuecomment-8108400172)). Os registos estão em [f01-molstar-smoke.json](f01-molstar-smoke.json).
+
+| Medida | Linux (ubuntu-24.04, Docker) | Windows (windows-2025, AppContainer) |
+|---|---|---|
+| Mol* / runtime | 5.13.1 / Node v22.24.0 | 5.13.1 / Node v22.24.0 |
+| Entrada sintética | mmCIF de 3 átomos: 1 frame, 3 elementos, `C,C,O` | mmCIF de 3 átomos: 1 frame, 3 elementos, `C,C,O` |
+| Rede durante a execução | bloqueada (`--network none`) | bloqueada (sem capacidades de rede) |
+| Tempo da sonda / CPU | 367 ms / 0,42 s | 423 ms / 0,56 s |
+| Pico de memória | 91,3 MiB de RSS (limite de 512 MiB) | 91,6 MiB de working set (limite de 512 MiB) |
+| Árvore instalada (299 ficheiros Mol* + tslib) | 2 130 777 bytes | 2 130 777 bytes |
+| Disco | rootfs só de leitura, tmpfs de 32 MiB | VHDX de 1 GiB, com 964 411 392 bytes livres no fim |
+| GPU/VRAM | indisponível, sem passthrough | indisponível no runner |
+| Limpeza | container removido | 0 processos ativos depois da sonda |
+
+Antes deste run, houve três tentativas em que o Linux passou e o Windows falhou. As três falhas vieram do runner, nenhuma do Mol*:
+
+- [Run 52026701699](https://github.com/croquete1/BioLab-Workbench/actions/runs/52026701699): o staging só de leitura não podia ser apagado (WinError 5). Corrigido na #587.
+- [Run 52032931097](https://github.com/croquete1/BioLab-Workbench/actions/runs/52032931097): a sonda terminou sem resultado e sem diagnóstico. O diagnóstico foi acrescentado na #588.
+- [Run 52035156514](https://github.com/croquete1/BioLab-Workbench/actions/runs/52035156514): o `require()` do Node resolvia o caminho real até à raiz do VHDX, que o AppContainer não pode ler (EPERM). Corrigido com `--preserve-symlinks` na #589, sem alargar o ACL do sandbox.
+
+Incompatibilidades registadas: no AppContainer, o Node precisa de `--preserve-symlinks`. A sonda cobre apenas o leitor mmCIF e o modelo, a partir de `lib/commonjs`, sem visualizador, WebGL nem DOM.
+
+Limitações: os tarballs npm não têm atestação (limitação aceite pelo proprietário). O `node.exe` do Windows vem do runner, com hash fixado. Os direitos dos recursos do viewer continuam por avaliar (F01.1), e o teste cobre uma única operação sintética. Com este resultado, RDKit, OpenMM e Mol* têm smoke tests aprovados nos dois sistemas.
