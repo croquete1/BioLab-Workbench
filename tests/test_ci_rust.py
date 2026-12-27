@@ -1,6 +1,7 @@
 """Provas da validação de relatórios Cargo, sem exigir Rust nos jobs Python."""
 from io import BytesIO, RawIOBase, StringIO, TextIOWrapper
 from pathlib import Path
+import os
 import subprocess
 import sys
 import tempfile
@@ -36,6 +37,44 @@ def fixture(platform='linux', *, grow=False):
 
 
 class RustCITests(unittest.TestCase):
+    def test_cli_checks_linux_identity_before_cargo(self):
+        # A bateria de confinamento exige IDs Linux não privilegiados e estáveis.
+        cases = (
+            ((0, 0, 0), (1000, 1000, 1000), False),
+            ((1000, 1000, 1000), (0, 0, 0), False),
+            ((1000, 1000, 0), (1000, 1000, 1000), False),
+            ((1000, 1000, 1000), (1000, 1000, 1001), False),
+            ((1000, 1000, 1000), (1000, 1000, 1000), True),
+        )
+        for uid, gid, allowed in cases:
+            with (self.subTest(uid=uid, gid=gid),
+                  patch.object(ci.sys, 'platform', 'linux'),
+                  patch.object(os, 'getresuid', return_value=uid, create=True),
+                  patch.object(os, 'getresgid', return_value=gid, create=True),
+                  patch.object(ci.sys, 'stdout', StringIO()) as output,
+                  patch.object(ci, 'run_cargo', return_value=0) as cargo):
+                self.assertEqual(ci.main(['--toolchain', '1.100.1']), int(not allowed))
+                if allowed:
+                    cargo.assert_called_once_with('1.100.1')
+                    self.assertEqual(output.getvalue(), '')
+                else:
+                    cargo.assert_not_called()
+                    self.assertIn('utilizador Linux sem privilégios', output.getvalue())
+                    self.assertNotIn('alvos=', output.getvalue())
+
+        with (patch.object(ci.sys, 'platform', 'linux'),
+              patch.object(os, 'getresuid', side_effect=OSError('identity unavailable'), create=True),
+              patch.object(ci.sys, 'stdout', StringIO()) as output,
+              patch.object(ci, 'run_cargo') as cargo):
+            self.assertEqual(ci.main([]), 1)
+            cargo.assert_not_called()
+            self.assertIn('Cargo não iniciado', output.getvalue())
+
+        with (patch.object(ci.sys, 'platform', 'win32'),
+              patch.object(ci, 'run_cargo', return_value=0) as cargo):
+            self.assertEqual(ci.main([]), 0)
+            cargo.assert_called_once_with(None)
+
     def test_baselines_and_growth(self):
         for platform in ('linux', 'win32'):
             for grow in (False, True):

@@ -1,5 +1,6 @@
 """Executar Cargo test no CI e conferir cobertura dos alvos Rust observados."""
 import argparse
+import os
 from io import StringIO
 import re
 import subprocess
@@ -291,12 +292,28 @@ def run_cargo(toolchain=None, *, platform=None, stream=None):
             pass
         return 1
 
+def _linux_ci_identity_supported():
+    """A prova nativa exige identidades reais, efetivas e guardadas iguais e não nulas."""
+    try:
+        uid, gid = os.getresuid(), os.getresgid()
+    except (AttributeError, OSError):
+        return False
+    return all(values[0] > 0 and values == (values[0],) * 3 for values in (uid, gid))
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--toolchain')
     args = parser.parse_args(argv)
     if args.toolchain is not None and not re.fullmatch(r'\d+\.\d+\.\d+', args.toolchain):
         parser.error('Versão de toolchain inválida.')
+    if sys.platform == 'linux' and not _linux_ci_identity_supported():
+        try:
+            _publish(sys.stdout, 'CI Rust: ambiente incompatível; é necessário um utilizador Linux sem privilégios '
+                     '(UID e GID estáveis e não nulos). Cargo não iniciado.\n')
+        except LogWriteError:
+            pass
+        return 1
     return run_cargo(args.toolchain)
 
 
