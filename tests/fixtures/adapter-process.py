@@ -7,7 +7,8 @@ MAX_PAYLOAD_BYTES = 65_536
 MAX_FRAME_BYTES = MAX_HEADER_BYTES + MAX_PAYLOAD_BYTES
 MODES = {"echo", "truncated", "wrong-version", "exit-nonzero", "overflow"}
 ATTEMPT_MODES = {"attempt-echo", "attempt-reject", "attempt-truncated", "attempt-exit-nonzero"}
-LIMITED_MODES = {"limited-echo", "limited-reject", "limited-overflow", "limited-exit-nonzero", "limited-timeout"}
+LIMITED_MODES = {"limited-echo", "limited-reject", "limited-overflow", "limited-exit-nonzero",
+                 "limited-timeout", "limited-cancel"}
 
 
 def fail() -> None:
@@ -107,6 +108,13 @@ def main() -> None:
         fail()
     request_id, adapter_id, adapter_version, operation = parse_request(frame, attempt=attempt)
     payload = frame.partition(b"---\n")[2]
+    if limited and mode == "cancel":
+        # A confirmação identifica o pedido que o trabalhador já validou.
+        # Deixar uma resposta incompleta no canal antes da paragem pedida.
+        sys.stdout.buffer.write(int(request_id).to_bytes(4, "big") + b"contract\t1\n")
+        sys.stdout.buffer.flush()
+        time.sleep(12)
+        fail()
     if limited and mode == "overflow":
         sys.stdout.buffer.write(b"!" * (MAX_FRAME_BYTES + 1))
         return

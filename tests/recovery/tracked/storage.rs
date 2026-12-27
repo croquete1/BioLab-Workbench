@@ -4,6 +4,40 @@ use super::{plan, Fixture, Queue, QueueError, ReleaseError, State, TrackedSnapsh
 use std::fs;
 
 #[test]
+fn checking_a_stop_before_signalling_confirms_the_queue_and_the_sidecar() {
+    for sidecar in [false, true] {
+        let (f, queue) = Fixture::new();
+        drop(queue);
+        let lock = f.path.with_extension("lock");
+        let lock_bytes = fs::read(&lock).unwrap();
+        let mut queue = Queue::open_tracked(&f.path).unwrap();
+        let _owners = f.pair(&mut queue);
+        queue.check_process_cancellation(2, 1, "fixture").unwrap();
+        let names = f.folders();
+        let before = f.bytes();
+        let target = if sidecar { lock } else { f.path.clone() };
+        let saved = f.path.with_extension("saved");
+        fs::rename(&target, &saved).unwrap();
+        fs::write(&target, if sidecar { &lock_bytes } else { &before }).unwrap();
+        let checked = queue.check_process_cancellation(2, 1, "fixture");
+        if sidecar {
+            assert!(
+                matches!(checked, Err(QueueError::LockNeedsReview)),
+                "{checked:?}"
+            );
+        } else {
+            assert!(
+                matches!(checked, Err(QueueError::DocumentChanged)),
+                "{checked:?}"
+            );
+        }
+        assert_eq!(queue.get(2).unwrap().state, State::Running);
+        assert_eq!(fs::read(names[1].join("out/item")).unwrap(), b"two");
+        assert_eq!(f.bytes(), before);
+    }
+}
+
+#[test]
 fn no_creation_or_automatic_reopening_inside_the_area_tree() {
     let (f, mut queue) = Fixture::new();
     let _owners = f.pair(&mut queue);

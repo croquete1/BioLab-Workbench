@@ -76,3 +76,34 @@ class EchoProbeTests(unittest.TestCase):
     def test_watchdog_also_interrupts_a_writer_with_a_full_pipe(self):
         large = FRAME.split(b"payload_bytes\t", 1)[0] + b"payload_bytes\t65536\n---\n" + bytes(65536)
         self.assertEqual(self.invoke("timeout", large), (probe.TIMED_OUT, b""))
+
+    def test_control_frame_must_be_complete_and_have_no_early_stop(self):
+        packet = len(FRAME).to_bytes(4, "big") + FRAME
+        valid = b"C" + (17).to_bytes(4, "big")
+        for invalid in (b"", bytes(4), (probe.MAX_FRAME + 1).to_bytes(4, "big"),
+                        packet[:-1], packet + valid):
+            with self.subTest(length=len(invalid)):
+                self.assertEqual(self.invoke("cancel", invalid), (probe.REFUSED, b""))
+
+    def test_partial_echo_requires_the_current_stop_and_final_eof(self):
+        identifier = (17).to_bytes(4, "big")
+        valid = b"C" + identifier
+        for stop in (valid, b"", valid[:-1], valid + b"!", b"C" + (16).to_bytes(4, "big")):
+            with self.subTest(stop=stop), tempfile.TemporaryDirectory() as root:
+                env = {key: os.environ[key] for key in ("WINDIR", "SystemRoot") if key in os.environ}
+                with subprocess.Popen(
+                    [sys.executable, "-I", "-S", "-B", str(DIRECTORY / "echo_probe.py"), "cancel"],
+                    env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                    stderr=subprocess.PIPE, cwd=root,
+                ) as child:
+                    child.stdin.write(len(FRAME).to_bytes(4, "big") + FRAME)
+                    child.stdin.flush()
+                    self.assertEqual(child.stderr.read(5), b"R" + identifier)
+                    self.assertIsNone(child.poll())
+                    child.stdin.write(stop)
+                    child.stdin.close()
+                    expected = probe.CANCELLED if stop == valid else probe.REFUSED
+                    self.assertEqual(child.wait(timeout=20), expected)
+                    self.assertEqual(child.stdout.read(), b"")
+                    self.assertEqual(child.stderr.read(), b"")
+                self.assertEqual(list(Path(root).iterdir()), [])

@@ -78,6 +78,28 @@ def _linux_limits() -> None:
             raise ObservationError("descriptor unexpectedly available")
 
 
+def _windows_affinity(kernel) -> None:
+    from ctypes import wintypes
+
+    kernel.GetCurrentProcess.restype = wintypes.HANDLE
+    process = kernel.GetCurrentProcess()
+    mask = ctypes.c_size_t()
+    system = ctypes.c_size_t()
+    pointer = ctypes.POINTER(ctypes.c_size_t)
+    kernel.GetProcessAffinityMask.argtypes = [wintypes.HANDLE, pointer, pointer]
+    kernel.SetProcessAffinityMask.argtypes = [wintypes.HANDLE, ctypes.c_size_t]
+
+    def available() -> int:
+        require(kernel.GetProcessAffinityMask(process, ctypes.byref(mask), ctypes.byref(system)))
+        require(mask.value and mask.value & system.value == mask.value)
+        return mask.value
+
+    current = available()
+    selected = current & -current
+    require(kernel.SetProcessAffinityMask(process, selected))
+    require(available() == selected)
+
+
 def _windows_denials() -> None:
     from ctypes import wintypes
     from scripts import f01_sandbox as sandbox, process_limits as limits
@@ -87,6 +109,7 @@ def _windows_denials() -> None:
     require(sample.values["active_process_limit"] == 1
             and sample.values["job_memory_bytes"] == MEMORY_BYTES)
     kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+    _windows_affinity(kernel)
     kernel.VirtualAlloc.argtypes = [ctypes.c_void_p, ctypes.c_size_t, wintypes.DWORD, wintypes.DWORD]
     kernel.VirtualAlloc.restype = ctypes.c_void_p
     kernel.VirtualFree.argtypes = [ctypes.c_void_p, ctypes.c_size_t, wintypes.DWORD]

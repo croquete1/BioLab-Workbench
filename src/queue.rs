@@ -803,15 +803,16 @@ impl Queue {
         )
     }
 
-    /// Confere a tentativa antes de pedir cancelamento. Não altera a fila, não
-    /// identifica um processo por PID e não substitui a conferência na gravação.
+    /// Confere a tentativa e, na fila com áreas, o documento e o bloqueio
+    /// antes de pedir cancelamento. Não altera a fila, não identifica um
+    /// processo por PID e não substitui a conferência na gravação.
     pub fn check_process_cancellation(
         &self,
         id: u64,
         attempt: u32,
         adapter_id: &str,
     ) -> Result<(), QueueError> {
-        self.ensure_writable()?;
+        self.check_document()?;
         self.check_report(id, attempt, Some(adapter_id), State::Cancelled)
     }
 

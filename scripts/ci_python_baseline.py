@@ -56,6 +56,8 @@ Alterações deliberadas da referência exigem revisão explícita.
 
 REQUIRED_TESTS = {
     'unit': frozenset((
+        'test_echo_probe.EchoProbeTests.test_control_frame_must_be_complete_and_have_no_early_stop',
+        'test_echo_probe.EchoProbeTests.test_partial_echo_requires_the_current_stop_and_final_eof',
         'test_echo_probe.EchoProbeTests.test_boundaries_and_unknown_modes_return_no_frame',
         'test_echo_probe.EchoProbeTests.test_bundle_is_pinned_and_content_changes_require_another_descriptor',
         'test_echo_probe.EchoProbeTests.test_only_the_expected_binary_echo_can_complete',

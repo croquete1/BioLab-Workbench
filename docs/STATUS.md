@@ -29,7 +29,7 @@ Aceitação técnica do lote em Windows e Linux
 - F02.2 — demonstrar conservação da custódia durante falhas de processo, de escrita e de confirmação. Provar cancelamento e reconciliação sem repetição de efeitos nem alteração de tarefas alheias.
 - F02.3 — conferir saídas e quotas antes de produzir efeitos. Verificar concorrência, recusas reais e preservação de conteúdo sem prova de posse. Manter a revisão independente e a autorização aplicáveis antes de ativar isolamento ou execução de candidatos.
 
-A integração, a [correção do teste de histórico](ENGINEERING.md#supervisão-da-fila), o contrato da fila e a [prova nativa do eco](F02.md#exercitar-os-limites-do-processo) passaram os oito jobs de software em Windows e Linux no [CI de `e310f0eb4639b72bc50c1e336855399623c8639b`](https://github.com/croquete1/BioLab-Workbench/actions/runs/52129650897). A [conferência dos bytes na limpeza](F02.md#verificar-a-limpeza-das-saídas) é posterior. O [PR #597](https://github.com/croquete1/BioLab-Workbench/pull/597) identifica as provas por revisão. Não houve smoke científico.
+A integração, o contrato da fila, a [prova nativa do eco](F02.md#exercitar-os-limites-do-processo) e a [conferência dos bytes na limpeza](F02.md#verificar-a-limpeza-das-saídas) passaram os oito jobs de software em Windows e Linux no [CI de `890ea3538f60f286bc71aba4794566c6bf3e1f72`](https://github.com/croquete1/BioLab-Workbench/actions/runs/52130917710). O cancelamento durante a entrega é posterior. O [PR #597](https://github.com/croquete1/BioLab-Workbench/pull/597) identifica as provas por revisão. Não houve smoke científico.
 
 ## Preparação noutras fases
 

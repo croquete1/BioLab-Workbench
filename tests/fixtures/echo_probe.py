@@ -1,5 +1,6 @@
 """Prova descartável da F02. Contrato fixo em dois pipes, sem argumentos de execução."""
 from concurrent.futures import ThreadPoolExecutor
+from functools import cache
 import hashlib
 import os
 from pathlib import Path
@@ -14,13 +15,15 @@ from scripts.local_input import read_regular_file
 from tests.fixtures import echo_limits as limits, process_tree
 
 MAX_FRAME = 1024 + 65536
-MODES = {"echo", "reject", "overflow", "exit-nonzero", "timeout", "lost"}
+MODES = {"echo", "reject", "overflow", "exit-nonzero", "timeout", "lost", "cancel"}
 DEADLINE = 10
 TIMED_OUT = 20
 INCOMPLETE = 21
 EXCEEDED = 22
 FAILED = 23
 REFUSED = 24
+CANCELLED = 25
+PREFIX = b"contract\t1\n"
 BUNDLE = ("adapter-process.py", "echo_limits.py", "echo_probe.py")
 
 
@@ -45,7 +48,8 @@ def require_descriptor() -> None:
     limits.require(raw.replace(b"\r\n", b"\n") == fixture_descriptor())
 
 
-def transfer(child: subprocess.Popen, frame: bytes, ready: threading.Event) -> bytes:
+def transfer(child: subprocess.Popen, frame: bytes, ready: threading.Event,
+             cancelling: bool) -> bytes:
     # Este diálogo fixo serve uma só mensagem. O filho não escreve o eco
     # antes de ler o pedido completo e EOF.
     child.stdin.write(limits.RELEASE)
@@ -54,7 +58,78 @@ def transfer(child: subprocess.Popen, frame: bytes, ready: threading.Event) -> b
     ready.set()
     child.stdin.write(frame)
     child.stdin.close()
+    if cancelling:
+        return child.stdout.read(4 + len(PREFIX))
     return child.stdout.read(MAX_FRAME + 1)
+
+
+@cache
+def _windows_peek():
+    import ctypes
+    from ctypes import wintypes
+
+    peek = ctypes.WinDLL("kernel32", use_last_error=True).PeekNamedPipe
+    peek.argtypes = [wintypes.HANDLE, ctypes.c_void_p, wintypes.DWORD, ctypes.c_void_p,
+                     ctypes.POINTER(wintypes.DWORD), ctypes.c_void_p]
+    peek.restype = wintypes.BOOL
+    return peek
+
+
+def read_control(count: int) -> bytes | None:
+    """Leitor único de um pipe. Distinguir ausência de dados de fim confirmado."""
+    control = sys.stdin.fileno()
+    if sys.platform == "win32":
+        import ctypes
+        from ctypes import wintypes
+        import msvcrt
+
+        # O handle entregue por Rust permite leitura, mas não permite alterar
+        # os atributos do pipe para o pôr em modo não bloqueante.
+        available = wintypes.DWORD()
+        if not _windows_peek()(msvcrt.get_osfhandle(control), None, 0, None,
+                               ctypes.byref(available), None):
+            error = ctypes.get_last_error()
+            if error == 109:  # ERROR_BROKEN_PIPE
+                return b""
+            raise ctypes.WinError(error)
+        if not available.value:
+            return None
+        count = min(count, available.value)
+    elif sys.platform == "linux":
+        import select
+
+        if not select.select([control], [], [], 0)[0]:
+            return None
+    else:
+        raise limits.ObservationError("unsupported platform")
+    return os.read(control, count)
+
+
+def cancel_pending(child: subprocess.Popen, partial: bytes, deadline: float) -> None:
+    """Um só canal de controlo por pedido. EOF, por si só, nunca confirma."""
+    identifier = partial[:4]
+    limits.require(len(identifier) == 4 and any(identifier) and partial[4:] == PREFIX)
+    limits.require(child.poll() is None)
+    limits.require(read_control(1) is None)
+    limits.require(sys.stderr.buffer.write(b"R" + identifier) == 5)
+    sys.stderr.buffer.flush()
+    expected = b"C" + identifier
+    received = bytearray()
+    while True:
+        limits.require(time.monotonic() < deadline and child.poll() is None)
+        part = read_control(len(expected) + 1 - len(received))
+        if part is None:
+            time.sleep(0.01)
+            continue
+        if not part:
+            break
+        received.extend(part)
+        limits.require(expected.startswith(received))
+    limits.require(received == expected and child.poll() is None)
+    child.kill()
+    # TerminateProcess no Popen de Windows usa 1. Em Linux exigimos SIGKILL.
+    expected_exit = 1 if sys.platform == "win32" else -9
+    limits.require(child.wait(timeout=3) == expected_exit)
 
 
 def observe(child: subprocess.Popen, mode: str, frame: bytes) -> tuple[int, bytes]:
@@ -62,7 +137,7 @@ def observe(child: subprocess.Popen, mode: str, frame: bytes) -> tuple[int, byte
     ready = threading.Event()
     with ThreadPoolExecutor(max_workers=1) as pipe:
         with limits.observe_process(child):
-            result = pipe.submit(transfer, child, frame, ready)
+            result = pipe.submit(transfer, child, frame, ready, mode == "cancel")
             while not ready.wait(0.01):
                 limits.require(time.monotonic() < deadline)
                 if result.done():
@@ -74,6 +149,9 @@ def observe(child: subprocess.Popen, mode: str, frame: bytes) -> tuple[int, byte
                 deadline = min(deadline, time.monotonic() + 0.1)
             try:
                 reply = result.result(timeout=max(0.0, deadline - time.monotonic()))
+                if mode == "cancel":
+                    cancel_pending(child, reply, deadline)
+                    return CANCELLED, b""
                 if len(reply) > MAX_FRAME:
                     return EXCEEDED, b""
                 code = child.wait(timeout=max(0.0, deadline - time.monotonic()))
@@ -108,14 +186,36 @@ def supervise(mode: str, frame: bytes) -> tuple[int, bytes]:
                 child.wait(timeout=3)
 
 
+def control_frame() -> bytes:
+    # Não adiantar a leitura do comando de paragem no buffer de stdin.
+    deadline = time.monotonic() + DEADLINE
+
+    def take(size: int) -> bytes:
+        data = bytearray()
+        while len(data) < size:
+            limits.require(time.monotonic() < deadline)
+            chunk = read_control(size - len(data))
+            if chunk is None:
+                time.sleep(0.01)
+                continue
+            limits.require(bool(chunk))
+            data.extend(chunk)
+        return bytes(data)
+
+    size = int.from_bytes(take(4), "big")
+    limits.require(0 < size <= MAX_FRAME)
+    return take(size)
+
+
 def main() -> int:
     if len(sys.argv) != 2 or sys.argv[1] not in MODES:
         return 64
-    frame = sys.stdin.buffer.read(MAX_FRAME + 1)
-    if not 0 < len(frame) <= MAX_FRAME:
-        return 2
     try:
-        code, reply = supervise(sys.argv[1], frame)
+        mode = sys.argv[1]
+        frame = control_frame() if mode == "cancel" else sys.stdin.buffer.read(MAX_FRAME + 1)
+        if not 0 < len(frame) <= MAX_FRAME:
+            return 2
+        code, reply = supervise(mode, frame)
     except (OSError, RuntimeError, subprocess.SubprocessError, ValueError):
         return REFUSED
     if code == 0:

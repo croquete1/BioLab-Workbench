@@ -308,6 +308,7 @@ COMMON = {
         'rejects_invalid_input_versions_and_arguments_without_output',
     )),
     'tests/recovery.rs': frozenset((
+        'tracked::storage::checking_a_stop_before_signalling_confirms_the_queue_and_the_sidecar',
         'contents::abandoned_partial_output_must_match_the_actual_prefix_even_on_cancellation',
         'contents::aggregate_limit_is_checked_before_the_first_area_and_never_downgraded',
         'contents::equal_size_changes_in_any_chunk_preserve_the_whole_batch_after_reopening',
@@ -434,6 +435,8 @@ COMMON = {
         'substitute_with_a_copied_marker_is_not_the_same_directory',
     )),
     'tests/exchange_process.rs': frozenset((
+        'contracts::limits::live_stop_discards_partial_reply_and_does_not_change_the_other_attempt',
+        'contracts::limits::old_stop_cannot_acknowledge_the_partial_reply_of_a_new_attempt',
         'contracts::same_length_overwrite_revokes_the_echo_guard_even_if_the_bytes_return',
         'contracts::limits::concurrent_limited_workers_only_publish_the_confirmed_echo',
         'contracts::limits::deadline_reaps_the_worker_before_recovery_and_next_attempt',

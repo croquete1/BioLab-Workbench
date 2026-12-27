@@ -12,6 +12,9 @@ use biolab_core::{
     workspace::TaskWorkspace,
 };
 use std::fs;
+use std::io::{Read, Write};
+use std::process::Stdio;
+use std::sync::mpsc;
 use std::time::Duration;
 
 const BOUNDED: &[u8] = include_bytes!("../../fixtures/adapter-bounded-v1.tsv");
@@ -19,6 +22,8 @@ const TIMED_OUT: i32 = 20;
 const UNCONFIRMED: i32 = 21;
 const EXCEEDED: i32 = 22;
 const NONZERO: i32 = 23;
+const REFUSED: i32 = 24;
+const CANCELLED: i32 = 25;
 
 fn start<'a>(
     payloads: impl IntoIterator<Item = (&'a str, &'a [u8])>,
@@ -193,4 +198,131 @@ fn lost_final_confirmation_preserves_the_pending_area_after_reopening() {
     assert_eq!(report.matching_metadata, 1);
     // Só a pasta exterior de teste, proprietária de todos os dados fictícios,
     // recolhe os dados ao sair. A fila não confirmou remoção nem retoma.
+}
+
+// O diálogo de controlo é separado do pipe da resposta. Esperar que o
+// trabalhador confirme o pedido antes de decidir sobre a tentativa.
+fn stop_while_reply_is_partial(
+    queue: &Queue,
+    attempt: &FixtureAttempt,
+    previous: Option<u32>,
+) -> Invocation {
+    let request = attempt.request(queue).unwrap();
+    let number = u32::try_from(request.request_id).unwrap();
+    let mut frame = Vec::new();
+    write_request("1", attempt.descriptor(), request, &mut frame).unwrap();
+    let scratch = TaskWorkspace::create(&std::env::temp_dir(), "stop").unwrap();
+    let mut guard = ChildGuard(Some(
+        fixture_command("echo_probe.py", "cancel")
+            .current_dir(scratch.path())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap(),
+    ));
+    let process = guard.0.as_mut().unwrap();
+    let mut control = process.stderr.take().unwrap();
+    let (send, receive) = mpsc::sync_channel(1);
+    let ready = std::thread::spawn(move || {
+        let mut bytes = [0; 5];
+        let message = control.read_exact(&mut bytes).map(|_| bytes);
+        let _ = send.send(message);
+        control
+    });
+    let mut input = process.stdin.take().unwrap();
+    input
+        .write_all(&u32::try_from(frame.len()).unwrap().to_be_bytes())
+        .unwrap();
+    input.write_all(&frame).unwrap();
+    let reply = receive
+        .recv_timeout(Duration::from_secs(20))
+        .unwrap()
+        .unwrap();
+    assert_eq!(reply[0], b'R');
+    assert_eq!(reply[1..], number.to_be_bytes());
+    assert!(process.try_wait().unwrap().is_none());
+    let id = attempt.id();
+    let adapter = &attempt.descriptor().adapter_id;
+    assert!(queue
+        .check_process_cancellation(id.job_id, id.attempt - 1, adapter)
+        .is_err());
+    queue
+        .check_process_cancellation(id.job_id, id.attempt, adapter)
+        .unwrap();
+    assert_eq!(queue.get(id.job_id).unwrap().state, State::Running);
+    let mut command = vec![b'C'];
+    command.extend_from_slice(&previous.unwrap_or(number).to_be_bytes());
+    input.write_all(&command).unwrap();
+    drop(input);
+    let end = finish_before(guard, Duration::from_secs(30));
+    assert!(!end.stdout_over_limit && end.stdout.is_empty());
+    assert_eq!(ready.join().unwrap().read(&mut [0]).unwrap(), 0);
+    assert_eq!(fs::read_dir(scratch.path()).unwrap().count(), 1);
+    scratch.finish().unwrap();
+    end
+}
+
+#[test]
+fn live_stop_discards_partial_reply_and_does_not_change_the_other_attempt() {
+    let bytes = vec![b'x'; MAX_PAYLOAD_BYTES];
+    let (site, mut queue, _, mut attempts) =
+        start([("active", bytes.as_slice()), ("next", b"unrelated")]);
+    let before = site.bytes();
+    let stopped = stop_while_reply_is_partial(&queue, &attempts[0], None);
+    assert_eq!(stopped.status.code(), Some(CANCELLED));
+    assert_eq!(site.bytes(), before);
+    let pending = attempts[0]
+        .observe(&queue)
+        .unwrap()
+        .complete(EMPTY, Completion::Cancelled(stopped.status))
+        .unwrap();
+    let receipt = record_fixture_batch(&mut queue, vec![pending]).unwrap()[0];
+    assert_eq!(receipt.state, State::Cancelled);
+    assert_eq!(receipt.reply, Reply::NotExpected);
+    assert!(receipt.captured_bytes.is_none());
+    assert!(site.echoes().iter().all(|path| !path.exists()));
+    assert_eq!(queue.get(2).unwrap().state, State::Running);
+    let result = invoke(&queue, &attempts[1], "echo");
+    let accepted = observe(&queue, &mut attempts[1], &result);
+    record_fixture_batch(&mut queue, vec![accepted]).unwrap();
+    drop(queue);
+    let mut queue = Queue::open_tracked(&site.path).unwrap();
+    assert_eq!(queue.get(1).unwrap().state, State::Cancelled);
+    assert_eq!(queue.get(2).unwrap().state, State::Succeeded);
+    assert_eq!(fs::read(&site.echoes()[1]).unwrap(), b"unrelated");
+    site.clean(&mut queue, attempts);
+}
+
+#[test]
+fn old_stop_cannot_acknowledge_the_partial_reply_of_a_new_attempt() {
+    let (site, mut queue, mut contracts, mut attempts) = start([("again", b"test".as_slice())]);
+    let first = attempts.pop().unwrap();
+    let old_number = u32::try_from(first.request(&queue).unwrap().request_id).unwrap();
+    // Esta primeira tentativa nunca foi entregue a um processo.
+    queue.interrupt(1).unwrap();
+    let mut owner = first.into_custody();
+    queue
+        .recover_custodied(vec![(owner.recovery(&queue).unwrap(), EMPTY)])
+        .unwrap();
+    let mut retry = contracts.start(&mut queue, &site.areas, &[1]).unwrap();
+    assert_eq!(retry[0].id().attempt, 2);
+    let before = site.bytes();
+    let result = stop_while_reply_is_partial(&queue, &retry[0], Some(old_number));
+    assert_eq!(result.status.code(), Some(REFUSED));
+    let pending = retry[0].observe(&queue).unwrap();
+    assert!(pending
+        .complete(
+            ProcessCleanup::Unconfirmed,
+            Completion::Cancelled(result.status)
+        )
+        .is_err());
+    assert_eq!(site.bytes(), before);
+    assert_eq!(queue.get(1).unwrap().state, State::Running);
+    assert!(!site.echoes()[0].exists());
+    drop(queue);
+    let queue = Queue::open_tracked(&site.path).unwrap();
+    assert_eq!(queue.get(1).unwrap().state, State::Interrupted);
+    assert_eq!(
+        queue.inspect_areas(&site.areas).unwrap().matching_metadata,
+        1
+    );
 }
