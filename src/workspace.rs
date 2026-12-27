@@ -16,6 +16,7 @@ pub use inventory::{
     MAX_REPORTED_WORKSPACE_CANDIDATES, MAX_WORKSPACE_SCAN_ENTRIES,
 };
 pub(crate) use writing::{create_exclusive, handle_id, Custody, PendingWrite, RemovalSite};
+pub use writing::{ReconcileAction, RemovalProgress};
 
 use std::collections::BTreeSet;
 use std::fmt;
@@ -477,6 +478,10 @@ impl TaskWorkspace {
         // Nunca adotar um novo inventário por cima de uma remoção parcial.
         self.cleanup = Cleanup::RemovalUnconfirmed;
         inventory.remove(self)?;
+        self.confirm_absence()
+    }
+
+    fn confirm_absence(&mut self) -> Result<(), WorkspaceError> {
         // try_exists seguiria uma ligação pendente criada no mesmo caminho.
         match fs::symlink_metadata(&self.path) {
             Err(error) if error.kind() == io::ErrorKind::NotFound => {

@@ -6,6 +6,9 @@ mod batch;
 mod custody;
 #[path = "recovery/loss.rs"]
 mod loss;
+#[cfg(any(windows, target_os = "linux"))]
+#[path = "fixtures/custody_blocked.rs"]
+mod refusal;
 #[path = "recovery/stream.rs"]
 mod stream;
 #[path = "recovery/tracked.rs"]

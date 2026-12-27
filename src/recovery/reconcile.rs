@@ -5,9 +5,28 @@ use super::{CustodyRecovery, PendingFinish, ReconcileAction, ReleaseError, Relea
 use crate::queue::{
     InterruptedAttempt, ProcessCleanup, Queue, QueueError, RecoveryError, MAX_JOBS,
 };
-use crate::workspace::WorkspaceError;
+use crate::workspace::{RemovalProgress, WorkspaceError};
 use std::collections::HashSet;
 use std::sync::Arc;
+
+impl super::GuardedAttempt {
+    fn check_selection(
+        &self,
+        action: ReconcileAction,
+        continuation: Option<RemovalProgress>,
+    ) -> Result<(), WorkspaceError> {
+        if let Some(expected) = continuation {
+            let actual = self
+                .custody
+                .remaining(&self.workspace, &self.plan, action)?;
+            if actual != expected {
+                return Err(WorkspaceError::IdentityChanged);
+            }
+            return Ok(());
+        }
+        self.check_inventory(action)
+    }
+}
 
 impl ReleasedAttempt {
     pub(super) fn observation(&self) -> (&InterruptedAttempt, ProcessCleanup) {
@@ -77,11 +96,11 @@ impl Queue {
         for (pending, _) in &retries {
             let guard = &pending.owner.guard;
             guard.check_binding(self)?;
-            guard.check_inventory(ReconcileAction::Retry)?;
+            guard.check_selection(ReconcileAction::Retry, pending.continuation)?;
         }
         for (pending, _) in &finishes {
             let guard = &pending.owner.guard;
-            guard.check_inventory(ReconcileAction::Finish)?;
+            guard.check_selection(ReconcileAction::Finish, pending.continuation)?;
         }
         self.check_document()?;
 
@@ -94,7 +113,16 @@ impl Queue {
         }
         for (pending, _) in finishes {
             let guard = &mut pending.owner.guard;
-            sites.push(guard.custody.discard(&mut guard.workspace, &guard.plan)?);
+            let site = if pending.continuation.is_some() {
+                guard.custody.continue_removal(
+                    &mut guard.workspace,
+                    &guard.plan,
+                    ReconcileAction::Finish,
+                )?
+            } else {
+                guard.custody.discard(&mut guard.workspace, &guard.plan)?
+            };
+            sites.push(site);
         }
 
         if !sites.iter().all(|site| site.still_absent()) {

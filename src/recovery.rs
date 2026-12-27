@@ -5,17 +5,21 @@ mod assessment;
 mod batch;
 mod output;
 mod reconcile;
+mod start;
 
 pub use assessment::{AttemptId, CustodyCondition, CustodyReport, CustodyRow, ReconcileAction};
 pub use batch::{
     BatchError, PendingObservation, ReconcileRequest, Reconciliation, TreeObservation,
 };
 pub use output::{OutputStream, MAX_OUTPUT_CHUNK_BYTES};
+pub use start::StartError;
 
 use crate::queue::{
     Binding, InterruptedAttempt, Job, ProcessCleanup, Queue, QueueError, RecoveryError, StorageSite,
 };
-use crate::workspace::{Custody, OutputPlan, RemovalSite, TaskWorkspace, WorkspaceError};
+use crate::workspace::{
+    Custody, OutputPlan, RemovalProgress, RemovalSite, TaskWorkspace, WorkspaceError,
+};
 use std::fmt;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -111,6 +115,7 @@ pub struct CustodiedAttempt {
 pub struct CustodyRecovery<'a> {
     owner: &'a mut CustodiedAttempt,
     attempt: InterruptedAttempt,
+    continuation: Option<RemovalProgress>,
 }
 
 /// Captura anterior à observação física. Mesmo a abertura do mesmo documento
@@ -119,6 +124,7 @@ pub struct CustodyRecovery<'a> {
 pub struct PendingFinish<'a> {
     owner: &'a mut CustodiedAttempt,
     opening: Arc<()>,
+    continuation: Option<RemovalProgress>,
 }
 
 impl CustodiedAttempt {
@@ -130,6 +136,7 @@ impl CustodiedAttempt {
         Ok(CustodyRecovery {
             owner: self,
             attempt,
+            continuation: None,
         })
     }
 
@@ -138,6 +145,7 @@ impl CustodiedAttempt {
         Ok(PendingFinish {
             owner: self,
             opening: Arc::clone(queue.opening()),
+            continuation: None,
         })
     }
 
@@ -169,7 +177,15 @@ impl CustodyRecovery<'_> {
     fn release_checked(self, tree: ProcessCleanup) -> Result<ReleasedAttempt, ReleaseError> {
         tree.require_empty().map_err(ReleaseError::Observation)?;
         let guard = &mut self.owner.guard;
-        let site = guard.custody.release(&mut guard.workspace, &guard.plan)?;
+        let site = if self.continuation.is_some() {
+            guard.custody.continue_removal(
+                &mut guard.workspace,
+                &guard.plan,
+                ReconcileAction::Retry,
+            )?
+        } else {
+            guard.custody.release(&mut guard.workspace, &guard.plan)?
+        };
         Ok(ReleasedAttempt {
             attempt: self.attempt,
             site,
@@ -366,6 +382,15 @@ impl Queue {
         root: &Path,
         requests: Vec<(Job, OutputPlan)>,
     ) -> Result<Vec<CustodiedAttempt>, ReleaseError> {
+        self.publish_custodied_start(root, requests)
+            .map_err(|failure| failure.into_parts().0)
+    }
+
+    fn prepare_custodied_start(
+        &self,
+        root: &Path,
+        requests: Vec<(Job, OutputPlan)>,
+    ) -> Result<Vec<CustodiedAttempt>, ReleaseError> {
         if !self.check_prefix(requests.iter().map(|(job, _)| job))? {
             return Err(ReleaseError::NotCurrentHead);
         }
@@ -387,23 +412,6 @@ impl Queue {
         for owner in &owners {
             owner.guard.workspace.check_unpublished()?;
         }
-        let result = self.start_bound(owners.iter().map(|owner| {
-            let guard = &owner.guard;
-            (
-                guard.running.id,
-                guard.custody.root_id(),
-                guard.binding.as_ref(),
-            )
-        }));
-        // Após rename, a fila associada pode já referir as áreas mesmo em erro.
-        if result.is_ok()
-            || (self.is_tracked() && matches!(result, Err(QueueError::DurabilityUncertain(_))))
-        {
-            for owner in &mut owners {
-                owner.guard.workspace.defer_cleanup();
-            }
-        }
-        result?;
         Ok(owners)
     }
 

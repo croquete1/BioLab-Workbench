@@ -29,6 +29,8 @@ Aceitação técnica do lote em Windows e Linux
 - F02.2 — demonstrar conservação da custódia durante falhas de processo, de escrita e de confirmação. Provar cancelamento e reconciliação sem repetição de efeitos nem alteração de tarefas alheias.
 - F02.3 — conferir saídas e quotas antes de produzir efeitos. Verificar concorrência, recusas reais e preservação de conteúdo sem prova de posse. Manter a revisão independente e a autorização aplicáveis antes de ativar isolamento ou execução de candidatos.
 
+Na integração `0415377697b2adb81f0272bfe6b6ea284f822388` sobre `3fe165864e1b462945108f52d96b500f66a8a243`, o [CI da proposta #597](https://github.com/croquete1/BioLab-Workbench/actions/runs/52122842000) passou os oito jobs de software. O smoke científico não foi solicitado. A prova refere-se à integração inicial das frentes e não a alterações posteriores. A [continuação após recusa](QUEUE.md#continuidade-após-uma-recusa-do-sistema) acrescenta uma via explícita para o caso em que o observador ainda conserva o inventário.
+
 ## Preparação noutras fases
 
 Entregas que não encerram critérios:

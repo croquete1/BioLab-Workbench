@@ -1,6 +1,9 @@
-//! Provas adicionais de recusas pelo SO. Exigem Linux sem privilégios
+//! Provas nativas de recusas pelo SO. Exigem Linux sem privilégios
 //! de escrita sobre diretórios protegidos ou Windows com partilha de ficheiros.
 #![forbid(unsafe_code)]
+
+#[path = "custody_continuation.rs"]
+mod continuation;
 
 use biolab_core::queue::history::{Capture, ComparisonKind, RecoveryHistory};
 use biolab_core::queue::{AreaStatus, ProcessCleanup, Queue, State};

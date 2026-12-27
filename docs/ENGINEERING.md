@@ -28,6 +28,8 @@ O nome de uma fila pode voltar a apontar para os mesmos bytes com outro bloqueio
 
 Testar também a divergência posterior ao `rename`. Uma nova ligação física ao bloqueio durante a sincronização deixa uma alteração visível cuja confirmação falhou. Exigir reconciliação antes de gravar outra vez. A [prova com 10 000 tarefas](../tests/recovery/tracked/storage.rs) altera o último registo entre entregas da primeira tarefa e exige que a escrita conserve só os bytes anteriores.
 
+Uma falha de confirmação depois do arranque lógico pode deixar a nova fila visível. O erro tem de permitir conservar as guardas já criadas sem as entregar para novas escritas. Se o sistema recusar a remoção de uma saída, conservar o inventário original menos as entradas cuja remoção foi confirmada. O [ensaio de continuação](../tests/fixtures/custody_continuation.rs) bloqueia uma saída depois de apagar outra e repete a recusa mais tarde, na pasta ou no marcador. Qualquer divergência bloqueia a continuação. A ausência do nome não prova quem o removeu.
+
 ### Identificação após a perda das guardas
 
 A abertura normal grava interrupções. Uma pré-visualização que a reutilizasse já teria alterado a fila quando o operador desistisse. Abrir o documento para revisão sem criar o bloqueio, libertá-lo antes de aguardar pela decisão e conferir o estado completo na abertura seguinte. Uma falha ao exibir o recibo pode surgir depois da substituição. Nesse caso indicar que a gravação já ocorreu e exigir nova leitura antes de repetir.

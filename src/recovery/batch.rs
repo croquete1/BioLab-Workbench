@@ -9,6 +9,7 @@ use crate::queue::{
     history::{HistoryError, HistoryPlan, ReviewedQueue},
     ProcessCleanup, Queue, QueueError, MAX_JOBS,
 };
+use crate::workspace::RemovalProgress;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::{self, Write as _};
 use std::path::{Path, PathBuf};
@@ -52,6 +53,7 @@ impl PendingObservation {
 #[derive(Debug)]
 pub enum BatchError {
     Empty,
+    NoRefusal,
     MissingGuard(AttemptId),
     ObservationsMismatch,
     Release(ReleaseError),
@@ -76,6 +78,7 @@ impl fmt::Display for BatchError {
     fn fmt(&self, out: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Empty => out.write_str("nenhuma tentativa selecionada"),
+            Self::NoRefusal => out.write_str("nenhuma remoção retida após recusa do sistema"),
             Self::MissingGuard(id) => write!(
                 out,
                 "falta a guarda da tentativa {}/{}",
@@ -98,7 +101,9 @@ impl std::error::Error for BatchError {
         match self {
             Self::Release(error) => Some(error),
             Self::History(error) | Self::PublishedWithoutHistory(error) => Some(error),
-            Self::Empty | Self::MissingGuard(_) | Self::ObservationsMismatch => None,
+            Self::Empty | Self::NoRefusal | Self::MissingGuard(_) | Self::ObservationsMismatch => {
+                None
+            }
         }
     }
 }
@@ -106,6 +111,56 @@ impl std::error::Error for BatchError {
 enum Pending<'a> {
     Retry(CustodyRecovery<'a>),
     Finish(PendingFinish<'a>),
+}
+
+impl<'a> Pending<'a> {
+    fn continuation(&self) -> Option<RemovalProgress> {
+        match self {
+            Self::Retry(item) => item.continuation,
+            Self::Finish(item) => item.continuation,
+        }
+    }
+
+    fn select(
+        queue: &Queue,
+        owner: &'a mut CustodiedAttempt,
+        action: ReconcileAction,
+        after_refusal: bool,
+    ) -> Result<Self, ReleaseError> {
+        let guard = &owner.guard;
+        if after_refusal && guard.custody.removal_blocked() {
+            let continuation = Some(guard.custody.remaining(
+                &guard.workspace,
+                &guard.plan,
+                action,
+            )?);
+            return match action {
+                ReconcileAction::Retry => {
+                    let attempt = guard.bind(queue)?;
+                    Ok(Self::Retry(CustodyRecovery {
+                        owner,
+                        attempt,
+                        continuation,
+                    }))
+                }
+                ReconcileAction::Finish => {
+                    let mut pending = owner.terminal(queue)?;
+                    pending.continuation = continuation;
+                    Ok(Self::Finish(pending))
+                }
+            };
+        }
+        let pending = match action {
+            ReconcileAction::Retry => Self::Retry(owner.recovery(queue)?),
+            ReconcileAction::Finish => Self::Finish(owner.terminal(queue)?),
+        };
+        let guard = match &pending {
+            Self::Retry(item) => &item.owner.guard,
+            Self::Finish(item) => &item.owner.guard,
+        };
+        guard.check_inventory(action)?;
+        Ok(pending)
+    }
 }
 
 #[must_use = "obter observações novas para este lote ou abandonar a seleção"]
@@ -126,6 +181,28 @@ impl Queue {
         owners: &'a mut [CustodiedAttempt],
         requests: &[ReconcileRequest],
     ) -> Result<Reconciliation<'a>, BatchError> {
+        self.prepare_custody_batch(root, owners, requests, false)
+    }
+
+    /// Continuar explicitamente uma remoção recusada pelo SO. Exige pelo
+    /// menos uma guarda com o resto exato do inventário inicial. As demais
+    /// tentativas selecionadas seguem as verificações habituais do lote.
+    pub fn prepare_after_refusal<'a>(
+        &self,
+        root: &Path,
+        owners: &'a mut [CustodiedAttempt],
+        requests: &[ReconcileRequest],
+    ) -> Result<Reconciliation<'a>, BatchError> {
+        self.prepare_custody_batch(root, owners, requests, true)
+    }
+
+    fn prepare_custody_batch<'a>(
+        &self,
+        root: &Path,
+        owners: &'a mut [CustodiedAttempt],
+        requests: &[ReconcileRequest],
+        after_refusal: bool,
+    ) -> Result<Reconciliation<'a>, BatchError> {
         if requests.is_empty() {
             return Err(BatchError::Empty);
         }
@@ -143,18 +220,11 @@ impl Queue {
                 return Err(QueueError::DuplicateOutcome.into());
             }
             let owner = available.remove(&id).ok_or(BatchError::MissingGuard(id))?;
-            let pending = match action {
-                ReconcileAction::Retry => Pending::Retry(owner.recovery(self)?),
-                ReconcileAction::Finish => Pending::Finish(owner.terminal(self)?),
-            };
-            let guard = match &pending {
-                Pending::Retry(item) => &item.owner.guard,
-                Pending::Finish(item) => &item.owner.guard,
-            };
-            guard
-                .check_inventory(action)
-                .map_err(ReleaseError::Workspace)?;
+            let pending = Pending::select(self, owner, action, after_refusal)?;
             operations.insert(id, pending);
+        }
+        if after_refusal && operations.values().all(|op| op.continuation().is_none()) {
+            return Err(BatchError::NoRefusal);
         }
         self.check_root(&root)?;
         Ok(Reconciliation {
@@ -191,6 +261,14 @@ impl Reconciliation<'_> {
                     Pending::Finish(_) => ReconcileAction::Finish,
                 },
             })
+    }
+
+    /// Entradas conhecidas que ainda falta remover em cada área retida.
+    /// Sem caminhos, identidade de ficheiros ou autorização de retoma.
+    pub fn continuations(&self) -> impl Iterator<Item = (AttemptId, RemovalProgress)> + '_ {
+        self.operations
+            .iter()
+            .filter_map(|(&id, op)| op.continuation().map(|progress| (id, progress)))
     }
 
     /// A decisão gravada deriva das guardas já selecionadas. O histórico

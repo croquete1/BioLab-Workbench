@@ -1,7 +1,7 @@
 //! Escrita exclusiva do produtor cooperante. A raiz e os seus antecessores
 //! exigem proteção externa contra mutações concorrentes e montagens internas.
 
-use super::removal::{Entry, Inventory};
+use super::removal::{Entry, Inventory, RemovalFailure};
 use super::{
     add_bytes, create_private_dir, directory_id, is_real_dir, Output, OutputPlan, TaskWorkspace,
     WorkspaceError,
@@ -41,11 +41,32 @@ impl RemovalSite {
     }
 }
 
-#[derive(PartialEq, Eq)]
+/// Destino da tentativa após a limpeza confirmada.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ReconcileAction {
+    Retry,
+    Finish,
+}
+
+/// Contagens do inventário original. Excluem o marcador e a pasta da área.
+/// A confirmação da saída dos processos continua a ser necessária.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct RemovalProgress {
+    pub removed_entries: usize,
+    pub remaining_entries: usize,
+    pub remaining_files: usize,
+    pub remaining_bytes: u64,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
 enum Phase {
     Active,
     WriteUnconfirmed,
     Finished,
+    Blocked {
+        removed: usize,
+        original: ReconcileAction,
+    },
     Discarded,
     Released,
 }
@@ -57,6 +78,10 @@ pub(crate) struct Custody {
 }
 
 impl Custody {
+    pub(crate) fn removal_blocked(&self) -> bool {
+        matches!(self.phase, Phase::Blocked { .. })
+    }
+
     pub(crate) fn root_id(&self) -> super::inventory::FileId {
         self.site.parent_id
     }
@@ -79,16 +104,27 @@ impl Custody {
         })
     }
 
-    fn verify(&self, work: &TaskWorkspace, plan: &OutputPlan) -> Result<Inventory, WorkspaceError> {
+    fn verify(&self, work: &TaskWorkspace, plan: &OutputPlan) -> Result<(), WorkspaceError> {
+        if work.removed()? {
+            return Err(WorkspaceError::IdentityChanged);
+        }
+        self.verify_contents(work, plan)
+    }
+
+    fn verify_contents(
+        &self,
+        work: &TaskWorkspace,
+        plan: &OutputPlan,
+    ) -> Result<(), WorkspaceError> {
         self.site.verify_parent()?;
-        if self.site.path != work.path || work.removed()? {
+        if self.site.path != work.path {
             return Err(WorkspaceError::IdentityChanged);
         }
         let current = Inventory::capture(work, plan)?;
         if self.inventory != current {
             return Err(WorkspaceError::IdentityChanged);
         }
-        Ok(current)
+        Ok(())
     }
 
     pub(crate) fn begin<'a>(
@@ -131,7 +167,9 @@ impl Custody {
         match self.phase {
             Phase::Active | Phase::Released => Ok(()),
             Phase::WriteUnconfirmed => Err(WorkspaceError::WriteUnconfirmed),
-            Phase::Finished | Phase::Discarded => Err(WorkspaceError::IdentityChanged),
+            Phase::Finished | Phase::Discarded | Phase::Blocked { .. } => {
+                Err(WorkspaceError::IdentityChanged)
+            }
         }
     }
 
@@ -151,14 +189,62 @@ impl Custody {
         Ok(Arc::clone(&self.site))
     }
 
+    /// O resto é o inventário fechado menos os unlink confirmados. Uma vez
+    /// observada qualquer divergência, nem repor o nome permite continuar.
+    pub(crate) fn remaining(
+        &self,
+        work: &TaskWorkspace,
+        plan: &OutputPlan,
+        action: ReconcileAction,
+    ) -> Result<RemovalProgress, WorkspaceError> {
+        let Phase::Blocked { removed, original } = self.phase else {
+            return Err(WorkspaceError::IdentityChanged);
+        };
+        if (action == ReconcileAction::Retry && original != action)
+            || work.cleanup != super::Cleanup::RemovalUnconfirmed
+        {
+            return Err(WorkspaceError::IdentityChanged);
+        }
+        if let Err(error) = self.verify_contents(work, plan) {
+            self.site.revoked.store(true, Ordering::Release);
+            return Err(error);
+        }
+        let files = self
+            .inventory
+            .entries
+            .values()
+            .filter_map(|entry| entry.bytes);
+        Ok(RemovalProgress {
+            removed_entries: removed,
+            remaining_entries: self.inventory.entries.len(),
+            remaining_files: files.clone().count(),
+            remaining_bytes: files.sum(),
+        })
+    }
+
     fn remove(
         &mut self,
         work: &mut TaskWorkspace,
         plan: &OutputPlan,
+        action: ReconcileAction,
+        removed: usize,
     ) -> Result<(), WorkspaceError> {
-        let inventory = self.verify(work, plan)?;
+        let initial = self.inventory.entries.len();
+        // Armar primeiro o estado inconclusivo, inclusive perante pânico.
         self.phase = Phase::Finished;
-        work.remove_inventory(inventory)?;
+        work.cleanup = super::Cleanup::RemovalUnconfirmed;
+        if let Err(failure) = self.inventory.remove_remaining(work) {
+            if matches!(failure, RemovalFailure::Blocked(_))
+                && self.verify_contents(work, plan).is_ok()
+            {
+                self.phase = Phase::Blocked {
+                    removed: removed + (initial - self.inventory.entries.len()),
+                    original: action,
+                };
+            }
+            return Err(failure.into_error());
+        }
+        work.confirm_absence()?;
         if !self.site.still_absent() {
             return Err(WorkspaceError::IdentityChanged);
         }
@@ -170,7 +256,8 @@ impl Custody {
         work: &mut TaskWorkspace,
         plan: &OutputPlan,
     ) -> Result<(), WorkspaceError> {
-        self.remove(work, plan)?;
+        self.verify(work, plan)?;
+        self.remove(work, plan, ReconcileAction::Finish, 0)?;
         self.phase = Phase::Discarded;
         Ok(())
     }
@@ -181,14 +268,14 @@ impl Custody {
         plan: &OutputPlan,
     ) -> Result<(), WorkspaceError> {
         match self.phase {
-            Phase::Active | Phase::WriteUnconfirmed => self.verify(work, plan).map(drop),
+            Phase::Active | Phase::WriteUnconfirmed => self.verify(work, plan),
             Phase::Discarded | Phase::Released => self.verify_released(work),
-            Phase::Finished => Err(WorkspaceError::IdentityChanged),
+            Phase::Finished | Phase::Blocked { .. } => Err(WorkspaceError::IdentityChanged),
         }
     }
 
     /// Conservar a prova local em caso de falha de publicação da fila. Uma
-    /// remoção parcial fica em Finished e nunca aceita um novo inventário.
+    /// recusa de remoção exige o percurso explícito de continuação.
     pub(crate) fn discard(
         &mut self,
         work: &mut TaskWorkspace,
@@ -197,7 +284,7 @@ impl Custody {
         match self.phase {
             Phase::Active | Phase::WriteUnconfirmed => self.finish(work, plan)?,
             Phase::Discarded | Phase::Released => self.verify_released(work)?,
-            Phase::Finished => return Err(WorkspaceError::IdentityChanged),
+            Phase::Finished | Phase::Blocked { .. } => return Err(WorkspaceError::IdentityChanged),
         }
         Ok(Arc::clone(&self.site))
     }
@@ -216,7 +303,7 @@ impl Custody {
     ) -> Result<(), WorkspaceError> {
         self.can_recover()?;
         if self.phase == Phase::Active {
-            self.verify(work, plan).map(drop)
+            self.verify(work, plan)
         } else {
             self.verify_released(work)
         }
@@ -229,11 +316,28 @@ impl Custody {
     ) -> Result<Arc<RemovalSite>, WorkspaceError> {
         self.can_recover()?;
         if self.phase == Phase::Active {
-            self.remove(work, plan)?;
+            self.verify(work, plan)?;
+            self.remove(work, plan, ReconcileAction::Retry, 0)?;
             self.phase = Phase::Released;
         } else {
             self.verify_released(work)?;
         }
+        Ok(Arc::clone(&self.site))
+    }
+
+    pub(crate) fn continue_removal(
+        &mut self,
+        work: &mut TaskWorkspace,
+        plan: &OutputPlan,
+        action: ReconcileAction,
+    ) -> Result<Arc<RemovalSite>, WorkspaceError> {
+        let progress = self.remaining(work, plan, action)?;
+        self.remove(work, plan, action, progress.removed_entries)?;
+        self.phase = if action == ReconcileAction::Retry {
+            Phase::Released
+        } else {
+            Phase::Discarded
+        };
         Ok(Arc::clone(&self.site))
     }
 }

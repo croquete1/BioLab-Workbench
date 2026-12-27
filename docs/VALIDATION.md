@@ -51,7 +51,7 @@ Os dois módulos `run_ci_*` são validadores locais de relatórios. Estes comand
 |---|---|
 | Binário nativo | Host de rustc, SO de execução e arquitetura do executável coerentes. Executar os testes nesse SO. |
 | Resolução | Conferir as três crates fixadas, respetivas arestas e checksums. Em Linux, a dependência exclusiva de Windows só participa na resolução para todos os alvos. |
-| Cobertura | 15 alvos, pelo menos 398 aprovações Rust em Linux e 393 em Windows, oito omissões com nomes e motivos fixados. Recusar omissão, substituição de nomes ou filtragem. |
+| Cobertura | 15 alvos, pelo menos 406 aprovações Rust em Linux e 401 em Windows, oito omissões com nomes e motivos fixados. Recusar omissão, substituição de nomes ou filtragem. |
 | Continuidade do armazenamento | Criar e abrir diretamente dentro da raiz e numa subpasta. Exigir recusa sem criar o bloqueio ou alterar a cópia. Retirar separadamente cada metade do par, trocar pasta ou bloqueio e criar uma ligação física durante a sincronização. Na escrita de uma saída, alterar a última de 10 000 tarefas antes do bloco seguinte. Exigir a preservação do prefixo. Em Unix, alterar também o marcador mantendo o tamanho. |
 | Decisão do operador | Pré-visualizar e desistir sem alterar o documento. Recusar leitura redirecionada, seleção repetida, ID ou tentativa antiga, fila ocupada, troca de bloqueio e mudança da raiz ou de um marcador alheio. Simular falhas de comunicação antes e depois da gravação. Exigir a comparação integral do cancelamento de 10 000 tentativas e recusar a omissão da última. |
 | Terminal interativo | Exercitar os dois passos de `cargo run --locked --offline --example recovery_review -- --practice`. Com uma fila sintética do próprio teste, abandonar o primeiro pedido, voltar a rever, registar a interrupção e cancelar apenas a segunda de duas tentativas. Conferir ambas as saídas e os documentos completos entre passos. A prova de terminal é complementar aos testes de API e de redirecionamento. |
@@ -106,14 +106,14 @@ cargo test --locked --offline --test exchange_process live_second_child_blocks_d
 cargo test --locked --offline --lib queue::tests::custodied_batch_sync_failure_requires_reopening_without_replaying -- --exact
 ```
 
-Para verificar uma recusa real do SO, usar a [prova adicional](../tests/fixtures/custody_blocked.rs) numa cópia descartável sem privilégios. Requer um filesystem que aplique permissões em Linux e partilha de ficheiros em Windows. A prova não integra os 15 alvos portáteis. Executar `rustfmt --edition 2021 --check tests/fixtures/custody_blocked.rs` e `cargo build --lib --locked --offline --message-format=json`. Com o mesmo compilador, executar o comando seguinte, acrescentando em Windows um argumento `-L dependency=<diretório>` por diretório das dependências `.rlib` indicadas por Cargo em `compiler-artifact` sob `target/debug`. Usar a extensão `.exe` em Windows.
+A [prova nativa de recusa](../tests/fixtures/custody_blocked.rs) integra o alvo `recovery`. Usar uma cópia descartável sem privilégios num sistema de ficheiros que aplique permissões em Linux e partilha de ficheiros em Windows. Para repetir os casos isoladamente, executar na raiz do projeto
 
 ```sh
-rustc --edition 2021 --test -D warnings --extern biolab_core=target/debug/libbiolab_core.rlib -o target/debug/custody_blocked tests/fixtures/custody_blocked.rs
-target/debug/custody_blocked --nocapture
+cargo test --locked --offline --test recovery -- refusal:: --test-threads=1 --nocapture
+cargo test --locked --offline --lib uncertain_start_keeps_original_guards
 ```
 
-Exigir `queue_unchanged=true` nos índices 0 e 1 com recusa de acesso em Linux ou violação de partilha em Windows. Confirmar a recusa da retoma parcial mesmo depois de levantar o impedimento e a limpeza final pelo dono da fixture. Repetir para um lote misto. Uma guarda com remoção interrompida deve permanecer inconclusiva. Conferir a guarda que sobreviveu, registar apenas a ação elegível depois de nova observação e verificar o histórico resultante. Exigir recusa de leitura do histórico enquanto o acesso estiver impedido e, em Linux, recusa de criação na pasta sem escrita. Depois de repor as permissões, preparar nova decisão e verificar o documento publicado.
+Exigir `queue_unchanged=true` nos índices 0 e 1 com recusa de acesso em Linux ou violação de partilha em Windows. A repetição comum deve continuar recusada. Na [continuação explícita](QUEUE.md#continuidade-após-uma-recusa-do-sistema), observar outra recusa a meio, o avanço do inventário apenas por remoção confirmada e a recusa de respostas de outro lote. Confirmar que todas as alterações tardias preservam os restos e que a publicação de uma seleção mista produz uma só transição. Verificar a recusa de leitura do histórico e, em Linux, de escrita no destino sem permissões. Testar também a falha de sincronização da fila após a substituição, a conservação das guardas, a impossibilidade de nova escrita e a reconciliação após reabertura.
 
 ### Quatro percursos do caderno
 

@@ -19,6 +19,7 @@ COMMON = {
     'doc:biolab_core': frozenset((
     )),
     'src/lib.rs': frozenset((
+        'queue::tests::uncertain_start_keeps_original_guards_without_replaying_or_writing_again',
         'queue::change::tests::late_archive_collision_preserves_the_visible_decision_and_recovers_without_replay',
         'queue::change::tests::operator_publication_reports_sync_failure_and_never_undoes_the_visible_change',
         'queue::tests::tracked_lock_changed_during_sync_keeps_visible_state_and_requires_reopening',
@@ -302,6 +303,13 @@ COMMON = {
         'rejects_invalid_input_versions_and_arguments_without_output',
     )),
     'tests/recovery.rs': frozenset((
+        'refusal::archive_io_refusal_during_review_leaves_queue_and_attempts_intact',
+        'refusal::continuation::each_confirmed_unlink_advances_the_original_inventory_once',
+        'refusal::continuation::late_changes_to_remaining_or_removed_entries_revoke_the_continuation',
+        'refusal::continuation::only_original_remainder_and_new_observations_can_complete_a_mixed_batch',
+        'refusal::continuation::refusal_can_repeat_but_stale_observations_and_foreign_guards_cannot_settle',
+        'refusal::operating_system_refusal_never_publishes_a_prefix',
+        'refusal::tracked_terminal_and_interrupted_areas_remain_attributable_after_os_refusal',
         'tracked::assessment::closing_or_editing_the_queue_while_waiting_invalidates_every_selected_observation',
         'tracked::assessment::every_selected_tree_must_be_accounted_for_once_before_the_first_removal',
         'tracked::assessment::exhausted_attempt_and_changed_job_are_not_presented_as_waiting_for_observation',

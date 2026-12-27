@@ -15,11 +15,7 @@ pub struct AttemptId {
     pub attempt: u32,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum ReconcileAction {
-    Retry,
-    Finish,
-}
+pub use crate::workspace::ReconcileAction;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum CustodyCondition {

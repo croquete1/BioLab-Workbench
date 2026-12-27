@@ -1573,6 +1573,103 @@ mod tests {
     }
 
     #[test]
+    fn uncertain_start_keeps_original_guards_without_replaying_or_writing_again() {
+        use crate::recovery::{ReconcileAction, ReconcileRequest, ReleaseError};
+        use crate::workspace::{OutputPlan, Quota};
+        let fixture = Fixture::new();
+        let path = fixture.file();
+        let root = fixture.0.join("areas");
+        fs::create_dir(&root).unwrap();
+        let mut queue = Queue::create_tracked(&path, &root).unwrap();
+        queue
+            .submit_batch(&[("a", "fixture"), ("b", "fixture"), ("later", "fixture")])
+            .unwrap();
+        let plan = || {
+            OutputPlan::new(
+                &["out"],
+                Quota {
+                    max_files: 1,
+                    max_total_bytes: 3,
+                    max_entries: 2,
+                },
+            )
+            .unwrap()
+        };
+        let before = fs::read(&path).unwrap();
+        let wrong = vec![(queue.jobs()[1].clone(), plan())];
+        let error = queue.start_retaining_custody(&root, wrong).err().unwrap();
+        assert!(matches!(error.cause(), ReleaseError::NotCurrentHead));
+        assert_eq!(error.retained_count(), 0);
+        assert_eq!(fs::read(&path).unwrap(), before);
+        assert_eq!(fs::read_dir(&root).unwrap().count(), 0);
+        let prefix = queue
+            .jobs()
+            .iter()
+            .take(2)
+            .map(|job| (job.clone(), plan()))
+            .collect();
+        queue.sync_directory = fail_sync;
+        let error = queue.start_retaining_custody(&root, prefix).err().unwrap();
+        assert_eq!(error.retained_count(), 2);
+        assert!(!format!("{error:?}").contains("areas"));
+        let (cause, mut owners) = error.into_parts();
+        assert!(matches!(
+            cause,
+            ReleaseError::Queue(QueueError::DurabilityUncertain(_))
+        ));
+        assert!(owners[0].write_output(&queue, "out", b"bad").is_err());
+        assert_eq!(queue.jobs()[0].state, State::Running);
+        assert_eq!(queue.jobs()[1].state, State::Running);
+        assert_eq!(queue.jobs()[2].state, State::Queued);
+        drop(queue);
+        let mut queue = Queue::open_tracked(&path).unwrap();
+        assert_eq!(queue.jobs()[0].state, State::Interrupted);
+        assert!(owners[1].write_output(&queue, "out", b"old").is_err());
+        let visible = TrackedSnapshot::parse(&fs::read(&path).unwrap()).unwrap();
+        queue.cancel_reviewed(&visible, &[2]).unwrap();
+        let requests = [
+            ReconcileRequest {
+                id: owners[0].attempt_id(),
+                action: ReconcileAction::Retry,
+            },
+            ReconcileRequest {
+                id: owners[1].attempt_id(),
+                action: ReconcileAction::Finish,
+            },
+        ];
+        let selection = queue
+            .prepare_reconciliation(&root, &mut owners, &requests)
+            .unwrap();
+        let observations = requests
+            .iter()
+            .rev()
+            .map(|req| {
+                selection
+                    .begin_observation(req.id)
+                    .unwrap()
+                    .complete(ProcessCleanup::ConfirmedEmpty)
+            })
+            .collect();
+        selection.record(&mut queue, observations).unwrap();
+        drop(queue);
+        let queue = Queue::open_tracked(&path).unwrap();
+        assert!(queue.inspect_areas(&root).unwrap().areas.is_empty());
+        assert_eq!(
+            queue
+                .jobs()
+                .iter()
+                .map(|j| (j.state, j.attempts))
+                .collect::<Vec<_>>(),
+            [
+                (State::Queued, 1),
+                (State::Cancelled, 1),
+                (State::Queued, 0)
+            ]
+        );
+        assert_eq!(fs::read_dir(&root).unwrap().count(), 0);
+    }
+
+    #[test]
     fn tracked_sync_failure_keeps_the_visible_prefix_and_requires_reopening() {
         use crate::recovery::ReleaseError;
         use crate::workspace::{OutputPlan, Quota};

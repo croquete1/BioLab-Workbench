@@ -7,7 +7,40 @@ use super::{
 };
 use std::collections::BTreeMap;
 use std::fs;
+use std::io;
 use std::path::Path;
+
+/// Só a recusa de um unlink identificado pode deixar uma continuação.
+/// A falta do marcador ou uma verificação falhada nunca dão esse direito.
+pub(super) enum RemovalFailure {
+    Blocked(io::Error),
+    Unverified(WorkspaceError),
+}
+
+impl RemovalFailure {
+    fn unlink(error: io::Error) -> Self {
+        let denied = error.kind() == io::ErrorKind::PermissionDenied
+            || (cfg!(windows) && matches!(error.raw_os_error(), Some(32 | 33)));
+        if denied {
+            Self::Blocked(error)
+        } else {
+            Self::Unverified(error.into())
+        }
+    }
+
+    pub(super) fn into_error(self) -> WorkspaceError {
+        match self {
+            Self::Blocked(error) => error.into(),
+            Self::Unverified(error) => error,
+        }
+    }
+}
+
+impl From<WorkspaceError> for RemovalFailure {
+    fn from(error: WorkspaceError) -> Self {
+        Self::Unverified(error)
+    }
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) struct Entry {
@@ -99,22 +132,29 @@ impl Inventory {
         Ok(())
     }
 
-    pub(super) fn remove(self, work: &TaskWorkspace) -> Result<(), WorkspaceError> {
-        // Na ordem lexical inversa cada filho precede todos os seus prefixos.
-        // Um erro posterior ao primeiro unlink não permite desfazer o prefixo.
-        for (relative, entry) in self.entries.iter().rev() {
+    pub(super) fn remove(mut self, work: &TaskWorkspace) -> Result<(), WorkspaceError> {
+        self.remove_remaining(work)
+            .map_err(RemovalFailure::into_error)
+    }
+
+    pub(super) fn remove_remaining(&mut self, work: &TaskWorkspace) -> Result<(), RemovalFailure> {
+        // Retirar do inventário original apenas depois de o SO confirmar cada
+        // remoção. Na ordem lexical inversa os filhos precedem os seus pais.
+        while let Some((relative, entry)) = self.entries.last_key_value() {
             self.verify_parents(work, relative)?;
             let path = work.path.join(relative);
             entry.verify(&path)?;
             if entry.bytes.is_some() {
-                fs::remove_file(path)?;
+                fs::remove_file(path).map_err(RemovalFailure::unlink)?;
             } else {
-                fs::remove_dir(path)?;
+                fs::remove_dir(path).map_err(RemovalFailure::unlink)?;
             }
+            self.entries.pop_last();
         }
         self.verify_empty(work)?;
-        fs::remove_file(work.path.join(OWNER_MARKER))?;
-        fs::remove_dir(&work.path)?;
+        fs::remove_file(work.path.join(OWNER_MARKER)).map_err(RemovalFailure::unlink)?;
+        // Sem marcador, uma falha já não permite nova tentativa de remoção.
+        fs::remove_dir(&work.path).map_err(WorkspaceError::Io)?;
         Ok(())
     }
 
