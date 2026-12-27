@@ -9,6 +9,7 @@ F02: mais 21 identidades de catálogo, recuperação e processos observadas
 localmente em fab064f, Rust 1.100.1, Linux e Windows.
 F02 #11: exigir também a custódia, limites preventivos e reconfirmação local.
 F02 #11: registo persistente, perda das guardas, diagnóstico e processos reais.
+F02 #11: exigir continuidade da abertura e do bloqueio durante a custódia.
 A prova conjunta exige CI no SHA reconciliado.
 Alterações deliberadas da referência exigem revisão explícita.
 """
@@ -18,6 +19,7 @@ COMMON = {
     )),
     'src/lib.rs': frozenset((
         'queue::change::tests::operator_publication_reports_sync_failure_and_never_undoes_the_visible_change',
+        'queue::tests::tracked_lock_changed_during_sync_keeps_visible_state_and_requires_reopening',
         'queue::tests::tracked_removals_never_replay_after_uncertain_publication',
         'queue::tests::tracked_sync_failure_keeps_the_visible_prefix_and_requires_reopening',
         'queue::tests::custodied_batch_sync_failure_requires_reopening_without_replaying',
@@ -275,6 +277,14 @@ COMMON = {
         'rejects_invalid_input_versions_and_arguments_without_output',
     )),
     'tests/recovery.rs': frozenset((
+        'tracked::storage::a_change_in_the_last_of_ten_thousand_jobs_blocks_the_next_chunk',
+        'tracked::storage::each_output_chunk_and_completion_require_the_original_queue_and_lock',
+        'tracked::storage::extra_link_on_the_lock_prevents_writes_and_implicit_recovery',
+        'tracked::storage::moving_both_original_files_to_a_new_parent_does_not_transfer_an_opening',
+        'tracked::storage::neither_half_of_a_tracked_pair_is_recreated_from_the_other',
+        'tracked::storage::no_creation_or_automatic_reopening_inside_the_area_tree',
+        'tracked::storage::replaced_lock_refuses_publication_and_both_physical_releases',
+        'tracked::storage::surviving_guards_do_not_accept_an_identical_lock_copy_on_reopen',
         'tracked::changes::a_new_candidate_or_replaced_marker_invalidates_the_decision_even_on_another_job',
         'tracked::changes::existing_lock_is_required_and_no_review_holds_it_during_a_decision',
         'tracked::changes::identical_replacements_and_in_place_changes_outside_the_selection_are_refused',
@@ -382,6 +392,9 @@ COMMON = {
 }
 
 LINUX_ONLY = {
+    'tests/recovery.rs': frozenset((
+        'tracked::storage::same_length_marker_edit_on_the_held_descriptor_is_not_a_valid_lock',
+    )),
     'src/lib.rs': frozenset((
         'workspace::tests::entries_on_another_device_are_refused',
     )),

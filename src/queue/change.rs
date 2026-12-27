@@ -4,12 +4,13 @@
 mod tests;
 
 use super::review::describe_scan;
+use super::storage::Origin;
 use super::{
     sync_parent, AreaReview, OpenMode, Queue, QueueError, RecoveryReport, State, TrackedSnapshot,
     MAX_JOBS,
 };
-use crate::workspace::inventory::{scan_root, FileId, RootScan};
-use crate::workspace::{directory_id, WorkspaceError};
+use crate::workspace::inventory::{scan_root, RootScan};
+use crate::workspace::WorkspaceError;
 use std::collections::BTreeSet;
 use std::fmt;
 use std::path::{Path, PathBuf};
@@ -73,43 +74,6 @@ impl std::error::Error for ChangeError {
     }
 }
 
-#[derive(PartialEq, Eq)]
-struct Origin {
-    parent: FileId,
-    file: FileId,
-    lock: FileId,
-}
-
-impl Origin {
-    fn read(queue: &Queue) -> Result<Self, QueueError> {
-        let path = queue.storage_path();
-        let parent = path.parent().ok_or(QueueError::DocumentChanged)?;
-        let parent_id = directory_id(parent).map_err(|_| QueueError::DocumentChanged)?;
-        let root = queue.tracking().ok_or(QueueError::BindingMismatch)?.root;
-        // Um documento e um .lock válidos também podem ter sido copiados
-        // para uma saída. A decisão nunca pode substituir ficheiros da área.
-        let canonical = std::fs::canonicalize(parent)?;
-        for ancestor in canonical.ancestors() {
-            let id = directory_id(ancestor).map_err(|_| QueueError::DocumentChanged)?;
-            if id == root {
-                return Err(QueueError::StorageInsideAreas);
-            }
-            if ancestor == canonical && id != parent_id {
-                return Err(QueueError::DocumentChanged);
-            }
-        }
-        Ok(Self {
-            parent: parent_id,
-            file: queue
-                .tracked
-                .as_ref()
-                .ok_or(QueueError::BindingMismatch)?
-                .source,
-            lock: queue._lock.checked_id(path)?,
-        })
-    }
-}
-
 /// A decisão só pode incidir sobre o lote mostrado. Conservar em memória
 /// também a fila completa e os metadados observados dos outros candidatos.
 #[must_use = "revise a seleção antes de a registar ou abandone a revisão"]
@@ -127,16 +91,13 @@ pub struct ChangeReview {
 impl ChangeReview {
     pub fn prepare(path: &Path, root: &Path, change: QueueChange<'_>) -> Result<Self, ChangeError> {
         let queue = Queue::open_storage(path, sync_parent, OpenMode::Preview)?;
-        let origin = Origin::read(&queue)?;
+        let origin = queue.storage_origin()?;
         let (ids, destination) = select(queue.jobs(), change)?;
         let snapshot = TrackedSnapshot::from_open_queue(&queue)?;
         let root = std::path::absolute(root).map_err(QueueError::Io)?;
         let scan = scan_root(&root, Some(snapshot.tracking.root))?;
         let report = describe_scan(snapshot.jobs(), &snapshot.tracking, scan.clone());
         queue.check_document()?;
-        if Origin::read(&queue)? != origin {
-            return Err(ChangeError::Changed);
-        }
         Ok(Self {
             path: queue.path.clone(),
             root,
@@ -181,7 +142,7 @@ impl ChangeReview {
 
     fn record_with_sync(self, sync: fn(&Path) -> std::io::Result<()>) -> Result<(), ChangeError> {
         let mut queue = Queue::open_storage(&self.path, sync, OpenMode::Record)?;
-        if Origin::read(&queue)? != self.origin
+        if queue.storage_origin()? != self.origin
             || queue.jobs != self.snapshot.jobs
             || queue.tracking() != Some(&self.snapshot.tracking)
             || scan_root(&self.root, Some(self.snapshot.tracking.root))? != self.scan
@@ -191,9 +152,6 @@ impl ChangeReview {
         // Mesmas garantias do sidecar da abertura normal, sem inicialização.
         queue._lock.sync_existing(&self.path)?;
         queue.check_document()?;
-        if Origin::read(&queue)? != self.origin {
-            return Err(ChangeError::Changed);
-        }
         let ids: Vec<_> = self.ids.iter().copied().collect();
         match self.destination {
             State::Interrupted => queue.interrupt_batch(&ids)?,
@@ -203,9 +161,10 @@ impl ChangeReview {
         queue
             .check_document()
             .map_err(ChangeError::PublishedUnconfirmed)?;
-        let current = Origin::read(&queue).map_err(ChangeError::PublishedUnconfirmed)?;
-        if current.parent != self.origin.parent
-            || current.lock != self.origin.lock
+        let current = queue
+            .storage_origin()
+            .map_err(ChangeError::PublishedUnconfirmed)?;
+        if current.site != self.origin.site
             || queue.tracking() != Some(&self.snapshot.tracking)
             || !matches_projection(
                 self.snapshot.jobs(),

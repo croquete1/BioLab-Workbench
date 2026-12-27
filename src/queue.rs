@@ -15,6 +15,7 @@ pub use change::{
 };
 pub use diff::{describe_tracked_reopening, ChangedField, JobDifference, ReopeningDifferences};
 pub use review::{AreaReview, AreaStatus, AttemptInfo, RecoveryReport};
+pub(crate) use storage::StorageSite;
 use storage::{OpenMode, TrackedFile};
 pub(crate) use tracked::Binding;
 use tracked::Tracking;
@@ -398,17 +399,18 @@ impl LockGuard {
         })
     }
 
+    fn marker_options() -> fs::OpenOptions {
+        let mut options = fs::OpenOptions::new();
+        options.read(true).write(true).create_new(true);
+        options
+    }
+
     fn acquire_with_sync(
         queue: &Path,
         sync: fn(&fs::File, &Path) -> io::Result<()>,
     ) -> Result<Self, QueueError> {
         let path = Self::path(queue);
-        let (file, created) = match fs::OpenOptions::new()
-            .read(true)
-            .write(true)
-            .create_new(true)
-            .open(&path)
-        {
+        let (file, created) = match Self::marker_options().open(&path) {
             Ok(file) => (file, true),
             Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {
                 // Não disputar o lock de um ficheiro ainda vazio/parcial:
@@ -501,12 +503,8 @@ impl Queue {
             .into());
         }
         let reviewing = matches!(mode, OpenMode::Preview | OpenMode::Record);
-        let lock = if reviewing {
-            LockGuard::existing(&path, matches!(mode, OpenMode::Record))?
-        } else {
-            LockGuard::acquire(&path)?
-        };
-        let (jobs, tracked) = mode.load(&path)?;
+        let lock = mode.lock(&path)?;
+        let (jobs, tracked) = mode.load(&path, &lock)?;
         let next_id = jobs.last().map_or(1, |job| job.id + 1);
         let keys = jobs
             .iter()
@@ -1107,7 +1105,7 @@ impl Queue {
         // A alteração preparada só passa para a memória após a substituição.
         // Não clonar as tarefas que não mudam; manter o mesmo protocolo de I/O.
         if let Some(file) = &mut self.tracked {
-            file.publish(&self.path, &self.jobs, text, replacement)?;
+            file.publish(&self.path, &self._lock, text, replacement)?;
         } else if replacement.is_some() {
             return Err(QueueError::BindingMismatch);
         } else {
@@ -1115,9 +1113,9 @@ impl Queue {
         }
         apply(self);
         self.next_id = self.jobs.last().map_or(1, |job| job.id + 1);
-        if let Err(error) = (self.sync_directory)(&self.path) {
+        if let Err(error) = self.confirm_publication() {
             self.reopen_required = true;
-            return Err(QueueError::DurabilityUncertain(error));
+            return Err(error);
         }
         Ok(())
     }
@@ -1610,6 +1608,40 @@ mod tests {
         let queue = Queue::open_tracked(&path).unwrap();
         let review = queue.inspect_areas(&root).unwrap();
         assert_eq!((review.pending_terminal, review.matching_metadata), (2, 2));
+    }
+
+    #[test]
+    fn tracked_lock_changed_during_sync_keeps_visible_state_and_requires_reopening() {
+        fn change_lock(path: &Path) -> io::Result<()> {
+            sync_parent(path)?;
+            fs::hard_link(LockGuard::path(path), path.with_extension("alias"))
+        }
+        let fixture = Fixture::new();
+        let path = fixture.file();
+        let root = fixture.0.join("areas");
+        fs::create_dir(&root).unwrap();
+        let mut queue = Queue::create_tracked(&path, &root).unwrap();
+        queue.sync_directory = change_lock;
+        assert!(matches!(
+            queue.submit("a", "fixture"),
+            Err(QueueError::DurabilityUncertain(_))
+        ));
+        let visible = fs::read(&path).unwrap();
+        assert_eq!(
+            queue.jobs(),
+            TrackedSnapshot::parse(&visible).unwrap().jobs()
+        );
+        assert_eq!(queue.get(1).unwrap().key, "a");
+        fs::remove_file(path.with_extension("alias")).unwrap();
+        assert!(matches!(
+            queue.submit("b", "fixture"),
+            Err(QueueError::ReopenRequired)
+        ));
+        assert_eq!(fs::read(&path).unwrap(), visible);
+        drop(queue);
+        let mut fresh = Queue::open_tracked(&path).unwrap();
+        assert_eq!(fresh.submit("a", "fixture").unwrap(), 1);
+        assert_eq!(fresh.submit("b", "fixture").unwrap(), 2);
     }
 
     #[test]

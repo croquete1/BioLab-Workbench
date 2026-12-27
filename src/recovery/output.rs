@@ -23,6 +23,9 @@ fn check_attempt(queue: &Queue, running: &Job, opening: &Arc<()>) -> Result<(), 
         return Err(ReleaseError::Observation(RecoveryError::DifferentOpening));
     }
     queue.check_running(running)?;
+    // A tentativa em memória continua igual mesmo que o ficheiro persistido
+    // ou o bloqueio sejam substituídos entre entregas.
+    queue.check_document()?;
     Ok(())
 }
 
@@ -37,7 +40,6 @@ impl CustodiedAttempt {
     ) -> Result<OutputStream<'_>, ReleaseError> {
         let guard = &mut self.guard;
         check_attempt(queue, &guard.running, &self.opening)?;
-        queue.check_document()?;
         let writer = guard
             .custody
             .begin(&guard.workspace, &guard.plan, relative, declared)?;

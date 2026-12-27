@@ -6,7 +6,8 @@ mod output;
 pub use output::{OutputStream, MAX_OUTPUT_CHUNK_BYTES};
 
 use crate::queue::{
-    Binding, InterruptedAttempt, Job, ProcessCleanup, Queue, QueueError, RecoveryError, MAX_JOBS,
+    Binding, InterruptedAttempt, Job, ProcessCleanup, Queue, QueueError, RecoveryError,
+    StorageSite, MAX_JOBS,
 };
 use crate::workspace::{Custody, OutputPlan, RemovalSite, TaskWorkspace, WorkspaceError};
 use std::collections::HashSet;
@@ -65,6 +66,7 @@ impl std::error::Error for ReleaseError {
 #[must_use = "a área sob guarda exige libertação ou reconciliação explícita"]
 pub struct GuardedAttempt {
     source: PathBuf,
+    site: Option<StorageSite>,
     running: Job,
     workspace: TaskWorkspace,
     plan: OutputPlan,
@@ -199,6 +201,7 @@ impl GuardedAttempt {
         };
         Ok(Self {
             source: queue.storage_path().to_owned(),
+            site: queue.storage_site(),
             running,
             workspace,
             plan,
@@ -208,7 +211,7 @@ impl GuardedAttempt {
     }
 
     fn check_binding(&self, queue: &Queue) -> Result<(), ReleaseError> {
-        if queue.storage_path() != self.source {
+        if queue.storage_path() != self.source || queue.storage_site() != self.site {
             return Err(ReleaseError::DifferentJob);
         }
         queue.check_binding(

@@ -281,13 +281,13 @@ impl Queue {
     }
 
     /// Cria uma fila distinta, ligada a uma raiz local já existente e estável.
-    /// Um destino ocupado nunca é convertido ou substituído.
+    /// O destino e o respetivo bloqueio têm de ser novos e exteriores à raiz.
     pub fn create_tracked(path: &Path, root: &Path) -> Result<Self, QueueError> {
         let id = directory_id(root).map_err(|_| QueueError::BindingMismatch)?;
         Self::open_storage(path, sync_parent, OpenMode::Create(id))
     }
 
-    /// Requer o ficheiro existente. Não precisa de acesso à área para registar
+    /// Requer a fila e o bloqueio existentes. Não precisa de acesso à área para registar
     /// a interrupção e não interpreta a ausência da área como libertação.
     pub fn open_tracked(path: &Path) -> Result<Self, QueueError> {
         Self::open_storage(path, sync_parent, OpenMode::Existing)

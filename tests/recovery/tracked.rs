@@ -1,6 +1,8 @@
 //! Fila com áreas. Os produtores são apenas escritas sintéticas locais.
 #[path = "tracked/changes.rs"]
 mod changes;
+#[path = "tracked/storage.rs"]
+mod storage;
 
 use super::{plan, EMPTY, QUOTA};
 use biolab_core::queue::{
