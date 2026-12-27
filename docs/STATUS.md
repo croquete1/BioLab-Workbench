@@ -18,6 +18,8 @@ Aceitação definida antes da alteração
 - Resolver num único lote as retomas e a limpeza terminal com guardas originais. Conferir todas as observações e inventários antes de remover. Publicar a fila e as associações em conjunto. Provar recusa, nova tentativa após falha do SO e conservação das restantes áreas.
 - Permitir ao operador conferir o percurso completo a partir de fotografias locais, com tentativas e seleções explícitas. Incluir os casos em que ficam áreas pendentes. Recusar alterações a tarefas alheias ou a passos intermédios. Nenhuma fotografia restitui a guarda ou constitui prova de saída.
 
+Extensão da mesma reserva em `0e33c0338455ae937907be6af9498ee682211cf7`. Incluir a leitura e publicação exclusiva de capturas na CLI e em `src/queue/history/`, com integração opcional na decisão do operador. Antes de gravar, recusar entradas ou destinos trocados, existentes ou dentro da raiz. A desistência não cria documentos. Separar a publicação da fila da entrega da captura. Em caso de falha tardia, recuperar a prova a partir da fila visível sem reaplicar a decisão.
+
 ## F02.2 · Armazenamento durante a custódia
 
 Continuação local da reserva #11 pelo agente em `codex/f02-11-supervisao-nativa`, base `59d6e826b598e05fefa8d91c84acb31074b3ce14`, referência local de main `6fc9b2ace7e4bc77f627f80f83c955e0c932fe49`. Fila Rust, persistência, escrita por blocos, testes da recuperação, cobertura e documentação. Mantém-se o percurso local sem consultas remotas, GitHub Actions ou publicação.

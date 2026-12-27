@@ -42,19 +42,19 @@ class RustCITests(unittest.TestCase):
                 totals = ci.verify_output(fixture(platform, grow=grow), platform)
                 self.assertEqual(len(totals), 15)
                 self.assertEqual(sum(value[1] for value in totals.values()), 8)
-                self.assertEqual(totals['src/lib.rs'][0], 105 + int(grow))
-                self.assertEqual(totals['src/main.rs'], (18, 0))
+                self.assertEqual(totals['src/lib.rs'][0], 106 + int(grow))
+                self.assertEqual(totals['src/main.rs'], (19, 0))
                 self.assertEqual(totals['tests/queue.rs'][0], 48 if platform == 'linux' else 46)
                 self.assertEqual(totals['tests/exchange_process.rs'][0], 19)
-                self.assertEqual(totals['tests/queue_cli.rs'], (28, 0))
-                self.assertEqual(totals['tests/recovery.rs'], (73 if platform == 'linux' else 72, 0))
+                self.assertEqual(totals['tests/queue_cli.rs'], (29, 0))
+                self.assertEqual(totals['tests/recovery.rs'], (76 if platform == 'linux' else 75, 0))
                 self.assertEqual(totals['tests/workspace.rs'][0], 31 if platform == 'linux' else 29)
 
     def test_missing_or_reduced_target_cannot_be_compensated(self):
         data = fixture(grow=True)
         name = sorted(ci.required_successes('linux')['src/main.rs'])[0]
         reduced = data.replace(f'test {name} ... ok\n', '').replace(
-            'running 18 tests', 'running 17 tests', 1).replace('18 passed;', '17 passed;', 1)
+            'running 19 tests', 'running 18 tests', 1).replace('19 passed;', '18 passed;', 1)
         with self.assertRaisesRegex(ValueError, 'piso'):
             ci.verify_output(reduced, 'linux')
         start = data.index('Running tests/adapter_cli.rs')
@@ -88,7 +88,7 @@ class RustCITests(unittest.TestCase):
 
     def test_malformed_duplicate_and_missing_results(self):
         data = fixture()
-        for altered in (data.replace('105 passed;', '104 passed;'),
+        for altered in (data.replace('106 passed;', '105 passed;'),
                         data.replace('test result: ok.', 'test result: unfamiliar.', 1),
                         data.replace('Running unittests src/main.rs', 'Running unittests src/lib.rs'),
                         data.rsplit('test result:', 1)[0], ''):
@@ -119,7 +119,7 @@ class RustCITests(unittest.TestCase):
             run.assert_not_called()
 
     def test_success_identity_baselines_and_platform_differences(self):
-        for platform, expected in (('linux', 373), ('win32', 368)):
+        for platform, expected in (('linux', 379), ('win32', 374)):
             required = ci.required_successes(platform)
             self.assertEqual(set(required), set(ci.MIN_PASSED))
             self.assertEqual(sum(map(len, required.values())), expected)

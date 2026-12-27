@@ -1,9 +1,10 @@
-//! Diagnóstico só de leitura. As fotografias chegam por stdin e a raiz é
+//! Diagnóstico sem alteração da fila. A entrada é local e a raiz é
 //! sempre indicada localmente pelo operador, nunca pelo documento.
 mod history;
 
 use super::{
-    append_queue_json, append_workspace_inventory_json, invalid, read_bounded, CliError, USAGE,
+    append_queue_json, append_workspace_inventory_json, history_options::HistoryOptions, invalid,
+    read_bounded, CliError, USAGE,
 };
 use biolab_core::{queue, recovery_view, workspace, SCHEMA_VERSION};
 use std::ffi::OsString;
@@ -23,7 +24,7 @@ enum Format {
 }
 
 enum Request {
-    History(history::Request),
+    History(history::Request, HistoryOptions),
     Jobs(Format),
     Check(Format),
     Diff(usize),
@@ -34,6 +35,7 @@ enum Request {
 
 fn parse(command: &str, mut args: impl Iterator<Item = OsString>) -> Result<Request, CliError> {
     let version = args.next().ok_or_else(|| invalid(USAGE))?;
+    let mut args = args.peekable();
     let root = |value: Option<OsString>| {
         value
             .filter(|s| !s.is_empty())
@@ -51,7 +53,8 @@ fn parse(command: &str, mut args: impl Iterator<Item = OsString>) -> Result<Requ
         | "check-tracked-history"
         | "describe-recovery-history"
         | "review-recovery-history" => {
-            Request::History(history::Request::parse(command, &mut args)?)
+            let files = HistoryOptions::parse(&mut args).ok_or_else(|| invalid(USAGE))?;
+            Request::History(history::Request::parse(command, &mut args)?, files)
         }
         "describe-queue" => Request::Jobs(Format::Legacy),
         "describe-tracked-queue" => Request::Jobs(Format::Tracked),
@@ -91,7 +94,7 @@ pub(super) fn response(
     let mut output = String::new();
     let unavailable = |_| invalid("raiz de áreas inválida ou inventário inconclusivo");
     match parse(command, args)? {
-        Request::History(request) => request.response(input),
+        Request::History(request, files) => request.response(input, files),
         Request::Jobs(Format::Legacy) => {
             let bytes = read_bounded(input, queue::MAX_FILE_BYTES as usize)?;
             let jobs = queue::parse_document(&bytes).map_err(|error| invalid(error.to_string()))?;

@@ -180,12 +180,16 @@ fn valid_name(name: &str) -> bool {
         && !is_windows_reserved(name)
 }
 
-fn is_windows_reserved(name: &str) -> bool {
-    let stem = name.split('.').next().unwrap_or("");
-    matches!(stem, "con" | "prn" | "aux" | "nul")
-        || ((stem.starts_with("com") || stem.starts_with("lpt"))
-            && stem.len() == 4
-            && stem.as_bytes()[3].is_ascii_digit())
+pub(crate) fn is_windows_reserved(name: &str) -> bool {
+    let stem = name.split('.').next().unwrap_or("").trim_end_matches(' ');
+    ["con", "prn", "aux", "nul", "conin$", "conout$"]
+        .iter()
+        .any(|device| stem.eq_ignore_ascii_case(device))
+        || stem.get(..3).is_some_and(|port| {
+            (port.eq_ignore_ascii_case("com") || port.eq_ignore_ascii_case("lpt"))
+                && ((stem.len() == 4 && stem.as_bytes()[3].is_ascii_digit())
+                    || matches!(&stem[3..], "¹" | "²" | "³"))
+        })
 }
 
 /// Valida um caminho de saída relativo, separado por `/`, e devolve os componentes.
@@ -207,7 +211,7 @@ pub fn parse_output_path(relative: &str) -> Result<Vec<&str>, WorkspaceError> {
     Ok(parts)
 }
 
-fn unique_suffix() -> String {
+pub(crate) fn unique_suffix() -> String {
     static COUNTER: AtomicU64 = AtomicU64::new(0);
     let nanos = SystemTime::now()
         .duration_since(UNIX_EPOCH)

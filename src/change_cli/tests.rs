@@ -74,6 +74,92 @@ impl Fixture {
 }
 
 #[test]
+fn interactive_history_requires_confirmation_and_leaves_prior_files_untouched() {
+    use biolab_core::queue::history::{read_history_file, RecoveryHistory};
+    let fixture = Fixture::new(2);
+    let first = fixture.path.with_extension("before.tsv");
+    let last = fixture.path.with_extension("after.tsv");
+    let run = |options: &[&str], action: &[&str], terminal, mut answer: &[u8]| {
+        let mut args = fixture.args(action).collect::<Vec<_>>();
+        args.splice(1..1, options.iter().map(OsString::from));
+        let mut out = Vec::new();
+        let mut errors = Vec::new();
+        let code = record(
+            args.into_iter(),
+            terminal,
+            &mut answer,
+            &mut out,
+            &mut errors,
+        );
+        let text = String::from_utf8([out, errors].concat()).unwrap();
+        for secret in [
+            "internal",
+            "private",
+            "attempt-",
+            first.to_str().unwrap(),
+            last.to_str().unwrap(),
+        ] {
+            assert!(!text.contains(secret));
+        }
+        (code, text)
+    };
+    let initial = fixture.bytes();
+    let action = ["interrupt"];
+    let output = ["--output", first.to_str().unwrap()];
+    for (terminal, answer, code) in [(false, b"INTERROMPER 2\n".as_slice(), 2), (true, b"q\n", 4)] {
+        assert_eq!(run(&output, &action, terminal, answer).0, code);
+        assert_eq!(fixture.bytes(), initial);
+        assert!(!first.try_exists().unwrap());
+    }
+    let (code, message) = run(&output, &action, true, b"INTERROMPER 2\n");
+    assert_eq!(code, 0, "{message}");
+    assert!(message.contains("captura privada"));
+    assert!(message.contains("Sem --input"));
+    assert!(message.contains("Histórico guardado e conferido"));
+    let interrupted = fixture.bytes();
+    let preserved = read_history_file(&first).unwrap();
+    let target = ["cancel", "2/1"];
+    assert_eq!(run(&output, &target, true, b"CANCELAR 1\n").0, 3);
+    assert_eq!(
+        run(
+            &["--input", first.to_str().unwrap()],
+            &target,
+            true,
+            b"CANCELAR 1\n"
+        )
+        .0,
+        2
+    );
+    assert_eq!(fixture.bytes(), interrupted);
+    let options = [
+        "--input",
+        first.to_str().unwrap(),
+        "--output",
+        last.to_str().unwrap(),
+    ];
+    assert_eq!(run(&options, &target, true, b"CANCELAR 2\n").0, 4);
+    assert_eq!(fixture.bytes(), interrupted);
+    assert!(!last.try_exists().unwrap());
+    assert_eq!(run(&options, &target, true, b"CANCELAR 1\n").0, 0);
+    assert_eq!(read_history_file(&first).unwrap(), preserved);
+    let history = RecoveryHistory::parse(&read_history_file(&last).unwrap()).unwrap();
+    assert_eq!(history.steps().len(), 2);
+    assert_eq!(history.attempts()[0].current, State::Interrupted);
+    assert_eq!(history.attempts()[1].current, State::Cancelled);
+    let mut error = Vec::new();
+    assert_eq!(
+        report_change_error(
+            &mut error,
+            ChangeError::PublishedWithoutHistory(
+                biolab_core::queue::history::HistoryError::DestinationChanged
+            )
+        ),
+        5
+    );
+    assert!(String::from_utf8(error).unwrap().contains("sem repetir"));
+}
+
+#[test]
 fn operator_confirms_interruption_and_cancellation_one_page_at_a_time() {
     let fixture = Fixture::new(PAGE_SIZE + 1);
     let before = fixture.bytes();

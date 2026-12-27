@@ -20,7 +20,7 @@ pub enum Capture<'a> {
     },
 }
 
-struct Prepared<'a> {
+pub(super) struct Prepared<'a> {
     previous: &'a str,
     decision: &'a str,
     expected: Option<RecoveryHistory>,
@@ -38,7 +38,7 @@ fn identity(queue: &Queue) -> Result<[FileId; 3], HistoryError> {
 }
 
 impl<'a> Capture<'a> {
-    fn prepare(self) -> Result<Prepared<'a>, HistoryError> {
+    pub(super) fn prepare(self) -> Result<Prepared<'a>, HistoryError> {
         match self {
             Self::Begin => Ok(Prepared {
                 previous: "",
@@ -74,7 +74,7 @@ impl<'a> Capture<'a> {
 }
 
 impl Prepared<'_> {
-    fn capture(mut self, queue: &Queue, root: &Path) -> Result<String, HistoryError> {
+    pub(super) fn capture(mut self, queue: &Queue, root: &Path) -> Result<String, HistoryError> {
         queue
             .check_root(root)
             .map_err(|_| HistoryError::Unavailable)?;
@@ -89,6 +89,32 @@ impl Prepared<'_> {
             history.verify(&current, ids)?;
             count = history.steps.len();
         }
+        let output = self.encode(&current, ids, count)?;
+        queue
+            .check_root(root)
+            .map_err(|_| HistoryError::Unavailable)?;
+        queue
+            .check_document()
+            .map_err(|_| HistoryError::Unavailable)?;
+        Ok(output)
+    }
+
+    pub(super) fn check_capacity(&self) -> Result<(), HistoryError> {
+        let expected = self.expected.as_ref().ok_or(HistoryError::Format)?;
+        let mut ids = expected.observed_ids;
+        // A identidade do documento novo só existe depois da substituição.
+        // Reservar o maior comprimento possível no mesmo volume.
+        ids[2].1 = u64::MAX;
+        self.encode(&expected.snapshot, ids, expected.steps.len())
+            .map(drop)
+    }
+
+    pub(super) fn encode(
+        &self,
+        current: &TrackedSnapshot,
+        ids: [FileId; 3],
+        count: usize,
+    ) -> Result<String, HistoryError> {
         let document = current
             .tracking
             .encode(&serialize(current.jobs()))
@@ -113,12 +139,6 @@ impl Prepared<'_> {
         }
         output.push_str(&storage);
         output.push_str(&document);
-        queue
-            .check_root(root)
-            .map_err(|_| HistoryError::Unavailable)?;
-        queue
-            .check_document()
-            .map_err(|_| HistoryError::Unavailable)?;
         Ok(output)
     }
 }

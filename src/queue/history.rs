@@ -1,10 +1,14 @@
 //! Histórico de recuperação local. Cada passo descreve uma alteração já
 //! observada. A projeção não abre uma fila para escrita nem produz guardas.
 mod capture;
+mod files;
 mod protocol;
+mod record;
 
 pub use capture::Capture;
+pub use files::{read_history_file, save_capture, save_report};
 pub use protocol::{parse_attempt, MAX_HISTORY_BYTES, MAX_HISTORY_STEPS};
+pub(super) use record::HistoryPlan;
 
 use super::{
     change::select, diff::compare_snapshots, AreaStatus, ChangedField, Job, QueueChange, State,
@@ -29,6 +33,10 @@ pub enum HistoryError {
     },
     Unavailable,
     CurrentChanged,
+    InputChanged,
+    DestinationChanged,
+    FileUnavailable,
+    PublishedUnconfirmed,
 }
 
 impl HistoryError {
@@ -39,6 +47,8 @@ impl HistoryError {
                 | Self::DifferentStorage(_)
                 | Self::DifferentJob { .. }
                 | Self::CurrentChanged
+                | Self::InputChanged
+                | Self::DestinationChanged
         )
     }
 }
@@ -67,6 +77,14 @@ impl fmt::Display for HistoryError {
             }
             Self::Unavailable => out.write_str("fila ou inventário local indisponível"),
             Self::CurrentChanged => out.write_str("a fila atual diverge da última fotografia"),
+            Self::InputChanged => out.write_str("a captura de entrada mudou durante a revisão"),
+            Self::DestinationChanged => out.write_str("o destino já existe ou a pasta mudou"),
+            Self::FileUnavailable => {
+                out.write_str("ficheiro local indisponível ou localização inválida")
+            }
+            Self::PublishedUnconfirmed => {
+                out.write_str("o destino foi criado. Confira os ficheiros antes de repetir")
+            }
         }
     }
 }

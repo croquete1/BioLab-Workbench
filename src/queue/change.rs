@@ -3,6 +3,7 @@
 #[cfg(test)]
 mod tests;
 
+use super::history::{HistoryError, HistoryPlan};
 use super::review::describe_scan;
 use super::storage::Origin;
 use super::{
@@ -13,6 +14,7 @@ use crate::workspace::inventory::{scan_root, RootScan};
 use crate::workspace::WorkspaceError;
 use std::collections::BTreeSet;
 use std::fmt;
+use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 
 #[derive(Clone, Copy, Debug)]
@@ -30,6 +32,8 @@ pub enum ChangeError {
     Empty,
     RunningJobs,
     Changed,
+    History(HistoryError),
+    PublishedWithoutHistory(HistoryError),
     /// A substituição já ocorreu. Reinspecionar, sem repetir o pedido.
     PublishedUnconfirmed(QueueError),
 }
@@ -57,6 +61,10 @@ impl fmt::Display for ChangeError {
             Self::Empty => f.write_str("nenhuma tarefa selecionada para esta alteração"),
             Self::RunningJobs => f.write_str("reveja primeiro as interrupções das tarefas em curso"),
             Self::Changed => f.write_str("a fila, o bloqueio ou as áreas mudaram durante a revisão"),
+            Self::History(error) => error.fmt(f),
+            Self::PublishedWithoutHistory(_) => f.write_str(
+                "fila já gravada. Confirmação do histórico em falta. Confira os ficheiros sem repetir a decisão",
+            ),
             Self::PublishedUnconfirmed(_) => f.write_str(
                 "fila substituída sem confirmação final. Confira a fila antes de qualquer nova decisão",
             ),
@@ -69,6 +77,7 @@ impl std::error::Error for ChangeError {
         match self {
             Self::Queue(error) | Self::PublishedUnconfirmed(error) => Some(error),
             Self::Inspection(error) => Some(error),
+            Self::History(error) | Self::PublishedWithoutHistory(error) => Some(error),
             _ => None,
         }
     }
@@ -86,6 +95,7 @@ pub struct ChangeReview {
     report: RecoveryReport,
     ids: BTreeSet<u64>,
     destination: State,
+    history: Option<HistoryPlan>,
 }
 
 impl ChangeReview {
@@ -107,7 +117,42 @@ impl ChangeReview {
             report,
             ids,
             destination,
+            history: None,
         })
+    }
+
+    /// O histórico acompanha a decisão já preparada. Não escolhe as tarefas
+    /// nem substitui a revisão. A desistência não cria qualquer ficheiro.
+    pub fn with_history(
+        mut self,
+        previous: Option<&Path>,
+        destination: &Path,
+    ) -> Result<Self, ChangeError> {
+        if self.history.is_some() {
+            return Err(ChangeError::Changed);
+        }
+        let decision = match self.destination {
+            State::Interrupted => "interrupt".to_owned(),
+            State::Cancelled => {
+                let mut line = "cancel".to_owned();
+                for (job, _) in self.selected() {
+                    write!(line, "\t{}/{}", job.job_id, job.attempt).expect("texto em memória");
+                }
+                line
+            }
+            _ => return Err(ChangeError::Changed),
+        };
+        self.history = Some(
+            HistoryPlan::new(
+                &self.snapshot,
+                self.origin.observed_ids(),
+                decision,
+                previous,
+                destination,
+            )
+            .map_err(ChangeError::History)?,
+        );
+        Ok(self)
     }
 
     pub fn report(&self) -> &RecoveryReport {
@@ -145,12 +190,22 @@ impl ChangeReview {
         if queue.storage_origin()? != self.origin
             || queue.jobs != self.snapshot.jobs
             || queue.tracking() != Some(&self.snapshot.tracking)
-            || scan_root(&self.root, Some(self.snapshot.tracking.root))? != self.scan
         {
             return Err(ChangeError::Changed);
         }
         // Mesmas garantias do sidecar da abertura normal, sem inicialização.
         queue._lock.sync_existing(&self.path)?;
+        let history = self
+            .history
+            .as_ref()
+            .map(HistoryPlan::stage)
+            .transpose()
+            .map_err(ChangeError::History)?;
+        // A preparação de um histórico longo pode demorar. Conferir as áreas
+        // depois dessa leitura e imediatamente antes da decisão.
+        if scan_root(&self.root, Some(self.snapshot.tracking.root))? != self.scan {
+            return Err(ChangeError::Changed);
+        }
         queue.check_document()?;
         let ids: Vec<_> = self.ids.iter().copied().collect();
         match self.destination {
@@ -176,6 +231,11 @@ impl ChangeReview {
             return Err(ChangeError::PublishedUnconfirmed(
                 QueueError::DocumentChanged,
             ));
+        }
+        if let Some(history) = history {
+            history
+                .publish(&queue, &self.root)
+                .map_err(ChangeError::PublishedWithoutHistory)?;
         }
         Ok(())
     }

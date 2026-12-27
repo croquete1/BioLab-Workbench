@@ -2,6 +2,9 @@
 //! fila e as suas guardas mantêm-se noutro processo e noutro diretório.
 use super::{launch, with_supervisor_loss};
 use crate::{ChildGuard, FIXTURE_TIMEOUT};
+use biolab_core::queue::history::{
+    read_history_file, save_capture, Capture, HistoryError, RecoveryHistory,
+};
 use biolab_core::queue::{
     check_tracked_reopening, ProcessCleanup, Queue, QueueError, RecoveryError, State,
     TrackedSnapshot,
@@ -15,6 +18,31 @@ use std::time::{Duration, Instant};
 
 fn temporary() -> TaskWorkspace {
     TaskWorkspace::create(&std::env::temp_dir(), "observer-loss").unwrap()
+}
+
+fn extend(prior: &[u8], decision: &str, queue: &Queue, areas: &Path) -> String {
+    Capture::After {
+        previous: prior,
+        decision,
+    }
+    .from_queue(queue, areas)
+    .unwrap()
+}
+
+fn verify_history(raw: &str, path: &Path, areas: &Path, reconciled: bool) {
+    let history = RecoveryHistory::parse(raw.as_bytes())
+        .unwrap()
+        .inspect_current(path, areas)
+        .unwrap();
+    let remaining = if reconciled { 0 } else { 2 };
+    assert_eq!(history.steps().len(), if reconciled { 3 } else { 2 });
+    assert_eq!(history.pending(), remaining);
+    assert_eq!(history.local().unwrap().matching, remaining);
+    assert_eq!(history.attempts()[1].cancelled_at, Some(2));
+    for row in history.attempts() {
+        assert_eq!(row.interrupted_at, Some(1));
+        assert_eq!(row.released_at, reconciled.then_some(3));
+    }
 }
 
 fn check_payloads(areas: &Path, snapshot: &TrackedSnapshot) {
@@ -42,6 +70,7 @@ fn two_observer_losses_require_both_witnesses_before_mixed_reconciliation() {
         partial.append(&queue, b"p").unwrap();
         drop(partial);
         let before = fs::read(&path).unwrap();
+        let start = Capture::Begin.from_queue(&queue, &areas).unwrap();
         let ((outcome, right), left) = with_supervisor_loss("witness", trees[0].path(), || {
             with_supervisor_loss(mode, trees[1].path(), || {
                 drop(queue);
@@ -49,7 +78,9 @@ fn two_observer_losses_require_both_witnesses_before_mixed_reconciliation() {
                 let after = fs::read(&path).unwrap();
                 let pair = [before.as_slice(), b"===\n", &after].concat();
                 let snapshot = TrackedSnapshot::parse_reopening(&pair).unwrap().unwrap();
+                let interruption = extend(start.as_bytes(), "interrupt", &queue, &areas);
                 queue.cancel_reviewed(&snapshot, &[2]).unwrap();
+                let history = extend(interruption.as_bytes(), "cancel\t2/1", &queue, &areas);
                 let cancelled = fs::read(&path).unwrap();
                 let unknown = ProcessCleanup::Unconfirmed;
                 assert!(matches!(
@@ -63,14 +94,20 @@ fn two_observer_losses_require_both_witnesses_before_mixed_reconciliation() {
                 check_payloads(&areas, &TrackedSnapshot::parse(&cancelled).unwrap());
                 let retry = a.recovery(&queue).unwrap();
                 let terminal = b.terminal(&queue).unwrap();
-                (queue, retry, terminal, cancelled)
+                (queue, retry, terminal, cancelled, history)
             })
         });
-        let (mut queue, retry, terminal, cancelled) = outcome;
+        let (mut queue, retry, terminal, cancelled, mut history) = outcome;
         assert_eq!(left, ProcessCleanup::ConfirmedEmpty);
         let result = queue.reconcile_custodied(vec![(retry, left)], vec![(terminal, right)]);
+        let change = Capture::After {
+            previous: history.as_bytes(),
+            decision: "reconcile\tretry/1/1\tfinish/2/1",
+        }
+        .from_queue(&queue, &areas);
         if mode == "witness" {
             result.unwrap();
+            history = change.unwrap();
             assert_eq!(queue.get(1).unwrap().state, State::Queued);
             assert_eq!(fs::read_dir(&areas).unwrap().count(), 0);
         } else {
@@ -79,11 +116,13 @@ fn two_observer_losses_require_both_witnesses_before_mixed_reconciliation() {
                 Err(ReleaseError::Observation(RecoveryError::CleanupUnconfirmed))
             ));
             assert_eq!(queue.get(1).unwrap().state, State::Interrupted);
+            assert_eq!(change, Err(HistoryError::DifferentStorage(3)));
             assert_eq!(fs::read(&path).unwrap(), cancelled);
             check_payloads(&areas, &TrackedSnapshot::parse(&cancelled).unwrap());
         }
         let expected = queue.jobs().to_vec();
         drop(queue);
+        verify_history(&history, &path, &areas, mode == "witness");
         let reopened = Queue::open_tracked(&path).unwrap();
         assert_eq!(reopened.jobs(), expected);
         assert!(reopened.jobs().iter().all(|job| job.attempts == 1));
@@ -109,6 +148,10 @@ fn hold_areas() -> ! {
     a.write_output(&queue, "item", b"one").unwrap();
     let mut partial = b.begin_output(&queue, "item", 3).unwrap();
     partial.append(&queue, b"p").unwrap();
+    let initial = Capture::Begin
+        .from_queue(&queue, &root.join("areas"))
+        .unwrap();
+    save_capture(&root.join("before.tsv"), initial.as_bytes()).unwrap();
     fs::File::create_new(root.join("custodian-ready")).unwrap();
     std::thread::sleep(Duration::from_secs(30));
     panic!("o processo detentor das guardas não foi interrompido")
@@ -152,7 +195,8 @@ fn loss_of_every_custodian_preserves_the_interrupted_queue_and_partial_output() 
         Queue::open_tracked(&path),
         Err(QueueError::Locked)
     ));
-    let (recorded, observed) = with_supervisor_loss("witness", tree.path(), || {
+    let initial = read_history_file(&root.join("before.tsv")).unwrap();
+    let ((recorded, history), observed) = with_supervisor_loss("witness", tree.path(), || {
         assert!(owner.try_wait().unwrap().is_none());
         owner.kill().unwrap();
         assert!(!owner.wait().unwrap().success());
@@ -161,6 +205,7 @@ fn loss_of_every_custodian_preserves_the_interrupted_queue_and_partial_output() 
         let after = fs::read(&path).unwrap();
         let pair = [before.as_slice(), b"===\n", &after].concat();
         assert!(check_tracked_reopening(&pair).unwrap().is_some());
+        let interruption = extend(&initial, "interrupt", &queue, &areas);
         assert!(matches!(
             queue.requeue_batch(&[1, 2]),
             Err(QueueError::CustodyRequired)
@@ -168,9 +213,15 @@ fn loss_of_every_custodian_preserves_the_interrupted_queue_and_partial_output() 
         queue
             .cancel_reviewed(&TrackedSnapshot::parse(&after).unwrap(), &[2])
             .unwrap();
-        fs::read(&path).unwrap()
+        let history = extend(interruption.as_bytes(), "cancel\t2/1", &queue, &areas);
+        (fs::read(&path).unwrap(), history)
     });
     assert_eq!(observed, ProcessCleanup::ConfirmedEmpty);
+    verify_history(&history, &path, &areas, false);
+    assert_eq!(
+        initial,
+        read_history_file(&root.join("before.tsv")).unwrap()
+    );
     // Mesmo conhecer a saída dos dois processos não reconstitui as guardas.
     let mut queue = Queue::open_tracked(&path).unwrap();
     assert!(matches!(queue.requeue(1), Err(QueueError::CustodyRequired)));

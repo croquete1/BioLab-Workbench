@@ -1,11 +1,16 @@
 //! Capturas privadas e relatórios sem chaves, nomes de pastas ou caminhos.
-use super::{bounded_report, invalid, page, parse_offset, read_bounded, CliError, USAGE};
-use biolab_core::queue::history::{Capture, HistoryError, RecoveryHistory, MAX_HISTORY_BYTES};
+use super::{
+    bounded_report, invalid, page, parse_offset, read_bounded, CliError, HistoryOptions, USAGE,
+};
+use biolab_core::queue::history::{
+    read_history_file, save_capture, save_report, Capture, HistoryError, RecoveryHistory,
+    MAX_HISTORY_BYTES,
+};
 use biolab_core::queue::{State, MAX_JOBS};
 use biolab_core::recovery_view::{self, Source};
 use std::ffi::OsString;
 use std::fmt::Write as _;
-use std::io::Read;
+use std::io::{IsTerminal, Read};
 use std::path::PathBuf;
 
 pub(super) enum Request {
@@ -93,21 +98,39 @@ impl Request {
         }
     }
 
-    pub(super) fn response(self, input: &mut impl Read) -> Result<String, CliError> {
+    pub(super) fn response(
+        self,
+        input: &mut impl Read,
+        files: HistoryOptions,
+    ) -> Result<String, CliError> {
+        let mut read = || match &files.input {
+            Some(path) => read_history_file(path).map_err(diagnostic),
+            None => read_bounded(input, MAX_HISTORY_BYTES),
+        };
         let (report, paths) = match self {
             Self::Read(report, paths) => (report, paths),
             Self::Capture(path, root, line) => {
+                if files.output.is_none() && std::io::stdout().is_terminal() {
+                    return Err(invalid("a captura inclui dados locais. Indique --output para criar um ficheiro privado"));
+                }
                 let previous;
                 let capture = if line == "begin" {
+                    if files.input.is_some() {
+                        return Err(invalid(USAGE));
+                    }
                     Capture::Begin
                 } else {
-                    previous = read_bounded(input, MAX_HISTORY_BYTES)?;
+                    previous = read()?;
                     Capture::After {
                         previous: &previous,
                         decision: &line,
                     }
                 };
                 let mut raw = capture.from_path(&path, &root).map_err(diagnostic)?;
+                if let Some(destination) = &files.output {
+                    save_capture(destination, raw.as_bytes()).map_err(diagnostic)?;
+                    return Ok("Histórico guardado e conferido.".to_owned());
+                }
                 // O transporte acrescenta exatamente um LF no fim da resposta.
                 if raw.pop() != Some('\n') {
                     return Err(invalid("captura incompleta"));
@@ -115,23 +138,31 @@ impl Request {
                 return Ok(raw);
             }
         };
-        let bytes = read_bounded(input, MAX_HISTORY_BYTES)?;
+        let bytes = read()?;
         let history = RecoveryHistory::parse(&bytes).map_err(diagnostic)?;
         let history = match paths {
             Some((path, root)) => history.inspect_current(&path, &root).map_err(diagnostic)?,
             None => history,
         };
-        match report {
+        let mut response = match report {
             Report::Check => json(&history, None),
             Report::Describe(offset) => json(&history, Some(offset)),
             Report::Review => recovery_view::history_html(&history, Source::Local)
                 .map_err(|_| invalid("relatório demasiado extenso")),
+        }?;
+        if let Some(destination) = &files.output {
+            response.push('\n');
+            save_report(&history, destination, &response).map_err(diagnostic)?;
+            return Ok("Relatório guardado e conferido.".to_owned());
         }
+        Ok(response)
     }
 }
 
 fn diagnostic(error: HistoryError) -> CliError {
-    if error.is_conflict() {
+    if error == HistoryError::PublishedUnconfirmed {
+        CliError::Published(error.to_string())
+    } else if error.is_conflict() {
         CliError::Divergent(error.to_string())
     } else {
         invalid(error.to_string())

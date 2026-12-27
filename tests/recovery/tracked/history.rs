@@ -19,6 +19,159 @@ fn extend(raw: &str, decision: &str, f: &Fixture) -> Result<String, HistoryError
 }
 
 #[test]
+fn operator_attaches_a_complete_history_without_writing_during_review() {
+    use biolab_core::queue::{history::read_history_file, ChangeReview, QueueChange};
+    let (f, mut queue) = Fixture::new();
+    let _owners = f.pair(&mut queue);
+    let paths = f.folders();
+    let initial = f.bytes();
+    drop(queue);
+    let output = f.path.with_file_name("revisão inicial.tsv");
+    let next = f.path.with_file_name("revisão final.tsv");
+    let interrupt = || {
+        ChangeReview::prepare(&f.path, &f.areas, QueueChange::InterruptRunning)
+            .unwrap()
+            .with_history(None, &output)
+            .unwrap()
+    };
+    let entries = || fs::read_dir(f.path.parent().unwrap()).unwrap().count();
+    let count = entries();
+    drop(interrupt());
+    assert_eq!(f.bytes(), initial);
+    assert_eq!(entries(), count);
+    interrupt().record().unwrap();
+    let first = read_history_file(&output).unwrap();
+    assert_eq!(entries(), count + 1);
+    let summary = RecoveryHistory::parse(&first)
+        .unwrap()
+        .inspect_current(&f.path, &f.areas)
+        .unwrap();
+    assert_eq!(summary.steps()[0].interrupted, 2);
+    let review =
+        ChangeReview::prepare(&f.path, &f.areas, QueueChange::CancelInterrupted(&[(2, 1)]))
+            .unwrap()
+            .with_history(Some(&output), &next)
+            .unwrap();
+    assert!(!next.try_exists().unwrap());
+    review.record().unwrap();
+    let last = read_history_file(&next).unwrap();
+    let reviewed = RecoveryHistory::parse(&last)
+        .unwrap()
+        .inspect_current(&f.path, &f.areas)
+        .unwrap();
+    assert_eq!(reviewed.steps().len(), 2);
+    assert_eq!(reviewed.attempts()[0].current, State::Interrupted);
+    assert_eq!(reviewed.attempts()[1].cancelled_at, Some(2));
+    assert_eq!(reviewed.pending(), 2);
+    assert_eq!(read_history_file(&output).unwrap(), first);
+    assert_eq!(entries(), count + 2);
+    assert_eq!(fs::read(paths[0].join("out/item")).unwrap(), b"one");
+    assert_eq!(fs::read(paths[1].join("out/item")).unwrap(), b"two");
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        assert_eq!(fs::metadata(&next).unwrap().permissions().mode() & 0o077, 0);
+    }
+}
+
+#[test]
+fn changed_capture_or_destination_during_review_aborts_before_altering_the_queue() {
+    use biolab_core::queue::{history::save_capture, ChangeReview, QueueChange};
+    let (f, mut queue) = Fixture::new();
+    let _guards = f.pair(&mut queue);
+    let before = f.bytes();
+    let initial = Capture::Begin.from_queue(&queue, &f.areas).unwrap();
+    drop(queue);
+    let prior = f.path.with_extension("tsv");
+    save_capture(&prior, initial.as_bytes()).unwrap();
+    let folder = f.path.with_file_name("reports");
+    let old = f.path.with_file_name("original");
+    let output = folder.join("second.tsv");
+    fs::create_dir(&folder).unwrap();
+    let prepare = || {
+        ChangeReview::prepare(&f.path, &f.areas, QueueChange::InterruptRunning)
+            .unwrap()
+            .with_history(Some(&prior), &output)
+            .unwrap()
+    };
+    let review = prepare();
+    fs::rename(&prior, &old).unwrap();
+    fs::copy(&old, &prior).unwrap();
+    assert!(review.record().is_err());
+    assert_eq!(f.bytes(), before);
+    fs::remove_file(&prior).unwrap();
+    fs::rename(&old, &prior).unwrap();
+    let review = prepare();
+    fs::write(&prior, initial.replace("fixture", "variant")).unwrap();
+    assert!(review.record().is_err());
+    assert_eq!(f.bytes(), before);
+    fs::write(&prior, &initial).unwrap();
+    let review = prepare();
+    fs::rename(&folder, &old).unwrap();
+    fs::create_dir(&folder).unwrap();
+    assert!(review.record().is_err());
+    assert_eq!(f.bytes(), before);
+    assert!(fs::read_dir(&old).unwrap().next().is_none());
+    assert!(fs::read_dir(&folder).unwrap().next().is_none());
+    let review = prepare();
+    fs::write(&output, b"other").unwrap();
+    assert!(review.record().is_err());
+    assert_eq!(fs::read(&output).unwrap(), b"other");
+    assert_eq!(f.bytes(), before);
+    assert_eq!(fs::read_dir(&folder).unwrap().count(), 1);
+}
+
+#[test]
+fn archive_files_reject_existing_paths_links_unsafe_areas_and_non_documents() {
+    use biolab_core::queue::history::{read_history_file, save_capture};
+    let (f, mut queue) = Fixture::new();
+    let _guards = f.pair(&mut queue);
+    let current = Capture::Begin.from_queue(&queue, &f.areas).unwrap();
+    let first = f.path.with_extension("tsv");
+    let alias = f.path.with_extension("alias.tsv");
+    let save = |path: &std::path::Path| save_capture(path, current.as_bytes());
+    assert!(save_capture(&first, b"private").is_err());
+    assert!(!first.try_exists().unwrap());
+    for destination in [
+        f.areas.join("unsafe.tsv"),
+        f.folders()[0].join("unsafe.tsv"),
+        f.path.with_extension("lock.tsv."),
+        f.path.with_file_name("Con.tsv"),
+        f.path.with_file_name("CONOUT$.tsv"),
+        f.path.with_file_name("com1.private.tsv"),
+        f.path.with_file_name("LpT³.tsv"),
+        f.path.with_file_name("aux .tsv"),
+        f.path.with_file_name("queue:other.tsv"),
+        f.path.with_extension("html"),
+        f.path.with_extension("lock"),
+    ] {
+        assert!(save(&destination).is_err());
+    }
+    save(&first).unwrap();
+    assert_eq!(save(&first), Err(HistoryError::DestinationChanged));
+    fs::hard_link(&first, &alias).unwrap();
+    assert!(read_history_file(&first).is_err());
+    assert!(read_history_file(&alias).is_err());
+    fs::remove_file(&alias).unwrap();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::symlink;
+        symlink(&first, &alias).unwrap();
+        assert!(read_history_file(&alias).is_err());
+        assert!(save(&alias).is_err());
+        fs::remove_file(&alias).unwrap();
+        symlink(f.path.with_extension("missing"), &alias).unwrap();
+        assert!(save(&alias).is_err());
+        assert!(fs::symlink_metadata(&alias)
+            .unwrap()
+            .file_type()
+            .is_symlink());
+    }
+    assert_eq!(read_history_file(&first).unwrap(), current.as_bytes());
+    assert_eq!(f.snapshot().binding_count(), 2);
+}
+
+#[test]
 fn capture_and_live_comparison_do_not_interrupt_running_jobs_or_create_a_missing_lock() {
     let (f, mut queue) = Fixture::new();
     let _owners = f.pair(&mut queue);

@@ -188,6 +188,170 @@ fn command_line_captures_the_live_queue_without_triggering_a_reopening_or_discar
 }
 
 #[test]
+fn cli_file_mode_preserves_inputs_and_writes_only_new_complete_outputs() {
+    use biolab_core::queue::Queue;
+    use biolab_core::workspace::{OutputPlan, Quota};
+    let root = TemporaryRoot::new();
+    let path = root.0.join("fila");
+    let areas = root.0.join("áreas");
+    fs::create_dir(&areas).unwrap();
+    let mut queue = Queue::create_tracked(&path, &areas).unwrap();
+    queue.submit("private-one", "private-adapter").unwrap();
+    let job = queue.get(1).unwrap().clone();
+    let _guard = queue
+        .start_custodied(
+            &job,
+            &areas,
+            OutputPlan::new(
+                &[],
+                Quota {
+                    max_total_bytes: 0,
+                    max_files: 0,
+                    max_entries: 1,
+                },
+            )
+            .unwrap(),
+        )
+        .unwrap();
+    drop(queue);
+    let initial = root.0.join("início.tsv");
+    let next = root.0.join("passo 1.tsv");
+    let html = root.0.join("relatório.html");
+    let json = root.0.join("informação.json");
+    let a = initial.to_str().unwrap();
+    let b = next.to_str().unwrap();
+    let folder = areas.to_str().unwrap();
+    let file = path.to_str().unwrap();
+    let save = |args: &[&str]| {
+        let result = run(args, b"");
+        assert_eq!(result.status.code(), Some(0), "{:?}", result.stderr);
+        let receipt = String::from_utf8(result.stdout).unwrap();
+        assert!(receipt.contains("guardado e conferido"));
+        assert!(!receipt.contains("private") && !receipt.contains(file));
+        assert!(result.stderr.is_empty());
+    };
+    let begin = [
+        "capture-recovery-history",
+        "1",
+        "--output",
+        a,
+        file,
+        folder,
+        "begin",
+    ];
+    save(&begin);
+    let start = fs::read(&initial).unwrap();
+    assert_eq!(
+        start,
+        run(
+            &["capture-recovery-history", "1", file, folder, "begin"],
+            b""
+        )
+        .stdout
+    );
+    failed(&begin, b"", 3);
+    drop(Queue::open_tracked(&path).unwrap());
+    let visible = fs::read(&path).unwrap();
+    save(&[
+        "capture-recovery-history",
+        "1",
+        "--input",
+        a,
+        "--output",
+        b,
+        file,
+        folder,
+        "interrupt",
+    ]);
+    let second = fs::read(&next).unwrap();
+    assert_eq!(
+        second,
+        run(
+            &["capture-recovery-history", "1", file, folder, "interrupt"],
+            &start
+        )
+        .stdout
+    );
+    let report = [
+        "review-recovery-history",
+        "1",
+        "--input",
+        b,
+        "--output",
+        html.to_str().unwrap(),
+        file,
+        folder,
+    ];
+    save(&report);
+    failed(&report, b"", 3);
+    assert_eq!(
+        fs::read(&html).unwrap(),
+        run(&["review-recovery-history", "1", file, folder], &second).stdout
+    );
+    save(&[
+        "describe-recovery-history",
+        "1",
+        "--output",
+        json.to_str().unwrap(),
+        "--input",
+        b,
+        "--archive",
+    ]);
+    assert_eq!(
+        fs::read(&json).unwrap(),
+        run(&["describe-recovery-history", "1", "--archive"], &second).stdout
+    );
+    failed(
+        &[
+            "check-tracked-history",
+            "1",
+            "--input",
+            b,
+            "--output",
+            html.to_str().unwrap(),
+        ],
+        b"",
+        2,
+    );
+    failed(
+        &["check-tracked-history", "1", "--input", a, "--input", b],
+        b"",
+        2,
+    );
+    failed(
+        &[
+            "capture-recovery-history",
+            "1",
+            "--input",
+            a,
+            file,
+            folder,
+            "begin",
+        ],
+        b"",
+        2,
+    );
+    failed(
+        &[
+            "record-recovery",
+            "1",
+            "--output",
+            b,
+            file,
+            folder,
+            "cancel",
+            "1/1",
+        ],
+        b"CANCELAR 1\n",
+        2,
+    );
+    assert_eq!(fs::read(initial).unwrap(), start);
+    assert_eq!(fs::read(next).unwrap(), second);
+    assert_eq!(fs::read(&path).unwrap(), visible);
+    assert_eq!(fs::read_dir(root.0.as_path()).unwrap().count(), 7);
+}
+
+#[test]
 fn invalid_options_and_overlong_archives_produce_no_partial_output_or_files() {
     let root = TemporaryRoot::new();
     let absent = root.0.join("queue");

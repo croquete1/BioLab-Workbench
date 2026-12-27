@@ -2,6 +2,7 @@
 #![forbid(unsafe_code)]
 
 mod change_cli;
+mod history_options;
 mod recovery_cli;
 
 use biolab_core::adapter::{
@@ -37,16 +38,17 @@ const USAGE: &str = concat!(
     "       biolab-core describe-tracked-queue <versão> (fila com áreas em stdin)\n",
     "       biolab-core check-tracked-recovery <versão> (duas filas separadas por === em stdin)\n",
     "       biolab-core check-tracked-cancellation <versão> <id/tentativa>... (duas filas separadas por === em stdin)\n",
-    "       biolab-core capture-recovery-history <versão> <fila> <raiz> begin | interrupt | cancel <id/tentativa>... | reconcile <retry/id/tentativa|finish/id/tentativa>...\n",
+    "       biolab-core capture-recovery-history <versão> [ficheiros] <fila> <raiz> begin | interrupt | cancel <id/tentativa>... | reconcile <retry/id/tentativa|finish/id/tentativa>...\n",
     "                    (após begin, histórico anterior em stdin. Saída privada com chaves e identidades locais)\n",
-    "       biolab-core check-tracked-history <versão> (histórico em stdin)\n",
-    "       biolab-core describe-recovery-history <versão> (--archive | <fila> <raiz>) [posição] (histórico em stdin)\n",
-    "       biolab-core review-recovery-history <versão> [<fila> <raiz>] (histórico em stdin, HTML em stdout)\n",
+    "       biolab-core check-tracked-history <versão> [ficheiros] (histórico em stdin)\n",
+    "       biolab-core describe-recovery-history <versão> [ficheiros] (--archive | <fila> <raiz>) [posição] (histórico em stdin)\n",
+    "       biolab-core review-recovery-history <versão> [ficheiros] [<fila> <raiz>] (histórico em stdin, HTML em stdout)\n",
     "       biolab-core describe-recovery-diff <versão> [posição] (as mesmas duas filas em stdin)\n",
     "       biolab-core describe-recovery <versão> <raiz-local> [posição] (fila com áreas em stdin)\n",
     "       biolab-core review-recovery <versão> <raiz-local> [--pair] (relatório HTML em stdout)\n",
     "       biolab-core preview-recovery <versão> <fila> <raiz-local> interrupt | cancel <id/tentativa>... (HTML)\n",
-    "       biolab-core record-recovery <versão> <fila> <raiz-local> interrupt | cancel <id/tentativa>... (terminal interativo)\n",
+    "       biolab-core record-recovery <versão> [ficheiros] <fila> <raiz-local> interrupt | cancel <id/tentativa>... (terminal interativo)\n",
+    "       [ficheiros] aceita --input ANTERIOR.tsv e --output NOVO.tsv, NOVO.json ou NOVO.html conforme o comando.\n",
     "       biolab-core check-exchange-log <versão> (lote binário sintético em stdin)",
 );
 
@@ -54,6 +56,7 @@ const USAGE: &str = concat!(
 enum CliError {
     Invalid(String),
     Divergent(String),
+    Published(String),
     Read,
 }
 
@@ -461,6 +464,10 @@ fn run(
                 3
             }
         }
+        Err(CliError::Published(message)) => {
+            let _ = write_diagnostic(errors, &message);
+            5
+        }
         Err(CliError::Read) => {
             let _ = write_diagnostic(errors, "não foi possível ler a entrada");
             1
@@ -470,17 +477,6 @@ fn run(
 
 fn main() -> ExitCode {
     let mut args = env::args_os().skip(1).peekable();
-    if args
-        .peek()
-        .is_some_and(|arg| arg == "capture-recovery-history")
-        && io::stdout().is_terminal()
-    {
-        let _ = write_diagnostic(
-            &mut io::stderr().lock(),
-            "a captura inclui dados locais. Guarde a saída num destino privado novo",
-        );
-        return ExitCode::from(2);
-    }
     if args.next_if(|arg| arg == "record-recovery").is_some() {
         let terminal = io::stdin().is_terminal() && io::stdout().is_terminal();
         return ExitCode::from(change_cli::record(

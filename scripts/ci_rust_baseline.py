@@ -19,6 +19,7 @@ COMMON = {
     'doc:biolab_core': frozenset((
     )),
     'src/lib.rs': frozenset((
+        'queue::change::tests::late_archive_collision_preserves_the_visible_decision_and_recovers_without_replay',
         'queue::change::tests::operator_publication_reports_sync_failure_and_never_undoes_the_visible_change',
         'queue::tests::tracked_lock_changed_during_sync_keeps_visible_state_and_requires_reopening',
         'queue::tests::tracked_removals_never_replay_after_uncertain_publication',
@@ -126,6 +127,7 @@ COMMON = {
     )),
     'src/main.rs': frozenset((
         'change_cli::tests::failure_to_display_the_proposal_blocks_writes_but_the_receipt_can_fail_after_commit',
+        'change_cli::tests::interactive_history_requires_confirmation_and_leaves_prior_files_untouched',
         'change_cli::tests::operator_confirms_interruption_and_cancellation_one_page_at_a_time',
         'change_cli::tests::partial_ambiguous_or_abandoned_terminal_input_never_writes',
         'tests::reopening_reports_transport_failure_even_when_inputs_are_incompatible',
@@ -261,6 +263,7 @@ COMMON = {
         'history::altered_intermediate_fields_are_rejected_even_when_the_final_snapshot_is_correct',
         'history::archive_only_reports_show_each_step_without_consulting_or_disclosing_storage',
         'history::bounded_history_accepts_thirty_two_real_changes_and_refuses_a_thirty_third',
+        'history::cli_file_mode_preserves_inputs_and_writes_only_new_complete_outputs',
         'history::command_line_captures_the_live_queue_without_triggering_a_reopening_or_discard',
         'history::every_selected_action_requires_an_eligible_bound_attempt_and_an_exact_projection',
         'history::history_rejects_all_truncations_malformed_headers_and_incomplete_steps',
@@ -288,10 +291,13 @@ COMMON = {
         'rejects_invalid_input_versions_and_arguments_without_output',
     )),
     'tests/recovery.rs': frozenset((
+        'tracked::history::archive_files_reject_existing_paths_links_unsafe_areas_and_non_documents',
         'tracked::history::capture_and_live_comparison_do_not_interrupt_running_jobs_or_create_a_missing_lock',
         'tracked::history::captures_detect_identical_copies_of_the_queue_lock_and_parent_directory',
+        'tracked::history::changed_capture_or_destination_during_review_aborts_before_altering_the_queue',
         'tracked::history::live_history_distinguishes_retained_areas_old_names_and_unassigned_entries',
         'tracked::history::omitted_steps_different_targets_and_changed_unselected_jobs_never_extend_a_capture',
+        'tracked::history::operator_attaches_a_complete_history_without_writing_during_review',
         'tracked::storage::a_change_in_the_last_of_ten_thousand_jobs_blocks_the_next_chunk',
         'tracked::storage::each_output_chunk_and_completion_require_the_original_queue_and_lock',
         'tracked::storage::extra_link_on_the_lock_prevents_writes_and_implicit_recovery',

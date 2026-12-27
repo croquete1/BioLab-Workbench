@@ -61,7 +61,7 @@ pub(crate) struct StorageSite {
 
 // Uma fila copiada para uma saída não pode ser interrompida ao abrir.
 // Conferir também antecessores resolvidos, inclusive através de um alias.
-fn storage_parent(path: &Path, root: FileId) -> Result<FileId, QueueError> {
+pub(super) fn storage_parent(path: &Path, root: FileId) -> Result<FileId, QueueError> {
     let parent = path.parent().ok_or(QueueError::DocumentChanged)?;
     let expected = directory_id(parent).map_err(|_| QueueError::DocumentChanged)?;
     let canonical = fs::canonicalize(parent)?;
@@ -191,11 +191,15 @@ fn identity(file: &File) -> Result<FileId, QueueError> {
 }
 
 fn checked_path(path: &Path) -> Result<FileId, QueueError> {
+    checked_bounded_path(path, MAX_TRACKED_BYTES)
+}
+
+pub(super) fn checked_bounded_path(path: &Path, limit: usize) -> Result<FileId, QueueError> {
     let metadata = fs::symlink_metadata(path)?;
     if !is_real_file(path, &metadata) {
         return Err(QueueError::DocumentChanged);
     }
-    if metadata.len() > MAX_TRACKED_BYTES as u64 {
+    if metadata.len() > limit as u64 {
         return Err(QueueError::FileTooLarge);
     }
     Ok(file_id(path, &metadata)?)
@@ -262,8 +266,8 @@ impl LockGuard {
     }
 }
 
-fn open_tracked_file(path: &Path) -> Result<(FileId, File), QueueError> {
-    let source = checked_path(path)?;
+fn open_tracked_file(path: &Path, limit: usize) -> Result<(FileId, File), QueueError> {
+    let source = checked_bounded_path(path, limit)?;
     let file = File::open(path)?;
     if identity(&file)? != source {
         return Err(QueueError::DocumentChanged);
@@ -272,14 +276,21 @@ fn open_tracked_file(path: &Path) -> Result<(FileId, File), QueueError> {
 }
 
 fn read_tracked(path: &Path) -> Result<(FileId, Vec<u8>), QueueError> {
-    let (source, file) = open_tracked_file(path)?;
+    read_bounded_file(path, MAX_TRACKED_BYTES)
+}
+
+pub(super) fn read_bounded_file(
+    path: &Path,
+    limit: usize,
+) -> Result<(FileId, Vec<u8>), QueueError> {
+    let (source, file) = open_tracked_file(path, limit)?;
+    let length = file.metadata()?.len();
     let mut bytes = Vec::new();
-    file.take(MAX_TRACKED_BYTES as u64 + 1)
-        .read_to_end(&mut bytes)?;
-    if bytes.len() > MAX_TRACKED_BYTES {
+    file.take(limit as u64 + 1).read_to_end(&mut bytes)?;
+    if bytes.len() > limit {
         return Err(QueueError::FileTooLarge);
     }
-    if checked_path(path)? != source {
+    if bytes.len() as u64 != length || checked_bounded_path(path, limit)? != source {
         return Err(QueueError::DocumentChanged);
     }
     Ok((source, bytes))
@@ -298,7 +309,7 @@ impl TrackedFile {
     }
 
     fn verify(&self, path: &Path, lock: &LockGuard) -> Result<(), QueueError> {
-        let (source, mut file) = open_tracked_file(path)?;
+        let (source, mut file) = open_tracked_file(path, MAX_TRACKED_BYTES)?;
         if source != self.origin.file || file.metadata()?.len() != self.expected.len() as u64 {
             return Err(QueueError::DocumentChanged);
         }

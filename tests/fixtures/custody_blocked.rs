@@ -1,4 +1,4 @@
-//! Prova adicional de falha de remoção pelo SO. Exige Linux sem privilégios
+//! Provas adicionais de recusas pelo SO. Exigem Linux sem privilégios
 //! de escrita sobre diretórios protegidos ou Windows com partilha de ficheiros.
 #![forbid(unsafe_code)]
 
@@ -24,8 +24,13 @@ fn with_blocked_unlink<T>(file: &Path, operation: impl FnOnce() -> T) -> T {
 
 #[cfg(target_os = "linux")]
 fn with_blocked_unlink<T>(file: &Path, operation: impl FnOnce() -> T) -> T {
+    with_reduced_permissions(file.parent().unwrap(), 0o222, operation)
+}
+
+#[cfg(target_os = "linux")]
+fn with_reduced_permissions<T>(path: &Path, denied: u32, operation: impl FnOnce() -> T) -> T {
     use std::os::unix::fs::PermissionsExt;
-    // Alterar apenas o diretório criado pela própria fixture. Conservar
+    // Alterar apenas o objeto criado pela própria fixture. Conservar
     // o descritor para repor as permissões no mesmo objeto, mesmo em pânico.
     struct Restore(fs::File, fs::Permissions);
     impl Drop for Restore {
@@ -34,14 +39,99 @@ fn with_blocked_unlink<T>(file: &Path, operation: impl FnOnce() -> T) -> T {
         }
     }
 
-    let dir = fs::File::open(file.parent().unwrap()).unwrap();
-    let original = dir.metadata().unwrap().permissions();
-    let restricted = fs::Permissions::from_mode(original.mode() & !0o222);
-    let restore = Restore(dir, original);
+    let file = fs::File::open(path).unwrap();
+    let original = file.metadata().unwrap().permissions();
+    let restricted = fs::Permissions::from_mode(original.mode() & !denied);
+    let restore = Restore(file, original);
     restore.0.set_permissions(restricted).unwrap();
     let result = operation();
     restore.0.set_permissions(restore.1.clone()).unwrap();
     result
+}
+
+#[test]
+fn archive_io_refusal_during_review_leaves_queue_and_attempts_intact() {
+    use biolab_core::queue::history::{
+        read_history_file, save_capture, Capture, HistoryError, RecoveryHistory,
+    };
+    use biolab_core::queue::{ChangeError, ChangeReview, QueueChange};
+    let outer = TaskWorkspace::create(&std::env::temp_dir(), "blocked-history").unwrap();
+    let path = outer.path().join("queue");
+    let areas = outer.path().join("areas");
+    let folder = outer.path().join("private");
+    let first = outer.path().join("before.tsv");
+    let last = folder.join("after.tsv");
+    fs::create_dir(&areas).unwrap();
+    fs::create_dir(&folder).unwrap();
+    let mut queue = Queue::create_tracked(&path, &areas).unwrap();
+    queue.submit("a", "fixture").unwrap();
+    let plan = OutputPlan::new(
+        &["item"],
+        Quota {
+            max_files: 1,
+            max_total_bytes: 3,
+            max_entries: 2,
+        },
+    )
+    .unwrap();
+    let mut owner = queue
+        .start_custodied(&queue.get(1).unwrap().clone(), &areas, plan)
+        .unwrap();
+    owner.write_output(&queue, "item", b"own").unwrap();
+    let item = areas
+        .join(&queue.inspect_areas(&areas).unwrap().areas[0].name)
+        .join("item");
+    let initial = Capture::Begin.from_queue(&queue, &areas).unwrap();
+    let before = fs::read(&path).unwrap();
+    drop(queue);
+    save_capture(&first, initial.as_bytes()).unwrap();
+    let prepare = || {
+        ChangeReview::prepare(&path, &areas, QueueChange::InterruptRunning)
+            .unwrap()
+            .with_history(Some(&first), &last)
+            .unwrap()
+    };
+    let review = prepare();
+    #[cfg(windows)]
+    let refused = {
+        use std::os::windows::fs::OpenOptionsExt;
+        let _hold = fs::OpenOptions::new()
+            .read(true)
+            .share_mode(0)
+            .open(&first)
+            .unwrap();
+        review.record()
+    };
+    #[cfg(target_os = "linux")]
+    let refused = with_reduced_permissions(&first, 0o444, || review.record());
+    assert!(matches!(
+        refused,
+        Err(ChangeError::History(HistoryError::InputChanged))
+    ));
+    assert_eq!(fs::read(&path).unwrap(), before);
+    #[cfg(target_os = "linux")]
+    {
+        let review = prepare();
+        assert!(matches!(
+            with_reduced_permissions(&folder, 0o222, || review.record()),
+            Err(ChangeError::History(HistoryError::FileUnavailable))
+        ));
+        assert_eq!(fs::read(&path).unwrap(), before);
+    }
+    assert_eq!(fs::read(&item).unwrap(), b"own");
+    assert_eq!(read_history_file(&first).unwrap(), initial.as_bytes());
+    assert!(fs::read_dir(&folder).unwrap().next().is_none());
+    prepare().record().unwrap();
+    let bytes = read_history_file(&last).unwrap();
+    let history = RecoveryHistory::parse(&bytes)
+        .unwrap()
+        .inspect_current(&path, &areas)
+        .unwrap();
+    assert_eq!(history.steps()[0].interrupted, 1);
+    assert_eq!(history.local().unwrap().matching, 1);
+    assert_eq!(fs::read(&item).unwrap(), b"own");
+    drop(owner);
+    outer.finish().unwrap();
 }
 
 #[test]

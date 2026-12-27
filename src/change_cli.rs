@@ -3,7 +3,10 @@
 #[cfg(test)]
 mod tests;
 
-use super::{invalid, read_bounded, write_diagnostic, CliError, SCHEMA_VERSION, USAGE};
+use super::{
+    history_options::HistoryOptions, invalid, read_bounded, write_diagnostic, CliError,
+    SCHEMA_VERSION, USAGE,
+};
 use biolab_core::queue::{
     check_tracked_cancellation, history::parse_attempt, ChangeError, ChangeReview, QueueChange,
     QueueError, MAX_JOBS, MAX_TRACKED_PAIR_BYTES,
@@ -21,6 +24,7 @@ enum Selection {
 }
 
 struct Request {
+    files: HistoryOptions,
     path: PathBuf,
     root: PathBuf,
     selection: Selection,
@@ -42,6 +46,11 @@ impl Request {
         if args.next()? != SCHEMA_VERSION {
             return None;
         }
+        let mut args = args.peekable();
+        let files = HistoryOptions::parse(&mut args)?;
+        if files.input.is_some() && files.output.is_none() {
+            return None;
+        }
         let path = PathBuf::from(args.next().filter(|s| !s.is_empty())?);
         let root = PathBuf::from(args.next().filter(|s| !s.is_empty())?);
         let selection = match args.next()?.to_str()? {
@@ -50,6 +59,7 @@ impl Request {
             _ => return None,
         };
         Some(Self {
+            files,
             path,
             root,
             selection,
@@ -61,7 +71,11 @@ impl Request {
             Selection::Interrupt => QueueChange::InterruptRunning,
             Selection::Cancel(ids) => QueueChange::CancelInterrupted(ids),
         };
-        ChangeReview::prepare(&self.path, &self.root, change)
+        let review = ChangeReview::prepare(&self.path, &self.root, change)?;
+        match &self.files.output {
+            Some(output) => review.with_history(self.files.input.as_deref(), output),
+            None => Ok(review),
+        }
     }
 }
 
@@ -96,6 +110,7 @@ pub(super) fn check(
 
 pub(super) fn preview(args: impl Iterator<Item = OsString>) -> Result<String, CliError> {
     let review = Request::parse(args)
+        .filter(|request| request.files.output.is_none())
         .ok_or_else(|| invalid(USAGE))?
         .prepare()
         .map_err(|error| invalid(error.to_string()))?;
@@ -112,7 +127,10 @@ fn failure(errors: &mut impl Write, code: u8, message: &str) -> u8 {
 
 fn report_change_error(errors: &mut impl Write, error: ChangeError) -> u8 {
     let code = match error {
-        ChangeError::PublishedUnconfirmed(_) => AFTER_WRITE,
+        ChangeError::PublishedUnconfirmed(_) | ChangeError::PublishedWithoutHistory(_) => {
+            AFTER_WRITE
+        }
+        ChangeError::History(error) if error.is_conflict() => 3,
         ChangeError::Changed
         | ChangeError::Queue(QueueError::Locked | QueueError::DocumentChanged) => 3,
         ChangeError::Queue(QueueError::Io(_)) => 1,
@@ -142,6 +160,16 @@ pub(super) fn record(
         Ok(review) => review,
         Err(error) => return report_change_error(errors, error),
     };
+    if request.files.output.is_some() {
+        let detail = if request.files.input.is_none() {
+            "Sem --input, a fotografia inicial só ficará guardada se a captura for publicada."
+        } else {
+            "O ficheiro anterior será conservado."
+        };
+        if writeln!(output, "A confirmação também guarda uma captura privada com chaves e identidades locais. {detail}").is_err() {
+            return failure(errors, 1, "falha no terminal antes de gravar");
+        }
+    }
     match confirm(&review, input, output) {
         Ok(true) => {}
         Ok(false) => return failure(errors, 4, "decisão abandonada sem gravar"),
@@ -151,9 +179,14 @@ pub(super) fn record(
     if let Err(error) = review.record() {
         return report_change_error(errors, error);
     }
+    let receipt = if request.files.output.is_some() {
+        " Histórico guardado e conferido."
+    } else {
+        ""
+    };
     if writeln!(
         output,
-        "Alterações gravadas e conferidas na fila · {count}. Áreas preservadas."
+        "Alterações gravadas e conferidas na fila · {count}. Áreas preservadas.{receipt}"
     )
     .and_then(|_| output.flush())
     .is_err()
