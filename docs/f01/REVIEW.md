@@ -24,7 +24,7 @@ Com `--check-registries`, consultar apenas os três endpoints de metadados. Na b
 1. Selecionar pelo menos uma via elegível com prova material nos dois sistemas. Hoje nenhuma reúne os requisitos. Não considerar um lote vazio aprovado nem repetir a inspeção do mesmo binário sem evidência nova.
 2. Para a única via implementada, conferir o par de wheels, CPython 3.15.3 final e os hashes de âmbito regenerados na main. O caso fixo CCO exige três átomos e C2H6O, com 512 MiB, 32 processos e 45 segundos, sem rede. Os planos de compilação não produzem por si as wheels fixadas. Um artefacto novo exige atualizar e rever o âmbito.
 3. Após revisão qualificada, obter aprovação humana separada dos comandos, recursos e SHA por sistema no dossier #7. Só então usar o workflow existente upstream-smoke. Guardar versão do runner, integridade, limites, RAM, estado da VRAM, disco, tempos, erros e limpeza. Conservar qualquer incompatibilidade e resultado negativo. Não reutilizar CI sintético como prova de candidato.
-4. Conferir os resultados dos dois sistemas com o [ADR-001](../CORE.md), registar a decisão e validar o merge e a main antes de assinalar critérios. A escolha B mantém-se aprovada.
+4. Conferir os resultados dos dois sistemas com o [ADR-001](../ADR-001.md), registar a decisão e validar o merge e a main antes de assinalar critérios. A escolha B mantém-se aprovada.
 
 ## Separar a distribuição BioLab da avaliação privada de OpenMM
 
@@ -236,7 +236,7 @@ O proprietário confirmou no chat que fará a revisão humana qualificada e inde
 
 **Revisão técnica por agente — não independente.** Data: 2026-12-09. Base: main `140274f3de02585445d0801ad32c24b56aafa3a5`. Regime: decisão F01 assistida (AGENTS.md), em vigor desde o merge da #110 em `98c2e941890368b49bf17fa567769d00a4d0b383`. Este documento recomenda; não aprova nada. Cada linha fica **pendente** até o proprietário a decidir explicitamente num PR ou issue, com este SHA.
 
-Fontes: inventário e fotografias por SHA em [UPSTREAMS.md](../UPSTREAMS.md), [ADR-001 em CORE.md](../CORE.md#adr-001--núcleo-mínimo-ou-fork-integral), dossier [#7](https://github.com/croquete1/BioLab-Workbench/issues/7), incluindo o parecer técnico de outra sessão de agente de 2026-12-09, que esta revisão segue sem o repetir. Não foram consultadas fontes novas, nem descarregado, instalado ou executado nenhum upstream.
+Fontes: inventário e fotografias por SHA em [UPSTREAMS.md](../UPSTREAMS.md), [ADR-001](../ADR-001.md#adr-001--núcleo-mínimo-ou-fork-integral), dossier [#7](https://github.com/croquete1/BioLab-Workbench/issues/7), incluindo o parecer técnico de outra sessão de agente de 2026-12-09, que esta revisão segue sem o repetir. Não foram consultadas fontes novas, nem descarregado, instalado ou executado nenhum upstream.
 
 ## Critério da revisão
 

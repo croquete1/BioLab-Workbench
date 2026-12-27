@@ -7,15 +7,15 @@ Atualizado a 2026-12-27. A fonte oficial dos critérios é o [roadmap](ROADMAP.m
 ## Fases encerradas
 
 - **F00 — Fundação e governação.** Encerrada com evidência na main.
-- **F01 — Auditoria e seleção de upstreams.** RDKit, OpenMM e Mol* passaram nos smoke tests em Linux e Windows, e o proprietário aceitou a arquitetura de núcleo mínimo com adaptadores externos ([ADR-001, opção B](CORE.md#adr-001--núcleo-mínimo-ou-fork-integral)). As decisões seguiram o regime F01 assistido do [AGENTS.md](../AGENTS.md): revisão técnica por agente, não independente, sujeita a revisão posterior. Não autorizam integração, execução científica nem redistribuição.
+- **F01 — Auditoria e seleção de upstreams.** RDKit, OpenMM e Mol* passaram nos smoke tests em Linux e Windows, e o proprietário aceitou a arquitetura de núcleo mínimo com adaptadores externos ([ADR-001, opção B](ADR-001.md#adr-001--núcleo-mínimo-ou-fork-integral)). As decisões seguiram o regime F01 assistido do [AGENTS.md](../AGENTS.md): revisão técnica por agente, não independente, sujeita a revisão posterior. Não autorizam integração, execução científica nem redistribuição.
 
 ## Fase atual: F02 — Núcleo local e isolamento
 
 | Critério | O que existe | O que falta |
 | --- | --- | --- |
 | F02.1 | CLI de metadados, inventário de hardware, descritor de adaptador e contrato de mensagens v1, provado com um processo sintético (`fixture-echo`) | Operações reais e aceitação integral do contrato; nenhum candidato foi chamado através dele |
-| F02.2 | [Fila persistente](CORE.md#fila-persistente-de-tarefas-f022-primeira-fatia) com estados explícitos, recuperação, cancelamento e retoma em lote | Integração supervisionada com isolamento revisto e prova de ausência de processos órfãos |
-| F02.3 | [Diretório de trabalho exclusivo](CORE.md#diretório-de-trabalho-exclusivo-por-tarefa-f023-proposta) por tarefa, com lista de saídas permitidas e limites | Isolamento do produto, quotas e testes de escape; exige revisão independente |
+| F02.2 | [Fila persistente](QUEUE.md#fila-persistente-de-tarefas-f022-primeira-fatia) com estados explícitos, recuperação, cancelamento e retoma em lote | Integração supervisionada com isolamento revisto e prova de ausência de processos órfãos |
+| F02.3 | [Diretório de trabalho exclusivo](QUEUE.md#diretório-de-trabalho-exclusivo-por-tarefa-f023-proposta) por tarefa, com lista de saídas permitidas e limites | Isolamento do produto, quotas e testes de escape; exige revisão independente |
 
 ## Preparação noutras fases
 

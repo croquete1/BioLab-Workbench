@@ -44,7 +44,7 @@ VERSION_PATTERN = r'(?:0|[1-9][0-9]{0,9})\.(?:0|[1-9][0-9]{0,9})\.(?:0|[1-9][0-9
 COMMIT_FILE = 'BIOLAB-COMMIT.txt'
 
 # Licenças declaradas das dependências fixadas no Cargo.lock, como registadas
-# em docs/CORE.md ("Dependência Windows"). Qualquer pacote novo, removido ou
+# em docs/QUEUE.md ("Dependência Windows"). Qualquer pacote novo, removido ou
 # com outra versão faz o SBOM falhar até esta tabela ser revista.
 DEPENDENCIES = {
     ('winapi-util', '0.1.11'): ('Unlicense OR MIT', 'windows'),
