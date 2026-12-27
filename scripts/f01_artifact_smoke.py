@@ -775,11 +775,12 @@ if (digest() !== before) fail('read-only artifact changed');
 const blocked = (error) => process.platform === 'win32'
   ? error.code === 'EACCES'
   : error.code === 'ENETUNREACH' || error.code === 'EHOSTUNREACH';
+let networkDetail = 'timeout';
 const probeNetwork = () => new Promise((resolve) => {{
   const socket = net.connect({{ host: '1.1.1.1', port: 443 }});
   const timer = setTimeout(() => {{ socket.destroy(); resolve(false); }}, 1000);
-  socket.once('connect', () => {{ clearTimeout(timer); socket.destroy(); resolve(false); }});
-  socket.once('error', (error) => {{ clearTimeout(timer); resolve(blocked(error)); }});
+  socket.once('connect', () => {{ clearTimeout(timer); networkDetail = 'connected'; socket.destroy(); resolve(false); }});
+  socket.once('error', (error) => {{ clearTimeout(timer); networkDetail = String(error.code); resolve(blocked(error)); }});
 }});
 const treeBytes = (root) => {{
   let total = 0;
@@ -792,7 +793,7 @@ const treeBytes = (root) => {{
   return total;
 }};
 (async () => {{
-  if (!(await probeNetwork())) fail('network was reachable');
+  if (!(await probeNetwork())) fail('network was reachable (' + networkDetail + ')');
   const manifest = JSON.parse(fs.readFileSync(guard, 'utf8'));
   if (manifest.name !== 'molstar' || manifest.version !== '5.13.1') fail('Mol* version mismatch');
   const lib = path.join(candidate, 'node_modules', 'molstar', 'lib', 'commonjs');
