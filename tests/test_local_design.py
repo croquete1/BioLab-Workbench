@@ -6,7 +6,7 @@ from xml.etree import ElementTree
 from scripts import (demo_panel, hardware_compare, report_audit_compare,
                      report_audit_contract, report_audit_view, report_style, workspace_package)
 from tests.browser_support import BrowserDirectory
-from tests.e2e_keyboard import Browser
+from tests.e2e_keyboard import Browser, READY_JS
 
 
 def examples():
@@ -262,6 +262,7 @@ class LocalDesignTests(unittest.TestCase):
                     with self.subTest(state=name):
                         self.assertTrue(result)
                 self.check_import_focus(tools)
+                self.check_resize(tools)
             finally:
                 browser.close()
 
@@ -284,6 +285,34 @@ class LocalDesignTests(unittest.TestCase):
               && status.textContent.includes('recusada')
               && document.getElementById('titulo').value === 'Em curso';
         })()""", await_promise=True))
+
+    def check_resize(self, tools):
+        def resize(width, height):
+            tools.call('Emulation.setDeviceMetricsOverride', width=width, height=height,
+                       deviceScaleFactor=1, mobile=False)
+            self.assertTrue(tools.evaluate(READY_JS, await_promise=True))
+            self.assertEqual(tools.evaluate('[innerWidth, innerHeight]'), [width, height])
+
+        resize(1280, 950)
+        tools.evaluate("document.getElementById('pesquisa').focus(); true")
+        self.assertTrue(tools.evaluate(READY_JS, await_promise=True))
+        for width, height in ((320, 700), (700, 320), (360, 700)):
+            resize(width, height)
+            state = tools.evaluate("""(() => {
+              const field = document.activeElement;
+              const rect = field.getBoundingClientRect();
+              return [field.id, field.value, document.getElementById('titulo').value,
+                      document.getElementById('contagem').textContent,
+                      Math.min(rect.top, innerHeight - rect.bottom)];
+            })()""")
+            self.assertEqual(state[:4], ['pesquisa', 'registo', 'Em curso', '(1/1)'])
+            self.assertGreaterEqual(state[4], 6)
+
+        # A leitura do início da página não deve voltar à pesquisa por si só.
+        tools.evaluate("window.scrollTo(0, 0); true")
+        self.assertTrue(tools.evaluate(READY_JS, await_promise=True))
+        resize(320, 700)
+        self.assertEqual(tools.evaluate('[scrollY, document.activeElement.id]'), [0, 'pesquisa'])
 
     def check_print(self, tools):
         tools.call('Emulation.setEmulatedMedia', media='print')

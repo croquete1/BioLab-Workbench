@@ -531,12 +531,31 @@ small { display: block; }
       list.append(item);
     }
   }
-  $('formulario').addEventListener('focusin', event => {
-    // O navegador pode mostrar só o cursor e deixar parte da caixa fora do ecrã.
-    const field = event.target;
-    if (field.matches('textarea:focus-visible') && field.offsetHeight < document.documentElement.clientHeight) {
+  function revealControl(field) {
+    if (field.matches(':focus-visible') && field.offsetHeight < document.documentElement.clientHeight) {
       field.scrollIntoView({block: 'nearest', inline: 'nearest'});
     }
+  }
+  // Uma mudança de largura pode deslocar o campo para outra coluna. Se o
+  // utilizador já se afastou dele, não interromper a leitura ao redimensionar.
+  let visibleControl = null;
+  const visibility = typeof IntersectionObserver === 'function' ? new IntersectionObserver(entries => {
+    for (const {target, isIntersecting} of entries) {
+      if (target === document.activeElement) visibleControl = isIntersecting ? target : null;
+    }
+  }) : null;
+  document.addEventListener('focusin', ({target}) => {
+    if (!(target instanceof HTMLElement)) return;
+    visibility?.observe(target);
+    // O navegador pode mostrar só o cursor e deixar parte da caixa fora do ecrã.
+    if (target.matches('textarea')) revealControl(target);
+  });
+  document.addEventListener('focusout', () => {
+    visibility?.disconnect();
+    visibleControl = null;
+  });
+  window.addEventListener('resize', () => {
+    if (visibleControl && visibleControl === document.activeElement) revealControl(visibleControl);
   });
   $('formulario').addEventListener('input', () => {
     const message = $('status');
