@@ -485,7 +485,12 @@ impl Layout {
     }
 }
 
-fn verify_bytes(path: &Path, id: FileId, contents: &[u8], limit: usize) -> Result<(), QueueError> {
+pub(super) fn verify_bytes(
+    path: &Path,
+    id: FileId,
+    contents: &[u8],
+    limit: usize,
+) -> Result<(), QueueError> {
     verified_file(path, id, contents, limit).map(drop)
 }
 
@@ -594,24 +599,33 @@ impl TrackedFile {
         )?;
         self.origin.site.verify(path, self.data.root, lock)?;
         (self.origin.file, self.original) = match self.layout {
-            Layout::Scratch(..) => replace_file(path, &document, create_exclusive, |candidate| {
-                self.verify(path, lock)?;
-                let Layout::Scratch(record, _) = &mut self.layout else {
-                    return Err(QueueError::BindingMismatch);
-                };
-                record.prepare(
+            Layout::Scratch(ref record, _) => {
+                let excluded = record.baseline;
+                replacement::replace_available(
                     path,
-                    Image {
-                        file: self.origin.file,
-                        data: &self.expected,
+                    &document,
+                    create_exclusive,
+                    |candidate| Some(candidate) != excluded,
+                    |candidate| {
+                        self.verify(path, lock)?;
+                        let Layout::Scratch(record, _) = &mut self.layout else {
+                            return Err(QueueError::BindingMismatch);
+                        };
+                        record.prepare(
+                            path,
+                            Image {
+                                file: self.origin.file,
+                                data: &self.expected,
+                            },
+                            Image {
+                                file: candidate,
+                                data: document.as_bytes(),
+                            },
+                        )?;
+                        self.verify(path, lock)
                     },
-                    Image {
-                        file: candidate,
-                        data: document.as_bytes(),
-                    },
-                )?;
-                self.verify(path, lock)
-            }),
+                )
+            }
             Layout::Areas => replacement::replace_available(
                 path,
                 &document,
@@ -663,9 +677,10 @@ impl Queue {
             return Err(QueueError::BindingMismatch.into());
         }
         let jobs = document.jobs;
-        let record = Checkpoint::open(&path, Image { file, data: &bytes })?;
+        let mut record = Checkpoint::open(&path, Image { file, data: &bytes })?;
         if let Some(review) = directory.review {
             review.check_pair(&path, file, &bytes, &record)?;
+            record.baseline = review.baseline;
         }
         let mut tracked = TrackedFile {
             origin: Origin { site, file },

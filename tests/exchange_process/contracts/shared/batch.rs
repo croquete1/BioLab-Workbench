@@ -187,13 +187,32 @@ fn shared_retry_requires_the_original_parent_even_when_both_subdirectories_move_
     for dir in ["slots", "delivery"] {
         fs::rename(other.join(dir), root.join(dir)).unwrap();
     }
-    let (queue, receipt) = plan(&store, &selection)
+    let prefix = [
+        RecoveryItem::Hold(active(1)),
+        RecoveryItem::Abandon(active(2)),
+    ];
+    let first = plan(&store, &prefix).record().unwrap();
+    assert_eq!(first.confirmed.abandoned, 1);
+    let pending =
+        || RecoveryPlan::prepare_remaining(&store.queue, root, &before, &selection).unwrap();
+    assert!(pending().record().is_err());
+    let (queue, receipt) = pending()
         .resume(&contract(), &mut [(&mut watch, EMPTY)])
         .unwrap();
     assert_eq!(receipt.confirmed.requeued, 1);
-    assert_eq!(receipt.confirmed.abandoned, 1);
+    assert_eq!(receipt.confirmed.abandoned, 0);
     assert_eq!(queue.jobs()[0].state, State::Queued);
     assert_eq!(queue.jobs()[1].state, State::Cancelled);
+    drop(queue);
+    let checked = check_recovery_decision(
+        &store.queue,
+        root,
+        &before,
+        RecoveryAction::Resolve(&selection),
+    )
+    .unwrap()
+    .unwrap();
+    assert_eq!(checked.outcome, RecoveryMatch::Applied);
 }
 
 #[test]

@@ -57,6 +57,16 @@ pub fn check_recovery_decision(
     previous: &[u8],
     action: RecoveryAction<'_>,
 ) -> Result<Option<RecoveryComparison>, ScratchError> {
+    compare_reviewed(path, root, previous, action)
+        .map(|result| result.map(|(comparison, _)| comparison))
+}
+
+pub(super) fn compare_reviewed(
+    path: &Path,
+    root: &Path,
+    previous: &[u8],
+    action: RecoveryAction<'_>,
+) -> Result<Option<(RecoveryComparison, super::ScratchReopeningReview)>, ScratchError> {
     let compared = compare_settled(
         path,
         root,
@@ -86,7 +96,9 @@ pub fn check_recovery_decision(
             }))
         },
     )?;
-    compared.transpose()
+    compared
+        .map(|(result, review)| result.map(|value| (value, review)))
+        .transpose()
 }
 
 impl Projection {

@@ -22,11 +22,12 @@ const HOLD: AttemptId = AttemptId {
     job_id: 1,
     attempt: 1,
 };
-const ACTION: RecoveryAction<'static> = RecoveryAction::Resolve(&[
+const ITEMS: &[RecoveryItem] = &[
     RecoveryItem::CancelWaiting(WAITING),
     RecoveryItem::Abandon(ABANDON),
     RecoveryItem::Hold(HOLD),
-]);
+];
+const ACTION: RecoveryAction<'static> = RecoveryAction::Resolve(ITEMS);
 
 fn seed(base: &Path) -> Vec<u8> {
     let path = base.join("queue");
@@ -119,15 +120,16 @@ fn crash_before_or_after_each_phase_only_exposes_a_valid_prefix() {
                     2
                 }
             );
-            RecoveryPlan::prepare(&path, &root, RecoveryAction::Resolve(remaining))
-                .unwrap()
-                .record()
-                .unwrap();
+            let continuation =
+                RecoveryPlan::prepare_remaining(&path, &root, &initial, ITEMS).unwrap();
+            assert_eq!(continuation.changes().len(), remaining.len());
+            continuation.record().unwrap();
         }
         let state = check_recovery_decision(&path, &root, &initial, ACTION)
             .unwrap()
             .unwrap();
         assert_eq!(state.outcome, RecoveryMatch::Applied);
+        assert!(RecoveryPlan::prepare_remaining(&path, &root, &initial, ITEMS).is_err());
         assert_eq!(
             (
                 state.current.queued,
@@ -181,11 +183,62 @@ fn failed_third_write_reports_confirmed_phases_and_preserves_the_remaining_versi
         .unwrap()
         .unwrap();
     assert_eq!(check.outcome, RecoveryMatch::AfterAbandon);
-    let after = RecoveryPlan::prepare(&path, &root, RecoveryAction::CancelWaiting(&[WAITING]))
+    let after = RecoveryPlan::prepare_remaining(&path, &root, &initial, ITEMS)
         .unwrap()
         .record()
         .unwrap();
     assert_eq!(after.newly_interrupted, 0);
     assert_eq!(after.confirmed.cancelled_waiting, 1);
     assert_eq!(after.after.cancelled, 2);
+    let final_state = check_recovery_decision(&path, &root, &initial, ACTION)
+        .unwrap()
+        .unwrap();
+    assert_eq!(final_state.outcome, RecoveryMatch::Applied);
+}
+
+#[test]
+fn a_recycled_baseline_is_not_proof_of_replacement_and_a_stale_continuation_never_applies() {
+    use crate::queue::storage::checked_path;
+    use crate::queue::storage::checkpoint::{encode, Image};
+    let owner = TaskWorkspace::create(&std::env::temp_dir(), "scratch-continuation").unwrap();
+    let initial = seed(owner.path());
+    let path = owner.path().join("queue");
+    let root = owner.path().join("root");
+    let first = fs::read(&path).unwrap();
+    assert!(RecoveryPlan::prepare_remaining(&path, &root, &initial, ITEMS).is_err());
+    RecoveryPlan::prepare(&path, &root, RecoveryAction::Interrupt)
+        .unwrap()
+        .record()
+        .unwrap();
+    let partial = pair(&path);
+    // A fotografia anterior com a identidade atual não comprova a
+    // substituição necessária para alterar as tarefas.
+    let marker = encode(
+        Image {
+            file: checked_path(&path).unwrap(),
+            data: &first,
+        },
+        None,
+    )
+    .unwrap();
+    let mut ambiguous = first;
+    ambiguous.extend_from_slice(b"===\n");
+    ambiguous.extend_from_slice(marker.as_bytes());
+    assert!(crate::queue::scratch::check_publication(&ambiguous)
+        .unwrap()
+        .is_some());
+    assert!(check_recovery_decision(&path, &root, &ambiguous, ACTION)
+        .unwrap()
+        .is_none());
+    assert!(RecoveryPlan::prepare_remaining(&path, &root, &ambiguous, ITEMS).is_err());
+    assert_eq!(pair(&path), partial);
+    let stale = RecoveryPlan::prepare_remaining(&path, &root, &initial, ITEMS).unwrap();
+    assert_eq!(stale.planned().abandoned, 1);
+    let mut queue = ScratchQueue::open(&path, &root).unwrap();
+    queue.submit(&["fifth"]).unwrap();
+    drop(queue);
+    let other = pair(&path);
+    assert!(stale.record().is_err());
+    assert!(RecoveryPlan::prepare_remaining(&path, &root, &initial, ITEMS).is_err());
+    assert_eq!(pair(&path), other);
 }

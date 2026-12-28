@@ -178,6 +178,7 @@ pub struct ScratchReopeningReview {
     publication: PublicationReview,
     pending: Vec<PendingAttempt>,
     originals: Originals,
+    pub(in crate::queue::storage) baseline: Option<FileId>,
 }
 
 /// Só a observação dos ficheiros locais pode dar origem a esta revisão.
@@ -193,6 +194,7 @@ pub fn review_reopening(path: &Path, root: &Path) -> Result<ScratchReopeningRevi
         publication,
         pending,
         originals,
+        baseline: None,
     })
 }
 
@@ -323,6 +325,7 @@ pub fn check_local_reopening(
         // A reabertura só substitui a fila se interromper tentativas.
         (replaced == (summary.running_to_interrupted > 0)).then_some(summary)
     })
+    .map(|result| result.map(|(summary, _)| summary))
 }
 
 pub(in crate::queue) fn compare_settled<T>(
@@ -330,11 +333,11 @@ pub(in crate::queue) fn compare_settled<T>(
     root: &Path,
     previous: &[u8],
     compare: impl FnOnce(ScratchSummary, Vec<Job>, ScratchSummary, &[Job], bool) -> Option<T>,
-) -> Result<Option<T>, QueueError> {
+) -> Result<Option<(T, ScratchReopeningReview)>, QueueError> {
     let Some((prior, original)) = pair(previous)? else {
         return Ok(None);
     };
-    observe(path, root, |doc, located, observation| {
+    let (reviewed, originals) = retain(path, root, |doc, located, observation| {
         if located.position != Publication::Settled
             || observation.slots_have_entries
             || observation.compiled_artifact_match == Some(false)
@@ -343,14 +346,27 @@ pub(in crate::queue) fn compare_settled<T>(
         {
             return None;
         }
-        compare(
+        let result = compare(
             prior.summary(original.position),
             prior.jobs,
             doc.summary(located.position),
             &doc.jobs,
             original.file != located.file,
-        )
-    })
+        )?;
+        let publication = PublicationReview::new(doc, located, Some(observation));
+        Some((result, publication, pending_attempts(&doc.jobs)))
+    })?;
+    // A comparação e a eventual continuação têm exatamente os mesmos
+    // originais. A identidade anterior só exclui um candidato à escrita.
+    Ok(reviewed.map(|(result, publication, pending)| {
+        let review = ScratchReopeningReview {
+            publication,
+            pending,
+            originals,
+            baseline: Some(original.file),
+        };
+        (result, review)
+    }))
 }
 
 #[test]

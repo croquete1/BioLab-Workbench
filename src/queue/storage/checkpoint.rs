@@ -166,6 +166,8 @@ pub(super) fn require_non_scratch(queue: &Path) -> Result<(), QueueError> {
 }
 
 pub(super) struct Checkpoint {
+    // Exclusão transitória. Não se grava nem fornece uma origem para abrir.
+    pub(super) baseline: Option<FileId>,
     file: FileId,
     original: fs::File,
     contents: Box<[u8]>,
@@ -180,6 +182,7 @@ impl Checkpoint {
         let text = encode(current, None)?;
         let (file, original) = create_document(&path(queue), text.as_bytes())?;
         Ok(Self {
+            baseline: None,
             file,
             original,
             contents: text.into_bytes().into_boxed_slice(),
@@ -200,6 +203,7 @@ impl Checkpoint {
         }
         Ok((
             Self {
+                baseline: None,
                 file,
                 original,
                 contents: contents.into_boxed_slice(),

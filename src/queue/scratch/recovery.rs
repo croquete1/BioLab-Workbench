@@ -1,6 +1,7 @@
 //! O plano é local e descartável. Se a abertura interromper trabalho e a
 //! decisão seguinte falhar, a recuperação nunca tenta desfazer a primeira escrita.
 mod comparison;
+mod continuation;
 mod projection;
 use self::projection::Projection;
 pub use self::projection::{
@@ -100,6 +101,7 @@ pub struct RecoveryPlan {
     review: ScratchReopeningReview,
     projection: Projection,
     batch: bool,
+    saved: Option<continuation::SavedPair>,
 }
 
 impl RecoveryPlan {
@@ -112,6 +114,13 @@ impl RecoveryPlan {
         action: RecoveryAction<'_>,
     ) -> Result<Self, ScratchError> {
         let review = review_reopening(path, root)?;
+        Self::from_review(review, action)
+    }
+
+    fn from_review(
+        review: ScratchReopeningReview,
+        action: RecoveryAction<'_>,
+    ) -> Result<Self, ScratchError> {
         review.check_layout()?;
         let projection = Projection::new(
             review.original_jobs()?,
@@ -122,6 +131,7 @@ impl RecoveryPlan {
             review,
             projection,
             batch: matches!(action, RecoveryAction::Resolve(_)),
+            saved: None,
         })
     }
 
@@ -164,6 +174,7 @@ impl RecoveryPlan {
         if self.projection.retries() {
             return Err(RecoveryFailure::rejected(ScratchError::Selection));
         }
+        self.check_saved().map_err(RecoveryFailure::rejected)?;
         let before = self.before();
         let mut echo;
         let mut direct;
@@ -191,6 +202,7 @@ impl RecoveryPlan {
         let before = self.before();
         self.check_witnesses(witnesses)
             .map_err(RecoveryFailure::rejected)?;
+        self.check_saved().map_err(RecoveryFailure::rejected)?;
         let mut queue =
             EchoQueue::open_plan(&self.review, contract).map_err(RecoveryFailure::opening)?;
         let receipt = self
