@@ -48,6 +48,8 @@ python -B -m scripts.run_ci_tests keyboard
 
 Conferir a 320, 768 e 1280 px, também com teclado e ampliação. No caderno, verificar o modo escuro, o texto completo do modo de acrescentar, uma edição pendente e uma pesquisa vazia. No painel, navegar até ao inventário e abrir e fechar os detalhes. Nos relatórios, conferir a última coluna, as legendas e a pré-visualização de impressão. O teste de geometria não verifica os anúncios de um leitor de ecrã nem a saída numa impressora física.
 
+Se mudar a vista inicial, conferir a [pré-visualização do README](assets/painel-demo.svg). O SVG usa texto e formas simples, sem fontes ou imagens embebidas. As medidas correspondem ao painel em Chromium a 960 × 578 px CSS. O teste compara o texto com o cabeçalho e a primeira secção do HTML. Confirmar também o alinhamento, o aviso e os três registos de exemplo.
+
 ## Compatibilidade dos pacotes
 
 Os novos HTML alteram os bytes dos pacotes de demonstração A1 e do caderno. Para comparar um pacote antigo com a versão que o produziu, usar o checkout correspondente. A validação estrutural do ZIP e a correspondência exata com o checkout são verificações distintas.

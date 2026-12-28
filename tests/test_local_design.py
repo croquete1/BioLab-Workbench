@@ -1,6 +1,7 @@
 """F06.3 — geometria das vistas autónomas com exemplos exclusivamente sintéticos."""
 from pathlib import Path
 import unittest
+from xml.etree import ElementTree
 
 from scripts import (demo_panel, hardware_compare, report_audit_compare,
                      report_audit_contract, report_audit_view, report_style, workspace_package)
@@ -107,10 +108,22 @@ class LocalDesignTests(unittest.TestCase):
                                 self.check_editor(tools, width, inset)
                             if name == 'demo':
                                 self.check_anchor(tools)
+                    if name == 'demo':
+                        self.check_preview(browser.open(page, 960, height=578))
                     with self.subTest(view=name, media='print'):
                         self.check_print(browser.open(page, 720))
             finally:
                 browser.close()
+
+    def check_preview(self, tools):
+        preview = Path(__file__).resolve().parents[1] / 'docs' / 'assets' / 'painel-demo.svg'
+        root = ElementTree.parse(preview).getroot()
+        self.assertEqual(root.get('viewBox'), '0 0 960 578')
+        labels = ' '.join(element.text for element in root.iter('{http://www.w3.org/2000/svg}text'))
+        content = tools.evaluate("""[...document.querySelectorAll(
+            'header > p, header h1, header nav a, #registos h2, #registos h3, #registos p'
+          )].map(el => el.innerText).join(' ')""")
+        self.assertEqual(labels.split(), content.split())
 
     def check_anchor(self, tools):
         self.assertTrue(tools.evaluate("""(async () => {
