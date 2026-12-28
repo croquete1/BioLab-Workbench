@@ -35,6 +35,8 @@ Limitações: `network none` é uma declaração, não isolamento; o digest não
 
 Segunda parte do contrato de integração da opção B do ADR-001: o formato dos pedidos do núcleo a um adaptador externo e das respostas, em `src/exchange.rs`. A biblioteca valida bytes já recebidos: não cria processos, não abre canais, não localiza nem executa adaptadores. O comando de diagnóstico offline abaixo reutiliza esta biblioteca sem alterar o contrato das mensagens.
 
+No [percurso com custódia](QUEUE.md#custódia-fora-do-observador), o supervisor só transmite o pedido v1. A tentativa, a correlação local e as guardas nunca integram o frame. O leitor usa a cópia imutável do pedido para classificar a resposta completa. O dono confronta a devolução com o registo em memória e só pode guardar os bytes originais de um eco confirmado. A perda da resposta deixa a tentativa sem recibo. A comparação posterior de mensagens não substitui esse recibo.
+
 Cada mensagem tem um cabeçalho TSV (`campo`, tabulação, `valor`, terminado em LF; CR rejeitado), a linha `---` e depois exatamente `payload_bytes` bytes opacos (podem ser binários e conter `---`). Limites: cabeçalho até 1 024 bytes, payload até 65 536 bytes.
 
 | Mensagem | Campos, na ordem canónica |

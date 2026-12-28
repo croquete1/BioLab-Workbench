@@ -239,7 +239,7 @@ A [continuação](../tests/fixtures/custody_continuation.rs) recusa um nome reap
 
 ## Contrato sintético por tentativa
 
-O módulo [`queue::fixture`](../src/queue/fixture.rs) usa o formato existente da fila com áreas. Só produz pedidos `fixture-echo`. Não lança programas nem escolhe dispositivos. O supervisor de confiança continua responsável pela origem dos estados nativos, pela leitura integral até EOF e pela observação da árvore. A CLI não aceita esses factos a partir de um documento.
+O módulo [`queue::fixture`](../src/queue/fixture.rs) usa o formato existente da fila com áreas. Só produz pedidos `fixture-echo`. Não lança programas nem escolhe dispositivos. O supervisor de confiança continua responsável pela origem dos estados nativos, pela leitura integral até EOF e pela observação da árvore. A CLI não aceita esses factos a partir de um documento. Para entregar apenas o pedido, consulte [custódia fora do observador](#custódia-fora-do-observador). Os passos seguintes descrevem a interface de baixo nível.
 
 1. Criar `FixtureContracts` com a fila aberta e um catálogo v1. A instância conserva em memória o caminho, as identidades do diretório, do bloqueio e da raiz, e até 32 contratos com os seus bytes. A submissão verifica cada descritor completo contra o catálogo. A repetição da chave exige o mesmo descritor, conteúdo e política de saída, inclusive no mesmo lote. Uma instância nova recusa adotar chaves já existentes.
 2. `start` recebe o prefixo FIFO da fila e prepara as áreas. A cada tarefa reservam-se 1 000 IDs de pedido. O ID é `(tarefa − 1) × 1 000 + tentativa`. Para caber no contrato v1, esta interface recusa antes da submissão novas tarefas com ID superior a 4 294 967. As outras APIs e o TSV mantêm os limites anteriores.
@@ -248,6 +248,23 @@ O módulo [`queue::fixture`](../src/queue/fixture.rs) usa o formato existente da
 5. Consumir cada tentativa com `into_custody`. A remoção e a retoma exigem [observações novas e as guardas originais](QUEUE-RECOVERY.md#integração-no-núcleo). Uma falha após iniciar a entrega impede repetir a escrita. Uma falha de durabilidade exige reabrir a fila. Se o início for incerto, conservar as guardas de `FixtureError::Start`, disponíveis por `into_parts`.
 
 Os ficheiros não participam na transação do TSV. Se a segunda escrita falhar, um primeiro eco pode estar presente sem um estado final. Preservar todas as guardas para a reconciliação. Os IDs distinguem tentativas da mesma fila e não autenticam o remetente. As restrições mais fortes de idempotência valem para o registo em memória enquanto este sobreviver. Não intercambiar as operações de baixo nível da fila com uma entrega em curso. A perda do registo mantém a via de revisão e cancelamento. Não autoriza reconstituir o conteúdo de uma tarefa pela chave.
+
+### Custódia fora do observador
+
+Para permitir que o observador desapareça, crie um [`FixtureCustodian`](../src/queue/fixture/custodian.rs) no processo de confiança **antes da submissão** e mantenha-o vivo até à reconciliação. O [exemplo de contrato](F02.md#conservar-as-áreas-quando-se-perde-o-observador) usa esta interface também no percurso normal. O contrato de mensagens e o formato persistente mantêm-se. Não há migração das guardas já entregues pela interface de baixo nível.
+
+| Operação | Garantia e resposta a falhas |
+| --- | --- |
+| `new`, `submit` e `start` | Conferem fila, marcador, pasta, raiz e planos anteriores. O dono retém as referências, sem conservar o bloqueio entre aberturas. Até 32 contratos e 64 KiB de conteúdo por pedido. O início devolve identificadores. Se a substituição for visível mas incerta, o dono guarda os originais, recusa a entrega e exige reabertura. |
+| `dispatch` | Entrega uma vez por tentativa. Só o pedido enquadrado segue para a fixture. A correlação fica com o supervisor local. Perder a entrega não a reabre. A associação em memória distingue duas filas com pedidos iguais e não autentica um processo externo. |
+| `complete` e `record` | O leitor confere a observação e o frame antes de libertar o seu buffer. As devoluções podem chegar de várias threads. O dono confere a seleção e as associações originais antes de gravar qualquer eco. Recibos por ID crescente. Uma falha consome as devoluções apresentadas. Preservar os originais, inclusive se o ficheiro já existir sem estado final. |
+| `check_log` | Antes de limpar, confronta os pares recebidos com os bytes e os recibos originais. Uma publicação sem confirmação não permite reconstituir o recibo. |
+| `interrupt` e `inspect` | A interrupção explícita só aceita as tentativas em curso do dono. A reabertura da fila continua a interromper todas as tarefas em curso. O relatório separa as associações sem guarda. Nenhum destes passos confirma a saída de processos. |
+| `prepare`, `prepare_after_refusal` e `refresh` | Selecionar tentativas e ações. Usar a continuação explícita apenas após recusa de remoção pelo SO. Pedir uma observação nova por árvore na seleção atual. Pode juntar `with_history` antes de publicar. A atualização só deixa cair referências depois de conferir a publicação original e a ausência continuada. O valor devolvido conta guardas ainda retidas por este dono. |
+
+Uma observação incompleta impede o lote inteiro antes da remoção. Uma recusa do SO a meio da limpeza pode deixar parte das áreas ausentes. Conserve o mesmo dono ao reabrir e confronte o inventário antes de continuar. Se a gravação falhar após remover as áreas, repita a reconciliação com observações novas. Não repita o trabalho do adaptador. O [ensaio de recusa](../tests/fixtures/custodian_refusal.rs) cobre as duas fronteiras.
+
+A perda do último dono mantém a regra de [preservação sem adoção](QUEUE-RECOVERY.md#perda-de-todas-as-guardas-de-áreas-com-nome). Para conteúdo que deve desaparecer com o último processo, escolha a fila transitória antes de criar a tarefa.
 
 ### Continuidade do pedido após reabertura
 

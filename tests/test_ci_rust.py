@@ -81,12 +81,12 @@ class RustCITests(unittest.TestCase):
                 totals = ci.verify_output(fixture(platform, grow=grow), platform)
                 self.assertEqual(len(totals), 15)
                 self.assertEqual(sum(value[1] for value in totals.values()), 8)
-                self.assertEqual(totals['src/lib.rs'][0], (141 if platform == 'linux' else 143) + int(grow))
+                self.assertEqual(totals['src/lib.rs'][0], (142 if platform == 'linux' else 144) + int(grow))
                 self.assertEqual(totals['src/main.rs'], (24, 0))
                 self.assertEqual(totals['tests/queue.rs'][0], 62 if platform == 'linux' else 60)
-                self.assertEqual(totals['tests/exchange_process.rs'][0], 70)
+                self.assertEqual(totals['tests/exchange_process.rs'][0], 78)
                 self.assertEqual(totals['tests/queue_cli.rs'], (77, 0))
-                self.assertEqual(totals['tests/recovery.rs'], (135 if platform == 'linux' else 134, 0))
+                self.assertEqual(totals['tests/recovery.rs'], (137 if platform == 'linux' else 136, 0))
                 self.assertEqual(totals['tests/workspace.rs'][0], 31 if platform == 'linux' else 29)
 
     def test_missing_or_reduced_target_cannot_be_compensated(self):
@@ -165,7 +165,7 @@ class RustCITests(unittest.TestCase):
             run.assert_not_called()
 
     def test_success_identity_baselines_and_platform_differences(self):
-        for platform, expected in (('linux', 594), ('win32', 591)):
+        for platform, expected in (('linux', 605), ('win32', 602)):
             required = ci.required_successes(platform)
             self.assertEqual(set(required), set(ci.MIN_PASSED))
             self.assertEqual(sum(map(len, required.values())), expected)
@@ -300,6 +300,17 @@ class RustCITests(unittest.TestCase):
                          'scratch::review::session::a_shared_queue_can_be_cancelled_but_a_record_never_supplies_a_witness',
                          'scratch::review::session::losing_the_owner_then_abandoning_a_batch_preserves_other_work_and_counters',
                          'scratch::review::session::refused_or_obsolete_selections_never_interrupt_an_unselected_task',
+                         'contracts::custodian::a_full_custodian_can_reconcile_and_reuse_all_slots_but_never_adopt_an_old_key',
+                         'contracts::custodian::foreign_return_with_identical_identifiers_refuses_the_whole_publication',
+                         'contracts::custodian::incomplete_observation_in_the_last_return_blocks_all_effects_then_allows_cancellation',
+                         'contracts::custodian::independent_readers_can_release_frames_and_return_results_in_reverse_order',
+                         'contracts::custodian::live_echo_across_reopening_cannot_finish_or_repeat_the_old_delivery',
+                         'contracts::custodian::losing_the_custodian_preserves_the_original_area_and_forbids_adoption',
+                         'contracts::custodian::unobserved_request_does_not_consume_a_sibling_or_another_owners_files',
+                         'contracts::custodian::witness_after_observer_and_supervisor_loss_must_confirm_both_processes',
+                         'queue::fixture::custodian::tests::keep_all_originals_until_each_uncertain_publication_is_reopened',
+                         'refusal::custodian::refused_publication_after_capture_cannot_replay_or_drop_the_echo',
+                         'refusal::custodian::refused_second_removal_keeps_both_guards_for_explicit_continuation',
                          'queue::tests::custodied_batch_sync_failure_requires_reopening_without_replaying',
                          'live_second_child_blocks_disposal_of_both_custodied_areas',
                          'batch::a_late_sibling_or_a_replaced_output_preserves_the_other_area',

@@ -58,7 +58,7 @@ coerência da fila) elevam a referência unitária para 973.
 As provas de transporte e de compilação dos produtores elevam os mínimos
 a 987 identidades unitárias e 35 integrações de metadados. A conferência de
 associações e sequências e a seleção direta de testes elevam a referência
-a 988 nomes unitários e 38 integrações de metadados. Cada alteração
+a 988 nomes unitários e 39 integrações de metadados. Cada alteração
 exige validação do novo SHA.
 Alterações deliberadas da referência exigem revisão explícita.
 """
@@ -1113,6 +1113,7 @@ REQUIRED_TESTS = {
         'e2e_metadata.MetadataEndToEndTests.test_scratch_recovery_demo_reopens_the_review_and_leaves_no_files',
         'e2e_metadata.MetadataEndToEndTests.test_scratch_recovery_practice_keeps_the_operator_in_control_and_leaves_no_files',
         'e2e_metadata.MetadataEndToEndTests.test_pipe_needs_complete_exchange_before_resource_publication',
+        'e2e_metadata.MetadataEndToEndTests.test_custodian_demo_survives_observer_loss_without_claiming_a_missing_receipt',
         'e2e_metadata.MetadataEndToEndTests.test_recorded_simulation_shows_only_complete_pairs_and_survives_resource_comparison',
         'e2e_metadata.MetadataEndToEndTests.test_tracked_attempts_bind_a_batch_to_the_catalog_without_exporting_keys',
         'e2e_metadata.MetadataEndToEndTests.test_real_exchange_contract_matches_catalog_and_process_inventory',
