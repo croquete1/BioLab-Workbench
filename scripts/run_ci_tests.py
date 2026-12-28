@@ -23,7 +23,7 @@ PATTERNS = {
     'metadata': 'e2e_metadata.py',
 }
 # Pisos unitários: #321 (49827266549) e regressões #323 (49827001647),
-# 973 IDs em 88 módulos, incluindo os limites da F02 e a recuperação.
+# 979 IDs em 88 módulos, incluindo os limites da F02 e a recuperação.
 # Crescimento livre; reduções ou movimentos deliberados exigem revisão.
 MIN_MODULE_TESTS = {
     'unit': {
@@ -49,14 +49,14 @@ MIN_MODULE_TESTS = {
         'test_benchmark_telemetry_context': 5,
         'test_benchmark_validation_paths': 5,
         'test_bounded_reader_views': 6,
-        'test_browser_support': 23,
+        'test_browser_support': 24,
         'test_catalog_changes': 8,
         'test_catalog_local': 6,
         'test_catalog_process_limits': 6,
         'test_catalog_verify': 7,
         'test_ci_merge': 7,
         'test_ci_protection': 9,
-        'test_ci_runner': 31,
+        'test_ci_runner': 36,
         'test_ci_rust': 16,
         'test_ci_rust_versions': 5,
         'test_cli_exit': 14,
@@ -346,13 +346,22 @@ def run_module(module, report):
     return 0 if ok else 1
 
 
+def _isolated_object(pairs):
+    result = {}
+    for key, value in pairs:
+        if key in result:
+            raise ValueError('Chave repetida no relatório.')
+        result[key] = value
+    return result
+
+
 def read_report(path):
     """Ler o relatório de um módulo; devolver None se a forma não for a esperada."""
     def names(value):
         return isinstance(value, list) and all(isinstance(name, str) for name in value)
 
     try:
-        data = json.loads(path.read_text(encoding='utf-8'))
+        data = json.loads(path.read_text(encoding='utf-8'), object_pairs_hook=_isolated_object)
     except (OSError, ValueError, RecursionError):
         return None
     if not isinstance(data, dict) or data.keys() != REPORT_FIELDS:
@@ -371,54 +380,73 @@ def read_report(path):
 
 
 def run_isolated(suite, jobs, stream):
-    """Um processo por módulo. Arranque, registo ou relatório inválido é uma falha."""
-    modules = sorted({identifier.partition('.')[0] for identifier in test_ids(suite)},
-                     key=lambda name: (name not in LONG_MODULES, name))
-    options = ['-X', 'utf8'] if sys.flags.utf8_mode else []
+    """Um processo por módulo; falhas de transporte não apagam resultados dos restantes."""
+    expected_by_module = {}
+    for identifier in test_ids(suite):
+        module = identifier.partition('.')[0]
+        expected_by_module.setdefault(module, Counter())[identifier] += 1
+    modules = sorted(expected_by_module, key=lambda name: (name not in LONG_MODULES, name))
+    # O protocolo dos ficheiros de log é UTF-8 em ambos os sistemas.
+    options = ['-X', 'utf8']
     options += ['-B'] if sys.dont_write_bytecode else []
     options += [f'-W{option}' for option in sys.warnoptions]
+    child_env = dict(os.environ, PYTHONIOENCODING='utf-8')
     total = IsolatedResult()
     times = {}
 
-    with tempfile.TemporaryDirectory(prefix='bl-ci-') as folder:
-        def run(module):
-            report, log = Path(folder, module + '.json'), Path(folder, module + '.log')
-            started_at = time.monotonic()
-            # Um ficheiro, e não um pipe: um descendente que sobreviva ao
-            # módulo não pode manter a leitura do registo à espera.
-            code = None
-            try:
-                with log.open('wb') as output:
-                    code = subprocess.run(
-                        [sys.executable, *options, '-m', 'scripts.run_ci_tests', 'unit',
-                         '--module', module, '--report', str(report)],
-                        cwd=ROOT, stdin=subprocess.DEVNULL, stdout=output,
-                        stderr=subprocess.STDOUT).returncode
-            except OSError as error:
-                failure = f'CI: módulo não executado ({type(error).__name__}): {module}\n'
-                return module, code, None, failure
-            finally:
+    try:
+        with tempfile.TemporaryDirectory(prefix='bl-ci-') as folder:
+            def run(module):
+                report, log = Path(folder, module + '.json'), Path(folder, module + '.log')
+                started_at = time.monotonic()
+                errors = []
+                code = 1
+                # Um ficheiro, e não um pipe: um descendente que sobreviva ao
+                # módulo não pode manter a leitura do registo à espera.
+                try:
+                    with log.open('wb') as output:
+                        code = subprocess.run(
+                            [sys.executable, *options, '-m', 'scripts.run_ci_tests', 'unit',
+                             '--module', module, '--report', str(report)],
+                            cwd=ROOT, stdin=subprocess.DEVNULL, stdout=output,
+                            stderr=subprocess.STDOUT, env=child_env).returncode
+                except OSError as error:
+                    errors.append(f'módulo não executado ({type(error).__name__}): {module}')
                 times[module] = time.monotonic() - started_at
-            try:
-                text = log.read_text(encoding='utf-8', errors='replace')
-            except OSError as error:
-                code = None
-                text = f'CI: registo ilegível ({type(error).__name__}): {module}\n'
-            return module, code, read_report(report), text
-
-        def collect(results):
-            for module, code, data, log in results:
-                stream.write(f'CI: módulo {module}\n{log}')
+                data = read_report(report)
                 if data is None:
-                    total.ok = False
-                    print(f'CI: módulo sem relatório válido: {module}', file=stream)
-                else:
-                    total.add(data)
-                total.ok = total.ok and code == 0
+                    errors.append(f'módulo sem relatório válido: {module}')
+                try:
+                    text = log.read_text(encoding='utf-8')
+                except (OSError, UnicodeError):
+                    text = ''
+                    errors.append(f'falha de leitura ou codificação do log: {module}')
+                return module, code, data, text, errors
 
-        with ThreadPoolExecutor(jobs) as pool:
-            collect(pool.map(run, [name for name in modules if name not in EXCLUSIVE_MODULES]))
-        collect(map(run, [name for name in modules if name in EXCLUSIVE_MODULES]))
+            def collect(results):
+                for module, code, data, log, errors in results:
+                    stream.write(f'CI: módulo {module}\n{log}')
+                    # Um relatório válido conserva os resultados mesmo se o log falhar.
+                    if data is not None:
+                        total.add(data)
+                        expected = expected_by_module[module]
+                        if (Counter(data['started']) != expected or Counter(data['finished']) != expected
+                                or data['run'] != sum(expected.values())):
+                            errors.append(f'identidades ou contagens do módulo diferem da descoberta: {module}')
+                        terminal = Counter(data['successes']) + Counter(name for name, _ in data['skipped'])
+                        if data['ok'] and terminal != expected:
+                            errors.append(f'resultados terminais do módulo diferem da descoberta: {module}')
+                    for error in errors:
+                        print(f'CI: {error}', file=stream)
+                    total.ok = total.ok and code == 0 and not errors
+
+            with ThreadPoolExecutor(jobs) as pool:
+                collect(pool.map(run, [name for name in modules if name not in EXCLUSIVE_MODULES]))
+            collect(map(run, [name for name in modules if name in EXCLUSIVE_MODULES]))
+    except OSError:
+        # Inclui criação/remoção da área de relatórios; não repetir a operação.
+        total.ok = False
+        print('CI: falha na área temporária dos módulos.', file=stream)
     for module in sorted(times, key=times.get, reverse=True)[:10]:
         print(f'CI: {times[module]:.1f} s em {module}', file=stream)
     return total

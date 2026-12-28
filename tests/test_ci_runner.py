@@ -135,6 +135,93 @@ class CIRunnerTests(unittest.TestCase):
                 if isinstance(case, OSError):
                     self.assertIn('CI: módulo não executado (OSError): test_broken', output)
 
+    def test_isolated_reports_cannot_compensate_across_modules_or_hide_transport(self):
+        bad, good = fixture(), fixture()
+        bad.__module__, good.__module__ = 'test_bad_module', 'test_good_module'
+        names = {cls.__module__: [cls('test_ok').id()] for cls in (bad, good)}
+        cases = ('log_encoding', 'duplicate_key', 'offset_counts', 'swapped_modules', 'swapped_terminal')
+        for scenario in (*cases, 'valid'):
+            def process(command, **kwargs):
+                module = command[command.index('--module') + 1]
+                target = Path(command[command.index('--report') + 1])
+                ids = names[module]
+                data = {'started': ids, 'finished': ids, 'successes': ids, 'skipped': [],
+                        'expected_failures': [], 'run': 1, 'sequence_ok': True, 'ok': True}
+                if module == bad.__module__:
+                    if scenario == 'duplicate_key':
+                        target.write_text(json.dumps(data)[:-1] + ', "ok": true}', encoding='utf-8')
+                        return SimpleNamespace(returncode=0)
+                    if scenario == 'log_encoding':
+                        kwargs['stdout'].write(bytes([255]))
+                # Uma soma global certa não compensa contagens ou identidades
+                # trocadas entre os dois processos.
+                if scenario == 'offset_counts':
+                    data['run'] = 0 if module == bad.__module__ else 2
+                if scenario in ('swapped_modules', 'swapped_terminal'):
+                    other = good.__module__ if module == bad.__module__ else bad.__module__
+                    for field in (('successes',) if scenario == 'swapped_terminal'
+                                  else ('started', 'finished', 'successes')):
+                        data[field] = names[other]
+                target.write_text(json.dumps(data), encoding='utf-8')
+                return SimpleNamespace(returncode=0)
+
+            with self.subTest(scenario=scenario), tempfile.TemporaryDirectory() as folder:
+                summary = Path(folder, 'summary.md')
+                suite = unittest.TestSuite([bad('test_ok'), good('test_ok')])
+                with patch.object(ci.subprocess, 'run', side_effect=process):
+                    code, output = execute(suite, jobs=2, summary=summary)
+                expected = 0 if scenario == 'valid' else 1
+                registered = 2 if scenario in ('log_encoding', 'offset_counts', 'swapped_modules', 'swapped_terminal', 'valid') else 1
+                self.assertEqual(code, expected)
+                self.assertIn(f'descobertos=2; registados={registered}', output)
+                self.assertIn(f'| {"PASS" if not expected else "FAIL"} | 2 | {registered} |',
+                              summary.read_text(encoding='utf-8'))
+                if expected:
+                    self.assertIn('test_bad_module', output)
+                    self.assertIn('test_good_module', output)
+
+    def test_isolated_temporary_directory_failure_has_terminal_summary(self):
+        cls = fixture()
+        suite = unittest.TestSuite([cls('test_ok')])
+        with tempfile.TemporaryDirectory() as folder:
+            summary = Path(folder, 'summary.md')
+            with (patch.object(ci.tempfile, 'TemporaryDirectory', side_effect=OSError('fixture')),
+                  patch.object(ci.subprocess, 'run') as process):
+                code, output = execute(suite, jobs=2, summary=summary)
+            process.assert_not_called()
+            self.assertEqual(code, 1)
+            self.assertIn('descobertos=1; registados=0', output)
+            self.assertIn('| FAIL | 1 | 0 |', summary.read_text(encoding='utf-8'))
+
+        # Falha do encerramento da área após um relatório válido: preservar
+        # os resultados observados e publicar FAIL, sem reexecutar o módulo.
+        from contextlib import contextmanager
+        temporary = tempfile.TemporaryDirectory
+        @contextmanager
+        def cleanup_failure(*args, **kwargs):
+            with temporary(*args, **kwargs) as folder:
+                yield folder
+            raise OSError('fixture')
+
+        identifier = cls('test_ok').id()
+        def process(command, **_):
+            target = Path(command[command.index('--report') + 1])
+            target.write_text(json.dumps({
+                'started': [identifier], 'finished': [identifier], 'successes': [identifier],
+                'skipped': [], 'expected_failures': [], 'run': 1, 'sequence_ok': True, 'ok': True,
+            }), encoding='utf-8')
+            return SimpleNamespace(returncode=0)
+
+        with tempfile.TemporaryDirectory() as folder:
+            summary = Path(folder, 'summary.md')
+            with (patch.object(ci.tempfile, 'TemporaryDirectory', side_effect=cleanup_failure),
+                  patch.object(ci.subprocess, 'run', side_effect=process) as run):
+                code, output = execute(unittest.TestSuite([cls('test_ok')]), jobs=2, summary=summary)
+            run.assert_called_once()
+            self.assertEqual(code, 1)
+            self.assertIn('descobertos=1; registados=1', output)
+            self.assertIn('| FAIL | 1 | 1 |', summary.read_text(encoding='utf-8'))
+
     def test_isolated_module_reports_real_process_results(self):
         with tempfile.TemporaryDirectory() as folder:
             target = Path(folder, 'report.json')
@@ -374,7 +461,7 @@ class CIRunnerTests(unittest.TestCase):
 
     def test_coverage_floor_and_growth(self):
         self.assertEqual(ci.MIN_TESTS,
-                         {'unit': 973, 'browser': 16, 'keyboard': 33, 'metadata': 33})
+                         {'unit': 979, 'browser': 16, 'keyboard': 33, 'metadata': 33})
         calls = []
 
         class Fixture(unittest.TestCase):
@@ -590,10 +677,10 @@ class CIRunnerTests(unittest.TestCase):
         self.assertEqual(ci.MIN_MODULE_TESTS['unit']['test_workspace_package'], 6)
         self.assertEqual(ci.MIN_MODULE_TESTS['unit']['test_workspace_notebook_batch'], 4)
         self.assertEqual(ci.MIN_MODULE_TESTS['unit']['test_workspace_dossier'], 6)
-        self.assertEqual(ci.MIN_MODULE_TESTS['unit']['test_browser_support'], 23)
+        self.assertEqual(ci.MIN_MODULE_TESTS['unit']['test_browser_support'], 24)
         self.assertEqual(ci.MIN_MODULE_TESTS['unit']['test_workspace_notebook'], 4)
         self.assertEqual(ci.MIN_MODULE_TESTS['unit']['test_report_audit'], 16)
-        self.assertEqual(ci.MIN_MODULE_TESTS['unit']['test_ci_runner'], 31)
+        self.assertEqual(ci.MIN_MODULE_TESTS['unit']['test_ci_runner'], 36)
         self.assertEqual(ci.MIN_MODULE_TESTS['unit']['test_release_source'], 29)
         self.assertEqual(ci.MIN_MODULE_TESTS['unit']['test_ci_protection'], 9)
         self.assertEqual(ci.MIN_MODULE_TESTS['unit']['test_ci_rust'], 16)
@@ -675,7 +762,7 @@ class CIRunnerTests(unittest.TestCase):
         from collections import Counter
         self.assertEqual(set(ci.REQUIRED_TESTS), set(ci.PATTERNS))
         self.assertEqual({name: len(ids) for name, ids in ci.REQUIRED_TESTS.items()},
-                         {'unit': 973, 'browser': 16, 'keyboard': 33, 'metadata': 33})
+                         {'unit': 979, 'browser': 16, 'keyboard': 33, 'metadata': 33})
         for name, identifiers in ci.REQUIRED_TESTS.items():
             self.assertIsInstance(identifiers, frozenset)
             counts = Counter(identifier.partition('.')[0] for identifier in identifiers)
