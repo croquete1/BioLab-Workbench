@@ -38,7 +38,7 @@ pub(super) struct Input {
     path: PathBuf,
     parent: FileId,
     _folder: ObjectReference,
-    original: File,
+    original: ObjectReference,
     pub(super) bytes: Vec<u8>,
     limit: usize,
 }
@@ -65,7 +65,10 @@ impl Input {
         let folder = path.parent().ok_or(FileUnavailable)?;
         let parent = directory_id(folder).map_err(|_| FileUnavailable)?;
         let reference = ObjectReference::directory(folder, parent).map_err(|_| FileUnavailable)?;
-        let (_, original, bytes) = read_opened(&path, limit).map_err(|_| FileUnavailable)?;
+        let (id, _reader, bytes) = read_opened(&path, limit).map_err(|_| FileUnavailable)?;
+        // Adquirir a referência antes de soltar o leitor. No Windows, conservar
+        // acesso aos dados impediria a abertura exclusiva durante a decisão.
+        let original = ObjectReference::file(&path, id).map_err(|_| InputChanged)?;
         if directory_id(folder).ok() != Some(parent) {
             return Err(InputChanged);
         }
@@ -84,7 +87,7 @@ impl Input {
             return Err(InputChanged);
         }
         let (id, bytes) = read_bounded_file(&self.path, self.limit).map_err(|_| InputChanged)?;
-        if handle_id(&self.original).ok() != Some(id) || bytes != self.bytes {
+        if !self.original.matches_file(id) || bytes != self.bytes {
             return Err(InputChanged);
         }
         Ok(())

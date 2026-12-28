@@ -6,7 +6,7 @@ use std::io;
 use std::path::Path;
 
 pub(crate) struct ObjectReference {
-    _handle: File,
+    handle: File,
 }
 
 impl ObjectReference {
@@ -16,16 +16,21 @@ impl ObjectReference {
         if !is_real_dir(&metadata) || directory_handle_id(&handle, &metadata)? != expected {
             return Err(WorkspaceError::IdentityChanged);
         }
-        Ok(Self { _handle: handle })
+        Ok(Self { handle })
     }
 
-    #[cfg(target_os = "linux")]
-    pub(super) fn marker(path: &Path, expected: FileId) -> Result<Self, WorkspaceError> {
-        let handle = attributes(path)?;
-        if !handle.metadata()?.is_file() || super::handle_id(&handle)? != expected {
+    pub(crate) fn file(path: &Path, expected: FileId) -> Result<Self, WorkspaceError> {
+        let reference = Self {
+            handle: attributes(path)?,
+        };
+        if !reference.handle.metadata()?.is_file() || !reference.matches_file(expected) {
             return Err(WorkspaceError::IdentityChanged);
         }
-        Ok(Self { _handle: handle })
+        Ok(reference)
+    }
+
+    pub(crate) fn matches_file(&self, expected: FileId) -> bool {
+        super::handle_id(&self.handle).ok() == Some(expected)
     }
 }
 
@@ -49,7 +54,7 @@ fn attributes(path: &Path) -> io::Result<File> {
 
 #[cfg(all(unix, not(target_os = "linux")))]
 fn attributes(path: &Path) -> io::Result<File> {
-    // Noutros Unix usa-se apenas para a pasta já verificada, nunca para um marcador.
+    // Noutros Unix só para pastas e entradas já lidas, nunca para marcadores de áreas.
     File::open(path)
 }
 

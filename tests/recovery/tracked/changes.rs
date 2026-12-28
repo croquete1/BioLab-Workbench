@@ -158,6 +158,19 @@ fn existing_lock_is_required_and_no_review_holds_it_during_a_decision() {
     require_error();
     fs::remove_file(&lock).unwrap();
     fs::rename(&original, &lock).unwrap();
+    #[cfg(windows)]
+    for path in [&f.path, &lock] {
+        use std::os::windows::fs::OpenOptionsExt;
+        let review = interrupt(&f);
+        let exclusive = fs::OpenOptions::new()
+            .read(true)
+            .share_mode(0)
+            .open(path)
+            .unwrap();
+        assert!(matches!(review.record(), Err(ChangeError::Queue(_))));
+        drop(exclusive);
+        assert_eq!(f.bytes(), before);
+    }
     let review = interrupt(&f);
     let held = fs::OpenOptions::new()
         .read(true)

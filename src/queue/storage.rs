@@ -91,8 +91,8 @@ pub(super) struct Origin {
 
 /// O instante da revisão conserva os objetos mas não o bloqueio exclusivo.
 pub(super) struct ReviewStorage {
-    _document: File,
-    _marker: std::sync::Arc<File>,
+    _document: ObjectReference,
+    _marker: ObjectReference,
     _parent: ObjectReference,
 }
 
@@ -709,15 +709,15 @@ impl Queue {
     }
 
     pub(super) fn into_review_storage(self) -> Result<ReviewStorage, QueueError> {
-        let Storage::Tracked(file) = self.storage else {
-            return Err(QueueError::BindingMismatch);
-        };
+        let origin = self.storage_origin()?;
         let parent = self.path.parent().ok_or(QueueError::DocumentChanged)?;
         Ok(ReviewStorage {
-            _parent: ObjectReference::directory(parent, file.origin.site.parent)
+            _parent: ObjectReference::directory(parent, origin.site.parent)
                 .map_err(|_| QueueError::DocumentChanged)?,
-            _document: file.original,
-            _marker: std::sync::Arc::clone(&self._lock.file),
+            _document: ObjectReference::file(&self.path, origin.file)
+                .map_err(|_| QueueError::DocumentChanged)?,
+            _marker: ObjectReference::file(&LockGuard::path(&self.path), origin.site.lock)
+                .map_err(|_| QueueError::LockNeedsReview)?,
         })
     }
 

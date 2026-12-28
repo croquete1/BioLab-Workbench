@@ -163,7 +163,7 @@ impl ReviewScan {
             let path = root.join(name);
             originals.push(ObjectReference::directory(&path, directory)?);
             if let Ok(stamp) = stamp {
-                originals.push(ObjectReference::marker(
+                originals.push(ObjectReference::file(
                     &path.join(OWNER_MARKER),
                     stamp.marker,
                 )?);
