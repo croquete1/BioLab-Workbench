@@ -217,6 +217,16 @@ PROBE = r"""
     $('guardar').click();
     $('exportar').click();
     check('preserve-editor-text', await exported.text() === JSON.stringify(preserved));
+    window.confirm = () => true;
+    const row = preserved.records[0];
+    const batch = ids => JSON.stringify({schema_version: 1, records: ids.map(id => ({...row, id}))});
+    $('modo-importacao').value = 'replace';
+    await load(batch([2, 4]));
+    $('modo-importacao').value = 'append';
+    await load(batch([2, 4, 7]));
+    $('exportar').click();
+    const merged = JSON.parse(await exported.text());
+    check('append-fills-gaps', merged.records.map(item => item.id).join(',') === '2,4,1,3,5');
   } catch (error) {
     outcomes.push('ERROR: ' + error.message);
   }
@@ -256,7 +266,7 @@ class WorkspaceNotebookTests(unittest.TestCase):
                     'history-bounded', 'redo-bounded', 'duplicate-key',
                     'fractional-version', 'fractional-id', 'isolated-surrogate',
                     'multiline-title', 'cr-in-objective', 'empty-bom-title',
-                    'preserve-editor-text',
+                    'preserve-editor-text', 'append-fills-gaps',
                 ])
                 self.assertTrue(tools.evaluate(
                     'document.documentElement.scrollWidth <= '

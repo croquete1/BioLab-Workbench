@@ -499,11 +499,13 @@ small { display: block; }
       (!filter || record.state === filter) &&
       matchesQuery(record, query));
   }
-  function nextId(used) {
+  function createIdAllocator(items) {
+    const used = new Set(items.map(record => record.id));
     let id = 1;
-    while (used.has(id)) id++;
-    used.add(id);
-    return id;
+    return () => {
+      while (used.has(id)) id++;
+      return id++;
+    };
   }
   function updateCount(id, text) {
     // Evitar repetir o mesmo anúncio sempre que se escreve na pesquisa.
@@ -596,8 +598,8 @@ small { display: block; }
     try {
       let id = editing;
       if (id === null) {
-        const used = new Set(records.map(record => record.id));
-        id = nextId(used);
+        const allocate = createIdAllocator(records);
+        id = allocate();
       }
       const record = {id, title: $('titulo').value, state: $('fase').value,
         objective: $('objetivo').value, notes: $('notas').value};
@@ -713,9 +715,9 @@ small { display: block; }
         if (records.length + candidate.length > MAX_RECORDS) {
           throw new Error('Demasiados registos.');
         }
-        const used = new Set(records.map(record => record.id));
+        const allocate = createIdAllocator(records);
         const combined = checked({schema_version: 1, records: [
-          ...records, ...candidate.map(record => ({...record, id: nextId(used)}))
+          ...records, ...candidate.map(record => ({...record, id: allocate()}))
         ]});
         serialized(combined);
         if (!confirm('Acrescentar ' + candidate.length + ' registo(s) com novos identificadores?')) {
