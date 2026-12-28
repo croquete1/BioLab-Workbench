@@ -408,7 +408,8 @@ small { display: block; }
       else if (token[0] === '"') {
         colon.lastIndex = tokens.lastIndex;
         if (colon.test(text)) {
-          const key = JSON.parse(token);
+          // As chaves com escapes precisam de descodificação para detetar duplicados.
+          const key = token.includes('\\') ? JSON.parse(token) : token.slice(1, -1);
           const keys = stack[stack.length - 1];
           if (keys.has(key)) throw new Error('Chave JSON repetida.');
           keys.add(key);
