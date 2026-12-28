@@ -2,7 +2,7 @@
 //! sempre indicada localmente pelo operador, nunca pelo documento.
 mod bindings;
 mod history;
-mod scratch;
+pub(super) mod scratch;
 
 use super::{
     append_queue_json, append_workspace_inventory_json, history_options::HistoryOptions, invalid,
@@ -37,6 +37,7 @@ enum Request {
     ReviewScratchPublication,
     InspectScratchPublication(PathBuf, PathBuf),
     InspectScratch(PathBuf, PathBuf, usize),
+    InspectWaiting(PathBuf, PathBuf, usize),
     CheckScratchRecovery(PathBuf, PathBuf),
     Check(Format),
     Diff(usize),
@@ -81,7 +82,13 @@ fn parse(command: &str, mut args: impl Iterator<Item = OsString>) -> Result<Requ
             Request::InspectScratchPublication(root(args.next())?, root(args.next())?)
         }
         "inspect-scratch" => {
-            Request::InspectScratch(root(args.next())?, root(args.next())?, offset(args.next())?)
+            let path = root(args.next())?;
+            let directory = root(args.next())?;
+            if args.next_if(|flag| flag == "--waiting").is_some() {
+                Request::InspectWaiting(path, directory, offset(args.next())?)
+            } else {
+                Request::InspectScratch(path, directory, offset(args.next())?)
+            }
         }
         "check-scratch-recovery" => {
             Request::CheckScratchRecovery(root(args.next())?, root(args.next())?)
@@ -179,6 +186,10 @@ pub(super) fn response(
         Request::InspectScratch(path, root, offset) => {
             let report = queue::scratch::inspect_local(&path, &root).map_err(inconclusive)?;
             scratch::inspection(&report, offset)
+        }
+        Request::InspectWaiting(path, root, offset) => {
+            let report = queue::scratch::inspect_waiting(&path, &root).map_err(inconclusive)?;
+            scratch::waiting(&report, offset)
         }
         Request::CheckScratchRecovery(path, root) => {
             let previous = read_bounded(input, queue::scratch::MAX_PUBLICATION_BYTES)?;

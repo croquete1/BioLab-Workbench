@@ -1,0 +1,169 @@
+//! Percurso administrativo. A CLI nunca cria um observador, não inicia
+//! tarefas nem converte uma declaração do operador em prova de saída.
+use super::{failure, invalid, read_bounded, CliError, AFTER_WRITE, SCHEMA_VERSION, USAGE};
+use crate::recovery_cli::scratch as reports;
+use biolab_core::queue::{
+    parse_job_version,
+    scratch::{
+        check_recovery_decision, RecoveryAction, RecoveryPlan, RecoveryStage, ScratchError,
+        MAX_PUBLICATION_BYTES, MAX_SLOTS,
+    },
+    QueueError,
+};
+use biolab_core::recovery::AttemptId;
+use biolab_core::recovery_view::terminal::confirm_scratch;
+use std::ffi::OsString;
+use std::io::{BufRead, Read, Write};
+use std::path::PathBuf;
+
+#[cfg(test)]
+mod tests;
+
+enum Decision {
+    Settle,
+    Interrupt,
+    Abandon(Vec<AttemptId>),
+    CancelWaiting(Vec<AttemptId>),
+}
+
+struct Request {
+    path: PathBuf,
+    root: PathBuf,
+    decision: Decision,
+}
+
+impl Request {
+    fn parse(mut args: impl Iterator<Item = OsString>) -> Option<Self> {
+        if args.next()? != SCHEMA_VERSION {
+            return None;
+        }
+        let path = PathBuf::from(args.next().filter(|s| !s.is_empty())?);
+        let root = PathBuf::from(args.next().filter(|s| !s.is_empty())?);
+        let action = args.next()?;
+        let decision = match action.to_str()? {
+            "settle" if args.next().is_none() => Decision::Settle,
+            "interrupt" if args.next().is_none() => Decision::Interrupt,
+            "abandon" | "cancel-waiting" => {
+                let mut ids = Vec::new();
+                for arg in args {
+                    if ids.len() == MAX_SLOTS {
+                        return None;
+                    }
+                    let id = parse_job_version(arg.to_str()?)?;
+                    if (action == "abandon" && id.attempt == 0) || ids.contains(&id) {
+                        return None;
+                    }
+                    ids.push(id);
+                }
+                if ids.is_empty() {
+                    return None;
+                }
+                if action == "abandon" {
+                    Decision::Abandon(ids)
+                } else {
+                    Decision::CancelWaiting(ids)
+                }
+            }
+            _ => return None,
+        };
+        Some(Self {
+            path,
+            root,
+            decision,
+        })
+    }
+
+    fn action(&self) -> RecoveryAction<'_> {
+        match &self.decision {
+            Decision::Settle => RecoveryAction::Settle,
+            Decision::Interrupt => RecoveryAction::Interrupt,
+            Decision::Abandon(ids) => RecoveryAction::Abandon(ids),
+            Decision::CancelWaiting(ids) => RecoveryAction::CancelWaiting(ids),
+        }
+    }
+
+    fn prepare(&self) -> Result<RecoveryPlan, ScratchError> {
+        RecoveryPlan::prepare(&self.path, &self.root, self.action())
+    }
+}
+
+pub(crate) fn preview(args: impl Iterator<Item = OsString>) -> Result<String, CliError> {
+    let request = Request::parse(args).ok_or_else(|| invalid(USAGE))?;
+    let plan = request
+        .prepare()
+        .map_err(|error| invalid(error.to_string()))?;
+    reports::plan(&plan)
+}
+
+pub(crate) fn check(
+    args: impl Iterator<Item = OsString>,
+    input: &mut impl Read,
+) -> Result<String, CliError> {
+    let request = Request::parse(args).ok_or_else(|| invalid(USAGE))?;
+    let previous = read_bounded(input, MAX_PUBLICATION_BYTES)?;
+    let compared =
+        check_recovery_decision(&request.path, &request.root, &previous, request.action())
+            .map_err(|error| invalid(error.to_string()))?
+            .ok_or_else(|| {
+                CliError::Divergent("a decisão diverge ou a publicação está por confirmar".into())
+            })?;
+    reports::comparison(compared)
+}
+
+pub(crate) fn record(
+    args: impl Iterator<Item = OsString>,
+    terminal: bool,
+    input: &mut impl BufRead,
+    output: &mut impl Write,
+    errors: &mut impl Write,
+) -> u8 {
+    let Some(request) = Request::parse(args) else {
+        return failure(errors, 2, USAGE);
+    };
+    if !terminal {
+        return failure(
+            errors,
+            2,
+            "a decisão exige entrada e saída num terminal interativo",
+        );
+    }
+    let plan = match request.prepare() {
+        Ok(plan) => plan,
+        Err(error) => {
+            let code = match error {
+                ScratchError::Queue(QueueError::Locked | QueueError::DocumentChanged) => 3,
+                ScratchError::Queue(QueueError::Io(_)) => 1,
+                _ => 2,
+            };
+            return failure(errors, code, &error.to_string());
+        }
+    };
+    match confirm_scratch(&plan, input, output) {
+        Ok(true) => {}
+        Ok(false) => return failure(errors, 4, "decisão abandonada sem gravar"),
+        Err(_) => return failure(errors, 1, "falha no terminal antes de gravar"),
+    }
+    let saved = match plan.record() {
+        Ok(receipt) => receipt,
+        Err(error) => {
+            let code = match (&error.stage, &error.cause) {
+                (RecoveryStage::Preparation, _) => 2,
+                (
+                    RecoveryStage::Reopening,
+                    ScratchError::Queue(QueueError::Locked | QueueError::DocumentChanged),
+                ) => 3,
+                _ => AFTER_WRITE,
+            };
+            return failure(errors, code, &error.to_string());
+        }
+    };
+    let after = saved.after;
+    if writeln!(
+        output,
+        "Fila conferida. Tarefas alteradas {} · Novas interrupções {} · Em espera {} · Interrompidas {} · Canceladas {} · Tentativas {}",
+        saved.changed, saved.newly_interrupted, after.queued, after.interrupted, after.cancelled, after.total_attempts,
+    ).and_then(|_| output.flush()).is_err() {
+        return failure(errors, AFTER_WRITE, "decisão gravada. Confira a fila antes de repetir");
+    }
+    0
+}

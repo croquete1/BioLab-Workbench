@@ -1,5 +1,6 @@
 //! Decisão assistida pelo operador. A CLI nunca interpreta um relatório ou
 //! dados da fila como instruções para alterar estados.
+pub(super) mod scratch;
 #[cfg(test)]
 mod tests;
 

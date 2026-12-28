@@ -39,8 +39,12 @@ const USAGE: &str = concat!(
     "       biolab-core check-scratch-publication <versão> (fila e registo separados por === em stdin)\n",
     "       biolab-core review-scratch-publication <versão> (fila e registo separados por === em stdin)\n",
     "       biolab-core inspect-scratch-publication <versão> <fila> <raiz>\n",
-    "       biolab-core inspect-scratch <versão> <fila> <raiz> [posição]\n",
+    "       biolab-core inspect-scratch <versão> <fila> <raiz> [--waiting] [posição]\n",
     "       biolab-core check-scratch-recovery <versão> <fila> <raiz> (fila e registo anteriores separados por === em stdin)\n",
+    "       biolab-core preview-scratch-recovery <versão> <fila> <raiz> <decisão> (JSON)\n",
+    "       biolab-core recover-scratch <versão> <fila> <raiz> <decisão> (terminal interativo)\n",
+    "       biolab-core review-scratch-decision <versão> <fila> <raiz> <decisão> (fila e registo anteriores separados por === em stdin)\n",
+    "       <decisão> aceita settle | interrupt | abandon <id/tentativa>... | cancel-waiting <id/versão>...\n",
     "       biolab-core describe-queue <versão> (ficheiro da fila em stdin)\n",
     "       biolab-core inspect-queue <versão> <fila> [posição]\n",
     "       biolab-core check-local-queue-recovery <versão> <fila> (TSV anterior em stdin)\n",
@@ -278,6 +282,12 @@ fn response(
 
     if command == "preview-recovery" {
         return change_cli::preview(args).map(CliReply::Content);
+    }
+    if command == "preview-scratch-recovery" {
+        return change_cli::scratch::preview(args).map(CliReply::Content);
+    }
+    if command == "review-scratch-decision" {
+        return change_cli::scratch::check(args, input).map(CliReply::Content);
     }
     if command == "check-tracked-cancellation" {
         return change_cli::check(args, input).map(CliReply::Content);
@@ -526,9 +536,15 @@ fn run(
 
 fn main() -> ExitCode {
     let mut args = env::args_os().skip(1).peekable();
-    if args.next_if(|arg| arg == "record-recovery").is_some() {
+    if let Some(command) = args.next_if(|arg| arg == "record-recovery" || arg == "recover-scratch")
+    {
         let terminal = io::stdin().is_terminal() && io::stdout().is_terminal();
-        return ExitCode::from(change_cli::record(
+        let record = if command == "recover-scratch" {
+            change_cli::scratch::record
+        } else {
+            change_cli::record
+        };
+        return ExitCode::from(record(
             args,
             terminal,
             &mut io::stdin().lock(),

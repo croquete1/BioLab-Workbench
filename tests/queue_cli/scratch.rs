@@ -1,3 +1,5 @@
+#[path = "scratch/decision.rs"]
+mod decision;
 #[path = "scratch/publication.rs"]
 mod publication_review;
 

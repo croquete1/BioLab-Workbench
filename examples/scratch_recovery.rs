@@ -5,20 +5,68 @@
 mod quota;
 use biolab_core::{
     queue::{
-        scratch::{review_reopening, Finish, Publication, ScratchQueue, SLOT_BYTES},
+        scratch::{
+            check_recovery_decision, review_reopening, Finish, Publication, RecoveryAction,
+            RecoveryMatch, RecoveryPlan, ScratchQueue, SLOT_BYTES,
+        },
         ProcessCleanup, State,
     },
+    recovery::AttemptId,
+    recovery_view::terminal::confirm_scratch,
     workspace::TaskWorkspace,
 };
 use std::error::Error;
 use std::fs;
-use std::io::{self, Write};
+use std::io::{self, IsTerminal, Write};
+use std::path::Path;
 use std::process::ExitCode;
 
 type Result<T> = std::result::Result<T, Box<dyn Error>>;
 const EMPTY: ProcessCleanup = ProcessCleanup::ConfirmedEmpty;
 
-fn exercise() -> Result<()> {
+fn practice(path: &Path, root: &Path, unknown: AttemptId) -> Result<bool> {
+    let mut input = io::stdin().lock();
+    let mut output = io::stdout().lock();
+    writeln!(
+        output,
+        "Exercício com três tarefas privadas e sem trabalhadores externos."
+    )?;
+    writeln!(output, "A primeira terminou. Depois das duas confirmações, o exercício repete a escrita local da segunda e verifica o cancelamento da terceira.")?;
+    for (action, stopped) in [
+        (RecoveryAction::Interrupt, "Sem gravação."),
+        (
+            RecoveryAction::Abandon(&[unknown]),
+            "Sem novos cancelamentos.",
+        ),
+    ] {
+        let mut previous = fs::read(path)?;
+        previous.extend_from_slice(b"===\n");
+        previous.extend(fs::read(path.with_extension("checkpoint.lock"))?);
+        let plan = RecoveryPlan::prepare(path, root, action)?;
+        if !confirm_scratch(&plan, &mut input, &mut output)? {
+            writeln!(output, "{stopped}")?;
+            output.flush()?;
+            return Ok(false);
+        }
+        let receipt = plan.record()?;
+        let checked = check_recovery_decision(path, root, &previous, action)?
+            .ok_or("publicação divergente")?;
+        if checked.outcome != RecoveryMatch::Applied || checked.current != receipt.after {
+            return Err("recibo divergente".into());
+        }
+        writeln!(
+            output,
+            "Gravação e releitura confirmadas. Tarefas alteradas {}",
+            receipt.changed
+        )?;
+    }
+    Ok(true)
+}
+
+fn exercise(interactive: bool) -> Result<()> {
+    if interactive && !(io::stdin().is_terminal() && io::stdout().is_terminal()) {
+        return Err("a prática exige um terminal".into());
+    }
     let owner = TaskWorkspace::create(&std::env::temp_dir(), "scratch-demo")?;
     let root = owner.path().join("slots");
     let path = owner.path().join("queue");
@@ -49,24 +97,34 @@ fn exercise() -> Result<()> {
     {
         return Err("a publicação diverge das duas tentativas observadas".into());
     }
-    let mut store = ScratchQueue::open_reviewed(review)?;
-    if store
-        .jobs()
-        .iter()
-        .filter(|j| j.state == State::Interrupted)
-        .count()
-        != 2
-    {
-        return Err("interrupções inesperadas".into());
-    }
-    let third = store.review(unknown)?;
-    if store
-        .retry(&[(&third, ProcessCleanup::Unconfirmed)])
-        .is_ok()
-    {
-        return Err("retoma sem prova".into());
-    }
-    store.abandon(&[&third])?;
+    let mut store = if interactive {
+        drop(review);
+        if !practice(&path, &root, unknown)? {
+            owner.finish()?;
+            return Ok(());
+        }
+        ScratchQueue::open(&path, &root)?
+    } else {
+        let mut store = ScratchQueue::open_reviewed(review)?;
+        if store
+            .jobs()
+            .iter()
+            .filter(|j| j.state == State::Interrupted)
+            .count()
+            != 2
+        {
+            return Err("interrupções inesperadas".into());
+        }
+        let third = store.review(unknown)?;
+        if store
+            .retry(&[(&third, ProcessCleanup::Unconfirmed)])
+            .is_ok()
+        {
+            return Err("retoma sem prova".into());
+        }
+        store.abandon(&[&third])?;
+        store
+    };
     // Toda a escrita foi feita neste processo, sem filhos.
     let second = store.review(stopped)?;
     store.retry(&[(&second, EMPTY)])?;
@@ -107,7 +165,8 @@ fn exercise() -> Result<()> {
 fn run() -> Result<()> {
     let mut args = std::env::args_os().skip(1);
     match (args.next(), args.next()) {
-        (None, None) => exercise(),
+        (None, None) => exercise(false),
+        (Some(arg), None) if arg == "--practice" => exercise(true),
         #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
         (Some(arg), None) if arg == "--prove-tmpfs" => quota::prove(),
         _ => Err("argumentos inválidos".into()),
