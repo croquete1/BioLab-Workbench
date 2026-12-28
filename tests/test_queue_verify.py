@@ -122,6 +122,39 @@ class QueueVerifyTests(unittest.TestCase):
         self.assert_valid(compare(old, [job(2, 'queued', 0)]))
         self.assert_valid(compare(old, [job(1, 'queued', 0, 'different-key'), job(2, 'queued', 0)]))
 
+    def test_exhaustion_cannot_be_preserved_in_an_unreachable_state(self):
+        def rows(values):
+            return [job(index, state, attempts)
+                    for index, (state, attempts) in enumerate(values, 1)]
+        old = rows([('queued', 0), ('queued', M), ('failed', 1)])
+        new = rows([('interrupted', M - 2), ('interrupted', M - 2), ('cancelled', 2)])
+        # Os estados de destino dos dois queued não permitem conservar MAX.
+        # Um esgotado potencial noutro estado não pode compensar a perda.
+        union_old = rows([('interrupted', M), ('cancelled', M - 1), ('interrupted', 2),
+                          ('queued', 1), ('queued', M), ('failed', 2), ('cancelled', 1)])
+        union_new = rows([('interrupted', M - 1), ('cancelled', M), ('interrupted', M - 2),
+                          ('queued', 0), ('interrupted', 1), ('queued', M - 2), ('failed', M)])
+        cases = (
+            (old, new, dict(attempts_increased=2, attempts_decreased=0, attempts_unchanged=1)),
+            (new, old, dict(attempts_increased=0, attempts_decreased=2, attempts_unchanged=1)),
+            # Cada conjunto isolado obriga a uma diminuição; em conjunto
+            # obrigam a duas, não se pode contar a mesma diminuição duas vezes.
+            (union_old, union_new, dict(attempts_increased=4, attempts_decreased=1, attempts_unchanged=2)),
+            (union_new, union_old, dict(attempts_increased=1, attempts_decreased=4, attempts_unchanged=2)),
+        )
+        for before, after, wrong_directions in cases:
+            valid = compare(before, after)
+            self.assert_valid(valid)
+            bad = dict(valid, **wrong_directions)
+            queue_aggregate_contract.validate_comparison_structure(bad)
+            with self.subTest(before=before, after=after):
+                with self.assertRaises(ValueError):
+                    queue_verify.verify(encode(bad), 'comparison')
+                with self.assertRaises(ValueError):
+                    a2_verify.validate_queue_comparison(bad)
+        self.assert_valid(compare(old, rows([('interrupted', 1), ('failed', M), ('cancelled', 1)])))
+        self.assert_valid(compare(old, rows([('queued', 0)])))
+
     def test_matched_exhaustion_bounds_contain_exact_synthetic_counts(self):
         rng = random.Random(2381)
         for _ in range(1200):
@@ -143,6 +176,11 @@ class QueueVerifyTests(unittest.TestCase):
                 lower, upper = queue_aggregate_contract._matched_exhaustion_bounds(projection, name)
                 self.assertLessEqual(lower, exact)
                 self.assertLessEqual(exact, upper)
+                # O limite por estados de destino nunca ultrapassa a perda
+                # (ou ganho na orientação inversa) efetivamente observada.
+                direction = 'attempts_decreased' if name == 'previous' else 'attempts_increased'
+                self.assertLessEqual(queue_aggregate_contract._reachable_exhaustion_loss(projection, name),
+                                     projection[direction])
             self.assert_valid(projection)
 
     def test_magnitude_and_conflict_bounds(self):

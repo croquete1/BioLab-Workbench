@@ -165,6 +165,38 @@ def _matched_exhaustion_bounds(comparison, side):
     return low + max(0, lower - unknown_unmatched), high + min(upper, unknown_matched)
 
 
+def _reachable_exhaustion_loss(comparison, side):
+    # Uma tarefa esgotada só pode conservar MAX_ATTEMPTS num estado
+    # de destino a que exista um par na matriz. Os estados sem contador
+    # explícito têm uma capacidade conjunta limitada pelo total.
+    other = 'current' if side == 'previous' else 'previous'
+    source, target = comparison[side], comparison[other]
+    tracked = ('queued', 'interrupted')
+    minimum = {state: max(0, source['exhausted_' + state]
+                          - comparison['only_' + side][state]
+                          - comparison['conflicts_' + side][state])
+               for state in tracked}
+    if not any(minimum.values()):
+        return 0
+    matrix = comparison['state_pairs']
+    unknown_upper = _untracked_exhaustion_bounds(target)[1]
+    result = 0
+    # Os dois conjuntos isolados e a sua união: não permitir que duas
+    # origens contem a mesma capacidade de destino ou a mesma perda.
+    for group in ((tracked[0],), (tracked[1],), tracked):
+        needed = sum(minimum[state] for state in group)
+        if needed == 0:
+            continue
+        reachable = {state: sum(matrix[s][state] if side == 'previous' else matrix[state][s]
+                                for s in group) for state in STATES}
+        capacity = sum(min(reachable[state], target['exhausted_' + state])
+                       for state in tracked)
+        capacity += min(unknown_upper, sum(reachable[state] for state in STATES
+                                           if state not in tracked))
+        result = max(result, needed - capacity)
+    return result
+
+
 def validate_exhaustion_consistency(comparison):
     # Entre correspondências, perder a exaustão exige uma diminuição;
     # ganhá-la exige um aumento. A mudança de estado não muda tentativas.
@@ -172,6 +204,8 @@ def validate_exhaustion_consistency(comparison):
     new_min, new_max = _matched_exhaustion_bounds(comparison, 'current')
     inc, dec = comparison['attempts_increased'], comparison['attempts_decreased']
     require(new_min - old_max <= inc and old_min - new_max <= dec)
+    require(_reachable_exhaustion_loss(comparison, 'previous') <= dec)
+    require(_reachable_exhaustion_loss(comparison, 'current') <= inc)
     # Se todas as correspondências conservam tentativas e sobra no máximo
     # um registo de cada lado, totais iguais fixam também as tentativas dos
     # exclusivos/conflitos (zero se um lado está vazio). Não existe outra
