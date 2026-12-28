@@ -160,6 +160,19 @@ class ProcessReportTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             export(dict(doc, inventory=dict(doc['inventory'], os='Windows')))
 
+    def test_limit_comparison_is_a_snapshot_even_with_the_same_input(self):
+        before = read(sample())
+        original = copy.deepcopy(before)
+        first = changes(before, before)
+        second = changes(before, before)
+        reference = copy.deepcopy(second)
+        first['previous']['limits']['values']['cpu_quota_us'] = 1
+        self.assertEqual(before, original)
+        self.assertEqual(first['current'], reference['current'])
+        self.assertEqual(second, reference)
+        before['process_limits']['limits']['values']['cpu_quota_us'] = 2
+        self.assertEqual(second, reference)
+
     def test_exact_fractional_quota_periods_and_unbounded_integer_arithmetic(self):
         before, after = sample(), sample()
         before['limits']['values'].update(cpu_quota_us=2, cpu_period_us=3, pids_max=19)

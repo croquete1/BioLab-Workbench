@@ -127,6 +127,110 @@ def matched_bounds(comparison, side):
     return max(matched_min, total - unmatched_max), min(matched_max, total - unmatched_min)
 
 
+def _untracked_exhaustion_bounds(summary):
+    # Só queued/interrupted têm contadores explícitos da exaustão.
+    # Nos demais estados, limitar quantas tarefas podem ter MAX_ATTEMPTS
+    # a partir do total, sem inventar a distribuição individual.
+    counts = summary['counts']
+    known = summary['exhausted_queued'] + summary['exhausted_interrupted']
+    minimum = sum(group_bounds(summary, state, size)[0]
+                  for state, size in counts.items())
+    spare = summary['total_attempts'] - minimum
+    positive = sum(counts[state] for state in ('running', 'succeeded', 'failed'))
+    # As tarefas com mínimo 1 custam menos uma tentativa para esgotar.
+    full_positive = min(positive, spare // (MAX_ATTEMPTS - 1))
+    remaining = spare - full_positive * (MAX_ATTEMPTS - 1)
+    maximum = full_positive + min(counts['cancelled'], remaining // MAX_ATTEMPTS)
+    # Cada esgotado não indicado acrescenta uma unidade ao máximo
+    # que todos os não esgotados poderiam contribuir.
+    minimum = max(0, summary['total_attempts']
+                  - summary['job_count'] * (MAX_ATTEMPTS - 1) - known)
+    return minimum, maximum
+
+
+def _matched_exhaustion_bounds(comparison, side):
+    summary = comparison[side]
+    low = high = unknown_matched = unknown_unmatched = 0
+    for state, size in summary['counts'].items():
+        unmatched = comparison['only_' + side][state] + comparison['conflicts_' + side][state]
+        matched = size - unmatched
+        if state in ('queued', 'interrupted'):
+            exhausted = summary['exhausted_' + state]
+            low += max(0, exhausted - unmatched)
+            high += min(exhausted, matched)
+        else:
+            unknown_matched += matched
+            unknown_unmatched += unmatched
+    lower, upper = _untracked_exhaustion_bounds(summary)
+    return low + max(0, lower - unknown_unmatched), high + min(upper, unknown_matched)
+
+
+def _reachable_exhaustion_loss(comparison, side):
+    # Uma tarefa esgotada só pode conservar MAX_ATTEMPTS num estado
+    # de destino a que exista um par na matriz. Os estados sem contador
+    # explícito têm uma capacidade conjunta limitada pelo total.
+    other = 'current' if side == 'previous' else 'previous'
+    source, target = comparison[side], comparison[other]
+    tracked = ('queued', 'interrupted')
+    minimum = {state: max(0, source['exhausted_' + state]
+                          - comparison['only_' + side][state]
+                          - comparison['conflicts_' + side][state])
+               for state in tracked}
+    if not any(minimum.values()):
+        return 0
+    matrix = comparison['state_pairs']
+    unknown_upper = _untracked_exhaustion_bounds(target)[1]
+    result = 0
+    # Os dois conjuntos isolados e a sua união: não permitir que duas
+    # origens contem a mesma capacidade de destino ou a mesma perda.
+    for group in ((tracked[0],), (tracked[1],), tracked):
+        needed = sum(minimum[state] for state in group)
+        if needed == 0:
+            continue
+        reachable = {state: sum(matrix[s][state] if side == 'previous' else matrix[state][s]
+                                for s in group) for state in STATES}
+        capacity = sum(min(reachable[state], target['exhausted_' + state])
+                       for state in tracked)
+        capacity += min(unknown_upper, sum(reachable[state] for state in STATES
+                                           if state not in tracked))
+        result = max(result, needed - capacity)
+    return result
+
+
+def validate_exhaustion_consistency(comparison):
+    # Entre correspondências, perder a exaustão exige uma diminuição;
+    # ganhá-la exige um aumento. A mudança de estado não muda tentativas.
+    old_min, old_max = _matched_exhaustion_bounds(comparison, 'previous')
+    new_min, new_max = _matched_exhaustion_bounds(comparison, 'current')
+    inc, dec = comparison['attempts_increased'], comparison['attempts_decreased']
+    require(new_min - old_max <= inc and old_min - new_max <= dec)
+    require(_reachable_exhaustion_loss(comparison, 'previous') <= dec)
+    require(_reachable_exhaustion_loss(comparison, 'current') <= inc)
+    # Se todas as correspondências conservam tentativas e sobra no máximo
+    # um registo de cada lado, totais iguais fixam também as tentativas dos
+    # exclusivos/conflitos (zero se um lado está vazio). Não existe outra
+    # tarefa que possa compensar uma passagem pelo teto.
+    old, new = comparison['previous'], comparison['current']
+    matched = comparison['matched']
+    # As descrições ordenam as tarefas por ID. Se todas as queued
+    # correspondem entre si, nenhuma entrou, saiu ou trocou de identidade:
+    # a cabeça é a mesma, mesmo que outros estados tenham mudado.
+    queued_pairs = comparison['state_pairs']['queued']['queued']
+    if queued_pairs and queued_pairs == old['counts']['queued'] == new['counts']['queued']:
+        old_head, new_head = old['fifo_head_exhausted'], new['fifo_head_exhausted']
+        if old_head != new_head:
+            require(inc > 0 if new_head else dec > 0)
+    if (inc == dec == 0 and old['job_count'] - matched <= 1
+            and new['job_count'] - matched <= 1
+            and old['total_attempts'] == new['total_attempts']):
+        old_low, old_high = _untracked_exhaustion_bounds(old)
+        new_low, new_high = _untracked_exhaustion_bounds(new)
+        old_known = old['exhausted_queued'] + old['exhausted_interrupted']
+        new_known = new['exhausted_queued'] + new['exhausted_interrupted']
+        require(max(old_known + old_low, new_known + new_low)
+                <= min(old_known + old_high, new_known + new_high))
+
+
 def minimum_extra(groups, amount, cost):
     """Menor custo de escolher amount pares; relaxa as outras direções."""
     buckets = [0, 0, 0]
@@ -228,6 +332,7 @@ def validate_attempt_consistency(comparison):
     # e de pelo menos uma unidade livre no anterior; inverso para diminuição.
     old_min, old_max = max(old_min, dec), min(old_max, ceiling - inc)
     new_min, new_max = max(new_min, inc), min(new_max, ceiling - dec)
+    validate_exhaustion_consistency(comparison)
     validate_direction_capacity(comparison)
     directional_old, directional_new, min_delta, max_delta = direction_bounds(comparison)
     old_min, new_min = max(old_min, directional_old), max(new_min, directional_new)

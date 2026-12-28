@@ -53,6 +53,8 @@ F02 #11: quatro provas adicionais da seleção de instalações Linux (853).
 Na reserva #596, 61 casos revistos da F02 elevam a referência de 902
 para 963. Incluem relatórios A2, catálogo e limites de processo,
 inventário e conservação do ambiente na simulação.
+Mais dez regressões locais da F02 (projeções A2, identidade Linux e
+coerência da fila) elevam a referência unitária para 973.
 Estas adições ainda não têm validação remota.
 Alterações deliberadas da referência exigem revisão explícita.
 """
@@ -68,6 +70,7 @@ REQUIRED_TESTS = {
         'test_a2_process_limits.ProcessReportTests.test_projection_roundtrip_zip_html_privacy_and_structure',
         'test_a2_process_limits.ProcessReportTests.test_reject_tampered_json_and_repacked_archive',
         'test_a2_process_limits.ProcessReportTests.test_windows_per_process_and_job_separate_from_host',
+        'test_a2_process_limits.ProcessReportTests.test_limit_comparison_is_a_snapshot_even_with_the_same_input',
         'test_a2_resource_changes.ResourceChangeTests.test_all_formats_are_equal_no_extra_access_or_private_identifiers',
         'test_a2_resource_changes.ResourceChangeTests.test_cli_verifies_before_publication',
         'test_a2_resource_changes.ResourceChangeTests.test_exact_deltas_and_legacy_bytes',
@@ -88,6 +91,7 @@ REQUIRED_TESTS = {
         'test_catalog_changes.ComparisonTests.test_limit_and_stable_order',
         'test_catalog_changes.ComparisonTests.test_missing_and_unlimited_are_not_zero',
         'test_catalog_changes.ComparisonTests.test_rejects_bad_catalog_and_invalid_second_reading',
+        'test_catalog_changes.ComparisonTests.test_projected_sides_are_independent_snapshots',
         'test_catalog_process_limits.CatalogLimitTests.test_closed_inputs_do_not_fall_back_to_another_representation',
         'test_catalog_process_limits.CatalogLimitTests.test_direct_and_matrix_match_a2_for_each_source_and_representation',
         'test_catalog_process_limits.CatalogLimitTests.test_existing_renderings_unchanged',
@@ -167,10 +171,12 @@ REQUIRED_TESTS = {
         'test_exchange_resources.ExchangeResourceTests.test_same_name_and_version_do_not_allow_different_artifact_backend_or_requirements',
         'test_exchange_resources.ExchangeResourceTests.test_summary_alone_extra_fields_and_promotions_cannot_bind',
         'test_exchange_resources.ExchangeResourceTests.test_unknowns_and_process_limits_survive_all_graphics_sources',
+        'test_exchange_resources.ExchangeResourceTests.test_bound_report_is_an_independent_snapshot',
         'test_a2_compare.A2CompareTests.test_absence_unknown_zero_and_unchanged',
         'test_a2_compare.A2CompareTests.test_all_format_pairs_and_zip_inconsistency',
         'test_a2_compare.A2CompareTests.test_cli_errors_and_first_document_precedence',
         'test_a2_compare.A2CompareTests.test_manifest_and_aggregate_differences',
+        'test_a2_compare.A2CompareTests.test_options_are_boolean_even_when_structured_inventory_is_absent',
         'test_a2_structured_inventory.StructuredInventoryTests.test_comparison_fields_and_missing_projection',
         'test_a2_structured_inventory.StructuredInventoryTests.test_maximum_graphics_and_cli',
         'test_a2_structured_inventory.StructuredInventoryTests.test_raw_and_saved_summary_equivalence_in_all_formats',
@@ -363,6 +369,7 @@ REQUIRED_TESTS = {
         'test_ci_rust.RustCITests.test_success_identity_baselines_and_platform_differences',
         'test_ci_rust.RustCITests.test_unexpected_terminal_and_conflicting_ignore',
         'test_ci_rust.RustCITests.test_unsupported_platform_never_runs_cargo',
+        'test_ci_rust.RustCITests.test_cli_checks_linux_identity_before_cargo',
         'test_ci_rust_versions.RustVersionTests.test_command_error_and_timeout_are_not_success',
         'test_ci_rust_versions.RustVersionTests.test_exact_six_commands',
         'test_ci_rust_versions.RustVersionTests.test_invalid_configuration_prevents_commands',
@@ -673,6 +680,7 @@ REQUIRED_TESTS = {
         'test_metadata_report.MetadataReportTests.test_summary_inventory_matches_all_formats_and_input_modes',
         'test_metadata_report.MetadataReportTests.test_summary_inventory_preserves_validation_and_combined_limit',
         'test_metadata_report.MetadataReportTests.test_unconsumed_inventory_fields_not_republished',
+        'test_metadata_report.MetadataReportTests.test_builder_keeps_inputs_and_redundant_queue_sections_independent',
         'test_metadata_verify.MetadataVerifyTests.test_a1_exact_even_when_checksums_recalculated',
         'test_metadata_verify.MetadataVerifyTests.test_cli_and_diagnostics_do_not_repeat_inputs',
         'test_metadata_verify.MetadataVerifyTests.test_existing_contracts_and_no_inference',
@@ -812,6 +820,10 @@ REQUIRED_TESTS = {
         'test_queue_verify.QueueVerifyTests.test_random_and_maximum_valid_projections',
         'test_queue_verify.QueueVerifyTests.test_shared_contract',
         'test_queue_verify.QueueVerifyTests.test_unmatched_and_exhaustion_contradictions',
+        'test_queue_verify.QueueVerifyTests.test_exhaustion_cannot_be_preserved_in_an_unreachable_state',
+        'test_queue_verify.QueueVerifyTests.test_exhaustion_cannot_disappear_without_a_decrease',
+        'test_queue_verify.QueueVerifyTests.test_fifo_head_exhaustion_requires_a_change_if_membership_is_fixed',
+        'test_queue_verify.QueueVerifyTests.test_matched_exhaustion_bounds_contain_exact_synthetic_counts',
         'test_release_source.FixtureRepositoryTests.test_checkout_inside_another_repository_is_refused',
         'test_release_source.FixtureRepositoryTests.test_commit_with_unreviewed_manifest_is_refused',
         'test_release_source.FixtureRepositoryTests.test_dirty_working_tree_does_not_change_the_package',

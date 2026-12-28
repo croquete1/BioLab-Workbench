@@ -68,6 +68,8 @@ def nvidia_distribution(previous, current):
 def compare_verified(previous, current, *, include_vram_distribution=False,
                      include_resource_changes=False):
     """Usar exclusivamente modelos já conferidos; não inferir uma história real."""
+    if type(include_vram_distribution) is not bool:
+        raise ValueError('Opção de distribuição inválida.')
     if type(include_resource_changes) is not bool:
         raise ValueError('Opção de comparação de recursos inválida.')
     result = {

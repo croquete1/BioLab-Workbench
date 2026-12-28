@@ -1,5 +1,6 @@
 """Modelo declarativo comum às apresentações e à conferência do catálogo."""
 import json
+from copy import deepcopy
 
 from . import a2_process_limits as process, a2_resource_changes as changes
 from . import adapter_catalog as catalog, adapter_resources as resources
@@ -25,7 +26,10 @@ def _project(side: resources._Observations) -> dict:
         inventory = dict(schema_version=1, scope='declared_process_summary',
                          inventory_summary=inventory, limits=side.limits,
                          **dict.fromkeys(process.limits.GUARDS, False))
-    return dict(inventory=inventory, inventory_kind=kind, nvidia=side.nvidia, free_vram=side.free_vram)
+    # Cada lado é uma fotografia independente, mesmo se o chamador reutilizar
+    # a mesma observação; não partilhar limites nem distribuições guardadas.
+    return deepcopy(dict(inventory=inventory, inventory_kind=kind,
+                         nvidia=side.nvidia, free_vram=side.free_vram))
 
 
 def calculate(descriptors: dict, previous: dict, current: dict, *,

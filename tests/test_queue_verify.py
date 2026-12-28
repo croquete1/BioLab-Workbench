@@ -78,6 +78,111 @@ class QueueVerifyTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             queue_verify.verify(encode(changed), 'comparison')
 
+    def test_exhaustion_cannot_disappear_without_a_decrease(self):
+        old = [job(1, 'queued', M), job(2, 'queued', 0)]
+        new = [job(1, 'queued', M // 2), job(2, 'queued', M // 2)]
+        # Os totais coincidem, mas uma tentativa esgotada desaparece.
+        # Inclui os dois sentidos, mudança de estado e uma tarefa não correspondente.
+        cases = [
+            (old, new), (new, old),
+            (old, [job(1, 'interrupted', M // 2), job(2, 'queued', M // 2)]),
+            (old + [job(3, 'queued', M)], new),
+            (new, old + [job(3, 'queued', M)]),
+            (old + [job(3, 'queued', M)], new + [job(3, 'queued', M, 'other-key')]),
+        ]
+        for left, right in cases:
+            valid = compare(left, right)
+            self.assert_valid(valid)
+            bad = dict(valid, attempts_increased=0, attempts_decreased=0,
+                       attempts_unchanged=valid['matched'])
+            queue_aggregate_contract.validate_comparison_structure(bad)
+            with self.subTest(left=left, right=right):
+                with self.assertRaises(ValueError):
+                    queue_verify.verify(encode(bad), 'comparison')
+                with self.assertRaises(ValueError):
+                    a2_verify.validate_queue_comparison(bad)
+        # A mudança de estado pode ocultar a exaustão; não recusar sem prova.
+        self.assert_valid(compare(old, [job(1, 'failed', M), job(2, 'cancelled', 0)]))
+        self.assert_valid(compare(old, [job(2, 'queued', 0)]))
+        self.assert_valid(compare([job(2, 'queued', 0)], old))
+        self.assert_valid(compare(old, [job(1, 'queued', M, 'other-key'), job(2, 'queued', 0)]))
+
+    def test_fifo_head_exhaustion_requires_a_change_if_membership_is_fixed(self):
+        old = [job(1, 'queued', M), job(2, 'queued', 0)]
+        new = [job(1, 'queued', 0), job(2, 'queued', M)]
+        for left, right in ((old, new), (new, old)):
+            valid = compare(left, right)
+            self.assert_valid(valid)
+            bad = dict(valid, attempts_increased=0, attempts_decreased=0, attempts_unchanged=2)
+            queue_aggregate_contract.validate_comparison_structure(bad)
+            with self.subTest(left=left), self.assertRaises(ValueError):
+                queue_verify.verify(encode(bad), 'comparison')
+        # A cabeça pode mudar mesmo sem variar tentativas, se a pertença mudar.
+        self.assert_valid(compare(old, [job(1, 'failed', M), job(2, 'queued', 0)]))
+        self.assert_valid(compare(old, [job(2, 'queued', 0)]))
+        self.assert_valid(compare(old, [job(1, 'queued', 0, 'different-key'), job(2, 'queued', 0)]))
+
+    def test_exhaustion_cannot_be_preserved_in_an_unreachable_state(self):
+        def rows(values):
+            return [job(index, state, attempts)
+                    for index, (state, attempts) in enumerate(values, 1)]
+        old = rows([('queued', 0), ('queued', M), ('failed', 1)])
+        new = rows([('interrupted', M - 2), ('interrupted', M - 2), ('cancelled', 2)])
+        # Os estados de destino dos dois queued não permitem conservar MAX.
+        # Um esgotado potencial noutro estado não pode compensar a perda.
+        union_old = rows([('interrupted', M), ('cancelled', M - 1), ('interrupted', 2),
+                          ('queued', 1), ('queued', M), ('failed', 2), ('cancelled', 1)])
+        union_new = rows([('interrupted', M - 1), ('cancelled', M), ('interrupted', M - 2),
+                          ('queued', 0), ('interrupted', 1), ('queued', M - 2), ('failed', M)])
+        cases = (
+            (old, new, dict(attempts_increased=2, attempts_decreased=0, attempts_unchanged=1)),
+            (new, old, dict(attempts_increased=0, attempts_decreased=2, attempts_unchanged=1)),
+            # Cada conjunto isolado obriga a uma diminuição; em conjunto
+            # obrigam a duas, não se pode contar a mesma diminuição duas vezes.
+            (union_old, union_new, dict(attempts_increased=4, attempts_decreased=1, attempts_unchanged=2)),
+            (union_new, union_old, dict(attempts_increased=1, attempts_decreased=4, attempts_unchanged=2)),
+        )
+        for before, after, wrong_directions in cases:
+            valid = compare(before, after)
+            self.assert_valid(valid)
+            bad = dict(valid, **wrong_directions)
+            queue_aggregate_contract.validate_comparison_structure(bad)
+            with self.subTest(before=before, after=after):
+                with self.assertRaises(ValueError):
+                    queue_verify.verify(encode(bad), 'comparison')
+                with self.assertRaises(ValueError):
+                    a2_verify.validate_queue_comparison(bad)
+        self.assert_valid(compare(old, rows([('interrupted', 1), ('failed', M), ('cancelled', 1)])))
+        self.assert_valid(compare(old, rows([('queued', 0)])))
+
+    def test_matched_exhaustion_bounds_contain_exact_synthetic_counts(self):
+        rng = random.Random(2381)
+        for _ in range(1200):
+            def side():
+                rows = []
+                for index in sorted(rng.sample(range(1, 21), rng.randrange(21))):
+                    state = rng.choice(queue_summary.STATES)
+                    attempts = rng.choice((0, 1, 2, M - 1, M))
+                    if state in queue_summary.NEEDS_ATTEMPT:
+                        attempts = max(1, attempts)
+                    rows.append(job(index, state, attempts, f'fixture-{index}-{rng.randrange(2)}'))
+                return rows
+            old, new = side(), side()
+            projection = compare(old, new)
+            left, right = ({r['id']: r for r in rows} for rows in (old, new))
+            shared = [i for i in left.keys() & right.keys() if left[i]['key'] == right[i]['key']]
+            for name, rows in (('previous', left), ('current', right)):
+                exact = sum(rows[i]['attempts'] == M for i in shared)
+                lower, upper = queue_aggregate_contract._matched_exhaustion_bounds(projection, name)
+                self.assertLessEqual(lower, exact)
+                self.assertLessEqual(exact, upper)
+                # O limite por estados de destino nunca ultrapassa a perda
+                # (ou ganho na orientação inversa) efetivamente observada.
+                direction = 'attempts_decreased' if name == 'previous' else 'attempts_increased'
+                self.assertLessEqual(queue_aggregate_contract._reachable_exhaustion_loss(projection, name),
+                                     projection[direction])
+            self.assert_valid(projection)
+
     def test_magnitude_and_conflict_bounds(self):
         # Dois aumentos exigem uma diferença de pelo menos duas tentativas.
         projection = compare([job(1, 'failed', 1), job(2, 'failed', 1)],
