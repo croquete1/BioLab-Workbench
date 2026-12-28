@@ -25,7 +25,7 @@ use super::{
     RecoveryError, State, MAX_JOBS,
 };
 use crate::recovery::AttemptId;
-use crate::workspace::{directory_id, WorkspaceError};
+use crate::workspace::{directory_id, inventory::FileId, WorkspaceError};
 use std::collections::{BTreeMap, HashSet};
 use std::fmt;
 use std::fs;
@@ -205,41 +205,73 @@ fn check_directory<'a>(
     Ok(())
 }
 
+pub(super) struct ScratchDirectory<'a> {
+    path: &'a Path,
+    pub(super) id: FileId,
+    shared: Option<&'a echo::Shared>,
+}
+
+impl<'a> ScratchDirectory<'a> {
+    pub(super) fn new(path: &'a Path) -> Result<Self, ScratchError> {
+        Ok(Self {
+            path,
+            id: directory_id(path)?,
+            shared: None,
+        })
+    }
+
+    fn verify(&self, leased: bool) -> Result<(), ScratchError> {
+        if directory_id(self.path)? != self.id {
+            return Err(WorkspaceError::IdentityChanged.into());
+        }
+        if let Some(shared) = self.shared {
+            shared.verify()?;
+        }
+        check_directory(self.path, leased, std::iter::empty())
+    }
+
+    pub(super) fn claim(&self) -> Result<Lease, ScratchError> {
+        self.verify(false)?;
+        let lease = Lease::acquire(self.path)?;
+        self.verify(true)?;
+        Ok(lease)
+    }
+
+    pub(super) fn verify_leased_directory(&self) -> Result<(), ScratchError> {
+        self.verify(true)
+    }
+}
+
 impl ScratchQueue {
     /// A raiz já tem de existir, ser privada, estável e estar vazia. A fila
     /// e o seu bloqueio são novos e ficam fora da raiz.
     pub fn create(path: &Path, root: &Path) -> Result<Self, ScratchError> {
-        Self::acquire(path, root, true, Kind::RoundTrip)
+        Self::acquire(path, root, true, Kind::RoundTrip, None)
     }
 
     /// Interrompe uma escrita que ficou em curso. Nunca tenta reconstruir
     /// uma referência, retomar um prefixo ou eliminar entradas encontradas.
     pub fn open(path: &Path, root: &Path) -> Result<Self, ScratchError> {
-        Self::acquire(path, root, false, Kind::RoundTrip)
+        Self::acquire(path, root, false, Kind::RoundTrip, None)
     }
 
-    fn acquire(path: &Path, root: &Path, fresh: bool, kind: Kind) -> Result<Self, ScratchError> {
+    fn acquire(
+        path: &Path,
+        root: &Path,
+        fresh: bool,
+        kind: Kind,
+        shared: Option<&echo::Shared>,
+    ) -> Result<Self, ScratchError> {
         let root = std::path::absolute(root).map_err(WorkspaceError::Io)?;
-        let identity = directory_id(&root)?;
-        let claim = || -> Result<Lease, ScratchError> {
-            if directory_id(&root)? != identity {
-                return Err(WorkspaceError::IdentityChanged.into());
-            }
-            check_directory(&root, false, std::iter::empty())?;
-            let lease = Lease::acquire(&root)?;
-            if directory_id(&root)? != identity {
-                return Err(WorkspaceError::IdentityChanged.into());
-            }
-            check_directory(&root, true, std::iter::empty())?;
-            Ok(lease)
-        };
+        let mut directory = ScratchDirectory::new(&root)?;
+        directory.shared = shared;
         let adapter = kind.adapter();
         let (queue, lease) = if fresh {
-            let lease = claim()?;
-            let mode = OpenMode::CreateScratch(identity, kind);
+            let lease = directory.claim()?;
+            let mode = OpenMode::CreateScratch(directory.id, kind);
             (Queue::open_storage(path, sync_parent, mode)?, lease)
         } else {
-            Queue::reopen_scratch(path, identity, kind, claim)?
+            Queue::reopen_scratch(path, &directory, kind, || directory.claim())?
         };
         let mut store = Self {
             #[cfg(windows)]

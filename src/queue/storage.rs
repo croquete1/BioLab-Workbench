@@ -6,7 +6,7 @@ mod checkpoint;
 mod replacement;
 pub(super) use replacement::replace_file;
 mod simple;
-use super::scratch::{Kind, Lease, ScratchError};
+use super::scratch::{Kind, Lease, ScratchDirectory, ScratchError};
 pub use simple::ReopeningReview;
 use simple::SimpleFile;
 pub(super) mod snapshot;
@@ -556,10 +556,11 @@ impl Queue {
     /// transitória de Windows. Só as duas guardas permitem gravar a retoma.
     pub(super) fn reopen_scratch(
         path: &Path,
-        root: FileId,
+        directory: &ScratchDirectory<'_>,
         kind: Kind,
         claim: impl FnOnce() -> Result<Lease, ScratchError>,
     ) -> Result<(Self, Lease), ScratchError> {
+        let root = directory.id;
         let path = Self::resolve_storage_path(path)?;
         let lock = LockGuard::existing(&path, true)?;
         let site = StorageSite::capture(&path, root, &lock)?;
@@ -584,7 +585,13 @@ impl Queue {
         let lease = claim()?;
         lock.sync_existing(&path)?;
         tracked.verify(&path, &lock)?;
-        tracked.settle(&path, &lock)?;
+        // A pasta pode ter mudado durante a sincronização. Uma divergência
+        // observável deve travar ambas as escritas, incluindo a liquidação.
+        directory.verify_leased_directory()?;
+        if tracked.pending() {
+            tracked.settle(&path, &lock)?;
+            directory.verify_leased_directory()?;
+        }
         let queue = Self::from_locked(
             path,
             lock,

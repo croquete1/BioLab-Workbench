@@ -81,7 +81,7 @@ class RustCITests(unittest.TestCase):
                 totals = ci.verify_output(fixture(platform, grow=grow), platform)
                 self.assertEqual(len(totals), 15)
                 self.assertEqual(sum(value[1] for value in totals.values()), 8)
-                self.assertEqual(totals['src/lib.rs'][0], (129 if platform == 'linux' else 131) + int(grow))
+                self.assertEqual(totals['src/lib.rs'][0], (131 if platform == 'linux' else 133) + int(grow))
                 self.assertEqual(totals['src/main.rs'], (20, 0))
                 self.assertEqual(totals['tests/queue.rs'][0], 62 if platform == 'linux' else 60)
                 self.assertEqual(totals['tests/exchange_process.rs'][0], 68)
@@ -160,7 +160,7 @@ class RustCITests(unittest.TestCase):
             run.assert_not_called()
 
     def test_success_identity_baselines_and_platform_differences(self):
-        for platform, expected in (('linux', 545), ('win32', 542)):
+        for platform, expected in (('linux', 547), ('win32', 544)):
             required = ci.required_successes(platform)
             self.assertEqual(set(required), set(ci.MIN_PASSED))
             self.assertEqual(sum(map(len, required.values())), expected)
@@ -235,6 +235,8 @@ class RustCITests(unittest.TestCase):
                          'scratch::publication_review::both_sides_report_the_same_nonconsecutive_jobs_and_distinct_attempts',
                          'scratch::publication_review::local_publication_observes_one_locked_pair_without_replaying_or_repairing_it',
                          'scratch::publication_review::transitions_preserve_attempts_and_reject_mixed_or_partial_updates',
+                         'queue::scratch::echo::shared::reopening_rechecks_the_shared_delivery_directory_after_claiming_slots',
+                         'queue::scratch::tests::a_late_directory_entry_stops_reopening_before_interrupting',
                          'scratch::losing_the_scratch_document_does_not_make_its_name_a_new_simple_queue',
                          'simple::missing_busy_incompatible_and_invalid_inputs_leave_no_new_files',
                          'simple::paged_review_still_checks_the_last_of_ten_thousand_jobs',

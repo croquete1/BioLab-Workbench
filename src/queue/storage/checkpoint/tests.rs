@@ -202,13 +202,20 @@ fn failure_after_durable_intent_requires_reopen_even_when_the_rename_was_refused
         .unwrap()
         .is_none());
     // A falta da segunda guarda não permite liquidar uma intenção durável.
-    let refusal = Queue::reopen_scratch(
-        &queue,
-        directory_id(&root).unwrap(),
-        Kind::RoundTrip,
-        || Err(ScratchError::UnexpectedEntry),
-    );
+    let directory = crate::queue::scratch::ScratchDirectory::new(&root).unwrap();
+    let refusal = Queue::reopen_scratch(&queue, &directory, Kind::RoundTrip, || {
+        Err(ScratchError::UnexpectedEntry)
+    });
     assert!(matches!(refusal, Err(ScratchError::UnexpectedEntry)));
+    let unexpected = root.join("late");
+    let refusal = Queue::reopen_scratch(&queue, &directory, Kind::RoundTrip, || {
+        let lease = directory.claim()?;
+        fs::write(&unexpected, b"preserve").unwrap();
+        Ok(lease)
+    });
+    assert!(matches!(refusal, Err(ScratchError::UnexpectedEntry)));
+    assert_eq!(fs::read(&unexpected).unwrap(), b"preserve");
+    fs::remove_file(unexpected).unwrap();
     assert_eq!(fs::read(&queue).unwrap(), original);
     assert_eq!(fs::read(path(&queue)).unwrap(), pending);
     drop(ScratchQueue::open(&queue, &root).unwrap());

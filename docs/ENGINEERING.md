@@ -10,6 +10,8 @@ No CI paralelo, a validação do JSON pelo pai não prova a escrita integral do 
 
 Em `477f9c96`, a reabertura aceitava uma segunda imagem que declarava outro volume e descartava essa diferença ao estabilizar a fila. A validação também aceitava uma tarefa v2 à espera com 1 000 tentativas. Os [testes da CLI](../tests/queue_cli/scratch.rs) e a [prova de reabertura](../src/queue/storage/checkpoint/tests.rs) reproduziram as falhas. Validar as duas imagens antes de reclamar a pasta, mesmo quando só uma coincide com a fila. Uma tarefa que nunca arrancou e continua em espera impede o início das seguintes. Uma tarefa que regressou à espera pode preceder tarefas já iniciadas.
 
+Em `ff4373e5`, uma entrada surgida depois de adquirir a guarda da pasta ainda permitia alterar o registo antes da recusa final. A [regressão](../src/queue/scratch/tests.rs) introduz uma entrada nesse intervalo. Repetir a verificação antes de cada gravação de recuperação, preservando também a alternativa de uma publicação pendente. No perfil partilhado, conferir a identidade de `delivery` sem exigir a libertação do supervisor para observar a interrupção.
+
 Usar a própria verificação da transição para produzir o [relatório anónimo](../src/recovery_cli/scratch.rs). A soma das tentativas pode permanecer igual numa desistência ou retoma. Conservar os IDs das tarefas alteradas e os dois contadores. Quando só resta uma imagem, não inferir a operação anterior.
 
 ### Continuidade da fila simples

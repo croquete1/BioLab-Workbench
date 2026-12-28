@@ -30,6 +30,8 @@ COMMON = {
         'queue::scratch::echo::tests::lost_publication_after_verified_echo_releases_the_reservation_and_never_issues_again',
         'queue::storage::checkpoint::tests::an_impossible_hidden_image_is_preserved_instead_of_settled_on_reopen',
         'queue::storage::checkpoint::tests::interrupted_retry_and_abandon_report_only_selected_tasks_without_acting_on_them',
+        'queue::scratch::echo::shared::reopening_rechecks_the_shared_delivery_directory_after_claiming_slots',
+        'queue::scratch::tests::a_late_directory_entry_stops_reopening_before_interrupting',
         'queue::storage::checkpoint::tests::failure_after_durable_intent_requires_reopen_even_when_the_rename_was_refused',
         'queue::storage::checkpoint::tests::last_attempt_can_be_abandoned_but_never_retried_after_publication',
         'queue::storage::checkpoint::tests::only_one_reachable_publication_can_be_pending',

@@ -13,7 +13,7 @@ use std::path::{Path, PathBuf};
 
 pub const SHARED_QUEUE_SLOTS: usize = MAX_SLOTS - 1;
 
-pub(super) struct Shared {
+pub(in crate::queue::scratch) struct Shared {
     directory: PathBuf,
     parent: FileId,
     slots: FileId,
@@ -63,21 +63,22 @@ impl Shared {
         })
     }
 
+    pub(in crate::queue::scratch) fn verify(&self) -> Result<(), ScratchError> {
+        if directory_id(&self.directory)? != self.parent
+            || directory_id(&self.directory.join("slots"))? != self.slots
+            || directory_id(&self.directory.join("delivery"))? != self.delivery
+        {
+            return Err(WorkspaceError::IdentityChanged.into());
+        }
+        check_layout(&self.directory)
+    }
+
     pub(super) fn idle(&self) -> Result<Lease, ScratchError> {
         let delivery = self.directory.join("delivery");
-        let verify = || -> Result<(), ScratchError> {
-            if directory_id(&self.directory)? != self.parent
-                || directory_id(&self.directory.join("slots"))? != self.slots
-                || directory_id(&delivery)? != self.delivery
-            {
-                return Err(WorkspaceError::IdentityChanged.into());
-            }
-            check_layout(&self.directory)
-        };
-        verify()?;
+        self.verify()?;
         check_directory(&delivery, false, std::iter::empty())?;
         let lease = Lease::acquire(&delivery)?;
-        verify()?;
+        self.verify()?;
         check_directory(&delivery, true, std::iter::empty())?;
         Ok(lease)
     }
@@ -154,4 +155,44 @@ impl EchoQueue {
     pub(super) fn idle(&self) -> Result<Option<Lease>, ScratchError> {
         self.shared.as_ref().map(Shared::idle).transpose()
     }
+}
+
+#[test]
+fn reopening_rechecks_the_shared_delivery_directory_after_claiming_slots() {
+    use crate::queue::{scratch::ScratchDirectory, Queue};
+    use crate::workspace::TaskWorkspace;
+    let owner = TaskWorkspace::create(&std::env::temp_dir(), "late-delivery").unwrap();
+    let root = owner.path().join("shared");
+    let path = owner.path().join("queue");
+    let slots = root.join("slots");
+    let delivery = root.join("delivery");
+    fs::create_dir(&root).unwrap();
+    fs::create_dir(&slots).unwrap();
+    fs::create_dir(&delivery).unwrap();
+    let contract = EchoContract::parse("1", super::PINNED, super::PINNED).unwrap();
+    drop(EchoQueue::create_shared(&path, &root, &contract).unwrap());
+    let shared = Shared::inspect(&path, &root).unwrap();
+    let mut directory = ScratchDirectory::new(&slots).unwrap();
+    directory.shared = Some(&shared);
+    let expected = kind(&contract.descriptor.artifact_sha256, Some(&shared));
+    let visible = fs::read(&path).unwrap();
+    let witness = fs::read(path.with_extension("checkpoint.lock")).unwrap();
+    let saved = owner.path().join("saved");
+    let changed = Queue::reopen_scratch(&path, &directory, expected, || {
+        let lease = directory.claim()?;
+        fs::rename(&delivery, &saved).unwrap();
+        fs::create_dir(&delivery).unwrap();
+        Ok(lease)
+    });
+    assert!(matches!(
+        changed,
+        Err(ScratchError::Storage(WorkspaceError::IdentityChanged))
+    ));
+    assert!(fs::read_dir(&slots).unwrap().next().is_none());
+    assert!(saved.exists() && delivery.exists());
+    assert_eq!(fs::read(&path).unwrap(), visible);
+    assert_eq!(
+        fs::read(path.with_extension("checkpoint.lock")).unwrap(),
+        witness
+    );
 }

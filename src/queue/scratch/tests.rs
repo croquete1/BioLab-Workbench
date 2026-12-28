@@ -16,7 +16,7 @@ fn reopening_holds_the_queue_and_rechecks_publication_after_claiming_the_directo
     let record = owner.path().join("queue.checkpoint.lock");
     let saved = owner.path().join("saved");
     fs::create_dir(&root).unwrap();
-    let identity = directory_id(&root).unwrap();
+    let directory = ScratchDirectory::new(&root).unwrap();
     let mut store = ScratchQueue::create(&path, &root).unwrap();
     store.submit(&["started", "waiting"]).unwrap();
     store.start(&[(1, b"private")]).unwrap();
@@ -24,7 +24,7 @@ fn reopening_holds_the_queue_and_rechecks_publication_after_claiming_the_directo
     let original = fs::read(&path).unwrap();
     let checkpoint = fs::read(&record).unwrap();
     let wrong = Kind::Echo("a".repeat(64));
-    let refused = Queue::reopen_scratch(&path, identity, wrong, || {
+    let refused = Queue::reopen_scratch(&path, &directory, wrong, || {
         panic!("referência incompatível não pode reservar a pasta")
     });
     assert!(matches!(
@@ -32,7 +32,7 @@ fn reopening_holds_the_queue_and_rechecks_publication_after_claiming_the_directo
         Err(ScratchError::Queue(QueueError::BindingMismatch))
     ));
     for file in [&path, &record] {
-        let changed = Queue::reopen_scratch(&path, identity, Kind::RoundTrip, || {
+        let changed = Queue::reopen_scratch(&path, &directory, Kind::RoundTrip, || {
             assert!(matches!(
                 inspect_local(&path, &root),
                 Err(QueueError::Locked)
@@ -52,7 +52,7 @@ fn reopening_holds_the_queue_and_rechecks_publication_after_claiming_the_directo
         fs::remove_file(file).unwrap();
         fs::rename(&saved, file).unwrap();
     }
-    let changed = Queue::reopen_scratch(&path, identity, Kind::RoundTrip, || {
+    let changed = Queue::reopen_scratch(&path, &directory, Kind::RoundTrip, || {
         let lease = Lease::acquire(&root)?;
         fs::hard_link(crate::queue::LockGuard::path(&path), &saved).unwrap();
         Ok(lease)
@@ -69,6 +69,38 @@ fn reopening_holds_the_queue_and_rechecks_publication_after_claiming_the_directo
     let store = ScratchQueue::open(&path, &root).unwrap();
     assert_eq!(store.jobs()[0].state, State::Interrupted);
     assert_eq!(store.jobs()[1].state, State::Queued);
+}
+
+#[test]
+fn a_late_directory_entry_stops_reopening_before_interrupting() {
+    let owner = TaskWorkspace::create(&std::env::temp_dir(), "late-entry").unwrap();
+    let root = owner.path().join("slots");
+    let queue = owner.path().join("queue");
+    fs::create_dir(&root).unwrap();
+    let mut store = ScratchQueue::create(&queue, &root).unwrap();
+    store.submit(&["started", "waiting"]).unwrap();
+    store.start(&[(1, b"private")]).unwrap();
+    drop(store);
+    let witness = fs::read(queue.with_extension("checkpoint.lock")).unwrap();
+    let visible = fs::read(&queue).unwrap();
+    let late = root.join("preserve");
+    let directory = ScratchDirectory::new(&root).unwrap();
+    let outcome = Queue::reopen_scratch(&queue, &directory, Kind::RoundTrip, || {
+        let lease = directory.claim()?;
+        fs::write(&late, b"late").unwrap();
+        Ok(lease)
+    });
+    assert_eq!(
+        fs::read(queue.with_extension("checkpoint.lock")).unwrap(),
+        witness
+    );
+    assert_eq!(fs::read(&queue).unwrap(), visible);
+    assert_eq!(fs::read(&late).unwrap(), b"late");
+    assert!(matches!(outcome, Err(ScratchError::UnexpectedEntry)));
+    let observed = inspect_local(&queue, &root).unwrap();
+    assert_eq!(observed.summary.publication, Publication::Settled);
+    assert_eq!(observed.summary.running, 1);
+    assert!(observed.slots_have_entries);
 }
 
 #[test]

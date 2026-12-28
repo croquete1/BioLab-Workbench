@@ -3,6 +3,7 @@
 mod shared;
 mod watch;
 pub(in crate::queue) use shared::shared_directories;
+pub(super) use shared::Shared;
 pub use shared::SHARED_QUEUE_SLOTS;
 pub use watch::{DeliveryChoice, DeliveryResult, EchoDelivery, EchoWatch, WatchChannel};
 
@@ -128,7 +129,7 @@ impl EchoQueue {
         shared: Option<shared::Shared>,
     ) -> Result<Self, ScratchError> {
         let kind = shared::kind(&contract.descriptor.artifact_sha256, shared.as_ref());
-        let store = ScratchQueue::acquire(path, root, fresh, kind)?;
+        let store = ScratchQueue::acquire(path, root, fresh, kind, shared.as_ref())?;
         #[cfg(windows)]
         let store = {
             let mut store = store;
