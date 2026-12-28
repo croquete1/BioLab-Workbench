@@ -23,7 +23,7 @@ PATTERNS = {
     'metadata': 'e2e_metadata.py',
 }
 # Pisos unitários: #321 (49827266549) e regressões #323 (49827001647),
-# 979 IDs em 88 módulos, incluindo os limites da F02 e a recuperação.
+# 982 IDs em 88 módulos, incluindo os limites da F02 e a recuperação.
 # Crescimento livre; reduções ou movimentos deliberados exigem revisão.
 MIN_MODULE_TESTS = {
     'unit': {
@@ -56,7 +56,7 @@ MIN_MODULE_TESTS = {
         'test_catalog_verify': 7,
         'test_ci_merge': 7,
         'test_ci_protection': 9,
-        'test_ci_runner': 36,
+        'test_ci_runner': 39,
         'test_ci_rust': 16,
         'test_ci_rust_versions': 5,
         'test_cli_exit': 14,
@@ -328,10 +328,14 @@ def run_module(module, report):
     """Executar um só módulo neste processo e gravar as identidades observadas."""
     loader = unittest.TestLoader()
     suite = loader.discover(str(ROOT / 'tests'), pattern=f'{module}.py')
+    # O processo pai não pode distinguir um log UTF-8 curto de um log completo.
+    # Conferir o transporte aqui, sem perder as identidades já observadas.
+    stream = CheckedLog(sys.stderr)
     result = unittest.TextTestRunner(
-        verbosity=2, durations=3, resultclass=CoverageResult,
+        stream=stream, verbosity=2, durations=3, resultclass=CoverageResult,
         warnings=None if sys.warnoptions else 'default').run(suite)
-    ok = result.wasSuccessful() and not loader.errors
+    stream.flush()
+    ok = result.wasSuccessful() and not loader.errors and not stream.failed
     payload = {
         'started': list(result.started.elements()),
         'finished': list(result.finished.elements()),
@@ -342,7 +346,15 @@ def run_module(module, report):
         'sequence_ok': result.sequence_ok and result.active is None,
         'ok': ok,
     }
-    Path(report).write_text(json.dumps(payload), encoding='utf-8')
+    try:
+        # Não confiar na contagem de caracteres de um TextIOWrapper. O pai
+        # também confere os bytes JSON e nunca aceita um filho sem sucesso.
+        with Path(report).open('wb', buffering=0) as output:
+            write_complete(output, json.dumps(payload).encode('utf-8'))
+    except (OSError, ValueError):
+        print('CI: falha ao publicar relatório do módulo.', file=stream)
+        stream.flush()
+        return 1
     return 0 if ok else 1
 
 
@@ -436,6 +448,8 @@ def run_isolated(suite, jobs, stream):
                         terminal = Counter(data['successes']) + Counter(name for name, _ in data['skipped'])
                         if data['ok'] and terminal != expected:
                             errors.append(f'resultados terminais do módulo diferem da descoberta: {module}')
+                    if code != 0:
+                        errors.append(f'módulo terminou sem sucesso ({code}): {module}')
                     for error in errors:
                         print(f'CI: {error}', file=stream)
                     total.ok = total.ok and code == 0 and not errors

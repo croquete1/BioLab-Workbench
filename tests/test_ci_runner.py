@@ -95,7 +95,11 @@ class CIRunnerTests(unittest.TestCase):
             with self.subTest(changes=changes, code=code), \
                     patch.object(ci.subprocess, 'run', process):
                 suite = unittest.TestLoader().loadTestsFromTestCase(cls)
-                self.assertEqual(execute(suite, allowed, jobs=2)[0], expected)
+                result, output = execute(suite, allowed, jobs=2)
+                self.assertEqual(result, expected)
+                if code:
+                    self.assertIn(f'CI: módulo terminou sem sucesso ({code}): {names[0].partition(".")[0]}',
+                                  output)
 
     def test_isolated_transport_failures_keep_summary_and_other_modules(self):
         # Um segundo módulo válido prova que o seu resultado não se perde.
@@ -234,6 +238,92 @@ class CIRunnerTests(unittest.TestCase):
         self.assertTrue(data['ok'])
         self.assertGreaterEqual(data['run'], 6)
         self.assertEqual(data['started'], data['finished'])
+
+    def test_child_log_short_write_is_not_success(self):
+        # TextIOWrapper pode anunciar caracteres aceites apesar da escrita binária curta.
+        class Raw(RawIOBase):
+            def __init__(self, mode):
+                self.mode = mode
+                self.writes = 0
+
+            def writable(self):
+                return True
+
+            def write(self, payload):
+                self.writes += 1
+                if self.mode == 'none':
+                    return None
+                return len(payload) - (self.mode == 'short')
+
+        for mode in ('short', 'none', 'ok'):
+            with self.subTest(mode=mode), tempfile.TemporaryDirectory() as folder:
+                path = Path(folder, 'report.json')
+                raw = Raw(mode)
+                with TextIOWrapper(raw, encoding='utf-8', write_through=True) as sink:
+                    with patch.object(ci.sys, 'stderr', sink):
+                        code = ci.run_module('test_json_object_contract', path)
+                data = ci.read_report(path)
+                self.assertGreater(raw.writes, 0)
+                if mode != 'ok':
+                    self.assertEqual(raw.writes, 1)
+                self.assertEqual(code, 0 if mode == 'ok' else 1)
+                self.assertIs(data['ok'], mode == 'ok')
+                self.assertGreaterEqual(data['run'], 6)
+                self.assertEqual(data['started'], data['finished'])
+                self.assertEqual(data['started'], data['successes'])
+
+    def test_child_log_flush_failure_preserves_results(self):
+        class Sink(StringIO):
+            def flush(self):
+                raise OSError('fixture flush')
+
+        with tempfile.TemporaryDirectory() as folder, patch.object(ci.sys, 'stderr', Sink()):
+            path = Path(folder, 'report.json')
+            self.assertEqual(ci.run_module('test_json_object_contract', path), 1)
+            data = ci.read_report(path)
+            self.assertIs(data['ok'], False)
+            self.assertGreaterEqual(data['run'], 6)
+            self.assertEqual(data['started'], data['finished'])
+            self.assertEqual(data['started'], data['successes'])
+
+    def test_child_report_short_write_is_failure(self):
+        for mode in ('short', 'flush', 'ok'):
+            with self.subTest(mode=mode), tempfile.TemporaryDirectory() as folder:
+                path = Path(folder, 'report.json')
+                log = StringIO()
+                original_open = Path.open
+                writes, flushes = [], []
+
+                class Destination:
+                    def __enter__(self):
+                        return self
+
+                    def __exit__(self, *_):
+                        return False
+
+                    def write(self, payload):
+                        writes.append(payload)
+                        return len(payload) - (mode == 'short')
+
+                    def flush(self):
+                        flushes.append(True)
+                        if mode == 'flush':
+                            raise OSError('fixture flush')
+
+                def open_file(target, *args, **kwargs):
+                    if target == path:
+                        return Destination()
+                    return original_open(target, *args, **kwargs)
+
+                with patch.object(Path, 'open', open_file), patch.object(ci.sys, 'stderr', log):
+                    code = ci.run_module('test_json_object_contract', path)
+                self.assertEqual(code, 0 if mode == 'ok' else 1)
+                self.assertEqual(len(writes), 1)
+                self.assertIsInstance(writes[0], bytes)
+                self.assertTrue(json.loads(writes[0])['ok'])
+                self.assertEqual(len(flushes), 0 if mode == 'short' else 1)
+                if mode != 'ok':
+                    self.assertIn('CI: falha ao publicar relatório do módulo.', log.getvalue())
 
     def test_empty_all_skipped_and_failed_suites(self):
         self.assertEqual(execute(unittest.TestSuite())[0], 5)
@@ -461,7 +551,7 @@ class CIRunnerTests(unittest.TestCase):
 
     def test_coverage_floor_and_growth(self):
         self.assertEqual(ci.MIN_TESTS,
-                         {'unit': 979, 'browser': 16, 'keyboard': 33, 'metadata': 33})
+                         {'unit': 982, 'browser': 16, 'keyboard': 33, 'metadata': 33})
         calls = []
 
         class Fixture(unittest.TestCase):
@@ -680,7 +770,7 @@ class CIRunnerTests(unittest.TestCase):
         self.assertEqual(ci.MIN_MODULE_TESTS['unit']['test_browser_support'], 24)
         self.assertEqual(ci.MIN_MODULE_TESTS['unit']['test_workspace_notebook'], 4)
         self.assertEqual(ci.MIN_MODULE_TESTS['unit']['test_report_audit'], 16)
-        self.assertEqual(ci.MIN_MODULE_TESTS['unit']['test_ci_runner'], 36)
+        self.assertEqual(ci.MIN_MODULE_TESTS['unit']['test_ci_runner'], 39)
         self.assertEqual(ci.MIN_MODULE_TESTS['unit']['test_release_source'], 29)
         self.assertEqual(ci.MIN_MODULE_TESTS['unit']['test_ci_protection'], 9)
         self.assertEqual(ci.MIN_MODULE_TESTS['unit']['test_ci_rust'], 16)
@@ -762,7 +852,7 @@ class CIRunnerTests(unittest.TestCase):
         from collections import Counter
         self.assertEqual(set(ci.REQUIRED_TESTS), set(ci.PATTERNS))
         self.assertEqual({name: len(ids) for name, ids in ci.REQUIRED_TESTS.items()},
-                         {'unit': 979, 'browser': 16, 'keyboard': 33, 'metadata': 33})
+                         {'unit': 982, 'browser': 16, 'keyboard': 33, 'metadata': 33})
         for name, identifiers in ci.REQUIRED_TESTS.items():
             self.assertIsInstance(identifiers, frozenset)
             counts = Counter(identifier.partition('.')[0] for identifier in identifiers)

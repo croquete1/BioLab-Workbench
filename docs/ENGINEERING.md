@@ -4,6 +4,8 @@ Referência complementar de implementação e aceitação. AGENTS.md rege a auto
 
 ## Supervisão da fila
 
+No CI paralelo, a validação do JSON pelo pai não prova a escrita integral do log no filho. Um `TextIOWrapper` pode devolver o total de caracteres apesar de escrita binária curta. Conferir os bytes e o flush no produtor, conservar as identidades observadas e publicar falha mesmo se os testes tiverem passado. A escrita do relatório exige contagem e flush sem repetir a operação. O pai deve conservar resultados dos outros módulos e assinalar o filho sem sucesso. Isto é integridade de evidência sintética, não uma fronteira de segurança nem autoriza execução.
+
 ### Continuidade da fila simples
 
 Em 28/12/2026, na F02.2, as provas sobre `f41e1263` reproduziram uma gravação desatualizada depois de outro dono recuperar a fila. Outra prova detetou remoções antes de o lote reconhecer que o TSV tinha mudado. O bloqueio opera sobre o objeto aberto. Uma troca de nome pode deixar dois donos com objetos diferentes. Verificar a pasta, o marcador e a imagem completa da fila antes da decisão. Conservar o objeto aberto evita a reutilização do seu identificador enquanto houver uma revisão.
