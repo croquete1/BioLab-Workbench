@@ -211,6 +211,27 @@ impl ScratchReopeningReview {
         (&self.originals.path, &self.originals.root)
     }
 
+    pub(in crate::queue) fn outer_root(&self) -> FileId {
+        self.originals.outer
+    }
+
+    pub(in crate::queue) fn has_baseline(&self) -> bool {
+        self.baseline.is_some()
+    }
+
+    /// Incluir também a imagem não visível de uma gravação pendente.
+    /// Nunca reconstruir o registo a partir do resumo da fila.
+    pub(in crate::queue) fn reviewed_pair(&self) -> Result<Vec<u8>, QueueError> {
+        self.recheck()?;
+        let queue = &self.originals.bytes;
+        let checkpoint = self.originals.record.contents();
+        let bytes = [queue.as_slice(), &super::BOUNDARY[1..], checkpoint].concat();
+        if pair(&bytes)?.is_none() {
+            return Err(QueueError::DocumentChanged);
+        }
+        Ok(bytes)
+    }
+
     pub(in crate::queue) fn original_jobs(&self) -> Result<Vec<Job>, QueueError> {
         Ok(Document::parse(&self.originals.bytes)?.jobs)
     }

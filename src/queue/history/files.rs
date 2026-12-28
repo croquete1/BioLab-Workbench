@@ -34,7 +34,7 @@ fn absolute(path: &Path) -> Result<PathBuf, HistoryError> {
     Ok(absolute)
 }
 
-pub(super) struct Input {
+pub(in crate::queue) struct Input {
     path: PathBuf,
     parent: FileId,
     _folder: ObjectReference,
@@ -44,12 +44,27 @@ pub(super) struct Input {
 }
 
 impl Input {
+    pub(in crate::queue) fn contents(&self) -> &[u8] {
+        &self.bytes
+    }
+
     /// Quando a identidade da raiz já é conhecida, rejeitar uma entrada
     /// dentro das áreas antes da primeira leitura do ficheiro.
     pub(super) fn outside(path: &Path, root: FileId) -> Result<Self, HistoryError> {
+        Self::outside_bounded(path, root, MAX_HISTORY_BYTES)
+    }
+
+    pub(in crate::queue) fn outside_bounded(
+        path: &Path,
+        root: FileId,
+        limit: usize,
+    ) -> Result<Self, HistoryError> {
+        if limit > MAX_HISTORY_BYTES {
+            return Err(HistoryError::TooLarge);
+        }
         let path = absolute(path)?;
         let parent = storage_parent(&path, root).map_err(|_| FileUnavailable)?;
-        let input = Self::load(&path)?;
+        let input = Self::bounded(&path, limit)?;
         if input.parent != parent {
             return Err(InputChanged);
         }
@@ -82,7 +97,7 @@ impl Input {
         })
     }
 
-    pub(super) fn verify(&self, root: FileId) -> Result<(), HistoryError> {
+    pub(in crate::queue) fn verify(&self, root: FileId) -> Result<(), HistoryError> {
         if storage_parent(&self.path, root).ok() != Some(self.parent) {
             return Err(InputChanged);
         }
@@ -129,7 +144,7 @@ impl RecoveryHistory {
     }
 }
 
-pub(super) struct Destination {
+pub(in crate::queue) struct Destination {
     path: PathBuf,
     parent: FileId,
     _folder: ObjectReference,
@@ -137,7 +152,11 @@ pub(super) struct Destination {
 }
 
 impl Destination {
-    pub(super) fn new(path: &Path, root: FileId, suffix: &str) -> Result<Self, HistoryError> {
+    pub(in crate::queue) fn new(
+        path: &Path,
+        root: FileId,
+        suffix: &str,
+    ) -> Result<Self, HistoryError> {
         let path = absolute(path)?;
         let name = path
             .file_name()
@@ -168,6 +187,16 @@ impl Destination {
             Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(()),
             Err(_) => Err(FileUnavailable),
         }
+    }
+
+    /// Conservar a identidade verificada na publicação até à operação
+    /// dependente. Não voltar a adquirir o ficheiro só pelo nome.
+    pub(in crate::queue) fn publish_retained(
+        &self,
+        bytes: &[u8],
+        limit: usize,
+    ) -> Result<Input, HistoryError> {
+        self.stage()?.publish_bounded(bytes, limit)
     }
 
     pub(super) fn stage(&self) -> Result<StagedFile<'_>, HistoryError> {
@@ -225,8 +254,12 @@ impl StagedFile<'_> {
         Ok(())
     }
 
-    pub(super) fn publish(mut self, bytes: &[u8]) -> Result<(), HistoryError> {
-        if bytes.len() > MAX_HISTORY_BYTES {
+    pub(super) fn publish(self, bytes: &[u8]) -> Result<(), HistoryError> {
+        self.publish_bounded(bytes, MAX_HISTORY_BYTES).map(drop)
+    }
+
+    fn publish_bounded(mut self, bytes: &[u8], limit: usize) -> Result<Input, HistoryError> {
+        if bytes.len() > limit || limit > MAX_HISTORY_BYTES {
             return Err(HistoryError::TooLarge);
         }
         self.check()?;
@@ -246,15 +279,16 @@ impl StagedFile<'_> {
         self.cleanup().map_err(|_| PublishedUnconfirmed)?;
         let path = &self.target.path;
         sync_parent(path).map_err(|_| PublishedUnconfirmed)?;
-        let (id, actual) =
-            read_bounded_file(path, MAX_HISTORY_BYTES).map_err(|_| PublishedUnconfirmed)?;
-        if id != self.id
-            || actual != bytes
+        let input = Input::outside_bounded(path, self.target.root, limit)
+            .map_err(|_| PublishedUnconfirmed)?;
+        if !input.original.matches_file(self.id)
+            || input.bytes != bytes
+            || input.parent != self.target.parent
             || storage_parent(path, self.target.root).ok() != Some(self.target.parent)
         {
             return Err(PublishedUnconfirmed);
         }
-        Ok(())
+        Ok(input)
     }
 }
 

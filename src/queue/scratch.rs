@@ -18,9 +18,9 @@ pub mod echo;
 mod lease;
 mod recovery;
 pub use recovery::{
-    check_recovery_decision, DecisionCounts, DecisionStep, RecoveryAction, RecoveryChange,
-    RecoveryComparison, RecoveryFailure, RecoveryItem, RecoveryMatch, RecoveryPlan,
-    RecoveryReceipt, RecoveryStage,
+    check_recovery_decision, check_recovery_decision_from_file, DecisionCounts, DecisionStep,
+    RecoveryAction, RecoveryCapture, RecoveryChange, RecoveryComparison, RecoveryFailure,
+    RecoveryItem, RecoveryMatch, RecoveryPlan, RecoveryReceipt, RecoveryStage,
 };
 mod slot;
 #[cfg(test)]

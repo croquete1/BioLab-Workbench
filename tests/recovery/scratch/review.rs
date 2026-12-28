@@ -1,5 +1,7 @@
 #[path = "review/batch.rs"]
 mod batch;
+#[path = "review/capture.rs"]
+mod capture;
 #[path = "review/session.rs"]
 mod session;
 

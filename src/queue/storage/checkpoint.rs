@@ -217,6 +217,10 @@ impl Checkpoint {
         self.file == other.file && self.contents == other.contents
     }
 
+    pub(super) fn contents(&self) -> &[u8] {
+        &self.contents
+    }
+
     pub(super) fn verify(&self, queue: &Path) -> Result<(), QueueError> {
         verify_bytes(&path(queue), self.file, &self.contents, MAX_BYTES)
     }

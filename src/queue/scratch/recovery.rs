@@ -1,5 +1,6 @@
 //! O plano é local e descartável. Se a abertura interromper trabalho e a
 //! decisão seguinte falhar, a recuperação nunca tenta desfazer a primeira escrita.
+mod capture;
 mod comparison;
 mod continuation;
 mod projection;
@@ -12,6 +13,7 @@ use super::{
     review_reopening, AttemptId, Job, LossReview, ProcessCleanup, Publication, QueueError,
     ScratchError, ScratchQueue, ScratchReopeningReview, ScratchSummary, State, MAX_SLOTS,
 };
+pub use capture::{check_recovery_decision_from_file, RecoveryCapture};
 pub use comparison::{check_recovery_decision, RecoveryComparison, RecoveryMatch};
 use std::fmt;
 use std::path::Path;
@@ -101,7 +103,7 @@ pub struct RecoveryPlan {
     review: ScratchReopeningReview,
     projection: Projection,
     batch: bool,
-    saved: Option<continuation::SavedPair>,
+    saved: Option<crate::queue::history::Input>,
 }
 
 impl RecoveryPlan {
@@ -242,7 +244,8 @@ impl RecoveryPlan {
             direct = ScratchQueue::open_plan(&self.review).map_err(RecoveryFailure::opening)?;
             &mut direct
         };
-        self.projection.record_opened(store, before)
+        let confirmed = self.cancellations(store, before)?;
+        self.verify(store, before, confirmed)
     }
 
     /// Repor em espera conserva a tentativa e não emite um novo pedido.
@@ -259,9 +262,7 @@ impl RecoveryPlan {
         self.check_saved().map_err(RecoveryFailure::rejected)?;
         let mut queue =
             EchoQueue::open_plan(&self.review, contract).map_err(RecoveryFailure::opening)?;
-        let receipt = self
-            .projection
-            .retry_opened(&mut queue, before, witnesses)?;
+        let receipt = self.retry_opened(&mut queue, before, witnesses)?;
         Ok((queue, receipt))
     }
 
@@ -300,7 +301,9 @@ impl Projection {
             .map(|id| store.review_interrupted(id))
             .collect()
     }
+}
 
+impl RecoveryPlan {
     // Cada publicação invalida as revisões anteriores. Preparar a revisão
     // de cada grupo na fila já atualizada, mantendo o mesmo bloqueio.
     fn cancellations(
@@ -310,32 +313,24 @@ impl Projection {
     ) -> Result<DecisionCounts, RecoveryFailure> {
         let mut confirmed = DecisionCounts::default();
         for step in [DecisionStep::Abandon, DecisionStep::CancelWaiting] {
-            let count = self.selection(step).count();
+            let count = self.projection.selection(step).count();
             if count == 0 {
                 continue;
             }
             let failed = |error| RecoveryFailure::decision(error, before, step, confirmed);
+            self.check_saved().map_err(failed)?;
             if step == DecisionStep::Abandon {
-                let reviews = self.reviews(store, step).map_err(failed)?;
+                let reviews = self.projection.reviews(store, step).map_err(failed)?;
                 store
                     .abandon(&reviews.iter().collect::<Vec<_>>())
                     .map_err(failed)?;
             } else {
-                let ids = self.selection(step).collect::<Vec<_>>();
+                let ids = self.projection.selection(step).collect::<Vec<_>>();
                 store.cancel_waiting(&ids).map_err(failed)?;
             }
             confirmed.include(step, count);
         }
         Ok(confirmed)
-    }
-
-    fn record_opened(
-        self,
-        store: &mut ScratchQueue,
-        before: ScratchSummary,
-    ) -> Result<RecoveryReceipt, RecoveryFailure> {
-        let confirmed = self.cancellations(store, before)?;
-        self.verify(store, before, confirmed)
     }
 
     fn retry_opened(
@@ -349,12 +344,19 @@ impl Projection {
         // Só publicar a retoma no fim, depois de conferir as revisões novas.
         let preflight =
             |error| RecoveryFailure::decision(error, before, step, DecisionCounts::default());
-        let reviews = self.reviews(&mut queue.store, step).map_err(preflight)?;
+        let reviews = self
+            .projection
+            .reviews(&mut queue.store, step)
+            .map_err(preflight)?;
         let mut items = watched(&reviews, witnesses);
         let mut recovery = queue.prepare_watched(&mut items).map_err(preflight)?;
         let mut confirmed = self.cancellations(recovery.store(), before)?;
         let failed = |error| RecoveryFailure::decision(error, before, step, confirmed);
-        let reviews = self.reviews(recovery.store(), step).map_err(failed)?;
+        self.check_saved().map_err(failed)?;
+        let reviews = self
+            .projection
+            .reviews(recovery.store(), step)
+            .map_err(failed)?;
         let mut items = watched(&reviews, witnesses);
         recovery.publish(&mut items).map_err(failed)?;
         confirmed.include(step, reviews.len());
@@ -372,12 +374,13 @@ impl Projection {
             ..RecoveryFailure::new(RecoveryStage::Verification, error, before.running)
         };
         store.check().map_err(failed)?;
-        if self.jobs != store.jobs() {
+        self.check_saved().map_err(failed)?;
+        if self.projection.jobs != store.jobs() {
             return Err(failed(QueueError::DocumentChanged.into()));
         }
         Ok(RecoveryReceipt {
             newly_interrupted: before.running,
-            changed: self.changes.len(),
+            changed: self.projection.changes.len(),
             confirmed,
             after: ScratchSummary::from_jobs(
                 before.version,

@@ -1,4 +1,6 @@
 //! Interrupção, desistência e cancelamento em espera são publicações distintas.
+mod capture;
+
 use super::{checkpoint, pair, run_child, single, Stop, CHILD, STOP};
 use crate::queue::scratch::{
     check_recovery_decision, inspect_local, DecisionCounts, DecisionStep, Publication,
@@ -45,6 +47,10 @@ fn seed(base: &Path) -> Vec<u8> {
 fn crash(point: &str) -> ! {
     assert!(std::env::args().skip(1).eq(["--exact", TEST]));
     let plan = RecoveryPlan::prepare(Path::new("queue"), Path::new("root"), ACTION).unwrap();
+    stop_during(plan, point)
+}
+
+fn stop_during(plan: RecoveryPlan, point: &str) -> ! {
     STOP.set(match point {
         "interrupt-before" => Stop::Before,
         "interrupt-after" => Stop::After,
