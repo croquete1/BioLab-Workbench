@@ -81,12 +81,12 @@ class RustCITests(unittest.TestCase):
                 totals = ci.verify_output(fixture(platform, grow=grow), platform)
                 self.assertEqual(len(totals), 15)
                 self.assertEqual(sum(value[1] for value in totals.values()), 8)
-                self.assertEqual(totals['src/lib.rs'][0], (146 if platform == 'linux' else 148) + int(grow))
-                self.assertEqual(totals['src/main.rs'], (27, 0))
+                self.assertEqual(totals['src/lib.rs'][0], (148 if platform == 'linux' else 150) + int(grow))
+                self.assertEqual(totals['src/main.rs'], (33, 0))
                 self.assertEqual(totals['tests/queue.rs'][0], 62 if platform == 'linux' else 60)
                 self.assertEqual(totals['tests/exchange_process.rs'][0], 102)
-                self.assertEqual(totals['tests/queue_cli.rs'], (81, 0))
-                self.assertEqual(totals['tests/recovery.rs'], (139 if platform == 'linux' else 138, 0))
+                self.assertEqual(totals['tests/queue_cli.rs'], (84, 0))
+                self.assertEqual(totals['tests/recovery.rs'], (144 if platform == 'linux' else 143, 0))
                 self.assertEqual(totals['tests/workspace.rs'][0], 31 if platform == 'linux' else 29)
 
     def test_missing_or_reduced_target_cannot_be_compensated(self):
@@ -165,7 +165,7 @@ class RustCITests(unittest.TestCase):
             run.assert_not_called()
 
     def test_success_identity_baselines_and_platform_differences(self):
-        for platform, expected in (('linux', 642), ('win32', 639)):
+        for platform, expected in (('linux', 658), ('win32', 655)):
             required = ci.required_successes(platform)
             self.assertEqual(set(required), set(ci.MIN_PASSED))
             self.assertEqual(sum(map(len, required.values())), expected)

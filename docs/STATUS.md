@@ -19,6 +19,8 @@ Atualizado a 2026-12-28. Consulte os critérios no [roadmap](ROADMAP.md) e as en
 
 ### Desenvolvimento em curso
 
+Na F02.2, o operador pode [guardar a publicação anterior](F02.md#guardar-a-prova-antes-de-alterar-a-fila) antes de alterar a fila. A comparação por ficheiro e a continuação usam a mesma prova. Uma publicação incompleta exige conferir a imagem visível. A perda da cópia ou da confirmação não autoriza repetir a decisão. A [paragem do supervisor](https://github.com/croquete1/BioLab-Workbench/pull/597#issuecomment-8158793041) passou na validação manual de `0ac31530` com 639 sucessos Rust em Windows e 642 em Linux, oito omissões por sistema. Estes resultados pertencem apenas a esse SHA.
+
 Na F02.2 e F02.3, a [paragem da entrega após perda do dono](QUEUE.md#paragem-depois-de-perder-o-dono) conserva a decisão antes ou depois do sinal e impede um segundo envio. O [ensaio integrado](F02.md#cancelar-uma-entrega-se-a-fila-desaparecer) mantém os canais no observador e confere a saída do processo fixo. A perda do último observador não permite reconstruir a prova. Falta a avaliação independente da custódia e da contenção no ambiente de destino.
 
 Na F02.1 o [diagnóstico de entregas](F02.md#ver-o-resultado-da-entrega-limitada) confronta o resultado da tentativa, o código do supervisor e as margens de recursos. A CLI de leitura [confronta pares guardados](ADAPTERS.md#conferir-o-eco-da-fila-transitória) sem inventar uma saída nativa. O [lote do contrato e inventário](https://github.com/croquete1/BioLab-Workbench/pull/597#issuecomment-8158129187) passou na validação manual do SHA `0b3ced9d` com 625 sucessos Rust em Windows e 628 em Linux, oito omissões por sistema e 42 integrações de metadados em ambos. Sem aceitação de operação real ou científica.
