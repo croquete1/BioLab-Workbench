@@ -6,6 +6,7 @@ import json
 from pathlib import Path
 
 if __package__:
+    from . import report_style
     from .cli_exit import exit_cli, report_error
     from .workspace_output import publish
     from .local_input import read_regular_file, read_stdin
@@ -13,6 +14,7 @@ if __package__:
                                       reject_constant, show, unique_object, validate_inventory,
                                       validate_summary)
 else:
+    import report_style
     from cli_exit import exit_cli, report_error
     from workspace_output import publish
     from local_input import read_regular_file, read_stdin
@@ -250,21 +252,9 @@ def render_html(report):
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>BioLab Workbench — comparação de inventários</title>
 <style>
-* {{ box-sizing: border-box; }}
-body {{ margin: 0; background: #f3f5f7; color: #172433; font: 1rem/1.6 system-ui, sans-serif; }}
-header, main, footer {{ max-width: 76rem; margin: auto; padding: 1rem; }}
-a {{ color: #154e78; }}
-:focus-visible, main:focus, section:focus {{ outline: 3px solid #154e78; outline-offset: 3px; }}
-nav ul {{ display: flex; flex-wrap: wrap; gap: .75rem 1.25rem; padding: 0; list-style: none; }}
-section {{ background: white; border: 1px solid #d5dce3; border-radius: .5rem; padding: 1rem; margin-bottom: 1rem; }}
-.notice {{ background: #fff8e9; border-left: .3rem solid #94600b; padding: 1rem; }}
-table {{ border-collapse: collapse; width: 100%; }}
-caption {{ text-align: left; font-weight: 600; padding-bottom: .5rem; }}
-th, td {{ text-align: left; vertical-align: top; border-bottom: 1px solid #d5dce3; padding: .5rem; overflow-wrap: anywhere; }}
-.table-scroll {{ overflow-x: auto; }}
-.table-scroll table {{ min-width: 48rem; table-layout: fixed; }}
-@media (max-width: 30rem) {{ header, main, footer, section {{ padding: .75rem; }} }}
-@media print {{ body {{ background: white; }} section {{ border: 0; }} nav {{ display: none; }} .table-scroll {{ overflow: visible; }} .table-scroll table {{ min-width: 0; }} }}
+{report_style.TABLES}
+#comparacao {{ --columns: 5; }}
+#distribuicao-vram {{ --columns: 4; }}
 </style>
 </head>
 <body>
@@ -301,7 +291,7 @@ deslocar a tabela horizontalmente.</p>
 <li>Não recolhe novas observações nem executa tarefas científicas.</li></ul>
 </section>
 </main>
-<footer><a href="#conteudo">Voltar ao conteúdo</a> · Relatório offline.</footer>
+<footer><a href="#conteudo">Voltar ao conteúdo</a> <span>Relatório offline.</span></footer>
 </body>
 </html>
 """

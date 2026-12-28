@@ -6,6 +6,7 @@ from pathlib import Path
 
 from . import (a2_verify, adapter_resources, hardware_summary, report_audit_contract,
                report_audit_view)
+from . import report_style
 from .cli_exit import exit_cli, report_error
 from .workspace_output import publish
 from .local_input import read_regular_file
@@ -99,21 +100,16 @@ def build(notebook, *, metadata_json=None, metadata_zip=None, audit=None):
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
 <title>BioLab Workbench — Dossier local</title>
 <style>
-* { box-sizing: border-box; }
-body { margin: 0; font: 1rem/1.5 system-ui,sans-serif; }
-header, main { max-width: 72rem; margin: auto; padding: 1rem; }
-nav { display: flex; flex-wrap: wrap; gap: .75rem; }
-section { border: 1px solid #888; padding: 1rem; margin-bottom: 1rem; border-radius: .5rem; }
-article { border-top: 1px solid #888; }
-p, h3, pre, li { overflow-wrap: anywhere; white-space: pre-wrap; }
-:focus-visible { outline: 3px solid #1565a0; }
-@media print { nav { display: none; } section { border: 0; } article { break-inside: avoid; } }
+''' + report_style.REPORT + '''
+body { line-height: 1.5; }
+p, h3, pre, li { white-space: pre-wrap; }
 </style></head><body>
 <header><h1>BioLab Workbench — Dossier local</h1>
 <p>Planeamento próprio e diagnósticos declarativos guardados.</p>
-<nav aria-label="Secções"><a href="#planeamento">Planeamento</a>
-<a href="#metadados">Metadados</a><a href="#diagnostico">Diagnóstico</a>
-<a href="#limites">Limitações</a></nav></header><main>'''
+<nav aria-label="Secções"><ul>
+<li><a href="#planeamento">Planeamento</a></li><li><a href="#metadados">Metadados</a></li>
+<li><a href="#diagnostico">Diagnóstico</a></li><li><a href="#limites">Limitações</a></li>
+</ul></nav></header><main>'''
             + content + '</main></body></html>\n').encode('utf-8')
 
 
