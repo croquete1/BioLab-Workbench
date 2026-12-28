@@ -90,6 +90,24 @@ impl SharedDirectories {
         }
         check_layout(&self.directory)
     }
+
+    pub(super) fn check_locked_delivery(&self) -> Result<(), ScratchError> {
+        self.verify()?;
+        check_directory(&self.directory.join("delivery"), true, std::iter::empty())
+    }
+
+    pub(super) fn idle(
+        &self,
+        mut on_layout_error: impl FnMut(&ScratchError),
+    ) -> Result<Lease, ScratchError> {
+        let delivery = self.directory.join("delivery");
+        self.verify().inspect_err(&mut on_layout_error)?;
+        check_directory(&delivery, false, std::iter::empty())?;
+        let lease = Lease::acquire(&delivery)?;
+        self.verify().inspect_err(on_layout_error)?;
+        check_directory(&delivery, true, std::iter::empty())?;
+        Ok(lease)
+    }
 }
 
 impl Shared {
@@ -105,22 +123,11 @@ impl Shared {
     }
 
     pub(super) fn check_locked_delivery(&self) -> Result<(), ScratchError> {
-        self.verify()?;
-        check_directory(
-            &self.directories.directory.join("delivery"),
-            true,
-            std::iter::empty(),
-        )
+        self.directories.check_locked_delivery()
     }
 
-    fn idle(&self, mut on_layout_error: impl FnMut(&ScratchError)) -> Result<Lease, ScratchError> {
-        let delivery = self.directories.directory.join("delivery");
-        self.verify().inspect_err(&mut on_layout_error)?;
-        check_directory(&delivery, false, std::iter::empty())?;
-        let lease = Lease::acquire(&delivery)?;
-        self.verify().inspect_err(on_layout_error)?;
-        check_directory(&delivery, true, std::iter::empty())?;
-        Ok(lease)
+    fn idle(&self, on_layout_error: impl FnMut(&ScratchError)) -> Result<Lease, ScratchError> {
+        self.directories.idle(on_layout_error)
     }
 
     pub(super) fn issue(&mut self, id: AttemptId) -> Result<(), ScratchError> {

@@ -154,16 +154,20 @@ impl EchoQueue {
             rows.push(outcome);
         }
         self.store.check()?;
-        Ok(EchoOutcomes {
-            descriptor: self.descriptor.clone(),
-            shared: true,
-            observed: true,
-            rows,
-        })
+        Ok(EchoOutcomes::observed(self.descriptor.clone(), rows))
     }
 }
 
 impl EchoOutcomes {
+    pub(super) fn observed(descriptor: AdapterDescriptor, rows: Vec<EchoOutcome>) -> Self {
+        Self {
+            descriptor,
+            shared: true,
+            observed: true,
+            rows,
+        }
+    }
+
     /// Lê o fluxo sem bloquear o dono. As duas observações locais devem
     /// coincidir, incluindo a identidade dos originais e a publicação.
     pub fn check_saved(

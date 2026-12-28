@@ -61,7 +61,7 @@ impl RecoveryFailure {
         }
     }
 
-    fn rejected(cause: ScratchError) -> Self {
+    pub(super) fn rejected(cause: ScratchError) -> Self {
         Self::new(RecoveryStage::Preparation, cause, 0)
     }
 
@@ -150,6 +150,60 @@ impl RecoveryPlan {
 
     pub fn is_batch(&self) -> bool {
         self.batch
+    }
+
+    // O chamador conserva a guarda da entrega. A lista apresentada e a
+    // projeção usam a mesma publicação, sem montar uma seleção por páginas.
+    pub(super) fn for_stop(
+        path: &Path,
+        root: &Path,
+        target: AttemptId,
+    ) -> Result<Self, ScratchError> {
+        let review = review_reopening(path, root)?;
+        let items: Vec<_> = review
+            .pending()
+            .iter()
+            .filter(|item| item.state == State::Running)
+            .map(|job| {
+                let id = AttemptId {
+                    job_id: job.job_id,
+                    attempt: job.attempt,
+                };
+                if id == target {
+                    RecoveryItem::Abandon(id)
+                } else {
+                    RecoveryItem::Hold(id)
+                }
+            })
+            .collect();
+        Self::from_review(review, RecoveryAction::Resolve(&items))
+    }
+
+    // O pedido de paragem não pode arrastar outra desistência nem uma retoma.
+    // Exigir também a imagem original, incluindo as tarefas não selecionadas.
+    pub(super) fn check_stop(
+        &self,
+        target: AttemptId,
+    ) -> Result<&ScratchReopeningReview, ScratchError> {
+        let before = self.before();
+        if !before.echo
+            || !before.shared
+            || before.publication != Publication::Settled
+            || self.saved.is_some()
+            || !self.changes().iter().any(|change| change.id == target)
+            || self.changes().iter().any(|change| {
+                let expected = if change.id == target {
+                    State::Cancelled
+                } else {
+                    State::Interrupted
+                };
+                change.from != State::Running || change.to != expected
+            })
+        {
+            return Err(ScratchError::Selection);
+        }
+        self.review.recheck()?;
+        Ok(&self.review)
     }
 
     /// Alterações planeadas após a interrupção. Ainda sem escrita.

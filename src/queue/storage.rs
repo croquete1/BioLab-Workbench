@@ -111,6 +111,25 @@ pub(crate) struct StorageSite {
     lock: FileId,
 }
 
+// Conservar os originais conferidos no sinal de prontidão. Uma revisão
+// posterior não pode atribuir a saída a outra imagem com os mesmos IDs.
+pub(super) struct RunningPublication {
+    file: FileId,
+    _original: File,
+    bytes: Vec<u8>,
+    record: Checkpoint,
+}
+
+impl RunningPublication {
+    pub(super) fn check(
+        &self,
+        path: &Path,
+        review: &snapshot::ScratchReopeningReview,
+    ) -> Result<(), QueueError> {
+        review.check_pair(path, self.file, &self.bytes, &self.record)
+    }
+}
+
 // Uma fila copiada para uma saída não pode ser interrompida ao abrir.
 // Conferir também antecessores resolvidos, inclusive através de um alias.
 pub(super) fn storage_parent(path: &Path, root: FileId) -> Result<FileId, QueueError> {
@@ -143,7 +162,7 @@ impl StorageSite {
         root: FileId,
         kind: &Kind,
         expected: &Job,
-    ) -> Result<(), QueueError> {
+    ) -> Result<RunningPublication, QueueError> {
         let stable = || -> Result<(), QueueError> {
             kind.verify_layout(root)
                 .map_err(|_| QueueError::BindingMismatch)?;
@@ -155,7 +174,7 @@ impl StorageSite {
             Ok(())
         };
         stable()?;
-        let (file, _original, bytes) = read_opened(path, MAX_TRACKED_BYTES)?;
+        let (file, original, bytes) = read_opened(path, MAX_TRACKED_BYTES)?;
         let document = snapshot::Document::parse(&bytes)?;
         if document.header != scratch_header(root, *self, kind).as_bytes()
             || expected.state != super::State::Running
@@ -169,7 +188,13 @@ impl StorageSite {
         }
         verify_bytes(path, file, &bytes, MAX_TRACKED_BYTES)?;
         record.verify(path)?;
-        stable()
+        stable()?;
+        Ok(RunningPublication {
+            file,
+            _original: original,
+            bytes,
+            record,
+        })
     }
 
     fn capture(path: &Path, root: FileId, lock: &LockGuard) -> Result<Self, QueueError> {

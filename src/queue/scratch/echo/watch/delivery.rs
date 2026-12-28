@@ -1,5 +1,8 @@
 //! Vincular a resposta, a decisão de cancelar e o estado de saída ao mesmo
 //! filho de confiança. A fila não abre processos nem escreve nos seus pipes.
+mod stop;
+pub use stop::{DeliveryGuard, StoppedDelivery, StoppingDelivery};
+
 use super::super::{shared, Completion, EchoAttempt, FixtureReceipt, Phase, Request};
 use super::{
     unconfirmed, ChannelPhase, EchoQueue, EchoWatch, ProcessCleanup, ScratchError, State,
@@ -24,11 +27,66 @@ pub struct EchoDelivery<'a> {
     watch: EchoWatch<'a>,
     started: Instant,
     choice: Option<DeliveryChoice>,
+    cancelling: Option<Box<crate::queue::storage::RunningPublication>>,
 }
 
 impl EchoDelivery<'_> {
     pub fn exit_status(&mut self) -> Result<Option<ExitStatus>, ScratchError> {
         self.watch.exit_status()
+    }
+
+    fn decide(
+        &mut self,
+        signal: &mut WatchChannel,
+        choice: DeliveryChoice,
+    ) -> Result<[u8; 5], ScratchError> {
+        if self.choice.is_some() {
+            return Err(ScratchError::Selection);
+        }
+        let publication = self.watch.ready_publication(signal)?;
+        if choice == DeliveryChoice::Cancel {
+            self.cancelling = Some(Box::new(publication));
+        }
+        let mut command = [0; 5];
+        command[0] = match choice {
+            DeliveryChoice::Continue => b'G',
+            DeliveryChoice::Cancel => b'C',
+        };
+        command[1..].copy_from_slice(&signal.expected[1..5]);
+        self.choice = Some(choice);
+        Ok(command)
+    }
+
+    fn observe<'r>(
+        &mut self,
+        result: &'r DeliveryResult,
+    ) -> Result<(Completion<'r>, ExitStatus, Duration), ScratchError> {
+        if !Arc::ptr_eq(&self.watch.binding, &result.binding) {
+            return Err(unconfirmed());
+        }
+        let exit = self.exit_status()?.ok_or_else(unconfirmed)?;
+        let observed = Instant::now();
+        if observed >= self.watch.deadline {
+            return Err(unconfirmed());
+        }
+        let elapsed = observed
+            .checked_duration_since(self.started)
+            .ok_or_else(unconfirmed)?;
+        let completion = match self.choice {
+            Some(DeliveryChoice::Continue) if exit.success() && !result.frame.is_empty() => {
+                Completion::Exited {
+                    exit,
+                    frame: Some(&result.frame),
+                }
+            }
+            Some(DeliveryChoice::Cancel)
+                if exit.code() == Some(CANCELLED) && result.frame.is_empty() =>
+            {
+                Completion::Cancelled(exit)
+            }
+            _ => return Err(unconfirmed()),
+        };
+        Ok((completion, exit, elapsed))
     }
 }
 
@@ -89,6 +147,7 @@ impl EchoQueue {
                 watch,
                 started,
                 choice: None,
+                cancelling: None,
             },
             channel,
         ))
@@ -132,18 +191,7 @@ impl EchoQueue {
         choice: DeliveryChoice,
     ) -> Result<[u8; 5], ScratchError> {
         self.check_live(attempt, Phase::Delivering, &delivery.watch)?;
-        if delivery.choice.is_some() {
-            return Err(ScratchError::Selection);
-        }
-        delivery.watch.ready(signal)?;
-        let mut command = [0; 5];
-        command[0] = match choice {
-            DeliveryChoice::Continue => b'G',
-            DeliveryChoice::Cancel => b'C',
-        };
-        command[1..].copy_from_slice(&signal.expected[1..5]);
-        delivery.choice = Some(choice);
-        Ok(command)
+        delivery.decide(signal, choice)
     }
 
     /// A tentativa não volta a aceitar outra resposta se a prova se perder.
@@ -156,31 +204,7 @@ impl EchoQueue {
         result: DeliveryResult,
     ) -> Result<FixtureReceipt, ScratchError> {
         self.check_live(attempt, Phase::Delivering, &delivery.watch)?;
-        if !Arc::ptr_eq(&delivery.watch.binding, &result.binding) {
-            return Err(unconfirmed());
-        }
-        let exit = delivery.exit_status()?.ok_or_else(unconfirmed)?;
-        let observed = Instant::now();
-        if observed >= delivery.watch.deadline {
-            return Err(unconfirmed());
-        }
-        let elapsed = observed
-            .checked_duration_since(delivery.started)
-            .ok_or_else(unconfirmed)?;
-        let completion = match delivery.choice {
-            Some(DeliveryChoice::Continue) if exit.success() && !result.frame.is_empty() => {
-                Completion::Exited {
-                    exit,
-                    frame: Some(&result.frame),
-                }
-            }
-            Some(DeliveryChoice::Cancel)
-                if exit.code() == Some(CANCELLED) && result.frame.is_empty() =>
-            {
-                Completion::Cancelled(exit)
-            }
-            _ => return Err(unconfirmed()),
-        };
+        let (completion, exit, elapsed) = delivery.observe(&result)?;
         let receipt = self.complete_observed(attempt, tree, completion)?;
         attempt.phase =
             Phase::Reported(super::super::EchoOutcome::observed(receipt, exit, elapsed));

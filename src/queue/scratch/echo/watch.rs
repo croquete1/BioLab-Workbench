@@ -2,7 +2,9 @@
 //! qualquer descritor das reservas. Não se cria uma testemunha a partir do
 //! relatório, do PID ou de uma tentativa que já esteja interrompida.
 mod delivery;
-pub use delivery::{DeliveryChoice, DeliveryResult, EchoDelivery};
+pub use delivery::{
+    DeliveryChoice, DeliveryGuard, DeliveryResult, EchoDelivery, StoppedDelivery, StoppingDelivery,
+};
 
 use super::{echo_request, EchoQueue, Job, LossReview, ProcessCleanup, ScratchError, State};
 use crate::queue::{storage::StorageSite, QueueError, RecoveryError};
@@ -108,6 +110,13 @@ fn status(child: &mut Child) -> Result<Option<ExitStatus>, ScratchError> {
 impl EchoWatch<'_> {
     /// Ligar uma única mensagem de prontidão à publicação em curso.
     pub fn ready(&mut self, signal: &mut WatchChannel) -> Result<(), ScratchError> {
+        self.ready_publication(signal).map(drop)
+    }
+
+    fn ready_publication(
+        &mut self,
+        signal: &mut WatchChannel,
+    ) -> Result<crate::queue::storage::RunningPublication, ScratchError> {
         let waiting = self.phase == Phase::Waiting;
         self.phase = Phase::Closed;
         if !waiting
@@ -123,14 +132,15 @@ impl EchoWatch<'_> {
         if crate::workspace::directory_id(&self.slots)? != self.root {
             return Err(ScratchError::Selection);
         }
-        self.site
+        let publication = self
+            .site
             .observe_running(&self.path, self.root, &self.kind, &active)?;
         if status(self.witness)?.is_some() || Instant::now() >= self.deadline {
             return Err(unconfirmed());
         }
         signal.phase = ChannelPhase::Accepted;
         self.phase = Phase::Active;
-        Ok(())
+        Ok(publication)
     }
 
     /// Sondagem sem espera e sem abrir outro processo pelo número de PID.
@@ -175,14 +185,21 @@ impl EchoWatch<'_> {
         review: &super::ScratchReopeningReview,
         job: &Job,
     ) -> Result<(), ScratchError> {
-        self.kind.verify_layout(self.root)?;
-        if crate::workspace::directory_id(&self.slots)? != self.root
-            || !review.matches_origin(&self.path, self.root, self.site, &self.kind)
-            || self.target != *job
-        {
+        self.check_site(review)?;
+        if self.target != *job {
             return Err(ScratchError::Selection);
         }
         self.require_success()
+    }
+
+    fn check_site(&self, review: &super::ScratchReopeningReview) -> Result<(), ScratchError> {
+        self.kind.verify_layout(self.root)?;
+        if crate::workspace::directory_id(&self.slots)? != self.root
+            || !review.matches_origin(&self.path, self.root, self.site, &self.kind)
+        {
+            return Err(ScratchError::Selection);
+        }
+        Ok(())
     }
 }
 
@@ -202,6 +219,17 @@ impl EchoQueue {
         witness: &'a mut Child,
     ) -> Result<(EchoWatch<'a>, WatchChannel), ScratchError> {
         let deadline = Instant::now() + Duration::from_secs(self.descriptor.requirements.timeout_s);
+        let tag = if self.shared.is_some() { b'S' } else { b'R' };
+        self.bind_next(id, witness, tag, deadline)
+    }
+
+    fn bind_next<'a>(
+        &mut self,
+        id: u64,
+        witness: &'a mut Child,
+        tag: u8,
+        deadline: Instant,
+    ) -> Result<(EchoWatch<'a>, WatchChannel), ScratchError> {
         self.store.check()?;
         let _idle = self.idle()?;
         let mut target = self
@@ -215,7 +243,6 @@ impl EchoQueue {
         }
         target.validate_transition(State::Running)?;
         target.attempts += 1;
-        let tag = if self.shared.is_some() { b'S' } else { b'R' };
         self.bind(target, witness, tag, deadline)
     }
 

@@ -7,7 +7,10 @@ pub use report::{EchoOutcome, EchoOutcomes, EchoReply, EchoReviewError};
 pub(super) use shared::Shared;
 pub use shared::SHARED_QUEUE_SLOTS;
 pub(in crate::queue) use shared::{shared_directories, SharedDirectories};
-pub use watch::{DeliveryChoice, DeliveryResult, EchoDelivery, EchoWatch, WatchChannel};
+pub use watch::{
+    DeliveryChoice, DeliveryGuard, DeliveryResult, EchoDelivery, EchoWatch, StoppedDelivery,
+    StoppingDelivery, WatchChannel,
+};
 
 use super::{
     AttemptId, Finish, Job, Kind, LossReview, Opening, ProcessCleanup, ScratchAttempt,
