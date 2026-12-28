@@ -1,5 +1,5 @@
 use super::{json, publication, rejected, Site, COMPARE, PREVIEW, RECORD};
-use biolab_core::queue::scratch::{RecoveryAction, RecoveryPlan, ScratchQueue, MAX_SLOTS};
+use biolab_core::queue::scratch::{RecoveryItem, RecoveryPlan, ScratchQueue, MAX_SLOTS};
 use biolab_core::recovery::AttemptId;
 
 const SELECTION: &[&str] = &["resolve", "cancel-waiting/2/0", "abandon/1/1"];
@@ -31,10 +31,15 @@ fn the_operator_can_identify_remaining_work_without_disclosing_keys_or_replaying
         job_id: 1,
         attempt: 1,
     };
-    RecoveryPlan::prepare(&site.path, &site.root, RecoveryAction::Abandon(&[first]))
-        .unwrap()
-        .record()
-        .unwrap();
+    RecoveryPlan::prepare_remaining(
+        &site.path,
+        &site.root,
+        initial.as_bytes(),
+        &[RecoveryItem::Abandon(first)],
+    )
+    .unwrap()
+    .record()
+    .unwrap();
     let partial = publication(&site.path);
     let report = check();
     assert!(report.contains(r#""decision_match":"after_abandon""#));
@@ -47,10 +52,14 @@ fn the_operator_can_identify_remaining_work_without_disclosing_keys_or_replaying
         job_id: 2,
         attempt: 0,
     };
-    RecoveryPlan::prepare(
+    RecoveryPlan::prepare_remaining(
         &site.path,
         &site.root,
-        RecoveryAction::CancelWaiting(&[second]),
+        initial.as_bytes(),
+        &[
+            RecoveryItem::Abandon(first),
+            RecoveryItem::CancelWaiting(second),
+        ],
     )
     .unwrap()
     .record()
@@ -59,6 +68,50 @@ fn the_operator_can_identify_remaining_work_without_disclosing_keys_or_replaying
     assert!(done.contains(r#""decision_match":"applied""#));
     assert!(done.contains(r#""remaining":[]"#));
     assert!(!done.contains("private-"));
+}
+
+#[test]
+fn a_continuation_requires_partial_progress_and_rejects_divergence_without_writing() {
+    let site = Site::new(3);
+    let initial = publication(&site.path);
+    let source = site.path.with_extension("comparison.tsv");
+    std::fs::write(&source, &initial).unwrap();
+    let args = [
+        "resolve-after",
+        source.to_str().unwrap(),
+        "abandon/1/1",
+        "cancel-waiting/2/0",
+    ];
+    rejected(site.call(PREVIEW, &args, b""), 2);
+    let mut store = ScratchQueue::open(&site.path, &site.root).unwrap();
+    drop(store);
+    let partial = publication(&site.path);
+    let report = json(site.call(PREVIEW, &args, b""));
+    assert!(report.contains(r#""batch":true,"interrupt":0,"abandon":1,"cancel_waiting":1"#));
+    assert!(!report.contains("comparison.tsv") && !report.contains("private-"));
+    rejected(site.call(COMPARE, &args, initial.as_bytes()), 2);
+    rejected(
+        site.call(RECORD, &args, b"DESISTIR 1\nCANCELAR EM ESPERA 1\n"),
+        2,
+    );
+    for substitute in [
+        b"".as_slice(),
+        &initial.as_bytes()[1..],
+        report.as_bytes(),
+        partial.as_bytes(),
+    ] {
+        std::fs::write(&source, substitute).unwrap();
+        rejected(site.call(PREVIEW, &args, b""), 2);
+        assert_eq!(publication(&site.path), partial);
+    }
+    std::fs::write(&source, &initial).unwrap();
+    store = ScratchQueue::open(&site.path, &site.root).unwrap();
+    store.submit(&["unrelated"]).unwrap();
+    drop(store);
+    let newer = publication(&site.path);
+    rejected(site.call(PREVIEW, &args, b""), 2);
+    assert_eq!(newer, publication(&site.path));
+    assert_eq!(std::fs::read(&source).unwrap(), initial.as_bytes());
 }
 
 #[test]

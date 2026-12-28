@@ -81,11 +81,11 @@ class RustCITests(unittest.TestCase):
                 totals = ci.verify_output(fixture(platform, grow=grow), platform)
                 self.assertEqual(len(totals), 15)
                 self.assertEqual(sum(value[1] for value in totals.values()), 8)
-                self.assertEqual(totals['src/lib.rs'][0], (145 if platform == 'linux' else 147) + int(grow))
-                self.assertEqual(totals['src/main.rs'], (26, 0))
+                self.assertEqual(totals['src/lib.rs'][0], (146 if platform == 'linux' else 148) + int(grow))
+                self.assertEqual(totals['src/main.rs'], (27, 0))
                 self.assertEqual(totals['tests/queue.rs'][0], 62 if platform == 'linux' else 60)
                 self.assertEqual(totals['tests/exchange_process.rs'][0], 81)
-                self.assertEqual(totals['tests/queue_cli.rs'], (80, 0))
+                self.assertEqual(totals['tests/queue_cli.rs'], (81, 0))
                 self.assertEqual(totals['tests/recovery.rs'], (139 if platform == 'linux' else 138, 0))
                 self.assertEqual(totals['tests/workspace.rs'][0], 31 if platform == 'linux' else 29)
 
@@ -165,7 +165,7 @@ class RustCITests(unittest.TestCase):
             run.assert_not_called()
 
     def test_success_identity_baselines_and_platform_differences(self):
-        for platform, expected in (('linux', 618), ('win32', 615)):
+        for platform, expected in (('linux', 621), ('win32', 618)):
             required = ci.required_successes(platform)
             self.assertEqual(set(required), set(ci.MIN_PASSED))
             self.assertEqual(sum(map(len, required.values())), expected)
@@ -311,6 +311,9 @@ class RustCITests(unittest.TestCase):
                          'queue::fixture::custodian::tests::keep_all_originals_until_each_uncertain_publication_is_reopened',
                          'refusal::custodian::refused_publication_after_capture_cannot_replay_or_drop_the_echo',
                          'refusal::custodian::refused_second_removal_keeps_both_guards_for_explicit_continuation',
+                         'change_cli::scratch::tests::batch::continuing_a_partial_decision_confirms_only_pending_versions_and_rechecks_the_private_pair',
+                         'queue::storage::checkpoint::tests::decision::batch::a_recycled_baseline_is_not_proof_of_replacement_and_a_stale_continuation_never_applies',
+                         'scratch::decision::batch::a_continuation_requires_partial_progress_and_rejects_divergence_without_writing',
                          'change_cli::scratch::tests::batch::all_batch_confirmations_precede_the_first_write_and_each_names_the_affected_versions',
                          'change_cli::scratch::tests::batch::interrupted_and_waiting_cancellations_are_confirmed_independently_on_an_idle_queue',
                          'contracts::disposable::shared::batch::cancelled_waiting_prefix_keeps_only_the_watched_retry_for_a_new_review',

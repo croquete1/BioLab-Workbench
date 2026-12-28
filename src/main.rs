@@ -46,6 +46,7 @@ const USAGE: &str = concat!(
     "       biolab-core review-scratch-decision <versão> <fila> <raiz> <decisão> (fila e registo anteriores separados por === em stdin)\n",
     "       <decisão> aceita settle | interrupt | abandon <id/tentativa>... | cancel-waiting <id/versão>...\n",
     "       ou resolve <ação/id/versão>... com hold, abandon ou cancel-waiting\n",
+    "       para continuar, use resolve-after <par-anterior> <ação/id/versão>... na pré-visualização e no terminal\n",
     "       biolab-core describe-queue <versão> (ficheiro da fila em stdin)\n",
     "       biolab-core inspect-queue <versão> <fila> [posição]\n",
     "       biolab-core check-local-queue-recovery <versão> <fila> (TSV anterior em stdin)\n",

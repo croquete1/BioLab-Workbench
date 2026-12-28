@@ -52,6 +52,7 @@ struct Request {
     path: PathBuf,
     root: PathBuf,
     decision: Decision,
+    previous: Option<PathBuf>,
 }
 
 impl Request {
@@ -62,10 +63,15 @@ impl Request {
         let path = PathBuf::from(args.next().filter(|s| !s.is_empty())?);
         let root = PathBuf::from(args.next().filter(|s| !s.is_empty())?);
         let action = args.next()?;
+        let mut previous = None;
         let decision = match action.to_str()? {
             "settle" if args.next().is_none() => Decision::Settle,
             "interrupt" if args.next().is_none() => Decision::Interrupt,
             "resolve" => resolve(args)?,
+            "resolve-after" => {
+                previous = Some(PathBuf::from(args.next().filter(|s| !s.is_empty())?));
+                resolve(args)?
+            }
             "abandon" | "cancel-waiting" => {
                 let mut ids = Vec::new();
                 for arg in args {
@@ -93,6 +99,7 @@ impl Request {
             path,
             root,
             decision,
+            previous,
         })
     }
 
@@ -107,7 +114,13 @@ impl Request {
     }
 
     fn prepare(&self) -> Result<RecoveryPlan, ScratchError> {
-        RecoveryPlan::prepare(&self.path, &self.root, self.action())
+        match (&self.previous, self.action()) {
+            (Some(source), RecoveryAction::Resolve(items)) => {
+                RecoveryPlan::prepare_remaining_from_file(&self.path, &self.root, source, items)
+            }
+            (None, action) => RecoveryPlan::prepare(&self.path, &self.root, action),
+            _ => Err(ScratchError::Selection),
+        }
     }
 }
 
@@ -124,6 +137,9 @@ pub(crate) fn check(
     input: &mut impl Read,
 ) -> Result<String, CliError> {
     let request = Request::parse(args).ok_or_else(|| invalid(USAGE))?;
+    if request.previous.is_some() {
+        return Err(invalid(USAGE));
+    }
     let previous = read_bounded(input, MAX_PUBLICATION_BYTES)?;
     let compared =
         check_recovery_decision(&request.path, &request.root, &previous, request.action())
