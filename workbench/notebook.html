@@ -494,6 +494,7 @@ small { display: block; }
   function visibleRecords() {
     const query = $('pesquisa').value.toLocaleLowerCase('pt-PT');
     const filter = $('filtro').value;
+    if (!filter && !query) return records;
     return records.filter(record =>
       (!filter || record.state === filter) &&
       matchesQuery(record, query));
