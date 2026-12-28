@@ -121,7 +121,7 @@ O código 0 indica que a observação foi concluída, incluindo quando há confl
 
 ### Reutilização de um identificador ao gravar
 
-Depois de remover uma área, pode faltar a confirmação da libertação. O sistema de ficheiros pode atribuir de imediato o número da pasta ou do marcador a um temporário da fila. Esse temporário não pode tornar-se o novo documento enquanto a associação se mantiver.
+Depois de remover uma área, pode faltar a confirmação da libertação. O sistema de ficheiros pode atribuir de imediato o número da pasta ou do marcador a um temporário da fila. A escolha tem de excluir os identificadores da versão atual e da versão proposta, incluindo os que se pretendem libertar. Se faltar a confirmação da sincronização, a versão anterior ainda pode ser observada. Uma gravação posterior já pode reutilizar os números libertados.
 
 A [publicação](../src/queue/storage/replacement.rs) confere o objeto antes de escrever. Se o número estiver reservado, retira só o nome do temporário próprio depois de confirmar a identidade e o conteúdo vazio. Mantém o ficheiro aberto até escolher outro objeto ou esgotar os 128 nomes, contando também os ocupados. Uma alteração, falha de remoção ou falta de candidato impede a gravação. Nenhuma decisão é repetida. O documento escolhido volta a ser conferido antes da substituição.
 

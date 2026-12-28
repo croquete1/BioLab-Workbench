@@ -35,6 +35,7 @@ COMMON = {
         'queue::storage::replacement::tests::occupied_names_and_recycled_ids_share_the_original_budget_without_replay',
         'queue::storage::replacement::tests::recycled_objects_are_held_empty_until_a_distinct_publication_is_ready',
         'queue::tracked::identities::a_new_batch_cannot_claim_an_existing_object_or_any_part_of_its_storage',
+        'queue::tracked::identities::both_images_reserve_objects_until_release_has_been_published',
         'queue::scratch::echo::shared::a_changed_shared_binding_before_prepare_cannot_be_used_even_after_restoration',
         'queue::scratch::echo::shared::changed_delivery_during_sync_preserves_both_images_until_a_fresh_reopening',
         'queue::scratch::echo::shared::reopening_rechecks_the_shared_delivery_directory_after_claiming_slots',

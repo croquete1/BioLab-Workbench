@@ -24,8 +24,18 @@ impl Tracking {
         Ok(())
     }
 
-    pub(in crate::queue) fn claims_any(&self, ids: &[FileId]) -> bool {
+    fn claims_any(&self, ids: &[FileId]) -> bool {
         ids.contains(&self.root) || self.objects().any(|id| ids.contains(&id))
+    }
+
+    /// Até à confirmação, o documento anterior pode voltar a ser observado.
+    /// Proteger também os objetos que a nova versão pretende libertar.
+    pub(in crate::queue) fn reserved_for_publication(
+        &self,
+        proposed: Option<&Self>,
+        candidate: FileId,
+    ) -> bool {
+        self.claims_any(&[candidate]) || proposed.is_some_and(|next| next.claims_any(&[candidate]))
     }
 
     /// O chamador já conferiu os três objetos de armazenamento entre si.
@@ -116,6 +126,26 @@ pub(in crate::queue) fn binding_review(
         storage,
         conflicts,
     })
+}
+
+#[test]
+fn both_images_reserve_objects_until_release_has_been_published() {
+    let raw = format!(
+        "biolab-tracked-queue\t1\t{}\t7\t8\t1\nbiolab-queue\t1\n\
+         1\tprivate\tfixture\tinterrupted\t1\n---\n\
+         1\t1\tattempt-1-2-3\t7\t9\t7\t10\t12\n",
+        super::PLATFORM
+    );
+    let active = TrackedSnapshot::parse(raw.as_bytes()).unwrap().tracking;
+    let mut released = active.clone();
+    released.areas.clear();
+    for id in [(7, 9), (7, 10)] {
+        assert!(active.reserved_for_publication(None, id));
+        assert!(active.reserved_for_publication(Some(&released), id));
+        assert!(released.reserved_for_publication(Some(&active), id));
+        assert!(!released.reserved_for_publication(None, id));
+        assert!(!active.reserved_for_publication(Some(&released), (8, id.1)));
+    }
 }
 
 #[test]

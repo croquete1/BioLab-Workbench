@@ -81,7 +81,7 @@ class RustCITests(unittest.TestCase):
                 totals = ci.verify_output(fixture(platform, grow=grow), platform)
                 self.assertEqual(len(totals), 15)
                 self.assertEqual(sum(value[1] for value in totals.values()), 8)
-                self.assertEqual(totals['src/lib.rs'][0], (138 if platform == 'linux' else 140) + int(grow))
+                self.assertEqual(totals['src/lib.rs'][0], (139 if platform == 'linux' else 141) + int(grow))
                 self.assertEqual(totals['src/main.rs'], (20, 0))
                 self.assertEqual(totals['tests/queue.rs'][0], 62 if platform == 'linux' else 60)
                 self.assertEqual(totals['tests/exchange_process.rs'][0], 69)
@@ -160,7 +160,7 @@ class RustCITests(unittest.TestCase):
             run.assert_not_called()
 
     def test_success_identity_baselines_and_platform_differences(self):
-        for platform, expected in (('linux', 569), ('win32', 566)):
+        for platform, expected in (('linux', 570), ('win32', 567)):
             required = ci.required_successes(platform)
             self.assertEqual(set(required), set(ci.MIN_PASSED))
             self.assertEqual(sum(map(len, required.values())), expected)
@@ -249,6 +249,7 @@ class RustCITests(unittest.TestCase):
                          'queue::storage::replacement::tests::occupied_names_and_recycled_ids_share_the_original_budget_without_replay',
                          'queue::storage::replacement::tests::recycled_objects_are_held_empty_until_a_distinct_publication_is_ready',
                          'queue::tracked::identities::a_new_batch_cannot_claim_an_existing_object_or_any_part_of_its_storage',
+                         'queue::tracked::identities::both_images_reserve_objects_until_release_has_been_published',
                          'tracked::storage::observed_queue_objects_cannot_double_as_retained_folders_or_markers',
                          'bindings::a_released_object_can_be_reused_in_a_later_snapshot_but_not_while_retained',
                          'bindings::an_ambiguous_live_document_is_never_rewritten_as_an_interruption',

@@ -595,23 +595,29 @@ impl TrackedFile {
                 )?;
                 self.verify(path, lock)
             }),
-            Layout::Areas => {
-                let retained = replacement.as_ref().unwrap_or(&self.data);
-                replacement::replace_available(
-                    path,
-                    &document,
-                    create_exclusive,
-                    |candidate| !retained.claims_any(&[candidate]),
-                    |candidate| {
-                        self.verify(path, lock)?;
-                        let next = Origin {
-                            site: self.origin.site,
-                            file: candidate,
-                        };
-                        retained.require_separate_storage(&next.observed_ids())
-                    },
-                )
-            }
+            Layout::Areas => replacement::replace_available(
+                path,
+                &document,
+                create_exclusive,
+                |candidate| {
+                    !self
+                        .data
+                        .reserved_for_publication(replacement.as_ref(), candidate)
+                },
+                |candidate| {
+                    self.verify(path, lock)?;
+                    let next = Origin {
+                        site: self.origin.site,
+                        file: candidate,
+                    };
+                    let ids = next.observed_ids();
+                    self.data.require_separate_storage(&ids)?;
+                    if let Some(proposed) = &replacement {
+                        proposed.require_separate_storage(&ids)?;
+                    }
+                    Ok(())
+                },
+            ),
         }?;
         self.expected = document.into_bytes().into_boxed_slice();
         if let Some(data) = replacement {
