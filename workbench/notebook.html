@@ -130,6 +130,7 @@ input, textarea, select, button {
   font: inherit;
 }
 input, textarea, select { display: block; width: 100%; }
+select { field-sizing: content; white-space: normal; }
 textarea { min-height: 5rem; resize: vertical; }
 input[type=file] { padding: 0; cursor: pointer; }
 input::file-selector-button {
@@ -153,15 +154,13 @@ input::file-selector-button {
 .filters > div:last-child { flex-basis: 13.5rem; }
 @container (max-width: 24rem) {
   input::file-selector-button { width: 100%; margin-right: 0; border: 0; }
-  select:has(option[value="append"]:checked) {
-    white-space: normal;
-    min-height: calc(var(--control) + 1lh);
-  }
 }
-@container (max-width: 18rem) {
-  select:has(option[value="revisto"]:checked) {
-    white-space: normal;
-    min-height: calc(var(--control) + 1lh);
+@supports not (field-sizing: content) {
+  @container (max-width: 24rem) {
+    select:has(option[value="append"]:checked) { min-height: calc(var(--control) + 1lh); }
+  }
+  @container (max-width: 18rem) {
+    select:has(option[value="revisto"]:checked) { min-height: calc(var(--control) + 1lh); }
   }
 }
 button { color: var(--accent); cursor: pointer; }

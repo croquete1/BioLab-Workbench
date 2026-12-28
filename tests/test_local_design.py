@@ -218,6 +218,12 @@ class LocalDesignTests(unittest.TestCase):
                   mode.value = 'append';
                   const wraps = mode.getBoundingClientRect().height > normal
                       && getComputedStyle(mode).whiteSpace === 'normal';
+                  const filter = el('filtro');
+                  filter.value = 'revisto';
+                  const sizing = getComputedStyle(filter);
+                  const adaptive = sizing.whiteSpace === 'normal'
+                      && (!CSS.supports('field-sizing: content') || sizing.fieldSizing === 'content');
+                  filter.value = '';
                   const batch = () => !el('lote').hidden && !el('alterar-lote').disabled;
                   const search = text => {
                     el('pesquisa').value = text;
@@ -250,7 +256,7 @@ class LocalDesignTests(unittest.TestCase):
                   el('alterar-lote').click();
                   const blocked = feedback('aviso-registos') && !el('status').classList.contains('info')
                       && el('titulo').value === 'Em curso';
-                  return {wraps, saved, empty, restored, undo, undoFocus, redo, redoFocus, blocked};
+                  return {wraps, adaptive, saved, empty, restored, undo, undoFocus, redo, redoFocus, blocked};
                 })()""")
                 for name, result in results.items():
                     with self.subTest(state=name):

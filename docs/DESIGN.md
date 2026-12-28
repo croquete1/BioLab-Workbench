@@ -25,7 +25,7 @@ Os valores em píxeis pressupõem uma raiz de 16 px. Usar as variáveis em `rem`
 | Secções | Uma borda de 1 px, raio de 8 px. O primeiro título começa no limite do preenchimento. Evitar somar a margem predefinida do navegador. |
 | Conteúdo relacionado | 8 px entre rótulo e campo ou entre linhas de um artigo. 12 px entre blocos. 16 px entre grupos do formulário. |
 | Pesquisa e filtro | Reservar 19,5 rem para a pesquisa, 13,5 rem para o filtro e 1 rem entre ambos. Abaixo de 34 rem disponíveis, empilhar os campos. Conferir o alinhamento com fontes de sistema de larguras diferentes. |
-| Controlos | Altura mínima de 44 px. Reservar 8 px de margem de deslocação para o contorno de foco de 3 px com afastamento de 3 px. |
+| Controlos | Altura mínima de 44 px. Adaptar a altura do seletor ao texto escolhido e prever espaço para opções longas em navegadores sem `field-sizing`. Reservar 8 px de margem de deslocação para o contorno de foco de 3 px com afastamento de 3 px. |
 | Avisos | Faixa de 4 px à esquerda, fundo âmbar e texto explícito. Usar o fundo verde apenas como reforço da informação. |
 
 ## Orientar a tarefa
