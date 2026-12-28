@@ -84,7 +84,7 @@ class RustCITests(unittest.TestCase):
                 self.assertEqual(totals['src/lib.rs'][0], (146 if platform == 'linux' else 148) + int(grow))
                 self.assertEqual(totals['src/main.rs'], (27, 0))
                 self.assertEqual(totals['tests/queue.rs'][0], 62 if platform == 'linux' else 60)
-                self.assertEqual(totals['tests/exchange_process.rs'][0], 81)
+                self.assertEqual(totals['tests/exchange_process.rs'][0], 88)
                 self.assertEqual(totals['tests/queue_cli.rs'], (81, 0))
                 self.assertEqual(totals['tests/recovery.rs'], (139 if platform == 'linux' else 138, 0))
                 self.assertEqual(totals['tests/workspace.rs'][0], 31 if platform == 'linux' else 29)
@@ -165,7 +165,7 @@ class RustCITests(unittest.TestCase):
             run.assert_not_called()
 
     def test_success_identity_baselines_and_platform_differences(self):
-        for platform, expected in (('linux', 621), ('win32', 618)):
+        for platform, expected in (('linux', 628), ('win32', 625)):
             required = ci.required_successes(platform)
             self.assertEqual(set(required), set(ci.MIN_PASSED))
             self.assertEqual(sum(map(len, required.values())), expected)
@@ -327,6 +327,13 @@ class RustCITests(unittest.TestCase):
                          'scratch::decision::batch::the_operator_can_identify_remaining_work_without_disclosing_keys_or_replaying_a_phase',
                          'scratch::review::batch::full_selection_rejects_stale_versions_duplicates_and_unrelated_publications',
                          'scratch::review::batch::replacing_a_reviewed_directory_blocks_all_phases_including_the_interruption',
+                         'contracts::disposable::shared::outcomes::a_consistent_last_echo_still_requires_the_fixed_input_version_and_compiled_contract',
+                         'contracts::disposable::shared::outcomes::a_shared_queue_rejects_an_ok_pair_after_cancellation_or_failed_launch',
+                         'contracts::disposable::shared::outcomes::equal_ids_and_payloads_do_not_let_another_queue_supply_a_delivery',
+                         'contracts::disposable::shared::outcomes::observed_echo_and_cancellation_reach_the_inventory_with_distinct_native_results',
+                         'contracts::disposable::shared::outcomes::reading_external_pairs_does_not_lock_the_owner_or_mix_two_publications',
+                         'contracts::disposable::shared::outcomes::rejected_reply_and_valid_echo_with_late_exit_failure_both_keep_the_terminal_failure',
+                         'contracts::disposable::shared::outcomes::saved_native_pairs_match_the_cli_without_inventing_a_supervisor_exit_or_duration',
                          'queue::tests::custodied_batch_sync_failure_requires_reopening_without_replaying',
                          'live_second_child_blocks_disposal_of_both_custodied_areas',
                          'batch::a_late_sibling_or_a_replaced_output_preserves_the_other_area',

@@ -18,7 +18,7 @@ MIN_PASSED = {
     'tests/evidence_cli.rs': 5, 'tests/exchange_log_cli.rs': 12,
     'tests/manifest_cli.rs': 11, 'tests/metadata_baseline.rs': 1,
     'tests/queue.rs': 62, 'tests/queue_cli.rs': 81, 'tests/workspace.rs': 31,
-    'tests/exchange_process.rs': 81, 'tests/recovery.rs': 139,
+    'tests/exchange_process.rs': 88, 'tests/recovery.rs': 139,
     'doc:biolab_core': 0,
 }
 WINDOWS_FLOORS = {

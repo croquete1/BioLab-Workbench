@@ -58,7 +58,8 @@ coerência da fila) elevam a referência unitária para 973.
 As provas de transporte e de compilação dos produtores elevam os mínimos
 a 987 identidades unitárias e 35 integrações de metadados. A conferência de
 associações e sequências e a seleção direta de testes elevam a referência
-a 988 nomes unitários e 40 integrações de metadados. Cada alteração
+a 988 nomes unitários e 40 integrações de metadados. A conferência da entrega
+limitada exige mais 11 unitários e duas integrações (999 e 42). Cada alteração
 exige validação do novo SHA.
 Alterações deliberadas da referência exigem revisão explícita.
 """
@@ -128,6 +129,17 @@ REQUIRED_TESTS = {
         'test_process_limits_summary.LimitSummaryTests.test_units_and_types_are_strict',
         'test_process_limits_summary.LimitSummaryTests.test_windows_rate_and_projection',
         'test_roadmap.FixtureEnvironmentTests.test_simulation_never_rewrites_the_native_environment',
+        'test_echo_outcomes.DeliveryResourceTests.test_bounded_reports_accept_the_last_valid_version_and_refuse_excess_or_duplicates',
+        'test_echo_outcomes.DeliveryResourceTests.test_comparison_has_no_mutable_links_to_source_messages_or_readings',
+        'test_echo_outcomes.DeliveryResourceTests.test_delivery_margins_preserve_the_clock_boundary_and_job_order',
+        'test_echo_outcomes.DeliveryResourceTests.test_even_joint_catalog_replacements_cannot_change_the_fixed_contract',
+        'test_echo_outcomes.DeliveryResourceTests.test_flags_and_profile_cannot_change_an_observation_into_a_decision',
+        'test_echo_outcomes.DeliveryResourceTests.test_inconsistent_exit_reply_or_id_at_the_end_refuses_the_whole_report',
+        'test_echo_outcomes.DeliveryResourceTests.test_invalid_last_row_or_broken_pipe_precedes_any_hardware_read',
+        'test_echo_outcomes.DeliveryResourceTests.test_linux_missing_group_ceiling_is_distinct_from_explicit_max_and_zero',
+        'test_echo_outcomes.DeliveryResourceTests.test_mutually_exclusive_input_roles_never_trigger_a_probe',
+        'test_echo_outcomes.DeliveryResourceTests.test_saved_pairs_do_not_establish_a_native_observation_or_capture',
+        'test_echo_outcomes.DeliveryResourceTests.test_windows_job_and_process_limits_stay_separate_in_both_representations',
         'test_echo_probe.EchoProbeTests.test_loss_witness_never_renews_a_spent_deadline',
         'test_echo_probe.EchoProbeTests.test_failed_worker_observation_leaves_no_children_or_profile',
         'test_echo_probe.EchoProbeTests.test_loss_witness_confirms_only_after_the_partial_input_and_the_worker_exit',
@@ -1115,6 +1127,8 @@ REQUIRED_TESTS = {
         'e2e_metadata.MetadataEndToEndTests.test_pipe_needs_complete_exchange_before_resource_publication',
         'e2e_metadata.MetadataEndToEndTests.test_custodian_demo_survives_observer_loss_without_claiming_a_missing_receipt',
         'e2e_metadata.MetadataEndToEndTests.test_mixed_recovery_confirms_all_phases_before_writing_and_preserves_other_work',
+        'e2e_metadata.MetadataEndToEndTests.test_delivery_reader_confronts_the_compiled_catalog_and_preserves_a_previous_report',
+        'e2e_metadata.MetadataEndToEndTests.test_delivery_reader_publishes_nothing_on_last_pair_error_or_oversized_input',
         'e2e_metadata.MetadataEndToEndTests.test_recorded_simulation_shows_only_complete_pairs_and_survives_resource_comparison',
         'e2e_metadata.MetadataEndToEndTests.test_tracked_attempts_bind_a_batch_to_the_catalog_without_exporting_keys',
         'e2e_metadata.MetadataEndToEndTests.test_real_exchange_contract_matches_catalog_and_process_inventory',

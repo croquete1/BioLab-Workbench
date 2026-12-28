@@ -23,7 +23,7 @@ PATTERNS = {
     'metadata': 'e2e_metadata.py',
 }
 # Pisos unitários: #321 (49827266549) e regressões #323 (49827001647),
-# 988 IDs em 89 módulos, incluindo os limites da F02 e a recuperação.
+# 999 IDs em 90 módulos, incluindo os limites da F02 e a recuperação.
 # Crescimento livre; reduções ou movimentos deliberados exigem revisão.
 MIN_MODULE_TESTS = {
     'unit': {
@@ -67,6 +67,7 @@ MIN_MODULE_TESTS = {
         'test_demo_panel': 12,
         'test_dependency_lock': 3,
         'test_docs_links': 16,
+        'test_echo_outcomes': 11,
         'test_echo_probe': 24,
         'test_echo_storage': 6,
         'test_evidence_compare_once': 5,
@@ -119,7 +120,7 @@ MIN_MODULE_TESTS = {
     },
     'browser': {'e2e_demo_browser': 16},
     'keyboard': {'e2e_keyboard': 33},
-    'metadata': {'e2e_metadata': 40},
+    'metadata': {'e2e_metadata': 42},
 }
 # Estes módulos medem prazos de processos reais. Correm no fim, um de cada vez,
 # para que a carga dos restantes não altere o resultado.

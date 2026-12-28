@@ -149,6 +149,29 @@ O núcleo devolve 0 para compatibilidade dos documentos, 1 para falha de leitura
 
 Com acesso ao observador original, [`check_recorded_log`](../src/queue/fixture/review.rs) compara ainda o descritor, o estado recebido e todos os bytes do pedido, incluindo pedidos recusados. Exige uma seleção exata das tentativas já publicadas e as guardas ainda em memória. Revalida o armazenamento, a fila e os ficheiros de saída. As mensagens podem chegar fora de ordem. Uma publicação com confirmação incerta não gera um recibo recuperável pelo TSV. A conferência ocorre antes de entregar as guardas à reconciliação e não autoriza qualquer operação.
 
+## Conferir o eco da fila transitória
+
+A [fila de eco](QUEUE.md#eco-com-uma-única-fila) usa um descritor CPU fixado no núcleo. O comando de leitura `check-echo-log 1 fila raiz` confronta o [lote binário](#diagnóstico-offline-de-lotes-de-mensagens) de 1 a 32 pares com a publicação v2 local estabilizada. Feche primeiro o dono da fila. Na fila simples indique a pasta das reservas. Na partilhada indique a pasta que contém `slots` e `delivery`. Conserve a fila, o registo de publicação e os diretórios nas localizações originais, sem os editar.
+
+Para conferir ficheiros privados já existentes em Bash, use uma pasta de trabalho privada e escolha um nome novo para o catálogo. A primeira linha ativa a deteção de falhas na cadeia e impede a substituição de um ficheiro existente por redirecionamento.
+
+```bash
+set -o pipefail -o noclobber
+biolab-core describe-adapter-catalog 1 < tests/fixtures/adapter-bounded-v1.tsv > catalogo.json &&
+biolab-core check-echo-log 1 fila raiz < lote.bin | python -B -m scripts.adapter_catalog --deliveries - --catalog catalogo.json --inventory tests/fixtures/catalog-observation-2.json --inventory-kind process
+```
+
+O núcleo confirma a identidade da publicação antes e depois de ler a entrada sem reter o bloqueio durante a leitura. Exige o descritor completo, o pedido fixo de 65 536 bytes por tentativa, a versão atual e respostas compatíveis. Uma recusa implica falha. Um eco válido admite falha por saída não nula só na fila simples. Cancelamentos e interrupções não são pares. Uma divergência no fim invalida o lote inteiro. Os códigos são 0 para compatibilidade, 1 para falha de E/S, 2 para entrada mal formada e 3 para divergência.
+
+O relatório `declared_echo_outcomes` v1 omite chaves, conteúdo e caminhos. Os [dois percursos de leitura](QUEUE.md#observações-da-entrega) distinguem a informação disponível.
+
+| Origem | O que pode ser confrontado |
+| --- | --- |
+| `observed_delivery` | Entregas confirmadas pelo dono, incluindo cancelamento. Saída do supervisor e intervalo observado em nanossegundos. Bytes capturados apenas no sucesso. |
+| `saved_pairs` | Pares completos e estados compatíveis. Os três campos da observação nativa são nulos. Nem pedidos idênticos demonstram a origem. |
+
+A opção `--deliveries` aceita este JSON por ficheiro ou por stdin com `-`, até 16 KiB. Escolha apenas uma entre `--exchange`, `--attempts` e `--deliveries`. O [consumidor](../scripts/echo_outcomes.py) volta a conferir os campos, as versões, a identificação dos pedidos e o [perfil fixado](../tests/fixtures/adapter-bounded-v1.tsv) antes de consultar o inventário. Com `--format json`, a comparação `declared_echo_resources` v1 apresenta diferenças por instância, tetos inferiores ao pedido, margens desconhecidas, ausência explícita de teto local e o prazo menos a observação. O valor `max` de um cgroup não dispensa limites superiores. O intervalo não mede a execução integral. A descrição guardada não autentica o supervisor nem concede autorização. [Exercício com duas entregas](F02.md#ver-o-resultado-da-entrega-limitada).
+
 ## Codec de streams de adaptador (F02.1/F01.3)
 
 `src/exchange_io.rs` acrescenta quatro operações tipificadas: read_request, read_response, write_request e write_response sobre Read/Write fornecidos pelo chamador. Cada stream contém exatamente um frame v1, aceite só após EOF; ler até MAX_FRAME_BYTES + 1, nunca aceitar um prefixo válido após falha de transporte. Antes de escrever, validar versão, campos variáveis e limites antes da serialização, e reutilizar o parser canónico; a resposta tem de corresponder ao pedido. write_all e flush distinguem erros de escrita e de sincronização; os diagnósticos expõem apenas o tipo de erro, não payloads. Uma falha pode deixar um prefixo ou os bytes completos sem flush confirmado: descartar o stream, não repetir nele. O EOF deve ser assegurado pelo futuro chamador; não há framing para múltiplos pedidos num canal persistente, prazos, cancelamento, abertura de processos, rede ou isolamento. Seis testes sintéticos propostos para fragmentação, interrupção, limites, EOF/falha, validação antes de I/O, correspondência e escritas parciais. O contrato científico e a prova de transporte externo autorizada continuam pendentes. A F02.1 permanece aberta.

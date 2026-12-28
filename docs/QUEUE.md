@@ -542,6 +542,14 @@ Para o perfil partilhado, o chamador de confiança conserva a entrada e fornece 
 
 **Compatibilidade.** Em filas partilhadas, `complete` só admite `LaunchFailed` antes da emissão. Migrar os testes de entrega normal de `issue` e `complete` para o percurso acima. Na prova de perda forçada com `watch_next` e `issue` usar `interrupt_watched` com a testemunha verificada. As filas com um só escritor mantêm a API. Conservar qualquer publicação anterior, sem editar o resumo do artefacto.
 
+### Observações da entrega
+
+Depois da publicação por `complete_delivery`, o [dono do eco](../src/queue/scratch/echo/report.rs) conserva o resultado na própria tentativa. `delivery_report(&[&tentativa])` confronta uma seleção de 1 a 32 tentativas distintas nessa abertura com a fila atual. Só inclui entregas partilhadas confirmadas. Falha antes do envio, perda de confirmação da escrita, interrupção ou outra abertura impedem a associação. Uma cópia do recibo não substitui a tentativa. A reserva de uma terceira tarefa permanece intacta.
+
+O intervalo monotónico começa em `issue_delivery`, antes de ligar os canais, e termina ao verificar a saída do supervisor, antes da publicação. O prazo original continua a valer. O código de saída pertence ao supervisor. O relatório conserva a diferença entre uma resposta inválida, uma recusa e o cancelamento confirmado sem resposta. A publicação não mantém os bytes ou a observação no formato persistente.
+
+Para o [confronto com o catálogo](ADAPTERS.md#conferir-o-eco-da-fila-transitória), use `EchoOutcomes::to_json`. A leitura posterior por `EchoOutcomes::check_saved` não restitui a observação. Sem testemunha de saída, o estado de uma tarefa ou uma linha de JSON nunca permitem reexecutar ou limpar.
+
 ### Retoma do eco depois de perder a fila aberta
 
 A [testemunha](../src/queue/scratch/echo/watch.rs) é um processo de teste iniciado pelo supervisor de confiança. Pode sobreviver ao dono da fila sem reter uma guarda de armazenamento. O núcleo só observa o filho que o supervisor lhe entrega. O supervisor é responsável por identificar o executável, verificar a sonda e ligar o pedido e os pipes à tentativa.
