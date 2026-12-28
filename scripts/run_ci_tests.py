@@ -320,6 +320,10 @@ class IsolatedResult:
         self.ok = self.ok and report['ok'] is True
 
 
+REPORT_FIELDS = {'started', 'finished', 'successes', 'skipped', 'expected_failures',
+                 'run', 'sequence_ok', 'ok'}
+
+
 def run_module(module, report):
     """Executar um só módulo neste processo e gravar as identidades observadas."""
     loader = unittest.TestLoader()
@@ -342,8 +346,32 @@ def run_module(module, report):
     return 0 if ok else 1
 
 
+def read_report(path):
+    """Ler o relatório de um módulo; devolver None se a forma não for a esperada."""
+    def names(value):
+        return isinstance(value, list) and all(isinstance(name, str) for name in value)
+
+    try:
+        data = json.loads(path.read_text(encoding='utf-8'))
+    except (OSError, ValueError, RecursionError):
+        return None
+    if not isinstance(data, dict) or data.keys() != REPORT_FIELDS:
+        return None
+    lists = ('started', 'finished', 'successes', 'expected_failures')
+    if not all(names(data[field]) for field in lists):
+        return None
+    if not (isinstance(data['skipped'], list)
+            and all(names(item) and len(item) == 2 for item in data['skipped'])):
+        return None
+    if type(data['run']) is not int or data['run'] < 0:
+        return None
+    if type(data['ok']) is not bool or type(data['sequence_ok']) is not bool:
+        return None
+    return data
+
+
 def run_isolated(suite, jobs, stream):
-    """Um processo por módulo. Um relatório ausente ou ilegível é uma falha."""
+    """Um processo por módulo. Arranque, registo ou relatório inválido é uma falha."""
     modules = sorted({identifier.partition('.')[0] for identifier in test_ids(suite)},
                      key=lambda name: (name not in LONG_MODULES, name))
     options = ['-X', 'utf8'] if sys.flags.utf8_mode else []
@@ -358,25 +386,32 @@ def run_isolated(suite, jobs, stream):
             started_at = time.monotonic()
             # Um ficheiro, e não um pipe: um descendente que sobreviva ao
             # módulo não pode manter a leitura do registo à espera.
-            with log.open('wb') as output:
-                code = subprocess.run(
-                    [sys.executable, *options, '-m', 'scripts.run_ci_tests', 'unit',
-                     '--module', module, '--report', str(report)],
-                    cwd=ROOT, stdin=subprocess.DEVNULL, stdout=output,
-                    stderr=subprocess.STDOUT).returncode
-            times[module] = time.monotonic() - started_at
+            code = None
             try:
-                data = json.loads(report.read_text(encoding='utf-8'))
-            except (OSError, ValueError):
-                data = None
-            return module, code, data, log.read_text(encoding='utf-8', errors='replace')
+                with log.open('wb') as output:
+                    code = subprocess.run(
+                        [sys.executable, *options, '-m', 'scripts.run_ci_tests', 'unit',
+                         '--module', module, '--report', str(report)],
+                        cwd=ROOT, stdin=subprocess.DEVNULL, stdout=output,
+                        stderr=subprocess.STDOUT).returncode
+            except OSError as error:
+                failure = f'CI: módulo não executado ({type(error).__name__}): {module}\n'
+                return module, code, None, failure
+            finally:
+                times[module] = time.monotonic() - started_at
+            try:
+                text = log.read_text(encoding='utf-8', errors='replace')
+            except OSError as error:
+                code = None
+                text = f'CI: registo ilegível ({type(error).__name__}): {module}\n'
+            return module, code, read_report(report), text
 
         def collect(results):
             for module, code, data, log in results:
                 stream.write(f'CI: módulo {module}\n{log}')
                 if data is None:
                     total.ok = False
-                    print(f'CI: módulo sem relatório: {module}', file=stream)
+                    print(f'CI: módulo sem relatório válido: {module}', file=stream)
                 else:
                     total.add(data)
                 total.ok = total.ok and code == 0

@@ -97,6 +97,44 @@ class CIRunnerTests(unittest.TestCase):
                 suite = unittest.TestLoader().loadTestsFromTestCase(cls)
                 self.assertEqual(execute(suite, allowed, jobs=2)[0], expected)
 
+    def test_isolated_transport_failures_keep_summary_and_other_modules(self):
+        # Um segundo módulo válido prova que o seu resultado não se perde.
+        def in_module(name):
+            return type('Fixture', (fixture(),), {'__module__': name, '__qualname__': 'Fixture'})
+
+        broken, healthy = in_module('test_broken'), in_module('test_healthy')
+        load = unittest.TestLoader().loadTestsFromTestCase
+        good = [test.id() for test in load(healthy)]
+        valid = {'started': good, 'finished': good, 'successes': good, 'skipped': [],
+                 'expected_failures': [], 'run': 2, 'sequence_ok': True, 'ok': True}
+        cases = (OSError('arranque'), '[]', '{}', '{', 'null',
+                 *(json.dumps({**valid, **change}) for change in (
+                     {'run': '2'}, {'run': True}, {'run': -1}, {'ok': 1}, {'sequence_ok': None},
+                     {'started': None}, {'finished': [1]}, {'successes': 'x'},
+                     {'skipped': [['só um']]}, {'expected_failures': {}}, {'extra': 0})))
+        for case in cases:
+            def process(command, **_):
+                target = Path(command[command.index('--report') + 1])
+                if command[command.index('--module') + 1] == 'test_healthy':
+                    target.write_text(json.dumps(valid), encoding='utf-8')
+                elif isinstance(case, OSError):
+                    raise case
+                else:
+                    target.write_text(case, encoding='utf-8')
+                return SimpleNamespace(returncode=0)
+
+            with self.subTest(case=case), tempfile.TemporaryDirectory() as folder, \
+                    patch.object(ci.subprocess, 'run', process):
+                summary = Path(folder, 'summary.md')
+                suite = unittest.TestSuite([load(broken), load(healthy)])
+                code, output = execute(suite, jobs=2, summary=summary)
+                self.assertEqual(code, 1)
+                self.assertIn('CI: módulo sem relatório válido: test_broken', output)
+                self.assertIn('descobertos=4; registados=2;', output)
+                self.assertIn('| FAIL | 4 | 2 |', summary.read_text(encoding='utf-8'))
+                if isinstance(case, OSError):
+                    self.assertIn('CI: módulo não executado (OSError): test_broken', output)
+
     def test_isolated_module_reports_real_process_results(self):
         with tempfile.TemporaryDirectory() as folder:
             target = Path(folder, 'report.json')
