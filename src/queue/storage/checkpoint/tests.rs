@@ -1,8 +1,9 @@
 use super::*;
 use crate::queue::scratch::{
-    check_local_reopening, inspect_local, Kind, ScratchError, ScratchQueue,
+    check_local_reopening, inspect_local, review_local_publication, review_publication, Kind,
+    ScratchError, ScratchQueue,
 };
-use crate::queue::{ProcessCleanup, Queue, MAX_ATTEMPTS};
+use crate::queue::{Job, ProcessCleanup, Queue, State, MAX_ATTEMPTS};
 use crate::recovery::AttemptId;
 use crate::workspace::{directory_id, TaskWorkspace};
 use std::cell::Cell;
@@ -114,6 +115,24 @@ fn owner_exit_either_side_of_rename_uses_only_the_visible_image() {
             (Publication::After, 2)
         };
         assert_eq!(report.summary.publication, position);
+        let local = review_local_publication(&queue, &root).unwrap();
+        let copy = review_publication(pair.as_bytes()).unwrap().unwrap();
+        assert_eq!(local.summary, report.summary);
+        assert_eq!(local.summary, copy.summary);
+        assert!(local.local.is_some() && copy.local.is_none());
+        assert_eq!(local.change, copy.change);
+        assert_eq!(
+            local.change,
+            Some(PublicationChange::Transition {
+                from: State::Queued,
+                to: State::Running,
+                jobs: vec![AttemptChange {
+                    job_id: 2,
+                    before: 0,
+                    after: 1
+                }],
+            })
+        );
         assert_eq!(report.pending.len(), running);
         assert_eq!(report.summary.running, running);
         assert!(check_local_reopening(&queue, &root, pair.as_bytes())
@@ -143,6 +162,9 @@ fn owner_exit_either_side_of_rename_uses_only_the_visible_image() {
                 .unwrap();
             assert_eq!(checked.running_to_interrupted, running);
             let recovered = inspect_local(&queue, &root).unwrap();
+            let settled = review_local_publication(&queue, &root).unwrap();
+            assert_eq!(settled.summary, recovered.summary);
+            assert!(settled.change.is_none());
             assert_eq!(recovered.summary.publication, Publication::Settled);
             assert_eq!(recovered.summary.interrupted, running);
             for (p, data) in &residue {
@@ -205,6 +227,61 @@ fn failure_after_durable_intent_requires_reopen_even_when_the_rename_was_refused
 }
 
 #[test]
+fn interrupted_retry_and_abandon_report_only_selected_tasks_without_acting_on_them() {
+    let owner = TaskWorkspace::create(&std::env::temp_dir(), "decision").unwrap();
+    let root = owner.path().join("root");
+    let queue = owner.path().join("queue");
+    fs::create_dir(&root).unwrap();
+    let mut store = ScratchQueue::create(&queue, &root).unwrap();
+    store.submit(&["first", "untouched", "third"]).unwrap();
+    store.start(&[(1, b""), (2, b""), (3, b"")]).unwrap();
+    drop(store);
+
+    for to in [State::Queued, State::Cancelled] {
+        let mut store = ScratchQueue::open(&queue, &root).unwrap();
+        let preserved = store.jobs().to_vec();
+        let [first, third] =
+            [1, 3].map(|job_id| store.review(AttemptId { job_id, attempt: 1 }).unwrap());
+        STOP.set(Stop::RefuseRename);
+        let refused = if to == State::Queued {
+            store.retry(&[
+                (&third, ProcessCleanup::ConfirmedEmpty),
+                (&first, ProcessCleanup::ConfirmedEmpty),
+            ])
+        } else {
+            store.abandon(&[&third, &first])
+        };
+        STOP.set(Stop::Never);
+        assert!(refused.is_err());
+        drop(store);
+        let witness = fs::read(path(&queue)).unwrap();
+        let visible = fs::read(&queue).unwrap();
+        let review = review_local_publication(&queue, &root).unwrap();
+        assert_eq!(review.summary.publication, Publication::Before);
+        assert_eq!(review.summary.interrupted, 3);
+        assert_eq!(
+            review.change,
+            Some(PublicationChange::Transition {
+                from: State::Interrupted,
+                to,
+                jobs: [1, 3]
+                    .map(|job_id| AttemptChange {
+                        job_id,
+                        before: 1,
+                        after: 1
+                    })
+                    .to_vec(),
+            })
+        );
+        assert_eq!(fs::read(path(&queue)).unwrap(), witness);
+        assert_eq!(fs::read(&queue).unwrap(), visible);
+        let reopened = ScratchQueue::open(&queue, &root).unwrap();
+        assert_eq!(reopened.jobs(), preserved);
+        single(&queue);
+    }
+}
+
+#[test]
 fn an_impossible_hidden_image_is_preserved_instead_of_settled_on_reopen() {
     let owner = TaskWorkspace::create(&std::env::temp_dir(), "hidden").unwrap();
     let root = owner.path().join("root");
@@ -250,6 +327,7 @@ fn an_impossible_hidden_image_is_preserved_instead_of_settled_on_reopen() {
 
 #[test]
 fn only_one_reachable_publication_can_be_pending() {
+    let valid_change = |old: &[Job], new: &[Job]| change::describe(old, new).is_some();
     fn job(id: u64, state: State, attempts: u32) -> Job {
         Job {
             id,

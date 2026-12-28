@@ -6,6 +6,12 @@ Referência complementar de implementação e aceitação. AGENTS.md rege a auto
 
 No CI paralelo, a validação do JSON pelo pai não prova a escrita integral do log no filho. Um `TextIOWrapper` pode devolver o total de caracteres apesar de escrita binária curta. Conferir os bytes e o flush no produtor, conservar as identidades observadas e publicar falha mesmo se os testes tiverem passado. A escrita do relatório exige contagem e flush sem repetir a operação. O pai deve conservar resultados dos outros módulos e assinalar o filho sem sucesso. Isto é integridade de evidência sintética, não uma fronteira de segurança nem autoriza execução.
 
+### Coerência das imagens transitórias
+
+Em `477f9c96`, a reabertura aceitava uma segunda imagem que declarava outro volume e descartava essa diferença ao estabilizar a fila. A validação também aceitava uma tarefa v2 à espera com 1 000 tentativas. Os [testes da CLI](../tests/queue_cli/scratch.rs) e a [prova de reabertura](../src/queue/storage/checkpoint/tests.rs) reproduziram as falhas. Validar as duas imagens antes de reclamar a pasta, mesmo quando só uma coincide com a fila. Uma tarefa que nunca arrancou e continua em espera impede o início das seguintes. Uma tarefa que regressou à espera pode preceder tarefas já iniciadas.
+
+Usar a própria verificação da transição para produzir o [relatório anónimo](../src/recovery_cli/scratch.rs). A soma das tentativas pode permanecer igual numa desistência ou retoma. Conservar os IDs das tarefas alteradas e os dois contadores. Quando só resta uma imagem, não inferir a operação anterior.
+
 ### Continuidade da fila simples
 
 Em 28/12/2026, na F02.2, as provas sobre `f41e1263` reproduziram uma gravação desatualizada depois de outro dono recuperar a fila. Outra prova detetou remoções antes de o lote reconhecer que o TSV tinha mudado. O bloqueio opera sobre o objeto aberto. Uma troca de nome pode deixar dois donos com objetos diferentes. Verificar a pasta, o marcador e a imagem completa da fila antes da decisão. Conservar o objeto aberto evita a reutilização do seu identificador enquanto houver uma revisão.

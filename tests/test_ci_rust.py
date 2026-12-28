@@ -81,11 +81,11 @@ class RustCITests(unittest.TestCase):
                 totals = ci.verify_output(fixture(platform, grow=grow), platform)
                 self.assertEqual(len(totals), 15)
                 self.assertEqual(sum(value[1] for value in totals.values()), 8)
-                self.assertEqual(totals['src/lib.rs'][0], (128 if platform == 'linux' else 130) + int(grow))
+                self.assertEqual(totals['src/lib.rs'][0], (129 if platform == 'linux' else 131) + int(grow))
                 self.assertEqual(totals['src/main.rs'], (20, 0))
                 self.assertEqual(totals['tests/queue.rs'][0], 62 if platform == 'linux' else 60)
                 self.assertEqual(totals['tests/exchange_process.rs'][0], 68)
-                self.assertEqual(totals['tests/queue_cli.rs'], (57, 0))
+                self.assertEqual(totals['tests/queue_cli.rs'], (61, 0))
                 self.assertEqual(totals['tests/recovery.rs'], (120 if platform == 'linux' else 119, 0))
                 self.assertEqual(totals['tests/workspace.rs'][0], 31 if platform == 'linux' else 29)
 
@@ -160,7 +160,7 @@ class RustCITests(unittest.TestCase):
             run.assert_not_called()
 
     def test_success_identity_baselines_and_platform_differences(self):
-        for platform, expected in (('linux', 540), ('win32', 537)):
+        for platform, expected in (('linux', 545), ('win32', 542)):
             required = ci.required_successes(platform)
             self.assertEqual(set(required), set(ci.MIN_PASSED))
             self.assertEqual(sum(map(len, required.values())), expected)
@@ -230,6 +230,11 @@ class RustCITests(unittest.TestCase):
                          'queue::storage::checkpoint::tests::an_impossible_hidden_image_is_preserved_instead_of_settled_on_reopen',
                          'scratch::publication_excludes_file_aliases_and_cross_volume_replacements_in_both_images',
                          'scratch::v2_publication_refuses_impossible_fifo_histories_without_blocking_legacy_diagnosis',
+                         'queue::storage::checkpoint::tests::interrupted_retry_and_abandon_report_only_selected_tasks_without_acting_on_them',
+                         'scratch::publication_review::append_reports_only_the_new_interval_up_to_ten_thousand_jobs',
+                         'scratch::publication_review::both_sides_report_the_same_nonconsecutive_jobs_and_distinct_attempts',
+                         'scratch::publication_review::local_publication_observes_one_locked_pair_without_replaying_or_repairing_it',
+                         'scratch::publication_review::transitions_preserve_attempts_and_reject_mixed_or_partial_updates',
                          'scratch::losing_the_scratch_document_does_not_make_its_name_a_new_simple_queue',
                          'simple::missing_busy_incompatible_and_invalid_inputs_leave_no_new_files',
                          'simple::paged_review_still_checks_the_last_of_ten_thousand_jobs',

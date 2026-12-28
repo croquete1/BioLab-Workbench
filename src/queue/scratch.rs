@@ -4,8 +4,10 @@
 //! de escritores concorrentes. A capacidade cobre apenas os objetos desta
 //! fila. Nenhuma operação adota ficheiros preexistentes ou apaga por nome.
 pub use super::storage::snapshot::{
-    check_local_reopening, check_publication, describe_document, inspect_local, Publication,
-    ScratchInspection, ScratchSummary, MAX_DOCUMENT_BYTES, MAX_PUBLICATION_BYTES,
+    check_local_reopening, check_publication, describe_document, inspect_local,
+    review_local_publication, review_publication, AttemptChange, LocalObservation, Publication,
+    PublicationChange, PublicationReview, ScratchInspection, ScratchSummary, MAX_DOCUMENT_BYTES,
+    MAX_PUBLICATION_BYTES,
 };
 pub use super::PendingAttempt;
 

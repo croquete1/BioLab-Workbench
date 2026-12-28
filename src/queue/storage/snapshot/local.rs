@@ -1,6 +1,9 @@
 //! Observação do armazenamento v2 sem liquidar a publicação, recuperar
 //! tentativas nem abrir as áreas transitórias para escrita.
-use super::{pair, Document, Publication, ScratchSummary, MAX_DOCUMENT_BYTES};
+use super::{
+    checkpoint::Located, pair, Document, Publication, PublicationReview, ScratchSummary,
+    MAX_DOCUMENT_BYTES,
+};
 use crate::queue::{
     compare_reopening, pending_attempts,
     scratch::{
@@ -33,6 +36,14 @@ pub struct ScratchInspection {
 struct Entries {
     slots: bool,
     delivery: Option<bool>,
+}
+
+/// Observação sob o bloqueio existente, sem tomar posse das reservas.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct LocalObservation {
+    pub compiled_artifact_match: Option<bool>,
+    pub slots_have_entries: bool,
+    pub delivery_has_entries: Option<bool>,
 }
 
 fn has_entries(path: &Path) -> Result<bool, QueueError> {
@@ -74,7 +85,7 @@ fn layout(
 fn observe<T>(
     path: &Path,
     root: &Path,
-    report: impl FnOnce(&Document<'_>, Publication, FileId, Option<bool>, Entries) -> T,
+    report: impl FnOnce(&Document<'_>, Located, LocalObservation) -> T,
 ) -> Result<T, QueueError> {
     let path = Queue::resolve_storage_path(path)?;
     let root = std::path::absolute(root)?;
@@ -91,12 +102,17 @@ fn observe<T>(
     if doc.header != scratch_header(slots, site, &kind).as_bytes() {
         return Err(QueueError::BindingMismatch);
     }
-    let (record, position) = Checkpoint::inspect(&path, Image { file, data: &bytes })?;
+    let (record, located) = Checkpoint::inspect(&path, Image { file, data: &bytes })?;
     let compatible = doc
         .pin
         .map(EchoContract::compiled_pin_matches)
         .transpose()?;
-    let output = report(&doc, position, file, compatible, entries);
+    let observation = LocalObservation {
+        compiled_artifact_match: compatible,
+        slots_have_entries: entries.slots,
+        delivery_has_entries: entries.delivery,
+    };
+    let output = report(&doc, located, observation);
     verify_bytes(&path, file, &bytes, MAX_DOCUMENT_BYTES)?;
     record.verify(&path)?;
     site.verify(&path, slots, &lock)?;
@@ -109,14 +125,20 @@ fn observe<T>(
 /// Exige o bloqueio já existente e confere as identidades locais da fila,
 /// do registo e dos diretórios. Não prova a saída do processo nem a custódia.
 pub fn inspect_local(path: &Path, root: &Path) -> Result<ScratchInspection, QueueError> {
-    observe(path, root, |doc, position, _, compatible, entries| {
-        ScratchInspection {
-            summary: doc.summary(position),
-            compiled_artifact_match: compatible,
-            slots_have_entries: entries.slots,
-            delivery_has_entries: entries.delivery,
-            pending: pending_attempts(&doc.jobs),
-        }
+    observe(path, root, |doc, located, observation| ScratchInspection {
+        summary: doc.summary(located.position),
+        compiled_artifact_match: observation.compiled_artifact_match,
+        slots_have_entries: observation.slots_have_entries,
+        delivery_has_entries: observation.delivery_has_entries,
+        pending: pending_attempts(&doc.jobs),
+    })
+}
+
+/// Identifica a alteração pendente numa única observação local. Nunca
+/// liquida o registo, escreve no documento ou conserva o bloqueio.
+pub fn review_local_publication(path: &Path, root: &Path) -> Result<PublicationReview, QueueError> {
+    observe(path, root, |doc, located, observation| {
+        PublicationReview::new(doc, located, Some(observation))
     })
 }
 
@@ -127,21 +149,21 @@ pub fn check_local_reopening(
     root: &Path,
     previous: &[u8],
 ) -> Result<Option<ReopeningSummary>, QueueError> {
-    let Some((prior, _, original)) = pair(previous)? else {
+    let Some((prior, original)) = pair(previous)? else {
         return Ok(None);
     };
-    observe(path, root, |doc, position, file, compatible, entries| {
-        if position != Publication::Settled
-            || entries.slots
-            || compatible == Some(false)
+    observe(path, root, |doc, located, observation| {
+        if located.position != Publication::Settled
+            || observation.slots_have_entries
+            || observation.compiled_artifact_match == Some(false)
             || prior.header != doc.header
-            || original.0 != file.0
+            || original.file.0 != located.file.0
         {
             return None;
         }
         let summary = compare_reopening(prior.jobs, &doc.jobs)?;
         // A reabertura só substitui a fila se interromper tentativas.
-        let replaced = original != file;
+        let replaced = original.file != located.file;
         (replaced == (summary.running_to_interrupted > 0)).then_some(summary)
     })
 }
@@ -158,7 +180,7 @@ fn replacement_during_local_inspection_discards_the_entire_report() {
     fs::create_dir(&root).unwrap();
     drop(ScratchQueue::create(&queue, &root).unwrap());
     for file in [&queue, &queue.with_extension("checkpoint.lock")] {
-        let changed = observe(&queue, &root, |_, _, _, _, _| {
+        let changed = observe(&queue, &root, |_, _, _| {
             fs::rename(file, &saved).unwrap();
             fs::copy(&saved, file).unwrap();
         });
@@ -167,14 +189,14 @@ fn replacement_during_local_inspection_discards_the_entire_report() {
         fs::remove_file(file).unwrap();
         fs::rename(&saved, file).unwrap();
     }
-    let changed = observe(&queue, &root, |_, _, _, _, _| {
+    let changed = observe(&queue, &root, |_, _, _| {
         fs::rename(&root, &saved).unwrap();
         fs::create_dir(&root).unwrap();
     });
     assert!(changed.is_err());
     fs::remove_dir(&root).unwrap();
     fs::rename(&saved, &root).unwrap();
-    let appeared = observe(&queue, &root, |_, _, _, _, _| {
+    let appeared = observe(&queue, &root, |_, _, _| {
         fs::write(root.join("preserve"), b"unexpected").unwrap();
     });
     assert!(appeared.is_err());

@@ -5,12 +5,14 @@ use super::{
     snapshot::{Document, Publication, MAX_DOCUMENT_BYTES},
     sync_parent, verify_bytes, FileId, QueueError,
 };
-use crate::queue::{parse_number, Job, State, LOCK_MARKER};
+use crate::queue::{parse_number, LOCK_MARKER};
 use std::fmt::Write as _;
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 
+mod change;
+pub use change::{AttemptChange, PublicationChange};
 #[cfg(test)]
 mod tests;
 
@@ -68,7 +70,7 @@ fn encode(first: Image<'_>, second: Option<Image<'_>>) -> Result<String, QueueEr
     Ok(text)
 }
 
-pub(super) fn images(contents: &[u8]) -> Result<(Image<'_>, Option<Image<'_>>), QueueError> {
+fn images(contents: &[u8]) -> Result<(Image<'_>, Option<Image<'_>>), QueueError> {
     if contents.len() > MAX_BYTES {
         return Err(QueueError::FileTooLarge);
     }
@@ -84,43 +86,52 @@ pub(super) fn images(contents: &[u8]) -> Result<(Image<'_>, Option<Image<'_>>), 
     if !input.is_empty() || encode(first, second)?.as_bytes() != contents {
         return Err(QueueError::DocumentChanged);
     }
-    let before = Document::parse(first.data)?;
-    if before.version != 2 || !before.allows_image(first.file) {
-        return Err(QueueError::BindingMismatch);
-    }
-    if let Some(next) = second {
-        let after = Document::parse(next.data)?;
-        if first.file == next.file
-            || !before.allows_image(next.file)
-            || before.header != after.header
-            || !valid_change(&before.jobs, &after.jobs)
-        {
-            return Err(QueueError::DocumentChanged);
-        }
-    }
     Ok((first, second))
+}
+
+pub(super) struct Located {
+    pub(super) position: Publication,
+    pub(super) file: FileId,
+    pub(super) change: Option<PublicationChange>,
 }
 
 pub(super) fn locate(
     visible: &[u8],
     record: &[u8],
     record_id: Option<FileId>,
-) -> Result<Option<(Publication, FileId)>, QueueError> {
+) -> Result<Option<Located>, QueueError> {
     let (old, new) = images(record)?;
     if record_id.is_some_and(|id| old.file == id || new.is_some_and(|next| next.file == id)) {
         return Err(QueueError::DocumentChanged);
     }
-    if old.data == visible {
-        let position = if new.is_some() {
-            Publication::Before
-        } else {
-            Publication::Settled
-        };
-        return Ok(Some((position, old.file)));
+    let before = Document::parse(old.data)?;
+    if before.version != 2 || !before.allows_image(old.file) {
+        return Err(QueueError::BindingMismatch);
     }
-    Ok(new
-        .filter(|next| next.data == visible)
-        .map(|next| (Publication::After, next.file)))
+    let Some(next) = new else {
+        return Ok((old.data == visible).then_some(Located {
+            position: Publication::Settled,
+            file: old.file,
+            change: None,
+        }));
+    };
+    let after = Document::parse(next.data)?;
+    if old.file == next.file || !before.allows_image(next.file) || before.header != after.header {
+        return Err(QueueError::DocumentChanged);
+    }
+    let change = change::describe(&before.jobs, &after.jobs).ok_or(QueueError::DocumentChanged)?;
+    let (position, file) = if old.data == visible {
+        (Publication::Before, old.file)
+    } else if next.data == visible {
+        (Publication::After, next.file)
+    } else {
+        return Ok(None);
+    };
+    Ok(Some(Located {
+        position,
+        file,
+        change: Some(change),
+    }))
 }
 
 pub(super) fn path(queue: &Path) -> PathBuf {
@@ -180,14 +191,11 @@ impl Checkpoint {
         Self::inspect(queue, current).map(|(record, _)| record)
     }
 
-    pub(super) fn inspect(
-        queue: &Path,
-        current: Image<'_>,
-    ) -> Result<(Self, Publication), QueueError> {
+    pub(super) fn inspect(queue: &Path, current: Image<'_>) -> Result<(Self, Located), QueueError> {
         let (file, original, contents) = read_opened(&path(queue), MAX_BYTES)?;
-        let (position, observed) =
+        let located =
             locate(current.data, &contents, Some(file))?.ok_or(QueueError::DocumentChanged)?;
-        if observed != current.file {
+        if located.file != current.file {
             return Err(QueueError::DocumentChanged);
         }
         Ok((
@@ -195,9 +203,9 @@ impl Checkpoint {
                 file,
                 original,
                 contents: contents.into_boxed_slice(),
-                pending: position != Publication::Settled,
+                pending: located.position != Publication::Settled,
             },
-            position,
+            located,
         ))
     }
 
@@ -243,45 +251,4 @@ impl Checkpoint {
         }
         Ok(())
     }
-}
-
-// Uma intenção só pode corresponder a uma publicação da API. A alternativa
-// não visível nunca é aplicada, nem sequer para reparar o documento.
-fn valid_change(before: &[Job], after: &[Job]) -> bool {
-    if after.len() > before.len() {
-        return after.starts_with(before)
-            && after[before.len()..]
-                .iter()
-                .all(|item| item.state == State::Queued && item.attempts == 0);
-    }
-    if before.len() != after.len() {
-        return false;
-    }
-    let mut kind = None;
-    let mut changed = 0;
-    let mut waiting_skipped = false;
-    for (old, new) in before.iter().zip(after) {
-        if old == new {
-            waiting_skipped |= old.state == State::Queued;
-            continue;
-        }
-        let step = (old.state, new.state);
-        if kind.is_some_and(|first| first != step)
-            || old.id != new.id
-            || old.key != new.key
-            || old.adapter_id != new.adapter_id
-            || old.validate_transition(new.state).is_err()
-            || new.attempts != old.attempts + u32::from(new.state == State::Running)
-            || (new.state == State::Running && waiting_skipped)
-        {
-            return false;
-        }
-        kind = Some(step);
-        changed += 1;
-    }
-    if let Some((State::Running, end)) = kind {
-        return changed == 1
-            || (end == State::Interrupted && after.iter().all(|job| job.state != State::Running));
-    }
-    changed > 0 && changed <= crate::queue::scratch::MAX_SLOTS
 }

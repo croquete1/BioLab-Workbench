@@ -1,6 +1,7 @@
 //! Diagnóstico sem alteração da fila. A entrada é local e a raiz é
 //! sempre indicada localmente pelo operador, nunca pelo documento.
 mod history;
+mod scratch;
 
 use super::{
     append_queue_json, append_workspace_inventory_json, history_options::HistoryOptions, invalid,
@@ -30,6 +31,8 @@ enum Request {
     CheckLocalQueue(PathBuf),
     ScratchDocument,
     ScratchPublication,
+    ReviewScratchPublication,
+    InspectScratchPublication(PathBuf, PathBuf),
     InspectScratch(PathBuf, PathBuf, usize),
     CheckScratchRecovery(PathBuf, PathBuf),
     Check(Format),
@@ -69,6 +72,10 @@ fn parse(command: &str, mut args: impl Iterator<Item = OsString>) -> Result<Requ
         "check-local-queue-recovery" => Request::CheckLocalQueue(root(args.next())?),
         "describe-scratch-queue" => Request::ScratchDocument,
         "check-scratch-publication" => Request::ScratchPublication,
+        "review-scratch-publication" => Request::ReviewScratchPublication,
+        "inspect-scratch-publication" => {
+            Request::InspectScratchPublication(root(args.next())?, root(args.next())?)
+        }
         "inspect-scratch" => {
             Request::InspectScratch(root(args.next())?, root(args.next())?, offset(args.next())?)
         }
@@ -130,21 +137,29 @@ pub(super) fn response(
             let bytes = read_bounded(input, queue::scratch::MAX_DOCUMENT_BYTES)?;
             let report = queue::scratch::describe_document(&bytes)
                 .map_err(|_| invalid("fila transitória inválida ou demasiado extensa"))?;
-            scratch_report(report, "")
+            scratch::report(report, "")
         }
-        Request::ScratchPublication => {
+        request @ (Request::ScratchPublication | Request::ReviewScratchPublication) => {
             let bytes = read_bounded(input, queue::scratch::MAX_PUBLICATION_BYTES)?;
-            let report = queue::scratch::check_publication(&bytes)
+            let report = queue::scratch::review_publication(&bytes)
                 .map_err(|_| invalid("registo ou fila transitória inválidos"))?
                 .ok_or_else(|| {
                     CliError::Divergent("a fila diverge do registo de publicação".to_owned())
                 })?;
-            scratch_report(report, "")
+            if matches!(request, Request::ReviewScratchPublication) {
+                scratch::review(report)
+            } else {
+                scratch::report(report.summary, "")
+            }
+        }
+        Request::InspectScratchPublication(path, root) => {
+            let report =
+                queue::scratch::review_local_publication(&path, &root).map_err(inconclusive)?;
+            scratch::review(report)
         }
         Request::InspectScratch(path, root, offset) => {
             let report = queue::scratch::inspect_local(&path, &root).map_err(inconclusive)?;
-            let fields = inspection_fields(&report, offset)?;
-            scratch_report(report.summary, &fields)
+            scratch::inspection(&report, offset)
         }
         Request::CheckScratchRecovery(path, root) => {
             let previous = read_bounded(input, queue::scratch::MAX_PUBLICATION_BYTES)?;
@@ -197,14 +212,6 @@ pub(super) fn response(
     .map(CliReply::Content)
 }
 
-fn optional_boolean(value: Option<bool>) -> &'static str {
-    match value {
-        Some(true) => "true",
-        Some(false) => "false",
-        None => "null",
-    }
-}
-
 fn simple_preview(review: &queue::ReopeningReview, offset: usize) -> Result<String, CliError> {
     let summary = review.summary();
     let pending = review.pending();
@@ -242,22 +249,6 @@ fn simple_preview(review: &queue::ReopeningReview, offset: usize) -> Result<Stri
     ))
 }
 
-fn inspection_fields(
-    report: &queue::scratch::ScratchInspection,
-    offset: usize,
-) -> Result<String, CliError> {
-    Ok(format!(
-        concat!(
-            r#""local_bindings_match":true,"compiled_artifact_match":{},"#,
-            r#""slots_have_entries":{},"delivery_has_entries":{},{}"#,
-        ),
-        optional_boolean(report.compiled_artifact_match),
-        report.slots_have_entries,
-        optional_boolean(report.delivery_has_entries),
-        pending_page(&report.pending, offset)?,
-    ))
-}
-
 fn pending_page(pending: &[queue::PendingAttempt], offset: usize) -> Result<String, CliError> {
     let (end, next) = page(pending.len(), offset)?;
     let mut fields = format!(r#""offset":{offset},"next_offset":{next},"pending":["#);
@@ -277,47 +268,6 @@ fn pending_page(pending: &[queue::PendingAttempt], offset: usize) -> Result<Stri
     }
     fields.push_str("],");
     Ok(fields)
-}
-
-fn scratch_report(
-    summary: queue::scratch::ScratchSummary,
-    local_fields: &str,
-) -> Result<String, CliError> {
-    use queue::scratch::Publication;
-    let scope = if summary.shared {
-        "shared_echo"
-    } else if summary.echo {
-        "scratch_echo"
-    } else {
-        "scratch_queue"
-    };
-    let publication = match summary.publication {
-        Publication::Unchecked => "unchecked",
-        Publication::Before => "before",
-        Publication::After => "after",
-        Publication::Settled => "settled",
-    };
-    bounded_report(format!(
-        concat!(
-            r#"{{"schema_version":1,"scope":"{}","file_version":{},"publication":"{}","#,
-            r#""job_count":{},"total_attempts":{},"counts":{{"queued":{},"running":{},"interrupted":{},"#,
-            r#""succeeded":{},"failed":{},"cancelled":{}}},{}"identity_verified":false,"#,
-            r#""chronology_verified":false,"recovery_verified":false,"cleanup_authorized":false,"#,
-            r#""review_verified":false,"execution_authorized":false}}"#,
-        ),
-        scope,
-        summary.version,
-        publication,
-        summary.job_count,
-        summary.total_attempts,
-        summary.queued,
-        summary.running,
-        summary.interrupted,
-        summary.succeeded,
-        summary.failed,
-        summary.cancelled,
-        local_fields,
-    ))
 }
 
 fn read_tracked(input: &mut impl Read) -> Result<queue::TrackedSnapshot, CliError> {

@@ -1,3 +1,6 @@
+#[path = "scratch/publication.rs"]
+mod publication_review;
+
 use super::{run, TemporaryRoot};
 use biolab_core::queue::scratch::{
     echo::{EchoContract, EchoQueue},

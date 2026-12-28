@@ -438,6 +438,8 @@ O [teste de interrupção](../src/queue/storage/checkpoint/tests.rs) termina o d
 
 ### Diagnóstico local da fila transitória
 
+A [comparação das imagens](../src/queue/storage/checkpoint/change.rs) é a mesma para a reabertura e para os [relatórios de alteração](F02.md#identificar-as-tarefas-de-uma-publicação-interrompida). Em Rust, `review_publication` recebe o par guardado e `review_local_publication` observa os originais. Uma submissão só acrescenta um sufixo contíguo de até 10 000 tarefas. Uma transição afeta até 32 tarefas, possivelmente descontínuas. O relatório cabe numa única observação, sem juntar páginas de publicações diferentes. A passagem de uma tarefa de `running` a `interrupted` pode ter várias causas. O diagnóstico não escolhe uma delas.
+
 Os [comandos de inspeção](F02.md#inspecionar-a-fila-antes-de-reabrir) exigem a versão 2 e diretórios locais privados e estáveis. A [leitura](../src/queue/storage/snapshot/local.rs) adquire o bloqueio existente, verifica as identidades do cabeçalho e confronta os bytes e a identidade do ficheiro visível com a publicação. Antes de devolver o relatório volta a conferir os ficheiros, o bloqueio, as pastas e a presença de entradas. Uma alteração observada invalida o relatório completo. A leitura não adquire a reserva da pasta, não reproduz o registo nem lê o conteúdo de uma entrada desconhecida.
 
 `local_bindings_match` refere-se à observação local. `identity_verified` mantém-se falso porque os documentos não autenticam o autor nem a história dos objetos. A comparação do artefacto usa o descritor compilado e não valida os bytes de um executável instalado. Os relatórios omitem caminhos, chaves, identificadores do sistema de ficheiros e resumos do artefacto.

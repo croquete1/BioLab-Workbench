@@ -2,7 +2,11 @@
 mod local;
 use super::{checkpoint, parse_document, serialize, FileId, Job, QueueError, MAX_FILE_BYTES};
 use crate::queue::{parse_number, scratch, State};
-pub use local::{check_local_reopening, inspect_local, ScratchInspection};
+pub use checkpoint::{AttemptChange, PublicationChange};
+pub use local::{
+    check_local_reopening, inspect_local, review_local_publication, LocalObservation,
+    ScratchInspection,
+};
 
 const MAX_HEADER: usize = 256;
 const BOUNDARY: &[u8] = b"\n===\n";
@@ -211,6 +215,30 @@ pub struct ScratchSummary {
     pub cancelled: usize,
 }
 
+/// A publicação visível e a diferença que ainda é possível observar.
+/// Sem uma segunda imagem não há informação sobre a última alteração.
+#[derive(Debug, PartialEq, Eq)]
+pub struct PublicationReview {
+    pub summary: ScratchSummary,
+    pub change: Option<PublicationChange>,
+    /// Ausente quando a entrada é uma cópia fornecida pelo operador.
+    pub local: Option<LocalObservation>,
+}
+
+impl PublicationReview {
+    fn new(
+        doc: &Document<'_>,
+        located: checkpoint::Located,
+        local: Option<LocalObservation>,
+    ) -> Self {
+        Self {
+            summary: doc.summary(located.position),
+            change: located.change,
+            local,
+        }
+    }
+}
+
 /// Resumo anónimo das versões 1 e 2. A versão 1 só admite diagnóstico.
 pub fn describe_document(bytes: &[u8]) -> Result<ScratchSummary, QueueError> {
     Ok(Document::parse(bytes)?.summary(Publication::Unchecked))
@@ -219,10 +247,16 @@ pub fn describe_document(bytes: &[u8]) -> Result<ScratchSummary, QueueError> {
 /// Documento v2, linha `===`, registo de publicação. `None` indica dois
 /// documentos bem formados mas divergentes. Não comprova identidades no SO.
 pub fn check_publication(bytes: &[u8]) -> Result<Option<ScratchSummary>, QueueError> {
-    Ok(pair(bytes)?.map(|(doc, position, _)| doc.summary(position)))
+    Ok(review_publication(bytes)?.map(|review| review.summary))
 }
 
-fn pair(bytes: &[u8]) -> Result<Option<(Document<'_>, Publication, super::FileId)>, QueueError> {
+/// Identifica exatamente as tarefas que diferem entre as duas imagens.
+/// Não presume a execução de uma tarefa nem a origem do par apresentado.
+pub fn review_publication(bytes: &[u8]) -> Result<Option<PublicationReview>, QueueError> {
+    Ok(pair(bytes)?.map(|(doc, located)| PublicationReview::new(&doc, located, None)))
+}
+
+fn pair(bytes: &[u8]) -> Result<Option<(Document<'_>, checkpoint::Located)>, QueueError> {
     if bytes.len() > MAX_PUBLICATION_BYTES {
         return Err(QueueError::FileTooLarge);
     }
@@ -235,6 +269,6 @@ fn pair(bytes: &[u8]) -> Result<Option<(Document<'_>, Publication, super::FileId
     if document.version != 2 {
         return Err(QueueError::BindingMismatch);
     }
-    let position = checkpoint::locate(first, &bytes[split + BOUNDARY.len()..], None)?;
-    Ok(position.map(|(position, file)| (document, position, file)))
+    let located = checkpoint::locate(first, &bytes[split + BOUNDARY.len()..], None)?;
+    Ok(located.map(|located| (document, located)))
 }
