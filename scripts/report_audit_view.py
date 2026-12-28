@@ -3,6 +3,7 @@ import argparse
 from html import escape
 from pathlib import Path
 
+from . import report_style
 from .cli_exit import exit_cli, report_error
 from .workspace_output import publish
 from .local_input import read_regular_file
@@ -89,24 +90,17 @@ def _render_validated_html(data, *, fresh=False):
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>BioLab Workbench — {'diagnóstico atual' if fresh else 'diagnóstico guardado'}</title>
 <style>
-* {{ box-sizing: border-box; }}
-body {{ margin: 0; background: #f3f5f7; color: #172433; font: 1rem/1.6 system-ui, sans-serif; }}
-header, main, footer {{ max-width: 76rem; margin: auto; padding: 1rem; }}
-a {{ color: #154e78; }}
-:focus-visible, main:focus, section:focus {{ outline: 3px solid #154e78; outline-offset: 3px; }}
-nav ul {{ display: flex; flex-wrap: wrap; gap: .75rem 1.25rem; padding: 0; list-style: none; }}
-section {{ background: white; border: 1px solid #d5dce3; border-radius: .5rem; padding: 1rem; margin-bottom: 1rem; }}
-.notice {{ background: #fff8e9; border-left: .3rem solid #94600b; padding: 1rem; }}
-dl {{ display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr)); gap: .75rem; }}
-dl div {{ border: 1px solid #d5dce3; padding: .75rem; border-radius: .4rem; }}
-dt {{ font-weight: 600; }} dd {{ margin: 0; font-size: 1.5rem; }}
-table {{ border-collapse: collapse; width: 100%; }}
-caption {{ text-align: left; font-weight: 600; padding-bottom: .5rem; }}
-th, td {{ text-align: left; vertical-align: top; border-bottom: 1px solid #d5dce3; padding: .5rem; overflow-wrap: anywhere; }}
-.table-scroll {{ overflow-x: auto; }}
-.table-scroll table {{ min-width: 36rem; }}
-@media (max-width: 30rem) {{ header, main, footer, section {{ padding: .75rem; }} }}
-@media print {{ body {{ background: white; }} section {{ border: 0; }} nav {{ display: none; }} .table-scroll {{ overflow: visible; }} .table-scroll table {{ min-width: 0; }} }}
+{report_style.TABLES}
+#tipos {{ --columns: 5; }}
+#documentos {{ --columns: 3; }}
+dl {{
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr));
+  gap: var(--space-3);
+}}
+dl div {{ background: var(--canvas); padding: var(--space-3); border-radius: var(--radius); }}
+dt {{ font-weight: 600; }}
+dd {{ margin: var(--space-1) 0 0; font-size: 1.5rem; }}
 </style>
 </head>
 <body>
@@ -155,7 +149,7 @@ th, td {{ text-align: left; vertical-align: top; border-bottom: 1px solid #d5dce
 <li>Não autoriza execução nem inicia tarefas.</li>{'<li>Inventário v6: só são conferidos os campos consumidos pelo resumo.</li>' if any(row['kind'] == 'inventory-projection' for row in data['items']) else ''}{'<li>Diagnóstico guardado: só se confere a estrutura declarada; os originais não são relidos nem as falhas internas reclassificadas.</li>' if any(row['kind'] == 'audit-diagnostic' for row in data['items']) else ''}{'<li>Caderno: formato apenas; ZIP: integridade interna; fixture: correspondência com checkout local, não autenticidade.</li>' if any(row['kind'] in WORKSPACE_LIMITS for row in data['items']) else ''}{'<li>Comparação de diagnósticos: só se conferem marginais e conservação; não se identificam documentos nem se relêem originais.</li>' if any(row['kind'] == 'audit-comparison' for row in data['items']) else ''}</ul>
 </section>
 </main>
-<footer><a href="#conteudo">Voltar ao conteúdo</a> · Relatório offline.</footer>
+<footer><a href="#conteudo">Voltar ao conteúdo</a> <span>Relatório offline.</span></footer>
 </body>
 </html>
 """

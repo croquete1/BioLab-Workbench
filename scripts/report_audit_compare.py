@@ -5,6 +5,7 @@ from html import escape
 from pathlib import Path
 
 from . import report_audit_contract as audit
+from . import report_style
 from .cli_exit import exit_cli, report_error
 from .hardware_summary import reject_constant, unique_object
 from .local_input import read_regular_file
@@ -139,23 +140,18 @@ def _render_html(data, provenance):
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>BioLab Workbench — comparação de diagnósticos</title>
 <style>
-* {{ box-sizing: border-box; }}
-body {{ max-width: 76rem; margin: auto; padding: 1rem; color: #172433;
-background: #f3f5f7; font: 1rem/1.6 system-ui, sans-serif; }}
-a {{ color: #154e78; }} :focus-visible {{ outline: 3px solid #154e78; outline-offset: 3px; }}
-section {{ background: white; padding: 1rem; margin: 1rem 0; border: 1px solid #d5dce3; }}
-.table-scroll {{ overflow-x: auto; }} table {{ border-collapse: collapse; width: 100%; min-width: 32rem; }}
-caption {{ text-align: left; font-weight: 600; }} th, td {{ text-align: left; padding: .5rem;
-border-bottom: 1px solid #d5dce3; overflow-wrap: anywhere; }}
+{report_style.TABLES}
+:root {{ --columns: 4; }}
 td {{ font-variant-numeric: tabular-nums; }}
-@media print {{ body {{ background: white; }} nav {{ display: none; }}
-.table-scroll {{ overflow: visible; }} table {{ min-width: 0; }} }}
 </style></head><body>
 <a href="#conteudo">Saltar para o conteúdo principal</a>
 <header><h1>Comparação de diagnósticos</h1>
 <p>Contrato v{data['schema_version']}; fontes v{data['source_versions']['previous']} / v{data['source_versions']['current']}.</p>
-<p>{escape(provenance)}</p>
-<nav aria-label="Secções"><a href="#resumo">Resumo</a> · <a href="#tipos">Por tipo</a> · <a href="#limites">Limitações</a></nav></header>
+<p class="notice">{escape(provenance)}</p>
+<nav aria-label="Secções"><ul>
+<li><a href="#resumo">Resumo</a></li><li><a href="#tipos">Por tipo</a></li>
+<li><a href="#limites">Limitações</a></li>
+</ul></nav></header>
 <main id="conteudo" tabindex="-1">
 <section id="resumo" aria-labelledby="titulo-resumo" tabindex="-1"><h2 id="titulo-resumo">Resumo</h2><p>Diferença = segundo menos primeiro.</p>
 <div class="table-scroll" role="region" aria-label="Resumo de diferenças" tabindex="0">
@@ -165,7 +161,7 @@ td {{ font-variant-numeric: tabular-nums; }}
 <table><caption>Marginais declaradas</caption>{columns}<tbody>{detail}</tbody></table></div></section>
 <section id="limites" aria-labelledby="titulo-limites" tabindex="-1"><h2 id="titulo-limites">Limitações</h2><p>{escape(NOTE)}</p>
 <p>Autenticidade e conteúdo científico não verificados. Diferença não representa transição de documento.</p></section>
-</main><footer><a href="#conteudo">Voltar ao conteúdo</a> · Relatório offline.</footer></body></html>
+</main><footer><a href="#conteudo">Voltar ao conteúdo</a> <span>Relatório offline.</span></footer></body></html>
 """.encode('utf-8')
 
 
