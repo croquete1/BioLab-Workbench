@@ -1,5 +1,7 @@
 //! Uma entrega normal ou cancelada é observada no filho original. Os
 //! descritores do trabalhador ficam no supervisor, fora da fila Rust.
+#[path = "after_loss.rs"]
+mod after_loss;
 #[path = "reconcile.rs"]
 mod reconcile;
 #[path = "stops.rs"]
@@ -70,6 +72,14 @@ impl<'a> Active<'a> {
     }
 
     fn send(self, command: &[u8]) -> (EchoDelivery<'a>, DeliveryResult) {
+        self.send_then(command, || {})
+    }
+
+    fn send_then(
+        self,
+        command: &[u8],
+        after_signal: impl FnOnce(),
+    ) -> (EchoDelivery<'a>, DeliveryResult) {
         let Self {
             mut delivery,
             signal,
@@ -77,6 +87,7 @@ impl<'a> Active<'a> {
         } = self;
         input.write_all(command).unwrap();
         drop(input);
+        after_signal();
         let result = receive("resposta e fim da entrega", move || signal.read_delivery());
         let deadline = Instant::now() + Duration::from_secs(5);
         while delivery.exit_status().unwrap().is_none() {

@@ -1,7 +1,9 @@
 //! Vincular a resposta, a decisão de cancelar e o estado de saída ao mesmo
 //! filho de confiança. A fila não abre processos nem escreve nos seus pipes.
+mod observed;
 mod stop;
-pub use stop::{DeliveryGuard, StoppedDelivery, StoppingDelivery};
+pub use observed::{InterruptedDelivery, StoppedDelivery};
+pub use stop::{DeliveryGuard, StoppingDelivery};
 
 use super::super::{shared, Completion, EchoAttempt, FixtureReceipt, Phase, Request};
 use super::{

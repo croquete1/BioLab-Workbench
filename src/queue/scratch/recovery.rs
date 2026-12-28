@@ -9,7 +9,7 @@ pub use self::projection::{
     DecisionCounts, DecisionStep, RecoveryAction, RecoveryChange, RecoveryItem,
 };
 use super::{
-    echo::{EchoContract, EchoQueue, EchoWatch},
+    echo::{DeliveryChoice, EchoContract, EchoQueue, EchoWatch},
     review_reopening, AttemptId, Job, LossReview, ProcessCleanup, Publication, QueueError,
     ScratchError, ScratchQueue, ScratchReopeningReview, ScratchSummary, State, MAX_SLOTS,
 };
@@ -181,20 +181,22 @@ impl RecoveryPlan {
         Self::from_review(review, RecoveryAction::Resolve(&items))
     }
 
-    // O pedido de paragem não pode arrastar outra desistência nem uma retoma.
-    // Exigir também a imagem original, incluindo as tarefas não selecionadas.
-    pub(super) fn check_stop(
+    // Uma paragem só pode cancelar a sua própria tentativa. Uma continuação
+    // sem dono apenas interrompe. Nunca se autoriza uma retoma.
+    pub(super) fn check_delivery(
         &self,
         target: AttemptId,
+        choice: DeliveryChoice,
     ) -> Result<&ScratchReopeningReview, ScratchError> {
         let before = self.before();
         if !before.echo
             || !before.shared
             || before.publication != Publication::Settled
             || self.saved.is_some()
+            || self.changes().len() != before.running
             || !self.changes().iter().any(|change| change.id == target)
             || self.changes().iter().any(|change| {
-                let expected = if change.id == target {
+                let expected = if choice == DeliveryChoice::Cancel && change.id == target {
                     State::Cancelled
                 } else {
                     State::Interrupted

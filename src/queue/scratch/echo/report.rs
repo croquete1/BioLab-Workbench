@@ -116,12 +116,19 @@ impl EchoOutcome {
     }
 }
 
-/// Apenas os dois percursos de conferência podem construir este relatório.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Source {
+    Saved,
+    Observed,
+    AfterLoss,
+}
+
+/// Apenas os percursos de conferência podem construir este relatório.
 #[derive(Debug)]
 pub struct EchoOutcomes {
     descriptor: AdapterDescriptor,
     shared: bool,
-    observed: bool,
+    source: Source,
     rows: Vec<EchoOutcome>,
 }
 
@@ -166,8 +173,17 @@ impl EchoOutcomes {
         Self {
             descriptor,
             shared: true,
-            observed: true,
+            source: Source::Observed,
             rows,
+        }
+    }
+
+    pub(super) fn after_loss(descriptor: AdapterDescriptor, row: EchoOutcome) -> Self {
+        Self {
+            descriptor,
+            shared: true,
+            source: Source::AfterLoss,
+            rows: vec![row],
         }
     }
 
@@ -230,7 +246,7 @@ impl EchoOutcomes {
         Ok(Self {
             descriptor,
             shared: summary.shared,
-            observed: false,
+            source: Source::Saved,
             rows,
         })
     }
@@ -245,13 +261,14 @@ impl EchoOutcomes {
 
     /// Sem chaves, identidade de ficheiro, conteúdo ou nomes locais.
     pub fn to_json(&self) -> String {
-        let source = if self.observed {
-            "observed_delivery"
-        } else {
-            "saved_pairs"
+        let source = match self.source {
+            Source::Observed => "observed_delivery",
+            Source::AfterLoss => "observed_after_loss",
+            Source::Saved => "saved_pairs",
         };
-        let rechecked = self.rows.iter().any(|row| row.tree_recheck.is_some());
-        let version = if rechecked { 2 } else { 1 };
+        let extended = self.source == Source::AfterLoss
+            || self.rows.iter().any(|row| row.tree_recheck.is_some());
+        let version = if extended { 2 } else { 1 };
         let mut output = format!(
             r#"{{"schema_version":{version},"scope":"declared_echo_outcomes","source":"{source}","shared":{},"descriptor":"#,
             self.shared
@@ -273,7 +290,7 @@ impl EchoOutcomes {
                 SLOT_BYTES, number(row.reply.payload_bytes()), number(row.supervisor_exit),
                 number(row.observation.map(|value| value.as_nanos())), number(row.captured_bytes)
             ).unwrap();
-            if rechecked {
+            if extended {
                 write!(
                     output,
                     r#","tree_recheck_ns":{}"#,

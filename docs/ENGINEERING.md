@@ -30,6 +30,10 @@ No Linux os descritores `O_PATH` dos candidatos permitem conferir atributos sem 
 
 Uma comparação das fotografias finais pode omitir uma mudança na ordem de cancelamento. Para determinar se uma captura prolonga outra, validar ambas e comparar a fotografia inicial e todos os passos já conservados. Distinguir um passo novo, uma decisão diferente e a alteração da fotografia resultante. O diagnóstico e a verificação de conservação partilham a [comparação da sequência](../src/queue/history/chain.rs). Só a segunda exige também a fila e o inventário atuais.
 
+### Quando a fila se perde após uma decisão
+
+Em 28/12/2026, a prova de cancelamento de `4d8d728d` permitia reconfirmar a árvore mas omitia no relatório a segunda medição. O sinal de continuação também não deixava um percurso para conservar a observação de saída depois da perda da abertura. Unificar a [confirmação da árvore e da publicação](QUEUE.md#interromper-depois-de-enviar-a-continuação) conserva o mesmo prazo, a atribuição ao processo original e a distinção entre uma resposta observada e uma saída guardada. Um único processo não atesta um lote.
+
 ### Falha ao criar e ao confirmar uma fila
 
 Em 28/12/2026, sobre `cb843fa3`, bastavam duas páginas livres no volume de teste para a criação transitória apresentar nomes finais sem conseguir completar o registo. Preparar os dois documentos antes de publicar resolveu a escrita parcial. Um segundo teste com todos os temporários ocupados mostrou que a abertura histórica ainda aceitava o marcador v2 isolado como fila vazia. A [publicação inicial](QUEUE.md#publicação-inicial-das-três-filas) reserva agora o destino com um marcador provisório até confirmar o conjunto. Não sobrescrever um destino que surja entretanto, remover o marcador ou tentar concluir uma criação alheia.

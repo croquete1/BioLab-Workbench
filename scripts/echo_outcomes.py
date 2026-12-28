@@ -12,6 +12,12 @@ DESCRIPTOR = Path(__file__).resolve().parents[1] / 'tests' / 'fixtures' / 'adapt
 PROFILE_LIMIT = 4096
 NANOSECONDS = 1_000_000_000
 CANCELLED = 25
+AFTER_LOSS = 'observed_after_loss'
+SOURCES = {
+    'saved_pairs': 'Pares guardados. Saída do supervisor, duração e captura por confirmar.',
+    'observed_delivery': 'Observações declaradas pelo supervisor da entrega. O intervalo termina antes da publicação.',
+    AFTER_LOSS: 'Perda da abertura após continuar. Só a interrupção observada é descrita. Sem captura ou reenvio.',
+}
 OUTCOME_FIELDS = {'job_id', 'attempt', 'request_id', 'state', 'reply', 'request_payload_bytes',
                   'response_payload_bytes', 'supervisor_exit', 'observation_ns', 'captured_bytes'}
 REPLIES = {'ok': 'eco', 'rejected': 'recusa', 'invalid': 'resposta inválida',
@@ -42,7 +48,8 @@ def _expected(value: object, expected: int | None) -> None:
         require(type(value) is int and value == expected)
 
 
-def _check_observation(row: dict, shared: bool, observed: bool, timeout_ns: int) -> None:
+def _check_observation(row: dict, shared: bool, source: str, timeout_ns: int) -> None:
+    observed = source != 'saved_pairs'
     status, state = row['reply'], row['state']
     require(type(status) is str and status in REPLIES)
     require(type(state) is str and state in STATES)
@@ -57,6 +64,10 @@ def _check_observation(row: dict, shared: bool, observed: bool, timeout_ns: int)
         if recheck is not None:
             count(recheck, timeout_ns - 1)
             require(recheck >= row['observation_ns'])
+        if source == AFTER_LOSS:
+            require(status == 'ok' and state == 'interrupted')
+            return
+        if recheck is not None:
             require(state == ('cancelled' if status == 'not_expected' else 'interrupted'))
             return
     else:
@@ -76,14 +87,17 @@ def validate(data: dict) -> None:
     version = data['schema_version']
     require(type(version) is int and version in (1, 2))
     require(data['scope'] == 'declared_echo_outcomes')
-    require(data['source'] in ('saved_pairs', 'observed_delivery'))
-    observed = data['source'] == 'observed_delivery'
+    source = data['source']
+    require(type(source) is str and source in SOURCES)
+    observed = source != 'saved_pairs'
     require(type(data['shared']) is bool and (not observed or data['shared']))
     require(version == 1 or observed)
     require(all(data[flag] is False for flag in ATTEMPT_FLAGS))
     rows = data['outcomes']
     count(data['count'], MAX_PAIRS)
     require(type(rows) is list and 1 <= len(rows) == data['count'])
+    if source == AFTER_LOSS:
+        require(version == 2 and len(rows) == 1)
     _check_profile(data['descriptor'])
     timeout = data['descriptor']['requirements']['timeout_s'] * NANOSECONDS
     jobs: set[int] = set()
@@ -92,8 +106,8 @@ def validate(data: dict) -> None:
         fields(row, expected)
         attempt_identity(row, jobs)
         require(row['job_id'] <= MAX_JOBS)
-        _check_observation(row, data['shared'], observed, timeout)
-    if version == 2:
+        _check_observation(row, data['shared'], source, timeout)
+    if version == 2 and source != AFTER_LOSS:
         require(any(row['tree_recheck_ns'] is not None for row in rows))
 
 
@@ -174,9 +188,7 @@ def render(report: dict, *, local: bool) -> str:
         f"de {report['descriptor_count']} no catálogo",
         f"SHA-256 declarado do artefacto · {item['artifact_sha256']}",
         'Fila partilhada' if data['shared'] else 'Fila de eco simples',
-        ('Observações declaradas pelo supervisor da entrega. O intervalo termina antes da publicação.'
-         if data['source'] == 'observed_delivery' else
-         'Pares guardados. Saída do supervisor, duração e captura por confirmar.'),
+        SOURCES[data['source']],
         f"Concluídas {counts['succeeded']} · Falharam {counts['failed']} · Canceladas {counts['cancelled']}{extra_counts}",
         'Tarefa | Tentativa | Pedido | Fila | Resposta | Saída do supervisor | Observação (ns) | Captura (bytes)' + extra_column,
     ]
@@ -185,7 +197,7 @@ def render(report: dict, *, local: bool) -> str:
         lines.append(f"{row['job_id']} | {row['attempt']} | {row['request_id']} | "
                      f"{STATES[row['state']]} | {REPLIES[row['reply']]} | {_show(row['supervisor_exit'])} | "
                      f"{_show(row['observation_ns'])} | {_show(row['captured_bytes'])}{extra}")
-    if extended:
+    if extended and any(row['tree_recheck_ns'] is not None for row in data['outcomes']):
         lines.append('Os dois intervalos começam na ligação. Uma interrupção não conserva a resposta '
                      'nem autoriza outra entrega.')
     if local:

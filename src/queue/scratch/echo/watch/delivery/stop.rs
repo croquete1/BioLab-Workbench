@@ -1,15 +1,12 @@
-//! O observador pode sobreviver ao dono da fila. Só a decisão de parar é
-//! admissível nesse caso. Não existe conversão para uma prova de retoma.
+//! Se a abertura se perder sem decisão, a única decisão nova admissível é parar.
+//! Uma decisão já enviada nunca pode ser repetida ou trocada.
 use super::{
     unconfirmed, Completion, DeliveryChoice, DeliveryResult, EchoDelivery, EchoQueue,
-    FixtureReceipt, ProcessCleanup, ScratchError, WatchChannel, TAG,
+    ProcessCleanup, ScratchError, StoppedDelivery, WatchChannel, TAG,
 };
-use crate::queue::fixture::{echo_request, Reply};
 use crate::queue::scratch::{
-    echo::{EchoContract, EchoOutcome, EchoOutcomes},
-    Kind, RecoveryFailure, RecoveryPlan, RecoveryReceipt, RecoveryStage,
+    echo::EchoOutcomes, RecoveryAction, RecoveryFailure, RecoveryPlan, RecoveryReceipt,
 };
-use crate::queue::State;
 use crate::recovery::AttemptId;
 use std::process::{Child, ExitStatus};
 use std::time::{Duration, Instant};
@@ -23,7 +20,6 @@ pub struct DeliveryGuard<'child>(EchoDelivery<'child>);
 #[must_use]
 pub struct StoppingDelivery<'child> {
     delivery: EchoDelivery<'child>,
-    id: AttemptId,
 }
 
 impl EchoQueue {
@@ -59,7 +55,7 @@ impl<'child> EchoDelivery<'child> {
         Ok(DeliveryGuard(self))
     }
 
-    fn target(&self) -> AttemptId {
+    pub(super) fn target(&self) -> AttemptId {
         let job = &self.watch.target;
         AttemptId {
             job_id: job.id,
@@ -68,9 +64,10 @@ impl<'child> EchoDelivery<'child> {
     }
 
     fn check_plan(&self, plan: &RecoveryPlan) -> Result<(), ScratchError> {
-        let review = plan.check_stop(self.target())?;
+        let choice = self.choice.unwrap_or(DeliveryChoice::Cancel);
+        let review = plan.check_delivery(self.target(), choice)?;
         self.watch.check_site(review)?;
-        if self.choice == Some(DeliveryChoice::Cancel) {
+        if self.choice.is_some() {
             self.watch
                 .progress
                 .publication()?
@@ -83,9 +80,14 @@ impl<'child> EchoDelivery<'child> {
         Ok(())
     }
 
-    fn preview_stop(&self) -> Result<RecoveryPlan, ScratchError> {
+    pub(super) fn preview_end(&self) -> Result<RecoveryPlan, ScratchError> {
         let root = self.watch.slots.parent().ok_or(ScratchError::Selection)?;
-        let plan = RecoveryPlan::for_stop(&self.watch.path, root, self.target())?;
+        let plan = match self.choice {
+            Some(DeliveryChoice::Continue) => {
+                RecoveryPlan::prepare(&self.watch.path, root, RecoveryAction::Interrupt)?
+            }
+            _ => RecoveryPlan::for_stop(&self.watch.path, root, self.target())?,
+        };
         self.check_plan(&plan)?;
         if Instant::now() >= self.watch.deadline {
             return Err(unconfirmed());
@@ -99,7 +101,7 @@ impl<'child> EchoDelivery<'child> {
         if self.choice != Some(DeliveryChoice::Cancel) {
             return Err(ScratchError::Selection);
         }
-        self.preview_stop()
+        self.preview_end()
     }
 
     /// O dono perdeu-se depois de decidir Cancel. Conservar a decisão
@@ -115,8 +117,7 @@ impl<'child> EchoDelivery<'child> {
         if Instant::now() >= self.watch.deadline {
             return Err(unconfirmed());
         }
-        let id = self.target();
-        Ok(StoppingDelivery { delivery: self, id })
+        Ok(StoppingDelivery { delivery: self })
     }
 }
 
@@ -128,7 +129,7 @@ impl<'child> DeliveryGuard<'child> {
     /// Mostrar todas as interrupções antes da decisão. Entregar o plano
     /// a stop. A decisão administrativa isolada não confirma a saída.
     pub fn preview(&self) -> Result<RecoveryPlan, ScratchError> {
-        self.0.preview_stop()
+        self.0.preview_end()
     }
 
     /// O plano tem de desistir desta tentativa e conservar as restantes
@@ -143,15 +144,6 @@ impl<'child> DeliveryGuard<'child> {
         let command = delivery.decide(signal, DeliveryChoice::Cancel)?;
         Ok((command, delivery.recover_cancellation(plan)?))
     }
-}
-
-/// A saída foi observada nos canais originais. A árvore ainda tem de
-/// estar vazia. Descartar a observação não escreve na fila.
-#[must_use]
-pub struct StoppedDelivery<'child> {
-    pending: Option<StoppingDelivery<'child>>,
-    exit: ExitStatus,
-    elapsed: Duration,
 }
 
 impl<'child> StoppingDelivery<'child> {
@@ -169,11 +161,7 @@ impl<'child> StoppingDelivery<'child> {
         if !matches!(completion, Completion::Cancelled(_)) {
             return Err(unconfirmed());
         }
-        Ok(StoppedDelivery {
-            pending: Some(self),
-            exit,
-            elapsed,
-        })
+        Ok(StoppedDelivery::new(self.delivery, exit, elapsed))
     }
 
     /// Caminho curto se já existe uma observação atual da árvore.
@@ -185,81 +173,5 @@ impl<'child> StoppingDelivery<'child> {
         self.observe_exit(result)
             .map_err(RecoveryFailure::rejected)?
             .record(tree)
-    }
-
-    fn publish(
-        self,
-        exit: ExitStatus,
-        elapsed: Duration,
-    ) -> Result<(RecoveryReceipt, EchoOutcomes), RecoveryFailure> {
-        let failed = RecoveryFailure::rejected;
-        let watch = &self.delivery.watch;
-        let Kind::SharedEcho(_, directories) = &watch.kind else {
-            return Err(failed(ScratchError::Selection));
-        };
-        // A exclusão começa antes da primeira escrita e inclui a releitura.
-        // Um supervisor alheio ou um ficheiro residual impedem a abertura.
-        let _idle = directories.idle(|_| {}).map_err(failed)?;
-        // A reserva viva em Windows foi substituída pela nossa guarda.
-        // A ocupação pode mudar, mas têm de coincidir ambos os ficheiros,
-        // os diretórios, a decisão e todas as tarefas do sinal original.
-        let plan = self.delivery.preview_cancellation().map_err(failed)?;
-        let contract = EchoContract::pinned().map_err(|error| failed(error.into()))?;
-        let receipt = plan.record()?;
-        directories
-            .check_locked_delivery()
-            .map_err(|cause| RecoveryFailure {
-                stage: RecoveryStage::Verification,
-                newly_interrupted: receipt.newly_interrupted,
-                confirmed: receipt.confirmed,
-                writing: None,
-                cause,
-            })?;
-        let request = echo_request(
-            self.id.job_id,
-            self.id.attempt,
-            &contract.descriptor,
-            Vec::new(),
-        );
-        let stopped = FixtureReceipt {
-            id: self.id,
-            request_id: request.request_id,
-            reply: Reply::NotExpected,
-            state: State::Cancelled,
-            captured_bytes: None,
-        };
-        let row = EchoOutcome::observed(stopped, exit, elapsed);
-        Ok((
-            receipt,
-            EchoOutcomes::observed(contract.descriptor, vec![row]),
-        ))
-    }
-}
-
-impl StoppedDelivery<'_> {
-    /// Só uma confirmação de árvore ainda em falta permite nova observação.
-    /// Depois de tentar a publicação, usar a conferência das duas imagens.
-    pub fn record(
-        &mut self,
-        tree: ProcessCleanup,
-    ) -> Result<(RecoveryReceipt, EchoOutcomes), RecoveryFailure> {
-        let failed = RecoveryFailure::rejected;
-        let pending = self
-            .pending
-            .as_mut()
-            .ok_or_else(|| failed(ScratchError::Selection))?;
-        if Instant::now() >= pending.delivery.watch.deadline {
-            self.pending = None;
-            return Err(failed(unconfirmed()));
-        }
-        tree.require_empty().map_err(|error| failed(error.into()))?;
-        let mut pending = self
-            .pending
-            .take()
-            .ok_or_else(|| failed(ScratchError::Selection))?;
-        if pending.exit_status().map_err(failed)? != Some(self.exit) {
-            return Err(failed(unconfirmed()));
-        }
-        pending.publish(self.exit, self.elapsed)
     }
 }

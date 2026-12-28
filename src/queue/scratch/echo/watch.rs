@@ -4,7 +4,8 @@
 mod delivery;
 mod progress;
 pub use delivery::{
-    DeliveryChoice, DeliveryGuard, DeliveryResult, EchoDelivery, StoppedDelivery, StoppingDelivery,
+    DeliveryChoice, DeliveryGuard, DeliveryResult, EchoDelivery, InterruptedDelivery,
+    StoppedDelivery, StoppingDelivery,
 };
 use progress::Progress;
 

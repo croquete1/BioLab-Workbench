@@ -84,7 +84,7 @@ class RustCITests(unittest.TestCase):
                 self.assertEqual(totals['src/lib.rs'][0], (156 if platform == 'linux' else 158) + int(grow))
                 self.assertEqual(totals['src/main.rs'], (33, 0))
                 self.assertEqual(totals['tests/queue.rs'][0], 62 if platform == 'linux' else 60)
-                self.assertEqual(totals['tests/exchange_process.rs'][0], 114)
+                self.assertEqual(totals['tests/exchange_process.rs'][0], 120)
                 self.assertEqual(totals['tests/queue_cli.rs'], (84, 0))
                 self.assertEqual(totals['tests/recovery.rs'], (144 if platform == 'linux' else 143, 0))
                 self.assertEqual(totals['tests/workspace.rs'][0], 31 if platform == 'linux' else 29)
@@ -165,7 +165,7 @@ class RustCITests(unittest.TestCase):
             run.assert_not_called()
 
     def test_success_identity_baselines_and_platform_differences(self):
-        for platform, expected in (('linux', 678), ('win32', 675)):
+        for platform, expected in (('linux', 684), ('win32', 681)):
             required = ci.required_successes(platform)
             self.assertEqual(set(required), set(ci.MIN_PASSED))
             self.assertEqual(sum(map(len, required.values())), expected)
@@ -232,6 +232,12 @@ class RustCITests(unittest.TestCase):
                          'queue::storage::replacement::initial::tests::the_initial_name_is_never_overwritten_even_when_it_appears_after_staging',
                          'queue::storage::replacement::initial::tests::the_two_name_interval_is_never_a_readable_file_or_authority_to_delete_other_content',
                          'queue::storage::replacement::tests::a_failed_strict_creation_cannot_be_reinterpreted_as_an_empty_legacy_queue',
+                         'contracts::disposable::shared::live::after_loss::a_direct_confirmation_after_loss_does_not_invent_a_second_tree_reading',
+                         'contracts::disposable::shared::live::after_loss::after_loss_a_competing_publication_or_foreign_entry_blocks_the_entire_decision',
+                         'contracts::disposable::shared::live::after_loss::identical_messages_on_different_channels_cannot_account_for_an_interruption',
+                         'contracts::disposable::shared::live::after_loss::replacing_a_reviewed_original_by_the_same_bytes_invalidates_the_exit',
+                         'contracts::disposable::shared::live::after_loss::the_final_echo_survives_as_an_observation_but_never_as_a_capture_or_a_retry',
+                         'contracts::disposable::shared::live::after_loss::the_original_response_and_the_unchanged_publication_are_both_required_after_loss',
                          'a_guard_does_not_authorize_an_identical_queue_with_a_new_lock',
                          'batch::a_divergent_queue_blocks_both_removals_after_observation',
                          'continuity::a_changed_last_record_stops_a_stale_first_outcome',

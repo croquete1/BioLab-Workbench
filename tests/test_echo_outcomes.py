@@ -67,6 +67,62 @@ class DeliveryResourceTests(CatalogInvocation, unittest.TestCase):
         data['outcomes'][-1].update(tree_recheck_ns=500)
         return data
 
+    def after_loss(self):
+        data = self.rechecked()
+        row = dict(data['outcomes'][0], tree_recheck_ns=None)
+        return dict(data, source='observed_after_loss', count=1, outcomes=[row])
+
+    def test_owner_loss_retains_timing_without_assuming_a_second_observation(self):
+        data = self.after_loss()
+        for when in (None, 810, TIMEOUT - 1):
+            data['outcomes'][0]['tree_recheck_ns'] = when
+            with self.subTest(when=when):
+                report = self.compare(data=data)
+                self.assertEqual(report['details']['states'],
+                                 dict(interrupted=1, succeeded=0, failed=0, cancelled=0))
+                delta = None if when is None else TIMEOUT - when
+                self.assertEqual(report['details']['deadline_minus_tree_recheck_ns'],
+                                 [dict(request_id=2002, difference=delta)])
+                self.assertIn('Perda da abertura', catalog.render_text(report))
+                self.assertIsNone(report['deliveries']['outcomes'][0]['captured_bytes'])
+                for flag in (*exchange.ATTEMPT_FLAGS, *catalog.FLAGS):
+                    self.assertIs(report[flag], False)
+
+    def test_owner_loss_only_reports_the_single_witnessed_interruption(self):
+        data = self.after_loss()
+        row = data['outcomes'][0]
+        other = dict(row, job_id=2, request_id=1002)
+        for changes in (dict(shared=False), dict(source='saved_pairs'), dict(schema_version=1),
+                        dict(source='observed_delivery'), dict(cleanup_authorized=True),
+                        dict(count=2, outcomes=[row, other])):
+            with self.subTest(changes=changes), self.assertRaises(ValueError):
+                self.compare(data=dict(data, **changes))
+
+    def test_owner_loss_cannot_confirm_success_or_substitute_an_exit_before_a_local_read(self):
+        with tempfile.TemporaryDirectory() as directory:
+            table = Path(directory) / 'catalog.json'
+            table.write_bytes(encoded(self.table))
+            self.base = ['--catalog', str(table)]
+            args = ['--observe-local', '--deliveries', '-']
+            data = self.after_loss()
+            row = data['outcomes'][0]
+            with patch.object(process_limits, 'collect', return_value=sample()) as probe:
+                for changes in (
+                        dict(state='succeeded', captured_bytes=SIZE), dict(captured_bytes=0),
+                        dict(supervisor_exit=25), dict(response_payload_bytes=SIZE - 1),
+                        dict(reply='invalid', response_payload_bytes=None, tree_recheck_ns=850),
+                        dict(state='cancelled', reply='not_expected', supervisor_exit=25,
+                             response_payload_bytes=None, tree_recheck_ns=850),
+                        dict(reply='rejected', response_payload_bytes=0, tree_recheck_ns=850),
+                        dict(tree_recheck_ns=809), dict(tree_recheck_ns=TIMEOUT)):
+                    invalid = dict(data, outcomes=[dict(row, **changes)])
+                    with self.subTest(changes=changes):
+                        self.assertEqual(self.invoke(args, [encoded(invalid)]), 2)
+                probe.assert_not_called()
+                projected = self.invoke(args, [encoded(data)])
+                self.assertEqual(projected['details']['states']['interrupted'], 1)
+                probe.assert_called_once()
+
     def test_rechecking_a_tree_retains_both_margins_and_never_grants_capture_or_retry(self):
         data = self.rechecked()
         report = self.compare(data=data)

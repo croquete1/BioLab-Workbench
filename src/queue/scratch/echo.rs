@@ -9,8 +9,8 @@ pub(super) use shared::Shared;
 pub use shared::SHARED_QUEUE_SLOTS;
 pub(in crate::queue) use shared::{shared_directories, DeliveryLease, SharedDirectories};
 pub use watch::{
-    DeliveryChoice, DeliveryGuard, DeliveryResult, EchoDelivery, EchoWatch, StoppedDelivery,
-    StoppingDelivery, WatchChannel,
+    DeliveryChoice, DeliveryGuard, DeliveryResult, EchoDelivery, EchoWatch, InterruptedDelivery,
+    StoppedDelivery, StoppingDelivery, WatchChannel,
 };
 
 use super::{

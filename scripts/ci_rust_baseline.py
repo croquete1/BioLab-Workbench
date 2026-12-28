@@ -602,6 +602,12 @@ COMMON = {
         'substitute_with_a_copied_marker_is_not_the_same_directory',
     )),
     'tests/exchange_process.rs': frozenset((
+        'contracts::disposable::shared::live::after_loss::a_direct_confirmation_after_loss_does_not_invent_a_second_tree_reading',
+        'contracts::disposable::shared::live::after_loss::after_loss_a_competing_publication_or_foreign_entry_blocks_the_entire_decision',
+        'contracts::disposable::shared::live::after_loss::identical_messages_on_different_channels_cannot_account_for_an_interruption',
+        'contracts::disposable::shared::live::after_loss::replacing_a_reviewed_original_by_the_same_bytes_invalidates_the_exit',
+        'contracts::disposable::shared::live::after_loss::the_final_echo_survives_as_an_observation_but_never_as_a_capture_or_a_retry',
+        'contracts::disposable::shared::live::after_loss::the_original_response_and_the_unchanged_publication_are_both_required_after_loss',
         'contracts::disposable::shared::live::reconcile::a_new_tree_reading_cannot_extend_the_original_delivery_deadline',
         'contracts::disposable::shared::live::reconcile::an_exit_witness_without_a_reply_may_end_the_interruption_but_cannot_supply_a_retry',
         'contracts::disposable::shared::live::reconcile::losing_exclusion_after_exit_does_not_reopen_the_publication_or_spend_the_other_slot',

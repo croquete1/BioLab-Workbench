@@ -262,7 +262,12 @@ fn the_tree_can_be_observed_again_without_resending_or_republishing_the_stop() {
         measure(&store, 0, 0);
     }
     let (_, report) = observed.record(EMPTY).unwrap();
-    assert_eq!(report.rows()[0].id, id(1));
+    let row = &report.rows()[0];
+    assert_eq!(row.id, id(1));
+    assert!(row
+        .tree_recheck
+        .is_some_and(|time| Some(time) >= row.observation));
+    assert!(report.to_json().contains(r#""schema_version":2"#));
     let after = store.pair();
     assert_ne!(before, after);
     assert!(observed.record(EMPTY).is_err());

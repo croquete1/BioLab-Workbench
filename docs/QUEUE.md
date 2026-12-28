@@ -592,7 +592,8 @@ A [guarda da entrega](../src/queue/scratch/echo/watch/delivery/stop.rs) destina-
 | A fila pertence a outro processo desde o arranque | Antes de transferir a fila, usar `guard_next_delivery` para ligar a tarefa em espera ao supervisor. Usar a guarda sobrevivente apenas para parar essa tentativa. |
 | O pedido já foi emitido por `issue_delivery`, ainda sem decisão | Converter a entrega original com `into_guard`. Esta operação consome a entrega e impede continuar. |
 | O supervisor recebeu a decisão de cancelar e falta a publicação | Rever com `preview_cancellation` e entregar o plano a `recover_cancellation`. Não reenviar o sinal. |
-| Houve decisão de continuar, perda dos canais ou falta de confirmação | Preservar a interrupção e [conferir a publicação](F02.md#inspecionar-a-fila-antes-de-reabrir). Não converter um eco em cancelamento nem repetir a entrega. |
+| A decisão de continuar já foi enviada e ainda há canais e supervisor | [Conferir a interrupção](#interromper-depois-de-enviar-a-continuação) sem converter o eco em sucesso ou cancelamento. |
+| Perda dos canais ou falta de confirmação | Preservar a interrupção e [conferir a publicação](F02.md#inspecionar-a-fila-antes-de-reabrir). Não repetir a entrega. |
 
 1. Se ainda não houver decisão, ler `read_ready` fora da thread de controlo. Depois de perder o dono, usar `DeliveryGuard::preview` e rever `changes()`. A fila tem de estar estabilizada. Só a tentativa ligada ao supervisor pode passar a cancelada. Todas as outras em curso passam a interrompidas. As tarefas em espera e as interrupções anteriores ficam intactas.
 2. Após decisão explícita, chamar `stop` com o plano e o canal original. O chamador envia a única ordem de paragem devolvida e fecha a entrada. Uma mudança na publicação ou outra ação no plano impedem a associação. Uma decisão administrativa por `RecoveryPlan::record` não confirma a saída do supervisor.
@@ -600,6 +601,16 @@ A [guarda da entrega](../src/queue/scratch/echo/watch/delivery/stop.rs) destina-
 4. A operação adquire a exclusão de `delivery` antes de abrir a fila para gravar. A publicação tem de corresponder aos dois ficheiros originais retidos no sinal de prontidão, incluindo todas as tarefas, as identidades e os bytes. A verificação da pasta recusa conteúdo residual. O núcleo reconfirma as fases, relê o resultado e só então devolve o recibo e a [observação](#observações-da-entrega) do supervisor. Uma falha de gravação exige [confrontar as imagens](F02.md#concluir-só-as-fases-pendentes).
 
 O observador não inicia processos, não envia sinais ao SO e não gera autorização de retoma. A guarda e os originais ficam em memória. O formato persistente e o protocolo do processo fixo mantêm-se. Esta via não resolve a perda simultânea de todos os observadores.
+
+### Interromper depois de enviar a continuação
+
+Se a abertura se perder depois de enviar a decisão de continuar, drenar os canais originais com `read_delivery` e confirmar `exit_status` antes de consumir a entrega. O prazo inicial de dez segundos mantém-se. Não enviar outra decisão.
+
+1. Usar `EchoDelivery::observe_after_loss` com o resultado original. A [observação](../src/queue/scratch/echo/watch/delivery/observed.rs) exige saída zero, os dois canais fechados e resposta integral ao pedido fixo da tentativa. Recusa outra abertura ainda ativa ou uma publicação diferente. A resposta é descartada.
+2. Rever `InterruptedDelivery::id` e todas as transições em `changes()`. Só as tarefas em curso passam a interrompidas. Descartar a observação não escreve. Para confirmar, usar `record` com o estado atual da árvore. Enquanto a árvore não for confirmada, a mesma observação admite outra leitura dentro do prazo.
+3. Sob exclusão da entrega, conferir de novo o supervisor, a pasta, os dois ficheiros originais e a decisão antes de escrever. Qualquer falha nesta fase consome a observação. Perante incerteza, [conferir as imagens](F02.md#concluir-só-as-fases-pendentes). A saída observada refere-se apenas à tentativa ligada ao supervisor. Não comprova a saída das restantes.
+
+A [prova](F02.md#perder-a-abertura-após-continuar) recusa canais cruzados com respostas idênticas, cópias de qualquer original, uma publicação concorrente e entradas estranhas. O [relatório](ADAPTERS.md#conferir-o-eco-da-fila-transitória) não contém a resposta e não permite reconstruir a guarda.
 
 ### Retoma do eco depois de perder a fila aberta
 
