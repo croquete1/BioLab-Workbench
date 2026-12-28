@@ -8,8 +8,9 @@ pub use shared::SHARED_QUEUE_SLOTS;
 pub use watch::{DeliveryChoice, DeliveryResult, EchoDelivery, EchoWatch, WatchChannel};
 
 use super::{
-    AttemptId, Finish, Job, Kind, LossReview, ProcessCleanup, ScratchAttempt, ScratchError,
-    ScratchQueue, State, ECHO_ADAPTER, MAX_JOBS, MAX_SLOTS, SLOT_BYTES,
+    AttemptId, Finish, Job, Kind, LossReview, Opening, ProcessCleanup, ScratchAttempt,
+    ScratchError, ScratchQueue, ScratchReopeningReview, State, ECHO_ADAPTER, MAX_JOBS, MAX_SLOTS,
+    SLOT_BYTES,
 };
 use crate::adapter::{parse_catalog, AdapterDescriptor, Backend, Requirements, Version};
 use crate::exchange::Request;
@@ -114,22 +115,37 @@ pub struct EchoQueue {
 
 impl EchoQueue {
     pub fn create(path: &Path, root: &Path, contract: &EchoContract) -> Result<Self, ScratchError> {
-        Self::acquire(path, root, contract, true, None)
+        Self::acquire(path, root, contract, Opening::Create, None)
     }
 
     pub fn open(path: &Path, root: &Path, contract: &EchoContract) -> Result<Self, ScratchError> {
-        Self::acquire(path, root, contract, false, None)
+        Self::acquire(path, root, contract, Opening::Existing, None)
+    }
+
+    /// Consome a revisão do perfil de eco observado e exige o contrato
+    /// compilado. Uma revisão nunca contém o contrato nem a prova de saída.
+    pub fn open_reviewed(
+        review: ScratchReopeningReview,
+        contract: &EchoContract,
+    ) -> Result<Self, ScratchError> {
+        let (path, root) = review.paths();
+        let opening = Opening::Reviewed(&review);
+        if review.publication().summary.shared {
+            Self::acquire_shared(path, root, contract, opening)
+        } else {
+            Self::acquire(path, root, contract, opening, None)
+        }
     }
 
     fn acquire(
         path: &Path,
         root: &Path,
         contract: &EchoContract,
-        fresh: bool,
+        opening: Opening<'_>,
         shared: Option<shared::Shared>,
     ) -> Result<Self, ScratchError> {
         let kind = shared::kind(&contract.descriptor.artifact_sha256, shared.as_ref());
-        let store = ScratchQueue::acquire(path, root, fresh, kind, shared.as_ref())?;
+        let store = ScratchQueue::acquire(path, root, opening, kind, shared.as_ref())?;
         #[cfg(windows)]
         let store = {
             let mut store = store;

@@ -17,7 +17,9 @@ use crate::queue::{
     LockGuard, PendingAttempt, Queue, QueueError, ReopeningSummary,
 };
 use crate::workspace::directory_id;
-use std::path::Path;
+use std::fs::File;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 #[derive(Debug, PartialEq, Eq)]
 pub struct ScratchInspection {
@@ -82,17 +84,30 @@ fn layout(
     }
 }
 
-fn observe<T>(
+// Manter os três ficheiros abertos evita a reutilização das identidades.
+// O bloqueio exclusivo é libertado quando a observação termina.
+struct Originals {
+    path: PathBuf,
+    root: PathBuf,
+    outer: FileId,
+    file: FileId,
+    bytes: Vec<u8>,
+    record: Checkpoint,
+    _queue: File,
+    _marker: Arc<File>,
+}
+
+fn retain<T>(
     path: &Path,
     root: &Path,
     report: impl FnOnce(&Document<'_>, Located, LocalObservation) -> T,
-) -> Result<T, QueueError> {
+) -> Result<(T, Originals), QueueError> {
     let path = Queue::resolve_storage_path(path)?;
     let root = std::path::absolute(root)?;
     let outer = directory_id(&root).map_err(|_| QueueError::BindingMismatch)?;
     storage_parent(&path, outer)?;
     let lock = LockGuard::existing(&path, false)?;
-    let (file, _original, bytes) = read_opened(&path, MAX_DOCUMENT_BYTES)?;
+    let (file, original, bytes) = read_opened(&path, MAX_DOCUMENT_BYTES)?;
     let doc = Document::parse(&bytes)?;
     if doc.version != 2 {
         return Err(QueueError::BindingMismatch);
@@ -119,7 +134,101 @@ fn observe<T>(
     if layout(&path, &root, outer, &doc)? != (slots, kind, entries) {
         return Err(QueueError::BindingMismatch);
     }
-    Ok(output)
+    let originals = Originals {
+        path,
+        root,
+        outer,
+        file,
+        bytes,
+        record,
+        _queue: original,
+        _marker: Arc::clone(&lock.file),
+    };
+    Ok((output, originals))
+}
+
+fn observe<T>(
+    path: &Path,
+    root: &Path,
+    report: impl FnOnce(&Document<'_>, Located, LocalObservation) -> T,
+) -> Result<T, QueueError> {
+    retain(path, root, report).map(|(output, _)| output)
+}
+
+/// Revisão local de uso único. Conserva os originais, sem bloquear outros
+/// donos, reservar espaço ou autorizar a execução de uma tarefa.
+#[must_use = "examinar a publicação antes de decidir se deve reabrir a fila"]
+pub struct ScratchReopeningReview {
+    publication: PublicationReview,
+    pending: Vec<PendingAttempt>,
+    originals: Originals,
+}
+
+/// Só a observação dos ficheiros locais pode dar origem a esta revisão.
+/// Não se aceita uma cópia, um relatório JSON ou uma lista de IDs.
+pub fn review_reopening(path: &Path, root: &Path) -> Result<ScratchReopeningReview, QueueError> {
+    let ((publication, pending), originals) = retain(path, root, |doc, located, local| {
+        (
+            PublicationReview::new(doc, located, Some(local)),
+            pending_attempts(&doc.jobs),
+        )
+    })?;
+    Ok(ScratchReopeningReview {
+        publication,
+        pending,
+        originals,
+    })
+}
+
+impl ScratchReopeningReview {
+    pub fn publication(&self) -> &PublicationReview {
+        &self.publication
+    }
+
+    pub fn pending(&self) -> &[PendingAttempt] {
+        &self.pending
+    }
+
+    pub(in crate::queue) fn paths(&self) -> (&Path, &Path) {
+        (&self.originals.path, &self.originals.root)
+    }
+
+    pub(in crate::queue::storage) fn check_pair(
+        &self,
+        path: &Path,
+        file: FileId,
+        bytes: &[u8],
+        record: &Checkpoint,
+    ) -> Result<(), QueueError> {
+        let prior = &self.originals;
+        // O cabeçalho já foi comparado com a pasta e o bloqueio atuais.
+        // Incluir a alternativa não visível mesmo que o resumo seja igual.
+        if path != prior.path
+            || file != prior.file
+            || bytes != prior.bytes
+            || !record.same_publication(&prior.record)
+        {
+            return Err(QueueError::DocumentChanged);
+        }
+        Ok(())
+    }
+
+    pub(in crate::queue) fn check_layout(&self) -> Result<(), QueueError> {
+        let local = self.publication.local.ok_or(QueueError::BindingMismatch)?;
+        let root = &self.originals.root;
+        if local.slots_have_entries
+            || local.compiled_artifact_match == Some(false)
+            || directory_id(root).map_err(|_| QueueError::BindingMismatch)? != self.originals.outer
+        {
+            return Err(QueueError::BindingMismatch);
+        }
+        if let Some(occupied) = local.delivery_has_entries {
+            if has_entries(&root.join("delivery"))? != occupied {
+                return Err(QueueError::BindingMismatch);
+            }
+        }
+        Ok(())
+    }
 }
 
 /// Exige o bloqueio já existente e confere as identidades locais da fila,

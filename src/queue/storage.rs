@@ -571,6 +571,9 @@ impl Queue {
         }
         let jobs = document.jobs;
         let record = Checkpoint::open(&path, Image { file, data: &bytes })?;
+        if let Some(review) = directory.review {
+            review.check_pair(&path, file, &bytes, &record)?;
+        }
         let mut tracked = TrackedFile {
             origin: Origin { site, file },
             original,

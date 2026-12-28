@@ -5,7 +5,7 @@
 mod quota;
 use biolab_core::{
     queue::{
-        scratch::{Finish, ScratchQueue, SLOT_BYTES},
+        scratch::{review_reopening, Finish, Publication, ScratchQueue, SLOT_BYTES},
         ProcessCleanup, State,
     },
     workspace::TaskWorkspace,
@@ -39,7 +39,17 @@ fn exercise() -> Result<()> {
     if fs::read_dir(&root)?.next().is_some() {
         return Err("ficou uma entrada sem guarda".into());
     }
-    let mut store = ScratchQueue::open(&path, &root)?;
+    let review = review_reopening(&path, &root)?;
+    if review.publication().summary.publication != Publication::Settled
+        || !review
+            .pending()
+            .iter()
+            .map(|item| (item.job_id, item.attempt, item.state))
+            .eq([stopped, unknown].map(|id| (id.job_id, id.attempt, State::Running)))
+    {
+        return Err("a publicação diverge das duas tentativas observadas".into());
+    }
+    let mut store = ScratchQueue::open_reviewed(review)?;
     if store
         .jobs()
         .iter()

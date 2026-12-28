@@ -12,6 +12,8 @@ Em `477f9c96`, a reabertura aceitava uma segunda imagem que declarava outro volu
 
 Em `ff4373e5`, uma entrada surgida depois de adquirir a guarda da pasta ainda permitia alterar o registo antes da recusa final. A [regressão](../src/queue/scratch/tests.rs) introduz uma entrada nesse intervalo. Repetir a verificação antes de cada gravação de recuperação, preservando também a alternativa de uma publicação pendente. No perfil partilhado, conferir a identidade de `delivery` sem exigir a libertação do supervisor para observar a interrupção.
 
+A [decisão de reabertura](../tests/recovery/scratch/review.rs) não pode depender da igualdade de relatórios anónimos. Uma chave pode mudar sem alterar totais, tentativas pendentes ou o intervalo proposto. Conservar os originais durante a decisão, libertar o bloqueio e comparar a publicação inteira quando o dono regressa. O exemplo de perda do dono usa a revisão em memória. Uma nova tentativa continua a exigir confirmação específica.
+
 Usar a própria verificação da transição para produzir o [relatório anónimo](../src/recovery_cli/scratch.rs). A soma das tentativas pode permanecer igual numa desistência ou retoma. Conservar os IDs das tarefas alteradas e os dois contadores. Quando só resta uma imagem, não inferir a operação anterior.
 
 ### Continuidade da fila simples

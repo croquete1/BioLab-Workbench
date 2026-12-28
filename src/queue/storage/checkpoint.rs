@@ -209,6 +209,10 @@ impl Checkpoint {
         ))
     }
 
+    pub(super) fn same_publication(&self, other: &Self) -> bool {
+        self.file == other.file && self.contents == other.contents
+    }
+
     pub(super) fn verify(&self, queue: &Path) -> Result<(), QueueError> {
         verify_bytes(&path(queue), self.file, &self.contents, MAX_BYTES)
     }

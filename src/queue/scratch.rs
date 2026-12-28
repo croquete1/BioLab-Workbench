@@ -5,9 +5,9 @@
 //! fila. Nenhuma operação adota ficheiros preexistentes ou apaga por nome.
 pub use super::storage::snapshot::{
     check_local_reopening, check_publication, describe_document, inspect_local,
-    review_local_publication, review_publication, AttemptChange, LocalObservation, Publication,
-    PublicationChange, PublicationReview, ScratchInspection, ScratchSummary, MAX_DOCUMENT_BYTES,
-    MAX_PUBLICATION_BYTES,
+    review_local_publication, review_publication, review_reopening, AttemptChange,
+    LocalObservation, Publication, PublicationChange, PublicationReview, ScratchInspection,
+    ScratchReopeningReview, ScratchSummary, MAX_DOCUMENT_BYTES, MAX_PUBLICATION_BYTES,
 };
 pub use super::PendingAttempt;
 
@@ -205,10 +205,18 @@ fn check_directory<'a>(
     Ok(())
 }
 
+#[derive(Clone, Copy)]
+enum Opening<'a> {
+    Create,
+    Existing,
+    Reviewed(&'a ScratchReopeningReview),
+}
+
 pub(super) struct ScratchDirectory<'a> {
     path: &'a Path,
     pub(super) id: FileId,
     shared: Option<&'a echo::Shared>,
+    pub(super) review: Option<&'a ScratchReopeningReview>,
 }
 
 impl<'a> ScratchDirectory<'a> {
@@ -217,6 +225,7 @@ impl<'a> ScratchDirectory<'a> {
             path,
             id: directory_id(path)?,
             shared: None,
+            review: None,
         })
     }
 
@@ -226,6 +235,9 @@ impl<'a> ScratchDirectory<'a> {
         }
         if let Some(shared) = self.shared {
             shared.verify()?;
+        }
+        if let Some(review) = self.review {
+            review.check_layout()?;
         }
         check_directory(self.path, leased, std::iter::empty())
     }
@@ -246,19 +258,32 @@ impl ScratchQueue {
     /// A raiz já tem de existir, ser privada, estável e estar vazia. A fila
     /// e o seu bloqueio são novos e ficam fora da raiz.
     pub fn create(path: &Path, root: &Path) -> Result<Self, ScratchError> {
-        Self::acquire(path, root, true, Kind::RoundTrip, None)
+        Self::acquire(path, root, Opening::Create, Kind::RoundTrip, None)
     }
 
     /// Interrompe uma escrita que ficou em curso. Nunca tenta reconstruir
     /// uma referência, retomar um prefixo ou eliminar entradas encontradas.
     pub fn open(path: &Path, root: &Path) -> Result<Self, ScratchError> {
-        Self::acquire(path, root, false, Kind::RoundTrip, None)
+        Self::acquire(path, root, Opening::Existing, Kind::RoundTrip, None)
+    }
+
+    /// Consome a revisão local. Uma alteração da publicação, incluindo do
+    /// registo isolado, exige nova observação antes de gravar interrupções.
+    pub fn open_reviewed(review: ScratchReopeningReview) -> Result<Self, ScratchError> {
+        let (path, root) = review.paths();
+        Self::acquire(
+            path,
+            root,
+            Opening::Reviewed(&review),
+            Kind::RoundTrip,
+            None,
+        )
     }
 
     fn acquire(
         path: &Path,
         root: &Path,
-        fresh: bool,
+        opening: Opening<'_>,
         kind: Kind,
         shared: Option<&echo::Shared>,
     ) -> Result<Self, ScratchError> {
@@ -266,11 +291,14 @@ impl ScratchQueue {
         let mut directory = ScratchDirectory::new(&root)?;
         directory.shared = shared;
         let adapter = kind.adapter();
-        let (queue, lease) = if fresh {
+        let (queue, lease) = if matches!(opening, Opening::Create) {
             let lease = directory.claim()?;
             let mode = OpenMode::CreateScratch(directory.id, kind);
             (Queue::open_storage(path, sync_parent, mode)?, lease)
         } else {
+            if let Opening::Reviewed(review) = opening {
+                directory.review = Some(review);
+            }
             Queue::reopen_scratch(path, &directory, kind, || directory.claim())?
         };
         let mut store = Self {

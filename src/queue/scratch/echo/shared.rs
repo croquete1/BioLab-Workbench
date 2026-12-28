@@ -1,7 +1,7 @@
 //! Perfil sintético para um único volume. Uma das 32 extensões pertence ao
 //! supervisor de confiança e nunca pode ser reutilizada pela fila. A pasta
 //! privada do supervisor tem o seu próprio bloqueio entre processos.
-use super::{AttemptId, EchoContract, EchoQueue, Kind, ScratchError, MAX_SLOTS};
+use super::{AttemptId, EchoContract, EchoQueue, Kind, Opening, ScratchError, MAX_SLOTS};
 use crate::queue::{
     scratch::{check_directory, lease::Lease},
     storage::storage_parent,
@@ -122,7 +122,7 @@ impl EchoQueue {
         root: &Path,
         contract: &EchoContract,
     ) -> Result<Self, ScratchError> {
-        Self::acquire_shared(path, root, contract, true)
+        Self::acquire_shared(path, root, contract, Opening::Create)
     }
 
     /// Uma entrega ativa não impede rever a perda do dono. Impede reservar,
@@ -132,20 +132,24 @@ impl EchoQueue {
         root: &Path,
         contract: &EchoContract,
     ) -> Result<Self, ScratchError> {
-        Self::acquire_shared(path, root, contract, false)
+        Self::acquire_shared(path, root, contract, Opening::Existing)
     }
 
-    fn acquire_shared(
+    pub(super) fn acquire_shared(
         path: &Path,
         root: &Path,
         contract: &EchoContract,
-        fresh: bool,
+        opening: Opening<'_>,
     ) -> Result<Self, ScratchError> {
         let shared = Shared::inspect(path, root)?;
-        let _idle = if fresh { Some(shared.idle()?) } else { None };
+        let _idle = if matches!(opening, Opening::Create) {
+            Some(shared.idle()?)
+        } else {
+            None
+        };
         let slots = shared.directory.join("slots");
         let expected = shared.slots;
-        let queue = Self::acquire(path, &slots, contract, fresh, Some(shared))?;
+        let queue = Self::acquire(path, &slots, contract, opening, Some(shared))?;
         if queue.store.queue.tracking().map(|t| t.root) != Some(expected) {
             return Err(QueueError::BindingMismatch.into());
         }

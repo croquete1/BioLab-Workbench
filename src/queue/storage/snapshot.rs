@@ -4,8 +4,8 @@ use super::{checkpoint, parse_document, serialize, FileId, Job, QueueError, MAX_
 use crate::queue::{parse_number, scratch, State};
 pub use checkpoint::{AttemptChange, PublicationChange};
 pub use local::{
-    check_local_reopening, inspect_local, review_local_publication, LocalObservation,
-    ScratchInspection,
+    check_local_reopening, inspect_local, review_local_publication, review_reopening,
+    LocalObservation, ScratchInspection, ScratchReopeningReview,
 };
 
 const MAX_HEADER: usize = 256;

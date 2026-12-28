@@ -1,4 +1,7 @@
 //! Escrita transitória. O observador exterior não conserva os descritores.
+#[path = "scratch/review.rs"]
+mod review;
+
 use super::{ProcessCleanup, Queue, QueueError, State, TaskWorkspace, WorkspaceError, EMPTY};
 use biolab_core::queue::scratch::{
     Finish, ScratchError, ScratchQueue, MAX_RESERVED_BYTES, MAX_SLOTS, SLOT_BYTES,

@@ -1,7 +1,7 @@
 use super::*;
 use crate::queue::scratch::{
-    check_local_reopening, inspect_local, review_local_publication, review_publication, Kind,
-    ScratchError, ScratchQueue,
+    check_local_reopening, inspect_local, review_local_publication, review_publication,
+    review_reopening, Kind, ScratchError, ScratchQueue,
 };
 use crate::queue::{Job, ProcessCleanup, Queue, State, MAX_ATTEMPTS};
 use crate::recovery::AttemptId;
@@ -140,8 +140,15 @@ fn owner_exit_either_side_of_rename_uses_only_the_visible_image() {
             .is_none());
         assert_eq!(fs::read_to_string(path(&queue)).unwrap(), record);
         assert_eq!(fs::read_to_string(&queue).unwrap(), visible);
-        for _ in 0..2 {
-            let store = ScratchQueue::open(&queue, &root).unwrap();
+        for pass in 0..2 {
+            let store = if pass == 0 {
+                let review = review_reopening(&queue, &root).unwrap();
+                assert_eq!(review.publication(), &local);
+                assert_eq!(review.pending(), report.pending);
+                ScratchQueue::open_reviewed(review).unwrap()
+            } else {
+                ScratchQueue::open(&queue, &root).unwrap()
+            };
             assert_eq!(store.reserved_bytes(), 0);
             assert_eq!(
                 store
@@ -286,6 +293,44 @@ fn interrupted_retry_and_abandon_report_only_selected_tasks_without_acting_on_th
         assert_eq!(reopened.jobs(), preserved);
         single(&queue);
     }
+}
+
+#[test]
+fn a_changed_hidden_submission_invalidates_a_review_even_when_reports_are_identical() {
+    let owner = TaskWorkspace::create(&std::env::temp_dir(), "hidden-append").unwrap();
+    let root = owner.path().join("slots");
+    let queue = owner.path().join("queue");
+    let witness = path(&queue);
+    fs::create_dir(&root).unwrap();
+    let mut store = ScratchQueue::create(&queue, &root).unwrap();
+    store.submit(&["first"]).unwrap();
+    STOP.set(Stop::RefuseRename);
+    let refused = store.submit(&["first", "second"]);
+    STOP.set(Stop::Never);
+    assert!(refused.is_err());
+    drop(store);
+
+    let old = review_reopening(&queue, &root).unwrap();
+    assert_eq!(old.publication().summary.publication, Publication::Before);
+    let visible = fs::read(&queue).unwrap();
+    let original = fs::read_to_string(&witness).unwrap();
+    let changed = original.replace("second", "hidden");
+    assert_ne!(original, changed);
+    fs::write(&witness, &changed).unwrap();
+    let current = review_reopening(&queue, &root).unwrap();
+    assert_eq!(old.publication(), current.publication());
+    assert_eq!(old.pending(), current.pending());
+    assert!(matches!(
+        ScratchQueue::open_reviewed(old),
+        Err(ScratchError::Queue(QueueError::DocumentChanged))
+    ));
+    assert_eq!(fs::read(&queue).unwrap(), visible);
+    assert_eq!(fs::read_to_string(&witness).unwrap(), changed);
+    let store = ScratchQueue::open_reviewed(current).unwrap();
+    assert_eq!(store.jobs().len(), 1);
+    assert_eq!(store.jobs()[0].key, "first");
+    assert_eq!(fs::read(&queue).unwrap(), visible);
+    single(&queue);
 }
 
 #[test]
