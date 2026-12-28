@@ -253,8 +253,8 @@ def render_html(report):
 <title>BioLab Workbench — comparação de inventários</title>
 <style>
 {report_style.TABLES}
-:root {{ --table-width: 48rem; }}
-table {{ table-layout: fixed; }}
+#comparacao {{ --columns: 5; }}
+#distribuicao-vram {{ --columns: 4; }}
 </style>
 </head>
 <body>

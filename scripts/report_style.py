@@ -150,7 +150,20 @@ th, td {
 thead th { background: var(--canvas); }
 tbody tr:hover { background: var(--tint); }
 @media screen {
-  .table-scroll table { min-width: var(--table-width, 0); }
+  .table-scroll table {
+    table-layout: fixed;
+    min-width: calc(var(--columns) * var(--column-width, 8rem));
+  }
+  /* Mostrar colunas inteiras no início e no fim da deslocação. */
+  @container (width < 40rem) {
+    .table-scroll table { --column-width: 25cqi; }
+  }
+  @container (width < 32rem) {
+    .table-scroll table { --column-width: calc(100cqi / 3); }
+  }
+  @container (width < 24rem) {
+    .table-scroll table { --column-width: 50cqi; }
+  }
 }
 @media print {
   .table-scroll { overflow: visible; container-type: normal; }

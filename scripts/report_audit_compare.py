@@ -141,7 +141,7 @@ def _render_html(data, provenance):
 <title>BioLab Workbench — comparação de diagnósticos</title>
 <style>
 {report_style.TABLES}
-:root {{ --table-width: 32rem; }}
+:root {{ --columns: 4; }}
 td {{ font-variant-numeric: tabular-nums; }}
 </style></head><body>
 <a href="#conteudo">Saltar para o conteúdo principal</a>

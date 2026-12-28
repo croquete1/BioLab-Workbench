@@ -12,7 +12,7 @@ O [caderno](WORKSPACE.md), o [painel de demonstração](PANEL.md), o dossier e o
 | `REPORT` | Acrescenta navegação, artigos, texto pré-formatado e impressão. Usado pelo dossier. |
 | `TABLES` | Acrescenta cabeçalhos, linhas, legendas e regiões de deslocamento. Usado pelo painel, pela comparação de inventários e pelas duas vistas de diagnóstico. |
 
-Ao mudar `BASE`, atualizar também o início do estilo do caderno. O [teste de paridade](../tests/test_local_design.py) deteta divergências. Manter no gerador apenas o que é específico da vista, como a largura mínima de uma tabela. Não interpolar dados de entrada no CSS.
+Ao mudar `BASE`, atualizar também o início do estilo do caderno. O [teste de paridade](../tests/test_local_design.py) deteta divergências. Manter no gerador apenas o que é específico da vista, como o número de colunas de uma tabela. Não interpolar dados de entrada no CSS.
 
 ## Medidas
 
@@ -34,7 +34,7 @@ Os valores em píxeis pressupõem uma raiz de 16 px. Usar as variáveis em `rem`
 - Distinguir a ação principal, as alternativas e a remoção pelo texto e pelo tratamento visual. Manter a confirmação das operações destrutivas e a recuperação pelo histórico.
 - Mostrar a mensagem junto à ação. Conservar as regiões de anúncio no documento e evitar repetir contagens iguais. Ao filtrar, indicar os registos visíveis e o total. Sem resultados, retirar as operações em lote da navegação.
 - Conservar avisos e limitações no fluxo de leitura. Os exemplos fictícios e os diagnósticos declarativos têm de continuar identificados, incluindo na impressão.
-- Em tabelas largas, manter a legenda dentro da largura visível. Limitar a deslocação horizontal à região identificada e acessível por teclado. Na impressão, retirar a largura mínima e a navegação.
+- Em tabelas largas, manter a legenda dentro da largura visível. Em cada região com deslocação horizontal, declarar em `--columns` o número de colunas. A partir de 24, 32 e 40 rem de largura útil cabem três, quatro e cinco colunas completas. Abaixo de 24 rem cabem duas. Manter a região identificada e acessível por teclado. Na impressão, retirar a largura mínima e a navegação.
 
 ## Verificar uma alteração
 

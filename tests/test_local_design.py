@@ -31,6 +31,22 @@ GEOMETRY = """(() => {
   const box = el => el.getBoundingClientRect();
   const sections = [...document.querySelectorAll('section')];
   const viewport = document.documentElement.clientWidth;
+  function clipped(area) {
+    const {left, right} = box(area);
+    const caption = area.querySelector('caption');
+    const headers = [...area.querySelectorAll('thead th')];
+    if (Number(getComputedStyle(area).getPropertyValue('--columns')) !== headers.length) return true;
+    const split = el => {
+      const cell = box(el);
+      return cell.right > left + 1 && cell.left < right - 1
+          && (cell.left < left - 1 || cell.right > right + 1);
+    };
+    const first = split(caption) || headers.some(split);
+    area.scrollLeft = area.scrollWidth;
+    const last = Math.abs(box(caption).left - left) > 1 || headers.some(split);
+    area.scrollLeft = 0;
+    return first || last;
+  }
   return {
     overflow: document.documentElement.scrollWidth - viewport,
     gutter: Math.round(box(sections[0]).left),
@@ -41,8 +57,7 @@ GEOMETRY = """(() => {
               Math.round(box(el.firstElementChild).top - box(el).top),
               Math.round(box(el).bottom - box(el.lastElementChild).bottom)];
     }),
-    clips: [...document.querySelectorAll('.table-scroll')].filter(el =>
-      box(el.querySelector('caption')).width > el.clientWidth + 1).length,
+    clips: [...document.querySelectorAll('.table-scroll')].filter(clipped).length,
     small: [...document.querySelectorAll('input, button, textarea, select, a, summary')]
       .filter(el => el.getClientRects().length && Math.min(box(el).height, box(el).width) < 44).length,
     externals: performance.getEntriesByType('resource').length
@@ -72,7 +87,8 @@ class LocalDesignTests(unittest.TestCase):
                 for name, data in examples().items():
                     page = Path(directory) / (name + '.html')
                     page.write_bytes(data)
-                    for width, inset in ((320, 12), (768, 16), (1280, 16)):
+                    for width in (320, 346, 360, 480, 600, 768, 1280):
+                        inset = 12 if width <= 480 else 16
                         with self.subTest(view=name, width=width):
                             tools = browser.open(page, width, height=900)
                             geometry = tools.evaluate(GEOMETRY)
@@ -127,6 +143,7 @@ class LocalDesignTests(unittest.TestCase):
             controlsAligned: box('titulo').top === box('pesquisa').top,
             panelGap: Math.round(list.top > edit.top ? list.top - edit.bottom : list.left - edit.right),
             historyAligned: box('desfazer').top === box('refazer').top,
+            actionHeights: box('guardar').height === box('limpar').height,
             batchHidden: !byId('lote').getClientRects().length,
             phaseAlongside: box('titulo').top === box('fase').top
           };
@@ -136,6 +153,7 @@ class LocalDesignTests(unittest.TestCase):
         self.assertGreaterEqual(result['ring'], 6)
         self.assertEqual(result['panelGap'], inset)
         self.assertTrue(result['historyAligned'])
+        self.assertTrue(result['actionHeights'])
         self.assertTrue(result['batchHidden'])
         if width >= 768:
             self.assertTrue(result['fileAligned'])

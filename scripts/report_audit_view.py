@@ -91,7 +91,8 @@ def _render_validated_html(data, *, fresh=False):
 <title>BioLab Workbench — {'diagnóstico atual' if fresh else 'diagnóstico guardado'}</title>
 <style>
 {report_style.TABLES}
-:root {{ --table-width: 36rem; }}
+#tipos {{ --columns: 5; }}
+#documentos {{ --columns: 3; }}
 dl {{
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr));
