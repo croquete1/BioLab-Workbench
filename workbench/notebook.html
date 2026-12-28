@@ -508,12 +508,20 @@ small { display: block; }
     // Evitar repetir o mesmo anúncio sempre que se escreve na pesquisa.
     if ($(id).textContent !== text) $(id).textContent = text;
   }
-  function render() {
-    const visible = visibleRecords();
+  // As pesquisas não alteram a coleção. Recalcular ao editar, importar ou desfazer.
+  const summaries = new WeakMap();
+  function recordSummary(records) {
+    if (summaries.has(records)) return summaries.get(records);
     const counts = new Map(Array.from(STATES.keys(), state => [state, 0]));
     for (const record of records) counts.set(record.state, counts.get(record.state) + 1);
-    updateCount('resumo', 'Caderno completo: ' + Array.from(counts,
-      ([state, count]) => STATES.get(state) + ': ' + count).join(' · '));
+    const summary = 'Caderno completo: ' + Array.from(counts,
+      ([state, count]) => STATES.get(state) + ': ' + count).join(' · ');
+    summaries.set(records, summary);
+    return summary;
+  }
+  function render() {
+    const visible = visibleRecords();
+    updateCount('resumo', recordSummary(records));
     if (!visible.length && $('lote').contains(document.activeElement)) $('pesquisa').focus();
     $('lote').hidden = visible.length === 0;
     $('alterar-lote').disabled = visible.length === 0 || importing;
