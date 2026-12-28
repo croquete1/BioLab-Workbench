@@ -372,7 +372,7 @@ small { display: block; }
     if (trigger === $('refazer') && trigger.disabled) $('desfazer').focus();
     status(label + '. Exportar para conservar o estado recuperado.', 'acoes', 'info');
   }
-  function status(text, area = 'ficheiros', tone = 'warning') {
+  function status(text, area = 'ficheiros', tone = 'warning', reveal = true) {
     // Uma só mensagem, junto à ação. As regiões de anúncio mantêm-se no DOM.
     const message = $('status');
     const region = $('aviso-' + area);
@@ -382,7 +382,7 @@ small { display: block; }
     }
     message.classList.toggle('info', tone === 'info');
     message.textContent = text;
-    message.scrollIntoView({block: 'nearest'});
+    if (reveal) message.scrollIntoView({block: 'nearest'});
   }
   const exact = (obj, keys) => obj !== null && typeof obj === 'object'
     && !Array.isArray(obj) && Object.keys(obj).length === keys.length
@@ -526,7 +526,12 @@ small { display: block; }
         status('Registo removido. Exportar para conservar a alteração.', 'registos', 'info');
       });
       remove.className = 'remove';
-      buttons.append(action('Editar ' + record.id, () => edit(record)), remove);
+      const editButton = action('Editar ' + record.id, () => edit(record));
+      for (const [control, operation] of [[editButton, 'edit'], [remove, 'remove']]) {
+        control.dataset.recordId = String(record.id);
+        control.dataset.recordAction = operation;
+      }
+      buttons.append(editButton, remove);
       item.append(buttons);
       list.append(item);
     }
@@ -632,6 +637,35 @@ small { display: block; }
       status('Exportação solicitada. Confirmar que o ficheiro foi guardado.', 'acoes', 'info');
     } catch (error) { status('Não foi possível solicitar a exportação.', 'acoes'); }
   });
+  function renderImport(append) {
+    // Uma leitura pendente permite continuar a navegar. A lista reconstruída
+    // deve conservar a ação do registo original apenas quando este foi mantido.
+    const active = document.activeElement;
+    const card = active instanceof HTMLButtonElement && $('lista').contains(active) ? active : null;
+    const box = card?.getBoundingClientRect();
+    const wasVisible = box && box.bottom > 0 && box.top < innerHeight;
+    render();
+    if (!card) return;
+    const same = append && [...$('lista').querySelectorAll('button')].find(button =>
+      button.dataset.recordId === card.dataset.recordId &&
+      button.dataset.recordAction === card.dataset.recordAction);
+    // Substituir pode reutilizar o mesmo ID para outro registo. Não redirecionar
+    // para uma ação destrutiva de um registo diferente.
+    const target = same || $('pesquisa');
+    target.focus({preventScroll: !wasVisible});
+    if (wasVisible) revealControl(target);
+  }
+  function importFeedback(text, tone = 'warning') {
+    const active = document.activeElement;
+    const moved = active instanceof HTMLElement && active !== document.body && active !== $('importar');
+    const box = moved ? active.getBoundingClientRect() : null;
+    const wasVisible = box !== null && box.top >= 0 && box.bottom <= innerHeight;
+    // Manter a região de anúncio, mas não deslocar o foco escolhido enquanto
+    // a leitura aguardava. Só compensar uma alteração de posição pelo novo aviso
+    // se o campo estava visível antes dele.
+    status(text, 'ficheiros', tone, !moved);
+    if (wasVisible) revealControl(active);
+  }
   $('importar').addEventListener('change', async () => {
     const input = $('importar');
     const file = input.files[0];
@@ -650,8 +684,8 @@ small { display: block; }
       const candidate = checked(strictJSON(text));
       serialized(candidate);
       if (mode === 'append') {
-        if (draft()) { status('Guardar ou cancelar a edição antes de acrescentar.'); return; }
-        if (!candidate.length) { status('O ficheiro não contém registos para acrescentar.'); return; }
+        if (draft()) { importFeedback('Guardar ou cancelar a edição antes de acrescentar.'); return; }
+        if (!candidate.length) { importFeedback('O ficheiro não contém registos para acrescentar.'); return; }
         if (records.length + candidate.length > MAX_RECORDS) {
           throw new Error('Demasiados registos.');
         }
@@ -661,30 +695,30 @@ small { display: block; }
         ]});
         serialized(combined);
         if (!confirm('Acrescentar ' + candidate.length + ' registo(s) com novos identificadores?')) {
-          status('Importação cancelada. Caderno preservado.');
+          importFeedback('Importação cancelada. Caderno preservado.');
           return;
         }
         commit(combined);
         $('pesquisa').value = '';
         $('filtro').value = '';
-        render();
-        status(candidate.length + ' registo(s) acrescentado(s). Exportar para conservar.', 'ficheiros', 'info');
+        renderImport(true);
+        importFeedback(candidate.length + ' registo(s) acrescentado(s). Exportar para conservar.', 'info');
         return;
       }
       if (mode !== 'replace') throw new Error('Modo de importação inválido.');
       if ((records.length || changed || draft()) &&
           !confirm('Substituir o caderno e descartar a edição em memória?')) {
-        status('Importação cancelada. Caderno preservado.');
+        importFeedback('Importação cancelada. Caderno preservado.');
         return;
       }
       commit(candidate, false);
       reset();
       $('pesquisa').value = '';
       $('filtro').value = '';
-      render();
-      status('Caderno importado. Nenhuma execução foi iniciada.', 'ficheiros', 'info');
+      renderImport(false);
+      importFeedback('Caderno importado. Nenhuma execução foi iniciada.', 'info');
     } catch (error) {
-      status('Importação recusada. Caderno preservado; formato, UTF-8 ou limites inválidos.');
+      importFeedback('Importação recusada. Caderno preservado; formato, UTF-8 ou limites inválidos.');
     } finally {
       importing = false;
       input.disabled = false;

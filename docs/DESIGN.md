@@ -51,6 +51,8 @@ Conferir a 320, 768 e 1280 px, também com teclado e ampliação. No caderno, ve
 
 Com a pesquisa focada, alternar entre a janela larga e a estreita sem recarregar a página. O campo visível, o filtro e o rascunho devem ser preservados. Deslocar a página para o início sem mudar o foco e redimensionar outra vez. A leitura deve permanecer no início.
 
+Durante uma leitura de ficheiro pendente, mover o foco para o editor ou para uma ação da lista. Uma recusa ou cancelamento deve conservar a posição; o aviso continua na região de ficheiros. Ao acrescentar, recuperar a ação do mesmo registo; ao substituir, voltar à pesquisa, mesmo se o novo registo reutilizar o ID. Se o utilizador se afastou deliberadamente do controlo focado, não deslocar a leitura para o aviso. Conferir com 320 × 320, 360 × 400 e 320 × 700 px. Esta prova de foco e DOM não verifica a fala do leitor de ecrã.
+
 No painel, navegar até ao inventário e abrir e fechar os detalhes. Nos relatórios, conferir a última coluna, as legendas e a pré-visualização de impressão. O teste de geometria não verifica os anúncios de um leitor de ecrã nem a saída numa impressora física.
 
 Se mudar a vista inicial, conferir a [pré-visualização do README](assets/painel-demo.svg). O SVG usa texto e formas simples, sem fontes ou imagens embebidas. As medidas correspondem ao painel em Chromium a 960 × 578 px CSS. O teste compara o texto com o cabeçalho e a primeira secção do HTML. Confirmar também o alinhamento, o aviso e os três registos de exemplo.

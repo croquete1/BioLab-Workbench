@@ -266,6 +266,90 @@ class LocalDesignTests(unittest.TestCase):
             finally:
                 browser.close()
 
+    def test_async_import_feedback_preserves_keyboard_position(self):
+        # Ficheiros sintéticos e leitura deliberadamente suspensa até o foco mudar.
+        with BrowserDirectory(prefix='biolab-import-focus-') as directory:
+            page = Path(directory) / 'notebook.html'
+            page.write_bytes(workspace_package.contents()['notebook.html'])
+            browser = Browser(directory)
+            try:
+                for width, height in ((320, 320), (360, 400), (320, 700)):
+                    for mode in ('invalid', 'cancel', 'append', 'append-remove',
+                                 'replace', 'replace-reused', 'scrolled', 'append-scrolled', 'replace-scrolled'):
+                        with self.subTest(width=width, height=height, mode=mode):
+                            tools = browser.open(page, width, height=height)
+                            result = tools.evaluate("""(async () => {
+                              const mode = MODE;
+                              const el = id => document.getElementById(id);
+                              const input = el('importar');
+                              const within = field => {
+                                const box = field.getBoundingClientRect();
+                                return box.top >= 6 && box.bottom <= innerHeight - 6;
+                              };
+                              el('titulo').value = 'Original';
+                              el('objetivo').value = 'Fixture';
+                              el('guardar').click();
+                              el('modo-importacao').value = mode.startsWith('append') ? 'append' : 'replace';
+                              const file = new DataTransfer();
+                              const valid = {schema_version: 1, records: [{id: mode === 'replace-reused' ? 1 : 10, title: 'Novo',
+                                state: 'rascunho', objective: 'Fixture', notes: ''}]};
+                              file.items.add(new File([['invalid', 'scrolled'].includes(mode) ? '{}' : JSON.stringify(valid)], 'fixture.json'));
+                              input.files = file.files;
+                              const original = File.prototype.arrayBuffer;
+                              const confirmOriginal = window.confirm;
+                              let release;
+                              File.prototype.arrayBuffer = function() {
+                                const file = this;
+                                return new Promise(resolve => { release = () => original.call(file).then(resolve); });
+                              };
+                              window.confirm = () => mode !== 'cancel';
+                              try {
+                                input.focus(); input.dispatchEvent(new Event('change'));
+                                const card = mode.startsWith('append') || mode.startsWith('replace');
+                                const field = card ? el('lista').querySelector(
+                                  ['append-remove', 'replace-reused'].includes(mode) ? '.remove' : 'button') : el('notas');
+                                field.focus();
+                                await new Promise(resolve => requestAnimationFrame(resolve));
+                                const before = within(field);
+                                if (mode.endsWith('scrolled')) {
+                                  window.scrollTo(0, 0);
+                                  await new Promise(resolve => requestAnimationFrame(resolve));
+                                }
+                                const done = new Promise(resolve => {
+                                  const watcher = new MutationObserver(() => {
+                                    if (!input.disabled) { watcher.disconnect(); resolve(); }
+                                  });
+                                  watcher.observe(input, {attributes: true, attributeFilter: ['disabled']});
+                                });
+                                release(); await done;
+                                await new Promise(resolve => requestAnimationFrame(resolve));
+                                const focused = document.activeElement;
+                                const preserved = mode.startsWith('append') ? focused !== document.body && focused.textContent === field.textContent
+                                  && el('lista').contains(focused)
+                                  : mode.startsWith('replace') ? focused === el('pesquisa') : focused === field;
+                                return {before, preserved, visible: within(focused), scroll: scrollY,
+                                  count: el('contagem').textContent,
+                                  notice: el('status').closest('[role=status]').id,
+                                  message: el('status').textContent, titles: [...el('lista').querySelectorAll('h3')].map(e=>e.textContent)};
+                              } finally {
+                                File.prototype.arrayBuffer = original; window.confirm = confirmOriginal;
+                              }
+                            })()""".replace('MODE', repr(mode)), await_promise=True)
+                            self.assertTrue(result['before'], result)
+                            self.assertTrue(result['preserved'], result)
+                            if mode.endswith('scrolled'):
+                                self.assertEqual(result['scroll'], 0, result)
+                            else:
+                                self.assertTrue(result['visible'], result)
+                            self.assertEqual(result['notice'], 'aviso-ficheiros')
+                            self.assertTrue(result['message'])
+                            titles = (['Original', 'Novo'] if mode.startswith('append') else
+                                      ['Novo'] if mode.startswith('replace') else ['Original'])
+                            self.assertEqual(result['titles'], titles)
+                            self.assertEqual(result['count'], f'({len(titles)}/{len(titles)})')
+            finally:
+                browser.close()
+
     def check_import_focus(self, tools):
         self.assertTrue(tools.evaluate("""(async () => {
           const input = document.getElementById('importar');
