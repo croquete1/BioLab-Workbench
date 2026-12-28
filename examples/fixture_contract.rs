@@ -8,12 +8,13 @@ use biolab_core::{
     exchange::{encode_response, Request, Response, Status},
     queue::{
         fixture::{
-            check_recorded_log, record_fixture_batch, CaptureEcho, Completion, FixtureAttempt,
-            FixtureContracts, FixtureLog, FixtureReceipt, FixtureSpec,
+            CaptureEcho, Completion, FixtureCustodian, FixtureError, FixtureLog, FixtureReceipt,
+            FixtureSpec,
         },
-        ProcessCleanup, Queue, State, TrackedSnapshot,
+        history::{read_history_file, RecoveryHistory},
+        ProcessCleanup, Queue, RecoveryError, State, TrackedSnapshot,
     },
-    recovery::{ReconcileAction, ReconcileRequest},
+    recovery::{AttemptId, BatchError, ReconcileAction, ReconcileRequest, ReleaseError},
     workspace::TaskWorkspace,
 };
 use std::error::Error;
@@ -26,29 +27,32 @@ type Result<T> = std::result::Result<T, Box<dyn Error>>;
 const EMPTY: ProcessCleanup = ProcessCleanup::ConfirmedEmpty;
 const DESCRIPTOR: &[u8] = include_bytes!("../tests/fixtures/adapter-descriptor-v1.tsv");
 
+type Messages = Vec<(Request, Vec<u8>)>;
+
 fn simulated_batch(
+    owner: &mut FixtureCustodian,
     queue: &mut Queue,
-    areas: &Path,
-    attempts: Vec<FixtureAttempt>,
+    ids: &[AttemptId],
     statuses: &[Option<Status>],
-    messages: &mut Vec<(Request, Vec<u8>)>,
+    messages: &mut Messages,
 ) -> Result<Vec<FixtureReceipt>> {
-    if attempts.len() != statuses.len() {
+    if ids.len() != statuses.len() {
         return Err("número de eventos inválido".into());
     }
-    let mut attempts = attempts;
-    let mut observed = Vec::new();
     let start = messages.len();
-    for (attempt, status) in attempts.iter_mut().zip(statuses) {
+    let mut observed = Vec::new();
+    let mut complete = Vec::new();
+    for (&id, &status) in ids.iter().zip(statuses) {
+        let dispatch = owner.dispatch(queue, id)?;
         let frame;
         let completion = if let Some(status) = status {
-            let request = attempt.request(queue)?;
+            let request = dispatch.request();
             frame = encode_response(
                 request,
                 &Response {
                     request_id: request.request_id,
-                    status: *status,
-                    payload: if *status == Status::Ok {
+                    status,
+                    payload: if status == Status::Ok {
                         request.payload.clone()
                     } else {
                         Vec::new()
@@ -56,6 +60,7 @@ fn simulated_batch(
                 },
             );
             messages.push((request.clone(), frame.clone()));
+            complete.push(id);
             Completion::Exited {
                 exit: ExitStatus::default(),
                 frame: Some(&frame),
@@ -63,50 +68,105 @@ fn simulated_batch(
         } else {
             Completion::Interrupted(ExitStatus::default())
         };
-        observed.push(attempt.observe(queue)?.complete(EMPTY, completion)?);
+        observed.push(dispatch.complete(EMPTY, completion));
     }
-    let receipts = record_fixture_batch(queue, observed)?;
-    let originals: Vec<_> = attempts
-        .iter()
-        .zip(statuses)
-        .filter_map(|(attempt, status)| status.map(|_| attempt))
-        .collect();
-    if !originals.is_empty() {
+    let receipts = owner.record(queue, observed)?;
+    if !complete.is_empty() {
         let log = envelope::pack(DESCRIPTOR, &messages[start..]);
-        check_recorded_log(queue, &originals, "1", &mut log.as_slice())?;
+        owner.check_log(queue, &complete, "1", &mut log.as_slice())?;
     }
-    let selection: Vec<_> = receipts
-        .iter()
-        .map(|receipt| ReconcileRequest {
-            id: receipt.id,
-            action: if receipt.state == State::Interrupted {
-                ReconcileAction::Retry
-            } else {
-                ReconcileAction::Finish
-            },
-        })
-        .collect();
-    let mut owners: Vec<_> = attempts
-        .into_iter()
-        .map(FixtureAttempt::into_custody)
-        .collect();
-    let review = queue.prepare_reconciliation(areas, &mut owners, &selection)?;
-    let mut trees = Vec::new();
-    for request in &selection {
-        trees.push(review.begin_observation(request.id)?.complete(EMPTY));
-    }
-    review.record(queue, trees)?;
     Ok(receipts)
 }
 
-fn exercise(root: &Path) -> Result<(Vec<FixtureReceipt>, FixtureLog)> {
+fn reconcile(
+    owner: &mut FixtureCustodian,
+    queue: &mut Queue,
+    selection: &[ReconcileRequest],
+    history: Option<&Path>,
+    observed: ProcessCleanup,
+) -> Result<()> {
+    let batch = owner.prepare(queue, selection)?;
+    let batch = match history {
+        Some(path) => batch.with_history(None, path)?,
+        None => batch,
+    };
+    let mut trees = Vec::new();
+    for request in selection {
+        let pending = batch.begin_observation(request.id)?;
+        trees.push(pending.complete(observed));
+    }
+    batch.record(queue, trees)?;
+    if owner.refresh(queue)? != 0 {
+        return Err("ficaram guardas por confirmar".into());
+    }
+    Ok(())
+}
+
+fn after_loss(
+    owner: &mut FixtureCustodian,
+    mut queue: Queue,
+    path: &Path,
+    areas: &Path,
+    selection: &[ReconcileRequest],
+) -> Result<Queue> {
+    let id = selection.last().ok_or("falta a tentativa")?.id;
+    let lost = owner.dispatch(&queue, id)?;
+    drop(lost);
+    if !matches!(owner.dispatch(&queue, id), Err(FixtureError::Sealed)) {
+        return Err("foi possível repetir a entrega".into());
+    }
+    drop(queue);
+    queue = Queue::open_tracked(path)?;
+    let before = fs::read(path)?;
+    let report = owner.inspect(&queue)?;
+    let history = path.with_extension("history.tsv");
+    let batch = owner
+        .prepare(&queue, selection)?
+        .with_history(None, &history)?;
+    let mut trees = Vec::new();
+    for request in selection {
+        let pending = batch.begin_observation(request.id)?;
+        trees.push(pending.complete(if request.id == id {
+            ProcessCleanup::Unconfirmed
+        } else {
+            EMPTY
+        }));
+    }
+    if !matches!(
+        batch.record(&mut queue, trees),
+        Err(BatchError::Release(ReleaseError::Observation(
+            RecoveryError::CleanupUnconfirmed
+        )))
+    ) || history.try_exists()?
+        || fs::read(path)? != before
+        || report != owner.inspect(&queue)?
+    {
+        return Err("a falta de observação não preservou o lote".into());
+    }
+    // Só existem os ecos simulados neste processo. Nenhum trabalhador foi criado.
+    reconcile(owner, &mut queue, selection, Some(&history), EMPTY)?;
+    drop(queue);
+    let bytes = read_history_file(&history)?;
+    let proof = RecoveryHistory::parse(&bytes)?.inspect_current(path, areas)?;
+    if proof.steps().len() != 1
+        || proof.steps()[0].requeued != 1
+        || proof.steps()[0].terminal_released != 2
+        || proof.pending() != 0
+    {
+        return Err("histórico divergente".into());
+    }
+    Ok(Queue::open_tracked(path)?)
+}
+
+fn exercise(root: &Path, loss: bool) -> Result<(Vec<FixtureReceipt>, FixtureLog)> {
     let mut messages = Vec::new();
     let path = root.join("queue");
     let areas = root.join("areas");
     fs::create_dir(&areas)?;
     let mut queue = Queue::create_tracked(&path, &areas)?;
-    let mut contracts = FixtureContracts::new(
+    let mut owner = FixtureCustodian::new(
         &queue,
+        &areas,
         "1",
         include_bytes!("../tests/fixtures/adapter-catalog-v1.tsv"),
     )?;
@@ -116,29 +176,62 @@ fn exercise(root: &Path) -> Result<(Vec<FixtureReceipt>, FixtureLog)> {
         payload: b"fixture\x00\xff",
         capture: CaptureEcho::File { max_bytes: 9 },
     });
-    let ids = contracts.submit(&mut queue, &specs)?;
-    let attempts = contracts.start(&mut queue, &areas, &ids)?;
+    let ids = owner.submit(&mut queue, &specs)?;
+    let attempts = owner.start(&mut queue, &ids)?;
+    let selection: Vec<_> = attempts
+        .iter()
+        .map(|&id| ReconcileRequest {
+            id,
+            action: if id.job_id == ids[2] {
+                ReconcileAction::Retry
+            } else {
+                ReconcileAction::Finish
+            },
+        })
+        .collect();
+    let outcomes = [Some(Status::Ok), Some(Status::Rejected), None];
+    let count = if loss { 2 } else { 3 };
     let mut receipts = simulated_batch(
+        &mut owner,
         &mut queue,
-        &areas,
-        attempts,
-        &[Some(Status::Ok), Some(Status::Rejected), None],
+        &attempts[..count],
+        &outcomes[..count],
         &mut messages,
     )?;
-    drop(queue);
-    let mut queue = Queue::open_tracked(&path)?;
-    if contracts.submit(&mut queue, &specs)? != ids {
+    if loss {
+        queue = after_loss(&mut owner, queue, &path, &areas, &selection)?;
+    } else {
+        reconcile(&mut owner, &mut queue, &selection, None, EMPTY)?;
+        drop(queue);
+        queue = Queue::open_tracked(&path)?;
+    }
+    if owner.submit(&mut queue, &specs)? != ids {
         return Err("submissão divergente".into());
     }
-    let retry = contracts.start(&mut queue, &areas, &ids[2..])?;
+    let retry = owner.start(&mut queue, &ids[2..])?;
     receipts.extend(simulated_batch(
+        &mut owner,
         &mut queue,
-        &areas,
-        retry,
+        &retry,
         &[Some(Status::Ok)],
         &mut messages,
     )?);
+    reconcile(
+        &mut owner,
+        &mut queue,
+        &[ReconcileRequest {
+            id: retry[0],
+            action: ReconcileAction::Finish,
+        }],
+        None,
+        EMPTY,
+    )?;
     let document = TrackedSnapshot::parse(&fs::read(path)?)?;
+    let expected: &[Option<u64>] = if loss {
+        &[Some(9), None, Some(9)]
+    } else {
+        &[Some(9), None, None, Some(9)]
+    };
     if document.binding_count() != 0
         || fs::read_dir(areas)?.next().is_some()
         || !document
@@ -153,7 +246,7 @@ fn exercise(root: &Path) -> Result<(Vec<FixtureReceipt>, FixtureLog)> {
         || !receipts
             .iter()
             .map(|receipt| receipt.captured_bytes)
-            .eq([Some(9), None, None, Some(9)])
+            .eq(expected.iter().copied())
     {
         return Err("resultado inesperado".into());
     }
@@ -164,13 +257,14 @@ fn exercise(root: &Path) -> Result<(Vec<FixtureReceipt>, FixtureLog)> {
 
 fn demo() -> Result<()> {
     let mut args = std::env::args_os().skip(1);
-    let json = match (args.next(), args.next()) {
-        (None, None) => false,
-        (Some(flag), None) if flag == "--attempts" => true,
-        _ => return Err("só se admite --attempts".into()),
+    let (json, loss) = match (args.next(), args.next()) {
+        (None, None) => (false, false),
+        (Some(flag), None) if flag == "--attempts" => (true, false),
+        (Some(flag), None) if flag == "--custody" => (false, true),
+        _ => return Err("só se admite --attempts ou --custody".into()),
     };
     let work = TaskWorkspace::create(&std::env::temp_dir(), "contract-demo")?;
-    let result = exercise(work.path());
+    let result = exercise(work.path(), loss);
     work.finish()?;
     let (receipts, report) = result?;
     let mut stdout = io::stdout().lock();
@@ -183,6 +277,20 @@ fn demo() -> Result<()> {
         stdout,
         "Simulação local de fixture-echo. Sem processo externo, GPU ou execução científica."
     )?;
+    if loss {
+        writeln!(
+            stdout,
+            "Observador perdido na tentativa 3/1. Sem recibo nem segunda entrega."
+        )?;
+        writeln!(
+            stdout,
+            "Sem confirmação de saída, a fila e as áreas ficaram intactas."
+        )?;
+        writeln!(
+            stdout,
+            "Histórico confirmado. Duas áreas terminais libertadas e uma retoma."
+        )?;
+    }
     writeln!(
         stdout,
         "Tarefa | Tentativa | Pedido | Estado | Bytes guardados antes da limpeza"

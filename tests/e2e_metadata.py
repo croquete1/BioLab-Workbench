@@ -177,6 +177,33 @@ class MetadataEndToEndTests(unittest.TestCase):
                 self.assertEqual(package.read('relatorio.json'), outputs['json'])
                 self.assertEqual(package.read('relatorio.html'), outputs['html'])
 
+    def test_custodian_demo_survives_observer_loss_without_claiming_a_missing_receipt(self):
+        binary = self.producers['fixture_contract']
+        with tempfile.TemporaryDirectory() as directory:
+            env = dict(os.environ, TMPDIR=directory, TMP=directory, TEMP=directory)
+            for arguments in (['--custody', 'extra'], ['--attempts', '--custody'], ['--custody']):
+                result = subprocess.run(
+                    [binary, *arguments], cwd=directory, env=env, stdin=subprocess.DEVNULL,
+                    capture_output=True, timeout=30,
+                )
+                self.assertEqual(list(Path(directory).iterdir()), [])
+                if len(arguments) != 1:
+                    self.assertEqual((result.returncode, result.stdout), (1, b''))
+                    continue
+                self.assertEqual((result.returncode, result.stderr), (0, b''))
+                lines = result.stdout.decode('utf-8').splitlines()
+                self.assertEqual(lines[1:4], [
+                    'Observador perdido na tentativa 3/1. Sem recibo nem segunda entrega.',
+                    'Sem confirmação de saída, a fila e as áreas ficaram intactas.',
+                    'Histórico confirmado. Duas áreas terminais libertadas e uma retoma.',
+                ])
+                self.assertEqual([line for line in lines if line[:1].isdigit()], [
+                    '1 | 1 | 1 | succeeded | 9', '2 | 1 | 1001 | failed | —',
+                    '3 | 2 | 2002 | succeeded | 9',
+                ])
+                self.assertNotIn(b'2001', result.stdout)
+                self.assertNotIn(b'echo.bin', result.stdout)
+
     def test_recorded_simulation_shows_only_complete_pairs_and_survives_resource_comparison(self):
         from scripts import exchange_summary
 
