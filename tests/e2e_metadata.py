@@ -851,6 +851,25 @@ class MetadataEndToEndTests(unittest.TestCase):
             if sys.platform == 'linux':
                 self.exercise_recovery_terminal(binary, Path(directory), env, scratch=True)
 
+    def test_mixed_recovery_confirms_all_phases_before_writing_and_preserves_other_work(self):
+        binary = self.producers['scratch_recovery']
+        with tempfile.TemporaryDirectory() as directory:
+            folder = Path(directory)
+            env = dict(os.environ, TMPDIR=directory, TMP=directory, TEMP=directory)
+            phrases = ('INTERROMPER 2', 'DESISTIR 1', 'CANCELAR EM ESPERA 1')
+            for arguments in (['--practice-batch'], ['--practice-batch', 'extra']):
+                result = subprocess.run(
+                    [binary, *arguments], cwd=directory, env=env,
+                    input=('\n'.join(phrases) + '\n').encode(), capture_output=True, timeout=15,
+                )
+                self.assertEqual((result.returncode, result.stdout), (1, b''))
+                self.assertEqual(list(folder.iterdir()), [])
+            if sys.platform == 'linux':
+                unchanged = 'Sem gravação. Os dois ficheiros ficaram intactos.'
+                confirmed = '1/1 interrompida. 2/1 e 3/0 canceladas. 4/0 continua em espera.'
+                self.run_dialogue_cases(binary, folder, env, '--practice-batch', phrases,
+                                        (unchanged, unchanged, unchanged, confirmed))
+
     def test_native_reopening_and_saved_descriptions_agree_for_every_state_pair(self):
         from scripts import queue_recovery, queue_summary
 
@@ -977,19 +996,24 @@ class MetadataEndToEndTests(unittest.TestCase):
             cases = (('--practice', 1, ('Sem gravação.', 'Sem novos cancelamentos.',
                                        '3 | 1 | cancelled')),)
         for mode, count, outcomes in cases:
-            for last, result in enumerate(outcomes):
-                with self.subTest(mode=mode, steps=last):
-                    master, slave = os.openpty()
-                    try:
-                        with subprocess.Popen([binary, mode], stdin=slave, stdout=slave,
-                                              stderr=subprocess.PIPE, cwd=folder, env=env) as child:
-                            self.recovery_dialogue(child, master, count, last, result)
-                    finally:
-                        os.close(slave)
-                        os.close(master)
-                    self.assertEqual(list(folder.iterdir()), [])
+            self.run_dialogue_cases(binary, folder, env, mode, ('INTERROMPER 2', f'CANCELAR {count}'), outcomes)
 
-    def recovery_dialogue(self, child: subprocess.Popen, master: int, count: int,
+    def run_dialogue_cases(self, binary: Path, folder: Path, env: dict[str, str], mode: str,
+                           phrases: tuple[str, ...], outcomes: tuple[str, ...]) -> None:
+        self.assertEqual(len(outcomes), len(phrases) + 1)
+        for last, result in enumerate(outcomes):
+            with self.subTest(mode=mode, steps=last):
+                master, slave = os.openpty()
+                try:
+                    with subprocess.Popen([binary, mode], stdin=slave, stdout=slave,
+                                          stderr=subprocess.PIPE, cwd=folder, env=env) as child:
+                        self.recovery_dialogue(child, master, phrases, last, result)
+                finally:
+                    os.close(slave)
+                    os.close(master)
+                self.assertEqual(list(folder.iterdir()), [])
+
+    def recovery_dialogue(self, child: subprocess.Popen, master: int, phrases: tuple[str, ...],
                           last: int, result: str) -> None:
         import select
         import time
@@ -1007,7 +1031,7 @@ class MetadataEndToEndTests(unittest.TestCase):
                     self.fail(f'A demonstração terminou antes de {expected!r}')
 
         try:
-            for index, phrase in enumerate(('INTERROMPER 2', f'CANCELAR {count}')):
+            for index, phrase in enumerate(phrases):
                 receive(f'«{phrase}»')
                 reply = (phrase if last > index else 'q').encode() + b'\n'
                 self.assertEqual(os.write(master, reply), len(reply))

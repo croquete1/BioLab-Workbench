@@ -1,3 +1,5 @@
+mod batch;
+
 use super::*;
 use biolab_core::queue::scratch::{inspect_local, ScratchQueue};
 use biolab_core::workspace::TaskWorkspace;

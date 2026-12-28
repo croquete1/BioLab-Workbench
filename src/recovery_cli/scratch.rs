@@ -123,6 +123,17 @@ fn review_fields(value: &PublicationReview) -> String {
 
 pub(crate) fn plan(value: &RecoveryPlan) -> Result<String, CliError> {
     let mut fields = review_fields(value.publication());
+    if value.is_batch() {
+        let planned = value.planned();
+        write!(
+            fields,
+            r#""batch":true,"interrupt":{},"abandon":{},"cancel_waiting":{},"#,
+            value.before().running,
+            planned.abandoned,
+            planned.cancelled_waiting,
+        )
+        .expect("escrita em memória");
+    }
     fields.push_str(r#""decision_preview":true,"writes_performed":false,"changes":["#);
     for (index, change) in value.changes().iter().enumerate() {
         if index != 0 {
@@ -143,18 +154,43 @@ pub(crate) fn plan(value: &RecoveryPlan) -> Result<String, CliError> {
 }
 
 pub(crate) fn comparison(value: RecoveryComparison) -> Result<String, CliError> {
+    use biolab_core::queue::scratch::RecoveryItem;
     let outcome = match value.outcome {
         RecoveryMatch::Unchanged => "unchanged",
         RecoveryMatch::SettledOnly => "settled_only",
         RecoveryMatch::InterruptedOnly => "interrupted_only",
+        RecoveryMatch::AfterAbandon => "after_abandon",
+        RecoveryMatch::AfterCancelWaiting => "after_cancel_waiting",
         RecoveryMatch::Applied => "applied",
     };
-    report(
-        value.current,
-        &format!(
-            r#""decision_match":"{outcome}","writes_performed":false,"processes_confirmed_empty":false,""#,
-        ),
-    )
+    let mut fields = format!(
+        r#""decision_match":"{outcome}","writes_performed":false,"processes_confirmed_empty":false,""#,
+    );
+    if let Some(items) = value.remaining() {
+        fields.push_str(r#""remaining":["#);
+        for (index, item) in items.iter().enumerate() {
+            if index != 0 {
+                fields.push(',');
+            }
+            let verb = match item {
+                RecoveryItem::Hold(_) => "hold",
+                RecoveryItem::Abandon(_) => "abandon",
+                RecoveryItem::CancelWaiting(_) => "cancel-waiting",
+                RecoveryItem::RetryWatched(_) => {
+                    return Err(super::invalid("a retoma exige a testemunha original"))
+                }
+            };
+            let id = item.id();
+            write!(
+                fields,
+                r#"{{"action":"{verb}","job_id":{},"attempt":{}}}"#,
+                id.job_id, id.attempt
+            )
+            .expect("escrita em memória");
+        }
+        fields.push_str("],");
+    }
+    report(value.current, &fields)
 }
 
 pub(super) fn report(summary: ScratchSummary, fields: &str) -> Result<String, CliError> {

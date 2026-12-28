@@ -7,7 +7,7 @@ use biolab_core::{
     queue::{
         scratch::{
             check_recovery_decision, review_reopening, Finish, Publication, RecoveryAction,
-            RecoveryMatch, RecoveryPlan, ScratchQueue, SLOT_BYTES,
+            RecoveryItem, RecoveryMatch, RecoveryPlan, ScratchQueue, SLOT_BYTES,
         },
         ProcessCleanup, State,
     },
@@ -24,6 +24,111 @@ use std::process::ExitCode;
 type Result<T> = std::result::Result<T, Box<dyn Error>>;
 const EMPTY: ProcessCleanup = ProcessCleanup::ConfirmedEmpty;
 
+fn capture(path: &Path) -> Result<Vec<u8>> {
+    let mut previous = fs::read(path)?;
+    previous.extend_from_slice(b"===\n");
+    previous.extend(fs::read(path.with_extension("checkpoint.lock"))?);
+    Ok(previous)
+}
+
+fn confirmed(
+    path: &Path,
+    root: &Path,
+    action: RecoveryAction<'_>,
+    input: &mut impl io::BufRead,
+    output: &mut impl Write,
+) -> Result<bool> {
+    let previous = capture(path)?;
+    let plan = RecoveryPlan::prepare(path, root, action)?;
+    if !confirm_scratch(&plan, input, output)? {
+        if capture(path)? != previous {
+            return Err("os ficheiros mudaram durante a desistência".into());
+        }
+        return Ok(false);
+    }
+    let receipt = plan.record()?;
+    let checked =
+        check_recovery_decision(path, root, &previous, action)?.ok_or("publicação divergente")?;
+    if checked.outcome != RecoveryMatch::Applied
+        || checked.current != receipt.after
+        || checked
+            .remaining()
+            .is_some_and(|remaining| !remaining.is_empty())
+    {
+        return Err("recibo divergente".into());
+    }
+    writeln!(
+        output,
+        "Gravação e releitura confirmadas. Tarefas alteradas {}",
+        receipt.changed
+    )?;
+    Ok(true)
+}
+
+fn practice_batch() -> Result<()> {
+    if !(io::stdin().is_terminal() && io::stdout().is_terminal()) {
+        return Err("a prática exige um terminal".into());
+    }
+    let owner = TaskWorkspace::create(&std::env::temp_dir(), "batch-demo")?;
+    let root = owner.path().join("slots");
+    let path = owner.path().join("queue");
+    fs::create_dir(&root)?;
+    let mut store = ScratchQueue::create(&path, &root)?;
+    let ids = store.submit(&["keep", "abandon", "cancel", "other"])?;
+    let running = store.start(&[(ids[0], b"one"), (ids[1], b"two")])?;
+    let items = [
+        RecoveryItem::Hold(running[0].id()),
+        RecoveryItem::Abandon(running[1].id()),
+        RecoveryItem::CancelWaiting(AttemptId {
+            job_id: ids[2],
+            attempt: 0,
+        }),
+    ];
+    let other = store.jobs()[3].clone();
+    drop(store);
+    let mut output = io::stdout().lock();
+    writeln!(
+        output,
+        "Lote privado sem trabalhadores. A quarta tarefa fica fora da decisão."
+    )?;
+    let applied = confirmed(
+        &path,
+        &root,
+        RecoveryAction::Resolve(&items),
+        &mut io::stdin().lock(),
+        &mut output,
+    )?;
+    if applied {
+        let queue = ScratchQueue::open(&path, &root)?;
+        if queue.jobs().last() != Some(&other)
+            || !queue
+                .jobs()
+                .iter()
+                .map(|job| (job.attempts, job.state))
+                .eq([
+                    (1, State::Interrupted),
+                    (1, State::Cancelled),
+                    (0, State::Cancelled),
+                    (0, State::Queued),
+                ])
+        {
+            return Err("decisão de lote divergente".into());
+        }
+        writeln!(
+            output,
+            "1/1 interrompida. 2/1 e 3/0 canceladas. 4/0 continua em espera."
+        )?;
+    } else {
+        writeln!(output, "Sem gravação. Os dois ficheiros ficaram intactos.")?;
+    }
+    if fs::read_dir(&root)?.next().is_some() {
+        return Err("entrada inesperada na área".into());
+    }
+    owner.finish()?;
+    output.flush()?;
+    Ok(())
+}
+
 fn practice(path: &Path, root: &Path, unknown: AttemptId) -> Result<bool> {
     let mut input = io::stdin().lock();
     let mut output = io::stdout().lock();
@@ -39,26 +144,11 @@ fn practice(path: &Path, root: &Path, unknown: AttemptId) -> Result<bool> {
             "Sem novos cancelamentos.",
         ),
     ] {
-        let mut previous = fs::read(path)?;
-        previous.extend_from_slice(b"===\n");
-        previous.extend(fs::read(path.with_extension("checkpoint.lock"))?);
-        let plan = RecoveryPlan::prepare(path, root, action)?;
-        if !confirm_scratch(&plan, &mut input, &mut output)? {
+        if !confirmed(path, root, action, &mut input, &mut output)? {
             writeln!(output, "{stopped}")?;
             output.flush()?;
             return Ok(false);
         }
-        let receipt = plan.record()?;
-        let checked = check_recovery_decision(path, root, &previous, action)?
-            .ok_or("publicação divergente")?;
-        if checked.outcome != RecoveryMatch::Applied || checked.current != receipt.after {
-            return Err("recibo divergente".into());
-        }
-        writeln!(
-            output,
-            "Gravação e releitura confirmadas. Tarefas alteradas {}",
-            receipt.changed
-        )?;
     }
     Ok(true)
 }
@@ -167,6 +257,7 @@ fn run() -> Result<()> {
     match (args.next(), args.next()) {
         (None, None) => exercise(false),
         (Some(arg), None) if arg == "--practice" => exercise(true),
+        (Some(arg), None) if arg == "--practice-batch" => practice_batch(),
         #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
         (Some(arg), None) if arg == "--prove-tmpfs" => quota::prove(),
         _ => Err("argumentos inválidos".into()),

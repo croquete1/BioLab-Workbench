@@ -1,7 +1,7 @@
 //! Distingue a versão já visível, a interrupção automática da abertura
 //! e a decisão seguinte. A confirmação nunca é lida de um relatório.
 use super::{ask, next_page, state, BufRead, State, Write};
-use crate::queue::scratch::{Publication, PublicationChange, RecoveryPlan};
+use crate::queue::scratch::{DecisionStep, Publication, PublicationChange, RecoveryPlan};
 use std::io;
 
 fn confirm_text(
@@ -62,6 +62,55 @@ fn publication(
     confirm_text(input, output, choice)
 }
 
+fn batch(
+    plan: &RecoveryPlan,
+    input: &mut impl BufRead,
+    output: &mut impl Write,
+) -> io::Result<bool> {
+    let counts = plan.planned();
+    writeln!(output, "Confirme cada fase antes da primeira gravação. Uma falha posterior conserva as fases anteriores.")?;
+    for (step, verb, count) in [
+        (None, "INTERROMPER", plan.before().running),
+        (Some(DecisionStep::Abandon), "DESISTIR", counts.abandoned),
+        (
+            Some(DecisionStep::CancelWaiting),
+            "CANCELAR EM ESPERA",
+            counts.cancelled_waiting,
+        ),
+    ] {
+        if count == 0 {
+            continue;
+        }
+        let changes = plan.changes().iter().filter(|change| match step {
+            None => change.from == State::Running,
+            Some(action) => change.step() == Some(action),
+        });
+        for (index, change) in changes.enumerate() {
+            if !next_page(index, input, output)? {
+                return Ok(false);
+            }
+            let (from, to) = match step {
+                None => (State::Running, State::Interrupted),
+                Some(DecisionStep::Abandon) => (State::Interrupted, State::Cancelled),
+                Some(DecisionStep::CancelWaiting) => (State::Queued, State::Cancelled),
+                Some(DecisionStep::RetryWatched) => return Ok(false),
+            };
+            writeln!(
+                output,
+                "{}/{}  {} → {}",
+                change.id.job_id,
+                change.id.attempt,
+                state(from),
+                state(to)
+            )?;
+        }
+        if !confirm_text(input, output, &format!("{verb} {count}"))? {
+            return Ok(false);
+        }
+    }
+    Ok(true)
+}
+
 /// O chamador verifica o terminal, conserva o plano e só o consome depois
 /// da confirmação de todas as páginas, ainda sem ter efetuado uma escrita.
 pub fn confirm_scratch(
@@ -89,11 +138,14 @@ pub fn confirm_scratch(
         "Confira todas as alterações. Escreva q para desistir sem gravar."
     )?;
     let first = plan.changes().first();
-    if first.is_some_and(|change| change.to == State::Queued) {
+    if plan.retries().next().is_some() {
         return Ok(false);
     }
     if !publication(plan, input, output)? {
         return Ok(false);
+    }
+    if plan.is_batch() {
+        return batch(plan, input, output);
     }
     let Some(first) = first else {
         return Ok(matches!(

@@ -5,8 +5,8 @@ use crate::recovery_cli::scratch as reports;
 use biolab_core::queue::{
     parse_job_version,
     scratch::{
-        check_recovery_decision, RecoveryAction, RecoveryPlan, RecoveryStage, ScratchError,
-        MAX_PUBLICATION_BYTES, MAX_SLOTS,
+        check_recovery_decision, RecoveryAction, RecoveryItem, RecoveryPlan, RecoveryStage,
+        ScratchError, MAX_PUBLICATION_BYTES, MAX_SLOTS,
     },
     QueueError,
 };
@@ -24,6 +24,28 @@ enum Decision {
     Interrupt,
     Abandon(Vec<AttemptId>),
     CancelWaiting(Vec<AttemptId>),
+    Resolve(Vec<RecoveryItem>),
+}
+
+fn resolve(args: impl Iterator<Item = OsString>) -> Option<Decision> {
+    let mut items: Vec<RecoveryItem> = Vec::new();
+    for arg in args {
+        if items.len() == MAX_SLOTS {
+            return None;
+        }
+        let (action, version) = arg.to_str()?.split_once('/')?;
+        let id = parse_job_version(version)?;
+        if items.iter().any(|item| item.id().job_id == id.job_id) {
+            return None;
+        }
+        items.push(match action {
+            "hold" if id.attempt > 0 => RecoveryItem::Hold(id),
+            "abandon" if id.attempt > 0 => RecoveryItem::Abandon(id),
+            "cancel-waiting" => RecoveryItem::CancelWaiting(id),
+            _ => return None,
+        });
+    }
+    (!items.is_empty()).then_some(Decision::Resolve(items))
 }
 
 struct Request {
@@ -43,6 +65,7 @@ impl Request {
         let decision = match action.to_str()? {
             "settle" if args.next().is_none() => Decision::Settle,
             "interrupt" if args.next().is_none() => Decision::Interrupt,
+            "resolve" => resolve(args)?,
             "abandon" | "cancel-waiting" => {
                 let mut ids = Vec::new();
                 for arg in args {
@@ -79,6 +102,7 @@ impl Request {
             Decision::Interrupt => RecoveryAction::Interrupt,
             Decision::Abandon(ids) => RecoveryAction::Abandon(ids),
             Decision::CancelWaiting(ids) => RecoveryAction::CancelWaiting(ids),
+            Decision::Resolve(items) => RecoveryAction::Resolve(items),
         }
     }
 
@@ -143,6 +167,7 @@ pub(crate) fn record(
         Ok(false) => return failure(errors, 4, "decisão abandonada sem gravar"),
         Err(_) => return failure(errors, 1, "falha no terminal antes de gravar"),
     }
+    let batch = plan.is_batch();
     let saved = match plan.record() {
         Ok(receipt) => receipt,
         Err(error) => {
@@ -154,6 +179,14 @@ pub(crate) fn record(
                 ) => 3,
                 _ => AFTER_WRITE,
             };
+            if batch && code == AFTER_WRITE {
+                let progress = error.confirmed;
+                let message = format!(
+                    "{} Alterações confirmadas nesta chamada. Interrupções {} · Desistências {} · Cancelamentos em espera {}. Confira a fila antes de repetir.",
+                    error, error.newly_interrupted, progress.abandoned, progress.cancelled_waiting
+                );
+                return failure(errors, code, &message);
+            }
             return failure(errors, code, &error.to_string());
         }
     };
