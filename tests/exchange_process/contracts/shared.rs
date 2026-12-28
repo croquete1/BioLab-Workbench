@@ -2,6 +2,10 @@
 //! do supervisor e o dono da fila podem desaparecer em qualquer ordem.
 #[path = "shared/batch.rs"]
 mod batch;
+#[path = "shared/commands.rs"]
+mod commands;
+#[path = "shared/continuity.rs"]
+mod continuity;
 #[path = "shared/live.rs"]
 mod live;
 #[path = "shared/outcomes.rs"]

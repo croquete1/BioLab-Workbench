@@ -2,9 +2,11 @@
 //! qualquer descritor das reservas. Não se cria uma testemunha a partir do
 //! relatório, do PID ou de uma tentativa que já esteja interrompida.
 mod delivery;
+mod progress;
 pub use delivery::{
     DeliveryChoice, DeliveryGuard, DeliveryResult, EchoDelivery, StoppedDelivery, StoppingDelivery,
 };
+use progress::Progress;
 
 use super::{echo_request, EchoQueue, Job, LossReview, ProcessCleanup, ScratchError, State};
 use crate::queue::{storage::StorageSite, QueueError, RecoveryError};
@@ -31,6 +33,7 @@ pub struct EchoWatch<'a> {
     witness: &'a mut Child,
     phase: Phase,
     target: Job,
+    progress: Progress,
     site: StorageSite,
     root: FileId,
     path: std::path::PathBuf,
@@ -110,13 +113,6 @@ fn status(child: &mut Child) -> Result<Option<ExitStatus>, ScratchError> {
 impl EchoWatch<'_> {
     /// Ligar uma única mensagem de prontidão à publicação em curso.
     pub fn ready(&mut self, signal: &mut WatchChannel) -> Result<(), ScratchError> {
-        self.ready_publication(signal).map(drop)
-    }
-
-    fn ready_publication(
-        &mut self,
-        signal: &mut WatchChannel,
-    ) -> Result<crate::queue::storage::RunningPublication, ScratchError> {
         let waiting = self.phase == Phase::Waiting;
         self.phase = Phase::Closed;
         if !waiting
@@ -135,12 +131,13 @@ impl EchoWatch<'_> {
         let publication = self
             .site
             .observe_running(&self.path, self.root, &self.kind, &active)?;
+        self.progress.ready(publication)?;
         if status(self.witness)?.is_some() || Instant::now() >= self.deadline {
             return Err(unconfirmed());
         }
         signal.phase = ChannelPhase::Accepted;
         self.phase = Phase::Active;
-        Ok(publication)
+        Ok(())
     }
 
     /// Sondagem sem espera e sem abrir outro processo pelo número de PID.
@@ -184,8 +181,10 @@ impl EchoWatch<'_> {
         &mut self,
         review: &super::ScratchReopeningReview,
         job: &Job,
+        original: &[Job],
     ) -> Result<(), ScratchError> {
         self.check_site(review)?;
+        self.progress.check_review(&self.path, review, original)?;
         if self.target != *job {
             return Err(ScratchError::Selection);
         }
@@ -286,6 +285,7 @@ impl EchoQueue {
                 witness,
                 phase: Phase::Waiting,
                 target,
+                progress: Progress::Bound(self.jobs().into()),
                 site,
                 root,
                 binding,
@@ -319,21 +319,24 @@ impl EchoQueue {
                 return Err(ScratchError::Selection);
             }
             tree.require_empty()?;
+            watch.progress.check_reopened(&self.store.queue)?;
             watch.require_success()?;
         }
         Ok(())
     }
 
-    pub(in crate::queue::scratch) fn prepare_watched(
-        &mut self,
+    pub(in crate::queue::scratch) fn prepare_watched<'a>(
+        &'a mut self,
         items: &mut [(&LossReview, &mut EchoWatch<'_>, ProcessCleanup)],
-    ) -> Result<WatchedRecovery<'_>, ScratchError> {
+        idle: Option<&'a super::DeliveryLease>,
+    ) -> Result<WatchedRecovery<'a>, ScratchError> {
         self.check_watched(items)?;
-        let idle = self.idle()?;
-        Ok(WatchedRecovery {
-            queue: self,
-            _idle: idle,
-        })
+        match (&self.shared, idle) {
+            (Some(owner), Some(guard)) => guard.check_owner(owner)?,
+            (None, None) => {}
+            _ => return Err(ScratchError::Selection),
+        }
+        Ok(WatchedRecovery { queue: self, idle })
     }
 
     /// Após perda da abertura, uma declaração de árvore vazia não basta.
@@ -342,7 +345,9 @@ impl EchoQueue {
         &mut self,
         items: &mut [(&LossReview, &mut EchoWatch<'_>, ProcessCleanup)],
     ) -> Result<(), ScratchError> {
-        self.prepare_watched(items)?.publish(items)
+        self.store.check_reviews(items.iter().map(|(r, _, _)| *r))?;
+        let idle = self.idle()?;
+        self.prepare_watched(items, idle.as_ref())?.publish(items)
     }
 }
 
@@ -350,7 +355,7 @@ impl EchoQueue {
 // sob bloqueio, as desistências e a única publicação das retomas.
 pub(in crate::queue::scratch) struct WatchedRecovery<'a> {
     queue: &'a mut EchoQueue,
-    _idle: Option<crate::queue::scratch::Lease>,
+    idle: Option<&'a super::DeliveryLease>,
 }
 
 impl WatchedRecovery<'_> {
@@ -363,8 +368,8 @@ impl WatchedRecovery<'_> {
         items: &mut [(&LossReview, &mut EchoWatch<'_>, ProcessCleanup)],
     ) -> Result<(), ScratchError> {
         self.queue.check_watched(items)?;
-        if let Some(shared) = &self.queue.shared {
-            shared.check_locked_delivery()?;
+        if let Some(guard) = self.idle {
+            guard.verify()?;
         }
         let observed = items
             .iter()

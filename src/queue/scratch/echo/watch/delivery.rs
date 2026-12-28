@@ -27,7 +27,6 @@ pub struct EchoDelivery<'a> {
     watch: EchoWatch<'a>,
     started: Instant,
     choice: Option<DeliveryChoice>,
-    cancelling: Option<Box<crate::queue::storage::RunningPublication>>,
 }
 
 impl EchoDelivery<'_> {
@@ -43,10 +42,7 @@ impl EchoDelivery<'_> {
         if self.choice.is_some() {
             return Err(ScratchError::Selection);
         }
-        let publication = self.watch.ready_publication(signal)?;
-        if choice == DeliveryChoice::Cancel {
-            self.cancelling = Some(Box::new(publication));
-        }
+        self.watch.ready(signal)?;
         let mut command = [0; 5];
         command[0] = match choice {
             DeliveryChoice::Continue => b'G',
@@ -147,7 +143,6 @@ impl EchoQueue {
                 watch,
                 started,
                 choice: None,
-                cancelling: None,
             },
             channel,
         ))

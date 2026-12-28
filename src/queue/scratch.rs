@@ -20,7 +20,7 @@ mod recovery;
 pub use recovery::{
     check_recovery_decision, check_recovery_decision_from_file, DecisionCounts, DecisionStep,
     RecoveryAction, RecoveryCapture, RecoveryChange, RecoveryComparison, RecoveryFailure,
-    RecoveryItem, RecoveryMatch, RecoveryPlan, RecoveryReceipt, RecoveryStage,
+    RecoveryItem, RecoveryMatch, RecoveryPlan, RecoveryReceipt, RecoveryStage, WatchedCapture,
 };
 mod slot;
 #[cfg(test)]

@@ -20,6 +20,8 @@ COMMON = {
     'doc:biolab_core': frozenset((
     )),
     'src/lib.rs': frozenset((
+        'queue::scratch::echo::watch::progress::tests::a_new_tail_must_follow_the_existing_ids_and_cannot_create_exhausted_waiting_jobs',
+        'queue::scratch::echo::watch::progress::tests::continuity_matches_the_queue_graph_up_to_the_last_attempt',
         'queue::tests::a_divergent_candidate_is_preserved_instead_of_confirming_its_original_bytes',
         'queue::tests::a_replaced_candidate_is_never_published_or_removed_on_failure',
         'queue::tests::guarded_attempts_share_the_marker_without_retaining_the_lock',
@@ -594,6 +596,13 @@ COMMON = {
         'substitute_with_a_copied_marker_is_not_the_same_directory',
     )),
     'tests/exchange_process.rs': frozenset((
+        'contracts::disposable::shared::continuity::a_competing_delivery_lease_blocks_reopening_before_the_first_write',
+        'contracts::disposable::shared::continuity::a_consistent_pair_with_a_replaced_waiting_key_cannot_use_an_old_native_exit',
+        'contracts::disposable::shared::continuity::a_real_submission_after_readiness_survives_the_interruption_and_resume',
+        'contracts::disposable::shared::continuity::a_residual_delivery_blocks_even_the_first_interruption_of_the_watched_batch',
+        'contracts::disposable::shared::continuity::capture::neither_text_nor_a_substituted_copy_can_authorize_the_first_write',
+        'contracts::disposable::shared::continuity::capture::the_original_exit_is_required_both_for_the_copy_and_to_resume_the_remaining_step',
+        'contracts::disposable::shared::continuity::reopening_before_retry_still_requires_the_siblings_observed_at_readiness',
         'contracts::disposable::shared::a_reply_obtained_in_another_directory_cannot_complete_a_shared_attempt',
         'contracts::disposable::shared::live::a_reversed_decision_or_a_lost_cleanup_never_publishes_success_or_cancellation',
         'contracts::disposable::shared::live::cancel_during_native_input_then_use_the_same_reservation_for_the_next_worker',

@@ -13,7 +13,7 @@ use super::{
     review_reopening, AttemptId, Job, LossReview, ProcessCleanup, Publication, QueueError,
     ScratchError, ScratchQueue, ScratchReopeningReview, ScratchSummary, State, MAX_SLOTS,
 };
-pub use capture::{check_recovery_decision_from_file, RecoveryCapture};
+pub use capture::{check_recovery_decision_from_file, RecoveryCapture, WatchedCapture};
 pub use comparison::{check_recovery_decision, RecoveryComparison, RecoveryMatch};
 use std::fmt;
 use std::path::Path;
@@ -230,7 +230,7 @@ impl RecoveryPlan {
         if self.projection.retries() {
             return Err(RecoveryFailure::rejected(ScratchError::Selection));
         }
-        self.check_saved().map_err(RecoveryFailure::rejected)?;
+        self.check_evidence().map_err(RecoveryFailure::rejected)?;
         let before = self.before();
         let mut echo;
         let mut direct;
@@ -252,14 +252,18 @@ impl RecoveryPlan {
     /// Os pares seguem a ordem de retries() e cada testemunha é verificada
     /// antes da abertura e novamente sob o bloqueio da própria fila.
     pub fn resume(
-        self,
+        mut self,
         contract: &EchoContract,
         witnesses: &mut [(&mut EchoWatch<'_>, ProcessCleanup)],
     ) -> Result<(EchoQueue, RecoveryReceipt), RecoveryFailure> {
         let before = self.before();
         self.check_witnesses(witnesses)
             .map_err(RecoveryFailure::rejected)?;
-        self.check_saved().map_err(RecoveryFailure::rejected)?;
+        self.check_evidence().map_err(RecoveryFailure::rejected)?;
+        self.review
+            .claim_delivery()
+            .map_err(RecoveryFailure::rejected)?;
+        self.check_evidence().map_err(RecoveryFailure::rejected)?;
         let mut queue =
             EchoQueue::open_plan(&self.review, contract).map_err(RecoveryFailure::opening)?;
         let receipt = self.retry_opened(&mut queue, before, witnesses)?;
@@ -273,11 +277,12 @@ impl RecoveryPlan {
         if witnesses.is_empty() || witnesses.len() != self.retries().count() {
             return Err(ScratchError::Selection);
         }
+        let original = self.review.original_jobs()?;
         for (id, (watch, cleanup)) in self.retries().zip(witnesses) {
             cleanup.require_empty()?;
             let mut job = self.projection.job(id)?.clone();
             job.state = State::Interrupted;
-            watch.check_recovery(&self.review, &job)?;
+            watch.check_recovery(&self.review, &job, &original)?;
         }
         Ok(())
     }
@@ -318,7 +323,7 @@ impl RecoveryPlan {
                 continue;
             }
             let failed = |error| RecoveryFailure::decision(error, before, step, confirmed);
-            self.check_saved().map_err(failed)?;
+            self.check_evidence().map_err(failed)?;
             if step == DecisionStep::Abandon {
                 let reviews = self.projection.reviews(store, step).map_err(failed)?;
                 store
@@ -349,10 +354,12 @@ impl RecoveryPlan {
             .reviews(&mut queue.store, step)
             .map_err(preflight)?;
         let mut items = watched(&reviews, witnesses);
-        let mut recovery = queue.prepare_watched(&mut items).map_err(preflight)?;
+        let mut recovery = queue
+            .prepare_watched(&mut items, self.review.delivery())
+            .map_err(preflight)?;
         let mut confirmed = self.cancellations(recovery.store(), before)?;
         let failed = |error| RecoveryFailure::decision(error, before, step, confirmed);
-        self.check_saved().map_err(failed)?;
+        self.check_evidence().map_err(failed)?;
         let reviews = self
             .projection
             .reviews(recovery.store(), step)
@@ -374,7 +381,7 @@ impl RecoveryPlan {
             ..RecoveryFailure::new(RecoveryStage::Verification, error, before.running)
         };
         store.check().map_err(failed)?;
-        self.check_saved().map_err(failed)?;
+        self.check_evidence().map_err(failed)?;
         if self.projection.jobs != store.jobs() {
             return Err(failed(QueueError::DocumentChanged.into()));
         }

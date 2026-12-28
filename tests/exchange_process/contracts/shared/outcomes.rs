@@ -1,35 +1,17 @@
 //! Percurso do supervisor fixo até ao consumidor de recursos. Os dados
 //! sintéticos de inventário são separados da máquina em que o teste corre.
 use super::super::{confirmed, exited, frame, probe, Store, BOUNDED};
+use super::commands::{core, run};
 use super::{create, data, live, open, prepare, EMPTY, SLOT_BYTES};
 use crate::contracts::envelope::pack;
-use crate::{finish_fixture, fixture_python, local_command, ChildGuard, Invocation};
+use crate::{fixture_python, local_command, Invocation};
 use biolab_core::exchange::{Request, Status};
 use biolab_core::queue::fixture::{Completion, LogReviewError};
 use biolab_core::queue::scratch::echo::{DeliveryChoice, EchoOutcomes, EchoReply, EchoReviewError};
 use biolab_core::queue::State;
 use std::fs;
-use std::io::{self, Read, Write};
+use std::io::{self, Read};
 use std::path::Path;
-use std::process::Command;
-
-fn run(command: &mut Command, payload: &[u8]) -> Invocation {
-    let mut child = ChildGuard(Some(command.spawn().unwrap()));
-    let mut input = child.0.as_mut().unwrap().stdin.take().unwrap();
-    let data = payload.to_vec();
-    let writing = std::thread::spawn(move || input.write_all(&data));
-    let result = finish_fixture(child);
-    let written = writing.join().unwrap();
-    if result.status.success() {
-        written.unwrap();
-    }
-    assert!(!result.stdout_over_limit);
-    result
-}
-
-fn core() -> Command {
-    local_command(Path::new(env!("CARGO_BIN_EXE_biolab-core")))
-}
 
 fn resources(store: &Store, report: &str, format: &str) -> String {
     let catalog = run(core().args(["describe-adapter-catalog", "1"]), BOUNDED);

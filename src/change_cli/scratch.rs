@@ -29,7 +29,12 @@ enum Decision {
     Resolve(Vec<RecoveryItem>),
 }
 
-fn resolve(args: impl Iterator<Item = OsString>) -> Option<Decision> {
+enum Purpose {
+    Decide,
+    Compare,
+}
+
+fn resolve(args: impl Iterator<Item = OsString>, purpose: Purpose) -> Option<Decision> {
     let mut items: Vec<RecoveryItem> = Vec::new();
     for arg in args {
         if items.len() == MAX_SLOTS {
@@ -42,6 +47,9 @@ fn resolve(args: impl Iterator<Item = OsString>) -> Option<Decision> {
         }
         items.push(match action {
             "hold" if id.attempt > 0 => RecoveryItem::Hold(id),
+            "retry-watched" if matches!(purpose, Purpose::Compare) && id.attempt > 0 => {
+                RecoveryItem::RetryWatched(id)
+            }
             "abandon" if id.attempt > 0 => RecoveryItem::Abandon(id),
             "cancel-waiting" => RecoveryItem::CancelWaiting(id),
             _ => return None,
@@ -69,7 +77,11 @@ struct Request {
 }
 
 impl Request {
-    fn parse(mut args: impl Iterator<Item = OsString>) -> Option<Self> {
+    fn parse(args: impl Iterator<Item = OsString>) -> Option<Self> {
+        Self::parse_for(args, Purpose::Decide)
+    }
+
+    fn parse_for(mut args: impl Iterator<Item = OsString>, purpose: Purpose) -> Option<Self> {
         if args.next()? != SCHEMA_VERSION {
             return None;
         }
@@ -84,10 +96,10 @@ impl Request {
         let decision = match action.to_str()? {
             "settle" if args.next().is_none() => Decision::Settle,
             "interrupt" if args.next().is_none() => Decision::Interrupt,
-            "resolve" => resolve(args)?,
+            "resolve" => resolve(args, purpose)?,
             "resolve-after" if matches!(file, PairFile::None) => {
                 file = PairFile::Continue(next_path(&mut args)?);
-                resolve(args)?
+                resolve(args, Purpose::Decide)?
             }
             "abandon" | "cancel-waiting" => {
                 let mut ids = Vec::new();
@@ -199,7 +211,7 @@ pub(crate) fn check(
     args: impl Iterator<Item = OsString>,
     input: &mut impl Read,
 ) -> Result<String, CliError> {
-    let request = Request::parse(args).ok_or_else(|| invalid(USAGE))?;
+    let request = Request::parse_for(args, Purpose::Compare).ok_or_else(|| invalid(USAGE))?;
     let compared = match &request.file {
         PairFile::None => {
             let previous = read_bounded(input, MAX_PUBLICATION_BYTES)?;

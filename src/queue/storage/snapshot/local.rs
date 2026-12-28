@@ -7,8 +7,8 @@ use super::{
 use crate::queue::{
     compare_reopening, pending_attempts,
     scratch::{
-        echo::{shared_directories, EchoContract},
-        Kind,
+        echo::{shared_directories, DeliveryLease, EchoContract},
+        Kind, ScratchError,
     },
     storage::{
         read_opened, scratch_header, storage_parent, verify_bytes, Checkpoint, FileId, Image,
@@ -178,6 +178,7 @@ pub struct ScratchReopeningReview {
     publication: PublicationReview,
     pending: Vec<PendingAttempt>,
     originals: Originals,
+    delivery: Option<DeliveryLease>,
     pub(in crate::queue::storage) baseline: Option<FileId>,
 }
 
@@ -194,6 +195,7 @@ pub fn review_reopening(path: &Path, root: &Path) -> Result<ScratchReopeningRevi
         publication,
         pending,
         originals,
+        delivery: None,
         baseline: None,
     })
 }
@@ -230,6 +232,13 @@ impl ScratchReopeningReview {
             return Err(QueueError::DocumentChanged);
         }
         Ok(bytes)
+    }
+
+    pub(in crate::queue) fn same_document(
+        &self,
+        previous: &super::super::RunningPublication,
+    ) -> bool {
+        self.originals.file == previous.file
     }
 
     pub(in crate::queue) fn original_jobs(&self) -> Result<Vec<Job>, QueueError> {
@@ -288,6 +297,28 @@ impl ScratchReopeningReview {
         Ok(())
     }
 
+    // A reabertura administrativa também serve quando há um supervisor
+    // ativo. Só a retoma exige exclusão antes da primeira escrita.
+    pub(in crate::queue) fn claim_delivery(&mut self) -> Result<(), ScratchError> {
+        if let Kind::SharedEcho(_, directories) = &self.originals.kind {
+            self.recheck()?;
+            if self
+                .publication
+                .local
+                .and_then(|local| local.delivery_has_entries)
+                != Some(false)
+            {
+                return Err(ScratchError::UnexpectedEntry);
+            }
+            self.delivery = Some(directories.idle(|_| {})?);
+        }
+        Ok(())
+    }
+
+    pub(in crate::queue) fn delivery(&self) -> Option<&DeliveryLease> {
+        self.delivery.as_ref()
+    }
+
     pub(in crate::queue) fn check_layout(&self) -> Result<(), QueueError> {
         let local = self.publication.local.ok_or(QueueError::BindingMismatch)?;
         let root = &self.originals.root;
@@ -297,7 +328,11 @@ impl ScratchReopeningReview {
         {
             return Err(QueueError::BindingMismatch);
         }
-        if let Some(occupied) = local.delivery_has_entries {
+        if let Some(guard) = &self.delivery {
+            // Em Windows a própria guarda cria scratch.active. Verificar
+            // o conteúdo integral sob exclusão, incluindo esse marcador.
+            guard.verify().map_err(|_| QueueError::BindingMismatch)?;
+        } else if let Some(occupied) = local.delivery_has_entries {
             if has_entries(&root.join("delivery"))? != occupied {
                 return Err(QueueError::BindingMismatch);
             }
@@ -399,6 +434,7 @@ pub(in crate::queue) fn compare_settled<T>(
             publication,
             pending,
             originals,
+            delivery: None,
             baseline: Some(original.file),
         };
         (result, review)

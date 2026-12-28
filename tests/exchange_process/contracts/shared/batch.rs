@@ -87,7 +87,14 @@ fn one_live_witness_settles_only_its_attempt_after_losing_all_shared_reservation
         .is_err());
     assert_eq!(before, store.pair());
     let stale = plan(&store, &selection);
-    let (queue, receipt) = plan(&store, &selection)
+    let copy = store.queue.with_extension("before.tsv");
+    let capture = plan(&store, &selection).preserve_for_resume(&copy).unwrap();
+    assert_eq!(capture.plan().before().running, SHARED_QUEUE_SLOTS);
+    assert!(!copy.exists());
+    let saved = capture.save(&mut [(&mut watch, EMPTY)]).unwrap();
+    assert_eq!(std::fs::read(&copy).unwrap(), before);
+    assert_eq!(before, store.pair());
+    let (queue, receipt) = saved
         .resume(&contract(), &mut [(&mut watch, EMPTY)])
         .unwrap();
     let decisions = DecisionCounts {
@@ -120,6 +127,7 @@ fn one_live_witness_settles_only_its_attempt_after_losing_all_shared_reservation
     .unwrap();
     assert_eq!(checked.outcome, RecoveryMatch::Applied);
     assert_eq!(checked.current, receipt.after);
+    assert_eq!(std::fs::read(&copy).unwrap(), before);
     let settled = store.pair();
     assert!(stale
         .resume(&contract(), &mut [(&mut watch, EMPTY)])

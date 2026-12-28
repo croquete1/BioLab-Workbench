@@ -44,7 +44,6 @@ impl EchoQueue {
             watch,
             started,
             choice: None,
-            cancelling: None,
         };
         Ok((DeliveryGuard(delivery), signal))
     }
@@ -71,8 +70,15 @@ impl<'child> EchoDelivery<'child> {
     fn check_plan(&self, plan: &RecoveryPlan) -> Result<(), ScratchError> {
         let review = plan.check_stop(self.target())?;
         self.watch.check_site(review)?;
-        if let Some(publication) = &self.cancelling {
-            publication.check(&self.watch.path, review)?;
+        if self.choice == Some(DeliveryChoice::Cancel) {
+            self.watch
+                .progress
+                .publication()?
+                .check(&self.watch.path, review)?;
+        } else {
+            self.watch
+                .progress
+                .check_review(&self.watch.path, review, &review.original_jobs()?)?;
         }
         Ok(())
     }
@@ -90,7 +96,7 @@ impl<'child> EchoDelivery<'child> {
     /// Rever a paragem já decidida sem depender de uma lista fornecida
     /// pelo processo perdido. A revisão não envia comandos.
     pub fn preview_cancellation(&self) -> Result<RecoveryPlan, ScratchError> {
-        if self.choice != Some(DeliveryChoice::Cancel) || self.cancelling.is_none() {
+        if self.choice != Some(DeliveryChoice::Cancel) {
             return Err(ScratchError::Selection);
         }
         self.preview_stop()
@@ -102,7 +108,7 @@ impl<'child> EchoDelivery<'child> {
         self,
         plan: RecoveryPlan,
     ) -> Result<StoppingDelivery<'child>, ScratchError> {
-        if self.choice != Some(DeliveryChoice::Cancel) || self.cancelling.is_none() {
+        if self.choice != Some(DeliveryChoice::Cancel) {
             return Err(ScratchError::Selection);
         }
         self.check_plan(&plan)?;

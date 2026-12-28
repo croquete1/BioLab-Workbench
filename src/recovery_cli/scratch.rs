@@ -167,6 +167,12 @@ pub(crate) fn comparison(value: RecoveryComparison) -> Result<String, CliError> 
         r#""decision_match":"{outcome}","writes_performed":false,"processes_confirmed_empty":false,""#,
     );
     if let Some(items) = value.remaining() {
+        if items
+            .iter()
+            .any(|item| matches!(item, RecoveryItem::RetryWatched(_)))
+        {
+            fields.push_str(r#""requires_original_witness":true,"#);
+        }
         fields.push_str(r#""remaining":["#);
         for (index, item) in items.iter().enumerate() {
             if index != 0 {
@@ -176,9 +182,7 @@ pub(crate) fn comparison(value: RecoveryComparison) -> Result<String, CliError> 
                 RecoveryItem::Hold(_) => "hold",
                 RecoveryItem::Abandon(_) => "abandon",
                 RecoveryItem::CancelWaiting(_) => "cancel-waiting",
-                RecoveryItem::RetryWatched(_) => {
-                    return Err(super::invalid("a retoma exige a testemunha original"))
-                }
+                RecoveryItem::RetryWatched(_) => "retry-watched",
             };
             let id = item.id();
             write!(

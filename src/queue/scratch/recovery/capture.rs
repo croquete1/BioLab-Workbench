@@ -1,7 +1,8 @@
 //! O par guardado é uma fotografia privada do que foi revisto. A abertura
 //! para escrita continua a exigir os originais, o bloqueio e o plano local.
 use super::{
-    check_recovery_decision, RecoveryAction, RecoveryComparison, RecoveryPlan, ScratchError,
+    check_recovery_decision, EchoWatch, ProcessCleanup, RecoveryAction, RecoveryComparison,
+    RecoveryPlan, ScratchError,
 };
 use crate::queue::history::{Destination, HistoryError, Input};
 use crate::queue::scratch::MAX_PUBLICATION_BYTES;
@@ -16,11 +17,48 @@ pub struct RecoveryCapture {
     destination: Destination,
 }
 
+/// Uma cópia para retoma não dispensa as observações originais em memória.
+#[must_use]
+pub struct WatchedCapture(RecoveryCapture);
+
+impl WatchedCapture {
+    pub fn plan(&self) -> &RecoveryPlan {
+        self.0.plan()
+    }
+
+    /// A cópia preserva os dois documentos, nunca as credenciais de retoma.
+    /// O plano devolvido exige nova conferência das testemunhas em resume.
+    pub fn save(
+        self,
+        witnesses: &mut [(&mut EchoWatch<'_>, ProcessCleanup)],
+    ) -> Result<RecoveryPlan, HistoryError> {
+        self.plan()
+            .check_witnesses(witnesses)
+            .map_err(|_| HistoryError::DifferentContext)?;
+        self.0.save()
+    }
+}
+
 impl RecoveryPlan {
     /// Associar um destino novo ao plano original, antes do diálogo.
     /// A continuação conserva o par inicial. Nunca o substituir neste passo.
     pub fn preserve_before(self, path: &Path) -> Result<RecoveryCapture, HistoryError> {
-        if self.saved.is_some() || self.review.has_baseline() || self.projection.retries() {
+        if self.projection.retries() {
+            return Err(HistoryError::DifferentContext);
+        }
+        self.capture(path)
+    }
+
+    /// Preparar a preservação da imagem original de uma decisão supervisionada.
+    pub fn preserve_for_resume(self, path: &Path) -> Result<WatchedCapture, HistoryError> {
+        if !self.projection.retries() {
+            return Err(HistoryError::DifferentContext);
+        }
+        self.capture(path).map(WatchedCapture)
+    }
+
+    fn capture(self, path: &Path) -> Result<RecoveryCapture, HistoryError> {
+        if self.saved.is_some() || self.review.has_baseline() {
             return Err(HistoryError::DifferentContext);
         }
         let destination = Destination::new(path, self.review.outer_root(), ".tsv")?;

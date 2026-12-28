@@ -45,6 +45,26 @@ fn check_layout(root: &Path) -> Result<(), ScratchError> {
     Ok(())
 }
 
+/// A identidade da pasta acompanha a exclusão, inclusive quando a nova
+/// abertura precisa da reserva antes de poder interromper as tarefas.
+pub(in crate::queue) struct DeliveryLease {
+    directories: Arc<SharedDirectories>,
+    _lease: Lease,
+}
+
+impl DeliveryLease {
+    pub(in crate::queue) fn verify(&self) -> Result<(), ScratchError> {
+        self.directories.check_locked_delivery()
+    }
+
+    pub(super) fn check_owner(&self, owner: &Shared) -> Result<(), ScratchError> {
+        if owner.directories != self.directories {
+            return Err(ScratchError::Selection);
+        }
+        self.verify()
+    }
+}
+
 impl SharedDirectories {
     pub(in crate::queue) fn retain(
         &self,
@@ -96,17 +116,20 @@ impl SharedDirectories {
         check_directory(&self.directory.join("delivery"), true, std::iter::empty())
     }
 
-    pub(super) fn idle(
-        &self,
+    pub(in crate::queue) fn idle(
+        self: &Arc<Self>,
         mut on_layout_error: impl FnMut(&ScratchError),
-    ) -> Result<Lease, ScratchError> {
+    ) -> Result<DeliveryLease, ScratchError> {
         let delivery = self.directory.join("delivery");
         self.verify().inspect_err(&mut on_layout_error)?;
         check_directory(&delivery, false, std::iter::empty())?;
         let lease = Lease::acquire(&delivery)?;
         self.verify().inspect_err(on_layout_error)?;
         check_directory(&delivery, true, std::iter::empty())?;
-        Ok(lease)
+        Ok(DeliveryLease {
+            directories: Arc::clone(self),
+            _lease: lease,
+        })
     }
 }
 
@@ -122,11 +145,10 @@ impl Shared {
         self.directories.verify()
     }
 
-    pub(super) fn check_locked_delivery(&self) -> Result<(), ScratchError> {
-        self.directories.check_locked_delivery()
-    }
-
-    fn idle(&self, on_layout_error: impl FnMut(&ScratchError)) -> Result<Lease, ScratchError> {
+    fn idle(
+        &self,
+        on_layout_error: impl FnMut(&ScratchError),
+    ) -> Result<DeliveryLease, ScratchError> {
         self.directories.idle(on_layout_error)
     }
 
@@ -204,7 +226,7 @@ impl EchoQueue {
         Ok(queue)
     }
 
-    pub(super) fn idle(&mut self) -> Result<Option<Lease>, ScratchError> {
+    pub(super) fn idle(&mut self) -> Result<Option<DeliveryLease>, ScratchError> {
         self.shared
             .as_ref()
             .map(|shared| shared.idle(|error| self.store.note_layout_error(error)))

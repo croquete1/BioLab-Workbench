@@ -46,11 +46,14 @@ impl RecoveryPlan {
             return Err(QueueError::BindingMismatch.into());
         }
         plan.saved = Some(saved);
-        plan.check_saved()?;
+        plan.check_evidence()?;
         Ok(plan)
     }
 
-    pub(super) fn check_saved(&self) -> Result<(), ScratchError> {
+    pub(super) fn check_evidence(&self) -> Result<(), ScratchError> {
+        if let Some(guard) = self.review.delivery() {
+            guard.verify()?;
+        }
         if let Some(saved) = &self.saved {
             saved
                 .verify(self.review.outer_root())

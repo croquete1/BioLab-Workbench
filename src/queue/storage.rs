@@ -121,6 +121,14 @@ pub(super) struct RunningPublication {
 }
 
 impl RunningPublication {
+    pub(super) fn jobs(&self) -> Result<Vec<Job>, QueueError> {
+        Ok(snapshot::Document::parse(&self.bytes)?.jobs)
+    }
+
+    pub(super) fn matches(&self, origin: Origin) -> bool {
+        self.file == origin.file
+    }
+
     pub(super) fn check(
         &self,
         path: &Path,

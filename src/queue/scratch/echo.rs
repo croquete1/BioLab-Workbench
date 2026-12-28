@@ -6,7 +6,7 @@ mod watch;
 pub use report::{EchoOutcome, EchoOutcomes, EchoReply, EchoReviewError};
 pub(super) use shared::Shared;
 pub use shared::SHARED_QUEUE_SLOTS;
-pub(in crate::queue) use shared::{shared_directories, SharedDirectories};
+pub(in crate::queue) use shared::{shared_directories, DeliveryLease, SharedDirectories};
 pub use watch::{
     DeliveryChoice, DeliveryGuard, DeliveryResult, EchoDelivery, EchoWatch, StoppedDelivery,
     StoppingDelivery, WatchChannel,
