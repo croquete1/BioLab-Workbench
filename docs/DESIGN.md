@@ -24,7 +24,7 @@ Os valores em píxeis pressupõem uma raiz de 16 px. Usar as variáveis em `rem`
 | Margens, preenchimento das secções e intervalo entre secções | `--gutter`, `--inset` e `--gap` valem 16 px. Até 30 rem, inclusive, passam a 12 px. |
 | Secções | Uma borda de 1 px, raio de 8 px. O primeiro título começa no limite do preenchimento. Evitar somar a margem predefinida do navegador. |
 | Conteúdo relacionado | 8 px entre rótulo e campo ou entre linhas de um artigo. 12 px entre blocos. 16 px entre grupos do formulário. |
-| Controlos | Altura mínima de 44 px. Reservar espaço para o foco de 3 px e afastamento de 3 px. |
+| Controlos | Altura mínima de 44 px. Reservar 8 px de margem de deslocação para o contorno de foco de 3 px com afastamento de 3 px. |
 | Avisos | Faixa de 4 px à esquerda, fundo âmbar e texto explícito. Usar o fundo verde apenas como reforço da informação. |
 
 ## Orientar a tarefa
@@ -46,7 +46,7 @@ python -B -m scripts.run_ci_tests browser
 python -B -m scripts.run_ci_tests keyboard
 ```
 
-Conferir a 320, 768 e 1280 px, também com teclado e ampliação. No caderno, verificar o modo escuro, o texto completo do modo de acrescentar, uma edição pendente e uma pesquisa vazia. No painel, navegar até ao inventário e abrir e fechar os detalhes. Nos relatórios, conferir a última coluna, as legendas e a pré-visualização de impressão. O teste de geometria não verifica os anúncios de um leitor de ecrã nem a saída numa impressora física.
+Conferir a 320, 768 e 1280 px, também com teclado e ampliação. No caderno, verificar o modo escuro, o texto completo do modo de acrescentar, uma edição pendente e uma pesquisa vazia. Percorrer os campos nos dois sentidos com Tab e Shift+Tab. Verificar se o contorno continua visível quando uma caixa de texto começa junto ao fundo do ecrã. No painel, navegar até ao inventário e abrir e fechar os detalhes. Nos relatórios, conferir a última coluna, as legendas e a pré-visualização de impressão. O teste de geometria não verifica os anúncios de um leitor de ecrã nem a saída numa impressora física.
 
 Se mudar a vista inicial, conferir a [pré-visualização do README](assets/painel-demo.svg). O SVG usa texto e formas simples, sem fontes ou imagens embebidas. As medidas correspondem ao painel em Chromium a 960 × 578 px CSS. O teste compara o texto com o cabeçalho e a primeira secção do HTML. Confirmar também o alinhamento, o aviso e os três registos de exemplo.
 

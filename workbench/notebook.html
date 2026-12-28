@@ -62,6 +62,7 @@ section {
   scroll-margin-block: var(--space-3);
 }
 section > * + * { margin-top: var(--space-3); }
+a, summary, input, textarea, select, button { scroll-margin-block: var(--space-2); }
 :focus-visible, main:focus, section:focus {
   outline: 3px solid var(--focus);
   outline-offset: 3px;
@@ -529,6 +530,13 @@ small { display: block; }
       list.append(item);
     }
   }
+  $('formulario').addEventListener('focusin', event => {
+    // O navegador pode mostrar só o cursor e deixar parte da caixa fora do ecrã.
+    const field = event.target;
+    if (field.matches('textarea:focus-visible') && field.offsetHeight < document.documentElement.clientHeight) {
+      field.scrollIntoView({block: 'nearest', inline: 'nearest'});
+    }
+  });
   $('formulario').addEventListener('input', () => {
     const message = $('status');
     if (message.textContent && $('aviso-editor').contains(message)) message.textContent = '';

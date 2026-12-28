@@ -136,6 +136,13 @@ class LocalDesignTests(unittest.TestCase):
               && target.getBoundingClientRect().top >= ring;
         })()""", await_promise=True))
 
+        self.assertTrue(tools.evaluate("""(() => {
+          const link = document.querySelector('nav a');
+          window.scrollBy(0, link.getBoundingClientRect().top - 2);
+          link.focus();
+          return document.activeElement === link && link.getBoundingClientRect().top >= 6;
+        })()"""))
+
     def check_editor(self, tools, width, inset):
         # A escolha do ficheiro inicia logo a importação. O modo deve antecedê-la.
         result = tools.evaluate("""(() => {
@@ -174,6 +181,24 @@ class LocalDesignTests(unittest.TestCase):
             self.assertTrue(result['controlsAligned'])
             self.assertTrue(result['phaseAlongside'])
 
+    def check_tab_clearance(self, tools):
+        # O navegador pode deixar só a primeira linha da caixa de notas à vista.
+        tools.evaluate("""(() => {
+          document.getElementById('objetivo').focus();
+          const field = document.getElementById('notas').getBoundingClientRect();
+          window.scrollBy(0, field.top - innerHeight + 30);
+          return true;
+        })()""")
+        for expected in ('notas', 'guardar'):
+            tools.press('Tab')
+            state = tools.evaluate("""(() => {
+              const field = document.activeElement;
+              const rect = field.getBoundingClientRect();
+              return [field.id, Math.min(rect.top, innerHeight - rect.bottom)];
+            })()""")
+            self.assertEqual(state[0], expected)
+            self.assertGreaterEqual(state[1], 6, expected)
+
     def test_mobile_feedback_filters_and_history(self):
         with BrowserDirectory(prefix='biolab-feedback-') as directory:
             page = Path(directory) / 'notebook.html'
@@ -181,6 +206,7 @@ class LocalDesignTests(unittest.TestCase):
             browser = Browser(directory)
             try:
                 tools = browser.open(page, 320, height=700)
+                self.check_tab_clearance(tools)
                 results = tools.evaluate("""(() => {
                   const el = id => document.getElementById(id);
                   const mode = el('modo-importacao');

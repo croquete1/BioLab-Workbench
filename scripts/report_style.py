@@ -58,6 +58,7 @@ section {
   scroll-margin-block: var(--space-3);
 }
 section > * + * { margin-top: var(--space-3); }
+a, summary, input, textarea, select, button { scroll-margin-block: var(--space-2); }
 :focus-visible, main:focus, section:focus {
   outline: 3px solid var(--focus);
   outline-offset: 3px;
