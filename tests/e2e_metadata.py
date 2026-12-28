@@ -810,6 +810,20 @@ class MetadataEndToEndTests(unittest.TestCase):
             ])
             self.assertEqual(list(Path(directory).iterdir()), [])
 
+    def test_scratch_recovery_practice_keeps_the_operator_in_control_and_leaves_no_files(self):
+        binary = self.producers['scratch_recovery']
+        with tempfile.TemporaryDirectory() as directory:
+            env = dict(os.environ, TMPDIR=directory, TMP=directory, TEMP=directory)
+            for arguments in (['--practice'], ['--practice', 'extra']):
+                result = subprocess.run(
+                    [binary, *arguments], cwd=directory, env=env, input=b'INTERROMPER 2\nCANCELAR 1\n',
+                    capture_output=True, timeout=15,
+                )
+                self.assertEqual((result.returncode, result.stdout), (1, b''))
+                self.assertEqual(list(Path(directory).iterdir()), [])
+            if sys.platform == 'linux':
+                self.exercise_recovery_terminal(binary, Path(directory), env, scratch=True)
+
     def test_native_reopening_and_saved_descriptions_agree_for_every_state_pair(self):
         from scripts import queue_recovery, queue_summary
 
@@ -922,15 +936,20 @@ class MetadataEndToEndTests(unittest.TestCase):
             if sys.platform == 'linux':
                 self.exercise_recovery_terminal(binary, Path(directory), env)
 
-    def exercise_recovery_terminal(self, binary: Path, folder: Path, env: dict[str, str]) -> None:
+    def exercise_recovery_terminal(self, binary: Path, folder: Path, env: dict[str, str],
+                                   *, scratch: bool = False) -> None:
         # Só a demonstração fechada, sem parâmetros de caminho. Não simular
         # decisões no comando que pode modificar filas do operador.
-        for mode, count, outcomes in (
+        cases = (
             ('--practice-hold', 1, ('Sem gravação.', 'Nenhum cancelamento.',
                                      '1/1 interrompida. Só 2/1 cancelada.')),
             ('--practice', 2, ('sem registar interrupções.', 'sem novos cancelamentos.',
                                 'Tarefas 1 e 4 canceladas.')),
-        ):
+        )
+        if scratch:
+            cases = (('--practice', 1, ('Sem gravação.', 'Sem novos cancelamentos.',
+                                       '3 | 1 | cancelled')),)
+        for mode, count, outcomes in cases:
             for last, result in enumerate(outcomes):
                 with self.subTest(mode=mode, steps=last):
                     master, slave = os.openpty()

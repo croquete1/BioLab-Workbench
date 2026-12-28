@@ -81,19 +81,24 @@ class RustCITests(unittest.TestCase):
                 totals = ci.verify_output(fixture(platform, grow=grow), platform)
                 self.assertEqual(len(totals), 15)
                 self.assertEqual(sum(value[1] for value in totals.values()), 8)
-                self.assertEqual(totals['src/lib.rs'][0], (139 if platform == 'linux' else 141) + int(grow))
-                self.assertEqual(totals['src/main.rs'], (20, 0))
+                self.assertEqual(totals['src/lib.rs'][0], (141 if platform == 'linux' else 143) + int(grow))
+                self.assertEqual(totals['src/main.rs'], (24, 0))
                 self.assertEqual(totals['tests/queue.rs'][0], 62 if platform == 'linux' else 60)
-                self.assertEqual(totals['tests/exchange_process.rs'][0], 69)
-                self.assertEqual(totals['tests/queue_cli.rs'], (74, 0))
-                self.assertEqual(totals['tests/recovery.rs'], (132 if platform == 'linux' else 131, 0))
+                self.assertEqual(totals['tests/exchange_process.rs'][0], 70)
+                self.assertEqual(totals['tests/queue_cli.rs'], (77, 0))
+                self.assertEqual(totals['tests/recovery.rs'], (135 if platform == 'linux' else 134, 0))
                 self.assertEqual(totals['tests/workspace.rs'][0], 31 if platform == 'linux' else 29)
 
     def test_missing_or_reduced_target_cannot_be_compensated(self):
         data = fixture(grow=True)
-        name = sorted(ci.required_successes('linux')['src/main.rs'])[0]
-        reduced = data.replace(f'test {name} ... ok\n', '').replace(
-            'running 20 tests', 'running 19 tests', 1).replace('20 passed;', '19 passed;', 1)
+        names = sorted(ci.required_successes('linux')['src/main.rs'])
+        floor = len(names)
+        start = data.index('Running unittests src/main.rs')
+        end = data.index('Running ', start + 1)
+        block = data[start:end].replace(f'test {names[0]} ... ok\n', '').replace(
+            f'running {floor} tests', f'running {floor - 1} tests', 1).replace(
+            f'{floor} passed;', f'{floor - 1} passed;', 1)
+        reduced = data[:start] + block + data[end:]
         with self.assertRaisesRegex(ValueError, 'piso'):
             ci.verify_output(reduced, 'linux')
         start = data.index('Running tests/adapter_cli.rs')
@@ -160,7 +165,7 @@ class RustCITests(unittest.TestCase):
             run.assert_not_called()
 
     def test_success_identity_baselines_and_platform_differences(self):
-        for platform, expected in (('linux', 581), ('win32', 578)):
+        for platform, expected in (('linux', 594), ('win32', 591)):
             required = ci.required_successes(platform)
             self.assertEqual(set(required), set(ci.MIN_PASSED))
             self.assertEqual(sum(map(len, required.values())), expected)
@@ -282,6 +287,19 @@ class RustCITests(unittest.TestCase):
                          'stream::invalid_frame_does_not_write_a_prefix_and_permanently_stops_the_stream',
                          'stream::simultaneous_streams_on_one_queue_isolate_cancellation_and_quota',
                          'queue::tests::uncertain_queue_sync_blocks_a_writer_even_when_its_job_did_not_change',
+                         'change_cli::scratch::tests::confirming_the_visible_image_is_separate_from_cancelling_attempts',
+                         'change_cli::scratch::tests::dropping_the_terminal_before_or_after_confirmation_preserves_the_correct_receipt_status',
+                         'change_cli::scratch::tests::operator_reviews_every_page_and_can_abandon_a_subset_after_interruption',
+                         'change_cli::scratch::tests::two_writes_are_visible_and_losing_the_race_does_not_repeat_the_change',
+                         'contracts::disposable::supervised_recovery::resume_once_after_loss_of_the_storage_process',
+                         'queue::storage::checkpoint::tests::decision::a_crash_at_either_write_never_replays_the_decision',
+                         'queue::storage::checkpoint::tests::decision::a_refused_second_rename_reports_the_committed_interruption',
+                         'scratch::decision::no_text_can_request_retry_or_silently_change_a_different_version',
+                         'scratch::decision::the_cli_reviews_a_lost_receipt_without_accepting_the_report_as_a_decision',
+                         'scratch::decision::waiting_pages_address_the_initial_and_requeued_versions_without_moving_the_fifo',
+                         'scratch::review::session::a_shared_queue_can_be_cancelled_but_a_record_never_supplies_a_witness',
+                         'scratch::review::session::losing_the_owner_then_abandoning_a_batch_preserves_other_work_and_counters',
+                         'scratch::review::session::refused_or_obsolete_selections_never_interrupt_an_unselected_task',
                          'queue::tests::custodied_batch_sync_failure_requires_reopening_without_replaying',
                          'live_second_child_blocks_disposal_of_both_custodied_areas',
                          'batch::a_late_sibling_or_a_replaced_output_preserves_the_other_area',
