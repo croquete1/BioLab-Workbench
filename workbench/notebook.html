@@ -642,8 +642,10 @@ small { display: block; }
     if (draft()) { status('Guardar ou cancelar a edição antes de alterar o lote.', 'registos'); return; }
     const state = $('estado-lote').value;
     if (!STATES.has(state)) return;
-    const ids = new Set(visibleRecords().filter(record => record.state !== state)
-      .map(record => record.id));
+    const ids = new Set();
+    for (const record of visibleRecords()) {
+      if (record.state !== state) ids.add(record.id);
+    }
     if (!ids.size) { status('Nenhum estado necessita de alteração.', 'registos'); return; }
     if (!confirm('Alterar o estado de ' + ids.size + ' registo(s) visíveis para '
         + STATES.get(state) + '?')) return;
