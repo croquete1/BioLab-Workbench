@@ -81,12 +81,12 @@ class RustCITests(unittest.TestCase):
                 totals = ci.verify_output(fixture(platform, grow=grow), platform)
                 self.assertEqual(len(totals), 15)
                 self.assertEqual(sum(value[1] for value in totals.values()), 8)
-                self.assertEqual(totals['src/lib.rs'][0], (142 if platform == 'linux' else 144) + int(grow))
-                self.assertEqual(totals['src/main.rs'], (24, 0))
+                self.assertEqual(totals['src/lib.rs'][0], (145 if platform == 'linux' else 147) + int(grow))
+                self.assertEqual(totals['src/main.rs'], (26, 0))
                 self.assertEqual(totals['tests/queue.rs'][0], 62 if platform == 'linux' else 60)
-                self.assertEqual(totals['tests/exchange_process.rs'][0], 78)
-                self.assertEqual(totals['tests/queue_cli.rs'], (77, 0))
-                self.assertEqual(totals['tests/recovery.rs'], (137 if platform == 'linux' else 136, 0))
+                self.assertEqual(totals['tests/exchange_process.rs'][0], 81)
+                self.assertEqual(totals['tests/queue_cli.rs'], (80, 0))
+                self.assertEqual(totals['tests/recovery.rs'], (139 if platform == 'linux' else 138, 0))
                 self.assertEqual(totals['tests/workspace.rs'][0], 31 if platform == 'linux' else 29)
 
     def test_missing_or_reduced_target_cannot_be_compensated(self):
@@ -165,7 +165,7 @@ class RustCITests(unittest.TestCase):
             run.assert_not_called()
 
     def test_success_identity_baselines_and_platform_differences(self):
-        for platform, expected in (('linux', 605), ('win32', 602)):
+        for platform, expected in (('linux', 618), ('win32', 615)):
             required = ci.required_successes(platform)
             self.assertEqual(set(required), set(ci.MIN_PASSED))
             self.assertEqual(sum(map(len, required.values())), expected)
@@ -311,6 +311,19 @@ class RustCITests(unittest.TestCase):
                          'queue::fixture::custodian::tests::keep_all_originals_until_each_uncertain_publication_is_reopened',
                          'refusal::custodian::refused_publication_after_capture_cannot_replay_or_drop_the_echo',
                          'refusal::custodian::refused_second_removal_keeps_both_guards_for_explicit_continuation',
+                         'change_cli::scratch::tests::batch::all_batch_confirmations_precede_the_first_write_and_each_names_the_affected_versions',
+                         'change_cli::scratch::tests::batch::interrupted_and_waiting_cancellations_are_confirmed_independently_on_an_idle_queue',
+                         'contracts::disposable::shared::batch::cancelled_waiting_prefix_keeps_only_the_watched_retry_for_a_new_review',
+                         'contracts::disposable::shared::batch::one_live_witness_settles_only_its_attempt_after_losing_all_shared_reservations',
+                         'contracts::disposable::shared::batch::shared_retry_requires_the_original_parent_even_when_both_subdirectories_move_together',
+                         'queue::scratch::recovery::comparison::model::forward_model_accepts_only_complete_publication_prefixes_for_every_mixed_decision',
+                         'queue::storage::checkpoint::tests::decision::batch::crash_before_or_after_each_phase_only_exposes_a_valid_prefix',
+                         'queue::storage::checkpoint::tests::decision::batch::failed_third_write_reports_confirmed_phases_and_preserves_the_remaining_version',
+                         'scratch::decision::batch::a_mixed_batch_cannot_smuggle_a_retry_or_omit_a_running_job',
+                         'scratch::decision::batch::out_of_order_or_partial_cancellations_never_match_a_confirmed_prefix',
+                         'scratch::decision::batch::the_operator_can_identify_remaining_work_without_disclosing_keys_or_replaying_a_phase',
+                         'scratch::review::batch::full_selection_rejects_stale_versions_duplicates_and_unrelated_publications',
+                         'scratch::review::batch::replacing_a_reviewed_directory_blocks_all_phases_including_the_interruption',
                          'queue::tests::custodied_batch_sync_failure_requires_reopening_without_replaying',
                          'live_second_child_blocks_disposal_of_both_custodied_areas',
                          'batch::a_late_sibling_or_a_replaced_output_preserves_the_other_area',
