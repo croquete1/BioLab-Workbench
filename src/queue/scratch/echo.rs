@@ -1,7 +1,9 @@
 //! Eco sintético fixo sobre uma única fila transitória. Não cria processos,
 //! não concede acesso e nunca obtém um payload do documento de recuperação.
+mod report;
 mod shared;
 mod watch;
+pub use report::{EchoOutcome, EchoOutcomes, EchoReply, EchoReviewError};
 pub(super) use shared::Shared;
 pub use shared::SHARED_QUEUE_SLOTS;
 pub(in crate::queue) use shared::{shared_directories, SharedDirectories};
@@ -94,6 +96,7 @@ enum Phase {
     Delivering,
     Uncertain,
     Sealed,
+    Reported(EchoOutcome),
 }
 
 #[must_use = "a tentativa é necessária para conferir a saída e o resultado do processo"]
@@ -115,6 +118,10 @@ pub struct EchoQueue {
     confirmed_here: BTreeSet<AttemptId>,
     shared: Option<shared::Shared>,
     descriptor: AdapterDescriptor,
+}
+
+fn fixed_payload() -> Vec<u8> {
+    (0..=u8::MAX).cycle().take(SLOT_BYTES).collect()
 }
 
 impl EchoQueue {
@@ -195,7 +202,7 @@ impl EchoQueue {
             return Err(crate::workspace::WorkspaceError::QuotaExceeded.into());
         }
         let _idle = self.idle()?;
-        let data: Vec<_> = (0..=u8::MAX).cycle().take(SLOT_BYTES).collect();
+        let data = fixed_payload();
         let batch = ids
             .iter()
             .map(|&id| (id, data.as_slice()))
@@ -278,7 +285,7 @@ impl EchoQueue {
                 completion,
                 Completion::Interrupted(_) | Completion::Cancelled(_)
             ),
-            Phase::Sealed => false,
+            Phase::Sealed | Phase::Reported(_) => false,
         };
         if !allowed {
             return Err(ScratchError::Selection);

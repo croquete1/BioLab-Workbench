@@ -74,6 +74,17 @@ fn match_pair(
     pair: PairSummary,
     number: usize,
 ) -> Result<AttemptMatch, LogReviewError> {
+    let mut matched = match_jobs(snapshot.jobs(), adapter, pair, number)?;
+    matched.area_registered = snapshot.tracking.areas.contains_key(&matched.id.job_id);
+    Ok(matched)
+}
+
+pub(in crate::queue) fn match_jobs(
+    jobs: &[crate::queue::Job],
+    adapter: &str,
+    pair: PairSummary,
+    number: usize,
+) -> Result<AttemptMatch, LogReviewError> {
     // O parser garante request_id positivo. O último intervalo incompleto
     // de IDs v1 nunca é emitido pela submissão, mesmo na primeira tentativa.
     let slot = pair.request_id - 1;
@@ -82,7 +93,6 @@ fn match_pair(
     if job_id > LAST_FIXTURE_JOB {
         return Err(LogReviewError::UnknownJob(number));
     }
-    let jobs = snapshot.jobs();
     let index = jobs
         .binary_search_by_key(&job_id, |job| job.id)
         .map_err(|_| LogReviewError::UnknownJob(number))?;
@@ -104,7 +114,7 @@ fn match_pair(
         id: AttemptId { job_id, attempt },
         request_id: pair.request_id,
         state: job.state,
-        area_registered: snapshot.tracking.areas.contains_key(&job_id),
+        area_registered: false,
     })
 }
 

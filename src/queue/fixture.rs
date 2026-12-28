@@ -15,6 +15,7 @@ pub use observation::{
     PendingFixture, Reply,
 };
 
+pub(super) use review::match_jobs;
 pub use review::{check_recorded_log, AttemptMatch, FixtureLog, LogReviewError};
 
 use super::QueueError;

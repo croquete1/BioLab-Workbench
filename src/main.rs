@@ -73,6 +73,7 @@ const USAGE: &str = concat!(
     "       [ficheiros] aceita --input ANTERIOR.tsv e --output NOVO.tsv, NOVO.json ou NOVO.html conforme o comando.\n",
     "       biolab-core check-exchange-log <versão> (lote binário sintético em stdin)\n",
     "       biolab-core describe-exchange-log <versão> (descritor e pares do lote em stdin)\n",
+    "       biolab-core check-echo-log <versão> <fila> <raiz> (lote binário sintético em stdin)\n",
     "       biolab-core check-fixture-log <versão> <fila> (lote binário sintético em stdin)",
 );
 
@@ -415,6 +416,25 @@ fn response(
             r#"],"artifact_verified":false,"resources_reserved":false,"execution_authorized":false,"review_verified":false}"#,
         );
         return content(output);
+    }
+
+    if command == "check-echo-log" {
+        use queue::scratch::echo::{EchoOutcomes, EchoReviewError};
+        let (Some(version), Some(path), Some(root), None) =
+            (args.next(), args.next(), args.next(), args.next())
+        else {
+            return Err(invalid(USAGE));
+        };
+        if version != SCHEMA_VERSION || path.is_empty() || root.is_empty() {
+            return Err(invalid(USAGE));
+        }
+        let report = EchoOutcomes::check_saved(path.as_ref(), root.as_ref(), SCHEMA_VERSION, input)
+            .map_err(|error| match error {
+                EchoReviewError::Log(error) => fixture_error(error),
+                EchoReviewError::Queue(queue::QueueError::Io(_)) => CliError::Read,
+                _ => CliError::Divergent(error.to_string()),
+            })?;
+        return content(report.to_json());
     }
 
     if command == "check-fixture-log" {

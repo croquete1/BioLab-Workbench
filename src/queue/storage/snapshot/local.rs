@@ -215,6 +215,21 @@ impl ScratchReopeningReview {
         Ok(Document::parse(&self.originals.bytes)?.jobs)
     }
 
+    // O fluxo de mensagens pode bloquear. Não conservar o bloqueio da fila
+    // enquanto se espera. Exigir o mesmo par e a mesma origem no fim.
+    pub(in crate::queue) fn recheck(&self) -> Result<(), QueueError> {
+        let (path, root) = self.paths();
+        let fresh = review_reopening(path, root)?;
+        let current = &fresh.originals;
+        if self.publication != fresh.publication
+            || self.originals.outer != current.outer
+            || self.originals.kind != current.kind
+        {
+            return Err(QueueError::DocumentChanged);
+        }
+        self.check_pair(&current.path, current.file, &current.bytes, &current.record)
+    }
+
     pub(in crate::queue) fn matches_origin(
         &self,
         path: &Path,

@@ -22,6 +22,7 @@ pub enum DeliveryChoice {
 #[must_use]
 pub struct EchoDelivery<'a> {
     watch: EchoWatch<'a>,
+    started: Instant,
     choice: Option<DeliveryChoice>,
 }
 
@@ -67,7 +68,8 @@ impl EchoQueue {
         if self.shared.is_none() || attempt.phase != Phase::Reserved {
             return Err(ScratchError::Selection);
         }
-        let deadline = Instant::now() + Duration::from_secs(self.descriptor.requirements.timeout_s);
+        let started = Instant::now();
+        let deadline = started + Duration::from_secs(self.descriptor.requirements.timeout_s);
         self.store.current(&attempt.owner)?;
         let id = attempt.id();
         let target = self
@@ -85,6 +87,7 @@ impl EchoQueue {
             request,
             EchoDelivery {
                 watch,
+                started,
                 choice: None,
             },
             channel,
@@ -157,9 +160,13 @@ impl EchoQueue {
             return Err(unconfirmed());
         }
         let exit = delivery.exit_status()?.ok_or_else(unconfirmed)?;
-        if Instant::now() >= delivery.watch.deadline {
+        let observed = Instant::now();
+        if observed >= delivery.watch.deadline {
             return Err(unconfirmed());
         }
+        let elapsed = observed
+            .checked_duration_since(delivery.started)
+            .ok_or_else(unconfirmed)?;
         let completion = match delivery.choice {
             Some(DeliveryChoice::Continue) if exit.success() && !result.frame.is_empty() => {
                 Completion::Exited {
@@ -174,7 +181,10 @@ impl EchoQueue {
             }
             _ => return Err(unconfirmed()),
         };
-        self.complete_observed(attempt, tree, completion)
+        let receipt = self.complete_observed(attempt, tree, completion)?;
+        attempt.phase =
+            Phase::Reported(super::super::EchoOutcome::observed(receipt, exit, elapsed));
+        Ok(receipt)
     }
 
     /// Percurso de perda forçada do supervisor, distinto da entrega normal.
