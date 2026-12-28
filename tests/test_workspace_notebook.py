@@ -212,6 +212,7 @@ PROBE = r"""
       ['isolated-surrogate', saved.replace('Registo editado', '\\ud800')],
       ['multiline-title', saved.replace('Registo editado', 'linha\\nseguinte')],
       ['cr-in-objective', saved.replace('Fixture de software', 'linha\\rseguinte')],
+      ['vertical-tab', saved.replace('Registo editado', 'linha\\u000bseguinte')],
       ['empty-bom-title', saved.replace('Registo editado', '\\ufeff')]
     ];
     for (const [name, raw] of invalidBooks) {
@@ -277,7 +278,7 @@ class WorkspaceNotebookTests(unittest.TestCase):
                     'replace-history', 'undo-replace', 'redo-replace',
                     'history-bounded', 'redo-bounded', 'duplicate-key',
                     'fractional-version', 'fractional-id', 'isolated-surrogate',
-                    'multiline-title', 'cr-in-objective', 'empty-bom-title',
+                    'multiline-title', 'cr-in-objective', 'vertical-tab', 'empty-bom-title',
                     'preserve-editor-text', 'append-fills-gaps',
                 ])
                 self.assertTrue(tools.evaluate(

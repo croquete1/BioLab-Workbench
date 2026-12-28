@@ -389,8 +389,7 @@ small { display: block; }
     && keys.every(key => Object.prototype.hasOwnProperty.call(obj, key));
   const validText = (value, limit, required) => typeof value === 'string'
     && value.length <= limit && (!required || value.trim().length > 0)
-    && !/[\u0000-\u0008\u000b\u000c\u000d\u000e-\u001f\u007f]/.test(value)
-    && !/[\uD800-\uDFFF]/u.test(value);
+    && !/[\u0000-\u0008\u000b-\u001f\u007f\uD800-\uDFFF]/u.test(value);
   // JSON.parse valida a gramática; uma segunda passagem lexical rejeita
   // chaves repetidas e números não inteiros antes de aceitar o objeto.
   // O token de string consome escapes completos, mesmo com ':' ou '{' no texto.
