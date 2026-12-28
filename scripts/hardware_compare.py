@@ -291,7 +291,7 @@ deslocar a tabela horizontalmente.</p>
 <li>Não recolhe novas observações nem executa tarefas científicas.</li></ul>
 </section>
 </main>
-<footer><a href="#conteudo">Voltar ao conteúdo</a> · Relatório offline.</footer>
+<footer><a href="#conteudo">Voltar ao conteúdo</a> <span>Relatório offline.</span></footer>
 </body>
 </html>
 """

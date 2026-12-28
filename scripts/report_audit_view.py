@@ -148,7 +148,7 @@ dd {{ margin: var(--space-1) 0 0; font-size: 1.5rem; }}
 <li>Não autoriza execução nem inicia tarefas.</li>{'<li>Inventário v6: só são conferidos os campos consumidos pelo resumo.</li>' if any(row['kind'] == 'inventory-projection' for row in data['items']) else ''}{'<li>Diagnóstico guardado: só se confere a estrutura declarada; os originais não são relidos nem as falhas internas reclassificadas.</li>' if any(row['kind'] == 'audit-diagnostic' for row in data['items']) else ''}{'<li>Caderno: formato apenas; ZIP: integridade interna; fixture: correspondência com checkout local, não autenticidade.</li>' if any(row['kind'] in WORKSPACE_LIMITS for row in data['items']) else ''}{'<li>Comparação de diagnósticos: só se conferem marginais e conservação; não se identificam documentos nem se relêem originais.</li>' if any(row['kind'] == 'audit-comparison' for row in data['items']) else ''}</ul>
 </section>
 </main>
-<footer><a href="#conteudo">Voltar ao conteúdo</a> · Relatório offline.</footer>
+<footer><a href="#conteudo">Voltar ao conteúdo</a> <span>Relatório offline.</span></footer>
 </body>
 </html>
 """

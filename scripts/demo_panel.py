@@ -206,7 +206,7 @@ consumidor de inventário v6.</p>
 <li>Protótipo de apresentação; F06.3 permanece aberta.</li></ul>
 </section>
 </main>
-<footer><a href="#registos">Voltar aos registos</a> · Demonstração offline.</footer>
+<footer><a href="#registos">Voltar aos registos</a> <span>Demonstração offline.</span></footer>
 </body>
 </html>
 """

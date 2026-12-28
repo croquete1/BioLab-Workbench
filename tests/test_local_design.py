@@ -43,7 +43,7 @@ GEOMETRY = """(() => {
     }),
     clips: [...document.querySelectorAll('.table-scroll')].filter(el =>
       box(el.querySelector('caption')).width > el.clientWidth + 1).length,
-    small: [...document.querySelectorAll('input, button, select, nav a, summary')]
+    small: [...document.querySelectorAll('input, button, textarea, select, a, summary')]
       .filter(el => el.getClientRects().length && Math.min(box(el).height, box(el).width) < 44).length,
     externals: performance.getEntriesByType('resource').length
   };
@@ -177,26 +177,51 @@ class LocalDesignTests(unittest.TestCase):
                   const empty = search('ausente') === '(0/1)' && el('lote').hidden
                       && el('alterar-lote').disabled && el('lista').innerText.length > 0;
                   const restored = search('registo') === '(1/1)' && batch();
+                  el('desfazer').focus();
                   el('desfazer').click();
-                  const undo = feedback('aviso-ficheiros') && !batch() && !el('refazer').disabled;
+                  const undo = feedback('aviso-acoes') && !batch() && !el('refazer').disabled;
+                  const undoFocus = document.activeElement === el('refazer');
+                  el('refazer').focus();
                   el('refazer').click();
                   const redo = batch() && el('lista').querySelector('.remove').innerText.length > 0;
+                  const redoFocus = document.activeElement === el('desfazer');
                   el('titulo').value = 'Em curso';
                   el('alterar-lote').click();
                   const blocked = feedback('aviso-registos') && !el('status').classList.contains('info')
                       && el('titulo').value === 'Em curso';
-                  return {wraps, saved, empty, restored, undo, redo, blocked};
+                  return {wraps, saved, empty, restored, undo, undoFocus, redo, redoFocus, blocked};
                 })()""")
                 for name, result in results.items():
                     with self.subTest(state=name):
                         self.assertTrue(result)
+                self.check_import_focus(tools)
             finally:
                 browser.close()
+
+    def check_import_focus(self, tools):
+        self.assertTrue(tools.evaluate("""(async () => {
+          const input = document.getElementById('importar');
+          const file = new DataTransfer();
+          file.items.add(new File(['{}'], 'invalido.json'));
+          input.files = file.files;
+          input.focus();
+          await new Promise(resolve => {
+            const watcher = new MutationObserver(() => {
+              if (!input.disabled) { watcher.disconnect(); resolve(); }
+            });
+            watcher.observe(input, {attributes: true, attributeFilter: ['disabled']});
+            input.dispatchEvent(new Event('change'));
+          });
+          const status = document.getElementById('status');
+          return document.activeElement === input && status.closest('[role=status]').id === 'aviso-ficheiros'
+              && status.textContent.includes('recusada')
+              && document.getElementById('titulo').value === 'Em curso';
+        })()""", await_promise=True))
 
     def check_print(self, tools):
         tools.call('Emulation.setEmulatedMedia', media='print')
         try:
-            self.assertTrue(tools.evaluate("""[...document.querySelectorAll('nav, button')]
+            self.assertTrue(tools.evaluate("""[...document.querySelectorAll('nav, a, button')]
                 .every(el => !el.getClientRects().length)"""))
             self.assertTrue(tools.evaluate("""[...document.querySelectorAll('.table-scroll')]
                 .every(el => el.scrollWidth <= el.clientWidth)"""))

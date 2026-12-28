@@ -158,7 +158,7 @@ td {{ font-variant-numeric: tabular-nums; }}
 <table><caption>Marginais declaradas</caption>{columns}<tbody>{detail}</tbody></table></div></section>
 <section id="limites" aria-labelledby="titulo-limites" tabindex="-1"><h2 id="titulo-limites">Limitações</h2><p>{escape(NOTE)}</p>
 <p>Autenticidade e conteúdo científico não verificados. Diferença não representa transição de documento.</p></section>
-</main><footer><a href="#conteudo">Voltar ao conteúdo</a> · Relatório offline.</footer></body></html>
+</main><footer><a href="#conteudo">Voltar ao conteúdo</a> <span>Relatório offline.</span></footer></body></html>
 """.encode('utf-8')
 
 

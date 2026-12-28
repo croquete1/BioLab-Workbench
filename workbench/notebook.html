@@ -234,6 +234,7 @@ small { display: block; }
 <button type="button" id="refazer" disabled>Refazer</button>
 </div>
 </div>
+<div id="aviso-acoes" role="status" aria-live="polite"></div>
 <p>Os registos ficam apenas na memória desta página. Exportar antes de fechar ou recarregar. Os ficheiros exportados não são cifrados nem assinados.</p>
 <div class="fields">
 <div>
@@ -358,13 +359,16 @@ small { display: block; }
   }
   function restore(from, to, label) {
     if (importing || !from.length) return;
-    if (draft()) { status('Guardar ou cancelar a edição antes de recuperar o histórico.'); return; }
+    if (draft()) { status('Guardar ou cancelar a edição antes de recuperar o histórico.', 'acoes'); return; }
+    const trigger = document.activeElement;
     remember(to, records);
     records = from.pop();
     changed = true;
     render();
-    historyButtons();
-    status(label + '. Exportar para conservar o estado recuperado.', 'ficheiros', 'info');
+    // Ao esgotar uma pilha, o navegador perde o foco do botão desativado.
+    if (trigger === $('desfazer') && trigger.disabled) $('refazer').focus();
+    if (trigger === $('refazer') && trigger.disabled) $('desfazer').focus();
+    status(label + '. Exportar para conservar o estado recuperado.', 'acoes', 'info');
   }
   function status(text, area = 'ficheiros', tone = 'warning') {
     // Uma só mensagem, junto à ação. As regiões de anúncio mantêm-se no DOM.
@@ -584,8 +588,8 @@ small { display: block; }
     } catch (error) { status(error.message, 'registos'); }
   });
   $('exportar').addEventListener('click', () => {
-    if (importing) { status('Aguardar a conclusão da importação.'); return; }
-    if (draft()) { status('Guardar ou cancelar a edição antes de exportar.'); return; }
+    if (importing) { status('Aguardar a conclusão da importação.', 'acoes'); return; }
+    if (draft()) { status('Guardar ou cancelar a edição antes de exportar.', 'acoes'); return; }
     try {
       const blob = new Blob([serialized(records)], {type: 'application/json'});
       const url = URL.createObjectURL(blob);
@@ -597,8 +601,8 @@ small { display: block; }
         try { link.click(); } finally { link.remove(); }
       } finally { setTimeout(() => URL.revokeObjectURL(url), 1000); }
       // O browser não confirma que o ficheiro foi efetivamente gravado.
-      status('Exportação solicitada. Confirmar que o ficheiro foi guardado.', 'ficheiros', 'info');
-    } catch (error) { status('Não foi possível solicitar a exportação.'); }
+      status('Exportação solicitada. Confirmar que o ficheiro foi guardado.', 'acoes', 'info');
+    } catch (error) { status('Não foi possível solicitar a exportação.', 'acoes'); }
   });
   $('importar').addEventListener('change', async () => {
     const input = $('importar');
@@ -607,6 +611,7 @@ small { display: block; }
     if (!file || importing) return;
     importing = true;
     const mode = $('modo-importacao').value;
+    const hadFocus = document.activeElement === input;
     input.disabled = true;
     $('modo-importacao').disabled = true;
     historyButtons();
@@ -658,6 +663,7 @@ small { display: block; }
       $('modo-importacao').disabled = false;
       historyButtons();
       $('alterar-lote').disabled = visibleRecords().length === 0;
+      if (hadFocus && document.activeElement === document.body) input.focus({preventScroll: true});
     }
   });
   window.addEventListener('beforeunload', event => {
