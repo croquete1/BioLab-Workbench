@@ -506,8 +506,12 @@ small { display: block; }
       lastSearch.filter === filter && query.startsWith(lastSearch.query);
     if (reuse && query === lastSearch.query) return lastSearch.results;
     const source = reuse ? lastSearch.results : records;
-    const results = source.filter(record =>
-      (!filter || record.state === filter) && matchesQuery(record, query));
+    // Ao prolongar a pesquisa, a origem já respeita o mesmo filtro de estado.
+    const results = [];
+    for (const record of source) {
+      if (!reuse && filter && record.state !== filter) continue;
+      if (!query || matchesQuery(record, query)) results.push(record);
+    }
     lastSearch = {records, filter, query, results};
     return results;
   }
