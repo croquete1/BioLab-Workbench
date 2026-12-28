@@ -22,11 +22,30 @@ mod tracked;
 
 const FIXTURE_TIMEOUT: Duration = Duration::from_secs(10);
 // Debian fornece python3 sem exigir que exista o alias opcional python.
-const FIXTURE_PYTHON: &str = if cfg!(target_os = "linux") {
-    "python3"
-} else {
-    "python"
-};
+#[cfg(not(windows))]
+fn fixture_python() -> &'static Path {
+    Path::new("python3")
+}
+
+// Em Windows, `python` pode ser o atalho do gestor de instalações. Com o ambiente
+// reduzido da fixture, o atalho escreve avisos em stderr, o canal de controlo da
+// testemunha. Resolver uma vez, com o ambiente normal, e arrancar o interpretador.
+#[cfg(windows)]
+fn fixture_python() -> &'static Path {
+    static PYTHON: std::sync::OnceLock<std::path::PathBuf> = std::sync::OnceLock::new();
+    PYTHON.get_or_init(|| {
+        let script = "import sys; sys.stdout.buffer.write(sys.executable.encode('utf-8'))";
+        let output = Command::new("python")
+            .args(["-I", "-S", "-B", "-c", script])
+            .stdin(Stdio::null())
+            .output()
+            .expect("Python is available");
+        assert!(output.status.success());
+        let path = std::path::PathBuf::from(String::from_utf8(output.stdout).unwrap());
+        assert!(path.is_absolute());
+        path
+    })
+}
 
 fn descriptor() -> AdapterDescriptor {
     parse_descriptor("1", include_bytes!("fixtures/adapter-descriptor-v1.tsv"))
@@ -71,7 +90,7 @@ fn fixture_command(filename: &str, mode: &str) -> Command {
         .join("tests")
         .join("fixtures")
         .join(filename);
-    let mut command = Command::new(FIXTURE_PYTHON);
+    let mut command = Command::new(fixture_python());
     command
         .env_clear()
         .env("PATH", std::env::var_os("PATH").unwrap_or_default())

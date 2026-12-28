@@ -215,9 +215,18 @@ fn loss_of_every_custodian_preserves_the_interrupted_queue_and_partial_output() 
     }
     let mut guard = ChildGuard(Some(command.spawn().unwrap()));
     let owner = guard.0.as_mut().unwrap();
-    let deadline = Instant::now() + FIXTURE_TIMEOUT;
+    // Só o arranque do detentor: uma VM sobrecarregada pode exceder o prazo das trocas.
+    let deadline = Instant::now() + 6 * FIXTURE_TIMEOUT;
     while !root.join("custodian-ready").exists() {
-        assert!(Instant::now() < deadline && owner.try_wait().unwrap().is_none());
+        let exit = owner.try_wait().unwrap();
+        assert!(
+            exit.is_none(),
+            "o detentor terminou antes de ficar pronto: {exit:?}"
+        );
+        assert!(
+            Instant::now() < deadline,
+            "o detentor não ficou pronto a tempo"
+        );
         std::thread::sleep(Duration::from_millis(10));
     }
     let before = fs::read(&path).unwrap();
