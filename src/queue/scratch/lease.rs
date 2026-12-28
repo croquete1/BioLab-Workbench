@@ -19,7 +19,7 @@ pub(in crate::queue) struct Lease {
 impl Lease {
     #[cfg(all(test, target_os = "linux"))]
     pub(super) fn fork_reference(&self) -> File {
-        self._guard._file.try_clone().unwrap()
+        self._guard.file.try_clone().unwrap()
     }
 
     #[cfg(windows)]
@@ -47,8 +47,10 @@ impl Lease {
         // Partilhar o protocolo de libertação explícita do bloqueio da fila.
         // Um fork pode manter uma referência ao diretório até exec.
         LockGuard::try_exclusive(&handle)?;
-        let guard = LockGuard { _file: handle };
-        let info = guard._file.metadata().map_err(WorkspaceError::Io)?;
+        let guard = LockGuard {
+            file: handle.into(),
+        };
+        let info = guard.file.metadata().map_err(WorkspaceError::Io)?;
         if crate::workspace::directory_id(root)? != (info.dev(), info.ino()) {
             return Err(WorkspaceError::IdentityChanged.into());
         }

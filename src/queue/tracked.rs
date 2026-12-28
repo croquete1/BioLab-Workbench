@@ -294,7 +294,7 @@ impl Queue {
     }
 
     pub fn is_tracked(&self) -> bool {
-        self.tracked.is_some()
+        self.storage.tracked().is_some()
     }
 
     pub(crate) fn require_legacy(&self) -> Result<(), QueueError> {

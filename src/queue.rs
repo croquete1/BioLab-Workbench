@@ -18,8 +18,9 @@ pub use change::{
 };
 pub use diff::{describe_tracked_reopening, ChangedField, JobDifference, ReopeningDifferences};
 pub use review::{AreaReview, AreaStatus, AttemptInfo, RecoveryReport};
+pub use storage::ReopeningReview;
 pub(crate) use storage::StorageSite;
-use storage::{OpenMode, TrackedFile};
+use storage::{OpenMode, Storage};
 pub(crate) use tracked::Binding;
 use tracked::Tracking;
 pub use tracked::{
@@ -225,6 +226,11 @@ pub struct Job {
 }
 
 impl Job {
+    /// O limite impede iniciar ou repetir uma tentativa, nunca a desistência.
+    pub fn attempt_limit_reached(&self) -> bool {
+        self.attempts >= MAX_ATTEMPTS
+    }
+
     fn check_attempt(&self, reported: u32) -> Result<(), QueueError> {
         if self.attempts != reported {
             return Err(QueueError::StaleAttempt {
@@ -243,7 +249,7 @@ impl Job {
             });
         }
         // Registos legados esgotados continuam legíveis e canceláveis.
-        if matches!(to, State::Queued | State::Running) && self.attempts >= MAX_ATTEMPTS {
+        if matches!(to, State::Queued | State::Running) && self.attempt_limit_reached() {
             return Err(QueueError::TooManyAttempts);
         }
         Ok(())
@@ -346,7 +352,7 @@ impl From<io::Error> for QueueError {
 #[derive(Debug)]
 pub struct Queue {
     path: PathBuf,
-    tracked: Option<TrackedFile>,
+    storage: Storage,
     // A alocação sobrevive só enquanto houver observações desta abertura.
     // Nem reabrir o mesmo TSV permite reaproveitar uma confirmação anterior.
     opening: Arc<()>,
@@ -367,7 +373,7 @@ const LOCK_MARKER: &[u8] = b"biolab-queue-lock\t2\n";
 /// O ficheiro permanece. Pressupõe diretório local estável e de confiança.
 #[derive(Debug)]
 struct LockGuard {
-    _file: fs::File,
+    file: Arc<fs::File>,
 }
 
 impl Drop for LockGuard {
@@ -376,7 +382,7 @@ impl Drop for LockGuard {
         // pode manter uma referência até exec, mesmo após close no pai.
         // Libertar explicitamente antes de fechar; em falha, close continua
         // a ser a salvaguarda do SO. Nunca remover ou recriar o sidecar.
-        let _ = self._file.unlock();
+        let _ = self.file.unlock();
     }
 }
 
@@ -404,6 +410,11 @@ impl LockGuard {
 
     fn marker_options() -> fs::OpenOptions {
         let mut options = fs::OpenOptions::new();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt;
+            options.mode(0o600);
+        }
         options.read(true).write(true).create_new(true);
         options
     }
@@ -421,7 +432,9 @@ impl LockGuard {
                 // Recusar tipos não regulares observados antes de abrir.
                 // Não protege contra substituição concorrente do caminho.
                 let metadata = fs::symlink_metadata(&path)?;
-                if !metadata.is_file() || metadata.len() != LOCK_MARKER.len() as u64 {
+                if !crate::workspace::is_real_file(&path, &metadata)
+                    || metadata.len() != LOCK_MARKER.len() as u64
+                {
                     return Err(QueueError::LockNeedsReview);
                 }
                 (
@@ -434,7 +447,7 @@ impl LockGuard {
         let guard = Self::validate(file, created)?;
         // Confirmar o marcador antes de permitir mutações na fila, também
         // quando uma inicialização anterior terminou antes do sync.
-        sync(&guard._file, &path)?;
+        sync(&guard.file, &path)?;
         Ok(guard)
     }
 
@@ -446,16 +459,20 @@ impl LockGuard {
         Self::try_exclusive(&file)?;
         // A partir da aquisição, todos os retornos (também erros) libertam
         // explicitamente o lock, antes de fechar o handle.
-        let mut guard = Self { _file: file };
+        let guard = Self {
+            file: Arc::new(file),
+        };
         if created {
             // Se falhar, preservar o marcador parcial para diagnóstico. Não
             // apagar, pois a existência do sidecar bloqueia escritores antigos.
-            guard._file.write_all(LOCK_MARKER)?;
+            guard.file.as_ref().write_all(LOCK_MARKER)?;
         } else {
             // Ler sob lock e limitar o tamanho mesmo se a observação anterior
             // estiver desatualizada; um marcador desconhecido nunca é convertido.
             let mut marker = Vec::new();
-            (&mut guard._file)
+            guard
+                .file
+                .as_ref()
                 .take(LOCK_MARKER.len() as u64 + 1)
                 .read_to_end(&mut marker)?;
             if marker != LOCK_MARKER {
@@ -467,8 +484,15 @@ impl LockGuard {
 }
 
 impl Queue {
+    // O objeto continua vivo mesmo depois do desbloqueio. Assim o SO não
+    // recicla o seu identificador enquanto houver tentativas sob guarda.
+    pub(crate) fn retain_marker(&self) -> Arc<fs::File> {
+        Arc::clone(&self._lock.file)
+    }
+
     /// Abre com bloqueio exclusivo (ou começa vazia se o ficheiro não existir) e marca
     /// `running` como `interrupted`. Em erro, o bloqueio é libertado.
+    /// Para exigir uma fila preexistente, usar [`Queue::review_reopening`].
     pub fn open(path: &Path) -> Result<Self, QueueError> {
         Self::open_with_sync(path, sync_parent)
     }
@@ -512,15 +536,15 @@ impl Queue {
         let path = Self::resolve_storage_path(path)?;
         let reviewing = matches!(mode, OpenMode::Preview | OpenMode::Record);
         let lock = mode.lock(&path)?;
-        let (jobs, tracked) = mode.load(&path, &lock)?;
-        Self::from_locked(path, lock, jobs, tracked, sync_directory, reviewing)
+        let (jobs, storage) = mode.load(&path, &lock)?;
+        Self::from_locked(path, lock, jobs, storage, sync_directory, reviewing)
     }
 
     fn from_locked(
         path: PathBuf,
         lock: LockGuard,
         jobs: Vec<Job>,
-        tracked: Option<TrackedFile>,
+        storage: Storage,
         sync_directory: fn(&Path) -> io::Result<()>,
         reviewing: bool,
     ) -> Result<Self, QueueError> {
@@ -537,7 +561,7 @@ impl Queue {
             .collect();
         let mut queue = Self {
             path,
-            tracked,
+            storage,
             opening: Arc::new(()),
             jobs,
             keys,
@@ -630,6 +654,7 @@ impl Queue {
         }
         if let Some(existing) = self.by_key(key) {
             return if existing.adapter_id == adapter_id {
+                self.check_document()?;
                 Ok(existing.id)
             } else {
                 Err(QueueError::KeyConflict)
@@ -717,6 +742,8 @@ impl Queue {
                     queue.append_job(job);
                 }
             })?;
+        } else {
+            self.check_document()?;
         }
         Ok(ids)
     }
@@ -737,6 +764,7 @@ impl Queue {
     pub fn start_next(&mut self) -> Result<Option<u64>, QueueError> {
         self.require_legacy()?;
         let Some(id) = self.next_for_start()?.map(|job| job.id) else {
+            self.check_document()?;
             return Ok(None);
         };
         self.transition(id, State::Running)?;
@@ -759,6 +787,8 @@ impl Queue {
         }
         if let Some(&(last_id, _)) = started.last() {
             self.commit_prefix(last_id, None)?;
+        } else if limit > 0 {
+            self.check_document()?;
         }
         Ok(started)
     }
@@ -820,7 +850,7 @@ impl Queue {
         )
     }
 
-    /// Confere a tentativa e, na fila com áreas, o documento e o bloqueio
+    /// Confere a tentativa, o documento e o bloqueio de qualquer fila
     /// antes de pedir cancelamento. Não altera a fila, não identifica um
     /// processo por PID e não substitui a conferência na gravação.
     pub fn check_process_cancellation(
@@ -964,6 +994,11 @@ impl Queue {
         self.ensure_writable()?;
         self.current_attempt(id, attempt, Some(adapter_id))?
             .validate_transition(State::Queued)?;
+        // A fila com áreas confere o documento uma vez por seleção de guardas.
+        // Na simples, a observação pode ser entregue sem seleção intermédia.
+        if !self.is_tracked() {
+            self.check_document()?;
+        }
         Ok(InterruptedAttempt {
             opening: Arc::clone(&self.opening),
             id,
@@ -1133,16 +1168,13 @@ impl Queue {
         self.ensure_writable()?;
         // A alteração preparada só passa para a memória após a substituição.
         // Não clonar as tarefas que não mudam; manter o mesmo protocolo de I/O.
-        if let Some(file) = &mut self.tracked {
-            if let Err(error) = file.publish(&self.path, &self._lock, text, replacement) {
-                // Uma intenção já gravada pode sobreviver a uma falha de rename.
-                self.reopen_required |= file.pending();
-                return Err(error);
-            }
-        } else if replacement.is_some() {
-            return Err(QueueError::BindingMismatch);
-        } else {
-            save_atomic(&self.path, text)?;
+        if let Err(error) = self
+            .storage
+            .publish(&self.path, &self._lock, text, replacement)
+        {
+            // Uma intenção já gravada pode sobreviver a uma falha de rename.
+            self.reopen_required |= self.storage.tracked().is_some_and(|file| file.pending());
+            return Err(error);
         }
         apply(self);
         self.next_id = self.jobs.last().map_or(1, |job| job.id + 1);
@@ -1193,7 +1225,28 @@ fn parse_number(value: &str, max: u64) -> Option<u64> {
     crate::adapter::parse_canonical_integer(value, max)
 }
 
-/// Resumo anónimo de duas descrições compatíveis com a reabertura imediata.
+/// Tentativa a conferir antes da reabertura. Não inclui chaves ou caminhos.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct PendingAttempt {
+    pub job_id: u64,
+    pub attempt: u32,
+    pub state: State,
+    pub attempt_limit_reached: bool,
+}
+
+fn pending_attempts(jobs: &[Job]) -> Vec<PendingAttempt> {
+    jobs.iter()
+        .filter(|job| matches!(job.state, State::Running | State::Interrupted))
+        .map(|job| PendingAttempt {
+            job_id: job.id,
+            attempt: job.attempts,
+            state: job.state,
+            attempt_limit_reached: job.attempt_limit_reached(),
+        })
+        .collect()
+}
+
+/// Resumo anónimo da projeção de reabertura imediata.
 /// Não atesta a origem, a ordem das capturas nem o estado de processos.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ReopeningSummary {
@@ -1224,7 +1277,7 @@ pub fn check_reopening(input: &[u8]) -> Result<Option<ReopeningSummary>, QueueEr
     Ok(compare_reopening(expected, &observed))
 }
 
-fn compare_reopening(mut expected: Vec<Job>, observed: &[Job]) -> Option<ReopeningSummary> {
+fn reopening_summary(expected: &[Job]) -> ReopeningSummary {
     let mut summary = ReopeningSummary {
         job_count: expected.len(),
         running_to_interrupted: 0,
@@ -1232,7 +1285,7 @@ fn compare_reopening(mut expected: Vec<Job>, observed: &[Job]) -> Option<Reopeni
         cancelled: 0,
         failed: 0,
     };
-    for job in &mut expected {
+    for job in expected {
         match job.state {
             State::Running => summary.running_to_interrupted += 1,
             State::Cancelled => summary.cancelled += 1,
@@ -1240,6 +1293,13 @@ fn compare_reopening(mut expected: Vec<Job>, observed: &[Job]) -> Option<Reopeni
             State::Queued | State::Interrupted | State::Succeeded => {}
         }
         summary.total_attempts += u64::from(job.attempts);
+    }
+    summary
+}
+
+fn compare_reopening(mut expected: Vec<Job>, observed: &[Job]) -> Option<ReopeningSummary> {
+    let summary = reopening_summary(&expected);
+    for job in &mut expected {
         job.state = recovered_state(job.state);
     }
     // A igualdade estrutural inclui identificador, chave, adaptador, estado e tentativas.
@@ -1328,73 +1388,9 @@ fn sync_parent(path: &Path) -> io::Result<()> {
     Ok(())
 }
 
-/// Sincroniza o temporário e substitui por `rename`. A sincronização posterior
-/// do diretório é responsabilidade do chamador, que distingue as duas fases.
-fn save_atomic(path: &Path, text: &str) -> Result<(), QueueError> {
-    replace_file(
-        path,
-        text,
-        |path| {
-            fs::OpenOptions::new()
-                .write(true)
-                .create_new(true)
-                .open(path)
-        },
-        |_| Ok(()),
-    )
-}
-
-fn replace_file<T>(
-    path: &Path,
-    text: &str,
-    create: fn(&Path) -> io::Result<fs::File>,
-    before_rename: impl FnOnce(&fs::File) -> Result<T, QueueError>,
-) -> Result<T, QueueError> {
-    path.file_name()
-        .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "caminho sem nome"))?;
-    // Nunca remover um candidato preexistente: o nome/PID não prova propriedade.
-    // A inspeção evita diferenças de erro entre SOs para diretórios e links;
-    // create_new continua a ser a aquisição atómica, mesmo após a inspeção.
-    for attempt in 0..MAX_SAVE_CANDIDATES {
-        let mut temporary = path.as_os_str().to_owned();
-        temporary.push(format!(".tmp-{}-{attempt}", std::process::id()));
-        let temporary = PathBuf::from(temporary);
-        match fs::symlink_metadata(&temporary) {
-            Ok(_) => continue,
-            Err(error) if error.kind() == io::ErrorKind::NotFound => {}
-            Err(error) => return Err(error.into()),
-        }
-        let mut file = match create(&temporary) {
-            Ok(file) => file,
-            Err(error) if error.kind() == io::ErrorKind::AlreadyExists => continue,
-            Err(error) => return Err(error.into()),
-        };
-        let result = file
-            .write_all(text.as_bytes())
-            .and_then(|_| file.sync_all())
-            .map_err(QueueError::from)
-            .and_then(|()| before_rename(&file));
-        drop(file);
-        let result = result.and_then(|value| {
-            fs::rename(&temporary, path)?;
-            Ok(value)
-        });
-        if result.is_err() {
-            // Apenas este candidato foi criado pela operação atual. Pressupõe
-            // um diretório local de confiança, sem substituição concorrente.
-            let _ = fs::remove_file(&temporary);
-        }
-        return result;
-    }
-    Err(io::Error::new(
-        io::ErrorKind::AlreadyExists,
-        "sem nome temporário disponível para a fila",
-    )
-    .into())
-}
-
 #[cfg(test)]
 mod tests {
+    use super::storage::replace_file;
     use super::*;
     use std::sync::atomic::{AtomicU64, Ordering};
 
@@ -1574,6 +1570,89 @@ mod tests {
     }
 
     #[test]
+    fn a_replaced_candidate_is_never_published_or_removed_on_failure() {
+        for fail in [false, true] {
+            let fixture = Fixture::new();
+            let path = fixture.file();
+            fs::write(&path, "original").unwrap();
+            let mut name = path.as_os_str().to_owned();
+            name.push(format!(".tmp-{}-0", std::process::id()));
+            let temp = PathBuf::from(name);
+            let saved = fixture.0.join("saved");
+            let result = replace_file(
+                &path,
+                "staged",
+                |p| fs::File::create_new(p),
+                |_| {
+                    fs::rename(&temp, &saved)?;
+                    fs::copy(&saved, &temp)?;
+                    if fail {
+                        return Err(QueueError::LockNeedsReview);
+                    }
+                    Ok(())
+                },
+            );
+            assert!(result.is_err());
+            assert_eq!(fs::read(path).unwrap(), b"original");
+            assert_eq!(fs::read(saved).unwrap(), b"staged");
+            assert_eq!(fs::read(temp).unwrap(), b"staged");
+        }
+    }
+
+    #[test]
+    fn a_divergent_candidate_is_preserved_instead_of_confirming_its_original_bytes() {
+        for fail in [false, true] {
+            let fixture = Fixture::new();
+            let path = fixture.file();
+            let mut name = path.as_os_str().to_owned();
+            name.push(format!(".tmp-{}-0", std::process::id()));
+            let temp = PathBuf::from(name);
+            let result = replace_file(
+                &path,
+                "staged",
+                |p| fs::File::create_new(p),
+                |_| {
+                    fs::write(&temp, b"edited")?;
+                    if fail {
+                        return Err(QueueError::LockNeedsReview);
+                    }
+                    Ok(())
+                },
+            );
+            assert!(result.is_err());
+            assert!(!path.exists());
+            assert_eq!(fs::read(temp).unwrap(), b"edited");
+        }
+    }
+
+    #[test]
+    fn simple_publication_detects_changes_during_sync_and_requires_reopening() {
+        fn change_document(path: &Path) -> io::Result<()> {
+            sync_parent(path)?;
+            let data = fs::read_to_string(path)?.replace("\ta\t", "\tz\t");
+            fs::write(path, data)
+        }
+        let fixture = Fixture::new();
+        let path = fixture.file();
+        let mut queue = Queue::open_with_sync(&path, change_document).unwrap();
+        assert!(matches!(
+            queue.submit("a", "fixture"),
+            Err(QueueError::DurabilityUncertain(_))
+        ));
+        assert_eq!(queue.get(1).unwrap().key, "a");
+        let visible = fs::read(&path).unwrap();
+        assert_eq!(parse_document(&visible).unwrap()[0].key, "z");
+        assert!(matches!(
+            queue.submit("b", "fixture"),
+            Err(QueueError::ReopenRequired)
+        ));
+        assert_eq!(fs::read(&path).unwrap(), visible);
+        drop(queue);
+        let mut next = Queue::review_reopening(&path).unwrap().reopen().unwrap();
+        assert_eq!(next.submit("z", "fixture").unwrap(), 1);
+    }
+
+    #[test]
     fn failed_rename_cleans_only_the_acquired_temporary() {
         let fixture = Fixture::new();
         let destination = fixture.file();
@@ -1585,7 +1664,13 @@ mod tests {
         let occupied = PathBuf::from(occupied);
         fs::write(&occupied, b"alheio").unwrap();
 
-        assert!(save_atomic(&destination, "fixture").is_err());
+        assert!(replace_file(
+            &destination,
+            "fixture",
+            crate::workspace::create_exclusive,
+            |_| Ok(())
+        )
+        .is_err());
         assert_eq!(fs::read(&sentinel).unwrap(), b"preservar");
         assert_eq!(fs::read(&occupied).unwrap(), b"alheio");
         assert_eq!(fs::read_dir(&fixture.0).unwrap().count(), 2);
@@ -2137,6 +2222,47 @@ mod tests {
     }
 
     #[test]
+    fn guarded_attempts_share_the_marker_without_retaining_the_lock() {
+        use crate::workspace::{OutputPlan, Quota};
+        let fixture = Fixture::new();
+        let path = fixture.file();
+        let mut queue = Queue::open(&path).unwrap();
+        queue
+            .submit_batch(&[("a", "fixture"), ("b", "fixture")])
+            .unwrap();
+        let marker = Arc::downgrade(&queue._lock.file);
+        let mut start = |id| {
+            let job = queue.get(id).unwrap().clone();
+            let plan = OutputPlan::new(
+                &[],
+                Quota {
+                    max_files: 0,
+                    max_total_bytes: 0,
+                    max_entries: 1,
+                },
+            )
+            .unwrap();
+            queue.start_guarded(&job, &fixture.0, plan).unwrap()
+        };
+        let mut first = start(1);
+        let mut second = start(2);
+        drop(queue);
+        assert_eq!(marker.strong_count(), 2);
+        let reopened = Queue::open(&path).unwrap();
+        for area in [&mut first, &mut second] {
+            area.recovery(&reopened)
+                .unwrap()
+                .release(ProcessCleanup::ConfirmedEmpty)
+                .unwrap();
+        }
+        drop(first);
+        assert!(marker.upgrade().is_some());
+        drop(second);
+        assert!(marker.upgrade().is_none());
+        assert!(matches!(Queue::open(&path), Err(QueueError::Locked)));
+    }
+
+    #[test]
     fn uncertain_guarded_start_never_delivers_a_workspace_or_reuses_the_attempt() {
         use crate::recovery::ReleaseError;
         use crate::workspace::{OutputPlan, Quota};
@@ -2642,7 +2768,7 @@ mod tests {
         {
             // Um duplicado da descrição aberta reproduz deterministicamente
             // a retenção temporária do handle por um fork antes de exec.
-            let retained = reopened._lock._file.try_clone().unwrap();
+            let retained = reopened._lock.file.try_clone().unwrap();
             assert!(matches!(Queue::open(&path), Err(QueueError::Locked)));
             drop(reopened);
             let next = Queue::open(&path).unwrap();

@@ -26,6 +26,8 @@ enum Format {
 enum Request {
     History(history::Request, HistoryOptions),
     Jobs(Format),
+    InspectQueue(PathBuf, usize),
+    CheckLocalQueue(PathBuf),
     ScratchDocument,
     ScratchPublication,
     InspectScratch(PathBuf, PathBuf, usize),
@@ -63,6 +65,8 @@ fn parse(command: &str, mut args: impl Iterator<Item = OsString>) -> Result<Requ
             Request::History(history::Request::parse(command, &mut args)?, files)
         }
         "describe-queue" => Request::Jobs(Format::Legacy),
+        "inspect-queue" => Request::InspectQueue(root(args.next())?, offset(args.next())?),
+        "check-local-queue-recovery" => Request::CheckLocalQueue(root(args.next())?),
         "describe-scratch-queue" => Request::ScratchDocument,
         "check-scratch-publication" => Request::ScratchPublication,
         "inspect-scratch" => {
@@ -108,8 +112,20 @@ pub(super) fn response(
     let mut output = String::new();
     let unavailable = |_| invalid("raiz de áreas inválida ou inventário inconclusivo");
     let inconclusive = |_| invalid("fila transitória indisponível ou verificação inconclusiva");
+    let simple_error = |_| invalid("fila simples indisponível ou verificação inconclusiva");
     match parse(command, args)? {
         Request::History(request, files) => return request.response(input, files),
+        Request::InspectQueue(path, offset) => {
+            let review = queue::Queue::review_reopening(&path).map_err(simple_error)?;
+            simple_preview(&review, offset)
+        }
+        Request::CheckLocalQueue(path) => {
+            let before = read_bounded(input, queue::MAX_FILE_BYTES as usize)?;
+            let summary = queue::Queue::check_local_reopening(&path, &before)
+                .map_err(simple_error)?
+                .ok_or_else(reopening_mismatch)?;
+            Ok(reopening_report("local_queue_reopening_check", summary))
+        }
         Request::ScratchDocument => {
             let bytes = read_bounded(input, queue::scratch::MAX_DOCUMENT_BYTES)?;
             let report = queue::scratch::describe_document(&bytes)
@@ -189,24 +205,63 @@ fn optional_boolean(value: Option<bool>) -> &'static str {
     }
 }
 
+fn simple_preview(review: &queue::ReopeningReview, offset: usize) -> Result<String, CliError> {
+    let summary = review.summary();
+    let pending = review.pending();
+    let head = review
+        .jobs()
+        .iter()
+        .find(|job| job.state == queue::State::Queued);
+    let fifo = head.map_or_else(
+        || "null".to_owned(),
+        |job| {
+            format!(
+                r#"{{"job_id":{},"attempts":{},"attempt_limit_reached":{}}}"#,
+                job.id,
+                job.attempts,
+                job.attempt_limit_reached(),
+            )
+        },
+    );
+    bounded_report(format!(
+        concat!(
+            r#"{{"schema_version":1,"scope":"queue_reopening_preview","file_version":1,"#,
+            r#""job_count":{},"total_attempts":{},"running_to_interrupted":{},"#,
+            r#""already_interrupted":{},"failed":{},"cancelled":{},"fifo_head":{},{}"#,
+            r#""recovery_verified":false,"processes_confirmed_empty":false,"#,
+            r#""cleanup_authorized":false,"review_verified":false,"execution_authorized":false}}"#,
+        ),
+        summary.job_count,
+        summary.total_attempts,
+        summary.running_to_interrupted,
+        pending.len() - summary.running_to_interrupted,
+        summary.failed,
+        summary.cancelled,
+        fifo,
+        pending_page(&pending, offset)?,
+    ))
+}
+
 fn inspection_fields(
     report: &queue::scratch::ScratchInspection,
     offset: usize,
 ) -> Result<String, CliError> {
-    let (end, next) = page(report.pending.len(), offset)?;
-    let mut fields = format!(
+    Ok(format!(
         concat!(
             r#""local_bindings_match":true,"compiled_artifact_match":{},"#,
-            r#""slots_have_entries":{},"delivery_has_entries":{},"#,
-            r#""offset":{},"next_offset":{},"pending":["#,
+            r#""slots_have_entries":{},"delivery_has_entries":{},{}"#,
         ),
         optional_boolean(report.compiled_artifact_match),
         report.slots_have_entries,
         optional_boolean(report.delivery_has_entries),
-        offset,
-        next
-    );
-    for (i, item) in report.pending[offset..end].iter().enumerate() {
+        pending_page(&report.pending, offset)?,
+    ))
+}
+
+fn pending_page(pending: &[queue::PendingAttempt], offset: usize) -> Result<String, CliError> {
+    let (end, next) = page(pending.len(), offset)?;
+    let mut fields = format!(r#""offset":{offset},"next_offset":{next},"pending":["#);
+    for (i, item) in pending[offset..end].iter().enumerate() {
         if i != 0 {
             fields.push(',');
         }

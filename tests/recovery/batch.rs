@@ -201,6 +201,28 @@ fn renewed_absence_is_required_before_deleting_a_pending_sibling() {
 }
 
 #[test]
+fn a_divergent_queue_blocks_both_removals_after_observation() {
+    let mut pair = Pair::new();
+    let path = pair.root.path().join("queue.tsv");
+    let [a, b] = &mut pair.owners;
+    let batch = vec![
+        (a.recovery(&pair.queue).unwrap(), EMPTY),
+        (b.recovery(&pair.queue).unwrap(), EMPTY),
+    ];
+    let before = fs::read_to_string(&path).unwrap();
+    let changed = before.replace("\tb\t", "\tc\t");
+    assert_ne!(before, changed);
+    fs::write(&path, &changed).unwrap();
+    let result = pair.queue.recover_custodied(batch);
+    pair.intact();
+    assert_eq!(pair.document(), changed.as_bytes());
+    assert!(matches!(
+        result,
+        Err(ReleaseError::Queue(QueueError::DocumentChanged))
+    ));
+}
+
+#[test]
 fn failed_publication_after_disposal_requires_fresh_observations() {
     let mut pair = Pair::new();
     let before = pair.document();
@@ -210,14 +232,22 @@ fn failed_publication_after_disposal_requires_fresh_observations() {
     fs::create_dir(&path).unwrap();
     assert!(matches!(
         pair.recover(EMPTY),
+        Err(ReleaseError::Queue(QueueError::DocumentChanged))
+    ));
+    pair.intact();
+    assert_eq!(fs::read(&saved).unwrap(), before);
+    fs::remove_dir(&path).unwrap();
+    fs::rename(&saved, &path).unwrap();
+    let last = super::block_publication(&pair.root);
+    assert!(matches!(
+        pair.recover(EMPTY),
         Err(ReleaseError::Observation(RecoveryError::Queue(
             QueueError::Io(_)
         )))
     ));
-    assert_eq!(fs::read(&saved).unwrap(), before);
+    assert_eq!(pair.document(), before);
     assert!(pair.areas.iter().all(|p| !p.try_exists().unwrap()));
-    fs::remove_dir(&path).unwrap();
-    fs::rename(&saved, &path).unwrap();
+    fs::remove_dir(last).unwrap();
     assert_eq!(pair.queue.start_next().unwrap(), None);
     drop(pair.queue);
     pair.queue = Queue::open(&path).unwrap();

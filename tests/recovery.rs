@@ -45,6 +45,19 @@ fn plan() -> OutputPlan {
     OutputPlan::new(&["out/item"], QUOTA).unwrap()
 }
 
+// Esgotar a publicação sem retirar a fila original. Uma troca do TSV é
+// recusada antes da limpeza e já não exerce a falha tardia de gravação.
+fn block_publication(root: &TaskWorkspace) -> std::path::PathBuf {
+    let candidate = |index| {
+        root.path()
+            .join(format!("queue.tsv.tmp-{}-{index}", std::process::id()))
+    };
+    for index in 0..128 {
+        fs::create_dir(candidate(index)).unwrap();
+    }
+    candidate(127)
+}
+
 fn start(root: &TaskWorkspace, queue: &mut Queue, id: u64) -> GuardedAttempt {
     let job = queue.get(id).unwrap().clone();
     let area = queue.start_guarded(&job, root.path(), plan()).unwrap();
@@ -146,7 +159,7 @@ fn failed_queue_write_reclaims_only_the_unpublished_workspace() {
     let expected = names();
     assert!(matches!(
         queue.start_guarded(&job, root.path(), plan()),
-        Err(ReleaseError::Queue(QueueError::Io(_)))
+        Err(ReleaseError::Queue(QueueError::DocumentChanged))
     ));
     assert_eq!(names(), expected);
     assert_eq!(fs::read(&saved).unwrap(), before);
@@ -154,9 +167,44 @@ fn failed_queue_write_reclaims_only_the_unpublished_workspace() {
     assert_eq!(queue.get(1), Some(&job));
     fs::remove_dir(&path).unwrap();
     fs::rename(saved, path).unwrap();
+    let last = block_publication(&root);
+    let expected = names();
+    assert!(matches!(
+        queue.start_guarded(&job, root.path(), plan()),
+        Err(ReleaseError::Queue(QueueError::Io(_)))
+    ));
+    assert_eq!(names(), expected);
+    assert_eq!(queue.get(1), Some(&job));
+    fs::remove_dir(last).unwrap();
     let mut area = start(&root, &mut queue, 1);
     assert_eq!(queue.get(1).unwrap().attempts, 1);
     area.finish(EMPTY).unwrap();
+}
+
+#[test]
+fn a_guard_does_not_authorize_an_identical_queue_with_a_new_lock() {
+    let (root, queue, mut area) = interrupted();
+    let path = root.path().join("queue.tsv");
+    let marker = root.path().join("queue.tsv.lock");
+    let saved = root.path().join("prior-marker");
+    let original = fs::read(&path).unwrap();
+    drop(queue);
+    fs::rename(&marker, &saved).unwrap();
+    fs::copy(&saved, &marker).unwrap();
+    let another = Queue::open(&path).unwrap();
+    assert!(matches!(
+        area.recovery(&another),
+        Err(ReleaseError::DifferentJob)
+    ));
+    assert_eq!(fs::read(&path).unwrap(), original);
+    assert_eq!(fs::read(area.path().join("out/item")).unwrap(), b"abc");
+    drop(another);
+    fs::remove_file(&marker).unwrap();
+    fs::rename(saved, marker).unwrap();
+    let mut queue = Queue::open(&path).unwrap();
+    let receipt = area.recovery(&queue).unwrap().release(EMPTY).unwrap();
+    queue.requeue_released(&[&receipt]).unwrap();
+    assert_eq!(queue.get(1).unwrap().state, State::Queued);
 }
 
 #[test]
@@ -474,12 +522,19 @@ fn released_batch_is_atomic_fifo_and_rejects_replayed_receipts() {
     fs::create_dir(&path).unwrap();
     assert!(matches!(
         queue.requeue_released(&[&second, &first]),
-        Err(RecoveryError::Queue(QueueError::Io(_)))
+        Err(RecoveryError::Queue(QueueError::DocumentChanged))
     ));
-    assert_eq!(queue.start_next().unwrap(), None);
     assert_eq!(fs::read(&saved).unwrap(), before);
     fs::remove_dir(&path).unwrap();
     fs::rename(saved, &path).unwrap();
+    let last = block_publication(&root);
+    assert!(matches!(
+        queue.requeue_released(&[&second, &first]),
+        Err(RecoveryError::Queue(QueueError::Io(_)))
+    ));
+    assert_eq!(queue.start_next().unwrap(), None);
+    assert_eq!(fs::read(&path).unwrap(), before);
+    fs::remove_dir(last).unwrap();
     queue.requeue_released(&[&second, &first]).unwrap();
     assert_eq!(queue.start_batch(2).unwrap(), [(1, 2), (2, 2)]);
     queue.interrupt_batch(&[1, 2]).unwrap();

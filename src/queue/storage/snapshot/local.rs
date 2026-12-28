@@ -2,27 +2,19 @@
 //! tentativas nem abrir as áreas transitórias para escrita.
 use super::{pair, Document, Publication, ScratchSummary, MAX_DOCUMENT_BYTES};
 use crate::queue::{
-    compare_reopening,
+    compare_reopening, pending_attempts,
     scratch::{
         echo::{shared_directories, EchoContract},
         Kind,
     },
     storage::{
-        read_bounded_file, scratch_header, storage_parent, verify_bytes, Checkpoint, FileId, Image,
+        read_opened, scratch_header, storage_parent, verify_bytes, Checkpoint, FileId, Image,
         StorageSite,
     },
-    LockGuard, Queue, QueueError, ReopeningSummary, State, MAX_ATTEMPTS,
+    LockGuard, PendingAttempt, Queue, QueueError, ReopeningSummary,
 };
 use crate::workspace::directory_id;
 use std::path::Path;
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct PendingAttempt {
-    pub job_id: u64,
-    pub attempt: u32,
-    pub state: State,
-    pub attempt_limit_reached: bool,
-}
 
 #[derive(Debug, PartialEq, Eq)]
 pub struct ScratchInspection {
@@ -89,7 +81,7 @@ fn observe<T>(
     let outer = directory_id(&root).map_err(|_| QueueError::BindingMismatch)?;
     storage_parent(&path, outer)?;
     let lock = LockGuard::existing(&path, false)?;
-    let (file, bytes) = read_bounded_file(&path, MAX_DOCUMENT_BYTES)?;
+    let (file, _original, bytes) = read_opened(&path, MAX_DOCUMENT_BYTES)?;
     let doc = Document::parse(&bytes)?;
     if doc.version != 2 {
         return Err(QueueError::BindingMismatch);
@@ -123,17 +115,7 @@ pub fn inspect_local(path: &Path, root: &Path) -> Result<ScratchInspection, Queu
             compiled_artifact_match: compatible,
             slots_have_entries: entries.slots,
             delivery_has_entries: entries.delivery,
-            pending: doc
-                .jobs
-                .iter()
-                .filter(|job| matches!(job.state, State::Running | State::Interrupted))
-                .map(|job| PendingAttempt {
-                    job_id: job.id,
-                    attempt: job.attempts,
-                    state: job.state,
-                    attempt_limit_reached: job.attempts >= MAX_ATTEMPTS,
-                })
-                .collect(),
+            pending: pending_attempts(&doc.jobs),
         }
     })
 }

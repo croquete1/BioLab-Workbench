@@ -77,7 +77,8 @@ impl std::error::Error for ReleaseError {
 #[must_use = "a área sob guarda exige libertação ou reconciliação explícita"]
 pub struct GuardedAttempt {
     source: PathBuf,
-    site: Option<StorageSite>,
+    site: StorageSite,
+    _marker: Arc<std::fs::File>,
     running: Job,
     workspace: TaskWorkspace,
     plan: OutputPlan,
@@ -235,6 +236,7 @@ impl GuardedAttempt {
         Ok(Self {
             source: queue.storage_path().to_owned(),
             site: queue.storage_site(),
+            _marker: queue.retain_marker(),
             running,
             workspace,
             plan,
@@ -376,6 +378,7 @@ impl Queue {
         if self.next_for_start()? != Some(expected) {
             return Err(ReleaseError::NotCurrentHead);
         }
+        self.check_document()?;
         let mut guard = GuardedAttempt::prepare(self, expected.clone(), root, plan)?;
         guard.workspace.check_unpublished()?;
         if self.start_next()? != Some(expected.id) {
