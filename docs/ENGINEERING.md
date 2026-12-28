@@ -22,6 +22,12 @@ A [decisão de reabertura](../tests/recovery/scratch/review.rs) não pode depend
 
 Usar a própria verificação da transição para produzir o [relatório anónimo](../src/recovery_cli/scratch.rs). A soma das tentativas pode permanecer igual numa desistência ou retoma. Conservar os IDs das tarefas alteradas e os dois contadores. Quando só resta uma imagem, não inferir a operação anterior.
 
+### Identidades durante a decisão
+
+Em [`8af12541`](https://github.com/croquete1/BioLab-Workbench/pull/597#issuecomment-8153757788), a remoção e a recriação de ficheiros idênticos ou pastas vazias num volume Linux podiam permitir que uma decisão antiga alterasse a fila. A renomeação para uma cópia ainda existente não reproduzia a reutilização. Testar também a remoção completa antes da reposição. Conservar as referências ao armazenamento e ao histórico sem reter o bloqueio. Quando faltar capacidade, recusar a proposta e devolver os recursos adquiridos.
+
+No Linux os descritores `O_PATH` dos candidatos permitem conferir atributos sem ler dados. No Windows, até um descendente aberto sem acesso a dados impediu renomear a raiz. Manter a referência da raiz e voltar a comparar índices e atributos observáveis dos candidatos. Exigir a [mudança real da raiz](../tests/recovery/tracked/changes.rs), a recusa da decisão desatualizada e a possibilidade de o dono terminar a sua área durante a revisão.
+
 ### Continuidade da fila simples
 
 Em 28/12/2026, na F02.2, as provas sobre `f41e1263` reproduziram uma gravação desatualizada depois de outro dono recuperar a fila. Outra prova detetou remoções antes de o lote reconhecer que o TSV tinha mudado. O bloqueio opera sobre o objeto aberto. Uma troca de nome pode deixar dois donos com objetos diferentes. Verificar a pasta, o marcador e a imagem completa da fila antes da decisão. Conservar o objeto aberto evita a reutilização do seu identificador enquanto houver uma revisão.

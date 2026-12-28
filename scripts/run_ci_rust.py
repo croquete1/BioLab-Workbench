@@ -18,11 +18,11 @@ MIN_PASSED = {
     'tests/evidence_cli.rs': 5, 'tests/exchange_log_cli.rs': 12,
     'tests/manifest_cli.rs': 11, 'tests/metadata_baseline.rs': 1,
     'tests/queue.rs': 62, 'tests/queue_cli.rs': 68, 'tests/workspace.rs': 31,
-    'tests/exchange_process.rs': 69, 'tests/recovery.rs': 127,
+    'tests/exchange_process.rs': 69, 'tests/recovery.rs': 132,
     'doc:biolab_core': 0,
 }
 WINDOWS_FLOORS = {
-    'src/lib.rs': 141, 'tests/queue.rs': 60, 'tests/workspace.rs': 29, 'tests/recovery.rs': 126,
+    'src/lib.rs': 141, 'tests/queue.rs': 60, 'tests/workspace.rs': 29, 'tests/recovery.rs': 131,
 }
 IGNORED = {
     'tests/exchange_log_cli.rs': {

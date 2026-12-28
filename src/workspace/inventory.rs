@@ -2,12 +2,13 @@
 
 use super::{
     device_of, directory_id, file_id, is_real_dir, is_real_file, same_device, valid_task_id,
-    TaskWorkspace, WorkspaceError, MAX_MARKER_BYTES, OWNER_MARKER,
+    ObjectReference, TaskWorkspace, WorkspaceError, MAX_MARKER_BYTES, OWNER_MARKER,
 };
 use std::collections::BTreeMap;
 use std::ffi::OsString;
 use std::fs;
 use std::path::Path;
+use std::time::SystemTime;
 
 /// Limite de entradas diretas observadas numa raiz de áreas.
 pub const MAX_WORKSPACE_SCAN_ENTRIES: usize = 10_000;
@@ -119,13 +120,57 @@ pub(crate) fn scan_root(root: &Path, expected: Option<FileId>) -> Result<RootSca
     scan(root, expected, None)
 }
 
+// Os tempos distinguem alterações observáveis. Não provam identidade nem ordem.
+#[derive(Default, PartialEq, Eq)]
+struct EntryObservation {
+    directory: Option<FileId>,
+    created: Option<SystemTime>,
+    marker_created: Option<SystemTime>,
+    marker_modified: Option<SystemTime>,
+}
+
 /// Só durante a revisão. Nomes nativos sem conversões com perda e, se
 /// observado, o ID da pasta candidata mesmo quando falta o marcador.
 /// Não abrir entradas alheias nem incluir os seus nomes num relatório.
 #[derive(PartialEq, Eq)]
 pub(crate) struct ReviewScan {
     pub(crate) inventory: RootScan,
-    entries: BTreeMap<OsString, Option<FileId>>,
+    entries: BTreeMap<OsString, EntryObservation>,
+}
+
+impl ReviewScan {
+    /// Apenas na primeira leitura. A segunda compara os mesmos IDs enquanto
+    /// estas referências impedem a reutilização, sem duplicar os descritores.
+    pub(crate) fn retain(
+        &self,
+        root: &Path,
+        expected: FileId,
+    ) -> Result<Vec<ObjectReference>, WorkspaceError> {
+        let originals = vec![ObjectReference::directory(root, expected)?];
+        // Em Windows manter um descendente aberto impede renomear a raiz.
+        // Conferir o índice de ficheiro e os atributos nas duas enumerações.
+        #[cfg(target_os = "linux")]
+        let mut originals = originals;
+        #[cfg(target_os = "linux")]
+        for (name, stamp) in &self.inventory.candidates {
+            let Some(directory) = self
+                .entries
+                .get(std::ffi::OsStr::new(name))
+                .and_then(|seen| seen.directory)
+            else {
+                continue;
+            };
+            let path = root.join(name);
+            originals.push(ObjectReference::directory(&path, directory)?);
+            if let Ok(stamp) = stamp {
+                originals.push(ObjectReference::marker(
+                    &path.join(OWNER_MARKER),
+                    stamp.marker,
+                )?);
+            }
+        }
+        Ok(originals)
+    }
 }
 
 pub(crate) fn review_root(root: &Path, expected: FileId) -> Result<ReviewScan, WorkspaceError> {
@@ -137,7 +182,7 @@ pub(crate) fn review_root(root: &Path, expected: FileId) -> Result<ReviewScan, W
 fn scan(
     root: &Path,
     expected: Option<FileId>,
-    mut entries: Option<&mut BTreeMap<OsString, Option<FileId>>>,
+    mut entries: Option<&mut BTreeMap<OsString, EntryObservation>>,
 ) -> Result<RootScan, WorkspaceError> {
     let original_id = directory_id(root).map_err(|_| WorkspaceError::InvalidRoot)?;
     if expected.is_some_and(|id| id != original_id) {
@@ -166,7 +211,7 @@ fn scan(
             return Err(WorkspaceError::TooManyEntries);
         }
         let native = entry?.file_name();
-        let mut observed = None;
+        let mut observed = EntryObservation::default();
         if let Some(name) = native.to_str().filter(|n| is_generated_workspace_name(n)) {
             let stamp = observe(&canonical.join(name), expected_device, &mut observed);
             if candidates.insert(name.to_owned(), stamp).is_some() {
@@ -196,7 +241,7 @@ fn scan(
 fn observe(
     directory: &Path,
     expected_device: Option<u64>,
-    observed: &mut Option<FileId>,
+    observed: &mut EntryObservation,
 ) -> Result<AreaStamp, WorkspaceMarkerStatus> {
     use WorkspaceMarkerStatus::{Unobservable, UnsafeOrChanged};
     let metadata = fs::symlink_metadata(directory).map_err(|_| Unobservable)?;
@@ -204,7 +249,8 @@ fn observe(
         return Err(UnsafeOrChanged);
     }
     let id = file_id(directory, &metadata).map_err(|_| Unobservable)?;
-    *observed = Some(id);
+    observed.directory = Some(id);
+    observed.created = metadata.created().ok();
     let marker = directory.join(OWNER_MARKER);
     let result = match fs::symlink_metadata(&marker) {
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
@@ -216,6 +262,8 @@ fn observe(
                 && is_real_file(&marker, &metadata)
                 && metadata.len() <= MAX_MARKER_BYTES =>
         {
+            observed.marker_created = metadata.created().ok();
+            observed.marker_modified = metadata.modified().ok();
             Ok(AreaStamp {
                 directory: id,
                 marker: file_id(&marker, &metadata).map_err(|_| Unobservable)?,

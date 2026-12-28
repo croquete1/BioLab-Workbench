@@ -9,6 +9,7 @@
 mod contents;
 mod creation;
 pub(crate) mod inventory;
+mod reference;
 mod removal;
 mod writing;
 
@@ -16,6 +17,7 @@ pub use inventory::{
     inspect_workspace_root, WorkspaceCandidate, WorkspaceInventory, WorkspaceMarkerStatus,
     MAX_REPORTED_WORKSPACE_CANDIDATES, MAX_WORKSPACE_SCAN_ENTRIES,
 };
+pub(crate) use reference::ObjectReference;
 pub(crate) use writing::{create_exclusive, handle_id, Custody, PendingWrite, RemovalSite};
 pub use writing::{ReconcileAction, RemovalProgress};
 
@@ -753,10 +755,7 @@ pub(crate) fn file_id(_: &Path, metadata: &fs::Metadata) -> io::Result<(u64, u64
 #[cfg(windows)]
 pub(crate) fn file_id(path: &Path, _: &fs::Metadata) -> io::Result<(u64, u64)> {
     let info = windows_handle::inspect(path)?;
-    if windows_handle::is_reparse(&info) {
-        return Err(io::Error::other("reparse point"));
-    }
-    Ok((info.volume_serial_number(), info.file_index()))
+    windows_handle::object_id(&info)
 }
 
 /// Leitura por handle com `winapi-util` (sem `unsafe` neste crate): a std estável mantém
@@ -777,12 +776,22 @@ mod windows_handle {
     const FILE_ATTRIBUTE_REPARSE_POINT: u64 = 0x0400;
 
     /// Abre só para ler atributos, sem seguir reparse points (também diretórios).
-    pub fn inspect(path: &Path) -> io::Result<Information> {
-        let file = fs::OpenOptions::new()
+    pub fn open_attributes(path: &Path) -> io::Result<fs::File> {
+        fs::OpenOptions::new()
             .access_mode(FILE_READ_ATTRIBUTES)
             .custom_flags(FILE_FLAG_OPEN_REPARSE_POINT | FILE_FLAG_BACKUP_SEMANTICS)
-            .open(path)?;
-        information(&file)
+            .open(path)
+    }
+
+    pub fn inspect(path: &Path) -> io::Result<Information> {
+        information(&open_attributes(path)?)
+    }
+
+    pub fn object_id(info: &Information) -> io::Result<(u64, u64)> {
+        if is_reparse(info) {
+            return Err(io::Error::other("reparse point"));
+        }
+        Ok((info.volume_serial_number(), info.file_index()))
     }
 
     pub fn is_reparse(info: &Information) -> bool {

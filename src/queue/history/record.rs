@@ -85,7 +85,7 @@ impl HistoryPlan {
         let root = snapshot.tracking.root;
         let destination = Destination::new(destination, root, ".tsv")?;
         let baseline = if let Some(path) = previous {
-            let input = Input::load(path)?;
+            let input = Input::outside(path, root)?;
             input.verify(root)?;
             let previous = RecoveryHistory::parse(&input.bytes)?;
             if previous.observed_ids != ids

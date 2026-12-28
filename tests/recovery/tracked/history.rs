@@ -75,6 +75,52 @@ fn operator_attaches_a_complete_history_without_writing_during_review() {
 }
 
 #[test]
+fn recreating_the_capture_or_destination_after_removal_requires_a_new_decision() {
+    use biolab_core::queue::{history::save_capture, ChangeError, ChangeReview, QueueChange};
+    let (f, mut queue) = Fixture::new();
+    let _guards = f.pair(&mut queue);
+    let before = f.bytes();
+    let initial = Capture::Begin.from_queue(&queue, &f.areas).unwrap();
+    drop(queue);
+    let prior = f.path.with_extension("tsv");
+    let dir = f.path.with_file_name("reports");
+    let retired = f.path.with_file_name("retired");
+    fs::create_dir(&dir).unwrap();
+    let output = dir.join("new.tsv");
+    save_capture(&prior, initial.as_bytes()).unwrap();
+    let prepare = || {
+        ChangeReview::prepare(&f.path, &f.areas, QueueChange::InterruptRunning)
+            .unwrap()
+            .with_history(Some(&prior), &output)
+            .unwrap()
+    };
+    let review = prepare();
+    fs::rename(&prior, &retired).unwrap();
+    fs::remove_file(&retired).unwrap();
+    fs::write(&prior, &initial).unwrap();
+    assert!(matches!(
+        review.record(),
+        Err(ChangeError::History(HistoryError::InputChanged))
+    ));
+    assert_eq!(f.bytes(), before);
+    assert!(!output.exists());
+    let review = prepare();
+    fs::rename(&dir, &retired).unwrap();
+    fs::remove_dir(&retired).unwrap();
+    fs::create_dir(&dir).unwrap();
+    assert!(matches!(
+        review.record(),
+        Err(ChangeError::History(HistoryError::DestinationChanged))
+    ));
+    assert_eq!(f.bytes(), before);
+    assert!(!output.exists());
+    assert_eq!(fs::read(&prior).unwrap(), initial.as_bytes());
+    prepare().record().unwrap();
+    assert!(output.is_file());
+    assert_ne!(f.bytes(), before);
+}
+
+#[test]
 fn changed_capture_or_destination_during_review_aborts_before_altering_the_queue() {
     use biolab_core::queue::{history::save_capture, ChangeReview, QueueChange};
     let (f, mut queue) = Fixture::new();

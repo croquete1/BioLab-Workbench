@@ -17,7 +17,9 @@ use super::{
     Tracking, HEADER, LOCK_MARKER, MAX_FILE_BYTES, MAX_TRACKED_BYTES,
 };
 use crate::workspace::inventory::FileId;
-use crate::workspace::{create_exclusive, directory_id, file_id, handle_id, is_real_file};
+use crate::workspace::{
+    create_exclusive, directory_id, file_id, handle_id, is_real_file, ObjectReference,
+};
 use std::collections::BTreeMap;
 use std::fs::{self, File};
 use std::io::{self, Read, Write};
@@ -85,6 +87,13 @@ impl std::fmt::Debug for TrackedFile {
 pub(super) struct Origin {
     pub(super) site: StorageSite,
     file: FileId,
+}
+
+/// O instante da revisão conserva os objetos mas não o bloqueio exclusivo.
+pub(super) struct ReviewStorage {
+    _document: File,
+    _marker: std::sync::Arc<File>,
+    _parent: ObjectReference,
 }
 
 impl Origin {
@@ -405,7 +414,10 @@ pub(super) fn read_bounded_file(
     Ok((source, bytes))
 }
 
-fn read_opened(path: &Path, limit: usize) -> Result<(FileId, File, Vec<u8>), QueueError> {
+pub(super) fn read_opened(
+    path: &Path,
+    limit: usize,
+) -> Result<(FileId, File, Vec<u8>), QueueError> {
     let (source, file) = open_tracked_file(path, limit)?;
     let length = file.metadata()?.len();
     let mut bytes = Vec::new();
@@ -694,6 +706,19 @@ impl Queue {
             .tracked()
             .map(|file| file.origin)
             .ok_or(QueueError::BindingMismatch)
+    }
+
+    pub(super) fn into_review_storage(self) -> Result<ReviewStorage, QueueError> {
+        let Storage::Tracked(file) = self.storage else {
+            return Err(QueueError::BindingMismatch);
+        };
+        let parent = self.path.parent().ok_or(QueueError::DocumentChanged)?;
+        Ok(ReviewStorage {
+            _parent: ObjectReference::directory(parent, file.origin.site.parent)
+                .map_err(|_| QueueError::DocumentChanged)?,
+            _document: file.original,
+            _marker: std::sync::Arc::clone(&self._lock.file),
+        })
     }
 
     pub(super) fn tracking(&self) -> Option<&Tracking> {

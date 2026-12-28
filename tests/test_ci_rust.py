@@ -86,7 +86,7 @@ class RustCITests(unittest.TestCase):
                 self.assertEqual(totals['tests/queue.rs'][0], 62 if platform == 'linux' else 60)
                 self.assertEqual(totals['tests/exchange_process.rs'][0], 69)
                 self.assertEqual(totals['tests/queue_cli.rs'], (68, 0))
-                self.assertEqual(totals['tests/recovery.rs'], (127 if platform == 'linux' else 126, 0))
+                self.assertEqual(totals['tests/recovery.rs'], (132 if platform == 'linux' else 131, 0))
                 self.assertEqual(totals['tests/workspace.rs'][0], 31 if platform == 'linux' else 29)
 
     def test_missing_or_reduced_target_cannot_be_compensated(self):
@@ -160,7 +160,7 @@ class RustCITests(unittest.TestCase):
             run.assert_not_called()
 
     def test_success_identity_baselines_and_platform_differences(self):
-        for platform, expected in (('linux', 570), ('win32', 567)):
+        for platform, expected in (('linux', 575), ('win32', 572)):
             required = ci.required_successes(platform)
             self.assertEqual(set(required), set(ci.MIN_PASSED))
             self.assertEqual(sum(map(len, required.values())), expected)
@@ -251,6 +251,11 @@ class RustCITests(unittest.TestCase):
                          'queue::tracked::identities::a_new_batch_cannot_claim_an_existing_object_or_any_part_of_its_storage',
                          'queue::tracked::identities::both_images_reserve_objects_until_release_has_been_published',
                          'tracked::storage::observed_queue_objects_cannot_double_as_retained_folders_or_markers',
+                         'tracked::changes::a_pending_review_does_not_prevent_the_owner_from_finishing_an_area',
+                         'tracked::changes::an_in_place_marker_timestamp_change_invalidates_the_decision',
+                         'tracked::changes::recycling_an_empty_directory_without_a_marker_invalidates_review',
+                         'tracked::changes::replacing_a_removed_document_lock_or_marker_abandons_the_pending_decision',
+                         'tracked::history::recreating_the_capture_or_destination_after_removal_requires_a_new_decision',
                          'bindings::a_released_object_can_be_reused_in_a_later_snapshot_but_not_while_retained',
                          'bindings::an_ambiguous_live_document_is_never_rewritten_as_an_interruption',
                          'bindings::different_names_cannot_cover_the_same_directory_marker_or_crossed_roles',

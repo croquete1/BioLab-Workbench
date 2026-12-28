@@ -5,13 +5,13 @@ mod tests;
 
 use super::history::{HistoryError, HistoryPlan};
 use super::review::describe_scan;
-use super::storage::Origin;
+use super::storage::{Origin, ReviewStorage};
 use super::{
     sync_parent, AreaReview, OpenMode, Queue, QueueError, RecoveryReport, State, TrackedSnapshot,
     MAX_JOBS,
 };
 use crate::workspace::inventory::{review_root, ReviewScan};
-use crate::workspace::WorkspaceError;
+use crate::workspace::{ObjectReference, WorkspaceError};
 use std::collections::BTreeSet;
 use std::fmt;
 use std::fmt::Write as _;
@@ -90,6 +90,8 @@ pub struct ChangeReview {
     path: PathBuf,
     root: PathBuf,
     origin: Origin,
+    _storage: ReviewStorage,
+    _areas: Vec<ObjectReference>,
     snapshot: TrackedSnapshot,
     scan: ReviewScan,
     report: RecoveryReport,
@@ -106,10 +108,13 @@ impl ChangeReview {
         let snapshot = TrackedSnapshot::from_open_queue(&queue)?;
         let root = std::path::absolute(root).map_err(QueueError::Io)?;
         let scan = review_root(&root, snapshot.tracking.root)?;
+        let areas = scan.retain(&root, snapshot.tracking.root)?;
         let report = describe_scan(snapshot.jobs(), &snapshot.tracking, scan.inventory.clone());
         queue.check_document()?;
         Ok(Self {
             path: queue.path.clone(),
+            _storage: queue.into_review_storage()?,
+            _areas: areas,
             root,
             origin,
             snapshot,

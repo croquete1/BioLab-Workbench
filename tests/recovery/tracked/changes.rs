@@ -177,6 +177,82 @@ fn existing_lock_is_required_and_no_review_holds_it_during_a_decision() {
 }
 
 #[test]
+fn replacing_a_removed_document_lock_or_marker_abandons_the_pending_decision() {
+    for index in 0..3 {
+        let f = running();
+        let before = f.bytes();
+        let second = f.folders()[1].clone();
+        let paths = [
+            f.path.clone(),
+            f.path.with_extension("lock"),
+            second.join(OWNER_MARKER),
+        ];
+        let path = &paths[index];
+        let original = fs::read(path).unwrap();
+        let pending = interrupt(&f);
+        let retired = f.path.with_extension("retired");
+        fs::rename(path, &retired).unwrap();
+        fs::remove_file(&retired).unwrap();
+        fs::write(path, &original).unwrap();
+        assert!(matches!(pending.record(), Err(ChangeError::Changed)));
+        assert_eq!(f.bytes(), before);
+        assert_eq!(fs::read(path).unwrap(), original);
+        assert_eq!(fs::read(second.join("out/item")).unwrap(), b"two");
+        interrupt(&f).record().unwrap();
+        assert_ne!(f.bytes(), before);
+    }
+}
+
+#[test]
+fn an_in_place_marker_timestamp_change_invalidates_the_decision() {
+    use std::time::SystemTime;
+    let f = running();
+    let before = f.bytes();
+    let second = f.folders()[1].clone();
+    let path = second.join(OWNER_MARKER);
+    let pending = interrupt(&f);
+    let marker = fs::OpenOptions::new().write(true).open(&path).unwrap();
+    marker.set_modified(SystemTime::UNIX_EPOCH).unwrap();
+    drop(marker);
+    assert!(matches!(pending.record(), Err(ChangeError::Changed)));
+    assert_eq!(f.bytes(), before);
+    assert_eq!(fs::read(second.join("out/item")).unwrap(), b"two");
+    interrupt(&f).record().unwrap();
+}
+
+#[test]
+fn a_pending_review_does_not_prevent_the_owner_from_finishing_an_area() {
+    use biolab_core::workspace::TaskWorkspace;
+    let f = running();
+    let before = f.bytes();
+    let spare = TaskWorkspace::create(&f.areas, "spare").unwrap();
+    let name = spare.path().to_owned();
+    let pending = interrupt(&f);
+    spare.finish().unwrap();
+    assert!(matches!(pending.record(), Err(ChangeError::Changed)));
+    assert!(!name.try_exists().unwrap());
+    assert_eq!(f.bytes(), before);
+    interrupt(&f).record().unwrap();
+}
+
+#[test]
+fn recycling_an_empty_directory_without_a_marker_invalidates_review() {
+    let f = running();
+    let before = f.bytes();
+    let empty = f.areas.join("attempt-1-2-3");
+    let retired = f.path.with_extension("retired");
+    fs::create_dir(&empty).unwrap();
+    let pending = interrupt(&f);
+    fs::rename(&empty, &retired).unwrap();
+    fs::remove_dir(&retired).unwrap();
+    fs::create_dir(&empty).unwrap();
+    assert!(matches!(pending.record(), Err(ChangeError::Changed)));
+    assert_eq!(f.bytes(), before);
+    assert!(fs::read_dir(&empty).unwrap().next().is_none());
+    interrupt(&f).record().unwrap();
+}
+
+#[test]
 fn identical_replacements_and_in_place_changes_outside_the_selection_are_refused() {
     let f = running();
     for path in [&f.path, &f.path.with_extension("lock")] {

@@ -55,6 +55,15 @@ O [núcleo de revisão](../src/queue/change.rs) liberta o bloqueio durante a dec
 | 4 | Desistência, fim de entrada ou frase incompleta. A decisão não foi gravada. |
 | 5 | Já ocorreu uma substituição. Pode faltar confirmação de durabilidade, releitura ou entrega do recibo. Volte a inspecionar sem repetir automaticamente. |
 
+### Preservar a revisão durante a decisão
+
+O operador pode desistir sem gravar. Enquanto decide, o núcleo mantém referências ao documento, ao marcador de bloqueio e às pastas originais da fila e das áreas. Se houver histórico, conserva também a entrada e as pastas da entrada e do destino. Isto evita confundir um ficheiro removido com uma cópia idêntica que recebeu o mesmo número. O bloqueio exclusivo permanece livre. Ao confirmar, o núcleo volta a ler os originais e a conferir a seleção, os caminhos, os bytes e o inventário.
+
+- Em Linux, as [referências de atributos](../src/workspace/reference.rs) conservam também cada pasta candidata identificada e cada marcador regular observado, no máximo duas por candidato até ao limite de 10 000 entradas. Não servem para ler dados. Se faltarem descritores, a revisão para antes de gravar. Feche outras revisões e recomece com uma leitura nova.
+- Em Windows, manter aberto um descendente impede renomear a raiz. O núcleo conserva a referência da raiz e compara os índices de ficheiro e os atributos disponíveis dos candidatos em duas enumerações. Uma alteração observável da criação ou da última escrita do marcador invalida a revisão em ambos os sistemas.
+
+A revisão não mantém abertos ficheiros de saída. As datas observadas não autenticam o conteúdo. Se houver uma troca, preserve os originais e refaça a proposta. Mesmo com estes controlos, use armazenamento local protegido contra alterações concorrentes.
+
 ## Histórico de recuperação
 
 A [demonstração de sete tentativas](../examples/recovery_history.rs) mostra o percurso completo. Na raiz do projeto, com as dependências em cache, gere o relatório numa pasta privada. Use um nome novo. O redirecionamento da consola pode substituir um ficheiro existente.

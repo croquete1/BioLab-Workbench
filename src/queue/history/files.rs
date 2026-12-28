@@ -2,11 +2,12 @@
 //! o destino, mesmo se falhar uma verificação após a criação da ligação.
 use super::{FileId, HistoryError, RecoveryHistory, TrackedSnapshot, MAX_HISTORY_BYTES};
 use crate::queue::{
-    storage::{checked_bounded_path, read_bounded_file, storage_parent},
+    storage::{checked_bounded_path, read_bounded_file, read_opened, storage_parent},
     sync_parent, MAX_TRACKED_BYTES,
 };
 use crate::workspace::{
     create_exclusive, directory_id, file_id, handle_id, is_windows_reserved, unique_suffix,
+    ObjectReference,
 };
 use std::fs::{self, File};
 use std::io::{self, Write};
@@ -36,7 +37,8 @@ fn absolute(path: &Path) -> Result<PathBuf, HistoryError> {
 pub(super) struct Input {
     path: PathBuf,
     parent: FileId,
-    file: FileId,
+    _folder: ObjectReference,
+    original: File,
     pub(super) bytes: Vec<u8>,
     limit: usize,
 }
@@ -62,14 +64,16 @@ impl Input {
         let path = absolute(path)?;
         let folder = path.parent().ok_or(FileUnavailable)?;
         let parent = directory_id(folder).map_err(|_| FileUnavailable)?;
-        let (file, bytes) = read_bounded_file(&path, limit).map_err(|_| FileUnavailable)?;
+        let reference = ObjectReference::directory(folder, parent).map_err(|_| FileUnavailable)?;
+        let (_, original, bytes) = read_opened(&path, limit).map_err(|_| FileUnavailable)?;
         if directory_id(folder).ok() != Some(parent) {
             return Err(InputChanged);
         }
         Ok(Self {
             path,
             parent,
-            file,
+            _folder: reference,
+            original,
             bytes,
             limit,
         })
@@ -80,7 +84,7 @@ impl Input {
             return Err(InputChanged);
         }
         let (id, bytes) = read_bounded_file(&self.path, self.limit).map_err(|_| InputChanged)?;
-        if id != self.file || bytes != self.bytes {
+        if handle_id(&self.original).ok() != Some(id) || bytes != self.bytes {
             return Err(InputChanged);
         }
         Ok(())
@@ -125,6 +129,7 @@ impl RecoveryHistory {
 pub(super) struct Destination {
     path: PathBuf,
     parent: FileId,
+    _folder: ObjectReference,
     root: FileId,
 }
 
@@ -139,7 +144,14 @@ impl Destination {
             return Err(FileUnavailable);
         }
         let parent = storage_parent(&path, root).map_err(|_| FileUnavailable)?;
-        let target = Self { path, parent, root };
+        let folder = path.parent().ok_or(FileUnavailable)?;
+        let reference = ObjectReference::directory(folder, parent).map_err(|_| FileUnavailable)?;
+        let target = Self {
+            path,
+            parent,
+            _folder: reference,
+            root,
+        };
         target.check()?;
         Ok(target)
     }
