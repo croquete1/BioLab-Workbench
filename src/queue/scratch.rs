@@ -18,8 +18,9 @@ pub mod echo;
 mod lease;
 mod recovery;
 pub use recovery::{
-    check_recovery_decision, RecoveryAction, RecoveryChange, RecoveryComparison, RecoveryFailure,
-    RecoveryMatch, RecoveryPlan, RecoveryReceipt, RecoveryStage,
+    check_recovery_decision, DecisionCounts, DecisionStep, RecoveryAction, RecoveryChange,
+    RecoveryComparison, RecoveryFailure, RecoveryItem, RecoveryMatch, RecoveryPlan,
+    RecoveryReceipt, RecoveryStage,
 };
 mod slot;
 #[cfg(test)]
@@ -53,6 +54,21 @@ pub(super) enum Kind {
 }
 
 impl Kind {
+    // Impedir a reutilização dos identificadores entre a observação e a
+    // recuperação. As referências a atributos não ocupam reservas nem locks.
+    pub(super) fn retain_directories(
+        &self,
+        root: &Path,
+        slots: FileId,
+    ) -> Result<Vec<crate::workspace::ObjectReference>, WorkspaceError> {
+        match self {
+            Self::SharedEcho(_, directories) => Ok(Vec::from(directories.retain()?)),
+            _ => Ok(vec![crate::workspace::ObjectReference::directory(
+                root, slots,
+            )?]),
+        }
+    }
+
     pub(super) fn verify_layout(&self, root: FileId) -> Result<(), ScratchError> {
         if let Self::SharedEcho(_, directories) = self {
             if directories.slots != root {

@@ -7,6 +7,7 @@ pub use delivery::{DeliveryChoice, DeliveryResult, EchoDelivery};
 use super::{echo_request, EchoQueue, Job, LossReview, ProcessCleanup, ScratchError, State};
 use crate::queue::{storage::StorageSite, QueueError, RecoveryError};
 use crate::workspace::inventory::FileId;
+use crate::workspace::ObjectReference;
 use std::io::{self, Read};
 use std::process::{Child, ChildStderr, ChildStdout, ExitStatus};
 use std::sync::Arc;
@@ -33,6 +34,9 @@ pub struct EchoWatch<'a> {
     path: std::path::PathBuf,
     slots: std::path::PathBuf,
     kind: super::Kind,
+    _parent: ObjectReference,
+    _marker: Arc<std::fs::File>,
+    _directories: Vec<ObjectReference>,
     binding: Arc<()>,
     deadline: Instant,
 }
@@ -171,7 +175,9 @@ impl EchoWatch<'_> {
         review: &super::ScratchReopeningReview,
         job: &Job,
     ) -> Result<(), ScratchError> {
-        if !review.matches_origin(&self.path, self.root, self.site, &self.kind)
+        self.kind.verify_layout(self.root)?;
+        if crate::workspace::directory_id(&self.slots)? != self.root
+            || !review.matches_origin(&self.path, self.root, self.site, &self.kind)
             || self.target != *job
         {
             return Err(ScratchError::Selection);
@@ -235,6 +241,9 @@ impl EchoQueue {
         }
         let binding = Arc::new(());
         let path = std::path::absolute(&self.store.queue.path).map_err(QueueError::from)?;
+        let kind = super::shared::kind(&self.descriptor.artifact_sha256, self.shared.as_ref());
+        let parent = site.retain_parent(&path)?;
+        let directories = kind.retain_directories(&self.store.root, root)?;
         if witness.stderr.is_none() || witness.stdout.is_none() {
             return Err(unconfirmed());
         }
@@ -256,22 +265,22 @@ impl EchoQueue {
                 path,
                 deadline,
                 slots: self.store.root.clone(),
-                kind: super::shared::kind(&self.descriptor.artifact_sha256, self.shared.as_ref()),
+                kind,
+                _parent: parent,
+                _marker: self.store.queue.retain_marker(),
+                _directories: directories,
             },
             channel,
         ))
     }
 
-    /// Após perda da abertura, uma declaração de árvore vazia não basta.
-    /// Conferir cada testemunha antes da única publicação do lote.
-    pub fn retry_watched(
+    fn check_watched(
         &mut self,
         items: &mut [(&LossReview, &mut EchoWatch<'_>, ProcessCleanup)],
     ) -> Result<(), ScratchError> {
         self.store.check_reviews(items.iter().map(|(r, _, _)| *r))?;
         let scope = self.scope()?;
         let kind = super::shared::kind(&self.descriptor.artifact_sha256, self.shared.as_ref());
-        let mut observed = Vec::with_capacity(items.len());
         for (review, watch, tree) in &mut *items {
             let id = review.id();
             let job = self.store.queue.current_attempt(
@@ -284,13 +293,60 @@ impl EchoQueue {
             }
             tree.require_empty()?;
             watch.require_success()?;
-            observed.push((*review, *tree));
         }
-        let _idle = self.idle()?;
-        self.store.retry(&observed)?;
+        Ok(())
+    }
+
+    pub(in crate::queue::scratch) fn prepare_watched(
+        &mut self,
+        items: &mut [(&LossReview, &mut EchoWatch<'_>, ProcessCleanup)],
+    ) -> Result<WatchedRecovery<'_>, ScratchError> {
+        self.check_watched(items)?;
+        let idle = self.idle()?;
+        Ok(WatchedRecovery {
+            queue: self,
+            _idle: idle,
+        })
+    }
+
+    /// Após perda da abertura, uma declaração de árvore vazia não basta.
+    /// Conferir cada testemunha antes da única publicação do lote.
+    pub fn retry_watched(
+        &mut self,
+        items: &mut [(&LossReview, &mut EchoWatch<'_>, ProcessCleanup)],
+    ) -> Result<(), ScratchError> {
+        self.prepare_watched(items)?.publish(items)
+    }
+}
+
+// Impede outra entrega no volume partilhado entre a primeira confirmação
+// sob bloqueio, as desistências e a única publicação das retomas.
+pub(in crate::queue::scratch) struct WatchedRecovery<'a> {
+    queue: &'a mut EchoQueue,
+    _idle: Option<crate::queue::scratch::Lease>,
+}
+
+impl WatchedRecovery<'_> {
+    pub(in crate::queue::scratch) fn store(&mut self) -> &mut crate::queue::scratch::ScratchQueue {
+        &mut self.queue.store
+    }
+
+    pub(in crate::queue::scratch) fn publish(
+        self,
+        items: &mut [(&LossReview, &mut EchoWatch<'_>, ProcessCleanup)],
+    ) -> Result<(), ScratchError> {
+        self.queue.check_watched(items)?;
+        if let Some(shared) = &self.queue.shared {
+            shared.check_locked_delivery()?;
+        }
+        let observed = items
+            .iter()
+            .map(|(review, _, tree)| (*review, *tree))
+            .collect::<Vec<_>>();
+        self.queue.store.retry(&observed)?;
         for (review, watch, _) in items {
             watch.phase = Phase::Closed;
-            self.confirmed_here.remove(&review.id());
+            self.queue.confirmed_here.remove(&review.id());
         }
         Ok(())
     }

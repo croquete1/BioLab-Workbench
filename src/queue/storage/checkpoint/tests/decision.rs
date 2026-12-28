@@ -1,3 +1,5 @@
+mod batch;
+
 use super::{path as checkpoint, run_child, single, Stop, CHILD, STOP};
 use crate::queue::scratch::{
     check_recovery_decision, inspect_local, Publication, RecoveryAction, RecoveryMatch,

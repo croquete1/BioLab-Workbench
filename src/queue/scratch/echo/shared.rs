@@ -46,6 +46,17 @@ fn check_layout(root: &Path) -> Result<(), ScratchError> {
 }
 
 impl SharedDirectories {
+    pub(in crate::queue) fn retain(
+        &self,
+    ) -> Result<[crate::workspace::ObjectReference; 3], WorkspaceError> {
+        use crate::workspace::ObjectReference;
+        Ok([
+            ObjectReference::directory(&self.directory, self.parent)?,
+            ObjectReference::directory(&self.directory.join("slots"), self.slots)?,
+            ObjectReference::directory(&self.directory.join("delivery"), self.delivery)?,
+        ])
+    }
+
     fn inspect(path: &Path, root: &Path) -> Result<Self, ScratchError> {
         let directory = std::path::absolute(root).map_err(WorkspaceError::Io)?;
         let parent = directory_id(&directory)?;
@@ -91,6 +102,15 @@ impl Shared {
 
     pub(in crate::queue::scratch) fn verify(&self) -> Result<(), ScratchError> {
         self.directories.verify()
+    }
+
+    pub(super) fn check_locked_delivery(&self) -> Result<(), ScratchError> {
+        self.verify()?;
+        check_directory(
+            &self.directories.directory.join("delivery"),
+            true,
+            std::iter::empty(),
+        )
     }
 
     fn idle(&self, mut on_layout_error: impl FnMut(&ScratchError)) -> Result<Lease, ScratchError> {

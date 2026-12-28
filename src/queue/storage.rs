@@ -130,6 +130,11 @@ pub(super) fn storage_parent(path: &Path, root: FileId) -> Result<FileId, QueueE
 }
 
 impl StorageSite {
+    pub(super) fn retain_parent(&self, path: &Path) -> Result<ObjectReference, QueueError> {
+        let parent = path.parent().ok_or(QueueError::DocumentChanged)?;
+        ObjectReference::directory(parent, self.parent).map_err(|_| QueueError::DocumentChanged)
+    }
+
     /// Leitura limitada enquanto o dono conserva o bloqueio. Uma transição
     /// pendente não é suficiente. Nunca liquidar a publicação neste percurso.
     pub(super) fn observe_running(
@@ -709,9 +714,7 @@ impl Queue {
     }
 
     pub(super) fn retain_storage_parent(&self) -> Result<ObjectReference, QueueError> {
-        let parent = self.path.parent().ok_or(QueueError::DocumentChanged)?;
-        ObjectReference::directory(parent, self.storage_site().parent)
-            .map_err(|_| QueueError::DocumentChanged)
+        self.storage_site().retain_parent(&self.path)
     }
 
     pub(super) fn into_review_storage(self) -> Result<ReviewStorage, QueueError> {

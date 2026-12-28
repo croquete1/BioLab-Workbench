@@ -20,6 +20,9 @@ enum Stop {
     SecondBefore,
     SecondAfter,
     SecondRefusal,
+    ThirdBefore,
+    ThirdAfter,
+    ThirdRefusal,
 }
 
 thread_local! {
@@ -40,6 +43,9 @@ pub(super) fn settling() {
         Stop::SecondBefore => STOP.set(Stop::Before),
         Stop::SecondAfter => STOP.set(Stop::After),
         Stop::SecondRefusal => STOP.set(Stop::RefuseRename),
+        Stop::ThirdBefore => STOP.set(Stop::SecondBefore),
+        Stop::ThirdAfter => STOP.set(Stop::SecondAfter),
+        Stop::ThirdRefusal => STOP.set(Stop::SecondRefusal),
         _ => {}
     }
 }

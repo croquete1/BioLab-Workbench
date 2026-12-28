@@ -1,3 +1,5 @@
+#[path = "review/batch.rs"]
+mod batch;
 #[path = "review/session.rs"]
 mod session;
 
@@ -31,9 +33,21 @@ impl Site {
     }
 }
 
+#[cfg(windows)]
+mod measure {
+    use biolab_core::queue::scratch::{allocation::Allocation, MAX_SLOTS};
+    include!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/tests/fixtures/observe_slots.rs"
+    ));
+}
+
 fn contract() -> EchoContract {
     const DESCRIPTOR: &[u8] = include_bytes!("../../fixtures/adapter-bounded-v1.tsv");
-    EchoContract::parse("1", DESCRIPTOR, DESCRIPTOR).unwrap()
+    let contract = EchoContract::parse("1", DESCRIPTOR, DESCRIPTOR).unwrap();
+    #[cfg(windows)]
+    let contract = contract.with_windows_meter(measure::sample);
+    contract
 }
 
 fn shared_site() -> (Site, EchoContract, EchoQueue) {

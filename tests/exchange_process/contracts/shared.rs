@@ -1,5 +1,7 @@
 //! Duas reservas no mesmo volume e um único teto de conteúdo. O processo
 //! do supervisor e o dono da fila podem desaparecer em qualquer ordem.
+#[path = "shared/batch.rs"]
+mod batch;
 #[path = "shared/live.rs"]
 mod live;
 use super::super::limits::probe_in;

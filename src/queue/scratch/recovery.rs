@@ -3,7 +3,9 @@
 mod comparison;
 mod projection;
 use self::projection::Projection;
-pub use self::projection::{RecoveryAction, RecoveryChange};
+pub use self::projection::{
+    DecisionCounts, DecisionStep, RecoveryAction, RecoveryChange, RecoveryItem,
+};
 use super::{
     echo::{EchoContract, EchoQueue, EchoWatch},
     review_reopening, AttemptId, Job, LossReview, ProcessCleanup, Publication, QueueError,
@@ -27,6 +29,9 @@ pub struct RecoveryFailure {
     pub cause: ScratchError,
     /// Interrupções cuja publicação já foi confirmada nesta chamada.
     pub newly_interrupted: usize,
+    /// Último passo pedido. A ausência de confirmação não prova ausência de efeitos.
+    pub writing: Option<DecisionStep>,
+    pub confirmed: DecisionCounts,
 }
 
 impl RecoveryFailure {
@@ -35,6 +40,23 @@ impl RecoveryFailure {
             stage,
             cause,
             newly_interrupted,
+            writing: None,
+            confirmed: DecisionCounts::default(),
+        }
+    }
+
+    fn decision(
+        cause: ScratchError,
+        before: ScratchSummary,
+        step: DecisionStep,
+        confirmed: DecisionCounts,
+    ) -> Self {
+        Self {
+            stage: RecoveryStage::Decision,
+            cause,
+            newly_interrupted: before.running,
+            writing: Some(step),
+            confirmed,
         }
     }
 
@@ -69,6 +91,7 @@ impl std::error::Error for RecoveryFailure {
 pub struct RecoveryReceipt {
     pub newly_interrupted: usize,
     pub changed: usize,
+    pub confirmed: DecisionCounts,
     pub after: ScratchSummary,
 }
 
@@ -76,6 +99,7 @@ pub struct RecoveryReceipt {
 pub struct RecoveryPlan {
     review: ScratchReopeningReview,
     projection: Projection,
+    batch: bool,
 }
 
 impl RecoveryPlan {
@@ -94,7 +118,11 @@ impl RecoveryPlan {
             action,
             review.publication().summary,
         )?;
-        Ok(Self { review, projection })
+        Ok(Self {
+            review,
+            projection,
+            batch: matches!(action, RecoveryAction::Resolve(_)),
+        })
     }
 
     pub fn before(&self) -> ScratchSummary {
@@ -108,6 +136,27 @@ impl RecoveryPlan {
     /// Ordem da fila, mesmo quando os identificadores chegam por outra ordem.
     pub fn changes(&self) -> &[RecoveryChange] {
         &self.projection.changes
+    }
+
+    pub fn is_batch(&self) -> bool {
+        self.batch
+    }
+
+    /// Alterações planeadas após a interrupção. Ainda sem escrita.
+    pub fn planned(&self) -> DecisionCounts {
+        DecisionCounts {
+            abandoned: self.projection.selection(DecisionStep::Abandon).count(),
+            cancelled_waiting: self
+                .projection
+                .selection(DecisionStep::CancelWaiting)
+                .count(),
+            requeued: self.retries().count(),
+        }
+    }
+
+    /// A ordem é também a das testemunhas exigidas por resume.
+    pub fn retries(&self) -> impl Iterator<Item = AttemptId> + '_ {
+        self.projection.selection(DecisionStep::RetryWatched)
     }
 
     /// Os comandos administrativos não aceitam provas textuais de limpeza.
@@ -132,7 +181,7 @@ impl RecoveryPlan {
     }
 
     /// Repor em espera conserva a tentativa e não emite um novo pedido.
-    /// Os pares seguem a ordem das alterações e cada testemunha é verificada
+    /// Os pares seguem a ordem de retries() e cada testemunha é verificada
     /// antes da abertura e novamente sob o bloqueio da própria fila.
     pub fn resume(
         self,
@@ -154,12 +203,12 @@ impl RecoveryPlan {
         &self,
         witnesses: &mut [(&mut EchoWatch<'_>, ProcessCleanup)],
     ) -> Result<(), ScratchError> {
-        if !self.projection.retries() || witnesses.len() != self.changes().len() {
+        if witnesses.is_empty() || witnesses.len() != self.retries().count() {
             return Err(ScratchError::Selection);
         }
-        for (change, (watch, cleanup)) in self.changes().iter().zip(witnesses) {
+        for (id, (watch, cleanup)) in self.retries().zip(witnesses) {
             cleanup.require_empty()?;
-            let mut job = self.projection.job(change.id)?.clone();
+            let mut job = self.projection.job(id)?.clone();
             job.state = State::Interrupted;
             watch.check_recovery(&self.review, &job)?;
         }
@@ -175,12 +224,43 @@ impl Projection {
             .map_err(|_| ScratchError::Selection)
     }
 
-    fn reviews(&self, store: &mut ScratchQueue) -> Result<Vec<LossReview>, ScratchError> {
+    fn reviews(
+        &self,
+        store: &mut ScratchQueue,
+        step: DecisionStep,
+    ) -> Result<Vec<LossReview>, ScratchError> {
         store.check()?;
-        self.changes
-            .iter()
-            .map(|change| store.review_interrupted(change.id))
+        self.selection(step)
+            .map(|id| store.review_interrupted(id))
             .collect()
+    }
+
+    // Cada publicação invalida as revisões anteriores. Preparar a revisão
+    // de cada grupo na fila já atualizada, mantendo o mesmo bloqueio.
+    fn cancellations(
+        &self,
+        store: &mut ScratchQueue,
+        before: ScratchSummary,
+    ) -> Result<DecisionCounts, RecoveryFailure> {
+        let mut confirmed = DecisionCounts::default();
+        for step in [DecisionStep::Abandon, DecisionStep::CancelWaiting] {
+            let count = self.selection(step).count();
+            if count == 0 {
+                continue;
+            }
+            let failed = |error| RecoveryFailure::decision(error, before, step, confirmed);
+            if step == DecisionStep::Abandon {
+                let reviews = self.reviews(store, step).map_err(failed)?;
+                store
+                    .abandon(&reviews.iter().collect::<Vec<_>>())
+                    .map_err(failed)?;
+            } else {
+                let ids = self.selection(step).collect::<Vec<_>>();
+                store.cancel_waiting(&ids).map_err(failed)?;
+            }
+            confirmed.include(step, count);
+        }
+        Ok(confirmed)
     }
 
     fn record_opened(
@@ -188,27 +268,8 @@ impl Projection {
         store: &mut ScratchQueue,
         before: ScratchSummary,
     ) -> Result<RecoveryReceipt, RecoveryFailure> {
-        let decision = |error| RecoveryFailure::new(RecoveryStage::Decision, error, before.running);
-        if let Some(first) = self
-            .changes
-            .first()
-            .filter(|change| change.to == State::Cancelled)
-        {
-            if first.from == State::Queued {
-                let ids = self
-                    .changes
-                    .iter()
-                    .map(|change| change.id)
-                    .collect::<Vec<_>>();
-                store.cancel_waiting(&ids).map_err(decision)?;
-            } else {
-                let reviews = self.reviews(store).map_err(decision)?;
-                store
-                    .abandon(&reviews.iter().collect::<Vec<_>>())
-                    .map_err(decision)?;
-            }
-        }
-        self.verify(store, before)
+        let confirmed = self.cancellations(store, before)?;
+        self.verify(store, before, confirmed)
     }
 
     fn retry_opened(
@@ -217,24 +278,33 @@ impl Projection {
         before: ScratchSummary,
         witnesses: &mut [(&mut EchoWatch<'_>, ProcessCleanup)],
     ) -> Result<RecoveryReceipt, RecoveryFailure> {
-        let decision = |error| RecoveryFailure::new(RecoveryStage::Decision, error, before.running);
-        let reviews = self.reviews(&mut queue.store).map_err(decision)?;
-        let mut items = reviews
-            .iter()
-            .zip(witnesses)
-            .map(|(review, (watch, cleanup))| (review, &mut **watch, *cleanup))
-            .collect::<Vec<_>>();
-        queue.retry_watched(&mut items).map_err(decision)?;
-        self.verify(&mut queue.store, before)
+        let step = DecisionStep::RetryWatched;
+        // Reconfirmar o conjunto sob o bloqueio antes de qualquer desistência.
+        // Só publicar a retoma no fim, depois de conferir as revisões novas.
+        let preflight =
+            |error| RecoveryFailure::decision(error, before, step, DecisionCounts::default());
+        let reviews = self.reviews(&mut queue.store, step).map_err(preflight)?;
+        let mut items = watched(&reviews, witnesses);
+        let mut recovery = queue.prepare_watched(&mut items).map_err(preflight)?;
+        let mut confirmed = self.cancellations(recovery.store(), before)?;
+        let failed = |error| RecoveryFailure::decision(error, before, step, confirmed);
+        let reviews = self.reviews(recovery.store(), step).map_err(failed)?;
+        let mut items = watched(&reviews, witnesses);
+        recovery.publish(&mut items).map_err(failed)?;
+        confirmed.include(step, reviews.len());
+        self.verify(&mut queue.store, before, confirmed)
     }
 
     fn verify(
         self,
         store: &mut ScratchQueue,
         before: ScratchSummary,
+        confirmed: DecisionCounts,
     ) -> Result<RecoveryReceipt, RecoveryFailure> {
-        let failed =
-            |error| RecoveryFailure::new(RecoveryStage::Verification, error, before.running);
+        let failed = |error| RecoveryFailure {
+            confirmed,
+            ..RecoveryFailure::new(RecoveryStage::Verification, error, before.running)
+        };
         store.check().map_err(failed)?;
         if self.jobs != store.jobs() {
             return Err(failed(QueueError::DocumentChanged.into()));
@@ -242,6 +312,7 @@ impl Projection {
         Ok(RecoveryReceipt {
             newly_interrupted: before.running,
             changed: self.changes.len(),
+            confirmed,
             after: ScratchSummary::from_jobs(
                 before.version,
                 before.echo,
@@ -251,4 +322,15 @@ impl Projection {
             ),
         })
     }
+}
+
+fn watched<'a, 'child>(
+    reviews: &'a [LossReview],
+    witnesses: &'a mut [(&mut EchoWatch<'child>, ProcessCleanup)],
+) -> Vec<(&'a LossReview, &'a mut EchoWatch<'child>, ProcessCleanup)> {
+    reviews
+        .iter()
+        .zip(witnesses)
+        .map(|(review, (watch, cleanup))| (review, &mut **watch, *cleanup))
+        .collect()
 }

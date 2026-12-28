@@ -17,7 +17,7 @@ use crate::queue::{
     Job, LockGuard, PendingAttempt, Queue, QueueError, ReopeningSummary,
 };
 use crate::recovery::AttemptId;
-use crate::workspace::directory_id;
+use crate::workspace::{directory_id, ObjectReference};
 use std::fs::File;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -89,17 +89,20 @@ fn layout(
     }
 }
 
-// Manter os três ficheiros abertos evita a reutilização das identidades.
+// Conservar os ficheiros e diretórios evita a reutilização das identidades.
 // O bloqueio exclusivo é libertado quando a observação termina.
 struct Originals {
     path: PathBuf,
     root: PathBuf,
     outer: FileId,
+    kind: Kind,
     file: FileId,
     bytes: Vec<u8>,
     record: Checkpoint,
     _queue: File,
     _marker: Arc<File>,
+    _parent: ObjectReference,
+    _directories: Vec<ObjectReference>,
 }
 
 fn retain<T>(
@@ -119,6 +122,10 @@ fn retain<T>(
     }
     let (slots, kind, entries) = layout(&path, &root, outer, &doc)?;
     let site = StorageSite::capture(&path, slots, &lock)?;
+    let parent = site.retain_parent(&path)?;
+    let directories = kind
+        .retain_directories(&root, slots)
+        .map_err(|_| QueueError::BindingMismatch)?;
     if doc.header != scratch_header(slots, site, &kind).as_bytes() {
         return Err(QueueError::BindingMismatch);
     }
@@ -136,18 +143,22 @@ fn retain<T>(
     verify_bytes(&path, file, &bytes, MAX_DOCUMENT_BYTES)?;
     record.verify(&path)?;
     site.verify(&path, slots, &lock)?;
-    if layout(&path, &root, outer, &doc)? != (slots, kind, entries) {
+    let confirmed = layout(&path, &root, outer, &doc)?;
+    if confirmed != (slots, kind, entries) {
         return Err(QueueError::BindingMismatch);
     }
     let originals = Originals {
         path,
         root,
         outer,
+        kind: confirmed.1,
         file,
         bytes,
         record,
         _queue: original,
         _marker: Arc::clone(&lock.file),
+        _parent: parent,
+        _directories: directories,
     };
     Ok((output, originals))
 }
@@ -209,7 +220,10 @@ impl ScratchReopeningReview {
         site: StorageSite,
         kind: &Kind,
     ) -> bool {
+        // O cabeçalho v2 identifica slots e delivery, mas não a pasta
+        // que os contém. A testemunha tem de pertencer à mesma abertura.
         self.originals.path == path
+            && &self.originals.kind == kind
             && self
                 .originals
                 .bytes
