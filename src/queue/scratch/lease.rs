@@ -49,6 +49,7 @@ impl Lease {
         LockGuard::try_exclusive(&handle)?;
         let guard = LockGuard {
             file: handle.into(),
+            initializing: false,
         };
         let info = guard.file.metadata().map_err(WorkspaceError::Io)?;
         if crate::workspace::directory_id(root)? != (info.dev(), info.ino()) {

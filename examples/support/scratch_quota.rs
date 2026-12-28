@@ -2,12 +2,15 @@
 use super::{fs, io, Finish, Result, ScratchQueue, State, TaskWorkspace, Write, EMPTY, SLOT_BYTES};
 use biolab_core::queue::history::HistoryError;
 use biolab_core::queue::scratch::{
-    check_recovery_decision_from_file, RecoveryAction, RecoveryMatch, RecoveryPlan, ScratchError,
-    MAX_RESERVED_BYTES, MAX_SLOTS,
+    check_recovery_decision_from_file, RecoveryAction, RecoveryMatch, RecoveryPlan, ScratchAttempt,
+    ScratchError, MAX_RESERVED_BYTES, MAX_SLOTS,
 };
 use biolab_core::workspace::WorkspaceError;
 use std::os::unix::fs::MetadataExt;
 use std::path::Path;
+
+#[path = "scratch_quota/publication.rs"]
+mod publication;
 
 const VOLUME: &str = "/scratch";
 const FIRST: &str = "/scratch/a";
@@ -72,20 +75,23 @@ fn expect_full(store: &mut ScratchQueue, batch: &[(u64, &[u8])]) -> Result<()> {
     }
 }
 
-// A fila e os originais ficam num volume distinto. Só a cópia disputa
-// espaço com as duas reservas de teste.
-fn capture_source(folder: &Path) -> Result<()> {
+const LARGE_BATCH: usize = 2048;
+
+fn large_source(folder: &Path, data: &[u8]) -> Result<(ScratchQueue, ScratchAttempt)> {
     let root = folder.join("private");
     fs::create_dir(&root)?;
     let path = folder.join("pending");
     let mut store = ScratchQueue::create(&path, &root)?;
-    let keys: Vec<_> = (0..2048).map(|id| format!("pending-{id}")).collect();
+    let keys: Vec<_> = (0..LARGE_BATCH).map(|id| format!("pending-{id}")).collect();
     store.submit(&keys.iter().map(String::as_str).collect::<Vec<_>>())?;
-    store.start(&[(1, b"private")])?;
+    let attempt = store
+        .start(&[(1, data)])?
+        .pop()
+        .ok_or("tentativa ausente")?;
     if fs::metadata(path)?.len() <= SLOT_BYTES as u64 {
         return Err("a prova não excede a reserva livre".into());
     }
-    Ok(())
+    Ok((store, attempt))
 }
 
 fn refuse_capture(folder: &Path) -> Result<()> {
@@ -131,8 +137,11 @@ fn confirm_capture(folder: &Path) -> Result<()> {
 
 pub(super) fn prove() -> Result<()> {
     validate_mount()?;
+    publication::prove()?;
+    validate_mount()?;
     let owner = TaskWorkspace::create(&std::env::temp_dir(), "quota-proof")?;
-    capture_source(owner.path())?;
+    // Os originais ficam noutro volume. Só a cópia disputa as reservas.
+    drop(large_source(owner.path(), b"private")?);
     let path = owner.path().join("other-queue");
     let mut a = ScratchQueue::create(&owner.path().join("queue"), Path::new(FIRST))?;
     let mut b = ScratchQueue::create(&path, Path::new(SECOND))?;

@@ -726,24 +726,40 @@ fn is_real_dir(metadata: &fs::Metadata) -> bool {
 /// trabalho: recolhê-lo ou escrever nele afetaria esse ficheiro. Qualquer falha ao observar
 /// conta como recusa.
 pub(crate) fn is_real_file(path: &Path, metadata: &fs::Metadata) -> bool {
-    metadata.is_file()
-        && !metadata.file_type().is_symlink()
-        && !is_reparse_point(metadata)
-        && single_link(path, metadata)
+    regular_file(metadata) && has_links(path, metadata, 1)
+}
+
+fn regular_file(metadata: &fs::Metadata) -> bool {
+    metadata.is_file() && !metadata.file_type().is_symlink() && !is_reparse_point(metadata)
+}
+
+/// Única transição em que o publicador espera dois nomes. Só permite
+/// reconhecer o par privado antes de retirar o temporário. Ler ou alterar
+/// uma entrada da fila continua a exigir is_real_file e uma única ligação.
+pub(crate) fn is_publication_pair(temporary: &Path, target: &Path, expected: (u64, u64)) -> bool {
+    temporary != target
+        && temporary.parent() == target.parent()
+        && [temporary, target].into_iter().all(|path| {
+            fs::symlink_metadata(path).is_ok_and(|metadata| {
+                regular_file(&metadata)
+                    && has_links(path, &metadata, 2)
+                    && file_id(path, &metadata).ok() == Some(expected)
+            })
+        })
 }
 
 #[cfg(unix)]
-fn single_link(_: &Path, metadata: &fs::Metadata) -> bool {
+fn has_links(_: &Path, metadata: &fs::Metadata, count: u64) -> bool {
     use std::os::unix::fs::MetadataExt;
-    metadata.nlink() == 1
+    metadata.nlink() == count
 }
 
 /// No Windows a contagem é lida por handle, aberto sem seguir reparse points; o próprio
 /// handle volta a confirmar que não é um reparse point.
 #[cfg(windows)]
-fn single_link(path: &Path, _: &fs::Metadata) -> bool {
+fn has_links(path: &Path, _: &fs::Metadata, count: u64) -> bool {
     windows_handle::inspect(path)
-        .is_ok_and(|info| info.number_of_links() == 1 && !windows_handle::is_reparse(&info))
+        .is_ok_and(|info| info.number_of_links() == count && !windows_handle::is_reparse(&info))
 }
 
 #[cfg(unix)]

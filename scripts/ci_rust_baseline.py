@@ -20,6 +20,12 @@ COMMON = {
     'doc:biolab_core': frozenset((
     )),
     'src/lib.rs': frozenset((
+        'queue::storage::checkpoint::tests::creation::a_crash_at_each_creation_boundary_never_exposes_an_unconfirmed_queue',
+        'queue::storage::checkpoint::tests::creation::the_creator_never_upgrades_a_divergent_marker_or_resumes_it_after_reopening',
+        'queue::storage::replacement::initial::tests::changing_the_private_identity_or_bytes_never_publishes_or_removes_them',
+        'queue::storage::replacement::initial::tests::the_initial_name_is_never_overwritten_even_when_it_appears_after_staging',
+        'queue::storage::replacement::initial::tests::the_two_name_interval_is_never_a_readable_file_or_authority_to_delete_other_content',
+        'queue::storage::replacement::tests::a_failed_strict_creation_cannot_be_reinterpreted_as_an_empty_legacy_queue',
         'queue::scratch::echo::watch::progress::tests::a_new_tail_must_follow_the_existing_ids_and_cannot_create_exhausted_waiting_jobs',
         'queue::scratch::echo::watch::progress::tests::continuity_matches_the_queue_graph_up_to_the_last_attempt',
         'queue::tests::a_divergent_candidate_is_preserved_instead_of_confirming_its_original_bytes',

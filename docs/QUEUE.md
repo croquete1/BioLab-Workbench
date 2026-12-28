@@ -36,6 +36,14 @@ O alvo `queue` tem 62 testes ativos em Linux e 60 em Windows, três auxiliares e
 
 O bloqueio só coordena escritores cooperantes sobre o mesmo sidecar estável. A substituição exige o mesmo sistema de ficheiros local. As provas não simulam um corte de energia nem abrangem partilhas de rede.
 
+### Publicação inicial das três filas
+
+Nas criações explícitas da fila simples, com áreas ou transitória, o criador adquire o marcador novo com versão provisória `?`. Prepara cada documento num temporário exclusivo, sincroniza os bytes e confere o original e a pasta. Publica por ligação física no mesmo diretório, sem sobrescrita. Só retira o nome temporário enquanto as duas entradas corresponderem ao ficheiro original e ao conteúdo esperado. Os leitores continuam a exigir uma única ligação. A fila transitória publica primeiro o registo com a identidade da fila já reservada.
+
+O criador só escreve a versão `2` no mesmo marcador depois de conferir os documentos completos e sincronizar a pasta nas plataformas com esse suporte. Volta a sincronizar e a conferir. Isto não é uma transação do sistema de ficheiros. Uma queda pode deixar temporários, apenas o registo ou mesmo ambos os documentos sob marcador provisório. Nenhuma abertura pode completar esse marcador, nem sequer `Queue::open`. Preserve o conjunto para diagnóstico. Se houver incerteza depois de publicar, confira a abertura existente e os dados antes de decidir. Não repita a criação no mesmo destino.
+
+A mudança não converte filas existentes. Para uma fila nova, escolha uma pasta local privada, estável e com suporte a ligações físicas entre ficheiros, por exemplo em NTFS ou ext4. Se faltar suporte, a criação estrita falha. Não use a API antiga como alternativa. Consulte as [provas com espaço insuficiente](F02.md#esgotar-um-volume-descartável).
+
 ### Criação e reabertura da fila simples
 
 | Intenção | API | Efeito persistente |

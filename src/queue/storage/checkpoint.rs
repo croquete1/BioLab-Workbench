@@ -1,9 +1,9 @@
 //! Testemunha de uma publicação da fila transitória. Só comprova a
 //! correspondência com o documento visível. Nunca fornece uma fila a repor.
 use super::{
-    create_document, create_exclusive, read_bounded_file, read_opened, replace_file,
+    create_exclusive, read_bounded_file, read_opened, replace_file,
     snapshot::{Document, Publication, MAX_DOCUMENT_BYTES},
-    sync_parent, verify_bytes, FileId, QueueError,
+    sync_parent, verify_bytes, FileId, InitialDocument, QueueError,
 };
 use crate::queue::{parse_number, LOCK_MARKER};
 use std::fmt::Write as _;
@@ -15,6 +15,8 @@ mod change;
 pub use change::{AttemptChange, PublicationChange};
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+pub(super) use tests::creation::{boundary, Creation};
 
 const HEADER: &str = "biolab-scratch-checkpoint\t1\n";
 // Dois documentos mais três cabeçalhos, todos de tamanho limitado.
@@ -175,12 +177,23 @@ pub(super) struct Checkpoint {
 }
 
 impl Checkpoint {
-    pub(super) fn create(queue: &Path, current: Image<'_>) -> Result<Self, QueueError> {
+    pub(super) fn create(
+        queue: &Path,
+        current: Image<'_>,
+        before_publication: impl FnOnce() -> Result<(), QueueError>,
+    ) -> Result<Self, QueueError> {
         if !Document::parse(current.data)?.allows_image(current.file) {
             return Err(QueueError::BindingMismatch);
         }
         let text = encode(current, None)?;
-        let (file, original) = create_document(&path(queue), text.as_bytes())?;
+        let destination = path(queue);
+        let prepared = InitialDocument::stage(&destination, text.as_bytes())?;
+        before_publication()?;
+        #[cfg(test)]
+        boundary(Creation::Staged);
+        let (file, original) = prepared.publish()?;
+        #[cfg(test)]
+        boundary(Creation::Registered);
         Ok(Self {
             baseline: None,
             file,

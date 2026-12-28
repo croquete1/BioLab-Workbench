@@ -30,6 +30,12 @@ No Linux os descritores `O_PATH` dos candidatos permitem conferir atributos sem 
 
 Uma comparação das fotografias finais pode omitir uma mudança na ordem de cancelamento. Para determinar se uma captura prolonga outra, validar ambas e comparar a fotografia inicial e todos os passos já conservados. Distinguir um passo novo, uma decisão diferente e a alteração da fotografia resultante. O diagnóstico e a verificação de conservação partilham a [comparação da sequência](../src/queue/history/chain.rs). Só a segunda exige também a fila e o inventário atuais.
 
+### Falha ao criar e ao confirmar uma fila
+
+Em 28/12/2026, sobre `cb843fa3`, bastavam duas páginas livres no volume de teste para a criação transitória apresentar nomes finais sem conseguir completar o registo. Preparar os dois documentos antes de publicar resolveu a escrita parcial. Um segundo teste com todos os temporários ocupados mostrou que a abertura histórica ainda aceitava o marcador v2 isolado como fila vazia. A [publicação inicial](QUEUE.md#publicação-inicial-das-três-filas) reserva agora o destino com um marcador provisório até confirmar o conjunto. Não sobrescrever um destino que surja entretanto, remover o marcador ou tentar concluir uma criação alheia.
+
+Contabilizar também o espaço dos metadados e dos originais abertos por leitores. Libertar o armazenamento de uma resposta pode não chegar para gravar a transição da fila. A [prova com 2 048 pedidos](F02.md#esgotar-um-volume-descartável) exige nova abertura e conserva os contadores sem declarar sucesso ou entregar novamente.
+
 ### Continuidade da fila simples
 
 Em 28/12/2026, na F02.2, as provas sobre `f41e1263` reproduziram uma gravação desatualizada depois de outro dono recuperar a fila. Outra prova detetou remoções antes de o lote reconhecer que o TSV tinha mudado. O bloqueio opera sobre o objeto aberto. Uma troca de nome pode deixar dois donos com objetos diferentes. Verificar a pasta, o marcador e a imagem completa da fila antes da decisão. Conservar o objeto aberto evita a reutilização do seu identificador enquanto houver uma revisão.

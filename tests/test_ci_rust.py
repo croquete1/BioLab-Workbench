@@ -81,7 +81,7 @@ class RustCITests(unittest.TestCase):
                 totals = ci.verify_output(fixture(platform, grow=grow), platform)
                 self.assertEqual(len(totals), 15)
                 self.assertEqual(sum(value[1] for value in totals.values()), 8)
-                self.assertEqual(totals['src/lib.rs'][0], (150 if platform == 'linux' else 152) + int(grow))
+                self.assertEqual(totals['src/lib.rs'][0], (156 if platform == 'linux' else 158) + int(grow))
                 self.assertEqual(totals['src/main.rs'], (33, 0))
                 self.assertEqual(totals['tests/queue.rs'][0], 62 if platform == 'linux' else 60)
                 self.assertEqual(totals['tests/exchange_process.rs'][0], 114)
@@ -165,7 +165,7 @@ class RustCITests(unittest.TestCase):
             run.assert_not_called()
 
     def test_success_identity_baselines_and_platform_differences(self):
-        for platform, expected in (('linux', 672), ('win32', 669)):
+        for platform, expected in (('linux', 678), ('win32', 675)):
             required = ci.required_successes(platform)
             self.assertEqual(set(required), set(ci.MIN_PASSED))
             self.assertEqual(sum(map(len, required.values())), expected)
@@ -226,6 +226,12 @@ class RustCITests(unittest.TestCase):
                          'contracts::disposable::shared::live::reconcile::the_terminated_supervisor_never_accepts_a_second_decision_even_during_cleanup',
                          'queue::scratch::echo::watch::progress::tests::a_new_tail_must_follow_the_existing_ids_and_cannot_create_exhausted_waiting_jobs',
                          'queue::scratch::echo::watch::progress::tests::continuity_matches_the_queue_graph_up_to_the_last_attempt',
+                         'queue::storage::checkpoint::tests::creation::a_crash_at_each_creation_boundary_never_exposes_an_unconfirmed_queue',
+                         'queue::storage::checkpoint::tests::creation::the_creator_never_upgrades_a_divergent_marker_or_resumes_it_after_reopening',
+                         'queue::storage::replacement::initial::tests::changing_the_private_identity_or_bytes_never_publishes_or_removes_them',
+                         'queue::storage::replacement::initial::tests::the_initial_name_is_never_overwritten_even_when_it_appears_after_staging',
+                         'queue::storage::replacement::initial::tests::the_two_name_interval_is_never_a_readable_file_or_authority_to_delete_other_content',
+                         'queue::storage::replacement::tests::a_failed_strict_creation_cannot_be_reinterpreted_as_an_empty_legacy_queue',
                          'a_guard_does_not_authorize_an_identical_queue_with_a_new_lock',
                          'batch::a_divergent_queue_blocks_both_removals_after_observation',
                          'continuity::a_changed_last_record_stops_a_stale_first_outcome',

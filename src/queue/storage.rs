@@ -5,6 +5,7 @@
 mod checkpoint;
 mod replacement;
 pub(super) use replacement::replace_file;
+use replacement::InitialDocument;
 mod simple;
 use super::scratch::{Kind, Lease, ScratchDirectory, ScratchError};
 pub use simple::ReopeningReview;
@@ -13,8 +14,8 @@ pub(super) mod snapshot;
 use checkpoint::{Checkpoint, Image};
 
 use super::{
-    parse_document, serialize, sync_parent, Job, LockGuard, Queue, QueueError, TrackedSnapshot,
-    Tracking, HEADER, LOCK_MARKER, MAX_FILE_BYTES, MAX_TRACKED_BYTES,
+    parse_document, serialize, sync_parent, Job, LockGuard, MarkerMode, Queue, QueueError,
+    TrackedSnapshot, Tracking, HEADER, LOCK_MARKER, MAX_FILE_BYTES, MAX_TRACKED_BYTES,
 };
 use crate::workspace::inventory::FileId;
 use crate::workspace::{
@@ -22,7 +23,7 @@ use crate::workspace::{
 };
 use std::collections::BTreeMap;
 use std::fs::{self, File};
-use std::io::{self, Read, Write};
+use std::io::{self, Read};
 use std::path::Path;
 
 pub(super) enum OpenMode {
@@ -212,6 +213,46 @@ impl StorageSite {
         })
     }
 
+    fn initialize(
+        self,
+        path: &Path,
+        root: FileId,
+        lock: &LockGuard,
+        scratch: Option<Kind>,
+        bytes: &[u8],
+    ) -> Result<(Origin, File, Layout), QueueError> {
+        self.verify(path, root, lock)?;
+        let document = InitialDocument::stage(path, bytes)?;
+        let (original, layout) = if let Some(kind) = scratch {
+            let image = Image {
+                file: document.id(),
+                data: bytes,
+            };
+            let verify_site = || {
+                self.verify(path, root, lock)?;
+                kind.verify_layout(root)
+                    .map_err(|_| QueueError::BindingMismatch)
+            };
+            // Preparar ambos os ficheiros antes de publicar o registo. Uma
+            // queda entre os dois nomes nunca deixa uma fila sem registo.
+            let record = Checkpoint::create(path, image, || {
+                verify_site()?;
+                document.check().map(drop)
+            })?;
+            let published = verify_site()
+                .and_then(|()| record.verify(path))
+                .and_then(|()| document.publish())
+                .map_err(uncertain)?;
+            (published, Layout::Scratch(record, kind))
+        } else {
+            self.verify(path, root, lock)?;
+            checkpoint::require_non_scratch(path)?;
+            (document.publish()?, Layout::Areas)
+        };
+        let (file, original) = original;
+        Ok((Origin { site: self, file }, original, layout))
+    }
+
     fn verify(&self, path: &Path, root: FileId, lock: &LockGuard) -> Result<(), QueueError> {
         if storage_parent(path, root)? != self.parent {
             return Err(QueueError::DocumentChanged);
@@ -251,7 +292,7 @@ impl OpenMode {
     pub(super) fn load(
         self,
         path: &Path,
-        lock: &LockGuard,
+        lock: &mut LockGuard,
     ) -> Result<(Vec<Job>, Storage), QueueError> {
         match self {
             Self::Legacy => {
@@ -273,22 +314,8 @@ impl OpenMode {
                 } else {
                     data.encode(&format!("{HEADER}\n"))?
                 };
-                let (file, original) = create_document(path, initial.as_bytes())?;
-                let origin = Origin { site, file };
-                let layout = if let Some(kind) = scratch {
-                    Layout::Scratch(
-                        Checkpoint::create(
-                            path,
-                            Image {
-                                file: origin.file,
-                                data: initial.as_bytes(),
-                            },
-                        )?,
-                        kind,
-                    )
-                } else {
-                    Layout::Areas
-                };
+                let (origin, original, layout) =
+                    site.initialize(path, root, lock, scratch, initial.as_bytes())?;
                 let tracked = TrackedFile {
                     origin,
                     original,
@@ -297,6 +324,8 @@ impl OpenMode {
                     expected: initial.into_bytes().into_boxed_slice(),
                 };
                 sync_parent(path).map_err(QueueError::DurabilityUncertain)?;
+                tracked.verify(path, lock).map_err(uncertain)?;
+                lock.finish_initialization(path).map_err(uncertain)?;
                 tracked.verify(path, lock).map_err(uncertain)?;
                 Ok((Vec::new(), Storage::Tracked(tracked)))
             }
@@ -372,9 +401,28 @@ impl LockGuard {
                     error.into()
                 }
             })?;
-        let guard = Self::validate(file, true)?;
+        let guard = Self::validate(file, MarkerMode::NewStrict)?;
         guard.sync_existing(queue)?;
         Ok(guard)
+    }
+
+    fn finish_initialization(&mut self, queue: &Path) -> Result<(), QueueError> {
+        use std::io::{Seek, Write};
+        if !self.initializing {
+            return Err(QueueError::LockNeedsReview);
+        }
+        #[cfg(test)]
+        checkpoint::boundary(checkpoint::Creation::Visible);
+        let original = self.checked_id(queue)?;
+        let mut file = self.file.as_ref();
+        file.rewind()?;
+        file.write_all(LOCK_MARKER)?;
+        self.initializing = false;
+        self.sync_existing(queue)?;
+        if self.checked_id(queue)? != original {
+            return Err(QueueError::LockNeedsReview);
+        }
+        Ok(())
     }
 
     // Um diagnóstico ou uma desistência não podem criar o sidecar em falta.
@@ -382,7 +430,7 @@ impl LockGuard {
         let path = Self::path(queue);
         let expected = checked_path(&path).map_err(|_| QueueError::LockNeedsReview)?;
         let file = fs::OpenOptions::new().read(true).write(write).open(&path)?;
-        let guard = Self::validate(file, false)?;
+        let guard = Self::validate(file, MarkerMode::Existing)?;
         if guard.checked_id(queue)? != expected {
             return Err(QueueError::LockNeedsReview);
         }
@@ -414,7 +462,7 @@ impl LockGuard {
         let read = std::os::unix::fs::FileExt::read_at(self.file.as_ref(), &mut bytes, 0);
         #[cfg(windows)]
         let read = std::os::windows::fs::FileExt::seek_read(self.file.as_ref(), &mut bytes, 0);
-        read.is_ok_and(|n| n == bytes.len() && bytes == LOCK_MARKER)
+        read.is_ok_and(|n| n == bytes.len() && bytes == self.marker())
     }
 }
 
@@ -435,13 +483,9 @@ fn require_new_document(path: &Path) -> Result<(), QueueError> {
     }
 }
 
-fn create_document(path: &Path, contents: &[u8]) -> Result<(FileId, File), QueueError> {
-    let mut writer = create_exclusive(path)?;
-    let id = identity(&writer)?;
-    writer.write_all(contents)?;
-    writer.sync_all()?;
-    let original = verified_file(path, id, contents, contents.len()).map_err(uncertain)?;
-    Ok((id, original))
+fn parent_id(path: &Path) -> Result<FileId, QueueError> {
+    let parent = path.parent().ok_or(QueueError::DocumentChanged)?;
+    directory_id(parent).map_err(|_| QueueError::DocumentChanged)
 }
 
 pub(super) fn read_bounded_file(
@@ -534,7 +578,18 @@ fn verified_file(
     limit: usize,
 ) -> Result<File, QueueError> {
     let (source, mut file) = open_tracked_file(path, limit)?;
-    if source != id || file.metadata()?.len() != contents.len() as u64 {
+    if source != id {
+        return Err(QueueError::DocumentChanged);
+    }
+    verify_contents(&mut file, contents)?;
+    if checked_bounded_path(path, limit)? != source {
+        return Err(QueueError::DocumentChanged);
+    }
+    Ok(file)
+}
+
+fn verify_contents(file: &mut File, contents: &[u8]) -> Result<(), QueueError> {
+    if file.metadata()?.len() != contents.len() as u64 {
         return Err(QueueError::DocumentChanged);
     }
     let mut buffer = [0; 16 * 1024];
@@ -545,10 +600,10 @@ fn verified_file(
             return Err(QueueError::DocumentChanged);
         }
     }
-    if file.read(&mut buffer[..1])? != 0 || checked_bounded_path(path, limit)? != source {
+    if file.read(&mut buffer[..1])? != 0 {
         return Err(QueueError::DocumentChanged);
     }
-    Ok(file)
+    Ok(())
 }
 
 impl TrackedFile {

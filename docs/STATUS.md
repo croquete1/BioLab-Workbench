@@ -19,6 +19,10 @@ Atualizado a 2026-12-28. Consulte os critérios no [roadmap](ROADMAP.md) e as en
 
 ### Desenvolvimento em curso
 
+No [PR #597](https://github.com/croquete1/BioLab-Workbench/pull/597#issuecomment-8163134824), a [retoma supervisionada](F02.md#conferir-uma-retoma-supervisionada) exige continuidade de toda a fila e exclusão da entrega antes de gravar. A [confirmação tardia](F02.md#resolver-a-saída-com-processos-ainda-por-confirmar) conserva a saída original e o mesmo prazo, sem promover uma resposta incerta a sucesso. A [publicação inicial](QUEUE.md#publicação-inicial-das-três-filas) permite reconhecer uma criação incompleta. A [prova no volume de 2 MiB](F02.md#esgotar-um-volume-descartável) inclui falhas durante a criação, a substituição, a recuperação e a conclusão.
+
+O CI local de Windows e Linux aprovado em [`d989ffe5`](https://github.com/croquete1/BioLab-Workbench/commit/d989ffe521d3134c428a085590a33039fcfd4767) pertence à revisão anterior. Conferir os dois estados no novo HEAD. O lote mantém os três critérios em aberto até às provas de produto, revisão e integração.
+
 Na F02.2, o operador pode [guardar a publicação anterior](F02.md#guardar-a-prova-antes-de-alterar-a-fila) antes de alterar a fila. A comparação por ficheiro e a continuação usam a mesma prova. Uma publicação incompleta exige conferir a imagem visível. A perda da cópia ou da confirmação não autoriza repetir a decisão. A [paragem do supervisor](https://github.com/croquete1/BioLab-Workbench/pull/597#issuecomment-8158793041) passou na validação manual de `0ac31530` com 639 sucessos Rust em Windows e 642 em Linux, oito omissões por sistema. Estes resultados pertencem apenas a esse SHA.
 
 Na F02.2 e F02.3, a [paragem da entrega após perda do dono](QUEUE.md#paragem-depois-de-perder-o-dono) conserva a decisão antes ou depois do sinal e impede um segundo envio. O [ensaio integrado](F02.md#cancelar-uma-entrega-se-a-fila-desaparecer) mantém os canais no observador e confere a saída do processo fixo. A perda do último observador não permite reconstruir a prova. Falta a avaliação independente da custódia e da contenção no ambiente de destino.
@@ -83,4 +87,4 @@ Entregas que não encerram critérios:
 
 ## Próximo passo
 
-Submeter as provas de supervisão e limpeza do [PR #597](https://github.com/croquete1/BioLab-Workbench/pull/597) a revisão independente. Antes de ativar um adaptador, definir e aprovar o ambiente, os limites físicos, a custódia após falha do observador e a operação permitida por sistema operativo. Preservar os requisitos do [AGENTS.md](../AGENTS.md).
+Submeter as provas de supervisão, recuperação sob falta de espaço e limpeza do [PR #597](https://github.com/croquete1/BioLab-Workbench/pull/597) a revisão independente. Antes de ativar um adaptador, definir e aprovar o ambiente, os limites físicos, a custódia após falha do observador e a operação permitida por sistema operativo. Preservar os requisitos do [AGENTS.md](../AGENTS.md).

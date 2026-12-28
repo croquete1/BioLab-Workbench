@@ -1,9 +1,10 @@
 //! A fila TSV simples não tem raiz de áreas nem registo de publicação.
 //! Uma abertura vazia também tem um estado de disco a preservar.
 use super::{
-    checkpoint, create_document, create_exclusive, directory_id, is_real_file, parse_document,
-    read_opened, replace_file, require_new_document, sync_parent, uncertain, verify_bytes, FileId,
-    Job, LockGuard, Queue, QueueError, Storage, StorageSite, HEADER, MAX_FILE_BYTES,
+    checkpoint, create_exclusive, is_real_file, parent_id, parse_document, read_opened,
+    replace_file, require_new_document, sync_parent, uncertain, verify_bytes, FileId,
+    InitialDocument, Job, LockGuard, Queue, QueueError, Storage, StorageSite, HEADER,
+    MAX_FILE_BYTES,
 };
 use crate::queue::{
     compare_reopening, pending_attempts, reopening_summary, PendingAttempt, ReopeningSummary,
@@ -33,11 +34,6 @@ impl std::fmt::Debug for SimpleFile {
             .field("bytes", &self.document.as_ref().map(|doc| doc.bytes.len()))
             .finish_non_exhaustive()
     }
-}
-
-fn parent_id(path: &Path) -> Result<FileId, QueueError> {
-    let parent = path.parent().ok_or(QueueError::DocumentChanged)?;
-    directory_id(parent).map_err(|_| QueueError::DocumentChanged)
 }
 
 fn document_present(path: &Path, allow_new: bool) -> Result<bool, QueueError> {
@@ -166,7 +162,7 @@ impl Queue {
         let parent = parent_id(&path)?;
         checkpoint::require_non_scratch(&path)?;
         require_new_document(&path)?;
-        let lock = LockGuard::fresh(&path)?;
+        let mut lock = LockGuard::fresh(&path)?;
         let mut storage = SimpleFile {
             site: StorageSite {
                 parent,
@@ -176,13 +172,17 @@ impl Queue {
         };
         storage.verify(&path, &lock)?;
         let bytes = format!("{HEADER}\n").into_bytes().into_boxed_slice();
-        let (file, original) = create_document(&path, &bytes)?;
+        let initial = InitialDocument::stage(&path, &bytes)?;
+        storage.verify(&path, &lock)?;
+        let (file, original) = initial.publish()?;
         storage.document = Some(Document {
             file,
             bytes,
             _original: original,
         });
         sync_parent(&path).map_err(QueueError::DurabilityUncertain)?;
+        storage.verify(&path, &lock).map_err(uncertain)?;
+        lock.finish_initialization(&path).map_err(uncertain)?;
         storage.verify(&path, &lock).map_err(uncertain)?;
         Self::from_locked(
             path,

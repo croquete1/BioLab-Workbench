@@ -12,6 +12,51 @@ fn name(path: &Path, index: u32) -> PathBuf {
 }
 
 #[test]
+fn a_failed_strict_creation_cannot_be_reinterpreted_as_an_empty_legacy_queue() {
+    use crate::queue::{scratch::ScratchQueue, LockGuard, Queue};
+
+    for mode in ["scratch", "tracked", "simple"] {
+        let home = TaskWorkspace::create(&std::env::temp_dir(), "creation").unwrap();
+        let path = home.path().join("queue");
+        let root = home.path().join("slots");
+        let checkpoint = path.with_extension("checkpoint.lock");
+        fs::create_dir(&root).unwrap();
+        let blocked = if mode == "scratch" {
+            &checkpoint
+        } else {
+            &path
+        };
+        for index in 0..MAX_SAVE_CANDIDATES {
+            fs::write(name(blocked, index), b"keep").unwrap();
+        }
+        let count = fs::read_dir(home.path()).unwrap().count();
+        let refused = match mode {
+            "scratch" => ScratchQueue::create(&path, &root).is_err(),
+            "tracked" => Queue::create_tracked(&path, &root).is_err(),
+            "simple" => Queue::create_simple(&path).is_err(),
+            _ => unreachable!(),
+        };
+        assert!(refused);
+        assert!(!path.exists() && !checkpoint.exists());
+        let marker = LockGuard::path(&path);
+        let before = fs::read(&marker).unwrap();
+        assert_eq!(fs::read_dir(home.path()).unwrap().count(), count + 1);
+        assert!(
+            Queue::open(&path).is_err(),
+            "{mode}: o marcador não é uma fila vazia"
+        );
+        assert!(Queue::review_reopening(&path).is_err());
+        assert!(Queue::create_simple(&path).is_err());
+        assert!(Queue::open_tracked(&path).is_err());
+        assert!(ScratchQueue::open(&path, &root).is_err());
+        assert_eq!(fs::read(&marker).unwrap(), before);
+        for index in 0..MAX_SAVE_CANDIDATES {
+            assert_eq!(fs::read(name(blocked, index)).unwrap(), b"keep");
+        }
+    }
+}
+
+#[test]
 fn recycled_objects_are_held_empty_until_a_distinct_publication_is_ready() {
     let home = TaskWorkspace::create(&std::env::temp_dir(), "recycled").unwrap();
     let path = home.path().join("queue");

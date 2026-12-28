@@ -369,12 +369,22 @@ pub struct Queue {
 /// Protocolo do ficheiro lateral, independente da versão TSV das tarefas.
 /// Nunca remover o sidecar v2: escritores antigos usam create_new e têm de falhar.
 const LOCK_MARKER: &[u8] = b"biolab-queue-lock\t2\n";
+// Mesmo comprimento, mas rejeitado por qualquer leitor v2. Só o criador
+// ainda sob exclusão pode confirmar a fila depois de sincronizar os nomes.
+const INITIAL_MARKER: &[u8; LOCK_MARKER.len()] = b"biolab-queue-lock\t?\n";
+
+enum MarkerMode {
+    Existing,
+    NewLegacy,
+    NewStrict,
+}
 
 /// O SO liberta o lock ao fechar o último handle, inclusive após morte abrupta.
 /// O ficheiro permanece. Pressupõe diretório local estável e de confiança.
 #[derive(Debug)]
 struct LockGuard {
     file: Arc<fs::File>,
+    initializing: bool,
 }
 
 impl Drop for LockGuard {
@@ -445,14 +455,28 @@ impl LockGuard {
             }
             Err(error) => return Err(error.into()),
         };
-        let guard = Self::validate(file, created)?;
+        let mode = if created {
+            MarkerMode::NewLegacy
+        } else {
+            MarkerMode::Existing
+        };
+        let guard = Self::validate(file, mode)?;
         // Confirmar o marcador antes de permitir mutações na fila, também
         // quando uma inicialização anterior terminou antes do sync.
         sync(&guard.file, &path)?;
         Ok(guard)
     }
 
-    fn validate(file: fs::File, created: bool) -> Result<Self, QueueError> {
+    fn marker(&self) -> &'static [u8] {
+        if self.initializing {
+            INITIAL_MARKER
+        } else {
+            LOCK_MARKER
+        }
+    }
+
+    fn validate(file: fs::File, mode: MarkerMode) -> Result<Self, QueueError> {
+        let created = !matches!(mode, MarkerMode::Existing);
         let metadata = file.metadata()?;
         if !metadata.is_file() || (!created && metadata.len() != LOCK_MARKER.len() as u64) {
             return Err(QueueError::LockNeedsReview);
@@ -462,11 +486,12 @@ impl LockGuard {
         // explicitamente o lock, antes de fechar o handle.
         let guard = Self {
             file: Arc::new(file),
+            initializing: matches!(mode, MarkerMode::NewStrict),
         };
         if created {
             // Se falhar, preservar o marcador parcial para diagnóstico. Não
             // apagar, pois a existência do sidecar bloqueia escritores antigos.
-            guard.file.as_ref().write_all(LOCK_MARKER)?;
+            guard.file.as_ref().write_all(guard.marker())?;
         } else {
             // Ler sob lock e limitar o tamanho mesmo se a observação anterior
             // estiver desatualizada; um marcador desconhecido nunca é convertido.
@@ -536,8 +561,8 @@ impl Queue {
     ) -> Result<Self, QueueError> {
         let path = Self::resolve_storage_path(path)?;
         let reviewing = matches!(mode, OpenMode::Preview | OpenMode::Record);
-        let lock = mode.lock(&path)?;
-        let (jobs, storage) = mode.load(&path, &lock)?;
+        let mut lock = mode.lock(&path)?;
+        let (jobs, storage) = mode.load(&path, &mut lock)?;
         Self::from_locked(path, lock, jobs, storage, sync_directory, reviewing)
     }
 
