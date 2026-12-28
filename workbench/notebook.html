@@ -516,7 +516,8 @@ small { display: block; }
     return results;
   }
   function createIdAllocator(items) {
-    const used = new Set(items.map(record => record.id));
+    const used = new Set();
+    for (const record of items) used.add(record.id);
     let id = 1;
     return () => {
       while (used.has(id)) id++;
