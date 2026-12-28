@@ -55,7 +55,9 @@ para 963. Incluem relatórios A2, catálogo e limites de processo,
 inventário e conservação do ambiente na simulação.
 Mais dez regressões locais da F02 (projeções A2, identidade Linux e
 coerência da fila) elevam a referência unitária para 973.
-Estas adições ainda não têm validação remota.
+As provas de transporte e de compilação dos produtores elevam os mínimos
+a 987 identidades unitárias e 35 integrações de metadados. Cada alteração
+exige validação do novo SHA.
 Alterações deliberadas da referência exigem revisão explícita.
 """
 
@@ -324,6 +326,11 @@ REQUIRED_TESTS = {
         'test_ci_protection.CIProtectionTests.test_ruleset_protection_and_origin_mutations',
         'test_ci_protection.CIProtectionTests.test_rust_steps_preserve_matrix_and_windows_exception',
         'test_ci_protection.CIProtectionTests.test_steps_required_in_every_job',
+        'test_metadata_build.MetadataBuildTests.test_build_uses_one_offline_invocation_and_the_configured_directory',
+        'test_metadata_build.MetadataBuildTests.test_missing_or_failed_build_never_falls_back_to_an_existing_file',
+        'test_metadata_build.MetadataBuildTests.test_partial_oversized_or_unsuccessful_cargo_report_is_not_confirmation',
+        'test_metadata_build.MetadataBuildTests.test_relative_target_is_anchored_to_the_checkout_and_ambiguous_values_fail',
+        'test_metadata_build.MetadataBuildTests.test_wrong_project_profile_sources_and_duplicate_or_omitted_outputs_fail',
         'test_ci_runner.CIRunnerTests.test_child_log_flush_failure_preserves_results',
         'test_ci_runner.CIRunnerTests.test_child_log_short_write_is_not_success',
         'test_ci_runner.CIRunnerTests.test_child_report_short_write_is_failure',
@@ -1098,6 +1105,8 @@ REQUIRED_TESTS = {
         'e2e_keyboard.NavigationIdentityTests.test_same_url_reopen_waits_for_new_loader',
     )),
     'metadata': frozenset((
+        'e2e_metadata.MetadataEndToEndTests.test_publication_review_separates_visible_counts_from_proposed_changes',
+        'e2e_metadata.MetadataEndToEndTests.test_scratch_recovery_demo_reopens_the_review_and_leaves_no_files',
         'e2e_metadata.MetadataEndToEndTests.test_pipe_needs_complete_exchange_before_resource_publication',
         'e2e_metadata.MetadataEndToEndTests.test_recorded_simulation_shows_only_complete_pairs_and_survives_resource_comparison',
         'e2e_metadata.MetadataEndToEndTests.test_tracked_attempts_bind_a_batch_to_the_catalog_without_exporting_keys',

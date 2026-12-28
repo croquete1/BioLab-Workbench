@@ -1,0 +1,90 @@
+"""Compilar e confirmar os produtores próprios usados pela bateria de metadados."""
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+
+from scripts.hardware_summary import reject_constant, unique_object
+
+ROOT = Path(__file__).resolve().parents[1]
+CORE = 'biolab-core'
+EXAMPLES = ('fixture_contract', 'recovery_history', 'recovery_review', 'scratch_recovery')
+SUFFIX = '.exe' if sys.platform == 'win32' else ''
+MAX_REPORT_BYTES = 1024 * 1024
+
+
+def target_directory() -> Path:
+    value = os.environ.get('CARGO_TARGET_DIR', 'target')
+    if not value or value.startswith(('\\\\', '//')):
+        raise ValueError('destino de compilação local inválido')
+    path = Path(value)
+    if path.anchor and not path.is_absolute():
+        raise ValueError('destino de compilação ambíguo')
+    return (ROOT / path).resolve()
+
+
+def expected_files(target: Path) -> dict[str, Path]:
+    debug = target / 'debug'
+    return {
+        CORE: debug / (CORE + SUFFIX),
+        **{name: debug / 'examples' / (name + SUFFIX) for name in EXAMPLES},
+    }
+
+
+def verify_artifacts(payload: bytes, target: Path) -> dict[str, Path]:
+    """O relatório confirma nomes e caminhos fixos. Nunca fornece comandos."""
+    if len(payload) > MAX_REPORT_BYTES or not payload.endswith(b'\n'):
+        raise ValueError('relatório de compilação incompleto ou demasiado extenso')
+    expected = expected_files(target)
+    seen = set()
+    finished = False
+    for line in payload.splitlines():
+        event = json.loads(line.decode('utf-8'), object_pairs_hook=unique_object,
+                           parse_constant=reject_constant)
+        if finished or not isinstance(event, dict):
+            raise ValueError('sequência de compilação inválida')
+        reason = event.get('reason')
+        if reason == 'build-finished':
+            if event.get('success') is not True:
+                raise ValueError('compilação sem confirmação de sucesso')
+            finished = True
+            continue
+        if reason != 'compiler-artifact' or event.get('executable') is None:
+            continue
+        item = event.get('target')
+        profile = event.get('profile')
+        name = item.get('name') if isinstance(item, dict) else None
+        if not isinstance(name, str) or name not in expected or name in seen:
+            raise ValueError('produtor desconhecido ou repetido')
+        source = ROOT / ('src/main.rs' if name == CORE else f'examples/{name}.rs')
+        if (event.get('manifest_path') != str(ROOT / 'Cargo.toml')
+                or item.get('kind') != ['bin' if name == CORE else 'example']
+                or item.get('src_path') != str(source)
+                or not isinstance(profile, dict) or profile.get('test') is not False
+                or event.get('executable') != str(expected[name])):
+            raise ValueError('o artefacto diverge do produtor esperado')
+        seen.add(name)
+    if not finished or seen != expected.keys():
+        raise ValueError('faltam produtores ou confirmação final do Cargo')
+    for path in expected.values():
+        if not path.is_file() or path.is_symlink() or path.resolve(strict=True) != path:
+            raise ValueError('executável local ausente ou indireto')
+    return expected
+
+
+def build_producers() -> dict[str, Path]:
+    target = target_directory()
+    command = [
+        'cargo', '+1.100.1', 'build', '--locked', '--offline', '--message-format=json',
+        '--target-dir', str(target), '--bin', CORE,
+    ]
+    for name in EXAMPLES:
+        command.extend(('--example', name))
+    result = subprocess.run(
+        command, cwd=ROOT, stdin=subprocess.DEVNULL, capture_output=True, timeout=120,
+        env=dict(os.environ, RUSTUP_AUTO_INSTALL='0', CARGO_NET_OFFLINE='true'),
+    )
+    if result.returncode:
+        raise RuntimeError(f'falha na compilação offline dos produtores ({result.returncode})')
+    return verify_artifacts(result.stdout, target)

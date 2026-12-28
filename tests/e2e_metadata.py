@@ -11,10 +11,10 @@ import unittest
 from zipfile import ZipFile
 
 from scripts import demo_panel, hardware_summary
+from tests.metadata_build import build_producers
 
 ROOT = Path(__file__).resolve().parents[1]
 FIXTURES = ROOT / 'tests' / 'fixtures'
-CORE = ROOT / 'target' / 'debug' / ('biolab-core.exe' if sys.platform == 'win32' else 'biolab-core')
 
 
 def run(command, payload):
@@ -23,13 +23,18 @@ def run(command, payload):
 
 
 class MetadataEndToEndTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.producers = build_producers()
+        cls.core = cls.producers['biolab-core']
+
     def setUp(self):
-        self.assertTrue(CORE.is_file(), 'Compilar primeiro cargo build --locked --offline')
+        self.assertTrue(self.core.is_file(), 'produtor compilado indisponível')
         self.pair = (FIXTURES / 'panel-comparison-v1.tsv').read_bytes().replace(b'\r\n', b'\n')
         _, self.current = self.pair.split(b'\n---\n', 1)
 
     def producer(self, command, payload):
-        result = run([str(CORE), command, '1'], payload)
+        result = run([str(self.core), command, '1'], payload)
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(result.stderr, b'')
         return json.loads(result.stdout)
@@ -83,7 +88,7 @@ class MetadataEndToEndTests(unittest.TestCase):
                  '--target-dir', str(target)],
                 cwd=checkout, env=environment, capture_output=True, timeout=120)
             self.assertEqual(build.returncode, 0, build.stderr)
-            binary = target / 'debug' / CORE.name
+            binary = target / 'debug' / self.core.name
             self.assertTrue(binary.is_file())
             self.assertEqual(lockfile.read_bytes(), lock_before)
             pair = (checkout / 'tests' / 'fixtures' / 'panel-comparison-v1.tsv').read_bytes()
@@ -95,7 +100,7 @@ class MetadataEndToEndTests(unittest.TestCase):
                     ('describe-comparison', pair, 'comparison')):
                 result = subprocess.run([str(binary), command, '1'], input=data,
                                         cwd=checkout, capture_output=True, timeout=15)
-                reference = run([str(CORE), command, '1'], data)
+                reference = run([str(self.core), command, '1'], data)
                 self.assertEqual(result.returncode, 0, result.stderr)
                 self.assertEqual(reference.returncode, 0, reference.stderr)
                 self.assertEqual(result.stderr, b'')
@@ -144,10 +149,10 @@ class MetadataEndToEndTests(unittest.TestCase):
 
         packed = run([sys.executable, '-m', 'scripts.exchange_log_pack', '--demo'], b'')
         self.assertEqual(packed.returncode, 0, packed.stderr)
-        summary = run([str(CORE), 'check-exchange-log', '1'], packed.stdout)
+        summary = run([str(self.core), 'check-exchange-log', '1'], packed.stdout)
         self.assertEqual(summary.returncode, 0, summary.stderr)
         descriptor = (FIXTURES / 'adapter-descriptor-v1.tsv').read_bytes().replace(b'\r\n', b'\n')
-        adapter = run([str(CORE), 'describe-adapter', '1'], descriptor)
+        adapter = run([str(self.core), 'describe-adapter', '1'], descriptor)
         self.assertEqual(adapter.returncode, 0, adapter.stderr)
         envelope = json.dumps(self.envelope()).encode('utf-8')
         with tempfile.TemporaryDirectory() as directory:
@@ -175,11 +180,7 @@ class MetadataEndToEndTests(unittest.TestCase):
     def test_recorded_simulation_shows_only_complete_pairs_and_survives_resource_comparison(self):
         from scripts import exchange_summary
 
-        built = subprocess.run(
-            ['cargo', '+1.100.1', 'build', '--locked', '--offline', '--example', 'fixture_contract'],
-            capture_output=True, cwd=ROOT, timeout=120)
-        self.assertEqual(built.returncode, 0, built.stderr)
-        binary = CORE.parent / 'examples' / ('fixture_contract' + CORE.suffix)
+        binary = self.producers['fixture_contract']
         normal = run([str(binary)], b'')
         self.assertEqual((normal.returncode, normal.stderr), (0, b''))
         self.assertIn(b'3 | 1 | 2001 | interrupted', normal.stdout)
@@ -241,7 +242,7 @@ class MetadataEndToEndTests(unittest.TestCase):
             root = Path(directory)
             path = root / 'private.tsv'
             path.write_bytes(snapshot)
-            audit = run([str(CORE), 'check-fixture-log', '1', str(path)], payload)
+            audit = run([str(self.core), 'check-fixture-log', '1', str(path)], payload)
             self.assertEqual((audit.returncode, audit.stderr), (0, b''))
             self.assertNotIn(b'private', audit.stdout)
             self.assertNotIn(b'attempt-1-2-3', audit.stdout)
@@ -275,7 +276,7 @@ class MetadataEndToEndTests(unittest.TestCase):
                 self.assertEqual((rejected.returncode, rejected.stdout), (2, b''))
                 self.assertFalse(out.exists())
             path.write_bytes(snapshot.replace(b'succeeded\t2', b'succeeded\t3'))
-            stale = run([str(CORE), 'check-fixture-log', '1', str(path)], payload)
+            stale = run([str(self.core), 'check-fixture-log', '1', str(path)], payload)
             self.assertEqual((stale.returncode, stale.stdout), (3, b''))
             self.assertNotIn(b'private', stale.stderr)
 
@@ -443,7 +444,7 @@ class MetadataEndToEndTests(unittest.TestCase):
             pairs[-1][1].write_bytes(pairs[0][1].read_bytes())
             packed = run(args, b'')
             self.assertEqual(packed.returncode, 0, packed.stderr)
-            rejected = run([str(CORE), 'check-exchange-log', '1'], packed.stdout)
+            rejected = run([str(self.core), 'check-exchange-log', '1'], packed.stdout)
             self.assertEqual(rejected.returncode, 2, rejected.stderr)
             self.assertEqual(rejected.stdout, b'')
             # Uma falha tardia do produtor também não publica bytes.
@@ -454,7 +455,7 @@ class MetadataEndToEndTests(unittest.TestCase):
 
     def test_real_adapter_descriptor_feeds_report_without_verdict(self):
         descriptor = (FIXTURES / 'adapter-descriptor-v1.tsv').read_bytes().replace(b'\r\n', b'\n')
-        result = run([str(CORE), 'describe-adapter', '1'], descriptor)
+        result = run([str(self.core), 'describe-adapter', '1'], descriptor)
         self.assertEqual(result.returncode, 0, result.stderr)
         expected = (FIXTURES / 'adapter-describe-v1.json').read_bytes().replace(b'\r\n', b'\n')
         # O produtor escreve LF no stdout; normalizar apenas a fixture do checkout.
@@ -467,7 +468,7 @@ class MetadataEndToEndTests(unittest.TestCase):
             self.assertEqual(report.returncode, 0, report.stderr)
             self.assertEqual(json.loads(report.stdout)['adapter'], json.loads(result.stdout))
             # Uma falha do produtor não deixa ficheiro utilizável nem relatório.
-            failed = run([str(CORE), 'describe-adapter', '1'],
+            failed = run([str(self.core), 'describe-adapter', '1'],
                          descriptor.replace(b'network\tnone', b'network\thost'))
             self.assertEqual(failed.returncode, 2)
             self.assertEqual(failed.stdout, b'')
@@ -599,8 +600,8 @@ class MetadataEndToEndTests(unittest.TestCase):
         from scripts import a2_verify, report_audit_contract
 
         descriptor = (FIXTURES / 'adapter-descriptor-v1.tsv').read_bytes()
-        adapter = run([str(CORE), 'describe-adapter', '1'], descriptor)
-        pair = run([str(CORE), 'describe-pair', '1'], self.pair)
+        adapter = run([str(self.core), 'describe-adapter', '1'], descriptor)
+        pair = run([str(self.core), 'describe-pair', '1'], self.pair)
         for result in (adapter, pair):
             self.assertEqual((result.returncode, result.stderr), (0, b''))
         inventory = demo_panel.fixture_inventory()
@@ -660,7 +661,7 @@ class MetadataEndToEndTests(unittest.TestCase):
 
             # Uma falha real do produtor Rust não se transforma em relatório,
             # nem substitui um resultado anterior ou publica um novo.
-            failed = run([str(CORE), 'describe-adapter', '2'], descriptor)
+            failed = run([str(self.core), 'describe-adapter', '2'], descriptor)
             self.assertEqual((failed.returncode, failed.stdout), (2, b''))
             adapter_path.write_bytes(failed.stdout)
             before = package.read_bytes()
@@ -684,7 +685,7 @@ class MetadataEndToEndTests(unittest.TestCase):
             state = states[i % len(states)]
             attempts = 1000 if state in ('queued', 'interrupted') else 1
             lines.append(f'{start + i}\tq-{i:062d}\t{"a" * 64}\t{state}\t{attempts}\n')
-        produced = run([str(CORE), 'describe-queue', '1'], ''.join(lines).encode('ascii'))
+        produced = run([str(self.core), 'describe-queue', '1'], ''.join(lines).encode('ascii'))
         self.assertEqual(produced.returncode, 0, produced.stderr)
         self.assertEqual(produced.stderr, b'')
         self.assertGreater(len(produced.stdout), 1024 * 1024)
@@ -741,7 +742,7 @@ class MetadataEndToEndTests(unittest.TestCase):
                 self.assertNotIn(private, audited.stdout)
             self.assertEqual(path.read_bytes(), produced.stdout)
             # Um produtor inválido não gera entrada aproveitável.
-            failed = run([str(CORE), 'describe-queue', '1'], b'biolab-queue\t1\n1\ta\tx\trunning\t0\n')
+            failed = run([str(self.core), 'describe-queue', '1'], b'biolab-queue\t1\n1\ta\tx\trunning\t0\n')
             self.assertEqual(failed.returncode, 2)
             self.assertEqual(failed.stdout, b'')
             path.write_bytes(failed.stdout)
@@ -757,10 +758,62 @@ class MetadataEndToEndTests(unittest.TestCase):
                              ['invalid', 'coherent', 'coherent'])
             self.assertEqual(report['counts'], {'coherent': 2, 'invalid': 1, 'unreadable': 0})
 
+    def test_publication_review_separates_visible_counts_from_proposed_changes(self):
+        prefix = (b'biolab-scratch-queue\t2\tlinux\t45\t8\t7\t10\t7\t11\n'
+                  b'biolab-queue\t1\n1\tprivate\tscratch-roundtrip\t')
+        before, after = prefix + b'queued\t0\n', prefix + b'running\t1\n'
+        header = b'biolab-scratch-checkpoint\t1\n'
+        old = b'7\t12\t%d\n' % len(before) + before
+        new = b'7\t13\t%d\n' % len(after) + after
+        change = {
+            'kind': 'transition', 'from': 'queued', 'to': 'running', 'count': 1,
+            'jobs': [{'job_id': 1, 'attempts_before': 0, 'attempts_after': 1}],
+        }
+        for visible, frames, phase, running in (
+                (before, old + new, 'before', 0), (after, old + new, 'after', 1),
+                (after, new, 'settled', 1)):
+            payload = visible + b'===\n' + header + frames
+            summary = self.producer('check-scratch-publication', payload)
+            report = self.producer('review-scratch-publication', payload)
+            self.assertEqual(report, {
+                **summary, 'local_bindings_match': None, 'processes_confirmed_empty': False,
+                'change': None if phase == 'settled' else change,
+            })
+            self.assertEqual(report['publication'], phase)
+            self.assertEqual(report['counts']['running'], running)
+            self.assertEqual(report['total_attempts'], running)
+            self.assertNotIn('private', json.dumps(report))
+            for name in ('execution_authorized', 'identity_verified', 'chronology_verified',
+                         'cleanup_authorized', 'review_verified', 'recovery_verified',
+                         'processes_confirmed_empty'):
+                self.assertIs(report[name], False)
+        for visible, frames, code in (
+                (before, old + new.replace(b'7\t13\t', b'8\t13\t'), 2),
+                (prefix + b'interrupted\t1\n', old + new, 3)):
+            failed = run([str(self.core), 'review-scratch-publication', '1'],
+                         visible + b'===\n' + header + frames)
+            self.assertEqual((failed.returncode, failed.stdout), (code, b''))
+            self.assertNotIn(b'private', failed.stderr)
+
+    def test_scratch_recovery_demo_reopens_the_review_and_leaves_no_files(self):
+        with tempfile.TemporaryDirectory() as directory:
+            env = dict(os.environ, TMPDIR=directory, TMP=directory, TEMP=directory)
+            process = subprocess.run(
+                [self.producers['scratch_recovery']], cwd=directory, env=env,
+                stdin=subprocess.DEVNULL, capture_output=True, timeout=15,
+            )
+            self.assertEqual((process.returncode, process.stderr), (0, b''))
+            self.assertEqual(process.stdout.decode('utf-8').splitlines(), [
+                'Reserva inicial de 196608 bytes. Duas interrupções, uma retoma e uma desistência.',
+                'Tarefa | Tentativas | Estado',
+                '1 | 1 | succeeded', '2 | 2 | succeeded', '3 | 1 | cancelled',
+            ])
+            self.assertEqual(list(Path(directory).iterdir()), [])
+
     def test_native_reopening_and_saved_descriptions_agree_for_every_state_pair(self):
         from scripts import queue_recovery, queue_summary
 
-        command = [str(CORE), 'check-queue-recovery', '1']
+        command = [str(self.core), 'check-queue-recovery', '1']
         docs = {state: f'biolab-queue\t1\n1\tprivate-key\tprivate-adapter\t{state}\t1\n'.encode()
                 for state in queue_summary.STATES}
         saved = {state: self.producer('describe-queue', data) for state, data in docs.items()}
@@ -806,7 +859,7 @@ class MetadataEndToEndTests(unittest.TestCase):
                 with self.subTest(previous=previous, current=current):
                     pair = left + b'===\n' + right
                     result = queue_recovery.diagnose(saved[previous], saved[current])
-                    check = run([str(CORE), 'check-tracked-recovery', '1'], pair)
+                    check = run([str(self.core), 'check-tracked-recovery', '1'], pair)
                     diff = self.producer('describe-recovery-diff', pair)
                     ok = result['outcome'] == 'consistent'
                     self.assertEqual(check.returncode, 0 if ok else 3)
@@ -823,17 +876,14 @@ class MetadataEndToEndTests(unittest.TestCase):
         changed = original.replace(b'\t4\t10\n', b'\t5\t10\n')
         self.assertEqual(self.producer('describe-tracked-queue', changed), saved['interrupted'])
         pair = docs['running'] + b'===\n' + changed
-        self.assertEqual(run([str(CORE), 'check-tracked-recovery', '1'], pair).returncode, 3)
+        self.assertEqual(run([str(self.core), 'check-tracked-recovery', '1'], pair).returncode, 3)
         diff = self.producer('describe-recovery-diff', pair)
         self.assertEqual(diff['changes'], [{'job_id': 1, 'fields': ['marker']}])
 
     def test_recovery_demo_is_private_self_contained_and_removes_its_own_tree(self):
         from base64 import b64encode
 
-        build = run(['cargo', '+1.100.1', 'build', '--locked', '--offline',
-                     '--example', 'recovery_review'], b'')
-        self.assertEqual(build.returncode, 0, build.stderr)
-        binary = CORE.parent / 'examples' / ('recovery_review' + CORE.suffix)
+        binary = self.producers['recovery_review']
         with tempfile.TemporaryDirectory() as directory:
             env = dict(os.environ, TMPDIR=directory, TMP=directory, TEMP=directory)
             for arguments in ([], ['--preview'], ['--practice'], ['--practice-hold'],
@@ -926,10 +976,7 @@ class MetadataEndToEndTests(unittest.TestCase):
                 child.wait(timeout=3)
 
     def history_example(self, arguments):
-        built = run(['cargo', '+1.100.1', 'build', '--locked', '--offline',
-                     '--example', 'recovery_history'], b'')
-        self.assertEqual(built.returncode, 0, built.stderr)
-        binary = CORE.parent / 'examples' / ('recovery_history' + CORE.suffix)
+        binary = self.producers['recovery_history']
         with tempfile.TemporaryDirectory() as directory:
             env = dict(os.environ, TMPDIR=directory, TMP=directory, TEMP=directory)
             result = subprocess.run([str(binary), *arguments], cwd=directory, env=env,
@@ -952,7 +999,7 @@ class MetadataEndToEndTests(unittest.TestCase):
             left, right, view = (Path(folder) / name for name in ('a.tsv', 'b.tsv', 'c.html'))
             left.write_bytes(prior)
             right.write_bytes(last)
-            prefix = [str(CORE), 'compare-recovery-history', '1']
+            prefix = [str(self.core), 'compare-recovery-history', '1']
             target = ['--against', str(right)]
             report = run([*prefix, *target], prior)
             self.assertEqual((report.returncode, report.stderr), (0, b''))
@@ -1073,7 +1120,7 @@ class MetadataEndToEndTests(unittest.TestCase):
                     'processes_confirmed_empty', 'review_verified', 'recovery_authorized',
                     'cleanup_authorized', 'execution_authorized'):
             self.assertIs(summary[key], False)
-        result = run([str(CORE), 'describe-recovery-history', '1', '--archive'], fixture.stdout)
+        result = run([str(self.core), 'describe-recovery-history', '1', '--archive'], fixture.stdout)
         self.assertEqual((result.returncode, result.stderr), (0, b''))
         data = json.loads(result.stdout)
         self.assertEqual(data.pop('offset'), 0)
@@ -1087,7 +1134,7 @@ class MetadataEndToEndTests(unittest.TestCase):
         self.assertNotIn(b'fixture', result.stdout)
         invalid = fixture.stdout.replace(b'alpha\tfixture', b'other\tfixture', 1)
         for command in ('review-recovery-history', 'check-tracked-history'):
-            result = run([str(CORE), command, '1'], invalid)
+            result = run([str(self.core), command, '1'], invalid)
             self.assertEqual((result.returncode, result.stdout), (3, b''))
             self.assertIn(b'passo 1', result.stderr)
             self.assertNotIn(b'other', result.stderr)
@@ -1099,7 +1146,7 @@ class MetadataEndToEndTests(unittest.TestCase):
             root = Path(folder)
             left, right = root / 'before.json', root / 'after.json'
             for path, data, name in zip((left, right), snapshots, ('before', 'reopened'), strict=True):
-                result = run([str(CORE), 'describe-queue', '1'], data)
+                result = run([str(self.core), 'describe-queue', '1'], data)
                 self.assertEqual((result.returncode, result.stderr), (0, b''))
                 expected = (FIXTURES / f'queue-{name}-v1.json').read_bytes().replace(b'\r\n', b'\n')
                 self.assertEqual(result.stdout, expected)
@@ -1140,7 +1187,7 @@ class MetadataEndToEndTests(unittest.TestCase):
             lines = ['biolab-queue\t1\n']
             for i in range(queue_summary.MAX_JOBS):
                 lines.append(f'{start + i}\tq-{i:062d}\t{"a" * 64}\t{state}\t{attempts}\n')
-            return run([str(CORE), 'describe-queue', '1'], ''.join(lines).encode('ascii'))
+            return run([str(self.core), 'describe-queue', '1'], ''.join(lines).encode('ascii'))
         old = produce('queued', 0)
         new = produce('failed', 1)
         for result in (old, new):
@@ -1202,7 +1249,7 @@ class MetadataEndToEndTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / 'native.json'
             for kind, command, payload in producers:
-                result = run([str(CORE), command, '1'], payload)
+                result = run([str(self.core), command, '1'], payload)
                 self.assertEqual(result.returncode, 0, result.stderr)
                 self.assertIsNone(metadata_verify.verify(result.stdout, kind))
                 path.write_bytes(result.stdout)
@@ -1230,7 +1277,7 @@ class MetadataEndToEndTests(unittest.TestCase):
             self.assertEqual(left.stderr, b'')
 
     def test_pair_stdout_and_saved_inventory_feed_report_directly(self):
-        result = run([str(CORE), 'describe-pair', '1'], self.pair)
+        result = run([str(self.core), 'describe-pair', '1'], self.pair)
         self.assertEqual(result.returncode, 0, result.stderr)
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / 'inventário.json'
@@ -1244,14 +1291,14 @@ class MetadataEndToEndTests(unittest.TestCase):
                 self.assertEqual(actual.returncode, 0, actual.stderr)
                 self.assertEqual(actual.stdout, expected.stdout)
                 self.assertEqual(actual.stderr, b'')
-            invalid = run([str(CORE), 'describe-pair', '1'], b'broken')
+            invalid = run([str(self.core), 'describe-pair', '1'], b'broken')
             self.assertEqual(invalid.returncode, 2)
             rejected = run(command + ['--inventory', str(path)], invalid.stdout)
             self.assertEqual(rejected.returncode, 2)
             self.assertEqual(rejected.stdout, b'')
 
     def test_real_pair_produces_portable_report_package(self):
-        result = run([str(CORE), 'describe-pair', '1'], self.pair)
+        result = run([str(self.core), 'describe-pair', '1'], self.pair)
         self.assertEqual(result.returncode, 0, result.stderr)
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / 'inventário.json'
@@ -1317,7 +1364,7 @@ class MetadataEndToEndTests(unittest.TestCase):
         self.assertIn(b'Metadados', result.stderr)
 
     def test_producer_failure_does_not_yield_a_report(self):
-        failed = run([str(CORE), 'describe-manifest', '1'], b'broken\n')
+        failed = run([str(self.core), 'describe-manifest', '1'], b'broken\n')
         self.assertEqual(failed.returncode, 2)
         self.assertEqual(failed.stdout, b'')
         self.assertTrue(failed.stderr)
@@ -1342,7 +1389,7 @@ class MetadataEndToEndTests(unittest.TestCase):
 
         previous = references('old', range(256))
         current = references('new', reversed(range(256)))
-        pair = run([str(CORE), 'describe-pair', '1'],
+        pair = run([str(self.core), 'describe-pair', '1'],
                    manifest(previous) + b'---\n' + manifest(current))
         self.assertEqual(pair.returncode, 0, pair.stderr)
         self.assertEqual(pair.stderr, b'')
@@ -1426,9 +1473,9 @@ class MetadataEndToEndTests(unittest.TestCase):
                   flush=True)
 
     def test_real_summary_pipeline_rejects_failed_and_incompatible_producers(self):
-        good_pair = run([str(CORE), 'describe-pair', '1'], self.pair)
+        good_pair = run([str(self.core), 'describe-pair', '1'], self.pair)
         self.assertEqual(good_pair.returncode, 0, good_pair.stderr)
-        failed_pair = run([str(CORE), 'describe-pair', '1'], b'broken')
+        failed_pair = run([str(self.core), 'describe-pair', '1'], b'broken')
         self.assertEqual(failed_pair.returncode, 2)
         self.assertEqual(failed_pair.stdout, b'')
         raw = demo_panel.fixture_inventory()

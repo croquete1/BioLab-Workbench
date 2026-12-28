@@ -6,6 +6,12 @@ Referência complementar de implementação e aceitação. AGENTS.md rege a auto
 
 No CI paralelo, a validação do JSON pelo pai não prova a escrita integral do log no filho. Um `TextIOWrapper` pode devolver o total de caracteres apesar de escrita binária curta. Conferir os bytes e o flush no produtor, conservar as identidades observadas e publicar falha mesmo se os testes tiverem passado. A escrita do relatório exige contagem e flush sem repetir a operação. O pai deve conservar resultados dos outros módulos e assinalar o filho sem sucesso. Isto é integridade de evidência sintética, não uma fronteira de segurança nem autoriza execução.
 
+### Produtores efetivamente testados
+
+Em `dc09050b`, uma compilação com `CARGO_TARGET_DIR` privado passou, mas as 33 provas de metadados procuraram o binário em `target/debug`. Compilar nesse local fez passar as mesmas 33 provas. Se existisse um executável antigo no destino fixo, a bateria podia avaliar outra compilação.
+
+A [preparação dos produtores](../tests/metadata_build.py) usa uma única compilação offline com a versão fixada e nomes de alvo explícitos. Compara os artefactos declarados pelo Cargo com o manifesto, fontes e destinos previstos antes de invocar qualquer produtor. Conserva a compilação independente do pacote de fonte. A pasta de destino e a cache têm de ser locais, privadas e de confiança. A confirmação dos caminhos não autentica uma ferramenta ou cache alterada.
+
 ### Coerência das imagens transitórias
 
 Em `477f9c96`, a reabertura aceitava uma segunda imagem que declarava outro volume e descartava essa diferença ao estabilizar a fila. A validação também aceitava uma tarefa v2 à espera com 1 000 tentativas. Os [testes da CLI](../tests/queue_cli/scratch.rs) e a [prova de reabertura](../src/queue/storage/checkpoint/tests.rs) reproduziram as falhas. Validar as duas imagens antes de reclamar a pasta, mesmo quando só uma coincide com a fila. Uma tarefa que nunca arrancou e continua em espera impede o início das seguintes. Uma tarefa que regressou à espera pode preceder tarefas já iniciadas.
