@@ -119,12 +119,6 @@ impl EchoWatch<'_> {
         if crate::workspace::directory_id(&self.slots)? != self.root {
             return Err(ScratchError::Selection);
         }
-        if let super::Kind::SharedEcho(_, index) = &self.kind {
-            let path = self.slots.with_file_name("delivery");
-            if crate::workspace::directory_id(&path)? != (self.root.0, *index) {
-                return Err(ScratchError::Selection);
-            }
-        }
         self.site
             .observe_running(&self.path, self.root, &self.kind, &active)?;
         if status(self.witness)?.is_some() || Instant::now() >= self.deadline {
@@ -224,7 +218,7 @@ impl EchoQueue {
         expected.extend_from_slice(&number.to_be_bytes());
         if let Some(shared) = &self.shared {
             expected.extend_from_slice(&root.0.to_be_bytes());
-            expected.extend_from_slice(&shared.delivery.1.to_be_bytes());
+            expected.extend_from_slice(&shared.directories.delivery.1.to_be_bytes());
         }
         let binding = Arc::new(());
         let path = std::path::absolute(&self.store.queue.path).map_err(QueueError::from)?;

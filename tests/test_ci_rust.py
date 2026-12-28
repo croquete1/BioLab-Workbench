@@ -81,12 +81,12 @@ class RustCITests(unittest.TestCase):
                 totals = ci.verify_output(fixture(platform, grow=grow), platform)
                 self.assertEqual(len(totals), 15)
                 self.assertEqual(sum(value[1] for value in totals.values()), 8)
-                self.assertEqual(totals['src/lib.rs'][0], (132 if platform == 'linux' else 134) + int(grow))
+                self.assertEqual(totals['src/lib.rs'][0], (134 if platform == 'linux' else 136) + int(grow))
                 self.assertEqual(totals['src/main.rs'], (20, 0))
                 self.assertEqual(totals['tests/queue.rs'][0], 62 if platform == 'linux' else 60)
-                self.assertEqual(totals['tests/exchange_process.rs'][0], 68)
+                self.assertEqual(totals['tests/exchange_process.rs'][0], 69)
                 self.assertEqual(totals['tests/queue_cli.rs'], (61, 0))
-                self.assertEqual(totals['tests/recovery.rs'], (124 if platform == 'linux' else 123, 0))
+                self.assertEqual(totals['tests/recovery.rs'], (126 if platform == 'linux' else 125, 0))
                 self.assertEqual(totals['tests/workspace.rs'][0], 31 if platform == 'linux' else 29)
 
     def test_missing_or_reduced_target_cannot_be_compensated(self):
@@ -160,7 +160,7 @@ class RustCITests(unittest.TestCase):
             run.assert_not_called()
 
     def test_success_identity_baselines_and_platform_differences(self):
-        for platform, expected in (('linux', 552), ('win32', 549)):
+        for platform, expected in (('linux', 557), ('win32', 554)):
             required = ci.required_successes(platform)
             self.assertEqual(set(required), set(ci.MIN_PASSED))
             self.assertEqual(sum(map(len, required.values())), expected)
@@ -235,12 +235,17 @@ class RustCITests(unittest.TestCase):
                          'scratch::publication_review::both_sides_report_the_same_nonconsecutive_jobs_and_distinct_attempts',
                          'scratch::publication_review::local_publication_observes_one_locked_pair_without_replaying_or_repairing_it',
                          'scratch::publication_review::transitions_preserve_attempts_and_reject_mixed_or_partial_updates',
+                         'queue::scratch::echo::shared::a_changed_shared_binding_before_prepare_cannot_be_used_even_after_restoration',
+                         'queue::scratch::echo::shared::changed_delivery_during_sync_preserves_both_images_until_a_fresh_reopening',
                          'queue::scratch::echo::shared::reopening_rechecks_the_shared_delivery_directory_after_claiming_slots',
                          'queue::scratch::tests::a_late_directory_entry_stops_reopening_before_interrupting',
                          'queue::storage::checkpoint::tests::a_changed_hidden_submission_invalidates_a_review_even_when_reports_are_identical',
                          'scratch::review::a_second_owner_can_recover_but_an_older_review_cannot_interrupt_the_new_attempt',
                          'scratch::review::echo_review_keeps_the_profile_and_requires_unchanged_shared_observations',
                          'scratch::review::equal_counts_and_pending_attempts_do_not_cover_a_changed_key_or_slot_listing',
+                         'scratch::review::shared_layout_change_stops_a_batch_but_metadata_remains_available_during_delivery',
+                         'scratch::review::shared_metadata_loses_its_opening_when_delivery_is_replaced',
+                         'contracts::disposable::shared::loss_decisions_require_the_same_shared_directories_as_the_interrupted_batch',
                          'scratch::review::replacing_any_original_with_equal_bytes_requires_a_fresh_local_review',
                          'scratch::losing_the_scratch_document_does_not_make_its_name_a_new_simple_queue',
                          'simple::missing_busy_incompatible_and_invalid_inputs_leave_no_new_files',

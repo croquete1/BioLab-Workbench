@@ -63,12 +63,16 @@ fn layout(
     }
     if doc.site.delivery.is_some() {
         let pin = doc.pin.ok_or(QueueError::BindingMismatch)?;
-        let (slots, delivery) = shared_directories(path, root)?;
+        let directories = shared_directories(path, root)?;
         let entries = Entries {
             slots: has_entries(&root.join("slots"))?,
             delivery: Some(has_entries(&root.join("delivery"))?),
         };
-        Ok((slots, Kind::SharedEcho(pin.to_owned(), delivery.1), entries))
+        Ok((
+            directories.slots,
+            Kind::SharedEcho(pin.to_owned(), directories),
+            entries,
+        ))
     } else {
         let kind = doc
             .pin

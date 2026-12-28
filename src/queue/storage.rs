@@ -131,6 +131,8 @@ impl StorageSite {
         expected: &Job,
     ) -> Result<(), QueueError> {
         let stable = || -> Result<(), QueueError> {
+            kind.verify_layout(root)
+                .map_err(|_| QueueError::BindingMismatch)?;
             if storage_parent(path, root)? != self.parent
                 || checked_path(&LockGuard::path(path))? != self.lock
             {
@@ -410,7 +412,10 @@ fn scratch_header(root: FileId, site: StorageSite, kind: &Kind) -> String {
     let (name, suffix) = match kind {
         Kind::RoundTrip => ("biolab-scratch-queue", String::new()),
         Kind::Echo(pin) => ("biolab-scratch-echo", format!("\t{pin}")),
-        Kind::SharedEcho(pin, delivery) => ("biolab-shared-echo", format!("\t{pin}\t{delivery}")),
+        Kind::SharedEcho(pin, directories) => (
+            "biolab-shared-echo",
+            format!("\t{pin}\t{}", directories.delivery.1),
+        ),
     };
     format!(
         "{name}\t2\t{}\t{}\t{}\t{}\t{}\t{}\t{}{suffix}\n",
@@ -470,6 +475,18 @@ fn verified_file(
 }
 
 impl TrackedFile {
+    pub(super) fn requires_reopening(&self, error: &QueueError) -> bool {
+        self.pending()
+            || (matches!(self.layout, Layout::Scratch(..))
+                && matches!(
+                    error,
+                    QueueError::BindingMismatch
+                        | QueueError::DocumentChanged
+                        | QueueError::LockNeedsReview
+                        | QueueError::StorageInsideAreas
+                ))
+    }
+
     pub(super) fn pending(&self) -> bool {
         matches!(&self.layout, Layout::Scratch(record,_) if record.pending)
     }
@@ -502,13 +519,22 @@ impl TrackedFile {
         Ok(())
     }
 
-    fn verify(&self, path: &Path, lock: &LockGuard) -> Result<(), QueueError> {
+    fn verify_files(&self, path: &Path, lock: &LockGuard) -> Result<(), QueueError> {
         verify_bytes(path, self.origin.file, &self.expected, MAX_TRACKED_BYTES)?;
         match &self.layout {
             Layout::Scratch(record, _) => record.verify(path)?,
             Layout::Areas => checkpoint::require_non_scratch(path)?,
         }
         self.origin.site.verify(path, self.data.root, lock)
+    }
+
+    fn verify(&self, path: &Path, lock: &LockGuard) -> Result<(), QueueError> {
+        self.verify_files(path, lock)?;
+        if let Layout::Scratch(_, kind) = &self.layout {
+            kind.verify_layout(self.data.root)
+                .map_err(|_| QueueError::BindingMismatch)?;
+        }
+        Ok(())
     }
 
     pub(super) fn publish(
@@ -587,7 +613,7 @@ impl Queue {
         tracked.check_projection(&jobs)?;
         let lease = claim()?;
         lock.sync_existing(&path)?;
-        tracked.verify(&path, &lock)?;
+        tracked.verify_files(&path, &lock)?;
         // A pasta pode ter mudado durante a sincronização. Uma divergência
         // observável deve travar ambas as escritas, incluindo a liquidação.
         directory.verify_leased_directory()?;
@@ -622,6 +648,18 @@ impl Queue {
 
     pub(super) fn tracking(&self) -> Option<&Tracking> {
         self.storage.tracked().map(|file| &file.data)
+    }
+
+    /// Conservar o erro da pasta para distinguir ocupação e perda da
+    /// identidade antes de iniciar uma publicação.
+    pub(super) fn check_scratch_document(&self) -> Result<(), ScratchError> {
+        self.ensure_writable()?;
+        let file = self.storage.tracked().ok_or(QueueError::BindingMismatch)?;
+        let Layout::Scratch(_, kind) = &file.layout else {
+            return Err(QueueError::BindingMismatch.into());
+        };
+        file.verify_files(&self.path, &self._lock)?;
+        kind.verify_layout(file.data.root)
     }
 
     /// Uma confirmação em memória não cobre uma substituição externa da fila.

@@ -43,10 +43,20 @@ pub(super) const ECHO_ADAPTER: &str = "fixture-adapter";
 pub(super) enum Kind {
     RoundTrip,
     Echo(String),
-    SharedEcho(String, u64),
+    SharedEcho(String, Arc<echo::SharedDirectories>),
 }
 
 impl Kind {
+    pub(super) fn verify_layout(&self, root: FileId) -> Result<(), ScratchError> {
+        if let Self::SharedEcho(_, directories) = self {
+            if directories.slots != root {
+                return Err(WorkspaceError::IdentityChanged.into());
+            }
+            directories.verify()?;
+        }
+        Ok(())
+    }
+
     pub(super) fn adapter(&self) -> &'static str {
         match self {
             Self::RoundTrip => ADAPTER,
@@ -319,11 +329,19 @@ impl ScratchQueue {
         self.check_with(&BTreeMap::new())
     }
 
+    // Uma entrada extra na raiz exterior trava a operação. Só pode
+    // voltar a ser tentada se as três pastas continuarem intactas.
+    fn note_layout_error(&mut self, error: &ScratchError) {
+        self.queue.reopen_required |= !matches!(error, ScratchError::UnexpectedEntry);
+    }
+
     fn check_with(&mut self, pending: &BTreeMap<u64, Slot>) -> Result<(), ScratchError> {
+        self.queue
+            .check_scratch_document()
+            .inspect_err(|error| self.note_layout_error(error))?;
         let outcome = self
             .queue
-            .check_document()
-            .and_then(|()| self.queue.check_root(&self.root))
+            .check_root(&self.root)
             .map_err(ScratchError::from)
             .and_then(|()| {
                 check_directory(

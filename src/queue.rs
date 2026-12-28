@@ -1172,8 +1172,12 @@ impl Queue {
             .storage
             .publish(&self.path, &self._lock, text, replacement)
         {
-            // Uma intenção já gravada pode sobreviver a uma falha de rename.
-            self.reopen_required |= self.storage.tracked().is_some_and(|file| file.pending());
+            // Uma intenção pode sobreviver à falha de rename. A perda
+            // da associação também invalida a abertura antes da intenção.
+            self.reopen_required |= self
+                .storage
+                .tracked()
+                .is_some_and(|file| file.requires_reopening(&error));
             return Err(error);
         }
         apply(self);

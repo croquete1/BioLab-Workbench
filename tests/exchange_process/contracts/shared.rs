@@ -240,6 +240,50 @@ fn loss(owner_first: bool) {
 }
 
 #[test]
+fn loss_decisions_require_the_same_shared_directories_as_the_interrupted_batch() {
+    for abandon in [false, true] {
+        let store = prepare(false);
+        let mut queue = create(&store);
+        let attempts = queue.start(&[1, 2]).unwrap();
+        drop(queue);
+        let mut restored = open(&store);
+        let first = restored.review(attempts[0].id()).unwrap();
+        let second = restored.review(attempts[1].id()).unwrap();
+        let before = store.pair();
+        let delivery = data(&store).join("delivery");
+        let saved = store.queue.with_file_name("saved");
+        fs::rename(&delivery, &saved).unwrap();
+        fs::create_dir(&delivery).unwrap();
+        if abandon {
+            assert!(restored.abandon(&[&first, &second]).is_err());
+        } else {
+            assert!(restored.review(attempts[0].id()).is_err());
+        }
+        assert_eq!(store.pair(), before);
+        fs::remove_dir(&delivery).unwrap();
+        fs::rename(saved, &delivery).unwrap();
+        assert!(restored.abandon(&[&first, &second]).is_err());
+        drop(restored);
+        let mut fresh = open(&store);
+        assert!(fresh.abandon(&[&first, &second]).is_err());
+        assert_eq!(store.pair(), before);
+        let decisions = attempts
+            .iter()
+            .map(|a| fresh.review(a.id()).unwrap())
+            .collect::<Vec<_>>();
+        fresh.abandon(&[&decisions[0], &decisions[1]]).unwrap();
+        assert!(fresh.jobs()[..2]
+            .iter()
+            .all(|job| job.state == super::State::Cancelled && job.attempts == 1));
+        assert!(fresh.jobs()[2..]
+            .iter()
+            .all(|job| job.state == super::State::Queued && job.attempts == 0));
+        drop(fresh);
+        measure(&store, 0, 0);
+    }
+}
+
+#[test]
 fn the_extra_slot_cannot_be_spent_by_the_queue_or_downgraded_by_reopening() {
     let store = prepare(false);
     let mut queue = create(&store);

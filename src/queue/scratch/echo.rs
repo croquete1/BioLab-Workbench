@@ -2,9 +2,9 @@
 //! não concede acesso e nunca obtém um payload do documento de recuperação.
 mod shared;
 mod watch;
-pub(in crate::queue) use shared::shared_directories;
 pub(super) use shared::Shared;
 pub use shared::SHARED_QUEUE_SLOTS;
+pub(in crate::queue) use shared::{shared_directories, SharedDirectories};
 pub use watch::{DeliveryChoice, DeliveryResult, EchoDelivery, EchoWatch, WatchChannel};
 
 use super::{

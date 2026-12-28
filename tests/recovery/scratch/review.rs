@@ -33,6 +33,91 @@ fn contract() -> EchoContract {
     EchoContract::parse("1", DESCRIPTOR, DESCRIPTOR).unwrap()
 }
 
+fn shared_site() -> (Site, EchoContract, EchoQueue) {
+    let site = Site::new();
+    fs::create_dir(site.root.join("slots")).unwrap();
+    fs::create_dir(site.root.join("delivery")).unwrap();
+    let contract = contract();
+    let mut store = EchoQueue::create_shared(&site.path, &site.root, &contract).unwrap();
+    store.submit(&["first", "second"]).unwrap();
+    (site, contract, store)
+}
+
+#[test]
+fn shared_metadata_loses_its_opening_when_delivery_is_replaced() {
+    for operation in ["submit", "duplicate", "cancel", "start"] {
+        let (site, contract, mut store) = shared_site();
+        let original = site.pair();
+        let delivery = site.root.join("delivery");
+        let saved = site.path.with_extension("original");
+        fs::rename(&delivery, &saved).unwrap();
+        fs::create_dir(&delivery).unwrap();
+        let waiting = AttemptId {
+            job_id: 1,
+            attempt: 0,
+        };
+        let refused = match operation {
+            "submit" => store.submit(&["new"]).is_err(),
+            "duplicate" => store.submit(&["first"]).is_err(),
+            "cancel" => store.cancel_waiting(&[waiting]).is_err(),
+            "start" => store.start(&[1]).is_err(),
+            _ => unreachable!(),
+        };
+        assert!(refused, "{operation}");
+        assert_eq!(site.pair(), original, "{operation}");
+        assert_eq!(store.jobs().len(), 2);
+        assert!(store.jobs().iter().all(|job| job.state == State::Queued));
+        assert!(fs::read_dir(&delivery).unwrap().next().is_none());
+        assert!(fs::read_dir(&saved).unwrap().next().is_none());
+        fs::remove_dir(&delivery).unwrap();
+        fs::rename(&saved, &delivery).unwrap();
+        assert!(
+            matches!(
+                store.submit(&["first"]),
+                Err(ScratchError::Queue(QueueError::ReopenRequired))
+            ),
+            "{operation}"
+        );
+        assert_eq!(site.pair(), original);
+        drop(store);
+        let mut fresh = EchoQueue::open_reviewed(site.review(), &contract).unwrap();
+        assert_eq!(fresh.submit(&["first", "third"]).unwrap(), [1, 3]);
+    }
+}
+
+#[test]
+fn shared_layout_change_stops_a_batch_but_metadata_remains_available_during_delivery() {
+    let (site, contract, mut store) = shared_site();
+    let original = site.pair();
+    let waiting = [
+        AttemptId {
+            job_id: 1,
+            attempt: 0,
+        },
+        AttemptId {
+            job_id: 2,
+            attempt: 0,
+        },
+    ];
+    let busy = site.root.join("delivery").join("preserve");
+    fs::write(&busy, b"private").unwrap();
+    assert!(store.start(&[1]).is_err());
+    assert_eq!(store.submit(&["first"]).unwrap(), [1]);
+    let extra = site.root.join("unexpected");
+    fs::write(&extra, b"foreign").unwrap();
+    assert!(store.cancel_waiting(&waiting).is_err());
+    assert_eq!(site.pair(), original);
+    assert_eq!(fs::read(&extra).unwrap(), b"foreign");
+    fs::remove_file(extra).unwrap();
+    assert_eq!(store.submit(&["second"]).unwrap(), [2]);
+    assert_eq!(site.pair(), original);
+    drop(store);
+    let mut fresh = EchoQueue::open_reviewed(site.review(), &contract).unwrap();
+    fresh.cancel_waiting(&waiting).unwrap();
+    assert!(fresh.jobs().iter().all(|job| job.state == State::Cancelled));
+    assert_eq!(fs::read(&busy).unwrap(), b"private");
+}
+
 #[test]
 fn a_second_owner_can_recover_but_an_older_review_cannot_interrupt_the_new_attempt() {
     let site = Site::running();

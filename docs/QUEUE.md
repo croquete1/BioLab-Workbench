@@ -472,6 +472,10 @@ O [perfil partilhado](../src/queue/scratch/echo/shared.rs) reserva uma das 32 ex
 
 A [prova nativa](../tests/exchange_process/contracts/shared.rs) mede os dois conjuntos enquanto o trabalhador está vivo. Em Windows soma os valores de `AllocationSize` no mesmo volume e verifica identidades distintas, sem abrir os dados para leitura. Em Linux os donos conferem os blocos físicos. A [medição suplementar](F02.md#esgotar-um-volume-descartável) usa um volume exclusivo de 2 MiB e exige `ENOSPC` ao escrever um byte adicional.
 
+A raiz exterior, `slots` e `delivery` formam uma única associação durante toda a abertura. A fila confirma as três identidades também ao receber uma chave repetida, rever uma interrupção ou cancelar um lote. A ocupação de `delivery` pelo supervisor na pasta original é compatível com decisões que só alteram metadados. Uma entrada inesperada na raiz exterior trava a operação. O dono pode voltar a tentar após a resolução externa da ocorrência se as três identidades permanecerem intactas e ainda não tiver começado a publicação.
+
+Se uma identidade divergir, feche a abertura e preserve os ficheiros. Uma reposição posterior da pasta original não revalida decisões anteriores. A [gravação](../src/queue/storage.rs) volta a confirmar a associação antes de preparar o registo, antes de substituir a fila e após a sincronização. Uma divergência observada depois da substituição deixa a intenção pendente. Confira a [publicação visível](F02.md#identificar-as-tarefas-de-uma-publicação-interrompida) antes de qualquer nova decisão. Nunca repita o pedido para obter a confirmação em falta.
+
 | Instante observado | Fila em bytes | Supervisor em bytes | Soma em bytes |
 | --- | ---: | ---: | ---: |
 | Antes do supervisor | 2 031 616 | 0 | 2 031 616 |
