@@ -204,6 +204,69 @@ class MetadataEndToEndTests(unittest.TestCase):
                 self.assertNotIn(b'2001', result.stdout)
                 self.assertNotIn(b'echo.bin', result.stdout)
 
+    def test_delivery_reader_confronts_the_compiled_catalog_and_preserves_a_previous_report(self):
+        from scripts import adapter_catalog
+        from tests.test_echo_outcomes import delivery_data
+
+        bounded = (FIXTURES / 'adapter-bounded-v1.tsv').read_bytes()
+        table = self.producer('describe-adapter-catalog', bounded)
+        descriptor = self.producer('describe-adapter', bounded)
+        self.assertEqual(table['descriptors'], [descriptor])
+        # Mensagens de teste sem declaração de execução nativa.
+        data = delivery_data(descriptor, observed=False)
+        payload = json.dumps(data).encode()
+        inventory = FIXTURES / 'catalog-observation-2.json'
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            catalog, deliveries, output = (root / name for name in ('catalog', 'deliveries', 'report'))
+            catalog.write_bytes(json.dumps(table).encode())
+            deliveries.write_bytes(payload)
+            command = [sys.executable, '-m', 'scripts.adapter_catalog', '--catalog', str(catalog),
+                       '--inventory', str(inventory), '--inventory-kind', 'process',
+                       '--format', 'json', '--deliveries']
+            expected = adapter_catalog.compare_deliveries(
+                table, data, json.loads(inventory.read_bytes()), inventory_kind='process')
+            piped = run([*command, '-'], payload)
+            self.assertEqual((piped.returncode, piped.stderr), (0, b''))
+            self.assertEqual(json.loads(piped.stdout), expected)
+            self.assertEqual(expected['details']['below_request'], ['memory_max_bytes'])
+            self.assertEqual(expected['comparison']['process_limits']['memory_comparison']
+                             ['ceiling_minus_required_bytes']['memory_max_bytes'], -(32 << 20))
+            saved = [*command, str(deliveries), '--output', str(output)]
+            self.assertEqual(run(saved, b'').returncode, 0)
+            self.assertEqual(output.read_bytes(), piped.stdout)
+            self.assertEqual(run(saved, b'').returncode, 1)
+            self.assertEqual(output.read_bytes(), piped.stdout)
+            self.assertEqual(deliveries.read_bytes(), payload)
+
+    def test_delivery_reader_publishes_nothing_on_last_pair_error_or_oversized_input(self):
+        from scripts.exchange_summary import MAX_DESCRIPTION_INPUT
+        from tests.test_echo_outcomes import delivery_data
+
+        bounded = (FIXTURES / 'adapter-bounded-v1.tsv').read_bytes()
+        table = self.producer('describe-adapter-catalog', bounded)
+        data = delivery_data(table['descriptors'][0], observed=False)
+        payload = json.dumps(data).encode()
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            catalog = root / 'catalog'
+            catalog.write_bytes(json.dumps(table).encode())
+            out = root / 'private'
+            command = [sys.executable, '-m', 'scripts.adapter_catalog', '--catalog', str(catalog),
+                       '--inventory', str(FIXTURES / 'catalog-observation-2.json'),
+                       '--inventory-kind', 'process', '--deliveries', '-', '--output', str(out)]
+            data['outcomes'][-1]['supervisor_exit'] = 0
+            for invalid in (json.dumps(data).encode(), payload.ljust(MAX_DESCRIPTION_INPUT + 1),
+                            payload[:-1], payload + b'{}', b'{"count":2,' + payload[1:]):
+                failed = run(command, invalid)
+                self.assertEqual((failed.returncode, failed.stdout), (2, b''))
+                self.assertNotIn(str(root).encode(), failed.stderr)
+                self.assertEqual(list(root.iterdir()), [catalog])
+            other = [*command]
+            other[other.index(str(catalog))] = str(FIXTURES / 'adapter-catalog-v1.json')
+            self.assertEqual(run(other, payload).returncode, 2)
+            self.assertEqual(list(root.iterdir()), [catalog])
+
     def test_recorded_simulation_shows_only_complete_pairs_and_survives_resource_comparison(self):
         from scripts import exchange_summary
 

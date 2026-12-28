@@ -30,6 +30,12 @@ else:
 
 MAX_ADAPTER = 16 * 1024
 MIB = 1024 ** 2
+RESOURCE_LABELS = {
+    'cpu_process_logical': 'CPU observável ao processo',
+    'ram_total': 'RAM total',
+    'ram_available': 'RAM disponível',
+    'disk_available': 'Disco disponível (diretório de trabalho)',
+}
 
 
 class _Observations(NamedTuple):
@@ -174,16 +180,13 @@ def _build_validated(adapter: dict, observations: _Observations) -> dict:
 
 
 def render_text(report):
-    labels = {'cpu_process_logical': 'CPU observável ao processo',
-              'ram_total': 'RAM total', 'ram_available': 'RAM disponível',
-              'disk_available': 'Disco disponível (diretório de trabalho)'}
     rows = ['BioLab — comparação aritmética de requisitos declarados',
             f'Backend declarado: {report["backend_declared"]}; não verificado.',
             f'Prazo declarado: {report["timeout_s_declared"]} s; não medido.',
             f'Fonte CPU: {hw.show(report["cpu_process_count_source"])}',
             f'RAM: {hw.state_label(report["memory_status"])}; '
             f'disco: {hw.state_label(report["storage_status"])}.']
-    for key, label in labels.items():
+    for key, label in RESOURCE_LABELS.items():
         row = report['values'][key]
         rows.append(f'{label}: pedido {row["required"]}; observado '
                     f'{hw.show(row["observed"])}; diferença '

@@ -85,6 +85,16 @@ def validate_description(data: dict) -> None:
             and response_bytes == summary['response_payload_bytes'])
 
 
+def attempt_identity(row: dict, jobs: set[int]) -> None:
+    job, number, request = row['job_id'], row['attempt'], row['request_id']
+    count(job, MAX_REQUEST_ID // MAX_ATTEMPTS)
+    count(number, MAX_ATTEMPTS)
+    count(request, MAX_REQUEST_ID)
+    require(job > 0 and number > 0 and job not in jobs)
+    require(request == (job - 1) * MAX_ATTEMPTS + number)
+    jobs.add(job)
+
+
 def validate_attempts(data: dict) -> None:
     """Rever uma projeção sem confiar nos totais, na ordem ou em permissões."""
     fields(data, {'schema_version', 'scope', 'source', 'exchange', 'attempts', *ATTEMPT_FLAGS})
@@ -98,13 +108,8 @@ def validate_attempts(data: dict) -> None:
     jobs: set[int] = set()
     for pair, row in zip(pairs, attempts, strict=True):
         fields(row, {'job_id', 'attempt', 'request_id', 'state', 'area_registered'})
-        job, number, request = row['job_id'], row['attempt'], row['request_id']
-        count(job, MAX_REQUEST_ID // MAX_ATTEMPTS)
-        count(number, MAX_ATTEMPTS)
-        count(request, MAX_REQUEST_ID)
-        require(job > 0 and number > 0 and job not in jobs)
-        jobs.add(job)
-        require(request == (job - 1) * MAX_ATTEMPTS + number == pair['request_id'])
+        attempt_identity(row, jobs)
+        require(row['request_id'] == pair['request_id'])
         require(type(row['area_registered']) is bool)
         require(row['state'] == 'failed' or
                 (row['state'] == 'succeeded' and pair['status'] == 'ok'))

@@ -32,7 +32,7 @@ class Fragments(io.RawIOBase):
         return size
 
 
-class LocalCatalogTests(unittest.TestCase):
+class CatalogInvocation:
     base = ['--catalog', str(FIXTURES / 'adapter-catalog-v1.json')]
     saved = ['--inventory', str(FIXTURES / 'catalog-observation-1.json'),
              '--inventory-kind', 'process']
@@ -53,6 +53,8 @@ class LocalCatalogTests(unittest.TestCase):
         self.assertIsNone(path)
         return data.decode('utf-8') if text else json.loads(data)
 
+
+class LocalCatalogTests(CatalogInvocation, unittest.TestCase):
     def test_partial_read_needs_confirmed_eof_before_publishing(self):
         raw = encoded(attempts_doc())
         args = self.saved + ['--attempts', '-']

@@ -4,6 +4,8 @@
 mod batch;
 #[path = "shared/live.rs"]
 mod live;
+#[path = "shared/outcomes.rs"]
+mod outcomes;
 use super::super::limits::probe_in;
 use super::{
     check_publication, contract, exited, fixture_command, kill_storage, receive, receive_end,

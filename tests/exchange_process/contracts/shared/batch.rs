@@ -133,6 +133,11 @@ fn one_live_witness_settles_only_its_attempt_after_losing_all_shared_reservation
     let result = live::succeed(&store, &mut queue, &mut attempt);
     assert_eq!(result.state, State::Succeeded);
     assert_eq!(result.captured_bytes, Some(SLOT_BYTES as u64));
+    let report = queue.delivery_report(&[&attempt]).unwrap();
+    let row = report.rows().first().unwrap();
+    assert_eq!(row.id, attempt.id());
+    assert_eq!((row.request_id, row.supervisor_exit), (2, Some(0)));
+    assert_eq!(row.captured_bytes, result.captured_bytes);
     assert_eq!(queue.jobs().last(), Some(&sibling));
     drop(queue);
     measure(&store, 0, 0);

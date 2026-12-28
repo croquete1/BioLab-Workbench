@@ -85,18 +85,11 @@ struct Invocation {
     stdout_over_limit: bool,
 }
 
-fn fixture_command(filename: &str, mode: &str) -> Command {
-    let fixture = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("tests")
-        .join("fixtures")
-        .join(filename);
-    let mut command = Command::new(fixture_python());
+fn local_command(binary: &Path) -> Command {
+    let mut command = Command::new(binary);
     command
         .env_clear()
         .env("PATH", std::env::var_os("PATH").unwrap_or_default())
-        .args(["-I", "-S", "-B"])
-        .arg(fixture)
-        .arg(mode)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::null());
@@ -106,6 +99,16 @@ fn fixture_command(filename: &str, mode: &str) -> Command {
             command.env(name, value);
         }
     }
+    command
+}
+
+fn fixture_command(filename: &str, mode: &str) -> Command {
+    let fixture = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("tests")
+        .join("fixtures")
+        .join(filename);
+    let mut command = local_command(fixture_python());
+    command.args(["-I", "-S", "-B"]).arg(fixture).arg(mode);
     command
 }
 

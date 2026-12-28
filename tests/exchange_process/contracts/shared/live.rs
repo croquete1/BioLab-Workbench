@@ -88,9 +88,18 @@ pub(super) fn succeed(
     queue: &mut EchoQueue,
     attempt: &mut EchoAttempt,
 ) -> FixtureReceipt {
+    deliver(store, queue, attempt, DeliveryChoice::Continue)
+}
+
+pub(super) fn deliver(
+    store: &Store,
+    queue: &mut EchoQueue,
+    attempt: &mut EchoAttempt,
+    choice: DeliveryChoice,
+) -> FixtureReceipt {
     let mut owner = launch(store);
     let mut active = begin(queue, attempt, &mut owner);
-    let control = active.choose(queue, attempt, DeliveryChoice::Continue);
+    let control = active.choose(queue, attempt, choice);
     let (delivery, result) = active.send(&control);
     queue
         .complete_delivery(attempt, EMPTY, delivery, result)

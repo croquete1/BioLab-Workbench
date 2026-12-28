@@ -4,7 +4,7 @@ from copy import deepcopy
 import json
 from pathlib import Path
 
-from . import a2_process_limits as process, adapter_resources as resources, hardware_summary as hw
+from . import a2_process_limits as process, adapter_resources as resources, echo_outcomes, hardware_summary as hw
 from . import nvidia_summary as nv, nvidia_telemetry as nt
 from .cli_exit import exit_cli, report_error
 from .exchange_summary import ATTEMPT_FLAGS, MAX_DESCRIPTION_INPUT, validate_attempts, validate_description
@@ -87,8 +87,26 @@ def _select_exchange(catalog: dict, data: dict, *, attempts: bool) -> dict:
     return selected
 
 
+def _select_deliveries(catalog: dict, data: dict) -> dict:
+    echo_outcomes.validate(data)
+    require(data['descriptor'] in catalog['descriptors'])
+    return {
+        'schema_version': 1, 'scope': 'declared_echo_resources',
+        'descriptor_count': catalog['descriptor_count'],
+        'catalog_position': catalog['descriptors'].index(data['descriptor']) + 1,
+        'deliveries': deepcopy(data),
+        'transport_verified': False, 'same_host_verified': False,
+        'device_identity_verified': False, 'backend_verified': False,
+        **dict.fromkeys((*ATTEMPT_FLAGS, *FLAGS), False),
+    }
+
+
 def _compare_selected(selected, inventory, inventory_kind, nvidia, free_vram):
     observations = resources._prepare(inventory, inventory_kind, nvidia, free_vram)
+    if 'deliveries' in selected:
+        data = selected['deliveries']
+        compared = resources._build_validated(data['descriptor'], observations)
+        return {**selected, 'comparison': compared, 'details': echo_outcomes.details(data, compared)}
     descriptor = selected['exchange']['descriptor']
     return {**selected, 'comparison': resources._build_validated(descriptor, observations)}
 
@@ -107,6 +125,15 @@ def compare_attempts(catalog: dict, attempts: dict, inventory: dict, *,
                      free_vram: dict | None = None) -> dict:
     validate_catalog(catalog)
     selected = _select_exchange(catalog, attempts, attempts=True)
+    return _compare_selected(selected, inventory, inventory_kind, nvidia, free_vram)
+
+
+def compare_deliveries(catalog: dict, deliveries: dict, inventory: dict, *,
+                       inventory_kind: str = 'inventory', nvidia: dict | None = None,
+                       free_vram: dict | None = None) -> dict:
+    """Confrontar entregas do eco transitório com uma leitura declarada."""
+    validate_catalog(catalog)
+    selected = _select_deliveries(catalog, deliveries)
     return _compare_selected(selected, inventory, inventory_kind, nvidia, free_vram)
 
 
@@ -147,6 +174,8 @@ def render_exchange(report: dict, *, local: bool = False) -> str:
 
 
 def render_text(report, *, local: bool = False):
+    if report['scope'] == 'declared_echo_resources':
+        return echo_outcomes.render(report, local=local)
     if report['scope'] in ('declared_adapter_exchange_resources', 'declared_fixture_attempt_resources'):
         return render_exchange(report, local=local)
     rows = ['BioLab Workbench — matriz declarativa de recursos',
@@ -161,12 +190,14 @@ def render_text(report, *, local: bool = False):
 
 
 def _read_selection(args: argparse.Namespace, catalog: dict) -> dict | None:
-    origin = args.attempts or args.exchange
+    origin = args.deliveries or args.attempts or args.exchange
     if origin is None:
         return None
     payload = (read_stdin(MAX_DESCRIPTION_INPUT) if origin == Path('-')
                else read_regular_file(origin, MAX_DESCRIPTION_INPUT))
     data = resources.decode(payload, MAX_DESCRIPTION_INPUT)
+    if args.deliveries is not None:
+        return _select_deliveries(catalog, data)
     return _select_exchange(catalog, data, attempts=args.attempts is not None)
 
 
@@ -187,6 +218,8 @@ def main(argv=None):
                         help='JSON de describe-exchange-log 1. Usar - para stdin')
     source.add_argument('--attempts', type=Path, metavar='FICHEIRO',
                         help='JSON de check-fixture-log 1 ou da simulação. Usar - para stdin')
+    source.add_argument('--deliveries', type=Path, metavar='FICHEIRO',
+                        help='JSON de check-echo-log 1 ou do supervisor do eco. Usar - para stdin')
     readings = parser.add_mutually_exclusive_group(required=True)
     readings.add_argument('--inventory', type=Path, metavar='FICHEIRO',
                           help='inventário ou resumo guardado')
@@ -222,7 +255,7 @@ def main(argv=None):
         return report_error('Falha de leitura ou de observação local.' if args.observe_local
                             else 'Falha de leitura de documentos.', 1)
     except (ValueError, KeyError, TypeError, RecursionError, OverflowError):
-        if args.exchange is not None or args.attempts is not None:
+        if args.exchange is not None or args.attempts is not None or args.deliveries is not None:
             return report_error('Lote, catálogo ou inventário inválido ou incompatível.', 2)
         return report_error('Catálogo ou inventário inválido; diagnóstico não produzido.', 2)
     return publish(output, args.output)
