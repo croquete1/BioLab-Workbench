@@ -7,7 +7,7 @@ import unittest
 
 from scripts import a2_compare, a2_verify, hardware_summary, metadata_html, metadata_package, metadata_report
 from scripts.process_limits_summary import GUARDS
-from test_process_limits_summary import sample
+from tests.test_process_limits_summary import sample
 
 FIXTURES = Path(__file__).parent / 'fixtures'
 MIB = 1024 ** 2

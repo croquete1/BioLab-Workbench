@@ -7,8 +7,8 @@ import unittest
 from scripts import adapter_catalog as catalog, adapter_resources as resources
 from scripts import demo_panel, hardware_summary, metadata_report
 from scripts.process_limits_summary import GUARDS
-from test_a2_process_limits import FIXTURES, MIB, encoded, pair
-from test_process_limits_summary import sample
+from tests.test_a2_process_limits import FIXTURES, MIB, encoded, pair
+from tests.test_process_limits_summary import sample
 
 
 def descriptors():

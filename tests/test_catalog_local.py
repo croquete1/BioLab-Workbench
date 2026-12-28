@@ -8,9 +8,9 @@ from unittest.mock import patch
 
 from scripts import adapter_catalog as catalog, hardware_inventory, process_limits
 from scripts.exchange_summary import MAX_DESCRIPTION_INPUT
-from test_a2_process_limits import FIXTURES, encoded, sample
-from test_catalog_process_limits import descriptors
-from test_exchange_resources import attempts_doc, description
+from tests.test_a2_process_limits import FIXTURES, encoded, sample
+from tests.test_catalog_process_limits import descriptors
+from tests.test_exchange_resources import attempts_doc, description
 
 
 class Fragments(io.RawIOBase):

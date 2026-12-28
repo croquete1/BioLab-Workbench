@@ -10,8 +10,8 @@ import tempfile
 import unittest
 
 from scripts import a2_resource_changes, adapter_catalog, catalog_changes as app, catalog_html, demo_panel
-from test_catalog_process_limits import descriptors, saved_graphics
-from test_process_limits_summary import sample
+from tests.test_catalog_process_limits import descriptors, saved_graphics
+from tests.test_process_limits_summary import sample
 
 
 def side(system='Linux'):

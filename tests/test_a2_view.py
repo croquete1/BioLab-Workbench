@@ -9,8 +9,8 @@ import tempfile
 import unittest
 
 from scripts import a2_view as app, metadata_package, metadata_report, queue_recovery
-from test_a2_verify import inputs
-from test_queue_recovery import AFTER, BEFORE, swapped
+from tests.test_a2_verify import inputs
+from tests.test_queue_recovery import AFTER, BEFORE, swapped
 
 
 class ReaderTests(unittest.TestCase):

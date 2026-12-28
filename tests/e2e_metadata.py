@@ -219,7 +219,7 @@ class MetadataEndToEndTests(unittest.TestCase):
 
     def test_tracked_attempts_bind_a_batch_to_the_catalog_without_exporting_keys(self):
         from scripts import exchange_log_pack
-        from test_process_limits_summary import sample
+        from tests.test_process_limits_summary import sample
 
         descriptor = (FIXTURES / 'exchange-demo-v1.tsv').read_bytes()
         frames = []
@@ -327,7 +327,7 @@ class MetadataEndToEndTests(unittest.TestCase):
 
     def test_real_exchange_contract_matches_catalog_and_process_inventory(self):
         from scripts import adapter_resources, exchange_log_pack
-        from test_process_limits_summary import sample
+        from tests.test_process_limits_summary import sample
 
         payload = exchange_log_pack.demo_log()
         details = self.producer('describe-exchange-log', payload)
@@ -479,9 +479,9 @@ class MetadataEndToEndTests(unittest.TestCase):
             self.assertEqual(report.stdout, b'')
 
     def test_catalog_process_limits_and_saved_graphics(self):
-        from test_nvidia_summary import observation
-        from test_process_limits_summary import sample
-        from test_telemetry_resources import fixture
+        from tests.test_nvidia_summary import observation
+        from tests.test_process_limits_summary import sample
+        from tests.test_telemetry_resources import fixture
 
         catalog = self.producer('describe-adapter-catalog', (FIXTURES / 'adapter-catalog-v1.tsv').read_bytes())
         self.assertEqual(catalog, json.loads((FIXTURES / 'adapter-catalog-v1.json').read_bytes()))
@@ -527,7 +527,7 @@ class MetadataEndToEndTests(unittest.TestCase):
                 path.write_bytes(original)
 
     def test_group_limits_from_observation_and_saved_summary(self):
-        from test_process_limits_summary import sample
+        from tests.test_process_limits_summary import sample
 
         pair = self.producer('describe-pair', self.pair)
         obj = self.producer('describe-adapter', (FIXTURES / 'adapter-descriptor-v1.tsv').read_bytes())

@@ -4,7 +4,7 @@ import unittest
 
 from scripts import adapter_catalog as catalog, adapter_resources as resources
 from scripts import demo_panel, exchange_summary as exchange, hardware_summary
-from test_catalog_process_limits import descriptors, encoded, sample, saved_graphics
+from tests.test_catalog_process_limits import descriptors, encoded, sample, saved_graphics
 
 
 def description(index=0):

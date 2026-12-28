@@ -9,8 +9,8 @@ import tempfile
 import unittest
 
 from scripts import metadata_report, report_audit, report_audit_contract, workspace_dossier
-from test_metadata_report import fixture, encode
-from test_process_limits_summary import sample
+from tests.test_metadata_report import fixture, encode
+from tests.test_process_limits_summary import sample
 
 ROOT = Path(__file__).resolve().parents[1]
 

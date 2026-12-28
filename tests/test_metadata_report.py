@@ -42,8 +42,8 @@ class MetadataReportTests(unittest.TestCase):
 
     def test_builder_keeps_inputs_and_redundant_queue_sections_independent(self):
         from scripts import a2_verify
-        from test_a2_compare import snapshot
-        from test_catalog_process_limits import saved_graphics
+        from tests.test_a2_compare import snapshot
+        from tests.test_catalog_process_limits import saved_graphics
 
         data = fixture()
         adapter = json.loads((FIXTURES / 'adapter-describe-v1.json').read_bytes())

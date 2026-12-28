@@ -6,8 +6,8 @@ import sys
 import tempfile
 import unittest
 
-from test_hardware_summary import fixture
-from test_a2_verify import inputs
+from tests.test_hardware_summary import fixture
+from tests.test_a2_verify import inputs
 from scripts import a2_verify, metadata_report
 
 ROOT = Path(__file__).resolve().parents[1]

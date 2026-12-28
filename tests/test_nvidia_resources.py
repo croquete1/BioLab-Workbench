@@ -11,10 +11,10 @@ from scripts import (a2_verify, adapter_resources as resources, metadata_html,
                      metadata_package, metadata_report, nvidia_inventory, nvidia_summary,
                      package_verify, workspace_dossier)
 from scripts.package_format import build_stored_package
-from test_adapter_resources import inputs as resource_inputs
-from test_a2_verify import inputs, encode
-from test_nvidia_summary import observation
-from test_workspace_dossier import notebook
+from tests.test_adapter_resources import inputs as resource_inputs
+from tests.test_a2_verify import inputs, encode
+from tests.test_nvidia_summary import observation
+from tests.test_workspace_dossier import notebook
 
 ROOT = Path(__file__).resolve().parents[1]
 ADAPTER = ROOT / 'tests' / 'fixtures' / 'adapter-describe-v1.json'

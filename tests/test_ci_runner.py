@@ -226,6 +226,25 @@ class CIRunnerTests(unittest.TestCase):
             self.assertIn('descobertos=1; registados=1', output)
             self.assertIn('| FAIL | 1 | 1 |', summary.read_text(encoding='utf-8'))
 
+    def test_module_selection_from_root_loads_shared_and_deferred_fixtures(self):
+        # A descoberta acrescenta tests/ à pesquisa. A seleção direta pela raiz
+        # não o faz. Importar os módulos e chamar também um auxiliar diferido.
+        modules = sorted({
+            f'tests.{path.stem}' for pattern in ci.PATTERNS.values()
+            for path in (ci.ROOT / 'tests').glob(pattern)
+        })
+        cases = ('test_absence_and_exclusive_metadata',
+                 'test_builder_keeps_inputs_and_redundant_queue_sections_independent')
+        filters = [item for name in cases for item in ('-k', f'*.{name}')]
+        done = subprocess.run(
+            [sys.executable, '-E', '-s', '-B', '-X', 'utf8', '-W', 'error',
+             '-m', 'unittest', '-v', *filters, *modules],
+            cwd=ci.ROOT, stdin=subprocess.DEVNULL, capture_output=True, timeout=60)
+        self.assertEqual(done.returncode, 0, done.stderr)
+        for name in cases:
+            self.assertIn(name.encode('ascii'), done.stderr)
+        self.assertNotIn(b'skipped', done.stderr)
+
     def test_isolated_module_reports_real_process_results(self):
         with tempfile.TemporaryDirectory() as folder:
             target = Path(folder, 'report.json')
@@ -551,7 +570,7 @@ class CIRunnerTests(unittest.TestCase):
 
     def test_coverage_floor_and_growth(self):
         self.assertEqual(ci.MIN_TESTS,
-                         {'unit': 987, 'browser': 16, 'keyboard': 33, 'metadata': 37})
+                         {'unit': 988, 'browser': 16, 'keyboard': 33, 'metadata': 37})
         calls = []
 
         class Fixture(unittest.TestCase):
@@ -771,7 +790,7 @@ class CIRunnerTests(unittest.TestCase):
         self.assertEqual(ci.MIN_MODULE_TESTS['unit']['test_browser_support'], 24)
         self.assertEqual(ci.MIN_MODULE_TESTS['unit']['test_workspace_notebook'], 4)
         self.assertEqual(ci.MIN_MODULE_TESTS['unit']['test_report_audit'], 16)
-        self.assertEqual(ci.MIN_MODULE_TESTS['unit']['test_ci_runner'], 39)
+        self.assertEqual(ci.MIN_MODULE_TESTS['unit']['test_ci_runner'], 40)
         self.assertEqual(ci.MIN_MODULE_TESTS['unit']['test_release_source'], 29)
         self.assertEqual(ci.MIN_MODULE_TESTS['unit']['test_ci_protection'], 9)
         self.assertEqual(ci.MIN_MODULE_TESTS['unit']['test_ci_rust'], 16)
@@ -853,7 +872,7 @@ class CIRunnerTests(unittest.TestCase):
         from collections import Counter
         self.assertEqual(set(ci.REQUIRED_TESTS), set(ci.PATTERNS))
         self.assertEqual({name: len(ids) for name, ids in ci.REQUIRED_TESTS.items()},
-                         {'unit': 987, 'browser': 16, 'keyboard': 33, 'metadata': 37})
+                         {'unit': 988, 'browser': 16, 'keyboard': 33, 'metadata': 37})
         for name, identifiers in ci.REQUIRED_TESTS.items():
             self.assertIsInstance(identifiers, frozenset)
             counts = Counter(identifier.partition('.')[0] for identifier in identifiers)

@@ -8,6 +8,7 @@ import unittest
 from unittest.mock import patch
 
 from tests import metadata_build as build
+from tests.probe_environment import probe_environment
 
 
 class MetadataBuildTests(unittest.TestCase):
@@ -39,7 +40,7 @@ class MetadataBuildTests(unittest.TestCase):
 
     def test_build_uses_one_offline_invocation_and_the_configured_directory(self):
         result = subprocess.CompletedProcess([], 0, stdout=self.messages(self.events))
-        with (patch.dict(os.environ, CARGO_TARGET_DIR=str(self.target)),
+        with (probe_environment(CARGO_TARGET_DIR=str(self.target)),
               patch.object(build.subprocess, 'run', return_value=result) as invoke):
             self.assertEqual(build.build_producers(), self.files)
         invoke.assert_called_once()
@@ -56,7 +57,7 @@ class MetadataBuildTests(unittest.TestCase):
         self.assertEqual(kwargs['env']['CARGO_NET_OFFLINE'], 'true')
 
     def test_relative_target_is_anchored_to_the_checkout_and_ambiguous_values_fail(self):
-        with patch.dict(os.environ, {}, clear=True):
+        with patch.object(os, 'environ', {}):
             self.assertEqual(build.target_directory(), (build.ROOT / 'target').resolve())
             os.environ['CARGO_TARGET_DIR'] = 'another build'
             self.assertEqual(build.target_directory(), (build.ROOT / 'another build').resolve())
@@ -70,7 +71,7 @@ class MetadataBuildTests(unittest.TestCase):
     def test_missing_or_failed_build_never_falls_back_to_an_existing_file(self):
         payload = self.messages(self.events)
         failed = subprocess.CompletedProcess([], 1, stdout=payload)
-        with (patch.dict(os.environ, CARGO_TARGET_DIR=str(self.target)),
+        with (probe_environment(CARGO_TARGET_DIR=str(self.target)),
               patch.object(build.subprocess, 'run', return_value=failed),
               self.assertRaises(RuntimeError)):
             build.build_producers()

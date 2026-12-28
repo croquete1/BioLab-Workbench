@@ -10,9 +10,9 @@ import unittest
 from unittest.mock import patch
 
 from scripts import a2_compare, a2_verify, metadata_report, nvidia_inventory, nvidia_telemetry
-from test_a2_verify import encode, inputs
-from test_nvidia_summary import observation
-from test_telemetry_resources import fixture
+from tests.test_a2_verify import encode, inputs
+from tests.test_nvidia_summary import observation
+from tests.test_telemetry_resources import fixture
 
 ROOT = Path(__file__).resolve().parents[1]
 MIB = 1024 ** 2

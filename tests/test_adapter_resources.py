@@ -207,8 +207,8 @@ class AdapterCatalogTests(unittest.TestCase):
                         self.assertEqual(actual['entries'][1]['comparison'], expected[1])
 
     def test_catalog_validates_each_extended_source_once_before_rows(self):
-        from test_catalog_process_limits import saved_graphics
-        from test_process_limits_summary import sample
+        from tests.test_catalog_process_limits import saved_graphics
+        from tests.test_process_limits_summary import sample
 
         data, raw, graphics = self.fixture_catalog(), sample(), saved_graphics()
         limits = resources.process.limits

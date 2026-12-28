@@ -56,7 +56,9 @@ inventário e conservação do ambiente na simulação.
 Mais dez regressões locais da F02 (projeções A2, identidade Linux e
 coerência da fila) elevam a referência unitária para 973.
 As provas de transporte e de compilação dos produtores elevam os mínimos
-a 987 identidades unitárias e 35 integrações de metadados. Cada alteração
+a 987 identidades unitárias e 35 integrações de metadados. A conferência de
+associações e sequências e a seleção direta de testes elevam a referência
+a 988 nomes unitários e 37 integrações de metadados. Cada alteração
 exige validação do novo SHA.
 Alterações deliberadas da referência exigem revisão explícita.
 """
@@ -353,6 +355,7 @@ REQUIRED_TESTS = {
         'test_ci_runner.CIRunnerTests.test_missing_module_cannot_be_compensated_by_new_tests',
         'test_ci_runner.CIRunnerTests.test_missing_terminal_result_is_not_success',
         'test_ci_runner.CIRunnerTests.test_module_floors_match_observed_suites',
+        'test_ci_runner.CIRunnerTests.test_module_selection_from_root_loads_shared_and_deferred_fixtures',
         'test_ci_runner.CIRunnerTests.test_module_growth_and_new_modules_are_accepted',
         'test_ci_runner.CIRunnerTests.test_normal_error_and_failed_subtest_remain_failures',
         'test_ci_runner.CIRunnerTests.test_partial_module_reduction_is_rejected_before_execution',

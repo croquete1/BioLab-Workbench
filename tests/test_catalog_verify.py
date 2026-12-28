@@ -10,8 +10,8 @@ from scripts import catalog_changes as app, catalog_html, catalog_verify
 from scripts.catalog_model import encode
 from scripts.package_format import MAX_PACKAGE_BYTES, build_stored_package
 from scripts.package_verify import verified_package
-from test_catalog_changes import side
-from test_catalog_process_limits import descriptors, saved_graphics
+from tests.test_catalog_changes import side
+from tests.test_catalog_process_limits import descriptors, saved_graphics
 
 FIXTURES = Path(__file__).parent / 'fixtures'
 
