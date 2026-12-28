@@ -1,4 +1,5 @@
 //! Capturas privadas e relatórios sem chaves, nomes de pastas ou caminhos.
+mod chain;
 mod comparison;
 mod hold;
 use super::optional_number as number;
@@ -18,6 +19,7 @@ use std::io::{IsTerminal, Read};
 use std::path::PathBuf;
 
 pub(super) enum Request {
+    Chain(chain::Request),
     Hold(hold::Request),
     Capture(PathBuf, PathBuf, String),
     Read(Report, Option<(PathBuf, PathBuf)>),
@@ -30,7 +32,7 @@ pub(super) enum Report {
     Review,
 }
 
-const MAX_FIELD_BYTES: usize = "finish/9007199254740991/4294967295".len();
+const MAX_FIELD_BYTES: usize = "finish/9007199254740991/1000".len();
 
 fn location(raw: Option<OsString>) -> Result<PathBuf, CliError> {
     raw.and_then(HistoryOptions::path)
@@ -77,6 +79,7 @@ impl Request {
                 location(args.next())?,
                 selection(args)?,
             )),
+            "review-recovery-chain" => Ok(Self::Chain(chain::Request::parse(args)?)),
             "check-recovery-hold" => Ok(Self::Hold(hold::Request::parse(args)?)),
             "check-tracked-history" => Ok(Self::Read(Report::Check, None)),
             "compare-recovery-history" => Ok(Self::Read(
@@ -118,6 +121,7 @@ impl Request {
             None => read_bounded(input, MAX_HISTORY_BYTES),
         };
         let (report, paths) = match self {
+            Self::Chain(request) => return request.response(files),
             Self::Hold(request) => return request.response(files),
             Self::Read(report, paths) => (report, paths),
             Self::Capture(path, root, line) => {

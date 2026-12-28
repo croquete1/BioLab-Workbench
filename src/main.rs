@@ -53,6 +53,7 @@ const USAGE: &str = concat!(
     "       biolab-core check-tracked-cancellation <versão> <id/tentativa>... (duas filas separadas por === em stdin)\n",
     "       biolab-core capture-recovery-history <versão> [ficheiros] <fila> <raiz> begin | interrupt | cancel <id/tentativa>... | reconcile <retry/id/tentativa|finish/id/tentativa>...\n",
     "                    (após begin, histórico anterior em stdin. Saída privada com chaves e identidades locais)\n",
+    "       biolab-core review-recovery-chain <versão> --input <histórico> --since <referência> [posição]\n",
     "       biolab-core check-recovery-hold <versão> --input <histórico> --since <referência> <fila> <raiz> interrupt | cancel <id/tentativa>...\n",
     "       biolab-core check-tracked-history <versão> [ficheiros] (histórico em stdin)\n",
     "       biolab-core describe-recovery-history <versão> [ficheiros] (--archive | <fila> <raiz>) [posição] (histórico em stdin)\n",

@@ -1,4 +1,6 @@
 //! Fotografias declaradas, sem criar 10 000 pastas nem iniciar tarefas.
+#[path = "chain.rs"]
+mod chain;
 #[path = "comparison.rs"]
 mod comparison;
 

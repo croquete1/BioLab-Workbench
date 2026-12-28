@@ -1,7 +1,7 @@
 //! Formato v1, delimitado por LF e limitado antes de recolher seleções.
 //! A contagem inicial torna detetável a perda de um sufixo de passos inteiros.
 use super::{FileId, HistoryError, RecoveryHistory};
-use crate::queue::{parse_number, TrackedSnapshot, MAX_JOBS, MAX_JOB_ID};
+use crate::queue::{parse_number, TrackedSnapshot, MAX_ATTEMPTS, MAX_JOBS, MAX_JOB_ID};
 use crate::recovery::ReconcileAction as Action;
 use std::collections::BTreeMap;
 
@@ -47,7 +47,7 @@ fn snapshot(raw: &str, step: usize) -> Result<(TrackedSnapshot, [FileId; 3]), Hi
 pub fn parse_attempt(text: &str) -> Option<(u64, u32)> {
     let (id, number) = text.split_once('/')?;
     let id = parse_number(id, MAX_JOB_ID)?;
-    let number = parse_number(number, u64::from(u32::MAX))?;
+    let number = parse_number(number, u64::from(MAX_ATTEMPTS))?;
     (id != 0 && number != 0).then_some((id, number as u32))
 }
 

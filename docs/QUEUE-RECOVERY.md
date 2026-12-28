@@ -40,7 +40,7 @@ Use `cargo build --locked --offline --release --bin biolab-core`. Nos exemplos s
 
 1. Estabilize o armazenamento local. O ficheiro da fila, o seu `.lock` e a raiz têm de existir. No percurso administrativo, a fila e o bloqueio ficam fora da raiz das áreas, para impedir a substituição de saídas que também pareçam filas válidas. Guarde em privado uma cópia binária da fila antes e depois de cada decisão se precisar de a confrontar mais tarde. Nunca redirecione a saída para a própria fila, para o bloqueio ou para uma área.
 2. Se ficaram tarefas em curso, escolha `interrupt`. A operação abrange todas as tarefas em curso, tal como a abertura normal do núcleo. A pré-visualização lê o ficheiro sem registar essas interrupções. Não é preciso repetir a operação se já não houver tarefas em curso.
-3. Use `cancel` apenas com tentativas interrompidas. Escreva `ID/tentativa`, em decimal, sem zeros iniciais. A lista tem de ser não vazia e sem repetições. Um ID inválido, uma tentativa diferente ou uma tarefa ainda em curso bloqueia todo o pedido. O limite do núcleo é de 10 000 pares. A consola e o SO podem impor uma linha de comando mais curta.
+3. Use `cancel` apenas com tentativas interrompidas. Escreva `ID/tentativa`, em decimal, sem zeros iniciais. A lista tem de ser não vazia e sem repetições. A tentativa deve estar entre 1 e 1 000, inclusive. Tanto `cancel` como `check-recovery-hold` recusam valores impossíveis antes de consultar a fila. Um ID inválido, uma tentativa diferente ou uma tarefa ainda em curso bloqueia todo o pedido. O limite do núcleo é de 10 000 pares. A consola e o SO podem impor uma linha de comando mais curta.
 4. O HTML é uma leitura auxiliar. `record-recovery` reconstrói a proposta a partir da fila atual e mostra até 20 transições por página. Confirme a seleção que aparece no terminal. Use Enter para avançar, `q` para desistir ou a frase completa no último passo. Entrada e saída redirecionadas não servem para confirmar. O terminal não autentica o operador.
 5. A gravação altera apenas os estados. Conserva as tentativas, as associações às pastas e os ficheiros. Não envia sinais, não confirma a saída de processos e não recoloca uma tarefa na fila. O cancelamento é terminal. Se não puder confirmar a decisão, deixe a tarefa interrompida.
 
@@ -95,6 +95,7 @@ Cada linha depende do sucesso da anterior. Pare perante uma recusa, desistência
 | Pergunta | Leitura sem alterar a fila |
 |---|---|
 | Todas as alterações descritas produzem exatamente as fotografias fornecidas? | `biolab-core check-tracked-history 1 --input provas/cancelamento.tsv` |
+| O histórico conserva todos os passos da referência na mesma ordem? | `biolab-core review-recovery-chain 1 --input provas/cancelamento.tsv --since provas/interrupcao.tsv 0` |
 | Qual era o percurso de cada tentativa, sem consultar o armazenamento atual? | `biolab-core describe-recovery-history 1 --input provas/cancelamento.tsv --archive 0` |
 | A fila ainda corresponde à última fotografia e que nomes são observáveis agora? | `biolab-core describe-recovery-history 1 --input provas/cancelamento.tsv fila.tsv areas 0` |
 | Como guardar uma vista HTML só das fotografias? | `biolab-core review-recovery-history 1 --input provas/cancelamento.tsv --output provas/passos.html` |
@@ -102,7 +103,7 @@ Cada linha depende do sucesso da anterior. Pare perante uma recusa, desistência
 
 `check-tracked-history` apresenta apenas agregados. `describe-recovery-history` inclui até 256 tentativas por página, em ordem de ID, e até 64 KiB de JSON com o LF final. Comece em zero e use `next_offset` até `null`. A verificação cobre sempre o documento todo. Cada pedido com fila e raiz faz uma nova observação. Não trate páginas recolhidas em momentos diferentes como um inventário único. Os relatórios JSON admitem `--output` com um nome novo terminado em `.json`. O HTML está limitado a 8 MiB.
 
-A captura TSV contém chaves, adaptadores, nomes de pastas e identidades do sistema de ficheiros. Mantenha-a fora do Git e de diretórios partilhados. Os relatórios omitem esses campos, mas IDs e estados ainda podem revelar atividade interna. Nos cinco comandos de histórico, `--input` substitui a leitura de bytes de stdin e `--output` publica um ficheiro em vez de emitir o seu conteúdo. As opções vêm depois da versão, antes dos caminhos posicionais. `begin` não aceita histórico de entrada. A CLI recusa emitir uma captura privada diretamente para um terminal. Em pipes use UTF-8 sem BOM, sem tradução de linhas.
+A captura TSV contém chaves, adaptadores, nomes de pastas e identidades do sistema de ficheiros. Mantenha-a fora do Git e de diretórios partilhados. Os relatórios omitem esses campos, mas IDs e estados ainda podem revelar atividade interna. Nos comandos que admitem stdin, `--input` substitui a leitura desses bytes. Quando disponível, `--output` publica o resultado num ficheiro. A conferência de sequências exige dois ficheiros de entrada. As opções vêm depois da versão, antes dos caminhos posicionais. `begin` não aceita histórico de entrada. A CLI recusa emitir uma captura privada diretamente para um terminal. Em pipes use UTF-8 sem BOM, sem tradução de linhas.
 
 ### Detetar identidades repetidas
 
@@ -135,6 +136,33 @@ Depois de remover uma área, pode faltar a confirmação da libertação. O sist
 A [publicação](../src/queue/storage/replacement.rs) confere o objeto antes de escrever. Se o número estiver reservado, retira só o nome do temporário próprio depois de confirmar a identidade e o conteúdo vazio. Mantém o ficheiro aberto até escolher outro objeto ou esgotar os 128 nomes, contando também os ocupados. Uma alteração, falha de remoção ou falta de candidato impede a gravação. Nenhuma decisão é repetida. O documento escolhido volta a ser conferido antes da substituição.
 
 A tarefa cuja área falta continua assinalada. O cancelamento de outra tarefa conserva essa associação. Um identificador repetido num documento já publicado continua a impedir a reabertura.
+
+### Conferir a sequência das decisões
+
+Uma fila pode acabar no mesmo estado por caminhos diferentes. Compare as duas capturas privadas completas antes de usar uma delas como continuação da referência. O exemplo usa os [ficheiros anteriores](#registar-e-conferir-decisões).
+
+```sh
+biolab-core review-recovery-chain 1 --input provas/cancelamento.tsv --since provas/interrupcao.tsv 0
+```
+
+`--since` identifica a referência conservada à parte. `--input` identifica o histórico a conferir. A posição é opcional e começa em zero. Este comando só emite JSON. Não aceita `--output`, não consulta a fila nem abre áreas. Valida ambos os históricos e exige a mesma raiz, pasta da fila e marcador de bloqueio declarados. Confere a identidade e os bytes dos dois ficheiros antes de devolver o resultado. O código 2 indica argumentos, ficheiros ou conteúdo inválidos. Um contexto incompatível impede a comparação com código 3.
+
+O código 0 indica que a comparação terminou. Consulte `outcome` para interpretar o resultado.
+
+| Resultado | Significado |
+| --- | --- |
+| `identical` | A fotografia inicial e todos os passos coincidem. |
+| `extended` | O histórico conserva a referência inteira e acrescenta pelo menos um passo. |
+| `shorter` | Faltam passos no fim do histórico face à referência. |
+| `different_initial` | A primeira fotografia já difere. Não há base comum para emparelhar tentativas. |
+| `different_decision` | A primeira diferença está na decisão, incluindo a ordem dos pares. |
+| `different_snapshot` | A decisão coincide mas a fotografia desse passo difere. |
+
+No exemplo, após uma interrupção e um cancelamento bem-sucedidos, a referência contém um passo e o histórico contém dois. Espere `extended`, `common_steps: 1` e `first_difference: 2`. A [comparação](../src/queue/history/chain.rs) usa os bytes completos de cada passo. Só o contador do cabeçalho pode variar com uma extensão. A primeira diferença é `null` para históricos iguais e zero para fotografias iniciais diferentes. Neste último caso, `common_steps` e `changed_attempts` são `null` e a página está vazia.
+
+`last_snapshot` compara apenas as [fotografias finais](#comparar-sem-repetir-uma-decisão). Cancelar duas tentativas por ordem inversa pode deixar `last_snapshot` em `unchanged`. Se apenas mudar a ordem dentro de uma decisão, até `changed_attempts` pode ser zero. A diferença continua assinalada em `outcome`.
+
+Cada página mostra até 128 tentativas com mudança de estado ou do passo de interrupção, cancelamento ou libertação. Use `next_offset` até obter `null`. Conserve os dois ficheiros inalterados entre páginas. Os números indicam posições na sequência declarada. A comparação não demonstra cronologia, autoria, posse, saída de processos ou limpeza. Para conferir também as associações atuais, use a [verificação de conservação](#perda-de-todas-as-guardas-de-áreas-com-nome).
 
 ### Perda de todas as guardas de áreas com nome
 
@@ -212,7 +240,7 @@ biolab-core capture-recovery-history 1 --input provas/interrupcao.tsv --output p
 
 A gravação de uma captura ou relatório exige uma pasta privada estável, suporte de ligações físicas e um destino novo. O [publicador](../src/queue/history/files.rs) cria um temporário exclusivo, sincroniza os bytes, cria a ligação final sem substituir o destino, retira o nome temporário e relê o resultado. Em Unix o temporário é criado com permissões até 0600. Em Windows proteja o diretório com as permissões adequadas. A aplicação recusa entradas com ligações adicionais e nomes de dispositivos reservados. Não altere a pasta durante a operação. Uma interrupção abrupta pode deixar um temporário ou duas ligações ao mesmo ficheiro. Preserve os vestígios para revisão.
 
-Os cinco comandos de histórico usam 0 para sucesso, 1 para falha de transporte, 2 para argumentos, conteúdo ou localização inválidos ou indisponíveis e 3 para conflito ou divergência. O código 5 indica publicação com confirmação incompleta ou falha ao entregar o recibo. O destino pode já existir. As substituições da fila e a publicação da captura não constituem uma transação única.
+Os comandos de histórico usam 0 para uma leitura ou operação concluída, 1 para falha de transporte, 2 para argumentos, conteúdo ou localização inválidos ou indisponíveis e 3 para conflito ou divergência. O código 5 indica publicação com confirmação incompleta ou falha ao entregar o recibo. O destino pode já existir. As substituições da fila e a publicação da captura não constituem uma transação única.
 
 ### Formato e alcance da prova
 

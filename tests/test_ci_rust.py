@@ -85,7 +85,7 @@ class RustCITests(unittest.TestCase):
                 self.assertEqual(totals['src/main.rs'], (20, 0))
                 self.assertEqual(totals['tests/queue.rs'][0], 62 if platform == 'linux' else 60)
                 self.assertEqual(totals['tests/exchange_process.rs'][0], 69)
-                self.assertEqual(totals['tests/queue_cli.rs'], (68, 0))
+                self.assertEqual(totals['tests/queue_cli.rs'], (74, 0))
                 self.assertEqual(totals['tests/recovery.rs'], (132 if platform == 'linux' else 131, 0))
                 self.assertEqual(totals['tests/workspace.rs'][0], 31 if platform == 'linux' else 29)
 
@@ -160,7 +160,7 @@ class RustCITests(unittest.TestCase):
             run.assert_not_called()
 
     def test_success_identity_baselines_and_platform_differences(self):
-        for platform, expected in (('linux', 575), ('win32', 572)):
+        for platform, expected in (('linux', 581), ('win32', 578)):
             required = ci.required_successes(platform)
             self.assertEqual(set(required), set(ci.MIN_PASSED))
             self.assertEqual(sum(map(len, required.values())), expected)
@@ -251,6 +251,12 @@ class RustCITests(unittest.TestCase):
                          'queue::tracked::identities::a_new_batch_cannot_claim_an_existing_object_or_any_part_of_its_storage',
                          'queue::tracked::identities::both_images_reserve_objects_until_release_has_been_published',
                          'tracked::storage::observed_queue_objects_cannot_double_as_retained_folders_or_markers',
+                         'history::chain::a_chain_review_requires_two_complete_files_and_never_opens_a_destination',
+                         'history::chain::an_exact_extension_and_its_reverse_keep_interruption_cancellation_and_release_steps',
+                         'history::chain::equal_final_snapshots_do_not_conceal_reordered_cancellations',
+                         'history::chain::ten_thousand_attempts_are_paginated_only_after_both_histories_are_verified',
+                         'history::chain::the_complete_original_bytes_matter_even_when_step_counts_and_jobs_match',
+                         'hold::impossible_attempts_are_invalid_before_reading_any_archive_or_queue',
                          'tracked::changes::a_pending_review_does_not_prevent_the_owner_from_finishing_an_area',
                          'tracked::changes::an_in_place_marker_timestamp_change_invalidates_the_decision',
                          'tracked::changes::recycling_an_empty_directory_without_a_marker_invalidates_review',

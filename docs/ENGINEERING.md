@@ -28,6 +28,8 @@ Em [`8af12541`](https://github.com/croquete1/BioLab-Workbench/pull/597#issuecomm
 
 No Linux os descritores `O_PATH` dos candidatos permitem conferir atributos sem ler dados. No Windows, até um descendente aberto sem acesso a dados impediu renomear a raiz. Manter a referência da raiz e voltar a comparar índices e atributos observáveis dos candidatos. Exigir a [mudança real da raiz](../tests/recovery/tracked/changes.rs), a recusa da decisão desatualizada e a possibilidade de o dono terminar a sua área durante a revisão.
 
+Uma comparação das fotografias finais pode omitir uma mudança na ordem de cancelamento. Para determinar se uma captura prolonga outra, validar ambas e comparar a fotografia inicial e todos os passos já conservados. Distinguir um passo novo, uma decisão diferente e a alteração da fotografia resultante. O diagnóstico e a verificação de conservação partilham a [comparação da sequência](../src/queue/history/chain.rs). Só a segunda exige também a fila e o inventário atuais.
+
 ### Continuidade da fila simples
 
 Em 28/12/2026, na F02.2, as provas sobre `f41e1263` reproduziram uma gravação desatualizada depois de outro dono recuperar a fila. Outra prova detetou remoções antes de o lote reconhecer que o TSV tinha mudado. O bloqueio opera sobre o objeto aberto. Uma troca de nome pode deixar dois donos com objetos diferentes. Verificar a pasta, o marcador e a imagem completa da fila antes da decisão. Conservar o objeto aberto evita a reutilização do seu identificador enquanto houver uma revisão.

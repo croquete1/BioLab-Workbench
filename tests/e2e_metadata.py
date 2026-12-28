@@ -1017,6 +1017,59 @@ class MetadataEndToEndTests(unittest.TestCase):
         for field in [b'alpha', b'fixture', *[row[2] for row in rows]]:
             self.assertNotIn(field, private)
 
+    def test_chain_preserves_the_reference_and_distinguishes_the_order_of_real_decisions(self):
+        fixture = self.history_example(['--archive'])
+        self.assertEqual((fixture.returncode, fixture.stderr), (0, b''))
+        last = fixture.stdout
+        prefix = last.rsplit(b'===\t', 1)[0].replace(
+            b'biolab-recovery-history\t1\t3\n', b'biolab-recovery-history\t1\t2\n', 1)
+        with tempfile.TemporaryDirectory() as folder:
+            reference = Path(folder) / 'referência.tsv'
+            evidence = Path(folder) / 'evidência.tsv'
+            reference.write_bytes(prefix)
+            evidence.write_bytes(last)
+            args = [str(self.core), 'review-recovery-chain', '1', '--input', str(evidence),
+                    '--since', str(reference)]
+            result = run(args, b'')
+            self.assertEqual((result.returncode, result.stderr), (0, b''))
+            data = json.loads(result.stdout)
+            self.assertEqual(data['scope'], 'tracked_history_chain')
+            self.assertEqual(data['outcome'], 'extended')
+            self.assertEqual(data['last_snapshot'], 'compatible_reconciliation')
+            self.assertEqual((data['common_steps'], data['first_difference']), (2, 3))
+            self.assertEqual((data['changed_attempts'], data['next_offset']), (4, None))
+            self.assertEqual([row['job_id'] for row in data['changes']], [1, 2, 5, 6])
+            for row in data['changes']:
+                self.assertEqual(row['attempt'], 1)
+                self.assertIsNone(row['reference']['released_at'])
+                self.assertEqual(row['evidence']['released_at'], 3)
+            self.assertEqual(data['changes'][0]['evidence']['state'], 'queued')
+            self.assertEqual(data['changes'][1]['evidence']['cancelled_at'], 2)
+            for flag in ('live_queue_checked', 'areas_inspected', 'chronology_verified',
+                         'ownership_verified', 'processes_confirmed_empty', 'recovery_authorized',
+                         'cleanup_authorized', 'execution_authorized'):
+                self.assertIs(data[flag], False)
+            page = run([*args, '2'], b'')
+            self.assertEqual((page.returncode, page.stderr), (0, b''))
+            self.assertEqual(json.loads(page.stdout)['changes'], data['changes'][2:])
+            self.assertEqual(reference.read_bytes(), prefix)
+            reference.write_bytes(last)
+            reordered = last.replace(b'===\tcancel\t2/1\t4/1\n', b'===\tcancel\t4/1\t2/1\n', 1)
+            self.assertNotEqual(reordered, last)
+            evidence.write_bytes(reordered)
+            result = run(args, b'')
+            self.assertEqual((result.returncode, result.stderr), (0, b''))
+            changed = json.loads(result.stdout)
+            self.assertEqual(changed['outcome'], 'different_decision')
+            self.assertEqual(changed['last_snapshot'], 'unchanged')
+            self.assertEqual((changed['common_steps'], changed['first_difference']), (1, 2))
+            self.assertEqual((changed['changed_attempts'], changed['changes']), (0, []))
+            self.assertEqual(reference.read_bytes(), last)
+            self.assertEqual(evidence.read_bytes(), reordered)
+            self.assertEqual(set(Path(folder).iterdir()), {reference, evidence})
+            self.assertNotIn(str(Path(folder)), json.dumps(data, ensure_ascii=False))
+            self.assertNotIn(b'attempt-', page.stdout + result.stdout)
+
     def test_history_comparison_matches_the_last_step_and_preserves_input_files(self):
         fixture = self.history_example(['--archive'])
         self.assertEqual((fixture.returncode, fixture.stderr), (0, b''))

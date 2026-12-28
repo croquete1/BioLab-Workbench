@@ -1,8 +1,8 @@
 //! Conferência administrativa após perda de custódia. A referência vem
 //! do operador, nunca é inferida da última captura. Não lê saídas nem
 //! cria um recibo de limpeza ou de libertação.
-use super::{capture::preview, files::Input, protocol::BOUNDARY, HistoryError, RecoveryHistory};
-use crate::queue::{State, MAX_JOBS, MAX_JOB_ID};
+use super::{capture::preview, chain, files::Input, ChainRelation, HistoryError, RecoveryHistory};
+use crate::queue::{State, MAX_ATTEMPTS, MAX_JOBS, MAX_JOB_ID};
 use std::collections::BTreeMap;
 use std::path::Path;
 
@@ -34,7 +34,9 @@ pub fn check_recovery_hold(
     }
     let mut expected = BTreeMap::new();
     for &(id, attempt) in expected_cancellations {
-        if !(1..=MAX_JOB_ID).contains(&id) || attempt == 0 || expected.insert(id, attempt).is_some()
+        if !(1..=MAX_JOB_ID).contains(&id)
+            || !(1..=MAX_ATTEMPTS).contains(&attempt)
+            || expected.insert(id, attempt).is_some()
         {
             return Err(InvalidHold);
         }
@@ -47,11 +49,7 @@ pub fn check_recovery_hold(
     let after = Input::outside(evidence, id)?;
     let (previous, prefix) = RecoveryHistory::decode(&before.bytes)?;
     let (history, body) = RecoveryHistory::decode(&after.bytes)?;
-    // O primeiro cabeçalho conta os passos. Tudo o que se segue à
-    // contagem tem de permanecer um prefixo integral, até ao último LF.
-    if !body
-        .strip_prefix(prefix)
-        .is_some_and(|tail| tail.starts_with(BOUNDARY))
+    if chain::relation(prefix, body).0 != ChainRelation::Extended
         || previous.pending() == 0
         || previous.snapshot.tracking != history.snapshot.tracking
     {

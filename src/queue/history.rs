@@ -1,6 +1,7 @@
 //! Histórico de recuperação local. Cada passo descreve uma alteração já
 //! observada. A projeção não abre uma fila para escrita nem produz guardas.
 mod capture;
+mod chain;
 mod comparison;
 mod files;
 mod hold;
@@ -9,6 +10,7 @@ mod protocol;
 mod record;
 
 pub use capture::Capture;
+pub use chain::{review_recovery_chain, AttemptDifference, ChainRelation, ChainReview};
 pub use comparison::{ComparisonKind, HistoryChange, HistoryComparison, JobPosition};
 pub use files::{read_history_file, save_capture, save_report};
 pub use hold::{check_recovery_hold, RecoveryHold};

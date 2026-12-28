@@ -119,7 +119,7 @@ MIN_MODULE_TESTS = {
     },
     'browser': {'e2e_demo_browser': 16},
     'keyboard': {'e2e_keyboard': 33},
-    'metadata': {'e2e_metadata': 36},
+    'metadata': {'e2e_metadata': 37},
 }
 # Estes módulos medem prazos de processos reais. Correm no fim, um de cada vez,
 # para que a carga dos restantes não altere o resultado.

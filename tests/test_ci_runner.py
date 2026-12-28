@@ -551,7 +551,7 @@ class CIRunnerTests(unittest.TestCase):
 
     def test_coverage_floor_and_growth(self):
         self.assertEqual(ci.MIN_TESTS,
-                         {'unit': 987, 'browser': 16, 'keyboard': 33, 'metadata': 36})
+                         {'unit': 987, 'browser': 16, 'keyboard': 33, 'metadata': 37})
         calls = []
 
         class Fixture(unittest.TestCase):
@@ -606,7 +606,7 @@ class CIRunnerTests(unittest.TestCase):
               patch.object(ci, 'run_suite', return_value=0) as run):
             self.assertEqual(ci.main(['metadata']), 0)
             self.assertEqual(run.call_args.kwargs['summary'], Path('summary.md'))
-            self.assertEqual(run.call_args.kwargs['minimum'], 36)
+            self.assertEqual(run.call_args.kwargs['minimum'], 37)
             self.assertEqual(run.call_args.kwargs['minimum'], ci.MIN_TESTS['metadata'])
             self.assertEqual(run.call_args.kwargs['suite_name'], 'metadata')
 
@@ -756,7 +756,7 @@ class CIRunnerTests(unittest.TestCase):
         self.assertEqual(ci.MIN_MODULE_TESTS['unit']['test_telemetry_resources'], 4)
         self.assertEqual(ci.MIN_MODULE_TESTS['unit']['test_nvidia_resources'], 4)
         self.assertEqual(ci.MIN_MODULE_TESTS['unit']['test_a2_publication'], 4)
-        self.assertEqual(ci.MIN_MODULE_TESTS['metadata']['e2e_metadata'], 36)
+        self.assertEqual(ci.MIN_MODULE_TESTS['metadata']['e2e_metadata'], 37)
         self.assertEqual(ci.MIN_MODULE_TESTS['unit']['test_metadata_build'], 5)
         self.assertEqual(ci.MIN_MODULE_TESTS['unit']['test_a2_resources'], 4)
         self.assertEqual(ci.MIN_MODULE_TESTS['unit']['test_a2_process_limits'], 10)
@@ -853,7 +853,7 @@ class CIRunnerTests(unittest.TestCase):
         from collections import Counter
         self.assertEqual(set(ci.REQUIRED_TESTS), set(ci.PATTERNS))
         self.assertEqual({name: len(ids) for name, ids in ci.REQUIRED_TESTS.items()},
-                         {'unit': 987, 'browser': 16, 'keyboard': 33, 'metadata': 36})
+                         {'unit': 987, 'browser': 16, 'keyboard': 33, 'metadata': 37})
         for name, identifiers in ci.REQUIRED_TESTS.items():
             self.assertIsInstance(identifiers, frozenset)
             counts = Counter(identifier.partition('.')[0] for identifier in identifiers)

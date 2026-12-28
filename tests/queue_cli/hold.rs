@@ -189,6 +189,34 @@ fn the_reference_the_live_queue_and_the_expected_attempts_must_all_agree() {
 }
 
 #[test]
+fn impossible_attempts_are_invalid_before_reading_any_archive_or_queue() {
+    use biolab_core::queue::history::{check_recovery_hold, parse_attempt, HistoryError};
+
+    let c = Case::new();
+    let base = &c.root.0;
+    let invalid = base.join("missing");
+    let check =
+        |attempt| check_recovery_hold(&invalid, &invalid, &invalid, &invalid, &[(2, attempt)]);
+    for attempt in [1_001, u32::MAX, 0] {
+        let value = format!("2/{attempt}");
+        rejected(
+            c.call("final.tsv", "referência.tsv", &["cancel", &value]),
+            2,
+        );
+        assert_eq!(parse_attempt(&value), None);
+        assert_eq!(check(attempt), Err(HistoryError::InvalidHold));
+    }
+    assert_eq!(parse_attempt("2/1000"), Some((2, 1_000)));
+    assert_eq!(check(1_000), Err(HistoryError::Unavailable));
+    rejected(
+        c.call("final.tsv", "referência.tsv", &["cancel", "2/1000"]),
+        3,
+    );
+    assert!(c.verify().status.success());
+    c.outputs();
+}
+
+#[test]
 fn unknown_entries_missing_markers_and_a_replaced_queue_prevent_a_positive_check() {
     let c = Case::new();
     let base = &c.root.0;
