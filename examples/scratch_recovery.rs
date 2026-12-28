@@ -6,8 +6,8 @@ mod quota;
 use biolab_core::{
     queue::{
         scratch::{
-            check_recovery_decision, review_reopening, Finish, Publication, RecoveryAction,
-            RecoveryItem, RecoveryMatch, RecoveryPlan, ScratchQueue, SLOT_BYTES,
+            check_recovery_decision_from_file, review_reopening, Finish, Publication,
+            RecoveryAction, RecoveryItem, RecoveryMatch, RecoveryPlan, ScratchQueue, SLOT_BYTES,
         },
         ProcessCleanup, State,
     },
@@ -24,31 +24,36 @@ use std::process::ExitCode;
 type Result<T> = std::result::Result<T, Box<dyn Error>>;
 const EMPTY: ProcessCleanup = ProcessCleanup::ConfirmedEmpty;
 
-fn capture(path: &Path) -> Result<Vec<u8>> {
-    let mut previous = fs::read(path)?;
-    previous.extend_from_slice(b"===\n");
-    previous.extend(fs::read(path.with_extension("checkpoint.lock"))?);
-    Ok(previous)
-}
-
 fn confirmed(
     path: &Path,
     root: &Path,
     action: RecoveryAction<'_>,
+    destination: &str,
     input: &mut impl io::BufRead,
     output: &mut impl Write,
 ) -> Result<bool> {
-    let previous = capture(path)?;
-    let plan = RecoveryPlan::prepare(path, root, action)?;
-    if !confirm_scratch(&plan, input, output)? {
-        if capture(path)? != previous {
+    let saved = path.with_file_name(destination);
+    let queued = fs::read(path)?;
+    let checkpoint = path.with_extension("checkpoint.lock");
+    let recorded = fs::read(&checkpoint)?;
+    let capture = RecoveryPlan::prepare(path, root, action)?.preserve_before(&saved)?;
+    writeln!(
+        output,
+        "O exercício guarda a cópia privada antes da decisão e remove-a no fim."
+    )?;
+    if !confirm_scratch(capture.plan(), input, output)? {
+        if saved.try_exists()? || fs::read(path)? != queued || fs::read(checkpoint)? != recorded {
             return Err("os ficheiros mudaram durante a desistência".into());
         }
         return Ok(false);
     }
-    let receipt = plan.record()?;
-    let checked =
-        check_recovery_decision(path, root, &previous, action)?.ok_or("publicação divergente")?;
+    let ready = capture.save()?;
+    if fs::read(path)? != queued || fs::read(checkpoint)? != recorded {
+        return Err("a cópia alterou a fila".into());
+    }
+    let receipt = ready.record()?;
+    let checked = check_recovery_decision_from_file(path, root, &saved, action)?
+        .ok_or("publicação divergente")?;
     if checked.outcome != RecoveryMatch::Applied
         || checked.current != receipt.after
         || checked
@@ -95,6 +100,7 @@ fn practice_batch() -> Result<()> {
         &path,
         &root,
         RecoveryAction::Resolve(&items),
+        "lote.tsv",
         &mut io::stdin().lock(),
         &mut output,
     )?;
@@ -137,14 +143,19 @@ fn practice(path: &Path, root: &Path, unknown: AttemptId) -> Result<bool> {
         "Exercício com três tarefas privadas e sem trabalhadores externos."
     )?;
     writeln!(output, "A primeira terminou. Depois das duas confirmações, o exercício repete a escrita local da segunda e verifica o cancelamento da terceira.")?;
-    for (action, stopped) in [
-        (RecoveryAction::Interrupt, "Sem gravação."),
+    for (action, destination, stopped) in [
+        (
+            RecoveryAction::Interrupt,
+            "interrupcao.tsv",
+            "Sem gravação.",
+        ),
         (
             RecoveryAction::Abandon(&[unknown]),
+            "desistencia.tsv",
             "Sem novos cancelamentos.",
         ),
     ] {
-        if !confirmed(path, root, action, &mut input, &mut output)? {
+        if !confirmed(path, root, action, destination, &mut input, &mut output)? {
             writeln!(output, "{stopped}")?;
             output.flush()?;
             return Ok(false);

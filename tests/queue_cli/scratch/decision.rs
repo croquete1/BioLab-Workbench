@@ -1,5 +1,7 @@
 #[path = "decision/batch.rs"]
 mod batch;
+#[path = "decision/capture.rs"]
+mod capture;
 
 use super::{json, publication, rejected, run, TemporaryRoot};
 use biolab_core::queue::scratch::{RecoveryAction, RecoveryPlan, ScratchQueue, MAX_SLOTS};

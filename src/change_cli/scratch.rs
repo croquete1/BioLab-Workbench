@@ -3,10 +3,12 @@
 use super::{failure, invalid, read_bounded, CliError, AFTER_WRITE, SCHEMA_VERSION, USAGE};
 use crate::recovery_cli::scratch as reports;
 use biolab_core::queue::{
+    history::HistoryError,
     parse_job_version,
     scratch::{
-        check_recovery_decision, RecoveryAction, RecoveryItem, RecoveryPlan, RecoveryStage,
-        ScratchError, MAX_PUBLICATION_BYTES, MAX_SLOTS,
+        check_recovery_decision, check_recovery_decision_from_file, RecoveryAction,
+        RecoveryCapture, RecoveryItem, RecoveryPlan, RecoveryStage, ScratchError,
+        MAX_PUBLICATION_BYTES, MAX_SLOTS,
     },
     QueueError,
 };
@@ -48,11 +50,22 @@ fn resolve(args: impl Iterator<Item = OsString>) -> Option<Decision> {
     (!items.is_empty()).then_some(Decision::Resolve(items))
 }
 
+enum PairFile {
+    None,
+    Save(PathBuf),
+    Compare(PathBuf),
+    Continue(PathBuf),
+}
+
+fn next_path(args: &mut impl Iterator<Item = OsString>) -> Option<PathBuf> {
+    args.next().filter(|s| !s.is_empty()).map(PathBuf::from)
+}
+
 struct Request {
     path: PathBuf,
     root: PathBuf,
     decision: Decision,
-    previous: Option<PathBuf>,
+    file: PairFile,
 }
 
 impl Request {
@@ -60,16 +73,20 @@ impl Request {
         if args.next()? != SCHEMA_VERSION {
             return None;
         }
-        let path = PathBuf::from(args.next().filter(|s| !s.is_empty())?);
-        let root = PathBuf::from(args.next().filter(|s| !s.is_empty())?);
-        let action = args.next()?;
-        let mut previous = None;
+        let path = next_path(&mut args)?;
+        let root = next_path(&mut args)?;
+        let first = args.next()?;
+        let (mut file, action) = match first.to_str()? {
+            "--save-before" => (PairFile::Save(next_path(&mut args)?), args.next()?),
+            "--input" => (PairFile::Compare(next_path(&mut args)?), args.next()?),
+            _ => (PairFile::None, first),
+        };
         let decision = match action.to_str()? {
             "settle" if args.next().is_none() => Decision::Settle,
             "interrupt" if args.next().is_none() => Decision::Interrupt,
             "resolve" => resolve(args)?,
-            "resolve-after" => {
-                previous = Some(PathBuf::from(args.next().filter(|s| !s.is_empty())?));
+            "resolve-after" if matches!(file, PairFile::None) => {
+                file = PairFile::Continue(next_path(&mut args)?);
                 resolve(args)?
             }
             "abandon" | "cancel-waiting" => {
@@ -99,7 +116,7 @@ impl Request {
             path,
             root,
             decision,
-            previous,
+            file,
         })
     }
 
@@ -114,14 +131,57 @@ impl Request {
     }
 
     fn prepare(&self) -> Result<RecoveryPlan, ScratchError> {
-        match (&self.previous, self.action()) {
-            (Some(source), RecoveryAction::Resolve(items)) => {
+        match (&self.file, self.action()) {
+            (PairFile::Continue(source), RecoveryAction::Resolve(items)) => {
                 RecoveryPlan::prepare_remaining_from_file(&self.path, &self.root, source, items)
             }
-            (None, action) => RecoveryPlan::prepare(&self.path, &self.root, action),
+            (PairFile::None | PairFile::Save(_), action) => {
+                RecoveryPlan::prepare(&self.path, &self.root, action)
+            }
             _ => Err(ScratchError::Selection),
         }
     }
+
+    fn retain_destination(&self, plan: RecoveryPlan) -> Result<Reviewed, HistoryError> {
+        if let PairFile::Save(path) = &self.file {
+            return plan.preserve_before(path).map(Reviewed::Capture);
+        }
+        Ok(Reviewed::Direct(plan))
+    }
+}
+
+enum Reviewed {
+    Direct(RecoveryPlan),
+    Capture(RecoveryCapture),
+}
+
+impl Reviewed {
+    fn plan(&self) -> &RecoveryPlan {
+        match self {
+            Self::Direct(plan) => plan,
+            Self::Capture(capture) => capture.plan(),
+        }
+    }
+
+    fn save(self) -> Result<RecoveryPlan, HistoryError> {
+        match self {
+            Self::Direct(plan) => Ok(plan),
+            Self::Capture(capture) => capture.save(),
+        }
+    }
+}
+
+fn copy_failure(errors: &mut impl Write, error: HistoryError) -> u8 {
+    let code = match error {
+        HistoryError::PublishedUnconfirmed => AFTER_WRITE,
+        e if e.is_conflict() => 3,
+        _ => 2,
+    };
+    failure(
+        errors,
+        code,
+        &format!("A fila não foi alterada por esta decisão. Cópia privada — {error}"),
+    )
 }
 
 pub(crate) fn preview(args: impl Iterator<Item = OsString>) -> Result<String, CliError> {
@@ -129,7 +189,10 @@ pub(crate) fn preview(args: impl Iterator<Item = OsString>) -> Result<String, Cl
     let plan = request
         .prepare()
         .map_err(|error| invalid(error.to_string()))?;
-    reports::plan(&plan)
+    let reviewed = request
+        .retain_destination(plan)
+        .map_err(|error| invalid(error.to_string()))?;
+    reports::plan(reviewed.plan())
 }
 
 pub(crate) fn check(
@@ -137,16 +200,23 @@ pub(crate) fn check(
     input: &mut impl Read,
 ) -> Result<String, CliError> {
     let request = Request::parse(args).ok_or_else(|| invalid(USAGE))?;
-    if request.previous.is_some() {
-        return Err(invalid(USAGE));
+    let compared = match &request.file {
+        PairFile::None => {
+            let previous = read_bounded(input, MAX_PUBLICATION_BYTES)?;
+            check_recovery_decision(&request.path, &request.root, &previous, request.action())
+        }
+        PairFile::Compare(source) => check_recovery_decision_from_file(
+            &request.path,
+            &request.root,
+            source,
+            request.action(),
+        ),
+        _ => return Err(invalid(USAGE)),
     }
-    let previous = read_bounded(input, MAX_PUBLICATION_BYTES)?;
-    let compared =
-        check_recovery_decision(&request.path, &request.root, &previous, request.action())
-            .map_err(|error| invalid(error.to_string()))?
-            .ok_or_else(|| {
-                CliError::Divergent("a decisão diverge ou a publicação está por confirmar".into())
-            })?;
+    .map_err(|error| invalid(error.to_string()))?
+    .ok_or_else(|| {
+        CliError::Divergent("a decisão diverge ou a publicação está por confirmar".into())
+    })?;
     reports::comparison(compared)
 }
 
@@ -178,12 +248,29 @@ pub(crate) fn record(
             return failure(errors, code, &error.to_string());
         }
     };
-    match confirm_scratch(&plan, input, output) {
+    let reviewed = match request.retain_destination(plan) {
+        Ok(reviewed) => reviewed,
+        Err(error) => return copy_failure(errors, error),
+    };
+    let copying = matches!(reviewed, Reviewed::Capture(_));
+    if copying && writeln!(output, "A cópia privada inclui as chaves das tarefas. Só será criada depois de todas as confirmações, antes de alterar a fila.").is_err() {
+        return failure(errors, 1, "falha no terminal antes de gravar");
+    }
+    match confirm_scratch(reviewed.plan(), input, output) {
         Ok(true) => {}
         Ok(false) => return failure(errors, 4, "decisão abandonada sem gravar"),
         Err(_) => return failure(errors, 1, "falha no terminal antes de gravar"),
     }
+    let plan = match reviewed.save() {
+        Ok(plan) => plan,
+        Err(error) => return copy_failure(errors, error),
+    };
     let batch = plan.is_batch();
+    let copy = if copying {
+        "Confira também a cópia privada. "
+    } else {
+        ""
+    };
     let saved = match plan.record() {
         Ok(receipt) => receipt,
         Err(error) => {
@@ -198,18 +285,23 @@ pub(crate) fn record(
             if batch && code == AFTER_WRITE {
                 let progress = error.confirmed;
                 let message = format!(
-                    "{} Alterações confirmadas nesta chamada. Interrupções {} · Desistências {} · Cancelamentos em espera {}. Confira a fila antes de repetir.",
+                    "{copy}{} Alterações confirmadas nesta chamada. Interrupções {} · Desistências {} · Cancelamentos em espera {}. Confira a fila antes de repetir.",
                     error, error.newly_interrupted, progress.abandoned, progress.cancelled_waiting
                 );
                 return failure(errors, code, &message);
             }
-            return failure(errors, code, &error.to_string());
+            return failure(errors, code, &format!("{copy}{error}"));
         }
     };
     let after = saved.after;
+    let copy = if copying {
+        "Cópia privada guardada. "
+    } else {
+        ""
+    };
     if writeln!(
         output,
-        "Fila conferida. Tarefas alteradas {} · Novas interrupções {} · Em espera {} · Interrompidas {} · Canceladas {} · Tentativas {}",
+        "{copy}Fila conferida. Tarefas alteradas {} · Novas interrupções {} · Em espera {} · Interrompidas {} · Canceladas {} · Tentativas {}",
         saved.changed, saved.newly_interrupted, after.queued, after.interrupted, after.cancelled, after.total_attempts,
     ).and_then(|_| output.flush()).is_err() {
         return failure(errors, AFTER_WRITE, "decisão gravada. Confira a fila antes de repetir");

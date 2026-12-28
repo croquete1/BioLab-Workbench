@@ -132,7 +132,7 @@ pub fn confirm_scratch(
         "Tarefas {} · Em espera {} · Em curso {} · Interrompidas {} · Tentativas {}",
         before.job_count, before.queued, before.running, before.interrupted, before.total_attempts
     )?;
-    writeln!(output, "A decisão só altera a fila e o registo. Não termina processos nem autoriza execução ou limpeza.")?;
+    writeln!(output, "A decisão atualiza a fila e o registo. Não termina processos nem autoriza execução ou limpeza.")?;
     writeln!(
         output,
         "Confira todas as alterações. Escreva q para desistir sem gravar."
@@ -155,7 +155,7 @@ pub fn confirm_scratch(
     };
     let cancel = first.to == State::Cancelled;
     if cancel && before.running > 0 {
-        writeln!(output, "A primeira gravação interrompe {} tarefa(s). Se o cancelamento falhar, reveja as interrupções antes de decidir.", before.running)?;
+        writeln!(output, "A primeira alteração da fila interrompe {} tarefa(s). Se o cancelamento falhar, reveja as interrupções antes de decidir.", before.running)?;
     }
     for (index, change) in plan.changes().iter().enumerate() {
         if !next_page(index, input, output)? {

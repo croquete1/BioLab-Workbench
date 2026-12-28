@@ -1,4 +1,5 @@
 mod batch;
+mod capture;
 
 use super::*;
 use biolab_core::queue::scratch::{inspect_local, ScratchQueue};

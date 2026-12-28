@@ -1,6 +1,10 @@
 //! Só para o volume de teste descartável, não para o diretório do utilizador.
 use super::{fs, io, Finish, Result, ScratchQueue, State, TaskWorkspace, Write, EMPTY, SLOT_BYTES};
-use biolab_core::queue::scratch::{ScratchError, MAX_RESERVED_BYTES, MAX_SLOTS};
+use biolab_core::queue::history::HistoryError;
+use biolab_core::queue::scratch::{
+    check_recovery_decision_from_file, RecoveryAction, RecoveryMatch, RecoveryPlan, ScratchError,
+    MAX_RESERVED_BYTES, MAX_SLOTS,
+};
 use biolab_core::workspace::WorkspaceError;
 use std::os::unix::fs::MetadataExt;
 use std::path::Path;
@@ -68,9 +72,67 @@ fn expect_full(store: &mut ScratchQueue, batch: &[(u64, &[u8])]) -> Result<()> {
     }
 }
 
+// A fila e os originais ficam num volume distinto. Só a cópia disputa
+// espaço com as duas reservas de teste.
+fn capture_source(folder: &Path) -> Result<()> {
+    let root = folder.join("private");
+    fs::create_dir(&root)?;
+    let path = folder.join("pending");
+    let mut store = ScratchQueue::create(&path, &root)?;
+    let keys: Vec<_> = (0..2048).map(|id| format!("pending-{id}")).collect();
+    store.submit(&keys.iter().map(String::as_str).collect::<Vec<_>>())?;
+    store.start(&[(1, b"private")])?;
+    if fs::metadata(path)?.len() <= SLOT_BYTES as u64 {
+        return Err("a prova não excede a reserva livre".into());
+    }
+    Ok(())
+}
+
+fn refuse_capture(folder: &Path) -> Result<()> {
+    let path = folder.join("pending");
+    let checkpoint = path.with_extension("checkpoint.lock");
+    let target = Path::new(VOLUME).join("before.tsv");
+    let queue = fs::read(&path)?;
+    let record = fs::read(&checkpoint)?;
+    let plan = RecoveryPlan::prepare(&path, &folder.join("private"), RecoveryAction::Interrupt)?;
+    let capture = plan.preserve_before(&target)?;
+    if !matches!(capture.save(), Err(HistoryError::FileUnavailable))
+        || target.try_exists()?
+        || fs::read(path)? != queue
+        || fs::read(checkpoint)? != record
+    {
+        return Err("a recusa da cópia não preservou o par".into());
+    }
+    validate_mount()
+}
+
+fn confirm_capture(folder: &Path) -> Result<()> {
+    let directory = TaskWorkspace::create(Path::new(VOLUME), "capture")?;
+    let target = directory.path().join("before.tsv");
+    let path = folder.join("pending");
+    let root = folder.join("private");
+    let action = RecoveryAction::Interrupt;
+    let result = RecoveryPlan::prepare(&path, &root, action)?
+        .preserve_before(&target)?
+        .save()?
+        .record()?;
+    let proof = check_recovery_decision_from_file(&path, &root, &target, action)?
+        .ok_or("cópia sem correspondência")?;
+    if proof.outcome != RecoveryMatch::Applied
+        || proof.current != result.after
+        || result.newly_interrupted != 1
+        || result.after.queued != 2047
+    {
+        return Err("decisão inesperada após libertação".into());
+    }
+    directory.finish()?;
+    validate_mount()
+}
+
 pub(super) fn prove() -> Result<()> {
     validate_mount()?;
     let owner = TaskWorkspace::create(&std::env::temp_dir(), "quota-proof")?;
+    capture_source(owner.path())?;
     let path = owner.path().join("other-queue");
     let mut a = ScratchQueue::create(&owner.path().join("queue"), Path::new(FIRST))?;
     let mut b = ScratchQueue::create(&path, Path::new(SECOND))?;
@@ -93,11 +155,15 @@ pub(super) fn prove() -> Result<()> {
     if a.reserved_bytes() + b.reserved_bytes() != MAX_RESERVED_BYTES || fs::read(&path)? != full {
         return Err("orçamento ou fila alterados".into());
     }
+    refuse_capture(owner.path())?;
     // A capacidade reservada tem de ser utilizável mesmo sem páginas livres.
     a.append(&held[0], &data)?;
     if a.finish(&held[0], Finish::Verify, EMPTY)? != Some(SLOT_BYTES) {
         return Err("escrita não confirmada".into());
     }
+    // Um prefixo cabe, a cópia completa não. A última reserva tem de
+    // poder reutilizar todos os bytes logo após a recusa.
+    refuse_capture(owner.path())?;
     let last_ref = b.start(last)?;
     if b.reserved_bytes() != MAX_RESERVED_BYTES {
         return Err("libertação incompleta".into());
@@ -128,7 +194,9 @@ pub(super) fn prove() -> Result<()> {
         return Err("falha após reabertura".into());
     }
     drop(b);
+    confirm_capture(owner.path())?;
     owner.finish()?;
     writeln!(io::stdout().lock(),"tmpfs de {MAX_RESERVED_BYTES} bytes. Duas recusas ENOSPC, fila preservada e {MAX_SLOTS} reservas reutilizadas.")?;
+    writeln!(io::stdout().lock(), "Cópia recusada com zero e 65 536 bytes livres. Após libertação, uma interrupção conferida e 2 047 tarefas em espera.")?;
     Ok(())
 }
