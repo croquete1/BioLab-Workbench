@@ -520,6 +520,7 @@ small { display: block; }
     summaries.set(records, summary);
     return summary;
   }
+  let renderedRecords = null;
   function render() {
     const visible = visibleRecords();
     updateCount('resumo', recordSummary(records));
@@ -528,6 +529,8 @@ small { display: block; }
     $('alterar-lote').disabled = visible.length === 0 || importing;
     historyButtons();
     updateCount('contagem', '(' + visible.length + '/' + records.length + ')');
+    if (renderedRecords && renderedRecords.length === visible.length &&
+        visible.every((record, index) => record === renderedRecords[index])) return;
     const list = $('lista');
     list.replaceChildren();
     if (!visible.length) list.append(node('p', 'Sem registos para apresentar.'));
@@ -555,6 +558,7 @@ small { display: block; }
       item.append(buttons);
       list.append(item);
     }
+    renderedRecords = visible;
   }
   function revealControl(field) {
     if (field.matches(':focus-visible') && field.offsetHeight < document.documentElement.clientHeight) {
