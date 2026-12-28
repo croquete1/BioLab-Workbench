@@ -106,9 +106,10 @@ p, h3, pre, li { white-space: pre-wrap; }
 </style></head><body>
 <header><h1>BioLab Workbench — Dossier local</h1>
 <p>Planeamento próprio e diagnósticos declarativos guardados.</p>
-<nav aria-label="Secções"><a href="#planeamento">Planeamento</a>
-<a href="#metadados">Metadados</a><a href="#diagnostico">Diagnóstico</a>
-<a href="#limites">Limitações</a></nav></header><main>'''
+<nav aria-label="Secções"><ul>
+<li><a href="#planeamento">Planeamento</a></li><li><a href="#metadados">Metadados</a></li>
+<li><a href="#diagnostico">Diagnóstico</a></li><li><a href="#limites">Limitações</a></li>
+</ul></nav></header><main>'''
             + content + '</main></body></html>\n').encode('utf-8')
 
 

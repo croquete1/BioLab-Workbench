@@ -148,7 +148,10 @@ td {{ font-variant-numeric: tabular-nums; }}
 <header><h1>Comparação de diagnósticos</h1>
 <p>Contrato v{data['schema_version']}; fontes v{data['source_versions']['previous']} / v{data['source_versions']['current']}.</p>
 <p class="notice">{escape(provenance)}</p>
-<nav aria-label="Secções"><a href="#resumo">Resumo</a><a href="#tipos">Por tipo</a><a href="#limites">Limitações</a></nav></header>
+<nav aria-label="Secções"><ul>
+<li><a href="#resumo">Resumo</a></li><li><a href="#tipos">Por tipo</a></li>
+<li><a href="#limites">Limitações</a></li>
+</ul></nav></header>
 <main id="conteudo" tabindex="-1">
 <section id="resumo" aria-labelledby="titulo-resumo" tabindex="-1"><h2 id="titulo-resumo">Resumo</h2><p>Diferença = segundo menos primeiro.</p>
 <div class="table-scroll" role="region" aria-label="Resumo de diferenças" tabindex="0">

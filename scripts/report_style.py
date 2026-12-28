@@ -89,7 +89,7 @@ body > a[href="#conteudo"] {
   transform: translateY(-200%);
 }
 body > a[href="#conteudo"]:focus { transform: none; }
-nav, nav ul {
+nav ul {
   display: flex;
   flex-wrap: wrap;
   gap: var(--space-2) var(--space-4);
@@ -101,6 +101,19 @@ nav {
   margin-top: var(--space-3);
   padding-bottom: var(--space-2);
   border-bottom: var(--edge);
+}
+/* Ao receber foco, uma ligação já visível pode ficar a 2 px da margem
+   sem o navegador deslocar a página. Reservar espaço dentro do item para
+   o contorno, sem mover as outras linhas nem fixar o menu ao ecrã. */
+nav li { margin-block: calc(-1 * var(--space-2)); }
+nav li::before, nav li::after {
+  content: "";
+  display: block;
+  height: var(--space-2);
+}
+nav a:focus {
+  position: sticky;
+  inset-block: var(--space-2);
 }
 nav a, footer a, body > a[href="#conteudo"] {
   display: inline-flex;
