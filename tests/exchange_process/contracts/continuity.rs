@@ -193,6 +193,11 @@ fn retry_and_cancel_does_not_restore_the_cancelled_binding_of_the_previous_attem
     let snapshot = super::TrackedSnapshot::parse(&interrupted).unwrap();
     queue.cancel_reviewed(&snapshot, &[1]).unwrap();
     let cancelled_pending = site.bytes();
+    // Guardar a cópia enquanto a área ainda existe. Após a libertação
+    // confirmada, o documento corrente pode reutilizar o número da área.
+    let pending_path = site.path.with_extension("pending");
+    let retried_path = site.path.with_extension("retried");
+    fs::write(&pending_path, &cancelled_pending).unwrap();
     drop(queue);
     fs::write(&site.path, &interrupted).unwrap();
     let mut queue = Queue::open_tracked(&site.path).unwrap();
@@ -202,14 +207,16 @@ fn retry_and_cancel_does_not_restore_the_cancelled_binding_of_the_previous_attem
     let cancelled_after_retry = site.bytes();
     assert_ne!(cancelled_after_retry, cancelled_pending);
     drop(queue);
-    fs::write(&site.path, &cancelled_pending).unwrap();
+    fs::rename(&site.path, &retried_path).unwrap();
+    fs::rename(&pending_path, &site.path).unwrap();
     let mut stale = Queue::open_tracked(&site.path).unwrap();
     assert!(original.terminal(&stale).is_err());
     let entry = spec("key", b"alpha");
     assert!(contracts.submit(&mut stale, &[entry]).is_err());
     assert_eq!(site.bytes(), cancelled_pending);
     drop(stale);
-    fs::write(&site.path, &cancelled_after_retry).unwrap();
+    fs::rename(&site.path, &pending_path).unwrap();
+    fs::rename(&retried_path, &site.path).unwrap();
     let mut current = Queue::open_tracked(&site.path).unwrap();
     assert_eq!(contracts.submit(&mut current, &[entry]).unwrap(), [1]);
     assert!(contracts.start(&mut current, &site.areas, &[1]).is_err());
