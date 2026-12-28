@@ -13,7 +13,7 @@ use std::fs;
 use std::io::{self, Read};
 use std::path::Path;
 
-fn resources(store: &Store, report: &str, format: &str) -> String {
+pub(super) fn resources(store: &Store, report: &str, format: &str) -> String {
     let catalog = run(core().args(["describe-adapter-catalog", "1"]), BOUNDED);
     assert!(catalog.status.success());
     let path = store.queue.with_extension("catalog.json");

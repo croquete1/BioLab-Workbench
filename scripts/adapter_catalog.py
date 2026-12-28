@@ -91,7 +91,7 @@ def _select_deliveries(catalog: dict, data: dict) -> dict:
     echo_outcomes.validate(data)
     require(data['descriptor'] in catalog['descriptors'])
     return {
-        'schema_version': 1, 'scope': 'declared_echo_resources',
+        'schema_version': data['schema_version'], 'scope': 'declared_echo_resources',
         'descriptor_count': catalog['descriptor_count'],
         'catalog_position': catalog['descriptors'].index(data['descriptor']) + 1,
         'deliveries': deepcopy(data),

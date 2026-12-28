@@ -16,7 +16,8 @@ OUTCOME_FIELDS = {'job_id', 'attempt', 'request_id', 'state', 'reply', 'request_
                   'response_payload_bytes', 'supervisor_exit', 'observation_ns', 'captured_bytes'}
 REPLIES = {'ok': 'eco', 'rejected': 'recusa', 'invalid': 'resposta inválida',
            'not_expected': 'sem resposta prevista'}
-STATES = {'succeeded': 'concluída', 'failed': 'falhou', 'cancelled': 'cancelada'}
+DIRECT_STATES = {'succeeded': 'concluída', 'failed': 'falhou', 'cancelled': 'cancelada'}
+STATES = {**DIRECT_STATES, 'interrupted': 'interrompida'}
 MARGIN_LABELS = {**resources.RESOURCE_LABELS, **METRICS,
                  'process_memory_ceiling': 'Teto de memória do processo ou grupo'}
 
@@ -46,32 +47,39 @@ def _check_observation(row: dict, shared: bool, observed: bool, timeout_ns: int)
     require(type(status) is str and status in REPLIES)
     require(type(state) is str and state in STATES)
     _expected(row['request_payload_bytes'], MAX_PAYLOAD_BYTES)
-    if status == 'ok':
-        require(state == 'succeeded' or (not shared and state == 'failed'))
-        _expected(row['response_payload_bytes'], MAX_PAYLOAD_BYTES)
-    elif status == 'rejected':
-        require(state == 'failed')
-        _expected(row['response_payload_bytes'], 0)
-    else:
-        require(observed and state == ('failed' if status == 'invalid' else 'cancelled'))
-        _expected(row['response_payload_bytes'], None)
+    payload = {'ok': MAX_PAYLOAD_BYTES, 'rejected': 0, 'invalid': None, 'not_expected': None}
+    _expected(row['response_payload_bytes'], payload[status])
+    recheck = row.get('tree_recheck_ns')
     if observed:
         count(row['observation_ns'], timeout_ns - 1)
-        _expected(row['supervisor_exit'], CANCELLED if state == 'cancelled' else 0)
+        _expected(row['supervisor_exit'], CANCELLED if status == 'not_expected' else 0)
         _expected(row['captured_bytes'], MAX_PAYLOAD_BYTES if state == 'succeeded' else None)
+        if recheck is not None:
+            count(recheck, timeout_ns - 1)
+            require(recheck >= row['observation_ns'])
+            require(state == ('cancelled' if status == 'not_expected' else 'interrupted'))
+            return
     else:
         for name in ('observation_ns', 'supervisor_exit', 'captured_bytes'):
             require(row[name] is None)
+    if status == 'ok':
+        require(state == 'succeeded' or (not shared and state == 'failed'))
+    elif status == 'rejected':
+        require(state == 'failed')
+    else:
+        require(observed and state == ('failed' if status == 'invalid' else 'cancelled'))
 
 
 def validate(data: dict) -> None:
     fields(data, {'schema_version', 'scope', 'source', 'shared', 'descriptor', 'count',
                   'outcomes', *ATTEMPT_FLAGS})
-    _expected(data['schema_version'], 1)
+    version = data['schema_version']
+    require(type(version) is int and version in (1, 2))
     require(data['scope'] == 'declared_echo_outcomes')
     require(data['source'] in ('saved_pairs', 'observed_delivery'))
     observed = data['source'] == 'observed_delivery'
     require(type(data['shared']) is bool and (not observed or data['shared']))
+    require(version == 1 or observed)
     require(all(data[flag] is False for flag in ATTEMPT_FLAGS))
     rows = data['outcomes']
     count(data['count'], MAX_PAIRS)
@@ -79,11 +87,14 @@ def validate(data: dict) -> None:
     _check_profile(data['descriptor'])
     timeout = data['descriptor']['requirements']['timeout_s'] * NANOSECONDS
     jobs: set[int] = set()
+    expected = OUTCOME_FIELDS if version == 1 else OUTCOME_FIELDS | {'tree_recheck_ns'}
     for row in rows:
-        fields(row, OUTCOME_FIELDS)
+        fields(row, expected)
         attempt_identity(row, jobs)
         require(row['job_id'] <= MAX_JOBS)
         _check_observation(row, data['shared'], observed, timeout)
+    if version == 2:
+        require(any(row['tree_recheck_ns'] is not None for row in rows))
 
 
 def _margins(comparison: dict) -> tuple[dict[str, int | None], list[str]]:
@@ -102,24 +113,33 @@ def _margins(comparison: dict) -> tuple[dict[str, int | None], list[str]]:
     return margins, no_ceiling
 
 
+def _time_margins(rows: list[dict], field: str, timeout: int) -> list[dict]:
+    return [
+        {'request_id': row['request_id'],
+         'difference': None if row[field] is None else timeout - row[field]}
+        for row in rows
+    ]
+
+
 def details(data: dict, comparison: dict) -> dict:
     """As margens comparam uma instância com uma leitura separada."""
     rows = data['outcomes']
     timeout = data['descriptor']['requirements']['timeout_s'] * NANOSECONDS
     margins, no_ceiling = _margins(comparison)
-    return {
-        'states': {state: sum(item['state'] == state for item in rows) for state in STATES},
+    extended = data['schema_version'] == 2
+    states = STATES if extended else DIRECT_STATES
+    result = {
+        'states': {state: sum(item['state'] == state for item in rows) for state in states},
         'below_request': sorted(name for name, delta in margins.items() if delta is not None and delta < 0),
         'unknown_margins': sorted(name for name, delta in margins.items() if delta is None),
         'no_local_ceiling': sorted(no_ceiling),
-        'deadline_minus_observation_ns': [
-            {'request_id': row['request_id'],
-             'difference': None if row['observation_ns'] is None else timeout - row['observation_ns']}
-            for row in rows
-        ],
+        'deadline_minus_observation_ns': _time_margins(rows, 'observation_ns', timeout),
         'chronology_verified': False,
         'effective_capacity_verified': False,
     }
+    if extended:
+        result['deadline_minus_tree_recheck_ns'] = _time_margins(rows, 'tree_recheck_ns', timeout)
+    return result
 
 
 def _show(value: int | None) -> str:
@@ -145,6 +165,9 @@ def render(report: dict, *, local: bool) -> str:
     data = report['deliveries']
     item = data['descriptor']
     counts = report['details']['states']
+    extended = data['schema_version'] == 2
+    extra_counts = f" · Interrompidas {counts['interrupted']}" if extended else ''
+    extra_column = ' | Reconfirmação da árvore (ns)' if extended else ''
     lines = [
         'BioLab Workbench — entregas do eco limitado',
         f"{item['adapter_id']} v{item['adapter_version']} · posição {report['catalog_position']} "
@@ -154,13 +177,17 @@ def render(report: dict, *, local: bool) -> str:
         ('Observações declaradas pelo supervisor da entrega. O intervalo termina antes da publicação.'
          if data['source'] == 'observed_delivery' else
          'Pares guardados. Saída do supervisor, duração e captura por confirmar.'),
-        f"Concluídas {counts['succeeded']} · Falharam {counts['failed']} · Canceladas {counts['cancelled']}",
-        'Tarefa | Tentativa | Pedido | Fila | Resposta | Saída do supervisor | Observação (ns) | Captura (bytes)',
+        f"Concluídas {counts['succeeded']} · Falharam {counts['failed']} · Canceladas {counts['cancelled']}{extra_counts}",
+        'Tarefa | Tentativa | Pedido | Fila | Resposta | Saída do supervisor | Observação (ns) | Captura (bytes)' + extra_column,
     ]
     for row in data['outcomes']:
+        extra = f" | {_show(row['tree_recheck_ns'])}" if extended else ''
         lines.append(f"{row['job_id']} | {row['attempt']} | {row['request_id']} | "
                      f"{STATES[row['state']]} | {REPLIES[row['reply']]} | {_show(row['supervisor_exit'])} | "
-                     f"{_show(row['observation_ns'])} | {_show(row['captured_bytes'])}")
+                     f"{_show(row['observation_ns'])} | {_show(row['captured_bytes'])}{extra}")
+    if extended:
+        lines.append('Os dois intervalos começam na ligação. Uma interrupção não conserva a resposta '
+                     'nem autoriza outra entrega.')
     if local:
         lines.append('Inventário atual e limites do processo de diagnóstico. A leitura pode ser posterior.')
     lines.extend(('', 'Requisitos de uma instância. As entregas não são somadas.', *_warnings(report),

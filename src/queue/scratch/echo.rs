@@ -1,5 +1,6 @@
 //! Eco sintético fixo sobre uma única fila transitória. Não cria processos,
 //! não concede acesso e nunca obtém um payload do documento de recuperação.
+mod pending;
 mod report;
 mod shared;
 mod watch;
@@ -20,7 +21,8 @@ use super::{
 use crate::adapter::{parse_catalog, AdapterDescriptor, Backend, Requirements, Version};
 use crate::exchange::Request;
 use crate::queue::fixture::{
-    echo_request, match_descriptor, Completion, FixtureError, FixtureReceipt, LAST_FIXTURE_JOB,
+    echo_request, match_descriptor, Completion, FixtureError, FixtureReceipt, Reply,
+    LAST_FIXTURE_JOB,
 };
 use std::collections::BTreeSet;
 use std::path::Path;
@@ -98,6 +100,7 @@ enum Phase {
     Issued,
     Delivering,
     Uncertain,
+    AwaitingTree(pending::PendingExit),
     Sealed,
     Reported(EchoOutcome),
 }
@@ -250,7 +253,9 @@ impl EchoQueue {
     /// Conferir a tentativa antes de pedir a paragem ao supervisor de confiança.
     /// Não sinaliza processos.
     pub fn check_cancellation(&mut self, attempt: &EchoAttempt) -> Result<(), ScratchError> {
-        if !matches!(attempt.phase, Phase::Issued | Phase::Uncertain) {
+        if !(attempt.phase == Phase::Issued
+            || (self.shared.is_none() && attempt.phase == Phase::Uncertain))
+        {
             return Err(ScratchError::Selection);
         }
         self.store.current(&attempt.owner)?;
@@ -288,7 +293,7 @@ impl EchoQueue {
                 completion,
                 Completion::Interrupted(_) | Completion::Cancelled(_)
             ),
-            Phase::Sealed | Phase::Reported(_) => false,
+            Phase::Sealed | Phase::Reported(_) | Phase::AwaitingTree(_) => false,
         };
         if !allowed {
             return Err(ScratchError::Selection);
@@ -306,8 +311,19 @@ impl EchoQueue {
                 };
             })?;
         let (end, reply) = completion.classify(&request);
+        self.commit_observed(attempt, tree, &request, end.state(), reply)
+    }
+
+    fn commit_observed(
+        &mut self,
+        attempt: &mut EchoAttempt,
+        tree: ProcessCleanup,
+        request: &Request,
+        state: State,
+        reply: Reply,
+    ) -> Result<FixtureReceipt, ScratchError> {
+        let deferred = attempt.awaiting_tree();
         attempt.phase = Phase::Sealed;
-        let state = end.state();
         let captured_bytes = self
             .publish(&attempt.owner, &request.payload, state, tree)
             .inspect_err(|_| {
@@ -320,7 +336,7 @@ impl EchoQueue {
         if let Some(shared) = &mut self.shared {
             shared.retire(attempt.id());
         }
-        if state == State::Interrupted {
+        if state == State::Interrupted && !deferred {
             self.confirmed_here.insert(attempt.id());
         }
         Ok(FixtureReceipt {

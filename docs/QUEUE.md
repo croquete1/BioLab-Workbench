@@ -558,9 +558,18 @@ Para o perfil partilhado, o chamador de confiança conserva a entrada e fornece 
 
 **Compatibilidade.** Em filas partilhadas, `complete` só admite `LaunchFailed` antes da emissão. Migrar os testes de entrega normal de `issue` e `complete` para o percurso acima. Na prova de perda forçada com `watch_next` e `issue` usar `interrupt_watched` com a testemunha verificada. As filas com um só escritor mantêm a API. Conservar qualquer publicação anterior, sem editar o resumo do artefacto.
 
+### Confirmar a árvore depois da saída
+
+O fim do supervisor não demonstra a saída de todos os processos. Se `complete_delivery` ou `interrupt_watched` falhar, consulte `attempt.awaiting_tree()`. Só fica ativo quando o dono já tem o código nativo definitivo do processo original, a decisão correspondente e o fim dos dois canais. O [estado privado](../src/queue/scratch/echo/pending.rs) conserva o resultado da validação e o prazo. Não guarda o conteúdo, não aceita outra resposta e não existe no disco.
+
+1. Enquanto faltar prova, manter a abertura e a tentativa originais. A entrega ocupa a sua vez. Não enviar outra decisão. Uma leitura incompleta da árvore mantém a reserva.
+2. Após nova observação do supervisor de confiança, chamar `queue.reconcile_delivery(&mut attempt, tree)` antes do prazo original. A verificação inclui a abertura, a versão, a reserva, o pedido e a exclusão de `delivery`.
+3. O cancelamento exige a decisão inicial, saída 25 e ausência de resposta. Uma decisão de continuar fica interrompida mesmo com um eco válido. A interrupção testemunhada sem resposta continua sem relatório de entrega. Nenhum destes percursos confere direito de retoma. A publicação confirmada liberta a vez do supervisor e apenas a reserva em causa.
+4. Se faltar a observação nativa, terminar o prazo, perder a exclusão na gravação ou ficar dúvida sobre a publicação, preservar os originais e rever a reabertura. Não reconstruir a observação por PID, JSON ou recibo.
+
 ### Observações da entrega
 
-Depois da publicação por `complete_delivery`, o [dono do eco](../src/queue/scratch/echo/report.rs) conserva o resultado na própria tentativa. `delivery_report(&[&tentativa])` confronta uma seleção de 1 a 32 tentativas distintas nessa abertura com a fila atual. Só inclui entregas partilhadas confirmadas. Falha antes do envio, perda de confirmação da escrita, interrupção ou outra abertura impedem a associação. Uma cópia do recibo não substitui a tentativa. A reserva de uma terceira tarefa permanece intacta.
+Depois da publicação por `complete_delivery` ou a [reconciliação da entrega](#confirmar-a-árvore-depois-da-saída), o [dono do eco](../src/queue/scratch/echo/report.rs) conserva o resultado na própria tentativa. `delivery_report(&[&tentativa])` confronta uma seleção de 1 a 32 tentativas distintas nessa abertura com a fila atual. Só inclui entregas partilhadas confirmadas. Falha antes do envio, perda de confirmação da escrita, interrupção sem diálogo de entrega ou outra abertura impedem a associação. Uma cópia do recibo não substitui a tentativa. A reserva de uma terceira tarefa permanece intacta.
 
 O intervalo monotónico começa em `issue_delivery`, antes de ligar os canais, e termina ao verificar a saída do supervisor, antes da publicação. O prazo original continua a valer. O código de saída pertence ao supervisor. O relatório conserva a diferença entre uma resposta inválida, uma recusa e o cancelamento confirmado sem resposta. A publicação não mantém os bytes ou a observação no formato persistente.
 

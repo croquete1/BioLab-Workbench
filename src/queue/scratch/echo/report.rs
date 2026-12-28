@@ -91,6 +91,8 @@ pub struct EchoOutcome {
     pub supervisor_exit: Option<i32>,
     /// Desde a ligação dos canais até à conferência da saída pelo dono.
     pub observation: Option<Duration>,
+    /// Desde a ligação até confirmar uma árvore antes incerta. Ausente no percurso direto.
+    pub tree_recheck: Option<Duration>,
     pub captured_bytes: Option<u64>,
 }
 
@@ -108,6 +110,7 @@ impl EchoOutcome {
             reply,
             supervisor_exit: exit.code(),
             observation: Some(elapsed),
+            tree_recheck: None,
             captured_bytes: receipt.captured_bytes,
         }
     }
@@ -219,6 +222,7 @@ impl EchoOutcomes {
                 reply: EchoReply::Valid(pair.status),
                 supervisor_exit: None,
                 observation: None,
+                tree_recheck: None,
                 captured_bytes: None,
             });
         }
@@ -246,8 +250,10 @@ impl EchoOutcomes {
         } else {
             "saved_pairs"
         };
+        let rechecked = self.rows.iter().any(|row| row.tree_recheck.is_some());
+        let version = if rechecked { 2 } else { 1 };
         let mut output = format!(
-            r#"{{"schema_version":1,"scope":"declared_echo_outcomes","source":"{source}","shared":{},"descriptor":"#,
+            r#"{{"schema_version":{version},"scope":"declared_echo_outcomes","source":"{source}","shared":{},"descriptor":"#,
             self.shared
         );
         adapter_json::append_adapter_json(&mut output, &self.descriptor);
@@ -261,12 +267,21 @@ impl EchoOutcomes {
                 concat!(
                     r#"{{"job_id":{},"attempt":{},"request_id":{},"state":"{}","reply":"{}","#,
                     r#""request_payload_bytes":{},"response_payload_bytes":{},"supervisor_exit":{},"#,
-                    r#""observation_ns":{},"captured_bytes":{}}}"#,
+                    r#""observation_ns":{},"captured_bytes":{}"#,
                 ),
                 row.id.job_id, row.id.attempt, row.request_id, row.state.as_str(), row.reply.as_str(),
                 SLOT_BYTES, number(row.reply.payload_bytes()), number(row.supervisor_exit),
                 number(row.observation.map(|value| value.as_nanos())), number(row.captured_bytes)
             ).unwrap();
+            if rechecked {
+                write!(
+                    output,
+                    r#","tree_recheck_ns":{}"#,
+                    number(row.tree_recheck.map(|t| t.as_nanos()))
+                )
+                .unwrap();
+            }
+            output.push('}');
         }
         output.push_str(r#"],"original_verified":false,"native_exit_verified":false,"ownership_verified":false,"cleanup_authorized":false,"execution_authorized":false}"#);
         output

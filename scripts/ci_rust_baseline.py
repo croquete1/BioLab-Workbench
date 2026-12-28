@@ -596,6 +596,11 @@ COMMON = {
         'substitute_with_a_copied_marker_is_not_the_same_directory',
     )),
     'tests/exchange_process.rs': frozenset((
+        'contracts::disposable::shared::live::reconcile::a_new_tree_reading_cannot_extend_the_original_delivery_deadline',
+        'contracts::disposable::shared::live::reconcile::an_exit_witness_without_a_reply_may_end_the_interruption_but_cannot_supply_a_retry',
+        'contracts::disposable::shared::live::reconcile::losing_exclusion_after_exit_does_not_reopen_the_publication_or_spend_the_other_slot',
+        'contracts::disposable::shared::live::reconcile::the_same_exit_number_does_not_transfer_cancellation_to_another_owner_or_attempt',
+        'contracts::disposable::shared::live::reconcile::the_terminated_supervisor_never_accepts_a_second_decision_even_during_cleanup',
         'contracts::disposable::shared::continuity::a_competing_delivery_lease_blocks_reopening_before_the_first_write',
         'contracts::disposable::shared::continuity::a_consistent_pair_with_a_replaced_waiting_key_cannot_use_an_old_native_exit',
         'contracts::disposable::shared::continuity::a_real_submission_after_readiness_survives_the_interruption_and_resume',

@@ -84,7 +84,7 @@ class RustCITests(unittest.TestCase):
                 self.assertEqual(totals['src/lib.rs'][0], (150 if platform == 'linux' else 152) + int(grow))
                 self.assertEqual(totals['src/main.rs'], (33, 0))
                 self.assertEqual(totals['tests/queue.rs'][0], 62 if platform == 'linux' else 60)
-                self.assertEqual(totals['tests/exchange_process.rs'][0], 109)
+                self.assertEqual(totals['tests/exchange_process.rs'][0], 114)
                 self.assertEqual(totals['tests/queue_cli.rs'], (84, 0))
                 self.assertEqual(totals['tests/recovery.rs'], (144 if platform == 'linux' else 143, 0))
                 self.assertEqual(totals['tests/workspace.rs'][0], 31 if platform == 'linux' else 29)
@@ -165,7 +165,7 @@ class RustCITests(unittest.TestCase):
             run.assert_not_called()
 
     def test_success_identity_baselines_and_platform_differences(self):
-        for platform, expected in (('linux', 667), ('win32', 664)):
+        for platform, expected in (('linux', 672), ('win32', 669)):
             required = ci.required_successes(platform)
             self.assertEqual(set(required), set(ci.MIN_PASSED))
             self.assertEqual(sum(map(len, required.values())), expected)
@@ -212,6 +212,20 @@ class RustCITests(unittest.TestCase):
         for platform in ('linux', 'win32'):
             reference = fixture(platform)
             for name in ('retry_waits_for_both_real_process_exit_and_declared_workspace_removal',
+                         'contracts::disposable::shared::continuity::a_competing_delivery_lease_blocks_reopening_before_the_first_write',
+                         'contracts::disposable::shared::continuity::a_consistent_pair_with_a_replaced_waiting_key_cannot_use_an_old_native_exit',
+                         'contracts::disposable::shared::continuity::a_real_submission_after_readiness_survives_the_interruption_and_resume',
+                         'contracts::disposable::shared::continuity::a_residual_delivery_blocks_even_the_first_interruption_of_the_watched_batch',
+                         'contracts::disposable::shared::continuity::capture::neither_text_nor_a_substituted_copy_can_authorize_the_first_write',
+                         'contracts::disposable::shared::continuity::capture::the_original_exit_is_required_both_for_the_copy_and_to_resume_the_remaining_step',
+                         'contracts::disposable::shared::continuity::reopening_before_retry_still_requires_the_siblings_observed_at_readiness',
+                         'contracts::disposable::shared::live::reconcile::a_new_tree_reading_cannot_extend_the_original_delivery_deadline',
+                         'contracts::disposable::shared::live::reconcile::an_exit_witness_without_a_reply_may_end_the_interruption_but_cannot_supply_a_retry',
+                         'contracts::disposable::shared::live::reconcile::losing_exclusion_after_exit_does_not_reopen_the_publication_or_spend_the_other_slot',
+                         'contracts::disposable::shared::live::reconcile::the_same_exit_number_does_not_transfer_cancellation_to_another_owner_or_attempt',
+                         'contracts::disposable::shared::live::reconcile::the_terminated_supervisor_never_accepts_a_second_decision_even_during_cleanup',
+                         'queue::scratch::echo::watch::progress::tests::a_new_tail_must_follow_the_existing_ids_and_cannot_create_exhausted_waiting_jobs',
+                         'queue::scratch::echo::watch::progress::tests::continuity_matches_the_queue_graph_up_to_the_last_attempt',
                          'a_guard_does_not_authorize_an_identical_queue_with_a_new_lock',
                          'batch::a_divergent_queue_blocks_both_removals_after_observation',
                          'continuity::a_changed_last_record_stops_a_stale_first_outcome',

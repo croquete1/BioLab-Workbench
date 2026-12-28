@@ -154,7 +154,7 @@ impl EchoQueue {
         phase: Phase,
         watch: &EchoWatch<'_>,
     ) -> Result<(), ScratchError> {
-        if self.shared.is_none()
+        if !self.has_delivery(attempt)
             || attempt.phase != phase
             || self.scope()? != (watch.site, watch.root)
             || shared::kind(&self.descriptor.artifact_sha256, self.shared.as_ref()) != watch.kind
@@ -190,7 +190,8 @@ impl EchoQueue {
     }
 
     /// A tentativa não volta a aceitar outra resposta se a prova se perder.
-    /// A ausência de prova obriga à reabertura e à revisão da interrupção.
+    /// Depois de uma saída válida, se só faltar a árvore, conferir
+    /// awaiting_tree() e usar reconcile_delivery na mesma abertura.
     pub fn complete_delivery(
         &mut self,
         attempt: &mut EchoAttempt,
@@ -200,6 +201,16 @@ impl EchoQueue {
     ) -> Result<FixtureReceipt, ScratchError> {
         self.check_live(attempt, Phase::Delivering, &delivery.watch)?;
         let (completion, exit, elapsed) = delivery.observe(&result)?;
+        if let Err(error) = tree.require_empty() {
+            self.await_delivery_tree(
+                attempt,
+                delivery.started,
+                delivery.watch.deadline,
+                completion,
+                elapsed,
+            )?;
+            return Err(error.into());
+        }
         let receipt = self.complete_observed(attempt, tree, completion)?;
         attempt.phase =
             Phase::Reported(super::super::EchoOutcome::observed(receipt, exit, elapsed));
@@ -218,6 +229,10 @@ impl EchoQueue {
         watch.require_success()?;
         let status = watch.exit_status()?.ok_or_else(unconfirmed)?;
         watch.phase = super::Phase::Closed;
+        if let Err(error) = tree.require_empty() {
+            self.await_interruption_tree(attempt, watch.deadline, status)?;
+            return Err(error.into());
+        }
         self.complete_observed(attempt, tree, Completion::Interrupted(status))
     }
 }

@@ -57,6 +57,91 @@ class DeliveryResourceTests(CatalogInvocation, unittest.TestCase):
                                           sample() if observation is None else observation,
                                           inventory_kind='process', **options)
 
+    def rechecked(self):
+        data = deepcopy(self.data)
+        data['schema_version'] = 2
+        for row in data['outcomes']:
+            row['tree_recheck_ns'] = None
+        data['outcomes'][0].update(state='interrupted', captured_bytes=None,
+                                   observation_ns=810, tree_recheck_ns=TIMEOUT - 1)
+        data['outcomes'][-1].update(tree_recheck_ns=500)
+        return data
+
+    def test_rechecking_a_tree_retains_both_margins_and_never_grants_capture_or_retry(self):
+        data = self.rechecked()
+        report = self.compare(data=data)
+        self.assertEqual(report['schema_version'], 2)
+        self.assertEqual(report['details']['states'], dict(interrupted=1, succeeded=0, failed=1, cancelled=1))
+        self.assertEqual(report['details']['deadline_minus_tree_recheck_ns'], [
+            dict(request_id=2002, difference=1), dict(request_id=1001, difference=None),
+            dict(request_id=1, difference=TIMEOUT - 500),
+        ])
+        self.assertEqual(report['details']['deadline_minus_observation_ns'][0]['difference'], TIMEOUT - 810)
+        self.assertIsNone(report['deliveries']['outcomes'][0]['captured_bytes'])
+        for key in (*exchange.ATTEMPT_FLAGS, *catalog.FLAGS):
+            self.assertIs(report[key], False)
+        text = catalog.render_text(report)
+        self.assertIn('Interrompidas 1', text)
+        self.assertIn('3 | 2 | 2002 | interrompida | eco | 0 | 810 | — | 9999999999', text)
+        self.assertIn('1 | 1 | 1 | cancelada | sem resposta prevista | 25 | 500 | — | 500', text)
+        data['outcomes'][0]['tree_recheck_ns'] = 0
+        self.assertEqual(report['deliveries']['outcomes'][0]['tree_recheck_ns'], TIMEOUT - 1)
+        self.assertNotIn('deadline_minus_tree_recheck_ns', self.compare()['details'])
+
+    def test_rechecked_outcomes_require_an_observed_shared_exit_and_canonical_version(self):
+        data = self.rechecked()
+        for changes in (dict(schema_version=1), dict(schema_version=3), dict(schema_version=2.0),
+                        dict(source='saved_pairs'), dict(shared=False), dict(native_exit_verified=True)):
+            with self.subTest(changes=changes), self.assertRaises(ValueError):
+                self.compare(data=dict(data, **changes))
+        with self.assertRaises(ValueError):
+            self.compare(data=dict(self.data, schema_version=2))
+        old = deepcopy(self.data)
+        for row in old['outcomes']:
+            row['tree_recheck_ns'] = None
+        for version in (1, 2):
+            with self.subTest(version=version), self.assertRaises(ValueError):
+                self.compare(data=dict(old, schema_version=version))
+        del data['outcomes'][-1]['tree_recheck_ns']
+        with self.assertRaises(ValueError):
+            self.compare(data=data)
+
+    def test_late_observation_cannot_restore_a_positive_outcome_or_change_the_native_decision(self):
+        for index, changes in (
+            (0, dict(tree_recheck_ns=809)), (0, dict(tree_recheck_ns=None)),
+            (0, dict(tree_recheck_ns=TIMEOUT)), (0, dict(tree_recheck_ns=True)),
+            (0, dict(tree_recheck_ns=-1)), (0, dict(captured_bytes=SIZE)),
+            (0, dict(state='succeeded', captured_bytes=SIZE)), (0, dict(state='cancelled')),
+            (0, dict(state='failed')), (0, dict(supervisor_exit=25)),
+            (1, dict(tree_recheck_ns=0)), (1, dict(state='interrupted')),
+            (2, dict(supervisor_exit=0)), (2, dict(response_payload_bytes=SIZE)),
+            (2, dict(state='interrupted')), (2, dict(tree_recheck_ns=499)),
+        ):
+            data = self.rechecked()
+            data['outcomes'][index].update(**changes)
+            with self.subTest(index=index, changes=changes), self.assertRaises(ValueError):
+                self.compare(data=data)
+        for reply, count in (('invalid', None), ('rejected', 0)):
+            data = self.rechecked()
+            data['outcomes'][0].update(reply=reply, response_payload_bytes=count)
+            self.assertEqual(self.compare(data=data)['details']['states']['interrupted'], 1)
+
+    def test_invalid_last_tree_recheck_is_refused_before_any_system_read(self):
+        with tempfile.TemporaryDirectory() as directory:
+            table = Path(directory) / 'catalog.json'
+            table.write_bytes(encoded(self.table))
+            self.base = ['--catalog', str(table)]
+            args = ['--observe-local', '--deliveries', '-']
+            data = self.rechecked()
+            with patch.object(process_limits, 'collect', return_value=sample()) as probe:
+                for value in (False, 499, TIMEOUT, '500'):
+                    data['outcomes'][-1]['tree_recheck_ns'] = value
+                    self.assertEqual(self.invoke(args, [encoded(data)]), 2)
+                probe.assert_not_called()
+                projected = self.invoke(args, [encoded(self.rechecked())])
+                self.assertEqual(projected['details']['states']['interrupted'], 1)
+                probe.assert_called_once()
+
     def test_delivery_margins_preserve_the_clock_boundary_and_job_order(self):
         report = self.compare()
         self.assertEqual(report['catalog_position'], 1)

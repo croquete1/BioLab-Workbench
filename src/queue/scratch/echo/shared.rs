@@ -160,8 +160,12 @@ impl Shared {
         Ok(())
     }
 
+    pub(super) fn issued_to(&self, id: AttemptId) -> bool {
+        self.issued == Some(id)
+    }
+
     pub(super) fn retire(&mut self, id: AttemptId) {
-        if self.issued == Some(id) {
+        if self.issued_to(id) {
             self.issued = None;
         }
     }
