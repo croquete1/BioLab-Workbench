@@ -1,6 +1,6 @@
 //! Uma cópia não constitui prova de posse, identidade ou atualidade.
 mod local;
-use super::{checkpoint, parse_document, serialize, Job, QueueError, MAX_FILE_BYTES};
+use super::{checkpoint, parse_document, serialize, FileId, Job, QueueError, MAX_FILE_BYTES};
 use crate::queue::{parse_number, scratch, State};
 pub use local::{check_local_reopening, inspect_local, ScratchInspection};
 
@@ -14,11 +14,63 @@ pub(super) struct Document<'a> {
     pub(super) header: &'a [u8],
     pub(super) version: u8,
     pin: Option<&'a str>,
-    shared: bool,
+    site: DeclaredSite,
     pub(super) jobs: Vec<Job>,
 }
 
+// Estas declarações servem apenas para recusar contradições. A abertura
+// obtém as identidades operacionais diretamente do sistema de ficheiros.
+struct DeclaredSite {
+    slots: FileId,
+    parent: FileId,
+    lock: FileId,
+    delivery: Option<FileId>,
+}
+
+impl DeclaredSite {
+    fn contains(&self, id: FileId) -> bool {
+        [self.slots, self.parent, self.lock].contains(&id)
+    }
+
+    fn consistent(&self) -> bool {
+        self.slots != self.parent
+            && self.slots != self.lock
+            && self.parent != self.lock
+            && self.delivery.is_none_or(|id| !self.contains(id))
+    }
+}
+
+fn declared_number(value: Option<&str>) -> Result<u64, QueueError> {
+    value
+        .and_then(|v| parse_number(v, u64::MAX))
+        .ok_or(QueueError::BindingMismatch)
+}
+
+fn follows_fifo(jobs: &[Job]) -> bool {
+    let mut never_started = false;
+    for job in jobs {
+        // Só uma retoma pode voltar a pôr em espera um ID anterior a
+        // outra tarefa já iniciada. Nesse caso conserva as tentativas.
+        if never_started && job.attempts != 0 {
+            return false;
+        }
+        if job.state == State::Queued {
+            if job.attempt_limit_reached() {
+                return false;
+            }
+            never_started |= job.attempts == 0;
+        }
+    }
+    true
+}
+
 impl<'a> Document<'a> {
+    pub(super) fn allows_image(&self, file: FileId) -> bool {
+        // O documento e o bloqueio são ficheiros vizinhos. A pasta de
+        // reservas e a de entrega podem estar noutro volume.
+        file.0 == self.site.lock.0 && !self.site.contains(file) && self.site.delivery != Some(file)
+    }
+
     pub(super) fn parse(bytes: &'a [u8]) -> Result<Self, QueueError> {
         if bytes.len() > MAX_DOCUMENT_BYTES {
             return Err(QueueError::FileTooLarge);
@@ -44,14 +96,15 @@ impl<'a> Document<'a> {
         if !matches!(fields.next(), Some("windows" | "linux")) {
             return Err(QueueError::BindingMismatch);
         }
-        // Analisar os seis números sem criar identidades para uso operacional.
-        let mut ids = [0; 6];
-        for value in &mut ids {
-            *value = fields
-                .next()
-                .and_then(|v| parse_number(v, u64::MAX))
-                .ok_or(QueueError::BindingMismatch)?;
-        }
+        let mut identity = || -> Result<FileId, QueueError> {
+            Ok((
+                declared_number(fields.next())?,
+                declared_number(fields.next())?,
+            ))
+        };
+        let slots = identity()?;
+        let parent = identity()?;
+        let lock = identity()?;
         let pin = if echo {
             let pin = fields.next().ok_or(QueueError::BindingMismatch)?;
             crate::validate_reference(crate::SCHEMA_VERSION, scratch::ECHO_ADAPTER, pin)
@@ -65,19 +118,22 @@ impl<'a> Document<'a> {
         } else {
             scratch::ADAPTER
         };
+        let site = DeclaredSite {
+            slots,
+            parent,
+            lock,
+            delivery: if shared {
+                Some((slots.0, declared_number(fields.next())?))
+            } else {
+                None
+            },
+        };
         let limit = if shared {
-            let delivery = fields
-                .next()
-                .and_then(|v| parse_number(v, u64::MAX))
-                .ok_or(QueueError::BindingMismatch)?;
-            if ids[1] == delivery {
-                return Err(QueueError::BindingMismatch);
-            }
             scratch::echo::SHARED_QUEUE_SLOTS
         } else {
             scratch::MAX_SLOTS
         };
-        if fields.next().is_some() {
+        if fields.next().is_some() || (version == 2 && !site.consistent()) {
             return Err(QueueError::BindingMismatch);
         }
         let (header, body) = bytes.split_at(end + 1);
@@ -88,13 +144,14 @@ impl<'a> Document<'a> {
             .any(|(i, j)| j.id != i as u64 + 1 || j.adapter_id != adapter)
             || serialize(&jobs).as_bytes() != body
             || jobs.iter().filter(|j| j.state == State::Running).count() > limit
+            || (version == 2 && !follows_fifo(&jobs))
         {
             return Err(QueueError::BindingMismatch);
         }
         Ok(Self {
             header,
             pin,
-            shared,
+            site,
             version,
             jobs,
         })
@@ -104,7 +161,7 @@ impl<'a> Document<'a> {
         let mut summary = ScratchSummary {
             version: self.version,
             echo: self.pin.is_some(),
-            shared: self.shared,
+            shared: self.site.delivery.is_some(),
             publication,
             job_count: self.jobs.len(),
             queued: 0,
@@ -178,6 +235,6 @@ fn pair(bytes: &[u8]) -> Result<Option<(Document<'_>, Publication, super::FileId
     if document.version != 2 {
         return Err(QueueError::BindingMismatch);
     }
-    let position = checkpoint::locate(first, &bytes[split + BOUNDARY.len()..])?;
+    let position = checkpoint::locate(first, &bytes[split + BOUNDARY.len()..], None)?;
     Ok(position.map(|(position, file)| (document, position, file)))
 }

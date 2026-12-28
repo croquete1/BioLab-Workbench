@@ -81,11 +81,11 @@ class RustCITests(unittest.TestCase):
                 totals = ci.verify_output(fixture(platform, grow=grow), platform)
                 self.assertEqual(len(totals), 15)
                 self.assertEqual(sum(value[1] for value in totals.values()), 8)
-                self.assertEqual(totals['src/lib.rs'][0], (127 if platform == 'linux' else 129) + int(grow))
+                self.assertEqual(totals['src/lib.rs'][0], (128 if platform == 'linux' else 130) + int(grow))
                 self.assertEqual(totals['src/main.rs'], (20, 0))
                 self.assertEqual(totals['tests/queue.rs'][0], 62 if platform == 'linux' else 60)
                 self.assertEqual(totals['tests/exchange_process.rs'][0], 68)
-                self.assertEqual(totals['tests/queue_cli.rs'], (55, 0))
+                self.assertEqual(totals['tests/queue_cli.rs'], (57, 0))
                 self.assertEqual(totals['tests/recovery.rs'], (120 if platform == 'linux' else 119, 0))
                 self.assertEqual(totals['tests/workspace.rs'][0], 31 if platform == 'linux' else 29)
 
@@ -160,7 +160,7 @@ class RustCITests(unittest.TestCase):
             run.assert_not_called()
 
     def test_success_identity_baselines_and_platform_differences(self):
-        for platform, expected in (('linux', 537), ('win32', 534)):
+        for platform, expected in (('linux', 540), ('win32', 537)):
             required = ci.required_successes(platform)
             self.assertEqual(set(required), set(ci.MIN_PASSED))
             self.assertEqual(sum(map(len, required.values())), expected)
@@ -227,6 +227,9 @@ class RustCITests(unittest.TestCase):
                          'queue::tests::a_replaced_candidate_is_never_published_or_removed_on_failure',
                          'queue::tests::guarded_attempts_share_the_marker_without_retaining_the_lock',
                          'queue::tests::simple_publication_detects_changes_during_sync_and_requires_reopening',
+                         'queue::storage::checkpoint::tests::an_impossible_hidden_image_is_preserved_instead_of_settled_on_reopen',
+                         'scratch::publication_excludes_file_aliases_and_cross_volume_replacements_in_both_images',
+                         'scratch::v2_publication_refuses_impossible_fifo_histories_without_blocking_legacy_diagnosis',
                          'scratch::losing_the_scratch_document_does_not_make_its_name_a_new_simple_queue',
                          'simple::missing_busy_incompatible_and_invalid_inputs_leave_no_new_files',
                          'simple::paged_review_still_checks_the_last_of_ten_thousand_jobs',

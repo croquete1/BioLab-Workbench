@@ -48,7 +48,7 @@ fn layout(
     if directory_id(root).map_err(|_| QueueError::BindingMismatch)? != outer {
         return Err(QueueError::BindingMismatch);
     }
-    if doc.shared {
+    if doc.site.delivery.is_some() {
         let pin = doc.pin.ok_or(QueueError::BindingMismatch)?;
         let (slots, delivery) = shared_directories(path, root)?;
         let entries = Entries {

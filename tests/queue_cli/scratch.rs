@@ -105,6 +105,65 @@ fn publication_check_distinguishes_both_possible_images_from_a_valid_but_unrelat
 }
 
 #[test]
+fn publication_excludes_file_aliases_and_cross_volume_replacements_in_both_images() {
+    let before = document("queued", 0);
+    let after = document("running", 1);
+    let pending = checkpoint(&[&before, &after]);
+    for (image, visible) in [("7\t12", &after), ("7\t13", &before)] {
+        for impossible in ["8\t12", "7\t10", "7\t11", "12345678\t8"] {
+            let modified = pending.replace(&format!("\n{image}\t"), &format!("\n{impossible}\t"));
+            rejected(check(visible, &modified), 2);
+        }
+    }
+    let settled = checkpoint(&[&before]);
+    for impossible in ["8\t12", "7\t10", "7\t11", "12345678\t8"] {
+        let modified = settled.replace("\n7\t12\t", &format!("\n{impossible}\t"));
+        rejected(check(&before, &modified), 2);
+    }
+    // O número de ficheiro da raiz pode repetir-se noutro volume.
+    json(check(&before, &settled.replace("\n7\t12\t", "\n7\t8\t")));
+    let shared = before
+        .replace("biolab-scratch-queue", "biolab-shared-echo")
+        .replace("12345678\t8", "7\t8")
+        .replace("\t11\n", &format!("\t11\t{}\t9\n", "a".repeat(64)))
+        .replace("scratch-roundtrip", "fixture-adapter");
+    json(check(&shared, &checkpoint(&[&shared])));
+    for alias in [8, 10, 11, 12] {
+        let bad = shared.replace("\t9\n", &format!("\t{alias}\n"));
+        rejected(check(&bad, &checkpoint(&[&bad])), 2);
+    }
+    for alias in ["7\t10", "7\t11"] {
+        let bad = before.replace("12345678\t8", alias);
+        rejected(check(&bad, &checkpoint(&[&bad])), 2);
+    }
+}
+
+#[test]
+fn v2_publication_refuses_impossible_fifo_histories_without_blocking_legacy_diagnosis() {
+    let waiting = document("queued", 0);
+    let later = "2\tprivate-later\tscratch-roundtrip\tinterrupted\t1\n";
+    for body in [
+        document("queued", 1000),
+        format!("{waiting}{later}"),
+        format!("{waiting}{}", later.replace("interrupted", "cancelled")),
+    ] {
+        rejected(check(&body, &checkpoint(&[&body])), 2);
+        let old = body.replacen("\t2\tlinux", "\t1\tlinux", 1);
+        json(run(&["describe-scratch-queue", "1"], old.as_bytes()));
+    }
+    for possible in [
+        format!("{}{later}", document("queued", 999)),
+        format!("{}{later}", document("cancelled", 0)),
+        format!(
+            "{waiting}{}",
+            later.replace("interrupted\t1", "cancelled\t0")
+        ),
+    ] {
+        json(check(&possible, &checkpoint(&[&possible])));
+    }
+}
+
+#[test]
 fn describing_the_live_scratch_pair_has_no_effect_even_while_locked() {
     let site = TemporaryRoot::new();
     let queue = site.0.join("queue");

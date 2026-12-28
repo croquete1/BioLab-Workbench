@@ -205,6 +205,50 @@ fn failure_after_durable_intent_requires_reopen_even_when_the_rename_was_refused
 }
 
 #[test]
+fn an_impossible_hidden_image_is_preserved_instead_of_settled_on_reopen() {
+    let owner = TaskWorkspace::create(&std::env::temp_dir(), "hidden").unwrap();
+    let root = owner.path().join("root");
+    let queue = owner.path().join("queue");
+    let witness = path(&queue);
+    fs::create_dir(&root).unwrap();
+    let mut store = ScratchQueue::create(&queue, &root).unwrap();
+    store.submit(&["waiting"]).unwrap();
+    STOP.set(Stop::RefuseRename);
+    let outcome = store.start(&[(1, b"discard")]);
+    STOP.set(Stop::Never);
+    assert!(outcome.is_err());
+    drop(store);
+
+    let pending = fs::read(&witness).unwrap();
+    let (old, next) = images(&pending).unwrap();
+    let next = next.unwrap();
+    let record_id = super::super::checked_path(&witness).unwrap();
+    for file in [
+        (next.file.0 ^ 1, next.file.1),
+        super::super::checked_path(&queue.with_extension("lock")).unwrap(),
+        directory_id(&root).unwrap(),
+        directory_id(owner.path()).unwrap(),
+        record_id,
+    ] {
+        let changed = encode(old, Some(Image { file, ..next })).unwrap();
+        fs::write(&witness, &changed).unwrap();
+        let observed = inspect_local(&queue, &root);
+        let reopened = ScratchQueue::open(&queue, &root);
+        assert!(reopened.is_err(), "foi liquidada uma imagem incompatível");
+        assert!(observed.is_err());
+        assert_eq!(fs::read(&queue).unwrap(), old.data);
+        assert_eq!(fs::read(&witness).unwrap(), changed.as_bytes());
+        assert_eq!(super::super::checked_path(&witness).unwrap(), record_id);
+        assert!(fs::read_dir(&root).unwrap().next().is_none());
+    }
+    fs::write(&witness, pending).unwrap();
+    let store = ScratchQueue::open(&queue, &root).unwrap();
+    assert_eq!(store.jobs()[0].state, State::Queued);
+    assert_eq!(store.jobs()[0].attempts, 0);
+    single(&queue);
+}
+
+#[test]
 fn only_one_reachable_publication_can_be_pending() {
     fn job(id: u64, state: State, attempts: u32) -> Job {
         Job {

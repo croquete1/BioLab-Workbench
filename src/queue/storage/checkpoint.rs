@@ -85,12 +85,13 @@ pub(super) fn images(contents: &[u8]) -> Result<(Image<'_>, Option<Image<'_>>), 
         return Err(QueueError::DocumentChanged);
     }
     let before = Document::parse(first.data)?;
-    if before.version != 2 {
+    if before.version != 2 || !before.allows_image(first.file) {
         return Err(QueueError::BindingMismatch);
     }
     if let Some(next) = second {
         let after = Document::parse(next.data)?;
         if first.file == next.file
+            || !before.allows_image(next.file)
             || before.header != after.header
             || !valid_change(&before.jobs, &after.jobs)
         {
@@ -103,8 +104,12 @@ pub(super) fn images(contents: &[u8]) -> Result<(Image<'_>, Option<Image<'_>>), 
 pub(super) fn locate(
     visible: &[u8],
     record: &[u8],
+    record_id: Option<FileId>,
 ) -> Result<Option<(Publication, FileId)>, QueueError> {
     let (old, new) = images(record)?;
+    if record_id.is_some_and(|id| old.file == id || new.is_some_and(|next| next.file == id)) {
+        return Err(QueueError::DocumentChanged);
+    }
     if old.data == visible {
         let position = if new.is_some() {
             Publication::Before
@@ -158,6 +163,9 @@ pub(super) struct Checkpoint {
 
 impl Checkpoint {
     pub(super) fn create(queue: &Path, current: Image<'_>) -> Result<Self, QueueError> {
+        if !Document::parse(current.data)?.allows_image(current.file) {
+            return Err(QueueError::BindingMismatch);
+        }
         let text = encode(current, None)?;
         let (file, original) = create_document(&path(queue), text.as_bytes())?;
         Ok(Self {
@@ -178,7 +186,7 @@ impl Checkpoint {
     ) -> Result<(Self, Publication), QueueError> {
         let (file, original, contents) = read_opened(&path(queue), MAX_BYTES)?;
         let (position, observed) =
-            locate(current.data, &contents)?.ok_or(QueueError::DocumentChanged)?;
+            locate(current.data, &contents, Some(file))?.ok_or(QueueError::DocumentChanged)?;
         if observed != current.file {
             return Err(QueueError::DocumentChanged);
         }
@@ -214,6 +222,7 @@ impl Checkpoint {
     ) -> Result<(), QueueError> {
         if self.pending
             || before.file == after.file
+            || before.file.0 != after.file.0
             || encode(before, None)?.as_bytes() != self.contents.as_ref()
         {
             return Err(QueueError::DocumentChanged);
