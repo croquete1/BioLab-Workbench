@@ -32,7 +32,7 @@ Biblioteca de estado persistente das tarefas e pasta exclusiva de cada tentativa
 biolab-core describe-queue 1 < fila.tsv
 ```
 
-O alvo `queue` tem 62 testes ativos em Linux e 60 em Windows, três auxiliares executados em subprocessos e três medições manuais. O alvo `queue_cli` tem 55 testes. O alvo `recovery` tem 120 em Linux e 119 em Windows. Cobrem reabertura e mudança de diretório, 14 documentos corrompidos, 10 000 tarefas, limites de tentativas, idempotência, conflito entre oito aberturas e preservação do bloqueio e de temporários alheios. As duas provas de ligações simbólicas da fila só correm em Unix. A prova de persistência injeta falhas antes e depois do `rename` e verifica também a memória e os índices FIFO.
+O alvo `queue` tem 62 testes ativos em Linux e 60 em Windows, três auxiliares executados em subprocessos e três medições manuais. O alvo `queue_cli` tem 68 testes. O alvo `recovery` tem 127 em Linux e 126 em Windows. Cobrem reabertura e mudança de diretório, 14 documentos corrompidos, 10 000 tarefas, limites de tentativas, idempotência, conflito entre oito aberturas e preservação do bloqueio e de temporários alheios. As duas provas de ligações simbólicas da fila só correm em Unix. A prova de persistência injeta falhas antes e depois do `rename` e verifica também a memória e os índices FIFO.
 
 O bloqueio só coordena escritores cooperantes sobre o mesmo sidecar estável. A substituição exige o mesmo sistema de ficheiros local. As provas não simulam um corte de energia nem abrangem partilhas de rede.
 

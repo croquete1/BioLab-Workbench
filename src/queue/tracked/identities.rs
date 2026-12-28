@@ -24,12 +24,16 @@ impl Tracking {
         Ok(())
     }
 
+    pub(in crate::queue) fn claims_any(&self, ids: &[FileId]) -> bool {
+        ids.contains(&self.root) || self.objects().any(|id| ids.contains(&id))
+    }
+
     /// O chamador já conferiu os três objetos de armazenamento entre si.
     pub(in crate::queue) fn require_separate_storage(
         &self,
         ids: &[FileId; 3],
     ) -> Result<(), QueueError> {
-        if ids.contains(&self.root) || self.objects().any(|id| ids.contains(&id)) {
+        if self.claims_any(ids) {
             return Err(QueueError::BindingMismatch);
         }
         Ok(())

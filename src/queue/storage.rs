@@ -576,36 +576,43 @@ impl TrackedFile {
             text,
         )?;
         self.origin.site.verify(path, self.data.root, lock)?;
-        (self.origin.file, self.original) =
-            replace_file(path, &document, create_exclusive, |candidate| {
+        (self.origin.file, self.original) = match self.layout {
+            Layout::Scratch(..) => replace_file(path, &document, create_exclusive, |candidate| {
                 self.verify(path, lock)?;
-                if let Layout::Scratch(record, _) = &mut self.layout {
-                    record.prepare(
-                        path,
-                        Image {
-                            file: self.origin.file,
-                            data: &self.expected,
-                        },
-                        Image {
-                            file: candidate,
-                            data: document.as_bytes(),
-                        },
-                    )?;
-                    self.verify(path, lock)?;
-                } else {
-                    // Conferir o documento que ficará visível contra as
-                    // associações que efetivamente permanecem nesse passo.
-                    let next = Origin {
-                        site: self.origin.site,
+                let Layout::Scratch(record, _) = &mut self.layout else {
+                    return Err(QueueError::BindingMismatch);
+                };
+                record.prepare(
+                    path,
+                    Image {
+                        file: self.origin.file,
+                        data: &self.expected,
+                    },
+                    Image {
                         file: candidate,
-                    };
-                    replacement
-                        .as_ref()
-                        .unwrap_or(&self.data)
-                        .require_separate_storage(&next.observed_ids())?;
-                }
-                Ok(())
-            })?;
+                        data: document.as_bytes(),
+                    },
+                )?;
+                self.verify(path, lock)
+            }),
+            Layout::Areas => {
+                let retained = replacement.as_ref().unwrap_or(&self.data);
+                replacement::replace_available(
+                    path,
+                    &document,
+                    create_exclusive,
+                    |candidate| !retained.claims_any(&[candidate]),
+                    |candidate| {
+                        self.verify(path, lock)?;
+                        let next = Origin {
+                            site: self.origin.site,
+                            file: candidate,
+                        };
+                        retained.require_separate_storage(&next.observed_ids())
+                    },
+                )
+            }
+        }?;
         self.expected = document.into_bytes().into_boxed_slice();
         if let Some(data) = replacement {
             self.data = data;

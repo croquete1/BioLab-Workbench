@@ -119,6 +119,14 @@ O código 0 indica que a observação foi concluída, incluindo quando há confl
 
 **Compatibilidade e retoma.** Mantém-se o formato v1. Se uma fila antiga for recusada, não edite os identificadores nem reconstrua uma guarda. Conserve a fila, o bloqueio, as áreas e as capturas, confronte-os com a última referência de confiança e trate qualquer trabalho novo numa fila e raiz distintas. Mesmo um relatório sem conflitos não confirma custódia, integridade das saídas ou saída dos processos.
 
+### Reutilização de um identificador ao gravar
+
+Depois de remover uma área, pode faltar a confirmação da libertação. O sistema de ficheiros pode atribuir de imediato o número da pasta ou do marcador a um temporário da fila. Esse temporário não pode tornar-se o novo documento enquanto a associação se mantiver.
+
+A [publicação](../src/queue/storage/replacement.rs) confere o objeto antes de escrever. Se o número estiver reservado, retira só o nome do temporário próprio depois de confirmar a identidade e o conteúdo vazio. Mantém o ficheiro aberto até escolher outro objeto ou esgotar os 128 nomes, contando também os ocupados. Uma alteração, falha de remoção ou falta de candidato impede a gravação. Nenhuma decisão é repetida. O documento escolhido volta a ser conferido antes da substituição.
+
+A tarefa cuja área falta continua assinalada. O cancelamento de outra tarefa conserva essa associação. Um identificador repetido num documento já publicado continua a impedir a reabertura.
+
 ### Perda de todas as guardas de áreas com nome
 
 **Objetivo.** Deixar de repetir uma entrega incerta e documentar o destino de cada tentativa. Conservar todas as associações, mesmo quando há um cancelamento terminal. Nenhum passo deste procedimento autoriza remover, mover ou reutilizar áreas. Para novas saídas descartáveis escolha à partida a [fila transitória](QUEUE.md#escritas-transitórias-após-perda-do-dono).

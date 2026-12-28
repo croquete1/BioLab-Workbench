@@ -19,6 +19,8 @@ Atualizado a 2026-12-28. Consulte os critérios no [roadmap](ROADMAP.md) e as en
 
 ### Desenvolvimento em curso
 
+Em `2f581ccb`, o estado Linux falhou nos três perfis Rust. Uma [reprodução local](https://github.com/croquete1/BioLab-Workbench/pull/597#issuecomment-8152896243) passou em memória mas encontrou duas recusas inesperadas no disco. A [escolha do temporário](QUEUE-RECOVERY.md#reutilização-de-um-identificador-ao-gravar) passa a evitar os números de objetos ainda associados. A verificação de identidades na leitura mantém-se obrigatória. Cada revisão exige confirmação em disco e em memória.
+
 Na F02.2, o [PR #597](https://github.com/croquete1/BioLab-Workbench/pull/597) separa a [criação e a revisão da fila simples](F02.md#rever-uma-fila-simples). Uma abertura desatualizada podia sobrepor-se à recuperação de outro dono. A correção confere a origem e os bytes antes da gravação e da reconciliação em lote. O registo de uma fila transitória impede iniciar outra fila sobre o documento em falta. A [validação local](VALIDATION.md#supervisão-nativa-da-fila) exige mais 25 regressões da fila simples e 20 da fila transitória em ambos os sistemas. As contagens de fecho mantêm-se até à integração e validação na main.
 
 [Reserva #596](https://github.com/croquete1/BioLab-Workbench/issues/596) pelo agente em `codex/f02-nucleo-supervisao`. Base `3fe165864e1b462945108f52d96b500f66a8a243`. Integra a preparação anterior das #9 e #11 até `48495a7d77ada209e6339b45eff0d7bfa7c565d1`. Âmbito em `src/`, `examples/`, módulos de inventário e validação em `scripts/`, testes, documentação e cobertura. O proprietário solicitou a publicação no GitHub. Revisão técnica por agente, sem independência.

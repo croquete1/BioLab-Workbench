@@ -81,7 +81,7 @@ class RustCITests(unittest.TestCase):
                 totals = ci.verify_output(fixture(platform, grow=grow), platform)
                 self.assertEqual(len(totals), 15)
                 self.assertEqual(sum(value[1] for value in totals.values()), 8)
-                self.assertEqual(totals['src/lib.rs'][0], (135 if platform == 'linux' else 137) + int(grow))
+                self.assertEqual(totals['src/lib.rs'][0], (138 if platform == 'linux' else 140) + int(grow))
                 self.assertEqual(totals['src/main.rs'], (20, 0))
                 self.assertEqual(totals['tests/queue.rs'][0], 62 if platform == 'linux' else 60)
                 self.assertEqual(totals['tests/exchange_process.rs'][0], 69)
@@ -160,7 +160,7 @@ class RustCITests(unittest.TestCase):
             run.assert_not_called()
 
     def test_success_identity_baselines_and_platform_differences(self):
-        for platform, expected in (('linux', 566), ('win32', 563)):
+        for platform, expected in (('linux', 569), ('win32', 566)):
             required = ci.required_successes(platform)
             self.assertEqual(set(required), set(ci.MIN_PASSED))
             self.assertEqual(sum(map(len, required.values())), expected)
@@ -245,6 +245,9 @@ class RustCITests(unittest.TestCase):
                          'scratch::review::equal_counts_and_pending_attempts_do_not_cover_a_changed_key_or_slot_listing',
                          'scratch::review::shared_layout_change_stops_a_batch_but_metadata_remains_available_during_delivery',
                          'scratch::review::shared_metadata_loses_its_opening_when_delivery_is_replaced',
+                         'queue::storage::replacement::tests::a_rejected_candidate_with_unexpected_bytes_is_preserved_and_stops_selection',
+                         'queue::storage::replacement::tests::occupied_names_and_recycled_ids_share_the_original_budget_without_replay',
+                         'queue::storage::replacement::tests::recycled_objects_are_held_empty_until_a_distinct_publication_is_ready',
                          'queue::tracked::identities::a_new_batch_cannot_claim_an_existing_object_or_any_part_of_its_storage',
                          'tracked::storage::observed_queue_objects_cannot_double_as_retained_folders_or_markers',
                          'bindings::a_released_object_can_be_reused_in_a_later_snapshot_but_not_while_retained',
