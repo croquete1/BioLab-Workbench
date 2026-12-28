@@ -144,7 +144,15 @@ impl Queue {
         root: &Path,
         owners: &[CustodiedAttempt],
     ) -> Result<CustodyReport, ReleaseError> {
-        let by_attempt = index(self, owners.iter())?;
+        self.inspect_originals(root, owners.iter())
+    }
+
+    pub(crate) fn inspect_originals<'a>(
+        &self,
+        root: &Path,
+        owners: impl ExactSizeIterator<Item = &'a CustodiedAttempt>,
+    ) -> Result<CustodyReport, ReleaseError> {
+        let by_attempt = index(self, owners)?;
         let report = self.inspect_areas(root)?;
         let mut attempts = Vec::new();
         for row in report.areas {

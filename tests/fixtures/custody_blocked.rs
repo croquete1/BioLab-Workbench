@@ -4,6 +4,8 @@
 
 #[path = "custody_continuation.rs"]
 mod continuation;
+#[path = "custodian_refusal.rs"]
+mod custodian;
 
 use biolab_core::queue::history::{Capture, ComparisonKind, RecoveryHistory};
 use biolab_core::queue::{AreaStatus, ProcessCleanup, Queue, State};

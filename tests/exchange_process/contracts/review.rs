@@ -9,9 +9,7 @@ use biolab_core::queue::{
 };
 use std::fs;
 
-#[path = "../../../examples/support/fixture_log.rs"]
-mod envelope;
-use envelope::pack;
+use super::envelope::pack;
 
 struct Recorded {
     site: Site,

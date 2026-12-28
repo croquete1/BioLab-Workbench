@@ -181,7 +181,7 @@ impl Queue {
         owners: &'a mut [CustodiedAttempt],
         requests: &[ReconcileRequest],
     ) -> Result<Reconciliation<'a>, BatchError> {
-        self.prepare_custody_batch(root, owners, requests, false)
+        self.prepare_custody_batch(root, owners.iter_mut(), requests, false)
     }
 
     /// Continuar explicitamente uma remoção recusada pelo SO. Exige pelo
@@ -193,13 +193,13 @@ impl Queue {
         owners: &'a mut [CustodiedAttempt],
         requests: &[ReconcileRequest],
     ) -> Result<Reconciliation<'a>, BatchError> {
-        self.prepare_custody_batch(root, owners, requests, true)
+        self.prepare_custody_batch(root, owners.iter_mut(), requests, true)
     }
 
-    fn prepare_custody_batch<'a>(
+    pub(crate) fn prepare_custody_batch<'a>(
         &self,
         root: &Path,
-        owners: &'a mut [CustodiedAttempt],
+        owners: impl ExactSizeIterator<Item = &'a mut CustodiedAttempt>,
         requests: &[ReconcileRequest],
         after_refusal: bool,
     ) -> Result<Reconciliation<'a>, BatchError> {
@@ -212,7 +212,7 @@ impl Queue {
         let root = std::path::absolute(root).map_err(QueueError::Io)?;
         self.check_root(&root)?;
         self.check_document()?;
-        let mut available = index(self, owners.iter_mut())?;
+        let mut available = index(self, owners)?;
         let mut jobs = BTreeSet::new();
         let mut operations = BTreeMap::new();
         for &ReconcileRequest { id, action } in requests {

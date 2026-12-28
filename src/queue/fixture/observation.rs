@@ -74,6 +74,14 @@ impl FixtureAttempt {
         self.owner.attempt_id()
     }
 
+    pub(super) fn custody(&self) -> &CustodiedAttempt {
+        &self.owner
+    }
+
+    pub(super) fn custody_mut(&mut self) -> &mut CustodiedAttempt {
+        &mut self.owner
+    }
+
     pub fn descriptor(&self) -> &AdapterDescriptor {
         &self.descriptor
     }
@@ -124,7 +132,22 @@ pub struct FixtureObservation<'a> {
     reply: Reply,
 }
 
+pub(super) struct VerifiedCompletion {
+    end: ProcessEnd,
+    reply: Reply,
+}
+
 impl Completion<'_> {
+    pub(super) fn verify(
+        self,
+        tree: ProcessCleanup,
+        request: &Request,
+    ) -> Result<VerifiedCompletion, ReleaseError> {
+        tree.require_empty().map_err(ReleaseError::Observation)?;
+        let (end, reply) = self.classify(request);
+        Ok(VerifiedCompletion { end, reply })
+    }
+
     pub(in crate::queue) fn classify(self, request: &Request) -> (ProcessEnd, Reply) {
         match self {
             Completion::LaunchFailed => (ProcessEnd::LaunchFailed, Reply::NotExpected),
@@ -156,13 +179,16 @@ impl<'a> PendingFixture<'a> {
         tree: ProcessCleanup,
         completion: Completion<'_>,
     ) -> Result<FixtureObservation<'a>, FixtureError> {
-        tree.require_empty().map_err(ReleaseError::Observation)?;
-        let (end, reply) = completion.classify(&self.0.request);
-        Ok(FixtureObservation {
+        let verified = completion.verify(tree, &self.0.request)?;
+        Ok(self.bind(verified))
+    }
+
+    pub(super) fn bind(self, verified: VerifiedCompletion) -> FixtureObservation<'a> {
+        FixtureObservation {
             attempt: self.0,
-            end,
-            reply,
-        })
+            end: verified.end,
+            reply: verified.reply,
+        }
     }
 }
 

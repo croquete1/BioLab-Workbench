@@ -137,6 +137,10 @@ impl FixtureContracts {
         if !(1..=MAX_PAIRS).contains(&count) {
             return Err(FixtureError::BatchSize);
         }
+        self.check_origin(queue)
+    }
+
+    pub(super) fn check_origin(&self, queue: &Queue) -> Result<(), FixtureError> {
         let tracking = queue.tracking().ok_or(QueueError::BindingMismatch)?;
         if self.path != queue.storage_path()
             || self.site != queue.storage_site()

@@ -708,12 +708,16 @@ impl Queue {
             .ok_or(QueueError::BindingMismatch)
     }
 
+    pub(super) fn retain_storage_parent(&self) -> Result<ObjectReference, QueueError> {
+        let parent = self.path.parent().ok_or(QueueError::DocumentChanged)?;
+        ObjectReference::directory(parent, self.storage_site().parent)
+            .map_err(|_| QueueError::DocumentChanged)
+    }
+
     pub(super) fn into_review_storage(self) -> Result<ReviewStorage, QueueError> {
         let origin = self.storage_origin()?;
-        let parent = self.path.parent().ok_or(QueueError::DocumentChanged)?;
         Ok(ReviewStorage {
-            _parent: ObjectReference::directory(parent, origin.site.parent)
-                .map_err(|_| QueueError::DocumentChanged)?,
+            _parent: self.retain_storage_parent()?,
             _document: ObjectReference::file(&self.path, origin.file)
                 .map_err(|_| QueueError::DocumentChanged)?,
             _marker: ObjectReference::file(&LockGuard::path(&self.path), origin.site.lock)
