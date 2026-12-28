@@ -1230,6 +1230,17 @@ fn parse_number(value: &str, max: u64) -> Option<u64> {
     crate::adapter::parse_canonical_integer(value, max)
 }
 
+/// Admite zero apenas como a versão inicial de uma tarefa por arrancar.
+pub fn parse_job_version(text: &str) -> Option<crate::recovery::AttemptId> {
+    let (id, number) = text.split_once('/')?;
+    let job_id = parse_number(id, MAX_JOB_ID)?;
+    let attempt = parse_number(number, u64::from(MAX_ATTEMPTS))?;
+    (job_id != 0).then_some(crate::recovery::AttemptId {
+        job_id,
+        attempt: attempt as u32,
+    })
+}
+
 /// Tentativa a conferir antes da reabertura. Não inclui chaves ou caminhos.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct PendingAttempt {

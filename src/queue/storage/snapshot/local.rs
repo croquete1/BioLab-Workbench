@@ -14,8 +14,9 @@ use crate::queue::{
         read_opened, scratch_header, storage_parent, verify_bytes, Checkpoint, FileId, Image,
         StorageSite,
     },
-    LockGuard, PendingAttempt, Queue, QueueError, ReopeningSummary,
+    Job, LockGuard, PendingAttempt, Queue, QueueError, ReopeningSummary,
 };
+use crate::recovery::AttemptId;
 use crate::workspace::directory_id;
 use std::fs::File;
 use std::path::{Path, PathBuf};
@@ -197,6 +198,24 @@ impl ScratchReopeningReview {
         (&self.originals.path, &self.originals.root)
     }
 
+    pub(in crate::queue) fn original_jobs(&self) -> Result<Vec<Job>, QueueError> {
+        Ok(Document::parse(&self.originals.bytes)?.jobs)
+    }
+
+    pub(in crate::queue) fn matches_origin(
+        &self,
+        path: &Path,
+        root: FileId,
+        site: StorageSite,
+        kind: &Kind,
+    ) -> bool {
+        self.originals.path == path
+            && self
+                .originals
+                .bytes
+                .starts_with(scratch_header(root, site, kind).as_bytes())
+    }
+
     pub(in crate::queue::storage) fn check_pair(
         &self,
         path: &Path,
@@ -247,6 +266,29 @@ pub fn inspect_local(path: &Path, root: &Path) -> Result<ScratchInspection, Queu
     })
 }
 
+/// A versão zero distingue a espera inicial de uma tentativa reposta em fila.
+/// A lista não inclui chaves e é observada no mesmo instante que o registo.
+#[derive(Debug, PartialEq, Eq)]
+pub struct WaitingInspection {
+    pub publication: PublicationReview,
+    pub waiting: Vec<AttemptId>,
+}
+
+pub fn inspect_waiting(path: &Path, root: &Path) -> Result<WaitingInspection, QueueError> {
+    observe(path, root, |doc, located, local| WaitingInspection {
+        publication: PublicationReview::new(doc, located, Some(local)),
+        waiting: doc
+            .jobs
+            .iter()
+            .filter(|job| job.state == crate::queue::State::Queued)
+            .map(|job| AttemptId {
+                job_id: job.id,
+                attempt: job.attempts,
+            })
+            .collect(),
+    })
+}
+
 /// Identifica a alteração pendente numa única observação local. Nunca
 /// liquida o registo, escreve no documento ou conserva o bloqueio.
 pub fn review_local_publication(path: &Path, root: &Path) -> Result<PublicationReview, QueueError> {
@@ -262,6 +304,19 @@ pub fn check_local_reopening(
     root: &Path,
     previous: &[u8],
 ) -> Result<Option<ReopeningSummary>, QueueError> {
+    compare_settled(path, root, previous, |_, jobs, _, current, replaced| {
+        let summary = compare_reopening(jobs, current)?;
+        // A reabertura só substitui a fila se interromper tentativas.
+        (replaced == (summary.running_to_interrupted > 0)).then_some(summary)
+    })
+}
+
+pub(in crate::queue) fn compare_settled<T>(
+    path: &Path,
+    root: &Path,
+    previous: &[u8],
+    compare: impl FnOnce(ScratchSummary, Vec<Job>, ScratchSummary, &[Job], bool) -> Option<T>,
+) -> Result<Option<T>, QueueError> {
     let Some((prior, original)) = pair(previous)? else {
         return Ok(None);
     };
@@ -274,10 +329,13 @@ pub fn check_local_reopening(
         {
             return None;
         }
-        let summary = compare_reopening(prior.jobs, &doc.jobs)?;
-        // A reabertura só substitui a fila se interromper tentativas.
-        let replaced = original.file != located.file;
-        (replaced == (summary.running_to_interrupted > 0)).then_some(summary)
+        compare(
+            prior.summary(original.position),
+            prior.jobs,
+            doc.summary(located.position),
+            &doc.jobs,
+            original.file != located.file,
+        )
     })
 }
 

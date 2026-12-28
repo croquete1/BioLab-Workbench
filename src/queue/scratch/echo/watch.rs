@@ -165,6 +165,19 @@ impl EchoWatch<'_> {
             None => Err(RecoveryError::ProcessesRemaining.into()),
         }
     }
+
+    pub(in crate::queue::scratch) fn check_recovery(
+        &mut self,
+        review: &super::ScratchReopeningReview,
+        job: &Job,
+    ) -> Result<(), ScratchError> {
+        if !review.matches_origin(&self.path, self.root, self.site, &self.kind)
+            || self.target != *job
+        {
+            return Err(ScratchError::Selection);
+        }
+        self.require_success()
+    }
 }
 
 impl EchoQueue {

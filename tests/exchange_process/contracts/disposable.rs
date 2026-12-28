@@ -1,6 +1,8 @@
 //! Provas com um só registo de estado. Apenas o observador conhece o processo.
 #[path = "shared.rs"]
 mod shared;
+#[path = "supervised_recovery.rs"]
+mod supervised_recovery;
 use super::limits::{probe, BOUNDED};
 use super::{State, EMPTY};
 use crate::{finish_before, fixture_command, ChildGuard, Invocation};
@@ -452,7 +454,10 @@ const ACTIVE_TEST: &str =
     "contracts::disposable::a_live_worker_blocks_retry_after_the_last_storage_guard_is_killed";
 
 fn dispatch_and_wait(test: &str) -> ! {
-    assert!(matches!(test, TEST | ACTIVE_TEST));
+    assert!(matches!(
+        test,
+        TEST | ACTIVE_TEST | supervised_recovery::CASE
+    ));
     assert!(std::env::args().skip(1).eq(["--exact", test]));
     let mut store = EchoQueue::open(Path::new("state"), Path::new("slots"), &contract()).unwrap();
     let mut task = store.start(&[1]).unwrap().pop().unwrap();
@@ -735,6 +740,11 @@ fn witnessed_loss(test: &str, owner_first: bool) {
         job_id: 1,
         attempt: 1,
     };
+    if test == supervised_recovery::CASE {
+        kill_storage(owner, &store);
+        supervised_recovery::recover(&store, id, watch, signal, channel);
+        return;
+    }
     let stale = if owner_first {
         kill_storage(owner, &store);
         let mut reopened = store.open();
@@ -800,6 +810,10 @@ fn witnessed_loss(test: &str, owner_first: bool) {
     assert!(queue
         .retry_watched(&mut [(&latest, &mut watch, EMPTY)])
         .is_err());
+    finish_recovered_task(&store, queue);
+}
+
+fn finish_recovered_task(store: &Store, mut queue: EchoQueue) {
     let mut next = queue.start(&[1]).unwrap().pop().unwrap();
     let request = queue.issue(&mut next).unwrap();
     assert_eq!(request.request_id, 2);

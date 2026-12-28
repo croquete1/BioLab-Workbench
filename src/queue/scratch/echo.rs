@@ -46,11 +46,15 @@ pub struct EchoContract {
 }
 
 impl EchoContract {
+    pub(super) fn pinned() -> Result<Self, crate::queue::QueueError> {
+        Self::parse(crate::SCHEMA_VERSION, PINNED, PINNED)
+            .map_err(|_| crate::queue::QueueError::BindingMismatch)
+    }
+
     pub(in crate::queue) fn compiled_pin_matches(
         pin: &str,
     ) -> Result<bool, crate::queue::QueueError> {
-        let contract = Self::parse(crate::SCHEMA_VERSION, PINNED, PINNED)
-            .map_err(|_| crate::queue::QueueError::BindingMismatch)?;
+        let contract = Self::pinned()?;
         Ok(contract.descriptor.artifact_sha256 == pin)
     }
 
@@ -107,7 +111,7 @@ impl EchoAttempt {
 /// A API de escrita livre não é exposta. O sucesso exige o fim do processo,
 /// a árvore vazia, uma resposta completa e a releitura da entrega original.
 pub struct EchoQueue {
-    store: ScratchQueue,
+    pub(super) store: ScratchQueue,
     confirmed_here: BTreeSet<AttemptId>,
     shared: Option<shared::Shared>,
     descriptor: AdapterDescriptor,
@@ -128,8 +132,15 @@ impl EchoQueue {
         review: ScratchReopeningReview,
         contract: &EchoContract,
     ) -> Result<Self, ScratchError> {
+        Self::open_plan(&review, contract)
+    }
+
+    pub(super) fn open_plan(
+        review: &ScratchReopeningReview,
+        contract: &EchoContract,
+    ) -> Result<Self, ScratchError> {
         let (path, root) = review.paths();
-        let opening = Opening::Reviewed(&review);
+        let opening = Opening::Reviewed(review);
         if review.publication().summary.shared {
             Self::acquire_shared(path, root, contract, opening)
         } else {

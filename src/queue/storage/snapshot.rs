@@ -3,9 +3,11 @@ mod local;
 use super::{checkpoint, parse_document, serialize, FileId, Job, QueueError, MAX_FILE_BYTES};
 use crate::queue::{parse_number, scratch, State};
 pub use checkpoint::{AttemptChange, PublicationChange};
+pub(in crate::queue) use local::compare_settled;
 pub use local::{
-    check_local_reopening, inspect_local, review_local_publication, review_reopening,
-    LocalObservation, ScratchInspection, ScratchReopeningReview,
+    check_local_reopening, inspect_local, inspect_waiting, review_local_publication,
+    review_reopening, LocalObservation, ScratchInspection, ScratchReopeningReview,
+    WaitingInspection,
 };
 
 const MAX_HEADER: usize = 256;
@@ -162,12 +164,30 @@ impl<'a> Document<'a> {
     }
 
     fn summary(&self, publication: Publication) -> ScratchSummary {
-        let mut summary = ScratchSummary {
-            version: self.version,
-            echo: self.pin.is_some(),
-            shared: self.site.delivery.is_some(),
+        ScratchSummary::from_jobs(
+            self.version,
+            self.pin.is_some(),
+            self.site.delivery.is_some(),
             publication,
-            job_count: self.jobs.len(),
+            &self.jobs,
+        )
+    }
+}
+
+impl ScratchSummary {
+    pub(in crate::queue) fn from_jobs(
+        version: u8,
+        echo: bool,
+        shared: bool,
+        publication: Publication,
+        jobs: &[Job],
+    ) -> Self {
+        let mut summary = ScratchSummary {
+            version,
+            echo,
+            shared,
+            publication,
+            job_count: jobs.len(),
             queued: 0,
             running: 0,
             interrupted: 0,
@@ -176,7 +196,7 @@ impl<'a> Document<'a> {
             cancelled: 0,
             total_attempts: 0,
         };
-        for job in &self.jobs {
+        for job in jobs {
             summary.total_attempts += u64::from(job.attempts);
             match job.state {
                 State::Queued => summary.queued += 1,

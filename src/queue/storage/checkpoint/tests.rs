@@ -1,3 +1,5 @@
+mod decision;
+
 use super::*;
 use crate::queue::scratch::{
     check_local_reopening, inspect_local, review_local_publication, review_publication,
@@ -15,6 +17,9 @@ enum Stop {
     RefuseRename,
     Before,
     After,
+    SecondBefore,
+    SecondAfter,
+    SecondRefusal,
 }
 
 thread_local! {
@@ -30,13 +35,41 @@ pub(super) fn prepared() -> Result<(), QueueError> {
     }
 }
 pub(super) fn settling() {
-    if STOP.get() == Stop::After {
-        process::exit(73);
+    match STOP.get() {
+        Stop::After => process::exit(73),
+        Stop::SecondBefore => STOP.set(Stop::Before),
+        Stop::SecondAfter => STOP.set(Stop::After),
+        Stop::SecondRefusal => STOP.set(Stop::RefuseRename),
+        _ => {}
     }
 }
 
 const TEST: &str = "queue::storage::checkpoint::tests::owner_exit_either_side_of_rename_uses_only_the_visible_image";
 const CHILD: &str = "BIOLAB_TEST_SCRATCH_PUBLICATION";
+
+fn run_child(test: &str, point: &str, root: &Path) -> Option<i32> {
+    use std::time::{Duration, Instant};
+    let mut child = Command::new(std::env::current_exe().unwrap())
+        .args(["--exact", test])
+        .env(CHILD, point)
+        .current_dir(root)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .spawn()
+        .unwrap();
+    let deadline = Instant::now() + Duration::from_secs(30);
+    loop {
+        match child.try_wait() {
+            Ok(Some(status)) => return status.code(),
+            Ok(None) if Instant::now() < deadline => std::thread::sleep(Duration::from_millis(10)),
+            _ => {
+                let _ = child.kill();
+                child.wait().unwrap();
+                panic!("não foi possível confirmar a saída do processo de teste");
+            }
+        }
+    }
+}
 
 fn crash(point: &str) -> ! {
     assert!(std::env::args().skip(1).eq(["--exact", TEST]));
@@ -80,15 +113,7 @@ fn owner_exit_either_side_of_rename_uses_only_the_visible_image() {
         let root = owner.path().join("root");
         let queue = owner.path().join("queue");
         fs::create_dir(&root).unwrap();
-        let status = Command::new(std::env::current_exe().unwrap())
-            .args(["--exact", TEST])
-            .env(CHILD, point)
-            .current_dir(owner.path())
-            .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .status()
-            .unwrap();
-        assert_eq!(status.code(), Some(code));
+        assert_eq!(run_child(TEST, point, owner.path()), Some(code));
         let record = fs::read_to_string(path(&queue)).unwrap();
         assert_eq!(record.matches("biolab-scratch-queue").count(), 2);
         let residue = fs::read_dir(owner.path())

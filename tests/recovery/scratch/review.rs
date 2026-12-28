@@ -1,3 +1,6 @@
+#[path = "review/session.rs"]
+mod session;
+
 use super::{ProcessCleanup, QueueError, ScratchError, ScratchQueue, Site, State};
 use biolab_core::queue::scratch::{
     echo::{EchoContract, EchoQueue},

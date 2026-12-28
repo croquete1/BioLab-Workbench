@@ -4,10 +4,11 @@
 //! de escritores concorrentes. A capacidade cobre apenas os objetos desta
 //! fila. Nenhuma operação adota ficheiros preexistentes ou apaga por nome.
 pub use super::storage::snapshot::{
-    check_local_reopening, check_publication, describe_document, inspect_local,
+    check_local_reopening, check_publication, describe_document, inspect_local, inspect_waiting,
     review_local_publication, review_publication, review_reopening, AttemptChange,
     LocalObservation, Publication, PublicationChange, PublicationReview, ScratchInspection,
-    ScratchReopeningReview, ScratchSummary, MAX_DOCUMENT_BYTES, MAX_PUBLICATION_BYTES,
+    ScratchReopeningReview, ScratchSummary, WaitingInspection, MAX_DOCUMENT_BYTES,
+    MAX_PUBLICATION_BYTES,
 };
 pub use super::PendingAttempt;
 
@@ -15,6 +16,11 @@ pub use super::PendingAttempt;
 pub mod allocation;
 pub mod echo;
 mod lease;
+mod recovery;
+pub use recovery::{
+    check_recovery_decision, RecoveryAction, RecoveryChange, RecoveryComparison, RecoveryFailure,
+    RecoveryMatch, RecoveryPlan, RecoveryReceipt, RecoveryStage,
+};
 mod slot;
 #[cfg(test)]
 mod tests;
@@ -280,14 +286,12 @@ impl ScratchQueue {
     /// Consome a revisão local. Uma alteração da publicação, incluindo do
     /// registo isolado, exige nova observação antes de gravar interrupções.
     pub fn open_reviewed(review: ScratchReopeningReview) -> Result<Self, ScratchError> {
+        Self::open_plan(&review)
+    }
+
+    fn open_plan(review: &ScratchReopeningReview) -> Result<Self, ScratchError> {
         let (path, root) = review.paths();
-        Self::acquire(
-            path,
-            root,
-            Opening::Reviewed(&review),
-            Kind::RoundTrip,
-            None,
-        )
+        Self::acquire(path, root, Opening::Reviewed(review), Kind::RoundTrip, None)
     }
 
     fn acquire(
@@ -514,6 +518,10 @@ impl ScratchQueue {
     /// publicação, inclusive de outra tarefa, invalida a observação.
     pub fn review(&mut self, id: AttemptId) -> Result<LossReview, ScratchError> {
         self.check()?;
+        self.review_interrupted(id)
+    }
+
+    fn review_interrupted(&self, id: AttemptId) -> Result<LossReview, ScratchError> {
         let job = self
             .queue
             .current_attempt(id.job_id, id.attempt, Some(self.adapter))?;
