@@ -1,0 +1,208 @@
+"""F06.3 — geometria das vistas autónomas com exemplos exclusivamente sintéticos."""
+from pathlib import Path
+import unittest
+
+from scripts import (demo_panel, hardware_compare, report_audit_compare,
+                     report_audit_contract, report_audit_view, report_style, workspace_package)
+from tests.browser_support import BrowserDirectory
+from tests.e2e_keyboard import Browser
+
+
+def examples():
+    package = workspace_package.contents()
+    report = report_audit_contract.decode_report(workspace_package.example_diagnostic())
+    comparison = report_audit_compare.compare(report, report)
+    inventory = hardware_compare.build_comparison({
+        'schema_version': 1,
+        'previous': demo_panel.fixture_inventory(),
+        'current': demo_panel.fixture_inventory(),
+    })
+    return {
+        'notebook': package['notebook.html'],
+        'dossier': package['dossier-exemplo.html'],
+        'demo': demo_panel.render_panel().encode('utf-8'),
+        'inventory': hardware_compare.render_html(inventory).encode('utf-8'),
+        'audit': report_audit_view.render_html(report).encode('utf-8'),
+        'comparison': report_audit_compare.render(comparison, 'html'),
+    }
+
+
+GEOMETRY = """(() => {
+  const box = el => el.getBoundingClientRect();
+  const sections = [...document.querySelectorAll('section')];
+  const viewport = document.documentElement.clientWidth;
+  return {
+    overflow: document.documentElement.scrollWidth - viewport,
+    gutter: Math.round(box(sections[0]).left),
+    right: Math.round(viewport - box(sections[0]).right),
+    panels: sections.map(el => {
+      const css = getComputedStyle(el);
+      return [css.padding, css.borderWidth, css.borderRadius,
+              Math.round(box(el.firstElementChild).top - box(el).top),
+              Math.round(box(el).bottom - box(el.lastElementChild).bottom)];
+    }),
+    clips: [...document.querySelectorAll('.table-scroll')].filter(el =>
+      box(el.querySelector('caption')).width > el.clientWidth + 1).length,
+    small: [...document.querySelectorAll('input, button, select, nav a, summary')]
+      .filter(el => el.getClientRects().length && Math.min(box(el).height, box(el).width) < 44).length,
+    externals: performance.getEntriesByType('resource').length
+  };
+})()"""
+
+
+class LocalDesignTests(unittest.TestCase):
+    def test_self_contained_shared_styles(self):
+        for name, data in examples().items():
+            with self.subTest(view=name):
+                html = data.decode('utf-8')
+                self.assertEqual(html.count('<style>'), 1)
+                css = html.split('<style>', 1)[1].split('</style>', 1)[0].strip()
+                # O caderno também funciona diretamente a partir do checkout.
+                self.assertTrue(css.startswith(report_style.BASE))
+                self.assertNotIn('@import', css)
+                self.assertNotIn('url(', css)
+                if name != 'notebook':
+                    self.assertTrue(css.startswith(report_style.REPORT))
+                    self.assertNotIn('<script', html)
+
+    def test_reflow_controls_and_print(self):
+        with BrowserDirectory(prefix='biolab-layout-') as directory:
+            browser = Browser(directory)
+            try:
+                for name, data in examples().items():
+                    page = Path(directory) / (name + '.html')
+                    page.write_bytes(data)
+                    for width, inset in ((320, 12), (768, 16), (1280, 16)):
+                        with self.subTest(view=name, width=width):
+                            tools = browser.open(page, width, height=900)
+                            geometry = tools.evaluate(GEOMETRY)
+                            self.assertEqual(geometry['overflow'], 0)
+                            self.assertEqual(geometry['clips'], 0)
+                            self.assertEqual(geometry['small'], 0)
+                            self.assertEqual(geometry['externals'], 0)
+                            if width <= 768:
+                                self.assertEqual(geometry['gutter'], inset)
+                            self.assertAlmostEqual(geometry['gutter'], geometry['right'], delta=1)
+                            self.assertTrue(geometry['panels'])
+                            for panel in geometry['panels']:
+                                self.assertEqual(panel, [f'{inset}px', '1px', '8px',
+                                                         inset + 1, inset + 1])
+                            if name == 'notebook':
+                                self.check_editor(tools, width, inset)
+                            if name == 'demo':
+                                self.check_anchor(tools)
+                    with self.subTest(view=name, media='print'):
+                        self.check_print(browser.open(page, 720))
+            finally:
+                browser.close()
+
+    def check_anchor(self, tools):
+        self.assertTrue(tools.evaluate("""(async () => {
+          document.querySelector('a[href="#inventario"]').click();
+          await new Promise(resolve => requestAnimationFrame(() => resolve()));
+          const target = document.querySelector('#inventario');
+          const css = getComputedStyle(target);
+          const ring = parseFloat(css.outlineOffset) + parseFloat(css.outlineWidth);
+          return document.activeElement === target && ring >= 6
+              && target.getBoundingClientRect().top >= ring;
+        })()""", await_promise=True))
+
+    def check_editor(self, tools, width, inset):
+        # A escolha do ficheiro inicia logo a importação. O modo deve antecedê-la.
+        result = tools.evaluate("""(() => {
+          const byId = id => document.getElementById(id);
+          const box = id => byId(id).getBoundingClientRect();
+          byId('pesquisa').focus();
+          const style = getComputedStyle(byId('pesquisa'));
+          const ring = parseFloat(style.outlineOffset) + parseFloat(style.outlineWidth);
+          const label = byId('pesquisa').labels[0].getBoundingClientRect();
+          const edit = byId('editor').closest('section').getBoundingClientRect();
+          const list = byId('registos').closest('section').getBoundingClientRect();
+          return {
+            modeFirst: !!(byId('modo-importacao').compareDocumentPosition(byId('importar'))
+                          & Node.DOCUMENT_POSITION_FOLLOWING),
+            labelGap: box('pesquisa').top - label.bottom - ring,
+            fileAligned: box('importar').bottom === box('modo-importacao').bottom,
+            ring,
+            controlsAligned: box('titulo').top === box('pesquisa').top,
+            panelGap: Math.round(list.top > edit.top ? list.top - edit.bottom : list.left - edit.right),
+            historyAligned: box('desfazer').top === box('refazer').top,
+            batchHidden: !byId('lote').getClientRects().length,
+            phaseAlongside: box('titulo').top === box('fase').top
+          };
+        })()""")
+        self.assertTrue(result['modeFirst'])
+        self.assertGreaterEqual(result['labelGap'], 1)
+        self.assertGreaterEqual(result['ring'], 6)
+        self.assertEqual(result['panelGap'], inset)
+        self.assertTrue(result['historyAligned'])
+        self.assertTrue(result['batchHidden'])
+        if width >= 768:
+            self.assertTrue(result['fileAligned'])
+        if width == 1280:
+            self.assertTrue(result['controlsAligned'])
+            self.assertTrue(result['phaseAlongside'])
+
+    def test_mobile_feedback_filters_and_history(self):
+        with BrowserDirectory(prefix='biolab-feedback-') as directory:
+            page = Path(directory) / 'notebook.html'
+            page.write_bytes(workspace_package.contents()['notebook.html'])
+            browser = Browser(directory)
+            try:
+                tools = browser.open(page, 320, height=700)
+                results = tools.evaluate("""(() => {
+                  const el = id => document.getElementById(id);
+                  const mode = el('modo-importacao');
+                  const normal = mode.getBoundingClientRect().height;
+                  mode.value = 'append';
+                  const wraps = mode.getBoundingClientRect().height > normal
+                      && getComputedStyle(mode).whiteSpace === 'normal';
+                  const batch = () => !el('lote').hidden && !el('alterar-lote').disabled;
+                  const search = text => {
+                    el('pesquisa').value = text;
+                    el('pesquisa').dispatchEvent(new Event('input'));
+                    return el('contagem').textContent;
+                  };
+                  const feedback = id => {
+                    const status = el('status');
+                    const rect = status.getBoundingClientRect();
+                    return status.closest('[role=status]').id === id && !!status.textContent
+                        && rect.top >= 0 && rect.bottom <= innerHeight;
+                  };
+                  el('titulo').value = 'Registo';
+                  el('objetivo').value = 'Verificar a interface';
+                  el('guardar').focus();
+                  el('guardar').click();
+                  const saved = feedback('aviso-editor') && batch();
+                  const empty = search('ausente') === '(0/1)' && el('lote').hidden
+                      && el('alterar-lote').disabled && el('lista').innerText.length > 0;
+                  const restored = search('registo') === '(1/1)' && batch();
+                  el('desfazer').click();
+                  const undo = feedback('aviso-ficheiros') && !batch() && !el('refazer').disabled;
+                  el('refazer').click();
+                  const redo = batch() && el('lista').querySelector('.remove').innerText.length > 0;
+                  el('titulo').value = 'Em curso';
+                  el('alterar-lote').click();
+                  const blocked = feedback('aviso-registos') && !el('status').classList.contains('info')
+                      && el('titulo').value === 'Em curso';
+                  return {wraps, saved, empty, restored, undo, redo, blocked};
+                })()""")
+                for name, result in results.items():
+                    with self.subTest(state=name):
+                        self.assertTrue(result)
+            finally:
+                browser.close()
+
+    def check_print(self, tools):
+        tools.call('Emulation.setEmulatedMedia', media='print')
+        try:
+            self.assertTrue(tools.evaluate("""[...document.querySelectorAll('nav, button')]
+                .every(el => !el.getClientRects().length)"""))
+            self.assertTrue(tools.evaluate("""[...document.querySelectorAll('.table-scroll')]
+                .every(el => el.scrollWidth <= el.clientWidth)"""))
+        finally:
+            tools.call('Emulation.setEmulatedMedia', media='')
+
+
+if __name__ == '__main__':
+    unittest.main()

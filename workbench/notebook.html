@@ -6,25 +6,216 @@
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; connect-src 'none'; object-src 'none'">
 <title>BioLab Workbench — Caderno local</title>
 <style>
-:root { color-scheme: light dark; font: 16px system-ui, sans-serif; }
-body { margin: 0; background: Canvas; color: CanvasText; }
-main { max-width: 70rem; margin: auto; padding: 1.25rem; }
-h1 { margin-bottom: .3rem; } h2 { font-size: 1.25rem; }
-section { border: 1px solid GrayText; border-radius: .6rem; padding: 1rem; margin: 1rem 0; }
-label { display: block; font-weight: 600; margin-top: .75rem; }
-input, textarea, select, button { font: inherit; max-width: 100%; box-sizing: border-box; }
-input:not([type=file]), textarea, select { width: 100%; padding: .5rem; }
+:root {
+  --space-1: .25rem;
+  --space-2: .5rem;
+  --space-3: .75rem;
+  --space-4: 1rem;
+  --space-6: 1.5rem;
+  --page: 76rem;
+  --gutter: var(--space-4);
+  --inset: var(--space-4);
+  --gap: var(--space-4);
+  --radius: .5rem;
+  --control: 2.75rem;
+  --canvas: #f3f5f7;
+  --surface: #fff;
+  --ink: #172433;
+  --muted: #435366;
+  --line: #cbd6df;
+  --edge: 1px solid var(--line);
+  --accent: #00675e;
+  --tint: #e4f4f0;
+  --focus: #155eca;
+  --warning: #94600b;
+  --notice: #fff8e9;
+}
+*, *::before, *::after { box-sizing: border-box; }
+body {
+  margin: 0;
+  border-top: var(--space-1) solid var(--accent);
+  background: var(--canvas);
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+body > header, body > main, body > footer {
+  max-width: var(--page);
+  margin-inline: auto;
+  padding-inline: var(--gutter);
+}
+h1, h2, h3, p, pre, dl, ul { margin-block: 0; }
+header > * + *, article > * + * { margin-top: var(--space-2); }
+header > .notice { margin-top: var(--space-4); }
+.notice {
+  padding: var(--space-3) var(--inset);
+  color: var(--ink);
+  background: var(--notice);
+  border-left: var(--space-1) solid var(--warning);
+  border-radius: var(--space-1);
+}
+section {
+  min-width: 0;
+  padding: var(--inset);
+  background: var(--surface);
+  border: var(--edge);
+  border-radius: var(--radius);
+  scroll-margin-block: var(--space-3);
+}
+section > * + * { margin-top: var(--space-3); }
+:focus-visible, main:focus, section:focus {
+  outline: 3px solid var(--focus);
+  outline-offset: 3px;
+}
+main:focus { outline-offset: -3px; }
+footer { color: var(--muted); padding-bottom: var(--space-6); }
+@media (max-width: 30rem) {
+  :root { --gutter: var(--space-3); --inset: var(--space-3); --gap: var(--space-3); }
+}
+@media (forced-colors: active) {
+  :root { --line: CanvasText; --focus: Highlight; }
+}
+:root {
+  color-scheme: light dark;
+  font: 16px system-ui, sans-serif;
+  --field-edge: #758794;
+  --primary-ink: #fff;
+  --danger: #a3312c;
+}
+@media screen and (prefers-color-scheme: dark) {
+  :root {
+    --canvas: #111b22;
+    --surface: #192731;
+    --ink: #f0f5f8;
+    --muted: #becdd6;
+    --line: #405764;
+    --field-edge: #839aa8;
+    --accent: #73d8c6;
+    --primary-ink: #112e2c;
+    --tint: #1d3e40;
+    --focus: #95c7ff;
+    --warning: #eab665;
+    --notice: #352e22;
+    --danger: #ffaba1;
+  }
+}
+main { padding-top: var(--space-6); }
+main > * + * { margin-top: var(--gap); }
+h2 { font-size: 1.25rem; }
+header h1 + p, #historico, #resumo, #lista > p { color: var(--muted); }
+.grid, .fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 22rem), 1fr));
+  align-items: start;
+  gap: var(--gap);
+}
+.fields {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 16.5rem), 1fr));
+  gap: var(--space-4);
+  align-items: end;
+}
+.section-head, .actions, .batch {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  align-items: center;
+}
+.section-head { justify-content: space-between; }
+label { display: block; font-weight: 600; margin-bottom: var(--space-2); }
+form > * + *, #lista > article + article { margin-top: var(--space-4); }
+input, textarea, select, button {
+  max-width: 100%;
+  min-width: 0;
+  min-height: var(--control);
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--field-edge);
+  border-radius: var(--radius);
+  background: var(--surface);
+  color: var(--ink);
+  font: inherit;
+}
+input, textarea, select { display: block; width: 100%; }
 textarea { min-height: 5rem; resize: vertical; }
-button { padding: .5rem .85rem; cursor: pointer; }
-.actions { display: flex; flex-wrap: wrap; gap: .5rem; margin-top: 1rem; }
-fieldset { min-inline-size: 0; overflow-wrap: anywhere; }
-.grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 22rem), 1fr)); gap: 1rem; }
-article { border-top: 1px solid GrayText; padding: .75rem 0; overflow-wrap: anywhere; }
-article h3 { margin: .25rem 0; }
-article p { white-space: pre-wrap; margin: .5rem 0; }
+input[type=file] { padding: 0; cursor: pointer; }
+input::file-selector-button {
+  min-height: calc(var(--control) - 2px);
+  margin-right: var(--space-2);
+  padding: var(--space-2);
+  border: 0;
+  border-right: var(--edge);
+  background: var(--canvas);
+  color: var(--ink);
+  cursor: pointer;
+}
+.fields > div, .batch > div { container-type: inline-size; }
+@container (max-width: 24rem) {
+  input::file-selector-button { width: 100%; margin-right: 0; border: 0; }
+  select:has(option[value="append"]:checked) {
+    white-space: normal;
+    min-height: calc(var(--control) + 1lh);
+  }
+}
+@container (max-width: 18rem) {
+  select:has(option[value="revisto"]:checked) {
+    white-space: normal;
+    min-height: calc(var(--control) + 1lh);
+  }
+}
+button { color: var(--accent); cursor: pointer; }
+button:enabled:hover, input:enabled:hover::file-selector-button { background: var(--tint); }
+button:disabled, input:disabled, select:disabled {
+  background: var(--canvas);
+  color: var(--muted);
+  border-color: var(--line);
+  cursor: not-allowed;
+}
+#guardar:enabled { color: var(--primary-ink); background: var(--accent); border-color: var(--accent); }
+button:enabled:hover { text-decoration: underline; }
+#exportar:enabled { background: var(--tint); border-color: var(--accent); }
+button.remove { color: var(--danger); border-color: currentColor; }
+button.remove:enabled:hover { background: var(--surface); }
+input:user-invalid, textarea:user-invalid { border-color: var(--danger); }
+fieldset {
+  min-inline-size: 0;
+  margin-inline: 0;
+  padding: var(--space-3);
+  border: var(--edge);
+  border-radius: var(--radius);
+}
+legend { padding-inline: var(--space-1); }
+.batch { margin-top: var(--space-3); align-items: end; gap: var(--space-3); }
+.batch > div { flex: 1 1 16.5rem; min-width: 0; }
+#lista > p, article { background: var(--canvas); border-radius: var(--radius); padding: var(--space-3); }
+article p { white-space: pre-wrap; }
+article .actions { margin-top: var(--space-3); }
 small { display: block; }
-:focus-visible { outline: 3px solid Highlight; outline-offset: 3px; }
-#status { min-height: 1.5em; overflow-wrap: anywhere; }
+[role=status] { display: flow-root; margin-top: 0; }
+#status:empty { padding: 0; border: 0; }
+#status:not(:empty) { margin-top: var(--space-3); scroll-margin-block: var(--space-3); }
+#status.info { background: var(--tint); border-color: var(--accent); }
+@media (max-width: 25rem) {
+  .section-head > .actions {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    width: 100%;
+  }
+  #exportar { grid-column: 1 / -1; }
+  .actions button { flex: 1 1 8rem; }
+  .batch button { width: 100%; }
+}
+@media (forced-colors: active) {
+  :root { --line: CanvasText; --focus: Highlight; }
+  button, input, select, textarea { border-color: ButtonText; }
+  button:disabled, input:disabled, select:disabled { border-color: GrayText; color: GrayText; }
+}
+@media print {
+  body { background: white; border: 0; color: black; }
+  :root { color-scheme: light; }
+  .actions, fieldset, section[aria-labelledby="ficheiros"] .fields { display: none; }
+  .grid { display: block; }
+  .grid > * + * { margin-top: var(--gap); }
+  textarea { field-sizing: content; }
+  article { break-inside: avoid; }
+}
 </style>
 </head>
 <body>
@@ -32,52 +223,75 @@ small { display: block; }
 <header>
 <h1>BioLab Workbench</h1>
 <p>Caderno local de trabalho · Planeamento de software</p>
-<p><strong>Não executa experiências.</strong> Regista apenas planos manuais para software próprio e fixtures sintéticas. Não introduzir dados clínicos, científicos sensíveis, segredos ou identificadores pessoais.</p>
+<p class="notice"><strong>Não executa experiências.</strong> Regista apenas planos manuais para software próprio e fixtures sintéticas. Não introduzir dados clínicos, científicos sensíveis, segredos ou identificadores pessoais.</p>
 </header>
 <section aria-labelledby="ficheiros">
+<div class="section-head">
 <h2 id="ficheiros">Caderno e ficheiros</h2>
-<p>Os registos ficam apenas na memória desta página. Exportar antes de fechar ou recarregar. Os ficheiros exportados não são cifrados nem assinados.</p>
 <div class="actions">
 <button type="button" id="exportar">Exportar JSON</button>
 <button type="button" id="desfazer" disabled>Desfazer</button>
 <button type="button" id="refazer" disabled>Refazer</button>
 </div>
-<label for="importar">Abrir caderno JSON local (até 128 KiB)</label>
-<input id="importar" type="file" accept=".json,application/json">
+</div>
+<p>Os registos ficam apenas na memória desta página. Exportar antes de fechar ou recarregar. Os ficheiros exportados não são cifrados nem assinados.</p>
+<div class="fields">
+<div>
 <label for="modo-importacao">Modo de importação</label>
 <select id="modo-importacao">
 <option value="replace">Substituir caderno</option>
 <option value="append">Acrescentar registos (novos identificadores)</option>
 </select>
+</div>
+<div>
+<label for="importar">Abrir caderno JSON local (até 128 KiB)</label>
+<input id="importar" type="file" accept=".json,application/json">
+</div>
+</div>
 <p id="historico">Histórico em memória: até 20 alterações; não incluído no JSON.</p>
-<p id="status" role="status" aria-live="polite"></p>
+<div id="aviso-ficheiros" role="status" aria-live="polite"><p id="status" class="notice"></p></div>
 </section>
 <div class="grid">
 <section aria-labelledby="editor">
 <h2 id="editor">Novo registo</h2>
 <form id="formulario">
+<div class="fields">
+<div>
 <label for="titulo">Título (até 100 caracteres)</label>
 <input id="titulo" required maxlength="100">
+</div>
+<div>
 <label for="fase">Estado de planeamento</label>
 <select id="fase">
 <option value="rascunho">Rascunho</option>
 <option value="preparacao">Em preparação</option>
 <option value="revisto">Revisto (apenas planeamento)</option>
 </select>
+</div>
+</div>
+<div>
 <label for="objetivo">Objetivo e critério de aceitação (até 500 caracteres)</label>
 <textarea id="objetivo" required maxlength="500"></textarea>
+</div>
+<div>
 <label for="notas">Notas e referências textuais (até 500 caracteres)</label>
 <textarea id="notas" maxlength="500"></textarea>
+</div>
 <div class="actions">
 <button type="submit" id="guardar">Guardar registo</button>
 <button type="button" id="limpar">Cancelar edição</button>
 </div>
 </form>
+<div id="aviso-editor" role="status" aria-live="polite"></div>
 </section>
 <section aria-labelledby="registos">
-<h2 id="registos">Registos <span id="contagem"></span></h2>
+<h2 id="registos" aria-live="polite" aria-atomic="true">Registos <span id="contagem"></span></h2>
+<div class="fields">
+<div>
 <label for="pesquisa">Pesquisar título, objetivo e notas</label>
 <input id="pesquisa" type="search" maxlength="100">
+</div>
+<div>
 <label for="filtro">Filtrar estado</label>
 <select id="filtro">
 <option value="">Todos</option>
@@ -85,17 +299,22 @@ small { display: block; }
 <option value="preparacao">Em preparação</option>
 <option value="revisto">Revisto (planeamento)</option>
 </select>
+</div>
+</div>
 <p id="resumo" aria-live="polite"></p>
-<fieldset>
+<div id="aviso-registos" role="status" aria-live="polite"></div>
+<fieldset id="lote" hidden>
 <legend>Alterações em lote</legend>
 <p>As operações incidem apenas nos registos atualmente visíveis. Rever o filtro antes de confirmar.</p>
+<div class="batch">
+<div>
 <label for="estado-lote">Novo estado de planeamento</label>
 <select id="estado-lote">
 <option value="rascunho">Rascunho</option>
 <option value="preparacao">Em preparação</option>
 <option value="revisto">Revisto (apenas planeamento)</option>
 </select>
-<div class="actions">
+</div>
 <button type="button" id="alterar-lote">Alterar estado dos visíveis</button>
 </div>
 </fieldset>
@@ -145,9 +364,20 @@ small { display: block; }
     changed = true;
     render();
     historyButtons();
-    status(label + '. Exportar para conservar o estado recuperado.');
+    status(label + '. Exportar para conservar o estado recuperado.', 'ficheiros', 'info');
   }
-  const status = text => { $('status').textContent = text; };
+  function status(text, area = 'ficheiros', tone = 'warning') {
+    // Uma só mensagem, junto à ação. As regiões de anúncio mantêm-se no DOM.
+    const message = $('status');
+    const region = $('aviso-' + area);
+    if (message.parentElement !== region) {
+      message.textContent = '';
+      region.append(message);
+    }
+    message.classList.toggle('info', tone === 'info');
+    message.textContent = text;
+    message.scrollIntoView({block: 'nearest'});
+  }
   const exact = (obj, keys) => obj !== null && typeof obj === 'object'
     && !Array.isArray(obj) && Object.keys(obj).length === keys.length
     && keys.every(key => Object.prototype.hasOwnProperty.call(obj, key));
@@ -228,6 +458,7 @@ small { display: block; }
     $('fase').value = record.state;
     $('objetivo').value = record.objective;
     $('notas').value = record.notes;
+    $('status').textContent = '';
     $('editor').textContent = 'Editar registo ' + record.id;
     $('titulo').focus();
   }
@@ -256,15 +487,21 @@ small { display: block; }
     used.add(id);
     return id;
   }
+  function updateCount(id, text) {
+    // Evitar repetir o mesmo anúncio sempre que se escreve na pesquisa.
+    if ($(id).textContent !== text) $(id).textContent = text;
+  }
   function render() {
     const visible = visibleRecords();
     const counts = new Map(Array.from(STATES.keys(), state => [state, 0]));
     for (const record of records) counts.set(record.state, counts.get(record.state) + 1);
-    $('resumo').textContent = 'Caderno completo: ' + Array.from(counts,
-      ([state, count]) => STATES.get(state) + ': ' + count).join(' · ');
+    updateCount('resumo', 'Caderno completo: ' + Array.from(counts,
+      ([state, count]) => STATES.get(state) + ': ' + count).join(' · '));
+    if (!visible.length && $('lote').contains(document.activeElement)) $('pesquisa').focus();
+    $('lote').hidden = visible.length === 0;
     $('alterar-lote').disabled = visible.length === 0 || importing;
     historyButtons();
-    $('contagem').textContent = '(' + visible.length + '/' + records.length + ')';
+    updateCount('contagem', '(' + visible.length + '/' + records.length + ')');
     const list = $('lista');
     list.replaceChildren();
     if (!visible.length) list.append(node('p', 'Sem registos para apresentar.'));
@@ -274,22 +511,27 @@ small { display: block; }
         node('p', record.objective), node('p', record.notes || 'Sem notas.'));
       const buttons = document.createElement('div');
       buttons.className = 'actions';
-      buttons.append(action('Editar ' + record.id, () => edit(record)),
-        action('Remover ' + record.id, () => {
-          if (importing || !confirm('Remover este registo?')) return;
-          commit(records.filter(candidate => candidate.id !== record.id));
-          if (editing === record.id) reset();
-          render();
-          $('pesquisa').focus();
-          status('Registo removido. Exportar para conservar a alteração.');
-        }));
+      const remove = action('Remover ' + record.id, () => {
+        if (importing || !confirm('Remover este registo?')) return;
+        commit(records.filter(candidate => candidate.id !== record.id));
+        if (editing === record.id) reset();
+        render();
+        $('pesquisa').focus();
+        status('Registo removido. Exportar para conservar a alteração.', 'registos', 'info');
+      });
+      remove.className = 'remove';
+      buttons.append(action('Editar ' + record.id, () => edit(record)), remove);
       item.append(buttons);
       list.append(item);
     }
   }
+  $('formulario').addEventListener('input', () => {
+    const message = $('status');
+    if (message.textContent && $('aviso-editor').contains(message)) message.textContent = '';
+  });
   $('formulario').addEventListener('submit', event => {
     event.preventDefault();
-    if (importing) { status('Aguardar a conclusão da importação.'); return; }
+    if (importing) { status('Aguardar a conclusão da importação.', 'editor'); return; }
     try {
       let id = editing;
       if (id === null) {
@@ -307,13 +549,16 @@ small { display: block; }
       $('pesquisa').value = '';
       $('filtro').value = '';
       render();
-      status('Registo guardado em memória. Exportar para conservar.');
+      status('Registo guardado em memória. Exportar para conservar.', 'editor', 'info');
     } catch (error) {
-      status(error.message);
+      status(error.message, 'editor');
     }
   });
   $('limpar').addEventListener('click', () => {
-    if (!draft() || confirm('Descartar a edição atual?')) reset();
+    if (!draft() || confirm('Descartar a edição atual?')) {
+      reset();
+      $('status').textContent = '';
+    }
   });
   $('pesquisa').addEventListener('input', render);
   $('filtro').addEventListener('change', render);
@@ -321,12 +566,12 @@ small { display: block; }
   $('refazer').addEventListener('click', () => restore(redo, undo, 'Alteração refeita'));
   $('alterar-lote').addEventListener('click', () => {
     if (importing) return;
-    if (draft()) { status('Guardar ou cancelar a edição antes de alterar o lote.'); return; }
+    if (draft()) { status('Guardar ou cancelar a edição antes de alterar o lote.', 'registos'); return; }
     const state = $('estado-lote').value;
     if (!STATES.has(state)) return;
     const ids = new Set(visibleRecords().filter(record => record.state !== state)
       .map(record => record.id));
-    if (!ids.size) { status('Nenhum estado necessita de alteração.'); return; }
+    if (!ids.size) { status('Nenhum estado necessita de alteração.', 'registos'); return; }
     if (!confirm('Alterar o estado de ' + ids.size + ' registo(s) visíveis para '
         + STATES.get(state) + '?')) return;
     try {
@@ -335,8 +580,8 @@ small { display: block; }
       serialized(candidate);
       commit(candidate);
       render();
-      status(ids.size + ' registo(s) alterado(s). Exportar para conservar.');
-    } catch (error) { status(error.message); }
+      status(ids.size + ' registo(s) alterado(s). Exportar para conservar.', 'registos', 'info');
+    } catch (error) { status(error.message, 'registos'); }
   });
   $('exportar').addEventListener('click', () => {
     if (importing) { status('Aguardar a conclusão da importação.'); return; }
@@ -352,7 +597,7 @@ small { display: block; }
         try { link.click(); } finally { link.remove(); }
       } finally { setTimeout(() => URL.revokeObjectURL(url), 1000); }
       // O browser não confirma que o ficheiro foi efetivamente gravado.
-      status('Exportação solicitada. Confirmar que o ficheiro foi guardado.');
+      status('Exportação solicitada. Confirmar que o ficheiro foi guardado.', 'ficheiros', 'info');
     } catch (error) { status('Não foi possível solicitar a exportação.'); }
   });
   $('importar').addEventListener('change', async () => {
@@ -390,7 +635,7 @@ small { display: block; }
         $('pesquisa').value = '';
         $('filtro').value = '';
         render();
-        status(candidate.length + ' registo(s) acrescentado(s). Exportar para conservar.');
+        status(candidate.length + ' registo(s) acrescentado(s). Exportar para conservar.', 'ficheiros', 'info');
         return;
       }
       if (mode !== 'replace') throw new Error('Modo de importação inválido.');
@@ -404,7 +649,7 @@ small { display: block; }
       $('pesquisa').value = '';
       $('filtro').value = '';
       render();
-      status('Caderno importado. Nenhuma execução foi iniciada.');
+      status('Caderno importado. Nenhuma execução foi iniciada.', 'ficheiros', 'info');
     } catch (error) {
       status('Importação recusada. Caderno preservado; formato, UTF-8 ou limites inválidos.');
     } finally {

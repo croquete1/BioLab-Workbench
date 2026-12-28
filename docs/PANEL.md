@@ -2,6 +2,8 @@
 
 O painel é um protótipo HTML autónomo, com CSS local e elementos HTML nativos. Usa apenas fixtures próprias, sem significado biológico. Não é um laboratório funcional, não apresenta medições reais, não tem ações de execução nem interage com modelos, motores ou adaptadores. Não requer servidor, rede, JavaScript ou pacotes externos.
 
+As [regras visuais comuns](DESIGN.md) descrevem o alinhamento das secções, o foco por teclado, as tabelas e a impressão.
+
 ## Utilização
 
 Em Linux, ou Windows com cmd.exe:

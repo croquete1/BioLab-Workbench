@@ -5,11 +5,13 @@ import json
 from pathlib import Path
 
 if __package__:
+    from . import report_style
     from .workspace_output import publish
     from .cli_exit import exit_cli, report_error
     from .hardware_summary import parse_report
     from .panel_contract import validate_comparison, validate_references
 else:
+    import report_style
     from workspace_output import publish
     from cli_exit import exit_cli, report_error
     from hardware_summary import parse_report
@@ -110,44 +112,33 @@ def render_panel():
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>BioLab Workbench — demonstração local</title>
 <style>
-* {{ box-sizing: border-box; }}
-body {{ margin: 0; background: #f3f5f7; color: #172433;
-        font: 1rem/1.6 system-ui, sans-serif; }}
-header, main, footer {{ max-width: 70rem; margin: auto; padding: 1.25rem; }}
+{report_style.TABLES}
 h1, h2, h3 {{ line-height: 1.25; }}
-h1 {{ font-size: clamp(1.7rem, 4vw, 2.4rem); margin: .4rem 0; }}
-h2 {{ margin-top: 0; }}
-nav ul {{ display: flex; flex-wrap: wrap; gap: .75rem 1.25rem;
-          padding: 0; list-style: none; }}
-a {{ color: #154e78; text-underline-offset: .15em; }}
-:focus-visible, main:focus, section:focus {{ outline: 3px solid #154e78; outline-offset: 3px; }}
-/* O conteúdo principal pode tocar nas bordas do ecrã; manter o foco dentro. */
-main:focus {{ outline-offset: -3px; }}
-.skip-link {{ position: absolute; top: .5rem; left: .5rem; z-index: 1;
-              padding: .5rem .75rem; background: white; transform: translateY(-200%); }}
-.skip-link:focus {{ transform: none; }}
-.notice {{ border-left: .3rem solid #94600b; background: #fff8e9; padding: 1rem; }}
-section {{ background: white; border: 1px solid #d5dce3; border-radius: .75rem;
-           padding: clamp(1rem, 3vw, 1.5rem); margin-bottom: 1rem; }}
-.cards {{ display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr));
-          gap: .75rem; }}
-article {{ background: #f3f5f7; border-radius: .4rem; padding: .8rem 1rem; }}
-article h3 {{ margin: 0 0 .4rem; font-size: 1rem; overflow-wrap: anywhere; }}
+h1 {{ font-size: clamp(1.7rem, 4vw, 2.4rem); }}
+.cards {{
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr));
+  gap: var(--space-3);
+}}
+article h3 {{ font-size: 1rem; }}
 dt {{ font-weight: 600; }}
-dd {{ margin: 0 0 .6rem; overflow-wrap: anywhere; }}
-table {{ border-collapse: collapse; width: 100%; table-layout: fixed; }}
-caption {{ text-align: left; font-weight: 600; margin-bottom: .6rem; }}
-th, td {{ text-align: left; vertical-align: top; border-bottom: 1px solid #d5dce3;
-          padding: .65rem .5rem; overflow-wrap: anywhere; }}
+dd {{ margin: 0; }}
+dd + dt {{ margin-top: var(--space-2); }}
+table {{ table-layout: fixed; }}
 th:first-child {{ width: 32%; }}
-code, pre {{ font-family: ui-monospace, monospace; overflow-wrap: anywhere; }}
-pre {{ white-space: pre-wrap; background: #f3f5f7; padding: 1rem; }}
-summary {{ cursor: pointer; font-weight: 600; }}
-footer {{ color: #435366; }}
+code, pre {{ font-family: ui-monospace, monospace; }}
+summary {{
+  padding: var(--space-2);
+  min-height: var(--control);
+  cursor: pointer;
+  font-weight: 600;
+  color: var(--accent);
+}}
+summary:hover {{ background: var(--tint); }}
+details[open] pre {{ margin-top: var(--space-2); }}
 @media (max-width: 30rem) {{
-  header, main, footer {{ padding: .75rem; }}
   th:first-child {{ width: 46%; }}
-  th, td {{ padding-inline: .35rem; }}
+  th, td {{ padding-inline: var(--space-1); }}
 }}
 </style>
 </head>

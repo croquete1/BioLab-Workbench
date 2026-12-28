@@ -1,0 +1,55 @@
+# Sistema visual das vistas locais
+
+O [caderno](WORKSPACE.md), o [painel de demonstração](PANEL.md), o dossier e os relatórios de inventário e diagnóstico abrem diretamente do disco. A página tem de se manter legível sem rede, fontes descarregadas, ferramentas de compilação ou ficheiros CSS adjacentes.
+
+## Aplicar os estilos
+
+[report_style.py](../scripts/report_style.py) contém o CSS fixo. Escolher o nível mais pequeno que serve a vista e incorporá-lo uma vez em `<style>`.
+
+| Nível | Responsabilidade |
+| --- | --- |
+| `BASE` | Cores, dimensões, foco, avisos e secções. O [caderno autónomo](../workbench/notebook.html) contém uma cópia literal deste bloco. |
+| `REPORT` | Acrescenta navegação, artigos, texto pré-formatado e impressão. Usado pelo dossier. |
+| `TABLES` | Acrescenta cabeçalhos, linhas, legendas e regiões de deslocamento. Usado pelo painel, pela comparação de inventários e pelas duas vistas de diagnóstico. |
+
+Ao mudar `BASE`, atualizar também o início do estilo do caderno. O [teste de paridade](../tests/test_local_design.py) deteta divergências. Manter no gerador apenas o que é específico da vista, como a largura mínima de uma tabela. Não interpolar dados de entrada no CSS.
+
+## Medidas
+
+Os valores em píxeis pressupõem uma raiz de 16 px. Usar as variáveis em `rem` para acompanhar a escala da página.
+
+| Elemento | Regra |
+| --- | --- |
+| Página | Até 76 rem, centrada. Cabeçalho, conteúdo e rodapé partilham a mesma margem lateral. |
+| Margens, preenchimento das secções e intervalo entre secções | `--gutter`, `--inset` e `--gap` valem 16 px. Até 30 rem, inclusive, passam a 12 px. |
+| Secções | Uma borda de 1 px, raio de 8 px. O primeiro título começa no limite do preenchimento. Evitar somar a margem predefinida do navegador. |
+| Conteúdo relacionado | 8 px entre rótulo e campo ou entre linhas de um artigo. 12 px entre blocos. 16 px entre grupos do formulário. |
+| Controlos | Altura mínima de 44 px. Reservar espaço para o foco de 3 px e afastamento de 3 px. |
+| Avisos | Faixa de 4 px à esquerda, fundo âmbar e texto explícito. Usar o fundo verde apenas como reforço da informação. |
+
+## Orientar a tarefa
+
+- Preservar a tipografia de sistema, os rótulos textuais e os controlos nativos. Consultar o responsável antes de alterar a tipografia ou a iconografia do sistema.
+- Colocar a escolha antes da ação que depende dela. A seleção de um ficheiro inicia a leitura, pelo que o modo de importação vem primeiro, também na ordem de tabulação.
+- Distinguir a ação principal, as alternativas e a remoção pelo texto e pelo tratamento visual. Manter a confirmação das operações destrutivas e a recuperação pelo histórico.
+- Mostrar a mensagem junto à ação. Conservar as regiões de anúncio no documento e evitar repetir contagens iguais. Ao filtrar, indicar os registos visíveis e o total. Sem resultados, retirar as operações em lote da navegação.
+- Conservar avisos e limitações no fluxo de leitura. Os exemplos fictícios e os diagnósticos declarativos têm de continuar identificados, incluindo na impressão.
+- Em tabelas largas, manter a legenda dentro da largura visível. Limitar a deslocação horizontal à região identificada e acessível por teclado. Na impressão, retirar a largura mínima e a navegação.
+
+## Verificar uma alteração
+
+Com Chrome, Chromium ou Edge instalado, a partir da raiz do projeto, executar os testes com exemplos sintéticos.
+
+```sh
+python -B -m unittest -v tests.test_local_design tests.test_workspace_notebook tests.test_workspace_package
+python -B -m scripts.run_ci_tests browser
+python -B -m scripts.run_ci_tests keyboard
+```
+
+Conferir a 320, 768 e 1280 px, também com teclado e ampliação. No caderno, verificar o modo escuro, o texto completo do modo de acrescentar, uma edição pendente e uma pesquisa vazia. No painel, navegar até ao inventário e abrir e fechar os detalhes. Nos relatórios, conferir a última coluna, as legendas e a pré-visualização de impressão. O teste de geometria não verifica os anúncios de um leitor de ecrã nem a saída numa impressora física.
+
+## Compatibilidade dos pacotes
+
+Os novos HTML alteram os bytes dos pacotes de demonstração A1 e do caderno. Para comparar um pacote antigo com a versão que o produziu, usar o checkout correspondente. A validação estrutural do ZIP e a correspondência exata com o checkout são verificações distintas.
+
+O HTML canónico dos [metadados A2](METADATA.md) é comparado byte a byte pelo [verificador](../scripts/a2_verify.py). Mantém os estilos da sua versão. Alterar essa representação exige tratar a compatibilidade das exportações anteriores. O dossier apresenta a projeção dos metadados validados sem modificar o original.
