@@ -550,6 +550,24 @@ O intervalo monotónico começa em `issue_delivery`, antes de ligar os canais, e
 
 Para o [confronto com o catálogo](ADAPTERS.md#conferir-o-eco-da-fila-transitória), use `EchoOutcomes::to_json`. A leitura posterior por `EchoOutcomes::check_saved` não restitui a observação. Sem testemunha de saída, o estado de uma tarefa ou uma linha de JSON nunca permitem reexecutar ou limpar.
 
+### Paragem depois de perder o dono
+
+A [guarda da entrega](../src/queue/scratch/echo/watch/delivery/stop.rs) destina-se ao supervisor sintético do perfil partilhado. Permite concluir o cancelamento de uma entrega parcial se desaparecer a abertura que emitiu o pedido. O observador de confiança tem de conservar o filho original e os canais. O comando de recuperação do terminal não fornece esta guarda.
+
+| Momento da perda | Procedimento |
+| --- | --- |
+| A fila pertence a outro processo desde o arranque | Antes de transferir a fila, usar `guard_next_delivery` para ligar a tarefa em espera ao supervisor. Usar a guarda sobrevivente apenas para parar essa tentativa. |
+| O pedido já foi emitido por `issue_delivery`, ainda sem decisão | Converter a entrega original com `into_guard`. Esta operação consome a entrega e impede continuar. |
+| O supervisor recebeu a decisão de cancelar e falta a publicação | Rever com `preview_cancellation` e entregar o plano a `recover_cancellation`. Não reenviar o sinal. |
+| Houve decisão de continuar, perda dos canais ou falta de confirmação | Preservar a interrupção e [conferir a publicação](F02.md#inspecionar-a-fila-antes-de-reabrir). Não converter um eco em cancelamento nem repetir a entrega. |
+
+1. Se ainda não houver decisão, ler `read_ready` fora da thread de controlo. Depois de perder o dono, usar `DeliveryGuard::preview` e rever `changes()`. A fila tem de estar estabilizada. Só a tentativa ligada ao supervisor pode passar a cancelada. Todas as outras em curso passam a interrompidas. As tarefas em espera e as interrupções anteriores ficam intactas.
+2. Após decisão explícita, chamar `stop` com o plano e o canal original. O chamador envia a única ordem de paragem devolvida e fecha a entrada. Uma mudança na publicação ou outra ação no plano impedem a associação. Uma decisão administrativa por `RecoveryPlan::record` não confirma a saída do supervisor.
+3. Drenar `read_delivery` e verificar `exit_status`. Exigir código 25, zero bytes e fim dos dois canais. Com a árvore já conferida, usar `StoppingDelivery::record`. Se a verificação da árvore ainda depender de nova observação, conservar o resultado de `observe_exit` e usar `StoppedDelivery::record` com uma observação atual. Só a falta de confirmação da árvore permite tentar essa verificação outra vez, dentro dos dez segundos originais.
+4. A operação adquire a exclusão de `delivery` antes de abrir a fila para gravar. A publicação tem de corresponder aos dois ficheiros originais retidos no sinal de prontidão, incluindo todas as tarefas, as identidades e os bytes. A verificação da pasta recusa conteúdo residual. O núcleo reconfirma as fases, relê o resultado e só então devolve o recibo e a [observação](#observações-da-entrega) do supervisor. Uma falha de gravação exige [confrontar as imagens](F02.md#concluir-só-as-fases-pendentes).
+
+O observador não inicia processos, não envia sinais ao SO e não gera autorização de retoma. A guarda e os originais ficam em memória. O formato persistente e o protocolo do processo fixo mantêm-se. Esta via não resolve a perda simultânea de todos os observadores.
+
 ### Retoma do eco depois de perder a fila aberta
 
 A [testemunha](../src/queue/scratch/echo/watch.rs) é um processo de teste iniciado pelo supervisor de confiança. Pode sobreviver ao dono da fila sem reter uma guarda de armazenamento. O núcleo só observa o filho que o supervisor lhe entrega. O supervisor é responsável por identificar o executável, verificar a sonda e ligar o pedido e os pipes à tentativa.
