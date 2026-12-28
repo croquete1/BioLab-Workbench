@@ -479,13 +479,24 @@ small { display: block; }
     button.addEventListener('click', callback);
     return button;
   }
+  // A edição e o histórico substituem os registos. Não reter versões descartadas.
+  const searchFields = new WeakMap();
+  function matchesQuery(record, query) {
+    if (!query) return true;
+    let fields = searchFields.get(record);
+    if (!fields) {
+      fields = [record.title, record.objective, record.notes].map(
+        value => value.toLocaleLowerCase('pt-PT'));
+      searchFields.set(record, fields);
+    }
+    return fields.some(value => value.includes(query));
+  }
   function visibleRecords() {
     const query = $('pesquisa').value.toLocaleLowerCase('pt-PT');
     const filter = $('filtro').value;
     return records.filter(record =>
       (!filter || record.state === filter) &&
-      [record.title, record.objective, record.notes].some(
-        value => value.toLocaleLowerCase('pt-PT').includes(query)));
+      matchesQuery(record, query));
   }
   function nextId(used) {
     let id = 1;
