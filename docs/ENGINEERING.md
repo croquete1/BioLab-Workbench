@@ -4,6 +4,16 @@ Referência complementar de implementação e aceitação. AGENTS.md rege a auto
 
 ## Supervisão da fila
 
+### Continuidade da fila simples
+
+Em 28/12/2026, na F02.2, as provas sobre `f41e1263` reproduziram uma gravação desatualizada depois de outro dono recuperar a fila. Outra prova detetou remoções antes de o lote reconhecer que o TSV tinha mudado. O bloqueio opera sobre o objeto aberto. Uma troca de nome pode deixar dois donos com objetos diferentes. Verificar a pasta, o marcador e a imagem completa da fila antes da decisão. Conservar o objeto aberto evita a reutilização do seu identificador enquanto houver uma revisão.
+
+Para testar a recusa antes de remover, altere o TSV depois da observação. Para testar uma falha de gravação depois das remoções, mantenha o TSV intacto e ocupe os 128 nomes temporários da gravação. Uma prova não substitui a outra. A injeção de troca do candidato usa uma abertura de teste que permite a troca também em Windows. A publicação normal mantém a partilha restrita do escritor.
+
+Uma fila transitória que perdeu o documento ainda pode ter o registo de publicação. Preservar esse registo e recusar o uso do destino por outra modalidade. A [revisão da fila simples](QUEUE.md#criação-e-reabertura-da-fila-simples) exige os dois ficheiros originais. A ausência de um deles não constitui um pedido de criação.
+
+### Agregados e supervisão
+
 Na F02.2, a conservação global de tarefas esgotadas não bastava: uma capacidade de exaustão num estado de destino sem pares com a origem podia mascarar uma diminuição necessária. Confrontar as correspondências queued/interrupted e a sua união com os destinos alcançáveis na matriz, nos dois sentidos. Validar o limite contra contagens efetivas em pares sintéticos. Não inferir transições legais, identidade real nem execução a partir dos agregados.
 
 Na F02.2, pares de filas com os mesmos totais podiam declarar todas as tentativas inalteradas, mesmo quando uma tarefa esgotada desaparecia entre as correspondências ou a cabeça FIFO passava de esgotada a não esgotada. O validador agregado confere limites inferiores e superiores de exaustão por correspondência, considera exclusivos, conflitos e estados sem contador próprio, e só exige o sentido da mudança da cabeça quando a pertença da fila de espera fica fixa. As condições necessárias devem aceitar as projeções reais: verificar casos de fronteira, contraprovas e um oráculo diferencial de contagem, sem inferir a identidade de tarefas nem autorizar recuperação.

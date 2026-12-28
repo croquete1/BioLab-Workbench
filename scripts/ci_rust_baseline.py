@@ -11,6 +11,7 @@ F02 #11: exigir também a custódia, limites preventivos e reconfirmação local
 F02 #11: registo persistente, perda das guardas, diagnóstico e processos reais.
 F02 #11: exigir continuidade da abertura e do bloqueio durante a custódia.
 F02 #11: reconciliação conjunta de retomas e limpezas terminais.
+F02 #596: identidade da fila simples, revisão, publicação e custódia.
 A prova conjunta exige CI no SHA reconciliado.
 Alterações deliberadas da referência exigem revisão explícita.
 """
@@ -19,6 +20,10 @@ COMMON = {
     'doc:biolab_core': frozenset((
     )),
     'src/lib.rs': frozenset((
+        'queue::tests::a_divergent_candidate_is_preserved_instead_of_confirming_its_original_bytes',
+        'queue::tests::a_replaced_candidate_is_never_published_or_removed_on_failure',
+        'queue::tests::guarded_attempts_share_the_marker_without_retaining_the_lock',
+        'queue::tests::simple_publication_detects_changes_during_sync_and_requires_reopening',
         'queue::scratch::allocation::tests::allocation_coverage_is_exact_per_object_even_when_totals_agree',
         'queue::scratch::slot::tests::a_shorter_neighbour_blocks_every_delivery_until_reopening',
         'queue::scratch::slot::tests::exact_delivery_also_requires_an_intact_unused_tail_and_position',
@@ -233,6 +238,20 @@ COMMON = {
         'metadata_baseline_fixtures_are_equivalent',
     )),
     'tests/queue.rs': frozenset((
+        'continuity::a_changed_last_record_stops_a_stale_first_outcome',
+        'continuity::a_detached_owner_cannot_overwrite_a_second_owners_recovery',
+        'continuity::a_missing_or_copied_document_is_not_recreated_over_the_original',
+        'continuity::a_new_document_is_not_replaced_by_a_previously_empty_queue',
+        'continuity::a_review_cannot_create_or_repair_missing_files',
+        'continuity::a_review_rejects_replaced_files_and_late_changes_before_interrupting',
+        'continuity::a_separate_legacy_marker_requires_its_exact_contents',
+        'continuity::an_unexpected_checkpoint_stops_the_simple_owner_and_a_prior_review',
+        'continuity::an_outdated_queue_cannot_confirm_cancellation_or_idempotence',
+        'continuity::concurrent_creators_have_one_winner_even_after_it_has_closed',
+        'continuity::empty_fifo_and_interruption_receipts_require_the_current_queue',
+        'continuity::hard_links_never_inherit_recovery_or_a_lock',
+        'continuity::reviewing_a_running_queue_neither_interrupts_nor_keeps_the_lock',
+        'continuity::strict_creation_persists_an_empty_queue_and_preserves_partial_initializations',
         'abrupt_owner_exit_recovers_without_removing_sidecar',
         'attempt_outcomes_reject_delayed_and_future_results_after_restart',
         'batch_capacity_and_id_exhaustion_are_atomic',
@@ -281,6 +300,9 @@ COMMON = {
         'unrecognized_sidecars_are_preserved_without_recovery',
     )),
     'tests/queue_cli.rs': frozenset((
+        'simple::missing_busy_incompatible_and_invalid_inputs_leave_no_new_files',
+        'simple::paged_review_still_checks_the_last_of_ten_thousand_jobs',
+        'simple::preview_reports_the_real_fifo_and_interruptions_without_disclosing_keys',
         'hold::the_check_requires_two_external_files_and_never_opens_a_destination',
         'hold::the_reference_the_live_queue_and_the_expected_attempts_must_all_agree',
         'hold::unknown_entries_missing_markers_and_a_replaced_queue_prevent_a_positive_check',
@@ -335,6 +357,10 @@ COMMON = {
         'rejects_invalid_input_versions_and_arguments_without_output',
     )),
     'tests/recovery.rs': frozenset((
+        'a_guard_does_not_authorize_an_identical_queue_with_a_new_lock',
+        'batch::a_divergent_queue_blocks_both_removals_after_observation',
+        'scratch::losing_the_scratch_document_does_not_make_its_name_a_new_simple_queue',
+        'stream::a_changed_simple_queue_preserves_the_last_confirmed_prefix',
         'tracked::changes::a_new_directory_with_the_same_missing_marker_cannot_receive_an_old_decision',
         'tracked::changes::same_counts_do_not_hide_a_different_unclassified_name_during_review',
         'tracked::history::an_exact_history_with_a_real_release_cannot_prove_retention_since_an_earlier_step',

@@ -656,6 +656,37 @@ fn an_old_well_formed_queue_cannot_resurrect_a_completed_delivery_after_owner_lo
 }
 
 #[test]
+fn losing_the_scratch_document_does_not_make_its_name_a_new_simple_queue() {
+    let site = Site::new();
+    let mut store = site.create();
+    store.submit(&["first"]).unwrap();
+    drop(store);
+    let record = site.path.with_extension("checkpoint.lock");
+    let before = fs::read(&record).unwrap();
+    let saved = site.path.with_extension("original");
+    fs::rename(&site.path, &saved).unwrap();
+    assert!(Queue::open(&site.path).is_err());
+    assert!(Queue::create_simple(&site.path).is_err());
+    assert!(Queue::create_tracked(&site.path, &site.root).is_err());
+    assert!(!site.path.exists());
+    let other = b"biolab-queue\t1\n1\tother\tfixture\trunning\t1\n";
+    fs::write(&site.path, other).unwrap();
+    assert!(Queue::open(&site.path).is_err());
+    assert!(Queue::review_reopening(&site.path).is_err());
+    assert_eq!(site.bytes(), other);
+    assert_eq!(fs::read(&record).unwrap(), before);
+    fs::remove_file(&site.path).unwrap();
+    let alias = site.path.with_extension("alt");
+    drop(Queue::create_tracked(&alias, &site.root).unwrap());
+    fs::copy(&alias, &site.path).unwrap();
+    assert!(Queue::open_tracked(&site.path).is_err());
+    assert_eq!(site.bytes(), fs::read(alias).unwrap());
+    fs::remove_file(&site.path).unwrap();
+    fs::rename(saved, &site.path).unwrap();
+    assert_eq!(site.open().jobs()[0].key, "first");
+}
+
+#[test]
 fn checkpoint_must_be_present_private_bounded_and_current_before_any_recovery() {
     let site = Site::new();
     let record = site.path.with_extension("checkpoint.lock");

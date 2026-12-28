@@ -32,9 +32,26 @@ Biblioteca de estado persistente das tarefas e pasta exclusiva de cada tentativa
 biolab-core describe-queue 1 < fila.tsv
 ```
 
-O alvo `queue` tem 48 testes ativos em Linux e 46 em Windows, três auxiliares executados em subprocessos e três medições manuais. O alvo `queue_cli` tem 52 testes. O alvo `recovery` tem 116 em Linux e 115 em Windows. Cobrem reabertura e mudança de diretório, 14 documentos corrompidos, 10 000 tarefas, limites de tentativas, idempotência, conflito entre oito aberturas e preservação do bloqueio e de temporários alheios. As duas provas de ligações simbólicas da fila só correm em Unix. A prova de persistência injeta falhas antes e depois do `rename` e verifica também a memória e os índices FIFO.
+O alvo `queue` tem 62 testes ativos em Linux e 60 em Windows, três auxiliares executados em subprocessos e três medições manuais. O alvo `queue_cli` tem 55 testes. O alvo `recovery` tem 120 em Linux e 119 em Windows. Cobrem reabertura e mudança de diretório, 14 documentos corrompidos, 10 000 tarefas, limites de tentativas, idempotência, conflito entre oito aberturas e preservação do bloqueio e de temporários alheios. As duas provas de ligações simbólicas da fila só correm em Unix. A prova de persistência injeta falhas antes e depois do `rename` e verifica também a memória e os índices FIFO.
 
 O bloqueio só coordena escritores cooperantes sobre o mesmo sidecar estável. A substituição exige o mesmo sistema de ficheiros local. As provas não simulam um corte de energia nem abrangem partilhas de rede.
+
+### Criação e reabertura da fila simples
+
+| Intenção | API | Efeito persistente |
+| --- | --- | --- |
+| Criar num destino novo | `Queue::create_simple(path)` | Exige a ausência do TSV e do marcador. Cria o marcador e um TSV vazio com cabeçalho, mesmo antes da primeira submissão. |
+| Inspecionar uma fila existente | `Queue::review_reopening(path)` | Exige ambos os ficheiros. Liberta o bloqueio antes de devolver a revisão. `jobs()` expõe os registos originais em memória, `summary()` resume a transição prevista e `pending()` enumera as tentativas pendentes. |
+| Confirmar a revisão | `review.reopen()` | Consome a revisão, adquire o bloqueio exclusivo e volta a conferir os ficheiros. Só `running` passa a `interrupted`. As tentativas mantêm os contadores. |
+| Conferir depois de fechar | `Queue::check_local_reopening(path, anterior)` | Compara os dois documentos completos. Devolve `Some(resumo)` em caso de concordância, `None` se divergirem e erro se a leitura ou a validação falhar. |
+
+O [guia da F02](F02.md#rever-uma-fila-simples) inclui os comandos de diagnóstico. Para migrar, mantenha os TSV v1 e os marcadores v2 existentes. Substitua a abertura inicial por `create_simple` só para destinos novos. Na recuperação use a revisão e peça nova decisão se falhar. Nunca tente criar a fila como alternativa a uma recuperação falhada. `Queue::open` conserva o comportamento anterior de começar sem tarefas na ausência do TSV, criando o documento na primeira gravação.
+
+Reserve o nome `<fila>.checkpoint.lock` à [fila transitória](#publicação-da-fila-transitória). Um registo presente, parcial ou desconhecido impede adotar o mesmo destino como fila simples ou com áreas. Um marcador v2 legível e exato de uma fila vizinha com nome terminado em `.checkpoint` continua reconhecível. Se a inicialização falhar, preserve todos os ficheiros para diagnóstico. Não apague nem reconstrua os ficheiros laterais.
+
+Enquanto a fila simples está aberta, a referência ocupa até 2 MiB suplementares e conserva o ficheiro original aberto para leitura. As guardas da mesma abertura partilham um descritor do marcador. Ao fechar a fila, o bloqueio é libertado mesmo com guardas pendentes. A identidade da pasta e do marcador e o conteúdo e a identidade do TSV voltam a ser conferidos antes de confirmar pedidos idempotentes, cancelamentos e gravações. Para reduzir leituras repetidas, prefira as operações em lote.
+
+Antes do `rename`, a gravação comum confere o objeto temporário e os bytes escritos. Em erro, preserva os nomes de origem incerta. Uma divergência posterior à substituição exige reabertura, como uma falha de sincronização. O diretório e os antecessores continuam a exigir proteção contra alterações concorrentes. A fila simples não tem um histórico persistente de publicações que permita autenticar uma versão anterior depois de perder todas as referências.
 
 ### Conferência de reabertura
 

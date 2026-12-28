@@ -9,6 +9,9 @@ use std::fs;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
 
+#[path = "queue/continuity.rs"]
+mod continuity;
+
 const LOCK_MARKER: &[u8] = b"biolab-queue-lock\t2\n";
 
 struct Dir(PathBuf);
@@ -1029,6 +1032,7 @@ fn corrupt_files_are_rejected_fail_closed() {
         Queue::open(&dir.file()),
         Err(QueueError::Corrupt { .. })
     ));
+    assert!(!lock_path(&dir).exists());
 }
 
 #[test]
@@ -1259,6 +1263,13 @@ fn directory_alias_cannot_acquire_another_handle() {
 #[test]
 fn preexisting_sidecar_link_is_not_followed_or_modified() {
     let dir = Dir::new();
+    let alias = dir.0.join("alias");
+    std::os::unix::fs::symlink(&dir.0, &alias).unwrap();
+    let other_path = alias.join("queue.tsv");
+    assert!(Queue::open(&other_path).is_err());
+    assert!(Queue::create_simple(&other_path).is_err());
+    assert!(!lock_path(&dir).exists());
+    assert!(!dir.file().exists());
     let target = dir.0.join("external-marker");
     fs::write(&target, LOCK_MARKER).unwrap();
     std::os::unix::fs::symlink(&target, lock_path(&dir)).unwrap();

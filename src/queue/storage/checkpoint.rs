@@ -1,14 +1,14 @@
 //! Testemunha de uma publicação da fila transitória. Só comprova a
 //! correspondência com o documento visível. Nunca fornece uma fila a repor.
 use super::{
-    create_exclusive, identity, read_bounded_file, replace_file,
+    create_document, create_exclusive, read_bounded_file, read_opened, replace_file,
     snapshot::{Document, Publication, MAX_DOCUMENT_BYTES},
     sync_parent, verify_bytes, FileId, QueueError,
 };
-use crate::queue::{parse_number, Job, State};
+use crate::queue::{parse_number, Job, State, LOCK_MARKER};
 use std::fmt::Write as _;
 use std::fs;
-use std::io::{self, Write};
+use std::io;
 use std::path::{Path, PathBuf};
 
 #[cfg(test)]
@@ -132,8 +132,26 @@ pub(super) fn require_absent(queue: &Path) -> Result<(), QueueError> {
     }
 }
 
+// Uma fila anterior chamada "x.checkpoint" também usa "x.checkpoint.lock".
+// Só reconhecer esse caso pelo marcador v2 exato, nunca pelo nome ou tamanho.
+pub(super) fn require_non_scratch(queue: &Path) -> Result<(), QueueError> {
+    let record = path(queue);
+    match fs::symlink_metadata(&record) {
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(()),
+        Err(error) => Err(error.into()),
+        Ok(metadata) if metadata.len() == LOCK_MARKER.len() as u64 => {
+            match read_bounded_file(&record, LOCK_MARKER.len()) {
+                Ok((_, bytes)) if bytes == LOCK_MARKER => Ok(()),
+                _ => Err(QueueError::DocumentChanged),
+            }
+        }
+        Ok(_) => Err(QueueError::DocumentChanged),
+    }
+}
+
 pub(super) struct Checkpoint {
     file: FileId,
+    original: fs::File,
     contents: Box<[u8]>,
     pub(super) pending: bool,
 }
@@ -141,11 +159,10 @@ pub(super) struct Checkpoint {
 impl Checkpoint {
     pub(super) fn create(queue: &Path, current: Image<'_>) -> Result<Self, QueueError> {
         let text = encode(current, None)?;
-        let mut file = create_exclusive(&path(queue))?;
-        file.write_all(text.as_bytes())?;
-        file.sync_all()?;
+        let (file, original) = create_document(&path(queue), text.as_bytes())?;
         Ok(Self {
-            file: identity(&file)?,
+            file,
+            original,
             contents: text.into_bytes().into_boxed_slice(),
             pending: false,
         })
@@ -159,7 +176,7 @@ impl Checkpoint {
         queue: &Path,
         current: Image<'_>,
     ) -> Result<(Self, Publication), QueueError> {
-        let (file, contents) = read_bounded_file(&path(queue), MAX_BYTES)?;
+        let (file, original, contents) = read_opened(&path(queue), MAX_BYTES)?;
         let (position, observed) =
             locate(current.data, &contents)?.ok_or(QueueError::DocumentChanged)?;
         if observed != current.file {
@@ -168,6 +185,7 @@ impl Checkpoint {
         Ok((
             Self {
                 file,
+                original,
                 contents: contents.into_boxed_slice(),
                 pending: position != Publication::Settled,
             },
@@ -181,10 +199,8 @@ impl Checkpoint {
 
     fn save(&mut self, queue: &Path, text: String) -> Result<(), QueueError> {
         let record = path(queue);
-        self.file = replace_file(&record, &text, create_exclusive, |new| {
-            self.verify(queue)?;
-            identity(new)
-        })?;
+        (self.file, self.original) =
+            replace_file(&record, &text, create_exclusive, |_| self.verify(queue))?;
         self.contents = text.into_bytes().into_boxed_slice();
         sync_parent(&record).map_err(QueueError::DurabilityUncertain)?;
         self.verify(queue)

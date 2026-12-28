@@ -176,7 +176,7 @@ impl EchoWatch<'_> {
 impl EchoQueue {
     fn scope(&self) -> Result<(StorageSite, FileId), ScratchError> {
         let queue = &self.store.queue;
-        let site = queue.storage_site().ok_or(QueueError::BindingMismatch)?;
+        let site = queue.storage_site();
         let root = queue.tracking().ok_or(QueueError::BindingMismatch)?.root;
         Ok((site, root))
     }

@@ -61,6 +61,40 @@ fn reserve_before_io_and_match_single_write_at_the_chunk_boundary() {
 }
 
 #[test]
+fn a_changed_simple_queue_preserves_the_last_confirmed_prefix() {
+    for marker in [false, true] {
+        let (root, queue, mut owner, area) = setup(plan());
+        let mut writer = owner.begin_output(&queue, "out/item", 3).unwrap();
+        writer.append(&queue, b"a").unwrap();
+        let document = root.path().join("queue.tsv");
+        let marker_path = root.path().join("queue.tsv.lock");
+        let saved = root.path().join("saved");
+        let path = if marker { &marker_path } else { &document };
+        fs::rename(path, &saved).unwrap();
+        if marker {
+            fs::write(path, b"biolab-queue-lock\t2\n").unwrap();
+        } else {
+            fs::copy(&saved, path).unwrap();
+        }
+        let result = writer.append(&queue, b"bc");
+        if marker {
+            assert!(matches!(
+                result,
+                Err(ReleaseError::Queue(QueueError::LockNeedsReview))
+            ));
+        } else {
+            assert!(matches!(
+                result,
+                Err(ReleaseError::Queue(QueueError::DocumentChanged))
+            ));
+        }
+        assert!(writer.complete(&queue).is_err());
+        assert_eq!(fs::read(area.join("out/item")).unwrap(), b"a");
+        assert!(area.join(OWNER_MARKER).is_file());
+    }
+}
+
+#[test]
 fn invalid_frame_does_not_write_a_prefix_and_permanently_stops_the_stream() {
     for case in ["too-many", "empty", "over-frame"] {
         let declared = if case == "over-frame" {

@@ -10,6 +10,8 @@ mod history;
 mod hold;
 #[path = "queue_cli/scratch.rs"]
 mod scratch;
+#[path = "queue_cli/simple.rs"]
+mod simple;
 
 use std::fs;
 use std::io::Write;

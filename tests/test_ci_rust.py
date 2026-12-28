@@ -81,12 +81,12 @@ class RustCITests(unittest.TestCase):
                 totals = ci.verify_output(fixture(platform, grow=grow), platform)
                 self.assertEqual(len(totals), 15)
                 self.assertEqual(sum(value[1] for value in totals.values()), 8)
-                self.assertEqual(totals['src/lib.rs'][0], (123 if platform == 'linux' else 125) + int(grow))
+                self.assertEqual(totals['src/lib.rs'][0], (127 if platform == 'linux' else 129) + int(grow))
                 self.assertEqual(totals['src/main.rs'], (20, 0))
-                self.assertEqual(totals['tests/queue.rs'][0], 48 if platform == 'linux' else 46)
+                self.assertEqual(totals['tests/queue.rs'][0], 62 if platform == 'linux' else 60)
                 self.assertEqual(totals['tests/exchange_process.rs'][0], 68)
-                self.assertEqual(totals['tests/queue_cli.rs'], (52, 0))
-                self.assertEqual(totals['tests/recovery.rs'], (116 if platform == 'linux' else 115, 0))
+                self.assertEqual(totals['tests/queue_cli.rs'], (55, 0))
+                self.assertEqual(totals['tests/recovery.rs'], (120 if platform == 'linux' else 119, 0))
                 self.assertEqual(totals['tests/workspace.rs'][0], 31 if platform == 'linux' else 29)
 
     def test_missing_or_reduced_target_cannot_be_compensated(self):
@@ -127,10 +127,12 @@ class RustCITests(unittest.TestCase):
 
     def test_malformed_duplicate_and_missing_results(self):
         data = fixture()
-        for altered in (data.replace('123 passed;', '122 passed;'),
+        count = ci.MIN_PASSED['src/lib.rs']
+        for altered in (data.replace(f'{count} passed;', f'{count - 1} passed;', 1),
                         data.replace('test result: ok.', 'test result: unfamiliar.', 1),
                         data.replace('Running unittests src/main.rs', 'Running unittests src/lib.rs'),
                         data.rsplit('test result:', 1)[0], ''):
+            self.assertNotEqual(altered, data)
             with self.assertRaises(ValueError):
                 ci.verify_output(altered, 'linux')
 
@@ -158,7 +160,7 @@ class RustCITests(unittest.TestCase):
             run.assert_not_called()
 
     def test_success_identity_baselines_and_platform_differences(self):
-        for platform, expected in (('linux', 512), ('win32', 509)):
+        for platform, expected in (('linux', 537), ('win32', 534)):
             required = ci.required_successes(platform)
             self.assertEqual(set(required), set(ci.MIN_PASSED))
             self.assertEqual(sum(map(len, required.values())), expected)
@@ -203,7 +205,33 @@ class RustCITests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 ci.verify_output(altered, 'linux')
         for platform in ('linux', 'win32'):
+            reference = fixture(platform)
             for name in ('retry_waits_for_both_real_process_exit_and_declared_workspace_removal',
+                         'a_guard_does_not_authorize_an_identical_queue_with_a_new_lock',
+                         'batch::a_divergent_queue_blocks_both_removals_after_observation',
+                         'continuity::a_changed_last_record_stops_a_stale_first_outcome',
+                         'continuity::a_detached_owner_cannot_overwrite_a_second_owners_recovery',
+                         'continuity::a_missing_or_copied_document_is_not_recreated_over_the_original',
+                         'continuity::a_new_document_is_not_replaced_by_a_previously_empty_queue',
+                         'continuity::a_review_cannot_create_or_repair_missing_files',
+                         'continuity::a_review_rejects_replaced_files_and_late_changes_before_interrupting',
+                         'continuity::a_separate_legacy_marker_requires_its_exact_contents',
+                         'continuity::an_outdated_queue_cannot_confirm_cancellation_or_idempotence',
+                         'continuity::an_unexpected_checkpoint_stops_the_simple_owner_and_a_prior_review',
+                         'continuity::concurrent_creators_have_one_winner_even_after_it_has_closed',
+                         'continuity::empty_fifo_and_interruption_receipts_require_the_current_queue',
+                         'continuity::hard_links_never_inherit_recovery_or_a_lock',
+                         'continuity::reviewing_a_running_queue_neither_interrupts_nor_keeps_the_lock',
+                         'continuity::strict_creation_persists_an_empty_queue_and_preserves_partial_initializations',
+                         'queue::tests::a_divergent_candidate_is_preserved_instead_of_confirming_its_original_bytes',
+                         'queue::tests::a_replaced_candidate_is_never_published_or_removed_on_failure',
+                         'queue::tests::guarded_attempts_share_the_marker_without_retaining_the_lock',
+                         'queue::tests::simple_publication_detects_changes_during_sync_and_requires_reopening',
+                         'scratch::losing_the_scratch_document_does_not_make_its_name_a_new_simple_queue',
+                         'simple::missing_busy_incompatible_and_invalid_inputs_leave_no_new_files',
+                         'simple::paged_review_still_checks_the_last_of_ten_thousand_jobs',
+                         'simple::preview_reports_the_real_fifo_and_interruptions_without_disclosing_keys',
+                         'stream::a_changed_simple_queue_preserves_the_last_confirmed_prefix',
                          'custody::cancellation_and_foreign_paths_block_a_batch_after_renewal',
                          'custody::writes_count_each_shared_directory_once_and_never_overwrite',
                          'guarded_release_rejects_a_copied_marker_and_a_repopulated_destination',
@@ -233,9 +261,12 @@ class RustCITests(unittest.TestCase):
                          'failed_reopening_does_not_remove_a_live_tree_workspace',
                          'planned_collection_enforces_each_quota_and_refuses_hard_links',
                          'relocated_or_substituted_workspace_never_produces_a_receipt'):
-                replaced = fixture(platform).replace(f'test {name} ... ok', 'test replacement ... ok')
-                with self.assertRaises(ValueError):
-                    ci.verify_output(replaced, platform)
+                with self.subTest(platform=platform, name=name):
+                    success = f'test {name} ... ok'
+                    self.assertEqual(reference.count(success), 1)
+                    replaced = reference.replace(success, 'test replacement ... ok')
+                    with self.assertRaises(ValueError):
+                        ci.verify_output(replaced, platform)
 
     def test_child_success_must_not_appear_in_outer_report(self):
         data = fixture()

@@ -126,7 +126,7 @@ impl FixtureContracts {
         queue.check_document()?;
         Ok(Self {
             path: queue.storage_path().to_owned(),
-            site: queue.storage_site().ok_or(QueueError::CustodyRequired)?,
+            site: queue.storage_site(),
             root: queue.tracking().ok_or(QueueError::CustodyRequired)?.root,
             catalog,
             plans: BTreeMap::new(),
@@ -139,7 +139,7 @@ impl FixtureContracts {
         }
         let tracking = queue.tracking().ok_or(QueueError::BindingMismatch)?;
         if self.path != queue.storage_path()
-            || Some(self.site) != queue.storage_site()
+            || self.site != queue.storage_site()
             || self.root != tracking.root
         {
             return Err(QueueError::BindingMismatch.into());

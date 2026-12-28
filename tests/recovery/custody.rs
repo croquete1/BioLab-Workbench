@@ -53,13 +53,21 @@ fn custodied_prepare_fails_before_queue_commit_or_delivery() {
     fs::create_dir(&path).unwrap();
     assert!(matches!(
         queue.start_custodied(&job, &areas, plan()),
-        Err(ReleaseError::Queue(QueueError::Io(_)))
+        Err(ReleaseError::Queue(QueueError::DocumentChanged))
     ));
     assert!(fs::read_dir(&areas).unwrap().next().is_none());
     assert_eq!(fs::read(&saved).unwrap(), before);
     assert_eq!(queue.get(1), Some(&job));
     fs::remove_dir(&path).unwrap();
     fs::rename(&saved, &path).unwrap();
+    let last = super::block_publication(&root);
+    assert!(matches!(
+        queue.start_custodied(&job, &areas, plan()),
+        Err(ReleaseError::Queue(QueueError::Io(_)))
+    ));
+    assert!(fs::read_dir(&areas).unwrap().next().is_none());
+    assert_eq!(fs::read(&path).unwrap(), before);
+    fs::remove_dir(last).unwrap();
     let mut owner = queue.start_custodied(&job, &areas, plan()).unwrap();
     assert_eq!(queue.get(1).unwrap().attempts, 1);
     queue.cancel(1).unwrap();

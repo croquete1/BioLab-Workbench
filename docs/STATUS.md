@@ -1,6 +1,6 @@
 # Estado do projeto
 
-Atualizado a 2026-12-27. A fonte oficial dos critérios é o [roadmap](ROADMAP.md); as entregas e provas anteriores estão no [histórico](HISTORICO.md).
+Atualizado a 2026-12-28. Consulte os critérios no [roadmap](ROADMAP.md) e as entregas e provas anteriores no [histórico](HISTORICO.md).
 
 **6 de 47 critérios e 2 de 14 fases encerrados (F00 e F01).**
 
@@ -18,6 +18,8 @@ Atualizado a 2026-12-27. A fonte oficial dos critérios é o [roadmap](ROADMAP.m
 | F02.3 | [Diretório de trabalho exclusivo](QUEUE.md#diretório-de-trabalho-exclusivo-por-tarefa-f023-proposta) por tarefa, com saídas permitidas, [limites de processo](QUEUE.md#limites-nativos-do-processo-de-eco) e provas de [volume cheio](F02.md#esgotar-um-volume-descartável) e [eco confinado](QUEUE.md#isolamento-do-eco-fixo) | Confinamento, quotas físicas e testes de escape no produto. Exige revisão independente |
 
 ### Desenvolvimento em curso
+
+Na F02.2, o [PR #597](https://github.com/croquete1/BioLab-Workbench/pull/597) separa a [criação e a revisão da fila simples](F02.md#rever-uma-fila-simples). Uma abertura desatualizada podia sobrepor-se à recuperação de outro dono. A correção confere a origem e os bytes antes da gravação e da reconciliação em lote. O registo de uma fila transitória impede iniciar outra fila sobre o documento em falta. A [validação local](VALIDATION.md#supervisão-nativa-da-fila) exige mais 25 regressões Rust em ambos os sistemas. As contagens de fecho mantêm-se até à integração e validação na main.
 
 [Reserva #596](https://github.com/croquete1/BioLab-Workbench/issues/596) pelo agente em `codex/f02-nucleo-supervisao`. Base `3fe165864e1b462945108f52d96b500f66a8a243`. Integra a preparação anterior das #9 e #11 até `48495a7d77ada209e6339b45eff0d7bfa7c565d1`. Âmbito em `src/`, `examples/`, módulos de inventário e validação em `scripts/`, testes, documentação e cobertura. O proprietário solicitou a publicação no GitHub. Revisão técnica por agente, sem independência.
 

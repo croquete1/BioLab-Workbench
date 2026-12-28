@@ -2,7 +2,7 @@
 mod local;
 use super::{checkpoint, parse_document, serialize, Job, QueueError, MAX_FILE_BYTES};
 use crate::queue::{parse_number, scratch, State};
-pub use local::{check_local_reopening, inspect_local, PendingAttempt, ScratchInspection};
+pub use local::{check_local_reopening, inspect_local, ScratchInspection};
 
 const MAX_HEADER: usize = 256;
 const BOUNDARY: &[u8] = b"\n===\n";
