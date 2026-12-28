@@ -72,6 +72,17 @@ PROBE = r"""
     $('filtro').dispatchEvent(new Event('change'));
     $('pesquisa').value = 'não existe';
     $('pesquisa').dispatchEvent(new Event('input'));
+    $('pesquisa').value = 'não existe mais';
+    $('pesquisa').dispatchEvent(new Event('input'));
+    check('extend-search', $('contagem').textContent === '(0/1)');
+    $('pesquisa').value = 'Registo ausente';
+    $('pesquisa').dispatchEvent(new Event('input'));
+    check('replace-search', $('contagem').textContent === '(0/1)');
+    $('pesquisa').value = 'Registo';
+    $('pesquisa').dispatchEvent(new Event('input'));
+    check('shorten-search', $('contagem').textContent === '(1/1)');
+    $('pesquisa').value = 'não existe';
+    $('pesquisa').dispatchEvent(new Event('input'));
     check('search', $('contagem').textContent === '(0/1)');
     $('pesquisa').value = '';
     $('pesquisa').dispatchEvent(new Event('input'));
@@ -255,7 +266,8 @@ class WorkspaceNotebookTests(unittest.TestCase):
             try:
                 tools = browser.open(PAGE, width=360, height=800)
                 self.assertEqual(tools.evaluate(PROBE, await_promise=True), [
-                    'create-and-text', 'edit', 'filter', 'search', 'export',
+                    'create-and-text', 'edit', 'filter', 'extend-search',
+                    'replace-search', 'shorten-search', 'search', 'export',
                     'invalid-preserves', 'cancel-import', 'remove', 'roundtrip',
                     'duplicate', 'size', 'append-cancel', 'append-remaps-id',
                     'bulk-cancel', 'bulk-visible-only', 'bulk-draft-preserved',

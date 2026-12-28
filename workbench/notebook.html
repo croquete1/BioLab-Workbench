@@ -491,13 +491,23 @@ small { display: block; }
     }
     return fields.some(value => value.includes(query));
   }
+  let lastSearch = null;
   function visibleRecords() {
     const query = $('pesquisa').value.toLocaleLowerCase('pt-PT');
     const filter = $('filtro').value;
-    if (!filter && !query) return records;
-    return records.filter(record =>
-      (!filter || record.state === filter) &&
-      matchesQuery(record, query));
+    if (!filter && !query) {
+      lastSearch = null;
+      return records;
+    }
+    // Ao prolongar a pesquisa só os resultados anteriores podem corresponder.
+    const reuse = lastSearch && lastSearch.records === records &&
+      lastSearch.filter === filter && query.startsWith(lastSearch.query);
+    if (reuse && query === lastSearch.query) return lastSearch.results;
+    const source = reuse ? lastSearch.results : records;
+    const results = source.filter(record =>
+      (!filter || record.state === filter) && matchesQuery(record, query));
+    lastSearch = {records, filter, query, results};
+    return results;
   }
   function createIdAllocator(items) {
     const used = new Set(items.map(record => record.id));
