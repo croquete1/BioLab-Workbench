@@ -1,5 +1,8 @@
 //! Fila com registo persistente por tentativa. Um só rename abrange tarefas e áreas.
 //! Nenhum campo lido do disco é uma guarda, uma observação de processo ou um caminho.
+mod identities;
+pub(super) use identities::binding_review;
+pub use identities::{review_tracked_bindings, BindingConflict, BindingReview, StorageGroups};
 
 use super::{
     compare_reopening, parse_document, parse_number, sync_parent, Job, OpenMode, Queue, QueueError,
@@ -111,6 +114,12 @@ impl TrackedSnapshot {
     }
 
     pub fn parse(bytes: &[u8]) -> Result<Self, QueueError> {
+        let snapshot = Self::read_claims(bytes)?;
+        snapshot.tracking.require_distinct()?;
+        Ok(snapshot)
+    }
+
+    fn read_claims(bytes: &[u8]) -> Result<Self, QueueError> {
         if bytes.len() > MAX_TRACKED_BYTES {
             return Err(QueueError::FileTooLarge);
         }
@@ -370,6 +379,10 @@ impl Queue {
             last_id = Some(id);
         }
         if let Some(tracking) = &tracking {
+            tracking.require_distinct()?;
+            // Os novos objetos existem antes da substituição da fila. Têm
+            // de ser distintos também do documento que ainda está aberto.
+            tracking.require_separate_storage(&self.storage_origin()?.observed_ids())?;
             let mut names = HashSet::new();
             if tracking
                 .areas

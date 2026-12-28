@@ -81,12 +81,12 @@ class RustCITests(unittest.TestCase):
                 totals = ci.verify_output(fixture(platform, grow=grow), platform)
                 self.assertEqual(len(totals), 15)
                 self.assertEqual(sum(value[1] for value in totals.values()), 8)
-                self.assertEqual(totals['src/lib.rs'][0], (134 if platform == 'linux' else 136) + int(grow))
+                self.assertEqual(totals['src/lib.rs'][0], (135 if platform == 'linux' else 137) + int(grow))
                 self.assertEqual(totals['src/main.rs'], (20, 0))
                 self.assertEqual(totals['tests/queue.rs'][0], 62 if platform == 'linux' else 60)
                 self.assertEqual(totals['tests/exchange_process.rs'][0], 69)
-                self.assertEqual(totals['tests/queue_cli.rs'], (61, 0))
-                self.assertEqual(totals['tests/recovery.rs'], (126 if platform == 'linux' else 125, 0))
+                self.assertEqual(totals['tests/queue_cli.rs'], (68, 0))
+                self.assertEqual(totals['tests/recovery.rs'], (127 if platform == 'linux' else 126, 0))
                 self.assertEqual(totals['tests/workspace.rs'][0], 31 if platform == 'linux' else 29)
 
     def test_missing_or_reduced_target_cannot_be_compensated(self):
@@ -160,7 +160,7 @@ class RustCITests(unittest.TestCase):
             run.assert_not_called()
 
     def test_success_identity_baselines_and_platform_differences(self):
-        for platform, expected in (('linux', 557), ('win32', 554)):
+        for platform, expected in (('linux', 566), ('win32', 563)):
             required = ci.required_successes(platform)
             self.assertEqual(set(required), set(ci.MIN_PASSED))
             self.assertEqual(sum(map(len, required.values())), expected)
@@ -245,6 +245,15 @@ class RustCITests(unittest.TestCase):
                          'scratch::review::equal_counts_and_pending_attempts_do_not_cover_a_changed_key_or_slot_listing',
                          'scratch::review::shared_layout_change_stops_a_batch_but_metadata_remains_available_during_delivery',
                          'scratch::review::shared_metadata_loses_its_opening_when_delivery_is_replaced',
+                         'queue::tracked::identities::a_new_batch_cannot_claim_an_existing_object_or_any_part_of_its_storage',
+                         'tracked::storage::observed_queue_objects_cannot_double_as_retained_folders_or_markers',
+                         'bindings::a_released_object_can_be_reused_in_a_later_snapshot_but_not_while_retained',
+                         'bindings::an_ambiguous_live_document_is_never_rewritten_as_an_interruption',
+                         'bindings::different_names_cannot_cover_the_same_directory_marker_or_crossed_roles',
+                         'bindings::every_page_checks_the_last_claim_and_keeps_stable_groups_at_capacity',
+                         'bindings::history_checks_storage_roles_at_each_step_and_distinguishes_devices',
+                         'bindings::local_inspection_requires_the_original_lock_and_actual_root_without_opening_areas',
+                         'bindings::the_diagnostic_groups_roles_without_returning_object_values_or_authority',
                          'contracts::disposable::shared::loss_decisions_require_the_same_shared_directories_as_the_interrupted_batch',
                          'scratch::review::replacing_any_original_with_equal_bytes_requires_a_fresh_local_review',
                          'scratch::losing_the_scratch_document_does_not_make_its_name_a_new_simple_queue',

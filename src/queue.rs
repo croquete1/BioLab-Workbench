@@ -18,13 +18,14 @@ pub use change::{
 };
 pub use diff::{describe_tracked_reopening, ChangedField, JobDifference, ReopeningDifferences};
 pub use review::{AreaReview, AreaStatus, AttemptInfo, RecoveryReport};
-pub use storage::ReopeningReview;
 pub(crate) use storage::StorageSite;
+pub use storage::{inspect_tracked_bindings, ReopeningReview};
 use storage::{OpenMode, Storage};
 pub(crate) use tracked::Binding;
 use tracked::Tracking;
 pub use tracked::{
-    check_tracked_reopening, TrackedSnapshot, MAX_TRACKED_BYTES, MAX_TRACKED_PAIR_BYTES,
+    check_tracked_reopening, review_tracked_bindings, BindingConflict, BindingReview,
+    StorageGroups, TrackedSnapshot, MAX_TRACKED_BYTES, MAX_TRACKED_PAIR_BYTES,
 };
 
 use crate::{exchange::Status, valid_identifier};

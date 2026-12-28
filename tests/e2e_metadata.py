@@ -985,6 +985,38 @@ class MetadataEndToEndTests(unittest.TestCase):
             self.assertNotIn(directory.encode(), result.stdout)
             return result
 
+    def test_binding_review_finds_crossed_roles_in_the_archive_without_disclosing_the_inventory(self):
+        sample = self.history_example(['--archive'])
+        self.assertEqual((sample.returncode, sample.stderr), (0, b''))
+        first = sample.stdout.split(b'===\t', 1)[0].split(b'\n', 2)[2]
+        clean = self.producer('review-tracked-bindings', first)
+        self.assertEqual((clean['outcome'], clean['job_count'], clean['binding_count']),
+                         ('distinct_claims', 8, 7))
+        self.assertEqual(clean['conflicts'], [])
+        body, records = first.split(b'---\n')
+        rows = [row.split(b'\t') for row in records.splitlines()]
+        rows[1][5:7] = rows[0][3:5]
+        changed = body + b'---\n' + b''.join(b'\t'.join(row) + b'\n' for row in rows)
+        report = self.producer('review-tracked-bindings', changed)
+        self.assertEqual((report['scope'], report['outcome'], report['repeated_objects'],
+                          report['affected_attempts'], report['offset'], report['next_offset']),
+                         ('tracked_binding_review', 'ambiguous_claims', 1, 2, 0, None))
+        self.assertIsNone(report['storage'])
+        self.assertEqual(report['conflicts'], [
+            {'job_id': 1, 'attempt': 1, 'directory_group': 1, 'marker_group': None},
+            {'job_id': 2, 'attempt': 1, 'directory_group': None, 'marker_group': 1},
+        ])
+        for name in ('areas_inspected', 'ownership_verified', 'chronology_verified',
+                     'processes_confirmed_empty', 'recovery_authorized',
+                     'cleanup_authorized', 'execution_authorized'):
+            self.assertIs(report[name], False)
+        result = run([str(self.core), 'check-tracked-history', '1'],
+                     sample.stdout.replace(first, changed, 1))
+        self.assertEqual((result.returncode, result.stdout), (2, b''))
+        private = json.dumps(report).encode() + result.stderr
+        for field in [b'alpha', b'fixture', *[row[2] for row in rows]]:
+            self.assertNotIn(field, private)
+
     def test_history_comparison_matches_the_last_step_and_preserves_input_files(self):
         fixture = self.history_example(['--archive'])
         self.assertEqual((fixture.returncode, fixture.stderr), (0, b''))

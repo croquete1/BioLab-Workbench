@@ -335,3 +335,74 @@ fn each_output_chunk_and_completion_require_the_original_queue_and_lock() {
         }
     }
 }
+
+#[test]
+fn observed_queue_objects_cannot_double_as_retained_folders_or_markers() {
+    use biolab_core::queue::history::Capture;
+    use biolab_core::queue::{inspect_tracked_bindings, review_tracked_bindings};
+    let (f, mut queue) = Fixture::new();
+    let _owners = f.pair(&mut queue);
+    let paths = f.folders();
+    let saved = f.bytes();
+    let lock = f.path.with_extension("lock");
+    let capture = Capture::Begin.from_queue(&queue, &f.areas).unwrap();
+    let observed = capture
+        .lines()
+        .nth(1)
+        .unwrap()
+        .split('\t')
+        .skip(1)
+        .collect::<Vec<_>>();
+    let raw = std::str::from_utf8(&saved).unwrap();
+    let second = raw.lines().last().unwrap();
+    drop(queue);
+    let original_marker = fs::read(&lock).unwrap();
+    let (objects, remainder) = observed.as_chunks::<2>();
+    assert!(remainder.is_empty());
+    assert_eq!(objects.len(), 3);
+    for (index, object) in objects.iter().enumerate() {
+        for column in [3, 5] {
+            let mut fields = second.split('\t').collect::<Vec<_>>();
+            fields[column..column + 2].copy_from_slice(object);
+            let changed = raw.replace(second, &fields.join("\t"));
+            fs::write(&f.path, &changed).unwrap();
+            let copy = review_tracked_bindings(changed.as_bytes()).unwrap();
+            assert!(copy.storage.is_none() && copy.conflicts.is_empty());
+            let review = inspect_tracked_bindings(&f.path, &f.areas).unwrap();
+            assert_eq!(review.repeated_objects, 1);
+            let storage = review.storage.unwrap();
+            let mut expected = [None; 3];
+            expected[index] = Some(1);
+            assert_eq!(
+                [
+                    storage.parent_group,
+                    storage.lock_group,
+                    storage.document_group
+                ],
+                expected
+            );
+            let [claim] = review.conflicts.as_slice() else {
+                panic!("esperada uma tentativa")
+            };
+            assert_eq!((claim.job_id, claim.attempt), (2, 1));
+            assert_eq!(claim.directory_group, (column == 3).then_some(1));
+            assert_eq!(claim.marker_group, (column == 5).then_some(1));
+            assert!(matches!(
+                Queue::open_tracked(&f.path),
+                Err(QueueError::BindingMismatch)
+            ));
+            assert_eq!(f.bytes(), changed.as_bytes());
+            assert_eq!(fs::read(&lock).unwrap(), original_marker);
+            assert_eq!(fs::read(paths[0].join("out/item")).unwrap(), b"one");
+            assert_eq!(fs::read(paths[1].join("out/item")).unwrap(), b"two");
+        }
+    }
+    fs::write(&f.path, &saved).unwrap();
+    let clean = inspect_tracked_bindings(&f.path, &f.areas).unwrap();
+    assert!(clean.conflicts.is_empty());
+    assert_eq!(f.bytes(), saved);
+    let reopened = Queue::open_tracked(&f.path).unwrap();
+    assert!(reopened.jobs()[..2]
+        .iter()
+        .all(|j| j.state == State::Interrupted));
+}

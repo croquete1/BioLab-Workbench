@@ -36,9 +36,10 @@ fn snapshot(raw: &str, step: usize) -> Result<(TrackedSnapshot, [FileId; 3]), Hi
         return Err(invalid);
     }
     let parsed = TrackedSnapshot::parse(document.as_bytes()).map_err(|_| invalid)?;
-    if [parent, lock, file].contains(&parsed.tracking.root) {
-        return Err(invalid);
-    }
+    parsed
+        .tracking
+        .require_separate_storage(&[parent, lock, file])
+        .map_err(|_| invalid)?;
     Ok((parsed, [parent, lock, file]))
 }
 

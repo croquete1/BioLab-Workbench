@@ -1,6 +1,7 @@
 //! Capturas privadas e relatórios sem chaves, nomes de pastas ou caminhos.
 mod comparison;
 mod hold;
+use super::optional_number as number;
 use super::{
     bounded_report, invalid, page, parse_offset, read_bounded, CliError, CliReply, HistoryOptions,
     USAGE,
@@ -239,8 +240,6 @@ fn json(history: &RecoveryHistory, offset: Option<usize>) -> Result<String, CliE
             if i != 0 {
                 out.push(',');
             }
-            let number =
-                |step: Option<usize>| step.map_or_else(|| "null".to_owned(), |n| n.to_string());
             write!(out, concat!(
                 r#"{{"job_id":{},"attempt":{},"initial":"{}","current":"{}","interrupted_at":{},"#,
                 r#""cancelled_at":{},"released_at":{},"observation":{}}}"#,

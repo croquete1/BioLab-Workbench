@@ -273,6 +273,28 @@ impl OpenMode {
     }
 }
 
+/// Diagnóstico com o bloqueio existente. Não abre áreas, cria ficheiros
+/// ou converte tarefas em curso em interrupções.
+pub fn inspect_tracked_bindings(
+    path: &Path,
+    root: &Path,
+) -> Result<super::BindingReview, QueueError> {
+    let path = Queue::resolve_storage_path(path)?;
+    let root_id = directory_id(root).map_err(|_| QueueError::BindingMismatch)?;
+    let lock = OpenMode::Preview.lock(&path)?;
+    let site = StorageSite::capture(&path, root_id, &lock)?;
+    let (file, _original, bytes) = read_opened(&path, MAX_TRACKED_BYTES)?;
+    let ids = Origin { site, file }.observed_ids();
+    let review = super::tracked::binding_review(&bytes, Some((root_id, ids)))?;
+    verify_bytes(&path, file, &bytes, MAX_TRACKED_BYTES)?;
+    checkpoint::require_non_scratch(&path)?;
+    site.verify(&path, root_id, &lock)?;
+    if directory_id(root).ok() != Some(root_id) {
+        return Err(QueueError::BindingMismatch);
+    }
+    Ok(review)
+}
+
 fn identity(file: &File) -> Result<FileId, QueueError> {
     handle_id(file).map_err(|_| QueueError::DocumentChanged)
 }
@@ -523,7 +545,11 @@ impl TrackedFile {
         verify_bytes(path, self.origin.file, &self.expected, MAX_TRACKED_BYTES)?;
         match &self.layout {
             Layout::Scratch(record, _) => record.verify(path)?,
-            Layout::Areas => checkpoint::require_non_scratch(path)?,
+            Layout::Areas => {
+                checkpoint::require_non_scratch(path)?;
+                self.data
+                    .require_separate_storage(&self.origin.observed_ids())?;
+            }
         }
         self.origin.site.verify(path, self.data.root, lock)
     }
@@ -566,6 +592,17 @@ impl TrackedFile {
                         },
                     )?;
                     self.verify(path, lock)?;
+                } else {
+                    // Conferir o documento que ficará visível contra as
+                    // associações que efetivamente permanecem nesse passo.
+                    let next = Origin {
+                        site: self.origin.site,
+                        file: candidate,
+                    };
+                    replacement
+                        .as_ref()
+                        .unwrap_or(&self.data)
+                        .require_separate_storage(&next.observed_ids())?;
                 }
                 Ok(())
             })?;

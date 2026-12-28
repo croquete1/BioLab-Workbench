@@ -1,5 +1,6 @@
 //! Diagnóstico sem alteração da fila. A entrada é local e a raiz é
 //! sempre indicada localmente pelo operador, nunca pelo documento.
+mod bindings;
 mod history;
 mod scratch;
 
@@ -29,6 +30,8 @@ enum Request {
     Jobs(Format),
     InspectQueue(PathBuf, usize),
     CheckLocalQueue(PathBuf),
+    ReviewBindings(usize),
+    InspectBindings(PathBuf, PathBuf, usize),
     ScratchDocument,
     ScratchPublication,
     ReviewScratchPublication,
@@ -83,6 +86,10 @@ fn parse(command: &str, mut args: impl Iterator<Item = OsString>) -> Result<Requ
             Request::CheckScratchRecovery(root(args.next())?, root(args.next())?)
         }
         "describe-tracked-queue" => Request::Jobs(Format::Tracked),
+        "review-tracked-bindings" => Request::ReviewBindings(offset(args.next())?),
+        "inspect-tracked-bindings" => {
+            Request::InspectBindings(root(args.next())?, root(args.next())?, offset(args.next())?)
+        }
         "check-queue-recovery" => Request::Check(Format::Legacy),
         "check-tracked-recovery" => Request::Check(Format::Tracked),
         "describe-workspaces" => Request::Inventory(root(args.next())?),
@@ -122,6 +129,17 @@ pub(super) fn response(
     let simple_error = |_| invalid("fila simples indisponível ou verificação inconclusiva");
     match parse(command, args)? {
         Request::History(request, files) => return request.response(input, files),
+        Request::ReviewBindings(offset) => {
+            let bytes = read_bounded(input, queue::MAX_TRACKED_BYTES)?;
+            let review = queue::review_tracked_bindings(&bytes)
+                .map_err(|_| invalid("fila com áreas inválida ou demasiado extensa"))?;
+            bindings::report(review, offset)
+        }
+        Request::InspectBindings(path, root, offset) => {
+            let review = queue::inspect_tracked_bindings(&path, &root)
+                .map_err(|_| invalid("fila com áreas indisponível ou observação inconclusiva"))?;
+            bindings::report(review, offset)
+        }
         Request::InspectQueue(path, offset) => {
             let review = queue::Queue::review_reopening(&path).map_err(simple_error)?;
             simple_preview(&review, offset)
@@ -328,6 +346,10 @@ fn bounded_report(output: String) -> Result<String, CliError> {
     Ok(output)
 }
 
+fn optional_number(value: Option<usize>) -> String {
+    value.map_or_else(|| "null".to_owned(), |n| n.to_string())
+}
+
 fn page(total: usize, offset: usize) -> Result<(usize, String), CliError> {
     page_with_limit(total, offset, workspace::MAX_REPORTED_WORKSPACE_CANDIDATES)
 }
@@ -337,11 +359,7 @@ fn page_with_limit(total: usize, offset: usize, limit: usize) -> Result<(usize, 
         return Err(invalid("posição de leitura fora do relatório"));
     }
     let end = total.min(offset + limit);
-    let next = if end < total {
-        end.to_string()
-    } else {
-        "null".to_owned()
-    };
+    let next = optional_number((end < total).then_some(end));
     Ok((end, next))
 }
 

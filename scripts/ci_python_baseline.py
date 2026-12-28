@@ -1105,6 +1105,7 @@ REQUIRED_TESTS = {
         'e2e_keyboard.NavigationIdentityTests.test_same_url_reopen_waits_for_new_loader',
     )),
     'metadata': frozenset((
+        'e2e_metadata.MetadataEndToEndTests.test_binding_review_finds_crossed_roles_in_the_archive_without_disclosing_the_inventory',
         'e2e_metadata.MetadataEndToEndTests.test_publication_review_separates_visible_counts_from_proposed_changes',
         'e2e_metadata.MetadataEndToEndTests.test_scratch_recovery_demo_reopens_the_review_and_leaves_no_files',
         'e2e_metadata.MetadataEndToEndTests.test_pipe_needs_complete_exchange_before_resource_publication',

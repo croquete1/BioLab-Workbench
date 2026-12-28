@@ -95,6 +95,30 @@ Cada linha depende do sucesso da anterior. Pare perante uma recusa, desistência
 
 A captura TSV contém chaves, adaptadores, nomes de pastas e identidades do sistema de ficheiros. Mantenha-a fora do Git e de diretórios partilhados. Os relatórios omitem esses campos, mas IDs e estados ainda podem revelar atividade interna. Nos cinco comandos de histórico, `--input` substitui a leitura de bytes de stdin e `--output` publica um ficheiro em vez de emitir o seu conteúdo. As opções vêm depois da versão, antes dos caminhos posicionais. `begin` não aceita histórico de entrada. A CLI recusa emitir uma captura privada diretamente para um terminal. Em pipes use UTF-8 sem BOM, sem tradução de linhas.
 
+### Detetar identidades repetidas
+
+Uma fotografia pode conter nomes diferentes para duas associações que declaram a mesma pasta ou o mesmo marcador. Um marcador também pode aparecer no lugar de uma pasta. A origem da coincidência pode ser uma alteração dos metadados ou a reutilização de um identificador depois de perder a guarda. Preserve o original. Use o [diagnóstico de associações](../src/queue/tracked/identities.rs) antes de qualquer decisão.
+
+```sh
+biolab-core review-tracked-bindings 1 < fotografia.tsv
+biolab-core inspect-tracked-bindings 1 fila.tsv areas
+```
+
+O primeiro comando recebe apenas um TSV v1 da fila com áreas. Em Windows use redirecionamento binário. O segundo exige os ficheiros locais, o bloqueio existente e a raiz de áreas correspondente. Confere também a pasta de estado, o bloqueio e o documento. Não percorre áreas nem lê saídas. Nenhum dos comandos inicia a reabertura ou altera a fila.
+
+| Campo | Interpretação |
+|---|---|
+| `outcome` | `ambiguous_claims` se algum par de dispositivo e identificador aparecer em mais de uma função. `distinct_claims` quando esses pares são distintos no âmbito observado. |
+| `repeated_objects` e `affected_attempts` | Número de identidades repetidas e de tentativas afetadas na fotografia completa. Uma tentativa que aparece em dois grupos conta uma vez. |
+| `conflicts` | Cada linha indica a tarefa, a tentativa e os grupos de conflito da pasta e do marcador. Um campo de grupo a `null` significa que não se detetou repetição nessa função. |
+| `storage` | `null` na cópia. Na inspeção local, os grupos associados à pasta de estado, ao bloqueio e ao documento. |
+
+Os números de grupo são locais ao relatório. Por exemplo, `directory_group: 1` na tarefa 1 e `marker_group: 1` na tarefa 2 indicam o mesmo objeto declarado em duas funções. O relatório omite nomes, chaves, caminhos e identificadores do sistema de ficheiros. Cada página mostra até 256 tentativas. Acrescente o valor de `next_offset` ao comando se houver mais resultados. Use sempre a mesma fotografia. Cada consulta local repete a leitura.
+
+O código 0 indica que a observação foi concluída, incluindo quando há conflitos. O código 2 significa entrada inválida, fila ocupada ou observação inconclusiva. As verificações estritas, a abertura operacional e a preparação de novos lotes recusam as associações ambíguas. A verificação de histórico confere cada fotografia separadamente. Um identificador pode reaparecer num passo posterior quando já não existe a associação antiga. Uma coincidência numérica em dispositivos diferentes também não constitui conflito.
+
+**Compatibilidade e retoma.** Mantém-se o formato v1. Se uma fila antiga for recusada, não edite os identificadores nem reconstrua uma guarda. Conserve a fila, o bloqueio, as áreas e as capturas, confronte-os com a última referência de confiança e trate qualquer trabalho novo numa fila e raiz distintas. Mesmo um relatório sem conflitos não confirma custódia, integridade das saídas ou saída dos processos.
+
 ### Perda de todas as guardas de áreas com nome
 
 **Objetivo.** Deixar de repetir uma entrega incerta e documentar o destino de cada tentativa. Conservar todas as associações, mesmo quando há um cancelamento terminal. Nenhum passo deste procedimento autoriza remover, mover ou reutilizar áreas. Para novas saídas descartáveis escolha à partida a [fila transitória](QUEUE.md#escritas-transitórias-após-perda-do-dono).
@@ -283,6 +307,6 @@ O [formato com áreas](../src/queue/tracked.rs) tem versão própria. Aceita UTF
 - Cabeçalho com `biolab-tracked-queue`, versão `1`, plataforma `windows` ou `unix` da leitura, dispositivo da raiz, ID da raiz e número de associações.
 - TSV v1 completo, incluindo o seu cabeçalho, até 2 MiB e 10 000 tarefas. A linha `---` separa as associações.
 - Uma linha por associação em ordem estritamente crescente de ID. Os oito campos são ID da tarefa, tentativa, nome local `attempt-PID-TEMPO-CONTADOR`, dispositivo e ID da pasta, dispositivo e ID do marcador e tamanho do marcador em bytes. Os três componentes do nome são hexadecimais minúsculos sem zeros redundantes. Os inteiros das colunas são decimais canónicos.
-- Nomes únicos, tentativa positiva igual à da tarefa, objetos distintos da raiz e no mesmo dispositivo. Cada tarefa em curso ou interrompida exige associação. Uma tarefa em espera nunca a admite. Uma tarefa terminal pode conservá-la até à libertação confirmada. O registo não contém o segredo do marcador, a árvore de processos ou o plano de saídas.
+- Nomes únicos, tentativa positiva igual à da tarefa, objetos distintos entre si e da raiz, no mesmo dispositivo. As associações não podem coincidir com os [objetos de armazenamento](#detetar-identidades-repetidas) observados. Cada tarefa em curso ou interrompida exige associação. Uma tarefa em espera nunca a admite. Uma tarefa terminal pode conservá-la até à libertação confirmada. O registo não contém o segredo do marcador, a árvore de processos ou o plano de saídas.
 
 O TSV v1 mantém a API `Queue::open` e o inventário legado `describe-workspaces`. Não se pode inferir retroativamente a associação de pastas antigas a partir de nomes, marcas temporais ou proximidade no disco. Para adotar o novo formato, mantenha a fila antiga no seu percurso original e crie uma fila distinta para novas tarefas.

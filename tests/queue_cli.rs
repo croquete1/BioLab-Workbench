@@ -1,5 +1,7 @@
 //! Diagnósticos locais e recusa de confirmação administrativa por stdin redirecionado.
 
+#[path = "queue_cli/bindings.rs"]
+mod bindings;
 #[path = "queue_cli/changes.rs"]
 mod changes;
 #[path = "queue_cli/fixture_log.rs"]
