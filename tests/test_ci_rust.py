@@ -84,7 +84,7 @@ class RustCITests(unittest.TestCase):
                 self.assertEqual(totals['src/lib.rs'][0], (146 if platform == 'linux' else 148) + int(grow))
                 self.assertEqual(totals['src/main.rs'], (27, 0))
                 self.assertEqual(totals['tests/queue.rs'][0], 62 if platform == 'linux' else 60)
-                self.assertEqual(totals['tests/exchange_process.rs'][0], 88)
+                self.assertEqual(totals['tests/exchange_process.rs'][0], 102)
                 self.assertEqual(totals['tests/queue_cli.rs'], (81, 0))
                 self.assertEqual(totals['tests/recovery.rs'], (139 if platform == 'linux' else 138, 0))
                 self.assertEqual(totals['tests/workspace.rs'][0], 31 if platform == 'linux' else 29)
@@ -165,7 +165,7 @@ class RustCITests(unittest.TestCase):
             run.assert_not_called()
 
     def test_success_identity_baselines_and_platform_differences(self):
-        for platform, expected in (('linux', 628), ('win32', 625)):
+        for platform, expected in (('linux', 642), ('win32', 639)):
             required = ci.required_successes(platform)
             self.assertEqual(set(required), set(ci.MIN_PASSED))
             self.assertEqual(sum(map(len, required.values())), expected)
@@ -334,6 +334,20 @@ class RustCITests(unittest.TestCase):
                          'contracts::disposable::shared::outcomes::reading_external_pairs_does_not_lock_the_owner_or_mix_two_publications',
                          'contracts::disposable::shared::outcomes::rejected_reply_and_valid_echo_with_late_exit_failure_both_keep_the_terminal_failure',
                          'contracts::disposable::shared::outcomes::saved_native_pairs_match_the_cli_without_inventing_a_supervisor_exit_or_duration',
+                         'contracts::disposable::shared::live::stops::a_foreign_review_with_the_same_versions_cannot_control_either_child',
+                         'contracts::disposable::shared::live::stops::a_live_decision_cannot_be_resent_after_the_owner_disappears',
+                         'contracts::disposable::shared::live::stops::a_new_tree_observation_does_not_extend_the_deadline_of_the_first_decision',
+                         'contracts::disposable::shared::live::stops::a_proposal_for_another_attempt_or_an_extra_action_never_yields_a_command',
+                         'contracts::disposable::shared::live::stops::confirmation_after_owner_loss_requires_cancel_and_the_exact_publication_at_readiness',
+                         'contracts::disposable::shared::live::stops::exit_without_the_expected_decision_or_tree_confirmation_never_publishes_any_phase',
+                         'contracts::disposable::shared::live::stops::identical_exit_codes_from_two_live_supervisors_are_not_exchangeable',
+                         'contracts::disposable::shared::live::stops::losing_the_queue_after_the_cancel_signal_can_settle_the_original_exit_without_a_second_command',
+                         'contracts::disposable::shared::live::stops::loss_before_deciding_uses_the_same_channels_and_cannot_extend_the_cancellation',
+                         'contracts::disposable::shared::live::stops::publication_by_a_different_owner_during_exit_never_supplies_a_stop_receipt',
+                         'contracts::disposable::shared::live::stops::the_original_supervisor_stops_after_abrupt_storage_loss_and_preserves_every_sibling',
+                         'contracts::disposable::shared::live::stops::the_tree_can_be_observed_again_without_resending_or_republishing_the_stop',
+                         'contracts::disposable::shared::live::stops::unrelated_content_in_the_released_delivery_blocks_the_first_write_and_survives',
+                         'contracts::disposable::shared::live::stops::the_guard_reviews_a_full_queue_without_recreating_ten_thousand_attempts',
                          'queue::tests::custodied_batch_sync_failure_requires_reopening_without_replaying',
                          'live_second_child_blocks_disposal_of_both_custodied_areas',
                          'batch::a_late_sibling_or_a_replaced_output_preserves_the_other_area',

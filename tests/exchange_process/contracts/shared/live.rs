@@ -1,5 +1,7 @@
 //! Uma entrega normal ou cancelada é observada no filho original. Os
 //! descritores do trabalhador ficam no supervisor, fora da fila Rust.
+#[path = "stops.rs"]
+mod stops;
 use super::super::{transmit, EchoAttempt, State};
 use super::{
     create, data, fixture_command, measure, open, prepare, receive, ChildGuard, EchoQueue, Store,
