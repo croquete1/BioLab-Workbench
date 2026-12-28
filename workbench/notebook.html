@@ -103,18 +103,13 @@ main { padding-top: var(--space-6); }
 main > * + * { margin-top: var(--gap); }
 h2 { font-size: 1.25rem; }
 header h1 + p, #historico, #resumo, #lista > p { color: var(--muted); }
-.grid, .fields {
+.grid {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 22rem), 1fr));
   align-items: start;
   gap: var(--gap);
 }
-.fields {
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 16.5rem), 1fr));
-  gap: var(--space-4);
-  align-items: end;
-}
-.section-head, .actions, .batch {
+.section-head, .actions, .fields, .batch {
   display: flex;
   flex-wrap: wrap;
   gap: var(--space-2);
@@ -147,7 +142,15 @@ input::file-selector-button {
   color: var(--ink);
   cursor: pointer;
 }
-.fields > div, .batch > div { container-type: inline-size; }
+.fields { gap: var(--space-4); align-items: end; }
+.fields > div, .batch > div {
+  container-type: inline-size;
+  flex: 1 1 16.5rem;
+  min-width: 0;
+}
+/* O rótulo da pesquisa é mais comprido. Manter a mesma largura total para a quebra. */
+.filters > div:first-child { flex-basis: 19.5rem; }
+.filters > div:last-child { flex-basis: 13.5rem; }
 @container (max-width: 24rem) {
   input::file-selector-button { width: 100%; margin-right: 0; border: 0; }
   select:has(option[value="append"]:checked) {
@@ -184,7 +187,6 @@ fieldset {
 }
 legend { padding-inline: var(--space-1); }
 .batch { margin-top: var(--space-3); align-items: end; gap: var(--space-3); }
-.batch > div { flex: 1 1 16.5rem; min-width: 0; }
 #lista > p, article { background: var(--canvas); border-radius: var(--radius); padding: var(--space-3); }
 article p { white-space: pre-wrap; }
 article .actions { margin-top: var(--space-3); }
@@ -288,7 +290,7 @@ small { display: block; }
 </section>
 <section aria-labelledby="registos">
 <h2 id="registos" aria-live="polite" aria-atomic="true">Registos <span id="contagem"></span></h2>
-<div class="fields">
+<div class="fields filters">
 <div>
 <label for="pesquisa">Pesquisar título, objetivo e notas</label>
 <input id="pesquisa" type="search" maxlength="100">

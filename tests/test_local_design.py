@@ -161,6 +161,8 @@ class LocalDesignTests(unittest.TestCase):
             fileAligned: box('importar').bottom === box('modo-importacao').bottom,
             ring,
             controlsAligned: box('titulo').top === box('pesquisa').top,
+            searchWidth: box('pesquisa').width,
+            filterWidth: box('filtro').width,
             panelGap: Math.round(list.top > edit.top ? list.top - edit.bottom : list.left - edit.right),
             historyAligned: box('desfazer').top === box('refazer').top,
             actionHeights: box('guardar').height === box('limpar').height,
@@ -179,6 +181,8 @@ class LocalDesignTests(unittest.TestCase):
             self.assertTrue(result['fileAligned'])
         if width == 1280:
             self.assertTrue(result['controlsAligned'])
+            self.assertGreaterEqual(result['searchWidth'], 312)
+            self.assertGreaterEqual(result['filterWidth'], 216)
             self.assertTrue(result['phaseAlongside'])
 
     def check_tab_clearance(self, tools):
