@@ -42,9 +42,8 @@ def _api():
     return kernel
 
 
-class Family:
-    def __init__(self, kernel, job: int, *, include_witness: bool) -> None:
-        self.limit = ACTIVE + int(include_witness)
+class JobView:
+    def __init__(self, kernel, job: int) -> None:
         self.kernel = kernel
         self.job = job
 
@@ -57,8 +56,23 @@ class Family:
         require(used.value == size)
         return destination.raw
 
+    def limits(self) -> bytes:
+        return self._query(layout.JOB_EXTENDED, layout.EXTENDED_SIZE)
+
+    def usage(self) -> tuple[int, int, int]:
+        raw = self._query(ACCOUNTING, ACCOUNT.size)
+        user, _, _, _, _, total, active, exceeded = ACCOUNT.unpack(raw)
+        require(exceeded == 0 and 0 <= active <= total and user >= 0)
+        return user, total, active
+
+
+class Family(JobView):
+    def __init__(self, kernel, job: int, *, include_witness: bool) -> None:
+        super().__init__(kernel, job)
+        self.limit = ACTIVE + int(include_witness)
+
     def check_limits(self, *, final: bool) -> int:
-        raw = self._query(layout.JOB_EXTENDED, layout.EXTENDED_SIZE)
+        raw = self.limits()
         basic = layout.BASIC.unpack_from(raw)
         _, memory, _, peak = layout.MEMORY.unpack_from(raw, layout.EXTENDED_SIZE - layout.MEMORY.size)
         require(basic[2] == LIMITS and basic[5] == self.limit and basic[0] == CPU_SECONDS * TICKS)
@@ -66,9 +80,8 @@ class Family:
         return memory
 
     def _account(self) -> tuple[int, int]:
-        raw = self._query(ACCOUNTING, ACCOUNT.size)
-        user, _, _, _, _, total, active, exceeded = ACCOUNT.unpack(raw)
-        require(exceeded == 0 and 0 <= user <= CPU_SECONDS * TICKS)
+        user, total, active = self.usage()
+        require(user <= CPU_SECONDS * TICKS)
         return total, active
 
     def attach(self, supervisor: subprocess.Popen) -> None:

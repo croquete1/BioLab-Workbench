@@ -123,6 +123,20 @@ class ProcessTreeTests(unittest.TestCase):
                                cwd=root, stdin=subprocess.DEVNULL, timeout=35, check=True, env=FIXTURE_ENV)
         else:
             self.skipTest("Windows/Linux only")
+        guard = FIXTURE.with_name("echo_suite_guard.py")
+        command = [sys.executable, "-I", "-S", "-B", "-X", "utf8", str(guard)]
+        expected = b"total=2 ativos=0" if sys.platform == "win32" else b"waitpid=ECHILD"
+        with tempfile.TemporaryDirectory() as root:
+            for args, code in ((["control"], 0), (["verify", "extra"], 64), (["verify"], 1)):
+                with self.subTest(guard=args):
+                    result = subprocess.run(
+                        [*command, *args], cwd=root, env=FIXTURE_ENV, stdin=subprocess.DEVNULL,
+                        capture_output=True, timeout=35,
+                    )
+                    self.assertEqual(result.returncode, code)
+                    lines = [b"F02 controlo vivo=1 " + expected] if code == 0 else []
+                    self.assertEqual(result.stdout.splitlines(), lines)
+            self.assertEqual(list(Path(root).iterdir()), [])
 
     def check_windows(self, root: Path, close_only: bool):
         from ctypes import wintypes
