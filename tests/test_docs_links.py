@@ -173,6 +173,10 @@ def inline_destination(line, opening):
 
 def inline_link_targets(line):
     """Reconhece o destino só quando existe um rótulo fora de código."""
+    # O leitor exige o marcador `](` contíguo para um destino inline.
+    # Sem ele, não há destino suportado nem spans de código a analisar.
+    if '](' not in line:
+        return
     spans = iter(inline_code_spans(line))
     span = next(spans, None)
     labels = []
@@ -221,18 +225,30 @@ def is_external_target(target):
         return False
 
 
-def broken_links(source, text, tracked, anchors_of):
+def tracked_directories(tracked):
+    """Índice dos diretórios implícitos no conjunto de caminhos versionados."""
+    directories = set()
+    for path in tracked:
+        directory = posixpath.dirname(path)
+        while directory not in directories:
+            directories.add(directory)
+            if not directory:
+                break
+            directory = posixpath.dirname(directory)
+    return directories
+
+
+def broken_links(source, text, tracked, anchors_of, *, directories=None):
     """Ligações cujo destino não está versionado ou cuja âncora não existe.
 
     `source` e `tracked` usam caminhos POSIX relativos à raiz. Um diretório é
     válido se contiver algum ficheiro versionado. As âncoras só são lidas de
     ficheiros Markdown versionados, por intermédio de `anchors_of`.
+    O índice opcional provém do mesmo conjunto `tracked` para toda a passagem;
+    é apenas lexical e não guarda leituras, resolução física nem âncoras.
     """
-    directories = {posixpath.dirname(path) for path in tracked}
-    for path in list(directories):
-        while path:
-            path = posixpath.dirname(path)
-            directories.add(path)
+    if directories is None:
+        directories = tracked_directories(tracked)
     broken = []
     for line in outside_fences(text):
         for target in inline_link_targets(line):
@@ -289,6 +305,7 @@ class DocumentationLinkTests(unittest.TestCase):
         tracked = tracked_files()
         markdown = sorted(path for path in tracked if path.endswith('.md'))
         self.assertIn('README.md', markdown)
+        directories = tracked_directories(tracked)
         cache = {}
 
         def anchors_of(relative):
@@ -305,9 +322,54 @@ class DocumentationLinkTests(unittest.TestCase):
             if text is None:
                 failures.append(f'{relative}: link simbólico ou fora da raiz')
                 continue
-            for target in broken_links(relative, text, tracked, anchors_of):
+            for target in broken_links(relative, text, tracked, anchors_of, directories=directories):
                 failures.append(f'{relative}: {target}')
         self.assertEqual(failures, [])
+
+    def test_reuses_directory_index_for_the_whole_gate(self):
+        markdown = {'README.md', *(f'docs/guia-{i}.md' for i in range(20))}
+        tracked = markdown | {f'docs/assets/file-{i}.txt' for i in range(200)}
+        texts = {name: '# Título\n[raiz](../) [pasta](assets/)\n'
+                 for name in markdown - {'README.md'}}
+        texts['README.md'] = '# Título\n[pasta](docs/)\n'
+        # A passagem mantém as verificações de origem e destino e o mesmo
+        # conjunto versionado; o índice não tem de ser reconstruído por página.
+        with (patch(__name__ + '.tracked_files', return_value=tracked),
+              patch(__name__ + '.contained_text', side_effect=lambda _, name: texts[name]) as read,
+              patch.object(posixpath, 'dirname', wraps=posixpath.dirname) as dirname):
+            self.test_tracked_markdown_links_resolve()
+        self.assertEqual(read.call_count, len(markdown))
+        self.assertLess(dirname.call_count, len(tracked) + 3 * len(markdown) + 20)
+
+    def test_directory_index_is_lexical_and_rebuilt_on_new_pass(self):
+        tracked = {'README.md', 'docs/Árvore/Sub/guia.md'}
+        self.assertEqual(tracked_directories(tracked),
+                         {'', 'docs', 'docs/Árvore', 'docs/Árvore/Sub'})
+        # A grafia dos caminhos versionados continua sensível a maiúsculas,
+        # mesmo em Windows. A segunda passagem tem um conjunto diferente.
+        text = '[ok](docs/%C3%81rvore/) [case](docs/árvore/) [raiz](./)'
+        self.assertEqual(broken_links('README.md', text, tracked, lambda _: set(),
+                                      directories=tracked_directories(tracked)),
+                         ['docs/árvore/'])
+        smaller = {'README.md'}
+        self.assertEqual(broken_links('README.md', text, smaller, lambda _: set(),
+                                      directories=tracked_directories(smaller)),
+                         ['docs/%C3%81rvore/', 'docs/árvore/'])
+        self.assertEqual(tracked_directories(set()), set())
+
+    def test_lines_without_inline_destination_skip_inline_code_scan(self):
+        cases = (
+            ('[referência][r] `código`', []),
+            ('[sem ligação] ou [texto] (exemplo)', []),
+            ('exemplo com [ sem fecho', []),
+            ('`[código](ignorar.md)` [real](outro.md#título)', ['outro.md#título']),
+            (r'[rótulo \]](Guia(a).md)', ['Guia(a).md']),
+        )
+        with patch(__name__ + '.inline_code_spans', wraps=inline_code_spans) as scans:
+            for line, expected in cases:
+                with self.subTest(line=line):
+                    self.assertEqual(list(inline_link_targets(line)), expected)
+            self.assertEqual(scans.call_count, 2)
 
     def test_slug_matches_known_heading_forms(self):
         self.assertEqual(slug('Reporte de incidentes'), 'reporte-de-incidentes')
