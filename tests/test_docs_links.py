@@ -180,6 +180,7 @@ def inline_link_targets(line):
     spans = iter(inline_code_spans(line))
     span = next(spans, None)
     labels = []
+    generation = 0
     image_marker = -1
     index = 0
     while index < len(line):
@@ -196,16 +197,19 @@ def inline_link_targets(line):
         if char == '!':
             image_marker = index
         elif char == '[':
-            labels.append((True, image_marker == index - 1 and index > 0))
+            labels.append((generation, image_marker == index - 1 and index > 0))
         elif char == ']' and labels:
-            active, image = labels.pop()
+            opened, image = labels.pop()
+            active = image or opened == generation
             link = inline_destination(line, index + 1) if active else None
             if link is not None:
                 target, end = link
                 yield target
-                # Um link não pode envolver outro link; imagens podem ficar dentro.
+                # Um link interno invalida todos os rótulos não-imagem já abertos.
+                # A geração mantém essa regra sem percorrer a pilha a cada link;
+                # imagens continuam elegíveis e novos rótulos nascem na geração atual.
                 if not image:
-                    labels = [(outer_image, outer_image) for _, outer_image in labels]
+                    generation += 1
                 index = end
                 continue
         index += 1
@@ -437,6 +441,27 @@ class DocumentationLinkTests(unittest.TestCase):
         self.assertEqual(anchors(text), {'zero', 'um', 'dois', 'três'})
         self.assertEqual(self.check(text + '\n[ok](#três) [falta](#código)'),
                          ['#código'])
+
+    def test_nested_links_invalidate_only_older_non_image_labels(self):
+        cases = (
+            ('[outer [inner](inner.md)](outer.md)', ['inner.md']),
+            ('[![img [inner](inner.md)](image.png)](outer.md)', ['inner.md', 'image.png']),
+            ('[outer ![img](image.png)](outer.md)', ['image.png', 'outer.md']),
+            ('[[[link](one.md)](ignored.md) [second](two.md)](ignored2.md)', ['one.md', 'two.md']),
+            ('![outer ![inner](i.png)](o.png)', ['i.png', 'o.png']),
+            ('[inactive [first](one.md) ![img](a.png) [second](two.md)](no.md)',
+             ['one.md', 'a.png', 'two.md']),
+        )
+        for line, expected in cases:
+            with self.subTest(line=line):
+                self.assertEqual(list(inline_link_targets(line)), expected)
+
+    def test_long_nested_line_preserves_each_internal_link(self):
+        # Os rótulos exteriores não passam a ser ligações; cada destino interno
+        # permanece no resultado, incluindo repetições, após invalidar os anteriores.
+        count = 3000
+        line = '[' * count + '[link](outro.md)' * count + ']' * count
+        self.assertEqual(list(inline_link_targets(line)), ['outro.md'] * count)
 
     def test_literal_closing_brackets_are_not_links(self):
         text = '\n'.join((
