@@ -6,6 +6,12 @@ Referência complementar de implementação e aceitação. AGENTS.md rege a auto
 
 No CI paralelo, a validação do JSON pelo pai não prova a escrita integral do log no filho. Um `TextIOWrapper` pode devolver o total de caracteres apesar de escrita binária curta. Conferir os bytes e o flush no produtor, conservar as identidades observadas e publicar falha mesmo se os testes tiverem passado. A escrita do relatório exige contagem e flush sem repetir a operação. O pai deve conservar resultados dos outros módulos e assinalar o filho sem sucesso. Isto é integridade de evidência sintética, não uma fronteira de segurança nem autoriza execução.
 
+### Guardar a entrada e conferir o volume
+
+Em `a18afc6c` a entrega por outro dono guardava a entrada, mas a entrega local já a tinha retirado quando a fila conferia o processo. Conservar os três pipes na emissão e exigir [a mesma publicação até à decisão](QUEUE.md#entrega-vinculada-ao-supervisor). Um resumo inalterado não prova a igualdade do documento e do registo de controlo. Para reabrir, comparar ambos e conservar as referências locais.
+
+Duas filas em pastas diferentes podem consumir o mesmo volume. Identificar o volume por um handle aberto e [reservar antes da primeira escrita](F02.md#orçamento-por-volume-em-windows). Na perda da testemunha, a pasta de entrega já deve estar vazia enquanto as 31 extensões da fila ainda ocupam espaço. Na perda do controlador, observar o processo da fila de fora. Uma guarda com terminação automática no observador esconderia órfãos.
+
 ### Limites e perda de processos no mesmo ensaio
 
 Em `40e906dc` a entrega aceitava EOF depois da prontidão e uma indicação de árvore vazia do chamador. A [contraprova](../tests/exchange_process/contracts/shared/live.rs) conserva o eco completo e a saída zero e retira apenas o recibo da testemunha. Exigir recusa. Ao acrescentar um observador de teste, distinguir o pai direto do supervisor do processo que observa a testemunha. Conferir cada relação em vez de procurar todos os descendentes entre os filhos diretos.
