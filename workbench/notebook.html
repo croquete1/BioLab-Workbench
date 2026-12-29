@@ -395,7 +395,7 @@ small { display: block; }
   // O token de string consome escapes completos, mesmo com ':' ou '{' no texto.
   function strictJSON(text) {
     const data = JSON.parse(text);
-    const tokens = /"(?:[^"\\]|\\[\s\S])*"|[{}\[\]:,]|-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?|true|false|null/g;
+    const tokens = /"(?:[^"\\]|\\[\s\S])*"|[{}\[\]]|-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?/g;
     const colon = /[ \t\r\n]*:/y;
     const stack = [];
     let match;
