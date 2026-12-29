@@ -499,14 +499,21 @@ small { display: block; }
     return fields.some(value => value.includes(query));
   }
   let lastSearch = null;
+  let previousSearch = null;
   function visibleRecords() {
     const query = $('pesquisa').value.toLocaleLowerCase('pt-PT');
     const filter = $('filtro').value;
     if (!filter && !query) {
-      lastSearch = null;
+      previousSearch = lastSearch = null;
       return records;
     }
     // Ao prolongar a pesquisa só os resultados anteriores podem corresponder.
+    // Ao apagar texto, recuperar a pesquisa anterior sem percorrer o caderno.
+    if (previousSearch && previousSearch.records === records &&
+        previousSearch.filter === filter && previousSearch.query === query) {
+      [lastSearch, previousSearch] = [previousSearch, lastSearch];
+      return lastSearch.results;
+    }
     const reuse = lastSearch && lastSearch.records === records &&
       lastSearch.filter === filter && query.startsWith(lastSearch.query);
     if (reuse && query === lastSearch.query) return lastSearch.results;
@@ -517,6 +524,7 @@ small { display: block; }
       if (!reuse && filter && record.state !== filter) continue;
       if (!query || matchesQuery(record, query)) results.push(record);
     }
+    previousSearch = lastSearch && lastSearch.records === records ? lastSearch : null;
     lastSearch = {records, filter, query, results};
     return results;
   }
