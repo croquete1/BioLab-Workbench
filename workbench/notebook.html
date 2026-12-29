@@ -420,6 +420,8 @@ small { display: block; }
     }
     return data;
   }
+  // Só reutilizar cópias imutáveis validadas neste caderno.
+  const validatedRecords = new WeakSet();
   function checked(data) {
     if (!exact(data, ['schema_version', 'records']) || data.schema_version !== 1
         || !Array.isArray(data.records) || data.records.length > MAX_RECORDS) {
@@ -427,6 +429,10 @@ small { display: block; }
     }
     const ids = new Set();
     return data.records.map(record => {
+      if (validatedRecords.has(record) && !ids.has(record.id)) {
+        ids.add(record.id);
+        return record;
+      }
       if (!exact(record, ['id', 'title', 'state', 'objective', 'notes'])
           || !Number.isSafeInteger(record.id) || record.id < 1 || record.id > 1000000000
           || ids.has(record.id) || !validText(record.title, 100, true)
@@ -436,8 +442,10 @@ small { display: block; }
         throw new Error('Registo inválido ou identificador repetido.');
       }
       ids.add(record.id);
-      return {id: record.id, title: record.title, state: record.state,
-        objective: record.objective, notes: record.notes};
+      const copy = Object.freeze({id: record.id, title: record.title, state: record.state,
+        objective: record.objective, notes: record.notes});
+      validatedRecords.add(copy);
+      return copy;
     });
   }
   // As edições substituem o array. Guardar só a última versão validada, sem reter o array.
