@@ -551,8 +551,8 @@ small { display: block; }
     if (renderedRecords && renderedRecords.length === visible.length &&
         visible.every((record, index) => record === renderedRecords[index])) return;
     const list = $('lista');
-    list.replaceChildren();
-    if (!visible.length) list.append(node('p', 'Sem registos para apresentar.'));
+    const fragment = document.createDocumentFragment();
+    if (!visible.length) fragment.append(node('p', 'Sem registos para apresentar.'));
     for (const record of visible) {
       const item = document.createElement('article');
       item.append(node('h3', record.title), node('p', STATES.get(record.state)),
@@ -575,8 +575,9 @@ small { display: block; }
       }
       buttons.append(editButton, remove);
       item.append(buttons);
-      list.append(item);
+      fragment.append(item);
     }
+    list.replaceChildren(fragment);
     renderedRecords = visible;
   }
   function revealControl(field) {
