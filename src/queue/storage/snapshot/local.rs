@@ -217,6 +217,16 @@ impl ScratchReopeningReview {
         self.originals.outer
     }
 
+    /// A comparação só pode recusar uma revisão local já adquirida. Inclui
+    /// as duas imagens de uma publicação pendente. Um resumo igual ou uma
+    /// cópia recebida não substituem as referências originais na reabertura.
+    pub fn require_publication(&self, expected: &[u8]) -> Result<(), QueueError> {
+        if expected.len() > super::MAX_PUBLICATION_BYTES || self.reviewed_pair()? != expected {
+            return Err(QueueError::DocumentChanged);
+        }
+        Ok(())
+    }
+
     pub(in crate::queue) fn has_baseline(&self) -> bool {
         self.baseline.is_some()
     }

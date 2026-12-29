@@ -109,6 +109,83 @@ fn missing_input_a_foreign_channel_or_a_different_frame_cannot_be_repaired_by_re
 }
 
 #[test]
+fn local_input_needs_the_original_owner_attempt_request_and_publication() {
+    enum Fault {
+        Attempt,
+        Message,
+        Publication,
+    }
+    for fault in [Fault::Attempt, Fault::Message, Fault::Publication] {
+        let store = prepare(false);
+        let mut queue = create(&store);
+        let mut attempts = queue.start(&[1, 2]).unwrap();
+        let mut supervisor = launch(&store);
+        let child = supervisor.0.as_mut().unwrap();
+        let input = child.stdin.take().unwrap();
+        assert!(queue.issue_delivery(&mut attempts[0], child).is_err());
+        assert!(child.stdout.is_some() && child.stderr.is_some());
+        child.stdin = Some(input);
+        let (request, mut delivery, signal) =
+            queue.issue_delivery(&mut attempts[0], child).unwrap();
+        let original = queue.delivery_message(&request).unwrap();
+        let mut frame = original.clone();
+        let mut attempt = &attempts[0];
+        match fault {
+            Fault::Attempt => attempt = &attempts[1],
+            Fault::Message => *frame.last_mut().unwrap() ^= 1,
+            Fault::Publication => {
+                queue.submit(&["another"]).unwrap();
+            }
+        }
+        let before = store.pair();
+        assert!(queue
+            .take_delivery_input(attempt, &mut delivery, &signal, &frame)
+            .is_err());
+        assert!(queue
+            .take_delivery_input(&attempts[0], &mut delivery, &signal, &original)
+            .is_err());
+        assert!(delivery.into_guard().is_err());
+        no_notice(signal);
+        refused(&mut supervisor);
+        assert!(queue.issue(&mut attempts[1]).is_err());
+        assert_eq!(store.pair(), before);
+        measure(&store, 2, 0);
+        drop(queue);
+        measure(&store, 0, 0);
+        let mut fresh = open(&store);
+        let lost = fresh.review(id(1)).unwrap();
+        assert!(fresh.retry(&[(&lost, EMPTY)]).is_err());
+    }
+}
+
+#[test]
+fn a_later_publication_cannot_move_a_local_prefix_to_another_decision() {
+    use biolab_core::queue::scratch::echo::DeliveryChoice;
+
+    let store = prepare(false);
+    let mut queue = create(&store);
+    let mut attempts = queue.start(&[1]).unwrap();
+    let mut supervisor = launch(&store);
+    let mut live = super::super::begin(&mut queue, &mut attempts[0], &mut supervisor);
+    queue.submit(&["after-prefix"]).unwrap();
+    let before = store.pair();
+    for choice in [DeliveryChoice::Continue, DeliveryChoice::Cancel] {
+        assert!(queue
+            .decide_delivery(&attempts[0], &mut live.delivery, &mut live.signal, choice)
+            .is_err());
+    }
+    drop(live);
+    refused(&mut supervisor);
+    assert_eq!(store.pair(), before);
+    measure(&store, 1, 0);
+    drop(queue);
+    measure(&store, 0, 0);
+    let fresh = open(&store);
+    assert_eq!(fresh.jobs()[0].state, State::Interrupted);
+    assert_eq!(fresh.jobs().last().unwrap().state, State::Queued);
+}
+
+#[test]
 fn the_exact_request_does_not_replace_the_missing_running_publication() {
     let source = prepare(false);
     let frame = message(&mut create(&source));

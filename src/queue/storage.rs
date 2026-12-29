@@ -122,6 +122,12 @@ pub(super) struct RunningPublication {
 }
 
 impl RunningPublication {
+    pub(super) fn same_as(&self, other: &Self) -> bool {
+        self.file == other.file
+            && self.bytes == other.bytes
+            && self.record.same_publication(&other.record)
+    }
+
     pub(super) fn jobs(&self) -> Result<Vec<Job>, QueueError> {
         Ok(snapshot::Document::parse(&self.bytes)?.jobs)
     }

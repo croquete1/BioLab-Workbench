@@ -1,5 +1,6 @@
 //! Vincular a resposta, a decisão de cancelar e o estado de saída ao mesmo
 //! filho de confiança. A fila não abre processos nem escreve nos seus pipes.
+mod input;
 mod observed;
 mod stop;
 pub use observed::{InterruptedDelivery, StoppedDelivery};
@@ -27,6 +28,7 @@ pub enum DeliveryChoice {
 #[must_use]
 pub struct EchoDelivery<'a> {
     watch: EchoWatch<'a>,
+    input: input::Input,
     started: Instant,
     choice: Option<DeliveryChoice>,
 }
@@ -57,7 +59,13 @@ impl EchoDelivery<'_> {
         if self.choice.is_some() {
             return Err(ScratchError::Selection);
         }
+        let original = self.input.checked()?;
         self.watch.ready(signal)?;
+        if !self.watch.progress.publication()?.same_as(original) {
+            self.watch.phase = super::Phase::Closed;
+            signal.phase = ChannelPhase::Rejected;
+            return Err(unconfirmed());
+        }
         let mut command = [0; 5];
         command[0] = match choice {
             DeliveryChoice::Continue => b'G',
@@ -134,13 +142,14 @@ impl WatchChannel {
 
 impl EchoQueue {
     /// O processo do supervisor já existe, mas ainda não recebeu o pedido.
-    /// Os dois canais de saída são retirados diretamente desse processo.
+    /// Manter os três canais no filho. Só take_delivery_input entrega
+    /// o pipe de escrita após conferir o pedido canónico da tentativa.
     pub fn issue_delivery<'a>(
         &mut self,
         attempt: &mut EchoAttempt,
         child: &'a mut Child,
     ) -> Result<(Request, EchoDelivery<'a>, WatchChannel), ScratchError> {
-        if self.shared.is_none() || attempt.phase != Phase::Reserved {
+        if self.shared.is_none() || attempt.phase != Phase::Reserved || child.stdin.is_none() {
             return Err(ScratchError::Selection);
         }
         let started = Instant::now();
@@ -152,9 +161,14 @@ impl EchoQueue {
             .queue
             .current_attempt(id.job_id, id.attempt, Some(&self.descriptor.adapter_id))?
             .clone();
-        let (watch, channel) = self.bind(target, child, TAG, deadline)?;
+        let (mut watch, channel) = self.bind(target, child, TAG, deadline)?;
+        let pipe = watch.witness.stdin.take().ok_or_else(unconfirmed)?;
         let request = self.issue(attempt)?;
+        // Uma falha posterior não pode devolver esta emissão ao percurso
+        // genérico de conclusão sem recibo.
         attempt.phase = Phase::Delivering;
+        let publication = watch.running_publication()?;
+        watch.progress.check_bound(&publication)?;
         if Instant::now() >= deadline {
             return Err(unconfirmed());
         }
@@ -162,6 +176,7 @@ impl EchoQueue {
             request,
             EchoDelivery {
                 watch,
+                input: input::Input::Pending(pipe, Some(Box::new(publication))),
                 started,
                 choice: None,
             },

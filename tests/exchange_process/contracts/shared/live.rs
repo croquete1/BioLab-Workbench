@@ -6,7 +6,7 @@ mod after_loss;
 mod reconcile;
 #[path = "stops.rs"]
 mod stops;
-use super::super::{transmit, EchoAttempt, State};
+use super::super::{EchoAttempt, State};
 use super::{
     create, data, fixture_command, measure, open, prepare, receive, ChildGuard, EchoQueue, Store,
     EMPTY, SLOT_BYTES,
@@ -43,10 +43,17 @@ fn issue<'a>(
     owner: &'a mut ChildGuard,
 ) -> Active<'a> {
     let child = owner.0.as_mut().unwrap();
-    let mut input = child.stdin.take().unwrap();
-    let (request, delivery, signal) = queue.issue_delivery(attempt, child).unwrap();
+    let (request, mut delivery, signal) = queue.issue_delivery(attempt, child).unwrap();
     assert!(queue.issue(attempt).is_err());
-    transmit(queue, &request, &mut input);
+    let frame = queue.delivery_message(&request).unwrap();
+    let mut input = queue
+        .take_delivery_input(attempt, &mut delivery, &signal, &frame)
+        .unwrap();
+    assert!(queue
+        .take_delivery_input(attempt, &mut delivery, &signal, &frame)
+        .is_err());
+    input.write_all(&frame).unwrap();
+    input.flush().unwrap();
     Active {
         delivery,
         signal,

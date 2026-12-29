@@ -553,12 +553,9 @@ fn send_request(
 
 fn transmit(queue: &EchoQueue, request: &Request, channel: &mut std::process::ChildStdin) {
     use std::io::Write;
-    let mut bytes = Vec::new();
-    biolab_core::exchange_io::write_request("1", queue.descriptor(), request, &mut bytes).unwrap();
     channel
-        .write_all(&u32::try_from(bytes.len()).unwrap().to_be_bytes())
+        .write_all(&queue.delivery_message(request).unwrap())
         .unwrap();
-    channel.write_all(&bytes).unwrap();
     channel.flush().unwrap();
 }
 

@@ -63,6 +63,31 @@ fn shared_site() -> (Site, EchoContract, EchoQueue) {
 }
 
 #[test]
+fn reopening_checks_the_whole_publication_including_a_nonvisible_record() {
+    let site = Site::running();
+    let (state, checkpoint) = site.pair();
+    let original = [state.as_slice(), b"===\n", &checkpoint].concat();
+    let review = site.review();
+    review.require_publication(&original).unwrap();
+    // Mesmas contagens. Mudar só uma chave no registo apresentado ao dono.
+    let mut other = original.clone();
+    let at = other.windows(7).rposition(|key| key == b"waiting").unwrap();
+    assert!(at > state.len());
+    other[at] = b'W';
+    for wrong in [&other[..], &original[..state.len()], &original[1..], &[]] {
+        assert!(matches!(
+            review.require_publication(wrong),
+            Err(QueueError::DocumentChanged)
+        ));
+    }
+    assert_eq!(site.pair(), (state, checkpoint));
+    let stale = site.review();
+    drop(ScratchQueue::open_reviewed(review).unwrap());
+    assert!(stale.require_publication(&original).is_err());
+    assert!(site.review().require_publication(&original).is_err());
+}
+
+#[test]
 fn shared_metadata_loses_its_opening_when_delivery_is_replaced() {
     for operation in ["submit", "duplicate", "cancel", "start"] {
         let (site, contract, mut store) = shared_site();
