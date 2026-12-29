@@ -84,9 +84,9 @@ class RustCITests(unittest.TestCase):
                 self.assertEqual(totals['src/lib.rs'][0], (160 if platform == 'linux' else 162) + int(grow))
                 self.assertEqual(totals['src/main.rs'], (33, 0))
                 self.assertEqual(totals['tests/queue.rs'][0], 62 if platform == 'linux' else 60)
-                self.assertEqual(totals['tests/exchange_process.rs'][0], 130)
+                self.assertEqual(totals['tests/exchange_process.rs'][0], 133)
                 self.assertEqual(totals['tests/queue_cli.rs'], (84, 0))
-                self.assertEqual(totals['tests/recovery.rs'], (144 if platform == 'linux' else 143, 0))
+                self.assertEqual(totals['tests/recovery.rs'], (145 if platform == 'linux' else 144, 0))
                 self.assertEqual(totals['tests/workspace.rs'][0], 31 if platform == 'linux' else 29)
 
     def test_missing_or_reduced_target_cannot_be_compensated(self):
@@ -165,7 +165,7 @@ class RustCITests(unittest.TestCase):
             run.assert_not_called()
 
     def test_success_identity_baselines_and_platform_differences(self):
-        for platform, expected in (('linux', 698), ('win32', 695)):
+        for platform, expected in (('linux', 702), ('win32', 699)):
             required = ci.required_successes(platform)
             self.assertEqual(set(required), set(ci.MIN_PASSED))
             self.assertEqual(sum(map(len, required.values())), expected)
@@ -211,7 +211,11 @@ class RustCITests(unittest.TestCase):
                 ci.verify_output(altered, 'linux')
         for platform in ('linux', 'win32'):
             reference = fixture(platform)
-            for name in ('retry_waits_for_both_real_process_exit_and_declared_workspace_removal',
+            for name in ('integrated_queue_observes_quota_and_original_processes_before_publication',
+                         'contracts::disposable::shared::live::stops::input::local_input_needs_the_original_owner_attempt_request_and_publication',
+                         'contracts::disposable::shared::live::stops::input::a_later_publication_cannot_move_a_local_prefix_to_another_decision',
+                         'scratch::review::reopening_checks_the_whole_publication_including_a_nonvisible_record',
+                         'retry_waits_for_both_real_process_exit_and_declared_workspace_removal',
                          'contracts::disposable::shared::continuity::a_competing_delivery_lease_blocks_reopening_before_the_first_write',
                          'contracts::disposable::shared::continuity::a_consistent_pair_with_a_replaced_waiting_key_cannot_use_an_old_native_exit',
                          'contracts::disposable::shared::continuity::a_real_submission_after_readiness_survives_the_interruption_and_resume',

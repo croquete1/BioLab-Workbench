@@ -448,6 +448,7 @@ COMMON = {
         'scratch::review::echo_review_keeps_the_profile_and_requires_unchanged_shared_observations',
         'scratch::review::equal_counts_and_pending_attempts_do_not_cover_a_changed_key_or_slot_listing',
         'scratch::review::shared_layout_change_stops_a_batch_but_metadata_remains_available_during_delivery',
+        'scratch::review::reopening_checks_the_whole_publication_including_a_nonvisible_record',
         'scratch::review::shared_metadata_loses_its_opening_when_delivery_is_replaced',
         'scratch::review::session::a_shared_queue_can_be_cancelled_but_a_record_never_supplies_a_witness',
         'scratch::review::session::losing_the_owner_then_abandoning_a_batch_preserves_other_work_and_counters',
@@ -606,6 +607,9 @@ COMMON = {
         'substitute_with_a_copied_marker_is_not_the_same_directory',
     )),
     'tests/exchange_process.rs': frozenset((
+        'integrated_queue_observes_quota_and_original_processes_before_publication',
+        'contracts::disposable::shared::live::stops::input::local_input_needs_the_original_owner_attempt_request_and_publication',
+        'contracts::disposable::shared::live::stops::input::a_later_publication_cannot_move_a_local_prefix_to_another_decision',
         'contracts::disposable::shared::live::stops::input::the_guard_never_releases_input_after_the_original_deadline',
         'contracts::disposable::shared::live::stops::input::missing_input_a_foreign_channel_or_a_different_frame_cannot_be_repaired_by_resending',
         'contracts::disposable::shared::live::stops::input::the_exact_request_does_not_replace_the_missing_running_publication',

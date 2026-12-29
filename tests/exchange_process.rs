@@ -209,6 +209,87 @@ fn finish_before(mut guard: ChildGuard, timeout: Duration) -> Invocation {
     }
 }
 
+#[test]
+fn integrated_queue_observes_quota_and_original_processes_before_publication() {
+    let mut command = local_command(fixture_python());
+    // O controlador compila os dois alvos fixos com Cargo offline. Conservar
+    // a toolchain desta bateria, nunca relançar os testes a partir do teste.
+    for key in [
+        "HOME",
+        "USERPROFILE",
+        // Localização das Build Tools MSVC só no controlador de compilação.
+        "ProgramFiles",
+        "ProgramFiles(x86)",
+        "ProgramW6432",
+        "PROGRAMDATA",
+        "SystemDrive",
+        "APPDATA",
+        "LOCALAPPDATA",
+        "TMP",
+        "TEMP",
+        "TMPDIR",
+        "CARGO_HOME",
+        "CARGO_TARGET_DIR",
+        "CARGO_BUILD_JOBS",
+        "CARGO_INCREMENTAL",
+        "RUSTUP_HOME",
+        "RUSTUP_TOOLCHAIN",
+    ] {
+        if let Some(value) = std::env::var_os(key) {
+            command.env(key, value);
+        }
+    }
+    command
+        .current_dir(env!("CARGO_MANIFEST_DIR"))
+        .args([
+            "-I",
+            "-S",
+            "-B",
+            "-X",
+            "utf8",
+            "-W",
+            "error",
+            "scripts/verify_local_delivery.py",
+        ])
+        .stdin(Stdio::null());
+    if !cfg!(debug_assertions) {
+        command.arg("--release");
+    }
+    let tmpfs = cfg!(target_os = "linux") && std::env::var_os("BIOLAB_TEST_ECHO_TMPFS").is_some();
+    let evidence = if tmpfs {
+        assert_eq!(std::env::var("BIOLAB_TEST_ECHO_TMPFS").unwrap(), "2097152");
+        command.arg("--prove-tmpfs");
+        "tmpfs=2097152 waitpid=ECHILD"
+    } else if cfg!(windows) {
+        "aplicação-Windows=2097152 Job=0"
+    } else {
+        "reservas=2097152 waitpid=ECHILD"
+    };
+    let child = ChildGuard(Some(command.spawn().unwrap()));
+    let output = finish_before(child, Duration::from_secs(300));
+    let expected = [
+        "sucesso",
+        "cancelamento",
+        "perda-da-fila",
+        "perda-da-testemunha",
+        "perda-do-controlador",
+        "sem-confirmação",
+        "perda-antes-da-publicação",
+    ]
+    .map(|case| format!("F02 integração {case} {evidence} reabertura=ok\n"))
+    .concat();
+    let actual = String::from_utf8(output.stdout)
+        .unwrap()
+        .replace("\r\n", "\n");
+    assert!(
+        output.status.success(),
+        "integração da fila: {}",
+        output.status
+    );
+    assert!(!output.stdout_over_limit);
+    assert_eq!(actual, expected);
+}
+
 fn run_fixture(mode: &str, sent: &Request) -> (Result<Response, TransportError>, Invocation) {
     let descriptor = descriptor();
     let mut child = start_fixture(mode);
