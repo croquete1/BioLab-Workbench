@@ -18,6 +18,8 @@ A revisão do protocolo revelou três pressupostos nos testes. Uma decisão recu
 
 Em Windows, a perda da testemunha podia depender da leitura de EOF pelo supervisor. Atribuir-lhe um Job que o termina no fecho do último handle, com a guarda do perfil fora desse Job. No [ensaio local](../tests/fixtures/echo_witness_loss.py), a terminação pelo Job chegou a devolver zero. Um conjunto de códigos de saída sem correspondência com os processos não prova limpeza. Exigir os handles de cada processo, a contagem final e o desaparecimento do perfil. Antes da prontidão, `exit_status` da entrega tem de recusar a observação. O teste recolhe o filho diretamente e mantém a escrita aberta até esse momento.
 
+Em Linux com Git 2.47.3, os testes de catálogo, roadmap e pacote descartável passaram em `708cfcf9` mas a [observação exterior](F02.md#verificar-os-processos-da-bateria-completa) encontrou filhos Git já terminados por recolher. A manutenção automática separava-se do pai. O problema reapareceu ao repor a configuração inicial e persistiu com `gc.auto=0`. Usar [manutenção síncrona](../tests/fixtures/local_git.py) por comando, sem alterar a configuração do utilizador. Confirmar a recolha antes de qualquer limpeza de emergência.
+
 ### Produtores efetivamente testados
 
 Em `dc09050b`, uma compilação com `CARGO_TARGET_DIR` privado passou, mas as 33 provas de metadados procuraram o binário em `target/debug`. Compilar nesse local fez passar as mesmas 33 provas. Se existisse um executável antigo no destino fixo, a bateria podia avaliar outra compilação.

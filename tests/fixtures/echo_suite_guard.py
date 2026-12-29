@@ -1,4 +1,4 @@
-"""Prova exterior da F02. Só a bateria Rust do projeto ou o controlo sintético."""
+"""Prova exterior da F02. Só baterias fixas do projeto e controlo sintético."""
 from __future__ import annotations
 
 from collections.abc import Iterator
@@ -21,16 +21,57 @@ from tests.fixtures.echo_limits import require
 if TYPE_CHECKING:
     from tests.fixtures.echo_job import JobView
 
-PYTHON = (sys.executable, "-I", "-S", "-B", "-X", "utf8", str(FILE))
+PYTHON = (sys.executable, "-I", "-S", "-B", "-X", "utf8")
 CONTROL_SECONDS = 20
 SUITE_SECONDS = 1200
+CHECKOUT_SECONDS = 180
 VERIFIED = 43
+SUITES = {
+    "verify": ("rust", "Rust"),
+    "verify-git": ("git", "Git"),
+    "verify-fixtures": ("fixtures", "Python"),
+}
+CHECKOUTS = (
+    "test_adapter_resources.AdapterCatalogBenchmarkTests.test_checkout_rejects_hidden_files_flags_and_transformations",
+    "test_roadmap.GitEvidenceTests.test_existing_main_commit_accepted",
+    "test_release_source.FixtureRepositoryTests.test_fixed_commit_has_the_same_hashes_on_every_system",
+    "test_roadmap.GitEvidenceTests.test_partial_shallow_clone_does_not_fetch_missing_evidence",
+    "test_release_source.FixtureRepositoryTests.test_partial_clone_is_refused_without_fetching",
+)
+PROCESS_MODULES = ("test_echo_probe", "test_echo_storage", "test_process_tree")
+
+
+def _fixtures(role: str) -> int:
+    from contextlib import redirect_stdout
+    import unittest
+
+    from scripts import run_ci_tests as ci
+
+    ci.validate_baseline()
+    registered = ci.REQUIRED_TESTS["unit"]
+    if role == "git":
+        selected = CHECKOUTS
+    else:
+        require(role == "fixtures" and ci.EXCLUSIVE_MODULES == PROCESS_MODULES)
+        selected = tuple(sorted(name for name in registered if name.partition(".")[0] in PROCESS_MODULES))
+    require(selected and set(selected) <= registered)
+    names = tuple(f"tests.{name}" for name in selected)
+    loader = unittest.TestLoader()
+    # Nem um teste indicado pelo chamador nem um módulo de hardware. A
+    # referência de CI identifica todos os casos fixos antes de os executar.
+    with redirect_stdout(sys.stderr):
+        suite = loader.loadTestsFromNames(names)
+        require(tuple(ci.test_ids(suite)) == names)
+        return ci.run_suite(
+            suite, allowed_skips={}, stream=sys.stderr, minimum=len(names),
+            required_ids=frozenset(names), discovery_errors=loader.errors,
+        )
 
 
 def _control() -> None:
     # O neto conserva apenas o pipe de controlo. O processo intermédio
     # desaparece sem passar pelo wait ou pelo destrutor de Popen.
-    held = subprocess.Popen([*PYTHON, "held"], stdin=0, stdout=subprocess.PIPE, close_fds=True)
+    held = subprocess.Popen([*PYTHON, str(FILE), "held"], stdin=0, stdout=subprocess.PIPE, close_fds=True)
     ready = limits.take_control(1, time.monotonic() + CONTROL_SECONDS, source=held.stdout)
     require(ready == b"R" and held.poll() is None)
     os._exit(0)
@@ -46,8 +87,10 @@ def _entry(role: str) -> int:
     require(limits.take_control(1, deadline) == b"G")
     if role == "leader":
         _control()
-    require(role == "rust" and Path.cwd().resolve() == ROOT)
+    require(Path.cwd().resolve() == ROOT)
     limits.require_end(deadline)
+    if role != "rust":
+        return VERIFIED if _fixtures(role) == 0 else 1
     from scripts import run_ci_rust
 
     # Mesmo executor, verificação por nome e limites de log do CI.
@@ -146,16 +189,19 @@ def _finish_control(view: JobView | None, child: subprocess.Popen) -> None:
         require(_counts(view) == (2, 0))
 
 
-def _run(view: JobView | None, *, control: bool) -> str:
-    role = "leader" if control else "rust"
-    with subprocess.Popen([*PYTHON, role], stdin=subprocess.PIPE, close_fds=True) as child:
+def _run(view: JobView | None, role: str) -> str:
+    control = role == "leader"
+    options = ["-W", "error"] if role in ("git", "fixtures") else []
+    command = [*PYTHON, *options, str(FILE), role]
+    timeout = {"leader": CONTROL_SECONDS, "git": CHECKOUT_SECONDS}.get(role, SUITE_SECONDS)
+    with subprocess.Popen(command, stdin=subprocess.PIPE, close_fds=True) as child:
         try:
             if view is not None:
                 _attach(view, child)
             write_complete(child.stdin, b"G")
             if not control:
                 child.stdin.close()
-            code = child.wait(timeout=CONTROL_SECONDS if control else SUITE_SECONDS)
+            code = child.wait(timeout=timeout)
             require(code == (0 if control else VERIFIED))
             if control:
                 _finish_control(view, child)
@@ -178,12 +224,12 @@ def _run(view: JobView | None, *, control: bool) -> str:
             raise
 
 
-def _observe(*, control: bool) -> str:
+def _observe(role: str) -> str:
     if sys.platform == "win32":
         with _windows_job() as view:
-            return _run(view, control=control)
+            return _run(view, role)
     _linux_start()
-    return _run(None, control=control)
+    return _run(None, role)
 
 
 def main() -> int:
@@ -192,16 +238,17 @@ def main() -> int:
     if len(sys.argv) != 2:
         return 64
     role = sys.argv[1]
-    if role in ("leader", "held", "rust"):
+    if role in ("leader", "held") or any(role == child for child, _ in SUITES.values()):
         return _entry(role)
-    if role not in ("control", "verify"):
+    if role != "control" and role not in SUITES:
         return 64
     require(role == "control" or Path.cwd().resolve() == ROOT)
-    control = _observe(control=True)
+    control = _observe("leader")
     write_complete(sys.stdout, f"F02 controlo vivo=1 {control}\n")
-    if role == "verify":
-        result = _observe(control=False)
-        write_complete(sys.stdout, f"F02 bateria Rust {result}\n")
+    if role in SUITES:
+        child, label = SUITES[role]
+        result = _observe(child)
+        write_complete(sys.stdout, f"F02 bateria {label} {result}\n")
     return 0
 
 

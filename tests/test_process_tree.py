@@ -127,7 +127,11 @@ class ProcessTreeTests(unittest.TestCase):
         command = [sys.executable, "-I", "-S", "-B", "-X", "utf8", str(guard)]
         expected = b"total=2 ativos=0" if sys.platform == "win32" else b"waitpid=ECHILD"
         with tempfile.TemporaryDirectory() as root:
-            for args, code in ((["control"], 0), (["verify", "extra"], 64), (["verify"], 1)):
+            for args, code in (
+                (["control"], 0), (["verify", "extra"], 64), (["verify"], 1),
+                (["verify-git", "extra"], 64), (["verify-fixtures", "extra"], 64),
+                (["verify-git"], 1), (["verify-fixtures"], 1),
+            ):
                 with self.subTest(guard=args):
                     result = subprocess.run(
                         [*command, *args], cwd=root, env=FIXTURE_ENV, stdin=subprocess.DEVNULL,
@@ -137,6 +141,21 @@ class ProcessTreeTests(unittest.TestCase):
                     lines = [b"F02 controlo vivo=1 " + expected] if code == 0 else []
                     self.assertEqual(result.stdout.splitlines(), lines)
             self.assertEqual(list(Path(root).iterdir()), [])
+        # Exercitar no percurso obrigatório os commits e os clones locais que
+        # podem deixar a manutenção do Git a correr depois da saída do líder.
+        result = subprocess.run(
+            [*command, "verify-git"], cwd=FIXTURE.parents[2], stdin=subprocess.DEVNULL,
+            capture_output=True, timeout=300,
+        )
+        self.assertEqual(result.returncode, 0, result.stderr[-2048:])
+        self.assertIn(b"descobertos=5; registados=5; ignorados=0", result.stderr)
+        lines = result.stdout.splitlines()
+        self.assertEqual(len(lines), 2)
+        self.assertEqual(lines[0], b"F02 controlo vivo=1 " + expected)
+        if sys.platform == "win32":
+            self.assertRegex(lines[1], rb"^F02 bateria Git total=[1-9][0-9]+ ativos=0$")
+        else:
+            self.assertEqual(lines[1], b"F02 bateria Git waitpid=ECHILD")
 
     def check_windows(self, root: Path, close_only: bool):
         from ctypes import wintypes

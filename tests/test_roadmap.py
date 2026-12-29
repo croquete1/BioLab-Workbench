@@ -5,6 +5,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 from scripts.check_roadmap import git_evidence_verifier, validate
+from tests.fixtures.local_git import FOREGROUND_GIT, fixture_environment
 from tests.probe_environment import probe_environment
 
 
@@ -394,14 +395,10 @@ class GitEvidenceTests(unittest.TestCase):
         self.unmerged_sha = self.git('rev-parse', 'HEAD')
 
     def git(self, *args):
-        environment = {
-            key: value for key, value in os.environ.items()
-            if not key.upper().startswith('GIT_')
-        }
         return subprocess.run(
-            ['git', '-C', str(self.root), *args],
+            [*FOREGROUND_GIT, '-C', str(self.root), *args],
             check=True, capture_output=True, text=True, timeout=15,
-            env=environment,
+            env=fixture_environment(),
         ).stdout.strip()
 
     def roadmap(self, sha):

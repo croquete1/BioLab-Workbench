@@ -11,6 +11,7 @@ from unittest.mock import patch
 from scripts import adapter_catalog as catalog, adapter_resources as resources
 from scripts import benchmark_adapter_catalog as benchmark
 from scripts.hardware_summary import validate_inventory
+from tests.fixtures.local_git import FOREGROUND_GIT, fixture_environment
 from tests.test_hardware_summary import fixture
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -391,8 +392,8 @@ class AdapterCatalogBenchmarkTests(unittest.TestCase):
             root = Path(directory).resolve()
 
             def git(*args):
-                return subprocess.run(['git', '-C', str(root), *args], check=True,
-                                      capture_output=True, timeout=30).stdout
+                return subprocess.run([*FOREGROUND_GIT, '-C', str(root), *args], check=True,
+                                      env=fixture_environment(), capture_output=True, timeout=30).stdout
 
             git('init', '-q')
             git('config', 'core.autocrlf', 'false')

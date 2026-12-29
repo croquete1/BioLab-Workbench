@@ -12,6 +12,7 @@ from zipfile import ZIP_STORED, ZipFile
 import zlib
 
 from scripts import release_source, release_verify
+from tests.fixtures.local_git import FOREGROUND_GIT, fixture_environment
 from tests.probe_environment import probe_environment
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -76,18 +77,14 @@ FIXTURE_SUMS = (
 
 
 def fixture_git(repo, *args, input_bytes=None):
-    environment = {key: value for key, value in os.environ.items()
-                   if not key.startswith('GIT_')}
+    environment = fixture_environment()
     environment.update({
-        # Sem configuração global ou de sistema: autocrlf, hooks e formato dos
-        # objetos não podem mudar o commit entre máquinas.
-        'GIT_CONFIG_GLOBAL': os.devnull, 'GIT_CONFIG_NOSYSTEM': '1',
         'GIT_AUTHOR_NAME': 'BioLab Fixture', 'GIT_AUTHOR_EMAIL': 'fixture@example.invalid',
         'GIT_COMMITTER_NAME': 'BioLab Fixture', 'GIT_COMMITTER_EMAIL': 'fixture@example.invalid',
         'GIT_AUTHOR_DATE': '2026-01-01T00:00:00+0000',
         'GIT_COMMITTER_DATE': '2026-01-01T00:00:00+0000',
     })
-    return subprocess.run(['git', '-c', 'core.autocrlf=false', '-c', 'core.filemode=false',
+    return subprocess.run([*FOREGROUND_GIT, '-c', 'core.autocrlf=false', '-c', 'core.filemode=false',
                            '-c', 'init.defaultBranch=main', '-c', 'commit.gpgsign=false',
                            *args], cwd=repo, env=environment, input=input_bytes,
                           capture_output=True, check=True, timeout=60).stdout
@@ -237,9 +234,8 @@ class FixtureRepositoryTests(unittest.TestCase):
                     '--filter=blob:none', self.repo.as_uri(), str(control))
         fixture_git(control, 'config', 'protocol.file.allow', 'always')
         before = len(self.missing_objects(control))
-        subprocess.run(['git', 'ls-tree', '-r', '-l', 'HEAD'], cwd=control, capture_output=True,
-                       env={key: value for key, value in os.environ.items()
-                            if not key.upper().startswith('GIT_')}, timeout=60, check=False)
+        subprocess.run([*FOREGROUND_GIT, 'ls-tree', '-r', '-l', 'HEAD'], cwd=control,
+                       capture_output=True, env=fixture_environment(), timeout=60, check=False)
         fetched = len(self.missing_objects(control)) < before
         # Registo no log do CI: indica se o cenário de descarga é reproduzível neste Git.
         print(f'LAZY_FETCH_CONTROL sys={sys.platform} fetched={fetched}', flush=True)
