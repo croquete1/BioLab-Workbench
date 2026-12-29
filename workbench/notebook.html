@@ -509,8 +509,11 @@ small { display: block; }
   let lastSearch = null;
   let previousSearch = null;
   function visibleRecords() {
-    const query = $('pesquisa').value.toLocaleLowerCase('pt-PT');
+    const input = $('pesquisa').value;
     const filter = $('filtro').value;
+    if (lastSearch && lastSearch.records === records &&
+        lastSearch.filter === filter && lastSearch.input === input) return lastSearch.results;
+    const query = input ? input.toLocaleLowerCase('pt-PT') : '';
     if (!filter && !query) {
       previousSearch = lastSearch = null;
       return records;
@@ -533,7 +536,7 @@ small { display: block; }
       if (!query || matchesQuery(record, query)) results.push(record);
     }
     previousSearch = lastSearch && lastSearch.records === records ? lastSearch : null;
-    lastSearch = {records, filter, query, results};
+    lastSearch = {records, filter, input, query, results};
     return results;
   }
   function createIdAllocator(items) {
@@ -569,6 +572,7 @@ small { display: block; }
     $('alterar-lote').disabled = visible.length === 0 || importing;
     historyButtons();
     updateCount('contagem', '(' + visible.length + '/' + records.length + ')');
+    if (renderedRecords === visible) return;
     if (renderedRecords && renderedRecords.length === visible.length &&
         visible.every((record, index) => record === renderedRecords[index])) return;
     const list = $('lista');
