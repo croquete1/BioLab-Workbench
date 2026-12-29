@@ -2,8 +2,9 @@
 //! supervisor original. Nenhum resultado é reconstruído a partir da fila.
 use super::super::{kill_storage, start_owner, AttemptId, CASE, SHARED_QUEUE_SLOTS};
 use super::{
-    begin, create, data, launch, measure, open, prepare, receive, succeed, ChildGuard,
-    DeliveryChoice, DeliveryResult, ProcessCleanup, State, Store, WatchChannel, EMPTY, SLOT_BYTES,
+    arm_both, begin, create, data, launch, measure, open, prepare, receive, require_wrong_channel,
+    succeed, Active, ChildGuard, DeliveryChoice, DeliveryResult, ProcessCleanup, State, Store,
+    WatchChannel, EMPTY, SLOT_BYTES,
 };
 use biolab_core::queue::scratch::{
     check_recovery_decision,
@@ -44,11 +45,23 @@ impl<'a> Partial<'a> {
     fn local(store: &Store, child: &'a mut ChildGuard) -> Self {
         let mut queue = create(store);
         let mut attempts = queue.start(&[1, 2]).unwrap();
-        let active = begin(&mut queue, &mut attempts[0], child);
-        let guard = active.delivery.into_guard().unwrap();
-        drop(queue);
+        Self::from_active(begin(&mut queue, &mut attempts[0], child))
+    }
+
+    fn pair(
+        (one, first): (&Store, &'a mut ChildGuard),
+        (two, second): (&Store, &'a mut ChildGuard),
+    ) -> ([Self; 2], Instant) {
+        let (mut a, mut b) = (create(one), create(two));
+        let mut x = a.start(&[1, 2]).unwrap();
+        let mut y = b.start(&[1, 2]).unwrap();
+        let (both, deadline) = arm_both((&mut a, &mut x[0], first), (&mut b, &mut y[0], second));
+        (both.map(Self::from_active), deadline)
+    }
+
+    fn from_active(active: Active<'a>) -> Self {
         Self {
-            guard,
+            guard: active.delivery.into_guard().unwrap(),
             signal: active.signal,
             input: active.input,
         }
@@ -266,13 +279,17 @@ fn exit_without_the_expected_decision_or_tree_confirmation_never_publishes_any_p
 fn identical_exit_codes_from_two_live_supervisors_are_not_exchangeable() {
     let (a, b) = (prepare(false), prepare(false));
     let (mut first, mut second) = (launch(&a), launch(&b));
-    let x = Partial::local(&a, &mut first);
-    let y = Partial::local(&b, &mut second);
+    let ([x, y], deadline) = Partial::pair((&a, &mut first), (&b, &mut second));
     let before = (a.pair(), b.pair());
     let (left, p) = x.send(plan(&a, &selection(2, 1)), false);
     let (right, q) = y.send(plan(&b, &selection(2, 1)), false);
-    assert!(left.record(q, EMPTY).is_err());
-    assert!(right.record(p, EMPTY).is_err());
+    for failure in [left.record(q, EMPTY), right.record(p, EMPTY)] {
+        let observed = failure.map_err(|rejected| {
+            assert_eq!(rejected.stage, RecoveryStage::Preparation);
+            rejected.cause
+        });
+        require_wrong_channel(observed, deadline);
+    }
     assert_eq!(before, (a.pair(), b.pair()));
     measure(&a, 0, 0);
     measure(&b, 0, 0);
@@ -425,13 +442,13 @@ fn a_proposal_for_another_attempt_or_an_extra_action_never_yields_a_command() {
 fn a_foreign_review_with_the_same_versions_cannot_control_either_child() {
     let (a, b) = (prepare(false), prepare(false));
     let (mut first, mut second) = (launch(&a), launch(&b));
-    let x = Partial::local(&a, &mut first);
-    let y = Partial::local(&b, &mut second);
+    let ([x, y], deadline) = Partial::pair((&a, &mut first), (&b, &mut second));
     let before = (a.pair(), b.pair());
     let left = plan(&a, &selection(2, 1));
     let right = plan(&b, &selection(2, 1));
     close_without_decision(x, right);
     close_without_decision(y, left);
+    assert!(Instant::now() < deadline);
     refused(&mut first);
     refused(&mut second);
     assert_eq!(before, (a.pair(), b.pair()));

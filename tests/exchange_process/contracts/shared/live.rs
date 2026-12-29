@@ -15,7 +15,8 @@ use biolab_core::queue::fixture::{Completion, FixtureReceipt, Reply};
 use biolab_core::queue::scratch::echo::{
     DeliveryChoice, DeliveryResult, EchoDelivery, WatchChannel,
 };
-use biolab_core::queue::ProcessCleanup;
+use biolab_core::queue::scratch::ScratchError;
+use biolab_core::queue::{ProcessCleanup, RecoveryError};
 use std::io::Write;
 use std::process::{ChildStdin, Stdio};
 use std::time::{Duration, Instant};
@@ -58,12 +59,15 @@ fn begin<'a>(
     attempt: &mut EchoAttempt,
     owner: &'a mut ChildGuard,
 ) -> Active<'a> {
-    let mut active = issue(queue, attempt, owner);
-    active.signal = receive("entrega confinada", move || active.signal.read_ready());
-    active
+    issue(queue, attempt, owner).ready()
 }
 
 impl<'a> Active<'a> {
+    fn ready(mut self) -> Self {
+        self.signal = receive("entrega confinada", move || self.signal.read_ready());
+        self
+    }
+
     fn choose(
         &mut self,
         queue: &mut EchoQueue,
@@ -369,6 +373,50 @@ fn a_reversed_decision_or_a_lost_cleanup_never_publishes_success_or_cancellation
     }
 }
 
+// Os dois filhos esperam pela decisão com o prefixo entregue. Nunca gastar
+// o orçamento do segundo à espera da saída e da limpeza do primeiro.
+fn arm_both<'a>(
+    (a, x, first): (&mut EchoQueue, &mut EchoAttempt, &'a mut ChildGuard),
+    (b, y, second): (&mut EchoQueue, &mut EchoAttempt, &'a mut ChildGuard),
+) -> ([Active<'a>; 2], Instant) {
+    assert_eq!(x.id(), y.id());
+    assert_eq!(a.descriptor(), b.descriptor());
+    let deadline = Instant::now() + Duration::from_secs(a.descriptor().requirements.timeout_s);
+    let left = issue(a, x, first);
+    let right = issue(b, y, second);
+    ([left.ready(), right.ready()], deadline)
+}
+
+fn continue_together<'a>(
+    (a, x, first): (&mut EchoQueue, &mut EchoAttempt, &'a mut ChildGuard),
+    (b, y, second): (&mut EchoQueue, &mut EchoAttempt, &'a mut ChildGuard),
+) -> ([(EchoDelivery<'a>, DeliveryResult); 2], Instant) {
+    let ([mut left, mut right], deadline) = arm_both((a, x, first), (b, y, second));
+    let one = left.choose(a, x, DeliveryChoice::Continue);
+    let two = right.choose(b, y, DeliveryChoice::Continue);
+    assert_eq!(one, two);
+    assert!(left.delivery.exit_status().unwrap().is_none());
+    assert!(right.delivery.exit_status().unwrap().is_none());
+    let mut replies = std::thread::scope(|scope| {
+        let pending = scope.spawn(|| left.send(&one));
+        let other = right.send(&two);
+        [pending.join().unwrap(), other]
+    });
+    for (delivery, _) in &mut replies {
+        assert!(delivery.exit_status().unwrap().unwrap().success());
+    }
+    (replies, deadline)
+}
+
+fn require_wrong_channel<T>(result: Result<T, ScratchError>, deadline: Instant) {
+    assert!(matches!(
+        result,
+        Err(ScratchError::Observation(RecoveryError::CleanupUnconfirmed))
+    ));
+    // A falta de tempo também recusaria a confirmação de uma entrega válida.
+    assert!(Instant::now() < deadline);
+}
+
 #[test]
 fn identical_replies_and_identical_request_numbers_do_not_make_channels_interchangeable() {
     let first = prepare(false);
@@ -379,19 +427,18 @@ fn identical_replies_and_identical_request_numbers_do_not_make_channels_intercha
     let mut y = b.start(&[1]).unwrap().pop().unwrap();
     let mut owner_x = launch(&first);
     let mut owner_y = launch(&second);
-    let mut active = begin(&mut a, &mut x, &mut owner_x);
-    let one = active.choose(&mut a, &x, DeliveryChoice::Continue);
-    let (left, first_result) = active.send(&one);
-    let mut active = begin(&mut b, &mut y, &mut owner_y);
-    let two = active.choose(&mut b, &y, DeliveryChoice::Continue);
-    let (right, second_result) = active.send(&two);
-    assert_eq!(one, two);
-    assert!(a
-        .complete_delivery(&mut x, EMPTY, left, second_result)
-        .is_err());
-    assert!(b
-        .complete_delivery(&mut y, EMPTY, right, first_result)
-        .is_err());
+    let ([(left, first_result), (right, second_result)], deadline) = continue_together(
+        (&mut a, &mut x, &mut owner_x),
+        (&mut b, &mut y, &mut owner_y),
+    );
+    require_wrong_channel(
+        a.complete_delivery(&mut x, EMPTY, left, second_result),
+        deadline,
+    );
+    require_wrong_channel(
+        b.complete_delivery(&mut y, EMPTY, right, first_result),
+        deadline,
+    );
     assert_eq!(a.jobs()[0].state, State::Running);
     assert_eq!(b.jobs()[0].state, State::Running);
     drop((a, b));

@@ -3,8 +3,8 @@
 use super::super::outcomes::resources;
 use super::super::{data, open, SHARED_QUEUE_SLOTS};
 use super::{
-    begin, create, launch, measure, prepare, succeed, ChildGuard, DeliveryChoice, DeliveryResult,
-    EchoDelivery, ProcessCleanup, State, Store, EMPTY,
+    begin, continue_together, create, launch, measure, prepare, require_wrong_channel, succeed,
+    ChildGuard, DeliveryChoice, DeliveryResult, EchoDelivery, ProcessCleanup, State, Store, EMPTY,
 };
 use biolab_core::exchange::Status;
 use biolab_core::queue::scratch::{echo::EchoReply, RecoveryAction, RecoveryPlan, RecoveryStage};
@@ -165,13 +165,21 @@ fn the_original_response_and_the_unchanged_publication_are_both_required_after_l
 fn identical_messages_on_different_channels_cannot_account_for_an_interruption() {
     let one = prepare(false);
     let two = prepare(false);
+    let (mut left, mut right) = (create(&one), create(&two));
+    let mut first_jobs = left.start(&[1, 2]).unwrap();
+    let mut second_jobs = right.start(&[1, 2]).unwrap();
     let mut first = launch(&one);
     let mut second = launch(&two);
-    let (a, x) = continued(&one, &mut first);
-    let (b, y) = continued(&two, &mut second);
+    let ([(a, x), (b, y)], deadline) = continue_together(
+        (&mut left, &mut first_jobs[1], &mut first),
+        (&mut right, &mut second_jobs[1], &mut second),
+    );
+    drop((left, right));
+    measure(&one, 0, 0);
+    measure(&two, 0, 0);
     let original = (one.pair(), two.pair());
-    assert!(a.observe_after_loss(y).is_err());
-    assert!(b.observe_after_loss(x).is_err());
+    require_wrong_channel(a.observe_after_loss(y), deadline);
+    require_wrong_channel(b.observe_after_loss(x), deadline);
     assert_eq!(original, (one.pair(), two.pair()));
 }
 
