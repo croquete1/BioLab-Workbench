@@ -43,10 +43,10 @@ def _parse_status(raw: bytes) -> dict[bytes, tuple[bytes, ...]]:
     return fields
 
 
-def _check_status(raw: bytes, pid: int, inherited: int) -> None:
+def _check_status(raw: bytes, pid: int, inherited: int, *, parent: int | None = None) -> None:
     fields = _parse_status(raw)
     expected = {
-        b"Pid": pid, b"Tgid": pid, b"PPid": os.getpid(), b"Threads": 1,
+        b"Pid": pid, b"Tgid": pid, b"PPid": os.getpid() if parent is None else parent, b"Threads": 1,
         b"NoNewPrivs": 1, b"Seccomp": FILTER, b"Seccomp_filters": inherited + 1,
     }
     for key, value in expected.items():
@@ -60,12 +60,17 @@ def _check_status(raw: bytes, pid: int, inherited: int) -> None:
 def verify_worker(child) -> None:
     """Verificação pelo próprio pai enquanto o trabalhador espera no pipe."""
     require(sys.platform == "linux" and child.pid > 1 and child.poll() is None)
-    with open("/proc/self/status", "rb") as source:
+    observe_worker(os.getpid(), child.pid)
+    require(child.poll() is None)
+
+
+def observe_worker(parent: int, worker: int) -> None:
+    require(parent > 1 and worker > 1 and parent != worker)
+    with open(f"/proc/{parent}/status", "rb") as source:
         count = _parse_status(source.read(STATUS_LIMIT + 1)).get(b"Seccomp_filters", ())
     require(len(count) == 1 and count[0].isdigit() and len(count[0]) <= 6)
-    with open(f"/proc/{child.pid}/status", "rb") as source:
-        _check_status(source.read(STATUS_LIMIT + 1), child.pid, int(count[0]))
-    require(child.poll() is None)
+    with open(f"/proc/{worker}/status", "rb") as source:
+        _check_status(source.read(STATUS_LIMIT + 1), worker, int(count[0]), parent=parent)
 
 
 class _Instruction(ctypes.Structure):

@@ -1,0 +1,273 @@
+"""Áreas próprias da integração e prova de ocupação pelos dois escritores."""
+from __future__ import annotations
+
+from collections.abc import Iterator
+from contextlib import contextmanager, ExitStack
+from dataclasses import dataclass
+import errno
+import os
+from pathlib import Path
+import stat
+import struct
+import subprocess
+import sys
+import tempfile
+
+from scripts.local_input import read_regular_file
+from tests.fixtures.echo_limits import ObservationError, require
+from tests.fixtures.echo_storage import CAPACITY, MAX_SLOTS, SIZE
+from tests.fixtures.ntfs_probe import Volume
+
+TMPFS = Path("/scratch")
+RECORDS = ("state", "state.checkpoint.lock", "state.lock")
+MAX_RECORD = 65536
+Identity = tuple[int, int]
+
+
+def _identity(path: Path, *, directory: bool) -> Identity:
+    info = path.lstat()
+    require(stat.S_ISDIR(info.st_mode) if directory else stat.S_ISREG(info.st_mode) and info.st_nlink == 1)
+    require(not getattr(info, "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT)
+    require(info.st_ino > 0)
+    return info.st_dev, info.st_ino
+
+
+@dataclass(frozen=True)
+class Snapshot:
+    ids: tuple[Identity, ...]
+    pair: bytes
+
+
+def snapshot(folder: Path) -> Snapshot:
+    files = [folder / name for name in RECORDS]
+    ids = tuple(_identity(path, directory=False) for path in files)
+    state, record, marker = (read_regular_file(path, MAX_RECORD) for path in files)
+    require(len(set(ids)) == len(files) and marker == b"biolab-queue-lock\t2\n")
+    require(ids == tuple(_identity(path, directory=False) for path in files))
+    return Snapshot(ids, state + b"===\n" + record)
+
+
+@contextmanager
+def _retain_file(path: Path, expected: Identity) -> Iterator[None]:
+    if sys.platform == "linux":
+        handle = os.open(path, os.O_RDONLY | os.O_CLOEXEC | os.O_NOFOLLOW)
+        try:
+            info = os.fstat(handle)
+            require((info.st_dev, info.st_ino) == expected)
+            yield
+        finally:
+            os.close(handle)
+    else:
+        import ctypes
+        from ctypes import wintypes as w
+        from tests.fixtures import extent_windows as files, observe_slots
+
+        kernel = files._api()
+        handle = kernel.CreateFileW(
+            str(path), files.FILE_READ_ATTRIBUTES, observe_slots.SHARE_READ_WRITE_DELETE,
+            None, observe_slots.OPEN_EXISTING, files.OPEN_REPARSE_POINT, None,
+        )
+        if not handle or handle == w.HANDLE(-1).value:
+            raise ctypes.WinError(ctypes.get_last_error())
+        try:
+            require(not os.get_handle_inheritable(handle))
+            require(observe_slots._identity(kernel, handle, directory=False, full_serial=True) == expected)
+            yield
+        finally:
+            files._check(kernel.CloseHandle(handle))
+
+
+@contextmanager
+def retain(folder: Path, original: Snapshot) -> Iterator[None]:
+    # Impedir a reutilização dos índices durante as duas substituições
+    # atómicas do registo. O marcador de exclusão fica para o dono.
+    with ExitStack() as stack:
+        for index in (0, 1):
+            stack.enter_context(_retain_file(folder / RECORDS[index], original.ids[index]))
+        require(original == snapshot(folder))
+        yield
+        current = snapshot(folder)
+        require(not set(original.ids[:2]) & set(current.ids[:2]) and original.ids[2] == current.ids[2])
+
+
+def _check_mount(records: bytes, volume: int) -> None:
+    # O tamanho sozinho não distingue um tmpfs exclusivo de uma fatia de
+    # outra árvore. Exigir a raiz do sistema de ficheiros, sem submontagens.
+    expected = f"{os.major(volume)}:{os.minor(volume)}".encode("ascii")
+    found = False
+    for line in records.splitlines():
+        fixed, separator, metadata = line.partition(b" - ")
+        fields = fixed.split()
+        require(separator and len(fields) >= 6)
+        path = fields[4]
+        require(not path.startswith(b"/scratch/"))
+        if path == b"/scratch":
+            require(not found and fields[2] == expected and fields[3] == b"/")
+            require(metadata.partition(b" ")[0] == b"tmpfs")
+            require({b"rw", b"noexec", b"nosuid", b"nodev"} <= set(fields[5].split(b",")))
+            found = True
+    require(found)
+
+
+def _tmpfs(expected: int) -> None:
+    require(sys.platform == "linux" and os.geteuid() != 0 and TMPFS.is_mount())
+    root = TMPFS.lstat()
+    require(stat.S_ISDIR(root.st_mode) and root.st_uid == os.geteuid() and stat.S_IMODE(root.st_mode) == 0o700)
+    volume = root.st_dev
+    with open("/proc/self/mountinfo", "rb") as source:
+        records = source.read(1024 * 1024 + 1)
+    require(len(records) <= 1024 * 1024)
+    _check_mount(records, volume)
+    for folder in ("shared", "shared/slots", "shared/delivery"):
+        path = TMPFS / folder
+        require(_identity(path, directory=True)[0] == volume)
+    info = os.statvfs(TMPFS)
+    protection = os.ST_NOEXEC | os.ST_NOSUID | os.ST_NODEV
+    require(info.f_flag & protection == protection and not info.f_flag & os.ST_RDONLY)
+    require(info.f_frsize * info.f_blocks == CAPACITY)
+    require(info.f_frsize * info.f_bavail == info.f_frsize * info.f_bfree == expected)
+    if expected:
+        return
+    handle = os.open(TMPFS, os.O_TMPFILE | os.O_RDWR | os.O_CLOEXEC, 0o600)
+    try:
+        try:
+            os.write(handle, b"*")
+        except OSError as error:
+            require(error.errno == errno.ENOSPC)
+        else:
+            raise ObservationError("extra allocation accepted")
+        require(os.fstat(handle).st_size == 0)
+    finally:
+        os.close(handle)
+
+
+@dataclass(frozen=True)
+class Occupancy:
+    slots: frozenset[Identity]
+    delivery: Identity | None
+
+
+def _measure(storage: Path, *, delivery: int = 1) -> Occupancy:
+    from tests.fixtures.observe_slots import measure
+
+    rows = []
+    for name, count in (("slots", MAX_SLOTS - 1), ("delivery", delivery)):
+        if count == 0:
+            require(not os.listdir(storage / name))
+            continue
+        data = measure(storage / name)
+        require(data[:5] == b"BLQ1" + bytes([count]) and len(data) == 5 + count * 20)
+        rows.extend(struct.iter_unpack(">IQQ", data[5:]))
+    require(len({serial for serial, _, _ in rows}) == 1)
+    count = MAX_SLOTS - 1 + delivery
+    require(len({index for _, index, _ in rows}) == count)
+    require(all(size == SIZE for _, _, size in rows) and sum(row[2] for row in rows) == count * SIZE)
+    slots = frozenset((serial, index) for serial, index, _ in rows[:MAX_SLOTS - 1])
+    return Occupancy(slots, (rows[-1][0], rows[-1][1]) if delivery else None)
+
+
+def _compete(root: Path, *, occupied: bool) -> None:
+    from tests.fixtures import volume_windows
+
+    env = {key: os.environ[key] for key in ("WINDIR", "SystemRoot")}
+    probe = Path(volume_windows.__file__).resolve()
+    result = subprocess.run(
+        [sys.executable, "-I", "-S", "-B", str(probe), "compete"], cwd=root,
+        stdin=subprocess.DEVNULL, capture_output=True, timeout=5, close_fds=True, env=env,
+    )
+    require(result.returncode == (32 if occupied else 0) and result.stdout == result.stderr == b"")
+
+
+@dataclass
+class Site:
+    folder: Path
+    storage: Path
+    contender: Path | None
+    volume: Volume | None
+    approved: Snapshot | None = None
+    occupied: Occupancy | None = None
+
+    def full(self) -> None:
+        if self.contender is not None:
+            before = _measure(self.storage)
+            require(self.occupied is None or self.occupied == before)
+            _compete(self.contender, occupied=True)
+            if self.volume:
+                self.volume.check(full=True)
+            require(_measure(self.storage) == before)
+            self.occupied = before
+        elif self.storage == TMPFS / "shared":
+            _tmpfs(0)
+
+    def held(self) -> None:
+        # A extensão de entrega saiu com o supervisor. As 31 da fila
+        # continuam reservadas até o dono sair, sem admissão concorrente.
+        if self.contender is not None:
+            require(self.occupied is not None)
+            remaining = Occupancy(self.occupied.slots, None)
+            require(_measure(self.storage, delivery=0) == remaining)
+            _compete(self.contender, occupied=True)
+            require(_measure(self.storage, delivery=0) == remaining)
+        elif self.storage == TMPFS / "shared":
+            require(not os.listdir(self.storage / "delivery"))
+            _tmpfs(SIZE)
+
+    def empty(self) -> None:
+        require(set(os.listdir(self.storage)) == {"slots", "delivery"})
+        require(not os.listdir(self.storage / "slots") and not os.listdir(self.storage / "delivery"))
+        if self.contender is not None:
+            if self.volume:
+                self.volume.check(full=False)
+            _compete(self.contender, occupied=False)
+        elif self.storage == TMPFS / "shared":
+            _tmpfs(CAPACITY)
+
+    def confirm_records(self, expected: Snapshot) -> None:
+        require(snapshot(self.folder) == expected)
+        self.approved = expected
+
+
+@contextmanager
+def area(*, tmpfs: bool, volume: Volume | None = None) -> Iterator[Site]:
+    require(volume is None or sys.platform == "win32" and not tmpfs)
+    if tmpfs:
+        _tmpfs(CAPACITY)
+    with ExitStack() as stack:
+        def own(path: Path, *, new: bool = True) -> Path:
+            if new:
+                path.mkdir(mode=0o700)
+            original = _identity(path, directory=True)
+
+            def release() -> None:
+                require(_identity(path, directory=True) == original)
+                if os.listdir(path) and sys.exception() is not None:
+                    return
+                path.rmdir()
+
+            stack.callback(release)
+            return path
+
+        def tree(parent: Path, name: str) -> Path:
+            path = own(parent / name)
+            own(path / "slots")
+            own(path / "delivery")
+            return path
+
+        folder = own(Path(tempfile.mkdtemp(prefix="bl-integrated-")).resolve(strict=True), new=False)
+        parent = folder if volume is None else volume.folder
+        storage = TMPFS / "shared" if tmpfs else tree(parent, "shared")
+        contender = tree(own(parent / "contender"), "shared") if sys.platform == "win32" else None
+        site = Site(folder, storage, contender, volume)
+        site.empty()
+        try:
+            yield site
+        finally:
+            # Não percorrer nem apagar uma árvore por nome. Só os três
+            # originais que a CLI reviu após a recolha de todos os processos.
+            verified = site.approved
+            if verified is not None and (sys.exception() is None or snapshot(folder) == verified):
+                require(snapshot(folder) == verified)
+                for name, identity in zip(RECORDS, verified.ids, strict=True):
+                    path = folder / name
+                    require(_identity(path, directory=False) == identity)
+                    path.unlink()

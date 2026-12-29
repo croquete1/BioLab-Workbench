@@ -1,4 +1,5 @@
 """Extremidade privada da testemunha. Apenas o eco fixo, uma entrega."""
+from contextlib import ExitStack
 from dataclasses import dataclass
 import os
 import struct
@@ -62,10 +63,16 @@ def supervise(mode: str, pipes: tuple[int, ...]) -> int:
     frame = limits.take_control(length, deadline)
     echo_frame.fixed_identifier(frame)
     payload = frame.partition(b"---\n")[2]
-    delivering = mode == "deliver-shared"
+    delivering = mode in ("deliver-shared", "deliver-integrated")
     shared = delivering or mode == "hold-shared"
 
-    with echo_storage.guarded_extent(shared) as (transfer, allocated):
+    with ExitStack() as stack:
+        if mode == "deliver-integrated" and sys.platform == "win32":
+            from pathlib import Path
+            from tests.fixtures.volume_windows import member
+
+            stack.enter_context(member(Path.cwd()))
+        transfer, allocated = stack.enter_context(echo_storage.guarded_extent(shared))
         origin = allocated()
         gate = InputGate(deadline, delivering, origin, allocated)
         require(origin.size == len(payload) and origin.index != 0)

@@ -209,25 +209,54 @@ def _check_access(token, sid, kernel, security) -> None:
         _check(kernel.CloseHandle(check))
 
 
+def _read_token(security, token, kind: int, value, minimum: int):
+    length = w.DWORD()
+    _check(security.GetTokenInformation(
+        token, kind, ctypes.byref(value), ctypes.sizeof(value), ctypes.byref(length),
+    ))
+    require(minimum <= length.value <= ctypes.sizeof(value))
+    return value
+
+
+def _container(security, token) -> bool:
+    isolated = _read_token(security, token, TOKEN_IS_APP_CONTAINER, w.DWORD(), 4).value
+    require(isolated in (0, 1))
+    if not isolated:
+        return False
+    require(_read_token(security, token, TOKEN_ELEVATION, w.DWORD(), 4).value == 0)
+    capabilities = _read_token(security, token, TOKEN_CAPABILITIES, ctypes.create_string_buffer(4096), 4)
+    require(w.DWORD.from_buffer(capabilities).value == 0)
+    return True
+
+
+def observe_container(process: int) -> Path | None:
+    """Nova leitura pelo observador exterior. Só consulta o token do próprio Job."""
+    kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+    security = ctypes.WinDLL("advapi32", use_last_error=True)
+    _bind(kernel, security)
+    kernel.CloseHandle.argtypes = [w.HANDLE]
+    token = w.HANDLE()
+    _check(security.OpenProcessToken(process, TOKEN_QUERY, ctypes.byref(token)))
+    try:
+        if not _container(security, token):
+            return None
+        identity = _read_token(security, token, TOKEN_APP_CONTAINER_SID, ctypes.create_string_buffer(256), 8)
+        sid = w.LPVOID.from_buffer(identity)
+        require(sid.value)
+        return echo_profile.disposable_root(sid)
+    finally:
+        _check(kernel.CloseHandle(token))
+
+
 def _verify_token(process: int, expected, low, kernel, security) -> None:
     token = w.HANDLE()
     _check(security.OpenProcessToken(process, TOKEN_QUERY | TOKEN_DUPLICATE, ctypes.byref(token)))
     try:
-        def read(kind: int, value, minimum: int):
-            length = w.DWORD()
-            _check(security.GetTokenInformation(token, kind, ctypes.byref(value),
-                                                 ctypes.sizeof(value), ctypes.byref(length)))
-            require(minimum <= length.value <= ctypes.sizeof(value))
-            return value
-
-        require(read(TOKEN_IS_APP_CONTAINER, w.DWORD(), 4).value == 1)
-        require(read(TOKEN_ELEVATION, w.DWORD(), 4).value == 0)
-        label = read(TOKEN_INTEGRITY_LEVEL, ctypes.create_string_buffer(256), 16)
+        require(_container(security, token))
+        label = _read_token(security, token, TOKEN_INTEGRITY_LEVEL, ctypes.create_string_buffer(256), 16)
         integrity = w.LPVOID.from_buffer(label).value
         require(integrity and security.EqualSid(integrity, low))
-        capabilities = read(TOKEN_CAPABILITIES, ctypes.create_string_buffer(4096), 4)
-        require(w.DWORD.from_buffer(capabilities).value == 0)
-        identity = read(TOKEN_APP_CONTAINER_SID, ctypes.create_string_buffer(256), 8)
+        identity = _read_token(security, token, TOKEN_APP_CONTAINER_SID, ctypes.create_string_buffer(256), 8)
         actual = w.LPVOID.from_buffer(identity).value
         require(actual and security.EqualSid(actual, expected))
         _check_access(token, expected, kernel, security)

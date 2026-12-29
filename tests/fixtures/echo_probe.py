@@ -15,7 +15,7 @@ from tests.fixtures import echo_frame, echo_limits as limits, process_tree
 from tests.fixtures.echo_limits import read_control
 
 MAX_FRAME = echo_frame.MAX_FRAME_BYTES
-MODES = {"confined", "shared", "deliver", "echo", "reject", "overflow", "exit-nonzero", "timeout", "lost", "cancel"}
+MODES = {"confined", "shared", "deliver", "deliver-integrated", "echo", "reject", "overflow", "exit-nonzero", "timeout", "lost", "cancel"}
 DEADLINE = limits.DEADLINE
 TIMED_OUT = 20
 INCOMPLETE = 21
@@ -23,20 +23,27 @@ EXCEEDED = 22
 FAILED = 23
 REFUSED = 24
 CANCELLED = 25
+OWNER_LOST = 27
 PREFIX = b"contract\t1\n"
 BUNDLE = (
     "adapter-process.py", "echo_family_linux.py", "echo_frame.py", "echo_job.py",
     "echo_limits.py", "echo_linux.py", "echo_supervisor.py",
     "echo_loss.py", "echo_probe.py", "echo_profile.py", "echo_storage.py", "echo_windows.py",
     "extent_linux.py", "extent_windows.py", "observe_slots.py", "process_tree.py",
+    "volume_windows.py", "ntfs_probe.py", "echo_suite_guard.py", "delivery_space.py",
+    "delivery_tree.py", "delivery_controller.py", "observe_meter.rs",
+)
+INTEGRATION = (
+    "examples/guarded_echo.rs", "scripts/verify_local_delivery.py", "tests/metadata_build.py",
 )
 
 
 def fixture_descriptor() -> bytes:
     """Conferir as fontes próprias em LF. Não atesta o Python nem o SO."""
     digest = hashlib.sha256()
-    for name in BUNDLE:
-        contents = read_regular_file(Path(__file__).with_name(name), 64 * 1024).replace(b"\r\n", b"\n")
+    root = Path(__file__).resolve().parents[2]
+    for name in (*("tests/fixtures/" + filename for filename in BUNDLE), *INTEGRATION):
+        contents = read_regular_file(root / name, 64 * 1024).replace(b"\r\n", b"\n")
         limits.require(bool(contents) and b"\r" not in contents)
         digest.update(f"{name}\t{len(contents)}\n".encode("ascii"))
         digest.update(contents)
@@ -148,9 +155,9 @@ def _confined(frame: bytes, deadline: float, *, mode: str) -> tuple[int, bytes]:
         return FAILED, b""
     payload = frame.partition(b"---\n")[2]
     expected = echo_frame.response(*fields, payload, "echo")
-    if mode == "deliver":
+    if mode in ("deliver", "deliver-integrated"):
         from tests.fixtures.echo_loss import guarded
-        return guarded(frame, deadline)
+        return guarded(frame, deadline, integrated=mode == "deliver-integrated")
     with (reserve(1) if mode == "confined" else shared_delivery()) as (transfer_bytes,):
         limits.require(time.monotonic() < deadline)
         if sys.platform == "win32":
@@ -175,7 +182,7 @@ def supervise(mode: str, frame: bytes, deadline: float) -> tuple[int, bytes]:
     limits.remaining(deadline)
     require_descriptor()
     limits.remaining(deadline)
-    if mode in ("confined", "shared", "deliver"):
+    if mode in ("confined", "shared", "deliver", "deliver-integrated"):
         code, reply = _confined(frame, deadline, mode=mode)
         limits.remaining(deadline)
         return code, reply
@@ -203,7 +210,7 @@ def _python_worker(mode: str, frame: bytes, deadline: float) -> tuple[int, bytes
 
 def receive(mode: str, deadline: float) -> bytes:
     # Não adiantar a leitura do comando de paragem no buffer de stdin.
-    if mode in ("cancel", "deliver"):
+    if mode in ("cancel", "deliver", "deliver-integrated"):
         size = int.from_bytes(limits.take_control(4, deadline), "big")
         limits.require(0 < size <= MAX_FRAME)
         return limits.take_control(size, deadline)

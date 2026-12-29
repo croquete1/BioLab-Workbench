@@ -2,6 +2,7 @@
 import os
 from pathlib import Path
 import resource
+import select
 import signal
 import subprocess
 import sys
@@ -11,6 +12,27 @@ from tests.fixtures import echo_limits as limits, echo_linux, process_tree
 from tests.fixtures.echo_frame import LOSS_PREFIX_BYTES, MAX_FRAME_BYTES
 from tests.fixtures.echo_limits import require
 from tests.fixtures.echo_supervisor import InputGate
+
+
+def reap_family(descriptors: tuple[int, int], lost: bool) -> None:
+    for index, descriptor in enumerate(descriptors):
+        poll = select.poll()
+        poll.register(descriptor, select.POLLIN)
+        require(any(event & select.POLLIN for _, event in poll.poll(3000)))
+        try:
+            status = os.waitid(os.P_PIDFD, descriptor, os.WEXITED | os.WNOHANG)
+        except ChildProcessError:
+            # Na perda, o supervisor é sempre adotado. Pode ele próprio ter
+            # recolhido o trabalhador ao receber o EOF do canal de decisão.
+            require(not lost or index == 1)
+        else:
+            require(lost and status is not None)
+            # Sem a última escrita aberta, o eco pode recusar o prefixo
+            # truncado por EOF antes de o kernel entregar o sinal de morte.
+            refused = 24 if index == 0 else 2
+            require((status.si_code, status.si_status) in (
+                (os.CLD_KILLED, signal.SIGKILL), (os.CLD_EXITED, refused),
+            ))
 
 
 def _reduce(kind: int, maximum: int) -> None:

@@ -18,7 +18,8 @@ from tests.fixtures.echo_limits import require
 from tests.fixtures.echo_storage import Extent
 
 TIMEOUT = limits.DEADLINE
-SUPERVISORS = ("hold-frame", "hold-shared", "deliver-shared")
+DELIVERIES = ("deliver-shared", "deliver-integrated")
+SUPERVISORS = ("hold-frame", "hold-shared", *DELIVERIES)
 ArmedObserver = Callable[[int, int, int, bytes], None]
 
 
@@ -57,15 +58,15 @@ def _choose(frame: bytes, mode: str, deadline: float, attached: bool,
     identifier = echo_frame.fixed_identifier(frame) if attached else None
     notice = b"R" + identifier if identifier is not None else b""
     try:
-        if mode in ("deliver-shared", "hold-shared"):
+        if mode in (*DELIVERIES, "hold-shared"):
             from tests.fixtures.observe_slots import delivery_identity
 
             require(identifier is not None)
-            tag = b"D" if mode == "deliver-shared" else b"S"
+            tag = b"D" if mode in DELIVERIES else b"S"
             directory = delivery_identity(origin)
             notice = tag + identifier + directory + echo_frame.RESERVATION.pack(b"BLQ2", *origin)
             if tag == b"D":
-                action = limits.confirm_delivery(notice, deadline)
+                action = limits.confirm_delivery(notice, deadline, observe_loss=mode == "deliver-integrated")
             else:
                 action = b"K" if _handshake(identifier, deadline, notice) else b""
             require(delivery_identity(origin) == directory)
@@ -124,7 +125,11 @@ def _windows(supervisor: subprocess.Popen, info: bytes, choose: Callable, finish
         echo_profile._require_removed(root)
         total, remaining, memory = family.empty()
         require(active and action)
-        if action != b"K":
+        if action == b"X":
+            # A perda do dono termina o supervisor (1) e fecha o último
+            # handle do Job do trabalhador. A guarda do perfil sai com 0.
+            require(status == 0 and not reply)
+        elif action != b"K":
             require(status == (0 if action == b"G" else 1))
         return Result(action, notice, reply, total, remaining, memory, allocated)
 
@@ -254,10 +259,20 @@ def _report(result: Result, deadline: float) -> None:
         sys.stderr.buffer.flush()
 
 
-def guarded(frame: bytes, deadline: float) -> tuple[int, bytes]:
-    from tests.fixtures.echo_probe import CANCELLED
+def guarded(frame: bytes, deadline: float, *, integrated: bool = False) -> tuple[int, bytes]:
+    from tests.fixtures.echo_probe import CANCELLED, OWNER_LOST
 
-    result = _observe(frame, "deliver-shared", deadline, True)
+    mode = "deliver-integrated" if integrated else "deliver-shared"
+    result = _observe(frame, mode, deadline, True)
+    if integrated and result.action == b"X":
+        from tests.fixtures.echo_storage import _exclusive_delivery
+
+        # A fila desapareceu. Não existe destino para um recibo. Só o
+        # observador que reteve o processo original pode conferir este fim.
+        require(result.remaining == 0 and result.memory == limits.MEMORY_BYTES and not result.reply)
+        with _exclusive_delivery():
+            limits.remaining(deadline)
+        return OWNER_LOST, b""
     require(result.action in (b"G", b"C"))
     _report(result, deadline)
     return (0 if result.action == b"G" else CANCELLED), result.reply

@@ -9,6 +9,7 @@ from scripts.hardware_summary import reject_constant, unique_object
 
 ROOT = Path(__file__).resolve().parents[1]
 CORE = 'biolab-core'
+GUARDED = 'guarded_echo'
 EXAMPLES = ('fixture_contract', 'recovery_history', 'recovery_review', 'scratch_recovery')
 SUFFIX = '.exe' if sys.platform == 'win32' else ''
 MAX_REPORT_BYTES = 1024 * 1024
@@ -24,19 +25,20 @@ def target_directory() -> Path:
     return (ROOT / path).resolve()
 
 
-def expected_files(target: Path) -> dict[str, Path]:
-    debug = target / 'debug'
+def expected_files(target: Path, *, integrated=False, release=False) -> dict[str, Path]:
+    output = target / ('release' if release else 'debug')
+    names = (GUARDED,) if integrated else EXAMPLES
     return {
-        CORE: debug / (CORE + SUFFIX),
-        **{name: debug / 'examples' / (name + SUFFIX) for name in EXAMPLES},
+        CORE: output / (CORE + SUFFIX),
+        **{name: output / 'examples' / (name + SUFFIX) for name in names},
     }
 
 
-def verify_artifacts(payload: bytes, target: Path) -> dict[str, Path]:
+def verify_artifacts(payload: bytes, target: Path, *, integrated=False, release=False) -> dict[str, Path]:
     """O relatório confirma nomes e caminhos fixos. Nunca fornece comandos."""
     if len(payload) > MAX_REPORT_BYTES or not payload.endswith(b'\n'):
         raise ValueError('relatório de compilação incompleto ou demasiado extenso')
-    expected = expected_files(target)
+    expected = expected_files(target, integrated=integrated, release=release)
     seen = set()
     finished = False
     for line in payload.splitlines():
@@ -73,13 +75,15 @@ def verify_artifacts(payload: bytes, target: Path) -> dict[str, Path]:
     return expected
 
 
-def build_producers() -> dict[str, Path]:
+def build_producers(*, integrated=False, release=False) -> dict[str, Path]:
     target = target_directory()
     command = [
-        'cargo', '+1.100.1', 'build', '--locked', '--offline', '--message-format=json',
+        'cargo', *([] if integrated else ['+1.100.1']), 'build', '--locked', '--offline', '--message-format=json',
         '--target-dir', str(target), '--bin', CORE,
     ]
-    for name in EXAMPLES:
+    if release:
+        command.append('--release')
+    for name in ((GUARDED,) if integrated else EXAMPLES):
         command.extend(('--example', name))
     result = subprocess.run(
         command, cwd=ROOT, stdin=subprocess.DEVNULL, capture_output=True, timeout=120,
@@ -87,4 +91,4 @@ def build_producers() -> dict[str, Path]:
     )
     if result.returncode:
         raise RuntimeError(f'falha na compilação offline dos produtores ({result.returncode})')
-    return verify_artifacts(result.stdout, target)
+    return verify_artifacts(result.stdout, target, integrated=integrated, release=release)

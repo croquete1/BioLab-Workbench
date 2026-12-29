@@ -38,7 +38,7 @@ def _name(nonce: bytes) -> str:
     return "BioLab.TestEcho." + nonce.hex()
 
 
-def _profile_directory(userenv, sid, name: str) -> Path:
+def _container_folder(userenv, sid) -> Path:
     text = sandbox._windows_sid_text(sid.value)
     path = w.LPWSTR()
     ole = ctypes.WinDLL("ole32", use_last_error=True)
@@ -48,12 +48,30 @@ def _profile_directory(userenv, sid, name: str) -> Path:
     try:
         require(status == 0 and path.value)
         folder = Path(path.value)
-        require(folder.is_absolute() and folder.parent.name.lower() == name.lower()
-                and folder.name.lower() == "ac" and folder.parent.is_dir())
+        require(folder.is_absolute() and folder.name.lower() == "ac" and folder.parent.is_dir())
         return folder
     finally:
         if path:
             ole.CoTaskMemFree(path)
+
+
+def _profile_directory(userenv, sid, name: str) -> Path:
+    folder = _container_folder(userenv, sid)
+    require(folder.parent.name.casefold() == name.casefold())
+    return folder
+
+
+def disposable_root(sid) -> Path:
+    """Conferir a identidade pela segunda vez a partir do token real, sem remover o perfil."""
+    folder = _container_folder(_api(), sid)
+    name = folder.parent.name.casefold()
+    prefix = "biolab.testecho."
+    require(name.startswith(prefix) and len(name) == len(prefix) + 2 * NONCE_BYTES)
+    nonce = bytes.fromhex(name[len(prefix):])
+    with observe(nonce) as (derived, confirmed):
+        require(confirmed == folder)
+        require(sandbox._windows_sid_text(derived.value) == sandbox._windows_sid_text(sid.value))
+    return folder.parent
 
 
 def _require_removed(root: Path) -> None:

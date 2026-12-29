@@ -33,7 +33,7 @@ class EchoProbeTests(unittest.TestCase):
         current = DESCRIPTOR.read_bytes().replace(b"\r\n", b"\n")
         self.assertEqual(probe.fixture_descriptor(), current)
         probe.require_descriptor()
-        for selected in probe.BUNDLE:
+        for selected in (*probe.BUNDLE, *(Path(item).name for item in probe.INTEGRATION)):
             def read(file, limit):
                 data = file.read_bytes()
                 self.assertLessEqual(len(data), limit)

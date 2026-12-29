@@ -18,13 +18,17 @@ class MetadataBuildTests(unittest.TestCase):
         self.root = Path(private.name).resolve()
         self.target = self.root / 'out with spaces'
         self.files = build.expected_files(self.target)
-        self.events = []
-        for name, path in self.files.items():
+        self.events = self.artifacts(self.files)
+
+    @staticmethod
+    def artifacts(targets):
+        events = []
+        for name, path in targets.items():
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_bytes(b'fixture')
             core = name == build.CORE
             source = build.ROOT / ('src/main.rs' if core else f'examples/{name}.rs')
-            self.events.append({
+            events.append({
                 'reason': 'compiler-artifact',
                 'manifest_path': str(build.ROOT / 'Cargo.toml'),
                 'target': {'kind': ['bin' if core else 'example'], 'name': name,
@@ -32,7 +36,8 @@ class MetadataBuildTests(unittest.TestCase):
                 'profile': {'test': False},
                 'executable': str(path),
             })
-        self.events.append({'reason': 'build-finished', 'success': True})
+        events.append({'reason': 'build-finished', 'success': True})
+        return events
 
     @staticmethod
     def messages(events):
@@ -55,6 +60,25 @@ class MetadataBuildTests(unittest.TestCase):
         self.assertEqual(kwargs['cwd'], build.ROOT)
         self.assertEqual(kwargs['env']['RUSTUP_AUTO_INSTALL'], '0')
         self.assertEqual(kwargs['env']['CARGO_NET_OFFLINE'], 'true')
+        for release in (False, True):
+            with self.subTest(release=release):
+                targets = build.expected_files(self.target, integrated=True, release=release)
+                self.assertEqual(set(targets), {build.CORE, build.GUARDED})
+                staged = self.artifacts(targets)
+                payload = self.messages(staged)
+                result = subprocess.CompletedProcess([], 0, stdout=payload)
+                with (probe_environment(CARGO_TARGET_DIR=str(self.target)),
+                      patch.object(build.subprocess, 'run', return_value=result) as invoke):
+                    self.assertEqual(build.build_producers(integrated=True, release=release), targets)
+                args = invoke.call_args.args[0]
+                self.assertEqual(args[:5], ['cargo', 'build', '--locked', '--offline', '--message-format=json'])
+                self.assertEqual(args[-2:], ['--example', 'guarded_echo'])
+                self.assertEqual('--release' in args, release)
+                for other in (self.messages(self.events), self.messages([staged[0], self.events[-1]])):
+                    with self.assertRaises(ValueError):
+                        build.verify_artifacts(other, self.target, integrated=True, release=release)
+                with self.assertRaises(ValueError):
+                    build.verify_artifacts(payload, self.target, integrated=True, release=not release)
 
     def test_relative_target_is_anchored_to_the_checkout_and_ambiguous_values_fail(self):
         with patch.object(os, 'environ', {}):

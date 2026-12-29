@@ -101,7 +101,7 @@ def require_end(deadline: float, *, source=None) -> None:
         time.sleep(0.01)
 
 
-def confirm_delivery(ready: bytes, deadline: float) -> bytes:
+def confirm_delivery(ready: bytes, deadline: float, *, observe_loss: bool = False) -> bytes:
     """Um prefixo já chegou ao processo confinado. O resto aguarda a decisão."""
     from tests.fixtures.echo_frame import SHARED_NOTICE
 
@@ -111,7 +111,20 @@ def confirm_delivery(ready: bytes, deadline: float) -> bytes:
     require(read_control(1) is None)
     require(sys.stderr.buffer.write(ready) == len(ready))
     sys.stderr.buffer.flush()
-    decision = take_control(5, deadline)
+    if observe_loss:
+        # Só EOF antes do primeiro byte identifica a perda. Uma decisão
+        # truncada, em excesso ou invertida continua a ser uma recusa.
+        while True:
+            remaining(deadline)
+            first = read_control(1)
+            if first is not None:
+                break
+            time.sleep(0.01)
+        if not first:
+            return b"X"
+        decision = first + take_control(4, deadline)
+    else:
+        decision = take_control(5, deadline)
     require(decision[0:1] in (b"G", b"C") and decision[1:] == identifier)
     require_end(deadline)
     return decision[:1]

@@ -21,7 +21,7 @@ SLOT = re.compile(r"scratch-[0-9a-f]{1,8}-[0-9a-f]{1,32}-[0-9a-f]{1,16}")
 EXTENT = re.compile(r"extent-[0-9a-f]{32}")
 
 
-def _identity(kernel, handle: int, *, directory: bool) -> tuple[int, int]:
+def _identity(kernel, handle: int, *, directory: bool, full_serial: bool = False) -> tuple[int, int]:
     from tests.fixtures import extent_windows as api
 
     # FILE_ID_INFO e BY_HANDLE_FILE_INFORMATION. O núcleo usa o número
@@ -35,6 +35,12 @@ def _identity(kernel, handle: int, *, directory: bool) -> tuple[int, int]:
     require(index and int.from_bytes(bytes(key)[8:], "little") == index)
     require(bool(info[0] & 0x10) == directory and not info[0] & 0x400)
     require(directory or info[10] == 1)
+    if full_serial:
+        # st_dev do CPython Windows usa FILE_ID_INFO. A confirmação
+        # das extensões acompanha o campo de 32 bits da fila Rust.
+        serial = int.from_bytes(bytes(key)[:8], "little")
+        require(serial & 0xFFFFFFFF == info[7])
+        return serial, index
     return info[7], index
 
 
@@ -95,19 +101,20 @@ def delivery_identity(origin: Extent | None = None) -> bytes:
     return struct.pack(">QQ", *identity)
 
 
-def measure() -> bytes:
+def measure(folder: Path | None = None) -> bytes:
     from tests.fixtures import extent_windows as api
 
     require(sys.platform == "win32" and ctypes.sizeof(w.HANDLE) == 8)
     require(sys.flags.isolated and sys.flags.no_site and sys.dont_write_bytecode)
-    name = Path.cwd().name
+    scope = Path.cwd() if folder is None else folder
+    name = scope.name
     require(name in ("slots", "delivery"))
     pattern, maximum = (EXTENT, 1) if name == "delivery" else (SLOT, MAX_SLOTS)
     kernel = api._api()
     rows: list[bytes] = []
     active = False
     identities: set[tuple[int, int]] = set()
-    with os.scandir(".") as entries:
+    with os.scandir(scope) as entries:
         for entry in entries:
             if entry.name == "scratch.active":
                 require(not active)
@@ -115,7 +122,7 @@ def measure() -> bytes:
                 continue
             require(pattern.fullmatch(entry.name) and len(identities) < maximum)
             handle = kernel.CreateFileW(
-                entry.name, api.FILE_READ_ATTRIBUTES, SHARE_READ_WRITE_DELETE,
+                entry.path, api.FILE_READ_ATTRIBUTES, SHARE_READ_WRITE_DELETE,
                 None, OPEN_EXISTING, api.OPEN_REPARSE_POINT, None,
             )
             if not handle or handle == w.HANDLE(-1).value:
@@ -145,11 +152,18 @@ if __name__ == "__main__":
         require(total == MAX_SLOTS * SIZE and 0 <= available <= total)
         require(sys.stdout.buffer.write(struct.pack(">Q", total - available)) == 8)
         raise SystemExit(0)
-    if sys.argv[1:] != ["measure"] or sys.platform != "win32":
+    if sys.argv[1:] not in (["measure"], ["volume-measure"], ["volume-member"]) or sys.platform != "win32":
         raise SystemExit(64)
     try:
         # Canal privado com o supervisor local. Não expor nomes ou conteúdo.
-        report = measure()
+        if sys.argv[1] == "measure":
+            report = measure()
+        else:
+            from tests.fixtures.volume_windows import member
+
+            require(sys.flags.isolated and sys.flags.no_site and sys.dont_write_bytecode)
+            with member(Path.cwd()):
+                report = measure() if sys.argv[1] == "volume-measure" else b"BLV1"
         require(sys.stdout.buffer.write(report) == len(report))
         sys.stdout.buffer.flush()
     except (OSError, ObservationError, ValueError):

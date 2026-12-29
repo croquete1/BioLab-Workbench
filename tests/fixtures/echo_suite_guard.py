@@ -137,13 +137,9 @@ def _windows_job() -> Iterator[JobView]:
 
 
 def _counts(view: JobView) -> tuple[int, int]:
-    from scripts import process_limits
-
     # Sem terminação automática, limite de concorrência ou autorização de
     # saída do Job exterior. Conferir os contadores antes de fechar o handle.
-    require(process_limits.BASIC.unpack_from(view.limits())[2] == 0)
-    _, total, active = view.usage()
-    return total, active
+    return view.passive_counts()
 
 
 def _attach(view: JobView, child: subprocess.Popen) -> None:

@@ -59,6 +59,76 @@ class EchoStorageTests(unittest.TestCase):
         self.assertEqual(storage.CAPACITY, CAPACITY)
         self.invoke("batch-check", 0)
         self.invoke("batch-fail", 24)
+        self._verify_volume_controls()
+        if sys.platform == "linux":
+            from tests.fixtures.delivery_space import _check_mount
+
+            line = b"74 15 0:52 / /scratch rw,nosuid,nodev,noexec - tmpfs tmpfs rw,size=2048k\n"
+            volume = os.makedev(0, 52)
+            _check_mount(line, volume)
+            for record in (
+                b"", line * 2, line.replace(b"0:52", b"0:53"),
+                line.replace(b"tmpfs", b"ext4"), line.replace(b"noexec", b"exec"),
+                line.replace(b" / ", b" /part "), line + line.replace(b"/scratch ", b"/scratch/shared "),
+            ):
+                with self.subTest(mount=record), self.assertRaises(ObservationError):
+                    _check_mount(record, volume)
+
+    def _verify_volume_controls(self):
+        from tests.fixtures import ntfs_probe as probe
+        from unittest.mock import patch
+
+        # A contabilidade por utilizador não comprova o tamanho do volume.
+        # Estas entradas verificam a decisão, sem consultar um disco real.
+        fields = dict(total=8192, caller_total=8192, free=512, caller_free=512,
+                      sectors=8, bytes_per_sector=512)
+        info = probe._Information(**fields)
+        self.assertEqual(probe._space(info), (32 * 1024 * 1024, CAPACITY, 4096))
+        for change in (
+            dict(total=65536), dict(caller_total=4096), dict(caller_free=511),
+            dict(total=65536, caller_total=65536), dict(free=529, caller_free=529),
+            dict(pool=1), dict(pool_unavailable=1), dict(caller_pool_unavailable=1),
+            dict(sectors=0), dict(sectors=7), dict(bytes_per_sector=0),
+        ):
+            with self.subTest(change=change), self.assertRaises(probe.Unavailable):
+                probe._space(probe._Information(**(fields | change)))
+        blocked = ["", "c", "A:", "\\\\network", "..", "F:\\", "1"]
+        if sys.platform == "win32":
+            blocked.append(Path(os.environ["SystemRoot"]).drive[0].upper())
+        with patch.object(probe, "_query") as query:
+            for drive in blocked:
+                with self.subTest(drive=drive), self.assertRaises(probe.Unavailable):
+                    with probe.prepared(drive):
+                        self.fail("unexpected drive")
+            query.assert_not_called()
+
+        # Só a recusa exata, sem escrita parcial num objeto distinto,
+        # pode ser combinada com os contadores nativos de volume cheio.
+        from tests.fixtures import extent_windows as files
+
+        class Writer:
+            def __init__(self, accepted, count):
+                self.accepted = accepted
+                self.count = count
+
+            def WriteFile(self, handle, data, size, written, overlapped):
+                probe.ctypes.cast(written, probe.ctypes.POINTER(probe.w.DWORD))[0] = self.count
+                return self.accepted
+
+        for accepted, error, count in ((False, 112, 0), (False, 5, 0), (False, 0, 0),
+                                       (True, 112, 0), (False, 112, 1)):
+            with (self.subTest(accepted=accepted, error=error, count=count),
+                  patch.object(probe.ctypes, "set_last_error", create=True),
+                  patch.object(probe.ctypes, "get_last_error", return_value=error, create=True),
+                  patch.object(files, "_verify") as verify):
+                kernel = Writer(accepted, count)
+                if (accepted, error, count) == (False, 112, 0):
+                    probe._overflow(kernel, 42, 4096)
+                    verify.assert_called_once_with(kernel, 42, 0)
+                else:
+                    with self.assertRaises(ObservationError):
+                        probe._overflow(kernel, 42, 4096)
+                    verify.assert_not_called()
 
     def test_delayed_change_of_an_earlier_view_prevents_confirmation(self):
         buffers = [bytearray(storage.INITIAL) for _ in range(storage.MAX_SLOTS)]

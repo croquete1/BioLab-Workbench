@@ -69,24 +69,9 @@ def _linux_children(witness: subprocess.Popen, stack: ExitStack, armed: bytes | 
 
 
 def _linux_reap(descriptors: tuple[int, int], lost: bool) -> None:
-    for index, descriptor in enumerate(descriptors):
-        poll = select.poll()
-        poll.register(descriptor, select.POLLIN)
-        require(any(event & select.POLLIN for _, event in poll.poll(3000)))
-        try:
-            status = os.waitid(os.P_PIDFD, descriptor, os.WEXITED | os.WNOHANG)
-        except ChildProcessError:
-            # Na perda, o supervisor é sempre adotado. Pode ele próprio ter
-            # recolhido o trabalhador ao receber o EOF do canal de decisão.
-            require(not lost or index == 1)
-        else:
-            require(lost and status is not None)
-            # Sem a última escrita aberta, o eco pode recusar o prefixo
-            # truncado por EOF antes de o kernel entregar o sinal de morte.
-            refused = 24 if index == 0 else 2
-            require((status.si_code, status.si_status) in (
-                (os.CLD_KILLED, signal.SIGKILL), (os.CLD_EXITED, refused),
-            ))
+    from tests.fixtures.echo_family_linux import reap_family
+
+    reap_family(descriptors, lost)
     process_tree.require_no_children()
 
 

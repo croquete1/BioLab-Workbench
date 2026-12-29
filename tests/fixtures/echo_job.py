@@ -65,6 +65,37 @@ class JobView:
         require(exceeded == 0 and 0 <= active <= total and user >= 0)
         return user, total, active
 
+    def passive_counts(self) -> tuple[int, int]:
+        require(layout.BASIC.unpack_from(self.limits())[2] == 0)
+        _, total, active = self.usage()
+        return total, active
+
+    def active_ids(self, count: int) -> set[int]:
+        # O observador passivo pode incluir a testemunha, a fila e o
+        # controlador. Não muda os limites configurados no Job confinado.
+        require(1 <= count <= ACTIVE + 3)
+        ids = struct.Struct(f"<II{count}Q")
+        assigned, actual, *members = ids.unpack(self._query(PROCESS_IDS, ids.size))
+        require(assigned == actual == len(set(members)) == count and min(members) > 1)
+        return set(members)
+
+    def witness(self, stack: ExitStack, pid: int) -> int:
+        # Só SYNCHRONIZE e PROCESS_QUERY_LIMITED_INFORMATION. A pertença
+        # ao Job é relida enquanto estes mesmos handles estão vivos.
+        handle = self.kernel.OpenProcess(0x00100000 | 0x1000, False, pid)
+        require(handle)
+        stack.callback(lambda: require(self.kernel.CloseHandle(handle)))
+        attached = w.BOOL()
+        require(self.kernel.IsProcessInJob(handle, self.job, ctypes.byref(attached)))
+        require(attached.value and self.kernel.WaitForSingleObject(handle, 0) == 258)
+        return handle
+
+    def exit_code(self, handle: int) -> int:
+        require(self.kernel.WaitForSingleObject(handle, 10_000) == 0)
+        status = w.DWORD()
+        require(self.kernel.GetExitCodeProcess(handle, ctypes.byref(status)))
+        return status.value
+
 
 class Family(JobView):
     def __init__(self, kernel, job: int, *, include_witness: bool) -> None:
@@ -124,29 +155,12 @@ class Family(JobView):
                 require(self.kernel.WaitForSingleObject(handle, 3000) == 0)
 
     def members(self) -> set[int]:
-        ids = struct.Struct(f"<II{self.limit}Q")
-        assigned, actual, *members = ids.unpack(self._query(PROCESS_IDS, ids.size))
-        require(assigned == actual == len(set(members)) == self.limit and min(members) > 1)
+        members = self.active_ids(self.limit)
         require(self._account() == (self.limit, self.limit))
-        return set(members)
+        return members
 
     def verify_members(self, supervisor: int, worker: int, owner: int) -> None:
         require(self.limit == ACTIVE and self.members() == {supervisor, worker, owner})
-
-    def witness(self, stack: ExitStack, pid: int) -> int:
-        # Só SYNCHRONIZE e PROCESS_QUERY_LIMITED_INFORMATION. A pertença
-        # ao Job é relida enquanto estes mesmos handles estão vivos.
-        handle = self.kernel.OpenProcess(0x00100000 | 0x1000, False, pid)
-        require(handle)
-        stack.callback(lambda: require(self.kernel.CloseHandle(handle)))
-        require(self.kernel.WaitForSingleObject(handle, 0) == 258)
-        return handle
-
-    def exit_code(self, handle: int) -> int:
-        require(self.kernel.WaitForSingleObject(handle, 10_000) == 0)
-        status = w.DWORD()
-        require(self.kernel.GetExitCodeProcess(handle, ctypes.byref(status)))
-        return status.value
 
     def empty(self) -> tuple[int, int, int]:
         deadline = time.monotonic() + 2
