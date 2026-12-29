@@ -512,12 +512,11 @@ fn start_witness(folder: &Path) -> ChildGuard {
     ))
 }
 
-fn receive_end(
+fn stop_witness(
     watch: &mut EchoWatch<'_>,
-    signal: WatchChannel,
     mut channel: std::process::ChildStdin,
     stop: &[u8],
-) -> (std::process::ExitStatus, WatchChannel) {
+) -> std::process::ExitStatus {
     use std::io::Write;
     assert!(watch.exit_status().unwrap().is_none());
     channel.write_all(stop).unwrap();
@@ -527,7 +526,16 @@ fn receive_end(
         assert!(std::time::Instant::now() < deadline);
         std::thread::sleep(Duration::from_millis(5));
     }
-    let status = watch.exit_status().unwrap().unwrap();
+    watch.exit_status().unwrap().unwrap()
+}
+
+fn receive_end(
+    watch: &mut EchoWatch<'_>,
+    signal: WatchChannel,
+    channel: std::process::ChildStdin,
+    stop: &[u8],
+) -> (std::process::ExitStatus, WatchChannel) {
+    let status = stop_witness(watch, channel, stop);
     let channels = receive("fim dos dois canais", move || signal.read_end());
     (status, channels)
 }
@@ -612,9 +620,10 @@ fn one_failed_witness_blocks_the_whole_batch_even_after_the_exit_of_both_process
     w1.finish(ch1).unwrap();
     // Um pedido de paragem repetido para o primeiro ID invalida a segunda
     // prova. A testemunha tem ainda de recolher o processo e remover o perfil.
-    let (exit, ch2) = receive_end(&mut w2, ch2, b, b"C\0\0\0\x01");
+    let exit = stop_witness(&mut w2, b, b"C\0\0\0\x01");
     assert_eq!(exit.code(), Some(24));
-    assert!(w2.finish(ch2).is_err());
+    let refused = receive("recibo em falta", move || Ok(ch2.read_end().err()));
+    assert_eq!(refused.unwrap().kind(), std::io::ErrorKind::UnexpectedEof);
     let mut queue = store.open();
     let r1 = queue.review(attempts[0].id()).unwrap();
     let r2 = queue.review(attempts[1].id()).unwrap();

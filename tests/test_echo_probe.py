@@ -281,9 +281,13 @@ class EchoProbeTests(unittest.TestCase):
                 try:
                     child.stdin.write(frame)
                     child.stdin.flush()
-                    ready = limits.take_control(21, started + 20, source=child.stderr)
+                    ready = limits.take_control(45, started + 20, source=child.stderr)
                     self.assertEqual(ready[:5], b"D" + (17).to_bytes(4, "big"))
-                    self.assertTrue(any(ready[5:]))
+                    self.assertTrue(any(ready[5:21]))
+                    magic, volume, index, allocated = struct.unpack(">4sQQI", ready[21:])
+                    self.assertEqual((magic, allocated), (b"BLQ2", 65_536))
+                    self.assertEqual(volume, int.from_bytes(ready[5:13], "big"))
+                    self.assertNotIn(index, (0, int.from_bytes(ready[13:21], "big")))
                     self.assertIsNone(child.poll())
                     if command is not None:
                         child.stdin.write(command)

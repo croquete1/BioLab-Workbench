@@ -10,7 +10,7 @@ import sys
 if not __package__:
     sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 from tests.fixtures.echo_limits import ObservationError, require
-from tests.fixtures.echo_storage import MAX_SLOTS, SIZE
+from tests.fixtures.echo_storage import MAX_SLOTS, SIZE, Extent
 
 FILE_ID_INFO = 18
 OPEN_EXISTING = 3
@@ -38,10 +38,13 @@ def _identity(kernel, handle: int, *, directory: bool) -> tuple[int, int]:
     return info[7], index
 
 
-def _windows_delivery() -> tuple[int, int]:
+def _windows_delivery(origin: Extent | None) -> tuple[int, int]:
     from tests.fixtures import extent_windows as api
 
-    require(measure()[:5] == b"BLQ1\x01")
+    report = measure()
+    require(report[:5] == b"BLQ1\x01")
+    if origin is not None:
+        require(struct.unpack(">IQQ", report[5:]) == origin)
     kernel = api._api()
     handle = kernel.CreateFileW(
         ".", api.FILE_READ_ATTRIBUTES, SHARE_READ_WRITE_DELETE, None, OPEN_EXISTING,
@@ -64,12 +67,12 @@ def _windows_delivery() -> tuple[int, int]:
     return identity
 
 
-def delivery_identity() -> bytes:
+def delivery_identity(origin: Extent | None = None) -> bytes:
     """A testemunha volta a observar a pasta enquanto o supervisor está vivo."""
     require(sys.flags.isolated and sys.flags.no_site and sys.dont_write_bytecode)
     require(Path.cwd().name == "delivery")
     if sys.platform == "win32":
-        identity = _windows_delivery()
+        identity = _windows_delivery(origin)
     else:
         require(sys.platform == "linux")
         import errno
@@ -87,6 +90,8 @@ def delivery_identity() -> bytes:
                 raise ObservationError("delivery lease absent")
         finally:
             os.close(handle)
+    if origin is not None:
+        require(origin.volume == identity[0] and origin.index not in (0, identity[1]) and origin.size == SIZE)
     return struct.pack(">QQ", *identity)
 
 

@@ -52,6 +52,7 @@ pub struct EchoWatch<'a> {
 #[derive(PartialEq, Eq)]
 enum ChannelPhase {
     Pending,
+    Rejected,
     Received,
     Accepted,
     Finished,
@@ -71,7 +72,16 @@ pub struct WatchChannel {
 
 impl WatchChannel {
     pub fn read_ready(mut self) -> io::Result<Self> {
-        if self.phase != ChannelPhase::Pending {
+        self.receive_ready()?;
+        Ok(self)
+    }
+
+    /// Manter a custódia dos pipes para observar a saída mesmo se a
+    /// prontidão for recusada. Depois de uma falha, não aceitar nova leitura.
+    pub fn receive_ready(&mut self) -> io::Result<()> {
+        let pending = self.phase == ChannelPhase::Pending;
+        self.phase = ChannelPhase::Rejected;
+        if !pending {
             return Err(io::Error::other("canal já lido"));
         }
         // Primeiro o tipo e o pedido. Um diálogo sem área partilhada
@@ -87,9 +97,13 @@ impl WatchChannel {
             if identity != self.expected[5..] {
                 return Err(io::Error::other("pasta de entrega divergente"));
             }
+            let mut extent = [0; native::EXTENT_BYTES];
+            self.notification.read_exact(&mut extent)?;
+            self.expected.extend(extent);
+            native::live_extent(&self.expected)?;
         }
         self.phase = ChannelPhase::Received;
-        Ok(self)
+        Ok(())
     }
 
     pub fn read_end(mut self) -> io::Result<Self> {

@@ -12,6 +12,10 @@ Em `40e906dc` a entrega aceitava EOF depois da prontidão e uma indicação de �
 
 No ensaio local de Windows, uma reserva de memória recusada também fez o pico contabilizado pelo Job exceder o teto. A [prova negativa](../tests/fixtures/echo_quota.py) usa outro Job com os mesmos limites. O mesmo pedido individual tem de caber antes e depois do compromisso concorrente e falhar durante esse compromisso. Nunca aceitar um pico acima do teto no Job de entrega. Em Linux provar separadamente a divisão dos limites de espaço de endereços e a recusa em ambos os processos.
 
+A ocupação antes da emissão e a pasta vazia no fim não descrevem o intervalo entre os dois momentos. [Medir em simultâneo](QUEUE.md#fila-e-supervisor-no-mesmo-volume) com o prefixo já entregue. Recusar duas identidades iguais, uma entrada desconhecida, uma medição incompleta ou uma reserva diferente depois da decisão. Um cancelamento pode cortar o trabalho mesmo se faltar a medição. Nesse caso a fila não pode publicar uma conclusão sem recuperar a prova.
+
+A revisão do protocolo revelou três pressupostos nos testes. Uma decisão recusada termina sem recibo. Uma notificação de outra pasta deve invalidar definitivamente o canal sem o fechar antes de observar o desfecho. Na prova de descritor alterado, mudar um algarismo do resumo efetivo, independentemente do seu valor inicial. Manter a exigência de saída nativa, os dois canais e o descritor fixado.
+
 ### Produtores efetivamente testados
 
 Em `dc09050b`, uma compilação com `CARGO_TARGET_DIR` privado passou, mas as 33 provas de metadados procuraram o binário em `target/debug`. Compilar nesse local fez passar as mesmas 33 provas. Se existisse um executável antigo no destino fixo, a bateria podia avaliar outra compilação.

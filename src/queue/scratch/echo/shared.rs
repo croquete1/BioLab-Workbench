@@ -3,7 +3,11 @@
 //! privada do supervisor tem o seu próprio bloqueio entre processos.
 use super::{AttemptId, EchoContract, EchoQueue, Kind, Opening, ScratchError, MAX_SLOTS};
 use crate::queue::{
-    scratch::{check_directory, lease::Lease},
+    scratch::{
+        allocation::{self, Allocation},
+        check_directory,
+        lease::Lease,
+    },
     storage::storage_parent,
     QueueError,
 };
@@ -228,6 +232,49 @@ impl EchoQueue {
             return Err(QueueError::BindingMismatch.into());
         }
         Ok(queue)
+    }
+
+    /// O trabalhador recebeu um prefixo. Voltar a medir antes de conceder
+    /// o resto, enquanto a pasta de entrega ainda pertence ao supervisor.
+    pub(super) fn check_shared_capacity(
+        &mut self,
+        delivery: Allocation,
+    ) -> Result<(), ScratchError> {
+        let shared = self.shared.as_ref().ok_or(ScratchError::Selection)?;
+        let directories = &shared.directories;
+        self.store.check_capacity(&Default::default())?;
+        // Uma falha ou pânico durante a medição invalida esta abertura.
+        self.store.queue.reopen_required = true;
+        let ids = self
+            .store
+            .slots
+            .values()
+            .map(|slot| slot.identity())
+            .collect::<Result<Vec<_>, _>>()?;
+        allocation::joint(
+            &ids,
+            delivery,
+            directories.parent,
+            [directories.slots, directories.delivery],
+        )?;
+        #[cfg(windows)]
+        {
+            let meter = self
+                .store
+                .meter
+                .ok_or(ScratchError::AllocationUnconfirmed)?;
+            let report = meter(&directories.directory.join("delivery"))
+                .map_err(|_| ScratchError::AllocationUnconfirmed)?;
+            if report.as_slice() != [delivery] {
+                return Err(ScratchError::AllocationUnconfirmed);
+            }
+        }
+        #[cfg(not(windows))]
+        directories.check_locked_delivery()?;
+        #[cfg(windows)]
+        directories.verify()?;
+        self.store.queue.reopen_required = false;
+        self.store.check()
     }
 
     pub(super) fn idle(&mut self) -> Result<Option<DeliveryLease>, ScratchError> {

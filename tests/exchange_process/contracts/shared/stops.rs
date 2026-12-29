@@ -55,6 +55,20 @@ impl<'a> Partial<'a> {
     }
 
     fn send(self, decision: RecoveryPlan, reverse: bool) -> (StoppingDelivery<'a>, DeliveryResult) {
+        let (stopping, exit, result) = self.stop(decision, reverse);
+        assert_eq!(exit.code(), Some(if reverse { 0 } else { 25 }));
+        (stopping, result.unwrap())
+    }
+
+    fn stop(
+        self,
+        decision: RecoveryPlan,
+        reverse: bool,
+    ) -> (
+        StoppingDelivery<'a>,
+        std::process::ExitStatus,
+        std::io::Result<DeliveryResult>,
+    ) {
         let Self {
             guard,
             mut signal,
@@ -70,7 +84,7 @@ impl<'a> Partial<'a> {
         input.write_all(&stop).unwrap();
         drop(input);
         let result = receive("fim da entrega após perda do dono", move || {
-            signal.read_delivery()
+            Ok(signal.read_delivery())
         });
         let deadline = Instant::now() + Duration::from_secs(5);
         let exit = loop {
@@ -80,16 +94,12 @@ impl<'a> Partial<'a> {
             assert!(Instant::now() < deadline);
             std::thread::sleep(Duration::from_millis(5));
         };
-        assert_eq!(exit.code(), Some(if reverse { 0 } else { 25 }));
-        (stopping, result)
+        (stopping, exit, result)
     }
 }
 
-#[test]
-fn the_original_supervisor_stops_after_abrupt_storage_loss_and_preserves_every_sibling() {
-    let store = prepare(true);
-    let mut initial = create(&store);
-    let mut supervisor = launch(&store);
+fn lose_storage<'a>(store: &Store, supervisor: &'a mut ChildGuard) -> (Partial<'a>, RecoveryPlan) {
+    let mut initial = create(store);
     let child = supervisor.0.as_mut().unwrap();
     let mut input = child.stdin.take().unwrap();
     let (guard, signal) = initial.guard_next_delivery(1, child).unwrap();
@@ -98,23 +108,67 @@ fn the_original_supervisor_stops_after_abrupt_storage_loss_and_preserves_every_s
     input.write_all(&message).unwrap();
     input.flush().unwrap();
     let signal = receive("primeiro bloco entregue", move || signal.read_ready());
-    measure(&store, SHARED_QUEUE_SLOTS, 1);
+    measure(store, SHARED_QUEUE_SLOTS, 1);
     let items = selection(SHARED_QUEUE_SLOTS as u64, 1);
     assert!(guard.preview().is_err());
     assert!(
-        RecoveryPlan::prepare(&store.queue, data(&store), RecoveryAction::Resolve(&items)).is_err()
+        RecoveryPlan::prepare(&store.queue, data(store), RecoveryAction::Resolve(&items)).is_err()
     );
-    kill_storage(owner.0.as_mut().unwrap(), &store);
-    measure(&store, 0, 1);
+    kill_storage(owner.0.as_mut().unwrap(), store);
+    measure(store, 0, 1);
     let before = store.pair();
     let review = guard.preview().unwrap();
-    assert_eq!(review.changes(), plan(&store, &items).changes());
+    assert_eq!(review.changes(), plan(store, &items).changes());
     assert_eq!(review.before().running, SHARED_QUEUE_SLOTS);
-    let pending = Partial {
-        guard,
-        signal,
-        input,
-    };
+    assert_eq!(before, store.pair());
+    (
+        Partial {
+            guard,
+            signal,
+            input,
+        },
+        review,
+    )
+}
+
+#[test]
+fn losing_both_the_storage_owner_and_the_last_witness_during_a_stop_confirms_no_attempt() {
+    let store = prepare(true);
+    let mut observer = super::outside(&store, "lose-stop");
+    let (pending, review) = lose_storage(&store, &mut observer);
+    let before = store.pair();
+    let (_stop, exit, result) = pending.stop(review, false);
+    assert!(exit.success());
+    assert_eq!(
+        result.err().unwrap().kind(),
+        std::io::ErrorKind::UnexpectedEof
+    );
+    measure(&store, 0, 0);
+    assert_eq!(before, store.pair());
+    let mut queue = open(&store);
+    assert!(queue.jobs()[..SHARED_QUEUE_SLOTS]
+        .iter()
+        .all(|job| job.state == State::Interrupted && job.attempts == 1));
+    let lost = queue.review(id(1)).unwrap();
+    assert!(queue.retry(&[(&lost, EMPTY)]).is_err());
+    let last = queue.jobs().last().unwrap().clone();
+    assert_eq!((last.state, last.attempts), (State::Queued, 0));
+    let mut next = queue.start(&[last.id]).unwrap().pop().unwrap();
+    let receipt = succeed(&store, &mut queue, &mut next);
+    assert_eq!(receipt.state, State::Succeeded);
+    assert_eq!(receipt.id, id(last.id));
+    assert_eq!(queue.jobs()[0].state, State::Interrupted);
+    drop(queue);
+    measure(&store, 0, 0);
+}
+
+#[test]
+fn the_original_supervisor_stops_after_abrupt_storage_loss_and_preserves_every_sibling() {
+    let store = prepare(true);
+    let mut supervisor = launch(&store);
+    let (pending, review) = lose_storage(&store, &mut supervisor);
+    let items = selection(SHARED_QUEUE_SLOTS as u64, 1);
+    let before = store.pair();
     let (stop, result) = pending.send(review, false);
     measure(&store, 0, 0);
     assert_eq!(before, store.pair());

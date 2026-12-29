@@ -48,6 +48,16 @@ impl Slot {
         })
     }
 
+    #[cfg(unix)]
+    pub(super) fn identity(&self) -> Result<(u64, u64), WorkspaceError> {
+        use std::os::unix::fs::MetadataExt;
+        // A referência anónima tem zero ligações, ao contrário dos ficheiros
+        // de custódia com nome. Conferir sempre pelo descritor original.
+        self.check()?;
+        let info = self.file.metadata()?;
+        Ok((info.dev(), info.ino()))
+    }
+
     #[cfg(windows)]
     pub(super) fn identity(&self) -> Result<(u64, u64), WorkspaceError> {
         crate::workspace::handle_id(&self.file)

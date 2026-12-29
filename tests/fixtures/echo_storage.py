@@ -6,6 +6,7 @@ from pathlib import Path
 import sys
 import threading
 import time
+from typing import NamedTuple
 
 if not __package__:
     sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
@@ -16,7 +17,15 @@ MAX_SLOTS = 32
 CAPACITY = MAX_SLOTS * SIZE
 INITIAL = b"\xA5" * SIZE
 Transfer = Callable[[bytes], bytes]
-Meter = Callable[[], int]
+
+
+class Extent(NamedTuple):
+    volume: int
+    index: int
+    size: int
+
+
+Meter = Callable[[], Extent]
 
 
 @contextmanager
@@ -71,7 +80,7 @@ def deliveries(slots: int, read: Callable[[int], bytes],
 
 
 @contextmanager
-def _measured(objects: int, slots: int) -> Iterator[tuple[tuple[Transfer, ...], Meter]]:
+def _measured(objects: int, slots: int) -> Iterator[tuple[tuple[Transfer, ...], tuple[Meter, ...]]]:
     total = extent_size(slots)
     require(type(objects) is int and 1 <= objects <= MAX_SLOTS and objects * total <= CAPACITY)
     require(sys.flags.isolated and sys.flags.no_site and sys.dont_write_bytecode)
@@ -89,14 +98,12 @@ def _measured(objects: int, slots: int) -> Iterator[tuple[tuple[Transfer, ...], 
         raise ObservationError("missing storage support")
     with ExitStack() as stack:
         blocks = [stack.enter_context(mapped(slots)) for _ in range(objects)]
-        def allocation() -> int:
-            sizes = [meter() for _, meter in blocks]
-            require(all(size == total for size in sizes) and sum(sizes) <= CAPACITY)
-            return sum(sizes)
-
-        require(allocation() == objects * total)
-        yield tuple(send for group, _ in blocks for send in group), allocation
-        require(allocation() == objects * total)
+        meters = tuple(meter for _, meter in blocks)
+        initial = tuple(meter() for meter in meters)
+        require(len(set(initial)) == objects and len({row.volume for row in initial}) == 1)
+        require(all(row.index and row.size == total for row in initial))
+        yield tuple(send for group, _ in blocks for send in group), meters
+        require(tuple(meter() for meter in meters) == initial)
 
 
 @contextmanager
@@ -134,7 +141,7 @@ def _exclusive_delivery() -> Iterator[None]:
 @contextmanager
 def guarded_extent(shared: bool) -> Iterator[tuple[Transfer, Meter]]:
     with _exclusive_delivery() if shared else nullcontext():
-        with _measured(1, 1) as ((transfer,), meter):
+        with _measured(1, 1) as ((transfer,), (meter,)):
             yield transfer, meter
 
 

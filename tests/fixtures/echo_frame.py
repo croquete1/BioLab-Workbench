@@ -1,4 +1,12 @@
 """Contrato estrito da fixture de eco, comum às duas plataformas."""
+import struct
+
+# Cabeçalho privado entre o supervisor, a testemunha e a fila. Nunca é
+# transmitido ao trabalhador nem incluído em relatórios de diagnóstico.
+RESERVATION = struct.Struct(">4sQQI")
+SHARED_NOTICE = 21 + RESERVATION.size
+RECEIPT_EXTRA = 20
+
 MAX_HEADER_BYTES = 1_024
 MAX_PAYLOAD_BYTES = 65_536
 MAX_FRAME_BYTES = MAX_HEADER_BYTES + MAX_PAYLOAD_BYTES

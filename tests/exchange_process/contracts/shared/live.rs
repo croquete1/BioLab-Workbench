@@ -121,6 +121,16 @@ pub(super) fn deliver(
         .unwrap()
 }
 
+fn outside(store: &Store, mode: &str) -> ChildGuard {
+    ChildGuard(Some(
+        fixture_command("echo_witness_loss.py", mode)
+            .current_dir(data(store).join("delivery"))
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap(),
+    ))
+}
+
 fn unavailable_receipt(mode: &str) {
     use biolab_core::queue::scratch::{echo::SHARED_QUEUE_SLOTS, MAX_SLOTS};
     use std::io::ErrorKind;
@@ -130,13 +140,7 @@ fn unavailable_receipt(mode: &str) {
     let ids = (1..=SHARED_QUEUE_SLOTS as u64).collect::<Vec<_>>();
     let mut attempts = queue.start(&ids).unwrap();
     let before = store.pair();
-    let mut observer = ChildGuard(Some(
-        fixture_command("echo_witness_loss.py", mode)
-            .current_dir(data(&store).join("delivery"))
-            .stderr(Stdio::piped())
-            .spawn()
-            .unwrap(),
-    ));
+    let mut observer = outside(&store, mode);
     let mut active = begin(&mut queue, &mut attempts[0], &mut observer);
     measure(&store, SHARED_QUEUE_SLOTS, 1);
     let command = active.choose(&mut queue, &attempts[0], DeliveryChoice::Continue);
@@ -194,6 +198,49 @@ fn abrupt_witness_loss_at_capacity_reaps_the_entire_tree_without_confirming_deli
 #[test]
 fn a_full_echo_with_a_zero_exit_and_no_native_receipt_cannot_free_the_attempt() {
     unavailable_receipt("omit");
+}
+
+#[test]
+fn an_unaccounted_entry_during_the_prefix_stops_delivery_and_preserves_every_reservation() {
+    use biolab_core::workspace::TaskWorkspace;
+
+    let store = prepare(false);
+    let mut queue = create(&store);
+    let mut attempts = queue.start(&[1, 2]).unwrap();
+    let before = store.pair();
+    let mut owner = launch(&store);
+    let mut active = begin(&mut queue, &mut attempts[0], &mut owner);
+    let foreign = TaskWorkspace::create(&data(&store).join("delivery"), "preserve").unwrap();
+    assert!(queue
+        .decide_delivery(
+            &attempts[0],
+            &mut active.delivery,
+            &mut active.signal,
+            DeliveryChoice::Continue,
+        )
+        .is_err());
+    // EOF sem autorização para o resto do pedido. A testemunha tem de
+    // terminar o supervisor e recolher a árvore, sem publicar o recibo.
+    drop(active);
+    let child = owner.0.as_mut().unwrap();
+    let deadline = Instant::now() + Duration::from_secs(20);
+    while child.try_wait().unwrap().is_none() {
+        assert!(Instant::now() < deadline);
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    assert_eq!(child.wait().unwrap().code(), Some(24));
+    assert!(foreign.path().is_dir());
+    foreign.finish().unwrap();
+    assert!(queue.issue(&mut attempts[1]).is_err());
+    assert_eq!(queue.reserved_bytes(), 2 * SLOT_BYTES);
+    assert_eq!(store.pair(), before);
+    measure(&store, 2, 0);
+    drop(queue);
+    measure(&store, 0, 0);
+    let reopened = open(&store);
+    assert!(reopened.jobs()[..2]
+        .iter()
+        .all(|job| job.state == State::Interrupted));
 }
 
 #[test]

@@ -15,6 +15,7 @@ if not __package__:
     sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 from tests.fixtures import echo_frame, echo_limits as limits, echo_supervisor, process_tree
 from tests.fixtures.echo_limits import require
+from tests.fixtures.echo_storage import Extent
 
 TIMEOUT = limits.DEADLINE
 SUPERVISORS = ("hold-frame", "hold-shared", "deliver-shared")
@@ -50,21 +51,28 @@ def _handshake(identifier: bytes | None, deadline: float, notice: bytes = b"") -
         return False
 
 
-def _choose(frame: bytes, mode: str, deadline: float, attached: bool) -> tuple[bytes, bytes]:
-    if mode == "deliver-shared":
-        try:
-            return limits.confirm_delivery(frame, deadline)
-        except (OSError, limits.ObservationError):
-            # Até na recusa, observar a recolha de todos os processos vivos.
-            return b"", b""
+def _choose(frame: bytes, mode: str, deadline: float, attached: bool,
+            origin: Extent) -> tuple[bytes, bytes]:
     identifier = echo_frame.fixed_identifier(frame) if attached else None
-    notice = b""
-    if identifier is not None:
-        notice = b"R" + identifier
-        if mode == "hold-shared":
+    notice = b"R" + identifier if identifier is not None else b""
+    try:
+        if mode in ("deliver-shared", "hold-shared"):
             from tests.fixtures.observe_slots import delivery_identity
-            notice = b"S" + identifier + delivery_identity()
-    return (b"K" if _handshake(identifier, deadline, notice) else b""), notice
+
+            require(identifier is not None)
+            tag = b"D" if mode == "deliver-shared" else b"S"
+            directory = delivery_identity(origin)
+            notice = tag + identifier + directory + echo_frame.RESERVATION.pack(b"BLQ2", *origin)
+            if tag == b"D":
+                action = limits.confirm_delivery(notice, deadline)
+            else:
+                action = b"K" if _handshake(identifier, deadline, notice) else b""
+            require(delivery_identity(origin) == directory)
+            return action, notice
+        return (b"K" if _handshake(identifier, deadline, notice) else b""), notice
+    except (OSError, limits.ObservationError):
+        # Até na recusa, observar a recolha de todos os processos vivos.
+        return b"", b""
 
 
 def _finish(supervisor: subprocess.Popen, frame: bytes, action: bytes, deadline: float,
@@ -98,7 +106,7 @@ def _windows(supervisor: subprocess.Popen, info: bytes, choose: Callable, finish
              family) -> Result:
     from tests.fixtures import echo_profile
 
-    pid, custodian, nonce, allocated = echo_supervisor.READY.unpack(info)
+    pid, custodian, nonce, _, _, allocated = echo_supervisor.READY.unpack(info)
     with ExitStack() as stack:
         family.verify_members(supervisor.pid, pid, custodian)
         worker = family.witness(stack, pid)
@@ -122,7 +130,7 @@ def _windows(supervisor: subprocess.Popen, info: bytes, choose: Callable, finish
 def _linux(supervisor: subprocess.Popen, info: bytes, choose: Callable, finish: Callable) -> Result:
     from tests.fixtures.echo_family_linux import check_family
 
-    pid, owner, nonce, allocated = echo_supervisor.READY.unpack(info)
+    pid, owner, nonce, _, _, allocated = echo_supervisor.READY.unpack(info)
     require(pid > 1 and not owner and not any(nonce))
     with ExitStack() as stack:
         descriptor = os.pidfd_open(pid)
@@ -197,11 +205,12 @@ def _observe(frame: bytes, mode: str, deadline: float, attached: bool) -> Result
             require(supervisor.stdin.write(data) == len(data))
             supervisor.stdin.flush()
             info = limits.take_control(echo_supervisor.READY.size, deadline, source=supervisor.stdout)
-            require(echo_supervisor.READY.unpack(info)[3] == echo_frame.MAX_PAYLOAD_BYTES)
+            origin = Extent(*echo_supervisor.READY.unpack(info)[3:])
+            require(origin.size == echo_frame.MAX_PAYLOAD_BYTES)
             require(supervisor.poll() is None)
 
             def choose() -> tuple[bytes, bytes]:
-                return _choose(frame, mode, deadline, attached)
+                return _choose(frame, mode, deadline, attached, origin)
 
             def finish(action: bytes) -> bytes:
                 return _finish(supervisor, frame, action, deadline, writer)

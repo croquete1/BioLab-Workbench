@@ -400,10 +400,14 @@ fn even_a_live_shared_witness_for_another_delivery_directory_is_rejected() {
         .unwrap();
     input.write_all(&frame).unwrap();
     input.flush().unwrap();
-    let wrong = receive("notificação de outra pasta", move || {
-        Ok(signal.read_ready().err())
+    // Manter o leitor até ao fim. A recusa tem de depender da pasta
+    // divergente, mesmo com recibo válido e saída zero na outra pasta.
+    let (wrong, mut rejected) = receive("notificação de outra pasta", move || {
+        let mut signal = signal;
+        Ok((signal.receive_ready().err(), signal))
     });
     assert_eq!(wrong.unwrap().kind(), std::io::ErrorKind::Other);
+    assert!(rejected.receive_ready().is_err());
     measure(&other, 0, 1);
     drop(queue);
     drop(watch);
@@ -418,6 +422,7 @@ fn even_a_live_shared_witness_for_another_delivery_directory_is_rejected() {
         std::thread::sleep(std::time::Duration::from_millis(5));
     };
     assert!(status.success());
+    assert!(rejected.read_end().is_err());
     let mut queue = open(&store);
     let review = queue.review(active.id()).unwrap();
     assert!(queue.retry(&[(&review, EMPTY)]).is_err());

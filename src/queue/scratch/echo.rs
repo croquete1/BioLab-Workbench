@@ -571,10 +571,34 @@ mod tests {
         assert_eq!(fs::read(&path).unwrap(), before);
         drop(queue);
         assert_eq!(fs::read_dir(&root).unwrap().count(), 0);
-        let queue = EchoQueue::open(&path, &root, &contract).unwrap();
+        let mut queue = EchoQueue::open(&path, &root, &contract).unwrap();
         assert_eq!(
             queue.jobs().iter().map(|j| j.state).collect::<Vec<_>>(),
             [State::Interrupted, State::Interrupted, State::Queued]
         );
+
+        // A ausência de resposta no cancelamento não dispensa medir
+        // a reserva antes de publicar a libertação.
+        use std::os::windows::process::ExitStatusExt;
+        let mut third = queue.start(&[3]).unwrap().pop().unwrap();
+        queue.issue(&mut third).unwrap();
+        let before = fs::read(&path).unwrap();
+        queue.store.meter = Some(doubled);
+        assert!(matches!(
+            queue.complete(
+                &mut third,
+                ProcessCleanup::ConfirmedEmpty,
+                Completion::Cancelled(ExitStatus::from_raw(25))
+            ),
+            Err(ScratchError::AllocationUnconfirmed)
+        ));
+        assert_eq!(queue.reserved_bytes(), 0);
+        assert_eq!(fs::read(&path).unwrap(), before);
+        drop(queue);
+        let reopened = EchoQueue::open(&path, &root, &contract).unwrap();
+        assert!(reopened
+            .jobs()
+            .iter()
+            .all(|job| job.state == State::Interrupted));
     }
 }

@@ -20,6 +20,8 @@ COMMON = {
     'doc:biolab_core': frozenset((
     )),
     'src/lib.rs': frozenset((
+        'queue::scratch::allocation::tests::the_active_delivery_counts_once_and_cannot_reuse_an_identity_or_another_volume',
+        'queue::scratch::echo::watch::native::tests::a_ready_extent_needs_the_original_volume_a_distinct_index_and_exact_allocation',
         'queue::scratch::echo::watch::native::tests::a_valid_receipt_for_another_end_or_another_delivery_never_confirms_the_tree',
         'queue::scratch::echo::watch::native::tests::tree_receipts_require_the_exact_scope_platform_and_both_resource_readings',
         'queue::storage::checkpoint::tests::creation::a_crash_at_each_creation_boundary_never_exposes_an_unconfirmed_queue',
@@ -604,6 +606,8 @@ COMMON = {
         'substitute_with_a_copied_marker_is_not_the_same_directory',
     )),
     'tests/exchange_process.rs': frozenset((
+        'contracts::disposable::shared::live::an_unaccounted_entry_during_the_prefix_stops_delivery_and_preserves_every_reservation',
+        'contracts::disposable::shared::live::stops::losing_both_the_storage_owner_and_the_last_witness_during_a_stop_confirms_no_attempt',
         'contracts::disposable::shared::live::a_full_echo_with_a_zero_exit_and_no_native_receipt_cannot_free_the_attempt',
         'contracts::disposable::shared::live::abrupt_witness_loss_at_capacity_reaps_the_entire_tree_without_confirming_delivery',
         'contracts::limits::the_same_memory_request_fits_alone_but_is_denied_across_the_two_live_processes',

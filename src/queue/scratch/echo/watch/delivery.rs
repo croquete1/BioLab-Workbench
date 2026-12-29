@@ -194,6 +194,15 @@ impl EchoQueue {
         choice: DeliveryChoice,
     ) -> Result<[u8; 5], ScratchError> {
         self.check_live(attempt, Phase::Delivering, &delivery.watch)?;
+        if choice == DeliveryChoice::Continue {
+            if signal.phase != ChannelPhase::Received
+                || !Arc::ptr_eq(&signal.binding, &delivery.watch.binding)
+            {
+                return Err(unconfirmed());
+            }
+            let extent = super::native::live_extent(&signal.expected).map_err(|_| unconfirmed())?;
+            self.check_shared_capacity(extent)?;
+        }
         delivery.decide(signal, choice)
     }
 

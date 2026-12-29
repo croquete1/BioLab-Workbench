@@ -8,7 +8,7 @@ from tests.fixtures import echo_frame, echo_limits as limits, echo_storage
 from tests.fixtures.echo_limits import require
 
 START = struct.Struct(">QII")
-READY = struct.Struct(">II16sI")
+READY = struct.Struct(">II16sQQI")
 
 
 def expected(frame: bytes) -> bytes:
@@ -34,7 +34,7 @@ def supervise(mode: str, pipes: tuple[int, ...]) -> int:
 
     def decide(pid: int, owner: int, nonce: bytes) -> bool:
         require(pid > 1 and len(nonce) == 16)
-        record = READY.pack(pid, owner, nonce, allocated())
+        record = READY.pack(pid, owner, nonce, *origin)
         limits.remaining(deadline)
         require(limits.read_control(1) is None)
         require(sys.stdout.buffer.write(record) == len(record))
@@ -42,10 +42,12 @@ def supervise(mode: str, pipes: tuple[int, ...]) -> int:
         command = limits.take_control(1, deadline)
         require(delivering and command in (b"G", b"C"))
         limits.require_end(deadline)
-        require(allocated() == len(payload))
+        require(allocated() == origin)
         return command == b"G"
 
     with echo_storage.guarded_extent(shared) as (transfer, allocated):
+        origin = allocated()
+        require(origin.size == len(payload) and origin.index != 0)
         if not delivering:
             require(transfer(payload) == payload)
         limits.remaining(deadline)

@@ -12,7 +12,6 @@ pub use super::storage::snapshot::{
 };
 pub use super::PendingAttempt;
 
-#[cfg(any(test, windows))]
 pub mod allocation;
 pub mod echo;
 mod lease;
@@ -514,7 +513,9 @@ impl ScratchQueue {
             None
         };
         let id = attempt.id.job_id;
-        if end == Finish::Verify {
+        // Uma saída sem bytes também liberta uma reserva e pode dar
+        // lugar à entrega seguinte. Exigir a mesma prova física no eco.
+        if end == Finish::Verify || self.adapter == ECHO_ADAPTER {
             self.check_capacity(&BTreeMap::new())?;
         }
         self.slots.remove(&id);

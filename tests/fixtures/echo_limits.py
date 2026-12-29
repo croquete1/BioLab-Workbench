@@ -101,13 +101,12 @@ def require_end(deadline: float, *, source=None) -> None:
         time.sleep(0.01)
 
 
-def confirm_delivery(frame: bytes, deadline: float) -> tuple[bytes, bytes]:
+def confirm_delivery(ready: bytes, deadline: float) -> bytes:
     """Um prefixo já chegou ao processo confinado. O resto aguarda a decisão."""
-    from tests.fixtures.echo_frame import fixed_identifier
-    from tests.fixtures.observe_slots import delivery_identity
+    from tests.fixtures.echo_frame import SHARED_NOTICE
 
-    identifier = fixed_identifier(frame)
-    ready = b"D" + identifier + delivery_identity()
+    require(len(ready) == SHARED_NOTICE and ready[:1] == b"D")
+    identifier = ready[1:5]
     remaining(deadline)
     require(read_control(1) is None)
     require(sys.stderr.buffer.write(ready) == len(ready))
@@ -115,7 +114,7 @@ def confirm_delivery(frame: bytes, deadline: float) -> tuple[bytes, bytes]:
     decision = take_control(5, deadline)
     require(decision[0:1] in (b"G", b"C") and decision[1:] == identifier)
     require_end(deadline)
-    return decision[:1], ready
+    return decision[:1]
 
 
 def refuse_linux_memory(memory: int) -> None:

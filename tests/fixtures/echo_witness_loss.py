@@ -55,11 +55,11 @@ def _linux_reap(descriptors: tuple[int, int], lost: bool) -> None:
     process_tree.require_no_children()
 
 
-def _confirmation(witness: subprocess.Popen, notice: bytes, deadline: float) -> None:
+def _confirmation(witness: subprocess.Popen, notice: bytes, deadline: float, command: bytes) -> None:
     require(limits.read_control(1) is None)
     require(sys.stderr.buffer.write(notice) == len(notice))
     sys.stderr.buffer.flush()
-    require(limits.take_control(5, deadline) == b"G" + notice[1:5])
+    require(limits.take_control(5, deadline) == command + notice[1:5])
     limits.require_end(deadline)
     require(witness.poll() is None)
 
@@ -71,19 +71,20 @@ def _remove_receipt(witness: subprocess.Popen, frame: bytes, notice: bytes, dead
     reply = limits.take_control(len(expected), deadline, source=witness.stdout)
     require(reply == expected)
     limits.require_end(deadline, source=witness.stdout)
-    proof = limits.take_control(41, deadline, source=witness.stderr)
+    proof = limits.take_control(len(notice) + echo_frame.RECEIPT_EXTRA, deadline, source=witness.stderr)
     require(proof.startswith(b"BLT1" + notice + b"G"))
     limits.require_end(deadline, source=witness.stderr)
     require(witness.wait(timeout=limits.remaining(deadline)) == 0)
     return reply
 
 
-def _inspect(witness: subprocess.Popen, family, frame: bytes, deadline: float, lost: bool) -> bytes:
+def _inspect(witness: subprocess.Popen, family, frame: bytes, deadline: float, mode: str) -> bytes:
+    lost = mode in ("lose", "lose-stop")
     data = len(frame).to_bytes(4, "big") + frame
     require(witness.stdin.write(data) == len(data))
     witness.stdin.flush()
-    notice = limits.take_control(21, deadline, source=witness.stderr)
-    require(notice == b"D" + echo_frame.fixed_identifier(frame) + delivery_identity())
+    notice = limits.take_control(echo_frame.SHARED_NOTICE, deadline, source=witness.stderr)
+    require(notice[:21] == b"D" + echo_frame.fixed_identifier(frame) + delivery_identity())
     with ExitStack() as stack:
         if family is None:
             descriptors = _linux_children(witness, stack)
@@ -92,7 +93,7 @@ def _inspect(witness: subprocess.Popen, family, frame: bytes, deadline: float, l
             require(witness.pid in members)
             handles = [family.witness(stack, pid) for pid in members - {witness.pid}]
             require(len(handles) == 3 and members == family.members())
-        _confirmation(witness, notice, deadline)
+        _confirmation(witness, notice, deadline, b"C" if mode == "lose-stop" else b"G")
         if lost:
             witness.kill()
             require(witness.wait(timeout=3) == (1 if family else -signal.SIGKILL))
@@ -115,7 +116,7 @@ def main() -> None:
 
     deadline = time.monotonic() + limits.DEADLINE
     require(sys.flags.isolated and sys.flags.no_site and sys.dont_write_bytecode)
-    require(sys.argv[1:] in (["lose"], ["omit"]))
+    require(sys.argv[1:] in (["lose"], ["lose-stop"], ["omit"]))
     require_descriptor()
     length = int.from_bytes(limits.take_control(4, deadline), "big")
     require(0 < length <= echo_frame.MAX_FRAME_BYTES)
@@ -139,7 +140,7 @@ def main() -> None:
         try:
             if family is not None:
                 family.attach(witness)
-            reply = _inspect(witness, family, frame, deadline, sys.argv[1] == "lose")
+            reply = _inspect(witness, family, frame, deadline, sys.argv[1])
         finally:
             try:
                 echo_loss._cleanup(witness)

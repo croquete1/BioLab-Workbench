@@ -291,7 +291,9 @@ fn a_consistent_last_echo_still_requires_the_fixed_input_version_and_compiled_co
     stale[1].1 = frame(&stale[1].0);
     let declared = std::str::from_utf8(BOUNDED).unwrap();
     let shifted = declared.replace("memory_mib\t128", "memory_mib\t129");
-    let other = declared.replace("artifact_sha256\t7", "artifact_sha256\t8");
+    let (begin, digest) = declared.split_once("artifact_sha256\t").unwrap();
+    let digit = if digest.starts_with('0') { '1' } else { '0' };
+    let other = format!("{begin}artifact_sha256\t{digit}{}", &digest[1..]);
     assert_ne!(other, declared);
     for bytes in [
         pack(BOUNDED, &changed),

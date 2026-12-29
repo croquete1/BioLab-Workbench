@@ -7,7 +7,7 @@ import resource
 import signal
 import stat
 
-from tests.fixtures.echo_storage import INITIAL, SIZE, deliveries, extent_size
+from tests.fixtures.echo_storage import INITIAL, SIZE, Extent, deliveries, extent_size
 from tests.fixtures.echo_limits import ObservationError, require
 
 
@@ -74,10 +74,10 @@ def mapped(slots: int):
             view.flush()
             require(_verify(observer, total) == identity)
 
-        def allocated() -> int:
+        def allocated() -> Extent:
             require(_verify(observer, total) == identity)
-            return os.fstat(observer).st_blocks * 512
+            return Extent(*identity, os.fstat(observer).st_blocks * 512)
 
         with deliveries(slots, lambda i: views[i][:], write) as group:
             yield group, allocated
-            require(allocated() == total)
+            require(allocated().size == total)

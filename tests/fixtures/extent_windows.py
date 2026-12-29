@@ -7,7 +7,7 @@ import os
 from pathlib import Path
 import time
 
-from tests.fixtures.echo_storage import INITIAL, SIZE, deliveries, extent_size
+from tests.fixtures.echo_storage import INITIAL, SIZE, Extent, deliveries, extent_size
 from tests.fixtures.echo_limits import ObservationError, require
 
 GENERIC_READ_WRITE = 0xC0000000
@@ -167,9 +167,12 @@ def mapped(slots: int):
         def read(index: int) -> bytes:
             return ctypes.string_at(addresses[index], SIZE)
 
-        def allocated() -> int:
-            return _verify(kernel, observer.value, total)
+        def allocated() -> Extent:
+            from tests.fixtures.observe_slots import _identity
+
+            origin = _identity(kernel, observer.value, directory=False)
+            return Extent(*origin, _verify(kernel, observer.value, total))
 
         with deliveries(slots, read, write) as group:
             yield group, allocated
-            require(allocated() == total)
+            require(allocated().size == total)
