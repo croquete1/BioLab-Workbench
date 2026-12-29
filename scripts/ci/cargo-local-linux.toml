@@ -1,0 +1,9 @@
+# Exclusivo do CARGO_HOME descartável da validação Linux com dois núcleos.
+[build]
+jobs = 2
+
+[profile.dev]
+debug = "line-tables-only"
+
+[profile.test]
+debug = "line-tables-only"
