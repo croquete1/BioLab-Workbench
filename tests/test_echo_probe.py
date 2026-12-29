@@ -1,6 +1,7 @@
 """Prova fixa da F02. O runner dos testes nunca recebe os limites do trabalhador."""
 import os
 from pathlib import Path
+import struct
 import subprocess
 import sys
 import tempfile
@@ -188,6 +189,13 @@ class EchoProbeTests(unittest.TestCase):
                     echo_loss.witness(attached=True)
                 start.assert_not_called()
 
+    def _check_receipt(self, stream, notice: bytes, action: bytes) -> None:
+        platform, total = (b"W", 3) if sys.platform == "win32" else (b"L", 2)
+        expected = b"BLT1" + notice + action + platform + struct.pack(
+            ">BBIII", total, 0, 128 * 1024 * 1024, 65536, 0,
+        )
+        self.assertEqual(stream.read(len(expected) + 1), expected)
+
     def _check_witness(self, control: bytes, expected: int, *, pause: bool = False) -> None:
         frame = FRAME.split(b"payload_bytes")[0] + b"payload_bytes\t65536\n---\n" + bytes(range(256)) * 256
         message = len(frame).to_bytes(4, "big") + frame
@@ -210,7 +218,11 @@ class EchoProbeTests(unittest.TestCase):
                     child.stdin.write(control)
                     child.stdin.close()
                     self.assertEqual(child.wait(timeout=30), expected)
-                    self.assertEqual((child.stdout.read(1), child.stderr.read(1)), (b"", b""))
+                    self.assertEqual(child.stdout.read(1), b"")
+                    if expected == 0:
+                        self._check_receipt(child.stderr, notice, b"K")
+                    else:
+                        self.assertEqual(child.stderr.read(1), b"")
                 finally:
                     if child.poll() is None:
                         child.stdin.close()

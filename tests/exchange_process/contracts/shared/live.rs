@@ -121,6 +121,81 @@ pub(super) fn deliver(
         .unwrap()
 }
 
+fn unavailable_receipt(mode: &str) {
+    use biolab_core::queue::scratch::{echo::SHARED_QUEUE_SLOTS, MAX_SLOTS};
+    use std::io::ErrorKind;
+
+    let store = prepare(true);
+    let mut queue = create(&store);
+    let ids = (1..=SHARED_QUEUE_SLOTS as u64).collect::<Vec<_>>();
+    let mut attempts = queue.start(&ids).unwrap();
+    let before = store.pair();
+    let mut observer = ChildGuard(Some(
+        fixture_command("echo_witness_loss.py", mode)
+            .current_dir(data(&store).join("delivery"))
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap(),
+    ));
+    let mut active = begin(&mut queue, &mut attempts[0], &mut observer);
+    measure(&store, SHARED_QUEUE_SLOTS, 1);
+    let command = active.choose(&mut queue, &attempts[0], DeliveryChoice::Continue);
+    let Active {
+        mut delivery,
+        signal,
+        mut input,
+    } = active;
+    input.write_all(&command).unwrap();
+    drop(input);
+    let error = receive("perda da prova nativa", move || {
+        Ok(signal.read_delivery().err().map(|error| error.kind()))
+    });
+    let deadline = Instant::now() + Duration::from_secs(5);
+    let status = loop {
+        if let Some(exit) = delivery.exit_status().unwrap() {
+            break exit;
+        }
+        assert!(Instant::now() < deadline);
+        std::thread::sleep(Duration::from_millis(5));
+    };
+    // O observador de teste só sai com zero após conferir todos os
+    // processos originais, o fim da árvore e a disponibilidade da pasta.
+    assert!(
+        status.success(),
+        "observação externa falhou em {mode}: {status:?}"
+    );
+    assert_eq!(error, Some(ErrorKind::UnexpectedEof));
+    assert!(!attempts[0].awaiting_tree());
+    assert!(queue.reconcile_delivery(&mut attempts[0], EMPTY).is_err());
+    assert!(queue
+        .complete(&mut attempts[0], EMPTY, Completion::Interrupted(status))
+        .is_err());
+    assert!(queue.issue(&mut attempts[1]).is_err());
+    assert!(queue.start(&[MAX_SLOTS as u64]).is_err());
+    assert_eq!(store.pair(), before);
+    measure(&store, SHARED_QUEUE_SLOTS, 0);
+    drop(queue);
+    measure(&store, 0, 0);
+    let mut queue = open(&store);
+    let reviewed = queue.review(attempts[0].id()).unwrap();
+    assert!(queue.retry(&[(&reviewed, EMPTY)]).is_err());
+    assert!(queue.jobs()[..SHARED_QUEUE_SLOTS]
+        .iter()
+        .all(|job| job.state == State::Interrupted && job.attempts == 1));
+    let waiting = &queue.jobs()[SHARED_QUEUE_SLOTS];
+    assert_eq!((waiting.state, waiting.attempts), (State::Queued, 0));
+}
+
+#[test]
+fn abrupt_witness_loss_at_capacity_reaps_the_entire_tree_without_confirming_delivery() {
+    unavailable_receipt("lose");
+}
+
+#[test]
+fn a_full_echo_with_a_zero_exit_and_no_native_receipt_cannot_free_the_attempt() {
+    unavailable_receipt("omit");
+}
+
 #[test]
 fn cancel_during_native_input_then_use_the_same_reservation_for_the_next_worker() {
     let store = prepare(false);

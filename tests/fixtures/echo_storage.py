@@ -1,6 +1,6 @@
 """A reserva pertence sempre ao supervisor de teste e nunca ao produtor."""
 from collections.abc import Callable, Iterator
-from contextlib import contextmanager, ExitStack
+from contextlib import contextmanager, ExitStack, nullcontext
 import os
 from pathlib import Path
 import sys
@@ -16,6 +16,7 @@ MAX_SLOTS = 32
 CAPACITY = MAX_SLOTS * SIZE
 INITIAL = b"\xA5" * SIZE
 Transfer = Callable[[bytes], bytes]
+Meter = Callable[[], int]
 
 
 @contextmanager
@@ -70,7 +71,7 @@ def deliveries(slots: int, read: Callable[[int], bytes],
 
 
 @contextmanager
-def _reserve(objects: int, slots: int) -> Iterator[tuple[Transfer, ...]]:
+def _measured(objects: int, slots: int) -> Iterator[tuple[tuple[Transfer, ...], Meter]]:
     total = extent_size(slots)
     require(type(objects) is int and 1 <= objects <= MAX_SLOTS and objects * total <= CAPACITY)
     require(sys.flags.isolated and sys.flags.no_site and sys.dont_write_bytecode)
@@ -88,7 +89,20 @@ def _reserve(objects: int, slots: int) -> Iterator[tuple[Transfer, ...]]:
         raise ObservationError("missing storage support")
     with ExitStack() as stack:
         blocks = [stack.enter_context(mapped(slots)) for _ in range(objects)]
-        yield tuple(send for group in blocks for send in group)
+        def allocation() -> int:
+            sizes = [meter() for _, meter in blocks]
+            require(all(size == total for size in sizes) and sum(sizes) <= CAPACITY)
+            return sum(sizes)
+
+        require(allocation() == objects * total)
+        yield tuple(send for group, _ in blocks for send in group), allocation
+        require(allocation() == objects * total)
+
+
+@contextmanager
+def _reserve(objects: int, slots: int) -> Iterator[tuple[Transfer, ...]]:
+    with _measured(objects, slots) as (group, _):
+        yield group
 
 
 def reserve(count: int):
@@ -118,10 +132,16 @@ def _exclusive_delivery() -> Iterator[None]:
 
 
 @contextmanager
+def guarded_extent(shared: bool) -> Iterator[tuple[Transfer, Meter]]:
+    with _exclusive_delivery() if shared else nullcontext():
+        with _measured(1, 1) as ((transfer,), meter):
+            yield transfer, meter
+
+
+@contextmanager
 def shared_delivery() -> Iterator[tuple[Transfer, ...]]:
-    with _exclusive_delivery():
-        with reserve(1) as group:
-            yield group
+    with guarded_extent(True) as (transfer, _):
+        yield (transfer,)
 
 
 def _batch(grouped: bool):

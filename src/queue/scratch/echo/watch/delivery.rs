@@ -7,10 +7,10 @@ pub use stop::{DeliveryGuard, StoppingDelivery};
 
 use super::super::{shared, Completion, EchoAttempt, FixtureReceipt, Phase, Request};
 use super::{
-    unconfirmed, ChannelPhase, EchoQueue, EchoWatch, ProcessCleanup, ScratchError, State,
-    WatchChannel,
+    unconfirmed, ChannelPhase, EchoQueue, EchoWatch, NativeEnd, ProcessCleanup, ScratchError,
+    State, WatchChannel,
 };
-use std::io::{self, Read};
+use std::io;
 use std::process::{Child, ExitStatus};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -18,7 +18,7 @@ use std::time::{Duration, Instant};
 pub(super) const TAG: u8 = b'D';
 const CANCELLED: i32 = 25;
 
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum DeliveryChoice {
     Continue,
     Cancel,
@@ -59,7 +59,9 @@ impl EchoDelivery<'_> {
         &mut self,
         result: &'r DeliveryResult,
     ) -> Result<(Completion<'r>, ExitStatus, Duration), ScratchError> {
-        if !Arc::ptr_eq(&self.watch.binding, &result.binding) {
+        if !Arc::ptr_eq(&self.watch.binding, &result.binding)
+            || self.choice != Some(result.observed)
+        {
             return Err(unconfirmed());
         }
         let exit = self.exit_status()?.ok_or_else(unconfirmed)?;
@@ -93,6 +95,7 @@ impl EchoDelivery<'_> {
 pub struct DeliveryResult {
     binding: Arc<()>,
     frame: Vec<u8>,
+    observed: DeliveryChoice,
 }
 
 impl WatchChannel {
@@ -103,11 +106,14 @@ impl WatchChannel {
             return Err(io::Error::other("entrega sem decisão"));
         }
         let frame = crate::exchange_io::read_frame(&mut self.output).map_err(io::Error::other)?;
-        if self.notification.read(&mut [0])? != 0 {
-            return Err(io::Error::other("notificação excedentária"));
-        }
+        let NativeEnd::Delivered(observed) =
+            NativeEnd::read(&mut self.notification, &self.expected)?
+        else {
+            return Err(io::Error::other("entrega por confirmar"));
+        };
         Ok(DeliveryResult {
             binding: self.binding,
+            observed,
             frame,
         })
     }

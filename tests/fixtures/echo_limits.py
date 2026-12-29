@@ -11,6 +11,11 @@ import time
 
 MEMORY_BYTES = 128 * 1024 * 1024
 CPU_SECONDS = 5
+# O supervisor de entrega Linux não cria threads e partilha estes tetos
+# com o único trabalhador. As demais sondas conservam os limites individuais.
+SHARE_BYTES = MEMORY_BYTES // 2
+SUPERVISOR_SECONDS = 2
+WORKER_SECONDS = CPU_SECONDS - SUPERVISOR_SECONDS
 DEADLINE = 10
 PROOF = b"R"
 RELEASE = b"G"
@@ -86,7 +91,17 @@ def take_control(size: int, deadline: float, *, source=None) -> bytes:
     return bytes(data)
 
 
-def confirm_delivery(frame: bytes, deadline: float) -> bool:
+def require_end(deadline: float, *, source=None) -> None:
+    while True:
+        remaining(deadline)
+        end = read_control(1, source=source)
+        if end is not None:
+            require(end == b"")
+            return
+        time.sleep(0.01)
+
+
+def confirm_delivery(frame: bytes, deadline: float) -> tuple[bytes, bytes]:
     """Um prefixo já chegou ao processo confinado. O resto aguarda a decisão."""
     from tests.fixtures.echo_frame import fixed_identifier
     from tests.fixtures.observe_slots import delivery_identity
@@ -99,17 +114,24 @@ def confirm_delivery(frame: bytes, deadline: float) -> bool:
     sys.stderr.buffer.flush()
     decision = take_control(5, deadline)
     require(decision[0:1] in (b"G", b"C") and decision[1:] == identifier)
-    while True:
-        remaining(deadline)
-        end = read_control(1)
-        if end is not None:
-            require(end == b"")
-            return decision[0:1] == b"G"
-        time.sleep(0.01)
+    require_end(deadline)
+    return decision[:1], ready
 
 
-def _linux_limits() -> None:
+def refuse_linux_memory(memory: int) -> None:
     import mmap
+
+    # Os limites são privados deste trabalhador. A reserva não toca nas páginas.
+    try:
+        extra = mmap.mmap(-1, memory + 4096)
+    except OSError as error:
+        require(error.errno == errno.ENOMEM)
+    else:
+        extra.close()
+        raise ObservationError("memory limit not observed")
+
+
+def _linux_limits(*, guarded: bool) -> None:
     import resource
     import signal
 
@@ -118,9 +140,14 @@ def _linux_limits() -> None:
     visible = os.sched_getaffinity(0)
     os.sched_setaffinity(0, {min(visible)})
     require(os.sched_getaffinity(0) == {min(visible)})
+    memory = SHARE_BYTES if guarded else MEMORY_BYTES
+    cpu = WORKER_SECONDS if guarded else CPU_SECONDS
+    if guarded:
+        require(resource.getrlimit(resource.RLIMIT_AS) == (memory, memory))
+        require(resource.getrlimit(resource.RLIMIT_CPU) == (cpu, cpu))
     for kind, limit in (
-        (resource.RLIMIT_AS, MEMORY_BYTES),
-        (resource.RLIMIT_CPU, CPU_SECONDS),
+        (resource.RLIMIT_AS, memory),
+        (resource.RLIMIT_CPU, cpu),
         (resource.RLIMIT_CORE, 0),
         (resource.RLIMIT_FSIZE, 0),
         (resource.RLIMIT_NPROC, 0),
@@ -131,14 +158,7 @@ def _linux_limits() -> None:
         resource.setrlimit(kind, (limit, limit))
         require(resource.getrlimit(kind) == (limit, limit))
 
-    # Os limites são privados deste trabalhador. A reserva não toca nas páginas.
-    try:
-        extra = mmap.mmap(-1, MEMORY_BYTES + 4096)
-    except OSError as error:
-        require(error.errno == errno.ENOMEM)
-    else:
-        extra.close()
-        raise ObservationError("memory limit not observed")
+    refuse_linux_memory(memory)
     try:
         child = os.fork()
     except OSError as error:
@@ -186,26 +206,38 @@ def _windows_affinity(kernel, process: int | None = None) -> None:
     require(available() == selected)
 
 
-def _windows_denials() -> None:
-    from ctypes import wintypes
-    from scripts import f01_sandbox as sandbox, process_limits as limits
+def verify_windows_limits(processes: int) -> None:
+    from scripts import process_limits
 
-    sample = limits._windows()
+    sample = process_limits._windows()
     require(sample.status == "observed" and sample.values is not None)
-    require(sample.values["active_process_limit"] == 1
+    require(sample.values["active_process_limit"] == processes
             and sample.values["job_memory_bytes"] == MEMORY_BYTES)
+
+
+def refuse_windows_memory(processes: int, *, amount: int = MEMORY_BYTES + 4096) -> None:
+    from ctypes import wintypes
+
+    verify_windows_limits(processes)
     kernel = ctypes.WinDLL("kernel32", use_last_error=True)
-    _windows_affinity(kernel)
     kernel.VirtualAlloc.argtypes = [ctypes.c_void_p, ctypes.c_size_t, wintypes.DWORD, wintypes.DWORD]
     kernel.VirtualAlloc.restype = ctypes.c_void_p
     kernel.VirtualFree.argtypes = [ctypes.c_void_p, ctypes.c_size_t, wintypes.DWORD]
     # MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE. Não tocar na região caso
     # a alocação seja inesperadamente aceite.
-    allocation = kernel.VirtualAlloc(None, MEMORY_BYTES + 4096, 0x3000, 0x04)
+    require(amount in (MEMORY_BYTES + 4096, SHARE_BYTES + 4096))
+    allocation = kernel.VirtualAlloc(None, amount, 0x3000, 0x04)
     if allocation:
         kernel.VirtualFree(allocation, 0, 0x8000)
         raise ObservationError("memory limit not observed")
     require(ctypes.get_last_error() in (8, 1455, 1816))
+
+
+def _windows_denials() -> None:
+    from scripts import f01_sandbox as sandbox
+
+    _windows_affinity(ctypes.WinDLL("kernel32", use_last_error=True))
+    refuse_windows_memory(1)
     # Único processo adicional de teste possível. O modo termina sem trabalho.
     try:
         with subprocess.Popen([sys.executable, "-I", "-S", "-B", __file__, "exit"],
@@ -225,7 +257,7 @@ def _deny_io(event: str, _args: tuple) -> None:
         raise PermissionError("operation outside fixture protocol")
 
 
-def worker_ready() -> None:
+def worker_ready(*, guarded: bool = False) -> None:
     if sys.stdin.buffer.read(1) != RELEASE:
         raise ObservationError("missing release")
     if sys.platform == "linux":
@@ -233,9 +265,10 @@ def worker_ready() -> None:
         binding = sys.stdin.buffer.read(4)
         require(len(binding) == 4)
         echo_linux.bind_parent(int.from_bytes(binding, "big"))
-        _linux_limits()
+        _linux_limits(guarded=guarded)
         echo_linux.confine()
     elif sys.platform == "win32":
+        require(not guarded)
         _windows_denials()
     else:
         raise ObservationError("unsupported platform")

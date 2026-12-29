@@ -81,10 +81,10 @@ class RustCITests(unittest.TestCase):
                 totals = ci.verify_output(fixture(platform, grow=grow), platform)
                 self.assertEqual(len(totals), 15)
                 self.assertEqual(sum(value[1] for value in totals.values()), 8)
-                self.assertEqual(totals['src/lib.rs'][0], (156 if platform == 'linux' else 158) + int(grow))
+                self.assertEqual(totals['src/lib.rs'][0], (158 if platform == 'linux' else 160) + int(grow))
                 self.assertEqual(totals['src/main.rs'], (33, 0))
                 self.assertEqual(totals['tests/queue.rs'][0], 62 if platform == 'linux' else 60)
-                self.assertEqual(totals['tests/exchange_process.rs'][0], 120)
+                self.assertEqual(totals['tests/exchange_process.rs'][0], 123)
                 self.assertEqual(totals['tests/queue_cli.rs'], (84, 0))
                 self.assertEqual(totals['tests/recovery.rs'], (144 if platform == 'linux' else 143, 0))
                 self.assertEqual(totals['tests/workspace.rs'][0], 31 if platform == 'linux' else 29)
@@ -165,7 +165,7 @@ class RustCITests(unittest.TestCase):
             run.assert_not_called()
 
     def test_success_identity_baselines_and_platform_differences(self):
-        for platform, expected in (('linux', 684), ('win32', 681)):
+        for platform, expected in (('linux', 689), ('win32', 686)):
             required = ci.required_successes(platform)
             self.assertEqual(set(required), set(ci.MIN_PASSED))
             self.assertEqual(sum(map(len, required.values())), expected)
@@ -238,6 +238,11 @@ class RustCITests(unittest.TestCase):
                          'contracts::disposable::shared::live::after_loss::replacing_a_reviewed_original_by_the_same_bytes_invalidates_the_exit',
                          'contracts::disposable::shared::live::after_loss::the_final_echo_survives_as_an_observation_but_never_as_a_capture_or_a_retry',
                          'contracts::disposable::shared::live::after_loss::the_original_response_and_the_unchanged_publication_are_both_required_after_loss',
+                         'contracts::disposable::shared::live::a_full_echo_with_a_zero_exit_and_no_native_receipt_cannot_free_the_attempt',
+                         'contracts::disposable::shared::live::abrupt_witness_loss_at_capacity_reaps_the_entire_tree_without_confirming_delivery',
+                         'contracts::limits::the_same_memory_request_fits_alone_but_is_denied_across_the_two_live_processes',
+                         'queue::scratch::echo::watch::native::tests::a_valid_receipt_for_another_end_or_another_delivery_never_confirms_the_tree',
+                         'queue::scratch::echo::watch::native::tests::tree_receipts_require_the_exact_scope_platform_and_both_resource_readings',
                          'a_guard_does_not_authorize_an_identical_queue_with_a_new_lock',
                          'batch::a_divergent_queue_blocks_both_removals_after_observation',
                          'continuity::a_changed_last_record_stops_a_stale_first_outcome',

@@ -10,7 +10,7 @@ from tests.fixtures.echo_frame import MAX_FRAME_BYTES, parse_request, response
 MODES = {"echo", "truncated", "wrong-version", "exit-nonzero", "overflow"}
 ATTEMPT_MODES = {"attempt-echo", "attempt-reject", "attempt-truncated", "attempt-exit-nonzero"}
 LIMITED_MODES = {"limited-echo", "limited-reject", "limited-overflow", "limited-exit-nonzero",
-                 "limited-timeout", "limited-cancel"}
+                 "limited-timeout", "limited-cancel", "limited-guarded"}
 
 
 def fail() -> None:
@@ -28,7 +28,7 @@ def main() -> None:
 
         from tests.fixtures.echo_limits import worker_ready
 
-        worker_ready()
+        worker_ready(guarded=mode == "guarded")
         if mode == "timeout":
             time.sleep(12)
     frame = sys.stdin.buffer.read(MAX_FRAME_BYTES + 1)

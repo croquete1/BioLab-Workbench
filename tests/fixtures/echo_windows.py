@@ -1,4 +1,5 @@
 """Eco fixo em AppContainer. Usado apenas pelo processo de teste no Windows."""
+from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager, ExitStack
 import ctypes
@@ -13,7 +14,7 @@ import time
 
 from scripts import f01_sandbox as sandbox
 from tests.fixtures import echo_profile
-from tests.fixtures.echo_frame import MAX_FRAME_BYTES
+from tests.fixtures.echo_frame import LOSS_PREFIX_BYTES, MAX_FRAME_BYTES
 from tests.fixtures.echo_limits import ObservationError, remaining, require, _restrict_job, _windows_affinity
 
 # Windows SDK 10.0.26100.0, WinBase.h e winnt.h. O atributo contém
@@ -362,7 +363,8 @@ def _send(stream, data: bytes, deadline: float) -> None:
         require(stream.write(data) == len(data))
 
 
-def roundtrip(frame: bytes, deadline: float, *, delivery: bool = False) -> bytes | None:
+def roundtrip(frame: bytes, deadline: float, *,
+              decide: Callable[[int, int, bytes], bool] | None = None) -> bytes | None:
     require(0 < len(frame) <= MAX_FRAME_BYTES)
     # O utilitário do sistema só devolve linhas com o prefixo literal F.
     # A codificação não contém separadores, caminhos ou caracteres de controlo.
@@ -370,18 +372,17 @@ def roundtrip(frame: bytes, deadline: float, *, delivery: bool = False) -> bytes
                         for i in range(0, len(frame), 256))
     control = b"discard\r\n"
     with ThreadPoolExecutor(max_workers=3) as pool:
-        with _worker(deadline) as (kernel, process, streams, _, _, job):
+        with _worker(deadline) as (kernel, process, streams, owner, nonce, job):
             send, out, err = streams
             message = control + expected
-            if delivery:
-                from tests.fixtures.echo_limits import confirm_delivery
+            if decide is not None:
                 # A primeira linha do eco continua incompleta. Não conceder
                 # ao trabalhador o segundo canal de controlo do supervisor.
-                prefix = len(control) + 1 + 128 * 2
-                require(len(frame) > 128 and send.write(message[:prefix]) == prefix)
+                prefix = len(control) + 1 + LOSS_PREFIX_BYTES * 2
+                require(len(frame) > LOSS_PREFIX_BYTES and send.write(message[:prefix]) == prefix)
                 send.flush()
                 require(kernel.WaitForSingleObject(process.handle, 0) == WAIT_TIMEOUT)
-                proceed = confirm_delivery(frame, deadline)
+                proceed = decide(process.pid, owner, nonce)
                 require(kernel.WaitForSingleObject(process.handle, 0) == WAIT_TIMEOUT)
                 if not proceed:
                     _check(kernel.TerminateJobObject(job, 1))

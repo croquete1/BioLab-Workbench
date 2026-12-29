@@ -25,6 +25,42 @@ const NONZERO: i32 = 23;
 const REFUSED: i32 = 24;
 const CANCELLED: i32 = 25;
 
+fn in_clean_scratch(scratch: &TaskWorkspace, probe: impl FnOnce() -> Invocation) -> Invocation {
+    let marker = fs::read_dir(scratch.path())
+        .unwrap()
+        .next()
+        .unwrap()
+        .unwrap()
+        .file_name();
+    let result = probe();
+    let remaining: Vec<_> = fs::read_dir(scratch.path())
+        .unwrap()
+        .map(|e| e.unwrap().file_name())
+        .collect();
+    assert_eq!(remaining, [marker]);
+    result
+}
+
+#[test]
+fn the_same_memory_request_fits_alone_but_is_denied_across_the_two_live_processes() {
+    let scratch = TaskWorkspace::create(&std::env::temp_dir(), "aggregate-memory").unwrap();
+    let report = in_clean_scratch(&scratch, || {
+        let child = fixture_command("echo_quota.py", "prove")
+            .current_dir(scratch.path())
+            .stdin(Stdio::null())
+            .spawn()
+            .unwrap();
+        finish_before(ChildGuard(Some(child)), Duration::from_secs(20))
+    });
+    assert!(
+        report.status.success(),
+        "quota de memória: {:?}",
+        report.status
+    );
+    assert!(!report.stdout_over_limit && report.stdout.is_empty());
+    scratch.finish().unwrap();
+}
+
 fn start<'a>(
     payloads: impl IntoIterator<Item = (&'a str, &'a [u8])>,
 ) -> (Site, Queue, FixtureContracts, Vec<FixtureAttempt>) {
@@ -44,18 +80,9 @@ fn start<'a>(
 
 pub(super) fn probe(descriptor: &AdapterDescriptor, request: &Request, mode: &str) -> Invocation {
     let scratch = TaskWorkspace::create(&std::env::temp_dir(), "probe").unwrap();
-    let marker = fs::read_dir(scratch.path())
-        .unwrap()
-        .next()
-        .unwrap()
-        .unwrap()
-        .file_name();
-    let result = probe_in(descriptor, request, mode, scratch.path());
-    let remaining: Vec<_> = fs::read_dir(scratch.path())
-        .unwrap()
-        .map(|e| e.unwrap().file_name())
-        .collect();
-    assert_eq!(remaining, [marker]);
+    let result = in_clean_scratch(&scratch, || {
+        probe_in(descriptor, request, mode, scratch.path())
+    });
     scratch.finish().unwrap();
     result
 }

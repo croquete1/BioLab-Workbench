@@ -74,6 +74,10 @@ def mapped(slots: int):
             view.flush()
             require(_verify(observer, total) == identity)
 
-        with deliveries(slots, lambda i: views[i][:], write) as group:
-            yield group
+        def allocated() -> int:
             require(_verify(observer, total) == identity)
+            return os.fstat(observer).st_blocks * 512
+
+        with deliveries(slots, lambda i: views[i][:], write) as group:
+            yield group, allocated
+            require(allocated() == total)

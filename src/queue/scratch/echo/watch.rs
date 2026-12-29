@@ -2,11 +2,13 @@
 //! qualquer descritor das reservas. Não se cria uma testemunha a partir do
 //! relatório, do PID ou de uma tentativa que já esteja interrompida.
 mod delivery;
+mod native;
 mod progress;
 pub use delivery::{
     DeliveryChoice, DeliveryGuard, DeliveryResult, EchoDelivery, InterruptedDelivery,
     StoppedDelivery, StoppingDelivery,
 };
+use native::NativeEnd;
 use progress::Progress;
 
 use super::{echo_request, EchoQueue, Job, LossReview, ProcessCleanup, ScratchError, State};
@@ -93,7 +95,7 @@ impl WatchChannel {
     pub fn read_end(mut self) -> io::Result<Self> {
         if self.phase != ChannelPhase::Accepted
             || self.expected[0] == delivery::TAG
-            || self.notification.read(&mut [0])? != 0
+            || NativeEnd::read(&mut self.notification, &self.expected)? != NativeEnd::SupervisorLost
             || self.output.read(&mut [0])? != 0
         {
             return Err(io::Error::other("fim da observação por confirmar"));

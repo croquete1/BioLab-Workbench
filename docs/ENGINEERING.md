@@ -6,6 +6,12 @@ Referência complementar de implementação e aceitação. AGENTS.md rege a auto
 
 No CI paralelo, a validação do JSON pelo pai não prova a escrita integral do log no filho. Um `TextIOWrapper` pode devolver o total de caracteres apesar de escrita binária curta. Conferir os bytes e o flush no produtor, conservar as identidades observadas e publicar falha mesmo se os testes tiverem passado. A escrita do relatório exige contagem e flush sem repetir a operação. O pai deve conservar resultados dos outros módulos e assinalar o filho sem sucesso. Isto é integridade de evidência sintética, não uma fronteira de segurança nem autoriza execução.
 
+### Limites e perda de processos no mesmo ensaio
+
+Em `40e906dc` a entrega aceitava EOF depois da prontidão e uma indicação de árvore vazia do chamador. A [contraprova](../tests/exchange_process/contracts/shared/live.rs) conserva o eco completo e a saída zero e retira apenas o recibo da testemunha. Exigir recusa. Ao acrescentar um observador de teste, distinguir o pai direto do supervisor do processo que observa a testemunha. Conferir cada relação em vez de procurar todos os descendentes entre os filhos diretos.
+
+No ensaio local de Windows, uma reserva de memória recusada também fez o pico contabilizado pelo Job exceder o teto. A [prova negativa](../tests/fixtures/echo_quota.py) usa outro Job com os mesmos limites. O mesmo pedido individual tem de caber antes e depois do compromisso concorrente e falhar durante esse compromisso. Nunca aceitar um pico acima do teto no Job de entrega. Em Linux provar separadamente a divisão dos limites de espaço de endereços e a recusa em ambos os processos.
+
 ### Produtores efetivamente testados
 
 Em `dc09050b`, uma compilação com `CARGO_TARGET_DIR` privado passou, mas as 33 provas de metadados procuraram o binário em `target/debug`. Compilar nesse local fez passar as mesmas 33 provas. Se existisse um executável antigo no destino fixo, a bateria podia avaliar outra compilação.

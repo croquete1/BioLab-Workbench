@@ -167,6 +167,9 @@ def mapped(slots: int):
         def read(index: int) -> bytes:
             return ctypes.string_at(addresses[index], SIZE)
 
+        def allocated() -> int:
+            return _verify(kernel, observer.value, total)
+
         with deliveries(slots, read, write) as group:
-            yield group
-            _verify(kernel, observer.value, total)
+            yield group, allocated
+            require(allocated() == total)
