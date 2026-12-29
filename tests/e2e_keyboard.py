@@ -164,28 +164,43 @@ def http_json(port, path, deadline, clock=time.monotonic):
         send_before(sock, f'GET {path} HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\n'
                     'Connection: close\r\n\r\n'.encode('ascii'), deadline, clock)
         data = b''
+        header_limit = 64 * 1024
         while b'\r\n\r\n' not in data:
+            # Até três bytes adicionais podem ser o início do delimitador.
+            if len(data) > header_limit + 3:
+                raise DevToolsError('cabeçalhos HTTP DevTools acima do limite')
             chunk = recv_before(sock, deadline, clock)
-            if not chunk or len(data) > 65536:
+            if not chunk:
                 raise DevToolsError('cabeçalhos HTTP DevTools incompletos')
             data += chunk
         head, _, body = data.partition(b'\r\n\r\n')
+        if len(head) > header_limit:
+            raise DevToolsError('cabeçalhos HTTP DevTools acima do limite')
         lines = head.decode('latin-1').split('\r\n')
-        if not lines[0].startswith(('HTTP/1.0 200', 'HTTP/1.1 200')):
+        status = lines[0].split(' ', 2)[:2]
+        if status not in (['HTTP/1.0', '200'], ['HTTP/1.1', '200']):
             raise DevToolsError(f'resposta HTTP DevTools inválida: {lines[0][:80]!r}')
-        headers = {k.strip().lower(): v.strip()
-                   for k, _, v in (line.partition(':') for line in lines[1:])}
-        length = headers.get('content-length', '')
-        if not length.isdigit() or int(length) > MAX_MESSAGE:
-            raise DevToolsError(f'Content-Length DevTools inválido: {length!r}')
-        while len(body) < int(length):
+        # A descoberta local exige um único comprimento decimal ASCII.
+        # Não aceitar uma segunda declaração nem converter números enormes.
+        lengths = [v.strip(' \t') for k, _, v in
+                   (line.partition(':') for line in lines[1:])
+                   if k.strip().lower() == 'content-length']
+        if len(lengths) != 1 or not lengths[0].isascii() or not lengths[0].isdigit():
+            raise DevToolsError('Content-Length DevTools ausente ou inválido')
+        decimal = lengths[0].lstrip('0') or '0'
+        if len(decimal) > len(str(MAX_MESSAGE)):
+            raise DevToolsError('Content-Length DevTools acima do limite')
+        length = int(decimal)
+        if length > MAX_MESSAGE:
+            raise DevToolsError('Content-Length DevTools acima do limite')
+        while len(body) < length:
             chunk = recv_before(sock, deadline, clock)
             if not chunk:
                 raise DevToolsError('corpo HTTP DevTools incompleto')
             body += chunk
     finally:
         sock.close()
-    document = json.loads(body[:int(length)])
+    document = json.loads(body[:length])
     remaining(deadline, clock)
     return document
 
@@ -802,6 +817,55 @@ class DevToolsClientTests(unittest.TestCase):
             script[:] = [(0.1, response)]
             clock.now = 0.0
             self.assertEqual(http_json(9222, '/json/list', CALL_S, clock), [{'type': 'page'}])
+
+    def http_response(self, chunks):
+        clock = FakeClock()
+        sock = mock.Mock()
+        sock.recv.side_effect = [*chunks, b'']
+        with mock.patch.object(socket, 'create_connection', return_value=sock):
+            try:
+                return http_json(9222, '/json/list', CALL_S, clock)
+            finally:
+                sock.close.assert_called_once_with()
+
+    def test_http_discovery_rejects_noncanonical_status_and_length(self):
+        for status, headers in (
+                (b'HTTP/1.1 2000 OK', b'Content-Length: 2'),
+                (b'HTTP/1.0 200x OK', b'Content-Length: 2'),
+                (b'HTTP/1.1 200 OK', b'Content-Length: 2\r\ncontent-length: 2'),
+                (b'HTTP/1.1 200 OK', b'Content-Length: 3\r\nContent-Length: 2'),
+                (b'HTTP/1.1 200 OK', b'Content-Length: \xb2'),
+                (b'HTTP/1.1 200 OK', b'Content-Length: \x852'),
+                (b'HTTP/1.1 200 OK', b'Content-Length: ' + b'9' * 5000),
+                (b'HTTP/1.1 200 OK', b'Content-Length: %d' % (MAX_MESSAGE + 1)),
+                (b'HTTP/1.1 200 OK', b'X-Other: 2')):
+            with self.subTest(status=status, headers=headers[:60]):
+                with self.assertRaises(DevToolsError):
+                    self.http_response([status + b'\r\n' + headers + b'\r\n\r\n{}'])
+
+    def test_http_discovery_bounds_header_even_when_delimiter_arrives(self):
+        prefix = b'HTTP/1.1 200 OK\r\nContent-Length: 2\r\nX-Padding: '
+        limit = 65536
+        at_limit = prefix + b'x' * (limit - len(prefix))
+        for tail in ([b'\r\n\r', b'\n{}'], [b'\r\n\r\n{}']):
+            with self.subTest(tail=tail):
+                self.assertEqual(self.http_response([at_limit, *tail]), {})
+        for extra in (1, 4096):
+            with self.subTest(extra=extra):
+                with self.assertRaises(DevToolsError):
+                    self.http_response([at_limit, b'x' * extra + b'\r\n\r\n{}'])
+
+    def test_http_discovery_valid_status_and_fragmented_body(self):
+        for status in (b'HTTP/1.0 200 OK', b'HTTP/1.1 200 OK'):
+            for length in (b'0002', b'0' * 5000 + b'2'):
+                with self.subTest(status=status, leading_zeros=len(length) - 1):
+                    self.assertEqual(
+                        self.http_response([status + b'\r\nCo',
+                                            b'ntent-Length: ' + length + b'\r\n\r\n{', b'}']),
+                        {},
+                    )
+        with self.assertRaises(DevToolsError):
+            self.http_response([b'HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\n{'])
 
     def test_unrelated_events_do_not_extend_the_deadline(self):
         events = [(5.0, frame(json.dumps({'method': 'Evento.x'}).encode('utf-8')))
