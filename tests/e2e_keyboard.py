@@ -14,6 +14,7 @@ import json
 import os
 from pathlib import Path
 import platform
+import re
 import socket
 import struct
 import subprocess
@@ -180,11 +181,20 @@ def http_json(port, path, deadline, clock=time.monotonic):
         status = lines[0].split(' ', 2)[:2]
         if status not in (['HTTP/1.0', '200'], ['HTTP/1.1', '200']):
             raise DevToolsError(f'resposta HTTP DevTools inválida: {lines[0][:80]!r}')
-        # A descoberta local exige um único comprimento decimal ASCII.
-        # Não aceitar uma segunda declaração nem converter números enormes.
-        lengths = [v.strip(' \t') for k, _, v in
-                   (line.partition(':') for line in lines[1:])
-                   if k.strip().lower() == 'content-length']
+        # A descoberta só suporta Content-Length. Não aceitar transfer
+        # encoding concorrente, obs-fold ou espaços no nome de um campo.
+        lengths = []
+        for line in lines[1:]:
+            name, sep, value = line.partition(':')
+            if (not sep or not re.fullmatch(r"[!#$%&'*+.^_`|~0-9A-Za-z-]+", name)
+                    or any((ord(char) < 32 and char != '\t') or ord(char) == 127
+                           for char in value)):
+                raise DevToolsError('campo HTTP DevTools inválido')
+            if name.lower() == 'transfer-encoding':
+                raise DevToolsError('Transfer-Encoding DevTools não suportado')
+            if name.lower() == 'content-length':
+                lengths.append(value.strip(' \t'))
+        # Um único comprimento decimal ASCII; não converter números enormes.
         if len(lengths) != 1 or not lengths[0].isascii() or not lengths[0].isdigit():
             raise DevToolsError('Content-Length DevTools ausente ou inválido')
         decimal = lengths[0].lstrip('0') or '0'
@@ -842,6 +852,27 @@ class DevToolsClientTests(unittest.TestCase):
             with self.subTest(status=status, headers=headers[:60]):
                 with self.assertRaises(DevToolsError):
                     self.http_response([status + b'\r\n' + headers + b'\r\n\r\n{}'])
+
+    def test_http_discovery_rejects_conflicting_framing_and_invalid_fields(self):
+        for headers in (
+                b'Transfer-Encoding: chunked\r\nContent-Length: 2',
+                b'Content-Length: 2\r\ntRaNsFeR-EnCoDiNg: identity',
+                b'Content-Length: 2\r\nTransfer-Encoding:',
+                b'Content-Length : 2',
+                b'Content-Length\t: 2',
+                b'X-Header: value\r\n Content-Length: 2',
+                b'X-Header: value\r\n\tContent-Length: 2',
+                b'Bad Field: value\r\nContent-Length: 2',
+                b'Header without colon\r\nContent-Length: 2',
+                b'X-Header: bad\x00value\r\nContent-Length: 2'):
+            with self.subTest(headers=headers):
+                with self.assertRaises(DevToolsError):
+                    self.http_response([b'HTTP/1.1 200 OK\r\n' + headers + b'\r\n\r\n[]'])
+        # O cliente aceita nomes de campo HTTP válidos, sem interpretar outros
+        # campos que não intervêm no comprimento da resposta.
+        self.assertEqual(self.http_response([
+            b'HTTP/1.1 200 OK\r\nX-Header: value\r\ncOnTeNt-LeNgTh:\t2 \t\r\n\r\n[]'
+        ]), [])
 
     def test_http_discovery_bounds_header_even_when_delimiter_arrives(self):
         prefix = b'HTTP/1.1 200 OK\r\nContent-Length: 2\r\nX-Padding: '
