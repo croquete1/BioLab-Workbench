@@ -11,7 +11,7 @@ import time
 
 from scripts import process_limits as layout
 from tests.fixtures.echo_limits import (
-    CPU_SECONDS, MEMORY_BYTES, _windows_affinity, require,
+    CPU_SECONDS, MEMORY_BYTES, SUPERVISOR_SECONDS, _restrict_job, _windows_affinity, require,
 )
 
 ACCOUNTING = 1
@@ -28,6 +28,7 @@ def _api():
     kernel.CreateJobObjectW.argtypes = [w.LPVOID, w.LPCWSTR]
     kernel.CreateJobObjectW.restype = w.HANDLE
     kernel.AssignProcessToJobObject.argtypes = [w.HANDLE, w.HANDLE]
+    kernel.IsProcessInJob.argtypes = [w.HANDLE, w.HANDLE, ctypes.POINTER(w.BOOL)]
     kernel.SetInformationJobObject.argtypes = [w.HANDLE, w.INT, w.LPVOID, w.DWORD]
     kernel.QueryInformationJobObject.argtypes = [
         w.HANDLE, w.INT, w.LPVOID, w.DWORD, ctypes.POINTER(w.DWORD),
@@ -79,6 +80,35 @@ class Family:
         require(self.kernel.AssignProcessToJobObject(self.job, handle))
         _windows_affinity(self.kernel, handle)
         require(self._account() == (1, 1))
+
+    @contextmanager
+    def guard_supervisor(self, supervisor: subprocess.Popen) -> Iterator[None]:
+        from scripts import f01_sandbox as sandbox
+
+        # Os filhos já nasceram. Só o supervisor entra neste Job com
+        # KILL_ON_JOB_CLOSE. A guarda do perfil tem de sobreviver para o remover.
+        require(self.limit == ACTIVE and supervisor.poll() is None)
+        handle = int(supervisor._handle)
+        assigned = False
+        job, _, rate = sandbox._windows_job()
+        try:
+            require(not os.get_handle_inheritable(job))
+            _restrict_job(job, self.kernel, rate, seconds=SUPERVISOR_SECONDS)
+            require(self.kernel.AssignProcessToJobObject(job, handle))
+            assigned = True
+            attached = w.BOOL()
+            require(self.kernel.IsProcessInJob(handle, job, ctypes.byref(attached)))
+            require(attached.value and sandbox._windows_job_active_processes(job, self.kernel) == 1)
+            require(self.kernel.WaitForSingleObject(handle, 0) == 258)
+            yield
+            require(supervisor.poll() is not None)
+            require(sandbox._windows_job_active_processes(job, self.kernel) == 0)
+        finally:
+            require(self.kernel.CloseHandle(job))
+            # Em falha, esperar pelo handle antes de a limpeza exterior
+            # fechar o pipe. A saída não pode depender de EOF.
+            if assigned:
+                require(self.kernel.WaitForSingleObject(handle, 3000) == 0)
 
     def members(self) -> set[int]:
         ids = struct.Struct(f"<II{self.limit}Q")

@@ -16,6 +16,8 @@ A ocupação antes da emissão e a pasta vazia no fim não descrevem o intervalo
 
 A revisão do protocolo revelou três pressupostos nos testes. Uma decisão recusada termina sem recibo. Uma notificação de outra pasta deve invalidar definitivamente o canal sem o fechar antes de observar o desfecho. Na prova de descritor alterado, mudar um algarismo do resumo efetivo, independentemente do seu valor inicial. Manter a exigência de saída nativa, os dois canais e o descritor fixado.
 
+Em Windows, a perda da testemunha podia depender da leitura de EOF pelo supervisor. Atribuir-lhe um Job que o termina no fecho do último handle, com a guarda do perfil fora desse Job. No [ensaio local](../tests/fixtures/echo_witness_loss.py), a terminação pelo Job chegou a devolver zero. Um conjunto de códigos de saída sem correspondência com os processos não prova limpeza. Exigir os handles de cada processo, a contagem final e o desaparecimento do perfil. Antes da prontidão, `exit_status` da entrega tem de recusar a observação. O teste recolhe o filho diretamente e mantém a escrita aberta até esse momento.
+
 ### Produtores efetivamente testados
 
 Em `dc09050b`, uma compilação com `CARGO_TARGET_DIR` privado passou, mas as 33 provas de metadados procuraram o binário em `target/debug`. Compilar nesse local fez passar as mesmas 33 provas. Se existisse um executável antigo no destino fixo, a bateria podia avaliar outra compilação.

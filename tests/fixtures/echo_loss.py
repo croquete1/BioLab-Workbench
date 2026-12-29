@@ -19,6 +19,7 @@ from tests.fixtures.echo_storage import Extent
 
 TIMEOUT = limits.DEADLINE
 SUPERVISORS = ("hold-frame", "hold-shared", "deliver-shared")
+ArmedObserver = Callable[[int, int, int, bytes], None]
 
 
 @dataclass(frozen=True)
@@ -109,6 +110,7 @@ def _windows(supervisor: subprocess.Popen, info: bytes, choose: Callable, finish
     pid, custodian, nonce, _, _, allocated = echo_supervisor.READY.unpack(info)
     with ExitStack() as stack:
         family.verify_members(supervisor.pid, pid, custodian)
+        stack.enter_context(family.guard_supervisor(supervisor))
         worker = family.witness(stack, pid)
         owner = family.witness(stack, custodian)
         with echo_profile.observe(nonce) as (_, folder):
@@ -182,7 +184,8 @@ def _cleanup(supervisor: subprocess.Popen) -> None:
             supervisor.wait(timeout=3)
 
 
-def _observe(frame: bytes, mode: str, deadline: float, attached: bool) -> Result:
+def _observe(frame: bytes, mode: str, deadline: float, attached: bool, *,
+             observer: ArmedObserver | None = None) -> Result:
     echo_frame.fixed_identifier(frame)
     require(sys.platform in ("win32", "linux"))
     require(sys.flags.isolated and sys.flags.no_site and sys.dont_write_bytecode)
@@ -210,6 +213,14 @@ def _observe(frame: bytes, mode: str, deadline: float, attached: bool) -> Result
             require(supervisor.poll() is None)
 
             def choose() -> tuple[bytes, bytes]:
+                if observer is not None:
+                    worker, custodian, nonce, *_ = echo_supervisor.READY.unpack(info)
+                    observer(supervisor.pid, worker, custodian, nonce)
+                limits.remaining(deadline)
+                require(supervisor.stdin.write(echo_supervisor.ALLOW_PREFIX) == 1)
+                supervisor.stdin.flush()
+                sent = limits.take_control(1, deadline, source=supervisor.stdout)
+                require(sent == echo_supervisor.PREFIX_SENT and supervisor.poll() is None)
                 return _choose(frame, mode, deadline, attached, origin)
 
             def finish(action: bytes) -> bytes:
@@ -252,7 +263,8 @@ def guarded(frame: bytes, deadline: float) -> tuple[int, bytes]:
     return (0 if result.action == b"G" else CANCELLED), result.reply
 
 
-def witness(*, attached: bool = False, shared: bool = False) -> None:
+def witness(*, attached: bool = False, shared: bool = False,
+            observer: ArmedObserver | None = None) -> None:
     from tests.fixtures.echo_probe import require_descriptor
 
     deadline = time.monotonic() + TIMEOUT
@@ -266,7 +278,8 @@ def witness(*, attached: bool = False, shared: bool = False) -> None:
     else:
         frame = (b"contract\t1\nrequest_id\t7\nadapter_id\tfixture-adapter\nadapter_version\t1.2.3\n"
                  b"operation\tfixture-echo\npayload_bytes\t65536\n---\n" + bytes(range(256)) * 256)
-    result = _observe(frame, "hold-shared" if shared else "hold-frame", deadline, attached)
+    mode = "hold-shared" if shared else "hold-frame"
+    result = _observe(frame, mode, deadline, attached, observer=observer)
     require(result.action == b"K" and not result.reply)
     _report(result, deadline)
 

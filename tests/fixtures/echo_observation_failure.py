@@ -10,6 +10,29 @@ from tests.fixtures import echo_loss, process_tree
 from tests.fixtures.echo_limits import ObservationError, require
 
 
+def lose_windows_guard() -> None:
+    from tests.fixtures import echo_profile
+
+    root = None
+
+    def interrupt(supervisor: int, worker: int, owner: int, nonce: bytes) -> None:
+        nonlocal root
+        require(len({supervisor, worker, owner}) == 3)
+        with echo_profile.observe(nonce) as (_, directory):
+            root = directory.parent
+        # Interromper a medição quando ambos os pipes estão abertos e o
+        # supervisor ainda não tem autorização para transmitir o prefixo.
+        raise ObservationError("incomplete guard")
+
+    try:
+        echo_loss.witness(observer=interrupt)
+    except ObservationError as error:
+        require(str(error) == "incomplete guard" and root is not None)
+    else:
+        raise RuntimeError("unexpected confirmation")
+    echo_profile._require_removed(root)
+
+
 def main() -> None:
     require(len(sys.argv) == 1 and sys.flags.isolated and sys.flags.no_site)
     if sys.platform == "linux":
@@ -42,6 +65,8 @@ def main() -> None:
     else:
         require(sys.platform == "win32")
         from tests.fixtures import echo_profile
+
+        lose_windows_guard()
 
         with patch.object(echo_loss, "_handshake", return_value=False) as handshake, \
                 patch.object(echo_profile, "_require_removed", wraps=echo_profile._require_removed) as removed:

@@ -84,7 +84,7 @@ class RustCITests(unittest.TestCase):
                 self.assertEqual(totals['src/lib.rs'][0], (160 if platform == 'linux' else 162) + int(grow))
                 self.assertEqual(totals['src/main.rs'], (33, 0))
                 self.assertEqual(totals['tests/queue.rs'][0], 62 if platform == 'linux' else 60)
-                self.assertEqual(totals['tests/exchange_process.rs'][0], 125)
+                self.assertEqual(totals['tests/exchange_process.rs'][0], 126)
                 self.assertEqual(totals['tests/queue_cli.rs'], (84, 0))
                 self.assertEqual(totals['tests/recovery.rs'], (144 if platform == 'linux' else 143, 0))
                 self.assertEqual(totals['tests/workspace.rs'][0], 31 if platform == 'linux' else 29)
@@ -165,7 +165,7 @@ class RustCITests(unittest.TestCase):
             run.assert_not_called()
 
     def test_success_identity_baselines_and_platform_differences(self):
-        for platform, expected in (('linux', 693), ('win32', 690)):
+        for platform, expected in (('linux', 694), ('win32', 691)):
             required = ci.required_successes(platform)
             self.assertEqual(set(required), set(ci.MIN_PASSED))
             self.assertEqual(sum(map(len, required.values())), expected)
@@ -247,6 +247,7 @@ class RustCITests(unittest.TestCase):
                          'contracts::disposable::shared::live::stops::losing_both_the_storage_owner_and_the_last_witness_during_a_stop_confirms_no_attempt',
                          'queue::scratch::allocation::tests::the_active_delivery_counts_once_and_cannot_reuse_an_identity_or_another_volume',
                          'queue::scratch::echo::watch::native::tests::a_ready_extent_needs_the_original_volume_a_distinct_index_and_exact_allocation',
+                         'contracts::disposable::shared::live::losing_the_armed_witness_before_the_first_byte_leaves_no_descendants_or_confirmation',
                          'a_guard_does_not_authorize_an_identical_queue_with_a_new_lock',
                          'batch::a_divergent_queue_blocks_both_removals_after_observation',
                          'continuity::a_changed_last_record_stops_a_stale_first_outcome',

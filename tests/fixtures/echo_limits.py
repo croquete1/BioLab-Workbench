@@ -284,7 +284,7 @@ def worker_ready(*, guarded: bool = False) -> None:
     sys.stdout.buffer.flush()
 
 
-def _restrict_job(job: int, kernel, rate: int) -> None:
+def _restrict_job(job: int, kernel, rate: int, *, seconds: int = CPU_SECONDS) -> None:
     from ctypes import wintypes
     from scripts import f01_sandbox as sandbox, process_limits as limits
 
@@ -305,7 +305,9 @@ def _restrict_job(job: int, kernel, rate: int) -> None:
                 | limits.JOB_MEMORY | sandbox.JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE)
     require(basic[2] & required == required)
     require(0 < MEMORY_BYTES <= sandbox.MEMORY_LIMIT_BYTES)
-    basic[0] = CPU_SECONDS * 10_000_000
+    require(seconds in (SUPERVISOR_SECONDS, WORKER_SECONDS, CPU_SECONDS))
+    require(basic[0] >= seconds * 10_000_000)
+    basic[0] = seconds * 10_000_000
     basic[5] = 1
     data = (limits.BASIC.pack(*basic) + bytes(limits.IO_COUNTERS.size)
             + limits.MEMORY.pack(0, MEMORY_BYTES, 0, 0))

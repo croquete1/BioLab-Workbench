@@ -1,5 +1,4 @@
 """Eco fixo em AppContainer. Usado apenas pelo processo de teste no Windows."""
-from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager, ExitStack
 import ctypes
@@ -15,7 +14,10 @@ import time
 from scripts import f01_sandbox as sandbox
 from tests.fixtures import echo_profile
 from tests.fixtures.echo_frame import LOSS_PREFIX_BYTES, MAX_FRAME_BYTES
-from tests.fixtures.echo_limits import ObservationError, remaining, require, _restrict_job, _windows_affinity
+from tests.fixtures.echo_limits import (
+    CPU_SECONDS, WORKER_SECONDS, ObservationError, remaining, require, _restrict_job, _windows_affinity,
+)
+from tests.fixtures.echo_supervisor import InputGate
 
 # Windows SDK 10.0.26100.0, WinBase.h e winnt.h. O atributo contém
 # sempre um DWORD64, ao passo que cada política observada é um DWORD.
@@ -323,7 +325,7 @@ def _pipes(outer: ExitStack, ends: ExitStack):
 
 
 @contextmanager
-def _worker(deadline: float):
+def _worker(deadline: float, *, guarded: bool):
     remaining(deadline)
     require(sys.platform == "win32" and ctypes.sizeof(w.HANDLE) == 8)
     require(ctypes.sizeof(_Startup) == 112 and ctypes.sizeof(_Capabilities) == 24)
@@ -332,7 +334,7 @@ def _worker(deadline: float):
     with ExitStack() as stack:
         stack.callback(lambda: _check(kernel.CloseHandle(job)))
         _bind(kernel, security)
-        _restrict_job(job, kernel, rate)
+        _restrict_job(job, kernel, rate, seconds=WORKER_SECONDS if guarded else CPU_SECONDS)
         remaining(deadline)
         sid, folder, owner, nonce = stack.enter_context(echo_profile.disposable())
         token, token_kernel, (admin_sid, low_sid) = sandbox._create_restricted_low_token()
@@ -363,8 +365,7 @@ def _send(stream, data: bytes, deadline: float) -> None:
         require(stream.write(data) == len(data))
 
 
-def roundtrip(frame: bytes, deadline: float, *,
-              decide: Callable[[int, int, bytes], bool] | None = None) -> bytes | None:
+def roundtrip(frame: bytes, deadline: float, *, gate: InputGate | None = None) -> bytes | None:
     require(0 < len(frame) <= MAX_FRAME_BYTES)
     # O utilitário do sistema só devolve linhas com o prefixo literal F.
     # A codificação não contém separadores, caminhos ou caracteres de controlo.
@@ -372,17 +373,19 @@ def roundtrip(frame: bytes, deadline: float, *,
                         for i in range(0, len(frame), 256))
     control = b"discard\r\n"
     with ThreadPoolExecutor(max_workers=3) as pool:
-        with _worker(deadline) as (kernel, process, streams, owner, nonce, job):
+        with _worker(deadline, guarded=gate is not None) as (kernel, process, streams, owner, nonce, job):
             send, out, err = streams
             message = control + expected
-            if decide is not None:
+            if gate is not None:
+                gate.arm(process.pid, owner, nonce)
+                require(kernel.WaitForSingleObject(process.handle, 0) == WAIT_TIMEOUT)
                 # A primeira linha do eco continua incompleta. Não conceder
                 # ao trabalhador o segundo canal de controlo do supervisor.
                 prefix = len(control) + 1 + LOSS_PREFIX_BYTES * 2
                 require(len(frame) > LOSS_PREFIX_BYTES and send.write(message[:prefix]) == prefix)
                 send.flush()
                 require(kernel.WaitForSingleObject(process.handle, 0) == WAIT_TIMEOUT)
-                proceed = decide(process.pid, owner, nonce)
+                proceed = gate.decide()
                 require(kernel.WaitForSingleObject(process.handle, 0) == WAIT_TIMEOUT)
                 if not proceed:
                     _check(kernel.TerminateJobObject(job, 1))

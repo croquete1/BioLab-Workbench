@@ -36,7 +36,7 @@ struct Active<'a> {
     input: ChildStdin,
 }
 
-fn begin<'a>(
+fn issue<'a>(
     queue: &mut EchoQueue,
     attempt: &mut EchoAttempt,
     owner: &'a mut ChildGuard,
@@ -46,12 +46,21 @@ fn begin<'a>(
     let (request, delivery, signal) = queue.issue_delivery(attempt, child).unwrap();
     assert!(queue.issue(attempt).is_err());
     transmit(queue, &request, &mut input);
-    let signal = receive("entrega confinada", move || signal.read_ready());
     Active {
         delivery,
         signal,
         input,
     }
+}
+
+fn begin<'a>(
+    queue: &mut EchoQueue,
+    attempt: &mut EchoAttempt,
+    owner: &'a mut ChildGuard,
+) -> Active<'a> {
+    let mut active = issue(queue, attempt, owner);
+    active.signal = receive("entrega confinada", move || active.signal.read_ready());
+    active
 }
 
 impl<'a> Active<'a> {
@@ -131,6 +140,19 @@ fn outside(store: &Store, mode: &str) -> ChildGuard {
     ))
 }
 
+fn await_exit(
+    mut poll: impl FnMut() -> Option<std::process::ExitStatus>,
+) -> std::process::ExitStatus {
+    let deadline = Instant::now() + Duration::from_secs(5);
+    loop {
+        if let Some(exit) = poll() {
+            return exit;
+        }
+        assert!(Instant::now() < deadline);
+        std::thread::sleep(Duration::from_millis(5));
+    }
+}
+
 fn unavailable_receipt(mode: &str) {
     use biolab_core::queue::scratch::{echo::SHARED_QUEUE_SLOTS, MAX_SLOTS};
     use std::io::ErrorKind;
@@ -141,26 +163,39 @@ fn unavailable_receipt(mode: &str) {
     let mut attempts = queue.start(&ids).unwrap();
     let before = store.pair();
     let mut observer = outside(&store, mode);
-    let mut active = begin(&mut queue, &mut attempts[0], &mut observer);
-    measure(&store, SHARED_QUEUE_SLOTS, 1);
-    let command = active.choose(&mut queue, &attempts[0], DeliveryChoice::Continue);
-    let Active {
-        mut delivery,
-        signal,
-        mut input,
-    } = active;
-    input.write_all(&command).unwrap();
-    drop(input);
-    let error = receive("perda da prova nativa", move || {
-        Ok(signal.read_delivery().err().map(|error| error.kind()))
-    });
-    let deadline = Instant::now() + Duration::from_secs(5);
-    let status = loop {
-        if let Some(exit) = delivery.exit_status().unwrap() {
-            break exit;
-        }
-        assert!(Instant::now() < deadline);
-        std::thread::sleep(Duration::from_millis(5));
+    let (status, error) = if mode == "before" {
+        let Active {
+            mut delivery,
+            signal,
+            input,
+        } = issue(&mut queue, &mut attempts[0], &mut observer);
+        // A escrita mantém-se aberta. Nem a prontidão nem a decisão
+        // chegaram à fila antes da perda da testemunha.
+        let error = receive("perda antes do prefixo", move || {
+            Ok(signal.read_ready().err().map(|error| error.kind()))
+        });
+        // Sem prontidão, a API de entrega tem de recusar a observação.
+        // Confirmar o fim do processo de teste só pelo filho original.
+        assert!(delivery.exit_status().is_err());
+        drop(delivery);
+        let status = await_exit(|| observer.0.as_mut().unwrap().try_wait().unwrap());
+        drop(input);
+        (status, error)
+    } else {
+        let mut active = begin(&mut queue, &mut attempts[0], &mut observer);
+        measure(&store, SHARED_QUEUE_SLOTS, 1);
+        let command = active.choose(&mut queue, &attempts[0], DeliveryChoice::Continue);
+        let Active {
+            mut delivery,
+            signal,
+            mut input,
+        } = active;
+        input.write_all(&command).unwrap();
+        drop(input);
+        let error = receive("perda da prova nativa", move || {
+            Ok(signal.read_delivery().err().map(|error| error.kind()))
+        });
+        (await_exit(|| delivery.exit_status().unwrap()), error)
     };
     // O observador de teste só sai com zero após conferir todos os
     // processos originais, o fim da árvore e a disponibilidade da pasta.
@@ -188,6 +223,11 @@ fn unavailable_receipt(mode: &str) {
         .all(|job| job.state == State::Interrupted && job.attempts == 1));
     let waiting = &queue.jobs()[SHARED_QUEUE_SLOTS];
     assert_eq!((waiting.state, waiting.attempts), (State::Queued, 0));
+}
+
+#[test]
+fn losing_the_armed_witness_before_the_first_byte_leaves_no_descendants_or_confirmation() {
+    unavailable_receipt("before");
 }
 
 #[test]

@@ -606,6 +606,7 @@ COMMON = {
         'substitute_with_a_copied_marker_is_not_the_same_directory',
     )),
     'tests/exchange_process.rs': frozenset((
+        'contracts::disposable::shared::live::losing_the_armed_witness_before_the_first_byte_leaves_no_descendants_or_confirmation',
         'contracts::disposable::shared::live::an_unaccounted_entry_during_the_prefix_stops_delivery_and_preserves_every_reservation',
         'contracts::disposable::shared::live::stops::losing_both_the_storage_owner_and_the_last_witness_during_a_stop_confirms_no_attempt',
         'contracts::disposable::shared::live::a_full_echo_with_a_zero_exit_and_no_native_receipt_cannot_free_the_attempt',

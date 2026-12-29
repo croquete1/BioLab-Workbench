@@ -1,5 +1,4 @@
 """Teto conjunto comprovável para os dois processos descartáveis Linux."""
-from collections.abc import Callable
 import os
 from pathlib import Path
 import resource
@@ -11,6 +10,7 @@ import time
 from tests.fixtures import echo_limits as limits, echo_linux, process_tree
 from tests.fixtures.echo_frame import LOSS_PREFIX_BYTES, MAX_FRAME_BYTES
 from tests.fixtures.echo_limits import require
+from tests.fixtures.echo_supervisor import InputGate
 
 
 def _reduce(kind: int, maximum: int) -> None:
@@ -70,7 +70,7 @@ def check_family(witness: int, parent: int, worker: int) -> tuple[int, int]:
 
 
 def deliver(frame: bytes, deadline: float, parent: int, pipes: tuple[int, int],
-            decide: Callable[[int, int, bytes], bool]) -> bytes | None:
+            gate: InputGate) -> bytes | None:
     _prepare(parent)
     fixture = str(Path(__file__).with_name("adapter-process.py").resolve())
     with os.fdopen(pipes[0], "rb", buffering=0) as reader, os.fdopen(pipes[1], "wb") as writer:
@@ -89,11 +89,13 @@ def deliver(frame: bytes, deadline: float, parent: int, pipes: tuple[int, int],
                     writer.flush()
                     require(limits.take_control(1, deadline, source=child.stdout) == limits.PROOF)
                     echo_linux.verify_worker(child)
+                    gate.arm(child.pid, 0, bytes(16))
+                    require(child.poll() is None)
                     limits.remaining(deadline)
                     require(writer.write(frame[:LOSS_PREFIX_BYTES]) == LOSS_PREFIX_BYTES)
                     writer.flush()
                     require(child.poll() is None)
-                    proceed = decide(child.pid, 0, bytes(16))
+                    proceed = gate.decide()
                     require(child.poll() is None)
                     if not proceed:
                         child.kill()
