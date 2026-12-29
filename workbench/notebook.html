@@ -440,13 +440,18 @@ small { display: block; }
         objective: record.objective, notes: record.notes};
     });
   }
+  // As edições substituem o array. Guardar só a última versão validada, sem reter o array.
+  let serializedVersions = new WeakMap();
   function serialized(items) {
+    const cached = serializedVersions.get(items);
+    if (cached !== undefined) return cached;
     const text = JSON.stringify({schema_version: 1, records: items});
     // Cada unidade UTF-16 ocupa no máximo três bytes em UTF-8.
     if (text.length > MAX_BYTES ||
         (text.length * 3 > MAX_BYTES && new TextEncoder().encode(text).length > MAX_BYTES)) {
       throw new Error('Caderno excede o limite de 128 KiB.');
     }
+    serializedVersions = new WeakMap([[items, text]]);
     return text;
   }
   function draft() {
