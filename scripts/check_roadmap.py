@@ -28,16 +28,39 @@ INVISIBLE_FIELD_CHARS = frozenset('\u115f\u1160\u2800\u3164\uffa0')
 
 # Contrato editorial: endereços web/e-mail ficam nas notas, mesmo sem []().
 # Não depende do algoritmo de autolinks de um renderizador em particular.
-ADDRESS = re.compile(
-    r'(?:\b(?:https?|ftp)://\S+|\bwww\.[\w.-]+|\bmailto:\S+'
-    r'|(?<![\w.+-])[\w.+-][\w.!#%&+/?=^-]*@[\w-]+(?:\.[\w-]+)+)',
+WEB_ADDRESS = re.compile(
+    r'(?:\b(?:https?|ftp)://\S+|\bwww\.[\w.-]+|\bmailto:\S+)',
     re.IGNORECASE,
 )
+EMAIL_DOMAIN = re.compile(r'@[\w-]+(?:\.[\w-]+)+')
+EMAIL_LOCAL_FIRST = re.compile(r'[\w.+-]')
+EMAIL_LOCAL_EXTRA = frozenset('!#%&/?=^')
+
+
+def contains_address(value):
+    """Detetar os mesmos endereços sem reiniciar a procura do e-mail em cada letra."""
+    if WEB_ADDRESS.search(value):
+        return True
+    # Cada domínio começa numa arroba distinta. Olhar para trás só até à
+    # primeira letra/dígito/símbolo inicial admitido ou ao fim da parte local.
+    # Os segmentos não se sobrepõem: a própria arroba não é um carácter local.
+    # Se existe carácter inicial, o início da sua sequência de caracteres
+    # iniciais satisfaz também a antiga condição de lookbehind negativo.
+    for match in EMAIL_DOMAIN.finditer(value):
+        index = match.start() - 1
+        while index >= 0:
+            char = value[index]
+            if EMAIL_LOCAL_FIRST.fullmatch(char):
+                return True
+            if char not in EMAIL_LOCAL_EXTRA:
+                break
+            index -= 1
+    return False
 
 
 def require_plain_field(value, name):
     """Prosa canónica num único campo; não tenta interpretar Markdown."""
-    if ADDRESS.search(value):
+    if contains_address(value):
         raise ValueError(f'{name} contém um endereço; coloca-o nas notas fora da checklist.')
     has_word = False
     for index, char in enumerate(value):
