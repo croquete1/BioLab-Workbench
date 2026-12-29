@@ -6,6 +6,8 @@ Este [perfil opcional de Cargo](../scripts/ci/cargo-local-linux.toml) destina-se
 
 Prepare o mesmo contentor Linux sem rede, utilizador sem privilégios, cache validada, revisão conferida e limites de recursos habituais. Use uma pasta `/work/cargo` nova e exclusiva do contentor. O diretório de compilação também tem de ser novo. Se a máquina não tiver memória disponível, mantenha a configuração habitual.
 
+Confirme que a imagem disponibiliza o Python da validação como `python3` e `python`. O executor da bateria usa o primeiro nome e os testes de integração de processos chamam o segundo. Se faltar algum, corrija a imagem descartável antes de medir. Não altere o Python do sistema anfitrião.
+
 Na raiz do checkout verificado, execute este bloco antes da bateria. Nunca instale a configuração na pasta pessoal do programador nem a reutilize para uma release.
 
 ```sh
