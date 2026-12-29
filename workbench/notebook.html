@@ -525,15 +525,19 @@ small { display: block; }
       [lastSearch, previousSearch] = [previousSearch, lastSearch];
       return lastSearch.results;
     }
-    const reuse = lastSearch && lastSearch.records === records &&
-      lastSearch.filter === filter && query.startsWith(lastSearch.query);
-    if (reuse && query === lastSearch.query) return lastSearch.results;
-    const source = reuse ? lastSearch.results : records;
-    // Ao prolongar a pesquisa, a origem já respeita o mesmo filtro de estado.
+    // Um filtro de estado pode restringir uma pesquisa sem filtro anterior.
+    const reusable = search => search && search.records === records &&
+      (!search.filter || search.filter === filter) && query.startsWith(search.query);
+    const cached = reusable(lastSearch) ? lastSearch :
+      reusable(previousSearch) ? previousSearch : null;
+    const sameText = cached && query === cached.query;
+    if (sameText && cached.filter === filter) return cached.results;
+    const source = cached ? cached.results : records;
+    const checkState = filter && !cached?.filter;
     const results = [];
     for (const record of source) {
-      if (!reuse && filter && record.state !== filter) continue;
-      if (!query || matchesQuery(record, query)) results.push(record);
+      if (checkState && record.state !== filter) continue;
+      if (!query || sameText || matchesQuery(record, query)) results.push(record);
     }
     previousSearch = lastSearch && lastSearch.records === records ? lastSearch : null;
     lastSearch = {records, filter, input, query, results};
