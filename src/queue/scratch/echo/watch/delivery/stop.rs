@@ -1,5 +1,7 @@
 //! Se a abertura se perder sem decisão, a única decisão nova admissível é parar.
 //! Uma decisão já enviada nunca pode ser repetida ou trocada.
+mod input;
+
 use super::{
     unconfirmed, Completion, DeliveryChoice, DeliveryResult, EchoDelivery, EchoQueue,
     ProcessCleanup, ScratchError, StoppedDelivery, WatchChannel, TAG,
@@ -8,12 +10,16 @@ use crate::queue::scratch::{
     echo::EchoOutcomes, RecoveryAction, RecoveryFailure, RecoveryPlan, RecoveryReceipt,
 };
 use crate::recovery::AttemptId;
+use input::Input;
 use std::process::{Child, ExitStatus};
 use std::time::{Duration, Instant};
 
 /// Conserva os canais do processo original durante a perda da abertura.
 #[must_use]
-pub struct DeliveryGuard<'child>(EchoDelivery<'child>);
+pub struct DeliveryGuard<'child> {
+    delivery: EchoDelivery<'child>,
+    input: Input,
+}
 
 /// A aplicação envia a decisão uma vez, fecha stdin e recolhe os dois
 /// canais. A existência desta guarda ainda não prova a saída do processo.
@@ -24,24 +30,26 @@ pub struct StoppingDelivery<'child> {
 
 impl EchoQueue {
     /// Ligar o supervisor antes de transferir a fila para outro dono.
-    /// A guarda só permite cancelar a próxima tentativa dessa tarefa.
+    /// Manter stdin, stdout e stderr no filho. Só take_input entrega a
+    /// entrada original e a única decisão nova continua a ser cancelar.
     pub fn guard_next_delivery<'child>(
         &mut self,
         job_id: u64,
         supervisor: &'child mut Child,
     ) -> Result<(DeliveryGuard<'child>, WatchChannel), ScratchError> {
-        if self.shared.is_none() {
+        if self.shared.is_none() || supervisor.stdin.is_none() {
             return Err(ScratchError::Selection);
         }
         let started = Instant::now();
         let deadline = started + Duration::from_secs(self.descriptor.requirements.timeout_s);
         let (watch, signal) = self.bind_next(job_id, supervisor, TAG, deadline)?;
+        let input = Input::Pending(watch.witness.stdin.take().ok_or_else(unconfirmed)?);
         let delivery = EchoDelivery {
             watch,
             started,
             choice: None,
         };
-        Ok((DeliveryGuard(delivery), signal))
+        Ok((DeliveryGuard { delivery, input }, signal))
     }
 }
 
@@ -52,7 +60,10 @@ impl<'child> EchoDelivery<'child> {
         if self.choice.is_some() {
             return Err(ScratchError::Selection);
         }
-        Ok(DeliveryGuard(self))
+        Ok(DeliveryGuard {
+            delivery: self,
+            input: Input::Local,
+        })
     }
 
     pub(super) fn target(&self) -> AttemptId {
@@ -123,13 +134,15 @@ impl<'child> EchoDelivery<'child> {
 
 impl<'child> DeliveryGuard<'child> {
     pub fn id(&self) -> AttemptId {
-        self.0.target()
+        self.delivery.target()
     }
 
     /// Mostrar todas as interrupções antes da decisão. Entregar o plano
     /// a stop. A decisão administrativa isolada não confirma a saída.
     pub fn preview(&self) -> Result<RecoveryPlan, ScratchError> {
-        self.0.preview_end()
+        let plan = self.delivery.preview_end()?;
+        self.check_input(&plan)?;
+        Ok(plan)
     }
 
     /// O plano tem de desistir desta tentativa e conservar as restantes
@@ -139,7 +152,8 @@ impl<'child> DeliveryGuard<'child> {
         plan: RecoveryPlan,
         signal: &mut WatchChannel,
     ) -> Result<([u8; 5], StoppingDelivery<'child>), ScratchError> {
-        let mut delivery = self.0;
+        self.check_input(&plan)?;
+        let mut delivery = self.delivery;
         delivery.check_plan(&plan)?;
         let command = delivery.decide(signal, DeliveryChoice::Cancel)?;
         Ok((command, delivery.recover_cancellation(plan)?))

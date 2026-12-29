@@ -606,6 +606,10 @@ COMMON = {
         'substitute_with_a_copied_marker_is_not_the_same_directory',
     )),
     'tests/exchange_process.rs': frozenset((
+        'contracts::disposable::shared::live::stops::input::the_guard_never_releases_input_after_the_original_deadline',
+        'contracts::disposable::shared::live::stops::input::missing_input_a_foreign_channel_or_a_different_frame_cannot_be_repaired_by_resending',
+        'contracts::disposable::shared::live::stops::input::the_exact_request_does_not_replace_the_missing_running_publication',
+        'contracts::disposable::shared::live::stops::input::a_new_publication_after_input_cannot_replace_the_one_observed_before_the_first_byte',
         'contracts::disposable::shared::live::losing_the_armed_witness_before_the_first_byte_leaves_no_descendants_or_confirmation',
         'contracts::disposable::shared::live::an_unaccounted_entry_during_the_prefix_stops_delivery_and_preserves_every_reservation',
         'contracts::disposable::shared::live::stops::losing_both_the_storage_owner_and_the_last_witness_during_a_stop_confirms_no_attempt',

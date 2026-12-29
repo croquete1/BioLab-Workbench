@@ -84,7 +84,7 @@ class RustCITests(unittest.TestCase):
                 self.assertEqual(totals['src/lib.rs'][0], (160 if platform == 'linux' else 162) + int(grow))
                 self.assertEqual(totals['src/main.rs'], (33, 0))
                 self.assertEqual(totals['tests/queue.rs'][0], 62 if platform == 'linux' else 60)
-                self.assertEqual(totals['tests/exchange_process.rs'][0], 126)
+                self.assertEqual(totals['tests/exchange_process.rs'][0], 130)
                 self.assertEqual(totals['tests/queue_cli.rs'], (84, 0))
                 self.assertEqual(totals['tests/recovery.rs'], (144 if platform == 'linux' else 143, 0))
                 self.assertEqual(totals['tests/workspace.rs'][0], 31 if platform == 'linux' else 29)
@@ -165,7 +165,7 @@ class RustCITests(unittest.TestCase):
             run.assert_not_called()
 
     def test_success_identity_baselines_and_platform_differences(self):
-        for platform, expected in (('linux', 694), ('win32', 691)):
+        for platform, expected in (('linux', 698), ('win32', 695)):
             required = ci.required_successes(platform)
             self.assertEqual(set(required), set(ci.MIN_PASSED))
             self.assertEqual(sum(map(len, required.values())), expected)
@@ -376,6 +376,10 @@ class RustCITests(unittest.TestCase):
                          'contracts::disposable::shared::live::stops::a_proposal_for_another_attempt_or_an_extra_action_never_yields_a_command',
                          'contracts::disposable::shared::live::stops::confirmation_after_owner_loss_requires_cancel_and_the_exact_publication_at_readiness',
                          'contracts::disposable::shared::live::stops::exit_without_the_expected_decision_or_tree_confirmation_never_publishes_any_phase',
+                         'contracts::disposable::shared::live::stops::input::the_guard_never_releases_input_after_the_original_deadline',
+                         'contracts::disposable::shared::live::stops::input::missing_input_a_foreign_channel_or_a_different_frame_cannot_be_repaired_by_resending',
+                         'contracts::disposable::shared::live::stops::input::the_exact_request_does_not_replace_the_missing_running_publication',
+                         'contracts::disposable::shared::live::stops::input::a_new_publication_after_input_cannot_replace_the_one_observed_before_the_first_byte',
                          'contracts::disposable::shared::live::stops::identical_exit_codes_from_two_live_supervisors_are_not_exchangeable',
                          'contracts::disposable::shared::live::stops::losing_the_queue_after_the_cancel_signal_can_settle_the_original_exit_without_a_second_command',
                          'contracts::disposable::shared::live::stops::loss_before_deciding_uses_the_same_channels_and_cannot_extend_the_cancellation',

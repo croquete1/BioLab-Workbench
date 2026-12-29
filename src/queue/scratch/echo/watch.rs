@@ -12,7 +12,8 @@ use native::NativeEnd;
 use progress::Progress;
 
 use super::{echo_request, EchoQueue, Job, LossReview, ProcessCleanup, ScratchError, State};
-use crate::queue::{storage::StorageSite, QueueError, RecoveryError};
+use crate::queue::storage::{RunningPublication, StorageSite};
+use crate::queue::{QueueError, RecoveryError};
 use crate::workspace::inventory::FileId;
 use crate::workspace::ObjectReference;
 use std::io::{self, Read};
@@ -135,26 +136,34 @@ impl EchoWatch<'_> {
         if !waiting
             || !Arc::ptr_eq(&self.binding, &signal.binding)
             || signal.phase != ChannelPhase::Received
-            || Instant::now() >= self.deadline
-            || status(self.witness)?.is_some()
         {
             return Err(unconfirmed());
         }
-        let mut active = self.target.clone();
-        active.state = State::Running;
-        if crate::workspace::directory_id(&self.slots)? != self.root {
-            return Err(ScratchError::Selection);
-        }
-        let publication = self
-            .site
-            .observe_running(&self.path, self.root, &self.kind, &active)?;
+        let publication = self.running_publication()?;
         self.progress.ready(publication)?;
-        if status(self.witness)?.is_some() || Instant::now() >= self.deadline {
-            return Err(unconfirmed());
-        }
+        self.require_live()?;
         signal.phase = ChannelPhase::Accepted;
         self.phase = Phase::Active;
         Ok(())
+    }
+
+    fn require_live(&mut self) -> Result<(), ScratchError> {
+        if status(self.witness)?.is_some() || Instant::now() >= self.deadline {
+            return Err(unconfirmed());
+        }
+        Ok(())
+    }
+
+    fn running_publication(&mut self) -> Result<RunningPublication, ScratchError> {
+        self.require_live()?;
+        if crate::workspace::directory_id(&self.slots)? != self.root {
+            return Err(ScratchError::Selection);
+        }
+        let mut active = self.target.clone();
+        active.state = State::Running;
+        Ok(self
+            .site
+            .observe_running(&self.path, self.root, &self.kind, &active)?)
     }
 
     /// Sondagem sem espera e sem abrir outro processo pelo número de PID.

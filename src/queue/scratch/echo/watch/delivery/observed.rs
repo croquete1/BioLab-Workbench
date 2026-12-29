@@ -7,7 +7,7 @@ use super::{
 use crate::exchange::Status;
 use crate::queue::fixture::{echo_request, Reply};
 use crate::queue::scratch::{
-    echo::{fixed_payload, EchoContract, EchoOutcome, EchoOutcomes},
+    echo::{EchoContract, EchoOutcome, EchoOutcomes},
     Kind, RecoveryChange, RecoveryFailure, RecoveryReceipt, RecoveryStage,
 };
 use crate::recovery::AttemptId;
@@ -45,9 +45,7 @@ impl<'child> EchoDelivery<'child> {
             return Err(ScratchError::Selection);
         }
         let (completion, exit, elapsed) = self.observe(&result)?;
-        let id = self.target();
-        let contract = EchoContract::pinned()?;
-        let request = echo_request(id.job_id, id.attempt, &contract.descriptor, fixed_payload());
+        let request = self.expected_request()?;
         let (_, reply) = completion.classify(&request);
         if reply != Reply::Valid(Status::Ok) {
             return Err(unconfirmed());

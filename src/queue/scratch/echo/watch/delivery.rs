@@ -32,6 +32,19 @@ pub struct EchoDelivery<'a> {
 }
 
 impl EchoDelivery<'_> {
+    fn expected_request(&self) -> Result<Request, ScratchError> {
+        use super::super::{echo_request, fixed_payload, EchoContract};
+
+        let id = self.target();
+        let contract = EchoContract::pinned()?;
+        Ok(echo_request(
+            id.job_id,
+            id.attempt,
+            &contract.descriptor,
+            fixed_payload(),
+        ))
+    }
+
     pub fn exit_status(&mut self) -> Result<Option<ExitStatus>, ScratchError> {
         self.watch.exit_status()
     }

@@ -1,10 +1,13 @@
 //! Perda do dono depois da entrega parcial. O controlador conserva o
 //! supervisor original. Nenhum resultado é reconstruído a partir da fila.
+#[path = "input.rs"]
+mod input;
+
 use super::super::{kill_storage, start_owner, AttemptId, CASE, SHARED_QUEUE_SLOTS};
 use super::{
     arm_both, begin, create, data, launch, measure, open, prepare, receive, require_wrong_channel,
-    succeed, Active, ChildGuard, DeliveryChoice, DeliveryResult, ProcessCleanup, State, Store,
-    WatchChannel, EMPTY, SLOT_BYTES,
+    succeed, Active, ChildGuard, DeliveryChoice, DeliveryResult, EchoQueue, ProcessCleanup, State,
+    Store, WatchChannel, EMPTY, SLOT_BYTES,
 };
 use biolab_core::queue::scratch::{
     check_recovery_decision,
@@ -111,13 +114,24 @@ impl<'a> Partial<'a> {
     }
 }
 
-fn lose_storage<'a>(store: &Store, supervisor: &'a mut ChildGuard) -> (Partial<'a>, RecoveryPlan) {
-    let mut initial = create(store);
+fn lose_storage<'a>(
+    store: &Store,
+    mut initial: EchoQueue,
+    supervisor: &'a mut ChildGuard,
+) -> (Partial<'a>, RecoveryPlan) {
+    let started = Instant::now();
     let child = supervisor.0.as_mut().unwrap();
-    let mut input = child.stdin.take().unwrap();
-    let (guard, signal) = initial.guard_next_delivery(1, child).unwrap();
+    let (mut guard, signal) = initial.guard_next_delivery(1, child).unwrap();
     drop(initial);
     let (mut owner, message) = start_owner(CASE, store.queue.parent().unwrap());
+    assert!(owner.0.as_mut().unwrap().try_wait().unwrap().is_none());
+    let mut input = guard.take_input(&signal, &message).unwrap_or_else(|cause| {
+        panic!(
+            "entrada inicial recusada após {:?}: {cause}",
+            started.elapsed()
+        )
+    });
+    assert!(guard.take_input(&signal, &message).is_err());
     input.write_all(&message).unwrap();
     input.flush().unwrap();
     let signal = receive("primeiro bloco entregue", move || signal.read_ready());
@@ -147,8 +161,9 @@ fn lose_storage<'a>(store: &Store, supervisor: &'a mut ChildGuard) -> (Partial<'
 #[test]
 fn losing_both_the_storage_owner_and_the_last_witness_during_a_stop_confirms_no_attempt() {
     let store = prepare(true);
+    let initial = create(&store);
     let mut observer = super::outside(&store, "lose-stop");
-    let (pending, review) = lose_storage(&store, &mut observer);
+    let (pending, review) = lose_storage(&store, initial, &mut observer);
     let before = store.pair();
     let (_stop, exit, result) = pending.stop(review, false);
     assert!(exit.success());
@@ -178,8 +193,9 @@ fn losing_both_the_storage_owner_and_the_last_witness_during_a_stop_confirms_no_
 #[test]
 fn the_original_supervisor_stops_after_abrupt_storage_loss_and_preserves_every_sibling() {
     let store = prepare(true);
+    let initial = create(&store);
     let mut supervisor = launch(&store);
-    let (pending, review) = lose_storage(&store, &mut supervisor);
+    let (pending, review) = lose_storage(&store, initial, &mut supervisor);
     let items = selection(SHARED_QUEUE_SLOTS as u64, 1);
     let before = store.pair();
     let (stop, result) = pending.send(review, false);

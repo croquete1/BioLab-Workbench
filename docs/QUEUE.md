@@ -609,6 +609,10 @@ Para o [confronto com o catálogo](ADAPTERS.md#conferir-o-eco-da-fila-transitór
 
 A [guarda da entrega](../src/queue/scratch/echo/watch/delivery/stop.rs) destina-se ao supervisor sintético do perfil partilhado. Permite concluir o cancelamento de uma entrega parcial se desaparecer a abertura que emitiu o pedido. O observador de confiança tem de conservar o filho original e os canais. O comando de recuperação do terminal não fornece esta guarda.
 
+**Migração da entrega por outro dono.** Crie a fila e publique as tarefas antes de lançar o supervisor do ensaio. Deixe os três canais no filho ao chamar `guard_next_delivery`. A [guarda da entrada](../src/queue/scratch/echo/watch/delivery/stop/input.rs) retém o pipe de escrita. Depois de o outro dono reservar o lote e emitir o pedido, use `guard.take_input(&signal, &message)` em vez de retirar diretamente `child.stdin`. A mensagem inclui o comprimento de quatro bytes em ordem de rede e o pedido canónico do eco fixo. A entrada só pode ser obtida uma vez.
+
+A primeira conferência exige o canal associado, a mensagem da tentativa, o filho vivo, a publicação estabilizada em `running` e tempo restante. Uma falha fecha o pipe sem transmitir dados. O supervisor de confiança continua responsável pela custódia do dono, pelo transporte limitado da mensagem conferida, pela decisão e pela saída. A obtenção do pipe não garante que o processo continue vivo. Uma falha de escrita, mesmo parcial, impede reenviar o pedido. A guarda conserva a publicação conferida antes da escrita. Se entretanto outra publicação a substituir, até uma revisão nova dessa fila não pode confirmar a paragem original. A alteração não afeta entregas locais já emitidas por `issue_delivery`.
+
 | Momento da perda | Procedimento |
 | --- | --- |
 | A fila pertence a outro processo desde o arranque | Antes de transferir a fila, usar `guard_next_delivery` para ligar a tarefa em espera ao supervisor. Usar a guarda sobrevivente apenas para parar essa tentativa. |

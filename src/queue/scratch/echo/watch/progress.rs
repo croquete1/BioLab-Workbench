@@ -15,11 +15,15 @@ pub(super) enum Progress {
 }
 
 impl Progress {
-    pub(super) fn ready(&mut self, publication: RunningPublication) -> Result<(), ScratchError> {
+    pub(super) fn check_bound(&self, publication: &RunningPublication) -> Result<(), ScratchError> {
         let Self::Bound(initial) = self else {
             return Err(ScratchError::Selection);
         };
-        check_jobs(initial, &publication.jobs()?)?;
+        check_jobs(initial, &publication.jobs()?)
+    }
+
+    pub(super) fn ready(&mut self, publication: RunningPublication) -> Result<(), ScratchError> {
+        self.check_bound(&publication)?;
         *self = Self::Ready(Box::new(publication));
         Ok(())
     }
