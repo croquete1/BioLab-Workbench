@@ -23,7 +23,7 @@ PATTERNS = {
     'metadata': 'e2e_metadata.py',
 }
 # Pisos unitários: #321 (49827266549) e regressões #323 (49827001647),
-# 1020 IDs em 90 módulos, incluindo os limites da F02 e a recuperação.
+# 1022 IDs em 90 módulos, incluindo os limites da F02 e a recuperação.
 # Crescimento livre; reduções ou movimentos deliberados exigem revisão.
 MIN_MODULE_TESTS = {
     'unit': {
@@ -69,7 +69,7 @@ MIN_MODULE_TESTS = {
         'test_docs_links': 16,
         'test_echo_outcomes': 18,
         'test_echo_probe': 25,
-        'test_echo_storage': 13,
+        'test_echo_storage': 15,
         'test_evidence_compare_once': 5,
         'test_exchange_resources': 12,
         'test_f01_artifact_smoke': 23,

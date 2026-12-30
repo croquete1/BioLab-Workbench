@@ -197,14 +197,32 @@ class Site:
     approved: Snapshot | None = None
     occupied: Occupancy | None = None
 
+    @contextmanager
+    def _storage_volume(self, expected_free: int) -> Iterator[None]:
+        if self.volume is None:
+            yield
+            return
+        from tests.fixtures import volume_windows
+
+        with volume_windows.layout(self.storage) as current:
+            require(self.volume.native == "\\\\?\\Volume{" + current.guid + "}\\")
+            require(current.serial == self.volume.identity[0])
+            yield
+            self.volume.check(expected_free=expected_free)
+
+    def _measure(self, delivery: int) -> Occupancy:
+        result = _measure(self.storage, delivery=delivery)
+        if self.volume:
+            require(all(serial == self.volume.identity[0] for serial, _ in result.slots))
+        return result
+
     def full(self) -> None:
         if self.contender is not None:
-            before = _measure(self.storage)
-            require(self.occupied is None or self.occupied == before)
-            _compete(self.contender, occupied=True)
-            if self.volume:
-                self.volume.check(full=True)
-            require(_measure(self.storage) == before)
+            with self._storage_volume(0):
+                before = self._measure(1)
+                require(self.occupied is None or self.occupied == before)
+                _compete(self.contender, occupied=True)
+            require(self._measure(1) == before)
             self.occupied = before
         elif self.storage == TMPFS / "shared":
             _tmpfs(0)
@@ -215,9 +233,10 @@ class Site:
         if self.contender is not None:
             require(self.occupied is not None)
             remaining = Occupancy(self.occupied.slots, None)
-            require(_measure(self.storage, delivery=0) == remaining)
-            _compete(self.contender, occupied=True)
-            require(_measure(self.storage, delivery=0) == remaining)
+            with self._storage_volume(SIZE):
+                require(self._measure(0) == remaining)
+                _compete(self.contender, occupied=True)
+            require(self._measure(0) == remaining)
         elif self.storage == TMPFS / "shared":
             require(not os.listdir(self.storage / "delivery"))
             _tmpfs(SIZE)
@@ -226,9 +245,10 @@ class Site:
         require(set(os.listdir(self.storage)) == {"slots", "delivery"})
         require(not os.listdir(self.storage / "slots") and not os.listdir(self.storage / "delivery"))
         if self.contender is not None:
-            if self.volume:
-                self.volume.check(full=False)
-            _compete(self.contender, occupied=False)
+            with self._storage_volume(CAPACITY):
+                if self.volume:
+                    self.volume.check(expected_free=CAPACITY)
+                _compete(self.contender, occupied=False)
         elif self.storage == TMPFS / "shared":
             _tmpfs(CAPACITY)
 

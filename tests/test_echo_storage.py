@@ -32,6 +32,78 @@ def _free_in_test_volume(root: Path) -> int | None:
 
 
 class EchoStorageTests(unittest.TestCase):
+    def test_ntfs_counter_loss_after_start_is_a_failed_proof(self):
+        from contextlib import nullcontext
+        from unittest.mock import Mock, patch
+        from tests.fixtures import extent_windows as files, ntfs_probe as probe
+
+        candidate = probe._Candidate(Path("fixture"), "native", 32 * 1024 * 1024, 4096, (42, 71))
+        for stage in ("initial", "running", "final", "success"):
+            kernel = Mock()
+            kernel.CreateFileW.return_value = 123
+            error = probe.Unavailable("counters unavailable")
+            checks = [error if stage == "initial" else None, error if stage == "final" else None]
+            started = False
+            with (self.subTest(stage=stage),
+                  patch.object(probe, "_candidate", return_value=nullcontext(candidate)),
+                  patch.object(probe.os, "listdir", return_value=[]),
+                  patch.object(files, "_api", return_value=kernel),
+                  patch.object(probe.os, "get_handle_inheritable", create=True, return_value=False),
+                  patch.object(files, "_verify"), patch.object(files, "_closed") as closed,
+                  patch.object(probe.Volume, "check", side_effect=checks)):
+                try:
+                    with probe.prepared("X"):
+                        started = True
+                        if stage == "running":
+                            raise error
+                except ObservationError as failure:
+                    self.assertNotEqual(stage, "success")
+                    self.assertEqual(isinstance(failure, probe.Unavailable), stage == "initial")
+                else:
+                    self.assertEqual(stage, "success")
+                self.assertEqual(started, stage != "initial")
+                kernel.CloseHandle.assert_called_once_with(123)
+                closed.assert_called_once()
+
+    def test_ntfs_held_requires_one_released_extent_on_the_original_volume(self):
+        from contextlib import nullcontext
+        from unittest.mock import patch
+        from tests.fixtures import delivery_space as space, ntfs_probe as probe, volume_windows
+
+        root = Path("fixture")
+        total = 32 * 1024 * 1024
+        volume = probe.Volume(root, "\\\\?\\Volume{test}\\", total, 4096, 12, (42, 71))
+        directory = volume_windows.Directory("test", 42, 71)
+        layout = directory._replace(index=72)
+        for free, current, serial, valid in (
+                (storage.SIZE, layout, 42, True), (0, layout, 42, False),
+                (storage.SIZE - 4096, layout, 42, False), (2 * storage.SIZE, layout, 42, False),
+                (storage.SIZE, layout._replace(guid="other"), 42, False),
+                (storage.SIZE, layout._replace(serial=43), 42, False),
+                (storage.SIZE, layout, 43, False)):
+            slots = frozenset((serial, i) for i in range(1, storage.MAX_SLOTS))
+            site = space.Site(root, root / "shared", root / "other", volume, (1, 1))
+            site.occupied = space.Occupancy(slots, (serial, storage.MAX_SLOTS))
+            with (self.subTest(free=free, current=current, serial=serial),
+                  patch.object(volume_windows, "directory", return_value=nullcontext(directory)),
+                  patch.object(volume_windows, "layout", return_value=nullcontext(current)),
+                  patch.object(space, "_measure", return_value=space.Occupancy(slots, None)),
+                  patch.object(space, "_compete"), patch.object(probe, "_overflow") as overflow,
+                  patch.object(probe, "_query", return_value=(total, free, 4096)) as query):
+                with nullcontext() if valid else self.assertRaises(ObservationError):
+                    site.held()
+                if valid:
+                    query.assert_called_once_with(volume.native)
+                overflow.assert_not_called()
+
+        with (patch.object(volume_windows, "directory", return_value=nullcontext(directory)),
+              patch.object(volume_windows, "layout", return_value=nullcontext(layout)),
+              patch.object(space.os, "listdir", side_effect=[["slots", "delivery"], [], []]),
+              patch.object(probe, "_query", return_value=(total, storage.SIZE, 4096)),
+              patch.object(space, "_compete") as compete, self.assertRaises(ObservationError)):
+            site.empty()
+        compete.assert_not_called()
+
     def test_ntfs_preparation_rejects_all_ordinary_aliases_without_writing(self):
         from contextlib import nullcontext
         from unittest.mock import Mock, patch
@@ -219,7 +291,7 @@ class EchoStorageTests(unittest.TestCase):
         volume = probe.Volume(Path("fixture"), "\\\\?\\Volume{test}\\", total, 4096, 12, (42, 71))
         with (patch.object(volume_windows, "directory", return_value=nullcontext(site._replace(index=72))),
               patch.object(probe, "_query") as query, self.assertRaises(ObservationError)):
-            volume.check(full=True)
+            volume.check(expected_free=0)
         query.assert_not_called()
         for full in (False, True):
             for final in (site, site._replace(index=72), site._replace(serial=43)):
@@ -229,7 +301,7 @@ class EchoStorageTests(unittest.TestCase):
                       patch.object(probe, "_query", return_value=(total, 0 if full else CAPACITY, 4096)),
                       patch.object(extent_windows, "_api"), patch.object(probe, "_overflow") as overflow):
                     with nullcontext() if final == site else self.assertRaises(ObservationError):
-                        volume.check(full=full)
+                        volume.check(expected_free=0 if full else CAPACITY)
                     self.assertEqual(overflow.call_count, int(full))
 
     def invoke(self, mode: str, expected: int) -> None:

@@ -99,7 +99,7 @@ class Volume:
     extra: int
     identity: tuple[int, int]
 
-    def check(self, *, full: bool) -> None:
+    def check(self, *, expected_free: int) -> None:
         from tests.fixtures import extent_windows as files, volume_windows
 
         with volume_windows.directory(self.folder) as site:
@@ -107,10 +107,15 @@ class Volume:
             require((site.serial, site.index) == self.identity)
             total, free, cluster = _query(self.native)
             require((total, cluster) == (self.total, self.cluster))
-            if full:
+            require(expected_free in (0, SIZE, CAPACITY))
+            if expected_free == 0:
                 require(free == 0)
                 _overflow(files._api(), self.extra, cluster)
                 require(_query(self.native) == (total, 0, cluster))
+            elif expected_free == SIZE:
+                # Só a extensão do supervisor foi libertada. Os 31 objetos
+                # do dono da fila continuam no mesmo volume.
+                require(free == SIZE)
             elif free < CAPACITY:
                 raise Unavailable("insufficient free storage")
             with volume_windows.directory(self.folder) as current:
@@ -191,9 +196,14 @@ def prepared(letter: str) -> Iterator[Volume]:
             files._verify(kernel, handle, 0)
             volume = Volume(folder, candidate.native, candidate.total, candidate.cluster,
                             handle, candidate.identity)
-            volume.check(full=False)
-            yield volume
-            volume.check(full=False)
+            volume.check(expected_free=CAPACITY)
+            try:
+                yield volume
+                volume.check(expected_free=CAPACITY)
+            except Unavailable as error:
+                # A preparação já terminou. Perder os contadores durante
+                # o ensaio invalida a prova em vez de a dar como não iniciada.
+                raise ObservationError("volume observation lost") from error
         finally:
             files._check(kernel.CloseHandle(handle))
             files._closed(path)
