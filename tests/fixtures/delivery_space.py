@@ -34,6 +34,7 @@ def _identity(path: Path, *, directory: bool) -> Identity:
 
 @dataclass(frozen=True)
 class Snapshot:
+    root: Identity
     ids: tuple[Identity, ...]
     contents: tuple[bytes, bytes, bytes]
 
@@ -43,13 +44,15 @@ class Snapshot:
 
 
 def snapshot(folder: Path) -> Snapshot:
+    root = _identity(folder, directory=True)
     files = [folder / name for name in RECORDS]
     ids = tuple(_identity(path, directory=False) for path in files)
     state, record, marker = (read_regular_file(path, MAX_RECORD) for path in files)
     require(len(set(ids)) == len(files) and marker == b"biolab-queue-lock\t2\n")
     require(ids == tuple(_identity(path, directory=False) for path in files))
     require(b"===\n" not in state and b"===\n" not in record)
-    return Snapshot(ids, (state, record, marker))
+    require(_identity(folder, directory=True) == root)
+    return Snapshot(root, ids, (state, record, marker))
 
 
 @contextmanager
@@ -92,6 +95,7 @@ def retain(folder: Path, original: Snapshot) -> Iterator[None]:
         require(original == snapshot(folder))
         yield
         current = snapshot(folder)
+        require(current.root == original.root)
         require(not set(original.ids[:2]) & set(current.ids[:2]) and original.ids[2] == current.ids[2])
 
 
@@ -189,6 +193,7 @@ class Site:
     storage: Path
     contender: Path | None
     volume: Volume | None
+    root: Identity
     approved: Snapshot | None = None
     occupied: Occupancy | None = None
 
@@ -229,7 +234,7 @@ class Site:
 
     def confirm_records(self, expected: Snapshot) -> None:
         self.approved = None
-        require(snapshot(self.folder) == expected)
+        require(expected.root == self.root and snapshot(self.folder) == expected)
         self.approved = expected
 
 
@@ -239,18 +244,32 @@ def area(*, tmpfs: bool, volume: Volume | None = None) -> Iterator[Site]:
     if tmpfs:
         _tmpfs(CAPACITY)
     with ExitStack() as stack:
+        owned: dict[Path, Identity] = {}
+
+        def check_chain(path: Path) -> None:
+            # Mover os filhos originais para outra raiz conserva os seus índices.
+            # Conferir primeiro os antecessores criados por esta prova.
+            if path.parent in owned:
+                check_chain(path.parent)
+            require(_identity(path, directory=True) == owned[path])
+
         def own(path: Path, *, new: bool = True) -> Path:
+            if path.parent in owned:
+                check_chain(path.parent)
             if new:
                 path.mkdir(mode=0o700)
-            original = _identity(path, directory=True)
+            owned[path] = _identity(path, directory=True)
 
-            def release() -> None:
-                require(_identity(path, directory=True) == original)
-                if os.listdir(path) and sys.exception() is not None:
+            def release(error_type, error, traceback) -> None:
+                check_chain(path)
+                # O ExitStack transmite também a falha de uma libertação
+                # anterior. Não a ocultar com um erro de pasta não vazia.
+                if os.listdir(path) and error_type is not None:
                     return
+                check_chain(path)
                 path.rmdir()
 
-            stack.callback(release)
+            stack.push(release)
             return path
 
         def tree(parent: Path, name: str) -> Path:
@@ -263,7 +282,7 @@ def area(*, tmpfs: bool, volume: Volume | None = None) -> Iterator[Site]:
         parent = folder if volume is None else volume.folder
         storage = TMPFS / "shared" if tmpfs else tree(parent, "shared")
         contender = tree(own(parent / "contender"), "shared") if sys.platform == "win32" else None
-        site = Site(folder, storage, contender, volume)
+        site = Site(folder, storage, contender, volume, owned[folder])
         site.empty()
         try:
             yield site
@@ -271,11 +290,14 @@ def area(*, tmpfs: bool, volume: Volume | None = None) -> Iterator[Site]:
             # Não percorrer nem apagar uma árvore por nome. Só os três
             # originais que a CLI reviu após a recolha de todos os processos.
             verified = site.approved
+            check_chain(folder)
             if verified is not None and (sys.exception() is None or snapshot(folder) == verified):
                 require(snapshot(folder) == verified)
                 for name, identity, data in zip(RECORDS, verified.ids, verified.contents, strict=True):
+                    check_chain(folder)
                     path = folder / name
                     require(_identity(path, directory=False) == identity)
                     require(read_regular_file(path, MAX_RECORD) == data)
                     require(_identity(path, directory=False) == identity)
+                    check_chain(folder)
                     path.unlink()

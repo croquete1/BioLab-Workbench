@@ -157,6 +157,8 @@ REQUIRED_TESTS = {
         'test_echo_storage.EchoStorageTests.test_aggregate_capacity_is_fixed_before_the_first_delivery',
         'test_echo_storage.EchoStorageTests.test_ntfs_proof_requires_original_directory_throughout',
         'test_echo_storage.EchoStorageTests.test_queue_cleanup_preserves_changed_record_and_lock',
+        'test_echo_storage.EchoStorageTests.test_queue_cleanup_preserves_children_under_replaced_storage',
+        'test_echo_storage.EchoStorageTests.test_queue_cleanup_requires_original_root_even_with_original_children',
         'test_echo_storage.EchoStorageTests.test_queue_confirmation_revoked_on_ambiguous_pair',
         'test_echo_storage.EchoStorageTests.test_delayed_change_of_an_earlier_view_prevents_confirmation',
         'test_echo_storage.EchoStorageTests.test_killing_owner_returns_all_aggregate_capacity',

@@ -32,12 +32,78 @@ def _free_in_test_volume(root: Path) -> int | None:
 
 
 class EchoStorageTests(unittest.TestCase):
+    def test_queue_cleanup_preserves_children_under_replaced_storage(self):
+        from unittest.mock import patch
+        from tests.fixtures import delivery_space as space
+
+        with tempfile.TemporaryDirectory() as parent:
+            root = Path(parent).resolve()
+            folder = root / "queue"
+            folder.mkdir()
+            original = root / "original"
+            with (patch.object(space.tempfile, "mkdtemp", return_value=str(folder)),
+                  patch.object(space.Site, "empty"), self.assertRaises(ObservationError),
+                  space.area(tmpfs=False) as site):
+                site.storage.rename(original)
+                site.storage.mkdir()
+                for child in list(original.iterdir()):
+                    child.rename(site.storage / child.name)
+            self.assertEqual(set(os.listdir(folder / "shared")), {"slots", "delivery"})
+
+    def test_queue_cleanup_requires_original_root_even_with_original_children(self):
+        from unittest.mock import patch
+        from tests.fixtures import delivery_space as space
+
+        unlink = Path.unlink
+        for stage in ("before", "after", "during", "stable"):
+            with self.subTest(stage=stage), tempfile.TemporaryDirectory() as parent:
+                root = Path(parent).resolve()
+                folder = root / "queue"
+                folder.mkdir()
+                original = root / "original"
+                payloads = (b"state\n", b"proof\n", b"biolab-queue-lock\t2\n")
+
+                def swap():
+                    folder.rename(original)
+                    folder.mkdir()
+                    for child in list(original.iterdir()):
+                        child.rename(folder / child.name)
+
+                def remove(path):
+                    unlink(path)
+                    if stage == "during" and path == folder / "state":
+                        swap()
+
+                def exercise():
+                    with (patch.object(space.tempfile, "mkdtemp", return_value=str(folder)),
+                          patch.object(space.Site, "empty"), patch.object(Path, "unlink", remove),
+                          space.area(tmpfs=False) as site):
+                        for name, data in zip(space.RECORDS, payloads, strict=True):
+                            (folder / name).write_bytes(data)
+                        if stage == "before":
+                            swap()
+                        site.confirm_records(space.snapshot(folder))
+                        if stage == "after":
+                            swap()
+
+                if stage == "stable":
+                    exercise()
+                    self.assertFalse(folder.exists())
+                    continue
+                with self.assertRaises(ObservationError):
+                    exercise()
+                for name, data in zip(space.RECORDS, payloads, strict=True):
+                    if stage != "during" or name != "state":
+                        self.assertEqual((folder / name).read_bytes(), data)
+                self.assertTrue((folder / "shared" / "slots").is_dir())
+                self.assertTrue((folder / "shared" / "delivery").is_dir())
+
     def test_queue_confirmation_revoked_on_ambiguous_pair(self):
         from tests.fixtures import delivery_space as space
 
         with tempfile.TemporaryDirectory() as parent:
             folder = Path(parent)
-            site = space.Site(folder, folder, None, None)
+            site = space.Site(folder, folder, None, None, space._identity(folder, directory=True))
             state, record, marker = (folder / name for name in space.RECORDS)
             marker.write_bytes(b"biolab-queue-lock\t2\n")
             for changed in (state, record):
