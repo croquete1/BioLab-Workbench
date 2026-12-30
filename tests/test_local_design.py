@@ -75,13 +75,32 @@ class LocalDesignTests(unittest.TestCase):
                 html = data.decode('utf-8')
                 self.assertEqual(html.count('<style>'), 1)
                 css = html.split('<style>', 1)[1].split('</style>', 1)[0].strip()
-                # O caderno também funciona diretamente a partir do checkout.
-                self.assertTrue(css.startswith(report_style.BASE))
+                self.check_shared_style_tier(name, css)
                 self.assertNotIn('@import', css)
                 self.assertNotIn('url(', css)
                 if name != 'notebook':
-                    self.assertTrue(css.startswith(report_style.REPORT))
                     self.assertNotIn('<script', html)
+
+    def check_shared_style_tier(self, name, css):
+        # O caderno também funciona diretamente a partir do checkout.
+        self.assertTrue(css.startswith(report_style.BASE))
+        if name != 'notebook':
+            self.assertTrue(css.startswith(report_style.REPORT))
+        # DESIGN.md exige TABLES nas quatro vistas com tabelas. REPORT por
+        # si só não preserva as regiões de deslocamento e as colunas.
+        if name in ('demo', 'inventory', 'audit', 'comparison'):
+            self.assertTrue(css.startswith(report_style.TABLES), f'{name}: falta TABLES')
+
+    def test_shared_style_tiers_reject_missing_tables_layer(self):
+        self.check_shared_style_tier('notebook', report_style.BASE)
+        self.check_shared_style_tier('dossier', report_style.REPORT)
+        with self.assertRaises(AssertionError):
+            self.check_shared_style_tier('dossier', report_style.BASE)
+        for name in ('demo', 'inventory', 'audit', 'comparison'):
+            with self.subTest(view=name):
+                self.check_shared_style_tier(name, report_style.TABLES)
+                with self.assertRaisesRegex(AssertionError, f'{name}: falta TABLES'):
+                    self.check_shared_style_tier(name, report_style.REPORT)
 
     def test_reflow_controls_and_print(self):
         with BrowserDirectory(prefix='biolab-layout-') as directory:
