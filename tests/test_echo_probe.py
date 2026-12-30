@@ -201,6 +201,33 @@ class EchoProbeTests(unittest.TestCase):
         steps = ("create", "submit", "reserve", "launch", "issue", "input", "handshake", "notify")
         for code, stage in enumerate(steps, 41):
             self.assertEqual(delivery._owner_status(code), f" owner:{code} stage:{stage}")
+        from unittest.mock import MagicMock
+        from tests.fixtures import echo_loss
+
+        for winerror, code in ((39, 51), (112, 51), (5, 52), (32, 53), (33, 53), (999, 59)):
+            failure = OSError("PRIVATE")
+            failure.winerror = winerror
+            self.assertEqual(echo_loss._failure_code(failure), code)
+        self.assertEqual(echo_loss._failure_code(subprocess.TimeoutExpired("PRIVATE", 1)), 54)
+        child = MagicMock()
+        with (patch.object(echo_loss.sys, "platform", "win32"),
+              patch.object(limits, "remaining", return_value=1),
+              patch.object(limits, "take_control", side_effect=limits.ObservationError("PRIVATE"))):
+            for code in range(51, 60):
+                child.wait.return_value = code
+                with self.assertRaises(echo_loss.StartupRefusal) as caught:
+                    echo_loss._initial_notice(child, "deliver-integrated", 1)
+                with patch.object(echo_loss, "_observe", side_effect=caught.exception):
+                    self.assertEqual(echo_loss.guarded(FRAME, 1, integrated=True), (code, b""))
+                self.assertIn("stage:", delivery._owner_status(code))
+            for code in (0, 24, 50, 60):
+                child.wait.return_value = code
+                with self.assertRaisesRegex(limits.ObservationError, "PRIVATE"):
+                    echo_loss._initial_notice(child, "deliver-integrated", 1)
+            child.wait.reset_mock()
+            with self.assertRaises(limits.ObservationError):
+                echo_loss._initial_notice(child, "deliver-shared", 1)
+            child.wait.assert_not_called()
         for code in (-1, 0, 24, 30, 40, 49):
             self.assertEqual(delivery._owner_status(code), f" owner:{code}")
 

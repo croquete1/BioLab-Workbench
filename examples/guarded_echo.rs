@@ -145,11 +145,35 @@ fn deliver(
     let message = queue.delivery_message(&request)?;
     let mut input = queue.take_delivery_input(attempt, &mut delivery, &signal, &message)?;
     *refusal = 47;
-    let (mut signal, mut input) = bounded(deadline, move || {
+    let handshake = bounded(deadline, move || {
         input.write_all(&message)?;
         input.flush()?;
         Ok((signal.read_ready()?, input))
-    })?;
+    });
+    let (mut signal, mut input) = match handshake {
+        Ok(pair) => pair,
+        Err(error) => {
+            drop(delivery);
+            // A testemunha pode fechar o canal antes de o SO publicar a saída.
+            // Só observar a saída original e nunca prolongar o prazo da entrega.
+            if cfg!(windows) && std::env::var_os("BIOLAB_TEST_ECHO_NTFS").is_some() {
+                let end = deadline.min(Instant::now() + Duration::from_millis(100));
+                while Instant::now() < end {
+                    match owner.0.try_wait() {
+                        Ok(Some(status)) => {
+                            if let Some(code @ 51..=59) = status.code() {
+                                *refusal = code as u8;
+                            }
+                            break;
+                        }
+                        Ok(None) => std::thread::sleep(Duration::from_millis(1)),
+                        Err(_) => break,
+                    }
+                }
+            }
+            return Err(error);
+        }
+    };
     *refusal = 48;
     notify(b"READY")?;
     notify(&id.to_be_bytes())?;

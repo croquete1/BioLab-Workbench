@@ -225,6 +225,8 @@ def _owner_status(code: int) -> str:
     stage = {
         41: "create", 42: "submit", 43: "reserve", 44: "launch",
         45: "issue", 46: "input", 47: "handshake", 48: "notify",
+        51: "disk_full", 52: "access", 53: "sharing", 54: "timeout",
+        55: "volume", 56: "extent", 57: "worker", 58: "job", 59: "supervisor",
     }.get(code)
     return f" owner:{code}" + (f" stage:{stage}" if stage else "")
 

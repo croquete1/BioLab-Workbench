@@ -189,6 +189,55 @@ def _cleanup(supervisor: subprocess.Popen) -> None:
             supervisor.wait(timeout=3)
 
 
+def _failure_code(error: Exception) -> int:
+    # Só códigos de recusa. Não exportar argumentos, caminhos nem mensagens.
+    if isinstance(error, OSError):
+        code = getattr(error, "winerror", None)
+        if code in (39, 112):
+            return 51
+        if code == 5:
+            return 52
+        if code in (32, 33):
+            return 53
+    if isinstance(error, (TimeoutError, subprocess.TimeoutExpired)):
+        return 54
+    trace = error.__traceback__
+    stage = 59
+    while trace is not None:
+        module = trace.tb_frame.f_globals.get("__name__")
+        stage = {
+            "tests.fixtures.volume_windows": 55,
+            "tests.fixtures.extent_windows": 56,
+            "tests.fixtures.echo_storage": 56,
+            "tests.fixtures.echo_windows": 57,
+            "tests.fixtures.echo_profile": 57,
+            "tests.fixtures.echo_job": 58,
+        }.get(module, stage)
+        trace = trace.tb_next
+    return stage
+
+
+class StartupRefusal(limits.ObservationError):
+    """Recusa observada antes do primeiro aviso do supervisor."""
+
+    def __init__(self, code: int):
+        super().__init__("supervisor refused startup")
+        self.code = code
+
+
+def _initial_notice(supervisor: subprocess.Popen, mode: str, deadline: float) -> bytes:
+    try:
+        return limits.take_control(echo_supervisor.READY.size, deadline, source=supervisor.stdout)
+    except limits.ObservationError:
+        # Só aceitar um código após saída observada e dentro do prazo original.
+        if mode == "deliver-integrated" and sys.platform == "win32":
+            code = supervisor.wait(timeout=min(0.1, limits.remaining(deadline)))
+            limits.remaining(deadline)
+            if 51 <= code <= 59:
+                raise StartupRefusal(code) from None
+        raise
+
+
 def _observe(frame: bytes, mode: str, deadline: float, attached: bool, *,
              observer: ArmedObserver | None = None) -> Result:
     echo_frame.fixed_identifier(frame)
@@ -212,7 +261,7 @@ def _observe(frame: bytes, mode: str, deadline: float, attached: bool, *,
             data = echo_supervisor.START.pack(int(deadline * 1_000_000_000), os.getpid(), len(frame)) + frame
             require(supervisor.stdin.write(data) == len(data))
             supervisor.stdin.flush()
-            info = limits.take_control(echo_supervisor.READY.size, deadline, source=supervisor.stdout)
+            info = _initial_notice(supervisor, mode, deadline)
             origin = Extent(*echo_supervisor.READY.unpack(info)[3:])
             require(origin.size == echo_frame.MAX_PAYLOAD_BYTES)
             require(supervisor.poll() is None)
@@ -263,7 +312,12 @@ def guarded(frame: bytes, deadline: float, *, integrated: bool = False) -> tuple
     from tests.fixtures.echo_probe import CANCELLED, OWNER_LOST
 
     mode = "deliver-integrated" if integrated else "deliver-shared"
-    result = _observe(frame, mode, deadline, True)
+    try:
+        result = _observe(frame, mode, deadline, True)
+    except StartupRefusal as error:
+        if integrated and sys.platform == "win32" and 51 <= error.code <= 59:
+            return error.code, b""
+        raise
     if integrated and result.action == b"X":
         from tests.fixtures.echo_storage import _exclusive_delivery
 
@@ -310,5 +364,7 @@ if __name__ == "__main__":
             raise SystemExit(echo_supervisor.supervise(sys.argv[1], tuple(map(int, sys.argv[2:]))))
         else:
             raise SystemExit(64)
-    except (OSError, ValueError, RuntimeError, subprocess.SubprocessError):
+    except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as error:
+        if sys.platform == "win32" and sys.argv[1:] == ["deliver-integrated"]:
+            raise SystemExit(_failure_code(error)) from None
         raise SystemExit(24) from None
