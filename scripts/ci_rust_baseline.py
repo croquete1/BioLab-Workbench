@@ -176,6 +176,8 @@ COMMON = {
         'workspace::removal::tests::unpublished_cleanup_keeps_unexpected_entries_and_copied_markers',
         'workspace::inventory::tests::reports_marker_states_without_reading_or_removing_workspace_content',
         'workspace::inventory::tests::rejects_non_directory_roots_and_unrecognized_names_never_become_candidates',
+        'workspace::tests::cleanup_budget_counts_marker_and_nested_entries_before_deleting',
+        'workspace::tests::failed_removal_is_not_retried_by_drop',
         'workspace::tests::byte_sum_fails_closed_at_the_boundary_and_on_overflow',
         'workspace::tests::original_marker_identity_is_required_even_before_handover',
         'workspace::writing::tests::failed_sync_after_last_chunk_cannot_complete_or_recover',
