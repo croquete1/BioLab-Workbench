@@ -1,7 +1,7 @@
 """Áreas próprias da integração e prova de ocupação pelos dois escritores."""
 from __future__ import annotations
 
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager, ExitStack
 from dataclasses import dataclass
 import errno
@@ -194,6 +194,7 @@ class Site:
     contender: Path | None
     volume: Volume | None
     root: Identity
+    check_trees: Callable[[], None]
     approved: Snapshot | None = None
     occupied: Occupancy | None = None
 
@@ -217,17 +218,22 @@ class Site:
         return result
 
     def full(self) -> None:
+        self.check_trees()
         if self.contender is not None:
             with self._storage_volume(0):
                 before = self._measure(1)
                 require(self.occupied is None or self.occupied == before)
+                self.check_trees()
                 _compete(self.contender, occupied=True)
             require(self._measure(1) == before)
+            self.check_trees()
             self.occupied = before
         elif self.storage == TMPFS / "shared":
             _tmpfs(0)
+            self.check_trees()
 
     def held(self) -> None:
+        self.check_trees()
         # A extensão de entrega saiu com o supervisor. As 31 da fila
         # continuam reservadas até o dono sair, sem admissão concorrente.
         if self.contender is not None:
@@ -235,22 +241,27 @@ class Site:
             remaining = Occupancy(self.occupied.slots, None)
             with self._storage_volume(SIZE):
                 require(self._measure(0) == remaining)
+                self.check_trees()
                 _compete(self.contender, occupied=True)
             require(self._measure(0) == remaining)
         elif self.storage == TMPFS / "shared":
             require(not os.listdir(self.storage / "delivery"))
             _tmpfs(SIZE)
+        self.check_trees()
 
     def empty(self) -> None:
+        self.check_trees()
         require(set(os.listdir(self.storage)) == {"slots", "delivery"})
         require(not os.listdir(self.storage / "slots") and not os.listdir(self.storage / "delivery"))
         if self.contender is not None:
             with self._storage_volume(CAPACITY):
                 if self.volume:
                     self.volume.check(expected_free=CAPACITY)
+                self.check_trees()
                 _compete(self.contender, occupied=False)
         elif self.storage == TMPFS / "shared":
             _tmpfs(CAPACITY)
+        self.check_trees()
 
     def confirm_records(self, expected: Snapshot) -> None:
         self.approved = None
@@ -308,7 +319,21 @@ def area(*, tmpfs: bool, volume: Volume | None = None) -> Iterator[Site]:
         parent = folder if volume is None else volume.folder
         storage = TMPFS / "shared" if tmpfs else tree(parent, "shared")
         contender = tree(own(parent / "contender"), "shared") if sys.platform == "win32" else None
-        site = Site(folder, storage, contender, volume, owned[folder])
+
+        # As pastas fornecidas pelo ensaio Linux são observadas, nunca
+        # adicionadas à lista de remoção. Fixar também os antecessores.
+        observed = {
+            path: _identity(path, directory=True)
+            for path in ((TMPFS, storage, storage / "slots", storage / "delivery") if tmpfs else ())
+        }
+
+        def check_trees() -> None:
+            if volume is not None:
+                volume.check_folder()
+            for path, expected in (*owned.items(), *observed.items()):
+                require(_identity(path, directory=True) == expected)
+
+        site = Site(folder, storage, contender, volume, owned[folder], check_trees)
         site.empty()
         try:
             yield site

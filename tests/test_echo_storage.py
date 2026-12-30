@@ -91,7 +91,7 @@ class EchoStorageTests(unittest.TestCase):
                 (storage.SIZE, layout._replace(serial=43), 42, False),
                 (storage.SIZE, layout, 43, False)):
             slots = frozenset((serial, i) for i in range(1, storage.MAX_SLOTS))
-            site = space.Site(root, root / "shared", root / "other", volume, (1, 1))
+            site = space.Site(root, root / "shared", root / "other", volume, (1, 1), lambda: None)
             site.occupied = space.Occupancy(slots, (serial, storage.MAX_SLOTS))
             with (self.subTest(free=free, current=current, serial=serial),
                   patch.object(volume_windows, "directory", return_value=nullcontext(directory)),
@@ -210,6 +210,74 @@ class EchoStorageTests(unittest.TestCase):
                     else:
                         self.assertEqual(os.listdir(folder), [])
 
+    def test_storage_observations_require_original_trees(self):
+        from types import SimpleNamespace
+        from unittest.mock import patch
+        from tests.fixtures import delivery_space as space
+
+        runtime = SimpleNamespace(platform="win32", exception=sys.exception)
+        slots = frozenset((7, i) for i in range(1, storage.MAX_SLOTS))
+        full = space.Occupancy(slots, (7, storage.MAX_SLOTS))
+        with (patch.object(space, "sys", runtime), patch.object(space, "_compete") as compete,
+              patch.object(space, "_measure") as measure, space.area(tmpfs=False) as site):
+            for observe in (site.empty, site.full, site.held):
+                measure.return_value = space.Occupancy(slots, None) if observe == site.held else full
+                for tree in (site.storage, site.contender):
+                    for name in ("slots", "delivery"):
+                        path = tree / name
+                        saved = tree / "original"
+                        for during in (False, True):
+                            def replace(*args, **kwargs):
+                                path.rename(saved)
+                                path.mkdir()
+
+                            with self.subTest(method=observe.__name__, tree=tree, name=name, during=during):
+                                site.occupied = full if observe == site.held else None
+                                compete.reset_mock()
+                                compete.side_effect = replace if during else None
+                                if not during:
+                                    replace()
+                                try:
+                                    with self.assertRaises(ObservationError):
+                                        observe()
+                                    self.assertEqual(compete.call_count, int(during))
+                                    if observe == site.full:
+                                        self.assertIsNone(site.occupied)
+                                finally:
+                                    if saved.exists():
+                                        path.rmdir()
+                                        saved.rename(path)
+            compete.side_effect = None
+            site.empty()
+
+    def test_tmpfs_observations_preserve_external_tree(self):
+        from types import SimpleNamespace
+        from unittest.mock import patch
+        from tests.fixtures import delivery_space as space
+
+        runtime = SimpleNamespace(platform="linux", exception=sys.exception)
+        with tempfile.TemporaryDirectory() as parent:
+            root = Path(parent).resolve()
+            shared = root / "shared"
+            shared.mkdir()
+            for name in ("slots", "delivery"):
+                (shared / name).mkdir()
+            with (patch.object(space, "sys", runtime), patch.object(space, "TMPFS", root),
+                  patch.object(space, "_tmpfs") as read, space.area(tmpfs=True) as site):
+                for observe in (site.empty, site.full, site.held):
+                    observe()
+                    read.reset_mock()
+                    path = shared / "slots"
+                    saved = root / "original"
+                    path.rename(saved)
+                    path.mkdir()
+                    with self.assertRaises(ObservationError):
+                        observe()
+                    read.assert_not_called()
+                    path.rmdir()
+                    saved.rename(path)
+            self.assertEqual(set(os.listdir(shared)), {"slots", "delivery"})
+
     def test_queue_cleanup_preserves_children_under_replaced_storage(self):
         from unittest.mock import patch
         from tests.fixtures import delivery_space as space
@@ -281,7 +349,7 @@ class EchoStorageTests(unittest.TestCase):
 
         with tempfile.TemporaryDirectory() as parent:
             folder = Path(parent)
-            site = space.Site(folder, folder, None, None, space._identity(folder, directory=True))
+            site = space.Site(folder, folder, None, None, space._identity(folder, directory=True), lambda: None)
             state, record, marker = (folder / name for name in space.RECORDS)
             marker.write_bytes(b"biolab-queue-lock\t2\n")
             for changed in (state, record):
